@@ -609,6 +609,9 @@ test {
     // no GTK imports.
     _ = @import("gtk/wslg_gpu.zig");
     _ = @import("gtk/wslg_display.zig");
+    // ...and its renderer: the old gl one, whose window close does not
+    // crash Mesa d3d12 (T3796).
+    _ = @import("gtk/wslg_renderer.zig");
 
     // The GTK viewer nav chrome's pure half - the template URL that carries
     // its file through history, and a GDK key event onto the shared chord

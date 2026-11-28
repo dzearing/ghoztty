@@ -7,7 +7,6 @@ const gio = @import("gio");
 const glib = @import("glib");
 const gobject = @import("gobject");
 const gtk = @import("gtk");
-const opengl = @import("opengl");
 
 const apprt = @import("../../../apprt.zig");
 const build_config = @import("../../../build_config.zig");
@@ -4670,19 +4669,6 @@ pub const Surface = extern struct {
             }
 
             surface.renderer.displayUnrealized();
-
-            // T3796: retire every command this context still has in
-            // flight before GtkGLArea's own unrealize (which runs after
-            // this handler) releases the textures its last frames handed
-            // the window. That release copies the texture back from the GPU
-            // from another context: `glWaitSync` on the frame's fence, then
-            // `glGetTexImage` (gdkgltexture.c). Under WSLg's Mesa d3d12 that
-            // copy, racing this context's pending work, either crashed
-            // (SIGSEGV at 0x8 in libgallium, a pane close: 1 run in 1 of
-            // test/linux/window-close-hang.sh) or never woke (T3656's quit
-            // hang). With the queue drained the fence has signaled and the
-            // texture is idle before the copy starts.
-            if (!(comptime build_config.is_debug) or !testSkipUnrealizeFinish()) opengl.finish();
         }
 
         // Unset our input method
@@ -4724,14 +4710,6 @@ pub const Surface = extern struct {
             break :blk parsed;
         };
         if (ms > 0) std.Thread.sleep(ms * std.time.ns_per_ms);
-    }
-
-    /// `GHOZTTY_TEST_NO_UNREALIZE_FINISH=1` (debug builds; T3796's negative
-    /// control in `test/linux/window-close-hang.sh`): skip the unrealize
-    /// `glFinish`, so the harness can show the close it guards still fails.
-    fn testSkipUnrealizeFinish() bool {
-        const v = std.posix.getenv("GHOZTTY_TEST_NO_UNREALIZE_FINISH") orelse return false;
-        return std.mem.eql(u8, v, "1");
     }
 
     /// Monotonic ns for `draw_stats` (T3792); 0 when the clock is unavailable.

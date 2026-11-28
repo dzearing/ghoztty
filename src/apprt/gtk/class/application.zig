@@ -53,6 +53,7 @@ const GlobalShortcuts = @import("global_shortcuts.zig").GlobalShortcuts;
 const OpenURI = @import("../portal.zig").OpenURI;
 const url_scheme = @import("../url_scheme.zig");
 const wslg_gpu = @import("../wslg_gpu.zig");
+const wslg_renderer = @import("../wslg_renderer.zig");
 const wslg_display_mod = @import("../wslg_display.zig");
 const viewer_chrome = @import("../viewer_chrome.zig");
 const viewer_links = @import("../viewer_links.zig");
@@ -380,6 +381,10 @@ pub const Application = extern struct {
         // Ghoztty (T3350): under WSLg pick the GPU for our own GL, which Mesa
         // does not do by default. Removed again once GDK's GL is up, below.
         const wslg_gpu_set = setWslgGpuEnv();
+
+        // Ghoztty (T3796): and GTK's older gl renderer, whose pane and
+        // window closes do not crash Mesa d3d12.
+        setWslgRendererEnv();
 
         // Ghoztty (T3783): under WSLg reach Weston's Wayland socket when this
         // user's runtime dir has none (root), instead of falling back to an
@@ -3812,6 +3817,32 @@ fn setWslgGpuEnv() bool {
         .not_wsl => {},
     }
     return false;
+}
+
+/// Set `GSK_RENDERER=gl` before GTK initializes, under WSL on a GTK older
+/// than 4.16 when the user chose no renderer (T3796; `wslg_renderer.zig` has
+/// the measurements and the rules). It stays set for the app's lifetime - GSK
+/// reads it per window - and `Surface` keeps it out of every child.
+fn setWslgRendererEnv() void {
+    if (comptime builtin.os.tag != .linux) return;
+    assert(gtk.isInitialized() == 0);
+    const decision = wslg_renderer.decide(.{
+        .dxg = dxg: {
+            std.fs.accessAbsolute(wslg_gpu.device_path, .{}) catch break :dxg false;
+            break :dxg true;
+        },
+        .gtk_before_4_16 = gtk_version.runtimeUntil(4, 16, 0),
+        .gsk_renderer = std.posix.getenv(wslg_renderer.env_name),
+    });
+    switch (decision) {
+        .set => {
+            _ = internal_os.setenv(wslg_renderer.env_name, wslg_renderer.renderer);
+            log.info("wslg: setting " ++ wslg_renderer.env_name ++ "=" ++ wslg_renderer.renderer ++ " (the default renderer's window close crashes Mesa d3d12, T3796)", .{});
+        },
+        .user_choice => log.info("wslg: renderer left to the environment (" ++ wslg_renderer.env_name ++ " set)", .{}),
+        .untested_gtk => log.info("wslg: GTK 4.16 or newer keeps its default renderer (T3796 measured 4.14 only)", .{}),
+        .not_wsl => {},
+    }
 }
 
 /// What `setWslgDisplayEnv` changed, so `restoreWslgDisplayEnv` can put it back.

@@ -6,10 +6,14 @@
 # quit has an 8s backstop, an ordinary close has none. This loop first caught
 # the same teardown SEGFAULTING in libgallium on a plain pane close
 # (closeSurfaceNow -> setTree -> tree_bin.setChild(null) -> GLArea unrealize).
-# The fix is the glFinish in surface.zig's glareaUnrealize.
+# Cause: GTK 4.14's default renderer (ngl) caches every GL-area frame, so the
+# unrealize copies the cached ones back from the GPU, and Mesa d3d12 dies in
+# that copy. The fix (src/apprt/gtk/wslg_renderer.zig) has the app pick the
+# older gl renderer under WSLg, which caches nothing; C0f checks it did.
 #
-# NEGATIVE=1 is the negative control: the debug app skips that glFinish
-# (GHOZTTY_TEST_NO_UNREALIZE_FINISH=1) and the loop must fail.
+# NEGATIVE=1 is the negative control: GSK_RENDERER=ngl (the user's choice,
+# which the app must leave alone) puts the default back, and the loop fails -
+# about one run in two at 40 closes, so run it more than once.
 #
 # The loop: two windows open, each with a drawing GL surface; close one (odd
 # rounds `+close --force` on its pane, even rounds the window's own close
@@ -54,12 +58,17 @@ mkdir -p "$XDG_CONFIG_HOME/ghostty"
 # textures in flight) at the moment it is torn down.
 export SHELL=/bin/sh
 draw='i=0; while :; do i=$((i+1)); echo "frame $i $(date +%N)"; sleep 0.05; done'
-[ "${NEGATIVE:-0}" = 1 ] && export GHOZTTY_TEST_NO_UNREALIZE_FINISH=1
+if [ "${NEGATIVE:-0}" = 1 ]; then export GSK_RENDERER=ngl; else unset GSK_RENDERER; fi
 hl_launch APP "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
 hl_wait_for 30 test -S "$(hl_socket)"
 hl_check "C0c the app serves its socket" $?
-# Which GL fence path GDK took (GDK_GL_DISABLE=sync turns it off).
-grep -m1 -E '^ *sync: ' "$APP_LOG" | sed 's/^ */  gdk gl feature /'
+if [ "${NEGATIVE:-0}" = 1 ]; then
+    grep -q 'wslg: renderer left to the environment' "$APP_LOG"
+    hl_check "C0f the app leaves the user's GSK_RENDERER=ngl alone" $? "$(grep -m1 'wslg: ' "$APP_LOG")"
+else
+    grep -q 'wslg: setting GSK_RENDERER=gl' "$APP_LOG"
+    hl_check "C0f the app picked the gl renderer for WSLg" $? "$(grep -m3 'wslg: ' "$APP_LOG")"
+fi
 
 # pane_of <window-target>: the first pane id in that window.
 pane_of() {
