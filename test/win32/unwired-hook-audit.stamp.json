@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-11-28T14:34:55-08:00",
-    "commit":  "ad6f43955d",
+    "generated":  "2026-11-28T15:45:30-08:00",
+    "commit":  "6415859410",
     "uncommitted":  [
 
                     ],
@@ -159,7 +159,7 @@
                   "src/apprt/ipc/segments.zig":  "4804011167bdc7a1eb954c4c9a44d96f730ee1a5c1cfa1b26e66383df28c775c",
                   "src/apprt/ipc/server.zig":  "b1fd2345bb0978e48b30abba7d11990f03f1f4a0c055c5e4e2bfefe93450d5ae",
                   "src/apprt/ipc/shell_family.zig":  "2c54fa4311cbf1bfdcd1c5b5b2c9c74f35136dbefa55bbd60eb187f50782a245",
-                  "src/apprt/ipc/shell_folder.zig":  "648523cf190fefc366e4601088014dfe13fbf825da25109ea3e559432ebea30d",
+                  "src/apprt/ipc/shell_folder.zig":  "f955a8d8f6a112fd54d71b0cd884ae4ba3961ecf7752d47434b75b6313946a14",
                   "src/apprt/ipc/split_name_collision.zig":  "130e8526b53d4ca7f9f9bd14ad6ae2cb39d718e5262469af8bedf000981c6787",
                   "src/apprt/ipc/target_lookup.zig":  "d02b484db28ca91624449f2ea3bf1e167487dfd4fd13598f4b3c61ca629e0451",
                   "src/apprt/ipc/url_scheme.zig":  "f9c7cccb30ad4f6bd7e93e50c73e4a99845d97dc605158185eb1c4628bc1e8d6",
@@ -549,7 +549,7 @@
                   "src/apprt/win32/strip_uia.zig":  "b3aa56a2be440c387364d480521c68a6e77ca45eb6a6b2940a8df1208ece2507",
                   "src/apprt/win32/strip_uia_provider.zig":  "a24466ec87363f1c95f8e02e5914935f553f43abba56fd54f319a20a03b87177",
                   "src/apprt/win32/StripFace.zig":  "cdd93c1e218d6fb66eebdd720bc70dd7d66167e236d46b8fb963aad8e00b4174",
-                  "src/apprt/win32/Surface.zig":  "c71624b0e1572015d4c6251dd276bc11e3f8b2385fa362330c8ac8b6e752292b",
+                  "src/apprt/win32/Surface.zig":  "1be3dc608684f05faf7460cc67c4e32ff3e698ee75a0db34253712a36b039d5d",
                   "src/apprt/win32/surface_reap.zig":  "ba55e7ecb6cec9383f704064427889dc276ac8dff7e46844f8a4a790e6b586e9",
                   "src/apprt/win32/surface_sticky.zig":  "c25eb6dd3f469d6fac4435d71781c9d82c5bcb8c096b43d46297264319da17df",
                   "src/apprt/win32/surface_window_role.zig":  "5af08d4834c92f03c30c4a642d598f21e7961c8bf976b63c55d91f90bf652528",
@@ -1716,7 +1716,7 @@
                   "test/win32/settings-window.ps1":  "59030d65c39cd0846938366156706661bdcc230bc27edf23827e914bddd587fd",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
-                  "test/win32/shell-starting-folder.ps1":  "88ee7f33cf2d17be598966169596b55135ba2eb0cb0988541c0394eaf580ad50",
+                  "test/win32/shell-starting-folder.ps1":  "e96f8ac56d4b306d4b1403875bc8c9006e48ac71acb91284ef798f96e0fc0b19",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",
                   "test/win32/shortcut-guide.ps1":  "7124d8cb6f3e5580121d94a7d3010381856277c2acc01676635dca22a1a116b5",
                   "test/win32/sidebar-comp.ps1":  "8f24185c8d9e69ec538498b639a1ec03846f6b9ad02cf1684030a0e5ef81a20a",
