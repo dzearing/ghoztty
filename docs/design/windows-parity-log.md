@@ -41324,3 +41324,8 @@ WebKitGTK's script message carries no frame, and a page-world handler is visible
 - What: with undo on, `CloseUndo.parkWorkspace` runs the close as an immediate one (`Workspaces.closeForUndo`: hand-off or in place) but keeps the workspace whole; `Window.parkClosedWorkspace` hides it from every walk (a non-toplevel one leaves the GtkApplication; the toplevel's own becomes the frame with tabs, shells and sidebar kept, `paneSidebar()` null on a frame). Undo: `unparkClosedWorkspace` -> `Workspaces.readmit` (admit + show). Expiry: the frame runs the rest of `becomeFrame` (`endFrameWorkspace`); any other breaks its held content's `win`-group cycle before destroy - out of the app it gets no `window-removed` and never disposed, which crashed the quit on `App.deinit`'s font-grid assert. The last workspace's close ends every closed one still waiting. Seam: `workspaces.closed_for_undo`.
 - Evidence: test/linux/window-workspaces.sh ALL PASS (63 checks; new U1-U10, K12d); NEGATIVE=1 fails with 14; window-workspace-switch/-fade/-layout/-cli/-activity/-persist, window-goto-separate, window-mode, cli-close-focus, cli-windows, cli-undo, gtk-smoke ALL PASS; Linux floor ALL PASS; Windows debug build ok.
 - Filed: none.
+
+## 2026-11-28 - T2692 closed: the per-pane GPU "leak" was the meter (already fixed by T2518)
+
+- Re-measured `pane-close-memory.ps1` alone (exclusive slot, fresh Debug build): ALL PASS 59. Split A8 median 0.00 MB per closed pane (mean 1.19, the figure every red since 2026-11-04 quoted), A1 median 0.30 MB.
+- A constant mean beside a zero median means one ~12 MB driver step spread over 10 cycles, not a per-close leak. T2518's median estimator (0520417bbd) already fixed this in the meter. No code was owed; T1511's dep is now satisfied.
