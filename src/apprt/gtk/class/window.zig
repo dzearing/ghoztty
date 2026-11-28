@@ -305,6 +305,13 @@ pub const Window = extern struct {
         held_title: ?[:0]u8 = null,
         held_title_timer: c_uint = 0,
 
+        /// Dispose has begun (T3653): no title is composed or held from now
+        /// on. Tearing the template down closes tabs, each close re-titles
+        /// the window, and on a hidden window that would arm a fresh
+        /// `held_title_timer` after dispose removed the last one - a timer
+        /// that then fired into the freed window.
+        disposing: bool = false,
+
         /// When a title was last set on the window (monotonic ms), or null
         /// before the first: a hidden window's first title always lands.
         title_landed_ms: ?i64 = null,
@@ -2563,6 +2570,8 @@ pub const Window = extern struct {
 
     fn dispose(self: *Self) callconv(.c) void {
         const priv = self.private();
+        // T3653: nothing titles the window from here on (see `disposing`).
+        priv.disposing = true;
 
         // T3648: before anything else, every workspace's content is back in
         // a window of its own, so none goes down with a toplevel it was
@@ -3257,6 +3266,7 @@ pub const Window = extern struct {
     /// tab's, then the activity suffix (" (busy)", " (question)").
     pub fn syncTitle(self: *Self) void {
         const priv = self.private();
+        if (priv.disposing) return;
         const base: ?[]const u8 = priv.title_override orelse blk: {
             const page = priv.tab_view.getSelectedPage() orelse break :blk null;
             const tab = gobject.ext.cast(Tab, page.getChild()) orelse break :blk null;
