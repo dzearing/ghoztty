@@ -3323,7 +3323,9 @@ fn sameWorkingDirectory(a: ?configpkg.Config.WorkingDirectory, b: ?configpkg.Con
 fn applyShellStartingFolder(self: *Surface, config: *configpkg.Config, wd_untouched: bool) !void {
     const sf = apprt.ipc.shell_folder;
     const values = self.app.config.@"shell-working-directory".list.items;
-    if (values.len == 0) return;
+    // T3906: a WSL pane is not done when there is no per-shell list - its
+    // default is `~`, never the `/mnt/c` mirror of its Windows process folder.
+    if (values.len == 0 and self.shell_family != .wsl) return;
     const carena = config._arena.?.allocator();
 
     const command_argv: ?[]const []const u8 = if (config.command) |c| switch (c) {
@@ -3335,14 +3337,15 @@ fn applyShellStartingFolder(self: *Surface, config: *configpkg.Config, wd_untouc
         .shell => |s| try sf.splitCommandLine(carena, s),
     } else null;
 
-    const id: sf.Identity = id: {
+    const id: ?sf.Identity = id: {
         if (self.shellSpec()) |spec| break :id sf.ofSpec(spec);
         if (self.remote_command_argv) |a| if (sf.ofArgv(a)) |i| break :id i;
         if (self.remote_shell) |s| if (s.len > 0) break :id sf.ofSpec(s);
         if (command_argv) |a| if (sf.ofArgv(a)) |i| break :id i;
-        return;
+        break :id null;
     };
-    const folder = sf.find(values, id) orelse return;
+    const found: ?[]const u8 = if (id) |i| sf.find(values, i) else null;
+    const folder = sf.startFolder(self.shell_family, found) orelse return;
 
     switch (self.shell_family) {
         .windows => {
@@ -3353,7 +3356,10 @@ fn applyShellStartingFolder(self: *Surface, config: *configpkg.Config, wd_untouc
             }
             config.@"working-directory" = .{ .path = try carena.dupe(u8, folder) };
         },
-        .wsl => _ = try self.applyWslFolder(config, folder),
+        .wsl => {
+            const applied = try self.applyWslFolder(config, folder);
+            log.info("wsl start folder: {s} applied={}", .{ folder, applied });
+        },
     }
 }
 

@@ -33,6 +33,11 @@
 #      and a new WSL window starts there; a refused value survives a page
 #      switch, Tab and closing Settings (only Esc gives it up); reopened, the
 #      row still shows the saved folder.
+#   F  (T3906, persistence OFF and ON) the bare WSL stub as the DEFAULT shell,
+#      a Windows `working-directory` and no per-shell folder: the startup
+#      window and a plain +new-window are both handed `--cd ~`. Before T3906
+#      they got no folder at all, so a real distro opened in the /mnt/c
+#      mirror of the Windows folder.
 #
 # -NegativeControl starts the app WITHOUT the per-shell lines and keeps A's
 # assertion, so A must go red: the proof that A can tell the two apart.
@@ -83,7 +88,15 @@ $cfgHome = Join-Path $tmp 'xdg'
 $cfgDir = Join-Path $cfgHome 'ghostty'
 $cfgFile = Join-Path $cfgDir 'config-debug.ghostty'
 New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
-function Write-Config {
+function Write-Config([bool]$wslDefault = $false) {
+    if ($wslDefault) {
+        # F (T3906): the bare WSL stub as the default shell, a Windows global
+        # folder, and NO per-shell folder - the shape that used to open in the
+        # /mnt/c mirror of that Windows folder.
+        $lines = @("command = $stubWsl", "working-directory = $global")
+        [System.IO.File]::WriteAllText($cfgFile, (($lines -join "`n") + "`n"))
+        return
+    }
     $lines = @(
         "command = $stubWin",
         "working-directory = $global"
@@ -216,8 +229,8 @@ function Wait-StubCommandLine([string]$stub, [string]$pattern, [int]$TimeoutMs =
     return $null
 }
 
-function Start-App([bool]$persistence) {
-    Write-Config
+function Start-App([bool]$persistence, [bool]$wslDefault = $false) {
+    Write-Config $wslDefault
     Remove-Item $errlog -ErrorAction SilentlyContinue
     $env:XDG_CONFIG_HOME = $cfgHome
     $env:GHOZTTY_SETTINGS_BACKUP_DIR = (Join-Path $tmp 'backups')
@@ -283,6 +296,30 @@ function Run-Sections([string]$tag, [bool]$persistence) {
     }
     $seen = (@(Get-StubCommandLines $stubWsl) | ForEach-Object { ($_ -split 'stub\\')[-1] }) -join ' | '
     Assert ($after -gt $before) "C[$tag]: an explicit ~ is kept, not replaced by the shell's own folder (stub processes: $seen)"
+}
+
+# --- F (T3906): a default WSL shell never starts in a Windows folder -------
+# The default shell is the bare WSL stub, with no folder in its command line
+# and a Windows `working-directory`. Every new pane on it - the startup window
+# and a plain +new-window - must be handed `--cd ~`, so the distro opens in its
+# own home instead of translating the Windows folder into /mnt/c/....
+function Run-WslDefault([string]$tag) {
+    $hit = Wait-StubCommandLine $stubWsl '*--cd ~*'
+    $seen = (@(Get-StubCommandLines $stubWsl) | ForEach-Object { ($_ -split 'stub\\')[-1] }) -join ' | '
+    Assert ($null -ne $hit) "F[$tag]: the startup window on a default WSL shell is handed --cd ~, not its Windows folder (stub processes: $seen)"
+    $before = @(Get-StubCommandLines $stubWsl | Where-Object { $_ -like '*--cd ~*' }).Count
+    $r = Run-CliArgs @('+new-window', "--target=t3906new$tag$PID")
+    Assert ($r.Code -eq 0) "F[$tag]: a plain +new-window exits 0 (got '$($r.Code)' $($r.Text))"
+    $deadline = (Get-Date).AddSeconds(15)
+    $after = $before
+    while ((Get-Date) -lt $deadline -and $after -le $before) {
+        Start-Sleep -Milliseconds 250
+        $after = @(Get-StubCommandLines $stubWsl | Where-Object { $_ -like '*--cd ~*' }).Count
+    }
+    $seen = (@(Get-StubCommandLines $stubWsl) | ForEach-Object { ($_ -split 'stub\\')[-1] }) -join ' | '
+    Assert ($after -gt $before) "F[$tag]: a plain +new-window on it starts at --cd ~ too (stub processes: $seen)"
+    $bare = @(Get-StubCommandLines $stubWsl | Where-Object { $_ -notlike '*--cd*' })
+    Assert ($bare.Count -eq 0) "F[$tag]: no WSL pane was started without a Linux folder ($($bare.Count) bare)"
 }
 
 Write-Host 'T3770 a starting folder per shell'
@@ -370,6 +407,14 @@ try {
         Reset-RepoState
         if (-not (Start-App $true)) { Write-TestAssertedNothing -Reason 'GUI did not come up (persistence on)' -Label 'shell-starting-folder'; exit 1 }
         Run-Sections 'on' $true
+
+        # ================= F: a default WSL shell, both spawn paths ========
+        foreach ($p in @($false, $true)) {
+            $tag = $(if ($p) { 'on' } else { 'off' })
+            Reset-RepoState
+            if (-not (Start-App $p $true)) { Write-TestAssertedNothing -Reason "GUI did not come up (F, persistence $tag)" -Label 'shell-starting-folder'; exit 1 }
+            Run-WslDefault $tag
+        }
     }
 
     Assert (-not (Test-TestDesktopLeak -ProcessId $app.Pid)) 'the run never took the interactive desktop'
@@ -399,4 +444,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'shell-starting-folder' -MinPass 30
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'shell-starting-folder' -MinPass 36

@@ -259,6 +259,22 @@ pub fn withWslStartFolder(
     return out;
 }
 
+/// The folder a new pane on a `family` shell starts in when nothing asked for
+/// one and nothing was inherited (T3906): its `shell-working-directory` entry
+/// (`found`), else - for a WSL shell - the distro's `~`. Null for a Windows
+/// shell with no entry, which keeps the global `working-directory`.
+///
+/// The `~` is the fix: a WSL shell with no folder in its argv (`wsl.exe`,
+/// `wsl.exe -d Ubuntu`) started in the `/mnt/c` mirror of the pane's Windows
+/// process folder - the home folder, the launch folder, a chosen Windows
+/// folder - which is the opposite of "this window is Linux".
+pub fn startFolder(family: Family, found: ?[]const u8) ?[]const u8 {
+    return switch (family) {
+        .windows => found,
+        .wsl => found orelse "~",
+    };
+}
+
 /// `argv` back as the whitespace-split command line `splitCommandLine`
 /// reads: the program quoted when it holds a space. Null when any later word
 /// holds whitespace - that line would split it in two.
@@ -443,4 +459,22 @@ test "T3772 withWslStartFolder: replaces ~, appends to a folderless shell, leave
     try testing.expect((try withWslStartFolder(arena, @as(A, &.{ "wsl.exe", "ls", "-l" }), "/srv")) == null);
     try testing.expect((try withWslStartFolder(arena, @as(A, &.{ "wsl.exe", "-d" }), "/srv")) == null);
     try testing.expect((try withWslStartFolder(arena, @as(A, &.{}), "/srv")) == null);
+}
+
+test "T3906 startFolder: a WSL shell starts in ~ unless its own folder says otherwise" {
+    try testing.expectEqualStrings("~", startFolder(.wsl, null).?);
+    try testing.expectEqualStrings("~/git", startFolder(.wsl, "~/git").?);
+    try testing.expectEqualStrings("/mnt/d/src", startFolder(.wsl, "/mnt/d/src").?);
+    try testing.expect(startFolder(.windows, null) == null);
+    try testing.expectEqualStrings("D:\\src", startFolder(.windows, "D:\\src").?);
+
+    // The default joins a folderless interactive argv as `--cd ~`, so no
+    // Windows process folder is ever translated into `/mnt/c/...`.
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const bare = (try withWslStartFolder(arena, @as(A, &.{ "wsl.exe", "-d", "Ubuntu" }), startFolder(.wsl, null).?)).?;
+    try testing.expectEqual(@as(usize, 5), bare.len);
+    try testing.expectEqualStrings("--cd", bare[3]);
+    try testing.expectEqualStrings("~", bare[4]);
 }
