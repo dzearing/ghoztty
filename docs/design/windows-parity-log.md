@@ -41333,3 +41333,7 @@ WebKitGTK's script message carries no frame, and a page-world handler is visible
 - What: verification only. The installed release (1.56.44+3be3c5d7f) carries T2679's ARP orphan sweep (bce5d7188), and its first launch cleared the orphaned Apps & Features rows.
 - Evidence: test/win32/arp-version.ps1 ALL PASS (23), C1 PASS; scripts/arp-version-check.ps1 exit 0 with exactly one listed entry, display 1.56.44 and sequencing 26.11.28482 matching the cached package.
 - Filed: none.
+## 2026-11-28 11:10 lane b - T2698: unset Shell / Start-in rows no longer show the changed dot
+- What: `SettingsSources.Reader.isModified` treats `command` and `working-directory` (keys `Config.finalize` fills on every launch) as changed only when a loaded file sets them; it used to compare the finalized live value with the null schema default. GTK reuses this reader, so Linux is fixed too.
+- Evidence: floor-lane all PASS (new unit test in the win32 lane); settings-window.ps1 ALL PASS (187, 4 new B rows); the guards this made due ALL PASS; harness floor PASS.
+- Filed: T3900 (seat mac, the same comparison in SettingsModel.isModified).

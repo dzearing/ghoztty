@@ -345,6 +345,21 @@ try {
     $unmod = @($changed | Where-Object { -not [bool]$_.modified })
     Assert ($unmod.Count -eq 0) "B: every Changed row differs from the default (offenders: $(@($unmod | ForEach-Object { $_.key }) -join ', '))"
     Assert ($null -ne (Find-Row $s 'font-size') -and $null -ne (Find-Row $s 'cursor-style')) 'B: Changed includes the file key and the include key'
+    # T2698: Shell and Start new windows in are filled in by the config's
+    # finalize on every launch (cmd.exe, the home folder), so their live value
+    # always differs from the schema default. No file sets them here, so
+    # neither is changed.
+    $s = Invoke-Settings @('--op=state', '--page=terminal')
+    $cmdRow = Find-Row $s 'command'
+    $wdRow = Find-Row $s 'working-directory'
+    Assert ($cmdRow -and -not [bool]$cmdRow.modified -and -not [bool]$cmdRow.set_in_file) "B: an unset Shell row carries no changed dot (modified=$($cmdRow.modified) effective='$($cmdRow.effective)')"
+    Assert ($wdRow -and -not [bool]$wdRow.modified -and -not [bool]$wdRow.set_in_file) "B: an unset Start new windows in row carries no changed dot (modified=$($wdRow.modified) effective='$($wdRow.effective)')"
+    $tc = @($s.data.pages | Where-Object { $_.id -eq 'terminal' })[0]
+    Assert ($tc -and [int]$tc.count -eq 0) "B: ...and the Terminal page counts no changed keys ($($tc.count))"
+    $resolvedChanged = @($changed | Where-Object { [string]$_.key -in @('command', 'working-directory') })
+    Assert ($resolvedChanged.Count -eq 0) "B: ...and neither is listed under Changed ($(@($resolvedChanged | ForEach-Object { $_.key }) -join ', '))"
+    # Back to All Settings > Changed, where the rest of B expects to be.
+    [void](Invoke-Settings @('--op=state', '--page=advanced', '--filter=changed'))
 
     $s = Invoke-Settings @('--op=state', '--query=font-size')
     Assert ([bool]$s.data.searching) 'B: typing in Search switches to results'

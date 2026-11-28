@@ -297,8 +297,13 @@ pub const Reader = struct {
 
     /// Differs from the default - set here or in another file. Drives the
     /// row's changed dot and the "Changed" filter.
+    ///
+    /// A key `Config.finalize` fills in (`finalize_resolved`) always differs
+    /// from its schema default in the live config, file or no file, so for
+    /// those the question is only whether a loaded file sets it (T2698).
     pub fn isModified(self: Reader, key: []const u8) bool {
         if (self.isSetInFile(key)) return true;
+        if (isFinalizeResolved(key)) return self.sources.countSetting(key) > 0;
         const eff: []const []const u8 = if (self.effective.get(key)) |e| e.values else &.{};
         const def: []const []const u8 = if (self.catalog.get(key)) |e| e.values else &.{};
         if (eff.len != def.len) return true;
@@ -342,6 +347,18 @@ pub const Reader = struct {
         return out.toOwnedSlice(alloc);
     }
 };
+
+/// Keys whose schema default is "unset" and that `Config.finalize` resolves
+/// to a concrete value on every launch: `command` gets the default shell
+/// (`cmd.exe` on Windows, `$SHELL`/passwd elsewhere) and `working-directory`
+/// the home folder or the launch directory. Comparing their live value with
+/// the default would mark them changed in an empty config (T2698).
+pub const finalize_resolved = [_][]const u8{ "command", "working-directory" };
+
+pub fn isFinalizeResolved(key: []const u8) bool {
+    for (finalize_resolved) |k| if (std.mem.eql(u8, k, key)) return true;
+    return false;
+}
 
 fn allEmpty(vals: []const []const u8) bool {
     for (vals) |v| if (v.len > 0) return false;
@@ -543,6 +560,52 @@ test "SettingsSources: the Reader reads the file first, then the live config" {
     // Set only in another file: modified, not set here.
     try testing.expect(r.isModified("cursor-style"));
     try testing.expect(!r.isModified("theme"));
+}
+
+test "SettingsSources: keys finalize resolves are unchanged until a file sets them (T2698)" {
+    var d = try Dir.init();
+    defer d.deinit();
+    try d.write("config.ghostty", "font-size = 15\nconfig-file = work.ghostty\n");
+    try d.write("work.ghostty", "font-size = 16\n");
+    const mine = try d.path("config.ghostty");
+    defer testing.allocator.free(mine);
+    var s = try load(testing.allocator, mine, &.{});
+    defer s.deinit();
+
+    var cat = try SettingsCatalog.defaults(testing.allocator);
+    defer cat.deinit();
+    // The live config as finalize leaves it with nothing in any file: a
+    // default shell and a resolved home folder.
+    var cfg = try @import("../../config.zig").Config.default(testing.allocator);
+    defer cfg.deinit();
+    const ca = cfg._arena.?.allocator();
+    cfg.command = .{ .shell = try ca.dupeZ(u8, "cmd.exe") };
+    cfg.@"working-directory" = .{ .path = try ca.dupe(u8, "C:\\Users\\someone") };
+    var eff = try SettingsCatalog.describe(testing.allocator, &cfg, false);
+    defer eff.deinit();
+    // The live values do differ from the schema default...
+    try testing.expect(!std.mem.eql(u8, eff.get("command").?.value(), cat.get("command").?.value()));
+
+    const r: Reader = .{ .catalog = &cat, .effective = &eff, .sources = &s, .file = &s.main().?.text };
+    // ...but nothing sets them, so no changed dot.
+    try testing.expect(!r.isModified("command"));
+    try testing.expect(!r.isModified("working-directory"));
+    const changed = try r.allSettings(testing.allocator, .changed, "");
+    defer testing.allocator.free(changed);
+    for (changed) |k| try testing.expect(!isFinalizeResolved(k));
+
+    // Set in the user's file, or only in an include: changed.
+    var d2 = try Dir.init();
+    defer d2.deinit();
+    try d2.write("config.ghostty", "command = pwsh\nconfig-file = work.ghostty\n");
+    try d2.write("work.ghostty", "working-directory = inherit\n");
+    const mine2 = try d2.path("config.ghostty");
+    defer testing.allocator.free(mine2);
+    var s2 = try load(testing.allocator, mine2, &.{});
+    defer s2.deinit();
+    const r2: Reader = .{ .catalog = &cat, .effective = &eff, .sources = &s2, .file = &s2.main().?.text };
+    try testing.expect(r2.isModified("command"));
+    try testing.expect(r2.isModified("working-directory"));
 }
 
 test "SettingsSources: All Settings filters by changed and by search" {
