@@ -44,10 +44,15 @@
 #      count. The COUNT is the assertion and the clock is not, because how long
 #      a wait costs is a property of the machine (a compositor throttling
 #      presents) while how many times the UI thread stopped to wait is a
-#      property of the code.
+#      property of the code. Measured on the 'unheld' shape
+#      (`GHOZTTY_DRAG_NO_HOLD`, T2690): since T2459 the shipped drag holds the
+#      grids and resizes none per move.
+#   B2. (T2690) The shipped drag's per-move cost: every pane window moves
+#      (resizes/move = pane count) and the UI thread waits for NO frame.
 #   C. The shape this replaced really did multiply - 8 waits per move at 8
-#      panes - and really did grow with the pane count. Without C, B passes on
-#      a build where the frame wait was simply deleted.
+#      panes - and really did grow with the pane count ('serial', which is
+#      the no-hold control plus the per-pane wait). Without C, B passes on a
+#      build where the frame wait was simply deleted.
 #   D. A batched drag holds two frames or better per move, and the drags being
 #      compared really ran (tick counts).
 #   G. (T2368) The pane sidebar's edge drag, on a 4-pane window: it reports
@@ -296,6 +301,15 @@ function Measure-DragShape([string]$mode, [int[]]$counts, [int]$moves) {
     Kill-RepoInstances
     if ($mode -eq 'serial') { $env:GHOZTTY_DRAG_SERIAL_WAIT = '1' }
     else { Remove-Item env:GHOZTTY_DRAG_SERIAL_WAIT -ErrorAction SilentlyContinue }
+    # T2690: since T2459/T2623 a divider drag holds every terminal's grid, so
+    # the shipped drag resizes no grid and waits for no frame per move at all,
+    # and the serial knob alone had nothing left to multiply (0 waits at every
+    # pane count). `GHOZTTY_DRAG_NO_HOLD` puts the per-step resize back:
+    # 'serial' is then the shape the user reported (one wait per pane per
+    # move), 'unheld' is T1343's batched wait (one per move), and 'batched' -
+    # the default - is what ships.
+    if ($mode -eq 'serial' -or $mode -eq 'unheld') { $env:GHOZTTY_DRAG_NO_HOLD = '1' }
+    else { Remove-Item env:GHOZTTY_DRAG_NO_HOLD -ErrorAction SilentlyContinue }
     # T1345's control shape: the pre-fix layered-chrome fan-out, on the same
     # build and the same box, so the two are comparable at all. The wait stays
     # batched here so the only thing that differs from 'batched' is the chrome.
@@ -358,6 +372,7 @@ function Measure-DragShape([string]$mode, [int[]]$counts, [int]$moves) {
     } finally {
         Kill-RepoInstances
         Remove-Item env:GHOZTTY_DRAG_SERIAL_WAIT -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_DRAG_NO_HOLD -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_CHROME_FANOUT_LEGACY -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_COMP_PANE_TREE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue
@@ -500,8 +515,8 @@ try {
     # its table - section A fails on it - instead of borrowing another
     # count's sample.
     $gpuStart = Get-GpuLoad3D
-    $serial = @{}; $fanout = @{}; $batched = @{}; $tree = @{}; $treeSerial = @{}
-    $shapes = [ordered]@{ serial = $serial; fanout = $fanout; batched = $batched; tree = $tree; treeserial = $treeSerial }
+    $serial = @{}; $unheld = @{}; $fanout = @{}; $batched = @{}; $tree = @{}; $treeSerial = @{}
+    $shapes = [ordered]@{ serial = $serial; unheld = $unheld; fanout = $fanout; batched = $batched; tree = $tree; treeserial = $treeSerial }
     foreach ($mode in $shapes.Keys) {
         foreach ($c in ($PaneCounts | Sort-Object)) {
             $r = Measure-DragShape $mode @($c) $Moves
@@ -529,10 +544,13 @@ try {
     Assert ($serial.Keys.Count -eq $PaneCounts.Count) `
     ("the serial shape produced a drag summary at every pane count " +
         "($($serial.Keys.Count)/$($PaneCounts.Count))")
+    Assert ($unheld.Keys.Count -eq $PaneCounts.Count) `
+    ("the unheld shape produced a drag summary at every pane count " +
+        "($($unheld.Keys.Count)/$($PaneCounts.Count))")
     Assert ($batched.Keys.Count -eq $PaneCounts.Count) `
     ("the batched shape produced a drag summary at every pane count " +
         "($($batched.Keys.Count)/$($PaneCounts.Count))")
-    if ($serial.Keys.Count -eq 0 -or $batched.Keys.Count -eq 0) {
+    if ($serial.Keys.Count -eq 0 -or $unheld.Keys.Count -eq 0 -or $batched.Keys.Count -eq 0) {
         throw 'no drag samples at all - GHOZTTY_PERF oracle missing (release build?)'
     }
     # Having a row is not having the RIGHT row (T2240): on 2026-10-24 every
@@ -564,19 +582,41 @@ try {
     # ~0 in both shapes, timeouts 0). How many times the UI thread agreed to
     # stop and wait is a property of the CODE, it is what multiplies by 16 ms on
     # a real desktop, and it is the same number on any box.
+    #
+    # Measured on the UNHELD shape (T2690): the shipped drag holds the grids
+    # (T2459) and waits for nothing per move, so T1343's batch is only
+    # exercised where the grids really resize - a rest mid-drag, the release,
+    # and the `GHOZTTY_DRAG_NO_HOLD` control that keeps every step resizing.
+    $uLo = $unheld[$lo]; $uHi = $unheld[$hi]
     $bLo = $batched[$lo]; $bHi = $batched[$hi]
-    $flat = ($bHi.WaitsMax -le 1 -and $bLo.WaitsMax -le 1)
+    $flat = ($uHi.WaitsMax -le 1 -and $uLo.WaitsMax -le 1)
     if ($NegativeControl) { $flat = -not $flat }
-    Assert $flat ("one mouse move performs ONE frame wait at every pane count " +
-        "(${lo} panes: $($bLo.WaitsMax) wait/move, $hi panes: $($bHi.WaitsMax) wait/move)")
+    Assert $flat ("a drag that resizes the grids performs ONE frame wait per move at every pane count " +
+        "(unheld: ${lo} panes $($uLo.WaitsMax) wait/move, $hi panes $($uHi.WaitsMax) wait/move)")
+
+    # ---- B2. the shipped drag's per-move cost holds no frame wait (T2690) -
+    # What a mouse move costs on the default drag: every pane WINDOW still
+    # follows the layout (resizes/move = the pane count, so the move did real
+    # work), and the UI thread stops for NO frame - the grids are held and
+    # take their size once at a rest or the release. A wait creeping back in
+    # is a cost that multiplies by 16 ms on a vsync-throttled desktop.
+    $heldFree = ($bHi.WaitsMax -eq 0 -and $bLo.WaitsMax -eq 0 -and
+        $bHi.ResizesMax -ge $hi -and $bLo.ResizesMax -ge $lo)
+    if ($NegativeControl) { $heldFree = -not $heldFree }
+    Assert $heldFree ("the shipped drag moves every pane and waits for no frame per move " +
+        "(${lo} panes: $($bLo.ResizesMax) resizes/$($bLo.WaitsMax) waits per move, " +
+        "$hi panes: $($bHi.ResizesMax)/$($bHi.WaitsMax))")
+    # Reported, not asserted - a clock on this box is not the code's property.
+    Rep ("  per-move cost at $hi panes: serial $($serial[$hi].MeanUs)us (wait $($serial[$hi].MeanWaitUs)us), " +
+        "unheld $($uHi.MeanUs)us (wait $($uHi.MeanWaitUs)us), held/shipped $($bHi.MeanUs)us (wait $($bHi.MeanWaitUs)us)")
 
     # ---- C. the shape this replaced really did multiply ------------------
     # Without this, B passes just as happily on a build where the whole frame
     # wait has been deleted, or on one where nothing resizes at all.
     $sLo = $serial[$lo]; $sHi = $serial[$hi]
-    Assert ($sHi.WaitsMax -gt $bHi.WaitsMax) `
+    Assert ($sHi.WaitsMax -gt $uHi.WaitsMax) `
     ("the per-pane wait this replaced multiplied by the pane count: at $hi panes " +
-        "it waited $($sHi.WaitsMax) times per move, the batched pass waits $($bHi.WaitsMax)")
+        "it waited $($sHi.WaitsMax) times per move, the batched pass waits $($uHi.WaitsMax)")
     Assert ($sHi.WaitsMax -gt $sLo.WaitsMax) `
     ("...and it got worse with every split, which is the user's report: " +
         "$($sLo.WaitsMax) waits/move at $lo panes, $($sHi.WaitsMax) at $hi")
@@ -619,15 +659,22 @@ try {
     ("the legacy-chrome shape produced a drag summary at every pane count " +
         "($($fanout.Keys.Count)/$($PaneCounts.Count))")
 
-    $fewer = ($bHi.ChromeMoves -lt $fHi.ChromeMoves)
+    # T2690: since T2491 the washes (and the rest of a composition pane's
+    # chrome) are child visuals of the pane's own tree, so a drag moves NO
+    # chrome popup in either shape - the legacy fan-out has nothing left to
+    # fan out (0 moves, 0 walks). Zero is then the best answer, not a dead
+    # measurement: section E2 below proves the washes are really up. A popup
+    # that comes back must still move less than the legacy shape moves it.
+    $fewer = ($bHi.ChromeMoves -eq 0 -or $bHi.ChromeMoves -lt $fHi.ChromeMoves)
     if ($NegativeControl) { $fewer = -not $fewer }
-    Assert $fewer ("one mouse move repositions less chrome than it used to: at $hi " +
-        "panes $($fHi.ChromeMoves) moves became $($bHi.ChromeMoves)")
+    Assert $fewer ("one mouse move repositions less chrome than it used to, or none: at $hi " +
+        "panes legacy $($fHi.ChromeMoves) moves, now $($bHi.ChromeMoves)")
 
-    Assert ($bHi.ChromeHeals -eq 0 -and $fHi.ChromeHeals -gt 0) `
+    # Legacy heals on every reposition, so it walks only when something moved.
+    Assert ($bHi.ChromeHeals -eq 0 -and ($fHi.ChromeHeals -gt 0 -or $fHi.ChromeMoves -eq 0)) `
     ("a live layout pass no longer walks the z-order for popups that were " +
-        "already up (at $hi panes: $($fHi.ChromeHeals) walks/move -> " +
-        "$($bHi.ChromeHeals))")
+        "already up (at $hi panes: legacy $($fHi.ChromeHeals) walks/move over " +
+        "$($fHi.ChromeMoves) moves -> $($bHi.ChromeHeals))")
 
     Assert ($bHi.ChromeBlits -lt $fHi.ChromeBlits) `
     ("...and no longer hands the compositor bitmaps it already has (at $hi " +

@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T09:14:31-08:00",
-    "commit":  "3be3c5d7fb",
+    "generated":  "2026-11-28T09:35:05-08:00",
+    "commit":  "167e4d3c62",
     "uncommitted":  [
-                        "test/win32/settings-agent-sessions.ps1"
+                        "test/win32/drag-perf.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -155,7 +155,7 @@
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
                   "test/win32/drag-glide.ps1":  "d8af11cfa221d6d1b3ba0fc9d6ec6ae0aca7c7641ae846a307e53da882c75b03",
-                  "test/win32/drag-perf.ps1":  "4509e2e7575e64baf1fa98c68129848e9a8232f22cc06a9fd520378d6fcc539d",
+                  "test/win32/drag-perf.ps1":  "c121acb7c43e5e916f976ec900520dedd15437e9acefaf36c57970057cde660a",
                   "test/win32/drag-stall.ps1":  "4e44e4d0d58e32aec2e41699007c34b9d4029c6a5f090cec060dfcd17b0708ee",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
                   "test/win32/edge-drag-rate.ps1":  "347f2a2b401ac9596622fb3bff430db896a07457a83af4ab9a7ee024eddd7917",
@@ -554,7 +554,6 @@
                   "test/win32/session-vanished.ps1":  "e0019c099845add5401f0faf816a19db34eb148ba1dc8a4b7d8b390ad86ab0a5",
                   "test/win32/set-state-attention.ps1":  "01020c4f6ba69601bccf89de8576541028072066b5c0445a44772166ecf9c732",
                   "test/win32/settings-advanced.ps1":  "163e889110586bcab9f17f189fc06e6e0c16bb733e35a734c65f157a4e81ab1f",
-                  "test/win32/settings-agent-sessions.ps1":  "1e8c72d66b32ab02f1139df1fea41e6b709dc62cb2c529dde15d833446d40285",
                   "test/win32/settings-keyboard.ps1":  "c5fb9c0453ff13912c891f1680b89dc55c9c0f8d0c5b0f5c2cef6d7b6a32548b",
                   "test/win32/settings-open-latency.ps1":  "2d89e51886b2d7042ec60cb6e3835ef66b809e9c6aa9c3a5bd951d38fd0c4f72",
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
@@ -586,7 +585,7 @@
                   "test/win32/stack-caret-on-show.ps1":  "70db1bcbb5a17f5e0819d05b500a247ed314f385d7ef752d37f7450866d95541",
                   "test/win32/stack-collapse-carry.ps1":  "2fb0e9c3403e77a583f2eee95338ea9b0cbd9005eff39ca7dd278e5e202b713c",
                   "test/win32/stack-collapse-drag.ps1":  "3920e3507becefdfffe664522336401ed45fe9c6b0006b85494d199f0cad090f",
-                  "test/win32/stack-fold-slide.ps1":  "3075a0fe178b4138f60e5514ca2abe0df165ca0b8988b2425a90b93011f30667",
+                  "test/win32/stack-fold-slide.ps1":  "c5b99d280be5ab3b7a1510b95b500dc5f47b947f8f22d16c0b808bf290ee48e9",
                   "test/win32/stale-build-notify.ps1":  "4ab2898604ac45d3a62e7f78232a6e6a02081d7fee27716f1975831fda65d4a1",
                   "test/win32/startup-failure.ps1":  "17e72b90d659b5f98d19e3f18aa7aca5d9ba87004f41a10016ba96f08ca015ea",
                   "test/win32/stash-divider-drag.ps1":  "4134757458d5901fb054ee6b8c547fad766e904db689f03a7cebae7151354a79",

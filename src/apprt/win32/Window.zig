@@ -1148,6 +1148,10 @@ frame_wait_resizes: usize = 0,
 /// nothing in the product sets it, and `test\win32\drag-perf.ps1` is what it
 /// exists for.
 frame_wait_serial: bool = false,
+/// `GHOZTTY_DRAG_NO_HOLD` (T2690, `drag_hold.zig`): a drag holds no grids, so
+/// every step resizes every terminal and waits for its frame the way it did
+/// before T2459. Measurement knob only, for `test\win32\drag-perf.ps1`.
+drag_hold_off: bool = false,
 /// `GHOZTTY_RESIZE_WAIT_ANY`: end the resize wait on ANY presented frame, the
 /// way it worked before T1476, instead of on one presented at the new size.
 /// The negative control for the blink — and the shape that made it possible.
@@ -2285,6 +2289,7 @@ pub fn init(self: *Window, app: *App, options: InitOptions) !void {
     // the harness can measure both shapes on one build.
     self.drag_perf_on = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_PERF");
     self.frame_wait_serial = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DRAG_SERIAL_WAIT");
+    self.drag_hold_off = std.process.hasNonEmptyEnvVarConstant(drag_hold.no_hold_env);
     self.frame_wait_any = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_WAIT_ANY");
     self.keep_vacated_gutters = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_KEEP_VACATED_GUTTERS");
     self.clear_whole_gutters = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_CLEAR_WHOLE_GUTTERS");
@@ -14029,7 +14034,12 @@ fn syncDragHolds(self: *Window, comptime acquire_only: bool) void {
     const gesturing = self.holdGesturing();
     const glide_resizing = if (self.stack_slide) |*s| s.resize else false;
     if (!gesturing and !glide_resizing) self.drag_hold_quiet = false;
-    const want = drag_hold.wanted(.{ .gesturing = gesturing, .glide_resizing = glide_resizing, .quiet = self.drag_hold_quiet });
+    const want = drag_hold.wanted(.{
+        .gesturing = gesturing,
+        .glide_resizing = glide_resizing,
+        .quiet = self.drag_hold_quiet,
+        .disabled = self.drag_hold_off,
+    });
     if (acquire_only and !want) return;
     var held: u32 = 0;
     var released: u32 = 0;

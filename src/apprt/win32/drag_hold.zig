@@ -31,12 +31,22 @@ pub const Live = struct {
     glide_resizing: bool,
     /// The hand has rested `quiet_ms` since its last move.
     quiet: bool,
+    /// `GHOZTTY_DRAG_NO_HOLD` (T2690): the measurement control that puts the
+    /// pre-T2459 drag back - every step resizes every grid and waits for its
+    /// frame - so `test\win32\drag-perf.ps1` can still measure the per-pane
+    /// frame wait the hold replaced, on the same build. Nothing in the
+    /// product sets it.
+    disabled: bool = false,
 };
 
 /// Whether the terminals on show hold their size now.
 pub fn wanted(l: Live) bool {
+    if (l.disabled) return false;
     return (l.gesturing or l.glide_resizing) and !l.quiet;
 }
+
+/// The measurement knob's name (T2690).
+pub const no_hold_env = "GHOZTTY_DRAG_NO_HOLD";
 
 /// Whether one pane's terminal holds: only the active tab's, and never one
 /// opening out of its strip, which is presized exactly before it shows
@@ -60,6 +70,12 @@ test "a drag holds every terminal on show until the hand rests or the motion end
     try testing.expect(!wanted(.{ .gesturing = true, .glide_resizing = false, .quiet = true }));
     // Nothing moving: nothing held.
     try testing.expect(!wanted(.{ .gesturing = false, .glide_resizing = false, .quiet = false }));
+}
+
+test "the no-hold control holds nothing, whatever the motion" {
+    try testing.expect(!wanted(.{ .gesturing = true, .glide_resizing = false, .quiet = false, .disabled = true }));
+    try testing.expect(!wanted(.{ .gesturing = false, .glide_resizing = true, .quiet = false, .disabled = true }));
+    try testing.expect(!wanted(.{ .gesturing = true, .glide_resizing = true, .quiet = false, .disabled = true }));
 }
 
 test "only the active tab's panes hold, and never one opening out of its strip" {

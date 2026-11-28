@@ -358,6 +358,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = the shipped frame pacing during a drag."
         },
+        "GHOZTTY_DRAG_NO_HOLD": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2690. unset = a divider/grip drag holds every terminal's grid (T2459), which is what ships; set only by drag-perf.ps1's serial and unheld control shapes, whose batched/fanout/tree shapes run it unset."
+        },
         "GHOZTTY_RESIZE_BURST": {
             "class": "non-default",
             "unset": "shipped-elsewhere",
