@@ -1444,7 +1444,20 @@ fn seamWindow(arena: Allocator, app: Context, target_arg: ?[]const u8, verb: []c
 /// `hidden-when: action-disabled` row (T3691's Background Update Ready…) is
 /// on screen exactly when it is true. Null for an item with no `app.`/`win.`
 /// action.
-const MenuEntry = struct { label: []const u8, action: ?[]const u8, section: usize, enabled: ?bool = null };
+const MenuEntry = struct {
+    label: []const u8,
+    action: ?[]const u8,
+    section: usize,
+    enabled: ?bool = null,
+    /// The item's string target (T3789: a shell row's path), or null.
+    target: ?[]const u8 = null,
+    /// The label of the submenu holding the item (T3789), or null for a
+    /// top-level item.
+    submenu: ?[]const u8 = null,
+    /// The label of the section holding the item, when it has one (T3789:
+    /// the dropdown's "New Tab" / "New Split").
+    section_label: ?[]const u8 = null,
+};
 
 fn menuActionEnabled(window: *Window, detailed: []const u8) ?bool {
     var buf: [128]u8 = undefined;
@@ -1464,30 +1477,62 @@ fn menuActionEnabled(window: *Window, detailed: []const u8) ?bool {
 }
 
 /// Every item of `menu`, sections flattened in order (`section` counts them).
+/// A submenu is listed as its own item, then its items follow carrying its
+/// label in `submenu` (T3789).
 fn collectMenu(arena: Allocator, menu: *gio.MenuModel, out: *std.ArrayList(MenuEntry), section: *usize) Allocator.Error!void {
+    try collectMenuIn(arena, menu, out, section, null, null);
+}
+
+/// A menu item's string attribute `name`, or null when it has none (or
+/// one of another type: `getString` on a non-string is a GLib critical).
+fn menuStringAttr(arena: Allocator, menu: *gio.MenuModel, idx: c_int, name: [*:0]const u8) Allocator.Error!?[]const u8 {
+    const v = menu.getItemAttributeValue(idx, name, null) orelse return null;
+    defer v.unref();
+    if (!std.mem.eql(u8, std.mem.span(v.getTypeString()), "s")) return null;
+    return try arena.dupe(u8, std.mem.span(v.getString(null)));
+}
+
+fn collectMenuIn(
+    arena: Allocator,
+    menu: *gio.MenuModel,
+    out: *std.ArrayList(MenuEntry),
+    section: *usize,
+    submenu: ?[]const u8,
+    section_label: ?[]const u8,
+) Allocator.Error!void {
     const n: usize = @intCast(@max(menu.getNItems(), 0));
     for (0..n) |i| {
         const idx: c_int = @intCast(i);
         if (menu.getItemLink(idx, "section")) |sub| {
             defer sub.unref();
             section.* += 1;
-            try collectMenu(arena, sub, out, section);
+            const sl = try menuStringAttr(arena, menu, idx, "label");
+            try collectMenuIn(arena, sub, out, section, submenu, sl);
             continue;
         }
-        const label = menu.getItemAttributeValue(idx, "label", null) orelse continue;
-        defer label.unref();
-        const action: ?[]const u8 = if (menu.getItemAttributeValue(idx, "action", null)) |a| a: {
-            defer a.unref();
-            break :a try arena.dupe(u8, std.mem.span(a.getString(null)));
-        } else null;
-        try out.append(arena, .{ .label = try arena.dupe(u8, std.mem.span(label.getString(null))), .action = action, .section = section.* });
+        const label = try menuStringAttr(arena, menu, idx, "label") orelse continue;
+        try out.append(arena, .{
+            .label = label,
+            .action = try menuStringAttr(arena, menu, idx, "action"),
+            .section = section.*,
+            .target = try menuStringAttr(arena, menu, idx, "target"),
+            .submenu = submenu,
+            .section_label = section_label,
+        });
+        if (menu.getItemLink(idx, "submenu")) |sub| {
+            defer sub.unref();
+            try collectMenuIn(arena, sub, out, section, label, null);
+        }
     }
 }
 
-/// `main-menu --target=<pane> [--activate=<label>]` (T3640): the target
-/// window's main menu (window.blp's `main_menu`, which both its menu buttons
-/// show) as `items[]` of label, action and section, and with `--activate`
-/// the item with that label activated the way the open menu activates it:
+/// `main-menu --target=<pane> [--menu=main|split] [--submenu=<label>]
+/// [--activate=<label>]` (T3640): the target window's main menu
+/// (window.blp's `main_menu`, which both its menu buttons show;
+/// `--menu=split` the new-tab split buttons' dropdown instead, T3789) as
+/// `items[]` of label, action, target, section and submenu, and with
+/// `--activate` the item with that label (inside `--submenu`'s submenu when
+/// given) activated, with its target, the way the open menu activates it:
 /// its action name resolved from the window (`gtk_widget_activate_action`),
 /// so an `app.` item reaches the application's action group through the
 /// window's muxer exactly as a click does. The harness has no seat to open
@@ -1495,10 +1540,20 @@ fn collectMenu(arena: Allocator, menu: *gio.MenuModel, out: *std.ArrayList(MenuE
 fn mainMenuSeam(app: Context, request: Request) Allocator.Error![]u8 {
     var target_arg: ?[]const u8 = null;
     var activate_arg: ?[]const u8 = null;
+    var menu_arg: []const u8 = "main";
+    var submenu_arg: ?[]const u8 = null;
     for (request.arguments orelse &.{}) |arg| {
         if (std.mem.startsWith(u8, arg, "--target=")) target_arg = arg["--target=".len..];
         if (std.mem.startsWith(u8, arg, "--activate=")) activate_arg = arg["--activate=".len..];
+        if (std.mem.startsWith(u8, arg, "--menu=")) menu_arg = arg["--menu=".len..];
+        if (std.mem.startsWith(u8, arg, "--submenu=")) submenu_arg = arg["--submenu=".len..];
     }
+    const split_menu = if (std.mem.eql(u8, menu_arg, "split"))
+        true
+    else if (std.mem.eql(u8, menu_arg, "main"))
+        false
+    else
+        return server.errorResponse(c_alloc, "unknown --menu '{s}' (main or split)", .{menu_arg});
     var arena_state = std.heap.ArenaAllocator.init(c_alloc);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
@@ -1507,9 +1562,12 @@ fn mainMenuSeam(app: Context, request: Request) Allocator.Error![]u8 {
         .reply => |r| return r,
     };
 
+    // What opening a menu does first (T3789): re-check which rows apply.
+    window.seamSyncActions();
+
     var items: std.ArrayList(MenuEntry) = .{};
     var section: usize = 0;
-    try collectMenu(arena, window.seamMainMenu(), &items, &section);
+    try collectMenu(arena, if (split_menu) window.seamSplitMenu() else window.seamMainMenu(), &items, &section);
     for (items.items) |*it| {
         if (it.action) |a| it.enabled = menuActionEnabled(window, a);
     }
@@ -1517,11 +1575,26 @@ fn mainMenuSeam(app: Context, request: Request) Allocator.Error![]u8 {
     var activated: ?bool = null;
     if (activate_arg) |want| {
         const item = for (items.items) |it| {
-            if (std.mem.eql(u8, it.label, want)) break it;
-        } else return server.errorResponse(c_alloc, "the main menu has no item '{s}'", .{want});
+            if (!std.mem.eql(u8, it.label, want)) continue;
+            if (submenu_arg) |sm| {
+                const in = it.submenu orelse continue;
+                if (!std.mem.eql(u8, in, sm)) continue;
+            }
+            break it;
+        } else return server.errorResponse(c_alloc, "the {s} menu has no item '{s}'", .{ menu_arg, want });
         const action = item.action orelse
-            return server.errorResponse(c_alloc, "main menu item '{s}' has no action", .{want});
-        activated = window.as(gtk.Widget).activateAction(try arena.dupeZ(u8, action), null) != 0;
+            return server.errorResponse(c_alloc, "{s} menu item '{s}' has no action", .{ menu_arg, want });
+        // A disabled row is hidden (`hidden-when`) or greyed: a click
+        // cannot reach it, so neither does the seam.
+        if (item.enabled == false) {
+            activated = false;
+        } else {
+            const param: ?*glib.Variant = if (item.target) |t|
+                glib.Variant.newString((try arena.dupeZ(u8, t)).ptr)
+            else
+                null;
+            activated = window.as(gtk.Widget).activateActionVariant(try arena.dupeZ(u8, action), param) != 0;
+        }
     }
 
     var out: std.Io.Writer.Allocating = .init(c_alloc);

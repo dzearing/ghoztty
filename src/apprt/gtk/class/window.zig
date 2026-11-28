@@ -48,6 +48,7 @@ const IpcHandlers = @import("../IpcHandlers.zig");
 const RemoteReconnect = @import("../RemoteReconnect.zig");
 const Workspaces = @import("../Workspaces.zig");
 const shell_pick = @import("../shell_pick.zig");
+const SettingsWindow = @import("../SettingsWindow.zig");
 const desk_fade = @import("../../win32/desk_fade.zig");
 const window_chord = @import("../../win32/window_chord.zig");
 const window_title_owner = @import("../../win32/window_title_owner.zig");
@@ -416,6 +417,16 @@ pub const Window = extern struct {
         tabs_end_box: *gtk.Box,
         /// The main menu both menu buttons show (T3640's seam reads it).
         main_menu: *gio.Menu,
+        /// The new-tab split buttons' dropdown (T3789): `split_menu_shells`
+        /// is its "New Tab" section, `main_menu_new_tab` the main menu's New
+        /// Tab submenu; both get the same rows from `initNewTabShellMenus`.
+        split_menu: *gio.Menu,
+        split_menu_shells: *gio.Menu,
+        main_menu_new_tab: *gio.Menu,
+        /// The header bar's and the tab bar's new-tab split buttons: opening
+        /// either dropdown re-checks which of its rows apply (T3789).
+        header_new_tab: *adw.SplitButton,
+        tabs_new_tab: *adw.SplitButton,
 
         pub var offset: c_int = 0;
     };
@@ -476,6 +487,9 @@ pub const Window = extern struct {
 
         // Initialize our actions
         self.initActionMap();
+
+        // T3789: the new-tab menus' shell rows.
+        self.initNewTabShellMenus();
 
         // T3648: the content root names its workspace, so every lookup from
         // a widget inside it reaches this Window wherever the content is.
@@ -552,6 +566,8 @@ pub const Window = extern struct {
             .init("close", actionClose, null),
             .init("close-tab", actionCloseTab, s_variant_type),
             .init("new-tab", actionNewTab, null),
+            // T3789: a new tab on the shell at the target path.
+            .init("new-tab-with-shell", actionNewTabWithShell, s_variant_type),
             .init("new-window", actionNewWindow, null),
             .init("new-remote-window", actionNewRemoteWindow, null),
             .init("prompt-surface-title", actionPromptSurfaceTitle, null),
@@ -1085,6 +1101,62 @@ pub const Window = extern struct {
             action_map.lookupAction("copy") orelse return,
         ) orelse return;
         action.setEnabled(@intFromBool(has_selection));
+
+        // T3789: the new-tab menus' shell rows are this machine's shells, so
+        // they hide (`hidden-when: action-disabled`) in a window whose panes
+        // run on another machine, as the palette's "… with Shell" rows do.
+        if (action_map.lookupAction("new-tab-with-shell")) |a| {
+            if (gobject.ext.cast(gio.SimpleAction, a)) |sa|
+                sa.setEnabled(@intFromBool(!self.isRemoteWindow()));
+        }
+    }
+
+    /// Fill the new-tab menus (T3789, the Linux half of win32's T3753 and
+    /// T3768): the "New Tab" section of the new-tab split buttons' dropdown
+    /// and the main menu's New Tab submenu get the same rows - Default Shell
+    /// (`win.new-tab`, what a click on "+" opens), then one row per
+    /// installed shell (`win.new-tab-with-shell` with the shell's path). The
+    /// list is Settings > Shell's (`SettingsWindow.installedShells`), the
+    /// one the command palette's "… with Shell" rows read, so all three
+    /// offer the same shells.
+    fn initNewTabShellMenus(self: *Self) void {
+        const priv = self.private();
+        var arena_state = std.heap.ArenaAllocator.init(Application.default().allocator());
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        const shells = SettingsWindow.installedShells(arena) catch |err| {
+            log.warn("new-tab shell menus: {}", .{err});
+            return;
+        };
+        const rows = shell_pick.menuRows(arena, shells) catch |err| {
+            log.warn("new-tab shell menus: {}", .{err});
+            return;
+        };
+        for ([_]*gio.Menu{ priv.split_menu_shells, priv.main_menu_new_tab }) |menu| {
+            menu.removeAll();
+            for (rows) |row| {
+                const item = gio.MenuItem.new(row.label.ptr, null);
+                defer item.unref();
+                if (row.path) |path| {
+                    item.setActionAndTargetValue(shell_pick.shell_action.ptr, glib.Variant.newString(path.ptr));
+                    item.setAttributeValue("hidden-when", glib.Variant.newString("action-disabled"));
+                } else {
+                    item.setActionAndTargetValue(shell_pick.default_action.ptr, null);
+                }
+                menu.appendItem(item);
+            }
+        }
+
+        // Opening either split button's dropdown re-checks the rows
+        // (`syncActions`), as opening the main menu does.
+        for ([_]*adw.SplitButton{ priv.header_new_tab, priv.tabs_new_tab }) |button| {
+            const popover = button.getPopover() orelse continue;
+            _ = gtk.Widget.signals.show.connect(popover.as(gtk.Widget), *Self, newTabDropdownShown, self, .{});
+        }
+    }
+
+    fn newTabDropdownShown(_: *gtk.Widget, self: *Self) callconv(.c) void {
+        self.syncActions();
     }
 
     fn toggleCssClass(self: *Self, class: [:0]const u8, value: bool) void {
@@ -3888,6 +3960,25 @@ pub const Window = extern struct {
         self.performBindingAction(.new_tab);
     }
 
+    /// `win.new-tab-with-shell` (T3789): a new tab on the shell whose path
+    /// is the target, from the new-tab menus' shell rows. Refused in a window
+    /// whose panes run on another machine (its rows are hidden there too).
+    fn actionNewTabWithShell(
+        _: *gio.SimpleAction,
+        param_: ?*glib.Variant,
+        self: *Window,
+    ) callconv(.c) void {
+        const param = param_ orelse return;
+        const path = std.mem.span(param.getString(null));
+        if (path.len == 0) return;
+        if (self.isRemoteWindow()) {
+            log.info("new tab with shell: refused in a remote machine's window", .{});
+            return;
+        }
+        log.info("new-tab menu: new_tab on shell {s}", .{path});
+        self.openWithShell(.new_tab, path);
+    }
+
     fn actionPromptContextTabTitle(
         _: *gio.SimpleAction,
         _: ?*glib.Variant,
@@ -4072,6 +4163,18 @@ pub const Window = extern struct {
         return self.private().main_menu.as(gio.MenuModel);
     }
 
+    /// Debug-only seam hook (T3789): the new-tab split buttons' dropdown
+    /// (the `split_menu` object of window.blp), as both buttons show it.
+    pub fn seamSplitMenu(self: *Window) *gio.MenuModel {
+        return self.private().split_menu.as(gio.MenuModel);
+    }
+
+    /// Debug-only seam hook (T3789): re-check which menu rows apply, as
+    /// opening a menu does.
+    pub fn seamSyncActions(self: *Window) void {
+        self.syncActions();
+    }
+
     // React to a signal from a command palette asking an action to be performed.
     fn signalCommandPaletteTrigger(_: *CommandPalette, action: *const input.Binding.Action, self: *Self) callconv(.c) void {
         // If the activation actually has an action, perform it.
@@ -4208,6 +4311,11 @@ pub const Window = extern struct {
             class.bindTemplateChildPrivate("header_end_box", .{});
             class.bindTemplateChildPrivate("tabs_end_box", .{});
             class.bindTemplateChildPrivate("main_menu", .{});
+            class.bindTemplateChildPrivate("split_menu", .{});
+            class.bindTemplateChildPrivate("split_menu_shells", .{});
+            class.bindTemplateChildPrivate("main_menu_new_tab", .{});
+            class.bindTemplateChildPrivate("header_new_tab", .{});
+            class.bindTemplateChildPrivate("tabs_new_tab", .{});
 
             // Template Callbacks
             class.bindTemplateCallback("realize", &windowRealize);

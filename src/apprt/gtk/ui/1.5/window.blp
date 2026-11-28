@@ -51,11 +51,11 @@ template $GhosttyWindow: Adw.ApplicationWindow {
         };
 
         [start]
-        Adw.SplitButton {
+        Adw.SplitButton header_new_tab {
           clicked => $new_tab();
           icon-name: "tab-new-symbolic";
           tooltip-text: _("New Tab");
-          dropdown-tooltip: _("New Split");
+          dropdown-tooltip: _("New Tab with Shell or New Split");
           menu-model: split_menu;
           can-focus: false;
           focus-on-click: false;
@@ -97,7 +97,7 @@ template $GhosttyWindow: Adw.ApplicationWindow {
             side: start;
           }
 
-          Adw.SplitButton {
+          Adw.SplitButton tabs_new_tab {
             styles [
               "flat",
             ]
@@ -105,7 +105,7 @@ template $GhosttyWindow: Adw.ApplicationWindow {
             clicked => $new_tab();
             icon-name: "tab-new-symbolic";
             tooltip-text: _("New Tab");
-            dropdown-tooltip: _("New Split");
+            dropdown-tooltip: _("New Tab with Shell or New Split");
             menu-model: split_menu;
             can-focus: false;
             focus-on-click: false;
@@ -181,25 +181,37 @@ template $GhosttyWindow: Adw.ApplicationWindow {
   };
 }
 
+// The new-tab split button's dropdown (T3789): the shells a new tab can
+// open on (Default Shell first, then the Settings > Shell list - filled in
+// code by Window.initNewTabShellMenus, since the list is the machine's),
+// then the splits the dropdown always offered.
 menu split_menu {
-  item {
-    label: _("Split Up");
-    action: "win.split-up";
+  section split_menu_shells {
+    label: _("New Tab");
   }
 
-  item {
-    label: _("Split Down");
-    action: "win.split-down";
-  }
+  section {
+    label: _("New Split");
 
-  item {
-    label: _("Split Left");
-    action: "win.split-left";
-  }
+    item {
+      label: _("Split Up");
+      action: "win.split-up";
+    }
 
-  item {
-    label: _("Split Right");
-    action: "win.split-right";
+    item {
+      label: _("Split Down");
+      action: "win.split-down";
+    }
+
+    item {
+      label: _("Split Left");
+      action: "win.split-left";
+    }
+
+    item {
+      label: _("Split Right");
+      action: "win.split-right";
+    }
   }
 }
 
@@ -239,9 +251,10 @@ menu main_menu {
       action: "win.prompt-tab-title";
     }
 
-    item {
+    // T3789: the same rows as the new-tab dropdown's "New Tab" section,
+    // filled in code.
+    submenu main_menu_new_tab {
       label: _("New Tab");
-      action: "win.new-tab";
     }
 
     item {

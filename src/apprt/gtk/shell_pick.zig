@@ -115,8 +115,67 @@ pub fn argv(arena: Allocator, path: []const u8) Allocator.Error![]const [:0]cons
     return out;
 }
 
+/// The new-tab menus (T3789, the Linux half of win32's T3753/T3768): the
+/// new-tab split button's dropdown and the main menu's New Tab submenu
+/// hold the same rows - Default Shell first (what a click on "+" or the New
+/// Tab chord opens), then one row per installed shell. Win32's
+/// `shell_menu.default_label` without its mnemonic `&`.
+pub const default_shell_label: [:0]const u8 = "Default Shell";
+
+/// The action a default row runs, and the one a shell row runs with the
+/// shell's path as its string target. Window-scoped, so the main menu and
+/// the split button (both inside the window) reach them.
+pub const default_action: [:0]const u8 = "win.new-tab";
+pub const shell_action: [:0]const u8 = "win.new-tab-with-shell";
+
+/// One row of a new-tab menu: its label, and the shell path it opens on
+/// (null: the default shell, through `default_action`).
+pub const MenuRow = struct {
+    label: [:0]const u8,
+    path: ?[:0]const u8,
+};
+
+/// The rows of a new-tab menu over `shells` (a `catalog`): Default Shell,
+/// then each shell by name, in the catalog's order.
+pub fn menuRows(arena: Allocator, shells: []const Shell) Allocator.Error![]const MenuRow {
+    const out = try arena.alloc(MenuRow, shells.len + 1);
+    out[0] = .{ .label = default_shell_label, .path = null };
+    for (shells, 0..) |sh, i| out[i + 1] = .{ .label = sh.name, .path = sh.path };
+    return out;
+}
+
 // ---------------------------------------------------------------------
 // Tests
+
+test "new-tab menu rows: Default Shell first, then each installed shell by name and path (T3789)" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const shells = [_]Shell{
+        .{ .name = "zsh", .path = "/usr/bin/zsh" },
+        .{ .name = "bash", .path = "/usr/bin/bash" },
+    };
+    const rows = try menuRows(arena, &shells);
+    try testing.expectEqual(@as(usize, 3), rows.len);
+    try testing.expectEqualStrings("Default Shell", rows[0].label);
+    try testing.expect(rows[0].path == null);
+    try testing.expectEqualStrings("zsh", rows[1].label);
+    try testing.expectEqualStrings("/usr/bin/zsh", rows[1].path.?);
+    try testing.expectEqualStrings("bash", rows[2].label);
+    try testing.expectEqualStrings("/usr/bin/bash", rows[2].path.?);
+    // No mnemonic markers: GTK menus take labels literally here.
+    try testing.expect(std.mem.indexOfScalar(u8, rows[0].label, '&') == null);
+    try testing.expect(std.mem.startsWith(u8, shell_action, "win."));
+    try testing.expect(std.mem.startsWith(u8, default_action, "win."));
+}
+
+test "new-tab menu rows: no shell installed still offers Default Shell alone (T3789)" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const rows = try menuRows(arena_state.allocator(), &.{});
+    try testing.expectEqual(@as(usize, 1), rows.len);
+    try testing.expectEqualStrings(default_shell_label, rows[0].label);
+}
 
 const testing = std.testing;
 
