@@ -1,0 +1,9 @@
+{
+  "version": "1.56.46",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A folder typed into Settings' starting-folder-per-shell row now saves, and refused text is never dropped." }
+      ] }
+  ]
+}
