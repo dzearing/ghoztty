@@ -843,3 +843,12 @@ as the digest that showed them.
 - The new-tab menu shows which distros are awake (a running distro carries a dot, so you know which choice opens at once)
 - Old copies clean up after themselves (an update keeps only the last two app versions and says how much space it freed)
 - Opening the app never waits on the network (with no network or a sleeping network drive the window opens at once; sign-in and update checks catch up afterwards)
+
+## 2026-11-28
+
+- A new tab in a folder you were just in (the + menu lists the last five folders your panes worked in, any shell, WSL paths translated; one click opens a tab there)
+- Name a split as you make it (right after Ctrl+D a small field on the new pane's header takes a name; Enter keeps it, Esc skips)
+- Every sidebar action from the keyboard (rename, move, stash and close a sidebar row without the mouse, with a clear focus ring)
+- An update you accept installs when you quit ("Update when I'm done": nothing restarts under you; the update goes in when the last window closes)
+- A tab switch costs nothing when nothing changed (switching windows no longer redraws every pane or takes back memory an idle pane released)
+- A busy remote page cannot hold up your remote typing (new angle on typing staying first: a big page from another machine travels behind your keystrokes on the same link)
