@@ -2485,6 +2485,32 @@ Each pass checks the pane's `/proc/<pid>/exe` (bash, under a `/bin/sh`
 default) and `/proc/<pid>/cwd`, and that the pane landed where its row says.
 `NEGATIVE=1` backs out instead of picking, so every `.8`-`.11` goes red.
 
+## New tab on a chosen shell: the "+" dropdown and the main menu (T3789)
+
+The new-tab `Adw.SplitButton` (header bar and tab bar; win32 T3753/T3768)
+drops `split_menu`: a **New Tab** section first - Default Shell
+(`win.new-tab`), then one row per installed shell (`win.new-tab-with-shell`,
+target the shell's path) - then **New Split** with the four splits. The main
+menu's New Tab is a submenu with the same rows. `Window.initNewTabShellMenus`
+fills both at window init from `SettingsWindow.installedShells` (the
+palette's list); the rows' labels and order are `shell_pick.menuRows`. Shell
+rows are `hidden-when: action-disabled`, and `syncActions` (main menu or
+either dropdown opening) disables the action while the window's active pane
+rides a remote link. A pick runs `Window.openWithShell(.new_tab, path)` and
+logs `new-tab menu: new_tab on shell <path>`.
+
+The seam: `main-menu --menu=split` reads the dropdown instead of the main
+menu; items carry `target`, `submenu` and `section_label`;
+`--submenu=<label>` narrows `--activate`, which passes the row's target and
+refuses (`activated: false`) a disabled row, as a click cannot reach it.
+
+```powershell
+powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\new-tab-shell.sh
+```
+
+Ends `NEW TAB SHELL: ALL PASS`. `NEGATIVE=1` picks Default Shell where bash
+is wanted, so `.6.b`/`.7.b` go red.
+
 ## The keyboard shortcut guide (T3570)
 
 `show_keyboard_shortcuts` - **Ctrl+Shift+/** on Linux (GTK's Ctrl+?; plain
