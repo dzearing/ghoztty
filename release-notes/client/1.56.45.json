@@ -1,0 +1,20 @@
+{
+  "version": "1.56.45",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Settings on Windows says how many sessions the agent is keeping alive, as the Mac does." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A pane folding into its strip now keeps its banner on screen, sliding into the strip with the card." },
+        { "text": "The divider-drag speed test can fail again: it measures the old per-pane frame wait through a new no-hold control, and checks that the shipped drag waits for no frame." },
+        { "text": "Settings no longer marks an unset Shell or \"Start new windows in\" as changed." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Settings theme tiles and the Light/Dark tabs show Mac's hover help." },
+        { "text": "Settings' Theme \"Use\" line has the (i) and Reset every other row has." }
+      ] }
+  ]
+}
