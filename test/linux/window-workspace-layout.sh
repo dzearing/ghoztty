@@ -27,6 +27,10 @@
 # Measured before T3786: 7 failures (Y1, Y3-Y5, Y7, Y9, Y10); the T3786
 # checks (Y10b, Y12-Y18) are counted on the card.
 #
+# NEGATIVE=2 stays in `single` mode but sets the debug-only
+# GHOZTTY_DEBUG_NO_PARKED_START, which puts back the pre-T3786 start on first
+# show: the T3786 checks must fail and everything before them pass.
+#
 # Oracles: the debug-only `workspaces` seam (`grids`: each pane's
 # "<cols>x<rows>" by pane id, null before its terminal started), the `window-size` seam
 # to resize the toplevel the way an edge drag would, and the app's log line
@@ -54,6 +58,7 @@ cfg_dir="$XDG_CONFIG_HOME/ghostty"
 mkdir -p "$cfg_dir"
 mode=single
 [ "$NEGATIVE" = 1 ] && mode=separate
+[ "$NEGATIVE" = 2 ] && export GHOZTTY_DEBUG_NO_PARKED_START=1
 {
     echo 'window-width = 90'
     echo 'window-height = 24'
@@ -181,8 +186,9 @@ sleep 1
 g_half2=$(grid two "$pb")
 [ "$g_half2" = "$g_half" ]
 hl_check "Y11 shown, two's first pane kept its grid ($g_half -> $g_half2)" $? "$(last)"
-[ "$(grid two "$pc")" = "$g_pc" ]
-hl_check "Y12 shown, the pane made while parked kept the grid it started with ($g_pc -> $(grid two "$pc"))" $?
+g_pc2=$(grid two "$pc")
+[ "$g_pc2" = "$g_pc" ]
+hl_check "Y12 shown, the pane made while parked kept the grid it started with ($g_pc -> $g_pc2)" $?
 
 # ---- 3. a workspace parked from birth runs its terminal at once (T3786) ----
 hl_ipc workspaces "--show=$pa" > /dev/null 2>&1
@@ -216,7 +222,8 @@ print(0)
 }
 has_pid() { [ "$(pid_of "$1")" -gt 0 ] 2>/dev/null; }
 hl_wait_for 10 has_pid "$pd"
-hl_check "Y15 parked, three's shell runs (+list pid $(pid_of "$pd"))" $?
+rc=$?
+hl_check "Y15 parked, three's shell runs (+list pid $(pid_of "$pd"))" $rc
 cli +send-keys --target="$pd" 'echo PARKED_$((40+2))_ROWS_$(stty size | tr " " x)_END' Enter > /dev/null 2>&1
 read_three() { cli +read --name="$pd" --lines=40 2>/dev/null | grep -Eq 'PARKED_42_ROWS_[0-9]+x[0-9]+_END'; }
 hl_wait_for 10 read_three
@@ -233,7 +240,8 @@ shot="$XDG_RUNTIME_DIR/three-shown.png"
 hl_screenshot "$pd" "$shot" > /dev/null
 stats=$(hl_png_stats "$shot" 2>&1)
 colors=$(printf '%s' "$stats" | grep -Eo 'colors=[0-9]+' | grep -Eo '[0-9]+')
-[ "$(grid three 0)" = "$g_three" ] && [ "${colors:-0}" -gt 2 ] 2>/dev/null
-hl_check "Y18 shown, three draws ($stats) at the grid it started with ($g_three -> $(grid three 0))" $?
+g_three2=$(grid three 0)
+[ "$g_three2" = "$g_three" ] && [ "${colors:-0}" -gt 2 ] 2>/dev/null
+hl_check "Y18 shown, three draws ($stats) at the grid it started with ($g_three -> $g_three2)" $?
 
 hl_finish "$L"

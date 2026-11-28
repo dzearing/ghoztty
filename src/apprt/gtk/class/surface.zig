@@ -4834,6 +4834,11 @@ pub const Surface = extern struct {
         const priv = self.private();
         if (priv.core_surface != null) return true;
         if (priv.viewer != null) return false;
+        // The negative control of `test/linux/window-workspace-layout.sh`
+        // (NEGATIVE=2): debug builds only, the pre-T3786 start on first show.
+        if (comptime build_config.is_debug) {
+            if (std.posix.getenv("GHOZTTY_DEBUG_NO_PARKED_START") != null) return false;
+        }
 
         const display = self.as(gtk.Widget).getDisplay();
         var err: ?*glib.Error = null;
