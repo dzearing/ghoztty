@@ -169,6 +169,20 @@ untouched. Log lines: `wslg: setting GALLIUM_DRIVER=d3d12 ...` and
 exports the variable to the app any more (only Weston gets it), so every GUI
 test exercises this default; `gtk-smoke.sh` S9-S13 prove both paths.
 
+**Under WSLg the app also picks GTK's old `gl` renderer** (T3796,
+`src/apprt/gtk/wslg_renderer.zig`). GTK 4.14's default renderer (`ngl`) caches
+each GL-area frame texture for seconds, so closing a pane or window makes GTK
+copy the cached ones back from the GPU, and Mesa d3d12 crashes (SIGSEGV in
+libgallium) or hangs forever (futex) inside that copy: about one run in two at
+40 closes. `gl` caches nothing, so nothing is left to copy. Rules: `/dev/dxg`
+exists, the runtime GTK is older than 4.16 (the measured range; newer keeps its
+default), and no `GSK_RENDERER` is set (even empty). It stays set for the app's
+life; `Surface` strips it from children. Log lines: `wslg: setting
+GSK_RENDERER=gl ...`, `wslg: renderer left to the environment ...`.
+`test/linux/window-close-hang.sh` proves it (C0f, C1-C3); `NEGATIVE=1` exports
+`GSK_RENDERER=ngl` and fails. Disproven on the way: a `glFinish` before the
+unrealize, `GDK_GL_DISABLE=sync`, `mesa_glthread=false`, `GALLIUM_THREAD=0`.
+
 **Root has no Wayland socket under WSLg, so the app finds WSLg's** (T3783,
 `src/apprt/gtk/wslg_display.zig`). WSLg's socket is
 `/mnt/wslg/runtime-dir/wayland-0`, linked into the DEFAULT user's
