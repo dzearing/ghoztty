@@ -2845,8 +2845,47 @@ powershell -NoProfile -File scripts\linux\wsl-run.ps1 -Step 'NEGATIVE=1 bash tes
 
 Ends `WINDOW WORKSPACE SWITCH: ALL PASS` (27 checks, about a minute).
 `NEGATIVE=1` runs it in `separate` mode and must fail from S1 on (20
-failures). Still to come: the CLI (T3653), persistence (T3655), undo of a
-workspace close (T3790).
+failures). Undo of a workspace close is still to come (T3790).
+
+### The CLI: every workspace is a window (T3653)
+
+- **`+list`** walks `IpcHandlers.listOrder`: `Workspaces.order()` (on show
+  first, then most recently shown), then any window the host does not manage
+  in GTK's order. GTK's own window list cannot give that order: only the
+  shared toplevel is ever focused, so it ranks workspaces by creation.
+- **`focused`** and the default-target window go through
+  `IpcHandlers.windowActive`: a workspace is active only when it is on show
+  AND the toplevel is active. The toplevel's GtkWindow belongs to whichever
+  workspace loaded it, so its own `is-active` used to call THAT workspace
+  focused while another was on show in it - and a `+split` with no target
+  and no caller landed in the parked one.
+- **A parked workspace's title is its own.** When the toplevel's own
+  workspace parks, the hand-off holds the title it shows
+  (`Window.holdOwnTitle`) before the toplevel takes the next one's, and
+  releases it when that workspace is on show again; before, `+list` named it
+  with the title of the workspace on show.
+- The `+list` id is the GtkApplicationWindow id, the same on show or parked.
+  Every verb (`+set-state`, `+set-banner`, `+split`, `+send-keys`/`+read`,
+  `+stash`/`+restore`, `+close`, `+close --force`) reaches a parked
+  workspace through the ordinary lookup and leaves it parked; `--focus` on
+  one puts it on show (T3649).
+- **A closing window never re-titles itself** (`Window.disposing`): tearing
+  the template down closes tabs, each close re-titles the window, and on a
+  hidden one that re-armed the T3571 held-title timer after dispose removed
+  it - it fired into the freed window (`panic: Invalid free` in
+  `landHeldTitle`). Closing a parked workspace whose state had changed did it.
+
+```powershell
+powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\window-workspace-cli.sh
+powershell -NoProfile -File scripts\linux\wsl-run.ps1 -Step 'NEGATIVE=1 bash test/linux/window-workspace-cli.sh'
+```
+
+Ends `WINDOW WORKSPACE CLI: ALL PASS` (21 checks, about a minute). It runs on
+the seat compositor with a keyboard held (`hl_start_seat`,
+`hl_seat_keyboard`), so the toplevel is active and `focused` can be answered
+at all. `NEGATIVE=1` (separate mode) fails 15, from C1 on. Before the fix it
+was red on C2 (order), C5 (focused), C7 (title), C8 (default window) and
+C18, and C19 caught the held-title crash.
 
 ### Activity: state never pauses (T3654)
 
