@@ -11,6 +11,11 @@
 # second), the frame's close button closes the workspace on show, the last
 # close closes the window, and a close that asks puts a parked workspace on
 # show first with its confirmation inside the shared window (K8d-K12c).
+# T3790 (L11k5b): with undo on, a closed workspace waits out its undo - the
+# shared window's own as the frame - and ctrl+shift+z brings it back ON SHOW
+# with the same shell; redo closes it again, the expiry ends it, and the
+# last workspace's close ends any still waiting (U1-U9c; NEGATIVE=1 runs
+# that section with undo off and must fail).
 #
 # Run it ONLY through the wrapper, from this box:
 #
@@ -236,6 +241,121 @@ o=$(hl_ipc close-dialog --target=asker --answer=close 2>&1)
 hl_wait_for 10 wsis "(1, '$first3', '$first3', 1)" 'len(d["order"]), d["active"], d["content"], d["mapped_windows"]'
 hl_check "K12c Close closes it and hands the window back to $first3" $? "$o / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
 stop_app "$APP3"
+
+# ---- 6d. T3790: undo of a workspace close brings it back on show ----------
+# NEGATIVE=1 runs this section with undo-timeout = 0 (undo off): U1-U9 must
+# then fail.
+undo_s=12
+[ "${NEGATIVE:-0}" = 1 ] && { undo_s=0; echo "  NEGATIVE CONTROL: undo-timeout=0 - U checks MUST fail"; }
+{
+    echo 'window-width = 90'
+    echo 'window-height = 24'
+    echo 'quit-after-last-window-closed = false'
+    echo 'confirm-close-surface = false'
+    echo "undo-timeout = ${undo_s}s"
+    echo 'macos-window-mode = single'
+} > "$cfg"
+rm -f "$(hl_socket)"
+hl_launch APP4 "$app" --gtk-single-instance=false
+hl_wait_for 30 test -S "$(hl_socket)"
+hl_wait_for 10 wsis True 'd["toplevel_mapped"]'
+first4=$(ws 'd["toplevel"]')
+# pid_of <window>: the shell pid of the window's first pane, from +list.
+pid_of() {
+    cli +list --json 2>/dev/null | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+def leaves(n):
+    if n["type"] == "split":
+        yield from leaves(n["left"]); yield from leaves(n["right"])
+    else:
+        yield n["terminal"]
+for w in d["windows"]:
+    if (w.get("target") or "") == sys.argv[1]:
+        for t in w["tabs"]:
+            for l in leaves(t["splits"]):
+                print(l.get("pid") or ""); sys.exit(0)
+' "$1" 2>/dev/null
+}
+listed() { cli +list --json 2>/dev/null | grep -q "\"target\":\"$1\""; }
+press() { hl_ipc press-key "--target=$1" "--key=$2" >/dev/null 2>&1; }
+
+cli +new-window --target=u1 --focus >/dev/null 2>&1
+hl_wait_for 10 wsis "('u1', True)" 'd["active"], row["u1"]["grids"][0]["grid"] is not None'
+has_pid() { [ -n "$(pid_of "$1")" ]; }
+hl_wait_for 10 has_pid u1 && hl_wait_for 10 has_pid "$first4"
+pid_u1=$(pid_of u1); pid_f4=$(pid_of "$first4")
+echo "  first4=$first4 pid_f4=$pid_f4 pid_u1=$pid_u1"
+
+# U1: u1 is on show; the shared window's close button closes it.
+o=$(hl_ipc close-dialog --target=u1 --op=frame 2>&1)
+hl_wait_for 10 wsis "(1, '$first4', '$first4', 1)" 'len(d["order"]), d["active"], d["content"], d["closed_for_undo"]'
+hl_check "U1 closing the workspace on show hands the window back to $first4 and u1 waits out its undo" $? "$o / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+! listed u1 && alive "$pid_u1" && wsis "(1, 1)" 'd["mapped_windows"], d["gtk_windows"]'
+hl_check "U1b while it waits u1 is in no list, its shell runs, and one window is all there is" $? "pid_u1=$pid_u1 / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+
+# U2: undo in the workspace on show brings u1 back ON SHOW, the same shell.
+press "$first4" ctrl+shift+z
+hl_wait_for 10 wsis "(2, 'u1', 'u1', 0, 1)" 'len(d["order"]), d["active"], d["content"], d["closed_for_undo"], d["mapped_windows"]'
+hl_check "U2 ctrl+shift+z brings u1 back on show in the shared window" $? "$(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+[ "$(pid_of u1)" = "$pid_u1" ] && wsis "(True, False, True)" 'row["u1"]["owner_ok"], row["u1"]["mapped"], row["'"$first4"'"]["parked"]'
+hl_check "U2b ...with the same shell ($pid_u1), its own window never mapped, $first4 parked behind it" $? "now=$(pid_of u1) / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+grep -q "undo: closed workspace restored on show" "$APP4_LOG" && grep -q "workspace: undo puts window=u1 back on show" "$APP4_LOG"
+hl_check "U2c ...and logs it" $? "$(grep -E 'undo|workspace:' "$APP4_LOG" | tail -5)"
+
+# U3: redo closes it again; U4: undo once more.
+press u1 ctrl+shift+y
+hl_wait_for 10 wsis "(1, '$first4', 1)" 'len(d["order"]), d["active"], d["closed_for_undo"]'
+hl_check "U3 ctrl+shift+y closes u1 again, waiting" $? "$(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+press "$first4" ctrl+shift+z
+hl_wait_for 10 wsis "(2, 'u1', 0)" 'len(d["order"]), d["active"], d["closed_for_undo"]'
+hl_check "U4 undo after redo brings it back on show again" $? "$(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+
+# U5: the shared window's OWN workspace closing waits as the frame.
+wsis True 'd["shown"]' --show="$first4" >/dev/null
+hl_wait_for 10 wsis "'$first4'" 'd["active"]'
+o=$(hl_ipc close-dialog --target="$first4" --op=frame 2>&1)
+hl_wait_for 10 wsis "(1, 'u1', 'u1', True, 1, 1)" 'len(d["order"]), d["active"], d["content"], d["toplevel_frame"], d["closed_for_undo"], d["mapped_windows"]'
+hl_check "U5 the shared window's own workspace ($first4) closing keeps its window as the frame, u1 on show in it, $first4 waiting" $? "$o / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+! listed "$first4" && alive "$pid_f4"
+hl_check "U5b while it waits $first4 is in no list and its shell runs" $? "pid_f4=$pid_f4 / $(cli +list 2>&1)"
+
+# U6: undo brings the toplevel's own workspace back: the frame is its window again.
+press u1 ctrl+shift+z
+hl_wait_for 10 wsis "(2, '$first4', '$first4', '$first4', False, 0)" 'len(d["order"]), d["toplevel"], d["active"], d["content"], d["toplevel_frame"], d["closed_for_undo"]'
+hl_check "U6 undo puts $first4 back on show in its own window, no longer a frame" $? "$(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+listed "$first4" && [ "$(pid_of "$first4")" = "$pid_f4" ]
+hl_check "U6b ...listed again, with the same shell ($pid_f4)" $? "now=$(pid_of "$first4")"
+
+# U7: the expiry of a closed toplevel workspace ends its shell; the frame stays.
+o=$(hl_ipc close-dialog --target="$first4" --op=frame 2>&1)
+hl_wait_for 10 wsis "(True, 1)" 'd["toplevel_frame"], d["closed_for_undo"]'
+hl_wait_for $((undo_s + 10)) sh -c "! kill -0 $pid_f4 2>/dev/null"
+hl_check "U7 when the undo runs out, $first4's shell ends" $? "pid_f4=$pid_f4"
+wsis "(1, 'u1', 'u1', True, 0, 1)" 'len(d["order"]), d["active"], d["content"], d["toplevel_frame"], d["closed_for_undo"], d["mapped_windows"]'
+hl_check "U7b ...and the frame stays, u1 on show in it" $? "$(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+press u1 ctrl+shift+z
+sleep 0.5
+wsis "(1, 'u1')" 'len(d["order"]), d["active"]'
+hl_check "U7c nothing is left to undo" $? "$(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+
+# U8: a PARKED workspace closes for undo in place; the last close ends it.
+cli +new-window --target=u2 >/dev/null 2>&1
+hl_wait_for 10 wsis 2 'len(d["order"])'
+hl_wait_for 10 has_pid u2
+pid_u2=$(pid_of u2)
+o=$(cli +close --target=u2 2>&1)
+hl_wait_for 10 wsis "(1, 'u1', 1)" 'len(d["order"]), d["active"], d["closed_for_undo"]'
+alive "$pid_u2"
+hl_check "U8 the parked u2 closes in place and waits, shell running ($pid_u2)" $? "$o / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+o=$(hl_ipc close-dialog --target=u1 --op=frame 2>&1)
+hl_wait_for 10 wsis "(0, None, 0, 0)" 'len(d["order"]), d["toplevel"], d["gtk_windows"], d["closed_for_undo"]'
+hl_check "U9 the last workspace's close closes the window and ends the one still waiting" $? "$o / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
+hl_wait_for 5 sh -c "! kill -0 $pid_u2 2>/dev/null"
+hl_check "U9b ...its shell ends with it" $? "pid_u2=$pid_u2"
+alive "$APP4"; hl_check "U9c the app is alive" $?
+grep -E 'workspace:|undo' "$APP4_LOG" | tail -30
+stop_app "$APP4"
 
 # ---- 7. negative control: separate mode makes no workspaces ----------------
 write_cfg ''
