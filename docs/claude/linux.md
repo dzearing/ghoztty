@@ -182,6 +182,10 @@ GSK_RENDERER=gl ...`, `wslg: renderer left to the environment ...`.
 `test/linux/window-close-hang.sh` proves it (C0f, C1-C3); `NEGATIVE=1` exports
 `GSK_RENDERER=ngl` and fails. Disproven on the way: a `glFinish` before the
 unrealize, `GDK_GL_DISABLE=sync`, `mesa_glthread=false`, `GALLIUM_THREAD=0`.
+What gl costs (T3904): `RENDERER=gl|ngl bash test/linux/resize-frame-cost.sh`
+measures either one; over five pairs gl drew ~0.14 ms dearer per frame with the
+same ~27 ms frame gap, so it is not a perceptible regression. GTK 4.16+ is not
+in Ubuntu 24.04 (4.14.5), so whether the gate can widen is T3908.
 
 **Root has no Wayland socket under WSLg, so the app finds WSLg's** (T3783,
 `src/apprt/gtk/wslg_display.zig`). WSLg's socket is
