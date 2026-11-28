@@ -1,8 +1,8 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-11-28T09:49:44-08:00",
-    "commit":  "184af2cb87",
+    "generated":  "2026-11-28T10:19:45-08:00",
+    "commit":  "e460f437f5",
     "uncommitted":  [
 
                     ],

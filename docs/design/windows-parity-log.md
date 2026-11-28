@@ -41329,3 +41329,7 @@ WebKitGTK's script message carries no frame, and a page-world handler is visible
 
 - Re-measured `pane-close-memory.ps1` alone (exclusive slot, fresh Debug build): ALL PASS 59. Split A8 median 0.00 MB per closed pane (mean 1.19, the figure every red since 2026-11-04 quoted), A1 median 0.30 MB.
 - A constant mean beside a zero median means one ~12 MB driver step spread over 10 cycles, not a per-close leak. T2518's median estimator (0520417bbd) already fixed this in the meter. No code was owed; T1511's dep is now satisfied.
+## 2026-11-28 09:53 lane b - T2697: arp-version C1 read green on the real install
+- What: verification only. The installed release (1.56.44+3be3c5d7f) carries T2679's ARP orphan sweep (bce5d7188), and its first launch cleared the orphaned Apps & Features rows.
+- Evidence: test/win32/arp-version.ps1 ALL PASS (23), C1 PASS; scripts/arp-version-check.ps1 exit 0 with exactly one listed entry, display 1.56.44 and sequencing 26.11.28482 matching the cached package.
+- Filed: none.
