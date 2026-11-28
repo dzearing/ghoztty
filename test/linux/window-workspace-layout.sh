@@ -11,8 +11,11 @@
 #   switch to it never changes that grid;
 # - at once on a tree change (a +split into it while parked), so its old
 #   pane takes its half right away and keeps it when shown.
-# A terminal MADE while parked starts on first show (T3786), so the new
-# pane's grid is only read after the show.
+# - a terminal MADE while parked (the +split's new pane, a +new-window
+#   without --focus) starts at once, parked (T3786; Mac
+#   aWorkspaceParkedFromBirthStaysQuiet): its shell runs, +send-keys and
+#   +read reach it, the shell's own tty already has the shared window's
+#   grid, and the first show draws it at that grid without changing it.
 #
 # Run it ONLY through the wrapper, from this box:
 #
@@ -21,7 +24,8 @@
 #
 # NEGATIVE=1 runs the same steps in `separate` mode, where nothing is parked
 # and a resize of one window never reaches another: it must FAIL from Y1 on.
-# Measured: 7 failures (Y1, Y3-Y5, Y7, Y9, Y10).
+# Measured before T3786: 7 failures (Y1, Y3-Y5, Y7, Y9, Y10); the T3786
+# checks (Y10b, Y12-Y18) are counted on the card.
 #
 # Oracles: the debug-only `workspaces` seam (`grids`: each pane's
 # "<cols>x<rows>" by pane id, null before its terminal started), the `window-size` seam
@@ -164,6 +168,11 @@ g_half=$(grid two "$pb")
 c_full=$(cols "$g_two3"); c_half=$(cols "$g_half")
 [ -n "$c_half" ] && [ "$c_half" != None ] && [ "$c_half" -lt "$c_full" ] 2>/dev/null && [ "$c_half" -gt $(( c_full / 3 )) ] 2>/dev/null
 hl_check "Y10 parked, two's first pane took its half at once ($g_two3 -> $g_half)" $?
+# T3786: the pane the split made starts while its workspace is parked.
+hl_wait_for 10 started two "$pc"
+g_pc=$(grid two "$pc")
+started two "$pc" && wsis True 'row["two"]["parked"]'
+hl_check "Y10b still parked, the pane the split made has started ($g_pc)" $? "$(last)"
 
 hl_ipc workspaces "--show=$pb" > /dev/null 2>&1
 hl_wait_for 10 wsis two 'd["active"]'
@@ -172,7 +181,59 @@ sleep 1
 g_half2=$(grid two "$pb")
 [ "$g_half2" = "$g_half" ]
 hl_check "Y11 shown, two's first pane kept its grid ($g_half -> $g_half2)" $? "$(last)"
-started two "$pc"
-hl_check "Y12 the pane made while parked started on show ($(grid two "$pc"); T3786 starts it sooner)" $?
+[ "$(grid two "$pc")" = "$g_pc" ]
+hl_check "Y12 shown, the pane made while parked kept the grid it started with ($g_pc -> $(grid two "$pc"))" $?
+
+# ---- 3. a workspace parked from birth runs its terminal at once (T3786) ----
+hl_ipc workspaces "--show=$pa" > /dev/null 2>&1
+hl_wait_for 10 wsis "'$first'" 'd["active"]'
+g_win=$(grid "$first" 0)
+cli +new-window --target=three --title=three > /dev/null 2>&1
+hl_wait_for 10 wsis True '(row.get("three") or {}).get("parked")'
+hl_wait_for 10 started three 0
+g_three=$(grid three 0)
+started three 0 && wsis "('$first', True)" 'd["active"], row["three"]["parked"]'
+hl_check "Y13 three opened parked (no --focus) and its terminal started while parked ($g_three)" $? "$(last)"
+[ "$g_three" = "$g_win" ]
+hl_check "Y14 born parked, three's grid is the shared window's ($g_three = $g_win)" $?
+pd=$(pane_of three)
+# pid_of <pane id>: that pane's +list shell pid (0 when it has none).
+pid_of() {
+    cli +list --json 2>/dev/null | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+def walk(n):
+    if n["type"] == "split":
+        yield from walk(n["left"]); yield from walk(n["right"])
+    else:
+        yield n["terminal"]
+for w in d["windows"]:
+    for t in w["tabs"]:
+        for l in walk(t["splits"]):
+            if l.get("id") == sys.argv[1]: print(l.get("pid") or 0); sys.exit(0)
+print(0)
+' "$1" 2>/dev/null
+}
+has_pid() { [ "$(pid_of "$1")" -gt 0 ] 2>/dev/null; }
+hl_wait_for 10 has_pid "$pd"
+hl_check "Y15 parked, three's shell runs (+list pid $(pid_of "$pd"))" $?
+cli +send-keys --target="$pd" 'echo PARKED_$((40+2))_ROWS_$(stty size | tr " " x)_END' Enter > /dev/null 2>&1
+read_three() { cli +read --name="$pd" --lines=40 2>/dev/null | grep -Eq 'PARKED_42_ROWS_[0-9]+x[0-9]+_END'; }
+hl_wait_for 10 read_three
+hl_check "Y16 parked, +send-keys and +read reach three's shell" $? "$(cli +read --name="$pd" --lines=6 2>&1 | tr '\n' '|' | head -c 300)"
+# stty prints "<rows> <cols>"; the grid is "<cols>x<rows>".
+tty_rc=$(cli +read --name="$pd" --lines=40 2>/dev/null | grep -Eo 'PARKED_42_ROWS_[0-9]+x[0-9]+_END' | tail -1 | grep -Eo '[0-9]+x[0-9]+')
+tty_size="${tty_rc#*x}x${tty_rc%x*}"
+[ "$tty_size" = "$g_three" ]
+hl_check "Y17 the parked shell's own tty has the grid (stty: $tty_size, grid $g_three)" $?
+hl_ipc workspaces "--show=$pd" > /dev/null 2>&1
+hl_wait_for 10 wsis three 'd["active"]'
+sleep 1
+shot="$XDG_RUNTIME_DIR/three-shown.png"
+hl_screenshot "$pd" "$shot" > /dev/null
+stats=$(hl_png_stats "$shot" 2>&1)
+colors=$(printf '%s' "$stats" | grep -Eo 'colors=[0-9]+' | grep -Eo '[0-9]+')
+[ "$(grid three 0)" = "$g_three" ] && [ "${colors:-0}" -gt 2 ] 2>/dev/null
+hl_check "Y18 shown, three draws ($stats) at the grid it started with ($g_three -> $(grid three 0))" $?
 
 hl_finish "$L"

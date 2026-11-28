@@ -3337,9 +3337,11 @@ pub const Surface = extern struct {
             .height = @intFromFloat(@round(@as(f64, @floatFromInt(h)) * scale)),
         };
         if (priv.size.eql(&new_size)) return false;
-        // Not started (parked from birth, T3786): the size waits for the
-        // first real resize, which also starts the terminal.
-        const core_surface = priv.core_surface orelse return false;
+        // Not started (made while parked: born parked, a split into a
+        // parked workspace, a parked restore): start it now, at this size,
+        // without a window (T3786) - the shell runs while parked, as on the
+        // Mac. Should that fail, the first show starts it.
+        const core_surface = priv.core_surface orelse return self.startUndrawn(new_size);
         priv.size = new_size;
         priv.size_changes +%= 1;
         core_surface.sizeCallback(new_size) catch |err| {
@@ -4800,6 +4802,78 @@ pub const Surface = extern struct {
             log.warn("this is a common cause of this issue: https://gitlab.gnome.org/GNOME/gtk/-/issues/4950", .{});
             return error.GLAreaError;
         }
+
+        try self.initCoreSurface();
+    }
+
+    // A display-level (surfaceless) GL context, for starting a terminal no
+    // window draws (T3786). Declared directly: the context is GDK's own and
+    // these are its stable C entry points.
+    extern fn gdk_display_create_gl_context(display: *gdk.Display, err: ?*?*glib.Error) ?*gdk.GLContext;
+    extern fn gdk_gl_context_set_allowed_apis(ctx: *gdk.GLContext, apis: c_uint) void;
+    extern fn gdk_gl_context_realize(ctx: *gdk.GLContext, err: ?*?*glib.Error) c_int;
+    extern fn gdk_gl_context_make_current(ctx: *gdk.GLContext) void;
+    extern fn gdk_gl_context_clear_current() void;
+    /// `GDK_GL_API_GL`: desktop GL, what the GL area's `allowed-apis: gl` asks.
+    const gdk_gl_api_gl: c_uint = 1 << 0;
+
+    /// Start the terminal of a pane no window draws (T3786): a pane made in
+    /// a parked workspace (single-window mode) is out of every window, so
+    /// its GL area never realizes or resizes and `glareaResize` - the usual
+    /// start - never comes. Mac starts the terminal there anyway
+    /// (aWorkspaceParkedFromBirthStaysQuiet: it runs, it does not draw), and
+    /// so does this: the renderer is initialized under a surfaceless GL
+    /// context of the display, at `size` (the parked layout's pixel size),
+    /// and its GPU resources are released again at once - exactly the state
+    /// of a pane whose GL area was unrealized (moved between windows), so
+    /// the GL area's realize on first show rebuilds them in its own context
+    /// (`displayRealized`). The shell, pty and grid are live from here on.
+    /// False when it could not start (no surfaceless GL here); the pane then
+    /// starts on first show, as before.
+    fn startUndrawn(self: *Self, size: apprt.SurfaceSize) bool {
+        const priv = self.private();
+        if (priv.core_surface != null) return true;
+        if (priv.viewer != null) return false;
+
+        const display = self.as(gtk.Widget).getDisplay();
+        var err: ?*glib.Error = null;
+        const ctx = gdk_display_create_gl_context(display, &err) orelse {
+            log.warn("parked start: no surfaceless GL context: {s}; the terminal starts when shown", .{
+                if (err) |e| std.mem.span(e.f_message orelse "(no message)") else "(no error)",
+            });
+            if (err) |e| e.free();
+            return false;
+        };
+        defer ctx.unref();
+        gdk_gl_context_set_allowed_apis(ctx, gdk_gl_api_gl);
+        if (gdk_gl_context_realize(ctx, &err) == 0) {
+            log.warn("parked start: the surfaceless GL context did not realize: {s}; the terminal starts when shown", .{
+                if (err) |e| std.mem.span(e.f_message orelse "(no message)") else "(no error)",
+            });
+            if (err) |e| e.free();
+            return false;
+        }
+        gdk_gl_context_make_current(ctx);
+        defer gdk_gl_context_clear_current();
+
+        priv.size = size;
+        priv.size_changes +%= 1;
+        self.initCoreSurface() catch |e| {
+            log.warn("parked start: surface failed to initialize err={}", .{e});
+            return false;
+        };
+        // The GPU resources were made in a context no draw will ever use:
+        // give them back now, so the first show's realize builds its own.
+        if (priv.core_surface) |s| s.renderer.displayUnrealized();
+        log.info("parked start: pane={s} started undrawn at {d}x{d}", .{
+            self.paneId(), size.width, size.height,
+        });
+        return true;
+    }
+
+    fn initCoreSurface(self: *Self) InitError!void {
+        const priv: *Private = self.private();
+        assert(priv.core_surface == null);
 
         const app = Application.default();
         const alloc = app.allocator();
