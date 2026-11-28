@@ -59,6 +59,10 @@ printf 'PS1="$ "\n' > "$hl_home/.bashrc"
 
 delay=""
 [ "${NEGATIVE:-0}" = 1 ] && delay="GHOZTTY_TEST_DRAW_DELAY_MS=40"
+# RENDERER=gl|ngl|... (T3904) exports GSK_RENDERER to the app, so the same
+# drag can be measured on each GTK renderer; unset, the app picks its own
+# (under WSLg on GTK < 4.16 that is gl, T3796). The MEASURE line names it.
+if [ -n "${RENDERER:-}" ]; then export GSK_RENDERER="$RENDERER"; else unset GSK_RENDERER; fi
 hl_launch APP env $delay HOME="$hl_home" SHELL=/bin/bash "$app" --gtk-single-instance=false
 hl_wait_for 30 test -S "$(hl_socket)"
 hl_check "F0c the app serves its socket" $?
@@ -88,9 +92,9 @@ drag_ms=$(( (t1 - t0) / 1000000 ))
 draws=$(dstat "$r" "['draws']['count']"); dmean=$(dstat "$r" "['draws']['mean_us']"); dmax=$(dstat "$r" "['draws']['max_us']")
 rs=$(dstat "$r" "['resizes']['count']"); rmean=$(dstat "$r" "['resizes']['mean_us']"); rmax=$(dstat "$r" "['resizes']['max_us']")
 gaps=$(dstat "$r" "['resize_gaps']['count']"); gmean=$(dstat "$r" "['resize_gaps']['mean_us']"); gmax=$(dstat "$r" "['resize_gaps']['max_us']")
-echo "MEASURE opt=$OPT steps=$STEPS drag_ms=$drag_ms draws=$draws draw_mean_us=$dmean draw_max_us=$dmax resizes=$rs resize_mean_us=$rmean resize_max_us=$rmax gaps=$gaps gap_mean_us=$gmean gap_max_us=$gmax"
+echo "MEASURE opt=$OPT renderer=${RENDERER:-app-default} steps=$STEPS drag_ms=$drag_ms draws=$draws draw_mean_us=$dmean draw_max_us=$dmax resizes=$rs resize_mean_us=$rmean resize_max_us=$rmax gaps=$gaps gap_mean_us=$gmean gap_max_us=$gmax"
 [ -n "$draws" ] || echo "  reply: $(printf '%s' "$r" | head -c 600) first=$first"
-grep -m3 'renderer\|GL_RENDERER\|OpenGL' "$APP_LOG" | sed 's/^/  log: /'
+grep -m4 'renderer\|GL_RENDERER\|OpenGL\|GSK_RENDERER' "$APP_LOG" | sed 's/^/  log: /'
 
 [ "${rs:-0}" -ge $((STEPS / 2)) ] 2>/dev/null
 hl_check "F1 the drag reached the terminal as resizes ($rs for $STEPS steps)" $?
