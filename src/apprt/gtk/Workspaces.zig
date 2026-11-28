@@ -272,6 +272,11 @@ fn handOff(from: *Window, to: *Window) void {
     t.queueSidebarRefresh();
     to.queueSidebarRefresh();
     log.info("workspace: show window={s} (from {s})", .{ name(to), name(from) });
+    // `from` is parked now: lay it out at the shared window's size, which
+    // also starts a terminal it never got to draw (T3786: a restore puts
+    // each workspace on show in turn, before any of them drew a frame). On
+    // the low idle, once `to`'s content has been laid out in the window.
+    queueParkedLayout();
 }
 
 // ---- Parked layout (T3650) ---------------------------------------------

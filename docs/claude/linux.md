@@ -2902,7 +2902,7 @@ on (11 failures).
   at the one size they shared; a separate-mode manifest read in single mode
   is workspaces, the `frontmost` one on show.
 - **A restored PARKED workspace re-attaches its session at launch**, while
-  parked (T3786; P8c), as separate mode and the Mac do.
+  parked (T3786; P8d), as separate mode and the Mac do.
 
 ```powershell
 powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\window-workspace-persist.sh
@@ -2947,7 +2947,9 @@ renderer's GPU resources are released again at once (`displayUnrealized`) -
 the state of a pane whose GL area was unrealized - so the first show's realize
 rebuilds them in the GL area's own context. A born-parked workspace's split
 tree builds its widgets on an idle after `why=birth`, so the birth also queues
-the low-idle pass (logged `why=tree`) that starts it. Log: `parked start:
+the low-idle pass (logged `why=tree`) that starts it, and so does every
+hand-off for the workspace it parks (a restore puts each workspace on show in
+turn before any drew a frame). Log: `parked start:
 pane=<id> started undrawn at <W>x<H>`; when no surfaceless context can be made
 it logs why and the pane starts on first show as before. Debug builds:
 `GHOZTTY_DEBUG_NO_PARKED_START` turns it off (the script's `NEGATIVE=2`).

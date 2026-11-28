@@ -11,7 +11,7 @@
 #           workspace closed, so the size comes from the frame (T3652).
 #   P5-P8   a crash + relaunch in single mode: three workspaces, ONE window
 #           mapped, the same one on show, the same order, the same processes
-#           (P8c: a parked one re-attaches at launch, while still parked -
+#           (P8d: a parked one re-attaches at launch, while still parked -
 #           T3786 - and P8 then shows each).
 #   P9-P11  the single-mode manifest read in separate mode: three windows,
 #           the same processes, the frontmost one built last (in front), and
@@ -188,7 +188,7 @@ rc=$?
 wsis "('two', True, True)" 'd["active"], row["one"]["parked"], row["three"]["parked"]'
 prc=$?
 [ $rc = 0 ] && [ $prc = 0 ]
-hl_check "P8c parked one and three re-attached to their own processes without a show ($pid1 $pid3)" $? "now: $(pid_of pone) $(pid_of pthree); $(ws_last)"
+hl_check "P8d parked one and three re-attached to their own processes without a show ($pid1 $pid3)" $? "now: $(pid_of pone) $(pid_of pthree); $(ws_last)"
 # Then show each, and two again: every pane is still its own process.
 for n in three one two; do wsis True 'd["shown"]' --show=$n; done
 hl_wait_for 15 same_pids
