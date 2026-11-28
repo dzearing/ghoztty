@@ -58,6 +58,8 @@ draw='i=0; while :; do i=$((i+1)); echo "frame $i $(date +%N)"; sleep 0.05; done
 hl_launch APP "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
 hl_wait_for 30 test -S "$(hl_socket)"
 hl_check "C0c the app serves its socket" $?
+# Which GL fence path GDK took (GDK_GL_DISABLE=sync turns it off).
+grep -m1 -E '^ *sync: ' "$APP_LOG" | sed 's/^ */  gdk gl feature /'
 
 # pane_of <window-target>: the first pane id in that window.
 pane_of() {
@@ -107,12 +109,15 @@ for r in $(seq 1 "$ROUNDS"); do
     else
         hl_ipc close-dialog --target="$prev" --op=window > /dev/null 2>&1
     fi
-    if hl_wait_for 10 sh -c "$app +list --json >/dev/null 2>&1"; then
+    # Every probe carries its own timeout: a hung app accepts the
+    # connection and never answers, and an untimed +list then blocks the
+    # harness forever (T3796: 45 minutes, until someone looked).
+    if hl_wait_for 10 sh -c "timeout 3 $app +list --json >/dev/null 2>&1"; then
         answered=$((answered + 1))
     else
         hung="$prev (round $r)"; hang_report "$hung"; break
     fi
-    if hl_wait_for 10 sh -c "! $app +list --json 2>/dev/null | grep -q '\"target\":\"$prev\"'"; then
+    if hl_wait_for 10 sh -c "! timeout 3 $app +list --json 2>/dev/null | grep -q '\"target\":\"$prev\"'"; then
         gone=$((gone + 1))
     else
         echo "  round $r: $prev still listed after its close"
