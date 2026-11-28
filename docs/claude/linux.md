@@ -2814,8 +2814,25 @@ unset makes no workspaces.
   the Close Window? dialog inside the toplevel (`dialogParent`);
   `openDialog` looks in `dialogHost` (the toplevel for the workspace on show,
   nothing for a parked one or a frame).
-- Undo of a workspace close is T3790 (window-close undo, T3665, refuses a
-  workspace).
+- **Undo of a workspace close (T3790, win32 T3200)**: with undo on,
+  `Window.closeNow` -> `CloseUndo.parkWindow` -> `parkWorkspace` runs the
+  close as above (`Workspaces.closeForUndo`: hand-off or in place) but keeps
+  the workspace whole, then `Window.parkClosedWorkspace` takes it out of
+  every walk - a non-toplevel one by leaving the GtkApplication (as T3665),
+  the toplevel's own by becoming the frame WITH its tabs, shells and sidebar
+  kept (`paneSidebar()` reads null on any frame, so no sidebar walk reaches
+  them). Ctrl+Shift+Z anywhere: `unparkClosedWorkspace` -> `Workspaces.readmit`
+  (`host.admit` + `show`, a plain hand-off). The expiry of the frame one runs
+  the rest of `becomeFrame` (`endFrameWorkspace`, tabs closed under
+  `bypass`); of any other, `leaveWorkspace` then destroy. **Gotcha**: a
+  window out of the application gets no `window-removed` on destroy, so the
+  held content's `win`-group cycle must be broken by hand first, or the
+  window and its panes never dispose (the quit then dies on `App.deinit`'s
+  font-grid assert with "1 surface(s) still alive"). The last workspace's
+  close is never parked, and it ends every closed one still waiting
+  (`Workspaces.forget` -> `CloseUndo.endClosedWorkspaces`, before the frame
+  goes). Seam: `workspaces` `closed_for_undo`. Acceptance:
+  `window-workspaces.sh` U1-U10 (`NEGATIVE=1` = undo off, must fail).
 - Seam: `workspaces` has `toplevel_frame`, `gtk_windows` and
   `mapped_windows` (the "one window" oracle); `close-dialog --target=<w>
   --op=frame` presses the toplevel's close button, `--op=window` the
