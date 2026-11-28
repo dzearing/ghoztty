@@ -1,8 +1,8 @@
 {
     "guard":  "shell-starting-folder",
     "script":  "test/win32/shell-starting-folder.ps1",
-    "generated":  "2026-11-28T12:40:04-08:00",
-    "commit":  "804050b9f3",
+    "generated":  "2026-11-28T13:06:59-08:00",
+    "commit":  "0c908ba5d6",
     "uncommitted":  [
 
                     ],

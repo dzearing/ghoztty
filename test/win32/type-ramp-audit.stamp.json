@@ -1,8 +1,8 @@
 {
     "guard":  "type-ramp",
     "script":  "test/win32/type-ramp-audit.ps1",
-    "generated":  "2026-11-28T12:40:18-08:00",
-    "commit":  "804050b9f3",
+    "generated":  "2026-11-28T13:07:13-08:00",
+    "commit":  "0c908ba5d6",
     "uncommitted":  [
 
                     ],

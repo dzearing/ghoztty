@@ -1,8 +1,8 @@
 {
     "guard":  "tree-swap",
     "script":  "test/win32/tree-swap-audit.ps1",
-    "generated":  "2026-11-28T12:40:49-08:00",
-    "commit":  "804050b9f3",
+    "generated":  "2026-11-28T13:07:42-08:00",
+    "commit":  "0c908ba5d6",
     "uncommitted":  [
 
                     ],
