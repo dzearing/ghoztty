@@ -34,7 +34,8 @@
 //! of the content on show - when it parks, 0.3s after the toplevel's resize
 //! settles, and at once on a tree change - and its started terminals take the
 //! new size at the shared window's pixel scale, so a switch never changes a
-//! grid. A terminal made while parked starts on first show (T3786).
+//! grid. A terminal made while parked starts at once, at that size, without
+//! a window (T3786, `Surface.startUndrawn`): its shell runs while parked.
 //!
 //! Shade fade (T3651): the toplevel draws the desk of the workspace on show
 //! (`deskOwner`), and a hand-off crossfades from the old workspace's
@@ -172,6 +173,10 @@ pub fn present(win: *Window, activate: bool) bool {
             log.info("workspace: window={s} opened parked", .{name(win)});
             win.syncSeen();
             layoutParked(win, "birth");
+            // Its first tab's split tree builds its widgets on an idle, so
+            // the pane has no allocation yet: lay it out again after that
+            // rebuild, which also starts its terminal (T3786).
+            queueParkedLayout();
         },
         .promote_background, .own_window_background => {
             // Nothing has the window: this one loads it, in the background.
@@ -349,6 +354,10 @@ fn resizeSettled(_: ?*anyopaque) callconv(.c) c_int {
 /// widget rebuild, which runs on a default idle.
 pub fn treeChanged(win: *Window) void {
     if (!host.isParked(win)) return;
+    queueParkedLayout();
+}
+
+fn queueParkedLayout() void {
     if (tree_idle != null) return;
     tree_idle = glib.idleAddFull(glib.PRIORITY_LOW, treeSettled, null, null);
 }
