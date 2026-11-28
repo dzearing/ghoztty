@@ -17,6 +17,9 @@ pub const Agent = struct {
     /// A live process holds the agent's info file.
     running: bool = false,
     pid: i64 = 0,
+    /// Its live sessions, once the live connection has answered (T2687);
+    /// null until then, or when nothing could ask.
+    sessions: ?usize = null,
     /// The build the connected agent advertised (null with no connection).
     running_build: ?[]const u8 = null,
     /// The build this app ships (null until something probed it).
@@ -31,11 +34,13 @@ pub const Agent = struct {
     }
 };
 
-/// The Status line (Mac: "Running" / "Not running - it starts with the
-/// first terminal"). Windows names the pid where Mac names a session count;
-/// the count needs a request to the agent the page does not make.
+/// The Status line (Mac: "Running · 3 sessions" / "Not running - it starts
+/// with the first terminal"). The count comes from a request on the live
+/// connection (T2687); until it answers, or with no connection to ask, the
+/// line names the pid rather than nothing.
 pub fn statusLine(buf: []u8, a: Agent) []const u8 {
     if (!a.running) return "Not running \u{2014} it starts with the first terminal";
+    if (a.sessions) |n| return std.fmt.bufPrint(buf, "Running \u{00B7} {d} session{s}", .{ n, if (n == 1) "" else "s" }) catch "Running";
     if (a.pid > 0) return std.fmt.bufPrint(buf, "Running \u{00B7} pid {d}", .{a.pid}) catch "Running";
     return "Running";
 }
@@ -185,6 +190,11 @@ test "settings_live: status line never claims a dead agent" {
     try testing.expectEqualStrings("Not running \u{2014} it starts with the first terminal", statusLine(&buf, .{ .pid = 42 }));
     try testing.expectEqualStrings("Running \u{00B7} pid 42", statusLine(&buf, .{ .running = true, .pid = 42 }));
     try testing.expectEqualStrings("Running", statusLine(&buf, .{ .running = true }));
+    // T2687: the count replaces the pid once the agent has answered (Mac).
+    try testing.expectEqualStrings("Running \u{00B7} 3 sessions", statusLine(&buf, .{ .running = true, .pid = 42, .sessions = 3 }));
+    try testing.expectEqualStrings("Running \u{00B7} 1 session", statusLine(&buf, .{ .running = true, .pid = 42, .sessions = 1 }));
+    try testing.expectEqualStrings("Running \u{00B7} 0 sessions", statusLine(&buf, .{ .running = true, .sessions = 0 }));
+    try testing.expectEqualStrings("Not running \u{2014} it starts with the first terminal", statusLine(&buf, .{ .sessions = 2 }));
 }
 
 test "settings_live: running build names staleness only when both builds are known" {

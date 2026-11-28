@@ -1,13 +1,13 @@
 {
     "guard":  "agent-sibling-resolve",
     "script":  "test/win32/agent-sibling-resolve.ps1",
-    "generated":  "2026-11-21T07:57:09-08:00",
-    "commit":  "09ebaa14a",
+    "generated":  "2026-11-28T08:29:13-08:00",
+    "commit":  "3be3c5d7fb",
     "uncommitted":  [
-
+                        "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/LocalAgent.zig":  "e23f56ca133ba4693761afbcbfd54918126d60609322439c440266b5a5dc19cd",
+                  "src/apprt/win32/LocalAgent.zig":  "5c42ce89868df53b61c44d969493d3fb3791703c43ab9ee5cda15ccc4e273895",
                   "src/os/self_exe.zig":  "9472a506cd7c2d044f0f43048b2a89f78b38eded7bca3e1af35690182174487e",
                   "test/win32/agent-sibling-resolve.ps1":  "008e915d0bd423968168199706c94bbcaeaaccaaa4a160816999c6205facd464"
               },

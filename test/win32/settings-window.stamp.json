@@ -1,14 +1,14 @@
 {
     "guard":  "settings-window",
     "script":  "test/win32/settings-window.ps1",
-    "generated":  "2026-11-28T07:32:03-08:00",
-    "commit":  "80403c1654",
+    "generated":  "2026-11-28T08:10:19-08:00",
+    "commit":  "3be3c5d7fb",
     "uncommitted":  [
                         "src/apprt/win32/ipc_settings.zig",
                         "src/apprt/win32/SettingsWindow.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/ipc_settings.zig":  "f30d4282c2fdf3d19a1f0dbebb7a617608ba99977654aeff4b2f448b8db74523",
+                  "src/apprt/win32/ipc_settings.zig":  "7fa4c871c54fbc4157330ccb5b44843edf4dee85b73ce13c0c3556eb71438249",
                   "src/apprt/win32/settings_line_edit.zig":  "283ca0c97e744cb9b297b546dd955756bc969ce76536d8c16655224bb20a87e5",
                   "src/apprt/win32/settings_pages.zig":  "e748c85a53c9ea11e33c295e369d423c9798965c2902967842c0f048ab5c8194",
                   "src/apprt/win32/settings_theme.zig":  "fc5cd3da976f71e02fe9ce9a798aa6b9397314b1c1eb96cfb733d5d9ae3c2d8b",
@@ -16,7 +16,7 @@
                   "src/apprt/win32/SettingsCatalog.zig":  "865c67a977380590d4fecfc3c801e4bda6453ad73ea8e3e4718a1ba04e4f101c",
                   "src/apprt/win32/SettingsModel.zig":  "8939047fd548ea95897bea7ef170685479d294fa534589a6dd70b240677a382c",
                   "src/apprt/win32/SettingsSources.zig":  "c96d72c0bbed26ca4de3120a37c6b306b61e72d529f8c0a8ed4fffb4d140237e",
-                  "src/apprt/win32/SettingsWindow.zig":  "702759a4eb8fe6a5495d1315cca1912dbb5a5716fd258a5267ea09bfca12b11d",
+                  "src/apprt/win32/SettingsWindow.zig":  "71ef4c77dd991d9d66586a03958bc376db383f6570490a9a0aff76e6247aa485",
                   "src/apprt/win32/theme_catalog.zig":  "6283fe51eafad698d058879ab2a4013f9dbfd7549e0681aa3f3dd2da6b6e93eb",
                   "test/win32/settings-window.ps1":  "abc135aeb74d2db7e66d5691044d43412a820a044d0b1b5e811880c09b9739fc"
               },

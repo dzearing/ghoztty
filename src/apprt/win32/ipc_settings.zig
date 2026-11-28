@@ -43,7 +43,7 @@
 //! {"action":"settings","arguments":["--op=click","--value=pane_style:flat"]}
 //!   (clicks the PAINTED hit of that kind and key at its centre - run --op=shot
 //!   first so the page has painted; ok=false when no such hit is on screen)
-//!   -> adds "live":{"agent":{"running","pid","running_build","bundled_build","pipe"},
+//!   -> adds "live":{"agent":{"running","pid","sessions","running_build","bundled_build","pipe"},
 //!        "version","last_check_ms","remote":{"snapped","fetching","fetched",
 //!        "account","email","title","caption","machines":[{"id","name",
 //!        "presence","working_directory","shell","caption"}]}} and
@@ -563,6 +563,8 @@ fn writeLive(jws: *std.json.Stringify, w: *SettingsWindow) !void {
     try jws.write(a.running);
     try jws.objectField("pid");
     try jws.write(a.pid);
+    try jws.objectField("sessions");
+    try jws.write(a.sessions);
     try jws.objectField("running_build");
     try jws.write(a.running_build);
     try jws.objectField("bundled_build");

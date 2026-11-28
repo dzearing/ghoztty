@@ -47,6 +47,7 @@ const build_config = @import("../../build_config.zig");
 const protocol = @import("../../remote/protocol.zig");
 const agent_recovery = @import("agent_recovery.zig");
 const agent_upgrade = @import("agent_upgrade.zig");
+const SessionCountProbe = @import("agent_session_count.zig");
 const app_restart = @import("app_restart.zig");
 const gui_pump = @import("gui_pump.zig");
 const job_object = @import("job_object.zig");
@@ -122,6 +123,11 @@ retired: std.ArrayList(tcp_dial.Dialed) = .empty,
 /// connection when its allocation goes away.
 teardowns: std.ArrayList(std.Thread) = .empty,
 
+/// The live-session count Settings > Sessions & Agent paints (T2687), asked of
+/// the LIVE shared connection on a worker. Joined first thing in `deinit`,
+/// before the connection it borrowed is freed.
+session_count: SessionCountProbe = .{},
+
 /// The link-state observer applied to EVERY connection this manager installs as
 /// shared (T145). Stored rather than set once, because recovery replaces the
 /// connection and the replacement needs watching just as much as the original —
@@ -191,6 +197,7 @@ pub fn init(alloc: Allocator) LocalAgent {
 }
 
 pub fn deinit(self: *LocalAgent) void {
+    self.session_count.deinit();
     if (self.shared) |*d| d.deinit();
     self.shared = null;
     if (self.bundled_version) |v| self.alloc.free(v);

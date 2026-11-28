@@ -409,6 +409,8 @@ pub fn open(app: *App, window: ?*Window) void {
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
     system_colors.applyPanelChrome(hwnd, self.pal());
     active = self;
+    // The agent's session count answers as WM_APP_SESSION_COUNT (T2687).
+    app.local_agent.session_count.setNotify(hwnd, WM_APP_SESSION_COUNT);
     // The theme read goes off the UI thread before the first layout, so the
     // window shows without waiting for it (T3664); it lands as
     // WM_APP_THEMES_LOADED.
@@ -427,6 +429,8 @@ pub fn open(app: *App, window: ?*Window) void {
 
 /// Message the theme worker posts when its read is done.
 const WM_APP_THEMES_LOADED: u32 = w32.WM_APP + 2;
+/// Message the agent's session-count probe posts when it has answered (T2687).
+const WM_APP_SESSION_COUNT: u32 = w32.WM_APP + 3;
 
 fn startThemeLoad(self: *SettingsWindow) void {
     if (self.themes != null or self.theme_thread != null) return;
@@ -592,6 +596,8 @@ fn close(self: *SettingsWindow) void {
     // A field being edited commits on close, as it does on losing focus.
     self.commitEdit();
     FrameClock.disarm(self.hwnd, toast_anim_timer_id);
+    // Before the hwnd goes: the probe must not post to a destroyed window.
+    self.app.local_agent.session_count.setNotify(null, 0);
     active = null;
     _ = w32.SetWindowLongPtrW(self.hwnd, w32.GWLP_USERDATA, 0);
     _ = w32.DestroyWindow(self.hwnd);
@@ -887,7 +893,9 @@ pub fn changedInFile(self: *const SettingsWindow) usize {
 
 /// Take the agent snapshot Sessions & Agent paints (Mac
 /// `AgentStatusModel.refresh`): the info file's live pid, then the build the
-/// shared connection already reported. Never dials, never spawns.
+/// shared connection already reported, and the live-session count that
+/// connection answers on a worker (T2687). Never dials, never spawns, never
+/// waits on the agent.
 fn snapLive(self: *SettingsWindow) void {
     const la = &self.app.local_agent;
     var a: settings_live.Agent = .{ .bundled_build = la.bundledVersionIfProbed() };
@@ -895,6 +903,9 @@ fn snapLive(self: *SettingsWindow) void {
         a.running = true;
         a.pid = st.pid;
         a.pipe = st.pipe;
+        const live = la.sharedConnectionIfLive();
+        if (live) |conn| la.session_count.maybeAsk(conn, std.time.milliTimestamp());
+        a.sessions = la.session_count.current(live);
         if (la.runningVersion()) |v| {
             const n = @min(v.len, self.live_build_buf.len);
             @memcpy(self.live_build_buf[0..n], v[0..n]);
@@ -3801,6 +3812,10 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
         w32.WM_ERASEBKGND => return 1,
         remote_view.WM_APP_HOST_SETTINGS => {
             remote_view.runHostSettings(self);
+            if (active == self) self.refresh();
+            return 0;
+        },
+        WM_APP_SESSION_COUNT => {
             if (active == self) self.refresh();
             return 0;
         },

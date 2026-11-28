@@ -1,0 +1,19 @@
+{
+    "guard":  "settings-agent-sessions",
+    "script":  "test/win32/settings-agent-sessions.ps1",
+    "generated":  "2026-11-28T09:13:57-08:00",
+    "commit":  "3be3c5d7fb",
+    "uncommitted":  [
+                        "src/apprt/win32/agent_session_count.zig",
+                        "src/apprt/win32/settings_live.zig",
+                        "test/win32/settings-agent-sessions.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/agent_session_count.zig":  "da3f7605c3d01781000853c149b443e2600960d0ca577d6631376c63e15b6093",
+                  "src/apprt/win32/settings_live.zig":  "bafac22ccecbc7c85f400d5d8eb8a889ad17fa90a6b74ca97689a4a3b8b7a97a",
+                  "test/win32/settings-agent-sessions.ps1":  "1e8c72d66b32ab02f1139df1fea41e6b709dc62cb2c529dde15d833446d40285"
+              },
+    "code":  {
+                 "test/win32/settings-agent-sessions.ps1":  "code1:24a2159384c5138a7090275cef6eb1da195cde6318544f14ea32e1bfcd2d8add"
+             }
+}

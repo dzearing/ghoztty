@@ -67,6 +67,7 @@ test {
     // Its tile grid: tab, filter, picked-first, show-all, columns (T2682).
     _ = @import("win32/settings_theme_grid.zig");
     _ = @import("win32/settings_live.zig");
+    _ = @import("win32/agent_session_count.zig");
     _ = @import("win32/settings_controls.zig");
     // Appearance's live preview: what it draws with (T2683).
     _ = @import("win32/settings_preview.zig");

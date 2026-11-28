@@ -5935,6 +5935,20 @@ $GuardTable = @(
             'test\win32\settings-window.ps1'
         )
     },
+    # Sessions & Agent's live-session count (T2687): the only harness that
+    # puts a REAL agent behind the Settings page and checks its count against
+    # `+sessions --json`, so an edit to the probe or the page's snapshot is
+    # proved against a live connection rather than the persistence-off page.
+    [pscustomobject]@{
+        Name   = 'settings-agent-sessions'
+        Script = 'test\win32\settings-agent-sessions.ps1'
+        Stamp  = 'test\win32\settings-agent-sessions.stamp.json'
+        Covers = @(
+            'src\apprt\win32\agent_session_count.zig',
+            'src\apprt\win32\settings_live.zig',
+            'test\win32\settings-agent-sessions.ps1'
+        )
+    },
     # The Settings window from the keyboard (T2678): Tab / Shift+Tab walk the
     # painted controls, Space/Enter act on them, the list scrolls to keep the
     # focused one in view. `settings-keyboard.ps1` is the only harness that
