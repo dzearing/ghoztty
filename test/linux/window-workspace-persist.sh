@@ -11,8 +11,8 @@
 #           workspace closed, so the size comes from the frame (T3652).
 #   P5-P8   a crash + relaunch in single mode: three workspaces, ONE window
 #           mapped, the same one on show, the same order, the same processes
-#           (a parked one re-attaches on first show - T3786 owns starting it
-#           while parked, so P8 shows each).
+#           (P8c: a parked one re-attaches at launch, while still parked -
+#           T3786 - and P8 then shows each).
 #   P9-P11  the single-mode manifest read in separate mode: three windows,
 #           the same processes, the frontmost one built last (in front), and
 #           every window at the one frame they shared.
@@ -136,14 +136,15 @@ for n in one two three; do
     cli +new-window --target=$n --name=p$n --command="echo ready-$n; exec sleep 100000" > /dev/null 2>&1
 done
 hl_wait_for 10 wsis 4 'len(d["order"])'
-# Each goes on show once, so its terminal starts (a parked one starts on first
-# show, T3786) and has a session to re-attach; two last, so it is on show.
+# Each goes on show once (a parked one has started already since T3786; the
+# shows keep the setup independent of that); two last, so it is on show.
 for n in one three two; do
     wsis True 'd["shown"]' --show=$n
 done
 started() { for n in one two three; do [ "$(pid_of p$n)" -gt 0 ] 2>/dev/null || return 1; done; }
 hl_wait_for 20 started
-hl_check "P1a three workspaces' shells run (pids $(pid_of pone) $(pid_of ptwo) $(pid_of pthree))" $?
+rc=$?
+hl_check "P1a three workspaces' shells run (pids $(pid_of pone) $(pid_of ptwo) $(pid_of pthree))" $rc
 # Close the toplevel's own workspace: its GtkWindow stays as the frame (T3652).
 for _ in 1 2 3; do
     wsis True "'$first' in row" || break
@@ -180,8 +181,15 @@ same_pids() { [ "$(pid_of pone)" = "$pid1" ] && [ "$(pid_of ptwo)" = "$pid2" ] &
 two_same() { [ "$(pid_of ptwo)" = "$pid2" ]; }
 hl_wait_for 15 two_same
 hl_check "P8a two, on show, re-attached to its own process $pid2" $? "now: $(pid_of ptwo)"
-# A parked workspace's terminal starts on first show (T3786 owns starting it
-# while parked): show each, then two again, and every pane is its own process.
+# A parked workspace's terminal starts while it is parked (T3786): one and
+# three re-attach their own processes at launch, before anything shows them.
+hl_wait_for 15 same_pids
+rc=$?
+wsis "('two', True, True)" 'd["active"], row["one"]["parked"], row["three"]["parked"]'
+prc=$?
+[ $rc = 0 ] && [ $prc = 0 ]
+hl_check "P8c parked one and three re-attached to their own processes without a show ($pid1 $pid3)" $? "now: $(pid_of pone) $(pid_of pthree); $(ws_last)"
+# Then show each, and two again: every pane is still its own process.
 for n in three one two; do wsis True 'd["shown"]' --show=$n; done
 hl_wait_for 15 same_pids
 hl_check "P8 every workspace re-attached to its own process once on show ($pid1 $pid2 $pid3)" $? "now: $(pid_of pone) $(pid_of ptwo) $(pid_of pthree)"

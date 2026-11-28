@@ -2748,10 +2748,8 @@ never counts.
   window's `application` with no notify. So a workspace leaves the host on the
   application's `window-removed` (`Window.leaveWorkspace`). The close
   experience is the next section (T3652).
-- **Known gap, filed on its card**: a workspace parked from birth has no
-  running terminal until first shown (the core surface starts on the GLArea's
-  first resize, which needs a mapped allocation - T3786). A test that needs a
-  busy parked workspace starts it on show and parks it after.
+- **A workspace parked from birth runs at once** (T3786): its terminal starts
+  while parked, under a surfaceless GL context - see "Parked layout" below.
 - **Seam**: debug-only `hl_ipc workspaces [--show=<pane|window>]` - `mode`,
   `toplevel`, `active`, `content` (whose content root IS the toplevel's
   content: the hand-off's oracle), `toplevel_title`, `focus_window` (the
@@ -2903,9 +2901,8 @@ on (11 failures).
 - **Across modes**: a single-mode manifest read in separate mode is windows
   at the one size they shared; a separate-mode manifest read in single mode
   is workspaces, the `frontmost` one on show.
-- **Gap**: a restored PARKED workspace re-attaches its session on first
-  show, not at launch (T3786, the born-parked start). Its process is alive in
-  the agent the whole time; `+list` shows pid 0 for it until shown.
+- **A restored PARKED workspace re-attaches its session at launch**, while
+  parked (T3786; P8c), as separate mode and the Mac do.
 
 ```powershell
 powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\window-workspace-persist.sh
@@ -2934,18 +2931,35 @@ its allocation (`Surface.pixelScale`, Mac `SurfaceView.backingSize`). It runs:
 
 Log: `workspace: parked window=<w> laid out at <W>x<H> scale=<s> why=<...>
 panes=<n> resized=<m>`. When shown, the GL area's own resize then carries the
-same pixel size, so the grid does not move. **Gap**: a terminal MADE while
-parked (born parked, or a `+split` into a parked workspace) has no GL context
-and starts on first show (T3786). The `workspaces` seam's per-workspace
-`grids` (`[{pane, grid: "<cols>x<rows>" | null}]`) is the oracle.
+same pixel size, so the grid does not move. The `workspaces` seam's
+per-workspace `grids` (`[{pane, grid: "<cols>x<rows>" | null}]`) is the
+oracle.
+
+**A terminal MADE while parked starts at once** (T3786; Mac
+`aWorkspaceParkedFromBirthStaysQuiet`: it runs, it does not draw). Born
+parked (`+new-window` without `--focus`), a `+split` into a parked workspace,
+a restored parked workspace: none of them is in a window, so the GL area never
+realizes or resizes - GTK's usual start. Instead `Surface.layoutParked`, on a
+pane with no terminal yet, calls `Surface.startUndrawn`: a surfaceless GL
+context of the display (`gdk_display_create_gl_context`, desktop GL) is made
+current, the core surface starts at the parked layout's pixel size, and the
+renderer's GPU resources are released again at once (`displayUnrealized`) -
+the state of a pane whose GL area was unrealized - so the first show's realize
+rebuilds them in the GL area's own context. A born-parked workspace's split
+tree builds its widgets on an idle after `why=birth`, so the birth also queues
+the low-idle pass (logged `why=tree`) that starts it. Log: `parked start:
+pane=<id> started undrawn at <W>x<H>`; when no surfaceless context can be made
+it logs why and the pane starts on first show as before. Debug builds:
+`GHOZTTY_DEBUG_NO_PARKED_START` turns it off (the script's `NEGATIVE=2`).
 
 ```powershell
 powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\window-workspace-layout.sh
 powershell -NoProfile -File scripts\linux\wsl-run.ps1 -Step 'NEGATIVE=1 bash test/linux/window-workspace-layout.sh'
 ```
 
-Ends `WINDOW WORKSPACE LAYOUT: ALL PASS` (15 checks, about a minute);
-`NEGATIVE=1` (separate mode) fails 7.
+Ends `WINDOW WORKSPACE LAYOUT: ALL PASS` (22 checks, about a minute);
+`NEGATIVE=1` (separate mode) fails 10, and `NEGATIVE=2` (single mode, the
+parked start turned off) fails exactly the 8 T3786 checks (Y10b, Y12-Y18).
 
 The launch latch's own test:
 
