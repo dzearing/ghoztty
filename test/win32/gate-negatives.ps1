@@ -265,6 +265,10 @@ $Registry = @(
     # T1053: a zero-byte task file is named as the failed `new` that left it,
     # and `new` itself refuses loudly when its write fails rather than leaving one.
     [pscustomobject]@{ Label = 'EMPTY TASK FILE'; Kind = 'gate'; Demo = $Seat; Marker = 'EMPTY TASK FILE' }
+    # T2720. A killed writer's `T<n>.md.<pid>.tmp` (or any non-task file) in
+    # the task folder; a fresh one is named "(in flight)" and not failed.
+    # Section V6-V11 of the seat harness drives it red and green.
+    [pscustomobject]@{ Label = 'STRAY TASK-FOLDER FILE'; Kind = 'gate'; Demo = $Seat; Marker = 'STRAY TASK-FOLDER FILE' }
     [pscustomobject]@{ Label = 'NOT FILED'; Kind = 'gate'; Demo = $Seat; Marker = 'NOT FILED' }
     [pscustomobject]@{ Label = 'ID MISMATCH'; Kind = 'gate'; Demo = $Self; Marker = 'ID MISMATCH' }
     [pscustomobject]@{ Label = 'NO TITLE'; Kind = 'gate'; Demo = $Self; Marker = 'NO TITLE' }

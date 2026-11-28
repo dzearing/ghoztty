@@ -1,0 +1,4 @@
+# T2720: a task writer's temp (`T<n>.md.<pid>.tmp`, `.new-<pid>-<guid>.tmp`)
+# must never ride a pathspec commit of this folder. `parity-tasks.ps1 validate`
+# fails on any such leftover as STRAY TASK-FOLDER FILE.
+*.tmp

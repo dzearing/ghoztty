@@ -1439,6 +1439,36 @@ $faulted = [System.IO.File]::ReadAllText((Join-Path $fixture 'T1.md'))
 Assert 'V3 the injected fault really failed the edit (negative control)' ($r.Code -ne 0)
 Assert 'V4 a failed edit leaves the previous file byte for byte' ($faulted -ceq $after)
 Assert 'V5 and cleans up its temp file' (@(Get-ChildItem $fixture -Filter '*.tmp').Count -eq 0)
+
+# T2720. A writer KILLED between the temp write and the swap runs no
+# `finally`, and on 2026-11-04 its leftover T2691.md.44368.tmp was committed.
+# The planted pids (3999999, 3999998) are above anything Windows hands out on
+# this box, so they stand for writers that are gone.
+$deadTmp = Join-Path $fixture 'T1.md.3999999.tmp'
+[System.IO.File]::WriteAllText($deadTmp, 'leftover')
+(Get-Item $deadTmp).LastWriteTime = (Get-Date).AddMinutes(-10)
+$r = Task-Run @('validate')
+Assert 'V6 validate FAILS on a stale STRAY TASK-FOLDER FILE (a killed writer''s temp)' ($r.Code -ne 0 -and $r.Out -match 'STRAY TASK-FOLDER FILE: T1\.md\.3999999\.tmp')
+$liveTmp = Join-Path $fixture ('T1.md.{0}.tmp' -f $PID)
+[System.IO.File]::WriteAllText($liveTmp, 'mid-write')
+(Get-Item $liveTmp).LastWriteTime = (Get-Date).AddMinutes(-10)
+$r = Task-Run @('note', 'T1', '-Text', 'v7 entry')
+Assert 'V7 the next write to that task sweeps the dead writer''s temp' ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $deadTmp))
+Assert 'V8 and leaves a LIVE writer''s temp alone (negative control)' (Test-Path -LiteralPath $liveTmp)
+Remove-Item -LiteralPath $liveTmp -Force
+$freshTmp = Join-Path $fixture 'T1.md.3999998.tmp'
+[System.IO.File]::WriteAllText($freshTmp, 'in flight')
+$r = Task-Run @('validate')
+Assert 'V9 a seconds-old temp is named STRAY TASK-FOLDER FILE (in flight) and does not fail validate' ($r.Code -eq 0 -and $r.Out -match 'STRAY TASK-FOLDER FILE \(in flight\): T1\.md\.3999998\.tmp')
+Remove-Item -LiteralPath $freshTmp -Force
+foreach ($ok in 'README.md', '.gitignore', 'T89d1.md') {
+    if ($ok -eq 'T89d1.md') { New-FixtureTask -Id 'T89d1' } else { [System.IO.File]::WriteAllText((Join-Path $fixture $ok), 'x') }
+    (Get-Item -Force (Join-Path $fixture $ok)).LastWriteTime = (Get-Date).AddMinutes(-10)
+}
+$r = Task-Run @('validate')
+Assert 'V10 README.md, .gitignore and a split id (T89d1.md) are not stray (positive control)' ($r.Code -eq 0 -and $r.Out -notmatch 'STRAY TASK-FOLDER FILE')
+$gi = Join-Path $realDir '.gitignore'
+Assert 'V11 the real task folder gitignores *.tmp, so a pathspec commit cannot carry one' ((Test-Path -LiteralPath $gi) -and ((Get-Content -LiteralPath $gi) -contains '*.tmp'))
 Reset-Fixture
 
 # --- W. a card's quoted evidence is re-checked (T1474) -----------------------

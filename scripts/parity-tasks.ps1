@@ -462,9 +462,31 @@ function ConvertFrom-Frontmatter {
 # output did to T2380 on 2026-10-30 (the pipeline stop kills the child). The
 # text goes to a sibling temp file first and replaces the task file in one
 # rename, so a kill at any point leaves either the old file or the new one.
+# T2720: the names the task folder may hold. `T<n>.md` with an optional split
+# suffix (T89d1, T111a), the README, and the folder's own .gitignore (which
+# keeps a writer's `*.tmp` out of a pathspec commit of this folder).
+function Test-TaskFolderName {
+    param([string]$Name)
+    return ($Name -cmatch '^T[0-9]+[a-z0-9]*\.md$' -or $Name -ceq 'README.md' -or $Name -ceq '.gitignore')
+}
+
 function Write-TaskFileText {
     param([string]$Path, [string]$Text)
     $tmp = "$Path.$PID.tmp"
+    # T2720: the `finally` below cleans up after a write that FAILS, but not
+    # after a writer that is KILLED between the temp write and the swap (the
+    # T2380 pipeline-stop shape) - and on 2026-11-04 that leftover was
+    # committed. So each write first sweeps this file's temps whose writer
+    # process is gone. A live pid's temp is left alone: it may be mid-write.
+    $dir = Split-Path -Parent $Path
+    $leaf = Split-Path -Leaf $Path
+    foreach ($old in @(Get-ChildItem -LiteralPath $dir -Filter "$leaf.*.tmp" -Force -ErrorAction SilentlyContinue)) {
+        $m = [regex]::Match($old.Name, '\.(\d+)\.tmp$')
+        if (-not $m.Success -or [int]$m.Groups[1].Value -eq $PID) { continue }
+        if ($null -eq (Get-Process -Id ([int]$m.Groups[1].Value) -ErrorAction SilentlyContinue)) {
+            Remove-Item -LiteralPath $old.FullName -Force -ErrorAction SilentlyContinue
+        }
+    }
     # [NullString]::Value, not $null: PS 5.1 passes $null to a .NET string
     # parameter as "", which Replace rejects as an illegal backup path.
     try {
@@ -2918,6 +2940,23 @@ switch ($Command) {
             if (-not $t.Title) { Write-Host ("NO TITLE: {0}" -f $f.Name); $problems++ }
             if (-not $t.Status) { Write-Host ("NO STATUS: {0}" -f $f.Name); $problems++ }
             $byId[$t.Id] = $t
+        }
+
+        # T2720: the task folder holds task files and nothing else. On
+        # 2026-11-04 a killed writer's `T2691.md.44368.tmp` was carried into a
+        # pathspec commit of this folder and sat committed for a day, because
+        # every check here globbed `T*.md` and so could not see it. A stray
+        # younger than two minutes may be another process's write in flight
+        # (Write-TaskFileText, `new`), so it is named and not failed.
+        # Files only: no writer leaves a directory behind.
+        foreach ($f in Get-ChildItem -LiteralPath $TaskDir -Force -File) {
+            if (Test-TaskFolderName $f.Name) { continue }
+            $age = ((Get-Date) - $f.LastWriteTime).TotalSeconds
+            if ($age -lt 120) {
+                Write-Host ("STRAY TASK-FOLDER FILE (in flight): {0} is {1:N0}s old - a task write in progress; not failed" -f $f.Name, $age)
+                continue
+            }
+            Write-Host ("STRAY TASK-FOLDER FILE: {0} is not a task file - a killed writer's leftover temp, or a misplaced file; delete it (git rm it if it was committed)" -f $f.Name); $problems++
         }
 
         foreach ($t in $tasks) {
