@@ -48,7 +48,17 @@ mkdir -p "$XDG_CONFIG_HOME/ghostty"
 # textures in flight) at the moment it is torn down.
 export SHELL=/bin/sh
 draw='i=0; while :; do i=$((i+1)); echo "frame $i $(date +%N)"; sleep 0.05; done'
-hl_launch APP "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
+if [ "${GDB:-0}" = 1 ]; then
+    # Diagnosis only: run the app under gdb so a crash in a C library prints
+    # symbolized stacks (debuginfod fetches Mesa/GTK symbols on first use).
+    pkg-config --modversion gtk4 2>/dev/null | sed 's/^/  gtk4 /'
+    hl_launch APP env DEBUGINFOD_URLS=https://debuginfod.ubuntu.com gdb -q -batch \
+        -ex 'set debuginfod enabled on' -ex 'handle SIGPIPE nostop noprint pass' \
+        -ex run -ex 'bt 80' -ex 'info threads' \
+        --args "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
+else
+    hl_launch APP "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
+fi
 hl_wait_for 30 test -S "$(hl_socket)"
 hl_check "C0c the app serves its socket" $?
 
