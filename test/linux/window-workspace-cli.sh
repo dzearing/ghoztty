@@ -228,5 +228,7 @@ r=$?
 hl_wait_for 5 lsis "('$first', ['$first'])" 'W[0].get("target"), [w.get("target") for w in W if w.get("focused")]'
 [ $r = 0 ] && [ $? = 0 ]
 hl_check "C18 +new-window --target=$first --focus puts parked $first on show, first and focused in +list" $? "$(lslast) $(last)"
+kill -0 "$APP" 2>/dev/null
+hl_check "C19 the app is still running" $? "$(tail -n 40 "$APP_LOG" | tr '\n' '|' | tail -c 3000)"
 
 hl_finish "$L"
