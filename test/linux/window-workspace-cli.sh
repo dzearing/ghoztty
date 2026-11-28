@@ -143,7 +143,7 @@ echo "first window: $first"
 cli +new-window --target=two --title=two --focus > /dev/null 2>&1
 hl_wait_for 10 wsis two 'd["active"]'
 hl_ipc workspaces "--show=$(pane_of "$first")" > /dev/null 2>&1
-hl_wait_for 10 wsis "'$first'" 'd["active"]'
+hl_wait_for 10 wsis "$first" 'd["active"]'
 cli +new-window --target=three --title=three > /dev/null 2>&1
 hl_wait_for 10 wsis True '(row.get("three") or {}).get("parked")'
 sleep 2   # sway's own focus of the shared toplevel settles
@@ -181,32 +181,32 @@ p3=$(pane_of three)
 still() { wsis "('two', True)" 'd["active"], (row.get("three") or {}).get("parked")'; }
 out=$(cli +set-banner --target=three 'parked banner' 2>&1); rc=$?
 hl_wait_for 5 lsis 'parked banner' "panes(by['three'])[0].get('banner')"
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C9 +set-banner --target=three reaches it, and it stays parked" $? "rc=$rc out=$out $(last)"
 out=$(cli +set-state --target=three --state=busy 2>&1); rc=$?
 hl_wait_for 5 lsis busy "panes(by['three'])[0].get('state')"
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C10 +set-state --target=three reaches it, and it stays parked" $? "rc=$rc out=$out $(ls_ "panes(by['three'])[0].get('state')") $(last)"
 out=$(cli +split --target=three --name=three-b --direction=down 2>&1); rc=$?
 hl_wait_for 10 lsis 2 'len(panes(by["three"]))'
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C11 +split --target=three adds a pane to it, and it stays parked" $? "rc=$rc out=$out $(last)"
 cli +send-keys --target="$p3" 'echo CLI_$((40+2))_PARKED' Enter > /dev/null 2>&1
 read3() { cli +read --name="$p3" --lines=30 2>/dev/null | grep -q 'CLI_42_PARKED'; }
 hl_wait_for 10 read3
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C12 +send-keys and +read reach parked three's pane, and it stays parked" $? "$(cli +read --name="$p3" --lines=5 2>&1 | tr '\n' '|' | head -c 200) $(last)"
 out=$(cli +stash --target=three-b 2>&1); rc=$?
 hl_wait_for 5 lsis True "next(p for p in panes(by['three']) if p.get('name') == 'three-b').get('stashed')"
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C13 +stash of a pane in parked three stashes it, and three stays parked" $? "rc=$rc out=$out $(last)"
 out=$(cli +restore --target=three-b 2>&1); rc=$?
 hl_wait_for 5 lsis False "bool(next(p for p in panes(by['three']) if p.get('name') == 'three-b').get('stashed'))"
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C14 +restore brings it back, and three stays parked" $? "rc=$rc out=$out stashed=$(ls_ "[p.get('stashed') for p in panes(by['three'])]") $(last)"
 out=$(cli +close --target=three-b 2>&1); rc=$?
 hl_wait_for 5 lsis 1 'len(panes(by["three"]))'
-r=$?; still; [ $r = 0 ] && [ $? = 0 ]
+r=$?; still; s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C15 +close of a pane in parked three closes it, and three stays parked" $? "rc=$rc out=$out $(lslast) $(last)"
 
 # ---- 5. +close / +close --force of a parked workspace close it in place ---
@@ -223,10 +223,10 @@ hl_check "C17 +close --force --target=three closes it in place; two stays on sho
 
 # ---- 6. --focus on a parked target puts it on show -------------------------
 cli +new-window --target="$first" --focus > /dev/null 2>&1
-hl_wait_for 10 wsis "'$first'" 'd["active"]'
+hl_wait_for 10 wsis "$first" 'd["active"]'
 r=$?
 hl_wait_for 5 lsis "('$first', ['$first'])" 'W[0].get("target"), [w.get("target") for w in W if w.get("focused")]'
-[ $r = 0 ] && [ $? = 0 ]
+s=$?; [ $r = 0 ] && [ $s = 0 ]
 hl_check "C18 +new-window --target=$first --focus puts parked $first on show, first and focused in +list" $? "$(lslast) $(last)"
 kill -0 "$APP" 2>/dev/null
 hl_check "C19 the app is still running" $? "$(tail -n 40 "$APP_LOG" | tr '\n' '|' | tail -c 3000)"
