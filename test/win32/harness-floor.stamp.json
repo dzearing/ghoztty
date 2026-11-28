@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T12:35:37-08:00",
-    "commit":  "a721f03efc",
+    "generated":  "2026-11-28T12:42:52-08:00",
+    "commit":  "c14a287756",
     "uncommitted":  [
-                        "test/win32/settings-keyboard.ps1",
-                        "test/win32/settings-window.ps1"
+                        "test/win32/pane-drag-ghost.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -423,7 +422,7 @@
                   "test/win32/pane-busy-light.ps1":  "b8e2419d707354caee5537689e49ded981568e372eb01ed0e2f1c5a952e8995c",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
                   "test/win32/pane-close-memory.ps1":  "d5f34bc628365d96d50cfc45fe2814264bd05b26ebf4873c38330468df78703d",
-                  "test/win32/pane-drag-ghost.ps1":  "75e23ac4bad14fc4fb694c8eaede2b16b6b4e132ead98793b60a371b693d0de1",
+                  "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc",
                   "test/win32/pane-elevation.ps1":  "b42db73ae79459ead9ed46dcfe748280bd038f0819246948e828bcf64f667a56",
                   "test/win32/pane-grab-handle.ps1":  "d0abccbdc04d0e399b5fda02f14e3d701d8f6e99ed1d54f217023af089745c6c",
                   "test/win32/pane-hwnd-reap.ps1":  "185153248b7cd21716ac8a746d9094bf13619bdc0307208032e935bec4381916",
@@ -487,7 +486,7 @@
                   "test/win32/readonly-badge.ps1":  "56649e3f6655350f93c1642f0e93ccac1102cd16bd7b7242b0beedcd1b002776",
                   "test/win32/rearrange-desktop-drop.ps1":  "4de08a67cea3d025ff6a762c2ce7abb6d177b2f01a92753133950993eff6db91",
                   "test/win32/rearrange-divider-drop.ps1":  "f7f24573ad7a883bdc415151fe5b15813df048425eb73081e647d0576d33f547",
-                  "test/win32/rearrange-drag.ps1":  "1200a8bc0fe8f00e7db1c1aa00ae0aa1c433c9e7f7530fa49679940905774fef",
+                  "test/win32/rearrange-drag.ps1":  "9b2a7da1a834fa3d632f2bcf6b6b54d41a4e4bcdd1e9e8718d6f33e2785a9135",
                   "test/win32/rearrange-header.ps1":  "59752b704d6eedda970f58633695ad0708a0e8e642468674290014dfa854f968",
                   "test/win32/rearrange-mode-action.ps1":  "6b737090574504451c98fb36261a4d38db4fa30dac1f8ee8fdde33689c6ece07",
                   "test/win32/rearrange-noop-drop.ps1":  "4b5de62e0e8318f64db14bdaf85bdf25024714bcbd33deb55678934cd06d800d",
@@ -556,10 +555,10 @@
                   "test/win32/set-state-attention.ps1":  "01020c4f6ba69601bccf89de8576541028072066b5c0445a44772166ecf9c732",
                   "test/win32/settings-advanced.ps1":  "163e889110586bcab9f17f189fc06e6e0c16bb733e35a734c65f157a4e81ab1f",
                   "test/win32/settings-agent-sessions.ps1":  "1e8c72d66b32ab02f1139df1fea41e6b709dc62cb2c529dde15d833446d40285",
-                  "test/win32/settings-keyboard.ps1":  "774fda4f7f814fe243062119b731b69dd6db9ff2f4093902e2f910a100b4cd4a",
+                  "test/win32/settings-keyboard.ps1":  "c5fb9c0453ff13912c891f1680b89dc55c9c0f8d0c5b0f5c2cef6d7b6a32548b",
                   "test/win32/settings-open-latency.ps1":  "2d89e51886b2d7042ec60cb6e3835ef66b809e9c6aa9c3a5bd951d38fd0c4f72",
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
-                  "test/win32/settings-window.ps1":  "e825102d05a9cc3069b1f133f25981d47d339cd047a87467847a60af7e0576ca",
+                  "test/win32/settings-window.ps1":  "0fed5b1900b2a456e0dcf9b0ba53b74f72c1f9d0c0bcac8025c5ba73edba106b",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
                   "test/win32/shell-starting-folder.ps1":  "5b7ff11760cfc8f98304ab88112630eb20e9e5c461528d0761d51cd9ab7914a0",

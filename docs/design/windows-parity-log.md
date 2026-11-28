@@ -41351,3 +41351,8 @@ WebKitGTK's script message carries no frame, and a page-world handler is visible
 - What: no source change. Windows hands the drop resolver each pane's layout slot (Window.collectSlots -> dropCandidateFor) and places the pane's window inside it below the rearrange header and banner (Window.leafRect), so the Mac's PaneFootprint change (30d13ea14) was already true here. rearrange-drag.ps1 gains RUN 4 / claim H as the regression: a drop on a lower pane's banner strip previews that pane's top half from its header's top and lands directly above it.
 - Evidence: rearrange-drag.ps1 ALL PASS (82) twice, composition path, 104 px band; unwired-hook-audit ALL PASS; harness floor scoped run, then native-stderr and sleep-handshake re-run green after converting the new sleeps to polls (stamped). The due sweep's reds (pane-hwnd-reap, close-undo, window-color) are acked to T2921 / T3386. Zig lanes not run, because only a PowerShell test script changed.
 - Filed: none.
+
+## 2026-11-28 12:45 lane b - T2710: the drag ghost's header/strip/row rule is held on-box
+- What: test-only. pane-drag-ghost.ps1 gains runs 3-5: a rearrange-mode header drag shows the card (H); a tucked pane's strip drag (I) and a pane-sidebar row drag (J) show none. Each no-card claim is paired with the drag being live (the `GhozttyDragCursor` property = IDC_SIZEALL), so a press that missed cannot pass it.
+- Evidence: ALL PASS (54) via acceptance-parallel. Mutation (`wantsGhost(...) or true`) turned exactly the four I/J no-card assertions red; reverted and green. Harness floor scoped run red only on sleep-handshake C1 (new bare sleeps), converted to polls, re-run green, floor completed. Zig lanes not run, because only a PowerShell test script changed.
+- Filed: none.

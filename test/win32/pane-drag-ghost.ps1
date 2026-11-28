@@ -30,6 +30,16 @@
 #   F) a drag cancelled with Escape takes the card away too
 #   G) a VIEWER pane's drag carries a card as well
 #
+# T2710 drives the other three ways a pane drag starts, so the rule "the
+# header shows the card, a strip and a row do not" (`pane_drag_ghost.
+# wantsGhost`, gated in `Window.updateRearrangeDrag`) is held on-box and not
+# only by its unit test. Each "no card" claim is paired with the drag being
+# LIVE - the `GhozttyDragCursor` property the app sets on every move of one -
+# so a press that missed its target cannot pass it:
+#   H) a rearrange-mode HEADER drag carries the card, centred on the pointer
+#   I) a tucked pane's STRIP drag (`blade`) carries none
+#   J) a pane-sidebar ROW drag (`list`) carries none
+#
 # -NegativeControl inverts claim A to "no card appears" - the pre-T2703
 # behaviour - and MUST fail.
 #
@@ -122,6 +132,26 @@ function Get-ExpectedCard([int]$pw, [int]$ph, [double]$scale) {
     return @($w, $h)
 }
 
+# T2710: the pointer a live drag asked for, which the app publishes on its top
+# window (`GhozttyDragCursor`, the rearrange-drag.ps1 F oracle) on every move
+# of a LIVE drag, whatever started it. 0 when no drag is live. It is the
+# positive control behind "no card": a press that never became a drag would
+# show no card too.
+if (-not ('PaneDragGhostProp' -as [type])) {
+    Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class PaneDragGhostProp {
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    public static extern IntPtr GetPropW(IntPtr hWnd, string lpString);
+}
+"@
+}
+function Get-DragCursorProp([IntPtr]$top) {
+    return [int64][PaneDragGhostProp]::GetPropW($top, 'GhozttyDragCursor')
+}
+$IDC_SIZEALL = 32646
+
 function Get-LogCount([string]$pattern) {
     if (-not (Test-Path $errlog)) { return 0 }
     return @(Select-String -Path $errlog -Pattern $pattern -ErrorAction SilentlyContinue).Count
@@ -136,20 +166,35 @@ function Wait-LogCount([string]$pattern, [int]$want, [int]$timeoutMs = 4000) {
     return ((Get-LogCount $pattern) -ge $want)
 }
 
+# Bounded wait for $Cond to hold (T2710): the app's own state answering, not
+# a guess at how long a step takes.
+function Wait-Cond([scriptblock]$Cond, [int]$TimeoutMs = 4000) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt $TimeoutMs) {
+        if (& $Cond) { return $true }
+        Start-Sleep -Milliseconds 100
+    }
+    return [bool](& $Cond)
+}
+
+function Get-TermCount([IntPtr]$top) {
+    return @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal').Count
+}
+
 function Move-To($s, [IntPtr]$target, [int]$x, [int]$y) {
     $r = Send-TestMouse -Window $s.Top -Target $target -X $x -Y $y -Action move
     Start-Sleep -Milliseconds 300
     return $r
 }
 
-function Start-Session([int]$Splits, [string]$View) {
+function Start-Session([int]$Splits, [string]$View, [string[]]$ExtraArgs = @()) {
     $sp = @{
         Exe = $exe
         Arguments = @(
             '--config-default-files=false',
             '--macos-pane-style=flat',
             '--session-persistence=false',
-            ('--background=#{0:x2}{1:x2}{2:x2}' -f $BG[0], $BG[1], $BG[2]))
+            ('--background=#{0:x2}{1:x2}{2:x2}' -f $BG[0], $BG[1], $BG[2])) + $ExtraArgs
         StdErr = $errlog
     }
     $app = Start-OnTestDesktop @sp
@@ -352,6 +397,155 @@ try {
     [void](Send-TestMouse -Window $top -Target $top -X $tx -Y $ty -Action up)
     Start-Sleep -Milliseconds 1000
     Assert (-not (Get-Ghost $session.Pid)) 'G: and it is gone after the drop'
+    Close-Session $session
+    $session = $null
+
+    # ===================================================================
+    # RUN 3 - H: a REARRANGE-MODE HEADER drag carries the card (T2710)
+    # ===================================================================
+    # The header's press arms the same drag the handle does
+    # (`beginRearrangeDrag`), so the card is up from the first travelled move.
+    $session = Start-Session -Splits 1 -ExtraArgs @('--keybind=ctrl+shift+f9=toggle_rearrange_mode')
+    $top = $session.Top
+    $scale = (Get-TestWindowDpi -Window $top) / 96.0
+    $restTop = (Get-PaneBoxes $top)[0].Top
+    $focused = [IntPtr](Get-TestFocusedWindow -Window $top)
+    Assert (Send-TestKeys -Window $top -Target $focused -Modifiers ctrl, shift -Key F9) 'H: ctrl+shift+f9 (toggle_rearrange_mode) delivered'
+    # The mode puts a header over each pane, which moves the pane down.
+    Assert (Wait-Cond { (Get-PaneBoxes $top)[0].Top -gt $restTop }) 'H: rearrange mode is on (the panes moved down under their headers)'
+    $hp = Get-PaneBoxes $top
+    if ($hp.Count -ne 2) { Write-TestAssertedNothing -Reason "run 3 is not two panes (got $($hp.Count))" }
+    $band = Round-Px (24 * $scale)
+    $gx = $hp[0].Left + 60
+    $gy = $hp[0].Top - [int]($band / 2)
+    $tx = $hp[1].Left + [int]($hp[1].Width / 2)
+    $ty = $hp[1].Top + [int]($hp[1].Height / 2)
+    $shownAt = Get-LogCount 'pane drag ghost shown'
+    Assert (Send-TestMouse -Window $top -Target $top -X $gx -Y $gy -Action down) 'H: press on the left pane''s header delivered'
+    Assert (Send-TestMouse -Window $top -Target $top -X $tx -Y $ty -Action move) 'H: move onto the other pane delivered'
+    [void](Wait-Cond { ((Get-DragCursorProp $top) -eq $IDC_SIZEALL) -and (Get-Ghost $session.Pid) })
+    $cur = Get-DragCursorProp $top
+    Assert ($cur -eq $IDC_SIZEALL) "H: the header drag is live (drag pointer IDC_SIZEALL, got $cur)"
+    $gH = Get-Ghost $session.Pid
+    Assert ($null -ne $gH) 'H: a header drag carries the card'
+    if ($gH) { Assert (Test-Near ($gH.Left + [int]($gH.Width / 2)) $tx) 'H: centred on the pointer' }
+    Assert ((Get-LogCount 'pane drag ghost shown') -gt $shownAt) 'H: and the app logged the card shown'
+    [void](Send-TestMouse -Window $top -Target $top -X $tx -Y $ty -Action up)
+    Assert (Wait-Cond { -not (Get-Ghost $session.Pid) }) 'H: and it is gone after the drop'
+    Close-Session $session
+    $session = $null
+
+    # ===================================================================
+    # RUN 4 - I: a tucked pane's STRIP drag carries no card (T2710)
+    # ===================================================================
+    # P | s1 | s2 | s3 in a 760 DIP row: two on show, two folded into strips
+    # (pane-stack-strip.ps1's setup). A strip drag is `RearrangeDrag.blade`,
+    # which Mac draws no preview for: the strip is itself what moves.
+    $session = Start-Session -Splits 0
+    $top = $session.Top
+    $scale = (Get-TestWindowDpi -Window $top) / 96.0
+    [void](Set-TestWindowPos -Window $top -X 200 -Y 60 -Width (Get-TestChromeDip -Dip 1500 -Scale $scale) -Height (Get-TestChromeDip -Dip 700 -Scale $scale))
+    & $exe +split --direction=right --name=s1 | Out-Null
+    [void](Wait-Cond { (Get-TermCount $top) -ge 2 })
+    & $exe +split --pane=s1 --direction=right --name=s2 | Out-Null
+    [void](Wait-Cond { (Get-TermCount $top) -ge 3 })
+    & $exe +split --pane=s2 --direction=right --name=s3 | Out-Null
+    [void](Wait-Cond { (Get-TermCount $top) -ge 4 })
+    [void](Set-TestWindowPos -Window $top -X 200 -Y 60 -Width (Get-TestChromeDip -Dip 760 -Scale $scale) -Height (Get-TestChromeDip -Dip 700 -Scale $scale))
+    $terms = @()
+    $deadline = (Get-Date).AddSeconds(15)
+    do {
+        Start-Sleep -Milliseconds 300
+        $terms = @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Sort-Object Left)
+    } while (((@($terms | Where-Object Visible).Count -ne 2) -or $terms.Count -ne 4) -and (Get-Date) -lt $deadline)
+    Start-Sleep -Milliseconds 600  # settle: the fold glides into place after the panes hide; the strips are read where they end
+    $terms = @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Sort-Object Left)
+    $tucked = @($terms | Where-Object { -not $_.Visible })
+    $onShow = @($terms | Where-Object Visible)
+    Write-Host ("      run 4: {0} panes, {1} on show, {2} tucked" -f $terms.Count, $onShow.Count, $tucked.Count)
+    if ($tucked.Count -eq 0 -or $onShow.Count -eq 0) { Write-TestAssertedNothing -Reason "the 760 DIP row folded nothing into a strip (got $($onShow.Count) on show of $($terms.Count))" }
+    # A strip is at least 8 DIP wide from its pane's leading edge
+    # (pane-stack-strip.ps1 D1), so 4 DIP in is on it.
+    $sx = $tucked[0].Left + (Get-TestChromeDip -Dip 4 -Scale $scale)
+    $sy = $tucked[0].Top + [int](($tucked[0].Bottom - $tucked[0].Top) / 2)
+    $card = $onShow[0]
+    $cx = $card.Left + [int](($card.Right - $card.Left) / 2)
+    $shownAt = Get-LogCount 'pane drag ghost shown'
+    Assert (Send-TestMouse -Window $top -Target $top -X $sx -Y $sy -Action down -HoldMs 0) 'I: press on a tucked pane''s strip delivered'
+    for ($s = 1; $s -le 8; $s++) {
+        [void](Send-TestMouse -Window $top -Target $top -X ([int]($sx + ($cx - $sx) * $s / 8)) -Y $sy -Action move -HoldMs 0)
+        Start-Sleep -Milliseconds 60
+    }
+    # The card, were there one, goes up in the same move that sets the
+    # pointer, so a live pointer means the answer is already on screen.
+    [void](Wait-Cond { (Get-DragCursorProp $top) -eq $IDC_SIZEALL })
+    $cur = Get-DragCursorProp $top
+    # The positive control: without a live drag, "no card" would be true of
+    # a press that missed the strip.
+    Assert ($cur -eq $IDC_SIZEALL) "I: the strip drag is live (drag pointer IDC_SIZEALL, got $cur)"
+    Assert (-not (Get-Ghost $session.Pid)) 'I: a strip drag carries NO card (Mac draws none for a blade)'
+    Assert ((Get-LogCount 'pane drag ghost shown') -eq $shownAt) 'I: and the app never logged one shown'
+    # Over the middle of a card a strip drop does nothing (pane-stack-strip D4).
+    [void](Send-TestMouse -Window $top -Target $top -X $cx -Y $sy -Action up -HoldMs 0)
+    Assert (Wait-Cond { (Get-DragCursorProp $top) -eq 0 }) 'I: the release ended the drag'
+    Close-Session $session
+    $session = $null
+
+    # ===================================================================
+    # RUN 5 - J: a pane-sidebar ROW drag carries no card (T2710)
+    # ===================================================================
+    # Three panes put the mini rail up (pane-sidebar-drag.ps1's setup). A row
+    # of this window's own sidebar is a LIST drag (`RearrangeDrag.list`): the
+    # row itself is held under the pointer, so no card follows it.
+    $session = Start-Session -Splits 0
+    $top = $session.Top
+    $scale = (Get-TestWindowDpi -Window $top) / 96.0
+    [void](Set-TestWindowPos -Window $top -X 20 -Y 20 -Width (Get-TestChromeDip -Dip 1000 -Scale $scale) -Height (Get-TestChromeDip -Dip 700 -Scale $scale))
+    & $exe +split --direction=right --name=s1 | Out-Null
+    [void](Wait-Cond { (Get-TermCount $top) -ge 2 })
+    & $exe +split --pane=s1 --direction=right --name=s2 | Out-Null
+    [void](Wait-Cond { (Get-TermCount $top) -ge 3 })
+    # The rows the rail drew, from its own log line (sidebar coordinates):
+    # the rail's word that it has laid out all three.
+    $script:railRows = @()
+    $railUp = Wait-Cond -TimeoutMs 6000 {
+        $line = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'pane sidebar rows .*items=' }) | Select-Object -Last 1
+        $found = @()
+        if ($line -and $line -match 'items=(\S*)') {
+            foreach ($i in ($Matches[1] -split ';' | Where-Object { $_ })) {
+                if ($i -match '^g\d+g@(-?\d+),(-?\d+)#') { $found += [pscustomobject]@{ X = [int]$Matches[1]; Y = [int]$Matches[2] } }
+            }
+        }
+        $script:railRows = $found
+        return ($found.Count -ge 3)
+    }
+    $rows = @($script:railRows)
+    $sb = @(Get-TestChildWindows -Window $top -Class 'GhozttyPaneSidebar' | Where-Object Visible) | Select-Object -First 1
+    if (-not $sb) { Write-TestAssertedNothing -Reason 'three panes put no pane sidebar up' }
+    if (-not $railUp -or $rows.Count -lt 3) { Write-TestAssertedNothing -Reason "the rail logged $($rows.Count) grid rows, not three" }
+    $rx = $sb.Left + $rows[2].X
+    $ry = $sb.Top + $rows[2].Y
+    $p0 = (Get-PaneBoxes $top)[0]
+    $dx = $p0.Left + [int]($p0.Width / 2)
+    $dy = $p0.Top + [int]($p0.Height / 2)
+    $shownAt = Get-LogCount 'pane drag ghost shown'
+    $startAt = Get-LogCount 'pane sidebar row drag start item=2 section=grid'
+    Assert (Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $rx -Y $ry -Action down -Client) 'J: press on the third pane''s row delivered'
+    Assert (Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $rx -Y ($ry + (Get-TestChromeDip -Dip 14 -Scale $scale)) -Action move -Client) 'J: travel past the threshold delivered'
+    Start-Sleep -Milliseconds 250  # settle: the travelled move starts the drag before the jump out, as a hand's drag would
+    Assert (Send-TestMouse -Window $top -Target $top -X $dx -Y $dy -Action move -Client) 'J: move out over the grid delivered'
+    [void](Wait-Cond { (Get-DragCursorProp $top) -eq $IDC_SIZEALL })
+    Assert ((Get-LogCount 'pane sidebar row drag start item=2 section=grid') -gt $startAt) 'J: the row handed its pane to the window''s drag (log)'
+    $cur = Get-DragCursorProp $top
+    Assert ($cur -eq $IDC_SIZEALL) "J: the row drag is live (drag pointer IDC_SIZEALL, got $cur)"
+    Assert (-not (Get-Ghost $session.Pid)) 'J: a sidebar row drag carries NO card (the row is what is held)'
+    Assert ((Get-LogCount 'pane drag ghost shown') -eq $shownAt) 'J: and the app never logged one shown'
+    # Cancel rather than drop: nothing about the layout is this claim's.
+    $focused = [IntPtr](Get-TestFocusedWindow -Window $top)
+    [void](Send-TestKeys -Window $top -Target $focused -Key Escape)
+    Assert (Wait-Cond { (Get-DragCursorProp $top) -eq 0 }) 'J: Escape ended the drag'
+    [void](Send-TestMouse -Window $top -Target $top -X $dx -Y $dy -Action up -Client)
+    Assert (-not (Get-Ghost $session.Pid)) 'J: still no card after the drag ends'
 
     Complete-TestBody
 } finally {
