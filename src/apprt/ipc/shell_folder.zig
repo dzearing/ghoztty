@@ -163,6 +163,40 @@ pub fn folderProblem(
     };
 }
 
+/// T3905: what Settings says under a WSL folder on a Windows drive. A
+/// warning, never a refusal - the folder saves and is used.
+pub const windows_drive_warning = "This folder is on a Windows drive, so Linux tools run much slower there. A folder in your Linux home (~/...) is faster.";
+
+/// Whether the Linux `folder` is a Windows drive as WSL mounts it by default:
+/// `/mnt/<one letter>` or below it. That path goes through the 9P drive
+/// bridge, which makes git, npm and builds many times slower than the
+/// distro's own disk. A string check only: a distro's `[automount] root` can
+/// move the mounts, and reading its `/etc/wsl.conf` would start WSL.
+pub fn onWindowsDrive(folder: []const u8) bool {
+    const f = std.mem.trim(u8, folder, " \t");
+    const prefix = "/mnt/";
+    if (!std.mem.startsWith(u8, f, prefix)) return false;
+    const rest = f[prefix.len..];
+    if (rest.len == 0 or !std.ascii.isAlphabetic(rest[0])) return false;
+    return rest.len == 1 or rest[1] == '/';
+}
+
+/// What to warn about `folder` as a `family` shell's starting folder, or
+/// null. Only a WSL folder on a Windows drive warns (T3905).
+pub fn folderWarning(family: Family, folder: []const u8) ?[]const u8 {
+    return switch (family) {
+        .wsl => if (onWindowsDrive(folder)) windows_drive_warning else null,
+        .windows => null,
+    };
+}
+
+/// `folderWarning` for a `<shell>=<folder>` value; null for a malformed one
+/// (that is `valueProblem`'s to report).
+pub fn valueWarning(raw: []const u8) ?[]const u8 {
+    const e = Entry.parse(raw) orelse return null;
+    return folderWarning(ofSpec(e.shell).family(), e.folder);
+}
+
 /// Why `raw` cannot be a `shell-working-directory` value, or null: the
 /// `<shell>=<folder>` shape, then the folder for that shell's family.
 pub fn valueProblem(
@@ -394,6 +428,26 @@ test "valueProblem checks the shape, then the folder for the shell's family" {
     try testing.expect(valueProblem("pwsh.exe=~/src", {}, Fake.yes) != null);
     try testing.expect(valueProblem("wsl:Ubuntu=C:\\src", {}, Fake.yes) != null);
     try testing.expect(valueProblem("~/src", {}, Fake.yes) != null);
+}
+
+test "T3905 a WSL folder on a Windows drive warns, and still saves" {
+    for ([_][]const u8{ "/mnt/q/git", "/mnt/c", "/mnt/q", "/mnt/c/", " /mnt/d/src/app " }) |f| {
+        try testing.expectEqualStrings(windows_drive_warning, folderWarning(.wsl, f).?);
+        // A warning, never a refusal.
+        try testing.expect(folderProblem(.wsl, f, {}, Fake.no) == null);
+    }
+    for ([_][]const u8{ "~/git", "~", "/home/me/git", "/mnt/data", "/mnt/wslg", "/mnt", "/mnt/", "/srv/mnt/c", "/mnt/cd/x" }) |f|
+        try testing.expect(folderWarning(.wsl, f) == null);
+    // A Windows shell never warns, whatever its folder.
+    try testing.expect(folderWarning(.windows, "C:\\src") == null);
+    try testing.expect(folderWarning(.windows, "/mnt/c") == null);
+    // As a value: the shell's family decides.
+    try testing.expect(valueWarning("wsl:Ubuntu=/mnt/q/git") != null);
+    try testing.expect(valueWarning("wsl=/mnt/c") != null);
+    try testing.expect(valueWarning("wsl:Ubuntu=~/git") == null);
+    try testing.expect(valueWarning("pwsh.exe=C:\\src") == null);
+    try testing.expect(valueWarning("cmd=/mnt/c") == null);
+    try testing.expect(valueWarning("garbage") == null);
 }
 
 test "T3907 qualify: a bare folder takes the shell new windows open" {

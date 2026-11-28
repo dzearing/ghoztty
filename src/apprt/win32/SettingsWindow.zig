@@ -1212,6 +1212,24 @@ fn typedProblem(self: *SettingsWindow, key: []const u8, text: []const u8) ?[]con
     return shell_folder.valueProblem(v, {}, Fs.dirExists);
 }
 
+/// The amber note under `key`'s row, or null (T3905): a WSL starting folder
+/// on a Windows drive (`/mnt/c/...`) saves, but Linux tools are slow there.
+/// While the field holds text it speaks for what is typed; otherwise for the
+/// values in effect. Never shown over a problem, which says more.
+pub fn rowWarning(self: *SettingsWindow, key: []const u8) ?[]const u8 {
+    if (!checksAsTyped(key)) return null;
+    if (self.model.problem(key) != null) return null;
+    if (self.edit_key) |k| if (std.mem.eql(u8, k, key) and std.mem.trim(u8, self.field.text(), " \t").len > 0) {
+        var qbuf: [LineEdit.capacity + 128]u8 = undefined;
+        return shell_folder.valueWarning(self.typedValue(&qbuf, key, self.field.text()));
+    };
+    const r = self.reader() orelse return null;
+    const vals = r.values(self.gpa, key) catch return null;
+    defer self.gpa.free(vals);
+    for (vals) |v| if (shell_folder.valueWarning(v)) |w| return w;
+    return null;
+}
+
 /// Show (or clear) the field's problem as it is typed - Mac's inline
 /// validation, ahead of Enter.
 fn checkTyped(self: *SettingsWindow) void {
@@ -2660,6 +2678,15 @@ fn paintRow(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, item: Ite
             var buf: [512]u8 = undefined;
             const note = std.fmt.bufPrint(&buf, "\u{26A0} {s} \u{2014} not saved.", .{problem}) catch problem;
             self.text.drawEllipsized(hdc, .{ .x = cols.left, .y = cy, .w = width, .h = ch }, note, .{}, .caption, cr(p.bad), false);
+        }
+        cy += ch;
+    } else if (self.rowWarning(key)) |warning| {
+        // Saved, but worth knowing (T3905): amber, as the font warning is.
+        cy += t;
+        if (draw) {
+            var buf: [512]u8 = undefined;
+            const note = std.fmt.bufPrint(&buf, "\u{26A0} {s}", .{warning}) catch warning;
+            self.text.drawEllipsized(hdc, .{ .x = cols.left, .y = cy, .w = width, .h = ch }, note, .{}, .caption, cr(p.warn), false);
         }
         cy += ch;
     }

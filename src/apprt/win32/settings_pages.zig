@@ -326,7 +326,7 @@ const shell_rows = [_]Row{
     .{ .key = "command", .label = "Shell", .control = .{ .shell = .{ .scripted = false } } },
     .{ .key = "working-directory", .label = "Start new windows in", .control = .folder },
 } ++ (if (linux) [_]Row{} else [_]Row{
-    .{ .key = "shell-working-directory", .label = "Starting folder per shell", .control = .{ .list = .{ .placeholder = "wsl:Ubuntu=~/src" } }, .hint = "A folder for one shell, as shell=folder: wsl:Ubuntu=~/src, pwsh.exe=C:\\src. A WSL shell takes a Linux folder (default ~). Used when a new pane has no folder of its own." },
+    .{ .key = "shell-working-directory", .label = "Starting folder per shell", .control = .{ .list = .{ .placeholder = "wsl:Ubuntu=~/src" } }, .hint = "A folder for one shell, as shell=folder: wsl:Ubuntu=~/src, pwsh.exe=C:\\src. A WSL shell takes a Linux folder (default ~); prefer one in your Linux home, ~/..., since folders under /mnt/c and other Windows drives are slow from WSL. Used when a new pane has no folder of its own." },
 }) ++ [_]Row{
     .{ .key = "window-inherit-working-directory", .label = "New windows open in the current folder", .control = .toggle },
     .{ .key = "split-inherit-working-directory", .label = "New panes open in the current folder", .control = .toggle },

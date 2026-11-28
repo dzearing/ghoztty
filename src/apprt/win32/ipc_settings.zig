@@ -1008,6 +1008,9 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
             try jws.write(if (src) |s| s.path else null);
             try jws.objectField("problem");
             try jws.write(w.model.problem(key));
+            // The amber note (T3905: a WSL folder on a Windows drive).
+            try jws.objectField("warning");
+            try jws.write(w.rowWarning(key));
             // Curated: the page that owns the key (the reveal link), and on
             // a curated page the row's label, control, shown value, and
             // whether its condition leaves it live.

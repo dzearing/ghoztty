@@ -38,6 +38,11 @@
 #      window and a plain +new-window are both handed `--cd ~`. Before T3906
 #      they got no folder at all, so a real distro opened in the /mnt/c
 #      mirror of the Windows folder.
+#   G  (persistence OFF only, T3905) a WSL folder on a Windows drive
+#      (`/mnt/q/git`, `/mnt/c`) shows an amber note as it is typed and once
+#      saved, a Linux-home one clears it, the hint steers to ~/..., the warned
+#      folder still saves and a new WSL window starts there, and no real
+#      wsl.exe was started by any of it.
 #
 # -NegativeControl starts the app WITHOUT the per-shell lines and keeps A's
 # assertion, so A must go red: the proof that A can tell the two apart.
@@ -401,7 +406,41 @@ try {
         $row = $null
         foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
         Assert ($null -ne $row -and (@($row.file_values) -contains 'wsl=~/git')) "E: reopened, the row still shows the saved folder (values '$(@($row.file_values) -join ' | ')')"
+
+        # --- G (T3905): a WSL folder on a Windows drive saves, with a warning --
+        # The user: "it should be discouraged to write to windows mount
+        # folders". /mnt/<letter> goes through the 9P drive bridge; it is
+        # warned (amber), never refused, and nothing here may start WSL.
+        $wslBefore = @(Get-CimInstance Win32_Process -Filter "Name='wsl.exe' OR Name='wslhost.exe' OR Name='wslservice.exe'" | Where-Object { $_.ExecutablePath -notlike "$tmp*" } | ForEach-Object { [int]$_.ProcessId })
+        Assert ($null -ne $row -and ([string]$row.hint) -match 'Linux home' -and ([string]$row.hint) -match '/mnt/c') "G: the row's hint steers to a Linux-home folder (hint '$($row.hint)')"
+        Assert ($null -ne $row -and -not $row.warning) "G: no warning while the values in effect are Linux-home folders (warning '$($row.warning)')"
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--page=terminal', '--key=shell-working-directory', '--value=wsl=/mnt/q/git')
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and -not $row.problem -and ([string]$row.warning) -match 'Windows drive') "G: typing wsl=/mnt/q/git shows the amber Windows-drive note and no problem (warning '$($row.warning)', problem '$($row.problem)')"
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--page=terminal', '--key=shell-working-directory', '--value=wsl=~/git')
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and -not $row.warning) "G: typing wsl=~/git clears it (warning '$($row.warning)')"
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--page=terminal', '--key=shell-working-directory', '--value=/mnt/c')
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and ([string]$row.warning) -match 'Windows drive') "G: a bare /mnt/c for the WSL shell warns too (warning '$($row.warning)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape'))
+        $a = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=list-add', '--key=shell-working-directory', '--value=wsl=/mnt/q/git')
+        Assert ($null -ne $a -and $a.data.ok) "G: Enter saves the warned folder - a warning, not a refusal (ok '$($a.data.ok)')"
+        Assert ((Read-Config) -match [regex]::Escape('shell-working-directory = wsl=/mnt/q/git')) 'G: and it is written to the config file'
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and ([string]$row.warning) -match 'Windows drive') "G: saved, the row keeps the amber note under the values in effect (warning '$($row.warning)')"
         [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close'))
+        $r = Run-CliArgs @('+new-window', "--target=t3905new$PID", "--shell=$stubWsl")
+        $hit = Wait-StubCommandLine $stubWsl '*--cd /mnt/q/git*'
+        Assert ($null -ne $hit) "G: and it is used: a new WSL window starts there (the later wsl= line wins), --cd /mnt/q/git (exit '$($r.Code)')"
+        $wslAfter = @(Get-CimInstance Win32_Process -Filter "Name='wsl.exe' OR Name='wslhost.exe' OR Name='wslservice.exe'" | Where-Object { $_.ExecutablePath -notlike "$tmp*" } | ForEach-Object { [int]$_.ProcessId })
+        $newWsl = @($wslAfter | Where-Object { $wslBefore -notcontains $_ })
+        Assert ($newWsl.Count -eq 0) "G: nothing in the check started the real WSL (new pids '$($newWsl -join ',')')"
 
         # ================= persistence ON: agent panes ====================
         Reset-RepoState
@@ -444,4 +483,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'shell-starting-folder' -MinPass 36
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'shell-starting-folder' -MinPass 46
