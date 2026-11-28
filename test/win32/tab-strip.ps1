@@ -105,6 +105,7 @@ if ($ExePath) { $exe = $ExePath }
 $env:GHOZTTY_PIPE_SUFFIX = "-tabstriptest$PID"
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+. (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 
 # After the dot-source, the way chrome-theme.ps1 does it: TestDesktop.ps1 sets
 # GHOZTTY_DEBUG_MARKER=0 at load, and this is the opt-out.
@@ -1901,6 +1902,10 @@ try {
     }
 
     Assert (-not ($app2.Process -and $app2.Process.HasExited)) 'no crash (long-title instance)'
+} catch {
+    # T1511: the foreground-leak check below is part of this run too, so this
+    # try cannot END in `Complete-TestBody`. It SCORES its own throw instead.
+    Assert $false "the run threw and did not finish its sections: $($_.Exception.Message)"
 } finally {
     Remove-TestDesktop
     Kill-RepoInstances
@@ -1915,6 +1920,8 @@ if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
     Assert ($leaked.Count -eq 0) 'no test-desktop app ever became foreground on the interactive desktop'
 }
 
+Complete-TestBody  # T1039/T1511: before the stamp, which is a child process reading this run's state
+
 # --- stamp (T783, row added by T1015) --------------------------------------
 # This is the acceptance for lib\ChromeGeometry.ps1 as well as for the strip:
 # it is the widest consumer of that file (the derived metrics, DIP rounding,
@@ -1927,5 +1934,4 @@ if ($script:fail -eq 0 -and -not $script:skipped -and -not $NegativeControl) {
 }
 
 Write-Host ''
-if ($script:fail -eq 0) { Write-Host "ALL PASS ($script:pass assertions$(if ($script:skipped) { ", $script:skipped SKIPPED" }))" }
-else { Write-Host "$script:fail FAILED / $script:pass passed" -ForegroundColor Red; exit 1 }
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'TAB-STRIP'

@@ -122,6 +122,7 @@ $env:GHOZTTY_PIPE_SUFFIX = "-oztest$PID"
 $env:GHOZTTY_COMP_PRESENT = '0'
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+. (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -804,6 +805,10 @@ try {
 
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'no crash'
     Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'GUI never became visible on the interactive desktop'
+} catch {
+    # T1511: the foreground-leak and stray-pin checks below are part of this run
+    # too, so this try cannot END in `Complete-TestBody`. It SCORES its own throw.
+    Assert $false "the run threw and did not finish its sections: $($_.Exception.Message)"
 } finally {
     Remove-TestDesktop
     Stop-RepoInstances
@@ -831,6 +836,8 @@ if ($NegativeControl -and -not $script:negReached) {
     Assert $false 'NEGATIVE CONTROL never reached its inverted assertion'
 }
 
+Complete-TestBody  # T1039/T1511: before the stamp, which is a child process reading this run's state
+
 # A clean green run stamps the covered files (T783/T721), so guard-due can
 # answer "has this harness been run against the code as it now stands?" for
 # `overlay_zorder.zig` - the module that decides what a stray topmost is, what
@@ -852,5 +859,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl) {
     Write-Host "  guard NOT stamped: $script:skipped section(s) skipped, so this run did not cover everything the guard claims"
 }
 
-if ($script:fail -eq 0) { Write-Host "ALL PASS ($script:pass assertions$(if ($script:skipped) { ", $script:skipped SKIPPED" }))" }
-else { Write-Host "$script:fail FAILURE(S) ($script:pass passed)"; exit 1 }
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'OVERLAY-ZORDER'

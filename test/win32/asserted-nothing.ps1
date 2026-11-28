@@ -380,8 +380,14 @@ Assert "C3 the uncounted-final count did not grow past $ceiling" ($uncountedFina
 # background-blur (@input-desktop-exception, so the loop may not run them),
 # tab-strip (T1577), overlay-zorder (T2300) and pane-close-memory (T2692) - each
 # red or unrunnable here for a reason of its own, so none can re-stamp yet.
-$selfCeiling  = 106
-$stampCeiling = 6
+# 2026-11-28 (T1511, batch 17): C4 106 -> 8 and C5 6 -> 3, both to the measured
+# counts. tab-strip, overlay-zorder and pane-close-memory are converted now that
+# T1577, T2300 and T2692 are closed; each grew a SCORING catch, since all three
+# run their foreground-leak checks after the top-level try. The three left wait
+# on something the loop may not do: release-artifacts needs Docker (wixl), and
+# translucent-window and background-blur are @input-desktop-exception scripts.
+$selfCeiling  = 8
+$stampCeiling = 3
 
 $ratchetSweep = @($sweep)
 if ($TeethCheck) {
