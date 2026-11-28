@@ -612,6 +612,14 @@ fn close(self: *SettingsWindow) void {
     self.destroyState();
 }
 
+/// The user closing the window (its X, Alt+F4, Esc, the seam's close): a
+/// refused value in the field holds the window open under its problem line
+/// instead of vanishing with it (T3907). Esc first gives the text up.
+pub fn requestClose(self: *SettingsWindow) void {
+    if (self.commitHolds()) return;
+    self.close();
+}
+
 /// App shutdown.
 pub fn closeAll() void {
     if (active) |a| a.close();
@@ -1102,7 +1110,7 @@ fn layoutItems(self: *SettingsWindow) void {
 // ---------------------------------------------------------------------
 
 pub fn setQuery(self: *SettingsWindow, text: []const u8) void {
-    self.commitEdit();
+    if (self.commitHolds()) return;
     self.search.set(text);
     self.focus = .search;
     self.scroll = 0;
@@ -1111,7 +1119,7 @@ pub fn setQuery(self: *SettingsWindow, text: []const u8) void {
 
 /// Mac: switching page clears the search.
 pub fn setPage(self: *SettingsWindow, page: PageId) void {
-    self.commitEdit();
+    if (self.commitHolds()) return;
     self.kb = null;
     if (self.focus == .control) self.focus = .search;
     if (page != self.page) {
@@ -1126,7 +1134,7 @@ pub fn setPage(self: *SettingsWindow, page: PageId) void {
 }
 
 pub fn setFilter(self: *SettingsWindow, filter: Filter) void {
-    self.commitEdit();
+    if (self.commitHolds()) return;
     self.filter = filter;
     self.scroll = 0;
     self.refresh();
@@ -1145,7 +1153,7 @@ pub fn beginEdit(self: *SettingsWindow, key: []const u8) bool {
     const k = self.catalogKey(key) orelse return false;
     if (self.edit_key) |cur| {
         if (std.mem.eql(u8, cur, k)) return true;
-        self.commitEdit();
+        if (self.commitHolds()) return false;
     }
     if (self.overridingSource(k) != null) return false;
     const r = self.reader() orelse return false;
@@ -1173,13 +1181,26 @@ fn checksAsTyped(key: []const u8) bool {
     return std.mem.eql(u8, key, "shell-working-directory");
 }
 
+/// The value `typed` is written as (T3907): for `shell-working-directory` a
+/// bare folder gets the shell new windows open - the user types only the
+/// folder, never `shell=` syntax. Every other key, and a value that names its
+/// shell, is the trimmed text.
+fn typedValue(self: *SettingsWindow, buf: []u8, key: []const u8, typed: []const u8) []const u8 {
+    const v = std.mem.trim(u8, typed, " \t");
+    if (!checksAsTyped(key) or v.len == 0) return v;
+    const r = self.reader() orelse return v;
+    return (shell_folder.qualify(self.gpa, buf, v, r.value("command")) catch null) orelse v;
+}
+
 /// Why the typed `text` cannot be one of `key`'s values (T3770:
-/// `shell-working-directory` takes `shell=folder`, with a Linux folder for
-/// WSL and an existing Windows one otherwise). Null for every other key, and
-/// for an empty field.
-fn typedProblem(key: []const u8, text: []const u8) ?[]const u8 {
+/// `shell-working-directory` takes `shell=folder` - or, since T3907, a bare
+/// folder for the shell new windows open - with a Linux folder for WSL and an
+/// existing Windows one otherwise). Null for every other key, and for an
+/// empty field.
+fn typedProblem(self: *SettingsWindow, key: []const u8, text: []const u8) ?[]const u8 {
     if (!checksAsTyped(key)) return null;
-    const v = std.mem.trim(u8, text, " \t");
+    var qbuf: [LineEdit.capacity + 128]u8 = undefined;
+    const v = self.typedValue(&qbuf, key, text);
     if (v.len == 0) return null;
     const Fs = struct {
         fn dirExists(_: void, p: []const u8) bool {
@@ -1196,7 +1217,7 @@ fn typedProblem(key: []const u8, text: []const u8) ?[]const u8 {
 fn checkTyped(self: *SettingsWindow) void {
     const key = self.edit_key orelse return;
     if (!checksAsTyped(key)) return;
-    if (typedProblem(key, self.field.text())) |p|
+    if (self.typedProblem(key, self.field.text())) |p|
         self.model.setProblem(key, p) catch {}
     else
         self.model.clearProblem(key);
@@ -1222,13 +1243,15 @@ pub fn commitEdit(self: *SettingsWindow) void {
     const typed = typed_buf[0..self.field.len];
     @memcpy(typed, self.field.text());
     if (repeatable) {
-        const v = std.mem.trim(u8, typed, " \t");
+        var qbuf: [LineEdit.capacity + 128]u8 = undefined;
+        const v = self.typedValue(&qbuf, key, typed);
         if (v.len == 0) {
             self.invalidate();
             return;
         }
-        if (typedProblem(key, v)) |p| {
-            // Refused before the write: the text stays in the field.
+        if (self.typedProblem(key, typed)) |p| {
+            // Refused before the write: the text stays in the field, and
+            // every way out of it but Esc holds it there (T3907).
             self.model.setProblem(key, p) catch {};
             self.edit_key = key;
             self.focus = .field;
@@ -1260,6 +1283,21 @@ pub fn commitEdit(self: *SettingsWindow) void {
         _ = self.write(SettingsModel.set, .{ key, @as([]const u8, typed) });
     }
     self.invalidate();
+}
+
+/// Commit the field; true when it is STILL open afterwards: a value Settings
+/// refused, which the user has not given up with Esc (T3907). Switching page,
+/// searching, filtering, opening another field, Tab and closing the window
+/// all ask this and stay put, so refused text is never dropped quietly - it
+/// stays in the field under its red problem line. Before T3907 each of them
+/// went on regardless and the text was gone, with nothing written ("it never
+/// saves").
+pub fn commitHolds(self: *SettingsWindow) bool {
+    self.commitEdit();
+    if (self.edit_key == null) return false;
+    self.focus = .field;
+    self.invalidate();
+    return true;
 }
 
 /// A curated control's field commit (T2681): the stepper's range check, the
@@ -4165,7 +4203,7 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
         },
         w32.WM_CLOSE => {
-            self.close();
+            self.requestClose();
             return 0;
         },
         else => return w32.DefWindowProcW(hwnd, msg, wparam, lparam),

@@ -145,7 +145,8 @@ fn land(w: *SettingsWindow, h: Hit) void {
     // frees the key `h` points into.
     const t = Target.of(h, w.scroll);
     const same_field = (t.kind == .field or t.kind == .add_field) and w.edit_key != null and std.mem.eql(u8, w.edit_key.?, t.key());
-    if (!same_field) w.commitEdit();
+    // A refused value holds its field: Tab does not walk off it (T3907).
+    if (!same_field and w.commitHolds()) return;
     w.kb = t;
     switch (t.kind) {
         .field, .add_field => {
@@ -165,7 +166,7 @@ fn land(w: *SettingsWindow, h: Hit) void {
 
 /// Back to the Search box (the walk's two ends, and Esc on a control).
 pub fn toSearch(w: *SettingsWindow) void {
-    w.commitEdit();
+    if (w.commitHolds()) return;
     w.kb = null;
     w.focus = .search;
     w.invalidate();

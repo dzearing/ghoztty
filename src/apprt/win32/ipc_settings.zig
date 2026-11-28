@@ -239,8 +239,10 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             return errorResponse(alloc, "open_config failed ({s})", .{@errorName(err)}),
         .open => SettingsWindow.open(app, if (app.windows.items.len > 0) app.windows.items[0] else null),
         .close => {
-            SettingsWindow.closeAll();
-            return try stateResponse(alloc, null, null);
+            // The title bar's X: a refused value in the field holds the
+            // window open (T3907); the response's state says so.
+            if (SettingsWindow.current()) |cw| cw.requestClose();
+            return try stateResponse(alloc, SettingsWindow.current(), null);
         },
         .shells => return try shellsResponse(alloc),
         else => {},

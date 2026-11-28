@@ -175,6 +175,35 @@ pub fn valueProblem(
     return folderProblem(ofSpec(e.shell).family(), e.folder, ctx, exists);
 }
 
+/// Whether `raw` is a bare folder rather than a `<shell>=<folder>` value: no
+/// `=`, or a path in front of the first one (`/`, `~` or a drive letter - a
+/// shell spec never starts that way, a folder may hold an `=`).
+fn isBareFolder(raw: []const u8) bool {
+    const v = trimQuotes(std.mem.trim(u8, raw, " \t"));
+    if (std.mem.indexOfScalar(u8, v, '=') == null) return true;
+    if (v.len > 0 and (v[0] == '/' or v[0] == '~')) return true;
+    return v.len >= 3 and std.ascii.isAlphabetic(v[0]) and v[1] == ':' and (v[2] == '\\' or v[2] == '/');
+}
+
+/// T3907: the `shell-working-directory` value for what was typed in
+/// Settings. The user types only the folder: a bare folder gets the shell
+/// new windows open (`command`, the live command line - `wsl.exe -d Ubuntu
+/// --cd ~` is `wsl:Ubuntu`, `C:\...\pwsh.exe -NoLogo` is `pwsh`), written
+/// into `buf`. A value that already names its shell comes back unchanged.
+/// Null when `command` names no program (nothing to tie the folder to).
+pub fn qualify(alloc: Allocator, buf: []u8, typed: []const u8, command: []const u8) Allocator.Error!?[]const u8 {
+    const v = std.mem.trim(u8, typed, " \t");
+    if (!isBareFolder(v)) return v;
+    const argv = try splitCommandLine(alloc, command);
+    defer alloc.free(argv);
+    const id = ofArgv(argv) orelse return null;
+    const folder = trimQuotes(v);
+    return (if (id.distro) |d|
+        std.fmt.bufPrint(buf, "wsl:{s}={s}", .{ d, folder })
+    else
+        std.fmt.bufPrint(buf, "{s}={s}", .{ id.program, folder })) catch null;
+}
+
 /// `argv` with a WSL `--cd ~` (the default home, T3749) replaced by
 /// `folder`, or null when the argv already names another folder or has no
 /// `--cd` to replace. Allocated in `alloc` (an arena in every caller).
@@ -349,6 +378,29 @@ test "valueProblem checks the shape, then the folder for the shell's family" {
     try testing.expect(valueProblem("pwsh.exe=~/src", {}, Fake.yes) != null);
     try testing.expect(valueProblem("wsl:Ubuntu=C:\\src", {}, Fake.yes) != null);
     try testing.expect(valueProblem("~/src", {}, Fake.yes) != null);
+}
+
+test "T3907 qualify: a bare folder takes the shell new windows open" {
+    var buf: [256]u8 = undefined;
+    const a = testing.allocator;
+    // WSL with a distro, the way Settings' shell row writes it.
+    try testing.expectEqualStrings("wsl:Ubuntu=~/git", (try qualify(a, &buf, "~/git", "wsl.exe -d Ubuntu --cd ~")).?);
+    try testing.expectEqualStrings("wsl:Ubuntu=/mnt/q/git", (try qualify(a, &buf, " /mnt/q/git ", "wsl.exe -d Ubuntu")).?);
+    // WSL without a distro, and a full-path Windows shell.
+    try testing.expectEqualStrings("wsl=/srv/app", (try qualify(a, &buf, "/srv/app", "C:\\Windows\\System32\\wsl.exe")).?);
+    try testing.expectEqualStrings("pwsh=C:\\src", (try qualify(a, &buf, "C:\\src", "\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\" -NoLogo")).?);
+    // A folder holding an `=` is still a bare folder.
+    try testing.expectEqualStrings("wsl:Ubuntu=/srv/a=b", (try qualify(a, &buf, "/srv/a=b", "wsl.exe -d Ubuntu")).?);
+    try testing.expectEqualStrings("cmd=D:\\x=y", (try qualify(a, &buf, "D:\\x=y", "cmd.exe")).?);
+    // A value that names its shell is kept as typed.
+    try testing.expectEqualStrings("pwsh.exe=C:\\src", (try qualify(a, &buf, "pwsh.exe=C:\\src", "wsl.exe -d Ubuntu")).?);
+    try testing.expectEqualStrings("wsl:Debian=~", (try qualify(a, &buf, "wsl:Debian=~", "cmd.exe")).?);
+    // No command: nothing to tie a bare folder to.
+    try testing.expect((try qualify(a, &buf, "~/git", "")) == null);
+    // And the result is checked for the right family.
+    try testing.expect(valueProblem((try qualify(a, &buf, "~/git", "wsl.exe -d Ubuntu")).?, {}, Fake.no) == null);
+    try testing.expect(valueProblem((try qualify(a, &buf, "C:\\src", "wsl.exe -d Ubuntu")).?, {}, Fake.yes) != null);
+    try testing.expect(valueProblem((try qualify(a, &buf, "~/git", "cmd.exe")).?, {}, Fake.yes) != null);
 }
 
 test "withWslFolder replaces only the default ~" {

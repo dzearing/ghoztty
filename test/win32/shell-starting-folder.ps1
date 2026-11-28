@@ -28,6 +28,11 @@
 #   D  (persistence OFF only) Settings: typing a value that cannot work shows
 #      the row's problem before Enter, Enter refuses it with the file
 #      untouched, and a good value is written.
+#   E  (persistence OFF only, T3907) with the WSL stub as the shell for new
+#      windows, a bare folder (`~/git`, no `shell=`) is saved for that shell
+#      and a new WSL window starts there; a refused value survives a page
+#      switch, Tab and closing Settings (only Esc gives it up); reopened, the
+#      row still shows the saved folder.
 #
 # -NegativeControl starts the app WITHOUT the per-shell lines and keeps A's
 # assertion, so A must go red: the proof that A can tell the two apart.
@@ -321,6 +326,44 @@ try {
         $cfgAfter = Read-Config
         Assert ($cfgAfter -match [regex]::Escape("shell-working-directory = pwsh.exe=$elsewhere")) 'D: and written to the config file as one more line'
         Assert ($cfgAfter -match [regex]::Escape("shell-working-directory = wsl=$wslFolder")) 'D: next to the values already there'
+
+        # --- E (T3907): type just the folder; a refused one is never dropped --
+        # The user's report: with WSL as the shell, a folder typed into this
+        # row "never saves". A bare folder was refused ("Write it as
+        # shell=folder"), and switching page, Tab or closing Settings then
+        # threw the text away with nothing written.
+        $c = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=set', '--key=command', "--value=$stubWsl")
+        Assert ($null -ne $c -and $c.data.ok) "E: the WSL stub becomes the shell for new windows (ok '$($c.data.ok)')"
+        $a = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=list-add', '--key=shell-working-directory', '--value=~/git')
+        Assert ($null -ne $a -and $a.data.ok) "E: a bare Linux folder, with no shell= in front, is accepted for the WSL shell (ok '$($a.data.ok)')"
+        $cfgE = Read-Config
+        Assert ($cfgE -match [regex]::Escape('shell-working-directory = wsl=~/git')) 'E: and written for that shell (wsl=~/git) in the config file'
+        $r = Run-CliArgs @('+new-window', "--target=t3907new$PID", "--shell=$stubWsl")
+        $hit = Wait-StubCommandLine $stubWsl '*--cd ~/git*'
+        Assert ($null -ne $hit) "E: a new WSL window starts in the typed folder, --cd ~/git (exit '$($r.Code)')"
+
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--page=terminal', '--key=shell-working-directory', '--value=C:\src')
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and $row.problem) "E: a Windows folder for the WSL shell shows its problem as it is typed (problem '$($row.problem)')"
+        $cfgHeld = Read-Config
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=appearance')
+        Assert ($s.data.page -eq 'terminal' -and $s.data.editing -eq 'shell-working-directory') "E: switching page holds the refused text in its field (page '$($s.data.page)', editing '$($s.data.editing)')"
+        $k = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=key', '--value=tab')
+        Assert ($k.data.editing -eq 'shell-working-directory') "E: Tab does not walk off it (editing '$($k.data.editing)')"
+        $x = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close')
+        Assert ($x.data.open -and $x.data.editing -eq 'shell-working-directory') "E: closing Settings holds the window open on the refused text (open '$($x.data.open)', editing '$($x.data.editing)')"
+        Assert ((Read-Config) -eq $cfgHeld) 'E: and nothing refused reached the config file'
+        $e = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape')
+        Assert ($e.data.open -and -not $e.data.editing) "E: Esc gives the text up, and only Esc (editing '$($e.data.editing)')"
+        $x = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close')
+        Assert ($null -ne $x -and -not $x.data.open) "E: then Settings closes (open '$($x.data.open)')"
+
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=open')
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and (@($row.file_values) -contains 'wsl=~/git')) "E: reopened, the row still shows the saved folder (values '$(@($row.file_values) -join ' | ')')"
         [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close'))
 
         # ================= persistence ON: agent panes ====================
