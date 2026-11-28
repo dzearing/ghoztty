@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-11-28T12:12:22-08:00",
-    "commit":  "d9b909a9a8",
+    "generated":  "2026-11-28T12:22:04-08:00",
+    "commit":  "ea4babf8f1",
     "uncommitted":  [
 
                     ],
@@ -1639,7 +1639,7 @@
                   "test/win32/readonly-badge.ps1":  "56649e3f6655350f93c1642f0e93ccac1102cd16bd7b7242b0beedcd1b002776",
                   "test/win32/rearrange-desktop-drop.ps1":  "4de08a67cea3d025ff6a762c2ce7abb6d177b2f01a92753133950993eff6db91",
                   "test/win32/rearrange-divider-drop.ps1":  "f7f24573ad7a883bdc415151fe5b15813df048425eb73081e647d0576d33f547",
-                  "test/win32/rearrange-drag.ps1":  "9f55ea7e94b1cc06de510fa3a0367ab36e51efb88a1861d320a141a8b09234ed",
+                  "test/win32/rearrange-drag.ps1":  "9b2a7da1a834fa3d632f2bcf6b6b54d41a4e4bcdd1e9e8718d6f33e2785a9135",
                   "test/win32/rearrange-header.ps1":  "59752b704d6eedda970f58633695ad0708a0e8e642468674290014dfa854f968",
                   "test/win32/rearrange-mode-action.ps1":  "6b737090574504451c98fb36261a4d38db4fa30dac1f8ee8fdde33689c6ece07",
                   "test/win32/rearrange-noop-drop.ps1":  "4b5de62e0e8318f64db14bdaf85bdf25024714bcbd33deb55678934cd06d800d",
