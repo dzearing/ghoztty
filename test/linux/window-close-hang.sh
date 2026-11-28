@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
 # window-close-hang.sh - T3796: closing ONE window while the app keeps running
-# never freezes the app. T3656 found Mesa's d3d12 driver (WSLg) blocking a
-# window destroy forever (gtk_widget_unrealize -> gdk_gl_texture_release ->
-# libgallium futex) in about one quit in three; a quit has an 8s backstop, an
-# ordinary close has none, so the same hang there would freeze every window.
+# never freezes or crashes the app. T3656 found Mesa's d3d12 driver (WSLg)
+# blocking a window destroy forever (gtk_widget_unrealize ->
+# gdk_gl_texture_release -> libgallium futex) in about one quit in three; a
+# quit has an 8s backstop, an ordinary close has none. This loop first caught
+# the same teardown SEGFAULTING in libgallium on a plain pane close
+# (closeSurfaceNow -> setTree -> tree_bin.setChild(null) -> GLArea unrealize).
+# The fix is the glFinish in surface.zig's glareaUnrealize.
+#
+# NEGATIVE=1 is the negative control: the debug app skips that glFinish
+# (GHOZTTY_TEST_NO_UNREALIZE_FINISH=1) and the loop must fail.
 #
 # The loop: two windows open, each with a drawing GL surface; close one (odd
 # rounds `+close --force` on its pane, even rounds the window's own close
@@ -48,17 +54,8 @@ mkdir -p "$XDG_CONFIG_HOME/ghostty"
 # textures in flight) at the moment it is torn down.
 export SHELL=/bin/sh
 draw='i=0; while :; do i=$((i+1)); echo "frame $i $(date +%N)"; sleep 0.05; done'
-if [ "${GDB:-0}" = 1 ]; then
-    # Diagnosis only: run the app under gdb so a crash in a C library prints
-    # symbolized stacks (debuginfod fetches Mesa/GTK symbols on first use).
-    pkg-config --modversion gtk4 2>/dev/null | sed 's/^/  gtk4 /'
-    hl_launch APP env DEBUGINFOD_URLS=https://debuginfod.ubuntu.com gdb -q -batch \
-        -ex 'set debuginfod enabled on' -ex 'handle SIGPIPE nostop noprint pass' \
-        -ex run -ex 'bt 80' -ex 'info threads' \
-        --args "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
-else
-    hl_launch APP "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
-fi
+[ "${NEGATIVE:-0}" = 1 ] && export GHOZTTY_TEST_NO_UNREALIZE_FINISH=1
+hl_launch APP "$app" --gtk-single-instance=false -e /bin/sh -c "$draw"
 hl_wait_for 30 test -S "$(hl_socket)"
 hl_check "C0c the app serves its socket" $?
 
@@ -81,6 +78,12 @@ for w in d["windows"]:
 }
 has_window() { cli +list --json 2>/dev/null | grep -q "\"target\":\"$1\""; }
 hang_report() {
+    if ! kill -0 "$APP" 2>/dev/null; then
+        echo "  CRASH: the app died closing $1; the app's own frames from its trace:"
+        grep -m1 -E 'Segmentation fault|panic|Aborted' "$APP_LOG" | sed 's/^/    /'
+        grep -E '^/.*\.zig:[0-9]+' "$APP_LOG" | head -12 | sed 's/^/    /'
+        return
+    fi
     echo "  HANG: the app stopped answering after closing $1; every thread's stack:"
     DEBUGINFOD_URLS= timeout 60 gdb -p "$APP" -batch -ex 'thread apply all bt 40' 2>&1 \
         | grep -E '^Thread|^#' | sed 's/^/    /' | head -400
@@ -121,8 +124,8 @@ done
 hl_check "C1 the app answers after every one of $ROUNDS window closes ($answered answered${hung:+; hung closing $hung})" $?
 [ "$gone" = "$answered" ] && [ "$answered" -gt 0 ]
 hl_check "C2 every closed window is gone from +list ($gone of $answered)" $?
-kill -0 "$APP" 2>/dev/null && ! grep -qE 'panic|reached unreachable' "$APP_LOG"
-hl_check "C3 the app is alive and logged no panic" $? "$(grep -m3 -E 'panic|unreachable' "$APP_LOG")"
+kill -0 "$APP" 2>/dev/null && ! grep -qE 'panic|reached unreachable|Segmentation fault' "$APP_LOG"
+hl_check "C3 the app is alive and logged no panic or segfault" $? "$(grep -m3 -E 'panic|unreachable|Segmentation fault' "$APP_LOG")"
 
 [ -n "$hung" ] && kill -KILL "$APP" 2>/dev/null
 hl_finish "$L"
