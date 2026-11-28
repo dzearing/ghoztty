@@ -1,0 +1,13 @@
+{
+  "version": "1.56.44",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The Settings window can be used from the keyboard: Tab and Shift+Tab walk its controls, Space and Enter press them." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The keyboard shortcut guide reopens where you left it, the way Mac's does." }
+      ] }
+  ]
+}
