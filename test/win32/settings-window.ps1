@@ -698,6 +698,25 @@ try {
     [void](Invoke-Settings @('--op=shot', "--path=$shotGrid"))
     $s = Invoke-Settings @('--op=click', '--value=theme_mode:one')
     Assert ([bool]$s.data.ok -and -not [bool]$s.data.theme.follows -and @(Get-KeyLines (Read-Config) 'theme').Count -eq 1) "K: clicking Use's One theme segment goes back to one theme"
+    # Use's row accessories (T2700, Mac SettingRowAccessories key theme):
+    # the (i) toggles the theme's documentation in place, and Reset is
+    # painted beside Use while the pointer is over it - and only then.
+    [void](Invoke-Settings @('--op=shot', "--path=$shotGrid"))
+    $s = Invoke-Settings @('--op=click', '--value=reset:theme')
+    Assert (-not [bool]$s.data.ok -and @(Get-KeyLines (Read-Config) 'theme').Count -eq 1) "K: with the pointer away from Use, no Reset is painted beside it (ok=$($s.data.ok))"
+    $s = Invoke-Settings @('--op=click', '--value=info:theme')
+    Assert ([bool]$s.data.ok -and [string]$s.data.doc -eq 'theme') "K: Use's (i) opens the theme's documentation (doc='$($s.data.doc)')"
+    $s = Invoke-Settings @('--op=shot', "--path=$shotGrid")
+    if ($ShotDir) { New-Item -ItemType Directory -Force -Path $ShotDir | Out-Null; Copy-Item $shotGrid (Join-Path $ShotDir 'theme-use-doc.png') -Force }
+    $s = Invoke-Settings @('--op=click', '--value=info:theme')
+    Assert ([bool]$s.data.ok -and $null -eq $s.data.doc) "K: ...and a second click closes it (doc='$($s.data.doc)')"
+    [void](Invoke-Settings @('--op=shot', "--path=$shotGrid"))
+    $s = Invoke-Settings @('--op=hover', '--key=theme')
+    Assert ([bool]$s.data.ok) 'K: the pointer reaches the Use band'
+    if ($ShotDir) { [void](Invoke-Settings @('--op=shot', "--path=$(Join-Path $ShotDir 'theme-use-hover.png')")) }
+    $s = Invoke-Settings @('--op=click', '--value=reset:theme')
+    Assert ([bool]$s.data.ok -and @(Get-KeyLines (Read-Config) 'theme').Count -eq 0) "K: hovering Use paints its Reset, and clicking it takes the theme out of the file ($(@(Get-KeyLines (Read-Config) 'theme') -join ' | '))"
+    [void](Invoke-Settings @('--op=theme-pick', '--key=light', '--value=Zz Test Light'))
     $s = Invoke-Settings @('--op=reset', '--key=theme')
     Assert (@(Get-KeyLines (Read-Config) 'theme').Count -eq 0) 'K: Reset takes the theme back out of the file'
 

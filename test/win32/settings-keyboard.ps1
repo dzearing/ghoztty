@@ -242,6 +242,28 @@ try {
     $f9 = Press 'escape'
     Assert ([string]$f9.data.focus -eq 'search') 'F: Esc returns to Search'
 
+    # =====================================================================
+    # G: Appearance > Theme's Use (T2700) carries a row's accessories, so
+    # the keyboard reaches them too: Tab onto its (i) shows its Reset, and
+    # the next Tab lands on it.
+    # =====================================================================
+    [void](Invoke-Settings @('--op=set', '--key=theme', '--value=Catppuccin Latte'))
+    $g0 = Invoke-Settings @('--op=state', '--page=appearance', '--query=')
+    Assert ([string]$g0.data.focus -eq 'search' -and @($g0.data.reset_shown) -notcontains 'theme') "G: on Appearance, Use shows no Reset before hover or keyboard (shown: $(@($g0.data.reset_shown) -join ','))"
+    $gi = $null
+    for ($i = 0; $i -lt 60; $i++) {
+        $g = Press 'tab'
+        if ($null -eq $g -or -not $g.success) { break }
+        if ((Get-KbId $g) -eq 'info:theme:0') { $gi = $g; break }
+    }
+    Assert ($null -ne $gi) 'G: Tab reaches the (i) beside Use'
+    Assert ($null -ne $gi -and @($gi.data.reset_shown) -contains 'theme') "G: with the keyboard on it, Use's Reset is shown (shown: $(if ($gi) { @($gi.data.reset_shown) -join ',' }))"
+    $g2 = Press 'tab'
+    Assert ((Get-KbId $g2) -eq 'reset:theme:0') "G: the next Tab reaches Reset (got $(Get-KbId $g2))"
+    $g3 = Press 'space'
+    Assert ($null -eq ((Read-Config) | Select-String -Pattern '(?m)^theme\s*=')) 'G: Space on Reset takes the theme out of the file'
+    [void](Press 'escape')
+
     [void](Invoke-Settings @('--op=close'))
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'no crash'
     Complete-TestBody

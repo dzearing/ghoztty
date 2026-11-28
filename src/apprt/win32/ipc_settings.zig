@@ -47,6 +47,10 @@
 //!   (T2699: rests the pointer on that painted hit through the mouse-move
 //!   path and runs the hover delay out at once; the state's "tip" is then
 //!   the tooltip's words. --value=none is the pointer leaving the window)
+//! {"action":"settings","arguments":["--op=hover","--key=theme"]}
+//!   (T2700: moves the pointer over that row - `theme` is Appearance's Use
+//!   band - through the window's mouse-move path and repaints, so a row's
+//!   hover-only Reset is painted for a following --op=click reset:<key>)
 //!   -> adds "live":{"agent":{"running","pid","sessions","running_build","bundled_build","pipe"},
 //!        "version","last_check_ms","remote":{"snapped","fetching","fetched",
 //!        "account","email","title","caption","machines":[{"id","name",
@@ -147,6 +151,8 @@ pub const Op = enum {
     click,
     // The pointer resting on a painted hit (T2699): --value=<kind>:<key>
     // like click, the hover delay run out at once; --value=none leaves.
+    // Or over a row (T2700): --key=<key>, `theme` for Appearance's Use
+    // band, so its hover-only Reset paints.
     hover,
     // A key through the window's own key path (T2678): --value=tab,
     // shift-tab, space, enter or escape.
@@ -404,15 +410,20 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             ok = w.clickHit(kind, if (colon) |c| v[c + 1 ..] else "");
         },
         .hover => {
-            const v = req.value orelse return errorResponse(alloc, "--value=<kind>:<key> or none is required for --op=hover", .{});
-            if (std.mem.eql(u8, v, "none")) {
-                w.hoverNone();
-                ok = true;
+            if (req.key) |key| {
+                ok = w.hoverRow(key);
+                w.paintNow();
             } else {
-                const colon = std.mem.indexOfScalar(u8, v, ':');
-                const kind = std.meta.stringToEnum(SettingsWindow.Hit.Kind, if (colon) |c| v[0..c] else v) orelse
-                    return errorResponse(alloc, "--value must start with a hit kind", .{});
-                ok = w.hoverHit(kind, if (colon) |c| v[c + 1 ..] else "");
+                const v = req.value orelse return errorResponse(alloc, "--value=<kind>:<key> or none, or --key=<row>, is required for --op=hover", .{});
+                if (std.mem.eql(u8, v, "none")) {
+                    w.hoverNone();
+                    ok = true;
+                } else {
+                    const colon = std.mem.indexOfScalar(u8, v, ':');
+                    const kind = std.meta.stringToEnum(SettingsWindow.Hit.Kind, if (colon) |c| v[0..c] else v) orelse
+                        return errorResponse(alloc, "--value must start with a hit kind", .{});
+                    ok = w.hoverHit(kind, if (colon) |c| v[c + 1 ..] else "");
+                }
             }
         },
         .key => {

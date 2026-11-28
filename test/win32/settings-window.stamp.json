@@ -1,15 +1,15 @@
 {
     "guard":  "settings-window",
     "script":  "test/win32/settings-window.ps1",
-    "generated":  "2026-11-28T11:17:15-08:00",
-    "commit":  "9200a95642",
+    "generated":  "2026-11-28T12:38:06-08:00",
+    "commit":  "c14a287756",
     "uncommitted":  [
                         "src/apprt/win32/ipc_settings.zig",
                         "src/apprt/win32/SettingsWindow.zig",
                         "test/win32/settings-window.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/ipc_settings.zig":  "13d459be1310774f5aec8f878e68f717a45c467fea91e23c64e92ef7aecda58d",
+                  "src/apprt/win32/ipc_settings.zig":  "611a07773afa844454f6e6e096fcaa317923311258ba7ca6b89bf8e7460a1902",
                   "src/apprt/win32/settings_line_edit.zig":  "283ca0c97e744cb9b297b546dd955756bc969ce76536d8c16655224bb20a87e5",
                   "src/apprt/win32/settings_pages.zig":  "e748c85a53c9ea11e33c295e369d423c9798965c2902967842c0f048ab5c8194",
                   "src/apprt/win32/settings_theme.zig":  "fc5cd3da976f71e02fe9ce9a798aa6b9397314b1c1eb96cfb733d5d9ae3c2d8b",
@@ -17,11 +17,11 @@
                   "src/apprt/win32/SettingsCatalog.zig":  "865c67a977380590d4fecfc3c801e4bda6453ad73ea8e3e4718a1ba04e4f101c",
                   "src/apprt/win32/SettingsModel.zig":  "8939047fd548ea95897bea7ef170685479d294fa534589a6dd70b240677a382c",
                   "src/apprt/win32/SettingsSources.zig":  "0c7b13ab3d573348da668f2546fa6d35965b535df6bdf3db778c342d9f6421ca",
-                  "src/apprt/win32/SettingsWindow.zig":  "42ab147ca8ee8385f2917854abf622910e4c35a54e7974d8bc988d86a693efef",
+                  "src/apprt/win32/SettingsWindow.zig":  "34fecd6ce22be7df8885413c8edefa3587711ad8637c3ab6f229ff98d9d2cafe",
                   "src/apprt/win32/theme_catalog.zig":  "6283fe51eafad698d058879ab2a4013f9dbfd7549e0681aa3f3dd2da6b6e93eb",
-                  "test/win32/settings-window.ps1":  "0fed5b1900b2a456e0dcf9b0ba53b74f72c1f9d0c0bcac8025c5ba73edba106b"
+                  "test/win32/settings-window.ps1":  "59030d65c39cd0846938366156706661bdcc230bc27edf23827e914bddd587fd"
               },
     "code":  {
-                 "test/win32/settings-window.ps1":  "code1:e7f8ee87d5fa27ccf94ebe80ef3b11c103f3dfd8d49adaf76d7e3c009471c728"
+                 "test/win32/settings-window.ps1":  "code1:03074de746246300d146799ced9618155a3e3cfc3555fa45d51d9b2e0af950e7"
              }
 }

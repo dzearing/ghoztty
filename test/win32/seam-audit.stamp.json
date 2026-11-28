@@ -1,11 +1,10 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-11-28T11:37:10-08:00",
-    "commit":  "9200a95642",
+    "generated":  "2026-11-28T12:37:55-08:00",
+    "commit":  "c14a287756",
     "uncommitted":  [
                         "src/apprt/win32/ipc_settings.zig",
-                        "src/apprt/win32/settings_theme_grid.zig",
                         "src/apprt/win32/SettingsWindow.zig"
                     ],
     "files":  {
@@ -182,7 +181,7 @@
                   "src/apprt/win32/ipc_remote_window.zig":  "76e29d6164e95daebffdab396f0a2208582a241fd3c783f914f497fc7cd317a1",
                   "src/apprt/win32/ipc_restart_pane.zig":  "1765c3c5a4c394f854e2624118f54a8086573dd48d5ca983e0df5b80d301d764",
                   "src/apprt/win32/ipc_session_await.zig":  "42e2b579eea7804bfafdd0a4f26b4cdb48b460a33e2a5013fd9a3d3b0052b19c",
-                  "src/apprt/win32/ipc_settings.zig":  "13d459be1310774f5aec8f878e68f717a45c467fea91e23c64e92ef7aecda58d",
+                  "src/apprt/win32/ipc_settings.zig":  "611a07773afa844454f6e6e096fcaa317923311258ba7ca6b89bf8e7460a1902",
                   "src/apprt/win32/ipc_shortcut_guide.zig":  "82a11ae4fa9ea1831349487a5a25cdc7bf8541442e912b8113737b029a6d7fea",
                   "src/apprt/win32/ipc_stash.zig":  "4bf8450bd00569112a11a8e24ccbbe94c4275922d2aaf948c2b85d25aa422706",
                   "src/apprt/win32/ipc_version.zig":  "75ab33638664ca831e4189bd34059d5153002f8f0acb23d81fab4f8219f0b065",
@@ -357,7 +356,7 @@
                   "src/apprt/win32/SettingsCatalog.zig":  "865c67a977380590d4fecfc3c801e4bda6453ad73ea8e3e4718a1ba04e4f101c",
                   "src/apprt/win32/SettingsModel.zig":  "8939047fd548ea95897bea7ef170685479d294fa534589a6dd70b240677a382c",
                   "src/apprt/win32/SettingsSources.zig":  "0c7b13ab3d573348da668f2546fa6d35965b535df6bdf3db778c342d9f6421ca",
-                  "src/apprt/win32/SettingsWindow.zig":  "42ab147ca8ee8385f2917854abf622910e4c35a54e7974d8bc988d86a693efef",
+                  "src/apprt/win32/SettingsWindow.zig":  "34fecd6ce22be7df8885413c8edefa3587711ad8637c3ab6f229ff98d9d2cafe",
                   "src/apprt/win32/setup_main.zig":  "fabeb7c56eb23bcc54a893572e3b11856c4c523f72a589e7387e2ee5b0509fa8",
                   "src/apprt/win32/setup_result.zig":  "851e1ca5e48e98682a5145ffd7075d5e1ba89471029999f252a0c386fd70f79d",
                   "src/apprt/win32/shadow_layer.zig":  "7884f74af1ae0f59b8c892227a05c2e8722fe713090fcb5810f33b4830ff21d4",

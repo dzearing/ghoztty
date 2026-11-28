@@ -3031,9 +3031,29 @@ fn paintTheme(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, y: i32,
     const left = cols.left;
     const width = cols.right - cols.left;
 
-    // Use: the label and its caption, the segmented control trailing.
+    // Use: the label with the row accessories every curated row has (Mac
+    // `SettingRowAccessories` key `theme`, T2700) - the changed dot, the
+    // (i) doc toggle, Reset while the Use band is hovered - its caption,
+    // and the segmented control trailing.
     if (draw) {
-        _ = self.text.drawText(hdc, left, cy + @divTrunc(band - lh, 2), "Use", .{}, .body, cr(p.text), true);
+        var x = left + self.text.drawText(hdc, left, cy + @divTrunc(band - lh, 2), "Use", .{}, .body, cr(p.text), true) + g;
+        if (self.reader()) |r| {
+            if (r.isModified("theme")) {
+                const d = layout.px(dip.dot, self.scale);
+                roundRect(hdc, .{ .x = x, .y = cy + @divTrunc(band - d, 2), .w = d, .h = d }, @divTrunc(d, 2), cr(p.accent), null, 1);
+                x += d + g;
+            }
+            const icon = layout.px(dip.icon_hit, self.scale);
+            const shown = self.doc_key != null and std.mem.eql(u8, self.doc_key.?, "theme");
+            x += self.iconButton(hdc, x, cy, band, icon, "\u{24D8}", if (shown) cr(p.accent) else cr(p.secondary), .info, "theme");
+            const hovered = self.hover_key != null and std.mem.eql(u8, self.hover_key.?, "theme");
+            // ...and while the keyboard is on the (i), so Tab reaches Reset
+            // as on every curated row (T2678).
+            const kb_here = if (self.kb) |kt| std.mem.eql(u8, kt.key(), "theme") else false;
+            if (r.isSetInFile("theme") and (hovered or kb_here)) {
+                _ = self.iconButton(hdc, x, cy, band, icon, "\u{21BA}", cr(p.accent), .reset, "theme");
+            }
+        }
         const labels = [_][]const u8{ "Light & dark themes", "One theme" };
         var widths: [2]i32 = undefined;
         var total: i32 = 0;
@@ -3047,6 +3067,14 @@ fn paintTheme(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, y: i32,
     cy += band + t;
     if (draw) self.text.drawEllipsized(hdc, .{ .x = left, .y = cy, .w = width, .h = ch }, if (follows) "Switches between a light and a dark theme with the system appearance." else "One theme, whatever the system appearance.", .{}, .caption, cr(p.secondary), false);
     cy += ch + g;
+
+    // The key's documentation, on demand (Mac's popover; a curated row
+    // shows it inline here, so the theme's does too).
+    if (self.doc_key != null and std.mem.eql(u8, self.doc_key.?, "theme")) {
+        if (self.catalog.get("theme")) |e| if (e.doc) |doc| {
+            cy += self.paintDoc(hdc, left, cy, width, doc, cr(p.text), draw) + g;
+        };
+    }
 
     // The tabs (Mac caps them at 440pt), two equal segments.
     if (draw) {
@@ -3617,8 +3645,54 @@ fn rowAt(self: *const SettingsWindow, x: i32, y: i32) ?[]const u8 {
     const cy = y - view.y + self.scroll;
     for (self.items) |it| {
         if (it.kind == .row and cy >= it.y and cy < it.y + it.h) return it.key;
+        // Appearance > Theme hovers as the `theme` row over its Use band -
+        // the label, the control and the caption (Mac's `.onHover` on that
+        // LabeledContent, T2700) - so its Reset shows like any row's.
+        if (it.kind == .custom and it.custom == .theme and cy >= it.y and cy < it.y + self.themeUseHeight()) return "theme";
     }
     return null;
+}
+
+/// The height of Appearance > Theme's Use band from the section's top: the
+/// padding, the label / control line and its caption (`paintTheme`).
+fn themeUseHeight(self: *const SettingsWindow) i32 {
+    const lh = self.text.lineHeight(.body);
+    const band = @max(lh, layout.px(dip.field_h, self.scale));
+    return layout.px(dip.row_pad_y, self.scale) + band + layout.px(dip.tight, self.scale) + self.text.lineHeight(.caption);
+}
+
+/// Move the pointer over `key`'s row - for `theme`, Appearance's Use band -
+/// through the path a real mouse move takes (the seam's `--op=hover`), at
+/// the first point of it the list shows. False when no such row is on
+/// screen.
+pub fn hoverRow(self: *SettingsWindow, key: []const u8) bool {
+    const view = self.frame().list;
+    for (self.items) |it| {
+        const h = if (it.kind == .row and std.mem.eql(u8, it.key, key))
+            it.h
+        else if (it.kind == .custom and it.custom == .theme and std.mem.eql(u8, key, "theme"))
+            self.themeUseHeight()
+        else
+            continue;
+        const x = view.x + @divTrunc(view.w, 2);
+        var y = view.y + it.y - self.scroll;
+        const end = y + h;
+        y = @max(y, view.y);
+        while (y < end and y < view.y + view.h) : (y += 1) {
+            const over = self.rowAt(x, y) orelse continue;
+            if (!std.mem.eql(u8, over, key)) continue;
+            // No leave tracking for a synthetic move: the real pointer is
+            // not over the window, so TME_LEAVE would post WM_MOUSELEAVE at
+            // once and clear the hover. The next real move arms it.
+            const was = self.tracking_leave;
+            self.tracking_leave = true;
+            self.onMouseMove(x, y);
+            self.tracking_leave = was;
+            return true;
+        }
+        return false;
+    }
+    return false;
 }
 
 /// Click the painted hit of `kind` (and `key`, when given) at its centre,
