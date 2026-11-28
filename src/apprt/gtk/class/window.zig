@@ -2938,6 +2938,11 @@ pub const Window = extern struct {
                 Workspaces.closedFrameEnded();
                 return;
             }
+            // Out of the application, its destroy releases nothing, so the
+            // `window-removed` that breaks the held content's `win`-group
+            // cycle never comes: break it here, or the window - and every
+            // pane in it - never disposes.
+            self.leaveWorkspace();
         }
         self.as(gtk.Window).destroy();
     }

@@ -241,6 +241,9 @@ o=$(hl_ipc close-dialog --target=asker --answer=close 2>&1)
 hl_wait_for 10 wsis "(1, '$first3', '$first3', 1)" 'len(d["order"]), d["active"], d["content"], d["mapped_windows"]'
 hl_check "K12c Close closes it and hands the window back to $first3" $? "$o / $(cat "$XDG_RUNTIME_DIR/ws-last" 2>/dev/null)"
 stop_app "$APP3"
+# T3790: asker waited out its undo when the quit came; it must end whole.
+! grep -q "still alive after the run loop ended" "$APP3_LOG"
+hl_check "K12d the quit leaves no pane alive" $? "$(grep -A2 'still alive' "$APP3_LOG" | head -4)"
 
 # ---- 6d. T3790: undo of a workspace close brings it back on show ----------
 # NEGATIVE=1 runs this section with undo-timeout = 0 (undo off): U1-U9 must
@@ -356,6 +359,8 @@ hl_check "U9b ...its shell ends with it" $? "pid_u2=$pid_u2"
 alive "$APP4"; hl_check "U9c the app is alive" $?
 grep -E 'workspace:|undo' "$APP4_LOG" | tail -30
 stop_app "$APP4"
+! grep -q "still alive after the run loop ended" "$APP4_LOG"
+hl_check "U10 the quit leaves no pane alive (every closed workspace went whole)" $? "$(grep -A2 'still alive' "$APP4_LOG" | head -4)"
 
 # ---- 7. negative control: separate mode makes no workspaces ----------------
 write_cfg ''

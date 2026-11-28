@@ -596,7 +596,7 @@ pub fn closeForUndo(win: *Window) bool {
     switch (host.close(win)) {
         .hand_to => |next| {
             adopt(t, win, next);
-            log.info("workspace: close window={s} for undo hands the shared window to {s}", .{ name(win), name(next) });
+            log.info("workspace: close window={s} hands the shared window to {s} (kept for undo)", .{ name(win), name(next) });
         },
         .in_place => log.info("workspace: close parked window={s} for undo, in place", .{name(win)}),
         .close_window, .not_managed => log.warn("workspace: close window={s} for undo found nothing to hand the window to", .{name(win)}),
