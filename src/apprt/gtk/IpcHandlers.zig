@@ -70,6 +70,7 @@ const Window = @import("class/window.zig").Window;
 const pane_drop = @import("../win32/pane_drop.zig");
 const PaneDragGhost = @import("PaneDragGhost.zig");
 const PaneSidebar = @import("PaneSidebar.zig");
+const Workspaces = @import("Workspaces.zig");
 const BannerEditor = @import("BannerEditor.zig");
 const pane_banner_rules = @import("pane_banner_rules.zig");
 const viewer_links = @import("viewer_links.zig");
@@ -1143,7 +1144,6 @@ fn ghostReport(arena: Allocator, surface: *Surface, png_path: ?[]const u8) Ghost
 /// `owner_ok` (every pane in it resolves to it through the owner-of
 /// lookup). `--show` puts the target's workspace on show without raising.
 fn workspacesSeam(app: Context, request: Request) Allocator.Error![]u8 {
-    const Workspaces = @import("Workspaces.zig");
     const window_mode = @import("../win32/window_mode.zig");
     var show_arg: ?[]const u8 = null;
     for (request.arguments orelse &.{}) |arg| {
@@ -3289,6 +3289,38 @@ fn windowIterator(app: Context) WindowIterator {
     return .{ .node = app.as(gtk.Application).getWindows() };
 }
 
+/// The windows in the order the CLI sees them (T3653; Mac
+/// `everyControllerFrontToBack`, win32 T3185 `listOrder`). In single-window
+/// mode every workspace is a window to the CLI: the one on show first, then
+/// the parked ones most recently shown first (`Workspaces.order`). GTK's own
+/// list cannot say that - only the shared toplevel is ever focused, so it
+/// would rank workspaces by creation. Anything the host does not manage
+/// (every window, in `separate` mode; the quick terminal) follows in GTK's
+/// order, most recently focused first.
+fn listOrder(arena: Allocator, app: Context) Allocator.Error![]const *Window {
+    var out: std.ArrayList(*Window) = .empty;
+    for (Workspaces.order()) |w| {
+        if (!w.isFrame()) try out.append(arena, w);
+    }
+    var it = windowIterator(app);
+    while (it.next()) |w| {
+        if (!Workspaces.manages(w)) try out.append(arena, w);
+    }
+    return out.items;
+}
+
+/// Whether `window` is the window the person is typing into (T3653). A
+/// workspace is active when it is on show and the shared toplevel is active:
+/// the toplevel's GtkWindow belongs to whichever workspace loaded it, so its
+/// own bit would call that workspace active while another is on show in it,
+/// and never the one actually on show.
+fn windowActive(window: *Window) bool {
+    if (!Workspaces.manages(window)) return window.as(gtk.Window).isActive() != 0;
+    if (Workspaces.active() != window) return false;
+    const t = Workspaces.physical() orelse return false;
+    return t.as(gtk.Window).isActive() != 0;
+}
+
 pub const PaneAt = struct { window: *Window, surface: *Surface };
 
 /// Every terminal pane in every window and tab, in order.
@@ -3495,14 +3527,15 @@ pub fn frontWindowOf(app: Context) ?*Window {
     return frontWindow(app);
 }
 
+/// In single-window mode a workspace is "active" only on show (T3653), and
+/// the fallback is the workspace on show, never the parked one whose own
+/// GtkWindow is the shared toplevel.
 fn frontWindow(app: Context) ?*Window {
-    var first: ?*Window = null;
-    var windows = windowIterator(app);
-    while (windows.next()) |w| {
-        if (w.as(gtk.Window).isActive() != 0) return w;
-        if (first == null) first = w;
-    }
-    return first;
+    var arena_state = std.heap.ArenaAllocator.init(c_alloc);
+    defer arena_state.deinit();
+    const windows = listOrder(arena_state.allocator(), app) catch return null;
+    for (windows) |w| if (windowActive(w)) return w;
+    return if (windows.len > 0) windows[0] else null;
 }
 
 // ---------------------------------------------------------------------------
@@ -3623,7 +3656,6 @@ pub fn focusTarget(target: Target) void {
         if (tabOf(window, s)) |tab| tab.getSplitTree().focusSurface(s);
         s.present();
     } else window.bringForward();
-    const Workspaces = @import("Workspaces.zig");
     // A pane just made (`+split --focus`) can be asked before its window
     // has connected its present request: a parked workspace still goes on
     // show (T3649), its pane focused by the hand-off.
@@ -3643,6 +3675,9 @@ pub fn focusTarget(target: Target) void {
 pub fn focusNote(app: Context) ?[]const u8 {
     var windows = windowIterator(app);
     while (windows.next()) |w| if (w.as(gtk.Window).isActive() != 0) return null;
+    // T3653: the shared toplevel kept as a frame (T3652) is no listed window,
+    // and it is still the window holding the keyboard.
+    if (Workspaces.physical()) |t| if (t.as(gtk.Window).isActive() != 0) return null;
     return focus_may_be_declined;
 }
 
@@ -4393,9 +4428,9 @@ pub fn handleList(app: Context, request: Request) Allocator.Error!?[]u8 {
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
+    // T3653: every workspace, the one on show first (`listOrder`).
     var windows: std.ArrayList(List.Window) = .empty;
-    var it = windowIterator(app);
-    while (it.next()) |window| {
+    for (try listOrder(arena, app)) |window| {
         try windows.append(arena, try buildWindow(arena, app, window));
     }
 
@@ -4449,9 +4484,11 @@ fn buildWindow(arena: Allocator, app: Context, window: *Window) Allocator.Error!
         .id = try std.fmt.allocPrint(arena, "{d}", .{
             window.as(gtk.ApplicationWindow).getId(),
         }),
+        // A parked workspace's title is its own, held (T3653).
         .title = try arena.dupe(u8, cstr(window.currentTitle())),
         .target = name,
-        .focused = window.as(gtk.Window).isActive() != 0,
+        // Only the workspace on show, in single-window mode (T3653).
+        .focused = windowActive(window),
         .tabs = tabs,
         // T3702: the window's pinned title is the user's (Mac
         // `windowTitleSetByUser`), so a script's `+rename` is refused.

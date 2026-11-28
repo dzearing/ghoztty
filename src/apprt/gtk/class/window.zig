@@ -3319,6 +3319,23 @@ pub const Window = extern struct {
         priv.title_landed_ms = nowMs();
     }
 
+    /// T3653: this workspace's own GtkWindow is the shared toplevel and it
+    /// is about to park, so the toplevel takes the next workspace's title.
+    /// Keep the title it shows as its own (held, what `+list` reads), or the
+    /// parked workspace would answer with the title of the one on show.
+    pub fn holdOwnTitle(self: *Self) void {
+        const priv = self.private();
+        if (priv.held_title != null) return;
+        const t = self.as(gtk.Window).getTitle() orelse return;
+        priv.held_title = Application.default().allocator().dupeZ(u8, std.mem.span(t)) catch null;
+    }
+
+    /// T3653: back on show in its own GtkWindow, with `currentTitle` already
+    /// landed on the toplevel: nothing is held any more.
+    pub fn releaseHeldTitle(self: *Self) void {
+        self.dropHeldTitle();
+    }
+
     fn dropHeldTitle(self: *Self) void {
         const priv = self.private();
         if (priv.held_title_timer != 0) {

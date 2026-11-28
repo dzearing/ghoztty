@@ -64,7 +64,13 @@
 //! show again - and in front in `separate` mode, so a manifest from either
 //! mode restores in the other (`SessionLayout.capture` / `restore`).
 //!
-//! Not here (its own card): the CLI (T3653).
+//! The CLI (T3653) sees no difference: every workspace is a window to it.
+//! `IpcHandlers.listOrder` lists them in this module's order (on show
+//! first), only the one on show is active (`IpcHandlers.windowActive`), a
+//! verb with no target means the one on show, and a parked workspace keeps
+//! its own title - the toplevel's own workspace holds it when it parks
+//! (`Window.holdOwnTitle`). Every verb reaches a parked workspace through
+//! the ordinary lookup, without putting it on show.
 const Workspaces = @This();
 
 const std = @import("std");
@@ -258,8 +264,12 @@ fn handOff(from: *Window, to: *Window) void {
     if (from == t) from.holdContent() else from.holdContentFrom(t);
     // Adopt: `to`'s content becomes the toplevel's.
     if (to == t) to.releaseContent() else to.releaseContentInto(t);
-    // The title lands at once, never held back (Mac adoptWindow).
+    // The title lands at once, never held back (Mac adoptWindow). When the
+    // toplevel's own workspace parks, it keeps its title as its own first
+    // (T3653: `+list` names a parked workspace by its own title).
+    if (from == t) t.holdOwnTitle();
     if (to.currentTitle()) |title| t.as(gtk.Window).setTitle(title);
+    if (to == t) t.releaseHeldTitle();
     // The shade fades from `from`'s gradient to `to`'s (T3651; Mac
     // `deskEntrance`, 0.35s; nothing fades in the flat style).
     t.beginDeskFade(from.deskVariant(), to.deskVariant());
@@ -560,6 +570,8 @@ pub fn retire(win: *Window) bool {
 fn adopt(t: *Window, from: *Window, to: *Window) void {
     if (to == t) to.releaseContent() else to.releaseContentInto(t);
     if (to.currentTitle()) |title| t.as(gtk.Window).setTitle(title);
+    // Back on show in its own GtkWindow: its held title has landed (T3653).
+    if (to == t) t.releaseHeldTitle();
     t.beginDeskFade(from.deskVariant(), to.deskVariant());
     to.syncSeen();
     if (to.getActiveSurface()) |s| s.grabFocus();
