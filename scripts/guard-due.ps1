@@ -6929,6 +6929,18 @@ $GuardTable = @(
             'test\win32\comp-box-state.ps1'
         )
     },
+    # The clipboard-wedge capture (T2719) waits for a wedge nobody can build,
+    # so the only time it runs for real is the one time it matters; its
+    # classification and capture paths have to be proved before then.
+    [pscustomobject]@{
+        Name   = 'clipboard-wedge-capture'
+        Script = 'test\win32\clipboard-wedge-capture.ps1'
+        Stamp  = 'test\win32\clipboard-wedge-capture.stamp.json'
+        Covers = @(
+            'scripts\clipboard-wedge-capture.ps1',
+            'test\win32\clipboard-wedge-capture.ps1'
+        )
+    },
     # The compiled exact-colour scan (T1373). Its callers poll on the NEGATIVE
     # answer, so the two ways it can rot are both quiet: a scan that drifts from
     # the GetPixel walk it replaced turns a pixel oracle green against nothing,

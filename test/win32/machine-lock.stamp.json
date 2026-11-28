@@ -1,20 +1,20 @@
 {
     "guard":  "machine-lock",
     "script":  "test/win32/machine-lock.ps1",
-    "generated":  "2026-11-24T18:52:25-08:00",
-    "commit":  "a87bf2a76",
+    "generated":  "2026-11-28T13:29:31-08:00",
+    "commit":  "79e1dd868d",
     "uncommitted":  [
-
+                        "scripts/floor-lane.ps1"
                     ],
     "files":  {
-                  "scripts/floor-lane.ps1":  "f59d5620412bd923b67b2849107a329c72f0f52c08505a41b7f0c3c1ef4fafde",
+                  "scripts/floor-lane.ps1":  "2df33a5db8600bcc25ede4e88ee42f3fffa8b399f4ccd6c6d7292b56a8c7c4b6",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/lib/MachineLock.ps1":  "95a48b26099406da1083558f70f530019226def0d5a64d61ab59d914e18286ba",
                   "test/win32/lib/CleanSlate.ps1":  "f7bfe9a4e3d0fb4f8e1c66b980a38230f18357cb0672a602b5cfd10de53b0aa4",
                   "test/win32/machine-lock.ps1":  "9602e2bd3bc08b206a5cc8b6eff0c2f872de8f2c7a65b858d7a83d7e7aa2c444"
               },
     "code":  {
-                 "scripts/floor-lane.ps1":  "code1:1a62ed10260f051fb05d5a37d56c6a62689a9e31b8f5091687b03104c4abafa6",
+                 "scripts/floor-lane.ps1":  "code1:c2ecda1594d89a69f0dc1c02cf06968089cc3769889f28921c8744c56437c8f7",
                  "scripts/harness-floor.ps1":  "code1:2173302eb617c4de314147930412b90d90f66c2bd5e803dfa61e8d3240cecd30",
                  "scripts/lib/MachineLock.ps1":  "code1:75f3fdf79bed2019109dc488325f24667840e063b8323ce7dbfb8519f441956e",
                  "test/win32/lib/CleanSlate.ps1":  "code1:3da9fc1734e02b8f8a245c44a13cd0d99433a9583feb3b396d12e3e3859af61f",

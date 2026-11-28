@@ -1,17 +1,17 @@
 {
     "guard":  "lane-stall-sampling",
     "script":  "test/win32/floor-lane-stall-sampling.ps1",
-    "generated":  "2026-11-24T18:44:52-08:00",
-    "commit":  "a87bf2a76",
+    "generated":  "2026-11-28T13:24:59-08:00",
+    "commit":  "79e1dd868d",
     "uncommitted":  [
-
+                        "scripts/floor-lane.ps1"
                     ],
     "files":  {
-                  "scripts/floor-lane.ps1":  "f59d5620412bd923b67b2849107a329c72f0f52c08505a41b7f0c3c1ef4fafde",
+                  "scripts/floor-lane.ps1":  "2df33a5db8600bcc25ede4e88ee42f3fffa8b399f4ccd6c6d7292b56a8c7c4b6",
                   "test/win32/floor-lane-stall-sampling.ps1":  "868938dc6ffbb2f736af9b76991f796d9621145bdee32d05d2aa58958e9092ea"
               },
     "code":  {
-                 "scripts/floor-lane.ps1":  "code1:1a62ed10260f051fb05d5a37d56c6a62689a9e31b8f5091687b03104c4abafa6",
+                 "scripts/floor-lane.ps1":  "code1:c2ecda1594d89a69f0dc1c02cf06968089cc3769889f28921c8744c56437c8f7",
                  "test/win32/floor-lane-stall-sampling.ps1":  "code1:7cc9b06854336edd5ebb8712066958939cd1ac85152cacb23fc6104858bbe674"
              }
 }

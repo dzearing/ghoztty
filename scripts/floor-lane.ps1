@@ -981,6 +981,13 @@ function Invoke-Lane {
     if (Test-Path $log) {
         $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
         if ($lines.Count -gt 0) { $tail = $lines[-1] }
+        # A clipboard skip for the unexplained wedge (`holder=held_unnamed`,
+        # T2346) is the moment to look at who holds it (T2719). Diagnostic
+        # only: it never touches the verdict, and prints nothing on a clean log.
+        $wedgeCapture = Join-Path $PSScriptRoot 'clipboard-wedge-capture.ps1'
+        if (Test-Path $wedgeCapture) {
+            try { & $wedgeCapture scan -LogPath $log 6>&1 | ForEach-Object { Write-Host "  lane ${Name}: $_" } } catch {}
+        }
     }
 
     # The verdict line is written AFTER the failure evidence below (T955), not

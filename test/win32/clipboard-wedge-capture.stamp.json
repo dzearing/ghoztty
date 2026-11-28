@@ -1,0 +1,18 @@
+{
+    "guard":  "clipboard-wedge-capture",
+    "script":  "test/win32/clipboard-wedge-capture.ps1",
+    "generated":  "2026-11-28T13:53:02-08:00",
+    "commit":  "79e1dd868d",
+    "uncommitted":  [
+                        "scripts/clipboard-wedge-capture.ps1",
+                        "test/win32/clipboard-wedge-capture.ps1"
+                    ],
+    "files":  {
+                  "scripts/clipboard-wedge-capture.ps1":  "89ae3c2fd3f69e10fe7c7d03edfdbac34e8a49bc2ba1cf4da3e83305a06872e0",
+                  "test/win32/clipboard-wedge-capture.ps1":  "6919215ac0459613d3a5e6e3ae095f636526ccc1a53a62ee63c8a1e9fcebd5db"
+              },
+    "code":  {
+                 "scripts/clipboard-wedge-capture.ps1":  "code1:bede4825d228472c16254cff764cbe75b2b46b76a228ef2bbbab14b74e38f8d6",
+                 "test/win32/clipboard-wedge-capture.ps1":  "code1:1b2991edcba42e37962f3a3d9cee36c0b301d8f950be6506d8f2ac1bf8862dc2"
+             }
+}
