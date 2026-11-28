@@ -1,12 +1,13 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-11-28T04:41:10-08:00",
-    "commit":  "b89bc76720",
+    "generated":  "2026-11-28T07:09:00-08:00",
+    "commit":  "80403c1654",
     "uncommitted":  [
-                        "src/apprt/win32/ipc_shortcut_guide.zig",
-                        "src/apprt/win32/panel_frame_memory.zig",
-                        "src/apprt/win32/ShortcutGuideWindow.zig"
+                        "src/apprt/win32/ipc_settings.zig",
+                        "src/apprt/win32/settings_kbfocus.zig",
+                        "src/apprt/win32/settings_kbfocus_view.zig",
+                        "src/apprt/win32/SettingsWindow.zig"
                     ],
     "files":  {
                   "src/apprt/win32.zig":  "23d1f5878e980bb97f4c8a15a993774320fb00cd6125917c182249ebd0927d85",
@@ -182,7 +183,7 @@
                   "src/apprt/win32/ipc_remote_window.zig":  "76e29d6164e95daebffdab396f0a2208582a241fd3c783f914f497fc7cd317a1",
                   "src/apprt/win32/ipc_restart_pane.zig":  "1765c3c5a4c394f854e2624118f54a8086573dd48d5ca983e0df5b80d301d764",
                   "src/apprt/win32/ipc_session_await.zig":  "42e2b579eea7804bfafdd0a4f26b4cdb48b460a33e2a5013fd9a3d3b0052b19c",
-                  "src/apprt/win32/ipc_settings.zig":  "ef12fe96344dd8f29eb30daef0d269e6c7bcc161abb1130ae9ed72630c81a68c",
+                  "src/apprt/win32/ipc_settings.zig":  "f30d4282c2fdf3d19a1f0dbebb7a617608ba99977654aeff4b2f448b8db74523",
                   "src/apprt/win32/ipc_shortcut_guide.zig":  "82a11ae4fa9ea1831349487a5a25cdc7bf8541442e912b8113737b029a6d7fea",
                   "src/apprt/win32/ipc_stash.zig":  "4bf8450bd00569112a11a8e24ccbbe94c4275922d2aaf948c2b85d25aa422706",
                   "src/apprt/win32/ipc_version.zig":  "75ab33638664ca831e4189bd34059d5153002f8f0acb23d81fab4f8219f0b065",
@@ -343,6 +344,8 @@
                   "src/apprt/win32/settings_advanced.zig":  "3eb88ed7fb3124369539cb3ba4ffda4a70b4daa952a4991466ec8cb19fe619a2",
                   "src/apprt/win32/settings_advanced_view.zig":  "38a381894b754efbc47e1b367c0170c96c847062774ac65f3efb225e9a3fdc43",
                   "src/apprt/win32/settings_controls.zig":  "3a565a4958048a858cae38f1ad8619b6b67bc431da3401f070c506c9eb3b288b",
+                  "src/apprt/win32/settings_kbfocus.zig":  "27191b26c5f91b9eba9643b48a333854d1693d51d36eb380710593df71579dbe",
+                  "src/apprt/win32/settings_kbfocus_view.zig":  "37f05613463445f1873e09afa3246a7f866c1127fd714ce15ec06467a50a4ad0",
                   "src/apprt/win32/settings_line_edit.zig":  "283ca0c97e744cb9b297b546dd955756bc969ce76536d8c16655224bb20a87e5",
                   "src/apprt/win32/settings_live.zig":  "0e966f74741abe8b274ffd7802120485faa514d193b376cdd6f47d792c4c5065",
                   "src/apprt/win32/settings_pages.zig":  "e748c85a53c9ea11e33c295e369d423c9798965c2902967842c0f048ab5c8194",
@@ -355,7 +358,7 @@
                   "src/apprt/win32/SettingsCatalog.zig":  "865c67a977380590d4fecfc3c801e4bda6453ad73ea8e3e4718a1ba04e4f101c",
                   "src/apprt/win32/SettingsModel.zig":  "8939047fd548ea95897bea7ef170685479d294fa534589a6dd70b240677a382c",
                   "src/apprt/win32/SettingsSources.zig":  "c96d72c0bbed26ca4de3120a37c6b306b61e72d529f8c0a8ed4fffb4d140237e",
-                  "src/apprt/win32/SettingsWindow.zig":  "ad1799a9e54362ba27bfd02a42a8644b994f5a0d5107bb41070864033f14685a",
+                  "src/apprt/win32/SettingsWindow.zig":  "702759a4eb8fe6a5495d1315cca1912dbb5a5716fd258a5267ea09bfca12b11d",
                   "src/apprt/win32/setup_main.zig":  "fabeb7c56eb23bcc54a893572e3b11856c4c523f72a589e7387e2ee5b0509fa8",
                   "src/apprt/win32/setup_result.zig":  "851e1ca5e48e98682a5145ffd7075d5e1ba89471029999f252a0c386fd70f79d",
                   "src/apprt/win32/shadow_layer.zig":  "7884f74af1ae0f59b8c892227a05c2e8722fe713090fcb5810f33b4830ff21d4",

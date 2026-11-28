@@ -5935,6 +5935,22 @@ $GuardTable = @(
             'test\win32\settings-window.ps1'
         )
     },
+    # The Settings window from the keyboard (T2678): Tab / Shift+Tab walk the
+    # painted controls, Space/Enter act on them, the list scrolls to keep the
+    # focused one in view. `settings-keyboard.ps1` is the only harness that
+    # drives the window's own key path and reads the focus back.
+    [pscustomobject]@{
+        Name   = 'settings-keyboard'
+        Script = 'test\win32\settings-keyboard.ps1'
+        Stamp  = 'test\win32\settings-keyboard.stamp.json'
+        Covers = @(
+            'src\apprt\win32\SettingsWindow.zig',
+            'src\apprt\win32\ipc_settings.zig',
+            'src\apprt\win32\settings_kbfocus.zig',
+            'src\apprt\win32\settings_kbfocus_view.zig',
+            'test\win32\settings-keyboard.ps1'
+        )
+    },
     # The Settings window shows at once (T3664): the theme catalog is read on
     # a worker while the window is already up. `settings-open-latency.ps1` is
     # the only harness that injects a slow catalog read and times the window

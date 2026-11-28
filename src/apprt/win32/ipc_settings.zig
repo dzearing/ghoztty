@@ -97,6 +97,7 @@ const theme_catalog = @import("theme_catalog.zig");
 const settings_controls = @import("settings_controls.zig");
 const settings_preview = @import("settings_preview.zig");
 const preview_view = @import("settings_preview_view.zig");
+const kb_view = @import("settings_kbfocus_view.zig");
 
 const errorResponse = ipc_capture.errorResponse;
 
@@ -137,6 +138,9 @@ pub const Op = enum {
     // The live sections (T2680).
     check_updates,
     click,
+    // A key through the window's own key path (T2678): --value=tab,
+    // shift-tab, space, enter or escape.
+    key,
     // The curated controls (T2681).
     slide,
     step,
@@ -388,6 +392,22 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             const kind = std.meta.stringToEnum(SettingsWindow.Hit.Kind, if (colon) |c| v[0..c] else v) orelse
                 return errorResponse(alloc, "--value must start with a hit kind", .{});
             ok = w.clickHit(kind, if (colon) |c| v[c + 1 ..] else "");
+        },
+        .key => {
+            const v = req.value orelse return errorResponse(alloc, "--value=<tab|shift-tab|space|enter|escape> is required for --op=key", .{});
+            const Key = enum { tab, @"shift-tab", space, enter, escape };
+            const k = std.meta.stringToEnum(Key, v) orelse
+                return errorResponse(alloc, "--value must be tab, shift-tab, space, enter or escape", .{});
+            const vk: u16 = switch (k) {
+                .tab, .@"shift-tab" => 0x09,
+                .space => 0x20,
+                .enter => 0x0D,
+                .escape => 0x1B,
+            };
+            ok = w.pressKey(vk, k == .@"shift-tab");
+            // Esc can close the window, as it does from the keyboard.
+            if (SettingsWindow.current() == null) return try stateResponse(alloc, null, null);
+            w.paintNow();
         },
         .shot => {
             const path = req.path orelse return errorResponse(alloc, "--path=<file.png> is required for --op=shot", .{});
@@ -866,6 +886,31 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
         try jws.write(w.main_path);
         try jws.objectField("editing");
         try jws.write(w.editingKey());
+        // The keyboard focus (T2678): where typing goes, and the control Tab
+        // landed on - painted (and wholly inside the list) or not.
+        try jws.objectField("focus");
+        try jws.write(@tagName(w.focus));
+        try jws.objectField("kb");
+        if (w.kb) |t| {
+            try jws.beginObject();
+            try jws.objectField("kind");
+            try jws.write(@tagName(t.kind));
+            try jws.objectField("key");
+            try jws.write(t.key());
+            try jws.objectField("index");
+            try jws.write(t.index);
+            const painted = kb_view.focusedHit(w);
+            try jws.objectField("painted");
+            try jws.write(painted != null);
+            try jws.objectField("in_view");
+            const list = w.frame().list;
+            try jws.write(if (painted) |h| h.rect.y >= list.y and h.rect.y + h.rect.h <= list.y + list.h else false);
+            try jws.endObject();
+        } else try jws.write(null);
+        try jws.objectField("reset_shown");
+        try jws.beginArray();
+        for (w.hits.items) |h| if (h.kind == .reset) try jws.write(h.key);
+        try jws.endArray();
         try jws.objectField("doc");
         try jws.write(w.doc_key);
         // The custom sections the form lays out, in order.

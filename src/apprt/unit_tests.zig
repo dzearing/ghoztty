@@ -50,6 +50,7 @@ test {
     // editor the search box and value fields share.
     _ = @import("win32/settings_window_layout.zig");
     _ = @import("win32/settings_line_edit.zig");
+    _ = @import("win32/settings_kbfocus.zig");
     // Its curated pages (T2585): the table, and the drift test that fails
     // when a curated key or option leaves the schema.
     _ = @import("win32/settings_pages.zig");

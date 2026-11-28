@@ -65,6 +65,7 @@ const SettingsModel = @import("SettingsModel.zig");
 const SettingsSources = @import("SettingsSources.zig");
 const LineEdit = @import("settings_line_edit.zig");
 const layout = @import("settings_window_layout.zig");
+const kb_view = @import("settings_kbfocus_view.zig");
 const wheel_accum = @import("wheel_accum.zig");
 const notes_render = @import("whats_new_notes.zig");
 const settings_pages = @import("settings_pages.zig");
@@ -197,7 +198,9 @@ pub const Hit = struct {
     };
 };
 
-const Focus = enum { search, field, theme_filter };
+/// `control`: a non-text control holds the keyboard focus (T2678) - `kb`
+/// names it, it draws the focus ring, and Space/Enter act on it.
+pub const Focus = enum { search, field, theme_filter, control };
 
 app: *App,
 gpa: Allocator,
@@ -306,6 +309,9 @@ revealed_key: ?[]const u8 = null,
 
 // Editing.
 focus: Focus = .search,
+/// The control Tab last landed on (T2678); null after a click, Esc, or a
+/// page change. See `settings_kbfocus_view.zig`.
+kb: ?kb_view.Target = null,
 edit_key: ?[]const u8 = null,
 field: LineEdit = .{},
 
@@ -1087,6 +1093,8 @@ pub fn setQuery(self: *SettingsWindow, text: []const u8) void {
 /// Mac: switching page clears the search.
 pub fn setPage(self: *SettingsWindow, page: PageId) void {
     self.commitEdit();
+    self.kb = null;
+    if (self.focus == .control) self.focus = .search;
     if (page != self.page) {
         self.resetThemeGrid();
         self.remote.snapped = false;
@@ -2072,11 +2080,17 @@ pub fn frame(self: *const SettingsWindow) layout.Frame {
     return layout.frameFor(self.scale, rc.right - rc.left, rc.bottom - rc.top, self.showsFilter());
 }
 
-fn invalidate(self: *SettingsWindow) void {
+pub fn invalidate(self: *SettingsWindow) void {
     if (self.isWindow()) _ = w32.InvalidateRect(self.hwnd, null, 0);
 }
 
-fn scrollBy(self: *SettingsWindow, dy: i32) void {
+/// Paint any pending change now, so `hits` describes what is on screen (the
+/// keyboard walk reads it right after a scroll).
+pub fn paintNow(self: *SettingsWindow) void {
+    if (self.isWindow()) _ = w32.UpdateWindow(self.hwnd);
+}
+
+pub fn scrollBy(self: *SettingsWindow, dy: i32) void {
     const next = layout.clampScroll(self.scroll + dy, self.content_h, self.frame().list.h);
     if (next == self.scroll) return;
     self.scroll = next;
@@ -2134,6 +2148,7 @@ fn paint(self: *SettingsWindow, hdc_screen: w32.HDC) void {
     self.paintTitle(mem, f, p);
     self.preview_rect = null;
     self.paintList(mem, f, p);
+    kb_view.paintRing(self, mem, cr(p.accent));
     preview_view.afterPaint(self);
     advanced_view.paintToast(self, mem, p, f);
     _ = w32.BitBlt(hdc_screen, 0, 0, w, h, mem, 0, 0, w32.SRCCOPY);
@@ -2345,8 +2360,10 @@ fn paintRow(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, item: Ite
         const icon = layout.px(dip.icon_hit, self.scale);
         const shown = self.doc_key != null and std.mem.eql(u8, self.doc_key.?, key);
         x += self.iconButton(hdc, x, cy, line_band, icon, "\u{24D8}", if (shown) cr(p.accent) else cr(p.secondary), .info, key);
-        // Mac shows Reset on hover; it is also shown while the row is edited.
-        if (r.isSetInFile(key) and (hovered or editing)) {
+        // Mac shows Reset on hover; it is also shown while the row is edited,
+        // and while the keyboard is on the row, so Tab can reach it (T2678).
+        const kb_here = if (self.kb) |kt| std.mem.eql(u8, kt.key(), key) else false;
+        if (r.isSetInFile(key) and (hovered or editing or kb_here)) {
             _ = self.iconButton(hdc, x, cy, line_band, icon, "\u{21BA}", cr(p.accent), .reset, key);
         }
 
@@ -3478,7 +3495,7 @@ pub fn clickHit(self: *SettingsWindow, kind: Hit.Kind, key: []const u8) bool {
 
 /// A point inside `h` where `hitAt` answers `h` itself, sampled on a 5x5
 /// grid from the centre outward; null when every sample lands elsewhere.
-fn reachablePoint(self: *const SettingsWindow, h: Hit) ?w32.POINT {
+pub fn reachablePoint(self: *const SettingsWindow, h: Hit) ?w32.POINT {
     const fracs = [_]i32{ 2, 1, 3, 0, 4 };
     for (fracs) |fy| for (fracs) |fx| {
         const x = h.rect.x + @divTrunc(h.rect.w * (2 * fx + 1), 10);
@@ -3489,7 +3506,7 @@ fn reachablePoint(self: *const SettingsWindow, h: Hit) ?w32.POINT {
     return null;
 }
 
-fn onLeftDown(self: *SettingsWindow, x: i32, y: i32) void {
+pub fn onLeftDown(self: *SettingsWindow, x: i32, y: i32) void {
     const f = self.frame();
     if (self.hitAt(x, y)) |h| {
         switch (h.kind) {
@@ -3641,7 +3658,7 @@ fn editor(self: *SettingsWindow) *LineEdit {
     return switch (self.focus) {
         .field => if (self.edit_key != null) &self.field else &self.search,
         .theme_filter => &self.theme_filter,
-        .search => &self.search,
+        .search, .control => &self.search,
     };
 }
 
@@ -3657,11 +3674,37 @@ fn edited(self: *SettingsWindow) void {
             self.checkTyped();
             self.invalidate();
         },
+        .control => {},
     }
 }
 
-fn onKey(self: *SettingsWindow, vk: u16) bool {
+/// A key, as the window gets it (the seam passes Shift itself: another
+/// process's key state is not this one's).
+pub fn pressKey(self: *SettingsWindow, vk: u16, shift: bool) bool {
     const ctrl = w32.GetKeyState(w32.VK_CONTROL) < 0;
+    // Tab walks the controls (T2678): a field commits on the way out, the
+    // theme filter and Search hand on to the next control.
+    if (vk == w32.VK_TAB and !ctrl) {
+        kb_view.tab(self, shift);
+        return true;
+    }
+    if (self.focus == .control) switch (vk) {
+        w32.VK_SPACE, w32.VK_RETURN => {
+            kb_view.activate(self);
+            return true;
+        },
+        w32.VK_ESCAPE => {
+            kb_view.toSearch(self);
+            return true;
+        },
+        // No caret to move; the list still scrolls.
+        w32.VK_LEFT, w32.VK_RIGHT, w32.VK_HOME, w32.VK_END, w32.VK_DELETE => return true,
+        else => {},
+    };
+    return self.onKey(vk, ctrl);
+}
+
+fn onKey(self: *SettingsWindow, vk: u16, ctrl: bool) bool {
     const e = self.editor();
     switch (vk) {
         w32.VK_ESCAPE => {
@@ -3684,15 +3727,6 @@ fn onKey(self: *SettingsWindow, vk: u16) bool {
         },
         w32.VK_RETURN => {
             if (self.edit_key != null) self.commitEdit();
-        },
-        w32.VK_TAB => {
-            // Tab leaves a field the way a click elsewhere does.
-            if (self.edit_key != null) {
-                self.commitEdit();
-            } else if (self.focus == .theme_filter) {
-                self.focus = .search;
-                self.invalidate();
-            } else return false;
         },
         w32.VK_LEFT => {
             e.left();
@@ -3727,6 +3761,8 @@ fn onKey(self: *SettingsWindow, vk: u16) bool {
 }
 
 fn onChar(self: *SettingsWindow, ch: u16) void {
+    // A focused button takes no typing (its Space arrived as WM_KEYDOWN).
+    if (self.focus == .control) return;
     const e = self.editor();
     const changed = switch (ch) {
         0x08 => e.backspace(),
@@ -3832,6 +3868,7 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
         },
         w32.WM_LBUTTONDOWN, w32.WM_LBUTTONDBLCLK => {
             _ = w32.SetFocus(hwnd);
+            kb_view.dropForMouse(self);
             self.onLeftDown(loWordSigned(lparam), hiWordSigned(lparam));
             return 0;
         },
@@ -3866,7 +3903,7 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
             return 0;
         },
         w32.WM_KEYDOWN => {
-            if (self.onKey(@intCast(wparam & 0xFFFF))) return 0;
+            if (self.pressKey(@intCast(wparam & 0xFFFF), w32.GetKeyState(@as(i32, w32.VK_SHIFT)) < 0)) return 0;
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
         },
         w32.WM_CHAR => {
