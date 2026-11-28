@@ -37,8 +37,21 @@
 //! `shared_owner`: the window it would be scoped to is the one that closed,
 //! so any other window's undo reaches it, in recency order with that
 //! window's own closes. The last window is never parked - with nothing left
-//! on screen there is nowhere to press undo. A single-window-mode workspace
-//! is not parked here (T3790).
+//! on screen there is nowhere to press undo.
+//!
+//! A closed single-window-mode WORKSPACE parks too (T3790, win32 T3200; Mac
+//! window-modes.md "Undo of a close brings the workspace back on show"). The
+//! shared window is never hidden: the close first runs as an immediate one
+//! would (`Workspaces.closeForUndo` - the one on show hands the window to
+//! the workspace shown before it, a parked one closes in place), and the
+//! workspace then waits out of the host with its content held and every
+//! shell in it running (`Window.parkClosedWorkspace`). When it is the shared
+//! window's own workspace its GtkWindow stays on as the frame, as an
+//! immediate close keeps it (T3652), its tabs kept rather than ended. Undo
+//! admits it again and puts it on show; the expiry runs the rest of the
+//! close. The last workspace's close is never parked, and when the last one
+//! left closes, every closed one still waiting ends with it - nothing is
+//! left to press undo in (`endClosedWorkspaces`).
 //!
 //! A pane DRAG is one undoable step too (T3706; Mac `PaneMoveCoordinator`,
 //! undo action "Move Pane"): a drop in its own tab, into another tab, onto
@@ -540,8 +553,9 @@ fn anyRunning(tree: *const Tree) bool {
 pub fn canParkWindow(window: *Window) bool {
     if (timeoutMs() == null) return false;
     if (window.isQuickTerminal() or window.isFrame() or window.isParkedForUndo()) return false;
-    // A workspace close's undo is T3790.
-    if (Workspaces.applies(window) or Workspaces.manages(window)) return false;
+    // A single-window-mode workspace parks as a workspace (T3790).
+    if (Workspaces.manages(window)) return canParkWorkspace(window);
+    if (Workspaces.applies(window)) return false;
     const others = others: {
         var node: ?*glib.List = Application.default().as(gtk.Application).getWindows();
         while (node) |n| {
@@ -570,6 +584,7 @@ pub fn canParkWindow(window: *Window) bool {
 pub fn parkWindow(window: *Window) bool {
     if (captureMovedWindow(window)) return true;
     if (!canParkWindow(window)) return false;
+    if (Workspaces.manages(window)) return parkWorkspace(window);
     if (!push(&undos, shared_owner, .{ .window = .{ .window = window.ref() } })) {
         window.unref();
         return false;
@@ -578,6 +593,80 @@ pub fn parkWindow(window: *Window) bool {
     window.parkForUndo();
     log.info("parked closed window for undo", .{});
     return true;
+}
+
+/// Whether closing the single-window-mode workspace `window` now would park
+/// it (T3790, win32 T3200 `parkWorkspace`): another workspace is open - the
+/// last one's close closes the window, leaving nowhere to press undo - the
+/// app is not quitting, and a shell still runs in it.
+fn canParkWorkspace(window: *Window) bool {
+    if (Workspaces.count() < 2) return false;
+    if (Application.default().isQuitting()) return false;
+    return anyRunningIn(window);
+}
+
+fn anyRunningIn(window: *Window) bool {
+    const tab_view = window.getTabView();
+    const n: usize = @intCast(@max(tab_view.getNPages(), 0));
+    for (0..n) |i| {
+        const tab = gobject.ext.cast(Tab, tab_view.getNthPage(@intCast(i)).getChild()) orelse continue;
+        const tree = tab.getSurfaceTree() orelse continue;
+        if (anyRunning(tree)) return true;
+    }
+    return false;
+}
+
+/// Park the single-window-mode workspace `window`, which the user just
+/// closed (T3790): the close runs now as an immediate one would - the shared
+/// window goes on to the next workspace - and the workspace waits, out of
+/// the host and every window walk, its content held and every shell in it
+/// running. Same contract as `parkWindow`.
+fn parkWorkspace(window: *Window) bool {
+    if (!push(&undos, shared_owner, .{ .window = .{ .window = window.ref() } })) {
+        window.unref();
+        return false;
+    }
+    if (!Workspaces.closeForUndo(window)) {
+        if (undos.takeMatching(window, isWindowEntry)) |item| item.payload.window.window.unref();
+        arm();
+        return false;
+    }
+    clearRedos(shared_owner);
+    window.parkClosedWorkspace();
+    log.info("parked closed workspace for undo", .{});
+    return true;
+}
+
+/// How many closed workspaces are waiting out their undo (T3790) - the
+/// `workspaces` seam's `closed_for_undo`.
+pub fn closedWorkspaceCount() usize {
+    var n: usize = 0;
+    for (undos.items.items) |*it| {
+        if (isClosedWorkspaceEntry({}, &it.payload)) n += 1;
+    }
+    return n;
+}
+
+fn isClosedWorkspaceEntry(_: void, entry: *const Entry) bool {
+    return switch (entry.*) {
+        .window => |w| w.window.isClosedWorkspace(),
+        else => false,
+    };
+}
+
+/// The last workspace closed (T3790): every closed one still waiting out
+/// its undo ends now - with no window left there is nowhere to press undo,
+/// and the shared window a closed toplevel workspace is the frame of is
+/// about to go.
+pub fn endClosedWorkspaces() void {
+    var ended: usize = 0;
+    while (undos.takeMatching({}, isClosedWorkspaceEntry)) |item| {
+        var it = item;
+        finalize(&it.payload);
+        ended += 1;
+    }
+    if (ended > 0) log.info("the last workspace closed: {d} closed workspace(s) waiting for undo ended", .{ended});
+    arm();
 }
 
 fn isWindowEntry(target: *Window, entry: *const Entry) bool {
@@ -1071,14 +1160,23 @@ fn redoOne(item: Stack.Item) bool {
 fn restoreWindow(entry: *Entry) bool {
     const window = entry.window.window;
     // Every shell in it exited while it waited: nothing to bring back.
-    if (window.getTabView().getNPages() == 0) {
+    if (window.getTabView().getNPages() == 0 or
+        (window.isClosedWorkspace() and !anyRunningIn(window)))
+    {
         finalize(entry);
         return false;
     }
-    window.unparkFromUndo();
+    if (window.isClosedWorkspace()) {
+        // T3790: the workspace joins the host again and goes on show in the
+        // shared window, the one on show handing it over as a switch does.
+        window.unparkClosedWorkspace();
+        log.info("undo: closed workspace restored on show with {d} tab(s)", .{window.getTabView().getNPages()});
+    } else {
+        window.unparkFromUndo();
+        log.info("undo: closed window restored with {d} tab(s)", .{window.getTabView().getNPages()});
+    }
     // T3563: back in a live window, a later close is a close again.
     forEachPane(window, clearPin);
-    log.info("undo: closed window restored with {d} tab(s)", .{window.getTabView().getNPages()});
     const ref = newWindowRef(window) catch null;
     window.unref(); // the application holds it now
     if (ref) |r| {

@@ -300,6 +300,13 @@ pub const Window = extern struct {
         /// tab and shell intact. `CloseUndo` owns the reference that keeps it.
         parked_for_undo: bool = false,
 
+        /// Single-window mode (T3790, win32 T3200): this workspace was
+        /// closed and waits out its undo, out of the host with its content
+        /// held (`parked_for_undo` is set too). The shared window's own
+        /// workspace is also `frame_only` meanwhile: its GtkWindow is the
+        /// frame the others are shown in.
+        closed_workspace: bool = false,
+
         /// A title composed while the window was hidden and not yet set on
         /// it (T3571): it lands when the window shows, or when
         /// `held_title_timer` fires. Owned.
@@ -1501,6 +1508,10 @@ pub const Window = extern struct {
 
     /// This window's pane sidebar (the debug seam reads it).
     pub fn paneSidebar(self: *Self) ?*PaneSidebar {
+        // A frame lists nothing (T3652); a closed toplevel workspace that
+        // is the frame keeps its sidebar for its undo (T3790), but no walk
+        // may reach its tabs through it meanwhile.
+        if (self.private().frame_only) return null;
         return self.private().pane_sidebar;
     }
 
@@ -2876,6 +2887,8 @@ pub const Window = extern struct {
     pub fn closeNow(self: *Self) void {
         if (self.private().parked_for_undo) {
             CloseUndo.forgetWindow(self);
+            // T3790: a closed workspace ends as its undo's expiry ends it.
+            if (self.private().closed_workspace) return self.endParked();
         } else if (CloseUndo.parkWindow(self)) return;
         if (Workspaces.retire(self)) return;
         self.as(gtk.Window).destroy();
@@ -2909,9 +2922,74 @@ pub const Window = extern struct {
     }
 
     /// End a parked window for good (its undo expired, or the app quits).
+    /// A closed workspace that is the shared window's frame (T3790) keeps
+    /// its GtkWindow: the rest of its close runs now, as `becomeFrame`.
     pub fn endParked(self: *Self) void {
-        self.private().parked_for_undo = false;
+        const priv = self.private();
+        priv.parked_for_undo = false;
+        if (priv.closed_workspace) {
+            priv.closed_workspace = false;
+            if (priv.frame_only) {
+                // Its tabs end, never parked again.
+                const was = CloseUndo.bypass;
+                CloseUndo.bypass = true;
+                defer CloseUndo.bypass = was;
+                self.endFrameWorkspace();
+                Workspaces.closedFrameEnded();
+                return;
+            }
+        }
         self.as(gtk.Window).destroy();
+    }
+
+    /// Whether this window is a closed single-window-mode workspace waiting
+    /// out its undo (T3790).
+    pub fn isClosedWorkspace(self: *Self) bool {
+        return self.private().closed_workspace;
+    }
+
+    /// Park this single-window-mode workspace for its undo (T3790): its
+    /// close already ran (`Workspaces.closeForUndo`), so it is out of the
+    /// host with its content held. It leaves every window walk: the shared
+    /// window's own workspace by becoming its frame - the GtkWindow the
+    /// others are shown in stays mapped, with this workspace's tabs, shells
+    /// and sidebar kept - any other by leaving the application's window
+    /// list, its own GtkWindow never mapped. Only `CloseUndo` calls it,
+    /// holding a reference.
+    pub fn parkClosedWorkspace(self: *Self) void {
+        const priv = self.private();
+        priv.closed_workspace = true;
+        priv.parked_for_undo = true;
+        self.cancelTabDwell();
+        if (Workspaces.physical() == self) {
+            priv.frame_only = true;
+        } else {
+            self.as(gtk.Widget).setVisible(@intFromBool(false));
+            Application.default().as(gtk.Application).removeWindow(self.as(gtk.Window));
+        }
+        self.syncSeen();
+        queueAllSidebarRefresh();
+    }
+
+    /// Undo of a workspace close (T3790): back in every window walk, admitted
+    /// again and put on show in the shared window.
+    pub fn unparkClosedWorkspace(self: *Self) void {
+        const priv = self.private();
+        priv.closed_workspace = false;
+        priv.parked_for_undo = false;
+        if (priv.frame_only) {
+            priv.frame_only = false;
+        } else {
+            Application.default().as(gtk.Application).addWindow(self.as(gtk.Window));
+        }
+        if (!Workspaces.readmit(self)) {
+            // Nothing has the shared window - the last workspace's close
+            // ends every closed one, so this is not expected: a window of
+            // its own rather than a shell nobody can see.
+            self.releaseContent();
+            self.as(gtk.Window).present();
+        }
+        queueAllSidebarRefresh();
     }
 
     /// Whether this window is only the shared toplevel's frame (T3652).
@@ -2927,10 +3005,17 @@ pub const Window = extern struct {
         const priv = self.private();
         if (priv.frame_only) return;
         priv.frame_only = true;
+        self.endFrameWorkspace();
+    }
 
+    /// The part of `becomeFrame` that ends the workspace: run at once by an
+    /// immediate close, or when a closed toplevel workspace's undo runs out
+    /// (T3790, `endParked`).
+    fn endFrameWorkspace(self: *Self) void {
+        const priv = self.private();
         // Its tabs end as a closed window's do (the close was confirmed
         // already); with undo on each is parked, and `dropWindow` below
-        // ends them - window-close undo is T3665.
+        // ends them.
         const tab_view = priv.tab_view;
         while (tab_view.getNPages() > 0) {
             const page = tab_view.getNthPage(tab_view.getNPages() - 1);
@@ -3592,6 +3677,9 @@ pub const Window = extern struct {
     /// own, and the content root's `win` group - which references this
     /// Window, a cycle through its own content - dropped. Idempotent.
     pub fn leaveWorkspace(self: *Self) void {
+        // T3790: a closed workspace leaving the application's window list
+        // to wait out its undo keeps its held content and its `win` group.
+        if (self.private().parked_for_undo) return;
         if (!Workspaces.manages(self) and self.private().held_content == null) return;
         Workspaces.forget(self);
         self.releaseContent();

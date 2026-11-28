@@ -1290,6 +1290,9 @@ fn workspacesSeam(app: Context, request: Request) Allocator.Error![]u8 {
             // and how many of them are mapped - one window, whatever closed.
             .gtk_windows = counts.all,
             .mapped_windows = counts.mapped,
+            // T3790: closed workspaces waiting out their undo, out of the
+            // order above.
+            .closed_for_undo = CloseUndo.closedWorkspaceCount(),
             .toplevel_title = toplevel_title,
             // T3654: the shared window's activity, the most urgent of
             // every workspace's (`Workspaces.refreshActivity`).

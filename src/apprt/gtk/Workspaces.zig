@@ -51,7 +51,11 @@
 //! GTK cannot move a GtkWindow between `Window` objects the way AppKit
 //! moves an NSWindow between controllers, so the window that would
 //! otherwise go is kept, emptied, and closed with the last workspace.
-//! Undo of a workspace close waits on GTK window-close undo (T3665).
+//! Undo of a workspace close (T3790): with undo on, the close runs as above
+//! but the workspace is kept whole, waiting out of the host
+//! (`closeForUndo`, `CloseUndo.parkWorkspace`); undo admits it again and
+//! puts it on show (`readmit`). The toplevel's own workspace waits as the
+//! frame with its tabs kept, and its expiry runs the rest of `becomeFrame`.
 //!
 //! Activity (T3654): state never pauses. The shared window's activity is the
 //! most urgent of every workspace's (`refreshActivity`), a parked workspace
@@ -88,6 +92,7 @@ const window_mode = @import("../win32/window_mode.zig");
 const workspace_host = @import("../win32/workspace_host.zig");
 const window_order = @import("../win32/pane_sidebar_window_order.zig");
 const PaneSidebar = @import("PaneSidebar.zig");
+const CloseUndo = @import("CloseUndo.zig");
 
 const log = std.log.scoped(.gtk_workspaces);
 
@@ -131,6 +136,9 @@ pub fn order() []const *Window {
 /// be seen: the toplevel for the workspace on show, null for a parked one
 /// (parked counts as hidden), and `win` itself when it is no workspace.
 pub fn seenThrough(win: *Window) ?*Window {
+    // A closed workspace waiting out its undo is seen nowhere - the
+    // toplevel's own included, though its GtkWindow is the frame (T3790).
+    if (win.isClosedWorkspace()) return null;
     if (!host.manages(win)) return win;
     if (host.isParked(win)) return null;
     return toplevel orelse win;
@@ -565,6 +573,71 @@ pub fn retire(win: *Window) bool {
     return true;
 }
 
+/// `win` is closing with undo on (T3790, win32 T3200 `parkWorkspace`; Mac
+/// "Undo of a close brings the workspace back on show"): run the close as an
+/// immediate one would - on show, it hands the shared window to the
+/// workspace shown before it; parked, it closes in place - but keep the
+/// workspace whole: its content stays held and nothing in it ends. The
+/// caller parks it (`Window.parkClosedWorkspace`). False, with nothing done,
+/// when it is no workspace, the last one, or the app is quitting.
+pub fn closeForUndo(win: *Window) bool {
+    if (!host.manages(win) or win.isFrame()) return false;
+    if (host.count() < 2) return false;
+    if (Application.default().isQuitting()) return false;
+    const t = toplevel orelse return false;
+    defer refreshActivity();
+    const was_active = if (host.active) |a| a == win else false;
+    if (was_active) {
+        // The shared window's own workspace keeps its own title for when it
+        // comes back (T3653, as `handOff` keeps it).
+        if (win == t) t.holdOwnTitle();
+        win.holdContentFrom(t);
+    }
+    switch (host.close(win)) {
+        .hand_to => |next| {
+            adopt(t, win, next);
+            log.info("workspace: close window={s} for undo hands the shared window to {s}", .{ name(win), name(next) });
+        },
+        .in_place => log.info("workspace: close parked window={s} for undo, in place", .{name(win)}),
+        .close_window, .not_managed => log.warn("workspace: close window={s} for undo found nothing to hand the window to", .{name(win)}),
+    }
+    return true;
+}
+
+/// Undo of a workspace close (T3790): `win` joins the host again and goes
+/// on show in the shared window - the one on show hands it over, exactly as
+/// a switch does. False when no workspace has the window any more (the
+/// caller gives it a window of its own).
+pub fn readmit(win: *Window) bool {
+    if (host.manages(win)) return false;
+    if (toplevel == null or host.count() == 0) return false;
+    host.admit(Application.default().allocator(), win, true) catch |err| {
+        log.warn("workspace: undo could not admit window={s} err={}", .{ name(win), err });
+        return false;
+    };
+    defer refreshActivity();
+    if (!show(win, true)) log.warn("workspace: undo admitted window={s} but could not put it on show", .{name(win)});
+    log.info("workspace: undo puts window={s} back on show", .{name(win)});
+    return true;
+}
+
+pub fn count() usize {
+    return host.count();
+}
+
+/// A closed toplevel workspace's undo ran out (T3790) and the rest of its
+/// close ran: with no workspace left, the frame goes too.
+pub fn closedFrameEnded() void {
+    dropFrameIfEmpty();
+}
+
+/// The last workspace closed (T3790): the closed ones waiting out their
+/// undo end with it, before the frame goes.
+fn endClosedIfEmpty() void {
+    if (host.count() != 0) return;
+    CloseUndo.endClosedWorkspaces();
+}
+
 /// `to` adopts the toplevel `t` after `from` left it (a close hand-off):
 /// content, title, shade fade, seen, focus, sidebar - as `handOff` does.
 fn adopt(t: *Window, from: *Window, to: *Window) void {
@@ -605,6 +678,9 @@ fn destroyFrame(data: ?*anyopaque) callconv(.c) c_int {
 pub fn forget(win: *Window) void {
     if (!host.manages(win)) return;
     defer dropFrameIfEmpty();
+    // Runs before `dropFrameIfEmpty`: a closed toplevel workspace waiting
+    // for its undo IS the frame, and ends first (T3790).
+    defer endClosedIfEmpty();
     // Its activity leaves the roll-up with it (T3654).
     defer refreshActivity();
     const quitting = Application.default().isQuitting();
