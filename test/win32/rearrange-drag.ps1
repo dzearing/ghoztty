@@ -52,6 +52,11 @@
 #      a WM_PRINTCLIENT capture of the parent, which is the window that paints
 #      the headers - real pixels, not a flag.
 #
+# T2706 adds a fourth run (Mac 30d13ea14, `PaneFootprint`):
+#   H) a pane's BANNER strip is part of that pane to a drop: dropping on the
+#      strip previews the top half of the bannered pane measured from its
+#      header's top, and lands the dragged pane directly above it
+#
 # -NegativeControl inverts claim A to "the panes do not swap" - the pre-T1531
 # behavior - and MUST fail; it is how a run proves the oracle discriminates.
 #
@@ -75,6 +80,7 @@ $errlog = Join-Path $env:TEMP 'ghoztty-rearrange-drag-stderr.log'
 Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
+. (Join-Path $PSScriptRoot 'lib\NativeTolerant.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -112,6 +118,31 @@ function Show-Boxes([string]$label, $boxes) {
         Write-Host ("      {0}: hwnd={1} x={2} y={3} w={4} h={5}" -f `
             $label, $b.Hwnd, $b.Left, $b.Top, $b.Width, $b.Height)
     }
+}
+
+function Get-LeafIds($node) {
+    if ($node.type -eq 'leaf') { return @([string]$node.terminal.id) }
+    return @(Get-LeafIds $node.left) + @(Get-LeafIds $node.right)
+}
+
+# T2706: the band pane box $p reserves for its banner, on whichever path draws
+# it - the popup glued ABOVE the pane's window, or (composition path, where the
+# window spans the band) the `band=` of the app's last-row line for that pane
+# HWND. Same oracle as rearrange-window-drop.ps1. $null with no log to read.
+function Get-BannerInset([int]$AppPid, $p) {
+    foreach ($o in @(Get-TestWindows -ProcessId $AppPid -Class 'GhozttyBannerOverlay' | Where-Object Visible)) {
+        if ([math]::Abs($o.Left - $p.Left) -le 2 -and [math]::Abs(($o.Top + $o.Height) - $p.Top) -le 2) {
+            return [pscustomobject]@{ Path = 'popup'; Inset = [int]$o.Height }
+        }
+    }
+    if (-not (Test-Path $errlog)) { return $null }
+    $b = 0
+    foreach ($l in @(Get-Content $errlog)) {
+        if ($l -match 'pane grid last row hwnd=(\d+) .*band=(\d+)' -and [int64]$Matches[1] -eq [int64]$p.Hwnd) {
+            $b = [int]$Matches[2]
+        }
+    }
+    return [pscustomobject]@{ Path = 'visual'; Inset = $b }
 }
 
 # The visible drop preview's screen rect, or $null when none is up.
@@ -492,6 +523,113 @@ try {
             'E: the same three pane windows survived - no pane was rebuilt'
     }
 
+    Close-Session $session
+    $session = $null
+
+    # ===================================================================
+    # RUN 4 - a pane's BANNER is part of that pane to a drop (T2706)
+    # ===================================================================
+    # Mac 30d13ea14 (`PaneFootprint`, test aBannerIsPartOfItsPaneToADrop): the
+    # targets measure the pane as drawn, banner and header included. Here the
+    # resolver is handed the layout SLOT (Window.collectSlots) and the pane's
+    # window is placed inside it below the header and the banner
+    # (Window.leafRect), so a point on the banner strip is inside the pane it
+    # belongs to. The bannered pane sits in the LOWER row of the right column,
+    # so its banner is nowhere near the window's own edge band, and a drop on
+    # the strip's middle is nearest that pane's TOP edge.
+    $session = Start-Session -Splits 1
+    $top = $session.Top
+    & $exe +split --direction=down | Out-Null
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline -and (Get-PaneBoxes $top).Count -lt 3) { Start-Sleep -Milliseconds 100 }
+    $leafIds = @()
+    $wj = (Invoke-Tolerant { & $exe +list --json } | Out-String | ConvertFrom-Json).data.windows |
+        Where-Object { [string]$_.id -eq ([string][int64]$top) } | Select-Object -First 1
+    if ($wj) { $leafIds = @(Get-LeafIds $wj.tabs[0].splits) }
+    Assert ($leafIds.Count -eq 3) "H: setup: +list names three leaves (got $($leafIds.Count))"
+    if ($leafIds.Count -ne 3) { Write-TestAssertedNothing -Reason 'run 4 setup produced the wrong layout' }
+    # The down split lands on whichever column has focus, so read the layout
+    # rather than assume it: the tallest pane is the unsplit column (the one
+    # dragged), the other two are the split column top to bottom.
+    $shape = Get-PaneBoxes $top
+    if ($shape.Count -ne 3) { Write-TestAssertedNothing -Reason 'run 4 setup produced the wrong layout' }
+    $tall = @($shape | Sort-Object Height -Descending)[0]
+    $short = @($shape | Where-Object { $_.Hwnd -ne $tall.Hwnd } | Sort-Object Top)
+    # Tree order is left before right, top before bottom: the split column's
+    # lower leaf is the last one when that column is on the right, else the
+    # second.
+    $lowerLeaf = if ($tall.Left -lt $short[0].Left) { $leafIds[2] } else { $leafIds[1] }
+    & $exe +set-banner "--target=$lowerLeaf" '**T2706** a banner is part of its pane' | Out-Null
+    # Until the pane has reserved its band (the layout pass ran).
+    $deadline = (Get-Date).AddSeconds(8)
+    while ((Get-Date) -lt $deadline) {
+        $b = @((Get-PaneBoxes $top) | Where-Object { $_.Hwnd -eq $short[1].Hwnd })
+        if ($b.Count -eq 1) { $i = Get-BannerInset $session.Pid $b[0]; if ($null -eq $i -or $i.Inset -gt 0) { break } }
+        Start-Sleep -Milliseconds 100
+    }
+    Assert (Enter-RearrangeMode $session) 'H: rearrange mode on'
+    $before4 = Get-PaneBoxes $top
+    Assert ($before4.Count -eq 3) "H: three panes to start (got $($before4.Count))"
+    if ($before4.Count -ne 3) { Write-TestAssertedNothing -Reason 'run 4 setup produced the wrong layout' }
+    Show-Boxes 'before' $before4
+    $dragged = @($before4 | Where-Object { $_.Hwnd -eq $tall.Hwnd })[0]
+    $pair = @($before4 | Where-Object { $_.Hwnd -ne $tall.Hwnd } | Sort-Object Top)
+    $upper = $pair[0]; $bannered = $pair[1]
+    Assert ($dragged.Height -gt $bannered.Height -and $bannered.Top -gt $upper.Top) 'H: setup: one pane spans the window and the other column is split in two'
+
+    $inset = Get-BannerInset $session.Pid $bannered
+    if ($null -eq $inset) {
+        Write-Host '      NOT RUN H: no debug log to read the banner band from (release build)'
+    } else {
+        Write-Host ("      banner: path={0} inset={1} px" -f $inset.Path, $inset.Inset)
+        Assert ($inset.Inset -gt 0) "H: setup: the lower pane reserves a band for its banner ($($inset.Path), $($inset.Inset) px)"
+        if ($inset.Inset -le 0) { Write-TestAssertedNothing -Reason 'the banner never reserved its band' }
+        # Where the pane's window starts relative to its band: below it when
+        # the banner is a popup glued above the window, at its top when the
+        # window spans the band (composition path).
+        $off = if ($inset.Path -eq 'popup') { $inset.Inset } else { 0 }
+        $slotTop = $bannered.Top - $off - $band
+        $stripTop = $slotTop + $band
+        $dropX = $bannered.Left + [int]($bannered.Width / 2)
+        $dropY = $stripTop + [int]($inset.Inset / 2)
+        Write-Host ("      slot top={0} banner strip {1}..{2}; drop at ({3},{4})" -f $slotTop, $stripTop, ($stripTop + $inset.Inset), $dropX, $dropY)
+
+        $grabX = $dragged.Left + 60
+        $grabY = $dragged.Top - [int]($band / 2)
+        Assert (Send-TestMouse -Window $top -Target $top -X $grabX -Y $grabY -Action down) 'H: press on the header delivered'
+        Assert (Send-TestMouse -Window $top -Target $top -X $dropX -Y $dropY -Action move) 'H: move onto the lower pane''s banner strip delivered'
+        $prev4 = $null
+        $deadline = (Get-Date).AddSeconds(3)
+        while ((Get-Date) -lt $deadline -and $null -eq $prev4) {
+            Start-Sleep -Milliseconds 50
+            $prev4 = Get-PreviewRect $session.Pid
+        }
+        Assert ($null -ne $prev4) 'H: a drop on the banner strip is previewed - the strip is not a dead zone'
+        if ($prev4) {
+            Write-Host ("      preview: x={0} y={1} w={2} h={3}" -f $prev4.Left, $prev4.Top, $prev4.Width, $prev4.Height)
+            $slotH = $bannered.Bottom - $slotTop
+            Assert (Test-Near $prev4.Top $slotTop 3) 'H: the preview starts at the bannered pane''s top - header and banner included'
+            Assert (Test-Near $prev4.Height ([int]($slotH / 2)) 3) 'H: and is the top HALF of that pane, banner counted in its height'
+            Assert ((Test-Near $prev4.Left $bannered.Left) -and (Test-Near $prev4.Width $bannered.Width)) 'H: and that pane wide'
+        }
+        Assert (Send-TestMouse -Window $top -Target $top -X $dropX -Y $dropY -Action up) 'H: release delivered'
+        # Until the dragged pane has left its column (or the wait runs out and
+        # the claims below say what is there instead).
+        $deadline = (Get-Date).AddSeconds(6)
+        do {
+            Start-Sleep -Milliseconds 100
+            $after4 = Get-PaneBoxes $top
+            $moved = ($after4.Count -eq 3 -and $after4[1].Hwnd -eq $dragged.Hwnd)
+        } while ((Get-Date) -lt $deadline -and -not $moved)
+        Assert (-not ($session.App.Process -and $session.App.Process.HasExited)) 'H: no crash on the drop'
+        Show-Boxes 'after ' $after4
+        Assert ($after4.Count -eq 3) "H: all three panes still visible (got $($after4.Count))"
+        if ($after4.Count -eq 3) {
+            Assert ($after4[0].Hwnd -eq $upper.Hwnd) 'H: the upper pane stays on top'
+            Assert ($after4[1].Hwnd -eq $dragged.Hwnd) 'H: the dragged pane landed directly ABOVE the bannered pane'
+            Assert ($after4[2].Hwnd -eq $bannered.Hwnd) 'H: and the bannered pane is still below it'
+        }
+    }
     Complete-TestBody  # T1039: the run reached the end of its body
 } finally {
     if ($td) { Remove-TestDesktop -Desktop $td }
