@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T14:18:11-08:00",
-    "commit":  "d11652a63c",
+    "generated":  "2026-11-28T14:47:02-08:00",
+    "commit":  "ad6f43955d",
     "uncommitted":  [
-
+                        "test/win32/shell-starting-folder.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -108,6 +108,7 @@
                   "test/win32/cli-launch-cwd.ps1":  "aa79a875925450e707b550f271536226757715a10b876ee36b8634995b1e6d99",
                   "test/win32/clipboard-paste.ps1":  "4621c0848cab4a5993ffafc4cc25d0dd5c02f467dd4cdbe9df0d7eb4dbc67431",
                   "test/win32/clipboard-retry.ps1":  "43b4fe9e1b843df6e073bcec780f8b10a2051e948566c99a6c776d2e13992208",
+                  "test/win32/clipboard-wedge-capture.ps1":  "6919215ac0459613d3a5e6e3ae095f636526ccc1a53a62ee63c8a1e9fcebd5db",
                   "test/win32/cli-shim-redirect.ps1":  "6b3c196cf43c06cb19e7fd5592f31a9491a5ff8c87c96ec0a31fedc4f5b8ce50",
                   "test/win32/cli-unknown-flag.ps1":  "113c82da658e4244469714ea10631d50b0f9b08f3c13ec11df628965ff719109",
                   "test/win32/close-confirm-idle.ps1":  "8e29ba91895c6f21e2d3746de3cc3de3f6fc96468a930a2827a15361fe76e797",
@@ -198,7 +199,7 @@
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854",
                   "test/win32/fullscreen-guard.ps1":  "9ee58513d37b94ce12024ae726dd6d65dac625528cfecfd60d0682c18ece9436",
-                  "test/win32/gate-negatives.ps1":  "31f3a328a6bdd3ec8e5c45db112efc03c74458898c828778621249062033207b",
+                  "test/win32/gate-negatives.ps1":  "f3bc43b8ee88ef7192bb4708cfd87a2b13f360b3798daa94610ce807722ffe12",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "3a87a2acf4ebca9c19323687ecd65919747f3691aa09eb9eb245f19246d30711",
@@ -461,7 +462,7 @@
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",
-                  "test/win32/parity-tasks-seat.ps1":  "37e1ae5b68bd9fa619b421ca0162c5f818ee0f8d66b177c5790e2eb43453fff0",
+                  "test/win32/parity-tasks-seat.ps1":  "7824d84d88deb1214ddd20e0dca3902183a48011c6a5327b7e528a422c96c93d",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2",
                   "test/win32/perf-baseline-reader.ps1":  "f6d72e03796357b64086a1d5dfff154c2285d9bc93f13866f121429eb73f0276",
@@ -561,7 +562,7 @@
                   "test/win32/settings-window.ps1":  "59030d65c39cd0846938366156706661bdcc230bc27edf23827e914bddd587fd",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
-                  "test/win32/shell-starting-folder.ps1":  "5b7ff11760cfc8f98304ab88112630eb20e9e5c461528d0761d51cd9ab7914a0",
+                  "test/win32/shell-starting-folder.ps1":  "88ee7f33cf2d17be598966169596b55135ba2eb0cb0988541c0394eaf580ad50",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",
                   "test/win32/shortcut-guide.ps1":  "7124d8cb6f3e5580121d94a7d3010381856277c2acc01676635dca22a1a116b5",
                   "test/win32/sidebar-comp.ps1":  "8f24185c8d9e69ec538498b639a1ec03846f6b9ad02cf1684030a0e5ef81a20a",
