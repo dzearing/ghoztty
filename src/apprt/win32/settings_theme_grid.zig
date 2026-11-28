@@ -107,7 +107,37 @@ pub fn rows(tiles: usize, n: usize) usize {
     return (tiles + n - 1) / n;
 }
 
+/// A tile's hover help (T2699, Mac `ThemeTile`'s
+/// `.help(theme.name + (theme.isUserTheme ? " (your theme)" : ""))`): the
+/// whole name, which the tile itself may only show ellipsized, marked when the
+/// theme is the user's own. A name too long for `buf` is cut there.
+pub fn tileHelp(buf: []u8, name: []const u8, is_user: bool) []const u8 {
+    return std.fmt.bufPrint(buf, "{s}{s}", .{ name, if (is_user) " (your theme)" else "" }) catch
+        buf[0..@min(buf.len, name.len)];
+}
+
+/// A tab's hover help (Mac `ThemeSection`'s tab `.help`): what the tab's
+/// pick is used for in light & dark mode, otherwise that it only filters.
+pub fn tabHelp(tab: Tab, follows: bool) []const u8 {
+    return switch (tab) {
+        .light => if (follows) "The theme used in light mode" else "Show light themes",
+        .dark => if (follows) "The theme used in dark mode" else "Show dark themes",
+    };
+}
+
 const testing = std.testing;
+
+test "settings_theme_grid: tile and tab help say what Mac's .help says" {
+    var buf: [64]u8 = undefined;
+    try testing.expectEqualStrings("Apple System Colors Light", tileHelp(&buf, "Apple System Colors Light", false));
+    try testing.expectEqualStrings("Mine (your theme)", tileHelp(&buf, "Mine", true));
+    var small: [4]u8 = undefined;
+    try testing.expectEqualStrings("Drac", tileHelp(&small, "Dracula", true));
+    try testing.expectEqualStrings("The theme used in light mode", tabHelp(.light, true));
+    try testing.expectEqualStrings("The theme used in dark mode", tabHelp(.dark, true));
+    try testing.expectEqualStrings("Show light themes", tabHelp(.light, false));
+    try testing.expectEqualStrings("Show dark themes", tabHelp(.dark, false));
+}
 
 fn fixture() !theme_catalog.Catalog {
     // Light: Alpha Light, Beta Light, ...; dark: the Night ones.

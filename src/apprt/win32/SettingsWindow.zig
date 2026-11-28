@@ -347,12 +347,16 @@ preview_caption_len: usize = 0,
 /// opens, in `font_arena` (null until then).
 font_arena: ?std.heap.ArenaAllocator = null,
 font_fams: font_families.Families = .{},
-/// The Font row's "+N fallback" as last painted (its tooltip's hover rect),
-/// and that tooltip.
+/// The Font row's "+N fallback" as last painted (its tooltip's hover rect).
 font_fallback_rect: ?Rect = null,
-font_tip: FontTip = .{},
+/// The window's hover tooltip (T2699; "+N fallback" since T3766): what it is
+/// armed or open for, and the words it shows (the `settings` state's `tip`).
+tip: HoverTipCtl = .{},
+tip_target: ?TipTarget = null,
+tip_text: [1024]u8 = undefined,
+tip_text_len: usize = 0,
 
-const FontTip = help_tooltip.HelpTip(enum {}, 1024);
+const HoverTipCtl = help_tooltip.HelpTip(enum {}, 1024);
 
 // ---------------------------------------------------------------------
 // Open / close
@@ -596,6 +600,10 @@ fn close(self: *SettingsWindow) void {
     // A field being edited commits on close, as it does on losing focus.
     self.commitEdit();
     FrameClock.disarm(self.hwnd, toast_anim_timer_id);
+    // The tip is unowned (`tooltip_window.zig`), so nothing else destroys it:
+    // before T2699 every opened-and-hovered Settings window leaked one.
+    self.dropTip();
+    self.tip.destroy(self.hwnd);
     // Before the hwnd goes: the probe must not post to a destroyed window.
     self.app.local_agent.session_count.setNotify(null, 0);
     active = null;
@@ -1488,22 +1496,150 @@ fn openFontMenu(self: *SettingsWindow, anchor: Rect) void {
     _ = self.pickFont(choice.value);
 }
 
-/// Show or hide "+N fallback"'s tooltip for the pointer at x,y (client).
-fn updateFontTip(self: *SettingsWindow, x: i32, y: i32) void {
-    const over = if (self.font_fallback_rect) |r| r.contains(x, y) and self.frame().list.contains(x, y) else false;
-    if (!over) {
-        if (self.font_tip.shown) self.font_tip.hide(self.hwnd);
-        return;
+// ---------------------------------------------------------------------
+// Hover help (T2699): the window's ONE tooltip, over the painted regions
+// that carry Mac `.help` text - "+N fallback", a theme tile and the light /
+// dark tabs. Nothing it explains is a child window, so it is a track tool
+// the window places itself, after the system's hover delay; moving from one
+// explained region straight to another re-words the open tip at once, the
+// way a native tooltip re-shows.
+// ---------------------------------------------------------------------
+
+/// Which painted region the tooltip explains (`index` tells two tiles or two
+/// tabs apart).
+pub const TipTarget = struct {
+    kind: enum { font_fallback, theme_tile, theme_tab },
+    index: usize = 0,
+
+    fn eql(a: TipTarget, b: TipTarget) bool {
+        return a.kind == b.kind and a.index == b.index;
     }
-    if (self.font_tip.shown) return;
-    var lb: [32]u8 = undefined;
-    var tb: [1024]u8 = undefined;
-    const fb = self.fontFallback(&lb, &tb) orelse return;
-    const tip = self.font_tip.ensure(self.hwnd, self.app.hinstance, !system_colors.usesLightTheme()) orelse return;
-    const r = self.font_fallback_rect.?;
-    var pt: w32.POINT = .{ .x = r.x, .y = r.y + r.h + layout.px(dip.tight, self.scale) };
+};
+
+/// The hover tip's delay timer (the toast's is 1, the preview blink's 2, the
+/// toast motion's 3).
+const tip_timer_id: usize = 4;
+
+comptime {
+    std.debug.assert(tip_timer_id != preview_view.blink_timer_id);
+}
+
+/// A recorded hit's hover help, or null when it carries none: a theme tile
+/// names its theme whole (marked when it is the user's own), a tab says what
+/// its pick is for. Mac `ThemeTile` / `ThemeSection`'s `.help` text.
+pub fn hitTip(self: *const SettingsWindow, h: Hit, buf: []u8) ?[]const u8 {
+    switch (h.kind) {
+        .theme_tile => {
+            const cat = if (self.themes) |*c| c else return null;
+            if (h.index >= cat.themes.len) return null;
+            const th = &cat.themes[h.index];
+            return theme_grid.tileHelp(buf, th.name, th.is_user);
+        },
+        .theme_tab => {
+            const follows = if (self.themeSelection()) |s| s.follows_system else false;
+            return theme_grid.tabHelp(if (h.index == 1) .dark else .light, follows);
+        },
+        else => return null,
+    }
+}
+
+const HoverTip = struct { target: TipTarget, text: []const u8, anchor: Rect };
+
+/// What the pointer at x,y (client) would show a tip for, with its words
+/// written into `buf`.
+fn tipAt(self: *const SettingsWindow, x: i32, y: i32, buf: []u8) ?HoverTip {
+    if (self.font_fallback_rect) |r| if (r.contains(x, y) and self.frame().list.contains(x, y)) {
+        var lb: [32]u8 = undefined;
+        const fb = self.fontFallback(&lb, buf) orelse return null;
+        return .{ .target = .{ .kind = .font_fallback }, .text = fb.tip, .anchor = r };
+    };
+    const h = self.hitAt(x, y) orelse return null;
+    const target: TipTarget = switch (h.kind) {
+        .theme_tile => .{ .kind = .theme_tile, .index = h.index },
+        .theme_tab => .{ .kind = .theme_tab, .index = h.index },
+        else => return null,
+    };
+    const text = self.hitTip(h, buf) orelse return null;
+    if (text.len == 0) return null;
+    return .{ .target = target, .text = text, .anchor = h.rect };
+}
+
+/// Hide the tip and forget what it was armed for.
+fn dropTip(self: *SettingsWindow) void {
+    if (self.tip_target != null and self.isWindow()) _ = w32.KillTimer(self.hwnd, tip_timer_id);
+    self.tip_target = null;
+    if (self.tip.shown) self.tip.hide(self.hwnd);
+    self.tip_text_len = 0;
+}
+
+/// Show the tip for `t` under its region.
+fn showTip(self: *SettingsWindow, t: HoverTip) void {
+    const ctl = self.tip.ensure(self.hwnd, self.app.hinstance, !system_colors.usesLightTheme()) orelse return;
+    var pt: w32.POINT = .{ .x = t.anchor.x, .y = t.anchor.y + t.anchor.h + layout.px(dip.tight, self.scale) };
     _ = w32.ClientToScreen(self.hwnd, &pt);
-    _ = self.font_tip.showTrack(self.hwnd, tip, fb.tip, pt);
+    if (!self.tip.showTrack(self.hwnd, ctl, t.text, pt)) return;
+    const n = @min(t.text.len, self.tip_text.len);
+    @memcpy(self.tip_text[0..n], t.text[0..n]);
+    self.tip_text_len = n;
+}
+
+/// Follow the pointer at x,y (client): leave an armed or open tip alone while
+/// it stays on the same region, re-word an open one at once on a new region,
+/// otherwise arm the system's hover delay.
+fn updateHoverTip(self: *SettingsWindow, x: i32, y: i32) void {
+    var buf: [1024]u8 = undefined;
+    const want = self.tipAt(x, y, &buf) orelse return self.dropTip();
+    if (self.tip_target) |cur| if (cur.eql(want.target)) return;
+    const was_shown = self.tip.shown;
+    self.dropTip();
+    self.tip_target = want.target;
+    if (was_shown) return self.showTip(want);
+    _ = w32.SetTimer(self.hwnd, tip_timer_id, w32.GetDoubleClickTime(), null);
+}
+
+/// The hover delay ran out: show the tip if the pointer is still where it
+/// was armed.
+fn onTipTimer(self: *SettingsWindow) void {
+    var pt: w32.POINT = undefined;
+    if (w32.GetCursorPos_(&pt) == 0) return;
+    _ = w32.ScreenToClient(self.hwnd, &pt);
+    self.tipDue(pt.x, pt.y);
+}
+
+/// The delay's expiry with the pointer at x,y (client).
+fn tipDue(self: *SettingsWindow, x: i32, y: i32) void {
+    _ = w32.KillTimer(self.hwnd, tip_timer_id);
+    const armed = self.tip_target orelse return;
+    if (self.tip.shown) return;
+    var buf: [1024]u8 = undefined;
+    const want = self.tipAt(x, y, &buf) orelse return self.dropTip();
+    if (!armed.eql(want.target)) return self.dropTip();
+    self.showTip(want);
+}
+
+/// Debug seam (`--op=hover`): rest the pointer on the painted hit of `kind`
+/// (and `key`) through the mouse-move path, then run the hover delay out at
+/// once. False when no such hit is painted.
+pub fn hoverHit(self: *SettingsWindow, kind: Hit.Kind, key: []const u8) bool {
+    for (self.hits.items) |h| {
+        if (h.kind != kind) continue;
+        if (key.len > 0 and !std.mem.eql(u8, h.key, key)) continue;
+        const pt = self.reachablePoint(h) orelse continue;
+        self.onMouseMove(pt.x, pt.y);
+        self.tipDue(pt.x, pt.y);
+        return true;
+    }
+    return false;
+}
+
+/// Debug seam: the pointer leaving the window.
+pub fn hoverNone(self: *SettingsWindow) void {
+    self.dropTip();
+}
+
+/// The open tip's words (empty when none is shown), for the `settings` state.
+pub fn shownTip(self: *const SettingsWindow) []const u8 {
+    return if (self.tip.shown) self.tip_text[0..self.tip_text_len] else "";
 }
 
 // ---------------------------------------------------------------------
@@ -3650,7 +3786,7 @@ fn onMouseMove(self: *SettingsWindow, x: i32, y: i32) void {
         _ = w32.TrackMouseEvent(&tme);
         self.tracking_leave = true;
     }
-    self.updateFontTip(x, y);
+    self.updateHoverTip(x, y);
     const over = self.rowAt(x, y);
     const changed = if (over) |o| (self.hover_key == null or !std.mem.eql(u8, o, self.hover_key.?)) else self.hover_key != null;
     if (changed) {
@@ -3878,10 +4014,15 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
             // Carried, not truncated: a touchpad's deltas below 120 used to
             // round to nothing and the page never moved (T3738).
             const step = layout.px(dip.wheel_step, self.scale);
+            // The regions move under a still pointer: a tip would point at
+            // whatever scrolled under it (a native tip hides on the wheel).
+            self.dropTip();
             self.scrollBy(-self.wheel.amount(wheel_accum.deltaOf(wparam), step));
             return 0;
         },
         w32.WM_LBUTTONDOWN, w32.WM_LBUTTONDBLCLK => {
+            // A press dismisses hover help, as a native tooltip's does.
+            self.dropTip();
             _ = w32.SetFocus(hwnd);
             kb_view.dropForMouse(self);
             self.onLeftDown(loWordSigned(lparam), hiWordSigned(lparam));
@@ -3910,7 +4051,7 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
         },
         w32.WM_MOUSELEAVE => {
             self.tracking_leave = false;
-            if (self.font_tip.shown) self.font_tip.hide(self.hwnd);
+            self.dropTip();
             if (self.hover_key != null) {
                 self.hover_key = null;
                 self.invalidate();
@@ -3941,6 +4082,10 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
             }
             if (wparam == toast_anim_timer_id) {
                 self.onToastAnimTick();
+                return 0;
+            }
+            if (wparam == tip_timer_id) {
+                self.onTipTimer();
                 return 0;
             }
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);

@@ -647,6 +647,26 @@ try {
     $s = Invoke-Settings @('--op=shot', '--page=appearance', "--path=$shotGrid")
     $painted = @($s.data.theme.painted_tiles)
     Assert ($painted.Count -ge 2 -and [string]$painted[0] -eq 'Zz Test Dark' -and [bool]$s.data.theme.painted_all) "K: the page paints the tiles, the pick first, and the All N tile ($($painted.Count) painted, first='$($painted[0])', all=$($s.data.theme.painted_all))"
+    # Hover help (T2699, Mac ThemeTile / ThemeSection .help): every painted
+    # tile names its theme whole, '(your theme)' on a user theme; in light &
+    # dark mode the tabs say what their pick is used for.
+    $userNames = @($s.data.theme.user_themes | ForEach-Object { [string]$_.name })
+    $tileTips = @($s.data.theme.tile_tips)
+    $tipMiss = @(for ($i = 0; $i -lt $painted.Count; $i++) {
+        $want = [string]$painted[$i] + $(if ($userNames -contains [string]$painted[$i]) { ' (your theme)' } else { '' })
+        if ([string]$tileTips[$i] -cne $want) { "$($painted[$i])='$($tileTips[$i])'" }
+    })
+    Assert ($tileTips.Count -eq $painted.Count -and $tipMiss.Count -eq 0 -and [string]$tileTips[0] -ceq 'Zz Test Dark (your theme)') "K: each painted tile's hover help is its whole name, marked (your theme) on a user theme ($($tileTips.Count) tips, first='$($tileTips[0])', wrong: $($tipMiss -join '; '))"
+    $tabTips = @($s.data.theme.tab_tips)
+    Assert ($tabTips.Count -eq 2 -and [string]$tabTips[0] -ceq 'The theme used in light mode' -and [string]$tabTips[1] -ceq 'The theme used in dark mode') "K: in light & dark mode the tabs' hover help says which mode each pick is for ($($tabTips -join ' | '))"
+    # The tooltip itself, through the mouse-move path: resting on a tile opens
+    # it with that tile's words, a tab re-words it, leaving hides it.
+    $s = Invoke-Settings @('--op=hover', '--value=theme_tile:Zz Test Dark')
+    Assert ([bool]$s.data.ok -and [string]$s.data.tip -ceq 'Zz Test Dark (your theme)') "K: resting on a user theme's tile shows its tooltip (tip='$($s.data.tip)')"
+    $s = Invoke-Settings @('--op=hover', '--value=theme_tab:light')
+    Assert ([bool]$s.data.ok -and [string]$s.data.tip -ceq 'The theme used in light mode') "K: moving onto the light tab re-words the open tooltip (tip='$($s.data.tip)')"
+    $s = Invoke-Settings @('--op=hover', '--value=none')
+    Assert ([bool]$s.data.ok -and [string]$s.data.tip -eq '') "K: leaving the window hides the tooltip (tip='$($s.data.tip)')"
     $target = [string]$painted[1]
     $s = Invoke-Settings @('--op=click', "--value=theme_tile:$target")
     Assert ([bool]$s.data.ok -and (Read-Config) -match "(?m)^theme = light:Zz Test Light,dark:$([regex]::Escape($target))\r?$") "K: clicking a dark tile in light & dark mode writes it into the dark slot only ($target)"
@@ -666,6 +686,8 @@ try {
     # One theme: the tabs only filter, and a tile replaces the one theme.
     [void](Invoke-Settings @('--op=theme-tab', '--value=dark'))
     $s = Invoke-Settings @('--op=shot', "--path=$shotGrid")
+    $tabTips = @($s.data.theme.tab_tips)
+    Assert ($tabTips.Count -eq 2 -and [string]$tabTips[0] -ceq 'Show light themes' -and [string]$tabTips[1] -ceq 'Show dark themes') "K: in One theme mode the tabs' hover help says they only filter ($($tabTips -join ' | '))"
     $pick = [string]@($s.data.theme.painted_tiles)[1]
     $s = Invoke-Settings @('--op=click', "--value=theme_tile:$pick")
     $one = @(Get-KeyLines (Read-Config) 'theme')

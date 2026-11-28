@@ -43,6 +43,10 @@
 //! {"action":"settings","arguments":["--op=click","--value=pane_style:flat"]}
 //!   (clicks the PAINTED hit of that kind and key at its centre - run --op=shot
 //!   first so the page has painted; ok=false when no such hit is on screen)
+//! {"action":"settings","arguments":["--op=hover","--value=theme_tile:Dracula"]}
+//!   (T2699: rests the pointer on that painted hit through the mouse-move
+//!   path and runs the hover delay out at once; the state's "tip" is then
+//!   the tooltip's words. --value=none is the pointer leaving the window)
 //!   -> adds "live":{"agent":{"running","pid","sessions","running_build","bundled_build","pipe"},
 //!        "version","last_check_ms","remote":{"snapped","fetching","fetched",
 //!        "account","email","title","caption","machines":[{"id","name",
@@ -66,6 +70,9 @@
 //!   "choices":[{value,label}], "subtitle" (the not-installed warning),
 //!   "fallback" ("+N fallback" or null), "fallback_tooltip",
 //!   "fallback_painted", "fallback_chips" and "other_visible"
+//!   (T2699: the state's "tip" is the open hover tooltip's words, "" when
+//!   none is up; the theme block's "tile_tips" / "tab_tips" are the hover
+//!   help of each painted tile and tab, in "painted_tiles" order)
 //! {"action":"settings","arguments":["--op=shells"]}   (T3750: the shell list the Shell menu offers; no window needed)
 //!   -> {"success":true,"data":{"shells":[{"label","command","spec"}]}}
 //!   a stepper / megabytes row's --op=set types into its field (the number /
@@ -138,6 +145,9 @@ pub const Op = enum {
     // The live sections (T2680).
     check_updates,
     click,
+    // The pointer resting on a painted hit (T2699): --value=<kind>:<key>
+    // like click, the hover delay run out at once; --value=none leaves.
+    hover,
     // A key through the window's own key path (T2678): --value=tab,
     // shift-tab, space, enter or escape.
     key,
@@ -392,6 +402,18 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             const kind = std.meta.stringToEnum(SettingsWindow.Hit.Kind, if (colon) |c| v[0..c] else v) orelse
                 return errorResponse(alloc, "--value must start with a hit kind", .{});
             ok = w.clickHit(kind, if (colon) |c| v[c + 1 ..] else "");
+        },
+        .hover => {
+            const v = req.value orelse return errorResponse(alloc, "--value=<kind>:<key> or none is required for --op=hover", .{});
+            if (std.mem.eql(u8, v, "none")) {
+                w.hoverNone();
+                ok = true;
+            } else {
+                const colon = std.mem.indexOfScalar(u8, v, ':');
+                const kind = std.meta.stringToEnum(SettingsWindow.Hit.Kind, if (colon) |c| v[0..c] else v) orelse
+                    return errorResponse(alloc, "--value must start with a hit kind", .{});
+                ok = w.hoverHit(kind, if (colon) |c| v[c + 1 ..] else "");
+            }
         },
         .key => {
             const v = req.value orelse return errorResponse(alloc, "--value=<tab|shift-tab|space|enter|escape> is required for --op=key", .{});
@@ -850,6 +872,22 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
             try jws.beginArray();
             for (w.hits.items) |h| if (h.kind == .theme_tile) try jws.write(h.key);
             try jws.endArray();
+            // Each painted tile's and tab's hover help (T2699), from the
+            // function the tooltip itself shows - Mac's `.help` text.
+            try jws.objectField("tile_tips");
+            try jws.beginArray();
+            for (w.hits.items) |h| if (h.kind == .theme_tile) {
+                var tb: [512]u8 = undefined;
+                try jws.write(w.hitTip(h, &tb) orelse "");
+            };
+            try jws.endArray();
+            try jws.objectField("tab_tips");
+            try jws.beginArray();
+            for (w.hits.items) |h| if (h.kind == .theme_tab) {
+                var tb: [128]u8 = undefined;
+                try jws.write(w.hitTip(h, &tb) orelse "");
+            };
+            try jws.endArray();
             try jws.objectField("painted_all");
             var painted_all = false;
             for (w.hits.items) |h| painted_all = painted_all or h.kind == .theme_all;
@@ -870,6 +908,9 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
             try jws.endObject();
         }
         try writePreview(jws, w);
+        // The window's open hover tip's words ("" when none is up), T2699.
+        try jws.objectField("tip");
+        try jws.write(w.shownTip());
         // The sidebar: each page and its changed count.
         try jws.objectField("pages");
         try jws.beginArray();

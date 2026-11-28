@@ -1,8 +1,8 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T11:06:27-08:00",
-    "commit":  "55f3725e04",
+    "generated":  "2026-11-28T11:54:19-08:00",
+    "commit":  "9200a95642",
     "uncommitted":  [
                         "test/win32/settings-window.ps1"
                     ],
@@ -558,7 +558,7 @@
                   "test/win32/settings-keyboard.ps1":  "c5fb9c0453ff13912c891f1680b89dc55c9c0f8d0c5b0f5c2cef6d7b6a32548b",
                   "test/win32/settings-open-latency.ps1":  "2d89e51886b2d7042ec60cb6e3835ef66b809e9c6aa9c3a5bd951d38fd0c4f72",
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
-                  "test/win32/settings-window.ps1":  "4ff08ba478564265871b2a912dc115ef9f1ed343f6a1478510ef53b3da4a7a0d",
+                  "test/win32/settings-window.ps1":  "0fed5b1900b2a456e0dcf9b0ba53b74f72c1f9d0c0bcac8025c5ba73edba106b",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
                   "test/win32/shell-starting-folder.ps1":  "5b7ff11760cfc8f98304ab88112630eb20e9e5c461528d0761d51cd9ab7914a0",
