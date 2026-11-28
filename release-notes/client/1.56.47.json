@@ -1,0 +1,13 @@
+{
+  "version": "1.56.47",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A default WSL shell now opens new windows in the Linux home, never in /mnt/c." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Settings warns when a WSL starting folder is on a Windows drive, and steers you to your Linux home." }
+      ] }
+  ]
+}
