@@ -41304,3 +41304,7 @@ WebKitGTK's script message carries no frame, and a page-world handler is visible
 - Evidence: new `test/linux/window-workspace-cli.sh` (seat compositor, keyboard held) ALL PASS 21; red before the fix on C2, C5, C7, C8, C18 (and C19 caught the crash); `NEGATIVE=1` fails 15. window-workspaces, -switch, -layout, -activity, -persist, cli-windows, cli-seat, cli-close-focus ALL PASS; Linux floor at b71a3a20f6 ALL PASS.
 - Harness: `[ $r = 0 ] && [ $? = 0 ]` reads the first `[`'s status, so the "stays parked" half of C9-C15 was never checked until fixed (same family as T3786's `$?` note).
 - Filed: none. Windows has its own single-window CLI (T3185); the dispose re-arm is GTK-only code.
+## 2026-11-28 08:05 lane b - T2674: the banner rides a folding pane into its strip
+- What: banner_layout.faceCarried (+ PaneView.faceCarried) counts a fold whose strip face carries the card, so BannerOverlay.shownSpan/syncPath keep the banner over the folding card cut to its visible span; Window.retireStripFaces re-places the banner after the face hides so none is left over the folded strip. New stack-fold-slide.ps1 F22 (fold twin of F19).
+- Evidence: stack-fold-slide flat ALL PASS (51), elevated ALL PASS (47), -Tree red only F14/F19 (pre-existing T2817, reproduced on HEAD); floor-lane -Lane all ALL LANES PASS; due sweep (76 scripts): every red acked to an open task (T3395, T3386, T2921, T3898, T3555, T3889, T3890, T3891, T3222).
+- Filed: T3898 (banner-resize-repaint section D red on HEAD without this change).

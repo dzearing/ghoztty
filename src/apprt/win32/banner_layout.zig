@@ -133,9 +133,10 @@ pub fn stripChange(cur_left: i32, cur_right: i32, new_left: i32, new_right: i32)
 /// with it - so the banner popped in only when the glide landed, the user's
 /// 2026-11-03 report (T2661) back on the composition path. The popup comes out
 /// with the card, cut to it, so the opening rides the popup and the banner
-/// goes back into the tree the moment the pane shows.
-pub fn wantsVisual(tree: bool, band: u32, opening_hidden: bool) bool {
-    return tree and band > 0 and !opening_hidden;
+/// goes back into the tree the moment the pane shows. A card folding into its
+/// strip under its carried frame hides its pane the same way (T2674).
+pub fn wantsVisual(tree: bool, band: u32, carried_hidden: bool) bool {
+    return tree and band > 0 and !carried_hidden;
 }
 
 test "wantsVisual: the banner lives in the pane's tree when it can (T2559)" {
@@ -143,6 +144,34 @@ test "wantsVisual: the banner lives in the pane's tree when it can (T2559)" {
     // No tree (no GL/D3D interop) or no band in the window: the popup.
     try std.testing.expect(!wantsVisual(false, 40, false));
     try std.testing.expect(!wantsVisual(true, 0, false));
+}
+
+/// Whether a pane's live window is hidden under the strip face that carries
+/// its card through a glide, so its banner rides the card on its popup
+/// instead of hiding with the window: a card opening out of its strip from
+/// the moment its frame is asked for (T2458, T2661), or one folding into it
+/// once its face draws the frame it carries (T2457, T2674). `armed` is a
+/// frame asked for or in hand, `ready` one in hand.
+pub fn faceCarried(unfold: bool, armed: bool, ready: bool, face_carrying: bool) bool {
+    if (unfold) return armed;
+    return ready and face_carrying;
+}
+
+test "faceCarried: an opening card carries from the first frame asked (T2661)" {
+    try std.testing.expect(faceCarried(true, true, false, false));
+    try std.testing.expect(faceCarried(true, true, true, true));
+    // Not armed: no glide carries it.
+    try std.testing.expect(!faceCarried(true, false, false, false));
+}
+
+test "faceCarried: a folding card carries once its face draws its frame (T2674)" {
+    try std.testing.expect(faceCarried(false, true, true, true));
+    // Frame asked, not in hand: the live pane is still on show.
+    try std.testing.expect(!faceCarried(false, true, false, false));
+    // Frame in hand, face not up yet: the live pane is still on show.
+    try std.testing.expect(!faceCarried(false, true, true, false));
+    // No glide at all.
+    try std.testing.expect(!faceCarried(false, false, false, false));
 }
 
 test "wantsVisual: a card opening out of its strip rides the popup (T2749)" {

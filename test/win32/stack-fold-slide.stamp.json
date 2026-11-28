@@ -1,20 +1,21 @@
 {
     "guard":  "stack-fold-slide",
     "script":  "test/win32/stack-fold-slide.ps1",
-    "generated":  "2026-11-28T02:02:13-08:00",
-    "commit":  "b843981921",
+    "generated":  "2026-11-28T06:36:50-08:00",
+    "commit":  "d9d20309ce",
     "uncommitted":  [
-
+                        "src/apprt/win32/Window.zig",
+                        "test/win32/stack-fold-slide.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_slide.zig":  "326e35a603232edc82b1bab57c2ab44696da45dd326d194565f8a27a6d4c8a33",
                   "src/apprt/win32/stack_drag.zig":  "11184594f13f671148007dd1f454382d7ce449b0affaad37effcdbbe70e330b2",
                   "src/apprt/win32/strip_face.zig":  "d5a337b36b016160e557e440fb6c279b69d704a2569bbedd47abe29291de0269",
                   "src/apprt/win32/StripFace.zig":  "cdd93c1e218d6fb66eebdd720bc70dd7d66167e236d46b8fb963aad8e00b4174",
-                  "src/apprt/win32/Window.zig":  "ec3a362462acd08c2e521b44f8becf45e825dc38a48870a7ee43da73b95adee6",
-                  "test/win32/stack-fold-slide.ps1":  "3075a0fe178b4138f60e5514ca2abe0df165ca0b8988b2425a90b93011f30667"
+                  "src/apprt/win32/Window.zig":  "2b0a3505839952f1f739368c9e396008944df26263d50a0440bcd7b1c68e058f",
+                  "test/win32/stack-fold-slide.ps1":  "c5b99d280be5ab3b7a1510b95b500dc5f47b947f8f22d16c0b808bf290ee48e9"
               },
     "code":  {
-                 "test/win32/stack-fold-slide.ps1":  "code1:e41988da4799c4673c35ea7a856ec97b4c7b3fc0a268cc58e1467c228d1e9218"
+                 "test/win32/stack-fold-slide.ps1":  "code1:de3619daea6e738c8aa591a3bd68bdc86c475b0d8240cf988c36e459ab95a4e0"
              }
 }

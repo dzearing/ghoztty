@@ -838,11 +838,11 @@ pub const BannerOverlay = struct {
     fn syncPath(self: *BannerOverlay) bool {
         const tree = if (self.slot) |s| self.layer.sync(s) else false;
         const band = if (self.surface) |s| s.gridBand() else 0;
-        // A card opening out of its strip hides its pane for the glide, and
-        // the tree's visual with it: the popup comes out with the card
-        // instead (T2749, banner_layout.wantsVisual).
-        const opening_hidden = w32.IsWindowVisible_(self.owner) == 0 and self.openingCarried();
-        const want = !T2559_NEUTERED and banner_layout.wantsVisual(tree, band, opening_hidden);
+        // A card opening out of (or folding into) its strip hides its pane
+        // for the glide, and the tree's visual with it: the popup rides the
+        // card instead (T2749, T2674, banner_layout.wantsVisual).
+        const carried_hidden = w32.IsWindowVisible_(self.owner) == 0 and self.faceCarried();
+        const want = !T2559_NEUTERED and banner_layout.wantsVisual(tree, band, carried_hidden);
         if (want != self.on_visual) {
             // A copy is on the path being left - a popup that would cover a
             // card drawn inside the pane, or a visual under a card that is a
@@ -1342,8 +1342,10 @@ pub const BannerOverlay = struct {
         // A card opening out of its strip keeps its pane window hidden for
         // the whole glide while the strip face draws it (T2458); the banner
         // comes out with the card, over it, rather than popping in when the
-        // glide lands (T2661).
-        if (w32.IsWindowVisible_(self.owner) == 0 and !self.openingCarried()) return null;
+        // glide lands (T2661). A card folding into its strip under its
+        // carried frame (T2457) hides its window the same way, and its banner
+        // rides the card in rather than vanishing at the first frame (T2674).
+        if (w32.IsWindowVisible_(self.owner) == 0 and !self.faceCarried()) return null;
         const view: ?banner_layout.ViewPart = switch (pane_clip.ownerClip(self.owner)) {
             .whole => null,
             .none => return null,
@@ -1358,10 +1360,10 @@ pub const BannerOverlay = struct {
         return banner_layout.stripSpan(w, view, cut);
     }
 
-    fn openingCarried(self: *const BannerOverlay) bool {
+    fn faceCarried(self: *const BannerOverlay) bool {
         const s = self.surface orelse return false;
         const pv = s.pane_view orelse return false;
-        return pv.openingCarried();
+        return pv.faceCarried();
     }
 
     fn applyCardCorner(self: *BannerOverlay) void {

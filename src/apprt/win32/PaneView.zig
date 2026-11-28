@@ -46,6 +46,7 @@ const Window = @import("Window.zig");
 const session_disconnect = @import("session_disconnect.zig");
 const hero_snap_schedule = @import("hero_snap_schedule.zig");
 const pane_stack_slide = @import("pane_stack_slide.zig");
+const banner_layout = @import("banner_layout.zig");
 
 
 pub const Kind = enum { terminal, viewer };
@@ -407,6 +408,20 @@ pub fn hideDimOverlay(self: *PaneView) void {
 /// the content. Its banner stays on show over the card all the same (T2661).
 pub fn openingCarried(self: *const PaneView) bool {
     return self.glide_unfold and self.glide_snap != .none;
+}
+
+/// A card opening out of its strip (above), or one folding into it whose
+/// face draws the frame it carries (T2457): either way the live window is
+/// hidden under the face, and the banner rides the card on its popup instead
+/// of hiding with the window (T2661, T2674). `banner_layout.faceCarried`.
+pub fn faceCarried(self: *const PaneView) bool {
+    const face_carrying = if (self.strip_face) |f| f.shown and f.carrying else false;
+    return banner_layout.faceCarried(
+        self.glide_unfold,
+        self.glide_snap != .none,
+        self.glide_snap == .ready,
+        face_carrying,
+    );
 }
 
 /// Take every layered popup this pane owns off screen now (T2012), for a

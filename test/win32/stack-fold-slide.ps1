@@ -95,6 +95,11 @@
 #       a visual in s2's own tree, hidden with s2's window; the opening glide
 #       puts it on its popup instead and the landing takes it back (T2749),
 #       read from the app's `banner path visual=` line.
+#   F22) the fold twin of F19 (T2674): while s2's live window is off show
+#       mid-fold (its face carrying its last frame, T2457), its banner is on
+#       show in 2+ samples, cut to 2+ distinct partial widths - it rides the
+#       card into the strip instead of vanishing at the first carried frame -
+#       and is off show once s2 is folded and at rest. F6 holds throughout.
 #   F21) the handover (T2301): the fold's last `strip face handover` line -
 #       where the face lands the strip's name against where the strip at rest
 #       paints it (`strip_face.handoverGap`) - is within 1 px both ways, in
@@ -779,6 +784,22 @@ try {
         # F16 (T2457): carried, the live pane is hidden - one picture per card.
         $liveAfter = @($carried | Select-Object -Skip 1 | Where-Object { $_.Live -eq 1 }).Count
         Assert ($carried.Count -ge 2 -and $liveAfter -eq 0) "F16: folding, s2's live window is off show on every carried frame after the first ($liveAfter of $([math]::Max(0, $carried.Count - 1)))"
+        # F22 (T2674): the banner rides the folding card into the strip, cut
+        # to it, instead of vanishing with the live window at the first
+        # carried frame - the fold twin of F19.
+        if (-not $NegativeControl) {
+            $foldWithBanner = @($fold | Where-Object {
+                    $q = Find-Pane $_.Panes $hS2
+                    $null -ne $q -and -not $q.Visible -and $null -ne $_.Banner -and $_.Banner.Shown -gt 0
+                })
+            $foldCuts = @(Get-BannerCuts $logFold $logBack)
+            $foldCutWidths = @($foldCuts | ForEach-Object { $_.Right - $_.Left } | Where-Object { $_ -lt 0.8 * $s2Full } | Sort-Object -Unique)
+            Say ("      banner mid-fold: on show over the carried card in {0} sample(s); cut to: {1} px" -f $foldWithBanner.Count, ($foldCutWidths -join ', '))
+            Assert ($foldWithBanner.Count -ge 2) "F22: folding, s2's banner is on show in $($foldWithBanner.Count) samples while its live window is off show (need 2+): it rides the card into the strip"
+            Assert ($foldCutWidths.Count -ge 2) "F22: folding, s2's banner is cut to $($foldCutWidths.Count) partial widths (need 2+): it narrows with the card"
+            $bannerFolded = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyBannerOverlay' | Where-Object { $_.Visible -and ($_.Hwnd -eq $script:watchBanner -or $script:bannerPath -eq 'visual') }).Count
+            Assert ($bannerFolded -eq 0) "F22: folded and at rest, s2's banner is off show with its tucked pane ($bannerFolded popups on show)"
+        }
         # F14: the shrinking cut is set without a redraw after the first (T2415).
         if ($PaneStyle -eq 'flat') {
             $cutsIn = @(Get-CutRedraws $logFold $logBack)

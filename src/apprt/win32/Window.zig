@@ -10941,6 +10941,11 @@ fn retireStripFaces(self: *Window) void {
     _ = w32.GdiFlush();
     for (self.face_hides[0..n]) |view| {
         if (view.strip_face) |f| f.hide();
+        // A folding card's banner rode it on the face (T2674); the pass that
+        // dropped the face placed the banner while the face still stood, so
+        // with the face down the banner is placed again - off show with its
+        // tucked pane, after the same desk paint.
+        if (view.surface()) |s| if (s.banner_overlay) |o| o.updatePosition(s.scale);
     }
     if (stackTraceOn()) {
         var t: i64 = 0;
