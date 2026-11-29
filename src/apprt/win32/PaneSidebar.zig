@@ -120,6 +120,23 @@ const TIMER_REORDER: usize = 6;
 /// A held row's settle on the tree (T2848): one-shot, at the end of the hold
 /// and of the glide - never per frame.
 const TIMER_SETTLE: usize = 7;
+/// A deferred WM_MOUSELEAVE (`GHOZTTY_DEBUG_SIDEBAR_LEAVE_DELAY_MS`, T2797):
+/// one-shot, debug builds only.
+const TIMER_LEAVE: usize = 8;
+
+/// `GHOZTTY_DEBUG_SIDEBAR_LEAVE_DELAY_MS=<n>` (debug builds, T2797): a
+/// sidebar's WM_MOUSELEAVE takes effect n ms late. A posted hover on a window
+/// the real cursor is not over is answered by a leave within a frame, so the
+/// pane tint it gives fades in and straight back out; the on-screen film
+/// (scripts\hover-tint-fade-onscreen.ps1) needs the tint held long enough to
+/// photograph the whole fade in, and then the whole fade out. 0: no knob.
+fn debugLeaveDelayMs() u32 {
+    if (comptime builtin.mode != .Debug) return 0;
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_DEBUG_SIDEBAR_LEAVE_DELAY_MS") catch return 0;
+    defer std.heap.page_allocator.free(raw);
+    const ms = std.fmt.parseInt(u32, std.mem.trim(u8, raw, " \t\r\n"), 10) catch return 0;
+    return @min(ms, 10_000);
+}
 
 /// Tooltip tool ids: the toggle, then one per item, then one per row button.
 const tool_toggle: usize = 0;
@@ -620,6 +637,8 @@ scale: f32 = 1.0,
 hover: pane_sidebar.Hit = .none,
 pressed: pane_sidebar.Hit = .none,
 tracking: bool = false,
+/// A WM_MOUSELEAVE is waiting on TIMER_LEAVE (debug knob, T2797).
+leave_deferred: bool = false,
 /// Where the held press went down, in the pressed surface's client
 /// coordinates: a press on a row that travels past the drag threshold hands
 /// the pane to the window's drag (T1844).
@@ -4818,6 +4837,13 @@ fn hueInk(self: *const PaneSidebar, e: Entry, under: color_math.Rgb, hovered: bo
     return rgb(pane_hue.iconInk(pane_hue.color(e.hue, t.dark), under, strong));
 }
 
+/// The pointer left the column: nothing on it is hovered or pressed.
+fn onMouseLeave(self: *PaneSidebar, hwnd: w32.HWND) void {
+    if (w32.GetCapture() != hwnd) self.pressed = .none;
+    self.setHover(.none);
+    self.setEdgeHover(false);
+}
+
 /// The pane under the pointer in this sidebar, if any, takes its hue as a
 /// tint (T2278, Mac `PaneSidebarHover`); the one that had it lets go. Called
 /// after every hover change. Only this sidebar's own last target is cleared,
@@ -7352,6 +7378,12 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
                 TIMER_COLUMN => self.onColumnTick(),
                 TIMER_REORDER => self.onReorderTick(),
                 TIMER_SETTLE => self.onSettleTick(),
+                TIMER_LEAVE => {
+                    _ = w32.KillTimer(hwnd, TIMER_LEAVE);
+                    self.leave_deferred = false;
+                    log.info("pane sidebar deferred leave fired", .{});
+                    self.onMouseLeave(hwnd);
+                },
                 else => {},
             }
             return 0;
@@ -7512,9 +7544,18 @@ fn wndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callconv(.win
         },
         w32.WM_MOUSELEAVE => {
             self.tracking = false;
-            if (w32.GetCapture() != hwnd) self.pressed = .none;
-            self.setHover(.none);
-            self.setEdgeHover(false);
+            if (comptime builtin.mode == .Debug) {
+                // T2797: hold the hover for the film. A second leave while
+                // one is deferred keeps the first deadline.
+                if (self.leave_deferred) return 0;
+                const ms = debugLeaveDelayMs();
+                if (ms > 0 and w32.SetTimer(hwnd, TIMER_LEAVE, ms, null) != 0) {
+                    self.leave_deferred = true;
+                    log.info("pane sidebar leave deferred ms={d}", .{ms});
+                    return 0;
+                }
+            }
+            self.onMouseLeave(hwnd);
             return 0;
         },
         w32.WM_LBUTTONDOWN => {
