@@ -22,6 +22,10 @@
 //!   - REMOVED on a deliberate close (the user's, `+close`, the remote shell
 //!     exiting): `windowDisposed` while the app is not quitting.
 //!   - KEPT through a quit (`syncForQuit` refreshes it first) or a crash.
+//!   - KEPT through a sign-out (T3817, win32 T713's
+//!     `suspendRelayWindowsForSignOut`): `suspendForSignOut` closes every
+//!     relay window, its far sessions DETACHED rather than ended, and the
+//!     sign-in's replay (`start`) brings them back.
 //!
 //! Restore at launch (`start`): a worker thread resolves the token, dials
 //! each entry and probes its session; the GTK thread then reopens the live
@@ -56,6 +60,7 @@ const RemoteLink = @import("RemoteLink.zig");
 const ipc_remote_window = @import("ipc_remote_window.zig");
 
 const gobject = @import("gobject");
+const gtk = @import("gtk");
 
 const log = std.log.scoped(.gtk_relay_windows);
 
@@ -150,6 +155,65 @@ pub fn windowDisposed(window: *Window, quitting: bool) void {
         };
         return;
     }
+}
+
+/// True only while `suspendForSignOut` is closing a window, so the close is
+/// not offered for undo (`CloseUndo.parkWindow`): sign-out's close is not the
+/// user's (win32 T1874), and an undo would bring a window back on a credential
+/// that is gone.
+var signing_out: bool = false;
+
+pub fn signingOut() bool {
+    return signing_out;
+}
+
+/// A sign-out that actually signed out (T3817, win32 T713): close every
+/// window riding a RELAY link - never a direct `--host` window, never a local
+/// one - with its remote panes pinned to DETACH, so their sessions keep
+/// running on the far machine. Each window's record entry is kept, refreshed
+/// first, so the next sign-in's replay (`start`) re-ATTACHes the same
+/// sessions. Returns how many windows closed. GTK main thread.
+pub fn suspendForSignOut(app: *Application) usize {
+    // Snapshot first: a destroy edits the application's window list.
+    var wins: std.ArrayList(*Window) = .empty;
+    defer {
+        for (wins.items) |w| w.unref();
+        wins.deinit(alloc);
+    }
+    var node: ?*glib.List = app.as(gtk.Application).getWindows();
+    while (node) |l| : (node = l.f_next) {
+        const obj: *gobject.Object = @ptrCast(@alignCast(l.f_data orelse continue));
+        const window = gobject.ext.cast(Window, obj) orelse continue;
+        const link = IpcHandlers.remoteLinkOf(window) orelse continue;
+        switch (link.machine) {
+            .relay => {},
+            .tcp => continue,
+        }
+        wins.append(alloc, window.ref()) catch break;
+    }
+    if (wins.items.len == 0) return 0;
+
+    // The sessions and titles as they stand now, for the replay.
+    refresh();
+    for (wins.items) |window| {
+        // Out of the open list, so `windowDisposed` keeps its entry and the
+        // replay does not take it for a window still on screen.
+        for (open_windows.items, 0..) |o, i| if (o.window == window) {
+            _ = open_windows.swapRemove(i);
+            break;
+        };
+        const tab_view = window.getTabView();
+        const n: usize = @intCast(@max(tab_view.getNPages(), 0));
+        for (0..n) |i| {
+            const tab = gobject.ext.cast(Tab, tab_view.getNthPage(@intCast(i)).getChild()) orelse continue;
+            tab.getSplitTree().pinRemoteDetach();
+        }
+        signing_out = true;
+        defer signing_out = false;
+        window.closeNow();
+    }
+    log.info("relay sign-out: closed {d} account window(s); their sessions keep running", .{wins.items.len});
+    return wins.items.len;
 }
 
 /// The quit's last look: every open relay window's session and pinned title

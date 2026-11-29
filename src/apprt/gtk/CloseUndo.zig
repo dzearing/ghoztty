@@ -78,6 +78,7 @@ const SplitTree = @import("class/split_tree.zig").SplitTree;
 const Tab = @import("class/tab.zig").Tab;
 const Window = @import("class/window.zig").Window;
 const Workspaces = @import("Workspaces.zig");
+const RelayWindows = @import("RelayWindows.zig");
 const WeakRef = @import("weak_ref.zig").WeakRef;
 const close_undo = @import("../win32/close_undo.zig");
 const layout_undo = @import("../win32/layout_undo.zig");
@@ -582,6 +583,8 @@ pub fn canParkWindow(window: *Window) bool {
 /// tab and shell intact, and the caller must NOT close it; false means
 /// close it as before (see `canParkWindow`).
 pub fn parkWindow(window: *Window) bool {
+    // T3817: a sign-out's close is not the user's, so nothing to undo.
+    if (RelayWindows.signingOut()) return false;
     if (captureMovedWindow(window)) return true;
     if (!canParkWindow(window)) return false;
     if (Workspaces.manages(window)) return parkWorkspace(window);

@@ -17,7 +17,10 @@
 # for the TCP machine: a new window takes its shell and cwd, a split and a new
 # tab its shell only, and explicit flags win. Section Z (T3671) quits the app and relaunches it:
 # a relay window comes back, re-attached to the same far shell, under the same
-# name; one closed on purpose does not. It needs `go`
+# name; one closed on purpose does not. Section O (T3817) signs in from the
+# chooser, then out: the relay window closes with its far shell still running and
+# its record kept (a direct --host window stays), and the next sign-in brings it
+# back on the same shell. It needs `go`
 # (scripts/linux/setup-distro.sh installs it). Run it ONLY through the wrapper:
 #
 #   powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\cli-remote-window.sh
@@ -31,7 +34,8 @@
 # window, which must FAIL Y5. NEGATIVE=restore relaunches with no relay
 # credential, which must FAIL Z6. NEGATIVE=hostdefaults keys the per-host
 # defaults row (section H, T3669) on a port nobody dials, which must FAIL H2
-# (and H5, H6: the split and the tab read the same row).
+# (and H5, H6: the split and the tab read the same row). NEGATIVE=signout never
+# presses Sign Out, which must FAIL O4.
 #
 # Output: one PASS/FAIL line per check, then 'CLI REMOTE WINDOW: ALL PASS' or
 # 'CLI REMOTE WINDOW: <n> FAILURE(S)'. Exit 0 only on ALL PASS.
@@ -483,5 +487,141 @@ hl_wait_for 10 sh -c "! kill -0 $zpid 2>/dev/null"
 z_closed=$?
 [ $z_closed = 0 ] && [ "$(rec_q n zr)" = 0 ]
 hl_check "Z11 +close of the restored zr ends its session and drops its entry" $? "closed=$z_closed n=$(rec_q n zr) out=$out"
+
+# --- O: signing out closes the relay windows, signing in brings them back (T3817) ----
+# win32 T713/T3389's contract: a sign-out that signs out closes every window riding
+# a relay link - never a direct --host one - with its far sessions DETACHED (still
+# running) and its record entry kept, never offered for undo; the next sign-in
+# replays the record and re-ATTACHes the same shells. The account is a real
+# brokered sign-in from the chooser (chooser-account.sh's recipe) against a fake
+# account server whose session token is the relay's dev bearer, so the replay's
+# dials reach the real relay of section Y with the account's own credential.
+# NEGATIVE=signout presses nothing at the sign-out step, so O4 MUST fail.
+acct_dir="$HL_RUNTIME/acct-o"; mkdir -p "$acct_dir"; : > "$acct_dir/requests"
+cat > "$acct_dir/acct.py" <<'PY'
+import http.server, json, os, sys, time
+d, tok = sys.argv[1], sys.argv[2]
+def note(h, method):
+    with open(os.path.join(d, "requests"), "a") as f:
+        f.write("%s %s %s\n" % (method, h.path, h.headers.get("Authorization", "")))
+def reply(h, code, obj):
+    body = json.dumps(obj).encode()
+    h.send_response(code)
+    h.send_header("Content-Type", "application/json")
+    h.send_header("Content-Length", str(len(body)))
+    h.end_headers()
+    h.wfile.write(body)
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def do_GET(self):
+        note(self, "GET")
+        reply(self, 200, {"devices": []})
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        if n: self.rfile.read(n)
+        note(self, "POST")
+        if self.path.startswith("/oauth/exchange"):
+            return reply(self, 200, {"session_token": tok, "expiry": int(time.time()) + 3600, "email": "me@example.com"})
+        if self.path.startswith("/oauth/signout"):
+            return reply(self, 200, {})
+        reply(self, 404, {"error": "not here"})
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+open(os.path.join(d, "port"), "w").write(str(s.server_address[1]))
+s.serve_forever()
+PY
+hl_launch ACCT python3 -I "$acct_dir/acct.py" "$acct_dir" "$DEV_TOKEN"
+hl_wait_for 10 test -s "$acct_dir/port"
+aport=$(cat "$acct_dir/port")
+hl_check "O0 the fake account server is up on loopback" $? "port=$aport"
+
+kill -TERM "$APP2" 2>/dev/null
+hl_wait_for 15 sh -c "! kill -0 $APP2 2>/dev/null"
+rm -f "$sock"
+astore="$acct_dir/account.dat"
+hl_launch APP3 env GHOSTTY_RELAY_TOKEN= GHOSTTY_ACCOUNT_STORE="$astore" GHOSTTY_RELAY_BASE="http://127.0.0.1:$aport" \
+    GHOSTTY_GOOGLE_CLIENT_ID=cli-remote-window-test.apps.googleusercontent.com \
+    GHOSTTY_OAUTH_AUTH_ENDPOINT="http://127.0.0.1:$aport/authorize" GHOZTTY_ENROLL_NO_OPEN=1 \
+    "$app" --gtk-single-instance=false --session-persistence=false -e /bin/sh -c 'PS1="hl$ " exec /bin/sh -i'
+hl_wait_for 30 test -S "$sock"
+hl_check "O1 a fresh app, signed out with no relay credential, serves its socket" $? "$(tail -20 "$APP3_LOG" 2>/dev/null | tr '\n' ' ')"
+
+mc() { hl_ipc machine-chooser "$@" 2>&1; }
+mcq() { mc | python3 -I -c '
+import json, sys
+try: d = json.load(sys.stdin).get("data", {})
+except Exception: d = {}
+try: v = eval(sys.argv[1])
+except Exception: v = ""
+print("" if v is None else (str(v).lower() if isinstance(v, bool) else v))' "$1"; }
+not_busy() { [ "$(mcq 'd.get("account_busy")')" = none ]; }
+url_count() { local n; n=$(grep -c 'open this URL to sign in:' "$APP3_LOG" 2>/dev/null); echo "${n:-0}"; }
+urls_over() { [ "$(url_count)" -gt "$1" ]; }
+play_browser() {
+    local url
+    url=$(grep -o 'open this URL to sign in: [^ ]*' "$APP3_LOG" | tail -1 | sed 's/^open this URL to sign in: //')
+    [ -n "$url" ] || return 1
+    python3 -I - "$url" <<'PY'
+import sys, urllib.parse, urllib.request
+u = urllib.parse.urlparse(sys.argv[1])
+qs = urllib.parse.parse_qs(u.query)
+urllib.request.urlopen(qs["redirect_uri"][0] + "?" + urllib.parse.urlencode({"code": "code-o", "state": qs["state"][0]}), timeout=10).read()
+PY
+}
+# sign_in: press the account row and play the browser; 0 once the row reads signed in.
+sign_in() {
+    local before; before=$(url_count)
+    mc --op=account > /dev/null
+    hl_wait_for 15 urls_over "$before" || return 1
+    play_browser || return 1
+    hl_wait_for 20 not_busy || return 1
+    [ "$(mcq 'd["account"]')" = "Signed in as me@example.com" ]
+}
+mc --op=open > /dev/null
+sign_in
+hl_check "O2 the chooser's Sign In lands: signed in as the account" $? "account=$(mcq 'd["account"]') reqs=$(tr '\n' '|' < "$acct_dir/requests")"
+
+out=$(cli +new-remote-window --relay="$base" --device="$dev_id" --name=so --title=SO 2>&1); rc=$?
+hl_wait_for 15 pane_pid so > /dev/null
+opid=$(pane_pid so)
+out2=$(cli +new-remote-window --host=127.0.0.1 --port="$port" --name=otcp 2>&1); rc2=$?
+hl_wait_for 15 pane_pid otcp > /dev/null
+tpid=$(pane_pid otcp)
+so_sid() { [ -n "$(rec_q sid so)" ]; }
+hl_wait_for 15 so_sid
+osid=$(rec_q sid so)
+[ $rc = 0 ] && [ -n "$opid" ] && is_ancestor "$RLAGENT" "$opid" && [ $rc2 = 0 ] && [ -n "$tpid" ] && [ -n "$osid" ]
+hl_check "O3 on the account's credential: relay window so (recorded) and direct --host window otcp open" $? "rc=$rc out=$out pane=$opid sid=$osid rc2=$rc2 out2=$out2 tcp=$tpid"
+
+if [ "${NEGATIVE:-0}" = signout ]; then
+    echo "  NEGATIVE CONTROL: nothing presses Sign Out - this run MUST fail"
+else
+    mc --op=account > /dev/null
+    hl_wait_for 20 not_busy
+fi
+so_gone() { ! has_window so; }
+hl_wait_for 15 so_gone
+r=$?
+[ $r = 0 ] && [ "$(mcq 'd["account_button"]')" = "Sign in with Google…" ] && grep -q '^POST /oauth/signout' "$acct_dir/requests"
+hl_check "O4 Sign Out signs out and closes the relay window so" $? "gone=$r button=$(mcq 'd["account_button"]') reqs=$(tr '\n' '|' < "$acct_dir/requests")"
+sleep 1
+alive "$opid" && [ "$(rec_q n so)" = 1 ] && [ "$(rec_q sid so)" = "$osid" ]
+hl_check "O5 so's far shell keeps running and its record entry stays (same session)" $? "pane=$opid alive=$(alive "$opid" && echo y) n=$(rec_q n so) sid=$(rec_q sid so)"
+has_window otcp && [ "$(pane_pid otcp)" = "$tpid" ]
+hl_check "O6 the direct --host window otcp is untouched" $? "otcp=$(has_window otcp && echo y) pane=$(pane_pid otcp)"
+! grep -q 'parked closed window for undo' "$APP3_LOG" && grep -q 'relay sign-out: closed 1 account window' "$APP3_LOG"
+hl_check "O7 the sign-out's close is not offered for undo" $? "$(grep -m3 'parked closed window\|relay sign-out' "$APP3_LOG" | tr '\n' ' ')"
+
+sign_in
+r=$?
+hl_wait_for 30 has_window so
+r2=$?
+hl_wait_for 15 pane_pid so > /dev/null
+[ $r = 0 ] && [ $r2 = 0 ] && [ "$(pane_pid so)" = "$opid" ] && [ "$(win state so)" = connected ]
+hl_check "O8 the next Sign In brings so back on the SAME far shell, link connected" $? "signin=$r back=$r2 pane=$(pane_pid so) want=$opid state=$(win state so) $(grep -m5 'relay_windows\|relay window' "$APP3_LOG" | tr '\n' ' ')"
+cli +send-keys --target=so 'echo after-signin-$((5*9))' Enter > /dev/null 2>&1
+hl_wait_for 10 reads so 'after-signin-45'
+hl_check "O9 keys reach the re-attached shell" $? "$(cli +read --name=so 2>&1 | tail -3 | tr '\n' ' ')"
+[ "$(rec_q n so)" = 1 ] && [ "$(win count x)" = 2 ]
+hl_check "O10 one record entry for so, and exactly two remote windows (so, otcp) - nothing doubled" $? "n=$(rec_q n so) remote=$(win count x)"
 
 hl_finish "$L"

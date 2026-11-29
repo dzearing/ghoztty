@@ -799,6 +799,11 @@ fn onAccountDone(ud: ?*anyopaque) callconv(.c) c_int {
         if (job.kind == .sign_out and job.machine == .not_revoked)
             offerForcedSignOut(@ptrCast(self.parent));
     }
+    // T3817 (win32 T713): a sign-out that signed out closes the account's
+    // relay windows, their far sessions detached and their record kept, so
+    // the next sign-in's replay below brings them back.
+    if (job.ok and job.kind == .sign_out)
+        _ = RelayWindows.suspendForSignOut(Application.default());
     // The record keeps every relay window a signed-out launch could not
     // bring back; the sign-in is when they can (win32 T3389's replay).
     if (job.ok and job.kind == .sign_in) {
