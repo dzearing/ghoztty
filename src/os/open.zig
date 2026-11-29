@@ -6,6 +6,9 @@ const build_config = @import("../build_config.zig");
 // in src/, and apprt.zig from here would put the whole app in every test
 // binary, the session agent's included (T1331).
 const OpenUrlKind = @import("../apprt/open_url_kind.zig").Kind;
+// What the Linux AppImage's AppRun changed (T3658). A pure leaf with no GTK
+// imports, so every lane compiles it.
+const appimage_env = @import("../apprt/gtk/appimage_env.zig");
 
 const log = std.log.scoped(.@"os-open");
 
@@ -52,16 +55,11 @@ pub fn open(
     exe.stdout_behavior = .Pipe;
     exe.stderr_behavior = .Pipe;
 
-    // In the snap on Linux the launcher exports LD_LIBRARY_PATH pointing at
-    // the snap's bundled libraries. Leaking this into child process can
-    // can be problematic, so let's drop it from the env
-    var snap_env: std.process.EnvMap = if (comptime build_config.snap) blk: {
-        var env = try std.process.getEnvMap(alloc);
-        env.remove("LD_LIBRARY_PATH");
-        break :blk env;
-    } else undefined;
-    defer if (comptime build_config.snap) snap_env.deinit();
-    if (comptime build_config.snap) exe.env_map = &snap_env;
+    // The opener (and the browser it starts) must not run with the
+    // libraries a snap or our AppImage bundled for THIS process.
+    var opener_env = try openerEnv(alloc);
+    defer if (opener_env) |*env| env.deinit();
+    if (opener_env) |*env| exe.env_map = env;
 
     // Spawn the process on our same thread so we can detect failure
     // quickly.
@@ -73,6 +71,42 @@ pub fn open(
     // spawn a thread to handle this so that we never block.
     const thread = try std.Thread.spawn(.{}, openThread, .{ alloc, exe });
     thread.detach();
+}
+
+/// The environment `xdg-open` runs in, or null for this process's own.
+fn openerEnv(alloc: Allocator) !?std.process.EnvMap {
+    switch (builtin.os.tag) {
+        .linux, .freebsd => {},
+        else => return null,
+    }
+    var env = try std.process.getEnvMap(alloc);
+    errdefer env.deinit();
+    if (try scrubOpenerEnv(alloc, &env, build_config.snap)) return env;
+    env.deinit();
+    return null;
+}
+
+/// Drop what this process's launcher bundled from `env`, a copy of this
+/// process's environment, before it reaches the opener. True when the opener
+/// needs `env` rather than this process's own environment.
+///
+/// - In the snap the launcher exports LD_LIBRARY_PATH pointing at the snap's
+///   bundled libraries, so it goes.
+/// - Our AppImage's AppRun points LD_LIBRARY_PATH, GIO, GStreamer and
+///   gdk-pixbuf at its mount (T3658); a host browser started with them loads
+///   the AppImage's libraries, and every path dies with the mount. They are
+///   given back exactly as a pane's shell gets them (T3797).
+fn scrubOpenerEnv(alloc: Allocator, env: *std.process.EnvMap, snap: bool) !bool {
+    var changed = false;
+    if (snap) {
+        env.remove("LD_LIBRARY_PATH");
+        changed = true;
+    }
+    if (appimage_env.fromAppRun(env)) {
+        try appimage_env.restore(alloc, env);
+        changed = true;
+    }
+    return changed;
 }
 
 fn openThread(alloc: Allocator, exe_: std.process.Child) !void {
@@ -97,4 +131,50 @@ fn openThread(alloc: Allocator, exe_: std.process.Child) !void {
     // If we have any stderr output we log it. This makes it easier for
     // users to debug why some open commands may not work as expected.
     if (stderr.items.len > 0) log.warn("wait stderr={s}", .{stderr.items});
+}
+
+test "open: the opener gets AppRun's changes undone (T3797)" {
+    const testing = std.testing;
+    var env = std.process.EnvMap.init(testing.allocator);
+    defer env.deinit();
+    try env.put("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/lib");
+    try env.put("GIO_MODULE_DIR", "/tmp/.mount_x/usr/lib/gio/modules");
+    try env.put("XDG_DATA_DIRS", "/tmp/.mount_x/usr/share:/orig/share");
+    try env.put("GHOZTTY_APPIMAGE_ORIG_XDG_DATA_DIRS", "/orig/share");
+    try env.put("GHOZTTY_APPIMAGE_UNSET", "LD_LIBRARY_PATH:GIO_MODULE_DIR");
+    try env.put("APPIMAGE", "/home/u/Ghoztty.AppImage");
+    try env.put("PATH", "/usr/bin");
+
+    try testing.expect(try scrubOpenerEnv(testing.allocator, &env, false));
+    try testing.expect(env.get("LD_LIBRARY_PATH") == null);
+    try testing.expect(env.get("GIO_MODULE_DIR") == null);
+    try testing.expect(env.get("APPIMAGE") == null);
+    try testing.expect(env.get("GHOZTTY_APPIMAGE_UNSET") == null);
+    try testing.expect(env.get("GHOZTTY_APPIMAGE_ORIG_XDG_DATA_DIRS") == null);
+    try testing.expectEqualStrings("/orig/share", env.get("XDG_DATA_DIRS").?);
+    try testing.expectEqualStrings("/usr/bin", env.get("PATH").?);
+}
+
+test "open: outside a snap or our AppImage the opener keeps this environment" {
+    const testing = std.testing;
+    var env = std.process.EnvMap.init(testing.allocator);
+    defer env.deinit();
+    try env.put("LD_LIBRARY_PATH", "/opt/mine");
+    try env.put("APPIMAGE", "/hand/set");
+
+    try testing.expect(!try scrubOpenerEnv(testing.allocator, &env, false));
+    try testing.expectEqualStrings("/opt/mine", env.get("LD_LIBRARY_PATH").?);
+    try testing.expectEqualStrings("/hand/set", env.get("APPIMAGE").?);
+}
+
+test "open: in the snap LD_LIBRARY_PATH goes" {
+    const testing = std.testing;
+    var env = std.process.EnvMap.init(testing.allocator);
+    defer env.deinit();
+    try env.put("LD_LIBRARY_PATH", "/snap/ghostty/current/lib");
+    try env.put("HOME", "/home/u");
+
+    try testing.expect(try scrubOpenerEnv(testing.allocator, &env, true));
+    try testing.expect(env.get("LD_LIBRARY_PATH") == null);
+    try testing.expectEqualStrings("/home/u", env.get("HOME").?);
 }

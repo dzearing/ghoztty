@@ -16,6 +16,8 @@
 #   E  a pane's shell gets the environment the launch had: none of AppRun's
 #      bundled-library variables or the AppImage runtime's, and a variable
 #      AppRun overrode comes back with its original value.
+#   O  a web link clicked in a viewer reaches xdg-open (a fake one) with that
+#      same restored environment, never AppRun's library paths (T3797).
 #   L  the /tmp link AppRun manages is used only when it is this user's
 #      symlink: a directory, or a symlink someone else owns, stops the launch;
 #      a CLI verb never repoints it.
@@ -168,6 +170,9 @@ view() {
     printf -v "${var}_MAP" '%s' "$maps"
     printf -v "${var}_APPENV" '%s' "$(tr '\0' '\n' < "/proc/$app_pid/environ" 2>/dev/null | grep -E '^(LD_LIBRARY_PATH|GIO_MODULE_DIR|GHOZTTY_APPIMAGE_UNSET|GST_PLUGIN_SYSTEM_PATH_1_0)=' | sort | tr '\n' ' ')"
     local pid=${!var}
+    # VIEW_UNTIL=<file>: something the probe set going (a link click handled
+    # after the dump is written) still has to land before the app goes.
+    [ -n "${VIEW_UNTIL:-}" ] && hl_wait_for 20 test -s "$VIEW_UNTIL"
     kill -TERM "$pid" 2>/dev/null
     [ -n "$app_pid" ] && kill -TERM "$app_pid" 2>/dev/null
     wait "$pid" 2>/dev/null
@@ -205,6 +210,25 @@ leaked=$(grep -E '^(APPDIR|APPIMAGE|ARGV0|OWD|LD_LIBRARY_PATH|GIO_MODULE_DIR|GST
 hl_check "E1 the pane's shell inherits none of AppRun's or the AppImage runtime's variables" $? "env=$( [ -s "$pe" ] && echo present || echo MISSING) leaked: $(echo "$leaked" | tr '\n' ' ')"
 grep -qx 'GST_PLUGIN_SYSTEM_PATH_1_0=/orig/gst' "$pe" && grep -q '^XDG_DATA_DIRS=/orig/share:/usr/share' "$pe"
 hl_check "E2 a variable AppRun overrode comes back to the shell with its original value" $? "$(grep -E '^(GST_PLUGIN_SYSTEM_PATH_1_0|XDG_DATA_DIRS)=' "$pe" 2>&1 | tr '\n' ' ')"
+
+# --- O: what a link's opener is handed (T3797) ---------------------------------
+# A web link clicked in a viewer really leaves the app (GHOZTTY_TEST_LINKS_LEAVE),
+# into a fake xdg-open first on PATH that records its environment and goes no
+# further - nothing reaches the desktop's browser.
+fake="$HL_RUNTIME/fakebin"; oenv="$HL_RUNTIME/opener-env"
+mkdir -p "$fake"
+printf '#!/bin/sh\n{ env; echo "OPENED=$1"; } > "%s.tmp" && mv "%s.tmp" "%s"\n' "$oenv" "$oenv" "$oenv" > "$fake/xdg-open"
+chmod +x "$fake/xdg-open"
+printf '# Links\n\n[out](https://example.test/t3797)\n' > "$fx/links.md"
+VIEW_UNTIL="$oenv" view LNK "$fx/links.md" "(function(){var a=document.querySelector('a[href=\"https://example.test/t3797\"]');if(!a)return 'NOLINK';a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return 'clicked'})()" \
+    PATH="$fake:$PATH" GHOZTTY_TEST_LINKS_LEAVE=1 XDG_DATA_DIRS=/orig/share:/usr/share
+[ "$LNK_OUT" = "OK clicked" ] && grep -qx 'OPENED=https://example.test/t3797' "$oenv"
+hl_check "O1 a web link clicked in a viewer under the AppImage goes to xdg-open" $? "probe: $LNK_OUT opener: $(grep '^OPENED=' "$oenv" 2>/dev/null || echo NEVER-RAN) log: $(grep -iE 'browser|xdg-open|refused|link|os-open' "$LNK_LOG" 2>/dev/null | head -5 | tr '\n' ' ')"
+echo "$LNK_APPENV" | grep -q 'LD_LIBRARY_PATH=/tmp/.mount_'
+hl_check "O2 control: that app ran with AppRun's LD_LIBRARY_PATH" $? "app env: $LNK_APPENV"
+leaked=$(grep -E '^(APPDIR|APPIMAGE|ARGV0|OWD|LD_LIBRARY_PATH|GIO_MODULE_DIR|GST_PLUGIN_SYSTEM_PATH_1_0|GST_PLUGIN_SCANNER_1_0|GST_REGISTRY_1_0|GDK_PIXBUF_MODULE_FILE|GHOZTTY_APPIMAGE_[A-Z_0-9]*)=' "$oenv" 2>/dev/null)
+[ -s "$oenv" ] && [ -z "$leaked" ] && grep -q '^XDG_DATA_DIRS=/orig/share:/usr/share' "$oenv"
+hl_check "O3 the opener gets none of AppRun's variables, and XDG_DATA_DIRS as the launch had it" $? "leaked: $(echo "$leaked" | tr '\n' ' ') $(grep '^XDG_DATA_DIRS=' "$oenv" 2>/dev/null)"
 
 # --- L: the /tmp link ------------------------------------------------------------
 

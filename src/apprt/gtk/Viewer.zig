@@ -80,6 +80,8 @@ const std = @import("std");
 const Allocator = std.mem.Allocator;
 const build_config = @import("../../build_config.zig");
 const internal_os = @import("../../os/main.zig");
+const appimage_env = @import("appimage_env.zig");
+const OpenUrlKind = @import("../open_url_kind.zig").Kind;
 
 const wk = @import("webkit.zig");
 const scheme = @import("viewer_scheme.zig");
@@ -974,6 +976,7 @@ pub fn revealPathFrom(from: *wk.GtkWidget, path: []const u8) void {
         },
         .folder => {
             log.info("viewer: reveal folder={s} (the file is gone)", .{target.path});
+            if (launchThroughOpener(target.path, .unknown)) return wk.g_object_unref(launcher);
             wk.gtk_file_launcher_launch(launcher, parent, null, &onRevealFolderDone, null);
         },
     }
@@ -1388,6 +1391,7 @@ pub fn openExternalFrom(alloc: std.mem.Allocator, from: *wk.GtkWidget, uri: []co
     const z = alloc.dupeZ(u8, uri) catch return;
     defer alloc.free(z);
     log.info("viewer: open in browser {s}", .{uri});
+    if (launchThroughOpener(uri, .html)) return;
     const launcher = wk.gtk_uri_launcher_new(z.ptr);
     wk.gtk_uri_launcher_launch(launcher, wk.gtk_widget_get_root(from), null, &onUriLaunched, null);
 }
@@ -1403,10 +1407,28 @@ pub fn openWithAppFrom(alloc: std.mem.Allocator, from: *wk.GtkWidget, path: []co
     const z = alloc.dupeZ(u8, path) catch return;
     defer alloc.free(z);
     log.info("viewer: open with default app {s}", .{path});
+    if (launchThroughOpener(path, .unknown)) return;
     const file = wk.g_file_new_for_path(z.ptr);
     defer wk.g_object_unref(file);
     const launcher = wk.gtk_file_launcher_new(file);
     wk.gtk_file_launcher_launch(launcher, wk.gtk_widget_get_root(from), null, &onRevealFolderDone, null);
+}
+
+/// Under our AppImage (T3797), hand `target` to `xdg-open` instead of a GTK
+/// launcher. GTK's URI and file launchers start the browser or app with this
+/// process's environment - AppRun's LD_LIBRARY_PATH, GIO and GStreamer paths
+/// into the mount - and take no launch context a caller could give a
+/// different one. `internal_os.open` gives the opener the environment the
+/// launch had, as a pane's shell gets it. False (use GTK's launcher) outside
+/// the AppImage, or when `xdg-open` cannot be started.
+pub fn launchThroughOpener(target: []const u8, kind: OpenUrlKind) bool {
+    if (std.posix.getenv(appimage_env.marker) == null) return false;
+    // c_allocator: open() reaps the opener on its own thread with it.
+    internal_os.open(std.heap.c_allocator, kind, target) catch |err| {
+        log.warn("viewer: xdg-open {s} failed err={}; using GTK's launcher", .{ target, err });
+        return false;
+    };
+    return true;
 }
 
 fn onUriLaunched(source: ?*wk.GObject, result: *wk.GAsyncResult, _: ?*anyopaque) callconv(.c) void {
@@ -1446,6 +1468,10 @@ pub fn linkSink(verb: []const u8, target: []const u8) bool {
 pub fn leavesApp(verb: []const u8, target: []const u8) bool {
     if (comptime !build_config.is_debug) return false;
     if (linkSink(verb, target)) return true;
+    // A test that has put a fake `xdg-open` first on PATH lets the link
+    // really leave, to see what the opener is handed (T3797). Only an
+    // AppImage launch is guaranteed to reach that opener.
+    if (std.posix.getenv("GHOZTTY_TEST_LINKS_LEAVE") != null) return false;
     if (std.posix.getenv("GHOZTTY_TEST_VIEWER_DUMP") != null) {
         log.err("viewer: a test run refused to hand {s} to the desktop ({s})", .{ target, verb });
         return true;

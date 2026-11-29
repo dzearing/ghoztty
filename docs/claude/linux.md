@@ -3952,12 +3952,21 @@ script itself.
   pane's shell (`surface.defaultTermioEnv`) and for the agent it spawns
   (`LocalAgent.spawnDetached`). The app keeps them for itself, because WebKit's
   network process reads `GIO_MODULE_DIR` each time it spawns.
+- **What a link's opener gets** (T3797): the same restore. `xdg-open` from the
+  shared opener (`src/os/open.zig`, `scrubOpenerEnv`) runs with it, and under
+  the AppImage (the marker set) the viewer's and banner's browser and
+  open-with-app links, a reveal whose file is gone, and Settings' folder open
+  go through that opener (`Viewer.launchThroughOpener`) instead of GTK's URI
+  and file launchers, which spawn with this process's environment and take
+  no launch context a caller could change. Revealing a file that exists stays
+  on GTK's FileManager1 D-Bus call. Debug seam: `GHOZTTY_TEST_LINKS_LEAVE=1`
+  lets a viewer link really leave under `GHOZTTY_TEST_VIEWER_DUMP` - only with
+  a fake `xdg-open` first on PATH, under the AppImage.
 - **The top-level entry** is the tarball's with `Exec=ghoztty ...`. It drops
   `TryExec` and `DBusActivatable`, since there is no D-Bus service file to
   activate. The icon and `.DirIcon` sit beside it.
 
-Not done yet (filed): URL opening still hands `AppRun`'s variables to the
-host's browser; the agent runs from the FUSE mount, which goes away when the
+Not done yet (filed): the agent runs from the FUSE mount, which goes away when the
 app exits; the link should be re-checked before each viewer; the GStreamer
 subset has never played media.
 
@@ -4047,7 +4056,9 @@ cannot start there, as a control), the FUSE-mounted debug AppImage renders
 markdown and a loopback website. The app maps the mount's libwebkitgtk, its
 web and network processes are the AppImage's, and bubblewrap is running. E:
 the app's own env has `AppRun`'s variables, the pane's shell has none of them,
-and an overridden one comes back with its original value. L: link
+and an overridden one comes back with its original value. O: a web link
+clicked in a viewer reaches a fake `xdg-open` with that same restored
+environment (T3797). L: link
 ownership refusals, and a CLI verb leaves the link alone. X:
 `APPIMAGE_EXTRACT_AND_RUN=1`. R: a release AppImage (ReleaseFast, release app
 id) opens a viewer pane asked for by `+split --view` run through the same

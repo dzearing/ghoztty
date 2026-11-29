@@ -646,6 +646,7 @@ fn shell(self: *ConfigFile, w: *SettingsWindow, comptime verb: enum { editor, op
             var zbuf: [std.fs.max_path_bytes + 1]u8 = undefined;
             const zp = std.fmt.bufPrintZ(&zbuf, "{s}", .{path}) catch return;
             std.fs.cwd().makePath(path) catch {};
+            if (Viewer.launchThroughOpener(path, .unknown)) return;
             const file = wk.g_file_new_for_path(zp.ptr);
             defer wk.g_object_unref(file);
             const launcher = wk.gtk_file_launcher_new(file);

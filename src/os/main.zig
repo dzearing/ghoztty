@@ -95,6 +95,7 @@ test {
     _ = listening_pid;
     _ = log_stamp;
     _ = log_rotate;
+    _ = openpkg;
     _ = path;
     _ = path_env;
     _ = process_cwd;

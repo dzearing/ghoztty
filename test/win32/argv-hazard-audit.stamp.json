@@ -1,8 +1,8 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-11-28T14:34:17-08:00",
-    "commit":  "ad6f43955d",
+    "generated":  "2026-11-28T16:36:42-08:00",
+    "commit":  "221640d516",
     "uncommitted":  [
 
                     ],
