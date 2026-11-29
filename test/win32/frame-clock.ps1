@@ -57,7 +57,9 @@
 #      on one frame-clock instance (Measure-Glides): hero slide, banner
 #      collapse, sidebar toggle, stack glide. G1: each one ran on the clock
 #      and reported. G2: each one's mean tick cost fits in a display period.
-#      Each row also prints its skipped-frame share.
+#      Each row also prints its skipped-frame share. G3 (T2725): the sidebar
+#      grid glide's tick fits the user's 120 Hz frame (8333us), whatever
+#      period the test desktop runs at.
 #   H. T2724 - a failed compositor wait is not the end of the compositor.
 #      The background test desktop is occluded, so the compositor refuses
 #      the wait (0xC01E0006) and the clock falls back to its timer. H1: the
@@ -475,6 +477,20 @@ try {
         ("G2: a $($g.Mode) $($g.What) tick fits in a frame: mean cost $($g.CostMeanUs)us " +
             "(max $($g.CostMaxUs)us) against a $($g.PeriodUs)us period; " +
             "$($g.Doubled)/$($g.Intervals) intervals skipped a frame ($(Pct (Share $g))%)")
+    }
+    # G3. T2725 - the sidebar glide fits the USER's frame, not only this
+    # desktop's: their panel is 120 Hz (8333us), and G2 judges against
+    # whatever period the test desktop measured, so on a 60 Hz desktop a
+    # 7.9 ms tick would pass it. On 2026-11-05 the sidebar grid tick was
+    # 7.9 ms mean; it has measured 3.2-4.2 ms mean in every run since
+    # 2026-11-21, so 8333 is a ceiling with room. (The stack glide's ~10.5 ms
+    # is over it and is T2820's, already red in G2.)
+    foreach ($k in 'sidebar/grid') {
+        $g = $by[$k]
+        if (-not $g -or $g.Runs -eq 0) { continue }
+        Assert ($g.CostMeanUs -lt 8333) `
+        ("G3: a $k tick fits a 120 Hz frame: mean cost $($g.CostMeanUs)us (max $($g.CostMaxUs)us) " +
+            "against 8333us")
     }
     $periods = @($glides | Where-Object Runs | ForEach-Object PeriodUs)
     if ($periods.Count) {
