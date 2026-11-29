@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-11-29T07:14:54-08:00",
-    "commit":  "4f3dbf75bf",
+    "generated":  "2026-11-29T07:48:44-08:00",
+    "commit":  "3816ed9529",
     "uncommitted":  [
-                        "scripts/toc-slide-onscreen.ps1"
+
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -41,7 +41,7 @@
                   "scripts/divergence-inventory.ps1":  "f299f907df872214375bd6f88b868bbbaf5db7125301d6481c6a39d44222ff61",
                   "scripts/divider-drag-onscreen.ps1":  "09c6b79655c929a091a1946a98b1c95875c0b4f19b5c1f9535cdc58d0b7eaba1",
                   "scripts/fetch-symbols.ps1":  "33ea1e1fcef7c475b9aa9757da23487b01ee54257ab03f1601e03bc242128a6e",
-                  "scripts/floor-lane.ps1":  "2df33a5db8600bcc25ede4e88ee42f3fffa8b399f4ccd6c6d7292b56a8c7c4b6",
+                  "scripts/floor-lane.ps1":  "06fdc06ea39633a42175f17d3d85839524cc668886db59fbeec7574e0229b7c1",
                   "scripts/focus-glow-onscreen.ps1":  "33dbdeabba1e5b9845e669ee7be50cfae9e0969b77b6fa873e2ba611b5776030",
                   "scripts/focus-pull-scan.ps1":  "ce1ebfa8aac19eed0eb7cc7578fb0a1df8b39974204777a9991ac2fea1eec8e8",
                   "scripts/fork-identity.ps1":  "229e1f428c4dcb47e51b54b4786c2850275e09b34126470db2f64c0efe546981",
@@ -88,7 +88,7 @@
                   "scripts/lib/LaneDesktop.ps1":  "eba72a217797149f3d24226023a839ec9beb8ebccfbc25a94f10bfd248594353",
                   "scripts/lib/LaneLeak.ps1":  "d89adfe019c541d2c285186e5f818760596be9d4f0385a4a6c12d81dbad1d987",
                   "scripts/lib/LaneSolo.ps1":  "3774871845d542b517f11f423a4ab8a4ce1fa4df14ed29c6b9b670381461bbf4",
-                  "scripts/lib/LaneVerdict.ps1":  "49c3756b40ba706c911a7367605cb33b5cc932d5e659e56cd16e48f3c084bd56",
+                  "scripts/lib/LaneVerdict.ps1":  "d09623b5aa11ebb87816acc2243ab80e46a8c7db6ca2fc5072ac73913a8de07d",
                   "scripts/lib/LoopLane.ps1":  "5354efc2dee6bfcdce4701e2451b0861f203c024a53e793bfcba5ab7bf2f6bb6",
                   "scripts/lib/LoopLedger.ps1":  "009cc831d7dd98144a973784e1c12aa4a8ba0138baafe24b258e70e5ddb46bb7",
                   "scripts/lib/LoopMark.ps1":  "c43ed69bcfaec131c5f59aa0f570f9ecdf7cecc7b21027686ae86ff68843d71e",
