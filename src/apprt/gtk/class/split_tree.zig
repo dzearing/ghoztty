@@ -2983,7 +2983,18 @@ pub const SplitTree = extern struct {
             }
             const waiting = for (p.entries) |e| {
                 const v = p.split.surfaceById(e.id) orelse continue;
-                if (!started(v)) break true;
+                if (started(v)) continue;
+                // A tab that is not on show never realizes its panes, so
+                // waiting would only run out the clock and stash a pane
+                // whose shell never ran (T3805). Start its terminal without
+                // a window instead (T3786), at the size of the tab on show;
+                // restoring it later gives it its real slot.
+                if (p.split.as(gtk.Widget).getMapped() == 0) {
+                    if (p.split.undrawnStartSize()) |size| {
+                        if (v.startHidden(size)) continue;
+                    }
+                }
+                break true;
             } else false;
             if (waiting and p.ticks < max_ticks) return 1;
             if (waiting) log.warn("session layout stash applied before every stashed pane started", .{});
@@ -2992,6 +3003,29 @@ pub const SplitTree = extern struct {
             return 0;
         }
     };
+
+    /// The device-pixel size to start a pane of this (unshown) tab at
+    /// (T3805): the pane area of its window's selected tab, the size the
+    /// pane would be laid out at if it were shown alone. Null until that
+    /// tab has been laid out, or when this tree is in no window.
+    fn undrawnStartSize(self: *Self) ?apprt.SurfaceSize {
+        const window = ext.getAncestor(Window, self.as(gtk.Widget)) orelse return null;
+        const tab = window.getSelectedTab() orelse return null;
+        const shown = tab.getSplitTree();
+        if (shown == self) return null;
+        const live = shown.as(gtk.Widget);
+        const w = live.getWidth();
+        const h = live.getHeight();
+        if (w <= 0 or h <= 0) return null;
+        const scale: f64 = scale: {
+            if (window.getActiveSurface()) |s| if (s.pixelScale()) |v| break :scale v;
+            break :scale @floatFromInt(@max(live.getScaleFactor(), 1));
+        };
+        return .{
+            .width = @intFromFloat(@round(@as(f64, @floatFromInt(w)) * scale)),
+            .height = @intFromFloat(@round(@as(f64, @floatFromInt(h)) * scale)),
+        };
+    }
 
     fn applyRecordedStash(self: *Self, entries: []const PendingStash.Entry) void {
         const tree = self.getTree() orelse return;

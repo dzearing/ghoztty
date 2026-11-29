@@ -4832,6 +4832,15 @@ pub const Surface = extern struct {
     /// (`displayRealized`). The shell, pty and grid are live from here on.
     /// False when it could not start (no surfaceless GL here); the pane then
     /// starts on first show, as before.
+    /// Start the terminal of a pane in a tab that is not on show (T3805): a
+    /// relaunch's stash re-stashes it before it was ever realized, so it
+    /// would otherwise never start until restored by hand. The same undrawn
+    /// start as a parked pane; false when it could not, and it then starts
+    /// on first show.
+    pub fn startHidden(self: *Self, size: apprt.SurfaceSize) bool {
+        return self.startUndrawn(size);
+    }
+
     fn startUndrawn(self: *Self, size: apprt.SurfaceSize) bool {
         const priv = self.private();
         if (priv.core_surface != null) return true;

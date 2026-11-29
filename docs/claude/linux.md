@@ -3309,10 +3309,17 @@ it used to carry (a `-Dtest-filter=firstLeaf` run matched no tests).
   re-attach its session. `SplitTree.adoptRecordedStash` waits (50 ms ticks,
   10 s cap) until every recorded pane has started, then applies the stash in
   one go and moves the caret off a pane that left the layout. A stashed pane
-  in a tab that is not on show at launch never realizes, so it times out
-  unstarted (T3805). Acceptance: RS1-RS5 of `session-restore.sh` (recorded;
-  stashed again and off the stage after a SIGKILL relaunch, on a fresh shell,
-  and after an agent restart).
+  in a tab that is not on show at launch never realizes, so the wait would
+  only run out its clock over a pane whose shell never ran (T3805): instead
+  `PendingStash.tick` starts it without a window (`Surface.startHidden`, the
+  T3786 undrawn start of a parked pane) at the size of the window's selected
+  tab, once that tab is laid out; restoring it later gives it its real slot.
+  Acceptance: RS1-RS5 of `session-restore.sh` (recorded; stashed again and
+  off the stage after a SIGKILL relaunch, on a fresh shell, and after an
+  agent restart), and `session-restore-hidden-stash.sh` (HS1-HS13: a stashed
+  pane in a second, unselected tab comes back stashed AND re-attached to its
+  pre-crash pid; `NEGATIVE=1` turns the undrawn start off and HS7/HS8/HS10
+  go red).
 - **Banners (T3560)** come back with their pane whether it re-attaches or
   opens a fresh shell (`session_layout_rules.bannerToRecord` /
   `bannerToRestore`, none-lane tested; win32's T422). The restored pane tells
@@ -3336,6 +3343,7 @@ Acceptance:
 
 ```powershell
 powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\session-restore.sh
+powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\session-restore-hidden-stash.sh
 ```
 
 Ends `SESSION RESTORE: ALL PASS`: after a SIGKILL the relaunch rebuilds every
