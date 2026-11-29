@@ -165,7 +165,7 @@ const Fixture = struct {
     root_buf: [std.fs.max_path_bytes]u8 = undefined,
 
     fn init(self: *Fixture) !void {
-        self.tmp = testing.tmpDir(.{});
+        self.tmp = testing.tmpDir(.{ .iterate = true }); // iterated by the repoint test (T3837: unopened for iteration it panics in lseek)
         try self.tmp.dir.makeDir("target");
         try self.tmp.dir.makeDir("other");
         self.root = try self.tmp.dir.realpath(".", &self.root_buf);
