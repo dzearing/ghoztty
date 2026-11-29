@@ -852,3 +852,12 @@ as the digest that showed them.
 - An update you accept installs when you quit ("Update when I'm done": nothing restarts under you; the update goes in when the last window closes)
 - A tab switch costs nothing when nothing changed (switching windows no longer redraws every pane or takes back memory an idle pane released)
 - A busy remote page cannot hold up your remote typing (new angle on typing staying first: a big page from another machine travels behind your keystrokes on the same link)
+
+## 2026-11-29
+
+- Paste a Windows path into a WSL pane and it arrives as a Linux path (C:\Users\you\repo pasted or dropped into bash lands as /mnt/c/Users/you/repo, quoted for that shell; Ctrl+Shift+V pastes it verbatim)
+- See which keys go to the program right now (holding Ctrl while a full-screen program runs shows which Ctrl shortcuts Ghoztty keeps and which the program gets)
+- Scroll the pane under the pointer (the wheel scrolls whichever pane it is over without moving focus off the pane you are typing in)
+- Shortcuts that fit your keyboard (on German or French layouts the shortcut guide shows your keyboard's own keys, and shortcuts built on [ or \ move to reachable keys)
+- Updates that download only what changed (a daily release replaces only changed files, so a 40 MB download becomes a few MB)
+- A full disk never costs you your session (on low disk the saved layout keeps its last good copy instead of a broken one, and a notice says why)

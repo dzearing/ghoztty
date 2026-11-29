@@ -283,7 +283,11 @@ Clear-Host
 [Console]::CursorVisible = $false
 Start-Sleep -Seconds 3600
 '@
-$cmd = "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File `"$shell`""
+# The command goes onto a native argv below (+split), where PowerShell 5.1
+# does not escape an embedded double quote, so it carries none: the path is
+# refused instead when it holds a space or a quote.
+if ($shell -match '[\s"]') { throw "hover-tint film: -OutDir must not contain a space or a quote ($shell)" }
+$cmd = "powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File $shell"
 
 try {
     foreach ($stall in $StallMs) {
@@ -318,6 +322,7 @@ try {
         Assert "$label.0 the ghost window came up" ($null -ne $top)
         if (-not $top) { continue }
         Start-Sleep -Milliseconds 1500
+        # argv-audit: $cmd is a fixed command with no double quote and no trailing backslash (its path is refused above if it holds a space or quote), so it survives a native argv
         & $Exe +split '--direction=right' "--name=ht$arm$stall" "--command=$cmd" 2>$null | Out-Null
         Assert "$label.1 the panes publish their overlay trees" (Wait-LogFrom $err 0 'pane overlay tree published' 15000)
         # The split and the sidebar's relayout glide out; the shells clear and
