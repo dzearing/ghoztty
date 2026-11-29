@@ -6923,6 +6923,19 @@ $GuardTable = @(
     # The comp-spike live oracle's box-state snapshot (T2733). A blind comp
     # score is a desktop state, not a code defect, until this line says which
     # state; its coverage math is the part that can silently lie.
+    # The probes' film directories (T3937): pruning is a delete, so the rule
+    # that decides what it may delete is the part that can silently lie.
+    [pscustomobject]@{
+        Name   = 'scratch-dir'
+        Script = 'test\win32\scratch-dir.ps1'
+        Stamp  = 'test\win32\scratch-dir.stamp.json'
+        Covers = @(
+            'scripts\lib\ScratchDir.ps1',
+            'scripts\comp-glide-hold-onscreen.ps1',
+            'scripts\comp-present-glide.ps1',
+            'test\win32\scratch-dir.ps1'
+        )
+    },
     [pscustomobject]@{
         Name   = 'comp-box-state'
         Script = 'test\win32\comp-box-state.ps1'

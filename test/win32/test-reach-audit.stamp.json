@@ -1,8 +1,8 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-11-29T05:03:30-08:00",
-    "commit":  "21e68e5e87",
+    "generated":  "2026-11-29T05:45:21-08:00",
+    "commit":  "706885fa07",
     "uncommitted":  [
 
                     ],

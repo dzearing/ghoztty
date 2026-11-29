@@ -256,7 +256,9 @@ if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit
 if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-spike -Dapp-runtime=win32 -Doptimize=Debug"; exit 2 }
 if ($NegativeControl) { $SlideMs = 0; "NEGATIVE CONTROL: the slide is 0 ms (an instant re-layout) - .5 MUST fail" }
 
-if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-glide-$PID" }
+# T3937: films go on the repo drive (up to ~1 GB a run), never %TEMP% on C:.
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+if (-not $OutDir) { $OutDir = Resolve-RepoScratchDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'comp-glide' }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_GLIDE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_DEBUG_GLIDE_STALL_MS', 'GHOZTTY_GLIDE_DECLARE', 'GHOZTTY_DEBUG_GLIDE_STALL_AT', 'GHOZTTY_FACE_COMP', 'GHOZTTY_DEBUG_GLIDE_LIVE_FACE', 'GHOZTTY_GLIDE_REGION_CUT', 'GHOZTTY_GLIDE_LANDING_TIMER', 'GHOZTTY_SIDEBAR_COLUMN_DECLARE', 'GHOZTTY_SIDEBAR_COLUMN_MS', 'GHOZTTY_STRIP_FACE_HOLD', 'GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM'

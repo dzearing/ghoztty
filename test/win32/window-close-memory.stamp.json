@@ -1,8 +1,8 @@
 {
     "guard":  "window-close-memory",
     "script":  "test/win32/window-close-memory.ps1",
-    "generated":  "2026-11-29T05:14:44-08:00",
-    "commit":  "21e68e5e87",
+    "generated":  "2026-11-29T05:29:41-08:00",
+    "commit":  "706885fa07",
     "uncommitted":  [
 
                     ],

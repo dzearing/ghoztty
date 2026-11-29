@@ -434,17 +434,26 @@ $env:TMP = $beforeTmp
 
 # The reporting half: a full %TEMP% drive is NAMED, and the summary says
 # whether it would actually stop a build.
-$low = Get-SystemTempState -RepoPath $repo -LowFreeGB 99999999
+$low = Get-SystemTempState -RepoPath $repo -LowFreeGB 99999999 -CriticalFreeGB 0
 Assert 'F10 an out-of-room %TEMP% drive reads as low' ([bool]$low.Low)
 Assert 'F11 and the summary names the drive rather than the compiler' `
     ($low.Summary -match 'system temp low: \w:.*free')
-$onRepoDrive = Get-SystemTempState -RepoPath $repo -TempPath $repo -LowFreeGB 99999999
+$onRepoDrive = Get-SystemTempState -RepoPath $repo -TempPath $repo -LowFreeGB 99999999 -CriticalFreeGB 0
 Assert 'F12 %TEMP% already on the repo drive is not "redirected"' (-not $onRepoDrive.Redirected)
 Assert 'F13 and that case says a build WILL fail, because nothing moves it elsewhere' `
     ($onRepoDrive.Summary -match "error: Unexpected")
 $healthy = Get-SystemTempState -RepoPath $repo -LowFreeGB 0
 Assert 'F14 a healthy box reads ok and still names where builds scratch' `
     ((-not $healthy.Low) -and ($healthy.Summary -match 'system temp ok'))
+# T3937: below the critical floor the redirect does not save the build (C: at
+# 0.2 GB failed every redirected zig build), so the summary must stop saying it
+# does - whichever drive the scratch is on.
+$critical = Get-SystemTempState -RepoPath $repo -LowFreeGB 99999999 -CriticalFreeGB 99999999
+Assert 'F14b a nearly full system drive reads critical' ([bool]$critical.Critical)
+Assert 'F14c and the summary no longer claims the redirect saves the build' `
+    (($critical.Summary -match 'SYSTEM DRIVE FULL') -and ($critical.Summary -notmatch 'does not stop a build'))
+$notCritical = Get-SystemTempState -RepoPath $repo -LowFreeGB 99999999 -CriticalFreeGB 0
+Assert 'F14d negative control: above the floor it is not critical' (-not $notCritical.Critical)
 
 # And the wiring: the sweeper the claim runs asks the question, and the build
 # paths take the answer.

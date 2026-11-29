@@ -89,7 +89,9 @@ function Assert($name, $cond) {
 if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit 2 }
 if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-spike -Doptimize=Debug"; exit 2 }
 
-if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-glide-$PID" }
+# T3937: films go on the repo drive, never %TEMP% on C:.
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+if (-not $OutDir) { $OutDir = Resolve-RepoScratchDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'comp-present-glide' }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION'

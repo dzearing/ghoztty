@@ -205,7 +205,8 @@ function Get-SystemTempState {
         version, where a claim prints 1 TB free about D: and the very next lane
         dies on C: with a message about neither.
 
-        Returns Path, Drive, FreeGB, BuildTemp, Redirected, Low, Summary.
+        Returns Path, Drive, FreeGB, BuildTemp, Redirected, Low, Critical,
+        Summary.
     #>
     param(
         [Parameter(Mandatory = $true)][string]$RepoPath,
@@ -213,6 +214,13 @@ function Get-SystemTempState {
         # floor `floor-lane.ps1` refuses a lane below, so the two numbers cannot
         # tell different stories about the same box.
         [double]$LowFreeGB = 10,
+        # At or below this, the redirect is NOT enough (T3937): on 2026-11-29
+        # C: at 0.2 GB failed every zig build with 'error: Unexpected' while
+        # TMP/TEMP and the zig cache all pointed at D:. Something in the
+        # toolchain or the OS (the page file grows on C:) still needs room on
+        # the system drive, so the summary must not say "does not stop a
+        # build" down here. The same build was green again at 5.6 GB.
+        [double]$CriticalFreeGB = 2,
         [string]$TempPath,
         [string]$BuildTemp
     )
@@ -230,10 +238,13 @@ function Get-SystemTempState {
 
     $redirected = ($drive -ne '') -and ($buildDrive -ne '') -and ($drive -ne $buildDrive)
     $low = ($null -ne $free) -and ($free -le $LowFreeGB)
+    $critical = ($null -ne $free) -and ($free -le $CriticalFreeGB)
 
     $freeText = if ($null -eq $free) { 'unknown' } else { "$free GB" }
     $summary =
-        if ($low -and $redirected) {
+        if ($critical) {
+            "SYSTEM DRIVE FULL: $drive has $freeText free - zig builds fail with a bare 'error: Unexpected' even with their scratch on another drive (T3937); nothing built on this box is evidence until room is freed on $drive"
+        } elseif ($low -and $redirected) {
             "system temp low: $drive has $freeText free - builds scratch in $buildTempDir instead, so this does not stop a build"
         } elseif ($low) {
             "system temp low: $drive has $freeText free and builds scratch there - a zig build will fail with a bare 'error: Unexpected'"
@@ -248,6 +259,7 @@ function Get-SystemTempState {
         BuildTemp  = $buildTempDir
         Redirected = $redirected
         Low        = $low
+        Critical   = $critical
         Summary    = $summary
     }
 }
