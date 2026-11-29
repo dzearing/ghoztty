@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-11-29T08:17:54-08:00",
-    "commit":  "106cddb24f",
+    "generated":  "2026-11-29T08:18:18-08:00",
+    "commit":  "51174ba575",
     "uncommitted":  [
 
                     ],
@@ -1576,7 +1576,7 @@
                   "test/win32/new-window-maximized.ps1":  "ae6d8e38ff402b3a80d94c6970c51618e6670dd1add82b9790bf47656c7ecae7",
                   "test/win32/notification-click-focus.ps1":  "3aa1620e8914dac09fe3134fe439f714bab40641d9f66707f4affbed9d1661af",
                   "test/win32/notification-click-real.ps1":  "b33fa702fc8e68c5e1a266258fc56e5a0b97a25dbe529d2f0720b3b119394655",
-                  "test/win32/one-installer.ps1":  "cb85b21ad38ddc28851f0881acb6513c023c82f0ffa73f3fe3ecaa93acbf5068",
+                  "test/win32/one-installer.ps1":  "e8f2855cab4c267362f75fe7d78b810375ebc6fd253a31ab70c43579b3cea76e",
                   "test/win32/opacity-reload.ps1":  "b79367eddf623fd7c5907d0eafccc471acae34b4d0bd1eede04277cdb400eeef",
                   "test/win32/orphan-endpoint.ps1":  "e9a11e77194463cb49f7a34ee7fdcc52f81c26f37728aa23003be8565c8a760b",
                   "test/win32/orphan-notify.ps1":  "a8c7962850f4bdf5c8c5f8c09b20930b57e88264dedfa13a3bd47e69aaf2bf55",
@@ -1664,7 +1664,7 @@
                   "test/win32/rearrange-undo.ps1":  "359bdc46a1a8c8c4f103b2052df020d8ba4edac5f5ca5db1ace0878ff4be341b",
                   "test/win32/rearrange-viewer.ps1":  "ee522f1930125af3207f34809aaf274f7d85e981e312a7cf575e1580d4c6a9ff",
                   "test/win32/rearrange-window-drop.ps1":  "722e98f630f17003e80b241a69b007f7a7c2eea559fccfce8c9c695ed6b5435e",
-                  "test/win32/registration-sites.ps1":  "fc3d44c177c819f57a22fa300bd57eb68d88c88288e7d7c893a7bdba622ac660",
+                  "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3",
                   "test/win32/relaunch-attach.ps1":  "e6f23303055b2df7a122944d41b28dbeff0dea002914521574dd85be05264c5d",
                   "test/win32/relaunch-guard.ps1":  "36646dcf48c6956acfe72cf6fd61f22d097789692135fcf10845f81cb0b52299",
                   "test/win32/relay-account.ps1":  "aeda41ced1deeedcf6a9a0c1cbd0d9caafff4b1c341a6bb521eaedd6ca5bbdbf",
@@ -1841,7 +1841,7 @@
                   "test/win32/viewer-worktree.ps1":  "ff312a507bf64b11b5bca28f265698b222a944b1685f5ddb94322bcc01c5880a",
                   "test/win32/viewer-worktree-port.ps1":  "b991f340cf0f1f4a34fa3edab4305aad56e131ad7115a9e01417343306fe31e2",
                   "test/win32/vt-escape-scan.ps1":  "52f5f59c717c2d090c6d78f7594839a28011843fe58c08df59e4b1bf8fcff4ea",
-                  "test/win32/website-windows-download.ps1":  "22b7cb4289c8eaa80dc45e1cceb77f21b04cd3e4d7bcb7a4d5c006084908a60b",
+                  "test/win32/website-windows-download.ps1":  "0d15df95f081c078a825ad6353997bff86604c314f10a0af55daf476127f3cae",
                   "test/win32/webview-browser-exit.ps1":  "fc5366b411e3c79e5be9d1a529b45e0b66c1047558d1680fb5ee2e5f4e9e9a2d",
                   "test/win32/whats-new.ps1":  "2dd7e75d9014532aa4be67f64269147a6245630877a8b1ff3b4e54660a7609d2",
                   "test/win32/whea-report.ps1":  "e4cbc0522661b29c95d827023f4f40b0168935dd852021435e2a930c4c00ad90",

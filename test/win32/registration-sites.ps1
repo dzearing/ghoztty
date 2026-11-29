@@ -339,22 +339,52 @@ if ($NoLaunch) {
     # Without the gate seam a debug build registers its own lineage class; that
     # is the observation proving the snapshot can see a registration at all.
     $controlKey = 'HKCU:\Software\Classes\ghoztty-debug\shell\open\command'
+
+    # T2811: the ghoztty-debug class is SHARED by every debug build on the box -
+    # the other loop lane's app, an acceptance worker's mirror - and any of them
+    # may (re)write it between this script's delete and its read. So the key's
+    # mere presence proves nothing about THIS build. What attributes it is the
+    # open command naming this exact exe, quoted: a bare repo-prefix match is
+    # also wrong, because "D:\git\ghoztty" is a prefix of lane b's
+    # "D:\git\ghoztty-b". Returns the command text, or '' when the key is absent
+    # or names some other build.
+    $quotedExe = '"' + $exe + '"'
+    function Get-OwnRegistration {
+        if (-not (Test-Path $controlKey)) { return '' }
+        $cmd = [string](Get-ItemProperty $controlKey -ErrorAction SilentlyContinue).'(default)'
+        if (Test-CommandNamesThisBuild $cmd) { return $cmd }
+        return ''
+    }
+    function Test-CommandNamesThisBuild([string]$cmd) {
+        return ($null -ne $cmd) -and $cmd.StartsWith($quotedExe, [System.StringComparison]::OrdinalIgnoreCase)
+    }
+
     Remove-Item 'HKCU:\Software\Classes\ghoztty-debug' -Recurse -Force -ErrorAction SilentlyContinue
     $ranControl = Launch 'default' 'control'
     Assert 'D1 the control launch ran' $ranControl
     Assert 'D2 CONTROL: without the gate, the debug lineage class IS written' `
         (Test-Path $controlKey) `
         '(the probe cannot see registrations at all - every other D assertion would be vacuous)'
-    $controlCmd = if (Test-Path $controlKey) { (Get-ItemProperty $controlKey).'(default)' } else { '' }
-    Assert 'D3 CONTROL: and it names this repo build' ($controlCmd -like "*$($Repo)*")
+    $controlCmd = Get-OwnRegistration
+    Assert 'D3 CONTROL: and it names this exact build' ($controlCmd -ne '') `
+        "(want a command starting $quotedExe)"
+
+    # D3b (T2811): the attribution D5 relies on can go red. A key naming the
+    # other lane's build (a strict superstring of this repo path) must NOT be
+    # read as ours, and this build's own control registration must be.
+    $otherLane = '"' + ($exe -replace '\\zig-out\\', '-b\zig-out\') + '" "%1"'
+    Assert 'D3b attribution: another lane''s build is not mistaken for this one' `
+        ((-not (Test-CommandNamesThisBuild $otherLane)) -and (Test-CommandNamesThisBuild "$quotedExe `"%1`"")) `
+        "(probe: $otherLane)"
 
     # D4: now with the release location gate applied to the same build.
     Remove-Item 'HKCU:\Software\Classes\ghoztty-debug' -Recurse -Force -ErrorAction SilentlyContinue
     $ranGated = Launch 'gate' 'gated'
     Assert 'D4 the gated launch ran' $ranGated
+    $gatedCmd = Get-OwnRegistration
     Assert 'D5 GATED: nothing is registered from a source checkout' `
-        (-not (Test-Path $controlKey)) `
-        '(a build inside the checkout registered anyway)'
+        ($gatedCmd -eq '') `
+        "(a build inside the checkout registered anyway: $gatedCmd)"
 
     # D6: and across both launches the user's own registrations never moved.
     $after = Snapshot-Registrations

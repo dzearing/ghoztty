@@ -1,10 +1,10 @@
 {
     "guard":  "registration-sites",
     "script":  "test/win32/registration-sites.ps1",
-    "generated":  "2026-11-28T08:51:03-08:00",
-    "commit":  "3be3c5d7fb",
+    "generated":  "2026-11-29T08:10:51-08:00",
+    "commit":  "51174ba575",
     "uncommitted":  [
-                        "src/apprt/win32/LocalAgent.zig"
+                        "test/win32/registration-sites.ps1"
                     ],
     "files":  {
                   "docs/design/windows-registration-sites.md":  "3d9679dbe0a31af34f5ae48050c05b2055249f78dcad007f375bf78b144591c3",
@@ -16,9 +16,9 @@
                   "src/apprt/win32/url_scheme.zig":  "0f98f577b470ea849aac5b5a026b302c302ab727feea131676b8b959922ec964",
                   "src/os/source_checkout.zig":  "63291415bd09a9c53edbbe6fe55533f749abfbf35894df04a1448dd8e64f14e7",
                   "src/remote/agent/adopt.zig":  "0af7bf58df99cd1f6036c58e4fa45797fe9b6df93c255de1e90960703030b5bb",
-                  "test/win32/registration-sites.ps1":  "fc3d44c177c819f57a22fa300bd57eb68d88c88288e7d7c893a7bdba622ac660"
+                  "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3"
               },
     "code":  {
-                 "test/win32/registration-sites.ps1":  "code1:9b8ccdb46a293d3d720604b21df6ceb2cf990a27a3e519e8e63f4abb94853a4f"
+                 "test/win32/registration-sites.ps1":  "code1:f5d86169884dd6ed5d6bc3ae7edda7591fef2f049d6582d45f033ee7a39a7ee1"
              }
 }
