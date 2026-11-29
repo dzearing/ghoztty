@@ -27,8 +27,16 @@
 #
 # -NegativeControl asserts the spinner is NOT capped under `auto`, and MUST fail.
 #
+# BOX STATE (T2783). When a spinner row goes red (`off` under its threshold, or
+# `auto` at 0), the script prints what the box was doing over the probe run:
+# system-wide CPU load, the busiest processes, the power plan and AC/battery
+# state, the other ghoztty.exe processes and the foreground app. On 2026-11-04
+# the off row read 3-3.7 fps for a build that reads 10 since, and nothing was
+# left to say why. Report-only: it never changes a verdict. -OffThreshold
+# raises the off bar to force that red on purpose (the block's own check).
+#
 #   powershell -NoProfile -File test\win32\rdp-perf-probe.ps1
-param([string]$ExePath, [switch]$NegativeControl)
+param([string]$ExePath, [switch]$NegativeControl, [double]$OffThreshold = 8)
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
 $ErrorActionPreference = 'Stop'
@@ -64,6 +72,84 @@ function Get-RepoAppPids {
     @(Get-CimInstance Win32_Process -Filter "Name = 'ghoztty.exe'" | Where-Object { $_.ExecutablePath -eq $exe } | ForEach-Object { [int]$_.ProcessId })
 }
 
+# --- BOX STATE (T2783) -------------------------------------------------------
+if (-not ('RdpProbeBox' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class RdpProbeBox {
+    [DllImport("kernel32.dll")] static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    public static long[] Times() { long i, k, u; GetSystemTimes(out i, out k, out u); return new long[] { i, k, u }; }
+    public static int ForegroundPid() { uint p = 0; IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return 0; GetWindowThreadProcessId(h, out p); return (int)p; }
+}
+'@
+}
+
+function Get-ForegroundLabel {
+    $fp = [RdpProbeBox]::ForegroundPid()
+    if ($fp -eq 0) { return 'none (no foreground window)' }
+    $p = Get-Process -Id $fp -ErrorAction SilentlyContinue
+    if ($p) { return "$($p.ProcessName) (pid $fp)" }
+    return "pid $fp (gone)"
+}
+
+function Get-OtherGhozttyLabel([int[]]$exclude) {
+    $others = @(Get-CimInstance Win32_Process -Filter "Name = 'ghoztty.exe'" | Where-Object { $exclude -notcontains [int]$_.ProcessId })
+    if ($others.Count -eq 0) { return '0' }
+    $list = ($others | ForEach-Object { "pid $($_.ProcessId) $($_.ExecutablePath)" }) -join '; '
+    return "$($others.Count): $list"
+}
+
+# Take one snapshot at the start of the probe run; Get-BoxStateReport reads the
+# deltas against it at the end. Cheap enough to run on every run, green or red.
+function Start-BoxStateWindow([int[]]$exclude) {
+    $cpu = @{}
+    foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
+        try { $cpu[$p.Id] = @{ Name = $p.ProcessName; Ms = $p.TotalProcessorTime.TotalMilliseconds } } catch { }
+    }
+    [pscustomobject]@{
+        At = [DateTime]::UtcNow; Times = [RdpProbeBox]::Times(); Cpu = $cpu
+        Foreground = (Get-ForegroundLabel); Others = (Get-OtherGhozttyLabel $exclude)
+    }
+}
+
+function Get-BoxStateReport($start, [int[]]$exclude) {
+    $lines = @()
+    $secs = ([DateTime]::UtcNow - $start.At).TotalSeconds
+    $t1 = [RdpProbeBox]::Times()
+    $idle = $t1[0] - $start.Times[0]
+    $total = ($t1[1] - $start.Times[1]) + ($t1[2] - $start.Times[2])   # kernel time includes idle
+    $load = if ($total -gt 0) { [math]::Round(100.0 * ($total - $idle) / $total, 1) } else { -1 }
+    $lines += ('system CPU over the probe run ({0:0} s): {1}% busy across {2} logical processors' -f $secs, $load, [Environment]::ProcessorCount)
+    $busiest = @()
+    foreach ($p in Get-Process -ErrorAction SilentlyContinue) {
+        if ($p.Id -eq 0) { continue }   # Idle
+        $was = $start.Cpu[$p.Id]
+        $ms = 0.0
+        try { $ms = $p.TotalProcessorTime.TotalMilliseconds } catch { continue }
+        $delta = if ($was) { $ms - $was.Ms } else { $ms }
+        if ($delta -gt 0) { $busiest += [pscustomobject]@{ Name = $p.ProcessName; Pid = $p.Id; Cores = $delta / 1000.0 / [math]::Max($secs, 0.001) } }
+    }
+    $top = @($busiest | Sort-Object Cores -Descending | Select-Object -First 5 | ForEach-Object { '{0} (pid {1}) {2:0.00} cores' -f $_.Name, $_.Pid, $_.Cores })
+    $lines += "busiest processes: $($top -join '; ')"
+    $scheme = (& powercfg /getactivescheme | Out-String).Trim()
+    if (-not $scheme) { $scheme = 'unknown (powercfg answered nothing)' }
+    $lines += "power plan: $scheme"
+    $bat = @(Get-CimInstance Win32_Battery -ErrorAction SilentlyContinue)
+    if ($bat.Count -eq 0) { $lines += 'power source: AC (no battery present)' }
+    else {
+        $b = $bat[0]
+        $src = if ($b.BatteryStatus -eq 1) { 'battery (discharging)' } else { "AC (battery status $($b.BatteryStatus))" }
+        $lines += "power source: $src, charge $($b.EstimatedChargeRemaining)%"
+    }
+    $lines += "other ghoztty.exe at start: $($start.Others)"
+    $lines += "other ghoztty.exe now: $(Get-OtherGhozttyLabel $exclude)"
+    $lines += "foreground at start: $($start.Foreground); now: $(Get-ForegroundLabel)"
+    return ,$lines
+}
+
 [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 500)
 Start-TestForegroundWatch
 $td = New-TestDesktop
@@ -78,7 +164,9 @@ try {
     Start-Sleep -Seconds 3
     if ($app.Process -and $app.Process.HasExited) { Write-Host 'SETUP FAIL: GUI died at launch'; exit 1 }
 
+    $boxStart = Start-BoxStateWindow @($app.Pid)
     $console = & powershell -NoProfile -ExecutionPolicy Bypass -File $probe -Exe $exe -Seconds 6 -Measure -TestDesktop -Out $out 2>&1 | ForEach-Object { "$_" } | Out-String
+    $boxLines = Get-BoxStateReport $boxStart @($app.Pid)
     $probeExit = $LASTEXITCODE
     Assert ($probeExit -eq 0) "the probe exits 0 (exit $probeExit)"
     Assert (Test-Path $out) 'the probe wrote its report'
@@ -118,7 +206,12 @@ try {
         $off = 0.0; $auto = 0.0
         [void][double]::TryParse($rows['off'].SpinFps, [ref]$off)
         [void][double]::TryParse($rows['auto'].SpinFps, [ref]$auto)
-        Assert ($off -ge 8) "measured (off): the unfocused spinner presents at full rate ($off fps >= 8)"
+        Assert ($off -ge $OffThreshold) "measured (off): the unfocused spinner presents at full rate ($off fps >= $OffThreshold)"
+        if (($off -lt $OffThreshold) -or ($auto -le 0)) {
+            # T2783: a starved renderer is read beside what starved it, never alone.
+            Write-Host "BOX STATE (spinner row red: off $off fps, auto $auto fps):"
+            foreach ($l in $boxLines) { Write-Host "      $l" }
+        }
         if ($NegativeControl) {
             Write-Host 'NEGATIVE CONTROL: asserting the spinner is NOT capped under auto - this run MUST fail'
             Assert ($auto -ge 8) "measured (auto): the spinner runs at full rate (negative control)"
@@ -152,7 +245,7 @@ $leaked = @($launched | Where-Object { $fgSeen -contains $_ })
 Assert ($leaked.Count -eq 0) 'no instance (this script''s or the probe''s) ever became foreground on the interactive desktop'
 
 Complete-TestBody
-if ($script:fail -eq 0 -and -not $NegativeControl) {
+if ($script:fail -eq 0 -and -not $NegativeControl -and -not $PSBoundParameters.ContainsKey('OffThreshold')) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard rdp-perf-probe -Repo $repo 2>&1 | ForEach-Object { "  $_" }
 }
