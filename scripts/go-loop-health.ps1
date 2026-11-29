@@ -288,6 +288,25 @@ $digestRel = $digest.Path
 # `partial:<slugs>` (T1279) when the file is there but a morning step's H2
 # category is not - steps 0.6/0.7 skipped in silence read healthy before.
 $digestState = $digest.Field
+# T2789: a digest is owed by the lane that OWNS the morning block (T2115), and
+# only that lane may write it. Lane b read DEGRADED every morning between 05:00
+# and lane a's first turn, with a remedy telling it to write a file
+# morning-owner.ps1 forbids it to write. Ask the owner question the way the
+# claim does (go-loop-exec.ps1), and only when there is something owed, so a
+# present / not-due digest costs nothing. A refused lane reports
+# `owed-by-a` (`owed-by-a:partial:<slugs>` for an incomplete file) and carries
+# no note: the owning lane's own health line still says `missing`.
+$digestOwedElsewhere = $false
+if ($digest.State -eq 'missing' -or $digest.State -eq 'partial') {
+    $ownerScript = Join-Path $PSScriptRoot 'morning-owner.ps1'
+    if (Test-Path -LiteralPath $ownerScript) {
+        $null = & powershell -NoProfile -ExecutionPolicy Bypass -File $ownerScript -Repo $Repo -StaleMinutes $StaleMinutes 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 3) {
+            $digestOwedElsewhere = $true
+            $digestState = if ($digest.State -eq 'missing') { 'owed-by-a' } else { "owed-by-a:$($digest.Field)" }
+        }
+    }
+}
 
 # --- the daily publish (T1292) ---------------------------------------------
 #
@@ -592,7 +611,9 @@ $heldLanes = @($lanes | Where-Object { $_.state -eq 'held' }).Count
 if ($inProgress.Count -gt [Math]::Max(1, $heldLanes)) {
     $notes += "$($inProgress.Count) tasks claimed in-progress for $([Math]::Max(1, $heldLanes)) running lane(s)"
 }
-if ($digestState -eq 'missing') {
+if ($digestOwedElsewhere) {
+    # Lane a owns it (T2115/T2789): nothing for this lane to do, so no note.
+} elseif ($digestState -eq 'missing') {
     $notes += "today's digest is missing - go.md step 0.5, write $digestRel (never backfill an older day)"
 } elseif ($digest.State -eq 'partial') {
     $notes += ("today's digest is incomplete - $digestRel has no " +

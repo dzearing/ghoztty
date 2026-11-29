@@ -17,7 +17,8 @@
 #
 # This only answers "is it this lane's job?". Whether a digest is owed at all
 # (past 05:00, no file yet) is still `digest=` on go-loop-health.ps1, which
-# stays lane-agnostic: it asks whether the file exists, not who wrote it.
+# asks this script in turn (T2789): on a lane this refuses, an owed digest
+# reads `owed-by-a` and does not degrade that lane's health line.
 #
 #   powershell -NoProfile -File scripts\morning-owner.ps1
 #

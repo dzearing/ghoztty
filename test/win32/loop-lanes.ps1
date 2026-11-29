@@ -316,6 +316,24 @@ try {
     $r = Lane-Run $laneB 'morning-owner.ps1' @() @{ GHOZTTY_LOOP_LANE = 'a' }
     Assert 'F5 negative control: the same lane-b run pinned to lane a is not refused' (
         $r.Code -eq 0 -and $r.Out -notmatch 'LANE REFUSED') $r.Out
+    # T2789: the health line agrees with the owner. Lane b turned today past
+    # 05:00 and there is no digest - lane a owes it, so lane b's line says so
+    # and carries no "write the digest" note; lane a's own line still reads
+    # missing (the negative control: the owner check is what changed lane b).
+    $fToday = (Get-Date).ToString('yyyy-MM-dd')
+    $fHist = '{"at":"' + $fToday + 'T06:00:00' + (Get-Date).ToString('zzz') + '","event":"heartbeat","turn":1}'
+    foreach ($root in @($mainRoot, $laneB)) {
+        [IO.File]::WriteAllText((Join-Path $root 'temp\go-loop-history.jsonl'), $fHist + "`n", (New-Object Text.UTF8Encoding($false)))
+    }
+    $fArgs = @('-NoPaneProbe', '-DigestAsOf', "${fToday}T09:00:00")
+    $r = Lane-Run $laneB 'go-loop-health.ps1' (@('-Repo', $laneB) + $fArgs)
+    Assert 'F7 lane b with lane a holding the loop reads digest=owed-by-a, not missing' (
+        $r.Out -match 'digest=owed-by-a(\s|$)' -and $r.Out -notmatch 'digest=missing') $r.Out
+    Assert 'F8 ...and lane b is not told to write a digest it is forbidden to write' (
+        $r.Out -notmatch "today's digest is missing") $r.Out
+    $r = Lane-Run $mainRoot 'go-loop-health.ps1' (@('-Repo', $mainRoot) + $fArgs)
+    Assert 'F9 negative control: lane a, the owner, still reads digest=missing with the note' (
+        $r.Out -match 'digest=missing' -and $r.Out -match "today's digest is missing") $r.Out
     $null = Set-LoopStop -Path (Join-Path $mainRoot 'temp\go-loop.stop.json') -Reason 'stop lane a only'
     $r = Lane-Run $laneB 'morning-owner.ps1' @()
     Assert 'F6 with lane a stopped by request, lane b takes the block so the morning read still happens' (
