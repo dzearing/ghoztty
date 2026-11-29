@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-11-29T06:42:09-08:00",
-    "commit":  "2f4b456471",
+    "generated":  "2026-11-29T07:22:57-08:00",
+    "commit":  "4f3dbf75bf",
     "uncommitted":  [
 
                     ],
@@ -627,7 +627,7 @@
                   "src/apprt/win32/viewer_toc_comp.zig":  "9a5924ad40dd762445b7f9e0aba97b454af8beaf6a6075648965f32b7ff93639",
                   "src/apprt/win32/viewer_toc_layout.zig":  "9f24eedd78eb88d2083bf724ce8a96a1b928dd65044ef8f07e239f274d78679c",
                   "src/apprt/win32/viewer_toc_paint.zig":  "2224e5af2ab63bfbc5dc7d8568f362a8cf1d84f44c79bf1bbb0539685f0fbccc",
-                  "src/apprt/win32/viewer_toc_place.zig":  "d315b06cc2b2ea283a6d8805d0c48bd64eb509b6048aa2c6fec9863ef1b62238",
+                  "src/apprt/win32/viewer_toc_place.zig":  "9ca5c88e211b916984b59bd0e109becfecf1b5106509d4f684549f95d6b993bc",
                   "src/apprt/win32/viewer_watcher.zig":  "83c16feb387f38f51f21f2888a6f990e58b498cac1f5ca1bdeb6bfa87cfe2d88",
                   "src/apprt/win32/viewer_worktree.zig":  "6ba56f4231ab1352b9216374a5f49fa5da1f205b56085a758eada4d94bdb5f96",
                   "src/apprt/win32/ViewerDiffProbe.zig":  "b6507b4621744bdbad5c2b6eb17f0d514a294dd0e8666298ccecb30444d662d7",

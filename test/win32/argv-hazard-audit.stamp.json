@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-11-29T06:38:29-08:00",
-    "commit":  "2f4b456471",
+    "generated":  "2026-11-29T07:13:40-08:00",
+    "commit":  "4f3dbf75bf",
     "uncommitted":  [
-                        "scripts/hover-tint-fade-onscreen.ps1"
+                        "scripts/toc-slide-onscreen.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -133,6 +133,7 @@
                   "scripts/t857-boost-ab.ps1":  "57e0577817a74642cb26688667389345556d03474791d9a4eafabf297069e38b",
                   "scripts/task-dashboard.ps1":  "373581cd79cefd0dacbcdd0c2a8798fa74d3a560f88b22ff86796d692974e398",
                   "scripts/test-binary-soak.ps1":  "45cee03760887e721da36e438607276545b95ffc481649d7c8f41d75bc0087da",
+                  "scripts/toc-slide-onscreen.ps1":  "f8a86456e7fbffc4e2e64f6eb1242c172d77319bc0c00c229fa2b5b80ced2a80",
                   "scripts/upgrade-ghoztty-windows.ps1":  "83fc5645440aeb390dc05c1cb432420dcd136a1833af441aa0cbb2ad2fe6c40c",
                   "scripts/upstream-remote.ps1":  "1eaafbe08c8b98e9520b96cbba2db8799879864d2a5163f0e64277636793cfbc",
                   "scripts/upstream-stage.ps1":  "a51dc2a35a5f4e1dcec4f5e7e16b2b895ec39af1b6a25bea056c780dba6aa81f",

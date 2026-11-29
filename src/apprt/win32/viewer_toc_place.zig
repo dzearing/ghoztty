@@ -499,8 +499,9 @@ pub fn slideMs(plan: toc.SlidePlan) u32 {
 }
 
 /// `GHOZTTY_DEBUG_TOC_SLIDE_STALL_MS=<n>` (debug builds, T2764): block this
-/// thread for n ms the moment a slide starts - the oracle's stand-in for a
-/// busy UI thread. A compositor slide moves through it; a stepped one waits.
+/// thread for n ms the moment a slide starts (on either path; the stepped one
+/// since T2800) - the oracle's stand-in for a busy UI thread. A compositor
+/// slide moves through it; a stepped one waits.
 pub fn debugStall() void {
     if (comptime builtin.mode != .Debug) return;
     const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_DEBUG_TOC_SLIDE_STALL_MS") catch return;
@@ -668,6 +669,10 @@ pub fn startSlide(self: *ViewerTOCPanel) void {
     self.slide_steps = 0;
     if (FrameClock.arm(self.hwnd, SLIDE_TIMER_ID, SLIDE_TICK_MS)) {
         self.slide_timer = true;
+        // The same stand-in for a busy UI thread the compositor path takes
+        // (T2800): a stepped slide has to wait it out, which is what makes
+        // the on-screen film's stepped arm a control that can go red.
+        debugStall();
         return;
     }
     // No timer to be had: land on the final state rather than freeze the card

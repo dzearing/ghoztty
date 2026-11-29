@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-11-29T06:23:35-08:00",
-    "commit":  "38d345a7a7",
+    "generated":  "2026-11-29T07:14:54-08:00",
+    "commit":  "4f3dbf75bf",
     "uncommitted":  [
-
+                        "scripts/toc-slide-onscreen.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -59,6 +59,7 @@
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/hero-glide-onscreen.ps1":  "46d211f7ec7843d13506f4e3bd13933630339adb8aff13b5c97d69ae3fd248a7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
+                  "scripts/hover-tint-fade-onscreen.ps1":  "902b30b08e4d3a30f7e9c5a4d90bcb71e1faa0f42ff7556bb0e84a0391deaafc",
                   "scripts/hw-integrity-stress.ps1":  "c95abd5e0a5137b7daf7292333f3cd661e14b3f9fef83efbdc3cf73dae0bed4e",
                   "scripts/idle-thread-growth.ps1":  "ffb3c2d3a14369a037124286f3aa3c6129f373359712b8b016f963e621c17cba",
                   "scripts/install-ownership.ps1":  "f055b029eedf4387b748f3e8e0e2b545e90023a017eddf18e5662024a1244ac8",
@@ -132,6 +133,7 @@
                   "scripts/t857-boost-ab.ps1":  "57e0577817a74642cb26688667389345556d03474791d9a4eafabf297069e38b",
                   "scripts/task-dashboard.ps1":  "373581cd79cefd0dacbcdd0c2a8798fa74d3a560f88b22ff86796d692974e398",
                   "scripts/test-binary-soak.ps1":  "45cee03760887e721da36e438607276545b95ffc481649d7c8f41d75bc0087da",
+                  "scripts/toc-slide-onscreen.ps1":  "f8a86456e7fbffc4e2e64f6eb1242c172d77319bc0c00c229fa2b5b80ced2a80",
                   "scripts/upgrade-ghoztty-windows.ps1":  "83fc5645440aeb390dc05c1cb432420dcd136a1833af441aa0cbb2ad2fe6c40c",
                   "scripts/upstream-remote.ps1":  "1eaafbe08c8b98e9520b96cbba2db8799879864d2a5163f0e64277636793cfbc",
                   "scripts/upstream-stage.ps1":  "a51dc2a35a5f4e1dcec4f5e7e16b2b895ec39af1b6a25bea056c780dba6aa81f",
