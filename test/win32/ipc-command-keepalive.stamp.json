@@ -1,14 +1,14 @@
 {
     "guard":  "ipc-command-keepalive",
     "script":  "test/win32/ipc-command-keepalive.ps1",
-    "generated":  "2026-11-28T14:31:45-08:00",
-    "commit":  "e070620ec2",
+    "generated":  "2026-11-29T11:31:14-08:00",
+    "commit":  "c58f70291c",
     "uncommitted":  [
-                        "src/apprt/win32/Surface.zig"
+
                     ],
     "files":  {
                   "src/apprt/win32/IpcHandlers.zig":  "8a058458367ed01d03ce5384b15ced2cbdf1edc0e34d3c0ff8ff07db83cc914f",
-                  "src/apprt/win32/Surface.zig":  "1be3dc608684f05faf7460cc67c4e32ff3e698ee75a0db34253712a36b039d5d",
+                  "src/apprt/win32/Surface.zig":  "e5ee275ccf53eb8b051f1644bbdf3bbd13a0afe3a2991cab7c6f9423993370ec",
                   "src/termio/Remote.zig":  "161d0bdcc1bd8719c5e08ee43cf5840fe97d3f133800cb5bc66b75da7e866a68",
                   "test/win32/ipc-command-keepalive.ps1":  "a45c5ed1e632085fcc8342374a9179479b781001e09f71553b27ad94e5b8a6d2"
               },

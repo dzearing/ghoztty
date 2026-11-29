@@ -1,8 +1,8 @@
 {
     "guard":  "stack-fold-slide-slow",
     "script":  "test/win32/stack-fold-slide.ps1",
-    "generated":  "2026-11-29T01:32:46-08:00",
-    "commit":  "cddf7587eb",
+    "generated":  "2026-11-29T10:59:59-08:00",
+    "commit":  "c58f70291c",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/pane_stack_slide.zig":  "326e35a603232edc82b1bab57c2ab44696da45dd326d194565f8a27a6d4c8a33",
                   "src/apprt/win32/strip_face.zig":  "d5a337b36b016160e557e440fb6c279b69d704a2569bbedd47abe29291de0269",
                   "src/apprt/win32/StripFace.zig":  "cdd93c1e218d6fb66eebdd720bc70dd7d66167e236d46b8fb963aad8e00b4174",
-                  "src/apprt/win32/Window.zig":  "62eed0bfe7e11f91aa530b62bc9dab2554e177ec9091278cf9dfaa4fd7bdd5a8",
+                  "src/apprt/win32/Window.zig":  "0901afbae1154f0caaf8ab43aa9f8db35d736a872d9649e4e7652d7523440927",
                   "test/win32/stack-fold-slide.ps1":  "c5b99d280be5ab3b7a1510b95b500dc5f47b947f8f22d16c0b808bf290ee48e9"
               },
     "code":  {

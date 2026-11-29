@@ -1,8 +1,8 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-29T09:05:43-08:00",
-    "commit":  "b02332c31f",
+    "generated":  "2026-11-29T11:29:19-08:00",
+    "commit":  "c58f70291c",
     "uncommitted":  [
 
                     ],
@@ -499,7 +499,7 @@
                   "test/win32/rearrange-undo.ps1":  "359bdc46a1a8c8c4f103b2052df020d8ba4edac5f5ca5db1ace0878ff4be341b",
                   "test/win32/rearrange-viewer.ps1":  "ee522f1930125af3207f34809aaf274f7d85e981e312a7cf575e1580d4c6a9ff",
                   "test/win32/rearrange-window-drop.ps1":  "722e98f630f17003e80b241a69b007f7a7c2eea559fccfce8c9c695ed6b5435e",
-                  "test/win32/registration-sites.ps1":  "fc3d44c177c819f57a22fa300bd57eb68d88c88288e7d7c893a7bdba622ac660",
+                  "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3",
                   "test/win32/relaunch-attach.ps1":  "e6f23303055b2df7a122944d41b28dbeff0dea002914521574dd85be05264c5d",
                   "test/win32/relaunch-guard.ps1":  "36646dcf48c6956acfe72cf6fd61f22d097789692135fcf10845f81cb0b52299",
                   "test/win32/relay-account.ps1":  "aeda41ced1deeedcf6a9a0c1cbd0d9caafff4b1c341a6bb521eaedd6ca5bbdbf",

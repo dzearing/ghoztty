@@ -44,6 +44,9 @@ test {
     // it makes the control UNOWNED (an owned topmost tip lifted a background
     // window over the user's frontmost one, T1842).
     _ = @import("win32/tooltip_window.zig");
+    // T3272: the stack/cursor/deactivated-window trace an unexplained
+    // activation logs, so a hover focus steal names its caller.
+    _ = @import("win32/activation_trace.zig");
     // The split tree's leaf type and the viewer leaf it makes room for
     // (T90c). ViewerPane has no constructor caller until T90d, and the same
     // rule as system_colors applies: a module no lane compiles is a module

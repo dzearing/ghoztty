@@ -204,6 +204,7 @@ const busy_light = @import("busy_light.zig");
 const strip_label = @import("strip_label.zig");
 const strip_label_memo = @import("strip_label_memo.zig");
 const window_active = @import("window_active.zig");
+const activation_trace = @import("activation_trace.zig");
 const PaneDesk = @import("PaneDesk.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
 const desk_palette = @import("desk_palette.zig");
@@ -24931,11 +24932,19 @@ pub fn windowWndProc(
                 const held = w32.GetAsyncKeyState(0x01) < 0 or // VK_LBUTTON
                     w32.GetAsyncKeyState(0x02) < 0 or // VK_RBUTTON
                     w32.GetAsyncKeyState(0x04) < 0; // VK_MBUTTON
+                const cause = window_active.activationCause(activated, held);
                 log.info("window activated hwnd={x} cause={s} input_desktop={}", .{
                     @intFromPtr(hwnd),
-                    @tagName(window_active.activationCause(activated, held)),
+                    @tagName(cause),
                     w32.onInputDesktop(),
                 });
+                // The cause the log could not explain: say who was calling,
+                // what the pointer was over, and who lost activation, so the
+                // next reproduction names the trigger.
+                if (cause == .program_no_button) {
+                    const prev: ?w32.HWND = if (lparam != 0) @ptrFromInt(@as(usize, @bitCast(lparam))) else null;
+                    activation_trace.logSteal(hwnd, prev);
+                }
             }
             // The sidebar every window shares: take what changed while
             // another window was in use (T2336).
