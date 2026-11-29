@@ -1,0 +1,9 @@
+{
+  "version": "1.56.48",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Settings' \"Start new windows in\" speaks Linux when the shell is WSL, with a typed Linux folder." }
+      ] }
+  ]
+}
