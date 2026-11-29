@@ -724,9 +724,18 @@ private runtime dir, so a test app can never meet the user's.
   `wsl-run.ps1 -CommandFile test\linux\cli-sidebar-header.sh`, ends `CLI
   SIDEBAR HEADER: ALL PASS` (23 checks); `NEGATIVE=1` never folds and must
   fail H4. The other sidebar suites read pane rows by kind, so the header
-  does not shift them. Not yet: the pencil (T3828),
-  hero suppression (T3826),
-  a + from a remote window opening on its machine (T3827).
+  does not shift them. **From a remote window (T3827)** every New Window
+  opens on that window's machine - Ctrl+Shift+N (`Action.newWindow` with a
+  parent), the panel header's +, the rail's + in all windows and a project
+  header's + (`newWindowFromSidebar`, titled into the group): one fresh dial
+  through `ipc_remote_window.newWindowFrom` -> `redial`, the same tail
+  `+new-window --from-focused` uses, inheriting the pane's remote command and
+  cwd. A failed re-dial opens NO window (never a local stand-in) and toasts
+  win32's sentence on the parent (`remote_open_notice.zig`, logged `not opened
+  on <machine> failure=`). Acceptance: `wsl-run.ps1 -CommandFile
+  test\linux\cli-sidebar-remote-add.sh`, ends `CLI SIDEBAR REMOTE ADD: ALL
+  PASS`; `NEGATIVE=1` makes rem local and must fail K2. Not yet: the pencil
+  (T3828), hero suppression (T3826, after GTK hero mode T3938).
   **The hover tint (T3823; Mac `PaneSidebarHover`, win32 T2278)**: a pane's
   row or rail tile under the pointer tints THAT pane, in whichever window it
   is, in its own hue (win32's pure `pane_hue.color`: golden-ratio steps by

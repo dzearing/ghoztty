@@ -1206,6 +1206,14 @@ pub const Window = extern struct {
         self.private().toast_overlay.addToast(toast);
     }
 
+    /// New Window from this window's remote pane could not reach its machine
+    /// (T3827, win32 `showRemoteOpenFailed`): say so here, rather than let a
+    /// local window open in its place. The one toast another module raises:
+    /// the failure is the re-dial's, and nothing in this window emits it.
+    pub fn noticeRemoteOpenFailed(self: *Self, text: [:0]const u8) void {
+        self.addToast(text.ptr);
+    }
+
     fn connectSurfaceHandlers(
         self: *Self,
         tree: *const Surface.Tree,

@@ -32,6 +32,7 @@ const gtk_version = @import("../gtk_version.zig");
 const winprotopkg = @import("../winproto.zig");
 const SessionLayout = @import("../SessionLayout.zig");
 const RelayWindows = @import("../RelayWindows.zig");
+const ipc_remote_window = @import("../ipc_remote_window.zig");
 const PaneSidebar = @import("../PaneSidebar.zig");
 const BannerEditor = @import("../BannerEditor.zig");
 const AgentRecovery = @import("../AgentRecovery.zig");
@@ -1807,7 +1808,15 @@ pub const Application = extern struct {
     /// config and working directory), in front - a manual surface, so it
     /// takes focus. A group header's + pins `title` so the window lands in
     /// the group (`+new-window --title`'s pin).
-    pub fn newWindowFromSidebar(self: *Self, parent: ?*CoreSurface, title: ?[]const u8) *Window {
+    pub fn newWindowFromSidebar(self: *Self, parent: ?*CoreSurface, title: ?[]const u8) ?*Window {
+        // T3827: a remote parent's window opens on its machine, as
+        // Ctrl+Shift+N does (`Action.newWindow`); null when it did not open
+        // there (the toast on the parent says why) - never a local stand-in.
+        if (parent) |p| switch (ipc_remote_window.newWindowFrom(self, p.rt_surface.surface, title)) {
+            .local => {},
+            .opened => |w| return w,
+            .failed => return null,
+        };
         self.private().requested_window = true;
         const win = Window.new(self, .none);
         Action.initAndShowWindow(self, win, parent, .{});
@@ -2989,6 +2998,13 @@ const Action = struct {
         // or something we quit immediately after starting up because there
         // was a delay in the event loop before we created a Window.
         self.private().requested_window = true;
+
+        // T3827: from a pane riding a remote machine, the window opens on
+        // that SAME machine (Mac `newWindowInheritingRemote`, win32
+        // `newWindowFrom`'s T68 arm); a failed re-dial says so there.
+        if (parent) |p| if (overrides.command == null and overrides.working_directory == null) {
+            if (ipc_remote_window.newWindowFrom(self, p.rt_surface.surface, overrides.title) != .local) return;
+        };
 
         const win = Window.new(self, .{
             .title = overrides.title,

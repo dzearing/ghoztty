@@ -159,21 +159,11 @@ pub fn newWindowFromFocused(app: Context, arena: Allocator, args: verb_args.Verb
     const link = remoteLinkOf(front) orelse return null;
     // Inherit the active pane's command and its REMOTE cwd (a bounded query
     // on the parent's own connection), unless the flags name their own.
-    var command: ?[]const u8 = null;
-    var cwd: ?[]const u8 = null;
-    if (front.getActiveSurface()) |s| if (s.remoteLink() == link) if (s.core()) |core| {
-        if (core.remoteCommand()) |c| command = try arena.dupe(u8, c);
-        if (server.nonEmpty(args.working_directory) == null) if (core.remoteSessionId()) |sid| {
-            if (link.conn().queryCwdTimeout(sid, 1500 * std.time.ns_per_ms)) |path| {
-                defer link.conn().alloc.free(path);
-                cwd = try arena.dupe(u8, path);
-            } else |err| log.debug("new window remote inherit: cwd query failed err={}", .{err});
-        };
-    };
-    return try ipc_remote_window.fromFocused(app, arena, link, .{
-        .command = command,
-        .working_directory = cwd,
-    }, args);
+    const inherited: ipc_remote_window.Inherited = if (front.getActiveSurface()) |s|
+        try ipc_remote_window.inheritFrom(arena, s, link, server.nonEmpty(args.working_directory) == null)
+    else
+        .{};
+    return try ipc_remote_window.fromFocused(app, arena, link, inherited, args);
 }
 
 /// The remote machine link `window`'s panes ride (T3597), or null for a

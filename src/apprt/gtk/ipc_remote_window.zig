@@ -18,7 +18,8 @@
 //! The opened window's panes ride the dial through a `RemoteLink`: its first
 //! pane via `RemoteLink.pending_open`, its splits by inheriting the link from
 //! the pane they split off (`SplitTree.newSplitAt`). `+new-window
-//! --from-focused` on a remote window re-dials its machine (`fromFocused`).
+//! --from-focused` on a remote window re-dials its machine (`fromFocused`), and
+//! so do New Window and the pane sidebar's + from one (`newWindowFrom`, T3827).
 //! The machine chooser, the connection pill and reconnects are T3563's.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -40,6 +41,10 @@ const RelayWindows = @import("RelayWindows.zig");
 const IpcServer = @import("IpcServer.zig");
 const Application = @import("class/application.zig").Application;
 const Window = @import("class/window.zig").Window;
+const Surface = @import("class/surface.zig").Surface;
+const ext = @import("ext.zig");
+const gtk = @import("gtk");
+const remote_open_notice = @import("remote_open_notice.zig");
 
 const log = std.log.scoped(.gtk_ipc);
 
@@ -267,38 +272,132 @@ pub fn fromFocused(
     app: *Application,
     arena: Allocator,
     parent: *RemoteLink.Link,
-    inherited: struct { command: ?[]const u8 = null, working_directory: ?[]const u8 = null },
+    inherited: Inherited,
     args: verb_args.VerbArgs,
 ) Allocator.Error![]u8 {
+    _ = redial(app, arena, parent, .{
+        .working_directory = nonEmpty(args.working_directory) orelse inherited.working_directory,
+        .shell = nonEmpty(args.shell),
+        .command = nonEmpty(args.command) orelse inherited.command,
+    }, args.focus) catch |err| return switch (err) {
+        error.OutOfMemory => error.OutOfMemory,
+        error.Incompatible => try errorResponse(
+            c_alloc,
+            "incompatible Ghoztty version on the focused window's remote machine: update one side",
+            .{},
+        ),
+        error.Unreachable => try errorResponse(
+            c_alloc,
+            "failed to reach the focused window's remote machine: the agent is not running or not reachable",
+            .{},
+        ),
+    };
+    return try server.successResponse(c_alloc, "created", null);
+}
+
+/// What a new window opened from a remote pane inherits from it (T68): its
+/// REMOTE command and cwd. Strings on the caller's arena.
+pub const Inherited = struct {
+    command: ?[]const u8 = null,
+    working_directory: ?[]const u8 = null,
+};
+
+/// `surface`'s REMOTE command and - unless `want_cwd` is false (an explicit
+/// directory wins) - its REMOTE cwd, a bounded query on its own connection.
+/// A pane not riding `link`, or a retired link (no connection to ask), gives
+/// what it can: nothing it cannot read is an error. On `arena`.
+pub fn inheritFrom(arena: Allocator, surface: *Surface, link: *RemoteLink.Link, want_cwd: bool) Allocator.Error!Inherited {
+    var result: Inherited = .{};
+    if (surface.remoteLink() != link) return result;
+    const core = surface.core() orelse return result;
+    if (core.remoteCommand()) |c| result.command = try arena.dupe(u8, c);
+    if (!want_cwd or link.retired) return result;
+    if (core.remoteSessionId()) |sid| {
+        if (link.conn().queryCwdTimeout(sid, 1500 * std.time.ns_per_ms)) |path| {
+            defer link.conn().alloc.free(path);
+            result.working_directory = try arena.dupe(u8, path);
+        } else |err| log.debug("new window remote inherit: cwd query failed err={}", .{err});
+    }
+    return result;
+}
+
+pub const RedialError = error{
+    /// Did not answer (or refused the bearer).
+    Unreachable,
+    /// Answered, and disagrees about the protocol.
+    Incompatible,
+} || Allocator.Error;
+
+/// Re-dial `parent`'s machine and open a window on the fresh link (T68, Mac
+/// `newWindowInheritingRemote`, win32 `openRemoteWindowFrom`): what
+/// `--from-focused`, New Window and the pane sidebar's + all do from a remote
+/// window. Dials on the GTK thread, as win32 does. A relay machine takes the
+/// store's renewable bearer first, then the one the parent was dialed with
+/// (a `--token` window leaves the store empty, T1277).
+pub fn redial(
+    app: *Application,
+    arena: Allocator,
+    parent: *RemoteLink.Link,
+    opts: struct { command: ?[]const u8 = null, working_directory: ?[]const u8 = null, shell: ?[]const u8 = null },
+    activate: bool,
+) RedialError!*Window {
     var machine = parent.machine;
     if (machine == .relay) {
-        // The store's renewable bearer first, then the one the parent was
-        // dialed with (a `--token` window leaves the store empty, T1277).
         if (resolveToken(arena)) |tok| machine.relay.token = tok;
     }
     const dialed = RemoteLink.dial(machine) catch |err| {
         log.warn("new window remote inherit: dial to {s} failed err={}", .{ machine.displayName(), err });
         return switch (ipc_remote_dial.outcomeFor(err)) {
-            .incompatible => try errorResponse(
-                c_alloc,
-                "incompatible Ghoztty version on the focused window's remote machine: update one side",
-                .{},
-            ),
-            else => try errorResponse(
-                c_alloc,
-                "failed to reach the focused window's remote machine: the agent is not running or not reachable",
-                .{},
-            ),
+            .incompatible => error.Incompatible,
+            else => error.Unreachable,
         };
     };
     const link = try RemoteLink.adopt(dialed, machine);
-    _ = open(app, .{
+    return open(app, .{
         .link = link,
-        .working_directory = nonEmpty(args.working_directory) orelse inherited.working_directory,
-        .shell = nonEmpty(args.shell),
-        .command = nonEmpty(args.command) orelse inherited.command,
-    }, args.focus);
-    return try server.successResponse(c_alloc, "created", null);
+        .working_directory = opts.working_directory,
+        .shell = opts.shell,
+        .command = opts.command,
+    }, activate);
+}
+
+/// New Window from `parent` when it rides a remote machine (T3827): Ctrl+
+/// Shift+N, and the pane sidebar's panel-header, rail and project-header +
+/// (Mac `newWindowFromSidebar` -> `newWindowInheritingRemote`). The window
+/// opens on the SAME machine over a fresh dial, running the pane's command in
+/// its remote cwd, in front, with `title` pinned when given (a project +).
+/// `.local` for a local pane: the caller opens its ordinary local window. A
+/// failed re-dial is `.failed`, and says so in a toast on the parent's window
+/// instead of opening a local window the user would take for the remote one
+/// (win32 `showRemoteOpenFailed`).
+pub const FromRemote = union(enum) { local, opened: *Window, failed };
+
+pub fn newWindowFrom(app: *Application, parent: *Surface, title: ?[]const u8) FromRemote {
+    const link = parent.remoteLink() orelse return .local;
+    var arena_state = std.heap.ArenaAllocator.init(c_alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const inherited = inheritFrom(arena, parent, link, true) catch Inherited{};
+    log.info("new window from a remote pane: opening on {s} title={s}", .{
+        link.machine.displayName(),
+        title orelse "-",
+    });
+    const win = redial(app, arena, link, .{
+        .command = inherited.command,
+        .working_directory = inherited.working_directory,
+    }, true) catch |err| {
+        const failure: remote_open_notice.Failure = if (err == error.Incompatible) .incompatible else .unreachable_machine;
+        const kind: remote_open_notice.Machine = if (link.machine == .relay) .relay else .tcp;
+        log.warn("new window from a remote pane: not opened on {s} failure={s}", .{
+            link.machine.displayName(),
+            @tagName(failure),
+        });
+        if (ext.getAncestor(Window, parent.as(gtk.Widget))) |w|
+            w.noticeRemoteOpenFailed(remote_open_notice.text(kind, failure));
+        return .failed;
+    };
+    if (title) |t| if (t.len > 0) win.setTitleOverride(t);
+    return .{ .opened = win };
 }
 
 /// Relay token resolution after an explicit `--token`: the signed-in account

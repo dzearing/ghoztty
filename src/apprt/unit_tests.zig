@@ -666,6 +666,9 @@ test {
     // flags are kept (T3557). No GTK imports.
     _ = @import("gtk/pane_sidebar_rows.zig");
     _ = @import("gtk/pane_sidebar_all.zig");
+    // ... and what New Window from a remote window says when that machine
+    // does not answer (T3827). No GTK imports.
+    _ = @import("gtk/remote_open_notice.zig");
 
     // The GTK image pane's pure half - the picture's sentinel URL, which
     // decoder a format goes to, the Linux missing-codec card, and the Mac's
