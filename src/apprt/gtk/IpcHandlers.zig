@@ -277,6 +277,11 @@ pub fn handleSeam(app: Context, request: Request) Allocator.Error!server.SeamRep
 /// it (`pane`, `rgb`, its tree `index`, the fade's `alpha` so far), in any
 /// window; null when none does.
 ///
+/// Each row's `working` is what its busy sheen is read from (T3824): a
+/// pane's own `Surface.isWorking` (activity state busy, or a live OSC 9;4
+/// report), a window header's or tile's panes' rolled up. `busy` is whether
+/// the row's pill carries the sheen now - a window header only while folded.
+///
 /// `--pane-hover=<pane id>:<y>`, `--pane-leave` and `--pane-drop=<pane
 /// id>:<y>` (T3756) are a PANE drag over the list - a rearrange header, the
 /// grab handle or a strip, any window's pane - through the list's pane drop

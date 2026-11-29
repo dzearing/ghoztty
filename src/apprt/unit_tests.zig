@@ -725,6 +725,10 @@ test {
     // A sidebar row's hover tint: which row tints its pane, the colours, the
     // eased fade (T3823). No GTK imports.
     _ = @import("gtk/pane_hover_tint.zig");
+    // Which sidebar rows sheen as busy: a pane working (activity state or a
+    // live OSC 9;4 report), a window's roll-up, a header only while folded
+    // (T3824). No GTK imports.
+    _ = @import("gtk/pane_busy.zig");
     // Stacked panes on GTK: where the grid and cards sit in the stage, a
     // strip's face and its turned label (T3567). No GTK imports.
     _ = @import("gtk/pane_stage_rules.zig");

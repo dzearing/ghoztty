@@ -91,9 +91,17 @@
 //! nothing, and a pane drag lets the tint go (`pane_hover_tint.zig`; the
 //! paint is the pane's own, `Surface.setHoverTint`).
 //!
+//! A busy pane's row or tile sheens (T3824; Mac `PaneSidebarBusySheen`): a
+//! pane is busy while its activity state says so or a live OSC 9;4 report
+//! is in force (`Surface.isWorking`, `pane_busy.zig`). A window rolls its
+//! panes' busy up, stashed ones included: its rail tile always shows it, its
+//! header only while folded. The sheen is a CSS animation on the row's pill
+//! (`pane-sidebar-busy`): the glint and the drift, slanted, moving right to
+//! left, inside a hairline rim.
+//!
 //! Not here yet: a row dropped into another
 //! window (T3699), and from T3606's
-//! remainder rename in place, the busy sheen, the width grip
+//! remainder rename in place, the width grip
 //! and hero-mode suppression.
 //!
 //! GTK main thread only.
@@ -127,6 +135,7 @@ const Tab = @import("class/tab.zig").Tab;
 const Workspaces = @import("Workspaces.zig");
 const PaneDrag = @import("PaneDrag.zig");
 const hover_tint = @import("pane_hover_tint.zig");
+const pane_busy = @import("pane_busy.zig");
 const pane_hue = @import("../win32/pane_hue.zig");
 
 const log = std.log.scoped(.gtk_pane_sidebar);
@@ -373,6 +382,13 @@ pub const Row = struct {
     draggable: bool = false,
     /// A window row's group, a project header's name; owned (T3697).
     project: ?[]u8 = null,
+    /// What the busy sheen is read from (T3824): a pane's own working
+    /// state, a window header's or tile's panes' rolled up; and whether the
+    /// row shows it (`pane_busy.rowShowsBusy`).
+    working: bool = false,
+    busy: bool = false,
+    /// The widget that draws the row's pill, which carries the sheen.
+    pill: ?*wk.GtkWidget = null,
 };
 
 alloc: Allocator,
@@ -714,7 +730,31 @@ pub fn paneOf(surface: *Surface) rows.Pane {
         .pwd = if (surface.getPwd()) |s| s else null,
         .banner = surface.getPaneBanner(),
         .viewer = surface.isViewer(),
+        .busy = surface.isWorking(),
     };
+}
+
+// ---- The busy sheen (T3824; Mac `PaneSidebarBusySheen`) ---------------------
+
+/// A window's panes' busy rolled up, stashed ones included (Mac
+/// `PaneSidebarWindowActivity.isBusy`).
+fn windowWorking(w: all.Window) bool {
+    for (w.panes) |p| if (p.busy) return true;
+    return false;
+}
+
+/// What a header row's sheen is read from: its window's roll-up; a project
+/// or the Ungrouped header has none.
+fn headWorking(item: all.Item, windows: []const all.Window) bool {
+    if (item.kind != .window or item.window >= windows.len) return false;
+    return windowWorking(windows[item.window]);
+}
+
+/// Put the sheen on (or leave it off) the widget that draws a row's pill.
+fn paintBusy(widget: *wk.GtkWidget, kind: pane_busy.RowKind, folded: bool, working: bool) bool {
+    const on = pane_busy.rowShowsBusy(kind, folded, working);
+    if (on) wk.gtk_widget_add_css_class(widget, "pane-sidebar-busy");
+    return on;
 }
 
 /// Every window of the all-windows list - each tab of each window, quick
@@ -840,7 +880,7 @@ fn refreshAll(self: *PaneSidebar, expanded: bool, home: ?[]const u8) Allocator.E
         },
         // A window row and a project header drag (T3697); the Ungrouped
         // header stays on top.
-        else => try self.addHeadRow(item, item.kind != .ungrouped),
+        else => try self.addHeadRow(item, item.kind != .ungrouped, headWorking(item, g.windows)),
     };
 }
 
@@ -875,7 +915,7 @@ fn refreshOwn(self: *PaneSidebar, home: ?[]const u8) error{ OutOfMemory, NotList
             if (item.window == own) panes_drawn += 1;
         },
         // This window's own list does not reorder the all-windows one.
-        else => try self.addHeadRow(item, false),
+        else => try self.addHeadRow(item, false, headWorking(item, g.windows)),
     };
     if (!headed and panes_drawn > 0) try self.addTrayRow(g.windows[own].key, 0, true);
 }
@@ -1043,6 +1083,8 @@ fn addPaneRow(self: *PaneSidebar, surface: *Surface, selected: bool, expanded: b
     const button = rowButton(selected, tooltip);
     const stashed = pane_stash.isStashed(surface);
     if (stashed) wk.gtk_widget_add_css_class(button, "pane-sidebar-stashed");
+    const working = surface.isWorking();
+    const busy = paintBusy(button, .pane, false, working);
     const content = wk.gtk_box_new(orientation_horizontal, 8);
     // An outline pane sits one step in from its window's row (the only
     // indent the outline has; grouped windows line up with lone ones).
@@ -1083,6 +1125,9 @@ fn addPaneRow(self: *PaneSidebar, surface: *Surface, selected: bool, expanded: b
         // A stashed pane's row drags too (T3698): up into the list it is
         // restored, within the tray it moves in the stash.
         .draggable = true,
+        .working = working,
+        .busy = busy,
+        .pill = button,
     };
     _ = wk.g_signal_connect_data(button, "clicked", @ptrCast(&onRowClicked), r, null, 0);
     if (r.draggable) addRowDragSource(r, button);
@@ -1283,7 +1328,7 @@ fn textBox(label: [:0]const u8, subtitle: ?[:0]const u8) *wk.GtkWidget {
 /// A header row of the outline: a window (its fold chevron, then its name
 /// and pane count, which raise it), a project or the Ungrouped header (one
 /// button that folds it).
-fn addHeadRow(self: *PaneSidebar, item: all.Item, draggable: bool) Allocator.Error!void {
+fn addHeadRow(self: *PaneSidebar, item: all.Item, draggable: bool, working: bool) Allocator.Error!void {
     const r = try self.alloc.create(Row);
     errdefer self.alloc.destroy(r);
     const kind: RowKind = switch (item.kind) {
@@ -1308,6 +1353,8 @@ fn addHeadRow(self: *PaneSidebar, item: all.Item, draggable: bool) Allocator.Err
         .unemphasized => wk.gtk_widget_add_css_class(row, "pane-sidebar-current"),
         .none => {},
     }
+    // A window's header sheens with its panes' busy while folded (T3824).
+    const busy = paintBusy(row, if (kind == .window) .window_head else .other, item.folded, working);
     const chevron = wk.gtk_button_new_from_icon_name(if (item.folded) "pan-end-symbolic" else "pan-down-symbolic");
     wk.gtk_widget_add_css_class(chevron, "flat");
     wk.gtk_widget_set_focus_on_click(chevron, 0);
@@ -1379,6 +1426,9 @@ fn addHeadRow(self: *PaneSidebar, item: all.Item, draggable: bool) Allocator.Err
         .project = project,
         // Not while its name is being edited: the field takes the pointer.
         .draggable = draggable and !editing,
+        .working = working,
+        .busy = busy,
+        .pill = row,
     };
     _ = wk.g_signal_connect_data(chevron, "clicked", @ptrCast(&onFoldClicked), r, null, 0);
     // The whole row is the handle (Mac `PaneSidebarItemDragView`); the
@@ -1413,6 +1463,9 @@ fn addWindowTile(self: *PaneSidebar, w: all.Window) Allocator.Error!void {
     const icon = wk.gtk_image_new_from_icon_name("window-restore-symbolic");
     wk.gtk_widget_set_halign(icon, align_center);
     wk.gtk_button_set_child(button, icon);
+    // A window's tile always shows its panes' busy (T3824).
+    const working = windowWorking(w);
+    const busy = paintBusy(button, .window_tile, false, working);
     r.* = .{
         .sidebar = self,
         .widget = button,
@@ -1423,6 +1476,9 @@ fn addWindowTile(self: *PaneSidebar, w: all.Window) Allocator.Error!void {
         .tooltip = tooltip,
         .selected = w.own,
         .count = w.panes.len,
+        .working = working,
+        .busy = busy,
+        .pill = button,
     };
     _ = wk.g_signal_connect_data(button, "clicked", @ptrCast(&onRowClicked), r, null, 0);
     try self.drawn.append(self.alloc, r);
@@ -2882,6 +2938,9 @@ pub fn report(self: *PaneSidebar, arena: Allocator) Allocator.Error!rows.Report 
         .tooltip = r.tooltip,
         .selected = r.selected,
         .stashed = r.stashed,
+        // Read off the widget, so the seam says what is drawn.
+        .busy = if (r.pill) |p| wk.gtk_widget_has_css_class(p, "pane-sidebar-busy") != 0 else false,
+        .working = r.working,
         .kind = switch (r.kind) {
             .pane => if (r.viewer) "viewer" else "terminal",
             else => @tagName(r.kind),

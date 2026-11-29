@@ -59,6 +59,7 @@ const viewer_links = @import("../viewer_links.zig");
 const color_math = @import("../../win32/color_math.zig");
 const pane_style = @import("../pane_style.zig");
 const pane_hover_tint = @import("../pane_hover_tint.zig");
+const pane_busy = @import("../pane_busy.zig");
 const Tab = @import("tab.zig").Tab;
 const window_seen = @import("../window_seen.zig");
 const draw_stats = @import("../draw_stats.zig");
@@ -747,6 +748,13 @@ pub const Surface = extern struct {
         // Progress bar
         progress_bar_timer: ?c_uint = null,
 
+        /// The last OSC 9;4 report while it is live (T3824), whatever
+        /// `progress-style` says about drawing the bar: what makes the pane
+        /// busy in the sidebar (`pane_busy.isWorking`). Null once removed or
+        /// lapsed; `busy_report_timer` lapses it 15 s after the last one.
+        busy_report: ?pane_busy.Report = null,
+        busy_report_timer: ?c_uint = null,
+
         // True while the bell is ringing. This will be set to false (after
         // true) under various scenarios, but can also manually be set to
         // false by a parent widget.
@@ -1332,8 +1340,57 @@ pub const Surface = extern struct {
     pub fn setActivityState(self: *Self, state: terminal.osc.Command.ActivityState) void {
         const priv = self.private();
         if (priv.activity_state == state) return;
+        const was = self.isWorking();
         priv.activity_state = state;
         if (ext.getAncestor(Window, self.as(gtk.Widget))) |window| window.syncActivity();
+        if (self.isWorking() != was) self.busyChanged();
+    }
+
+    /// Working, as the pane sidebar's sheen reads it (T3824; Mac
+    /// `PaneView.isWorking`): the activity state says busy, or a live OSC
+    /// 9;4 report says anything but remove.
+    pub fn isWorking(self: *Self) bool {
+        const priv = self.private();
+        return pane_busy.isWorking(priv.activity_state == .busy, priv.busy_report);
+    }
+
+    /// The pane went busy or idle: the sidebars that list it redraw. A
+    /// stashed pane is out of its window's widget tree, so every sidebar does.
+    fn busyChanged(self: *Self) void {
+        log.info("pane busy={} pane={s}", .{ self.isWorking(), self.paneId() });
+        if (ext.getAncestor(Window, self.as(gtk.Widget))) |window|
+            window.queueSidebarRefresh()
+        else
+            Window.refreshAllSidebars();
+    }
+
+    /// Keep (or drop) the report that holds the pane busy, and restart the
+    /// 15 s that lapses it (Mac `progressReportTimer`).
+    fn noteBusyReport(self: *Self, value: terminal.osc.Command.ProgressReport) void {
+        const priv = self.private();
+        const was = self.isWorking();
+        if (priv.busy_report_timer) |t| {
+            _ = glib.Source.remove(t);
+            priv.busy_report_timer = null;
+        }
+        const r = pane_busy.report(@tagName(value.state), value.progress);
+        if (r.state == .remove) {
+            priv.busy_report = null;
+        } else {
+            priv.busy_report = r;
+            priv.busy_report_timer = glib.timeoutAdd(pane_busy.EXPIRE_MS, busyReportLapsed, self);
+        }
+        if (self.isWorking() != was) self.busyChanged();
+    }
+
+    fn busyReportLapsed(ud: ?*anyopaque) callconv(.c) c_int {
+        const self: *Self = @ptrCast(@alignCast(ud.?));
+        const priv = self.private();
+        priv.busy_report_timer = null;
+        const was = self.isWorking();
+        priv.busy_report = null;
+        if (self.isWorking() != was) self.busyChanged();
+        return @intFromBool(glib.SOURCE_REMOVE);
     }
 
     /// The pane's tint, or null when it shows the configured background.
@@ -2214,6 +2271,10 @@ pub const Surface = extern struct {
         value: terminal.osc.Command.ProgressReport,
     ) void {
         const priv = self.private();
+
+        // The sidebar's busy reads every report, whether or not the bar is
+        // drawn (T3824).
+        self.noteBusyReport(value);
 
         // No matter what, we stop the timer because if we're removing
         // then we're done and otherwise we restart it.
@@ -3167,6 +3228,11 @@ pub const Surface = extern struct {
                 log.warn("unable to remove progress bar timer", .{});
             }
             priv.progress_bar_timer = null;
+        }
+
+        if (priv.busy_report_timer) |timer| {
+            _ = glib.Source.remove(timer);
+            priv.busy_report_timer = null;
         }
 
         if (priv.idle_rechild) |v| {

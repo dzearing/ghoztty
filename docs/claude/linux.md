@@ -725,7 +725,7 @@ private runtime dir, so a test app can never meet the user's.
   SIDEBAR HEADER: ALL PASS` (23 checks); `NEGATIVE=1` never folds and must
   fail H4. The other sidebar suites read pane rows by kind, so the header
   does not shift them. Not yet: the pencil (T3828),
-  the busy sheen (T3824), the width grip (T3825), hero suppression (T3826),
+  the width grip (T3825), hero suppression (T3826),
   a + from a remote window opening on its machine (T3827).
   **The hover tint (T3823; Mac `PaneSidebarHover`, win32 T2278)**: a pane's
   row or rail tile under the pointer tints THAT pane, in whichever window it
@@ -747,6 +747,24 @@ private runtime dir, so a test app can never meet the user's.
   SIDEBAR HOVER TINT: ALL PASS` (18 checks; H6 reads the rim and wash out of
   the pane's own capture); `NEGATIVE=1` never hovers and must fail H2. The
   glyph is not yet drawn in the hue (stock symbolic icons; T3932).
+  **The busy sheen (T3824; Mac `PaneSidebarBusySheen`, win32 T2279/T2447)**:
+  a pane is busy (`Surface.isWorking`) while its activity state is `busy`
+  (`+set-state`, OSC 7777) or a live OSC 9;4 report says anything but remove
+  - read whether or not `progress-style` draws the bar, and lapsed 15 s after
+  the last report (`busy_report_timer`). A change re-draws the sidebars
+  listing it (every one for a stashed pane, which is out of the widget tree)
+  and logs `pane busy=<bool> pane=<id>`. Its row or tile sheens; a window
+  rolls its panes' busy up, stashed ones included: its all-windows rail tile
+  always shows it, its header only while folded (`pane_busy.rowShowsBusy`,
+  none lane). The sheen is the `pane-sidebar-busy` CSS class on the row's
+  pill (`style.css`): the glint and the drift as two 45-degree layers on ONE
+  10 s keyframe cycle (two animations on one property override each other),
+  in `alpha(currentColor, ...)` so it is white on dark and dark on light,
+  inside a hairline rim. Seam: each `pane-sidebar` row's `working` (the
+  pane's own state, a window's roll-up) and `busy` (read off the pill's
+  class). Acceptance: `wsl-run.ps1 -CommandFile test\linux\cli-sidebar-busy.sh`,
+  ends `CLI SIDEBAR BUSY: ALL PASS` (18 checks, incl. B15's 15 s lapse);
+  `NEGATIVE=1` sends a remove in place of the report and must fail B2.
   `--view` on `+new-window`/`+split` opens a viewer pane (T3411, below).
 - **Names (T3370)** follow win32's rules exactly (`apprt/ipc/target_lookup.zig`,
   T2250): a window name is global (`+new-window --target`, else a minted

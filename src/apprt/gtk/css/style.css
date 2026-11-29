@@ -420,6 +420,48 @@ tabbar tab.pane-drag-dwell {
   background-color: alpha(@accent_bg_color, 0.35);
 }
 
+/*
+ * A busy pane's row or tile, and a busy window's tile or folded header
+ * (T3824; pane-sidebar.md "Activity", Mac PaneSidebarBusySheen): two bands
+ * slanted 45 degrees ("/") moving right to left - the glint, a faint band of
+ * light (25%) across the pill every 2s starting and ending off it, and the
+ * drift, a wide soft gradient (2-8% of the foreground) one period every 5s -
+ * inside a hairline rim, so the pill's silhouette always shows. The
+ * foreground is white on dark and near-black on light, which is the Mac's
+ * split. The 0.6s fade in and out is the transition on the class.
+ */
+.pane-sidebar .pane-sidebar-busy {
+  background-image:
+    linear-gradient(45deg, transparent 42%, alpha(currentColor, 0.25) 50%, transparent 58%),
+    linear-gradient(45deg, alpha(currentColor, 0.02), alpha(currentColor, 0.08), alpha(currentColor, 0.02), alpha(currentColor, 0.08), alpha(currentColor, 0.02));
+  background-size: 300% 100%, 200% 100%;
+  background-repeat: no-repeat, repeat-x;
+  box-shadow: inset 0 0 0 1px alpha(currentColor, 0.10);
+  animation: pane-sidebar-sheen 10s linear infinite;
+  transition: background-image 600ms ease-in-out, box-shadow 600ms ease-in-out;
+}
+
+/*
+ * One animation for both layers (two on one property would override each
+ * other): 10s is five glints (2s) and two drifts (5s). The glint layer runs
+ * 0 -> 100% every 2s; the drift layer 0 -> 100% (one 200%-wide image's
+ * period, so it is seamless) every 5s, both right to left.
+ */
+@keyframes pane-sidebar-sheen {
+  0% { background-position: 0% 0, 0% 0; }
+  19.99% { background-position: 100% 0, 40% 0; }
+  20% { background-position: 0% 0, 40% 0; }
+  39.99% { background-position: 100% 0, 80% 0; }
+  40% { background-position: 0% 0, 80% 0; }
+  49.99% { background-position: 50% 0, 100% 0; }
+  50% { background-position: 50% 0, 0% 0; }
+  59.99% { background-position: 100% 0, 20% 0; }
+  60% { background-position: 0% 0, 20% 0; }
+  79.99% { background-position: 100% 0, 60% 0; }
+  80% { background-position: 0% 0, 60% 0; }
+  100% { background-position: 100% 0, 100% 0; }
+}
+
 /* A stashed pane's row (T3596): out of the layout, so dimmed. */
 .pane-sidebar .pane-sidebar-row.pane-sidebar-stashed {
   opacity: 0.55;

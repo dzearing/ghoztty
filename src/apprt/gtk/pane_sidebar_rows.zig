@@ -61,6 +61,9 @@ pub const Pane = struct {
     pwd: ?[]const u8 = null,
     banner: ?[]const u8 = null,
     viewer: bool = false,
+    /// Working (T3824, `pane_busy.isWorking`): what its row sheens with and
+    /// its window rolls up. Not text: nothing here reads it.
+    busy: bool = false,
 };
 
 pub const Text = struct {
@@ -281,6 +284,11 @@ pub const Report = struct {
         selected: bool,
         /// A pane stashed out of its window's layout (T3596).
         stashed: bool = false,
+        /// The row sheens as busy now (T3824): it carries the sheen's style
+        /// class. `working` is what the sheen is read from - a pane's own
+        /// state, a window's panes' rolled up.
+        busy: bool = false,
+        working: bool = false,
         /// `terminal` / `viewer` for a pane; `window`, `project`,
         /// `ungrouped` for a header; `tile` for a rail window tile.
         kind: []const u8,
