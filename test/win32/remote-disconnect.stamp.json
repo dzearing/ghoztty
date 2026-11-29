@@ -1,8 +1,8 @@
 {
     "guard":  "remote-disconnect",
     "script":  "test/win32/remote-disconnect.ps1",
-    "generated":  "2026-11-29T05:06:57-08:00",
-    "commit":  "21e68e5e87",
+    "generated":  "2026-11-29T05:23:54-08:00",
+    "commit":  "72af01958a",
     "uncommitted":  [
 
                     ],
