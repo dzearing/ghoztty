@@ -29,8 +29,11 @@
 #               where it started and where it settled (a jump scores 0)
 #   .6 whole:   a block on show at both ends of the glide is on screen in
 #               every frame (rows of it present >= 90% of its rest height)
-#   .7 held:    no block is ever taller, or wider, than its rest size (+2 px):
-#               a held card is clipped, never stretched
+#   .7c/.7r drawn: the panes log the cell size they draw at, and every block
+#               at rest measures 16 cells by 8 rows of it (+-2 px) - T2776:
+#               a film stretched in EVERY frame has a stretched rest too
+#   .7 held:    no block is ever taller, or wider, than that drawn size
+#               (+2 px): a held card is clipped, never stretched
 #   .8 untorn:  in every frame each block's rows share one left edge and one
 #               right edge (within 2 px)
 #   .F          the ghost never took the foreground
@@ -222,7 +225,12 @@ param(
     # (the first is the scored glide; the rest alternate between the tucked
     # strips at either end). Reported as p50/p95 in ms and display refreshes,
     # never scored: the measurement, not a gate.
-    [int]$Clicks = 1
+    [int]$Clicks = 1,
+    # T2776: GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM=1 (debug builds) shows
+    # every comp-present pane's source rectangle stretched over its bucketed
+    # buffer, the pre-T2625 shape - the composition arms' .7r must then go
+    # red from the first frame, since the film's own rest frame is stretched.
+    [switch]$NoSourceTransform
 )
 
 $ErrorActionPreference = 'Continue'
@@ -251,7 +259,7 @@ if ($NegativeControl) { $SlideMs = 0; "NEGATIVE CONTROL: the slide is 0 ms (an i
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-glide-$PID" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_GLIDE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_DEBUG_GLIDE_STALL_MS', 'GHOZTTY_GLIDE_DECLARE', 'GHOZTTY_DEBUG_GLIDE_STALL_AT', 'GHOZTTY_FACE_COMP', 'GHOZTTY_DEBUG_GLIDE_LIVE_FACE', 'GHOZTTY_GLIDE_REGION_CUT', 'GHOZTTY_GLIDE_LANDING_TIMER', 'GHOZTTY_SIDEBAR_COLUMN_DECLARE', 'GHOZTTY_SIDEBAR_COLUMN_MS', 'GHOZTTY_STRIP_FACE_HOLD'
+$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_GLIDE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_DEBUG_GLIDE_STALL_MS', 'GHOZTTY_GLIDE_DECLARE', 'GHOZTTY_DEBUG_GLIDE_STALL_AT', 'GHOZTTY_FACE_COMP', 'GHOZTTY_DEBUG_GLIDE_LIVE_FACE', 'GHOZTTY_GLIDE_REGION_CUT', 'GHOZTTY_GLIDE_LANDING_TIMER', 'GHOZTTY_SIDEBAR_COLUMN_DECLARE', 'GHOZTTY_SIDEBAR_COLUMN_MS', 'GHOZTTY_STRIP_FACE_HOLD', 'GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -527,7 +535,27 @@ function Measure-Frame($path) {
     } finally { $bmp.Dispose() }
 }
 
-function Score-Film($arm, $fdir) {
+# T2776: the size the app DREW each block at - 16 cells by 8 rows (Paint) at
+# the cell size the panes report in their `pane grid last row ... cell_h= cell_w=`
+# debug line. The film cannot vouch for this on its own: a picture stretched
+# by the same factor in every frame (T2598's source rectangle, 1.22x wide on
+# every comp-present pane) has a stretched REST size too, so a .7 that only
+# compares a card with its own first frame passed it for five days. Returns
+# $null when no pane logged a cell size (a release build, or an older one).
+function Get-DrawnBlock($err) {
+    $m = [regex]::Matches((Read-Text $err), 'pane grid last row hwnd=(\d+) .*?cell_h=(\d+) cell_w=(\d+)')
+    if ($m.Count -eq 0) { return $null }
+    $last = @{}
+    foreach ($x in $m) { $last[$x.Groups[1].Value] = "$($x.Groups[3].Value)x$($x.Groups[2].Value)" }
+    $sizes = @($last.Values | Sort-Object -Unique)
+    $cw = [int]$m[$m.Count - 1].Groups[3].Value; $ch = [int]$m[$m.Count - 1].Groups[2].Value
+    return [pscustomobject]@{ W = 16 * $cw; H = 8 * $ch; Cell = "${cw}x$ch"; Sizes = $sizes; Panes = $last.Count }
+}
+
+function Score-Film($arm, $fdir, $err) {
+    $drawn = Get-DrawnBlock $err
+    Assert "$arm.7c the panes logged the cell size they draw at ($(if ($drawn) { "cell $($drawn.Cell) over $($drawn.Panes) pane(s), so a block is $($drawn.W)x$($drawn.H)$(if ($drawn.Sizes.Count -gt 1) { '; panes disagree: ' + ($drawn.Sizes -join ', ') })" } else { 'no cell_w line in the log' }))" ($null -ne $drawn -and $drawn.Sizes.Count -eq 1)
+    $drawnBad = @()
     $rows = @(Get-Content (Join-Path $fdir 'frames.txt') | Where-Object { $_ -match '^\d' } | ForEach-Object {
             $p = $_ -split ' '
             [pscustomobject]@{ I = [int]$p[0]; T = [double]$p[1] / 10000.0; B = (Measure-Frame (Join-Path $fdir ('f{0:d4}.bmp' -f [int]$p[0]))) }
@@ -545,6 +573,16 @@ function Score-Film($arm, $fdir) {
         if ($ref.Rows -eq 0) { "    $($colourNames[$k]): never on show"; continue }
         $restH = $ref.Rows
         $restW = $ref.RightMax - $ref.LeftMin + 1
+        # T2776: the rest frame is only a picture of the card; the size it
+        # was drawn at is the app's. Score the rest against it, and hold
+        # every frame to it rather than to the rest frame.
+        $heldW = $restW; $heldH = $restH
+        if ($drawn) {
+            if ([Math]::Abs($restW - $drawn.W) -gt 2 -or [Math]::Abs($restH - $drawn.H) -gt 2) {
+                $drawnBad += "$($colourNames[$k]) ${restW}x$restH at rest (f$(if ($on0) { $first.I } else { $last.I })) vs drawn $($drawn.W)x$($drawn.H)"
+            }
+            $heldW = $drawn.W; $heldH = $drawn.H
+        }
         $positions = @{}
         $lo = $null; $hi = $null
         if ($on0 -and $on1) { $lo = [Math]::Min($a.RightMax, $z.RightMax); $hi = [Math]::Max($a.RightMax, $z.RightMax) }
@@ -575,7 +613,7 @@ function Score-Film($arm, $fdir) {
             $seen++
             if ($on0 -and $on1 -and $b.Rows -lt [Math]::Floor(0.9 * $restH)) { $missing++ }
             $w = $b.RightMax - $b.LeftMin + 1
-            if ($b.Rows -gt $restH + 2 -or $w -gt $restW + 2) { $heldBad += "$($colourNames[$k]) f$($f.I) ${w}x$($b.Rows) vs rest ${restW}x$restH" }
+            if ($b.Rows -gt $heldH + 2 -or $w -gt $heldW + 2) { $heldBad += "$($colourNames[$k]) f$($f.I) ${w}x$($b.Rows) vs $(if ($drawn) { 'drawn' } else { 'rest' }) ${heldW}x$heldH" }
             # Torn: rows disagree on an edge. A card's clip is a straight
             # vertical line, so occlusion moves an edge for every row at once.
             # A card coming out of (or going into) its strip is judged only
@@ -612,7 +650,8 @@ function Score-Film($arm, $fdir) {
     }
     Assert "$arm.5 glide: a card is seen at $glideBest positions on the way ($glideWho; need 2+) - it slides, it does not jump" ($glideBest -ge 2)
     Assert "$arm.6 whole: every card on show at both ends is on screen in every frame$(if ($wholeBad) { ': ' + ($wholeBad -join '; ') })" ($wholeBad.Count -eq 0)
-    Assert "$arm.7 held: no card's picture is ever larger than its rest size (clipped, never stretched)$(if ($heldBad) { ': ' + (($heldBad | Select-Object -First 4) -join '; ') + " ($($heldBad.Count))" })" ($heldBad.Count -eq 0)
+    Assert "$arm.7r drawn: every card at rest is the size the app drew it at, 16 cells by 8 rows (+-2 px)$(if ($drawnBad) { ': ' + ($drawnBad -join '; ') })" ($null -ne $drawn -and $drawnBad.Count -eq 0)
+    Assert "$arm.7 held: no card's picture is ever larger than the size it was drawn at (clipped, never stretched)$(if ($heldBad) { ': ' + (($heldBad | Select-Object -First 4) -join '; ') + " ($($heldBad.Count))" })" ($heldBad.Count -eq 0)
     Assert "$arm.8 untorn: every card's rows share one left and one right edge in every frame$(if ($tornBad) { ': ' + (($tornBad | Select-Object -First 4) -join '; ') + " ($($tornBad.Count))" })" ($tornBad.Count -eq 0)
     # T2561: the popup arms' faces are on film through --popups, so they are
     # scored the same way as the tree's.
@@ -1192,6 +1231,7 @@ try {
         $err = Join-Path $dir 'stderr.txt'
         if ($NoColumnDeclare) { $env:GHOZTTY_SIDEBAR_COLUMN_DECLARE = '0' } else { Remove-Item env:GHOZTTY_SIDEBAR_COLUMN_DECLARE -ErrorAction SilentlyContinue }
         if ($NoFaceHold) { $env:GHOZTTY_STRIP_FACE_HOLD = '0' } else { Remove-Item env:GHOZTTY_STRIP_FACE_HOLD -ErrorAction SilentlyContinue }
+        if ($NoSourceTransform) { $env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM = '1' } else { Remove-Item env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM -ErrorAction SilentlyContinue }
         if ($arm -eq 'sidebar') { $env:GHOZTTY_SIDEBAR_COLUMN_MS = "$SlideMs" } else { Remove-Item env:GHOZTTY_SIDEBAR_COLUMN_MS -ErrorAction SilentlyContinue }
         if ($arm -eq 'strip') { Invoke-StripArm $arm $dir $err; continue }
         if ($arm -eq 'sidebar') { Invoke-SidebarArm $arm $dir $err; continue }
@@ -1282,7 +1322,7 @@ try {
         $lat = @()
         $l0 = Measure-StartLatency $fdir $clickT $err
         if ($l0) { $lat += $l0 }
-        Score-Film $arm $fdir
+        Score-Film $arm $fdir $err
 
         # T2571: what the glide moved, from the pass that landed it.
         $moves = $null

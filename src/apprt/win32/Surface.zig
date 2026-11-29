@@ -6076,17 +6076,21 @@ pub fn applyResize(self: *Surface, width: u32, client_height: u32) void {
     if (size_timer) |*t| self.parent_window.addResizeUs(t.read() / std.time.ns_per_us);
     // banner-row-align.ps1's oracle (T2707): where the grid's last row ends,
     // in this window's client px. The harness adds the window's screen top, so
-    // a banner that moved the last row reads as a different number.
+    // a banner that moved the last row reads as a different number. The cell
+    // size at the end is comp-glide-hold-onscreen.ps1's (T2776): the size a
+    // block of N cells was DRAWN at, which a film that stretches every frame
+    // by the same factor cannot vouch for on its own.
     {
         const sz = self.core_surface.size;
         const rows = sz.grid().rows;
-        log.debug("pane grid last row hwnd={d} bottom={d} band={d} pad_top={d} rows={d} cell_h={d}", .{
+        log.debug("pane grid last row hwnd={d} bottom={d} band={d} pad_top={d} rows={d} cell_h={d} cell_w={d}", .{
             if (self.hwnd) |h| @intFromPtr(h) else 0,
             band + sz.padding.top + @as(u32, rows) * sz.cell.height,
             band,
             sz.padding.top,
             rows,
             sz.cell.height,
+            sz.cell.width,
         });
     }
 
