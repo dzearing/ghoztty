@@ -1,19 +1,19 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-11-28T19:10:18-08:00",
-    "commit":  "82ccaba947",
+    "generated":  "2026-11-28T19:11:32-08:00",
+    "commit":  "4a5461190a",
     "uncommitted":  [
-                        "docs/claude/linux.md"
+                        "docs/claude/testing.md"
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
                   "docs/claude/build.md":  "4030dcb825def93b623b9450485ef04f54bd4ea018a2ee44df6424f41cd1d112",
                   "docs/claude/cli.md":  "29312c25cafde50d007a9c87530f6fc5e30a41d035b67337f2cf4c4b4969685c",
-                  "docs/claude/linux.md":  "33160924d4ec7989012a2ea4b3a6a94570fd2e39528859d83b4858acab56007d",
+                  "docs/claude/linux.md":  "4b077a703be636e375e8d2f11bfad0f62b3e1165311c43680adfb78a804ee54e",
                   "docs/claude/remote.md":  "8fab00e61609bd6a0e94e08c582def1af623cb6287e8fa7cd664162ba4347e50",
                   "docs/claude/sessions.md":  "9be06e891730189d2ed1c56a49836a910d8c65a872f29ac7779f6a42bf6e15bd",
-                  "docs/claude/testing.md":  "f03e96c66281beefb32f093085bc24f4519ba0f25f4f4ec146df2a64d036b487",
+                  "docs/claude/testing.md":  "62cbbfc9bfd791f068d20a855e540d476666158107f181cb9ea73b55f1c34092",
                   "docs/claude/viewers.md":  "de51d9dcfe632a8b9b947120b8952648fdb3829444b162bc04e072f210308333",
                   "docs/claude/win32-ui.md":  "0d161ccd181de4fdb54cf6a4b434abc75dcc00f65094c681df21dfab7ac05e55",
                   "go.md":  "ca1be588f5cec28f827b60f6efe00925ce4139b21929dfe05e57933e109434a4",

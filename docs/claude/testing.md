@@ -1241,6 +1241,18 @@ leak and modal sweeps run once at the end instead of between scripts, so a
 leak cannot be pinned on one script. When that attribution matters, run serial.
 Acceptance: `test\win32\suite-run.ps1` (section W).
 
+**A run outside a worker starts from default chrome preferences too** (T2726).
+A serial, exclusive, confirm or hand run shares the real `%LOCALAPPDATA%`, where
+the debug build remembers chrome tastes (`viewer_sidepanel_width-debug`,
+`pane_sidebar-debug`, panel frames, palette history ...) - so one run's drag
+used to be the next run's default (T2380 stayed red nine days on a card width).
+Loading `lib\TestDesktop.ps1` now arms `lib\ChromePrefVault.ps1` on the real
+folder only: the prefs are vaulted, reset to the design defaults, and put back
+byte-for-byte when the last concurrent run exits (a killed run's are recovered by
+the next). `GHOZTTY_TEST_CHROME_PREFS=keep` opts a hand run out. A new `-debug`
+name in `src\apprt\win32` must be classified in the vault's table, or
+`test\win32\chrome-pref-vault.ps1` (a harness-floor member) fails.
+
 **A red script is RE-RUN ALONE before it becomes a task** (T1137). "The feature
 is broken" and "the test is broken" produce exactly the same red row, and the
 sweep of 2026-08-22 filed thirty-one tasks off its red rows without anyone

@@ -2682,6 +2682,14 @@ function New-TestStdErrPath {
 # Inherited by every child: `StartProcess` passes a null lpEnvironment.
 $env:GHOZTTY_DEBUG_MARKER = '0'
 
+# T2726: and the remembered chrome preferences (TOC card width, pane sidebar
+# flags and order, panel frames, ...) start at the design defaults, the way
+# they do in an acceptance worker's private LOCALAPPDATA. Only a run on the
+# user's real LOCALAPPDATA vaults them, and the user's own copies go back when
+# the last such run exits. See lib\ChromePrefVault.ps1.
+. (Join-Path $PSScriptRoot 'ChromePrefVault.ps1')
+Initialize-TestChromePrefVault
+
 # VK codes by friendly name. Single characters fall through to VkKeyScan-free
 # uppercase mapping, which is what every existing script already assumes.
 $script:GhozttyTestVk = @{

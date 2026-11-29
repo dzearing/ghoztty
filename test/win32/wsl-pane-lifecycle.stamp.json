@@ -1,8 +1,8 @@
 {
     "guard":  "wsl-pane-lifecycle",
     "script":  "test/win32/wsl-pane-lifecycle.ps1",
-    "generated":  "2026-11-28T18:54:33-08:00",
-    "commit":  "5dfdf058b7",
+    "generated":  "2026-11-28T19:13:46-08:00",
+    "commit":  "4a5461190a",
     "uncommitted":  [
 
                     ],

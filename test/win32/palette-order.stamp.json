@@ -1,14 +1,16 @@
 {
     "guard":  "palette-order",
     "script":  "test/win32/palette-order.ps1",
-    "generated":  "2026-10-23T11:37:09-07:00",
-    "commit":  "653380ef1",
+    "generated":  "2026-11-28T18:31:21-08:00",
+    "commit":  "4a5461190a",
     "uncommitted":  [
-                        "src/apprt/win32/palette_order.zig",
-                        "test/win32/palette-order.ps1"
+
                     ],
     "files":  {
                   "src/apprt/win32/palette_order.zig":  "05259b9c6e5c8ce55d12f782cae5056fad8d585e8b425ad194744487f8ae5c4c",
                   "test/win32/palette-order.ps1":  "1aa851b76eaafbb3d721aece4d5f934a9a142e0d9d23ac8b1645d38b86727580"
-              }
+              },
+    "code":  {
+                 "test/win32/palette-order.ps1":  "code1:d98ad922da7d044b75c6b743247bdd2c34732b04de996c63e28ac193a72756e5"
+             }
 }
