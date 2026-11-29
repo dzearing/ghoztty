@@ -182,7 +182,11 @@ default), and no `GSK_RENDERER` is set (even empty). It stays set for the app's
 life; `Surface` strips it from children. Log lines: `wslg: setting
 GSK_RENDERER=gl ...`, `wslg: renderer left to the environment ...`.
 `test/linux/window-close-hang.sh` proves it (C0f, C1-C3); `NEGATIVE=1` exports
-`GSK_RENDERER=ngl` and fails. Disproven on the way: a `glFinish` before the
+`GSK_RENDERER=ngl` and fails. The SIGTERM quit tears windows down through the
+same unrealize (T3677 saw it segfault there about one run in three, T3656 hang
+there), so `test/linux/quit-crash.sh` (T3821) loops launch, draw, SIGTERM:
+Q1-Q3 require every quit to exit on its own with no segfault and no quit
+backstop; `NEGATIVE=1` is the same `ngl` control. Disproven on the way: a `glFinish` before the
 unrealize, `GDK_GL_DISABLE=sync`, `mesa_glthread=false`, `GALLIUM_THREAD=0`.
 What gl costs (T3904): `RENDERER=gl|ngl bash test/linux/resize-frame-cost.sh`
 measures either one; over five pairs gl drew ~0.14 ms dearer per frame with the
