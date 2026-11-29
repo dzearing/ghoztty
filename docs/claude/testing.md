@@ -1085,7 +1085,10 @@ leak counts, builds, nested harnesses — nothing runs beside it). Rules for you
   `scripts\lib\InputDesktopExceptions.ps1`, and such a job prints
   `NOT RUN (input-desktop-exception) <script>: <reason>` without making the run
   red. guard-due reads its row as advisory for the same reason, so it is owed
-  until a person runs the script directly while the user is away. An entry
+  until a person runs the script directly while the user is away - or a lane-a
+  turn runs it inside D104's night window (00:00-04:00, user absent, display
+  lit), asking `scripts\night-window.ps1 check` before each run (T3952; the
+  card that owes it is parked `blocked(night window: ...)`). An entry
   whose reason opens `(T<id>) -<Flag> only:` refuses only the run carrying that
   switch (divider-flicker's `-Live`).
 - `-Width 1` is the serial baseline (every script from the real repo, your

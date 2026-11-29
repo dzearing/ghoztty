@@ -380,6 +380,10 @@ $Registry = @(
     # 4f366d19d: `next` re-queues tasks parked for an idle box when the box
     # reads idle. A report, never a gate: it hands work out, it refuses none.
     [pscustomobject]@{ Label = 'BOX IDLE'; Kind = 'status' }
+    # T3952: the same re-queue for a `blocked(night window: ...)` park, inside
+    # D104's 12am-4am window. Hands work out, refuses none (P0h of the seat
+    # harness).
+    [pscustomobject]@{ Label = 'NIGHT WINDOW OPEN'; Kind = 'status' }
     # T3073: `next` re-queues a parked task whose own date / closed-count
     # trigger fired. Hands work out, refuses none.
     [pscustomobject]@{ Label = 'REQUEUED'; Kind = 'status' }

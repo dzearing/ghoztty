@@ -1813,6 +1813,38 @@ switch ($Command) {
             }
         }
 
+        # T3952: D104's night window. A park written `blocked(night window: ...)`
+        # waits for an @input-desktop-exception run that D104 allows 12am-4am
+        # (lane a, user absent, display lit - lib\NightWindow.ps1). While the
+        # window is open it is todo again, at its own priority; the rest of the
+        # day it is named and left. Unlike the idle parks below, naming an
+        # exception script does not hold it: the window IS the permission.
+        $nightRx = '^blocked\(night window\b'
+        $nightParked = @($ordered | Where-Object { $_.Status -match $nightRx -and (Test-SeatMatch $_.Seat $wantSeat) -and (Test-LaneMatch $_.Lane) -and -not $heldElsewhere.ContainsKey($_.Id) })
+        if ($nightParked.Count -gt 0) {
+            $night = $null
+            try {
+                . (Join-Path $RepoRoot 'scripts\lib\NightWindow.ps1')
+                $night = Get-NightWindow -Lane (Get-ThisLaneId) -Repo $RepoRoot
+            }
+            catch { Write-Host ("      WARNING: night window not checked: {0}" -f $_.Exception.Message) }
+            if ($night -and $night.Open) {
+                Write-Host ("NIGHT WINDOW OPEN ({0}): {1} parked for D104's window - back in the queue now" -f $night.Reason, (($nightParked | ForEach-Object { $_.Id }) -join ', '))
+                foreach ($p in $nightParked) {
+                    $p.Status = 'todo'
+                    if ($Claim) {
+                        $pt = [System.IO.File]::ReadAllText($p.Path, [System.Text.Encoding]::UTF8)
+                        $pt = [regex]::Replace($pt, '(?m)^status:\s*.*$', 'status: "todo"', 1)
+                        Write-TaskFileText -Path $p.Path -Text $pt
+                        Add-ProgressNote -Path $p.Path -SessionId $Session -NoteText ("night window open at claim time ({0}): back to todo for the live run. Run it NOW, asking scripts\night-window.ps1 check before EACH live script; if it says CLOSED, commit what ran and re-park as blocked(night window: <what is left>)." -f $night.Reason)
+                    }
+                }
+            }
+            elseif ($night) {
+                Write-Host ("      parked for the night window: {0} ({1})" -f (($nightParked | ForEach-Object { $_.Id }) -join ', '), $night.Reason)
+            }
+        }
+
         # A task parked as blocked(needs the box idle / unlocked / user away) is
         # waiting on a condition nobody re-checked: on the night of 2026-10-28
         # the user slept 8 hours while T2418/T2395/T2396 sat parked and every

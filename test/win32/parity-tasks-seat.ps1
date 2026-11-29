@@ -886,6 +886,73 @@ try {
     $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $prevDisplay
 }
 
+""
+"P0h. a night-window park comes back only inside D104's window (T3952)"
+# 2026-11-29: T2419/T2610/T2416 were finished P0 cures whose one step left was
+# an input-desktop run. D104 allows those 12am-4am; nothing read the hour, so
+# triage closed them as needs-user. The park now names the window instead.
+Reset-Fixture
+New-FixtureTask -Id 'T1' -Status 'blocked(night window: re-run divider-ghost.ps1 -Live on the release build)' -PriorityLine 'priority: "P0"'
+New-FixtureTask -Id 'T2' -Status 'todo' -PriorityLine 'priority: "P1"'
+$prevPresence = $env:GHOZTTY_TEST_FORCE_USER_PRESENCE
+$prevDisplay = $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE
+$prevNow = $env:GHOZTTY_NIGHT_WINDOW_NOW
+$prevLane = $env:GHOZTTY_LOOP_LANE
+try {
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    # Negative control first: an idle, lit box at 14:00 is NOT the window.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T14:00:00'
+    $r = Task-Run @('next')
+    Assert 'P0h1 daytime, box idle: the park is named and held' ($r.Out -match 'parked for the night window: T1 \(outside D104' -and $r.Out -match 'NEXT: T2')
+    Assert 'P0h2 daytime: no idle-box re-queue of a night park either' ($r.Out -notmatch 'BOX IDLE' -and $r.Out -notmatch 'NIGHT WINDOW OPEN')
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T01:30:00'
+    $r = Task-Run @('next')
+    Assert 'P0h3 01:30, idle, lit: the park is back in the queue, ahead of the P1' ($r.Out -match 'NIGHT WINDOW OPEN[^\r\n]*: T1 parked' -and $r.Out -match 'NEXT: T1')
+    Assert 'P0h4 plain next writes nothing' ((Get-Content -Raw (Join-Path $fixture 'T1.md')) -match '(?m)^status: "blocked\(night window')
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'present'
+    $r = Task-Run @('next')
+    Assert 'P0h5 01:30, user present: held, with the presence reason' ($r.Out -match 'parked for the night window: T1 \(inside D104''s window, but the user is present' -and $r.Out -match 'NEXT: T2')
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'off'
+    $r = Task-Run @('next')
+    Assert 'P0h6 01:30, display off: held' ($r.Out -match 'parked for the night window: T1 [^\r\n]*display is off' -and $r.Out -match 'NEXT: T2')
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T03:55:00'
+    $r = Task-Run @('next')
+    Assert 'P0h7 03:55: too close to 04:00 to start a run' ($r.Out -match 'parked for the night window: T1 [^\r\n]*too little time' -and $r.Out -match 'NEXT: T2')
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T01:30:00'
+    $env:GHOZTTY_LOOP_LANE = 'b'
+    $r = Task-Run @('next')
+    Assert 'P0h8 lane b inside the window: held for lane a' ($r.Out -match 'parked for the night window: T1 \(lane b: only lane a' -and $r.Out -match 'NEXT: T2')
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $r = Task-Run @('next', '-Claim')
+    $t1 = Get-Content -Raw (Join-Path $fixture 'T1.md')
+    Assert 'P0h9 next -Claim claims it' ($t1 -match '(?m)^status: "in-progress"$')
+    Assert 'P0h10 with a note that says to re-check before each live script' ($t1 -match 'night window open at claim time' -and $t1 -match 'night-window\.ps1 check before EACH')
+    # The park wording is not a park on the user (validate's USER PARK).
+    Reset-Fixture
+    New-FixtureTask -Id 'T1' -Status 'blocked(night window: chainfold.ps1 -Live x3 with the presenter on)' -PriorityLine 'priority: "P0"'
+    $r = Task-Run @('validate')
+    Assert 'P0h11 a night-window park is not a USER PARK' ($r.Out -notmatch 'USER PARK')
+    # And the CLI answers the same question with an exit code.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T01:30:00'
+    $o = & powershell -NoProfile -File (Join-Path $Repo 'scripts\night-window.ps1') check 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0h12 night-window.ps1 check: OPEN exits 0' ($LASTEXITCODE -eq 0 -and $o -match 'NIGHT WINDOW OPEN')
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T12:00:00'
+    $o = & powershell -NoProfile -File (Join-Path $Repo 'scripts\night-window.ps1') check 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0h13 night-window.ps1 check: CLOSED exits 3' ($LASTEXITCODE -eq 3 -and $o -match 'NIGHT WINDOW CLOSED: outside')
+} catch {
+    "  FAIL P0h the night-window section threw: $_"
+    $script:failures++
+} finally {
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = $prevPresence
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $prevDisplay
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = $prevNow
+    $env:GHOZTTY_LOOP_LANE = $prevLane
+}
+
 "P. set-status gates the way OUT of blocked(...)"
 Reset-Fixture
 $unblockText = 'powercfg PROCTHROTTLEMAX must read 99 (boost off) before this comes back.'

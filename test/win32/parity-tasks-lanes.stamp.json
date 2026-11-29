@@ -1,19 +1,19 @@
 {
     "guard":  "parity-tasks-lanes",
     "script":  "test/win32/parity-tasks-lanes.ps1",
-    "generated":  "2026-11-29T13:11:35-08:00",
-    "commit":  "234987ae44",
+    "generated":  "2026-11-29T14:39:34-08:00",
+    "commit":  "c28d5974c1",
     "uncommitted":  [
                         "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/lib/LoopLedger.ps1":  "009cc831d7dd98144a973784e1c12aa4a8ba0138baafe24b258e70e5ddb46bb7",
-                  "scripts/parity-tasks.ps1":  "2453e5edf97375cd6075ecf4a5fbfbcb44381e99ccae160954ceb0531178afb5",
+                  "scripts/parity-tasks.ps1":  "a86534cef6e7b7b2e81732cb1bfcd59b883adc3906075cf3d9914bf522ce820f",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4"
               },
     "code":  {
                  "scripts/lib/LoopLedger.ps1":  "code1:32f9c2e26537025c318a3ca029a2f685c1c35163cad8b145b1a3b79fd6edb84d",
-                 "scripts/parity-tasks.ps1":  "code1:344a7db64662855e13d85cda40d27ec4e5473d47bc60f4f0d47d35669d61f3bd",
+                 "scripts/parity-tasks.ps1":  "code1:039aebab9bb4774c2bfa0a1fad574e6263153ce518df6534d02baafa338ffdd3",
                  "test/win32/parity-tasks-lanes.ps1":  "code1:9c045076f235bcc2e22ec3bf591cde67a5502feecb700977c12c74f9744060b1"
              }
 }

@@ -9,6 +9,25 @@ You are the on-box Windows session for the Windows parity effort.
 > opens a window on the user's desktop and focuses it. If a task's validation needs one of
 > those, record it as NOT RUN (the user is present) and move on. Never fake
 > it. Do not resume the soak daemon until T1795 is done.
+>
+> **The one exception is D104's night window** (user, 2026-11-26: "after 12 am
+> and before 4am"; T3952). Between 00:00 and 04:00 local, in lane `a` only, with
+> the user absent and the display lit, a turn MAY run an
+> `@input-desktop-exception` script (`frame-lab -Live`, `divider-ghost -Live`,
+> `chainfold -Live`, `translucent-window`, a WGC capture). The gate is one
+> command, asked before EACH such script, never once per turn:
+>
+> ```
+> powershell -NoProfile -File scripts\night-window.ps1 check
+> ```
+>
+> Exit 0 (`NIGHT WINDOW OPEN`) = run it; exit 3 (`NIGHT WINDOW CLOSED`, with
+> the reason) = do not. A task whose only step left is such a run is parked
+> `blocked(night window: <the live step>)` - never `skipped(needs-user)` - and
+> `next -Claim` hands it back while the window is open (`night-window.ps1
+> parked` lists them). If the window closes mid-task, commit what ran and
+> re-park on what is left. The sweeps (`acceptance-parallel due`) still never
+> start one; only the turn that holds the night card does.
 
 ## THE TURN (user, 2026-07-28 — this is the whole job, every time)
 
@@ -1281,7 +1300,8 @@ real, the user will report it again. A decision is the same: file the
 not park the task waiting for the answer. `set-status` refuses a park that
 names the user (exit 2), and `validate` fails one written by hand
 (`USER PARK`). A blocked task may wait only on an event, a date or other
-tasks closing.
+tasks closing - or, when the step left is an input-desktop run, on D104's
+night window (`blocked(night window: ...)`, top of this file; T3952).
 
 A park that waits on a **date or on other tasks closing** comes back on its own
 too (T3073): give it `requeue-after: "YYYY-MM-DD"` and/or

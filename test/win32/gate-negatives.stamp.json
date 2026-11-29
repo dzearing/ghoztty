@@ -1,8 +1,8 @@
 {
     "guard":  "gate-negatives",
     "script":  "test/win32/gate-negatives.ps1",
-    "generated":  "2026-11-29T13:08:32-08:00",
-    "commit":  "92f2d924d7",
+    "generated":  "2026-11-29T14:42:02-08:00",
+    "commit":  "c28d5974c1",
     "uncommitted":  [
                         "scripts/parity-tasks.ps1",
                         "test/win32/gate-negatives.ps1"
@@ -11,14 +11,14 @@
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
                   "scripts/go-loop-exec.ps1":  "c5aec26a63700e415ba9bc7ce50ef47e017ced6b256b7a3f4f42910aec979b76",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
-                  "scripts/parity-tasks.ps1":  "2453e5edf97375cd6075ecf4a5fbfbcb44381e99ccae160954ceb0531178afb5",
-                  "test/win32/gate-negatives.ps1":  "d694a535f4cd23c16f3331dd28c036cff70883cbfc5cc9829b4219368acb2c7e"
+                  "scripts/parity-tasks.ps1":  "a86534cef6e7b7b2e81732cb1bfcd59b883adc3906075cf3d9914bf522ce820f",
+                  "test/win32/gate-negatives.ps1":  "af702e8a4ffcd45a0fd234fb8aa2015680b1f964c3024b9faa075b010fd926a1"
               },
     "code":  {
                  "scripts/ci-status.ps1":  "code1:d631ebeec06660b4b6c364a6e17c0a9eb90cf84c0774f932325b9f57d6bd4aa9",
                  "scripts/go-loop-exec.ps1":  "code1:288aa5ff6e31e7943724e9c621e3cf12884d9aa211f6a608f88f803c20374084",
                  "scripts/lib/DigestState.ps1":  "code1:d956d293f941b58701840da44538dff6fbdb86bf7bc24b1debc7c656a67362ad",
-                 "scripts/parity-tasks.ps1":  "code1:344a7db64662855e13d85cda40d27ec4e5473d47bc60f4f0d47d35669d61f3bd",
-                 "test/win32/gate-negatives.ps1":  "code1:f4feebc70be4dfb2bb7778003a27903c22b15813b8212ea82a95be90e4a2d608"
+                 "scripts/parity-tasks.ps1":  "code1:039aebab9bb4774c2bfa0a1fad574e6263153ce518df6534d02baafa338ffdd3",
+                 "test/win32/gate-negatives.ps1":  "code1:1775664584c6e2ed5e31665860c48a16db3e4dd0f12f761e137830765f63c214"
              }
 }

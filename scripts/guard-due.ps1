@@ -6698,6 +6698,9 @@ $GuardTable = @(
             'scripts\lib\CardRot.ps1',
             # T1560: `next`'s VERIFY: line and stale-scan's verify pass (section Y).
             'scripts\lib\TaskVerify.ps1',
+            # T3952: `next`'s night-window re-queue and its CLI (section P0h).
+            'scripts\lib\NightWindow.ps1',
+            'scripts\night-window.ps1',
             'test\win32\parity-tasks-seat.ps1'
         )
     },
