@@ -78,6 +78,9 @@ pub const TitleDialog = extern struct {
         /// The initial value of the entry field.
         initial_value: ?[:0]const u8 = null,
 
+        /// Whether the prompt has been answered (OK, Cancel, or closed).
+        answered: bool = false,
+
         // Template bindings
         target: Target,
         entry: *gtk.Entry,
@@ -116,6 +119,7 @@ pub const TitleDialog = extern struct {
 
         // Set the title for the dialog
         self.as(Dialog.Parent).setHeading(priv.target.title());
+        self.as(Dialog.Parent).setBody(priv.target.body());
 
         // Show it. We could also just use virtual methods to bind to
         // response but this is pretty simple.
@@ -134,18 +138,54 @@ pub const TitleDialog = extern struct {
     ) callconv(.c) void {
         const self: *Self = @ptrCast(@alignCast(ud));
         const response = self.as(adw.AlertDialog).chooseFinish(result);
+        self.respond(response);
+    }
+
+    /// Act on `response` once: "ok" emits `set` with the entry's text,
+    /// anything else does nothing.
+    fn respond(self: *Self, response: [*:0]const u8) void {
+        const priv = self.private();
+        if (priv.answered) return;
+        priv.answered = true;
 
         // If we didn't hit "okay" then we do nothing.
         if (std.mem.orderZ(u8, "ok", response) != .eq) return;
 
         // Emit our signal with the new title.
-        const title = std.mem.span(self.private().entry.getBuffer().getText());
+        const title = std.mem.span(priv.entry.getBuffer().getText());
         signals.set.impl.emit(
             self,
             null,
             .{title.ptr},
             null,
         );
+    }
+
+    // DEBUG-ONLY test seam helpers (`title-dialog`, T3837): the headless
+    // harness has no keyboard to type into the prompt or press its buttons.
+
+    /// What the prompt is titling.
+    pub fn targetOf(self: *Self) Target {
+        return self.private().target;
+    }
+
+    /// The entry's text as it stands.
+    pub fn entryText(self: *Self) [:0]const u8 {
+        return std.mem.span(self.private().entry.getBuffer().getText());
+    }
+
+    /// Replace the entry's text, as typing over the selected field does.
+    pub fn typeText(self: *Self, text: [:0]const u8) void {
+        self.private().entry.getBuffer().setText(text.ptr, -1);
+    }
+
+    /// Answer the prompt as its OK ("ok") or Cancel button would, then
+    /// close it; the close's own response is then ignored.
+    pub fn answer(self: *Self, response: [*:0]const u8) void {
+        _ = self.ref();
+        defer self.unref();
+        self.respond(response);
+        Dialog.closeAdw(self.as(adw.Dialog));
     }
 
     fn dispose(self: *Self) callconv(.c) void {
@@ -220,10 +260,22 @@ pub const TitleDialog = extern struct {
 pub const Target = enum(c_int) {
     surface,
     tab,
+    /// The window-wide pin (T3837, Mac `promptWindowTitle`).
+    window,
     pub fn title(self: Target) [*:0]const u8 {
         return switch (self) {
             .surface => i18n._("Change Terminal Title"),
             .tab => i18n._("Change Tab Title"),
+            .window => i18n._("Change Window Title"),
+        };
+    }
+
+    /// The prompt's body line. A window's says what an empty title does to
+    /// the whole window, word for word as the Mac's.
+    pub fn body(self: Target) [*:0]const u8 {
+        return switch (self) {
+            .surface, .tab => i18n._("Leave blank to restore the default title."),
+            .window => i18n._("Leave blank to follow the active tab or pane title."),
         };
     }
 

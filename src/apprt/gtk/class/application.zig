@@ -1305,10 +1305,12 @@ pub const Application = extern struct {
             .toggle_tab_overview => (window orelse return false).toggleTabOverview(),
             .toggle_window_decorations => (window orelse return false).toggleWindowDecorations(),
             .toggle_command_palette => return surface.toggleCommandPalette(),
-            .prompt_tab_title, .prompt_window_title => {
+            .prompt_tab_title => {
                 const tab = ext.getAncestor(Tab, widget) orelse return false;
                 tab.promptTabTitle();
             },
+            // T3837: the window-wide pin, as the Mac's Change Window Title.
+            .prompt_window_title => (window orelse return false).promptWindowTitle(),
             .equalize_splits => return widget.activateAction("split-tree.equalize", null) != 0,
             .new_split => |direction| {
                 const dir: apprt.action.SplitDirection = switch (direction) {
@@ -3260,10 +3262,22 @@ const Action = struct {
                     return true;
                 },
             },
-            // GTK has no separate window-level title override; the window
-            // titlebar follows the active tab, so the closest equivalent
-            // is the tab title prompt.
-            .tab, .window => {
+            // T3837: Change Window Title edits the window-wide pin
+            // (`+rename`, `+new-window --title`, the sidebar's), as the
+            // Mac's does - never the tab's, which a pin would hide.
+            .window => switch (target) {
+                .app => return false,
+                .surface => |v| {
+                    const surface = v.rt_surface.surface;
+                    const window = ext.getAncestor(Window, surface.as(gtk.Widget)) orelse {
+                        log.warn("surface is not in a window, ignoring prompt_window_title", .{});
+                        return false;
+                    };
+                    window.promptWindowTitle();
+                    return true;
+                },
+            },
+            .tab => {
                 switch (target) {
                     .app => return false,
                     .surface => |v| {

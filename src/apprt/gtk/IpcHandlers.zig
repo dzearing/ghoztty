@@ -212,6 +212,7 @@ pub fn handleSeam(app: Context, request: Request) Allocator.Error!server.SeamRep
     if (std.mem.eql(u8, request.action, "pane-seen")) return .{ .reply = try paneSeenSeam(app, request) };
     if (std.mem.eql(u8, request.action, "workspaces")) return .{ .reply = try workspacesSeam(app, request) };
     if (std.mem.eql(u8, request.action, "close-dialog")) return .{ .reply = try closeDialogSeam(app, request) };
+    if (std.mem.eql(u8, request.action, "title-dialog")) return .{ .reply = try titleDialogSeam(app, request) };
     if (std.mem.eql(u8, request.action, "window-size")) return .{ .reply = try windowSizeSeam(app, request) };
     if (std.mem.eql(u8, request.action, "main-menu")) return .{ .reply = try mainMenuSeam(app, request) };
     if (std.mem.eql(u8, request.action, "command-palette")) return .{ .reply = try commandPaletteSeam(app, request) };
@@ -1828,6 +1829,68 @@ fn closeDialogSeam(app: Context, request: Request) Allocator.Error![]u8 {
             dialog.answer(id);
             rep.answered = a;
         }
+    }
+    var out: std.Io.Writer.Allocating = .init(c_alloc);
+    defer out.deinit();
+    std.json.Stringify.value(rep, .{}, &out.writer) catch return error.OutOfMemory;
+    return c_alloc.dupe(u8, out.written());
+}
+
+/// `title-dialog --target=<pane|window> [--text=<title>] [--answer=ok|cancel]`
+/// (T3837): the title prompt up over the target's window - Change Terminal,
+/// Tab or Window Title - as `open`, `target` (surface, tab or window),
+/// `heading` and the entry's `text`. `--text` replaces what the entry holds,
+/// as typing over its selected text does, and `--answer` presses OK or
+/// Cancel. Open the prompt in an earlier request (`main-menu --activate`
+/// or `press-key`): one presented and answered in the same main-loop turn
+/// never finishes presenting. `other` names any other dialog that is up.
+fn titleDialogSeam(app: Context, request: Request) Allocator.Error![]u8 {
+    var target_arg: ?[]const u8 = null;
+    var text_arg: ?[]const u8 = null;
+    var answer_arg: ?[]const u8 = null;
+    for (request.arguments orelse &.{}) |arg| {
+        if (std.mem.startsWith(u8, arg, "--target=")) target_arg = arg["--target=".len..];
+        if (std.mem.startsWith(u8, arg, "--text=")) text_arg = arg["--text=".len..];
+        if (std.mem.startsWith(u8, arg, "--answer=")) answer_arg = arg["--answer=".len..];
+    }
+    var arena_state = std.heap.ArenaAllocator.init(c_alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const window = switch (try seamWindow(arena, app, target_arg, "title-dialog")) {
+        .window => |w| w,
+        .reply => |r| return r,
+    };
+    const Rep = struct {
+        success: bool = true,
+        open: bool = false,
+        target: ?[]const u8 = null,
+        heading: ?[]const u8 = null,
+        text: ?[]const u8 = null,
+        answered: ?[]const u8 = null,
+        other: ?[]const u8 = null,
+    };
+    var rep: Rep = .{};
+    if (window.openTitleDialog()) |dialog| {
+        rep.open = true;
+        rep.target = @tagName(dialog.targetOf());
+        rep.heading = std.mem.span(dialog.targetOf().title());
+        if (text_arg) |t| dialog.typeText(try arena.dupeZ(u8, t));
+        rep.text = try arena.dupe(u8, dialog.entryText());
+        if (answer_arg) |a| {
+            const id: [*:0]const u8 = if (std.mem.eql(u8, a, "ok"))
+                "ok"
+            else if (std.mem.eql(u8, a, "cancel"))
+                "cancel"
+            else
+                return server.errorResponse(c_alloc, "--answer must be ok or cancel", .{});
+            log.info("title-dialog target={s}: answering {s} text={s}", .{ target_arg.?, a, rep.text.? });
+            dialog.answer(id);
+            rep.answered = a;
+        }
+    } else {
+        if (text_arg != null or answer_arg != null)
+            return server.errorResponse(c_alloc, "title-dialog: no title prompt is open", .{});
+        rep.other = window.openDialogTypeName();
     }
     var out: std.Io.Writer.Allocating = .init(c_alloc);
     defer out.deinit();

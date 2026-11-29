@@ -54,6 +54,7 @@ const desk_fade = @import("../../win32/desk_fade.zig");
 const window_chord = @import("../../win32/window_chord.zig");
 const window_title_owner = @import("../../win32/window_title_owner.zig");
 const MachineChooser = @import("../MachineChooser.zig");
+const TitleDialog = @import("title_dialog.zig").TitleDialog;
 
 const log = std.log.scoped(.gtk_ghostty_window);
 
@@ -580,6 +581,7 @@ pub const Window = extern struct {
             .init("new-remote-window", actionNewRemoteWindow, null),
             .init("prompt-surface-title", actionPromptSurfaceTitle, null),
             .init("prompt-tab-title", actionPromptTabTitle, null),
+            .init("prompt-window-title", actionPromptWindowTitle, null),
             .init("prompt-context-tab-title", actionPromptContextTabTitle, null),
             .init("ring-bell", actionRingBell, null),
             .init("split-right", actionSplitRight, null),
@@ -1366,6 +1368,38 @@ pub const Window = extern struct {
         if (t.len > 0) priv.title_override = alloc.dupeZ(u8, t) catch null;
         priv.title_set_by_user = priv.title_override != null and window_title_owner.byUserAfterSet(t, setter);
         self.syncTitle();
+    }
+
+    /// Change Window Title (T3837, Mac `promptWindowTitle`): the prompt for
+    /// the window-wide pin, holding the pin up now (empty when there is
+    /// none). OK pins what was typed over every tab's title as the USER's,
+    /// so a script's `+rename` then leaves it alone; OK on an empty field
+    /// clears the pin, the window follows its active tab again, and scripts
+    /// may rename it again. Before this, GTK opened the tab's prompt here,
+    /// which could never change or clear a window pin.
+    pub fn promptWindowTitle(self: *Self) void {
+        const priv = self.private();
+        const dialog = TitleDialog.new(.window, priv.title_override);
+        _ = TitleDialog.signals.set.connect(
+            dialog,
+            *Self,
+            windowTitleDialogSet,
+            self,
+            .{},
+        );
+        log.info("window title prompt opened pinned={s}", .{priv.title_override orelse ""});
+        // Inside the shared toplevel for a workspace on show (T3652).
+        dialog.present(Workspaces.dialogParent(self));
+    }
+
+    fn windowTitleDialogSet(
+        _: *TitleDialog,
+        title_ptr: [*:0]const u8,
+        self: *Self,
+    ) callconv(.c) void {
+        const title = std.mem.span(title_ptr);
+        log.info("window title prompt set title={s}", .{title});
+        PaneSidebar.renameWindowKeepingPlace(self, if (title.len == 0) null else title);
     }
 
     /// Whether the user set the window's pinned title (T3702).
@@ -3136,6 +3170,17 @@ pub const Window = extern struct {
         return gobject.ext.cast(CloseConfirmationDialog, obj);
     }
 
+    /// The title prompt (terminal, tab or window) up over this window, if
+    /// one is (the `title-dialog` test seam, T3837).
+    pub fn openTitleDialog(self: *Self) ?*TitleDialog {
+        const open = self.openDialog() orelse return null;
+        const obj: *gobject.Object = switch (open) {
+            .adw => |d| d.as(gobject.Object),
+            .window => |w| w.as(gobject.Object),
+        };
+        return gobject.ext.cast(TitleDialog, obj);
+    }
+
     /// DEBUG-ONLY test seam (T3367): put the window's real close
     /// confirmation up, as a close request with a running program would.
     /// Wayland gives a test no input to press the close shortcut with, so
@@ -4138,6 +4183,14 @@ pub const Window = extern struct {
         self: *Window,
     ) callconv(.c) void {
         self.performBindingAction(.prompt_tab_title);
+    }
+
+    fn actionPromptWindowTitle(
+        _: *gio.SimpleAction,
+        _: ?*glib.Variant,
+        self: *Window,
+    ) callconv(.c) void {
+        self.performBindingAction(.prompt_window_title);
     }
 
     fn actionSplitRight(

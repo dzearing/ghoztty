@@ -221,4 +221,70 @@ out=$(cli +rename --target=p1 --title=scripted 2>&1); rc=$?
 hl_wait_for 10 lst_is '(W["p1"]["title"], W["p1"].get("title_set_by_user"))' "('scripted', False)"
 hl_check "G20 a script's own title is still renamed by a script" $? "rc=$rc out=$out $(lst 'W.get("p1")')"
 
+# ---- 6. Change Window Title edits the window pin (T3837) -----------------------
+# Mac `promptWindowTitle`: the prompt holds the window-wide pin, OK pins what
+# was typed as the user's, and an emptied field clears it, after which a
+# script's +rename goes through again. Before T3837 GTK opened the TAB's
+# prompt here, so the user could never change or clear wb's pin.
+# td <target> <python expr over d (the seam's reply)> [seam args...]
+td() {
+    local t=$1 x=$2; shift 2
+    hl_ipc title-dialog "--target=$t" "$@" 2>/dev/null | python3 -I -c '
+import json, sys
+d = json.loads(sys.stdin.read() or "{}")
+print(eval(sys.argv[1]))
+' "$x" 2>/dev/null
+}
+td_is() { [ "$(td "$1" "$2")" = "$3" ]; }
+wtitle='Change Window Title…'
+mm=$(hl_ipc main-menu --target=wb 2>/dev/null)
+printf '%s' "$mm" | python3 -I -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+sys.exit(0 if any(i["label"] == sys.argv[1] and i["action"] == "win.prompt-window-title" and i.get("enabled") is not False for i in d["items"]) else 1)
+' "$wtitle"
+hl_check "G21 the main menu offers Change Window Title..., enabled" $? "$mm"
+hl_ipc main-menu --target=wb "--activate=$wtitle" > /dev/null 2>&1
+hl_wait_for 10 td_is wb '(d.get("open"), d.get("target"), d.get("heading"), d.get("text"))' "(True, 'window', 'Change Window Title', 'newg: wb')"
+hl_check "G22 it opens the WINDOW's prompt, holding the user's window pin" $? "$(td wb 'd')"
+grep -q 'window title prompt opened pinned=newg: wb' "$APP_LOG"
+hl_check "G22b the window prompt's opening is logged" $? "$(grep -a 'window title prompt' "$APP_LOG" | tail -3 | tr '\n' ' ')"
+td wb 'd' --text= > /dev/null
+td wb 'd' --answer=ok > /dev/null
+hl_wait_for 10 lst_is '("newg: wb" in T, bool(W["wb"].get("title_set_by_user")))' "(False, False)"
+hl_check "G23 OK on an emptied field clears the pin: the title goes, and it is nobody's" $? "$(lst 'W.get("wb")')"
+hl_wait_for 10 td_is wb 'd.get("open")' False
+hl_check "G23b and the prompt is gone" $? "$(td wb 'd')"
+hl_wait_for 10 is wa '"newg" in heads("project")' False
+hl_check "G23c the sidebar's newg group goes with it (wb was its only window)" $? "$(sb wa)"
+out=$(cli +rename --target=wb --title=scripted 2>&1); rc=$?
+hl_wait_for 10 lst_is '(W["wb"]["title"], bool(W["wb"].get("title_set_by_user")))' "('scripted', False)"
+hl_check "G24 once the user cleared it, a script's +rename goes through again" $? "rc=$rc out=$out $(lst 'W.get("wb")')"
+hl_ipc main-menu --target=wb "--activate=$wtitle" > /dev/null 2>&1
+hl_wait_for 10 td_is wb '(d.get("open"), d.get("text"))' "(True, 'scripted')"
+hl_check "G25 the prompt holds a script's pin too" $? "$(td wb 'd')"
+td wb 'd' --text=mine > /dev/null
+td wb 'd' --answer=ok > /dev/null
+hl_wait_for 10 lst_is '(W["wb"]["title"], W["wb"].get("title_set_by_user"))' "('mine', True)"
+hl_check "G26 OK pins what was typed over the script's, as the user's" $? "$(lst 'W.get("wb")')"
+out=$(cli +rename --target=wb --title=scripted 2>&1); rc=$?
+[ $rc != 0 ] && printf '%s' "$out" | grep -q "was renamed by the user ('mine')"
+hl_check "G27 and a script's +rename is then refused, naming it" $? "rc=$rc out=$out"
+hl_ipc main-menu --target=wb "--activate=$wtitle" > /dev/null 2>&1
+hl_wait_for 10 td_is wb 'd.get("open")' True
+td wb 'd' --text=nope > /dev/null
+td wb 'd' --answer=cancel > /dev/null
+hl_wait_for 10 td_is wb 'd.get("open")' False
+lst_is 'W["wb"]["title"]' mine
+hl_check "G28 Cancel changes nothing" $? "$(lst 'W.get("wb")') $(td wb 'd')"
+# The launch window carries no window pin, only its tab's: the window prompt
+# starts empty, and OK pins the WINDOW, over its tab's title.
+hl_ipc main-menu --target="$lw" "--activate=$wtitle" > /dev/null 2>&1
+hl_wait_for 10 td_is "$lw" '(d.get("open"), d.get("target"), d.get("text"))' "(True, 'window', '')"
+hl_check "G29 a window with no window pin opens the window prompt empty" $? "lw=$lw $(td "$lw" 'd')"
+td "$lw" 'd' --text=whole > /dev/null
+td "$lw" 'd' --answer=ok > /dev/null
+hl_wait_for 10 lst_is "(W['$lw']['title'], W['$lw'].get('title_set_by_user'))" "('whole', True)"
+hl_check "G29b OK pins the window as the user's, over its tab's title" $? "$(lst "W.get('$lw')")"
+
 hl_finish "$L"

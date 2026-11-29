@@ -251,6 +251,12 @@ menu main_menu {
       action: "win.prompt-tab-title";
     }
 
+    // T3837: the window-wide title, as the Mac's Window menu has it.
+    item {
+      label: _("Change Window Title…");
+      action: "win.prompt-window-title";
+    }
+
     // T3789: the same rows as the new-tab dropdown's "New Tab" section,
     // filled in code.
     submenu main_menu_new_tab {

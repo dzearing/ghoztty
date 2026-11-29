@@ -62,6 +62,12 @@ pub const Dialog = extern struct {
         }
     }
 
+    /// Close any `adw.Dialog` (one that is not a `Dialog`, such as the
+    /// title prompt, T3837) with the same not-yet-presented retry.
+    pub fn closeAdw(dialog: *adw.Dialog) void {
+        CloseRetry.close(dialog);
+    }
+
     pub fn close(self: *Self) void {
         switch (Parent) {
             adw.AlertDialog => CloseRetry.close(self.as(adw.Dialog)),

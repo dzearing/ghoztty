@@ -2057,6 +2057,40 @@ fn retitleIntoGroup(key: u64, project: ?[]const u8) bool {
     return pinWindowName(key, titled);
 }
 
+/// Change Window Title committed `title` (T3837, Mac `promptWindowTitle` ->
+/// `renameWindowKeepingPlace`): `win`'s window-wide pin, set as the user's
+/// (null clears it, after which scripts may rename it again). Its rows keep
+/// their place in the all-windows list; only a group the new name asks for
+/// moves them (`window_order.renamingWindow`, as a sidebar rename does).
+pub fn renameWindowKeepingPlace(win: *Window, title: ?[]const u8) void {
+    var arena_state = std.heap.ArenaAllocator.init(shared_alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const pinned = shownOrder(arena);
+    win.setTitleOverrideBy(title, .user);
+    log.info("window title set by user title={s}", .{title orelse ""});
+    var order = pinned orelse return;
+    const tab_view = win.getTabView();
+    const pages: usize = @intCast(@max(tab_view.getNPages(), 0));
+    var moved = false;
+    for (0..pages) |i| {
+        const tab = gobject.ext.cast(Tab, tab_view.getNthPage(@intCast(i)).getChild()) orelse continue;
+        const key: u64 = @intFromPtr(tab);
+        var ab: [name_cap]u8 = undefined;
+        const now = windowName(key, &ab) orelse continue;
+        const project: ?[]const u8 = if (outline.splitWindowTitle(now)) |s| s.project else null;
+        const wkey = all.windowOrderKey(arena, key) catch return;
+        // Each pass's order is the next one's input: kept in the arena.
+        const kb = arena.create(window_order.Key) catch return;
+        kb.* = .{};
+        const out = arena.alloc([]const u8, window_order.max_keys) catch return;
+        const n = window_order.renamingWindow(order, wkey, project, kb, out);
+        order = out[0..n];
+        moved = true;
+    }
+    if (moved) setWindowOrder(order, "change window title");
+}
+
 /// Pin window `key`'s name as the user's: the tab's title (Change Tab
 /// Title) - unless its window carries a window-wide pin (`+rename`, Change
 /// Window Title), which is what the row shows and so what is renamed.
