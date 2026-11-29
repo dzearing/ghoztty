@@ -451,7 +451,8 @@ fn collectPanes(self: *ActivityMonitor) void {
         var n: usize = 0;
         for (g.surfaces) |s| {
             if (n == max_tab_panes) break;
-            if (s.remoteLink() != self.link) continue;
+            const l = s.remoteLink() orelse continue;
+            if (l != self.link) continue;
             const pid = s.shellInfo().pid;
             if (pid <= 0) continue;
             pids[n] = pid;
@@ -547,7 +548,7 @@ pub fn emptyState(self: *const ActivityMonitor) ?actions.EmptyState {
 }
 
 /// The host reading the header shows: the snapshot's, with the pushed CPU.
-pub fn host(self: *ActivityMonitor) ?protocol.HostMetrics {
+pub fn hostReading(self: *ActivityMonitor) ?protocol.HostMetrics {
     var h = (self.snap orelse return null).host;
     self.metrics_mutex.lock();
     defer self.metrics_mutex.unlock();
@@ -668,7 +669,8 @@ fn buildChrome(self: *ActivityMonitor) void {
     wk.gtk_grid_set_column_spacing(self.grid, 12);
     wk.gtk_grid_set_row_spacing(self.grid, 2);
     inline for (layout_mod.column_specs, 0..) |spec, c| {
-        const b = wk.gtk_button_new_with_label(spec.title);
+        var title_buf: [48]u8 = undefined;
+        const b = wk.gtk_button_new_with_label(zstr(&title_buf, spec.title));
         wk.gtk_widget_add_css_class(b, "flat");
         wk.gtk_widget_add_css_class(b, "heading");
         wk.gtk_widget_set_halign(b, if (spec.right_align) 2 else 1); // END / START
@@ -707,7 +709,7 @@ pub fn refresh(self: *ActivityMonitor) void {
 
 fn paintHeader(self: *ActivityMonitor) void {
     var buf: [256]u8 = undefined;
-    const h = self.host() orelse {
+    const h = self.hostReading() orelse {
         wk.gtk_label_set_text(self.subline, "");
         wk.gtk_label_set_text(self.cpu_label, "CPU \u{2014}");
         wk.gtk_label_set_text(self.mem_label, "Memory \u{2014}");

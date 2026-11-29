@@ -3680,7 +3680,7 @@ widgets).
   click on a broken pill reconnects now, from any disconnected tier, with no
   backoff; when the far sessions are gone a click keeps the layout and opens a
   fresh shell in every pane (T611). A click on a working pill opens the Remote
-  Activity Monitor on Mac and Windows; GTK has none yet (T3818), so it logs.
+  Activity Monitor on the window's own connection (T3818, below).
 - **`+list`**: `connection` is the ladder's state (`attempt` while
   reconnecting, `self_healable`, `reason: "incompatible"`), not the raw socket.
 - Log lines: `remote reconnect: <machine> dropped; attempt n/5 in <ms>[
@@ -3707,6 +3707,66 @@ shell pids re-attached and drivable, P4 past the fast ladder the red Reconnect
 and a click that dials at once, P5 an agent restarted without its sessions goes
 terminal and a click brings the two-pane layout back with fresh shells.
 `NEGATIVE=1` never restarts the relay in P3 and must fail P3.
+
+## The Remote Activity Monitor (T3818)
+
+`src/apprt/gtk/ActivityMonitor.zig` - Mac's `RemoteActivityMonitor(View)`,
+win32's `ActivityMonitor.zig` and its planes - as a plain `GtkWindow`
+("Activity — <machine>", 900x600), one per link (a second pill click
+presents the open one). A click on a CONNECTED pill opens it, BORROWING the
+connection the window rides: closing it drops only its own metrics
+subscription.
+
+- **What it shows**: the machine, `<n> cores · up <t>`, CPU (the pushed
+  `METRICS` stream - a snapshot's host CPU has no baseline) and Memory
+  (`<p>% · <used> of <total>`) as bars; a search ("Filter by name or PID"),
+  **Show all**, the count ("N of M" / "N processes") and the badge
+  ("List truncated" / "Refresh failed"); then the `PROC_LIST` table every
+  1.5 s: PID, Name, % CPU (per core, as reported), Memory, Window / Pane,
+  Path, sorted by % CPU descending, a header click sorting (same column
+  flips). Every rule and word is win32's pure modules, imported:
+  `activity_rows`, `activity_panes`, `activity_actions`, `activity_help`,
+  `activity_layout.column_specs`, `trend_gauge.memoryPercent`.
+- **Spawned-only by default**: the agent's descendant tree
+  (`PROC_SNAPSHOT.agent_pid`) plus any row attributed to one of OUR panes on
+  that link. Attribution seeds from each pane's far shell pid
+  (`termio.Remote.child_pid`, which every connection publishes) and groups
+  per (window, tab) - `IpcHandlers.tabGroups` - so two panes titled the same
+  read `rr › pane 1` / `pane 2`.
+- **Threading**: a short-lived thread per sample (one in flight), landing via
+  `g_idle_add` tagged with the panel id and a generation. The sample reads
+  `link.conn()` each time, so it never asks a retired transport.
+- **The swap**: `RemoteReconnect.applySwap` calls `ActivityMonitor.rebind`
+  while the OLD transport is still up, so the metrics subscription moves to
+  the fresh one and the panel reads Loading... until its first sample there
+  (win32 T614). A link whose last pane closed (`RemoteLink.on_retire`) leaves
+  the panel reading "Couldn't connect / The <machine> source is unreachable."
+- Log lines: `activity monitor: opened for <m> on the window's own
+  connection`, `already open for <m>; focused`, `first sample from <m>: <n>
+  process(es), agent pid <p>`, `<m>'s connection was swapped; following it`,
+  `<m>'s link closed`, `closed for <m> (samples= failures= rebinds=)`.
+- Not yet: the trend charts and the machine carousel, Kill and New Process,
+  the Local source and the chooser/palette entries (T3929 charts + carousel,
+  T3930 Kill + New Process, T3925 Local + See Activity, T3931 palette + menu).
+
+Seam (DEBUG-ONLY, `src/apprt/gtk/ipc_activity_monitor.zig`):
+`activity-monitor [--target=<window|pane>] [--op=state|filter|show-all|sort|close]
+[--value=<v>]`; the reply is the panel as drawn (labels, badge, empty state,
+sort, `metrics_frames`, `samples`, `rebinds`, `attributed`, `total`, and the
+visible `rows`). `GHOZTTY_TEST_ACTIVITY_NO_REBIND=1` (debug only) makes
+`rebind` a no-op - the negative control.
+
+```powershell
+powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\activity-monitor.sh
+```
+
+Ends `ACTIVITY MONITOR: ALL PASS` (18 checks, remote-reconnect.sh's relay
+rig): A2 the pill opens one titled panel, A3 both of rr's far shells listed
+and attributed to two different pane labels with live readouts, A4
+spawned-only then Show all, A5 the filter, A6 sorting, A7 no duplicate, A8 a
+relay drop and return - the panel follows the swap (frames and samples keep
+coming, `rebinds` 1), A9 close, A10 the link closing under it. `NEGATIVE=1`
+sets the no-rebind seam and must fail A8.
 
 ## The machine chooser: browse, resume, end (T3674)
 
