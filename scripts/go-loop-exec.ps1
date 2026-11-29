@@ -754,6 +754,13 @@ switch ($Action) {
             if ($inFlight) {
                 "  TEST RUN IN FLIGHT: $($inFlight.Text) holds this worktree's test-run lock - most likely a batch a previous turn started before its reset. acceptance-parallel and floor-lane will wait for it; read its results when it ends rather than running the same scripts beside it (T1658)"
             }
+            # T3915: the same for a Linux run. wsl-run refuses a second clone
+            # run outright; this line is how the turn learns why, before it
+            # tries. On 2026-11-28 four stacked runs wedged the WSL service.
+            $wslInFlight = Get-TestRunInFlight -Kind wslclone
+            if ($wslInFlight) {
+                "  WSL RUN IN FLIGHT: $($wslInFlight.Text) holds the WSL clone lock - most likely a Linux run a previous turn started before its reset. Another clone-mode wsl-run is refused until it ends; read that run's output instead of starting another (T3915)"
+            }
         } catch {
             "  test-run lock not read ($($_.Exception.Message))"
         }

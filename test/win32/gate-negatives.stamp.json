@@ -1,24 +1,24 @@
 {
     "guard":  "gate-negatives",
     "script":  "test/win32/gate-negatives.ps1",
-    "generated":  "2026-11-28T13:52:21-08:00",
-    "commit":  "f64f479a8d",
+    "generated":  "2026-11-28T19:13:28-08:00",
+    "commit":  "82ccaba947",
     "uncommitted":  [
-                        "scripts/parity-tasks.ps1",
+                        "scripts/go-loop-exec.ps1",
                         "test/win32/gate-negatives.ps1"
                     ],
     "files":  {
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
-                  "scripts/go-loop-exec.ps1":  "b53ccb692d0ee00de70e8172c5289867df6e2885436dd0a7eaf279cf543ed377",
+                  "scripts/go-loop-exec.ps1":  "2f997a60a86446e90fd27b327f6bf5a8790664c7599629d49ac7bc011363566d",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
                   "scripts/parity-tasks.ps1":  "5f5ec9cdcfba93cfbc8dddbda732e4533e1dfc1e44d425085c09c276a807a86a",
-                  "test/win32/gate-negatives.ps1":  "f3bc43b8ee88ef7192bb4708cfd87a2b13f360b3798daa94610ce807722ffe12"
+                  "test/win32/gate-negatives.ps1":  "7e0bf5cbb9f688711f8343e69f37bc510056139013a1f1c18bb2625b12eb4d7a"
               },
     "code":  {
                  "scripts/ci-status.ps1":  "code1:d631ebeec06660b4b6c364a6e17c0a9eb90cf84c0774f932325b9f57d6bd4aa9",
-                 "scripts/go-loop-exec.ps1":  "code1:3880cd447c8315aca00ad673df994fdef54f14ae3e407f6942af87d2b8217af1",
+                 "scripts/go-loop-exec.ps1":  "code1:3097a852e9f8656f045c6428109b69927e821c3d19f8242bd26be595267644fb",
                  "scripts/lib/DigestState.ps1":  "code1:d956d293f941b58701840da44538dff6fbdb86bf7bc24b1debc7c656a67362ad",
                  "scripts/parity-tasks.ps1":  "code1:963d4c5655062fe4a443bd29e22d3a4abe25a0e1e27410e4ca8b8f9f0613c9cd",
-                 "test/win32/gate-negatives.ps1":  "code1:a3d71f7d149106e0104c5d1c44540a7de1407f6f417f1aefee17eacdd77d07c8"
+                 "test/win32/gate-negatives.ps1":  "code1:9a33f9920457ea8a8338efee097b40c1e68d091d2a9e96ea1863414ff454e604"
              }
 }

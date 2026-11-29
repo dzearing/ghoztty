@@ -67,14 +67,23 @@ function Invoke-Wrapper([string[]]$argList, [hashtable]$envOver = @{}) {
     return [pscustomobject]@{ Code = $code; Text = $text }
 }
 
+# Bounded (T3915): a wedged WSL service never answers `wsl -l`, and this
+# script must still report rather than hang. Answered=$false: no reply.
 function Get-Running {
     $env:WSL_UTF8 = '1'
-    $r = @(& wsl.exe -l --running -q 2>$null)
-    return @($r | ForEach-Object { (([string]$_) -replace "`0", '').Trim() } | Where-Object { $_ -and $_ -notmatch '^There are no' })
+    $j = Start-Job { $env:WSL_UTF8 = '1'; @(& wsl.exe -l --running -q 2>$null) }
+    if (-not (Wait-Job $j -Timeout 60)) {
+        Stop-Job $j; Remove-Job $j -Force
+        Get-CimInstance Win32_Process -Filter "Name='wsl.exe'" | Where-Object { $_.CommandLine -match '-l --running -q' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        return [pscustomobject]@{ Answered = $false; Names = @() }
+    }
+    $r = @(Receive-Job $j); Remove-Job $j -Force
+    $names = @($r | ForEach-Object { (([string]$_) -replace "`0", '').Trim() } | Where-Object { $_ -and $_ -notmatch '^There are no' })
+    return [pscustomobject]@{ Answered = $true; Names = $names }
 }
 
 $lane = @{ GHOZTTY_LOOP_LANE = 'l'; GHOZTTY_WSL_MIN_FREE_GB = $null }
-$runningAtStart = @(Get-Running)
+$runningAtStart = Get-Running
 
 # --- A. memory floor ---------------------------------------------------------
 $r = Invoke-Wrapper @('-FakeFreeGB', '10', '-MinFreeGB', '16', '--', 'uname', '-a') $lane
@@ -208,10 +217,89 @@ $openCalls = @([regex]::Matches($openText, '-KeepRunning[^\r\n]*'))
 $openNoLease = @($openCalls | Where-Object { $_.Value -match '-NoLease' })
 Check 'L15 every open.ps1 -KeepRunning call passes -NoLease (a person''s app is never a lane lease)' (($openCalls.Count -ge 3) -and ($openNoLease.Count -eq $openCalls.Count)) ("calls=$($openCalls.Count) noLease=$($openNoLease.Count)")
 
+# --- K. clone lock (T3915) -------------------------------------------------------
+# A stub .cmd stands in for wsl.exe (GHOZTTY_WSL_EXE) and every WSL query is
+# faked, so the real run path - lock, step, cleanup - executes without WSL.
+. (Join-Path $root 'scripts\lib\MachineLock.ps1')
+$stubDir = Join-Path $env:TEMP ("wsl-run-guard-stub-{0}" -f $PID)
+New-Item -ItemType Directory -Force $stubDir | Out-Null
+$echoStub = Join-Path $stubDir 'echo.cmd'
+$hangStub = Join-Path $stubDir 'hang.cmd'
+[System.IO.File]::WriteAllText($echoStub, "@echo off`r`necho STUB-RAN %*`r`nexit /b 0`r`n")
+[System.IO.File]::WriteAllText($hangStub, "@echo off`r`nping -n 120 127.0.0.1 >nul`r`nexit /b 0`r`n")
+$lockScope = "wslguard$PID"
+$lockDir = Join-Path $env:TEMP ("wsl-run-guard-locks-{0}" -f $PID)
+$ke = @{ GHOZTTY_LOOP_LANE = 'l'; GHOZTTY_WSL_MIN_FREE_GB = $null; GHOZTTY_WSL_LEASE_FILE = $leaseFile
+         GHOZTTY_MACHINE_LOCK_SCOPE = $lockScope; GHOZTTY_MACHINE_LOCK_DIR = $lockDir; GHOZTTY_WSL_EXE = $echoStub }
+# The claim's question, asked from ANOTHER process (this one would re-enter
+# its own mutex and read it free).
+function Get-CloneInFlightFromChild {
+    $cmd = ". '{0}'; `$f = Get-TestRunInFlight -Kind wslclone; if (`$f) {{ 'HELD ' + `$f.Text }} else {{ 'FREE' }}" -f (Join-Path $root 'scripts\lib\MachineLock.ps1')
+    $saved = @($env:GHOZTTY_MACHINE_LOCK_SCOPE, $env:GHOZTTY_MACHINE_LOCK_DIR)
+    $env:GHOZTTY_MACHINE_LOCK_SCOPE = $lockScope; $env:GHOZTTY_MACHINE_LOCK_DIR = $lockDir
+    try { return ((& powershell -NoProfile -Command $cmd) -join ' ') } finally { $env:GHOZTTY_MACHINE_LOCK_SCOPE = $saved[0]; $env:GHOZTTY_MACHINE_LOCK_DIR = $saved[1] }
+}
+$run = @('-FakeRunning', 'none', '-FakeFreeGB', '40', '--', 'true')
+
+$r = Invoke-Wrapper $run $ke
+Check 'K1 control: lock free, the clone run runs its step and its cleanup' (($r.Code -eq 0) -and ($r.Text -match 'STUB-RAN -d Ubuntu -- bash /mnt/') -and ($r.Text -match 'would run: wsl\.exe --terminate Ubuntu') -and ($r.Text -notmatch 'BUSY|HUNG')) "code=$($r.Code) $($r.Text)"
+$after = Get-CloneInFlightFromChild
+Check 'K2 the finished run released the clone lock' ($after -eq 'FREE') $after
+
+$env:GHOZTTY_MACHINE_LOCK_SCOPE = $lockScope; $env:GHOZTTY_MACHINE_LOCK_DIR = $lockDir
+try { $held = Enter-MachineLock -Kind wslclone -Label 'guard holder' -WaitMinutes 0 } finally { $env:GHOZTTY_MACHINE_LOCK_SCOPE = $null; $env:GHOZTTY_MACHINE_LOCK_DIR = $null }
+Check 'K3 setup: this script holds the clone lock' ($held.Acquired) ''
+$r = Invoke-Wrapper $run $ke
+Check 'K4 a second clone run is refused at once: WSL-RUN BUSY, exit 2, the holder named, nothing run' (($r.Code -eq 2) -and ($r.Text -match 'WSL-RUN BUSY') -and ($r.Text -match "guard holder \(lane [^,]+, pid $PID") -and ($r.Text -notmatch 'STUB-RAN|would run')) "code=$($r.Code) $($r.Text)"
+$r = Invoke-Wrapper @('-Repo', 'mnt', '-FakeRunning', 'none', '-FakeFreeGB', '40', '--', 'true') $ke
+Check 'K5 a -Repo mnt run shares no checkout and is not locked' (($r.Code -eq 0) -and ($r.Text -match 'STUB-RAN') -and ($r.Text -notmatch 'BUSY')) "code=$($r.Code) $($r.Text)"
+$seen = Get-CloneInFlightFromChild
+Check 'K6 Get-TestRunInFlight -Kind wslclone (what the claim prints) names the live holder' ($seen -match '^HELD guard holder') $seen
+Set-TestLease 'b1'
+$r = Invoke-Wrapper @('-Release', '-FakeRunning', 'Ubuntu', '-FakeBootId', 'b1', '-FakeAttached', '0') $ke
+Check 'K7 -Release under a live clone run is refused and keeps the lease' (($r.Code -eq 2) -and ($r.Text -match 'a wsl-run is live') -and ($r.Text -notmatch 'would run') -and (Test-Path $leaseFile)) "code=$($r.Code) $($r.Text)"
+Remove-Item $leaseFile -Force -ErrorAction SilentlyContinue
+Exit-MachineLock $held
+$seen = Get-CloneInFlightFromChild
+Check 'K8 negative control: released, the claim reads it free' ($seen -eq 'FREE') $seen
+
+$claimText = [System.IO.File]::ReadAllText((Join-Path $root 'scripts\go-loop-exec.ps1'))
+Check 'K9 step 0''s claim asks for a live clone run and names it WSL RUN IN FLIGHT' (($claimText -match 'Get-TestRunInFlight -Kind wslclone') -and ($claimText -match 'WSL RUN IN FLIGHT')) ''
+
+# --- H. a hung WSL (T3915) -------------------------------------------------------
+$kh = $ke.Clone(); $kh.GHOZTTY_WSL_EXE = $hangStub; $kh.GHOZTTY_WSL_QUERY_TIMEOUT_SEC = '3'
+$t0 = Get-Date
+$r = Invoke-Wrapper @('-FakeFreeGB', '40', '--', 'true') $kh
+$secs = ((Get-Date) - $t0).TotalSeconds
+Check 'H1 a wsl.exe query that never answers ends the call: WSL-RUN HUNG, exit 4, no step run' (($r.Code -eq 4) -and ($r.Text -match 'WSL-RUN HUNG wsl\.exe -l -q did not answer in 3s') -and ($r.Text -notmatch 'WSL-RUN step')) "code=$($r.Code) $($r.Text)"
+Check 'H2 ... within the query timeout, not the 120 s ping' ($secs -lt 40) ("took {0:N0}s" -f $secs)
+$after = Get-CloneInFlightFromChild
+Check 'H3 the hung call released the clone lock' ($after -eq 'FREE') $after
+
+$t0 = Get-Date
+$r = Invoke-Wrapper @('-StepTimeoutMinutes', '0.1', '-FakeRunning', 'none', '-FakeFreeGB', '40', '--', 'true') $kh
+$secs = ((Get-Date) - $t0).TotalSeconds
+Check 'H4 a step still running after -StepTimeoutMinutes is killed: WSL-RUN HUNG step 1, exit 4' (($r.Code -eq 4) -and ($r.Text -match 'WSL-RUN HUNG step 1 was still running after 0\.1m')) "code=$($r.Code) $($r.Text)"
+Check 'H5 ... the cleanup still runs after it' ($r.Text -match 'would run: wsl\.exe --terminate Ubuntu') $r.Text
+Check 'H6 ... and the call ends near the timeout, not the 120 s ping' ($secs -lt 60) ("took {0:N0}s" -f $secs)
+$r = Invoke-Wrapper @('-StepTimeoutMinutes', '0.1', '-FakeRunning', 'none', '-FakeFreeGB', '40', '--', 'true') $ke
+Check 'H7 negative control: a step that ends in time is never reported HUNG' (($r.Code -eq 0) -and ($r.Text -match 'STUB-RAN') -and ($r.Text -notmatch 'HUNG')) "code=$($r.Code) $($r.Text)"
+$r = Invoke-Wrapper @('-Plan', '-FakeFreeGB', '40', '--', 'true') $lane
+Check 'H8 the plan names both timeouts (defaults 120 m, 60 s)' ($r.Text -match 'step-timeout=120m query-timeout=60s') $r.Text
+Remove-Item $stubDir -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item $lockDir -Recurse -Force -ErrorAction SilentlyContinue
+
 # --- Z. nothing booted ---------------------------------------------------------
-$runningAtEnd = @(Get-Running)
-$new = @($runningAtEnd | Where-Object { $runningAtStart -notcontains $_ })
-Check 'Z1 no WSL distro was started by this script' ($new.Count -eq 0) ("now running: " + ($new -join ', '))
+$runningAtEnd = Get-Running
+if (-not $runningAtStart.Answered -or -not $runningAtEnd.Answered) {
+    # Not a pass: the check could not be made. Every case above stops before
+    # a real wsl.exe call (-Plan, a refusal, a fake, or a stub), so a wedged
+    # service is the only way here.
+    Write-Host 'SKIP Z1 wsl.exe -l --running did not answer in 60s (the WSL service is wedged), so "nothing booted" could not be checked'
+} else {
+    $new = @($runningAtEnd.Names | Where-Object { $runningAtStart.Names -notcontains $_ })
+    Check 'Z1 no WSL distro was started by this script' ($new.Count -eq 0) ("now running: " + ($new -join ', '))
+}
 
 # --- stamp (T783) ----------------------------------------------------------------
 if ($script:fails -eq 0 -and $script:passes -gt 0) {

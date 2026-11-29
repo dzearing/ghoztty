@@ -46,6 +46,12 @@ $script:MachineLockKinds = @{
     floor  = @{ Base = 'GhozttyHarnessFloor'; Label = 'FLOOR LOCK'; WaitMinutes = 45 }
     # A full due sweep runs 20-40 minutes, so the wait covers one.
     testrun = @{ Base = 'GhozttyTestRun'; Label = 'TEST RUN LOCK'; WaitMinutes = 60; PerWorktree = $true }
+    # T3915: scripts\linux\wsl-run.ps1 -Repo clone resets ONE checkout inside
+    # the distro ($HOME/ghoztty-l), whichever worktree calls it, so this is
+    # box-wide. wsl-run never waits on it (WaitMinutes 0): a second run is
+    # refused with the holder named, because on 2026-11-28 four stacked runs
+    # from reset turns wedged the WSL service.
+    wslclone = @{ Base = 'GhozttyWslClone'; Label = 'WSL CLONE LOCK'; WaitMinutes = 0 }
 }
 
 # The worktree a per-worktree lock is keyed on, as a mutex-name-safe token.
@@ -59,7 +65,7 @@ function Get-MachineLockRepoKey {
 }
 
 function Get-MachineLockName {
-    param([ValidateSet('timing', 'floor', 'testrun')][string]$Kind, [string]$Repo)
+    param([ValidateSet('timing', 'floor', 'testrun', 'wslclone')][string]$Kind, [string]$Repo)
     $name = 'Global\' + $script:MachineLockKinds[$Kind].Base
     if ($script:MachineLockKinds[$Kind].PerWorktree) { $name += '-' + (Get-MachineLockRepoKey -Repo $Repo) }
     $scope = [string]$env:GHOZTTY_MACHINE_LOCK_SCOPE
@@ -68,7 +74,7 @@ function Get-MachineLockName {
 }
 
 function Get-MachineLockHolderPath {
-    param([ValidateSet('timing', 'floor', 'testrun')][string]$Kind, [string]$Repo)
+    param([ValidateSet('timing', 'floor', 'testrun', 'wslclone')][string]$Kind, [string]$Repo)
     $dir = [string]$env:GHOZTTY_MACHINE_LOCK_DIR
     if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'ghoztty\machine-locks' }
     $leaf = (Get-MachineLockName -Kind $Kind -Repo $Repo) -replace '^Global\\', ''
@@ -122,7 +128,7 @@ function Enter-MachineLock {
         loop's claim, can say where the holder's results will land.
     #>
     param(
-        [ValidateSet('timing', 'floor', 'testrun')][string]$Kind,
+        [ValidateSet('timing', 'floor', 'testrun', 'wslclone')][string]$Kind,
         [string]$Label,
         [double]$WaitMinutes = -1,
         [int]$PollSeconds = 30,
@@ -220,8 +226,8 @@ function Exit-MachineLock {
 # holder file left behind by a finished run never reads as a live one. The
 # loop's claim prints the answer as TEST RUN IN FLIGHT.
 function Get-TestRunInFlight {
-    param([string]$Repo)
-    $name = Get-MachineLockName -Kind testrun -Repo $Repo
+    param([string]$Repo, [ValidateSet('testrun', 'wslclone')][string]$Kind = 'testrun')
+    $name = Get-MachineLockName -Kind $Kind -Repo $Repo
     $m = $null
     try { $m = New-Object System.Threading.Mutex($false, $name) } catch { return $null }
     $free = $false
@@ -232,7 +238,7 @@ function Get-TestRunInFlight {
         return $null
     }
     $m.Dispose()
-    $holder = Read-MachineLockHolder -Kind testrun -Repo $Repo
+    $holder = Read-MachineLockHolder -Kind $Kind -Repo $Repo
     return [pscustomobject]@{ Name = $name; Holder = $holder; Text = (Format-MachineLockHolder $holder) }
 }
 

@@ -6717,6 +6717,7 @@ $GuardTable = @(
         Covers = @(
             'scripts\linux\wsl-run.ps1',
             'scripts\lib\WslLease.ps1',
+            'scripts\lib\MachineLock.ps1',
             'scripts\linux\open.ps1',
             'test\linux\wsl-run-guard.ps1'
         )
