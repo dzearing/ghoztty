@@ -178,21 +178,40 @@ pub const Tool = enum { stash, restore, add, close, rename };
 
 /// A pane row's buttons, in order (Mac `PaneSidebarRow`): in the panel, a
 /// row of the window the sidebar is in offers - (stash) or, stashed, the
-/// restore, then x; another window's row the x alone. A rail tile has none.
-pub fn paneTools(expanded: bool, own: bool, stashed: bool) []const Tool {
+/// restore, then x; another window's row the x alone. A terminal's row puts
+/// its pencil first (T3828, win32 `Layout.rowRename`); a viewer is named by
+/// its page and has none. A rail tile has no buttons.
+pub fn paneTools(expanded: bool, own: bool, stashed: bool, viewer: bool) []const Tool {
     if (!expanded) return &.{};
-    if (!own) return &.{.close};
-    return if (stashed) &.{ .restore, .close } else &.{ .stash, .close };
+    if (viewer) {
+        if (!own) return &.{.close};
+        return if (stashed) &.{ .restore, .close } else &.{ .stash, .close };
+    }
+    if (!own) return &.{ .rename, .close };
+    return if (stashed) &.{ .rename, .restore, .close } else &.{ .rename, .stash, .close };
 }
 
-/// A window row's, a project's or the Ungrouped header's buttons: + then x,
-/// where its count was; the Ungrouped header's pencil first among them
-/// (T3608, Mac `PaneSidebarProjectHeader` with no project). A window's and a
-/// project's pencil are a rename in place (T3695). Only the panel's outline
-/// has headers.
-pub fn headTools(expanded: bool, ungrouped: bool) []const Tool {
+/// A window row's, a project's or the Ungrouped header's buttons: the
+/// pencil, + then x, where its count was (win32 `Layout.headRename`). The
+/// Ungrouped header's pencil names its windows as a group (T3608, Mac
+/// `PaneSidebarProjectHeader` with no project); a window's and a project's
+/// rename it in place (T3828). Only the panel's outline has headers.
+pub fn headTools(expanded: bool) []const Tool {
     if (!expanded) return &.{};
-    return if (ungrouped) &.{ .rename, .add, .close } else &.{ .add, .close };
+    return &.{ .rename, .add, .close };
+}
+
+/// What a pencil renames.
+pub const RenameOn = enum { pane, window, project, ungrouped };
+
+/// A pencil's tooltip (Mac's `.help`, win32 `pane_sidebar_rename.tip`).
+pub fn renameTip(on: RenameOn) [:0]const u8 {
+    return switch (on) {
+        .pane => "Rename pane",
+        .window => "Rename window",
+        .project => "Rename group",
+        .ungrouped => "Name these windows as a group",
+    };
 }
 
 /// A button's tooltip. `window_row`: a window row's + adds a pane to it,
@@ -204,7 +223,8 @@ pub fn toolTip(t: Tool, window_row: bool) [:0]const u8 {
         .restore => "Restore",
         .add => if (window_row) "New pane" else "New window",
         .close => if (window_row) "Close window" else "Close",
-        .rename => "Name these windows as a group",
+        // The Ungrouped header's; a row names its own (`renameTip`).
+        .rename => renameTip(.ungrouped),
     };
 }
 
@@ -312,16 +332,21 @@ pub const Report = struct {
     };
 
     pub const Editing = struct {
-        /// The row the field stands in (`window:<key>`, `ungrouped`).
+        /// The row the field stands in (`window:<key>`, `project:<name>`,
+        /// `ungrouped`, a pane's id).
         row: []const u8,
-        /// `create_group` (a window row's Create Group...) or `ungrouped`
-        /// (the Ungrouped header's pencil).
+        /// `create_group` (a window row's Create Group...), `ungrouped`
+        /// (the Ungrouped header's pencil), or a rename in place (T3828):
+        /// `window`, `project`, `pane`.
         purpose: []const u8,
         placeholder: []const u8,
         text: []const u8,
         /// The field is drawn in the list now, and has the keyboard.
         shown: bool,
         focused: bool,
+        /// All of its text is selected (a rename opens on the name, selected,
+        /// so typing replaces it).
+        selected: bool = false,
     };
 
     pub const Row = struct {
@@ -738,21 +763,41 @@ test "T3557: a row is named by its banner's title, else its title, else its dire
 }
 
 test "T3606: a row's hover buttons - stash/restore and x on this window's rows, x alone on another's, none in the rail" {
-    try testing.expectEqualSlices(Tool, &.{ .stash, .close }, paneTools(true, true, false));
-    try testing.expectEqualSlices(Tool, &.{ .restore, .close }, paneTools(true, true, true));
-    try testing.expectEqualSlices(Tool, &.{.close}, paneTools(true, false, false));
-    try testing.expectEqualSlices(Tool, &.{.close}, paneTools(true, false, true));
-    try testing.expectEqual(@as(usize, 0), paneTools(false, true, false).len);
-    try testing.expectEqualSlices(Tool, &.{ .add, .close }, headTools(true, false));
-    try testing.expectEqual(@as(usize, 0), headTools(false, false).len);
+    // A viewer's row: no pencil (T3828), so these are T3606's own buttons.
+    try testing.expectEqualSlices(Tool, &.{ .stash, .close }, paneTools(true, true, false, true));
+    try testing.expectEqualSlices(Tool, &.{ .restore, .close }, paneTools(true, true, true, true));
+    try testing.expectEqualSlices(Tool, &.{.close}, paneTools(true, false, false, true));
+    try testing.expectEqualSlices(Tool, &.{.close}, paneTools(true, false, true, true));
+    try testing.expectEqual(@as(usize, 0), paneTools(false, true, false, false).len);
+    try testing.expectEqual(@as(usize, 0), headTools(false).len);
     try testing.expectEqualStrings("Stash", toolTip(.stash, false));
     try testing.expectEqualStrings("New window", toolTip(.add, false));
 }
 
-test "T3608: the Ungrouped header's pencil comes first, and only on it" {
-    try testing.expectEqualSlices(Tool, &.{ .rename, .add, .close }, headTools(true, true));
-    try testing.expectEqual(@as(usize, 0), headTools(false, true).len);
+test "T3608: the Ungrouped header's pencil comes first" {
+    try testing.expectEqualSlices(Tool, &.{ .rename, .add, .close }, headTools(true));
     try testing.expectEqualStrings("Name these windows as a group", toolTip(.rename, false));
+    try testing.expectEqualStrings("Name these windows as a group", renameTip(.ungrouped));
+}
+
+test "T3828: every header and a terminal's row offer the pencil first - never a viewer's, never the rail" {
+    // A window header, a project header: pencil, +, x (win32 headRename).
+    try testing.expectEqualSlices(Tool, &.{ .rename, .add, .close }, headTools(true));
+    // A terminal of this window: the pencil before stash/restore, then x.
+    try testing.expectEqualSlices(Tool, &.{ .rename, .stash, .close }, paneTools(true, true, false, false));
+    try testing.expectEqualSlices(Tool, &.{ .rename, .restore, .close }, paneTools(true, true, true, false));
+    // Another window's terminal: the pencil before its x (win32 rowRename).
+    try testing.expectEqualSlices(Tool, &.{ .rename, .close }, paneTools(true, false, false, false));
+    try testing.expectEqualSlices(Tool, &.{ .rename, .close }, paneTools(true, false, true, false));
+    // A viewer is named by its page.
+    try testing.expect(std.mem.indexOfScalar(Tool, paneTools(true, true, false, true), .rename) == null);
+    try testing.expect(std.mem.indexOfScalar(Tool, paneTools(true, false, false, true), .rename) == null);
+    // The rail has no buttons at all.
+    try testing.expectEqual(@as(usize, 0), paneTools(false, false, false, false).len);
+    // Mac's `.help`, as win32 `pane_sidebar_rename.tip` words it.
+    try testing.expectEqualStrings("Rename pane", renameTip(.pane));
+    try testing.expectEqualStrings("Rename window", renameTip(.window));
+    try testing.expectEqualStrings("Rename group", renameTip(.project));
 }
 
 test "T3608: a group's menu label doubles its underscores and fits its buffer" {

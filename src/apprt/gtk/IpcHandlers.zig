@@ -232,10 +232,12 @@ pub fn handleSeam(app: Context, request: Request) Allocator.Error!server.SeamRep
 ///
 /// `--menu` pops a window row's right-click menu (T3608) and the reply's
 /// `menu` lists it while it is up; `--menu-pick` picks from it, through the
-/// live menu's own code. `--edit` types into the in-place group field that
-/// Create Group... or the Ungrouped header's pencil (`--click=tool:rename:
-/// ungrouped`) opened, replacing what it holds; `--edit-key` is Return or
-/// Escape in it. The reply's `editing` describes the field while it is open.
+/// live menu's own code. `--edit` types into the in-place field that
+/// Create Group... or a row's pencil (`--click=tool:rename:<row id>`: the
+/// Ungrouped header's names a group, a window's, a project's or a terminal's
+/// renames it, T3828) opened, replacing what it holds; `--edit-key` is
+/// Return or Escape in it. The reply's `editing` describes the field while
+/// it is open.
 ///
 /// (T3557, T3558): what the target window's pane sidebar shows - its mode,
 /// the shared flags, the scope and search, and every row as drawn (id,

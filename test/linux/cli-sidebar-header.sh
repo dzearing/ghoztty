@@ -115,8 +115,8 @@ hl_wait_for 10 is wa '(s["all_windows"], k)' "(False, ['window', 'terminal', 'tr
 hl_check "H1 this window's list is its header, then its pane, then the empty tray (T3698)" $? "$(sb wa)"
 is wa '(r[0]["label"], r[0]["count"], r[0]["folded"], r[0]["selection"], s["title"])' "('wa', 1, False, 'none', 'Panes')"
 hl_check "H2 the header is the window's name and count, open and unselected; the caption says Panes" $? "$(sb wa)"
-is wa '(r[0]["tools"], r[0]["tools_shown"], r[0]["depth"], p[0]["depth"], p[0]["selected"])' "(['add', 'close'], False, 0, 1, True)"
-hl_check "H3 it offers + and x on hover; its pane sits one level in, selected" $? "$(sb wa)"
+is wa '(r[0]["tools"], r[0]["tools_shown"], r[0]["depth"], p[0]["depth"], p[0]["selected"])' "(['rename', 'add', 'close'], False, 0, 1, True)"
+hl_check "H3 it offers the pencil, + and x on hover (T3828); its pane sits one level in, selected" $? "$(sb wa)"
 ka=$(field wa 'r[0]["pane"]')
 
 # ---- 2. the fold is this list's own ------------------------------------------

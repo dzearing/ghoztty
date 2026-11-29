@@ -4,7 +4,7 @@
 # and tiles", "Adding from the sidebar", "Closing from the sidebar"):
 #
 #   - a panel row of this window offers - (stash) or the restore, then x;
-#     another window's pane row the x alone; a rail tile nothing;
+#     another window's pane row the x (after a terminal's pencil, T3828); a rail tile nothing;
 #   - the buttons show only while the pointer is over the row;
 #   - - stashes the pane, the restore brings it back focused, and the last
 #     pane on screen is never stashed;
@@ -118,7 +118,7 @@ hl_check "B1 the panel lists this window's one pane" $? "$(sb wa)"
 cli +split --target=wa --name=b > /dev/null 2>&1
 hl_wait_for 10 lst_is 'len(ids("wa"))' 2
 ids=$(lst '" ".join(ids("wa"))'); a=${ids% *}; b=${ids#* }
-hl_wait_for 10 is wa '[x["tools"] for x in p]' "[['stash', 'close'], ['stash', 'close']]"
+hl_wait_for 10 is wa '[x["tools"] for x in p]' "[['rename', 'stash', 'close'], ['rename', 'stash', 'close']]"
 is wa '(row("'"$a"'")["tools_shown"], row("'"$b"'")["tools_shown"], s["add_shown"])' "(False, False, True)"
 hl_check "B1b each of this window's rows offers - then x, hidden until hovered; the header shows its +" $? "$(sb wa)"
 
@@ -136,7 +136,7 @@ hl_check "B4 the pointer leaving the list hides them" $? "$(sb wa)"
 
 # ---- 2. stash and restore ----------------------------------------------------
 sb wa "--click=tool:stash:$b" > /dev/null
-hl_wait_for 10 is wa '(row("'"$b"'")["stashed"], row("'"$b"'")["tools"])' "(True, ['restore', 'close'])"
+hl_wait_for 10 is wa '(row("'"$b"'")["stashed"], row("'"$b"'")["tools"])' "(True, ['rename', 'restore', 'close'])"
 hl_check "B5 - stashes the pane; its row then offers the restore" $? "$(sb wa)"
 sb wa "--click=tool:stash:$a" > /dev/null
 is wa 'row("'"$a"'")["stashed"]' False
@@ -175,8 +175,8 @@ hl_check "B12 and its row is gone from the list" $? "$(sb wa)"
 cli +new-window --target=wb --title=wb > /dev/null 2>&1
 hl_wait_for 15 lst_is '"wb" in W' True
 sb wa --click=scope > /dev/null
-hl_wait_for 10 is wa '(s["all_windows"], head("wb")["tools"], head("wa")["tools"])' "(True, ['add', 'close'], ['add', 'close'])"
-hl_check "B13 in all windows every window row offers + then x" $? "$(sb wa)"
+hl_wait_for 10 is wa '(s["all_windows"], head("wb")["tools"], head("wa")["tools"])' "(True, ['rename', 'add', 'close'], ['rename', 'add', 'close'])"
+hl_check "B13 in all windows every window row offers the pencil, + then x (T3828)" $? "$(sb wa)"
 kb=$(field wa 'head("wb")["pane"]')
 field wa 'None' "--hover=$kb" > /dev/null
 is wa '(head("wb")["tools_shown"], head("wa")["tools_shown"])' "(True, False)"
@@ -191,11 +191,11 @@ hl_check "B16 split off its focused pane, the new pane focused (a manual surface
 grep -q 'pane sidebar add pane dir=right' "$APP_LOG"
 hl_check "B16b in the default direction, right, with no split made by hand yet" $?
 
-# Another window's pane, under its unfolded row: the x alone.
+# Another window's pane, under its unfolded row: the pencil and the x (a terminal's, T3828).
 [ "$(field wa 'head("wb")["folded"]')" = True ] && sb wa "--click=fold:$kb" > /dev/null
 pb2=$(lst 'ids("wb")[1]')
-hl_wait_for 10 is wa 'row("'"$pb2"'")["tools"]' "['close']"
-hl_check "B17 another window's pane row offers the x alone" $? "$(sb wa)"
+hl_wait_for 10 is wa 'row("'"$pb2"'")["tools"]' "['rename', 'close']"
+hl_check "B17 another window's pane row offers the pencil and the x (T3828)" $? "$(sb wa)"
 sb wa "--click=tool:close:$pb2" > /dev/null
 hl_wait_for 10 lst_is 'ids("wb")' "['$pb']"
 hl_check "B18 which closes that pane in its own window" $? "$(lst 'ids("wb")')"
@@ -209,8 +209,8 @@ hl_check "B20 and only that one" $? "$(lst 'list(W)')"
 # ---- 5. a project's + and x; the panel header's + ---------------------------
 cli +new-window --target=p1 --title="grp: one" > /dev/null 2>&1
 cli +new-window --target=p2 --title="grp: two" > /dev/null 2>&1
-hl_wait_for 15 is wa 'head("grp", "project")["tools"]' "['add', 'close']"
-hl_check "B21 a project header offers + then x" $? "$(sb wa)"
+hl_wait_for 15 is wa 'head("grp", "project")["tools"]' "['rename', 'add', 'close']"
+hl_check "B21 a project header offers the pencil, + then x (T3828)" $? "$(sb wa)"
 sb wa "--click=tool:add:project:grp" > /dev/null
 hl_wait_for 15 lst_is '"grp: new" in T' True
 hl_check "B22 its + opens a window titled into the group, <project>: new" $? "$(lst 'T')"

@@ -127,6 +127,7 @@ const sidebar_order = @import("../win32/pane_sidebar_order.zig");
 const window_order = @import("../win32/pane_sidebar_window_order.zig");
 const shared_mod = @import("../win32/pane_sidebar_shared.zig");
 const rename_rules = @import("../win32/pane_sidebar_rename.zig");
+const outline = @import("../win32/pane_sidebar_outline.zig");
 const row_menu = @import("../win32/pane_sidebar_menu.zig");
 const Application = @import("class/application.zig").Application;
 const Window = @import("class/window.zig").Window;
@@ -1128,7 +1129,12 @@ fn addPaneRow(self: *PaneSidebar, surface: *Surface, selected: bool, expanded: b
     else
         try self.alloc.dupeZ(u8, label);
 
-    const button = rowButton(selected, tooltip);
+    // Its rename in place (T3828): the field stands where the name was. A
+    // field inside the row's button would lose its clicks to it, so the row
+    // has no button while it edits.
+    const editing = expanded and !viewer and
+        (if (self.edit) |*e| e.purpose == .pane and std.mem.eql(u8, e.rowId(), pane_id) else false);
+    const button = if (editing) wk.gtk_box_new(orientation_horizontal, 0) else rowButton(selected, tooltip);
     const stashed = pane_stash.isStashed(surface);
     if (stashed) wk.gtk_widget_add_css_class(button, "pane-sidebar-stashed");
     const working = surface.isWorking();
@@ -1140,12 +1146,18 @@ fn addPaneRow(self: *PaneSidebar, surface: *Surface, selected: bool, expanded: b
     const icon = wk.gtk_image_new_from_icon_name(if (viewer) "text-x-generic-symbolic" else "utilities-terminal-symbolic");
     wk.gtk_widget_set_valign(icon, align_center);
     wk.gtk_box_append(content, icon);
-    if (expanded) {
-        wk.gtk_box_append(content, textBox(label, subtitle));
+    if (editing) {
+        wk.gtk_widget_set_hexpand(content, 1);
+        wk.gtk_box_append(content, self.editField());
+        wk.gtk_box_append(button, content);
     } else {
-        wk.gtk_widget_set_halign(content, align_center);
+        if (expanded) {
+            wk.gtk_box_append(content, textBox(label, subtitle));
+        } else {
+            wk.gtk_widget_set_halign(content, align_center);
+        }
+        wk.gtk_button_set_child(button, content);
     }
-    wk.gtk_button_set_child(button, content);
 
     // The row: the button that focuses the pane, then (the panel) the
     // buttons hovering shows at its trailing edge (T3606). Siblings, not
@@ -1168,16 +1180,17 @@ fn addPaneRow(self: *PaneSidebar, surface: *Surface, selected: bool, expanded: b
         .stashed = stashed,
         .depth = depth,
         .own = own,
-        .tools = rows.paneTools(expanded, own, stashed),
+        .tools = rows.paneTools(expanded, own, stashed, viewer),
         .tab = tab,
         // A stashed pane's row drags too (T3698): up into the list it is
-        // restored, within the tray it moves in the stash.
-        .draggable = true,
+        // restored, within the tray it moves in the stash. Not while its
+        // name is being edited: the field takes the pointer.
+        .draggable = !editing,
         .working = working,
         .busy = busy,
         .pill = button,
     };
-    _ = wk.g_signal_connect_data(button, "clicked", @ptrCast(&onRowClicked), r, null, 0);
+    if (!editing) _ = wk.g_signal_connect_data(button, "clicked", @ptrCast(&onRowClicked), r, null, 0);
     if (r.draggable) addRowDragSource(r, button);
     self.addTools(r, outer, false);
     try self.drawn.append(self.alloc, r);
@@ -1213,6 +1226,13 @@ fn addTools(self: *PaneSidebar, r: *Row, row: *wk.GtkWidget, window_row: bool) v
         var tip_buf: [160]u8 = undefined;
         const tip: [:0]const u8 = if (t == .add and (r.kind == .project or r.kind == .ungrouped))
             groupAddTip(r, &tip_buf)
+        else if (t == .rename)
+            rows.renameTip(switch (r.kind) {
+                .window => .window,
+                .project => .project,
+                .ungrouped => .ungrouped,
+                else => .pane,
+            })
         else
             rows.toolTip(t, window_row);
         wk.gtk_widget_set_tooltip_text(b, tip);
@@ -1468,7 +1488,7 @@ fn addHeadRow(self: *PaneSidebar, item: all.Item, draggable: bool, working: bool
         .depth = item.depth,
         .selection = item.selection,
         .selected = item.selection == .accent,
-        .tools = rows.headTools(true, kind == .ungrouped),
+        .tools = rows.headTools(true),
         .count_widget = count_widget,
         .members = members,
         .project = project,
@@ -1576,15 +1596,13 @@ pub fn clickTool(self: *PaneSidebar, tool: rows.Tool, id: []const u8) bool {
         .stash, .restore => _ = toggleStash(r.id),
         .add => self.addFromRow(r),
         .close => self.closeFromRow(r),
-        .rename => self.beginEdit(.ungrouped, 0),
+        .rename => return self.beginRename(r),
     }
     return true;
 }
 
 fn onToolRename(_: *wk.GtkWidget, r: *Row) callconv(.c) void {
-    // Only the Ungrouped header offers it so far (a window's and a group's
-    // rename in place is T3695).
-    if (r.kind == .ungrouped) r.sidebar.beginEdit(.ungrouped, 0);
+    _ = r.sidebar.beginRename(r);
 }
 
 // ---------------------------------------------------------------------------
@@ -1615,16 +1633,40 @@ pub const EditPurpose = enum {
     /// The Ungrouped header's pencil: each lone window becomes `<group>:
     /// <its title>`.
     ungrouped,
+    /// A window header's pencil (T3828): its name - a grouped one's
+    /// without its `<project>: ` - renamed in place (`rename_rules.decideWindow`).
+    window,
+    /// A project header's pencil (T3828): each of its windows retitled
+    /// `<new>: <name>`; emptied, each back to its own `<name>`.
+    project,
+    /// A terminal row's pencil (T3828): its title, as Change Pane Title sets it.
+    pane,
+
+    /// Whether the field names a group (opens empty, "Group name") rather
+    /// than renaming what its row shows.
+    fn namesGroup(self: EditPurpose) bool {
+        return self == .create_group or self == .ungrouped;
+    }
 };
 
 pub const Edit = struct {
     purpose: EditPurpose,
-    /// The window a Create Group... names (its tab's key).
+    /// The window a Create Group... or a window's pencil names (its tab's key).
     key: u64 = 0,
-    row_buf: [40]u8 = undefined,
+    /// The row the field stands in: `window:<key>`, `ungrouped`,
+    /// `project:<name>` or a pane's id.
+    row_buf: [name_cap + 16]u8 = undefined,
     row_len: usize = 0,
     text_buf: [edit_cap]u8 = undefined,
     text_len: usize = 0,
+    /// What a rename opened on - the name its row showed - which a commit is
+    /// measured against (`rename_rules.decide`): a project's old name.
+    initial_buf: [name_cap]u8 = undefined,
+    initial_len: usize = 0,
+    /// A rename opens on its name, all of it selected so typing replaces it
+    /// (Mac `PaneSidebarRenameField`). Kept until the first keystroke, so a
+    /// redraw before it selects it again; after it, the caret goes last.
+    select_all: bool = false,
     /// The field as drawn now; null between a teardown and the next draw.
     entry: ?*wk.GtkWidget = null,
 
@@ -1636,13 +1678,60 @@ pub const Edit = struct {
         return self.text_buf[0..self.text_len];
     }
 
+    pub fn initial(self: *const Edit) []const u8 {
+        return self.initial_buf[0..self.initial_len];
+    }
+
     fn setText(self: *Edit, t: []const u8) void {
-        var n = @min(t.len, self.text_buf.len);
-        while (n > 0 and n < t.len and (t[n] & 0xC0) == 0x80) n -= 1;
-        @memcpy(self.text_buf[0..n], t[0..n]);
-        self.text_len = n;
+        self.text_len = copyUtf8(&self.text_buf, t);
     }
 };
+
+/// `t` copied into `buf`, cut short (never mid-character) when it does not
+/// fit; the bytes copied.
+fn copyUtf8(buf: []u8, t: []const u8) usize {
+    var n = @min(t.len, buf.len);
+    while (n > 0 and n < t.len and (t[n] & 0xC0) == 0x80) n -= 1;
+    @memcpy(buf[0..n], t[0..n]);
+    return n;
+}
+
+/// A hovered row's pencil (win32 `beginRenameHead` / `beginRenamePane`):
+/// the Ungrouped header's names its windows as a group; a window's, a
+/// project's and a terminal's open the field on the name the row shows,
+/// selected - a grouped window's without its `<project>: ` (T2525). A
+/// viewer has no pencil. False when the row offers none.
+pub fn beginRename(self: *PaneSidebar, r: *const Row) bool {
+    if (std.mem.indexOfScalar(rows.Tool, r.tools, .rename) == null) return false;
+    var nb: [name_cap]u8 = undefined;
+    switch (r.kind) {
+        .ungrouped => self.beginEdit(.ungrouped, 0),
+        .window => {
+            const title = windowName(r.key, &nb) orelse return false;
+            self.beginEditOn(.window, r.key, r.id, rename_rules.windowName(title));
+        },
+        .project => self.beginEditOn(.project, 0, r.id, r.project orelse r.label),
+        .pane => {
+            if (r.viewer) return false;
+            self.beginEditOn(.pane, 0, r.id, r.label);
+        },
+        else => return false,
+    }
+    return true;
+}
+
+/// Open the field in row `row_id` as a rename of `name`, all of it selected.
+fn beginEditOn(self: *PaneSidebar, purpose: EditPurpose, key: u64, row_id: []const u8, name: []const u8) void {
+    var e: Edit = .{ .purpose = purpose, .key = key, .select_all = true };
+    if (row_id.len > e.row_buf.len) return log.info("pane sidebar rename refused: row id too long", .{});
+    @memcpy(e.row_buf[0..row_id.len], row_id);
+    e.row_len = row_id.len;
+    e.initial_len = copyUtf8(&e.initial_buf, name);
+    e.setText(name);
+    self.edit = e;
+    log.info("pane sidebar rename field open purpose={s} row={s} text={s}", .{ @tagName(purpose), row_id, e.text() });
+    self.queueRefresh();
+}
 
 /// Open the in-place field: on window row `key` (Create Group...) or on the
 /// Ungrouped header. It opens empty, with the placeholder "Group name".
@@ -1663,7 +1752,8 @@ pub fn beginEdit(self: *PaneSidebar, purpose: EditPurpose, key: u64) void {
 fn editField(self: *PaneSidebar) *wk.GtkWidget {
     const e = &self.edit.?;
     const entry = wk.gtk_entry_new();
-    wk.gtk_entry_set_placeholder_text(entry, rows.group_placeholder);
+    // A rename opens on its name: no placeholder to show.
+    if (e.purpose.namesGroup()) wk.gtk_entry_set_placeholder_text(entry, rows.group_placeholder);
     wk.gtk_widget_set_hexpand(entry, 1);
     wk.gtk_widget_add_css_class(entry, "pane-sidebar-rename");
     var tb: [edit_cap + 1]u8 = undefined;
@@ -1695,9 +1785,15 @@ fn settleEdit(self: *PaneSidebar) void {
         return;
     };
     _ = wk.gtk_widget_grab_focus(entry);
-    wk.gtk_editable_set_position(entry, -1);
+    placeCaret(e, entry);
     if (entryFocused(entry)) return;
     if (self.edit_focus_idle == 0) self.edit_focus_idle = wk.g_idle_add(@ptrCast(&onEditFocusIdle), self);
+}
+
+/// A rename not yet typed into has its whole name selected; otherwise the
+/// caret goes after what was typed.
+fn placeCaret(e: *const Edit, entry: *wk.GtkWidget) void {
+    if (e.select_all) wk.gtk_editable_select_region(entry, 0, -1) else wk.gtk_editable_set_position(entry, -1);
 }
 
 fn onEditFocusIdle(self: *PaneSidebar) callconv(.c) c_int {
@@ -1706,10 +1802,19 @@ fn onEditFocusIdle(self: *PaneSidebar) callconv(.c) c_int {
     if (e.entry) |entry| {
         if (!entryFocused(entry)) {
             _ = wk.gtk_widget_grab_focus(entry);
-            wk.gtk_editable_set_position(entry, -1);
+            placeCaret(e, entry);
         }
     }
     return 0; // G_SOURCE_REMOVE
+}
+
+/// Whether all of the field's text is selected (the seam's `selected`).
+fn entryAllSelected(entry: *wk.GtkWidget) bool {
+    var start: c_int = 0;
+    var end: c_int = 0;
+    if (wk.gtk_editable_get_selection_bounds(entry, &start, &end) == 0) return false;
+    const len: c_int = @intCast(std.unicode.utf8CountCodepoints(std.mem.span(wk.gtk_editable_get_text(entry))) catch return false);
+    return @min(start, end) == 0 and @max(start, end) == len and len > 0;
 }
 
 /// Whether the field has the keyboard: a GtkEntry's caret is in its text
@@ -1724,6 +1829,8 @@ fn onEditChanged(entry: *wk.GtkWidget, self: *PaneSidebar) callconv(.c) void {
     const e = if (self.edit) |*x| x else return;
     if (e.entry == null or e.entry.? != entry) return;
     e.setText(std.mem.span(wk.gtk_editable_get_text(entry)));
+    // Typed into: a redraw keeps the caret after it, not the name selected.
+    e.select_all = false;
 }
 
 fn onEditActivate(_: *wk.GtkWidget, self: *PaneSidebar) callconv(.c) void {
@@ -1753,14 +1860,21 @@ pub fn cancelEdit(self: *PaneSidebar) void {
     self.queueRefresh();
 }
 
-/// Return (or clicking away): what was typed names the group. Nothing
-/// typed changes nothing.
+/// Return (or clicking away): what was typed names the group, or renames
+/// what the row showed (T3828). Nothing typed into a group's field changes
+/// nothing; an unchanged name pins nothing.
 pub fn commitEdit(self: *PaneSidebar, how: []const u8) void {
     const e = self.edit orelse return;
     // Closed first: the retitles below redraw, and the field must not be
     // drawn again or commit twice.
     self.edit = null;
     defer Window.queueAllSidebarRefresh();
+    switch (e.purpose) {
+        .create_group, .ungrouped => {},
+        .window => return renameWindowFromSidebar(e.key, e.text(), how),
+        .project => return renameProjectFromSidebar(e.initial(), e.text(), how),
+        .pane => return renamePaneFromSidebar(e.rowId(), e.initial(), e.text(), how),
+    }
     const name = switch (rename_rules.decide(e.text(), "")) {
         .set => |n| n,
         .keep, .clear => {
@@ -1772,7 +1886,117 @@ pub fn commitEdit(self: *PaneSidebar, how: []const u8) void {
     switch (e.purpose) {
         .create_group => _ = moveWindowToGroup(e.key, name),
         .ungrouped => self.groupUngrouped(name),
+        .window, .project, .pane => unreachable,
     }
+}
+
+/// A window header's pencil committed `typed` (win32 `endRename` `.window`,
+/// Mac `PaneSidebarWindowGrouping.renamed`): measured against its whole
+/// title now, so a grouped window keeps its `<project>: ` and empty changes
+/// nothing; an ungrouped one emptied goes back to its own title. It keeps
+/// its place in the list; only a group its new name asks for moves it
+/// (win32 `keepWindowPlace`, `window_order.renamingWindow`).
+fn renameWindowFromSidebar(key: u64, typed: []const u8, how: []const u8) void {
+    var nb: [name_cap]u8 = undefined;
+    const title = windowName(key, &nb) orelse return log.info("pane sidebar rename window gone", .{});
+    var gb: [name_cap + 64]u8 = undefined;
+    const name: ?[]const u8 = switch (rename_rules.decideWindow(&gb, title, typed)) {
+        .keep => return log.info("pane sidebar rename window by={s}: unchanged", .{how}),
+        .clear => null,
+        .set => |v| v,
+    };
+    log.info("pane sidebar rename window by={s} name={s}", .{ how, name orelse "" });
+    var arena_state = std.heap.ArenaAllocator.init(shared_alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const pinned = shownOrder(arena);
+    if (!pinWindowName(key, name)) return;
+    const p = pinned orelse return;
+    // Where it goes is what its title says now (a cleared pin: its own).
+    var ab: [name_cap]u8 = undefined;
+    const now = windowName(key, &ab) orelse return;
+    const project: ?[]const u8 = if (outline.splitWindowTitle(now)) |s| s.project else null;
+    const wkey = all.windowOrderKey(arena, key) catch return;
+    var kb: window_order.Key = .{};
+    var out: [window_order.max_keys][]const u8 = undefined;
+    const n = window_order.renamingWindow(p, wkey, project, &kb, &out);
+    setWindowOrder(out[0..n], "a sidebar window rename");
+}
+
+/// A project header's pencil committed `typed` over group `old` (win32
+/// `endRename` `.project`, Mac `renameGroupFromSidebar`): each of its windows
+/// is retitled `<new>: <its name>` - emptied, just `<its name>` - and the
+/// group keeps its place in the list (named as another group it merges into
+/// that one where that one is; emptied, its windows stand where it was:
+/// `window_order.renamingProject`). Its fold follows it to the new name. A
+/// name that could not head a group changes nothing.
+fn renameProjectFromSidebar(old: []const u8, typed: []const u8, how: []const u8) void {
+    const name: []const u8 = switch (rename_rules.decide(typed, old)) {
+        .keep => return log.info("pane sidebar rename group by={s}: unchanged", .{how}),
+        .clear => "",
+        .set => |v| v,
+    };
+    if (name.len > 0 and !rename_rules.namesGroup(name))
+        return log.info("pane sidebar rename group unchanged: not a group name", .{});
+    log.info("pane sidebar rename group by={s} from={s} to={s}", .{ how, old, name });
+    var arena_state = std.heap.ArenaAllocator.init(shared_alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    // The fold follows the group (one set for every window's list).
+    if (name.len > 0 and scope.folded_projects.contains(all.projectKey(old))) {
+        scope.toggleProject(shared_alloc, all.projectKey(old));
+        if (!scope.folded_projects.contains(all.projectKey(name))) scope.toggleProject(shared_alloc, all.projectKey(name));
+    }
+    // The list as it showed, before the titles change (T2405).
+    if (shownOrder(arena)) |p| {
+        const ok = window_order.projectKey(old);
+        const nk = window_order.projectKey(name);
+        var out: [window_order.max_keys][]const u8 = undefined;
+        const n = window_order.renamingProject(p, ok.slice(), nk.slice(), name.len == 0, &out);
+        setWindowOrder(out[0..n], "a sidebar group rename");
+    }
+    // The members first: each pin queues a redraw.
+    const g = gatherFor(null, arena) catch return;
+    var renamed: usize = 0;
+    for (g.found) |f| {
+        const key: u64 = @intFromPtr(f.tab);
+        var nb: [name_cap]u8 = undefined;
+        const title = windowName(key, &nb) orelse continue;
+        const split = outline.splitWindowTitle(title) orelse continue;
+        if (!std.mem.eql(u8, split.project, old)) continue;
+        var tb: [name_cap + 64]u8 = undefined;
+        // Copied before the pin replaces the title it was read from.
+        if (pinWindowName(key, rename_rules.groupTitle(&tb, name, split.worktree))) renamed += 1;
+    }
+    log.info("pane sidebar rename group windows={d}", .{renamed});
+}
+
+/// A terminal row's pencil committed `typed` (win32 `renamePane`): its
+/// title pinned as Change Pane Title pins it, which outranks a banner
+/// title; emptied, back to what its program reports. Unchanged pins nothing.
+fn renamePaneFromSidebar(pane_id: []const u8, shown: []const u8, typed: []const u8, how: []const u8) void {
+    const name: ?[]const u8 = switch (rename_rules.decide(typed, shown)) {
+        .keep => return log.info("pane sidebar rename pane by={s}: unchanged", .{how}),
+        .clear => null,
+        .set => |v| v,
+    };
+    // Found again: the field may have outlived the pane.
+    const f = findPane(pane_id) orelse return log.info("pane sidebar rename pane gone pane={s}", .{pane_id});
+    if (f.surface.isViewer()) return;
+    log.info("pane sidebar rename pane by={s} pane={s} name={s}", .{ how, pane_id, name orelse "" });
+    if (name) |v| {
+        var zb: [edit_cap + 1]u8 = undefined;
+        const z = std.fmt.bufPrintZ(&zb, "{s}", .{v}) catch return;
+        f.surface.setTitleOverride(z);
+    } else f.surface.setTitleOverride(null);
+}
+
+/// The all-windows list's keys as it is shown now (null when it cannot be
+/// read): a rename writes it as the order first, so nothing it did not move
+/// re-sorts (T2405).
+fn shownOrder(arena: Allocator) ?[]const []const u8 {
+    const g = gatherFor(null, arena) catch return null;
+    return all.shownOrderKeys(arena, g.windows, &scope) catch null;
 }
 
 /// The Ungrouped header's pencil committed `name` (Mac
@@ -1836,15 +2060,18 @@ fn retitleIntoGroup(key: u64, project: ?[]const u8) bool {
 /// Pin window `key`'s name as the user's: the tab's title (Change Tab
 /// Title) - unless its window carries a window-wide pin (`+rename`, Change
 /// Window Title), which is what the row shows and so what is renamed.
-fn pinWindowName(key: u64, name: []const u8) bool {
+/// Null drops the pin (T3828: an ungrouped window's field emptied), back to
+/// the name the window finds for itself.
+fn pinWindowName(key: u64, name: ?[]const u8) bool {
     const f = findTab(key) orelse return false;
+    // Copied first: `name` may be read from the pin it replaces.
+    var zb: [name_cap + 65]u8 = undefined;
+    const z: ?[:0]const u8 = if (name) |n| (std.fmt.bufPrintZ(&zb, "{s}", .{n}) catch return false) else null;
     if (f.win.titleOverride()) |o| if (o.len > 0) {
         // The user's now (T3702): a script's `+rename` leaves it alone.
-        f.win.setTitleOverrideBy(name, .user);
+        f.win.setTitleOverrideBy(if (z) |v| v else null, .user);
         return true;
     };
-    var zb: [name_cap + 65]u8 = undefined;
-    const z = std.fmt.bufPrintZ(&zb, "{s}", .{name}) catch return false;
     f.tab.setTitleOverride(z);
     return true;
 }
@@ -2062,10 +2289,11 @@ fn editReport(self: *PaneSidebar, arena: Allocator) Allocator.Error!?rows.Report
     return .{
         .row = try arena.dupe(u8, e.rowId()),
         .purpose = @tagName(e.purpose),
-        .placeholder = rows.group_placeholder,
+        .placeholder = if (e.purpose.namesGroup()) rows.group_placeholder else "",
         .text = try arena.dupe(u8, e.text()),
         .shown = e.entry != null,
         .focused = if (e.entry) |en| entryFocused(en) else false,
+        .selected = if (e.entry) |en| entryAllSelected(en) else false,
     };
 }
 

@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-11-29T04:46:39-08:00",
-    "commit":  "21e68e5e87",
+    "generated":  "2026-11-29T05:45:17-08:00",
+    "commit":  "26af8098d0",
     "uncommitted":  [
 
                     ],
@@ -76,7 +76,7 @@
                   "src/apprt/gtk/ipc_remote_pill.zig":  "78c47e5db9b88530fbe616cf460c1b58c0d077f736a08c1808957ee06c611cd5",
                   "src/apprt/gtk/ipc_remote_window.zig":  "964379391b04ef19e16c45a0e3c6979bcd72a41fcbfefe30b687f2dd87acb61f",
                   "src/apprt/gtk/ipc_stash.zig":  "3bf54e95b5035712dcf2a23ef51a7c848a655e3d1c6a7988025f526c51aa5bff",
-                  "src/apprt/gtk/IpcHandlers.zig":  "54c3183ea5168de2051cd5f9d23054825dd8be5458588eb81fc86b8273f7565a",
+                  "src/apprt/gtk/IpcHandlers.zig":  "4c89f759f19d559edeb35c96a0424700f8772b38426ee53cbd24295bdef171d0",
                   "src/apprt/gtk/IpcServer.zig":  "ad1bb0f13aaea00f82f5086300343bb75789c64137d8ed4b0c9d0df128a678fb",
                   "src/apprt/gtk/key.zig":  "26190d1c1be8ddfc9874f035ffe218881ca6a24a91d27966555d3663c83a0cf4",
                   "src/apprt/gtk/launch_handoff.zig":  "52e116534e9c5e902b64e2261911370eda25773afb68b645149cf935949c83d6",
@@ -94,7 +94,7 @@
                   "src/apprt/gtk/pane_ghost_rules.zig":  "53611b6b9f04cf42c271fd2d543b1aaf4cb5bb3133ced62db90460193a3b9612",
                   "src/apprt/gtk/pane_hover_tint.zig":  "37f2d35ac2382beb1b734addad155da9a3e9943e31613be5db629118a73b95f2",
                   "src/apprt/gtk/pane_sidebar_all.zig":  "119c9cfc8e445f8dae886dd06901bc82b18cfe6788b29bb97e541bebf8e6a204",
-                  "src/apprt/gtk/pane_sidebar_rows.zig":  "fca92519911baa6a9ea8a2da00b3179970a21141c0a1212d716e7a26cb19dfff",
+                  "src/apprt/gtk/pane_sidebar_rows.zig":  "136943fbb450c672ef5512f9fb3bdabe7c1b343043debba3fd3e7080d4b996a7",
                   "src/apprt/gtk/pane_snapshot.zig":  "1ae68a786104731789761780642bc64a8ec794a2bafa9e9c7a723fc1242ad79f",
                   "src/apprt/gtk/pane_stage_rules.zig":  "8c4cdd5c51abfc8e027d927a57ff18034339d455bf787f7e40fa3c3e0f7908fe",
                   "src/apprt/gtk/pane_style.zig":  "8f48fd3cf6e3dac77f71d2f80f6517945ceee856826c5de7fdb266c16b7a7c22",
@@ -102,7 +102,7 @@
                   "src/apprt/gtk/PaneDrag.zig":  "68114e540587fa523e9ecc687abfa55f738bbec7d07114979e357fb283a2de7d",
                   "src/apprt/gtk/PaneDragGhost.zig":  "dbafda6d0e699693cc5b7e7c0c762c796ac04e28c7ffb76972a1f656c08d27cc",
                   "src/apprt/gtk/PaneGrabHandle.zig":  "14f8e68bb65d7e119f1060551216e392315272f12610d17a9ebf9b3dbfd59a11",
-                  "src/apprt/gtk/PaneSidebar.zig":  "90cd91bc3e133ca3f4a4295a5590bdc2b23d53dc55cf1bf5272cd1f0d3f06c72",
+                  "src/apprt/gtk/PaneSidebar.zig":  "9084b3851139a7d1197947773bc30aedba7720474e4d2306aec073600cb3ef9f",
                   "src/apprt/gtk/portal.zig":  "2832170e68fbdd330e256b7f2925a916024de67e83dff5880d450efd3dde7707",
                   "src/apprt/gtk/portal/OpenURI.zig":  "53fead4541a2afbefe7e731ba0d4ae595d95586099e632f3df2b46f856e90541",
                   "src/apprt/gtk/post_fork.zig":  "2fbb12016b45d893cccc5949d1eeaf01ff2cd09af1769539a05699a31ea4454c",
