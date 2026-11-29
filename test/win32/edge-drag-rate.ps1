@@ -73,6 +73,14 @@
 #      resized drawable on the first sync call: ~0.8 ms median vs ~0.1. With
 #      -NegativeControl the drags run with GHOZTTY_PANE_GL_HELPER=0 (the
 #      pre-T2788 shape), and F must go red.
+#   G (T2773). -Trace also asserts that a viewer window's pane batch
+#      (`batch-begin` -> `defer-end`, the EndDeferWindowPos of the pane
+#      children) is within 0.5 ms of three terminals', medians over the
+#      viewer and row3 logs. Before T2838 held the viewer's bounds sync (nav
+#      bar, put_Bounds) out of the batch it ran in the host's WM_SIZE inside
+#      it: 1.48 ms against 0.42 (ReleaseFast); held, 0.71 against 0.49. With
+#      -NegativeControl the drags also run with GHOZTTY_VIEWER_SYNC_INLINE=1
+#      (the pre-T2838 shape), and G must go red.
 #
 # -ReleaseSandbox runs a release build (-ExePath, e.g. a ReleaseFast
 # `--prefix zig-out-perf`) under all three isolating knobs (lib\Isolation.ps1),
@@ -169,6 +177,30 @@ function Get-SyncStall([string[]]$logs) {
         $a = $xs.ToArray(); [Array]::Sort($a); return $a[[int][Math]::Floor($a.Length / 2)]
     }
     return @{ NewN = $new.Count; NewMs = (& $med $new); SameN = $same.Count; SameMs = (& $med $same) }
+}
+
+# T2773: the pane batch of every live layout pass on a resize trace - from
+# `batch-begin` to `defer-end`, i.e. the EndDeferWindowPos of the pane
+# children. Returns @{ N; Ms } (median, ms). A pass with no `defer-end` before
+# the next `batch-begin` was not a live batch and is not counted.
+function Get-BatchMs([string[]]$logs) {
+    $freq = [double][Diagnostics.Stopwatch]::Frequency
+    $rx = 'resize trace (batch-begin|defer-end) qpc=(\d+)'
+    $xs = New-Object System.Collections.Generic.List[double]
+    foreach ($log in $logs) {
+        if (-not (Test-Path $log)) { continue }
+        $begin = [int64]0
+        foreach ($line in [IO.File]::ReadLines($log)) {
+            $m = [regex]::Match($line, $rx)
+            if (-not $m.Success) { continue }
+            $q = [int64]$m.Groups[2].Value
+            if ($m.Groups[1].Value -eq 'batch-begin') { $begin = $q; continue }
+            if ($begin -ne 0) { $xs.Add(($q - $begin) * 1000 / $freq); $begin = 0 }
+        }
+    }
+    if ($xs.Count -eq 0) { return @{ N = 0; Ms = [double]::NaN } }
+    $a = $xs.ToArray(); [Array]::Sort($a)
+    return @{ N = $a.Length; Ms = $a[[int][Math]::Floor($a.Length / 2)] }
 }
 
 Add-Type -TypeDefinition @'
@@ -298,6 +330,8 @@ function Measure-Scene([string]$scene, [string]$mode) {
     if ($Burst -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
     # T2601's negative control: the pre-T2788 shape, context on the pane window.
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_PANE_GL_HELPER = '0' }
+    # T2773's negative control: the viewer's bounds sync back inside the batch.
+    if ($Trace -and $NegativeControl) { $env:GHOZTTY_VIEWER_SYNC_INLINE = '1' }
     switch ($mode) {
         'held' { $env:GHOZTTY_RESIZE_NO_CONTENT = '1' }
         'empty' { $env:GHOZTTY_RESIZE_NO_CONTENT = 'empty' }
@@ -336,6 +370,7 @@ function Measure-Scene([string]$scene, [string]$mode) {
         Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_PANE_GL_HELPER -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_VIEWER_SYNC_INLINE -ErrorAction SilentlyContinue
     }
     $res.log = $log
     return $res
@@ -429,6 +464,12 @@ try {
         Rep ("  row3 first-GL-call stage: new-size (gap>=4ms) n={0} median={1:N3} ms; same-size n={2} median={3:N3} ms" -f $st.NewN, $st.NewMs, $st.SameN, $st.SameMs)
         Assert ($st.NewN -ge 10 -and $st.SameN -ge 10 -and ($st.NewMs - $st.SameMs) -le 0.2) `
             ("F. a new-size terminal frame's first GL call is within 0.2 ms of a same-size frame's ({0:N3} vs {1:N3} ms, n={2}/{3})" -f $st.NewMs, $st.SameMs, $st.NewN, $st.SameN)
+        $vLogs = @($all.GetEnumerator() | Where-Object { $_.Key -like 'viewer/*' } | ForEach-Object { $_.Value.log })
+        $vb = Get-BatchMs $vLogs
+        $rb = Get-BatchMs $rowLogs
+        Rep ("  pane batch (batch-begin -> defer-end): viewer n={0} median={1:N3} ms; row3 n={2} median={3:N3} ms" -f $vb.N, $vb.Ms, $rb.N, $rb.Ms)
+        Assert ($vb.N -ge 20 -and $rb.N -ge 20 -and ($vb.Ms - $rb.Ms) -le 0.5) `
+            ("G. a viewer window's pane batch is within 0.5 ms of three terminals' ({0:N3} vs {1:N3} ms, n={2}/{3})" -f $vb.Ms, $rb.Ms, $vb.N, $rb.N)
     }
     Rep ''
     Rep "report: $report"

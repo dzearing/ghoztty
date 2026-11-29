@@ -398,6 +398,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2601. unset = a composition pane's GL context lives on a hidden helper (T2788), which is what ships; set to `0` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion F goes red on the pre-T2788 shape. Every other -Trace run leaves it unset."
         },
+        "GHOZTTY_VIEWER_SYNC_INLINE": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2773. unset = a live layout batch holds the viewer's bounds sync until after EndDeferWindowPos (T2838), which is what ships; set to `1` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion G goes red on the pre-T2838 shape. Every other -Trace run leaves it unset."
+        },
         "GHOZTTY_ENROLL_NO_OPEN": {
             "class": "non-default",
             "unset": "shipped-elsewhere",
