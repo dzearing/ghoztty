@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-11-29T04:05:08-08:00",
-    "commit":  "db42f497d2",
+    "generated":  "2026-11-29T04:46:45-08:00",
+    "commit":  "21e68e5e87",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -22,7 +22,7 @@
                   "scripts/comp-desk-onscreen.ps1":  "9304899b33d1269e769936708a98e5c211d6fa114c1eb853c3fe608b1f948cf2",
                   "scripts/comp-flat-onscreen.ps1":  "f4e677d04745196654ca641c7ffe5053b84320318a24f6c4621371136ca4bebc",
                   "scripts/comp-gl-baseline.ps1":  "b7f792f81e8cd6e6ad7b62ac7329665ec70edbf3a8bde0b37ff3157ec48e05ae",
-                  "scripts/comp-glide-hold-onscreen.ps1":  "c5a6c258a66a3cbbc5e4ac67ea588f7982d08eb505d194fdec2412773b2220b3",
+                  "scripts/comp-glide-hold-onscreen.ps1":  "b7c6b3e4abf22ade526f71967c9f23d5c2e1decd0c3f1198a8b3318c8fa7eaf7",
                   "scripts/comp-overlay-onscreen.ps1":  "caad81c2f4ba9863f6e436a26e8ae5b564a8e20da35b893cf5bced8175d8d06a",
                   "scripts/comp-present-glide.ps1":  "38532473f721fd5fd027bc508d63e690637dda2195a31e126d021b04caf0ed04",
                   "scripts/comp-present-onscreen.ps1":  "95e358eab1312f07ccd826c93af02c66d40a5599697376f50672ef8b1a49fd80",
