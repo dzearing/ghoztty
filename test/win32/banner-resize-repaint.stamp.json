@@ -1,13 +1,13 @@
 {
     "guard":  "banner-resize-repaint",
     "script":  "test/win32/banner-resize-repaint.ps1",
-    "generated":  "2026-11-28T23:27:45-08:00",
-    "commit":  "e6d4aa38f3",
+    "generated":  "2026-11-29T06:22:07-08:00",
+    "commit":  "38d345a7a7",
     "uncommitted":  [
                         "src/apprt/win32/BannerOverlay.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/BannerOverlay.zig":  "3dd3f01cea748ad17d8e7d1bd05c82348f8097e6692d2986e78bc14cec9dc728",
+                  "src/apprt/win32/BannerOverlay.zig":  "382ec6301b07148995740df16235ace8e5ea824b27401966f049064ed29d4876",
                   "test/win32/banner-resize-repaint.ps1":  "98cd5883d482b80f74733ccb24ff1a80cf72d7e561b1c8c70f057c607e9c55ca"
               },
     "code":  {

@@ -290,6 +290,11 @@
             "unset": "shipped-elsewhere",
             "note": "T1763. =0 turns the ConPTY sync hold OFF for conpty-sync-hold.ps1's negative control; unset = the hold on, which that script's default run and every other run exercise."
         },
+        "GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "T2799: =1 steps the banner glide's visual frozen copy on the UI thread instead of declaring it to the compositor, the stepped A/B arm of comp-present.ps1 J14-J18 (its last step is where the compositor copy must land); unset is the compositor glide the same section's knob-on arm and J10/J11 run."
+        },
         "GHOZTTY_DEBUG_DRAG_CURSOR_FILE": {
             "class": "isolation",
             "unset": "unreachable",

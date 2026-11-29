@@ -61,6 +61,9 @@
 #      collapse glide (T2252) runs knob on as well, measured off the grid, and
 #      lands the way the knob-off one does; knob on the copy is a visual at
 #      the back of the pane's overlays, under the card's visual (J9, T2617).
+#      J14-J18 (T2799): on a cleared screen the collapse really travels, the
+#      compositor is told that travel, and it lands the copy exactly where the
+#      GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED=1 arm's last step put it.
 #   K. The banner as a child visual of the pane (T2559): knob on, the card is
 #      shown as a visual and no GhozttyBannerOverlay popup is ever visible, a
 #      window move re-renders and re-shows nothing, and its input arrives on
@@ -123,7 +126,7 @@ if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit
 
 $root = Join-Path $env:TEMP "ghoztty-comp-present-$PID"
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_PRESENT_FAIL_AFTER', 'GHOZTTY_GL_SIMULATE_RESET_AFTER', 'GHOZTTY_COMP_PRESENT_SIMULATE_NO_INTEROP', 'GHOZTTY_PANE_GL_HELPER', 'GHOZTTY_COMP_SHARED_DEVICE', 'GHOZTTY_PANE_ADOPT_SIMULATE_FAIL', 'GHOZTTY_PANE_REUSE'
+$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_PRESENT_FAIL_AFTER', 'GHOZTTY_GL_SIMULATE_RESET_AFTER', 'GHOZTTY_COMP_PRESENT_SIMULATE_NO_INTEROP', 'GHOZTTY_PANE_GL_HELPER', 'GHOZTTY_COMP_SHARED_DEVICE', 'GHOZTTY_PANE_ADOPT_SIMULATE_FAIL', 'GHOZTTY_PANE_REUSE', 'GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -1053,6 +1056,75 @@ try {
     Assert "J12 knob on the card's collapse was declared to the compositor (log)" ($jOn.CardDeclared -eq $true)
     Assert "J13 ... and no tick re-rendered the card on the UI thread, while knob off it is stepped (on=$($jOn.CardMover) off=$($jOff.CardMover))" `
         ($jOn.CardMover -eq 'compositor=true ui_steps=0' -and $jOff.CardMover -match '^compositor=false ui_steps=[1-9]\d*$')
+
+    # T2799: J10/J11's collapse travels delta=0 (the grid's row shift cancels
+    # the inset change), so the declared glide moved nothing. On a pane that
+    # has printed nothing the cursor sits at the top with no scrollback, the
+    # grown grid pulls no history down, and the copy really travels the inset
+    # change.
+    # Knob on twice: the compositor arm, and the A/B arm
+    # GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED=1 that steps the same copy on the UI
+    # thread. DWM must be told to land the copy exactly where the stepped
+    # glide's last step put it (J16), and still no tick of this thread may
+    # move it (J17) while the stepped arm really stepped (J18).
+    function Probe-Travel($m) {
+        $r = [ordered]@{ Delta = $null; Declared = $null; From = $null; To = $null; EndReason = $null; EndOffset = $null; EndTop = $null; Mover = $null; Copy = $null }
+        if (-not $m.Pane -or -not $m.Strip -or $m.Top -eq [IntPtr]::Zero) { return [pscustomobject]$r }
+        # Nothing is printed in this arm, so the pane is the cleared screen.
+        $setMark = (Read-Text $m.Arm.Err).Length
+        & $Exe +set-banner "--target=$($m.Arm.Target)" 'travel1\ntravel2\ntravel3\ntravel4' 2>$null | Out-Null
+        # Until the four-line card is shown and its log has gone quiet (its
+        # own height animation done), so the click below toggles a still card.
+        $seen = -1; $quiet = [System.Diagnostics.Stopwatch]::StartNew()
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($sw.ElapsedMilliseconds -lt 5000) {
+            $all = Read-Text $m.Arm.Err
+            if ($all.Length -ne $seen) { $seen = $all.Length; $quiet.Restart() }
+            $since = if ($all.Length -gt $setMark) { $all.Substring($setMark) } else { '' }
+            if ($since -match $visualLine -and $quiet.ElapsedMilliseconds -ge 500) { break }
+            Start-Sleep -Milliseconds 100
+        }
+        # Only what this click logged: the set-banner above may glide too.
+        $mark = (Read-Text $m.Arm.Err).Length
+        $slot = $m.Strip
+        [void](Send-TestMouse -Window $m.Top -Target ([IntPtr]$slot.Hwnd) -X ($slot.Left + [int]($slot.Width / 2)) -Y ($slot.Top + [int]($slot.Height / 2)) -Client)
+        $text = ''
+        $sw = [System.Diagnostics.Stopwatch]::StartNew()
+        while ($sw.ElapsedMilliseconds -lt 4000 -and $text -notmatch 'banner glide done compositor=') {
+            Start-Sleep -Milliseconds 200
+            $all = Read-Text $m.Arm.Err
+            $text = if ($all.Length -gt $mark) { $all.Substring($mark) } else { '' }
+        }
+        $gb = [regex]::Match($text, 'banner glide begin delta=(-?\d+)')
+        if ($gb.Success) { $r.Delta = [int]$gb.Groups[1].Value }
+        $gc = [regex]::Match($text, 'banner glide on compositor delta=(-?\d+) ms=180 skipped_ms=\d+ from=(-?\d+) to=(-?\d+)')
+        if ($gc.Success) { $r.Declared = [int]$gc.Groups[1].Value; $r.From = [int]$gc.Groups[2].Value; $r.To = [int]$gc.Groups[3].Value }
+        $ge = [regex]::Match($text, 'banner glide end reason=([\w-]+) ms=\d+ frames=\d+ offset=(-?\d+) top=(-?\d+)')
+        if ($ge.Success) { $r.EndReason = $ge.Groups[1].Value; $r.EndOffset = [int]$ge.Groups[2].Value; $r.EndTop = [int]$ge.Groups[3].Value }
+        $gd = [regex]::Match($text, 'banner glide done compositor=(true|false) ui_steps=(\d+)')
+        if ($gd.Success) { $r.Mover = "compositor=$($gd.Groups[1].Value) ui_steps=$($gd.Groups[2].Value)" }
+        $cp = [regex]::Match($text, 'banner glide copy=(\w+)')
+        if ($cp.Success) { $r.Copy = $cp.Groups[1].Value }
+        return [pscustomobject]$r
+    }
+    $jt = Measure-BannerArm 'jt' '1' $jExtra
+    $tOn = Probe-Travel $jt
+    $env:GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED = '1'
+    try {
+        $js = Measure-BannerArm 'js' '1' $jExtra
+        $tStep = Probe-Travel $js
+    } finally { Remove-Item env:GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED -ErrorAction SilentlyContinue }
+    function Travel-Text($t) { "delta=$($t.Delta) declared=$($t.Declared) from=$($t.From) to=$($t.To) end=$($t.EndReason) offset=$($t.EndOffset) top=$($t.EndTop) $($t.Mover) copy=$($t.Copy)" }
+    Assert "J14 on a cleared screen the collapse really travels, both arms the same distance (on: $(Travel-Text $tOn); stepped: $(Travel-Text $tStep))" `
+        ($null -ne $tOn.Delta -and $tOn.Delta -ne 0 -and $tOn.Delta -eq $tStep.Delta -and $tOn.Copy -eq 'visual' -and $tStep.Copy -eq 'visual')
+    Assert "J15 ... and that travel is what was declared to the compositor, from the copy's resting place (declared=$($tOn.Declared) from=$($tOn.From) to=$($tOn.To) delta=$($tOn.Delta))" `
+        ($null -ne $tOn.Declared -and $tOn.Declared -eq $tOn.Delta -and ($tOn.To - $tOn.From) -eq $tOn.Delta)
+    Assert "J16 the compositor lands the copy where the stepped glide's last step put it (declared to=$($tOn.To) stepped end top=$($tStep.EndTop) offset=$($tStep.EndOffset))" `
+        ($null -ne $tOn.To -and $null -ne $tStep.EndTop -and $tOn.To -eq $tStep.EndTop -and $tStep.EndOffset -eq $tStep.Delta -and $tOn.EndTop -eq $tOn.To)
+    Assert "J17 knob on no tick moved the travelling copy on the UI thread, and it came down landed (on=$($tOn.Mover) end=$($tOn.EndReason))" `
+        ($tOn.Mover -eq 'compositor=true ui_steps=0' -and $tOn.EndReason -eq 'landed')
+    Assert "J18 negative control: the stepped arm declared nothing and stepped the copy itself (stepped=$($tStep.Mover) declared=$($tStep.Declared))" `
+        ($null -eq $tStep.Declared -and $tStep.Mover -match '^compositor=false ui_steps=[1-9]\d*$' -and $tStep.EndReason -eq 'landed')
 
     # ========================================================================
     "== K: the banner is a child visual of the pane, hit-tested by the pane (T2559)"

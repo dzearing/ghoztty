@@ -3147,7 +3147,15 @@ pub const BannerOverlay = struct {
             return false;
         }
         // comp-present.ps1's T2763 oracle: the glide was handed over whole.
-        log.info("banner glide on compositor delta={d} ms={d} skipped_ms={d}", .{ delta, @as(u32, @intFromFloat(banner_layout.COLLAPSE_MS)), @as(u32, @intFromFloat(elapsed_s * 1000)) });
+        // from/to (T2799): the layer offsets DWM was told to travel between,
+        // which the stepped arm's `banner glide end ... top=` must reach.
+        log.info("banner glide on compositor delta={d} ms={d} skipped_ms={d} from={d} to={d}", .{
+            delta,
+            @as(u32, @intFromFloat(banner_layout.COLLAPSE_MS)),
+            @as(u32, @intFromFloat(elapsed_s * 1000)),
+            self.freeze.visualTopAt(0),
+            self.freeze.visualTopAt(delta),
+        });
         return true;
     }
 
@@ -3178,9 +3186,14 @@ pub const BannerOverlay = struct {
         const g = self.glide orelse return;
         self.glide = null;
         FrameClock.disarm(self.hwnd, GLIDE_TIMER_ID);
+        // Where the copy stood when it came down (T2799), read before `hide`
+        // resets it: a stepped glide's last step, which a compositor glide's
+        // declared `to` must equal.
+        const end_off = self.freeze.offset;
+        const end_top = self.freeze.visualTopAt(end_off);
         self.freeze.hide();
         const ms = if (std.time.Instant.now()) |now| now.since(g.start) / std.time.ns_per_ms else |_| 0;
-        log.debug("banner glide end reason={s} ms={} frames={}", .{ reason, ms, g.frames });
+        log.debug("banner glide end reason={s} ms={} frames={} offset={} top={}", .{ reason, ms, g.frames, end_off, end_top });
         // comp-present.ps1's T2763 oracle: who moved the copy.
         log.info("banner glide done compositor={} ui_steps={d}", .{ g.compositor, g.ui_steps });
     }

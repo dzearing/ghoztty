@@ -189,6 +189,13 @@ fn placeVisual(self: *BannerFreeze, s: *comp_overlay.Slot, w: u32, h: u32, img_t
     return true;
 }
 
+/// The visual copy's layer offset at glide offset `off` (T2799): what
+/// `glideOnCompositor` declares as its `from` (off 0) and `to` (off delta),
+/// and what `updateVisual` sets on each step, so the two arms' ends compare.
+pub fn visualTopAt(self: *const BannerFreeze, off: i32) i32 {
+    return banner_glide.visualTop(self.img_top, off, self.vis_pad, 0);
+}
+
 /// Move the visual copy along its glide (T2617). `band` is read every step:
 /// the root moves to the new band once the renderer presents, and the copy
 /// has to hold its place in the window across that.
