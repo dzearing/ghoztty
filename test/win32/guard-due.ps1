@@ -1456,6 +1456,166 @@ $lex
     Check 'R18 the -NoGuardDue hatch points at guard-ack as the narrower tool' `
         ($r.Text -match 'GUARD DUE CHECK SKIPPED' -and $r.Text -match 'narrower tool.*guard-ack <Tid> -Guard <name>') $r.Text
 
+    # --- SC. a row may declare what its harness reaches (T2790) -------------
+    # A covered file is due on ANY byte moving, so a one-constant flip in a file
+    # 45 rows list makes 45 harnesses due whether or not they run that code. A
+    # row may now name, per covered file, the declarations its harness reaches
+    # (`Scope`); an edit outside all of them is excused and NAMED on the
+    # CURRENT line. Driven through a spliced copy of the real script, like L
+    # and M, so the shipped code path is the one measured.
+    Write-Host "`n-- SC. a declared scope narrows what can make a row due (T2790) --"
+    $ScFixture = Join-Path $env:TEMP ("ghoztty-guard-sc-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
+    foreach ($d in 'src', 'scripts', 'test\win32') {
+        New-Item -ItemType Directory -Force -Path (Join-Path $ScFixture $d) | Out-Null
+    }
+    function Set-ScFile([string]$rel, [string]$text) {
+        [System.IO.File]::WriteAllText((Join-Path $ScFixture $rel), ($text -replace "`r`n", "`n"),
+            (New-Object System.Text.UTF8Encoding($false)))
+    }
+    # `reached` holds the lexer's traps: a `}` inside a string and inside a char
+    # literal, a `//` comment carrying a brace, and a multiline `\\` string line.
+    # An edit AFTER them must still count as inside the function.
+    $scZig = @(
+        "const std = @import(`"std`");",
+        "pub const KNOB: u32 = 4;",
+        "pub fn reached(a: u32) u32 {",
+        "    const s = `"} not the end`";",
+        "    const c = '}';",
+        "    // a comment with a } brace",
+        "    const m =",
+        "        \\ multiline } line",
+        "    ;",
+        "    _ = s; _ = c; _ = m;",
+        "    return a + KNOB;",
+        "}",
+        "fn unrelated() u32 {",
+        "    return 1;",
+        "}",
+        ""
+    ) -join "`n"
+    $scPs = @(
+        "function Use-It { param(`$x) return `$x + 1 }",
+        "function Other { return 'other' }",
+        ""
+    ) -join "`n"
+    Set-ScFile 'src\big.zig' $scZig
+    Set-ScFile 'scripts\lib.ps1' $scPs
+    Set-ScFile 'src\plain.zig' "pub fn plain() void {}`n"
+    function Set-ScTable([string[]]$bigNames = @('reached', 'KNOB')) {
+        $names = ($bigNames | ForEach-Object { "'" + $_ + "'" }) -join ', '
+        $table = @"
+`$GuardTable = @(
+    [pscustomobject]@{
+        Name   = 'fixture-row'
+        Script = 'test\win32\fixture-row.ps1'
+        Stamp  = 'test\win32\fixture-row.stamp.json'
+        Covers = @(
+            'src\big.zig',
+            'src\plain.zig',
+            'scripts\lib.ps1'
+        )
+        Scope  = @{
+            'src\big.zig'     = @($names)
+            'scripts\lib.ps1' = @('Use-It')
+        }
+    }
+)
+
+"@
+        $text = $realDue.Substring(0, $tabStart) + $table + $realDue.Substring($tabEnd)
+        [System.IO.File]::WriteAllText((Join-Path $ScFixture 'scripts\guard-due.ps1'), $text,
+            (New-Object System.Text.UTF8Encoding($false)))
+    }
+    function Invoke-ScDue([string]$Action = 'check') {
+        $a = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File',
+            (Join-Path $ScFixture 'scripts\guard-due.ps1'), $Action, '-Repo', $ScFixture)
+        if ($Action -eq 'update') { $a += '-IgnoreRunState' }
+        $out = & powershell.exe @a 2>&1
+        return [pscustomobject]@{ Exit = $LASTEXITCODE; Text = (@($out) -join "`n") }
+    }
+    $scStamp = Join-Path $ScFixture 'test\win32\fixture-row.stamp.json'
+    function Test-ScEdit([string]$name, [string]$rel, [string]$text, [string]$expect, [string]$restore) {
+        Set-ScFile $rel $text
+        $rr = Invoke-ScDue
+        Set-ScFile $rel $restore
+        $relFwd = $rel.Replace('\', '/')
+        $ok = if ($expect -eq 'current') {
+            $rr.Exit -eq 0 -and $rr.Text -match 'GUARD CURRENT fixture-row' -and
+                $rr.Text -match ('outside scope\s+' + [regex]::Escape($relFwd))
+        } else {
+            $rr.Exit -eq 1 -and $rr.Text -match 'GUARD DUE fixture-row' -and
+                $rr.Text -match ('changed\s+' + [regex]::Escape($relFwd))
+        }
+        Check $name $ok "exit=$($rr.Exit): $($rr.Text)"
+    }
+
+    Set-ScTable
+    $r = Invoke-ScDue update
+    $scJ = $null
+    try { $scJ = ([System.IO.File]::ReadAllText($scStamp) | ConvertFrom-Json) } catch { }
+    Check 'SC1 a scoped row stamps a scope hash for each scoped file, and none for the unscoped one' `
+        ($r.Text -match 'STAMPED fixture-row' -and $null -ne $scJ -and $null -ne $scJ.scope -and
+         ([string]$scJ.scope.'src/big.zig') -match '^scope1:[0-9a-f]{64}$' -and
+         ([string]$scJ.scope.'scripts/lib.ps1') -match '^scope1:' -and
+         $null -eq $scJ.scope.PSObject.Properties['src/plain.zig']) "$($r.Text) :: $(if ($scJ) { $scJ | ConvertTo-Json -Depth 4 })"
+    $r = Invoke-ScDue
+    Check 'SC2 a fresh scoped stamp is CURRENT with no table fault and no excuse line' `
+        ($r.Exit -eq 0 -and $r.Text -match 'GUARD CURRENT fixture-row' -and $r.Text -notmatch 'outside scope' -and
+         $r.Text -notmatch 'GUARD TABLE FAULT') "exit=$($r.Exit): $($r.Text)"
+
+    Test-ScEdit 'SC3 an edit inside a function the scope does not name leaves it CURRENT, and names the file' `
+        'src\big.zig' ($scZig.Replace('return 1;', 'return 2;')) 'current' $scZig
+    Test-ScEdit 'SC4 a new declaration added outside the scope leaves it CURRENT' `
+        'src\big.zig' ($scZig + "fn added() void {}`n") 'current' $scZig
+    Test-ScEdit 'SC5 NEGATIVE CONTROL: the scoped knob changing makes it DUE' `
+        'src\big.zig' ($scZig.Replace('KNOB: u32 = 4', 'KNOB: u32 = 5')) 'due' $scZig
+    Test-ScEdit 'SC6 an edit in the scoped function''s body makes it DUE' `
+        'src\big.zig' ($scZig.Replace('return a + KNOB;', 'return a * KNOB;')) 'due' $scZig
+    Test-ScEdit 'SC7 braces in a string, a char literal, a comment and a \\ line do not end the function early' `
+        'src\big.zig' ($scZig.Replace('_ = s; _ = c; _ = m;', '_ = s; _ = c; _ = m; _ = a;')) 'due' $scZig
+    Test-ScEdit 'SC8 a comment edit inside the scoped function leaves it CURRENT' `
+        'src\big.zig' ($scZig.Replace('// a comment with a } brace', '// a reworded comment')) 'current' $scZig
+    Test-ScEdit 'SC9 PowerShell: an edit to a function outside the scope leaves it CURRENT' `
+        'scripts\lib.ps1' ($scPs.Replace("'other'", "'changed'")) 'current' $scPs
+    Test-ScEdit 'SC10 PowerShell: an edit to the scoped function makes it DUE' `
+        'scripts\lib.ps1' ($scPs.Replace('$x + 1', '$x + 2')) 'due' $scPs
+    Test-ScEdit 'SC11 a covered file the scope does not name stays byte-exact: any edit is DUE (as before T2790)' `
+        'src\plain.zig' "pub fn plain() void {} // only a comment`n" 'due' "pub fn plain() void {}`n"
+
+    # Widening the scope over an edit its old scope excused: the names are part
+    # of the hash, so the stamp no longer explains the bytes.
+    Set-ScTable @('reached', 'KNOB', 'unrelated')
+    Set-ScFile 'src\big.zig' ($scZig.Replace('return 1;', 'return 2;'))
+    $r = Invoke-ScDue
+    Set-ScFile 'src\big.zig' $scZig
+    Set-ScTable
+    Check 'SC12 widening the scope to cover an edit the old one excused makes it DUE' `
+        ($r.Exit -eq 1 -and $r.Text -match 'changed\s+src/big\.zig') "exit=$($r.Exit): $($r.Text)"
+
+    # A stamp from before T2790 carries no scope map: byte-exact, and its next
+    # green run adds the map.
+    $legacy = [ordered]@{}
+    foreach ($p in $scJ.PSObject.Properties) { if ($p.Name -ne 'scope') { $legacy[$p.Name] = $p.Value } }
+    [System.IO.File]::WriteAllText($scStamp, ($legacy | ConvertTo-Json -Depth 5), (New-Object System.Text.UTF8Encoding($false)))
+    Test-ScEdit 'SC13 a stamp with no scope map still reads an out-of-scope edit as DUE' `
+        'src\big.zig' ($scZig.Replace('return 1;', 'return 2;')) 'due' $scZig
+    $r = Invoke-ScDue update
+    $scJ2 = $null
+    try { $scJ2 = ([System.IO.File]::ReadAllText($scStamp) | ConvertFrom-Json) } catch { }
+    Check 'SC14 and the next green run over unchanged files adds the scope map' `
+        ($r.Text -match 'STAMPED fixture-row' -and $null -ne $scJ2 -and $null -ne $scJ2.scope) $r.Text
+
+    # A declaration the file no longer has: a table fault (the scope stopped
+    # narrowing), and the file falls back to bytes.
+    Set-ScFile 'src\big.zig' ($scZig.Replace('pub fn reached(', 'pub fn renamed(').Replace('return 1;', 'return 2;'))
+    $r = Invoke-ScDue
+    Set-ScFile 'src\big.zig' $scZig
+    Check 'SC15 a scoped declaration that vanished is a TABLE FAULT naming it, and FAILS the check' `
+        ($r.Exit -ne 0 -and $r.Text -match "GUARD TABLE FAULT fixture-row: covers 'src/big\.zig' - its Scope names 'reached'") `
+        "exit=$($r.Exit): $($r.Text)"
+    Check 'SC16 and the file falls back to byte-exact: the edit outside the old scope is DUE' `
+        ($r.Text -match 'GUARD DUE fixture-row' -and $r.Text -match 'changed\s+src/big\.zig') $r.Text
+
     Complete-TestBody  # T1039: the run reached the end of its body
 }
 finally {
@@ -1467,6 +1627,7 @@ finally {
     if ($UpFixture) { Remove-Item -LiteralPath $UpFixture -Recurse -Force -ErrorAction SilentlyContinue }
     if ($KbFixture) { Remove-Item -LiteralPath $KbFixture -Recurse -Force -ErrorAction SilentlyContinue }
     if ($QFixture) { Remove-Item -LiteralPath $QFixture -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($ScFixture) { Remove-Item -LiteralPath $ScFixture -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- stamp (T921) ----------------------------------------------------------

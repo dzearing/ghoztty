@@ -1010,6 +1010,21 @@ Four consequences it was built for:
   wired into no gate — the number is read at daily triage (go.md step 0.6) and
   worked down by adding rows. When you add a harness, give it a row in the same
   change and the number does not move.
+- **A row may declare what its harness reaches** (T2790). By default any byte
+  of a covered file moving makes the row due, so one constant changed in a file
+  45 rows list (`Window.zig`) obliges 45 harnesses. A row can add
+  `Scope = @{ '<covered file>' = @('<decl>', ...) }`, naming the Zig
+  `fn`/`const`/`var` or PowerShell `function` declarations the harness actually
+  runs, and the stamp then records a scope hash of just those declarations
+  (comments dropped). An edit outside all of them is excused, and the
+  `GUARD CURRENT` line names the file with `outside scope`. The scope is a claim
+  you make, so list the knobs the named functions read as well as the
+  functions. A file the scope does not name, and every row without a `Scope`,
+  stays byte-exact. A named declaration the file no longer has is a
+  `GUARD TABLE FAULT` (the file then compares byte-exact again). Changing the
+  list itself changes the hash, so widening a scope never clears an edit the
+  last green run did not see. Section SC of `test\win32\guard-due.ps1` proves
+  all of it.
 
 It never runs a harness (that would put a multi-minute GUI-launching script
 inside whatever called it) and never decides one PASSES — only that one has not

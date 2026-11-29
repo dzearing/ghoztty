@@ -1,13 +1,13 @@
 {
     "guard":  "stderr-capture",
     "script":  "test/win32/stderr-capture-audit.ps1",
-    "generated":  "2026-11-28T19:58:04-08:00",
-    "commit":  "4a5461190a",
+    "generated":  "2026-11-29T04:13:38-08:00",
+    "commit":  "db42f497d2",
     "uncommitted":  [
                         "docs/claude/testing.md"
                     ],
     "files":  {
-                  "docs/claude/testing.md":  "62cbbfc9bfd791f068d20a855e540d476666158107f181cb9ea73b55f1c34092",
+                  "docs/claude/testing.md":  "e6965f930e874c750ee2844b5c2424cf5df68400d8c0a18de8a4e6362c7ecd42",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/stderr-capture-audit.ps1":  "928dd559d8e1df45f9fce6baa0071a920d997aca8977790161b1c41c34368efe"
               },

@@ -10041,6 +10041,37 @@ function Get-TableFaults($rowsToAudit) {
                 }
             }
         }
+        # T2790: a Scope must name a file the row covers, and every declaration
+        # it names must exist there. Checked wherever the scoped file exists:
+        # the file being present is what makes a missing name a stale scope
+        # rather than a foreign tree.
+        $covered = $null
+        foreach ($entry in (Get-RowScopeMap $row).GetEnumerator()) {
+            if ($null -eq $covered) { $covered = @(Get-CoveredFiles $row) }
+            $rel = $entry.Key
+            $full = Join-Path $Repo $rel
+            if (-not (Test-Path -LiteralPath $full -PathType Leaf)) { continue }
+            if ($covered -notcontains $rel) {
+                $faults += [pscustomobject]@{
+                    Guard = $row.Name; Pattern = $rel; Reason = 'scope-uncovered'
+                    Detail = 'its Scope names a file the row does not cover, so the scope can never apply'
+                }
+                continue
+            }
+            $res = Get-ScopeResult $full $entry.Value
+            if ($res.Unsupported) {
+                $faults += [pscustomobject]@{
+                    Guard = $row.Name; Pattern = $rel; Reason = 'scope-unsupported'
+                    Detail = 'a Scope can only name declarations in a .zig or .ps1/.psm1 file'
+                }
+            } elseif (@($res.Missing).Count -gt 0) {
+                $faults += [pscustomobject]@{
+                    Guard = $row.Name; Pattern = $rel; Reason = 'scope-missing'
+                    Detail = ("its Scope names {0}, which the file no longer declares - it compares byte-exact until the scope is fixed" -f
+                        ((@($res.Missing) | ForEach-Object { "'$_'" }) -join ', '))
+                }
+            }
+        }
         if (-not $AuditingOwnRepo) { continue }
         $live = @($matched.Values | Where-Object { $_ -gt 0 }).Count
         if ($live -eq 0) { continue }
@@ -10221,6 +10252,187 @@ function Get-StampCodeMap($stamp) {
     $map = [ordered]@{}
     if ($null -eq $stamp -or $null -eq $stamp.PSObject.Properties['code'] -or $null -eq $stamp.code) { return $map }
     foreach ($p in $stamp.code.PSObject.Properties) { $map[$p.Name] = [string]$p.Value }
+    return $map
+}
+
+<#
+  T2790. A row may also narrow WHAT inside a covered file can move its verdict:
+  `Scope` maps a covered file to the declarations its harness actually reaches,
+
+      Scope = @{ 'src\apprt\win32\Window.zig' = @('handleDrop', 'drop_slop_px') }
+
+  and beside the byte hash the stamp records a SCOPE hash for that file - the
+  named declarations' text (Zig `fn`/`const`/`var`, or PowerShell `function`),
+  comments dropped. A byte difference the scope hash explains is an edit outside
+  everything the harness exercises, and is not due. Before this, a one-constant
+  flip in a file 45 rows list (Window.zig) obliged all 45 harnesses whether or
+  not the changed lines were on any path they run.
+
+  The scope is a CLAIM the row's author makes, so the rules lean one way:
+    * Only a row that declares a scope is affected; every other row, and every
+      file a scope does not name, compares exactly as before.
+    * A declaration the file does not contain (renamed, deleted, typo) yields no
+      scope hash, so that file falls back to the byte hash - and is reported as
+      a table fault, because a scope that silently stopped narrowing is a row
+      nobody maintains.
+    * The scope hash only ever EXCUSES a byte difference. A stamp with no scope
+      entry for a file compares byte-exact, and editing the scope list itself
+      changes the hash (the names are part of it), so narrowing a row can never
+      turn it current over code its last green run did not see.
+    * List the knobs too. A function whose behaviour hangs on a file-level
+      constant reaches that constant; leave it out and an edit to it is excused.
+#>
+$script:ScopeHashCache = @{}
+
+function Get-RowScopeMap($row) {
+    # The row's Scope as repo-relative forward-slash path -> string[] of names.
+    $map = [ordered]@{}
+    if ($null -eq $row.PSObject.Properties['Scope'] -or $null -eq $row.Scope) { return $map }
+    foreach ($k in @($row.Scope.Keys)) {
+        $rel = ([string]$k).Replace('\', '/')
+        $map[$rel] = @(@($row.Scope[$k]) | ForEach-Object { [string]$_ } | Where-Object { $_ })
+    }
+    return $map
+}
+
+function Get-ZigDeclTexts([string]$text, [string]$name) {
+    <#
+      Every top-level-or-nested declaration of `$name` in Zig source, each as its
+      text with `//` comments removed, lines trimmed and blank lines dropped. A
+      name declared twice (two structs each with an `init`) yields both, so a
+      scope naming it watches both. Empty when the name is not declared.
+
+      The scan is a small lexer rather than a regex over the body, because a
+      brace inside a string or a comment must not end a function: it skips
+      `//` comments, "..." strings with escapes, '...' char literals, and `\\`
+      multiline string lines.
+    #>
+    $out = @()
+    $rx = '(?m)^[ \t]*(?:pub[ \t]+)?(?:(?:export|extern|inline|noinline|threadlocal)[ \t]+)*(fn|const|var)[ \t]+' +
+        [regex]::Escape($name) + '\b'
+    foreach ($m in [regex]::Matches($text, $rx)) {
+        $isFn = ($m.Groups[1].Value -eq 'fn')
+        $i = $m.Index
+        $depth = 0
+        $sb = New-Object System.Text.StringBuilder
+        $end = -1
+        while ($i -lt $text.Length) {
+            $c = $text[$i]
+            $n = if ($i + 1 -lt $text.Length) { $text[$i + 1] } else { [char]0 }
+            if ($c -eq '/' -and $n -eq '/') {
+                while ($i -lt $text.Length -and $text[$i] -ne "`n") { $i++ }
+                continue
+            }
+            if ($c -eq '\' -and $n -eq '\') {
+                while ($i -lt $text.Length -and $text[$i] -ne "`n") { [void]$sb.Append($text[$i]); $i++ }
+                continue
+            }
+            if ($c -eq '"' -or $c -eq "'") {
+                $q = $c
+                [void]$sb.Append($c); $i++
+                while ($i -lt $text.Length -and $text[$i] -ne $q -and $text[$i] -ne "`n") {
+                    if ($text[$i] -eq '\' -and $i + 1 -lt $text.Length) { [void]$sb.Append($text[$i]); $i++ }
+                    [void]$sb.Append($text[$i]); $i++
+                }
+                if ($i -lt $text.Length) { [void]$sb.Append($text[$i]); $i++ }
+                continue
+            }
+            [void]$sb.Append($c)
+            if ($c -eq '{' -or $c -eq '(' -or $c -eq '[') { $depth++ }
+            elseif ($c -eq '}' -or $c -eq ')' -or $c -eq ']') {
+                $depth--
+                if ($isFn -and $c -eq '}' -and $depth -eq 0) { $end = $i; break }
+            }
+            elseif ($c -eq ';' -and $depth -eq 0) { $end = $i; break }
+            $i++
+        }
+        if ($end -lt 0) { continue }
+        $lines = @(($sb.ToString() -split "`r?`n") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+        $out += ($lines -join "`n")
+    }
+    return @($out)
+}
+
+function Get-PsDeclTexts([string]$text, [string]$name) {
+    # Every `function <name>` in PowerShell source, comments removed the T1521
+    # way. Empty when the file does not parse or does not define it.
+    $tokens = $null; $errors = $null
+    $ast = [System.Management.Automation.Language.Parser]::ParseInput($text, [ref]$tokens, [ref]$errors)
+    if ($null -ne $errors -and @($errors).Count -gt 0) { return @() }
+    $out = @()
+    $defs = $ast.FindAll({ param($a)
+            $a -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)
+    foreach ($d in $defs) {
+        if ($d.Name -ne $name) { continue }
+        $code = Get-PsCodeText $d.Extent.Text
+        if ($null -ne $code) { $out += $code }
+    }
+    return @($out)
+}
+
+function Get-ScopeResult([string]$fullPath, [string[]]$names) {
+    <#
+      The scope hash of one file under a list of declaration names, plus the
+      names it could not find. Hash is $null when any name is missing, the file
+      is not Zig or PowerShell, or it cannot be read - and $null always means
+      "compare the bytes".
+    #>
+    $missing = @()
+    $ext = [System.IO.Path]::GetExtension($fullPath).ToLowerInvariant()
+    if ($ext -ne '.zig' -and $ext -ne '.ps1' -and $ext -ne '.psm1') {
+        return [pscustomobject]@{ Hash = $null; Missing = @($names); Unsupported = $true }
+    }
+    $text = ''
+    try {
+        $bytes = [System.IO.File]::ReadAllBytes($fullPath)
+        $text = (New-Object System.Text.UTF8Encoding($false)).GetString($bytes)
+        if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) { $text = $text.Substring(1) }
+        $text = $text -replace "`r`n", "`n"
+    } catch {
+        return [pscustomobject]@{ Hash = $null; Missing = @($names); Unsupported = $false }
+    }
+    $sb = New-Object System.Text.StringBuilder
+    foreach ($nm in @($names | Sort-Object -CaseSensitive -Unique)) {
+        $texts = if ($ext -eq '.zig') { Get-ZigDeclTexts $text $nm } else { Get-PsDeclTexts $text $nm }
+        if (@($texts).Count -eq 0) { $missing += $nm; continue }
+        [void]$sb.Append("== $nm`n")
+        foreach ($t in $texts) { [void]$sb.Append($t).Append("`n") }
+    }
+    if ($missing.Count -gt 0) {
+        return [pscustomobject]@{ Hash = $null; Missing = $missing; Unsupported = $false }
+    }
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $digest = $sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($sb.ToString()))
+    } finally { $sha.Dispose() }
+    $h = 'scope1:' + ([System.BitConverter]::ToString($digest)).Replace('-', '').ToLowerInvariant()
+    return [pscustomobject]@{ Hash = $h; Missing = @(); Unsupported = $false }
+}
+
+function Get-ScopeHash($row, [string]$relPath) {
+    $scope = Get-RowScopeMap $row
+    if (-not $scope.Contains($relPath)) { return $null }
+    $key = $row.Name + '|' + $relPath
+    if (-not $script:ScopeHashCache.ContainsKey($key)) {
+        $script:ScopeHashCache[$key] = Get-ScopeResult (Join-Path $Repo $relPath) $scope[$relPath]
+    }
+    return $script:ScopeHashCache[$key].Hash
+}
+
+function Get-LiveScopeMap($row, $live) {
+    $map = [ordered]@{}
+    foreach ($rel in @((Get-RowScopeMap $row).Keys)) {
+        if (-not $live.Contains($rel)) { continue }
+        $h = Get-ScopeHash $row $rel
+        if ($h) { $map[$rel] = $h }
+    }
+    return $map
+}
+
+function Get-StampScopeMap($stamp) {
+    $map = [ordered]@{}
+    if ($null -eq $stamp -or $null -eq $stamp.PSObject.Properties['scope'] -or $null -eq $stamp.scope) { return $map }
+    foreach ($p in $stamp.scope.PSObject.Properties) { $map[$p.Name] = [string]$p.Value }
     return $map
 }
 
@@ -10411,14 +10623,22 @@ function Get-GuardState($row) {
     $stampedCode = Get-StampCodeMap $stamp
     $insensitive = Test-CommentInsensitiveRow $row
     $commentOnly = @()
+    # T2790: and one the stamped SCOPE hash explains is an edit outside every
+    # declaration the row says its harness reaches.
+    $stampedScope = Get-StampScopeMap $stamp
+    $outsideScope = @()
     foreach ($rel in $live.Keys) {
         if (-not $stamped.Contains($rel)) {
             $findings += [pscustomobject]@{ Kind = 'new'; Path = $rel }
         } elseif ($stamped[$rel] -ne $live[$rel]) {
             $h = $null
             if ($insensitive -and $stampedCode.Contains($rel) -and (Test-CodeHashPath $rel)) { $h = Get-CodeHash $rel }
+            $sh = $null
+            if ($stampedScope.Contains($rel)) { $sh = Get-ScopeHash $row $rel }
             if ($h -and $h -eq $stampedCode[$rel]) {
                 $commentOnly += $rel
+            } elseif ($sh -and $sh -eq $stampedScope[$rel]) {
+                $outsideScope += $rel
             } else {
                 $findings += [pscustomobject]@{ Kind = 'changed'; Path = $rel }
             }
@@ -10457,6 +10677,7 @@ function Get-GuardState($row) {
         Kind = $kind; Reason = $reason; Findings = $findings
         Files = @($live.Keys)
         CommentOnly = $commentOnly
+        OutsideScope = $outsideScope
         StampedAt = [string]$stamp.generated
         StampedCommit = [string]$stamp.commit
         StampedUncommitted = @($stamp.uncommitted | Where-Object { $_ })
@@ -10497,6 +10718,18 @@ function Write-Stamp($row, $Provenance) {
         else {
             foreach ($k in $liveCode.Keys) {
                 if (-not $prevCode.Contains($k) -or $prevCode[$k] -ne $liveCode[$k]) { $same = $false; break }
+            }
+        }
+    }
+    # T2790: the scope map likewise, so a row that gains a Scope is rewritten
+    # by its next green run rather than reporting STAMP UNCHANGED.
+    $liveScope = Get-LiveScopeMap $row $live
+    $prevScope = Get-StampScopeMap $prevStamp
+    if ($same) {
+        if ($liveScope.Count -ne $prevScope.Count) { $same = $false }
+        else {
+            foreach ($k in $liveScope.Keys) {
+                if (-not $prevScope.Contains($k) -or $prevScope[$k] -ne $liveScope[$k]) { $same = $false; break }
             }
         }
     }
@@ -10578,6 +10811,11 @@ function Write-Stamp($row, $Provenance) {
         $code = [ordered]@{}
         foreach ($k in $liveCode.Keys) { $code[$k] = $liveCode[$k] }
         $doc['code'] = $code
+    }
+    if ($liveScope.Count -gt 0) {
+        $sc = [ordered]@{}
+        foreach ($k in $liveScope.Keys) { $sc[$k] = $liveScope[$k] }
+        $doc['scope'] = $sc
     }
     $json = ($doc | ConvertTo-Json -Depth 5)
     $path = Join-Path $Repo $row.Stamp
@@ -11158,6 +11396,11 @@ switch ($Action) {
                 "GUARD CURRENT {0} ({1} files, stamped {2}{3}{4})" -f $s.Name, @($s.Files).Count, $stampedAt,
                     $(if ($s.StampedCommit) { " from $($s.StampedCommit)" } else { '' }),
                     $(if ($wip -gt 0) { " +$wip uncommitted" } else { '' })
+                # T2790: an excuse is never silent - name every file whose bytes
+                # moved outside the row's declared scope.
+                foreach ($rel in @($s.OutsideScope | Where-Object { $_ })) {
+                    "      outside scope  {0}" -f $rel
+                }
                 continue
             }
             # An advisory row (T1189) is reported in the same breath as every
