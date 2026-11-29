@@ -43,6 +43,12 @@
 #      saved, a Linux-home one clears it, the hint steers to ~/..., the warned
 #      folder still saves and a new WSL window starts there, and no real
 #      wsl.exe was started by any of it.
+#   H  (persistence OFF only, T3909) with the WSL stub as the shell, 'Start
+#      new windows in' talks Linux: it shows that shell's own folder, its menu
+#      offers Linux home (~) and a typed Linux folder and nothing Windows, a
+#      typed Windows folder is refused, ~/src2 is written as the shell's one
+#      wsl= entry (working-directory untouched) and a new window starts there,
+#      Linux home drops the entry, and a Windows shell gets the Windows row back.
 #
 # -NegativeControl starts the app WITHOUT the per-shell lines and keeps A's
 # assertion, so A must go red: the proof that A can tell the two apart.
@@ -441,6 +447,66 @@ try {
         $wslAfter = @(Get-CimInstance Win32_Process -Filter "Name='wsl.exe' OR Name='wslhost.exe' OR Name='wslservice.exe'" | Where-Object { $_.ExecutablePath -notlike "$tmp*" } | ForEach-Object { [int]$_.ProcessId })
         $newWsl = @($wslAfter | Where-Object { $wslBefore -notcontains $_ })
         Assert ($newWsl.Count -eq 0) "G: nothing in the check started the real WSL (new pids '$($newWsl -join ',')')"
+
+        # --- H (T3909): "Start new windows in" follows a WSL shell ---------
+        # The user: "if i have wsl for new windows, it shouldn't be starting
+        # in anything windows" and "we need a way to type in paths". With the
+        # WSL stub still the shell, the row talks Linux and writes that
+        # shell's own entry, never the Windows working-directory.
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=open')
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'working-directory') { $row = $rr } }
+        $menu = @($row.menu | Where-Object { $null -ne $_ })
+        Assert ($null -ne $row -and [string]$row.display -eq '/mnt/q/git') "H: the row shows the WSL shell's own folder in effect, not the Windows one (display '$($row.display)')"
+        Assert ($menu -contains 'Linux home (~)' -and ($menu -join '|') -match 'Type a Linux Folder') "H: its menu offers Linux home (~) and a typed Linux folder (menu '$($menu -join ' | ')')"
+        Assert (-not ($menu -contains 'Where Ghoztty was launched') -and -not ($menu -contains 'Home folder') -and -not (($menu -join '|') -match 'Choose Folder')) "H: and nothing Windows: no launch folder, no Windows home, no folder dialog (menu '$($menu -join ' | ')')"
+        Assert ($null -ne $row -and ([string]$row.warning) -match 'Windows drive') "H: the /mnt/q folder in effect carries the amber note here too (warning '$($row.warning)')"
+
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--page=terminal', '--key=working-directory', '--value=C:\src')
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'working-directory') { $row = $rr } }
+        Assert ($t.data.editing -eq 'working-directory' -and $null -ne $row -and $row.problem) "H: typing a Windows folder shows its problem before Enter (problem '$($row.problem)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape'))
+        $cfgH = Read-Config
+        $a = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=set', '--key=working-directory', '--value=C:\src')
+        Assert ($null -ne $a -and -not $a.data.ok -and (Read-Config) -eq $cfgH) "H: Enter refuses it and the file is untouched (ok '$($a.data.ok)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape'))
+
+        $a = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=set', '--key=working-directory', '--value=~/src2')
+        Assert ($null -ne $a -and $a.data.ok) "H: a typed ~/src2 is accepted (ok '$($a.data.ok)')"
+        $cfgS = Read-Config
+        $wslLines = @(($cfgS -split "`n") | Where-Object { $_ -match '^shell-working-directory = wsl=' })
+        Assert ($wslLines.Count -eq 1 -and $wslLines[0].Trim() -eq 'shell-working-directory = wsl=~/src2') "H: written as the WSL shell's one entry, wsl=~/src2 (lines '$($wslLines -join ' | ')')"
+        Assert ($cfgS -match [regex]::Escape("working-directory = $global") -and $cfgS -match [regex]::Escape("shell-working-directory = pwsh.exe=$elsewhere")) 'H: the Windows working-directory and the other shells'' entries are left alone'
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and [string]$row.display -eq '~/src2' -and -not $row.warning) "H: the row now shows ~/src2, with no warning (display '$($row.display)', warning '$($row.warning)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close'))
+        $r = Run-CliArgs @('+new-window', "--target=t3909new$PID")
+        $hit = Wait-StubCommandLine $stubWsl '*--cd ~/src2*'
+        Assert ($null -ne $hit) "H: a plain new window starts there, --cd ~/src2 (exit '$($r.Code)')"
+
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=open')
+        $c = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=choose', '--key=working-directory', '--value=')
+        Assert ($null -ne $c -and $c.data.ok) "H: picking Linux home (~) is accepted (ok '$($c.data.ok)')"
+        $cfgL = Read-Config
+        Assert (-not ($cfgL -match 'shell-working-directory = wsl=') -and $cfgL -match [regex]::Escape("working-directory = $global")) 'H: it drops the WSL entry and leaves the Windows working-directory alone'
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and [string]$row.display -eq 'Linux home (~)') "H: and the row reads Linux home (~) (display '$($row.display)')"
+
+        # Back to a Windows shell: the row is the Windows one again.
+        $c = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=set', '--key=command', "--value=$stubWin")
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'working-directory') { $row = $rr } }
+        $menu = @($row.menu | Where-Object { $null -ne $_ })
+        Assert ($null -ne $c -and $c.data.ok -and ($menu -contains 'Where Ghoztty was launched') -and ($menu -contains 'Home folder') -and -not ($menu -contains 'Linux home (~)')) "H: switching the shell back to a Windows one restores the Windows row (menu '$($menu -join ' | ')')"
+        Assert ($null -ne $row -and ([string]$row.display) -like '*\global') "H: showing the Windows working-directory again (display '$($row.display)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close'))
 
         # ================= persistence ON: agent panes ====================
         Reset-RepoState

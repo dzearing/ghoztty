@@ -1,16 +1,16 @@
 {
     "guard":  "settings-open-latency",
     "script":  "test/win32/settings-open-latency.ps1",
-    "generated":  "2026-11-28T15:29:28-08:00",
-    "commit":  "ea84e32771",
+    "generated":  "2026-11-28T16:19:02-08:00",
+    "commit":  "eb6f11b636",
     "uncommitted":  [
                         "src/apprt/win32/ipc_settings.zig",
                         "src/apprt/win32/SettingsWindow.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/ipc_settings.zig":  "840b9d919e4155c2ff3cd30581d0adfaf7052198fbe30fd6c42ab9d801877f93",
+                  "src/apprt/win32/ipc_settings.zig":  "859f4afd9b5ebe951ca121481154a474175c3050b149b7e7a8a008b70255118f",
                   "src/apprt/win32/settings_theme.zig":  "fc5cd3da976f71e02fe9ce9a798aa6b9397314b1c1eb96cfb733d5d9ae3c2d8b",
-                  "src/apprt/win32/SettingsWindow.zig":  "f4bc3cae0550d33890755ec2e6bda510e6f177c3012428bcc223c45ae54f38a5",
+                  "src/apprt/win32/SettingsWindow.zig":  "14893db6260a4720216bab4725b0e3edae884d2e2624ff1f8f4bfb808ca5e902",
                   "src/apprt/win32/theme_catalog.zig":  "6283fe51eafad698d058879ab2a4013f9dbfd7549e0681aa3f3dd2da6b6e93eb",
                   "test/win32/settings-open-latency.ps1":  "2d89e51886b2d7042ec60cb6e3835ef66b809e9c6aa9c3a5bd951d38fd0c4f72"
               },

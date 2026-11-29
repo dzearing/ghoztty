@@ -238,6 +238,49 @@ pub fn qualify(alloc: Allocator, buf: []u8, typed: []const u8, command: []const 
         std.fmt.bufPrint(buf, "{s}={s}", .{ id.program, folder })) catch null;
 }
 
+/// T3909: the `--shell` spec of the WSL shell the `command` line runs
+/// (`wsl.exe -d Ubuntu --cd ~` is `wsl:Ubuntu`, a bare `wsl.exe` is `wsl`),
+/// written into `buf` - the name its `shell-working-directory` entry is keyed
+/// by. Null for a Windows shell, an empty command, or a `buf` too small.
+pub fn wslSpecOf(alloc: Allocator, buf: []u8, command: []const u8) Allocator.Error!?[]const u8 {
+    const argv = try splitCommandLine(alloc, command);
+    defer alloc.free(argv);
+    const id = ofArgv(argv) orelse return null;
+    if (id.family() != .wsl) return null;
+    return (if (id.distro) |d|
+        std.fmt.bufPrint(buf, "wsl:{s}", .{d})
+    else
+        std.fmt.bufPrint(buf, "wsl", .{})) catch null;
+}
+
+/// T3909: the `shell-working-directory` values (file order) with `spec`'s own
+/// folder set to `folder`. Every entry for exactly that shell is dropped and
+/// `spec=folder` appended, so the row Settings shows is the one in effect;
+/// entries for other shells keep their place. `folder` null means "back to
+/// the default": the entries are dropped, and only when a broader one would
+/// still apply (a bare `wsl` entry, for a distro) and is not `~` is `spec=~`
+/// appended, so the shell really does start at home. Allocated in `alloc`
+/// (an arena in every caller).
+pub fn withFolder(
+    alloc: Allocator,
+    values: []const []const u8,
+    spec: []const u8,
+    folder: ?[]const u8,
+) Allocator.Error![]const []const u8 {
+    const id = ofSpec(spec);
+    var out: std.ArrayList([]const u8) = .empty;
+    for (values) |v| {
+        if (Entry.parse(v)) |e| if (ofSpec(e.shell).eql(id)) continue;
+        try out.append(alloc, v);
+    }
+    const want: ?[]const u8 = if (folder) |f| std.mem.trim(u8, f, " \t") else blk: {
+        const still = find(out.items, id) orelse break :blk null;
+        break :blk if (std.mem.eql(u8, still, "~")) null else "~";
+    };
+    if (want) |f| try out.append(alloc, try std.fmt.allocPrint(alloc, "{s}={s}", .{ spec, f }));
+    return out.toOwnedSlice(alloc);
+}
+
 /// `argv` with a WSL `--cd ~` (the default home, T3749) replaced by
 /// `folder`, or null when the argv already names another folder or has no
 /// `--cd` to replace. Allocated in `alloc` (an arena in every caller).
@@ -325,6 +368,42 @@ pub fn joinCommandLine(alloc: Allocator, argv: []const [:0]const u8) Allocator.E
         } else try out.appendSlice(alloc, a);
     }
     return try out.toOwnedSliceSentinel(alloc, 0);
+}
+
+test "T3909 wslSpecOf names the WSL shell a command runs, and nothing else" {
+    var b: [64]u8 = undefined;
+    const a = std.testing.allocator;
+    try std.testing.expectEqualStrings("wsl:Ubuntu", (try wslSpecOf(a, &b, "wsl.exe -d Ubuntu --cd ~")).?);
+    try std.testing.expectEqualStrings("wsl", (try wslSpecOf(a, &b, "C:\\stub\\wsl.exe")).?);
+    try std.testing.expectEqualStrings("wsl:Debian", (try wslSpecOf(a, &b, "\"C:\\Windows\\System32\\wsl.exe\" --distribution Debian")).?);
+    try std.testing.expect((try wslSpecOf(a, &b, "pwsh.exe -NoLogo")) == null);
+    try std.testing.expect((try wslSpecOf(a, &b, "")) == null);
+}
+
+test "T3909 withFolder: one entry for the shell, others kept, home drops it" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vals = [_][]const u8{ "wsl=/home/x/wip", "pwsh.exe=C:\\src", "wsl = ~/git" };
+    // Every bare-wsl entry is replaced by the one typed; pwsh keeps its place.
+    const set = try withFolder(a, &vals, "wsl", "~/src2");
+    try std.testing.expectEqual(@as(usize, 2), set.len);
+    try std.testing.expectEqualStrings("pwsh.exe=C:\\src", set[0]);
+    try std.testing.expectEqualStrings("wsl=~/src2", set[1]);
+    try std.testing.expectEqualStrings("~/src2", find(set, ofSpec("wsl")).?);
+    // Home: the entries go, nothing is added (the default is already ~).
+    const home = try withFolder(a, &vals, "wsl", null);
+    try std.testing.expectEqual(@as(usize, 1), home.len);
+    try std.testing.expect(find(home, ofSpec("wsl")) == null);
+    // A distro under a broader bare-wsl entry: home writes an explicit ~.
+    const d = try withFolder(a, &vals, "wsl:Ubuntu", null);
+    try std.testing.expectEqualStrings("wsl:Ubuntu=~", d[d.len - 1]);
+    try std.testing.expectEqualStrings("~", find(d, ofSpec("wsl:Ubuntu")).?);
+    // A distro's own entry, matched however its case is spelled.
+    const own = [_][]const u8{"WSL:ubuntu=/srv"};
+    const o = try withFolder(a, &own, "wsl:Ubuntu", "/opt");
+    try std.testing.expectEqual(@as(usize, 1), o.len);
+    try std.testing.expectEqualStrings("wsl:Ubuntu=/opt", o[0]);
 }
 
 test "joinCommandLine round-trips through splitCommandLine" {

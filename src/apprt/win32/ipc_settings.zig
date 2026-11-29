@@ -1032,6 +1032,17 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
                 try jws.objectField("display");
                 try jws.write(w.controlDisplay(&dbuf, row));
                 if (row.control == .font) try writeFont(jws, alloc, w);
+                // The folder popup's items as it would show them (T3909: the
+                // WSL row's are Linux ones); null labels are separators.
+                if (row.control == .folder) {
+                    var menu: SettingsWindow.FolderMenu = .{};
+                    if (w.folderMenu(key, &menu)) {
+                        try jws.objectField("menu");
+                        try jws.write(menu.labels[0..menu.n]);
+                        try jws.objectField("menu_checked");
+                        try jws.write(menu.checked);
+                    }
+                }
                 if (row.control == .flags) {
                     const ctl = @import("settings_controls.zig");
                     try jws.objectField("flags");

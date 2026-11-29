@@ -1,20 +1,23 @@
 {
     "guard":  "shell-starting-folder",
     "script":  "test/win32/shell-starting-folder.ps1",
-    "generated":  "2026-11-28T15:48:52-08:00",
-    "commit":  "f5b81d2eb4",
+    "generated":  "2026-11-28T15:58:05-08:00",
+    "commit":  "eb6f11b636",
     "uncommitted":  [
-
+                        "src/apprt/ipc/shell_folder.zig",
+                        "src/apprt/win32/ipc_settings.zig",
+                        "src/apprt/win32/SettingsWindow.zig",
+                        "test/win32/shell-starting-folder.ps1"
                     ],
     "files":  {
-                  "src/apprt/ipc/shell_folder.zig":  "9c8064ef824aa7c5f5808eb2d88c6e0d878179473ed53f2a5de712a5d35d10ab",
-                  "src/apprt/win32/ipc_settings.zig":  "840b9d919e4155c2ff3cd30581d0adfaf7052198fbe30fd6c42ab9d801877f93",
+                  "src/apprt/ipc/shell_folder.zig":  "a6bd14c577b27ddeb1624f198a692635ef277d089f0f436cef616725a17ff736",
+                  "src/apprt/win32/ipc_settings.zig":  "859f4afd9b5ebe951ca121481154a474175c3050b149b7e7a8a008b70255118f",
                   "src/apprt/win32/IpcHandlers.zig":  "8a058458367ed01d03ce5384b15ced2cbdf1edc0e34d3c0ff8ff07db83cc914f",
-                  "src/apprt/win32/SettingsWindow.zig":  "f4bc3cae0550d33890755ec2e6bda510e6f177c3012428bcc223c45ae54f38a5",
+                  "src/apprt/win32/SettingsWindow.zig":  "14893db6260a4720216bab4725b0e3edae884d2e2624ff1f8f4bfb808ca5e902",
                   "src/apprt/win32/Surface.zig":  "1be3dc608684f05faf7460cc67c4e32ff3e698ee75a0db34253712a36b039d5d",
-                  "test/win32/shell-starting-folder.ps1":  "9e0cd6fa0c6796bf0a4fa44414413e59cb101cc8843361a85aa8c913ef751400"
+                  "test/win32/shell-starting-folder.ps1":  "10c94dc5e35f7570a645a6a6408f691512c06badb18a594a4fdc3128d4c07dc4"
               },
     "code":  {
-                 "test/win32/shell-starting-folder.ps1":  "code1:d2c7e264d2c7dbaff155507d11a09c72865211ce30df8e3b3aac718328eb6fff"
+                 "test/win32/shell-starting-folder.ps1":  "code1:6ce27d09dbe7a9516378ef971f6cb329bdd5193bda39ef1bd42069338b5a5e61"
              }
 }

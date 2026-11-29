@@ -457,6 +457,20 @@ pub fn folderLabel(buf: []u8, value: []const u8, home: []const u8) []const u8 {
     return v;
 }
 
+/// T3909: with a WSL shell for new windows the row talks Linux - the
+/// distro's home instead of the Windows profile, no launch folder (it is a
+/// Windows one), and a typed Linux path instead of the folder dialog.
+pub const folder_linux_home_label = "Linux home (~)";
+pub const folder_type_linux_label = "Type a Linux Folder\u{2026}";
+
+/// What the WSL row shows for that shell's own folder (null when it has
+/// none): the home label for none or `~`, else the Linux path as written.
+pub fn linuxFolderLabel(folder: ?[]const u8) []const u8 {
+    const f = std.mem.trim(u8, folder orelse "", " \t\"");
+    if (f.len == 0 or std.mem.eql(u8, f, "~")) return folder_linux_home_label;
+    return f;
+}
+
 // ---------------------------------------------------------------------
 // Font (Mac `FontControl`, T3765)
 // ---------------------------------------------------------------------
@@ -769,6 +783,14 @@ test "settings_controls: folder labels" {
     try testing.expectEqualStrings("~\\src", folderLabel(&b, "c:\\users\\me\\src", home));
     try testing.expectEqualStrings("C:\\Users\\meow", folderLabel(&b, "C:\\Users\\meow", home));
     try testing.expectEqualStrings("D:\\work", folderLabel(&b, "D:\\work", home));
+}
+
+test "T3909 settings_controls: the WSL folder row's labels" {
+    try testing.expectEqualStrings(folder_linux_home_label, linuxFolderLabel(null));
+    try testing.expectEqualStrings(folder_linux_home_label, linuxFolderLabel("~"));
+    try testing.expectEqualStrings(folder_linux_home_label, linuxFolderLabel(" "));
+    try testing.expectEqualStrings("~/git", linuxFolderLabel("~/git"));
+    try testing.expectEqualStrings("/srv/app", linuxFolderLabel("/srv/app"));
 }
 
 test "settings_controls: font families list like Mac's monospacedFamilies" {

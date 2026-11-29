@@ -1168,6 +1168,14 @@ pub fn beginEdit(self: *SettingsWindow, key: []const u8) bool {
         // Shell's Other...: the command as it stands, or empty for the
         // default (Mac seeds its sheet with the value).
         .shell => self.field.set(if (r.isSetInFile(k)) r.value(k) else ""),
+        // T3909: the WSL row edits that shell's own Linux folder.
+        .folder => {
+            var wsl: WslFolderRow = .{};
+            if (self.wslFolderSpec(k, &wsl)) {
+                var fb: [wsl_folder_cap]u8 = undefined;
+                self.field.set(self.wslFolder(wsl.spec, &fb) orelse "");
+            } else self.field.set(r.value(k));
+        },
         else => self.field.set(r.value(k)),
     } else self.field.set(r.value(k));
     self.edit_key = k;
@@ -1179,6 +1187,78 @@ pub fn beginEdit(self: *SettingsWindow, key: []const u8) bool {
 /// The keys whose values this window checks as you type (T3770).
 fn checksAsTyped(key: []const u8) bool {
     return std.mem.eql(u8, key, "shell-working-directory");
+}
+
+/// `checksAsTyped`, plus the WSL "Start new windows in" row (T3909).
+fn checksTyped(self: *const SettingsWindow, key: []const u8) bool {
+    if (checksAsTyped(key)) return true;
+    var wsl: WslFolderRow = .{};
+    return self.wslFolderSpec(key, &wsl);
+}
+
+// ---------------------------------------------------------------------
+// The WSL "Start new windows in" row (T3909). With a WSL shell for new
+// windows, `working-directory` is the wrong home for the folder: it is
+// finalized as a Windows path (`~/` is the profile) and T3906's runtime
+// never hands it to WSL. So the row reads and writes that shell's own
+// `shell-working-directory` entry (`wsl:<distro>=<folder>`), labels it in
+// Linux terms, and takes a typed Linux path instead of the folder dialog.
+// ---------------------------------------------------------------------
+
+/// A WSL folder's buffer: far past any real Linux path, and small enough
+/// to sit on the stack beside the paint path's own buffers.
+const wsl_folder_cap = 4096;
+
+const WslFolderRow = struct {
+    spec_buf: [128]u8 = undefined,
+    spec: []const u8 = "",
+};
+
+/// True when `key` is the folder row and the shell new windows open is WSL;
+/// `out.spec` is then the shell's `--shell` spelling (`wsl:Ubuntu`, `wsl`).
+fn wslFolderSpec(self: *const SettingsWindow, key: []const u8, out: *WslFolderRow) bool {
+    if (!std.mem.eql(u8, key, "working-directory")) return false;
+    const r = self.reader() orelse return false;
+    out.spec = (shell_folder.wslSpecOf(self.gpa, &out.spec_buf, r.value("command")) catch null) orelse return false;
+    return true;
+}
+
+/// That shell's own folder in effect, copied into `buf`; null for none.
+fn wslFolder(self: *const SettingsWindow, spec: []const u8, buf: []u8) ?[]const u8 {
+    const r = self.reader() orelse return null;
+    const vals = r.values(self.gpa, "shell-working-directory") catch return null;
+    defer self.gpa.free(vals);
+    const f = shell_folder.find(vals, shell_folder.ofSpec(spec)) orelse return null;
+    const n = @min(f.len, buf.len);
+    @memcpy(buf[0..n], f[0..n]);
+    return buf[0..n];
+}
+
+/// Why `folder` cannot be a WSL shell's starting folder, or null.
+fn wslFolderProblem(folder: []const u8) ?[]const u8 {
+    const NoFs = struct {
+        fn exists(_: void, _: []const u8) bool {
+            return true;
+        }
+    };
+    return shell_folder.folderProblem(.wsl, folder, {}, NoFs.exists);
+}
+
+/// Write `folder` (null: the Linux home) as `spec`'s own entry. True when
+/// the file now says so (an unchanged list writes nothing).
+fn setWslFolder(self: *SettingsWindow, spec: []const u8, folder: ?[]const u8) bool {
+    const list_key = "shell-working-directory";
+    if (self.overridingSource(list_key) != null) return false;
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const now = self.file.values(arena, list_key) catch return false;
+    const next = shell_folder.withFolder(arena, now, spec, folder) catch return false;
+    const same = next.len == now.len and for (next, now) |a, b| {
+        if (!std.mem.eql(u8, a, b)) break false;
+    } else true;
+    if (same) return true;
+    return self.write(SettingsModel.setList, .{ list_key, next });
 }
 
 /// The value `typed` is written as (T3907): for `shell-working-directory` a
@@ -1198,6 +1278,11 @@ fn typedValue(self: *SettingsWindow, buf: []u8, key: []const u8, typed: []const 
 /// existing Windows one otherwise). Null for every other key, and for an
 /// empty field.
 fn typedProblem(self: *SettingsWindow, key: []const u8, text: []const u8) ?[]const u8 {
+    var wsl: WslFolderRow = .{};
+    if (self.wslFolderSpec(key, &wsl)) {
+        const f = std.mem.trim(u8, text, " \t");
+        return if (f.len == 0) null else wslFolderProblem(f);
+    }
     if (!checksAsTyped(key)) return null;
     var qbuf: [LineEdit.capacity + 128]u8 = undefined;
     const v = self.typedValue(&qbuf, key, text);
@@ -1217,6 +1302,14 @@ fn typedProblem(self: *SettingsWindow, key: []const u8, text: []const u8) ?[]con
 /// While the field holds text it speaks for what is typed; otherwise for the
 /// values in effect. Never shown over a problem, which says more.
 pub fn rowWarning(self: *SettingsWindow, key: []const u8) ?[]const u8 {
+    var wsl: WslFolderRow = .{};
+    if (self.wslFolderSpec(key, &wsl)) {
+        if (self.model.problem(key) != null) return null;
+        if (self.edit_key) |k| if (std.mem.eql(u8, k, key) and std.mem.trim(u8, self.field.text(), " \t").len > 0)
+            return shell_folder.folderWarning(.wsl, self.field.text());
+        var fb: [wsl_folder_cap]u8 = undefined;
+        return shell_folder.folderWarning(.wsl, self.wslFolder(wsl.spec, &fb) orelse return null);
+    }
     if (!checksAsTyped(key)) return null;
     if (self.model.problem(key) != null) return null;
     if (self.edit_key) |k| if (std.mem.eql(u8, k, key) and std.mem.trim(u8, self.field.text(), " \t").len > 0) {
@@ -1234,7 +1327,7 @@ pub fn rowWarning(self: *SettingsWindow, key: []const u8) ?[]const u8 {
 /// validation, ahead of Enter.
 fn checkTyped(self: *SettingsWindow) void {
     const key = self.edit_key orelse return;
-    if (!checksAsTyped(key)) return;
+    if (!self.checksTyped(key)) return;
     if (self.typedProblem(key, self.field.text())) |p|
         self.model.setProblem(key, p) catch {}
     else
@@ -1358,6 +1451,28 @@ fn commitControl(self: *SettingsWindow, row: *const settings_pages.Row, typed: [
             }
             return true;
         },
+        // T3909: the WSL row's typed Linux folder. Cleared is the Linux
+        // home; a refused one keeps its field open under the problem, as the
+        // per-shell list does (T3907).
+        .folder => {
+            var wsl: WslFolderRow = .{};
+            if (!self.wslFolderSpec(key, &wsl)) return false;
+            const v = std.mem.trim(u8, typed, " \t");
+            if (v.len == 0) {
+                self.model.clearProblem(key);
+                _ = self.setWslFolder(wsl.spec, null);
+                return true;
+            }
+            if (wslFolderProblem(v)) |p| {
+                self.model.setProblem(key, p) catch {};
+                self.edit_key = key;
+                self.focus = .field;
+                return true;
+            }
+            self.model.clearProblem(key);
+            _ = self.setWslFolder(wsl.spec, v);
+            return true;
+        },
         else => return false,
     }
 }
@@ -1372,7 +1487,7 @@ fn refuse(self: *SettingsWindow, key: []const u8, msg: []const u8) bool {
 /// Esc in a field: drop what was typed.
 pub fn cancelEdit(self: *SettingsWindow) void {
     // A problem shown as it was typed goes with the dropped text (T3770).
-    if (self.edit_key) |k| if (checksAsTyped(k)) self.model.clearProblem(k);
+    if (self.edit_key) |k| if (self.checksTyped(k)) self.model.clearProblem(k);
     self.edit_key = null;
     self.focus = .search;
     self.invalidate();
@@ -1411,6 +1526,19 @@ pub fn toggleKey(self: *SettingsWindow, key: []const u8) bool {
 pub fn chooseValue(self: *SettingsWindow, key: []const u8, value: []const u8) bool {
     const k = self.catalogKey(key) orelse return false;
     if (self.overridingSource(k) != null) return false;
+    // T3909: on the WSL folder row a pick is that shell's Linux folder
+    // ("" is the Linux home), never a Windows `working-directory`.
+    var wsl: WslFolderRow = .{};
+    if (self.wslFolderSpec(k, &wsl)) {
+        self.commitEdit();
+        const v = std.mem.trim(u8, value, " \t");
+        if (v.len == 0) return self.setWslFolder(wsl.spec, null);
+        if (wslFolderProblem(v)) |p| {
+            self.model.setProblem(k, p) catch {};
+            return false;
+        }
+        return self.setWslFolder(wsl.spec, v);
+    }
     const r = self.reader() orelse return false;
     self.commitEdit();
     if (value.len == 0) return if (r.isSetInFile(k)) self.write(SettingsModel.reset, .{k}) else true;
@@ -1881,6 +2009,14 @@ pub fn controlDisplay(self: *const SettingsWindow, buf: []u8, row: *const settin
         .color => |c| if (controls.parseHex(value) != null) value else if (value.len > 0) value else c.none_label,
         .shell => |s| if (!r.isSetInFile(row.key) or value.len == 0) controls.shellDefaultLabel(s.scripted) else value,
         .folder => blk: {
+            var wsl: WslFolderRow = .{};
+            if (self.wslFolderSpec(row.key, &wsl)) {
+                var fb: [wsl_folder_cap]u8 = undefined;
+                const shown = controls.linuxFolderLabel(self.wslFolder(wsl.spec, &fb));
+                const n = @min(shown.len, buf.len);
+                std.mem.copyForwards(u8, buf[0..n], shown[0..n]);
+                break :blk buf[0..n];
+            }
             const home = self.homeDir();
             defer if (home) |h| self.gpa.free(h);
             const shown = controls.folderLabel(buf, if (r.isSetInFile(row.key)) value else "", home orelse "");
@@ -2024,37 +2160,79 @@ fn openShellMenu(self: *SettingsWindow, key: []const u8, scripted: bool, anchor:
 /// Mac `FolderControl`: Home folder (unset), Where Ghoztty was launched
 /// (`inherit`), the chosen folder when there is one, then Choose Folder...
 fn openFolderMenu(self: *SettingsWindow, key: []const u8, anchor: Rect) void {
-    const r = self.reader() orelse return;
+    var menu: FolderMenu = .{};
+    if (!self.folderMenu(key, &menu)) return;
+    const idx = self.popupPick(anchor, menu.labels[0..menu.n], menu.checked) orelse return;
+    switch (menu.picks[idx]) {
+        .home, .linux_home => _ = self.chooseValue(key, ""),
+        .inherit => _ = self.chooseValue(key, "inherit"),
+        .choose => self.pickFolder(key),
+        // T3909: a Linux folder is typed, in the row's own field.
+        .type_linux => _ = self.beginEdit(key),
+        .current, .separator => {},
+    }
+}
+
+/// What one folder-menu item does.
+pub const FolderPick = enum { home, inherit, current, separator, choose, linux_home, type_linux };
+
+/// The folder row's popup, as `folderMenu` lays it out (labels may point
+/// into `buf`; a null label is a separator).
+pub const FolderMenu = struct {
+    labels: [5]?[]const u8 = .{null} ** 5,
+    picks: [5]FolderPick = .{.separator} ** 5,
+    n: usize = 0,
+    checked: ?usize = null,
+    buf: [wsl_folder_cap]u8 = undefined,
+
+    fn add(self: *FolderMenu, label: ?[]const u8, pick: FolderPick) void {
+        self.labels[self.n] = label;
+        self.picks[self.n] = pick;
+        self.n += 1;
+    }
+};
+
+/// Mac `FolderControl`: Home folder (unset), Where Ghoztty was launched
+/// (`inherit`), the chosen folder when there is one, then Choose Folder....
+/// With a WSL shell for new windows (T3909) it talks Linux instead: Linux
+/// home (~), that shell's own folder when it has one, then Type a Linux
+/// Folder... - no launch folder and no folder dialog, both Windows things.
+/// False when there is no reader. Also what the seam reports.
+pub fn folderMenu(self: *const SettingsWindow, key: []const u8, out: *FolderMenu) bool {
+    const r = self.reader() orelse return false;
+    var wsl: WslFolderRow = .{};
+    if (self.wslFolderSpec(key, &wsl)) {
+        out.add(controls.folder_linux_home_label, .linux_home);
+        out.checked = 0;
+        const label = controls.linuxFolderLabel(self.wslFolder(wsl.spec, &out.buf));
+        if (label.ptr != controls.folder_linux_home_label.ptr) {
+            out.checked = out.n;
+            out.add(label, .current);
+        }
+        out.add(null, .separator);
+        out.add(controls.folder_type_linux_label, .type_linux);
+        return true;
+    }
     const value = if (r.isSetInFile(key)) r.value(key) else "";
     const custom = value.len > 0 and !std.mem.eql(u8, value, "home") and !std.mem.eql(u8, value, "inherit");
-    var buf: [std.fs.max_path_bytes]u8 = undefined;
     const home = self.homeDir();
     defer if (home) |h| self.gpa.free(h);
-    var labels: [5]?[]const u8 = undefined;
-    var n: usize = 0;
-    labels[n] = controls.folder_home_label;
-    n += 1;
-    labels[n] = controls.folder_inherit_label;
-    n += 1;
-    var checked: usize = if (std.mem.eql(u8, value, "inherit")) 1 else 0;
+    out.add(controls.folder_home_label, .home);
+    out.add(controls.folder_inherit_label, .inherit);
+    out.checked = if (std.mem.eql(u8, value, "inherit")) 1 else 0;
     if (custom) {
-        labels[n] = controls.folderLabel(&buf, value, home orelse "");
-        checked = n;
-        n += 1;
+        out.checked = out.n;
+        const label = controls.folderLabel(&out.buf, value, home orelse "");
+        // folderLabel may hand back `value` itself, which a write reloads.
+        if (label.ptr == out.buf[0..].ptr) out.add(label, .current) else {
+            const n = @min(label.len, out.buf.len);
+            std.mem.copyForwards(u8, out.buf[0..n], label[0..n]);
+            out.add(out.buf[0..n], .current);
+        }
     }
-    labels[n] = null;
-    n += 1;
-    const choose = n;
-    labels[n] = controls.folder_choose_label;
-    n += 1;
-    const idx = self.popupPick(anchor, labels[0..n], checked) orelse return;
-    if (idx == 0) {
-        _ = self.chooseValue(key, "");
-    } else if (idx == 1) {
-        _ = self.chooseValue(key, "inherit");
-    } else if (idx == choose) {
-        self.pickFolder(key);
-    }
+    out.add(null, .separator);
+    out.add(controls.folder_choose_label, .choose);
+    return true;
 }
 
 /// The Keyboard page's "Open Shortcut Guide..." link.
@@ -2882,9 +3060,10 @@ fn paintControl(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, row: 
             }
         },
         .shell, .folder => {
-            if (editing and row.control == .shell) {
-                // Other...: the command typed in place.
-                self.paintField(hdc, p, box, self.field.text(), "pwsh.exe -NoLogo", focused, self.field.caret, true, false);
+            if (editing) {
+                // Other... / Type a Linux Folder... (T3909): typed in place.
+                const placeholder = if (row.control == .shell) "pwsh.exe -NoLogo" else "~/src";
+                self.paintField(hdc, p, box, self.field.text(), placeholder, focused, self.field.caret, true, false);
                 self.hit(.{ .rect = box, .kind = .field, .key = key });
             } else {
                 self.paintChoiceBox(hdc, p, box, self.controlDisplay(&dbuf, row), live);
