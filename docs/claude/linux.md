@@ -3732,8 +3732,10 @@ three seats say the same thing. Local's detail title is "This Computer"
 - **The roster**: selecting a machine fetches `LIST_SESSIONS` on a worker -
   Local on the shared local-agent connection (nothing when
   `session-persistence = false`; showing it never starts an agent then), a
-  relay machine dialed per fetch - and refreshes it in place on the same 5 s
-  beat, so a session a Disconnect just left appears. Rows are
+  relay machine over its ONE warm connection (below) - and the agent then
+  PUSHES it on every change, so a session a Disconnect just left appears at
+  once. Against an agent without `sessions_push` it is refetched on the 5 s
+  beat instead. Rows are
   `isActionable` only (running, and not held by someone else's viewer),
   labelled by `chooser_sessions.label` and sorted by name then id.
 - **Resume / Show / End**: a session one of our panes holds
@@ -3746,7 +3748,29 @@ three seats say the same thing. Local's detail title is "This Computer"
 - **New Window** opens on the selected machine (a relay one gets its per-host
   defaults through `openWith`); **Host Settings...** (relay rows) is the
   T3635 editor. Every control carries Mac's `.help` sentence.
-- Not yet: the warm connection pool and pushed roster (T3811), CPU meters and
+- **One warm connection per relay machine, and a pushed roster** (T3811;
+  win32 T461/T710, Mac 60ccd4f45/bf318f55b). `MachinePool.zig` is win32's
+  `MachineConnectionPool` with `g_idle_add` in place of `PostMessage` and
+  one module-global pool (`MachinePool.shared`); the rules (endpoint key
+  `relay:<base>|<device>`, lease refcount, 5 s re-dial cooldown, generation
+  check, settle window) are win32's pure `machine_pool.zig`, imported. The
+  selection holds the chooser's one lease - moved, never accumulated; a
+  fetch BORROWS the connection (refcounted, so a blocking RPC outlives the
+  last lease) and never dials while the lease is still cold, because the
+  pool's `onPoolChange` fetches the moment it is warm. A fetch that fails
+  over it with the link gone condemns it and redials at once, once until a
+  roster lands (T859); the poll's `sweep` replaces a link that stayed down
+  past 5 s (T1636). `RosterPush.zig` subscribes on whichever connection the
+  selection rides (win32 `SessionRosterProbe`): decoded by
+  `connection.decodeSessions`, newest wins, adopted through the same
+  `adoptRoster` as a fetch. While pushed, the poll does not refetch; it
+  re-derives only which rows our own panes hold (a Disconnect's detach can
+  land before its window is gone). Close = unsubscribe, THEN release the
+  lease, which drops the connection. Log oracles: `machine pool: dialing`,
+  `warm connection ready relay:...|<device>`, `chooser roster: subscribed
+  to the pushed roster` / `no pushed roster from this agent`, `roster for
+  <device> adopted from a push`.
+- Not yet: CPU meters and
   sort headers (T3812), Restore All (T3813), Rename / Remove / See Activity
   (T3814), keyboard navigation and the filter (T3815), the forced "Sign Out
   Anyway" after a revocation that failed (T3676).
@@ -3774,14 +3798,22 @@ Seam (DEBUG-ONLY, `src/apprt/gtk/ipc_machine_chooser.zig`): `machine-chooser
 --value=<id>|new-window|resume --value=<session>|end --value=<session>|
 host-settings|sort --value=name|cpu|account|close`; every button op emits that
 button's `clicked`, every reply is the chooser as drawn (machines, detail,
-tooltips, roster state, rows) plus `last`, what it last did (kept after it
+tooltips, roster state, rows, `push_live`, `leased`) plus `last`, what it
+last did, and `pool_warm`, the warm pooled connections (both kept after it
 closes).
 
 ```powershell
 powershell -NoProfile -File scripts\linux\wsl-run.ps1 -CommandFile test\linux\machine-chooser.sh
 ```
 
-Ends `MACHINE CHOOSER: ALL PASS` (35 checks, a real relay built from
+Section P (T3811) counts the device's dials on the RELAY's own log (`client
+connecting`): one on selection, none across two poll ticks; the roster is
+pushed; a Disconnect elsewhere flips its row to Resume with no refetch;
+closing drops the connection. `PUSHLESS=1` is its control (the agent runs
+with `GHOSTTY_AGENT_SUPPRESS_CAPS=sessions_push`: not live, and the poll
+flips the row with zero push adoptions); `NEGATIVE=1` still fails R4.
+
+Ends `MACHINE CHOOSER: ALL PASS` (39 checks, a real relay built from
 `relay/` as in `cli-remote-window.sh` section Y, about 1 minute warm): the
 chord, the window menu and Settings openers, the list and detail, New Window
 on the relayed agent, Disconnect then

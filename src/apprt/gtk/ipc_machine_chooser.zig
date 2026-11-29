@@ -29,6 +29,7 @@ const server = apprt.ipc.server;
 const Request = server.Request;
 const wk = @import("webkit.zig");
 const MachineChooser = @import("MachineChooser.zig");
+const MachinePool = @import("MachinePool.zig");
 const rules = @import("machine_chooser_rules.zig");
 const IpcHandlers = @import("IpcHandlers.zig");
 const Application = @import("class/application.zig").Application;
@@ -159,6 +160,10 @@ fn write(j: *std.json.Stringify, did: ?bool) !void {
     } else try j.write(null);
     try j.objectField("account_confirm_answer");
     try j.write(MachineChooser.forcedAnswer());
+    // T3811: the warm pooled connections the app holds - with or without a
+    // chooser open, so "closing it drops the connection" is readable.
+    try j.objectField("pool_warm");
+    try j.write(MachinePool.shared.warmCount());
     if (c_opt) |c| {
         try j.objectField("account");
         try j.write(text(c.accountLabel()));
@@ -213,6 +218,11 @@ fn write(j: *std.json.Stringify, did: ?bool) !void {
         try j.write(@tagName(c.rosterState()));
         try j.objectField("roster_inflight");
         try j.write(c.rosterInflight());
+        // T3811: whether the roster is pushed, and the chooser's lease.
+        try j.objectField("push_live");
+        try j.write(c.pushLive());
+        try j.objectField("leased");
+        try j.write(c.leased());
         try j.objectField("placeholder");
         try j.write(if (wk.gtk_widget_get_visible(d[2]) != 0) text(d[2]) else null);
         try j.objectField("sessions");

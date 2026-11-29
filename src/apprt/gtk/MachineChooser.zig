@@ -19,10 +19,14 @@
 //! **A machine's roster is fetched on a worker** when it is selected, and
 //! again in place on every poll tick, so a session a Disconnect just left
 //! appears and one that exited goes. Local rides the shared local-agent
-//! connection; a relay machine is dialed per fetch. Not here yet, each a
-//! card of its own: the warm per-machine connection pool and the pushed
-//! roster (win32 T461/T710), per-session CPU meters (T462), Restore All
-//! (T335), See Activity, rename and remove.
+//! connection; a relay machine rides ONE warm connection (T3811, win32
+//! T461): selecting it takes a `MachinePool` lease, which dials once, and
+//! every fetch borrows that connection rather than dialing its own. The
+//! roster is PUSHED on whichever connection the machine has (T3811, win32
+//! T710: `RosterPush`), so it changes the moment a session does; the poll
+//! refetch only runs for an agent too old to push. Not here yet, each a
+//! card of its own: per-session CPU meters (T462), Restore All (T335), See
+//! Activity, rename and remove.
 //!
 //! **The account row signs in and out** (T3575): Sign in with Google...
 //! runs `relay_signin.signIn` on a worker (it waits on the browser for
@@ -47,6 +51,7 @@ const chooser_sessions = rules.chooser_sessions;
 const chooser_session_sort = rules.chooser_session_sort;
 const chooser_help = rules.chooser_help;
 const chooser_refresh = @import("../win32/chooser_refresh.zig");
+const machine_pool = @import("../win32/machine_pool.zig");
 const machine_cache = @import("../win32/machine_cache.zig");
 const live = @import("../win32/settings_live.zig");
 const relay_directory = @import("../../remote/relay_directory.zig");
@@ -57,6 +62,8 @@ const relay_dial = @import("../../remote/relay_dial.zig");
 const connection = @import("../../remote/connection.zig");
 const ipc_remote_window = @import("ipc_remote_window.zig");
 const RemoteLink = @import("RemoteLink.zig");
+const MachinePool = @import("MachinePool.zig");
+const RosterPush = @import("RosterPush.zig");
 const HostSettingsDialog = @import("HostSettingsDialog.zig");
 const IpcHandlers = @import("IpcHandlers.zig");
 const Application = @import("class/application.zig").Application;
@@ -145,6 +152,21 @@ roster_for_len: usize = 0,
 order: chooser_session_sort.Order = chooser_session_sort.initial,
 session_rows: std.ArrayListUnmanaged(SessionRow) = .empty,
 
+// ---- the warm connection and the pushed roster (T3811) ---------------------
+
+/// This chooser's borrow on the SELECTED relay machine's warm connection:
+/// moved with the selection, released on close (after `push.stop`).
+lease: ?*MachinePool.Lease = null,
+/// The relay base the lease's endpoint names (the device is the roster's
+/// machine id), so a fetch can `borrow` the same endpoint back.
+lease_base_buf: [512]u8 = undefined,
+lease_base_len: usize = 0,
+/// The pushed roster on whichever connection the selection rides.
+push: RosterPush = .{},
+/// T859: a fetch already condemned the pooled connection it failed over;
+/// re-armed by the next roster that lands.
+redialed: bool = false,
+
 /// What the chooser last did, for the seam (`new-window`, `resume <id>`,
 /// `show <id>`, `end <id>`, a failure sentence).
 last_buf: [256]u8 = undefined,
@@ -203,6 +225,10 @@ fn onClosed(_: *wk.GtkWidget, self: *MachineChooser) callconv(.c) void {
     if (self.poll_source != 0) _ = wk.g_source_remove(self.poll_source);
     self.poll_source = 0;
     if (HostSettingsDialog.current()) |d| d.close();
+    // The subscription FIRST, then the lease: the last lease frees the
+    // connection the handler is registered on (T3811).
+    self.push.stop();
+    self.releaseLease();
     if (open_chooser == self) open_chooser = null;
     self.machines.deinit(c_alloc);
     self.session_rows.deinit(c_alloc);
@@ -790,11 +816,19 @@ pub fn selectIndex(self: *MachineChooser, i: usize) void {
         self.roster_inflight = false;
         @memcpy(self.roster_for_buf[0..n], m.id[0..n]);
         self.roster_for_len = n;
+        self.redialed = false;
         self.drawDetail();
+        // The lease BEFORE the fetch: a relay fetch borrows the connection
+        // the lease dials (T3811).
+        self.syncConnection(m);
         self.startRoster(null);
     } else {
+        // The same machine again (every directory refresh redraws the list):
+        // keep its lease - taking it if a sign-in has since made it possible -
+        // and refetch only what a push is not already keeping current.
         self.drawDetail();
-        if (!self.roster_inflight) self.startRoster(null);
+        self.syncConnection(m);
+        if (!self.roster_inflight and !self.push.live()) self.startRoster(null);
     }
 }
 
@@ -922,18 +956,194 @@ fn onPoll(ud: ?*anyopaque) callconv(.c) c_int {
         .fetch => self.startDirectory(),
         .skip_signed_out, .skip_inflight => {},
     }
-    // The roster refreshes in place on the same beat (the pushed roster is
-    // a card of its own).
-    if (self.has_selection and !self.roster_inflight) self.startRoster(null);
+    // A pooled link whose socket dropped sits in `reconnecting` for good and
+    // never notifies again; the sweep replaces it once it has stayed down
+    // through the settle window, and the fresh one re-subscribes through
+    // `onPoolChange` (T1636).
+    MachinePool.shared.sweep();
+    // Local has no pool feed: recovery can swap the shared connection with
+    // the chooser open, and the subscription dies with the old socket.
+    self.syncLocalPush();
+    // A pushed roster is already current; only an agent too old to push
+    // (or a machine with nothing warm to ride) is refetched on the beat.
+    if (self.has_selection and !self.roster_inflight and !self.push.live()) self.startRoster(null);
+    // Which rows OUR panes hold is local truth the agent cannot push: a
+    // Disconnect's detach can land before its window is gone, and nothing
+    // refetches a pushed roster to correct the Show it was adopted with.
+    if (self.push.live()) self.refreshLocalHolds();
     return 1;
 }
 
+/// Re-adopt the shown roster when a row's "one of our panes holds it"
+/// answer moved (Show <-> Resume). No RPC: the sessions are the ones on
+/// screen, copied out first because adopting resets their arena.
+fn refreshLocalHolds(self: *MachineChooser) void {
+    if (self.roster_state != .loaded) return;
+    const m = self.selectedMachine() orelse return;
+    const device: ?[]const u8 = if (m.kind == .relay) m.id else null;
+    var moved = false;
+    for (self.entries) |e| {
+        const held = IpcHandlers.paneHoldingSession(self.app, e.session.id, device) != null;
+        if (held != e.open_locally) moved = true;
+    }
+    if (!moved) return;
+    var arena: std.heap.ArenaAllocator = .init(c_alloc);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const copies = a.alloc(chooser_sessions.Session, self.entries.len) catch return;
+    for (self.entries, 0..) |e, i| {
+        var s = e.session;
+        s.id = a.dupe(u8, s.id) catch return;
+        s.activity = a.dupe(u8, s.activity) catch return;
+        s.title = if (s.title) |t| a.dupe(u8, t) catch return else null;
+        s.cwd = if (s.cwd) |c| a.dupe(u8, c) catch return else null;
+        s.argv = if (s.argv) |v| a.dupe(u8, v) catch return else null;
+        s.fg_cmd = if (s.fg_cmd) |f| a.dupe(u8, f) catch return else null;
+        copies[i] = s;
+    }
+    log.info("machine chooser: roster for {s} re-read which sessions our panes hold", .{m.id});
+    self.adoptRoster(copies);
+}
+
 // ---------------------------------------------------------------------
-// The roster (a worker per fetch)
+// The warm connection and the pushed roster (T3811)
+// ---------------------------------------------------------------------
+
+/// The selection moved to `m`: hold a lease on exactly its endpoint (a
+/// relay machine), or none (Local rides `LocalAgent`), and point the pushed
+/// roster at whatever connection that machine already has. A relay
+/// machine's connection arrives later, through `onPoolChange`.
+fn syncConnection(self: *MachineChooser, m: rules.Machine) void {
+    switch (m.kind) {
+        .local => {
+            // Idempotent: a re-selection of Local keeps its subscription.
+            if (self.lease != null) {
+                self.push.stop();
+                self.releaseLease();
+            }
+            self.syncLocalPush();
+        },
+        .relay => {
+            var arena: std.heap.ArenaAllocator = .init(c_alloc);
+            defer arena.deinit();
+            const a = arena.allocator();
+            const base = relay_directory.resolveBase(a) catch relay_directory.default_base;
+            var kbuf: [machine_pool.max_key]u8 = undefined;
+            const want = machine_pool.key(&kbuf, .{ .relay = .{ .base = base, .device = m.id } });
+            if (self.lease) |l| if (want) |k| if (std.mem.eql(u8, l.key(), k)) return;
+            // Leaving a machine: the handler comes off while its socket is
+            // still alive, then the lease that may free it.
+            self.push.stop();
+            self.releaseLease();
+            if (want == null or base.len > self.lease_base_buf.len) return;
+            // No credential: no lease and no dial - the fetch says signed out.
+            const token = ipc_remote_window.resolveToken(a) orelse return;
+            self.lease = MachinePool.shared.acquire(
+                .{ .relay = .{ .base = base, .device = m.id } },
+                token,
+                self,
+                onPoolChange,
+            );
+            if (self.lease != null) {
+                @memcpy(self.lease_base_buf[0..base.len], base);
+                self.lease_base_len = base.len;
+            }
+        },
+    }
+}
+
+fn releaseLease(self: *MachineChooser) void {
+    const l = self.lease orelse return;
+    self.lease = null;
+    self.lease_base_len = 0;
+    MachinePool.shared.release(l);
+}
+
+/// The leased endpoint, while the lease is on the machine the roster shows.
+fn leasedEndpoint(self: *const MachineChooser) ?MachinePool.Endpoint {
+    if (self.lease == null) return null;
+    return .{ .relay = .{
+        .base = self.lease_base_buf[0..self.lease_base_len],
+        .device = self.roster_for_buf[0..self.roster_for_len],
+    } };
+}
+
+/// Local selected: keep the pushed roster on the shared local connection
+/// (the same one `startRoster` reads), whatever recovery did to it.
+fn syncLocalPush(self: *MachineChooser) void {
+    const m = self.selectedMachine() orelse return;
+    if (m.kind != .local) return;
+    const conn: ?*connection.Connection = if (self.app.getConfig().get().@"session-persistence")
+        self.app.rt().local_agent.sharedConnection()
+    else
+        null;
+    _ = self.push.retarget(self.id, &onPushIdle, conn);
+}
+
+/// The pool's feed for the machine this chooser is browsing. `ctx` is the
+/// chooser: its lease is released in `onClosed` before it is freed, and the
+/// pool never calls a released lease.
+fn onPoolChange(ctx: *anyopaque, conn: ?*connection.Connection, failure: MachinePool.Failure) void {
+    const self: *MachineChooser = @ptrCast(@alignCast(ctx));
+    if (conn) |c| {
+        _ = self.push.retarget(self.id, &onPushIdle, c);
+        // A connection is not a roster, it is what one is fetched over.
+        if (!self.roster_inflight) self.startRoster(null);
+        return;
+    }
+    if (failure == .redialing) {
+        // The handle is valid for this call only and freed right after:
+        // the last moment to unsubscribe properly. The replacement (or a
+        // real failure) follows from the dial.
+        self.push.stop();
+        return;
+    }
+    // The pool is about to free it: forget, never write to it.
+    self.push.forget();
+    // A roster already on screen beats an error card about its socket.
+    if (self.roster_state == .loaded) return;
+    const next: chooser_sessions.State = switch (failure) {
+        .unauthorized => .unauthorized,
+        .incompatible => .incompatible,
+        .none, .offline, .redialing => .failed,
+    };
+    if (self.roster_state == next) return;
+    self.roster_state = next;
+    log.info("machine chooser: roster for {s} failed state={s} (the pool's verdict)", .{
+        self.roster_for_buf[0..self.roster_for_len], @tagName(next),
+    });
+    self.drawRoster();
+}
+
+/// Main thread: a pushed roster landed for chooser `ud`. Adopted through
+/// the same path a fetched one takes.
+fn onPushIdle(ud: ?*anyopaque) callconv(.c) c_int {
+    const self = open_chooser orelse return 0;
+    if (self.id != @intFromPtr(ud)) return 0;
+    var owned = self.push.take() orelse return 0;
+    defer owned.deinit();
+    var arena: std.heap.ArenaAllocator = .init(c_alloc);
+    defer arena.deinit();
+    const sessions = toSessions(arena.allocator(), owned.sessions) catch return 0;
+    self.redialed = false;
+    self.adoptRoster(sessions);
+    log.info("machine chooser: roster for {s} adopted from a push ({d} session(s))", .{
+        self.roster_for_buf[0..self.roster_for_len], sessions.len,
+    });
+    return 0;
+}
+
+// ---------------------------------------------------------------------
+// The roster fetch (a worker per fetch)
 // ---------------------------------------------------------------------
 
 const RosterTarget = union(enum) {
     local: *connection.Connection,
+    /// The machine's warm connection, borrowed for this fetch; the worker
+    /// gives the reference back.
+    pooled: *MachinePool.Entry,
+    /// No pool for it (refused, or an End before the connection is warm):
+    /// the pre-pool dial-per-fetch.
     relay: struct { device: []const u8 },
 };
 
@@ -948,18 +1158,37 @@ const RosterJob = struct {
     end_ok: ?bool = null,
     err: ?anyerror = null,
     sessions: []chooser_sessions.Session = &.{},
+    /// T859: the pooled entry whose RPC proved it gone, else 0.
+    dead_entry: u64 = 0,
 };
 
 fn startRoster(self: *MachineChooser, end: ?[]const u8) void {
     const m = self.selectedMachine() orelse return;
-    const job = c_alloc.create(RosterJob) catch return;
+    var target: RosterTarget = .{ .relay = .{ .device = "" } };
+    switch (m.kind) {
+        .local => {},
+        .relay => if (self.leasedEndpoint()) |ep| {
+            if (MachinePool.shared.borrow(ep)) |e| {
+                target = .{ .pooled = e };
+            } else if (end == null) {
+                // Leased but not warm yet: the dial answers through
+                // `onPoolChange`, which fetches. Dialing a second connection
+                // here is the exact cost the pool removes.
+                return;
+            }
+        },
+    }
+    const job = c_alloc.create(RosterJob) catch {
+        if (target == .pooled) target.pooled.release();
+        return;
+    };
     self.roster_gen = mint();
     job.* = .{
         .arena = .init(c_alloc),
         .owner = self.id,
         .gen = self.roster_gen,
         .machine = "",
-        .target = .{ .relay = .{ .device = "" } },
+        .target = target,
     };
     const a = job.arena.allocator();
     job.machine = a.dupe(u8, m.id) catch "";
@@ -981,9 +1210,12 @@ fn startRoster(self: *MachineChooser, end: ?[]const u8) void {
             };
             job.target = .{ .local = conn };
         },
-        .relay => job.target = .{ .relay = .{ .device = a.dupe(u8, m.id) catch "" } },
+        .relay => if (job.target == .relay) {
+            job.target = .{ .relay = .{ .device = a.dupe(u8, m.id) catch "" } };
+        },
     }
     const t = std.Thread.spawn(.{}, runRoster, .{job}) catch {
+        if (job.target == .pooled) job.target.pooled.release();
         job.arena.deinit();
         c_alloc.destroy(job);
         return;
@@ -996,6 +1228,13 @@ fn runRoster(job: *RosterJob) void {
     defer _ = wk.g_idle_add(&onRoster, job);
     switch (job.target) {
         .local => |conn| fetchOn(job, conn),
+        .pooled => |e| {
+            defer e.release();
+            fetchOn(job, e.conn());
+            if (job.err) |err| if (connectionGone(e.conn(), err)) {
+                job.dead_entry = e.id;
+            };
+        },
         .relay => |r| {
             const a = job.arena.allocator();
             const token = ipc_remote_window.resolveToken(a) orelse {
@@ -1013,6 +1252,16 @@ fn runRoster(job: *RosterJob) void {
     }
 }
 
+/// The fetch's failure says the connection it rode is gone (win32
+/// `SessionRoster.connectionGone`, T859).
+fn connectionGone(c: *connection.Connection, err: anyerror) bool {
+    if (err == error.ConnectionClosed) return true;
+    return switch (c.state()) {
+        .connected, .degraded => false,
+        .reconnecting, .reattaching, .dead => true,
+    };
+}
+
 /// End `job.end` if asked, then read the roster, copying it into the job's
 /// arena so it outlives the connection.
 fn fetchOn(job: *RosterJob, conn: *connection.Connection) void {
@@ -1027,25 +1276,30 @@ fn fetchOn(job: *RosterJob, conn: *connection.Connection) void {
         return;
     };
     defer owned.deinit();
-    const a = job.arena.allocator();
-    const out = a.alloc(chooser_sessions.Session, owned.sessions.len) catch {
+    job.sessions = toSessions(job.arena.allocator(), owned.sessions) catch {
         job.err = error.OutOfMemory;
         return;
     };
-    for (owned.sessions, 0..) |s, i| out[i] = .{
-        .id = a.dupe(u8, s.id) catch "",
+}
+
+/// The wire's owned rows as the chooser's sessions, copied into `a`. ONE
+/// conversion for the fetched and the pushed roster.
+fn toSessions(a: Allocator, rows: []const connection.OwnedSession) ![]chooser_sessions.Session {
+    const out = try a.alloc(chooser_sessions.Session, rows.len);
+    for (rows, 0..) |s, i| out[i] = .{
+        .id = try a.dupe(u8, s.id),
         .alive = s.alive,
         .relaunchable = s.relaunchable,
         .exit_code = s.exit_code,
         .attached = s.attached,
-        .activity = a.dupe(u8, s.activity) catch "idle",
+        .activity = try a.dupe(u8, s.activity),
         .pid = s.pid,
-        .title = if (s.title) |t| a.dupe(u8, t) catch null else null,
-        .cwd = if (s.cwd) |c| a.dupe(u8, c) catch null else null,
-        .argv = if (s.argv) |v| a.dupe(u8, v) catch null else null,
-        .fg_cmd = if (s.fg_cmd) |f| a.dupe(u8, f) catch null else null,
+        .title = if (s.title) |t| try a.dupe(u8, t) else null,
+        .cwd = if (s.cwd) |c| try a.dupe(u8, c) else null,
+        .argv = if (s.argv) |v| try a.dupe(u8, v) else null,
+        .fg_cmd = if (s.fg_cmd) |f| try a.dupe(u8, f) else null,
     };
-    job.sessions = out;
+    return out;
 }
 
 fn onRoster(ud: ?*anyopaque) callconv(.c) c_int {
@@ -1063,6 +1317,17 @@ fn onRoster(ud: ?*anyopaque) callconv(.c) c_int {
     }
     if (job.err) |err| {
         log.info("machine chooser: roster for {s} failed err={}", .{ job.machine, err });
+        // T859: the fetch proved the pooled connection dead. Condemn it and
+        // dial again now - once, until a roster lands - instead of showing a
+        // list known to be wrong. The fresh connection refetches through
+        // `onPoolChange`.
+        if (job.dead_entry != 0 and !self.redialed) if (self.leasedEndpoint()) |ep| {
+            if (MachinePool.shared.redialNow(ep, job.dead_entry)) {
+                self.redialed = true;
+                log.info("chooser roster: the pooled connection was gone; redialing device={s}", .{job.machine});
+                return 0;
+            }
+        };
         // A refresh in place that fails keeps the rows it has.
         if (self.roster_state != .loaded) {
             self.roster_state = rules.failureState(err);
@@ -1070,6 +1335,7 @@ fn onRoster(ud: ?*anyopaque) callconv(.c) c_int {
         }
         return 0;
     }
+    self.redialed = false;
     self.adoptRoster(job.sessions);
     return 0;
 }
@@ -1270,6 +1536,16 @@ pub fn rosterState(self: *const MachineChooser) chooser_sessions.State {
 
 pub fn rosterInflight(self: *const MachineChooser) bool {
     return self.roster_inflight;
+}
+
+/// The selection's roster is served by pushes (T3811).
+pub fn pushLive(self: *const MachineChooser) bool {
+    return self.push.live();
+}
+
+/// This chooser holds a pool lease (a relay machine is selected).
+pub fn leased(self: *const MachineChooser) bool {
+    return self.lease != null;
 }
 
 pub fn machineList(self: *const MachineChooser) []const rules.Machine {

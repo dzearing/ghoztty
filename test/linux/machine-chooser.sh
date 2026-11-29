@@ -20,6 +20,10 @@
 #   E   End on a detached session ends its far shell and drops the row.
 #   L   a local session left behind by a killed app is Resume, and Resume
 #       re-attaches that same local shell.
+#   P   T3811 (win32 T461/T710): selecting the device dials it ONCE - counted
+#       on the relay's own log, not the app's - and the poll never dials it
+#       again; the roster is PUSHED, so a Disconnect elsewhere flips its row
+#       to Resume with no refetch; closing the chooser drops the connection.
 #
 # Run it ONLY through the wrapper (it builds the committed HEAD in the clone):
 #
@@ -27,6 +31,9 @@
 #
 # Everything runs inside the private headless Weston (test/linux/lib/headless.sh).
 # NEGATIVE=1 presses New Window where the test means Resume, which must FAIL R4.
+# PUSHLESS=1 is the push control (T3811): the --relay agent runs with
+# GHOSTTY_AGENT_SUPPRESS_CAPS=sessions_push, so the chooser must NOT be live
+# (P2) and P3's row still flips - by the poll's refetch, not by a push.
 # Output: one PASS/FAIL line per check, then 'MACHINE CHOOSER: ALL PASS' or
 # 'MACHINE CHOOSER: <n> FAILURE(S)'. Exit 0 only on ALL PASS.
 set -u
@@ -87,7 +94,9 @@ dev_tok=$(printf '%s' "$enroll" | python3 -c 'import json,sys; print(json.load(s
 rc=$?
 hl_check "S6 a device is enrolled (id + token)" $rc "answer=$enroll"
 [ $rc = 0 ] || hl_finish "$L"
-hl_launch RLAGENT env GHOSTTY_DEVICE_TOKEN="$dev_tok" GHOZTTY_AGENT_INSTANCE="hlchooser$$" \
+suppress=""
+[ "${PUSHLESS:-0}" = 1 ] && suppress=sessions_push && echo "  PUSH CONTROL: the --relay agent will not advertise sessions_push"
+hl_launch RLAGENT env GHOSTTY_DEVICE_TOKEN="$dev_tok" GHOZTTY_AGENT_INSTANCE="hlchooser$$"     GHOSTTY_AGENT_SUPPRESS_CAPS="$suppress" \
     GHOSTTY_AGENT_HEARTBEAT="$HL_RUNTIME/relay-agent.heartbeat" "$agent_bin" --relay="$base" --headless
 online() {
     curl -fsS --max-time 2 -H "Authorization: Bearer $DEV_TOKEN" "$base/v1/client/devices" 2>/dev/null |
@@ -211,6 +220,28 @@ out=$(mc)
     [ "$(q "$out" 'd["placeholder"]')" = "No active sessions" ]
 hl_check "M5 selecting the device: its name, Online, Host Settings..., and No active sessions" $? "out=$out"
 
+# --- P: one warm connection, and a pushed roster (T3811) -----------------------------
+# relay_dials: the relay's own count of client connects to the device.
+relay_dials() { grep -c "client connecting.*$dev_id" "$RELAY_LOG" 2>/dev/null; }
+app_count() { grep -c "$1" "$APP_LOG" 2>/dev/null; }
+hl_wait_for 10 sh -c "grep -q 'machine pool: warm connection ready relay:.*|$dev_id' '$APP_LOG'"
+c1=$(relay_dials)
+# Two poll ticks and a directory refresh: the pre-pool chooser dialed on each.
+sleep 11
+c2=$(relay_dials)
+out=$(mc)
+[ "$c1" -ge 1 ] && [ "$c2" = "$c1" ] && [ "$(q "$out" 'd["leased"]')" = true ] &&
+    [ "$(q "$out" 'd["pool_warm"]')" = 1 ] &&
+    [ "$(app_count "machine pool: warm connection ready relay:.*|$dev_id")" = 1 ]
+hl_check "P1 the device is dialed once, and two poll ticks dial it zero more times" $? "relay connects $c1 then $c2; leased=$(q "$out" 'd["leased"]') warm=$(q "$out" 'd["pool_warm"]')"
+if [ "${PUSHLESS:-0}" = 1 ]; then
+    [ "$(q "$out" 'd["push_live"]')" = false ] && [ "$(app_count 'no pushed roster from this agent')" -ge 1 ]
+    hl_check "P2 against an agent without sessions_push the roster is not live (it polls)" $? "push_live=$(q "$out" 'd["push_live"]')"
+else
+    [ "$(q "$out" 'd["push_live"]')" = true ] && [ "$(app_count 'subscribed to the pushed roster')" -ge 1 ]
+    hl_check "P2 the device's roster is pushed (subscribed on the warm connection)" $? "push_live=$(q "$out" 'd["push_live"]')"
+fi
+
 # --- N: New Window on the device ----------------------------------------------------
 out=$(mc --op=new-window)
 hl_wait_for 20 nremote_is 1
@@ -319,7 +350,30 @@ out=$(mc)
 hl_check "E2 End ends its far shell, drops the row, and the chooser stays open" $? "pid=$ep dead=$d1 rows=$d2 out=$out"
 alive "$rp1"
 hl_check "E3 the other session's shell is untouched" $?
+
+# P3: the chooser stays open on the device while rp1's window is Disconnected
+# somewhere else. With the roster pushed nothing refetches it, so the row
+# flipping to Resume IS the push; under PUSHLESS=1 the poll flips it instead.
+pushes0=$(app_count "roster for $dev_id adopted from a push")
+action_is() { [ "$(q "$(mc)" '[x["action"] for x in d["sessions"] if x["pid"]=='"$rp1"'][0]')" = "$1" ]; }
+action_is Show
+pre=$?
+dialog "$rwin2" --op=window > /dev/null
+dialog "$rwin2" --answer=disconnect > /dev/null
+hl_wait_for 12 action_is Resume
+flip=$?
+pushes1=$(app_count "roster for $dev_id adopted from a push")
+if [ "${PUSHLESS:-0}" = 1 ]; then
+    [ $pre = 0 ] && [ $flip = 0 ] && [ "$pushes1" = "$pushes0" ]
+    hl_check "P3 without pushes the poll's refetch still flips the row to Resume" $? "pre=$pre flip=$flip pushes $pushes0 -> $pushes1"
+else
+    [ $pre = 0 ] && [ $flip = 0 ] && [ "$pushes1" -gt "$pushes0" ]
+    hl_check "P3 a Disconnect elsewhere flips the row to Resume through a push" $? "pre=$pre flip=$flip pushes $pushes0 -> $pushes1"
+fi
 mc --op=close > /dev/null
+pool_empty() { [ "$(q "$(mc)" 'd["pool_warm"]')" = 0 ]; }
+hl_wait_for 5 pool_empty
+hl_check "P4 closing the chooser releases the lease and drops the warm connection" $? "pool_warm=$(q "$(mc)" 'd["pool_warm"]')"
 
 # --- L: a local session a killed app left behind -------------------------------------
 kill -KILL "$APP" 2>/dev/null; wait "$APP" 2>/dev/null
