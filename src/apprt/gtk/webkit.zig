@@ -607,6 +607,12 @@ pub const content_fit_contain: c_int = 1;
 pub extern fn gtk_button_new() *GtkWidget;
 pub extern fn gtk_image_new_from_icon_name(icon: [*:0]const u8) *GtkWidget;
 
+// --- The machine chooser's CPU meter (T3812) --------------------------------
+
+pub extern fn gtk_progress_bar_new() *GtkWidget;
+pub extern fn gtk_progress_bar_set_fraction(bar: *GtkWidget, fraction: f64) void;
+pub extern fn gtk_progress_bar_get_fraction(bar: *GtkWidget) f64;
+
 // --- The pane banner's widgets (T3339) --------------------------------------
 
 pub extern fn gtk_label_set_markup(label: *GtkWidget, markup: [*:0]const u8) void;

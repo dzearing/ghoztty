@@ -179,16 +179,51 @@ pub fn format(buf: []u8, order: Order) []const u8 {
     }) catch unreachable;
 }
 
-fn prefPath(alloc: Allocator) ?[]u8 {
-    const dir = std.process.getEnvVarOwned(alloc, "LOCALAPPDATA") catch return null;
-    defer alloc.free(dir);
+/// Where the preference lives, as a pure function of the platform and its
+/// environment (T3812): `%LOCALAPPDATA%\ghoztty\<name>` on Windows, and on
+/// Linux the XDG state dir - `$XDG_STATE_HOME/ghoztty/<name>`, else
+/// `$HOME/.local/state/ghoztty/<name>` - beside the GTK build's other
+/// preferences (`shortcut-guide-unbound`). An empty variable counts as unset,
+/// the XDG rule. Null when the platform has nowhere to put it.
+pub const PrefEnv = struct {
+    windows: bool,
+    debug: bool,
+    local_app_data: ?[]const u8 = null,
+    xdg_state_home: ?[]const u8 = null,
+    home: ?[]const u8 = null,
+};
+
+pub fn prefPathFor(alloc: Allocator, env: PrefEnv) ?[]u8 {
     // Debug builds get their own file (the debug-IPC-pipe coexistence pattern)
     // so dev/test choosers never move the release app's preference.
-    const name = if (builtin.mode == .Debug)
-        "chooser_session_sort-debug"
-    else
-        "chooser_session_sort";
-    return std.fs.path.join(alloc, &.{ dir, "ghoztty", name }) catch null;
+    const name = if (env.debug) "chooser_session_sort-debug" else "chooser_session_sort";
+    if (env.windows) {
+        const dir = nonEmpty(env.local_app_data) orelse return null;
+        return std.fs.path.join(alloc, &.{ dir, "ghoztty", name }) catch null;
+    }
+    if (nonEmpty(env.xdg_state_home)) |s|
+        return std.fs.path.join(alloc, &.{ s, "ghoztty", name }) catch null;
+    const home = nonEmpty(env.home) orelse return null;
+    return std.fs.path.join(alloc, &.{ home, ".local", "state", "ghoztty", name }) catch null;
+}
+
+fn nonEmpty(v: ?[]const u8) ?[]const u8 {
+    const s = v orelse return null;
+    return if (s.len == 0) null else s;
+}
+
+fn prefPath(alloc: Allocator) ?[]u8 {
+    const windows = builtin.os.tag == .windows;
+    var lad: ?[]u8 = null;
+    defer if (lad) |d| alloc.free(d);
+    if (windows) lad = std.process.getEnvVarOwned(alloc, "LOCALAPPDATA") catch null;
+    return prefPathFor(alloc, .{
+        .windows = windows,
+        .debug = builtin.mode == .Debug,
+        .local_app_data = lad,
+        .xdg_state_home = if (windows) null else std.posix.getenv("XDG_STATE_HOME"),
+        .home = if (windows) null else std.posix.getenv("HOME"),
+    });
 }
 
 /// The order to use: the persisted preference, else `initial`.
@@ -329,6 +364,34 @@ test "format round-trips through parse" {
     }) |o| {
         try testing.expectEqual(@as(?Order, o), parse(format(&buf, o)));
     }
+}
+
+test "prefPathFor: LOCALAPPDATA on Windows, the XDG state dir on Linux" {
+    const a = testing.allocator;
+    const join = std.fs.path.join;
+
+    const win = prefPathFor(a, .{ .windows = true, .debug = false, .local_app_data = "lad" }).?;
+    defer a.free(win);
+    const win_want = try join(a, &.{ "lad", "ghoztty", "chooser_session_sort" });
+    defer a.free(win_want);
+    try testing.expectEqualStrings(win_want, win);
+    // Windows never falls back to HOME: no LOCALAPPDATA, no preference.
+    try testing.expectEqual(@as(?[]u8, null), prefPathFor(a, .{ .windows = true, .debug = false, .home = "h" }));
+
+    const xdg = prefPathFor(a, .{ .windows = false, .debug = true, .xdg_state_home = "st", .home = "h" }).?;
+    defer a.free(xdg);
+    const xdg_want = try join(a, &.{ "st", "ghoztty", "chooser_session_sort-debug" });
+    defer a.free(xdg_want);
+    try testing.expectEqualStrings(xdg_want, xdg);
+
+    // An empty XDG_STATE_HOME is unset: ~/.local/state.
+    const home = prefPathFor(a, .{ .windows = false, .debug = false, .xdg_state_home = "", .home = "h" }).?;
+    defer a.free(home);
+    const home_want = try join(a, &.{ "h", ".local", "state", "ghoztty", "chooser_session_sort" });
+    defer a.free(home_want);
+    try testing.expectEqualStrings(home_want, home);
+
+    try testing.expectEqual(@as(?[]u8, null), prefPathFor(a, .{ .windows = false, .debug = false }));
 }
 
 test "column titles and natural directions match Mac's" {

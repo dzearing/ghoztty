@@ -98,9 +98,12 @@ pub fn seam(app: *Application, request: Request) Allocator.Error![]u8 {
             MachineChooser.click(if (std.mem.eql(u8, op, "end")) row.end else row.action);
             did = true;
         } else if (std.mem.eql(u8, op, "sort")) {
+            // The header button's own `clicked` (T3812): a hidden CPU header
+            // (no meter column) is not clickable by a person either.
             const v = value orelse "name";
-            c.sortBy(if (std.mem.eql(u8, v, "cpu")) .cpu else .name);
-            did = true;
+            const b = c.headerButton(if (std.mem.eql(u8, v, "cpu")) .cpu else .name);
+            did = wk.gtk_widget_get_visible(b) != 0;
+            if (did.?) MachineChooser.click(b);
         } else if (std.mem.eql(u8, op, "account")) {
             // A hidden or insensitive button is not pressable by a person
             // either: `did` says whether the click could land.
@@ -223,6 +226,34 @@ fn write(j: *std.json.Stringify, did: ?bool) !void {
         try j.write(c.pushLive());
         try j.objectField("leased");
         try j.write(c.leased());
+        // T3812: the sort, its headers and the CPU meter column.
+        const order = c.sortOrder();
+        try j.objectField("sort");
+        try j.write(@tagName(order.key));
+        try j.objectField("sort_ascending");
+        try j.write(order.ascending);
+        try j.objectField("headers");
+        try j.beginArray();
+        for (rules.header_keys) |k| {
+            const b = c.headerButton(k);
+            try j.beginObject();
+            try j.objectField("key");
+            try j.write(@tagName(k));
+            try j.objectField("visible");
+            try j.write(wk.gtk_widget_get_visible(b) != 0 and wk.gtk_widget_get_visible(wk.gtk_widget_get_parent(b).?) != 0);
+            try j.objectField("chevron");
+            try j.write(if (rules.headerIcon(order, k)) |icon| @as([]const u8, icon) else null);
+            try j.objectField("tooltip");
+            try j.write(tip(b));
+            try j.endObject();
+        }
+        try j.endArray();
+        try j.objectField("cpu_column");
+        try j.write(c.cpuColumn());
+        try j.objectField("cpu_frames");
+        try j.write(c.cpuFrames());
+        try j.objectField("cpu_interval_ms");
+        try j.write(c.cpuInterval());
         try j.objectField("placeholder");
         try j.write(if (wk.gtk_widget_get_visible(d[2]) != 0) text(d[2]) else null);
         try j.objectField("sessions");
@@ -248,6 +279,21 @@ fn write(j: *std.json.Stringify, did: ?bool) !void {
                 try j.write(tip(r.action));
                 try j.objectField("end_tooltip");
                 try j.write(tip(r.end));
+                if (r.value) |_| {
+                    try j.objectField("cpu");
+                    try j.write(c.meterText(e.session.id));
+                    try j.objectField("cpu_fraction");
+                    try j.write(wk.gtk_progress_bar_get_fraction(r.bar.?));
+                    try j.objectField("cpu_tone");
+                    try j.write(if (wk.gtk_widget_has_css_class(r.bar.?, "gz-cpu-danger") != 0)
+                        "danger"
+                    else if (wk.gtk_widget_has_css_class(r.bar.?, "gz-cpu-warn") != 0)
+                        "warn"
+                    else
+                        "neutral");
+                    try j.objectField("cpu_tooltip");
+                    try j.write(tip(r.meter.?));
+                }
             }
             try j.endObject();
         }

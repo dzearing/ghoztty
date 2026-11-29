@@ -24,9 +24,18 @@
 //! every fetch borrows that connection rather than dialing its own. The
 //! roster is PUSHED on whichever connection the machine has (T3811, win32
 //! T710: `RosterPush`), so it changes the moment a session does; the poll
-//! refetch only runs for an agent too old to push. Not here yet, each a
-//! card of its own: per-session CPU meters (T462), Restore All (T335), See
-//! Activity, rename and remove.
+//! refetch only runs for an agent too old to push.
+//!
+//! **Every session row carries a live CPU meter** (T3812, win32 T462/T812/
+//! T813) when the machine's agent serves the pushed `session_cpu` stream
+//! (`SessionCpu`, on the same connection the roster rides): a one-core bar
+//! and its whole percent in a column reserved for every row, 0% shown, warn
+//! and danger tones, the units on hover. **Name and CPU headers sort** the
+//! list (win32 T602): a click flips the active column, an inactive one
+//! starts in its natural direction, a chevron marks the active one, and the
+//! order persists in `$XDG_STATE_HOME/ghoztty/chooser_session_sort`. Not
+//! here yet, each a card of its own: Restore All (T335), See Activity,
+//! rename and remove.
 //!
 //! **The account row signs in and out** (T3575): Sign in with Google...
 //! runs `relay_signin.signIn` on a worker (it waits on the browser for
@@ -50,6 +59,7 @@ const rules = @import("machine_chooser_rules.zig");
 const chooser_sessions = rules.chooser_sessions;
 const chooser_session_sort = rules.chooser_session_sort;
 const chooser_help = rules.chooser_help;
+const chooser_cpu = rules.chooser_cpu;
 const chooser_refresh = @import("../win32/chooser_refresh.zig");
 const machine_pool = @import("../win32/machine_pool.zig");
 const machine_cache = @import("../win32/machine_cache.zig");
@@ -64,6 +74,7 @@ const ipc_remote_window = @import("ipc_remote_window.zig");
 const RemoteLink = @import("RemoteLink.zig");
 const MachinePool = @import("MachinePool.zig");
 const RosterPush = @import("RosterPush.zig");
+const SessionCpu = @import("SessionCpu.zig");
 const HostSettingsDialog = @import("HostSettingsDialog.zig");
 const IpcHandlers = @import("IpcHandlers.zig");
 const Application = @import("class/application.zig").Application;
@@ -100,6 +111,10 @@ new_window_btn: *wk.GtkWidget,
 host_btn: *wk.GtkWidget,
 state_label: *wk.GtkWidget,
 session_list: *wk.GtkWidget,
+/// The Name / CPU column headers over the session list (T3812), in
+/// `rules.header_keys` order; the row is hidden while no roster is shown.
+header_row: *wk.GtkWidget,
+header_btns: [rules.header_keys.len]*wk.GtkWidget,
 
 /// This chooser's identity in every job it starts.
 id: u64,
@@ -166,13 +181,27 @@ push: RosterPush = .{},
 /// T859: a fetch already condemned the pooled connection it failed over;
 /// re-armed by the next roster that lands.
 redialed: bool = false,
+/// The pushed per-session CPU stream on the same connection (T3812).
+cpu: SessionCpu = .{},
+/// Whether the drawn rows reserve the meter column - what a frame or the
+/// staleness check compares against to know the layout must move.
+cpu_column: bool = false,
 
 /// What the chooser last did, for the seam (`new-window`, `resume <id>`,
 /// `show <id>`, `end <id>`, a failure sentence).
 last_buf: [256]u8 = undefined,
 last_len: usize = 0,
 
-const SessionRow = struct { row: *wk.GtkWidget, action: *wk.GtkWidget, end: *wk.GtkWidget, entry: usize };
+const SessionRow = struct {
+    row: *wk.GtkWidget,
+    action: *wk.GtkWidget,
+    end: *wk.GtkWidget,
+    entry: usize,
+    /// The meter's bar and number (T3812), null while no column is reserved.
+    bar: ?*wk.GtkWidget = null,
+    value: ?*wk.GtkWidget = null,
+    meter: ?*wk.GtkWidget = null,
+};
 
 var open_chooser: ?*MachineChooser = null;
 var next_gen: u64 = 1;
@@ -228,6 +257,7 @@ fn onClosed(_: *wk.GtkWidget, self: *MachineChooser) callconv(.c) void {
     // The subscription FIRST, then the lease: the last lease frees the
     // connection the handler is registered on (T3811).
     self.push.stop();
+    self.cpu.stop();
     self.releaseLease();
     if (open_chooser == self) open_chooser = null;
     self.machines.deinit(c_alloc);
@@ -342,6 +372,27 @@ fn build(app: *Application, parent: *Window) MachineChooser {
     wk.gtk_widget_add_css_class(state_label, "dim-label");
     wk.gtk_widget_set_margin_top(state_label, 24);
     wk.gtk_box_append(detail, state_label);
+    // The column headers (T3812): CPU over the meter column, Name over the
+    // titles. Flat buttons, so each is a real, focusable, clickable control.
+    const header_row = wk.gtk_box_new(wk.orientation_horizontal, 0);
+    wk.gtk_widget_set_margin_start(header_row, 6);
+    var header_btns: [rules.header_keys.len]*wk.GtkWidget = undefined;
+    for (rules.header_keys, 0..) |k, i| {
+        const b = wk.gtk_button_new();
+        wk.gtk_widget_add_css_class(b, "flat");
+        wk.gtk_widget_add_css_class(b, "caption-heading");
+        wk.g_object_set_data(@ptrCast(b), "ghoztty-sort-key", @ptrFromInt(@as(usize, @intFromEnum(k)) + 1));
+        if (k == .cpu) {
+            wk.gtk_widget_set_size_request(b, rules.meterWidth() + 12, -1);
+        } else {
+            wk.gtk_widget_set_hexpand(b, 1);
+            wk.gtk_widget_set_halign(b, 1); // GTK_ALIGN_START
+        }
+        wk.gtk_box_append(header_row, b);
+        header_btns[i] = b;
+    }
+    wk.gtk_widget_set_visible(header_row, 0);
+    wk.gtk_box_append(detail, header_row);
     const session_list = wk.gtk_list_box_new();
     wk.gtk_widget_add_css_class(session_list, "boxed-list");
     wk.gtk_list_box_set_selection_mode(session_list, 0); // GTK_SELECTION_NONE
@@ -371,6 +422,11 @@ fn build(app: *Application, parent: *Window) MachineChooser {
         .host_btn = host_btn,
         .state_label = state_label,
         .session_list = session_list,
+        .header_row = header_row,
+        .header_btns = header_btns,
+        // How you like to read the list is a property of you, not of the
+        // chooser that happened to be open (win32 T602, Mac UserDefaults).
+        .order = chooser_session_sort.load(c_alloc),
         .id = mint(),
         .arena = .init(c_alloc),
         .roster_arena = .init(c_alloc),
@@ -382,6 +438,8 @@ fn connectOnce(self: *MachineChooser) void {
     _ = wk.g_signal_connect_data(self.new_window_btn, "clicked", @ptrCast(&onNewWindow), self, null, 0);
     _ = wk.g_signal_connect_data(self.host_btn, "clicked", @ptrCast(&onHostSettings), self, null, 0);
     _ = wk.g_signal_connect_data(self.account_btn, "clicked", @ptrCast(&onAccountButton), self, null, 0);
+    for (self.header_btns) |b| _ = wk.g_signal_connect_data(b, "clicked", @ptrCast(&onHeader), self, null, 0);
+    installMeterCss();
 }
 
 fn noteLast(self: *MachineChooser, comptime fmt: []const u8, args: anytype) void {
@@ -964,6 +1022,9 @@ fn onPoll(ud: ?*anyopaque) callconv(.c) c_int {
     // Local has no pool feed: recovery can swap the shared connection with
     // the chooser open, and the subscription dies with the old socket.
     self.syncLocalPush();
+    // A CPU stream can go quiet with its link nominally up (T813): the
+    // column goes when its frames stop, not when the socket says so.
+    self.syncCpuColumn();
     // A pushed roster is already current; only an agent too old to push
     // (or a machine with nothing warm to ride) is refetched on the beat.
     if (self.has_selection and !self.roster_inflight and !self.push.live()) self.startRoster(null);
@@ -1019,6 +1080,7 @@ fn syncConnection(self: *MachineChooser, m: rules.Machine) void {
             // Idempotent: a re-selection of Local keeps its subscription.
             if (self.lease != null) {
                 self.push.stop();
+                self.cpu.stop();
                 self.releaseLease();
             }
             self.syncLocalPush();
@@ -1031,9 +1093,11 @@ fn syncConnection(self: *MachineChooser, m: rules.Machine) void {
             var kbuf: [machine_pool.max_key]u8 = undefined;
             const want = machine_pool.key(&kbuf, .{ .relay = .{ .base = base, .device = m.id } });
             if (self.lease) |l| if (want) |k| if (std.mem.eql(u8, l.key(), k)) return;
-            // Leaving a machine: the handler comes off while its socket is
-            // still alive, then the lease that may free it.
+            // Leaving a machine: the handlers come off while its socket is
+            // still alive, then the lease that may free it. The CPU readings
+            // go with it - machine A's numbers never sit on machine B's rows.
             self.push.stop();
+            self.cpu.stop();
             self.releaseLease();
             if (want == null or base.len > self.lease_base_buf.len) return;
             // No credential: no lease and no dial - the fetch says signed out.
@@ -1078,6 +1142,7 @@ fn syncLocalPush(self: *MachineChooser) void {
     else
         null;
     _ = self.push.retarget(self.id, &onPushIdle, conn);
+    if (self.cpu.retarget(self.id, &onCpuIdle, conn)) self.syncCpuColumn();
 }
 
 /// The pool's feed for the machine this chooser is browsing. `ctx` is the
@@ -1087,6 +1152,7 @@ fn onPoolChange(ctx: *anyopaque, conn: ?*connection.Connection, failure: Machine
     const self: *MachineChooser = @ptrCast(@alignCast(ctx));
     if (conn) |c| {
         _ = self.push.retarget(self.id, &onPushIdle, c);
+        if (self.cpu.retarget(self.id, &onCpuIdle, c)) self.syncCpuColumn();
         // A connection is not a roster, it is what one is fetched over.
         if (!self.roster_inflight) self.startRoster(null);
         return;
@@ -1096,10 +1162,14 @@ fn onPoolChange(ctx: *anyopaque, conn: ?*connection.Connection, failure: Machine
         // the last moment to unsubscribe properly. The replacement (or a
         // real failure) follows from the dial.
         self.push.stop();
+        self.cpu.stop();
+        self.syncCpuColumn();
         return;
     }
     // The pool is about to free it: forget, never write to it.
     self.push.forget();
+    self.cpu.forget();
+    self.syncCpuColumn();
     // A roster already on screen beats an error card about its socket.
     if (self.roster_state == .loaded) return;
     const next: chooser_sessions.State = switch (failure) {
@@ -1131,6 +1201,50 @@ fn onPushIdle(ud: ?*anyopaque) callconv(.c) c_int {
         self.roster_for_buf[0..self.roster_for_len], sessions.len,
     });
     return 0;
+}
+
+/// Main thread: a CPU frame landed for chooser `ud` (T3812). The meters
+/// update in place; the rows are only rebuilt when the layout must move -
+/// the column appeared, or a CPU sort's displayed order changed.
+fn onCpuIdle(ud: ?*anyopaque) callconv(.c) c_int {
+    const self = open_chooser orelse return 0;
+    if (self.id != @intFromPtr(ud)) return 0;
+    if (self.cpu.supported() != self.cpu_column) {
+        self.resort();
+        self.drawRoster();
+        return 0;
+    }
+    if (self.order.key == .cpu) {
+        var before_buf: [rules.max_rows]usize = undefined;
+        const n = self.shown.len;
+        @memcpy(before_buf[0..n], self.shown);
+        self.resort();
+        if (!std.mem.eql(usize, before_buf[0..n], self.shown)) {
+            self.drawRoster();
+            return 0;
+        }
+    }
+    self.updateMeters();
+    return 0;
+}
+
+/// The column must follow `cpu.supported()`: redraw when it moved.
+fn syncCpuColumn(self: *MachineChooser) void {
+    if (self.cpu.supported() == self.cpu_column) return;
+    log.info("machine chooser: cpu column {s}", .{if (self.cpu.supported()) "shown" else "hidden"});
+    self.resort();
+    self.drawRoster();
+}
+
+/// Recompute the displayed order from the entries, their labels and the
+/// newest CPU readings.
+fn resort(self: *MachineChooser) void {
+    var cpus_buf: [rules.max_rows]?f32 = undefined;
+    const cpus: []const ?f32 = if (self.entries.len <= cpus_buf.len and self.cpu.supported()) blk: {
+        for (self.entries, 0..) |e, i| cpus_buf[i] = self.cpu.get(e.session.id);
+        break :blk cpus_buf[0..self.entries.len];
+    } else &.{};
+    self.shown = rules.displayed(&self.shown_buf, self.entries, self.labels, cpus, self.order);
 }
 
 // ---------------------------------------------------------------------
@@ -1376,8 +1490,8 @@ fn adoptRoster(self: *MachineChooser, sessions: []const chooser_sessions.Session
     }
     self.entries = entries;
     self.labels = labels;
-    self.shown = rules.displayed(&self.shown_buf, entries, labels, self.order);
     self.roster_state = .loaded;
+    self.resort();
     self.drawRoster();
     self.drawDetail();
 }
@@ -1388,10 +1502,37 @@ fn drawRoster(self: *MachineChooser) void {
     const ph = rules.placeholder(self.roster_state, self.shown.len);
     setText(self.state_label, ph orelse "");
     wk.gtk_widget_set_visible(self.state_label, @intFromBool(ph != null));
+    self.cpu_column = self.cpu.supported();
+    self.drawHeader(self.roster_state == .loaded and self.shown.len > 0);
     if (self.roster_state != .loaded) return;
     for (self.shown) |i| {
         const e = self.entries[i];
         const row = wk.adw_action_row_new();
+        // The meter column is reserved on EVERY row while the machine's agent
+        // serves the stream, so the meters stack into one scannable strip;
+        // a session the last frame did not name gets an empty track.
+        var meter: ?*wk.GtkWidget = null;
+        var bar: ?*wk.GtkWidget = null;
+        var value: ?*wk.GtkWidget = null;
+        if (self.cpu_column) {
+            const box = wk.gtk_box_new(wk.orientation_horizontal, @intFromFloat(chooser_cpu.gap_dip));
+            wk.gtk_widget_set_size_request(box, rules.meterWidth(), -1);
+            wk.gtk_widget_set_valign(box, 3);
+            const b = wk.gtk_progress_bar_new();
+            wk.gtk_widget_add_css_class(b, "gz-cpu-bar");
+            wk.gtk_widget_set_size_request(b, @intFromFloat(chooser_cpu.bar_dip), -1);
+            wk.gtk_widget_set_valign(b, 3);
+            const v = mkLabel("", 1);
+            wk.gtk_widget_add_css_class(v, "caption");
+            wk.gtk_widget_add_css_class(v, "numeric");
+            wk.gtk_widget_set_size_request(v, @intFromFloat(chooser_cpu.value_dip), -1);
+            wk.gtk_box_append(box, b);
+            wk.gtk_box_append(box, v);
+            wk.adw_action_row_add_prefix(row, box);
+            meter = box;
+            bar = b;
+            value = v;
+        }
         wk.adw_preferences_row_set_use_markup(row, 0);
         var zb: [512]u8 = undefined;
         wk.adw_preferences_row_set_title(row, (std.fmt.bufPrintZ(&zb, "{s}", .{self.labels[i]}) catch "session").ptr);
@@ -1414,8 +1555,84 @@ fn drawRoster(self: *MachineChooser) void {
         wk.adw_action_row_add_suffix(row, action);
         wk.adw_action_row_add_suffix(row, end);
         wk.gtk_list_box_append(self.session_list, row);
-        self.session_rows.append(c_alloc, .{ .row = row, .action = action, .end = end, .entry = i }) catch break;
+        self.session_rows.append(c_alloc, .{
+            .row = row,
+            .action = action,
+            .end = end,
+            .entry = i,
+            .bar = bar,
+            .value = value,
+            .meter = meter,
+        }) catch break;
     }
+    self.updateMeters();
+}
+
+/// The headers: CPU only over a reserved meter column, a chevron on the
+/// active one, and each says what a click will do (`chooser_help.sortHeader`).
+fn drawHeader(self: *MachineChooser, visible: bool) void {
+    wk.gtk_widget_set_visible(self.header_row, @intFromBool(visible));
+    for (rules.header_keys, self.header_btns) |k, b| {
+        wk.gtk_widget_set_visible(b, @intFromBool(k != .cpu or self.cpu_column));
+        const box = wk.gtk_box_new(wk.orientation_horizontal, 4);
+        var tb: [16]u8 = undefined;
+        wk.gtk_box_append(box, wk.gtk_label_new((std.fmt.bufPrintZ(&tb, "{s}", .{k.columnTitle()}) catch "").ptr));
+        if (rules.headerIcon(self.order, k)) |icon| wk.gtk_box_append(box, wk.gtk_image_new_from_icon_name(icon.ptr));
+        wk.gtk_button_set_child(b, box);
+        var hb: [chooser_help.max_len]u8 = undefined;
+        setTip(b, chooser_help.sortHeader(&hb, self.order, k));
+    }
+}
+
+/// Write the newest readings into the drawn meters, in place.
+fn updateMeters(self: *MachineChooser) void {
+    if (!self.cpu_column) return;
+    const interval = self.cpu.intervalMs();
+    for (self.session_rows.items) |r| {
+        const bar = r.bar orelse continue;
+        const value = r.value orelse continue;
+        const pct = self.cpu.get(self.entries[r.entry].session.id);
+        wk.gtk_progress_bar_set_fraction(bar, chooser_cpu.barFill(pct orelse 0));
+        var vb: [16]u8 = undefined;
+        setText(value, if (pct) |p| chooser_cpu.formatPct(&vb, p) else "");
+        for ([_][:0]const u8{ "gz-cpu-warn", "gz-cpu-danger" }) |cls| {
+            wk.gtk_widget_remove_css_class(bar, cls.ptr);
+            wk.gtk_widget_remove_css_class(value, cls.ptr);
+        }
+        if (pct) |p| if (rules.meterClass(p)) |cls| {
+            wk.gtk_widget_add_css_class(bar, cls.ptr);
+            wk.gtk_widget_add_css_class(value, cls.ptr);
+        };
+        var hb: [chooser_cpu.max_help_len]u8 = undefined;
+        if (r.meter) |m| setTip(m, if (pct) |p| chooser_cpu.helpText(&hb, p, interval) else "");
+    }
+}
+
+/// The meter's tones, once per process: libadwaita's own warning / error
+/// colours, so they hold contrast on light and dark alike.
+var meter_css_installed = false;
+fn installMeterCss() void {
+    if (meter_css_installed) return;
+    const display = wk.gdk_display_get_default() orelse return;
+    const pv = wk.gtk_css_provider_new();
+    wk.gtk_css_provider_load_from_string(pv,
+        \\progressbar.gz-cpu-bar > trough { min-height: 4px; min-width: 24px; }
+        \\progressbar.gz-cpu-bar > trough > progress { min-height: 4px; }
+        \\progressbar.gz-cpu-warn > trough > progress { background-color: @warning_color; }
+        \\progressbar.gz-cpu-danger > trough > progress { background-color: @error_color; }
+        \\label.gz-cpu-warn { color: @warning_color; }
+        \\label.gz-cpu-danger { color: @error_color; }
+    );
+    wk.gtk_style_context_add_provider_for_display(display, pv, wk.style_provider_priority_application);
+    meter_css_installed = true;
+}
+
+fn onHeader(button: *wk.GtkWidget, self: *MachineChooser) callconv(.c) void {
+    const t = @intFromPtr(wk.g_object_get_data(@ptrCast(button), "ghoztty-sort-key"));
+    if (t == 0) return;
+    const Tag = std.meta.Tag(chooser_session_sort.Key);
+    if (t - 1 > std.math.maxInt(Tag)) return;
+    self.sortBy(@enumFromInt(@as(Tag, @intCast(t - 1))));
 }
 
 fn entryOf(button: *wk.GtkWidget) ?usize {
@@ -1522,8 +1739,41 @@ fn onHostSettings(_: *wk.GtkWidget, self: *MachineChooser) callconv(.c) void {
 /// Sort by `key` (a column header's click): flips the active column.
 pub fn sortBy(self: *MachineChooser, key: chooser_session_sort.Key) void {
     self.order = chooser_session_sort.toggled(self.order, key);
-    self.shown = rules.displayed(&self.shown_buf, self.entries, self.labels, self.order);
+    chooser_session_sort.save(c_alloc, self.order);
+    log.info("machine chooser: sorted by {s} {s}", .{ @tagName(self.order.key), if (self.order.ascending) "asc" else "desc" });
+    self.resort();
     self.drawRoster();
+}
+
+/// The column header button for `key`, for the seam.
+pub fn headerButton(self: *const MachineChooser, key: chooser_session_sort.Key) *wk.GtkWidget {
+    for (rules.header_keys, self.header_btns) |k, b| if (k == key) return b;
+    unreachable;
+}
+
+pub fn sortOrder(self: *const MachineChooser) chooser_session_sort.Order {
+    return self.order;
+}
+
+/// The meter column is reserved (T3812).
+pub fn cpuColumn(self: *const MachineChooser) bool {
+    return self.cpu_column;
+}
+
+pub fn cpuFrames(self: *MachineChooser) u64 {
+    return self.cpu.frames();
+}
+
+pub fn cpuInterval(self: *MachineChooser) u32 {
+    return self.cpu.intervalMs();
+}
+
+/// The drawn meter's number for session `sid` ("" for an empty track), or
+/// null when no column is reserved.
+pub fn meterText(self: *const MachineChooser, sid: []const u8) ?[]const u8 {
+    const r = self.sessionRow(sid) orelse return null;
+    const v = r.value orelse return null;
+    return std.mem.sliceTo(wk.gtk_label_get_text(v), 0);
 }
 
 // ---------------------------------------------------------------------

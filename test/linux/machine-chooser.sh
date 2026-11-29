@@ -24,6 +24,12 @@
 #       on the relay's own log, not the app's - and the poll never dials it
 #       again; the roster is PUSHED, so a Disconnect elsewhere flips its row
 #       to Resume with no refetch; closing the chooser drops the connection.
+#   C   T3812 (win32 T462/T602/T812): the device's rows and Local's carry a
+#       live CPU meter (the agent's pushed session_cpu stream on the same
+#       connection), a busy shell reads danger at a full bar, the Name / CPU
+#       headers sort (busiest first, then reversed) with a chevron and the
+#       sentence a click will do, and the order persists in
+#       $XDG_STATE_HOME/ghoztty/chooser_session_sort-debug across a reopen.
 #
 # Run it ONLY through the wrapper (it builds the committed HEAD in the clone):
 #
@@ -34,6 +40,9 @@
 # PUSHLESS=1 is the push control (T3811): the --relay agent runs with
 # GHOSTTY_AGENT_SUPPRESS_CAPS=sessions_push, so the chooser must NOT be live
 # (P2) and P3's row still flips - by the poll's refetch, not by a push.
+# NOCPU=1 is the meter control (T3812): the --relay agent does not advertise
+# session_cpu, so the device's rows must reserve NO meter column and the CPU
+# header must be hidden and unclickable (C0); Local still has its meter.
 # Output: one PASS/FAIL line per check, then 'MACHINE CHOOSER: ALL PASS' or
 # 'MACHINE CHOOSER: <n> FAILURE(S)'. Exit 0 only on ALL PASS.
 set -u
@@ -96,6 +105,7 @@ hl_check "S6 a device is enrolled (id + token)" $rc "answer=$enroll"
 [ $rc = 0 ] || hl_finish "$L"
 suppress=""
 [ "${PUSHLESS:-0}" = 1 ] && suppress=sessions_push && echo "  PUSH CONTROL: the --relay agent will not advertise sessions_push"
+[ "${NOCPU:-0}" = 1 ] && suppress="${suppress:+$suppress,}session_cpu" && echo "  METER CONTROL: the --relay agent will not advertise session_cpu"
 hl_launch RLAGENT env GHOSTTY_DEVICE_TOKEN="$dev_tok" GHOZTTY_AGENT_INSTANCE="hlchooser$$"     GHOSTTY_AGENT_SUPPRESS_CAPS="$suppress" \
     GHOSTTY_AGENT_HEARTBEAT="$HL_RUNTIME/relay-agent.heartbeat" "$agent_bin" --relay="$base" --headless
 online() {
@@ -119,6 +129,10 @@ export GHOSTTY_RELAY_TOKEN="$DEV_TOKEN"
 export GHOSTTY_RELAY_BASE="$base"
 export GHOSTTY_HOST_DEFAULTS="$HL_RUNTIME/host-defaults.json"
 export XDG_CACHE_HOME="$HL_RUNTIME/cache"
+# The chooser's sort preference (T3812) lives in the XDG state dir: never the
+# user's own ~/.local/state.
+export XDG_STATE_HOME="$HL_RUNTIME/state"
+sort_pref="$XDG_STATE_HOME/ghoztty/chooser_session_sort-debug"
 lpid="$HL_RUNTIME/local-pid"
 printf '#!/bin/sh\necho $$ > %s\nPS1="hl$ " exec /bin/sh -i\n' "$lpid" > "$HL_RUNTIME/local.sh"
 chmod +x "$HL_RUNTIME/local.sh"
@@ -289,6 +303,27 @@ hl_check "R2 the chooser lists the disconnected session as Resume" $? "sid=$sid 
 q "$out" 'd["detail_subtitle"]' | grep -q '^1 session'
 hl_check "R3 the detail counts it: 1 session" $? "subtitle=$(q "$out" 'd["detail_subtitle"]')"
 
+# C0 (T3812): the device's meter rides the warm connection - or, under NOCPU=1,
+# an agent that cannot serve the stream gets no column and no CPU header.
+hdr() { q "$1" '[h["'"$3"'"] for h in d["headers"] if h["key"]=="'"$2"'"][0]'; }
+if [ "${NOCPU:-0}" = 1 ]; then
+    sleep 3
+    out=$(mc)
+    [ "$(q "$out" 'd["cpu_column"]')" = false ] && [ "$(hdr "$out" cpu visible)" = false ] &&
+        [ "$(q "$out" '"cpu" in d["sessions"][0]')" = false ] &&
+        [ "$(app_count 'no per-session CPU stream from this agent')" -ge 1 ] &&
+        [ "$(q "$(mc --op=sort --value=cpu)" 'd["did"]')" = false ]
+    hl_check "C0 against an agent without session_cpu the device reserves no meter and hides the CPU header" $? "out=$out"
+else
+    cpu_frames2() { [ "$(q "$(mc)" 'd["cpu_frames"] >= 2')" = true ]; }
+    hl_wait_for 12 cpu_frames2
+    out=$(mc)
+    [ "$(q "$out" 'd["cpu_column"]')" = true ] && [ "$(hdr "$out" cpu visible)" = true ] &&
+        q "$out" '[x["cpu"] for x in d["sessions"] if x["pid"]=='"$rp1"'][0]' | grep -Eq '^[0-9]+%$' &&
+        [ "$(q "$out" 'd["cpu_interval_ms"] >= 2000')" = true ]
+    hl_check "C0 the device's rows carry a live CPU meter on the warm connection" $? "frames=$(q "$out" 'd["cpu_frames"]') out=$out"
+fi
+
 if [ "${NEGATIVE:-0}" = 1 ]; then
     echo "  NEGATIVE CONTROL: pressing New Window where Resume is meant - this run MUST fail R4"
     out=$(mc --op=new-window)
@@ -407,5 +442,57 @@ hl_wait_for 20 local_has
 hl_check "L4 Resume re-attaches that same local shell in a new window" $? "pid=$local1 $(cli +list --json 2>/dev/null | head -c 400)"
 alive "$local1"
 hl_check "L5 the re-attached local shell is still the same live process" $? "pid=$local1"
+
+# --- C: the CPU meter and the sortable headers, on Local (T3812) --------------------
+# Two local sessions are open here now (APP2's own pane and the re-attached
+# one). One is made busy; the meter must say so and a CPU sort must lead with it.
+busy=$(hl_first_pane "$app")
+cli +send-keys --target="$busy" 'while :; do :; done' Enter > /dev/null 2>&1
+mc --op=open > /dev/null
+mc --op=select --value=local > /dev/null
+hl_wait_for 15 roster_loaded
+# danger_row: the id of a row whose meter reads danger at a full bar.
+danger_row() { q "$(mc)" '[x["id"] for x in d["sessions"] if x.get("cpu_tone")=="danger" and x.get("cpu_fraction")==1.0][0]'; }
+has_danger() { [ -n "$(danger_row)" ]; }
+hl_wait_for 20 has_danger
+out=$(mc)
+hot=$(danger_row)
+cool=$(q "$out" '[x["id"] for x in d["sessions"] if x["id"]!="'"$hot"'"][0]')
+[ "$(q "$out" 'd["cpu_column"]')" = true ] && [ -n "$hot" ] && [ -n "$cool" ] &&
+    [ "$(q "$out" 'int(str([x["cpu"] for x in d["sessions"] if x["id"]=="'"$hot"'"][0]).rstrip("%")) >= 90')" = true ] &&
+    [ "$(sfield "$out" "$cool" cpu_tone)" = neutral ] &&
+    sfield "$out" "$hot" cpu_tooltip | grep -q '(100% = one core)'
+hl_check "C1 a busy local shell's meter reads danger at a full bar; the idle one stays neutral" $? "hot=$hot cool=$cool out=$out"
+
+# The first run has no preference: Name, A-Z, chevron on Name only.
+[ "$(q "$out" 'd["sort"]')" = name ] && [ "$(q "$out" 'd["sort_ascending"]')" = true ] &&
+    [ "$(hdr "$out" name chevron)" = pan-up-symbolic ] && [ -z "$(hdr "$out" cpu chevron)" ] &&
+    [ "$(hdr "$out" cpu tooltip)" = "Sort by cpu" ] && [ ! -e "$sort_pref" ]
+hl_check "C2 with no saved preference the list is by Name A-Z, and the CPU header offers its sort" $? "out=$out pref=$(cat "$sort_pref" 2>/dev/null)"
+
+out=$(mc --op=sort --value=cpu)
+[ "$(q "$out" 'd["did"]')" = true ] && [ "$(q "$out" 'd["sort"]')" = cpu ] && [ "$(q "$out" 'd["sort_ascending"]')" = false ] &&
+    [ "$(q "$out" 'd["sessions"][0]["id"]')" = "$hot" ] && [ "$(hdr "$out" cpu chevron)" = pan-down-symbolic ] &&
+    [ -z "$(hdr "$out" name chevron)" ] &&
+    [ "$(hdr "$out" cpu tooltip)" = "Sorted by cpu, descending — click to reverse" ]
+hl_check "C3 the CPU header sorts busiest first, with its chevron and sentence" $? "out=$out"
+out=$(mc --op=sort --value=cpu)
+[ "$(q "$out" 'd["sort"]')" = cpu ] && [ "$(q "$out" 'd["sort_ascending"]')" = true ] &&
+    [ "$(q "$out" 'd["sessions"][-1]["id"]')" = "$hot" ] && [ "$(hdr "$out" cpu chevron)" = pan-up-symbolic ] &&
+    grep -qx 'cpu asc' "$sort_pref"
+hl_check "C4 clicking it again reverses it, and the order is saved" $? "out=$out pref=$(cat "$sort_pref" 2>/dev/null)"
+
+mc --op=close > /dev/null
+mc --op=open > /dev/null
+mc --op=select --value=local > /dev/null
+hl_wait_for 15 roster_loaded
+out=$(mc)
+[ "$(q "$out" 'd["sort"]')" = cpu ] && [ "$(q "$out" 'd["sort_ascending"]')" = true ]
+hl_check "C5 a reopened chooser keeps the saved order" $? "out=$out"
+out=$(mc --op=sort --value=name)
+[ "$(q "$out" 'd["sort"]')" = name ] && [ "$(q "$out" 'd["sort_ascending"]')" = true ] && grep -qx 'name asc' "$sort_pref"
+hl_check "C6 the Name header goes back to A-Z in its natural direction" $? "out=$out pref=$(cat "$sort_pref" 2>/dev/null)"
+cli +send-keys --target="$busy" C-c > /dev/null 2>&1
+mc --op=close > /dev/null
 
 hl_finish "$L"

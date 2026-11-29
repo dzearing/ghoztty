@@ -14,6 +14,7 @@ pub const chooser_rows = @import("../win32/chooser_rows.zig");
 pub const chooser_sessions = @import("../win32/chooser_sessions.zig");
 pub const chooser_session_sort = @import("../win32/chooser_session_sort.zig");
 pub const chooser_help = @import("../win32/chooser_help.zig");
+pub const chooser_cpu = @import("../win32/chooser_cpu.zig");
 
 /// The local machine's row id. Never a relay device id: those are UUIDs.
 pub const local_id = "local";
@@ -103,14 +104,19 @@ pub const max_rows = 256;
 /// (`chooser_sessions.isActionable` - a session still running, and not held
 /// by a viewer that is not ours), sorted by `order` on the label each row
 /// shows, ties by id (`chooser_session_sort.less`). `labels[i]` is entry
-/// i's label. No CPU readings yet, so a CPU sort orders by name.
+/// i's label and `cpus[i]` its newest CPU reading (T3812), compared as the
+/// whole percent the meter DISPLAYS (`displayedCpu`) so sub-point jitter in
+/// the pushed stream never reshuffles rows that read alike. `cpus` may be
+/// empty (no stream): every row then sorts as 0%, i.e. by name.
 pub fn displayed(
     out: []usize,
     entries: []const Entry,
     labels: []const []const u8,
+    cpus: []const ?f32,
     order: chooser_session_sort.Order,
 ) []usize {
     std.debug.assert(labels.len == entries.len);
+    std.debug.assert(cpus.len == 0 or cpus.len == entries.len);
     var n: usize = 0;
     for (entries, 0..) |e, i| {
         if (n == out.len) break;
@@ -121,21 +127,57 @@ pub fn displayed(
     const Ctx = struct {
         entries: []const Entry,
         labels: []const []const u8,
+        cpus: []const ?f32,
         order: chooser_session_sort.Order,
+        fn cpuOf(ctx: @This(), i: usize) i32 {
+            if (ctx.cpus.len == 0) return 0;
+            return chooser_session_sort.displayedCpu(ctx.cpus[i]);
+        }
         fn lessThan(ctx: @This(), a: usize, b: usize) bool {
             return chooser_session_sort.less(ctx.order, .{
                 .name = ctx.labels[a],
-                .cpu = 0,
+                .cpu = ctx.cpuOf(a),
                 .id = ctx.entries[a].session.id,
             }, .{
                 .name = ctx.labels[b],
-                .cpu = 0,
+                .cpu = ctx.cpuOf(b),
                 .id = ctx.entries[b].session.id,
             });
         }
     };
-    std.sort.pdq(usize, out[0..n], Ctx{ .entries = entries, .labels = labels, .order = order }, Ctx.lessThan);
+    std.sort.pdq(usize, out[0..n], Ctx{ .entries = entries, .labels = labels, .cpus = cpus, .order = order }, Ctx.lessThan);
     return out[0..n];
+}
+
+/// The column headers, left to right: CPU over the meter column (only while
+/// the machine's agent serves the stream), then Name. win32's
+/// `paintHeader` order, Mac's `sessionHeader`.
+pub const header_keys = [_]chooser_session_sort.Key{ .cpu, .name };
+
+/// The chevron on a header: the ACTIVE column names its direction (the sort
+/// is never signalled by row order alone), an inactive one has none.
+pub fn headerIcon(order: chooser_session_sort.Order, key: chooser_session_sort.Key) ?[:0]const u8 {
+    if (order.key != key) return null;
+    return if (order.ascending) "pan-up-symbolic" else "pan-down-symbolic";
+}
+
+/// The meter column's width in GTK px: win32's `chooser_cpu.columnWidth` at
+/// scale 1 (GTK px are already logical), so the bar, its gap and the number
+/// keep Mac's proportions.
+pub fn meterWidth() i32 {
+    return chooser_cpu.columnWidth(1);
+}
+
+/// The CSS class a reading's TONE is drawn in (`chooser_cpu.tone`): warn
+/// past 40%, danger from one full core, else none. The classes resolve to
+/// libadwaita's own warning / error colours, so they clear contrast on both
+/// light and dark.
+pub fn meterClass(cpu_pct: f32) ?[:0]const u8 {
+    return switch (chooser_cpu.tone(cpu_pct)) {
+        .warn => "gz-cpu-warn",
+        .danger => "gz-cpu-danger",
+        else => null,
+    };
 }
 
 /// A session card's second line: its working directory, then what it runs
@@ -321,12 +363,52 @@ test "displayed: only running sessions not held elsewhere, sorted by label then 
     };
     const labels = [_][]const u8{ "zsh", "x", "y", "Build", "zsh" };
     var out: [8]usize = undefined;
-    const asc = displayed(&out, &entries, &labels, chooser_session_sort.initial);
+    const asc = displayed(&out, &entries, &labels, &.{}, chooser_session_sort.initial);
     try testing.expectEqualSlices(usize, &.{ 3, 4, 0 }, asc);
     var out2: [8]usize = undefined;
-    const desc = displayed(&out2, &entries, &labels, .{ .key = .name, .ascending = false });
+    const desc = displayed(&out2, &entries, &labels, &.{}, .{ .key = .name, .ascending = false });
     // Ties stay ascending by id whichever way the column points.
     try testing.expectEqualSlices(usize, &.{ 4, 0, 3 }, desc);
+}
+
+test "displayed: a CPU sort orders by the displayed percent, busiest first, ties by name" {
+    const entries = [_]Entry{
+        .{ .session = .{ .id = "s1", .alive = true } },
+        .{ .session = .{ .id = "s2", .alive = true } },
+        .{ .session = .{ .id = "s3", .alive = true } },
+        .{ .session = .{ .id = "s4", .alive = true } },
+    };
+    const labels = [_][]const u8{ "alpha", "beta", "gamma", "delta" };
+    // gamma and beta DISPLAY the same 17%: the name breaks the tie, so the
+    // pushed stream's fractional jitter cannot swap them. No reading is 0%.
+    const cpus = [_]?f32{ 3.2, 16.6, 17.4, null };
+    var out: [8]usize = undefined;
+    const busiest = displayed(&out, &entries, &labels, &cpus, chooser_session_sort.toggled(chooser_session_sort.initial, .cpu));
+    try testing.expectEqualSlices(usize, &.{ 1, 2, 0, 3 }, busiest);
+    var out2: [8]usize = undefined;
+    const quietest = displayed(&out2, &entries, &labels, &cpus, .{ .key = .cpu, .ascending = true });
+    try testing.expectEqualSlices(usize, &.{ 3, 0, 1, 2 }, quietest);
+    // Readings do not move a NAME sort.
+    var out3: [8]usize = undefined;
+    try testing.expectEqualSlices(usize, &.{ 0, 1, 3, 2 }, displayed(&out3, &entries, &labels, &cpus, chooser_session_sort.initial));
+}
+
+test "headerIcon: only the active column carries a chevron, pointing its way" {
+    const by_name = chooser_session_sort.initial;
+    try testing.expectEqualStrings("pan-up-symbolic", headerIcon(by_name, .name).?);
+    try testing.expectEqual(@as(?[:0]const u8, null), headerIcon(by_name, .cpu));
+    const by_cpu = chooser_session_sort.toggled(by_name, .cpu);
+    try testing.expectEqualStrings("pan-down-symbolic", headerIcon(by_cpu, .cpu).?);
+    try testing.expectEqual(@as(?[:0]const u8, null), headerIcon(by_cpu, .name));
+}
+
+test "meterClass follows chooser_cpu's tones: quiet, warn past 40%, danger from a core" {
+    try testing.expectEqual(@as(?[:0]const u8, null), meterClass(0));
+    try testing.expectEqual(@as(?[:0]const u8, null), meterClass(39.4));
+    try testing.expectEqualStrings("gz-cpu-warn", meterClass(40).?);
+    try testing.expectEqualStrings("gz-cpu-danger", meterClass(100).?);
+    try testing.expectEqualStrings("gz-cpu-danger", meterClass(380).?);
+    try testing.expect(meterWidth() > 0);
 }
 
 test "displayed never writes past its buffer" {
@@ -337,7 +419,7 @@ test "displayed never writes past its buffer" {
     };
     const labels = [_][]const u8{ "a", "b", "c" };
     var out: [2]usize = undefined;
-    try testing.expectEqual(@as(usize, 2), displayed(&out, &entries, &labels, chooser_session_sort.initial).len);
+    try testing.expectEqual(@as(usize, 2), displayed(&out, &entries, &labels, &.{}, chooser_session_sort.initial).len);
 }
 
 test "subline joins the folder and the command" {

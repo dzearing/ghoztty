@@ -1,13 +1,13 @@
 {
     "guard":  "chooser-session-sort",
     "script":  "test/win32/chooser-session-sort.ps1",
-    "generated":  "2026-11-25T00:00:13-08:00",
-    "commit":  "ac1593e8f",
+    "generated":  "2026-11-29T00:25:46-08:00",
+    "commit":  "408d714cf9",
     "uncommitted":  [
-                        "test/win32/chooser-session-sort.ps1"
+                        "src/apprt/win32/chooser_session_sort.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chooser_session_sort.zig":  "1316bcd3df281a34b77aeeb86ca107e651f41702b6d16df8422cd878d2c0b7a3",
+                  "src/apprt/win32/chooser_session_sort.zig":  "d3ee3d025d72cf31d6e1d0b0218b8d78dff65e143ea5486f589d986175d0874e",
                   "test/win32/chooser-session-sort.ps1":  "1f650e0f01b18dc8f2312f8eef5f1a9a35c0429e9fa1789bc94eb707da289c8c"
               },
     "code":  {
