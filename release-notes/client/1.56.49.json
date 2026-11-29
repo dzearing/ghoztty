@@ -1,0 +1,9 @@
+{
+  "version": "1.56.49",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Settings' \"Starting folder per shell\" is a shell | folder table, so nobody types shell=folder." }
+      ] }
+  ]
+}
