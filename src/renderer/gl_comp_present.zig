@@ -143,6 +143,18 @@ fn debugNoInterop() bool {
     return knobOn(raw);
 }
 
+/// `GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM=1` (debug builds only, T2775):
+/// every source size is shown with the identity transform, the pre-T2625
+/// shape, so a pane whose buffer outgrew its frame (a split shrink) is
+/// stretched on screen. The negative control of comp-present-onscreen.ps1's
+/// shrink checks.
+fn debugNoSourceTransform() bool {
+    if (comptime builtin.mode != .Debug) return false;
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM") catch return false;
+    defer std.heap.page_allocator.free(raw);
+    return knobOn(raw);
+}
+
 /// The blit rectangle that copies a GL target (origin bottom-left) into a
 /// D3D texture (origin top-left) the right way up: the destination's Y runs
 /// from `h` down to 0.
@@ -934,7 +946,7 @@ pub const Presenter = struct {
                 // Undo the chain's stretch of the source rectangle over the
                 // buffer (T2625); applies from the next present.
                 stage = "source-transform";
-                const m = sourceTransform(w, h, self.swap_w, self.swap_h);
+                const m = if (debugNoSourceTransform()) sourceTransform(1, 1, 1, 1) else sourceTransform(w, h, self.swap_w, self.swap_h);
                 if (set_matrix(s2, &m) >= 0) return;
             }
             log.warn("swap chain refused source size {}x{} of {}x{}; resizing it exactly from here on", .{ w, h, self.swap_w, self.swap_h });

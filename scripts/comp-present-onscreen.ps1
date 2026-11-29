@@ -45,6 +45,16 @@
 # The tree arm also splits the window and scores BOTH the original pane (now
 # moved and resized) and the new one, so a visual that does not follow its
 # child window, or a second pane that is never adopted, is a failure.
+#
+# So does the ON arm (T2775), the default composition path: the split shrinks
+# the first pane from the whole window to half of it, while its swap chain's
+# buffer stays the size it grew to (T2598's buckets), so the frame is a source
+# rectangle of a larger buffer - the T2625 stretch, which only the tree arm
+# used to film. on.split-left.8 scores the shrunk pane's glyphs at its own
+# spot. -NoSourceTransform (debug seam GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM)
+# shows every source rectangle with the identity transform, the pre-T2625
+# shape, and on.split-left.8 / on.10 must go red.
+#   powershell -NoProfile -File scripts\comp-present-onscreen.ps1 -Arms on -NoSourceTransform   # must go red
 #   powershell -NoProfile -File scripts\comp-present-onscreen.ps1 -NegativeControl   # must go red
 #
 # TRANSLUCENT (T2515): -Opacity below 1 runs the on/off arms in a window with
@@ -94,7 +104,10 @@ param(
     # Grab the mid-fold frame without the window's owned popups (fold arm).
     [switch]$NoPopups,
     # T2515: run the window translucent (background-opacity below 1).
-    [double]$Opacity = 1.0
+    [double]$Opacity = 1.0,
+    # T2775: show every swap-chain source rectangle untransformed (the
+    # pre-T2625 stretch); the on arm's split checks must go red.
+    [switch]$NoSourceTransform
 )
 
 # This tree's build, whichever loop lane's tree it is (T2572: a default of
@@ -132,7 +145,7 @@ if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-sp
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-onscreen-$PID" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS'
+$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -419,6 +432,10 @@ try {
         foreach ($k in 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE') {
             if ($inTree) { Set-Item "env:$k" '1' } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
         }
+        if ($NoSourceTransform) {
+            "  NEGATIVE CONTROL: GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM=1 - a shrunk pane is stretched, so the split checks MUST fail"
+            $env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM = '1'
+        } else { Remove-Item env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM -ErrorAction SilentlyContinue }
         if ($arm -eq 'fold') { $env:GHOZTTY_STACK_SLIDE_MS = "$foldSlideMs" } else { Remove-Item env:GHOZTTY_STACK_SLIDE_MS -ErrorAction SilentlyContinue }
         $err = Join-Path $dir 'stderr.txt'
         $appArgs = @(
@@ -444,6 +461,10 @@ try {
         # The flat arm (T2570): the tree arm is the default elevated style,
         # whose rounded card the visual must take; flat, it stays square.
         if ($arm -in 'flat', 'fold') { $appArgs += '--macos-pane-style=flat', '--macos-pane-glass=false' }
+        # The on arm's split (T2775) scores the shrunk pane, which is the
+        # unfocused one: no dim, so its glyphs read as capture-pane's do (the
+        # wash is an overlay capture-pane never sees).
+        if ($arm -eq 'on') { $appArgs += '--unfocused-split-opacity=1' }
         $app = Start-OnTestDesktop -Exe $Exe -Arguments $appArgs -StdErr $err
         $top = $null
         for ($t = 0; $t -lt 100 -and -not $top; $t++) {
@@ -552,16 +573,20 @@ try {
                 Assert "$arm.15 flat, the corner is square on screen: the corner pixel is the pane background" ((& $dist $corner $bg) -le 12)
             }
         }
-        if ($arm -eq 'tree') {
+        if ($arm -eq 'tree' -or ($arm -eq 'on' -and $Opacity -ge 1.0)) {
             # Split + resize: the first pane is moved and shrunk by the layout,
-            # the second is a new presenter adopted into the same tree.
+            # the second is a new presenter (on the tree arm, adopted into the
+            # same tree; on the on arm, its own chain - T2775).
+            $chainsBefore = ([regex]::Matches((Read-Text $err), [regex]::Escape($onLine))).Count
             & $Exe +split "--target=on$arm" '--direction=right' "--name=on$arm-r" 2>$null | Out-Null
             $adopted2 = $false
             for ($t = 0; $t -lt 75 -and -not $adopted2; $t++) {
-                $adopted2 = (Read-Text $err) -match 'adopted into the window tree \(adopts=2\)'
+                $adopted2 = if ($arm -eq 'tree') { (Read-Text $err) -match 'adopted into the window tree \(adopts=2\)' }
+                            else { ([regex]::Matches((Read-Text $err), [regex]::Escape($onLine))).Count -gt $chainsBefore }
                 if (-not $adopted2) { Start-Sleep -Milliseconds 200 }
             }
-            Assert "$arm.9 the split's new pane was adopted into the same tree (adopts=2)" $adopted2
+            if ($arm -eq 'tree') { Assert "$arm.9 the split's new pane was adopted into the same tree (adopts=2)" $adopted2 }
+            else { Assert "$arm.9 the split's new pane presents through its own composition chain ($chainsBefore before)" $adopted2 }
             # Different text in each half (short lines, so a half-width pane
             # does not wrap them), or the right pane's picture would align
             # onto the left pane and score as a match.
@@ -573,6 +598,8 @@ try {
             Score-Grab $arm "$arm.split-right" $hw "on$arm-r" $dir
             Assert "$arm.10 the right pane's picture sits right of the left pane's (left +$leftAt w$leftW, right +$($script:lastAt))" `
                 ($null -ne $leftAt -and $script:lastAt -ge ($leftAt + $leftW - 8))
+        }
+        if ($arm -eq 'tree') {
 
             # T2562: the overlays hang under the pane's visual in the window's
             # tree, so they are on the grab at the pane's spot and no overlay
