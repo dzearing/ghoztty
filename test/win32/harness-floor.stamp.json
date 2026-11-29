@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T15:44:48-08:00",
-    "commit":  "ea84e32771",
+    "generated":  "2026-11-28T15:54:12-08:00",
+    "commit":  "da3b643711",
     "uncommitted":  [
-                        "test/win32/shell-starting-folder.ps1"
+
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -562,7 +562,7 @@
                   "test/win32/settings-window.ps1":  "59030d65c39cd0846938366156706661bdcc230bc27edf23827e914bddd587fd",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
-                  "test/win32/shell-starting-folder.ps1":  "cb6b0e0b8d0d379f474bfa320e9a1e487cd02bed9d28eefb3c614af75e3151cc",
+                  "test/win32/shell-starting-folder.ps1":  "e96f8ac56d4b306d4b1403875bc8c9006e48ac71acb91284ef798f96e0fc0b19",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",
                   "test/win32/shortcut-guide.ps1":  "7124d8cb6f3e5580121d94a7d3010381856277c2acc01676635dca22a1a116b5",
                   "test/win32/sidebar-comp.ps1":  "8f24185c8d9e69ec538498b639a1ec03846f6b9ad02cf1684030a0e5ef81a20a",
