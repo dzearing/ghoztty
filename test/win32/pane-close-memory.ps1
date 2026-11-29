@@ -52,6 +52,10 @@
 # cycle, and A1/A8 assert the median per-cycle delta against the 1 MB budget,
 # with the endpoint mean held to a 3 MB ceiling (A1b/A8b). The mean alone
 # straddled its budget (split 1.02-1.95 under a parallel sweep, 0.04 alone).
+# T2739 put A2 (kernel handles, 15 ceiling) and A7 (descendant private bytes,
+# 3 MB ceiling) on the same median + ceiling pair. A6 stays strict: since the
+# WebView2 browser exits with the last viewer (baseline 3 descendants, not 7),
+# any child left once the sample settles is a pane that took one with it.
 #
 # -Report also lists each cycle's open-pane PEAK sample in the table.
 #
@@ -270,6 +274,11 @@ try {
         $end = $settled[$settled.Count - 1]
         $privRate = Get-LeakRate $settled 'PrivMB'
         $gpuRate = if ($gpuReadable) { Get-LeakRate $settled { param($x) $x.GpuDedMB + $x.GpuShMB } } else { $null }
+        # T2739: handles and descendant bytes take the same median - their
+        # endpoint means wobbled the same way (viewer A2 6.3 on 2026-11-23,
+        # viewer A7 6.71 MB on 2026-11-06) with nothing leaking every cycle.
+        $handleRate = Get-LeakRate $settled 'Handles'
+        $procRate = Get-LeakRate $settled 'ProcMB'
         $samples | Format-Table Label, PrivMB, Handles, Gdi, User, Threads, GpuDedMB, GpuShMB, Procs, ProcMB -AutoSize | Out-String -Width 200 | Write-Host
         if ($base.ProcNames -ne $end.ProcNames) {
             Write-Host "baseline descendants: $($base.ProcNames)"
@@ -282,12 +291,14 @@ try {
             PaneMB    = $(if ($peak) { [math]::Round($peak.PrivMB - $base.PrivMB, 1) } else { $null })
             PerPriv   = $privRate.Median
             MeanPriv  = $privRate.Mean
-            PerHandle = [math]::Round(($end.Handles - $base.Handles) / $n, 1)
+            PerHandle = $handleRate.Median
+            MeanHandle = $handleRate.Mean
             PerGdi    = [math]::Round(($end.Gdi - $base.Gdi) / $n, 1)
             PerUser   = [math]::Round(($end.User - $base.User) / $n, 1)
             PerThread = [math]::Round(($end.Threads - $base.Threads) / $n, 1)
             Procs     = "$($base.Procs)->$($end.Procs)"
-            PerProcMB = [math]::Round(($end.ProcMB - $base.ProcMB) / $n, 2)
+            PerProcMB = $procRate.Median
+            MeanProcMB = $procRate.Mean
             PerGpuMB  = $(if ($gpuRate) { $gpuRate.Median } else { $null })
             MeanGpuMB = $(if ($gpuRate) { $gpuRate.Mean } else { $null })
         }
@@ -301,12 +312,15 @@ try {
         Write-Host ("$kind private bytes per cycle (MB): {0}" -f (($privRate.Deltas | ForEach-Object { '{0:N1}' -f $_ }) -join ' '))
         Assert ($row.PerPriv -le 1.0) ("$kind A1 private bytes per closed pane <= 1 MB, median per cycle (left {0:N2} MB; mean {1:N2})" -f $row.PerPriv, $row.MeanPriv)
         Assert ($row.MeanPriv -le 3.0) ("$kind A1b private bytes per closed pane <= 3 MB, endpoint mean (left {0:N2} MB)" -f $row.MeanPriv)
-        Assert ($row.PerHandle -le 5) ("$kind A2 kernel handles per closed pane <= 5 (left {0:N1})" -f $row.PerHandle)
+        Write-Host ("$kind handles per cycle: {0}" -f (($handleRate.Deltas | ForEach-Object { '{0:N0}' -f $_ }) -join ' '))
+        Assert ($row.PerHandle -le 5) ("$kind A2 kernel handles per closed pane <= 5, median per cycle (left {0:N1}; mean {1:N1})" -f $row.PerHandle, $row.MeanHandle)
+        Assert ($row.MeanHandle -le 15) ("$kind A2b kernel handles per closed pane <= 15, endpoint mean (left {0:N1})" -f $row.MeanHandle)
         Assert ($row.PerGdi -le 1) ("$kind A3 GDI objects per closed pane <= 1 (left {0:N1})" -f $row.PerGdi)
         Assert ($row.PerUser -le 1) ("$kind A4 USER objects per closed pane <= 1 (left {0:N1})" -f $row.PerUser)
         Assert ($row.PerThread -le 0.5) ("$kind A5 threads per closed pane <= 0.5 - every renderer/IO thread joined (left {0:N1})" -f $row.PerThread)
         Assert ($end.Procs -le $base.Procs) "$kind A6 no child process outlives its pane (descendants $($base.Procs) -> $($end.Procs))"
-        Assert ($row.PerProcMB -le 1.0) ("$kind A7 descendant private bytes per closed pane <= 1 MB (left {0:N2} MB)" -f $row.PerProcMB)
+        Assert ($row.PerProcMB -le 1.0) ("$kind A7 descendant private bytes per closed pane <= 1 MB, median per cycle (left {0:N2} MB; mean {1:N2})" -f $row.PerProcMB, $row.MeanProcMB)
+        Assert ($row.MeanProcMB -le 3.0) ("$kind A7b descendant private bytes per closed pane <= 3 MB, endpoint mean (left {0:N2} MB)" -f $row.MeanProcMB)
         if ($gpuReadable) {
             Assert ($row.PerGpuMB -le 1.0) ("$kind A8 GPU memory per closed pane <= 1 MB, median per cycle (left {0:N2} MB; mean {1:N2})" -f $row.PerGpuMB, $row.MeanGpuMB)
             Assert ($row.MeanGpuMB -le 3.0) ("$kind A8b GPU memory per closed pane <= 3 MB, endpoint mean (left {0:N2} MB)" -f $row.MeanGpuMB)

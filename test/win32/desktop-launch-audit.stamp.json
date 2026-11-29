@@ -1,8 +1,8 @@
 {
     "guard":  "desktop-launch",
     "script":  "test/win32/desktop-launch-audit.ps1",
-    "generated":  "2026-11-28T21:11:31-08:00",
-    "commit":  "2ccad70a4a",
+    "generated":  "2026-11-28T21:58:45-08:00",
+    "commit":  "20b029603b",
     "uncommitted":  [
 
                     ],

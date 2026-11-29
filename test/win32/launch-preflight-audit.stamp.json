@@ -1,8 +1,8 @@
 {
     "guard":  "launch-preflight",
     "script":  "test/win32/launch-preflight-audit.ps1",
-    "generated":  "2026-11-28T21:12:57-08:00",
-    "commit":  "2ccad70a4a",
+    "generated":  "2026-11-28T22:00:09-08:00",
+    "commit":  "20b029603b",
     "uncommitted":  [
 
                     ],

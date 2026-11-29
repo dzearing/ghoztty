@@ -1,8 +1,8 @@
 {
     "guard":  "stderr-launch-capture",
     "script":  "test/win32/stderr-launch-capture.ps1",
-    "generated":  "2026-11-28T21:14:05-08:00",
-    "commit":  "2ccad70a4a",
+    "generated":  "2026-11-28T22:01:20-08:00",
+    "commit":  "20b029603b",
     "uncommitted":  [
 
                     ],

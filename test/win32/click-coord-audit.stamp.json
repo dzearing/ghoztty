@@ -1,8 +1,8 @@
 {
     "guard":  "click-coord",
     "script":  "test/win32/click-coord-audit.ps1",
-    "generated":  "2026-11-28T21:14:23-08:00",
-    "commit":  "2ccad70a4a",
+    "generated":  "2026-11-28T22:01:36-08:00",
+    "commit":  "20b029603b",
     "uncommitted":  [
 
                     ],

@@ -1,8 +1,8 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-11-28T21:15:17-08:00",
-    "commit":  "2ccad70a4a",
+    "generated":  "2026-11-28T22:02:31-08:00",
+    "commit":  "20b029603b",
     "uncommitted":  [
 
                     ],
