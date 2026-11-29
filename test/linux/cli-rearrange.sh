@@ -203,8 +203,7 @@ hl_check "C2 b, which that layout left out, closed with its shell" $? "pid_b=$pi
 grep -q "panic\|reached unreachable" "$APP_LOG"
 [ $? != 0 ]
 hl_check "P1 the app logged no panic" $? "$(grep -m3 'panic\|unreachable' "$APP_LOG")"
-grep -q "GLib-GObject-CRITICAL\|Gtk-CRITICAL" "$APP_LOG"
-[ $? != 0 ]
-hl_check "P2 the app logged no GTK/GObject critical" $? "$(grep -m3 'CRITICAL' "$APP_LOG")"
+hl_glib_clean -c "$APP_LOG"
+hl_check "P2 the app logged no GTK/GObject critical" $? "$(hl_glib_problems -c "$APP_LOG" | head -3)"
 
 hl_finish "$L"

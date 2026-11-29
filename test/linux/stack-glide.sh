@@ -250,8 +250,8 @@ else
 fi
 settle
 
-! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small|Gtk-CRITICAL|gtk_widget_queue|during size allocation" "$APP_LOG" > /dev/null
+! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small|gtk_widget_queue|during size allocation" "$APP_LOG" > /dev/null && hl_glib_clean -c "$APP_LOG"
 hl_check "G16 the app logged no GTK allocation warnings or criticals" $? \
-    "$(grep -m3 -E 'gtk_widget_measure|too small|Gtk-CRITICAL|gtk_widget_queue|during size allocation' "$APP_LOG")"
+    "$( { grep -m3 -E 'gtk_widget_measure|too small|gtk_widget_queue|during size allocation' "$APP_LOG"; hl_glib_problems -c "$APP_LOG"; } | head -3)"
 
 hl_finish "$L"

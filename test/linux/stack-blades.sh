@@ -180,7 +180,7 @@ r=$(st)
 [ "$(sq "$r" 'not P["'"$target"'"]["minimized"] and all(p["shadow"] == p["strip"] and p["face"] == p["strip"] for p in mini)')" = True ]
 hl_check "B11 after the glide the clicked strip is on show and every strip is a blade again" $? "$r"
 
-! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small|Gtk-CRITICAL" "$APP_LOG" > /dev/null
-hl_check "B12 the app logged no GTK allocation warnings or criticals" $? "$(grep -m3 -E 'gtk_widget_measure|too small|Gtk-CRITICAL' "$APP_LOG")"
+! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small" "$APP_LOG" > /dev/null && hl_glib_clean -c "$APP_LOG"
+hl_check "B12 the app logged no GTK allocation warnings or criticals" $? "$( { grep -m3 -E 'gtk_widget_measure|too small' "$APP_LOG"; hl_glib_problems -c "$APP_LOG"; } | head -3)"
 
 hl_finish "$L"

@@ -412,7 +412,7 @@ hl_check "X12 the app logged both kinds of cross-window arrival" $?
 
 # Moving a live pane's widgets from one tab's tree into another's is where
 # GTK complains (a widget with two parents, a destroyed child): none of it.
-[ -s "$APP_LOG" ] && grep -q 'tab bar drop pane=' "$APP_LOG" && ! grep -E -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" > /dev/null
-hl_check "D32 the app logged no GTK critical or warning through the moves" $? "$(grep -E -m5 -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" | tr '\n' ' ')"
+grep -q 'tab bar drop pane=' "$APP_LOG" && hl_glib_clean "$APP_LOG"
+hl_check "D32 the app logged no GTK critical or warning through the moves" $? "$(hl_glib_problems "$APP_LOG" | head -5 | tr '\n' ' ')"
 
 hl_finish "$L"

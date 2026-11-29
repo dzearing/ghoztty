@@ -54,6 +54,36 @@ hl_finish() {
     echo "$1: ${HL_FAILS} FAILURE(S)"; exit 1
 }
 
+# ---- GLib/GTK log problems (T3803) ---------------------------------------------
+# The GTK app installs its own GLib log writer (glibLogWriterFunction in
+# src/apprt/gtk/class/application.zig), so once it is up a critical reaches the
+# log as `error(glib): CRITICAL: Adwaita: ...` and a warning as
+# `warning(glib): WARNING: Gtk: ...` - never as GLib's own `Gtk-CRITICAL **`.
+# Nine harnesses grepped for that GLib form only and passed over real
+# criticals (T3665). Both forms are matched here, from any domain; the raw form
+# still covers anything logged before the writer is installed.
+#
+# hl_glib_problems [-c] <log>...: print every ERROR/CRITICAL/WARNING line
+# (-c: ERROR/CRITICAL only); exit 0 when there is at least one.
+# hl_glib_clean [-c] <log>...: the check predicate - exit 0 only when every log
+# exists, is non-empty, and holds none of them. A missing or empty log is NOT
+# clean: a check that never read the app's output must not pass.
+hl_glib_re_() {
+    local lv='ERROR|CRITICAL|WARNING'
+    [ "${1:-}" = -c ] && lv='ERROR|CRITICAL'
+    printf '%s' "\\(glib\\): ($lv): |-($lv) \\*\\*"
+}
+hl_glib_problems() {
+    local re; re=$(hl_glib_re_ "${1:-}"); [ "${1:-}" = -c ] && shift
+    grep -h -E -- "$re" "$@" 2>/dev/null
+}
+hl_glib_clean() {
+    local c="" f; [ "${1:-}" = -c ] && { c=-c; shift; }
+    [ $# -gt 0 ] || return 1
+    for f in "$@"; do [ -s "$f" ] || return 1; done
+    ! hl_glib_problems $c "$@" > /dev/null
+}
+
 # ---- compositor ---------------------------------------------------------------
 HL_PIDS=""
 HL_WESTON_PID=""      # the private compositor's pid - Weston, or sway under hl_start_seat

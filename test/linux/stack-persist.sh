@@ -192,7 +192,7 @@ hl_check "P20 a second on, qa is still a strip and qc still has the caret" $? "$
 grep -q "closed pane's focus goes to the pane on show" "$APP2_LOG"
 hl_check "P21 the close sent its focus to the pane on show, not the strip (the app says so)" $? "$(grep -m1 'focus goes' "$APP2_LOG")"
 
-! grep -E "Gtk-CRITICAL|Allocation (width|height) too small" "$APP_LOG" "$APP2_LOG" > /dev/null
-hl_check "P15 neither run logged a GTK critical or allocation warning" $? "$(grep -h -m3 -E 'Gtk-CRITICAL|too small' "$APP_LOG" "$APP2_LOG")"
+! grep -E "Allocation (width|height) too small" "$APP_LOG" "$APP2_LOG" > /dev/null && hl_glib_clean -c "$APP_LOG" "$APP2_LOG"
+hl_check "P15 neither run logged a GTK critical or allocation warning" $? "$( { grep -h -m3 -E 'too small' "$APP_LOG" "$APP2_LOG"; hl_glib_problems -c "$APP_LOG" "$APP2_LOG"; } | head -3)"
 
 hl_finish "$L"

@@ -133,7 +133,7 @@ rp=$(pd --target="$p" --ghost-png="$png")
 hl_check "G14 --ghost-png writes the card as a PNG" $? "$rp"
 rm -f "$png"
 
-[ -s "$APP_LOG" ] && ! grep -E -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" > /dev/null
-hl_check "G15 the app logged no GTK critical or warning" $? "$(grep -E -m5 -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" | tr '\n' ' ')"
+hl_glib_clean "$APP_LOG"
+hl_check "G15 the app logged no GTK critical or warning" $? "$(hl_glib_problems "$APP_LOG" | head -5 | tr '\n' ' ')"
 
 hl_finish "$L"

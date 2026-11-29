@@ -389,7 +389,7 @@ done
 titles=$(cli +list --json 2>/dev/null | grep -o '"title":"[^"]*"' | tr '\n' ' ')
 seen=$(cli +read --name="$rm_" --lines=4 2>&1 | tr '\n' '|' | head -c 200)
 hl_check "S34 an OSC 2 retitle renames the strip while the pane stays minimized" $ok "pane=$rm_ titles=[$titles] read=[$seen] $(cs)"
-! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small|Gtk-CRITICAL" "$APP_LOG" > /dev/null
-hl_check "S25 the app logged no GTK allocation warnings or criticals" $? "$(grep -m3 -E 'gtk_widget_measure|too small|Gtk-CRITICAL' "$APP_LOG")"
+! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small" "$APP_LOG" > /dev/null && hl_glib_clean -c "$APP_LOG"
+hl_check "S25 the app logged no GTK allocation warnings or criticals" $? "$( { grep -m3 -E 'gtk_widget_measure|too small' "$APP_LOG"; hl_glib_problems -c "$APP_LOG"; } | head -3)"
 
 hl_finish "$L"

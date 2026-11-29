@@ -227,7 +227,7 @@ else
     hl_check "B20 a stacked run shows the grip where it meets its strips" 1 "$r"
 fi
 
-! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small|Gtk-CRITICAL" "$APP_LOG" > /dev/null
-hl_check "B21 the app logged no GTK allocation warnings or criticals" $? "$(grep -m3 -E 'gtk_widget_measure|too small|Gtk-CRITICAL' "$APP_LOG")"
+! grep -E "without calling gtk_widget_measure|Allocation (width|height) too small" "$APP_LOG" > /dev/null && hl_glib_clean -c "$APP_LOG"
+hl_check "B21 the app logged no GTK allocation warnings or criticals" $? "$( { grep -m3 -E 'gtk_widget_measure|too small' "$APP_LOG"; hl_glib_problems -c "$APP_LOG"; } | head -3)"
 
 hl_finish "$L"

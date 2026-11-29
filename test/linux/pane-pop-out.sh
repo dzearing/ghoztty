@@ -184,7 +184,7 @@ r=$(pd --target="$a")
 [ "$(field "$(list_py where "$a")" 2)" = 1 ] && [ "$(hdr "$r" "$a" pop_out)" = False ] && [ "$wb" != "$wa" ]
 hl_check "P12 pw keeps a in one tab, and a's pop-out is disabled again" $? "$r where_a=$(list_py where "$a")"
 
-[ -s "$APP_LOG" ] && ! grep -E -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" > /dev/null
-hl_check "P13 the app logged no GTK critical or warning" $? "$(grep -E -m5 -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" | tr '\n' ' ')"
+hl_glib_clean "$APP_LOG"
+hl_check "P13 the app logged no GTK critical or warning" $? "$(hl_glib_problems "$APP_LOG" | head -5 | tr '\n' ' ')"
 
 hl_finish "$L"

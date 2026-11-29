@@ -228,7 +228,7 @@ hl_check "M23 every move, undo and redo kept the same panes: same shells, still 
 grep -q 'pane move recorded for undo' "$APP_LOG" && grep -q 'pane move emptied a window: kept for undo' "$APP_LOG" \
     && grep -q 'pane move emptied the tab at' "$APP_LOG"
 hl_check "M24 the app logged the recorded moves, the emptied tab and the emptied window" $?
-[ -s "$APP_LOG" ] && ! grep -E -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" > /dev/null
-hl_check "M25 the app logged no GTK critical or warning through the moves and undos" $? "$(grep -E -m5 -- '-(CRITICAL|WARNING) \*\*' "$APP_LOG" | tr '\n' ' ')"
+hl_glib_clean "$APP_LOG"
+hl_check "M25 the app logged no GTK critical or warning through the moves and undos" $? "$(hl_glib_problems "$APP_LOG" | head -5 | tr '\n' ' ')"
 
 hl_finish "$L"

@@ -48,6 +48,26 @@ printf 'MZ\x90\x00not-an-elf' > "$fake/zig-out/bin/ghoztty"; chmod +x "$fake/zig
 hl_check "H4 hl_ghoztty refuses a binary that is not a Linux ELF" $?
 rm -rf "$fake"
 
+# ---- H26-H30 (T3803): the shared GLib-problem matcher scores planted lines red --
+gl=$(mktemp -d /tmp/hl-glib.XXXXXX)
+printf 'info(gtk): window shown\ninfo(glib): MESSAGE: Gtk: fine\n' > "$gl/clean.log"
+{ cat "$gl/clean.log"; echo 'error(glib): CRITICAL: Adwaita: adw_tab_view_get_page: assertion failed'; } > "$gl/app-crit.log"
+{ cat "$gl/clean.log"; echo '(ghoztty:42): GLib-GObject-CRITICAL **: 12:00:00.000: g_object_unref: assertion failed'; } > "$gl/raw-crit.log"
+{ cat "$gl/clean.log"; echo 'warning(glib): WARNING: Gtk: Allocation width too small'; } > "$gl/app-warn.log"
+: > "$gl/empty.log"
+hl_glib_clean "$gl/clean.log"
+hl_check "H26 a log with no GLib problem is clean (control)" $?
+! hl_glib_clean "$gl/app-crit.log" && ! hl_glib_clean -c "$gl/app-crit.log" \
+  && [ "$(hl_glib_problems "$gl/app-crit.log")" = 'error(glib): CRITICAL: Adwaita: adw_tab_view_get_page: assertion failed' ]
+hl_check "H27 the app's own 'error(glib): CRITICAL:' line scores red and is the line reported" $?
+! hl_glib_clean -c "$gl/raw-crit.log"
+hl_check "H28 GLib's raw 'Domain-CRITICAL **' form still scores red" $?
+! hl_glib_clean "$gl/app-warn.log" && hl_glib_clean -c "$gl/app-warn.log"
+hl_check "H29 a warning is red by default and ignored under -c (criticals only)" $?
+! hl_glib_clean "$gl/empty.log" && ! hl_glib_clean "$gl/missing.log" && ! hl_glib_clean "$gl/clean.log" "$gl/missing.log" && ! hl_glib_clean
+hl_check "H30 an empty, missing or absent log is never clean" $?
+rm -rf "$gl"
+
 # ---- build ---------------------------------------------------------------------
 log=/tmp/headless-harness-build.log
 zig build -Dapp-runtime=gtk -Doptimize=Debug -fno-sys=gtk4-layer-shell > "$log" 2>&1
