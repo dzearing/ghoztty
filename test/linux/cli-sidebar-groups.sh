@@ -17,7 +17,11 @@
 #     field, and Return names every lone window as that group;
 #   - a title the sidebar pinned is the user's (T3702): a script's +rename
 #     of that window is refused naming it - whether the pin is the window's
-#     own or its tab's - while a script's own title is still renamed.
+#     own or its tab's - while a script's own title is still renamed;
+#   - Change Window Title (T3837, the main menu item, through the debug
+#     `title-dialog` seam) edits the WINDOW pin: it holds the pin up, OK pins
+#     what was typed as the user's, an emptied field clears it so +rename
+#     works again, and Cancel changes nothing.
 #
 # Run it ONLY through the wrapper, from this box:
 #

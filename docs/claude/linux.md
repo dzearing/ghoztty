@@ -692,7 +692,7 @@ private runtime dir, so a test app can never meet the user's.
   what `--menu-pick` acts on. On the seat compositor it stays open (S9-S10
   of `cli-seat.sh`, T3713). Acceptance: `wsl-run.ps1 -CommandFile
   test\linux\cli-sidebar-groups.sh`, ends `CLI SIDEBAR GROUPS: ALL PASS`
-  (32 checks); `NEGATIVE=1` never presses Return and must fail G9/G9b. Not
+  (48 checks); `NEGATIVE=1` never presses Return and must fail G9/G9b. Not
   yet: the list keeping its place across a regroup (needs T3697's window
   order).
   **A title the sidebar pinned is the user's (T3702; win32 T2404, Mac
@@ -706,8 +706,20 @@ private runtime dir, so a test app can never meet the user's.
   `IPC rename kept the user's title=`). A script's own window pin may still
   be replaced. `+list --json` reports `title_set_by_user` (window pin only),
   and `session-layout.json` keeps the bit. G17-G20 of the script above.
-  Gap: Change Window Title edits the tab, so the user cannot clear a
-  window-wide pin yet (T3837).
+  **Change Window Title (T3837; Mac `promptWindowTitle`)**: the main menu's
+  `Change Window Title…` (`win.prompt-window-title`) and the
+  `prompt_window_title` keybind open `Window.promptWindowTitle`, a
+  `TitleDialog` with the `.window` target holding the window-wide pin (empty
+  when there is none). OK pins what was typed over every tab's title as the
+  user's (`PaneSidebar.renameWindowKeepingPlace`: the list keeps its order,
+  `window_order.renamingWindow`), and an emptied field clears it, after
+  which a script's `+rename` goes through again; Cancel changes nothing. It
+  used to open the TAB's prompt, which a window pin hides. The debug seam
+  `title-dialog --target=<w> [--text=<title>] [--answer=ok|cancel]` reads the
+  prompt up over a window (`open`, `target`, `heading`, `text`) and types and
+  answers it; open it in an earlier request (`main-menu --activate`). Logs
+  `window title prompt opened pinned=` and `window title set by user
+  title=`. G21-G29b of the script above (48 checks in all).
   **This window's header and the rail's + (T3695)**: a window always holds
   its panes - the expanded per-window list starts with the window's own
   header row (`window:<key>`: chevron, name, pane count, + and x on hover)
