@@ -43,7 +43,7 @@ bg_brush: ?w32.HBRUSH = null,
 /// visual of the pane, a popup copy would cover it, so the copy is a visual
 /// too - at the BACK of the pane's overlays, over only the swap chain, so the
 /// card, a dim wash and every other overlay stay above it.
-layer: comp_overlay.Layer = .{},
+layer: comp_overlay.Layer = .{ .rank = .banner_freeze },
 /// The layer's pixels (`banner_glide.buildVisualPixels`), reused.
 vis_px: []u32 = &.{},
 /// Background rows above and below the frame in `vis_px`.
@@ -183,7 +183,7 @@ fn placeVisual(self: *BannerFreeze, s: *comp_overlay.Slot, w: u32, h: u32, img_t
     _ = self.layer.setNearest();
     if (!self.layer.setPixels(self.vis_px, w, rows)) return false;
     self.layer.setVisible(false);
-    self.layer.attach(.back);
+    self.layer.attach(self.layer.rank);
     if (!self.layer.attached) return false;
     self.on_visual = true;
     return true;

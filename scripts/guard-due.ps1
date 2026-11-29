@@ -4538,6 +4538,8 @@ $GuardTable = @(
         Covers = @(
             'src\renderer\gl_comp_present.zig',
             'src\renderer\OpenGL.zig',
+            # The overlay stacking ranks (T2771): section V.
+            'src\renderer\comp_zstack.zig',
             'test\win32\comp-present.ps1'
         )
     },

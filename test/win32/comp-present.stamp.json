@@ -1,17 +1,19 @@
 {
     "guard":  "comp-present",
     "script":  "test/win32/comp-present.ps1",
-    "generated":  "2026-11-28T03:01:00-08:00",
-    "commit":  "6ee54f3636",
+    "generated":  "2026-11-28T23:35:36-08:00",
+    "commit":  "e6d4aa38f3",
     "uncommitted":  [
-
+                        "src/renderer/comp_zstack.zig",
+                        "test/win32/comp-present.ps1"
                     ],
     "files":  {
+                  "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/gl_comp_present.zig":  "2682728e659969af8e077c7c938152d93f340d5d814bb3bfba127dabee56126b",
                   "src/renderer/OpenGL.zig":  "a4ec27197e65720be0b08bd641e516273d28797314489c623302a4709f3e27ed",
-                  "test/win32/comp-present.ps1":  "99d6ce2cfb89c5a257412496b136883504f3642fa6d116a1a5911307bdb91856"
+                  "test/win32/comp-present.ps1":  "93e8cc167d4dc79e1e309365a21d3edbafdbe43c6d4dfa904186ae956763c204"
               },
     "code":  {
-                 "test/win32/comp-present.ps1":  "code1:b7c7fbc8ec5b59e2f848fb8d0fed7711e18f1bb9f0f8fc46fb252b1178d3591e"
+                 "test/win32/comp-present.ps1":  "code1:79eff9b7f0401af7c50d24419897a09761c2319ed2c4b1b56cd0d860baabaabd"
              }
 }

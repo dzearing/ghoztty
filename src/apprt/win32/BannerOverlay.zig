@@ -482,7 +482,7 @@ pub const BannerOverlay = struct {
     /// banner's layer on it. `on_visual`: the banner is drawn by the layer
     /// and the popup is hidden.
     slot: ?*comp_overlay.Slot = null,
-    layer: comp_overlay.Layer = .{},
+    layer: comp_overlay.Layer = .{ .rank = .banner },
     on_visual: bool = false,
     /// The layer's pixels are out of date; the next placement re-renders.
     visual_dirty: bool = true,

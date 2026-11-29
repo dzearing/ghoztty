@@ -1,15 +1,14 @@
 {
     "guard":  "split-dim",
     "script":  "test/win32/split-dim.ps1",
-    "generated":  "2026-11-26T23:50:59-08:00",
-    "commit":  "bfc3efeb8f",
+    "generated":  "2026-11-28T23:33:41-08:00",
+    "commit":  "e6d4aa38f3",
     "uncommitted":  [
-                        "src/apprt/win32/dim_math.zig",
                         "src/apprt/win32/DimOverlay.zig"
                     ],
     "files":  {
                   "src/apprt/win32/dim_math.zig":  "4ab06f247c6e587296b82e31def8158e439003ec21b2b68aea24369e533c2260",
-                  "src/apprt/win32/DimOverlay.zig":  "0dc925f122aaef9b56c79067b6165dc704539b0642518233fd1c90b90b0c6962",
+                  "src/apprt/win32/DimOverlay.zig":  "d09262ffbed958293889ebda9ba6e41e1c4c9b9d72f6709534dff8112edd2c5f",
                   "test/win32/split-dim.ps1":  "f7fddb7e47fe4b82b735103e1f4abcea05e9ec40be893c9bb35590098f611a30"
               },
     "code":  {

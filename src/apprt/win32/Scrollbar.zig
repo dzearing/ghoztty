@@ -276,7 +276,7 @@ pub const Scrollbar = struct {
 
     /// The pane renderer's composition tree (T2492).
     slot: ?*comp_overlay.Slot,
-    layer: comp_overlay.Layer = .{},
+    layer: comp_overlay.Layer = .{ .rank = .scrollbar },
     /// The strip is the pane's child visual rather than the popup.
     on_visual: bool = false,
     /// The strip's place in the pane's client area on the visual path.

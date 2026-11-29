@@ -26,6 +26,8 @@ const std = @import("std");
 const builtin = @import("builtin");
 
 const log = std.log.scoped(.comp_overlay);
+const comp_zstack = @import("comp_zstack.zig");
+pub const Rank = comp_zstack.Rank;
 
 const GUID = std.os.windows.GUID;
 /// A Win32 HRESULT is a 32-bit LONG. `std.os.windows.HRESULT` is `c_long`,
@@ -68,6 +70,9 @@ pub const Slot = struct {
     /// Moves on every publish and retract. A layer built on generation g is
     /// stale as soon as this reads anything else.
     generation: u64 = 0,
+    /// Window thread only (T2771): which overlay layers hang off the
+    /// published root, in their sibling order, so each attaches at its rank.
+    z: comp_zstack.ZStack = .{},
 
     /// Renderer thread: hand over a presenter's tree. Takes its own refs.
     pub fn publish(self: *Slot, s: Shared, ops: RefOps) void {
@@ -486,6 +491,14 @@ pub const Layer = struct {
     parent_visual: ?Obj = null,
     /// The rectangle clip `animateClipBottom` made (T2798).
     clip: ?Obj = null,
+    /// Where `setVisible(true)` puts this layer among the root's children
+    /// (T2771); the owner sets it once, in its field default.
+    rank: Rank = .back,
+    /// The slot's sibling record, while this layer is attached to the root
+    /// through it (`attach`); null otherwise.
+    zstack: ?*comp_zstack.ZStack = null,
+    /// The slot whose tree this layer is built on (`sync`).
+    slot_ref: ?*Slot = null,
 
     /// Bring the layer onto the slot's current tree. False: nothing is
     /// published (the pane presents with SwapBuffers), so the caller uses its
@@ -497,6 +510,7 @@ pub const Layer = struct {
         if (b.generation == self.generation) return self.dev != null;
         self.drop();
         self.generation = b.generation;
+        self.slot_ref = s;
         const shared = b.shared orelse return false;
         self.dev = shared;
         self.build() catch {
@@ -840,29 +854,40 @@ pub const Layer = struct {
         _ = slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, e, slot_effect_set_opacity_float)(e, f);
     }
 
-    /// Where `attach` puts a layer among the root's other children.
-    pub const Place = enum { front, back };
-
-    /// On or off the pane: added to / removed from the root's children.
-    /// Added at the BACK of its siblings: with no reference visual,
-    /// `AddVisual`'s insertAbove = TRUE means "above no sibling", which the
-    /// docs spell out renders it below all of them. (This comment used to say
-    /// "on top"; T2617 read the docs. Which overlay should win where two
-    /// overlap is T2771.)
+    /// On or off the pane: added to / removed from the root's children, at
+    /// this layer's own `rank` (T2771).
     pub fn setVisible(self: *Layer, on: bool) void {
-        if (on) self.attach(.back) else self.detach();
+        if (on) self.attach(self.rank) else self.detach();
     }
 
-    /// On the pane at an explicit end of the sibling order (T2617): `.back`
-    /// is under every other overlay and over only the swap chain the root
-    /// itself carries. A no-op when already attached.
-    pub fn attach(self: *Layer, place: Place) void {
+    /// On the pane at `rank` among the root's other overlay children
+    /// (T2771): directly above the topmost attached sibling ranked no higher,
+    /// or at the back - under every other overlay and over only the swap
+    /// chain the root itself carries - when there is none. So the stack is
+    /// the Mac pane's order (`comp_zstack.Rank`) whatever order the overlays
+    /// showed up in; before this, `.back` / `.front` were the only places and
+    /// the last overlay attached won. A no-op when already attached.
+    pub fn attach(self: *Layer, rank: Rank) void {
         const d = self.dev orelse return;
         const vis = self.visual orelse return;
         if (self.attached) return;
-        if (!ok(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, d.root, slot_visual_add_visual)(d.root, vis, addVisualInsertAbove(place), null))) return;
+        const zs: ?*comp_zstack.ZStack = if (self.slot_ref) |s| &s.z else null;
+        const placed: ?comp_zstack.Placement = if (zs) |z| z.insert(self.generation, vis, rank) else null;
+        // A full record (never, at today's handful of overlays) falls back to
+        // the nearer end rather than refusing to show the overlay.
+        const above: i32 = if (placed) |p| p.insertAbove() else addVisualInsertAbove(if (@intFromEnum(rank) >= @intFromEnum(Rank.dim)) .front else .back);
+        const reference: ?Obj = if (placed) |p| p.reference else null;
+        if (!ok(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, d.root, slot_visual_add_visual)(d.root, vis, above, reference))) {
+            if (placed != null) zs.?.remove(vis);
+            return;
+        }
+        self.zstack = if (placed != null) zs else null;
         self.attached = true;
         self.commit();
+        if (self.zstack) |z| {
+            var buf: [160]u8 = undefined;
+            log.info("overlay attached rank={s} stack={s}", .{ @tagName(rank), z.describe(&buf) });
+        }
     }
 
     /// On another layer's visual, in front of that layer's own pixels and of
@@ -894,9 +919,18 @@ pub const Layer = struct {
         const h = self.holder() orelse return;
         _ = slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, h, slot_visual_remove_visual)(h, vis);
         self.attached = false;
+        self.untrack(vis);
         if (self.parent_visual) |pv| comRelease(pv);
         self.parent_visual = null;
         self.commit();
+    }
+
+    /// Off the slot's sibling record (T2771). A record a newer tree has
+    /// already reset is left alone: this visual is not in it.
+    fn untrack(self: *Layer, vis: Obj) void {
+        const z = self.zstack orelse return;
+        self.zstack = null;
+        if (z.generation == self.generation) z.remove(vis);
     }
 
     fn commit(self: *Layer) void {
@@ -908,6 +942,7 @@ pub const Layer = struct {
     pub fn drop(self: *Layer) void {
         if (self.attached) if (self.visual) |vis| if (self.holder()) |h| {
             _ = slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, h, slot_visual_remove_visual)(h, vis);
+            self.untrack(vis);
         };
         if (self.parent_visual) |pv| comRelease(pv);
         if (self.clip) |o| comRelease(o);
@@ -925,7 +960,7 @@ pub const Layer = struct {
             // that one commit covers this layer's objects as well.
             releaseShared(d, RefOps.com);
         }
-        self.* = .{ .generation = self.generation, .opacity = self.opacity };
+        self.* = .{ .generation = self.generation, .opacity = self.opacity, .rank = self.rank };
     }
 
     pub fn deinit(self: *Layer) void {
@@ -1023,7 +1058,7 @@ pub const RootClip = struct {
 
 /// `AddVisual`'s insertAbove for a placement with no reference visual. The
 /// flag reads backwards there: TRUE is "above no sibling", i.e. at the back.
-pub fn addVisualInsertAbove(place: Layer.Place) i32 {
+pub fn addVisualInsertAbove(place: enum { front, back }) i32 {
     return switch (place) {
         .back => 1,
         .front => 0,

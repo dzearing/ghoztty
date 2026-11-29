@@ -58,7 +58,7 @@ pub const DimOverlay = struct {
     /// The pane renderer's composition tree (T2491), or null for a pane that
     /// never has one (a viewer); the wash's layer on it.
     slot: ?*comp_overlay.Slot,
-    layer: comp_overlay.Layer = .{},
+    layer: comp_overlay.Layer = .{ .rank = .dim },
     /// The wash is the pane's child visual rather than the popup.
     on_visual: bool = false,
     /// The fill colour the layer's pixel was last uploaded in.
@@ -431,11 +431,12 @@ pub const DimOverlay = struct {
         // A rebuilt tree (the renderer remade its chain) is a fresh layer
         // under a wash that is still up: attach it again.
         if (!self.shown or !self.layer.attached) {
-            // In FRONT of the pane's other visuals (T2335): Mac's dim is the
-            // pane's last layer, over its bell frame and hover tint, and
-            // `setVisible` would put it at the back - under a bell that
-            // rang before the pane lost focus.
-            if (T2335_NEUTERED) self.layer.setVisible(true) else self.layer.attach(.front);
+            // At the dim's rank (T2335, T2771): Mac's dim is the last layer
+            // of the pane's own ZStack, over its banner card and bell frame -
+            // so not under a bell that rang before the pane lost focus. The
+            // sidebar hover tint is the one thing above it: Mac overlays
+            // that on the whole pane view, outside the surface's ZStack.
+            if (T2335_NEUTERED) self.layer.attach(.back) else self.layer.attach(self.layer.rank);
             self.shown = true;
             changed = true;
             log.info("dim overlay shown as visual alpha={d} pane={d}", .{ alpha, @intFromPtr(self.owner) });

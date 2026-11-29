@@ -80,6 +80,10 @@
 #   R2. A pane whose context cannot move onto its window (the debug seam
 #      GHOZTTY_PANE_ADOPT_SIMULATE_FAIL=1) retries the composition path with
 #      a backoff and builds a fresh chain, instead of drawing nowhere.
+#   V. The overlays stack in the Mac pane's order (T2771): on a banner pane
+#      that is dimmed before its card goes up and then rings, the card and
+#      the bell attach after the dim yet land under it, the bell over the card - read from the `overlay attached` line,
+#      which names the pane root's overlay children bottom to top.
 #   P. Twenty panes at once all present through the composition path (T3746):
 #      a driver caps GL interop opens per D3D11 device (15 on NVIDIA), so the
 #      shared device is a pool and a refused pane takes the next one; on an
@@ -591,6 +595,44 @@ try {
         (Read-Text $f.Err) -split "`n" | Where-Object { $_ -match 'composition present|panic|error|banner path|banner shown' } | Select-Object -Last 12 | ForEach-Object { "      $_" }
     }
     Assert "F6 the dimmed panes still draw text" ((Test-DrawsText $f.Target) -and (Test-DrawsText 'compf2'))
+
+    # ========================================================================
+    "== V: the overlays stack in the Mac pane's order, not in the order they showed up (T2771)"
+    # ========================================================================
+    # The split pane stays unfocused, so its dim goes up first; THEN both
+    # panes get a banner, and THEN the dimmed pane's shell rings. The card and
+    # the bell each attach after the dim, and must still sit under it, the
+    # bell over the card. The `overlay attached` line names the root's
+    # children bottom to top at each attach. T2771_NEUTERED (comp_zstack.zig)
+    # attaches each at the top instead, the way `.front` did, and reddens V1
+    # and V3.
+    Set-Knobs '1' $null $null
+    $v = Start-Arm 'v' @('--macos-pane-glass=false', '--bell-features=border,title')
+    Assert "V0 the arm's window came up" ($v.Top -ne [IntPtr]::Zero -and $null -ne $v.Win)
+    & $Exe +split "--target=$($v.Target)" '--direction=right' '--name=compv2' '--shell=powershell' 2>$null | Out-Null
+    $vDim = Wait-Log $v.Err 'overlay attached rank=dim ' 15000
+    & $Exe +set-banner "--target=$($v.Target)" 'banner under the dim' 2>$null | Out-Null
+    & $Exe +set-banner '--target=compv2' 'banner under the dim' 2>$null | Out-Null
+    $vCard = Wait-Log $v.Err 'overlay attached rank=banner stack=\S*banner,\S*dim' 15000
+    Assert "V1 the dim went up, and a card attached after it went UNDER it (dim=$vDim card=$vCard)" ($vDim -and $vCard)
+    $vBell = $false
+    for ($i = 0; $i -lt 6 -and -not $vBell; $i++) {
+        # The dimmed pane's powershell evaluates [char]7 and echoes the BEL.
+        & $Exe +send-keys '--target=compv2' '[char]7' Enter 2>$null | Out-Null
+        $vBell = Wait-Log $v.Err 'overlay attached rank=bell stack=\S*dim' 2500
+    }
+    Assert "V2 the BEL put the bell border up after the dim (log)" $vBell
+    $bm = [regex]::Matches((Read-Text $v.Err), 'overlay attached rank=bell stack=(\S*dim\S*)') | Select-Object -Last 1
+    $stack = if ($bm) { $bm.Groups[1].Value } else { '' }
+    $order = @($stack -split ',')
+    $iCard = [array]::IndexOf($order, 'banner'); $iBell = [array]::IndexOf($order, 'bell'); $iDim = [array]::IndexOf($order, 'dim')
+    Assert "V3 the late bell sits over the card and under the dim (stack=$(if ($stack) { $stack } else { 'none' }))" `
+        ($iCard -ge 0 -and $iDim -ge 0 -and $iCard -lt $iBell -and $iBell -lt $iDim)
+    if (-not ($iCard -ge 0 -and $iDim -ge 0 -and $iCard -lt $iBell -and $iBell -lt $iDim)) {
+        "    overlay lines:"
+        (Read-Text $v.Err) -split "`n" | Where-Object { $_ -match 'overlay attached|bell border|dim overlay' } | Select-Object -Last 12 | ForEach-Object { "      $_" }
+    }
+    Assert "V4 the app is still running, nothing fell back" ((Test-Alive $v) -and (Count-Log $v.Err $failLine) -eq 0)
 
     # ========================================================================
     "== G: the scrollbar is a child visual of the pane, not a popup (T2492)"

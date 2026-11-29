@@ -50,7 +50,7 @@ pub const HoverTint = struct {
     /// The pane renderer's composition tree (T2762), or null for a pane that
     /// never has one (a viewer); the tint's layer on it.
     slot: ?*comp_overlay.Slot,
-    layer: comp_overlay.Layer = .{},
+    layer: comp_overlay.Layer = .{ .rank = .hover_tint },
     /// The px of the owner's window a banner band takes (`Surface.grid_band`,
     /// T2568); a band keeps the popup. Null: no band ever.
     grid_band: ?*const std.atomic.Value(u32) = null,

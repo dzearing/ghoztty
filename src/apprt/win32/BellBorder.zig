@@ -58,7 +58,7 @@ pub const BellBorder = struct {
     /// The pane renderer's composition tree (T2467) and the frame's layer on
     /// it; the layer is inactive while the pane presents with SwapBuffers.
     slot: *comp_overlay.Slot,
-    layer: comp_overlay.Layer = .{},
+    layer: comp_overlay.Layer = .{ .rank = .bell },
     /// Where the frame was last placed, in screen pixels.
     placed: w32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
     /// The stroke width the frame was last rendered at.
