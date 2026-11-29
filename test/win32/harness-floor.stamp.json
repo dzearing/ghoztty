@@ -1,8 +1,8 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-29T03:41:22-08:00",
-    "commit":  "7bcab2a70f",
+    "generated":  "2026-11-29T04:05:46-08:00",
+    "commit":  "29f350820d",
     "uncommitted":  [
 
                     ],
@@ -390,7 +390,7 @@
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",
                   "test/win32/log-sink-audit.ps1":  "b5c0b2b34d2942a72e2d9dc1a6c72a3b9cec311e605035b00117cf693de3695b",
                   "test/win32/loop-blocked-time.ps1":  "0b1f75048b329d12ed03aeaa9b74c7225fcf73660061bb673af84e2949673005",
-                  "test/win32/loop-lanes.ps1":  "c23d94558afc6d20fd889e3e33f64eb838ff6b6345712a03d6fb87cfa17a15d7",
+                  "test/win32/loop-lanes.ps1":  "b04f2e8b7b67068663345aedbfa6fac4c6bd3012d71be6400e9287f943e0bc24",
                   "test/win32/low-power-render.ps1":  "4ab3013818a91b62591d7a51bafb500f09d63232a7da81246aaaf00817b27b37",
                   "test/win32/machine-chooser.ps1":  "c69e331b19e83e300b5f0c22860220ea1d2de144d587db1ee4ae4e797ce6b79e",
                   "test/win32/machine-lock.ps1":  "9602e2bd3bc08b206a5cc8b6eff0c2f872de8f2c7a65b858d7a83d7e7aa2c444",
