@@ -1740,6 +1740,8 @@ pub fn beginEdit(self: *PaneSidebar, purpose: EditPurpose, key: u64) void {
     const id = switch (purpose) {
         .create_group => std.fmt.bufPrint(&e.row_buf, "window:{x}", .{key}) catch return,
         .ungrouped => std.fmt.bufPrint(&e.row_buf, "ungrouped", .{}) catch return,
+        // A rename opens on its row's name, through `beginEditOn` (T3828).
+        .window, .project, .pane => return log.warn("pane sidebar group field: {s} is a rename, not a group name", .{@tagName(purpose)}),
     };
     e.row_len = id.len;
     self.edit = e;

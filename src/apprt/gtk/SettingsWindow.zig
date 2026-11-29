@@ -715,6 +715,18 @@ fn addCurated(self: *SettingsWindow, group: *wk.GtkWidget, def: *const pages.Row
             c.other_row = other;
             self.connect(ed.entry, "activate", @ptrCast(&onCuratedListActivate));
         },
+        // `shell-working-directory` (T3910 made Windows' row a shell |
+        // folder table): GTK keeps the chips editor it had over the same
+        // `shell=folder` values until the table is ported (T3948).
+        .shell_folders => {
+            c.kind = .list;
+            c.row = wk.adw_action_row_new();
+            const ed = try self.buildListEditor(arena, "shell=folder", "settings-curated", index);
+            wk.adw_action_row_add_suffix(c.row, ed.box);
+            c.chips = ed.chips;
+            c.entry = ed.entry;
+            self.connect(ed.entry, "activate", @ptrCast(&onCuratedListActivate));
+        },
         // A repeatable key (Font features): Mac's `ListControl` - the file's
         // values as removable chips, then a field that adds one (T3632).
         .list => |l| if (entry_def.repeatable) {
@@ -1063,7 +1075,7 @@ pub fn expectedDisplay(self: *const SettingsWindow, buf: []u8, c: *const Curated
             controls.formatHex(buf[0..7], rgb)
         else if (cur.len > 0) cur else col.none_label,
         .folder => controls.folderLabel(buf, if (r.isSetInFile(c.key)) cur else "", homeDir()),
-        .text, .list => if (c.kind == .list) self.fileListShown(buf, c.key) else self.textShown(buf, c),
+        .text, .list, .shell_folders => if (c.kind == .list) self.fileListShown(buf, c.key) else self.textShown(buf, c),
         else => c.def.labelFor(cur),
     };
 }
