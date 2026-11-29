@@ -1,14 +1,14 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T20:59:13-08:00",
-    "commit":  "ec54471643",
+    "generated":  "2026-11-28T21:05:17-08:00",
+    "commit":  "54a8d9ce4c",
     "uncommitted":  [
 
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
-                  "scripts/lib/HarnessFloor.ps1":  "01bb2070f33c670359a93275a510f38d74feda84c55069fe5433d91aaec71cd5",
+                  "scripts/lib/HarnessFloor.ps1":  "07c9af223680204bccb50f6a9becb4c762d5364ecd6bd3e8e8f1cb723ecf3a67",
                   "scripts/vt-escape-scan.ps1":  "a23758e33821d194e040b24ac5e9811b705f53c5fc0313633aa1478f11567ced",
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
                   "test/win32/acceptance-parallel.ps1":  "1411d4b664aa6543f14e9e0cb66700c60fa7638b9ebf984c136ac6f92237b5b2",
@@ -98,6 +98,7 @@
                   "test/win32/chooser-warm-list.ps1":  "c615a0de86c2debc15e196b56f97cc2021594a6548058fa4f9a48e991fca28f2",
                   "test/win32/chrome-merged-row.ps1":  "25e50f11ec3e34541aea2730422d203a9df19fc7bb94f968b5949a71fa5f7d05",
                   "test/win32/chrome-paint-clip.ps1":  "0b8249811e6e438749b4bc1606e7cfca9e8a0952cf36991ef5e6405a276116c7",
+                  "test/win32/chrome-pref-vault.ps1":  "a233828d66fb38d7a0b96e9fd2d2d465d18b350779dd310d181aba884a40b894",
                   "test/win32/chrome-theme.ps1":  "47319fe25fafb4ede38f9eb9ad1a21be1ae06649279d9bb8da106131f88d6198",
                   "test/win32/claude-fullscreen-env.ps1":  "af09ed9e96b5d9eda02e54f9cdbcd59e08b0ed9d3bd20143b9813da59059c0ac",
                   "test/win32/claude-integration.ps1":  "862b53be422730722391d03e1b7fc939ceccaf072da3be75dccd98afcb1d23bd",
@@ -287,6 +288,7 @@
                   "test/win32/lib/ChooserControls.ps1":  "a89ca8550ef8143250eb27df76bfa9e11b5c1af46f086ea23e07defd5d8eaec0",
                   "test/win32/lib/ChooserCursor.ps1":  "899edb2b38d63abcb8af6734687abf41a0f9e5906e1cd3d9508cc2b1e7cb1023",
                   "test/win32/lib/ChromeGeometry.ps1":  "9c51a3a8301d6b007036e816ce7700a457a405262671ce523afc25f11ef1cf6d",
+                  "test/win32/lib/ChromePrefVault.ps1":  "b8ba16daa2c058cb6022ba319b9f452c29f1cea38106bb592dd0fcebe887ed21",
                   "test/win32/lib/CleanSlate.ps1":  "f7bfe9a4e3d0fb4f8e1c66b980a38230f18357cb0672a602b5cfd10de53b0aa4",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445",
                   "test/win32/lib/ClickCoordAudit.ps1":  "3f404a1cd9e3ff05c0daec8735a9d5c163d02b3a1beae8161ee2885d5026e36f",
@@ -362,7 +364,7 @@
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/lib/TestClient.ps1":  "2540c6af1c32c497f17c0e4fe04fc49480072ef7b54d464b12d0bd252897a3c5",
-                  "test/win32/lib/TestDesktop.ps1":  "aaf0de06f81814acd5cd4e90a8c66ec05c6ac9c0e32d544980fab14696894293",
+                  "test/win32/lib/TestDesktop.ps1":  "37e1374365cb8f178a3ebec631dcd202087833d90594b8978d7cfe78d9fc7f86",
                   "test/win32/lib/TestReachAudit.ps1":  "1cea2a2a4dd2d796a8ecc05877b2769421979d9d83b05111748b9044f3a0e452",
                   "test/win32/lib/TestScore.ps1":  "3fb664ca0d24b67641b761935f5956fecc2773a91915507f5d9b03d8934c10ba",
                   "test/win32/lib/TestWaitAudit.ps1":  "632b1d2adad0400247dd7d51c7f9ebad0e2c47ca9a7afe5cbdca2cd09318be3d",
