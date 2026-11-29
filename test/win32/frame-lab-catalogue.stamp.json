@@ -1,13 +1,13 @@
 {
     "guard":  "frame-lab-catalogue",
     "script":  "test/win32/frame-lab-catalogue.ps1",
-    "generated":  "2026-11-26T08:35:08-08:00",
-    "commit":  "f1718f9a9c",
+    "generated":  "2026-11-28T18:52:38-08:00",
+    "commit":  "5dfdf058b7",
     "uncommitted":  [
                         "src/apprt/win32/pane_sidebar_transition.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/pane_sidebar_transition.zig":  "e52d6bf91b8ee2f00ca75964b27e1fefc8d8596b23c4e21cf53dce9f5024231e",
+                  "src/apprt/win32/pane_sidebar_transition.zig":  "2eb070f0fc8ee80ce3fca6e97e0627c58309a2c0d53508a33ed4a5c42d9aaed2",
                   "test/win32/frame-lab-catalogue.ps1":  "120058a164916bc96adb7194be43299e5c1abcf29e27c31729ad4fbb74faef64",
                   "test/win32/lib/FrameLabCatalogue.ps1":  "a7f1cc92b0b7c69993ed3191b3510a44f0bf1f8c4222d15cd67502a79416ee26",
                   "test/win32/lib/FrameLabInput.ps1":  "c10386b0534bbf823329a2801b8f86c8a5b0ef66fae405aa69663b7e9c2ab0f4",

@@ -119,6 +119,21 @@ public static class T2401Flood {
         }
         return n;
     }
+    // T2729: moves walking steadily from x1 to x2 over `ms` - a pull that keeps
+    // going outward, so every move asks for a wider panel than the last.
+    public static int Ramp(IntPtr h, int x1, int x2, int y, int ms) {
+        var sw = Stopwatch.StartNew();
+        int n = 0;
+        long next = 0;
+        while (sw.ElapsedMilliseconds < ms) {
+            long t = sw.ElapsedTicks * 1000000L / Stopwatch.Frequency;
+            if (t < next) continue;
+            next = t + 2000;
+            int x = x1 + (int)((long)(x2 - x1) * sw.ElapsedMilliseconds / ms);
+            if (PostMessageW(h, 0x0200, (IntPtr)1, (IntPtr)(((y & 0xFFFF) << 16) | (x & 0xFFFF)))) n++;
+        }
+        return n;
+    }
 }
 '@
 # The log since `$From` once a column glide there has landed and the drag has
@@ -389,6 +404,39 @@ try {
     $done = @(Get-GlideFrames $new)
     Assert "the push tucked it into the rail (log)" (@($new | Where-Object { $_ -match 'pane sidebar expanded=false cause=edge drag' }).Count -ge 1)
     Assert "...and every step its glide took was painted while the moves kept coming ($(Format-GlideFrames $done))" (Test-GlidePainted $done)
+
+    "== 5b: a pull that keeps going outward mid-glide redraws the panel a few times, not every move (T2729)"
+    # Every move of this pull asks for a wider panel than the last, so the
+    # frame the glide keeps is outgrown on every move unless it was drawn
+    # with room to spare. Drawn per move, the glide paid a whole panel paint
+    # on most of its frames.
+    $sb = Get-Sidebar $top
+    $ex = $sb.Right - (Px 6)
+    $mark = Get-LogCount
+    Assert "the rail's gutter took the press" (Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $ex -Y $ey -Action down)
+    $cx = $ex - $sb.Left
+    $posted = [T2401Flood]::Ramp($sb.Hwnd, $cx + (Px 150), $cx + (Px 330), $cy, $glideMs + 600)
+    [void](Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X ($ex + (Px 330)) -Y $ey -Action up)
+    $new = Wait-GlideDone $mark 45000
+    "  pulled out steadily under $posted posted moves (drained in $($script:GlideWaitMs) ms; -1 = not within 45 s)"
+    $new | Where-Object { $_ -match 'column glide|expanded=' } | ForEach-Object { "    log: $_" }
+    $done = @(Get-GlideFrames $new)
+    $drawn = Get-GlideDrawn $new
+    $paintMax = @(foreach ($l in $new) { if ($l -match 'column glide done .*paint_max_us=(\d+)') { [int]$Matches[1] } })
+    "  drawn=$drawn paint_max_us=$($paintMax -join ',')"
+    Assert "the steady pull expanded it (log)" (@($new | Where-Object { $_ -match 'pane sidebar expanded=true cause=edge drag' }).Count -ge 1)
+    Assert "...every step of its glide was painted ($(Format-GlideFrames $done))" (Test-GlidePainted $done)
+    Assert "...and the panel it glides to was drawn at most 4 times, not on every move (drawn=$drawn)" ($drawn -match '^\d+$' -and [int]$drawn -le 4)
+    # Back to the rail, which the sections below start from.
+    $sb = Get-Sidebar $top
+    $px = Get-PanelEdgeX $sb
+    $mark = Get-LogCount
+    [void](Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $px -Y $ey -Action down)
+    $cx = $px - $sb.Left
+    [void][T2401Flood]::Run($sb.Hwnd, $cx - (Px 330), $cx - (Px 340), $cy, $glideMs + 600)
+    [void](Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X ($px - (Px 340)) -Y $ey -Action up)
+    $new = Wait-GlideDone $mark 45000
+    Assert "...and a push tucked it back into the rail (log)" (@($new | Where-Object { $_ -match 'pane sidebar expanded=false cause=edge drag' }).Count -ge 1)
 
     "== 6: a blade that stays a blade glides with the grid (T2417, Mac 7e2d0a9da)"
     # Five panes do not fit beside the rail, so P (the far end from the

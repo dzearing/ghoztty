@@ -354,6 +354,45 @@ pub fn composeColumn(out: []u32, w: i32, h: i32, old: []const u32, old_w: i32, n
     composeColumnStrided(out, w, w, h, old, old_w, new, new_w, under, p);
 }
 
+/// The width to draw a glide's kept "goes to" frame at (T2403/T2729), or null
+/// when the one it keeps (`kept_w` wide, 0 for none) still reaches `to_w`. The
+/// first is drawn at `to_w` exactly. One that an edge drag outgrows mid-glide
+/// is drawn `headroom` wider, never past `cap` (the widest the drag can make
+/// the column): a pull that keeps going outward asks for a wider target on
+/// every move, and drawn at exactly that each time the glide paid a whole
+/// panel paint on most frames (153 draws, a 15 ms frame, in one glide). The
+/// slice past the column's edge is cut off, as a narrower target's is.
+pub fn keptColumnWidth(kept_w: i32, to_w: i32, headroom: i32, cap: i32) ?i32 {
+    if (kept_w > 0 and to_w <= kept_w) return null;
+    if (kept_w <= 0) return to_w;
+    return @max(to_w, @min(cap, to_w + @max(headroom, 0)));
+}
+
+test "T2729: a kept frame an outward pull outgrows is drawn again with headroom, up to the cap" {
+    // The first frame: exactly where it goes.
+    try std.testing.expectEqual(@as(?i32, 283), keptColumnWidth(0, 283, 120, 505));
+    // Still reached (pulled back or held): kept.
+    try std.testing.expectEqual(@as(?i32, null), keptColumnWidth(283, 283, 120, 505));
+    try std.testing.expectEqual(@as(?i32, null), keptColumnWidth(283, 250, 120, 505));
+    // Outgrown by a pixel: drawn with room for the moves after it.
+    try std.testing.expectEqual(@as(?i32, 404), keptColumnWidth(283, 284, 120, 505));
+    // ...but never past the widest the drag can make it.
+    try std.testing.expectEqual(@as(?i32, 505), keptColumnWidth(404, 405, 120, 505));
+    // A target past the cap (a cap that is stale) is still reached.
+    try std.testing.expectEqual(@as(?i32, 520), keptColumnWidth(505, 520, 120, 505));
+    // A steady pull from 283 to 505, one pixel a move, draws three times.
+    var kept: i32 = 0;
+    var draws: u32 = 0;
+    var w: i32 = 283;
+    while (w <= 505) : (w += 1) {
+        if (keptColumnWidth(kept, w, 120, 505)) |k| {
+            kept = k;
+            draws += 1;
+        }
+    }
+    try std.testing.expectEqual(@as(u32, 3), draws);
+}
+
 /// `composeColumn` into buffers `stride` wide (T2403): `out` and `under` are
 /// kept for the whole glide at the widest the column is drawn, and only the
 /// first `w` of each row is this frame's.

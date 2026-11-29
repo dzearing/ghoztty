@@ -4511,6 +4511,11 @@ fn onColumnTick(self: *PaneSidebar) void {
     _ = w32.UpdateWindow(self.hwnd);
 }
 
+/// How much wider than the width it goes to a kept frame an edge drag has
+/// outgrown is drawn again (T2729): room for the moves of a pull that keeps
+/// going outward, so it is drawn a few times a glide rather than on every one.
+const column_headroom_dip: f32 = 96;
+
 /// Draw what glide `c` keeps for its frames (T2403), unless it already
 /// holds them: the frame it goes to, the backdrop and the buffer they are
 /// composed in, for a column drawn `w` wide. False when one cannot be made.
@@ -4520,15 +4525,27 @@ fn keepColumnFrames(self: *PaneSidebar, c: *xf.Column, hdc: w32.HDC, w: i32, h: 
     // more than a 120 Hz period. A frame wider than the width it now goes to
     // (an edge drag pulling back mid-glide) is kept and cut at the column's
     // edge, the way Mac's host clips its panel; only one too narrow to reach
-    // the edge is drawn again. The column is repainted plain as it lands.
-    if (c.new == null or c.to_w > c.new_w) {
+    // the edge is drawn again, and then with headroom (T2729) so a pull that
+    // keeps going outward does not outgrow it again on its next move. The
+    // column is repainted plain as it lands.
+    const kept_w: i32 = if (c.new != null) c.new_w else 0;
+    const headroom: i32 = @intFromFloat(@round(column_headroom_dip * self.scale));
+    const cap = pane_sidebar.columnPxFor(.expanded, pane_sidebar.max_width_dip, self.scale, self.elevated());
+    if (transition.keptColumnWidth(kept_w, c.to_w, headroom, cap)) |nw| {
         if (c.new) |d| d.destroy();
         c.new = null;
-        const d = Dib32.create(hdc, c.to_w, h) orelse return false;
+        const d = Dib32.create(hdc, nw, h) orelse return false;
         c.new = d;
-        c.new_w = c.to_w;
+        c.new_w = nw;
         c.drawn += 1;
-        self.paintFrame(d.dc, c.to_w, h);
+        // Laid out at the width it is drawn at, not the one it goes to
+        // (`rawLayout` reads `to_w`): drawn with headroom, the card reaches
+        // the kept frame's edge and is cut at the column's, so the column
+        // never shows the card's edge short of its own.
+        const to_w = c.to_w;
+        c.to_w = nw;
+        defer c.to_w = to_w;
+        self.paintFrame(d.dc, nw, h);
         _ = w32.GdiFlush();
     }
     const buf_w = @max(@max(c.from_w, c.new_w), w);
