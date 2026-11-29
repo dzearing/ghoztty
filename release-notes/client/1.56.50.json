@@ -1,0 +1,10 @@
+{
+  "version": "1.56.50",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "A sidebar edge drag that keeps pulling outward no longer redraws the panel on almost every frame." },
+        { "text": "Resize steps redraw the window background with less copying: solid panes skip it in partial redraws, glass panes are tinted straight from it." }
+      ] }
+  ]
+}
