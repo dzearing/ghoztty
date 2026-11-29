@@ -1463,6 +1463,8 @@ pub const Window = extern struct {
         };
         priv.pane_sidebar = sidebar;
         priv.sidebar_row.prepend(@ptrCast(@alignCast(sidebar.card)));
+        // Its edge grip (T3825) is the gutter right after the card.
+        wk.gtk_box_insert_child_after(@ptrCast(@alignCast(priv.sidebar_row)), sidebar.grip, sidebar.card);
         // Its header names the window, and a narrow window takes the rail.
         inline for (.{ "title", "default-width", "maximized", "fullscreened", "quick-terminal" }) |detail| {
             _ = gobject.Object.signals.notify.connect(self, *Self, sidebarWindowNotify, self, .{ .detail = detail });
@@ -1515,6 +1517,18 @@ pub const Window = extern struct {
         // may reach its tabs through it meanwhile.
         if (self.private().frame_only) return null;
         return self.private().pane_sidebar;
+    }
+
+    /// The shared sidebar width moved mid-drag (T3825): every window's card
+    /// takes it, and no list is rebuilt.
+    pub fn resizeAllSidebars() void {
+        var node: ?*glib.List = Application.default().as(gtk.Application).getWindows();
+        while (node) |n| {
+            node = n.f_next;
+            const obj: *gobject.Object = @ptrCast(@alignCast(n.f_data orelse continue));
+            const win = gobject.ext.cast(Self, obj) orelse continue;
+            if (win.private().pane_sidebar) |s| s.applyWidth();
+        }
     }
 
     /// The shared sidebar flags moved: every window redraws its sidebar now.

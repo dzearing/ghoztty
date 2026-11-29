@@ -46,6 +46,39 @@ pub fn cardWidth(m: Mode, p: Prefs) i32 {
 /// The margin around the card (the design system's `lg`, the grid's gutter).
 pub const card_margin: i32 = @intFromFloat(ps.rail_margin_dip);
 
+// ---------------------------------------------------------------------------
+// The edge grip (T3825; pane-sidebar.md "Modes", Mac `edgeDrag`)
+
+/// The grip's width beside the card: the resize handle's grab band (Mac
+/// `SidePanelResizeHandle.grabWidth`), the gutter between the card and the
+/// panes. GTK lays out in logical pixels, so this is the DIP number.
+pub const grip_width: i32 = @intFromFloat(ps.grab_dip);
+
+/// What an edge drag measures from (Mac `currentWidth`): the rail's card,
+/// or the panel at the shared width.
+pub fn gripStart(m: Mode, p: Prefs) f32 {
+    return ps.edgeStartDip(m, p.width_dip);
+}
+
+/// The flags an edge drag `dx` from `start` leaves, with the sidebar in mode
+/// `m` NOW (win32 `pane_sidebar.edgeDrag`, Mac 543489bca): past 180 the
+/// panel at that width (clamped to 380), under 120 the rail, between the two
+/// what it already is. Null when hidden (there is no grip). The drag is one
+/// gesture, so the caller keeps `start` and passes the mode the last step
+/// left: the rail pulled out and pushed back tucks within the same drag.
+pub fn gripDrag(m: Mode, p: Prefs, start: f32, dx: f32) ?Prefs {
+    const d = ps.edgeDrag(m, start, dx) orelse return null;
+    var out = p;
+    out.expanded = d.expanded;
+    if (d.width) |w| out.width_dip = w;
+    return out;
+}
+
+/// Whether the grip is there: everywhere the card is drawn.
+pub fn gripShown(m: Mode) bool {
+    return m != .hidden;
+}
+
 /// The rail card's width (a row's pill around its icon).
 pub fn railCardWidth() i32 {
     return @intFromFloat(@round(ps.rail_card_dip));
@@ -239,7 +272,26 @@ pub const Report = struct {
     menu: ?Menu = null,
     /// The in-place field naming a group, while it is open (T3608).
     editing: ?Editing = null,
+    /// The edge grip beside the card (T3825), as drawn.
+    grip: Grip = .{},
     rows: []const Row,
+
+    pub const Grip = struct {
+        shown: bool = false,
+        dragging: bool = false,
+        hovered: bool = false,
+        /// The gutter bar's strength (`none|hover|drag`) and the opacity
+        /// the widget actually has.
+        bar: []const u8 = "none",
+        bar_opacity: f64 = 0,
+        /// Where the grip and the card are in the window (logical px).
+        x: i32 = 0,
+        w: i32 = 0,
+        card_right: i32 = 0,
+        card_w: i32 = 0,
+        /// The shared panel width every window draws (and the file keeps).
+        width_dip: f32 = 0,
+    };
 
     pub const Tint = struct {
         pane: []const u8,
@@ -730,6 +782,46 @@ test "T3557: the mode follows the shared flags, and a narrow window gets the rai
     try testing.expectEqual(@as(i32, 300), cardWidth(.expanded, .{ .width_dip = 300 }));
     try testing.expectEqual(railCardWidth(), cardWidth(.mini, .{}));
     try testing.expectEqual(@as(i32, 0), cardWidth(.hidden, .{}));
+}
+
+test "T3825: the edge grip resizes the panel 180..380 and tucks it into the rail under 120, both ways in one drag" {
+    const rail = railCardWidth();
+    try testing.expectEqual(@as(i32, 7), grip_width);
+    // Shown wherever the card is.
+    try testing.expect(gripShown(.mini) and gripShown(.expanded) and !gripShown(.hidden));
+
+    // The panel follows the pointer between its bounds, from the shared width.
+    const p: Prefs = .{ .expanded = true, .width_dip = 240 };
+    const s = gripStart(.expanded, p);
+    try testing.expectEqual(@as(f32, 240), s);
+    try testing.expectEqual(@as(f32, 300), gripDrag(.expanded, p, s, 60).?.width_dip);
+    try testing.expectEqual(@as(f32, 380), gripDrag(.expanded, p, s, 9000).?.width_dip);
+    // It stops at 180 above the threshold...
+    const stopped = gripDrag(.expanded, p, s, -100).?;
+    try testing.expect(stopped.expanded);
+    try testing.expectEqual(@as(f32, 180), stopped.width_dip);
+    // ...and tucks into the rail under 120, keeping the width it had.
+    const tucked = gripDrag(.expanded, p, s, -130).?;
+    try testing.expect(!tucked.expanded);
+    try testing.expectEqual(@as(f32, 240), tucked.width_dip);
+
+    // The rail measures from its card, and comes out once the panel fits.
+    const r: Prefs = .{ .expanded = false, .width_dip = 300 };
+    const rs = gripStart(.mini, r);
+    try testing.expectEqual(@as(f32, @floatFromInt(rail)), @round(rs));
+    try testing.expect(!gripDrag(.mini, r, rs, 180 - rs - 1).?.expanded);
+    const out = gripDrag(.mini, r, rs, 200 - rs).?;
+    try testing.expect(out.expanded);
+    try testing.expectEqual(@as(f32, 200), @round(out.width_dip));
+    // Same drag, pushed back: the mode the last step left, the same start.
+    try testing.expect(!gripDrag(.expanded, out, rs, 10).?.expanded);
+
+    // Nothing else moves, and a hidden sidebar has no grip.
+    const keep: Prefs = .{ .expanded = true, .width_dip = 240, .all_windows = false, .hidden = false };
+    try testing.expectEqual(false, gripDrag(.expanded, keep, s, 10).?.all_windows);
+    try testing.expectEqual(@as(?Prefs, null), gripDrag(.hidden, p, s, 10));
+    // The drawn card takes the width the drag left.
+    try testing.expectEqual(@as(i32, 300), cardWidth(.expanded, gripDrag(.expanded, p, s, 60).?));
 }
 
 test "T3557: the flags live under the config root, debug apart from release" {

@@ -137,6 +137,7 @@ const PaneDrag = @import("PaneDrag.zig");
 const hover_tint = @import("pane_hover_tint.zig");
 const pane_busy = @import("pane_busy.zig");
 const pane_hue = @import("../win32/pane_hue.zig");
+const gutter_rules = @import("gutter_bar_rules.zig");
 
 const log = std.log.scoped(.gtk_pane_sidebar);
 
@@ -436,6 +437,17 @@ edit_focus_idle: c_uint = 0,
 /// Set while the rows are torn down, so the field losing the caret to its
 /// own removal is not taken for the user clicking away.
 clearing: bool = false,
+/// The edge grip beside the card (T3825): a band the card's trailing gutter
+/// wide that drags the panel's width, with its gutter bar inside. The
+/// window's sidebar row holds it, after the card.
+grip: *wk.GtkWidget,
+grip_bar: *wk.GtkWidget,
+/// The pointer is over the grip / the grip is held: what lights its bar.
+grip_hovered: bool = false,
+grip_dragged: bool = false,
+/// What the drag measures from (`rows.gripStart`), kept for the whole
+/// gesture so the rail pulled out and pushed back tucks in the same drag.
+grip_start: f32 = 0,
 
 pub fn create(alloc: Allocator, window: *Window) Allocator.Error!*PaneSidebar {
     const self = try alloc.create(PaneSidebar);
@@ -516,10 +528,38 @@ pub fn create(alloc: Allocator, window: *Window) Allocator.Error!*PaneSidebar {
     wk.gtk_scrolled_window_set_child(scroller, list);
     wk.gtk_box_append(card, scroller);
 
+    // The edge grip (T3825; pane-sidebar.md "Modes", Mac `edgeGrip`): the
+    // gutter right of the card, along the card only, in both modes. It holds
+    // the gutter bar (docs/reference/stacked-panes.md "The gutter bar", Mac
+    // `SidePanelResizeHandle.gutterBar`), centred and never a target, so the
+    // press is the grip's.
+    const grip = wk.gtk_box_new(orientation_vertical, 0);
+    wk.gtk_widget_add_css_class(grip, "pane-sidebar-grip");
+    wk.gtk_widget_set_size_request(grip, rows.grip_width, -1);
+    wk.gtk_widget_set_vexpand(grip, 1);
+    wk.gtk_widget_set_margin_top(grip, rows.card_margin);
+    wk.gtk_widget_set_margin_bottom(grip, rows.card_margin);
+    wk.gtk_widget_set_cursor_from_name(grip, "col-resize");
+    wk.gtk_widget_set_focusable(grip, 0);
+    const grip_bar = wk.gtk_box_new(orientation_vertical, 0);
+    wk.gtk_widget_add_css_class(grip_bar, "gutter-bar");
+    wk.gtk_widget_set_size_request(grip_bar, @intFromFloat(gutter_rules.thickness_dip), -1);
+    wk.gtk_widget_set_halign(grip_bar, align_center);
+    wk.gtk_widget_set_vexpand(grip_bar, 1);
+    wk.gtk_widget_set_can_target(grip_bar, 0);
+    wk.gtk_widget_set_opacity(grip_bar, 0);
+    wk.gtk_box_append(grip, grip_bar);
+    const grip_drag = wk.gtk_gesture_drag_new();
+    wk.gtk_widget_add_controller(grip, grip_drag);
+    const grip_motion = wk.gtk_event_controller_motion_new();
+    wk.gtk_widget_add_controller(grip, grip_motion);
+
     self.* = .{
         .alloc = alloc,
         .window = window,
         .card = card,
+        .grip = grip,
+        .grip_bar = grip_bar,
         .toggle = toggle,
         .title = title,
         .count_label = count_label,
@@ -528,6 +568,13 @@ pub fn create(alloc: Allocator, window: *Window) Allocator.Error!*PaneSidebar {
         .search = search,
         .list = list,
     };
+    _ = wk.g_signal_connect_data(grip_drag, "drag-begin", @ptrCast(&onGripBegin), self, null, 0);
+    _ = wk.g_signal_connect_data(grip_drag, "drag-update", @ptrCast(&onGripUpdate), self, null, 0);
+    _ = wk.g_signal_connect_data(grip_drag, "drag-end", @ptrCast(&onGripEnd), self, null, 0);
+    // A grab taken away mid-drag ends it with no drag-end: the bar goes out.
+    _ = wk.g_signal_connect_data(grip_drag, "cancel", @ptrCast(&onGripCancel), self, null, 0);
+    _ = wk.g_signal_connect_data(grip_motion, "enter", @ptrCast(&onGripEnter), self, null, 0);
+    _ = wk.g_signal_connect_data(grip_motion, "leave", @ptrCast(&onGripLeave), self, null, 0);
     _ = wk.g_signal_connect_data(drop_target, "accept", @ptrCast(&onListAccept), self, null, 0);
     _ = wk.g_signal_connect_data(drop_target, "drag-enter", @ptrCast(&onListMotion), self, null, 0);
     _ = wk.g_signal_connect_data(drop_target, "drag-motion", @ptrCast(&onListMotion), self, null, 0);
@@ -626,6 +673,7 @@ fn redraw(self: *PaneSidebar) void {
     self.mode = m;
 
     wk.gtk_widget_set_visible(self.card, @intFromBool(m != .hidden));
+    wk.gtk_widget_set_visible(self.grip, @intFromBool(rows.gripShown(m)));
     wk.gtk_widget_set_size_request(self.card, rows.cardWidth(m, shared), -1);
     const expanded = m == .expanded;
     const every = scope.all_windows;
@@ -2920,6 +2968,123 @@ pub fn toggleExpanded(self: *PaneSidebar, cause: []const u8) void {
     Window.refreshAllSidebars();
 }
 
+// ---------------------------------------------------------------------------
+// The edge grip (T3825; pane-sidebar.md "Modes", Mac 543489bca `edgeDrag`)
+
+fn onGripBegin(_: *wk.GtkEventController, _: f64, _: f64, self: *PaneSidebar) callconv(.c) void {
+    _ = self.beginGrip();
+}
+
+fn onGripUpdate(_: *wk.GtkEventController, dx: f64, _: f64, self: *PaneSidebar) callconv(.c) void {
+    self.stepGrip(@floatCast(dx));
+}
+
+fn onGripEnd(_: *wk.GtkEventController, dx: f64, _: f64, self: *PaneSidebar) callconv(.c) void {
+    self.endGrip(@floatCast(dx));
+}
+
+fn onGripCancel(_: *wk.GtkEventController, _: ?*anyopaque, self: *PaneSidebar) callconv(.c) void {
+    self.cancelGrip();
+}
+
+fn onGripEnter(_: *wk.GtkEventController, _: f64, _: f64, self: *PaneSidebar) callconv(.c) void {
+    self.setGripHovered(true);
+}
+
+fn onGripLeave(_: *wk.GtkEventController, self: *PaneSidebar) callconv(.c) void {
+    self.setGripHovered(false);
+}
+
+/// The pointer came onto (or left) the grip.
+pub fn setGripHovered(self: *PaneSidebar, on: bool) void {
+    self.grip_hovered = on;
+    self.showGripBar();
+}
+
+/// The grip's gutter bar: one edge, so `single` (the drag's full, the
+/// hover's half).
+fn gripBar(self: *const PaneSidebar) ?gutter_rules.Strength {
+    return gutter_rules.single(self.grip_hovered, self.grip_dragged);
+}
+
+fn showGripBar(self: *PaneSidebar) void {
+    wk.gtk_widget_set_opacity(self.grip_bar, if (self.gripBar()) |st| st.opacity() else 0);
+}
+
+/// The drag began on the grip. False when there is no grip (hidden).
+pub fn beginGrip(self: *PaneSidebar) bool {
+    if (!rows.gripShown(self.mode)) return false;
+    self.grip_start = rows.gripStart(self.mode, shared);
+    self.grip_dragged = true;
+    self.showGripBar();
+    return true;
+}
+
+/// One step of the drag, `dx` from where it began: every window's card
+/// follows. Only a step that crosses into or out of the rail redraws the
+/// rows; a width step resizes the cards and nothing else (pane-sidebar.md:
+/// a width drag never re-renders a list).
+pub fn stepGrip(self: *PaneSidebar, dx: f32) void {
+    if (!self.grip_dragged) return;
+    var next = rows.gripDrag(self.mode, shared, self.grip_start, dx) orelse return;
+    // A window too narrow for the panel keeps its rail, as its toggle does:
+    // the drag never flips the shared flag from where it cannot be seen.
+    if (next.expanded and !shared.expanded and !rows.canExpand(self.currentWindowWidth())) next.expanded = false;
+    shared.width_dip = next.width_dip;
+    if (next.expanded != shared.expanded) {
+        userSetFlags(self.alloc, next.expanded, shared.hidden, "edge drag");
+        Window.refreshAllSidebars();
+    } else Window.resizeAllSidebars();
+}
+
+/// The drag is over: the width is every window's from now on, and kept.
+pub fn endGrip(self: *PaneSidebar, dx: f32) void {
+    if (!self.grip_dragged) return;
+    self.stepGrip(dx);
+    self.finishGrip("end");
+}
+
+/// The grab went away mid-drag: the width stays where the edge last was.
+pub fn cancelGrip(self: *PaneSidebar) void {
+    if (!self.grip_dragged) return;
+    self.finishGrip("cancel");
+}
+
+fn finishGrip(self: *PaneSidebar, how: []const u8) void {
+    self.grip_dragged = false;
+    self.grip_start = 0;
+    self.showGripBar();
+    saveShared(self.alloc);
+    log.info("pane sidebar edge drag {s} expanded={} width={d:.0} saved", .{ how, shared.expanded, shared.width_dip });
+}
+
+/// The shared width moved and the mode did not: resize the card alone.
+pub fn applyWidth(self: *PaneSidebar) void {
+    wk.gtk_widget_set_size_request(self.card, rows.cardWidth(self.mode, shared), -1);
+}
+
+/// What the seam reports of the grip: drawn state, read off the widgets.
+fn gripReport(self: *const PaneSidebar) rows.Report.Grip {
+    var r: wk.GrapheneRect = .{};
+    var card: wk.GrapheneRect = .{};
+    if (wk.gtk_widget_get_root(self.grip)) |root| {
+        _ = wk.gtk_widget_compute_bounds(self.grip, root, &r);
+        _ = wk.gtk_widget_compute_bounds(self.card, root, &card);
+    }
+    return .{
+        .shown = wk.gtk_widget_get_visible(self.grip) != 0,
+        .dragging = self.grip_dragged,
+        .hovered = self.grip_hovered,
+        .bar = if (self.gripBar()) |st| @tagName(st) else "none",
+        .bar_opacity = wk.gtk_widget_get_opacity(self.grip_bar),
+        .x = @intFromFloat(@round(r.x)),
+        .w = @intFromFloat(@round(r.w)),
+        .card_right = @intFromFloat(@round(card.x + card.w)),
+        .card_w = @intFromFloat(@round(card.w)),
+        .width_dip = shared.width_dip,
+    };
+}
+
 /// `toggle_pane_sidebar`: hide or show the sidebar in every window.
 pub fn toggleHidden(alloc: Allocator, cause: []const u8) void {
     userSetFlags(alloc, shared.expanded, !shared.hidden, cause);
@@ -2968,6 +3133,7 @@ pub fn report(self: *PaneSidebar, arena: Allocator) Allocator.Error!rows.Report 
         .hidden = shared.hidden,
         .can_expand = rows.canExpand(self.window_width),
         .visible = wk.gtk_widget_get_visible(self.card) != 0,
+        .grip = self.gripReport(),
         .width = rows.cardWidth(self.mode, shared),
         .window_width = self.window_width,
         .all_windows = scope.all_windows,

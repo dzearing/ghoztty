@@ -282,6 +282,14 @@ pub fn handleSeam(app: Context, request: Request) Allocator.Error!server.SeamRep
 /// report), a window header's or tile's panes' rolled up. `busy` is whether
 /// the row's pill carries the sheen now - a window header only while folded.
 ///
+/// `--grip=<dx>[,<dx>...]` is one drag of the edge grip (T3825): begun,
+/// stepped to each `dx` from where it began (logical px, through the live
+/// drag's own calls), and let go at the last - so `--grip=80,-150` pulls the
+/// rail out and tucks it back in one gesture. `--grip-hover=on|off` is the
+/// pointer onto or off the grip. The reply's `grip` is the grip as drawn:
+/// shown, its bar's strength and opacity, where it and the card are, and the
+/// shared width every window takes.
+///
 /// `--pane-hover=<pane id>:<y>`, `--pane-leave` and `--pane-drop=<pane
 /// id>:<y>` (T3756) are a PANE drag over the list - a rearrange header, the
 /// grab handle or a strip, any window's pane - through the list's pane drop
@@ -305,7 +313,11 @@ fn paneSidebar(app: Context, request: Request) Allocator.Error![]u8 {
     var pane_drop_arg: ?[]const u8 = null;
     var pane_hover_arg: ?[]const u8 = null;
     var pane_leave = false;
+    var grip_arg: ?[]const u8 = null;
+    var grip_hover_arg: ?[]const u8 = null;
     for (request.arguments orelse &.{}) |arg| {
+        if (std.mem.startsWith(u8, arg, "--grip=")) grip_arg = arg["--grip=".len..];
+        if (std.mem.startsWith(u8, arg, "--grip-hover=")) grip_hover_arg = arg["--grip-hover=".len..];
         if (std.mem.startsWith(u8, arg, "--pane-drop=")) pane_drop_arg = arg["--pane-drop=".len..];
         if (std.mem.startsWith(u8, arg, "--pane-hover=")) pane_hover_arg = arg["--pane-hover=".len..];
         if (std.mem.eql(u8, arg, "--pane-leave")) pane_leave = true;
@@ -400,6 +412,27 @@ fn paneSidebar(app: Context, request: Request) Allocator.Error![]u8 {
 
     // Pending redraws first, so a click lands on the rows as they now are.
     sidebar.refresh();
+    if (grip_hover_arg) |h| {
+        if (std.mem.eql(u8, h, "on")) sidebar.setGripHovered(true) else if (std.mem.eql(u8, h, "off")) sidebar.setGripHovered(false) else return server.errorResponse(c_alloc, "--grip-hover must be on or off", .{});
+    }
+    if (grip_arg) |g| {
+        // Parsed whole before the drag begins, so a bad step moves nothing.
+        var steps: [16]f32 = undefined;
+        var n: usize = 0;
+        var it = std.mem.splitScalar(u8, g, ',');
+        while (it.next()) |t| {
+            if (n == steps.len) return server.errorResponse(c_alloc, "--grip takes at most {d} steps", .{steps.len});
+            steps[n] = std.fmt.parseFloat(f32, t) catch
+                return server.errorResponse(c_alloc, "--grip step '{s}' is not a number", .{t});
+            n += 1;
+        }
+        if (n == 0) return server.errorResponse(c_alloc, "--grip=<dx>[,<dx>...]", .{});
+        if (!sidebar.beginGrip()) return server.errorResponse(c_alloc, "the sidebar is hidden: it has no grip", .{});
+        // The window's sidebar redraws on a mode step: each step acts on
+        // what the last one left, as the pointer's drag does.
+        for (steps[0 .. n - 1]) |dx| sidebar.stepGrip(dx);
+        sidebar.endGrip(steps[n - 1]);
+    }
     if (search_arg) |q| {
         if (PaneSidebar.setQuery(q)) Window.refreshAllSidebars();
     }

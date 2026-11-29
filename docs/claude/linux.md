@@ -725,7 +725,7 @@ private runtime dir, so a test app can never meet the user's.
   SIDEBAR HEADER: ALL PASS` (23 checks); `NEGATIVE=1` never folds and must
   fail H4. The other sidebar suites read pane rows by kind, so the header
   does not shift them. Not yet: the pencil (T3828),
-  the width grip (T3825), hero suppression (T3826),
+  hero suppression (T3826),
   a + from a remote window opening on its machine (T3827).
   **The hover tint (T3823; Mac `PaneSidebarHover`, win32 T2278)**: a pane's
   row or rail tile under the pointer tints THAT pane, in whichever window it
@@ -765,6 +765,19 @@ private runtime dir, so a test app can never meet the user's.
   class). Acceptance: `wsl-run.ps1 -CommandFile test\linux\cli-sidebar-busy.sh`,
   ends `CLI SIDEBAR BUSY: ALL PASS` (18 checks, incl. B15's 15 s lapse);
   `NEGATIVE=1` sends a remove in place of the report and must fail B2.
+  **The edge grip (T3825; Mac 543489bca `edgeGrip`/`edgeDrag`, win32
+  T1846/T2299)**: a 7 px band right of the card (`rows.grip_width`, the
+  sidebar row's child after the card), in both modes, with a `.gutter-bar`
+  that lights half on hover and full while dragged. A drag runs win32's
+  `pane_sidebar.edgeDrag` (`rows.gripDrag`): 180..380, under 120 the rail,
+  the rail past 180 the panel, both within one drag. A width step resizes
+  every window's card (`Window.resizeAllSidebars`) without rebuilding a
+  list; a mode step goes through `userSetFlags` (`cause=edge drag`); the
+  end writes the shared width to the flags file. A window too narrow for
+  the panel keeps its rail. The seam's `--grip=<dx>[,<dx>...]` is one drag
+  and `--grip-hover=on|off` the pointer; the reply's `grip` reads the
+  widgets back. `test/linux/cli-sidebar-grip.sh` ends `CLI SIDEBAR GRIP:
+  ALL PASS` (22 checks); `NEGATIVE=1` drags by 0 and must fail G4.
   `--view` on `+new-window`/`+split` opens a viewer pane (T3411, below).
 - **Names (T3370)** follow win32's rules exactly (`apprt/ipc/target_lookup.zig`,
   T2250): a window name is global (`+new-window --target`, else a minted
