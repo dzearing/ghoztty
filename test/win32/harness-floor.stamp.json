@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-28T16:47:03-08:00",
-    "commit":  "90d601c7b3",
+    "generated":  "2026-11-28T17:41:47-08:00",
+    "commit":  "26b83ba741",
     "uncommitted":  [
-                        "test/win32/kitty-key-bridge.ps1"
+                        "test/win32/shell-starting-folder.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -267,7 +267,7 @@
                   "test/win32/kb-actions.ps1":  "61a54a74fc550b06ace316f34c2fa8c9294b6b42a96e690b74aa649f6737fa5b",
                   "test/win32/keybinds-t01.ps1":  "a244a863dc5d381d261b1113c86f1b102ede68cbd9fdfd4bd09bf21736b9a31c",
                   "test/win32/key-state-pill.ps1":  "c5d814a9ca33fba96fa311ecdbe4e867d76a46e3c9dfe528711c2b0551319757",
-                  "test/win32/kitty-key-bridge.ps1":  "b5d3b2cef0252e27358654ae256f5d5d33025d9d9f7510123fa9812a561fff35",
+                  "test/win32/kitty-key-bridge.ps1":  "d0abdeadfff0633fac70c7d4f15ebaf0812ba5ee95a2947016e6c95725d4b5d5",
                   "test/win32/launch-preflight-audit.ps1":  "9358e543d900e488b7d45ac923e588e57aefa42eb0c9f8da489bae919b70a46d",
                   "test/win32/layout-blob-cross-lineage.ps1":  "a5dc44c2c32c8604a69332ad83d9b0f90bf37eb23797d13c4f96e496cb2080a8",
                   "test/win32/layout-blobs.ps1":  "dabc0b7a3137ad21de416481d022aac49c2ae1852a60a6106a7fc0fd771e5fa0",
@@ -562,7 +562,7 @@
                   "test/win32/settings-window.ps1":  "59030d65c39cd0846938366156706661bdcc230bc27edf23827e914bddd587fd",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
-                  "test/win32/shell-starting-folder.ps1":  "9e0cd6fa0c6796bf0a4fa44414413e59cb101cc8843361a85aa8c913ef751400",
+                  "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",
                   "test/win32/shortcut-guide.ps1":  "7124d8cb6f3e5580121d94a7d3010381856277c2acc01676635dca22a1a116b5",
                   "test/win32/sidebar-comp.ps1":  "8f24185c8d9e69ec538498b639a1ec03846f6b9ad02cf1684030a0e5ef81a20a",

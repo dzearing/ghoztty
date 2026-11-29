@@ -56,6 +56,7 @@ pub fn focusable(kind: Hit.Kind) bool {
         .theme_mode, .theme_tab, .theme_filter, .theme_tile, .theme_all => true,
         .step_up, .step_down, .color_well, .color_reset, .flag => true,
         .new_remote_window, .host_settings => true,
+        .sf_add, .sf_shell, .sf_folder, .sf_remove => true,
         .page, .config_link, .search_clear, .slider => false,
         .toast_body, .toast_show, .toast_undo, .toast_dismiss => false,
     };

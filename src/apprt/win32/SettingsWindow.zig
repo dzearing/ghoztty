@@ -195,6 +195,12 @@ pub const Hit = struct {
         // Host Settings... (`key` = its device id, `index` = its row).
         new_remote_window,
         host_settings,
+        // The per-shell folder table (T3910): "Add a Shell...", and a row's
+        // shell picker, folder field and remove button (`index` = the row).
+        sf_add,
+        sf_shell,
+        sf_folder,
+        sf_remove,
     };
 };
 
@@ -314,6 +320,9 @@ focus: Focus = .search,
 kb: ?kb_view.Target = null,
 edit_key: ?[]const u8 = null,
 field: LineEdit = .{},
+/// The per-shell folder table's cell the field is editing (T3910); only
+/// meaningful while `edit_key` is `shell-working-directory`.
+sf_edit: ?ShellFolderEdit = null,
 
 // Pointer state.
 hover_key: ?[]const u8 = null,
@@ -983,6 +992,7 @@ fn refresh(self: *SettingsWindow) void {
     };
     if (self.edit_key) |k| if (!contains(self.listed, k)) {
         self.edit_key = null;
+        self.sf_edit = null;
         self.focus = .search;
     };
     self.layoutItems();
@@ -1155,6 +1165,7 @@ pub fn beginEdit(self: *SettingsWindow, key: []const u8) bool {
         if (std.mem.eql(u8, cur, k)) return true;
         if (self.commitHolds()) return false;
     }
+    if (self.sf_edit != null) self.closeShellFolderEdit();
     if (self.overridingSource(k) != null) return false;
     const r = self.reader() orelse return false;
     const repeatable = if (self.catalog.get(k)) |e| e.repeatable else false;
@@ -1261,6 +1272,287 @@ fn setWslFolder(self: *SettingsWindow, spec: []const u8, folder: ?[]const u8) bo
     return self.write(SettingsModel.setList, .{ list_key, next });
 }
 
+// ---------------------------------------------------------------------
+// The per-shell folder table (T3910). Terminal > Shell > "Starting folder
+// per shell" used to be a raw list control whose placeholder was the key's
+// own `wsl:Ubuntu=~/src` syntax. It is a shell | folder table now: one row
+// per shell, a shell picker from the same catalog as the Shell row, a folder
+// field checked for that shell's family, a remove button and "Add a
+// Shell...". The field is the window's one `field`, with `sf_edit` naming
+// the cell; the file syntax is unchanged, and T3909's "Start new windows in"
+// edits the very same entry, so the table shows it as that shell's row.
+// ---------------------------------------------------------------------
+
+const sf_key = "shell-working-directory";
+
+/// The table cell the field is editing: a row's folder (`at` = the row's
+/// shell as the file spells it) or a new row's (`at` null), for `spec`.
+pub const ShellFolderEdit = struct {
+    spec_buf: [128]u8 = undefined,
+    spec_len: usize = 0,
+    at_buf: [128]u8 = undefined,
+    at_len: usize = 0,
+    has_at: bool = false,
+
+    fn init(at_spec: ?[]const u8, shell_spec: []const u8) ?ShellFolderEdit {
+        var e: ShellFolderEdit = .{};
+        const s = std.mem.trim(u8, shell_spec, " \t");
+        if (s.len == 0 or s.len > e.spec_buf.len) return null;
+        @memcpy(e.spec_buf[0..s.len], s);
+        e.spec_len = s.len;
+        if (at_spec) |a| {
+            if (a.len > e.at_buf.len) return null;
+            @memcpy(e.at_buf[0..a.len], a);
+            e.at_len = a.len;
+            e.has_at = true;
+        }
+        return e;
+    }
+
+    pub fn spec(self: *const ShellFolderEdit) []const u8 {
+        return self.spec_buf[0..self.spec_len];
+    }
+
+    pub fn at(self: *const ShellFolderEdit) ?[]const u8 {
+        return if (self.has_at) self.at_buf[0..self.at_len] else null;
+    }
+
+    /// Whether this edit is `row`'s folder.
+    pub fn isRow(self: *const ShellFolderEdit, row: shell_folder.TableRow) bool {
+        const a = self.at() orelse return false;
+        return row.spec.len > 0 and shell_folder.sameShell(a, row.spec);
+    }
+};
+
+const DirFs = struct {
+    fn dirExists(_: void, p: []const u8) bool {
+        var d = std.fs.cwd().openDir(p, .{}) catch return false;
+        d.close();
+        return true;
+    }
+};
+
+/// The table cell being edited, or null. Set only together with
+/// `edit_key` = `shell-working-directory`, and cleared wherever that edit
+/// ends (commit, Esc, another field, the row leaving the page) - commitEdit
+/// reads it after it has already cleared `edit_key`.
+pub fn shellFolderEdit(self: *const SettingsWindow) ?*const ShellFolderEdit {
+    return if (self.sf_edit) |*e| e else null;
+}
+
+/// The table's rows, from the user's file (in `arena`).
+pub fn shellFolderRows(self: *const SettingsWindow, arena: Allocator) Allocator.Error![]shell_folder.TableRow {
+    const vals = try self.file.values(arena, sf_key);
+    return shell_folder.tableRows(arena, vals);
+}
+
+/// Open the field on a table cell, holding `folder`. Everything is copied
+/// before the open field (if any) commits, since a commit rewrites the file
+/// the caller's slices point into.
+fn beginShellFolderEdit(self: *SettingsWindow, at_spec: ?[]const u8, shell_spec: []const u8, folder: []const u8) bool {
+    const k = self.catalogKey(sf_key) orelse return false;
+    if (self.overridingSource(k) != null) return false;
+    const e = ShellFolderEdit.init(at_spec, shell_spec) orelse return false;
+    var fb: [LineEdit.capacity]u8 = undefined;
+    const fl = @min(folder.len, fb.len);
+    @memcpy(fb[0..fl], folder[0..fl]);
+    if (self.edit_key != null and self.commitHolds()) return false;
+    self.field.set(fb[0..fl]);
+    self.edit_key = k;
+    self.sf_edit = e;
+    self.focus = .field;
+    self.checkTyped();
+    self.layoutItems();
+    self.invalidate();
+    return true;
+}
+
+/// "Add a Shell..."'s pick: a new row for `shell_spec`, its folder field
+/// open (WSL starts from `~`). A shell that already has a row edits that row
+/// instead, so no shell ever gets two.
+pub fn addShellFolderRow(self: *SettingsWindow, shell_spec: []const u8) bool {
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const rows = self.shellFolderRows(arena_state.allocator()) catch return false;
+    for (rows) |row| if (row.spec.len > 0 and shell_folder.sameShell(row.spec, shell_spec))
+        return self.beginShellFolderEdit(row.spec, row.spec, row.folder);
+    const default: []const u8 = if (shell_folder.ofSpec(shell_spec).family() == .wsl) "~" else "";
+    return self.beginShellFolderEdit(null, shell_spec, default);
+}
+
+/// A row's folder field: open it on that row's folder.
+pub fn editShellFolderRow(self: *SettingsWindow, index: usize) bool {
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const rows = self.shellFolderRows(arena_state.allocator()) catch return false;
+    if (index >= rows.len or rows[index].spec.len == 0) return false;
+    if (self.shellFolderEdit()) |e| if (e.isRow(rows[index])) return true;
+    return self.beginShellFolderEdit(rows[index].spec, rows[index].spec, rows[index].folder);
+}
+
+/// A row's shell picker: the row now names `shell_spec`, keeping its folder
+/// and its place. A folder that does not fit the new shell's family (a
+/// Windows folder for WSL, say) is not written: the row's field opens on it
+/// under the reason, for the user to fix or Esc.
+pub fn pickShellFolderShell(self: *SettingsWindow, index: usize, shell_spec: []const u8) bool {
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    if (self.overridingSource(sf_key) != null) return false;
+    const want = arena.dupe(u8, std.mem.trim(u8, shell_spec, " \t")) catch return false;
+    if (want.len == 0) return false;
+    const before = self.shellFolderRows(arena) catch return false;
+    if (index >= before.len or before[index].spec.len == 0) return false;
+    const old = arena.dupe(u8, before[index].spec) catch return false;
+    const folder = arena.dupe(u8, before[index].folder) catch return false;
+    if (shell_folder.sameShell(old, want)) return true;
+    const value = std.fmt.allocPrint(arena, "{s}={s}", .{ want, folder }) catch return false;
+    if (shell_folder.valueProblem(value, {}, DirFs.dirExists) != null) {
+        _ = self.beginShellFolderEdit(old, want, folder);
+        return false;
+    }
+    self.commitEdit();
+    const vals = self.file.values(arena, sf_key) catch return false;
+    const next = shell_folder.withRow(arena, vals, old, want, folder) catch return false;
+    self.model.clearProblem(sf_key);
+    return self.write(SettingsModel.setList, .{ @as([]const u8, sf_key), next });
+}
+
+/// A row's remove button: every entry for that shell leaves the file.
+pub fn removeShellFolderRow(self: *SettingsWindow, index: usize) bool {
+    if (self.overridingSource(sf_key) != null) return false;
+    // Removing the row being edited drops its typed text with it.
+    if (self.shellFolderEdit() != null) self.cancelEdit() else self.commitEdit();
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const vals = self.file.values(arena, sf_key) catch return false;
+    const rows = shell_folder.tableRows(arena, vals) catch return false;
+    if (index >= rows.len) return false;
+    const next = shell_folder.withoutRow(arena, vals, rows[index]) catch return false;
+    return self.write(SettingsModel.setList, .{ @as([]const u8, sf_key), next });
+}
+
+/// "Add a Shell...": the installed shells, as the Shell row lists them.
+fn openShellFolderAddMenu(self: *SettingsWindow, anchor: Rect) void {
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const entries = installedShells(self.gpa, arena) catch return;
+    if (entries.len == 0) return;
+    const labels = arena.alloc(?[]const u8, entries.len) catch return;
+    for (entries, 0..) |sh, i| labels[i] = sh.label;
+    const idx = self.popupPick(anchor, labels, null) orelse return;
+    if (idx < entries.len) _ = self.addShellFolderRow(entries[idx].spec);
+}
+
+/// A row's shell picker: the installed shells, the row's own checked (and
+/// listed first when it is none of them).
+fn openShellFolderShellMenu(self: *SettingsWindow, index: usize, anchor: Rect) void {
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const rows = self.shellFolderRows(arena) catch return;
+    if (index >= rows.len or rows[index].spec.len == 0) return;
+    // Copied: a reload during the modal menu re-reads the file.
+    const own = arena.dupe(u8, rows[index].spec) catch return;
+    const entries = installedShells(self.gpa, arena) catch return;
+    const labels = arena.alloc(?[]const u8, entries.len + 2) catch return;
+    const specs = arena.alloc([]const u8, entries.len + 2) catch return;
+    var n: usize = 0;
+    var checked: ?usize = null;
+    for (entries) |sh| if (shell_folder.sameShell(sh.spec, own)) {
+        checked = 0;
+        break;
+    };
+    if (checked == null) {
+        var lb: [256]u8 = undefined;
+        labels[n] = arena.dupe(u8, controls.shellSpecLabel(&lb, own)) catch return;
+        specs[n] = own;
+        checked = n;
+        n += 1;
+        labels[n] = null;
+        specs[n] = "";
+        n += 1;
+    }
+    for (entries) |sh| {
+        if (shell_folder.sameShell(sh.spec, own)) checked = n;
+        labels[n] = sh.label;
+        specs[n] = sh.spec;
+        n += 1;
+    }
+    const idx = self.popupPick(anchor, labels[0..n], checked) orelse return;
+    if (idx >= n or labels[idx] == null) return;
+    _ = self.pickShellFolderShell(index, specs[idx]);
+}
+
+/// The table, under the row's first line. Returns the new `cy`.
+fn paintShellFolderTable(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, key: []const u8, cols: layout.RowColumns, cy0: i32, live: bool, draw: bool) i32 {
+    var cy = cy0;
+    const g = layout.px(dip.gap, self.scale);
+    const t = layout.px(dip.tight, self.scale);
+    const ch = self.text.lineHeight(.caption);
+    const lh = self.text.lineHeight(.body);
+    const fh = layout.px(dip.field_h, self.scale);
+    const width = cols.right - cols.left;
+    var arena_state = std.heap.ArenaAllocator.init(self.gpa);
+    defer arena_state.deinit();
+    const rows = self.shellFolderRows(arena_state.allocator()) catch &.{};
+    const edit = self.shellFolderEdit();
+    const pending = if (edit) |e| e.at() == null else false;
+    cy += g;
+    if (rows.len == 0 and !pending) {
+        if (draw) self.text.drawEllipsized(hdc, .{ .x = cols.left, .y = cy, .w = width, .h = ch }, controls.shell_folder_empty_caption, .{}, .caption, cr(p.secondary), false);
+        return cy + ch;
+    }
+    const icon = layout.px(dip.icon_hit, self.scale);
+    const shell_w = @min(layout.px(dip.field_w, self.scale), @divTrunc(width, 2));
+    const x_shell = cols.left;
+    const x_folder = x_shell + shell_w + g;
+    const folder_w = @max(icon, cols.right - icon - t - x_folder);
+    const x_remove = x_folder + folder_w + t;
+    if (draw) {
+        _ = self.text.drawText(hdc, x_shell, cy, "Shell", .{}, .caption, cr(p.secondary), true);
+        _ = self.text.drawText(hdc, x_folder, cy, "Folder", .{}, .caption, cr(p.secondary), true);
+    }
+    cy += ch + t;
+    const focused = w32.GetFocus() == self.hwnd;
+    const n = rows.len + @intFromBool(pending);
+    for (0..n) |i| {
+        if (i > 0) cy += t;
+        if (draw) {
+            const is_pending = i == rows.len;
+            const row: shell_folder.TableRow = if (is_pending) .{ .spec = edit.?.spec(), .folder = "", .last = 0 } else rows[i];
+            const editing = if (edit) |e| (if (is_pending) true else e.isRow(row)) else false;
+            // An edit that is changing this row's shell shows the new one.
+            const shown_spec = if (editing) edit.?.spec() else row.spec;
+            const shell_box: Rect = .{ .x = x_shell, .y = cy, .w = shell_w, .h = fh };
+            var lb: [256]u8 = undefined;
+            if (row.spec.len == 0) {
+                _ = self.text.drawText(hdc, x_shell, cy + @divTrunc(fh - lh, 2), controls.shell_folder_bad_label, .{ .italic = true }, .body, cr(p.warn), true);
+            } else {
+                self.paintChoiceBox(hdc, p, shell_box, controls.shellSpecLabel(&lb, shown_spec), live and !is_pending);
+                if (live and !is_pending) self.hit(.{ .rect = shell_box, .kind = .sf_shell, .key = key, .index = i });
+            }
+            const field_box: Rect = .{ .x = x_folder, .y = cy, .w = folder_w, .h = fh };
+            const wsl = row.spec.len > 0 and shell_folder.ofSpec(shown_spec).family() == .wsl;
+            const placeholder: []const u8 = if (wsl) "~/src" else "C:\\src";
+            const text = if (editing) self.field.text() else row.folder;
+            self.paintField(hdc, p, field_box, text, placeholder, editing and focused, if (editing) self.field.caret else 0, true, !live or row.spec.len == 0);
+            if (live and row.spec.len > 0) self.hit(.{ .rect = field_box, .kind = .sf_folder, .key = key, .index = i });
+            if (live and !is_pending) {
+                const xr: Rect = .{ .x = x_remove, .y = cy + @divTrunc(fh - icon, 2), .w = icon, .h = icon };
+                const glyph = "\u{2715}";
+                const gw = self.text.measure(hdc, glyph, .{}, .body).cx;
+                _ = self.text.drawText(hdc, xr.x + @divTrunc(xr.w - gw, 2), xr.y + @divTrunc(xr.h - lh, 2), glyph, .{}, .body, cr(p.secondary), true);
+                self.hit(.{ .rect = xr, .kind = .sf_remove, .key = key, .index = i });
+            }
+        }
+        cy += fh;
+    }
+    return cy;
+}
+
 /// The value `typed` is written as (T3907): for `shell-working-directory` a
 /// bare folder gets the shell new windows open - the user types only the
 /// folder, never `shell=` syntax. Every other key, and a value that names its
@@ -1268,6 +1560,8 @@ fn setWslFolder(self: *SettingsWindow, spec: []const u8, folder: ?[]const u8) bo
 fn typedValue(self: *SettingsWindow, buf: []u8, key: []const u8, typed: []const u8) []const u8 {
     const v = std.mem.trim(u8, typed, " \t");
     if (!checksAsTyped(key) or v.len == 0) return v;
+    // T3910: a table cell's folder is written for that cell's shell.
+    if (self.shellFolderEdit()) |e| return std.fmt.bufPrint(buf, "{s}={s}", .{ e.spec(), v }) catch v;
     const r = self.reader() orelse return v;
     return (shell_folder.qualify(self.gpa, buf, v, r.value("command")) catch null) orelse v;
 }
@@ -1356,7 +1650,9 @@ pub fn commitEdit(self: *SettingsWindow) void {
     if (repeatable) {
         var qbuf: [LineEdit.capacity + 128]u8 = undefined;
         const v = self.typedValue(&qbuf, key, typed);
+        const sf = self.sf_edit;
         if (v.len == 0) {
+            if (sf != null) self.closeShellFolderEdit();
             self.invalidate();
             return;
         }
@@ -1373,14 +1669,23 @@ pub fn commitEdit(self: *SettingsWindow) void {
         defer self.gpa.free(current_vals);
         var next: std.ArrayListUnmanaged([]const u8) = .empty;
         defer next.deinit(self.gpa);
-        next.appendSlice(self.gpa, current_vals) catch return;
-        next.append(self.gpa, v) catch return;
+        var sf_arena = std.heap.ArenaAllocator.init(self.gpa);
+        defer sf_arena.deinit();
+        if (sf) |*e| {
+            // T3910: the cell's row, in place (or a new one at the end).
+            const folder = std.mem.trim(u8, typed, " \t");
+            const rows = shell_folder.withRow(sf_arena.allocator(), current_vals, e.at(), e.spec(), folder) catch return;
+            next.appendSlice(self.gpa, rows) catch return;
+        } else {
+            next.appendSlice(self.gpa, current_vals) catch return;
+            next.append(self.gpa, v) catch return;
+        }
         const ok = self.write(SettingsModel.setList, .{ key, @as([]const []const u8, next.items) });
         if (!ok) {
             // Keep the rejected text in the field, as Mac's does.
             self.edit_key = key;
             self.focus = .field;
-        }
+        } else if (sf != null) self.closeShellFolderEdit();
         self.invalidate();
         return;
     }
@@ -1490,7 +1795,14 @@ pub fn cancelEdit(self: *SettingsWindow) void {
     if (self.edit_key) |k| if (self.checksTyped(k)) self.model.clearProblem(k);
     self.edit_key = null;
     self.focus = .search;
+    if (self.sf_edit != null) self.closeShellFolderEdit();
     self.invalidate();
+}
+
+/// The table cell's edit is over: a new row's line goes with it.
+fn closeShellFolderEdit(self: *SettingsWindow) void {
+    self.sf_edit = null;
+    self.layoutItems();
 }
 
 /// The Reset button.
@@ -2713,7 +3025,9 @@ fn paintRow(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, item: Ite
     const flag_lines: i32 = if (item.row) |row| (if (row.control == .flags) @intCast((self.flagOptions(key).len + 1) / 2) else 0) else 0;
     const flag_band = if (flag_lines > 0) flag_lines * lh + (flag_lines - 1) * t else 0;
     const band = if (cards != null) card_band else if (flag_lines > 0) @max(line_band, flag_band) else line_band;
-    const control_w: i32 = if (cards) |c| @intCast(c.len * dip.card_w + (c.len -| 1) * dip.card_gap) else if (repeatable or flag_lines > 0) dip.list_w else dip.field_w;
+    // T3910: the per-shell folder table's first line is its Add button.
+    const sf_row = if (item.row) |row| row.control == .shell_folders else false;
+    const control_w: i32 = if (cards) |c| @intCast(c.len * dip.card_w + (c.len -| 1) * dip.card_gap) else if (sf_row) dip.field_w else if (repeatable or flag_lines > 0) dip.list_w else dip.field_w;
     const cols = layout.rowColumns(self.scale, f.list, f.scrollbar.w, y + pad_y, lh, control_w);
     const width = cols.right - cols.left;
     const hovered = self.hover_key != null and std.mem.eql(u8, self.hover_key.?, key);
@@ -2785,6 +3099,10 @@ fn paintRow(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, item: Ite
                 self.paintChoiceBox(hdc, p, cols.control, row.labelFor(r.value(key)), live);
                 if (live) self.hit(.{ .rect = cols.control, .kind = .choice, .key = key });
             }
+        } else if (sf_row) {
+            const live = enabled and override == null;
+            self.paintChoiceBox(hdc, p, cols.control, controls.shell_folder_add_label, live);
+            if (live) self.hit(.{ .rect = cols.control, .kind = .sf_add, .key = key });
         } else if (repeatable) {
             self.paintValueList(hdc, p, key, cols.control, editing);
         } else {
@@ -2813,9 +3131,10 @@ fn paintRow(self: *SettingsWindow, hdc: w32.HDC, p: panel_theme.Panel, item: Ite
     }
 
     if (font_row) cy = self.paintFontExtras(hdc, p, key, cols, cy, editing, draw);
+    if (sf_row) cy = self.paintShellFolderTable(hdc, p, key, cols, cy, enabled and override == null, draw);
 
-    // A repeatable key's values in effect.
-    if (repeatable) {
+    // A repeatable key's values in effect (the per-shell table shows its own).
+    if (repeatable and !sf_row) {
         const vals = r.values(self.gpa, key) catch &.{};
         defer self.gpa.free(vals);
         if (vals.len > 0) {
@@ -3875,6 +4194,7 @@ fn hitAt(self: *const SettingsWindow, x: i32, y: i32) ?Hit {
             .toast_body, .toast_show, .toast_undo, .toast_dismiss => true,
             .theme_mode, .theme_tab, .theme_filter, .theme_tile, .theme_all => true,
             .slider, .step_up, .step_down, .color_well, .color_reset, .flag => true,
+            .sf_add, .sf_shell, .sf_folder, .sf_remove => true,
             else => false,
         };
         if (in_list and !f.list.contains(x, y)) continue;
@@ -4021,6 +4341,10 @@ pub fn onLeftDown(self: *SettingsWindow, x: i32, y: i32) void {
             .info => self.toggleDoc(h.key),
             .open => self.openOverridingFile(h.key),
             .chip_remove => _ = self.removeValue(h.key, h.index),
+            .sf_add => self.openShellFolderAddMenu(h.rect),
+            .sf_shell => self.openShellFolderShellMenu(h.index, h.rect),
+            .sf_folder => _ = self.editShellFolderRow(h.index),
+            .sf_remove => _ = self.removeShellFolderRow(h.index),
             .new_remote_window => {
                 self.commitEdit();
                 remote_view.newRemoteWindow(self);
@@ -4113,7 +4437,7 @@ fn onMouseMove(self: *SettingsWindow, x: i32, y: i32) void {
     }
     const h = self.hitAt(x, y);
     const cursor = if (h) |hh| switch (hh.kind) {
-        .field, .add_field, .theme_filter => w32.IDC_IBEAM,
+        .field, .add_field, .theme_filter, .sf_folder => w32.IDC_IBEAM,
         else => w32.IDC_HAND,
     } else if (self.frame().search.contains(x, y)) w32.IDC_IBEAM else w32.IDC_ARROW;
     _ = w32.SetCursor(w32.LoadCursorW(null, cursor));

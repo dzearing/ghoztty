@@ -281,6 +281,95 @@ pub fn withFolder(
     return out.toOwnedSlice(alloc);
 }
 
+// ---------------------------------------------------------------------
+// The Settings table (T3910): Terminal > Shell > "Starting folder per
+// shell" shows the key as shell | folder rows instead of asking the user
+// to type `shell=folder`. The rules below are what its cells read and write.
+// ---------------------------------------------------------------------
+
+/// Whether two shell specs name the same shell (`pwsh` and `pwsh.exe`,
+/// `wsl:Ubuntu` and `WSL:ubuntu`).
+pub fn sameShell(a: []const u8, b: []const u8) bool {
+    return ofSpec(a).eql(ofSpec(b));
+}
+
+/// One row of the table: a shell and the folder in effect for it. `spec`
+/// is empty for a value that is not `shell=folder` at all; `folder` then
+/// holds its raw text, so the row still shows and can be removed. `last` is
+/// the file index of the entry the row shows.
+pub const TableRow = struct {
+    spec: []const u8,
+    folder: []const u8,
+    last: usize,
+};
+
+/// The table's rows for `values` (file order): one per shell, in the order
+/// each shell first appears, holding the folder in effect (the last entry
+/// for it wins, as `find` reads it). Allocated in `alloc`.
+pub fn tableRows(alloc: Allocator, values: []const []const u8) Allocator.Error![]TableRow {
+    var out: std.ArrayList(TableRow) = .empty;
+    outer: for (values, 0..) |raw, i| {
+        const e = Entry.parse(raw) orelse {
+            try out.append(alloc, .{ .spec = "", .folder = std.mem.trim(u8, raw, " \t"), .last = i });
+            continue;
+        };
+        for (out.items) |*row| if (row.spec.len > 0 and sameShell(row.spec, e.shell)) {
+            row.* = .{ .spec = e.shell, .folder = e.folder, .last = i };
+            continue :outer;
+        };
+        try out.append(alloc, .{ .spec = e.shell, .folder = e.folder, .last = i });
+    }
+    return out.toOwnedSlice(alloc);
+}
+
+/// `values` without `row`: every entry for its shell, or - for a malformed
+/// row - that one value.
+pub fn withoutRow(alloc: Allocator, values: []const []const u8, row: TableRow) Allocator.Error![]const []const u8 {
+    var out: std.ArrayList([]const u8) = .empty;
+    for (values, 0..) |v, i| {
+        if (row.spec.len == 0) {
+            if (i == row.last) continue;
+        } else if (Entry.parse(v)) |e| if (sameShell(e.shell, row.spec)) continue;
+        try out.append(alloc, v);
+    }
+    return out.toOwnedSlice(alloc);
+}
+
+/// `values` with one row set to `spec=folder`, in place: the row being
+/// edited is `at` (its spec; null for a new row). The entry lands where the
+/// first entry for `at` - or, for a new row, for `spec` - already is, so
+/// editing a cell never moves its row; with neither, it is appended. Every
+/// other entry for either shell is dropped, so a shell never has two rows.
+pub fn withRow(
+    alloc: Allocator,
+    values: []const []const u8,
+    at: ?[]const u8,
+    spec: []const u8,
+    folder: []const u8,
+) Allocator.Error![]const []const u8 {
+    const line = try std.fmt.allocPrint(alloc, "{s}={s}", .{ std.mem.trim(u8, spec, " \t"), std.mem.trim(u8, folder, " \t") });
+    const anchor = at orelse spec;
+    var out: std.ArrayList([]const u8) = .empty;
+    var placed = false;
+    for (values) |v| {
+        const e = Entry.parse(v) orelse {
+            try out.append(alloc, v);
+            continue;
+        };
+        const is_anchor = sameShell(e.shell, anchor);
+        if (!is_anchor and !sameShell(e.shell, spec)) {
+            try out.append(alloc, v);
+            continue;
+        }
+        if (is_anchor and !placed) {
+            try out.append(alloc, line);
+            placed = true;
+        }
+    }
+    if (!placed) try out.append(alloc, line);
+    return out.toOwnedSlice(alloc);
+}
+
 /// `argv` with a WSL `--cd ~` (the default home, T3749) replaced by
 /// `folder`, or null when the argv already names another folder or has no
 /// `--cd` to replace. Allocated in `alloc` (an arena in every caller).
@@ -404,6 +493,55 @@ test "T3909 withFolder: one entry for the shell, others kept, home drops it" {
     const o = try withFolder(a, &own, "wsl:Ubuntu", "/opt");
     try std.testing.expectEqual(@as(usize, 1), o.len);
     try std.testing.expectEqualStrings("wsl:Ubuntu=/opt", o[0]);
+}
+
+test "T3910 tableRows: one row per shell, first-seen order, last folder wins" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vals = [_][]const u8{ "wsl:Ubuntu=~/src", "pwsh.exe=C:\\src", "junk", "WSL:ubuntu=/opt" };
+    const rows = try tableRows(a, &vals);
+    try std.testing.expectEqual(@as(usize, 3), rows.len);
+    try std.testing.expectEqualStrings("WSL:ubuntu", rows[0].spec);
+    try std.testing.expectEqualStrings("/opt", rows[0].folder);
+    try std.testing.expectEqual(@as(usize, 3), rows[0].last);
+    try std.testing.expectEqualStrings("pwsh.exe", rows[1].spec);
+    // A malformed value is a row of its own, with no shell.
+    try std.testing.expectEqualStrings("", rows[2].spec);
+    try std.testing.expectEqualStrings("junk", rows[2].folder);
+    try std.testing.expect(sameShell("pwsh", "pwsh.exe"));
+    try std.testing.expect(!sameShell("wsl", "wsl:Ubuntu"));
+}
+
+test "T3910 withRow edits in place, adds at the end, never two rows for a shell" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    const vals = [_][]const u8{ "wsl:Ubuntu=~/src", "pwsh.exe=C:\\src", "wsl:ubuntu=/opt" };
+    // A folder edit keeps the row's place and folds its duplicate.
+    const f = try withRow(a, &vals, "wsl:Ubuntu", "wsl:Ubuntu", "~/git");
+    try std.testing.expectEqual(@as(usize, 2), f.len);
+    try std.testing.expectEqualStrings("wsl:Ubuntu=~/git", f[0]);
+    try std.testing.expectEqualStrings("pwsh.exe=C:\\src", f[1]);
+    // A new row is appended.
+    const n = try withRow(a, &vals, null, "cmd.exe", "C:\\w");
+    try std.testing.expectEqualStrings("cmd.exe=C:\\w", n[n.len - 1]);
+    try std.testing.expectEqual(@as(usize, 4), n.len);
+    // A new row for a shell already listed replaces that row, in its place.
+    const d = try withRow(a, &vals, null, "pwsh", "D:\\x");
+    try std.testing.expectEqual(@as(usize, 3), d.len);
+    try std.testing.expectEqualStrings("pwsh=D:\\x", d[1]);
+    // Changing a row's shell to one listed elsewhere leaves one row.
+    const s = try withRow(a, &vals, "pwsh.exe", "wsl:Ubuntu", "~");
+    try std.testing.expectEqual(@as(usize, 1), s.len);
+    try std.testing.expectEqualStrings("wsl:Ubuntu=~", s[0]);
+    // Removing a row drops every entry for its shell; a malformed row its value.
+    const r = try withoutRow(a, &vals, .{ .spec = "WSL:ubuntu", .folder = "/opt", .last = 2 });
+    try std.testing.expectEqual(@as(usize, 1), r.len);
+    try std.testing.expectEqualStrings("pwsh.exe=C:\\src", r[0]);
+    const junk = [_][]const u8{ "x", "pwsh=C:\\a" };
+    const j = try withoutRow(a, &junk, .{ .spec = "", .folder = "x", .last = 0 });
+    try std.testing.expectEqual(@as(usize, 1), j.len);
 }
 
 test "joinCommandLine round-trips through splitCommandLine" {

@@ -1,8 +1,8 @@
 {
     "guard":  "shell-starting-folder",
     "script":  "test/win32/shell-starting-folder.ps1",
-    "generated":  "2026-11-28T15:58:05-08:00",
-    "commit":  "eb6f11b636",
+    "generated":  "2026-11-28T16:59:34-08:00",
+    "commit":  "26b83ba741",
     "uncommitted":  [
                         "src/apprt/ipc/shell_folder.zig",
                         "src/apprt/win32/ipc_settings.zig",
@@ -10,14 +10,14 @@
                         "test/win32/shell-starting-folder.ps1"
                     ],
     "files":  {
-                  "src/apprt/ipc/shell_folder.zig":  "a6bd14c577b27ddeb1624f198a692635ef277d089f0f436cef616725a17ff736",
-                  "src/apprt/win32/ipc_settings.zig":  "859f4afd9b5ebe951ca121481154a474175c3050b149b7e7a8a008b70255118f",
+                  "src/apprt/ipc/shell_folder.zig":  "9b17df95dca8fd8ce76f329f031e52622820d127b6f94fa810ec66d85c976656",
+                  "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
                   "src/apprt/win32/IpcHandlers.zig":  "8a058458367ed01d03ce5384b15ced2cbdf1edc0e34d3c0ff8ff07db83cc914f",
-                  "src/apprt/win32/SettingsWindow.zig":  "14893db6260a4720216bab4725b0e3edae884d2e2624ff1f8f4bfb808ca5e902",
+                  "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
                   "src/apprt/win32/Surface.zig":  "1be3dc608684f05faf7460cc67c4e32ff3e698ee75a0db34253712a36b039d5d",
-                  "test/win32/shell-starting-folder.ps1":  "10c94dc5e35f7570a645a6a6408f691512c06badb18a594a4fdc3128d4c07dc4"
+                  "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e"
               },
     "code":  {
-                 "test/win32/shell-starting-folder.ps1":  "code1:6ce27d09dbe7a9516378ef971f6cb329bdd5193bda39ef1bd42069338b5a5e61"
+                 "test/win32/shell-starting-folder.ps1":  "code1:e27a83c0b130c44d7b1aa01663a798f3d339cec5fa44f8c5df2c3805ae75db02"
              }
 }

@@ -297,6 +297,45 @@ pub fn shellDefaultLabel(scripted: bool) []const u8 {
 
 pub const other_shell_label = "Other\u{2026}";
 
+/// What the per-shell folder table (T3910) shows for a row's shell spec, the
+/// way the Shell menu names it: `wsl:Ubuntu` is "WSL: Ubuntu", a bare `wsl`
+/// is every distro, `pwsh` / `C:\...\pwsh.exe` is the common shell's label, a
+/// Git Bash path is Git Bash; anything else is the spec as written. May
+/// write into `buf`.
+pub fn shellSpecLabel(buf: []u8, spec: []const u8) []const u8 {
+    const s = std.mem.trim(u8, spec, " \t\"");
+    if (wslSpecDistro(s)) |d| return std.fmt.bufPrint(buf, "WSL: {s}", .{d}) catch s;
+    const slash = std.mem.lastIndexOfAny(u8, s, "/\\");
+    var base = if (slash) |i| s[i + 1 ..] else s;
+    if (std.ascii.endsWithIgnoreCase(base, ".exe")) base = base[0 .. base.len - 4];
+    if (std.ascii.eqlIgnoreCase(base, "wsl")) return wsl_any_distro_label;
+    for (common_shells) |c| {
+        const prog = c.program[0 .. c.program.len - 4];
+        if (std.ascii.eqlIgnoreCase(base, prog)) return c.label;
+    }
+    if (std.ascii.eqlIgnoreCase(base, "bash") and slash != null and std.ascii.indexOfIgnoreCase(s, "git") != null) return git_bash_label;
+    return s;
+}
+
+/// A bare `wsl` row: it applies to every distro without one of its own.
+pub const wsl_any_distro_label = "WSL (any distro)";
+
+/// The table's Add button, and its caption when it has no rows (T3910).
+pub const shell_folder_add_label = "Add a Shell\u{2026}";
+pub const shell_folder_empty_caption = "No shell has a folder of its own yet. Add one to start it somewhere other than the default.";
+pub const shell_folder_bad_label = "Not readable";
+
+test "T3910 shellSpecLabel names a row's shell the way the Shell menu does" {
+    var b: [64]u8 = undefined;
+    try std.testing.expectEqualStrings("WSL: Ubuntu", shellSpecLabel(&b, "wsl:Ubuntu"));
+    try std.testing.expectEqualStrings(wsl_any_distro_label, shellSpecLabel(&b, "wsl.exe"));
+    try std.testing.expectEqualStrings("PowerShell 7 (pwsh.exe)", shellSpecLabel(&b, "pwsh"));
+    try std.testing.expectEqualStrings("PowerShell 7 (pwsh.exe)", shellSpecLabel(&b, "C:\\Program Files\\PowerShell\\7\\pwsh.exe"));
+    try std.testing.expectEqualStrings("Command Prompt (cmd.exe)", shellSpecLabel(&b, "CMD.EXE"));
+    try std.testing.expectEqualStrings(git_bash_label, shellSpecLabel(&b, "C:\\Program Files\\Git\\bin\\bash.exe"));
+    try std.testing.expectEqualStrings("nu.exe", shellSpecLabel(&b, "nu.exe"));
+}
+
 /// The program word of a command line: the first word, or a leading
 /// "quoted path".
 pub fn programOf(command: []const u8) []const u8 {

@@ -85,6 +85,11 @@ pub const Control = union(enum) {
     flags,
     shell: struct { scripted: bool },
     folder,
+    /// `shell-working-directory` (T3910): a shell | folder table, one row per
+    /// shell, each with a shell picker, a folder field checked for that
+    /// shell's family and a remove button, plus "Add a Shell...". The user
+    /// never types the key's `shell=folder` syntax.
+    shell_folders,
 
     /// The curated picker options, or null for any other control.
     pub fn options(self: Control) ?[]const Option {
@@ -326,7 +331,7 @@ const shell_rows = [_]Row{
     .{ .key = "command", .label = "Shell", .control = .{ .shell = .{ .scripted = false } } },
     .{ .key = "working-directory", .label = "Start new windows in", .control = .folder },
 } ++ (if (linux) [_]Row{} else [_]Row{
-    .{ .key = "shell-working-directory", .label = "Starting folder per shell", .control = .{ .list = .{ .placeholder = "wsl:Ubuntu=~/src" } }, .hint = "A folder for one shell, as shell=folder: wsl:Ubuntu=~/src, pwsh.exe=C:\\src. A WSL shell takes a Linux folder (default ~); prefer one in your Linux home, ~/..., since folders under /mnt/c and other Windows drives are slow from WSL. Used when a new pane has no folder of its own." },
+    .{ .key = "shell-working-directory", .label = "Starting folder per shell", .control = .shell_folders, .hint = "Give one shell its own starting folder. A WSL shell takes a Linux folder (default ~); one in your Linux home, ~/..., is fastest, since folders under /mnt/c and other Windows drives are slow from WSL. Used when a new pane has no folder of its own." },
 }) ++ [_]Row{
     .{ .key = "window-inherit-working-directory", .label = "New windows open in the current folder", .control = .toggle },
     .{ .key = "split-inherit-working-directory", .label = "New panes open in the current folder", .control = .toggle },

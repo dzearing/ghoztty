@@ -1,14 +1,14 @@
 {
     "guard":  "palette-shell-pick",
     "script":  "test/win32/palette-shell-pick.ps1",
-    "generated":  "2026-11-28T16:14:16-08:00",
-    "commit":  "eb6f11b636",
+    "generated":  "2026-11-28T17:16:41-08:00",
+    "commit":  "26b83ba741",
     "uncommitted":  [
                         "src/apprt/win32/settings_controls.zig"
                     ],
     "files":  {
                   "src/apprt/win32/commands.zig":  "db6fe67c3f5a6f69520f855ceb87bef108d544d80505e04fcc5f8b6514293f29",
-                  "src/apprt/win32/settings_controls.zig":  "c786035c253a1ee9ca6c5603edf464ef5fabd5ab088d4da30645a633e748d9ae",
+                  "src/apprt/win32/settings_controls.zig":  "823a51ef5c0390edea94c53208ba6f727b6d68d2264f1da4fee64c570a13900d",
                   "test/win32/palette-shell-pick.ps1":  "27fb59f9428fa25200a43c27e3f45ad1eb59e728f3be37095a13b5f92a2edd22"
               },
     "code":  {

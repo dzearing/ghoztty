@@ -170,6 +170,13 @@ pub const Op = enum {
     @"list-remove",
     // Typing into a field without Enter: the as-you-type check (T3770).
     typing,
+    // The per-shell folder table (T3910): "Add a Shell..."'s pick
+    // (--value=<spec>), a row's folder field (--index), a row's shell
+    // picker (--index --value=<spec>) and its remove button (--index).
+    @"shell-folder-add",
+    @"shell-folder-edit",
+    @"shell-folder-shell",
+    @"shell-folder-remove",
 };
 
 /// The Font row (T3766): a curated `.font` control.
@@ -320,6 +327,16 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
                 ok = w.model.problem(key) == null;
             }
         },
+        .@"shell-folder-add" => {
+            const spec = req.value orelse return errorResponse(alloc, "--value=<shell spec> is required for --op=shell-folder-add", .{});
+            ok = w.addShellFolderRow(spec);
+        },
+        .@"shell-folder-edit" => ok = w.editShellFolderRow(req.index orelse 0),
+        .@"shell-folder-shell" => {
+            const spec = req.value orelse return errorResponse(alloc, "--value=<shell spec> is required for --op=shell-folder-shell", .{});
+            ok = w.pickShellFolderShell(req.index orelse 0, spec);
+        },
+        .@"shell-folder-remove" => ok = w.removeShellFolderRow(req.index orelse 0),
         .@"list-remove" => {
             const key = req.key orelse return errorResponse(alloc, "--key is required for --op=list-remove", .{});
             ok = if (isFontRow(key)) w.removeFallback(req.index orelse 0) else w.removeValue(key, req.index orelse 0);
@@ -1043,6 +1060,7 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
                         try jws.write(menu.checked);
                     }
                 }
+                if (row.control == .shell_folders) try writeShellFolders(jws, alloc, w);
                 if (row.control == .flags) {
                     const ctl = @import("settings_controls.zig");
                     try jws.objectField("flags");
@@ -1070,6 +1088,42 @@ fn writeState(jws: *std.json.Stringify, alloc: Allocator, w_opt: ?*SettingsWindo
     }
     try jws.endObject();
     try jws.endObject();
+}
+
+/// T3910: the per-shell folder table as it paints: "shell_folders" is its
+/// rows (`spec` as the file spells it, `label` as the cell shows it, the
+/// `folder`, the shell's `family`), and "shell_folder_edit" the open cell
+/// (`at` null for a new row) or null.
+fn writeShellFolders(jws: anytype, alloc: Allocator, w: *SettingsWindow) !void {
+    const shell_folder = @import("../ipc/shell_folder.zig");
+    var arena_state = std.heap.ArenaAllocator.init(alloc);
+    defer arena_state.deinit();
+    const rows = try w.shellFolderRows(arena_state.allocator());
+    try jws.objectField("shell_folders");
+    try jws.beginArray();
+    for (rows) |row| {
+        var lb: [256]u8 = undefined;
+        try jws.beginObject();
+        try jws.objectField("spec");
+        try jws.write(row.spec);
+        try jws.objectField("label");
+        try jws.write(if (row.spec.len == 0) settings_controls.shell_folder_bad_label else settings_controls.shellSpecLabel(&lb, row.spec));
+        try jws.objectField("folder");
+        try jws.write(row.folder);
+        try jws.objectField("family");
+        try jws.write(if (row.spec.len == 0) null else @tagName(shell_folder.ofSpec(row.spec).family()));
+        try jws.endObject();
+    }
+    try jws.endArray();
+    try jws.objectField("shell_folder_edit");
+    if (w.shellFolderEdit()) |e| {
+        try jws.beginObject();
+        try jws.objectField("at");
+        try jws.write(e.at());
+        try jws.objectField("spec");
+        try jws.write(e.spec());
+        try jws.endObject();
+    } else try jws.write(null);
 }
 
 const testing = std.testing;

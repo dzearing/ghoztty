@@ -49,6 +49,13 @@
 #      typed Windows folder is refused, ~/src2 is written as the shell's one
 #      wsl= entry (working-directory untouched) and a new window starts there,
 #      Linux home drops the entry, and a Windows shell gets the Windows row back.
+#   I  (persistence OFF only, T3910) 'Starting folder per shell' is a shell |
+#      folder table: the file's entries read back as shell + folder pairs,
+#      Add a Shell... > WSL: Ubuntu + ~/src writes wsl:Ubuntu=~/src, a folder
+#      that does not fit the row's shell is refused with the file untouched,
+#      a folder edit and a shell pick rewrite their row in place, remove
+#      drops it, and the painted folder cell is a real hit. D/E/G above drive
+#      the same key through its raw typed path, which the rules still check.
 #
 # -NegativeControl starts the app WITHOUT the per-shell lines and keeps A's
 # assertion, so A must go red: the proof that A can tell the two apart.
@@ -506,6 +513,73 @@ try {
         $menu = @($row.menu | Where-Object { $null -ne $_ })
         Assert ($null -ne $c -and $c.data.ok -and ($menu -contains 'Where Ghoztty was launched') -and ($menu -contains 'Home folder') -and -not ($menu -contains 'Linux home (~)')) "H: switching the shell back to a Windows one restores the Windows row (menu '$($menu -join ' | ')')"
         Assert ($null -ne $row -and ([string]$row.display) -like '*\global') "H: showing the Windows working-directory again (display '$($row.display)')"
+
+        # --- I (T3910): the row is a shell | folder table ------------------
+        # The user: "starting folder for new shell is WEIRD!!!!" - the row
+        # was a raw list whose placeholder was the key's own wsl:Ubuntu=~/src
+        # syntax. Now each shell is a row with a shell picker and a folder
+        # field checked for that shell's family; nobody types shell=.
+        $cfgI = Read-Config
+        $s = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=state', '--page=terminal')
+        $row = $null
+        foreach ($rr in @($s.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        $sf = @($row.shell_folders)
+        $pairs = ($sf | ForEach-Object { "$($_.spec)|$($_.folder)|$($_.family)" }) -join ' ; '
+        Assert ($null -ne $row -and [string]$row.control -eq 'shell_folders') "I: the row is the shell | folder table, not a raw list (control '$($row.control)')"
+        Assert ($sf.Count -eq 2 -and $sf[0].spec -eq 'notwsl.exe' -and (Test-SameDir $sf[0].folder $start) -and $sf[1].spec -eq 'pwsh.exe' -and (Test-SameDir $sf[1].folder $elsewhere)) "I: it shows the file's entries as shell + folder pairs, in file order (rows '$pairs')"
+        Assert ($sf.Count -eq 2 -and $sf[1].label -eq 'PowerShell 7 (pwsh.exe)' -and $sf[0].family -eq 'windows') "I: each shell is named the way the Shell menu names it (label '$($sf[1].label)')"
+        Assert (-not ([string]$row.hint -match 'shell=folder') -and -not ([string]$row.hint -match '=~/src')) "I: the hint no longer teaches the shell=folder syntax (hint '$($row.hint)')"
+
+        $a = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shell-folder-add', '--value=wsl:Ubuntu')
+        Assert ($null -ne $a -and $a.data.ok -and $a.data.editing -eq 'shell-working-directory') "I: Add a Shell... > WSL: Ubuntu opens a new row's folder field (ok '$($a.data.ok)', editing '$($a.data.editing)')"
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--key=shell-working-directory', '--value=C:\src')
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($null -ne $row -and $row.problem -and $null -ne $row.shell_folder_edit -and $null -eq $row.shell_folder_edit.at -and $row.shell_folder_edit.spec -eq 'wsl:Ubuntu') "I: a Windows folder in the WSL row's field is refused as it is typed (problem '$($row.problem)')"
+        $k = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=key', '--value=enter')
+        Assert ($k.data.editing -eq 'shell-working-directory' -and (Read-Config) -eq $cfgI) "I: Enter keeps it in the field and the file is untouched (editing '$($k.data.editing)')"
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--key=shell-working-directory', '--value=~/src')
+        $k = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=key', '--value=enter')
+        $cfgAdd = Read-Config
+        Assert (-not $k.data.editing -and $cfgAdd -match [regex]::Escape('shell-working-directory = wsl:Ubuntu=~/src')) "I: ~/src for WSL: Ubuntu is written as shell-working-directory = wsl:Ubuntu=~/src (editing '$($k.data.editing)')"
+        $row = $null
+        foreach ($rr in @($k.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        $sf = @($row.shell_folders)
+        Assert ($sf.Count -eq 3 -and $sf[2].spec -eq 'wsl:Ubuntu' -and $sf[2].folder -eq '~/src' -and $sf[2].label -eq 'WSL: Ubuntu' -and $sf[2].family -eq 'wsl') "I: and the table gains a WSL: Ubuntu | ~/src row (rows '$(($sf | ForEach-Object { "$($_.spec)|$($_.folder)" }) -join ' ; ')')"
+
+        $bad = Join-Path $tmp 'no-such-folder'
+        $e = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shell-folder-edit', '--index=0')
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--key=shell-working-directory', "--value=$bad")
+        $row = $null
+        foreach ($rr in @($t.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($e.data.ok -and $null -ne $row -and $row.problem -and $row.shell_folder_edit.at -eq 'notwsl.exe') "I: a Windows row's folder field refuses a folder that does not exist (problem '$($row.problem)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=key', '--value=enter'))
+        Assert ((Read-Config) -eq $cfgAdd) 'I: and Enter leaves the file untouched'
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape'))
+        $e = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shell-folder-edit', '--index=0')
+        $t = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=typing', '--key=shell-working-directory', "--value=$near")
+        $k = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=key', '--value=enter')
+        $lines = @(((Read-Config) -split "`n") | Where-Object { $_ -match '^shell-working-directory = ' } | ForEach-Object { $_.Trim() })
+        Assert ($lines.Count -eq 3 -and $lines[0] -eq "shell-working-directory = notwsl.exe=$near") "I: editing a row's folder rewrites that row in place (lines '$($lines -join ' | ')')"
+
+        $c = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shell-folder-shell', '--index=0', '--value=wsl:Debian')
+        Assert ($null -ne $c -and -not $c.data.ok -and $c.data.editing -eq 'shell-working-directory' -and ((Read-Config) -split "`n").Count -eq ($cfgAdd -split "`n").Count) "I: switching a Windows-folder row to WSL: Debian is held in the row's field, not written (ok '$($c.data.ok)', editing '$($c.data.editing)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape'))
+        $c = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shell-folder-shell', '--index=1', '--value=cmd.exe')
+        $lines = @(((Read-Config) -split "`n") | Where-Object { $_ -match '^shell-working-directory = ' } | ForEach-Object { $_.Trim() })
+        Assert ($c.data.ok -and $lines.Count -eq 3 -and $lines[1] -eq "shell-working-directory = cmd.exe=$elsewhere" -and -not (($lines -join '|') -match 'pwsh')) "I: picking Command Prompt for the pwsh row renames that row and keeps its folder (lines '$($lines -join ' | ')')"
+        $x = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shell-folder-remove', '--index=2')
+        $lines = @(((Read-Config) -split "`n") | Where-Object { $_ -match '^shell-working-directory = ' } | ForEach-Object { $_.Trim() })
+        Assert ($x.data.ok -and $lines.Count -eq 2 -and -not (($lines -join '|') -match 'wsl:Ubuntu')) "I: a row's remove button drops it from the file (lines '$($lines -join ' | ')')"
+
+        # The painted table: its cells are real, clickable hits.
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=reveal', '--key=shell-working-directory'))
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=shot', "--path=$(Join-Path $tmp 'sf-table.png')"))
+        $k = Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=click', '--value=sf_folder:shell-working-directory')
+        $row = $null
+        foreach ($rr in @($k.data.rows)) { if ([string]$rr.key -eq 'shell-working-directory') { $row = $rr } }
+        Assert ($k.data.ok -and $k.data.editing -eq 'shell-working-directory' -and $row.shell_folder_edit.at -eq 'notwsl.exe') "I: clicking the first row's painted folder cell opens that row's field (ok '$($k.data.ok)', at '$($row.shell_folder_edit.at)')"
+        [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=escape'))
         [void](Invoke-GhozttyIpc -Action 'settings' -Arguments @('--op=close'))
 
         # ================= persistence ON: agent panes ====================
@@ -549,4 +623,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'shell-starting-folder' -MinPass 46
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'shell-starting-folder' -MinPass 62
