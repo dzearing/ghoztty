@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-11-29T04:27:38-08:00",
-    "commit":  "3360f64c67",
+    "generated":  "2026-11-29T04:28:12-08:00",
+    "commit":  "c09517d4c7",
     "uncommitted":  [
 
                     ],
