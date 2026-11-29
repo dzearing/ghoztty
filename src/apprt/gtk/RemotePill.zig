@@ -17,8 +17,8 @@
 //! the window controls in the tab bar. Whichever bar is shown carries it.
 //!
 //! Click: a broken pill reconnects now (`RemoteReconnect.manualReconnect`).
-//! A working one opens the Remote Activity Monitor on Mac and Windows; the GTK
-//! app has none yet (T3818), so there it does nothing but say so in the log.
+//! A working one opens the Remote Activity Monitor on the window's own
+//! connection (`ActivityMonitor.openFor`, T3818), as on Mac and Windows.
 //!
 //! GTK main thread only.
 
@@ -111,7 +111,11 @@ pub fn paint(w: Widgets, link: ?*RemoteLink.Link) void {
 }
 
 /// A click on the pill of a window riding `link`.
-pub fn clicked(link: ?*RemoteLink.Link, reconnect: *const fn (*RemoteLink.Link) void) void {
+pub fn clicked(
+    link: ?*RemoteLink.Link,
+    reconnect: *const fn (*RemoteLink.Link) void,
+    activity: *const fn (*RemoteLink.Link) void,
+) void {
     const l = link orelse return;
     switch (pill_words.clickAction(pill_words.modeFor(l.reconnect.ladder))) {
         .reconnect => {
@@ -121,7 +125,8 @@ pub fn clicked(link: ?*RemoteLink.Link, reconnect: *const fn (*RemoteLink.Link) 
         },
         .activity => {
             last_click = .activity;
-            log.info("remote pill: {s} clicked while connected; the Linux app has no Remote Activity Monitor yet (T3818)", .{l.machine.displayName()});
+            log.info("remote pill: {s} clicked while connected; opening the Activity Monitor", .{l.machine.displayName()});
+            activity(l);
         },
     }
 }

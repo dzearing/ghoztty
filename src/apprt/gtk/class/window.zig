@@ -46,6 +46,7 @@ const RemoteLink = @import("../RemoteLink.zig");
 const RemotePill = @import("../RemotePill.zig");
 const IpcHandlers = @import("../IpcHandlers.zig");
 const RemoteReconnect = @import("../RemoteReconnect.zig");
+const ActivityMonitor = @import("../ActivityMonitor.zig");
 const Workspaces = @import("../Workspaces.zig");
 const shell_pick = @import("../shell_pick.zig");
 const SettingsWindow = @import("../SettingsWindow.zig");
@@ -1440,9 +1441,10 @@ pub const Window = extern struct {
         return pills[0];
     }
 
-    /// A click on either pill: a broken link reconnects now.
+    /// A click on either pill: a broken link reconnects now; a working one
+    /// opens the Remote Activity Monitor on it (T3818).
     pub fn clickRemotePill(self: *Self) void {
-        RemotePill.clicked(IpcHandlers.remoteLinkOf(self), &RemoteReconnect.manualReconnect);
+        RemotePill.clicked(IpcHandlers.remoteLinkOf(self), &RemoteReconnect.manualReconnect, &ActivityMonitor.openFor);
     }
 
     fn remotePillClicked(_: *anyopaque, self: *Self) callconv(.c) void {

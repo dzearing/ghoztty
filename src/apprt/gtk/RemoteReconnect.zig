@@ -53,6 +53,7 @@ const connection = @import("../../remote/connection.zig");
 const tcp_dial = @import("../../remote/tcp_dial.zig");
 const relay_dial = @import("../../remote/relay_dial.zig");
 const RemoteLink = @import("RemoteLink.zig");
+const ActivityMonitor = @import("ActivityMonitor.zig");
 const ipc_remote_window = @import("ipc_remote_window.zig");
 
 const Application = @import("class/application.zig").Application;
@@ -600,6 +601,10 @@ fn applySwap(
     // ONLY NOW may the old transport go (kept, never freed).
     std.debug.assert(guard.mayRetireOld());
     link.dialed = old;
+    // A Remote Activity Monitor borrowing the old transport follows the
+    // panes onto the fresh one, while the old is still up to unsubscribe
+    // from (T3818; win32 T614 `rebindBorrowed`).
+    ActivityMonitor.rebind(link, old.conn(), fresh.conn());
     link.replaceTransport(fresh);
     guard.onRetired();
     watch(link);

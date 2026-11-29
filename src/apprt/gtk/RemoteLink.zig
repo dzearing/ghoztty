@@ -200,6 +200,8 @@ pub const Link = struct {
     pub fn retire(self: *Link) void {
         if (self.retired) return;
         self.retired = true;
+        // A panel borrowing the connection lets go while it is still up.
+        if (on_retire) |hook| hook(self);
         // The ladder ends with the link: a dial in flight lands stale, and
         // the dying transport's transitions are noise. `clearStateHandler`
         // returns once any running handler has finished.
@@ -225,6 +227,11 @@ pub const Link = struct {
         shutdownAsync(old.conn());
     }
 };
+
+/// Called by `Link.retire` before the connection is shut down: the Activity
+/// Monitor (T3818) drops its metrics subscription on it. A hook rather than
+/// an import, so this module stays free of widget code.
+pub var on_retire: ?*const fn (*Link) void = null;
 
 /// Shut a connection down on its own thread (`shutdown` joins the
 /// connection's threads; a peer that does not let go would wedge the app).

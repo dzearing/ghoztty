@@ -228,6 +228,7 @@ pub fn handleSeam(app: Context, request: Request) Allocator.Error!server.SeamRep
     if (std.mem.eql(u8, request.action, "label-weights")) return .{ .reply = try labelWeightsSeam(app, request) };
     if (std.mem.eql(u8, request.action, "machine-chooser")) return .{ .reply = try @import("ipc_machine_chooser.zig").seam(app, request) };
     if (std.mem.eql(u8, request.action, "remote-pill")) return .{ .reply = try @import("ipc_remote_pill.zig").seam(app, request) };
+    if (std.mem.eql(u8, request.action, "activity-monitor")) return .{ .reply = try @import("ipc_activity_monitor.zig").seam(app, request) };
     if (!std.mem.eql(u8, request.action, "capture-pane")) return .unhandled;
     return .{ .reply = try capturePane(app, request) };
 }
@@ -3442,6 +3443,45 @@ const PaneIterator = struct {
 
 fn paneIterator(app: Context) PaneIterator {
     return .{ .windows = windowIterator(app) };
+}
+
+/// One tab's terminal panes, in split order (T3818): the unit the Activity
+/// Monitor's "Window / Pane" column names panes within (win32
+/// `activity_view.collectPanes`, one (window, tab) group at a time).
+pub const TabGroup = struct {
+    window: *Window,
+    tab_index: usize,
+    tab_count: usize,
+    /// Borrowed from the tab; valid until the GTK main loop runs again.
+    tab_title: []const u8,
+    surfaces: []const *Surface,
+};
+
+/// Every tab of every window, in the CLI's window order, with its panes.
+pub fn tabGroups(arena: Allocator, app: Context) Allocator.Error![]const TabGroup {
+    var out: std.ArrayList(TabGroup) = .empty;
+    for (try listOrder(arena, app)) |window| {
+        const tab_view = window.getTabView();
+        const pages: usize = @intCast(@max(tab_view.getNPages(), 0));
+        for (0..pages) |i| {
+            const page = tab_view.getNthPage(@intCast(i));
+            const tab = gobject.ext.cast(Tab, page.getChild()) orelse continue;
+            const tree = tab.getSplitTree().getTree() orelse continue;
+            var surfaces: std.ArrayList(*Surface) = .empty;
+            for (tree.nodes) |node| switch (node) {
+                .leaf => |s| try surfaces.append(arena, s),
+                .split => {},
+            };
+            try out.append(arena, .{
+                .window = window,
+                .tab_index = i,
+                .tab_count = pages,
+                .tab_title = cstr(page.getTitle()),
+                .surfaces = surfaces.items,
+            });
+        }
+    }
+    return out.items;
 }
 
 /// A window's IPC name, minting `window-N` the first time one is asked for
