@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-11-29T10:57:19-08:00",
-    "commit":  "c58f70291c",
+    "generated":  "2026-11-29T12:45:27-08:00",
+    "commit":  "a632040796",
     "uncommitted":  [
-
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -50,7 +50,7 @@
                   "scripts/git-commit-guard.ps1":  "51fcf4881b95883941dbdb3ec062e11436951769a9f07351ea8cd11e9f887ef9",
                   "scripts/glass-viewer-onscreen.ps1":  "402d6bedef7961f660a9806dd9cb9bea09da4050b8bee78a0755ba8ceb528685",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
-                  "scripts/go-loop-exec.ps1":  "2f997a60a86446e90fd27b327f6bf5a8790664c7599629d49ac7bc011363566d",
+                  "scripts/go-loop-exec.ps1":  "c5aec26a63700e415ba9bc7ce50ef47e017ced6b256b7a3f4f42910aec979b76",
                   "scripts/go-loop-health.ps1":  "87ca2bf518da426b05fb607d5afcc0c0c80ed21d4b7a57b8e23c459c2ef0fcf0",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
@@ -114,7 +114,7 @@
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "5f5ec9cdcfba93cfbc8dddbda732e4533e1dfc1e44d425085c09c276a807a86a",
+                  "scripts/parity-tasks.ps1":  "41aa3b0910bfa6e2a0b482dd0d4823bb52098fda9c2559a38392e6ed43a0956b",
                   "scripts/perf-baseline.ps1":  "7b2d6b59c7a20654fb4f1a8ea40dae951a2be4c03734bd33768b4d049a88b91f",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",

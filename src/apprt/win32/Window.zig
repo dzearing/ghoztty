@@ -17904,6 +17904,11 @@ fn compDragThreadStop(self: *Window) void {
         "divider drag thread stall skips same={d} empty={d} dead={d} nocursor={d} commit_retries={d}",
         .{ st.stall_same, st.stall_empty, st.stall_dead, st.stall_nocursor, st.commit_retries },
     );
+    // T2814: where the cursor-to-commit lag goes.
+    log.info(
+        "divider drag thread lag split lock_p95_us={d} lock_max_us={d} write_p95_us={d} write_max_us={d} commit_p95_us={d} commit_max_us={d} read_p95_us={d} read_max_us={d}",
+        .{ st.lockP95(), st.lock_max_us, st.writeP95(), st.write_max_us, st.commitP95(), st.commit_max_us, st.readP95(), st.read_max_us },
+    );
 }
 
 /// The compositor half of a drag move (T2769): every pane of the active tab

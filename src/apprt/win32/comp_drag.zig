@@ -332,19 +332,64 @@ pub const ThreadStats = struct {
     lag_us: [256]u32 = undefined,
     lag_n: usize = 0,
     lag_max_us: u32 = 0,
+    /// The same writes' lag split in three (T2814), same ring index as
+    /// `lag_us`: waiting for the device lock, writing the poses, and the
+    /// device Commit itself. `read_us` is the cursor read BEFORE the sample
+    /// exists (a file read under the test seam), outside `lag_us`.
+    read_us: [256]u32 = undefined,
+    lock_us: [256]u32 = undefined,
+    write_us: [256]u32 = undefined,
+    commit_us: [256]u32 = undefined,
+    read_max_us: u32 = 0,
+    lock_max_us: u32 = 0,
+    write_max_us: u32 = 0,
+    commit_max_us: u32 = 0,
+
+    pub const Split = struct { read_us: u32 = 0, lock_us: u32 = 0, write_us: u32 = 0, commit_us: u32 = 0 };
 
     pub fn recordWrite(self: *ThreadStats, lag_us: u32, in_stall: bool, was_clamped: bool) void {
+        self.recordWriteSplit(lag_us, .{}, in_stall, was_clamped);
+    }
+
+    pub fn recordWriteSplit(self: *ThreadStats, lag_us: u32, split: Split, in_stall: bool, was_clamped: bool) void {
         self.writes +|= 1;
         if (in_stall) self.writes_in_stall +|= 1;
         if (was_clamped) self.clamped +|= 1;
-        self.lag_us[self.lag_n % self.lag_us.len] = lag_us;
+        const i = self.lag_n % self.lag_us.len;
+        self.lag_us[i] = lag_us;
+        self.read_us[i] = split.read_us;
+        self.lock_us[i] = split.lock_us;
+        self.write_us[i] = split.write_us;
+        self.commit_us[i] = split.commit_us;
         self.lag_n += 1;
         self.lag_max_us = @max(self.lag_max_us, lag_us);
+        self.read_max_us = @max(self.read_max_us, split.read_us);
+        self.lock_max_us = @max(self.lock_max_us, split.lock_us);
+        self.write_max_us = @max(self.write_max_us, split.write_us);
+        self.commit_max_us = @max(self.commit_max_us, split.commit_us);
+    }
+
+    fn ringP95(self: *const ThreadStats, ring: []const u32) u32 {
+        const n = @min(self.lag_n, ring.len);
+        var copy: [256]u32 = undefined;
+        @memcpy(copy[0..n], ring[0..n]);
+        return percentile(copy[0..n], 95);
     }
 
     pub fn lagP95(self: *ThreadStats) u32 {
-        const n = @min(self.lag_n, self.lag_us.len);
-        return percentile(self.lag_us[0..n], 95);
+        return self.ringP95(&self.lag_us);
+    }
+    pub fn readP95(self: *const ThreadStats) u32 {
+        return self.ringP95(&self.read_us);
+    }
+    pub fn lockP95(self: *const ThreadStats) u32 {
+        return self.ringP95(&self.lock_us);
+    }
+    pub fn writeP95(self: *const ThreadStats) u32 {
+        return self.ringP95(&self.write_us);
+    }
+    pub fn commitP95(self: *const ThreadStats) u32 {
+        return self.ringP95(&self.commit_us);
     }
 };
 
@@ -420,4 +465,18 @@ test "ThreadStats: writes, stall writes and the lag percentile" {
     try std.testing.expectEqual(@as(u32, 1000), s.lag_max_us);
     var empty: ThreadStats = .{};
     try std.testing.expectEqual(@as(u32, 0), empty.lagP95());
+    try std.testing.expectEqual(@as(u32, 0), empty.lockP95());
+}
+
+test "ThreadStats: the lag splits into lock wait, write and commit (T2814)" {
+    var s: ThreadStats = .{};
+    var i: u32 = 1;
+    while (i <= 100) : (i += 1) s.recordWriteSplit(i * 10, .{ .lock_us = i, .write_us = 2 * i, .commit_us = 3 * i }, false, false);
+    try std.testing.expectEqual(@as(u32, 95), s.lockP95());
+    try std.testing.expectEqual(@as(u32, 190), s.writeP95());
+    try std.testing.expectEqual(@as(u32, 285), s.commitP95());
+    try std.testing.expectEqual(@as(u32, 300), s.commit_max_us);
+    // Reading a percentile leaves the rings in write order (they are copied).
+    try std.testing.expectEqual(@as(u32, 1), s.lock_us[0]);
+    try std.testing.expectEqual(@as(u32, 950), s.lagP95());
 }

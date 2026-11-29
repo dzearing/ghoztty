@@ -279,8 +279,12 @@ fn tick(self: *CompDragThread) void {
         if (in_stall) self.stats.stall_nocursor +|= 1;
         return;
     };
+    // The sample is taken now: the lag runs from here. Reading it (a file
+    // open under the test seam, a GetCursorPos otherwise) is its own figure.
+    const t_cur = std.time.Instant.now() catch t0;
     self.acquire();
     defer self.release();
+    const t_lock = std.time.Instant.now() catch t_cur;
     self.stats.ticks +|= 1;
     if (in_stall) self.stats.ticks_in_stall +|= 1;
     if (self.dead or self.n == 0) {
@@ -308,6 +312,7 @@ fn tick(self: *CompDragThread) void {
             return;
         }
     }
+    const t_write = std.time.Instant.now() catch t_lock;
     const hr = chrome_comp.commitDevice(self.dcomp);
     if (hr < 0) {
         // The window thread draws its chrome surfaces (BeginDraw..EndDraw)
@@ -327,8 +332,17 @@ fn tick(self: *CompDragThread) void {
     self.commit_refusals = 0;
     self.written_gen = self.gen;
     self.written_d = d;
-    const lag: u32 = if (std.time.Instant.now()) |t1| @intCast(@min(t1.since(t0) / std.time.ns_per_us, std.math.maxInt(u32))) else |_| 0;
-    self.stats.recordWrite(lag, in_stall, d != raw);
+    const t1 = std.time.Instant.now() catch t_write;
+    self.stats.recordWriteSplit(usBetween(t_cur, t1), .{
+        .read_us = usBetween(t0, t_cur),
+        .lock_us = usBetween(t_cur, t_lock),
+        .write_us = usBetween(t_lock, t_write),
+        .commit_us = usBetween(t_write, t1),
+    }, in_stall, d != raw);
+}
+
+fn usBetween(a: std.time.Instant, b: std.time.Instant) u32 {
+    return @intCast(@min(b.since(a) / std.time.ns_per_us, std.math.maxInt(u32)));
 }
 
 /// `GHOZTTY_DEBUG_DRAG_STALL_MS=<n>` (debug builds): block the window thread

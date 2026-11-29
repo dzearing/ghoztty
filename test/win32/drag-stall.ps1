@@ -33,8 +33,9 @@
 #               grab point - the oracle's own negative: an edge that does
 #               not move must score zero writes in the stall.
 #   nostall   : no stall, thread on: the thread's cursor-to-commit lag, held
-#               under 8 ms (half a frame), the window-thread path's own
-#               figure from the same drag's comp line recorded beside it.
+#               under 2 ms, and its device-lock wait under 0.5 ms (T2814:
+#               the `divider drag thread lag split` line), the window-thread
+#               path's own figure from the same drag's comp line beside it.
 #
 #   powershell -NoProfile -File test\win32\drag-stall.ps1            # -StallMs 500
 #   powershell -NoProfile -File test\win32\drag-stall.ps1 -StallMs 50
@@ -139,6 +140,25 @@ function Get-ThreadLines([string]$log) {
     return @($out)
 }
 
+# T2814: the same lag split into lock wait, pose writes and the device Commit
+# (plus the cursor read, which precedes the sample and is outside the lag).
+function Get-SplitLine([string]$log) {
+    if (-not (Test-Path $log)) { return $null }
+    $last = $null
+    foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
+        if ($l -match ('divider drag thread lag split lock_p95_us=(\d+) lock_max_us=(\d+) write_p95_us=(\d+) ' +
+                'write_max_us=(\d+) commit_p95_us=(\d+) commit_max_us=(\d+) read_p95_us=(\d+) read_max_us=(\d+)')) {
+            $last = [pscustomobject]@{
+                LockP95 = [int]$Matches[1]; LockMax = [int]$Matches[2]
+                WriteP95 = [int]$Matches[3]; WriteMax = [int]$Matches[4]
+                CommitP95 = [int]$Matches[5]; CommitMax = [int]$Matches[6]
+                ReadP95 = [int]$Matches[7]; ReadMax = [int]$Matches[8]
+            }
+        }
+    }
+    return $last
+}
+
 function Get-CompLine([string]$log) {
     if (-not (Test-Path $log)) { return $null }
     $last = $null
@@ -232,7 +252,7 @@ function Invoke-Arm([string]$arm) {
         # Why a stall tick wrote nothing (same travel / no model / dead / no cursor).
         $skips = @(Select-String -LiteralPath $log -Pattern 'divider drag thread stall skips (.*)$' -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -Last 1
-        return @{ Thread = $th; Comp = $comp; Started = $started; Stalls = $stalls; Lines = @(Get-ThreadLines $log).Count; Skips = $skips }
+        return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log); Started = $started; Stalls = $stalls; Lines = @(Get-ThreadLines $log).Count; Skips = $skips }
     } finally {
         [T2770CursorWriter]::Join()
         Kill-RepoInstances
@@ -253,6 +273,11 @@ try {
             $(if ($c) { "commits=$($c.Commits) mean=$($c.MeanUs)us max=$($c.MaxUs)us" } else { 'none' }),
             $r[$arm].Started, $r[$arm].Stalls)
         if ($r[$arm].Skips) { Rep ("  {0,-8} stall skips: {1}" -f $arm, $r[$arm].Skips) }
+        $sp = $r[$arm].Split
+        if ($sp) {
+            Rep ("  {0,-8} lag split p95/max us: lock {1}/{2}  write {3}/{4}  commit {5}/{6}   (cursor read, outside the lag: {7}/{8})" -f $arm,
+                $sp.LockP95, $sp.LockMax, $sp.WriteP95, $sp.WriteMax, $sp.CommitP95, $sp.CommitMax, $sp.ReadP95, $sp.ReadMax)
+        }
     }
     Rep ''
     $th = $r['thread'].Thread
@@ -278,15 +303,26 @@ try {
     }
     $ns = $r['nostall'].Thread
     $nc = $r['nostall'].Comp
-    # The bar is half a 60 Hz frame (T2770 measured 0.7-4.4 ms p95 in a debug
-    # build; T2814 owns finding where the worst of it goes). The window-thread figure beside
-    # it is that path's best case - from the move's start, not counting the
-    # time the move waited in the queue behind the pass before it.
-    $lagOk = ($null -ne $ns -and $ns.Writes -gt 0 -and $ns.LagP95 -lt 8000)
+    # The bar was half a 60 Hz frame while T2770 read 0.7-4.4 ms p95. T2814
+    # split that figure and found it was this script's own cursor FILE read
+    # (3-6 ms p95, 42 ms worst), timed inside the lag; from the sample on, the
+    # lag is 0.2-0.25 ms p95 in a debug build, lock wait ~1 us, and the rest is
+    # the device Commit - the window path's own Commit cost (its comp line:
+    # ~130 us mean, ~270 us max). So the bar is 2 ms, and the lock wait gets
+    # one of its own: a window thread holding the lock across its layout pass
+    # (T2770's first cut) shows up there first, as milliseconds. The
+    # window-thread figure beside it is that path's best case - from the
+    # move's start, not counting the time the move waited in the queue.
+    $nsp = $r['nostall'].Split
+    $lagOk = ($null -ne $ns -and $ns.Writes -gt 0 -and $ns.LagP95 -lt 2000)
     if ($NegativeControl) { $lagOk = -not $lagOk }
-    Assert $lagOk ("no stall: cursor-to-commit p95 under half a frame (8 ms) " +
+    Assert $lagOk ("no stall: cursor-to-commit p95 under 2 ms " +
         "($(if ($ns) { "$($ns.LagP95)us p95, $($ns.LagMax)us max over $($ns.Writes) writes" } else { 'no line' }); " +
         "the window-thread path in the same drag: $(if ($nc) { "$($nc.MeanUs)us mean, $($nc.MaxUs)us max" } else { 'no comp line' }))")
+    $lockOk = ($null -ne $nsp -and $nsp.LockP95 -lt 500)
+    if ($NegativeControl) { $lockOk = -not $lockOk }
+    Assert $lockOk ("no stall: the thread's wait for the device lock p95 under 0.5 ms - the window thread holds it " +
+        "only around its own writes ($(if ($nsp) { "lock $($nsp.LockP95)us p95 / $($nsp.LockMax)us max, commit $($nsp.CommitP95)us p95" } else { 'no lag split line' }))")
     $life = $true
     foreach ($arm in 'thread', 'frozen', 'nostall') { if ($r[$arm].Started -ne 1 -or $r[$arm].Lines -ne 1) { $life = $false } }
     Assert $life ("one thread per drag, stopped at button-up: started/line counts " +
