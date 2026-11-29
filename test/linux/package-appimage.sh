@@ -18,6 +18,10 @@
 #      AppRun overrode comes back with its original value.
 #   O  a web link clicked in a viewer reaches xdg-open (a fake one) with that
 #      same restored environment, never AppRun's library paths (T3797).
+#   S  the session agent outlives the image's mount (T3799): it runs from a
+#      copy under $XDG_DATA_HOME/ghoztty/appimage-agent/<hash>/ (an old,
+#      unused copy is pruned); quitting the app unmounts the image while the
+#      agent and its pane live on; a relaunch re-attaches the pane.
 #   L  the /tmp link AppRun manages is used only when it is this user's
 #      symlink: a directory, or a symlink someone else owns, stops the launch;
 #      a CLI verb never repoints it.
@@ -229,6 +233,65 @@ hl_check "O2 control: that app ran with AppRun's LD_LIBRARY_PATH" $? "app env: $
 leaked=$(grep -E '^(APPDIR|APPIMAGE|ARGV0|OWD|LD_LIBRARY_PATH|GIO_MODULE_DIR|GST_PLUGIN_SYSTEM_PATH_1_0|GST_PLUGIN_SCANNER_1_0|GST_REGISTRY_1_0|GDK_PIXBUF_MODULE_FILE|GHOZTTY_APPIMAGE_[A-Z_0-9]*)=' "$oenv" 2>/dev/null)
 [ -s "$oenv" ] && [ -z "$leaked" ] && grep -q '^XDG_DATA_DIRS=/orig/share:/usr/share' "$oenv"
 hl_check "O3 the opener gets none of AppRun's variables, and XDG_DATA_DIRS as the launch had it" $? "leaked: $(echo "$leaked" | tr '\n' ' ') $(grep '^XDG_DATA_DIRS=' "$oenv" 2>/dev/null)"
+
+# --- S: the session agent outlives the image's mount (T3799) ---------------------
+# Persistence on (the default), host libraries NOT hidden: the private mount
+# namespace `hidden` makes would hide the FUSE mount from this check too.
+export XDG_DATA_HOME="$HL_RUNTIME/data"
+copies="$XDG_DATA_HOME/ghoztty/appimage-agent"
+mkdir -p "$copies/00000000000000bb" "$copies/keep-me"   # an old image's unused copy; a stray entry
+sp="$HL_RUNTIME/sp"
+icli() { env -u GHOZTTY_IPC_SOCKET -u GHOZTTY_PANE_ID "$img" "$@"; }
+iserving() { icli +list > /dev/null 2>&1; }
+sp_pid() {
+    icli +list --json 2>/dev/null | python3 -c '
+import json, sys
+d = json.load(sys.stdin)["data"]
+def walk(n):
+    if n["type"] == "split":
+        yield from walk(n["left"]); yield from walk(n["right"])
+    else:
+        yield n["terminal"]
+for w in d["windows"]:
+    for t in w["tabs"]:
+        for l in walk(t["splits"]):
+            if l.get("name") == "sp": print(l.get("pid") or 0); sys.exit(0)
+' 2>/dev/null
+}
+hl_launch SA "$img" --gtk-single-instance=false
+hl_wait_for 60 iserving
+hl_check "S0 the AppImage app serves its socket with session persistence on" $? "$(tail -3 "$SA_LOG" | tr '\n' ' ')"
+icli +new-window --target=sw --name=sp --command="echo ready-sp; echo \$\$ > $sp; exec sleep 100000" > /dev/null 2>&1
+hl_wait_for 30 test -s "$sp"
+sp_before=$(sp_pid)
+agent=$(hl_agent_pid); aexe=$(readlink "/proc/${agent:-0}/exe" 2>/dev/null)
+case "$aexe" in "$copies"/[0-9a-f]*/ghoztty-agent) true ;; *) false ;; esac &&
+    [ "$(basename "$(dirname "$aexe")" | grep -cxE '[0-9a-f]{16}')" = 1 ] && ! grep -q '/\.mount_' "/proc/$agent/maps"
+hl_check "S1 the agent runs from a copy under \$XDG_DATA_HOME/ghoztty/appimage-agent/<hash>/, mapping nothing from the mount" $? "agent=${agent:-none} exe=$aexe pane=$(cat "$sp" 2>/dev/null)"
+[ ! -e "$copies/00000000000000bb" ] && [ -d "$copies/keep-me" ] && [ "$(ls "$copies" | grep -cxE '[0-9a-f]{16}')" = 1 ]
+hl_check "S2 an old image's copy nothing runs is pruned; a non-copy entry is left alone" $? "$(ls "$copies" 2>&1 | tr '\n' ' ')"
+app_pid=$(pgrep -f '\.mount_Ghoz.*/usr/bin/ghoztty' | head -1)
+mnt=$(readlink "/proc/${app_pid:-0}/exe" 2>/dev/null); mnt=${mnt%/usr/bin/ghoztty}
+kill -TERM "$SA" 2>/dev/null; [ -n "$app_pid" ] && kill -TERM "$app_pid" 2>/dev/null
+wait "$SA" 2>/dev/null
+gone() { ! pgrep -f '\.mount_Ghoz.*/usr/bin/ghoztty' > /dev/null && [ ! -e "$mnt/usr/bin/ghoztty" ]; }
+hl_wait_for 20 gone
+case "$mnt" in /tmp/.mount_*) gone ;; *) false ;; esac
+hl_check "S3 control: quitting the app unmounts the image" $? "mount=$mnt app=$(pgrep -f '\.mount_Ghoz.*/usr/bin/ghoztty' | tr '\n' ' ')"
+sleep 1
+kill -0 "${agent:-0}" 2>/dev/null && kill -0 "$(cat "$sp" 2>/dev/null || echo 0)" 2>/dev/null &&
+    ! grep -qE ' (SIGBUS|SIGSEGV)|panic' "$(dirname "$(ls "$XDG_CONFIG_HOME"/ghoztty/local-agent*/port.json | head -1)")/agent.log" 2>/dev/null
+hl_check "S4 with the mount gone the agent and its pane are still alive, and the agent log shows no fault" $? "agent=${agent:-none} alive=$(kill -0 "${agent:-0}" 2>/dev/null && echo y || echo n) pane=$(cat "$sp" 2>/dev/null)"
+hl_launch SB "$img" --gtk-single-instance=false
+hl_wait_for 60 iserving
+reattached() { [ -n "$sp_before" ] && [ "$sp_before" != 0 ] && [ "$(sp_pid)" = "$sp_before" ] && [ "$(hl_agent_pid)" = "$agent" ]; }
+hl_wait_for 20 reattached
+hl_check "S5 a relaunch re-attaches pane sp to the same process, through the same agent" $? "before=$sp_before after=$(sp_pid) agent now=$(hl_agent_pid) was=$agent $(grep -m1 'session layout: restored' "$SB_LOG")"
+kill -TERM "$SB" 2>/dev/null
+pkill -TERM -f '\.mount_Ghoz.*/usr/bin/ghoztty' 2>/dev/null
+wait "$SB" 2>/dev/null
+hl_stop_agent
+unset XDG_DATA_HOME
 
 # --- L: the /tmp link ------------------------------------------------------------
 

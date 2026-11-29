@@ -638,6 +638,9 @@ test {
     // ... and what an AppImage launch's AppRun changed, given back to a
     // pane's shell and the agent (T3658). No GTK imports.
     _ = @import("gtk/appimage_env.zig");
+    // ... and where such a launch runs the session agent from, so it outlives
+    // the image's mount (T3799). No GTK imports.
+    _ = @import("gtk/appimage_agent.zig");
 
     // The GTK pane banner's pure half - banner markdown to Pango markup, the
     // heading sizes, a cell's alignment, a link's local path (T3339). No GTK

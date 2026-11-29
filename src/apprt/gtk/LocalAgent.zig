@@ -50,6 +50,7 @@ const agent_build = @import("../../remote/agent_build.zig");
 const protocol = @import("../../remote/protocol.zig");
 const rules = @import("agent_upgrade_rules.zig");
 const appimage_env = @import("appimage_env.zig");
+const appimage_agent = @import("appimage_agent.zig");
 
 const log = std.log.scoped(.gtk_local_agent);
 
@@ -657,7 +658,33 @@ fn agentBinary(alloc: Allocator) ![]u8 {
     // a test binary's dir is build output, never an install (T980).
     const dir = try internal_os.self_exe.productExeDirPathAlloc(alloc);
     defer alloc.free(dir);
-    return std.fs.path.join(alloc, &.{ dir, "ghoztty-agent" });
+    const sibling = try std.fs.path.join(alloc, &.{ dir, "ghoztty-agent" });
+    // An AppImage's mount goes away with this process, and the agent must
+    // outlive it: run (and name) a copy outside the image (T3799).
+    if (appImageAgent(sibling)) |staged| {
+        alloc.free(sibling);
+        return alloc.dupe(u8, staged);
+    }
+    return sibling;
+}
+
+/// The staged agent path of an AppImage launch, worked out ONCE per process
+/// (staging hashes the binary): every reader - spawn, `--version`, the
+/// upgrade stop's exe check, the login entry - then names the same file.
+var appimage_agent_mutex: std.Thread.Mutex = .{};
+var appimage_agent_probed: bool = false;
+var appimage_agent_path: ?[]u8 = null;
+
+fn appImageAgent(sibling: []const u8) ?[]const u8 {
+    appimage_agent_mutex.lock();
+    defer appimage_agent_mutex.unlock();
+    if (!appimage_agent_probed) {
+        appimage_agent_probed = true;
+        var home_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const home = internal_os.home(&home_buf) catch null;
+        appimage_agent_path = appimage_agent.forThisProcess(std.heap.page_allocator, sibling, home);
+    }
+    return appimage_agent_path;
 }
 
 /// Start the agent so it outlives this app: fork, `setsid` in the child,

@@ -188,6 +188,16 @@ while IFS= read -r f; do
     patchelf --set-rpath "$rp" "$f" 2>/dev/null || fail "patchelf on $f"
 done < <(elfs)
 
+# The session agent outlives the app, and the image's mount does not, so an
+# AppImage launch copies the agent OUT of the image and runs the copy
+# (T3799, src/apprt/gtk/appimage_agent.zig). The binary alone is copied, so it
+# must load nothing the image bundles: only host libraries off the excludelist.
+agent="$usr/bin/ghoztty-agent"
+[ -x "$agent" ] || fail "no usr/bin/ghoztty-agent in the tarball"
+for n in $(readelf -d "$agent" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+    excluded "$n" || fail "ghoztty-agent needs $n, which the image bundles; the copy run outside the image could not load it"
+done
+
 # The one string that moves WebKit's helpers.
 python3 - "$usr/lib/libwebkitgtk-6.0.so.4" "$ORIG_WEBKIT" "$WEBKIT_LINK" <<'PY' || fail "could not relocate WebKit's helper path"
 import sys
