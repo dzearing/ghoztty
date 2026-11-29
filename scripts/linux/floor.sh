@@ -40,6 +40,13 @@ set -u
 lanes=${FLOOR_LANES:-lib none agentx agent gtk}
 limit=${FLOOR_LANE_TIMEOUT:-1800}
 fails=0
+# The red-lane summary (T3830). wsl-run runs this file from a temp copy with the
+# repo clone as cwd, so the helper is found by its repo path, not by $0.
+have_summary=0
+for f in scripts/linux/floor-summary.sh "$(dirname "$0")/floor-summary.sh"; do
+    # shellcheck source=scripts/linux/floor-summary.sh
+    if [ -r "$f" ]; then . "$f"; have_summary=1; break; fi
+done
 
 lane_args() {
     case "$1" in
@@ -73,10 +80,14 @@ for lane in $lanes; do
         fails=$((fails+1))
     else
         echo "LANE $lane FAIL rc=$rc ${secs}s - zig build $args${summary:+ - $summary}"
-        # The compile errors and failed tests first; the tail when there are none.
+        # The tests the runner blamed first (FAILED TEST: lines, T3830), then
+        # the compile errors and verdicts; the tail when there are none.
         # (A bare 'failed' also matches the tests' own warn lines; the
         # compile errors and the runner's verdicts all carry 'error: '.)
-        if grep -qE '(^|: )error: ' "$log"; then
+        if [ "$have_summary" = 1 ]; then
+            floor_red_summary "$log"
+        elif grep -qE '(^|: )error: ' "$log"; then
+            echo "    (scripts/linux/floor-summary.sh missing - unlabelled errors; a 'while executing test' line names the LAST test started, not the failing one)"
             grep -m12 -E '(^|: )error: ' "$log" | sed 's/^/    /'
         else
             tail -8 "$log" | sed 's/^/    /'

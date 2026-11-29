@@ -77,6 +77,7 @@ function Get-LaneFailureDetail {
             }
         }
     }
+    $failedTests = @(Get-LaneFailedTests -Lines $lines)
     $failedTest = Get-LaneFailedTestName -Lines $lines
     $trace = @()
     $traceTruncated = 0
@@ -93,6 +94,7 @@ function Get-LaneFailureDetail {
         Result         = $Result
         Diagnostic     = @($Diagnostic)
         FailedTest     = $failedTest
+        FailedTests    = $failedTests
         Trace          = $trace
         TraceTruncated = [bool]$traceTruncated
         ExitText       = $ExitText
@@ -111,10 +113,70 @@ caller then prints exactly what it printed before this existed.
 #>
 function Get-LaneFailedTestName {
     param([string[]]$Lines)
-    foreach ($line in @($Lines)) {
-        if ($line -match "^error: '(?<name>.+?)' failed:") { return $Matches['name'] }
-    }
+    $all = @(Get-LaneFailedTests -Lines $Lines)
+    $failed = @($all | Where-Object { $_.Label -eq 'failed' })
+    if ($failed.Count -gt 0) { return $failed[0].Name }
+    if ($all.Count -gt 0) { return $all[0].Name }
     return $null
+}
+
+<#
+.SYNOPSIS
+Every test zig's build runner gave a per-test verdict to, in log order (T3830).
+
+.DESCRIPTION
+zig 0.15.2's Run.zig:1615-1631 writes one `error: '<test>' <label>[: <text>]`
+line per test that failed, leaked, or logged errors, the moment that test's
+result arrives. Those lines are the only place the runner names a failing test
+correctly. The `error: while executing test '<X>', ...` line it prints at the
+end (Run.zig:1370) is built from `next_index - 1`, the last test it HANDED OUT,
+so in a binary that keeps running after a failure it names whatever ran last.
+T3696 lost its diagnosis to exactly that: the reader took the prefix line's
+`spawnChannel` test for the failure when the keepalive test had failed.
+
+Returns objects with Name and Label (`failed`, `leaked`, `logged errors`). The
+text after the label is ignored for the T1662 reason above. The no-text form
+(`'<test>' failed` at end of line) is matched too.
+#>
+function Get-LaneFailedTests {
+    param([string[]]$Lines)
+    $out = @()
+    foreach ($line in @($Lines)) {
+        if ($line -match "^error: '(?<name>.+?)' (?<label>failed|leaked|logged errors)(:|\s*$)") {
+            $out += [pscustomobject]@{ Name = $Matches['name']; Label = $Matches['label'] }
+        }
+    }
+    return $out
+}
+
+# The label T3830 hangs on zig's `while executing test '<X>'` prefix. The text
+# is what the prefix really means: X is the last test the runner started. When
+# a binary crashes, that is the test that was running; when it reports per-test
+# failures and goes on, it is just the last test in the binary.
+$script:LaneLastStartedLabel = "[T3830: names the LAST test the runner started, not necessarily the failing one - see FAILED TEST]"
+
+<#
+.SYNOPSIS
+One `error:` line as the floor prints it: the `while executing test` prefix line
+gets the T3830 label, and every other line comes back unchanged.
+#>
+function Format-LaneErrorLine {
+    param([string]$Line)
+    if ($Line -match "error: while executing test '") { return "$Line $script:LaneLastStartedLabel" }
+    return $Line
+}
+
+<#
+.SYNOPSIS
+The `FAILED TEST:` lines a red lane's detail leads with (T3830).
+#>
+function Format-LaneFailedTestLines {
+    param([object[]]$Tests, [int]$Max = 6)
+    $out = @()
+    $list = @($Tests | Where-Object { $_ })
+    foreach ($t in ($list | Select-Object -First $Max)) { $out += "FAILED TEST: $($t.Name) ($($t.Label))" }
+    if ($list.Count -gt $Max) { $out += "... $($list.Count - $Max) more failed test(s) in that log" }
+    return $out
 }
 
 <#
@@ -253,6 +315,11 @@ function Format-FloorFailureDetail {
         $verdict = if ($d.PSObject.Properties['Result'] -and $d.Result) { $d.Result } else { 'FAIL' }
         $out += "  lane $($d.Lane): $verdict - $where"
         $out += "    lane $($d.Lane): $(Get-LaneVerdictMeaning -Result $verdict)"
+        # T3830: the tests the runner itself blamed lead the errors, because the
+        # `while executing test` line among them names the last test started.
+        if ($d.PSObject.Properties['FailedTests']) {
+            foreach ($ft in (Format-LaneFailedTestLines -Tests @($d.FailedTests))) { $out += "    lane $($d.Lane): $ft" }
+        }
         $exitText = if ($d.PSObject.Properties['ExitText']) { $d.ExitText } else { '' }
         if ($d.Errors.Count -eq 0) {
             if ($verdict -eq 'FAIL' -or $verdict -eq 'CRASH') {
@@ -266,7 +333,7 @@ function Format-FloorFailureDetail {
             $out += "    lane $($d.Lane): the lane process ended with $exitText"
         }
         else {
-            foreach ($e in $d.Errors) { $out += "    lane $($d.Lane): $e" }
+            foreach ($e in $d.Errors) { $out += "    lane $($d.Lane): $(Format-LaneErrorLine -Line $e)" }
             $dropped = $d.Total - $d.Errors.Count
             if ($dropped -gt 0) {
                 $out += "    lane $($d.Lane): ... $dropped more 'error:' line(s) in that log"

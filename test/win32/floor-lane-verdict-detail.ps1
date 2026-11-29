@@ -286,6 +286,45 @@ try {
     Check 'a log with no misattribution is formatted exactly as it was before' `
         ((($plain -join "`n")) -eq ($expected -join "`n")) ($plain -join "`n")
 
+    # ---- T3830: the FAILED TEST lines lead; the prefix line is labelled -----
+    # REAL zig 0.15.2 runner output (shared with test/linux/floor-summary.sh):
+    # the binary's FIRST test fails, the second leaks, two pass after them, so
+    # the `while executing test` prefix names 't.test.last passing test'.
+    $fx = Join-Path $RepoRoot 'test\linux\fixtures\zig-test-runner-failed.txt'
+    $fxLines = @(Get-Content -LiteralPath $fx)
+    $fts = @(Get-LaneFailedTests -Lines $fxLines)
+    Check 'T3830: every per-test verdict is collected, in log order' `
+        ($fts.Count -eq 3 -and $fts[0].Name -eq 't.test.early failing test' -and $fts[0].Label -eq 'failed' -and
+         $fts[1].Name -eq 't.test.leaky test' -and $fts[1].Label -eq 'leaked' -and
+         $fts[2].Name -eq 't.test.quiet test') (($fts | ForEach-Object { "$($_.Name)/$($_.Label)" }) -join ' | ')
+    Check 'T3830: the last-started test is not among them' `
+        (-not ($fts | Where-Object { $_.Name -like '*last passing*' }))
+    $fxDetail = Get-LaneFailureDetail -LaneName 'none' -LogPath $fx -MaxErrors 8
+    Check 'T3830: FailedTest is the early failing test, not the last one started' `
+        ($fxDetail.FailedTest -eq 't.test.early failing test') $fxDetail.FailedTest
+    $fxBlock = @(Format-FloorFailureDetail -Details @($fxDetail))
+    $firstAfterMeaning = $fxBlock[4]
+    Check 'T3830: the block leads with FAILED TEST for the early failing test' `
+        ($firstAfterMeaning -eq '    lane none: FAILED TEST: t.test.early failing test (failed)') $firstAfterMeaning
+    $prefixLine = @($fxBlock | Where-Object { $_ -match 'while executing test' })
+    Check 'T3830: the while-executing line is kept and labelled as the last test started' `
+        ($prefixLine.Count -eq 1 -and $prefixLine[0] -match "last passing test'.*names the LAST test the runner started") ($prefixLine -join ' | ')
+    Check 'T3830: an unrelated error line is not labelled' `
+        ((Format-LaneErrorLine -Line 'error: unable to spawn zig') -eq 'error: unable to spawn zig')
+    Check 'T3830: a cap on FAILED TEST lines says how many it dropped' `
+        ((@(Format-LaneFailedTestLines -Tests $fts -Max 1))[-1] -eq '... 2 more failed test(s) in that log')
+    $apos = @(Get-LaneFailedTests -Lines @("error: 'a.test.don't stop' failed: saw 'x' failed: twice"))
+    Check "T3830: a name ends at the first label, apostrophes and all" `
+        ($apos.Count -eq 1 -and $apos[0].Name -eq "a.test.don't stop") ($apos | ForEach-Object Name)
+    # Negative control: the pre-T3830 collector (failed: only, first match).
+    $oldName = $null
+    foreach ($l in $fxLines) { if ($l -match "^error: '(?<name>.+?)' failed:") { $oldName = $Matches['name']; break } }
+    $oldMissed = @($fts | Where-Object { $_.Label -ne 'failed' -or $_.Name -eq 't.test.quiet test' }).Count
+    Check 'T3830 control: the old collector saw one test and missed the leaked and no-text ones' `
+        ($oldName -eq 't.test.early failing test' -and $oldMissed -eq 2) "old=$oldName missed=$oldMissed"
+    Check 'T3830: floor-lane.ps1 prints FAILED TEST lines in-lane too' `
+        ($src -match 'Format-LaneFailedTestLines' -and $src -match 'Format-LaneErrorLine') ''
+
     # ---- arms 28-37: a crashed test binary is CRASH, not FAIL (T955) --------
 
     # The pure classifier, against planted crash records, so each rule is held

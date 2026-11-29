@@ -1,0 +1,26 @@
+test
++- run test 3/4 passed, 1 failed, 1 leaked
+error: 't.test.early failing test' failed: note from the early test
+/work/t3830/t.zig:4:5: 0x7ff623ca101b in test.early failing test (test_zcu.obj)
+    return error.EarlyBoom;
+    ^
+error: 't.test.leaky test' leaked: [gpa] (err): memory address 0x1e1ae820000 leaked:
+/work/t3830/t.zig:8:20: 0x7ff623d0b576 in test.leaky test (test_zcu.obj)
+    _ = try a.alloc(u8, 4);
+                   ^
+/zig-0.15.2/lib/compiler/test_runner.zig:130:29: 0x7ff623d28ce4 in mainServer (test_zcu.obj)
+                test_fn.func() catch |err| switch (err) {
+                            ^
+/zig-0.15.2/lib/compiler/test_runner.zig:64:26: 0x7ff623d26797 in main (test_zcu.obj)
+        return mainServer() catch @panic("internal test runner failure");
+                         ^
+error: 't.test.quiet test' failed
+error: while executing test 't.test.last passing test', the following test command failed:
+"./.zig-cache/o/568ad1a2e7cb6fdf559d1b542703b70f/test" "--cache-dir=./.zig-cache" --seed=0xded0b899 --listen=-
+
+Build Summary: 1/3 steps succeeded; 1 failed; 3/4 tests passed; 1 failed; 1 leaked
+test transitive failure
++- run test 3/4 passed, 1 failed, 1 leaked
+
+error: the following build command failed with exit code 1:
+.zig-cache/o/c02d0b44b06a92e47302548b710a87cb/build /zig-0.15.2/zig /zig-0.15.2/lib /work/t3830 .zig-cache /zig-cache --seed 0xded0b899 -Ze1a6004076990dc1 test

@@ -999,8 +999,15 @@ function Invoke-Lane {
         # the summary had scored red; an unattributed console line cannot answer
         # that, and these come from THIS lane's log by construction.
         Write-Host "-- errors (lane $Name, log $log) --"
+        # T3830: lead with the tests the runner itself blamed; zig's `while
+        # executing test` line below them names the last test started, not the
+        # failing one, and is labelled so.
+        $laneLines = @(Get-Content -LiteralPath $log -ErrorAction SilentlyContinue)
+        foreach ($ft in (Format-LaneFailedTestLines -Tests @(Get-LaneFailedTests -Lines $laneLines))) {
+            Write-Host "  lane ${Name}: $ft"
+        }
         Select-String -Path $log -Pattern 'error:' -ErrorAction SilentlyContinue |
-            Select-Object -First 15 | ForEach-Object { Write-Host "  lane ${Name}: $($_.Line)" }
+            Select-Object -First 15 | ForEach-Object { Write-Host "  lane ${Name}: $(Format-LaneErrorLine -Line $_.Line)" }
         Write-Host "  lane ${Name}: the lane process ended with $(Format-ProcessExitCode -Code $script:LastLaneExitCode)"
         # A lane can fail with nothing but "exited with error code 5" -- which is
         # a CRASHED child, not a silent compiler (T444). Decode the code and name
