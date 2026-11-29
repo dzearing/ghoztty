@@ -1,17 +1,17 @@
 {
     "guard":  "drag-perf",
     "script":  "test/win32/drag-perf.ps1",
-    "generated":  "2026-11-28T08:30:54-08:00",
-    "commit":  "167e4d3c62",
+    "generated":  "2026-11-29T08:39:46-08:00",
+    "commit":  "77a8b4add6",
     "uncommitted":  [
                         "test/win32/drag-perf.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_fanout.zig":  "bea347360142561191e52f52276f8225404f5493ef23ff53a6ac3455b2fc4114",
                   "src/apprt/win32/drag_perf.zig":  "7a0a6315fca20bcd41664bde044f483de98be9141a71732d236d02fb2be98f8e",
-                  "test/win32/drag-perf.ps1":  "c121acb7c43e5e916f976ec900520dedd15437e9acefaf36c57970057cde660a"
+                  "test/win32/drag-perf.ps1":  "8c95fa4b67f03198083ada7fa8ee598daf107e067e4a0f96203dc1d06ea45d4e"
               },
     "code":  {
-                 "test/win32/drag-perf.ps1":  "code1:dfd9d6dc3421108041031f1f1d2e114f514b466546c2f26f959912c73bd84f33"
+                 "test/win32/drag-perf.ps1":  "code1:579dac1d71b3b714a58b86b936f3d02e4ae966835e146f6d2ae7d499c21c7626"
              }
 }

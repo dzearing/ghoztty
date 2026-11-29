@@ -55,6 +55,9 @@
 #      build where the frame wait was simply deleted.
 #   D. A batched drag holds two frames or better per move, and the drags being
 #      compared really ran (tick counts).
+#   F2. (T2813) A burst of posted moves in the composition tree coalesces: a
+#      move whose successor is queued skips its pass, the drag still lands
+#      every window, and the serial control on the same burst skips nothing.
 #   G. (T2368) The pane sidebar's edge drag, on a 4-pane window: it reports
 #      the same summary line (led by `sidebar`), relays every pane out per
 #      move, waits for a frame once per move, and holds section D's budget.
@@ -85,6 +88,9 @@ param(
     [int]$Moves = 24,
     # Section G (T2368): the pane count the sidebar edge drag is measured on.
     [int]$SidebarPanes = 4,
+    # Section F2 (T2813): the pane count the burst drag is measured on - 4, so
+    # one layout pass is long enough for the posted moves to pile up behind it.
+    [int]$BurstPanes = 4,
     [switch]$NegativeControl,
     [switch]$Interactive
 )
@@ -425,6 +431,85 @@ function Get-CompSamples([string]$log) {
     return @($out)
 }
 
+# T2813: one divider drag whose moves arrive FASTER than the app handles them,
+# in the composition tree - the case T2769's coalescing exists for. Every
+# other drag here goes through Send-TestMouse, which asks the target
+# WM_NCHITTEST with a synchronous send before it posts, so the script waits
+# for the app to drain each move before the next one exists: the queue never
+# holds two moves and `skipped_queued` read 0 at every count (2026-11-07).
+# Here the moves are POSTED back to back (Send-TestRawMessage - no hit test,
+# no sleep), so while the first move's layout pass runs the rest pile up
+# behind it, and each of them finds its successor already queued.
+# -Serial is the control (`GHOZTTY_COMP_DRAG_SERIAL=1`): the old ordering
+# never leaves a pass to a queued move, so the same burst skips nothing.
+# Returns the drag's compositor sample (or $null) with the divider summary
+# attached as `.Drag`, or $null with the reason on $script:burstWhy.
+function Measure-BurstDrag([int]$count, [int]$moves, [switch]$Serial) {
+    $tag = if ($Serial) { 'burstserial' } else { 'burst' }
+    $log = Join-Path $outDir "$tag-stderr.log"
+    $script:burstWhy = ''
+    Kill-RepoInstances
+    $env:GHOZTTY_PERF = '1'
+    $env:GHOZTTY_COMP_PANE_TREE = '1'
+    $env:GHOZTTY_COMP_CHROME = '1'
+    if ($Serial) { $env:GHOZTTY_COMP_DRAG_SERIAL = '1' }
+    else { Remove-Item env:GHOZTTY_COMP_DRAG_SERIAL -ErrorAction SilentlyContinue }
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments @(
+        '--config-default-files=false', '--background=#101014', '--session-persistence=false',
+        '--macos-pane-glass=false')
+    try {
+        $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 20000
+        if ($top -eq [IntPtr]::Zero) { $script:burstWhy = 'no window'; return $null }
+        [void](Build-PaneColumn ([IntPtr]$top) 1 $count $count 1400)
+        $panes = @(Get-VisiblePanes ([IntPtr]$top) | Sort-Object Left)
+        if ($panes.Count -lt 2) { $script:burstWhy = "only $($panes.Count) pane(s) visible"; return $null }
+        $second = @($panes | Where-Object { $_.Left -gt $panes[0].Left } | Sort-Object Left)[0]
+        $x = [int](($panes[0].Right + $second.Left) / 2)
+        $y = [int](($panes[0].Top + $panes[0].Bottom) / 2)
+        # The posted moves carry CLIENT coordinates of the top-level window,
+        # which is where Send-TestMouse posts the press (it converts itself).
+        $origin = Get-TestWindowRect -Window ([IntPtr]$top) -Client
+        $cx = $x - $origin.Left
+        $cy = $y - $origin.Top
+        $before = @(Get-CompSamples $log).Count
+        $dragsBefore = @(Get-DragSamples $log).Count
+
+        [void](Send-TestMouse -Window $top -Target $top -X $x -Y $y -Action down -HoldMs 0)
+        # settle: a held press before the burst, the way a hand drags; the summary poll below is the handshake
+        Start-Sleep -Milliseconds 150
+        # Out and back by 3 px a move, the same path Invoke-DividerDrag takes
+        # (inside the fold threshold, never into the ratio clamp), all of it
+        # queued before the app has laid the first one out.
+        $posted = 0
+        for ($i = 1; $i -le $moves; $i++) {
+            $dx = if ($i -le ($moves / 2)) { $i * 3 } else { ($moves - $i) * 3 }
+            if (Send-TestRawMessage -Window ([IntPtr]$top) -Message $WM_MOUSEMOVE -WParam $MK_LBUTTON `
+                    -LParam (New-LParam ($cx + $dx) $cy)) { $posted++ }
+        }
+        [void](Send-TestMouse -Window $top -Target $top -X $x -Y $y -Action up -HoldMs 0)
+
+        for ($t = 0; $t -lt 40; $t++) {
+            Start-Sleep -Milliseconds 250
+            $drags = @(Get-DragSamples $log)
+            if ($drags.Count -gt $dragsBefore) {
+                # The compositor pair is written just before the summary, so
+                # it is in the file once the summary is; the serial control
+                # writes none.
+                $comp = @(Get-CompSamples $log)
+                $c = if ($comp.Count -gt $before) { $comp[$comp.Count - 1] } else { $null }
+                return [pscustomobject]@{ Comp = $c; Drag = $drags[$drags.Count - 1]; Posted = $posted }
+            }
+        }
+        $script:burstWhy = "the app printed no drag summary ($posted of $moves moves posted)"
+        return $null
+    } finally {
+        Kill-RepoInstances
+        Remove-Item env:GHOZTTY_COMP_PANE_TREE -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_COMP_DRAG_SERIAL -ErrorAction SilentlyContinue
+    }
+}
+
 # T2368: the pane sidebar's edge drag on an N-pane window. Since T2359 every
 # tick of it relays the grid out on the same live path a divider drag takes
 # (`Window.setPaneSidebarWidth` -> `layoutSplitsLive`, timed per tick) and it
@@ -535,6 +620,22 @@ try {
             $side.Panes, $side.Ticks, $side.MeanUs, $side.MaxUs, $side.LayoutUs, $side.PlaceUs,
             $side.PaintUs, $side.MeanWaitUs, $side.OverlayUs, $side.Fps, $side.ResizesMax,
             $side.WaitsMax, $side.Timeouts, $side.OverBudget, $side.Verdict)
+    }
+    # T2813: the burst drag, coalescing on and its serial control.
+    $burst = Measure-BurstDrag $BurstPanes $Moves
+    $burstSerial = Measure-BurstDrag $BurstPanes $Moves -Serial
+    foreach ($b in @(@('burst', $burst), @('burstserial', $burstSerial))) {
+        $name = $b[0]; $r = $b[1]
+        if ($null -eq $r) { Rep ("  {0,-11} panes={1,-2} NO SAMPLE ({2})" -f $name, $BurstPanes, $script:burstWhy); continue }
+        if ($null -eq $r.Comp) {
+            Rep ("  {0,-11} panes={1,-2} posted={2} ticks={3} no compositor line (mean {4}us)" -f
+                $name, $r.Drag.Panes, $r.Posted, $r.Drag.Ticks, $r.Drag.MeanUs)
+        } else {
+            $c = $r.Comp
+            Rep ("  {0,-11} panes={1,-2} posted={2} commits={3} passes={4} skipped(queued/frame)={5}/{6} inside-frame={7} landed={8} off={9}" -f
+                $name, $r.Drag.Panes, $r.Posted, $c.Commits, $c.Passes, $c.SkippedQueued, $c.SkippedFrame,
+                $c.InsideFrame, $c.Landed, $c.Off)
+        }
     }
     $gpuEnd = Get-GpuLoad3D
     Rep "box GPU 3D load: ${gpuStart}% before the drags, ${gpuEnd}% after (-1 = counter unavailable)"
@@ -770,6 +871,36 @@ try {
     Assert ($treeSerial.Keys.Count -gt 0 -and $sComp.Count -eq 0) `
     ("GHOZTTY_COMP_DRAG_SERIAL puts the old ordering back: no compositor write ahead of the pass " +
         "in $($treeSerial.Keys.Count) drags, the pointer waits the whole move (fastest mean ${sMean}us)")
+
+    # ---- F2. a burst of moves really coalesces (T2813) -----------------
+    # Section F's drags are paced by Send-TestMouse's synchronous hit test, so
+    # no move ever finds its successor queued. This one posts every move
+    # before the first is laid out: a queued move must leave its pass to the
+    # move behind it, and the drag must still end with every window at its
+    # slot. The serial control on the same burst skips nothing, which is what
+    # makes the skip count a property of T2769's coalescing, not of the burst.
+    $bc = if ($burst) { $burst.Comp } else { $null }
+    Assert ($null -ne $bc -and $burst.Posted -eq $Moves -and $bc.Commits -gt 0) `
+    ("the burst drag ran in the composition tree with every move posted ahead of the app " +
+        $(if ($null -eq $burst) { "(no sample: $script:burstWhy)" }
+          elseif ($null -eq $bc) { "(no compositor line; $($burst.Posted)/$Moves posted)" }
+          else { "($($burst.Posted)/$Moves posted, $($bc.Commits) commits)" }))
+    if ($null -ne $bc) {
+        $coalesced = ($bc.SkippedQueued -gt 0)
+        if ($NegativeControl) { $coalesced = -not $coalesced }
+        Assert $coalesced ("a move whose successor is already queued skips its layout pass: " +
+            "skipped_queued=$($bc.SkippedQueued) skipped_frame=$($bc.SkippedFrame) " +
+            "passes=$($bc.Passes) for $($bc.Commits) moves at $BurstPanes panes")
+        Assert ($bc.Landed -gt 0 -and $bc.Off -eq 0) `
+        ("...and the coalesced drag still lands every pane window at its slot " +
+            "(landed=$($bc.Landed) off=$($bc.Off))")
+    }
+    $sc = if ($burstSerial) { $burstSerial.Comp } else { $null }
+    Assert ($null -ne $burstSerial -and $burstSerial.Drag.Ticks -gt 0 -and
+        ($null -eq $sc -or $sc.SkippedQueued -eq 0)) `
+    ("control: the same burst under GHOZTTY_COMP_DRAG_SERIAL skips no pass for a queued move " +
+        $(if ($null -eq $burstSerial) { "(no sample: $script:burstWhy)" }
+          else { "($($burstSerial.Drag.Ticks) ticks, skipped_queued=$(if ($sc) { $sc.SkippedQueued } else { '0 (no compositor line)' }))" }))
 
     # ---- G. the pane sidebar's edge drag (T2368) -------------------------
     # The same budget a divider drag is held to, on the path T2359 put the
