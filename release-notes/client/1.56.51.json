@@ -1,0 +1,13 @@
+{
+  "version": "1.56.51",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A pane's overlays now stack in the Mac's order, whatever order they appear in." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A window-edge resize step no longer copies the whole window background to the screen twice." }
+      ] }
+  ]
+}
