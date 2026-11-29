@@ -1,0 +1,14 @@
+{
+  "version": "1.56.52",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "An unexplained window activation now logs who caused it." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The pane hover tint's fade is filmed on screen, and the film shows it skipping a refresh per fade." },
+        { "text": "The viewer contents card's slide is filmed on screen, and the film shows the card vanishing partway through its slide out." }
+      ] }
+  ]
+}
