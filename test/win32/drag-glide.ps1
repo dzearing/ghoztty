@@ -66,6 +66,15 @@
 #
 # -NegativeControl inverts B, C and F's agreement and MUST fail.
 #
+# -ReleaseSandbox (T2731) runs a RELEASE build (-ExePath, e.g. a ReleaseFast
+# `--prefix zig-out-perf`) under all three isolating knobs (lib\Isolation.ps1),
+# because the debug build's own tick (~11 ms mean) overruns a 120 Hz period on
+# its own, so its gap/late/fps say nothing about the rate users get. A-F are
+# asserted the same way (they are the code's), and the glide's RATE is read
+# off the release build as G: reported, plus a WARN line when the mean gap
+# runs past two display periods (the bar for filing a perf task). It never
+# stamps the guard.
+#
 # Only touches ghoztty processes running from this repo's zig-out*.
 #   powershell -NoProfile -File test\win32\drag-glide.ps1
 param(
@@ -78,6 +87,7 @@ param(
     [int]$Height = 900,
     [int]$FaceBudgetUs = 16700,
     [switch]$NegativeControl,
+    [switch]$ReleaseSandbox,
     [switch]$Interactive
 )
 
@@ -87,12 +97,17 @@ $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
 if ($ExePath) { $exe = $ExePath }
 
-$env:GHOZTTY_PIPE_SUFFIX = "-dragglide$PID"
+if ($ReleaseSandbox) {
+    . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
+    [void](Set-GhozttyTestIsolation -Tag 'dragglide' -ReleaseSandbox)
+} else {
+    $env:GHOZTTY_PIPE_SUFFIX = "-dragglide$PID"
+}
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
-Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
+Assert-GhozttyIsolatedBuild -Exe $exe -Allow:$ReleaseSandbox | Out-Null
 
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $outDir = Join-Path $env:TEMP "ghoztty-drag-glide\$stamp-$PID"
@@ -197,13 +212,13 @@ function Get-DragSample([string]$log) {
 $td = New-TestDesktop -Interactive:$Interactive
 try {
     Rep "T2451 divider-drag fold glide with a viewer pane, $stamp"
-    Rep "  exe:   $exe"
+    Rep "  exe:   $exe$(if ($ReleaseSandbox) { ' (release sandbox, T2731)' })"
     Rep "  drag:  $TravelPx px out and back, $StepPx px every $TickMs ms"
 
     $log = Join-Path $outDir 'stderr.log'
     Kill-RepoInstances
     $env:GHOZTTY_PERF = '1'
-    $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments @(
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $log -AllowReleaseBuild:$ReleaseSandbox -Arguments @(
         '--config-default-files=false', '--background=#101014', '--session-persistence=false')
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 20000
     if ($top -eq [IntPtr]::Zero) { throw 'no window for the glide instance' }
@@ -345,6 +360,19 @@ try {
             "over_period=$($maxTick.OverPeriod) max_us=$($glide.MaxUs) budget=$($maxTick.BudgetUs) period=$($glide.PeriodUs) ticks=$($glide.Ticks))")
     }
 
+    # ---- G. the release glide's rate (T2731) --------------------------------
+    # The rate is the box's clock, so it is reported, never asserted; on a
+    # release build it is the number users feel. Past two display periods of
+    # mean gap the glide steps visibly, which is the bar for a perf task.
+    if ($ReleaseSandbox) {
+        $periods = if ($glide.PeriodUs -gt 0) { [math]::Round($glide.MeanGapUs / $glide.PeriodUs, 2) } else { 0 }
+        Rep ("G: release glide rate: mean gap $($glide.MeanGapUs)us = $periods period(s) of $($glide.PeriodUs)us, " +
+            "max gap $($glide.MaxGapUs)us, late=$($glide.Late) of $($glide.Ticks), ~$($glide.Fps) fps, mean tick $($glide.MeanUs)us, verdict=$($glide.Verdict)")
+        if ($glide.PeriodUs -gt 0 -and $glide.MeanGapUs -gt 2 * $glide.PeriodUs) {
+            Rep "WARN  G: the release glide's mean gap is over two display periods - file a perf task (T2731)"
+        }
+    }
+
     Rep ''
     Rep "report: $report"
     Complete-TestBody
@@ -356,7 +384,7 @@ finally {
 }
 
 # --- stamp (T783) ----------------------------------------------------------
-if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and (Test-TestBodyComplete)) {
+if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and -not $ReleaseSandbox -and (Test-TestBodyComplete)) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard drag-glide -Repo $repo 2>&1 | ForEach-Object { "  $_" }
 }

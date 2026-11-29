@@ -1,19 +1,19 @@
 {
     "guard":  "launch-preflight",
     "script":  "test/win32/launch-preflight-audit.ps1",
-    "generated":  "2026-11-28T19:43:51-08:00",
-    "commit":  "0f57f0ca66",
+    "generated":  "2026-11-28T21:12:57-08:00",
+    "commit":  "2ccad70a4a",
     "uncommitted":  [
-                        "test/win32/lib/TestDesktop.ps1"
+
                     ],
     "files":  {
                   "test/win32/launch-preflight-audit.ps1":  "9358e543d900e488b7d45ac923e588e57aefa42eb0c9f8da489bae919b70a46d",
                   "test/win32/lib/BuildMode.ps1":  "cc8a5e8d13f911edb486cc4948a499ca5b87411bf2defd65499d0cf0a47ccd48",
-                  "test/win32/lib/TestDesktop.ps1":  "1584cd68673dcd968f6e706ad0803addee515a1d285475dc7e380ca85ab7ee5b"
+                  "test/win32/lib/TestDesktop.ps1":  "93442c702bc99ecc4143206533eb41855c16e3cc2c062220ad388261eefc2980"
               },
     "code":  {
                  "test/win32/launch-preflight-audit.ps1":  "code1:501bdf4b059bddd38029827aa92e259bd7adaef40136f169bce965480a8ca6bd",
                  "test/win32/lib/BuildMode.ps1":  "code1:fa113b4dda89aabf2fbf9a56a8947d2d20cb4b6ce802f0d31153e98a1b3dbadd",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:45e6fc8e600e12a875372338f2d46b3b45356e9226223198ce9a26d8822b3e83"
+                 "test/win32/lib/TestDesktop.ps1":  "code1:956e1e16602454c07d1471c3a4e05c747a89812bf6bc571c3f6056afdd00dba3"
              }
 }

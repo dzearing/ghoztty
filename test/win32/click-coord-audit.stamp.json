@@ -1,21 +1,21 @@
 {
     "guard":  "click-coord",
     "script":  "test/win32/click-coord-audit.ps1",
-    "generated":  "2026-11-28T19:52:42-08:00",
-    "commit":  "0f57f0ca66",
+    "generated":  "2026-11-28T21:14:23-08:00",
+    "commit":  "2ccad70a4a",
     "uncommitted":  [
-                        "test/win32/lib/TestDesktop.ps1"
+
                     ],
     "files":  {
                   "test/win32/click-coord-audit.ps1":  "cd83fc5d9f26712fd0c66245cb9fc86a2879206235fc7ffc9a47f5b43534d7c0",
                   "test/win32/lib/ChromeGeometry.ps1":  "9c51a3a8301d6b007036e816ce7700a457a405262671ce523afc25f11ef1cf6d",
                   "test/win32/lib/ClickCoordAudit.ps1":  "3f404a1cd9e3ff05c0daec8735a9d5c163d02b3a1beae8161ee2885d5026e36f",
-                  "test/win32/lib/TestDesktop.ps1":  "1584cd68673dcd968f6e706ad0803addee515a1d285475dc7e380ca85ab7ee5b"
+                  "test/win32/lib/TestDesktop.ps1":  "93442c702bc99ecc4143206533eb41855c16e3cc2c062220ad388261eefc2980"
               },
     "code":  {
                  "test/win32/click-coord-audit.ps1":  "code1:55355c64b5b3f0f61410ffec68e400076d37e119c86ccfed7c35e07b32d9dfbc",
                  "test/win32/lib/ChromeGeometry.ps1":  "code1:059ad10f5e3076b5bf99ea4cc9a9edecf5433a5c756d7b02983a72f2634e3649",
                  "test/win32/lib/ClickCoordAudit.ps1":  "code1:15cc7622a715419521d342e94c16797e62c7691c38406bd37fe1da61b0663551",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:45e6fc8e600e12a875372338f2d46b3b45356e9226223198ce9a26d8822b3e83"
+                 "test/win32/lib/TestDesktop.ps1":  "code1:956e1e16602454c07d1471c3a4e05c747a89812bf6bc571c3f6056afdd00dba3"
              }
 }

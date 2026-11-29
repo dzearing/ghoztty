@@ -1,18 +1,18 @@
 {
     "guard":  "mouse-nc-routing",
     "script":  "test/win32/mouse-nc-routing.ps1",
-    "generated":  "2026-11-28T19:47:56-08:00",
-    "commit":  "0f57f0ca66",
+    "generated":  "2026-11-28T21:38:18-08:00",
+    "commit":  "2ccad70a4a",
     "uncommitted":  [
-                        "test/win32/lib/TestDesktop.ps1"
+
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "39e4484c2478bd4b72a4053f80aaf39c50510637ab9b63f70a5b21ff67744603",
-                  "test/win32/lib/TestDesktop.ps1":  "1584cd68673dcd968f6e706ad0803addee515a1d285475dc7e380ca85ab7ee5b",
+                  "test/win32/lib/TestDesktop.ps1":  "93442c702bc99ecc4143206533eb41855c16e3cc2c062220ad388261eefc2980",
                   "test/win32/mouse-nc-routing.ps1":  "3db56b4cbf515ec3000fc54f8bc6b3536f7ec26b6146528a112b9567890319eb"
               },
     "code":  {
-                 "test/win32/lib/TestDesktop.ps1":  "code1:45e6fc8e600e12a875372338f2d46b3b45356e9226223198ce9a26d8822b3e83",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:956e1e16602454c07d1471c3a4e05c747a89812bf6bc571c3f6056afdd00dba3",
                  "test/win32/mouse-nc-routing.ps1":  "code1:8c6017a9e1bc4ebd199dfe5f96d89b49af3db259e89c04f46d89acb24c8b4cc3"
              }
 }
