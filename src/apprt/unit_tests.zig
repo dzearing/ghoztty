@@ -641,6 +641,10 @@ test {
     // ... and where such a launch runs the session agent from, so it outlives
     // the image's mount (T3799). No GTK imports.
     _ = @import("gtk/appimage_agent.zig");
+    // ... and the /tmp WebKit helper link it re-checks before every web
+    // view, so a link another user planted is never used (T3800). No GTK
+    // imports.
+    _ = @import("gtk/appimage_webkit.zig");
 
     // The GTK pane banner's pure half - banner markdown to Pango markup, the
     // heading sizes, a cell's alignment, a link's local path (T3339). No GTK

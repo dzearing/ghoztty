@@ -81,6 +81,7 @@ const Allocator = std.mem.Allocator;
 const build_config = @import("../../build_config.zig");
 const internal_os = @import("../../os/main.zig");
 const appimage_env = @import("appimage_env.zig");
+const appimage_webkit = @import("appimage_webkit.zig");
 const OpenUrlKind = @import("../open_url_kind.zig").Kind;
 
 const wk = @import("webkit.zig");
@@ -274,6 +275,9 @@ const Bar = struct {
 /// Make a viewer for `location` and start loading it. The returned viewer is
 /// owned by its web view: it is freed when the widget is destroyed.
 pub fn create(alloc: Allocator, location: []const u8) !*Viewer {
+    // Before any web view exists (T3800): a refused AppImage link must not
+    // spawn a web process, and that includes one to render an error card.
+    if (!appimage_webkit.readyForWebKit("viewer")) return error.WebKitLinkRefused;
     registerSchemes();
     const self = try build(alloc, location, wk.webkit_web_view_new());
     self.navigate(location);
@@ -291,6 +295,7 @@ pub fn create(alloc: Allocator, location: []const u8) !*Viewer {
 /// Its read grant is the opener's, so a rendered page's popup into its own
 /// folder resolves.
 pub fn createPopup(alloc: Allocator, opener: *Viewer, location: []const u8) !*Viewer {
+    if (!appimage_webkit.readyForWebKit("viewer popup")) return error.WebKitLinkRefused;
     const ucm = wk.webkit_user_content_manager_new();
     const obj = wk.g_object_new(
         wk.webkit_web_view_get_type(),
@@ -1082,7 +1087,15 @@ fn onDecidePolicy(view: *wk.WebView, decision: *wk.PolicyDecision, kind: c_int, 
     const page: ?[]const u8 = if (wk.webkit_web_view_get_uri(view)) |p| std.mem.span(p) else null;
     const nav_type: links.NavType = @enumFromInt(wk.webkit_navigation_action_get_navigation_type(action));
     const d = links.decide(self.mode, page, uri, nav_type, wk.webkit_navigation_action_is_redirect(action) != 0);
-    if (d == .allow) return 0;
+    if (d == .allow) {
+        // A navigation can start a new web process (a cross-site one swaps
+        // processes), so the AppImage link is checked again first (T3800).
+        // The page already showing has its process; the card goes there.
+        if (appimage_webkit.readyForWebKit("viewer navigation")) return 0;
+        wk.webkit_policy_decision_ignore(decision);
+        self.showError(appimage_webkit.refused_title, appimage_webkit.refused_detail);
+        return 1;
+    }
 
     wk.webkit_policy_decision_ignore(decision);
     const mods = navMods(action);

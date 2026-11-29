@@ -36,6 +36,7 @@ const Allocator = std.mem.Allocator;
 const build_config = @import("../../build_config.zig");
 const Viewer = @import("Viewer.zig");
 const wk = @import("webkit.zig");
+const appimage_webkit = @import("appimage_webkit.zig");
 const rules = @import("viewer_worktree.zig");
 const host = @import("viewer_feedback_host.zig");
 const content = @import("../win32/viewer_content.zig");
@@ -670,6 +671,13 @@ fn hideComposer(self: *ViewerFeedback) void {
 
 fn createView(self: *ViewerFeedback, v: *Viewer) void {
     const slot = self.slot orelse return;
+    // The composer is a web view too: no web process through a refused
+    // AppImage link (T3800).
+    if (!appimage_webkit.readyForWebKit("viewer feedback composer")) {
+        // No empty band where the composer would have been.
+        self.hideComposer();
+        return;
+    }
     const w = wk.webkit_web_view_new();
     const cv = wk.asWebView(w);
     const m = wk.webkit_web_view_get_user_content_manager(cv);

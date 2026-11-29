@@ -1111,9 +1111,11 @@ pub const Surface = extern struct {
         const priv = self.private();
         // An adopted popup (T3447) arrives already made and loading.
         const viewer = adopted orelse Viewer.create(std.heap.c_allocator, location) catch |err| {
-            // Only OOM: there is nothing to show, so say so where the
-            // terminal would have been rather than start a shell nobody
-            // asked for.
+            // OOM, or an AppImage's WebKit link that is not ours
+            // (`error.WebKitLinkRefused`, T3800: no web process may start,
+            // so no card can render). There is nothing to show, so say so
+            // where the terminal would have been rather than start a shell
+            // nobody asked for.
             log.warn("viewer pane: create failed err={} location={s}", .{ err, location });
             self.setError(true);
             return;

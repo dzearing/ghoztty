@@ -33,6 +33,13 @@ pub const orig_prefix = "GHOZTTY_APPIMAGE_ORIG_";
 /// `--appimage-extract-and-run` both set them).
 pub const launch_vars = [_][]const u8{ "APPDIR", "APPIMAGE", "ARGV0", "OWD" };
 
+/// Where `AppRun` put WebKit's helper link and what it names (T3800): the
+/// app re-checks the link before each web view (`appimage_webkit.zig`). They
+/// describe the app's own mount, so a child never gets them.
+pub const webkit_link_var = "GHOZTTY_APPIMAGE_WEBKIT_LINK";
+pub const webkit_target_var = "GHOZTTY_APPIMAGE_WEBKIT_TARGET";
+const own_vars = [_][]const u8{ webkit_link_var, webkit_target_var };
+
 /// Whether `env` came from our `AppRun`.
 pub fn fromAppRun(env: *const std.process.EnvMap) bool {
     return env.get(marker) != null;
@@ -76,6 +83,7 @@ pub fn restore(gpa: std.mem.Allocator, env: *std.process.EnvMap) !void {
         env.remove(name);
     }
     for (launch_vars) |name| env.remove(name);
+    for (own_vars) |name| env.remove(name);
     env.remove(marker);
 }
 
@@ -118,6 +126,8 @@ test "appimage_env: unset names go, originals come back, launch vars and markers
         .{ "XDG_DATA_DIRS", "/tmp/.mount_ghozttAbC123/usr/share:/usr/local/share:/usr/share" },
         .{ "GHOZTTY_APPIMAGE_ORIG_XDG_DATA_DIRS", "/usr/local/share:/usr/share" },
         .{ "GHOZTTY_APPIMAGE_UNSET", "GIO_MODULE_DIR:GST_REGISTRY_1_0" },
+        .{ "GHOZTTY_APPIMAGE_WEBKIT_LINK", "/tmp/.ghoztty-appimage-webkit" },
+        .{ "GHOZTTY_APPIMAGE_WEBKIT_TARGET", "/tmp/.mount_ghozttAbC123/usr/lib/webkitgtk-6.0" },
         .{ "HOME", "/home/u" },
         .{ "PATH", "/usr/bin:/bin" },
     });
@@ -129,9 +139,9 @@ test "appimage_env: unset names go, originals come back, launch vars and markers
     try testing.expectEqualStrings("/home/u", env.get("HOME").?);
     try testing.expectEqualStrings("/usr/bin:/bin", env.get("PATH").?);
     for ([_][]const u8{
-        "APPDIR",                              "APPIMAGE",       "ARGV0", "OWD",
-        "GIO_MODULE_DIR",                      "GST_REGISTRY_1_0", marker,
-        "GHOZTTY_APPIMAGE_ORIG_XDG_DATA_DIRS",
+        "APPDIR",         "APPIMAGE",         "ARGV0", "OWD",
+        "GIO_MODULE_DIR", "GST_REGISTRY_1_0", marker,  "GHOZTTY_APPIMAGE_ORIG_XDG_DATA_DIRS",
+        webkit_link_var,  webkit_target_var,
     }) |gone| {
         if (env.get(gone)) |v| {
             std.debug.print("{s} survived as '{s}'\n", .{ gone, v });

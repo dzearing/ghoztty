@@ -102,6 +102,12 @@ case "${1:-}" in
             echo "ghoztty AppImage: $link changed under the launch; refusing to start." >&2
             exit 1
         fi
+        # The app checks the link again before every web view and
+        # navigation (src/apprt/gtk/appimage_webkit.zig, T3800): a tmp
+        # cleaner can remove it mid-run and another user plant their own.
+        # appimage_env.zig keeps both out of a child's environment.
+        export GHOZTTY_APPIMAGE_WEBKIT_LINK="$link"
+        export GHOZTTY_APPIMAGE_WEBKIT_TARGET="$target"
         ;;
 esac
 

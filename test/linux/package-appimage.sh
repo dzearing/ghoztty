@@ -24,7 +24,9 @@
 #      agent and its pane live on; a relaunch re-attaches the pane.
 #   L  the /tmp link AppRun manages is used only when it is this user's
 #      symlink: a directory, or a symlink someone else owns, stops the launch;
-#      a CLI verb never repoints it.
+#      a CLI verb never repoints it. While the app runs (T3800), a link a
+#      tmp cleaner removed is made again before the next viewer, and one
+#      another user planted refuses that viewer and is left alone.
 #   X  `APPIMAGE_EXTRACT_AND_RUN=1` (no FUSE) runs it too.
 #   R  a release tarball becomes a release AppImage (ReleaseFast, the release
 #      app id); with the host's libraries hidden it opens a viewer pane that a
@@ -309,6 +311,30 @@ rm -f "$LINK"; ln -s /verb-marker "$LINK"
 out=$(cd / && "$img" +version 2>&1); rc=$?
 [ $rc = 0 ] && [ "$(readlink "$LINK")" = /verb-marker ]
 hl_check "L4 a CLI verb (+version) runs and leaves the link alone" $? "rc=$rc link=$(readlink "$LINK")"
+rm -f "$LINK"
+
+# Mid-run (T3800): the app checks the link again before each web view. A
+# shell-only app first, so no WebKit runs until a verb asks for a viewer.
+hl_launch LK "$img" --gtk-single-instance=false --session-persistence=false -e /bin/sh -c 'sleep 120'
+hl_wait_for 60 sh -c 'ls "$XDG_RUNTIME_DIR"/ghostty*-"$(id -u)".sock > /dev/null 2>&1'
+lk_target=$(readlink "$LINK")
+case "$lk_target" in /tmp/.mount_*/usr/lib/webkitgtk-6.0) true ;; *) false ;; esac
+hl_check "L5 control: the running app's launch pointed $LINK at its mount" $? "link=$lk_target"
+rm -f "$LINK"
+out=$(cd "$fx" && "$img" +split --view=doc.md --name=lk1 2>&1); rc=$?
+hl_wait_for 30 pgrep -f WebKitWebProcess > /dev/null
+[ $rc = 0 ] && [ -L "$LINK" ] && [ "$(stat -c %u "$LINK")" = "$(id -u)" ] && [ "$(readlink "$LINK")" = "$lk_target" ] &&
+    pgrep -f WebKitWebProcess > /dev/null && grep -q 'was gone (a tmp cleaner?); made it again' "$LK_LOG"
+hl_check "L6 a link removed while the app runs is made again before the next viewer, which opens" $? "rc=$rc link=$(ls -ld "$LINK" 2>&1) $(grep -m2 -E 'appimage_webkit|made it again' "$LK_LOG" | tr '\n' ' ')"
+rm -f "$LINK"; ln -s /nonexistent "$LINK"; chown -h nobody "$LINK"
+out=$(cd "$fx" && "$img" +split --view=doc.md --name=lk2 2>&1); rc=$?
+hl_wait_for 20 grep -q 'owned by uid .*refusing to start WebKit through it' "$LK_LOG"
+grep -q 'viewer: .* is a symlink owned by uid .*refusing to start WebKit through it' "$LK_LOG" &&
+    [ "$(readlink "$LINK")" = /nonexistent ] && [ "$(stat -c %u "$LINK")" != "$(id -u)" ] && kill -0 "$LK" 2>/dev/null
+hl_check "L7 a link another user planted mid-run refuses the next viewer, is left alone, and the app lives" $? "rc=$rc link=$(ls -ld "$LINK" 2>&1) $(grep -m2 -E 'refusing to start WebKit' "$LK_LOG" | tr '\n' ' ')"
+kill -TERM "$LK" 2>/dev/null
+pkill -TERM -f '\.mount_Ghoz.*/usr/bin/ghoztty' 2>/dev/null
+wait "$LK" 2>/dev/null
 rm -f "$LINK"
 
 # --- X: no FUSE ---------------------------------------------------------------------
