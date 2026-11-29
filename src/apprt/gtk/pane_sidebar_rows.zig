@@ -228,11 +228,22 @@ pub const Report = struct {
     title: []const u8 = "",
     /// The panel header's + (a new window, T3606) is on screen.
     add_shown: bool = false,
+    /// The pane a hovered row tints (T3823), in any window: its id, its
+    /// colour (`#rrggbb`), its place in its tab's tree and the opacity its
+    /// fade has reached (0..255). Null when no pane holds the tint.
+    tint: ?Tint = null,
     /// A window row's right-click menu, while it is up (T3608).
     menu: ?Menu = null,
     /// The in-place field naming a group, while it is open (T3608).
     editing: ?Editing = null,
     rows: []const Row,
+
+    pub const Tint = struct {
+        pane: []const u8,
+        rgb: []const u8,
+        index: usize,
+        alpha: u8,
+    };
 
     pub const Menu = struct {
         /// The row it was opened on (`window:<key>`).

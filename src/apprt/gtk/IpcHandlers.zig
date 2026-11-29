@@ -271,6 +271,12 @@ pub fn handleSeam(app: Context, request: Request) Allocator.Error!server.SeamRep
 /// against the rows as then laid out, after which the folds come back.
 /// The reply's `index` is where it landed among its new siblings.
 ///
+/// `--hover=<row id>` is the pointer entering that row (its buttons show,
+/// and a pane's row tints its pane, T3823); `--hover=` leaves every row. The
+/// reply's `tint` is the pane holding the tint as that pane's own state says
+/// it (`pane`, `rgb`, its tree `index`, the fade's `alpha` so far), in any
+/// window; null when none does.
+///
 /// `--pane-hover=<pane id>:<y>`, `--pane-leave` and `--pane-drop=<pane
 /// id>:<y>` (T3756) are a PANE drag over the list - a rearrange header, the
 /// grab handle or a strip, any window's pane - through the list's pane drop

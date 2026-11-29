@@ -722,6 +722,9 @@ test {
     // The pane style: which windows get their own gradient desk, which card
     // is lit, the desk texture's size and pixels (T3566). No GTK imports.
     _ = @import("gtk/pane_style.zig");
+    // A sidebar row's hover tint: which row tints its pane, the colours, the
+    // eased fade (T3823). No GTK imports.
+    _ = @import("gtk/pane_hover_tint.zig");
     // Stacked panes on GTK: where the grid and cards sit in the stage, a
     // strip's face and its turned label (T3567). No GTK imports.
     _ = @import("gtk/pane_stage_rules.zig");

@@ -84,9 +84,16 @@
 //! pane on screen is refused); a tray row let go above it is restored,
 //! focused, and placed in the list.
 //!
+//! Hovering a pane's row or rail tile tints that pane in its own hue
+//! (T3823; Mac `PaneSidebarHover`): a 10% wash and a 2 px 45% rim, faded in
+//! over 0.12 s and out over 0.2 s, in whichever window the pane is. One pane
+//! holds the tint at a time; a stashed pane's row and any header tint
+//! nothing, and a pane drag lets the tint go (`pane_hover_tint.zig`; the
+//! paint is the pane's own, `Surface.setHoverTint`).
+//!
 //! Not here yet: a row dropped into another
 //! window (T3699), and from T3606's
-//! remainder rename in place, the hover tint, the busy sheen, the width grip
+//! remainder rename in place, the busy sheen, the width grip
 //! and hero-mode suppression.
 //!
 //! GTK main thread only.
@@ -119,6 +126,8 @@ const Surface = @import("class/surface.zig").Surface;
 const Tab = @import("class/tab.zig").Tab;
 const Workspaces = @import("Workspaces.zig");
 const PaneDrag = @import("PaneDrag.zig");
+const hover_tint = @import("pane_hover_tint.zig");
+const pane_hue = @import("../win32/pane_hue.zig");
 
 const log = std.log.scoped(.gtk_pane_sidebar);
 
@@ -381,6 +390,10 @@ search: *wk.GtkWidget,
 /// The id of the row under the pointer, kept across a redraw (the rows are
 /// rebuilt, the pointer has not moved); null when none is.
 hover_id: ?[]u8 = null,
+/// The pane this sidebar's hover last tinted (T3823), by id; owned. Only
+/// this sidebar's own tint is let go when its hover moves, so another
+/// window's sidebar that just took the hover keeps it.
+tint_id: ?[]u8 = null,
 list: *wk.GtkWidget,
 drawn: std.ArrayListUnmanaged(*Row) = .empty,
 mode: rows.Mode = .mini,
@@ -525,6 +538,12 @@ pub fn destroy(self: *PaneSidebar) void {
     self.clearRows();
     self.drawn.deinit(self.alloc);
     if (self.hover_id) |h| self.alloc.free(h);
+    if (self.tint_id) |t| {
+        // The window is going: its tint is no one's now. The pane is left
+        // alone - it may be going with the window.
+        if (std.mem.eql(u8, tinted(), t)) tinted_len = 0;
+        self.alloc.free(t);
+    }
     self.freeMenuState();
     self.menu_groups.deinit(self.alloc);
     self.alloc.destroy(self);
@@ -576,6 +595,9 @@ fn clearRows(self: *PaneSidebar) void {
 pub fn refresh(self: *PaneSidebar) void {
     self.redraw();
     self.settleEdit();
+    // A redraw under a still pointer can change what its row is (a pane
+    // stashed from its own - button): the tint follows the row.
+    self.syncHoverTint();
 }
 
 fn redraw(self: *PaneSidebar) void {
@@ -1147,6 +1169,84 @@ pub fn setHover(self: *PaneSidebar, id: ?[]const u8) void {
     self.hover_id = null;
     if (id) |i| self.hover_id = self.alloc.dupe(u8, i) catch null;
     for (self.drawn.items) |r| showTools(r, if (self.hover_id) |h| std.mem.eql(u8, h, r.id) else false);
+    self.syncHoverTint();
+}
+
+// ---- The hover tint (T3823; Mac `PaneSidebarHover`, win32 T2278) ----------
+
+/// The ONE pane tinted right now, in any window (Mac
+/// `PaneSidebarHover.shared`): its id, or empty when none is.
+var tinted_buf: [96]u8 = undefined;
+var tinted_len: usize = 0;
+
+fn tinted() []const u8 {
+    return tinted_buf[0..tinted_len];
+}
+
+/// Let the pane that holds the tint go, wherever it is.
+fn untintShared() void {
+    if (tinted_len == 0) return;
+    if (findPane(tinted())) |f| f.surface.setHoverTint(false, .{ .r = 0, .g = 0, .b = 0 });
+    log.info("pane sidebar hover tint off pane={s}", .{tinted()});
+    tinted_len = 0;
+}
+
+/// A pane drag began (PaneDrag): no pane keeps the tint its row gave it
+/// (Mac 6bd2962eb, win32 T2424), and no row tints one until it ends.
+pub fn dropHoverTint() void {
+    untintShared();
+}
+
+/// Whether this row, hovered, tints its pane (`pane_hover_tint.tints`).
+fn rowTints(r: *const Row) bool {
+    return hover_tint.tints(if (r.kind == .pane) .pane else .other, r.stashed, PaneDrag.dragged() != null);
+}
+
+/// The pane under this sidebar's pointer takes its hue as a tint; the one
+/// that had it lets go. Run after every hover change and every redraw.
+fn syncHoverTint(self: *PaneSidebar) void {
+    var want: ?[]const u8 = null;
+    if (self.hover_id) |h| for (self.drawn.items) |r| {
+        if (!std.mem.eql(u8, r.id, h)) continue;
+        if (rowTints(r)) want = r.id;
+        break;
+    };
+    if (self.tint_id) |t| {
+        if (want) |w| if (std.mem.eql(u8, t, w) and std.mem.eql(u8, tinted(), w)) return;
+        // Only this sidebar's own tint goes.
+        if (std.mem.eql(u8, tinted(), t)) untintShared();
+        self.alloc.free(t);
+        self.tint_id = null;
+    }
+    const id = want orelse return;
+    if (id.len > tinted_buf.len) return;
+    const f = findPane(id) orelse return;
+    untintShared();
+    const tree = f.tab.getSurfaceTree() orelse return;
+    const index = pane_hue.treeIndex(tree, f.surface);
+    const dark = wk.adw_style_manager_get_dark(wk.adw_style_manager_get_default()) != 0;
+    const c = hover_tint.color(index, dark);
+    f.surface.setHoverTint(true, c);
+    @memcpy(tinted_buf[0..id.len], id);
+    tinted_len = id.len;
+    self.tint_id = self.alloc.dupe(u8, id) catch null;
+    log.info("pane sidebar hover tint pane={s} index={d} rgb={d},{d},{d}", .{ id, index, c.r, c.g, c.b });
+}
+
+/// The tinted pane as the seam reports it: the pane whose own state says it
+/// holds the tint, not merely the one a row asked for.
+fn tintReport(arena: Allocator) Allocator.Error!?rows.Report.Tint {
+    if (tinted_len == 0) return null;
+    const f = findPane(tinted()) orelse return null;
+    const st = f.surface.hoverTintState();
+    if (!st.on) return null;
+    const tree = f.tab.getSurfaceTree();
+    return .{
+        .pane = try arena.dupe(u8, tinted()),
+        .rgb = try std.fmt.allocPrint(arena, "#{x:0>2}{x:0>2}{x:0>2}", .{ st.rgb.r, st.rgb.g, st.rgb.b }),
+        .index = if (tree) |t| pane_hue.treeIndex(t, f.surface) else 0,
+        .alpha = st.alpha,
+    };
 }
 
 const outline_indent: c_int = 16;
@@ -2800,6 +2900,7 @@ pub fn report(self: *PaneSidebar, arena: Allocator) Allocator.Error!rows.Report 
     };
     var qb: [search_cap * 3]u8 = undefined;
     return .{
+        .tint = try tintReport(arena),
         .menu = try self.menuReport(arena),
         .editing = try self.editReport(arena),
         .add_shown = wk.gtk_widget_get_visible(self.add_button) != 0,

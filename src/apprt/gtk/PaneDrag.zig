@@ -96,6 +96,8 @@ fn setDragged(id: ?[]const u8) void {
     const n = @min(v.len, dragged_buf.len);
     @memcpy(dragged_buf[0..n], v[0..n]);
     dragged_len = n;
+    // No pane keeps a sidebar row's hover tint while one is dragged (T3823).
+    @import("PaneSidebar.zig").dropHoverTint();
 }
 
 // ---- The header ---------------------------------------------------------------

@@ -58,6 +58,7 @@ const viewer_links = @import("../viewer_links.zig");
 // The pure tint math win32 uses (T67): hex parsing, the contrast scheme.
 const color_math = @import("../../win32/color_math.zig");
 const pane_style = @import("../pane_style.zig");
+const pane_hover_tint = @import("../pane_hover_tint.zig");
 const Tab = @import("tab.zig").Tab;
 const window_seen = @import("../window_seen.zig");
 const draw_stats = @import("../draw_stats.zig");
@@ -906,6 +907,13 @@ pub const Surface = extern struct {
         /// on glass. A later `applyBackgroundTint` clears it.
         runtime_background: ?color_math.Rgb = null,
 
+        /// The pane sidebar's hover tint on this pane (T3823): its fade,
+        /// its colour (the pane's hue), and the frame callback that steps
+        /// the fade (0: none running).
+        hover_tint: pane_hover_tint.Fade = .{},
+        hover_tint_rgb: color_math.Rgb = .{ .r = 0, .g = 0, .b = 0 },
+        hover_tint_tick: c_uint = 0,
+
         pub var offset: c_int = 0;
     };
 
@@ -1426,6 +1434,80 @@ pub const Surface = extern struct {
     fn snapshot(self: *Self, snap: *gtk.Snapshot) callconv(.c) void {
         self.snapshotGlassSheet(@ptrCast(snap));
         gtk.Widget.virtual_methods.snapshot.call(Class.parent, self.as(Parent), snap);
+        self.snapshotHoverTint(@ptrCast(snap));
+    }
+
+    // ---- The sidebar's hover tint (T3823; docs/reference/pane-sidebar.md) ---
+
+    /// Tint this pane in `rgb` (its hue) or let the tint go: the pane
+    /// sidebar calls this while the pointer is over this pane's row. The
+    /// fade runs on this widget's frame clock; a call that changes nothing
+    /// starts nothing.
+    pub fn setHoverTint(self: *Self, on: bool, rgb: color_math.Rgb) void {
+        const priv = self.private();
+        if (on) priv.hover_tint_rgb = rgb;
+        const widget: *wk.GtkWidget = @ptrCast(self);
+        const now = std.time.milliTimestamp();
+        if (!priv.hover_tint.retarget(if (on) pane_hover_tint.Fade.on else pane_hover_tint.Fade.off, now)) return;
+        // Reduced motion: no fade, the tint is simply there or gone.
+        if (wk.adw_get_enable_animations(widget) == 0) priv.hover_tint.t0_ms = now - 1000;
+        if (priv.hover_tint_tick == 0)
+            priv.hover_tint_tick = wk.gtk_widget_add_tick_callback(widget, &hoverTintTick, self, null);
+        self.as(gtk.Widget).queueDraw();
+    }
+
+    /// The tint as this pane holds it, for the sidebar seam: whether it is
+    /// heading for the tint, the opacity now (0..255) and the colour.
+    pub const HoverTintState = struct { on: bool, alpha: u8, rgb: color_math.Rgb };
+    pub fn hoverTintState(self: *Self) HoverTintState {
+        const priv = self.private();
+        return .{
+            .on = priv.hover_tint.wanted(),
+            .alpha = priv.hover_tint.at(std.time.milliTimestamp()),
+            .rgb = priv.hover_tint_rgb,
+        };
+    }
+
+    fn hoverTintTick(_: *wk.GtkWidget, _: *wk.GdkFrameClock, data: ?*anyopaque) callconv(.c) c_int {
+        const self: *Self = @ptrCast(@alignCast(data orelse return 0));
+        const priv = self.private();
+        self.as(gtk.Widget).queueDraw();
+        if (!priv.hover_tint.settled(std.time.milliTimestamp())) return 1;
+        priv.hover_tint_tick = 0;
+        return 0; // G_SOURCE_REMOVE
+    }
+
+    /// The tint over everything the pane draws (Mac `PaneSidebarHoverTint`):
+    /// a 10% wash, a 2 px 45% rim inset along the edge, in the pane's own
+    /// shape - the card's corners when elevated - at the fade's opacity.
+    fn snapshotHoverTint(self: *Self, snap: *wk.GtkSnapshot) void {
+        const priv = self.private();
+        const alpha = priv.hover_tint.at(std.time.milliTimestamp());
+        if (alpha == 0) return;
+        const widget = self.as(gtk.Widget);
+        const w = widget.getWidth();
+        const h = widget.getHeight();
+        if (w <= 0 or h <= 0) return;
+        const style = style: {
+            const config_obj = Application.default().getConfig();
+            defer config_obj.unref();
+            break :style Window.paneStyleOf(config_obj.get());
+        };
+        const rect: wk.GrapheneRect = .{ .x = 0, .y = 0, .w = @floatFromInt(w), .h = @floatFromInt(h) };
+        var rr: wk.GskRoundedRect = .{};
+        _ = wk.gsk_rounded_rect_init_from_rect(&rr, &rect, pane_hover_tint.radius(style));
+        const c = priv.hover_tint_rgb;
+        const wash = pane_hover_tint.wash(c);
+        const rim = pane_hover_tint.rim(c);
+        const wash_rgba: wk.GdkRGBA = .{ .red = wash.r, .green = wash.g, .blue = wash.b, .alpha = wash.a };
+        const rim_rgba: wk.GdkRGBA = .{ .red = rim.r, .green = rim.g, .blue = rim.b, .alpha = rim.a };
+        wk.gtk_snapshot_push_opacity(snap, @as(f64, @floatFromInt(alpha)) / 255.0);
+        wk.gtk_snapshot_push_rounded_clip(snap, &rr);
+        wk.gtk_snapshot_append_color(snap, &wash_rgba, &rect);
+        wk.gtk_snapshot_pop(snap);
+        const bw = pane_hover_tint.rim_px;
+        wk.gtk_snapshot_append_border(snap, &rr, &.{ bw, bw, bw, bw }, &.{ rim_rgba, rim_rgba, rim_rgba, rim_rgba });
+        wk.gtk_snapshot_pop(snap);
     }
 
     fn applyTintToCore(cs: *CoreSurface, rgb: color_math.Rgb) void {

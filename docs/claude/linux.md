@@ -724,9 +724,29 @@ private runtime dir, so a test app can never meet the user's.
   `wsl-run.ps1 -CommandFile test\linux\cli-sidebar-header.sh`, ends `CLI
   SIDEBAR HEADER: ALL PASS` (23 checks); `NEGATIVE=1` never folds and must
   fail H4. The other sidebar suites read pane rows by kind, so the header
-  does not shift them. Not yet: the pencil (T3828), the hover tint (T3823),
+  does not shift them. Not yet: the pencil (T3828),
   the busy sheen (T3824), the width grip (T3825), hero suppression (T3826),
   a + from a remote window opening on its machine (T3827).
+  **The hover tint (T3823; Mac `PaneSidebarHover`, win32 T2278)**: a pane's
+  row or rail tile under the pointer tints THAT pane, in whichever window it
+  is, in its own hue (win32's pure `pane_hue.color`: golden-ratio steps by
+  its place in its tab's tree, `adw_style_manager_get_dark` picks the dark or
+  light variant) - a 10% wash and a 2 px 45% rim in the card's shape (11 px
+  corners elevated, square flat), drawn by the pane itself over all its
+  children in `Surface.snapshot` (banner and viewer page included), faded on
+  its frame clock, in over 0.12 s and out over 0.2 s, easeOut, retargeted
+  from where it got to (`pane_hover_tint.Fade`, none lane). One pane holds it
+  at a time (a module-level id in `PaneSidebar.zig`); a sidebar lets go only
+  its own tint, so another window's sidebar taking the hover keeps it. A
+  header or window tile, a stashed pane's row and a pane drag
+  (`PaneDrag.setDragged` calls `dropHoverTint`) tint nothing. Logged `pane
+  sidebar hover tint pane= index= rgb=` / `... tint off pane=`. Seam: the
+  `pane-sidebar` reply's `tint` (`pane`, `rgb`, `index`, `alpha`), read from
+  the pane's own state; `--hover=<row id>` drives it. Acceptance:
+  `wsl-run.ps1 -CommandFile test\linux\cli-sidebar-hover-tint.sh`, ends `CLI
+  SIDEBAR HOVER TINT: ALL PASS` (18 checks; H6 reads the rim and wash out of
+  the pane's own capture); `NEGATIVE=1` never hovers and must fail H2. The
+  glyph is not yet drawn in the hue (stock symbolic icons; T3932).
   `--view` on `+new-window`/`+split` opens a viewer pane (T3411, below).
 - **Names (T3370)** follow win32's rules exactly (`apprt/ipc/target_lookup.zig`,
   T2250): a window name is global (`+new-window --target`, else a minted
