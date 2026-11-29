@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-11-28T21:36:49-08:00",
-    "commit":  "2ccad70a4a",
+    "generated":  "2026-11-28T23:02:01-08:00",
+    "commit":  "fc9f61ec6a",
     "uncommitted":  [
 
                     ],
@@ -52,7 +52,7 @@
                   "src/apprt/gtk/class/surface_scrolled_window.zig":  "88e36e9a7318aa492360697ec08c6914cd3c672f16d320c79f12ba3c85297d3c",
                   "src/apprt/gtk/class/tab.zig":  "da9707126c318c86a75eb9a83ad7c94b23a3a4b22230ed7be2fbf12ff6610eee",
                   "src/apprt/gtk/class/title_dialog.zig":  "28947e881776cdb2c3dde08f346dbc15b5505237f2ebf4be20dcc3dcd0eef165",
-                  "src/apprt/gtk/class/window.zig":  "6b7ff56b77c12e4a765b2df3b0093b587dc5604d8800007589430e619cef9fff",
+                  "src/apprt/gtk/class/window.zig":  "be883d9e643b90bcb74ef7c4c9183630521b00f1d62bf6222fd18731388a8050",
                   "src/apprt/gtk/CloseUndo.zig":  "7b3dfaae60edea50a0cec00241e5d74cd502f34461ba4d75ee661714c62aa62b",
                   "src/apprt/gtk/composer_palette.zig":  "0267f6a94544c047979704ec74126fe01fc858db08689c53422d7680c3d2dfe2",
                   "src/apprt/gtk/disconnect_offer.zig":  "162e3a6e9148e95e7e803ca2b793994c88c99aeb55ebdac9fee915fe1a50be31",
