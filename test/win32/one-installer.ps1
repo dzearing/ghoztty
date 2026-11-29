@@ -58,9 +58,17 @@ function Assert($name, $cond) {
     if ($cond) { "  PASS $name"; $script:passes++ } else { "  FAIL $name"; $script:failures++ }
 }
 
+# The product site is read from the DEPLOYED gh-pages branch, not from a copy
+# in the tree (T2808). main deleted the in-repo mirror (relay/deploy/ghpages)
+# as unused; reading what is live is also the stronger check, since the mirror
+# was only ever as current as its last hand sync.
+$ghPagesRef = 'refs/remotes/origin/gh-pages'
+$ghPagesFiles = [ordered]@{
+    ghpages = 'index.html'
+    mainjs  = 'landing/main.js'
+}
+
 $paths = [ordered]@{
-    ghpages   = 'relay\deploy\ghpages\index.html'
-    mainjs    = 'relay\deploy\ghpages\landing\main.js'
     www       = 'relay\deploy\www\index.html'
     installps = 'relay\deploy\install.ps1'
     publish   = 'relay\deploy\publish-agent.sh'
@@ -82,6 +90,22 @@ foreach ($k in $paths.Keys) {
     }
     $text[$k] = (Get-Content -LiteralPath $p -Raw)
 }
+$ghPagesSha = (& git -C $Repo rev-parse -q --verify $ghPagesRef 2>$null | Select-Object -First 1)
+if (-not $ghPagesSha) {
+    "FATAL: no $ghPagesRef in $Repo - the product site is read from the deployed branch; run 'git fetch origin gh-pages'"
+    "1 FAILURE(S)"
+    exit 1
+}
+foreach ($k in $ghPagesFiles.Keys) {
+    $body = & git -C $Repo show "$($ghPagesSha):$($ghPagesFiles[$k])" 2>$null
+    if ($LASTEXITCODE -ne 0) {
+        "FATAL: gh-pages $($ghPagesSha.Substring(0, 9)) has no $($ghPagesFiles[$k])"
+        "1 FAILURE(S)"
+        exit 1
+    }
+    $text[$k] = ($body -join "`n")
+}
+"  site read from deployed gh-pages $($ghPagesSha.Substring(0, 9))"
 
 $msiDir = Join-Path $Repo 'relay\deploy\msi'
 

@@ -189,17 +189,10 @@ Do NOT touch this by hand:
 
 ```bash
 cd /tmp/ghoztty-gh-pages && git add index.html && git commit -m "Update website version to vX.Y.Z" && git push origin gh-pages
-```
-
-Then refresh the in-repo mirror, `relay/deploy/ghpages/index.html`, from what is now deployed. **Never re-apply the edit by hand** — `release-windows.yml` pushes its own commit to `gh-pages` on every `win-v` release (the Windows link rewrite, daily), so the deployed page carries changes this step never made:
-
-```bash
 git worktree remove /tmp/ghoztty-gh-pages
-python3 dist/website/site-mirror.py sync     # fetches origin/gh-pages, copies the page if only version stamps differ
-# commit the mirror on the working branch
 ```
 
-`site-mirror.py` (T1088) classifies the difference before it writes. Version numbers lagging (`MIRROR STAMPS`) is the normal state between releases — the daily Windows publish moves the live page and nothing writes back — so it is refreshed without ceremony and `test/win32/website-windows-download.ps1` section F passes on it. A **content** difference (`MIRROR DRIFT`: copy or markup that exists on one side only) is a real defect whose direction the files cannot tell you, so `sync` refuses it: deploy the mirror's change with `python3 dist/website/site-mirror.py publish --push` (a dry run without `--push`; it keeps the live page's version stamps and never force-pushes), or take the live page with `sync --force` once you know it is the right one. `python3 dist/website/site-mirror.py check` asks without writing.
+The `gh-pages` branch is the only copy of the site: there is no in-repo mirror to refresh (main deleted `relay/deploy/ghpages` as unused, and T2808 retired it here too). `test/win32/website-windows-download.ps1` reads the page straight from `origin/gh-pages`, so `git fetch origin gh-pages` is all it needs to judge what is live.
 
 ### Step 8: Report
 

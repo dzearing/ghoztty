@@ -33,9 +33,9 @@
 #      it, and both writers of the gh-pages branch retry on a rejected push
 #      (release.yml pushes appcast.xml on the same tag push -- concurrent).
 #   E  live: the URLs on the page answer 200. Needs network; SKIPs without.
-#   F  drift: the in-repo mirror carries the same page as deployed gh-pages.
-#      Release-stamped version numbers lagging is normal and passes (T1088,
-#      dist/website/site-mirror.py); a content difference fails.
+#   F  source: A-D judge the DEPLOYED page (origin/gh-pages), the in-repo
+#      mirror main deleted stays deleted (T2808), and the freshness probe
+#      that says whether this clone's copy of the site is current works.
 #   G  the gh-pages publish script, RUN, against bare repos on disk -- with a
 #      rival push staged so its rejected-push retry actually executes (T353).
 #      That loop is dead code on a normal release, so until this section the
@@ -91,9 +91,31 @@ function Get-GhPagesFreshness($repo) {
     return @{ State = 'stale'; Local = (& $short $local); Remote = (& $short $remote) }
 }
 
-$indexPath = Join-Path $Repo 'relay\deploy\ghpages\index.html'
-$cssPath   = Join-Path $Repo 'relay\deploy\ghpages\landing\styles.css'
-$pyPath    = Join-Path $Repo 'dist\website\update-windows-links.py'
+# The page under test is the DEPLOYED one (T2808). main deleted the in-repo
+# mirror, relay/deploy/ghpages, as unused, and the mirror was only ever as
+# current as its last hand sync anyway (T1088 existed to police that lag). So
+# index.html and styles.css come out of this clone's origin/gh-pages, written
+# byte for byte (cmd's redirect, not PowerShell's, which re-encodes) to a temp
+# dir, because sections C and G hand the page to scripts as a FILE.
+$ghPagesRef = 'refs/remotes/origin/gh-pages'
+$ghPagesSha = (& git -C $Repo rev-parse -q --verify $ghPagesRef 2>$null | Select-Object -First 1)
+if (-not $ghPagesSha) {
+    "FATAL: no $ghPagesRef in $Repo - the page is read from the deployed branch; run 'git fetch origin gh-pages'"
+    "1 FAILURE(S)"
+    exit 1
+}
+$ghPagesSha = $ghPagesSha.Trim()
+$siteDir = Join-Path $env:TEMP ('ghoztty-t2808-site-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $siteDir | Out-Null
+$indexPath = Join-Path $siteDir 'index.html'
+$cssPath   = Join-Path $siteDir 'styles.css'
+foreach ($pair in @(@('index.html', $indexPath), @('landing/styles.css', $cssPath))) {
+    & cmd /c "git -C `"$Repo`" show $($ghPagesSha):$($pair[0]) > `"$($pair[1])`" 2>nul"
+    if ($LASTEXITCODE -ne 0) { Remove-Item -LiteralPath $pair[1] -Force -ErrorAction SilentlyContinue }
+}
+$ghFresh0 = Get-GhPagesFreshness $Repo
+"  page read from deployed gh-pages $($ghPagesSha.Substring(0, 9)) (freshness: $($ghFresh0.State)$(if ($ghFresh0.Why) { ' - ' + $ghFresh0.Why }))"
+$pyPath   = Join-Path $Repo 'dist\website\update-windows-links.py'
 $pubPath   = Join-Path $Repo 'dist\website\publish-windows-links.sh'
 $appcastPath = Join-Path $Repo 'dist\website\publish-appcast.sh'
 $appcastPy   = Join-Path $Repo 'dist\website\update-appcast.py'
@@ -491,157 +513,64 @@ if (-not $online) {
     AssertEq "E2 portable-zip link answers 200 ($zipHref)" 200 $codeZip
 }
 
-"=== F. the in-repo mirror matches the deployed page ==="
+"=== F. the page under test is the deployed page, and the mirror stays gone ==="
 
-# T1088. The mirror is behind the deployed page after EVERY release, because
-# release.yml and release-windows.yml stamp new version numbers onto gh-pages
-# and nothing writes them back. That lag is not a defect and used to fail this
-# section anyway (hand-synced three times). dist/website/site-mirror.py tells
-# the two apart: a stamps-only difference passes with a refresh line, and only
-# a CONTENT difference -- a page edit made on one side and not the other --
-# fails. F1-F7 prove the classifier and its sync on synthetic pages, both
-# directions, so the verdict on the real mirror (F8) is not taken on faith.
+# T2808. Until main deleted it (2c9432071), relay/deploy/ghpages carried a
+# copy of the product site, hand-synced after every release by
+# dist/website/site-mirror.py (T1088) and policed here for drift. main
+# removed it as unused; this branch kept it only because this harness read
+# it. Now the page comes straight out of origin/gh-pages (top of file), so a
+# mirror coming back is the cutover resurrecting files main deleted - F1/F2.
+$mirrorDir = Join-Path $Repo 'relay\deploy\ghpages'
+Assert 'F1 the in-repo site mirror relay/deploy/ghpages is gone' (-not (Test-Path -LiteralPath $mirrorDir))
+Assert 'F2 its sync tool dist/website/site-mirror.py is gone' (-not (Test-Path -LiteralPath (Join-Path $Repo 'dist\website\site-mirror.py')))
 
-$mirrorPy = Join-Path $Repo 'dist\website\site-mirror.py'
-Assert 'F0 site-mirror.py exists' (Test-Path -LiteralPath $mirrorPy)
+# T1201: the freshness probe the page line and F7 trust, against a bare
+# origin on disk. A clone whose origin moved on must read STALE, a fetch must
+# make it CURRENT, and a dead remote must read UNKNOWN -- never 'current'.
+$fw = Join-Path $env:TEMP ('ghoztty-t2808-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
+New-Item -ItemType Directory -Path $fw | Out-Null
+try {
+    $utf8 = New-Object Text.UTF8Encoding $false
+    $sr = Join-Path $fw 'repo'
+    New-Item -ItemType Directory -Path $sr | Out-Null
+    $null = & git -C $sr init -q 2>&1
+    $null = & git -C $sr checkout -q -b gh-pages 2>&1
+    [IO.File]::WriteAllText((Join-Path $sr 'index.html'), "<p>live</p>`n", $utf8)
+    $null = & git -C $sr add index.html 2>&1
+    $null = & git -C $sr -c user.name=t -c user.email=t@t commit -q -m live 2>&1
+    $fo = Join-Path $fw 'origin.git'
+    $null = & git init -q --bare $fo 2>&1
+    $null = & git -C $sr push -q $fo gh-pages 2>&1
+    $fc = Join-Path $fw 'clone'
+    $null = & git clone -q $fo $fc 2>&1
+    $fr = Get-GhPagesFreshness $fc
+    Assert "F3 a just-cloned origin/gh-pages reads current ($($fr.State))" ($fr.State -eq 'current')
+    [IO.File]::WriteAllText((Join-Path $sr 'index.html'), "<p>live</p>`n<p>later</p>`n", $utf8)
+    $null = & git -C $sr -c user.name=t -c user.email=t@t commit -q -am later 2>&1
+    $null = & git -C $sr push -q $fo gh-pages 2>&1
+    $fr = Get-GhPagesFreshness $fc
+    Assert "F4 after origin moves, the unfetched ref reads stale ($($fr.State) $($fr.Local)->$($fr.Remote))" ($fr.State -eq 'stale' -and $fr.Local -ne $fr.Remote)
+    $null = & git -C $fc fetch -q origin gh-pages 2>&1
+    $fr = Get-GhPagesFreshness $fc
+    Assert "F5 a fetch makes it current again ($($fr.State))" ($fr.State -eq 'current')
+    $null = & git -C $fc remote set-url origin (Join-Path $fw 'no-such.git') 2>&1
+    $fr = Get-GhPagesFreshness $fc
+    Assert "F6 an unreachable origin reads unknown, not current ($($fr.State): $($fr.Why))" ($fr.State -eq 'unknown')
+} catch {
+    "  FAIL F3-F6 the freshness fixture threw: $_"; $script:failures++
+} finally {
+    Remove-Item -LiteralPath $fw -Recurse -Force -ErrorAction SilentlyContinue
+}
 
-if (-not $interp) {
-    Skip 'F1-F8 mirror classifier' 'no python 3 interpreter on PATH'
+# The real clone: sections A-D judged the page this clone last fetched. If
+# origin has moved on since, they judged yesterday's site, so say which.
+if ($ghFresh0.State -eq 'current') {
+    "  PASS F7 the page under test is the live one ($($ghFresh0.Local))"; $script:passes++
+} elseif ($ghFresh0.State -eq 'stale') {
+    Skip 'F7 the page under test is the live one' "local origin/gh-pages is STALE ($($ghFresh0.Local) here, $($ghFresh0.Remote) on origin) - run 'git fetch origin gh-pages' and re-run"
 } else {
-    $fw = Join-Path $env:TEMP ('ghoztty-t1088-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
-    New-Item -ItemType Directory -Path $fw | Out-Null
-    try {
-        $utf8 = New-Object Text.UTF8Encoding $false
-        $pageOld = "<p>Download v1.2.3</p>`n<a href=`"x/win-v1.2.4/Ghoztty-1.2.4-x64.msi`">msi</a>`n<p>Defender note</p>`n"
-        $pageNew = $pageOld -replace '1\.2\.3', '1.9.0' -replace '1\.2\.4', '1.9.7'
-        $pageEdit = $pageNew -replace 'Defender note', 'Defender may quarantine'
-        $fOld  = Join-Path $fw 'old.html';  [IO.File]::WriteAllText($fOld, $pageOld, $utf8)
-        $fNew  = Join-Path $fw 'new.html';  [IO.File]::WriteAllText($fNew, $pageNew, $utf8)
-        $fEdit = Join-Path $fw 'edit.html'; [IO.File]::WriteAllText($fEdit, $pageEdit, $utf8)
-        $fCrlf = Join-Path $fw 'crlf.html'; [IO.File]::WriteAllText($fCrlf, ($pageOld -replace "`n", "`r`n"), $utf8)
-
-        $o = & $interp $mirrorPy compare $fOld $fCrlf 2>&1; $rc = $LASTEXITCODE
-        Assert "F1 same page with CRLF vs LF reads OK (rc=$rc)" ($rc -eq 0 -and "$o" -match 'MIRROR OK')
-        $o = & $interp $mirrorPy compare $fOld $fNew 2>&1; $rc = $LASTEXITCODE
-        Assert "F2 version-only lag reads STAMPS and exits 0 (rc=$rc)" ($rc -eq 0 -and "$o" -match 'MIRROR STAMPS' -and "$o" -match '1\.2\.3' -and "$o" -match '1\.9\.7')
-        $o = & $interp $mirrorPy compare $fOld $fEdit 2>&1; $rc = $LASTEXITCODE
-        Assert "F3 a copy edit on the live side reads DRIFT and exits 1 (rc=$rc)" ($rc -eq 1 -and "$o" -match 'MIRROR DRIFT' -and "$o" -match 'quarantine')
-        $o = & $interp $mirrorPy compare $fEdit $fOld 2>&1; $rc = $LASTEXITCODE
-        Assert "F4 a copy edit on the mirror side reads DRIFT too (rc=$rc)" ($rc -eq 1 -and "$o" -match 'MIRROR DRIFT')
-
-        # sync, against a throwaway repo whose gh-pages branch is the live page.
-        $sr = Join-Path $fw 'repo'
-        New-Item -ItemType Directory -Path (Join-Path $sr 'relay\deploy\ghpages') -Force | Out-Null
-        $sm = Join-Path $sr 'relay\deploy\ghpages\index.html'
-        $null = & git -C $sr init -q 2>&1
-        $null = & git -C $sr checkout -q -b gh-pages 2>&1
-        [IO.File]::WriteAllText((Join-Path $sr 'index.html'), $pageEdit, $utf8)
-        $null = & git -C $sr add index.html 2>&1
-        $null = & git -C $sr -c user.name=t -c user.email=t@t commit -q -m live 2>&1
-        [IO.File]::WriteAllText($sm, $pageOld, $utf8)
-        $o = & $interp $mirrorPy sync --repo $sr --ref gh-pages --no-fetch 2>&1; $rc = $LASTEXITCODE
-        $unchanged = [IO.File]::ReadAllText($sm) -ceq $pageOld
-        Assert "F5 sync REFUSES a content drift and leaves the mirror alone (rc=$rc)" ($rc -eq 1 -and "$o" -match 'SYNC REFUSED' -and $unchanged)
-        $o = & $interp $mirrorPy sync --repo $sr --ref gh-pages --no-fetch --force 2>&1; $rc = $LASTEXITCODE
-        Assert "F6 sync --force takes the live page (rc=$rc)" ($rc -eq 0 -and "$o" -match 'SYNC WROTE' -and ([IO.File]::ReadAllText($sm) -ceq $pageEdit))
-        [IO.File]::WriteAllText($sm, ($pageEdit -replace '1\.9\.7', '1.8.0'), $utf8)
-        $o = & $interp $mirrorPy sync --repo $sr --ref gh-pages --no-fetch 2>&1; $rc = $LASTEXITCODE
-        $o2 = & $interp $mirrorPy check --repo $sr --ref gh-pages --no-fetch 2>&1
-        Assert "F7 sync refreshes stamps without --force, and check then reads OK (rc=$rc)" ($rc -eq 0 -and "$o" -match 'SYNC WROTE' -and "$o2" -match 'MIRROR OK')
-
-        # T1201: the freshness probe F8 trusts, against a bare origin on disk.
-        # A clone whose origin moved on must read STALE, a fetch must make it
-        # CURRENT, and a dead remote must read UNKNOWN -- never 'current'.
-        $fo = Join-Path $fw 'origin.git'
-        $null = & git init -q --bare $fo 2>&1
-        $null = & git -C $sr push -q $fo gh-pages 2>&1
-        $fc = Join-Path $fw 'clone'
-        $null = & git clone -q $fo $fc 2>&1
-        $fr = Get-GhPagesFreshness $fc
-        Assert "F9 a just-cloned origin/gh-pages reads current ($($fr.State))" ($fr.State -eq 'current')
-        [IO.File]::WriteAllText((Join-Path $sr 'index.html'), ($pageEdit + "<p>later</p>`n"), $utf8)
-        $null = & git -C $sr -c user.name=t -c user.email=t@t commit -q -am later 2>&1
-        $null = & git -C $sr push -q $fo gh-pages 2>&1
-        $fr = Get-GhPagesFreshness $fc
-        Assert "F10 after origin moves, the unfetched ref reads stale ($($fr.State) $($fr.Local)->$($fr.Remote))" ($fr.State -eq 'stale' -and $fr.Local -ne $fr.Remote)
-        $null = & git -C $fc fetch -q origin gh-pages 2>&1
-        $fr = Get-GhPagesFreshness $fc
-        Assert "F11 a fetch makes it current again ($($fr.State))" ($fr.State -eq 'current')
-        $null = & git -C $fc remote set-url origin (Join-Path $fw 'no-such.git') 2>&1
-        $fr = Get-GhPagesFreshness $fc
-        Assert "F12 an unreachable origin reads unknown, not current ($($fr.State): $($fr.Why))" ($fr.State -eq 'unknown')
-
-        # T1270: publish, the mirror -> gh-pages direction nothing else
-        # covers. The live page on $fo is $pageEdit + 'later' (stamps 1.9.0 /
-        # 1.9.7); the mirror below carries a copy edit AND stale stamps
-        # (1.2.3 / 1.2.4), which is what a prose edit made between releases
-        # looks like. What must reach gh-pages is the mirror's copy with the
-        # LIVE stamps -- shipping the mirror's would roll the links back.
-        $fp = Join-Path $fw 'pub'
-        $null = & git clone -q $fo $fp 2>&1
-        $null = & git -C $fp config user.name t 2>&1
-        $null = & git -C $fp config user.email t@t 2>&1
-        $pm = Join-Path $fp 'relay\deploy\ghpages\index.html'
-        New-Item -ItemType Directory -Path (Split-Path $pm) -Force | Out-Null
-        $pageMirror = ($pageOld -replace 'Defender note', 'Defender may quarantine') + "<p>later, reworded</p>`n"
-        [IO.File]::WriteAllText($pm, $pageMirror, $utf8)
-        $liveOf = { (& git -C $fo show 'gh-pages:index.html' 2>$null) -join "`n" }
-        $shaOf  = { (& git -C $fo rev-parse gh-pages 2>$null | Select-Object -First 1) }
-        $sha0 = & $shaOf
-        $o = & $interp $mirrorPy publish --repo $fp --no-fetch 2>&1; $rc = $LASTEXITCODE
-        Assert "F13 publish without --push is a dry run: exit 0, names the stamps it keeps, origin untouched (rc=$rc)" ($rc -eq 0 -and "$o" -match 'PUBLISH DRY RUN' -and "$o" -match '1\.9\.7' -and (& $shaOf) -eq $sha0 -and [IO.File]::ReadAllText($pm) -ceq $pageMirror)
-
-        $o = & $interp $mirrorPy publish --repo $fp --no-fetch --push 2>&1; $rc = $LASTEXITCODE
-        $live = & $liveOf
-        $parent = (& git -C $fo rev-parse 'gh-pages^' 2>$null | Select-Object -First 1)
-        Assert "F14 publish --push deploys the mirror's copy with the LIVE stamps, as a child of the live commit (rc=$rc)" ($rc -eq 0 -and "$o" -match 'PUBLISH PUSHED' -and $live -match 'Defender may quarantine' -and $live -match 'later, reworded' -and $live -match '1\.9\.7' -and $live -notmatch '1\.2\.4' -and $parent -eq $sha0)
-        $o2 = & $interp $mirrorPy check --repo $fp --no-fetch 2>&1
-        Assert "F15 after the push the mirror matches the deployed page, and a second publish has nothing to do" ("$o2" -match 'MIRROR OK' -and "$(& $interp $mirrorPy publish --repo $fp --no-fetch --push 2>&1)" -match 'PUBLISH nothing to do')
-
-        [IO.File]::WriteAllText($pm, ([IO.File]::ReadAllText($pm) + "<p>now v2.0.0</p>`n"), $utf8)
-        $before = [IO.File]::ReadAllText($pm); $sha1 = & $shaOf
-        $o = & $interp $mirrorPy publish --repo $fp --no-fetch --push 2>&1; $rc = $LASTEXITCODE
-        Assert "F16 a copy edit that adds a version number is REFUSED, not guessed at (rc=$rc)" ($rc -eq 1 -and "$o" -match 'PUBLISH REFUSED' -and (& $shaOf) -eq $sha1 -and [IO.File]::ReadAllText($pm) -ceq $before)
-
-        # A rival push lands after our read: the publish must lose, not force.
-        [IO.File]::WriteAllText($pm, $before.Replace('<p>now v2.0.0</p>', '<p>now final</p>'), $utf8)
-        $fr2 = Join-Path $fw 'rival'
-        $null = & git clone -q -b gh-pages $fo $fr2 2>&1
-        [IO.File]::WriteAllText((Join-Path $fr2 'appcast.xml'), "<rss/>`n", $utf8)
-        $null = & git -C $fr2 add appcast.xml 2>&1
-        $null = & git -C $fr2 -c user.name=t -c user.email=t@t commit -q -m rival 2>&1
-        $null = & git -C $fr2 push -q origin gh-pages 2>&1
-        $shaR = & $shaOf; $before = [IO.File]::ReadAllText($pm)
-        $o = & $interp $mirrorPy publish --repo $fp --no-fetch --push 2>&1; $rc = $LASTEXITCODE
-        Assert "F17 a publish that lost a race is REJECTED: origin keeps the rival's commit, the mirror is unchanged (rc=$rc)" ($rc -eq 1 -and "$o" -match 'PUBLISH REJECTED' -and (& $shaOf) -eq $shaR -and [IO.File]::ReadAllText($pm) -ceq $before)
-    } finally {
-        Remove-Item -LiteralPath $fw -Recurse -Force -ErrorAction SilentlyContinue
-    }
-
-    # The real mirror against whatever origin/gh-pages this clone already has
-    # (no fetch: this script is read-only apart from its temp dir).
-    #
-    # T1201: that local ref goes stale the moment a release pushes gh-pages,
-    # and a page edit landed there then reads as MIRROR DRIFT -- which accuses
-    # the mirror for the clone's lag (T1179's turn hunted line endings over
-    # it). So ask the remote for its sha first, read-only, and when the ref is
-    # behind, or cannot be confirmed current, name the REF rather than the
-    # mirror. A check that names the wrong culprit is worse than a skip.
-    $ghpFresh = Get-GhPagesFreshness $Repo
-    $o = & $interp $mirrorPy check --repo $Repo --no-fetch 2>&1; $rc = $LASTEXITCODE
-    if ($rc -eq 2) {
-        Skip 'F8 mirror vs deployed gh-pages index.html' 'origin/gh-pages not fetched'
-    } elseif ($ghpFresh.State -eq 'stale') {
-        Skip 'F8 mirror vs deployed gh-pages index.html' "local origin/gh-pages is STALE ($($ghpFresh.Local) here, $($ghpFresh.Remote) on origin) - run 'git fetch origin gh-pages'; the mirror was not judged"
-    } elseif ($rc -ne 0 -and $ghpFresh.State -eq 'unknown') {
-        Skip 'F8 mirror vs deployed gh-pages index.html' "drift reported against a local origin/gh-pages that could not be confirmed current ($($ghpFresh.Why)) - fetch it and re-run before blaming the mirror"
-    } elseif ($rc -eq 0) {
-        "  PASS F8 mirror vs deployed gh-pages index.html: $(($o | Select-Object -First 1))"
-    } else {
-        "  FAIL F8 mirror vs deployed gh-pages index.html"
-        $o | ForEach-Object { "       $_" }
-        $script:failures++
-    }
+    Skip 'F7 the page under test is the live one' "could not confirm origin/gh-pages is current ($($ghFresh0.Why))"
 }
 
 "=== G. the publish script, run for real against a staged collision ==="
@@ -1023,6 +952,7 @@ exit 0
 # again. Sections E and F need the network and SKIP without it; they cover
 # neither script, so a skip there must not withhold the stamp -- the T898
 # lesson about a bar that can never be met on this box.
+Remove-Item -LiteralPath $siteDir -Recurse -Force -ErrorAction SilentlyContinue
 Complete-TestBody  # T1039/T1511: before the stamp, which is a child process reading this run's state
 if ($script:failures -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'scripts\guard-due.ps1') `

@@ -4227,9 +4227,9 @@ $GuardTable = @(
         Name   = 'one-installer'
         Script = 'test\win32\one-installer.ps1'
         Stamp  = 'test\win32\one-installer.stamp.json'
+        # The product site itself is read from the deployed gh-pages branch
+        # (T2808: main deleted the in-repo mirror), so it has no file here.
         Covers = @(
-            'relay\deploy\ghpages\index.html',
-            'relay\deploy\ghpages\landing\main.js',
             'relay\deploy\www\index.html',
             'relay\deploy\install.ps1',
             'relay\deploy\publish-agent.sh',
