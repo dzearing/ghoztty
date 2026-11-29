@@ -38,17 +38,25 @@
        buffer forces WGC to drop what DWM composes meanwhile, and the
        cross-check must report those presents as skipped, inside the stall.
 
-  D and E read the screen, so they ask lib\UserPresence.ps1 first and SKIP
-  while somebody is using the box. They open no window and inject no input.
-  They also need the screen to be composing (something animating, e.g. this
-  loop's own pane); a screen too static to measure is a named SKIP, not a pass.
+  D and E read the composed screen, which only the input desktop has, so they
+  run only with -Live (T2730): this is an @input-desktop-exception script for
+  that switch, opt-in only (idle-is-not-absent), and never run by a sweep.
+  A -Live run asks lib\UserPresence.ps1 first and is SKIP ALL while somebody
+  is using the box. They open no window and inject no input. They also need
+  the screen to be composing (something animating, e.g. this loop's own
+  pane); a screen too static to measure is a named SKIP, not a pass. A green
+  default run stamps the `frame-capture` guard; a green -Live run stamps the
+  advisory `frame-capture-live` one.
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
-  powershell -NoProfile -File test\win32\frame-capture.ps1
+  powershell -NoProfile -File test\win32\frame-capture.ps1 [-Live]
 #>
 [CmdletBinding()]
-param()
+param(
+    # Run D/E, the live capture of the user's real screen (T2730).
+    [switch]$Live
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -68,6 +76,9 @@ function Assert($name, $cond, $detail = '') {
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
 . (Join-Path $PSScriptRoot 'lib\FrameCapture.ps1')
+
+# -Live reads the user's real screen: nobody may be at the box (T1795/T2730).
+if ($Live) { Assert-UserAbsent }
 
 $runDir = Join-Path $env:TEMP ("gfc-accept-{0}" -f $PID)
 
@@ -235,16 +246,20 @@ try {
     # ---- D/E. live capture -------------------------------------------------
     'D. live capture (the input desktop)'
     $presence = Get-UserPresence
-    $live = $true
-    if ($presence.Present) {
+    $runLive = $true
+    if (-not $Live) {
+        # Not a skip: D/E are not part of the default run (T2730).
+        "  NOT RUN D/E: -Live only - they read the user's real screen, which a sweep never does"
+        $runLive = $false
+    } elseif ($presence.Present) {
         "  SKIP D/E: somebody is using this box ($($presence.Reason)); the live capture never reads the screen under the user"
-        $script:skipped += 2; $live = $false
+        $script:skipped += 2; $runLive = $false
     } elseif (-not [GfcSession]::Supported()) {
         "  SKIP D/E: Windows.Graphics.Capture is not supported on this box"
-        $script:skipped += 2; $live = $false
+        $script:skipped += 2; $runLive = $false
     }
 
-    if ($live) {
+    if ($runLive) {
         $dPng = Join-Path $runDir 'd'
         # The measured-run shape: capture only, no duplication beside it.
         $s = Start-FrameCapture -X 0 -Y 0 -W 640 -H 480 -PngDir $dPng -SampleEvery 100 -KeepFrames 1
@@ -277,7 +292,7 @@ try {
         $gapRateAlone = $st.SlotGaps / $span
     }
 
-    if ($live) {
+    if ($runLive) {
         'E. accounting run: Desktop Duplication beside the capture'
         $s = Start-FrameCapture -X 0 -Y 0 -W 320 -H 240 -SampleEvery 0 -Duplication
         Start-Sleep -Seconds 3
@@ -351,8 +366,13 @@ finally {
 # A green run stamps the covered files (T783); red or skipped stays due.
 if ($script:failures -eq 0 -and $script:skipped -eq 0) {
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
-        update -Guard frame-capture -Repo $repo 2>&1 | ForEach-Object { "  $_" }
+    if (-not $Live) {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
+            update -Guard frame-capture -Repo $repo 2>&1 | ForEach-Object { "  $_" }
+    } else {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
+            update -Guard frame-capture-live -Repo $repo 2>&1 | ForEach-Object { "  $_" }
+    }
 }
 
 ''

@@ -1,24 +1,26 @@
 {
     "guard":  "frame-lab-catalogue",
     "script":  "test/win32/frame-lab-catalogue.ps1",
-    "generated":  "2026-11-28T18:52:38-08:00",
-    "commit":  "5dfdf058b7",
+    "generated":  "2026-11-28T19:49:25-08:00",
+    "commit":  "0f57f0ca66",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar_transition.zig"
+                        "test/win32/frame-lab-catalogue.ps1",
+                        "test/win32/lib/FrameLabInput.ps1",
+                        "test/win32/lib/FrameLabTrigger.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_transition.zig":  "2eb070f0fc8ee80ce3fca6e97e0627c58309a2c0d53508a33ed4a5c42d9aaed2",
-                  "test/win32/frame-lab-catalogue.ps1":  "120058a164916bc96adb7194be43299e5c1abcf29e27c31729ad4fbb74faef64",
+                  "test/win32/frame-lab-catalogue.ps1":  "1a16b767b2243eef1d234f53538e958c42bf77fcd2365d7690573ea3228d5703",
                   "test/win32/lib/FrameLabCatalogue.ps1":  "a7f1cc92b0b7c69993ed3191b3510a44f0bf1f8c4222d15cd67502a79416ee26",
-                  "test/win32/lib/FrameLabInput.ps1":  "c10386b0534bbf823329a2801b8f86c8a5b0ef66fae405aa69663b7e9c2ab0f4",
-                  "test/win32/lib/FrameLabTrigger.ps1":  "e34b9a8562bf5e4266c62f7fa51d2b41b25976908a39f5310d250eedb78d2078",
+                  "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441",
+                  "test/win32/lib/FrameLabTrigger.ps1":  "54c96e6dadb8710ade1d663dffe70085def839d8342aeecebfb865ba7880fcc5",
                   "test/win32/lib/FrameScore.ps1":  "bbae7d0196076712df01ca2625a8eac5af348c03f31b9589fafc48f0dc43aae7"
               },
     "code":  {
-                 "test/win32/frame-lab-catalogue.ps1":  "code1:0ef016539b4202b5d4a18c74f0c132820b9bb57321500af23d75277d6070f791",
+                 "test/win32/frame-lab-catalogue.ps1":  "code1:e627a5b091438e452206d357bac6dcb97cae92c35378ab7bd3c8d506729f4047",
                  "test/win32/lib/FrameLabCatalogue.ps1":  "code1:0a6858f421a09e2eb128f09e06846a39564563154193cfe9cb413670e8364f65",
-                 "test/win32/lib/FrameLabInput.ps1":  "code1:70da2bd0760fd4e7dc3a94b090137fae3ded9e0a824b0d78dc98fad392d9a0eb",
-                 "test/win32/lib/FrameLabTrigger.ps1":  "code1:c5985adacb0ef02ff907a27b7165117a1b36e5ee1d824e22341acbb5bc9efd7e",
+                 "test/win32/lib/FrameLabInput.ps1":  "code1:f3ea03e2ca6062559c6d51e78fdd97e994aa1699bb65aeec84bcca7dae56300d",
+                 "test/win32/lib/FrameLabTrigger.ps1":  "code1:fdb317f33bb5f376007fde9acbc5017fc464252c3359f9be0391ea680eb6dd38",
                  "test/win32/lib/FrameScore.ps1":  "code1:8e6962bfcd9f4ffcfac618e91fd45b37757152ee50d3a33a7312ff84366568bd"
              }
 }

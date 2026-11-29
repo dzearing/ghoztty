@@ -50,6 +50,8 @@
 # the run aborts with AbortReason = user-input.
 #
 # input-desktop-helper: (T2391) the keyboard SendInput below fires the lab's key-chord triggers (hero, tab switch); clicks reuse FrameLabInput's sink. Gated on lib\UserPresence.ps1 and never run by its own harness (a recording sink is).
+# input-desktop-entry: Invoke-FrameLabTrigger unless -Sink, -DryRun -- (T2730) with neither, it builds the live sink and fires real clicks and key chords.
+# input-desktop-entry: New-FrameLabTriggerSink -- (T2730) the live sink itself: SendInput clicks and key chords on the real pointer and keyboard.
 #
 # INPUT DESKTOP ONLY when it injects - the caller is an input-desktop exception
 # (T2392). This file opens no window.

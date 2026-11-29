@@ -387,6 +387,7 @@ try {
     $fc = Invoke-FrameLabTrigger -Plan $bg -Sink $rs
     Assert 'G6 a click fire is when the input call returned (Done), never its start' `
         (@($fc.Stamps | Where-Object { $_.FireQpc -ne $_.DoneQpc -or $_.DoneQpc -le $_.StartQpc }).Count -eq 0 -and ($rs.Acts.What -join '|') -eq 'click 440,280|click 440,280')
+    # input-desktop-call: (T2730) the forced Present answer is the subject - the gate refuses before any sink is built, so nothing reaches the screen.
     $fp = Invoke-FrameLabTrigger -Plan $bg -Presence ([pscustomobject]@{ Present = $true; Reason = 'input 1s ago' })
     Assert 'G7 a present user: skipped with the reason, nothing fired' ($fp.Skipped -and $fp.SkipReason -match 'input 1s ago' -and @($fp.Stamps).Count -eq 0)
     $fn = Invoke-FrameLabTrigger -Plan $bg -Presence $null -Sink $null -DryRun

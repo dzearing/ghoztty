@@ -1,12 +1,10 @@
 {
     "guard":  "acceptance-parallel",
     "script":  "test/win32/acceptance-parallel.ps1",
-    "generated":  "2026-11-26T19:44:43-08:00",
-    "commit":  "f29f5e3e21",
+    "generated":  "2026-11-28T20:01:52-08:00",
+    "commit":  "0f57f0ca66",
     "uncommitted":  [
-                        "scripts/acceptance-parallel.ps1",
-                        "scripts/lib/InputDesktopExceptions.ps1",
-                        "test/win32/acceptance-parallel.ps1"
+                        "test/win32/lib/ForegroundAudit.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -17,7 +15,7 @@
                   "test/win32/acceptance-parallel.ps1":  "1411d4b664aa6543f14e9e0cb66700c60fa7638b9ebf984c136ac6f92237b5b2",
                   "test/win32/lib/BuildFresh.ps1":  "8ef3d35b374882e3e7538823ec18773a0a84ddf63de421bf7d291a7f8a08f23a",
                   "test/win32/lib/CleanSlate.ps1":  "f7bfe9a4e3d0fb4f8e1c66b980a38230f18357cb0672a602b5cfd10de53b0aa4",
-                  "test/win32/lib/ForegroundAudit.ps1":  "b47d5a5915dcac0a495c1ac13f441cd017f11c5b7d98efcd51c2e1bba72f5876"
+                  "test/win32/lib/ForegroundAudit.ps1":  "9f8510d743352462e127567e8804ba122240d5cb43ac02d89b52779eb974f5f3"
               },
     "code":  {
                  "scripts/acceptance-parallel.ps1":  "code1:accabcd0dd148e6fc447d64f8ee018a01824494305b1fdaf8bb97694924bafb8",
@@ -28,6 +26,6 @@
                  "test/win32/acceptance-parallel.ps1":  "code1:be40bd82d1eae6a73839fada8d9c372d266e5275045145285c1551b0c62852d6",
                  "test/win32/lib/BuildFresh.ps1":  "code1:5bff1e27e4835bcf0b2a4a95d4d9c3e7d253770831ae5b60240db35a7d41e35e",
                  "test/win32/lib/CleanSlate.ps1":  "code1:3da9fc1734e02b8f8a245c44a13cd0d99433a9583feb3b396d12e3e3859af61f",
-                 "test/win32/lib/ForegroundAudit.ps1":  "code1:315568cedb3e96d5f620e500671b1705b6c0b21f6710b32bb4e66f59c13a179b"
+                 "test/win32/lib/ForegroundAudit.ps1":  "code1:3fd9e2173314808a597988db6146191cfaa98ab32230c134f033be8f959c25d4"
              }
 }

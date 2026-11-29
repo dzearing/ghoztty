@@ -56,9 +56,11 @@
 #     prove the capture's completeness for a cell with a duplication run.
 #
 # INPUT DESKTOP ONLY. DWM composes only the input desktop, so a session reads
-# the user's real screen. This file opens no window and injects nothing; a
-# caller that does either is an input-desktop exception (lib\TestDesktop.ps1)
-# and gates on lib\UserPresence.ps1 first.
+# the user's real screen. This file opens no window and injects nothing, but
+# a caller that starts a session is an input-desktop exception
+# (lib\TestDesktop.ps1) and gates on lib\UserPresence.ps1 first - which
+# lib\ForegroundAudit.ps1 enforces off the entry line below (T2730).
+# input-desktop-entry: Start-FrameCapture -- (T2730) a WGC monitor capture (plus the optional Desktop Duplication cross-check) photographs what DWM composes, and DWM composes only the input desktop.
 #
 # Coordinates are PHYSICAL pixels (Get-FrameCaptureWindowRect reads a window's
 # rect per-monitor-DPI-aware via DWMWA_EXTENDED_FRAME_BOUNDS). powershell.exe

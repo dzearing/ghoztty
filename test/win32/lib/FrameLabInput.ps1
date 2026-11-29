@@ -52,6 +52,7 @@
 # input-desktop-helper: (T2384) the `SendInput` below IS the lab's input - real
 # pointer motion through the modal size loop, timed on QPC; it is gated on
 # lib\UserPresence.ps1 and never runs in its own harness (a recording sink does).
+# input-desktop-entry: Invoke-FrameLabInput unless -Sink, -DryRun -- (T2730) with neither, it plays the path through GliSendInputSink, the real pointer.
 #
 # INPUT DESKTOP ONLY when it injects. SendInput reaches only the input desktop,
 # so a caller that injects is an input-desktop exception (lib\TestDesktop.ps1).

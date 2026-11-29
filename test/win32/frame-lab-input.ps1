@@ -138,6 +138,7 @@ try {
     Assert 'C2 absent -> allowed (the gate is not a blanket skip)' $g2.Allowed
     Assert 'C3 no presence answer -> refused (never inject blind)' (-not $g3.Allowed)
     Assert 'C4 a dry run and a caller sink pass even while present (neither sends input)' ($g4.Allowed -and $g5.Allowed)
+    # input-desktop-call: (T2730) $present is a forced Present answer - C5 proves the live path refuses it, so nothing is sent.
     $r = Invoke-FrameLabInput -Path $p -Presence $present
     Assert 'C5 a refused live Invoke is Skipped, sends nothing and names why' `
         ($r.Skipped -and $r.Sent -eq 0 -and $r.Stamps.Length -eq 0 -and $r.SkipReason -match 'somebody') "$r skip=$($r.SkipReason)"

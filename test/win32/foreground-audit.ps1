@@ -37,6 +37,11 @@
          `Assert-TestDesktopCapability -Interactive`). A declared script
          without it is an `ungated` finding. `-TeethCheck` plants one.
 
+      G. A helper's callers (T2730) - a `lib\` helper names the functions
+         that take the input desktop (`# input-desktop-entry:`), and a call to
+         one is a site unless it passes an `unless` parameter or carries a
+         reasoned `# input-desktop-call:` line.
+
       C. The sweep over `test\win32\*.ps1` and `test\win32\lib\*.ps1`: every
          site is declared or marked, and every declaration still names a script
          that needs the input desktop.
@@ -457,6 +462,107 @@ try {
 
 # ===========================================================================
 Write-Host ''
+Write-Host '== G: a call to a helper''s named input-desktop entry is a site (T2730)'
+# ===========================================================================
+# The T780 hole from the other side: the helper marker exempts the HELPER, and
+# nothing made its CALLERS sites - divider-ghost.ps1 -Live drives the real
+# pointer only through Invoke-FrameLabInput, so its declaration read as stale.
+$gx = Join-Path $env:TEMP ("fg-audit-entry-{0}" -f $PID)
+New-Item -ItemType Directory -Force (Join-Path $gx 'lib') | Out-Null
+try {
+    $helperBody = @(
+        '# input-desktop-helper: the SendInput below IS the input.'
+        '# input-desktop-entry: Invoke-Pointer unless -Sink, -DryRun -- plays through SendInput by default.'
+        'function Invoke-Pointer { param($Sink, [switch]$DryRun) $null = [Drv]::SendInput(1, $i, 40) }'
+        'function Get-Helpless { return 1 }'
+    )
+    Set-Content -LiteralPath (Join-Path $gx 'lib\Pointer.ps1') -Encoding ascii -Value $helperBody
+    Set-Content -LiteralPath (Join-Path $gx 'caller.ps1') -Encoding ascii -Value @(
+        '. (Join-Path $PSScriptRoot ''lib\Pointer.ps1'')', 'Invoke-Pointer')
+    Set-Content -LiteralPath (Join-Path $gx 'sinked.ps1') -Encoding ascii -Value @(
+        'Invoke-Pointer -Sink $rec', 'Invoke-Pointer -DryRun', 'Get-Helpless')
+    Set-Content -LiteralPath (Join-Path $gx 'nullsink.ps1') -Encoding ascii -Value @('Invoke-Pointer -Sink $null')
+    Set-Content -LiteralPath (Join-Path $gx 'refused.ps1') -Encoding ascii -Value @(
+        '# input-desktop-call: the forced Present answer is refused before anything is sent.'
+        'Invoke-Pointer -Presence $present')
+    Set-Content -LiteralPath (Join-Path $gx 'mentions.ps1') -Encoding ascii -Value @(
+        '# Invoke-Pointer is dead off the input desktop.', 'Write-Host "Invoke-Pointer"')
+
+    $g = @(Get-ForegroundAuditFindings -Root $gx -Declared $declNone)
+    $undecl = @($g | Where-Object { $_.Kind -eq 'undeclared' })
+    Assert 'G1 an undeclared script calling a helper entry point is a finding' (
+        @($undecl | Where-Object { $_.Path -match '\\caller\.ps1$' }).Count -eq 1)
+    Assert 'G2 and the finding names the entry and the helper it came through' (
+        @($undecl | Where-Object { $_.Path -match '\\caller\.ps1$' -and $_.Detail -match 'Invoke-Pointer \(lib\\Pointer\.ps1\)' }).Count -eq 1)
+    Assert 'G3 a call passing an `unless` parameter (-Sink $rec, -DryRun) is not a site' (
+        @($g | Where-Object { $_.Path -match 'sinked\.ps1$' }).Count -eq 0)
+    Assert 'G4 but -Sink $null is still the live sink, so it IS a site' (
+        @($undecl | Where-Object { $_.Path -match 'nullsink\.ps1$' }).Count -eq 1)
+    Assert 'G5 a call marked `# input-desktop-call:` with a reason is not a site' (
+        @($g | Where-Object { $_.Path -match 'refused\.ps1$' }).Count -eq 0)
+    Assert 'G6 an entry named only in a comment or a string is not a call' (
+        @($g | Where-Object { $_.Path -match 'mentions\.ps1$' }).Count -eq 0)
+    Assert 'G7 the helper''s own definition is not a finding (its marker exempts it)' (
+        @($g | Where-Object { $_.Path -match 'Pointer\.ps1$' }).Count -eq 0)
+
+    # Declared: the site is excused, and THEN the presence gate is required.
+    $dCaller = @([pscustomobject]@{ Script = 'caller.ps1'; Reason = 'fixture'; Line = 1; Malformed = $false })
+    $g = @(Get-ForegroundAuditFindings -Root $gx -Declared $dCaller -Files @((Join-Path $gx 'caller.ps1'), (Join-Path $gx 'lib\Pointer.ps1')))
+    Assert 'G8 declared with no presence gate, a helper caller is `ungated`' (
+        @($g | Where-Object { $_.Kind -eq 'ungated' -and $_.Path -match 'caller\.ps1$' }).Count -eq 1)
+    Assert 'G9 and its declaration is NOT stale (the helper call is the site)' (
+        @($g | Where-Object { $_.Kind -eq 'stale-declaration' }).Count -eq 0)
+    Set-Content -LiteralPath (Join-Path $gx 'caller.ps1') -Encoding ascii -Value @('Assert-UserAbsent', 'Invoke-Pointer')
+    $g = @(Get-ForegroundAuditFindings -Root $gx -Declared $dCaller -Files @((Join-Path $gx 'caller.ps1'), (Join-Path $gx 'lib\Pointer.ps1')))
+    AssertEq 'G10 declared and gated, it is clean' 0 $g.Count
+
+    # A scoped sweep that reads only the caller still knows the helper's entries.
+    Set-Content -LiteralPath (Join-Path $gx 'caller.ps1') -Encoding ascii -Value @('Invoke-Pointer')
+    $g = @(Get-ForegroundAuditFindings -Root $gx -Declared $declNone -Files @(Join-Path $gx 'caller.ps1') -Partial)
+    Assert 'G11 a scoped sweep of the caller alone still reads lib\ for entries' (
+        @($g | Where-Object { $_.Kind -eq 'undeclared' -and $_.Path -match 'caller\.ps1$' }).Count -eq 1)
+
+    # The entry list cannot outlive a rename, and cannot be written badly.
+    Set-Content -LiteralPath (Join-Path $gx 'lib\Pointer.ps1') -Encoding ascii -Value ($helperBody + @(
+        '# input-desktop-entry: Invoke-Gone -- renamed away.'
+        '# input-desktop-entry: Invoke-Pointer'))
+    $g = @(Get-ForegroundAuditFindings -Root $gx -Declared $declNone -Files @(Join-Path $gx 'lib\Pointer.ps1'))
+    Assert 'G12 an entry naming a function the file does not define is stale' (
+        @($g | Where-Object { $_.Kind -eq 'stale-declaration' -and $_.Detail -match 'Invoke-Gone' }).Count -eq 1)
+    Assert 'G13 an entry with no reason is malformed, not silently dropped' (
+        @($g | Where-Object { $_.Kind -eq 'malformed-declaration' -and $_.Path -match 'Pointer\.ps1$' }).Count -eq 1)
+    Set-Content -LiteralPath (Join-Path $gx 'pretend.ps1') -Encoding ascii -Value @(
+        '# input-desktop-entry: Invoke-Mine -- a top-level script is not a helper.', 'function Invoke-Mine { }')
+    $g = @(Get-ForegroundAuditFindings -Root $gx -Declared $declNone -Files @(Join-Path $gx 'pretend.ps1'))
+    Assert 'G14 an entry line outside lib\ is not honoured: it is a malformed declaration' (
+        @($g | Where-Object { $_.Kind -eq 'malformed-declaration' -and $_.Detail -match 'only honoured under lib' }).Count -eq 1)
+
+    # The parser, direct.
+    $pe = @(Get-ForegroundAuditEntryDecls -Text @('# input-desktop-entry: Start-Thing unless -Sink, -DryRun -- why', 'function Start-Thing { }') -Key 'lib\T.ps1')
+    Assert 'G15 the entry parser reads the function, the unless list and the reason' (
+        $pe.Count -eq 1 -and $pe[0].Function -eq 'Start-Thing' -and (@($pe[0].Unless) -join ',') -eq 'Sink,DryRun' -and $pe[0].Reason -eq 'why' -and $pe[0].Defined)
+} catch {
+    Write-Host "  FAIL G the entry fixture threw: $($_.Exception.Message)" -ForegroundColor Red
+    $script:fail++
+} finally {
+    Remove-Item -Recurse -Force $gx -ErrorAction SilentlyContinue
+}
+
+# The real helpers name their entries: if one stops, the callers go quiet again.
+$realEntries = @{
+    'FrameLabInput.ps1'   = 'Invoke-FrameLabInput'
+    'FrameLabTrigger.ps1' = 'Invoke-FrameLabTrigger'
+    'FrameCapture.ps1'    = 'Start-FrameCapture'
+    'FrameLabDriver.ps1'  = 'Invoke-FrameLabLiveRun'
+}
+foreach ($n in $realEntries.Keys) {
+    $es = @(Get-ForegroundAuditEntryDecls -Path (Join-Path $Suite "lib\$n") -Key "lib\$n" |
+        Where-Object { -not $_.Malformed -and $_.Defined -and $_.Function -eq $realEntries[$n] })
+    AssertEq "G16 lib\$n names $($realEntries[$n]) as an input-desktop entry" 1 $es.Count
+}
+
+# ===========================================================================
+Write-Host ''
 Write-Host '== C: the sweep over the acceptance suite'
 # ===========================================================================
 Write-Host (Format-HarnessScopeLine $scope)
@@ -475,6 +581,10 @@ if ($TeethCheck) {
         # T780: in lib\, which the sweep did not read at all until it did.
         @{ Name = 'lib\zz-foreground-audit-teeth-helper.ps1'
            Body = '$hdc = [Drv]::GetDC([IntPtr]::Zero)' }
+        # T2730: no site of its own - it reaches the real pointer through a
+        # real helper's named entry point.
+        @{ Name = 'zz-foreground-audit-teeth-entrycall.ps1'
+           Body = '$r = Invoke-FrameLabInput -Path $p' }
         # T1795: DECLARED (below) but never asks whether a person is present.
         @{ Name = 'zz-foreground-audit-teeth-ungated.ps1'
            Body = '$null = [Drv]::SendInput(1, $inputs, 40)' }
@@ -486,7 +596,7 @@ if ($TeethCheck) {
         )
         $p
     }
-    Write-Host '  TEETH CHECK: three real undeclared violators are in the swept tree (one in lib\), plus one declared but ungated'
+    Write-Host '  TEETH CHECK: four real undeclared violators are in the swept tree (one in lib\, one through a helper entry), plus one declared but ungated'
 }
 
 try {
@@ -517,6 +627,8 @@ if ($TeethCheck) {
         @($hard | Where-Object { $_.Path -match 'zz-foreground-audit-teeth-screendc' }).Count -eq 1)
     Assert 'C1c and when the unmarked helper is in lib\ (T780)' (
         @($hard | Where-Object { $_.Path -match 'zz-foreground-audit-teeth-helper' }).Count -eq 1)
+    Assert 'C1e and when a script reaches the input desktop only through a helper entry (T2730)' (
+        @($hard | Where-Object { $_.Path -match 'zz-foreground-audit-teeth-entrycall' -and $_.Kind -eq 'undeclared' }).Count -eq 1)
     Assert 'C1d and when a declared script never asks whether a person is present (T1795)' (
         @($hard | Where-Object { $_.Path -match 'zz-foreground-audit-teeth-ungated' -and $_.Kind -eq 'ungated' }).Count -eq 1)
 } else {
@@ -548,13 +660,28 @@ Assert 'C2c and keys a helper by its lib\ path' (
 # gone blind and C1 is green for the wrong reason.
 $declaredNames = @(Get-ForegroundAuditDeclarations -Path (Join-Path $Suite 'lib\TestDesktop.ps1') |
     Where-Object { -not $_.Malformed } | ForEach-Object { $_.Script })
+# Helper-entry calls count (T2730): divider-ghost.ps1 reaches the input desktop
+# only through lib\FrameLabInput.ps1 / lib\FrameCapture.ps1.
+$liveEntries = New-Object System.Collections.ArrayList
+foreach ($lf in @(Get-ChildItem -LiteralPath (Join-Path $Suite 'lib') -Filter *.ps1 -File)) {
+    if (Test-ForegroundAuditExempt -Path $lf.FullName) { continue }
+    foreach ($e in @(Get-ForegroundAuditEntryDecls -Path $lf.FullName -Key "lib\$($lf.Name)")) { [void]$liveEntries.Add($e) }
+}
+$liveTable = ConvertTo-ForegroundAuditEntryTable $liveEntries
 $stillGrabbing = 0
+$viaHelper = @()
 foreach ($n in $declaredNames) {
     $p = Join-Path $Suite $n
-    if ((Test-Path -LiteralPath $p) -and (@(Get-ForegroundAuditSites -Path $p).Count -gt 0)) { $stillGrabbing++ }
+    if (-not (Test-Path -LiteralPath $p)) { continue }
+    $ss = @(Get-ForegroundAuditSites -Path $p -Entries $liveTable -Key $n)
+    if ($ss.Count -gt 0) { $stillGrabbing++ }
+    if (@($ss | Where-Object { $_.Family -ne 'helper' }).Count -eq 0 -and $ss.Count -gt 0) { $viaHelper += $n }
 }
 AssertEq 'C3 every declared exception still needs the input desktop' $declaredNames.Count $stillGrabbing
 Write-Host "  ($($declaredNames.Count) script(s) declared interactive-by-design: $($declaredNames -join ', '))"
+# The helper family must be live in the sweep too, or C1's green says nothing
+# about it (T2730).
+Assert "C3b the helper-entry family is exercised by a real declared script ($($viaHelper -join ', '))" ($viaHelper.Count -ge 1)
 
 # The widened family must be LIVE in the sweep, not merely implemented: if no
 # script in the suite still reads a screen DC, C1's green says nothing about it.

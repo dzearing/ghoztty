@@ -1,16 +1,23 @@
 {
     "guard":  "frame-lab-scene",
     "script":  "test/win32/frame-lab-scene.ps1",
-    "generated":  "2026-11-07T01:46:04-08:00",
-    "commit":  "331744411",
+    "generated":  "2026-11-28T19:49:18-08:00",
+    "commit":  "0f57f0ca66",
     "uncommitted":  [
-                        "test/win32/lib/FrameLabScene.ps1"
+                        "test/win32/lib/FrameCapture.ps1"
                     ],
     "files":  {
                   "test/win32/frame-lab-scene.ps1":  "2ed3fdcc10b378d720a4ef23d95bbcc1a58cd9eaddb2f920dc625a163ade0f8a",
-                  "test/win32/lib/FrameCapture.ps1":  "aa2c93fabf2ab32a181df3600b58141d39ebc7d6970280c92b4d7c7d57db1e4b",
+                  "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
                   "test/win32/lib/FrameLabScene.ps1":  "a3b63160c9c0b1229e7aae3241a49f3d8f51a8ba588735059926b22f1f7670e7",
                   "test/win32/lib/FrameScore.ps1":  "bbae7d0196076712df01ca2625a8eac5af348c03f31b9589fafc48f0dc43aae7"
-              }
+              },
+    "code":  {
+                 "test/win32/frame-lab-scene.ps1":  "code1:c6842c45c1b8acfc9e20f52bd873bb22cf2a352d3e88e94ca5dd06ecb708215b",
+                 "test/win32/lib/FrameCapture.ps1":  "code1:dfb232802301a82c2524ddd5958e7de157fe3f93cba2fc89fe55e707f65d97b2",
+                 "test/win32/lib/FrameLabCard.ps1":  "code1:7c5e7afb8a98dfa854f14e2efd9a936efb7de01d84bd8700056de6ffeb594da1",
+                 "test/win32/lib/FrameLabScene.ps1":  "code1:5df728d8c1a5326a0cf4ea8ea05a6f7f8be5adf2c76d2e4e11e1a32dbbf74a5a",
+                 "test/win32/lib/FrameScore.ps1":  "code1:8e6962bfcd9f4ffcfac618e91fd45b37757152ee50d3a33a7312ff84366568bd"
+             }
 }

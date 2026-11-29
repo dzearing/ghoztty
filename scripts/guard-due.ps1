@@ -7118,13 +7118,28 @@ $GuardTable = @(
     # as true as the frames it is handed: an engine that silently drops frames,
     # stamps them off the refresh grid, or miscounts what duplication saw makes
     # a smoothness number that describes the capture, not the app. Its pure
-    # sections run anywhere; the live ones read the screen and skip while the
-    # user is present.
+    # sections run anywhere; the live ones (D/E) read the screen, so since
+    # T2730 they run only under -Live and stamp the advisory row below.
     [pscustomobject]@{
         Name   = 'frame-capture'
         Script = 'test\win32\frame-capture.ps1'
         Stamp  = 'test\win32\frame-capture.stamp.json'
         Covers = @(
+            'test\win32\lib\FrameCapture.ps1',
+            'test\win32\frame-capture.ps1'
+        )
+    },
+    # The same harness's -Live sections (T2730, divider-flicker's shape): a WGC
+    # + Desktop Duplication capture of the composed screen, an
+    # @input-desktop-exception run a person starts while nobody is at the box,
+    # so it is advisory and never wedges validate.
+    [pscustomobject]@{
+        Name     = 'frame-capture-live'
+        Script   = 'test\win32\frame-capture.ps1'
+        RunArgs  = '-Live'
+        Stamp   = 'test\win32\frame-capture-live.stamp.json'
+        Advisory = $true
+        Covers   = @(
             'test\win32\lib\FrameCapture.ps1',
             'test\win32\frame-capture.ps1'
         )

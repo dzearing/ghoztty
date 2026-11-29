@@ -142,6 +142,36 @@
 # stale declaration is: a list naming files that do not need naming is how a
 # real miss gets waved through.
 #
+# A HELPER'S CALLERS (T2730). The helper marker exempts the helper; it says
+# nothing about the scripts that call it, and a script that drives the real
+# pointer only through `Invoke-FrameLabInput` is exactly as input-desktop-only
+# as one that calls `SendInput` itself - while its own text holds no site at
+# all. So `divider-ghost.ps1 -Live` read as needing nothing, its declaration
+# read as STALE, and section F never asked it for a presence gate: the T780
+# hole from the other side. A `lib\` file therefore names the functions that
+# take the input desktop, one per line:
+#
+#     # input-desktop-entry: <Function> [unless -Param[, -Param]] -- <reason>
+#
+# and a CALL to one, from any other swept file, is a site (family `helper`).
+# The `unless` list names the parameters that turn a call off the real screen
+# (a caller-supplied `-Sink`, a `-DryRun`); passing one - with anything but a
+# literal `$null`/`$false` - makes the call not a site. A call that reaches the
+# entry but is refused by design (a test proving the presence gate refuses a
+# live run) carries `# input-desktop-call: <reason>` on the line above it or at
+# the end of its own line: the same state-your-intent shape, findable, with a
+# why on it.
+#
+# Named rather than derived, on purpose. Derivation ("a function whose body
+# reaches a site") cannot see a site that lives in an embedded C# type the
+# function only instantiates, cannot see a mechanism outside the watched API
+# list (Windows.Graphics.Capture, which photographs only the input desktop),
+# and would wrongly mark a capability PROBE - `Get-TestDesktopCapability` asks
+# whether `SendInput` works and is safe anywhere. An entry is honoured only
+# under `lib\` (elsewhere it is a `malformed-declaration`), and an entry naming
+# a function its file does not define is a `stale-declaration`, so the list
+# cannot quietly outlive a rename.
+#
 # A `lib\` helper that genuinely IS input-desktop-only can still be DECLARED,
 # by its path: `@input-desktop-exception: lib\<name>.ps1 -- <reason>`. Files are
 # keyed by their path relative to `test\win32`, so the two directories cannot
@@ -348,12 +378,144 @@ function Get-ForegroundAuditKey {
 }
 
 # ---------------------------------------------------------------------------
+# Input-desktop entry points named by lib\ helpers (T2730) - see the header.
+# ---------------------------------------------------------------------------
+function Get-ForegroundAuditEntryDecls {
+    <#
+      One object per `# input-desktop-entry:` line in ONE file: Function,
+      Unless (parameter names, no dash), Reason, Line, Key, Path, Malformed,
+      Defined (the file defines that function). `-Text` drives it from fixtures.
+    #>
+    param(
+        [string]$Path,
+        [string[]]$Text,
+        [string]$Key
+    )
+    $lines = @(if ($null -ne $Text) { $Text } else { Get-Content -LiteralPath $Path })
+    $out = New-Object System.Collections.ArrayList
+    $defined = $null
+    for ($i = 0; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -notmatch '^\s*#\s*input-desktop-entry:(?<rest>.*)$') { continue }
+        $rest = $Matches['rest'].Trim()
+        if ($null -eq $defined) {
+            $defined = @{}
+            $tk = $null; $er = $null
+            $ast = [System.Management.Automation.Language.Parser]::ParseInput(
+                ($lines -join "`n"), [ref]$tk, [ref]$er)
+            foreach ($fd in @($ast.FindAll({ param($n)
+                $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))) {
+                $defined[$fd.Name] = $true
+            }
+        }
+        if ($rest -match '^(?<f>[A-Za-z][\w-]*)(?:\s+unless\s+(?<u>-[A-Za-z]\w*(?:\s*,\s*-[A-Za-z]\w*)*))?\s+--\s+(?<r>\S.*)$') {
+            $unless = @()
+            if ($Matches['u']) {
+                $unless = @($Matches['u'] -split ',' | ForEach-Object { $_.Trim().TrimStart('-') } | Where-Object { $_ })
+            }
+            [void]$out.Add([pscustomobject]@{
+                Function  = $Matches['f']
+                Unless    = $unless
+                Reason    = $Matches['r'].Trim()
+                Line      = $i + 1
+                Key       = $Key
+                Path      = $Path
+                Malformed = $false
+                Defined   = $defined.ContainsKey($Matches['f'])
+            })
+        } else {
+            [void]$out.Add([pscustomobject]@{
+                Function = ''; Unless = @(); Reason = $rest; Line = $i + 1
+                Key = $Key; Path = $Path; Malformed = $true; Defined = $false
+            })
+        }
+    }
+    return $out
+}
+
+# A hashtable Function -> entry, from the good, honoured (lib\) entries.
+function ConvertTo-ForegroundAuditEntryTable([object[]]$Entries) {
+    $t = @{}
+    foreach ($e in @($Entries)) {
+        if ($null -eq $e -or $e.Malformed -or -not $e.Function) { continue }
+        if ("$($e.Key)" -notmatch '^lib[\\/]' -and $e.Key) { continue }
+        $t[$e.Function] = $e
+    }
+    return $t
+}
+
+# Is this argument "off" - a literal $null / $false / 0, which does not move the
+# call off the real screen?
+function Test-ForegroundAuditNullArg($Arg) {
+    if ($Arg -is [System.Management.Automation.Language.VariableExpressionAst]) {
+        return ($Arg.VariablePath.UserPath -in @('null', 'false'))
+    }
+    if ($Arg -is [System.Management.Automation.Language.ConstantExpressionAst]) {
+        return ("$($Arg.Value)" -in @('0', 'False', ''))
+    }
+    return $false
+}
+
+# The calls in one parsed script that reach an entry point (family `helper`).
+function Get-ForegroundAuditEntryCallSites {
+    param(
+        $Ast,
+        [string[]]$Lines,
+        [hashtable]$Entries,
+        [string]$Key
+    )
+    $sites = New-Object System.Collections.ArrayList
+    if ($null -eq $Entries -or $Entries.Count -eq 0) { return $sites }
+    foreach ($cmd in @($Ast.FindAll({ param($n)
+        $n -is [System.Management.Automation.Language.CommandAst] }, $true))) {
+        $name = $cmd.GetCommandName()
+        if (-not $name -or -not $Entries.ContainsKey($name)) { continue }
+        $e = $Entries[$name]
+        # A helper's own calls to its own entry are the helper's business.
+        if ($Key -and $e.Key -and $Key -eq $e.Key) { continue }
+        $off = $false
+        $els = @($cmd.CommandElements)
+        for ($i = 1; $i -lt $els.Count -and -not $off; $i++) {
+            $el = $els[$i]
+            if ($el -isnot [System.Management.Automation.Language.CommandParameterAst]) { continue }
+            if (@($e.Unless) -notcontains $el.ParameterName) { continue }
+            $arg = $el.Argument
+            if ($null -eq $arg -and ($i + 1) -lt $els.Count -and
+                $els[$i + 1] -isnot [System.Management.Automation.Language.CommandParameterAst]) {
+                $arg = $els[$i + 1]
+            }
+            if ($null -eq $arg -or -not (Test-ForegroundAuditNullArg $arg)) { $off = $true }
+        }
+        if ($off) { continue }
+        $ln = $cmd.Extent.StartLineNumber
+        $marked = $false
+        foreach ($j in @(($ln - 1), ($ln - 2))) {
+            if ($j -ge 0 -and $j -lt $Lines.Count -and $Lines[$j] -match '#\s*input-desktop-call:\s*\S') { $marked = $true }
+        }
+        if ($marked) { continue }
+        $from = if ($e.Key) { $e.Key } else { 'a lib\ helper' }
+        [void]$sites.Add([pscustomobject]@{
+            Line   = $ln
+            What   = "$name ($from)"
+            Family = 'helper'
+        })
+    }
+    return $sites
+}
+
+# ---------------------------------------------------------------------------
 # Grab sites in one script.
 # ---------------------------------------------------------------------------
 function Get-ForegroundAuditSites {
+    <#
+      -Entries  (T2730) a Function -> entry table (ConvertTo-ForegroundAuditEntryTable);
+                a call to one is a `helper` site. -Key is this file's key, so a
+                helper's calls to its own entries are not counted.
+    #>
     param(
         [string]$Path,
-        [string[]]$Text
+        [string[]]$Text,
+        [hashtable]$Entries,
+        [string]$Key
     )
     $sites = New-Object System.Collections.ArrayList
     $tokens = $null
@@ -419,6 +581,10 @@ function Get-ForegroundAuditSites {
                 })
             }
         }
+    }
+
+    foreach ($s in @(Get-ForegroundAuditEntryCallSites -Ast $ast -Lines ($src -split "`r?`n") -Entries $Entries -Key $Key)) {
+        [void]$sites.Add($s)
     }
 
     return $sites
@@ -510,13 +676,50 @@ function Get-ForegroundAuditFindings {
         })
     }
 
+    # T2730: the entry points lib\ helpers name. Read from every lib\ file under
+    # $Root, not only the ones in -Files: a scoped sweep of one changed caller
+    # still has to know what that caller's helper calls reach.
+    $entryFiles = @{}
+    foreach ($f in @($Files)) { $entryFiles[[System.IO.Path]::GetFullPath($f)] = $true }
+    if (-not [string]::IsNullOrWhiteSpace($Root) -and (Test-Path -LiteralPath (Join-Path $Root 'lib'))) {
+        foreach ($lf in @(Get-ChildItem -LiteralPath (Join-Path $Root 'lib') -Filter *.ps1 -File)) {
+            $entryFiles[$lf.FullName] = $true
+        }
+    }
+    $inSweep = @{}
+    foreach ($f in @($Files)) { $inSweep[[System.IO.Path]::GetFullPath($f)] = $true }
+    $allEntries = New-Object System.Collections.ArrayList
+    foreach ($ef in $entryFiles.Keys) {
+        if (Test-ForegroundAuditExempt -Path $ef) { continue }
+        $ek = Get-ForegroundAuditKey -Path $ef -Root $Root
+        foreach ($e in @(Get-ForegroundAuditEntryDecls -Path $ef -Key $ek)) {
+            [void]$allEntries.Add($e)
+            # Judge the entry line only where the file itself is being read.
+            if ($Partial -and -not $inSweep.ContainsKey($ef)) { continue }
+            if ($ek -notmatch '^lib[\\/]') {
+                [void]$findings.Add([pscustomobject]@{
+                    Path = $ef; Line = $e.Line; Kind = 'malformed-declaration'
+                    Detail = "'# input-desktop-entry:' is only honoured under lib\; an acceptance script is declared in lib\TestDesktop.ps1" })
+            } elseif ($e.Malformed) {
+                [void]$findings.Add([pscustomobject]@{
+                    Path = $ef; Line = $e.Line; Kind = 'malformed-declaration'
+                    Detail = "cannot read this entry; expected '<Function> [unless -Param[, -Param]] -- <reason>', got '$($e.Reason)'" })
+            } elseif (-not $e.Defined) {
+                [void]$findings.Add([pscustomobject]@{
+                    Path = $ef; Line = $e.Line; Kind = 'stale-declaration'
+                    Detail = "$ek names input-desktop entry '$($e.Function)' but defines no such function" })
+            }
+        }
+    }
+    $entryTable = ConvertTo-ForegroundAuditEntryTable $allEntries
+
     $grabbers = @{}
     foreach ($f in $Files) {
         $name = Get-ForegroundAuditKey -Path $f -Root $Root
         $inLib = $name -match '^lib[\\/]'
         if (Test-ForegroundAuditExempt -Path $f) { continue }
         $helper = Test-ForegroundAuditHelperMarker -Path $f
-        $sites = @(Get-ForegroundAuditSites -Path $f)
+        $sites = @(Get-ForegroundAuditSites -Path $f -Entries $entryTable -Key $name)
         if ($sites.Count -eq 0) {
             if ($helper -and $inLib) {
                 [void]$findings.Add([pscustomobject]@{
@@ -543,6 +746,8 @@ function Get-ForegroundAuditFindings {
             $first = @($sites | Sort-Object Line)[0]
             $how = if ($first.Family -eq 'screen-dc') {
                 "reads the composited screen ($($first.What)), which only exists on the input desktop"
+            } elseif ($first.Family -eq 'helper') {
+                "reaches the input desktop through $($first.What), a named input-desktop entry point"
             } else {
                 "takes the input desktop ($($first.What))"
             }

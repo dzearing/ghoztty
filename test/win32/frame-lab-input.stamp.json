@@ -1,17 +1,18 @@
 {
     "guard":  "frame-lab-input",
     "script":  "test/win32/frame-lab-input.ps1",
-    "generated":  "2026-11-22T16:30:55-08:00",
-    "commit":  "d101008e0",
+    "generated":  "2026-11-28T19:55:16-08:00",
+    "commit":  "0f57f0ca66",
     "uncommitted":  [
-                        "test/win32/frame-lab-input.ps1"
+                        "test/win32/frame-lab-input.ps1",
+                        "test/win32/lib/FrameLabInput.ps1"
                     ],
     "files":  {
-                  "test/win32/frame-lab-input.ps1":  "75e6b7b2b82d56e85613a9e75fdc93b8de17d98851fd475786acc2f1be52ec15",
-                  "test/win32/lib/FrameLabInput.ps1":  "c10386b0534bbf823329a2801b8f86c8a5b0ef66fae405aa69663b7e9c2ab0f4"
+                  "test/win32/frame-lab-input.ps1":  "de579a3748a6137b0a2c9a6f6f098825ec89d9c66dff2fb316e9fcfe66a6f3ad",
+                  "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441"
               },
     "code":  {
-                 "test/win32/frame-lab-input.ps1":  "code1:ffcb6243f0798d755b287185746db42ac04490632bf64f3aa87313677b0825c3",
-                 "test/win32/lib/FrameLabInput.ps1":  "code1:70da2bd0760fd4e7dc3a94b090137fae3ded9e0a824b0d78dc98fad392d9a0eb"
+                 "test/win32/frame-lab-input.ps1":  "code1:bad6cd59285052ef5afe10bc545707542a456cbf62a702ba65f65863d212c077",
+                 "test/win32/lib/FrameLabInput.ps1":  "code1:f3ea03e2ca6062559c6d51e78fdd97e994aa1699bb65aeec84bcca7dae56300d"
              }
 }

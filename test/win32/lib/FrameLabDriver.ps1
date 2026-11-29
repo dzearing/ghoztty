@@ -9,6 +9,11 @@
 # input-desktop exception - so everything it does is gated on nobody being at
 # the box (lib\UserPresence.ps1), checked again before every cell.
 #
+# input-desktop-helper: (T2730) this file IS the live run - it calls the frame lab's input, trigger and capture entry points by design; frame-lab.ps1 -Live is the declared caller.
+# input-desktop-entry: Invoke-FrameLabLiveRun -- (T2730) runs every cell on the real screen: launch, real pointer, WGC capture.
+# input-desktop-entry: New-FrameLabLiveDriver -- (T2730) the per-cell driver whose methods move the real pointer and photograph the screen.
+# input-desktop-entry: Invoke-FrameLabLiveTrigger -- (T2730) fires a plan through the live trigger sink.
+#
 # PER CELL (New-FrameLabLiveDriver):
 #
 #   Launch   an isolated profile (its own IPC pipe, its own LOCALAPPDATA with
