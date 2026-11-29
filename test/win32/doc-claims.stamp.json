@@ -1,16 +1,16 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-11-28T23:50:35-08:00",
-    "commit":  "6c2fd1f73b",
+    "generated":  "2026-11-29T02:53:44-08:00",
+    "commit":  "4a06b42165",
     "uncommitted":  [
-                        "docs/claude/linux.md"
+
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
                   "docs/claude/build.md":  "4030dcb825def93b623b9450485ef04f54bd4ea018a2ee44df6424f41cd1d112",
                   "docs/claude/cli.md":  "29312c25cafde50d007a9c87530f6fc5e30a41d035b67337f2cf4c4b4969685c",
-                  "docs/claude/linux.md":  "51f757404df8565693da02bb0fee63845959535fc3e5b7965557a5522a5bbbcc",
+                  "docs/claude/linux.md":  "0e2d647ec93d9d1b78563e40d8acbaa4d919188055a1c7657727bbe2938d8151",
                   "docs/claude/remote.md":  "8fab00e61609bd6a0e94e08c582def1af623cb6287e8fa7cd664162ba4347e50",
                   "docs/claude/sessions.md":  "9be06e891730189d2ed1c56a49836a910d8c65a872f29ac7779f6a42bf6e15bd",
                   "docs/claude/testing.md":  "62cbbfc9bfd791f068d20a855e540d476666158107f181cb9ea73b55f1c34092",
