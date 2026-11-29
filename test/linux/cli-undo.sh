@@ -369,15 +369,13 @@ hl_check "P1 the app logged no panic" $? "$(grep -m3 'panic\|unreachable' "$APP_
 # Any CRITICAL: the app's own log handler writes them as
 # `error(glib): CRITICAL: Adwaita: ...`, which the old
 # `GLib-GObject-CRITICAL\|Gtk-CRITICAL` pattern never matched (T3665).
-# ONE known exception, filed: a window torn down with live shells (W10,
-# W12) logs `adw_tab_view_*: assertion 'ADW_IS_TAB_VIEW (self)'` - T3802.
-# Remove this filter when T3802 lands; every other CRITICAL still fails P2.
-known_crit="assertion 'ADW_IS_TAB_VIEW (self)' failed"
-crits() { grep 'CRITICAL' "$APP_LOG" | grep -vF "$known_crit"; }
+# No exceptions: a window torn down with live shells (W10, W12) used to log
+# five `adw_tab_view_*: assertion 'ADW_IS_TAB_VIEW (self)'` lines, its tab
+# view's teardown notifying handlers after disposeTemplate had cleared the
+# window's pointer to it (T3802). P2 now fails on that too.
+crits() { grep 'CRITICAL' "$APP_LOG"; }
 [ -z "$(crits)" ]
-hl_check "P2 the app logged no GTK/GObject/Adwaita critical (beyond T3802's)" $? "$(crits | head -3)"
-n_known=$(grep -cF "$known_crit" "$APP_LOG")
-echo "  PENDING T3802: $n_known known adw_tab_view CRITICAL(s) from window teardown"
+hl_check "P2 the app logged no GTK/GObject/Adwaita critical" $? "$(crits | head -3)"
 [ -n "$(crits)" ] && { echo "  --- app log: before each CRITICAL ---"; grep -B6 'CRITICAL' "$APP_LOG" | head -60 | sed 's/^/  | /'; }
 
 # What the undo stack did, for reading a red run.

@@ -831,8 +831,9 @@ private runtime dir, so a test app can never meet the user's.
   release through the pane's core `keyCallback`, so the configured binding
   table decides what it does; the reply's `effect` is `consumed`, `ignored`
   or `closed`. Acceptance: `wsl-run.ps1 -CommandFile test\linux\cli-undo.sh`,
-  ends `CLI UNDO: ALL PASS` (60 checks, T1-T16 the tabs, W0-W12 the windows; P2 tolerates only
-  T3802's known teardown CRITICAL); `NEGATIVE=1` runs it with undo off
+  ends `CLI UNDO: ALL PASS` (60 checks, T1-T16 the tabs, W0-W12 the windows; P2 fails on any
+  CRITICAL: a disposing window's tab-view handlers return early, since
+  disposeTemplate has already cleared its `tab_view`, T3802); `NEGATIVE=1` runs it with undo off
   and must fail.
 - **Pane rearrange mode and pane drops (T3564)**: `toggle_rearrange_mode`
   (**Ctrl+Shift+.**, the shared default; the command palette's "Toggle

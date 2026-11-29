@@ -2220,6 +2220,7 @@ pub const Window = extern struct {
     /// button is disabled on a window's last pane. Run when a tree rebuilds
     /// and when a tab comes or goes, since either changes the answer.
     pub fn syncPopOut(self: *Self) void {
+        if (self.private().disposing) return; // T3802: tab_view is cleared
         const tab_view = self.private().tab_view;
         const n = tab_view.getNPages();
         for (0..@intCast(n)) |i| {
@@ -3274,6 +3275,9 @@ pub const Window = extern struct {
         self: *Self,
     ) callconv(.c) void {
         const priv = self.private();
+        // T3802: dispose's disposeTemplate has cleared `tab_view`, and the
+        // view's own teardown still notifies as it lets its pages go.
+        if (priv.disposing) return;
 
         // Get our current page which MUST be a Tab object.
         const page = priv.tab_view.getSelectedPage() orelse return;
@@ -3362,6 +3366,8 @@ pub const Window = extern struct {
     /// (`needs_input` > `busy` > `idle`), as Mac and win32 aggregate it.
     pub fn activityAggregate(self: *Self) window_activity.State {
         var agg: window_activity.State = .idle;
+        // T3802: a window being disposed has no tabs left to roll up.
+        if (self.private().disposing) return agg;
         const view = self.private().tab_view;
         const n: c_int = view.getNPages();
         var i: c_int = 0;
@@ -3376,6 +3382,7 @@ pub const Window = extern struct {
     /// tab came or went): mark each tab on the tab bar and recompose the
     /// window title. Cheap - a walk of this window's panes.
     pub fn syncActivity(self: *Self) void {
+        if (self.private().disposing) return; // T3802: tab_view is cleared
         const view = self.private().tab_view;
         const n: c_int = view.getNPages();
         var i: c_int = 0;
@@ -3734,6 +3741,11 @@ pub const Window = extern struct {
             self.disconnectSurfaceHandlers(tree);
         }
 
+        // T3802: a window being disposed has no `tab_view` left to count
+        // (disposeTemplate cleared it) and no state worth syncing; its tab
+        // view detaches every live page as it goes down.
+        if (self.private().disposing) return;
+
         // Its panes' states leave with it (T3561).
         self.syncActivity();
 
@@ -3778,6 +3790,10 @@ pub const Window = extern struct {
         self: *Self,
     ) callconv(.c) void {
         const priv = self.private();
+        // T3802: the view's own teardown under dispose, not a last tab
+        // closing - and `tab_view` is already cleared, so it would read 0
+        // and ask a window that is going away to close.
+        if (priv.disposing) return;
         if (priv.tab_view.getNPages() == 0) {
             // If we have no pages left then we want to close window.
 
