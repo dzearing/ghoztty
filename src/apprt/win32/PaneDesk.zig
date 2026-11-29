@@ -1955,11 +1955,14 @@ fn compose(
     prep: ?*const pane_elevation.Prepared,
 ) void {
     // Not under a solid card's interior (T2539): the fill covers it unread.
-    pane_elevation.copyDeskUnder(buf, desk, w, h, cards, style);
-    composeOver(buf, desk, w, h, cards, strips, style, bar, prep);
+    // Nor under a glass interior's clean runs (T2744): the sheet is laid
+    // over those from the desk itself.
+    pane_elevation.copyDeskUnderStrided(buf, desk, w, w, h, cards, style, true);
+    composeOver(buf, desk, w, h, cards, strips, style, bar, prep, .{ .px = desk, .stride = w });
 }
 
-/// `compose` over a buffer that already holds the desk.
+/// `compose` over a buffer that already holds the desk - all but what
+/// `copyDeskUnderStrided` leaves out, when `fused` is the desk it read.
 fn composeOver(
     buf: []u32,
     desk: []const u32,
@@ -1970,8 +1973,9 @@ fn composeOver(
     style: pane_elevation.CardStyle,
     bar: ?Bar,
     prep: ?*const pane_elevation.Prepared,
+    fused: ?pane_elevation.DeskView,
 ) void {
-    pane_elevation.paintCardsWith(buf, w, h, cards, style, prep);
+    pane_elevation.paintCardsFused(buf, w, h, cards, style, prep, fused);
     const radius = pane_elevation.radiusPx(style.scale);
     for (strips) |s| {
         // Each blade's shadow lands on the blade behind it, which is already
@@ -2335,14 +2339,6 @@ fn composeIn(
     const rh: usize = @intCast(r.bottom - r.top);
     const x0: usize = @intCast(r.left);
     const y0: usize = @intCast(r.top);
-    // The desk under `r`, as the scratch's own (only the glass bands read it
-    // apart from the copy).
-    const sub_desk: []const u32 = sd orelse sbuf;
-    for (0..rh) |y| {
-        const src = desk[(y0 + y) * stride + x0 ..][0..rw];
-        @memcpy(sbuf[y * rw ..][0..rw], src);
-        if (sd) |d| @memcpy(d[y * rw ..][0..rw], src);
-    }
     var tc: [Memo.MAX_CARDS]pane_elevation.Card = undefined;
     for (cards, 0..) |c, i| {
         tc[i] = c;
@@ -2362,7 +2358,31 @@ fn composeIn(
         m.core = .{ .left = b.core.left - r.left, .top = b.core.top - r.top, .right = b.core.right - r.left, .bottom = b.core.bottom - r.top };
         break :blk m;
     } else null;
-    composeOver(sbuf, sub_desk, rw, rh, tc[0..cards.len], ts[0..strips.len], style, tb, prep);
+    // The desk under `r`, as the scratch's own (only the glass bands read it
+    // apart from the copy).
+    // A caller may hand `sd` over for strips that have no glass band in them
+    // (the tests do); only a glass band reads it.
+    const glass_band = for (strips) |s| {
+        if (s.band and s.glass != null) break true;
+    } else false;
+    const sd_used: ?[]u32 = if (glass_band) sd else null;
+    const sub_desk: []const u32 = sd_used orelse sbuf;
+    const window: pane_elevation.DeskView = .{ .px = desk[y0 * stride + x0 ..], .stride = stride };
+    if (sd_used) |d| {
+        for (0..rh) |y| {
+            const src = desk[(y0 + y) * stride + x0 ..][0..rw];
+            @memcpy(sbuf[y * rw ..][0..rw], src);
+            @memcpy(d[y * rw ..][0..rw], src);
+        }
+    } else {
+        // Not under a solid card's interior (T2744), as `compose` copies
+        // (T2539): the fill covers it unread; nor under a glass interior's
+        // clean runs, whose sheet is laid from the desk window itself. The
+        // bands then read `sbuf` as the desk only after the cards are down,
+        // so a skipped interior is never read as desk either.
+        pane_elevation.copyDeskUnderStrided(sbuf, window.px, stride, rw, rh, tc[0..cards.len], style, true);
+    }
+    composeOver(sbuf, sub_desk, rw, rh, tc[0..cards.len], ts[0..strips.len], style, tb, prep, if (sd_used == null) window else null);
 }
 
 /// A focus glow as a layer of its own (T2574), for the compositor to fade
@@ -2897,7 +2917,7 @@ test "T2454: composing only the rectangle that changed paints exactly what a who
         .{ .left = 680, .top = 240, .right = 870, .bottom = 450, .shadow = 0.4 },
         .{ .left = 300, .top = 380, .right = 316, .bottom = 420 },
     };
-    const base_strips = [_]pane_stack_strip.Band{
+    const base_strips_all = [_]pane_stack_strip.Band{
         .{ .tab = .{ .left = 880, .top = 10, .right = 900, .bottom = 450 }, .axis = .horizontal, .rgb = .{ .r = 60, .g = 60, .b = 70 }, .leads = false },
         .{ .tab = .{ .left = 902, .top = 10, .right = 920, .bottom = 450 }, .axis = .horizontal, .rgb = .{ .r = 60, .g = 60, .b = 70 }, .leads = false, .glass = .{ .bg = .{ .r = 20, .g = 20, .b = 24 }, .sheet = .{} } },
         // The fourth card gliding into its strip: only its blade shadow.
@@ -2936,7 +2956,14 @@ test "T2454: composing only the rectangle that changed paints exactly what a who
         .{ .name = "card off the left edge", .dx = -340 },
     };
     var partials: usize = 0;
-    for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.5 }) |scale| for (cases) |cs| {
+    // With no glass band among the strips, a partial compose copies the desk
+    // past the solid interiors (T2744), into a scratch that holds a sentinel
+    // there rather than the desk: the fill must cover every such pixel.
+    for ([_]bool{ true, false }) |glass_band| for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.5 }) |scale| for (cases) |cs| {
+        var base_strips = base_strips_all;
+        if (!glass_band) base_strips[1].glass = null;
+        try scratch.resize(light_alloc, w * h);
+        @memset(scratch.items, 0xDEAD_BEEF);
         const style0: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = scale, .glass = glass, .glows = &glow0 };
         var style1 = style0;
         if (cs.glow_moves) style1.glows = &glow1;
@@ -3008,9 +3035,10 @@ test "T2454: composing only the rectangle that changed paints exactly what a who
         };
     };
     // Every case is one a glide makes, and each of them took the partial path.
-    try testing.expectEqual(@as(usize, 2 * 2 * cases.len), partials);
+    try testing.expectEqual(@as(usize, 2 * 2 * 2 * cases.len), partials);
 
     // What the whole picture depends on is never patched.
+    const base_strips = base_strips_all;
     var m: Memo = .{};
     const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1 };
     m.store(w, h, 1, &base_cards, &base_strips, style, null, &.{});

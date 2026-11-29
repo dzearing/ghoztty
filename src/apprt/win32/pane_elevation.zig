@@ -698,11 +698,17 @@ const GlassLut = struct {
     /// card is a gradient stretched eightfold, so a pixel is usually the one
     /// before it again, and its answer is too: a repeat costs a compare.
     fn sheetSpan(l: *const GlassLut, span: []u32) void {
-        if (span.len == 0) return;
-        var in = span[0];
+        l.sheetSpanFrom(span, span);
+    }
+
+    /// `sheetSpan` of `src` into `dst` (T2744): the sheet laid straight over
+    /// the desk, where nothing else lands between the desk and the sheet.
+    fn sheetSpanFrom(l: *const GlassLut, dst: []u32, src: []const u32) void {
+        std.debug.assert(src.len == dst.len);
+        if (dst.len == 0) return;
+        var in = src[0];
         var out = l.sheet(in);
-        for (span) |*p| {
-            const v = p.*;
+        for (dst, src) |*p, v| {
             if (v != in) {
                 in = v;
                 out = l.sheet(v);
@@ -909,11 +915,17 @@ pub fn rimAlpha(glass: bool, is_light: bool, focus: f32) f32 {
 
 /// Light the desk around each glowing card. Runs before any shadow, the way
 /// Mac's glow is the card's backmost layer.
+/// How far inside a card's straight side its own glow still lays a pixel
+/// (`paintGlows` skips the rest of the row's interior).
+fn glowEdge(scale: f32) i32 {
+    return @as(i32, @intFromFloat(@ceil(GLOW_STROKE_DIP / 2 * scale))) + 1;
+}
+
 fn paintGlows(buf: []u32, wi: i32, hi: i32, cards: []const Card, style: CardStyle, cols: ?[]f32, corner: ?GlowCorner) void {
     const radius: f32 = @floatFromInt(radiusPx(style.scale));
     const reach = glowReachPx(style.scale);
     const ri: i32 = radiusPx(style.scale);
-    const edge: i32 = @as(i32, @intFromFloat(@ceil(GLOW_STROKE_DIP / 2 * style.scale))) + 1;
+    const edge: i32 = glowEdge(style.scale);
     const white: Rgbf = .{ .r = 255, .g = 255, .b = 255 };
     for (style.glows) |g| {
         if (g.card >= cards.len or g.level <= 0) continue;
@@ -1539,7 +1551,92 @@ fn interiorSpan(c: Card, y: i32, ri: i32, edge: i32, x0: i32, x1: i32) [2]i32 {
 /// compose the same picture, and on a resize step it is a fresh window's
 /// worth of copying the fill used to throw away.
 pub fn copyDeskUnder(buf: []u32, desk: []const u32, w: usize, h: usize, cards: []const Card, style: CardStyle) void {
-    std.debug.assert(buf.len >= w * h and desk.len >= w * h);
+    copyDeskUnderStrided(buf, desk, w, w, h, cards, style, false);
+}
+
+/// A desk the card paint may read straight from (T2744): `px` starts at the
+/// buffer's top-left pixel, with rows `stride` pixels apart.
+pub const DeskView = struct {
+    px: []const u32,
+    stride: usize,
+};
+
+/// At most this many clean runs a glass row's interior is cut into; a row
+/// cut finer is laid over a copy, as it always was.
+const MAX_CLEAN_RUNS = 8;
+
+/// The runs of `[in0, in1)` - glass card `ci`'s interior on row `y` - that
+/// no glow or shadow `paintCardsWith` lays reaches (T2744): there the sheet
+/// over the buffer is the sheet over the desk, so it can be laid from the
+/// desk in one pass. A card's own shadow never enters its straight rows'
+/// span (`paintShadows`), and its own glow only the `glowEdge` beside each
+/// side; every other card's is kept to its reach box. Sorted, disjoint;
+/// zero when none, or when the row is cut finer than `MAX_CLEAN_RUNS`.
+fn cleanGlassRuns(cards: []const Card, ci: usize, y: i32, in0: i32, in1: i32, style: CardStyle, out: *[MAX_CLEAN_RUNS][2]i32) usize {
+    if (in1 <= in0) return 0;
+    out[0] = .{ in0, in1 };
+    var n: usize = 1;
+    const sreach = shadowReachPx(style.scale);
+    for (cards, 0..) |k, ki| {
+        if (ki == ci) continue;
+        // Cards never overlap, but nothing here relies on it: one painted
+        // first would be under this sheet.
+        if (y >= k.top and y < k.bottom) n = cutRuns(out, n, k.left, k.right) orelse return 0;
+        if (k.shadow <= 0) continue;
+        if (y < k.top - sreach or y >= k.bottom + sreach) continue;
+        n = cutRuns(out, n, k.left - sreach, k.right + sreach) orelse return 0;
+    }
+    const greach = glowReachPx(style.scale);
+    const gedge = glowEdge(style.scale);
+    for (style.glows) |g| {
+        if (g.card >= cards.len or g.level <= 0) continue;
+        const k = cards[g.card];
+        if (y < k.top - greach or y >= k.bottom + greach) continue;
+        if (g.card == ci) {
+            n = cutRuns(out, n, k.left - greach, k.left + gedge) orelse return 0;
+            n = cutRuns(out, n, k.right - gedge, k.right + greach) orelse return 0;
+        } else n = cutRuns(out, n, k.left - greach, k.right + greach) orelse return 0;
+    }
+    return n;
+}
+
+/// `runs[0..n]` less `[b0, b1)`, in place: the new count, or null when the
+/// pieces no longer fit.
+fn cutRuns(runs: *[MAX_CLEAN_RUNS][2]i32, n: usize, b0: i32, b1: i32) ?usize {
+    if (b1 <= b0) return n;
+    var next: [MAX_CLEAN_RUNS][2]i32 = undefined;
+    var m: usize = 0;
+    for (runs[0..n]) |r| {
+        if (b1 <= r[0] or b0 >= r[1]) {
+            if (m == next.len) return null;
+            next[m] = r;
+            m += 1;
+            continue;
+        }
+        if (b0 > r[0]) {
+            if (m == next.len) return null;
+            next[m] = .{ r[0], b0 };
+            m += 1;
+        }
+        if (b1 < r[1]) {
+            if (m == next.len) return null;
+            next[m] = .{ b1, r[1] };
+            m += 1;
+        }
+    }
+    runs.* = next;
+    return m;
+}
+
+/// `copyDeskUnder` from a desk whose rows are `stride` pixels apart (T2744):
+/// a window of a wider desk, `desk` starting at its top-left pixel, with
+/// `cards` already moved into the window. `buf` keeps rows of `w`. This is
+/// what a partial compose (`PaneDesk.composeIn`) copies a rect through.
+/// With `fused_glass` it also skips the glass interiors' clean runs, which
+/// `paintCardsFused` lays from the desk itself - only for that paint.
+pub fn copyDeskUnderStrided(buf: []u32, desk: []const u32, stride: usize, w: usize, h: usize, cards: []const Card, style: CardStyle, fused_glass: bool) void {
+    std.debug.assert(stride >= w);
+    std.debug.assert(buf.len >= w * h and (h == 0 or desk.len >= (h - 1) * stride + w));
     const ri = radiusPx(style.scale);
     const edge = interiorEdge(style.scale);
     const wi: i32 = @intCast(w);
@@ -1551,10 +1648,10 @@ pub fn copyDeskUnder(buf: []u32, desk: []const u32, w: usize, h: usize, cards: [
         // some solid interior).
         var runs: [MAX_SOLID_RUNS][2]i32 = undefined;
         var n: usize = 0;
-        for (cards) |c| {
+        cards: for (cards, 0..) |c, ci| {
             if (y < c.top or y >= c.bottom) continue;
             const glass = (style.glass and c.colorAt(y) == null) or c.glassHeadAt(y, style.glass);
-            if (glass) continue;
+            if (glass and !fused_glass) continue;
             // A card wholly off the buffer, or with no width, has no interior
             // here (the painter skips it the same way, T1912).
             const cx0 = @max(c.left, 0);
@@ -1562,23 +1659,29 @@ pub fn copyDeskUnder(buf: []u32, desk: []const u32, w: usize, h: usize, cards: [
             if (cx1 <= cx0) continue;
             const span = interiorSpan(c, y, ri, edge, cx0, cx1);
             if (span[1] <= span[0]) continue;
-            if (n == runs.len) {
-                n = 0;
-                break;
+            var clean: [MAX_CLEAN_RUNS][2]i32 = undefined;
+            const nc = if (glass) cleanGlassRuns(cards, ci, y, span[0], span[1], style, &clean) else 1;
+            if (!glass) clean[0] = span;
+            for (clean[0..nc]) |s| {
+                if (n == runs.len) {
+                    n = 0;
+                    break :cards;
+                }
+                // Insertion, by start.
+                var at = n;
+                while (at > 0 and runs[at - 1][0] > s[0]) : (at -= 1) runs[at] = runs[at - 1];
+                runs[at] = s;
+                n += 1;
             }
-            // Insertion, by start.
-            var at = n;
-            while (at > 0 and runs[at - 1][0] > span[0]) : (at -= 1) runs[at] = runs[at - 1];
-            runs[at] = span;
-            n += 1;
         }
         const row: usize = @as(usize, @intCast(y)) * w;
+        const src: usize = @as(usize, @intCast(y)) * stride;
         var x: i32 = 0;
         for (runs[0..n]) |r| {
-            if (r[0] > x) @memcpy(buf[row + @as(usize, @intCast(x)) ..][0..@intCast(r[0] - x)], desk[row + @as(usize, @intCast(x)) ..][0..@intCast(r[0] - x)]);
+            if (r[0] > x) @memcpy(buf[row + @as(usize, @intCast(x)) ..][0..@intCast(r[0] - x)], desk[src + @as(usize, @intCast(x)) ..][0..@intCast(r[0] - x)]);
             x = @max(x, r[1]);
         }
-        if (wi > x) @memcpy(buf[row + @as(usize, @intCast(x)) ..][0..@intCast(wi - x)], desk[row + @as(usize, @intCast(x)) ..][0..@intCast(wi - x)]);
+        if (wi > x) @memcpy(buf[row + @as(usize, @intCast(x)) ..][0..@intCast(wi - x)], desk[src + @as(usize, @intCast(x)) ..][0..@intCast(wi - x)]);
     }
 }
 const MAX_SOLID_RUNS = 32;
@@ -1586,7 +1689,16 @@ const MAX_SOLID_RUNS = 32;
 /// `paintCards` with what `prepare` built for `style`, or without it (null,
 /// or prepared for another style) building it here as `paintCards` does.
 pub fn paintCardsWith(buf: []u32, w: usize, h: usize, cards: []const Card, style: CardStyle, prepared: ?*const Prepared) void {
+    paintCardsFused(buf, w, h, cards, style, prepared, null);
+}
+
+/// `paintCardsWith`, laying each glass interior's clean runs
+/// (`cleanGlassRuns`) straight from `desk` (T2744) rather than over what
+/// `buf` holds there - so `buf` need not hold the desk under them, which is
+/// what `copyDeskUnderStrided(..., true)` leaves out. Null: `paintCardsWith`.
+pub fn paintCardsFused(buf: []u32, w: usize, h: usize, cards: []const Card, style: CardStyle, prepared: ?*const Prepared, desk: ?DeskView) void {
     std.debug.assert(buf.len >= w * h);
+    if (desk) |d| std.debug.assert(d.stride >= w and (h == 0 or d.px.len >= (h - 1) * d.stride + w));
     const radius: f32 = @floatFromInt(radiusPx(style.scale));
     const solid_layers = shadows(style.is_light, style.scale);
     const glass_layer = [1]Shadow{glassShadow(style.is_light, style.scale)};
@@ -1665,10 +1777,24 @@ pub fn paintCardsWith(buf: []u32, w: usize, h: usize, cards: []const Card, style
             const in0, const in1 = interiorSpan(c, y, ri, edge, x0, x1);
             if (in1 > in0) {
                 const span = buf[row + @as(usize, @intCast(in0)) .. row + @as(usize, @intCast(in1))];
-                if (glass_head) {
-                    head_glass_lut.?.sheetSpan(span);
-                } else if (glass) {
-                    lut.?.sheetSpan(span);
+                const sheet_lut: ?*const GlassLut = if (glass_head) &head_glass_lut.? else if (glass) &lut.? else null;
+                if (sheet_lut) |sl| {
+                    if (desk) |d| {
+                        // The clean runs from the desk, the rest over `buf`.
+                        var clean: [MAX_CLEAN_RUNS][2]i32 = undefined;
+                        const nc = cleanGlassRuns(cards, ci, y, in0, in1, style, &clean);
+                        const drow: usize = @as(usize, @intCast(y)) * d.stride;
+                        var x = in0;
+                        for (clean[0..nc]) |r| {
+                            sl.sheetSpan(buf[row + @as(usize, @intCast(x)) .. row + @as(usize, @intCast(r[0]))]);
+                            sl.sheetSpanFrom(
+                                buf[row + @as(usize, @intCast(r[0])) .. row + @as(usize, @intCast(r[1]))],
+                                d.px[drow + @as(usize, @intCast(r[0])) .. drow + @as(usize, @intCast(r[1]))],
+                            );
+                            x = r[1];
+                        }
+                        sl.sheetSpan(buf[row + @as(usize, @intCast(x)) .. row + @as(usize, @intCast(in1))]);
+                    } else sl.sheetSpan(span);
                 } else @memset(span, fill_px | 0xFF00_0000);
             }
             // A rounded row above or below the sides (T2537): between its
@@ -2773,6 +2899,118 @@ test "T2539: copying the desk only where the paint reads it composes the same pi
     try testing.expect(skipped_any);
 }
 
+test "T2744: a window of a wider desk, copied only where the paint reads it, composes the same picture" {
+    // The desk is wider and taller than the window a partial compose lays,
+    // so a row stride that slipped to the window's width would read the
+    // wrong desk row everywhere below the first.
+    const dw = 420;
+    const dh = 260;
+    var desk: [dw * dh]u32 = undefined;
+    var prng = std.Random.DefaultPrng.init(27440);
+    const rnd = prng.random();
+    for (&desk) |*p| p.* = rnd.int(u32) & 0x00FF_FFFF;
+    const wx = 70;
+    const wy = 35;
+    const w = 300;
+    const h = 200;
+    var whole: [w * h]u32 = undefined;
+    var under: [w * h]u32 = undefined;
+    const cards = [_]Card{
+        .{ .left = 15, .top = 15, .right = 140, .bottom = 185 },
+        .{ .left = 155, .top = 15, .right = 285, .bottom = 120, .fill = .{ .r = 250, .g = 250, .b = 250 }, .head = .{ .r = 44, .g = 46, .b = 52 }, .head_bottom = 40, .head_glass = true },
+        // Cut by the window's edges, as most cards are in a partial compose.
+        .{ .left = -40, .top = 135, .right = 60, .bottom = 230, .fill = .{ .r = 10, .g = 200, .b = 30 }, .head = .{ .r = 80, .g = 82, .b = 90 }, .head_bottom = 150 },
+        .{ .left = 250, .top = -30, .right = 340, .bottom = 90, .fill = .{ .r = 200, .g = 20, .b = 30 } },
+    };
+    const glows = [_]Glow{.{ .card = 1, .level = 1 }};
+    var skipped_any = false;
+    for ([_]f32{ 1.0, 1.5 }) |scale| for ([_]bool{ false, true }) |glass| {
+        const style: CardStyle = .{ .fill = .{ .r = 29, .g = 31, .b = 33 }, .is_light = false, .scale = scale, .glass = glass, .glows = &glows };
+        for (0..h) |y| @memcpy(whole[y * w ..][0..w], desk[(wy + y) * dw + wx ..][0..w]);
+        paintCardsWith(&whole, w, h, &cards, style, null);
+        for ([_]bool{ false, true }) |fused| {
+            @memset(&under, 0xDEAD_BEEF);
+            const view: DeskView = .{ .px = desk[wy * dw + wx ..], .stride = dw };
+            copyDeskUnderStrided(&under, view.px, dw, w, h, &cards, style, fused);
+            if (std.mem.indexOfScalar(u32, &under, 0xDEAD_BEEF) != null) skipped_any = true;
+            paintCardsFused(&under, w, h, &cards, style, null, if (fused) view else null);
+            for (whole, under, 0..) |a, b, i| if (a != b) {
+                std.debug.print("scale={d} glass={} fused={} pixel ({d},{d}): {x} != {x}\n", .{ scale, glass, fused, i % w, i / w, a, b });
+                return error.TestUnexpectedResult;
+            };
+        }
+    };
+    // Control: it does leave pixels uncopied, or the test above proves nothing.
+    try testing.expect(skipped_any);
+}
+
+test "T2744: a glass interior laid straight from the desk is the sheet laid over a copy, neighbours' shadows and glows included" {
+    const w = 360;
+    const h = 220;
+    var desk: [w * h]u32 = undefined;
+    var prng = std.Random.DefaultPrng.init(27441);
+    const rnd = prng.random();
+    for (&desk) |*p| p.* = rnd.int(u32) & 0x00FF_FFFF;
+    var whole: [w * h]u32 = undefined;
+    var fused: [w * h]u32 = undefined;
+    // Three glass terminals a 15px gap apart, so each one's neighbours'
+    // shadows (37px at 1.5x) and the lit one's glow reach into its interior;
+    // a viewer page under a glass nav band; one faded sheet; and two cards
+    // that overlap, which no layout makes but nothing may rely on.
+    const cards = [_]Card{
+        .{ .left = 10, .top = 10, .right = 110, .bottom = 210 },
+        .{ .left = 125, .top = 10, .right = 225, .bottom = 120, .sheet = .{ .fade = 0.3 } },
+        .{ .left = 125, .top = 135, .right = 225, .bottom = 210, .shadow = 0.4 },
+        .{ .left = 240, .top = 10, .right = 350, .bottom = 140, .fill = .{ .r = 250, .g = 250, .b = 250 }, .head = .{ .r = 44, .g = 46, .b = 52 }, .head_bottom = 50, .head_glass = true },
+        .{ .left = 240, .top = 150, .right = 350, .bottom = 210 },
+        .{ .left = 300, .top = 170, .right = 340, .bottom = 200, .fill = .{ .r = 1, .g = 2, .b = 3 } },
+    };
+    const glows = [_]Glow{ .{ .card = 1, .level = 1 }, .{ .card = 3, .level = 0.5 } };
+    var from_desk: usize = 0;
+    var cut: usize = 0;
+    for ([_]f32{ 1.0, 1.5, 2.0 }) |scale| for ([_]bool{ false, true }) |is_light| {
+        const style: CardStyle = .{
+            .fill = if (is_light) .{ .r = 247, .g = 246, .b = 240 } else .{ .r = 29, .g = 31, .b = 33 },
+            .is_light = is_light,
+            .scale = scale,
+            .glass = true,
+            .glows = &glows,
+        };
+        var pre = prepare(style);
+        defer pre.deinit();
+        whole = desk;
+        paintCardsWith(&whole, w, h, &cards, style, &pre);
+        @memset(&fused, 0xDEAD_BEEF);
+        copyDeskUnderStrided(&fused, &desk, w, w, h, &cards, style, true);
+        // Controls: some glass interior is left for the desk read, and some
+        // of it is cut away by a neighbour's reach (else the cut is untested).
+        const ri = radiusPx(scale);
+        const edge = interiorEdge(scale);
+        for (cards, 0..) |c, ci| {
+            var y = @max(c.top, 0);
+            while (y < @min(c.bottom, h)) : (y += 1) {
+                const glass_row = c.colorAt(y) == null or c.glassHeadAt(y, true);
+                if (!glass_row) continue;
+                const span = interiorSpan(c, y, ri, edge, @max(c.left, 0), @min(c.right, w));
+                if (span[1] <= span[0]) continue;
+                var clean: [MAX_CLEAN_RUNS][2]i32 = undefined;
+                const nc = cleanGlassRuns(&cards, ci, y, span[0], span[1], style, &clean);
+                var len: i32 = 0;
+                for (clean[0..nc]) |r| len += r[1] - r[0];
+                from_desk += @intCast(len);
+                if (len < span[1] - span[0]) cut += 1;
+            }
+        }
+        paintCardsFused(&fused, w, h, &cards, style, &pre, .{ .px = &desk, .stride = w });
+        for (whole, fused, 0..) |a, b, i| if (a != b) {
+            std.debug.print("scale={d} light={} pixel ({d},{d}): {x} != {x}\n", .{ scale, is_light, i % w, i / w, a, b });
+            return error.TestUnexpectedResult;
+        };
+    };
+    try testing.expect(from_desk > 0);
+    try testing.expect(cut > 0);
+}
+
 test "T2539: the glow's corner patch is glowAlpha at every offset, and refuses what it does not hold" {
     for ([_]f32{ 1.0, 1.25, 1.5, 2.0, 3.0 }) |scale| for ([_]bool{ false, true }) |is_light| {
         const rad: f32 = @floatFromInt(radiusPx(scale));
@@ -2864,6 +3102,23 @@ test "T2539: bench - a glass resize step's compose" {
     }
     std.debug.print("T2539 {d}x{d} @{d}x glass: copy {d} us, copy+paint best {d} us, mean {d} us\n", .{
         w, h, scale, best_copy / 1000, best_all / 1000, sum_all / runs / 1000,
+    });
+    // T2744: the same step with the glass interiors laid from the desk.
+    var best_fcopy: u64 = std.math.maxInt(u64);
+    var best_fall: u64 = std.math.maxInt(u64);
+    var sum_fall: u64 = 0;
+    for (0..runs) |_| {
+        var timer = try std.time.Timer.start();
+        copyDeskUnderStrided(buf, desk, w, w, h, &cards, style, true);
+        const t_copy = timer.read();
+        paintCardsFused(buf, w, h, &cards, style, &pre, .{ .px = desk, .stride = w });
+        const t_all = timer.read();
+        best_fcopy = @min(best_fcopy, t_copy);
+        best_fall = @min(best_fall, t_all);
+        sum_fall += t_all;
+    }
+    std.debug.print("T2744 fused: copy {d} us, copy+paint best {d} us, mean {d} us\n", .{
+        best_fcopy / 1000, best_fall / 1000, sum_fall / runs / 1000,
     });
     // Each pass alone, over the desk.
     var best_glow: u64 = std.math.maxInt(u64);
