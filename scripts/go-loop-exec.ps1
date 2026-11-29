@@ -67,6 +67,11 @@ param(
     # calling the resume incomplete (T1478).
     [int]$HeldTimeoutSeconds = 150,
     [switch]$NoRecover,       # resume: clear the flag only, restart nothing (tests)
+    # stop/resume: act on this worktree's lane only. Without it both act on
+    # EVERY lane (2026-11-29: a `stop` run from the main repo before a reboot
+    # stopped lane a only, and lane b went on to claim a new task, because each
+    # lane reads the flag in its own worktree's temp\).
+    [switch]$ThisLane,
     [string]$StatePath,       # resume: the watchdog's rearm/beacon state (tests)
     # resume/recover: the spawned watchdog's log and task dir (T1713). Without
     # them a hermetic harness's forced tick logged into the REAL
@@ -275,6 +280,14 @@ switch ($Action) {
     'stop' {
         $path = Set-LoopStop -Repo $Repo -Path $StopPath -Reason $Reason
         "STOP REQUESTED $path"
+        # Every other lane too: a lane reads the flag in its OWN worktree.
+        if (-not $ThisLane -and -not $StopPath) {
+            foreach ($ln in @(Get-LoopLanes -Repo $Repo)) {
+                if ($ln.Self) { continue }
+                $p = Set-LoopStop -Path $ln.StopPath -Reason $Reason
+                "STOP REQUESTED $p (lane $($ln.Id))"
+            }
+        }
         if ($Reason) { "  reason: $Reason" }
         "  the turn in flight finishes normally - build, test, commit, push, merge."
         "  the NEXT claim refuses (exit 4), so no new task is picked up."
@@ -290,6 +303,22 @@ switch ($Action) {
     }
 
     'resume' {
+        # Every other lane first, each through its own worktree's copy of this
+        # command (its flag, lock and watchdog live there), then this one.
+        if (-not $ThisLane -and -not $StopPath) {
+            foreach ($ln in @(Get-LoopLanes -Repo $Repo)) {
+                if ($ln.Self) { continue }
+                $other = Join-Path $ln.Root 'scripts\go-loop-exec.ps1'
+                if (-not (Test-Path -LiteralPath $other)) { $other = $PSCommandPath }
+                $laneArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $other, 'resume', '-Repo', $ln.Root, '-ThisLane',
+                    '-HeldTimeoutSeconds', $HeldTimeoutSeconds)
+                if ($NoRecover) { $laneArgs += '-NoRecover' }
+                "lane $($ln.Id) ($($ln.Root)):"
+                $o = (& powershell @laneArgs 2>&1 | ForEach-Object { $_.ToString() } | Out-String).Trim()
+                foreach ($line in ($o -split "`r?`n")) { if ($line.Trim()) { "  $line" } }
+            }
+            "lane $(Get-LoopLaneId -Repo $Repo) ($Repo):"
+        }
         if (Clear-LoopStop -Repo $Repo -Path $StopPath) {
             "RESUMED stop request cleared"
         } else {
