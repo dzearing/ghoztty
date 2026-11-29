@@ -474,8 +474,13 @@ quarter_gen: ?u32 = null,
 /// `WM_PAINT`, whose update region can reach anywhere.
 blit_changed_only: bool = false,
 /// What else such a paint blits (content-area pixels): the window's invalid
-/// box at the time, which the caller validates afterwards.
-also_blit: ?busy_light.Rect = null,
+/// region at the time, which the caller validates afterwards - its own
+/// rectangles (T2774), not their bounding box: three panes shrinking leave
+/// three thin strips whose box is the whole desk, and that box sent the
+/// paint, and the band paint after it, into a whole-desk blit.
+also_blit: []const busy_light.Rect = &.{},
+/// The storage `also_blit` points into.
+also_buf: [ALSO_MAX]busy_light.Rect = undefined,
 /// What the last paint put on the window when it was not the whole content
 /// area (content-area pixels).
 last_blit: ?Memo.Rects = null,
@@ -783,7 +788,7 @@ const Memo = struct {
             return self.items[0..self.len];
         }
 
-        fn area(self: *const Rects) i64 {
+        pub fn area(self: *const Rects) i64 {
             var a: i64 = 0;
             for (self.slice()) |r| a += areaOf(r);
             return a;
@@ -1298,6 +1303,137 @@ pub const FullWhy = enum(u8) { none, canvas, style, cards, strips, area };
 pub var full_why: FullWhy = .none;
 pub var full_permille: u16 = 0;
 
+/// More rectangles than this in the window's invalid region and it goes in
+/// as its bounding box, as it did before T2774.
+pub const ALSO_MAX = 16;
+
+/// The window's invalid region as `also_blit` rects in content-area pixels
+/// (T2774): its own rectangles, shifted by `-dx, -dy`, merged where their
+/// union costs little more than the pair (`Memo.Rects.add`'s rule: a card's
+/// rounded corner is a rect per scanline); with no rects (the region could
+/// not be read), the one bounding `box`. When more than `out` holds are
+/// left apart, everything is united into one. `R` is any rect with left/
+/// top/right/bottom (the region data's `RECT`). Returns how many went into
+/// `out`.
+pub fn alsoFromRegion(comptime R: type, out: []busy_light.Rect, rects: []const R, box: R, dx: i32, dy: i32) usize {
+    if (out.len == 0) return 0;
+    const H = struct {
+        fn areaOf(r: busy_light.Rect) i64 {
+            return @as(i64, r.right - r.left) * (r.bottom - r.top);
+        }
+        fn join(a: busy_light.Rect, b: busy_light.Rect) busy_light.Rect {
+            return .{ .left = @min(a.left, b.left), .top = @min(a.top, b.top), .right = @max(a.right, b.right), .bottom = @max(a.bottom, b.bottom) };
+        }
+    };
+    if (rects.len == 0) {
+        if (box.right <= box.left or box.bottom <= box.top) return 0;
+        out[0] = .{ .left = box.left - dx, .top = box.top - dy, .right = box.right - dx, .bottom = box.bottom - dy };
+        return 1;
+    }
+    var n: usize = 0;
+    for (rects) |q| {
+        if (q.right <= q.left or q.bottom <= q.top) continue;
+        var r: busy_light.Rect = .{ .left = q.left - dx, .top = q.top - dy, .right = q.right - dx, .bottom = q.bottom - dy };
+        var i: usize = 0;
+        while (i < n) {
+            const u = H.join(out[i], r);
+            if (H.areaOf(u) * 4 <= (H.areaOf(out[i]) + H.areaOf(r)) * 5) {
+                r = u;
+                n -= 1;
+                out[i] = out[n];
+                i = 0;
+            } else i += 1;
+        }
+        if (n == out.len) {
+            // Full: merge the pair, `r` among them, whose union adds the
+            // fewest pixels. A rounded corner's scanline rects sit at
+            // different x, so the cost rule above keeps them apart, and
+            // uniting everything made three thin strips the whole desk.
+            var best_i: usize = 0;
+            var best_j: usize = n; // n: `r`
+            var best: i64 = std.math.maxInt(i64);
+            for (0..n) |a| {
+                const with_r = H.areaOf(H.join(out[a], r)) - H.areaOf(out[a]) - H.areaOf(r);
+                if (with_r < best) {
+                    best = with_r;
+                    best_i = a;
+                    best_j = n;
+                }
+                for (a + 1..n) |b| {
+                    const c = H.areaOf(H.join(out[a], out[b])) - H.areaOf(out[a]) - H.areaOf(out[b]);
+                    if (c < best) {
+                        best = c;
+                        best_i = a;
+                        best_j = b;
+                    }
+                }
+            }
+            if (best_j == n) {
+                out[best_i] = H.join(out[best_i], r);
+                continue;
+            }
+            out[best_i] = H.join(out[best_i], out[best_j]);
+            out[best_j] = r;
+            continue;
+        }
+        out[n] = r;
+        n += 1;
+    }
+    return n;
+}
+
+test "alsoFromRegion keeps a region's strips apart and falls back to its box" {
+    const testing = std.testing;
+    const R = struct { left: i32, top: i32, right: i32, bottom: i32 };
+    var out: [3]busy_light.Rect = undefined;
+    const box: R = .{ .left = 0, .top = 20, .right = 1100, .bottom = 790 };
+    // Three panes shrinking: three thin strips, not the desk they span.
+    const strips = [_]R{
+        .{ .left = 300, .top = 20, .right = 310, .bottom = 790 },
+        .{ .left = 700, .top = 20, .right = 710, .bottom = 790 },
+        .{ .left = 1090, .top = 20, .right = 1100, .bottom = 790 },
+    };
+    try testing.expectEqual(@as(usize, 3), alsoFromRegion(R, &out, &strips, box, 10, 20));
+    try testing.expectEqual(busy_light.Rect{ .left = 290, .top = 0, .right = 300, .bottom = 770 }, out[0]);
+    try testing.expectEqual(busy_light.Rect{ .left = 1080, .top = 0, .right = 1090, .bottom = 770 }, out[2]);
+    // More apart than `out` holds: the two nearest are merged, not all three.
+    var two: [2]busy_light.Rect = undefined;
+    try testing.expectEqual(@as(usize, 2), alsoFromRegion(R, &two, &strips, box, 10, 20));
+    try testing.expectEqual(busy_light.Rect{ .left = 290, .top = 0, .right = 300, .bottom = 770 }, two[0]);
+    try testing.expectEqual(busy_light.Rect{ .left = 690, .top = 0, .right = 1090, .bottom = 770 }, two[1]);
+    // The measured shape (row3 grow, T2774): the chrome band and two vacated
+    // card edges, each a curved 2-5 px strip that is a rect per scanline at
+    // its corners - 35 rects. It must stay a few thin rects, not the desk.
+    var edge: [35]R = undefined;
+    edge[0] = .{ .left = 0, .top = 0, .right = 1272, .bottom = 40 };
+    for (0..17) |k| {
+        const y: i32 = @intCast(k);
+        const inset: i32 = @max(0, 13 - y);
+        edge[1 + 2 * k] = .{ .left = 391 + inset, .top = 54 + y, .right = 393 + inset, .bottom = 55 + y };
+        edge[2 + 2 * k] = .{ .left = 689 + inset, .top = 54 + y, .right = 694 + inset, .bottom = 55 + y };
+    }
+    edge[33] = .{ .left = 391, .top = 71, .right = 393, .bottom = 764 };
+    edge[34] = .{ .left = 689, .top = 71, .right = 694, .bottom = 764 };
+    var got: [ALSO_MAX]busy_light.Rect = undefined;
+    const ng = alsoFromRegion(R, &got, &edge, .{ .left = 0, .top = 0, .right = 1272, .bottom = 777 }, 0, 0);
+    var total: i64 = 0;
+    for (got[0..ng]) |g| total += @as(i64, g.right - g.left) * (g.bottom - g.top);
+    try testing.expect(ng <= ALSO_MAX);
+    // Band 50880 px plus two strips of at most ~20 x 723 each.
+    try testing.expect(total < 80_000);
+    // A rounded corner's rect per scanline, stepping in: one rect again.
+    var corner: [12]R = undefined;
+    for (&corner, 0..) |*c, k| {
+        const y: i32 = @intCast(k);
+        c.* = .{ .left = 300 + @divTrunc(12 - y, 4), .top = 20 + y, .right = 310, .bottom = 21 + y };
+    }
+    try testing.expectEqual(@as(usize, 1), alsoFromRegion(R, &out, &corner, box, 0, 0));
+    try testing.expectEqual(busy_light.Rect{ .left = 300, .top = 20, .right = 310, .bottom = 32 }, out[0]);
+    // No rects read (the region data failed): the box too; an empty box is nothing.
+    try testing.expectEqual(@as(usize, 1), alsoFromRegion(R, &out, &.{}, box, 0, 0));
+    try testing.expectEqual(@as(usize, 0), alsoFromRegion(R, &out, &.{}, R{ .left = 0, .top = 0, .right = 0, .bottom = 0 }, 0, 0));
+}
+
 pub fn paint(
     self: *PaneDesk,
     hdc: w32.HDC,
@@ -1399,7 +1535,7 @@ pub fn paint(
             if (self.owedRects(w, h)) |owed| {
                 var sh = owed;
                 self.addLightStrips(&sh, comp);
-                if (self.also_blit) |r| sh.add(r.left, r.top, r.right, r.bottom);
+                for (self.also_blit) |r| sh.add(r.left, r.top, r.right, r.bottom);
                 if (laid) for (self.names.?.rects) |r| sh.add(r.left, r.top, r.right, r.bottom);
                 if (sh.area() * 4 <= @as(i64, w) * h * 3) {
                     var timer2 = std.time.Timer.start() catch null;
@@ -1471,7 +1607,7 @@ pub fn paint(
         if (self.owedRects(w, h)) |owed| {
             for (owed.slice()) |r| sh.add(r.left, r.top, r.right, r.bottom);
             self.addLightStrips(sh, comp);
-            if (self.also_blit) |r| sh.add(r.left, r.top, r.right, r.bottom);
+            for (self.also_blit) |r| sh.add(r.left, r.top, r.right, r.bottom);
             // Every name goes out with this paint: the window draws none itself.
             if (laid) for (self.names.?.rects) |r| sh.add(r.left, r.top, r.right, r.bottom);
             if (sh.area() * 4 <= @as(i64, w) * h * 3) {

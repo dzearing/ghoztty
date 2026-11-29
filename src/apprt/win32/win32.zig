@@ -771,6 +771,16 @@ pub extern "user32" fn GetUpdateRect(
     bErase: i32,
 ) callconv(.winapi) i32;
 
+/// Copies the window's update region into `hRgn` (which must exist), in
+/// client coordinates. Returns the region's type: 0 error, 1 empty
+/// (`NULLREGION`), 2 one rectangle, 3 more than one (T2774: a pane batch's
+/// vacated strips are several thin rects whose bounding box is the desk).
+pub extern "user32" fn GetUpdateRgn(
+    hWnd: HWND,
+    hRgn: *anyopaque,
+    bErase: i32,
+) callconv(.winapi) i32;
+
 pub extern "user32" fn LoadCursorW(
     hInstance: ?HINSTANCE,
     lpCursorName: usize,

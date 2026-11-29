@@ -403,6 +403,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2773. unset = a live layout batch holds the viewer's bounds sync until after EndDeferWindowPos (T2838), which is what ships; set to `1` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion G goes red on the pre-T2838 shape. Every other -Trace run leaves it unset."
         },
+        "GHOZTTY_ALSO_BLIT_BOX": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2774. unset = a changed-only desk paint is handed the window's invalid REGION as its own rects, which is what ships; set to `1` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion H goes red on the pre-T2774 shape (the region's bounding box, which on a window-edge step is most of the desk). Every other -Trace run leaves it unset."
+        },
         "GHOZTTY_ENROLL_NO_OPEN": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

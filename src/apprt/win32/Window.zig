@@ -9923,13 +9923,18 @@ pub fn layoutSplits(self: *Window) void {
                         return if (t == 0) 0 else t - t0;
                     }
                 }.f;
-                stackTrace("stack trace bandpaint in={d} after_vacated={} upd={d},{d},{d},{d} desk_in={d} composed={d} drawn={d} desk_out={d} glass={d} bands_desk={d} out={d} hit={} why={s} area={d} rects={d}", .{
+                // T2774: what the paint blit (-1: the whole desk).
+                const lb = self.pane_desk.last_blit;
+                stackTrace("stack trace bandpaint in={d} after_vacated={} upd={d},{d},{d},{d} desk_in={d} composed={d} drawn={d} desk_out={d} glass={d} bands_desk={d} out={d} hit={} why={s} area={d} rects={d} blit={d} blit_rects={d}", .{
                     bp_in,                 after_vacated,     upd.left,           upd.top,
                     upd.right,             upd.bottom,        at(bp_in, s.enter), at(bp_in, s.composed),
                     at(bp_in, s.drawn),    at(bp_in, s.done), at(bp_in, b.glass), at(bp_in, b.desk),
                     at(bp_in, bp_out),     s.hit,             @tagName(PaneDesk.full_why), s.area,
-                    s.rects,
+                    s.rects,               if (lb) |r| r.area() else -1, if (lb) |r| r.len else 0,
                 });
+                if (lb) |r| for (r.slice()) |q| {
+                    stackTrace("stack trace bandpaint blit l={d} t={d} r={d} b={d}", .{ q.left, q.top, q.right, q.bottom });
+                };
             }
             _ = w32.ReleaseDC(hwnd, dc);
             resizeTrace("paint-end", hwnd);
@@ -14774,15 +14779,31 @@ fn clearVacatedPaneStrips(self: *Window, hwnd: w32.HWND, old: []const w32.RECT) 
             // T2946: the desk paint's tail on its own line (a ring slot cuts
             // the line above short): each stamp as ticks after the desk paint.
             const g = glass_send_stats;
-            stackTrace("stack trace vacated tail glow={d} under={d} glass={d} bands={d} terms={d} term_ticks={d} viewers={d} viewer_ticks={d}", .{
+            // T2774: what the paint blit (-1: the whole desk), and the window's
+            // invalid box it was handed (`also_blit`, desk pixels).
+            const lb = self.pane_desk.last_blit;
+            var also_area: i64 = 0;
+            for (self.pane_desk.also_blit) |r| also_area += @as(i64, r.right - r.left) * (r.bottom - r.top);
+            stackTrace("stack trace vacated tail glow={d} under={d} glass={d} bands={d} terms={d} term_ticks={d} viewers={d} viewer_ticks={d} blit={d} blit_rects={d} also={d} also_rects={d} rgn={d}/{d}", .{
                 at(s.done, b.glow), at(s.done, b.under), at(s.done, b.glass), at(s.done, b.desk),
                 g.terms,            g.term_ticks,       g.viewers,          g.viewer_ticks,
+                if (lb) |r| r.area() else -1, if (lb) |r| r.len else 0,
+                also_area,          self.pane_desk.also_blit.len,
+                update_rgn_probe.kind, update_rgn_probe.rects,
             });
+            if (lb) |r| for (r.slice()) |q| {
+                stackTrace("stack trace vacated blit l={d} t={d} r={d} b={d}", .{ q.left, q.top, q.right, q.bottom });
+            };
             if (self.pane_desk.last_rects) |lr| for (lr.slice()) |r| {
                 stackTrace("stack trace vacated rect l={d} t={d} r={d} b={d}", .{ r.left, r.top, r.right, r.bottom });
             };
         }
         lap.report("vacated");
+        // A changed-only paint that still put out the whole desk (T2774), so
+        // `edge-drag-rate.ps1 -Trace` can count them: before T2774 the
+        // window's invalid BOX (a window-edge step's vacated strips span the
+        // desk) sent ~80% of steps here, and the band paint after each one.
+        if (changed_only and self.pane_desk.last_blit == null) resizeTrace("vacated-whole", hwnd);
         resizeTrace("vacated-painted", hwnd);
         // The box is current now: this paint put out everything in it that
         // changed or that the window held invalid (`also_blit`). So the band
@@ -15542,6 +15563,52 @@ fn setStripHover(self: *Window, view: ?*PaneView) void {
     if (self.hwnd) |h| _ = w32.InvalidateRect(h, null, 0);
 }
 
+/// `hwnd`'s invalid region as rects in content-area pixels (`ox, oy` the
+/// content area's client origin), into `out` (T2774): the region's own
+/// rectangles merged (`PaneDesk.alsoFromRegion`), or its bounding box when
+/// it holds more than `UPDATE_RGN_MAX` or cannot be read. 0 when nothing is
+/// invalid.
+/// The last `updateRegionRects` read, for the vacated trace line (T2774).
+var update_rgn_probe: struct { kind: i32 = 0, rects: u32 = 0 } = .{};
+
+var also_box_state: ?bool = null;
+
+/// `GHOZTTY_ALSO_BLIT_BOX=1` puts a changed-only desk paint back to blitting
+/// the window's invalid BOX (T2774's negative control): on a window-edge
+/// drag that box is most of the desk, and both of a step's desk paints go
+/// back to blitting all of it.
+fn alsoBlitBoxOn() bool {
+    if (also_box_state == null)
+        also_box_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_ALSO_BLIT_BOX");
+    return also_box_state.?;
+}
+
+fn updateRegionRects(hwnd: w32.HWND, out: []busy_light.Rect, ox: i32, oy: i32) usize {
+    var box: w32.RECT = undefined;
+    if (w32.GetUpdateRect(hwnd, &box, 0) == 0) return 0;
+    if (alsoBlitBoxOn()) return PaneDesk.alsoFromRegion(w32.RECT, out, &.{}, box, ox, oy);
+    // Three cards' vacated strips, each with its rounded corners a rect per
+    // scanline: ~100 rects at 1x, more at 2x (4 KB on the stack).
+    const UPDATE_RGN_MAX = 256;
+    const Buf = struct { hdr: w32.RGNDATAHEADER, rects: [UPDATE_RGN_MAX]w32.RECT };
+    var buf: Buf = undefined;
+    var n: usize = 0;
+    update_rgn_probe = .{};
+    if (w32.CreateRectRgn(0, 0, 0, 0)) |rgn| {
+        defer _ = w32.DeleteObject(rgn);
+        // A single-rect region is its box; only a complex one is worth reading.
+        const kind = w32.GetUpdateRgn(hwnd, rgn, 0);
+        update_rgn_probe.kind = kind;
+        if (kind == 3) {
+            const size = w32.GetRegionData(rgn, 0, null);
+            update_rgn_probe.rects = if (size >= @sizeOf(w32.RGNDATAHEADER)) (size - @sizeOf(w32.RGNDATAHEADER)) / @sizeOf(w32.RECT) else 0;
+            if (size >= @sizeOf(w32.RGNDATAHEADER) and size <= @sizeOf(Buf) and
+                w32.GetRegionData(rgn, size, &buf) != 0)
+                n = @min(@as(usize, buf.hdr.nCount), buf.rects.len);        }
+    }
+    return PaneDesk.alsoFromRegion(w32.RECT, out, buf.rects[0..n], box, ox, oy);
+}
+
 /// The elevated style's window-owned pixels (T1831): the ocean desk over the
 /// whole content area, and on it a raised card - shadow, antialiased rounded
 /// corners in the terminal's background, hairline rim - for every pane the
@@ -15723,18 +15790,13 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     // window holds invalid right now - a region cut or a child's move this
     // pass made - which its caller is about to validate. A hero tab's split
     // is clipped out of the desk, so it blits the whole desk as before.
-    self.pane_desk.also_blit = null;
+    self.pane_desk.also_blit = &.{};
     if (self.pane_desk.blit_changed_only) {
         if (hero_split != null) {
             self.pane_desk.blit_changed_only = false;
         } else if (self.hwnd) |hw| {
-            var ur: w32.RECT = undefined;
-            if (w32.GetUpdateRect(hw, &ur, 0) != 0) self.pane_desk.also_blit = .{
-                .left = ur.left - area.left,
-                .top = ur.top - area.top,
-                .right = ur.right - area.left,
-                .bottom = ur.bottom - area.top,
-            };
+            const na = updateRegionRects(hw, &self.pane_desk.also_buf, area.left, area.top);
+            self.pane_desk.also_blit = self.pane_desk.also_buf[0..na];
         }
     }
     // The strips' names go out in the desk's own blit (T2485): laid by

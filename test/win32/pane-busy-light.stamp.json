@@ -1,14 +1,14 @@
 {
     "guard":  "pane-busy-light",
     "script":  "test/win32/pane-busy-light.ps1",
-    "generated":  "2026-11-28T22:41:06-08:00",
-    "commit":  "24b3b839b5",
+    "generated":  "2026-11-29T01:23:07-08:00",
+    "commit":  "cddf7587eb",
     "uncommitted":  [
                         "src/apprt/win32/PaneDesk.zig"
                     ],
     "files":  {
                   "src/apprt/win32/busy_light.zig":  "48e02dfcef89118d63ea020b39d0265547c075f67455b103842159c41781f132",
-                  "src/apprt/win32/PaneDesk.zig":  "00180fe27e6ae9f5523ca6159098ae7e5a2a8464b52e5f552ebd73415dfe40aa",
+                  "src/apprt/win32/PaneDesk.zig":  "a8f92f2df61fcb8c80d5009282e18a1102622e948271cd5310f94668a78f2c5a",
                   "test/win32/pane-busy-light.ps1":  "b8e2419d707354caee5537689e49ded981568e372eb01ed0e2f1c5a952e8995c"
               },
     "code":  {

@@ -81,6 +81,15 @@
 #      it: 1.48 ms against 0.42 (ReleaseFast); held, 0.71 against 0.49. With
 #      -NegativeControl the drags also run with GHOZTTY_VIEWER_SYNC_INLINE=1
 #      (the pre-T2838 shape), and G must go red.
+#   H (T2774). -Trace also asserts that a step's vacated-strip desk paint
+#      blits only what changed: at most 25% of `vacated-painted` passes, over
+#      every log, carry a `vacated-whole` stamp (a whole-desk blit). Before
+#      T2774 the paint was handed the window's invalid BOX, and three panes
+#      shrinking leave three thin strips whose box is the desk: ~80% of steps
+#      blit the whole desk twice (this paint and the band paint after it),
+#      ~0.3 ms each at 1100x800 in ReleaseFast. With -NegativeControl the
+#      drags also run with GHOZTTY_ALSO_BLIT_BOX=1 (the pre-T2774 shape), and
+#      H must go red.
 #
 # -ReleaseSandbox runs a release build (-ExePath, e.g. a ReleaseFast
 # `--prefix zig-out-perf`) under all three isolating knobs (lib\Isolation.ps1),
@@ -201,6 +210,17 @@ function Get-BatchMs([string[]]$logs) {
     if ($xs.Count -eq 0) { return @{ N = 0; Ms = [double]::NaN } }
     $a = $xs.ToArray(); [Array]::Sort($a)
     return @{ N = $a.Length; Ms = $a[[int][Math]::Floor($a.Length / 2)] }
+}
+
+# T2774: how many `resize trace <stamp>` lines the logs hold.
+function Get-StampCount([string[]]$logs, [string]$stamp) {
+    $rx = "resize trace $([regex]::Escape($stamp)) "
+    $n = 0
+    foreach ($log in $logs) {
+        if (-not (Test-Path $log)) { continue }
+        foreach ($line in [IO.File]::ReadLines($log)) { if ($line -match $rx) { $n++ } }
+    }
+    return $n
 }
 
 Add-Type -TypeDefinition @'
@@ -332,6 +352,8 @@ function Measure-Scene([string]$scene, [string]$mode) {
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_PANE_GL_HELPER = '0' }
     # T2773's negative control: the viewer's bounds sync back inside the batch.
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_VIEWER_SYNC_INLINE = '1' }
+    # T2774's negative control: the vacated paint handed the invalid box again.
+    if ($Trace -and $NegativeControl) { $env:GHOZTTY_ALSO_BLIT_BOX = '1' }
     switch ($mode) {
         'held' { $env:GHOZTTY_RESIZE_NO_CONTENT = '1' }
         'empty' { $env:GHOZTTY_RESIZE_NO_CONTENT = 'empty' }
@@ -371,6 +393,7 @@ function Measure-Scene([string]$scene, [string]$mode) {
         Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_PANE_GL_HELPER -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_VIEWER_SYNC_INLINE -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_ALSO_BLIT_BOX -ErrorAction SilentlyContinue
     }
     $res.log = $log
     return $res
@@ -470,6 +493,13 @@ try {
         Rep ("  pane batch (batch-begin -> defer-end): viewer n={0} median={1:N3} ms; row3 n={2} median={3:N3} ms" -f $vb.N, $vb.Ms, $rb.N, $rb.Ms)
         Assert ($vb.N -ge 20 -and $rb.N -ge 20 -and ($vb.Ms - $rb.Ms) -le 0.5) `
             ("G. a viewer window's pane batch is within 0.5 ms of three terminals' ({0:N3} vs {1:N3} ms, n={2}/{3})" -f $vb.Ms, $rb.Ms, $vb.N, $rb.N)
+        $allLogs = @($all.GetEnumerator() | ForEach-Object { $_.Value.log })
+        $vw = Get-StampCount $allLogs 'vacated-whole'
+        $vp = Get-StampCount $allLogs 'vacated-painted'
+        $pct = if ($vp -gt 0) { [Math]::Round(100.0 * $vw / $vp) } else { 100 }
+        Rep ("  vacated paints: {0} of {1} blit the whole desk ({2}%)" -f $vw, $vp, $pct)
+        Assert ($vp -ge 40 -and $pct -le 25) `
+            ("H. a step's vacated paint blits only what changed: {0} of {1} whole-desk blits ({2}%, at most 25%)" -f $vw, $vp, $pct)
     }
     Rep ''
     Rep "report: $report"
