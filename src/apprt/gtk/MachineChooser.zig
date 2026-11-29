@@ -37,6 +37,15 @@
 //! here yet, each a card of its own: Restore All (T335), See Activity,
 //! rename and remove.
 //!
+//! **It is keyboard-first** (T3815, Mac `MachineChooserView`, win32
+//! `handleKey`): focus opens in the "Filter machines..." field, which narrows
+//! the list by name or hostname. Up/Down walk the machines; Right steps into
+//! the selected machine's sessions, where Up/Down walk the rows (above the
+//! first hands back) and Left steps out; Return resumes the session under the
+//! cursor, else opens a New Window; Escape closes. The session cursor is
+//! anchored to a session id, so it follows its row through a re-sort or a
+//! CPU tick. The routing table is `rules.routeKey`.
+//!
 //! **The account row signs in and out** (T3575): Sign in with Google...
 //! runs `relay_signin.signIn` on a worker (it waits on the browser for
 //! minutes) and lands through `g_idle_add`; the store is the state, so a
@@ -105,6 +114,10 @@ account_store: *wk.GtkWidget,
 /// The last account operation's sentence (a failed sign-in, a sign-out).
 account_msg: *wk.GtkWidget,
 machine_list: *wk.GtkWidget,
+/// "Filter machines..." (T3815): narrows `machine_list` by name or hostname.
+filter: *wk.GtkWidget,
+/// "No machines", in the column while the filter matches nothing.
+no_machines: *wk.GtkWidget,
 detail_title: *wk.GtkWidget,
 detail_subtitle: *wk.GtkWidget,
 new_window_btn: *wk.GtkWidget,
@@ -124,6 +137,10 @@ id: u64,
 /// Owns `email` and every machine's strings; reset by each rebuild.
 arena: std.heap.ArenaAllocator,
 machines: std.ArrayListUnmanaged(rules.Machine) = .empty,
+/// The machines the filter keeps, as indices into `machines`, in list-row
+/// order: row r of `machine_list` is `machines[visible[r]]`.
+visible_buf: [max_machines + 1]usize = undefined,
+visible: []usize = &.{},
 email: ?[]const u8 = null,
 account: live.Account = .signed_out,
 /// This build carries a Google OAuth client id (Sign In can work).
@@ -166,6 +183,13 @@ roster_for_buf: [128]u8 = undefined,
 roster_for_len: usize = 0,
 order: chooser_session_sort.Order = chooser_session_sort.initial,
 session_rows: std.ArrayListUnmanaged(SessionRow) = .empty,
+/// The keyboard session cursor (T3815), anchored to a session ID rather than
+/// a row index so a re-sort never re-points it (`rules.cursorIndex`). Only
+/// meaningful while it resolves in `shown`; Left or a step above the first
+/// row drops it.
+cursor_buf: [128]u8 = undefined,
+cursor_len: usize = 0,
+has_cursor: bool = false,
 
 // ---- the warm connection and the pushed roster (T3811) ---------------------
 
@@ -242,6 +266,8 @@ pub fn open(app: *Application, parent: *Window) void {
     self.reload();
     self.poll_source = wk.g_timeout_add(chooser_refresh.poll_ms, &onPoll, self);
     wk.adw_dialog_present(self.dialog, @ptrCast(parent));
+    // Focus opens in the filter (Mac `isFilterFocused`, win32 SetFocus).
+    _ = wk.gtk_widget_grab_focus(self.filter);
     log.info("machine chooser: opened with {d} machine(s)", .{self.machines.items.len});
 }
 
@@ -335,13 +361,30 @@ fn build(app: *Application, parent: *Window) MachineChooser {
     wk.gtk_paned_set_shrink_end_child(paned, 0);
     wk.gtk_paned_set_position(paned, 260);
 
-    // The machine column.
+    // The machine column: the filter over the list (Mac `machineListColumn`).
+    const column = wk.gtk_box_new(wk.orientation_vertical, 0);
+    const filter = wk.gtk_search_entry_new();
+    wk.gtk_search_entry_set_placeholder_text(filter, rules.filter_placeholder);
+    wk.gtk_search_entry_set_search_delay(filter, 0);
+    wk.gtk_widget_set_margin_start(filter, 12);
+    wk.gtk_widget_set_margin_end(filter, 12);
+    wk.gtk_widget_set_margin_top(filter, 12);
+    wk.gtk_widget_set_margin_bottom(filter, 8);
+    wk.gtk_box_append(column, filter);
     const machine_list = wk.gtk_list_box_new();
     wk.gtk_widget_add_css_class(machine_list, "navigation-sidebar");
     const msw = wk.gtk_scrolled_window_new();
+    wk.gtk_widget_set_vexpand(msw, 1);
     wk.gtk_scrolled_window_set_policy(msw, wk.policy_never, wk.policy_automatic);
     wk.gtk_scrolled_window_set_child(msw, machine_list);
-    wk.gtk_paned_set_start_child(paned, msw);
+    wk.gtk_box_append(column, msw);
+    const no_machines = mkLabel(rules.no_machines, 0.5);
+    wk.gtk_widget_add_css_class(no_machines, "dim-label");
+    wk.gtk_widget_set_vexpand(no_machines, 1);
+    wk.gtk_widget_set_valign(no_machines, 3);
+    wk.gtk_widget_set_visible(no_machines, 0);
+    wk.gtk_box_append(column, no_machines);
+    wk.gtk_paned_set_start_child(paned, column);
 
     // The detail pane.
     const detail = wk.gtk_box_new(wk.orientation_vertical, 8);
@@ -416,6 +459,8 @@ fn build(app: *Application, parent: *Window) MachineChooser {
         .account_store = account_store,
         .account_msg = account_msg,
         .machine_list = machine_list,
+        .filter = filter,
+        .no_machines = no_machines,
         .detail_title = detail_title,
         .detail_subtitle = detail_subtitle,
         .new_window_btn = new_window_btn,
@@ -439,6 +484,13 @@ fn connectOnce(self: *MachineChooser) void {
     _ = wk.g_signal_connect_data(self.host_btn, "clicked", @ptrCast(&onHostSettings), self, null, 0);
     _ = wk.g_signal_connect_data(self.account_btn, "clicked", @ptrCast(&onAccountButton), self, null, 0);
     for (self.header_btns) |b| _ = wk.g_signal_connect_data(b, "clicked", @ptrCast(&onHeader), self, null, 0);
+    _ = wk.g_signal_connect_data(self.filter, "search-changed", @ptrCast(&onFilterChanged), self, null, 0);
+    // The dialog's own key routing, ahead of the focused widget (capture),
+    // so Up/Down/Right/Return/Escape work while the filter has the caret.
+    const keys = wk.gtk_event_controller_key_new();
+    wk.gtk_event_controller_set_propagation_phase(keys, 1); // GTK_PHASE_CAPTURE
+    _ = wk.g_signal_connect_data(@ptrCast(keys), "key-pressed", @ptrCast(&onKeyPressed), self, null, 0);
+    wk.gtk_widget_add_controller(self.dialog, keys);
     installMeterCss();
 }
 
@@ -812,8 +864,13 @@ fn drawMachines(self: *MachineChooser) void {
     self.rebuilding = true;
     defer self.rebuilding = false;
     wk.gtk_list_box_remove_all(self.machine_list);
+    self.visible = rules.filtered(&self.visible_buf, self.machines.items, self.filterText());
+    const empty = self.visible.len == 0;
+    wk.gtk_widget_set_visible(self.no_machines, @intFromBool(empty));
+    wk.gtk_widget_set_visible(self.machine_list, @intFromBool(!empty));
     var ids: [max_machines + 1][]const u8 = undefined;
-    for (self.machines.items, 0..) |m, i| {
+    for (self.visible, 0..) |mi, i| {
+        const m = self.machines.items[mi];
         ids[i] = m.id;
         const rt = m.rowText();
         const row = wk.gtk_list_box_row_new();
@@ -841,18 +898,79 @@ fn drawMachines(self: *MachineChooser) void {
         wk.gtk_list_box_row_set_child(row, box);
         wk.gtk_list_box_append(self.machine_list, row);
     }
-    const pick = rules.reselect(ids[0..self.machines.items.len], self.selectedId()) orelse return;
+    const pick = rules.reselect(ids[0..self.visible.len], self.selectedId()) orelse {
+        // The filter matched nothing: nothing is selected, so nothing is
+        // offered (win32's "No machines" state has no actions at all).
+        self.clearSelection();
+        return;
+    };
     if (wk.gtk_list_box_get_row_at_index(self.machine_list, @intCast(pick))) |row|
         wk.gtk_list_box_select_row(self.machine_list, row);
     self.rebuilding = false;
-    self.selectIndex(pick);
+    self.selectIndex(self.visible[pick]);
+}
+
+/// No machine is selected (the filter hid every row): an empty detail with
+/// no actions, and the roster forgotten so a re-shown machine fetches anew.
+fn clearSelection(self: *MachineChooser) void {
+    self.has_selection = false;
+    self.has_cursor = false;
+    self.clearRoster();
+    self.roster_state = .loading;
+    self.roster_for_len = 0;
+    setText(self.detail_title, "");
+    setText(self.detail_subtitle, "");
+    wk.gtk_widget_set_visible(self.new_window_btn, 0);
+    wk.gtk_widget_set_visible(self.host_btn, 0);
+    wk.gtk_list_box_remove_all(self.session_list);
+    self.session_rows.clearRetainingCapacity();
+    wk.gtk_widget_set_visible(self.state_label, 0);
+    self.drawHeader(false);
+}
+
+/// The filter field's text (borrowed from GTK until the next edit).
+fn filterText(self: *const MachineChooser) []const u8 {
+    return std.mem.sliceTo(wk.gtk_editable_get_text(self.filter), 0);
+}
+
+fn onFilterChanged(_: *wk.GtkWidget, self: *MachineChooser) callconv(.c) void {
+    self.drawMachines();
+    log.info("machine chooser: filter shows {d} of {d} machine(s)", .{ self.visible.len, self.machines.items.len });
+}
+
+/// Set the filter (the seam): the same redraw typing gives, run now rather
+/// than on GTK's search-changed timer.
+pub fn setFilter(self: *MachineChooser, text: []const u8) void {
+    var zb: [256]u8 = undefined;
+    const z = std.fmt.bufPrintZ(&zb, "{s}", .{text}) catch return;
+    wk.gtk_editable_set_text(self.filter, z.ptr);
+    self.drawMachines();
+}
+
+/// The list row the selected machine is drawn at, if the filter shows it.
+fn selectedRow(self: *const MachineChooser) ?usize {
+    const id = self.selectedId() orelse return null;
+    for (self.visible, 0..) |mi, r| if (std.mem.eql(u8, self.machines.items[mi].id, id)) return r;
+    return null;
+}
+
+/// Select list row `r` (keyboard or seam): the row highlight and the detail.
+fn selectRow(self: *MachineChooser, r: usize) void {
+    if (r >= self.visible.len) return;
+    if (wk.gtk_list_box_get_row_at_index(self.machine_list, @intCast(r))) |row| {
+        self.rebuilding = true;
+        wk.gtk_list_box_select_row(self.machine_list, row);
+        self.rebuilding = false;
+    }
+    self.selectIndex(self.visible[r]);
 }
 
 fn onMachineSelected(_: *wk.GtkWidget, row: ?*wk.GtkWidget, self: *MachineChooser) callconv(.c) void {
     if (self.rebuilding) return;
     const r = row orelse return;
     const i: usize = @intCast(@max(wk.gtk_list_box_row_get_index(r), 0));
-    self.selectIndex(i);
+    if (i >= self.visible.len) return;
+    self.selectIndex(self.visible[i]);
 }
 
 /// Select the machine at `i`: draw its detail, then fetch or refresh its
@@ -868,7 +986,9 @@ pub fn selectIndex(self: *MachineChooser, i: usize) void {
     self.has_selection = true;
     if (!same) {
         // A different machine: drop what is shown (machine A's sessions
-        // under machine B's name is worse than nothing) and fetch.
+        // under machine B's name is worse than nothing) and fetch. The
+        // session cursor belonged to that roster.
+        self.has_cursor = false;
         self.clearRoster();
         self.roster_state = .loading;
         self.roster_inflight = false;
@@ -891,13 +1011,9 @@ pub fn selectIndex(self: *MachineChooser, i: usize) void {
 }
 
 pub fn selectId(self: *MachineChooser, id: []const u8) bool {
-    for (self.machines.items, 0..) |m, i| if (std.mem.eql(u8, m.id, id)) {
-        if (wk.gtk_list_box_get_row_at_index(self.machine_list, @intCast(i))) |row| {
-            self.rebuilding = true;
-            wk.gtk_list_box_select_row(self.machine_list, row);
-            self.rebuilding = false;
-        }
-        self.selectIndex(i);
+    // Only a machine the filter shows can be selected, as by a person.
+    for (self.visible, 0..) |mi, r| if (std.mem.eql(u8, self.machines.items[mi].id, id)) {
+        self.selectRow(r);
         return true;
     };
     return false;
@@ -911,6 +1027,7 @@ fn drawDetail(self: *MachineChooser) void {
     setText(self.detail_subtitle, m.detailSubtitle(&sb, count));
     var hb: [chooser_help.max_len]u8 = undefined;
     setTip(self.new_window_btn, chooser_help.newWindow(&hb, m.detailTitle()));
+    wk.gtk_widget_set_visible(self.new_window_btn, 1);
     // Host Settings... edits a relay machine's defaults (Mac's management
     // menu has none for Local).
     wk.gtk_widget_set_visible(self.host_btn, @intFromBool(m.kind == .relay));
@@ -1554,6 +1671,7 @@ fn drawRoster(self: *MachineChooser) void {
         _ = wk.g_signal_connect_data(end, "clicked", @ptrCast(&onSessionEnd), self, null, 0);
         wk.adw_action_row_add_suffix(row, action);
         wk.adw_action_row_add_suffix(row, end);
+        if (self.cursorOn(e.session.id)) wk.gtk_widget_add_css_class(row, "gz-roster-cursor");
         wk.gtk_list_box_append(self.session_list, row);
         self.session_rows.append(c_alloc, .{
             .row = row,
@@ -1622,6 +1740,7 @@ fn installMeterCss() void {
         \\progressbar.gz-cpu-danger > trough > progress { background-color: @error_color; }
         \\label.gz-cpu-warn { color: @warning_color; }
         \\label.gz-cpu-danger { color: @error_color; }
+        \\row.gz-roster-cursor { background-color: alpha(@accent_bg_color, 0.18); box-shadow: inset 3px 0 @accent_bg_color; }
     );
     wk.gtk_style_context_add_provider_for_display(display, pv, wk.style_provider_priority_application);
     meter_css_installed = true;
@@ -1648,6 +1767,141 @@ pub fn sessionRow(self: *const MachineChooser, sid: []const u8) ?SessionRow {
 
 pub fn click(button: *wk.GtkWidget) void {
     wk.g_signal_emit_by_name(@ptrCast(button), "clicked");
+}
+
+// ---------------------------------------------------------------------
+// The keyboard (T3815)
+// ---------------------------------------------------------------------
+
+const key_left: c_uint = 0xff51;
+const key_up: c_uint = 0xff52;
+const key_right: c_uint = 0xff53;
+const key_down: c_uint = 0xff54;
+const key_return: c_uint = 0xff0d;
+const key_kp_enter: c_uint = 0xff8d;
+const key_escape: c_uint = 0xff1b;
+/// Shift | Control | Alt (Mod1) | Super: a chord, never navigation.
+const chord_mods: c_uint = (1 << 0) | (1 << 2) | (1 << 3) | (1 << 26);
+
+fn keyOf(keyval: c_uint) rules.Key {
+    return switch (keyval) {
+        key_up => .up,
+        key_down => .down,
+        key_left => .left,
+        key_right => .right,
+        key_return, key_kp_enter => .enter,
+        key_escape => .escape,
+        else => .other,
+    };
+}
+
+fn onKeyPressed(_: *wk.GtkEventController, keyval: c_uint, _: c_uint, state: c_uint, self: *MachineChooser) callconv(.c) c_int {
+    const k = keyOf(keyval);
+    // Shift+Left selects in the filter, Ctrl+Return is someone's binding:
+    // only bare keys navigate (Escape closes under any modifier, as win32).
+    if (k != .escape and state & chord_mods != 0) return 0;
+    return @intFromBool(self.handleKey(k));
+}
+
+/// Route one key through `rules.routeKey` and act on it. Returns whether it
+/// was consumed. The seam's `--op=key` lands here too, so the harness drives
+/// the same table a key press does.
+pub fn handleKey(self: *MachineChooser, k: rules.Key) bool {
+    const focus = self.focusWidget();
+    const in_filter = if (focus) |f| f == self.filter or wk.gtk_widget_is_ancestor(f, self.filter) != 0 else false;
+    const in_list = if (focus) |f| f == self.machine_list or wk.gtk_widget_is_ancestor(f, self.machine_list) != 0 else false;
+    const action = rules.routeKey(.{
+        .key = k,
+        .filter_focused = in_filter,
+        .filter_len = self.filterText().len,
+        // Anything else holding focus (a button, a session row's Resume/End,
+        // a header) keeps its own Return and arrows, as on win32.
+        .button_focused = focus != null and !in_filter and !in_list,
+        .in_roster = self.cursorResolved() != null,
+    });
+    switch (action) {
+        .pass => return false,
+        .close => self.close(),
+        .machine_step => |d| {
+            const r = rules.machineStep(self.selectedRow(), d, self.visible.len) orelse return true;
+            self.selectRow(r);
+            log.info("machine chooser: key selects {s}", .{self.machines.items[self.visible[r]].id});
+        },
+        .enter_roster => {
+            const i = rules.enterIndex(self.entries, self.shown, self.cursorId()) orelse return true;
+            self.setCursor(self.entries[self.shown[i]].session.id);
+        },
+        .leave_roster => self.clearCursor(),
+        .roster_step => |d| {
+            const next = chooser_session_sort.steppedCursor(self.cursorResolved(), d, self.shown.len);
+            if (next) |i| self.setCursor(self.entries[self.shown[i]].session.id) else self.clearCursor();
+        },
+        // Both close the chooser on success: touch nothing after them.
+        .resume_cursor => {
+            const sid = self.cursorId() orelse return true;
+            const row = self.sessionRow(sid) orelse return true;
+            click(row.action);
+        },
+        .open_selection => if (self.has_selection) click(self.new_window_btn),
+    }
+    return true;
+}
+
+fn focusWidget(self: *const MachineChooser) ?*wk.GtkWidget {
+    const root = wk.gtk_widget_get_root(self.dialog) orelse return null;
+    const f = wk.gtk_root_get_focus(root) orelse return null;
+    // Focus outside the dialog (the window behind it) reads as none.
+    if (f != self.dialog and wk.gtk_widget_is_ancestor(f, self.dialog) == 0) return null;
+    return f;
+}
+
+fn cursorId(self: *const MachineChooser) ?[]const u8 {
+    if (!self.has_cursor) return null;
+    return self.cursor_buf[0..self.cursor_len];
+}
+
+fn cursorOn(self: *const MachineChooser, sid: []const u8) bool {
+    const id = self.cursorId() orelse return false;
+    return std.mem.eql(u8, id, sid);
+}
+
+/// The displayed index the cursor's session sits at, or null when it is not
+/// in the roster (none, or that session went).
+fn cursorResolved(self: *const MachineChooser) ?usize {
+    return rules.cursorIndex(self.entries, self.shown, self.cursorId());
+}
+
+/// The session id the cursor is on, for the seam (null when it does not
+/// resolve: a cursor whose session left reads as out of the roster).
+pub fn cursorSession(self: *const MachineChooser) ?[]const u8 {
+    const i = self.cursorResolved() orelse return null;
+    return self.entries[self.shown[i]].session.id;
+}
+
+fn setCursor(self: *MachineChooser, sid: []const u8) void {
+    const n = @min(sid.len, self.cursor_buf.len);
+    @memcpy(self.cursor_buf[0..n], sid[0..n]);
+    self.cursor_len = n;
+    self.has_cursor = true;
+    self.paintCursor();
+    log.info("chooser roster: cursor on {s}", .{sid});
+}
+
+fn clearCursor(self: *MachineChooser) void {
+    self.has_cursor = false;
+    self.paintCursor();
+    // Said out loud as win32 does: Left is the harness's "reset to the top".
+    log.info("chooser roster: cursor left the list", .{});
+}
+
+/// Move the highlight to the cursor's row, in place, and bring it into view.
+fn paintCursor(self: *MachineChooser) void {
+    for (self.session_rows.items) |r| {
+        if (self.cursorOn(self.entries[r.entry].session.id)) {
+            wk.gtk_widget_add_css_class(r.row, "gz-roster-cursor");
+            if (wk.gtk_widget_get_parent(self.session_list)) |vp| wk.gtk_viewport_scroll_to(vp, r.row, null);
+        } else wk.gtk_widget_remove_css_class(r.row, "gz-roster-cursor");
+    }
 }
 
 // ---------------------------------------------------------------------
@@ -1812,6 +2066,27 @@ pub fn entry(self: *const MachineChooser, i: usize) rules.Entry {
 
 pub fn labelOf(self: *const MachineChooser, i: usize) []const u8 {
     return self.labels[i];
+}
+
+pub fn filterEntry(self: *const MachineChooser) *wk.GtkWidget {
+    return self.filter;
+}
+
+pub fn machineListBox(self: *const MachineChooser) *wk.GtkWidget {
+    return self.machine_list;
+}
+
+pub fn filterFocused(self: *const MachineChooser) bool {
+    const f = self.focusWidget() orelse return false;
+    return f == self.filter or wk.gtk_widget_is_ancestor(f, self.filter) != 0;
+}
+
+pub fn visibleMachines(self: *const MachineChooser) []const usize {
+    return self.visible;
+}
+
+pub fn noMachinesShown(self: *const MachineChooser) bool {
+    return wk.gtk_widget_get_visible(self.no_machines) != 0;
 }
 
 pub fn newWindowButton(self: *const MachineChooser) *wk.GtkWidget {

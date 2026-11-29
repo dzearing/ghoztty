@@ -379,10 +379,236 @@ pub fn menuIdOf(action: []const u8) ?chooser_menu.Id {
 }
 
 // ---------------------------------------------------------------------
+// Keyboard: the filter, the machine cursor and the roster cursor (T3815)
+// ---------------------------------------------------------------------
+//
+// Mac's `MachineChooserView` and win32's `handleKey`: the dialog is driven
+// from the keyboard with focus parked in the filter field. Up/Down walk the
+// machines; Right steps into the selected machine's sessions, where Up/Down
+// walk the rows (above the first hands back to the machines) and Left steps
+// back out; Return resumes the session under the cursor, else runs the
+// machine's primary action (New Window); Escape closes.
+
+pub const text_search = @import("../win32/text_search.zig");
+
+/// The filter field's placeholder (Mac `TextField("Filter machines…")`,
+/// win32's EM_SETCUEBANNER).
+pub const filter_placeholder = "Filter machines\u{2026}";
+/// The machine column when the filter matches nothing (Mac, win32).
+pub const no_machines = "No machines";
+
+/// Whether machine `m` survives filter `needle`: Mac's
+/// `filteredMachines` - a case-insensitive substring of the name or the
+/// hostname, and Local only while "Local" contains it. An empty needle
+/// keeps everything.
+pub fn machineMatches(m: Machine, needle: []const u8) bool {
+    if (needle.len == 0) return true;
+    return switch (m.kind) {
+        .local => text_search.containsIgnoreCase("Local", needle),
+        .relay => text_search.containsIgnoreCase(m.name, needle) or
+            (if (m.hostname) |h| text_search.containsIgnoreCase(h, needle) else false),
+    };
+}
+
+/// The indices into `machines` the list shows under `needle`, in order.
+pub fn filtered(out: []usize, machines: []const Machine, needle: []const u8) []usize {
+    var n: usize = 0;
+    for (machines, 0..) |m, i| {
+        if (n == out.len) break;
+        if (!machineMatches(m, needle)) continue;
+        out[n] = i;
+        n += 1;
+    }
+    return out[0..n];
+}
+
+/// The key a routing decision is about; anything else is `.other`.
+pub const Key = enum { up, down, left, right, enter, escape, other };
+
+pub const KeyInput = struct {
+    key: Key,
+    /// The filter field holds the keyboard focus.
+    filter_focused: bool = true,
+    /// Bytes typed into the filter.
+    filter_len: usize = 0,
+    /// A button (or any control other than the filter and the lists) holds
+    /// focus: Return belongs to IT, as it does on win32.
+    button_focused: bool = false,
+    /// The roster cursor's anchored session is still displayed.
+    in_roster: bool = false,
+};
+
+pub const KeyAction = union(enum) {
+    /// Not ours: let GTK deliver it (typing into the filter, a caret move,
+    /// Return on a focused button).
+    pass,
+    close,
+    /// Step the machine selection by this many rows (clamped).
+    machine_step: i32,
+    /// Step the roster cursor by this many rows (`chooser_session_sort.steppedCursor`).
+    roster_step: i32,
+    enter_roster,
+    leave_roster,
+    resume_cursor,
+    /// The selected machine's primary action: New Window.
+    open_selection,
+};
+
+/// Whether Left/Right belong to the roster cursor rather than to the filter's
+/// caret: the filter owns them while it has focus AND text to move through
+/// (win32 `horizontalIsNav`).
+pub fn horizontalIsNav(filter_focused: bool, filter_len: usize) bool {
+    return !(filter_focused and filter_len > 0);
+}
+
+/// What a key does in the chooser. Pure.
+pub fn routeKey(in: KeyInput) KeyAction {
+    return switch (in.key) {
+        .escape => .close,
+        .enter => if (in.button_focused)
+            .pass
+        else if (in.in_roster)
+            .resume_cursor
+        else
+            .open_selection,
+        .left, .right => if (in.button_focused or !horizontalIsNav(in.filter_focused, in.filter_len))
+            .pass
+        else if (in.key == .right)
+            .enter_roster
+        else
+            .leave_roster,
+        .up, .down => blk: {
+            if (in.button_focused) break :blk .pass;
+            const d: i32 = if (in.key == .up) -1 else 1;
+            break :blk if (in.in_roster) .{ .roster_step = d } else .{ .machine_step = d };
+        },
+        .other => .pass,
+    };
+}
+
+/// The machine row after stepping `delta` from `current` over `count` shown
+/// rows: clamped at both ends (no wrap), and the first row from no selection.
+/// Null only for an empty list.
+pub fn machineStep(current: ?usize, delta: i32, count: usize) ?usize {
+    if (count == 0) return null;
+    const cur = current orelse return 0;
+    const next = @as(i64, @intCast(@min(cur, count - 1))) + delta;
+    if (next < 0) return 0;
+    if (next >= count) return count - 1;
+    return @intCast(next);
+}
+
+/// Where the roster cursor sits in `shown` (displayed order) when it is
+/// anchored to session `anchor`: its index, or null when that session is no
+/// longer displayed (it exited, was ended, or the machine changed).
+pub fn cursorIndex(
+    entries: []const Entry,
+    shown: []const usize,
+    anchor: ?[]const u8,
+) ?usize {
+    const id = anchor orelse return null;
+    for (shown, 0..) |e, i| if (std.mem.eql(u8, entries[e].session.id, id)) return i;
+    return null;
+}
+
+/// Right: the displayed index the cursor enters at - where it already is when
+/// its anchor still resolves, else the first row. Null for an empty roster.
+pub fn enterIndex(entries: []const Entry, shown: []const usize, anchor: ?[]const u8) ?usize {
+    if (shown.len == 0) return null;
+    return cursorIndex(entries, shown, anchor) orelse 0;
+}
+
+// ---------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------
 
 const testing = std.testing;
+
+test "filter: name or hostname, case-insensitive; Local only under 'Local'" {
+    const ms = [_]Machine{
+        .{ .kind = .local, .id = local_id, .name = "Local" },
+        .{ .kind = .relay, .id = "d1", .name = "Studio Mac", .hostname = "studio.lan" },
+        .{ .kind = .relay, .id = "d2", .name = "Build Box", .hostname = null },
+    };
+    var buf: [8]usize = undefined;
+    try testing.expectEqualSlices(usize, &.{ 0, 1, 2 }, filtered(&buf, &ms, ""));
+    try testing.expectEqualSlices(usize, &.{1}, filtered(&buf, &ms, "STUDIO"));
+    try testing.expectEqualSlices(usize, &.{1}, filtered(&buf, &ms, ".lan"));
+    try testing.expectEqualSlices(usize, &.{2}, filtered(&buf, &ms, "box"));
+    try testing.expectEqualSlices(usize, &.{0}, filtered(&buf, &ms, "loc"));
+    try testing.expectEqualSlices(usize, &.{}, filtered(&buf, &ms, "zzz"));
+    // A device named like Local is matched by its own name, not Local's rule.
+    const named = Machine{ .kind = .relay, .id = "d3", .name = "Office" };
+    try testing.expect(!machineMatches(named, "local"));
+    // A short out buffer caps rather than overflows.
+    var one: [1]usize = undefined;
+    try testing.expectEqualSlices(usize, &.{0}, filtered(&one, &ms, ""));
+}
+
+test "routeKey: win32 handleKey's table" {
+    // Escape always closes.
+    try testing.expectEqual(KeyAction.close, routeKey(.{ .key = .escape }));
+    try testing.expectEqual(KeyAction.close, routeKey(.{ .key = .escape, .button_focused = true }));
+    // Return: a focused button keeps it; the roster cursor resumes; else New Window.
+    try testing.expectEqual(KeyAction.pass, routeKey(.{ .key = .enter, .button_focused = true, .in_roster = true }));
+    try testing.expectEqual(KeyAction.resume_cursor, routeKey(.{ .key = .enter, .in_roster = true }));
+    try testing.expectEqual(KeyAction.open_selection, routeKey(.{ .key = .enter }));
+    // Up/Down: the roster when the cursor is in it, else the machines.
+    try testing.expectEqual(KeyAction{ .machine_step = -1 }, routeKey(.{ .key = .up }));
+    try testing.expectEqual(KeyAction{ .machine_step = 1 }, routeKey(.{ .key = .down, .filter_len = 3 }));
+    try testing.expectEqual(KeyAction{ .roster_step = 1 }, routeKey(.{ .key = .down, .in_roster = true }));
+    try testing.expectEqual(KeyAction.pass, routeKey(.{ .key = .down, .button_focused = true }));
+    // Right/Left: navigation from an empty filter or from a list...
+    try testing.expectEqual(KeyAction.enter_roster, routeKey(.{ .key = .right }));
+    try testing.expectEqual(KeyAction.leave_roster, routeKey(.{ .key = .left, .in_roster = true }));
+    try testing.expectEqual(KeyAction.enter_roster, routeKey(.{ .key = .right, .filter_focused = false, .filter_len = 4 }));
+    // ...but caret keys in a filter with text, and a button's own.
+    try testing.expectEqual(KeyAction.pass, routeKey(.{ .key = .right, .filter_len = 4 }));
+    try testing.expectEqual(KeyAction.pass, routeKey(.{ .key = .left, .filter_len = 1, .in_roster = true }));
+    try testing.expectEqual(KeyAction.pass, routeKey(.{ .key = .right, .button_focused = true }));
+    try testing.expectEqual(KeyAction.pass, routeKey(.{ .key = .other }));
+}
+
+test "machineStep: clamps at both ends, starts at the top, empty is null" {
+    try testing.expectEqual(@as(?usize, null), machineStep(0, 1, 0));
+    try testing.expectEqual(@as(?usize, 0), machineStep(null, 1, 3));
+    try testing.expectEqual(@as(?usize, 0), machineStep(null, -1, 3));
+    try testing.expectEqual(@as(?usize, 1), machineStep(0, 1, 3));
+    try testing.expectEqual(@as(?usize, 2), machineStep(2, 1, 3));
+    try testing.expectEqual(@as(?usize, 0), machineStep(0, -1, 3));
+    // A selection past a list the filter just shortened steps from its end.
+    try testing.expectEqual(@as(?usize, 0), machineStep(5, -1, 2));
+}
+
+test "roster cursor: anchored to the session id, so it follows a re-sort" {
+    const mk = struct {
+        fn e(id: []const u8) Entry {
+            return .{ .session = .{ .id = id, .activity = "idle" } };
+        }
+    };
+    const entries = [_]Entry{ mk.e("a"), mk.e("b"), mk.e("c") };
+    // Displayed as c, a, b (a CPU sort, say).
+    const shown = [_]usize{ 2, 0, 1 };
+    try testing.expectEqual(@as(?usize, 1), cursorIndex(&entries, &shown, "a"));
+    // The list re-sorts underneath it to b, c, a: the cursor follows "a".
+    const resorted = [_]usize{ 1, 2, 0 };
+    try testing.expectEqual(@as(?usize, 2), cursorIndex(&entries, &resorted, "a"));
+    // A session that left the roster resolves to nothing - back to machines.
+    try testing.expectEqual(@as(?usize, null), cursorIndex(&entries, &shown, "gone"));
+    try testing.expectEqual(@as(?usize, null), cursorIndex(&entries, &shown, null));
+    // Right enters at the anchor if it resolves, else the first row.
+    try testing.expectEqual(@as(?usize, 1), enterIndex(&entries, &shown, "a"));
+    try testing.expectEqual(@as(?usize, 0), enterIndex(&entries, &shown, "gone"));
+    try testing.expectEqual(@as(?usize, null), enterIndex(&entries, &.{}, null));
+    // Stepping uses win32's steppedCursor: above the top leaves the list.
+    try testing.expectEqual(@as(?usize, null), chooser_session_sort.steppedCursor(0, -1, 3));
+    try testing.expectEqual(@as(?usize, 2), chooser_session_sort.steppedCursor(2, 1, 3));
+}
+
+test "filter wording is Mac's" {
+    try testing.expectEqualStrings("Filter machines\u{2026}", filter_placeholder);
+    try testing.expectEqualStrings("No machines", no_machines);
+}
 
 test "menu: Local has none; a relay machine gets Host Settings | Rename | Remove" {
     var buf: [chooser_menu.max_items]chooser_menu.Item = undefined;

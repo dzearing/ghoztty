@@ -20,6 +20,12 @@
 //!                                 answer the "Sign Out Anyway" confirmation a
 //!                                 sign-out that could not revoke this machine
 //!                                 raises (T3676), as its button would
+//!   --op=key --value=up|down|left|right|enter|escape
+//!                                 the dialog's key routing (T3815), as a
+//!                                 bare key press reaches it
+//!   --op=filter --value=<text>    type into "Filter machines..." (T3815)
+//!   --op=focus --value=filter|list|new-window
+//!                                 park the keyboard focus there
 //!   --op=close                    close it
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -110,6 +116,20 @@ pub fn seam(app: *Application, request: Request) Allocator.Error![]u8 {
             const b = c.accountButton();
             did = wk.gtk_widget_get_visible(b) != 0 and wk.gtk_widget_get_sensitive(b) != 0;
             if (did.?) MachineChooser.click(b);
+        } else if (std.mem.eql(u8, op, "key")) {
+            // T3815: the dialog's key routing, as a bare key press reaches it.
+            const v = value orelse return server.errorResponse(c_alloc, "--value is required for --op=key", .{});
+            const k = std.meta.stringToEnum(rules.Key, v) orelse
+                return server.errorResponse(c_alloc, "--value '{s}' is not up|down|left|right|enter|escape", .{v});
+            did = c.handleKey(k);
+        } else if (std.mem.eql(u8, op, "filter")) {
+            c.setFilter(value orelse "");
+            did = true;
+        } else if (std.mem.eql(u8, op, "focus")) {
+            // Park the keyboard focus where a person's Tab or click would.
+            const v = value orelse "filter";
+            const w = if (std.mem.eql(u8, v, "filter")) c.filterEntry() else if (std.mem.eql(u8, v, "new-window")) c.newWindowButton() else if (std.mem.eql(u8, v, "list")) c.machineListBox() else return server.errorResponse(c_alloc, "--value '{s}' is not filter|list|new-window", .{v});
+            did = wk.gtk_widget_grab_focus(w) != 0;
         } else if (std.mem.eql(u8, op, "close")) {
             c.close();
             did = true;
@@ -208,6 +228,21 @@ fn write(j: *std.json.Stringify, did: ?bool) !void {
         try j.endArray();
         try j.objectField("selected");
         try j.write(if (c.selectedMachine()) |m| m.id else null);
+        // T3815: the filter, what it leaves in the list, and the cursor.
+        try j.objectField("filter");
+        try j.write(std.mem.sliceTo(wk.gtk_editable_get_text(c.filterEntry()), 0));
+        try j.objectField("filter_focused");
+        try j.write(c.filterFocused());
+        try j.objectField("visible");
+        try j.beginArray();
+        for (c.visibleMachines()) |mi| try j.write(c.machineList()[mi].id);
+        try j.endArray();
+        try j.objectField("no_machines");
+        try j.write(c.noMachinesShown());
+        try j.objectField("new_window");
+        try j.write(wk.gtk_widget_get_visible(c.newWindowButton()) != 0);
+        try j.objectField("cursor");
+        try j.write(c.cursorSession());
         const d = c.detailLabels();
         try j.objectField("detail_title");
         try j.write(text(d[0]));
@@ -275,6 +310,8 @@ fn write(j: *std.json.Stringify, did: ?bool) !void {
             try j.objectField("action");
             try j.write(rules.actionLabel(e.open_locally));
             if (row) |r| {
+                try j.objectField("cursor_drawn");
+                try j.write(wk.gtk_widget_has_css_class(r.row, "gz-roster-cursor") != 0);
                 try j.objectField("action_tooltip");
                 try j.write(tip(r.action));
                 try j.objectField("end_tooltip");

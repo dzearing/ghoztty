@@ -30,6 +30,13 @@
 #       headers sort (busiest first, then reversed) with a chevron and the
 #       sentence a click will do, and the order persists in
 #       $XDG_STATE_HOME/ghoztty/chooser_session_sort-debug across a reopen.
+#   F   T3815 (win32 handleKey, Mac MachineChooserView): keyboard-first - focus
+#       opens in "Filter machines...", which narrows by name/hostname and says
+#       No machines; Up/Down walk machines (clamped), Right enters the roster,
+#       the session cursor follows its row through a CPU re-sort, Up above
+#       the top and Left leave it, Right in a filter with text is the caret's,
+#       Return resumes the cursor's session or opens a New Window (but is a
+#       focused button's own), Escape closes.
 #
 # Run it ONLY through the wrapper (it builds the committed HEAD in the clone):
 #
@@ -492,7 +499,124 @@ hl_check "C5 a reopened chooser keeps the saved order" $? "out=$out"
 out=$(mc --op=sort --value=name)
 [ "$(q "$out" 'd["sort"]')" = name ] && [ "$(q "$out" 'd["sort_ascending"]')" = true ] && grep -qx 'name asc' "$sort_pref"
 hl_check "C6 the Name header goes back to A-Z in its natural direction" $? "out=$out pref=$(cat "$sort_pref" 2>/dev/null)"
-cli +send-keys --target="$busy" C-c > /dev/null 2>&1
 mc --op=close > /dev/null
+
+# --- F: keyboard-first (T3815, win32 handleKey, Mac MachineChooserView) -------------
+# Every key goes through the dialog's own routing (`--op=key`, the handler a
+# bare key press reaches). The busy shell from C is still spinning, so a CPU
+# sort really moves the cursor's row.
+key() { mc --op=key --value="$1"; }
+vis() { q "$1" '",".join(d["visible"])'; }
+idx_of() { q "$1" '[x["id"] for x in d["sessions"]].index("'"$2"'")'; }
+drawn_only() { q "$1" '[x["id"] for x in d["sessions"] if x.get("cursor_drawn")] == ["'"$2"'"]'; }
+mc --op=open > /dev/null
+out=$(mc)
+[ "$(q "$out" 'd["filter_focused"]')" = true ] && [ "$(q "$out" 'd["filter"]')" = "" ] &&
+    [ "$(vis "$out")" = "local,$dev_id" ] && [ "$(q "$out" 'd["no_machines"]')" = false ]
+hl_check "F1 the chooser opens with focus in an empty filter and every machine listed" $? "out=$out"
+
+out=$(mc --op=filter --value=CHOOSER)
+[ "$(vis "$out")" = "$dev_id" ] && [ "$(q "$out" 'd["selected"]')" = "$dev_id" ]
+f1=$?
+out=$(mc --op=filter --value=zzz)
+[ "$(vis "$out")" = "" ] && [ "$(q "$out" 'd["no_machines"]')" = true ] &&
+    [ "$(q "$out" 'd["new_window"]')" = false ] && [ -z "$(q "$out" 'd["selected"]')" ]
+f2=$?
+out=$(mc --op=filter --value=loc)
+[ "$(vis "$out")" = local ] && [ "$(q "$out" 'd["selected"]')" = local ] && [ "$(q "$out" 'd["new_window"]')" = true ]
+f3=$?
+[ $f1 = 0 ] && [ $f2 = 0 ] && [ $f3 = 0 ]
+hl_check "F2 the filter narrows by name case-insensitively, says No machines with no actions, and Local matches 'loc'" $? "f=$f1$f2$f3 out=$out"
+
+# Right with text in the filter is a caret key, not navigation.
+out=$(key right)
+[ "$(q "$out" 'd["did"]')" = false ] && [ -z "$(q "$out" 'd["cursor"]')" ]
+hl_check "F3 Right in a filter holding text moves the caret, not the cursor" $? "out=$out"
+mc --op=filter --value= > /dev/null
+
+key up > /dev/null
+s0=$(q "$(mc)" 'd["selected"]')
+s1=$(q "$(key down)" 'd["selected"]')
+s2=$(q "$(key down)" 'd["selected"]')
+s3=$(q "$(key up)" 'd["selected"]')
+[ "$s0" = local ] && [ "$s1" = "$dev_id" ] && [ "$s2" = "$dev_id" ] && [ "$s3" = local ]
+hl_check "F4 Up/Down walk the machines and clamp at the ends" $? "local->$s1->$s2->$s3 (from $s0)"
+
+hl_wait_for 15 roster_loaded
+out=$(key right)
+first=$(q "$out" 'd["sessions"][0]["id"]')
+[ "$(q "$out" 'd["did"]')" = true ] && [ -n "$first" ] && [ "$(q "$out" 'd["cursor"]')" = "$first" ] &&
+    [ "$(drawn_only "$out" "$first")" = true ] && [ "$(q "$out" 'd["selected"]')" = local ]
+hl_check "F5 Right steps into the roster at its first row, highlighted, the machine kept" $? "out=$out"
+
+# Walk to the busy row, then re-sort under it: the cursor follows the session.
+n=$(q "$out" 'len(d["sessions"])')
+[ "$first" = "$hot" ] || out=$(key down)
+on_hot=$(q "$out" 'd["cursor"]')
+last=$(q "$(key down)" 'd["cursor"]')
+[ "$(q "$(key down)" 'd["cursor"]')" = "$last" ]
+clamp=$?
+# Back onto the busy row from wherever the clamp left it.
+for _ in $(seq 1 "$n"); do [ "$(q "$(mc)" 'd["cursor"]')" = "$hot" ] && break; key up > /dev/null; done
+d1=$(mc --op=sort --value=cpu)
+d2=$(mc --op=sort --value=cpu)
+[ "$on_hot" = "$hot" ] && [ $clamp = 0 ] &&
+    [ "$(q "$d1" 'd["cursor"]')" = "$hot" ] && [ "$(idx_of "$d1" "$hot")" = 0 ] && [ "$(drawn_only "$d1" "$hot")" = true ] &&
+    [ "$(q "$d2" 'd["cursor"]')" = "$hot" ] && [ "$(idx_of "$d2" "$hot")" = "$((n - 1))" ] && [ "$(drawn_only "$d2" "$hot")" = true ]
+hl_check "F6 Down clamps at the last row, and the cursor follows its session through a re-sort" $? "hot=$hot on=$on_hot clamp=$clamp d1=$d1 d2=$d2"
+mc --op=sort --value=name > /dev/null
+
+# Up from the first row hands navigation back to the machines; Left steps out.
+for _ in $(seq 1 "$n"); do key up > /dev/null; done
+out=$(mc)
+[ -z "$(q "$out" 'd["cursor"]')" ] && [ "$(q "$out" 'd["selected"]')" = local ] &&
+    [ "$(q "$out" '[x for x in d["sessions"] if x.get("cursor_drawn")] == []')" = true ]
+u=$?
+key right > /dev/null
+out=$(key left)
+[ $u = 0 ] && [ "$(q "$out" 'd["did"]')" = true ] && [ -z "$(q "$out" 'd["cursor"]')" ] &&
+    [ "$(q "$(key down)" 'd["selected"]')" = "$dev_id" ]
+hl_check "F7 Up above the first row and Left both leave the roster; Up/Down move machines again" $? "up=$u out=$out"
+key up > /dev/null
+
+# Return on a focused button is the button's, not the chooser's.
+mc --op=focus --value=new-window > /dev/null
+out=$(key enter)
+[ "$(q "$out" 'd["did"]')" = false ] && [ "$(q "$out" 'd["open"]')" = true ]
+hl_check "F8 Return on a focused button is left to the button" $? "out=$out"
+mc --op=focus --value=filter > /dev/null
+
+# Return with the cursor on a row resumes THAT row (a Show here: our pane holds it).
+hl_wait_for 15 roster_loaded
+key right > /dev/null
+sid=$(q "$(mc)" 'd["cursor"]')
+key enter > /dev/null
+closed() { [ "$(q "$(mc)" 'd["open"]')" = false ]; }
+hl_wait_for 5 closed
+out=$(mc)
+[ -n "$sid" ] && [ "$(q "$out" 'd["open"]')" = false ] && q "$out" 'd["last"]' | grep -Eq "^(show|resume) $sid$"
+hl_check "F9 Return resumes the session under the cursor and closes the chooser" $? "sid=$sid out=$out"
+
+# Return with no cursor is the machine's primary action: New Window.
+nwin() { cli +list --json 2>/dev/null | python3 -c 'import json,sys; print(len(json.load(sys.stdin)["data"]["windows"]))' 2>/dev/null; }
+w0=$(nwin)
+mc --op=open > /dev/null
+mc --op=select --value=local > /dev/null
+key enter > /dev/null
+more() { [ "$(nwin)" -gt "$w0" ]; }
+hl_wait_for 10 more
+m=$?
+hl_wait_for 5 closed
+out=$(mc)
+[ $m = 0 ] && [ "$(q "$out" 'd["open"]')" = false ] && [ "$(q "$out" 'd["last"]')" = "new-window local" ]
+hl_check "F10 Return with no session cursor opens a New Window on the selected machine" $? "w0=$w0 w=$(nwin) out=$out"
+
+mc --op=open > /dev/null
+out=$(key escape)
+hl_wait_for 5 closed
+[ "$(q "$out" 'd["did"]')" = true ] && closed
+hl_check "F11 Escape closes the chooser" $? "out=$out"
+
+cli +send-keys --target="$busy" C-c > /dev/null 2>&1
 
 hl_finish "$L"

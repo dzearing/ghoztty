@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-11-29T01:47:02-08:00",
-    "commit":  "dfcd8317ee",
+    "generated":  "2026-11-29T02:10:09-08:00",
+    "commit":  "43bf292212",
     "uncommitted":  [
 
                     ],
@@ -69,7 +69,7 @@
                   "src/apprt/gtk/HostSettingsDialog.zig":  "fec84a8ec3e3eae47b102dfee2292ab9c940e7c083384a917e9ae78f350edcdd",
                   "src/apprt/gtk/ipc/DBus.zig":  "c71d0348d0b3159a418020d5cbbd7dcdfd8a876949f56257cb8f25697906fd00",
                   "src/apprt/gtk/ipc/new_window.zig":  "2146e1ee1e3a4fd3de21447b81fec4344e3f76e366dc37ed2dd0ac657af9dbd2",
-                  "src/apprt/gtk/ipc_machine_chooser.zig":  "35112e70d21d13247a36c57f2594fbc2d844dc5dcc338b5ddd1a0136d8ce4247",
+                  "src/apprt/gtk/ipc_machine_chooser.zig":  "dce1a491a68d21207881b1b64e5edfc4fe4e3bdbe96cd74a2faaf553d1be4228",
                   "src/apprt/gtk/ipc_remote_pill.zig":  "78c47e5db9b88530fbe616cf460c1b58c0d077f736a08c1808957ee06c611cd5",
                   "src/apprt/gtk/ipc_remote_window.zig":  "cb5a0b05fa831909ca27a64ccde82a49dd65e94efc85d792e9117053a05b3f8c",
                   "src/apprt/gtk/ipc_stash.zig":  "3bf54e95b5035712dcf2a23ef51a7c848a655e3d1c6a7988025f526c51aa5bff",
@@ -79,8 +79,8 @@
                   "src/apprt/gtk/launch_handoff.zig":  "52e116534e9c5e902b64e2261911370eda25773afb68b645149cf935949c83d6",
                   "src/apprt/gtk/launch_handoff_rules.zig":  "8f812eef16ca5380fc05afcc877109528a41bda7e97f5fec1d14cf41f4986373",
                   "src/apprt/gtk/LocalAgent.zig":  "5abdc16bb156848ddfd8659b571e94197edf54e7a7c8c464ce8b8464680d5717",
-                  "src/apprt/gtk/machine_chooser_rules.zig":  "0de602afd3606b0bd89e6c51d88dd20449b9ab9ec1fbb07a6dbb7007ac0917b5",
-                  "src/apprt/gtk/MachineChooser.zig":  "e08266128711d7b7c5d0ed68c0540637ca2d3fb2660d58da2f8ec58a4f56b25e",
+                  "src/apprt/gtk/machine_chooser_rules.zig":  "683a48863d4d0eb0abb18797960ffd856743106ddb9213c44982b94c38567a7b",
+                  "src/apprt/gtk/MachineChooser.zig":  "53a75d4128dccfc2eef958d501a19924d165c23ec09e3c63f3c5c7bd49129628",
                   "src/apprt/gtk/MachinePool.zig":  "14fbca91b3e4be06a89ede225d373d214ef73a7606a43fa1a4de21ace8aa59fb",
                   "src/apprt/gtk/media.zig":  "da263904ef36a20ef70335f15086943241c45ab687a685775f50336d67eb080d",
                   "src/apprt/gtk/move_undo_rules.zig":  "62ddbf94e1df0034652d85bc0471f6120691325686ef39fa4031eff27ac7317a",
