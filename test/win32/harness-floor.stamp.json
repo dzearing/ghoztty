@@ -1,8 +1,8 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-29T01:08:01-08:00",
-    "commit":  "f043ac191f",
+    "generated":  "2026-11-29T01:23:22-08:00",
+    "commit":  "dfcd8317ee",
     "uncommitted":  [
 
                     ],

@@ -971,6 +971,11 @@ test {
     // word for word (T1633), same no-OS-imports deal.
     _ = @import("win32/chooser_help.zig");
 
+    // Pure machine-chooser management menu model (T176) and the words of its
+    // Rename / Remove flows, shared by the win32 and GTK choosers (T3814).
+    _ = @import("win32/chooser_menu.zig");
+    _ = @import("win32/chooser_manage_text.zig");
+
     // Pure relay-account row words (T141), shared by the win32 and GTK
     // machine choosers since T3575, same no-OS-imports deal.
     _ = @import("win32/relay_account_text.zig");

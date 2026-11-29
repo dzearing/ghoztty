@@ -318,10 +318,114 @@ fn nonEmpty(v: ?[]const u8) ?[]const u8 {
 }
 
 // ---------------------------------------------------------------------
+// The management menu (T3814): win32's model (`chooser_menu`, Mac's
+// `managementActions`) and win32's words for the flows behind it
+// (`chooser_manage_text`). The GTK dialog shows it from a `...` button in
+// the detail header and from a right-click on a machine row, both built
+// from `menu`, so the two cannot disagree.
+// ---------------------------------------------------------------------
+
+pub const chooser_menu = @import("../win32/chooser_menu.zig");
+pub const manage_text = @import("../win32/chooser_manage_text.zig");
+
+/// The menu state for `m`. Host Settings is wired on GTK
+/// (`HostSettingsDialog`), so it is on; the chooser lists no direct-TCP
+/// machines, so a non-local row is a relay row.
+pub fn menuState(m: Machine) chooser_menu.State {
+    return .{
+        .kind = switch (m.kind) {
+            .local => .local,
+            .relay => .relay,
+        },
+        .host_settings = true,
+    };
+}
+
+/// `m`'s menu (empty for Local, which has no management actions).
+pub fn menu(m: Machine, out: *[chooser_menu.max_items]chooser_menu.Item) []chooser_menu.Item {
+    return chooser_menu.build(menuState(m), out);
+}
+
+/// An item's label as GTK shows it: win32's title with the real ellipsis,
+/// the character the detail pane's Host Settings button already uses.
+pub fn menuLabel(id: chooser_menu.Id) [:0]const u8 {
+    return switch (id) {
+        .host_settings => "Host Settings\u{2026}",
+        .rename => "Rename\u{2026}",
+        .remove => "Remove from Account\u{2026}",
+    };
+}
+
+/// The action an item fires, in the chooser's `chooser.` action group.
+pub fn menuAction(id: chooser_menu.Id) [:0]const u8 {
+    return switch (id) {
+        .host_settings => "chooser.host-settings",
+        .rename => "chooser.rename",
+        .remove => "chooser.remove",
+    };
+}
+
+/// The item a `chooser.<name>` action names (with or without the group
+/// prefix), or null for anything else - the one dispatch both the button's
+/// menu and the row's right-click land in.
+pub fn menuIdOf(action: []const u8) ?chooser_menu.Id {
+    const prefix = "chooser.";
+    inline for (std.meta.fields(chooser_menu.Id)) |f| {
+        const id: chooser_menu.Id = @enumFromInt(f.value);
+        const full = menuAction(id);
+        if (std.mem.eql(u8, action, full) or std.mem.eql(u8, action, full[prefix.len..])) return id;
+    }
+    return null;
+}
+
+// ---------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------
 
 const testing = std.testing;
+
+test "menu: Local has none; a relay machine gets Host Settings | Rename | Remove" {
+    var buf: [chooser_menu.max_items]chooser_menu.Item = undefined;
+    const local: Machine = .{ .kind = .local, .id = local_id, .name = "Local" };
+    try testing.expectEqual(@as(usize, 0), menu(local, &buf).len);
+    try testing.expect(!chooser_menu.hasMenu(menuState(local)));
+
+    const relay: Machine = .{ .kind = .relay, .id = "d1", .name = "Box" };
+    const items = menu(relay, &buf);
+    const want = [_]?chooser_menu.Id{ .host_settings, null, .rename, null, .remove };
+    try testing.expectEqual(want.len, items.len);
+    for (items, want) |item, w| switch (item) {
+        .separator => try testing.expect(w == null),
+        .cmd => |c| try testing.expectEqual(w.?, c.id),
+    };
+}
+
+test "menuLabel is win32's title with a real ellipsis, so the seats cannot drift" {
+    const ellipsis = "\u{2026}";
+    var buf: [chooser_menu.max_items]chooser_menu.Item = undefined;
+    for (chooser_menu.build(.{ .kind = .relay, .host_settings = true }, &buf)) |item| switch (item) {
+        .separator => {},
+        .cmd => |c| {
+            var utf8: [64]u8 = undefined;
+            const n = try std.unicode.utf16LeToUtf8(&utf8, c.title);
+            const win = utf8[0..n];
+            try testing.expect(std.mem.endsWith(u8, win, "..."));
+            const label: []const u8 = menuLabel(c.id);
+            try testing.expect(std.mem.endsWith(u8, label, ellipsis));
+            try testing.expectEqualStrings(win[0 .. win.len - 3], label[0 .. label.len - ellipsis.len]);
+        },
+    };
+}
+
+test "menuAction and menuIdOf round-trip, with or without the group prefix" {
+    inline for (std.meta.fields(chooser_menu.Id)) |f| {
+        const id: chooser_menu.Id = @enumFromInt(f.value);
+        try testing.expectEqual(id, menuIdOf(menuAction(id)).?);
+        try testing.expectEqual(id, menuIdOf(menuAction(id)["chooser.".len..]).?);
+    }
+    try testing.expect(menuIdOf("chooser.close") == null);
+    try testing.expect(menuIdOf("") == null);
+}
 
 test "Local reads Local in the list and This Computer in the detail" {
     const m: Machine = .{ .kind = .local, .id = local_id, .name = "Local" };
