@@ -1,8 +1,8 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-11-29T12:45:27-08:00",
-    "commit":  "a632040796",
+    "generated":  "2026-11-29T13:12:56-08:00",
+    "commit":  "234987ae44",
     "uncommitted":  [
                         "scripts/parity-tasks.ps1"
                     ],
@@ -114,7 +114,7 @@
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "41aa3b0910bfa6e2a0b482dd0d4823bb52098fda9c2559a38392e6ed43a0956b",
+                  "scripts/parity-tasks.ps1":  "2453e5edf97375cd6075ecf4a5fbfbcb44381e99ccae160954ceb0531178afb5",
                   "scripts/perf-baseline.ps1":  "7b2d6b59c7a20654fb4f1a8ea40dae951a2be4c03734bd33768b4d049a88b91f",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",

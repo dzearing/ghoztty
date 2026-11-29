@@ -296,6 +296,9 @@ $Registry = @(
     # it red; the pre-gate backlog is the informational SCAFFOLD BACKLOG line.
     [pscustomobject]@{ Label = 'SCAFFOLD SUMMARY'; Kind = 'gate'; Demo = $Seat; Marker = 'SCAFFOLD SUMMARY' }
     [pscustomobject]@{ Label = 'SCAFFOLD BACKLOG'; Kind = 'status' }
+    # 2026-11-29. A blocked task waiting on the user, who does not resolve
+    # parks. Section AA of the seat harness drives it red (AA6) and green (AA5).
+    [pscustomobject]@{ Label = 'USER PARK'; Kind = 'gate'; Demo = $Seat; Marker = 'USER PARK' }
     # T1231. A control character inside a tracked text file: invisible to a
     # reader, and a path that cannot exist to a script. validate emits the
     # headline itself rather than only relaying the scanner's, so this row is a

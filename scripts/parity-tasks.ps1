@@ -527,6 +527,26 @@ function Add-ProgressNote {
 }
 
 # Who is making this edit, when the caller did not say (T861). A bare
+# NO PARKING ON THE USER (user, 2026-11-29: "there are far too many blocked
+# items on the status page and i will never resolve them"). 84 tasks sat in
+# `blocked(...)`, 60-odd of them waiting for the user to start an input-desktop
+# film, sign in somewhere, run an elevated trace, reproduce a bug or install a
+# release. None of them was ever going to move. A task whose remaining step
+# needs a person is closed instead: `done` when what shipped is verified by
+# what the loop CAN run, `skipped` with the unrun step named when it is not.
+# A blocked task may wait only on an event, a date, or other tasks closing.
+# Returns the matched phrase, or '' when the park is allowed.
+function Get-UserParkReason {
+    param([string]$Status, [string]$RawText = '')
+    if ($Status -notmatch '^blocked') { return '' }
+    if ($RawText -match '(?m)^blocked-on:\s*"?user\b') { return 'blocked-on: user' }
+    $m = [regex]::Match($Status, "(?i)\b(needs?|waiting on|awaiting|wants)\b[^)]{0,80}?\b(the user|user's|user's|user to|a person|sign-?in|an? elevated|administrator|second machine)\b")
+    if ($m.Success) { return $m.Value }
+    $m = [regex]::Match($Status, '(?i)\b(waiting on|awaiting)\s+(the\s+)?user\b')
+    if ($m.Success) { return $m.Value }
+    return ''
+}
+
 # `set-status Tnnn -Status todo` from a shell used to journal an unattributed
 # "status: a -> b": the dashboard names itself, the loop names its turn, and the
 # CLI was the one path that left a whodunit. On 2026-08-15 exactly that shape
@@ -2036,6 +2056,18 @@ switch ($Command) {
             }
         }
 
+        # No parking on the user (2026-11-29; Get-UserParkReason). Refused
+        # before anything is written, so the card keeps its old status.
+        $userPark = Get-UserParkReason -Status $Status -RawText $text
+        if ($userPark) {
+            Write-Host ("{0}: refused - a blocked task may not wait on the user ('{1}')." -f $tid, $userPark)
+            Write-Host '  The user will not resolve parks (2026-11-29). Close it instead:'
+            Write-Host ('    set-status {0} -Status done     when what shipped is verified by what the loop can run' -f $tid)
+            Write-Host ('    set-status {0} -Status "skipped(needs-user, not run: <the step>)"  when it is not' -f $tid)
+            Write-Host '  A blocked task may wait only on an event, a date (requeue-after) or other tasks (requeue-when-closed).'
+            exit 2
+        }
+
         $json = ConvertTo-Json $Status -Compress
         $new = [regex]::Replace($text, '(?m)^status:\s*.*$', "status: $json", 1)
         if ($Commit) {
@@ -3000,6 +3032,14 @@ switch ($Command) {
             }
             if ($t.Status -notmatch '^(todo|in-progress|done|blocked|skipped)') {
                 Write-Host ("ODD STATUS: {0} = '{1}'" -f $t.Id, $t.Status); $problems++
+            }
+            # No parking on the user (2026-11-29): the set-status gate covers
+            # the CLI; this covers a hand edit and the dashboard.
+            if ($t.Status -match '^blocked') {
+                $userPark = Get-UserParkReason -Status $t.Status -RawText ([System.IO.File]::ReadAllText($t.Path))
+                if ($userPark) {
+                    Write-Host ("USER PARK: {0} is blocked on the user ('{1}') - close it done or skipped(needs-user, not run: ...); the user does not resolve parks" -f $t.Id, $userPark); $problems++
+                }
             }
             # A typo'd seat would hide the task from every seat's `next`, which
             # is exactly the silent stall this field exists to end.

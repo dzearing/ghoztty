@@ -1,8 +1,8 @@
 {
     "guard":  "parity-tasks",
     "script":  "test/win32/parity-tasks-seat.ps1",
-    "generated":  "2026-11-28T13:43:03-08:00",
-    "commit":  "f64f479a8d",
+    "generated":  "2026-11-29T13:05:26-08:00",
+    "commit":  "92f2d924d7",
     "uncommitted":  [
                         "scripts/parity-tasks.ps1",
                         "test/win32/parity-tasks-seat.ps1"
@@ -10,13 +10,13 @@
     "files":  {
                   "scripts/lib/CardRot.ps1":  "c0ee5e1d432d4ad22f7a5020db60edae29b5cc3f4271f1ce9c8627490b6f3a74",
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
-                  "scripts/parity-tasks.ps1":  "5f5ec9cdcfba93cfbc8dddbda732e4533e1dfc1e44d425085c09c276a807a86a",
-                  "test/win32/parity-tasks-seat.ps1":  "7824d84d88deb1214ddd20e0dca3902183a48011c6a5327b7e528a422c96c93d"
+                  "scripts/parity-tasks.ps1":  "2453e5edf97375cd6075ecf4a5fbfbcb44381e99ccae160954ceb0531178afb5",
+                  "test/win32/parity-tasks-seat.ps1":  "bfd2109ce372fb403714a998935750c6bc8d7e68d9feb381fbc4af113dc3436a"
               },
     "code":  {
                  "scripts/lib/CardRot.ps1":  "code1:ad0e609eb162a2144be17ed7f7a29a0e14a3621af864cda33e4dd8b586c5bb5a",
                  "scripts/lib/TaskVerify.ps1":  "code1:08435acdddd505dd40e04ee3b55ea179024b36d93c7352e1e17525d62315649a",
-                 "scripts/parity-tasks.ps1":  "code1:963d4c5655062fe4a443bd29e22d3a4abe25a0e1e27410e4ca8b8f9f0613c9cd",
-                 "test/win32/parity-tasks-seat.ps1":  "code1:8b96972dbdd7d6fff5c815cc1eca6fe7cb63a8360c31c35b13d64b4bb01563f9"
+                 "scripts/parity-tasks.ps1":  "code1:344a7db64662855e13d85cda40d27ec4e5473d47bc60f4f0d47d35669d61f3bd",
+                 "test/win32/parity-tasks-seat.ps1":  "code1:e35f84ccd8a81efc33111c50c9c2f1e77f79f4f6a92a8d1c5c04aeb5cbbe705b"
              }
 }

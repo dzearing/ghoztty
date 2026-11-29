@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-29T12:42:07-08:00",
-    "commit":  "a632040796",
+    "generated":  "2026-11-29T13:28:08-08:00",
+    "commit":  "7f4f164e2a",
     "uncommitted":  [
-                        "test/win32/drag-stall.ps1",
+                        "test/win32/gate-negatives.ps1",
                         "test/win32/parity-tasks-seat.ps1"
                     ],
     "files":  {
@@ -201,7 +201,7 @@
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854",
                   "test/win32/fullscreen-guard.ps1":  "9ee58513d37b94ce12024ae726dd6d65dac625528cfecfd60d0682c18ece9436",
-                  "test/win32/gate-negatives.ps1":  "7e0bf5cbb9f688711f8343e69f37bc510056139013a1f1c18bb2625b12eb4d7a",
+                  "test/win32/gate-negatives.ps1":  "d694a535f4cd23c16f3331dd28c036cff70883cbfc5cc9829b4219368acb2c7e",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "3a87a2acf4ebca9c19323687ecd65919747f3691aa09eb9eb245f19246d30711",
@@ -465,7 +465,7 @@
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",
-                  "test/win32/parity-tasks-seat.ps1":  "8edf9bed3565644f277e8137b29ae8f2231c93640a184f726192033878262507",
+                  "test/win32/parity-tasks-seat.ps1":  "bfd2109ce372fb403714a998935750c6bc8d7e68d9feb381fbc4af113dc3436a",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2",
                   "test/win32/perf-baseline-reader.ps1":  "f6d72e03796357b64086a1d5dfff154c2285d9bc93f13866f121429eb73f0276",

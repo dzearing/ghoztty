@@ -1265,8 +1265,23 @@ reads absent (and lit, when the park names the display) — that wording means
 `test\win32\lib\TestDesktop.ps1`) or says it needs the input desktop: those are
 *the user starts it*, whatever else the wording says, because the rule at the
 top of this file forbids the loop to run one and five quiet minutes is not
-absence. `next` names them as `parked for the user to start`. Park such a task
-`blocked(needs the user to start …)` with `blocked-on: user`.
+absence. `next` names them as `parked for the user to start`.
+
+**Never park a task on the user** (user, 2026-11-29: "there are far too many
+blocked items on the status page and i will never resolve them"). That day 84
+tasks were blocked and 57 of them were waiting for the user to start an
+input-desktop film, run an elevated trace, sign in somewhere, reproduce a bug,
+install a release or answer a question. None of them was ever going to move.
+When the only step left on a task needs a person, **close it this turn**:
+`done` when what shipped is verified by what the loop can run (the
+off-desktop harness, the floor, a unit lane), or
+`skipped(needs-user, not run: <the step>)` when it is not. If the defect is
+real, the user will report it again. A decision is the same: file the
+`D###`, take the recommended option and finish the task on it (step 5b). Do
+not park the task waiting for the answer. `set-status` refuses a park that
+names the user (exit 2), and `validate` fails one written by hand
+(`USER PARK`). A blocked task may wait only on an event, a date or other
+tasks closing.
 
 A park that waits on a **date or on other tasks closing** comes back on its own
 too (T3073): give it `requeue-after: "YYYY-MM-DD"` and/or

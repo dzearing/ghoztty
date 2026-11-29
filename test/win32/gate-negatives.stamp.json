@@ -1,23 +1,24 @@
 {
     "guard":  "gate-negatives",
     "script":  "test/win32/gate-negatives.ps1",
-    "generated":  "2026-11-29T12:17:12-08:00",
-    "commit":  "a632040796",
+    "generated":  "2026-11-29T13:08:32-08:00",
+    "commit":  "92f2d924d7",
     "uncommitted":  [
-
+                        "scripts/parity-tasks.ps1",
+                        "test/win32/gate-negatives.ps1"
                     ],
     "files":  {
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
                   "scripts/go-loop-exec.ps1":  "c5aec26a63700e415ba9bc7ce50ef47e017ced6b256b7a3f4f42910aec979b76",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
-                  "scripts/parity-tasks.ps1":  "5f5ec9cdcfba93cfbc8dddbda732e4533e1dfc1e44d425085c09c276a807a86a",
-                  "test/win32/gate-negatives.ps1":  "7e0bf5cbb9f688711f8343e69f37bc510056139013a1f1c18bb2625b12eb4d7a"
+                  "scripts/parity-tasks.ps1":  "2453e5edf97375cd6075ecf4a5fbfbcb44381e99ccae160954ceb0531178afb5",
+                  "test/win32/gate-negatives.ps1":  "d694a535f4cd23c16f3331dd28c036cff70883cbfc5cc9829b4219368acb2c7e"
               },
     "code":  {
                  "scripts/ci-status.ps1":  "code1:d631ebeec06660b4b6c364a6e17c0a9eb90cf84c0774f932325b9f57d6bd4aa9",
                  "scripts/go-loop-exec.ps1":  "code1:288aa5ff6e31e7943724e9c621e3cf12884d9aa211f6a608f88f803c20374084",
                  "scripts/lib/DigestState.ps1":  "code1:d956d293f941b58701840da44538dff6fbdb86bf7bc24b1debc7c656a67362ad",
-                 "scripts/parity-tasks.ps1":  "code1:963d4c5655062fe4a443bd29e22d3a4abe25a0e1e27410e4ca8b8f9f0613c9cd",
-                 "test/win32/gate-negatives.ps1":  "code1:9a33f9920457ea8a8338efee097b40c1e68d091d2a9e96ea1863414ff454e604"
+                 "scripts/parity-tasks.ps1":  "code1:344a7db64662855e13d85cda40d27ec4e5473d47bc60f4f0d47d35669d61f3bd",
+                 "test/win32/gate-negatives.ps1":  "code1:f4feebc70be4dfb2bb7778003a27903c22b15813b8212ea82a95be90e4a2d608"
              }
 }

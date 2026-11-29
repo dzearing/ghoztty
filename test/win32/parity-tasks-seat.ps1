@@ -1756,6 +1756,39 @@ $zNewText = if ($zNew) { [System.IO.File]::ReadAllText($zNew.FullName) } else { 
 Assert 'Z6 what new writes is exactly the scaffold validate looks for (no drift)' ($zNewText.Contains($zSum) -and $zNewText.Contains($zCrit))
 if (Test-Path $zdir) { Remove-Item -Recurse -Force $zdir }
 
+# --- AA. no parking on the user (2026-11-29) ----------------------------------
+# The user: "there are far too many blocked items on the status page and i
+# will never resolve them". A task may park on an event, a date or other
+# tasks; never on a person. set-status refuses the park without touching the
+# file, validate catches one written by hand, and the allowed parks stay
+# allowed (negative controls AA0/AA4).
+""
+"AA. a blocked task may not wait on the user"
+Reset-Fixture
+New-FixtureTask -Id 'T1'
+$r = Task-Run @('set-status', 'T1', '-Status', 'blocked(armed watch: reopen on the next crash)', '-SourceNote', 'fixture')
+Assert 'AA0 an event park is still allowed (negative control)' ($r.Code -eq 0 -and (Get-FixtureText 'T1') -match '(?m)^status: "blocked\(armed watch')
+New-FixtureTask -Id 'T2'
+$r = Task-Run @('set-status', 'T2', '-Status', 'blocked(needs the user to start frame-lab.ps1 -Live)')
+Assert 'AA1 set-status REFUSES a park that waits on the user, exit 2' ($r.Code -eq 2 -and $r.Out -match 'may not wait on the user')
+Assert 'AA1b ...and leaves the card exactly as it was' ((Get-FixtureText 'T2') -match '(?m)^status: "todo"$')
+foreach ($s in @('blocked(waiting on user: D107)', 'blocked(needs one sign-in by the user)', 'blocked(needs an elevated ETW capture)', 'blocked(needs a second machine to originate RDP)')) {
+    $r = Task-Run @('set-status', 'T2', '-Status', $s)
+    Assert ("AA2 refused: $s") ($r.Code -eq 2)
+}
+New-FixtureTask -Id 'T3' -ExtraLines @('blocked-on: "user"')
+$r = Task-Run @('set-status', 'T3', '-Status', 'blocked(something vague)')
+Assert 'AA3 a card already marked blocked-on: user is refused whatever the wording' ($r.Code -eq 2)
+$r = Task-Run @('set-status', 'T2', '-Status', 'skipped(needs-user, not run: the live film)', '-SourceNote', 'fixture')
+Assert 'AA4 closing it skipped(needs-user, ...) is the way out and is allowed' ($r.Code -eq 0 -and (Get-FixtureText 'T2') -match 'skipped\(needs-user')
+$r = Task-Run @('validate')
+Assert 'AA5 validate passes with only an event park on file (negative control)' ($r.Code -eq 0 -and $r.Out -notmatch 'USER PARK')
+if ($r.Code -ne 0) { "      (AA5 saw: " + ($r.Out -replace "`r?`n", ' / ') + ')' }
+New-FixtureTask -Id 'T4' -Status 'blocked(needs the user to start it: an input-desktop film)'
+$r = Task-Run @('validate')
+Assert 'AA6 validate FAILS a hand-written user park, by id' ($r.Code -eq 1 -and $r.Out -match 'USER PARK: T4 ')
+Assert 'AA6b ...and does not name the event park' ($r.Out -notmatch 'USER PARK: T1 ')
+
 # --- teardown ---------------------------------------------------------------
 if (Test-Path $fixture) { Remove-Item -Recurse -Force $fixture }
 
