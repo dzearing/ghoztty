@@ -22,7 +22,14 @@
 #      fills, so the oracle is alive on the path that always had the fill and
 #      section A's answer is not a quirk of this script.
 #
-# -NegativeControl inverts A's fill assertion and MUST fail.
+#   C. T2651, the composition path (the default, GHOZTTY_COMP_PRESENT unset):
+#      the same drag logs `comp=true` fills. Before T2651 this path was gated
+#      out of the fill on the belief that the swap chain "places the held
+#      frame itself"; it does not - the visual shows the presented size only,
+#      and the grown columns showed the old divider bar for a frame on 3-5
+#      steps of every drag (T2647's ghost reading).
+#
+# -NegativeControl inverts A's and C's fill assertions and MUST fail.
 #
 # Runs on the BACKGROUND test desktop (lib\TestDesktop.ps1); never takes the
 # user's foreground. Only touches ghoztty processes running from this repo's
@@ -37,9 +44,8 @@ $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
 if ($ExePath) { $exe = $ExePath }
 
 $env:GHOZTTY_PIPE_SUFFIX = "-stripfill$PID"
-# Both runs are on the WGL window path, where a pane presents into its own
-# window: the composition swap chain (the default since T2515) places the held
-# frame itself and never takes this fill, layered or not.
+# A and B run on the WGL window path, where a pane presents into its own
+# window; C clears this for the composition path (T2651).
 $env:GHOZTTY_COMP_PRESENT = '0'
 $errBase = Join-Path $env:TEMP "ghoztty-strip-fill-$PID"
 
@@ -70,8 +76,8 @@ function Get-StripFills([string]$log) {
     $out = @()
     if (-not (Test-Path $log)) { return $out }
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match 'pane strip fill layered=(\w+) strips=(\d+)') {
-            $out += [pscustomobject]@{ Layered = ($Matches[1] -eq 'true'); Strips = [int]$Matches[2] }
+        if ($l -match 'pane strip fill layered=(\w+) strips=(\d+)(?: comp=(\w+))?') {
+            $out += [pscustomobject]@{ Layered = ($Matches[1] -eq 'true'); Strips = [int]$Matches[2]; Comp = ($Matches[3] -eq 'true') }
         }
     }
     # Not `return , $out`: wrapped in @() at the call site that counts as one
@@ -163,6 +169,16 @@ try {
         Assert ($layFills.Count -gt 0) ("layered: the oracle is live on the path that always had the fill " +
             "($($layFills.Count) fill(s) layered=true)")
     }
+
+    # ---- C. T2651: the composition path (the default) -------------------
+    Remove-Item env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue
+    $c = Invoke-DragRun 'comp' "$errBase-comp.log"
+    Assert $c.Moved 'comp: the posted drag grabbed the divider (the left pane resized)'
+    $compFills = @($c.Fills | Where-Object { $_.Comp -and $_.Strips -gt 0 })
+    $ok = ($compFills.Count -gt 0)
+    if ($NegativeControl) { $ok = -not $ok }
+    Assert $ok ("comp: the drag filled the grown pane's uncovered strips on the composition path " +
+        "($($compFills.Count) fill(s) comp=true of $($c.Fills.Count) logged)")
     Complete-TestBody
 }
 finally {

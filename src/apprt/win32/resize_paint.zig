@@ -170,10 +170,14 @@ pub const StripFill = struct {
     /// A resize or layout pass is live: a window edge drag (T2623's held
     /// grid) or a divider drag / glide.
     live: bool,
-    /// The pane presents into its own window's pixels: it is not on the
-    /// window presenter (T2610) nor the composition path (T2515), both of
-    /// which place the held frame themselves.
-    presents_into_window: bool,
+    /// Where the pane's last frame does not reach, what shows is its own
+    /// window's GDI pixels: true for a pane presenting into its window AND
+    /// for one on the composition path (T2515), whose swap chain visual is
+    /// shown at the presented size only (`sourceTransform`), so the columns
+    /// a drag adds show the top-level's stale redirection pixels - the old
+    /// divider bar, T2651's ghost. False on the window presenter (T2610),
+    /// which composes the held frame into the pane's rectangle itself.
+    window_pixels_show: bool,
     /// The window is translucent (`background-opacity` < 1): an opaque GDI
     /// fill there would stop the desktop showing through the grown strip.
     translucent: bool,
@@ -187,8 +191,17 @@ pub const StripFill = struct {
 /// neighbour's stale pixels or the desk - until the renderer presents at the
 /// new size, which under a held grid is the settle, not the next tick. Both
 /// want the same strip of background, laid the same way.
+/// `StripFill.window_pixels_show` for a pane (T2651): everywhere but the
+/// window presenter. `comp_path` (the pane spans its banner band and presents
+/// through a swap chain visual) does not change the answer; it is a parameter
+/// so the call site and the test say so out loud, since T2630 had it backwards.
+pub fn windowPixelsShow(on_presenter: bool, comp_path: bool) bool {
+    _ = comp_path;
+    return !on_presenter;
+}
+
 pub fn fillsUncoveredStrips(s: StripFill) bool {
-    return s.live and s.presents_into_window and !s.translucent;
+    return s.live and s.window_pixels_show and !s.translucent;
 }
 
 pub fn uncoveredStrips(presented: u64, width: u32, height: u32) Uncovered {
@@ -414,15 +427,27 @@ test "a pane that shrank, held still, or never presented gets no fill" {
 }
 
 test "T2630: a plain-child pane gets the strip fill under a live pass, the same as a layered one" {
-    // The rule no longer asks which layer the pane is on: an opaque pane that
-    // presents into its window is filled under a held drag either way.
-    try std.testing.expect(fillsUncoveredStrips(.{ .live = true, .presents_into_window = true, .translucent = false }));
+    // The rule no longer asks which layer the pane is on: an opaque pane whose
+    // window pixels show past its frame is filled under a held drag either way.
+    try std.testing.expect(fillsUncoveredStrips(.{ .live = true, .window_pixels_show = true, .translucent = false }));
     // Not live: the resize's own frame lands at once, nothing to cover.
-    try std.testing.expect(!fillsUncoveredStrips(.{ .live = false, .presents_into_window = true, .translucent = false }));
-    // The window presenter / composition path places the held frame itself.
-    try std.testing.expect(!fillsUncoveredStrips(.{ .live = true, .presents_into_window = false, .translucent = false }));
+    try std.testing.expect(!fillsUncoveredStrips(.{ .live = false, .window_pixels_show = true, .translucent = false }));
+    // The window presenter places the held frame itself.
+    try std.testing.expect(!fillsUncoveredStrips(.{ .live = true, .window_pixels_show = false, .translucent = false }));
     // A translucent window keeps its see-through strip rather than an opaque one.
-    try std.testing.expect(!fillsUncoveredStrips(.{ .live = true, .presents_into_window = true, .translucent = true }));
+    try std.testing.expect(!fillsUncoveredStrips(.{ .live = true, .window_pixels_show = true, .translucent = true }));
+}
+
+test "T2651: a composition-path pane's window pixels show past its frame; only the window presenter's do not" {
+    // The composition path (the default) shows the swap chain at its presented
+    // size, so a grown pane's new columns are its window's GDI pixels - the
+    // old divider bar until something fills them. Before T2651 this path was
+    // excluded and the bar ghosted for a frame on 3-5 steps of every drag.
+    try std.testing.expect(windowPixelsShow(false, true));
+    try std.testing.expect(windowPixelsShow(false, false));
+    try std.testing.expect(!windowPixelsShow(true, false));
+    try std.testing.expect(!windowPixelsShow(true, true));
+    try std.testing.expect(fillsUncoveredStrips(.{ .live = true, .window_pixels_show = windowPixelsShow(false, true), .translucent = false }));
 }
 
 test "a batch's held resizes keep one entry per pane, at its last size, in arrival order" {

@@ -1,17 +1,17 @@
 {
     "guard":  "plain-child-strip-fill",
     "script":  "test/win32/plain-child-strip-fill.ps1",
-    "generated":  "2026-11-27T03:24:41-08:00",
-    "commit":  "3bc0718992",
+    "generated":  "2026-11-29T15:09:20-08:00",
+    "commit":  "ad0ab5c47a",
     "uncommitted":  [
                         "src/apprt/win32/resize_paint.zig",
                         "test/win32/plain-child-strip-fill.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/resize_paint.zig":  "df6bc5ae70bc2cd3a372d4715c57823854f70e535925ee1515d4e3400b503007",
-                  "test/win32/plain-child-strip-fill.ps1":  "7292d694f65ae52ba6caf3794ad2d165b45ddf09fffef2643b9dabbaa93c647c"
+                  "src/apprt/win32/resize_paint.zig":  "0268a8535270a2622b30e7c5f4fd82f41481d3f237409fd56d9e023172f9968d",
+                  "test/win32/plain-child-strip-fill.ps1":  "7ef3ca5059da955cb1a0f6fdb4e54c32c32901c3fd643a5832061bea60ed646d"
               },
     "code":  {
-                 "test/win32/plain-child-strip-fill.ps1":  "code1:81b88a0fcd32787699bb8d724fdf46f4a6e03339a11cc26e51fed39fada1f3ee"
+                 "test/win32/plain-child-strip-fill.ps1":  "code1:72644b46bd5cff4e403cb0f8df975e43a543a66926dd596365792ca910742fb7"
              }
 }
