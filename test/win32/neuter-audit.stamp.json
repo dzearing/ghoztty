@@ -1,10 +1,13 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-11-30T03:09:55-08:00",
-    "commit":  "37292ac652",
+    "generated":  "2026-11-30T04:39:32-08:00",
+    "commit":  "b3ce15f88b",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/GhosttyAssets.zig",
+                        "src/apprt/win32/hook_scripts.zig",
+                        "src/apprt/win32/RuntimeIntegration.zig",
+                        "src/apprt/win32/SkillComponent.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -140,7 +143,7 @@
                   "src/apprt/win32/fullscreen_exit.zig":  "df3be0c7f759b026eceff35fc5f8a7b48a055481191a759ba89464b8766e8a2d",
                   "src/apprt/win32/FullscreenExit.zig":  "bbe98dfa8637d165b314fe1e9ec4143729dfabbb9862e956391f54e198d6718c",
                   "src/apprt/win32/gdiplus_decode.zig":  "06ef5409302f21b9f82bcfd2d0ffe89dcd402a531eb7eefcecb999c7d083ceba",
-                  "src/apprt/win32/GhosttyAssets.zig":  "86d698c1edfb0783055363668d2865636e27599bf35b014ae0c1ce21559280c0",
+                  "src/apprt/win32/GhosttyAssets.zig":  "ffc8bc84e6542c9ed2be51364f81b5f6de6f6db4acb40305dd6c4af848a8574b",
                   "src/apprt/win32/git_run.zig":  "795c9c8ea94a82f25ec06227ce96fd435be1925c3699326a2849fab9862c1698",
                   "src/apprt/win32/glide_landing_timer.zig":  "8dd94d28ea4c81cda3c488f27d5e0c6110f7b2bfd75c5e0b52feb8fb1e659310",
                   "src/apprt/win32/gui_pump.zig":  "ac66102200ebf3a08b1992846ff7189d4ff80226cfdb6dc750db74501be02782",
@@ -153,7 +156,7 @@
                   "src/apprt/win32/hero_tile_card.zig":  "d0bec7f1c9800da286e32e0f1bdfb683c888ec641ae9fdf3d7c15fec0cf8cf53",
                   "src/apprt/win32/HeroCarousel.zig":  "b6a6247d3b4d94c4df3e9b9c52b4ad645229a54b546a68e9f6039cdb9cc00135",
                   "src/apprt/win32/hidden_poll.zig":  "a991df6af8dcb5c9c79f64fb50a37f02989d03124b172d55b14831cce4c2e03c",
-                  "src/apprt/win32/hook_scripts.zig":  "14e615048fbb327357b088f593c277ca098cbcc9020d582bc0958aa4b93fa3d8",
+                  "src/apprt/win32/hook_scripts.zig":  "8015ae56571a77c0b24c73a45bbe58d14916b1191d8ac035985c4561f552cf2b",
                   "src/apprt/win32/hook_spec.zig":  "2db3663425c1bba4b1f792756033827feeb5e731addc19fc610369e23a629185",
                   "src/apprt/win32/HookComponent.zig":  "3d361d52017260e9ddac744a89d6c357eeaaba30f2c0bd1d7c04aa21396109b2",
                   "src/apprt/win32/host_defaults.zig":  "940a60b09d994fdfdb3d2e4e64d0510dff2176883897f50b5405b304d0ba676b",
@@ -327,7 +330,7 @@
                   "src/apprt/win32/RestoreAllRelay.zig":  "3a2b182a33f2774968f84fdb290d2899295921d530b89bad2b97c0af53652533",
                   "src/apprt/win32/runtime_agent.zig":  "e46e400be21297cd8c35bcdfde32e7f132d8b914ad1fe8be193b2d1424ceec25",
                   "src/apprt/win32/runtime_probe.zig":  "e9a8927087558063833d30e15d1cbd1b0f3648ead5f24a8616415e3b3efb6254",
-                  "src/apprt/win32/RuntimeIntegration.zig":  "a09010c06fee25dd7af7bc875ae9490b1c1d23e61c633e5ef93bd4c6bed0253d",
+                  "src/apprt/win32/RuntimeIntegration.zig":  "7204e96380cabe6bb265f69d26817f5c5360ae2aef99acd6ac0d2517d69165a3",
                   "src/apprt/win32/sample_gate.zig":  "5984ec3f9f607c5437c4c49cd5e26defda53e10205fa17e19f40d10d81fb1080",
                   "src/apprt/win32/screen_capture.zig":  "607dc7af49664c1d481275c89183a0a2a88ff1d5b84070afab7339bcf6b05d62",
                   "src/apprt/win32/Scrollbar.zig":  "192197a0530e29b3c7981263b35b194000a3bee8b87e9a35302242921386b513",
@@ -370,7 +373,7 @@
                   "src/apprt/win32/sidebar_symbol_dc.zig":  "447c24a1d03d14aa36f129d54be56fa3766d97a50935ba022f67f1910671a89a",
                   "src/apprt/win32/size_burst.zig":  "e58c0f2ade5e86beb81de8cb3715887c4c8d045253dc46d75415679341267f07",
                   "src/apprt/win32/skill_rewrite.zig":  "69fcb52c27645c2fd580b71bfaeea0be181bd6460c287dc3ec4a560f03c0d061",
-                  "src/apprt/win32/SkillComponent.zig":  "657179d3f21d03b23e2c3f5c2663550ea753d0d8b612e460e5c4067a73c45983",
+                  "src/apprt/win32/SkillComponent.zig":  "45b662d20114d3daaf299d28c4617d7aee2c2d871a49f1ae794f7ac722cd8816",
                   "src/apprt/win32/source_checkout.zig":  "f7a91595696674da68899cbdf06a056d2f9f365b13a3d7d4cab69797ec49b4da",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
                   "src/apprt/win32/split_ratio_shadow.zig":  "4602f79f53ddb473423621a94757d68288ca7bf2219bd28f3c04baf0b1417d7b",

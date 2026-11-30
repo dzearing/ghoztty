@@ -9,8 +9,8 @@
 //! The install directory is `<home>/.config/ghoztty/hooks` on Windows too —
 //! NOT `%LOCALAPPDATA%`. That is forced, not a taste call: the bundled
 //! assets already spell this path — `ghoztty-banner.sh` keeps its state in
-//! `$HOME/.config/ghoztty/banner-state`, and the `process-feedback` skill
-//! invokes `~/.config/ghoztty/hooks/ghoztty-banner.sh` by name — and the
+//! `$HOME/.config/ghoztty/banner-state` (the retired `process-feedback` skill
+//! also invoked `~/.config/ghoztty/hooks/ghoztty-banner.sh` by name) — and the
 //! hooks themselves run under Git Bash, where `~/.config/...` spells
 //! identically on both platforms. One spelling keeps the merged-fragment
 //! ownership signature and any shared tests platform-agnostic.

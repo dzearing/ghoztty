@@ -1,18 +1,16 @@
 {
     "guard":  "hook-json",
     "script":  "test/win32/hook-json.ps1",
-    "generated":  "2026-11-15T19:09:41-08:00",
-    "commit":  "7cfc6ad95",
+    "generated":  "2026-11-30T04:32:31-08:00",
+    "commit":  "b3ce15f88b",
     "uncommitted":  [
-                        "macos/Resources/Ghoztty/skills/ghoztty/SKILL.md",
-                        "src/apprt/win32/assets/ghoztty/skills/ghoztty/SKILL.md",
-                        "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/SKILL.md"
+                        "src/apprt/win32/GhosttyAssets.zig",
+                        "test/win32/hook-json.ps1"
                     ],
     "upstream":  {
                      "origin/main:macos/Resources/Ghoztty/hooks/ghoztty-banner.sh":  "cb1f08a942eba4a032fcd84fa9b6c6aba8449b1f",
                      "origin/main:macos/Resources/Ghoztty/hooks/ghoztty-activity-state.sh":  "5a3d1f676f170cd301f9f0388707f9ee1e4b6a4c",
-                     "origin/main:macos/Resources/Ghoztty/skills/ghoztty":  "a8baa6d94c20a9721c62ffd6122f62342a900dda",
-                     "origin/main:macos/Resources/Ghoztty/skills/process-feedback/SKILL.md":  "a66c021f95a0b65e3e477b883df252878528dee6"
+                     "origin/main:macos/Resources/Ghoztty/skills/ghoztty":  "5b70f66797843bf8665d0b8954989750e520cd7e"
                  },
     "files":  {
                   "macos/Resources/Ghoztty/skills/ghoztty/banners-and-links.md":  "71b9453e422b492f6bb962649adb639a6e671c3fe0971f3071924ec7b742936c",
@@ -20,8 +18,7 @@
                   "macos/Resources/Ghoztty/skills/ghoztty/sessions-and-remote.md":  "e31530f1e49acc725c4558fa268293a0ed15d66d82bd66a03d25c795d68e3224",
                   "macos/Resources/Ghoztty/skills/ghoztty/SKILL.md":  "4eec6ec17ea1b2842070b0ff9ccba1e0aab774fd44320703fb32ce7f563e5014",
                   "macos/Resources/Ghoztty/skills/ghoztty/terminal-io.md":  "885730c400bb40661552cc986314d4d3128e8f20fc3bb9499812cf011964b106",
-                  "macos/Resources/Ghoztty/skills/ghoztty/viewers.md":  "03d46e472973417aec06167f0106742ccaf8e9fc3495a1c8a1ad12231a69f506",
-                  "macos/Resources/Ghoztty/skills/process-feedback/SKILL.md":  "5b479555638407868bee2353ecbcb989b7647a58da57ea83f2fef8c6296b8393",
+                  "macos/Resources/Ghoztty/skills/ghoztty/viewers.md":  "29c6722078af4ca13fd7d84ad868f6d4d9b404606e94340300d57d4223258c96",
                   "src/apprt/win32/assets/ghoztty/hooks/ghoztty-activity-state.sh":  "6220aedd95f707f8fc143574ada94b836496895f574cc65c076a270323bfbe28",
                   "src/apprt/win32/assets/ghoztty/hooks/ghoztty-banner.sh":  "c5d4e7067651f88d4fb9329c60155dfa906d5edc2fa3b1c8f146a75ed7f48a0d",
                   "src/apprt/win32/assets/ghoztty/skills/ghoztty/banners-and-links.md":  "71b9453e422b492f6bb962649adb639a6e671c3fe0971f3071924ec7b742936c",
@@ -29,8 +26,7 @@
                   "src/apprt/win32/assets/ghoztty/skills/ghoztty/sessions-and-remote.md":  "e31530f1e49acc725c4558fa268293a0ed15d66d82bd66a03d25c795d68e3224",
                   "src/apprt/win32/assets/ghoztty/skills/ghoztty/SKILL.md":  "4eec6ec17ea1b2842070b0ff9ccba1e0aab774fd44320703fb32ce7f563e5014",
                   "src/apprt/win32/assets/ghoztty/skills/ghoztty/terminal-io.md":  "885730c400bb40661552cc986314d4d3128e8f20fc3bb9499812cf011964b106",
-                  "src/apprt/win32/assets/ghoztty/skills/ghoztty/viewers.md":  "03d46e472973417aec06167f0106742ccaf8e9fc3495a1c8a1ad12231a69f506",
-                  "src/apprt/win32/assets/ghoztty/skills/process-feedback/SKILL.md":  "5b479555638407868bee2353ecbcb989b7647a58da57ea83f2fef8c6296b8393",
+                  "src/apprt/win32/assets/ghoztty/skills/ghoztty/viewers.md":  "29c6722078af4ca13fd7d84ad868f6d4d9b404606e94340300d57d4223258c96",
                   "src/apprt/win32/assets/ghoztty/upstream/hooks/ghoztty-activity-state.sh":  "45545e7649085832a3ba7d100dd09b96e30ef12e65cec736d92923fa770d2e40",
                   "src/apprt/win32/assets/ghoztty/upstream/hooks/ghoztty-banner.sh":  "9432321fb843eb4966f88aa53427254832d6c5e492b0ed58843b178a8a883788",
                   "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/banners-and-links.md":  "71b9453e422b492f6bb962649adb639a6e671c3fe0971f3071924ec7b742936c",
@@ -38,10 +34,9 @@
                   "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/sessions-and-remote.md":  "e31530f1e49acc725c4558fa268293a0ed15d66d82bd66a03d25c795d68e3224",
                   "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/SKILL.md":  "4eec6ec17ea1b2842070b0ff9ccba1e0aab774fd44320703fb32ce7f563e5014",
                   "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/terminal-io.md":  "add3c95193ae69e394a234e58a49fdf56aa8a2a87df66a0699fad157021b4f53",
-                  "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/viewers.md":  "e41d76b7d5c6b04d73babb1e6c708447b2dba61b47cecf4daf1f91d64de189eb",
-                  "src/apprt/win32/assets/ghoztty/upstream/skills/process-feedback/SKILL.md":  "184251491fcaa94a4c723ffe8c513cf0780d7d8746d7b82df9350c8754fb15b0",
-                  "src/apprt/win32/GhosttyAssets.zig":  "86d698c1edfb0783055363668d2865636e27599bf35b014ae0c1ce21559280c0",
+                  "src/apprt/win32/assets/ghoztty/upstream/skills/ghoztty/viewers.md":  "f78eb97dc84957c8aab6bc5092cd7f0ecd3845399f2874cd3db141ae0bc542da",
+                  "src/apprt/win32/GhosttyAssets.zig":  "ffc8bc84e6542c9ed2be51364f81b5f6de6f6db4acb40305dd6c4af848a8574b",
                   "src/cli/json.zig":  "3e9d5025af34529c2cc57d433306195a1c55b4c582dc385379ce9b6748e0f251",
-                  "test/win32/hook-json.ps1":  "638b1806b246ae288d9fdac0070f56e6ce0ed4e50e0dcd4eeb29d9ada4e292d6"
+                  "test/win32/hook-json.ps1":  "7121cef6ea9052027d7436d23eb64b5e9f7e14b3449db2e999c2cda60d7a2a1f"
               }
 }

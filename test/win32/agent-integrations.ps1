@@ -261,13 +261,16 @@ exit /b 0
 $banner = Join-Path $sbHome '.config\ghoztty\hooks\ghoztty-banner.sh'
 $activity = Join-Path $sbHome '.config\ghoztty\hooks\ghoztty-activity-state.sh'
 $claudeSkill = Join-Path $sbHome '.claude\skills\ghoztty\SKILL.md'
-$claudeSkillPf = Join-Path $sbHome '.claude\skills\process-feedback\SKILL.md'
+# The retired process-feedback skill (main 51905d81f, T3963): an earlier
+# version installed it; this one must REMOVE a marked copy, directory and all.
+$claudeSkillPfDir = Join-Path $sbHome '.claude\skills\process-feedback'
+$claudeSkillPf = Join-Path $claudeSkillPfDir 'SKILL.md'
 $settings = Join-Path $sbHome '.claude\settings.json'
 $copilotSkill = Join-Path $sbHome '.copilot\skills\ghoztty\SKILL.md'
 $copilotHook = Join-Path $sbHome '.copilot\hooks\ghoztty.json'
 # T2694: Chat ctrl+v -> chat:imagePaste, merged into the user's keybindings file.
 $keybindings = Join-Path $sbHome '.claude\keybindings.json'
-$claudeManaged = @($banner, $activity, $claudeSkill, $claudeSkillPf, $settings, $keybindings)
+$claudeManaged = @($banner, $activity, $claudeSkill, $settings, $keybindings)
 
 # The action Chat's ctrl+v is bound to in a keybindings file ('' = unbound or
 # absent). ConvertFrom-Json hands PS5.1 an array as one object: unroll it.
@@ -344,6 +347,11 @@ try {
     $userKeys = '{"bindings":[{"context":"Global","bindings":{"ctrl+t":"app:toggleTodos"}}]}'
     Set-Content -Path $keybindings -Value $userKeys -Encoding ascii -NoNewline
     Assert ((Get-ChatCtrlV $keybindings) -eq '') 'A: before install Chat ctrl+v is unbound (oracle control)'
+    # And a marked process-feedback skill, the shape an install from before
+    # its retirement left behind (T3963).
+    New-Item -ItemType Directory -Force $claudeSkillPfDir | Out-Null
+    Set-Content -Path $claudeSkillPf -Value "old skill`n<!-- ghoztty-managed -->" -Encoding ascii
+    Assert (Test-Marked $claudeSkillPf '<!-- ghoztty-managed -->') 'A: the planted retired skill reads marked (oracle control)'
 
     Assert ((Get-AgentOutcome 'install' 'claude') -eq 'installed') 'A: fresh claude install reports installed'
     Assert ((Get-ChatCtrlV $keybindings) -eq 'chat:imagePaste') 'A: install binds Chat ctrl+v to image paste (T2694)'
@@ -351,7 +359,7 @@ try {
     Assert (Test-Marked $banner '# ghoztty-managed') 'A: banner script lands marked'
     Assert (Test-Marked $activity '# ghoztty-managed') 'A: activity-state script lands marked'
     Assert (Test-Marked $claudeSkill '<!-- ghoztty-managed -->') 'A: ghoztty skill lands marked'
-    Assert (Test-Marked $claudeSkillPf '<!-- ghoztty-managed -->') 'A: process-feedback skill lands marked'
+    Assert (-not (Test-Path $claudeSkillPfDir)) 'A: install removes the retired process-feedback skill, directory and all (T3963)'
     $merged = if (Test-Path $settings) { Get-Content $settings -Raw } else { '' }
     if ($NegativeControl) {
         Write-Host 'NEGATIVE CONTROL: asserting the merge DROPPED the user hooks - this run MUST fail'

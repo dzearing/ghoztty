@@ -1,11 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-30T04:16:08-08:00",
-    "commit":  "0d966e2062",
+    "generated":  "2026-11-30T04:52:47-08:00",
+    "commit":  "b3ce15f88b",
     "uncommitted":  [
-                        "test/win32/gate-negatives.ps1",
-                        "test/win32/parity-tasks-seat.ps1"
+                        "test/win32/agent-integrations.ps1",
+                        "test/win32/hook-json.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -30,7 +30,7 @@
                   "test/win32/agent-handoff.ps1":  "b87f82453b874a22cf45ad0ae579af5a2a3522ec0ca77010af2d7d448a10a079",
                   "test/win32/agent-handoff-rename.ps1":  "e92bac83fcbde3a3ae3a134ee6227ebfabe1ecfe84b69027c9ed2439ade6d06e",
                   "test/win32/agent-instance-lineage.ps1":  "97c4b128791a30ffd7be840ba0e016a3e488ca08ba58163171ea72db463d5053",
-                  "test/win32/agent-integrations.ps1":  "2b8083f671e2e50fc51f87896710960a8bfb61a737f256676a43f6c191fa83bd",
+                  "test/win32/agent-integrations.ps1":  "83a64caae3c160ac0b1224111f829b6e01ebec90dc610b808c75da8512215f89",
                   "test/win32/agent-job-escape.ps1":  "4d26258d906c382189cdec60ee350959b478c0bdf5e7ada9be277696c914ae39",
                   "test/win32/agent-job-report.ps1":  "944358e04c91ee0e6427fc03336e2139e8f08ba210e23724cf8bdf1fd19ae296",
                   "test/win32/agent-lineage-suites.ps1":  "589bd4707698f2254f3e0fc30d5f2ebe99aaf78fe6edaf973d87d3fc713a932f",
@@ -229,7 +229,7 @@
                   "test/win32/holder-durable.ps1":  "97592f6b6d4919077d068098a1f0a16fa6ce8995628f53d202a62ec61000b3bd",
                   "test/win32/holder-soak.ps1":  "a8c7eaa00a75aeb97f8436055214b4afc913f9af0f6f9c552f672cd42f4f30f6",
                   "test/win32/holder-volume.ps1":  "0c729d36c52e914b79f5427f3c3f294d49cde3cd56b6a00bd9430c342845582e",
-                  "test/win32/hook-json.ps1":  "638b1806b246ae288d9fdac0070f56e6ce0ed4e50e0dcd4eeb29d9ada4e292d6",
+                  "test/win32/hook-json.ps1":  "7121cef6ea9052027d7436d23eb64b5e9f7e14b3449db2e999c2cda60d7a2a1f",
                   "test/win32/host-settings.ps1":  "ff923d3102d797b78bdc9ce1ec3b99730696f9fac462c806b8a30f389794d6d3",
                   "test/win32/hover-capture.ps1":  "9d6ae2446d63d96519b3cb2c05c583706823bd33a8718851602cfbdd6716a9a5",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",

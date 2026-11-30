@@ -15,11 +15,7 @@
 //!   - `hooks/`, `skills/`  the copies the app ships, byte-identical to this
 //!                   branch's `macos/Resources/Ghoztty/` and therefore AHEAD of
 //!                   `upstream/` wherever this branch has edited them —
-//!                   today that is `process-feedback/SKILL.md`, which T1321
-//!                   taught to record a release request and to file deferred
-//!                   work with `-UserReport`, so a fix a person asked for is
-//!                   not left to the ordinary release cadence, and
-//!                   `ghoztty/SKILL.md`, which T660 forked so the document an
+//!                   today that is `ghoztty/SKILL.md`, which T660 forked so the document an
 //!                   agent READS describes the CLI this branch actually has:
 //!                   `--keys-file=` (the only safe way to send generated text
 //!                   through a PowerShell command line), `--busy-marker=`, the
@@ -48,7 +44,15 @@ const skill_rewrite = @import("skill_rewrite.zig");
 pub const Error = error{UnknownAsset};
 
 /// The skill names the app installs, mirroring the Mac flow's set.
-pub const skill_names = [_][]const u8{ "ghoztty", "process-feedback" };
+pub const skill_names = [_][]const u8{"ghoztty"};
+
+/// Skills an earlier version installed and this one does not ship (Mac's
+/// `SkillComponent.retiredSkillNames`, main 51905d81f / T3963). Their managed
+/// files read as outdated and go on the next install or uninstall; a file of
+/// the user's in one of them stays, and keeps the directory.
+/// `process-feedback` drained the viewer's feedback queue, which no longer
+/// exists.
+pub const retired_skill_names = [_][]const u8{"process-feedback"};
 
 /// One file of a bundled skill: its path inside the skill's directory and
 /// the bytes the bundle ships for it.
@@ -67,9 +71,6 @@ const ghoztty_files = [_]SkillFile{
     .{ .path = "terminal-io.md", .contents = @embedFile("assets/ghoztty/skills/ghoztty/terminal-io.md") },
     .{ .path = "viewers.md", .contents = @embedFile("assets/ghoztty/skills/ghoztty/viewers.md") },
 };
-const process_feedback_files = [_]SkillFile{
-    .{ .path = "SKILL.md", .contents = @embedFile("assets/ghoztty/skills/process-feedback/SKILL.md") },
-};
 const banner_script = @embedFile("assets/ghoztty/hooks/ghoztty-banner.sh");
 const activity_state_script = @embedFile("assets/ghoztty/hooks/ghoztty-activity-state.sh");
 
@@ -78,7 +79,6 @@ const activity_state_script = @embedFile("assets/ghoztty/hooks/ghoztty-activity-
 /// `GhosttyAssetsError.missing`).
 pub fn skillFiles(name: []const u8) Error![]const SkillFile {
     if (std.mem.eql(u8, name, "ghoztty")) return &ghoztty_files;
-    if (std.mem.eql(u8, name, "process-feedback")) return &process_feedback_files;
     return Error.UnknownAsset;
 }
 
@@ -121,18 +121,13 @@ test "every named skill resolves and looks like a skill document" {
     }
 }
 
-test "the process-feedback skill wires a user report through to a release" {
-    // The deliberate divergence from main (T1321): a report drained from the
-    // viewer feedback queue IS a user report, and until this text existed the
-    // skill ended at "commit and move on" - so the fix rode the ordinary daily
-    // release cadence and the person who reported it downloaded the same
-    // broken build again (the T1294 shape). These are the two sentences that
-    // stop that, and this is the tripwire if a re-vendor ever pastes an older
-    // copy over the shipped asset.
-    const text = try skillMarkdown("process-feedback");
-    try std.testing.expect(std.mem.indexOf(u8, text, "daily-publish.ps1 -Request") != null);
-    try std.testing.expect(std.mem.indexOf(u8, text, "parity-tasks.ps1 new -UserReport") != null);
-    try std.testing.expect(std.mem.indexOf(u8, text, "user-report: true") != null);
+test "a retired skill is not shipped" {
+    // Main 51905d81f retired process-feedback: nothing resolves it any more,
+    // and no name is both shipped and retired.
+    for (retired_skill_names) |name| {
+        try std.testing.expectError(Error.UnknownAsset, skillFiles(name));
+        for (skill_names) |shipped| try std.testing.expect(!std.mem.eql(u8, name, shipped));
+    }
 }
 
 test "unknown skill is a typed error" {

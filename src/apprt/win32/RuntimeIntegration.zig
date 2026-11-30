@@ -482,7 +482,7 @@ test "retry after external hook corruption never deletes the working components"
     // Banner and skills existed before the retry: they MUST survive it.
     _ = try tmp.dir.statFile(hook_scripts.banner_sub_path);
     _ = try tmp.dir.statFile(".copilot/skills/ghoztty/SKILL.md");
-    _ = try tmp.dir.statFile(".copilot/skills/process-feedback/SKILL.md");
+    _ = try tmp.dir.statFile(".copilot/skills/ghoztty/viewers.md");
 }
 
 test "uninstalling one agent leaves the shared scripts while the other references them" {

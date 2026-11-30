@@ -6,9 +6,10 @@
 #   A. VENDOR DRIFT - the pristine mirror under
 #      src\apprt\win32\assets\ghoztty\upstream\ must be byte-identical to
 #      tip-of-main's macos/Resources/Ghoztty/ (git blob compare, over main's
-#      own file list), the skill forks (skills/ghoztty/ - a directory since
-#      T2318 - and skills/process-feedback/) byte-identical to this branch's
-#      Mac bundle, and the deliberate forks each carrying their divergence:
+#      own file list), the skill fork (skills/ghoztty/ - a directory since
+#      T2318) byte-identical to this branch's Mac bundle, the retired
+#      process-feedback skill shipped by neither (T3963), and the deliberate
+#      forks each carrying their divergence:
 #      hooks\ghoztty-banner.sh jq-free and +json-native (T866), and
 #      hooks\ghoztty-activity-state.sh carrying the OSTYPE-guarded Windows
 #      owner/liveness probes (T605).
@@ -88,8 +89,7 @@ $assetRoot = Join-Path $repo 'src\apprt\win32\assets\ghoztty'
 $assetRel = @(
     'hooks/ghoztty-banner.sh',
     'hooks/ghoztty-activity-state.sh',
-    'skills/ghoztty/SKILL.md',
-    'skills/process-feedback/SKILL.md'
+    'skills/ghoztty/SKILL.md'
 )
 
 Write-Host ''
@@ -138,7 +138,7 @@ if (-not $mainOk) {
 # did not even carry our own `readonly` list field (T574). An agent that follows
 # a doc contradicting the binary hands the user a mangled prompt and calls it
 # sent. So the divergence is deliberate and must SURVIVE a re-vendor, and the
-# same rule as the process-feedback fork applies: the mirror stays pristine for
+# same rule as the (now retired) process-feedback fork applied: the mirror stays pristine for
 # section A's drift compare, and the live copy tracks the Mac bundle resource so
 # the two platforms never hand an agent different instructions.
 #
@@ -195,27 +195,20 @@ foreach ($f in $fork4Files) {
         "the Windows installer embeds skills/ghoztty/$($f.Name)"
 }
 
-# The process-feedback fork (T1321). A report drained from the viewer feedback
-# queue IS a user report, and until this text existed the skill ended at "commit
-# and move on" - so the fix rode the ordinary daily release cadence and the
-# person who reported it downloaded the same broken build again (T1294, paid for
-# real on 2026-09-03). The divergence is therefore deliberate and must SURVIVE a
-# re-vendor: the complete path records a release request, the blocked/deferred
-# path files with -UserReport, and the document says what the flag buys. The
-# live copy must also stay byte-identical to the Mac bundle resource, since the
-# two platforms handing an agent different instructions is the divergence
-# CLAUDE.md calls the defect. Full rule + negative control:
-# test\win32\feedback-user-report.ps1.
-$fork3 = Join-Path $assetRoot 'skills\process-feedback\SKILL.md'
-$fork3Text = [System.IO.File]::ReadAllText($fork3)
-foreach ($needle in @('daily-publish.ps1 -Request', 'parity-tasks.ps1 new -UserReport', 'user-report: true')) {
-    Assert ($fork3Text.IndexOf($needle, [StringComparison]::Ordinal) -ge 0) `
-        "process-feedback fork carries '$needle'"
-}
-$fork3Mac = (& git -C $repo hash-object (Join-Path $repo 'macos\Resources\Ghoztty\skills\process-feedback\SKILL.md') 2>$null | Out-String).Trim()
-$fork3Win = (& git -C $repo hash-object $fork3 2>$null | Out-String).Trim()
-Assert ($fork3Win -and ($fork3Win -eq $fork3Mac)) `
-    'process-feedback fork is byte-identical to the mac bundle resource'
+# The process-feedback skill is RETIRED (main 51905d81f; T3963): the viewer
+# feedback queue it drained no longer exists, so neither platform ships it and
+# the Windows installer removes a copy an earlier version installed
+# (SkillComponent.zig's retired_skill_names; its unit tests and section A of
+# agent-integrations.ps1 carry the removal). What is held here is that nothing
+# quietly brings it back: no asset on disk, no embed, no Mac bundle copy, and
+# the retired list still names it.
+$retiredDir = Join-Path $assetRoot 'skills\process-feedback'
+Assert (-not (Test-Path -LiteralPath $retiredDir)) 'the retired process-feedback skill is not in the Windows assets'
+Assert (-not (Test-Path -LiteralPath (Join-Path $repo 'macos\Resources\Ghoztty\skills\process-feedback'))) `
+    'the retired process-feedback skill is not in the mac bundle resources either'
+Assert (-not $assetsZig.Contains('skills/process-feedback/')) 'the Windows installer embeds no process-feedback file'
+Assert ($assetsZig -match 'retired_skill_names\s*=\s*\[_\]\[\]const u8\{\s*"process-feedback"') `
+    'GhosttyAssets.zig lists process-feedback as a retired skill, so an installed copy is removed'
 
 $fork = Join-Path $assetRoot 'hooks\ghoztty-banner.sh'
 $forkText = [System.IO.File]::ReadAllText($fork)
