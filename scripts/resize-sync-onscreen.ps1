@@ -40,7 +40,9 @@
 # what a fresh desk costs (`desk trace ...`); each film's frames.txt holds the
 # compose's QPC time (100 ns units), so the two line up frame by frame. For
 # release-speed numbers pass -Exe a ReleaseSafe build (`zig build
-# -Dapp-runtime=win32 -Doptimize=ReleaseSafe --prefix zig-out-rsafe`): it keeps
+# -Dapp-runtime=win32 -Doptimize=ReleaseSafe -Dtarget=x86_64-windows-gnu
+# --prefix zig-out-rsafe`; without the gnu target the ghoztty-setup step fails
+# to link on the msvc target, T2516 2026-11-30): it keeps
 # the -debug endpoints and honours the ghost knob, and is never published.
 #
 #   powershell -NoProfile -File scripts\resize-sync-onscreen.ps1
