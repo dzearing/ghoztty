@@ -10276,6 +10276,10 @@ const GlowLayerState = struct {
     t0_ms: i64 = 0,
     from: f32 = 0,
     to: f32 = 0,
+    /// The kept layer build its surface holds (T2843), so the next build of
+    /// the same keep sends only what changed.
+    keep: u8 = std.math.maxInt(u8),
+    keep_gen: u32 = 0,
 
     /// Where its opacity is at `now_ms`.
     fn level(self: GlowLayerState, now_ms: i64) f32 {
@@ -10510,10 +10514,24 @@ fn syncGlowLayers(
             const layer = self.pane_desk.glowLayer(cards, wv.card, strips, style, bar) orelse return self.glowLayersFailed("build");
             if (traced) _ = w32.QueryPerformanceCounter(&t1);
             const surfaces0 = host.glow_surfaces;
-            host.glowUpload(i, layer.px, layer.rect.left, layer.rect.top, layer.rect.right - layer.rect.left, layer.rect.bottom - layer.rect.top) catch return self.glowLayersFailed("upload");
+            // Only what changed, when this surface holds the build before
+            // this one of the same kept layer (T2843).
+            var dirty_buf: [48]chrome_comp.Rect = undefined;
+            var dirty_n: usize = 0;
+            const partial = !fresh and layer.dirty != null and g.keep == layer.keep and g.keep_gen == layer.prev_gen and layer.dirty.?.len <= dirty_buf.len;
+            if (partial) for (layer.dirty.?) |d| {
+                dirty_buf[dirty_n] = .{ .left = d.left, .top = d.top, .right = d.right, .bottom = d.bottom };
+                dirty_n += 1;
+            };
+            const cv = layer.canvas;
+            host.glowUpload(i, layer.px, cv.left, cv.top, cv.right - cv.left, cv.bottom - cv.top, if (partial) dirty_buf[0..dirty_n] else null) catch return self.glowLayersFailed("upload");
+            g.keep = layer.keep;
+            g.keep_gen = layer.gen;
             if (traced) {
                 _ = w32.QueryPerformanceCounter(&t2);
-                stackTrace("stack trace glow build={d} upload={d} new_surface={} w={d} h={d} kept={}", .{ t1 - t0, t2 - t1, host.glow_surfaces != surfaces0, layer.rect.right - layer.rect.left, layer.rect.bottom - layer.rect.top, self.pane_desk.glow_kept });
+                var sent: i64 = 0;
+                for (dirty_buf[0..dirty_n]) |d| sent += @as(i64, d.right - d.left) * (d.bottom - d.top);
+                stackTrace("stack trace glow build={d} upload={d} new_surface={} w={d} h={d} kept={} partial={} sent={d} rects={d}", .{ t1 - t0, t2 - t1, host.glow_surfaces != surfaces0, cv.right - cv.left, cv.bottom - cv.top, self.pane_desk.glow_kept, partial, if (partial) sent else @as(i64, cv.right - cv.left) * (cv.bottom - cv.top), dirty_n });
                 const gp = self.pane_desk.glow_parts;
                 stackTrace("stack trace glow parts {d}/{d} {d}/{d} {d}/{d} {d}/{d}", .{ gp[0].ticks, gp[0].area, gp[1].ticks, gp[1].area, gp[2].ticks, gp[2].area, gp[3].ticks, gp[3].area });
             }
@@ -10528,7 +10546,7 @@ fn syncGlowLayers(
         const at: f32 = if (fresh) (if (moving) (if (wv.target == 1) pane_elevation.fadeLevel(now - self.glow_t0_ms) else 1 - pane_elevation.fadeLevel(now - self.glow_t0_ms)) else wv.target) else g.level(now);
         if (declare or (fresh and moving)) {
             host.glowFade(i, at, wv.target, &segs, dur_s) catch return self.glowLayersFailed("fade");
-            g.* = .{ .view = g.view, .card = g.card, .gen = g.gen, .desk_w = g.desk_w, .desk_h = g.desk_h, .t0_ms = now, .from = at, .to = wv.target };
+            g.* = .{ .view = g.view, .card = g.card, .gen = g.gen, .desk_w = g.desk_w, .desk_h = g.desk_h, .t0_ms = now, .from = at, .to = wv.target, .keep = g.keep, .keep_gen = g.keep_gen };
         } else if (fresh) {
             host.glowFade(i, at, at, null, 0) catch return self.glowLayersFailed("opacity");
             g.from = at;
@@ -15688,6 +15706,10 @@ fn updateRegionRects(hwnd: w32.HWND, out: []busy_light.Rect, ox: i32, oy: i32) u
 /// on Mac those are inside the pane's card too.
 fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     if (self.hwnd) |hw| resizeTrace("desk-enter", hw);
+    // T2843: the prelude's steps on the QPC clock, under the stack trace.
+    const pre_traced = stackTraceOn();
+    var pre: [9]i64 = [_]i64{0} ** 9;
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[0]);
     // The whole desk, the sidebar's column included (T1850): the window's
     // blit cannot reach under the sidebar child, but the gradient has to be
     // laid out across the full width for the sidebar's slice of it to join
@@ -15839,6 +15861,7 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         };
         nc += 1;
     };
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[1]);
     // The hovered or dragged gutter's accent bar (T2253).
     const bar: ?PaneDesk.Bar = blk: {
         var grid = self.stackGrid();
@@ -15855,6 +15878,7 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
             .strength = lit.strength,
         };
     };
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[2]);
     // A paint that blits only what changed (T2454) also blits whatever the
     // window holds invalid right now - a region cut or a child's move this
     // pass made - which its caller is about to validate. A hero tab's split
@@ -15887,10 +15911,13 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     // A translucent window's painters over the desk stay on GDI with it: the
     // overlay would carry their pixels at GDI's zero alpha (T2541).
     const eligible = if (self.deskOpacity() != null) !over else (!over or self.overlayAvailable());
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[3]);
     const on_visual = self.deskOnVisual(area, eligible);
     if (on_visual) self.clearUnderDesk(area);
     self.over_desk = on_visual and over;
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[4]);
     if (on_visual) self.overlayPrepare(desk_dc, area, hero_split, over);
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[5]);
     self.pane_desk.sink = if (on_visual) .{ .ctx = self, .upload = deskSinkUpload, .lights = lightsSinkUpload } else null;
     defer self.pane_desk.sink = null;
     // On the compositor the glow is its own layers over a desk composed
@@ -15930,7 +15957,9 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     var glow_cards: [MAX_DRAG_NODES + 1]pane_elevation.Card = undefined;
     @memcpy(glow_cards[0..nc], cards[0..nc]);
     var whole = [_]bool{false} ** MAX_DRAG_NODES;
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[6]);
     self.syncTreeShadows(slots[0..n], cards[0..n], keep_off[0..nk], style, on_visual and !over and bar == null, glow_layers and !glass, lit_cards[0..n], whole[0..n]);
+    if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[7]);
     // A card riding whole is its layer's (T2793): the desk composes without
     // it, so its memo holds while only such cards move. It stays in
     // `keep_off`, so every other layer still keeps off it, and in
@@ -15950,6 +15979,10 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     var desk_bands: [MAX_DRAG_NODES]pane_stack_strip.Band = undefined;
     @memcpy(desk_bands[0..nt], bands[0..nt]);
     self.syncBladeRides(desk_bands[0..nt], tucked[0..nt], style, on_visual and !over and bar == null and !glass);
+    if (pre_traced) {
+        _ = w32.QueryPerformanceCounter(&pre[8]);
+        stackTrace("stack trace deskpre slots={d} bar={d} also={d} visual={d} overlay={d} lights={d} shadows={d} blades={d}", .{ pre[1] - pre[0], pre[2] - pre[1], pre[3] - pre[2], pre[4] - pre[3], pre[5] - pre[4], pre[6] - pre[5], pre[7] - pre[6], pre[8] - pre[7] });
+    }
     if (self.hwnd) |hw| resizeTrace("desk-pre", hw);
     self.pane_desk.paint(desk_dc, area.left, area.top, w, h, desk_cards[0..nd], desk_bands[0..nt], style, self.desk_variant, lights[0..nl], self.busyHead(), bar, self.deskOpacity());
     if (self.hwnd) |hw| resizeTrace("desk-paint", hw);

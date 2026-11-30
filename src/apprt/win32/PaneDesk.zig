@@ -529,6 +529,8 @@ glow_spare: std.ArrayListUnmanaged(u32) = .empty,
 /// composed from (T2843), so the next build for that card reuses it.
 glow_keep: [2]GlowKeep = .{ .{}, .{} },
 glow_clock: u32 = 0,
+/// What the last kept build changed (`GlowLayer.dirty`'s storage).
+glow_dirty: Memo.Rects = .{ .w = 0, .h = 0 },
 /// Whether the last frame build reused its card's kept layer.
 glow_kept: bool = false,
 /// Under the window's stack trace (T2843): what each piece of the last glow
@@ -2600,17 +2602,107 @@ fn composeIn(
 pub const GlowPart = struct { ticks: i64 = 0, area: u32 = 0 };
 
 pub const GlowLayer = struct {
+    /// The rectangle the glow can reach.
     rect: busy_light.Rect,
+    /// The pixels' own rectangle, holding `rect` (T2843): a kept layer lives
+    /// on a canvas that only grows, so a glide that resizes the lit card
+    /// changes neither the layer's stride nor its surface. Transparent
+    /// outside `rect`.
+    canvas: busy_light.Rect,
+    /// `canvas`'s pixels, rows of its width.
     px: []const u32,
+    /// The parts of `canvas` (its own coordinates) that differ from what the
+    /// same keep returned as build `prev_gen` - none when nothing does; null
+    /// when all of it may. Valid until the next build.
+    dirty: ?[]const busy_light.Rect = null,
+    /// Which kept layer this is, and its build before and after this one:
+    /// a surface holding build `prev_gen` of keep `keep` needs only `dirty`.
+    keep: u8 = std.math.maxInt(u8),
+    prev_gen: u32 = 0,
+    gen: u32 = 0,
+
+    /// The layer's pixel at desk `(x, y)`; 0 off the canvas.
+    pub fn at(self: GlowLayer, x: i32, y: i32) u32 {
+        const c = self.canvas;
+        if (x < c.left or x >= c.right or y < c.top or y >= c.bottom) return 0;
+        const cw: usize = @intCast(c.right - c.left);
+        return self.px[@as(usize, @intCast(y - c.top)) * cw + @as(usize, @intCast(x - c.left))];
+    }
 };
 
 const GlowKeep = struct {
     memo: Memo = .{},
     card: usize = 0,
     rect: busy_light.Rect = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
+    canvas: busy_light.Rect = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
+    /// The pieces of `rect` the last build composed (the frame), so the
+    /// next one clears what falls outside its own.
+    parts: [4]busy_light.Rect = undefined,
+    nparts: usize = 0,
     px: std.ArrayListUnmanaged(u32) = .empty,
     used: u32 = 0,
 };
+
+/// Whether `inner` lies inside `outer`.
+fn holds(outer: busy_light.Rect, inner: busy_light.Rect) bool {
+    return inner.left >= outer.left and inner.top >= outer.top and inner.right <= outer.right and inner.bottom <= outer.bottom;
+}
+
+/// The canvas a kept layer grows to when `r` falls outside `c` (T2843):
+/// their union, with every side `r` pushed past carried to the desk's edge,
+/// so a glide that keeps widening the lit card regrows it once a side
+/// rather than every tick.
+fn growCanvas(c: busy_light.Rect, r: busy_light.Rect, w: i32, h: i32) busy_light.Rect {
+    return .{
+        .left = if (r.left < c.left) 0 else c.left,
+        .top = if (r.top < c.top) 0 else c.top,
+        .right = if (r.right > c.right) w else c.right,
+        .bottom = if (r.bottom > c.bottom) h else c.bottom,
+    };
+}
+
+/// Clear the pixels of `olds` that none of `news` covers, in `canvas`'s
+/// buffer `px`, and widen `box` over them. Row by row: on a row the frame
+/// covers at most a band or two columns, so each row is a few spans.
+fn clearUncovered(px: []u32, cv: busy_light.Rect, olds: []const busy_light.Rect, news: []const busy_light.Rect, out: *Memo.Rects) void {
+    const cw: usize = @intCast(cv.right - cv.left);
+    for (olds) |o| {
+        var bx: ?busy_light.Rect = null;
+        const box = &bx;
+        defer if (bx) |b| out.add(b.left - cv.left, b.top - cv.top, b.right - cv.left, b.bottom - cv.top);
+        var y = o.top;
+        while (y < o.bottom) : (y += 1) {
+            // The new pieces' spans on this row, in order of left edge.
+            var spans: [4][2]i32 = undefined;
+            var ns: usize = 0;
+            for (news) |n| {
+                if (y < n.top or y >= n.bottom or n.right <= o.left or n.left >= o.right) continue;
+                var k = ns;
+                while (k > 0 and spans[k - 1][0] > n.left) : (k -= 1) spans[k] = spans[k - 1];
+                spans[k] = .{ n.left, n.right };
+                ns += 1;
+            }
+            const row = px[@as(usize, @intCast(y - cv.top)) * cw ..][0..cw];
+            var x = o.left;
+            for (spans[0..ns]) |s| {
+                if (s[0] > x) clearSpan(row, cv.left, x, @min(s[0], o.right), y, box);
+                x = @max(x, s[1]);
+                if (x >= o.right) break;
+            }
+            if (x < o.right) clearSpan(row, cv.left, x, o.right, y, box);
+        }
+    }
+}
+
+fn clearSpan(row: []u32, x0: i32, l: i32, r: i32, y: i32, box: *?busy_light.Rect) void {
+    if (r <= l) return;
+    @memset(row[@intCast(l - x0)..@intCast(r - x0)], 0);
+    widen(box, .{ .left = l, .top = y, .right = r, .bottom = y + 1 });
+}
+
+fn widen(box: *?busy_light.Rect, r: busy_light.Rect) void {
+    box.* = if (box.*) |b| .{ .left = @min(b.left, r.left), .top = @min(b.top, r.top), .right = @max(b.right, r.right), .bottom = @max(b.bottom, r.bottom) } else r;
+}
 
 /// The rectangle a glow layer for `card` covers, clipped to a `w` x `h`
 /// buffer; null when none of it is on it.
@@ -2705,7 +2797,7 @@ fn glowLayerOf(
         fitList(&self.glow_spare, n) catch return null;
         const layer = self.glow_spare.items[0..n];
         if (!self.composeGlowRects(layer, r, parts[0..np], desk, cards, strips, on, bar)) return null;
-        return .{ .rect = r, .px = layer };
+        return .{ .rect = r, .canvas = r, .px = layer };
     }
     // The layer this card had last time (T2843): what lies outside every
     // rectangle a moved card, strip or bar changed - and inside the last
@@ -2717,7 +2809,8 @@ fn glowLayerOf(
     const keep = &self.glow_keep[ki];
     var todo: Memo.Rects = .{ .w = desk.w, .h = desk.h };
     var kept = false;
-    if (keep.memo.valid and keep.card == card) {
+    const desk_rect: busy_light.Rect = .{ .left = 0, .top = 0, .right = desk.w, .bottom = desk.h };
+    if (keep.memo.valid and keep.card == card and holds(desk_rect, keep.canvas)) {
         // The desk paint's trace reads these after it; this is not a paint.
         const why = full_why;
         const permille = full_permille;
@@ -2741,33 +2834,57 @@ fn glowLayerOf(
         }
     }
     if (!kept) for (parts[0..np]) |p| todo.add(p.left, p.top, p.right, p.bottom);
-    fitList(&self.glow_spare, n) catch return null;
-    const layer = self.glow_spare.items[0..n];
-    // The interior is transparent, and so is anything not laid below.
-    @memset(layer, 0);
-    if (kept) {
-        const rw: usize = @intCast(r.right - r.left);
-        const ow: usize = @intCast(keep.rect.right - keep.rect.left);
-        for (parts[0..np]) |p| {
-            const o = meet(p, keep.rect) orelse continue;
-            const cw: usize = @intCast(o.right - o.left);
-            var y = o.top;
-            while (y < o.bottom) : (y += 1) {
-                const dst = layer[@as(usize, @intCast(y - r.top)) * rw + @as(usize, @intCast(o.left - r.left)) ..][0..cw];
-                const src = keep.px.items[@as(usize, @intCast(y - keep.rect.top)) * ow + @as(usize, @intCast(o.left - keep.rect.left)) ..][0..cw];
-                @memcpy(dst, src);
-            }
+    // The canvas (T2843): a kept layer is updated where it lies, on a canvas
+    // that only grows - the frame's old pixels stay put, what the frame no
+    // longer covers is cleared, and only those and the composed pieces are
+    // new. Before, every build cleared and copied a whole layer the width
+    // of the rectangle, and the surface it went up on was remade at each
+    // new width.
+    var full_upload = !kept;
+    var cv = if (kept) keep.canvas else r;
+    if (kept and !holds(cv, r)) {
+        // Regrown: the old canvas copied into the new one's place.
+        cv = growCanvas(cv, r, desk.w, desk.h);
+        const cw: usize = @intCast(cv.right - cv.left);
+        fitList(&self.glow_spare, cw * @as(usize, @intCast(cv.bottom - cv.top))) catch return null;
+        @memset(self.glow_spare.items, 0);
+        const o = keep.canvas;
+        const ow: usize = @intCast(o.right - o.left);
+        var y = o.top;
+        while (y < o.bottom) : (y += 1) {
+            const dst = self.glow_spare.items[@as(usize, @intCast(y - cv.top)) * cw + @as(usize, @intCast(o.left - cv.left)) ..][0..ow];
+            @memcpy(dst, keep.px.items[@as(usize, @intCast(y - o.top)) * ow ..][0..ow]);
         }
+        std.mem.swap(std.ArrayListUnmanaged(u32), &self.glow_spare, &keep.px);
+        full_upload = true;
+    } else if (!kept) {
+        // Fresh: the interior is transparent, and so is anything not laid.
+        fitList(&keep.px, n) catch return null;
+        @memset(keep.px.items, 0);
     }
-    if (!self.composeGlowRects(layer, r, todo.slice(), desk, cards, strips, on, bar)) return null;
-    std.mem.swap(std.ArrayListUnmanaged(u32), &self.glow_spare, &keep.px);
+    const cn: usize = @as(usize, @intCast(cv.right - cv.left)) * @as(usize, @intCast(cv.bottom - cv.top));
+    const layer = keep.px.items[0..cn];
+    // What the last frame covered and this one does not goes back to clear;
+    // that and the composed pieces are what changed, in cv coordinates.
+    self.glow_dirty = .{ .w = cv.right - cv.left, .h = cv.bottom - cv.top };
+    if (kept) clearUncovered(layer, cv, keep.parts[0..keep.nparts], parts[0..np], &self.glow_dirty);
+    for (todo.slice()) |q| self.glow_dirty.add(q.left - cv.left, q.top - cv.top, q.right - cv.left, q.bottom - cv.top);
+    if (!self.composeGlowRects(layer, cv, todo.slice(), desk, cards, strips, on, bar)) {
+        keep.memo.valid = false;
+        return null;
+    }
+    const prev_gen = keep.used;
     keep.card = card;
     keep.rect = r;
+    keep.canvas = cv;
+    keep.parts = parts;
+    keep.nparts = np;
     keep.memo.store(desk.w, desk.h, self.desk_gen, cards, strips, on, bar, &.{});
     self.glow_clock +%= 1;
     keep.used = self.glow_clock;
     self.glow_kept = kept;
-    return .{ .rect = r, .px = keep.px.items[0..n] };
+    const d: ?[]const busy_light.Rect = if (full_upload) null else self.glow_dirty.slice();
+    return .{ .rect = r, .canvas = cv, .px = layer, .dirty = d, .keep = @intCast(ki), .prev_gen = prev_gen, .gen = keep.used };
 }
 
 /// `a` and `b`'s overlap, if any.
@@ -4301,24 +4418,36 @@ test "T2843: a glow layer rebuilt from its card's last one is the layer built fr
     var d = c;
     d.cards[0].top += 5;
     d.cards[0].left -= 4;
-    const steps = [_]Scene{ a, b, c, d };
+    // And back: the canvas has grown by now, so these update it in place.
+    const steps = [_]Scene{ a, b, c, d, b, c };
     var kept_builds: usize = 0;
     var stale_caught: usize = 0;
+    var in_place: usize = 0;
+    var dirty_needed: usize = 0;
+    const desk_px = w * h;
+    const got_d = try testing.allocator.alloc(u32, desk_px);
+    defer testing.allocator.free(got_d);
+    const want_d = try testing.allocator.alloc(u32, desk_px);
+    defer testing.allocator.free(want_d);
+    const prev_d = try testing.allocator.alloc(u32, desk_px);
+    defer testing.allocator.free(prev_d);
     for ([_]bool{ false, true }) |is_light| for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.25, 2 }) |scale| for ([_]usize{ 0, 1 }) |card| {
         const fill: color_math.Rgb = if (is_light) .{ .r = 250, .g = 250, .b = 250 } else .{ .r = 24, .g = 26, .b = 30 };
         const style: pane_elevation.CardStyle = .{ .fill = fill, .is_light = is_light, .scale = scale, .glass = glass };
         var pd: PaneDesk = .{};
         defer pd.deinit();
-        var prev: ?[]u32 = null;
-        var prev_rect: busy_light.Rect = undefined;
-        defer if (prev) |p| testing.allocator.free(p);
+        var prev_gen: ?u32 = null;
         for (steps, 0..) |s, si| {
             pd.paint(dc, 0, 0, w, h, &s.cards, &s.strips, style, null, &.{}, 0, s.bar, null);
             const got = pd.glowLayerOf(&s.cards, card, &s.strips, style, s.bar, true) orelse return error.TestUnexpectedResult;
             try testing.expectEqual(si > 0, pd.glow_kept);
             if (pd.glow_kept) kept_builds += 1;
-            const got_px = try testing.allocator.dupe(u32, got.px);
-            errdefer testing.allocator.free(got_px);
+            try testing.expect(holds(got.canvas, got.rect));
+            // Every pixel of the desk, the canvas outside the rectangle
+            // included: a stale pixel left there shows on the compositor.
+            for (0..h) |y| for (0..w) |x| {
+                got_d[y * w + x] = got.at(@intCast(x), @intCast(y));
+            };
             // The same scene on a desk that never built a layer.
             var fresh: PaneDesk = .{};
             defer fresh.deinit();
@@ -4326,35 +4455,67 @@ test "T2843: a glow layer rebuilt from its card's last one is the layer built fr
             const want = fresh.glowLayerOf(&s.cards, card, &s.strips, style, s.bar, true) orelse return error.TestUnexpectedResult;
             try testing.expect(!fresh.glow_kept);
             try testing.expectEqual(want.rect, got.rect);
-            try testing.expectEqualSlices(u32, want.px, got_px);
-            // Negative control: the last layer laid over this rectangle
-            // unchanged is NOT this layer, so a reuse that skipped the
-            // changed pixels would have been caught above.
-            if (prev) |p| {
-                const rw: usize = @intCast(got.rect.right - got.rect.left);
-                const ow: usize = @intCast(prev_rect.right - prev_rect.left);
-                var differs = false;
-                var y = @max(got.rect.top, prev_rect.top);
-                while (y < @min(got.rect.bottom, prev_rect.bottom) and !differs) : (y += 1) {
-                    var x = @max(got.rect.left, prev_rect.left);
-                    while (x < @min(got.rect.right, prev_rect.right)) : (x += 1) {
-                        const g = want.px[@as(usize, @intCast(y - got.rect.top)) * rw + @as(usize, @intCast(x - got.rect.left))];
-                        const o = p[@as(usize, @intCast(y - prev_rect.top)) * ow + @as(usize, @intCast(x - prev_rect.left))];
-                        if (g != o) {
-                            differs = true;
-                            break;
-                        }
-                    }
+            for (0..h) |y| for (0..w) |x| {
+                want_d[y * w + x] = want.at(@intCast(x), @intCast(y));
+            };
+            try testing.expectEqualSlices(u32, want_d, got_d);
+            if (prev_gen) |pg| {
+                // Negative control: the last layer unchanged is NOT this
+                // layer, so a reuse that skipped the changed pixels would
+                // have been caught above.
+                if (!std.mem.eql(u32, prev_d, want_d)) stale_caught += 1;
+                // An update in place names every pixel it changed: outside
+                // its dirty rects the canvas is the last build's, so a
+                // surface holding that build needs only them.
+                if (got.dirty) |rects| {
+                    in_place += 1;
+                    try testing.expectEqual(pg, got.prev_gen);
+                    var missed = false;
+                    for (0..h) |y| for (0..w) |x| {
+                        const xi: i32 = @intCast(x);
+                        const yi: i32 = @intCast(y);
+                        const named = for (rects) |q| {
+                            if (xi >= got.canvas.left + q.left and xi < got.canvas.left + q.right and yi >= got.canvas.top + q.top and yi < got.canvas.top + q.bottom) break true;
+                        } else false;
+                        if (!named and got_d[y * w + x] != prev_d[y * w + x]) missed = true;
+                    };
+                    try testing.expect(!missed);
+                    // And they were needed: without them a pixel is stale.
+                    if (!std.mem.eql(u32, prev_d, got_d)) dirty_needed += 1;
                 }
-                if (differs) stale_caught += 1;
-                testing.allocator.free(p);
             }
-            prev = got_px;
-            prev_rect = got.rect;
+            @memcpy(prev_d, got_d);
+            prev_gen = got.gen;
         }
     };
-    try testing.expectEqual(@as(usize, 2 * 2 * 3 * 2 * 3), kept_builds);
+    try testing.expectEqual(@as(usize, 2 * 2 * 3 * 2 * 5), kept_builds);
     try testing.expect(stale_caught >= kept_builds / 2);
+    // The back half of the walk updated in place, and changed something.
+    try testing.expect(in_place >= 2 * 2 * 3 * 2);
+    try testing.expect(dirty_needed >= in_place / 2);
+}
+
+test "T2843: clearing what the last frame covered keeps every pixel the new one covers" {
+    const testing = std.testing;
+    const cv: busy_light.Rect = .{ .left = 10, .top = 20, .right = 50, .bottom = 60 };
+    var px = [_]u32{7} ** (40 * 40);
+    const olds = [_]busy_light.Rect{.{ .left = 10, .top = 20, .right = 50, .bottom = 60 }};
+    const news = [_]busy_light.Rect{
+        .{ .left = 12, .top = 22, .right = 48, .bottom = 30 },
+        .{ .left = 30, .top = 30, .right = 40, .bottom = 50 },
+        .{ .left = 12, .top = 30, .right = 20, .bottom = 50 },
+    };
+    var out: Memo.Rects = .{ .w = 40, .h = 40 };
+    clearUncovered(&px, cv, &olds, &news, &out);
+    for (0..40) |yy| for (0..40) |xx| {
+        const x: i32 = @as(i32, @intCast(xx)) + 10;
+        const y: i32 = @as(i32, @intCast(yy)) + 20;
+        const covered = for (news) |n| {
+            if (x >= n.left and x < n.right and y >= n.top and y < n.bottom) break true;
+        } else false;
+        try testing.expectEqual(@as(u32, if (covered) 7 else 0), px[yy * 40 + xx]);
+    };
+    try testing.expect(out.len > 0);
 }
 
 test "T2843: a glow interior keeps clear of the rim band and the corners, and a card too small has none" {

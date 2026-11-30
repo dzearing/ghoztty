@@ -349,6 +349,11 @@ pub const Overlay = struct {
     h: i32 = 0,
     /// What changed in `px` since it last went up, in its own pixels.
     dirty: ?Rect = null,
+    /// `px` is all clear: nothing merged since it was last cleared or sized
+    /// (T2843). A window with nothing painting over its desk clears the
+    /// overlay on every desk paint, and clearing a desk-sized buffer cost a
+    /// glide tick ~0.2 ms a paint.
+    clean: bool = true,
 
     const alloc = std.heap.page_allocator;
 
@@ -367,7 +372,8 @@ pub const Overlay = struct {
 
     /// Nothing paints over the desk any more: the overlay is empty.
     pub fn clear(self: *Overlay) void {
-        @memset(self.px.items, 0);
+        if (!self.clean) @memset(self.px.items, 0);
+        self.clean = true;
         self.dirty = null;
     }
 
@@ -382,6 +388,7 @@ pub const Overlay = struct {
             try fit(&self.desk, n);
             try fit(&self.px, n);
             @memset(self.px.items, 0);
+            self.clean = true;
             self.w = w;
             self.h = h;
             self.dirty = null;
@@ -428,8 +435,42 @@ pub const Overlay = struct {
     }
 
     /// Clear `r` of the overlay, outside `keep`.
+    /// Row by row, as the spans between the `keep` rectangles that cross the
+    /// row (T2843): it runs over the paint's whole clip on every desk paint
+    /// under a painter, and a per-pixel test against `keep` cost a glide tick
+    /// ~0.2 ms each time.
     pub fn erase(self: *Overlay, raw: Rect, keep: []const Rect) void {
         const r = bandDirty(raw, self.w, self.h) orelse return;
+        const cw: usize = @intCast(self.w);
+        var spans: [8][2]i32 = undefined;
+        if (keep.len > spans.len) return self.erasePixels(r, keep);
+        var y = r.top;
+        while (y < r.bottom) : (y += 1) {
+            const row = self.px.items[@as(usize, @intCast(y)) * cw ..][0..cw];
+            // The keep spans on this row, in order of left edge.
+            var ns: usize = 0;
+            for (keep) |k| {
+                if (y < k.top or y >= k.bottom or k.right <= r.left or k.left >= r.right) continue;
+                var i = ns;
+                while (i > 0 and spans[i - 1][0] > k.left) : (i -= 1) spans[i] = spans[i - 1];
+                spans[i] = .{ k.left, k.right };
+                ns += 1;
+            }
+            var x = r.left;
+            for (spans[0..ns]) |s| {
+                const end = @min(s[0], r.right);
+                if (end > x) @memset(row[@intCast(x)..@intCast(end)], 0);
+                x = @max(x, s[1]);
+                if (x >= r.right) break;
+            }
+            if (x < r.right) @memset(row[@intCast(x)..@intCast(r.right)], 0);
+        }
+        self.dirty = unite(self.dirty, r);
+    }
+
+    /// `erase` a pixel at a time: the reference, and the way for more keep
+    /// rectangles than a row's span list holds.
+    fn erasePixels(self: *Overlay, r: Rect, keep: []const Rect) void {
         const cw: usize = @intCast(self.w);
         var y = r.top;
         while (y < r.bottom) : (y += 1) {
@@ -470,6 +511,7 @@ pub const Overlay = struct {
                 o.* = if ((s ^ d) & 0x00FF_FFFF == 0) 0 else s | 0xFF00_0000;
             }
         }
+        self.clean = false;
         self.dirty = unite(self.dirty, r);
     }
 
@@ -927,6 +969,8 @@ pub const Host = struct {
     glows: [2]GlowVis = .{ .{}, .{} },
     /// Glow uploads since the window last read them.
     glow_uploads: u32 = 0,
+    /// Of those, the ones that sent only what changed (T2843).
+    glow_partial: u32 = 0,
     /// Glow surfaces created (T2843): one per size a layer took.
     glow_surfaces: u32 = 0,
     /// A step of a glow layer failed on this host; the glow stays in the
@@ -1526,8 +1570,11 @@ pub const Host = struct {
 
     /// Glow layer `i`'s `w` x `h` premultiplied pixels, at `(x, y)` in the
     /// desk's own pixels, under the overlay. Built the first time, at
-    /// opacity 0; `glowFade` shows it. Commits.
-    pub fn glowUpload(self: *Host, i: usize, px: []const u32, x: i32, y: i32, w: i32, h: i32) Error!void {
+    /// opacity 0; `glowFade` shows it. Only `dirty` (the layer's own
+    /// coordinates) when the surface already holds the rest (T2843): a glide
+    /// that resizes the lit card changes a band of it. Null: all of it, which
+    /// a new surface takes anyway. Commits.
+    pub fn glowUpload(self: *Host, i: usize, px: []const u32, x: i32, y: i32, w: i32, h: i32, dirty: ?[]const Rect) Error!void {
         const desk = self.desk_visual orelse return error.Unavailable;
         if (w <= 0 or h <= 0 or px.len < @as(usize, @intCast(w)) * @as(usize, @intCast(h))) return error.ComFailed;
         const g = &self.glows[i];
@@ -1556,7 +1603,9 @@ pub const Host = struct {
             g.x = std.math.minInt(i32);
         }
         const vis = g.visual.?;
+        var whole = dirty == null;
         if (g.surface == null or w != g.w or h != g.h) {
+            whole = true;
             stage = "glow-surface";
             if (g.surface) |old| release(old);
             g.surface = null;
@@ -1577,7 +1626,15 @@ pub const Host = struct {
             g.y = y;
         }
         stage = "glow-upload";
-        try self.drawRect(g.surface.?, px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
+        if (whole) {
+            try self.drawRect(g.surface.?, px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
+        } else {
+            for (dirty.?) |d| {
+                const r = bandDirty(d, w, h) orelse continue;
+                try self.drawRect(g.surface.?, px, w, r);
+            }
+            self.glow_partial +|= 1;
+        }
         self.glow_uploads +|= 1;
         stage = "";
         try self.commit();
@@ -2739,6 +2796,64 @@ test "T2545: what the flat desk sent is what its shadow holds" {
 test "loss labels name the cause" {
     try std.testing.expectEqualStrings("simulated (debug test hook)", Loss.simulated.label());
     try std.testing.expect(std.mem.indexOf(u8, Loss.d3d_removed.label(), "removed") != null);
+}
+
+test "T2843: the overlay's erase by spans clears exactly what the per-pixel erase does" {
+    const testing = std.testing;
+    const w = 37;
+    const h = 23;
+    var fast: Overlay = .{};
+    defer fast.deinit();
+    var slow: Overlay = .{};
+    defer slow.deinit();
+    const src = [_]u32{0} ** (w * h);
+    try fast.deskUploaded(&src, w, h, null, false, &.{});
+    try slow.deskUploaded(&src, w, h, null, false, &.{});
+    const keeps = [_][]const Rect{
+        &.{},
+        &.{.{ .left = 5, .top = 3, .right = 20, .bottom = 15 }},
+        // Overlapping, out of order, one past the buffer's edge.
+        &.{ .{ .left = 18, .top = 0, .right = 40, .bottom = 9 }, .{ .left = 2, .top = 5, .right = 22, .bottom = 30 } },
+        &.{ .{ .left = 0, .top = 0, .right = 37, .bottom = 2 }, .{ .left = 10, .top = 10, .right = 11, .bottom = 11 }, .{ .left = 30, .top = 4, .right = 36, .bottom = 20 } },
+    };
+    const rects = [_]Rect{
+        .{ .left = 0, .top = 0, .right = w, .bottom = h },
+        .{ .left = 3, .top = 1, .right = 25, .bottom = 19 },
+        .{ .left = -4, .top = 12, .right = 50, .bottom = 30 },
+    };
+    var cleared_kept_out: usize = 0;
+    for (keeps) |keep| for (rects) |r| {
+        @memset(fast.px.items, 0xFF112233);
+        @memset(slow.px.items, 0xFF112233);
+        fast.erase(r, keep);
+        slow.erasePixels(bandDirty(r, w, h).?, keep);
+        try testing.expectEqualSlices(u32, slow.px.items, fast.px.items);
+        try testing.expectEqual(slow.takeDirty(), fast.takeDirty());
+        if (keep.len > 0) {
+            for (fast.px.items) |p| {
+                if (p != 0) {
+                    cleared_kept_out += 1;
+                    break;
+                }
+            }
+        }
+    };
+    // The keep rectangles really were kept somewhere.
+    try testing.expect(cleared_kept_out >= (keeps.len - 1) * rects.len);
+
+    // A clear skips the buffer only while nothing was merged into it.
+    var o: Overlay = .{};
+    defer o.deinit();
+    try o.deskUploaded(&src, w, h, null, false, &.{});
+    try testing.expect(o.clean);
+    var painted = [_]u32{0} ** (w * h);
+    painted[40] = 0x00AABBCC;
+    o.merge(&painted, .{ .left = 0, .top = 0, .right = w, .bottom = h });
+    try testing.expect(!o.clean);
+    try testing.expectEqual(@as(u32, 0xFFAABBCC), o.px.items[40]);
+    o.clear();
+    try testing.expect(o.clean);
+    try testing.expectEqual(@as(u32, 0), o.px.items[40]);
 }
 
 test "T3002: the overlay's buffers fit a window that shrank" {
