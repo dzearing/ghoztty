@@ -1,15 +1,15 @@
 {
     "guard":  "pane-drag-ghost",
     "script":  "test/win32/pane-drag-ghost.ps1",
-    "generated":  "2026-11-30T10:48:25-08:00",
-    "commit":  "4b8084398e",
+    "generated":  "2026-11-30T12:18:14-08:00",
+    "commit":  "a897a2998b",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_drag_ghost.zig":  "76b8876884de6afdb26c2d0b2866d22480f70fe793ca02dac18ff4f3aeef63fc",
                   "src/apprt/win32/PaneDragGhost.zig":  "75cb6d32f4313912ab7ddcd73a624140ca91ae60ca583fccd5f5f1d69658fea2",
-                  "src/apprt/win32/Window.zig":  "e6cc2dd9f7fbbd22d3bb7d28dee58b2ae6b690e8cd30f7c29041cd0b0071e469",
+                  "src/apprt/win32/Window.zig":  "45b0afc495dea109478f2716c6945432f137736e6db20502dced81de78b869ce",
                   "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc"
               },
     "code":  {

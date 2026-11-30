@@ -1,8 +1,8 @@
 {
     "guard":  "rearrange-drag",
     "script":  "test/win32/rearrange-drag.ps1",
-    "generated":  "2026-11-30T10:52:37-08:00",
-    "commit":  "4b8084398e",
+    "generated":  "2026-11-30T12:22:28-08:00",
+    "commit":  "a897a2998b",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/drop_highlight.zig":  "7056bd6cbc735dace5e1ce6dab0b903a4375cc09ccfc98f998bf8709146648e3",
                   "src/apprt/win32/DropHighlight.zig":  "b8fc223144b4c3aae404684db9f27d12839ff11451dcca6a19aaf8b88687f9d8",
                   "src/apprt/win32/pane_drop.zig":  "39d64882481a626ec63fe66146687be97ef6071de608ee669eb3551e4228e53a",
-                  "src/apprt/win32/Window.zig":  "e6cc2dd9f7fbbd22d3bb7d28dee58b2ae6b690e8cd30f7c29041cd0b0071e469",
+                  "src/apprt/win32/Window.zig":  "45b0afc495dea109478f2716c6945432f137736e6db20502dced81de78b869ce",
                   "src/datastruct/split_tree.zig":  "bbed4dd3ce63b9a6a44be59064691beac8a779697338b95049b4cc8239aded71",
                   "test/win32/rearrange-drag.ps1":  "9b2a7da1a834fa3d632f2bcf6b6b54d41a4e4bcdd1e9e8718d6f33e2785a9135"
               },

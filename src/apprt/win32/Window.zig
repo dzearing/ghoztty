@@ -9975,9 +9975,18 @@ fn vacatedBoxOwedOff() bool {
 /// Whether a layout pass's vacated-strip desk paint is its last band paint
 /// (T2577): on a window with no redirection surface every band it paints is
 /// in the visual tree, committed, so the band paint after it repeats it.
+///
+/// The same holds with a redirection surface while the desk is a visual
+/// (T2843, `GHOZTTY_COMP_CHROME=1`): the desk target is topmost=FALSE, so the
+/// desk visual lies over every GDI pixel of the desk, and the vacated paint
+/// already composed, uploaded and committed the desk, its bands, headers and
+/// strips. The band paint after it re-uploaded the column the moved panes
+/// left invalid in that hidden GDI surface and committed again - ~0.2 ms of
+/// every glide tick, with nothing on screen to show for it.
 /// `GHOZTTY_RESIZE_REPAINT_BANDS=1` keeps the second paint, for an A/B film.
 fn vacatedPaintIsFinal(self: *const Window) bool {
-    if (!self.noredir) return false;
+    const live_desk = if (self.chrome_host) |*ch| ch.deskLive() else false;
+    if (!self.noredir and !live_desk) return false;
     if (repaint_bands_state == null)
         repaint_bands_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_REPAINT_BANDS");
     return !repaint_bands_state.?;
