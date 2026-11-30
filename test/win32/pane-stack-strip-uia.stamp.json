@@ -1,15 +1,15 @@
 {
     "guard":  "pane-stack-strip-uia",
     "script":  "test/win32/pane-stack-strip-uia.ps1",
-    "generated":  "2026-11-30T03:06:33-08:00",
-    "commit":  "37292ac652",
+    "generated":  "2026-11-30T05:21:11-08:00",
+    "commit":  "03c9ea81be",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/strip_uia.zig":  "b3aa56a2be440c387364d480521c68a6e77ca45eb6a6b2940a8df1208ece2507",
                   "src/apprt/win32/strip_uia_provider.zig":  "f07512e989ad6d1f74b1355306c976e2f1fa8dece85f444fdc4e81d369e4ea03",
-                  "src/apprt/win32/Window.zig":  "37362646d6839ecb7d4f15f83f6a68feb1b881934aca3543e7e30411c30ccb61",
+                  "src/apprt/win32/Window.zig":  "c0a641e149b873994fa55f7652c6ce2abe1925b2d3d061dfa3364fd7669ec144",
                   "test/win32/lib/UiaProbe.ps1":  "ea1009561f8b961b6bbd9a4f58bfcba40fc187e38ed5dc0172d6f809739f1c1b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5"
               },
