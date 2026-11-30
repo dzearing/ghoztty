@@ -1473,5 +1473,24 @@
 </description>
             <enclosure url="https://github.com/dzearing/ghoztty/releases/download/v1.56.0/Ghoztty-1.56.0-arm64.dmg" type="application/octet-stream" sparkle:edSignature="rYTpF3eKk3iGK2GSwIUghKvs3jxtoOcIL8iTgt9r9o1Ip93cZiAgk7NS/855ZQ02jpLKcoI5KFfyVbXi6wtGDg==" length="27795545" />
         </item>
+        <item>
+            <title>Version 1.57.0</title>
+            <sparkle:version>1.57.0</sparkle:version>
+            <sparkle:shortVersionString>1.57.0</sparkle:shortVersionString>
+            <pubDate>Mon, 30 Nov 2026 03:47:12 +0000</pubDate>
+            <description>{
+  "version": "1.57.0",
+  "sections": [
+    { "title": "Viewer panes",
+      "items": [
+        { "title": "No more popup on selected text", "text": "Selecting text in a viewer no longer pops up a Quote / Copy toolbar; select and copy as usual." },
+        { "title": "Feedback button removed", "text": "The comment button at the end of the address bar is gone, along with its composer and the reports it wrote. The bundled /process-feedback skill is retired; Set Up Agent Integrations removes an installed copy." },
+        { "title": "Click anywhere in the address field", "text": "Clicking above, below or beside the text in the address field now focuses it and places the caret where you clicked, as a click on the text does." }
+      ] }
+  ]
+}
+</description>
+            <enclosure url="https://github.com/dzearing/ghoztty/releases/download/v1.57.0/Ghoztty-1.57.0-arm64.dmg" type="application/octet-stream" sparkle:edSignature="Sp27K9QAATSwW+pCGcSFAvPfy4RYorbAEKH0Fs9bpnUyy7V6OfdnIu8fNv6KGC3Gtj1bkBCsN6yqhGtfVyrKDA==" length="27645819" />
+        </item>
     </channel>
 </rss>
