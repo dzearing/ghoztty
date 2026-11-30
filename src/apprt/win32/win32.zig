@@ -2170,6 +2170,7 @@ pub extern "gdi32" fn BitBlt(hdcDest: HDC, x: i32, y: i32, cx: i32, cy: i32, hdc
 /// alpha-correct chrome buffer has to be for this paint).
 pub extern "gdi32" fn GetClipBox(hdc: HDC, lprect: *RECT) callconv(.winapi) i32;
 pub extern "gdi32" fn SetViewportOrgEx(hdc: HDC, x: i32, y: i32, lppt: ?*POINT) callconv(.winapi) i32;
+pub extern "gdi32" fn GetViewportOrgEx(hdc: HDC, lppt: *POINT) callconv(.winapi) i32;
 pub extern "gdi32" fn OffsetViewportOrgEx(hdc: HDC, x: i32, y: i32, lppt: ?*POINT) callconv(.winapi) i32;
 // DrawTextW is exported by user32.dll, not gdi32.dll. The previous
 // declaration on gdi32 worked only because user32 was linked anyway.

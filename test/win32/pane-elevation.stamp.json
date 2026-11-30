@@ -1,15 +1,15 @@
 {
     "guard":  "pane-elevation",
     "script":  "test/win32/pane-elevation.ps1",
-    "generated":  "2026-11-29T01:39:38-08:00",
-    "commit":  "cddf7587eb",
+    "generated":  "2026-11-29T17:27:59-08:00",
+    "commit":  "f5efec4eb1",
     "uncommitted":  [
                         "src/apprt/win32/PaneDesk.zig"
                     ],
     "files":  {
                   "src/apprt/win32/desk_palette.zig":  "4f8f2fe7c1e442e280ac18c0e3923ac6bba9a8e73fa4b052f452e2c479fd2484",
                   "src/apprt/win32/pane_elevation.zig":  "9af0019bdcaac1dd31def64f3fa7e633aaf03ba472ecbcd08aa659372798e0c5",
-                  "src/apprt/win32/PaneDesk.zig":  "a8f92f2df61fcb8c80d5009282e18a1102622e948271cd5310f94668a78f2c5a",
+                  "src/apprt/win32/PaneDesk.zig":  "e3ba4cd4516dd42fdeadece616429425f9f2baad9b5f28d78961355547a4bd2a",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
                   "test/win32/lib/PaintWait.ps1":  "7203cb0ebfc11c1b3379e37f667d6d35cacf64be48f87818a427ec65322d832f",
                   "test/win32/pane-elevation.ps1":  "b42db73ae79459ead9ed46dcfe748280bd038f0819246948e828bcf64f667a56"

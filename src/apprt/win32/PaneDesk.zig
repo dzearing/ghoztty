@@ -1670,12 +1670,71 @@ fn addLightStrips(self: *const PaneDesk, rects: *Memo.Rects, comp: Dib) void {
     }
 }
 
+/// A paint's changed rects go to the window as ONE blit of their bounding
+/// box, clipped to their union, not one `StretchDIBits` each (T3953). Every
+/// window blit can wait on the redirected surface while DWM is behind, and
+/// the wait is per call: a slow 4K fold-glide tick was 11-17 blits, several
+/// of them blocking 5-7 ms on ~0.1 ms of CPU. Same ReleaseFast build,
+/// interleaved 4K A/B (temp\t3953-ab-*.txt): merged 10 of 10 drags with no
+/// tick over 16.7 ms (max 14.4), per rect 9 of 10 with 1-3 (max 19.3); mean
+/// tick 4.31 vs 4.57 ms. `GHOZTTY_DESK_BLIT_SPLIT` blits rect by rect again,
+/// the A/B control.
+fn blitMerge() bool {
+    if (blit_merge_state) |v| return v;
+    const v = !std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DESK_BLIT_SPLIT");
+    blit_merge_state = v;
+    return v;
+}
+var blit_merge_state: ?bool = null;
+
+/// `rects` of `comp` as one clipped blit (`blitMerge`). False when there is
+/// nothing to merge or the clip could not be built, and the caller blits
+/// rect by rect.
+fn blitMerged(hdc: w32.HDC, origin_x: i32, origin_y: i32, comp: Dib, rects: []const busy_light.Rect) bool {
+    var box: ?busy_light.Rect = null;
+    var n: usize = 0;
+    for (rects) |r| {
+        const c = clipTo(r, comp.w, comp.h) orelse continue;
+        n += 1;
+        box = if (box) |b| .{
+            .left = @min(b.left, c.left),
+            .top = @min(b.top, c.top),
+            .right = @max(b.right, c.right),
+            .bottom = @max(b.bottom, c.bottom),
+        } else c;
+    }
+    const bb = box orelse return true;
+    if (n < 2) return false;
+    // The clip is in device units: the rects' place in the DC plus its
+    // viewport origin.
+    var vp: w32.POINT = .{ .x = 0, .y = 0 };
+    _ = w32.GetViewportOrgEx(hdc, &vp);
+    const dx = origin_x + vp.x;
+    const dy = origin_y + vp.y;
+    const rgn = w32.CreateRectRgn(0, 0, 0, 0) orelse return false;
+    defer _ = w32.DeleteObject(rgn);
+    const one = w32.CreateRectRgn(0, 0, 0, 0) orelse return false;
+    defer _ = w32.DeleteObject(one);
+    for (rects) |r| {
+        const c = clipTo(r, comp.w, comp.h) orelse continue;
+        _ = w32.SetRectRgn(one, c.left + dx, c.top + dy, c.right + dx, c.bottom + dy);
+        if (w32.CombineRgn(rgn, rgn, one, w32.RGN_OR) == 0) return false;
+    }
+    const saved = w32.SaveDC(hdc);
+    if (saved == 0) return false;
+    defer _ = w32.RestoreDC(hdc, saved);
+    if (w32.ExtSelectClipRgn(hdc, rgn, w32.RGN_AND) == 0) return false;
+    blitPixels(hdc, origin_x, origin_y, comp, bb);
+    return true;
+}
+
 /// `rects` of `comp` onto the window, through `out` on a translucent one
 /// (T2454). There every rect is rebuilt into `out` first and this paint's
 /// names laid on them once (T2496: the callers put the names' rects among
 /// `rects`), and only then does anything go to the window.
 fn blitShown(self: *PaneDesk, hdc: w32.HDC, origin_x: i32, origin_y: i32, comp: Dib, desk: Desk, opacity: ?u8, rects: []const busy_light.Rect) void {
     const o = opacity orelse {
+        if (blitMerge() and blitMerged(hdc, origin_x, origin_y, comp, rects)) return;
         for (rects) |r| {
             if (r.right <= r.left or r.bottom <= r.top) continue;
             blitPixels(hdc, origin_x, origin_y, comp, r);

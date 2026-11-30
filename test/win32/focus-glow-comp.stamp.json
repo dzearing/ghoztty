@@ -1,14 +1,14 @@
 {
     "guard":  "focus-glow-comp",
     "script":  "test/win32/focus-glow-comp.ps1",
-    "generated":  "2026-11-29T01:22:45-08:00",
-    "commit":  "cddf7587eb",
+    "generated":  "2026-11-29T17:19:19-08:00",
+    "commit":  "f5efec4eb1",
     "uncommitted":  [
                         "src/apprt/win32/PaneDesk.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "40d803e13b408ed148d2f322188d3f5ddc8f2187f322e4c67cee3b4efdd341d9",
-                  "src/apprt/win32/PaneDesk.zig":  "a8f92f2df61fcb8c80d5009282e18a1102622e948271cd5310f94668a78f2c5a",
+                  "src/apprt/win32/PaneDesk.zig":  "e3ba4cd4516dd42fdeadece616429425f9f2baad9b5f28d78961355547a4bd2a",
                   "test/win32/focus-glow-comp.ps1":  "a6206b2945256087732ab9b259b789e645406c14ce428df59c19d60e4dd987bc"
               },
     "code":  {
