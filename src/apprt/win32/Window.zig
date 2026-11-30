@@ -10563,6 +10563,59 @@ fn syncGlowLayers(
 /// Take every glow layer down: the desk is off the compositor, or about to
 /// carry the glow itself. A move still under way goes back on the window's
 /// own clock.
+/// Whether the desk composes the focus glow itself this paint (T2843): no
+/// fade is running and no glowing card rides whole. Then `out` holds
+/// `glows` with each card re-indexed into the desk's own card list, the one
+/// without the cards that ride whole.
+fn glowAtRest(self: *const Window, glows: []const pane_elevation.Glow, whole: []const bool, out: *[2]pane_elevation.Glow) bool {
+    if (glowRestOff()) return false;
+    if (std.time.milliTimestamp() - self.glow_t0_ms < pane_elevation.GLOW_FADE_MS) return false;
+    if (glows.len > out.len) return false;
+    return deskGlows(glows, whole, out[0..glows.len]);
+}
+
+/// `glows` re-indexed past the cards that ride whole, into `out`; false
+/// when one of them glows round such a card.
+fn deskGlows(glows: []const pane_elevation.Glow, whole: []const bool, out: []pane_elevation.Glow) bool {
+    for (glows, out) |g, *o| {
+        if (g.card < whole.len and whole[g.card]) return false;
+        var skipped: usize = 0;
+        for (whole[0..@min(g.card, whole.len)]) |wh| {
+            if (wh) skipped += 1;
+        }
+        o.* = .{ .card = g.card - skipped, .level = g.level };
+    }
+    return true;
+}
+
+var glow_rest_off_state: ?bool = null;
+
+/// `GHOZTTY_COMP_GLOW_REST=0` keeps the glow on its layers at rest too: the
+/// A/B arm of T2843's glide measurement.
+fn glowRestOff() bool {
+    if (glow_rest_off_state) |v| return v;
+    var buf: [8]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const raw = std.process.getEnvVarOwned(fba.allocator(), "GHOZTTY_COMP_GLOW_REST") catch null;
+    const v = if (raw) |r| std.mem.eql(u8, r, "0") else false;
+    glow_rest_off_state = v;
+    return v;
+}
+
+test "deskGlows re-indexes past whole cards and refuses a whole glowing card" {
+    var out: [2]pane_elevation.Glow = undefined;
+    const whole = [_]bool{ true, false, true, false };
+    try std.testing.expect(deskGlows(&.{.{ .card = 3, .level = 1 }}, &whole, out[0..1]));
+    try std.testing.expectEqual(@as(usize, 1), out[0].card);
+    try std.testing.expect(deskGlows(&.{ .{ .card = 1, .level = 0.5 }, .{ .card = 3, .level = 0.5 } }, &whole, out[0..2]));
+    try std.testing.expectEqual(@as(usize, 0), out[0].card);
+    try std.testing.expectEqual(@as(usize, 1), out[1].card);
+    try std.testing.expect(!deskGlows(&.{.{ .card = 2, .level = 1 }}, &whole, out[0..1]));
+    // No card rides whole: the indices are the desk's as they stand.
+    try std.testing.expect(deskGlows(&.{.{ .card = 2, .level = 1 }}, &.{}, out[0..1]));
+    try std.testing.expectEqual(@as(usize, 2), out[0].card);
+}
+
 fn dropGlowLayers(self: *Window) void {
     for (&self.glow_layers, 0..) |*g, i| {
         if (g.view == null) continue;
@@ -13144,7 +13197,7 @@ var stack_ring: trace_ring.Ring(65536, 256) = .{};
 
 /// `paintMovedBands`' phase ends on the QPC clock (T2732), read by the
 /// vacated-strip paint's stack trace line. UI thread only.
-var moved_band_stamps: struct { desk: i64 = 0, headers: i64 = 0, glow: i64 = 0, under: i64 = 0, glass: i64 = 0 } = .{};
+var moved_band_stamps: struct { desk: i64 = 0, headers: i64 = 0, strips: i64 = 0, flushed: i64 = 0, glow: i64 = 0, under: i64 = 0, glass: i64 = 0 } = .{};
 /// T2947: the glass slices `syncGlassBackdrops` sent during the stamps above,
 /// and what sending them cost (QPC ticks), terminals and viewers apart.
 var glass_send_stats: struct { terms: u32 = 0, term_ticks: i64 = 0, viewers: u32 = 0, viewer_ticks: i64 = 0 } = .{};
@@ -14489,6 +14542,7 @@ fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
     defer if (host) |h| {
         if (self.hwnd) |w| resizeTrace("bands-flush", w);
         h.flush() catch self.deskVisualFailed();
+        if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&moved_band_stamps.flushed);
         if (self.hwnd) |w| resizeTrace("bands-flushed", w);
     };
     // The flat style's bands to its desk visual (T2545), strips included.
@@ -14507,6 +14561,7 @@ fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
     // A strip moves with its stack, and a banner change re-lays the window
     // out, so the relabelled strip is painted here too (T2109).
     if (!flat) self.paintStackStrips(hdc);
+    if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&moved_band_stamps.strips);
 }
 
 /// Paint divider lines between split panes in the active tab.
@@ -14871,8 +14926,9 @@ fn clearVacatedPaneStrips(self: *Window, hwnd: w32.HWND, old: []const w32.RECT) 
             const lb = self.pane_desk.last_blit;
             var also_area: i64 = 0;
             for (self.pane_desk.also_blit) |r| also_area += @as(i64, r.right - r.left) * (r.bottom - r.top);
-            stackTrace("stack trace vacated tail glow={d} under={d} glass={d} bands={d} terms={d} term_ticks={d} viewers={d} viewer_ticks={d} blit={d} blit_rects={d} also={d} also_rects={d} rgn={d}/{d}", .{
+            stackTrace("stack trace vacated tail glow={d} under={d} glass={d} bands={d} strips={d} flushed={d} terms={d} term_ticks={d} viewers={d} viewer_ticks={d} blit={d} blit_rects={d} also={d} also_rects={d} rgn={d}/{d}", .{
                 at(s.done, b.glow), at(s.done, b.under), at(s.done, b.glass), at(s.done, b.desk),
+                at(b.headers, b.strips), at(b.headers, b.flushed),
                 g.terms,            g.term_ticks,       g.viewers,          g.viewer_ticks,
                 if (lb) |r| r.area() else -1, if (lb) |r| r.len else 0,
                 also_area,          self.pane_desk.also_blit.len,
@@ -15922,16 +15978,18 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     defer self.pane_desk.sink = null;
     // On the compositor the glow is its own layers over a desk composed
     // without it (T2574), so a focus move fades there and repaints nothing.
-    const glow_layers = on_visual and self.glowOnCompositor();
+    // Only while a fade runs, though (T2843): at rest the desk composes the
+    // glow itself, below.
+    const glow_capable = on_visual and self.glowOnCompositor();
     // And the busy lights go over those layers (T2626), as the window draws
     // them over the glow: a ring left in the desk sat under them.
-    self.syncLightsApart(glow_layers);
+    self.syncLightsApart(glow_capable);
     const style: pane_elevation.CardStyle = .{
         .fill = fill,
         .is_light = color_math.isLight(fill),
         .scale = self.scale,
         .glass = glass,
-        .glows = if (glow_layers) glows[0..0] else glows[0..ng],
+        .glows = if (glow_capable) glows[0..0] else glows[0..ng],
     };
     // Each tree pane's card shadow as its own visual (T2741), riding with the
     // pane's: a card whose shadow went up is composed without it. Only over
@@ -15958,7 +16016,7 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     @memcpy(glow_cards[0..nc], cards[0..nc]);
     var whole = [_]bool{false} ** MAX_DRAG_NODES;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[6]);
-    self.syncTreeShadows(slots[0..n], cards[0..n], keep_off[0..nk], style, on_visual and !over and bar == null, glow_layers and !glass, lit_cards[0..n], whole[0..n]);
+    self.syncTreeShadows(slots[0..n], cards[0..n], keep_off[0..nk], style, on_visual and !over and bar == null, glow_capable and !glass, lit_cards[0..n], whole[0..n]);
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[7]);
     // A card riding whole is its layer's (T2793): the desk composes without
     // it, so its memo holds while only such cards move. It stays in
@@ -15971,6 +16029,18 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         desk_cards[nd] = c;
         nd += 1;
     }
+    // At rest the glow is the desk's (T2843), as on GDI: a layer is there
+    // for the compositor to FADE, and with no fade running it only cost a
+    // second compose of every pixel the glow reaches that a paint changed -
+    // on a fold glide, the band the lit card's moving edge sweeps, on every
+    // tick. The glow is the card's backmost layer (`paintCardsWith`), so the
+    // shadow and card layers over the desk lie over it in the order they
+    // would be composed. Not for a lit card riding whole: the desk composes
+    // without it, so its glow stays a layer.
+    var desk_glows: [2]pane_elevation.Glow = undefined;
+    const glow_layers = glow_capable and !self.glowAtRest(glows[0..ng], whole[0..n], &desk_glows);
+    var desk_style = style;
+    if (glow_capable and !glow_layers) desk_style.glows = desk_glows[0..ng];
     self.noteDeskFullCards(slots[0..n], glow_cards[0..n], whole[0..n]);
     // Each resting strip's blade shadow as its own layer (T2796), over the
     // card layers, on the same terms as theirs: the desk composes those
@@ -15984,9 +16054,16 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         stackTrace("stack trace deskpre slots={d} bar={d} also={d} visual={d} overlay={d} lights={d} shadows={d} blades={d}", .{ pre[1] - pre[0], pre[2] - pre[1], pre[3] - pre[2], pre[4] - pre[3], pre[5] - pre[4], pre[6] - pre[5], pre[7] - pre[6], pre[8] - pre[7] });
     }
     if (self.hwnd) |hw| resizeTrace("desk-pre", hw);
-    self.pane_desk.paint(desk_dc, area.left, area.top, w, h, desk_cards[0..nd], desk_bands[0..nt], style, self.desk_variant, lights[0..nl], self.busyHead(), bar, self.deskOpacity());
+    self.pane_desk.paint(desk_dc, area.left, area.top, w, h, desk_cards[0..nd], desk_bands[0..nt], desk_style, self.desk_variant, lights[0..nl], self.busyHead(), bar, self.deskOpacity());
     if (self.hwnd) |hw| resizeTrace("desk-paint", hw);
-    if (glow_layers) self.syncGlowLayers(slots[0..n], glow_cards[0..nc], bands[0..nt], style, bar) else self.dropGlowLayers();
+    if (glow_layers) self.syncGlowLayers(slots[0..n], glow_cards[0..nc], bands[0..nt], style, bar) else {
+        if (glow_capable) for (self.glow_layers) |g| {
+            if (g.view == null) continue;
+            log.info("focus glow at rest in the desk glows={d}", .{ng});
+            break;
+        };
+        self.dropGlowLayers();
+    }
     if (self.hwnd) |hw| resizeTrace("desk-glow", hw);
     if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&moved_band_stamps.glow);
     // On the compositor the visual already lies under every pane.

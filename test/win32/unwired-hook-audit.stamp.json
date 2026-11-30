@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-11-30T09:32:51-08:00",
-    "commit":  "4a10e881aa",
+    "generated":  "2026-11-30T11:36:25-08:00",
+    "commit":  "4b8084398e",
     "uncommitted":  [
 
                     ],
@@ -644,7 +644,7 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "f9d6c2fa501f1aee23b16a1848d5b1f69ec84850bc42fb31d3667e891d2a63d9",
-                  "src/apprt/win32/Window.zig":  "1e69c448c596bee85318fd7c2f767daa021b056dd47921595dd91a914f00bea3",
+                  "src/apprt/win32/Window.zig":  "e6cc2dd9f7fbbd22d3bb7d28dee58b2ae6b690e8cd30f7c29041cd0b0071e469",
                   "src/apprt/win32/window_active.zig":  "9c82c52ed63a12a6670d7d1dd891f8f59c504ce50811e3a65620f647e787f944",
                   "src/apprt/win32/window_broadcast.zig":  "fc5995714ac90f0cd549c8ab3466748b2cc43bb47593ba01e439c358a8f0b054",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",
@@ -1445,7 +1445,7 @@
                   "test/win32/floor-lane-webview-settle.ps1":  "c45d516f0afb72aeaf60e6ff3389619b722763144eebdfa53e1e5fc523787aec",
                   "test/win32/focus-defer.ps1":  "e1c5d8c081a5d73f04bcff5e085af5c5d1c708f6441f26626a0b9d1618170a5b",
                   "test/win32/focus-follows-mouse.ps1":  "360b1c537eac58735ae93da798b80c70f6ac4e7f448c5f224da032ef3a0d3170",
-                  "test/win32/focus-glow-comp.ps1":  "a6206b2945256087732ab9b259b789e645406c14ce428df59c19d60e4dd987bc",
+                  "test/win32/focus-glow-comp.ps1":  "18a872db4e810e9c0cdc4ad7299d39a40e03f150ca8f556f61e318fb86dc40b2",
                   "test/win32/focus-pull-scan.ps1":  "3976c83da8ce1fd4d88288908cffb66d69a003597d1e8759dc62957280023660",
                   "test/win32/font-inherit.ps1":  "9f902fed34143670ae2c8389aacea423898828b7cc9b760dbd27e05a70783dbf",
                   "test/win32/foreground-audit.ps1":  "c87c30403fef2645ca7c705d9ad115adcd95ee9ace9301c459c453123676be36",

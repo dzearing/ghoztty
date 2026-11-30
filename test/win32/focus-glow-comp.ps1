@@ -20,6 +20,13 @@
 #      compositor fade is ever logged. This is the run that shows A's lines
 #      come from the new path and not from the log in general. The same busy
 #      pane lights, and its ring stays in the desk: no lights layer.
+#   C. At rest the glow is the desk's again (T2843): each fade that ran out on
+#      the compositor took its layers down and the desk composed the glow
+#      itself - a layer is for the compositor to FADE, and kept at rest it cost
+#      a fold glide a second compose of the lit card's swept edge every tick.
+#      A logs one `focus glow at rest in the desk` per fade done; the control
+#      arm (GHOZTTY_COMP_GLOW_REST=0, the A/B knob) runs the same moves, still
+#      declares its fades, and never logs it.
 #
 # NOT asserted here: the PICTURE. This harness runs on a background desktop,
 # which DWM never composes and Windows.Graphics.Capture refuses (T2463). Pixel
@@ -55,12 +62,12 @@ if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit
 
 $root = Join-Path $env:TEMP "ghoztty-focus-glow-comp-$PID"
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_COMP_CHROME', 'GHOZTTY_DEBUG_GLOW_STEPPED'
+$knobs = 'GHOZTTY_COMP_CHROME', 'GHOZTTY_DEBUG_GLOW_STEPPED', 'GHOZTTY_COMP_GLOW_REST'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
-function Set-Knobs($on, $stepped) {
-    $vals = @{ GHOZTTY_COMP_CHROME = $on; GHOZTTY_DEBUG_GLOW_STEPPED = $stepped }
+function Set-Knobs($on, $stepped, $rest = $null) {
+    $vals = @{ GHOZTTY_COMP_CHROME = $on; GHOZTTY_DEBUG_GLOW_STEPPED = $stepped; GHOZTTY_COMP_GLOW_REST = $rest }
     foreach ($k in $knobs) {
         if ($vals[$k]) { Set-Item "env:$k" $vals[$k] }
         else { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
@@ -150,6 +157,7 @@ $deskLine = 'chrome desk visual attached'
 $fadeLine = 'focus glow fade on the compositor layers=(\d+) uploads=\d+'
 $doneLine = 'focus glow fade on the compositor done desk_uploads=(\d+)'
 $failLine = 'focus glow layer \w+ failed'
+$restLine = 'focus glow at rest in the desk glows=1'
 $lightOnLine = 'busy light on lit=[1-9]'
 $lightsLayerLine = 'chrome busy lights visual attached'
 $lightsFailLine = 'busy lights layer failed'
@@ -188,6 +196,9 @@ try {
     Assert "A5 nothing went up to the desk while the glow moved" `
         ($uploads.Count -ge 3 -and @($uploads | Where-Object { $_ -ne 0 }).Count -eq 0)
     Assert "A6 no glow layer step failed" ((Count-Log $a.Err $failLine) -eq 0)
+    $dones = Count-Log $a.Err $doneLine
+    Assert "C1 each fade that ran out put the glow back in the desk ($(Count-Log $a.Err $restLine) of $dones)" `
+        ($dones -ge 3 -and (Wait-Count $a.Err $restLine $dones 3000))
     Start-Busy $a
     Assert "A8 the focused pane's busy ring went up as its own layer over the glow's (T2626)" `
         ((Wait-Count $a.Err $lightOnLine 1 15000) -and (Wait-Count $a.Err $lightsLayerLine 1 5000))
@@ -214,6 +225,20 @@ try {
     Assert "B5 with the glow in the desk the ring stays there too: no lights layer" (-not (Wait-Count $b.Err $lightsLayerLine 1 1500))
     Assert "B3 the app is still running" (Test-Alive $b)
 
+    # ========================================================================
+    "== C: control - with the rest knob off the glow stays on its layers"
+    # ========================================================================
+    Set-Knobs '1' $null '0'
+    $c = Start-Arm 'c'
+    Assert "C0 the arm's window came up" ($c.Top -ne [IntPtr]::Zero -and $null -ne $c.Win)
+    if ($c.Top -ne [IntPtr]::Zero) { [void](Set-TestWindowSize -Window $c.Top -Width 1000 -Height 640) }
+    Invoke-Moves $c
+    Assert "C2 its fades still ran out on the compositor ($(Count-Log $c.Err $doneLine))" (Wait-Count $c.Err $doneLine 3 8000)
+    # The rest line lands in the same repaint as a fade's done line, so A sees
+    # it within a frame; give it 1.5s here to prove it never comes.
+    Assert "C3 and no fade put the glow back in the desk" (-not (Wait-Count $c.Err $restLine 1 1500))
+    Assert "C4 the app is still running" (Test-Alive $c)
+
     [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
 
     # LAST statement of the top-level try (T1039).
@@ -237,4 +262,4 @@ if ($script:failures -eq 0) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'focus-glow-comp' -MinPass 16
+Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'focus-glow-comp' -MinPass 21
