@@ -17104,6 +17104,10 @@ fn endGripDrag(self: *Window) void {
     // go over is asked again (T2253): Mac 5e4f30144's release-then-leave.
     self.recheckGutterHover();
     self.app.markLayoutDirty();
+    // The ring's lines go out with the drag, as a divider drag's do
+    // (`endDividerDrag`); a glide still settling flushes them when it lands
+    // (T3973: a grip-drag unfold's passes never reached the log).
+    if (self.stack_slide == null) flushStackTrace();
 }
 
 /// The divider of split `target` in `grid`, if it is one on screen.
