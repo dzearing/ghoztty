@@ -239,6 +239,17 @@ ghoztty +close --target=doc
   — including its answer for a file deleted under the pane: the nearest
   folder that still exists opens instead of a dead click. Clicking into the address field selects the whole
   address; clicking again inside it just moves the caret.
+  The field's **whole rounded shape is its click target**, padding included.
+  SwiftUI's `NSTextField` covers only the text inside the fill, so a click in
+  the padding used to land on the bar's hosting view and do nothing. The
+  pane's event monitor moves such a click onto the text at the same
+  horizontal position (`ViewerView.retargetedAddressEvent`; the shape is
+  `WebChromeBar.addressFieldShape`), and moves the click's drags and mouse-up
+  by the same amount — so it focuses, selects-all, places the caret, or
+  drags out a selection exactly as a click on the text does. Moving it (rather
+  than just handing it to the field) matters: the field editor maps a point
+  above or below its frame to the END of the text, not to the character under
+  the pointer. Tests: `ViewerAddressBarClickTargetTests`.
 - **A page in a blade can't take the caret.** The web view is a
   `ViewerWebView`; while its pane is minimized into a blade, a page focusing an
   element (`autofocus`, `focus()`) leaves the caret where it is rather than

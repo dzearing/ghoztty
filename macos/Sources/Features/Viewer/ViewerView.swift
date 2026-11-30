@@ -1356,11 +1356,16 @@ final class ViewerView: NSView, Codable, ObservableObject {
     private func installEventMonitor() {
         guard chromeMonitor == nil else { return }
         chromeMonitor = NSEvent.addLocalMonitorForEvents(
-            matching: [.leftMouseDown, .keyDown]
+            matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .keyDown]
         ) { [weak self] event in
             guard let self else { return event }
             switch event.type {
-            case .leftMouseDown: self.handleMouseDown(event)
+            case .leftMouseDown:
+                let event = self.retargetedAddressEvent(event) ?? event
+                self.handleMouseDown(event)
+                return event
+            case .leftMouseDragged, .leftMouseUp:
+                return self.retargetedAddressEvent(event) ?? event
             // Escape in the address field: consumed here (return nil) so the
             // field editor never sees it.
             case .keyDown: if self.handleChromeKeyDown(event) { return nil }
@@ -1368,6 +1373,90 @@ final class ViewerView: NSView, Codable, ObservableObject {
             }
             return event
         }
+    }
+
+    /// How far the click in flight was moved by `retargetedAddressEvent`, so
+    /// its drags and its mouse-up move with it. Nil when no click that began
+    /// in the address field's padding is in flight.
+    private var addressClickShift: CGVector?
+
+    /// A click in the address field's padding, moved onto its text.
+    ///
+    /// The field's visible shape — the rounded fill — is drawn around padding
+    /// that belongs to no AppKit view: SwiftUI's `NSTextField` covers only the
+    /// text inside it. A click in that padding hit the bar's hosting view and
+    /// did nothing, neither focusing the field nor moving its caret. Handing
+    /// the click on to the field would focus it but still not place the caret
+    /// where the user clicked: the field editor maps a point above or below
+    /// its own frame to the END of the text, not to the character at that
+    /// horizontal position. So the click is MOVED instead — the same click, at
+    /// the same horizontal position, pulled into the text's frame — after
+    /// which it is an ordinary click on the text in every respect: hit test,
+    /// focus, select-all on a focus-gaining click, caret placement,
+    /// double-click word selection.
+    ///
+    /// The click's drags and mouse-up are moved by the same amount. Left where
+    /// they were, the mouse-up alone would land back in the padding — at the
+    /// end of the text, by the mapping above — and turn the click into a
+    /// selection running from the caret to the end of the address.
+    ///
+    /// Nil when the event is not part of a click in this pane's address
+    /// padding, and passes through unchanged.
+    func retargetedAddressEvent(_ event: NSEvent) -> NSEvent? {
+        switch event.type {
+        case .leftMouseDown:
+            addressClickShift = nil
+            guard let moved = addressPaddingClickTarget(event) else { return nil }
+            let shift = CGVector(
+                dx: moved.x - event.locationInWindow.x,
+                dy: moved.y - event.locationInWindow.y)
+            addressClickShift = shift
+            return Self.mouseEvent(event, shiftedBy: shift)
+        case .leftMouseDragged, .leftMouseUp:
+            guard let shift = addressClickShift else { return nil }
+            if event.type == .leftMouseUp { addressClickShift = nil }
+            guard event.window === window else { return nil }
+            return Self.mouseEvent(event, shiftedBy: shift)
+        default:
+            return nil
+        }
+    }
+
+    /// Where a mouse-down in the address field's padding belongs on its text
+    /// (window coordinates), or nil when the mouse-down is anywhere else.
+    private func addressPaddingClickTarget(_ event: NSEvent) -> NSPoint? {
+        guard let window, event.window === window,
+              chromeVisible, let chromeHost,
+              let field = Self.firstTextField(in: chromeHost)
+        else { return nil }
+        let point = event.locationInWindow
+        // The VISIBLE part: a click moved into the sliver of the field its
+        // slot clips away would land on no view at all.
+        let text = WebChromeBar.addressTextFrame(field, in: nil)
+        guard !text.isEmpty, !text.contains(point),
+              WebChromeBar.addressFieldShape(field, in: nil).contains(point),
+              // Only where the bar is what is actually under the pointer.
+              let content = window.contentView,
+              let hit = content.hitTest(content.superview?.convert(point, from: nil) ?? point),
+              hit === chromeHost || hit.isDescendant(of: chromeHost)
+        else { return nil }
+        let inset = min(1, text.width / 2, text.height / 2)
+        return NSPoint(
+            x: min(max(point.x, text.minX + inset), text.maxX - inset),
+            y: text.midY)
+    }
+
+    /// `event`, `shift` points away. Everything else about it is kept.
+    private static func mouseEvent(_ event: NSEvent, shiftedBy shift: CGVector) -> NSEvent? {
+        NSEvent.mouseEvent(
+            with: event.type,
+            location: NSPoint(
+                x: event.locationInWindow.x + shift.dx,
+                y: event.locationInWindow.y + shift.dy),
+            modifierFlags: event.modifierFlags,
+            timestamp: event.timestamp, windowNumber: event.windowNumber,
+            context: nil, eventNumber: event.eventNumber,
+            clickCount: event.clickCount, pressure: event.pressure)
     }
 
     private func removeEventMonitor() {
@@ -1414,6 +1503,8 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// select the whole address: it lands on the address field, and the field
     /// does NOT already hold keyboard focus. A click into an already-focused
     /// field returns false so it just places the caret (browser omnibox rule).
+    /// A click in the field's padding has already been moved onto the text by
+    /// `retargetedAddressEvent`, so it counts too.
     func addressClickSelectsAll(at point: NSPoint) -> Bool {
         guard !chromeTextFieldFocused, chromeVisible,
               let chromeHost, let field = Self.firstTextField(in: chromeHost)

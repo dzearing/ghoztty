@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// SwiftUI leaf for a viewer pane inside the split tree. Every viewer pane
@@ -125,6 +126,29 @@ final class ViewerLeafHost: NSView {
 /// a page you can navigate away from and come home to, not a dead end.
 struct WebChromeBar: View {
     @ObservedObject var viewerView: ViewerView
+
+    /// How far the address field's rounded fill extends past its text on each
+    /// side (horizontal, vertical).
+    static let addressFieldPadding = NSSize(width: 10, height: 5)
+
+    /// The part of the address field's `NSTextField` that is on screen, in
+    /// `view`'s coordinates (the window's for nil). SwiftUI sizes the text
+    /// field a little wider than the slot that clips it, so the field's own
+    /// bounds overhang what is visible.
+    static func addressTextFrame(_ field: NSView, in view: NSView?) -> NSRect {
+        let frame = field.convert(field.bounds, to: view)
+        guard let slot = field.superview else { return frame }
+        return frame.intersection(slot.convert(slot.bounds, to: view))
+    }
+
+    /// The address field's visible shape — its text plus the padding the
+    /// rounded fill is drawn around — in `view`'s coordinates (the window's
+    /// for nil). A click anywhere in here is a click in the field
+    /// (`ViewerView.retargetedAddressEvent`).
+    static func addressFieldShape(_ field: NSView, in view: NSView?) -> NSRect {
+        addressTextFrame(field, in: view).insetBy(
+            dx: -addressFieldPadding.width, dy: -addressFieldPadding.height)
+    }
 
     @State private var urlText: String = ""
     @FocusState private var urlFocused: Bool
@@ -268,8 +292,8 @@ struct WebChromeBar: View {
                     viewerView.navigate(to: urlText)
                     urlFocused = false
                 }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
+                .padding(.horizontal, Self.addressFieldPadding.width)
+                .padding(.vertical, Self.addressFieldPadding.height)
                 .frame(maxWidth: .infinity)
                 .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
                 .padding(.leading, 4)
