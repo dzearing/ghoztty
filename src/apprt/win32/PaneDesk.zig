@@ -523,6 +523,10 @@ sink: ?Sink = null,
 names_saved: std.ArrayListUnmanaged(u32) = .empty,
 /// `glowLayer`'s two pictures, lit and unlit; the first becomes the layer.
 glow_px: std.ArrayListUnmanaged(u32) = .empty,
+/// Under the window's stack trace (T2843): what each piece of the last glow
+/// layer cost to compose, lit and unlit, in QPC ticks, and its area.
+glow_trace: bool = false,
+glow_parts: [4]GlowPart = .{ .{}, .{}, .{}, .{} },
 /// Bumped by every paint that composed anything (a memo miss), so a layer
 /// built from the picture (`glowLayer`) can tell it may be stale.
 compose_gen: u32 = 0,
@@ -2583,6 +2587,8 @@ fn composeIn(
 /// A focus glow as a layer of its own (T2574), for the compositor to fade
 /// over a desk composed without it: the rectangle round `card` the glow can
 /// reach, and its premultiplied BGRA pixels, rows of the rectangle's width.
+pub const GlowPart = struct { ticks: i64 = 0, area: u32 = 0 };
+
 pub const GlowLayer = struct {
     rect: busy_light.Rect,
     px: []const u32,
@@ -2611,28 +2617,110 @@ pub fn glowLayer(
     style: pane_elevation.CardStyle,
     bar: ?Bar,
 ) ?GlowLayer {
+    return self.glowLayerOf(cards, card, strips, style, bar, true);
+}
+
+/// The part of `card`'s glow rectangle `r` that lighting the card cannot
+/// change (T2843): its interior, inside the rim's antialiased band and clear
+/// of the rounded corners. Nothing lights the pane itself (`glowAlpha`), and
+/// focus moves only the rim (`rimAlpha`), so there the lit and the unlit
+/// pictures are the same pixels and the layer is transparent. Null when the
+/// card is too small to have one.
+fn glowInterior(c: pane_elevation.Card, scale: f32, r: busy_light.Rect) ?busy_light.Rect {
+    // One pixel past the band `paintCardsWith` takes per pixel
+    // (`interiorEdge`), and the corner rows left out whole.
+    const m: i32 = @as(i32, @intFromFloat(@ceil(pane_elevation.RIM_DIP * scale))) + 2;
+    const ri = pane_elevation.radiusPx(scale);
+    const in: busy_light.Rect = .{
+        .left = @max(c.left + m, r.left),
+        .top = @max(c.top + ri + m, r.top),
+        .right = @min(c.right - m, r.right),
+        .bottom = @min(c.bottom - ri - m, r.bottom),
+    };
+    if (in.right <= in.left or in.bottom <= in.top) return null;
+    return in;
+}
+
+/// `glowLayer`, composing only the frame round the card's interior when
+/// `frame` (T2843), or the whole rectangle. A glide that resizes the lit card
+/// rebuilds its layer on every tick, and two composes of the whole rectangle
+/// were most of what that tick cost on the compositor arm; the interior they
+/// composed twice unblends to nothing.
+fn glowLayerOf(
+    self: *PaneDesk,
+    cards: []const pane_elevation.Card,
+    card: usize,
+    strips: []const pane_stack_strip.Band,
+    style: pane_elevation.CardStyle,
+    bar: ?Bar,
+    frame: bool,
+) ?GlowLayer {
     const desk = self.desk orelse return null;
     if (card >= cards.len or cards.len > Memo.MAX_CARDS or strips.len > Memo.MAX_STRIPS) return null;
     const r = glowRect(cards[card], style.scale, desk.w, desk.h) orelse return null;
-    const n: usize = @intCast((r.right - r.left) * (r.bottom - r.top));
-    fitList(&self.glow_px, 2 * n) catch return null;
+    const rw = r.right - r.left;
+    const n: usize = @intCast(rw * (r.bottom - r.top));
+    const in: ?busy_light.Rect = if (frame) glowInterior(cards[card], style.scale, r) else null;
+    // The pieces composed: the whole rectangle, or the bands above and below
+    // the interior and the columns either side of it.
+    var parts: [4]busy_light.Rect = undefined;
+    var np: usize = 0;
+    if (in) |i| {
+        for ([_]busy_light.Rect{
+            .{ .left = r.left, .top = r.top, .right = r.right, .bottom = i.top },
+            .{ .left = r.left, .top = i.bottom, .right = r.right, .bottom = r.bottom },
+            .{ .left = r.left, .top = i.top, .right = i.left, .bottom = i.bottom },
+            .{ .left = i.right, .top = i.top, .right = r.right, .bottom = i.bottom },
+        }) |p| {
+            if (p.right <= p.left or p.bottom <= p.top) continue;
+            parts[np] = p;
+            np += 1;
+        }
+    } else {
+        parts[0] = r;
+        np = 1;
+    }
+    var most: usize = 0;
+    for (parts[0..np]) |p| most = @max(most, @as(usize, @intCast((p.right - p.left) * (p.bottom - p.top))));
+    // The layer, then a lit and an unlit scratch the size of the largest part.
+    fitList(&self.glow_px, n + 2 * most) catch return null;
     const glass_band = for (strips) |s| {
         if (s.band and s.glass != null) break true;
     } else false;
-    if (glass_band) self.scratch_desk.resize(light_alloc, n) catch return null;
-    const sd: ?[]u32 = if (glass_band) self.scratch_desk.items[0..n] else null;
-    const lit = self.glow_px.items[0..n];
-    const unlit = self.glow_px.items[n..][0..n];
+    if (glass_band) self.scratch_desk.resize(light_alloc, most) catch return null;
+    const layer = self.glow_px.items[0..n];
+    if (in != null) @memset(layer, 0);
     const prep = self.preparedFor(style);
     var dark = style;
     dark.glows = &.{};
-    composeIn(unlit, sd, desk.pixels(), @intCast(desk.w), r, cards, strips, dark, bar, prep);
     var on = style;
     const one = [_]pane_elevation.Glow{.{ .card = card, .level = 1 }};
     on.glows = &one;
-    composeIn(lit, sd, desk.pixels(), @intCast(desk.w), r, cards, strips, on, bar, prep);
-    for (lit, unlit) |*a, b| a.* = unblend(a.*, b);
-    return .{ .rect = r, .px = lit };
+    if (self.glow_trace) self.glow_parts = .{ .{}, .{}, .{}, .{} };
+    for (parts[0..np], 0..) |p, pi| {
+        const pw: usize = @intCast(p.right - p.left);
+        const pn: usize = pw * @as(usize, @intCast(p.bottom - p.top));
+        const sd: ?[]u32 = if (glass_band) self.scratch_desk.items[0..pn] else null;
+        const lit = self.glow_px.items[n..][0..pn];
+        const unlit = self.glow_px.items[n + most ..][0..pn];
+        var q0: i64 = 0;
+        if (self.glow_trace) _ = w32.QueryPerformanceCounter(&q0);
+        composeIn(unlit, sd, desk.pixels(), @intCast(desk.w), p, cards, strips, dark, bar, prep);
+        composeIn(lit, sd, desk.pixels(), @intCast(desk.w), p, cards, strips, on, bar, prep);
+        if (self.glow_trace) {
+            var q1: i64 = 0;
+            _ = w32.QueryPerformanceCounter(&q1);
+            const k = &self.glow_parts[@min(pi, self.glow_parts.len - 1)];
+            k.* = .{ .ticks = q1 - q0, .area = @intCast(pn) };
+        }
+        const ox: usize = @intCast(p.left - r.left);
+        const oy: usize = @intCast(p.top - r.top);
+        for (0..@as(usize, @intCast(p.bottom - p.top))) |y| {
+            const dst = layer[(oy + y) * @as(usize, @intCast(rw)) + ox ..][0..pw];
+            for (dst, lit[y * pw ..][0..pw], unlit[y * pw ..][0..pw]) |*d, a, b| d.* = unblend(a, b);
+        }
+    }
+    return .{ .rect = r, .px = layer };
 }
 
 /// The premultiplied BGRA pixel P, alpha `a`, with P + (1 - a) B = A for the
@@ -4026,6 +4114,57 @@ test "T2574: the glow layer faded to L over the unlit desk is the desk composed 
         }
         try testing.expect(lit_somewhere);
     };
+}
+
+test "T2843: the glow layer composed round the card's interior is the whole rectangle's layer, to the bit" {
+    const testing = std.testing;
+    const w = 420;
+    const h = 260;
+    const dc = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(dc);
+    const head: color_math.Rgb = .{ .r = 50, .g = 54, .b = 60 };
+    const cards = [_]pane_elevation.Card{
+        .{ .left = 12, .top = 12, .right = 200, .bottom = 248, .head = head, .head_bottom = 40, .head_glass = true },
+        .{ .left = 214, .top = 12, .right = 408, .bottom = 124 },
+        .{ .left = 214, .top = 138, .right = 408, .bottom = 248, .fill = .{ .r = 240, .g = 240, .b = 236 } },
+        // Too short to have an interior: the whole rectangle is composed.
+        .{ .left = 2, .top = 250, .right = 60, .bottom = 258 },
+    };
+    const strips = [_]pane_stack_strip.Band{
+        .{ .tab = .{ .left = 214, .top = 128, .right = 408, .bottom = 136 }, .axis = .vertical, .rgb = .{ .r = 60, .g = 60, .b = 70 }, .leads = false },
+    };
+    const bar: Bar = .{ .core = .{ .left = 203, .top = 100, .right = 211, .bottom = 160 }, .color = .{ .r = 90, .g = 140, .b = 250 }, .strength = .hover };
+    var framed: usize = 0;
+    for ([_]bool{ false, true }) |is_light| for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.25, 1.5, 2 }) |scale| for ([_]usize{ 0, 1, 2, 3 }) |card| for ([_]bool{ false, true }) |with_bar| {
+        var pd: PaneDesk = .{};
+        defer pd.deinit();
+        const fill: color_math.Rgb = if (is_light) .{ .r = 250, .g = 250, .b = 250 } else .{ .r = 24, .g = 26, .b = 30 };
+        const style: pane_elevation.CardStyle = .{ .fill = fill, .is_light = is_light, .scale = scale, .glass = glass };
+        const b: ?Bar = if (with_bar) bar else null;
+        pd.paint(dc, 0, 0, w, h, &cards, &strips, style, null, &.{}, 0, b, null);
+        const whole = pd.glowLayerOf(&cards, card, &strips, style, b, false) orelse return error.TestUnexpectedResult;
+        const want = try testing.allocator.dupe(u32, whole.px);
+        defer testing.allocator.free(want);
+        const got = pd.glowLayerOf(&cards, card, &strips, style, b, true) orelse return error.TestUnexpectedResult;
+        try testing.expectEqual(whole.rect, got.rect);
+        if (glowInterior(cards[card], scale, got.rect) != null) framed += 1;
+        try testing.expectEqualSlices(u32, want, got.px);
+    };
+    // The interior was really left out for the cards that have one.
+    try testing.expect(framed >= 2 * 2 * 4 * 3 * 2);
+}
+
+test "T2843: a glow interior keeps clear of the rim band and the corners, and a card too small has none" {
+    const testing = std.testing;
+    const c: pane_elevation.Card = .{ .left = 100, .top = 50, .right = 400, .bottom = 650 };
+    const scale: f32 = 1.25;
+    const r = glowRect(c, scale, 2000, 2000).?;
+    const in = glowInterior(c, scale, r).?;
+    const ri = pane_elevation.radiusPx(scale);
+    try testing.expect(in.left > c.left and in.right < c.right);
+    try testing.expect(in.top >= c.top + ri and in.bottom <= c.bottom - ri);
+    try testing.expect(glowInterior(.{ .left = 0, .top = 0, .right = 8, .bottom = 400 }, scale, r) == null);
+    try testing.expect(glowInterior(.{ .left = 0, .top = 0, .right = 400, .bottom = 2 * ri + 4 }, scale, r) == null);
 }
 
 test "T1923: a glass viewer's sheet read out of the window's desk is that desk's sheet, near the evaluated one, and cheaper" {

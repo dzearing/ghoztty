@@ -10500,8 +10500,23 @@ fn syncGlowLayers(
         const g = &self.glow_layers[i];
         const fresh = g.view != wv.view;
         if (fresh or g.gen != self.pane_desk.compose_gen or !std.meta.eql(g.card, cards[wv.card]) or g.desk_w != desk.w or g.desk_h != desk.h) {
+            // T2843: the layer's build and its upload apart, under the trace.
+            var t0: i64 = 0;
+            var t1: i64 = 0;
+            var t2: i64 = 0;
+            const traced = stackTraceOn();
+            if (traced) _ = w32.QueryPerformanceCounter(&t0);
+            self.pane_desk.glow_trace = traced;
             const layer = self.pane_desk.glowLayer(cards, wv.card, strips, style, bar) orelse return self.glowLayersFailed("build");
+            if (traced) _ = w32.QueryPerformanceCounter(&t1);
+            const surfaces0 = host.glow_surfaces;
             host.glowUpload(i, layer.px, layer.rect.left, layer.rect.top, layer.rect.right - layer.rect.left, layer.rect.bottom - layer.rect.top) catch return self.glowLayersFailed("upload");
+            if (traced) {
+                _ = w32.QueryPerformanceCounter(&t2);
+                stackTrace("stack trace glow build={d} upload={d} new_surface={} w={d} h={d}", .{ t1 - t0, t2 - t1, host.glow_surfaces != surfaces0, layer.rect.right - layer.rect.left, layer.rect.bottom - layer.rect.top });
+                const gp = self.pane_desk.glow_parts;
+                stackTrace("stack trace glow parts {d}/{d} {d}/{d} {d}/{d} {d}/{d}", .{ gp[0].ticks, gp[0].area, gp[1].ticks, gp[1].area, gp[2].ticks, gp[2].area, gp[3].ticks, gp[3].area });
+            }
             g.view = wv.view;
             g.card = cards[wv.card];
             g.gen = self.pane_desk.compose_gen;

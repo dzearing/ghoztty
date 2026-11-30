@@ -927,6 +927,8 @@ pub const Host = struct {
     glows: [2]GlowVis = .{ .{}, .{} },
     /// Glow uploads since the window last read them.
     glow_uploads: u32 = 0,
+    /// Glow surfaces created (T2843): one per size a layer took.
+    glow_surfaces: u32 = 0,
     /// A step of a glow layer failed on this host; the glow stays in the
     /// desk until the host is rebuilt.
     glow_failed: bool = false,
@@ -1566,6 +1568,7 @@ pub const Host = struct {
             g.surface = surf;
             g.w = w;
             g.h = h;
+            self.glow_surfaces +|= 1;
         }
         if (x != g.x or y != g.y) {
             try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
