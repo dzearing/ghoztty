@@ -446,7 +446,11 @@ pub fn applyTheme(self: *ViewerNavBar) void {
 pub fn shown(self: *const ViewerNavBar) layout_mod.Shown {
     return .{
         .contents = self.show_contents,
-        .feedback = self.worktree_len > 0,
+        // Never shown since T3961: Mac 51905d81f removed the viewer feedback
+        // button with the composer it opened. The pane still pushes a worktree
+        // (diff panes and links use the origin directory), but nothing here
+        // offers to file into it; T3962 takes the button out of the layout.
+        .feedback = false,
         .diff = self.diff_mode,
         .reveal = self.reveal_file_len > 0,
     };

@@ -9,7 +9,7 @@
 //!
 //! ## P1 — the shared JS is WebKit-shaped, and stays that way
 //!
-//! `src/viewer/viewer.js` and `src/viewer/selection.js` talk to native through
+//! `src/viewer/viewer.js` and `src/viewer/links.js` talk to native through
 //! `window.webkit.messageHandlers.viewerTOC.postMessage(obj)` because they were
 //! written against a `WKWebView`. WebView2's bridge is
 //! `window.chrome.webview.postMessage(obj)` + `add_WebMessageReceived`, and the
@@ -19,29 +19,29 @@
 //! free with the upstream merge, and a Windows copy of it would mean every
 //! future Mac viewer commit needs a Windows translation.
 //!
-//! ## P2 — shim and `selection.js` are ONE injected blob
+//! ## P2 — everything the page needs is ONE injected blob
 //!
-//! Mac's lesson is recorded at `ViewerView.swift:429-439`: the selection
-//! toolbar cannot ship inside `viewer.js`, which is a `<script src>` in
-//! `viewer.html` and therefore only ever runs on the bundled template — which
-//! is why quoting worked on markdown and did nothing on a website. It is a
-//! `WKUserScript` injected into every page.
+//! Mac's lesson is recorded in `ViewerView.swift`: page-side helpers cannot
+//! ship inside `viewer.js`, which is a `<script src>` in `viewer.html` and
+//! therefore only ever runs on the bundled template, never on a website. They
+//! are `WKUserScript`s injected into every page.
 //!
-//! `AddScriptToExecuteOnDocumentCreated` is the Windows equivalent, and the two
-//! halves go in as a SINGLE source so their relative order is not a question a
-//! future reader has to answer. Two rules ride along:
+//! `AddScriptToExecuteOnDocumentCreated` is the Windows equivalent, and the
+//! shim plus the shared scripts go in as a SINGLE source so their relative
+//! order is not a question a future reader has to answer. One rule rides
+//! along:
 //!
-//! - **Main frame only.** Mac's user script is `forMainFrameOnly: true`;
+//! - **Main frame only.** Mac's user scripts are `forMainFrameOnly: true`;
 //!   WebView2 injects into every frame, so the blob's outermost guard is
-//!   `window.top !== window`. The toolbar positions itself in viewport
-//!   coordinates a subframe does not share, and a subframe is content we did
-//!   not render — it does not get to post to native. The one exception is the
-//!   link menu (T928), which rides a separate `subframe_js` blob and is the only
+//!   `window.top !== window`. A subframe is content we did not render — it
+//!   does not get to post to native. The one exception is the link menu
+//!   (T928), which rides a separate `subframe_js` blob and is the only
 //!   message the pane accepts from a frame.
-//! - **A missing bridge is not a missing toolbar.** If `chrome.webview` is not
-//!   there, the shim skips its install and `selection.js` still runs: its own
-//!   `post` already no-ops without a handler, so Copy keeps working and only
-//!   Quote goes quiet.
+//!
+//! The selection toolbar (`selection.js`'s Quote / Copy popover) is NOT in the
+//! blob any more (T3961, Mac 51905d81f): a selection in a viewer pane is plain
+//! browser selection, and ctrl+C copies it natively because
+//! `viewer_accel.pageOwns` leaves that chord to the page.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
@@ -62,14 +62,15 @@ pub const shim_js =
     \\    window.webkit.messageHandlers.
 ++ handler_name ++ " = target;\n  }\n";
 
-/// The shared selection toolbar, verbatim. Embedded rather than read off disk
-/// so Windows has no "resource missing" degrade to reason about (Mac's own is
-/// a `logger.warning` and no quoting): the blob either compiled in, or the
-/// build failed.
+/// The shared selection toolbar, verbatim — and NOT injected on win32 since
+/// T3961 (Mac 51905d81f removed the toolbar and deleted this file). It stays
+/// declared only because the GTK viewer (`apprt/gtk/viewer_quote.zig`) still
+/// imports it from here; it goes with that importer in T3958's last slice
+/// (T3964/T3965). Nothing in `injected_js` or `subframe_js` carries it.
 pub const selection_js = @embedFile("../../viewer/selection.js");
 
 /// The shared right-click-on-a-link decider (T826), verbatim for the same P1
-/// reason `selection.js` is. It decides whether a right-click landed on a link
+/// reason `find.js` is. It decides whether a right-click landed on a link
 /// Ghoztty has actions for, suppresses the browser's own menu when it did, and
 /// posts the href up; the menu itself is native, so the scheme list, the
 /// same-document rule and the inside-a-selection rule live in ONE file for both
@@ -86,7 +87,7 @@ pub const selection_js = @embedFile("../../viewer/selection.js");
 pub const links_js = @embedFile("../../viewer/links.js");
 
 /// The shared find-in-page engine (T1184), verbatim for the same P1 reason
-/// `selection.js` and `links.js` are. It owns the whole search — the text
+/// `links.js` is. It owns the whole search — the text
 /// index, the match list, the CSS Custom Highlight painting and the live
 /// re-scan — and reports a count up this bridge; the win32 side owns only the
 /// card that shows "3/17" and the chords that drive it.
@@ -103,47 +104,6 @@ const prologue =
     "(function () {\n" ++
     "  \"use strict\";\n" ++
     "  if (window.top !== window) return;\n";
-
-/// What the user currently has SELECTED in the page, kept current so the
-/// feedback report can name it (T636). Ours, not upstream's — `selection.js`
-/// only speaks when its Quote button is pressed.
-///
-/// Mac reads the selection at send time with one `evaluateJavaScript`, and
-/// win32 deliberately does not: an async round trip on the send path needs a
-/// timeout for a wedged or hostile page, and a page that never answers would
-/// strand the composer holding text it had already filed. Tracking it as it
-/// changes makes the send SYNCHRONOUS in the one place it matters — reading a
-/// value the pane already has — and moves the failure mode from "the send
-/// hangs" to "the report has no selection", which the format already allows.
-///
-/// Three properties keep an every-selection listener cheap on pages we do not
-/// own: it is debounced to one post per 200ms of settling, it posts only when
-/// the text actually CHANGED (a caret move inside the same selection is
-/// silent), and it caps what it sends — a select-all on a large document is
-/// not context, and nobody points at a megabyte.
-pub const selection_tracker_js =
-    \\  var ghozttyLastSelection = null;
-    \\  var ghozttySelectionTimer = 0;
-    \\  var ghozttyPostSelection = function () {
-    \\    ghozttySelectionTimer = 0;
-    \\    var s = "";
-    \\    try { s = String(window.getSelection()); } catch (e) {}
-    \\    s = s.replace(/^\s+|\s+$/g, "");
-    \\    if (s.length > 16384) s = s.slice(0, 16384);
-    \\    if (s === ghozttyLastSelection) return;
-    \\    ghozttyLastSelection = s;
-    \\    var mh = window.webkit && window.webkit.messageHandlers;
-    \\    var h = mh && mh.
-++ handler_name ++
-    \\;
-    \\    if (h) h.postMessage({ type: "selection", text: s });
-    \\  };
-    \\  document.addEventListener("selectionchange", function () {
-    \\    if (ghozttySelectionTimer) return;
-    \\    ghozttySelectionTimer = window.setTimeout(ghozttyPostSelection, 200);
-    \\  }, true);
-    \\
-;
 
 /// The page's own background colour, reported whenever it settles or changes
 /// (T1990). Ours, not upstream's: Mac clips the web view to the card, so the
@@ -212,33 +172,27 @@ const epilogue = "\n})();\n";
 
 /// What win32 hands `AddScriptToExecuteOnDocumentCreated`: the P2 blob.
 ///
-/// The `"use strict"` is the wrapper's own; `selection.js` declares its own
-/// inside its IIFE, so nesting changes nothing for it.
+/// The `"use strict"` is the wrapper's own; the shared scripts declare their
+/// own inside their IIFEs, so nesting changes nothing for them.
 ///
-/// There is deliberately NO `window.__ghozttyHideQuote = true` in here any
-/// more. T162 set that flag because Quote had nowhere to put text — a button
-/// wired to nothing is worse than no button — and T641 gave it somewhere (the
-/// composer's quoted block), so the flag came out and Windows ships the same
-/// two-button toolbar Mac does. The flag itself still exists in the shared
-/// `selection.js`; nobody sets it.
+/// No selection toolbar and no selection tracker (T3961): Mac 51905d81f
+/// removed the Quote / Copy popover and the feedback report the tracker fed,
+/// so a selection here is the browser's own and nothing reports it upward.
 pub const injected_js =
-    prologue ++ shim_js ++ selection_js ++ selection_tracker_js ++ links_js ++
-    find_js ++ page_background_js ++ epilogue;
+    prologue ++ shim_js ++ links_js ++ find_js ++ page_background_js ++ epilogue;
 
 /// The SUBFRAME blob (T928): the shim, then `links.js`, and nothing else.
 ///
 /// Its guard is the main blob's inverted — it runs ONLY where that one
 /// declines — so the two never both install in one document. And it carries
-/// only the link decider on purpose: the selection toolbar positions itself in
-/// viewport coordinates a subframe does not share, and find-in-page is one
-/// search over one document's offsets. A right-click menu has neither problem,
+/// only the link decider on purpose: find-in-page is one search over one
+/// document's offsets, and the page-background report is the top document's. A right-click menu has neither problem,
 /// because it pops up at the pointer.
 ///
 /// A subframe is content we did not render, and the shim hands it a bridge.
 /// What bounds that is on the native side: the pane acts on a subframe's
 /// `linkMenu` and nothing else (`ViewerPane.onFrameMessage`), so an ad iframe
-/// cannot post a heading list, a quote, or a selection into the feedback
-/// report.
+/// cannot post a heading list or anything else into the pane.
 pub const subframe_js =
     "(function () {\n" ++
     "  \"use strict\";\n" ++
@@ -335,10 +289,10 @@ pub const Find = struct {
     note: ?[]const u8 = null,
 };
 
-/// The messages the injected blob posts. The first three are the shared JS's,
-/// which Mac's `handleTOCMessage` switches on by the same strings; the fourth
-/// is `selection_tracker_js`'s, which only win32 has (see its doc comment).
-/// Everything else is ignored, here as there.
+/// The messages the pages post. `quote` and `selection` are no longer sent by
+/// anything win32 injects (T3961 took the toolbar and the selection tracker
+/// out of the blob); their parse and the pane's handlers are dead code that
+/// T3962 deletes. Anything not listed is ignored, here as on Mac.
 pub const Message = union(enum) {
     /// The document's headings, in order. Empty is a real value — it is what
     /// `clearHeadingIndex` posts when a document goes away.
@@ -632,26 +586,26 @@ fn nonNegative(obj: std.json.ObjectMap, name: []const u8) ?u32 {
 
 const testing = std.testing;
 
-test "selection.js is embedded VERBATIM — P1's whole point" {
-    // The blob is the wrapper, the shim, and the shared file, in that order,
-    // with nothing edited in the middle. Asserting the LENGTH as well as the
-    // substring is what makes this a "not forked" check rather than a "starts
-    // with" one: a patched copy would still contain the original's opening
-    // lines.
-    try testing.expect(std.mem.indexOf(u8, injected_js, selection_js) != null);
+test "T3961: the blob is the wrapper, the shim and the shared scripts, no selection toolbar" {
+    // Asserting the LENGTH as well as the substrings is what makes this a "not
+    // forked, nothing extra" check: a patched copy, or a toolbar slipped back
+    // in, changes the sum.
     try testing.expectEqual(
-        prologue.len + shim_js.len + selection_js.len +
-            selection_tracker_js.len + links_js.len + find_js.len +
+        prologue.len + shim_js.len + links_js.len + find_js.len +
             page_background_js.len + epilogue.len,
         injected_js.len,
     );
-    // And the shared file is the one on disk, not a copy under apprt/win32 —
-    // a marker only that file has.
-    try testing.expect(std.mem.indexOf(u8, selection_js, "window.__ghozttySelection") != null);
+    // Mac 51905d81f removed the Quote / Copy popover; a selection is plain
+    // browser selection. Neither the toolbar nor the win32 selection tracker
+    // that fed the feedback report may ride along.
+    try testing.expect(std.mem.indexOf(u8, injected_js, selection_js) == null);
+    try testing.expect(std.mem.indexOf(u8, injected_js, "window.__ghozttySelection") == null);
+    try testing.expect(std.mem.indexOf(u8, injected_js, "selectionchange") == null);
+    try testing.expect(std.mem.indexOf(u8, injected_js, "type: \"selection\"") == null);
 }
 
 test "T826: links.js is embedded VERBATIM too, and it is the shared file" {
-    // Same claim as the selection toolbar's, for the same reason: the decline
+    // The shared file, not a fork, because the decline
     // rules (which schemes have actions, what a same-document link is, what a
     // right-click inside a selection means) are ONE file for both platforms, so
     // a Mac change to them arrives here without a translation.
@@ -697,37 +651,16 @@ test "T826: the link script runs AFTER the shim installed the bridge" {
     try testing.expect(shim < links);
 }
 
-test "the selection toolbar names a font that resolves on Windows" {
-    // T386: the toolbar's stack used to be `-apple-system, BlinkMacSystemFont,
-    // sans-serif`. Neither of the first two resolves here, so the popover drew
-    // in Arial — the generic sans-serif — while every other piece of win32
-    // chrome is Segoe UI. `system-ui` LEADS the stack because it is the one
-    // keyword that is right on both platforms (San Francisco on macOS, Segoe
-    // UI here), which is what keeps this a shared file rather than a fork.
-    const decl = "font-family: system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", sans-serif;";
-    try testing.expect(std.mem.indexOf(u8, selection_js, decl) != null);
-
-    // Matching the whole declaration is what makes `system-ui` FIRST rather
-    // than merely present — an entry behind `-apple-system` would never be
-    // reached on macOS and would not fix Windows either, since the family that
-    // decides the render is whichever one resolves first. And the toolbar has
-    // exactly ONE font declaration, so this check covers all of it.
-    var decls: usize = 0;
-    var i: usize = 0;
-    while (std.mem.indexOfPos(u8, selection_js, i, "font-family:")) |at| : (i = at + 1) decls += 1;
-    try testing.expectEqual(@as(usize, 1), decls);
-}
-
 test "the injected blob is main-frame-only, and the guard comes first" {
     try testing.expect(std.mem.indexOf(u8, injected_js, "if (window.top !== window) return;") != null);
 
     // Order is the assertion: a subframe must be turned away BEFORE either the
-    // shim installs a bridge or the toolbar starts listening.
+    // shim installs a bridge or a shared script starts listening.
     const guard = std.mem.indexOf(u8, injected_js, "window.top !== window").?;
     const shim = std.mem.indexOf(u8, injected_js, "window.chrome && window.chrome.webview").?;
-    const toolbar = std.mem.indexOf(u8, injected_js, "window.__ghozttySelection").?;
+    const links = std.mem.indexOf(u8, injected_js, "window.__ghozttyLinks").?;
     try testing.expect(guard < shim);
-    try testing.expect(shim < toolbar);
+    try testing.expect(shim < links);
 }
 
 test "the shim names the same handler the shared JS looks up" {
@@ -738,17 +671,18 @@ test "the shim names the same handler the shared JS looks up" {
     try testing.expectEqualStrings("viewerTOC", handler_name);
     const shared_lookup = "window.webkit.messageHandlers." ++ handler_name;
     try testing.expect(std.mem.indexOf(u8, shim_js, shared_lookup ++ " = target;") != null);
-    // Both shared scripts read it back through the same path.
-    try testing.expect(std.mem.indexOf(u8, selection_js, "messageHandlers." ++ handler_name) != null);
+    // The shared scripts read it back through the same path.
+    try testing.expect(std.mem.indexOf(u8, links_js, "messageHandlers." ++ handler_name) != null);
 }
 
 test "the wrapper we wrote closes every brace it opens" {
     // Scoped to OUR text — prologue + shim + epilogue. A concatenation slip (a
     // missing `})();`, a stray brace) yields a script that throws on every page
-    // and takes quoting down with it, and that failure would only ever show up
-    // inside a browser. `selection.js` is deliberately outside the scan: it is
-    // upstream's file, and a brace-counter that trips on a future Mac edit
-    // would be a test failing for something it does not own.
+    // and takes the link menu and find down with it, and that failure would
+    // only ever show up inside a browser. The shared scripts are deliberately
+    // outside the scan: they are upstream's files, and a brace-counter that
+    // trips on a future Mac edit would be a test failing for something it does
+    // not own.
     const ours = prologue ++ shim_js ++ epilogue;
     var depth: isize = 0;
     for (ours) |c| {
@@ -767,32 +701,6 @@ test "the wrapper we wrote closes every brace it opens" {
     try testing.expect(std.mem.endsWith(u8, epilogue, "})();\n"));
 }
 
-test "T641: the blob does NOT hide Quote any more" {
-    // The inversion of T162's assertion, and the reason it is still a test
-    // rather than a deleted one: this flag is the single line that decides
-    // whether Windows ships one selection button or two, and re-adding it
-    // anywhere in the blob would silently take quoting away again with no
-    // error and nothing to grep for at runtime.
-    //
-    // The shared `selection.js` still READS the flag — Mac's file is not
-    // forked — so the assertion is about what win32 injects, not about what
-    // the toolbar understands.
-    try testing.expect(std.mem.indexOf(u8, selection_js, "window.__ghozttyHideQuote") != null);
-    // Any ASSIGNMENT to it, in any spelling — `= true`, `= 1`, whatever — is
-    // what would hide Quote again, so the assertion is about the `=` rather
-    // than about one exact line. (The shared file mentions the name twice: its
-    // own `if (!window.…)` read, and the comment above it. Neither assigns.)
-    var i: usize = 0;
-    var assignments: usize = 0;
-    while (std.mem.indexOfPos(u8, injected_js, i, "__ghozttyHideQuote")) |at| : (i = at + 1) {
-        const after = std.mem.trimLeft(u8, injected_js[at + "__ghozttyHideQuote".len ..], " ");
-        if (std.mem.startsWith(u8, after, "=") and !std.mem.startsWith(u8, after, "==")) {
-            assignments += 1;
-        }
-    }
-    try testing.expectEqual(@as(usize, 0), assignments);
-}
-
 test "the shim survives a page that already defines window.webkit" {
     // A site of our own is not the only thing this runs on. The install must
     // ADD a handler rather than replace whatever object is there, or the blob
@@ -804,7 +712,7 @@ test "the shim survives a page that already defines window.webkit" {
         "if (!window.webkit.messageHandlers) window.webkit.messageHandlers = {};",
     ) != null);
     // ...and a runtime with no `chrome.webview` skips the install instead of
-    // throwing, which would take `selection.js` down with it.
+    // throwing, which would take the shared scripts down with it.
     try testing.expect(std.mem.indexOf(u8, shim_js, "if (wv) {") != null);
 }
 
@@ -902,36 +810,6 @@ test "parse: quote normalizes empties and negatives to null" {
     try testing.expectEqual(@as(?[]const u8, null), q.block_text);
     try testing.expectEqual(@as(?u32, null), q.offset_in_block);
     try testing.expectEqual(@as(?u32, null), q.document_offset);
-}
-
-test "the selection tracker is ours, is debounced, and is bounded" {
-    // It runs AFTER the shim, or its handler lookup finds nothing on the very
-    // first selection of a page.
-    const shim = std.mem.indexOf(u8, injected_js, "window.chrome && window.chrome.webview").?;
-    const tracker = std.mem.indexOf(u8, injected_js, "selectionchange").?;
-    try testing.expect(shim < tracker);
-
-    // The three properties that make an every-selection listener acceptable on
-    // a page we do not own: it settles before it speaks, it stays quiet when
-    // nothing changed, and it never ships an unbounded string.
-    try testing.expect(std.mem.indexOf(u8, selection_tracker_js, "setTimeout") != null);
-    try testing.expect(std.mem.indexOf(
-        u8,
-        selection_tracker_js,
-        "if (s === ghozttyLastSelection) return;",
-    ) != null);
-    try testing.expect(std.mem.indexOf(u8, selection_tracker_js, "s.slice(0, 16384)") != null);
-
-    // It posts through the same handler the shared scripts use, so there is
-    // exactly one bridge to keep working.
-    try testing.expect(std.mem.indexOf(
-        u8,
-        selection_tracker_js,
-        "mh && mh." ++ handler_name,
-    ) != null);
-
-    // And it is not a fork: `selection.js` knows nothing about it.
-    try testing.expect(std.mem.indexOf(u8, selection_js, "selectionchange") == null);
 }
 
 test "parse: selection, including the empty one that clears it" {
@@ -1364,7 +1242,6 @@ test "T385: every handler the shared JS posts through is the one we install" {
     // `viewer.js` rides the render template rather than the injected blob, but
     // it posts through the same bridge, so it is scanned with the rest.
     const scripts = [_][]const u8{
-        selection_js,
         links_js,
         find_js,
         @embedFile("../../viewer/viewer.js"),

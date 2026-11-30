@@ -9638,11 +9638,13 @@ test "host floor: a real controller on a real window, on this box" {
     try testing.expectEqualStrings("two", pane.headings[1].id);
     try testing.expectEqual(@as(u8, 2), pane.headings[1].level);
 
-    // The page reports whether `selection.js` ran alongside the shim, which is
-    // P2's claim: ONE blob, both halves, on a real website. "toolbar-missing"
-    // here would mean the shim was injected and the toolbar was not — the exact
-    // split the single-blob rule exists to make impossible.
-    try testing.expectEqualStrings("toolbar-ran", pane.active_heading.?);
+    // The page reports whether `links.js` ran alongside the shim, which is
+    // P2's claim: ONE blob, every part, on a real website. "blob-missing" here
+    // would mean the shim was injected and the shared script was not — the
+    // exact split the single-blob rule exists to make impossible. A
+    // "+toolbar" suffix would mean the selection toolbar Mac 51905d81f
+    // removed is still being injected (T3961).
+    try testing.expectEqualStrings("blob-ran", pane.active_heading.?);
 
     // T383's live round trip: `add_DocumentTitleChanged` (46) delivered the
     // event and `get_DocumentTitle` (48) handed back the string, on a page we
@@ -10772,27 +10774,26 @@ test "host floor: a real controller on a real window, on this box" {
     }
 
     // ------------------------------------------------------------------
-    // T162: the selection toolbar's Copy — on the template AND a website
+    // T3961: a selection copies with no toolbar — template AND website
     // ------------------------------------------------------------------
     //
-    // The toolbar itself is shared JS the blob already carried in (T375); what
-    // is under test is the half a Windows user can reach in v1: select text,
-    // press Copy, and the passage lands on the SYSTEM clipboard. The oracle is
-    // the native clipboard read back through `GetClipboardData` — the page's
-    // own confirmation flash cannot vouch for bytes having left the browser.
+    // Mac 51905d81f removed the Quote / Copy popover (T162 had ported its
+    // Copy here), so a selection is plain browser selection and ctrl+C copies
+    // it. Two claims, on both pages: selecting text mounts NO Ghoztty overlay,
+    // and the browser's own copy command lands the passage on the SYSTEM
+    // clipboard. The oracle is the native clipboard read back through
+    // `GetClipboardData`.
+    //
+    // The copy is driven with CDP `Input.dispatchKeyEvent` carrying the
+    // `copy` editing command — the command a real ctrl+C runs in the page,
+    // since `viewer_accel.pageOwns` leaves that chord to the browser (its own
+    // unit test pins the routing half). A hidden test window cannot take a
+    // real keystroke, and focus emulation stands in for the focus a real
+    // user's click would bring.
     //
     // Two pages, deliberately: the bundled markdown template and the loopback
-    // `http://` page. The website case is the whole point of user-script
-    // injection — it is the exact gap Mac's fix closed — so a test that only
-    // covered the template would pass on a build where websites get no
-    // toolbar at all.
-    //
-    // Two CDP calls stand in for what a real user's click brings and a hidden
-    // test window cannot: focus emulation (the async clipboard API refuses an
-    // unfocused document outright) and a clipboard-write permission grant (a
-    // real click carries user activation; a synthetic `dispatchEvent` does
-    // not). Neither changes what the toolbar DOES — they remove the two
-    // environmental refusals that have nothing to do with the code under test.
+    // `http://` page, because injection reaches both and a regression could
+    // reach either.
     {
         // The clipboard is one machine-wide resource and this section's whole
         // verdict is what sits on it, so every process running this test takes
@@ -10871,18 +10872,18 @@ test "host floor: a real controller on a real window, on this box" {
             if (!clip_lock.take(&msg, clip_lock_timeout_ms)) return error.ClipboardTestLock;
             defer clip_lock.give();
 
-            clipboardWriteText(alloc, "t162-sentinel");
+            clipboardWriteText(alloc, "t3961-sentinel");
 
-            const driver = try selectionDriverJs(alloc, case.needle, case.tag, false);
+            const driver = try selectionDriverJs(alloc, case.needle, case.tag);
             defer alloc.free(driver);
             pane.executeScript(alloc, driver);
 
-            // The driver reports through the bridge once it has pressed Copy —
-            // and its button count is the shape T641 restored: TWO buttons,
-            // Quote then Copy. One would mean the hide-quote flag is back and
-            // Windows has silently lost quoting; the count rides in the id so
-            // the failure names itself.
-            const want_id = try std.fmt.allocPrint(alloc, "copybar-{s}:2", .{case.tag});
+            // The driver reports through the bridge once the passage is
+            // selected, and says whether anything of ours mounted over it:
+            // ":plain" is the only right answer since T3961, ":toolbar" would
+            // mean the retired popover came back. The verdict rides in the id
+            // so the failure names itself.
+            const want_id = try std.fmt.allocPrint(alloc, "selected-{s}:plain", .{case.tag});
             defer alloc.free(want_id);
             var press_timer = try std.time.Timer.start();
             while (press_timer.read() < 30 * std.time.ns_per_s) {
@@ -10892,13 +10893,34 @@ test "host floor: a real controller on a real window, on this box" {
                 }
                 if (pane.active_heading) |a| {
                     // Any report from this page's driver ends the wait; the
-                    // exact-match assert below then names a wrong button count.
-                    if (std.mem.startsWith(u8, a, want_id[0 .. want_id.len - 1])) break;
+                    // exact-match assert below then names a toolbar.
+                    const prefix_len = std.mem.indexOfScalar(u8, want_id, ':').? + 1;
+                    if (std.mem.startsWith(u8, a, want_id[0..prefix_len])) break;
                 }
                 std.Thread.sleep(10 * std.time.ns_per_ms);
             }
-            log.warn("copy[{s}]: toolbar report={?s}", .{ case.tag, pane.active_heading });
+            log.warn("copy[{s}]: selection report={?s}", .{ case.tag, pane.active_heading });
             try testing.expectEqualStrings(want_id, pane.active_heading.?);
+
+            // ctrl+C, as the page sees it: the `copy` editing command on a
+            // key-down. Chromium runs the command and writes the clipboard
+            // from the browser process, the same path a real keystroke takes.
+            _ = web.callDevToolsProtocolMethod(
+                std.unicode.utf8ToUtf16LeStringLiteral("Input.dispatchKeyEvent"),
+                std.unicode.utf8ToUtf16LeStringLiteral(
+                    "{\"type\":\"rawKeyDown\",\"modifiers\":2,\"key\":\"c\",\"code\":\"KeyC\"," ++
+                        "\"windowsVirtualKeyCode\":67,\"commands\":[\"copy\"]}",
+                ),
+                null,
+            );
+            _ = web.callDevToolsProtocolMethod(
+                std.unicode.utf8ToUtf16LeStringLiteral("Input.dispatchKeyEvent"),
+                std.unicode.utf8ToUtf16LeStringLiteral(
+                    "{\"type\":\"keyUp\",\"modifiers\":2,\"key\":\"c\",\"code\":\"KeyC\"," ++
+                        "\"windowsVirtualKeyCode\":67}",
+                ),
+                null,
+            );
 
             // Now the system clipboard. Asynchronous on the browser side, so
             // poll — and keep pumping, the write completion still needs the
@@ -10924,7 +10946,7 @@ test "host floor: a real controller on a real window, on this box" {
             if (copied == null) {
                 // A process outside this test sitting on the clipboard makes
                 // both the browser's write and our read fail, and that is a
-                // fact about the box, not about the Copy button (T2231: one
+                // fact about the box, not about the copy (T2231: one
                 // did for ~22 hours on 2026-10-27, 70 red lanes). Name it and
                 // skip this oracle only - the button count above was still
                 // asserted. Any other empty result is still a failure.
@@ -10941,645 +10963,6 @@ test "host floor: a real controller on a real window, on this box" {
             }
             try testing.expect(copied != null);
             try testing.expectEqualStrings(case.needle, copied.?);
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // T641: the selection toolbar's Quote — passage into the composer
-    // ------------------------------------------------------------------
-    //
-    // The other half of the same bar, and the reason the button count above
-    // is 2. This is the whole path in one go: a REAL page, a real selection, a
-    // real press of the real Quote button, the shared `selection.js` gathering
-    // the referential context, the bridge carrying it, and the pane putting it
-    // into the composer as a block. Nothing here is a stand-in except the
-    // mouse event, which is the same synthetic press Copy is driven with.
-    //
-    // It lives in this live test rather than in `test/win32/viewer-feedback.ps1`
-    // because pressing the page's own button means running script IN the page,
-    // and the acceptance harness has no way to do that from outside the
-    // process — the app exposes no "execute JS" verb, deliberately.
-    {
-        try tmp.dir.writeFile(.{
-            .sub_path = "quote.md",
-            .data =
-            \\# Alpha
-            \\
-            \\a paragraph under the first heading
-            \\
-            \\## Beta
-            \\
-            \\ghoztty quoted this passage
-            \\
-            ,
-        });
-        const quote_path = try std.fs.path.join(alloc, &.{ dir_path, "quote.md" });
-        defer alloc.free(quote_path);
-
-        // A THROWAWAY repository, made out of the tmp dir itself (T636).
-        //
-        // Without this the probe resolves to the ghoztty checkout the tmp dir
-        // lives inside, and the send below would file a fake report into the
-        // real `temp/feedback/new/` queue — where the user's own feedback
-        // watcher would pick it up. A nested `git init` makes
-        // `rev-parse --show-toplevel` stop at the tmp dir, so the whole report
-        // lands inside what `tmp.cleanup()` deletes.
-        const repo_ready = gitInitTestRepo(alloc, dir_path);
-        if (!repo_ready) log.warn("quote: no throwaway repo; the send half is skipped", .{});
-
-        try pane.navigate(alloc, quote_path);
-        try waitFor(&msg, 30, struct {
-            fn ready(p: *ViewerPane) bool {
-                return p.page_loaded and p.documentRendered();
-            }
-        }.ready, &pane);
-
-        // The composer only opens for a pane that has somewhere to file, and
-        // that answer arrives from a worker thread (T633). Waiting for the
-        // worktree to be THE TMP DIR — not merely non-null — is what makes this
-        // a wait on the new resolution rather than on a stale one from a
-        // location visited earlier in this test.
-        const Wanted = struct {
-            var root: []const u8 = "";
-            fn ready(p: *ViewerPane) bool {
-                const got = p.feedbackWorktree() orelse return false;
-                return std.ascii.eqlIgnoreCase(got, root);
-            }
-        };
-        if (repo_ready) {
-            Wanted.root = dir_path;
-            try waitFor(&msg, 30, Wanted.ready, &pane);
-        } else {
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return p.feedbackWorktree() != null;
-                }
-            }.ready, &pane);
-        }
-        log.warn("quote: worktree={?s}", .{pane.feedbackWorktree()});
-
-        // T648: quote into a composer that ALREADY holds non-ASCII text, with
-        // the caret parked in the middle of it.
-        //
-        // The composer's pure modules work in BYTES into the pane's UTF-8
-        // buffer; the control works in UTF-16 CODE UNITS. They are the same
-        // number only for ASCII, which is why every offset now goes through
-        // `charIndex`/`byteOffset` — and why an all-ASCII quote test cannot
-        // see the difference.
-        //
-        // `\u{e9}` five times, a blank line, then `TAIL` is 16 bytes and 11
-        // code units. With the caret at unit 7 — the start of `TAIL`, just
-        // past the blank line — the block needs NO leading newlines, because
-        // it is already at the start of a line with air above it. Read as a
-        // byte offset, 7 lands inside the fourth `\u{e9}`, where the preceding
-        // byte is not a newline and two would be inserted.
-        const seeded = "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\n\nTAIL";
-        pane.feedbackSetText(alloc, seeded);
-        pane.setFeedbackOpen(true);
-        try testing.expect(pane.feedback_open);
-
-        // T934: the surface under everything below is the WEB composer.
-        // Asserted rather than assumed: a composer that came up with no
-        // surface at all (T1704 removed the RichEdit it used to fall back to)
-        // fails every arm below, and this line is what says why.
-        const composer = pane.feedback.?;
-        try testing.expect(composer.web != null);
-
-        // ...and it is a live round trip, not just a controller: wait for the
-        // page to load, be seeded, read its own document back and push the
-        // snapshot up. What that snapshot has to say is that the buffer is
-        // UNCHANGED - five non-ASCII characters, a blank line and a tail
-        // survived a trip through the DOM and back, which is the read path's
-        // whole contract.
-        try waitFor(&msg, 30, struct {
-            fn ready(p: *ViewerPane) bool {
-                const bar = p.feedback orelse return false;
-                return bar.echoed;
-            }
-        }.ready, &pane);
-        try testing.expectEqualStrings(seeded, pane.feedbackText());
-        log.warn("composer: echoed {d} bytes back, {d} line(s)", .{
-            pane.feedbackText().len,
-            composer.web.?.lines,
-        });
-        {
-            // Straight at the surface, because the caret is what this arm is
-            // about and the bar's own byte/unit conversion is the thing under
-            // test. The web composer's caret IS the last snapshot its page
-            // pushed, so putting 7 there is placing a caret at UTF-16 unit 7,
-            // which is what a browser counts in.
-            pane.feedback.?.web.?.caret = 7;
-        }
-
-        const driver = try selectionDriverJs(alloc, "ghoztty quoted this passage", "quote", true);
-        defer alloc.free(driver);
-        pane.executeScript(alloc, driver);
-
-        var quote_timer = try std.time.Timer.start();
-        while (quote_timer.read() < 30 * std.time.ns_per_s) {
-            while (w32.PeekMessageW(&msg, null, 0, 0, w32.PM_REMOVE) != 0) {
-                _ = w32.TranslateMessage(&msg);
-                _ = w32.DispatchMessageW(&msg);
-            }
-            if (pane.feedback_quotes.entries.items.len > 0) break;
-            std.Thread.sleep(10 * std.time.ns_per_ms);
-        }
-
-        try testing.expectEqual(@as(usize, 1), pane.feedback_quotes.entries.items.len);
-        const entry = pane.feedback_quotes.entries.items[0];
-        log.warn("quote: text='{s}' heading={?s} block={?s} offset={?d}", .{
-            entry.text,
-            entry.heading_text,
-            entry.block_selector,
-            entry.document_offset,
-        });
-
-        // The passage itself...
-        try testing.expectEqualStrings("ghoztty quoted this passage", entry.text);
-        // ...and the context that lets an agent find it again. The heading is
-        // the SECOND one, which is the assertion that `selection.js` walked
-        // the document rather than grabbing the first heading it saw.
-        try testing.expectEqualStrings("Beta", entry.heading_text.?);
-        try testing.expect(entry.block_selector != null);
-        try testing.expect(entry.block_text != null);
-
-        // Quoting opens the composer — a quote filed into a composer the user
-        // cannot see is a quote they do not know they made.
-        try testing.expect(pane.feedback_open);
-
-        // The block is in the composer's text, on lines of its own, and it is
-        // LIVE: that is the number the report's `quotes` array will have.
-        try testing.expect(std.mem.indexOf(u8, pane.feedbackText(), entry.text) != null);
-        try testing.expectEqual(@as(usize, 1), pane.feedbackQuoteCount(alloc));
-
-        // T648: it landed exactly at the caret — one blank line above the
-        // block and one below, with the tail intact. Two extra newlines here
-        // would be the byte offset having been read as a character index.
-        {
-            const want = "\u{e9}\u{e9}\u{e9}\u{e9}\u{e9}\n\n" ++
-                "ghoztty quoted this passage" ++ "\n\nTAIL";
-            try testing.expectEqualStrings(want, pane.feedbackText());
-        }
-
-        // T935: the quote is a NODE now, and this is the proof — the page was
-        // seeded with the block's span, built a `<div class="q" data-qid>` for
-        // it, and reported that node back with its id on it. The oracle is
-        // `page_quotes`, the block count out of the page's own snapshot, and
-        // not `feedback_quote_spans`: native carries the spans across its own
-        // splice (T1704), so a span list is non-null the instant the quote is
-        // inserted and proves nothing about the DOM. The seeded text held no
-        // quote, so a count of one is the page's answer.
-        //
-        // Why it matters beyond the mechanism: identity that lives on the node
-        // is identity that survives the user EDITING the passage and vanishes
-        // when they delete the block, which text matching could never do
-        // (`viewer_feedback_doc.zig`'s header).
-        try waitFor(&msg, 30, struct {
-            fn ready(p: *ViewerPane) bool {
-                const bar = p.feedback orelse return false;
-                return bar.page_quotes == 1;
-            }
-        }.ready, &pane);
-        {
-            const live = pane.feedback_quote_spans.?;
-            try testing.expectEqual(@as(usize, 1), live.len);
-            // The span the PAGE measured, converted back to bytes, is exactly
-            // the passage — through a document that holds five non-ASCII
-            // characters ahead of it, so a code-unit offset used as a byte one
-            // would land three bytes short.
-            try testing.expectEqualStrings(
-                entry.text,
-                pane.feedbackText()[live[0].start..live[0].end],
-            );
-            // ...and it names the registry entry whose id the block carries,
-            // which is what puts THIS passage's heading on THIS quote in the
-            // report.
-            try testing.expectEqual(@as(usize, 0), live[0].index);
-            try testing.expectEqual(entry.id, pane.feedback_quotes.entries.items[live[0].index].id);
-            log.warn("quote: page reported id={d} span={d}..{d}", .{
-                entry.id,
-                live[0].start,
-                live[0].end,
-            });
-        }
-
-        // ------------------------------------------------------------------
-        // T983: Ctrl+Z takes the quote back out, Ctrl+Y puts it back
-        // ------------------------------------------------------------------
-        //
-        // The quote arrived as a whole-document seed, because native cannot
-        // say "insert this here" to a browser — and a rebuilt document is not
-        // a step the engine's undo stack has. So the seed is marked as an EDIT
-        // and the page journals what it replaced; this is the proof that the
-        // chord the RichEdit got free from `EM_REPLACESEL` survived the move
-        // to a web surface.
-        //
-        // Driven by dispatching the chord INTO the page, which is the only way
-        // to reach it: the acceptance suite runs on a background desktop where
-        // a Chromium window ignores posted keys (T233). A synthetic event
-        // performs no default action of its own, which makes this arm strictly
-        // harder than a real keypress — everything that happens after it is
-        // the page's own handler doing the work.
-        {
-            const chord =
-                \\(function () {
-                \\  var el = document.getElementById("c");
-                \\  el.dispatchEvent(new KeyboardEvent("keydown", {
-                \\    key: "KEY", ctrlKey: true, bubbles: true, cancelable: true,
-                \\  }));
-                \\})()
-            ;
-            const undo_js = try std.mem.replaceOwned(u8, alloc, chord, "KEY", "z");
-            defer alloc.free(undo_js);
-            const redo_js = try std.mem.replaceOwned(u8, alloc, chord, "KEY", "y");
-            defer alloc.free(redo_js);
-
-            composer.web.?.executeScript(undo_js);
-
-            // The document the quote replaced, back byte for byte — including
-            // the five non-ASCII characters and the tail, which a journal that
-            // kept text instead of markup would still manage, and the LIVE
-            // QUOTE COUNT, which it would not: the block node is gone, so the
-            // report would no longer carry that passage.
-            const Undone = struct {
-                fn ready(p: *ViewerPane) bool {
-                    const spans = p.feedback_quote_spans orelse return false;
-                    return spans.len == 0 and std.mem.eql(u8, p.feedbackText(), seeded);
-                }
-            };
-            try waitFor(&msg, 30, Undone.ready, &pane);
-            try testing.expectEqualStrings(seeded, pane.feedbackText());
-            try testing.expectEqual(@as(usize, 0), pane.feedbackQuoteCount(alloc));
-            log.warn("undo: composer back to {d} bytes, {d} live quote(s)", .{
-                pane.feedbackText().len,
-                pane.feedbackQuoteCount(alloc),
-            });
-
-            // ...and redo is the same machine backwards: the block returns as
-            // a NODE carrying the same id, which is what makes the passage's
-            // heading and offset land on it again rather than the report
-            // losing its metadata to an undo the user changed their mind about.
-            composer.web.?.executeScript(redo_js);
-            const Redone = struct {
-                fn ready(p: *ViewerPane) bool {
-                    const spans = p.feedback_quote_spans orelse return false;
-                    return spans.len == 1;
-                }
-            };
-            try waitFor(&msg, 30, Redone.ready, &pane);
-            try testing.expectEqual(@as(usize, 1), pane.feedbackQuoteCount(alloc));
-            const back = pane.feedback_quote_spans.?;
-            try testing.expectEqualStrings(
-                entry.text,
-                pane.feedbackText()[back[0].start..back[0].end],
-            );
-            try testing.expectEqual(entry.id, pane.feedback_quotes.entries.items[back[0].index].id);
-
-            // --------------------------------------------------------------
-            // T1006: the history survives a close and a reopen
-            // --------------------------------------------------------------
-            //
-            // The page that journalled the quote is destroyed on close, and a
-            // fresh one is built from the buffer on reopen. Type after the
-            // quote first, so the reopen also has to account for typing the
-            // old page's engine knew how to undo and the new one never saw.
-            const quoted = pane.feedbackText();
-            const with_quote = try alloc.dupe(u8, quoted);
-            defer alloc.free(with_quote);
-            composer.web.?.executeScript(
-                \\(function () {
-                \\  var box = document.getElementById("c");
-                \\  var r = document.createRange();
-                \\  r.selectNodeContents(box);
-                \\  r.collapse(false);
-                \\  var sel = window.getSelection();
-                \\  sel.removeAllRanges();
-                \\  sel.addRange(r);
-                \\  document.execCommand("insertText", false, " typed after");
-                \\})()
-            );
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return std.mem.endsWith(u8, p.feedbackText(), " typed after");
-                }
-            }.ready, &pane);
-            try testing.expect(composer.journal != null);
-
-            pane.setFeedbackOpen(false);
-            try testing.expect(composer.web == null);
-            // Native kept the history the page no longer exists to hold.
-            try testing.expect(composer.journal != null);
-            pane.setFeedbackOpen(true);
-            try testing.expect(composer.web != null);
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    const bar = p.feedback orelse return false;
-                    return bar.echoed and bar.page_quotes == 1;
-                }
-            }.ready, &pane);
-
-            // First Ctrl+Z: the typing goes, as one step, and the quote stays.
-            const WithQuote = struct {
-                var want: []const u8 = "";
-                fn ready(p: *ViewerPane) bool {
-                    const spans = p.feedback_quote_spans orelse return false;
-                    return spans.len == 1 and std.mem.eql(u8, p.feedbackText(), want);
-                }
-            };
-            WithQuote.want = with_quote;
-            composer.web.?.executeScript(undo_js);
-            try waitFor(&msg, 30, WithQuote.ready, &pane);
-
-            // Second: the quote the CLOSED page inserted comes back out.
-            composer.web.?.executeScript(undo_js);
-            try waitFor(&msg, 30, Undone.ready, &pane);
-            try testing.expectEqual(@as(usize, 0), pane.feedbackQuoteCount(alloc));
-            log.warn("undo after reopen: back to {d} bytes, {d} live quote(s)", .{
-                pane.feedbackText().len,
-                pane.feedbackQuoteCount(alloc),
-            });
-
-            // ...and redo puts the quote back, with its id, for the arms below.
-            composer.web.?.executeScript(redo_js);
-            try waitFor(&msg, 30, WithQuote.ready, &pane);
-            try testing.expectEqual(entry.id, pane.feedback_quotes.entries.items[pane.feedback_quote_spans.?[0].index].id);
-        }
-
-        // ------------------------------------------------------------------
-        // T636: press send, and read the report back off disk
-        // ------------------------------------------------------------------
-        //
-        // The end of the whole chain, with nothing stubbed: the composer's real
-        // text and the real quote go to the real worker, which runs `git
-        // rev-parse` against the throwaway repo, searches the source file for
-        // the passage, and publishes a folder into `temp/feedback/new/`. What
-        // is asserted is the FILE — a watcher's view of the report, not the
-        // pane's view of itself.
-        if (repo_ready) {
-            // What the user is POINTING AT when they hit send, tracked by the
-            // injected blob rather than asked for at send time (T636). Selected
-            // for real in the page, and waited for rather than slept on: the
-            // tracker debounces, so the wait IS the assertion that the message
-            // arrived at all.
-            const selected = "a paragraph under the first heading";
-            pane.executeScript(alloc,
-                \\(function () {
-                \\  var p = document.querySelectorAll("p")[0];
-                \\  var r = document.createRange();
-                \\  r.selectNodeContents(p);
-                \\  var s = window.getSelection();
-                \\  s.removeAllRanges();
-                \\  s.addRange(r);
-                \\})()
-            );
-            const Selected = struct {
-                fn ready(p: *ViewerPane) bool {
-                    const s = p.page_selection orelse return false;
-                    return std.mem.eql(u8, s, selected);
-                }
-            };
-            try waitFor(&msg, 30, Selected.ready, &pane);
-
-            // The user types under the quoted block, which is where quoting
-            // parked the caret — INTO THE PAGE, the way typing actually
-            // arrives. Not a native `feedbackSetText`: a wholesale native write
-            // replaces the text the quote spans describe, and since T1704
-            // nothing re-derives them by matching the passage, so it would
-            // file a report with no quote in it. The page's own snapshot is
-            // what carries both the sentence and the live block.
-            pane.feedback.?.web.?.executeScript(
-                \\(function () {
-                \\  var box = document.getElementById("c");
-                \\  var r = document.createRange();
-                \\  r.selectNodeContents(box);
-                \\  r.collapse(false);
-                \\  var sel = window.getSelection();
-                \\  sel.removeAllRanges();
-                \\  sel.addRange(r);
-                \\  document.execCommand("insertText", false, "this heading is wrong");
-                \\})()
-            );
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    if (std.mem.indexOf(u8, p.feedbackText(), "this heading is wrong") == null) return false;
-                    const bar = p.feedback orelse return false;
-                    return bar.page_quotes == 1;
-                }
-            }.ready, &pane);
-            try testing.expectEqual(@as(usize, 1), pane.feedbackQuoteCount(alloc));
-
-            pane.sendFeedback(alloc);
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return p.feedbackStatus() != null;
-                }
-            }.ready, &pane);
-            log.warn("send: status={?s}", .{pane.feedbackStatus()});
-
-            // Exactly ONE folder, and its report is complete — the atomicity
-            // property, read the way a watcher reads it. A staging folder left
-            // visible in `new/` would be a half-written report; there is none,
-            // because the publish is a rename of a finished folder.
-            var queue = try tmp.dir.openDir("temp/feedback/new", .{ .iterate = true });
-            defer queue.close();
-            var folders: usize = 0;
-            var stem_buf: [64]u8 = undefined;
-            var stem: []const u8 = "";
-            var it = queue.iterate();
-            while (try it.next()) |e| {
-                folders += 1;
-                @memcpy(stem_buf[0..e.name.len], e.name);
-                stem = stem_buf[0..e.name.len];
-            }
-            try testing.expectEqual(@as(usize, 1), folders);
-            // T1006: the history that survives a close does NOT survive a
-            // send — an undo that brought a filed report back would be worse
-            // than no undo at all.
-            try testing.expect(pane.feedback.?.journal == null);
-
-            const report_path = try std.fmt.allocPrint(
-                alloc,
-                "temp/feedback/new/{s}/report.json",
-                .{stem},
-            );
-            defer alloc.free(report_path);
-            const raw = try tmp.dir.readFileAlloc(alloc, report_path, 256 * 1024);
-            defer alloc.free(raw);
-            const parsed = try std.json.parseFromSlice(std.json.Value, alloc, raw, .{});
-            defer parsed.deinit();
-            const obj = parsed.value.object;
-            log.warn("send: report={s}", .{raw});
-
-            // The body is markdown, with the quote as a real blockquote and the
-            // user's own sentence under it.
-            const body = obj.get("body").?.string;
-            try testing.expect(std.mem.indexOf(u8, body, "> ghoztty quoted this passage") != null);
-            try testing.expect(std.mem.indexOf(u8, body, "this heading is wrong") != null);
-
-            // The revision the user was looking at — the half T633 did not
-            // ship, resolved here against the throwaway repo.
-            const worktree_obj = obj.get("worktree").?.object;
-            try testing.expectEqualStrings("main", worktree_obj.get("branch").?.string);
-            try testing.expectEqual(@as(usize, 40), worktree_obj.get("commit").?.string.len);
-
-            // Where they were, repo-relative and forward-slashed.
-            const source = obj.get("source").?.object;
-            try testing.expectEqualStrings("file", source.get("kind").?.string);
-            try testing.expectEqualStrings("quote.md", source.get("relativePath").?.string);
-            try testing.expectEqualStrings(pane.paneId(), source.get("paneID").?.string);
-            // What they had highlighted — the difference between "this is
-            // wrong" and a report that names what "this" was.
-            try testing.expectEqualStrings(selected, source.get("selection").?.string);
-
-            // ...and the quote, with the line of the SOURCE file it came from.
-            // Line 7 is `ghoztty quoted this passage` in the document written
-            // at the top of this block.
-            const q = obj.get("quotes").?.array.items[0].object;
-            try testing.expectEqualStrings("ghoztty quoted this passage", q.get("text").?.string);
-            try testing.expectEqualStrings("Beta", q.get("headingText").?.string);
-            try testing.expectEqual(@as(i64, 7), q.get("sourceLine").?.integer);
-
-            // The composer is empty behind its confirmation, so the next report
-            // does not start with the last one still in the box.
-            try testing.expectEqual(@as(usize, 0), pane.feedbackText().len);
-            try testing.expect(std.mem.startsWith(u8, pane.feedbackStatus().?, "Filed "));
-        }
-
-        // ...and a wholesale rewrite of the buffer carries no quote at all:
-        // the spans described the text it replaced, and nothing re-derives
-        // them from the passage (T1704). (Deleting a block IN THE PAGE is the
-        // real path, and the T935 undo arm above proves the count drops with
-        // the node.)
-        pane.feedbackSetText(alloc, "just my own words\n");
-        try testing.expectEqual(@as(usize, 0), pane.feedbackQuoteCount(alloc));
-
-        // ------------------------------------------------------------------
-        // T936: a picture pasted into the page, and a chip that deletes whole
-        // ------------------------------------------------------------------
-        //
-        // The only place on this box that can prove either half. An acceptance
-        // script cannot paste into a Chromium window from the background test
-        // desktop (no SendInput, no posted key messages), so the paste is
-        // dispatched as the engine's own `ClipboardEvent` from inside the page
-        // — everything after that is the real path: the page reads the file off
-        // `clipboardData`, base64s it up the channel, the host decodes it into
-        // the pane's store, splices the chip and re-seeds, and the page rebuilds
-        // the chip as an atomic node.
-        {
-            const bar = pane.feedback.?;
-            // The caret has to be somewhere known before the chip is spliced in
-            // at it. Waiting for the page's own snapshot rather than assuming:
-            // the seed puts the caret at the end, and 18 is the end of the line
-            // above.
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    const composer_bar = p.feedback orelse return false;
-                    const wv = composer_bar.web orelse return false;
-                    return (wv.caret orelse 0) == 18 and
-                        std.mem.eql(u8, p.feedbackText(), "just my own words\n");
-                }
-            }.ready, &pane);
-
-            // A PNG the store will take: the signature and an IHDR naming 1x1,
-            // which is all `pngSize` reads. Built byte by byte in the page so
-            // the bytes cross the channel through the composer's OWN base64,
-            // which is the encoder under test.
-            bar.web.?.executeScript(
-                \\(function () {
-                \\  var bytes = [137,80,78,71,13,10,26,10, 0,0,0,13,
-                \\               73,72,68,82, 0,0,0,1, 0,0,0,1, 8,6,0,0,0];
-                \\  var buf = new Uint8Array(bytes);
-                \\  var file = new File([buf], "shot.png", { type: "image/png" });
-                \\  var dt = new DataTransfer();
-                \\  dt.items.add(file);
-                \\  var box = document.getElementById("c");
-                \\  box.focus();
-                \\  box.dispatchEvent(new ClipboardEvent("paste", {
-                \\    clipboardData: dt,
-                \\    bubbles: true,
-                \\    cancelable: true,
-                \\  }));
-                \\})()
-            );
-
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return p.feedbackImageCount(testing.allocator) == 1;
-                }
-            }.ready, &pane);
-            log.warn("image: pasted through the page, live={d}", .{
-                pane.feedbackImageCount(alloc),
-            });
-
-            // The buffer is EXACTLY the words plus the chip: no newline, no
-            // stray characters. That is the load-bearing property of making a
-            // chip a node — its serialization has to be the chip's own text and
-            // nothing else, or every read of the composer disagrees with what
-            // was seeded. The trailing space is `insertion`'s, unchanged from
-            // the RichEdit path.
-            try testing.expectEqualStrings("just my own words\n[Image #1] ", pane.feedbackText());
-
-            // T983: Ctrl+Z takes the chip back out, and the picture leaves the
-            // report with it. Same journal as the quote's — a chip is spliced
-            // in by the same undoable seed — but asserted separately because
-            // "the picture is no longer in the report" is a different claim
-            // from "the block is gone", and it is the one a user who pasted the
-            // wrong screenshot cares about.
-            bar.web.?.executeScript(
-                \\document.getElementById("c").dispatchEvent(new KeyboardEvent(
-                \\  "keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }))
-            );
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return p.feedbackImageCount(testing.allocator) == 0 and
-                        std.mem.eql(u8, p.feedbackText(), "just my own words\n");
-                }
-            }.ready, &pane);
-            try testing.expectEqualStrings("just my own words\n", pane.feedbackText());
-            log.warn("undo: chip gone, live={d}", .{pane.feedbackImageCount(alloc)});
-
-            // ...and Ctrl+Y puts it back, chip and picture together, which is
-            // what makes the undo safe to try.
-            bar.web.?.executeScript(
-                \\document.getElementById("c").dispatchEvent(new KeyboardEvent(
-                \\  "keydown", { key: "y", ctrlKey: true, bubbles: true, cancelable: true }))
-            );
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return p.feedbackImageCount(testing.allocator) == 1;
-                }
-            }.ready, &pane);
-            try testing.expectEqualStrings("just my own words\n[Image #1] ", pane.feedbackText());
-
-            // ...and it is a NODE, proven the only way that distinguishes it
-            // from text: Backspace against its trailing edge takes the whole
-            // chip. The RichEdit this replaced had to widen its selection over
-            // the chip by hand first; here `contenteditable="false"` makes the
-            // engine treat the run as one character. A chip that was still text
-            // would leave `[Image #1` behind — text that no longer parses, i.e.
-            // a picture silently dropped from the report by one keystroke.
-            bar.web.?.executeScript(
-                \\(function () {
-                \\  var chip = document.querySelector("#c .i");
-                \\  var r = document.createRange();
-                \\  r.setStartAfter(chip);
-                \\  r.collapse(true);
-                \\  var sel = window.getSelection();
-                \\  sel.removeAllRanges();
-                \\  sel.addRange(r);
-                \\  document.execCommand("delete");
-                \\})()
-            );
-            try waitFor(&msg, 30, struct {
-                fn ready(p: *ViewerPane) bool {
-                    return p.feedbackImageCount(testing.allocator) == 0;
-                }
-            }.ready, &pane);
-            log.warn("image: one Backspace left '{s}'", .{pane.feedbackText()});
-            // Nothing of the chip survives — not even a `[Image #1` that would
-            // read as prose and carry no picture.
-            try testing.expect(std.mem.indexOf(u8, pane.feedbackText(), "[Image #") == null);
-            try testing.expect(std.mem.startsWith(u8, pane.feedbackText(), "just my own words"));
         }
     }
 
@@ -11851,23 +11234,17 @@ fn shownByStyle(hwnd: w32.HWND) bool {
     return style & w32.WS_VISIBLE_STYLE != 0;
 }
 
-/// Test-only: the JS that drives one Copy through the REAL toolbar (T162). It
-/// polls for the paragraph carrying `needle` (which is also how it waits out
-/// the template's async render), makes a live selection over it, raises the
-/// `mouseup` the toolbar listens for, and presses the LAST button in the bar —
-/// then reports through the bridge as `copybar-<tag>:<buttonCount>` so the
-/// native side can assert both that Copy was pressed and that Quote is THERE
-/// (T641 restored it: the bar ships two buttons, Quote then Copy, so the last
-/// one is still Copy). Reaching the buttons through `host.shadowRoot` is
-/// legitimate for a test: the root is `mode: "open"`.
-///
-/// `press_first` picks Quote (the leading button) instead — same selection,
-/// same synthetic press, so the two arms differ in exactly one thing.
+/// Test-only: the JS that selects one passage the way a user's drag would
+/// (T3961). It polls for the paragraph carrying `needle` (which is also how it
+/// waits out the template's async render), makes a live selection over it,
+/// raises the `mouseup` the retired toolbar used to listen for, and a moment
+/// later reports through the bridge as `selected-<tag>:plain`, or
+/// `selected-<tag>:toolbar` if any Ghoztty overlay (`[data-ghoztty-ui]`)
+/// mounted over the page in answer.
 fn selectionDriverJs(
     alloc: Allocator,
     needle: []const u8,
     tag: []const u8,
-    press_first: bool,
 ) ![]u8 {
     const template =
         \\(function () {
@@ -11881,34 +11258,24 @@ fn selectionDriverJs(
         \\      if (all[i].textContent.indexOf("@NEEDLE@") !== -1) { target = all[i]; break; }
         \\    }
         \\    if (!target) return;
+        \\    clearInterval(timer);
         \\    var range = document.createRange();
         \\    range.selectNodeContents(target);
         \\    var sel = window.getSelection();
         \\    sel.removeAllRanges();
         \\    sel.addRange(range);
         \\    document.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
-        \\    var host = document.querySelector("[data-ghoztty-ui]");
-        \\    var bar = host && host.shadowRoot && host.shadowRoot.querySelector(".bar.on");
-        \\    if (!bar) return;
-        \\    clearInterval(timer);
-        \\    var buttons = bar.querySelectorAll("button");
-        \\    buttons[@INDEX@].dispatchEvent(new MouseEvent("mousedown", { bubbles: true }));
-        \\    window.webkit.messageHandlers.viewerTOC.postMessage(
-        \\      { type: "active", id: "copybar-@TAG@:" + buttons.length });
+        \\    setTimeout(function () {
+        \\      var host = document.querySelector("[data-ghoztty-ui]");
+        \\      window.webkit.messageHandlers.viewerTOC.postMessage(
+        \\        { type: "active", id: "selected-@TAG@:" + (host ? "toolbar" : "plain") });
+        \\    }, 100);
         \\  }, 25);
         \\})();
     ;
     const with_needle = try std.mem.replaceOwned(u8, alloc, template, "@NEEDLE@", needle);
     defer alloc.free(with_needle);
-    const with_tag = try std.mem.replaceOwned(u8, alloc, with_needle, "@TAG@", tag);
-    defer alloc.free(with_tag);
-    return try std.mem.replaceOwned(
-        u8,
-        alloc,
-        with_tag,
-        "@INDEX@",
-        if (press_first) "0" else "buttons.length - 1",
-    );
+    return try std.mem.replaceOwned(u8, alloc, with_needle, "@TAG@", tag);
 }
 
 /// Test-only: the system clipboard's current text, owned by the caller, or
@@ -12220,8 +11587,9 @@ const TestPage = struct {
 
     /// The page posts through the WebKit path the SHARED viewer JS uses, so
     /// this is the shim under test rather than a WebView2 call written to pass.
-    /// The second message carries `selection.js`'s own install guard, which is
-    /// how one round trip proves both halves of the blob arrived.
+    /// The second message carries `links.js`'s own install guard, which is how
+    /// one round trip proves the shim AND a shared script arrived — and says
+    /// whether the retired selection toolbar rode along (T3961: it must not).
     const html =
         \\<!doctype html><meta charset="utf-8"><title>t375</title>
         \\<p id="p">the quick brown fox</p>
@@ -12234,7 +11602,8 @@ const TestPage = struct {
         \\    { id: "one", text: "One", level: 1 },
         \\    { id: "two", text: "Two", level: 2 }] });
         \\  w.postMessage({ type: "active",
-        \\    id: window.__ghozttySelection ? "toolbar-ran" : "toolbar-missing" });
+        \\    id: (window.__ghozttyLinks ? "blob-ran" : "blob-missing") +
+        \\      (window.__ghozttySelection ? "+toolbar" : "") });
         \\})();
         \\</script>
         \\

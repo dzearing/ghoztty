@@ -11,8 +11,10 @@
 #   - a pane opened on a remote URL but with `--working-directory` inside the
 #     repo DOES show it, which is the whole point of leg 3 -- a dev server or a
 #     doc site is still attributable to the checkout it was launched from.
-#   - clicking is live: the button's action reaches the pane (the composer
-#     itself is T634, so what it reaches is a logged intent).
+#   - since T3961 (Mac 51905d81f) the button itself is GONE: "shows" below
+#     means the pane resolved a worktree (`feedback=shown` in its log line),
+#     while the bar registers no feedback tooltip and a click where the button
+#     used to trail opens no composer. T3962 deletes the provenance with it.
 #   - the address field still shows the file's path with the trailing button
 #     present, i.e. adding it did not eat the field.
 #   - a pane showing a local file carries the Reveal in File Explorer button,
@@ -295,8 +297,11 @@ try {
         Assert ($tips -and (Test-TipIsHitBox $tips[$b])) `
             "...whose tool rect is '$b's hit box, not its paint"
     }
-    Assert ($tips -and $tips.ContainsKey('feedback')) `
-        'the feedback button kept the tooltip T633 gave it'
+    # T3961 (Mac 51905d81f): the feedback button is gone even on a pane that
+    # resolved a worktree, so it registers no tool. The positive control is
+    # the four buttons above, read from the same line.
+    Assert ($tips -and -not $tips.ContainsKey('feedback')) `
+        'a worktree pane shows no feedback button and registers no tooltip for it (T3961)'
     # The contents toggle exists only in the COMPACT card layout; a full-width
     # window is not one, so its absence here is the "no tool for an absent
     # button" case rather than a missing label.
@@ -357,14 +362,17 @@ try {
             }
         }
     }
-    Assert $clicked 'the revealed nav bar took a click at the feedback button'
-    $sawClick = $false
-    for ($t = 0; $t -lt 20; $t++) {
+    # T3961: the click lands where the button USED to trail the field, and
+    # nothing opens. The delivered click is the positive control: a click that
+    # never reached the bar would also open nothing.
+    Assert $clicked 'the revealed nav bar took a click at the old feedback-button spot'
+    $sawOpen = $false
+    for ($t = 0; $t -lt 10; $t++) {
         $txt = (Get-Content $errlog -ErrorAction SilentlyContinue | Out-String)
-        if ($txt -match "viewer feedback pane=$([regex]::Escape($filePane)) open=true") { $sawClick = $true; break }
+        if ($txt -match "viewer feedback pane=$([regex]::Escape($filePane)) open=true") { $sawOpen = $true; break }
         Start-Sleep -Milliseconds 250
     }
-    Assert $sawClick 'clicking the feedback button opens the composer (T634)'
+    Assert (-not $sawOpen) 'clicking where the feedback button was opens no composer (T3961)'
 
     # --- 4. leg 3, empty: a remote URL with no origin shows NO button --------
     # Navigating the SAME pane, so this is the "re-resolved on every
