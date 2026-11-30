@@ -5221,8 +5221,7 @@ $GuardTable = @(
             # The whole directory as one tree id (T2318): since main 71da9a680
             # the skill is SKILL.md plus reference files, and a file main adds
             # there moves the tree id although no list here names it.
-            'macos/Resources/Ghoztty/skills/ghoztty',
-            'macos/Resources/Ghoztty/skills/process-feedback/SKILL.md'
+            'macos/Resources/Ghoztty/skills/ghoztty'
         )
     },
     # The forgotten-session notification (T534): its policy only ever acts a
@@ -8150,7 +8149,6 @@ $GuardTable = @(
         Script = 'test\win32\feedback-user-report.ps1'
         Stamp  = 'test\win32\feedback-user-report.stamp.json'
         Covers = @(
-            'macos\Resources\Ghoztty\skills\process-feedback\SKILL.md',
             'src\apprt\win32\assets\ghoztty\skills\process-feedback\SKILL.md',
             'src\apprt\win32\GhosttyAssets.zig',
             'docs\claude\viewers.md',

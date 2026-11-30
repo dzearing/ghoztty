@@ -73,11 +73,10 @@ final class SessionLayoutManifest {
         /// restored location as home (that viewer had never navigated).
         var viewerHomeLocation: String?
         /// The directory the viewer pane was OPENED from (viewer leaves
-        /// only) — the fallback leg of worktree provenance for a pane showing
-        /// a remote site or a blank page, which has no directory of its own to
-        /// derive one from. Optional/additive: manifests written before
-        /// feedback capture decode with nil, and such a pane simply has no
-        /// fallback until it is reopened.
+        /// only) — `ViewerView.originDirectory`: what a diff pane asks git
+        /// about and what panes opened from it inherit. Optional/additive:
+        /// manifests written before it existed decode with nil, and such a
+        /// pane simply has no origin.
         var viewerOriginDirectory: String?
         /// The pane's STABLE surface UUID (wp3 pane identity): restore
         /// recreates the SurfaceView with this exact uuid so the `+list`

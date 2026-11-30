@@ -3,8 +3,7 @@
 Panes that render content instead of a terminal. Read before touching
 `ViewerView`, the viewer web assets (`src/viewer/`), viewer keyboard handling,
 links, find, or the nav bar. Image and diff panes:
-[viewer-image-and-diff.md](viewer-image-and-diff.md); feedback capture:
-[viewer-feedback.md](viewer-feedback.md); link-click table:
+[viewer-image-and-diff.md](viewer-image-and-diff.md); link-click table:
 [banners.md](banners.md). Design history: `docs/design/viewer-panes.md`.
 
 A pane (or a whole window) can render **content** instead of a terminal: a
@@ -120,15 +119,15 @@ ghoztty +close --target=doc
     routed. A page's own redirects, form posts, script navigations, iframe
     loads, and subresource fetches are the page's business and pass through.
   - **The right-click menu** is Ghoztty's, on every page including ones we do
-    not control. `src/viewer/links.js` is a `WKUserScript` — for the same reason
-    `selection.js` is one: `viewer.js` is a `<script src>` in `viewer.html` and
-    only ever runs on the bundled template, which would have left a website's
-    links with WebKit's menu and the template's with ours. The script does
+    not control. `src/viewer/links.js` is a `WKUserScript` because `viewer.js`
+    is a `<script src>` in `viewer.html` and only ever runs on the bundled
+    template, which would have left a website's links with WebKit's menu and
+    the template's with ours. The script does
     nothing but decide whether the click landed on a link Ghoztty has actions
     for, `preventDefault()` if so, and report the href; the menu itself is
     native and pops up at the **pointer** (the click's page coordinates are CSS
     pixels inside a view that may be zoomed and pinch-magnified). It runs in
-    **all frames**, unlike `selection.js`, precisely because it needs no page
+    **all frames**, unlike `find.js`, precisely because it needs no page
     coordinates. It **declines** — leaving WebKit's own menu exactly as it is
     today — for a same-document `#fragment`, for a click inside the user's
     current selection (Copy / Look Up must survive), for `mailto:`/`javascript:`
@@ -185,9 +184,9 @@ ghoztty +close --target=doc
     card from ever covering the match it just found.
   - **The search is ours, in JavaScript** (`src/viewer/find.js`), because
     WKWebView's own `find(_:configuration:)` reports only `matchFound` — no
-    count, no ordinal — so `3/17` is unreachable through it. Like
-    `selection.js` and `links.js` it is a **`WKUserScript`**, not something in
-    `viewer.js`, or it would never reach a website. It paints with the **CSS
+    count, no ordinal — so `3/17` is unreachable through it. Like `links.js`
+    it is a **`WKUserScript`**, not something in `viewer.js`, or it would
+    never reach a website. It paints with the **CSS
     Custom Highlight API**, so it never mutates the page (a find on your own
     dev server cannot corrupt its rendering, and our painting cannot
     re-trigger the observer that keeps the count live). On WebKit older than
@@ -239,6 +238,17 @@ ghoztty +close --target=doc
   — including its answer for a file deleted under the pane: the nearest
   folder that still exists opens instead of a dead click. Clicking into the address field selects the whole
   address; clicking again inside it just moves the caret.
+  The field's **whole rounded shape is its click target**, padding included.
+  SwiftUI's `NSTextField` covers only the text inside the fill, so a click in
+  the padding used to land on the bar's hosting view and do nothing. The
+  pane's event monitor moves such a click onto the text at the same
+  horizontal position (`ViewerView.retargetedAddressEvent`; the shape is
+  `WebChromeBar.addressFieldShape`), and moves the click's drags and mouse-up
+  by the same amount — so it focuses, selects-all, places the caret, or
+  drags out a selection exactly as a click on the text does. Moving it (rather
+  than just handing it to the field) matters: the field editor maps a point
+  above or below its frame to the END of the text, not to the character under
+  the pointer. Tests: `ViewerAddressBarClickTargetTests`.
 - **A page in a blade can't take the caret.** The web view is a
   `ViewerWebView`; while its pane is minimized into a blade, a page focusing an
   element (`autofocus`, `focus()`) leaves the caret where it is rather than
@@ -246,8 +256,8 @@ ghoztty +close --target=doc
   `ViewerView.focusContent`. See [stacked-panes.md](stacked-panes.md) → Focus
   brings a pane forward.
 - **Keyboard** (pane-scoped: live only while keyboard focus is inside a
-  viewer pane — its page, its nav bar, its find bar, or its feedback composer
-  — in any viewer mode):
+  viewer pane — its page, its nav bar, or its find bar — in any viewer
+  mode):
   - **Cmd+R** reloads the pane in place, exactly like `+reload` (web
     re-fetches from origin, files re-render with scroll preserved, images
     re-decode keeping their zoom).
@@ -313,10 +323,10 @@ ghoztty +close --target=doc
       `ViewerView.performKeyEquivalent`, after the chords above and after
       `super` — so a **web page** gets the chord first (WebKit takes every
       Command chord to offer it to the page and re-sends only the ones the page
-      leaves alone; a site's own Cmd-K stays the site's), and so do the
-      feedback composer and the text fields.
+      leaves alone; a site's own Cmd-K stays the site's), and so do the text
+      fields.
     - **Typing stays typing.** While a text field has the caret (address bar,
-      diff filter, find field, composer), only Command chords are forwarded,
+      diff filter, find field), only Command chords are forwarded,
       and never the text system's own: Cmd-arrows, Cmd-Home/End/PageUp/Down,
       Cmd-Backspace/Delete. Cmd-Z/Shift-Z go through the Undo/Redo menu items
       to the field's own undo stack, as before.

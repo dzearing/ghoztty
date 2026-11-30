@@ -1,8 +1,8 @@
 import Foundation
 import OSLog
 
-/// Blocking subprocess plumbing shared by everything in the viewer that shells
-/// out (worktree provenance, and the diff loader below).
+/// Blocking subprocess plumbing for everything in the viewer that shells out
+/// (the diff loader below).
 ///
 /// Absolute paths only — never a PATH search: these run against whatever
 /// directory the pane happens to be showing, and resolving a tool name through
@@ -15,7 +15,6 @@ enum ViewerProcess {
     static let gitPaths = [
         "/usr/bin/git", "/opt/homebrew/bin/git", "/usr/local/bin/git",
     ]
-    static let lsofPaths = ["/usr/sbin/lsof", "/usr/bin/lsof"]
 
     /// Run the first of `tool` that exists and return its stdout, or nil on a
     /// non-zero exit / launch failure / timeout. Blocking — never call this on
@@ -95,6 +94,30 @@ enum ViewerGit {
         ViewerProcess.run(
             tool: ViewerProcess.gitPaths,
             arguments: ["-C", repo, "-c", "core.quotepath=false"] + arguments)
+    }
+
+    /// The top-level directory of the working tree containing `path`, or nil
+    /// if it isn't in one. Blocking.
+    ///
+    /// `--show-toplevel` returns the LINKED worktree's own root inside a
+    /// linked worktree and the main checkout's root otherwise, so one command
+    /// covers both without special-casing `git worktree list`.
+    static func repositoryRoot(containing path: String) -> String? {
+        guard isDirectory(path),
+              let output = ViewerProcess.run(
+                  tool: ViewerProcess.gitPaths,
+                  arguments: ["-C", path, "rev-parse", "--show-toplevel"],
+                  timeout: 5)
+        else { return nil }
+        let root = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !root.isEmpty, isDirectory(root) else { return nil }
+        return root
+    }
+
+    private static func isDirectory(_ path: String) -> Bool {
+        var isDir: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &isDir)
+            && isDir.boolValue
     }
 
     /// The base a bare `git-diff:` compares the current branch against.
@@ -421,7 +444,7 @@ final class ViewerDiffLoader {
         guard let directory, !directory.isEmpty else {
             return .failure(.noDirectory)
         }
-        guard let repo = ViewerWorktreeResolver.repositoryRoot(containing: directory) else {
+        guard let repo = ViewerGit.repositoryRoot(containing: directory) else {
             return .failure(.notARepository(directory))
         }
 

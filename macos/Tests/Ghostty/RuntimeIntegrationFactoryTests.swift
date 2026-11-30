@@ -120,7 +120,6 @@ struct RuntimeIntegrationFactoryTests {
         try integ.install()
 
         #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/ghoztty/SKILL.md").path))
-        #expect(!FileManager.default.fileExists(atPath: home.appendingPathComponent(".claude/skills/process-feedback/SKILL.md").path))
         let settings = home.appendingPathComponent(".claude/settings.json")
         if let data = FileManager.default.contents(atPath: settings.path),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {

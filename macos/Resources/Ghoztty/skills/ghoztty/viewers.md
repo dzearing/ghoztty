@@ -56,7 +56,7 @@ ghoztty +new-window --target=changelog --view=https://example.com/changelog
 
 # A screenshot beside the work (zoomable, not a terminal dump)
 ghoztty +split --pane="$GHOZTTY_PANE_ID" --direction=right --name=shot \
-  --view=temp/feedback/new/2026-08-26-ab12/images/image-1.png
+  --view=temp/screenshots/settings.png
 
 # Editor + live-rendered markdown preview, side by side (two steps)
 ghoztty +new-window --target=notes --command="nvim NOTES.md"

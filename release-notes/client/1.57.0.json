@@ -1,0 +1,11 @@
+{
+  "version": "1.57.0",
+  "sections": [
+    { "title": "Viewer panes",
+      "items": [
+        { "title": "No more popup on selected text", "text": "Selecting text in a viewer no longer pops up a Quote / Copy toolbar; select and copy as usual." },
+        { "title": "Feedback button removed", "text": "The comment button at the end of the address bar is gone, along with its composer and the reports it wrote. The bundled /process-feedback skill is retired; Set Up Agent Integrations removes an installed copy." },
+        { "title": "Click anywhere in the address field", "text": "Clicking above, below or beside the text in the address field now focuses it and places the caret where you clicked, as a click on the text does." }
+      ] }
+  ]
+}

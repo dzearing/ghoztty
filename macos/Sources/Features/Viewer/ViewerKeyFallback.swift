@@ -18,8 +18,8 @@ import GhosttyKit
 /// bindings, exactly as it would from a focused terminal** — minus the
 /// bindings that only make sense with a terminal focused. `ViewerView` asks
 /// here only AFTER its own chords (zoom, Cmd-R/D/F/G, the editing chords)
-/// and everything inside the pane (the web page, a text field, the feedback
-/// composer) have declined, so the pane keeps first claim on every key.
+/// and everything inside the pane (the web page, a text field) have
+/// declined, so the pane keeps first claim on every key.
 ///
 /// What is never forwarded is decided by the core, exhaustively
 /// (`Binding.Action.requires`): an action that acts on terminal state —
@@ -75,7 +75,7 @@ enum ViewerKeyFallback {
     /// without a pane, a menu, or a running app.
     ///
     /// - `textInputFocused`: a text field in the pane has the caret (the
-    ///   address bar, a diff filter, the find field, the feedback composer).
+    ///   address bar, a diff filter, the find field).
     ///   Typing there must stay typing, so only Command chords the text system
     ///   does not itself use are forwarded (see `textInputOwns`).
     /// - `hasHostSurface`: the window has a terminal to perform window-scoped

@@ -28,9 +28,9 @@ struct ViewerFindResult: Equatable {
     }
 
     /// Decode a `find` message from the page's script bridge. Every field is
-    /// optional: the bridge is shared with the TOC, quoting, and the link
-    /// menu, and a partial payload must degrade rather than throw the pane's
-    /// find state away.
+    /// optional: the bridge is shared with the TOC, the link menu, and diff
+    /// navigation, and a partial payload must degrade rather than throw the
+    /// pane's find state away.
     init(payload: [String: Any]) {
         self.init(
             total: payload["total"] as? Int ?? 0,

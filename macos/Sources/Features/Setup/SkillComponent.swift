@@ -1,17 +1,25 @@
 // macos/Sources/Features/Setup/SkillComponent.swift
 import Foundation
 
-/// Installs the bundled `ghoztty` and `process-feedback` skills into a runtime's
-/// `skills/` directory. Portable: only the config dir differs per runtime.
+/// Installs the bundled `ghoztty` skill into a runtime's `skills/` directory.
+/// Portable: only the config dir differs per runtime.
 ///
 /// A skill is a DIRECTORY: `SKILL.md` plus the reference files it tells the
 /// agent to read on demand (`GhosttyAssets.skillFiles`). Every file carries
 /// the managed marker, and a managed file the bundle no longer ships is
 /// removed on update — otherwise a renamed reference file would linger, and
-/// the agent would read a stale copy.
+/// the agent would read a stale copy. The same goes for a whole skill the
+/// bundle no longer ships (`retiredSkillNames`).
 struct SkillComponent {
     static let marker = GhosttyManagedMarker.htmlComment
-    static let skillNames = ["ghoztty", "process-feedback"]
+    static let skillNames = ["ghoztty"]
+
+    /// Skills an earlier version installed and this one does not ship. Their
+    /// managed files read as outdated and go on the next install (the update
+    /// Setup offers) or uninstall; a file of the user's in one of them stays,
+    /// and keeps the directory. `process-feedback` drained the viewer's
+    /// feedback queue, which no longer exists.
+    static let retiredSkillNames = ["process-feedback"]
 
     let agent: RuntimeAgent
     let homeDirectoryURL: URL
@@ -49,6 +57,9 @@ struct SkillComponent {
             states += files.map { ManagedFile.state(at: $0.url, expected: $0.body, marker: Self.marker) }
             if !strays(name, keeping: Set(files.map(\.url))).isEmpty { states.append(.outdated) }
         }
+        if Self.retiredSkillNames.contains(where: { !strays($0, keeping: []).isEmpty }) {
+            states.append(.outdated)
+        }
         if states.allSatisfy({ $0 == .installed }) { return .installed }
         if states.allSatisfy({ $0 == .notInstalled }) { return .notInstalled }
         return .outdated
@@ -74,18 +85,27 @@ struct SkillComponent {
                 try ManagedFile.removeIfManaged(at: url, marker: Self.marker, fileManager: fileManager)
             }
         }
+        for name in Self.retiredSkillNames {
+            try removeManaged(name)
+        }
     }
 
     func uninstall() throws {
-        for name in Self.skillNames {
-            for url in strays(name, keeping: []) {
-                try ManagedFile.removeIfManaged(at: url, marker: Self.marker, fileManager: fileManager)
-            }
-            // Only an emptied directory goes: a file of the user's keeps it.
-            let directory = skillDirectory(name)
-            if (try? fileManager.contentsOfDirectory(atPath: directory.path))?.isEmpty == true {
-                try? fileManager.removeItem(at: directory)
-            }
+        for name in Self.skillNames + Self.retiredSkillNames {
+            try removeManaged(name)
+        }
+    }
+
+    /// Remove every managed file of skill `name`, and its directory once that
+    /// leaves it empty. Only an emptied directory goes: a file of the user's
+    /// keeps it.
+    private func removeManaged(_ name: String) throws {
+        for url in strays(name, keeping: []) {
+            try ManagedFile.removeIfManaged(at: url, marker: Self.marker, fileManager: fileManager)
+        }
+        let directory = skillDirectory(name)
+        if (try? fileManager.contentsOfDirectory(atPath: directory.path))?.isEmpty == true {
+            try? fileManager.removeItem(at: directory)
         }
     }
 }

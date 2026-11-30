@@ -536,18 +536,18 @@ struct ViewerNavigationTests {
         #expect(await pollDOM("document.body.innerText", in: viewer) { $0.contains("home") } != nil)
     }
 
-    /// The Quote/Copy toolbar reaches a rendered HTML file. It ships as a
-    /// `WKUserScript` injected into every page, so it SHOULD — but "should"
-    /// is how quoting silently missed websites before, so this asserts it on
-    /// a page WebKit loaded itself rather than on the bundled template.
-    @Test func selectionToolbarReachesARenderedHTMLFile() async throws {
+    /// Selecting text in a page is plain text selection: no popover appears
+    /// over it (the viewer used to inject a Quote/Copy toolbar into every
+    /// page), and the selection itself is left exactly as the user made it.
+    @Test func selectingTextShowsNoPopover() async throws {
         let file = try makeStaticSite()
         let (window, viewer) = makeViewer(location: file.path)
         defer { window.contentView?.subviews.forEach { $0.removeFromSuperview() } }
         await arrive(viewer, at: file.absoluteString)
         await pollDOM(Self.probe, in: viewer) { $0.hasPrefix("hello|") }
 
-        // Select the heading and end the drag, the way the toolbar is summoned.
+        // Select the heading and end the drag, the way a toolbar would have
+        // been summoned.
         let select = """
         (function () {
           var range = document.createRange();
@@ -556,23 +556,24 @@ struct ViewerNavigationTests {
           sel.removeAllRanges();
           sel.addRange(range);
           document.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+          document.dispatchEvent(new KeyboardEvent('keyup', { bubbles: true }));
           return String(window.getSelection());
         })()
         """
         #expect(await evaluate(select, in: viewer) == "hello")
+        await settle(0.3)
 
-        // The toolbar lives in a shadow root so page CSS cannot touch it.
-        let shown = await pollDOM(
+        let after = await evaluate(
             """
             (function () {
-              var host = document.querySelector('[data-ghoztty-ui]');
-              if (!host || !host.shadowRoot) return 'no-host';
-              var bar = host.shadowRoot.querySelector('.bar');
-              return bar && bar.classList.contains('on') ? 'shown' : 'hidden';
+              var extra = Array.prototype.filter.call(
+                document.querySelectorAll('*'),
+                function (el) { return !!el.shadowRoot; }).length;
+              return String(window.getSelection()) + '|' + extra;
             })()
             """,
-            in: viewer) { $0 == "shown" }
-        #expect(shown == "shown")
+            in: viewer)
+        #expect(after == "hello|0", "the selection changed or an overlay was mounted: \(after ?? "nil")")
     }
 
     /// A file that is not there renders the same in-page error card every

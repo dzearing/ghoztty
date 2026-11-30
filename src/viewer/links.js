@@ -1,20 +1,19 @@
 /* Ghoztty's own right-click menu for links in viewer panes.
  *
  * Injected as a WKUserScript into EVERY page a viewer shows — the bundled
- * markdown/code/diff template AND arbitrary websites — for the same reason
- * selection.js is: viewer.js is a <script src> inside viewer.html and so only
- * ever runs on the template, which would leave a website's links with WebKit's
- * menu and the template's with ours.
+ * markdown/code/diff template AND arbitrary websites — because viewer.js is a
+ * <script src> inside viewer.html and so only ever runs on the template, which
+ * would leave a website's links with WebKit's menu and the template's with
+ * ours.
  *
  * All this file does is decide whether a right-click landed on a link Ghoztty
  * has actions for, suppress WebKit's menu when it did, and report the href.
  * The menu itself is native (BannerLinkOpener.menu(for:)) — one menu, one
  * modifier scheme, one place the ordering contract lives.
  *
- * It runs in SUBFRAMES too (unlike selection.js, which is main-frame only
- * because its toolbar positions itself in viewport coordinates). The native
- * menu pops up at the POINTER, so an iframe's own coordinate space is
- * irrelevant and a link inside one behaves like any other.
+ * It runs in SUBFRAMES too. The native menu pops up at the POINTER, so an
+ * iframe's own coordinate space is irrelevant and a link inside one behaves
+ * like any other.
  *
  * Whenever this script declines a click, WebKit's own context menu appears
  * exactly as it does today — that is the fallback for every case below.

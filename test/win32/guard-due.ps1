@@ -1028,9 +1028,10 @@ $rows
     $realTableText = $realDue.Substring($tabStart, $tabEnd - $tabStart)
     # The ghoztty skill is watched as its whole directory (T2318: a tree id, so
     # a reference file main adds moves it too).
+    # process-feedback left the list with main 51905d81f, which retired that
+    # skill (T3960).
     Check 'M11 the shipped hook-json row watches main''s copies of the vendored assets' `
         ($realTableText -match "'macos/Resources/Ghoztty/skills/ghoztty'" -and
-         $realTableText -match 'macos/Resources/Ghoztty/skills/process-feedback/SKILL\.md' -and
          $realTableText -match 'macos/Resources/Ghoztty/hooks/ghoztty-banner\.sh') $realTableText
 
     # --- N. the gate watches itself (T921) ----------------------------------

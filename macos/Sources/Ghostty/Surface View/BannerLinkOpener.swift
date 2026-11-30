@@ -4,7 +4,7 @@ import AppKit
 /// The pane a link opener is anchored to. Supplies the three things that
 /// differ between link surfaces: the window whose controller owns the split
 /// tree, the anchor's own place in that tree (what a side pane opens beside),
-/// and the directory a viewer opened from it inherits as its feedback origin.
+/// and the directory a viewer opened from it inherits as its origin.
 ///
 /// Two surfaces render links — a terminal pane's banner and a viewer pane's
 /// page — and everything else about a link is identical between them (the
@@ -18,8 +18,9 @@ protocol LinkAnchor: AnyObject {
     /// The anchor's own pane within `tree`, or nil if it is not in one.
     func anchorPane(in tree: SplitTree<PaneView>) -> PaneView?
 
-    /// Working directory a viewer opened from this anchor inherits, so a chain
-    /// of links keeps filing feedback to the same repo.
+    /// Working directory a viewer opened from this anchor inherits as its
+    /// origin (`ViewerView.originDirectory`), so a chain of links keeps working
+    /// against the same directory.
     var anchorDirectory: String? { get }
 }
 
