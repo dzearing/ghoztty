@@ -523,6 +523,14 @@ sink: ?Sink = null,
 names_saved: std.ArrayListUnmanaged(u32) = .empty,
 /// `glowLayer`'s two pictures, lit and unlit; the first becomes the layer.
 glow_px: std.ArrayListUnmanaged(u32) = .empty,
+/// The layer being built; swapped with its card's kept one when done.
+glow_spare: std.ArrayListUnmanaged(u32) = .empty,
+/// The last layer built for each of up to two lit cards, and what it was
+/// composed from (T2843), so the next build for that card reuses it.
+glow_keep: [2]GlowKeep = .{ .{}, .{} },
+glow_clock: u32 = 0,
+/// Whether the last frame build reused its card's kept layer.
+glow_kept: bool = false,
 /// Under the window's stack trace (T2843): what each piece of the last glow
 /// layer cost to compose, lit and unlit, in QPC ticks, and its area.
 glow_trace: bool = false,
@@ -1274,6 +1282,8 @@ pub fn deinit(self: *PaneDesk) void {
     self.quarter_buf.deinit(light_alloc);
     self.names_saved.deinit(light_alloc);
     self.glow_px.deinit(light_alloc);
+    self.glow_spare.deinit(light_alloc);
+    for (&self.glow_keep) |*k| k.px.deinit(light_alloc);
     self.lights_px.deinit(light_alloc);
     if (self.prepared) |*p| p.deinit();
     self.desk_buf.deinit(light_alloc);
@@ -2594,6 +2604,14 @@ pub const GlowLayer = struct {
     px: []const u32,
 };
 
+const GlowKeep = struct {
+    memo: Memo = .{},
+    card: usize = 0,
+    rect: busy_light.Rect = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
+    px: std.ArrayListUnmanaged(u32) = .empty,
+    used: u32 = 0,
+};
+
 /// The rectangle a glow layer for `card` covers, clipped to a `w` x `h`
 /// buffer; null when none of it is on it.
 pub fn glowRect(card: pane_elevation.Card, scale: f32, w: i32, h: i32) ?busy_light.Rect {
@@ -2658,8 +2676,7 @@ fn glowLayerOf(
     const desk = self.desk orelse return null;
     if (card >= cards.len or cards.len > Memo.MAX_CARDS or strips.len > Memo.MAX_STRIPS) return null;
     const r = glowRect(cards[card], style.scale, desk.w, desk.h) orelse return null;
-    const rw = r.right - r.left;
-    const n: usize = @intCast(rw * (r.bottom - r.top));
+    const n: usize = @intCast((r.right - r.left) * (r.bottom - r.top));
     const in: ?busy_light.Rect = if (frame) glowInterior(cards[card], style.scale, r) else null;
     // The pieces composed: the whole rectangle, or the bands above and below
     // the interior and the columns either side of it.
@@ -2680,29 +2697,124 @@ fn glowLayerOf(
         parts[0] = r;
         np = 1;
     }
-    var most: usize = 0;
-    for (parts[0..np]) |p| most = @max(most, @as(usize, @intCast((p.right - p.left) * (p.bottom - p.top))));
-    // The layer, then a lit and an unlit scratch the size of the largest part.
-    fitList(&self.glow_px, n + 2 * most) catch return null;
-    const glass_band = for (strips) |s| {
-        if (s.band and s.glass != null) break true;
-    } else false;
-    if (glass_band) self.scratch_desk.resize(light_alloc, most) catch return null;
-    const layer = self.glow_px.items[0..n];
-    if (in != null) @memset(layer, 0);
-    const prep = self.preparedFor(style);
-    var dark = style;
-    dark.glows = &.{};
     var on = style;
     const one = [_]pane_elevation.Glow{.{ .card = card, .level = 1 }};
     on.glows = &one;
     if (self.glow_trace) self.glow_parts = .{ .{}, .{}, .{}, .{} };
-    for (parts[0..np], 0..) |p, pi| {
+    if (!frame) {
+        fitList(&self.glow_spare, n) catch return null;
+        const layer = self.glow_spare.items[0..n];
+        if (!self.composeGlowRects(layer, r, parts[0..np], desk, cards, strips, on, bar)) return null;
+        return .{ .rect = r, .px = layer };
+    }
+    // The layer this card had last time (T2843): what lies outside every
+    // rectangle a moved card, strip or bar changed - and inside the last
+    // rectangle - is the pixel it was, so a glide that resizes the lit card
+    // composes the band its moving edge sweeps, not the whole frame again.
+    const ki: usize = for (self.glow_keep, 0..) |k, i| {
+        if (k.memo.valid and k.card == card) break i;
+    } else if (self.glow_keep[0].used <= self.glow_keep[1].used) 0 else 1;
+    const keep = &self.glow_keep[ki];
+    var todo: Memo.Rects = .{ .w = desk.w, .h = desk.h };
+    var kept = false;
+    if (keep.memo.valid and keep.card == card) {
+        // The desk paint's trace reads these after it; this is not a paint.
+        const why = full_why;
+        const permille = full_permille;
+        defer {
+            full_why = why;
+            full_permille = permille;
+        }
+        switch (keep.memo.dirty(desk.w, desk.h, self.desk_gen, cards, strips, on, bar)) {
+            .full => {},
+            .rects => |d| {
+                kept = true;
+                // And what the rectangle grew by, which no layer holds yet.
+                var whole: Memo.Rects = .{ .w = desk.w, .h = desk.h };
+                whole.add(r.left, r.top, r.right, r.bottom);
+                const grown = whole.minus(keep.rect);
+                for (parts[0..np]) |p| {
+                    for (d.slice()) |q| addMeet(&todo, p, q);
+                    for (grown.slice()) |q| addMeet(&todo, p, q);
+                }
+            },
+        }
+    }
+    if (!kept) for (parts[0..np]) |p| todo.add(p.left, p.top, p.right, p.bottom);
+    fitList(&self.glow_spare, n) catch return null;
+    const layer = self.glow_spare.items[0..n];
+    // The interior is transparent, and so is anything not laid below.
+    @memset(layer, 0);
+    if (kept) {
+        const rw: usize = @intCast(r.right - r.left);
+        const ow: usize = @intCast(keep.rect.right - keep.rect.left);
+        for (parts[0..np]) |p| {
+            const o = meet(p, keep.rect) orelse continue;
+            const cw: usize = @intCast(o.right - o.left);
+            var y = o.top;
+            while (y < o.bottom) : (y += 1) {
+                const dst = layer[@as(usize, @intCast(y - r.top)) * rw + @as(usize, @intCast(o.left - r.left)) ..][0..cw];
+                const src = keep.px.items[@as(usize, @intCast(y - keep.rect.top)) * ow + @as(usize, @intCast(o.left - keep.rect.left)) ..][0..cw];
+                @memcpy(dst, src);
+            }
+        }
+    }
+    if (!self.composeGlowRects(layer, r, todo.slice(), desk, cards, strips, on, bar)) return null;
+    std.mem.swap(std.ArrayListUnmanaged(u32), &self.glow_spare, &keep.px);
+    keep.card = card;
+    keep.rect = r;
+    keep.memo.store(desk.w, desk.h, self.desk_gen, cards, strips, on, bar, &.{});
+    self.glow_clock +%= 1;
+    keep.used = self.glow_clock;
+    self.glow_kept = kept;
+    return .{ .rect = r, .px = keep.px.items[0..n] };
+}
+
+/// `a` and `b`'s overlap, if any.
+fn meet(a: busy_light.Rect, b: busy_light.Rect) ?busy_light.Rect {
+    const o: busy_light.Rect = .{ .left = @max(a.left, b.left), .top = @max(a.top, b.top), .right = @min(a.right, b.right), .bottom = @min(a.bottom, b.bottom) };
+    if (o.right <= o.left or o.bottom <= o.top) return null;
+    return o;
+}
+
+fn addMeet(out: *Memo.Rects, a: busy_light.Rect, b: busy_light.Rect) void {
+    const o = meet(a, b) orelse return;
+    out.add(o.left, o.top, o.right, o.bottom);
+}
+
+/// Compose each of `rects` (inside `r`) lit by `on`'s glow and unlit, and
+/// lay the difference into `layer`, rows of `r`'s width. False when the
+/// scratch cannot be had.
+fn composeGlowRects(
+    self: *PaneDesk,
+    layer: []u32,
+    r: busy_light.Rect,
+    rects: []const busy_light.Rect,
+    desk: Desk,
+    cards: []const pane_elevation.Card,
+    strips: []const pane_stack_strip.Band,
+    on: pane_elevation.CardStyle,
+    bar: ?Bar,
+) bool {
+    var most: usize = 0;
+    for (rects) |p| most = @max(most, @as(usize, @intCast((p.right - p.left) * (p.bottom - p.top))));
+    if (most == 0) return true;
+    // A lit and an unlit scratch the size of the largest piece.
+    fitList(&self.glow_px, 2 * most) catch return false;
+    const glass_band = for (strips) |s| {
+        if (s.band and s.glass != null) break true;
+    } else false;
+    if (glass_band) self.scratch_desk.resize(light_alloc, most) catch return false;
+    var dark = on;
+    dark.glows = &.{};
+    const prep = self.preparedFor(on);
+    const rw: usize = @intCast(r.right - r.left);
+    for (rects, 0..) |p, pi| {
         const pw: usize = @intCast(p.right - p.left);
         const pn: usize = pw * @as(usize, @intCast(p.bottom - p.top));
         const sd: ?[]u32 = if (glass_band) self.scratch_desk.items[0..pn] else null;
-        const lit = self.glow_px.items[n..][0..pn];
-        const unlit = self.glow_px.items[n + most ..][0..pn];
+        const lit = self.glow_px.items[0..pn];
+        const unlit = self.glow_px.items[most..][0..pn];
         var q0: i64 = 0;
         if (self.glow_trace) _ = w32.QueryPerformanceCounter(&q0);
         composeIn(unlit, sd, desk.pixels(), @intCast(desk.w), p, cards, strips, dark, bar, prep);
@@ -2711,16 +2823,17 @@ fn glowLayerOf(
             var q1: i64 = 0;
             _ = w32.QueryPerformanceCounter(&q1);
             const k = &self.glow_parts[@min(pi, self.glow_parts.len - 1)];
-            k.* = .{ .ticks = q1 - q0, .area = @intCast(pn) };
+            k.ticks += q1 - q0;
+            k.area += @intCast(pn);
         }
         const ox: usize = @intCast(p.left - r.left);
         const oy: usize = @intCast(p.top - r.top);
         for (0..@as(usize, @intCast(p.bottom - p.top))) |y| {
-            const dst = layer[(oy + y) * @as(usize, @intCast(rw)) + ox ..][0..pw];
+            const dst = layer[(oy + y) * rw + ox ..][0..pw];
             for (dst, lit[y * pw ..][0..pw], unlit[y * pw ..][0..pw]) |*d, a, b| d.* = unblend(a, b);
         }
     }
-    return .{ .rect = r, .px = layer };
+    return true;
 }
 
 /// The premultiplied BGRA pixel P, alpha `a`, with P + (1 - a) B = A for the
@@ -4152,6 +4265,96 @@ test "T2843: the glow layer composed round the card's interior is the whole rect
     };
     // The interior was really left out for the cards that have one.
     try testing.expect(framed >= 2 * 2 * 4 * 3 * 2);
+}
+
+test "T2843: a glow layer rebuilt from its card's last one is the layer built fresh, to the bit" {
+    const testing = std.testing;
+    const w = 520;
+    const h = 300;
+    const dc = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(dc);
+    const Scene = struct { cards: [3]pane_elevation.Card, bar: ?Bar, strips: [1]pane_stack_strip.Band };
+    const head: color_math.Rgb = .{ .r = 50, .g = 54, .b = 60 };
+    const blue: color_math.Rgb = .{ .r = 90, .g = 140, .b = 250 };
+    const strip: pane_stack_strip.Band = .{ .tab = .{ .left = 400, .top = 140, .right = 508, .bottom = 148 }, .axis = .vertical, .rgb = .{ .r = 60, .g = 60, .b = 70 }, .leads = false };
+    const a: Scene = .{
+        .cards = .{
+            .{ .left = 12, .top = 12, .right = 200, .bottom = 288, .head = head, .head_bottom = 40, .head_glass = true },
+            .{ .left = 214, .top = 12, .right = 390, .bottom = 288 },
+            .{ .left = 400, .top = 12, .right = 508, .bottom = 136 },
+        },
+        .bar = .{ .core = .{ .left = 203, .top = 20, .right = 211, .bottom = 280 }, .color = blue, .strength = .hover },
+        .strips = .{strip},
+    };
+    // The divider between the first two dragged on, then back past where it
+    // started; the lit card's neighbour, its strip and the bar moved too.
+    var b = a;
+    b.cards[0].right += 7;
+    b.cards[1].left += 7;
+    b.bar.?.core.left += 7;
+    b.bar.?.core.right += 7;
+    var c = b;
+    c.cards[0].right -= 19;
+    c.cards[1].left -= 19;
+    c.bar = null;
+    c.strips[0].tab.top += 3;
+    var d = c;
+    d.cards[0].top += 5;
+    d.cards[0].left -= 4;
+    const steps = [_]Scene{ a, b, c, d };
+    var kept_builds: usize = 0;
+    var stale_caught: usize = 0;
+    for ([_]bool{ false, true }) |is_light| for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.25, 2 }) |scale| for ([_]usize{ 0, 1 }) |card| {
+        const fill: color_math.Rgb = if (is_light) .{ .r = 250, .g = 250, .b = 250 } else .{ .r = 24, .g = 26, .b = 30 };
+        const style: pane_elevation.CardStyle = .{ .fill = fill, .is_light = is_light, .scale = scale, .glass = glass };
+        var pd: PaneDesk = .{};
+        defer pd.deinit();
+        var prev: ?[]u32 = null;
+        var prev_rect: busy_light.Rect = undefined;
+        defer if (prev) |p| testing.allocator.free(p);
+        for (steps, 0..) |s, si| {
+            pd.paint(dc, 0, 0, w, h, &s.cards, &s.strips, style, null, &.{}, 0, s.bar, null);
+            const got = pd.glowLayerOf(&s.cards, card, &s.strips, style, s.bar, true) orelse return error.TestUnexpectedResult;
+            try testing.expectEqual(si > 0, pd.glow_kept);
+            if (pd.glow_kept) kept_builds += 1;
+            const got_px = try testing.allocator.dupe(u32, got.px);
+            errdefer testing.allocator.free(got_px);
+            // The same scene on a desk that never built a layer.
+            var fresh: PaneDesk = .{};
+            defer fresh.deinit();
+            fresh.paint(dc, 0, 0, w, h, &s.cards, &s.strips, style, null, &.{}, 0, s.bar, null);
+            const want = fresh.glowLayerOf(&s.cards, card, &s.strips, style, s.bar, true) orelse return error.TestUnexpectedResult;
+            try testing.expect(!fresh.glow_kept);
+            try testing.expectEqual(want.rect, got.rect);
+            try testing.expectEqualSlices(u32, want.px, got_px);
+            // Negative control: the last layer laid over this rectangle
+            // unchanged is NOT this layer, so a reuse that skipped the
+            // changed pixels would have been caught above.
+            if (prev) |p| {
+                const rw: usize = @intCast(got.rect.right - got.rect.left);
+                const ow: usize = @intCast(prev_rect.right - prev_rect.left);
+                var differs = false;
+                var y = @max(got.rect.top, prev_rect.top);
+                while (y < @min(got.rect.bottom, prev_rect.bottom) and !differs) : (y += 1) {
+                    var x = @max(got.rect.left, prev_rect.left);
+                    while (x < @min(got.rect.right, prev_rect.right)) : (x += 1) {
+                        const g = want.px[@as(usize, @intCast(y - got.rect.top)) * rw + @as(usize, @intCast(x - got.rect.left))];
+                        const o = p[@as(usize, @intCast(y - prev_rect.top)) * ow + @as(usize, @intCast(x - prev_rect.left))];
+                        if (g != o) {
+                            differs = true;
+                            break;
+                        }
+                    }
+                }
+                if (differs) stale_caught += 1;
+                testing.allocator.free(p);
+            }
+            prev = got_px;
+            prev_rect = got.rect;
+        }
+    };
+    try testing.expectEqual(@as(usize, 2 * 2 * 3 * 2 * 3), kept_builds);
+    try testing.expect(stale_caught >= kept_builds / 2);
 }
 
 test "T2843: a glow interior keeps clear of the rim band and the corners, and a card too small has none" {
