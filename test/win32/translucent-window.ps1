@@ -139,6 +139,13 @@ public static class Tl {
     }
     return new int[] { green, same };
   }
+  // Mean colour of a capture as #rrggbb (T2504: says WHAT a region showed).
+  public static string MeanHex(int[] a) {
+    double r = 0, g = 0, b = 0;
+    for (int i = 0; i < a.Length; i++) { r += (a[i] >> 16) & 255; g += (a[i] >> 8) & 255; b += a[i] & 255; }
+    int n = Math.Max(a.Length, 1);
+    return string.Format("#{0:x2}{1:x2}{2:x2}", (int)(r / n), (int)(g / n), (int)(b / n));
+  }
 }
 '@
 [void][Tl]::SetProcessDpiAwarenessContext([IntPtr](-4))
@@ -162,9 +169,13 @@ function Get-BothCaptures([System.Drawing.Rectangle]$r) {
     return , @($a, $b)
 }
 
-function Get-SeeThrough([System.Drawing.Rectangle]$r) {
+function Get-SeeThrough([System.Drawing.Rectangle]$r, [string]$Name) {
     $c = Get-BothCaptures $r
-    return [Math]::Round([Tl]::SeeThrough($c[0], $c[1]), 2)
+    $see = [Math]::Round([Tl]::SeeThrough($c[0], $c[1]), 2)
+    # T2504: name the colour each capture showed, so a red says whether the
+    # region was the app's opaque background, a blend, or the backdrop itself.
+    if ($Name) { Write-Host ("INFO  {0}: over checker {1}, over blue {2}, see-through {3}" -f $Name, [Tl]::MeanHex($c[0]), [Tl]::MeanHex($c[1]), $see) }
+    return $see
 }
 
 function Kill-RepoInstances { [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500) }
@@ -239,6 +250,16 @@ try {
         }
     }
 
+    # T2504: the backdrop has to visibly change ON SCREEN between the two
+    # captures, or every opaque check below passes vacuously and every
+    # see-through check reads 0 - the exact 2026-11-30 night-run shape (A/C/D/E
+    # green, B/F see-through 0). Sample a strip of backdrop beside the window.
+    $winRect = [Tl]::WindowScreen($top)
+    $ctlRect = New-Object System.Drawing.Rectangle ($backdrop.Bounds.X + 10), ($backdrop.Bounds.Y + 10), 60, 60
+    if ($ctlRect.IntersectsWith($winRect)) { Write-Host ("SETUP FAIL: the backdrop control {0} overlaps the window {1}" -f $ctlRect, $winRect); exit 1 }
+    $ctlSee = Get-SeeThrough $ctlRect 'backdrop control'
+    if ($ctlSee -lt 30) { Write-Host ("SETUP FAIL: the backdrop does not change on screen (control see-through {0} < 30), so no region can be measured against it" -f $ctlSee); exit 1 }
+
     # --- A: glyphs opaque ----------------------------------------------------
     $c = Get-BothCaptures $textRect
     $g = [Tl]::GreenGlyphs($c[0], $c[1])
@@ -252,11 +273,11 @@ try {
     }
 
     # --- B: background translucent -------------------------------------------
-    $bgSee = Get-SeeThrough $bgRect
+    $bgSee = Get-SeeThrough $bgRect 'background'
     Assert ($bgSee -ge 30) "B: the terminal background shows the backdrop through (see-through $bgSee >= 30)"
 
     # --- C: caption opaque -----------------------------------------------------
-    $capSee = Get-SeeThrough $capRect
+    $capSee = Get-SeeThrough $capRect 'caption'
     Assert ($capSee -le 2) "C: the caption band is opaque (see-through $capSee <= 2)"
 
     # --- F: toggle_background_opacity -------------------------------------------
@@ -269,7 +290,7 @@ try {
     [void][Tl]::PostMessageW($pane, 0x100, [IntPtr]0x78, [IntPtr]0x00430001)
     [void][Tl]::PostMessageW($pane, 0x101, [IntPtr]0x78, [IntPtr]([int64]0xC0430001))
     Start-Sleep -Milliseconds 1200
-    $backSee = Get-SeeThrough $bgRect
+    $backSee = Get-SeeThrough $bgRect 'background, toggled back'
     Assert ($backSee -ge 30) "F: toggled back, the background is translucent again (see-through $backSee)"
 
     # --- D: caption survives the post-layout divider pass -------------------------

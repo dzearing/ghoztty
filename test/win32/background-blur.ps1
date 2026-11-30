@@ -99,6 +99,10 @@ public static class Bl {
     RECT r; GetClientRect(h, out r); POINT p = new POINT(); ClientToScreen(h, ref p);
     return new Rectangle(p.X, p.Y, r.Right - r.Left, r.Bottom - r.Top);
   }
+  [DllImport("user32")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+  public static Rectangle WindowScreen(IntPtr h) {
+    RECT r; GetWindowRect(h, out r); return new Rectangle(r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top);
+  }
   // DWMWA_SYSTEMBACKDROP_TYPE as DWM reports it; -1 when the query fails.
   public static int Backdrop(IntPtr h) { int v; return DwmGetWindowAttribute(h, 38, out v, 4) < 0 ? -1 : v; }
   public static int[] Grab(Rectangle r) {
@@ -240,6 +244,16 @@ try {
             Write-Host ("SETUP FAIL: the {0} region {1} is not over the backdrop {2}" -f $pair[0], $pair[1], $backdrop.Bounds); exit 1
         }
     }
+
+    # T2504: the backdrop has to visibly change ON SCREEN between the two
+    # captures, or every see-through reading below is 0 for a reason that has
+    # nothing to do with the app. Sample a strip of backdrop beside the window.
+    $winRect = [Bl]::WindowScreen($top)
+    $ctlRect = New-Object System.Drawing.Rectangle ($backdrop.Bounds.X + 10), ($backdrop.Bounds.Y + 10), 60, 60
+    if ($ctlRect.IntersectsWith($winRect)) { Write-Host ("SETUP FAIL: the backdrop control {0} overlaps the window {1}" -f $ctlRect, $winRect); exit 1 }
+    $ctl = Measure-Region $ctlRect
+    Write-Host ("INFO  backdrop control: see-through {0}" -f $ctl.see)
+    if ($ctl.see -lt 30) { Write-Host ("SETUP FAIL: the backdrop does not change on screen (control see-through {0} < 30), so no region can be measured against it" -f $ctl.see); exit 1 }
 
     # --- A: blur off - the control -------------------------------------------
     $off = Measure-Region $bgRect
