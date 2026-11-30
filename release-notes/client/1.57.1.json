@@ -1,0 +1,15 @@
+{
+  "version": "1.57.1",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Selecting text in a Windows viewer pane no longer pops the Quote/Copy bar, and the feedback button is gone." },
+        { "text": "The dead Windows viewer feedback composer is gone from the build." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "The window presenter no longer stutters during a divider drag." },
+        { "text": "The divider bar no longer blinks out on each pointer move of a split drag." }
+      ] }
+  ]
+}
