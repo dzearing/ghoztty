@@ -861,3 +861,11 @@ as the digest that showed them.
 - Shortcuts that fit your keyboard (on German or French layouts the shortcut guide shows your keyboard's own keys, and shortcuts built on [ or \ move to reachable keys)
 - Updates that download only what changed (a daily release replaces only changed files, so a 40 MB download becomes a few MB)
 - A full disk never costs you your session (on low disk the saved layout keeps its last good copy instead of a broken one, and a notice says why)
+
+## 2026-11-30
+
+- When WSL stops answering, one button brings it back (a WSL pane says "Linux isn't answering" with a Restart Linux button behind one admin prompt, then reopens your WSL panes in their folders)
+- A pane too narrow to read folds itself (on a smaller screen a pane squeezed under about 40 columns folds into a strip instead of wrapping; dragging back unfolds it at its old width)
+- Take back a paste you have not sent (Ctrl+Z right after a paste removes exactly the pasted text while the line is still unsent)
+- Focus follows the pointer, if you want it (opt-in: resting the pointer on a pane makes it the typing pane; a drag across panes never moves focus)
+- Ghoztty says when Windows is the slow part (the Activity Monitor names a stutter caused by the compositor or graphics driver falling behind, so you know which update fixes it)
