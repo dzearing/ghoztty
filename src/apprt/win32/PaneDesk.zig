@@ -533,6 +533,11 @@ glow_clock: u32 = 0,
 glow_dirty: Memo.Rects = .{ .w = 0, .h = 0 },
 /// Whether the last frame build reused its card's kept layer.
 glow_kept: bool = false,
+/// Whether the last glow build read the unlit picture off `comp` rather than
+/// composing it (T2843).
+glow_unlit_comp: bool = false,
+/// Tests: compose the unlit picture even when `comp` holds it.
+glow_unlit_never_comp: bool = false,
 /// Under the window's stack trace (T2843): what each piece of the last glow
 /// layer cost to compose, lit and unlit, in QPC ticks, and its area.
 glow_trace: bool = false,
@@ -583,18 +588,35 @@ const Memo = struct {
         bar: ?Bar,
         lights: []const Light,
     ) bool {
+        if (!m.sameScene(w, h, desk_gen, cards, strips, style, bar)) return false;
+        if (m.lights_len != @min(lights.len, MAX_LIGHTS)) return false;
+        for (lights[0..m.lights_len], m.lights[0..m.lights_len]) |a, b| {
+            if (a.key != b.key or !std.meta.eql(a.card, b.card) or !std.meta.eql(a.shape, b.shape)) return false;
+        }
+        return true;
+    }
+
+    /// `matches` without the lights: whether a compose of these inputs is
+    /// the picture remembered, rings aside (T2843).
+    fn sameScene(
+        m: *const Memo,
+        w: i32,
+        h: i32,
+        desk_gen: u32,
+        cards: []const pane_elevation.Card,
+        strips: []const pane_stack_strip.Band,
+        style: pane_elevation.CardStyle,
+        bar: ?Bar,
+    ) bool {
         if (!m.valid or m.w != w or m.h != h or m.desk_gen != desk_gen) return false;
         if (m.cards_len != cards.len or m.strips_len != strips.len) return false;
-        if (m.glows_len != style.glows.len or m.lights_len != @min(lights.len, MAX_LIGHTS)) return false;
+        if (m.glows_len != style.glows.len) return false;
         if (!std.meta.eql(m.fill, style.fill) or m.is_light != style.is_light or
             m.scale != style.scale or m.glass != style.glass) return false;
         if (!std.meta.eql(m.bar, bar)) return false;
         for (cards, m.cards[0..m.cards_len]) |a, b| if (!std.meta.eql(a, b)) return false;
         for (strips, m.strips[0..m.strips_len]) |a, b| if (!std.meta.eql(a, b)) return false;
         for (style.glows, m.glows[0..m.glows_len]) |a, b| if (!std.meta.eql(a, b)) return false;
-        for (lights[0..m.lights_len], m.lights[0..m.lights_len]) |a, b| {
-            if (a.key != b.key or !std.meta.eql(a.card, b.card) or !std.meta.eql(a.shape, b.shape)) return false;
-        }
         return true;
     }
 
@@ -2915,26 +2937,34 @@ fn composeGlowRects(
 ) bool {
     var most: usize = 0;
     for (rects) |p| most = @max(most, @as(usize, @intCast((p.right - p.left) * (p.bottom - p.top))));
+    self.glow_unlit_comp = false;
     if (most == 0) return true;
+    var dark = on;
+    dark.glows = &.{};
+    // The unlit picture is the one the last paint composed (T2843), when
+    // `comp` holds it as it stands: the same scene with no glow, and no ring
+    // laid over it. Then only the lit picture is composed - the swept band
+    // of a glide was composed twice a tick, once for nothing.
+    const under: ?[]const u32 = self.unlitComp(desk, cards, strips, dark, bar);
+    self.glow_unlit_comp = under != null;
     // A lit and an unlit scratch the size of the largest piece.
-    fitList(&self.glow_px, 2 * most) catch return false;
+    fitList(&self.glow_px, if (under != null) most else 2 * most) catch return false;
     const glass_band = for (strips) |s| {
         if (s.band and s.glass != null) break true;
     } else false;
     if (glass_band) self.scratch_desk.resize(light_alloc, most) catch return false;
-    var dark = on;
-    dark.glows = &.{};
     const prep = self.preparedFor(on);
     const rw: usize = @intCast(r.right - r.left);
+    const dw: usize = @intCast(desk.w);
     for (rects, 0..) |p, pi| {
         const pw: usize = @intCast(p.right - p.left);
         const pn: usize = pw * @as(usize, @intCast(p.bottom - p.top));
         const sd: ?[]u32 = if (glass_band) self.scratch_desk.items[0..pn] else null;
         const lit = self.glow_px.items[0..pn];
-        const unlit = self.glow_px.items[most..][0..pn];
+        const unlit: []u32 = if (under != null) &.{} else self.glow_px.items[most..][0..pn];
         var q0: i64 = 0;
         if (self.glow_trace) _ = w32.QueryPerformanceCounter(&q0);
-        composeIn(unlit, sd, desk.pixels(), @intCast(desk.w), p, cards, strips, dark, bar, prep);
+        if (under == null) composeIn(unlit, sd, desk.pixels(), @intCast(desk.w), p, cards, strips, dark, bar, prep);
         composeIn(lit, sd, desk.pixels(), @intCast(desk.w), p, cards, strips, on, bar, prep);
         if (self.glow_trace) {
             var q1: i64 = 0;
@@ -2947,10 +2977,34 @@ fn composeGlowRects(
         const oy: usize = @intCast(p.top - r.top);
         for (0..@as(usize, @intCast(p.bottom - p.top))) |y| {
             const dst = layer[(oy + y) * rw + ox ..][0..pw];
-            for (dst, lit[y * pw ..][0..pw], unlit[y * pw ..][0..pw]) |*d, a, b| d.* = unblend(a, b);
+            const below = if (under) |u|
+                u[(@as(usize, @intCast(p.top)) + y) * dw + @as(usize, @intCast(p.left)) ..][0..pw]
+            else
+                unlit[y * pw ..][0..pw];
+            for (dst, lit[y * pw ..][0..pw], below) |*d, a, b| d.* = unblend(a, b);
         }
     }
     return true;
+}
+
+/// `comp`'s pixels when they are the picture a compose of `dark` lays on
+/// `desk` (T2843): the last paint composed that very scene, and laid nothing
+/// over it that is still there - no ring (its own layer, or none), and the
+/// names are lifted when a paint returns. Null otherwise.
+fn unlitComp(
+    self: *PaneDesk,
+    desk: Desk,
+    cards: []const pane_elevation.Card,
+    strips: []const pane_stack_strip.Band,
+    dark: pane_elevation.CardStyle,
+    bar: ?Bar,
+) ?[]const u32 {
+    if (self.glow_unlit_never_comp) return null;
+    const comp = self.comp orelse return null;
+    if (comp.w != desk.w or comp.h != desk.h) return null;
+    if (!self.lights_apart and self.light_n != 0) return null;
+    if (!self.memo.sameScene(desk.w, desk.h, self.desk_gen, cards, strips, dark, bar)) return null;
+    return comp.pixels();
 }
 
 /// The premultiplied BGRA pixel P, alpha `a`, with P + (1 - a) B = A for the
@@ -4493,6 +4547,76 @@ test "T2843: a glow layer rebuilt from its card's last one is the layer built fr
     // The back half of the walk updated in place, and changed something.
     try testing.expect(in_place >= 2 * 2 * 3 * 2);
     try testing.expect(dirty_needed >= in_place / 2);
+}
+
+test "T2843: a glow layer that reads the unlit picture off the painted desk is the one that composes it, to the bit" {
+    const testing = std.testing;
+    const w = 420;
+    const h = 260;
+    const dc = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(dc);
+    const head: color_math.Rgb = .{ .r = 50, .g = 54, .b = 60 };
+    const cards = [_]pane_elevation.Card{
+        .{ .left = 12, .top = 12, .right = 200, .bottom = 248, .head = head, .head_bottom = 40, .head_glass = true },
+        .{ .left = 214, .top = 12, .right = 408, .bottom = 124 },
+        .{ .left = 214, .top = 138, .right = 408, .bottom = 248, .fill = .{ .r = 240, .g = 240, .b = 236 } },
+    };
+    var moved = cards;
+    moved[0].right += 9;
+    moved[1].left += 9;
+    moved[2].left += 9;
+    const strips = [_]pane_stack_strip.Band{
+        .{ .tab = .{ .left = 214, .top = 128, .right = 408, .bottom = 136 }, .axis = .vertical, .rgb = .{ .r = 60, .g = 60, .b = 70 }, .leads = false },
+    };
+    const bar: Bar = .{ .core = .{ .left = 203, .top = 100, .right = 211, .bottom = 160 }, .color = .{ .r = 90, .g = 140, .b = 250 }, .strength = .hover };
+    var read_comp: usize = 0;
+    var fell_back: usize = 0;
+    var perturbed: usize = 0;
+    const got_d = try testing.allocator.alloc(u32, w * h);
+    defer testing.allocator.free(got_d);
+    const want_d = try testing.allocator.alloc(u32, w * h);
+    defer testing.allocator.free(want_d);
+    for ([_]bool{ false, true }) |is_light| for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.25, 2 }) |scale| for ([_]usize{ 0, 2 }) |card| for ([_]bool{ false, true }) |frame| for ([_]bool{ false, true }) |stale| {
+        const fill: color_math.Rgb = if (is_light) .{ .r = 250, .g = 250, .b = 250 } else .{ .r = 24, .g = 26, .b = 30 };
+        const style: pane_elevation.CardStyle = .{ .fill = fill, .is_light = is_light, .scale = scale, .glass = glass };
+        // `stale`: the desk last painted the cards before they moved, so
+        // `comp` is not the unlit picture of the scene the layer is for.
+        const scene = if (stale) &moved else &cards;
+        var pd: PaneDesk = .{};
+        defer pd.deinit();
+        pd.paint(dc, 0, 0, w, h, &cards, &strips, style, null, &.{}, 0, bar, null);
+        const got = pd.glowLayerOf(scene, card, &strips, style, bar, frame) orelse return error.TestUnexpectedResult;
+        try testing.expectEqual(!stale, pd.glow_unlit_comp);
+        if (pd.glow_unlit_comp) read_comp += 1 else fell_back += 1;
+        for (0..h) |y| for (0..w) |x| {
+            got_d[y * w + x] = got.at(@intCast(x), @intCast(y));
+        };
+        var ref: PaneDesk = .{ .glow_unlit_never_comp = true };
+        defer ref.deinit();
+        ref.paint(dc, 0, 0, w, h, &cards, &strips, style, null, &.{}, 0, bar, null);
+        const want = ref.glowLayerOf(scene, card, &strips, style, bar, frame) orelse return error.TestUnexpectedResult;
+        try testing.expect(!ref.glow_unlit_comp);
+        for (0..h) |y| for (0..w) |x| {
+            want_d[y * w + x] = want.at(@intCast(x), @intCast(y));
+        };
+        try testing.expectEqualSlices(u32, want_d, got_d);
+        if (stale) continue;
+        // Negative control: the layer really reads `comp` - a pixel of the
+        // frame changed there changes the layer.
+        var neg: PaneDesk = .{};
+        defer neg.deinit();
+        neg.paint(dc, 0, 0, w, h, &cards, &strips, style, null, &.{}, 0, bar, null);
+        const r = glowRect(cards[card], scale, w, h).?;
+        const px = neg.comp.?.pixels();
+        const at_i: usize = @intCast((r.top + 3) * w + r.left + 1);
+        px[at_i] ^= 0x00808080;
+        const bad = neg.glowLayerOf(&cards, card, &strips, style, bar, frame) orelse return error.TestUnexpectedResult;
+        try testing.expect(neg.glow_unlit_comp);
+        if (bad.at(r.left + 1, r.top + 3) != want.at(r.left + 1, r.top + 3)) perturbed += 1;
+    };
+    try testing.expectEqual(@as(usize, 2 * 2 * 3 * 2 * 2), read_comp);
+    try testing.expectEqual(read_comp, fell_back);
+    try testing.expectEqual(read_comp, perturbed);
 }
 
 test "T2843: clearing what the last frame covered keeps every pixel the new one covers" {

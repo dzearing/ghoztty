@@ -10531,7 +10531,7 @@ fn syncGlowLayers(
                 _ = w32.QueryPerformanceCounter(&t2);
                 var sent: i64 = 0;
                 for (dirty_buf[0..dirty_n]) |d| sent += @as(i64, d.right - d.left) * (d.bottom - d.top);
-                stackTrace("stack trace glow build={d} upload={d} new_surface={} w={d} h={d} kept={} partial={} sent={d} rects={d}", .{ t1 - t0, t2 - t1, host.glow_surfaces != surfaces0, cv.right - cv.left, cv.bottom - cv.top, self.pane_desk.glow_kept, partial, if (partial) sent else @as(i64, cv.right - cv.left) * (cv.bottom - cv.top), dirty_n });
+                stackTrace("stack trace glow build={d} upload={d} new_surface={} w={d} h={d} kept={} partial={} sent={d} rects={d} unlit_comp={}", .{ t1 - t0, t2 - t1, host.glow_surfaces != surfaces0, cv.right - cv.left, cv.bottom - cv.top, self.pane_desk.glow_kept, partial, if (partial) sent else @as(i64, cv.right - cv.left) * (cv.bottom - cv.top), dirty_n, self.pane_desk.glow_unlit_comp });
                 const gp = self.pane_desk.glow_parts;
                 stackTrace("stack trace glow parts {d}/{d} {d}/{d} {d}/{d} {d}/{d}", .{ gp[0].ticks, gp[0].area, gp[1].ticks, gp[1].area, gp[2].ticks, gp[2].area, gp[3].ticks, gp[3].area });
             }
