@@ -10947,6 +10947,29 @@ fn commitStripFacesEarly(self: *Window) void {
     }
 }
 
+/// Whether the chrome host can take a strip face at all (T2843): it has a
+/// pane tree to hang one in and has not given up on faces. Asked before a
+/// declaration builds its pictures, since a refusal throws them away.
+/// `GHOZTTY_FACE_PREFLIGHT=0` asks only whether there is a host, as before.
+fn faceTreeUp(self: *Window) bool {
+    const host = if (self.chrome_host) |*h| h else return false;
+    if (!facePreflightOn()) return true;
+    return host.faceAvailable();
+}
+
+fn facePreflightOn() bool {
+    const S = struct {
+        var v: ?bool = null;
+    };
+    if (S.v) |v| return v;
+    const v = if (std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_FACE_PREFLIGHT")) |s| blk: {
+        defer std.heap.page_allocator.free(s);
+        break :blk !std.mem.eql(u8, s, "0");
+    } else |_| true;
+    S.v = v;
+    return v;
+}
+
 /// `GHOZTTY_FACE_COMP=0` (T2777 A/B, negative control): a strip face stays on
 /// its layered popup even in the composition pane tree.
 fn faceCompWanted() bool {
@@ -11393,7 +11416,10 @@ fn declareStripFace(
     client: w32.RECT,
 ) bool {
     if (!faceCompWanted() or !glideDeclareOn() or self.stack_slide_dt_ms != null) return false;
-    if (self.chrome_host == null) return false;
+    // Asked before the band, frame and name are built (T2843): without a
+    // pane tree the host refuses every face, and building them first cost
+    // each face tick of the compositor chrome ~0.6 ms thrown away.
+    if (!self.faceTreeUp()) return false;
     const slide = if (self.stack_slide) |*s| s else return false;
     const id = pane_stack_grid.viewId(view);
     const land = slide.landing(id) orelse return false;
@@ -11593,7 +11619,8 @@ fn declareStripFace(
 /// or once the strip has caught up and no card is still gliding.
 fn declareMovingStrip(self: *Window, view: *PaneView) bool {
     if (!faceCompWanted() or !glideDeclareOn() or self.stack_slide_dt_ms != null) return false;
-    if (self.chrome_host == null) return false;
+    // Before the grid is laid out (T2843; `declareStripFace`).
+    if (!self.faceTreeUp()) return false;
     const slide = if (self.stack_slide) |*s| s else return false;
     const id = pane_stack_grid.viewId(view);
     const sg = slide.findStrip(id) orelse return false;
