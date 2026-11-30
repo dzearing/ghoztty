@@ -1,0 +1,14 @@
+{
+  "version": "1.56.53",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A growing pane no longer flashes a copy of the old divider bar while a divider is dragged." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The divider-drag thread's slow lag figure was the test's own fake cursor; the real lag is one compositor commit." },
+        { "text": "A 4K divider drag no longer stutters when the compositor falls behind." }
+      ] }
+  ]
+}
