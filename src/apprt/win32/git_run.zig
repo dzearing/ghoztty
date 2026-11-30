@@ -1,6 +1,7 @@
 //! Running `git` and capturing its stdout, in the one shape the viewer needs
-//! (T636 — extracted from `ViewerWorktreeProbe` when the feedback report writer
-//! became a second caller).
+//! (T636 — extracted from the worktree probe when the feedback report writer
+//! became a second caller; both were deleted with the win32 composer in T3962,
+//! and the diff probe and the GTK viewer are its callers now).
 //!
 //! There is deliberately ONE of these. The two flags below are both the kind
 //! that are invisible until they are missing, and a second hand-rolled spawn

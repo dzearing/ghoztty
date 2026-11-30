@@ -53,14 +53,11 @@ test {
     // nobody has checked.
     _ = @import("win32/PaneView.zig");
     _ = @import("win32/ViewerPane.zig");
-    // The feedback composer's planes (T1781, split out of
-    // ViewerFeedbackBar.zig). The band imports each one, which compiles it
-    // and - shown by a `-Dtest-filter` that matched nothing - runs none of
-    // the tests that moved with it, so the lane names them here.
-    _ = @import("win32/viewer_feedback_paint.zig");
-    _ = @import("win32/viewer_feedback_focus.zig");
-    _ = @import("win32/viewer_feedback_carousel.zig");
-    _ = @import("win32/viewer_feedback_composer.zig");
+    // The desktop snapshot + crop (T647). Its only caller, the feedback
+    // composer's region selector, went with the composer (T3962); listed so
+    // the module and its tests still compile until a later slice decides
+    // whether anything else takes it up.
+    _ = @import("win32/screen_capture.zig");
     // The session roster's planes (T1783, split out of SessionRoster.zig),
     // listed for the same reason: the roster imports them, which compiles
     // them and runs none of the tests that moved with them.

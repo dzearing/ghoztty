@@ -94,10 +94,10 @@ $LibRoot = Join-Path $Root 'lib'
 # see the derivation of because it is parsed out of the app's own log. Each
 # names the file, the variables and why. Kept here, not as markers in the
 # file, so declaring one does not edit (and re-due) the harness that owns it.
-$Declared = @(
-    [pscustomobject]@{ File = 'test\win32\viewer-feedback-capture.ps1'; Vars = @('vsX', 'vsY')
-        Why = 'the virtual-screen origin the app logs as `capture=begin bounds=X,Y` - screen space by definition' }
-)
+# Empty since T3962 deleted viewer-feedback-capture.ps1, the one script that
+# declared any (its `vsX`/`vsY` virtual-screen origin); C6/C7 keep the
+# mechanism proven against a planted file of the same shape.
+$Declared = @()
 # Sites that are the defect ON PURPOSE - a negative control proving the client
 # reading misses. Each names the file, the exact finding detail and why. Kept
 # here so allowing one does not edit (and re-due) the harness that owns it.
@@ -304,9 +304,20 @@ Assert "C5 swapping the window rect for the roster geometry's own Left is caught
     $mu.Hit -and $after.Count -eq 1 -and $after[0].Param -eq 'X')
 
 # C6: the declared screen source is load-bearing.
-$vfc = Join-Path $Repo 'test\win32\viewer-feedback-capture.ps1'
-$vfcText = [System.IO.File]::ReadAllLines($vfc)
-AssertEq 'C6 viewer-feedback-capture.ps1 is clean WITH its declaration' 0 @(Count-Hard $vfc $vfcText @('vsX', 'vsY')).Count
+# Planted in the shape of the deleted viewer-feedback-capture.ps1 (T3962): a
+# virtual-screen origin parsed out of the app's log, then clicked relative to.
+New-Item -ItemType Directory -Force $tmp | Out-Null
+$vfc = Join-Path $tmp 'declared-screen-origin.ps1'
+$vfcText = [string[]]@(
+    'if ($line -match ''capture=begin bounds=(-?\d+),(-?\d+)'') {'
+    '    $script:vsX = [int]$Matches[1]; $script:vsY = [int]$Matches[2]'
+    '}'
+    '$cx = $script:vsX + 200'
+    '$cy = $script:vsY + 200'
+    '[void](Send-TestMouse -Window $view.Top -Target $overlay -X $cx -Y $cy -Action down)'
+)
+[System.IO.File]::WriteAllLines($vfc, $vfcText)
+AssertEq 'C6 a log-parsed screen origin is clean WITH its declaration' 0 @(Count-Hard $vfc $vfcText @('vsX', 'vsY')).Count
 Assert 'C7 ...and caught without it - so the declaration decides something' (@(Count-Hard $vfc $vfcText).Count -ge 1)
 
 # C8: the sweep itself (not only the per-file call) sees a planted file.

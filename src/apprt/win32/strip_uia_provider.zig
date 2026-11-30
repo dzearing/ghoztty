@@ -92,8 +92,7 @@ const IID_IRawElementProviderFragment: GUID = .{ .Data1 = 0xf7063da8, .Data2 = 0
 const IID_IRawElementProviderFragmentRoot: GUID = .{ .Data1 = 0x620ce2a5, .Data2 = 0xab8f, .Data3 = 0x40a9, .Data4 = .{ 0x86, 0xcb, 0xde, 0x3c, 0x75, 0x59, 0x9b, 0x58 } };
 const IID_IInvokeProvider: GUID = .{ .Data1 = 0x54fcb24b, .Data2 = 0xe18e, .Data3 = 0x47a2, .Data4 = .{ 0xb4, 0xd3, 0xec, 0xcb, 0xe7, 0x75, 0x99, 0xa2 } };
 
-/// `VARIANT`, as `viewer_feedback_acc` spells it: a tag, three reserved words,
-/// a union two pointers wide.
+/// `VARIANT`: a tag, three reserved words, a union two pointers wide.
 const VARIANT = extern struct {
     vt: u16 = VT_EMPTY,
     r1: u16 = 0,

@@ -19,9 +19,9 @@
 //! ## The one rule about numbers
 //!
 //! No size, no color and no font is written in the stylesheet. They arrive as
-//! CSS custom properties in a `vars` message, computed from
-//! `viewer_feedback_layout.zig` and `type_ramp.zig` — the modules that already
-//! own the design system and already assert at 1.0/1.25/1.5/2.0. That is D43's
+//! CSS custom properties in a `vars` message, computed by the host from its
+//! composer geometry and `type_ramp.zig` — the modules that already own the
+//! design system and already assert at 1.0/1.25/1.5/2.0. That is D43's
 //! own mitigation ("one shared source for the design numbers"), and the reason
 //! `Vars` carries CSS pixels rather than physical ones: the controller
 //! rasterizes at the pane's scale, so a CSS pixel IS a DIP and the conversion
@@ -95,8 +95,8 @@ pub const ImageSpan = struct {
 };
 
 /// The design-system numbers the page is dressed with, in CSS pixels and CSS
-/// color syntax. Built by the host from a `viewer_feedback_layout.Layout` and
-/// the bar's own theme; see `Vars.json`.
+/// color syntax. Built by the host from its composer geometry and the bar's own
+/// theme; see `Vars.json`.
 pub const Vars = struct {
     /// `type_ramp.face`.
     face: []const u8,

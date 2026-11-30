@@ -1,10 +1,11 @@
 {
     "guard":  "docs-routing",
     "script":  "test/win32/docs-routing.ps1",
-    "generated":  "2026-11-29T14:40:02-08:00",
-    "commit":  "c28d5974c1",
+    "generated":  "2026-11-29T22:48:16-08:00",
+    "commit":  "933d53453a",
     "uncommitted":  [
-                        "docs/claude/testing.md"
+                        "docs/claude/testing.md",
+                        "docs/claude/viewers.md"
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
@@ -13,8 +14,8 @@
                   "docs/claude/linux.md":  "15fb460d0e53332ad0c4f0e68538577d11ee9704dd2e1ede182a6e7c1729383c",
                   "docs/claude/remote.md":  "8fab00e61609bd6a0e94e08c582def1af623cb6287e8fa7cd664162ba4347e50",
                   "docs/claude/sessions.md":  "9be06e891730189d2ed1c56a49836a910d8c65a872f29ac7779f6a42bf6e15bd",
-                  "docs/claude/testing.md":  "665c0d03e321b03c55436be6d3d8196dcf40d08c21cc59d1fad4749b58362bf7",
-                  "docs/claude/viewers.md":  "de51d9dcfe632a8b9b947120b8952648fdb3829444b162bc04e072f210308333",
+                  "docs/claude/testing.md":  "1bb26a384edddf495d37b567ca0876844d22cca6958f1e2531e51c2a997cc8d0",
+                  "docs/claude/viewers.md":  "b5f2c72a28be2495e8745baff8f88994f226cf7cf43b34715a326673f146a02a",
                   "docs/claude/win32-ui.md":  "0d161ccd181de4fdb54cf6a4b434abc75dcc00f65094c681df21dfab7ac05e55",
                   "docs/design/windows-parity-tasks.md":  "1237d3d9ae890706a80624a9dbeb406a519663d6388a2b429d67bfdd7beb99c1",
                   "docs/design/windows-parity-tasks-history.md":  "6f866f64f58a43e11fb379db6ffd816d58f57e1c901a3e48f92cf81797f34b17",

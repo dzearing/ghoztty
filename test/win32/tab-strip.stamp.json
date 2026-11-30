@@ -1,14 +1,14 @@
 {
     "guard":  "tab-strip",
     "script":  "test/win32/tab-strip.ps1",
-    "generated":  "2026-11-28T10:29:42-08:00",
-    "commit":  "5652127c82",
+    "generated":  "2026-11-29T22:47:12-08:00",
+    "commit":  "933d53453a",
     "uncommitted":  [
-                        "test/win32/tab-strip.ps1"
+                        "src/apprt/win32/icon_button.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "39e4484c2478bd4b72a4053f80aaf39c50510637ab9b63f70a5b21ff67744603",
-                  "src/apprt/win32/icon_button.zig":  "6a3a4f1eb1abe83ec20e99cf0bac21916ffc1de249530f199ba65cab4c421c08",
+                  "src/apprt/win32/icon_button.zig":  "a6d1eaa3caa6c3d5f04520ffe3b96c87f1d16382208f75149a73f7781b88d4ea",
                   "src/apprt/win32/tab_shape.zig":  "e464dc2c2802550de94229051e1576e343b175039010ba8ae6ea537a9643a837",
                   "src/apprt/win32/tab_strip_layout.zig":  "5e15e2736dbf855f372a3e76b101140f502031816e4019b233f2282b297e7894",
                   "test/win32/lib/ChromeGeometry.ps1":  "9c51a3a8301d6b007036e816ce7700a457a405262671ce523afc25f11ef1cf6d",

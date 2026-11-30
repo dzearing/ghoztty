@@ -1,6 +1,6 @@
 {
     "note":  "Per-file counts of dip-rounding-audit findings (bare-round + int-cast) not yet fixed. May only go DOWN, and the run that lowers one rewrites this file with -UpdateBaseline. See docs/design/windows-parity-tasks/T1931.md.",
-    "generated":  "2026-11-23",
+    "generated":  "2026-11-29",
     "files":  {
                   "test\\win32\\pane-elevation.ps1":  1,
                   "test\\win32\\pane-grab-handle.ps1":  6,
@@ -13,16 +13,8 @@
                   "test\\win32\\resize-flicker.ps1":  1,
                   "test\\win32\\translucent-window.ps1":  2,
                   "test\\win32\\url-scheme.ps1":  2,
-                  "test\\win32\\viewer-composer.ps1":  1,
                   "test\\win32\\viewer-diff-tree.ps1":  2,
-                  "test\\win32\\viewer-feedback.ps1":  1,
-                  "test\\win32\\viewer-feedback-alpha.ps1":  1,
-                  "test\\win32\\viewer-feedback-capture.ps1":  1,
-                  "test\\win32\\viewer-feedback-carousel.ps1":  1,
-                  "test\\win32\\viewer-feedback-images.ps1":  1,
-                  "test\\win32\\viewer-feedback-utf16.ps1":  1,
                   "test\\win32\\viewer-find.ps1":  1,
-                  "test\\win32\\viewer-narrow-pane.ps1":  7,
-                  "test\\win32\\viewer-worktree.ps1":  1
+                  "test\\win32\\viewer-narrow-pane.ps1":  7
               }
 }

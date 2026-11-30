@@ -75,16 +75,10 @@ const viewer_prefs = @import("viewer_prefs.zig");
 const gdiplus_decode = @import("gdiplus_decode.zig");
 const view_arg = @import("../../cli/view_arg.zig");
 const ViewerNavBar = @import("ViewerNavBar.zig");
-const ViewerFeedbackBar = @import("ViewerFeedbackBar.zig");
 const ViewerFindBar = @import("ViewerFindBar.zig");
 const viewer_find = @import("viewer_find.zig");
-const feedback_doc = @import("viewer_feedback_doc.zig");
-const feedback_report = @import("viewer_feedback_report.zig");
-const feedback_images_mod = @import("viewer_feedback_images.zig");
-const ViewerFeedbackSend = @import("ViewerFeedbackSend.zig");
 const viewer_worktree = @import("viewer_worktree.zig");
 const git_run = @import("git_run.zig");
-const ViewerWorktreeProbe = @import("ViewerWorktreeProbe.zig");
 const ViewerDiffProbe = @import("ViewerDiffProbe.zig");
 const ViewerImageDecode = @import("ViewerImageDecode.zig");
 const ViewerDocumentRead = @import("ViewerDocumentRead.zig");
@@ -182,24 +176,14 @@ pub const WM_APP_VIEWER_ACCEL: u32 = w32.WM_APP + 21;
 /// Posting orders the caret behind it.
 pub const WM_APP_VIEWER_FOCUS_ADDRESS: u32 = w32.WM_APP + 22;
 
-/// The worktree probe's "I have an answer" post (T633). Its worker runs `git`,
-/// which is a process spawn on every navigation — far too much to do on the
-/// message loop the terminal next door draws on — so the resolution happens on
-/// a thread and only its RESULT lands here, on the GUI thread, where the nav
-/// bar can be re-laid and repainted.
-pub const WM_APP_VIEWER_WORKTREE: u32 = w32.WM_APP + 23;
+/// (WM_APP + 23 was the worktree probe's answer and + 24 the feedback
+/// sender's, both deleted with the feedback composer in T3962. Left unreused so
+/// a stray post from an older build cannot be mistaken for a live one.)
 
 /// The diff worker's "git has answered" post (T463). A listing is several
 /// process spawns and a patch is one more, so only the RESULT lands here, on
 /// the GUI thread, where it can be pushed into the page.
 pub const WM_APP_VIEWER_DIFF: u32 = w32.WM_APP + 26;
-
-/// The feedback sender's "the report is filed (or is not)" post (T636). Its
-/// worker runs `git rev-parse` twice, reads the quoted file and writes the
-/// report folder — all blocking work with no business on the message loop the
-/// terminal next door draws on — so only its RESULT lands here, on the GUI
-/// thread, where the composer can be cleared and the confirmation shown.
-pub const WM_APP_VIEWER_FEEDBACK_SENT: u32 = w32.WM_APP + 24;
 
 /// The page called `window.close()` (T163) — Mac's `webViewDidClose`. Posted
 /// rather than acted on for exactly the reason `WM_APP_VIEWER_ACCEL` is:
@@ -255,47 +239,21 @@ pub const WM_APP_VIEWER_DOCUMENT: u32 = w32.WM_APP + 50;
 /// ready to hand to their parked requests.
 pub const WM_APP_VIEWER_RESOURCE: u32 = w32.WM_APP + 51;
 
-/// How long the "Filed …" confirmation stays up before the composer closes
-/// itself, matching Mac's 1.8s: long enough to read, short enough that the
-/// pane gives its space back without being asked.
-const feedback_close_delay_ms: u32 = 1800;
-
-/// The confirmation's timer id, in the host window's own timer space.
-const feedback_close_timer_id: usize = 3;
-
 /// The debounce timer's id, in the host window's own timer space.
 const reload_timer_id: usize = 1;
 
 /// (Timer id 2 was the nav chrome's cursor poll, deleted with the hover peek
-/// in T1185. Left unreused so a stray WM_TIMER from an older build cannot be
-/// mistaken for a live one.)
+/// in T1185; 3 was the feedback composer's close-after-confirmation timer and
+/// 5 the worktree re-resolve poll, both deleted with the composer in T3962.
+/// Left unreused so a stray WM_TIMER from an older build cannot be mistaken
+/// for a live one.)
 
 /// The working-tree poll's timer id, in the host window's own timer space
 /// (T463).
 const diff_timer_id: usize = 4;
 
-/// The worktree re-resolve poll's timer id, in the host window's own timer
-/// space (T650).
-const worktree_timer_id: usize = 5;
-
 /// The hidden-page suspend timer's id (T3035). One-shot.
 const suspend_timer_id: usize = 6;
-
-/// How often a pane pointed at a loopback port re-asks who is listening.
-///
-/// The provenance cache expires an entry after `Cache.ttl_ms` precisely so that
-/// "start your dev server and the feedback button appears, without reopening
-/// the pane" can be true (docs/claude/viewers.md). Nothing made it true: every
-/// call into `refreshWorktree` is a NAVIGATION, and a pane watching a dev
-/// server does not navigate — so the entry expired and nobody re-asked.
-///
-/// Only loopback panes poll, because they are the only ones whose answer can
-/// move while the location does not: a file's directory and a remote site's
-/// origin are fixed for as long as the pane sits still. And the poll costs a
-/// process only when the listener actually moves — `ViewerWorktreeProbe`'s
-/// directory memo answers the unchanged case from the two syscalls that
-/// established it. A pane in a background tab skips the tick entirely.
-const worktree_poll_ms: u32 = @intCast(viewer_worktree.Cache.ttl_ms);
 
 /// How often a `git-status:` pane re-checks the working tree, matching Mac's
 /// `diffRefreshInterval`.
@@ -368,10 +326,9 @@ home_location: ?[:0]u8 = null,
 /// CLI seeds with the caller's cwd for every `--view=` open
 /// (`cli/split.zig:seedViewWorkingDirectory`). Owned; null when nothing said.
 ///
-/// Kept even though nothing on win32 consumes it yet (worktree feedback capture
-/// is deferred — design P10): it is the provenance fallback for a pane whose
-/// location names no directory of its own, a website or a blank page, so it can
-/// never be re-derived later. The manifest persists it (P12) for the same
+/// The fallback directory for a pane whose location names no directory of its
+/// own, a website or a blank page (a `git-status:` pane runs git against it),
+/// so it can never be re-derived later. The manifest persists it (P12) for the same
 /// reason it persists `home_location` — a value that cannot be recomputed is
 /// exactly the kind that has to be written down.
 origin_directory: ?[]u8 = null,
@@ -801,21 +758,10 @@ watcher: viewer_watcher.Watcher = .{},
 /// the pane then has no bar, which is a degradation, not a broken pane.
 nav: ?*ViewerNavBar = null,
 
-/// Which git worktree this pane's content belongs to, and the machinery that
-/// answers that question off the UI thread (T633). Null until the pane has an
-/// allocator to hand it — which is every pane before `start`, and every unit
-/// test that drives a bare pane.
-worktree: ?ViewerWorktreeProbe = null,
-
-/// The worktree resolution `pushWorktree` last logged, hashed (T1956). The
-/// loopback poll re-pushes the same answer every fifteen seconds for the life
-/// of a dev-server pane, and on the Cloud PC that one line was the largest
-/// thing in the log; only a change is worth a line.
-worktree_logged: ?u64 = null,
-
 /// Everything a `git-status:` / `git-diff:<revspec>` pane asks git for, and the
-/// worker that asks off the UI thread (T463). Null on the same terms as
-/// `worktree` — a pane with no allocator and no host window runs no git.
+/// worker that asks off the UI thread (T463). Null until the pane has an
+/// allocator and a host window to hand it — which is every pane before `start`,
+/// and every unit test that drives a bare pane: a pane like that runs no git.
 diff_probe: ?ViewerDiffProbe = null,
 
 /// The working-tree poll's pause while the pane is hidden (T2913, Mac
@@ -876,49 +822,12 @@ diff_pushed: bool = false,
 /// that never shows a diff must not pay for a file open.
 diff_style: ?viewer_diff.Style = null,
 
-/// The feedback composer (T634). Created hidden alongside the nav bar, in
-/// `ensureNav`, because that is the one place with both halves it needs (a
-/// host window to parent it and an allocator to own it) — a WndProc has
-/// neither, and this window's own message handlers are where the composer is
-/// edited. Null when its window could not be created, which is a degradation
-/// (a feedback button that logs its intent) rather than a broken pane.
-feedback: ?*ViewerFeedbackBar = null,
-
-/// Whether the composer is open. Ephemeral, like `toc_open` and for the same
-/// reason: restoring an open composer would cover the content it is about.
-feedback_open: bool = false,
-
-/// The draft's staging-folder name, minted when the composer opens and cleared
-/// when a report is filed (T645, Mac's `feedbackDraftStem`). Stable for the
-/// draft's whole life, which is what lets the footer link, the files the user
-/// drops into that folder, and the eventual atomic publish all name ONE folder.
-/// Zero-length when no draft is in progress.
-feedback_stem_buf: [feedback_report.stem_len]u8 = undefined,
-feedback_stem_len: usize = 0,
-
-/// The composer's text. On the PANE, not on the bar, because Mac is explicit
-/// that contents survive toggling the toolbar closed and open — and on win32
-/// the natural mistake is to own the buffer in the child window, where it
-/// dies with the window. Owned; freed in `deinit`.
-feedback_text: std.ArrayListUnmanaged(u8) = .empty,
-
-/// Every quoted passage the page has sent up, with its referential context
-/// (T641). On the pane for the same reason the text is — a quote inserted,
-/// the composer closed and reopened, and the report sent has to still carry
-/// the quote's heading and block selector.
-///
-/// Entries are never removed here. Which of them are still IN the report is
-/// `feedback_quote_spans` — the blocks the composer's page last reported —
-/// which is what makes deleting a block drop its metadata without anything
-/// having to notice the deletion.
-feedback_quotes: feedback_doc.Registry = .{},
-
-/// The find-in-page card (T1184). Created hidden alongside the nav bar and the
-/// composer, in `ensureNav`, for the same reason they are: that is the one
-/// place with both halves a child window needs.
+/// The find-in-page card (T1184). Created hidden alongside the nav bar, in
+/// `ensureNav`, for the same reason it is: that is the one place with both
+/// halves a child window needs.
 find_bar: ?*ViewerFindBar = null,
 
-/// Whether the card is up. Ephemeral like `feedback_open`: a restored pane
+/// Whether the card is up. Ephemeral like `toc_open`: a restored pane
 /// comes back with no card, because the highlights it would be counting died
 /// with the page state.
 find_open: bool = false,
@@ -928,43 +837,6 @@ find_open: bool = false,
 /// way every browser does, and what makes ctrl+F come back to it selected.
 find_query: [viewer_find.max_query]u8 = undefined,
 find_query_len: usize = 0,
-
-/// Where the live quote BLOCKS are (T935): as the composer's page last
-/// reported them, or as native carried them across its own splice
-/// (`ViewerFeedbackBar.spliceComposer`, T1704) until the page's next snapshot
-/// restates them. Null means no quotes — no snapshot has arrived, or a
-/// wholesale write to `feedback_text` replaced the text they described.
-///
-/// This is the pane's answer to "which quotes is the report still carrying",
-/// and it is the DOM's answer rather than the text's: a quote is a node with
-/// its id on it, so deleting the block drops its metadata and editing the
-/// passage keeps it — see `viewer_feedback_doc.zig`'s header. Owned; freed in
-/// `deinit`.
-feedback_quote_spans: ?[]feedback_doc.Span = null,
-
-/// Every image pasted into the composer, PNG-encoded (T637). On the pane for
-/// the same reason the quotes are, and derived the same way: which of them are
-/// still in the report comes from the `[Image #N]` chips still in
-/// `feedback_text`, so deleting a chip drops its picture without anything
-/// having to be told.
-feedback_images: feedback_images_mod.Store = .{},
-
-/// The machinery that files a report off the UI thread (T636), created
-/// alongside the probe for the same reason it is: it needs a host window to
-/// post its completion at. Null for every pane that never opened one.
-feedback_send: ?ViewerFeedbackSend = null,
-
-/// What the composer's footer says instead of its destination — "Filed …" or a
-/// failure — set when a send lands and cleared when the composer next opens.
-/// Owned; on the PANE rather than the bar because it is the send's result, and
-/// the send outlives any one paint.
-feedback_status: ?[]u8 = null,
-
-/// What the user currently has SELECTED in the page, tracked by the injected
-/// blob's `selection_tracker_js` and read synchronously when a report is filed
-/// (see that script's comment for why win32 tracks rather than asks). Owned;
-/// null when nothing is selected, which is also its state on a fresh page.
-page_selection: ?[]u8 = null,
 
 /// The colour a website or loose `.html` page paints its canvas with, as the
 /// injected blob last reported it (T1990); null until it reports, or when the
@@ -1192,14 +1064,7 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
         nav.destroy();
         self.nav = null;
     }
-    // The composer is the bar's sibling, so it goes on the same terms — and
-    // its TEXT is the pane's, so it is freed here rather than with the window
-    // that renders it (T634: the buffer must outlive the chrome).
-    if (self.feedback) |bar| {
-        bar.destroy();
-        self.feedback = null;
-    }
-    // The find card is their sibling and goes on the same terms. Its QUERY is
+    // The find card is its sibling and goes on the same terms. Its QUERY is
     // a plain array on the pane, so nothing outlives this.
     if (self.find_bar) |bar| {
         bar.destroy();
@@ -1207,35 +1072,13 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
     }
     self.find_open = false;
     self.find_query_len = 0;
-    self.feedback_text.deinit(alloc);
-    self.feedback_quotes.deinit(alloc);
-    if (self.feedback_quote_spans) |spans| alloc.free(spans);
-    self.feedback_quote_spans = null;
-    self.feedback_images.deinit(alloc);
-    self.feedback_open = false;
-    if (self.feedback_status) |s| alloc.free(s);
-    self.feedback_status = null;
-    if (self.page_selection) |s| alloc.free(s);
-    self.page_selection = null;
     // A right-click whose menu never got its message hop (T826): the pane is
     // going, so the target goes with it.
     if (self.link_menu_target) |t| alloc.free(t);
     self.link_menu_target = null;
-    // After the bar (which reads the probe's answer) and before the host
-    // window: `deinit` JOINS the worker, and a completion posted in the
-    // meantime is dropped with the window it was addressed to. The feedback
-    // sender is joined on the same terms — a pane can be closed while `git` is
-    // still starting up for a report that was already staged.
-    if (self.worktree) |*probe| {
-        probe.deinit();
-        self.worktree = null;
-    }
-    if (self.feedback_send) |*sender| {
-        sender.deinit();
-        self.feedback_send = null;
-    }
-    // Same ordering, same reason (T463): `deinit` JOINS whatever git worker is
-    // out, and its completion post dies with the window it was addressed to.
+    // After the bar and before the host window (T463): `deinit` JOINS whatever
+    // git worker is out, and its completion post dies with the window it was
+    // addressed to.
     if (self.diff_probe) |*probe| {
         probe.deinit();
         self.diff_probe = null;
@@ -1408,7 +1251,7 @@ pub fn createHostWindow(
 }
 
 /// Make the host - and every GDI-painted window inside it (nav bar, find bar,
-/// TOC, feedback bar, the placeholder and error cards) - compose fully opaque
+/// TOC, the placeholder and error cards) - compose fully opaque
 /// inside a per-pixel-alpha top-level (T1787).
 ///
 /// That top-level is composed by the alpha channel of its pixels, and GDI
@@ -1439,21 +1282,7 @@ fn ensureNav(self: *ViewerPane, alloc: Allocator, hinstance: ?w32.HINSTANCE, hwn
     // rule: a diff pane is told what it is showing long before it has a bar
     // to put the change controls on (T817).
     self.pushDiffControls();
-    // The worktree probe needs the same two halves and lands with the bar it
-    // puts a button on. Its first resolution runs for wherever `navigate`
-    // already put the pane, which is normally before either half exists.
-    if (self.worktree == null) {
-        self.worktree = ViewerWorktreeProbe.init(alloc);
-        self.worktree.?.attach(hwnd, WM_APP_VIEWER_WORKTREE);
-        self.refreshWorktree();
-    }
-    // ...and so does the report writer (T636), which posts its own completion
-    // at this same window.
-    if (self.feedback_send == null) {
-        self.feedback_send = ViewerFeedbackSend.init(alloc);
-        self.feedback_send.?.attach(hwnd, WM_APP_VIEWER_FEEDBACK_SENT);
-    }
-    // ...and so does the diff loader (T463). Its first listing is asked for by
+    // The diff loader (T463) needs the same two halves. Its first listing is asked for by
     // the page-ready call rather than here, because a listing pushed before the
     // template exists has nowhere to land.
     if (self.diff_probe == null) {
@@ -1479,18 +1308,7 @@ fn ensureNav(self: *ViewerPane, alloc: Allocator, hinstance: ?w32.HINSTANCE, hwn
         self.resource_serve = ViewerResourceServe.init(alloc);
         self.resource_serve.?.attach(hwnd, WM_APP_VIEWER_RESOURCE);
     }
-    // The composer (T634) needs the same two halves, and it is built HERE
-    // rather than on first open for one concrete reason: it edits itself from
-    // its own WndProc, which has no allocator to reach for. Hidden until the
-    // feedback button opens it, so a pane that never files anything pays for
-    // one 0x0 child window and nothing else.
-    if (self.feedback == null) {
-        self.feedback = ViewerFeedbackBar.create(alloc, self, hinstance, hwnd);
-        if (self.feedback == null) {
-            log.warn("viewer feedback composer could not be created", .{});
-        }
-    }
-    // The find card (T1184), on the same terms and for the same reason: it
+    // The find card (T1184) needs the same two halves, and is built here: it
     // carries an EDIT whose keys are routed from the main message loop, which
     // needs the window to exist before the first ctrl+F rather than during it.
     if (self.find_bar == null) {
@@ -1503,569 +1321,6 @@ fn ensureNav(self: *ViewerPane, alloc: Allocator, hinstance: ?w32.HINSTANCE, hwn
     // the page paints once at its final size rather than being pushed down by
     // chrome that arrived later (T1185).
     self.syncBounds();
-}
-
-/// Re-derive which worktree this pane's content belongs to, and move the nav
-/// bar's feedback button to match.
-///
-/// Called on EVERY location change rather than once at construction: a pane
-/// moves between a file, a dev server and a remote site over its life, and each
-/// is a different worktree or none (docs/claude/viewers.md's provenance rule). A resolution
-/// that is already cached lands synchronously here; anything else arrives later
-/// on `WM_APP_VIEWER_WORKTREE`.
-fn refreshWorktree(self: *ViewerPane) void {
-    self.syncWorktreePoll();
-    const probe = if (self.worktree) |*p| p else return;
-    if (probe.refresh(self.location orelse "", self.origin_directory) != .pending) {
-        self.pushWorktree();
-    }
-}
-
-/// Start (or stop) the loopback re-resolve poll for wherever the pane now is.
-///
-/// Driven from `refreshWorktree`, so it follows the location the same way the
-/// resolution itself does: a pane that navigates from a dev server to a file
-/// stops polling in the same breath that it re-resolves.
-fn syncWorktreePoll(self: *ViewerPane) void {
-    const hwnd = self.hwnd orelse return;
-    _ = w32.KillTimer(hwnd, worktree_timer_id);
-    const location = self.location orelse return;
-    if (viewer_worktree.loopbackPort(location) == null) return;
-    _ = w32.SetTimer(hwnd, worktree_timer_id, worktree_poll_ms, null);
-}
-
-/// A resolution settled: push it at the bar, and say so in the log.
-///
-/// A change in the button's PRESENCE re-lays the strip (the address field's
-/// width moved with it); a change of destination alone only repaints and
-/// re-labels, which the bar does itself.
-///
-/// The log line is the acceptance script's only oracle: the bar is native
-/// owner-painted chrome inside a background test desktop, where nothing can
-/// screenshot it, so "the button is there and points at this worktree" has to
-/// be readable in the GUI's own stderr. It is written when the answer CHANGES
-/// (T1956), which keeps the oracle whole: the scripts read the last line for a
-/// pane, and the last line is still the current answer.
-fn pushWorktree(self: *ViewerPane) void {
-    const probe = if (self.worktree) |*p| p else return;
-    const root = probe.worktreePath();
-    if (worktreeLogChanged(&self.worktree_logged, root)) {
-        log.info("viewer worktree pane={s} feedback={s} worktree={s}", .{
-            self.paneId(),
-            if (root != null) "shown" else "hidden",
-            root orelse "<none>",
-        });
-    }
-    // A pane that navigated out of every working tree has nowhere left to
-    // file, so an open composer closes with the button that opened it. The
-    // TEXT survives — the user may navigate straight back — and closing is
-    // what keeps the composer from being a form with no destination.
-    if (root == null and self.feedback_open) self.setFeedbackOpen(false);
-    const nav = self.nav orelse return;
-    if (nav.setWorktree(root)) self.syncBounds();
-}
-
-/// Whether a worktree answer differs from the last one logged, recording it
-/// when it does (T1956). "No worktree" and every path hash differently, so a
-/// pane moving into, out of, or between working trees always gets its line.
-fn worktreeLogChanged(last: *?u64, root: ?[]const u8) bool {
-    var h = std.hash.Wyhash.init(0);
-    h.update(if (root != null) "1" else "0");
-    if (root) |r| h.update(r);
-    const key = h.final();
-    if (last.* == key) return false;
-    last.* = key;
-    return true;
-}
-
-test "worktreeLogChanged: logs the first answer and each change, never a repeat" {
-    var last: ?u64 = null;
-    try std.testing.expect(worktreeLogChanged(&last, "D:\\git\\a"));
-    try std.testing.expect(!worktreeLogChanged(&last, "D:\\git\\a"));
-    try std.testing.expect(!worktreeLogChanged(&last, "D:\\git\\a"));
-    try std.testing.expect(worktreeLogChanged(&last, "D:\\git\\b"));
-    try std.testing.expect(worktreeLogChanged(&last, null));
-    try std.testing.expect(!worktreeLogChanged(&last, null));
-    try std.testing.expect(worktreeLogChanged(&last, "D:\\git\\b"));
-    // A pane that starts with no worktree still gets its first line.
-    var fresh: ?u64 = null;
-    try std.testing.expect(worktreeLogChanged(&fresh, null));
-    // The empty path is an answer of its own, not "none".
-    try std.testing.expect(worktreeLogChanged(&fresh, ""));
-}
-
-/// The worktree the composer would file into, or null when this pane's
-/// content belongs to no working tree. The same answer the nav bar gates its
-/// button on, so the button and the composer's footer cannot disagree.
-pub fn feedbackWorktree(self: *ViewerPane) ?[]const u8 {
-    const probe = if (self.worktree) |*p| p else return null;
-    return probe.worktreePath();
-}
-
-/// The feedback button was clicked (T633's affordance, T634's composer).
-pub fn toggleFeedback(self: *ViewerPane) void {
-    self.setFeedbackOpen(!self.feedback_open);
-}
-
-/// Open or close the composer (Mac's `setFeedbackOpen`).
-///
-/// Opening is gated on a worktree for the same reason the button is: with
-/// nowhere to file, a composer is a lie. Closing hands focus back to the page
-/// so the pane is usable again, and never touches the text — a composer
-/// closed and reopened comes back with the half-written report in it.
-pub fn setFeedbackOpen(self: *ViewerPane, open: bool) void {
-    if (self.feedback_open == open) return;
-    const root = self.feedbackWorktree();
-    if (open and root == null) return;
-
-    // Whatever the composer does next, it is not "close yourself in a moment
-    // because a report was just filed". A timer left armed across a manual
-    // close would fire into a composer the user had since REOPENED and shut it
-    // under them (T636).
-    if (self.hwnd) |h| _ = w32.KillTimer(h, feedback_close_timer_id);
-
-    if (open) {
-        const bar = self.feedback orelse {
-            log.warn("viewer feedback composer could not be created", .{});
-            return;
-        };
-        self.feedback_open = true;
-        // Minted here so the footer link has a concrete folder to name from the
-        // moment the composer appears. The folder itself is created lazily — on
-        // reveal or on send — so a composer opened and closed without a word
-        // leaves nothing behind.
-        if (self.feedback_stem_len == 0) {
-            const stem = feedback_report.makeStem(
-                &self.feedback_stem_buf,
-                @intCast(@max(std.time.timestamp(), 0)),
-                std.crypto.random.int(u24),
-            );
-            self.feedback_stem_len = stem.len;
-        }
-        // A "Filed …" line from the last report is not true of this one, and a
-        // confirmation still on screen while a fresh report is being typed is
-        // the footer lying about where the text will go. (Only a pane with a
-        // `pending` can have set a status in the first place — every path that
-        // sets one goes through its allocator.)
-        if (self.pending) |p| self.setFeedbackStatus(p.alloc, "");
-        // Placed BEFORE it is shown: `place` is what gives the window its
-        // size, its position and its fonts, and a window shown at 0x0 with no
-        // scale would take one paint pass to become itself.
-        self.syncBounds();
-        // Seeded BEFORE it is shown, so a reopened composer never flashes
-        // empty on its way back to the half-written report it holds.
-        bar.seedControl();
-        bar.setVisible(true);
-        bar.takeFocus();
-    } else {
-        self.feedback_open = false;
-        if (self.feedback) |bar| {
-            // Hand focus back to the content before hiding: a hidden window
-            // holding focus leaves the pane with no keyboard at all.
-            if (bar.hasFocus()) self.focus();
-            bar.setVisible(false);
-        }
-        self.syncBounds();
-    }
-
-    // The acceptance script's oracle, and the same shape T633's line has:
-    // native owner-painted chrome inside a background test desktop cannot be
-    // screenshotted, so the pane states what it did in its own stderr.
-    // `staging` is the draft folder the footer link names (T645) — the one
-    // thing on that line a test cannot otherwise learn, since the stem is
-    // random and the folder does not exist until the link is clicked.
-    var staging_buf: [staging_path_max]u8 = undefined;
-    log.info("viewer feedback pane={s} open={} bar_h={d} worktree={s} staging={s}", .{
-        self.paneId(),
-        self.feedback_open,
-        self.feedbackBarHeight(),
-        root orelse "<none>",
-        self.feedbackStagingRelative(&staging_buf) orelse "<none>",
-    });
-}
-
-/// The band the composer currently reserves above the page, 0 when closed.
-fn feedbackBarHeight(self: *ViewerPane) i32 {
-    if (!self.feedback_open) return 0;
-    const bar = self.feedback orelse return 0;
-    const h = self.hwnd orelse return 0;
-    var r: w32.RECT = undefined;
-    if (w32.GetClientRect(h, &r) == 0) return 0;
-    return bar.barHeight(@max(r.right - r.left, 0), self.scale);
-}
-
-/// The draft's staging-folder name, or null when no draft is in progress.
-pub fn feedbackDraftStem(self: *const ViewerPane) ?[]const u8 {
-    if (self.feedback_stem_len == 0) return null;
-    return self.feedback_stem_buf[0..self.feedback_stem_len];
-}
-
-/// Bytes `feedbackStagingRelative` can need: the staging area's path, a
-/// separator, and a stem.
-pub const staging_path_max = feedback_report.staging_relative_path.len + 1 + feedback_report.stem_len;
-
-/// Worktree-relative path of the draft's staging folder, for the composer's
-/// footer (`temp/feedback/.staging/<stem>`). Null when there is no draft or no
-/// worktree to file into — the two states in which the footer has nothing to
-/// link to. Written into `buf`, which must hold `staging_path_max` bytes.
-pub fn feedbackStagingRelative(self: *ViewerPane, buf: []u8) ?[]const u8 {
-    const stem = self.feedbackDraftStem() orelse return null;
-    if (self.feedbackWorktree() == null) return null;
-    return std.fmt.bufPrint(buf, "{s}/{s}", .{
-        feedback_report.staging_relative_path, stem,
-    }) catch null;
-}
-
-/// Open the draft's staging folder in File Explorer, materializing it first —
-/// the draft's images plus a work-in-progress `report.json` — so opening it
-/// never shows an empty or stale draft (T645, Mac's
-/// `revealFeedbackStagingFolder`).
-///
-/// The point is not just seeing where the report lands: the user can drop extra
-/// files into that folder — a log, a crash dump, a recording — and the send
-/// publishes the folder whole, so those files become part of the report.
-///
-/// The staged `report.json` deliberately carries no branch/commit: resolving
-/// those costs two `git` spawns, and this runs on the UI thread while somebody
-/// is waiting for a window to open. The PUBLISHED report gets them, from the
-/// send worker that is allowed to block.
-pub fn revealFeedbackStagingFolder(self: *ViewerPane, alloc: Allocator) void {
-    const root = self.feedbackWorktree() orelse return;
-    const stem = self.feedbackDraftStem() orelse return;
-
-    var snap = self.feedbackSnapshot(alloc) orelse {
-        self.setFeedbackStatus(alloc, "Could not open this draft's folder");
-        return;
-    };
-    defer snap.deinit();
-
-    var viewport_buf: [32]u8 = undefined;
-    const staging = feedback_report.stage(
-        alloc,
-        .{
-            .location = self.location orelse "",
-            .kind = if (self.mode == .web) "web" else "file",
-            .file_path = self.file_path,
-            .page_title = self.title,
-            .selection = self.page_selection,
-            .pane_id = if (pane_id_mod.isValid(self.paneId())) self.paneId() else null,
-            .viewport = self.viewportText(&viewport_buf),
-            .worktree_path = root,
-            .worktree_name = viewer_worktree.worktreeName(root),
-            .app_version = build_config.version_string,
-        },
-        snap.body,
-        snap.quotes,
-        snap.images,
-        stem,
-        @intCast(@max(std.time.timestamp(), 0)),
-    ) catch |err| {
-        log.warn("viewer feedback staging failed err={}", .{err});
-        self.setFeedbackStatus(alloc, "Could not open this draft's folder");
-        return;
-    };
-    defer alloc.free(staging);
-
-    openFolder(alloc, staging);
-
-    // The acceptance oracle, and the shape the rest of this chrome logs in:
-    // owner-painted chrome on a background test desktop cannot be
-    // screenshotted, so the pane says what it did in its own stderr.
-    log.info("viewer feedback pane={s} action=reveal stem={s} folder={s}", .{
-        self.paneId(), stem, staging,
-    });
-}
-
-/// Show a folder in File Explorer. Best-effort by design: a shell that refuses
-/// is a nuisance, and the folder is on screen in the footer either way.
-fn openFolder(alloc: Allocator, path: []const u8) void {
-    if (builtin.os.tag != .windows) return;
-    const wide = std.unicode.utf8ToUtf16LeAllocZ(alloc, path) catch return;
-    defer alloc.free(wide);
-    const verb = std.unicode.utf8ToUtf16LeStringLiteral("open");
-    _ = w32.ShellExecuteW(null, verb, wide.ptr, null, null, w32.SW_SHOW);
-}
-
-/// What the composer holds right now, rendered the way a report wants it: the
-/// markdown body with quotes and image links resolved, plus the live quote and
-/// image entries. Shared by the send and by the draft's staging write, so the
-/// folder the user opens holds the same report the send would file.
-///
-/// Every slice is either in the snapshot's own arena or borrowed from the
-/// pane's stores, so it is valid until `deinit` and no longer — both callers
-/// consume it synchronously (the sender copies into its job's arena).
-const FeedbackSnapshot = struct {
-    arena: std.heap.ArenaAllocator,
-    body: []const u8,
-    quotes: []feedback_report.Quote,
-    images: []feedback_report.Image,
-
-    fn deinit(self: *FeedbackSnapshot) void {
-        self.arena.deinit();
-    }
-};
-
-fn feedbackSnapshot(self: *ViewerPane, alloc: Allocator) ?FeedbackSnapshot {
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    const parts = self.feedbackSnapshotParts(alloc, &arena) catch {
-        // `errdefer` would not fire here: the failure paths below are `error`
-        // returns, but this function's own answer is an OPTIONAL, and a `return
-        // null` runs no errdefer at all. Freeing explicitly is the difference
-        // between a failed send and a leaked arena per failed send.
-        arena.deinit();
-        return null;
-    };
-    return .{
-        .arena = arena,
-        .body = parts.body,
-        .quotes = parts.quotes,
-        .images = parts.images,
-    };
-}
-
-fn feedbackSnapshotParts(
-    self: *ViewerPane,
-    alloc: Allocator,
-    arena: *std.heap.ArenaAllocator,
-) !struct {
-    body: []const u8,
-    quotes: []feedback_report.Quote,
-    images: []feedback_report.Image,
-} {
-    const aa = arena.allocator();
-
-    // The quotes still in the text, and the metadata each one carries. Derived,
-    // never tallied: a block the user deleted is simply not in `spans`.
-    const spans = self.feedbackQuoteSpans(alloc) orelse &.{};
-    defer if (spans.len != 0) alloc.free(spans);
-
-    // The images still chipped into the text, and the entries they name.
-    // Derived exactly like the quotes, from the same buffer.
-    const image_spans = self.feedback_images.live(alloc, self.feedback_text.items) catch &.{};
-    defer if (image_spans.len != 0) alloc.free(image_spans);
-
-    const images = try aa.alloc(feedback_report.Image, image_spans.len);
-    const numbers = try aa.alloc(u32, image_spans.len);
-    for (image_spans, 0..) |sp, i| {
-        const e = self.feedback_images.entries.items[sp.index];
-        images[i] = .{
-            .number = e.number,
-            .png = e.png,
-            .pixel_width = e.pixel_width,
-            .pixel_height = e.pixel_height,
-        };
-        numbers[i] = e.number;
-    }
-
-    const quoted = try feedback_report.renderBody(aa, self.feedback_text.items, spans);
-    // Chips become markdown image references LAST, over the rendered body:
-    // `renderBody` has already moved every offset by adding `> ` and trimming,
-    // and the links are re-found by text rather than placed by offset.
-    const body = try feedback_images_mod.renderLinks(aa, quoted, numbers);
-
-    const quotes = try aa.alloc(feedback_report.Quote, spans.len);
-    for (spans, 0..) |sp, i| {
-        const e = self.feedback_quotes.entries.items[sp.index];
-        quotes[i] = .{
-            .number = e.id,
-            .text = e.text,
-            .heading_id = e.heading_id,
-            .heading_text = e.heading_text,
-            .block_selector = e.block_selector,
-            .block_text = e.block_text,
-            .offset_in_block = e.offset_in_block,
-            .document_offset = e.document_offset,
-            // The block as the user left it, when that is no longer the page's
-            // wording (T985). `text` stays the original: it is what the source
-            // file holds, so it is what `sourceLine` is resolved against.
-            .edited_text = if (sp.start <= sp.end and sp.end <= self.feedback_text.items.len)
-                feedback_report.editedText(e.text, self.feedback_text.items[sp.start..sp.end])
-            else
-                null,
-        };
-    }
-
-    return .{ .body = body, .quotes = quotes, .images = images };
-}
-
-/// File the composed report into the detected worktree's queue (T636).
-///
-/// Everything that blocks — two `git rev-parse` spawns, reading the quoted
-/// file, writing the folder — happens on `ViewerFeedbackSend`'s worker; this
-/// only snapshots what the user composed and hands it over. The composer keeps
-/// its text until the write actually lands, so a failed send leaves the report
-/// in the box rather than swallowing it.
-pub fn sendFeedback(self: *ViewerPane, alloc: Allocator) void {
-    const root = self.feedbackWorktree() orelse {
-        self.setFeedbackStatus(alloc, "No worktree — nowhere to file this");
-        return;
-    };
-    const sender = if (self.feedback_send) |*s| s else return;
-    // A second press while the first send is out must not file twice.
-    if (sender.busy()) return;
-
-    var snap = self.feedbackSnapshot(alloc) orelse {
-        self.setFeedbackStatus(alloc, "Could not file this report (out of memory)");
-        return;
-    };
-    defer snap.deinit();
-    const body = snap.body;
-    const quotes = snap.quotes;
-    const images = snap.images;
-
-    // A report that is nothing but a picture is still a report.
-    if (images.len == 0 and std.mem.trim(u8, body, " \t\r\n").len == 0) return;
-
-    var viewport_buf: [32]u8 = undefined;
-    const viewport = self.viewportText(&viewport_buf);
-
-    const started = sender.begin(.{
-        .worktree_path = root,
-        .worktree_name = viewer_worktree.worktreeName(root),
-        .location = self.location orelse "",
-        .kind = if (self.mode == .web) "web" else "file",
-        .file_path = self.file_path,
-        .page_title = self.title,
-        .selection = self.page_selection,
-        // Absent rather than a row of NULs when the pane was built without one
-        // — every pane the app makes has an id, and a report is not the place
-        // to discover that a test double did not.
-        .pane_id = if (pane_id_mod.isValid(self.paneId())) self.paneId() else null,
-        .viewport = viewport,
-        .app_version = build_config.version_string,
-        .body = body,
-        .quotes = quotes,
-        .images = images,
-        .epoch_secs = @intCast(@max(std.time.timestamp(), 0)),
-        // Only has to break a tie inside one second; the timestamp separates
-        // everything else.
-        .suffix = std.crypto.random.int(u24),
-        // The draft's own folder, so anything the user dropped into it through
-        // the footer link is published with the report (T645).
-        .draft_stem = self.feedbackDraftStem(),
-    });
-    if (!started) {
-        self.setFeedbackStatus(alloc, "Could not file this report");
-        return;
-    }
-
-    // The acceptance oracle, and the same shape the rest of this chrome logs:
-    // owner-painted chrome inside a background test desktop cannot be
-    // screenshotted, so the pane states what it did in its own stderr.
-    // `buffer` is the composer's raw text and `bytes` the rendered body: the
-    // two differ (trimming, `> ` on quoted lines), and the acceptance script
-    // needs the first to check the control⇄pane mirror.
-    log.info(
-        "viewer feedback pane={s} action=send bytes={d} buffer={d} quotes={d} images={d} worktree={s}",
-        .{ self.paneId(), body.len, self.feedback_text.items.len, quotes.len, images.len, root },
-    );
-}
-
-/// The pane's size in DIPs, e.g. "820x540" — it tells a reader whether a
-/// layout complaint was made at a narrow width. Empty when the pane has no
-/// window to measure, which is every unit-test pane.
-fn viewportText(self: *ViewerPane, buf: []u8) []const u8 {
-    const h = self.hwnd orelse return "";
-    var r: w32.RECT = undefined;
-    if (w32.GetClientRect(h, &r) == 0) return "";
-    const scale = if (self.scale > 0) self.scale else 1.0;
-    const w: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(r.right - r.left)) / scale));
-    const height: i32 = @intFromFloat(@round(@as(f32, @floatFromInt(r.bottom - r.top)) / scale));
-    return std.fmt.bufPrint(buf, "{d}x{d}", .{ w, height }) catch "";
-}
-
-/// The send worker landed. On success the composer is emptied and closes
-/// itself behind a confirmation; on failure the text is kept, because a report
-/// the user has to retype is worse than one that took two presses.
-fn completeFeedbackSend(self: *ViewerPane) void {
-    const sender = if (self.feedback_send) |*s| s else return;
-    const p = self.pending orelse return;
-    const result = sender.complete() orelse return;
-
-    self.setFeedbackStatus(p.alloc, result.text);
-    if (result.ok) {
-        self.feedbackSetText(p.alloc, "");
-        // The registry goes with the text: its entries describe passages that
-        // are now in a filed report, and a quote that survived into the NEXT
-        // report would attach that report's context to this one's passage.
-        self.feedback_quotes.deinit(p.alloc);
-        // ...and so do the images, for the same reason plus a plainer one:
-        // they are megabytes, and the report that needed them has them now.
-        self.feedback_images.deinit(p.alloc);
-        // The draft folder was RENAMED into the queue by the publish, so the
-        // stem now names a filed report. The next composer opens a new draft.
-        self.feedback_stem_len = 0;
-        if (self.feedback) |bar| {
-            // The carousel's cache is keyed by chip NUMBER, and the store just
-            // reset its counter — so without this the next paste's `#1` would
-            // paint the picture the report that has just been filed carried.
-            bar.imagesCleared();
-            bar.seedControl();
-        }
-        if (self.hwnd) |h| {
-            _ = w32.SetTimer(h, feedback_close_timer_id, feedback_close_delay_ms, null);
-        }
-    }
-    log.info("viewer feedback pane={s} filed={} stem={s} status={s}", .{
-        self.paneId(),
-        result.ok,
-        result.stem,
-        result.text,
-    });
-    if (self.feedback) |bar| bar.repaint();
-}
-
-/// What the composer's footer says instead of its destination. Owned by the
-/// pane; cleared when the composer next opens, so a stale "Filed …" never
-/// greets the next report.
-/// Public since T936: the composer's page can refuse a picture before the pane
-/// ever sees its bytes (too big to be worth base64-ing across the channel), and
-/// the footer is where that has to be said.
-pub fn setFeedbackStatus(self: *ViewerPane, alloc: Allocator, text: []const u8) void {
-    const dup: ?[]u8 = if (text.len == 0) null else (alloc.dupe(u8, text) catch null);
-    if (self.feedback_status) |s| alloc.free(s);
-    self.feedback_status = dup;
-}
-
-/// The footer's status line, or null when the composer should show its
-/// destination instead.
-pub fn feedbackStatus(self: *const ViewerPane) ?[]const u8 {
-    return self.feedback_status;
-}
-
-// The composer's text. The editing happens in the composer's web page (T934,
-// D43's answer) which is the storage WHILE the composer is open; this buffer
-// is the copy that outlives it, mirrored from every snapshot the page pushes
-// and seeded back on open. That split is what makes composer contents survive
-// a close/reopen, which Mac is explicit about and which a buffer kept in the
-// child window could not do.
-//
-// Line endings here are LF, which is what the page reports and what reaches
-// the report writer.
-
-pub fn feedbackText(self: *const ViewerPane) []const u8 {
-    return self.feedback_text.items;
-}
-
-/// Replace the buffer wholesale — what the composer's change mirror does.
-/// All-or-nothing: a failed allocation leaves the previous contents in place
-/// rather than a truncated report.
-pub fn feedbackSetText(self: *ViewerPane, alloc: Allocator, bytes: []const u8) void {
-    self.feedback_text.clearRetainingCapacity();
-    self.feedback_text.appendSlice(alloc, bytes) catch {};
-    // T935: the quote spans describe the text that was just replaced, and an
-    // offset into a buffer that no longer exists is worse than no offset —
-    // it would quote the wrong run of the report. Dropped here rather than
-    // updated, because the two writers each answer for what comes next: the
-    // page re-publishes them from its own nodes in the same breath, and a
-    // native splice puts them back shifted past its insertion (T1704).
-    if (self.feedback_quote_spans) |spans| alloc.free(spans);
-    self.feedback_quote_spans = null;
-    // T934: the composer's page holds a copy of this buffer, so a write from
-    // the native side has to reach it - otherwise the next snapshot the page
-    // pushes is measured against the text this write replaced and quietly
-    // resurrects it. A write that CAME from the page suppresses this itself.
-    if (self.feedback) |bar| bar.composerSync();
 }
 
 /// Mirror of `Surface.setVisible`. A viewer has no renderer thread to park, so
@@ -2326,9 +1581,6 @@ pub fn navigate(self: *ViewerPane, alloc: Allocator, requested: []const u8) Allo
     // Left stale, a `+reload` arriving during a navigation would re-render the
     // OLD file into the NEW page (T390).
     self.page_loaded = false;
-    // ...and neither is the selection: whatever the user had highlighted is a
-    // fact about the OLD document, and the new one starts with none (T636).
-    self.setPageSelection(alloc, null);
     if (self.home_location == null) {
         self.home_location = alloc.dupeZ(u8, url) catch null;
     }
@@ -2401,7 +1653,6 @@ pub fn navigate(self: *ViewerPane, alloc: Allocator, requested: []const u8) Allo
     if (self.pane_view) |pv| pv.parentWindow().app.markLayoutDirty();
 
     self.pushAddress();
-    self.refreshWorktree();
     self.applyNavigation();
     self.syncWatcher(alloc);
     // A diff's content is a repository, not a file, so its "watcher" is a poll
@@ -2972,9 +2223,9 @@ pub const PopupOpen = struct {
     req: *PopupRequest,
     /// Where the popup is going. Borrowed for the duration of the call.
     location: []const u8,
-    /// The opener's origin directory, inherited so feedback filed from a popup
-    /// still lands in the same repo (Mac passes its `originDirectory` the same
-    /// way). Borrowed.
+    /// The opener's origin directory, inherited so the popup resolves the same
+    /// repo its opener does (Mac passes its `originDirectory` the same way).
+    /// Borrowed.
     origin_directory: ?[]const u8,
     /// The size `window.open(…, "width=…,height=…")` asked for, in physical
     /// pixels, or null when it asked for none.
@@ -3350,9 +2601,9 @@ fn onChildFrameCreated(
 
 /// What an iframe posts. The link menu, and ONLY the link menu: a subframe is
 /// content this pane did not render, so it does not get to set the table of
-/// contents, file a quote, or put its selection into a feedback report — the
-/// injected `subframe_js` never sends those, and a page that uses the bridge
-/// directly gets them dropped here.
+/// contents or anything else the pane acts on — the injected `subframe_js`
+/// never sends those, and a page that uses the bridge directly gets them
+/// dropped here.
 fn onFrameMessage(
     p: *Pending,
     sender: ?*frame_iface.ICoreWebView2Frame,
@@ -3498,8 +2749,10 @@ fn applyMessage(self: *ViewerPane, alloc: Allocator, message: bridge.Message) vo
     switch (message) {
         .headings => |items| self.setHeadings(alloc, items),
         .active => |id| self.setActiveHeading(alloc, id),
-        .quote => |q| self.acceptQuote(alloc, q),
-        .selection => |text| self.setPageSelection(alloc, text),
+        // Mac 51905d81f removed the Quote toolbar and the composer it filed
+        // into (T3961/T3962); nothing win32 injects posts one any more, and a
+        // page that posts one directly is ignored. The parse stays for GTK.
+        .quote => {},
         .link_menu => |href| self.armLinkMenu(alloc, href),
         .image => |img| self.applyImageMessage(alloc, img),
         .find => |f| self.applyFindMessage(f),
@@ -3530,173 +2783,6 @@ fn pageCanvas(c: bridge.PageBackground) color_math.Rgb {
         }
     };
     return .{ .r = over.ch(c.r, a), .g = over.ch(c.g, a), .b = over.ch(c.b, a) };
-}
-
-/// Remember what the user has selected in the page, so a report can say what
-/// they were pointing at (T636). Null clears it — a click into the page must
-/// take the previous selection out of the next report.
-///
-/// Best-effort: a selection we could not copy is one the report goes without,
-/// which is strictly better than a send that fails over context.
-fn setPageSelection(self: *ViewerPane, alloc: Allocator, text: ?[]const u8) void {
-    const dup: ?[]u8 = if (text) |t| (alloc.dupe(u8, t) catch null) else null;
-    if (self.page_selection) |s| alloc.free(s);
-    self.page_selection = dup;
-}
-
-/// The page's Quote button: register the passage with its referential context
-/// and put it into the composer as its own block (T641).
-///
-/// Opening the composer is part of quoting, not a separate step — the user
-/// pressed Quote to say something about the passage, and a quote filed into a
-/// composer they cannot see is a quote they do not know they made. It is the
-/// one thing here that can fail: a pane in no working tree has nowhere to
-/// file, and `setFeedbackOpen` refuses for that reason.
-fn acceptQuote(self: *ViewerPane, alloc: Allocator, q: bridge.Quote) void {
-    if (!self.feedback_open) self.setFeedbackOpen(true);
-    if (!self.feedback_open) {
-        log.info("viewer quote pane={s} dropped: no worktree to file into", .{self.paneId()});
-        return;
-    }
-
-    const id = self.feedback_quotes.add(alloc, q) catch |err| {
-        log.warn("viewer quote pane={s} not registered: {s}", .{ self.paneId(), @errorName(err) });
-        return;
-    };
-    const entry = self.feedback_quotes.entries.items[self.feedback_quotes.entries.items.len - 1];
-    if (self.feedback) |bar| bar.insertQuote(entry.text);
-
-    // The acceptance script's oracle: this chrome is owner-painted inside a
-    // background test desktop and cannot be screenshotted, so the pane states
-    // what it did — including the context it recorded, which is the half a
-    // "the text arrived" check would miss.
-    log.info(
-        "viewer quote pane={s} id={d} bytes={d} heading={s} block={s} offset={?d} live={d}",
-        .{
-            self.paneId(),
-            id,
-            entry.text.len,
-            entry.heading_id orelse "-",
-            entry.block_selector orelse "-",
-            entry.document_offset,
-            self.feedbackQuoteCount(alloc),
-        },
-    );
-}
-
-/// Where the live quotes sit in the composer's text. Caller frees. Null when
-/// the derivation could not be done at all (an allocation failure), which
-/// callers treat as "no quotes" rather than as a reason to stop.
-pub fn feedbackQuoteSpans(self: *const ViewerPane, alloc: Allocator) ?[]feedback_doc.Span {
-    // Duplicated rather than handed out, so a caller freeing its answer cannot
-    // free the pane's copy. No spans is an empty answer, not a null one: null
-    // is kept for the allocation failure callers already treat as "none".
-    const spans = self.feedback_quote_spans orelse &.{};
-    return alloc.dupe(feedback_doc.Span, spans) catch null;
-}
-
-/// Take the composer page's live quote blocks as the truth (T935).
-///
-/// Validated on the way in rather than trusted: every span has to name a real
-/// registry entry and a real, non-empty, ascending run of the buffer, because
-/// what reads them next is the report writer, which quotes `text[start..end]`.
-/// A span that fails is dropped and the rest stand — one block losing its wash
-/// is a smaller lie than a report quoting the wrong sentence.
-pub fn feedbackSetQuoteSpans(
-    self: *ViewerPane,
-    alloc: Allocator,
-    spans: []const feedback_doc.Span,
-) void {
-    // Counted first, then allocated exactly: what is stored here is handed to
-    // the report writer, and a slice whose tail is uninitialised is a report
-    // quoting whatever that memory held.
-    var keep: usize = 0;
-    var at: usize = 0;
-    for (spans) |s| {
-        if (!self.quoteSpanIsSane(s, at)) continue;
-        keep += 1;
-        at = s.end;
-    }
-    const out = alloc.alloc(feedback_doc.Span, keep) catch return;
-    var n: usize = 0;
-    at = 0;
-    for (spans) |s| {
-        if (!self.quoteSpanIsSane(s, at)) continue;
-        out[n] = s;
-        n += 1;
-        at = s.end;
-    }
-    if (self.feedback_quote_spans) |old| alloc.free(old);
-    self.feedback_quote_spans = out;
-}
-
-/// Whether one reported span can be acted on: it names a real registry entry,
-/// and a real, non-empty run of the buffer that starts at or after `at` (the
-/// end of the previous kept span, so the list stays ascending and
-/// non-overlapping the way `renderBody` needs).
-fn quoteSpanIsSane(self: *const ViewerPane, s: feedback_doc.Span, at: usize) bool {
-    if (s.index >= self.feedback_quotes.entries.items.len) return false;
-    if (s.start < at or s.end <= s.start) return false;
-    return s.end <= self.feedback_text.items.len;
-}
-
-/// How many quotes the report would carry right now — the number that drops
-/// when the user deletes a block.
-pub fn feedbackQuoteCount(self: *const ViewerPane, alloc: Allocator) usize {
-    const spans = self.feedbackQuoteSpans(alloc) orelse return 0;
-    defer alloc.free(spans);
-    return spans.len;
-}
-
-/// Take one PNG into the composer's store and answer with the number its chip
-/// carries, or null when it could not be taken (not a PNG, too big, or the
-/// composer already holds as much as it will).
-///
-/// The pane owns the store, so the picture survives the composer being closed
-/// and reopened exactly as its text does — and the chip's number is allocated
-/// here, before anything is inserted, so the two can never disagree about what
-/// `[Image #N]` refers to.
-pub fn feedbackAddImage(self: *ViewerPane, alloc: Allocator, png: []const u8) ?u32 {
-    const number = self.feedback_images.add(alloc, png) catch |err| {
-        log.warn("viewer feedback pane={s} image rejected: {s}", .{
-            self.paneId(),
-            @errorName(err),
-        });
-        self.setFeedbackStatus(alloc, switch (err) {
-            error.TooLarge, error.Full => "That image is too large to attach",
-            else => "That is not an image this can attach",
-        });
-        if (self.feedback) |bar| bar.repaint();
-        return null;
-    };
-    return number;
-}
-
-/// How many images the report would carry right now — the number that drops
-/// when the user deletes a chip. The acceptance script's oracle.
-pub fn feedbackImageCount(self: *const ViewerPane, alloc: Allocator) usize {
-    const spans = self.feedback_images.live(alloc, self.feedback_text.items) catch return 0;
-    defer if (spans.len != 0) alloc.free(spans);
-    return spans.len;
-}
-
-/// Where the live chips SIT, in the composer's buffer — what the thumbnail
-/// carousel paints from and what a click on a tile selects (T646). Caller
-/// frees. Same derivation as `feedbackImageCount` and as the report's `images`
-/// array, so the strip cannot show a picture the report would not carry.
-pub fn feedbackImageSpans(
-    self: *const ViewerPane,
-    alloc: Allocator,
-) ?[]feedback_images_mod.Span {
-    return self.feedback_images.live(alloc, self.feedback_text.items) catch null;
-}
-
-/// The PNG behind a live chip's `index` into `feedbackImageSpans`.
-pub fn feedbackImageEntry(
-    self: *const ViewerPane,
-    span: feedback_images_mod.Span,
-) *const feedback_images_mod.Entry {
-    return &self.feedback_images.entries.items[span.index];
 }
 
 /// Replace the pane's heading list with its own copy of `items`.
@@ -3793,15 +2879,6 @@ fn updateTOC(self: *ViewerPane, alloc: Allocator) void {
             nav_layout.Layout.init(self.scale, width, nav.shown()).bar_h,
             height,
         );
-    }
-    // The card starts BELOW the composer, not behind it. Mac solves the same
-    // problem by z-order (`composerDrawsAboveTheTOCCard`); here the two are
-    // sibling child windows, so the honest fix is that the card's band starts
-    // where the composer's ends — no overlap to resolve.
-    if (self.feedback_open) {
-        if (self.feedback) |bar| {
-            top = @min(top + bar.barHeight(width, self.scale), height);
-        }
     }
 
     const pane_w_dip = @as(f32, @floatFromInt(width)) / self.scale;
@@ -4323,12 +3400,6 @@ fn onNavigationCompleted(
         return com.S_OK;
     };
     self.page_loaded = true;
-    // A fresh document has no selection, and the outgoing one's last tracked
-    // selection can still be in flight when this lands — its `postMessage` was
-    // queued before the old page went away (T636). Clearing HERE, at the point
-    // the new document exists, is what keeps the previous page's highlight out
-    // of the next report.
-    self.setPageSelection(p.alloc, null);
     // Keyboard page zoom survives navigation (T161): re-push a non-default
     // factor so following a link or reloading keeps the chosen zoom — the
     // same re-apply Mac does after `didFinish`.
@@ -5483,7 +4554,6 @@ fn refreshScheme(self: *ViewerPane) void {
     // move with the OS scheme — but re-deriving here is cheap and keeps the
     // chrome honest if a config reload ever changes the background underneath.
     if (self.nav) |nav| nav.applyTheme();
-    if (self.feedback) |bar| bar.applyTheme();
     // The TOC card's palette DOES follow the scheme: it sits on the document,
     // whose background is the page's own light/dark.
     if (self.toc) |panel| panel.applyTheme();
@@ -5538,8 +4608,6 @@ pub fn setGlassBackdrop(self: *ViewerPane, spec: ?pane_elevation.GlassBackdrop) 
     // The nav bar is a material over the same slice (T1916), and a child is
     // not repainted by its parent's invalidation.
     if (self.nav) |nav| _ = w32.InvalidateRect(nav.hwnd, null, 0);
-    // So is the feedback composer under it (T1926).
-    if (self.feedback) |bar| _ = w32.InvalidateRect(bar.hwnd, null, 0);
 }
 
 /// Assign the content mode, keeping the web view's background in step when
@@ -5980,18 +5048,6 @@ pub fn syncBounds(self: *ViewerPane) void {
             height,
         );
         sync_cost.nav_ns +|= sinceNs(tn);
-    }
-
-    // The composer takes the next band down, and reserves it the same way the
-    // bar does — the page is inset by nav + composer, never covered by either.
-    // Its height tracks the text BOTH WAYS: a deleted line gives the space
-    // back, which is the half of this a "grows with content" implementation
-    // forgets (Mac pins it with `contentReflowsUpWhenComposerShrinks`).
-    if (self.feedback_open) {
-        if (self.feedback) |bar| {
-            bar.place(top, width, self.scale);
-            top = @min(top + bar.barHeight(width, self.scale), height);
-        }
     }
 
     if (self.controller) |c| {
@@ -6647,7 +5703,7 @@ pub fn closeFind(self: *ViewerPane) void {
         bar.hide();
     }
     log.info("viewer find pane={s} state=closed query={s}", .{ self.paneId(), self.findQuery() });
-    // Focus back to the page, the same thing the composer does when it closes.
+    // Focus back to the page, so the pane is usable again.
     if (self.controller) |c| _ = c.moveFocus(.programmatic);
 }
 
@@ -6752,17 +5808,13 @@ fn placeFind(self: *ViewerPane) bool {
     return bar.place(self.contentTop(width), width, self.scale);
 }
 
-/// Where the page starts: below the nav bar's band, and below the composer's
-/// while that is open. The card hangs off the CONTENT's top edge rather than
-/// the pane's, so the composer opening moves it down with the text instead of
-/// sliding under it (Mac anchors it to the web view for the same reason).
+/// Where the page starts: below the nav bar's band. The card hangs off the
+/// CONTENT's top edge rather than the pane's (Mac anchors it to the web view
+/// for the same reason), so anything that insets the page moves it too.
 fn contentTop(self: *ViewerPane, width: i32) i32 {
     var top: i32 = 0;
     if (self.nav) |nav| {
         top += nav_layout.Layout.init(self.scale, width, nav.shown()).bar_h;
-    }
-    if (self.feedback_open) {
-        if (self.feedback) |bar| top += bar.barHeight(width, self.scale);
     }
     return top;
 }
@@ -6837,21 +5889,6 @@ fn claimsChord(self: *ViewerPane, vk: u16, extended: bool, mods: inputpkg.Mods) 
 fn chordState(self: *ViewerPane) window_chord.State {
     const pv = self.pane_view orelse return .{};
     return pv.parentWindow().chordState();
-}
-
-/// The composer's web surface saw a chord its page did not claim: does the
-/// PANE want it (T934)?
-///
-/// The same question, the same table and the same delivery as this pane's own
-/// accelerator handler below — which is the point. Before T934 the composer was
-/// a native control, so its keys went through the app's message loop and the
-/// keybind table saw them for free; a Chromium window sees them first instead,
-/// and without this a focused composer would be the one place in the app where
-/// ctrl+shift+n, the zoom chords and every user keybind quietly stopped
-/// working.
-pub fn claimAccel(self: *ViewerPane, vk: u16, extended: bool, mods: inputpkg.Mods) bool {
-    if (!self.claimsChord(vk, extended, mods)) return false;
-    return self.postAccel(vk, extended, mods);
 }
 
 /// A chord pressed in this pane's address or find field that the field's own
@@ -7090,9 +6127,8 @@ pub fn revealFile(self: *const ViewerPane) ?[]const u8 {
 /// Mirror `revealFile` to the bar. A change of presence re-lays the strip;
 /// moving between two files only re-labels, which the bar does itself.
 ///
-/// The log line is the acceptance script's oracle, for the reason
-/// `pushWorktree` has one: native owner-painted chrome on the background test
-/// desktop cannot be screenshotted.
+/// The log line is the acceptance script's oracle: native owner-painted chrome
+/// on the background test desktop cannot be screenshotted.
 fn pushRevealFile(self: *ViewerPane) void {
     const nav = self.nav orelse return;
     const file = self.revealFile();
@@ -7175,7 +6211,7 @@ fn diffStyle(self: *ViewerPane, alloc: Allocator) viewer_diff.Style {
 /// Whether the bar shows the three diff controls, and which layout the toggle
 /// paints. A change of PRESENCE re-lays the strip (three buttons arrive or
 /// leave), which is why this drives a bounds sync on exactly that — the same
-/// contract `pushWorktree` has with `setWorktree`.
+/// contract `pushRevealFile` has with `setRevealFile`.
 fn pushDiffControls(self: *ViewerPane) void {
     const nav = self.nav orelse return;
     const diff = self.mode == .diff;
@@ -7473,10 +6509,6 @@ fn syncCommitted(self: *ViewerPane, alloc: Allocator, src: []const u8) void {
 
     if (self.pane_view) |pv| pv.parentWindow().app.markLayoutDirty();
     self.pushAddress();
-    // A BROWSER-initiated move is a location change like any other — an
-    // in-page link from a doc to a dev server crosses worktrees just as an
-    // address-bar navigation does.
-    self.refreshWorktree();
 }
 
 /// The web view committed a URL on the PAGE host: a rendered `.html` file
@@ -7534,7 +6566,6 @@ fn syncCommittedPage(self: *ViewerPane, alloc: Allocator, src: []const u8) void 
 
     if (self.pane_view) |pv| pv.parentWindow().app.markLayoutDirty();
     self.pushAddress();
-    self.refreshWorktree();
 }
 
 fn viewMode(src: []const u8) enum { web, other } {
@@ -7787,7 +6818,7 @@ pub var glass_cost: GlassCost = .{};
 /// keeps `BeginPaint` off exactly those, so the area would hold whatever was
 /// there before the browser's window arrived. This DC reaches under
 /// children; our own child windows (the nav bar, the contents card, the
-/// find and feedback bars) are cut out of it, since they paint themselves
+/// find bar) are cut out of it, since they paint themselves
 /// and nothing would tell them they had been painted over. They are told
 /// apart by class (`isOwnChrome`): the browser's window is in this process
 /// too, so the process cannot say which is which.
@@ -8184,17 +7215,6 @@ pub fn wndProc(
             return 0;
         },
 
-        // The worktree worker has an answer (T633). This is the ONLY place the
-        // answer is read, and it runs on the GUI thread — which is what lets
-        // the bar be re-laid and repainted straight from it.
-        WM_APP_VIEWER_WORKTREE => {
-            if (self.worktree) |*probe| {
-                _ = probe.complete();
-                self.pushWorktree();
-            }
-            return 0;
-        },
-
         // A process the page runs in died (T3107).
         WM_APP_VIEWER_PROCESS_FAILED => {
             const action = std.meta.intToEnum(viewer_process.Action, wparam) catch return 0;
@@ -8244,13 +7264,6 @@ pub fn wndProc(
             return 0;
         },
 
-        // The feedback worker filed the report (or could not) — T636. Also the
-        // only place THAT answer is read, for the same reason.
-        WM_APP_VIEWER_FEEDBACK_SENT => {
-            self.completeFeedbackSend();
-            return 0;
-        },
-
         // A right-click on a link in the page, one hop out of the web view's
         // own callback (T826). The menu is modal, so this is the earliest place
         // it can be tracked without holding the browser process blocked.
@@ -8260,23 +7273,6 @@ pub fn wndProc(
         },
 
         w32.WM_TIMER => {
-            if (wparam == feedback_close_timer_id) {
-                // One-shot: the confirmation has been read, so the composer
-                // gives the pane its band back.
-                _ = w32.KillTimer(hwnd, feedback_close_timer_id);
-                self.setFeedbackOpen(false);
-                return 0;
-            }
-            if (wparam == worktree_timer_id) {
-                // The loopback re-resolve poll (T650). Repeating: the question
-                // "who is listening on this port now" never stops being worth
-                // asking while such a pane is open. A pane the user cannot see
-                // is not asked at all — the answer would only be needed once it
-                // came back, and this is what keeps a stack of background tabs
-                // from costing a lookup apiece every fifteen seconds.
-                if (w32.IsWindowVisible(hwnd) != 0) self.refreshWorktree();
-                return 0;
-            }
             if (wparam == diff_timer_id) {
                 // The working-tree poll (T463). Repeating, not one-shot: it is
                 // a question about a repository that never stops being asked
@@ -8736,8 +7732,8 @@ test "host floor: a real controller on a real window, on this box" {
     var pane: ViewerPane = .{};
     defer pane.deinit(alloc);
     // `create` is what normally mints this, and this test builds the pane by
-    // hand — without it the pane's id is a row of NULs, which the feedback
-    // report below would have to have an opinion about.
+    // hand — without it the pane's id is a row of NULs, which the log lines
+    // below would have to have an opinion about.
     {
         var id_bytes: [16]u8 = undefined;
         std.crypto.random.bytes(&id_bytes);
@@ -9275,56 +8271,6 @@ test "host floor: a real controller on a real window, on this box" {
             try testing.expect(!nav.tip_owed);
         }
 
-        // The feedback composer is the same material one band down (T1926):
-        // Mac's `ChromeBarBackground` is shared by both bars. Placed where the
-        // pane's bounds sync puts it - under the nav bar, so its slice of the
-        // desk is NOT the host's top-left - and photographed the same way.
-        const fb_row = struct {
-            fn shot(a: Allocator, bar: *ViewerFeedbackBar) ![]u32 {
-                var br: w32.RECT = undefined;
-                if (w32.GetClientRect(bar.hwnd, &br) == 0) return error.Win32Error;
-                const bw = br.right - br.left;
-                const bh = br.bottom - br.top;
-                if (bw <= 0 or bh <= 0) return error.Win32Error;
-                const screen = w32.GetDC(null) orelse return error.Win32Error;
-                defer _ = w32.ReleaseDC(null, screen);
-                const dib = Dib32.create(screen, bw, bh) orelse return error.Win32Error;
-                defer dib.destroy();
-                _ = w32.SendMessageW(bar.hwnd, w32.WM_PRINTCLIENT, @intFromPtr(dib.dc), 0);
-                // The top row: above the pill and the buttons, all band.
-                const row = try a.alloc(u32, @intCast(bw));
-                for (row, dib.pixels[0..@intCast(bw)]) |*o, p| o.* = p & 0x00FFFFFF;
-                return row;
-            }
-        }.shot;
-        const fb_top: i32 = fb_top: {
-            var hr: w32.RECT = undefined;
-            if (w32.GetClientRect(pane.hwnd.?, &hr) == 0) return error.Win32Error;
-            const top = nav_layout.Layout.init(pane.scale, hr.right - hr.left, pane.nav.?.shown()).bar_h;
-            pane.feedback.?.place(top, hr.right - hr.left, pane.scale);
-            break :fb_top top;
-        };
-        try testing.expect(fb_top > 0);
-        {
-            const bar = pane.feedback.?;
-            const got = try fb_row(alloc, bar);
-            defer alloc.free(got);
-            const want = try alloc.alloc(u32, got.len);
-            defer alloc.free(want);
-            pane_elevation.glassHeadRegion(want, got.len, 1, spec.rect[0], spec.rect[1] + fb_top, spec.full_w, spec.full_h, spec.palette, pane.bg, bar.bar_rgb, spec.sheet);
-            for ([_]usize{ 0, got.len / 2, got.len - 1 }) |i| {
-                try testing.expectEqual(want[i], got[i]);
-            }
-            const solid: u32 = (@as(u32, bar.bar_rgb.r) << 16) | (@as(u32, bar.bar_rgb.g) << 8) | bar.bar_rgb.b;
-            try testing.expect(got[0] != solid);
-            // The nav bar's slice would be a different row of the desk; the
-            // band must not have painted the host's top-left.
-            const at_origin = try alloc.alloc(u32, got.len);
-            defer alloc.free(at_origin);
-            pane_elevation.glassHeadRegion(at_origin, got.len, 1, spec.rect[0], spec.rect[1], spec.full_w, spec.full_h, spec.palette, pane.bg, bar.bar_rgb, spec.sheet);
-            log.warn("glass composer band: top={d} x0=0x{X:0>6} mid=0x{X:0>6} origin=0x{X:0>6} solid=0x{X:0>6}", .{ fb_top, got[0], got[got.len / 2], at_origin[got.len / 2], solid });
-        }
-
         // What the browser's windows under the host are, for the record: the
         // sheet is laid under them on the strength of WebView2 showing the
         // host's pixels through a clear background.
@@ -9374,14 +8320,6 @@ test "host floor: a real controller on a real window, on this box" {
             const got = try nav_row(alloc, nav);
             defer alloc.free(got);
             const solid: u32 = (@as(u32, nav.bar_rgb.r) << 16) | (@as(u32, nav.bar_rgb.g) << 8) | nav.bar_rgb.b;
-            for ([_]usize{ 0, got.len / 2, got.len - 1 }) |i| try testing.expectEqual(solid, got[i]);
-        }
-        // ...and so is the composer (T1926).
-        {
-            const bar = pane.feedback.?;
-            const got = try fb_row(alloc, bar);
-            defer alloc.free(got);
-            const solid: u32 = (@as(u32, bar.bar_rgb.r) << 16) | (@as(u32, bar.bar_rgb.g) << 8) | bar.bar_rgb.b;
             for ([_]usize{ 0, got.len / 2, got.len - 1 }) |i| try testing.expectEqual(solid, got[i]);
         }
     }
@@ -10978,8 +9916,7 @@ test "host floor: a real controller on a real window, on this box" {
     // acceptance script outside can only read the log line; this is the half
     // that proves the log line was true.
     //
-    // Its own repository rather than the one above: the counts have to be
-    // KNOWN, and by this point that tmp dir has a feedback report in it.
+    // Its own throwaway repository: the counts have to be KNOWN.
     {
         var diff_tmp = testing.tmpDir(.{});
         defer diff_tmp.cleanup();
@@ -11195,7 +10132,7 @@ test "host floor: a real controller on a real window, on this box" {
 /// Test-only: turn `dir` into its own throwaway git repository, with one
 /// commit so `HEAD` resolves. False when git is not on this box or any step
 /// failed — the caller then skips the half of the test that needs a repo
-/// rather than filing a report into whatever repository `dir` sits inside.
+/// rather than running git against whatever repository `dir` sits inside.
 ///
 /// `-c user.*` on the command line rather than in the repo config: the box's
 /// global identity may be anything, and a commit that fails for want of one
@@ -11910,93 +10847,14 @@ test "page messages land on the pane, in the pane's own memory" {
     }
     try testing.expectEqual(@as(usize, 0), pane.headings.len);
 
-    // A quote arriving at a pane with nowhere to FILE (no worktree, and here
-    // no window either) is dropped rather than half-accepted: the composer
-    // never opens, the registry stays empty, and nothing else in the pane
-    // moves. That is the same refusal the feedback BUTTON makes, and it has to
-    // survive on this path too — `+split --view=https://example.com` in a
-    // directory outside any repo is exactly this pane.
+    // A quote is ignored outright (T3962): Mac 51905d81f removed the Quote
+    // toolbar and the composer it filed into, so nothing in the pane moves.
     {
         const parsed = bridge.parse(alloc, "{\"type\":\"quote\",\"text\":\"hello\"}").?;
         pane.applyMessage(alloc, parsed.message);
         parsed.deinit();
     }
     try testing.expectEqual(@as(usize, 0), pane.headings.len);
-    try testing.expect(!pane.feedback_open);
-    try testing.expectEqual(@as(usize, 0), pane.feedback_quotes.entries.items.len);
-    try testing.expectEqual(@as(usize, 0), pane.feedbackQuoteCount(alloc));
-}
-
-test "T935: the page's quote blocks are the pane's truth, and a wholesale write drops them" {
-    // The pane half of the identity flip, with no browser: what a snapshot
-    // does to `feedbackQuoteSpans`, and what it takes to make the pane forget
-    // it. The whole point is that the answer stops being a function of the
-    // TEXT — so the buffer here deliberately contains the passage twice.
-    const alloc = testing.allocator;
-    var pane: ViewerPane = .{};
-    defer pane.deinit(alloc);
-
-    const first = try pane.feedback_quotes.add(alloc, .{ .text = "quoted", .heading_text = "Alpha" });
-    _ = try pane.feedback_quotes.add(alloc, .{ .text = "second", .heading_text = "Beta" });
-    pane.feedbackSetText(alloc, "quoted\n\nnotes\n\nquoted\n\nsecond");
-
-    // No snapshot yet: no quotes. The pre-T1704 answer here matched the
-    // passages against the text; that is gone, and with it any way for a
-    // passage that merely APPEARS in the buffer to become a quote.
-    {
-        const none = pane.feedbackQuoteSpans(alloc).?;
-        defer alloc.free(none);
-        try testing.expectEqual(@as(usize, 0), none.len);
-    }
-
-    // Now the page speaks: its `quoted` block is the SECOND occurrence, which
-    // is a document text matching could not describe (it always picked the
-    // first). This is the assertion that the DOM wins.
-    pane.feedbackSetQuoteSpans(alloc, &.{
-        .{ .start = 15, .end = 21, .index = 0 },
-        .{ .start = 23, .end = 29, .index = 1 },
-    });
-    {
-        const live = pane.feedbackQuoteSpans(alloc).?;
-        defer alloc.free(live);
-        try testing.expectEqual(@as(usize, 2), live.len);
-        try testing.expectEqual(@as(usize, 15), live[0].start);
-        try testing.expectEqualStrings("quoted", pane.feedbackText()[live[0].start..live[0].end]);
-        try testing.expectEqual(first, pane.feedback_quotes.entries.items[live[0].index].id);
-    }
-
-    // A block the user deleted is simply not in the next snapshot, and the
-    // report loses its metadata with it. No text changed here at all — the
-    // passage is still typed in the buffer twice — which is exactly the case
-    // the old derivation got wrong.
-    pane.feedbackSetQuoteSpans(alloc, &.{.{ .start = 23, .end = 29, .index = 1 }});
-    try testing.expectEqual(@as(usize, 1), pane.feedbackQuoteCount(alloc));
-
-    // What the report writer must never be handed: a span past the end of the
-    // buffer, an empty or inverted run, one that overlaps its neighbour, and
-    // one naming a registry entry that does not exist. Each is dropped; the
-    // sane one stands.
-    pane.feedbackSetQuoteSpans(alloc, &.{
-        .{ .start = 0, .end = 6, .index = 9 },
-        .{ .start = 0, .end = 0, .index = 0 },
-        .{ .start = 15, .end = 21, .index = 0 },
-        .{ .start = 16, .end = 22, .index = 1 },
-        .{ .start = 25, .end = 900, .index = 1 },
-    });
-    {
-        const live = pane.feedbackQuoteSpans(alloc).?;
-        defer alloc.free(live);
-        try testing.expectEqual(@as(usize, 1), live.len);
-        try testing.expectEqual(@as(usize, 15), live[0].start);
-    }
-
-    // A wholesale write invalidates them outright: the offsets describe a
-    // buffer that no longer exists, and quoting the wrong run of a report is
-    // worse than quoting none. Nothing re-derives them from the text any more
-    // (T1704) - a native splice restores them itself, shifted.
-    pane.feedbackSetText(alloc, "quoted\n\nrewritten\n\nsecond");
-    try testing.expect(pane.feedback_quote_spans == null);
-    try testing.expectEqual(@as(usize, 0), pane.feedbackQuoteCount(alloc));
 }
 
 test "a page message that arrives after the pane is gone is dropped" {
@@ -12182,7 +11040,6 @@ test "T1185: the bar's band is reserved in every viewer mode" {
     // exist, not a window to exist behind it.
     var nav: ViewerNavBar = undefined;
     nav.show_contents = false;
-    nav.worktree_len = 0;
     nav.diff_mode = false;
     nav.reveal_file_len = 0;
     pane.nav = &nav;

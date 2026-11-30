@@ -524,57 +524,6 @@ test "copyChord: ctrl+C and ctrl+Insert, exact modifiers" {
     try testing.expect(pageOwns(0x43, ctrl));
 }
 
-// ---------------------------------------------------------------- composer
-
-/// A chord that belongs to the viewer's FEEDBACK COMPOSER (T634) — live only
-/// while keyboard focus is inside the composer itself, which on win32 means
-/// the chord is classified from the composer window's own WndProc rather than
-/// from the accelerator hop above. Mac's `ViewerFeedbackTextView` keys, with
-/// Cmd-Enter respelled as the Windows Ctrl-Enter.
-pub const ComposerChord = enum {
-    /// ctrl+enter — send the report. Mac's ⌘↩.
-    send,
-    /// escape — close the composer, leaving its contents on the pane.
-    close,
-    /// ctrl+shift+s — take a screenshot into the report (T647). Mac's ⇧⌘S,
-    /// respelled with ctrl. SHIFT is part of it on purpose: a bare ctrl+s in a
-    /// text field means "save" to everyone, and there is nothing here to save.
-    snapshot,
-    /// tab — move keyboard focus to the next thing inside the composer:
-    /// text → "+" → send → text (T640). A composer whose two actions can only
-    /// be reached with a mouse is an accessibility defect, and Tab is the one
-    /// key every Windows user already tries.
-    focus_next,
-    /// shift+tab — the same walk, backwards.
-    focus_prev,
-};
-
-/// Classify a chord as one of the composer's, or null if it is not one —
-/// including the case that matters most, PLAIN Enter, which inserts a newline
-/// and must never be mistaken for a send (a composer that submits on Enter
-/// cannot write a two-paragraph report).
-///
-/// Pure classification, so the table is unit-testable without a live pane.
-/// Exact modifiers, the same rule `paneChord` follows: ctrl+shift+enter and
-/// alt+escape are nobody's here.
-pub fn composerChord(vk: u16, mods: input.Mods) ?ComposerChord {
-    if (mods.super) return null;
-    const bare = !mods.ctrl and !mods.shift and !mods.alt;
-    const ctrl_only = mods.ctrl and !mods.shift and !mods.alt;
-    const ctrl_shift = mods.ctrl and mods.shift and !mods.alt;
-    const shift_only = mods.shift and !mods.ctrl and !mods.alt;
-    return switch (vk) {
-        0x0D => if (ctrl_only) .send else null, // VK_RETURN
-        0x1B => if (bare) .close else null, // VK_ESCAPE
-        0x53 => if (ctrl_shift) .snapshot else null, // 'S'
-        // VK_TAB. Claimed here rather than left to the text surface because
-        // the web composer's Chromium would move focus inside the page
-        // instead of onto the two action buttons.
-        0x09 => if (bare) .focus_next else if (shift_only) .focus_prev else null,
-        else => null,
-    };
-}
-
 // -------------------------------------------------------------------- zoom
 
 /// A ctrl+plus/minus/0 keyboard-zoom request (T161). Pinch and ctrl+wheel
@@ -731,55 +680,6 @@ test "T1184: the find chords, in both spellings Windows knows" {
     try testing.expect(paneChord(0x47, .{ .alt = true }) == null);
     try testing.expect(paneChord(0x72, ctrl) == null);
     try testing.expect(paneChord(0x46, .{ .ctrl = true, .super = true }) == null);
-}
-
-test "composerChord: ctrl+enter sends, plain enter does not" {
-    const ctrl: input.Mods = .{ .ctrl = true };
-    try testing.expectEqual(ComposerChord.send, composerChord(0x0D, ctrl).?);
-    try testing.expectEqual(ComposerChord.close, composerChord(0x1B, .{}).?);
-
-    // The one that matters: a bare Enter is a NEWLINE, not a send. A
-    // composer that submits on Enter cannot write a two-paragraph report.
-    try testing.expect(composerChord(0x0D, .{}) == null);
-    try testing.expect(composerChord(0x0D, .{ .shift = true }) == null);
-
-    // Exactness, the same rule the pane chords follow.
-    try testing.expect(composerChord(0x0D, .{ .ctrl = true, .shift = true }) == null);
-    try testing.expect(composerChord(0x0D, .{ .ctrl = true, .alt = true }) == null);
-    try testing.expect(composerChord(0x0D, .{ .ctrl = true, .super = true }) == null);
-    try testing.expect(composerChord(0x1B, ctrl) == null);
-    try testing.expect(composerChord(0x1B, .{ .alt = true }) == null);
-
-    // ctrl+shift+s captures a screenshot (Mac's shift+cmd+S). Shift is
-    // REQUIRED: a bare ctrl+s in a text field reads as "save", and typing an
-    // 's' must obviously never take a picture.
-    try testing.expectEqual(
-        ComposerChord.snapshot,
-        composerChord(0x53, .{ .ctrl = true, .shift = true }).?,
-    );
-    try testing.expect(composerChord(0x53, ctrl) == null);
-    try testing.expect(composerChord(0x53, .{ .shift = true }) == null);
-    try testing.expect(composerChord(0x53, .{}) == null);
-    try testing.expect(composerChord(0x53, .{ .ctrl = true, .shift = true, .alt = true }) == null);
-    try testing.expect(composerChord(0x53, .{ .ctrl = true, .shift = true, .super = true }) == null);
-
-    // Tab walks the composer's focus ring, shift+Tab walks it back (T640).
-    // Bare and shift-only, exactly: ctrl+tab is the tab strip's and alt+tab is
-    // the shell's, and neither may be eaten by a text box.
-    try testing.expectEqual(ComposerChord.focus_next, composerChord(0x09, .{}).?);
-    try testing.expectEqual(
-        ComposerChord.focus_prev,
-        composerChord(0x09, .{ .shift = true }).?,
-    );
-    try testing.expect(composerChord(0x09, ctrl) == null);
-    try testing.expect(composerChord(0x09, .{ .ctrl = true, .shift = true }) == null);
-    try testing.expect(composerChord(0x09, .{ .alt = true }) == null);
-    try testing.expect(composerChord(0x09, .{ .super = true }) == null);
-
-    // And nothing else is a composer chord — typing must reach the buffer.
-    try testing.expect(composerChord(0x41, .{}) == null); // 'A'
-    try testing.expect(composerChord(0x08, .{}) == null); // backspace
-    try testing.expect(composerChord(0x52, ctrl) == null); // ctrl+r stays the pane's
 }
 
 test "zoomAction: the default font-size chords, main row and numpad" {

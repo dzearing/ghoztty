@@ -1,14 +1,17 @@
 {
     "guard":  "tab-overview-action",
     "script":  "test/win32/tab-overview-action.ps1",
-    "generated":  "2026-11-15T22:40:42-08:00",
-    "commit":  "cbc185f67",
+    "generated":  "2026-11-29T22:39:22-08:00",
+    "commit":  "933d53453a",
     "uncommitted":  [
-
+                        "src/apprt/win32/viewer_accel.zig"
                     ],
     "files":  {
                   "src/apprt/win32/hero_math.zig":  "8ad9c3c4d9a953d7ee37c2fdc930eaef3de769209325b18391c15f5b439ed932",
-                  "src/apprt/win32/viewer_accel.zig":  "07d6f44e59f931c2c1caa5db167ffb7c099bb0684ae386a15260f6b46c5c1d2e",
+                  "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "test/win32/tab-overview-action.ps1":  "e20977448b9d6f5a30acf7e71cfa6cae58389f9e719eab6884dcab83f5de8938"
-              }
+              },
+    "code":  {
+                 "test/win32/tab-overview-action.ps1":  "code1:8b67f06eec0cc1269646162b0085c101deb527d1f5467b7c1cdeae4860618172"
+             }
 }

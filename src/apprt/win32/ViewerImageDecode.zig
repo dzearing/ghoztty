@@ -8,7 +8,7 @@
 //! longer; inline, that was a frozen window for the whole of it. So the request
 //! is parked on a WebView2 deferral, the decode runs on a pooled worker
 //! (`worker_pool`), and the answer is built from the completion post — the
-//! shape `ViewerWorktreeProbe` already uses for `git`.
+//! shape `ViewerDiffProbe` already uses for `git`.
 //!
 //! **Why one buffer.** The worker decodes straight into the HGLOBAL that becomes
 //! the response stream, after the two `.bmp` headers

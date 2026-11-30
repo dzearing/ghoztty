@@ -52,10 +52,9 @@ const std = @import("std");
 /// again — enough friction that the check stops being run, and a check nobody
 /// re-runs has stopped being a check.
 ///
-/// It is set ONCE, from `GHOZTTY_TEST_BREAK_UTF16=1`, by
-/// `ViewerFeedbackBar.readTestSeams` — and only in a debug build, so a stray
-/// environment variable can never corrupt what a user typed. Nothing in the
-/// product ever writes it, and it breaks exactly ONE thing: the byte ⇄ unit
+/// The win32 composer that set it from `GHOZTTY_TEST_BREAK_UTF16=1` (debug
+/// builds only) was deleted in T3962, so today only the tests below write it.
+/// Nothing in the product ever does, and it breaks exactly ONE thing: the byte ⇄ unit
 /// conversion, at every call site at once, because a half-converted composer
 /// is a smoke test rather than a targeted one.
 pub var break_identity: bool = false;

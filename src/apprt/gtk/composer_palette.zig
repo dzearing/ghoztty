@@ -1,5 +1,6 @@
-//! The GTK feedback composer's colours (T3552, Linux L9j-5; win32
-//! `ViewerFeedbackBar.applyTheme`, Mac `ViewerFeedbackToolbar`).
+//! The GTK feedback composer's colours (T3552, Linux L9j-5; Mac
+//! `ViewerFeedbackToolbar`, and the win32 composer's `applyTheme` before T3962
+//! deleted it).
 //!
 //! The composer's page (`src/viewer/composer.js`) paints the pill's interior
 //! from CSS custom properties the host pushes down. T3544 pushed fixed

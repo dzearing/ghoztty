@@ -52,8 +52,6 @@ fn codepoint(which: icon_button.Glyph) u16 {
         .refresh => 0xE72C, // Refresh
         .home => 0xE80F, // Home
         .contents => 0xE700, // GlobalNavButton — Windows' own nav-pane toggle
-        .feedback => 0xED15, // Feedback — Windows' own "tell us about this"
-        .send => 0xE74A, // Up — the composer's submit arrow
         .search => 0xE721, // Search - Windows' own magnifier
         .new_window => 0xE8A7, // OpenInNewWindow
         // The diff layout toggle (T817), showing the layout the pane is IN.
@@ -81,10 +79,7 @@ fn fontDip(which: icon_button.Glyph) f32 {
         // The nav cluster renders at the strip size: back/forward/refresh/home
         // sit beside an address field the way the strip glyphs sit beside
         // tabs, and 10 is the caption's size, not a toolbar's.
-        .back, .forward, .refresh, .home, .contents, .feedback => 12.0,
-        // The composer's in-pill actions render at the same 12 as the
-        // toolbar marks: they sit in the same 28 DIP square.
-        .send => 12.0,
+        .back, .forward, .refresh, .home, .contents => 12.0,
         // The find card's leading mark sits in a 16 DIP box beside a text
         // field rather than in a 28 DIP button, so it renders a step down from
         // the toolbar cluster - the same optical relationship the caption

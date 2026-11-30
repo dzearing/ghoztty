@@ -6,8 +6,8 @@
 //! threads every terminal pane spawns onto `reusable_thread` pools. A viewer
 //! pane still created and exited three of its own per window: the file
 //! watcher's `ReadDirectoryChangesW` loop (`viewer_watcher.zig`), the worktree
-//! probe (`ViewerWorktreeProbe.zig`), and the `git` deadline watchdog that
-//! probe starts (`git_run.zig`). A thread census of the window-close meter
+//! probe (deleted with the feedback composer in T3962), and the `git` deadline
+//! watchdog that probe starts (`git_run.zig`). A thread census of the window-close meter
 //! named exactly those three, at the measured ~0.3 MB a closed window. The
 //! diff probe (`ViewerDiffProbe.zig`) is the same shape, so it runs here too.
 //!

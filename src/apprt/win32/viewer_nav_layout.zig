@@ -9,10 +9,6 @@
 //! screen, so the only question left is where its controls go.
 const std = @import("std");
 const icon_button = @import("icon_button.zig");
-// The feedback button's tooltip is already worded (and tested) beside the
-// provenance that decides whether the button exists at all, so `label` reads
-// it from there rather than keeping a second copy of the same sentence.
-const viewer_worktree = @import("viewer_worktree.zig");
 
 pub const Rect = icon_button.Rect;
 
@@ -36,11 +32,8 @@ pub const field_min_dip: f32 = 72.0;
 /// compact card's only opener lives in the chrome bar. Mac puts the same
 /// button first in its chrome bar.
 ///
-/// `feedback` TRAILS — it is the only button on the far side of the address
-/// field — and exists only when the pane's content resolves to a git worktree
-/// (T633). With nowhere to file a report the button would be a lie, so it is
-/// absent rather than disabled; Mac's chrome bar places and gates it the same
-/// way.
+/// Nothing trails the address field: the feedback button that used to sit
+/// there went with the composer it opened (T3962, Mac 51905d81f).
 /// `overflow` is the "…" control (T1159): it closes the leading cluster and
 /// exists only when this width could not pay for every command, carrying the
 /// ones it dropped in a popup menu. It is a CONSEQUENCE of the layout rather
@@ -50,7 +43,7 @@ pub const field_min_dip: f32 = 72.0;
 /// (T1802, Mac d31fbeec6): both answer "where does this pane's content live",
 /// so the pair stays one group the address field's slack never separates. A
 /// website or a diff has no single file to reveal, and a button that could do
-/// nothing would be a lie — the rule the feedback button follows.
+/// nothing would be a lie, so it is absent rather than disabled.
 /// `prev_change` / `next_change` / `diff_style` exist only in a DIFF pane
 /// (T817), and sit after Home exactly where Mac's chrome bar puts them
 /// (`ViewerSplitLeaf.chrome`). They are three more buttons in the same strip
@@ -68,7 +61,6 @@ pub const Button = enum {
     next_change,
     diff_style,
     overflow,
-    feedback,
 };
 pub const button_count = std.enums.values(Button).len;
 
@@ -110,12 +102,11 @@ const shed_order = [_]Button{
     .contents,
 };
 
-/// Which of the two conditional buttons this bar is showing. A struct rather
-/// than positional bools so a third condition cannot silently swap with a
-/// second at a call site.
+/// Which of the conditional buttons this bar is showing. A struct rather than
+/// positional bools so one condition cannot silently swap with another at a
+/// call site.
 pub const Shown = struct {
     contents: bool = false,
-    feedback: bool = false,
     /// Whether this pane is showing a diff, which is the whole condition on
     /// the three diff controls — Mac gates them on `isDiffMode` and nothing
     /// else, because a diff pane always has changes to step and a layout to
@@ -133,7 +124,6 @@ pub const Shown = struct {
 pub fn asks(shown: Shown, b: Button) bool {
     return switch (b) {
         .contents => shown.contents,
-        .feedback => shown.feedback,
         .reveal => shown.reveal,
         .prev_change, .next_change, .diff_style => shown.diff,
         // The "…" is a consequence of the layout, never something asked for.
@@ -178,10 +168,6 @@ pub const Layout = struct {
                 n += 1;
             }
         }
-        if (self.overflowed[@intFromEnum(Button.feedback)]) {
-            buf[n] = .feedback;
-            n += 1;
-        }
         return buf[0..n];
     }
 
@@ -205,8 +191,7 @@ pub const Layout = struct {
         }
 
         // Pick the widest arrangement this pane can actually pay for: the most
-        // leading buttons — then the trailing feedback button — that still
-        // leaves a LEGIBLE address field. Shedding walks `shed_order` and only
+        // leading buttons that still leave a LEGIBLE address field. Shedding walks `shed_order` and only
         // ever forwards, so widening can never take a control away.
         //
         // Since T1159 what is shed does not vanish: the moment anything is,
@@ -220,40 +205,32 @@ pub const Layout = struct {
             /// order and the shed order are two different lists since T817, so
             /// "the first k of the strip" no longer describes a bar.
             shed: usize,
-            feedback: bool,
             overflow: bool,
             field: bool,
         };
-        var fit: Fit = .{ .shed = wanted, .feedback = false, .overflow = false, .field = false };
+        var fit: Fit = .{ .shed = wanted, .overflow = false, .field = false };
         var shed: usize = 0;
-        var want_fb = shown.feedback;
         while (true) {
-            const ovf = (shed > 0) or (shown.feedback and !want_fb);
+            const ovf = shed > 0;
             const slots: i32 = @intCast(wanted - shed + @intFromBool(ovf));
             const cluster: i32 = slots * slot;
-            const fb_left = width - pad - m.target;
             const f_left = if (slots > 0) cluster + field_gap else pad;
-            const f_right = if (want_fb) fb_left - field_gap else width - pad;
+            const f_right = width - pad;
             const room = (slots == 0 or cluster <= width - pad) and
-                (!want_fb or (fb_left >= cluster + pad and fb_left >= pad)) and
                 (f_right - f_left >= field_min);
             if (room) {
-                fit = .{ .shed = shed, .feedback = want_fb, .overflow = ovf, .field = true };
+                fit = .{ .shed = shed, .overflow = ovf, .field = true };
                 break;
             }
             if (shed < wanted) {
                 shed += 1;
                 continue;
             }
-            if (want_fb) {
-                want_fb = false;
-                continue;
-            }
             // Nothing fits with a field: the minimum band. All that is left is
             // the "…" — one whole control the user can still reach every
             // command through — and even that goes if the band cannot hold it.
-            const ovf_only = (wanted > 0 or shown.feedback) and pad + m.target <= width - pad;
-            fit = .{ .shed = wanted, .feedback = false, .overflow = ovf_only, .field = false };
+            const ovf_only = wanted > 0 and pad + m.target <= width - pad;
+            fit = .{ .shed = wanted, .overflow = ovf_only, .field = false };
             break;
         }
 
@@ -309,30 +286,11 @@ pub const Layout = struct {
         }
 
         const painted_any = x > pad;
-        // The leading cluster's right edge — where the field may start, and the
-        // floor the trailing button may not cross.
+        // The leading cluster's right edge — where the field may start.
         const cluster_right = if (painted_any) x - pad else 0;
 
-        // Feedback trails: measured in from the band's own right edge, never
-        // past the leading cluster. When the width cannot hold it there it is
-        // not parked off the edge (where it painted nothing and answered no
-        // click) and no longer merely dropped — it joins the overflow menu.
-        if (shown.feedback) {
-            if (fit.feedback) {
-                const left = width - pad - m.target;
-                buttons[@intFromEnum(Button.feedback)] = .{
-                    .left = left,
-                    .top = top,
-                    .right = left + m.target,
-                    .bottom = top + m.target,
-                };
-            } else if (fit.overflow) {
-                overflowed[@intFromEnum(Button.feedback)] = true;
-            }
-        }
-
-        // The field takes what is left between the cluster and the trailing
-        // button — or nothing at all, in the minimum band. Both edges are
+        // The field takes what is left after the cluster — or nothing at all,
+        // in the minimum band. Both edges are
         // clamped into the band: a bar too narrow to hold even the leading gap
         // would otherwise put an empty field rect PAST the bar's right edge,
         // which is still a rect outside the pane.
@@ -340,10 +298,7 @@ pub const Layout = struct {
             if (painted_any) cluster_right + field_gap else pad,
             @max(width, 0),
         );
-        const field_limit = if (fit.feedback)
-            buttons[@intFromEnum(Button.feedback)].left - field_gap
-        else
-            width - pad;
+        const field_limit = width - pad;
         // While anything is folded into the "…", the field holds exactly its
         // designed minimum (T1802). Folding two commands into one control
         // frees a slot, and handing that slot to the field made it GROW as the
@@ -404,9 +359,6 @@ pub const Labels = struct {
     /// Where Home would go. Empty => the pane has no recorded home, and the
     /// label drops the destination clause rather than naming nowhere.
     home: []const u8 = "",
-    /// The working tree a report would file into. Empty => the feedback button
-    /// is ABSENT rather than disabled, so it has no tooltip at all.
-    worktree: []const u8 = "",
     /// Whether the diff pane is rendering side by side (T817). The layout
     /// toggle names the state it is IN and the one it would go to, which is
     /// Mac's wording exactly — a toggle that named only the destination reads
@@ -427,7 +379,7 @@ pub const Labels = struct {
 /// the moment a label is worth most.
 ///
 /// An empty answer means "this button has no tooltip" -- today only the
-/// feedback button with no working tree, which is absent rather than silent.
+/// Reveal button with no local file, which is absent rather than silent.
 pub fn label(buf: []u8, which: Button, state: Labels) []const u8 {
     return switch (which) {
         .contents => if (state.diff)
@@ -462,10 +414,6 @@ pub fn label(buf: []u8, which: Button, state: Labels) []const u8 {
         // Mac has no overflow control; this is the strip's own, and its menu
         // already words itself the same way (`ViewerNavBar.overflowTitle`).
         .overflow => "More",
-        .feedback => if (state.worktree.len == 0)
-            ""
-        else
-            viewer_worktree.tooltipText(buf, state.worktree),
     };
 }
 
@@ -484,8 +432,6 @@ test "bar geometry holds the design system at every scale" {
         for ([_]Shown{
             .{},
             .{ .contents = true },
-            .{ .feedback = true },
-            .{ .contents = true, .feedback = true },
         }) |shown| {
             const m = icon_button.Metrics.init(scale);
             const l = Layout.init(scale, px(600.0, scale), shown);
@@ -512,65 +458,11 @@ test "bar geometry holds the design system at every scale" {
                 prev = b;
             }
 
-            // The field clears the leading cluster by 8 DIP and the band edge
-            // (or the trailing button) by 8, and shares the buttons' band.
+            // The field clears the leading cluster by 8 DIP, and shares the
+            // buttons' band.
             try testing.expect(l.address.left - l.button(.home).right >= px(8.0, scale));
             try testing.expectEqual(l.button(.home).top, l.address.top);
             try testing.expect(l.address.right < px(600.0, scale));
-            if (shown.feedback) {
-                const fb = l.button(.feedback);
-                try testing.expect(fb.left - l.address.right >= px(8.0, scale));
-                // And the trailing button keeps the band's own 4 DIP edge.
-                try testing.expect(px(600.0, scale) - fb.right >= gap - 1);
-            }
-        }
-    }
-}
-
-test "the feedback button trails the field, and is absent when not asked for" {
-    for (scales) |scale| {
-        const m = icon_button.Metrics.init(scale);
-        const width = px(600.0, scale);
-        const without = Layout.init(scale, width, .{});
-        const with = Layout.init(scale, width, .{ .feedback = true });
-
-        // Absent: an empty rect that answers no hit, even dead on the spot the
-        // present one occupies.
-        try testing.expectEqual(@as(i32, 0), without.button(.feedback).width());
-        const at = with.button(.feedback);
-        try testing.expect(
-            without.hitButton(scale, at.left + 1, at.top + 1) != Button.feedback,
-        );
-
-        // Present: standard square, hard against the band's trailing 4 DIP
-        // edge, and the field gives up exactly that much width.
-        try testing.expectEqual(m.target, at.width());
-        try testing.expectEqual(m.target, at.height());
-        try testing.expectEqual(width - px(4.0, scale), at.right);
-        try testing.expect(with.address.right < without.address.right);
-        try testing.expectEqual(
-            Button.feedback,
-            with.hitButton(scale, @divTrunc(at.left + at.right, 2), @divTrunc(at.top + at.bottom, 2)).?,
-        );
-    }
-}
-
-test "a narrow pane squeezes the field, never overlaps two painted buttons" {
-    for (scales) |scale| {
-        const m = icon_button.Metrics.init(scale);
-        const gap = px(4.0, scale);
-        // Narrow enough that the trailing button would land inside the leading
-        // cluster if it were measured from the right edge alone.
-        for ([_]i32{ 10, m.target * 2, m.target * 5 }) |width| {
-            const l = Layout.init(scale, width, .{ .contents = true, .feedback = true });
-            try testing.expect(l.address.right >= l.address.left);
-            const fb = l.button(.feedback);
-            const home = l.button(.home);
-            // Either the trailing button was dropped for want of room, or it
-            // clears the last PAINTED leading button by a full gap.
-            if (fb.width() > 0 and home.width() > 0) {
-                try testing.expect(fb.left - home.right >= gap);
-            }
         }
     }
 }
@@ -583,7 +475,7 @@ test "T1130: every painted control stays inside the bar, at every width" {
         // hold only at the widths somebody thought to name.
         var width: i32 = 0;
         while (width <= m.target * 8) : (width += 1) {
-            const l = Layout.init(scale, width, .{ .contents = true, .feedback = true });
+            const l = Layout.init(scale, width, .{ .contents = true });
             for (l.buttons) |b| {
                 if (b.width() <= 0) continue; // dropped: costs no pixels
                 try testing.expect(b.left >= 0);
@@ -604,17 +496,17 @@ test "T1130: buttons drop from the trailing end, and come back as the pane widen
     const pad = px(4.0, scale);
 
     // Wide enough for the whole strip: every leading button is painted.
-    const wide = Layout.init(scale, px(600.0, scale), .{ .contents = true, .feedback = true });
-    for ([_]Button{ .contents, .back, .forward, .reload, .home, .feedback }) |which| {
+    const wide = Layout.init(scale, px(600.0, scale), .{ .contents = true });
+    for ([_]Button{ .contents, .back, .forward, .reload, .home }) |which| {
         try testing.expect(wide.button(which).width() > 0);
     }
 
     // Room for two slots and nothing else: too narrow for a legible field, so
     // this is the MINIMUM band — one whole control, the "…", and every command
     // inside it.
-    const two = Layout.init(scale, pad + 2 * (m.target + pad), .{ .contents = true, .feedback = true });
+    const two = Layout.init(scale, pad + 2 * (m.target + pad), .{ .contents = true });
     try testing.expect(two.hasOverflow());
-    for ([_]Button{ .contents, .back, .forward, .reload, .home, .feedback }) |which| {
+    for ([_]Button{ .contents, .back, .forward, .reload, .home }) |which| {
         try testing.expectEqual(@as(i32, 0), two.button(which).width());
         try testing.expect(two.overflowed[@intFromEnum(which)]);
     }
@@ -634,7 +526,7 @@ test "T1130: buttons drop from the trailing end, and come back as the pane widen
     var painted_prev: usize = 0;
     var width: i32 = 0;
     while (width <= m.target * 8) : (width += 1) {
-        const l = Layout.init(scale, width, .{ .contents = true, .feedback = true });
+        const l = Layout.init(scale, width, .{ .contents = true });
         var painted: usize = 0;
         for (l.buttons) |b| {
             if (b.width() > 0) painted += 1;
@@ -655,8 +547,6 @@ test "T1159: nothing the bar drops becomes unreachable" {
         for ([_]Shown{
             .{},
             .{ .contents = true },
-            .{ .feedback = true },
-            .{ .contents = true, .feedback = true },
         }) |shown| {
             var width: i32 = 0;
             while (width <= m.target * 12) : (width += 1) {
@@ -692,23 +582,22 @@ test "T1159: the overflow menu lists the dropped commands in strip order" {
 
     // A width with room for the "…" plus a legible field and nothing else:
     // every command is in the menu, in the order the strip would have shown
-    // them, with the trailing feedback button last.
+    // them.
     const min_field = px(field_min_dip, scale);
     const narrow = Layout.init(scale, pad + slot + px(8.0, scale) + min_field + pad, .{
         .contents = true,
-        .feedback = true,
     });
     try testing.expect(narrow.hasOverflow());
     try testing.expect(narrow.address.width() >= min_field);
     var buf: [button_count]Button = undefined;
     try testing.expectEqualSlices(
         Button,
-        &[_]Button{ .contents, .back, .forward, .reload, .home, .feedback },
+        &[_]Button{ .contents, .back, .forward, .reload, .home },
         narrow.overflowItems(&buf),
     );
 
     // Wide: nothing is dropped, so there is no "…" and the menu is empty.
-    const wide = Layout.init(scale, px(600.0, scale), .{ .contents = true, .feedback = true });
+    const wide = Layout.init(scale, px(600.0, scale), .{ .contents = true });
     try testing.expect(!wide.hasOverflow());
     try testing.expectEqual(@as(usize, 0), wide.overflowItems(&buf).len);
 
@@ -717,7 +606,7 @@ test "T1159: the overflow menu lists the dropped commands in strip order" {
     // order rather than as a suffix of the strip (T817): the two lists were
     // the same one until the diff controls arrived, and only one of them is
     // the rule.
-    const shown: Shown = .{ .contents = true, .feedback = true };
+    const shown: Shown = .{ .contents = true };
     var asked_leading: usize = 0;
     for (leading_order) |b| {
         if (asks(shown, b)) asked_leading += 1;
@@ -727,13 +616,9 @@ test "T1159: the overflow menu lists the dropped commands in strip order" {
     while (width <= px(600.0, scale)) : (width += 1) {
         const l = Layout.init(scale, width, shown);
         const items = l.overflowItems(&buf);
-        if (items.len == 0 or items.len == asked_leading + 1) continue;
+        if (items.len == 0 or items.len == asked_leading) continue;
         seen_partial = true;
-        // The trailing feedback button only ever joins them once the whole
-        // leading cluster has already gone.
-        const fb_in = items[items.len - 1] == .feedback;
-        const lead = if (fb_in) items[0 .. items.len - 1] else items;
-        if (fb_in) try testing.expectEqual(asked_leading, lead.len);
+        const lead = items;
 
         // What is folded is exactly the first `lead.len` commands of the shed
         // order...
@@ -767,13 +652,13 @@ test "T1159: the three bands, and no control ever lands outside the pane" {
     const m = icon_button.Metrics.init(scale);
 
     // Minimum band: the "…" alone, no field.
-    const tiny = Layout.init(scale, m.target * 2, .{ .contents = true, .feedback = true });
+    const tiny = Layout.init(scale, m.target * 2, .{ .contents = true });
     try testing.expect(tiny.hasOverflow());
     try testing.expectEqual(@as(i32, 0), tiny.address.width());
 
     // Below even that, nothing is painted at all — and nothing claims to be in
     // a menu that is not there.
-    const nothing = Layout.init(scale, 12, .{ .contents = true, .feedback = true });
+    const nothing = Layout.init(scale, 12, .{ .contents = true });
     try testing.expect(!nothing.hasOverflow());
     for (nothing.buttons) |b| try testing.expectEqual(@as(i32, 0), b.width());
     for (nothing.overflowed) |o| try testing.expect(!o);
@@ -784,7 +669,7 @@ test "T1159: the three bands, and no control ever lands outside the pane" {
         const mm = icon_button.Metrics.init(s);
         var width: i32 = 0;
         while (width <= mm.target * 12) : (width += 1) {
-            const l = Layout.init(s, width, .{ .contents = true, .feedback = true });
+            const l = Layout.init(s, width, .{ .contents = true });
             for (l.buttons) |b| {
                 if (b.width() <= 0) continue;
                 try testing.expect(b.left >= 0);
@@ -896,18 +781,6 @@ test "Home names its destination, and stays a label without one (T639)" {
     try testing.expectEqualStrings("Home", label(&small, .home, .{ .home = "D:\\git\\ghoztty" }));
 }
 
-test "the feedback button's tooltip names its worktree, or does not exist (T639)" {
-    var buf: [512]u8 = undefined;
-
-    try testing.expectEqualStrings(
-        "Send feedback to D:\\git\\ghoztty",
-        label(&buf, .feedback, .{ .worktree = "D:\\git\\ghoztty" }),
-    );
-    // Outside a working tree the button is ABSENT, so it is asked for no
-    // label at all; an empty answer is how the bar hears that.
-    try testing.expectEqualStrings("", label(&buf, .feedback, .{}));
-}
-
 test "T817: the diff controls follow Home, and exist only in a diff pane" {
     for (scales) |scale| {
         const m = icon_button.Metrics.init(scale);
@@ -990,8 +863,6 @@ test "T817: nothing a diff bar drops becomes unreachable" {
         for ([_]Shown{
             .{ .diff = true },
             .{ .diff = true, .contents = true },
-            .{ .diff = true, .feedback = true },
-            .{ .diff = true, .contents = true, .feedback = true },
         }) |shown| {
             var width: i32 = 0;
             while (width <= m.target * 16) : (width += 1) {
@@ -1028,7 +899,7 @@ test "T817: widening a diff bar never takes a control away" {
     var painted_prev: usize = 0;
     var width: i32 = 0;
     while (width <= m.target * 16) : (width += 1) {
-        const l = Layout.init(scale, width, .{ .diff = true, .contents = true, .feedback = true });
+        const l = Layout.init(scale, width, .{ .diff = true, .contents = true });
         var painted: usize = 0;
         for (l.buttons) |b| {
             if (b.width() > 0) painted += 1;
@@ -1056,7 +927,6 @@ test "no button is left unlabelled (T639)" {
     var buf: [512]u8 = undefined;
     const state: Labels = .{
         .home = "D:\\git\\ghoztty",
-        .worktree = "D:\\git\\ghoztty",
         .file = "D:\\git\\ghoztty\\README.md",
     };
     // The defect this task exists for was one labelled button out of six, and
@@ -1097,7 +967,7 @@ test "T1802: Reveal sits beside Home, and exists only for a local file" {
 test "T1802: a narrowing pane gives up Reveal before Home, and never loses it" {
     for (scales) |scale| {
         const m = icon_button.Metrics.init(scale);
-        const shown: Shown = .{ .reveal = true, .contents = true, .feedback = true };
+        const shown: Shown = .{ .reveal = true, .contents = true };
         var seen_fold = false;
         var width: i32 = 0;
         while (width <= m.target * 14) : (width += 1) {
@@ -1141,9 +1011,8 @@ test "T1802: narrowing the pane never widens the address field" {
         for ([_]Shown{
             .{},
             .{ .reveal = true },
-            .{ .reveal = true, .feedback = true },
-            .{ .reveal = true, .contents = true, .feedback = true },
-            .{ .diff = true, .contents = true, .feedback = true },
+            .{ .reveal = true, .contents = true },
+            .{ .diff = true, .contents = true },
         }) |shown| {
             var prev: ?i32 = null;
             var width: i32 = m.target * 16;

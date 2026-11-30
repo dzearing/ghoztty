@@ -1,14 +1,14 @@
 # What a UI Automation client (Narrator, NVDA, Inspect) sees in one of our
 # windows (T2122).
 #
-# The UIA twin of AccProbe.ps1: asks a window for its UIA element (a real
+# The UIA twin of the MSAA probe T3962 deleted (AccProbe.ps1): asks a window for its UIA element (a real
 # WM_GETOBJECT(UiaRootObjectId) answered by the app's provider, merged by
 # UIAutomationCore with the HWND host provider, and marshalled across
 # processes) and walks it through the RAW view, which is every element the
 # providers report - so a part the app forgot to describe is simply absent.
 #
 # Every call runs on a FRESH STA thread bound to the test desktop by name, the
-# same arrangement as AccProbe, so the window and the caller agree about which
+# same arrangement AccProbe used, so the window and the caller agree about which
 # desktop they are on.
 #
 #   . (Join-Path $PSScriptRoot 'lib\UiaProbe.ps1')

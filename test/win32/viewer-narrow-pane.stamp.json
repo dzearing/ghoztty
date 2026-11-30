@@ -1,22 +1,24 @@
 {
     "guard":  "viewer-narrow-pane",
     "script":  "test/win32/viewer-narrow-pane.ps1",
-    "generated":  "2026-11-29T21:20:21-08:00",
-    "commit":  "7a1501663e",
+    "generated":  "2026-11-29T22:34:01-08:00",
+    "commit":  "933d53453a",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerNavBar.zig"
+                        "src/apprt/win32/viewer_nav_layout.zig",
+                        "src/apprt/win32/ViewerNavBar.zig",
+                        "test/win32/viewer-narrow-pane.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_layout.zig":  "e35dd1daa83dcc3a692c106acea8d793c2602dd24ede85ab907b5b5423562470",
-                  "src/apprt/win32/viewer_nav_layout.zig":  "169666f4f29e3d7066727112f7ef7459fc401ce38f56ef2dfb6f34892900deea",
+                  "src/apprt/win32/viewer_nav_layout.zig":  "a2cbe44d312b7fcbad2a92621a356f572d896a824bf03a29d97939d4bce2e034",
                   "src/apprt/win32/viewer_toc_layout.zig":  "9f24eedd78eb88d2083bf724ce8a96a1b928dd65044ef8f07e239f274d78679c",
                   "src/apprt/win32/viewer_toc_paint.zig":  "2224e5af2ab63bfbc5dc7d8568f362a8cf1d84f44c79bf1bbb0539685f0fbccc",
                   "src/apprt/win32/viewer_toc_place.zig":  "9ca5c88e211b916984b59bd0e109becfecf1b5106509d4f684549f95d6b993bc",
-                  "src/apprt/win32/ViewerNavBar.zig":  "9a2f2f4a74afc69e0d47d4ba18876922e7c850b55685fed4209d404de656ba0a",
+                  "src/apprt/win32/ViewerNavBar.zig":  "031305b27a1d26653d167011d60b4f63ef9f9daf54179d077737b3f9eab38619",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "078f58e513a7cc782fb29c1fa91081b355a07118894eef39bb641552410a5700",
-                  "test/win32/viewer-narrow-pane.ps1":  "9e8eb0ea842828287b5ebb868adbcecf64080cc5a592dc670d7b21d02e5636f2"
+                  "test/win32/viewer-narrow-pane.ps1":  "37d0b43df5d9bc6a58c223abd6d10b36dbcc5d629545e52f10bf63d698217e8c"
               },
     "code":  {
-                 "test/win32/viewer-narrow-pane.ps1":  "code1:7dbf8a9332e007a54762606210b7810df30a202bc6f63c952caee2a2d7f06cff"
+                 "test/win32/viewer-narrow-pane.ps1":  "code1:659210e64ea993dc52132ddc8445addfd4110b7e5ee5a33cd415768d4f466147"
              }
 }

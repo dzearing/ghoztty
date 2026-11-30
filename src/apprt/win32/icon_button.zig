@@ -382,19 +382,6 @@ pub const Glyph = enum {
     /// the Store), and keeping the case separate means either host can move
     /// off the shared mark without dragging the other with it.
     contents,
-    /// "🗩" — file feedback about what this viewer pane is showing (T633,
-    /// Fluent Feedback; Mac uses `exclamationmark.bubble`). The FALLBACK is an
-    /// open speech bubble with a tail and no interior mark: an exclamation
-    /// inside a four-bar outline needs more quads than the shared buffer
-    /// carries, and a bare bubble already reads as "say something about this" —
-    /// a fallback's bar is "readable", not "identical" (see the header of
-    /// `icon_button_paint`).
-    feedback,
-    /// "↑" — send what is in the feedback composer (T634; Mac uses
-    /// `arrow.up`). An arrow, not the collapse chevron: a bare chevron in a
-    /// composer reads as "collapse this", which is the one thing the button
-    /// must not be mistaken for.
-    send,
     /// "🔍" — the find card's leading mark (T1184, Fluent Search; Mac uses
     /// `magnifyingglass`). Not a button on either platform: it labels the
     /// field beside it, which is how Windows' own search boxes are built.
@@ -761,64 +748,6 @@ pub fn glyphQuads(m: Metrics, target: Rect, glyph: Glyph, out: []Quad) []const Q
             out[4] = bar(.{ .left = b.left + wi, .top = b.bottom - t, .right = b.right - wi, .bottom = b.bottom });
             return out[0..5];
         },
-        .feedback => {
-            // A speech bubble: a four-bar outline with a tail hanging off its
-            // bottom-left corner. Outlined at `stroke_outline`, not
-            // `stroke_w`, by the same rule the maximize box follows — in a
-            // CLOSED mark the eye reads the enclosed area, and a 2 DIP stroke
-            // on an 11 DIP box reads as a filled slab (Metrics.stroke_outline).
-            //
-            // The BODY owns the full mark box and the tail hangs inside its
-            // bottom edge, so the union is exactly the centered mark box and
-            // the glyph stays centered by construction — the tail cannot drag
-            // it off-center the way an appended shape would.
-            const b = centered(target, m.mark_close, m.mark_close);
-            const so = m.stroke_outline;
-            const body_bottom = b.bottom - @max(@divTrunc(b.height(), 4), so + 1);
-            out[0] = bar(.{ .left = b.left, .top = b.top, .right = b.right, .bottom = b.top + so });
-            out[1] = bar(.{ .left = b.left, .top = body_bottom - so, .right = b.right, .bottom = body_bottom });
-            out[2] = bar(.{ .left = b.left, .top = b.top + so, .right = b.left + so, .bottom = body_bottom - so });
-            out[3] = mirrorX(out[2], b.left + b.right);
-            // The tail: a wedge dropping from the body's bottom edge to the
-            // mark box's bottom, its vertical edge continuing the left wall so
-            // the two read as one silhouette.
-            const tail_w = @max(@divTrunc(b.width(), 3), so + 1);
-            out[4] = .{ .pts = .{
-                .{ .x = b.left + so, .y = body_bottom - so },
-                .{ .x = b.left + so + tail_w, .y = body_bottom - so },
-                .{ .x = b.left + so, .y = b.bottom },
-                .{ .x = b.left + so, .y = b.bottom },
-            } };
-            return out[0..5];
-        },
-        .send => {
-            // An up arrow: a chevron head over a shaft. The head owns the
-            // mark box's top edge and BOTH flanks, the shaft its bottom, so
-            // the union is exactly the centered mark box — the arrow cannot
-            // drift off center the way an appended shaft would.
-            const b = centered(target, m.mark_close, m.mark_close);
-            const head_h = @max(@divTrunc(b.height(), 2), t);
-            const apex_x = b.left + @divTrunc(b.width() + 1, 2);
-            // Slope-corrected like every other sloped arm in this set (§4.3):
-            // a head offset vertically by `t` paints lighter than the shaft
-            // beside it.
-            const ht = slopedStroke(apex_x - b.left, head_h, t);
-            out[0] = .{ .pts = .{
-                .{ .x = b.left, .y = b.top + head_h },
-                .{ .x = apex_x, .y = b.top },
-                .{ .x = apex_x, .y = b.top + ht },
-                .{ .x = b.left, .y = b.top + head_h + ht },
-            } };
-            out[1] = mirrorX(out[0], b.left + b.right);
-            const shaft = centeredExact(b, t, t);
-            out[2] = bar(.{
-                .left = shaft.left,
-                .top = b.top,
-                .right = shaft.right,
-                .bottom = b.bottom,
-            });
-            return out[0..3];
-        },
         .search => {
             // A lens and a handle. The LENS owns the mark box's top edge and
             // both flanks minus the handle's reach, and the handle drops into
@@ -856,8 +785,8 @@ pub fn glyphQuads(m: Metrics, target: Rect, glyph: Glyph, out: []Quad) []const Q
             // A pane outline with ONE interior divider: down the middle for
             // the side-by-side layout, across it for the unified one.
             //
-            // Outlined at `stroke_outline` for the reason the maximize box and
-            // the feedback bubble are — in a closed mark the eye reads the
+            // Outlined at `stroke_outline` for the reason the maximize box
+            // is — in a closed mark the eye reads the
             // enclosed area, and a 2 DIP stroke on an 11 DIP box reads as a
             // filled slab. The divider carries the same weight as the frame it
             // sits in: a heavier one would read as a gap between two marks
@@ -1254,8 +1183,6 @@ const all_glyphs = [_]Glyph{
     .refresh,
     .home,
     .contents,
-    .feedback,
-    .send,
     .diff_split,
     .diff_unified,
     .folder,

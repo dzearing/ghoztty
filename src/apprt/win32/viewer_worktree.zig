@@ -9,9 +9,10 @@
 //! This module is PURE: the strategy, the cache and the parsing, with the two
 //! genuinely impure steps — "does this directory exist" and "what is listening
 //! on this port" — injected as function pointers so the whole thing asserts in
-//! the none-runtime lane without a repo, a port or a process. The spawning half
-//! (git off the UI thread, the completion post) is `ViewerWorktreeProbe.zig`,
-//! which is where win32 enters the picture.
+//! the none-runtime lane without a repo, a port or a process. The win32
+//! spawning half (the worktree probe) was deleted with the feedback composer
+//! in T3962; what stays is used by `ViewerDiffProbe.zig` (the git argv, root
+//! parse and git paths) and by the GTK viewer.
 //!
 //! Every path function here is the WINDOWS one by name (`dirnameWindows`,
 //! `isAbsoluteWindows`, `basenameWindows`) rather than the native alias: this
@@ -59,7 +60,7 @@ pub const PortProbe = *const fn (alloc: Allocator, port: u16, buf: []u8) ?[]cons
 ///
 /// `dir_exists` defaults to the real one because a filesystem is always there.
 /// `port_lookup` defaults to ABSENT because the real one is win32-only and
-/// lives outside this module — `ViewerWorktreeProbe.init` installs it, and a
+/// lives outside this module — a caller that wants leg 2 installs it, and a
 /// strategy built by hand (every test in this file) leaves leg 2 unresolved and
 /// falls to the origin, which is what a port with no listener does anyway.
 pub const Strategy = struct {

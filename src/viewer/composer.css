@@ -2,7 +2,7 @@
  * The feedback composer's text surface (T934).
  *
  * Every number here is a CUSTOM PROPERTY the host writes, never a constant:
- * `viewer_feedback_layout.zig` and `type_ramp.zig` own the design system, and
+ * the host's composer geometry and `type_ramp.zig` own the design system, and
  * a second hand-maintained copy in a stylesheet is exactly the divergence
  * D43's mitigation asked to avoid. What this file owns is the SHAPE - how the
  * text wraps, where the placeholder sits, what the scrollbar does - not the
@@ -74,7 +74,7 @@ body {
  * The same three signals the RichEdit carried in character and paragraph
  * formats, expressed as one box: a wash behind the block, an accent bar down
  * its left edge, and the text indented clear of both. Every number arrives
- * from `ViewerFeedbackBar` - the wash is the pill pulled 14% toward the
+ * from the host - the wash is the pill pulled 14% toward the
  * accent, the bar is 3 DIP at 5 DIP in, and the text sits at the design
  * system's 16 DIP step - so the web surface and the native fallback are drawn
  * from ONE derivation rather than two that drift.

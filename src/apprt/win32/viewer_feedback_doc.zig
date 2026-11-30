@@ -5,8 +5,8 @@
 //!
 //! Pure — text in, text out, no OS surface — so it is unit tested in the
 //! `-Dapp-runtime=none` lane like the rest of `apprt/win32`'s pure modules.
-//! `ViewerFeedbackBar` splices from what this decides, and `ViewerPane` owns
-//! the `Registry` and the live spans.
+//! The GTK composer (`apprt/gtk/viewer_quote.zig`) splices from what this
+//! decides; the win32 composer that also did was deleted in T3962.
 //!
 //! ## Identity is a NODE (T935)
 //!

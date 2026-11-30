@@ -701,11 +701,6 @@
             "unset": "shipped-elsewhere",
             "note": "unset = a Local panel's real root pid and pane attribution, which every other Activity Monitor harness and activity-show-all-disabled.ps1's own section E run under (T1748); debug builds only."
         },
-        "GHOZTTY_TEST_BREAK_UTF16": {
-            "class": "fault",
-            "unset": "shipped-elsewhere",
-            "note": "unset = the real byte <-> UTF-16 conversion, which every composer run including viewer-feedback-utf16.ps1's own default run uses; -BreakUtf16 is its teeth check (T1710)."
-        },
         "GHOZTTY_TEST_WITHHOLD_HOLDER_LOST": {
             "class": "fault",
             "unset": "shipped-elsewhere",

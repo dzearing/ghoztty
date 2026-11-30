@@ -11,7 +11,9 @@
 //!
 //! Everything here is pure logic plus plain `std.fs`, so it is unit tested in
 //! the `-Dapp-runtime=none` lane like the rest of `apprt/win32`'s pure modules.
-//! `ViewerPane.sendFeedback` is the only caller.
+//! The GTK viewer (`apprt/gtk/ViewerFeedback.zig`) is the only caller since
+//! the win32 composer was deleted (T3962, Mac 51905d81f); this file goes when
+//! the GTK half does.
 //!
 //! ## Layout on disk — one self-contained folder per report
 //!

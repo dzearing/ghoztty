@@ -1,0 +1,19 @@
+{
+    "guard":  "viewer-nav-buttons",
+    "script":  "test/win32/viewer-nav-buttons.ps1",
+    "generated":  "2026-11-29T22:33:23-08:00",
+    "commit":  "933d53453a",
+    "uncommitted":  [
+                        "src/apprt/win32/viewer_nav_layout.zig",
+                        "src/apprt/win32/ViewerNavBar.zig",
+                        "test/win32/viewer-nav-buttons.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/viewer_nav_layout.zig":  "a2cbe44d312b7fcbad2a92621a356f572d896a824bf03a29d97939d4bce2e034",
+                  "src/apprt/win32/ViewerNavBar.zig":  "031305b27a1d26653d167011d60b4f63ef9f9daf54179d077737b3f9eab38619",
+                  "test/win32/viewer-nav-buttons.ps1":  "14c7cc97b7fc15ba3417e3fb659660c26dc9992e1e0f7ed8e6d682b10021dbe4"
+              },
+    "code":  {
+                 "test/win32/viewer-nav-buttons.ps1":  "code1:b1ebf5acd10798363dd3b0baf96e5ed97e7d8a1871531af697813b9708d712d2"
+             }
+}

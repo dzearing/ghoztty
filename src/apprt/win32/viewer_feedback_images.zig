@@ -4,9 +4,8 @@
 //! `NSTextAttachment` chips).
 //!
 //! Pure — bytes in, bytes out, no OS surface — so it is unit tested in the
-//! `-Dapp-runtime=none` lane like its siblings. `ViewerFeedbackBar` splices
-//! chips into the composer from what this decides, `ViewerPane` owns the
-//! `Store`, and
+//! `-Dapp-runtime=none` lane like its siblings. The GTK composer splices chips
+//! from what this decides (the win32 one was deleted in T3962), and
 //! `viewer_feedback_report.zig` writes the files.
 //!
 //! ## The number is the identity, and it is in the TEXT

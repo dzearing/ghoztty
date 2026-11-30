@@ -1,5 +1,6 @@
 //! The GTK feedback composer's pure half (T3544, Linux L9j-2; Mac
-//! `ViewerFeedbackToolbar`, win32 `ViewerFeedbackWeb` + D43).
+//! `ViewerFeedbackToolbar`, and the win32 web composer + D43 before T3962
+//! deleted it).
 //!
 //! The composer's page is the shared `src/viewer/composer.js`, written
 //! against WebView2's `window.chrome.webview` (`postMessage` up,

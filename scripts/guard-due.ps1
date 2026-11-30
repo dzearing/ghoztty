@@ -925,24 +925,13 @@ $GuardTable = @(
             'test\win32\viewer-diff.ps1',
             'src\apprt\win32\viewer_diff.zig',
             'src\apprt\win32\ViewerDiffProbe.zig',
+            # The repo-root lookup a diff pane runs git against (T3962 moved
+            # it here when the worktree-provenance harnesses went).
+            'src\apprt\win32\viewer_worktree.zig',
             'src\apprt\win32\git_run.zig',
             'src\apprt\win32\viewer_prefs.zig',
             'src\apprt\win32\ViewerNavBar.zig',
             'src\viewer\diff.js'
-        )
-    },
-    # A transparent picture in the feedback carousel shows the tile's own
-    # fill, not black (T669): the alpha-preserving decode and the tile paint.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback-alpha'
-        Script = 'test\win32\viewer-feedback-alpha.ps1'
-        Stamp  = 'test\win32\viewer-feedback-alpha.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback-alpha.ps1',
-            'src\apprt\win32\gdiplus_decode.zig',
-            'src\apprt\win32\viewer_feedback_images.zig',
-            'test\win32\lib\ComposerSurface.ps1',
-            'test\win32\lib\WebViewCdp.ps1'
         )
     },
     # A .html file renders as a live page (T601): relative assets, live
@@ -971,17 +960,15 @@ $GuardTable = @(
             'src\apprt\win32\viewer_popup.zig'
         )
     },
-    # Worktree provenance decides whether the nav bar carries the feedback
-    # button (T633), plus Reveal in File Explorer (T1802) and every button's
-    # tooltip rect (T639).
+    # The nav bar's Reveal in File Explorer button (T1802) and every button's
+    # tooltip rect (T639). Was `viewer-worktree` until T3962 deleted the
+    # worktree provenance and the feedback button it also proved.
     [pscustomobject]@{
-        Name   = 'viewer-worktree'
-        Script = 'test\win32\viewer-worktree.ps1'
-        Stamp  = 'test\win32\viewer-worktree.stamp.json'
+        Name   = 'viewer-nav-buttons'
+        Script = 'test\win32\viewer-nav-buttons.ps1'
+        Stamp  = 'test\win32\viewer-nav-buttons.stamp.json'
         Covers = @(
-            'test\win32\viewer-worktree.ps1',
-            'src\apprt\win32\viewer_worktree.zig',
-            'src\apprt\win32\ViewerWorktreeProbe.zig',
+            'test\win32\viewer-nav-buttons.ps1',
             'src\apprt\win32\ViewerNavBar.zig',
             'src\apprt\win32\viewer_nav_layout.zig'
         )
@@ -2605,26 +2592,6 @@ $GuardTable = @(
             'src\apprt\win32\viewer_error_card.zig'
         )
     },
-    # Viewer worktree provenance (T633/T638/T650): the only thing on the box that
-    # runs all three legs of the strategy against a REAL listener, and since T650
-    # the only thing that watches a pane pick up a dev server started after it -
-    # the transition the provenance cache's ttl exists for, which no unit test can
-    # reach because what re-asks is a window timer. Covers the strategy, the
-    # worker that runs it, the two syscalls leg 2 is built on, and the pane that
-    # arms the poll.
-    [pscustomobject]@{
-        Name   = 'viewer-worktree-port'
-        Script = 'test\win32\viewer-worktree-port.ps1'
-        Stamp  = 'test\win32\viewer-worktree-port.stamp.json'
-        Covers = @(
-            'test\win32\viewer-worktree-port.ps1',
-            'src\apprt\win32\viewer_worktree.zig',
-            'src\apprt\win32\ViewerWorktreeProbe.zig',
-            'src\apprt\win32\ViewerPane.zig',
-            'src\os\listening_pid.zig',
-            'src\os\process_cwd.zig'
-        )
-    },
     # Closing a viewer, and the window around one (T1356): the only thing that
     # closes a window holding a viewer pane and then keeps asserting. Every
     # other viewer harness opens viewers and lets the desktop teardown reap the
@@ -2946,7 +2913,10 @@ $GuardTable = @(
             'src\apprt\win32\image_copy.zig',
             'src\apprt\win32\image_clipboard.zig',
             'src\viewer\image.js',
-            'src\viewer\viewer.js'
+            'src\viewer\viewer.js',
+            # Its page reads go over the DevTools protocol; the composer
+            # harnesses that used to cover the library went in T3962.
+            'test\win32\lib\WebViewCdp.ps1'
         )
     },
     # Find-in-page (T1184): the search is shared JavaScript and the card is a
@@ -3057,156 +3027,6 @@ $GuardTable = @(
             'src\apprt\win32\viewer_toc_paint.zig',
             'src\apprt\win32\viewer_toc_layout.zig',
             'src\apprt\win32\gutter_bar_dc.zig'
-        )
-    },
-    # The feedback composer (T644): its typing, undo, quote and send paths
-    # live in ViewerFeedbackBar, the page it hosts and the pure document module,
-    # and are proved end to end only by this harness - the unit lanes see the
-    # pure modules but never a live page. T644 itself arrived through this gap:
-    # arm J sat red with nothing tying a composer edit to a re-run. Re-pointed
-    # by T1704 from the retired RichEdit (richedit_tom.zig) at the files that
-    # carry the behaviour now; the DevTools driver is here for the same reason
-    # it is on `viewer-composer` - it is what the typing arms type through.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback'
-        Script = 'test\win32\viewer-feedback.ps1'
-        Stamp  = 'test\win32\viewer-feedback.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback.ps1',
-            'src\apprt\win32\ViewerFeedbackBar.zig',
-            'src\apprt\win32\viewer_feedback_composer.zig',
-            'src\apprt\win32\viewer_feedback_paint.zig',
-            'src\apprt\win32\ViewerFeedbackWeb.zig',
-            'src\apprt\win32\viewer_feedback_page.zig',
-            'src\apprt\win32\viewer_feedback_doc.zig',
-            'src\viewer\composer.js',
-            'test\win32\lib\ComposerSurface.ps1',
-            'test\win32\lib\WebViewCdp.ps1'
-        )
-    },
-    # The composer's SCREENSHOT capture (T647/T671/T670): the full-desktop
-    # region selector, its keyboard path, and the whole-window picker Space
-    # toggles into. The pure rect and pick math runs in the `none` lane every
-    # floor run; what only this harness sees is the overlay itself - that it
-    # appears over the real virtual screen, that a posted drag, a keyed
-    # gesture and a window pick each crop what they claim to, that the picked
-    # frame excludes the invisible resize border, and that none of it costs
-    # the user their clipboard.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback-capture'
-        Script = 'test\win32\viewer-feedback-capture.ps1'
-        Stamp  = 'test\win32\viewer-feedback-capture.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback-capture.ps1',
-            'src\apprt\win32\RegionSelector.zig',
-            'src\apprt\win32\region_select.zig',
-            'src\apprt\win32\screen_capture.zig'
-        )
-    },
-    # What a screen reader is told about the composer's PAINTED parts (T1468):
-    # the band's IAccessible, read cross-process through the same vtable
-    # Narrator's MSAA proxy uses. The pure child/name/state model runs in the
-    # `none` lane every floor run; only this harness sees the marshalled
-    # object, its focus answers and events, hit testing, and the reader's
-    # actions reaching the band. ViewerFeedbackBar is here because the focus
-    # walk and the tile strip the object describes live in it.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback-a11y'
-        Script = 'test\win32\viewer-feedback-a11y.ps1'
-        Stamp  = 'test\win32\viewer-feedback-a11y.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback-a11y.ps1',
-            'test\win32\lib\AccProbe.ps1',
-            'src\apprt\win32\viewer_feedback_acc.zig',
-            'src\apprt\win32\viewer_feedback_a11y.zig',
-            'src\apprt\win32\ViewerFeedbackBar.zig',
-            'src\apprt\win32\viewer_feedback_focus.zig'
-        )
-    },
-    # The composer's OFFSET suites (T1472). Three harnesses pin where a chip,
-    # a caret and a selection land in the composer's text, and each has a row
-    # of its own so each is only as fresh as its own last green run - one
-    # shared row would read current after the first of three. Before this none
-    # of them was in any row, so the T673 teeth (GHOZTTY_TEST_BREAK_UTF16)
-    # were a check nobody was ever told to run.
-    #
-    # Non-ASCII text (T648): the byte <-> UTF-16 conversion the host does
-    # between the page's caret and its UTF-8 buffer, and the chip spans it
-    # seeds back. ViewerFeedbackBar is where the conversion is applied.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback-utf16'
-        Script = 'test\win32\viewer-feedback-utf16.ps1'
-        Stamp  = 'test\win32\viewer-feedback-utf16.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback-utf16.ps1',
-            'src\apprt\win32\utf16_offset.zig',
-            'src\apprt\win32\viewer_feedback_images.zig',
-            'src\apprt\win32\ViewerFeedbackBar.zig',
-            'src\apprt\win32\viewer_feedback_composer.zig',
-            'src\apprt\win32\viewer_feedback_page.zig',
-            'src\viewer\composer.js',
-            'test\win32\lib\ComposerSurface.ps1',
-            'test\win32\lib\WebViewCdp.ps1'
-        )
-    },
-    # Pasted pictures (T637): the chip a picture becomes, whole-chip delete,
-    # stable numbering, the non-PNG re-encode and the files the send writes.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback-images'
-        Script = 'test\win32\viewer-feedback-images.ps1'
-        Stamp  = 'test\win32\viewer-feedback-images.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback-images.ps1',
-            'src\apprt\win32\viewer_feedback_images.zig',
-            'src\apprt\win32\utf16_offset.zig',
-            'src\apprt\win32\viewer_feedback_report.zig',
-            'src\apprt\win32\ViewerFeedbackSend.zig',
-            'src\apprt\win32\ViewerFeedbackBar.zig',
-            'src\apprt\win32\viewer_feedback_carousel.zig',
-            'src\viewer\composer.js',
-            'test\win32\lib\ComposerSurface.ps1',
-            'test\win32\lib\WebViewCdp.ps1'
-        )
-    },
-    # The thumbnail carousel (T646/T668): a click or Enter on a tile selects
-    # its chip's character range, deleting a chip drops its tile, and the
-    # strip's overflow cues and keyboard walk. The geometry is pure and runs in
-    # the `none` lane; only this harness sees the strip on a live band.
-    [pscustomobject]@{
-        Name   = 'viewer-feedback-carousel'
-        Script = 'test\win32\viewer-feedback-carousel.ps1'
-        Stamp  = 'test\win32\viewer-feedback-carousel.stamp.json'
-        Covers = @(
-            'test\win32\viewer-feedback-carousel.ps1',
-            'src\apprt\win32\viewer_feedback_layout.zig',
-            'src\apprt\win32\viewer_feedback_images.zig',
-            'src\apprt\win32\utf16_offset.zig',
-            'src\apprt\win32\ViewerFeedbackBar.zig',
-            'src\apprt\win32\viewer_feedback_carousel.zig',
-            'src\apprt\win32\viewer_feedback_paint.zig',
-            'src\viewer\composer.js',
-            'test\win32\lib\ComposerSurface.ps1',
-            'test\win32\lib\WebViewCdp.ps1'
-        )
-    },
-    # The composer's WEB surface (T934): the second WebView2 controller that
-    # replaced the RichEdit, its page, and the two-way message channel between
-    # them. Separate from `viewer-feedback` above because the two prove
-    # different things on the same page - this one its lifecycle and channel,
-    # that one the editing a user does in it.
-    [pscustomobject]@{
-        Name   = 'viewer-composer'
-        Script = 'test\win32\viewer-composer.ps1'
-        Stamp  = 'test\win32\viewer-composer.stamp.json'
-        Covers = @(
-            'test\win32\viewer-composer.ps1',
-            'src\apprt\win32\ViewerFeedbackWeb.zig',
-            'src\apprt\win32\viewer_feedback_page.zig',
-            'src\viewer\composer.js',
-            'src\viewer\composer.css',
-            # T1702: section H types through this driver; a change to it is a
-            # change to what H proves.
-            'test\win32\lib\WebViewCdp.ps1'
         )
     },
     # The per-session ConPTY holder (T904): the only harness that drives a
@@ -8133,26 +7953,6 @@ $GuardTable = @(
             'test\win32\lib\Isolation.ps1',
             'test\win32\lib\RetiredClaims.ps1',
             'test\win32\doc-claims.ps1'
-        )
-    },
-    # The feedback user-report rule (T1321): a report drained from the viewer
-    # feedback queue is a USER report, so the pass that fixes one records a
-    # release request and files what it defers with `-UserReport` - otherwise
-    # the fix rides the ordinary daily cadence and the person who reported it
-    # downloads the same broken build again (the T1294 shape, paid for real on
-    # 2026-09-03). The rule lives in a skill document the app SHIPS, in two
-    # copies that must not drift, so an edit to either copy - or to the embedded
-    # asset's tripwire, or to the doc that explains the intake - has to re-prove
-    # it. Static scan, no app, under a second.
-    [pscustomobject]@{
-        Name   = 'feedback-user-report'
-        Script = 'test\win32\feedback-user-report.ps1'
-        Stamp  = 'test\win32\feedback-user-report.stamp.json'
-        Covers = @(
-            'src\apprt\win32\assets\ghoztty\skills\process-feedback\SKILL.md',
-            'src\apprt\win32\GhosttyAssets.zig',
-            'docs\claude\viewers.md',
-            'test\win32\feedback-user-report.ps1'
         )
     },
     # The control-character lint (T1231): a text file holding a real 0x07/0x08/

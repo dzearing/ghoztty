@@ -1,5 +1,7 @@
-//! The region selector's rect math (T647), the pure half of the feedback
-//! composer's screenshot capture.
+//! The region selector's rect math (T647), the pure half of a screen-region
+//! capture. Its win32 caller, the feedback composer's selector overlay, was
+//! deleted with the composer (T3962, Mac 51905d81f); the math and its tests
+//! stay for `screen_capture.zig`.
 //!
 //! A drag has two corners and no order: the user may pull the rectangle out of
 //! any of its four corners, and the one they started from is whichever they
@@ -106,9 +108,10 @@ pub const step_coarse_px: i32 = 32;
 
 pub const Arrow = enum { left, right, up, down };
 
-/// Which modifiers are held. The selector tracks these from the key messages
-/// themselves rather than asking the OS (see `RegionSelector`'s header), so this
-/// is passed in rather than read.
+/// Which modifiers are held. A selector tracks these from the key messages
+/// themselves rather than asking the OS (a posted message carries no key
+/// state, so `GetKeyState` would answer for the wrong moment), so this is
+/// passed in rather than read.
 pub const Mods = struct { shift: bool = false, ctrl: bool = false };
 
 /// The half of the selector's state the keyboard drives: a caret point and the

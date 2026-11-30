@@ -1839,23 +1839,9 @@ nothing else move, which is how each arm was teeth-checked. A viewer pane has
 no shell; its equivalent claim is that the PAGE still responds — see the
 page-server oracle in `test\win32\viewer-restore.ps1`.
 
-**The feedback composer's offset arms have the same kind of switch** (T673).
-The composer converts between BYTES in the pane's UTF-8 buffer and UTF-16 CODE
-UNITS on its page, and the scripts that pin that conversion used to be
-teeth-checkable only by editing source and rebuilding twice. A debug-only
-environment variable, read once when the first composer is created, breaks
-it:
-
-- `GHOZTTY_TEST_BREAK_UTF16=1` makes the conversion the IDENTITY
-  (`utf16_offset.break_identity`), which is exactly the pre-T648 defect. It
-  reds the four offset arms of `test\win32\viewer-feedback-utf16.ps1` (chip
-  position, caret position, whole-chip Backspace, report body) and moves
-  nothing else. Since T1710 that script drives the web composer and takes
-  `-BreakUtf16` to set the variable for its own launch.
-- It had a sibling, `GHOZTTY_TEST_BREAK_CHIP_RANGE=1`, that shortened the
-  RichEdit's whole-chip selection range. The page deletes a chip as one node,
-  so there is no native range left to break, and the switch went with the
-  RichEdit (T1704).
+The feedback composer's offset switch (`GHOZTTY_TEST_BREAK_UTF16`, T673) and
+the `viewer-feedback-utf16.ps1` arms it teeth-checked were deleted with the
+composer (T3962).
 
 **A Debug pane's SCREEN keeps up now, but do not wait on it for a burst anyway**
 (T1116, T1142, T1169). On 2026-08-23 a Debug pane ingested only **12-15 KB/s**,

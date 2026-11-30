@@ -40,7 +40,6 @@ const icon_paint = @import("icon_button_paint.zig");
 const layout_mod = @import("viewer_nav_layout.zig");
 const field_mod = @import("viewer_nav_field.zig");
 const viewer_nav = @import("viewer_nav.zig");
-const viewer_worktree = @import("viewer_worktree.zig");
 const viewer_accel = @import("viewer_accel.zig");
 const tooltip_window = @import("tooltip_window.zig");
 const ViewerPane = @import("ViewerPane.zig");
@@ -89,20 +88,20 @@ const tip_log_cap: usize = 1024;
 
 /// A button's tooltip tool id, in this bar's own tool space. Keyed on the
 /// button so the strip's shape can change without renumbering anything: the
-/// contents toggle and the feedback button both come and go.
+/// contents toggle, Reveal and the diff controls all come and go.
 fn tipId(b: layout_mod.Button) usize {
     // Widened BEFORE the offset: the enum's tag is a small unsigned int, and
     // `+ 2` on the last button overflows it rather than producing the next id.
     return @as(usize, @intFromEnum(b)) + 2;
 }
 
-/// UTF-16 units one tooltip's text may hold. "Send feedback to " plus a full
-/// path, with room to spare.
+/// UTF-16 units one tooltip's text may hold. "Reveal in File Explorer — " or
+/// "Home — back to " plus a full path, with room to spare.
 const tip_text_cap: usize = 320;
 
 /// Bytes of home location the bar keeps for Home's tooltip. A destination too
 /// long to hold is dropped rather than truncated (`setHome`), the same rule
-/// `setWorktree` already applies to an over-long root.
+/// `setRevealFile` applies to an over-long path.
 const home_cap: usize = 512;
 
 hwnd: w32.HWND,
@@ -118,13 +117,6 @@ can_forward: bool = false,
 /// Whether the leading contents toggle is shown (T160): true only while the
 /// pane's TOC is in its compact overlay layout, pushed by the pane.
 show_contents: bool = false,
-
-/// The worktree the trailing feedback button files into (T633), pushed by the
-/// pane whenever its provenance resolves. Empty ⇒ the pane's content belongs
-/// to no working tree and the button is ABSENT — not disabled: with nowhere to
-/// file a report the button would be a lie (Mac gates it the same way).
-worktree: [std.fs.max_path_bytes]u8 = undefined,
-worktree_len: usize = 0,
 
 /// Where the Home button would go (T639), pushed by the pane whenever its
 /// recorded home changes. Empty => no recorded home, and Home's tooltip drops
@@ -146,8 +138,8 @@ diff_split: bool = false,
 
 /// The local file the Reveal in File Explorer button would show (T1802),
 /// pushed by the pane on every location change. Empty => the pane is showing a
-/// website, a diff, or nothing, and the button is ABSENT — the feedback
-/// button's rule: a button that could do nothing would be a lie.
+/// website, a diff, or nothing, and the button is ABSENT: a button that could
+/// do nothing would be a lie.
 reveal_file: [std.fs.max_path_bytes]u8 = undefined,
 reveal_file_len: usize = 0,
 
@@ -163,7 +155,7 @@ tip_added: [layout_mod.button_count]bool = [_]bool{false} ** layout_mod.button_c
 
 /// The last tooltip line handed to the log, so a bounds sync that changes
 /// nothing does not repeat it. The line is the acceptance script's only oracle
-/// (the same reason `ViewerPane.pushWorktree` has one).
+/// (see `logTips`).
 tip_log: [tip_log_cap]u8 = undefined,
 tip_log_len: usize = 0,
 
@@ -446,11 +438,6 @@ pub fn applyTheme(self: *ViewerNavBar) void {
 pub fn shown(self: *const ViewerNavBar) layout_mod.Shown {
     return .{
         .contents = self.show_contents,
-        // Never shown since T3961: Mac 51905d81f removed the viewer feedback
-        // button with the composer it opened. The pane still pushes a worktree
-        // (diff panes and links use the origin directory), but nothing here
-        // offers to file into it; T3962 takes the button out of the layout.
-        .feedback = false,
         .diff = self.diff_mode,
         .reveal = self.reveal_file_len > 0,
     };
@@ -756,7 +743,7 @@ pub fn setContentsButton(self: *ViewerNavBar, show: bool, open: bool, diff: bool
 /// Whether this pane is a diff, and which layout it is rendering in (T817).
 /// The first decides whether the three diff controls exist at all, so a change
 /// to it changes the STRIP's shape — which is why this returns whether the
-/// presence moved, exactly like `setWorktree`: the pane then pays for one
+/// presence moved, exactly like `setRevealFile`: the pane then pays for one
 /// re-layout, and a style flip (the common case) costs a repaint.
 pub fn setDiffControls(self: *ViewerNavBar, diff: bool, split: bool) bool {
     if (self.diff_mode == diff and self.diff_split == split) return false;
@@ -769,7 +756,7 @@ pub fn setDiffControls(self: *ViewerNavBar, diff: bool, split: bool) bool {
 }
 
 /// Point the Home button's tooltip at where Home would go (T639), or take the
-/// destination away. Pushed by the pane the way `setWorktree` is, and for the
+/// destination away. Pushed by the pane the way `setRevealFile` is, and for the
 /// same reason: the bar cannot derive it, and a pane that browses away from
 /// its home keeps the button while only the ANSWER changes.
 ///
@@ -790,7 +777,7 @@ pub fn setHome(self: *ViewerNavBar, home: ?[]const u8) void {
 /// Point the Reveal button at the file this pane is showing, or take it away
 /// (null / a path too long to hold). Returns whether the button's PRESENCE
 /// changed, so the pane re-lays the strip only when its shape moved — the same
-/// contract as `setWorktree`.
+/// contract as `setDiffControls`.
 pub fn setRevealFile(self: *ViewerNavBar, file: ?[]const u8) bool {
     const had = self.reveal_file_len > 0;
     const next: []const u8 = if (file) |f|
@@ -806,34 +793,6 @@ pub fn setRevealFile(self: *ViewerNavBar, file: ?[]const u8) bool {
     self.reveal_file_len = next.len;
     // Re-synced here as well as from `place`: a pane that moves between two
     // files keeps the button and only changes what its tooltip names.
-    self.syncTip(self.currentLayout());
-    _ = w32.InvalidateRect(self.hwnd, null, 1);
-    return had != (next.len > 0);
-}
-
-/// Point the trailing feedback button at `root`, or take it away (null / a
-/// path too long to hold). The pane calls this whenever provenance resolves;
-/// the bar re-lays itself on the next bounds sync, which the pane drives.
-///
-/// Returns whether the button's PRESENCE changed, so the pane only pays for a
-/// re-layout when the strip's shape actually moved — a re-resolution to the
-/// same worktree (the common case on a back/forward walk) costs nothing.
-pub fn setWorktree(self: *ViewerNavBar, root: ?[]const u8) bool {
-    const had = self.worktree_len > 0;
-    const next: []const u8 = if (root) |r|
-        (if (r.len <= self.worktree.len) r else "")
-    else
-        "";
-    if (next.len == self.worktree_len and
-        std.mem.eql(u8, self.worktree[0..self.worktree_len], next))
-    {
-        return false;
-    }
-    @memcpy(self.worktree[0..next.len], next);
-    self.worktree_len = next.len;
-    // The tooltip is re-synced HERE, not only from `place`: a pane that moves
-    // between two files in two different worktrees keeps the button and only
-    // changes where it files, so nothing would drive a bounds sync.
     self.syncTip(self.currentLayout());
     _ = w32.InvalidateRect(self.hwnd, null, 1);
     return had != (next.len > 0);
@@ -889,7 +848,6 @@ fn labelState(self: *const ViewerNavBar) layout_mod.Labels {
         .diff = self.diff_mode,
         .diff_split = self.diff_split,
         .home = self.home[0..self.home_len],
-        .worktree = self.worktree[0..self.worktree_len],
         .file = self.reveal_file[0..self.reveal_file_len],
     };
 }
@@ -973,8 +931,7 @@ fn tipDelete(self: *ViewerNavBar, b: layout_mod.Button) void {
 
 /// State this bar's tooltips in the GUI's own stderr, once per CHANGE.
 ///
-/// The acceptance script's only oracle, for the reason `pushWorktree` has one:
-/// the bar is native owner-painted chrome inside a WebView2 host, running on
+/// The acceptance script's only oracle: the bar is native owner-painted chrome inside a WebView2 host, running on
 /// the background test desktop where nothing can screenshot it. The paint box
 /// is logged beside the tool rect so the script can check the tip follows the
 /// HIT box rather than merely being present. Every `place` re-syncs, so this
@@ -1102,15 +1059,14 @@ fn buttonEnabled(self: *const ViewerNavBar, b: layout_mod.Button) bool {
         .contents => true,
         .back => self.can_back,
         .forward => self.can_forward,
-        // Never disabled: a feedback button with nowhere to file is ABSENT,
-        // which the layout expresses as an empty rect. The overflow control is
-        // only ever placed when it has something in it.
+        // Never disabled: the overflow control is only ever placed when it
+        // has something in it.
         // The three diff controls are never disabled: the page answers a
         // step with nowhere to go by rolling into the adjacent file, and
         // running out of files is a no-op rather than a state the bar can see
         // from here (Mac does not disable them either).
         // Reveal is absent rather than disabled when there is no file.
-        .reload, .home, .reveal, .feedback, .overflow => true,
+        .reload, .home, .reveal, .overflow => true,
         .prev_change, .next_change, .diff_style => true,
     };
 }
@@ -1124,7 +1080,6 @@ fn buttonGlyph(b: layout_mod.Button, split: bool) icon_button.Glyph {
         .home => .home,
         .reveal => .folder,
         .overflow => .overflow,
-        .feedback => .feedback,
         .prev_change => .chevron_up,
         .next_change => .chevron_down,
         // The mark shows the arrangement the pane is IN — Mac swaps the same
@@ -1147,7 +1102,6 @@ fn overflowTitle(b: layout_mod.Button) [:0]const u16 {
         .reload => L("Reload"),
         .home => L("Home"),
         .reveal => L("Reveal in File Explorer"),
-        .feedback => L("Send feedback…"),
         .prev_change => L("Previous change"),
         .next_change => L("Next change"),
         // Wordier than the tooltip on purpose: a menu item is read cold,
@@ -1735,7 +1689,6 @@ fn activate(self: *ViewerNavBar, b: layout_mod.Button) void {
         .reload => self.pane.reloadFromChrome(),
         .home => self.pane.goHome(),
         .reveal => self.pane.revealFileInExplorer(),
-        .feedback => self.pane.toggleFeedback(),
         .prev_change => self.pane.diffNav(false),
         .next_change => self.pane.diffNav(true),
         .diff_style => self.pane.toggleDiffStyle(),

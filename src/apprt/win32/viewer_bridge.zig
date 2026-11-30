@@ -289,10 +289,10 @@ pub const Find = struct {
     note: ?[]const u8 = null,
 };
 
-/// The messages the pages post. `quote` and `selection` are no longer sent by
-/// anything win32 injects (T3961 took the toolbar and the selection tracker
-/// out of the blob); their parse and the pane's handlers are dead code that
-/// T3962 deletes. Anything not listed is ignored, here as on Mac.
+/// The messages the pages post. `quote` is no longer sent by anything win32
+/// injects (T3961 took the toolbar out of the blob) and the win32 pane ignores
+/// it; the parse stays because the GTK viewer still routes it to its own
+/// composer. Anything not listed is ignored, here as on Mac.
 pub const Message = union(enum) {
     /// The document's headings, in order. Empty is a real value — it is what
     /// `clearHeadingIndex` posts when a document goes away.
@@ -300,10 +300,6 @@ pub const Message = union(enum) {
     /// The heading the reader is in, or null when the page says there is none.
     active: ?[]const u8,
     quote: Quote,
-    /// What the user has selected right now, or null when the selection was
-    /// cleared. Null is a real value: it is how a click into the page takes
-    /// yesterday's selection back out of the next report.
-    selection: ?[]const u8,
     /// An image pane reported something the zoom rules have to answer (T1183).
     /// Only the bundled template's `image.js` sends these, and only while the
     /// pane is in image mode — a website posting one finds a pane with no
@@ -391,10 +387,6 @@ fn parseMessage(aa: Allocator, json_text: []const u8) ?Message {
     }
     if (std.mem.eql(u8, kind, "quote")) {
         return .{ .quote = parseQuote(obj) orelse return null };
-    }
-    if (std.mem.eql(u8, kind, "selection")) {
-        const raw = stringField(obj, "text") orelse "";
-        return .{ .selection = nonEmpty(std.mem.trim(u8, raw, " \t\r\n")) };
     }
     if (std.mem.eql(u8, kind, "image")) {
         return .{ .image = parseImage(obj) orelse return null };
@@ -810,26 +802,6 @@ test "parse: quote normalizes empties and negatives to null" {
     try testing.expectEqual(@as(?[]const u8, null), q.block_text);
     try testing.expectEqual(@as(?u32, null), q.offset_in_block);
     try testing.expectEqual(@as(?u32, null), q.document_offset);
-}
-
-test "parse: selection, including the empty one that clears it" {
-    const parsed = parse(testing.allocator,
-        \\{"type":"selection","text":"  the sentence they meant  "}
-    ).?;
-    defer parsed.deinit();
-    try testing.expectEqualStrings("the sentence they meant", parsed.message.selection.?);
-
-    // A click into the page clears the selection, and the report must stop
-    // claiming the user was pointing at something.
-    for ([_][]const u8{
-        "{\"type\":\"selection\",\"text\":\"\"}",
-        "{\"type\":\"selection\",\"text\":\"  \\n \"}",
-        "{\"type\":\"selection\"}",
-    }) |case| {
-        const cleared = parse(testing.allocator, case).?;
-        defer cleared.deinit();
-        try testing.expectEqual(@as(?[]const u8, null), cleared.message.selection);
-    }
 }
 
 test "parse: linkMenu carries the href the right-click landed on" {

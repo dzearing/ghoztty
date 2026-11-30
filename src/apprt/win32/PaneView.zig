@@ -446,7 +446,6 @@ fn eachPopup(self: *const PaneView, ctx: anytype, comptime f: fn (@TypeOf(ctx), 
             if (v.dim_overlay) |d| f(ctx, d.hwnd);
             // The toolbar tooltips are owned popups of a child of the pane.
             if (v.nav) |n| if (n.tip) |h| f(ctx, h);
-            if (v.feedback) |fb| if (fb.tip) |h| f(ctx, h);
         },
     }
 }

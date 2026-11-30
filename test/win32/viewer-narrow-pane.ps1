@@ -17,8 +17,8 @@
 # width and the leaf compresses to it.
 #
 # WHY GEOMETRY AND NOT PIXELS. Every piece of viewer chrome on win32 is a child
-# window of the pane host (`GhozttyViewerNav` + its `Edit`, `GhozttyViewerTOC`,
-# `GhozttyViewerFeedback`), so "inside the pane" is a rect comparison and needs
+# window of the pane host (`GhozttyViewerNav` + its `Edit`, `GhozttyViewerTOC`),
+# so "inside the pane" is a rect comparison and needs
 # no composite, no cursor and no foreground. That is what lets this run on the
 # background test desktop, where `CopyFromScreen` and `PrintWindow` are dead
 # (lib\TestDesktop.ps1's capture limit).
@@ -121,9 +121,10 @@ function Wait-Win([string]$target) {
 }
 
 # The chrome classes this script knows how to find, and whether each is
-# expected to exist. `GhozttyViewerNav` and `GhozttyViewerFeedback` are created
-# with the pane but sized to nothing until something shows them.
-$chromeClasses = @('GhozttyViewerNav', 'GhozttyViewerTOC', 'GhozttyViewerFeedback')
+# expected to exist. `GhozttyViewerNav` is created with the pane but sized to
+# nothing until something shows it. (`GhozttyViewerFeedback`, the composer
+# band, went with the feedback feature in T3962.)
+$chromeClasses = @('GhozttyViewerNav', 'GhozttyViewerTOC')
 
 # Measure one viewer host and everything under it. Returns the host rect, the
 # named child rects, and a list of anything that reaches outside the host.

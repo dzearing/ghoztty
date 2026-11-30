@@ -54,11 +54,6 @@
 //!     code rather than a fix. Measured, not assumed: section I of
 //!     `test\win32\overlay-zorder.ps1` drives both, and its I3 arm shows a
 //!     stray topmost surviving a close/reopen and the popup dismissing anyway.
-//!   - NOT HEALED, and topmost ON PURPOSE: the screenshot region selector
-//!     (`RegionSelector`). It is a full-desktop modal gesture that asks for
-//!     `WS_EX_TOPMOST` itself and takes the keyboard (Escape cancels), and it
-//!     lives only as long as the drag. Healing it would demote the one popup
-//!     whose whole job is to be above everything.
 //!   - SEATED ON EVERY SHOW, by its own walk: the pane grab handle
 //!     (`PaneGrabHandle`, T1830). Passive like the HEALED set, but it must
 //!     sit ABOVE them - it is drawn over a pane's banner strip, which must not
@@ -69,8 +64,7 @@
 //!     window's own content, so it cannot linger over another app. (The pane
 //!     sidebar's hover-open card was seated the same way until T2289 retired
 //!     it with Mac's hover-open.)
-//!   - NOT OURS: the tooltips (`ViewerNavBar`, `ViewerFeedbackBar`,
-//!     `KeyStateIndicator`, `Window`, `PaneSidebar`, `help_tooltip`) are
+//!   - NOT OURS: the tooltips (`ViewerNavBar`, `KeyStateIndicator`, `Window`, `PaneSidebar`, `help_tooltip`) are
 //!     system `TOOLTIPS_CLASS` windows the OS places itself. They are created
 //!     UNOWNED through `tooltip_window.create` (T1866) - owned, a topmost tip
 //!     dragged a background window over the user's frontmost one (T1842) -
