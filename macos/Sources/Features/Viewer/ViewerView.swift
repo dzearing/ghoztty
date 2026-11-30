@@ -27,27 +27,16 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// http(s) URL. Follows the user as they navigate (address bar, links,
     /// back/forward), so `+list` and the session manifest report — and
     /// restore — what the pane is actually showing, not where it started.
-    private(set) var location: String {
-        didSet {
-            guard location != oldValue else { return }
-            refreshWorktree()
-        }
-    }
+    private(set) var location: String
 
     /// The directory this pane was OPENED from: `--working-directory` at
     /// `+split --view=` / `+new-window --view=` time, else the caller's cwd.
     /// Fixed for the pane's life and persisted in the session manifest.
     ///
-    /// This is the fallback leg of worktree provenance: a pane showing a
-    /// REMOTE site, a blank page, or a loopback port with nothing listening
-    /// has no content-derived directory of its own, and without this the
-    /// feedback affordance would simply vanish for those panes.
+    /// It is the repo a diff pane asks git about, and what a pane opened from
+    /// this one — a link, a popup, a git-status/diff split — inherits, so a
+    /// chain of panes keeps working against the same directory.
     let originDirectory: String?
-
-    /// The git worktree the displayed content belongs to, or nil if it
-    /// belongs to none (in which case no feedback affordance appears).
-    /// Re-resolved off the main thread on every navigation.
-    @Published private(set) var worktree: ViewerWorktree?
 
     /// Where the pointer is in this pane (this view's coordinates), or nil
     /// when it is outside — what reveals the pane's grab handle. From a
@@ -55,10 +44,6 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// pointer is over the web view or the nav bar inside it.
     @Published private(set) var mouseLocationInViewer: CGPoint?
     private var pointerTrackingArea: NSTrackingArea?
-
-    /// Guards against a slow resolution for a location the pane has since
-    /// navigated away from overwriting the current answer.
-    private var worktreeGeneration = 0
 
     /// Display title: the file's name, or the page title once known (web).
     @Published private(set) var title: String
@@ -229,7 +214,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
     private var chromeMonitor: Any?
     private var chromeHost: NSHostingView<WebChromeBar>?
     /// Top inset of the content views: the bar's height (content starts below
-    /// the bar, never under it), plus the composer's while it is open.
+    /// the bar, never under it).
     private var webViewTopConstraint: NSLayoutConstraint?
     /// The same inset for the native image surface, which sits in the web
     /// view's slot while the pane is showing an image.
@@ -438,7 +423,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
         // A popup adopts a web view WebKit is already driving (see
         // `createWebViewWith`): loading our own request would fight that
         // navigation and break the opener↔popup link, and there is no file to
-        // watch. Everything else — chrome, observations, worktree — is shared.
+        // watch. Everything else — chrome, observations — is shared.
         if adoptedWebView == nil {
             load()
             startWatchingFile()
@@ -448,7 +433,6 @@ final class ViewerView: NSView, Codable, ObservableObject {
             // pushed to it on `didFinish`.
             if isDiffMode { refreshDiff(preservingSelection: false) }
         }
-        refreshWorktree()
     }
 
     /// Wrap a web view WebKit created for a popup (`window.open()` /
@@ -492,19 +476,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
             chromeHost = nil
             chromeTopConstraint = nil
             chromeVisible = false
-            // Same retain-cycle reasoning as the chrome bar. The composer's
-            // CONTENT is safe: it lives in `feedbackModel`, which this view
-            // owns, so an undo that re-attaches the pane brings the
-            // half-written report back with it.
-            feedbackCloseTimer?.invalidate()
-            feedbackHost?.removeFromSuperview()
-            feedbackHost = nil
-            feedbackTopConstraint = nil
-            feedbackOpen = false
-            // The bar is gone; a re-attach re-mounts and re-measures it. Keep
-            // `feedbackDraftStem` so an undo restores the same draft folder.
-            feedbackBarHeight = 0
-            // Same retain-cycle reasoning again for the find card. The QUERY
+            // Same retain-cycle reasoning for the find card. The QUERY
             // is kept (it lives on this view), so an undo that re-attaches the
             // pane can resume the search with Cmd-G — but the bar comes back
             // closed, because a detached pane's highlights are gone with its
@@ -512,7 +484,6 @@ final class ViewerView: NSView, Codable, ObservableObject {
             unmountFindHost()
             findOpen = false
             findResult = .none
-            chromeAnimating = false
             webViewTopConstraint?.constant = 0
             imageSurfaceTopConstraint?.constant = 0
             // A detached image pane must let go of its decoded bitmap: the
@@ -546,22 +517,13 @@ final class ViewerView: NSView, Codable, ObservableObject {
         }
     }
 
-    /// The bundled selection-toolbar user script, or nil if the resource is
-    /// missing (a broken bundle degrades to "no quoting", never a crash).
-    ///
-    /// Main frame only: the toolbar positions itself in viewport coordinates,
-    /// which a subframe's own coordinate space would not match.
-    static func selectionUserScript() -> WKUserScript? {
-        userScript(named: "selection", degradesTo: "quoting", forMainFrameOnly: true)
-    }
-
     /// The bundled link-context-menu user script, or nil if the resource is
     /// missing (a broken bundle degrades to WebKit's own menu, never a crash).
     ///
-    /// ALL frames, unlike the selection toolbar: this script reports a click
-    /// and the menu is drawn natively at the pointer, so a subframe's own
-    /// coordinate space is irrelevant and a link inside an iframe gets the
-    /// same menu as one outside it.
+    /// ALL frames, unlike find: this script reports a click and the menu is
+    /// drawn natively at the pointer, so a subframe's own coordinate space is
+    /// irrelevant and a link inside an iframe gets the same menu as one
+    /// outside it.
     static func linkMenuUserScript() -> WKUserScript? {
         userScript(named: "links", degradesTo: "the link menu", forMainFrameOnly: false)
     }
@@ -720,24 +682,16 @@ final class ViewerView: NSView, Codable, ObservableObject {
             config.userContentController.add(
                 ViewerTOCMessageProxy(viewer: self), name: Self.tocMessageName)
 
-            // Selection toolbar (Quote / Copy), injected into EVERY page.
-            //
-            // It cannot ship inside viewer.js: that is a <script src> in
-            // viewer.html, so it only ever runs on the bundled template page —
-            // which is why quoting used to work on markdown and code but never on
-            // an actual website. As a user script it runs in the template AND in
-            // arbitrary web content, which is where quoting a dev server's UI
-            // matters most.
-            if let script = Self.selectionUserScript() {
-                config.userContentController.addUserScript(script)
-            }
-
-            // Link context menu, injected into every page for the same reason.
-            // It only decides whether a right-click landed on a link Ghoztty
-            // has actions for and suppresses WebKit's menu when it did; the
-            // menu itself is native (see `presentLinkMenu`). A right-click on
-            // anything else — page background, an image, selected text, a
-            // `mailto:` — still gets WebKit's own menu, unchanged.
+            // Link context menu, injected into EVERY page. It cannot ship inside
+            // viewer.js: that is a <script src> in viewer.html, so it only ever
+            // runs on the bundled template page, and a website's links would
+            // keep WebKit's menu. As a user script it runs in the template AND
+            // in arbitrary web content. It only decides whether a right-click
+            // landed on a link Ghoztty has actions for and suppresses WebKit's
+            // menu when it did; the menu itself is native (see
+            // `presentLinkMenu`). A right-click on anything else — page
+            // background, an image, selected text, a `mailto:` — still gets
+            // WebKit's own menu, unchanged.
             if let script = Self.linkMenuUserScript() {
                 config.userContentController.addUserScript(script)
             }
@@ -843,7 +797,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
     }
 
     /// The topmost view that counts as pane CONTENT, in subview order. The
-    /// overlays — the composer, the find card, the nav bar — all mount above
+    /// overlays — the find card, the nav bar — all mount above
     /// this, so whichever content layers exist, they land in front of all of
     /// them and in front of each other in the order they are created.
     private var topContentLayer: NSView {
@@ -854,8 +808,8 @@ final class ViewerView: NSView, Codable, ObservableObject {
         let surface = ViewerImageSurface(frame: bounds)
         surface.translatesAutoresizingMaskIntoConstraints = false
         // Directly above the web view: this is CONTENT, and everything else
-        // mounted over the pane (the side panel, the composer, the find card,
-        // the nav bar) anchors itself above the topmost content layer.
+        // mounted over the pane (the side panel, the find card, the nav bar)
+        // anchors itself above the topmost content layer.
         addSubview(surface, positioned: .above, relativeTo: webView)
         let top = surface.topAnchor.constraint(
             equalTo: topAnchor, constant: webViewTopConstraint?.constant ?? 0)
@@ -869,7 +823,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
         imageSurface = surface
         // The chrome layers were mounted above the WEB VIEW, which this
         // surface now sits on top of; lift them back over it.
-        for layer in [sidePanelContainer, sidePanelResizeHandle, feedbackHost, findHost, chromeHost] {
+        for layer in [sidePanelContainer, sidePanelResizeHandle, findHost, chromeHost] {
             guard let layer else { continue }
             addSubview(layer, positioned: .above, relativeTo: surface)
         }
@@ -1341,8 +1295,8 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// True when keyboard focus is on an element inside THIS viewer pane that
     /// should receive the standard editing chords: one of the pane's three text
     /// fields (address, diff filter, find) or the web content. Deliberately
-    /// excludes the bar's buttons and the feedback composer (which handles the
-    /// chords itself). Gates the editing routing in `performKeyEquivalent`.
+    /// excludes the bar's buttons. Gates the editing routing in
+    /// `performKeyEquivalent`.
     private var paneHoldsEditingFocus: Bool {
         chromeTextFieldFocused || sidePanelTextFieldFocused
             || findTextFieldFocused || isViewerContentFocused
@@ -1522,9 +1476,8 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// strip on chrome. In practice the address, Home, and Back/Forward are
     /// how you get anywhere from a viewer pane, and a control you have to go
     /// hunting for with the mouse before every use is not a control — the same
-    /// argument that had already pinned the bar for diffs, live pages, the
-    /// compact side-panel layout, and the open composer, i.e. for most panes
-    /// most of the time. What was left was one inconsistent mode where content
+    /// argument that had already pinned the bar for diffs, live pages, and the
+    /// compact side-panel layout, i.e. for most panes most of the time. What was left was one inconsistent mode where content
     /// reflowed under the pointer.
     ///
     /// It RESERVES its space rather than floating over the content: the
@@ -1544,11 +1497,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
             // hands that minimum on to whoever sizes the pane — made a narrow
             // pane grow to fit this bar instead of the bar shrinking to fit it.
             host.sizingOptions = [.intrinsicContentSize]
-            // Above the composer too: the composer parks behind the bar and
-            // slides out from under it.
-            addSubview(
-                host, positioned: .above,
-                relativeTo: feedbackHost ?? imageSurface ?? webView)
+            addSubview(host, positioned: .above, relativeTo: imageSurface ?? webView)
             let top = host.topAnchor.constraint(
                 equalTo: topAnchor, constant: -host.fittingSize.height)
             NSLayoutConstraint.activate([
@@ -1567,57 +1516,18 @@ final class ViewerView: NSView, Codable, ObservableObject {
         applyTopChromeGeometry(animated: window?.isVisible == true)
     }
 
-    /// Where the nav bar, the composer, and the content top edge belong for
-    /// the CURRENT `chromeVisible`/`feedbackOpen` state.
-    ///
-    /// One function for both, because the two are not independent: the
-    /// composer hangs off the bar's bottom edge and both reserve content
-    /// space. Computing them in separate places is how they drift into
-    /// disagreeing about where "parked" is.
+    /// Where the nav bar and the content top edge belong for the CURRENT
+    /// `chromeVisible` state.
     private struct TopChromeGeometry {
         let barTop: CGFloat
-        let composerTop: CGFloat
         let contentInset: CGFloat
     }
 
     private var topChromeGeometry: TopChromeGeometry {
         let barHeight = chromeHost?.fittingSize.height ?? 0
-        let composerHeight = feedbackComposerHeight
-        let barTop: CGFloat = chromeVisible ? 0 : -barHeight
         return TopChromeGeometry(
-            barTop: barTop,
-            // Open: flush under the bar. Parked: pushed up far enough that
-            // its bottom edge meets the bar's, i.e. fully behind it.
-            composerTop: feedbackOpen
-                ? barTop + barHeight
-                : barTop + barHeight - composerHeight,
-            contentInset: chromeVisible
-                ? barHeight + (feedbackOpen ? composerHeight : 0)
-                : 0)
-    }
-
-    /// The composer bar's current height. Prefer the height the bar most
-    /// recently MEASURED for itself (reported live as the pill grows and
-    /// shrinks) over the hosting view's fitting size, which lags a content edit
-    /// by a layout pass — that lag is what left deleted lines' space unreclaimed.
-    private var feedbackComposerHeight: CGFloat {
-        guard feedbackHost != nil else { return 0 }
-        if feedbackBarHeight > 0 { return feedbackBarHeight }
-        return feedbackHost?.fittingSize.height ?? 0
-    }
-
-    /// The composer reported a new measured height (its content grew or shrank).
-    /// Re-reserve exactly that much space so the page reflows DOWN when lines
-    /// are added and back UP when they are deleted — the up-reflow is the one
-    /// that used to leak, because nothing recomputed the inset on a plain edit.
-    func feedbackBarDidChangeHeight(_ height: CGFloat) {
-        guard height > 0, abs(height - feedbackBarHeight) > 0.5 else { return }
-        feedbackBarHeight = height
-        // Steady-state edits reflow immediately; during the open/close slide
-        // the inset is already being animated toward this height and settles to
-        // it on completion, so don't fight the animation here.
-        guard feedbackOpen, !chromeAnimating else { return }
-        applyTopChromeGeometry(animated: false)
+            barTop: chromeVisible ? 0 : -barHeight,
+            contentInset: chromeVisible ? barHeight : 0)
     }
 
     private func applyTopChromeGeometry(animated: Bool) {
@@ -1627,489 +1537,22 @@ final class ViewerView: NSView, Codable, ObservableObject {
         // displayed; snap directly otherwise (hidden panes, tests).
         guard animated else {
             chromeTopConstraint?.constant = geometry.barTop
-            feedbackTopConstraint?.constant = geometry.composerTop
             webViewTopConstraint?.constant = geometry.contentInset
             imageSurfaceTopConstraint?.constant = geometry.contentInset
             layoutSubtreeIfNeeded()
             if !chromeVisible { chromeHost?.isHidden = true }
-            if !feedbackOpen { feedbackHost?.isHidden = true }
             return
         }
 
-        chromeAnimating = true
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.25
             ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
             chromeTopConstraint?.animator().constant = geometry.barTop
-            feedbackTopConstraint?.animator().constant = geometry.composerTop
             webViewTopConstraint?.animator().constant = geometry.contentInset
             imageSurfaceTopConstraint?.animator().constant = geometry.contentInset
         } completionHandler: { [weak self] in
             guard let self else { return }
-            self.chromeAnimating = false
             if !self.chromeVisible { self.chromeHost?.isHidden = true }
-            if !self.feedbackOpen { self.feedbackHost?.isHidden = true }
-            // The composer may have grown/shrunk mid-slide; settle the reserved
-            // space to the height it actually ended at now the slide is done.
-            if self.feedbackOpen { self.applyTopChromeGeometry(animated: false) }
-        }
-    }
-
-    // MARK: - Worktree provenance
-
-    /// Re-resolve which worktree the pane's content belongs to.
-    ///
-    /// Live, not one-shot: the address field lets one pane move between a
-    /// file, `localhost:3000`, and a remote site, and each of those resolves
-    /// to a different worktree or to none — so the affordance has to appear
-    /// and disappear with the content. Resolution itself is subprocess work
-    /// and runs off the main thread; a cached answer comes back
-    /// synchronously, so stepping Back and Forward never flickers the button.
-    private func refreshWorktree() {
-        worktreeGeneration += 1
-        let generation = worktreeGeneration
-        let location = self.location
-        ViewerWorktreeCache.shared.resolve(
-            location: location,
-            originDirectory: originDirectory
-        ) { [weak self] resolved in
-            guard let self, self.worktreeGeneration == generation else { return }
-            guard self.worktree != resolved else { return }
-            self.worktree = resolved
-            // The destination just changed under a composer that is already
-            // open. Closing it silently would be worse than useless — the
-            // half-written report would look filed — so keep the text and
-            // only drop the toolbar when there is nowhere left to file to.
-            if resolved == nil, self.feedbackOpen {
-                self.setFeedbackOpen(false)
-            }
-        }
-    }
-
-    // MARK: - Feedback composer
-
-    /// The composer's contents. Owned here rather than by the toolbar so a
-    /// half-written report survives the toolbar being toggled closed and
-    /// reopened, and survives a detach/re-attach (close then undo).
-    let feedbackModel = ViewerFeedbackModel()
-
-    @Published private(set) var feedbackOpen = false
-    private var feedbackHost: NSHostingView<ViewerFeedbackBar>?
-    /// The bar's top offset. Parked it sits fully behind the chrome bar
-    /// (clipped by it); open it sits flush beneath it.
-    private var feedbackTopConstraint: NSLayoutConstraint?
-    private var feedbackCloseTimer: Timer?
-
-    /// The composer's most recently MEASURED height, reported by the bar as its
-    /// pill grows and shrinks (see `feedbackBarDidChangeHeight`). The content
-    /// inset tracks this so the page reflows in BOTH directions — the un-reclaimed
-    /// space after deleting lines used to leak because nothing recomputed the
-    /// inset on a plain edit.
-    private var feedbackBarHeight: CGFloat = 0
-
-    /// True while the nav-bar / composer slide is animating. Live height
-    /// updates defer to it (the slide animates the inset itself and settles to
-    /// the measured height on completion) rather than snapping it mid-slide.
-    private var chromeAnimating = false
-
-    /// Stable folder name for the report currently being composed, minted when
-    /// the composer opens and cleared on send. The footer link, the files the
-    /// user drops into the folder, and the eventual atomic publish all refer to
-    /// one `temp/feedback/.staging/<stem>` folder for the draft's whole life.
-    /// Nil when no draft is in progress.
-    private(set) var feedbackDraftStem: String?
-
-    func toggleFeedback() {
-        setFeedbackOpen(!feedbackOpen)
-    }
-
-    /// Show or hide the composer. Opening with no worktree is a no-op — there
-    /// would be nowhere to file the report.
-    func setFeedbackOpen(_ open: Bool) {
-        guard feedbackOpen != open else { return }
-        if open, worktree == nil { return }
-        feedbackCloseTimer?.invalidate()
-        feedbackOpen = open
-
-        if open {
-            // Mint the draft's stable staging-folder name so the footer link
-            // has a concrete folder to name and reveal from the moment the
-            // composer appears (the folder itself is created lazily — on reveal
-            // or on send — so a composer opened and closed without a word
-            // leaves nothing behind).
-            if feedbackDraftStem == nil {
-                feedbackDraftStem = ViewerFeedbackReport.makeStem(
-                    date: Date(), suffix: ViewerFeedbackReport.randomSuffix())
-            }
-            mountFeedbackHost()
-            applyFeedbackState(animated: window?.isVisible == true)
-            focusFeedbackInput()
-        } else {
-            applyFeedbackState(animated: window?.isVisible == true)
-            // Hand focus back to the content so the pane is usable again.
-            if let responder = window?.firstResponder as? NSView,
-               let feedbackHost, responder.isDescendant(of: feedbackHost) {
-                focusContent()
-            }
-        }
-    }
-
-    private func mountFeedbackHost() {
-        guard feedbackHost == nil else { return }
-        let host = NSHostingView(
-            rootView: ViewerFeedbackBar(viewerView: self, model: feedbackModel))
-        host.translatesAutoresizingMaskIntoConstraints = false
-        // Height from the content, width from the pane -- same reason as the
-        // nav bar above: this composer spans the full pane, so a published
-        // minimum width would become the pane's minimum width.
-        host.sizingOptions = [.intrinsicContentSize]
-        // Above every content layer, not just the web view: the composer spans
-        // the full pane width just under the nav bar and must never draw BEHIND
-        // the table-of-contents card in the gutter (or an image surface). All
-        // of those mount `.above webView` too, so anchoring to the topmost of
-        // them is what keeps the composer in front regardless of which was
-        // created first. (The chrome bar is lifted back on top just below.)
-        addSubview(host, positioned: .above, relativeTo: topContentLayer)
-        // The chrome bar has to stay on top: the composer parks BEHIND it and
-        // slides out from under it.
-        if let chromeHost {
-            addSubview(chromeHost, positioned: .above, relativeTo: host)
-        }
-        let top = host.topAnchor.constraint(equalTo: topAnchor)
-        NSLayoutConstraint.activate([
-            top,
-            host.leadingAnchor.constraint(equalTo: leadingAnchor),
-            host.trailingAnchor.constraint(equalTo: trailingAnchor),
-        ])
-        feedbackTopConstraint = top
-        feedbackHost = host
-        // Realize the parked position before the first slide, so it animates
-        // in from behind the bar instead of from a zero frame.
-        applyFeedbackState(animated: false)
-    }
-
-    /// Slide the composer out from behind the nav bar (or back under it) and
-    /// move the content down to make room in the same animation group.
-    private func applyFeedbackState(animated: Bool) {
-        if feedbackOpen { feedbackHost?.isHidden = false }
-        applyTopChromeGeometry(animated: animated)
-    }
-
-    /// Put the caret in the composer's text view once SwiftUI has mounted it.
-    private func focusFeedbackInput() {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let feedbackHost,
-                  let textView = Self.firstTextView(in: feedbackHost) else { return }
-            self.window?.makeFirstResponder(textView)
-        }
-    }
-
-    /// The composer's text view inside the mounted bar, if it has rendered.
-    static func firstTextView(in view: NSView) -> ViewerFeedbackTextView? {
-        if let textView = view as? ViewerFeedbackTextView { return textView }
-        for subview in view.subviews {
-            if let found = firstTextView(in: subview) { return found }
-        }
-        return nil
-    }
-
-    /// Take an interactive screen snapshot into the composer (the `+` button).
-    func captureFeedbackScreenshot() {
-        guard let feedbackHost,
-              let textView = Self.firstTextView(in: feedbackHost) else { return }
-        textView.captureScreenshot()
-    }
-
-    /// The draft's staging folder, or nil when there is no draft in progress
-    /// or no worktree to file to. This is what the footer link reveals and
-    /// where the user can drop extra files before sending.
-    var feedbackStagingURL: URL? {
-        guard let worktree, let stem = feedbackDraftStem else { return nil }
-        return ViewerFeedbackReport.stagingDirectory(in: worktree, stem: stem)
-    }
-
-    /// Worktree-relative path of the draft's staging folder, for the composer
-    /// footer (e.g. `temp/feedback/.staging/<stem>`).
-    var feedbackStagingRelativePath: String? {
-        guard let stem = feedbackDraftStem, worktree != nil else { return nil }
-        return "\(ViewerFeedbackReport.stagingRelativePath)/\(stem)"
-    }
-
-    /// What kind of thing the report is about, for the downstream agent
-    /// draining the queue. `image` is called out separately from `file`
-    /// because it changes what the rest of the report means: there is no
-    /// `selection`, there are no `quotes`, and `filePath` names a picture
-    /// rather than something to read.
-    private var feedbackSourceKind: String {
-        if isWebURL { return "web" }
-        return isImageMode ? "image" : "file"
-    }
-
-    /// Reveal the draft's staging folder in Finder, materializing it — the
-    /// draft's images plus a work-in-progress `report.json` — if it doesn't
-    /// exist yet, so opening it never shows a stale or empty draft. The user
-    /// can drop additional files into the folder before sending; the send path
-    /// publishes the whole folder, so those files become part of the report.
-    func revealFeedbackStagingFolder() {
-        guard let worktree, let stem = feedbackDraftStem else { return }
-        let target = ViewerFeedbackReport.stagingDirectory(in: worktree, stem: stem)
-
-        let segments = feedbackModel.segments()
-        let images = feedbackModel.imagePayloads()
-        let quotes = feedbackModel.quotes.map { quote in
-            ViewerFeedbackReport.Quote(
-                number: quote.number, text: quote.text,
-                headingID: quote.headingID, headingText: quote.headingText,
-                blockSelector: quote.blockSelector, blockText: quote.blockText,
-                offsetInBlock: quote.offsetInBlock,
-                documentOffset: quote.documentOffset,
-                // Resolved against the source file at send time, not here.
-                sourceLine: nil)
-        }
-        var context = ViewerFeedbackReport.Context(
-            source: location, sourceKind: feedbackSourceKind)
-        context.filePath = fileURL?.path
-        context.relativePath = fileURL.flatMap {
-            Self.relativePath(of: $0.path, under: worktree.path)
-        }
-        context.pageTitle = title
-        context.paneID = paneID
-        context.viewport = "\(Int(bounds.width))x\(Int(bounds.height))"
-        context.appVersion = Bundle.main
-            .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-
-        do {
-            try ViewerFeedbackReport.stage(
-                segments: segments, images: images, quotes: quotes,
-                worktree: worktree, context: context, stem: stem)
-        } catch {
-            // Still give the reveal something to select so the user can drop
-            // files in — a create-then-open fallback, never a silent no-op.
-            try? FileManager.default.createDirectory(
-                at: target, withIntermediateDirectories: true)
-            Self.logger.warning(
-                "failed to materialize feedback staging folder: \(error)")
-        }
-
-        NSWorkspace.shared.activateFileViewerSelecting([target])
-    }
-
-    /// File the composed report into the detected worktree's queue.
-    ///
-    /// Gathers the page's own context first — what the user had SELECTED, the
-    /// page title — because a report that quotes what someone was pointing at
-    /// is actionable where "this is broken" is not. That read is asynchronous
-    /// (it crosses into the web view), so the write happens in its completion.
-    ///
-    /// On success the composer clears, a confirmation replaces the destination
-    /// line, and the toolbar closes itself — the user is never left unsure
-    /// whether the report was filed.
-    func sendFeedback() {
-        guard let worktree else {
-            feedbackModel.status = .failed("No worktree — nowhere to file this")
-            return
-        }
-        guard !feedbackModel.isEmpty else { return }
-
-        // Snapshot the composer NOW: the JS round-trip below is async, and the
-        // user can keep typing during it.
-        let segments = feedbackModel.segments()
-        let images = feedbackModel.imagePayloads()
-        let quotes = feedbackModel.quotes
-        // Publish THIS draft's staging folder (with any files the user dragged
-        // into it), not a fresh one. Nil when the send skipped the composer.
-        let stem = feedbackDraftStem
-
-        readPageContext { [weak self] pageTitle, selection in
-            guard let self else { return }
-            var context = ViewerFeedbackReport.Context(
-                source: self.location,
-                sourceKind: self.feedbackSourceKind)
-            context.filePath = self.fileURL?.path
-            context.relativePath = self.fileURL.flatMap {
-                Self.relativePath(of: $0.path, under: worktree.path)
-            }
-            context.pageTitle = pageTitle ?? self.title
-            context.selection = selection
-            context.paneID = self.paneID
-            context.viewport = "\(Int(self.bounds.width))x\(Int(self.bounds.height))"
-            context.appVersion = Bundle.main
-                .object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-            self.writeFeedback(
-                segments: segments, images: images, quotes: quotes,
-                worktree: worktree, context: context, stem: stem)
-        }
-    }
-
-    /// Ask the page for its title and the user's current selection.
-    ///
-    /// Best-effort by design: a website that blocks script evaluation, or a
-    /// pane whose page never loaded, must still be able to file feedback — it
-    /// just files it without a quote.
-    private func readPageContext(
-        completion: @escaping (String?, String?) -> Void
-    ) {
-        let js = """
-        (function () {
-          var s = "";
-          try { s = String(window.getSelection()); } catch (e) {}
-          return JSON.stringify({ title: document.title || "", selection: s });
-        })()
-        """
-        var finished = false
-        let finish = { (title: String?, selection: String?) in
-            guard !finished else { return }
-            finished = true
-            completion(title, selection)
-        }
-        // A wedged or hostile page must not strand the send.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { finish(nil, nil) }
-
-        webView.evaluateJavaScript(js) { result, _ in
-            guard let raw = result as? String,
-                  let data = raw.data(using: .utf8),
-                  let parsed = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else {
-                finish(nil, nil)
-                return
-            }
-            let title = (parsed["title"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            let selection = (parsed["selection"] as? String)
-                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-                .flatMap { $0.isEmpty ? nil : $0 }
-            finish(title, selection)
-        }
-    }
-
-    /// Resolve git revision off the main thread, then write. Both are blocking
-    /// work (a subprocess and file I/O) that has no business on the main queue.
-    private func writeFeedback(
-        segments: [ViewerFeedbackReport.Segment],
-        images: [ViewerFeedbackReport.Image],
-        quotes: [ViewerFeedbackQuote],
-        worktree: ViewerWorktree,
-        context: ViewerFeedbackReport.Context,
-        stem: String?
-    ) {
-        let filePath = fileURL?.path
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            var context = context
-            let revision = ViewerWorktreeResolver.revision(at: worktree.path)
-            context.branch = revision.branch
-            context.commit = revision.commit
-
-            // Locate each quote in the SOURCE file. Mapping rendered DOM back
-            // to markdown source is unreliable; searching the file for the
-            // passage is not, and a line number is what a reader actually
-            // wants. Web pages have no source file, so they get nil.
-            let sourceText = filePath.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }
-            let payloadQuotes = quotes.map { quote in
-                ViewerFeedbackReport.Quote(
-                    number: quote.number,
-                    text: quote.text,
-                    headingID: quote.headingID,
-                    headingText: quote.headingText,
-                    blockSelector: quote.blockSelector,
-                    blockText: quote.blockText,
-                    offsetInBlock: quote.offsetInBlock,
-                    documentOffset: quote.documentOffset,
-                    sourceLine: sourceText.flatMap {
-                        Self.lineNumber(of: quote.text, in: $0)
-                    })
-            }
-
-            let result = Result {
-                try ViewerFeedbackReport.write(
-                    segments: segments, images: images, quotes: payloadQuotes,
-                    worktree: worktree, context: context, stem: stem)
-            }
-            DispatchQueue.main.async {
-                guard let self else { return }
-                switch result {
-                case .success(let written):
-                    self.feedbackModel.reset()
-                    // The draft's folder was just published; the next draft
-                    // mints its own stem when the composer next opens.
-                    self.feedbackDraftStem = nil
-                    self.feedbackModel.status = .filed(written.stem)
-                    Self.logger.info(
-                        "filed feedback report \(written.folderURL.path, privacy: .public)")
-                    // Long enough to read the confirmation, short enough that
-                    // the pane gives its space back without being asked.
-                    self.feedbackCloseTimer?.invalidate()
-                    self.feedbackCloseTimer = Timer.scheduledTimer(
-                        withTimeInterval: 1.8, repeats: false
-                    ) { [weak self] _ in
-                        self?.setFeedbackOpen(false)
-                    }
-                case .failure(let error):
-                    self.feedbackModel.status = .failed(Self.feedbackErrorText(error))
-                    Self.logger.warning("failed to file feedback report: \(error)")
-                }
-            }
-        }
-    }
-
-    /// This pane's stable ghoztty id — the same value `+list --json` reports
-    /// and `--target` accepts, so a report names a pane the reader can address.
-    /// Owned by the enclosing `PaneView`, so it is resolved through the tree.
-    var paneID: String? {
-        guard let controller = window?.windowController as? BaseTerminalController,
-              let pane = controller.surfaceTree.first(where: { $0.viewerView === self })
-        else { return nil }
-        return pane.id.uuidString
-    }
-
-    /// The 1-based line in `source` where a quoted passage appears, or nil.
-    ///
-    /// The quote comes from RENDERED text, so it rarely matches the source
-    /// byte-for-byte (markdown syntax, wrapped lines, collapsed whitespace).
-    /// So: try the whole passage first, then its first line, then a
-    /// whitespace-normalized comparison — and give up honestly rather than
-    /// report a line that might be wrong.
-    static func lineNumber(of quote: String, in source: String) -> Int? {
-        let lines = source.components(separatedBy: .newlines)
-        func normalize(_ text: String) -> String {
-            text.components(separatedBy: .whitespacesAndNewlines)
-                .filter { !$0.isEmpty }
-                .joined(separator: " ")
-                .lowercased()
-        }
-
-        let needle = quote.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return nil }
-        // Wrapped rendering means only the first line is likely contiguous.
-        let firstLine = needle
-            .components(separatedBy: .newlines)
-            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? needle
-
-        for (index, line) in lines.enumerated() where line.contains(firstLine) {
-            return index + 1
-        }
-        let target = normalize(firstLine)
-        guard !target.isEmpty else { return nil }
-        for (index, line) in lines.enumerated() where normalize(line).contains(target) {
-            return index + 1
-        }
-        return nil
-    }
-
-    /// A path expressed relative to a containing directory, or nil when it is
-    /// not inside it. The repo-relative form is what a coding agent can act on.
-    static func relativePath(of path: String, under root: String) -> String? {
-        let root = root.hasSuffix("/") ? root : root + "/"
-        guard path.hasPrefix(root) else { return nil }
-        return String(path.dropFirst(root.count))
-    }
-
-    static func feedbackErrorText(_ error: Error) -> String {
-        switch error {
-        case ViewerFeedbackReport.WriteError.empty:
-            return "Nothing to send"
-        case ViewerFeedbackReport.WriteError.danglingImageReference(let number):
-            return "Image #\(number) is missing"
-        default:
-            return "Could not write report: \(error.localizedDescription)"
         }
     }
 
@@ -2135,8 +1578,6 @@ final class ViewerView: NSView, Codable, ObservableObject {
             setTOCItems(ViewerTOCItem.list(from: raw))
         case "active":
             activeHeadingID = payload["id"] as? String
-        case "quote":
-            handleQuoteMessage(payload)
         case "linkMenu":
             presentLinkMenu(payload)
         case "find":
@@ -2168,41 +1609,6 @@ final class ViewerView: NSView, Codable, ObservableObject {
         let point = convert(window.convertPoint(fromScreen: NSEvent.mouseLocation), from: nil)
         BannerLinkOpener(anchor: self).menu(for: target)
             .popUp(positioning: nil, at: point, in: self)
-    }
-
-    /// The page's selection toolbar sent a passage to quote. Opens the
-    /// composer if it is closed — quoting is a request to write feedback — and
-    /// inserts the passage as its own block at the caret.
-    private func handleQuoteMessage(_ payload: [String: Any]) {
-        guard worktree != nil else { return }
-        let text = (payload["text"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        guard !text.isEmpty else { return }
-
-        var quote = ViewerFeedbackQuote(
-            number: feedbackModel.takeQuoteNumber(), text: text)
-        quote.headingID = (payload["headingId"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        quote.headingText = (payload["headingText"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        quote.blockSelector = (payload["blockSelector"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        quote.blockText = (payload["blockText"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        quote.offsetInBlock = (payload["offsetInBlock"] as? Int).flatMap { $0 < 0 ? nil : $0 }
-        quote.documentOffset = (payload["documentOffset"] as? Int).flatMap { $0 < 0 ? nil : $0 }
-
-        setFeedbackOpen(true)
-        // Mount/focus first, then insert at wherever the caret ended up, so
-        // the quote lands in the flow the user is writing rather than always
-        // at the top.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let feedbackHost = self.feedbackHost,
-                  let textView = Self.firstTextView(in: feedbackHost) else { return }
-            let caret = textView.selectedRange()
-            let inserted = self.feedbackModel.insertQuote(quote, at: caret)
-            textView.setSelectedRange(
-                NSRange(location: inserted.location + inserted.length, length: 0))
-            textView.didChangeText()
-            textView.scrollRangeToVisible(textView.selectedRange())
-            self.window?.makeFirstResponder(textView)
-        }
     }
 
     private func setTOCItems(_ items: [ViewerTOCItem]) {
@@ -2722,7 +2128,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
         // The origin directory is the pane's `--working-directory` (or the
         // caller's cwd), persisted in the session manifest — so a restored
         // diff pane re-runs against the same repo it was opened for.
-        originDirectory ?? worktree?.path
+        originDirectory
     }
 
     /// Re-run the diff and reconcile the panel with the result.
@@ -3042,8 +2448,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
         guard findOpen else { return }
         findOpen = false
         unmountFindHost()
-        // Hand focus back to the page so the pane is usable again — the same
-        // thing the feedback composer does when it closes.
+        // Hand focus back to the page so the pane is usable again.
         if let responder = window?.firstResponder as? NSView,
            responder === self || responder.isDescendant(of: self) {
             focusContent()
@@ -3560,8 +2965,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
         // focused element's own responder chain here (so it reaches the field
         // editor, or the WKWebView behind its content view), ahead of super's
         // descent, and only while THIS pane holds the focus so a Cmd-C aimed at
-        // a terminal split is untouched. The feedback composer is excluded: it
-        // services these chords in its own performKeyEquivalent.
+        // a terminal split is untouched.
         if paneHoldsEditingFocus,
            let selector = Self.editingSelector(for: event),
            window?.firstResponder?.tryToPerform(selector, with: nil) == true {
@@ -3587,8 +2991,8 @@ final class ViewerView: NSView, Codable, ObservableObject {
         }
         // Everything inside the pane gets the next claim: the web page (WebKit
         // takes every Command chord here to offer it to the page, and re-sends
-        // the ones the page leaves alone — on that second pass it declines), a
-        // focused text field, the feedback composer.
+        // the ones the page leaves alone — on that second pass it declines), or
+        // a focused text field.
         if super.performKeyEquivalent(with: event) { return true }
         // Nothing in this pane wanted the chord: hand it to Ghoztty's bindings,
         // which a focused terminal would have dispatched itself. Without this
@@ -3718,7 +3122,7 @@ final class ViewerView: NSView, Codable, ObservableObject {
     }
 
     /// True while keyboard focus is anywhere inside THIS viewer pane — its web
-    /// content, its chrome bar's field or buttons, or its feedback composer.
+    /// content, its chrome bar's field or buttons, its find bar.
     /// The guard that keeps the pane-scoped chords from firing for a focused
     /// terminal (or another viewer split) in the same window:
     /// `performKeyEquivalent` is offered to every view, not just the focused one.
@@ -3849,9 +3253,8 @@ final class ViewerView: NSView, Codable, ObservableObject {
         // Absent in state written before the home button existed: such a
         // viewer had never navigated, so where it is IS its home.
         let home = try container.decodeIfPresent(String.self, forKey: .homeLocation)
-        // Absent in state written before feedback capture existed: such a
-        // pane simply has no fallback leg, so a remote/blank location
-        // resolves to no worktree until it is reopened.
+        // Absent in state written before the origin was recorded: such a
+        // pane simply has none.
         let origin = try container.decodeIfPresent(String.self, forKey: .originDirectory)
         self.init(
             location: location,
@@ -4213,8 +3616,8 @@ extension ViewerView: WKNavigationDelegate {
             atPane: myPane,
             direction: .right,
             // A pane opened from a link in this one inherits this one's
-            // origin, so a chain of doc links keeps filing feedback to the
-            // same repo.
+            // origin, so a chain of doc links keeps working against the same
+            // directory.
             viewer: ViewerView(location: location, originDirectory: originDirectory))
     }
 }
@@ -4305,9 +3708,8 @@ extension ViewerView: WKUIDelegate {
         let popup = ViewerView(
             adopting: popupWebView,
             url: navigationAction.request.url,
-            // A popup inherits its opener's origin, so feedback filed from it
-            // still lands in the same repo when the destination can't be
-            // derived from the popup's own (often remote) location.
+            // A popup inherits its opener's origin, as a pane opened from a
+            // link does.
             originDirectory: originDirectory)
 
         // Honor the size the opener asked for. Sign-in / OAuth popups open at a

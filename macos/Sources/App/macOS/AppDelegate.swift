@@ -720,9 +720,8 @@ class AppDelegate: NSObject,
         // being able to display one.
         if !isDirectory.boolValue,
            ViewerView.opensAsViewerWindow(path: filename) {
-            // The file's own directory is also its origin: if the user later
-            // navigates this pane to a dev-server URL, feedback still has a
-            // directory to fall back to.
+            // The file's own directory is also its origin, which panes opened
+            // from this one inherit.
             let pane = PaneView(viewer: ViewerView(
                 location: filename,
                 originDirectory: (filename as NSString).deletingLastPathComponent))

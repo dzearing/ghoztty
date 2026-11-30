@@ -87,7 +87,6 @@ changed).
 | [remote-machines.md](docs/reference/remote-machines.md) | touching remote windows, the close-vs-Disconnect prompt, relay sign-out/enrollment, or `RelayHostAgent` |
 | [viewer-panes.md](docs/reference/viewer-panes.md) | touching viewer panes: `ViewerView`, `src/viewer/` JS, nav bar, find, links, viewer keyboard handling |
 | [viewer-image-and-diff.md](docs/reference/viewer-image-and-diff.md) | touching image panes or `git-status:`/`git-diff:` panes |
-| [viewer-feedback.md](docs/reference/viewer-feedback.md) | touching the feedback composer, quoting, or the `temp/feedback/` report format |
 | [copy-reflow.md](docs/reference/copy-reflow.md) | touching copy/selection formatting or link detection across TUI-wrapped rows (`hard_wrap.zig`) |
 | [terminal-resize.md](docs/reference/terminal-resize.md) | touching resize coalescing/pacing or the prompt-redraw hold |
 | [pane-style.md](docs/reference/pane-style.md) | touching pane looks: elevated/flat, gradients and `--color`, glass tints, focus glow, unfocused dimming |

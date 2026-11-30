@@ -126,7 +126,7 @@ struct ViewerLinkRoutingTests {
 
     @Test func aViewerAnchorHandsOnItsOriginDirectory() {
         // A pane opened from a viewer link inherits the origin, so a chain of
-        // doc links keeps filing feedback to the same repo.
+        // doc links keeps working against the same directory.
         let viewer = ViewerView(location: "/tmp/mock/index.html", originDirectory: "/tmp/repo")
         #expect(viewer.anchorDirectory == "/tmp/repo")
     }

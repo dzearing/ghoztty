@@ -3,8 +3,7 @@
  * Injected as a WKUserScript into EVERY page a viewer shows — the bundled
  * markdown/code/diff template AND arbitrary websites. It cannot live in
  * viewer.js, which is a <script src> inside viewer.html and therefore never
- * reaches a real web page (the same trap that once left quoting working on
- * markdown and silently dead on a website).
+ * reaches a real web page.
  *
  * WHY NOT WKWebView's own `find(_:configuration:)`: it reports only
  * `matchFound`. There is no match COUNT and no ordinal, so "3/17" — the whole
@@ -158,21 +157,12 @@
     let length = 0;
     if (!root) return { text: "", folded: "", nodes: nodes, starts: starts };
 
-    /* `closest()` per text node is the walk's most expensive step; skip it
-     * entirely on the overwhelmingly common page that has no Ghoztty overlay
-     * mounted at all. */
-    const hasOverlay = !!document.querySelector("[data-ghoztty-ui]");
-
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
       acceptNode: function (node) {
         if (!node.nodeValue) return NodeFilter.FILTER_REJECT;
         const parent = node.parentElement;
         if (!parent) return NodeFilter.FILTER_REJECT;
         if (SKIP_TAGS[parent.tagName]) return NodeFilter.FILTER_REJECT;
-        /* Our own overlays (the selection toolbar) are chrome, not content. */
-        if (hasOverlay && parent.closest("[data-ghoztty-ui]")) {
-          return NodeFilter.FILTER_REJECT;
-        }
         return NodeFilter.FILTER_ACCEPT;
       },
     });
@@ -269,8 +259,7 @@
       return;
     }
     /* No Custom Highlight API: show the current match as a selection. Nothing
-     * paints the other matches, but the count and the stepping stay honest.
-     * The selection toolbar fires on mouseup/keyup, so this never pops it. */
+     * paints the other matches, but the count and the stepping stay honest. */
     const selection = window.getSelection();
     if (!selection) return;
     selection.removeAllRanges();

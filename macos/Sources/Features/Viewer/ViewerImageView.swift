@@ -24,8 +24,8 @@ struct ViewerImageGeometry: Equatable {
     ///    Every image pixel lands on exactly one screen pixel, nothing is
     ///    resampled, and a 1px hairline is a 1px hairline — which is the
     ///    entire reason anyone asks for 100% rather than "big enough to read".
-    /// 2. Most of what gets opened in these panes is screen capture — the
-    ///    feedback composer's own screenshots, an agent's render of a UI. Those
+    /// 2. Most of what gets opened in these panes is screen capture — a
+    ///    screenshot, an agent's render of a UI. Those
     ///    are captured at device resolution, so 100% shows them at exactly the
     ///    size they were on screen. One image pixel per *point* would show a 2x
     ///    screenshot at twice the size of the screen it came from.
@@ -131,7 +131,7 @@ struct ViewerImageGeometry: Equatable {
 /// own pixel grid.
 ///
 /// **Why this is not in the web view.** Every other viewer mode is a page, and
-/// the whole stack (find, quoting, the link menu, history) is web-side — so
+/// the whole stack (find, the link menu, history) is web-side — so
 /// rendering an `<img>` would have been the tidier choice architecturally. It
 /// loses the actual requirement. `WKWebView`'s pinch is WebKit's page
 /// magnification: it zooms the whole viewport, has no notion of the image's
@@ -143,8 +143,8 @@ struct ViewerImageGeometry: Equatable {
 /// two-finger double-tap. All of that is free and none of it is reproducible in
 /// a page.
 ///
-/// **What the pane gives up, and what it keeps.** Find-in-page, text selection,
-/// and quoting are meaningless in an image and are declined rather than shown
+/// **What the pane gives up, and what it keeps.** Find-in-page and text
+/// selection are meaningless in an image and are declined rather than shown
 /// broken (see `ViewerView.openFind`). Everything structural is kept, because
 /// an image pane still navigates to the render template behind this surface:
 /// the web view holds a real history entry, so Back out of a website lands on

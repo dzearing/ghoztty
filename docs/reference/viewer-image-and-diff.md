@@ -11,14 +11,14 @@ the diff viewer, `ViewerSidePanel`, or the diff rendering JS.
 the picture on a **native `NSScrollView`**, not as an `<img>` in the web view.
 
 ```bash
-ghoztty +split --target=dev --name=shot --view=temp/feedback/new/x/images/image-1.png
+ghoztty +split --target=dev --name=shot --view=temp/screenshots/settings.png
 ghoztty +new-window --view=~/Desktop/mock.png
 ghoztty +reload --target=shot        # re-decode from disk
 ```
 
 **Why it is native.** Every other viewer mode is a page, and the whole stack —
-find (`src/viewer/find.js`), quoting (`selection.js`), the link menu
-(`links.js`), history — is web-side, so an `<img>` would have been the tidier
+find (`src/viewer/find.js`), the link menu (`links.js`), history — is
+web-side, so an `<img>` would have been the tidier
 choice architecturally. It loses the actual requirement. `WKWebView`'s pinch is
 WebKit's *page* magnification: it has no notion of the image's natural size (so
 no real "fit" and no pixel-exact "100%") and its double-tap smart-zoom targets
@@ -48,8 +48,8 @@ every other file mode shows, rather than a second one written for images.
   is the only definition under which 100% is actually pixel-exact — every image
   pixel lands on one screen pixel, nothing is resampled, and a 1px hairline is
   a 1px hairline, which is the whole reason anyone asks for 100% — and most of
-  what these panes get pointed at is screen capture (the feedback composer's
-  own screenshots, an agent's UI render), which is captured at device
+  what these panes get pointed at is screen capture (screenshots, an agent's
+  UI render), which is captured at device
   resolution, so 100% shows it at exactly the size it was on screen. One image
   pixel per *point* would show a 2x screenshot at twice the size of the screen
   it came from. The natural size comes from the image's REPRESENTATIONS, not
@@ -79,12 +79,8 @@ every other file mode shows, rather than a second one written for images.
   Preview does with nothing selected — the only thing a copy can mean in a
   pane with no text.
 - **What an image pane does NOT have**, and why that is stated rather than
-  faked: **find** (declined — see Find in page), **text selection**, and
-  **quoting**. There is no text. **Feedback capture still works** — the
-  worktree is the image file's own directory, the composer takes a written
-  report and pasted screenshots as usual, and the report's `source.kind` is
-  `image` (rather than `file`) so a downstream agent knows there will be no
-  `selection` and no `quotes`.
+  faked: **find** (declined — see Find in page) and **text selection**. There
+  is no text.
 - **No pop-out or lightbox.** "Make this pane big" is Hero mode
   (`toggle_hero_mode`), which already exists and already works on viewer panes.
   A second expansion affordance would be two answers to one question.

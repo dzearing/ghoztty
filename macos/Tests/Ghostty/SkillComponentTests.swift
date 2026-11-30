@@ -12,14 +12,17 @@ struct SkillComponentTests {
 
     @Test func rollsBackOnPartialFailure() throws {
         let home = try tempHome()
-        // Force the process-feedback write to fail by placing a directory where its SKILL.md should go.
-        let pfPath = home.appendingPathComponent(".copilot/skills/process-feedback/SKILL.md")
-        try FileManager.default.createDirectory(at: pfPath, withIntermediateDirectories: true)
+        let files = try GhosttyAssets.skillFiles("ghoztty").map(\.path)
+        let first = try #require(files.first), last = try #require(files.last)
+        #expect(first != last, "the skill ships more than one file, so a write can fail part-way")
+        // Force the LAST file's write to fail by placing a directory where it should go.
+        let dir = home.appendingPathComponent(".copilot/skills/ghoztty")
+        try FileManager.default.createDirectory(
+            at: dir.appendingPathComponent(last), withIntermediateDirectories: true)
         let c = SkillComponent(agent: .copilot, homeDirectoryURL: home, fileManager: .default)
         #expect(throws: (any Error).self) { try c.install() }
-        // The first (ghoztty) skill must have been rolled back — no partial install left behind.
-        let ghz = home.appendingPathComponent(".copilot/skills/ghoztty/SKILL.md")
-        #expect(!FileManager.default.fileExists(atPath: ghz.path))
+        // The files written before it must have been rolled back — no partial install left behind.
+        #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent(first).path))
     }
 
     @Test func mixedStateReportsOutdated() throws {
@@ -30,16 +33,19 @@ struct SkillComponentTests {
         #expect(c.state() == .outdated)
     }
 
-    @Test func installsBothSkillsIdempotentlyAndDetectsDrift() throws {
+    @Test func installsIdempotentlyAndDetectsDrift() throws {
         let home = try tempHome()
         let c = SkillComponent(agent: .copilot, homeDirectoryURL: home, fileManager: .default)
         #expect(c.state() == .notInstalled)
         try c.install()
         #expect(c.state() == .installed)
         let ghz = home.appendingPathComponent(".copilot/skills/ghoztty/SKILL.md")
-        let pf = home.appendingPathComponent(".copilot/skills/process-feedback/SKILL.md")
         #expect(FileManager.default.fileExists(atPath: ghz.path))
-        #expect(FileManager.default.fileExists(atPath: pf.path))
+        for retired in SkillComponent.retiredSkillNames {
+            #expect(!FileManager.default.fileExists(
+                atPath: home.appendingPathComponent(".copilot/skills/\(retired)").path),
+                "a retired skill (\(retired)) is not installed")
+        }
         try c.install() // idempotent
         #expect(c.state() == .installed)
         try "tampered <!-- ghoztty-managed -->".write(to: ghz, atomically: true, encoding: .utf8)
@@ -87,5 +93,58 @@ struct SkillComponentTests {
         try c.uninstall()
         #expect(FileManager.default.fileExists(atPath: mine.path), "the user's file survives uninstall")
         #expect(!FileManager.default.fileExists(atPath: dir.appendingPathComponent("SKILL.md").path))
+    }
+
+    /// `process-feedback` was installed by earlier versions and is no longer
+    /// shipped. A copy the app installed (it carries the marker) reads as an
+    /// update and goes with it, directory and all — a stale skill would keep
+    /// telling the agent to drain a feedback queue nothing writes any more.
+    @Test func anUpdateRemovesARetiredSkillTheAppInstalled() throws {
+        let home = try tempHome()
+        let c = SkillComponent(agent: .claude, homeDirectoryURL: home, fileManager: .default)
+        try c.install()
+        let retired = home.appendingPathComponent(".claude/skills/process-feedback")
+        try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+        let skill = retired.appendingPathComponent("SKILL.md")
+        try "old skill\n\(SkillComponent.marker)\n".write(to: skill, atomically: true, encoding: .utf8)
+        #expect(c.state() == .outdated)
+
+        try c.install()
+        #expect(!FileManager.default.fileExists(atPath: skill.path))
+        #expect(!FileManager.default.fileExists(atPath: retired.path), "the emptied directory goes too")
+        #expect(c.state() == .installed)
+    }
+
+    /// A file of the user's in a retired skill's directory is theirs: it is
+    /// never touched, keeps the directory, and does not read as an update.
+    @Test func aRetiredSkillKeepsTheUsersOwnFiles() throws {
+        let home = try tempHome()
+        let c = SkillComponent(agent: .claude, homeDirectoryURL: home, fileManager: .default)
+        let retired = home.appendingPathComponent(".claude/skills/process-feedback")
+        try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+        let managed = retired.appendingPathComponent("SKILL.md")
+        let mine = retired.appendingPathComponent("my-notes.md")
+        try "old skill\n\(SkillComponent.marker)\n".write(to: managed, atomically: true, encoding: .utf8)
+        try "my own notes".write(to: mine, atomically: true, encoding: .utf8)
+
+        try c.install()
+        #expect(!FileManager.default.fileExists(atPath: managed.path))
+        #expect(FileManager.default.fileExists(atPath: mine.path))
+        #expect(c.state() == .installed)
+    }
+
+    /// Uninstall takes a retired skill's managed files with it too.
+    @Test func uninstallRemovesARetiredSkillTheAppInstalled() throws {
+        let home = try tempHome()
+        let c = SkillComponent(agent: .claude, homeDirectoryURL: home, fileManager: .default)
+        try c.install()
+        let retired = home.appendingPathComponent(".claude/skills/process-feedback")
+        try FileManager.default.createDirectory(at: retired, withIntermediateDirectories: true)
+        try "old skill\n\(SkillComponent.marker)\n".write(
+            to: retired.appendingPathComponent("SKILL.md"), atomically: true, encoding: .utf8)
+
+        try c.uninstall()
+        #expect(!FileManager.default.fileExists(atPath: retired.path))
+        #expect(c.state() == .notInstalled)
     }
 }
