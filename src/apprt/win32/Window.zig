@@ -14678,14 +14678,12 @@ fn excludeFromGutterClear(self: *Window, hwnd: w32.HWND, dc: w32.HDC) void {
     if (self.stackGrid()) |laid| {
         var grid = laid;
         defer grid.deinit();
-        for (0..grid.result.dividers.items.len) |i| {
-            const r = winRect(grid.dividerGutter(i));
-            _ = w32.ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+        for (grid.result.dividers.items, 0..) |d, i| {
+            self.excludeGutterAsShown(dc, winRect(grid.dividerGutter(i)), d.direction);
         }
         for (grid.result.stack_handles.items, 0..) |sh, i| {
             if (std.meta.activeTag(sh.kind) != .between) continue;
-            const r = winRect(grid.stackHandleGutter(i));
-            _ = w32.ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+            self.excludeGutterAsShown(dc, winRect(grid.stackHandleGutter(i)), sh.direction);
         }
     }
     var it = self.tab_trees[self.active_tab].iterator();
@@ -14696,6 +14694,36 @@ fn excludeFromGutterClear(self: *Window, hwnd: w32.HWND, dc: w32.HDC) void {
         const r = childClientRect(hwnd, h) orelse continue;
         _ = w32.ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
     }
+}
+
+var gutter_clear_laid_only_state: ?bool = null;
+
+/// `GHOZTTY_GUTTER_CLEAR_LAID_ONLY=1` keeps the gutter clear off the laid-out
+/// gutters alone, as before T3969, for an A/B film.
+fn gutterClearLaidOnly() bool {
+    if (gutter_clear_laid_only_state == null)
+        gutter_clear_laid_only_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_GUTTER_CLEAR_LAID_ONLY");
+    return gutter_clear_laid_only_state.?;
+}
+
+/// Keep the gutter clear off a gutter that is still a gutter, both where the
+/// layout puts it and where it is drawn (T3969). Mid-glide - every pointer
+/// move of a divider drag retargets one - the cards and the drag's bar are
+/// drawn short of the laid-out gutter (`litGutterBar`, `Slide.shownGutter`),
+/// so excluding the laid-out one alone let the clear wipe the bar on show,
+/// and the compositor showed that frame before the band paint drew it back:
+/// the bar blinking out for one frame on most pointer moves.
+fn excludeGutterAsShown(self: *const Window, dc: w32.HDC, laid: w32.RECT, dir: pane_stack_layout.Direction) void {
+    _ = w32.ExcludeClipRect(dc, laid.left, laid.top, laid.right, laid.bottom);
+    if (gutterClearLaidOnly()) return;
+    const s = if (self.stack_slide) |*sl| sl else return;
+    const tol: i32 = @intFromFloat(@round(1.5 * self.scale));
+    const at = s.shownGutter(
+        .{ .left = laid.left, .top = laid.top, .right = laid.right, .bottom = laid.bottom },
+        dir == .horizontal,
+        @max(tol, 1),
+    ) orelse return;
+    _ = w32.ExcludeClipRect(dc, at.left, at.top, at.right, at.bottom);
 }
 
 fn paintVacatedGutters(self: *Window, hdc: w32.HDC) void {

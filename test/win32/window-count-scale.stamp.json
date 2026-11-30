@@ -1,15 +1,15 @@
 {
     "guard":  "window-count-scale",
     "script":  "test/win32/window-count-scale.ps1",
-    "generated":  "2026-11-30T01:56:54-08:00",
-    "commit":  "01fdb219f9",
+    "generated":  "2026-11-30T03:13:17-08:00",
+    "commit":  "37292ac652",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "cb4b544d5d88e8f4117a3639f7854eb950e74a9133d6c7166579729bebdfc27e",
                   "src/apprt/win32/occlusion.zig":  "6f49e880e753900a0ef7cc46d71a50237bb9159af49bb2ddf3f66a426c7caa24",
-                  "src/apprt/win32/Window.zig":  "7afedcb7f4a36fab8e2100727d1de35fa2cedb27fdab9845e6d5bd3a7207f21c",
+                  "src/apprt/win32/Window.zig":  "37362646d6839ecb7d4f15f83f6a68feb1b881934aca3543e7e30411c30ccb61",
                   "src/renderer/Thread.zig":  "1de7cfcabea0d5adb638d73d329791642ada45fa295244193aa139d1417b8fac",
                   "test/win32/window-count-scale.ps1":  "eaaf377dc04d8fb75de69f88c357cc69932c8d85f84f25058260dd0e59f7006f"
               },
