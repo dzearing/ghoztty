@@ -354,6 +354,11 @@ pub const Overlay = struct {
     /// overlay on every desk paint, and clearing a desk-sized buffer cost a
     /// glide tick ~0.2 ms a paint.
     clean: bool = true,
+    /// `desk` no longer mirrors the desk visual (T2843): uploads went up
+    /// while nothing painted over the desk, and copying each one here cost a
+    /// glide tick ~0.1 ms for a mirror nobody read. The next `deskUploaded`
+    /// copies its whole source, whatever rects it names.
+    stale: bool = false,
 
     const alloc = std.heap.page_allocator;
 
@@ -361,6 +366,12 @@ pub const Overlay = struct {
         self.desk.deinit(alloc);
         self.px.deinit(alloc);
         self.* = .{};
+    }
+
+    /// An upload went up that `desk` did not follow (T2843): call only while
+    /// the overlay is clear and nothing paints over the desk.
+    pub fn deskSkipped(self: *Overlay) void {
+        self.stale = true;
     }
 
     /// The desk left the compositor: the next upload starts the copy over.
@@ -382,7 +393,8 @@ pub const Overlay = struct {
     /// `keep`, the regions the desk's own blit is clipped away from (a hero
     /// tab's carousel, a running slide). A new size starts both over.
     pub fn deskUploaded(self: *Overlay, src: []const u32, w: i32, h: i32, rects: ?[]const Rect, clears: bool, keep: []const Rect) error{OutOfMemory}!void {
-        var whole = rects == null;
+        var whole = rects == null or self.stale;
+        self.stale = false;
         if (w != self.w or h != self.h) {
             const n: usize = @intCast(w * h);
             try fit(&self.desk, n);
@@ -2708,6 +2720,33 @@ test "T2544: the overlay keeps what the painters drew over the desk, and a desk 
     try std.testing.expectEqual(desk_b, o.desk.items[1]);
     try std.testing.expectEqual(@as(u32, 0xFFAABBCC), o.px.items[1]);
     try std.testing.expect(o.takeDirty() == null);
+}
+
+test "T2843: a mirror that skipped uploads catches up whole on the next one, whatever rects it names" {
+    var o: Overlay = .{};
+    defer o.deinit();
+    var src: [16]u32 = @splat(0xFF10_1010);
+    try o.deskUploaded(&src, 4, 4, null, true, &.{});
+    try std.testing.expect(!o.stale);
+
+    // Two uploads go up that the mirror never followed: anywhere on the desk.
+    for (&src, 0..) |*p, i| p.* = 0xFF20_0000 | @as(u32, @intCast(i));
+    o.deskSkipped();
+    o.deskSkipped();
+    try std.testing.expect(o.stale);
+    try std.testing.expectEqual(@as(u32, 0xFF10_1010), o.desk.items[15]);
+
+    // The next one names a single pixel, and the copy takes the whole source.
+    try o.deskUploaded(&src, 4, 4, &.{.{ .left = 0, .top = 0, .right = 1, .bottom = 1 }}, true, &.{});
+    try std.testing.expect(!o.stale);
+    try std.testing.expectEqualSlices(u32, &src, o.desk.items);
+
+    // Caught up: a partial upload after that copies only what it names again.
+    src[15] = 0xFF30_3030;
+    src[0] = 0xFF40_4040;
+    try o.deskUploaded(&src, 4, 4, &.{.{ .left = 0, .top = 0, .right = 1, .bottom = 1 }}, true, &.{});
+    try std.testing.expectEqual(@as(u32, 0xFF40_4040), o.desk.items[0]);
+    try std.testing.expectEqual(@as(u32, 0xFF20_000F), o.desk.items[15]);
 }
 
 test "T2544: an erase leaves the regions the desk's blit is clipped away from" {

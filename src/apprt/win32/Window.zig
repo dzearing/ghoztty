@@ -13234,6 +13234,9 @@ var stack_ring: trace_ring.Ring(65536, 256) = .{};
 /// `paintMovedBands`' phase ends on the QPC clock (T2732), read by the
 /// vacated-strip paint's stack trace line. UI thread only.
 var moved_band_stamps: struct { desk: i64 = 0, headers: i64 = 0, strips: i64 = 0, flushed: i64 = 0, glow: i64 = 0, under: i64 = 0, glass: i64 = 0 } = .{};
+/// T2843: the desk sink's last send (`deskSinkSend`) on the QPC clock - in,
+/// after the device upload, after the overlay's mirror - and what it sent.
+var sink_stamps: struct { in: i64 = 0, up: i64 = 0, mirror: i64 = 0, rects: i32 = 0, px: i64 = 0 } = .{};
 /// T2947: the glass slices `syncGlassBackdrops` sent during the stamps above,
 /// and what sending them cost (QPC ticks), terminals and viewers apart.
 var glass_send_stats: struct { terms: u32 = 0, term_ticks: i64 = 0, viewers: u32 = 0, viewer_ticks: i64 = 0 } = .{};
@@ -14925,6 +14928,7 @@ fn clearVacatedPaneStrips(self: *Window, hwnd: w32.HWND, old: []const w32.RECT) 
         if (stackTraceOn()) {
             _ = w32.QueryPerformanceCounter(&t_dc);
             moved_band_stamps = .{};
+            sink_stamps = .{};
             glass_send_stats = .{};
             label_cost = .{};
         }
@@ -14969,6 +14973,12 @@ fn clearVacatedPaneStrips(self: *Window, hwnd: w32.HWND, old: []const w32.RECT) 
                 if (lb) |r| r.area() else -1, if (lb) |r| r.len else 0,
                 also_area,          self.pane_desk.also_blit.len,
                 update_rgn_probe.kind, update_rgn_probe.rects,
+            });
+            // T2843: the desk sink's send split - the device upload, then the
+            // overlay's mirror of it - and what went up.
+            const sk = sink_stamps;
+            if (sk.in != 0) stackTrace("stack trace vacated sink in={d} up={d} mirror={d} rects={d} px={d}", .{
+                at(t_in, sk.in), at(sk.in, sk.up), at(sk.up, sk.mirror), sk.rects, sk.px,
             });
             if (lb) |r| for (r.slice()) |q| {
                 stackTrace("stack trace vacated blit l={d} t={d} r={d} b={d}", .{ q.left, q.top, q.right, q.bottom });
@@ -16398,12 +16408,48 @@ fn deskSinkSend(self: *Window, px: []const u32, w: i32, h: i32, rects: ?[]const 
         break :blk buf[0..rr.len];
     } else null;
     const full = host.desk_full;
+    const traced = stackTraceOn();
+    if (traced) {
+        sink_stamps = .{};
+        _ = w32.QueryPerformanceCounter(&sink_stamps.in);
+    }
     // A translucent window's desk is `out`, premultiplied (T2541).
     host.deskPremultiplied(self.deskOpacity() != null);
     host.deskUpload(px, w, h, rs) catch return self.deskVisualFailed();
+    if (traced) _ = w32.QueryPerformanceCounter(&sink_stamps.up);
     // A new surface took the whole buffer, whatever `rs` said.
     const sent = if (host.desk_full != full) null else rs;
-    self.desk_overlay.deskUploaded(px, w, h, sent, erase, self.overlay_keep[0..self.overlay_keep_n]) catch self.overlayFailed();
+    if (traced) {
+        if (sent) |ss| {
+            sink_stamps.rects = @intCast(ss.len);
+            for (ss) |r| sink_stamps.px += @as(i64, r.right - r.left) * (r.bottom - r.top);
+        } else {
+            sink_stamps.rects = -1;
+            sink_stamps.px = @as(i64, w) * h;
+        }
+    }
+    // With nothing painting over the desk the overlay is clear and hidden
+    // (`overlayPrepare`), so nobody reads its mirror of the desk (T2843):
+    // copying every upload into it was ~0.1 ms of each glide tick. It is
+    // marked stale instead, and `overlayPrepare` sends the whole desk again
+    // when a painter comes back.
+    if (!self.over_desk and !overlayMirrorAlways()) {
+        self.desk_overlay.deskSkipped();
+    } else {
+        self.desk_overlay.deskUploaded(px, w, h, sent, erase, self.overlay_keep[0..self.overlay_keep_n]) catch self.overlayFailed();
+    }
+    if (traced) _ = w32.QueryPerformanceCounter(&sink_stamps.mirror);
+}
+
+var overlay_mirror_always_state: ?bool = null;
+
+/// `GHOZTTY_OVERLAY_MIRROR_ALWAYS=1`: the overlay mirrors every desk upload
+/// whether or not anything paints over the desk, as before T2843 - the A/B
+/// control arm.
+fn overlayMirrorAlways() bool {
+    if (overlay_mirror_always_state == null)
+        overlay_mirror_always_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_OVERLAY_MIRROR_ALWAYS");
+    return overlay_mirror_always_state.?;
 }
 
 /// Whether this window's host can carry the overlay (T2544).
@@ -16431,6 +16477,11 @@ fn overlayPrepare(self: *Window, hdc: w32.HDC, area: w32.RECT, hero_split: ?hero
         self.overlay_origin = .{ area.left, area.top };
         self.desk_overlay.reset();
     }
+    // The mirror lapsed while nothing painted over the desk (T2843): this
+    // paint composes and sends the whole desk, so the painters after it
+    // blend against what the visual holds. A paint that reused the last
+    // picture could send nothing at all.
+    if (self.desk_overlay.stale) self.pane_desk.forget();
     var keep: [2]chrome_comp.Rect = undefined;
     var n: usize = 0;
     if (hero_split) |sp| {
