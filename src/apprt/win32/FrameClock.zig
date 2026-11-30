@@ -234,8 +234,9 @@ fn createTimer() ?w32.HANDLE {
 
 /// The display's refresh period as DWM reports it, or null when it will not
 /// say (T2724). Asked each time the clock falls back to its timer, so a
-/// display change between fallbacks is picked up.
-fn displayPeriodNs() ?u64 {
+/// display change between fallbacks is picked up. The window presenter paces
+/// its composes by it too (T3970).
+pub fn displayPeriodNs() ?u64 {
     var info: [w32.DWM_TIMING_INFO_SIZE]u8 align(8) = [_]u8{0} ** w32.DWM_TIMING_INFO_SIZE;
     std.mem.writeInt(u32, info[0..4], w32.DWM_TIMING_INFO_SIZE, .little);
     if (w32.DwmGetCompositionTimingInfo(null, &info) < 0) return null;

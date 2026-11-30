@@ -141,8 +141,27 @@ a second answer from the same seam:
    whatever the texture does not cover with the pane's background color. This
    is `fillUncoveredStrips` (`Surface.zig`) moved here, and it is the T2592 strip cure: a
    resize re-composes textures the presenter already holds, so a strip is
-   never black. Then one `SwapBuffers` at swap interval 1, release the slots
-   it consumed, and stamp the frame-lab trace with each pane's frame id.
+   never black. Then one `SwapBuffers`, release the slots it consumed, and
+   stamp the frame-lab trace with each pane's frame id.
+
+   **The swap does not wait for the vblank, and the compose is paced
+   instead** (T3970). At swap interval 1 the swap held the thread for a whole
+   refresh on every compose (8 ms at 120 Hz, measured), and a compose usually
+   carried only the pane whose frame woke it: a pane landing microseconds
+   later sat out that swap and went out a refresh later, so a six-pane
+   divider drag reached the screen over two or three refreshes and stalled
+   18-42 ms a dozen times per drag (chainfold `-Live`, Ld). Now the swap is
+   at interval 0 (DWM composes the window and shows its newest frame at the
+   vblank, so nothing tears), and `composeHoldNs` holds each compose until
+   half a refresh has passed since the previous one. That cap is the
+   renderers' throttle the blocking swap used to be, and the hold folds
+   panes that land together into one compose. Half a refresh, not a whole
+   one, because the hold has no phase relation to the vblank: a frame that
+   just missed one refresh must still make the next. The period is DWM's
+   (`FrameClock.displayPeriodNs`), re-read each second.
+   `GHOZTTY_PRESENTER_SWAP_INTERVAL=<n>` overrides the interval for
+   measurement, and the stack trace ring carries one `compose` line per
+   compose (began, swap began, swap returned, fresh/blitted/panes).
 
 A resize in the layout pass waits on the presenter's composed frame for the
 new geometry, the way it waits on `frame_event` per pane today.

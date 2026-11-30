@@ -13199,6 +13199,31 @@ pub fn tracePresent(hwnd: ?w32.HWND, drawn: u64, swapped: bool) void {
     present_ring.add("stack trace present hwnd={x} qpc={d} size={d}x{d} swapped={} began={d}", .{ h, t, w, ht, swapped, if (swapped) swap_began_qpc else 0 });
 }
 
+/// QPC now when the stack trace is on, else 0 (no clock read off the trace).
+pub fn traceQpc() i64 {
+    if (!stackTraceOn()) return 0;
+    var t: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&t);
+    return t;
+}
+
+/// One window-presenter compose (T3970): when it began (before its lock),
+/// when its swap began, and when the swap returned (now); how many panes it
+/// took a fresh frame from, blitted, and composed. In the present ring,
+/// beside the pane renderers' presents into their slots.
+pub fn traceCompose(began: i64, swap_began: i64, fresh: usize, blitted: usize, panes: usize) void {
+    if (!stackTraceOn()) return;
+    var t: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&t);
+    if (stackTraceMode() == .log) {
+        log.info("stack trace compose qpc={d} began={d} swap={d} fresh={d} blitted={d} panes={d}", .{ t, began, swap_began, fresh, blitted, panes });
+        return;
+    }
+    present_ring_lock.lock();
+    defer present_ring_lock.unlock();
+    present_ring.add("stack trace compose qpc={d} began={d} swap={d} fresh={d} blitted={d} panes={d}", .{ t, began, swap_began, fresh, blitted, panes });
+}
+
 /// The back-buffer check of a first frame at a new size (T2485 D22 `verify`):
 /// `tries` 0 is the frame's own blit, more is a rebind-and-blit retry, and
 /// `landed=false` is a swap dropped. In the present ring, beside its present.

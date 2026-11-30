@@ -48,6 +48,8 @@ const core = @import("../../renderer/gl_window_presenter.zig");
 const Surface = @import("Surface.zig");
 const Window = @import("Window.zig");
 const App = @import("App.zig");
+const FrameClock = @import("FrameClock.zig");
+const frame_clock = @import("frame_clock.zig");
 
 const log = std.log.scoped(.win32_window_presenter);
 
@@ -741,6 +743,15 @@ fn probeEnabled() bool {
     return std.mem.eql(u8, raw, "1");
 }
 
+/// `GHOZTTY_PRESENTER_SWAP_INTERVAL=<n>` (T3970): the presenter's
+/// `wglSwapIntervalEXT`, for measuring how much of a drag's stall is its swap
+/// waiting on the vblank. Unset means the default below.
+fn swapIntervalOverride() ?i32 {
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_PRESENTER_SWAP_INTERVAL") catch return null;
+    defer std.heap.page_allocator.free(raw);
+    return std.fmt.parseInt(i32, std.mem.trim(u8, raw, " \t\r\n"), 10) catch null;
+}
+
 fn uncomposeLastEnabled() bool {
     const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_PRESENTER_UNCOMPOSED") catch return false;
     defer std.heap.page_allocator.free(raw);
@@ -875,9 +886,10 @@ fn makeLive(hdc: w32.HDC) ?Live {
         _ = api.deleteContext(created.hglrc);
         return null;
     };
-    // One swap per vblank serves every pane of the window: the throttle each
-    // pane's own swap used to give its renderer (design note, frame path 3).
-    if (gl.swapInterval) |si| _ = si(1);
+    // A swap that queues and returns (T3970, `core.swap_interval`); the
+    // throttle each pane's own swap used to give its renderer (design note,
+    // frame path 3) is the compose pacing in `threadMain` now.
+    if (gl.swapInterval) |si| _ = si(swapIntervalOverride() orelse core.swap_interval);
     // The one read framebuffer every pane's slot texture is attached to in
     // turn. FBOs are per context; the textures are the group's.
     var read_fbo: u32 = 0;
@@ -971,6 +983,8 @@ fn threadMain(self: *WindowPresenter) void {
 
     var dev: Device = .{};
     const sim_after = simResetAfter();
+    var pace: Pacer = .init();
+    defer pace.deinit();
     while (true) {
         _ = w32.WaitForSingleObject(self.wake, dev.waitMs());
         if (self.stop.load(.acquire)) break;
@@ -991,7 +1005,10 @@ fn threadMain(self: *WindowPresenter) void {
         if (dev.due()) self.rebuild(hdc, &live, &dev);
         const l = live orelse continue;
         if (dev.lost) continue;
+        pace.hold();
+        if (self.stop.load(.acquire)) break;
         self.compose(l.gl, hdc, l.read_fbo);
+        pace.composed();
 
         // Once per compose, like the renderer's once per frame: is the
         // device still there?
@@ -1006,6 +1023,52 @@ fn threadMain(self: *WindowPresenter) void {
         };
     }
 }
+
+/// Presenter thread: at most two composes per display refresh (T3970,
+/// `core.composeHoldNs`). The hold is a high-resolution waitable timer,
+/// because `Sleep` rounds up to the ~15.6 ms system tick, which would be a
+/// stall of its own. The refresh period is DWM's, re-read once a second so a
+/// display change is followed.
+const Pacer = struct {
+    timer: ?w32.HANDLE,
+    last: ?std.time.Instant = null,
+    period_ns: u64 = frame_clock.default_period_ns,
+    period_read: ?std.time.Instant = null,
+
+    fn init() Pacer {
+        return .{ .timer = w32.CreateWaitableTimerExW(
+            null,
+            null,
+            w32.CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+            w32.TIMER_ALL_ACCESS,
+        ) };
+    }
+
+    fn deinit(self: *Pacer) void {
+        if (self.timer) |t| _ = w32.CloseHandle(t);
+    }
+
+    fn hold(self: *Pacer) void {
+        const now = std.time.Instant.now() catch return;
+        const stale = if (self.period_read) |r| now.since(r) >= std.time.ns_per_s else true;
+        if (stale) {
+            self.period_read = now;
+            if (FrameClock.displayPeriodNs()) |p| self.period_ns = p;
+        }
+        const last = self.last orelse return;
+        const ns = core.composeHoldNs(now.since(last), self.period_ns);
+        if (ns == 0) return;
+        const timer = self.timer orelse return std.Thread.sleep(ns);
+        // Relative due time, in 100 ns units.
+        const due: i64 = -@as(i64, @intCast(@max(ns / 100, 1)));
+        if (w32.SetWaitableTimer(timer, &due, 0, null, null, 0) == 0) return std.Thread.sleep(ns);
+        _ = w32.WaitForSingleObject(timer, w32.INFINITE);
+    }
+
+    fn composed(self: *Pacer) void {
+        self.last = std.time.Instant.now() catch null;
+    }
+};
 
 /// Throw the dead context away and make a new one on the same DC, bump the
 /// generation, and wake every renderer so it rebuilds against it (T2616).
@@ -1086,6 +1149,7 @@ const Taken = struct { link: *PaneLink, released: ?u1 };
 const Shown = struct { surface: *Surface, width: u32, height: u32 };
 
 fn compose(self: *WindowPresenter, gl: Gl, hdc: w32.HDC, read_fbo: u32) void {
+    const compose_began = Window.traceQpc();
     // Held throughout, so an `unlink` waits for this compose to finish with
     // the pane's textures (`PaneLink.unlink`).
     self.mutex.lock();
@@ -1148,7 +1212,9 @@ fn compose(self: *WindowPresenter, gl: Gl, hdc: w32.HDC, read_fbo: u32) void {
     if (comptime builtin.mode == .Debug) {
         if (self.probe) self.probeCenters(gl, n);
     }
+    const swap_began = Window.traceQpc();
     _ = gl_loader.active().swapBuffers(@ptrCast(hdc));
+    Window.traceCompose(compose_began, swap_began, taken_len, blitted, n);
 
     // Every slot this compose let go of may be drawn into again once the GPU
     // is past the composes that read it: fence it, and wake its renderer,

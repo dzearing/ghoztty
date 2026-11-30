@@ -332,10 +332,66 @@ pub fn geometryChanged(prev_ids: []const usize, prev_rects: []const Rect, id: us
 }
 
 // -------------------------------------------------------------------------
+// Compose pacing (T3970).
+// -------------------------------------------------------------------------
+
+/// The swap interval the presenter asks for: 0, so a swap queues the frame
+/// for DWM and returns instead of blocking until the next vblank.
+///
+/// With 1, each swap held the presenter thread for a whole refresh (8 ms at
+/// 120 Hz, measured on every compose of a live chain-fold drag), and a compose
+/// usually carried only the one pane whose frame woke it. A pane whose frame
+/// landed microseconds after that compose's take waited out the whole swap and
+/// then went out in the NEXT compose, a refresh later. So the six panes of a
+/// divider drag reached the screen over two or three refreshes, and the pass
+/// waiting for all of them stalled 18-42 ms a dozen times a drag. A windowed GL
+/// surface is composed by DWM, which shows the newest swapped frame at its own
+/// vblank, so not waiting for the vblank costs no tearing. What the blocking
+/// swap also gave the renderers - a ceiling on how fast they can draw - is
+/// `composeHoldNs`'s job now.
+pub const swap_interval: i32 = 0;
+
+/// How long to hold a compose back, given how long ago the previous compose
+/// was and the display's refresh period: at most two composes per refresh.
+///
+/// The cap is what throttles the pane renderers (each draws into one of two
+/// slots and waits for a compose to hand the other back), and the hold is what
+/// lets panes whose frames land together go out in ONE compose instead of one
+/// each. Half a period, not a whole one: the hold has no phase relation to the
+/// vblank, so a whole-period hold could push a frame that just missed one
+/// refresh past the next as well - the stall this exists to end - while half
+/// a period still lands every frame on the refresh after it was drawn.
+pub fn composeHoldNs(since_last_ns: u64, period_ns: u64) u64 {
+    const min = period_ns / 2;
+    return if (since_last_ns >= min) 0 else min - since_last_ns;
+}
+
+// -------------------------------------------------------------------------
 // Tests.
 // -------------------------------------------------------------------------
 
 const testing = std.testing;
+
+test "composeHoldNs: no hold once half a refresh has passed since the last compose" {
+    const p: u64 = 8_333_333; // 120 Hz
+    try testing.expectEqual(@as(u64, 0), composeHoldNs(p / 2, p));
+    try testing.expectEqual(@as(u64, 0), composeHoldNs(p, p));
+    try testing.expectEqual(@as(u64, 0), composeHoldNs(std.math.maxInt(u64), p));
+}
+
+test "composeHoldNs: a compose sooner than that waits out the rest of the half refresh" {
+    const p: u64 = 16_666_666; // 60 Hz
+    try testing.expectEqual(p / 2, composeHoldNs(0, p));
+    try testing.expectEqual(p / 2 - 1_000_000, composeHoldNs(1_000_000, p));
+    // Never more than half a refresh, so a frame that just missed one
+    // refresh still makes the next one.
+    var since: u64 = 0;
+    while (since < p) : (since += 97_331) try testing.expect(composeHoldNs(since, p) <= p / 2);
+}
+
+test "swap_interval: the presenter's swap does not wait for the vblank" {
+    try testing.expectEqual(@as(i32, 0), swap_interval);
+}
 
 test "choose: off by default, on with the knob, and the composition knob wins" {
     try testing.expectEqual(Path.per_pane, choose(false, false).path);

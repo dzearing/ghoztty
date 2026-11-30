@@ -1,19 +1,18 @@
 {
     "guard":  "window-presenter",
     "script":  "test/win32/window-presenter.ps1",
-    "generated":  "2026-11-27T00:35:41-08:00",
-    "commit":  "09bee2a358",
+    "generated":  "2026-11-30T01:33:08-08:00",
+    "commit":  "01fdb219f9",
     "uncommitted":  [
                         "src/apprt/win32/WindowPresenter.zig",
-                        "src/renderer/gl_window_presenter.zig",
-                        "test/win32/window-presenter.ps1"
+                        "src/renderer/gl_window_presenter.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/WindowPresenter.zig":  "e45b30615ae17c11470c4e0686e98b3aa77d6ef20f68cecb6af2288dbb92a0e7",
-                  "src/renderer/gl_window_presenter.zig":  "49706b18db892df13e3b58824ca883c777f0be96f58d4659d222471ffa44f489",
+                  "src/apprt/win32/WindowPresenter.zig":  "87ab62e2b01cef6ff93b22cfa2d5c13c4b1740e8328d62fbf490996b12368ca0",
+                  "src/renderer/gl_window_presenter.zig":  "d80ac65eecabb515e222ad94ee7518236a5d74d4c5280817a02f4b9fa50d676c",
                   "test/win32/window-presenter.ps1":  "b06942b30d4485bf9012e5530b2ef5c55c34af792beca40e3c16f56f9d44b3c5"
               },
     "code":  {
-                 "test/win32/window-presenter.ps1":  "code1:ff9d330c9bbb9e799a17b1005fa57b6a0f319442dd844189bb71232227c5d479"
+                 "test/win32/window-presenter.ps1":  "code1:7db8236d1ffe08bda1b2a8b3ca2508566b6821745937d6ff5955d3868d1ac7ce"
              }
 }
