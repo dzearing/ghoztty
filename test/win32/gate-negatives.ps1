@@ -384,6 +384,10 @@ $Registry = @(
     # D104's 12am-4am window. Hands work out, refuses none (P0h of the seat
     # harness).
     [pscustomobject]@{ Label = 'NIGHT WINDOW OPEN'; Kind = 'status' }
+    # T3975: the reverse, once the window reads closed - a card it requeued
+    # and nobody reached goes back to its park. Takes work off the queue,
+    # refuses nothing (P0i of the seat harness).
+    [pscustomobject]@{ Label = 'NIGHT WINDOW CLOSED'; Kind = 'status' }
     # T3073: `next` re-queues a parked task whose own date / closed-count
     # trigger fired. Hands work out, refuses none.
     [pscustomobject]@{ Label = 'REQUEUED'; Kind = 'status' }

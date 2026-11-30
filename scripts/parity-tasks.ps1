@@ -503,6 +503,49 @@ function Write-TaskFileText {
     }
 }
 
+# T3975: the night window's requeue note, and the park it records so the
+# card can be put back when the window closes with the run never started.
+$script:NightRequeueMarker = 'night window open at claim time'
+$script:NightRequeueParkTag = 'parked as: '
+
+# The park to restore for a card the night window requeued, or $null. Only a
+# card whose NEWEST progress-log entry is still the requeue note qualifies:
+# any later entry (a claim, a note, a status change) means a turn took it up.
+# The park comes from the note's `parked as:` tail; a note written before
+# T3975 has none, so the last journaled `-> blocked(night window ...)`
+# transition supplies it (parens balanced, since a park may nest them).
+function Get-NightRequeuePark {
+    param([string]$Path)
+    $text = [System.IO.File]::ReadAllText($Path, [System.Text.Encoding]::UTF8)
+    $m = [regex]::Match($text, '(?m)^## Progress log\s*$')
+    if (-not $m.Success) { return $null }
+    $log = $text.Substring($m.Index + $m.Length)
+    $h = [regex]::Match($log, '(?m)^#{1,3} ')
+    if ($h.Success) { $log = $log.Substring(0, $h.Index) }
+    $entries = @($log -split "`r?`n" | Where-Object { $_ -match '^- ' })
+    if ($entries.Count -eq 0) { return $null }
+    $last = [string]$entries[$entries.Count - 1]
+    if ($last.IndexOf($script:NightRequeueMarker) -lt 0) { return $null }
+    $at = $last.LastIndexOf($script:NightRequeueParkTag)
+    if ($at -ge 0) {
+        $park = $last.Substring($at + $script:NightRequeueParkTag.Length).Trim()
+        if ($park -match '^blocked\(night window\b') { return $park }
+    }
+    for ($i = $entries.Count - 2; $i -ge 0; $i--) {
+        $e = [string]$entries[$i]
+        $k = $e.LastIndexOf('-> blocked(night window')
+        if ($k -lt 0) { continue }
+        $s = $k + 3
+        $depth = 0
+        for ($j = $s; $j -lt $e.Length; $j++) {
+            if ($e[$j] -eq '(') { $depth++ }
+            elseif ($e[$j] -eq ')') { $depth--; if ($depth -eq 0) { return $e.Substring($s, $j - $s + 1) } }
+        }
+        return $null
+    }
+    return $null
+}
+
 function Add-ProgressNote {
     param([string]$Path, [string]$NoteText, [string]$SessionId)
     $stamp = (Get-Date).ToString('yyyy-MM-dd HH:mm')
@@ -1821,27 +1864,54 @@ switch ($Command) {
         # exception script does not hold it: the window IS the permission.
         $nightRx = '^blocked\(night window\b'
         $nightParked = @($ordered | Where-Object { $_.Status -match $nightRx -and (Test-SeatMatch $_.Seat $wantSeat) -and (Test-LaneMatch $_.Lane) -and -not $heldElsewhere.ContainsKey($_.Id) })
-        if ($nightParked.Count -gt 0) {
+        # T3975: the other direction. A card the window put back in the queue
+        # and nobody has touched since (its newest log entry is still the
+        # requeue note) is still only a live run; once the window is closed it
+        # goes back on the shelf with the park it had. On 2026-11-30 T2648 and
+        # T2651 were requeued at 00:02, not reached, and handed out at 03:49
+        # with ten minutes of window left and nothing else to do.
+        $nightRequeued = @($ordered | Where-Object { $_.Status -eq 'todo' -and (Test-SeatMatch $_.Seat $wantSeat) -and (Test-LaneMatch $_.Lane) -and -not $heldElsewhere.ContainsKey($_.Id) } | ForEach-Object {
+            $park = Get-NightRequeuePark -Path $_.Path
+            if ($park) { [pscustomobject]@{ Task = $_; Park = $park } }
+        })
+        if ($nightParked.Count -gt 0 -or $nightRequeued.Count -gt 0) {
             $night = $null
             try {
                 . (Join-Path $RepoRoot 'scripts\lib\NightWindow.ps1')
                 $night = Get-NightWindow -Lane (Get-ThisLaneId) -Repo $RepoRoot
             }
             catch { Write-Host ("      WARNING: night window not checked: {0}" -f $_.Exception.Message) }
-            if ($night -and $night.Open) {
+            if ($night -and $night.Open -and $nightParked.Count -gt 0) {
                 Write-Host ("NIGHT WINDOW OPEN ({0}): {1} parked for D104's window - back in the queue now" -f $night.Reason, (($nightParked | ForEach-Object { $_.Id }) -join ', '))
                 foreach ($p in $nightParked) {
+                    $was = [string]$p.Status
                     $p.Status = 'todo'
                     if ($Claim) {
                         $pt = [System.IO.File]::ReadAllText($p.Path, [System.Text.Encoding]::UTF8)
                         $pt = [regex]::Replace($pt, '(?m)^status:\s*.*$', 'status: "todo"', 1)
                         Write-TaskFileText -Path $p.Path -Text $pt
-                        Add-ProgressNote -Path $p.Path -SessionId $Session -NoteText ("night window open at claim time ({0}): back to todo for the live run. Run it NOW, asking scripts\night-window.ps1 check before EACH live script; if it says CLOSED, commit what ran and re-park as blocked(night window: <what is left>)." -f $night.Reason)
+                        Add-ProgressNote -Path $p.Path -SessionId $Session -NoteText ("{0} ({1}): back to todo for the live run. Run it NOW, asking scripts\night-window.ps1 check before EACH live script; if it says CLOSED, commit what ran and re-park as blocked(night window: <what is left>). {2}{3}" -f $script:NightRequeueMarker, $night.Reason, $script:NightRequeueParkTag, $was)
                     }
                 }
             }
-            elseif ($night) {
-                Write-Host ("      parked for the night window: {0} ({1})" -f (($nightParked | ForEach-Object { $_.Id }) -join ', '), $night.Reason)
+            elseif ($night -and -not $night.Open) {
+                if ($nightRequeued.Count -gt 0) {
+                    Write-Host ("NIGHT WINDOW CLOSED ({0}): {1} requeued for the window and never reached - back on the shelf" -f $night.Reason, (($nightRequeued | ForEach-Object { $_.Task.Id }) -join ', '))
+                    foreach ($r in $nightRequeued) {
+                        $r.Task.Status = $r.Park
+                        if ($Claim) {
+                            $pt = [System.IO.File]::ReadAllText($r.Task.Path, [System.Text.Encoding]::UTF8)
+                            $json = ConvertTo-Json $r.Park -Compress
+                            $pt = [regex]::Replace($pt, '(?m)^status:\s*.*$', { param($m) 'status: ' + $json }, 1)
+                            Write-TaskFileText -Path $r.Task.Path -Text $pt
+                            Add-ProgressNote -Path $r.Task.Path -SessionId $Session -NoteText ("night window closed at claim time ({0}) and the live run was never started: back to {1}" -f $night.Reason, $r.Park)
+                        }
+                    }
+                    $nightParked = @($nightParked) + @($nightRequeued | ForEach-Object { $_.Task })
+                }
+                if ($nightParked.Count -gt 0) {
+                    Write-Host ("      parked for the night window: {0} ({1})" -f (($nightParked | ForEach-Object { $_.Id }) -join ', '), $night.Reason)
+                }
             }
         }
 

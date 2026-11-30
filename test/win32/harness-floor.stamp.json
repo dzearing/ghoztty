@@ -1,14 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-29T23:55:14-08:00",
-    "commit":  "933d53453a",
+    "generated":  "2026-11-30T04:16:08-08:00",
+    "commit":  "0d966e2062",
     "uncommitted":  [
-                        "test/win32/click-coord-audit.ps1",
-                        "test/win32/lib/UiaProbe.ps1",
-                        "test/win32/lib/WebViewCdp.ps1",
-                        "test/win32/viewer-narrow-pane.ps1",
-                        "test/win32/viewer-nav-buttons.ps1"
+                        "test/win32/gate-negatives.ps1",
+                        "test/win32/parity-tasks-seat.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -203,7 +200,7 @@
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854",
                   "test/win32/fullscreen-guard.ps1":  "9ee58513d37b94ce12024ae726dd6d65dac625528cfecfd60d0682c18ece9436",
-                  "test/win32/gate-negatives.ps1":  "af702e8a4ffcd45a0fd234fb8aa2015680b1f964c3024b9faa075b010fd926a1",
+                  "test/win32/gate-negatives.ps1":  "f9b6454165621fe54bea9a4d40629b09f3b6a0ffc117348394a7926b1188564a",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "3a87a2acf4ebca9c19323687ecd65919747f3691aa09eb9eb245f19246d30711",
@@ -465,7 +462,7 @@
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",
-                  "test/win32/parity-tasks-seat.ps1":  "822fb3fcfb35cff18a4d140f2ce7a247a30c8a36a48edd32b8430282b628b2fd",
+                  "test/win32/parity-tasks-seat.ps1":  "f87d79e4ff02dff38f997ee1eae4c4429ee8358354831bc2e4a5a2d0ffaf5c74",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2",
                   "test/win32/perf-baseline-reader.ps1":  "f6d72e03796357b64086a1d5dfff154c2285d9bc93f13866f121429eb73f0276",

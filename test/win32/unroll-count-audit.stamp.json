@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-11-30T00:19:29-08:00",
-    "commit":  "27ef7e7fff",
+    "generated":  "2026-11-30T04:03:17-08:00",
+    "commit":  "0d966e2062",
     "uncommitted":  [
-                        "scripts/resize-sync-onscreen.ps1"
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
@@ -116,7 +116,7 @@
                   "scripts/night-window.ps1":  "881c9ad6bfc0ca136b5a653fc0bb3055f55815975cfdae73f2aa76c9a5731f04",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "a86534cef6e7b7b2e81732cb1bfcd59b883adc3906075cf3d9914bf522ce820f",
+                  "scripts/parity-tasks.ps1":  "7a6d709b690b858b18fb808476729613ed9dc7bc3ae25dfd327ac733e564ce0a",
                   "scripts/perf-baseline.ps1":  "7b2d6b59c7a20654fb4f1a8ea40dae951a2be4c03734bd33768b4d049a88b91f",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",

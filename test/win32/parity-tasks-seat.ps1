@@ -953,6 +953,80 @@ try {
     $env:GHOZTTY_LOOP_LANE = $prevLane
 }
 
+""
+"P0i. a card the window requeued and nobody reached goes back on the shelf when it closes (T3975)"
+# 2026-11-30: T2648 and T2651 were requeued at 00:02, never reached, and
+# handed out at 03:49 with ten minutes of window left and nothing to run.
+function Add-FixtureLog {
+    param([string]$Id, [string[]]$Entries)
+    $p = Join-Path $fixture "$Id.md"
+    $t = [System.IO.File]::ReadAllText($p) + "`n## Progress log`n`n" + (($Entries | ForEach-Object { "- $_" }) -join "`n") + "`n"
+    [System.IO.File]::WriteAllText($p, $t, (New-Object System.Text.UTF8Encoding $false))
+}
+$prevPresence = $env:GHOZTTY_TEST_FORCE_USER_PRESENCE
+$prevDisplay = $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE
+$prevNow = $env:GHOZTTY_NIGHT_WINDOW_NOW
+$prevLane = $env:GHOZTTY_LOOP_LANE
+try {
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    Reset-Fixture
+    $parkA = 'blocked(night window: film divider-flicker.ps1 -Live (vertical, 1/4/9 panes) and read ''banner path visual='')'
+    New-FixtureTask -Id 'T1' -Status $parkA -PriorityLine 'priority: "P0"'
+    New-FixtureTask -Id 'T3' -Status 'blocked(night window: chainfold.ps1 -Live x3)' -PriorityLine 'priority: "P0"'
+    New-FixtureTask -Id 'T2' -Status 'todo' -PriorityLine 'priority: "P2"'
+    # Midnight: both come back; the claim takes T1 and T3 is left unreached.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T00:02:00'
+    $r = Task-Run @('next', '-Claim')
+    $t1 = Get-Content -Raw (Join-Path $fixture 'T1.md')
+    $t3 = Get-Content -Raw (Join-Path $fixture 'T3.md')
+    Assert 'P0i1 the requeue note records the park it lifted' ($t3 -match '(?m)^status: "todo"$' -and $t3 -match 'parked as: blocked\(night window: chainfold\.ps1 -Live x3\)')
+    # Still inside the window: an unreached requeue stays in the queue.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T01:30:00'
+    $r = Task-Run @('next')
+    Assert 'P0i2 window still open: the unreached card stays todo and is next' ($r.Out -match 'NEXT: T3' -and $r.Out -notmatch 'back on the shelf')
+    # 03:55: the window reads closed (too little time). Plain next names it and
+    # skips it but writes nothing.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-11-30T03:55:00'
+    $r = Task-Run @('next')
+    Assert 'P0i3 window closed: the unreached card is named back on the shelf and skipped' ($r.Out -match 'NIGHT WINDOW CLOSED[^\r\n]*: T3 requeued' -and $r.Out -match 'NEXT: T2')
+    Assert 'P0i4 plain next writes nothing' ((Get-Content -Raw (Join-Path $fixture 'T3.md')) -match '(?m)^status: "todo"$')
+    # T1's turn finished, so the claim below is not a RESUME of it.
+    $p1 = Join-Path $fixture 'T1.md'
+    [System.IO.File]::WriteAllText($p1, ([System.IO.File]::ReadAllText($p1) -replace '(?m)^status: "in-progress"$', 'status: "done"'), (New-Object System.Text.UTF8Encoding $false))
+    $r = Task-Run @('next', '-Claim')
+    $t3 = Get-Content -Raw (Join-Path $fixture 'T3.md')
+    Assert 'P0i5 next -Claim restores the exact park, with a note' ($t3 -match '(?m)^status: "blocked\(night window: chainfold\.ps1 -Live x3\)"$' -and $t3 -match 'night window closed at claim time')
+    Assert 'P0i6 and claims the real next card instead' ((Get-Content -Raw (Join-Path $fixture 'T2.md')) -match '(?m)^status: "in-progress"$')
+    # A requeue note from before T3975 carries no park: the last journaled
+    # transition supplies it, nested parens and all.
+    Reset-Fixture
+    New-FixtureTask -Id 'T4' -Status 'todo' -PriorityLine 'priority: "P0"'
+    Add-FixtureLog -Id 'T4' -Entries @(
+        '2026-11-29 15:00: status: in-progress -> blocked(night window: film (vertical) at 1/4/9 panes) (by only the film is left)',
+        '2026-11-30 00:02: night window open at claim time (D104''s window, 237 min left): back to todo for the live run.')
+    # Negative: a card a turn took up after the requeue is left alone.
+    New-FixtureTask -Id 'T5' -Status 'todo' -PriorityLine 'priority: "P0"'
+    Add-FixtureLog -Id 'T5' -Entries @(
+        '2026-11-29 15:00: status: in-progress -> blocked(night window: chainfold.ps1 -Live) (by x)',
+        '2026-11-30 00:02: night window open at claim time (x): back to todo for the live run.',
+        '2026-11-30 00:57: night window run: 3/3 pass; left: T3970 closes')
+    New-FixtureTask -Id 'T6' -Status 'todo' -PriorityLine 'priority: "P2"'
+    $r = Task-Run @('next', '-Claim')
+    $t4 = Get-Content -Raw (Join-Path $fixture 'T4.md')
+    Assert 'P0i7 a pre-T3975 note: the park comes from the journal, parens balanced' ($t4 -match '(?m)^status: "blocked\(night window: film \(vertical\) at 1/4/9 panes\)"$')
+    Assert 'P0i8 a card a turn took up after the requeue stays in the queue' ($r.Out -match 'NEXT: T5' -and $r.Out -notmatch 'T5 requeued')
+} catch {
+    "  FAIL P0i the night-window shelf section threw: $_"
+    $script:failures++
+} finally {
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = $prevPresence
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $prevDisplay
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = $prevNow
+    $env:GHOZTTY_LOOP_LANE = $prevLane
+}
+
 "P. set-status gates the way OUT of blocked(...)"
 Reset-Fixture
 $unblockText = 'powercfg PROCTHROTTLEMAX must read 99 (boost off) before this comes back.'
