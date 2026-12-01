@@ -1,13 +1,13 @@
 {
     "guard":  "resize-flicker",
     "script":  "test/win32/resize-flicker.ps1",
-    "generated":  "2026-11-29T15:27:55-08:00",
-    "commit":  "ad0ab5c47a",
+    "generated":  "2026-12-01T07:26:28-08:00",
+    "commit":  "ca540c2489",
     "uncommitted":  [
                         "src/apprt/win32/resize_paint.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/resize_paint.zig":  "0268a8535270a2622b30e7c5f4fd82f41481d3f237409fd56d9e023172f9968d",
+                  "src/apprt/win32/resize_paint.zig":  "3c1949ba0125b52bc8f705fd005023cb00fd43707f9c8d7379d09c962b60fa66",
                   "test/win32/resize-flicker.ps1":  "f524c81c21fe503a6f572e179c4cb33c0d12b0180772402b3622774370d99ae1"
               },
     "code":  {
