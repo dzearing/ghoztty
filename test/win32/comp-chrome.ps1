@@ -145,6 +145,9 @@ function Test-DrawsText($target) {
 
 $readyLine = 'chrome composition host ready: target_hr=0x00000000 d2d_hr=0x00000000 adapter=(hardware|warp)'
 $anyHost = 'chrome composition'
+# T3309: Host.deinit logs what its final Release() of the DComp device left.
+$teardownLine = 'chrome composition host torn down: dcomp_refs_left=\d+'
+$teardownLeak = 'chrome composition host torn down: dcomp_refs_left=[1-9]'
 $unavailLine = 'chrome composition host unavailable'
 
 function Start-Arm($name, [string[]]$Extra = @()) {
@@ -269,6 +272,14 @@ try {
     $windows = Count-Log $b.Err "$readyLine rebuilds=0"
     Assert "B3 one loss per window, never a rebuild loop ($lost losses, $windows windows)" ($lost -ge 1 -and $lost -le $windows)
     Assert "B4 the app is still running and the pane draws" ((Test-Alive $b) -and (Test-DrawsText $b.Target))
+    # B5 (T3309): the rebuild tore the old host down, and the device let go
+    # of everything released before it. A teardown that commits only BEFORE
+    # its releases leaves the visuals and window-sized surfaces pending, each
+    # holding the device, for the life of the process (T2772's measurement).
+    $tdAll = Count-Log $b.Err $teardownLine
+    $tdLeak = Count-Log $b.Err $teardownLeak
+    Assert "B5 the rebuild's teardown left the DComp device with no references ($tdAll teardowns, $tdLeak with refs left)" `
+        ($tdAll -ge 1 -and $tdLeak -eq 0)
 
     # ========================================================================
     "== C: the Direct2D context draws a test fill the target shows"
@@ -373,6 +384,57 @@ try {
     for ($t = 0; $t -lt 50 -and [CcStyle]::CountClass($g.Top, 'GhozttyViewer') -lt 1; $t++) { Start-Sleep -Milliseconds 200 }
     Assert-ChildrenLayered 'G4' $g.Top $true
     Assert "G5 the app is still running" (Test-Alive $g)
+    # G6 (T3309): since T3191 the workspace switch above surrenders the
+    # window, tearing a chrome host down; every such teardown must leave the
+    # device with nothing pending.
+    $tdAll = 0
+    for ($t = 0; $t -lt 25 -and $tdAll -lt 1; $t++) {
+        $tdAll = Count-Log $g.Err $teardownLine
+        if ($tdAll -lt 1) { Start-Sleep -Milliseconds 200 }
+    }
+    $tdLeak = Count-Log $g.Err $teardownLeak
+    Assert "G6 the workspace switch's teardown left the DComp device with no references ($tdAll teardowns, $tdLeak with refs left)" `
+        ($tdAll -ge 1 -and $tdLeak -eq 0)
+
+    # ========================================================================
+    "== H: many workspace switches do not pile up GPU memory (T3309)"
+    # ========================================================================
+    # Every show of the other workspace surrenders the window and tears a
+    # chrome host down (T3191). A teardown that left its released visuals
+    # pending would keep the desk and caption surfaces (~2.8 MB at this
+    # size) each time: 40 teardowns would read 100+ MB. On 2026-11-30 the
+    # old commit-before-release order read flat here too (99.8 MB throughout),
+    # so this guards the outcome rather than the order.
+    $st = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    $names = @(@($st.data.workspaces) | ForEach-Object { [string]$_.name })
+    "  workspaces: $($names -join ', ')"
+    $gpid = $g.App.Pid
+    function Get-GpuMb($p) {
+        $paths = @("\GPU Process Memory(pid_$($p)_*)\Dedicated Usage", "\GPU Process Memory(pid_$($p)_*)\Shared Usage")
+        try { $s = (Get-Counter -Counter $paths -ErrorAction Stop).CounterSamples } catch { return -1 }
+        return [math]::Round((($s | Measure-Object -Property CookedValue -Sum).Sum) / 1MB, 1)
+    }
+    $other = $names | Where-Object { $_ -ne 'chromeg' } | Select-Object -First 1
+    $before = Get-GpuMb $gpid
+    $td0 = Count-Log $g.Err $teardownLine
+    for ($i = 0; $i -lt 20; $i++) {
+        [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$other"))
+        Start-Sleep -Milliseconds 250
+        [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=chromeg'))
+        Start-Sleep -Milliseconds 250
+        if ($i % 5 -eq 4) { "  after $($i + 1) round trips: gpu=$(Get-GpuMb $gpid) MB teardowns=$((Count-Log $g.Err $teardownLine) - $td0)" }
+    }
+    # Wait for the last switch's teardown to have logged before sampling.
+    for ($t = 0; $t -lt 25 -and ((Count-Log $g.Err $teardownLine) - $td0) -lt 40; $t++) { Start-Sleep -Milliseconds 200 }
+    $after = Get-GpuMb $gpid
+    $tdN = (Count-Log $g.Err $teardownLine) - $td0
+    "  gpu before=$before MB after=$after MB over $tdN teardowns"
+    Assert "H1 the switches tore chrome hosts down ($tdN of 40)" ($tdN -ge 30)
+    Assert "H2 the process's GPU memory did not pile up (before=$before MB after=$after MB; leak would add 100+)" `
+        ($before -ge 0 -and $after -ge 0 -and ($after - $before) -lt 25)
+    Assert "H3 every teardown left the device with no references ($(Count-Log $g.Err $teardownLeak) with refs left)" `
+        ((Count-Log $g.Err $teardownLeak) -eq 0)
+    Assert "H4 the app is still running and the workspace draws" ((Test-Alive $g) -and (Test-DrawsText 'chromeg'))
 
     [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
 

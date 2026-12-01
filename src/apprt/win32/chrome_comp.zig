@@ -668,8 +668,15 @@ fn query(obj: Obj, iid: *const GUID) Error!Obj {
 }
 
 fn release(obj: Obj) void {
+    _ = releaseCount(obj);
+}
+
+/// `Release()`, returning the count it leaves. COM documents the value as a
+/// diagnostic only; the teardown logs it for the device, where 0 is what
+/// proves nothing released before it is still pending (T3309).
+fn releaseCount(obj: Obj) u32 {
     const F = *const fn (Obj) callconv(.winapi) u32;
-    _ = slot(F, obj, 2)(obj);
+    return slot(F, obj, 2)(obj);
 }
 
 // The composition thread's writes (T2770). DirectComposition objects are
@@ -2569,7 +2576,18 @@ pub const Host = struct {
         if (self.backstop_surface) |s| release(s);
         if (self.base_visual) |v| release(v);
         release(self.target);
-        release(self.dcomp);
+        // DComp destroys a released object only at its device's next Commit
+        // (T2606/T2772), so commit once after the releases, then let the
+        // device go - the order every sibling host uses. Audit-4 (PA-M19)
+        // inferred the earlier commit-only-before order leaked the desk and
+        // overlay surfaces on every teardown; T3309 measured it here and it
+        // did not (device at 0 refs, GPU memory flat over 40 workspace-switch
+        // teardowns), because this interface is the device's last reference
+        // and its final Release takes the tree with it. The commit stays as
+        // the safe order; comp-chrome.ps1 B5/G6/H guard both readings.
+        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
+        const left = releaseCount(self.dcomp);
+        log.info("chrome composition host torn down: dcomp_refs_left={d}", .{left});
         release(self.d2d);
         release(self.d2d_device);
         release(self.d2d_factory);
