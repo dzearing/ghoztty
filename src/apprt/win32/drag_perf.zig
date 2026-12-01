@@ -797,3 +797,138 @@ test "T2455: the widest gap is owned by the tick before it, or by what ran betwe
     g.record(.{ .cost_us = 2_000 }, 34_000, 16_250, .{ .motions = 2, .motion_us = 25_000 });
     try testing.expectEqual(GlideStats.Owner.motion, g.worst.owner());
 }
+
+/// Where a whole glide's laid ticks spent their time, as means (T3987):
+/// the split `GlideStats` cannot give, since it keeps only the worst and
+/// the costliest tick whole. A focus-driven fold glide (no drag) never
+/// reaches `reportGlideCost`, so this is the line that names the phase a
+/// glide's MEAN tick is over the frame on - without the stack trace, whose
+/// stamps and landing flush move the very cost being measured. `cpu_us` is
+/// the UI thread's own CPU over the tick (thread cycles): a mean cost well
+/// above it is a tick that waited (on DWM, a window call), not one that
+/// computed.
+pub const GlideSplit = struct {
+    ticks: u64 = 0,
+    cost_us: u64 = 0,
+    cpu_us: u64 = 0,
+    step_us: u64 = 0,
+    place_us: u64 = 0,
+    paint_us: u64 = 0,
+    cards_us: u64 = 0,
+    overlay_us: u64 = 0,
+    wait_us: u64 = 0,
+    flush_us: u64 = 0,
+
+    /// The phases `top` chooses among, in the order the line prints them.
+    pub const Part = enum { step, place, paint, cards, overlay, wait, flush, rest };
+
+    /// One laid tick: its wall cost, its thread CPU, and its pass's parts.
+    pub fn add(self: *GlideSplit, cost_us: u64, cpu_us: u64, parts: GlideStats.Parts) void {
+        self.ticks += 1;
+        self.cost_us +|= cost_us;
+        self.cpu_us +|= cpu_us;
+        self.step_us +|= parts.step_us;
+        self.place_us +|= parts.place_us;
+        self.paint_us +|= parts.paint_us;
+        self.cards_us +|= parts.cards_us;
+        self.overlay_us +|= parts.overlay_us;
+        self.wait_us +|= parts.wait_us;
+        self.flush_us +|= parts.flush_us;
+    }
+
+    pub fn reset(self: *GlideSplit) void {
+        self.* = .{};
+    }
+
+    fn per(self: GlideSplit, total: u64) u64 {
+        if (self.ticks == 0) return 0;
+        return total / self.ticks;
+    }
+
+    /// The mean of one part over the glide's laid ticks; `rest` is the cost
+    /// no named part accounts for (the tick's own bookkeeping, the strip
+    /// faces' pre-pass, logging), never below zero.
+    pub fn mean(self: GlideSplit, p: Part) u64 {
+        return switch (p) {
+            .step => self.per(self.step_us),
+            .place => self.per(self.place_us),
+            .paint => self.per(self.paint_us),
+            .cards => self.per(self.cards_us),
+            .overlay => self.per(self.overlay_us),
+            .wait => self.per(self.wait_us),
+            .flush => self.per(self.flush_us),
+            .rest => self.per(self.cost_us -| (self.step_us +| self.place_us +| self.paint_us +|
+                self.cards_us +| self.overlay_us +| self.wait_us +| self.flush_us)),
+        };
+    }
+
+    pub fn meanCostUs(self: GlideSplit) u64 {
+        return self.per(self.cost_us);
+    }
+
+    pub fn meanCpuUs(self: GlideSplit) u64 {
+        return self.per(self.cpu_us);
+    }
+
+    /// The mean wall time the UI thread was not running in a tick.
+    pub fn meanOffCpuUs(self: GlideSplit) u64 {
+        return self.per(self.cost_us -| self.cpu_us);
+    }
+
+    /// The part with the largest mean - the one to cut first. The first in
+    /// `Part` order wins a tie; `rest` on an empty split.
+    pub fn top(self: GlideSplit) Part {
+        var best: Part = .rest;
+        var best_us: u64 = 0;
+        inline for (std.meta.fields(Part)) |f| {
+            const p: Part = @enumFromInt(f.value);
+            const us = self.mean(p);
+            if (us > best_us) {
+                best = p;
+                best_us = us;
+            }
+        }
+        return best;
+    }
+};
+
+test "T3987: a glide's split is the mean of each part over its laid ticks" {
+    var s: GlideSplit = .{};
+    try testing.expectEqual(@as(u64, 0), s.meanCostUs());
+    try testing.expectEqual(GlideSplit.Part.rest, s.top());
+    // Two ticks off the 2026-12-01 steady fold glide, display off.
+    s.add(4_000, 3_900, .{ .place_us = 2_000, .paint_us = 1_600, .cards_us = 200, .overlay_us = 40 });
+    s.add(4_400, 4_100, .{ .place_us = 2_200, .paint_us = 1_800, .cards_us = 100, .overlay_us = 20, .step_us = 2 });
+    try testing.expectEqual(@as(u64, 2), s.ticks);
+    try testing.expectEqual(@as(u64, 4_200), s.meanCostUs());
+    try testing.expectEqual(@as(u64, 4_000), s.meanCpuUs());
+    try testing.expectEqual(@as(u64, 200), s.meanOffCpuUs());
+    try testing.expectEqual(@as(u64, 2_100), s.mean(.place));
+    try testing.expectEqual(@as(u64, 1_700), s.mean(.paint));
+    try testing.expectEqual(@as(u64, 150), s.mean(.cards));
+    // 8_400 - (2 + 4_200 + 3_400 + 300 + 60) = 438 over two ticks.
+    try testing.expectEqual(@as(u64, 219), s.mean(.rest));
+    try testing.expectEqual(GlideSplit.Part.place, s.top());
+    s.reset();
+    try testing.expectEqual(@as(u64, 0), s.ticks);
+}
+
+test "T3987: a tick that waited reads as off-CPU, and parts over the cost leave no negative rest" {
+    var s: GlideSplit = .{};
+    // A lit-display tick: 10 ms wall, 4 ms of it the thread's own.
+    s.add(10_000, 4_000, .{ .place_us = 7_000, .paint_us = 2_000 });
+    try testing.expectEqual(@as(u64, 6_000), s.meanOffCpuUs());
+    try testing.expectEqual(GlideSplit.Part.place, s.top());
+    // Timers that overlap (a wait inside a place) can sum past the cost.
+    s.reset();
+    s.add(5_000, 6_000, .{ .place_us = 4_000, .wait_us = 3_000 });
+    try testing.expectEqual(@as(u64, 0), s.mean(.rest));
+    try testing.expectEqual(@as(u64, 0), s.meanOffCpuUs());
+    // A tie goes to the first part in order.
+    s.reset();
+    s.add(4_000, 4_000, .{ .paint_us = 1_000, .flush_us = 1_000 });
+    try testing.expectEqual(GlideSplit.Part.rest, s.top()); // rest = 2_000
+    s.reset();
+    s.add(2_000, 2_000, .{ .paint_us = 1_000, .flush_us = 1_000 });
+    try testing.expectEqual(GlideSplit.Part.paint, s.top());
+}

@@ -136,6 +136,24 @@ pub fn phases() [phase_count]PhaseCost {
     return out;
 }
 
+/// The calling thread's cycle count, for `cyclesToUs` (T3987).
+pub fn threadCycles() u64 {
+    var c: u64 = 0;
+    _ = w32.QueryThreadCycleTime(w32.GetCurrentThread(), &c);
+    return c;
+}
+
+/// Measure the cycle rate now if it has not been (a ~3 ms spin), so the
+/// first tick that converts cycles does not pay for it (T3987).
+pub fn ensureCalibrated() void {
+    if (cycles_per_us == null) calibrate();
+}
+
+/// Thread cycles in microseconds; 0 until `ensureCalibrated` has run.
+pub fn cyclesToUs(c: u64) u64 {
+    return @intCast(@max(cyclesUs(c), 0));
+}
+
 /// The start of a traced tick.
 pub fn tickBegin() void {
     if (cycles_per_us == null) calibrate();

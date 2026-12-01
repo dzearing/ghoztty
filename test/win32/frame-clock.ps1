@@ -250,6 +250,45 @@ function Get-GlideRuns([string]$log, [int]$from, [string]$id, [string]$class) {
     return $out
 }
 
+# T3987: where the stack glide's mean tick went. The app prints one
+# `stack glide split` line per landed glide under GHOZTTY_PERF (no trace, so
+# the cost it splits is the cost G2 judges): each phase's mean, the UI
+# thread's own CPU, and the phase with the largest mean. Weighted here by
+# ticks into one row, and printed - reported, never asserted: it is what a
+# red G2 stack row is read with, so the next lit run names the phase to cut
+# and says whether the tick computed or waited.
+function Rep-GlideSplit([string]$log, [int]$from) {
+    $parts = 'cost_mean_us', 'cpu_mean_us', 'offcpu_mean_us', 'step_us', 'place_us', 'paint_us',
+    'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'rest_us'
+    $sum = @{}; foreach ($p in $parts) { $sum[$p] = [int64]0 }
+    $ticks = [int64]0; $runs = 0; $tops = @{}
+    $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
+    for ($i = $from; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -notmatch 'stack glide split ticks=(\d+) (.*) top=(\w+)') { continue }
+        $n = [int64]$Matches[1]; $rest = $Matches[2]; $top = $Matches[3]
+        $runs++; $ticks += $n; $tops[$top] = 1 + [int]$tops[$top]
+        foreach ($p in $parts) {
+            if ($rest -match ("(^| )$p=(\d+)")) { $sum[$p] += $n * [int64]$Matches[2] }
+        }
+    }
+    if ($runs -eq 0 -or $ticks -eq 0) {
+        Rep '  stack split: no `stack glide split` line (a build before T3987, or no glide landed)'
+        return
+    }
+    $m = @{}; foreach ($p in $parts) { $m[$p] = [int]($sum[$p] / $ticks) }
+    $named = 'step_us', 'place_us', 'paint_us', 'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'rest_us'
+    $topPart = ($named | Sort-Object { - $m[$_] } | Select-Object -First 1) -replace '_us$', ''
+    $perRun = (@($tops.Keys | Sort-Object | ForEach-Object { "$_ x$($tops[$_])" }) -join ', ')
+    # The format is one string in parens: `-f` binds tighter than `+`.
+    $fmt = ('  stack split: {0} glides, {1} laid ticks; mean {2}us = cpu {3}us + off-cpu {4}us; ' +
+        'place {5} paint {6} cards {7} overlay {8} wait {9} flush {10} step {11} rest {12} (us); ' +
+        'largest: {13} (per glide: {14})')
+    Rep ($fmt -f
+        $runs, $ticks, $m['cost_mean_us'], $m['cpu_mean_us'], $m['offcpu_mean_us'], $m['place_us'],
+        $m['paint_us'], $m['cards_us'], $m['overlay_us'], $m['wait_us'], $m['flush_us'], $m['step_us'],
+        $m['rest_us'], $topPart, $perRun)
+}
+
 function Get-LineCount([string]$log) {
     if (-not (Test-Path $log)) { return 0 }
     return @(Get-Content $log -ErrorAction SilentlyContinue).Count
@@ -381,6 +420,7 @@ function Measure-Glides([int]$repeats, [switch]$BannerOnly) {
             Start-Sleep -Milliseconds 1100
         }
         $rows += Sum-Runs 'stack' 'glide' @(Get-GlideRuns $log $mark '534c' 'GhozttyWindow')
+        Rep-GlideSplit $log $mark
     }
     finally {
         Kill-RepoInstances

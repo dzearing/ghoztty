@@ -993,6 +993,13 @@ drag_stats: drag_perf.Stats = .{},
 /// what it cost, because a drag's motion passes delay the glide queued behind
 /// them and that is the stepping the user sees.
 glide_stats: drag_perf.GlideStats = .{},
+/// Every glide's mean phase split and thread CPU (T3987), reported as the
+/// glide lands, drag or no drag - a focus-driven fold never reaches the
+/// drag-end `reportGlideCost`. `GHOZTTY_PERF` only.
+glide_split: drag_perf.GlideSplit = .{},
+/// Set while `stackSlideTick` runs, so a glide it lands is reported after
+/// that tick's own cost is added (T3987).
+glide_in_tick: bool = false,
 glide_tick_prev: ?std.time.Instant = null,
 /// The between-tick counters as the last glide tick ended (T2455).
 glide_between_mark: drag_perf.GlideStats.Between = .{},
@@ -13953,6 +13960,9 @@ fn runStackSlide(self: *Window) void {
     self.stack_slide_fresh = true;
     self.glide_stall_due = !glideStallAtUnfold();
     self.glide_unfold_stalled = false;
+    // T3987: the split's CPU column needs the cycle rate; measured here, at
+    // arm, so no tick's cost carries the calibration spin.
+    if (self.drag_perf_on) stall_probe.ensureCalibrated();
     if (self.hwnd) |h| _ = FrameClock.arm(h, STACK_SLIDE_TIMER_ID, STACK_SLIDE_TICK_MS);
     // T2480: when the glide was declared, on the clock the film's frames
     // carry (QPC), so glide-start-latency can split click-to-first-motion
@@ -14058,6 +14068,35 @@ fn reportGlideMoves(self: *Window) void {
     self.glide_quiet_ticks = 0;
 }
 
+/// A landed glide's mean tick, split by phase, with the UI thread's own CPU
+/// (T3987): `frame-clock.ps1` G2 prints it beside the stack row, so a lit
+/// run that reads the tick over the frame also names the phase and whether
+/// the time was work or a wait. Info, like the glide lines above: only
+/// `GHOZTTY_PERF` gets here. The split starts over either way.
+fn reportGlideSplit(self: *Window) void {
+    const s = self.glide_split;
+    self.glide_split.reset();
+    if (!self.drag_perf_on or s.ticks == 0) return;
+    log.info("stack glide split ticks={d} cost_mean_us={d} cpu_mean_us={d} offcpu_mean_us={d} " ++
+        "step_us={d} place_us={d} paint_us={d} cards_us={d} overlay_us={d} wait_us={d} flush_us={d} rest_us={d} " ++
+        "top={s} period_us={d}", .{
+        s.ticks,
+        s.meanCostUs(),
+        s.meanCpuUs(),
+        s.meanOffCpuUs(),
+        s.mean(.step),
+        s.mean(.place),
+        s.mean(.paint),
+        s.mean(.cards),
+        s.mean(.overlay),
+        s.mean(.wait),
+        s.mean(.flush),
+        s.mean(.rest),
+        @tagName(s.top()),
+        FrameClock.periodNs() / std.time.ns_per_us,
+    });
+}
+
 /// The desk's compose counters as a stack glide starts (T2793); a glide that
 /// takes over one under way keeps the first one's.
 fn markGlideDesk(self: *Window) void {
@@ -14088,6 +14127,8 @@ fn endStackSlide(self: *Window) void {
     const was_sliding = self.stack_slide != null;
     if (was_sliding) self.glide_moves_report = true;
     self.stack_slide = null;
+    // Ended from inside a tick, the tick reports once its own cost is in.
+    if (was_sliding and !self.glide_in_tick) self.reportGlideSplit();
     if (comptime builtin.mode == .Debug) {
         if (was_sliding) self.logShownStrips("settled");
     }
@@ -14413,8 +14454,27 @@ fn stackSlideTick(self: *Window) void {
     // A quiet tick (T2828) ran no layout pass: the pass's parts below hold
     // the last laid tick's, so they read as nothing on this one.
     var laid = true;
+    const cycles0: u64 = if (self.drag_perf_on) stall_probe.threadCycles() else 0;
+    self.glide_in_tick = true;
+    // Registered first, so it runs after the split's `add` below: the tick
+    // that lands the glide is in the glide's split.
+    defer {
+        self.glide_in_tick = false;
+        if (self.stack_slide == null) self.reportGlideSplit();
+    }
     defer if (self.drag_perf_on) {
         const cost_us = if (std.time.Instant.now()) |e| e.since(now) / std.time.ns_per_us else |_| 0;
+        // T3987: a laid tick's parts into the glide's split; a quiet one
+        // (T2828) ran no pass and would only dilute the means.
+        if (laid) self.glide_split.add(cost_us, stall_probe.cyclesToUs(stall_probe.threadCycles() -% cycles0), .{
+            .step_us = step_us,
+            .wait_us = self.frame_wait_last_us,
+            .place_us = self.frame_place_us,
+            .paint_us = self.frame_paint_us,
+            .cards_us = self.frame_cards_us,
+            .overlay_us = self.frame_overlay_us,
+            .flush_us = flush_us,
+        });
         const vc = ViewerPane.sync_cost;
         const full = (self.pane_desk.memo_misses -% misses0) > (self.pane_desk.memo_partial -% partial0);
         self.glide_stats.record(
