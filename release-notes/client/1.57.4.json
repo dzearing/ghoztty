@@ -1,0 +1,12 @@
+{
+  "version": "1.57.4",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A stack glide no longer flashes a white bar near the bottom of a window that was made bigger." },
+        { "text": "A stack glide with a status banner on its panes no longer skips two frames in three." },
+        { "text": "The sidebar toggle glide no longer skips a third of its frames on compositor chrome." },
+        { "text": "A manual update check no longer says \"up to date\" when GitHub refused the request." }
+      ] }
+  ]
+}
