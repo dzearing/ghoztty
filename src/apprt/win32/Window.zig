@@ -1441,6 +1441,13 @@ overlay_scratch: chrome_comp.Mirror = .{},
 overlay_origin: [2]i32 = .{ 0, 0 },
 overlay_keep: [2]chrome_comp.Rect = undefined,
 overlay_keep_n: usize = 0,
+/// The rearrange header bands the last desk paint laid under (T2835), client
+/// pixels. A desk paint that sends only what changed sends these too, and
+/// where they were: a glass header lays no fill of its own, so ink left in
+/// a band the desk did not re-send stayed - a title drawn over itself, an
+/// old pop-out button's edge in a header that widened.
+header_bands_last: [MAX_DRAG_NODES]w32.RECT = undefined,
+header_bands_last_n: usize = 0,
 /// This paint's desk is on the compositor and something paints over it.
 over_desk: bool = false,
 /// The rect of a translucent window's own pixels last cleared whole under its
@@ -15936,6 +15943,59 @@ fn updateRegionRects(hwnd: w32.HWND, out: []busy_light.Rect, ox: i32, oy: i32) u
     return PaneDesk.alsoFromRegion(w32.RECT, out, buf.rects[0..n], box, ox, oy);
 }
 
+var header_resend_off_state: ?bool = null;
+
+/// `GHOZTTY_HEADER_RESEND_OFF=1` stops a changed-only desk paint sending the
+/// header bands again (T2835's negative control): a glass header's old ink
+/// stays where the desk did not change.
+fn headerResendOff() bool {
+    if (header_resend_off_state == null)
+        header_resend_off_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_HEADER_RESEND_OFF");
+    return header_resend_off_state.?;
+}
+
+/// The header bands a changed-only desk paint must send again (T2835), in
+/// desk pixels (`area`-relative): every band on show now, and every band the
+/// last paint had that is not one of them. Returns how many went into `out`.
+fn headerBandsDirty(now: []const w32.RECT, last: []const w32.RECT, area: w32.RECT, out: []busy_light.Rect) usize {
+    var n: usize = 0;
+    const H = struct {
+        fn put(o: []busy_light.Rect, k: *usize, r: w32.RECT, a: w32.RECT) void {
+            if (k.* >= o.len or r.right <= r.left or r.bottom <= r.top) return;
+            o[k.*] = .{ .left = r.left - a.left, .top = r.top - a.top, .right = r.right - a.left, .bottom = r.bottom - a.top };
+            k.* += 1;
+        }
+    };
+    for (now) |r| H.put(out, &n, r, area);
+    for (last) |r| {
+        for (now) |q| {
+            if (std.meta.eql(q, r)) break;
+        } else H.put(out, &n, r, area);
+    }
+    return n;
+}
+
+test "T2835: header bands to resend are this paint's and the last one's, once each, in desk pixels" {
+    const area: w32.RECT = .{ .left = 10, .top = 20, .right = 1000, .bottom = 700 };
+    const a: w32.RECT = .{ .left = 100, .top = 60, .right = 560, .bottom = 90 };
+    const wide: w32.RECT = .{ .left = 100, .top = 60, .right = 1040, .bottom = 90 };
+    const b: w32.RECT = .{ .left = 580, .top = 60, .right = 1040, .bottom = 90 };
+    var out: [8]busy_light.Rect = undefined;
+    // A pane closed: the left band widened over where both were.
+    const n = headerBandsDirty(&.{wide}, &.{ a, b }, area, &out);
+    try std.testing.expectEqual(@as(usize, 3), n);
+    try std.testing.expectEqual(busy_light.Rect{ .left = 90, .top = 40, .right = 1030, .bottom = 70 }, out[0]);
+    try std.testing.expectEqual(busy_light.Rect{ .left = 90, .top = 40, .right = 550, .bottom = 70 }, out[1]);
+    // Nothing moved: each band once, not twice.
+    try std.testing.expectEqual(@as(usize, 2), headerBandsDirty(&.{ a, b }, &.{ a, b }, area, &out));
+    // Rearrange mode went off: the old bands still go out once more.
+    try std.testing.expectEqual(@as(usize, 2), headerBandsDirty(&.{}, &.{ a, b }, area, &out));
+    // An empty band adds nothing, and `out` is never overrun.
+    var one: [1]busy_light.Rect = undefined;
+    try std.testing.expectEqual(@as(usize, 1), headerBandsDirty(&.{ a, b }, &.{}, area, &one));
+    try std.testing.expectEqual(@as(usize, 0), headerBandsDirty(&.{.{ .left = 5, .top = 5, .right = 5, .bottom = 9 }}, &.{}, area, &out));
+}
+
 /// The elevated style's window-owned pixels (T1831): the ocean desk over the
 /// whole content area, and on it a raised card - shadow, antialiased rounded
 /// corners in the terminal's background, hairline rim - for every pane the
@@ -15966,6 +16026,8 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     // A header band is a GDI painter over the desk (T2509): on the compositor
     // it paints the desk's overlay (T2544).
     var headers = false;
+    var bands_now: [MAX_DRAG_NODES]w32.RECT = undefined;
+    var nbn: usize = 0;
     for (slots[0..n], 0..) |slot, i| {
         cards[i] = .{
             .left = slot.rect.left - area.left,
@@ -15980,6 +16042,8 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         const inner = self.cardInner(slot.rect);
         if (self.rearrangeHeaderFor(slot.rect)) |l| {
             headers = true;
+            bands_now[nbn] = toWinRect(l.band);
+            nbn += 1;
             cards[i].head = self.rearrangeBandRgb(slot.view, pal);
             cards[i].head_bottom = l.band.bottom - area.top;
             cards[i].head_glass = self.rearrangeBandGlass(slot.view);
@@ -16132,6 +16196,22 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
             self.pane_desk.also_blit = self.pane_desk.also_buf[0..na];
         }
     }
+    // Every header band, where it is and where it was (T2835): the paint
+    // after this lays the headers' ink again, and on glass nothing under it
+    // but the desk.
+    var header_dirty: [MAX_DRAG_NODES * 2]busy_light.Rect = undefined;
+    const nhd = headerBandsDirty(bands_now[0..nbn], self.header_bands_last[0..self.header_bands_last_n], area, &header_dirty);
+    @memcpy(self.header_bands_last[0..nbn], bands_now[0..nbn]);
+    self.header_bands_last_n = nbn;
+    if (self.pane_desk.blit_changed_only and nhd > 0 and !headerResendOff()) {
+        var all: [PaneDesk.ALSO_MAX + MAX_DRAG_NODES * 2]busy_light.Rect = undefined;
+        const prior = self.pane_desk.also_blit;
+        @memcpy(all[0..prior.len], prior);
+        @memcpy(all[prior.len..][0..nhd], header_dirty[0..nhd]);
+        const none: busy_light.Rect = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+        const na = PaneDesk.alsoFromRegion(busy_light.Rect, &self.pane_desk.also_buf, all[0 .. prior.len + nhd], none, 0, 0);
+        self.pane_desk.also_blit = self.pane_desk.also_buf[0..na];
+    }
     // The strips' names go out in the desk's own blit (T2485): laid by
     // `paintStackStrips` after it, the bands could be composited nameless.
     var name_rects: [MAX_DRAG_NODES]busy_light.Rect = undefined;
@@ -16157,6 +16237,10 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     self.over_desk = on_visual and over;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[4]);
     if (on_visual) self.overlayPrepare(desk_dc, area, hero_split, over);
+    // The overlay's version (T2835): a changed-only paint erases nothing of
+    // it but what the desk sends, so the bands go back to the desk there too.
+    if (on_visual and over and self.pane_desk.blit_changed_only and !headerResendOff()) for (header_dirty[0..nhd]) |r|
+        self.desk_overlay.erase(.{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom }, self.overlay_keep[0..self.overlay_keep_n]);
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[5]);
     self.pane_desk.sink = if (on_visual) .{ .ctx = self, .upload = deskSinkUpload, .lights = lightsSinkUpload } else null;
     defer self.pane_desk.sink = null;

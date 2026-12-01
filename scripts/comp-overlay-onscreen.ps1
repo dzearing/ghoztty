@@ -21,6 +21,13 @@
 #              header moves: a stale band left where one was shows here. This
 #              is the header drag's shape (a re-lay under the headers) without
 #              a real pointer.
+#   - settled: the moved frame again after the whole window is invalidated
+#              (T2835), so the paint that answers is a whole desk paint, not
+#              the layout pass's changed-only one. Scored against the SAME
+#              arm's moved frame: a header's old ink left where the desk did
+#              not change (a title drawn over itself, an old pop-out button's
+#              edge) is in both arms alike, so the arm-against-arm match
+#              cannot see it.
 #   - hero:    rearrange off, a third pane, hero mode - the carousel column.
 #
 # Arms:
@@ -37,6 +44,7 @@
 #
 #   powershell -NoProfile -File scripts\comp-overlay-onscreen.ps1
 #   powershell -NoProfile -File scripts\comp-overlay-onscreen.ps1 -NegativeControl   # must go red
+#   powershell -NoProfile -File scripts\comp-overlay-onscreen.ps1 -HeaderResendOff   # settled must go red (T2835)
 
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\zig-out\bin\ghoztty.exe'),
@@ -49,7 +57,10 @@ param(
     # desk's, so a header left behind is only its title and glyphs - ~900 px,
     # under 0.2% of the frame. The overlay arm scores 0-2 px.
     [double]$MaxDiffShare = 0.0003,
-    [switch]$NegativeControl
+    [switch]$NegativeControl,
+    # T2835's control: GHOZTTY_HEADER_RESEND_OFF in every arm, so a changed-only
+    # desk paint leaves the headers' old ink - the settled checks must FAIL.
+    [switch]$HeaderResendOff
 )
 
 $ErrorActionPreference = 'Continue'
@@ -77,7 +88,7 @@ if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-sp
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-overlay-onscreen-$PID" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_CHROME_TEST_FILL', 'GHOZTTY_COMP_CHROME_OVERLAY_FREEZE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION'
+$knobs = 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_CHROME_TEST_FILL', 'GHOZTTY_COMP_CHROME_OVERLAY_FREEZE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_HEADER_RESEND_OFF'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -94,6 +105,7 @@ public static class OvlGhost {
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint msg, IntPtr w, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool RedrawWindow(IntPtr h, IntPtr rc, IntPtr rgn, uint flags);
     static string Cls(IntPtr h) { var sb = new System.Text.StringBuilder(64); GetClassName(h, sb, 64); return sb.ToString(); }
     public static IntPtr[] TopLevel(uint pid, string cls) {
         var list = new List<IntPtr>();
@@ -196,6 +208,7 @@ try {
         if ($arm -ne 'gdi') { $env:GHOZTTY_COMP_CHROME = '1' } else { $env:GHOZTTY_COMP_CHROME = '0' }  # T3954: off is the explicit opt-out now
         if ($arm -eq 'fill') { $env:GHOZTTY_COMP_CHROME_TEST_FILL = '1' }
         if ($arm -eq 'freeze') { $env:GHOZTTY_COMP_CHROME_OVERLAY_FREEZE = '1' }
+        if ($HeaderResendOff) { $env:GHOZTTY_HEADER_RESEND_OFF = '1' } else { Remove-Item env:GHOZTTY_HEADER_RESEND_OFF -ErrorAction SilentlyContinue }
         $err = Join-Path $dir 'stderr.txt'
         $app = Start-OnTestDesktop -Exe $Exe -Arguments @(
             '--config-default-files=false', '--session-persistence=false',
@@ -234,6 +247,11 @@ try {
         & $Exe +close '--target=ovl-right' 2>$null | Out-Null
         Start-Sleep -Milliseconds 1500
         Grab $arm $dir $hw 'moved'
+        # The whole window invalid (RDW_INVALIDATE | RDW_ALLCHILDREN): its
+        # WM_PAINT lays the whole desk, and the headers over it, afresh.
+        [void][OvlGhost]::RedrawWindow($hw, [IntPtr]::Zero, [IntPtr]::Zero, 0x0081)
+        Start-Sleep -Milliseconds 1000
+        Grab $arm $dir $hw 'settled'
 
         # Out of rearrange mode, three panes, hero mode: the carousel.
         $pane = [OvlGhost]::FirstChild($hw, 'GhozttyTerminal')
@@ -285,6 +303,16 @@ $d = Compare-Frame 'ctl.1 gdi headers vs moved:' $script:frames['gdi/headers'] $
 Assert 'ctl.1 the move changes the GDI picture (positive control)' ($null -ne $d -and $d -gt 200)
 $d = Compare-Frame 'ctl.2 gdi moved vs hero:' $script:frames['gdi/moved'] $script:frames['gdi/hero']
 Assert 'ctl.2 hero mode changes the GDI picture (positive control)' ($null -ne $d -and $d -gt 200)
+
+# T2835: what the layout pass left is what a whole paint lays, in each arm.
+foreach ($arm in $arms) {
+    if ($arm -eq 'fill' -or $arm -eq 'freeze') { continue }
+    $ref = $script:frames["$arm/settled"]
+    $d = Compare-Frame "settled.$arm moved vs a whole repaint:" $ref $script:frames["$arm/moved"]
+    if ($null -eq $d) { continue }
+    $allowed = [int]($ref.W * $ref.H * $MaxDiffShare)
+    Assert "settled.$arm the layout pass left no header ink a whole paint would not lay ($d <= $allowed differ by > $Tolerance)" ($d -le $allowed)
+}
 
 foreach ($name in 'headers', 'moved', 'hero') {
     $src = 'visual'
