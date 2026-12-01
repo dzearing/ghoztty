@@ -1,12 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-30T22:22:52-08:00",
-    "commit":  "d9f82b5038",
+    "generated":  "2026-11-30T23:09:23-08:00",
+    "commit":  "1879a467af",
     "uncommitted":  [
-                        "test/win32/hover-capture.ps1",
-                        "test/win32/lib/HoverCapture.ps1",
-                        "test/win32/pane-stack-strip.ps1"
+                        "test/win32/floor-lane-leak-sweep.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -174,7 +172,7 @@
                   "test/win32/floor-lane-commit-headroom.ps1":  "081cc99dbb34e21565193d9e242af531ce49fd6e9343106b017cb4a754e96bac",
                   "test/win32/floor-lane-compiler-crash.ps1":  "34827f1ed2d63df665d72275f13211f6a3f8273c44561b09396ffdc3f7505470",
                   "test/win32/floor-lane-desktop.ps1":  "98ad27a978e7689f77af81c616bb81634f405d9a6cf27f30ce02d80e5e96d2fc",
-                  "test/win32/floor-lane-leak-sweep.ps1":  "00c1d64322809c0f7575078a5341d8ac0cddc86e49a6952a38d1a63233b0ca02",
+                  "test/win32/floor-lane-leak-sweep.ps1":  "e28ae22ebd0e8a4a24c07a4b387ae59fdbe2dd8c1507c6a1a77c7a5e35f789ad",
                   "test/win32/floor-lane-parallel.ps1":  "ffca13d2da9a4d441c39ca7afb48903dc8910fc9fbe07079d6ecf976691925b8",
                   "test/win32/floor-lane-releasesafe.ps1":  "691cb0b20e21706b03a604b3a91d7a5d409e0ce77f8315d29ddd896bccc0fe3e",
                   "test/win32/floor-lane-solo-confirm.ps1":  "a222a0c597b6f6e265690cbebb3e9d621db1ba6a53217ab62148231a5a9dab9c",

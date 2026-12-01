@@ -1,18 +1,17 @@
 {
     "guard":  "lane-verdict-detail",
     "script":  "test/win32/floor-lane-verdict-detail.ps1",
-    "generated":  "2026-11-29T06:38:48-08:00",
-    "commit":  "410ca39d12",
+    "generated":  "2026-11-30T22:58:45-08:00",
+    "commit":  "1879a467af",
     "uncommitted":  [
-                        "scripts/lib/LaneVerdict.ps1",
-                        "test/win32/floor-lane-verdict-detail.ps1"
+                        "scripts/lib/LaneVerdict.ps1"
                     ],
     "files":  {
-                  "scripts/lib/LaneVerdict.ps1":  "d09623b5aa11ebb87816acc2243ab80e46a8c7db6ca2fc5072ac73913a8de07d",
+                  "scripts/lib/LaneVerdict.ps1":  "6aaa76982b1afa1f0c769fe9458deddd823eb79c1e7ee540bf08748c994771a4",
                   "test/win32/floor-lane-verdict-detail.ps1":  "675dca27bd3676e70dfb9469142bacd778027f9de1729b04dd9cc672d8ccaa42"
               },
     "code":  {
-                 "scripts/lib/LaneVerdict.ps1":  "code1:09437482d53c2079152cd46318273638ab098277e611f4418fa135d0f938a431",
-                 "test/win32/floor-lane-verdict-detail.ps1":  "code1:d6e8f32917539b44c6a053572b33fed93cd71c09ed1fdd6b696cc17ad864d650"
+                 "scripts/lib/LaneVerdict.ps1":  "code1:c458a560d599f1f96872be64e377490ef75fd8e81d6402d6303a250cea71c1e1",
+                 "test/win32/floor-lane-verdict-detail.ps1":  "code1:aa352d48e35aa36de2ffcdfc6af778bbb0afce9fa3a0a8b425da15d3fe624ae3"
              }
 }

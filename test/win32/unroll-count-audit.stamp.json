@@ -1,10 +1,12 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-11-30T20:49:14-08:00",
-    "commit":  "01a1240aac",
+    "generated":  "2026-11-30T22:54:54-08:00",
+    "commit":  "1879a467af",
     "uncommitted":  [
-                        "scripts/resize-film-align.ps1"
+                        "scripts/floor-lane.ps1",
+                        "scripts/lib/LaneLeak.ps1",
+                        "scripts/lib/LaneVerdict.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -41,7 +43,7 @@
                   "scripts/divergence-inventory.ps1":  "f299f907df872214375bd6f88b868bbbaf5db7125301d6481c6a39d44222ff61",
                   "scripts/divider-drag-onscreen.ps1":  "09c6b79655c929a091a1946a98b1c95875c0b4f19b5c1f9535cdc58d0b7eaba1",
                   "scripts/fetch-symbols.ps1":  "33ea1e1fcef7c475b9aa9757da23487b01ee54257ab03f1601e03bc242128a6e",
-                  "scripts/floor-lane.ps1":  "06fdc06ea39633a42175f17d3d85839524cc668886db59fbeec7574e0229b7c1",
+                  "scripts/floor-lane.ps1":  "f568b0f2c376b3894b3bca17581da35c2bffcc2cca61d9f58c7f5f35f6c70429",
                   "scripts/focus-glow-onscreen.ps1":  "33dbdeabba1e5b9845e669ee7be50cfae9e0969b77b6fa873e2ba611b5776030",
                   "scripts/focus-pull-scan.ps1":  "ce1ebfa8aac19eed0eb7cc7578fb0a1df8b39974204777a9991ac2fea1eec8e8",
                   "scripts/fork-identity.ps1":  "229e1f428c4dcb47e51b54b4786c2850275e09b34126470db2f64c0efe546981",
@@ -86,9 +88,9 @@
                   "scripts/lib/HarnessFloor.ps1":  "07c9af223680204bccb50f6a9becb4c762d5364ecd6bd3e8e8f1cb723ecf3a67",
                   "scripts/lib/InputDesktopExceptions.ps1":  "212affd5e01acbcc2e81fd1b0ea9c3d97e6d8cdb81c0c8d927a0615c7c205a03",
                   "scripts/lib/LaneDesktop.ps1":  "eba72a217797149f3d24226023a839ec9beb8ebccfbc25a94f10bfd248594353",
-                  "scripts/lib/LaneLeak.ps1":  "d89adfe019c541d2c285186e5f818760596be9d4f0385a4a6c12d81dbad1d987",
+                  "scripts/lib/LaneLeak.ps1":  "bbd1e065a3919afb0504fb6e78126f94ebab90a5485578d499858882a9c4a2e4",
                   "scripts/lib/LaneSolo.ps1":  "3774871845d542b517f11f423a4ab8a4ce1fa4df14ed29c6b9b670381461bbf4",
-                  "scripts/lib/LaneVerdict.ps1":  "d09623b5aa11ebb87816acc2243ab80e46a8c7db6ca2fc5072ac73913a8de07d",
+                  "scripts/lib/LaneVerdict.ps1":  "6aaa76982b1afa1f0c769fe9458deddd823eb79c1e7ee540bf08748c994771a4",
                   "scripts/lib/LoopLane.ps1":  "5354efc2dee6bfcdce4701e2451b0861f203c024a53e793bfcba5ab7bf2f6bb6",
                   "scripts/lib/LoopLedger.ps1":  "009cc831d7dd98144a973784e1c12aa4a8ba0138baafe24b258e70e5ddb46bb7",
                   "scripts/lib/LoopMark.ps1":  "c43ed69bcfaec131c5f59aa0f570f9ecdf7cecc7b21027686ae86ff68843d71e",
