@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-01T03:56:09-08:00",
-    "commit":  "dd51b09bc4",
+    "generated":  "2026-12-01T04:13:41-08:00",
+    "commit":  "4025d7e891",
     "uncommitted":  [
 
                     ],
@@ -1451,7 +1451,7 @@
                   "test/win32/foreground-audit.ps1":  "c87c30403fef2645ca7c705d9ad115adcd95ee9ace9301c459c453123676be36",
                   "test/win32/fork-identity.ps1":  "df30a89bb4f346f495f6c7ab761ed0e43bb6345750252150eb6059cf8b2c6c28",
                   "test/win32/frame-capture.ps1":  "1dbbbeb2994df6bc3b0e85195eb499b1e1eb9c49c068eef9c41482e809e9874a",
-                  "test/win32/frame-clock.ps1":  "c753858b1939ae94ecca00b69a5530eb56528d2422ed849d57576f9a49ed4af5",
+                  "test/win32/frame-clock.ps1":  "84e4e500ed6c39aa95bd4748e4ae4c283065282e0657b1814c475f375564bde4",
                   "test/win32/frame-lab.ps1":  "ecf7abddce4062f3945679687b28ffc0ab94179fe86fd90cdae8a45f849f7d65",
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
                   "test/win32/frame-lab-catalogue.ps1":  "1a16b767b2243eef1d234f53538e958c42bf77fcd2365d7690573ea3228d5703",

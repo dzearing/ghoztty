@@ -180,6 +180,13 @@ function Measure-Clock([string]$mode, [int]$changes) {
     $env:GHOZTTY_PERF = '1'
     # Start once the window has settled; run 4 s (about 240 frames at 60 Hz).
     $env:GHOZTTY_FRAME_CLOCK_PROBE = '2500,4000'
+    # The glow is measured on its STEPPED path (T2820). Since 5b90c1d9e7 made
+    # the compositor chrome the default, the fade is declared to DWM (T2574)
+    # and never ticks the frame clock, so A/D/E read 0 glow runs. The probe
+    # does not care which chrome draws; the glow's DWM fade is
+    # focus-glow-comp.ps1's (and scripts\focus-glow-onscreen.ps1's).
+    $keepChrome = $env:GHOZTTY_COMP_CHROME
+    $env:GHOZTTY_COMP_CHROME = '0'
 
     $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments @(
         '--config-default-files=false', '--background=#101014', '--session-persistence=false')
@@ -208,6 +215,8 @@ function Measure-Clock([string]$mode, [int]$changes) {
     finally {
         Kill-RepoInstances
         Remove-Item env:GHOZTTY_FRAME_CLOCK_PROBE -ErrorAction SilentlyContinue
+        if ($null -eq $keepChrome) { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
+        else { $env:GHOZTTY_COMP_CHROME = $keepChrome }
     }
     return [pscustomobject]@{
         Probe = Sum-Runs $mode 'probe' @(Get-FrameRuns $log $PROBE_ID)
@@ -251,19 +260,29 @@ function Get-LineCount([string]$log) {
 #   hero    - hero mode on four panes, the selection moved down and up
 #             (Window 0x4841, the carousel slide)
 #   banner  - a three-line banner on s1, clicked collapsed and expanded
-#             (BannerOverlay 0x1 card resize, 0x2 the frozen copy's glide)
+#             (BannerOverlay 0x1 card resize, 0x2 the frozen copy's glide).
+#             Measured in its OWN instance (-BannerOnly) with
+#             GHOZTTY_COMP_PRESENT=0 (T2820): on the default composition
+#             present the banner has no visible popup to click and T2798
+#             hands its collapse to DWM, so nothing steps on the frame clock
+#             and the row read 0 runs from 2026-11-08 on. comp-present.ps1
+#             (T2798) owns the compositor collapse; this row keeps the stepped
+#             tick - the path a dropped or refused declare falls back to -
+#             measured, without moving the other glides off the default path.
 #   sidebar - the pane sidebar's collapse/expand toggle clicked; the column
 #             follows the grid's glide (T2406), so its frames are the
 #             Window's 0x534C, plus PaneSidebar 0x5 when it runs alone
 #   stack   - P | s1 | s2 | s3 at 760 DIP (two on show), the focus moved
 #             to either end so the run changes (Window 0x534C)
 # Returns one summed row per glide subscriber.
-function Measure-Glides([int]$repeats) {
-    $log = Join-Path $outDir 'glides-stderr.log'
+function Measure-Glides([int]$repeats, [switch]$BannerOnly) {
+    $log = Join-Path $outDir $(if ($BannerOnly) { 'glides-banner-stderr.log' } else { 'glides-stderr.log' })
     Kill-RepoInstances
     Remove-Item env:GHOZTTY_FRAME_CLOCK -ErrorAction SilentlyContinue
     Remove-Item env:GHOZTTY_FRAME_CLOCK_PROBE -ErrorAction SilentlyContinue
     $env:GHOZTTY_PERF = '1'
+    if ($BannerOnly) { $env:GHOZTTY_COMP_PRESENT = '0' }
+    else { Remove-Item env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue }
     $rows = @()
     $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments @(
         '--config-default-files=false', '--background=#101014', '--session-persistence=false',
@@ -280,6 +299,28 @@ function Measure-Glides([int]$repeats) {
         Start-Sleep -Milliseconds 1500
         & $exe +split --direction=right --name=s1 2>&1 | Out-Null
         Start-Sleep -Milliseconds 800
+        if ($BannerOnly) {
+            $mark = Get-LineCount $log
+            & $exe +set-banner --target=s1 "head\nrow2\nrow3" 2>&1 | Out-Null
+            Start-Sleep -Milliseconds 1200
+            $clicks = 0
+            for ($i = 0; $i -lt $repeats; $i++) {
+                $ov = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyBannerOverlay' |
+                    Where-Object Visible) | Select-Object -First 1
+                if (-not $ov) { break }
+                $y = $ov.Top + [math]::Min([int]($ov.Height / 2), (& $px 12))
+                [void](Send-TestMouse -Window $top -Target ([IntPtr]$ov.Hwnd) -X ($ov.Left + [int]($ov.Width / 2)) -Y $y)
+                $clicks++
+                Start-Sleep -Milliseconds 900
+            }
+            # An empty row must say WHY (T1561/T2820): no popup to click is a
+            # different defect from a click that started no glide.
+            Rep ("  banner setup: GHOZTTY_COMP_PRESENT=0, {0} of {1} collapse clicks found a visible banner popup" -f $clicks, $repeats)
+            $rows += Sum-Runs 'banner' 'card' @(Get-GlideRuns $log $mark '1' 'GhozttyBannerOverlay')
+            $rows += Sum-Runs 'banner' 'copy' @(Get-GlideRuns $log $mark '2' 'GhozttyBannerOverlay')
+            $script:bannerClicks = $clicks
+            return $rows
+        }
         & $exe +split --pane=s1 --direction=right --name=s2 2>&1 | Out-Null
         Start-Sleep -Milliseconds 800
         & $exe +split --pane=s2 --direction=right --name=s3 2>&1 | Out-Null
@@ -309,20 +350,7 @@ function Measure-Glides([int]$repeats) {
         }
         $rows += Sum-Runs 'hero' 'slide' @(Get-GlideRuns $log $mark '4841' 'GhozttyWindow')
 
-        # -- banner -------------------------------------------------------
-        $mark = Get-LineCount $log
-        & $exe +set-banner --target=s1 "head\nrow2\nrow3" 2>&1 | Out-Null
-        Start-Sleep -Milliseconds 1200
-        for ($i = 0; $i -lt $repeats; $i++) {
-            $ov = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyBannerOverlay' |
-                Where-Object Visible) | Select-Object -First 1
-            if (-not $ov) { break }
-            $y = $ov.Top + [math]::Min([int]($ov.Height / 2), (& $px 12))
-            [void](Send-TestMouse -Window $top -Target ([IntPtr]$ov.Hwnd) -X ($ov.Left + [int]($ov.Width / 2)) -Y $y)
-            Start-Sleep -Milliseconds 900
-        }
-        $rows += Sum-Runs 'banner' 'card' @(Get-GlideRuns $log $mark '1' 'GhozttyBannerOverlay')
-        $rows += Sum-Runs 'banner' 'copy' @(Get-GlideRuns $log $mark '2' 'GhozttyBannerOverlay')
+        # -- banner: its own instance, Measure-Glides -BannerOnly (T2820) --
 
         # -- sidebar ------------------------------------------------------
         $mark = Get-LineCount $log
@@ -356,6 +384,7 @@ function Measure-Glides([int]$repeats) {
     }
     finally {
         Kill-RepoInstances
+        Remove-Item env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue
     }
     return $rows
 }
@@ -459,8 +488,13 @@ try {
     # ---- G. the glides users watch (T2372) --------------------------------
     Rep ''
     Rep "glides on the frame clock - $GlideRepeats of each"
-    $glides = @(Measure-Glides $GlideRepeats)
+    $script:bannerClicks = 0
+    $glides = @(Measure-Glides $GlideRepeats) + @(Measure-Glides $GlideRepeats -BannerOnly)
     $by = @{}; foreach ($g in $glides) { $by["$($g.Mode)/$($g.What)"] = $g }
+    # G1 precondition (T2820): the banner arm clicked a real popup. Without
+    # it a 0-run banner row cannot tell "no glide" from "never clicked".
+    Assert ($script:bannerClicks -ge 1) `
+    ("G1: the banner arm found a visible banner popup to click ($script:bannerClicks of $GlideRepeats clicks, GHOZTTY_COMP_PRESENT=0)")
     # G1. Each glide was driven and reported: the oracle reaches it.
     foreach ($k in 'hero/slide', 'banner/card', 'stack/glide') {
         Assert ($by[$k].Runs -ge 1 -and $by[$k].Intervals -ge 5) `
@@ -494,8 +528,11 @@ try {
     }
     $periods = @($glides | Where-Object Runs | ForEach-Object PeriodUs)
     if ($periods.Count) {
-        Rep ("  measured display period on this desktop: {0}us (the user's panel is 120 Hz = 8333us; " +
-            "the hidden test desktop composes at its own rate)" -f ($periods | Measure-Object -Minimum).Minimum)
+        # One string: `-f` binds tighter than `+`, so a split format string
+        # printed its {0} literally.
+        $minPeriod = ($periods | Measure-Object -Minimum).Minimum
+        Rep ("  measured display period on this desktop: ${minPeriod}us (the user's panel is 120 Hz = 8333us; " +
+            "the hidden test desktop composes at its own rate)")
     }
 
     Rep ''
