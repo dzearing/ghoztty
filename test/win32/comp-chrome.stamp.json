@@ -1,14 +1,13 @@
 {
     "guard":  "comp-chrome",
     "script":  "test/win32/comp-chrome.ps1",
-    "generated":  "2026-11-30T18:44:18-08:00",
-    "commit":  "50d4a95ece",
+    "generated":  "2026-11-30T20:50:31-08:00",
+    "commit":  "01a1240aac",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
-                        "test/win32/comp-chrome.ps1"
+                        "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "674184cb2635e3354689c307f609f4d21426b67acffb0666ce9c804f6b8eb200",
+                  "src/apprt/win32/chrome_comp.zig":  "8d208e92411bff95e8be796f5c5e52bf253154d0bed47d00bdbaf99512926637",
                   "test/win32/comp-chrome.ps1":  "2f9a38e528c7c265ebe52105c18b03a53aba9aca7b5875139dabe49ec6402805"
               },
     "code":  {

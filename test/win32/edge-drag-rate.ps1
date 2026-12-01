@@ -48,7 +48,8 @@
 # nothing a user would feel:
 #   E. burst lays out shrinking steps too (T2580's shrink), frames really were
 #      held (`swap-held`), every burst that held anything was released and
-#      settled, and no pane hit the renderer's hold timeout (every step's
+#      settled, the chrome's commits were held and released with each burst
+#      (T3968), and no pane hit the renderer's hold timeout (every step's
 #      frame is released, not timed out), and a burst step costs no more than
 #      -BurstBudgetPct of the shipped step and holds -MinFps.
 #
@@ -460,6 +461,10 @@ try {
             $tout = @($text | Select-String -SimpleMatch 'swap-hold-timeout').Count
             Assert ($tout -eq 0) "E. $scene no held frame ran out the renderer's hold timeout ($tout did)"
             Assert ($rel -gt 0 -and $rel -eq $set) "E. $scene every burst was released and settled ($rel released, $set settled)"
+            # T3968: the chrome's commits are held with the frames and go up
+            # at the release - once per pre-laid step, never left held.
+            $crel = @($text | Select-String -SimpleMatch 'resize trace burst-chrome-release').Count
+            Assert ($crel -ge $rel) "E. $scene the chrome's commits were held and released with every burst ($crel chrome releases, $rel bursts)"
             $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
             Assert (@($ptext | Select-String -SimpleMatch 'swap-held').Count -eq 0) "E. $scene the shipped path holds nothing (negative control for the trace)"
             foreach ($dir in 'grow', 'shrink') {

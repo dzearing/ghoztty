@@ -1,3 +1,5 @@
+# @parallel-unsafe - its synchronous strip capture failed beside three other
+# workers and passed alone (due sweep 2026-11-30, T3968's turn).
 # T2109 acceptance: a pane tucked into a stack shows as a titled strip, the
 # strip is named by the pane's banner title (live on +set-banner), and a click
 # on the strip brings that pane on show and focuses it.

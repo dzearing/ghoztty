@@ -1071,6 +1071,11 @@ pub const Host = struct {
     /// the desk and the caption band reach the screen in the same frame.
     defer_commit: bool = false,
     commit_pending: bool = false,
+    /// Set across an edge drag's burst pre-layout (T3968): every commit the
+    /// pass makes - a paint's `flush` included - waits for `releaseHold`, so
+    /// the desk, the bands and the bar go up with the held pane frames right
+    /// before the frame change instead of a compose ahead of it.
+    hold: bool = false,
 
     /// The pane layer (T2553): a second target, topmost=TRUE so it composes
     /// over the pane child windows, whose root holds one visual per pane
@@ -1455,8 +1460,25 @@ pub const Host = struct {
         self.defer_commit = true;
     }
 
+    /// Hold every commit until `releaseHold` (T3968), nested batches
+    /// included. A hold already open is left as it is.
+    pub fn holdCommits(self: *Host) void {
+        self.hold = true;
+        self.defer_commit = true;
+    }
+
+    /// End a hold: whatever it kept back goes up in one commit. A no-op when
+    /// nothing is held, so every way out of a pass may call it.
+    pub fn releaseHold(self: *Host) Error!void {
+        if (!self.hold) return;
+        self.hold = false;
+        try self.flush();
+    }
+
     /// End the batch: everything the paint uploaded goes up in one commit.
     pub fn flush(self: *Host) Error!void {
+        // Under a hold the batch stays open: its owner commits it.
+        if (self.hold) return;
         self.defer_commit = false;
         if (!self.commit_pending) return;
         self.commit_pending = false;
@@ -2714,6 +2736,33 @@ test "knobOff accepts 0/false/off and nothing else" {
     try std.testing.expect(!knobOff(""));
     try std.testing.expect(!knobOff("1"));
     try std.testing.expect(!knobOff("no"));
+}
+
+test "T3968: a commit hold keeps every nested batch open until it is released" {
+    // No COM is reached: nothing is pending, so neither flush commits.
+    var h: Host = undefined;
+    h.defer_commit = false;
+    h.commit_pending = false;
+    h.hold = false;
+    h.holdCommits();
+    try std.testing.expect(h.defer_commit);
+    // A paint's own batch inside the hold: its flush leaves the batch open,
+    // so whatever it uploads stays pending for the hold's owner.
+    h.beginBatch();
+    try h.flush();
+    try std.testing.expect(h.hold);
+    try std.testing.expect(h.defer_commit);
+    // The release ends both the hold and the batch.
+    try h.releaseHold();
+    try std.testing.expect(!h.hold);
+    try std.testing.expect(!h.defer_commit);
+    // Releasing again, or with nothing held, changes nothing.
+    try h.releaseHold();
+    try std.testing.expect(!h.defer_commit);
+    // Without a hold a flush closes the batch as before.
+    h.beginBatch();
+    try h.flush();
+    try std.testing.expect(!h.defer_commit);
 }
 
 test "the chrome host is on by default and the knob opts out (T3954)" {

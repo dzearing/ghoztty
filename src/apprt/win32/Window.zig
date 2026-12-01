@@ -21883,6 +21883,14 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     const burst = burstOn();
     self.burst_len = 0;
     self.burst_active = burst;
+    // The chrome's commits are held with the panes' frames (T3968): on the
+    // 2026-11-30 film the burst held the terminal to the frame change while
+    // the desk and bands the pass painted went up at once, a compose ahead
+    // of it, so the second frame at every width showed the NEXT step. Declared
+    // first so it runs last: `releaseBurst` releases it in step with the
+    // swaps, and this is the backstop for a pass that held no pane.
+    defer if (burst) self.releaseChromeHold(hwnd);
+    if (burst and chromeHoldOn()) if (self.chrome_host) |*h| h.holdCommits();
     // Released on every way out, so no pane is ever left holding.
     defer if (burst) self.releaseBurst(hwnd);
     self.layoutSplitsLive();
@@ -21897,6 +21905,29 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
 }
 
 var burst_state: ?bool = null;
+var chrome_hold_state: ?bool = null;
+
+/// T3968's chrome hold inside a burst: on unless
+/// `GHOZTTY_RESIZE_BURST_CHROME_HOLD=0`, so a film can score the burst with
+/// and without it. Read once.
+fn chromeHoldOn() bool {
+    if (chrome_hold_state) |v| return v;
+    const v = if (std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_RESIZE_BURST_CHROME_HOLD")) |s| blk: {
+        defer std.heap.page_allocator.free(s);
+        break :blk !chrome_comp.knobOff(s);
+    } else |_| true;
+    chrome_hold_state = v;
+    return v;
+}
+
+/// Commit what the burst pre-layout held back on the chrome host (T3968).
+/// Idempotent: a no-op once released or when nothing was held.
+fn releaseChromeHold(self: *Window, hwnd: w32.HWND) void {
+    const h = if (self.chrome_host) |*host| host else return;
+    if (!h.hold) return;
+    resizeTrace("burst-chrome-release", hwnd);
+    h.releaseHold() catch self.deskVisualFailed();
+}
 
 /// `GHOZTTY_RESIZE_BURST` (T2666): hold each pane's new-size frame in an edge
 /// drag's pre-layout and release them together at the end of
@@ -22066,6 +22097,9 @@ fn releaseBurst(self: *Window, hwnd: w32.HWND) void {
     }
     var seqs: [MAX_FRAME_WAITS]u32 = undefined;
     for (self.burst_panes[0..n], 0..) |s, i| seqs[i] = s.swap_seq.load(.acquire);
+    // The chrome the pass and the paint above painted goes up with the
+    // swaps, clear of the latch the wait above stepped past (T3968).
+    self.releaseChromeHold(hwnd);
     resizeTrace("burst-release", hwnd);
     for (self.burst_panes[0..n]) |s| s.releaseSwapHold();
     // Only a pane that had a held frame waiting moves its count; one whose
