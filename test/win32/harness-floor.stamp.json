@@ -1,12 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-30T19:36:24-08:00",
-    "commit":  "50d4a95ece",
+    "generated":  "2026-11-30T20:14:19-08:00",
+    "commit":  "a4f35f5335",
     "uncommitted":  [
-                        "test/win32/comp-chrome.ps1",
-                        "test/win32/drag-perf.ps1",
-                        "test/win32/pane-stack-strip.ps1"
+                        "test/win32/click-coord-audit.ps1",
+                        "test/win32/divider-flicker.ps1",
+                        "test/win32/lib/ClickCoordAudit.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -106,7 +106,7 @@
                   "test/win32/claude-integration.ps1":  "862b53be422730722391d03e1b7fc939ceccaf072da3be75dccd98afcb1d23bd",
                   "test/win32/cleanslate-audit.ps1":  "01e7264ab5d70430fa22228bdbd093de7423da5dfae1be1046ccbe954f7f4934",
                   "test/win32/cli-argv-fidelity.ps1":  "477c8ec73f32fcf34676b6aed44c9d968d85d1561e9465366dd0720b6e7062df",
-                  "test/win32/click-coord-audit.ps1":  "b3778e3adf98a7dd810c0e5f211feb4f4c895f5f40a460367808ef9260cb2327",
+                  "test/win32/click-coord-audit.ps1":  "5bd8df9e3884083beac4eabaddd7359abb8992eca8b92e0f8b65f40afe329712",
                   "test/win32/cli-focus-policy.ps1":  "ac2c6e83a76aa74ef843c2f01cc66ff58d1a4f2197eb5231697bc37912bdd5f2",
                   "test/win32/cli-launch-cwd.ps1":  "aa79a875925450e707b550f271536226757715a10b876ee36b8634995b1e6d99",
                   "test/win32/clipboard-paste.ps1":  "4621c0848cab4a5993ffafc4cc25d0dd5c02f467dd4cdbe9df0d7eb4dbc67431",
@@ -153,7 +153,7 @@
                   "test/win32/desk-variant.ps1":  "5445402e5d46ff56cdb8cfe01c1a5cbd8a0f0f9e052abfb42cb463defc864036",
                   "test/win32/dip-rounding-audit.ps1":  "8a3979da25d92635db2d67c480af57699a7a61c55331b19d8e56a3fab18d5f5b",
                   "test/win32/divergence-inventory.ps1":  "204e43a76176ef9d5536b00eff27c9af89be83bf0ea4032a9c2eb11a59eecc3b",
-                  "test/win32/divider-flicker.ps1":  "a2f3802113607c54502bccdffa79ca8eca2cfe0fefe1b3e5466d52d9f4c5aad4",
+                  "test/win32/divider-flicker.ps1":  "5826fa7c92b996fddbe00baa58f16f1a82f20527ba0892bcc6c24686cb138fb0",
                   "test/win32/divider-ghost.ps1":  "4f13eb7227c14af77a22be7f50e8c693ebba3aa91fac369bc9cf84dc8cb01959",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
@@ -291,7 +291,7 @@
                   "test/win32/lib/ChromePrefVault.ps1":  "b8ba16daa2c058cb6022ba319b9f452c29f1cea38106bb592dd0fcebe887ed21",
                   "test/win32/lib/CleanSlate.ps1":  "f7bfe9a4e3d0fb4f8e1c66b980a38230f18357cb0672a602b5cfd10de53b0aa4",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445",
-                  "test/win32/lib/ClickCoordAudit.ps1":  "3f404a1cd9e3ff05c0daec8735a9d5c163d02b3a1beae8161ee2885d5026e36f",
+                  "test/win32/lib/ClickCoordAudit.ps1":  "a4f10183b8b35e20233dd742eeaab468bdf8eb2a6cd61380c3ff5604240cf8ad",
                   "test/win32/lib/ColorMath.ps1":  "e0b7cb256aa2322eed4d2d75d88c3557598eacf8ffcc825f659a071f36b3c0f7",
                   "test/win32/lib/CommandResolveAudit.ps1":  "abcff9cb789047189bd1e9060ba0c4f8523eee95f9b8d84e7789c05f395826d1",
                   "test/win32/lib/CountOrZero.ps1":  "becbcdc2dabc0728175ea276fc082a3e270df5637b659c434d93f3e407a9fa9c",

@@ -555,6 +555,7 @@ function Get-ClickCoordFindings {
     $lines = @($Text)
     $script:ClickCoordLastSites = 0
     $script:ClickCoordLastForwarded = 0
+    $script:ClickCoordLastExempt = 0
     $script:ClickCoordLastWrappers = @()
     $sinks = Get-ClickCoordBuiltinSinks
     foreach ($k in $Context.Sinks.Keys) { $sinks[$k] = $Context.Sinks[$k] }
@@ -575,6 +576,7 @@ function Get-ClickCoordFindings {
     $table = Get-ClickSinkTable $index $sinks $Context
     $sites = 0
     $forwardedSites = 0
+    $exemptSites = 0
     foreach ($sk in $table.Keys) {
         if (-not $index.Calls.ContainsKey($sk)) { continue }
         $sink = $table[$sk]
@@ -593,7 +595,7 @@ function Get-ClickCoordFindings {
                 }
                 if ($forwarded) { $forwardedSites++; continue }
                 $ln = $c.Extent.StartLineNumber
-                if (Test-ClickCoordExempt $lines $ln) { continue }
+                if (Test-ClickCoordExempt $lines $ln) { $exemptSites++; continue }
                 $kind = 'no-evidence'
                 if ($ev.Block) { $kind = 'block-param' }
                 [void]$out.Add([pscustomobject]@{
@@ -607,6 +609,11 @@ function Get-ClickCoordFindings {
     $script:ClickCoordLastSites = $sites
     # Sites inside a wrapper's body, judged at the wrapper's callers instead.
     $script:ClickCoordLastForwarded = $forwardedSites
+    # Sites with no evidence that a `# click-coord:` exemption let through. The
+    # blind control cannot switch an exemption off, so these are not judged by
+    # it (a scoped sweep of a script whose every site is exempt read 0% blind
+    # and failed E1 - divider-flicker.ps1, T2400's 2026-11-30 turn).
+    $script:ClickCoordLastExempt = $exemptSites
     $script:ClickCoordLastWrappers = @($table.Keys | Where-Object { -not $sinks.ContainsKey($_) } | ForEach-Object { $table[$_].Name })
     return , @($out.ToArray() | Sort-Object Line, Param)
 }
@@ -664,6 +671,7 @@ function Get-ClickCoordSweep {
     $all = New-Object System.Collections.ArrayList
     $sites = 0
     $forwarded = 0
+    $exempt = 0
     $wrappers = New-Object System.Collections.ArrayList
     $files = New-Object System.Collections.ArrayList
     foreach ($r in $Roots) {
@@ -680,12 +688,14 @@ function Get-ClickCoordSweep {
         foreach ($x in (Get-ClickCoordFindings -Path $file.FullName -Text $text -Context $Context -ScreenVars $sv -ScreenVarHits $hits)) { [void]$all.Add($x) }
         $sites += $script:ClickCoordLastSites
         $forwarded += $script:ClickCoordLastForwarded
+        $exempt += $script:ClickCoordLastExempt
         foreach ($w in @($script:ClickCoordLastWrappers)) { [void]$wrappers.Add("$rel|$w") }
         if ($null -ne $ScreenVarHits) { foreach ($k in $hits.Keys) { $ScreenVarHits["$rel|$k"] = $true } }
     }
     # What the sweep read, for the acceptance's scope assertions.
     $script:ClickCoordSweepSites = $sites
     $script:ClickCoordSweepForwarded = $forwarded
+    $script:ClickCoordSweepExempt = $exempt
     $script:ClickCoordSweepFiles = $files.Count
     $script:ClickCoordSweepWrappers = $wrappers.ToArray()
     return , $all.ToArray()

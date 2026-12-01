@@ -375,6 +375,7 @@ try {
     $blind = Get-ClickCoordSweep -Roots $roots -Context $blindCtx -Repo $Repo
     $blindSites = $script:ClickCoordSweepSites
     $blindForwarded = $script:ClickCoordSweepForwarded
+    $blindExempt = $script:ClickCoordSweepExempt
 } finally {
     $script:CLICK_ORIGIN_MEMBERS = $saveOrigin
     $script:CLICK_PRODUCER_PATTERN = $savePattern
@@ -384,10 +385,17 @@ $blindFailed = @($blind | Where-Object { $_.Kind -in @('no-evidence', 'block-par
 # never fails itself and is not in the denominator. Counting it held a scoped
 # sweep to a whole-tree share: pane-stack-strip.ps1 alone, 6 of its 20 sites
 # in one wrapper, read 70% blind with every judged site failing (T2134).
-$blindJudged = $blindSites - $blindForwarded
+# Likewise a site a `# click-coord:` exemption lets through: the control
+# switches the evidence vocabulary off, never an exemption, so such a site
+# cannot fail blind. Counting it read divider-flicker.ps1 alone (all 6 of its
+# sites exempt) as 0% and failed a scoped floor over an unrelated edit (T2400).
+$blindJudged = $blindSites - $blindForwarded - $blindExempt
 if ($blindJudged -gt 0) {
     $ratio = [math]::Round(100.0 * $blindFailed / $blindJudged)
-    Assert "E1 blind, $blindFailed of $blindJudged judged coordinate argument(s) fail ($ratio%; $blindForwarded more sit inside wrappers)" ($ratio -ge 80)
+    Assert "E1 blind, $blindFailed of $blindJudged judged coordinate argument(s) fail ($ratio%; $blindForwarded more sit inside wrappers, $blindExempt carry a click-coord exemption)" ($ratio -ge 80)
+} elseif ($scope.Scoped -and $blindExempt -gt 0) {
+    Write-Host "      (every one of the changed scripts' $blindExempt unforwarded site(s) carries a click-coord exemption - nothing to blind)"
+    Assert 'E1 blind, the changed scripts judge no site the control can reach, and none failed' ($blindFailed -eq 0)
 } elseif ($scope.Scoped) {
     Write-Host '      (the changed scripts click nothing - nothing to blind)'
     Assert 'E1 blind, the changed scripts still judge no site' ($sweepSites -eq 0)

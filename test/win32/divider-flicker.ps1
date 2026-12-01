@@ -50,9 +50,12 @@
        until those tasks close (T2647; B5-B7 prove the split);
     Ld the drag happened: the bar travelled at least half the planned
        amplitude, and at least 20 frames were scored;
-    and the nav-vs-page edge mismatch is REPORTED, not failed, until T2360
-    (on the GDI stack the page leads every GDI pixel by 1-2 compositor
-    frames per drag tick: T2400's 2026-10-29 log).
+    Le no NAV-VS-PAGE frame, vertical cells with the viewer: the address
+       bar's edge and the page's edge more than 2 px apart. On the GDI chrome
+       the page led every GDI pixel by 1-2 compositor frames per drag tick
+       (T2400's 2026-10-29 log, ~125 mismatched frames a drag); this was
+       REPORTED only until the composition chrome became the default (T2360's
+       last step, T3954), and is failed since T2400's 2026-11-30 turn.
 
   -Control turns the matching assertion around - the defect MUST be seen in
   at least one cell where it can appear - so each scored defect has a
@@ -64,6 +67,8 @@
                       -> BITTEN frames
     -Control banner   -Exe of a build with BannerOverlay.T2400_NEUTERED=true
                       (SLWA banner resize) -> DARK frames
+    -Control gdi      GHOZTTY_COMP_CHROME=0 (the pre-T3954 GDI chrome)
+                      -> NAV-VS-PAGE frames
 
   -Live captures the input desktop, so it is an @input-desktop-exception
   script: it runs only when lib\UserPresence.ps1 reads nobody at the box
@@ -80,7 +85,7 @@
 [CmdletBinding()]
 param(
     [switch]$Live,
-    [ValidateSet('none', 'gutters', 'bite', 'banner')][string]$Control = 'none',
+    [ValidateSet('none', 'gutters', 'bite', 'banner', 'gdi')][string]$Control = 'none',
     [string]$Exe = '',
     [int[]]$Panes = @(1, 4, 9),
     [ValidateSet('vertical', 'horizontal')][string[]]$Orientation = @('vertical', 'horizontal'),
@@ -315,14 +320,17 @@ try {
         if ($Control -eq 'banner' -and -not $PSBoundParameters.ContainsKey('Exe')) {
             throw '-Control banner needs -Exe <a build with BannerOverlay.T2400_NEUTERED = true>; the default zig-out build ships it false'
         }
-        $knob = @{ none = $null; gutters = 'GHOZTTY_CLEAR_WHOLE_GUTTERS'; bite = 'GHOZTTY_OVERLAYS_AFTER_BANDS'; banner = $null }[$Control]
+        $knob = @{ none = $null; gutters = 'GHOZTTY_CLEAR_WHOLE_GUTTERS'; bite = 'GHOZTTY_OVERLAYS_AFTER_BANDS'; banner = $null; gdi = 'GHOZTTY_COMP_CHROME' }[$Control]
+        # The value the knob is set to: '1' turns a pre-fix path ON, except the
+        # composition chrome, which is on by default and is turned OFF.
+        $knobValue = $(if ($Control -eq 'gdi') { '0' } else { '1' })
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $outRoot = Join-Path $repo "temp\divider-flicker\$stamp-$Control"
         $null = New-Item -ItemType Directory -Force -Path $outRoot
         $html = Join-Path $outRoot 'page.html'
         [IO.File]::WriteAllText($html, '<!doctype html><html><body style="background:#e8e0c0;color:#806020;font:20px sans-serif"><h1>viewer</h1><p>T2476 divider-flicker page</p></body></html>')
         "L. live: control=$Control exe=$Exe out=$outRoot"
-        $seen = @{ dark = 0; gone = 0; bite = 0; biteCells = 0; occluded = 0; lit = 0 }
+        $seen = @{ dark = 0; gone = 0; bite = 0; biteCells = 0; edge = 0; edgeCells = 0; occluded = 0; lit = 0 }
         # The input desktop's handle, for the POSTED mouse messages only.
         [void](New-TestDesktop -Interactive)
 
@@ -339,7 +347,7 @@ try {
                 $errlog = Join-Path $out 'app-stderr.log'
                 $savedLad = $env:LOCALAPPDATA; $savedKnob = $(if ($knob) { [Environment]::GetEnvironmentVariable($knob) } else { $null })
                 $env:LOCALAPPDATA = $prof; $env:GHOZTTY_NO_STARTUP_ESCAPE = '1'
-                if ($knob) { [Environment]::SetEnvironmentVariable($knob, '1') }
+                if ($knob) { [Environment]::SetEnvironmentVariable($knob, $knobValue) }
                 try { $proc = Start-Process -FilePath $Exe -ArgumentList @('--config-default-files=false', '--session-persistence=false', "--config-file=$conf") -PassThru -RedirectStandardError $errlog }
                 finally {
                     $env:LOCALAPPDATA = $savedLad
@@ -487,7 +495,7 @@ try {
                     $c = Get-DividerFlickerCounts -Scorer $sc
                     $edge = $(if ($null -eq $c.EdgeMismatch) { 'n/a' } else { "$($c.EdgeMismatch) mismatched >2px, $($c.EdgeLost) lost; first: $($c.EdgeWorst -join ' ')" })
                     "  captured=$($res.Stats.Captured) scored=$($c.Frames) travel=$($c.Travel)px dark=$($c.DarkFrames) (max $($c.DarkMax), threshold $($sc.DarkThreshold)) bar-gone=$($c.BarGoneFrames) bitten=$($c.BittenFrames) torn=$($c.TornFrames) ghost=$($c.GhostFrames) png=$($res.Stats.PngWritten)"
-                    "  nav vs page (reported until T2360): $edge"
+                    "  nav vs page: $edge"
                     if (-not $sc.Transposed) {
                         # T2647: shapes the bite reading also sees, reported apart
                         # (not failed) while T2648 / T2651 own them.
@@ -496,6 +504,7 @@ try {
                     }
                     $seen.dark += $c.DarkFrames; $seen.gone += $c.BarGoneFrames
                     if (-not $sc.Transposed -and $sc.BannerLines.Length) { $seen.bite += $c.BittenFrames; $seen.biteCells++ }
+                    if ($null -ne $c.EdgeMismatch) { $seen.edge += $c.EdgeMismatch; $seen.edgeCells++ }
 
                     # T2645: a display the compositor called occluded (asleep,
                     # locked) shows a terminal that never presented - every pixel
@@ -518,6 +527,10 @@ try {
                     if ($Control -ne 'bite' -and -not $sc.Transposed) {
                         Assert "Lc $cell no BITTEN frame" ($c.BittenFrames -eq 0) ($c.BittenWorst -join ' ')
                     }
+                    if ($Control -ne 'gdi' -and $null -ne $c.EdgeMismatch) {
+                        Assert "Le $cell no NAV-VS-PAGE frame (address bar and page edges within 2 px)" (
+                            $c.EdgeMismatch -eq 0) "mismatched=$($c.EdgeMismatch) lost=$($c.EdgeLost); first: $($c.EdgeWorst -join ' ')"
+                    }
                 } finally {
                     try { Stop-Process -Id $proc.Id -Force } catch { }
                 }
@@ -536,6 +549,10 @@ try {
                 else { Assert 'Lx the popups placed after the bands (GHOZTTY_OVERLAYS_AFTER_BANDS) are seen: BITTEN frames' ($seen.bite -gt 0) "bitten=$($seen.bite) over $($seen.biteCells) cell(s)" }
             }
             'banner' { Assert 'Lx the SLWA banner resize (T2400_NEUTERED build) is seen: DARK frames' ($seen.dark -gt 0) "dark=$($seen.dark)" }
+            'gdi' {
+                if ($seen.edgeCells -eq 0) { "  SKIP Lx: no vertical cell with a viewer ran, so the nav-vs-page split cannot appear"; $script:skipped++ }
+                else { Assert 'Lx the GDI chrome (GHOZTTY_COMP_CHROME=0) is seen: NAV-VS-PAGE frames' ($seen.edge -gt 0) "mismatched=$($seen.edge) over $($seen.edgeCells) cell(s)" }
+            }
         } }
     }
 

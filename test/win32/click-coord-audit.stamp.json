@@ -1,21 +1,22 @@
 {
     "guard":  "click-coord",
     "script":  "test/win32/click-coord-audit.ps1",
-    "generated":  "2026-11-29T22:12:56-08:00",
-    "commit":  "933d53453a",
+    "generated":  "2026-11-30T19:59:01-08:00",
+    "commit":  "a4f35f5335",
     "uncommitted":  [
-                        "test/win32/click-coord-audit.ps1"
+                        "test/win32/click-coord-audit.ps1",
+                        "test/win32/lib/ClickCoordAudit.ps1"
                     ],
     "files":  {
-                  "test/win32/click-coord-audit.ps1":  "b3778e3adf98a7dd810c0e5f211feb4f4c895f5f40a460367808ef9260cb2327",
+                  "test/win32/click-coord-audit.ps1":  "5bd8df9e3884083beac4eabaddd7359abb8992eca8b92e0f8b65f40afe329712",
                   "test/win32/lib/ChromeGeometry.ps1":  "9c51a3a8301d6b007036e816ce7700a457a405262671ce523afc25f11ef1cf6d",
-                  "test/win32/lib/ClickCoordAudit.ps1":  "3f404a1cd9e3ff05c0daec8735a9d5c163d02b3a1beae8161ee2885d5026e36f",
+                  "test/win32/lib/ClickCoordAudit.ps1":  "a4f10183b8b35e20233dd742eeaab468bdf8eb2a6cd61380c3ff5604240cf8ad",
                   "test/win32/lib/TestDesktop.ps1":  "93442c702bc99ecc4143206533eb41855c16e3cc2c062220ad388261eefc2980"
               },
     "code":  {
-                 "test/win32/click-coord-audit.ps1":  "code1:2b7995e804ffdb73e15afabb0b0002b18c72437f6578f515b608899cc75759a9",
+                 "test/win32/click-coord-audit.ps1":  "code1:f1aec735270842573504d9866712901889108298c3e8f54a618285fba3575b2f",
                  "test/win32/lib/ChromeGeometry.ps1":  "code1:059ad10f5e3076b5bf99ea4cc9a9edecf5433a5c756d7b02983a72f2634e3649",
-                 "test/win32/lib/ClickCoordAudit.ps1":  "code1:15cc7622a715419521d342e94c16797e62c7691c38406bd37fe1da61b0663551",
+                 "test/win32/lib/ClickCoordAudit.ps1":  "code1:0310a77fdd34060995ff1b0ea7181e3635ded05891a3028ac4069dd6f2c2a93d",
                  "test/win32/lib/TestDesktop.ps1":  "code1:956e1e16602454c07d1471c3a4e05c747a89812bf6bc571c3f6056afdd00dba3"
              }
 }
