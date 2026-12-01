@@ -869,3 +869,11 @@ as the digest that showed them.
 - Take back a paste you have not sent (Ctrl+Z right after a paste removes exactly the pasted text while the line is still unsent)
 - Focus follows the pointer, if you want it (opt-in: resting the pointer on a pane makes it the typing pane; a drag across panes never moves focus)
 - Ghoztty says when Windows is the slow part (the Activity Monitor names a stutter caused by the compositor or graphics driver falling behind, so you know which update fixes it)
+
+## 2026-12-01
+
+- A pane frozen by Ctrl+S says so (an XOFF-paused pane shows "Output paused (Ctrl+S). Press Ctrl+Q to resume", cleared when output flows again)
+- Drag a file path out of the pane (a path printed in the pane drags onto Explorer, an email or a chat as the real file)
+- Run a selected command in a new split (select a command in output, right-click "Run in a new split" in the same folder)
+- Status marks that do not rely on colour (busy, waiting and failed marks get distinct shapes, plus a colour-blind-safe palette option)
+- A typing-delay number you can see (the Activity Monitor shows key-press-to-screen time for the pane you type in)
