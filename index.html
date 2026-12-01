@@ -123,14 +123,14 @@
               </svg>
             </div>
           </a>
-          <a id="win-msi-link" href="https://github.com/dzearing/ghoztty/releases/download/win-v1.57.2/Ghoztty-1.57.2-x64.msi" class="download-card">
+          <a id="win-setup-link" href="https://github.com/dzearing/ghoztty/releases/download/win-v1.57.2/Ghoztty-Setup-1.57.2-x64.exe" class="download-card">
             <div class="download-icon">
               <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
                 <path d="M16 4v16m0 0l-5-5m5 5l5-5M6 26h20" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
               </svg>
             </div>
             <div class="download-info">
-              <strong>Windows Installer</strong>
+              <strong>Windows Setup</strong>
               <span>x64 &middot; Per-user, no admin</span>
             </div>
             <div class="download-action">
@@ -148,12 +148,16 @@
           Windows <span id="win-version">v1.57.2</span> &middot; Windows 10 1809+ (64-bit) &middot;
           no installer? grab the
           <a id="win-zip-link" href="https://github.com/dzearing/ghoztty/releases/download/win-v1.57.2/Ghoztty-portable-1.57.2-x64.zip">portable ZIP</a>
+          &middot; deploying for an organization? use the
+          <a id="win-msi-link" href="https://github.com/dzearing/ghoztty/releases/download/win-v1.57.2/Ghoztty-1.57.2-x64.msi">MSI for managed deployment (msiexec)</a>
         </p>
         <details class="win-notes">
           <summary>Special notes on the Windows installer</summary>
           <p class="download-note" id="win-smartscreen-note">
             The Windows build is not code-signed, so SmartScreen shows
-            &ldquo;Windows protected your PC&rdquo; the first time you run it.
+            &ldquo;Windows protected your PC&rdquo; the first time you run it,
+            naming the downloaded file (for example
+            <b>Ghoztty-Setup-&lt;version&gt;-x64.exe</b>) and an <b>Unknown publisher</b>.
             Choose <b>Run anyway</b> &mdash; on some versions of Windows that
             button is behind <b>More info</b> first. This is a way to override
             the warning, not a sign the file is trusted, so only do it for a
