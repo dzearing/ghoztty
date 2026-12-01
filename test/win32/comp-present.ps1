@@ -310,7 +310,11 @@ try {
     # frame. Which of them reaches 6 frames first is timing (1 or 2 lines).
     $nb = Count-Log $b.Err $failLine
     Assert "B5 the fallback happened once per pane, not per frame ($nb lines)" ($nb -ge 1 -and $nb -le 2)
-    # T2788: SwapBuffers needs the context on the pane's own window.
+    # T2788: SwapBuffers needs the context on the pane's own window. These
+    # lines and B4 cannot see the pane WINDOW's pixels: off the input desktop
+    # PrintWindow reads its erase fill, not the GL frame (measured, T2830).
+    # The picture DWM shows after the move is scripts\comp-present-onscreen.ps1
+    # -Arms fallback, which ties the move line's hwnd to the pane it films.
     $na = Count-Log $b.Err $adoptLine
     Assert "B6 each fallen-back pane moved its context onto its own window ($na of $nb)" ($na -eq $nb)
     Assert "B7 and no move failed" ((Read-Text $b.Err) -notmatch 'could not move the pane context')

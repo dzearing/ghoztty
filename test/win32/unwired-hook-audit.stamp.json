@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-01T04:47:05-08:00",
-    "commit":  "9bb55cc384",
+    "generated":  "2026-12-01T06:19:08-08:00",
+    "commit":  "4ee474af4b",
     "uncommitted":  [
 
                     ],
@@ -560,7 +560,7 @@
                   "src/apprt/win32/strip_uia.zig":  "b3aa56a2be440c387364d480521c68a6e77ca45eb6a6b2940a8df1208ece2507",
                   "src/apprt/win32/strip_uia_provider.zig":  "f07512e989ad6d1f74b1355306c976e2f1fa8dece85f444fdc4e81d369e4ea03",
                   "src/apprt/win32/StripFace.zig":  "cdd93c1e218d6fb66eebdd720bc70dd7d66167e236d46b8fb963aad8e00b4174",
-                  "src/apprt/win32/Surface.zig":  "b8249b6aab3fea9d5295d8137984e2f4696b4f55d0d5876a42469411612fa146",
+                  "src/apprt/win32/Surface.zig":  "cbbe686db4d454befc2e1295e600c3f1e5cb541d4d3b173c748fda864ff781a9",
                   "src/apprt/win32/surface_reap.zig":  "ba55e7ecb6cec9383f704064427889dc276ac8dff7e46844f8a4a790e6b586e9",
                   "src/apprt/win32/surface_sticky.zig":  "c25eb6dd3f469d6fac4435d71781c9d82c5bcb8c096b43d46297264319da17df",
                   "src/apprt/win32/surface_window_role.zig":  "5af08d4834c92f03c30c4a642d598f21e7961c8bf976b63c55d91f90bf652528",
@@ -1386,7 +1386,7 @@
                   "test/win32/command-resolve-audit.ps1":  "01120dbe18e6961dbb2a463fdbba0632e52388a374252a20b266a88be81e5125",
                   "test/win32/comp-box-state.ps1":  "f007f61ca91b34758b85ba37fe02d3f1bbf4fc596362f0783a400cb3991a43b6",
                   "test/win32/comp-chrome.ps1":  "2f9a38e528c7c265ebe52105c18b03a53aba9aca7b5875139dabe49ec6402805",
-                  "test/win32/comp-present.ps1":  "7453bba0d5c6b6827c733fe62137e74d38a1a089af80ad63e6fa7186b5555383",
+                  "test/win32/comp-present.ps1":  "d31d6c32050080b3162e238527544d0a1885465ea6688610d98e8d6219491036",
                   "test/win32/config-errors.ps1":  "860862e952e796a57031a7ee8ef2836d37fd6d52dcc963bffbffa16142536bb3",
                   "test/win32/confirm-dialogs.ps1":  "418be175865abaad2bacd882d7507f158d95ed2fba11689563ea3e5c53290950",
                   "test/win32/conformance.ps1":  "967bda84b6004011c79ed51857454d16f3309bec872455509b24c720ed0e52af",

@@ -34,6 +34,20 @@
 #   powershell -NoProfile -File scripts\comp-present-onscreen.ps1 -Arms on
 #   powershell -NoProfile -File scripts\comp-present-onscreen.ps1 -Arms tree,off
 #   powershell -NoProfile -File scripts\comp-present-onscreen.ps1 -Arms tree,flat
+#   powershell -NoProfile -File scripts\comp-present-onscreen.ps1 -Arms fallback
+#
+# FALLBACK (T2830) is ON with a present that fails mid-life
+# (GHOZTTY_COMP_PRESENT_FAIL_AFTER, the seam test\win32\comp-present.ps1 B
+# uses): the pane drops to SwapBuffers, which since T2788 means moving its GL
+# context off the hidden helper and onto the pane's own window. comp-present B
+# proves that from the log and from capture-pane - the renderer's own target -
+# so a SwapBuffers into the wrong drawable still passes there. Off the input
+# desktop nothing better exists: PrintWindow of a fallen-back pane window reads
+# its erase fill, never the GL frame (measured for T2830: 9 colours, no ink
+# after twelve lines of white text). Here the arm waits for the failure and for
+# THIS pane's move (the log names the pane window), and only then marks and
+# grabs: the picture DWM shows has to be the pane's text, right way up with an
+# empty bottom third, matching capture-pane. -NegativeControl flips it red.
 #
 # FLAT is TREE in the flat pane style (T2570). TREE runs the default elevated
 # style, where the pane is a rounded card, and since a window region does not
@@ -94,7 +108,7 @@
 param(
     [string]$Exe = (Join-Path $PSScriptRoot '..\zig-out\bin\ghoztty.exe'),
     [string]$Spike = (Join-Path $PSScriptRoot '..\zig-out\bin\ghoztty-comp-spike.exe'),
-    [string[]]$Arms = @('on', 'off'),
+    [string[]]$Arms = @('on', 'off', 'fallback'),
     # 1 = layered alpha 1/255 (invisible); bottom = opaque, bottom of z-order.
     [string]$Ghost = 'bottom',
     [string]$OutDir,
@@ -145,7 +159,7 @@ if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-sp
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-onscreen-$PID" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM'
+$knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM', 'GHOZTTY_COMP_PRESENT_FAIL_AFTER'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -438,6 +452,8 @@ try {
             $env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM = '1'
         } else { Remove-Item env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM -ErrorAction SilentlyContinue }
         if ($arm -eq 'fold') { $env:GHOZTTY_STACK_SLIDE_MS = "$foldSlideMs" } else { Remove-Item env:GHOZTTY_STACK_SLIDE_MS -ErrorAction SilentlyContinue }
+        # T2830: every pane fails its 6th present and drops to SwapBuffers.
+        if ($arm -eq 'fallback') { $env:GHOZTTY_COMP_PRESENT_FAIL_AFTER = '5' } else { Remove-Item env:GHOZTTY_COMP_PRESENT_FAIL_AFTER -ErrorAction SilentlyContinue }
         $err = Join-Path $dir 'stderr.txt'
         $appArgs = @(
             '--config-default-files=false', '--session-persistence=false',
@@ -490,6 +506,26 @@ try {
         if ($arm -in 'on', 'reload') {
             Assert "$arm.3 the panes present through the composition chain" (Wait-Log $err $onLine 15000)
             Assert "$arm.3b no pane went into the window tree" ((Read-Text $err) -notmatch [regex]::Escape($treeLine))
+        } elseif ($arm -eq 'fallback') {
+            # T2830: the pane starts on the chain, then a present fails and it
+            # moves its context onto its own window. Only the move line names
+            # the pane (by window), so that is what ties the drop to the pane
+            # this arm films - the arm's other window falls back on its own
+            # schedule and must not be mistaken for it.
+            Assert "$arm.3 the pane presents through the composition chain first" (Wait-Log $err $onLine 15000)
+            $paneHw = @(Get-TestChildWindows -Window $hw -Class 'GhozttyTerminal' | Where-Object Visible | Select-Object -First 1)
+            $moved = $false
+            if ($paneHw.Count -gt 0) {
+                $movePattern = "moved onto its own window for SwapBuffers hwnd=$([int64]$paneHw[0].Hwnd)\b"
+                for ($i = 0; $i -lt 10 -and -not $moved; $i++) {
+                    # argv-audit: output to draw, plain ASCII words with no quotes or metacharacters
+                    & $Exe +send-keys "--target=on$arm" "echo fallback-warm-$i" Enter 2>$null | Out-Null
+                    $moved = Wait-Log $err $movePattern 1500
+                }
+            }
+            Assert "$arm.3a the simulated failure was reported as a fallback" ((Read-Text $err) -match 'composition present failed \(error\.ComFailed\) at simulated')
+            Assert "$arm.3b THIS pane's context moved onto its own window (hwnd $(if ($paneHw.Count) { $paneHw[0].Hwnd } else { 'none' }))" $moved
+            Assert "$arm.3c and no move failed" ((Read-Text $err) -notmatch 'could not move the pane context')
         } elseif ($inTree) {
             Assert "$arm.3 the pane's surface handle went into the window tree" (Wait-Log $err $treeLine 15000)
             Assert "$arm.3b the presenter made a handle swap chain (tree=true)" ((Read-Text $err) -match 'composition swap chain warp=\w+ tree=true')

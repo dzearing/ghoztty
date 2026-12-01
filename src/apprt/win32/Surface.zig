@@ -1870,7 +1870,9 @@ pub fn adoptPaneDrawable(self: *Surface) bool {
     }
     self.helper_hdc = self.hdc;
     self.hdc = dc;
-    log.info("terminal pane context moved onto its own window for SwapBuffers", .{});
+    // T2830: the pane's window by handle, so an on-screen run can tie the
+    // move to the pane it films (comp-present-onscreen.ps1's fallback arm).
+    log.info("terminal pane context moved onto its own window for SwapBuffers hwnd={d}", .{@intFromPtr(hwnd)});
     return true;
 }
 
