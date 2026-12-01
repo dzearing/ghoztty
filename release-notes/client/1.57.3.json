@@ -1,0 +1,17 @@
+{
+  "version": "1.57.3",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The resize burst now holds the window chrome's commit with the pane frames, so a pre-laid edge step no longer shows the next step's chrome a frame early." },
+        { "text": "Closing a window mid-drag now stops the drag's composition thread instead of leaking it." },
+        { "text": "In the composition pane tree, an unfolding pane's banner now comes out with the pane instead of sticking at the screen edge." },
+        { "text": "Each stack glide now reports where its frame time went, so the next lit-screen run names the slow phase." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The download page now offers Ghoztty Setup as the Windows download, with the MSI kept for managed deployment." },
+        { "text": "Dragging the pane list's edge now keeps the panes moving while the app is busy." }
+      ] }
+  ]
+}
