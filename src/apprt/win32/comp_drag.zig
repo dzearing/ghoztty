@@ -225,11 +225,48 @@ pub const PaneModel = struct {
     /// Its trailing (right/bottom) edge is the gutter's near side: the pane
     /// widens with the pointer.
     hi_moves: bool = false,
+    /// How far each moving edge goes per px of pointer travel (T2815). A
+    /// divider's edges follow the pointer one for one; a sidebar-edge drag
+    /// moves the grid's left edge with the pointer and every pane edge
+    /// behind it by its share of the shrinking or growing width, measured
+    /// from the layout itself (`coefficient`).
+    lo_k: f32 = 1,
+    hi_k: f32 = 1,
 
     pub fn moves(self: PaneModel) bool {
         return self.lo_moves or self.hi_moves;
     }
+
+    /// The pane's extent change per px of travel along the axis.
+    pub fn growth(self: PaneModel) f32 {
+        const lo: f32 = if (self.lo_moves) self.lo_k else 0;
+        const hi: f32 = if (self.hi_moves) self.hi_k else 0;
+        return hi - lo;
+    }
 };
+
+/// The rate an edge moved by between two layouts `probe` px of travel
+/// apart (T2815): `at` and `at_probe` are the edge in each. Null when the
+/// probe is zero. A rate under 1/1000 is no motion at all (rounding), and
+/// one past 1 by more than the layout's rounding is not a linear move this
+/// model can follow - the caller publishes nothing for the drag then.
+pub fn coefficient(at: i32, at_probe: i32, probe: i32) ?f32 {
+    if (probe == 0) return null;
+    const k = @as(f32, @floatFromInt(at_probe - at)) / @as(f32, @floatFromInt(probe));
+    if (@abs(k) < 0.001) return 0;
+    if (k < -0.25 or k > 1.25) return null;
+    return k;
+}
+
+/// `a` and `b` together: the travel both allow.
+pub fn intersect(a: Limits, b: Limits) Limits {
+    const lo = @max(a.lo, b.lo);
+    const hi = @min(a.hi, b.hi);
+    // Disjoint (a pane already under its minimum against a width at its
+    // bound): nothing moves rather than a range that inverts.
+    if (lo > hi) return .{ .lo = 0, .hi = 0 };
+    return .{ .lo = @min(lo, 0), .hi = @max(hi, 0) };
+}
 
 /// Which of a pane's edges sit on the dragged gutter.
 pub const Edges = struct { lo: bool, hi: bool };
@@ -254,10 +291,16 @@ pub fn travelLimits(panes: []const PaneModel, min: f32) Limits {
     var lo: f32 = -std.math.floatMax(f32);
     var hi: f32 = std.math.floatMax(f32);
     for (panes) |p| {
-        // Widening as the pointer goes forward; going back narrows it.
-        if (p.hi_moves) lo = @max(lo, @min(min - p.size, 0));
-        // Narrowing as the pointer goes forward.
-        if (p.lo_moves) hi = @min(hi, @max(p.size - min, 0));
+        // size + g*d >= min, for the pane's growth g per px of travel (T2815;
+        // a divider's panes have g = +1 or -1).
+        const g = p.growth();
+        if (g > 0) {
+            // Widening as the pointer goes forward; going back narrows it.
+            lo = @max(lo, @min((min - p.size) / g, 0));
+        } else if (g < 0) {
+            // Narrowing as the pointer goes forward.
+            hi = @min(hi, @max((p.size - min) / -g, 0));
+        }
     }
     return .{ .lo = lo, .hi = hi };
 }
@@ -275,21 +318,19 @@ pub fn clampTravel(d: f32, lim: Limits) f32 {
 pub fn poseAt(p: PaneModel, axis: Axis, d: f32) comp_tree.Pose {
     var out = p.pose;
     if (!p.moves() or d == 0) return out;
+    // Each moving edge goes its own rate of the travel (T2815; 1 for a
+    // divider's).
+    const dl = if (p.lo_moves) d * p.lo_k else 0;
+    const dh = if (p.hi_moves) d * p.hi_k else 0;
     switch (axis) {
         .x => {
-            if (p.lo_moves) {
-                out.x += d;
-                out.clip.right -= d;
-            }
-            if (p.hi_moves) out.clip.right += d;
+            out.x += dl;
+            out.clip.right += dh - dl;
             out.clip.right = @max(out.clip.right, out.clip.left);
         },
         .y => {
-            if (p.lo_moves) {
-                out.y += d;
-                out.clip.bottom -= d;
-            }
-            if (p.hi_moves) out.clip.bottom += d;
+            out.y += dl;
+            out.clip.bottom += dh - dl;
             out.clip.bottom = @max(out.clip.bottom, out.clip.top);
         },
     }
@@ -452,6 +493,60 @@ test "travelLimits: the pointer stops where a moving pane reaches its minimum" {
     const t = travelLimits(&tight, 100);
     try std.testing.expectEqual(@as(f32, 0), t.lo);
     try std.testing.expectEqual(@as(f32, 0), t.hi);
+}
+
+test "coefficient: an edge's rate between two layouts; rounding is still; a jump is refused (T2815)" {
+    try std.testing.expectEqual(@as(?f32, 1), coefficient(400, 408, 8));
+    try std.testing.expectEqual(@as(?f32, 0.5), coefficient(600, 604, 8));
+    try std.testing.expectEqual(@as(?f32, 0.5), coefficient(600, 596, -8));
+    try std.testing.expectEqual(@as(?f32, 0), coefficient(1200, 1200, 8));
+    // A fold or a give-way between the two layouts is not a linear move.
+    try std.testing.expectEqual(@as(?f32, null), coefficient(400, 520, 8));
+    try std.testing.expectEqual(@as(?f32, null), coefficient(400, 380, 8));
+    try std.testing.expectEqual(@as(?f32, null), coefficient(400, 408, 0));
+}
+
+test "sidebar-edge model: the grid's left edge follows the pointer, the panes behind it share the width (T2815)" {
+    // Grid 200..1000 split in two: left pane 200..596, right 604..1000. The
+    // pointer narrows the grid from the left: the left pane's leading edge
+    // follows it one for one, the gutter goes half as far, the far edge
+    // stays.
+    const left: PaneModel = .{
+        .pose = .{ .x = 200, .y = 0, .clip = .{ .left = 0, .top = 0, .right = 396, .bottom = 300 } },
+        .size = 396,
+        .lo_moves = true,
+        .hi_moves = true,
+        .lo_k = 1,
+        .hi_k = 0.5,
+    };
+    const right: PaneModel = .{
+        .pose = .{ .x = 604, .y = 0, .clip = .{ .left = 0, .top = 0, .right = 396, .bottom = 300 } },
+        .size = 396,
+        .lo_moves = true,
+        .lo_k = 0.5,
+    };
+    const l = poseAt(left, .x, 40);
+    try std.testing.expectEqual(@as(f32, 240), l.x);
+    // 396 - 40 + 20 = 376 wide: 240..616, the gutter 20 px on from 596.
+    try std.testing.expectEqual(@as(f32, 376), l.clip.right);
+    const r = poseAt(right, .x, 40);
+    try std.testing.expectEqual(@as(f32, 624), r.x);
+    try std.testing.expectEqual(@as(f32, 376), r.clip.right);
+    // Each pane loses half the travel: with a 100 px minimum the pointer may
+    // go 592 px forward before either reaches it; back, nothing stops it.
+    try std.testing.expectEqual(@as(f32, -0.5), left.growth());
+    const panes = [_]PaneModel{ left, right };
+    const lim = travelLimits(&panes, 100);
+    try std.testing.expectEqual(@as(f32, 592), lim.hi);
+    try std.testing.expect(lim.lo < -1e30);
+    // The panel's own width bounds cut it to what the sidebar may take.
+    const both = intersect(lim, .{ .lo = -60, .hi = 120 });
+    try std.testing.expectEqual(@as(f32, -60), both.lo);
+    try std.testing.expectEqual(@as(f32, 120), both.hi);
+    // Disjoint bounds move nothing.
+    const none = intersect(.{ .lo = 10, .hi = 20 }, .{ .lo = -5, .hi = 5 });
+    try std.testing.expectEqual(@as(f32, 0), none.lo);
+    try std.testing.expectEqual(@as(f32, 0), none.hi);
 }
 
 test "ThreadStats: writes, stall writes and the lag percentile" {

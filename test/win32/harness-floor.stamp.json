@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-01T00:24:32-08:00",
-    "commit":  "4d174c3cc8",
+    "generated":  "2026-12-01T01:43:48-08:00",
+    "commit":  "64bf32564d",
     "uncommitted":  [
-                        "test/win32/one-installer.ps1",
-                        "test/win32/website-windows-download.ps1"
+                        "test/win32/drag-stall.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -159,7 +158,7 @@
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
                   "test/win32/drag-glide.ps1":  "e594ae772ef184ef469e9c5c1a4da54c7bc00cd39576d43de2868ae1e05c69ed",
                   "test/win32/drag-perf.ps1":  "508546f19461777b2d03f48dd973f2da76e2bde565253d327405c8fef516cb6d",
-                  "test/win32/drag-stall.ps1":  "a32b387480c6e23faf4c0bf793b565a585bd9f88d8ef11bcaae90f85009f836d",
+                  "test/win32/drag-stall.ps1":  "6edde50a3940bc8b6b8c7a1c70670a8c7e21dadd032863f16f82663884808f0e",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
                   "test/win32/edge-drag-rate.ps1":  "746e83c13149f713c95aee6df0da27050ea3d7194f13477872330665760e6c7a",
                   "test/win32/exec-user-env.ps1":  "2320afd696e761ea6c0c3850cd3df9b0a893aedb1da9e9863df4014d35ee2ea1",

@@ -1,5 +1,6 @@
 # @timing-sensitive - it measures frame-by-frame motion against a stalled UI thread, so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
-# T2770 acceptance: a divider drag keeps moving through a UI-thread stall.
+# T2770 acceptance: a divider drag keeps moving through a UI-thread stall
+# (and since T2815, a pane-sidebar edge drag too).
 #
 # THE DEFECT. Since T2769 a divider drag in the composition tree writes the
 # pane visuals before its layout pass - on the window's own thread. Anything
@@ -36,6 +37,17 @@
 #               under 2 ms, and its device-lock wait under 0.5 ms (T2814:
 #               the `divider drag thread lag split` line), the window-thread
 #               path's own figure from the same drag's comp line beside it.
+#   sidebar   : T2815. The pane sidebar's EDGE dragged instead of a divider,
+#               stall -StallMs, thread on. A sidebar-edge drag moves every
+#               pane (each edge by its share of the width the panel takes),
+#               so the thread follows a model measured from two layouts a few
+#               px apart. Every frame inside the stall writes, and at
+#               button-up every pane lands on its slot (`sidebar drag comp
+#               landed=N off=0`): what the thread extrapolated is replaced by
+#               the truth.
+#   sidebar-off : the same with GHOZTTY_COMP_DRAG_THREAD=0: no thread at all
+#               (the negative control - before T2815 this was every
+#               sidebar-edge drag).
 #
 #   powershell -NoProfile -File test\win32\drag-stall.ps1            # -StallMs 500
 #   powershell -NoProfile -File test\win32\drag-stall.ps1 -StallMs 50
@@ -72,6 +84,17 @@ function Assert([bool]$cond, [string]$label) {
     if ($cond) { $script:pass++; Rep "PASS  $label" }
     else { $script:fail++; $host.UI.WriteErrorLine("FAIL  $label"); "FAIL  $label" | Out-File -Append $report }
 }
+function Skip([string]$label) { $script:skipped++; Rep "SKIP  $label" }
+
+# T2815: a sleeping display composes nothing, so the compositor clock the
+# thread waits on barely ticks (2026-12-01 00:44, display off: 7 ticks in a
+# 1.8 s drag, every arm, the unchanged divider arm too). Frame counts taken
+# then measure the monitor, not the thread: those assertions SKIP with the
+# reason instead of failing.
+. (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
+$display = 'unknown'
+try { $display = Get-DisplayState } catch { }
+$dark = ($display -eq 'off' -or $display -eq 'dimmed')
 
 $knobs = 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_PERF', 'GHOZTTY_COMP_DRAG_THREAD',
 'GHOZTTY_DEBUG_DRAG_STALL_MS', 'GHOZTTY_DEBUG_DRAG_CURSOR_FILE'
@@ -124,11 +147,11 @@ function Get-VisiblePanes([IntPtr]$top) {
     return @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object Visible)
 }
 
-function Get-ThreadLines([string]$log) {
+function Get-ThreadLines([string]$log, [string]$kind = 'divider') {
     $out = @()
     if (-not (Test-Path $log)) { return @() }
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match ('divider drag thread ticks=(\d+) writes=(\d+) ticks_in_stall=(\d+) ' +
+        if ($l -match ($kind + ' drag thread ticks=(\d+) writes=(\d+) ticks_in_stall=(\d+) ' +
                 'writes_in_stall=(\d+) clamped=(\d+) lag_p95_us=(\d+) lag_max_us=(\d+)')) {
             $out += [pscustomobject]@{
                 Ticks = [int]$Matches[1]; Writes = [int]$Matches[2]
@@ -142,11 +165,11 @@ function Get-ThreadLines([string]$log) {
 
 # T2814: the same lag split into lock wait, pose writes and the device Commit
 # (plus the cursor read, which precedes the sample and is outside the lag).
-function Get-SplitLine([string]$log) {
+function Get-SplitLine([string]$log, [string]$kind = 'divider') {
     if (-not (Test-Path $log)) { return $null }
     $last = $null
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match ('divider drag thread lag split lock_p95_us=(\d+) lock_max_us=(\d+) write_p95_us=(\d+) ' +
+        if ($l -match ($kind + ' drag thread lag split lock_p95_us=(\d+) lock_max_us=(\d+) write_p95_us=(\d+) ' +
                 'write_max_us=(\d+) commit_p95_us=(\d+) commit_max_us=(\d+) read_p95_us=(\d+) read_max_us=(\d+)')) {
             $last = [pscustomobject]@{
                 LockP95 = [int]$Matches[1]; LockMax = [int]$Matches[2]
@@ -159,12 +182,24 @@ function Get-SplitLine([string]$log) {
     return $last
 }
 
-function Get-CompLine([string]$log) {
+function Get-CompLine([string]$log, [string]$kind = 'divider') {
     if (-not (Test-Path $log)) { return $null }
     $last = $null
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match 'divider drag comp commits=(\d+) mean_commit_us=(\d+) max_commit_us=(\d+)') {
+        if ($l -match ($kind + ' drag comp commits=(\d+) mean_commit_us=(\d+) max_commit_us=(\d+)')) {
             $last = [pscustomobject]@{ Commits = [int]$Matches[1]; MeanUs = [int]$Matches[2]; MaxUs = [int]$Matches[3] }
+        }
+    }
+    return $last
+}
+
+# Where the drag left the panes (T2769's `<kind> drag comp landed=N off=N`).
+function Get-LandLine([string]$log, [string]$kind) {
+    if (-not (Test-Path $log)) { return $null }
+    $last = $null
+    foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
+        if ($l -match ($kind + ' drag comp landed=(\d+) off=(\d+)')) {
+            $last = [pscustomobject]@{ Landed = [int]$Matches[1]; Off = [int]$Matches[2] }
         }
     }
     return $last
@@ -174,19 +209,26 @@ function Get-CompLine([string]$log) {
 # for $halfMs, then back.
 $speed = 300.0
 $halfMs = 900
-function PathAt([double]$ms, [double]$holdTo = -1) {
+function PathAt([double]$ms, [double]$holdTo = -1, [double]$v = $speed) {
     # The frozen arm holds the pointer still at the grab point until $holdTo.
     if ($ms -lt $holdTo) { return 0 }
-    if ($ms -le $halfMs) { return [int]($speed * $ms / 1000.0) }
+    if ($ms -le $halfMs) { return [int]($v * $ms / 1000.0) }
     $back = [math]::Max(0, 2 * $halfMs - $ms)
-    return [int]($speed * $back / 1000.0)
+    return [int]($v * $back / 1000.0)
 }
 
-# One arm: a fresh instance, one split, one drag of the root divider along the
-# path. Returns @{ Thread = <line or $null>; Comp = <line>; Started = <n> }.
+# The sidebar arms' pointer speed (T2815), px/s: slower than a divider's so
+# the panel stays inside its 180..380 DIP range through the stall, still past
+# a px per frame at 120 Hz. Signed: toward whichever side has more room.
+$sidebarSpeed = 150.0
+
+# One arm: a fresh instance, one split, one drag along the path - of the root
+# divider, or (the sidebar arms, T2815) of the expanded pane sidebar's edge.
+# Returns @{ Thread = <line or $null>; Comp = <line>; Started = <n>; ... }.
 function Invoke-Arm([string]$arm) {
     $log = Join-Path $outDir "$arm-stderr.log"
     $cursorFile = Join-Path $outDir "$arm-cursor.txt"
+    $kind = if ($arm -like 'sidebar*') { 'sidebar' } else { 'divider' }
     Kill-RepoInstances
     Clear-Knobs
     $env:GHOZTTY_COMP_PANE_TREE = '1'
@@ -194,13 +236,17 @@ function Invoke-Arm([string]$arm) {
     $env:GHOZTTY_PERF = '1'
     $env:GHOZTTY_DEBUG_DRAG_CURSOR_FILE = $cursorFile
     if ($arm -ne 'nostall') { $env:GHOZTTY_DEBUG_DRAG_STALL_MS = "$StallMs" }
-    if ($arm -eq 'off') { $env:GHOZTTY_COMP_DRAG_THREAD = '0' }
-    $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments @(
-        '--config-default-files=false', '--background=#101014', '--session-persistence=false')
+    if ($arm -eq 'off' -or $arm -eq 'sidebar-off') { $env:GHOZTTY_COMP_DRAG_THREAD = '0' }
+    $launch = @('--config-default-files=false', '--background=#101014', '--session-persistence=false')
+    if ($kind -eq 'sidebar') { $launch += '--macos-pane-sidebar=expanded' }
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments $launch
     try {
         $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 20000
         if ($top -eq [IntPtr]::Zero) { throw "no window for arm $arm" }
-        [void](Set-TestWindowPos -Window ([IntPtr]$top) -X 40 -Y 40 -Width 1400 -Height 800)
+        # Wide enough for the expanded panel (720 DIP and up) at any scale
+        # this box runs.
+        $width = if ($kind -eq 'sidebar') { 1600 } else { 1400 }
+        [void](Set-TestWindowPos -Window ([IntPtr]$top) -X 40 -Y 40 -Width $width -Height 800)
         Start-Sleep -Milliseconds 800
         & $exe +split --direction=right 2>&1 | Out-Null
         for ($t = 0; $t -lt 40; $t++) {
@@ -210,12 +256,44 @@ function Invoke-Arm([string]$arm) {
         Start-Sleep -Milliseconds 600
         $panes = @(Get-VisiblePanes ([IntPtr]$top) | Sort-Object Left)
         if ($panes.Count -lt 2) { throw "arm ${arm}: the split never showed two panes" }
-        $x0 = [int](($panes[0].Right + $panes[1].Left) / 2)
-        $y0 = [int](($panes[0].Top + $panes[0].Bottom) / 2)
+        $target = [IntPtr]$top
+        $v = $speed
+        if ($kind -eq 'sidebar') {
+            $sb = @(Get-TestChildWindows -Window ([IntPtr]$top) -Class 'GhozttyPaneSidebar' | Where-Object Visible) | Select-Object -First 1
+            if ($null -eq $sb) { throw "arm ${arm}: no visible pane sidebar" }
+            # The grip (drag-perf.ps1's sidebar shape): elevated, the window's
+            # gutter between the panel's card and the first pane; flat, the
+            # last pixels inside the sidebar's own column.
+            if ($panes[0].Left - $sb.Right -ge 2) {
+                $x0 = [int](($sb.Right + $panes[0].Left) / 2)
+            } else {
+                $target = [IntPtr]$sb.Hwnd
+                $x0 = $sb.Right - 2
+            }
+            $y0 = [int](($sb.Top + $sb.Bottom) / 2)
+        } else {
+            $x0 = [int](($panes[0].Right + $panes[1].Left) / 2)
+            $y0 = [int](($panes[0].Top + $panes[0].Bottom) / 2)
+        }
         Set-Content -LiteralPath $cursorFile -Value "$x0 $y0" -Encoding ascii
 
-        [void](Send-TestMouse -Window $top -Target $top -X $x0 -Y $y0 -Action down -HoldMs 0)
+        $logFrom = @(Get-Content $log -ErrorAction SilentlyContinue).Count
+        [void](Send-TestMouse -Window $top -Target $target -X $x0 -Y $y0 -Action down -HoldMs 0)
         Start-Sleep -Milliseconds 120
+        $fromDip = $null
+        if ($kind -eq 'sidebar') {
+            # The panel's width at the press (its `edge drag start ... from=`
+            # line): drag toward the side with more room, so the stall's
+            # frames never sit at the 180/380 DIP bound.
+            for ($t = 0; $t -lt 20 -and $null -eq $fromDip; $t++) {
+                foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Skip $logFrom)) {
+                    if ($l -match 'pane sidebar edge drag start .* from=(\d+)') { $fromDip = [int]$Matches[1] }
+                }
+                if ($null -eq $fromDip) { Start-Sleep -Milliseconds 100 }
+            }
+            if ($null -eq $fromDip) { throw "arm ${arm}: the press did not start a sidebar edge drag" }
+            $v = if ((380 - $fromDip) -ge ($fromDip - 180)) { $sidebarSpeed } else { -$sidebarSpeed }
+        }
 
         # The cursor-file writer: a compiled thread of its own, so it keeps the
         # "cursor" moving while a posted move waits behind the stall. (A
@@ -224,35 +302,38 @@ function Invoke-Arm([string]$arm) {
         # a thread that did not write.) The frozen arm never leaves the grab
         # point, posted moves and cursor alike.
         $holdTo = if ($arm -eq 'frozen') { 1e9 } else { -1 }
-        [T2770CursorWriter]::Start($cursorFile, $x0, $y0, $speed, $halfMs, $holdTo)
+        [T2770CursorWriter]::Start($cursorFile, $x0, $y0, $v, $halfMs, $holdTo)
         $clock = [T2770CursorWriter]::Clock
 
         # The posted moves on the same path until the path is done. One may
         # block for the whole stall; the next one picks the path up where the
         # clock says it is.
         while ($clock.ElapsedMilliseconds -lt (2 * $halfMs)) {
-            $d = PathAt $clock.ElapsedMilliseconds $holdTo
-            [void](Send-TestMouse -Window $top -Target $top -X ($x0 + $d) -Y $y0 -Action move -HoldMs 0)
+            $d = PathAt $clock.ElapsedMilliseconds $holdTo $v
+            [void](Send-TestMouse -Window $top -Target $target -X ($x0 + $d) -Y $y0 -Action move -HoldMs 0)
             Start-Sleep -Milliseconds 10
         }
-        [void](Send-TestMouse -Window $top -Target $top -X $x0 -Y $y0 -Action up -HoldMs 0)
+        [void](Send-TestMouse -Window $top -Target $target -X $x0 -Y $y0 -Action up -HoldMs 0)
         [T2770CursorWriter]::Join()
-        Rep ("  {0,-8} cursor writer: {1} writes, {2} collisions" -f $arm, [T2770CursorWriter]::Writes, [T2770CursorWriter]::Fails)
+        Rep ("  {0,-8} cursor writer: {1} writes, {2} collisions{3}" -f $arm, [T2770CursorWriter]::Writes, [T2770CursorWriter]::Fails,
+            $(if ($null -ne $fromDip) { "; panel from $fromDip DIP, pointer $v px/s" } else { '' }))
 
+        $off = ($arm -eq 'off' -or $arm -eq 'sidebar-off')
         $th = $null; $comp = $null
         for ($t = 0; $t -lt 40; $t++) {
             Start-Sleep -Milliseconds 250
-            $comp = Get-CompLine $log
-            $lines = @(Get-ThreadLines $log)
+            $comp = Get-CompLine $log $kind
+            $lines = @(Get-ThreadLines $log $kind)
             if ($lines.Count -gt 0) { $th = $lines[$lines.Count - 1] }
-            if ($null -ne $comp -and ($arm -eq 'off' -or $null -ne $th)) { break }
+            if ($null -ne $comp -and ($off -or $null -ne $th)) { break }
         }
-        $started = @(Select-String -LiteralPath $log -Pattern 'divider drag composition thread started' -ErrorAction SilentlyContinue).Count
+        $started = @(Select-String -LiteralPath $log -Pattern "$kind drag composition thread started" -ErrorAction SilentlyContinue).Count
         $stalls = @(Select-String -LiteralPath $log -Pattern "drag debug stall ms=$StallMs" -ErrorAction SilentlyContinue).Count
         # Why a stall tick wrote nothing (same travel / no model / dead / no cursor).
-        $skips = @(Select-String -LiteralPath $log -Pattern 'divider drag thread stall skips (.*)$' -ErrorAction SilentlyContinue |
+        $skips = @(Select-String -LiteralPath $log -Pattern "$kind drag thread stall skips (.*)$" -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -Last 1
-        return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log); Started = $started; Stalls = $stalls; Lines = @(Get-ThreadLines $log).Count; Skips = $skips }
+        return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log $kind); Started = $started; Stalls = $stalls
+            Lines = @(Get-ThreadLines $log $kind).Count; Skips = $skips; Land = (Get-LandLine $log $kind) }
     } finally {
         [T2770CursorWriter]::Join()
         Kill-RepoInstances
@@ -263,12 +344,12 @@ function Invoke-Arm([string]$arm) {
 $td = New-TestDesktop -Interactive:$Interactive
 try {
     Rep "T2770 drag through a UI-thread stall, $stamp"
-    Rep "  exe: $exe   stall: $StallMs ms   path: $speed px/s out and back, $halfMs ms each way"
+    Rep "  exe: $exe   stall: $StallMs ms   path: $speed px/s out and back, $halfMs ms each way   display: $display"
     $r = @{}
-    foreach ($arm in 'thread', 'off', 'frozen', 'nostall') {
+    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off') {
         $r[$arm] = Invoke-Arm $arm
         $t = $r[$arm].Thread; $c = $r[$arm].Comp
-        Rep ("  {0,-8} thread: {1}   comp: {2}   started={3} stalls={4}" -f $arm,
+        Rep ("  {0,-11} thread: {1}   comp: {2}   started={3} stalls={4}" -f $arm,
             $(if ($t) { "ticks=$($t.Ticks) writes=$($t.Writes) in_stall=$($t.WritesInStall)/$($t.TicksInStall) clamped=$($t.Clamped) lag_p95=$($t.LagP95)us max=$($t.LagMax)us" } else { 'none' }),
             $(if ($c) { "commits=$($c.Commits) mean=$($c.MeanUs)us max=$($c.MaxUs)us" } else { 'none' }),
             $r[$arm].Started, $r[$arm].Stalls)
@@ -289,8 +370,10 @@ try {
         $minTicks = [math]::Floor(0.6 * $StallMs / 16.7)
         $adv = ($null -ne $th -and $th.TicksInStall -ge $minTicks -and $th.WritesInStall -ge ($th.TicksInStall - 2) -and $th.WritesInStall -gt 0)
         if ($NegativeControl) { $adv = -not $adv }
-        Assert $adv ("thread on: the edge kept advancing through the stall - " +
+        $advLabel = ("thread on: the edge kept advancing through the stall - " +
             "$(if ($th) { "$($th.WritesInStall) writes in $($th.TicksInStall) frames inside it" } else { 'no thread line' }) (want >= $minTicks frames, all but 2 writing)")
+        if ($dark) { Skip "$advLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        else { Assert $adv $advLabel }
     }
     Assert ($null -eq $r['off'].Thread -and $r['off'].Started -eq 0 -and $null -ne $r['off'].Comp) `
     ("thread off: no composition thread at all (started=$($r['off'].Started)), the T2769 window-thread path alone " +
@@ -327,6 +410,27 @@ try {
     foreach ($arm in 'thread', 'frozen', 'nostall') { if ($r[$arm].Started -ne 1 -or $r[$arm].Lines -ne 1) { $life = $false } }
     Assert $life ("one thread per drag, stopped at button-up: started/line counts " +
         (($('thread', 'frozen', 'nostall') | ForEach-Object { "$_ $($r[$_].Started)/$($r[$_].Lines)" }) -join ', '))
+
+    # T2815: the pane sidebar's edge, through the same stall.
+    $sbt = $r['sidebar'].Thread
+    if ($stalled) {
+        Assert ($r['sidebar'].Stalls -ge 1 -and $r['sidebar-off'].Stalls -ge 1) "the seam stalled the window thread $StallMs ms in both sidebar arms"
+        $sadv = ($null -ne $sbt -and $sbt.TicksInStall -ge $minTicks -and $sbt.WritesInStall -ge ($sbt.TicksInStall - 2) -and $sbt.WritesInStall -gt 0)
+        if ($NegativeControl) { $sadv = -not $sadv }
+        $sadvLabel = ("sidebar edge, thread on: the panes kept following the edge through the stall - " +
+            "$(if ($sbt) { "$($sbt.WritesInStall) writes in $($sbt.TicksInStall) frames inside it" } else { 'no sidebar thread line' }) (want >= $minTicks frames, all but 2 writing)")
+        if ($dark) { Skip "$sadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        else { Assert $sadv $sadvLabel }
+    }
+    Assert ($null -eq $r['sidebar-off'].Thread -and $r['sidebar-off'].Started -eq 0 -and $null -ne $r['sidebar-off'].Comp) `
+    ("sidebar edge, thread off: no composition thread (started=$($r['sidebar-off'].Started)), the window thread alone " +
+        "($(if ($r['sidebar-off'].Comp) { "$($r['sidebar-off'].Comp.Commits) commits" } else { 'no comp line' })) - the pre-T2815 sidebar drag")
+    $sl = $r['sidebar'].Land
+    Assert ($null -ne $sl -and $sl.Landed -ge 2 -and $sl.Off -eq 0) `
+    ("sidebar edge: at button-up every pane is back on its slot, nothing the thread extrapolated left on screen " +
+        "($(if ($sl) { "landed=$($sl.Landed) off=$($sl.Off)" } else { 'no landed line' }))")
+    Assert ($r['sidebar'].Started -eq 1 -and $r['sidebar'].Lines -eq 1) `
+    ("sidebar edge: one thread for the drag, stopped at button-up (started/lines $($r['sidebar'].Started)/$($r['sidebar'].Lines))")
     Rep ''
     Rep "report: $report"
     Complete-TestBody

@@ -1021,7 +1021,10 @@ comp_drag_sidebar_pending: bool = false,
 /// the cursor on the compositor clock while this thread is busy. Null off
 /// the composition tree, with the knob off, and between drags.
 comp_drag_thread: ?*CompDragThread = null,
-/// This divider drag's moves, for the debug stall seam's trigger.
+/// The thread follows a sidebar-edge drag (T2815), not a divider's.
+comp_drag_thread_sidebar: bool = false,
+/// This drag's moves (a divider's or a sidebar edge's), for the debug stall
+/// seam's trigger.
 comp_drag_moves: u32 = 0,
 /// The window's own `WM_PAINT`s during this drag, and what they cost.
 drag_wm_paints: u32 = 0,
@@ -3648,6 +3651,9 @@ pub fn setPaneSidebarExpanded(self: *Window, expanded: bool, cause: []const u8) 
     const before = self.paneSidebarColumnPx();
     self.pane_sidebar_expanded = expanded;
     log.info("pane sidebar expanded={} cause={s}", .{ expanded, cause });
+    // Mid edge-drag the grid now glides to the new column: whatever the
+    // drag's composition thread was extrapolating is not the screen (T2815).
+    self.compDragThreadIdle();
     self.noteColumnShift(before);
     self.paneSidebarLayoutChanged();
 }
@@ -3681,6 +3687,9 @@ pub fn setPaneSidebarWidth(self: *Window, dip: f32) void {
         // In the composition tree the cards follow the edge first and the
         // pass - with the panel's sync and paint behind it - coalesces (T2769).
         self.comp_drag_move_t0 = if (self.drag_perf_on) std.time.Instant.now() catch null else null;
+        // T2815: the same window-thread stall seam a divider drag has.
+        self.comp_drag_moves +|= 1;
+        CompDragThread.debugStall(self.comp_drag_moves);
         self.comp_drag_sidebar_pending = true;
         if (self.compDragMove()) return;
         self.comp_drag_sidebar_pending = false;
@@ -3725,6 +3734,15 @@ fn paintSidebarTick(self: *Window) void {
 /// The panel's edge drag let go (T2359): what it cost, in the same line a
 /// divider drag reports.
 pub fn paneSidebarDragEnded(self: *Window) void {
+    self.comp_drag_moves = 0;
+    // The composition thread lets go first (T2815): the last pass below must
+    // not be overwritten by a tick behind it. Stopping marks a pass owed when
+    // the thread wrote anything, so the pane visuals land on the truth.
+    if (self.comp_drag_thread_sidebar) {
+        self.compDragThreadStop();
+        self.comp_drag_thread_sidebar = false;
+        if (self.drag_layout_pending) self.comp_drag_sidebar_pending = true;
+    }
     // A tick the compositor coalescer left behind lands now (T2769).
     if (self.comp_drag_sidebar_pending and self.drag_layout_pending and self.stack_slide_last == null)
         self.compDragPass(self.compDragNow(), FrameClock.periodNs());
@@ -12750,6 +12768,21 @@ pub fn stackGridForTab(self: *Window, tab: usize) ?pane_stack_grid.Grid {
 }
 
 fn stackGridOfTab(self: *Window, tab: usize, comptime panes: pane_stack_grid.Panes) ?pane_stack_grid.Grid {
+    return self.stackGridOfTabIn(tab, panes, self.gridRect());
+}
+
+/// The active tab's grid as it would lay out with its left edge `dx` px
+/// further right - the sidebar's column `dx` px wider (T2815: the probe a
+/// sidebar-edge drag's composition model is measured from). Caller deinits.
+fn stackGridShifted(self: *Window, dx: i32) ?pane_stack_grid.Grid {
+    if (self.tab_count == 0) return null;
+    var r = self.gridRect();
+    r.left += dx;
+    if (r.right - r.left < 1) return null;
+    return self.stackGridOfTabIn(self.active_tab, .visible, r);
+}
+
+fn stackGridOfTabIn(self: *Window, tab: usize, comptime panes: pane_stack_grid.Panes, r: w32.RECT) ?pane_stack_grid.Grid {
     var cost_t0: i64 = 0;
     if (resizeTraceOn()) _ = w32.QueryPerformanceCounter(&cost_t0);
     defer if (resizeTraceOn()) {
@@ -12773,7 +12806,6 @@ fn stackGridOfTab(self: *Window, tab: usize, comptime panes: pane_stack_grid.Pan
     var built = pane_stack_grid.buildWith(gpa, tree, pane_stack_grid.viewId, panes) catch return null;
     defer built.deinit(gpa);
     pane_stack_grid.applyShadow(&built, tree, &self.ratio_shadow);
-    const r = self.gridRect();
     return pane_stack_grid.computeBuilt(
         gpa,
         built,
@@ -18045,7 +18077,10 @@ fn newerMoveQueued() bool {
 /// move was handled here, pass or no pass; false when the panes are not in a
 /// tree (or the drag is the serial A/B), and the caller lays out as before.
 fn compDragMove(self: *Window) bool {
-    if (!self.preplaceDragVisuals()) return false;
+    if (!self.preplaceDragVisuals()) {
+        self.compDragThreadIdle();
+        return false;
+    }
     const period = FrameClock.periodNs();
     const now = self.compDragNow();
     const st = &self.comp_drag_stats;
@@ -18144,15 +18179,35 @@ fn compDragEnd(self: *Window, comptime what: []const u8) void {
     );
 }
 
-/// Start the divider drag's composition thread (T2770) the first time a move
-/// writes the visuals: a divider drag only (a sidebar-edge drag moves every
-/// pane and stays on this thread), with the knob on.
+/// Start the drag's composition thread (T2770) the first time a move writes
+/// the visuals: a divider drag, or a sidebar-edge drag (T2815), with the knob
+/// on.
 fn compDragThreadEnsure(self: *Window, host: *chrome_comp.Host) void {
     if (self.comp_drag_thread != null) return;
-    if (!self.dragging_split or self.comp_drag_sidebar_pending) return;
+    if (!self.dragging_split and !self.comp_drag_sidebar_pending) return;
     if (!CompDragThread.enabled()) return;
     self.comp_drag_thread = CompDragThread.start(self.app.core_app.alloc, host.dcomp);
-    if (self.comp_drag_thread != null) log.debug("divider drag composition thread started", .{});
+    self.comp_drag_thread_sidebar = !self.dragging_split;
+    if (self.comp_drag_thread != null) log.debug("{s} drag composition thread started", .{self.compDragKind()});
+}
+
+/// A move the window pass carries whole (a fold, an unfold, a glide, the
+/// sidebar tucking into its rail): the composition thread's model no longer
+/// describes the screen, so it is dropped and the thread writes nothing until
+/// a move publishes a new one (T2815) - extrapolating the old one would fight
+/// the glide over the same visuals.
+fn compDragThreadIdle(self: *Window) void {
+    const t = self.comp_drag_thread orelse return;
+    t.acquire();
+    defer t.release();
+    t.publish(.{ .axis = .x, .base = 0, .min = 0 }, &.{});
+}
+
+/// Which drag the composition thread is following, for its lines: fixed when
+/// it starts, since a divider drag's end clears `dragging_split` before the
+/// thread stops.
+fn compDragKind(self: *const Window) []const u8 {
+    return if (self.comp_drag_thread_sidebar) "sidebar" else "divider";
 }
 
 /// Stop the drag's composition thread (button-up, capture loss, window
@@ -18161,6 +18216,7 @@ fn compDragThreadEnsure(self: *Window, host: *chrome_comp.Host) void {
 /// goes out.
 fn compDragThreadStop(self: *Window) void {
     const t = self.comp_drag_thread orelse return;
+    const kind = self.compDragKind();
     self.comp_drag_thread = null;
     var st = t.stop();
     // Whatever the thread extrapolated, the window lays out the truth once
@@ -18177,17 +18233,17 @@ fn compDragThreadStop(self: *Window) void {
     }
     if (!self.drag_perf_on) return;
     log.info(
-        "divider drag thread ticks={d} writes={d} ticks_in_stall={d} writes_in_stall={d} clamped={d} lag_p95_us={d} lag_max_us={d}",
-        .{ st.ticks, st.writes, st.ticks_in_stall, st.writes_in_stall, st.clamped, st.lagP95(), st.lag_max_us },
+        "{s} drag thread ticks={d} writes={d} ticks_in_stall={d} writes_in_stall={d} clamped={d} lag_p95_us={d} lag_max_us={d}",
+        .{ kind, st.ticks, st.writes, st.ticks_in_stall, st.writes_in_stall, st.clamped, st.lagP95(), st.lag_max_us },
     );
     log.info(
-        "divider drag thread stall skips same={d} empty={d} dead={d} nocursor={d} commit_retries={d}",
-        .{ st.stall_same, st.stall_empty, st.stall_dead, st.stall_nocursor, st.commit_retries },
+        "{s} drag thread stall skips same={d} empty={d} dead={d} nocursor={d} commit_retries={d}",
+        .{ kind, st.stall_same, st.stall_empty, st.stall_dead, st.stall_nocursor, st.commit_retries },
     );
     // T2814: where the cursor-to-commit lag goes.
     log.info(
-        "divider drag thread lag split lock_p95_us={d} lock_max_us={d} write_p95_us={d} write_max_us={d} commit_p95_us={d} commit_max_us={d} read_p95_us={d} read_max_us={d}",
-        .{ st.lockP95(), st.lock_max_us, st.writeP95(), st.write_max_us, st.commitP95(), st.commit_max_us, st.readP95(), st.read_max_us },
+        "{s} drag thread lag split lock_p95_us={d} lock_max_us={d} write_p95_us={d} write_max_us={d} commit_p95_us={d} commit_max_us={d} read_p95_us={d} read_max_us={d}",
+        .{ kind, st.lockP95(), st.lock_max_us, st.writeP95(), st.write_max_us, st.commitP95(), st.commit_max_us, st.readP95(), st.read_max_us },
     );
 }
 
@@ -18241,7 +18297,7 @@ fn preplaceDragVisuals(self: *Window) bool {
     const cdt = self.comp_drag_thread;
     if (cdt) |t| t.acquire();
     defer if (cdt) |t| t.release();
-    const gutter: ?pane_stack_grid.PxRect = if (cdt != null) blk: {
+    const gutter: ?pane_stack_grid.PxRect = if (cdt != null and self.dragging_split) blk: {
         const gi = gridDivider(&grid, self.drag_split_handle) orelse break :blk null;
         break :blk grid.dividerGutter(gi);
     } else null;
@@ -18276,6 +18332,17 @@ fn preplaceDragVisuals(self: *Window) bool {
         nm += 1;
     }
     host.flush() catch self.deskVisualFailed();
+    // A sidebar-edge drag (T2815): every pane moves, each edge by its share
+    // of the width the panel takes, measured from the layout itself.
+    if (cdt) |t| if (!self.dragging_split) {
+        if (self.sidebarDragModel(&grid, &models)) |pub_| {
+            t.publish(pub_.p, models[0..pub_.n]);
+        } else {
+            // No linear model here (a fold or tuck a few px away): the thread
+            // holds nothing, so it writes nothing until a move that has one.
+            t.publish(.{ .axis = .x, .base = 0, .min = 0 }, models[0..0]);
+        }
+    };
     if (cdt) |t| if (gutter != null) if (self.hwnd) |hw| {
         var origin: w32.POINT = .{ .x = 0, .y = 0 };
         _ = w32.ClientToScreen(hw, &origin);
@@ -18292,6 +18359,73 @@ fn preplaceDragVisuals(self: *Window) bool {
         self.comp_drag_move_t0 = null;
     } else self.comp_drag_stats.recordCommit(0);
     return true;
+}
+
+const SidebarDragModel = struct { p: CompDragThread.Publish, n: usize };
+
+/// The composition thread's model of a sidebar-edge drag (T2815), after the
+/// move's visuals are placed. Unlike a divider's, the drag moves every pane:
+/// the grid's left edge goes with the pointer and the rest share the width it
+/// takes or gives, by however the grid divides it. So the layout is asked
+/// twice - here and with its left edge a few px on (`stackGridShifted`) - and
+/// each pane edge's rate is what moved between the two. Null when there is
+/// no live edge drag, or no linear model either way (a pane tucked, folded or
+/// moved across the axis between the two): the thread then moves nothing.
+fn sidebarDragModel(self: *Window, grid: *const pane_stack_grid.Grid, out: *[CompDragThread.max_panes]CompDragThread.Pane) ?SidebarDragModel {
+    if (self.paneSidebarMode() != .expanded) return null;
+    const sb = self.sidebar orelse return null;
+    const base = sb.edgePointerX(self.pane_sidebar_width_dip) orelse return null;
+    const tree = self.tab_trees[self.active_tab];
+    // Narrowing the grid first; a pane at its minimum there, widening.
+    const probes = [_]i32{ 8, -8 };
+    probe: for (probes) |dx| {
+        var shifted = self.stackGridShifted(dx) orelse continue;
+        defer shifted.deinit();
+        var n: usize = 0;
+        var it = tree.iterator();
+        while (it.next()) |entry| {
+            const view = entry.view;
+            if (pane_stash.isStashed(view)) continue;
+            const sf = view.surface() orelse continue;
+            if (sf.tree_visual == null) continue;
+            const h = view.hwnd() orelse continue;
+            if (w32.GetWindowLongW(h, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) continue;
+            const id = pane_stack_grid.viewId(view);
+            const p = grid.placement(id) orelse continue;
+            const q = shifted.placement(id) orelse continue :probe;
+            if (p.is_tucked != q.is_tucked) continue :probe;
+            if (p.rect.top != q.rect.top or p.rect.bottom != q.rect.bottom) continue :probe;
+            const lo_k = comp_drag.coefficient(p.rect.left, q.rect.left, dx) orelse continue :probe;
+            const hi_k = comp_drag.coefficient(p.rect.right, q.rect.right, dx) orelse continue :probe;
+            if (n == out.len) continue;
+            const cp = sf.compDragPane() orelse continue;
+            out[n] = CompDragThread.pane(cp.vis, cp.rounded, cp.shadow, cp.sdx, cp.sdy, .{
+                .pose = cp.pose,
+                .size = @floatFromInt(cp.w),
+                .lo_moves = lo_k != 0,
+                .hi_moves = hi_k != 0,
+                .lo_k = lo_k,
+                .hi_k = hi_k,
+            });
+            n += 1;
+        }
+        const min = self.paneMinimum();
+        const min_px: f32 = @floatCast(@as(f64, min.width) * self.scale);
+        const s = self.scale;
+        const w = self.pane_sidebar_width_dip;
+        return .{ .n = n, .p = .{
+            .axis = .x,
+            .base = base,
+            .min = min_px,
+            // The panel's own width range: past it the edge stops, and under
+            // the minimum the panel tucks into its rail - the window thread's.
+            .bound = .{
+                .lo = @min((pane_sidebar.min_width_dip - w) * s, 0),
+                .hi = @max((pane_sidebar.max_width_dip - w) * s, 0),
+            },
+        } };
+    }
+    return null;
 }
 
 fn endDividerDrag(self: *Window) void {

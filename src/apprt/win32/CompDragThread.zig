@@ -10,6 +10,13 @@
 //! the window thread published at its last move (`comp_drag.PaneModel`), and
 //! writes the moving visuals' offsets and clips and commits.
 //!
+//! A pane-sidebar edge drag rides the same thread (T2815). It moves every
+//! pane rather than the two beside a gutter, so its model carries a rate per
+//! edge (`PaneModel.lo_k`/`hi_k`) measured from two layouts a few px apart,
+//! and the panel's width range bounds the travel (`Publish.bound`). The
+//! panel itself is a window and keeps its width until the window thread is
+//! back.
+//!
 //! The window thread still owns capture, the child windows, their resizes and
 //! the exact layout. Every move it handles republishes the model at its own
 //! layout, so the thread only ever extrapolates from the newest truth, and a
@@ -85,6 +92,9 @@ pub const Publish = struct {
     /// The pointer along the axis, in SCREEN px, that the poses describe.
     base: i32,
     min: f32,
+    /// Travel bounds of the drag's own (a sidebar edge's width range,
+    /// T2815), on top of the panes' minimums.
+    bound: ?comp_drag.Limits = null,
 };
 
 alloc: std.mem.Allocator,
@@ -202,6 +212,7 @@ pub fn publish(self: *CompDragThread, p: Publish, panes: []const Pane) void {
     var models: [max_panes]comp_drag.PaneModel = undefined;
     for (self.panes[0..n], 0..) |pn, i| models[i] = pn.model;
     self.limits = comp_drag.travelLimits(models[0..n], p.min);
+    if (p.bound) |b| self.limits = comp_drag.intersect(self.limits, b);
     self.gen +%= 1;
     // The window thread just wrote these poses itself: travel 0 is on screen.
     self.written_gen = self.gen;

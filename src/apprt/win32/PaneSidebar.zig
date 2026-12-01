@@ -6029,6 +6029,14 @@ pub fn gutterDragEnd(self: *PaneSidebar) void {
     self.edgeEnd();
 }
 
+/// Where the pointer is, in screen px along x, for an edge drag that has
+/// the panel at `width_dip` now (T2815): the travel the drag's composition
+/// thread measures from. Null when no edge drag is live.
+pub fn edgePointerX(self: *const PaneSidebar, width_dip: f32) ?i32 {
+    const d = self.edge orelse return null;
+    return d.start_x + @as(i32, @intFromFloat(@round((width_dip - d.start_dip) * self.scale)));
+}
+
 pub fn gutterDragging(self: *const PaneSidebar) bool {
     return if (self.edge) |d| d.gutter else false;
 }
