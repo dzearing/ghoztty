@@ -2886,6 +2886,14 @@ pub fn bannerLayoutInset(self: *Surface, slot_w: i32, slot_h: i32) i32 {
 
 /// How far the layout moves this pane's window down for a band `inset` px
 /// tall (T2566): all of it, or none when the window spans the band.
+/// The band `bannerLayoutInset` last reserved for this pane (T3987), with no
+/// re-measure: re-measuring at another width re-wraps the banner, moves the
+/// grid band and invalidates the strip. 0 with no banner.
+pub fn bannerCommittedInset(self: *const Surface) i32 {
+    const overlay = self.banner_overlay orelse return 0;
+    return overlay.inset;
+}
+
 pub fn bannerWindowOffset(self: *const Surface, inset: i32) i32 {
     return banner_layout.windowOffset(inset, self.spans_banner_band);
 }

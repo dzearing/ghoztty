@@ -1,14 +1,14 @@
 {
     "guard":  "rearrange-viewer",
     "script":  "test/win32/rearrange-viewer.ps1",
-    "generated":  "2026-11-29T22:45:13-08:00",
-    "commit":  "933d53453a",
+    "generated":  "2026-12-01T08:12:54-08:00",
+    "commit":  "b6a2bb19b7",
     "uncommitted":  [
                         "src/apprt/win32/PaneView.zig"
                     ],
     "files":  {
                   "src/apprt/win32/IpcHandlers.zig":  "8a058458367ed01d03ce5384b15ced2cbdf1edc0e34d3c0ff8ff07db83cc914f",
-                  "src/apprt/win32/PaneView.zig":  "d592361768735ea0187f1c178a7d0f47d3858d019cd95b2ebca171377a0d66ec",
+                  "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
                   "src/datastruct/split_tree.zig":  "bbed4dd3ce63b9a6a44be59064691beac8a779697338b95049b4cc8239aded71",
                   "test/win32/rearrange-viewer.ps1":  "ee522f1930125af3207f34809aaf274f7d85e981e312a7cf575e1580d4c6a9ff"
               },

@@ -1,8 +1,8 @@
 {
     "guard":  "shell-starting-folder",
     "script":  "test/win32/shell-starting-folder.ps1",
-    "generated":  "2026-12-01T06:17:19-08:00",
-    "commit":  "4ee474af4b",
+    "generated":  "2026-12-01T08:15:41-08:00",
+    "commit":  "b6a2bb19b7",
     "uncommitted":  [
                         "src/apprt/win32/Surface.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
                   "src/apprt/win32/IpcHandlers.zig":  "8a058458367ed01d03ce5384b15ced2cbdf1edc0e34d3c0ff8ff07db83cc914f",
                   "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
-                  "src/apprt/win32/Surface.zig":  "cbbe686db4d454befc2e1295e600c3f1e5cb541d4d3b173c748fda864ff781a9",
+                  "src/apprt/win32/Surface.zig":  "798da44ca8807a2e4b8ba9187fccb88a4ce28fd858c1a7d3ba59feab009c6e30",
                   "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e"
               },
     "code":  {

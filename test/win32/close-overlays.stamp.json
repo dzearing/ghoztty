@@ -1,14 +1,14 @@
 {
     "guard":  "close-overlays",
     "script":  "test/win32/close-overlays.ps1",
-    "generated":  "2026-11-29T22:43:49-08:00",
-    "commit":  "933d53453a",
+    "generated":  "2026-12-01T08:11:08-08:00",
+    "commit":  "b6a2bb19b7",
     "uncommitted":  [
                         "src/apprt/win32/PaneView.zig"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "9210f8638e65623f49300a63518ddb622ff3a24f18859497b60be1dae8458159",
-                  "src/apprt/win32/PaneView.zig":  "d592361768735ea0187f1c178a7d0f47d3858d019cd95b2ebca171377a0d66ec",
+                  "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
                   "test/win32/close-overlays.ps1":  "d58603f63c6237cf24217e4d524f09d0f2a5aa66752f16d75ad6fb2237fd97b2"
               },
     "code":  {

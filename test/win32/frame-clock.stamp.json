@@ -1,16 +1,17 @@
 {
     "guard":  "frame-clock",
     "script":  "test/win32/frame-clock.ps1",
-    "generated":  "2026-11-06T06:02:05-08:00",
-    "commit":  "c4ac11fdd",
+    "generated":  "2026-12-01T07:48:50-08:00",
+    "commit":  "b6a2bb19b7",
     "uncommitted":  [
-                        "src/apprt/win32/frame_clock.zig",
-                        "src/apprt/win32/FrameClock.zig",
-                        "test/win32/frame-clock.ps1"
+
                     ],
     "files":  {
                   "src/apprt/win32/frame_clock.zig":  "3be39244fc2b0c3d4bad2852590a4c996198631a3d0af40ebd5de4397f811fcf",
-                  "src/apprt/win32/FrameClock.zig":  "a30d29e2f74546ee485b25d3e3a9d38718a3208ec12e4929c2a0f62555c3ccb3",
-                  "test/win32/frame-clock.ps1":  "7ee5ade07e1dee879d626c33bab070b6fb23e4ae0f23e8f9423cd08a15d4e16e"
-              }
+                  "src/apprt/win32/FrameClock.zig":  "801db46b75f46bf76e3417f69af971d19c9ce4a7665538dac78f98ca0a1450c7",
+                  "test/win32/frame-clock.ps1":  "c91c363258dd3c21422da7d5cc1a0419836e349dfeb7e0e47eb8629143390d03"
+              },
+    "code":  {
+                 "test/win32/frame-clock.ps1":  "code1:054ea74efe19c9159a0184b3d594a5c58a7946c958848d7c6878a65a3b213342"
+             }
 }

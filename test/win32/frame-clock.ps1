@@ -97,6 +97,7 @@ $env:GHOZTTY_PIPE_SUFFIX = "-frameclock$PID"
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\ChromeGeometry.ps1')
+. (Join-Path $PSScriptRoot 'lib\NativeTolerant.ps1')
 Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
 
 $GLOW_ID = '4647'
@@ -257,7 +258,7 @@ function Get-GlideRuns([string]$log, [int]$from, [string]$id, [string]$class) {
 # ticks into one row, and printed - reported, never asserted: it is what a
 # red G2 stack row is read with, so the next lit run names the phase to cut
 # and says whether the tick computed or waited.
-function Rep-GlideSplit([string]$log, [int]$from) {
+function Rep-GlideSplit([string]$log, [int]$from, [string]$label = 'stack') {
     $parts = 'cost_mean_us', 'cpu_mean_us', 'offcpu_mean_us', 'step_us', 'place_us', 'paint_us',
     'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'rest_us'
     $sum = @{}; foreach ($p in $parts) { $sum[$p] = [int64]0 }
@@ -272,7 +273,7 @@ function Rep-GlideSplit([string]$log, [int]$from) {
         }
     }
     if ($runs -eq 0 -or $ticks -eq 0) {
-        Rep '  stack split: no `stack glide split` line (a build before T3987, or no glide landed)'
+        Rep ("  $label split: no " + '`stack glide split` line (a build before T3987, or no glide landed)')
         return
     }
     $m = @{}; foreach ($p in $parts) { $m[$p] = [int]($sum[$p] / $ticks) }
@@ -280,7 +281,7 @@ function Rep-GlideSplit([string]$log, [int]$from) {
     $topPart = ($named | Sort-Object { - $m[$_] } | Select-Object -First 1) -replace '_us$', ''
     $perRun = (@($tops.Keys | Sort-Object | ForEach-Object { "$_ x$($tops[$_])" }) -join ', ')
     # The format is one string in parens: `-f` binds tighter than `+`.
-    $fmt = ('  stack split: {0} glides, {1} laid ticks; mean {2}us = cpu {3}us + off-cpu {4}us; ' +
+    $fmt = ("  $label split: " + '{0} glides, {1} laid ticks; mean {2}us = cpu {3}us + off-cpu {4}us; ' +
         'place {5} paint {6} cards {7} overlay {8} wait {9} flush {10} step {11} rest {12} (us); ' +
         'largest: {13} (per glide: {14})')
     Rep ($fmt -f
@@ -421,6 +422,35 @@ function Measure-Glides([int]$repeats, [switch]$BannerOnly) {
         }
         $rows += Sum-Runs 'stack' 'glide' @(Get-GlideRuns $log $mark '534c' 'GhozttyWindow')
         Rep-GlideSplit $log $mark
+
+        # T3987: the same glide with a status banner on the panes it brings
+        # into view - the normal state of a Claude Code pane. Until
+        # 2fe5e6e578 the banner arm ran in THIS instance and left a banner on
+        # s1, so every stack row before 2026-12-01 04:15 (10.1-10.6 ms) was
+        # this case; that commit moved the banner to its own instance and the
+        # bare row fell to ~4.7 ms with no app change. Measure both, so the
+        # banner's share of a tick is its own number.
+        $bmark = Get-LineCount $log
+        Invoke-Tolerant { & $exe +set-banner --target=s1 "head\nrow2\nrow3" 2>&1 | Out-Null }
+        Invoke-Tolerant { & $exe +set-banner --target=s3 "head\nrow2\nrow3" 2>&1 | Out-Null }
+        # Both banners have reserved their band once the app has settled a
+        # non-zero grid band for two panes.
+        $deadline = [DateTime]::UtcNow.AddSeconds(8)
+        do {
+            $bands = @(Get-Content $log -ErrorAction SilentlyContinue | Select-Object -Skip $bmark |
+                Where-Object { $_ -match 'pane grid band settled band=[1-9]' }).Count
+            if ($bands -ge 2) { break }
+            Start-Sleep -Milliseconds 100
+        } until ([DateTime]::UtcNow -gt $deadline)
+        Rep ("  stack+banner setup: {0} banner band(s) settled" -f $bands)
+        $mark = Get-LineCount $log
+        for ($i = 0; $i -lt $repeats; $i++) {
+            $name = if ($i % 2 -eq 0) { 's3' } else { 's1' }
+            Invoke-Tolerant { & $exe +split --name=$name --focus 2>&1 | Out-Null }
+            Start-Sleep -Milliseconds 1100
+        }
+        $rows += Sum-Runs 'stack' 'banner' @(Get-GlideRuns $log $mark '534c' 'GhozttyWindow')
+        Rep-GlideSplit $log $mark 'stack+banner'
     }
     finally {
         Kill-RepoInstances
@@ -536,7 +566,7 @@ try {
     Assert ($script:bannerClicks -ge 1) `
     ("G1: the banner arm found a visible banner popup to click ($script:bannerClicks of $GlideRepeats clicks, GHOZTTY_COMP_PRESENT=0)")
     # G1. Each glide was driven and reported: the oracle reaches it.
-    foreach ($k in 'hero/slide', 'banner/card', 'stack/glide') {
+    foreach ($k in 'hero/slide', 'banner/card', 'stack/glide', 'stack/banner') {
         Assert ($by[$k].Runs -ge 1 -and $by[$k].Intervals -ge 5) `
         ("G1: the $k glide ran on the frame clock and reported ($($by[$k].Runs) runs, $($by[$k].Intervals) intervals)")
     }

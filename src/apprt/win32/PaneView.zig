@@ -375,6 +375,15 @@ pub fn bannerLayoutInset(self: *PaneView, slot_w: i32, slot_h: i32) i32 {
     };
 }
 
+/// The banner band this pane's last placement reserved, measured at nothing
+/// (T3987): for geometry against a rect its window is not being placed at.
+pub fn bannerCommittedInset(self: *PaneView) i32 {
+    return switch (self.kind) {
+        .terminal => |s| s.bannerCommittedInset(),
+        .viewer => 0,
+    };
+}
+
 /// How far the layout moves this pane's window down for a banner band
 /// `inset` px tall (T2566): all of it, except on the composition path, where
 /// a terminal's window spans the band and its grid starts below it.

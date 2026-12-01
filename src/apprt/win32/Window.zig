@@ -11173,7 +11173,7 @@ fn paintStripFace(self: *Window, view: *PaneView) bool {
         break :carried .{ .pixels = fr.pixels, .w = fr.w, .h = fr.h, .x = 0, .y = 0 };
     };
     if (!live and carried == null and !opening) return false;
-    const inner = self.leafRect(view, winRect(face.card));
+    const inner = self.cardLeafRect(view, winRect(face.card));
     var client: w32.RECT = undefined;
     if (!self.layoutClientRect(parent, &client)) return false;
     const vis: pane_stack_grid.PxRect = .{
@@ -11471,8 +11471,8 @@ fn declareStripFace(
             };
         }
     }.of;
-    const land_pane = self.leafRect(view, winRect(land.pane));
-    const land_card = self.leafRect(view, winRect(land.card));
+    const land_pane = self.cardLeafRect(view, winRect(land.pane));
+    const land_card = self.cardLeafRect(view, winRect(land.card));
     const to_box = cut(land_pane, land_card, client);
     if (to_box.r <= to_box.l or to_box.b <= to_box.t) return false;
     const horiz = axis == .horizontal;
@@ -11494,7 +11494,7 @@ fn declareStripFace(
         from = d.reached(now);
         d0 = if (horiz) from.clip.right - from.clip.left else from.clip.bottom - from.clip.top;
     } else {
-        const inner = self.leafRect(view, winRect(card));
+        const inner = self.cardLeafRect(view, winRect(card));
         const b = cut(glide_at, inner, client);
         if (b.r <= b.l or b.b <= b.t) return false;
         from = .{
@@ -12108,13 +12108,35 @@ fn treeGlideUnlanded(self: *Window) bool {
 
 /// Where `placeLeaf` puts `view`'s child window for card `slot`.
 fn leafRect(self: *Window, view: *PaneView, slot: w32.RECT) w32.RECT {
+    return self.leafRectWith(view, slot, true);
+}
+
+/// `leafRect` for a rect `view`'s window is NOT being placed at: a glide's
+/// card, or where a glide will land (T3987). Same geometry, with the banner
+/// band the pane's own placement last committed. Measured at the card
+/// instead, a folding pane's banner re-wrapped to its shrinking card on every
+/// tick, the grid band jumped (156 -> 234 -> 312 px), and the pane - hidden
+/// under its strip face, its window held at its old size - reflowed and then
+/// waited out a whole frame timeout for a present it could never show: an
+/// 18.9 ms tick and 69% of the glide's frames skipped.
+fn cardLeafRect(self: *Window, view: *PaneView, slot: w32.RECT) w32.RECT {
+    return self.leafRectWith(view, slot, false);
+}
+
+fn leafRectWith(self: *Window, view: *PaneView, slot: w32.RECT, commit: bool) w32.RECT {
     const inner = self.cardInner(slot);
     const header = self.rearrangeHeaderInset(slot);
     const top = inner.top + header;
     const avail = @max(inner.bottom - top, 1);
+    // Only a placement measures (and so commits) the banner band; a query
+    // against any other rect reads the band the window already has.
+    const inset = if (commit)
+        view.bannerLayoutInset(inner.right - inner.left, avail)
+    else
+        view.bannerCommittedInset();
     // On the composition path the window spans the band and its grid starts
     // below it (T2566), so the window is only moved down where it does not.
-    const off = view.bannerWindowOffset(view.bannerLayoutInset(inner.right - inner.left, avail));
+    const off = view.bannerWindowOffset(inset);
     const w = @max(inner.right - inner.left, 1);
     const ht = @max(avail - off, 1);
     return .{ .left = inner.left, .top = top + off, .right = inner.left + w, .bottom = top + off + ht };
@@ -12129,7 +12151,7 @@ fn leafRect(self: *Window, view: *PaneView, slot: w32.RECT) w32.RECT {
 /// window lies inside its card.
 fn slideClip(self: *Window, view: *PaneView, window: pane_stack_grid.PxRect) ?pane_stack_grid.PxRect {
     const card = self.stackSlideCardRect(pane_stack_grid.viewId(view)) orelse return null;
-    const r = self.leafRect(view, winRect(card));
+    const r = self.cardLeafRect(view, winRect(card));
     return pane_stack_slide.clip(window, .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom });
 }
 
@@ -13496,7 +13518,7 @@ fn placeGrid(self: *Window, tree: SplitTree(PaneView), grid: *const pane_stack_g
         if (shown and sliding != null and view.glide_snap != .none and !view.glide_unfold) {
             if (self.stackSlideCardRect(id)) |card| {
                 const leaf = self.leafRect(view, winRect(rect));
-                const inner = self.leafRect(view, winRect(card));
+                const inner = self.cardLeafRect(view, winRect(card));
                 const pull = pane_stack_slide.spillPull(
                     .{ .left = leaf.left, .top = leaf.top, .right = leaf.right, .bottom = leaf.bottom },
                     view.card_region_shown,
@@ -13602,7 +13624,7 @@ fn declareGlideTreePane(self: *Window, view: *PaneView, sf: *Surface, now: w32.R
     if (slide.stripFace(id) != null and !self.liveFaceDeclarable(view)) return false;
     const now_card = slide.cardRect(id) orelse return false;
     const land = slide.landing(id) orelse return false;
-    const land_win = self.leafRect(view, winRect(land.pane));
+    const land_win = self.cardLeafRect(view, winRect(land.pane));
     sf.glideTreeTo(
         now,
         self.glideTreeShape(view, sf, now, now_card),
@@ -13632,7 +13654,7 @@ fn liveFaceDeclarable(self: *Window, view: *PaneView) bool {
 /// client pixels) and its card at `card` (the glide's): cut to the card as
 /// `slideClip` cuts it, or - inside its card - the shape it already has.
 fn glideTreeShape(self: *Window, view: *PaneView, sf: *Surface, win: w32.RECT, card: pane_stack_grid.PxRect) comp_tree.Shape {
-    const c = self.leafRect(view, winRect(card));
+    const c = self.cardLeafRect(view, winRect(card));
     const cut = pane_stack_slide.clip(
         .{ .left = win.left, .top = win.top, .right = win.right, .bottom = win.bottom },
         .{ .left = c.left, .top = c.top, .right = c.right, .bottom = c.bottom },
