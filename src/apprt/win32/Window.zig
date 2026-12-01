@@ -1445,6 +1445,9 @@ over_desk: bool = false,
 /// The rect of a translucent window's own pixels last cleared whole under its
 /// desk visual (T2541); null when they were not, or the desk left the visual.
 desk_cleared: ?w32.RECT = null,
+/// The desk area an opaque window's GDI surface was last backstopped up to
+/// under its desk visual (T2831); null when the desk left the visual.
+desk_backstop: ?resize_paint.DeskRect = null,
 /// The flat style's bottom layer on the compositor (T2545): the gutters,
 /// divider lines, gutter bar and strips the flat style paints between the
 /// panes, drawn into this mirror and sent to the desk visual by what changed.
@@ -16291,6 +16294,7 @@ fn deskOffVisual(self: *Window) void {
     self.desk_overlay.reset();
     self.over_desk = false;
     self.desk_cleared = null;
+    self.desk_backstop = null;
     const area = self.deskRect();
     if (self.hwnd) |hw| {
         _ = w32.InvalidateRect(hw, &area, 0);
@@ -16312,10 +16316,10 @@ fn deskOffVisual(self: *Window) void {
 /// other paint that is not blitting only what changed clears its own clip.
 /// The caption band is not the desk's and is left as it is.
 fn clearUnderDesk(self: *Window, area: w32.RECT) void {
-    if (self.deskOpacity() == null) return;
     const hwnd = self.hwnd orelse return;
     const r: w32.RECT = .{ .left = area.left, .top = @max(area.top, self.chromeHeight()), .right = area.right, .bottom = area.bottom };
     if (r.right <= r.left or r.bottom <= r.top) return;
+    if (self.deskOpacity() == null) return self.backstopUnderDesk(hwnd, r);
     const brush = w32.GetStockObject(w32.BLACK_BRUSH) orelse return;
     const whole = if (self.desk_cleared) |c| !std.meta.eql(c, r) else true;
     if (whole) {
@@ -16330,6 +16334,68 @@ fn clearUnderDesk(self: *Window, area: w32.RECT) void {
     if (self.pane_desk.blit_changed_only) return;
     const dc = self.desk_hdc orelse return;
     _ = w32.FillRect(dc, &r, @ptrCast(brush));
+}
+
+/// An opaque window's own pixels under its desk visual, given the terminal
+/// background where they were never painted (T2831) - the colour a window
+/// with no redirection surface gets from its backstop visual. The window
+/// erases nothing and its desk paint uploads to the visual, so what a window
+/// grows into held DWM's default white, and every hole in the visual tree
+/// showed it: a card's edge column, the room a stack glide opens between its
+/// cards. Only the newly grown bands are filled (`deskBackstopFill`), so a
+/// paint that changed no size fills nothing.
+///
+/// The fill reaches under a pane child only when that pane is on the tree
+/// (`Surface.tree_visual`): its pixels are its visual, so its window's share
+/// of this surface never holds a frame - and that share is where the film's
+/// white was (a card's edge column, and what a gliding card's visual leaves
+/// behind while its window stays put). Every other child - a pane presenting
+/// into its window, a viewer, the sidebar - is clipped out, so a frame it
+/// already drew is never painted over (the T1031 rule).
+fn backstopUnderDesk(self: *Window, hwnd: w32.HWND, r: w32.RECT) void {
+    // With no redirection surface there are no such pixels: the backstop
+    // visual is the floor.
+    if (self.noredir) return;
+    // The film's negative control (comp-glide-hold-onscreen.ps1 -NoBackstop,
+    // debug builds): the surface stays as DWM grew it.
+    if (desk_nobackstop_state == null) desk_nobackstop_state = chrome_comp.debugKnob("GHOZTTY_DESK_NOBACKSTOP");
+    if (desk_nobackstop_state.?) return;
+    const now: resize_paint.DeskRect = .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
+    const fill = resize_paint.deskBackstopFill(self.desk_backstop, now);
+    self.desk_backstop = now;
+    if (fill.len == 0) return;
+    const brush = self.app.bg_brush orelse return;
+    const dc = w32.GetDCEx(hwnd, null, w32.DCX_CACHE | w32.DCX_CLIPSIBLINGS) orelse return;
+    defer _ = w32.ReleaseDC(hwnd, dc);
+    var child = w32.GetWindow(hwnd, w32.GW_CHILD);
+    while (child) |c| : (child = w32.GetWindow(c, w32.GW_HWNDNEXT)) {
+        if (w32.IsWindowVisible(c) == 0 or self.isTreePaneWindow(c)) continue;
+        var wr: w32.RECT = undefined;
+        if (w32.GetWindowRect(c, &wr) == 0) continue;
+        var pts = [2]w32.POINT{ .{ .x = wr.left, .y = wr.top }, .{ .x = wr.right, .y = wr.bottom } };
+        _ = w32.MapWindowPoints(null, hwnd, &pts, 2);
+        _ = w32.ExcludeClipRect(dc, pts[0].x, pts[0].y, pts[1].x, pts[1].y);
+    }
+    for (fill.rects[0..fill.len]) |b| {
+        const rc: w32.RECT = .{ .left = b.left, .top = b.top, .right = b.right, .bottom = b.bottom };
+        _ = w32.FillRect(dc, &rc, brush);
+    }
+    log.debug("desk backstop under the visual: {d} band(s), desk {d}x{d}", .{ fill.len, r.right - r.left, r.bottom - r.top });
+}
+
+var desk_nobackstop_state: ?bool = null;
+
+/// Whether `h` is the window of a pane whose pixels are a visual of this
+/// window's tree (T2831), in any tab.
+fn isTreePaneWindow(self: *Window, h: w32.HWND) bool {
+    for (0..self.tab_count) |tab| {
+        var it = self.tab_trees[tab].iterator();
+        while (it.next()) |entry| {
+            const sf = entry.view.surface() orelse continue;
+            if (sf.hwnd == h) return sf.tree_visual != null;
+        }
+    }
+    return false;
 }
 
 /// The flat style's window-owned pixels, in paint order (T2545): the

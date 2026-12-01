@@ -220,6 +220,95 @@ pub fn uncoveredStrips(presented: u64, width: u32, height: u32) Uncovered {
     return out;
 }
 
+/// A window-client rectangle in signed pixels, `right`/`bottom` exclusive.
+pub const DeskRect = struct { left: i32, top: i32, right: i32, bottom: i32 };
+
+/// At most two bands of a desk area that need the backstop fill.
+pub const DeskFill = struct { len: u8, rects: [2]DeskRect };
+
+/// The parts of an opaque window's GDI surface under its desk visual that
+/// were never painted (T2831). With the desk on the compositor nothing
+/// paints that surface - `WM_ERASEBKGND` erases nothing and the desk's paint
+/// uploads to the visual instead of blitting - so the area a window GROWS
+/// into holds DWM's default fill, white. The visual lies over it, but every
+/// hole in the tree shows it: a card's edge column, and the room a stack
+/// glide opens between moving cards, which is where the white bar rode
+/// (110-180 DIP tall, starting exactly at the window's first height).
+///
+/// The first desk on the visual fills its whole area; after that only what
+/// the area grew by - the column right of the old right edge (full new
+/// height) and the row below the old bottom (old width only, so the two
+/// never overlap), the `uncoveredStrips` shape. A desk whose top-left moved
+/// (the chrome or the sidebar resized) fills whole again. A shrink or an
+/// unchanged area fills nothing, so a glide tick pays nothing.
+pub fn deskBackstopFill(prev: ?DeskRect, now: DeskRect) DeskFill {
+    var out: DeskFill = .{ .len = 0, .rects = undefined };
+    if (now.right <= now.left or now.bottom <= now.top) return out;
+    const p = prev orelse {
+        out.rects[0] = now;
+        out.len = 1;
+        return out;
+    };
+    if (p.left != now.left or p.top != now.top) {
+        out.rects[0] = now;
+        out.len = 1;
+        return out;
+    }
+    if (now.right > p.right) {
+        out.rects[out.len] = .{ .left = @max(p.right, now.left), .top = now.top, .right = now.right, .bottom = now.bottom };
+        out.len += 1;
+    }
+    if (now.bottom > p.bottom) {
+        const right = @min(p.right, now.right);
+        if (right > now.left) {
+            out.rects[out.len] = .{ .left = now.left, .top = @max(p.bottom, now.top), .right = right, .bottom = now.bottom };
+            out.len += 1;
+        }
+    }
+    return out;
+}
+
+test "T2831: the first desk on the visual gets its whole area backstopped" {
+    const r = deskBackstopFill(null, .{ .left = 0, .top = 40, .right = 934, .bottom = 860 });
+    try std.testing.expectEqual(@as(u8, 1), r.len);
+    try std.testing.expectEqual(DeskRect{ .left = 0, .top = 40, .right = 934, .bottom = 860 }, r.rects[0]);
+}
+
+test "T2831: a window grown taller gets only the rows below its first height" {
+    // The film's shape: the window opened 631 px tall and was grown to 860.
+    const r = deskBackstopFill(
+        .{ .left = 0, .top = 40, .right = 934, .bottom = 631 },
+        .{ .left = 0, .top = 40, .right = 934, .bottom = 860 },
+    );
+    try std.testing.expectEqual(@as(u8, 1), r.len);
+    try std.testing.expectEqual(DeskRect{ .left = 0, .top = 631, .right = 934, .bottom = 860 }, r.rects[0]);
+}
+
+test "T2831: a window grown both ways gets a column and a row that do not overlap" {
+    const r = deskBackstopFill(
+        .{ .left = 0, .top = 40, .right = 800, .bottom = 600 },
+        .{ .left = 0, .top = 40, .right = 840, .bottom = 650 },
+    );
+    try std.testing.expectEqual(@as(u8, 2), r.len);
+    try std.testing.expectEqual(DeskRect{ .left = 800, .top = 40, .right = 840, .bottom = 650 }, r.rects[0]);
+    try std.testing.expectEqual(DeskRect{ .left = 0, .top = 600, .right = 800, .bottom = 650 }, r.rects[1]);
+}
+
+test "T2831: a shrink, an unchanged desk or an empty one fills nothing; a moved origin fills whole" {
+    const a: DeskRect = .{ .left = 0, .top = 40, .right = 900, .bottom = 700 };
+    try std.testing.expectEqual(@as(u8, 0), deskBackstopFill(a, a).len);
+    try std.testing.expectEqual(@as(u8, 0), deskBackstopFill(a, .{ .left = 0, .top = 40, .right = 870, .bottom = 690 }).len);
+    try std.testing.expectEqual(@as(u8, 0), deskBackstopFill(null, .{ .left = 0, .top = 40, .right = 0, .bottom = 700 }).len);
+    // Narrower but taller: only the row, only as wide as the new desk.
+    const n = deskBackstopFill(a, .{ .left = 0, .top = 40, .right = 870, .bottom = 720 });
+    try std.testing.expectEqual(@as(u8, 1), n.len);
+    try std.testing.expectEqual(DeskRect{ .left = 0, .top = 700, .right = 870, .bottom = 720 }, n.rects[0]);
+    // The chrome grew: the desk's top moved, so nothing under it is known.
+    const m = deskBackstopFill(a, .{ .left = 0, .top = 72, .right = 900, .bottom = 700 });
+    try std.testing.expectEqual(@as(u8, 1), m.len);
+    try std.testing.expectEqual(DeskRect{ .left = 0, .top = 72, .right = 900, .bottom = 700 }, m.rects[0]);
+}
+
 /// The panes a live layout batch resized, held so their resize WORK waits
 /// until every one of them has had its uncovered-strip fill (T2485 D18b).
 /// `EndDeferWindowPos` moves every pane at once and then sends each its

@@ -230,7 +230,10 @@ param(
     # every comp-present pane's source rectangle stretched over its bucketed
     # buffer, the pre-T2625 shape - the composition arms' .7r must then go
     # red from the first frame, since the film's own rest frame is stretched.
-    [switch]$NoSourceTransform
+    [switch]$NoSourceTransform,
+    # T2831: GHOZTTY_DESK_NOBACKSTOP=1 (debug builds) leaves the GDI surface
+    # under a tree pane as DWM grew it - the tree arms' .26 must then go red.
+    [switch]$NoBackstop
 )
 
 $ErrorActionPreference = 'Continue'
@@ -851,6 +854,38 @@ function Score-StallUnfold($arm, $rows, $limit) {
 
 $onLine = 'pane presents through a composition swap chain'
 
+# T2831: the white bar. On the pane tree a pane's pixels are its visual, and
+# its child window's share of the window's GDI surface lies under it, unpainted
+# - so the part of the window it GREW into held DWM's default white, and every
+# hole in the visual tree showed it: a card's edge column, and a bar 110-180
+# DIP tall riding the glide between the moving cards. Nothing the harness
+# paints is white (the blocks are pure red/green/blue/magenta on black, and
+# the prompt sits in the top half), so any near-white pixel in the lower half
+# of the card area is that surface.
+#   .26 no frame shows a white pixel in the lower half of the card area
+#   powershell -NoProfile -File scripts\comp-glide-hold-onscreen.ps1 -Arms tree -NoBackstop   # tree.26 must go red
+# -NoBackstop sets GHOZTTY_DESK_NOBACKSTOP=1 (debug builds): the GDI surface
+# under the desk is left as DWM grew it.
+function Score-NoWhite($arm, $fdir) {
+    $worst = 0; $worstName = ''; $n = 0
+    foreach ($f in @(Get-ChildItem $fdir -Filter 'f*.bmp' | Sort-Object Name)) {
+        $b = Read-Bmp $f.FullName
+        $n++
+        $hits = 0
+        # Lower half of the frame, inside its borders (the caption and the
+        # window frame's own edge pixels are not the card area).
+        for ($y = [int]($b.H / 2); $y -lt $b.H - 16; $y += 2) {
+            $row = $y * $b.Stride
+            for ($x = 90; $x -lt $b.W - 10; $x += 2) {
+                $i = $row + 4 * $x
+                if ($b.Px[$i] -gt 245 -and $b.Px[$i + 1] -gt 245 -and $b.Px[$i + 2] -gt 245) { $hits++ }
+            }
+        }
+        if ($hits -gt $worst) { $worst = $hits; $worstName = $f.BaseName }
+    }
+    Assert "$arm.26 no frame shows a white pixel in the lower half of the card area ($(if ($worst) { "$worst sampled white px in $worstName" } else { "0 over $n frames" }))" ($n -gt 0 -and $worst -eq 0)
+}
+
 function Read-Bmp($path) {
     $bmp = New-Object System.Drawing.Bitmap $path
     try {
@@ -1235,6 +1270,7 @@ try {
         if ($NoColumnDeclare) { $env:GHOZTTY_SIDEBAR_COLUMN_DECLARE = '0' } else { Remove-Item env:GHOZTTY_SIDEBAR_COLUMN_DECLARE -ErrorAction SilentlyContinue }
         if ($NoFaceHold) { $env:GHOZTTY_STRIP_FACE_HOLD = '0' } else { Remove-Item env:GHOZTTY_STRIP_FACE_HOLD -ErrorAction SilentlyContinue }
         if ($NoSourceTransform) { $env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM = '1' } else { Remove-Item env:GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM -ErrorAction SilentlyContinue }
+        if ($NoBackstop) { $env:GHOZTTY_DESK_NOBACKSTOP = '1' } else { Remove-Item env:GHOZTTY_DESK_NOBACKSTOP -ErrorAction SilentlyContinue }
         if ($arm -eq 'sidebar') { $env:GHOZTTY_SIDEBAR_COLUMN_MS = "$SlideMs" } else { Remove-Item env:GHOZTTY_SIDEBAR_COLUMN_MS -ErrorAction SilentlyContinue }
         if ($arm -eq 'strip') { Invoke-StripArm $arm $dir $err; continue }
         if ($arm -eq 'sidebar') { Invoke-SidebarArm $arm $dir $err; continue }
@@ -1326,6 +1362,7 @@ try {
         $l0 = Measure-StartLatency $fdir $clickT $err
         if ($l0) { $lat += $l0 }
         Score-Film $arm $fdir $err
+        if ($isTree) { Score-NoWhite $arm $fdir }
 
         # T2571: what the glide moved, from the pass that landed it.
         $moves = $null
