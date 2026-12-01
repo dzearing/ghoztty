@@ -145,6 +145,22 @@ $appcastPub = Get-Content -LiteralPath $appcastPath -Raw
 $msiMatches = [regex]::Matches($html, 'id="win-msi-link"[^>]*?href="([^"]+)"')
 AssertEq 'A1 exactly one win-msi-link with an href' 1 $msiMatches.Count
 
+# T2199: the setup exe is the primary Windows download, from the same win-v
+# release as the MSI, tag and filename versions agreeing.
+$setupMatches = [regex]::Matches($html, 'id="win-setup-link"[^>]*?href="([^"]+)"')
+AssertEq 'A1b exactly one win-setup-link with an href' 1 $setupMatches.Count
+$setupHref = ''
+if ($setupMatches.Count -eq 1) { $setupHref = $setupMatches[0].Groups[1].Value }
+$setupOk = $setupHref -match '^https://github\.com/dzearing/ghoztty/releases/download/win-v(\d+\.\d+\.\d+)/Ghoztty-Setup-(\d+\.\d+\.\d+)-x64\.exe$'
+Assert 'A1c setup href is a win-v Ghoztty-Setup release asset URL' $setupOk
+if ($setupOk) {
+    $setupTag = $Matches[1]; $setupFile = $Matches[2]
+    AssertEq 'A1d setup filename version matches its tag' $setupTag $setupFile
+} else {
+    Assert 'A1d setup filename version matches its tag' $false
+    $setupTag = ''
+}
+
 $msiHref = ''
 if ($msiMatches.Count -eq 1) { $msiHref = $msiMatches[0].Groups[1].Value }
 
@@ -193,6 +209,7 @@ if ($zipOk) {
 Assert 'A7 zip link is offered as the portable alternative' `
     ($html -match 'id="win-zip-link"[^>]*>\s*portable ZIP\s*</a>')
 
+AssertEq 'A8b setup link targets the same win-v release as the msi' $winVersion $setupTag
 Assert 'A8 win-version label agrees with the msi link' `
     ($winVersion -ne '' -and $html -match ('<span id="win-version">v' + [regex]::Escape($winVersion) + '</span>'))
 
@@ -285,8 +302,13 @@ Assert 'A11 download-cards block found' $cardsBlock.Success
 if ($cardsBlock.Success) {
     $cards = $cardsBlock.Groups[1].Value
     Assert 'A12 macOS dmg card is in it' ($cards -match 'Ghoztty-\d+\.\d+\.\d+-arm64\.dmg')
-    Assert 'A13 windows msi card is in it' ($cards -match 'id="win-msi-link"')
+    # T2199: the Windows CARD is the setup exe; the MSI is the secondary
+    # managed-deployment link on the note line, not a second card.
+    Assert 'A13 windows setup card is in it' ($cards -match 'id="win-setup-link"[^>]*class="download-card"')
+    Assert 'A13b the msi is not a second card' ($cards -notmatch 'id="win-msi-link"')
 }
+Assert 'A13c the msi stays linked for managed deployment' `
+    ($html -match '(?s)id="win-msi-link"[^>]*>[^<]*(managed deployment|msiexec)[^<]*</a>')
 
 # Design-system rule, applied to the site: reuse the existing vocabulary
 # instead of inventing a class for the new card.
@@ -381,20 +403,22 @@ if (-not $interp) {
         $out4 = & $interp $pyPath $sample 'v9.9.9' 2>&1
         Assert 'C8 leading-v version is rejected' ($LASTEXITCODE -ne 0)
 
-        # T3703: the setup download. The deployed page predates it, so a page
-        # WITHOUT the anchor must still release (C9) and must say so (C9b),
-        # never silently; a page WITH it must have it retargeted (C10) and
-        # stay idempotent (C11); a doubled anchor is the usual error (C12).
+        # The setup download (T3703 taught the rewriter it; T2199 put it on
+        # the page as the primary Windows card and made the anchor REQUIRED).
+        # A page that has lost it must fail the release the way a missing MSI
+        # anchor does (C9, the C7 shape) and name the id (C9b); a page WITH it
+        # is retargeted (C10), idempotently (C11); a doubled anchor is the
+        # usual error (C12).
         $setupUrl = 'https://github.com/dzearing/ghoztty/releases/download/win-v' +
             $target + '/Ghoztty-Setup-' + $target + '-x64.exe'
         $hasSetupAnchor = ($html -match 'id="win-setup-link"')
-        if ($hasSetupAnchor) {
-            Skip 'C9-C9b page without the setup anchor' 'the mirror already carries win-setup-link (T2199 landed); C9 shape no longer exists'
-        } else {
-            Assert 'C9 a page with no setup anchor still rewrites (exit 0)' ($rc1 -eq 0)
-            Assert 'C9b and says the setup exe is not offered yet' `
-                ("$out1" -match 'no id=.win-setup-link' -and "$out1" -match 'T2199')
-        }
+        $noSetup = Join-Path $work 'no-setup.html'
+        ($html -replace 'id="win-setup-link"', 'id="win-setup-link-renamed"') |
+            Set-Content -LiteralPath $noSetup -Encoding UTF8
+        $out9 = & $interp $pyPath $noSetup $target 2>&1
+        Assert 'C9 a page missing the setup anchor is an error, not a silent no-op' `
+            ($hasSetupAnchor -and $LASTEXITCODE -ne 0)
+        Assert 'C9b and it says it could not find win-setup-link' ("$out9" -match 'win-setup-link')
         $withSetup = Join-Path $work 'with-setup.html'
         $setupPage = $html
         if (-not $hasSetupAnchor) {
@@ -511,6 +535,8 @@ if (-not $online) {
     AssertEq "E1 msi link answers 200 ($msiHref)" 200 $codeMsi
     $codeZip = Test-Url $zipHref
     AssertEq "E2 portable-zip link answers 200 ($zipHref)" 200 $codeZip
+    $codeSetup = Test-Url $setupHref
+    AssertEq "E3 setup link answers 200 ($setupHref)" 200 $codeSetup
 }
 
 "=== F. the page under test is the deployed page, and the mirror stays gone ==="

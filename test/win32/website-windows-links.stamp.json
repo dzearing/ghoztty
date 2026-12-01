@@ -1,19 +1,20 @@
 {
     "guard":  "website-windows-links",
     "script":  "test/win32/website-windows-download.ps1",
-    "generated":  "2026-11-29T08:04:44-08:00",
-    "commit":  "fd30c444c8",
+    "generated":  "2026-12-01T00:20:18-08:00",
+    "commit":  "4d174c3cc8",
     "uncommitted":  [
+                        "dist/website/update-windows-links.py",
                         "test/win32/website-windows-download.ps1"
                     ],
     "files":  {
                   "dist/website/publish-appcast.sh":  "378d74a4df63e88d3f5fc48a8807f0665f5d84af7ab40289996ae4c57e3e2bc0",
                   "dist/website/publish-windows-links.sh":  "41e424f4e850c82993b759d82c45b3556d8264b4fb95707d9672f8e4a74f97e4",
                   "dist/website/update-appcast.py":  "9c9f6d97a27bcf01e1caf6ffb0cfc936faef336daff62735405ba348b8575fda",
-                  "dist/website/update-windows-links.py":  "cd5d4cdcee9f4400a2278d4edd6586eb52401dcf54a70a66e0b8d51c3aa63ada",
-                  "test/win32/website-windows-download.ps1":  "22b7cb4289c8eaa80dc45e1cceb77f21b04cd3e4d7bcb7a4d5c006084908a60b"
+                  "dist/website/update-windows-links.py":  "283e085ce2774e960d7b86f2fbb87e262f6bc5b11c82e0da458b825d1c38def3",
+                  "test/win32/website-windows-download.ps1":  "95524c370cc721a3daea0d523736658a74a7741767120dc14c199a6ff1c16959"
               },
     "code":  {
-                 "test/win32/website-windows-download.ps1":  "code1:a9d7772d073099b69bd2aaa13b0582ddec32d48f62d505275acb4ffae9e4e7f3"
+                 "test/win32/website-windows-download.ps1":  "code1:3eea949e8fbe8c9e28a95239c38a4f76ce5ad553284f2d480dc62d49e638697a"
              }
 }

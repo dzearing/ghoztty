@@ -177,8 +177,13 @@ $checks = [ordered]@{
     # rebuilt out of page parts instead of binaries. So the invariant moved with
     # it - what matters now is that the page offers the Windows installer
     # exactly ONCE, wherever a future section might be tempted to offer it again.
+    # Since T2199 the installer is offered as Ghoztty Setup (the primary
+    # card) with the same product's MSI kept as the managed-deployment link:
+    # one product, two packagings, each exactly once.
     'D1 the page offers the Windows installer exactly once' =
         { param($t)
+          ([regex]::Matches($t.ghpages, 'id="win-setup-link"').Count -eq 1) -and
+          ([regex]::Matches($t.ghpages, 'Ghoztty-Setup-[0-9.]+-x64\.exe"').Count -eq 1) -and
           ([regex]::Matches($t.ghpages, 'id="win-msi-link"').Count -eq 1) -and
           ([regex]::Matches($t.ghpages, '\.msi').Count -eq 1) }
     'D2 relay landing page sends you to the product site' =

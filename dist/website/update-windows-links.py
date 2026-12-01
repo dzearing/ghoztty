@@ -8,8 +8,8 @@ can never advertise a Windows build that does not exist yet -- which is the
 exact failure T38 fixed on the artifact side (the Mac channel reached v1.28.0
 while Windows sat at win-v1.4.1 because the Windows step needed a human).
 
-Three things move (four once the page offers the setup exe -- see SETUP_ID),
-and they are found by their element id rather than by
+Four things move (the setup exe, the MSI, the portable ZIP and the version
+label), and they are found by their element id rather than by
 matching a version number anywhere in the page. That is deliberate: a regex
 loose enough to find "the version" also finds Ghoztty-1.28.0-arm64.dmg and
 would silently retarget the macOS download at a Windows tag.
@@ -36,16 +36,13 @@ ZIP_NAME = "Ghoztty-portable-{v}-x64.zip"
 # The installer's front door (T2197), published beside the MSI since T2198.
 SETUP_NAME = "Ghoztty-Setup-{v}-x64.exe"
 
-# The page's setup download. OPTIONAL while the deployed page predates it, and
-# only while it does (T3703): no win-v release carried the setup asset until
-# T2198, so the page cannot offer it before the first release that does, and
-# the strict-anchor rule above would fail that very release on a page that has
-# never had the anchor. Absent is said out loud, never silent; present is held
-# to the same exactly-one rule as every other anchor. T2199 puts the anchor on
-# the page and makes it REQUIRED (drop the name from OPTIONAL_IDS) in the same
-# change.
+# The page's setup download -- its primary Windows card since T2199. It was
+# OPTIONAL while the deployed page predated it (T3703); T2199 put the anchor
+# on the page (gh-pages f72d2440f8) and made it REQUIRED again, so a page that
+# loses it fails the release like any other missing anchor. OPTIONAL_IDS stays
+# as the mechanism for the next anchor that has to land page-second.
 SETUP_ID = "win-setup-link"
-OPTIONAL_IDS = {SETUP_ID}
+OPTIONAL_IDS = set()
 
 
 def asset_url(version, name):
