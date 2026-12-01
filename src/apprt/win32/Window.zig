@@ -2806,6 +2806,13 @@ fn releaseOwnedResources(self: *Window) void {
 /// single-window mode gives up and the adopter builds its own of. The pane
 /// stacks (which rows are folded) are the workspace's and stay.
 fn releaseWindowBound(self: *Window) void {
+    // A drag's composition thread holds the device the chrome host below
+    // owns (T2770): joined before the host goes, whatever path got here
+    // (T2816). No pane walk - the surfaces may already be gone.
+    if (self.comp_drag_thread) |t| {
+        self.comp_drag_thread = null;
+        _ = t.stop();
+    }
     self.endRowDrag();
     // Before the children go: the presenter's thread has its context current
     // on the presenter window's DC until it is stopped.
@@ -24150,6 +24157,13 @@ fn pinDisconnect(self: *Window) void {
 /// because Win32 destroys child HWNDs during DestroyWindow and the
 /// OpenGL driver crashes if contexts are still active on destroyed windows.
 pub fn close(self: *Window) void {
+    // A drag live at the close ends first, while its panes still exist
+    // (T2816): `onDestroy` never runs `deinit`, so a divider drag's
+    // composition thread used to outlive the window - leaked, ticking on a
+    // device whose host was gone (`dcomp_refs_left=5` at teardown). A parked
+    // window keeps no drag either.
+    if (self.dragging_split) self.endDividerDrag();
+    self.compDragThreadStop();
     // T1874: with `undo-timeout`, the window is PARKED - hidden, with all of
     // its tabs and sessions intact - and only ended when the undo expires.
     // A window that is already parked and is closed again (its last shell

@@ -48,6 +48,10 @@
 #   sidebar-off : the same with GHOZTTY_COMP_DRAG_THREAD=0: no thread at all
 #               (the negative control - before T2815 this was every
 #               sidebar-edge drag).
+#   caploss, close, glide : T2816 - a drag ended by capture loss, by the
+#               window closing, and a drag that folds/unfolds panes under the
+#               live thread (described at Invoke-LifeArm). The close arm went
+#               red on its first run: the thread outlived the window.
 #
 #   powershell -NoProfile -File test\win32\drag-stall.ps1            # -StallMs 500
 #   powershell -NoProfile -File test\win32\drag-stall.ps1 -StallMs 50
@@ -341,6 +345,222 @@ function Invoke-Arm([string]$arm) {
     }
 }
 
+function Invoke-Cli([string[]]$argv) {
+    $out = Join-Path $outDir "cli-$PID.txt"
+    $quoted = ($argv | ForEach-Object { '"' + $_.Replace('"', '\"') + '"' }) -join ' '
+    cmd /c "`"$exe`" $quoted > `"$out`" 2>&1" | Out-Null
+    $raw = if (Test-Path $out) { Get-Content $out -Raw } else { '' }
+    Remove-Item $out -ErrorAction SilentlyContinue
+    if ($null -eq $raw) { return '' }
+    return $raw.Trim()
+}
+
+# The window's first (leftmost) pane id, from +list --json.
+function Get-FirstPaneId([IntPtr]$top) {
+    $j = try { Invoke-Cli @('+list', '--json') | ConvertFrom-Json } catch { $null }
+    if ($null -eq $j -or -not $j.success) { return $null }
+    foreach ($w in @($j.data.windows | ForEach-Object { $_ })) {
+        if ([string]$w.id -ne [string]$top.ToInt64()) { continue }
+        $n = @($w.tabs | ForEach-Object { $_ })[0].splits
+        while ($n -and $n.type -ne 'leaf') { $n = $n.left }
+        if ($n) { return [string]$n.terminal.id }
+    }
+    return $null
+}
+
+function Get-Count([string]$log, [string]$pattern) {
+    return @(Select-String -LiteralPath $log -Pattern $pattern -ErrorAction SilentlyContinue).Count
+}
+
+# What a crashed app leaves in its stderr: a Zig panic (a failed
+# std.debug.assert included - CompDragThread.publish/invalidate assert the
+# device lock, T2770) or an access violation.
+$crashPattern = 'panic:|reached unreachable|assertion failure|Segmentation fault|access violation|0xc0000005'
+
+# T2816: the drag's ENDINGS the button-up arms never reach, and a drag that
+# runs glides while the thread is live.
+#   caploss : the capture is taken away mid-drag (WM_CANCELMODE - what Windows
+#             itself sends when Alt+Tab or a system modal takes the mouse,
+#             whose DefWindowProc releases the capture, so the app gets a real
+#             WM_CAPTURECHANGED). No button-up is ever sent until the end: the
+#             thread's line must be written by the capture loss alone, and the
+#             moves still arriving after it must not start a second thread.
+#   close   : the window is closed mid-drag, thread running. The thread is
+#             joined before the device it holds goes (deinit, or the capture
+#             loss the destroy sends first): its line is written, the app
+#             exits, and nothing in its stderr says it crashed.
+#   glide   : the stress run. Four equal panes, the first divider dragged
+#             720 px out (folding panes into strips, a glide) and back
+#             (unfolding, another), twice, thread on. The glides write the
+#             same visuals on the window thread while the thread is live; a
+#             device-use race trips the lock assertion (a panic in a debug
+#             build) or leaves a pane off its slot at button-up.
+function Invoke-LifeArm([string]$arm) {
+    $log = Join-Path $outDir "$arm-stderr.log"
+    $cursorFile = Join-Path $outDir "$arm-cursor.txt"
+    Kill-RepoInstances
+    Clear-Knobs
+    $env:GHOZTTY_COMP_PANE_TREE = '1'
+    $env:GHOZTTY_COMP_CHROME = '1'
+    $env:GHOZTTY_PERF = '1'
+    $env:GHOZTTY_DEBUG_DRAG_CURSOR_FILE = $cursorFile
+    $launch = @('--config-default-files=false', '--background=#101014', '--session-persistence=false',
+        '--confirm-close-surface=false', '--quit-after-last-window-closed=true')
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments $launch
+    $res = @{ Arm = $arm; Setup = $null; Started = 0; Lines = 0; Thread = $null; Land = $null; Crash = 0
+        BeforeUp = -1; StartedBeforeEnd = 0; Exited = $null; Glide = 0; Folded = 0; Unfolded = 0; Leak = 0; SlotDrift = -1; After = 0 }
+    try {
+        $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 20000
+        if ($top -eq [IntPtr]::Zero) { $res.Setup = 'no window'; return $res }
+        $top = [IntPtr]$top
+        $width = if ($arm -eq 'glide') { 1600 } else { 1400 }
+        [void](Set-TestWindowPos -Window $top -X 40 -Y 40 -Width $width -Height 800)
+        Start-Sleep -Milliseconds 800 # settle: the window's first layout at the new size, as Invoke-Arm waits
+        $want = if ($arm -eq 'glide') { 4 } else { 2 }
+        for ($n = 1; $n -lt $want; $n++) {
+            # Split the rightmost pane each time, so the row reads p1 | p2 | ...
+            $argv = @('+split', '--direction=right', "--name=p$($n + 1)")
+            if ($n -gt 1) { $argv += "--pane=p$n" }
+            [void](Invoke-Cli $argv)
+            for ($t = 0; $t -lt 40; $t++) {
+                Start-Sleep -Milliseconds 250
+                if (@(Get-VisiblePanes $top).Count -ge ($n + 1)) { break }
+            }
+        }
+        if ($want -gt 2) {
+            # Equal widths, so the first divider's 720 px folds the panes past
+            # their minimum (drag-glide.ps1's scene, without the viewer).
+            $p1 = Get-FirstPaneId $top
+            if (-not $p1) { $res.Setup = '+list named no first pane'; return $res }
+            $layout = [ordered]@{ direction = 'horizontal'; ratio = 25; left = [ordered]@{ pane = $p1 }
+                right = [ordered]@{ direction = 'horizontal'; ratio = 33.3333; left = [ordered]@{ pane = 'p2' }
+                    right = [ordered]@{ direction = 'horizontal'; ratio = 50; left = [ordered]@{ pane = 'p3' }; right = [ordered]@{ pane = 'p4' } } } }
+            $json = $layout | ConvertTo-Json -Depth 20 -Compress
+            $r = Invoke-Cli @('+rearrange', "--target=$p1", "--layout=$json")
+            if ($r -match '(?i)error|unknown|not found|invalid') { $res.Setup = "+rearrange: $r"; return $res }
+        }
+        Start-Sleep -Milliseconds 900 # settle: the split/rearrange layout lands before the panes are measured for the grab point
+        $panes = @(Get-VisiblePanes $top | Sort-Object Left)
+        if ($panes.Count -lt $want) { $res.Setup = "the splits showed $($panes.Count) panes, want $want"; return $res }
+        $x0 = [int](($panes[0].Right + $panes[1].Left) / 2)
+        $y0 = [int](($panes[0].Top + $panes[0].Bottom) / 2)
+        Set-Content -LiteralPath $cursorFile -Value "$x0 $y0" -Encoding ascii
+        Rep ("  {0,-8} row: {1}" -f $arm, (($panes | ForEach-Object { "$($_.Left)-$($_.Right)" }) -join ', '))
+
+        [void](Send-TestMouse -Window $top -Target $top -X $x0 -Y $y0 -Action down -HoldMs 0)
+        Start-Sleep -Milliseconds 120 # settle: the press takes the capture before the first move, as Invoke-Arm does
+        $startPat = 'divider drag composition thread started'
+        $linePat = 'divider drag thread ticks='
+
+        if ($arm -eq 'glide') {
+            # 720 px out in 600 ms and back, twice: each way crosses the fold
+            # point, so a glide runs under the live drag each time.
+            $gSpeed = 1200.0; $gHalf = 600
+            for ($cycle = 0; $cycle -lt 2; $cycle++) {
+                [T2770CursorWriter]::Start($cursorFile, $x0, $y0, $gSpeed, $gHalf, -1)
+                $clock = [T2770CursorWriter]::Clock
+                while ($clock.ElapsedMilliseconds -lt (2 * $gHalf)) {
+                    $d = PathAt $clock.ElapsedMilliseconds -1 $gSpeed
+                    $ms = $clock.ElapsedMilliseconds
+                    if ($ms -gt $gHalf) { $d = [int]($gSpeed * [math]::Max(0, 2 * $gHalf - $ms) / 1000.0) }
+                    [void](Send-TestMouse -Window $top -Target $top -X ($x0 + $d) -Y $y0 -Action move -HoldMs 0)
+                    Start-Sleep -Milliseconds 10
+                }
+                [T2770CursorWriter]::Join()
+            }
+            # The unfold glide lands under the button: hold it until the
+            # stack's fold/unfold lines stop coming (a debug build's glide,
+            # on a dark display, takes seconds), so the landed line at
+            # button-up judges where the drag left the panes rather than a
+            # glide still in flight.
+            # No new glide for two seconds (at most ten): the posted moves
+            # sit queued behind passes that take hundreds of ms here.
+            $quiet = 0; $last = -1
+            for ($t = 0; $t -lt 33 -and $quiet -lt 7; $t++) {
+                Start-Sleep -Milliseconds 300
+                $gs = Get-Count $log 'stack glide first tick'
+                if ($gs -eq $last) { $quiet++ } else { $quiet = 0; $last = $gs }
+            }
+            $res.Folded = Get-Count $log 'stack fold'
+            $res.Unfolded = Get-Count $log 'stack unfold'
+        } else {
+            [T2770CursorWriter]::Start($cursorFile, $x0, $y0, $speed, $halfMs, -1)
+            $clock = [T2770CursorWriter]::Clock
+            # Out for ~450 ms with the thread running, then the ending.
+            while ($clock.ElapsedMilliseconds -lt 450) {
+                [void](Send-TestMouse -Window $top -Target $top -X ($x0 + (PathAt $clock.ElapsedMilliseconds)) -Y $y0 -Action move -HoldMs 0)
+                Start-Sleep -Milliseconds 10
+            }
+            $res.StartedBeforeEnd = Get-Count $log $startPat
+            if ($arm -eq 'caploss') {
+                # -NegativeControl leaves the capture alone: the thread is then
+                # still live at the check below, which must go red.
+                if (-not $NegativeControl) { [void](Invoke-TestMessage -Window $top -Message 0x001F) } # WM_CANCELMODE
+                # Moves keep arriving after it, as they would from a hand that
+                # has not noticed: none of them may start a drag again.
+                while ($clock.ElapsedMilliseconds -lt 900) {
+                    [void](Send-TestMouse -Window $top -Target $top -X ($x0 + (PathAt $clock.ElapsedMilliseconds)) -Y $y0 -Action move -HoldMs 0)
+                    Start-Sleep -Milliseconds 10
+                }
+                Start-Sleep -Milliseconds 400 # settle: the queued moves drain, so a second thread would have started by now
+                $res.BeforeUp = Get-Count $log $linePat
+                [T2770CursorWriter]::Join()
+            } else {
+                Send-TestWindowClose -Window $top | Out-Null
+                [T2770CursorWriter]::Join()
+                $deadline = (Get-Date).AddSeconds(20)
+                while ((Get-Date) -lt $deadline -and (Get-Process -Id $app.Pid -ErrorAction SilentlyContinue)) { Start-Sleep -Milliseconds 200 }
+                $res.Exited = -not (Get-Process -Id $app.Pid -ErrorAction SilentlyContinue)
+            }
+        }
+        if ($arm -ne 'close') {
+            [void](Send-TestMouse -Window $top -Target $top -X $x0 -Y $y0 -Action up -HoldMs 0)
+        }
+        for ($t = 0; $t -lt 40; $t++) {
+            Start-Sleep -Milliseconds 250
+            if (@(Get-ThreadLines $log).Count -gt 0 -and ($arm -eq 'close' -or $null -ne (Get-LandLine $log 'divider'))) { break }
+        }
+        Start-Sleep -Milliseconds 300 # settle: the drag's other perf lines follow its thread line
+        if ($arm -eq 'glide') {
+            # Settled: the glides' rest line (`stack glide child moves=`,
+            # once nothing is gliding), then where the windows stand. The
+            # pointer came back to the grab point, so every pane is back on
+            # the slot it started from.
+            for ($t = 0; $t -lt 40 -and (Get-Count $log 'stack glide child moves=') -eq 0; $t++) { Start-Sleep -Milliseconds 250 }
+            Start-Sleep -Milliseconds 500 # settle: the landing's last child moves follow its rest line
+            $after = @(Get-VisiblePanes $top | Sort-Object Left)
+            $res.SlotDrift = -1
+            if ($after.Count -eq $panes.Count) {
+                $res.SlotDrift = 0
+                for ($i = 0; $i -lt $after.Count; $i++) {
+                    foreach ($edge in 'Left', 'Right', 'Top', 'Bottom') {
+                        $dd = [math]::Abs($after[$i].$edge - $panes[$i].$edge)
+                        if ($dd -gt $res.SlotDrift) { $res.SlotDrift = $dd }
+                    }
+                }
+            }
+            $res.After = $after.Count
+        }
+        $lines = @(Get-ThreadLines $log)
+        $res.Started = Get-Count $log $startPat
+        $res.Lines = $lines.Count
+        if ($lines.Count -gt 0) { $res.Thread = $lines[$lines.Count - 1] }
+        $res.Land = Get-LandLine $log 'divider'
+        $res.Crash = Get-Count $log $crashPattern
+        # The debug allocator's leak report at exit names the thread's own
+        # allocation when nothing stopped it (the pre-T2816 close).
+        $res.Leak = Get-Count $log 'CompDragThread\.zig:\d+:\d+: .* in start'
+        $res.Glide = @(Get-Content $log -ErrorAction SilentlyContinue | ForEach-Object {
+                if ($_ -match 'divider glide ticks=(\d+)') { [int]$Matches[1] } } | Measure-Object -Sum).Sum
+        if ($null -eq $res.Glide) { $res.Glide = 0 }
+        return $res
+    } finally {
+        [T2770CursorWriter]::Join()
+        Kill-RepoInstances
+        Clear-Knobs
+    }
+}
+
 $td = New-TestDesktop -Interactive:$Interactive
 try {
     Rep "T2770 drag through a UI-thread stall, $stamp"
@@ -431,6 +651,44 @@ try {
         "($(if ($sl) { "landed=$($sl.Landed) off=$($sl.Off)" } else { 'no landed line' }))")
     Assert ($r['sidebar'].Started -eq 1 -and $r['sidebar'].Lines -eq 1) `
     ("sidebar edge: one thread for the drag, stopped at button-up (started/lines $($r['sidebar'].Started)/$($r['sidebar'].Lines))")
+
+    # T2816: the endings without a button-up, and the drag+glide stress run.
+    Rep ''
+    $life = @{}
+    foreach ($arm in 'caploss', 'close', 'glide') {
+        $life[$arm] = Invoke-LifeArm $arm
+        $l = $life[$arm]; $t = $l.Thread
+        Rep ("  {0,-8} setup={1} started={2} lines={3} before_up={4} exited={5} glide_ticks={6} fold/unfold={7} crash_lines={8} thread: {9} land: {10}" -f $arm,
+            $(if ($l.Setup) { $l.Setup } else { 'ok' }), $l.Started, $l.Lines, $l.BeforeUp, $l.Exited, $l.Glide, "$($l.Folded)/$($l.Unfolded)", $l.Crash,
+            $(if ($t) { "ticks=$($t.Ticks) writes=$($t.Writes)" } else { 'none' }),
+            $(if ($l.Land) { "landed=$($l.Land.Landed) off=$($l.Land.Off)" } else { 'none' }))
+    }
+    $c = $life['caploss']
+    Assert ($null -eq $c.Setup -and $c.StartedBeforeEnd -eq 1 -and $c.BeforeUp -eq 1) `
+    ("capture loss: the thread was running (started=$($c.StartedBeforeEnd)) and WM_CANCELMODE alone stopped it - " +
+        "its line was written before any button-up (lines before up: $($c.BeforeUp))$(if ($c.Setup) { "; setup: $($c.Setup)" })")
+    Assert ($c.Started -eq 1 -and $c.Lines -eq 1 -and $c.Crash -eq 0) `
+    ("capture loss: the moves after it started no second thread (started/lines $($c.Started)/$($c.Lines)), no crash ($($c.Crash) crash lines)")
+    Assert ($null -ne $c.Land -and $c.Land.Off -eq 0) `
+    ("capture loss: the drag ended where it stood with every pane on its slot ($(if ($c.Land) { "landed=$($c.Land.Landed) off=$($c.Land.Off)" } else { 'no landed line' }))")
+    $k = $life['close']
+    Assert ($null -eq $k.Setup -and $k.StartedBeforeEnd -eq 1 -and $k.Lines -eq 1 -and $k.Exited -eq $true -and $k.Crash -eq 0 -and $k.Leak -eq 0) `
+    ("window close: the thread was running (started=$($k.StartedBeforeEnd)), was joined at the close (lines=$($k.Lines)), " +
+        "the app exited (exited=$($k.Exited)), nothing crashed ($($k.Crash) crash lines) and the exit leak report " +
+        "does not name the thread ($($k.Leak) lines)$(if ($k.Setup) { "; setup: $($k.Setup)" })")
+    $g = $life['glide']
+    Assert ($null -eq $g.Setup -and $g.Glide -gt 0 -and $g.Folded -gt 0 -and $g.Unfolded -gt 0) `
+    ("drag+glide stress: the drag folded and unfolded the row (stack fold/unfold lines $($g.Folded)/$($g.Unfolded)) and glides ran under it " +
+        "(glide ticks $($g.Glide))$(if ($g.Setup) { "; setup: $($g.Setup)" })")
+    Assert ($g.Started -eq 1 -and $g.Lines -eq 1 -and $g.Crash -eq 0) `
+    ("drag+glide stress: one thread for the whole drag (started/lines $($g.Started)/$($g.Lines)) and no lock assertion or crash ($($g.Crash) crash lines)")
+    # The landed line at button-up is reported, not judged, here: a glide the
+    # last moves started is legitimately still in flight at the release and
+    # reads as `off`. What is judged is where the panes settle.
+    Assert ($g.After -eq 4 -and $g.SlotDrift -ge 0 -and $g.SlotDrift -le 4) `
+    ("drag+glide stress: once the glides settle all 4 panes are back on the slots they started from " +
+        "(visible $($g.After), worst edge drift $($g.SlotDrift) px, want <= 4; at button-up: " +
+        "$(if ($g.Land) { "landed=$($g.Land.Landed) off=$($g.Land.Off)" } else { 'no landed line' }))")
     Rep ''
     Rep "report: $report"
     Complete-TestBody
