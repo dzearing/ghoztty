@@ -1150,37 +1150,92 @@ $md = Join-Path $env:TEMP "ghoztty-pane-elevation-$PID.md"
 Set-Content -Path $md -Value "# Corner probe`n`nA page." -Encoding Ascii
 $vArgs = @('--config-default-files=false', $term, '--unfocused-split-opacity=1',
     '--session-persistence=false', '--macos-pane-glass=false')
-$g = Start-Gui 'viewer' $vArgs
-$launched += $script:GhozttyTestDesktopPids
-$top = $g.Top
-$i = Get-InsetPx $g.Scale
-& $exe +split --direction=right "--view=$md" | Out-Null
-$vw = $null
-for ($t = 0; $t -lt 40 -and $null -eq $vw; $t++) {
-    Start-Sleep -Milliseconds 250
-    $vw = @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer' | Where-Object Visible) | Select-Object -First 1
+# T2837: a viewer whose web view never came up is not a colour defect. When
+# the box is busy (a parallel sweep beside other workers) WebView2 can refuse
+# the controller with 0x800700AA (ERROR_BUSY); the pane then shows its error
+# card, which is the TERMINAL's colour, and the probe below used to report that
+# as "the card is not the page's colour". The app logs the one line
+# `viewer pane has no web view: <reason>` (ViewerPane.fail) whenever that
+# happens, so the run reads it: it relaunches once, and a second refusal is a
+# SKIP naming the reason - never a FAIL about the card.
+function Get-ViewerNoWebView {
+    if (-not (Test-Path $errlog)) { return $null }
+    $m = @(Select-String -Path $errlog -Pattern 'viewer pane has no web view: (\S+)' -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if ($null -eq $m) { return $null }
+    $why = $m.Matches[0].Groups[1].Value
+    $hr = @(Select-String -Path $errlog -Pattern '(controller creation failed|environment creation failed|CreateCoreWebView2Controller|CreateWebViewEnvironmentWithOptionsInternal) hr=(0x[0-9A-Fa-f]{8})' -ErrorAction SilentlyContinue) | Select-Object -First 1
+    if ($null -ne $hr) { $why += " ($($hr.Matches[0].Groups[1].Value) hr=$($hr.Matches[0].Groups[2].Value))" }
+    return $why
 }
-Assert ($null -ne $vw) 'viewer: the viewer pane is up'
-if ($null -ne $vw) {
+
+# One viewer case: launch, split a viewer of $File to the right, and poll the
+# card's bottom rim row until $Accept says it reads right or ~16s pass.
+# Returns Up (the viewer child appeared), Ok, Px (the last pixel read) and
+# NoWebView (the logged reason when the pane never got a web view).
+function Measure-ViewerCard([string]$Label, [string]$File, [scriptblock]$Accept) {
+    $g = Start-Gui $Label $vArgs
+    $script:launched += $script:GhozttyTestDesktopPids
+    $top = $g.Top
+    $i = Get-InsetPx $g.Scale
+    & $exe +split --direction=right "--view=$File" | Out-Null
+    $vw = $null
+    for ($t = 0; $t -lt 40 -and $null -eq $vw; $t++) {
+        Start-Sleep -Milliseconds 250
+        $vw = @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer' | Where-Object Visible) | Select-Object -First 1
+    }
     $ok = $false
     $px = $null
-    # The page arrives when WebView2 does; the card follows it on the next paint.
-    for ($t = 0; $t -lt 40 -and -not $ok; $t++) {
-        Start-Sleep -Milliseconds 400
-        $shot = Get-TestWindowPixels -Window $top -Sync
-        try {
-            $px = Get-TestPixel -Shot $shot -X ([int](($vw.Left + $vw.Right) / 2)) -Y ([int]$vw.Bottom + $i - 1)
-        } finally { Close-TestWindowPixels $shot }
-        # The bottom rim row: the page under half a rim stroke, which the
-        # focused card brightens (up to 16%) - near the page, and far from the
-        # opposite-coloured terminal.
-        if ($null -ne $px) { $ok = ((Get-ColorDistance $px $page) -le 60) -and ((Get-ColorDistance $px $termRgb) -ge 300) }
+    $noWv = $null
+    $x = 0; $y = 0
+    if ($null -ne $vw) {
+        $x = [int](($vw.Left + $vw.Right) / 2); $y = [int]$vw.Bottom + $i - 1
+        # The page arrives when WebView2 does; the card follows it on the next
+        # paint. A pane that logged "no web view" will never get there.
+        for ($t = 0; $t -lt 40 -and -not $ok; $t++) {
+            Start-Sleep -Milliseconds 400
+            $shot = Get-TestWindowPixels -Window $top -Sync
+            try {
+                $px = Get-TestPixel -Shot $shot -X $x -Y $y
+            } finally { Close-TestWindowPixels $shot }
+            if ($null -ne $px) { $ok = [bool](& $Accept $px) }
+            if (-not $ok) { $noWv = Get-ViewerNoWebView; if ($null -ne $noWv) { break } }
+        }
     }
-    if ($null -ne $px) { Write-Host "      viewer card bottom rim ($([int](($vw.Left + $vw.Right) / 2)),$([int]$vw.Bottom + $i - 1)) = $($px.R),$($px.G),$($px.B); page = $($page.R),$($page.G),$($page.B)" }
-    Assert $ok "viewer: the card under a viewer is the page's colour, not the terminal's"
+    $crashed = [bool]($g.App.Process -and $g.App.Process.HasExited)
+    Stop-Process -Id $g.App.Pid -Force -ErrorAction SilentlyContinue
+    [pscustomobject]@{ Up = ($null -ne $vw); Ok = $ok; Px = $px; X = $x; Y = $y; NoWebView = $noWv; Crashed = $crashed }
 }
-Assert (-not ($g.App.Process -and $g.App.Process.HasExited)) 'viewer: no crash'
-Stop-Process -Id $g.App.Pid -Force -ErrorAction SilentlyContinue
+
+# Up to two launches: the second only when the first pane logged no web view.
+function Invoke-ViewerCard([string]$Label, [string]$File, [scriptblock]$Accept) {
+    $r = $null
+    for ($attempt = 1; $attempt -le 2; $attempt++) {
+        $r = Measure-ViewerCard $Label $File $Accept
+        if ($r.Ok -or $null -eq $r.NoWebView) { break }
+        Write-Host "      ${Label}: attempt $attempt got no web view ($($r.NoWebView))$(if ($attempt -lt 2) { ' - relaunching' })"
+    }
+    $r
+}
+
+$viewerAccept = {
+    param($px)
+    # The bottom rim row: the page under half a rim stroke, which the focused
+    # card brightens (up to 16%) - near the page, and far from the
+    # opposite-coloured terminal.
+    ((Get-ColorDistance $px $page) -le 60) -and ((Get-ColorDistance $px $termRgb) -ge 300)
+}
+$r = Invoke-ViewerCard 'viewer' $md $viewerAccept
+Assert $r.Up 'viewer: the viewer pane is up'
+if ($r.Up) {
+    if ($null -ne $r.Px) { Write-Host "      viewer card bottom rim ($($r.X),$($r.Y)) = $($r.Px.R),$($r.Px.G),$($r.Px.B); page = $($page.R),$($page.G),$($page.B)" }
+    if (-not $r.Ok -and $null -ne $r.NoWebView) {
+        $script:skipped++; Write-Host "SKIP  viewer card colour: the viewer never got a web view on two launches ($($r.NoWebView)) - not a card defect"
+    } else {
+        Assert $r.Ok "viewer: the card under a viewer is the page's colour, not the terminal's"
+    }
+}
+Assert (-not $r.Crashed) 'viewer: no crash'
+
 Remove-Item $md -ErrorAction SilentlyContinue
 
 # T1990: a page that brings its own colour - a website, a loose .html file, the
@@ -1192,39 +1247,27 @@ $pageRgb = [pscustomobject]@{ R = 32; G = 96; B = 64 }
 $white = [pscustomobject]@{ R = 255; G = 255; B = 255 }
 $html = Join-Path $env:TEMP "ghoztty-pane-elevation-$PID.html"
 Set-Content -Path $html -Value '<!doctype html><html style="background:#206040"><body style="margin:0;color:#fff">A dark page.</body></html>' -Encoding Ascii
-$g = Start-Gui 'page-colour' $vArgs
-$launched += $script:GhozttyTestDesktopPids
-$top = $g.Top
-$i = Get-InsetPx $g.Scale
-& $exe +split --direction=right "--view=$html" | Out-Null
-$vw = $null
-for ($t = 0; $t -lt 40 -and $null -eq $vw; $t++) {
-    Start-Sleep -Milliseconds 250
-    $vw = @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer' | Where-Object Visible) | Select-Object -First 1
+$pageAccept = {
+    param($px)
+    ((Get-ColorDistance $px $pageRgb) -le 60) -and ((Get-ColorDistance $px $white) -ge 200)
 }
-Assert ($null -ne $vw) 'page colour: the viewer pane is up'
-if ($null -ne $vw) {
-    $ok = $false
-    $px = $null
-    # The page reports its colour once it has loaded; the card follows.
-    for ($t = 0; $t -lt 40 -and -not $ok; $t++) {
-        Start-Sleep -Milliseconds 400
-        $shot = Get-TestWindowPixels -Window $top -Sync
-        try {
-            $px = Get-TestPixel -Shot $shot -X ([int](($vw.Left + $vw.Right) / 2)) -Y ([int]$vw.Bottom + $i - 1)
-        } finally { Close-TestWindowPixels $shot }
-        if ($null -ne $px) { $ok = ((Get-ColorDistance $px $pageRgb) -le 60) -and ((Get-ColorDistance $px $white) -ge 200) }
-    }
+# The page reports its colour once it has loaded; the card follows.
+$r = Invoke-ViewerCard 'page-colour' $html $pageAccept
+Assert $r.Up 'page colour: the viewer pane is up'
+if ($r.Up) {
+    $px = $r.Px
     if ($null -ne $px) { Write-Host "      page-colour card bottom rim = $($px.R),$($px.G),$($px.B); page = 32,96,64" }
     if ($NegativeControl) {
         Write-Host 'NEGATIVE CONTROL: asserting the card is the assumed white - this run MUST fail'
         Assert (($null -ne $px) -and ((Get-ColorDistance $px $white) -le 60)) 'page colour: the card is white (negative control)'
+    } elseif (-not $r.Ok -and $null -ne $r.NoWebView) {
+        $script:skipped++; Write-Host "SKIP  page colour: the viewer never got a web view on two launches ($($r.NoWebView)) - not a card defect"
     } else {
-        Assert $ok "page colour: a dark page's card is the page's own colour, not a white ring"
+        Assert $r.Ok "page colour: a dark page's card is the page's own colour, not a white ring"
     }
 }
-Assert (-not ($g.App.Process -and $g.App.Process.HasExited)) 'page colour: no crash'
-Stop-Process -Id $g.App.Pid -Force -ErrorAction SilentlyContinue
+Assert (-not $r.Crashed) 'page colour: no crash'
+
 Remove-Item $html -ErrorAction SilentlyContinue
 
 } catch {
