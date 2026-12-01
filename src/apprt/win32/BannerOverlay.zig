@@ -699,8 +699,18 @@ pub const BannerOverlay = struct {
         var cur: w32.RECT = undefined;
         var owner: w32.RECT = undefined;
         if (w32.GetWindowRect(self.hwnd, &cur) == 0) return .same;
-        if (w32.GetWindowRect(self.owner, &owner) == 0) return .same;
+        if (!self.ownerRect(&owner)) return .same;
         return banner_layout.stripChange(cur.left, cur.right, owner.left, owner.right);
+    }
+
+    /// Where the owner pane is drawn, in screen coordinates (T2817): its
+    /// window, or mid-glide in the composition tree its visual - the window
+    /// stays parked there (at the strip, unfolding), so a popup placed over
+    /// the window sat at the tuck, cut to the sliver of it in view, while
+    /// the card it belongs to came out.
+    fn ownerRect(self: *const BannerOverlay, out: *w32.RECT) bool {
+        const s = self.surface orelse return w32.GetWindowRect(self.owner, out) != 0;
+        return pane_clip.drawnRect(self.owner, s.tree_glide_at, s.parent_window.hwnd, out);
     }
 
     /// Glue the strip into the band the window layout reserved above the
@@ -717,12 +727,12 @@ pub const BannerOverlay = struct {
         // pane, so a fold, a hidden split or another tab needs nothing here.
         if (self.syncPath()) return self.placeVisual(scale);
         var rect: w32.RECT = undefined;
-        if (w32.GetWindowRect(self.owner, &rect) == 0) return;
+        if (!self.ownerRect(&rect)) return;
         // A pane partly cut - mid-glide out of (or into) its strip, or past
         // the window's edge - takes its banner cut to the same columns
         // (T2661). It used to hide it for the whole glide (T2227), so a blade
         // dragged back out came back without its banner.
-        const span = self.shownSpan(rect.right - rect.left) orelse {
+        const span = self.shownSpan(rect) orelse {
             self.hide();
             return;
         };
@@ -1338,7 +1348,8 @@ pub const BannerOverlay = struct {
     /// The strip's columns on show, for an owner `w` wide (T2661): cut by the
     /// window where the pane runs past its edge, and by the pane's card
     /// mid-slide. Null when none of it is, or the owner is hidden.
-    fn shownSpan(self: *const BannerOverlay, w: i32) ?banner_layout.Span {
+    fn shownSpan(self: *const BannerOverlay, rect: w32.RECT) ?banner_layout.Span {
+        const w = rect.right - rect.left;
         // A card opening out of its strip keeps its pane window hidden for
         // the whole glide while the strip face draws it (T2458); the banner
         // comes out with the card, over it, rather than popping in when the
@@ -1346,7 +1357,8 @@ pub const BannerOverlay = struct {
         // carried frame (T2457) hides its window the same way, and its banner
         // rides the card in rather than vanishing at the first frame (T2674).
         if (w32.IsWindowVisible_(self.owner) == 0 and !self.faceCarried()) return null;
-        const view: ?banner_layout.ViewPart = switch (pane_clip.ownerClip(self.owner)) {
+        // Clipped where the pane is drawn (`ownerRect`), not at its window.
+        const view: ?banner_layout.ViewPart = switch (pane_clip.rectClip(self.owner, rect)) {
             .whole => null,
             .none => return null,
             .part => |p| .{ .left = p.left, .top = p.top, .right = p.right },

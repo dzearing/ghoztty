@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-01T02:43:20-08:00",
-    "commit":  "2c6d489556",
+    "generated":  "2026-12-01T03:29:12-08:00",
+    "commit":  "e350db73eb",
     "uncommitted":  [
-                        "test/win32/drag-stall.ps1"
+                        "test/win32/stack-fold-slide.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -587,7 +587,7 @@
                   "test/win32/stack-caret-on-show.ps1":  "70db1bcbb5a17f5e0819d05b500a247ed314f385d7ef752d37f7450866d95541",
                   "test/win32/stack-collapse-carry.ps1":  "2fb0e9c3403e77a583f2eee95338ea9b0cbd9005eff39ca7dd278e5e202b713c",
                   "test/win32/stack-collapse-drag.ps1":  "3920e3507becefdfffe664522336401ed45fe9c6b0006b85494d199f0cad090f",
-                  "test/win32/stack-fold-slide.ps1":  "c5b99d280be5ab3b7a1510b95b500dc5f47b947f8f22d16c0b808bf290ee48e9",
+                  "test/win32/stack-fold-slide.ps1":  "f3d8653d3da66f312674265dec2d7bbe95592d8ca41486b57336fb511d6bfb73",
                   "test/win32/stale-build-notify.ps1":  "4ab2898604ac45d3a62e7f78232a6e6a02081d7fee27716f1975831fda65d4a1",
                   "test/win32/startup-failure.ps1":  "17e72b90d659b5f98d19e3f18aa7aca5d9ba87004f41a10016ba96f08ca015ea",
                   "test/win32/stash-divider-drag.ps1":  "4134757458d5901fb054ee6b8c547fad766e904db689f03a7cebae7151354a79",

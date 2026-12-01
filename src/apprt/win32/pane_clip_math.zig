@@ -78,6 +78,17 @@ pub fn clip(pane: Rect, visible: ?Rect) Clip {
     } };
 }
 
+/// Where a pane is DRAWN, in screen coordinates (T2817). Off a glide that is
+/// its window (`window`). Mid-glide in the composition tree (T2571) the
+/// window stays put and the pane's visual is drawn at `glide`, given in the
+/// top-level window's client pixels, whose origin is at `origin` on screen:
+/// a popup that rides the pane - the banner over a card coming out of its
+/// strip - follows the visual, never the parked window.
+pub fn drawnRect(window: Rect, glide: ?Rect, origin: [2]i32) Rect {
+    const g = glide orelse return window;
+    return .{ .left = g.left + origin[0], .top = g.top + origin[1], .right = g.right + origin[0], .bottom = g.bottom + origin[1] };
+}
+
 const testing = std.testing;
 
 fn rc(l: i32, t: i32, rt: i32, b: i32) Rect {
@@ -114,6 +125,27 @@ test "clip: a folding card past the right edge keeps only its part in view (T222
 test "clip: a card sliding past the LEFT edge is clipped from its own left" {
     const c = clip(rc(-100, 0, 300, 600), rc(0, 0, 1500, 700));
     try testing.expectEqual(rc(100, 0, 400, 600), c.part);
+}
+
+test "drawnRect: off a glide the pane is its window" {
+    try testing.expectEqual(rc(1352, 40, 1671, 866), drawnRect(rc(1352, 40, 1671, 866), null, .{ 8, 31 }));
+}
+
+test "T2817: a tree glide's pane is drawn at its visual, and only that widens with the card" {
+    // The tree-mode unfold: the window is parked at the tuck (client 1352)
+    // while the visual comes out to 1334, then 1069. The client area ends at
+    // 1397. Clipped at the parked window the part in view never changes -
+    // the 45 px banner the oracle saw on every frame; clipped where the pane
+    // is drawn it widens with the card.
+    const origin: [2]i32 = .{ 8, 31 };
+    const client = rc(8, 31, 1397 + 8, 900);
+    const parked = rc(1352 + 8, 40 + 31, 1671 + 8, 866 + 31);
+    const at_tuck = clip(drawnRect(parked, null, origin), client);
+    const mid = clip(drawnRect(parked, rc(1334, 40, 1653, 866), origin), client);
+    const late = clip(drawnRect(parked, rc(1069, 40, 1388, 866), origin), client);
+    try testing.expectEqual(@as(i32, 45), at_tuck.part.right);
+    try testing.expectEqual(@as(i32, 63), mid.part.right);
+    try testing.expect(late == .whole);
 }
 
 test "clip: a pane wholly outside, an empty pane, and nothing visible are none" {

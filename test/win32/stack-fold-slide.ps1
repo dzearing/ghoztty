@@ -140,7 +140,12 @@
 # fell back to the popup. The face's pixels in a window capture are the
 # on-screen oracle's to score (the background desktop is never composed).
 # Its negative control is GHOZTTY_FACE_COMP=0 set by the caller, which keeps
-# the face on its popup: F10 and F13 MUST fail.
+# the face on its popup: F10 and F13 MUST fail. Under -Tree F14 has its tree
+# form (T2817): a tree pane's glide leaves its window put with its region held
+# (T2826), so the narrowing cut is the VISUAL's shape - 2+ widths from the
+# `pane visual shape` line - and the window is never re-cut or redrawn for it.
+# F19's banner rides the visual, not the parked window (T2817: it sat at the
+# tuck cut to the 45 px of the window in view).
 #
 # Hermetic: per-run LOCALAPPDATA, per-run agent binary override, a private IPC
 # pipe suffix, and it only ever kills ghoztty processes launched from this
@@ -462,6 +467,20 @@ function Get-Landed([int]$from, [int]$to) {
 }
 # The `stack cut redraw=N width=W` oracle lines (T2415) from line $from to
 # line $to of the app's stderr: each mid-slide cut, and whether it redrew.
+# -Tree (T2817): a tree pane's cut is its visual's shape, not a window region
+# - the region is held for the glide (T2826) - so F14 reads the shape the
+# app gives the visual (`pane visual shape L,T-R,B`) and the window cuts that
+# must NOT happen (`pane glide region cut`, `stack cut redraw=`).
+function Get-VisualShapes([int]$from, [int]$to) {
+    $lines = @(Get-Content -Path $script:errlog -ErrorAction SilentlyContinue)
+    $out = @()
+    for ($i = $from; $i -lt [math]::Min($to, $lines.Count); $i++) {
+        if ($lines[$i] -match 'pane visual shape (-?\d+),(-?\d+)-(-?\d+),(-?\d+)') {
+            $out += [pscustomobject]@{ Left = [int]$Matches[1]; Right = [int]$Matches[3]; Width = [int]$Matches[3] - [int]$Matches[1] }
+        }
+    }
+    return $out
+}
 function Get-CutRedraws([int]$from, [int]$to) {
     $lines = @(Get-Content -Path $script:errlog -ErrorAction SilentlyContinue)
     $out = @()
@@ -801,7 +820,21 @@ try {
             Assert ($bannerFolded -eq 0) "F22: folded and at rest, s2's banner is off show with its tucked pane ($bannerFolded popups on show)"
         }
         # F14: the shrinking cut is set without a redraw after the first (T2415).
-        if ($PaneStyle -eq 'flat') {
+        if ($PaneStyle -eq 'flat' -and $Tree) {
+            # Tree form (T2817): the narrowing cut is the visual's shape, set
+            # on the compositor, and the window is never re-cut or redrawn.
+            # Only the glide's own frames count - from its first carried
+            # frame on. An instant re-layout (-NegativeControl) still sets a
+            # shape or two as the layout jumps, and has no carried frame.
+            $inFold = @(Get-Content -Path $script:errlog -ErrorAction SilentlyContinue | Select-Object -Skip $logFold -First ([math]::Max(0, $logBack - $logFold)))
+            $firstCarried = -1
+            for ($k = 0; $k -lt $inFold.Count; $k++) { if ($inFold[$k] -match 'stack fold carried ') { $firstCarried = $k; break } }
+            $shapes = @(if ($firstCarried -ge 0) { Get-VisualShapes ($logFold + $firstCarried) $logBack | Where-Object { $_.Width -lt 0.8 * $s2Full } | ForEach-Object Width | Sort-Object -Unique })
+            $winCuts = @($inFold | Where-Object { $_ -match 'pane glide region cut|stack cut redraw=1' }).Count
+            Say ("      visual shapes folding: {0} px; window cuts/redraws {1}" -f ($shapes -join ', '), $winCuts)
+            Assert ($shapes.Count -ge 2) "F14: folding, s2's visual is cut to its narrowing card at $($shapes.Count) widths over the glide's frames (need 2+)"
+            Assert ($winCuts -eq 0) "F14: folding, s2's window is never re-cut or redrawn for the narrowing cut ($winCuts): the shape is the compositor's"
+        } elseif ($PaneStyle -eq 'flat') {
             $cutsIn = @(Get-CutRedraws $logFold $logBack)
             $redrawsIn = @($cutsIn | Where-Object { $_.Redraw -eq 1 }).Count
             Say ("      cuts folding: {0} ({1} redrawn)" -f (($cutsIn | ForEach-Object { '{0}{1}' -f $_.Width, $(if ($_.Redraw) { '*' } else { '' }) }) -join ' > '), $redrawsIn)
