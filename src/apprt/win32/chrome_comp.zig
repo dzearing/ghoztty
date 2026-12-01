@@ -219,6 +219,12 @@ const slot_dcomp_visual_set_clip_rect = 14;
 const slot_dcomp_visual_set_content = 15;
 const slot_dcomp_visual_add_visual = 16;
 const slot_dcomp_visual_remove_visual = 17;
+// `AddVisual`'s insertAbove with NO reference visual reads backwards: TRUE
+// is behind every sibling, FALSE in front of them (dcomp.h remarks). Every
+// no-reference call here names the end it means (T2834; T2793 and T2822
+// each shipped a visual at the bottom under a comment that said "on top").
+const at_front: i32 = comp_overlay.addVisualInsertAbove(.front);
+const at_back: i32 = comp_overlay.addVisualInsertAbove(.back);
 // IDCompositionRectangleClip, same overload rule: SetLeft(float) 4, SetTop 6,
 // SetRight 8, SetBottom 10, then the eight corner radii from 12, X before Y,
 // top-left, top-right, bottom-left, bottom-right.
@@ -1289,7 +1295,7 @@ pub const Host = struct {
         stage = "backstop-base";
         const base = try self.newVisual();
         errdefer release(base);
-        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, base, slot_dcomp_visual_add_visual)(base, vis, 0, null));
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, base, slot_dcomp_visual_add_visual)(base, vis, at_front, null));
         try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, self.target, slot_dcomp_target_set_root)(self.target, base));
         try check(slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp));
         self.backstop_surface = surf;
@@ -1626,7 +1632,7 @@ pub const Host = struct {
             // on it, inside its clip. `insertAbove` FALSE with no reference
             // is the TOP of the z-order; TRUE with none is the bottom, which
             // put it under the card shadows' layer (T2793).
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, 0, null));
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, at_front, null));
             self.ovl_visual = vis;
             log.info("chrome overlay visual attached: {d}x{d}", .{ w, h });
             whole = true;
@@ -1706,7 +1712,7 @@ pub const Host = struct {
             // window draws the rings over the glow.
             if (self.lights_vis.visual orelse self.ovl_visual) |above| {
                 try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, 0, above));
-            } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, 0, null));
+            } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, at_front, null));
             g.visual = vis;
             g.effect = effect;
             g.x = std.math.minInt(i32);
@@ -1813,7 +1819,7 @@ pub const Host = struct {
             // the painters over the desk drew.
             if (self.ovl_visual) |ovl| {
                 try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, 0, ovl));
-            } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, 0, null));
+            } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, vis, at_front, null));
             g.visual = vis;
             log.info("chrome busy lights visual attached: {d}x{d}", .{ w, h });
         }
@@ -1894,10 +1900,14 @@ pub const Host = struct {
             const anim = try self.followAnimation(ys[i][0], ys[i][1], curve, span_s);
             defer release(anim);
             try check(slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y - 1)(vis, anim));
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, box, slot_dcomp_visual_add_visual)(box, vis, 1, null));
+            // In order, the incoming picture over the outgoing one. They sit
+            // a strip gap apart for the whole slide, so this never shows.
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, box, slot_dcomp_visual_add_visual)(box, vis, at_front, null));
         }
-        // Over everything the desk holds, the overlay included.
-        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, box, 1, null));
+        // Over everything the desk holds, the overlay included (T2834: this
+        // was `at_back`, which put the slide under the card shadows, the
+        // riding cards, the glow and the busy lights).
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, box, at_front, null));
         self.hero_slides +|= 1;
         try self.commit();
     }
@@ -1973,7 +1983,9 @@ pub const Host = struct {
         stage = "shadow-root";
         const root = try self.newVisual();
         errdefer release(root);
-        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, root, 1, null));
+        // Under every other layer of the desk: a shadow falls on the desk's
+        // own picture and never over a card, a glow or the overlay.
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, root, at_back, null));
         self.shadow_root = root;
         stage = "";
     }
@@ -2016,9 +2028,7 @@ pub const Host = struct {
             errdefer release(effect);
             try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, effect, slot_dcomp_effect_set_opacity_float)(effect, 0));
             try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_effect)(vis, effect));
-            // `insertAbove` TRUE with no reference is the bottom of the
-            // z-order, FALSE the top.
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, if (top) 0 else 1, null));
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, if (top) at_front else at_back, null));
             sv.* = .{ .visual = vis, .effect = effect, .desk_gen = self.desk_gen, .opacity = 0 };
         }
         if (sv.surface == null or w != sv.w or h != sv.h) {
@@ -2143,7 +2153,7 @@ pub const Host = struct {
         // card it stands for whichever pane was adopted last.
         if (self.face_root) |faces| {
             try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 0, faces));
-        } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 1, null));
+        } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, at_front, null)); // T2834: was `at_back`, under the panes before it
         stage = "";
         self.pane_adopts +|= 1;
         log.info("pane visual adopted into the window tree (adopts={d})", .{self.pane_adopts});
@@ -2402,7 +2412,9 @@ pub const Host = struct {
         const effect = e orelse return error.ComFailed;
         errdefer release(effect);
         try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_effect)(vis, effect));
-        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, faces, slot_dcomp_visual_add_visual)(faces, vis, 1, null));
+        // Under the faces made before it - the order this has always had.
+        // Whether two faces that overlap want the reverse is T3999's question.
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, faces, slot_dcomp_visual_add_visual)(faces, vis, at_back, null));
         fv.* = .{ .visual = vis, .effect = effect, .epoch = self.rebuilds };
         return vis;
     }
@@ -2426,14 +2438,15 @@ pub const Host = struct {
     }
 
     /// One of a declared face's pictures: made under `parent` above `below`
-    /// (null: as its first child) the first time, its surface remade for a
+    /// (null: at the back, under `parent`'s other children) the first time, its surface remade for a
     /// new size, and all of `pic` uploaded - a new surface's first draw must
     /// cover it whole, and a declare is once a glide, not once a frame.
     fn faceLayer(self: *Host, l: *FaceLayer, parent: Obj, below: ?Obj, pic: FacePic) Error!Obj {
         if (l.visual == null) {
             const v = try self.newVisual();
             errdefer release(v);
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, parent, slot_dcomp_visual_add_visual)(parent, v, 1, below));
+            // With a reference, TRUE is plainly "above it"; with none, the back.
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, parent, slot_dcomp_visual_add_visual)(parent, v, if (below == null) at_back else 1, below));
             l.visual = v;
         }
         const v = l.visual.?;
@@ -2566,7 +2579,7 @@ pub const Host = struct {
         // with no reference is the TOP of the z-order (TRUE is the bottom,
         // which hid a face under a live pane it was blended over - T2822;
         // a fold's or an opening card's pane is hidden, so nothing showed it).
-        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, faces, 0, null));
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, faces, at_front, null));
         self.face_root = faces;
         return faces;
     }

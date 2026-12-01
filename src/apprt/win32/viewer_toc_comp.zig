@@ -245,6 +245,8 @@ pub const Host = struct {
         try check(slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, self.card, slot_dcomp_visual_set_offset_x_anim)(self.card, anim));
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, self.card, slot_dcomp_visual_set_offset_y)(self.card, @floatFromInt(y)));
         if (!self.shown) {
+            // The root's only child, so which end (TRUE with no reference is
+            // the back) does not matter (T2834).
             try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, self.root, slot_dcomp_visual_add_visual)(self.root, self.card, 1, null));
             self.shown = true;
         }
