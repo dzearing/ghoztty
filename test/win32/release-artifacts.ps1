@@ -51,16 +51,20 @@ param(
 # worktree (lane B) would grade lane A's files. The guard refuses that before
 # the body reads anything, naming the -Repo to pass instead.
 . (Join-Path $PSScriptRoot 'lib\CheckoutGuard.ps1')
+# T1512: the shared scorer, so a run that unwinds neither prints a pass nor
+# stamps its three guards.
+. (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 
 $ErrorActionPreference = 'Continue'
 $script:failures = 0
+$script:passes = 0
 $script:skipped = 0
 
 function Assert($name, $cond) {
-    if ($cond) { "  PASS $name" } else { "  FAIL $name"; $script:failures++ }
+    if ($cond) { "  PASS $name"; $script:passes++ } else { "  FAIL $name"; $script:failures++ }
 }
 function AssertEq($name, $expected, $actual) {
-    if ($expected -eq $actual) { "  PASS $name" }
+    if ($expected -eq $actual) { "  PASS $name"; $script:passes++ }
     else { "  FAIL $name (expected '$expected', got '$actual')"; $script:failures++ }
 }
 function Skip($name, $why) {
@@ -1267,6 +1271,7 @@ if (-not $pyExe) {
 #       powershell -NoProfile -File scripts\guard-due.ps1 stamp-ci -Guard release-artifacts-packaging
 #     Before that, every packaging edit on this Docker-less box ended in
 #     `validate -NoGuardDue`, and a hatch pressed every time says nothing.
+Complete-TestBody  # T1512: the body ends here; the stamps below read it
 if ($script:failures -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $Repo 'scripts\guard-due.ps1') `
         update -Guard release-artifacts -Repo $Repo 2>&1 | ForEach-Object { "  $_" }
@@ -1291,7 +1296,4 @@ if ($script:failures -eq 0) {
 }
 
 ""
-if ($script:failures -eq 0) {
-    if ($script:skipped -gt 0) { "ALL PASS ($($script:skipped) skipped)" } else { "ALL PASS" }
-} else { "$($script:failures) FAILURE(S)" }
-exit ($script:failures -gt 0)
+Write-TestVerdict -Label 'RELEASE ARTIFACTS' -Pass $script:passes -Fail $script:failures -Skipped $script:skipped

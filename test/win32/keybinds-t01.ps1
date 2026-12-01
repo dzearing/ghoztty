@@ -425,5 +425,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl -and $script:pass -ge 20) {
 }
 
 Write-Host ''
-if ($script:fail -eq 0) { Write-Host "ALL PASS ($script:pass assertions)"; exit 0 }
-else { Write-Host "$script:fail FAILED / $script:pass passed" -ForegroundColor Red; exit 1 }
+Write-TestVerdict -Label 'KEYBINDS T01' -Pass $script:pass -Fail $script:fail

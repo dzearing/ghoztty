@@ -96,7 +96,10 @@ function Get-ScoreVerdictSites($Ast) {
     return @($Ast.FindAll({ param($n)
         ($n -is [System.Management.Automation.Language.StringConstantExpressionAst] -or
          $n -is [System.Management.Automation.Language.ExpandableStringExpressionAst]) -and
-        $n.Extent.Text -match 'ALL PASS' }, $true) |
+        # -cmatch: a verdict is upper-case. `-match` read ipc-floor-setup's
+        # `"C8 an ordinary quiet call passes ..."` ("c-ALL PASS-es") as its
+        # final verdict and reported a self-verdict that did not exist (T1512).
+        $n.Extent.Text -cmatch 'ALL PASS' }, $true) |
         Where-Object { -not (Test-ScoreComparisonOperand $_) })
 }
 
@@ -167,7 +170,11 @@ function Test-ScoreUsesSharedScorer($Ast) {
         $n -is [System.Management.Automation.Language.CommandAst] }, $true))
     foreach ($c in $calls) {
         $name = $c.GetCommandName()
-        if ($name -eq 'Write-TestVerdict' -or $name -eq 'Write-TestAssertedNothing') { return $true }
+        # Complete-TestTranscript (lib\Transcript.ps1) is the teed scripts'
+        # trailer and decides through the same Get-TestVerdictLine, unwind
+        # rule included (T1512).
+        if ($name -eq 'Write-TestVerdict' -or $name -eq 'Write-TestAssertedNothing' -or
+            $name -eq 'Complete-TestTranscript') { return $true }
     }
     return $false
 }
@@ -272,7 +279,10 @@ function Test-ScoreWritesGuardStamp([string[]]$Lines) {
 # The kinds that are the defect and must stay at zero. `uncounted-final`,
 # `self-verdict` and `unarmed-stamp` are reported and counted under a ratchet,
 # not enforced - see the header.
-function Get-AssertedNothingHardKinds { return @('zero-count', 'early-green', 'parse-error') }
+# T1512: `uncounted-final` reached zero and is hard now. `self-verdict` and
+# `unarmed-stamp` join it once translucent-window and background-blur (the two
+# @input-desktop-exception scripts, runnable only in D104's night window) convert.
+function Get-AssertedNothingHardKinds { return @('zero-count', 'early-green', 'parse-error', 'uncounted-final') }
 
 # Sweep the acceptance scripts. NOT recursive, for the reason VerdictExitAudit
 # is not: an acceptance script is a top-level file in `test\win32`, while `lib\`

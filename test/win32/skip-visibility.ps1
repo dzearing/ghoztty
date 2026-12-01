@@ -30,13 +30,15 @@ param([switch]$TeethCheck)
 
 $ErrorActionPreference = 'Continue'
 $script:failures = 0
+$script:passes = 0
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 function Assert($name, $cond) {
-    if ($cond) { "  PASS $name" } else { "  FAIL $name"; $script:failures++ }
+    if ($cond) { "  PASS $name"; $script:passes++ } else { "  FAIL $name"; $script:failures++ }
 }
 
 . (Join-Path $PSScriptRoot 'lib\SkipAudit.ps1')
+. (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 
 # The leading comma is load-bearing: a bare `return @(...)` UNROLLS, so a
 # one-finding result comes back as a scalar whose `.Count` is $null and every
@@ -320,5 +322,5 @@ Assert "C3 a clean run says nothing about skips" ($none -eq 'ALL PASS (3 asserti
 Assert "C4 two skips read back as two" ($two -eq 'ALL PASS (3 assertions, 2 SKIPPED)')
 
 ""
-if ($script:failures -eq 0) { "ALL PASS" } else { "$($script:failures) FAILURE(S)" }
-exit ([int]($script:failures -gt 0))
+Complete-TestBody  # T1512: the run reached the end of its body
+Write-TestVerdict -Label 'T217 ACCEPTANCE' -Pass $script:passes -Fail $script:failures

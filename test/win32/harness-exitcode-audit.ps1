@@ -23,6 +23,7 @@ param()
 
 $ErrorActionPreference = 'Continue'
 $script:failures = 0
+$script:passes = 0
 $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 # isolation: none - a static audit over script TEXT; nothing here launches
@@ -30,10 +31,11 @@ $Repo = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 # (T680 meta-check reads this marker).
 
 function Assert($name, $cond) {
-    if ($cond) { "  PASS $name" } else { "  FAIL $name"; $script:failures++ }
+    if ($cond) { "  PASS $name"; $script:passes++ } else { "  FAIL $name"; $script:failures++ }
 }
 
 . (Join-Path $PSScriptRoot 'lib\ExitCodeAudit.ps1')
+. (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 
 # Count findings for an inline fixture. The leading comma is load-bearing: a
 # bare `return @(...)` UNROLLS, so a one-finding result comes back as a scalar
@@ -286,5 +288,5 @@ Assert "C1 a cached handle reads the real exit code every time ($cachedOk/$round
 "  NOTE PowerShell $($PSVersionTable.PSVersion)"
 
 ""
-if ($script:failures -eq 0) { "ALL PASS" } else { "$($script:failures) FAILURE(S)" }
-exit ($script:failures -gt 0)
+Complete-TestBody  # T1512: the run reached the end of its body
+Write-TestVerdict -Label 'HARNESS EXITCODE AUDIT' -Pass $script:passes -Fail $script:failures

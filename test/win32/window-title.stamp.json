@@ -1,18 +1,18 @@
 {
     "guard":  "window-title",
     "script":  "test/win32/window-title.ps1",
-    "generated":  "2026-11-22T08:06:29-08:00",
-    "commit":  "da76287a2",
+    "generated":  "2026-11-30T23:18:10-08:00",
+    "commit":  "e226857121",
     "uncommitted":  [
-
+                        "test/win32/window-title.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/held_title.zig":  "4f983eaa6c37d9e93eb33e6e9cfb15ea837b41e7d719a9ba300ff235a1ab7f5c",
                   "src/apprt/win32/RenameDialog.zig":  "b35f3a9aa5d0f37015c997aa10a494b31cc4aa4c6e5fe956e0cd54f0bc7735dc",
                   "src/apprt/win32/window_title_owner.zig":  "fd9297b8fd558f51ec51cbcc65bd764197cd78c03fc5476540026ead6d8a63f7",
-                  "test/win32/window-title.ps1":  "e648149d63cc562e8047298986f4e9008d2db024db71fb5139d79ed505890b32"
+                  "test/win32/window-title.ps1":  "04acd1673ae8c82384fd45b27b72ccf3d082d56f6859dd2810fdf6a9cbc02547"
               },
     "code":  {
-                 "test/win32/window-title.ps1":  "code1:2abb2d1b6c301a292409d9c0d9e7615969d03c9a2ab9deb357af52c526c641cb"
+                 "test/win32/window-title.ps1":  "code1:57b68033e48c3fb3c5d84957140c79499b320e66127a8f2ff5c30a8ea42a1241"
              }
 }

@@ -254,6 +254,27 @@ $commentOnlyArm = @(
 Assert 'B13 a commented mention of the scorer does not count as armed' (
     (Get-Kinds $commentOnlyArm) -contains 'unarmed-stamp')
 
+# T1512: a verdict is upper-case. ipc-floor-setup's assertion NAME
+# "...quiet call passes..." holds "all pass" and was read as its final verdict.
+$lowerCase = @(
+    '. (Join-Path $PSScriptRoot "lib\TestScore.ps1")'
+    'Assert "C8 an ordinary quiet call passes with no note" ($true)'
+    'Complete-TestBody'
+    'Write-TestVerdict -Pass $script:pass -Fail $script:fail'
+)
+AssertEq 'B14 an assertion name containing "all pass" is not a verdict' 0 @(
+    Get-AssertedNothingFindings -Path 'fixture.ps1' -Text $lowerCase).Count
+
+# T1512: the teed scripts' trailer is the shared scorer too.
+$transcriptScored = @(
+    '. (Join-Path $PSScriptRoot "lib\TestScore.ps1")'
+    'if ($x) { Write-Host "ALL PASS ($script:passes) earlier, from a fixture" }'
+    'Complete-TestBody'
+    'exit (Complete-TestTranscript -Name x -Path $t -Pass $script:passes -Fail $script:failures).Code'
+)
+Assert 'B15 Complete-TestTranscript counts as the shared scorer' (
+    @(Get-Kinds $transcriptScored | Where-Object { $_ -eq 'self-verdict' }).Count -eq 0)
+
 # ===========================================================================
 Write-Host ''
 Write-Host '== C: the sweep over the acceptance suite'
@@ -302,7 +323,10 @@ Write-Host "  ($($uncountedFinal.Count) script(s) still print an UNCOUNTED final
 # down past where T962 left it rather than up to where the drift landed.
 # 2026-11-19 (T1511, batches 11-16): 28 -> 25, the measured count once the
 # post-October drift was converted.
-$ceiling = 25
+# 2026-11-30 (T1512): 25 -> 0. The ceiling had sat 21 above the measured 4;
+# three conversions, release-artifacts and the analyzer fix below took it to
+# zero, and `uncounted-final` is a HARD kind now (C1 refuses one outright).
+$ceiling = 0
 Assert "C3 the uncounted-final count did not grow past $ceiling" ($uncountedFinal.Count -le $ceiling)
 
 # T1510's ratchets, same contract as C3 and for a sharper reason: until a
@@ -386,8 +410,18 @@ Assert "C3 the uncounted-final count did not grow past $ceiling" ($uncountedFina
 # run their foreground-leak checks after the top-level try. The three left wait
 # on something the loop may not do: release-artifacts needs Docker (wixl), and
 # translucent-window and background-blur are @input-desktop-exception scripts.
-$selfCeiling  = 8
-$stampCeiling = 3
+# 2026-11-30 (T1512): C4 8 -> 3. skip-visibility, harness-exitcode-audit,
+# keybinds-t01 and window-title moved onto the shared scorer, each run green on
+# the box. ipc-floor-setup was never a self-verdict: the analyzer matched
+# "ALL PASS" case-insensitively and read "C8 an ordinary quiet c-ALL PASS-es" as
+# its verdict, and it did not count Complete-TestTranscript (lib\Transcript.ps1,
+# the same Get-TestVerdictLine underneath) as the shared scorer. Both fixed. The
+# three left are the three C5 names, for the same three reasons. Then
+# release-artifacts converted too (it runs Docker-less, section B skipping as
+# designed; 143 assertions, green, re-stamped): C4 3 -> 2 and C5 3 -> 2, leaving
+# translucent-window and background-blur for D104's night window.
+$selfCeiling  = 2
+$stampCeiling = 2
 
 $ratchetSweep = @($sweep)
 if ($TeethCheck) {

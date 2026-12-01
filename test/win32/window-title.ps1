@@ -345,5 +345,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl -and $script:pass -ge 20) {
 }
 
 Write-Host ''
-if ($script:fail -eq 0) { Write-Host "ALL PASS ($script:pass)"; exit 0 }
-else { Write-Host "$script:fail FAILURE(S) ($script:pass passed)"; exit 1 }
+Write-TestVerdict -Label 'WINDOW TITLE' -Pass $script:pass -Fail $script:fail
