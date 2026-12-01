@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-30T18:07:15-08:00",
-    "commit":  "61c4e135dc",
+    "generated":  "2026-11-30T19:36:24-08:00",
+    "commit":  "50d4a95ece",
     "uncommitted":  [
-                        "test/win32/acceptance-parallel.ps1"
+                        "test/win32/comp-chrome.ps1",
+                        "test/win32/drag-perf.ps1",
+                        "test/win32/pane-stack-strip.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -121,7 +123,7 @@
                   "test/win32/command-registry.ps1":  "f4cb7125410302bde2dcfeb1f14cbb662e3a5772d67686f8c0d9e33b0ce12278",
                   "test/win32/command-resolve-audit.ps1":  "01120dbe18e6961dbb2a463fdbba0632e52388a374252a20b266a88be81e5125",
                   "test/win32/comp-box-state.ps1":  "f007f61ca91b34758b85ba37fe02d3f1bbf4fc596362f0783a400cb3991a43b6",
-                  "test/win32/comp-chrome.ps1":  "75117f049bdc11d916ee293ee264107fe014f01b03856f6003cc0e4b554d13af",
+                  "test/win32/comp-chrome.ps1":  "2f9a38e528c7c265ebe52105c18b03a53aba9aca7b5875139dabe49ec6402805",
                   "test/win32/comp-present.ps1":  "7453bba0d5c6b6827c733fe62137e74d38a1a089af80ad63e6fa7186b5555383",
                   "test/win32/config-errors.ps1":  "860862e952e796a57031a7ee8ef2836d37fd6d52dcc963bffbffa16142536bb3",
                   "test/win32/confirm-dialogs.ps1":  "418be175865abaad2bacd882d7507f158d95ed2fba11689563ea3e5c53290950",
@@ -157,7 +159,7 @@
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
                   "test/win32/drag-glide.ps1":  "e594ae772ef184ef469e9c5c1a4da54c7bc00cd39576d43de2868ae1e05c69ed",
-                  "test/win32/drag-perf.ps1":  "8c95fa4b67f03198083ada7fa8ee598daf107e067e4a0f96203dc1d06ea45d4e",
+                  "test/win32/drag-perf.ps1":  "508546f19461777b2d03f48dd973f2da76e2bde565253d327405c8fef516cb6d",
                   "test/win32/drag-stall.ps1":  "a32b387480c6e23faf4c0bf793b565a585bd9f88d8ef11bcaae90f85009f836d",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
                   "test/win32/edge-drag-rate.ps1":  "7b39f70520b26a3f0b447bfe969486286d53536d7d664db9ad9605ff4c30e5f7",
@@ -454,7 +456,7 @@
                   "test/win32/pane-stack-focus.ps1":  "186fe0cb2691714d5b2d23ec1ef558249464e24e6109a3ce54964892b7bcfa6b",
                   "test/win32/pane-stack-grid.ps1":  "dfcd236f29b165da5e00b13e3eedbbbf466c2d647f4e258f3cf35d108d7d2cdb",
                   "test/win32/pane-stack-slide.ps1":  "66301ec5e15c5858966d5fb8b9f9bf3eeaf6fadbd2d64b56345ab0f934332680",
-                  "test/win32/pane-stack-strip.ps1":  "6a89de3f8d53fa881bc53901d5776224a145a896807bedef1223ff64423904c0",
+                  "test/win32/pane-stack-strip.ps1":  "799902d795fe829cb126489ca8ef429d30f877bf297d3a7c0292214a5b1c099c",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
                   "test/win32/pane-stack-unfold.ps1":  "527b7fa6941bce96cbc3f6b6aa3ad910f3266b83a3fcdb70d37d31aa855ff9ac",

@@ -1386,7 +1386,8 @@ ghost: bool = false,
 /// picture, so the composition path is filmed this way instead.
 ghost_opaque: bool = false,
 
-/// The chrome's composition host (T2508, `GHOZTTY_COMP_CHROME=1`): a
+/// The chrome's composition host (T2508; on by default since T3954,
+/// `GHOZTTY_COMP_CHROME=0` opts out): a
 /// DirectComposition target under the panes with a Direct2D context, which
 /// carries the desk (T2509), the caption band above it (T2543) and what the
 /// painters over the desk drew (T2544). Null when the knob is off or the
@@ -9977,7 +9978,7 @@ fn vacatedBoxOwedOff() bool {
 /// in the visual tree, committed, so the band paint after it repeats it.
 ///
 /// The same holds with a redirection surface while the desk is a visual
-/// (T2843, `GHOZTTY_COMP_CHROME=1`): the desk target is topmost=FALSE, so the
+/// (T2843, the chrome host): the desk target is topmost=FALSE, so the
 /// desk visual lies over every GDI pixel of the desk, and the vacated paint
 /// already composed, uploaded and committed the desk, its bands, headers and
 /// strips. The band paint after it re-uploaded the column the moved panes

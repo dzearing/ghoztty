@@ -1,8 +1,8 @@
 {
     "guard":  "stash-restore",
     "script":  "test/win32/stash-restore.ps1",
-    "generated":  "2026-11-30T15:59:20-08:00",
-    "commit":  "743cc7a5d6",
+    "generated":  "2026-11-30T18:55:08-08:00",
+    "commit":  "50d4a95ece",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/App.zig":  "cb4b544d5d88e8f4117a3639f7854eb950e74a9133d6c7166579729bebdfc27e",
                   "src/apprt/win32/pane_stash.zig":  "9630f313b9811db3497998a01772b4dce32497326ba99fdef7a2c883f48530cb",
                   "src/apprt/win32/session_layout.zig":  "d679844c7039cbdb10e7772229aac91e0db1dcce40ca13fe056b52ce06fedf97",
-                  "src/apprt/win32/Window.zig":  "8fb219e5f62c81d00ff488c23252dbbc5d950795b7eec37ca4fcf5ebdc476ae3",
+                  "src/apprt/win32/Window.zig":  "3501d8eacda855d3c653378676c6ee9b3643f5689f06791746db6f90ecc3560d",
                   "test/win32/stash-restore.ps1":  "872e2e0c8b6b8ce06145cc783a37ddffc32b24e7e2bfb5cb9a624f037a2f6809"
               },
     "code":  {

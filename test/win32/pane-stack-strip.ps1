@@ -390,6 +390,15 @@ $savedLocalAppData = $env:LOCALAPPDATA
 $savedAgentBin = $env:GHOSTTY_LOCAL_AGENT_BIN
 $savedPipe = $env:GHOZTTY_PIPE_SUFFIX
 $env:GHOZTTY_PIPE_SUFFIX = "-stackstrip$PID"
+# T3954: the composition chrome host is the default now, and with it the strip
+# is drawn into the desk VISUAL. This harness reads the strip with the
+# synchronous capture (Get-Shot -Sync, a forced WM_PAINT into a memory DC),
+# which sees the window's GDI surface and never that visual: D1, D2 and D7
+# read the plain background and D3 then clicks the wrong card. So it pins the
+# GDI chrome, which paints the same strip with the same code; the composition
+# desk's strip is T3981's to cover.
+$savedCompChrome = $env:GHOZTTY_COMP_CHROME
+$env:GHOZTTY_COMP_CHROME = '0'
 
 Stop-RepoInstances
 New-Item -ItemType Directory -Force $root | Out-Null
@@ -927,6 +936,8 @@ try {
     if ($null -ne $savedAgentBin) { $env:GHOSTTY_LOCAL_AGENT_BIN = $savedAgentBin }
     else { Remove-Item env:GHOSTTY_LOCAL_AGENT_BIN -ErrorAction SilentlyContinue }
     $env:GHOZTTY_PIPE_SUFFIX = $savedPipe
+    if ($null -ne $savedCompChrome) { $env:GHOZTTY_COMP_CHROME = $savedCompChrome }
+    else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
     if ($script:fail -eq 0) { Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue }
     else { Say "artifacts preserved at $root" }
 }

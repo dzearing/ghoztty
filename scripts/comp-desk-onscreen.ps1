@@ -247,7 +247,7 @@ try {
         $env:GHOZTTY_COMP_CHROME_HOLD_HOVER = '1'
         Remove-Item env:GHOZTTY_COMP_CHROME, env:GHOZTTY_COMP_CHROME_TEST_FILL, env:GHOZTTY_COMP_CHROME_CAPTION_FREEZE -ErrorAction SilentlyContinue
         $translucent = $arm.StartsWith('t')
-        if ($arm -ne 'gdi' -and $arm -ne 'tgdi') { $env:GHOZTTY_COMP_CHROME = '1' }
+        if ($arm -ne 'gdi' -and $arm -ne 'tgdi') { $env:GHOZTTY_COMP_CHROME = '1' } else { $env:GHOZTTY_COMP_CHROME = '0' }  # T3954: off is the explicit opt-out now
         if ($arm -eq 'fill' -or $arm -eq 'tfill') { $env:GHOZTTY_COMP_CHROME_TEST_FILL = '1' }
         if ($arm -eq 'freeze') { $env:GHOZTTY_COMP_CHROME_CAPTION_FREEZE = '1' }
         $err = Join-Path $dir 'stderr.txt'

@@ -152,7 +152,7 @@ try {
         $env:GHOZTTY_DEBUG_GHOST = 'bottom'
         $env:GHOZTTY_TEST_NO_OCCLUSION = '1'
         if ($arm -eq 'fill') { $env:GHOZTTY_COMP_CHROME = '1'; $env:GHOZTTY_COMP_CHROME_TEST_FILL = '1' }
-        else { Remove-Item env:GHOZTTY_COMP_CHROME, env:GHOZTTY_COMP_CHROME_TEST_FILL -ErrorAction SilentlyContinue }
+        else { $env:GHOZTTY_COMP_CHROME = '0'; Remove-Item env:GHOZTTY_COMP_CHROME_TEST_FILL -ErrorAction SilentlyContinue }  # T3954: off is the explicit opt-out now
         $err = Join-Path $dir 'stderr.txt'
         $app = Start-OnTestDesktop -Exe $Exe -Arguments @(
             '--config-default-files=false', '--session-persistence=false',

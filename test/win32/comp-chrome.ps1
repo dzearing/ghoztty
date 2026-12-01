@@ -21,7 +21,9 @@
 #   C. The Direct2D context can draw into what the compositor shows: the debug
 #      test fill (GHOZTTY_COMP_CHROME_TEST_FILL=1) is drawn through it into a
 #      composition surface and attached without error.
-#   D. Negative control: knob off, nothing is created and nothing is logged.
+#   D. Negative control: knob off (GHOZTTY_COMP_CHROME=0, the opt-out since
+#      T3954), nothing is created and nothing is logged.
+#   I. (T3954) The default: no knob at all, every window builds its host.
 #   E. No redirection surface (T2548): with GHOZTTY_COMP_NOREDIR=1 beside the
 #      chrome and present knobs, every window is created WITHOUT one
 #      (WS_EX_NOREDIRECTIONBITMAP on the top-level), puts the backstop up, and
@@ -78,6 +80,9 @@ function Set-Knobs($on, $loss, $fill, $present, $noredir) {
     # The composition present is the default since T2514: an arm that does
     # not ask for it gets the explicit opt-out, as it had before the flip.
     if (-not $present) { $present = '0' }
+    # The chrome host is the default since T3954: an arm that does not ask
+    # for it gets the explicit opt-out; 'unset' leaves the knob out entirely.
+    if ($on -eq 'unset') { $on = $null } elseif (-not $on) { $on = '0' }
     $vals = @{ GHOZTTY_COMP_CHROME = $on; GHOZTTY_COMP_CHROME_FORCE_LOSS = $loss; GHOZTTY_COMP_CHROME_TEST_FILL = $fill
         GHOZTTY_COMP_PRESENT = $present; GHOZTTY_COMP_NOREDIR = $noredir }
     foreach ($k in $knobs) {
@@ -300,6 +305,17 @@ try {
     Start-Sleep -Milliseconds 1500
     Assert "D1 no chrome host line at all, even with both seams set" ((Count-Log $d.Err $anyHost) -eq 0)
     Assert "D2 the pane draws" (Test-DrawsText $d.Target)
+
+    # ========================================================================
+    "== I: the default (T3954) - no knob at all, every window builds its host"
+    # ========================================================================
+    Set-Knobs 'unset' $null $null
+    Assert "I0 the knob is really unset for this arm" ($null -eq $env:GHOZTTY_COMP_CHROME)
+    $i0 = Start-Arm 'i'
+    Assert "I1 the arm's windows came up" ($i0.Top -ne [IntPtr]::Zero -and $null -ne $i0.Win)
+    Assert "I2 both windows logged the host ready with no knob set ($(Count-Log $i0.Err $readyLine))" `
+        (Wait-Count $i0.Err $readyLine 2 15000)
+    Assert "I3 the pane draws" (Test-DrawsText $i0.Target)
 
     # ========================================================================
     "== E: no redirection surface - the window is the visual tree, and works"

@@ -193,7 +193,7 @@ try {
         $env:GHOZTTY_DEBUG_GHOST = 'bottom'
         $env:GHOZTTY_TEST_NO_OCCLUSION = '1'
         Remove-Item env:GHOZTTY_COMP_CHROME, env:GHOZTTY_COMP_CHROME_TEST_FILL, env:GHOZTTY_COMP_CHROME_OVERLAY_FREEZE -ErrorAction SilentlyContinue
-        if ($arm -ne 'gdi') { $env:GHOZTTY_COMP_CHROME = '1' }
+        if ($arm -ne 'gdi') { $env:GHOZTTY_COMP_CHROME = '1' } else { $env:GHOZTTY_COMP_CHROME = '0' }  # T3954: off is the explicit opt-out now
         if ($arm -eq 'fill') { $env:GHOZTTY_COMP_CHROME_TEST_FILL = '1' }
         if ($arm -eq 'freeze') { $env:GHOZTTY_COMP_CHROME_OVERLAY_FREEZE = '1' }
         $err = Join-Path $dir 'stderr.txt'

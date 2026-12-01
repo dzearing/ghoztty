@@ -23,8 +23,8 @@
 //! explicitly from the thread that owns it, and the shape of the chrome's
 //! later painters (paint, upload, commit) wants exactly that.
 //!
-//! Opt-in while it is proven (`GHOZTTY_COMP_CHROME=1`, read per window). Any
-//! failure leaves the window on its GDI chrome, which is the same picture,
+//! On by default since T3954 (`GHOZTTY_COMP_CHROME=0` opts out, read per
+//! window); it was opt-in while it was proven under T2360. Any failure leaves the window on its GDI chrome, which is the same picture,
 //! and says which step failed in the log. Device loss (a driver reset, a GPU
 //! removed, a remote-session switch) is noticed on the next paint and the
 //! whole chain is rebuilt from scratch.
@@ -79,6 +79,32 @@ pub fn knobOn(value: ?[]const u8) bool {
         std.ascii.eqlIgnoreCase(v, "on");
 }
 
+/// Whether the knob's value turns the host OFF. "0"/"false"/"off".
+pub fn knobOff(value: ?[]const u8) bool {
+    const v = std.mem.trim(u8, value orelse return false, " \t\r\n");
+    return std.mem.eql(u8, v, "0") or
+        std.ascii.eqlIgnoreCase(v, "false") or
+        std.ascii.eqlIgnoreCase(v, "off");
+}
+
+/// What a window gets with no knob set (T3954): the chrome host is the
+/// default and the knob is an opt-out (`GHOZTTY_COMP_CHROME=0`), the same
+/// shape T2514 gave `GHOZTTY_COMP_PRESENT`. It was held at false while the
+/// opt-in path's regressions were open (T2843, T2954, T3309). A machine that
+/// cannot build the host logs which step failed and keeps its GDI chrome.
+pub const default_on = true;
+
+/// An explicit off wins, an explicit on wins, anything else is the default.
+pub fn wantedWith(value: ?[]const u8, default: bool) bool {
+    if (knobOff(value)) return false;
+    if (knobOn(value)) return true;
+    return default;
+}
+
+pub fn wanted(value: ?[]const u8) bool {
+    return wantedWith(value, default_on);
+}
+
 fn envOn(comptime name: []const u8) bool {
     const raw = std.process.getEnvVarOwned(std.heap.page_allocator, name) catch return false;
     defer std.heap.page_allocator.free(raw);
@@ -87,7 +113,9 @@ fn envOn(comptime name: []const u8) bool {
 
 pub fn enabled() bool {
     if (comptime builtin.os.tag != .windows) return false;
-    return envOn(env_knob);
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, env_knob) catch return wanted(null);
+    defer std.heap.page_allocator.free(raw);
+    return wanted(raw);
 }
 
 /// The knob that creates the window WITHOUT a redirection surface (T2548,
@@ -2676,6 +2704,32 @@ test "knobOn accepts 1/true/on and nothing else" {
     try std.testing.expect(!knobOn(""));
     try std.testing.expect(!knobOn("0"));
     try std.testing.expect(!knobOn("off"));
+}
+
+test "knobOff accepts 0/false/off and nothing else" {
+    try std.testing.expect(knobOff("0"));
+    try std.testing.expect(knobOff(" Off\r\n"));
+    try std.testing.expect(knobOff("FALSE"));
+    try std.testing.expect(!knobOff(null));
+    try std.testing.expect(!knobOff(""));
+    try std.testing.expect(!knobOff("1"));
+    try std.testing.expect(!knobOff("no"));
+}
+
+test "the chrome host is on by default and the knob opts out (T3954)" {
+    try std.testing.expect(default_on);
+    // Unset, empty and unrecognised all take the default.
+    try std.testing.expect(wanted(null));
+    try std.testing.expect(wanted(""));
+    try std.testing.expect(wanted("maybe"));
+    // An explicit off is the GDI chrome control.
+    try std.testing.expect(!wanted("0"));
+    try std.testing.expect(!wanted("off"));
+    try std.testing.expect(wanted("1"));
+    // The default itself is what decides when the knob says nothing.
+    try std.testing.expect(!wantedWith(null, false));
+    try std.testing.expect(wantedWith("1", false));
+    try std.testing.expect(!wantedWith("0", true));
 }
 
 test "D2D structs match the SDK layout" {

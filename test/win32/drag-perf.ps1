@@ -328,7 +328,8 @@ function Measure-DragShape([string]$mode, [int[]]$counts, [int]$moves) {
         $env:GHOZTTY_COMP_CHROME = '1'
     } else {
         Remove-Item env:GHOZTTY_COMP_PANE_TREE -ErrorAction SilentlyContinue
-        Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue
+        # T3954: the chrome host is on by default; these modes measure the GDI chrome.
+        $env:GHOZTTY_COMP_CHROME = '0'
     }
     if ($mode -eq 'treeserial') { $env:GHOZTTY_COMP_DRAG_SERIAL = '1' }
     else { Remove-Item env:GHOZTTY_COMP_DRAG_SERIAL -ErrorAction SilentlyContinue }
