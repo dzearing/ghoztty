@@ -248,11 +248,74 @@ function Wait-CardState([string]$Id, [string[]]$States, [int]$TimeoutMs = 20000)
 # How many ESTABLISHED sockets this app holds to the agent's port. The external
 # oracle for "a probe dialed its OWN connection" and for "closing the panel gave
 # it back" - counted from outside the app, not from its own log.
+#
+# Read from the kernel's TCP table (iphlpapi GetExtendedTcpTable), NOT from
+# Get-NetTCPConnection (T2819). That cmdlet is a CIM/WMI query, and under
+# `-ErrorAction SilentlyContinue` a provider that errors or times out under box
+# load returns NOTHING - which this function used to count as zero sockets.
+# That is the flake H1b and H6 went red with, together and only in a loaded due
+# sweep (sockets=0 while H7 then proved the window's link alive): a window that
+# had really lost its connection would have read 1 at H6 (the probe's), not 0.
+# The CIM count is still taken as a cross-check and any disagreement is printed,
+# so a future red says which oracle moved.
+if (-not ('AmrTcpTable' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class AmrTcpTable {
+    [DllImport("iphlpapi.dll")]
+    static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order, int af, int tableClass, uint reserved);
+    const int TCP_TABLE_OWNER_PID_ALL = 5;
+    const int MIB_TCP_STATE_ESTAB = 5;
+    static int Port(int raw) { return ((raw & 0xFF) << 8) | ((raw >> 8) & 0xFF); }
+    // ESTABLISHED IPv4 + IPv6 connections owned by `pid` whose remote port is `remotePort`.
+    public static int CountEstablished(int pid, int remotePort) {
+        return Count(2, pid, remotePort) + Count(23, pid, remotePort);
+    }
+    static int Count(int af, int pid, int remotePort) {
+        // MIB_TCPROW_OWNER_PID is 6 DWORDs; MIB_TCP6ROW_OWNER_PID is 56 bytes.
+        int rowSize = af == 2 ? 24 : 56;
+        int offRemotePort = af == 2 ? 16 : 44;
+        int offState = af == 2 ? 0 : 48;
+        int offPid = af == 2 ? 20 : 52;
+        int size = 0;
+        GetExtendedTcpTable(IntPtr.Zero, ref size, false, af, TCP_TABLE_OWNER_PID_ALL, 0);
+        for (int attempt = 0; attempt < 8; attempt++) {
+            size += 4096;
+            IntPtr buf = Marshal.AllocHGlobal(size);
+            try {
+                uint rc = GetExtendedTcpTable(buf, ref size, false, af, TCP_TABLE_OWNER_PID_ALL, 0);
+                if (rc == 122) continue; // ERROR_INSUFFICIENT_BUFFER: the table grew between calls
+                if (rc != 0) throw new System.ComponentModel.Win32Exception((int)rc);
+                int n = Marshal.ReadInt32(buf);
+                int hits = 0;
+                for (int i = 0; i < n; i++) {
+                    long row = buf.ToInt64() + 4 + (long)i * rowSize;
+                    if (Marshal.ReadInt32(new IntPtr(row + offState)) != MIB_TCP_STATE_ESTAB) continue;
+                    if (Marshal.ReadInt32(new IntPtr(row + offPid)) != pid) continue;
+                    if (Port(Marshal.ReadInt32(new IntPtr(row + offRemotePort))) != remotePort) continue;
+                    hits++;
+                }
+                return hits;
+            } finally { Marshal.FreeHGlobal(buf); }
+        }
+        throw new InvalidOperationException("GetExtendedTcpTable kept growing past the buffer");
+    }
+}
+'@
+}
 function Get-AgentConnCount([int]$ToPort) {
-    try {
-        return @(Get-NetTCPConnection -State Established -RemotePort $ToPort `
-                -OwningProcess $script:app.Pid -ErrorAction SilentlyContinue).Count
-    } catch { return -1 }
+    $n = -1
+    try { $n = [AmrTcpTable]::CountEstablished([int]$script:app.Pid, $ToPort) } catch {
+        Write-Host "      TCP TABLE READ FAILED: $($_.Exception.Message)"
+        return -1
+    }
+    $cim = @(Get-NetTCPConnection -State Established -RemotePort $ToPort `
+            -OwningProcess $script:app.Pid -ErrorAction SilentlyContinue).Count
+    if ($cim -ne $n) {
+        Write-Host "      TCP ORACLE DISAGREE port=${ToPort}: kernel table=$n Get-NetTCPConnection=$cim (the kernel table is the one asserted)"
+    }
+    return $n
 }
 
 # Open the palette on $pane, type $filter, press Enter.
@@ -622,9 +685,34 @@ try {
     # machine you are looking at. One socket to the agent - the window's - is
     # the whole claim, and it is the assertion that fails if the probe set ever
     # stops excluding the active source.
+    #
+    # Below one is re-read for a few seconds (T2819): the window's own link is
+    # always there (H7 drives it afterwards), so a zero is a misread or a
+    # reconnect in flight, never the extra probe this row exists to catch. Two
+    # or more is asserted on the first read, unchanged.
     $connsActive = Get-AgentConnCount $Port
+    $rereads = 0
+    while ($connsActive -lt 1 -and $rereads -lt 10) {
+        Start-Sleep -Milliseconds 500
+        $rereads++
+        $connsActive = Get-AgentConnCount $Port
+    }
+    if ($rereads -gt 0 -or $connsActive -ne 1) {
+        Write-Host "      H1b socket count read $rereads extra time(s) before it reached $connsActive"
+        # Which one was it: the window's link really dropped (the app logs every
+        # drop as `remote reconnect: ... dropped`), or the count misread?
+        $drops = @(Select-String -Path $errlog -Pattern "remote reconnect: 'remact'")
+        if ($drops.Count -gt 0) { $drops | ForEach-Object { Write-Host "      app log: $($_.Line)" } }
+        else { Write-Host '      app log: no remote reconnect so far - the window''s link never dropped' }
+    }
     Assert ($connsActive -eq 1) `
         "H1b the machine the panel IS showing gets no probe of its own (sockets=$connsActive, want 1)"
+    # The re-read above must not paper over a REAL drop: nothing before J kills
+    # the agent, so the window's link going down here is its own defect, and it
+    # gets its own name instead of hiding inside H1b's socket count (T2819).
+    $dropsBeforeJ = @(Select-String -Path $errlog -Pattern "remote reconnect: 'remact' dropped").Count
+    Assert ($dropsBeforeJ -eq 0) `
+        "H1c the window's own link never dropped before J kills the agent (drops=$dropsBeforeJ)"
 
     # H2. Switch to Local so the MACHINE card becomes inactive - which is what
     # gives it a probe. (Clicking, exactly as E2 does; the keyboard route is F's

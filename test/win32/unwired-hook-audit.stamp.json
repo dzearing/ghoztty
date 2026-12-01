@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-01T03:14:40-08:00",
-    "commit":  "e350db73eb",
+    "generated":  "2026-12-01T03:56:09-08:00",
+    "commit":  "dd51b09bc4",
     "uncommitted":  [
 
                     ],
@@ -1280,7 +1280,7 @@
                   "test/win32/activity-monitor.ps1":  "af2f81e39cbce6a5978e0e5550c5599198982097ee743c1c9c7ebcd0c1f951ab",
                   "test/win32/activity-monitor-dialed.ps1":  "e8d248a8d5507c68b3a67fd0f15692a98868d2542cbc6f0cdb714c9ee98ade99",
                   "test/win32/activity-monitor-probe-fail.ps1":  "9f7eb6448779410b4d596c3dbdd62c94c9e8255dd922ae5fb97b2d5a51541296",
-                  "test/win32/activity-monitor-remote.ps1":  "182675bffaf0edcfe4e00ba788a513b7352e50ddce96156481c1f4660c3b9085",
+                  "test/win32/activity-monitor-remote.ps1":  "dbb76ebcc91e1863a2de3afa1044ebd9f27443838757238a366630e2ae731249",
                   "test/win32/activity-pane-column.ps1":  "0048768f928d269a2141a5206ad3b7c63771478f7aa46de7d4f424e64b8be4ea",
                   "test/win32/activity-selection.ps1":  "e0c5d55004341d52b8efd94a65d743286bc233f7cc5e67e5b84ab6ccdece09d2",
                   "test/win32/activity-show-all-disabled.ps1":  "358b03418a949cddb116a5af988f1d5461497a536f5e64d7ce85dd985c99432e",
