@@ -1,14 +1,19 @@
 {
     "guard":  "relay-signin-live",
     "script":  "test/win32/relay-signin-live.ps1",
-    "generated":  "2026-09-20T09:18:06-07:00",
-    "commit":  "0d5bcceb5",
+    "generated":  "2026-11-30T23:59:34-08:00",
+    "commit":  "446a969529",
     "uncommitted":  [
                         "test/win32/relay-signin-live.ps1"
                     ],
     "files":  {
+                  ".github/workflows/release-windows.yml":  "f91ddd7f307d1ca5e5e2526e289e4c880f201852c5bea0bcc0e84b30faa27226",
+                  "dist/windows-installer/build-release-artifacts.sh":  "08ff3eb917384baadac17bae6b91a99d0e76a49c2c9b6c102ef9250df86068db",
                   "src/remote/google_oauth.zig":  "40138a3e0293322de8ee722b7aa0e5688eb4ac68332971c5d624f1d8471c5510",
                   "src/remote/relay_directory.zig":  "69b406e2f41856cf317780028cca84c214d7e8a8a30193f45de94e35c8c514a0",
-                  "test/win32/relay-signin-live.ps1":  "f35a640bd8f1bd3dfb8eec671e051d3c5d061026fd7609c62326d3cff96a02fe"
-              }
+                  "test/win32/relay-signin-live.ps1":  "94bad10f442e2ce59e55993c5b9b0691bdeb86f58f41dccb4b1b62f3fe4c6d61"
+              },
+    "code":  {
+                 "test/win32/relay-signin-live.ps1":  "code1:b0c438e0510389f25a7d27fb261416618e140796c280cbbfcbecef3e54d7a914"
+             }
 }

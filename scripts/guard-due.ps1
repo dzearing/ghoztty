@@ -7630,6 +7630,10 @@ $GuardTable = @(
         Covers   = @(
             'src\remote\google_oauth.zig',
             'src\remote\relay_directory.zig',
+            # Section F (T1683) reads back what CI bakes from the secret
+            # these two pass along.
+            '.github\workflows\release-windows.yml',
+            'dist\windows-installer\build-release-artifacts.sh',
             'test\win32\relay-signin-live.ps1'
         )
     },

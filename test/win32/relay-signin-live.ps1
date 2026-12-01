@@ -34,6 +34,14 @@
     D. the baked relay is a live BROKER - the brokered endpoints answer with
        the codes only a configured broker returns, and a nonsense path still
        404s, so C's codes are the endpoints answering rather than a catch-all
+    F. what a user DOWNLOADS (T1683) - A-C measure builds made on THIS box,
+       which bake from its own google-client-id.txt. The published releases
+       are built in CI from the GOOGLE_CLIENT_ID repository secret, so F
+       downloads the newest win-v* portable zip (-PublishedTag to pick one),
+       reads its `relay sign-in :` line and puts that id through B's Google
+       probe. "not configured" fails naming the secret. F0* prove the verdict
+       says no offline every run; -PublishedId '<none>' (or any doctored id)
+       demonstrates the whole section going red and never stamps.
 
   What needs a person, and what this script does about it (section E). Consent
   is the user's Google account; a turn must not click it. So E does not drive a
@@ -68,7 +76,14 @@ param(
     # signing in from the machine chooser).
     [switch]$Observe,
     # Invert B: prove this script can score the real credential red.
-    [switch]$NegativeControl
+    [switch]$NegativeControl,
+    # Section F (T1683): which published win-v release to read back (default:
+    # the newest one on dzearing/ghoztty).
+    [string]$PublishedTag = '',
+    # Section F's demonstration hatch: score this id as if the published
+    # artifact had reported it ('<none>' = "not configured"). A run with it
+    # never stamps.
+    [string]$PublishedId = ''
 )
 
 $ErrorActionPreference = 'Continue'
@@ -94,6 +109,7 @@ $script:passes = 0
 $script:failures = 0
 $script:skipped = 0
 $script:negReached = $false
+$script:doctored = $false
 
 function Assert($name, $cond, $detail = '') {
     if ($cond) {
@@ -231,6 +247,76 @@ function Get-BakedClientId {
     if ($out -match 'relay sign-in\s*:\s*configured\s*\(([^)]+)\)') { return $Matches[1].Trim() }
     if ($out -match 'relay sign-in\s*:\s*not configured') { return '<none>' }
     ''
+}
+
+# The verdict on an id read out of a PUBLISHED artifact (T1683). Pure, so the
+# script can prove it says no before it is trusted to say yes (F0*).
+function Test-PublishedCredential {
+    param([AllowEmptyString()][string]$Id)
+    $secret = 'the GOOGLE_CLIENT_ID repository secret on dzearing/ghoztty (Settings > Secrets and variables > Actions), which release-windows.yml passes to build-release-artifacts.sh'
+    if ($Id -eq '<none>') {
+        return [pscustomobject]@{ Ok = $false; Why = "the published build says 'not configured': $secret was empty or missing when the release was built" }
+    }
+    if ($Id -eq '') {
+        return [pscustomobject]@{ Ok = $false; Why = "the published build printed no 'relay sign-in' line at all (too old, or +version failed); the bake comes from $secret" }
+    }
+    if ($Id -notmatch '^\d+-[a-z0-9]+\.apps\.googleusercontent\.com$') {
+        return [pscustomobject]@{ Ok = $false; Why = "'$Id' is not a Google client id; check $secret" }
+    }
+    [pscustomobject]@{ Ok = $true; Why = '' }
+}
+
+# Fetch the newest published win-v release's portable zip (or -Tag's) and
+# extract its console binary. Cached per tag under %TEMP%, since a release's
+# assets never change and the zip is ~50 MB. Never touches an install location.
+function Get-PublishedSigninExe {
+    param([string]$Tag = '')
+    $fail = { param($why) [pscustomobject]@{ Ok = $false; Why = $why; Tag = $Tag; Asset = ''; Exe = '' } }
+    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { return (& $fail 'gh is not installed') }
+    $repoSlug = 'dzearing/ghoztty'
+    if (-not $Tag) {
+        $list = @(& gh release list --repo $repoSlug --limit 30 --json tagName,isDraft 2>$null | ConvertFrom-Json |
+            ForEach-Object { $_ } | Where-Object { -not $_.isDraft -and $_.tagName -like 'win-v*' })
+        if ($list.Count -eq 0) { return (& $fail 'no published win-v* release could be listed (offline, or gh not signed in)') }
+        $Tag = [string]$list[0].tagName
+    }
+    $cacheRoot = Join-Path $env:TEMP 'ghoztty-published-signin'
+    $final = Join-Path $cacheRoot $Tag
+    foreach ($n in 'ghoztty.com', 'ghoztty.exe') {
+        $p = Join-Path $final $n
+        if (Test-Path $p) { return [pscustomobject]@{ Ok = $true; Why = ''; Tag = $Tag; Asset = "cached $n"; Exe = $p } }
+    }
+    # Download into a PID-private directory and rename into place, so two
+    # lanes fetching the same tag at once never read each other's half-file.
+    $work = Join-Path $cacheRoot "$Tag.$PID"
+    New-Item -ItemType Directory -Force $work | Out-Null
+    & gh release download $Tag --repo $repoSlug --pattern 'Ghoztty-portable-*-x64.zip' --dir $work 2>$null | Out-Null
+    $zip = @(Get-ChildItem $work -Filter '*.zip' -ErrorAction SilentlyContinue)
+    if ($zip.Count -eq 0) { return (& $fail "$Tag has no Ghoztty-portable-*-x64.zip asset that could be downloaded") }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $exe = ''
+    $za = [IO.Compression.ZipFile]::OpenRead($zip[0].FullName)
+    try {
+        # The console twin prints +version to a redirected stream on its own;
+        # the GUI exe is the fallback for a zip that predates the twin.
+        foreach ($n in 'ghoztty.com', 'ghoztty.exe') {
+            $e = $za.Entries | Where-Object { $_.FullName -replace '\\', '/' -eq "Ghoztty/$n" } | Select-Object -First 1
+            if ($e) {
+                $exe = Join-Path $work $n
+                [IO.Compression.ZipFileExtensions]::ExtractToFile($e, $exe, $true)
+                break
+            }
+        }
+    } finally { $za.Dispose() }
+    Remove-Item -LiteralPath $zip[0].FullName -Force -ErrorAction SilentlyContinue
+    if (-not $exe) { return (& $fail "$Tag's portable zip has no Ghoztty\ghoztty.com or ghoztty.exe") }
+    try {
+        Rename-Item -LiteralPath $work -NewName $Tag -ErrorAction Stop
+        $exe = Join-Path $final (Split-Path -Leaf $exe)
+    } catch {
+        # Another run got there first; this one's copy is just as good.
+    }
+    [pscustomobject]@{ Ok = $true; Why = ''; Tag = $Tag; Asset = (Split-Path -Leaf $zip[0].FullName); Exe = $exe }
 }
 
 try {
@@ -390,6 +476,61 @@ try {
         }
     }
 
+    # --- F. the PUBLISHED artifact (T1683) -----------------------------------
+    ''
+    '-- F. what a user DOWNLOADS carries a credential Google accepts'
+
+    # Teeth first, offline: the verdict F3/F4 score with must say no to the
+    # two ways a CI build goes wrong without anyone noticing. Run on every
+    # invocation, so a green F3 is never a check that cannot say anything else.
+    $tAbsent = Test-PublishedCredential -Id '<none>'
+    Assert 'F0a an artifact reporting "not configured" is scored red' (-not $tAbsent.Ok) $tAbsent.Why
+    Assert 'F0b and the reason names the repository secret' ($tAbsent.Why -match 'GOOGLE_CLIENT_ID') $tAbsent.Why
+    $tSilent = Test-PublishedCredential -Id ''
+    Assert 'F0c an artifact with no relay sign-in line at all is scored red' (-not $tSilent.Ok) $tSilent.Why
+    $tShape = Test-PublishedCredential -Id 'cid-e2e'
+    Assert 'F0d a test-fixture id is scored red' (-not $tShape.Ok) $tShape.Why
+
+    $pub = Get-PublishedSigninExe -Tag $PublishedTag
+    if (-not $pub.Ok) {
+        Write-Host "  SKIP F: $($pub.Why)"
+        $script:skipped++
+    } else {
+        Write-Host "  published release: $($pub.Tag) ($($pub.Asset))"
+        $pubId = Get-BakedClientId -Path $pub.Exe
+        if ($PublishedId) {
+            # Doctored on purpose (the demonstration that F can fail). Such a
+            # run never stamps - see the stamp gate at the bottom.
+            Write-Host "  DOCTORED: replacing the artifact's id '$pubId' with '$PublishedId'"
+            $pubId = $PublishedId
+            $script:doctored = $true
+        }
+        Write-Host "  it reports: $(if ($pubId) { $pubId } else { '<no relay sign-in line>' })"
+        $pv = Test-PublishedCredential -Id $pubId
+        Assert "F1 the published $($pub.Tag) build reports a real baked client id" $pv.Ok $pv.Why
+
+        if ($pv.Ok) {
+            if ($liveId -and $pubId -ne $liveId) {
+                # Not a failure: a rotated secret is legitimate, and F2 below is
+                # what decides whether the new one works. But A3 asserts one
+                # credential on this box, so a split is worth a line.
+                Write-Host "  NOTE: differs from the id this box's builds carry ($liveId)"
+            }
+            $gv = Get-GoogleAuthVerdict -ClientId $pubId -RedirectUri $script:probeRedirect
+            if (-not $gv.Reached) {
+                Write-Host "  SKIP F2: Google's authorization endpoint is unreachable ($($gv.Detail))"
+                $script:skipped++
+            } else {
+                Assert "F2 Google redirects the published $($pub.Tag) credential to its sign-in page" `
+                    $gv.Accepted "status=$($gv.Status) error='$($gv.Error)' loc=$($gv.Detail)"
+                # A Web-application id (the wrong type for a desktop loopback
+                # client) is refused on exactly this.
+                Assert 'F3 and accepts the loopback redirect the app uses' `
+                    ($gv.Error -notmatch 'redirect_uri_mismatch') $gv.Error
+            }
+        }
+    }
+
     # --- E. the human half -------------------------------------------------
     ''
     '-- E. the one step a turn must not take: consent'
@@ -490,7 +631,7 @@ finally {
 # A clean green run records the covered files (T783). A run with SKIPPED
 # sections left part of the subject unmeasured and does not stamp; neither does
 # a -NegativeControl run, which inverted an assertion and is not evidence.
-if ($script:failures -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl) {
+if ($script:failures -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and -not $script:doctored) {
     & powershell -NoProfile -ExecutionPolicy Bypass `
         -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard relay-signin-live -Repo $repo 2>&1 | ForEach-Object { Write-Host "  $_" }
