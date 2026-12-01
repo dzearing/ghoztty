@@ -185,6 +185,7 @@ const blade_rides_mod = @import("blade_rides.zig");
 const split_geometry = @import("split_geometry.zig");
 const gutter_bar = @import("gutter_bar.zig");
 const pane_elevation = @import("pane_elevation.zig");
+const shadow_layer = @import("shadow_layer.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
 const pane_stack_layout = @import("pane_stack_layout.zig");
@@ -10386,10 +10387,12 @@ fn treeShadowKnobs() TreeShadowKnobs {
 /// A card may ride WHOLE (T2793): its layer carries its fill, rim and edge
 /// too, and `whole[i]` comes back true so the desk leaves it out - a glide
 /// that only moves such cards then recomposes nothing on the desk. Only
-/// where every pixel of the card is the layer's: `bodies` (solid style, the
-/// glow on its own layers, so the desk's rim is the resting one the body
-/// carries), the full share (not trading its shadow for a strip's), and no
-/// busy light round it (`lit[i]`, the desk's ring).
+/// where every pixel of the card is the layer's: `bodies` (the glow on its
+/// own layers, so the desk's rim is the resting one the body carries), the
+/// full share (not trading its shadow for a strip's), and no busy light
+/// round it (`lit[i]`, the desk's ring). On glass the body is the card
+/// composed over `desk` where it lies (T2833); without one, glass cards
+/// ride their shadows alone.
 fn syncTreeShadows(
     self: *Window,
     slots: []const PaneSlot,
@@ -10400,6 +10403,7 @@ fn syncTreeShadows(
     bodies: bool,
     lit: []const bool,
     whole: []bool,
+    desk: ?shadow_layer.Desk,
 ) void {
     @memset(whole, false);
     const on = eligible and treeShadowsOn() and
@@ -10424,7 +10428,7 @@ fn syncTreeShadows(
             };
             const can_whole = bodies and !knobs.nobody and !knobs.double and
                 cards[i].shadow >= 1 and !(i < lit.len and lit[i]);
-            switch (sf.syncTreeShadow(alloc, cards[i], if (knobs.nomask) all[0..0] else all, style, can_whole)) {
+            switch (sf.syncTreeShadow(alloc, cards[i], if (knobs.nomask) all[0..0] else all, style, can_whole, desk)) {
                 .off => {},
                 .shadow => {
                     if (!knobs.double) cards[i].shadow = 0;
@@ -16196,7 +16200,13 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     @memcpy(glow_cards[0..nc], cards[0..nc]);
     var whole = [_]bool{false} ** MAX_DRAG_NODES;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[6]);
-    self.syncTreeShadows(slots[0..n], cards[0..n], keep_off[0..nk], style, on_visual and !over and bar == null, glow_capable and !glass, lit_cards[0..n], whole[0..n]);
+    // A glass card's body is composed over the desk where it lies (T2833):
+    // the plain gradient this paint lays, which `paint` below finds cached.
+    const body_desk: ?shadow_layer.Desk = if (glass) blk: {
+        const d = self.pane_desk.backdrop(w, h, style.is_light, self.desk_variant) orelse break :blk null;
+        break :blk .{ .pixels = d.pixels, .w = d.w, .h = d.h, .gen = d.gen };
+    } else null;
+    self.syncTreeShadows(slots[0..n], cards[0..n], keep_off[0..nk], style, on_visual and !over and bar == null, glow_capable, lit_cards[0..n], whole[0..n], body_desk);
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[7]);
     // A card riding whole is its layer's (T2793): the desk composes without
     // it, so its memo holds while only such cards move. It stays in

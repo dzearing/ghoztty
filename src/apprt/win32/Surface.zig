@@ -2444,7 +2444,11 @@ pub const TreeShadowRide = enum { off, shadow, whole };
 /// the layer's to lay (solid style, glow layers on, full share, no busy
 /// light), so the layer carries the card's body too - fill, rim and edge
 /// over its shadow - at full opacity, and `.whole` tells the desk to leave
-/// the card out. A style with no body (glass) answers `.shadow`.
+/// the card out. A glass body (T2833) is composed over `desk`, where the
+/// card lies on it: without one it answers `.shadow`. Being a picture of
+/// that place, it is a new one wherever the card moves to - so a glide keeps
+/// the one it had, as it keeps its mask, and lets the desk it passes over
+/// show through the sheet (`shadow_layer.renderGlassBody`).
 pub fn syncTreeShadow(
     self: *Surface,
     alloc: std.mem.Allocator,
@@ -2452,6 +2456,7 @@ pub fn syncTreeShadow(
     others: []const pane_elevation.Card,
     style: pane_elevation.CardStyle,
     whole: bool,
+    desk: ?shadow_layer.Desk,
 ) TreeShadowRide {
     const h: *chrome_comp.Host = if (self.parent_window.chrome_host) |*host| host else {
         self.dropTreeShadow();
@@ -2470,17 +2475,22 @@ pub fn syncTreeShadow(
     const share = std.math.clamp(card.shadow, 0, 1);
     var full = card;
     full.shadow = 1;
-    var key = (if (whole) shadow_layer.Key.withBody(full, style, others) else null) orelse
+    var key = (if (whole) shadow_layer.Key.withBodyOver(full, style, others, desk) else null) orelse
         shadow_layer.Key.masked(full, style, others);
     const gliding = self.tree_glide_at != null;
     if (gliding) if (self.tree_shadow_key) |old| {
         var same = old;
         same.mask = key.mask;
-        if (std.meta.eql(same, key)) key.mask = old.mask;
+        // And a glass body's place on the desk (T2833).
+        if (same.body) |*sb| if (key.body) |kb| if (sb.glass) |*sg| if (kb.glass) |kg| {
+            sg.x = kg.x;
+            sg.y = kg.y;
+        };
+        if (std.meta.eql(same, key)) key = old;
     };
     const fresh = !h.shadowCurrent(&self.tree_shadow) or self.tree_shadow_key == null or !std.meta.eql(self.tree_shadow_key.?, key);
     if (fresh) {
-        var layer = (shadow_layer.renderKey(alloc, key, style, null) catch null) orelse {
+        var layer = (shadow_layer.renderKeyOver(alloc, key, style, null, desk) catch null) orelse {
             self.dropTreeShadow();
             return .off;
         };

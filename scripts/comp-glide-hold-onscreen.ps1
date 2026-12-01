@@ -193,7 +193,8 @@ param(
     # ride their layers whole - fill, rim and edge - so a glide that moves
     # them recomposes no card on the desk. -NoBody keeps the bodies in the
     # desk compose (GHOZTTY_COMP_SHADOWS_NOBODY=1): the stall arm's .17
-    # must then go red.
+    # must then go red. Without -Solid the cards are glass, which ride whole
+    # too since T2833 (the sheet composed over the desk where it lies).
     [switch]$Solid,
     [switch]$NoBody,
     # T2818: GHOZTTY_FACE_COMP=0 keeps a folding or opening card's face on its
@@ -1426,18 +1427,17 @@ try {
             Assert "$arm.14 the folding card's face was handed to the compositor ($faces face path(s) declared)" ($faces -ge 1)
             # T2793: the desk's recomposes over the glide - all of them, and
             # those where a card on the desk had moved.
-            # With -Solid the cards on show ride whole, so no paint of the
-            # glide recomposed the desk because a full-share card moved: the
-            # folding and opening cards (share below 1, trading their shadow
-            # for the strip's) are what is left of its desk work.
+            # The cards on show ride whole - solid since T2793, glass since
+            # T2833 - so no paint of the glide recomposed the desk because a
+            # full-share card moved: the folding and opening cards (share
+            # below 1, trading their shadow for the strip's) are what is left
+            # of its desk work.
             $dm = [regex]::Matches((Read-Text $err), 'stack glide desk composed=(\d+) card_composed=(\d+) area_permille=(\d+) full_card_moves=(\d+) wholes=(\d+)')
             if ($dm.Count -gt 0) {
                 $d = $dm[$dm.Count - 1]
                 $full = [int]$d.Groups[4].Value; $wholes = [int]$d.Groups[5].Value
                 "  glide desk: composed $($d.Groups[1].Value), card_composed $($d.Groups[2].Value), area_permille $($d.Groups[3].Value), full_card_moves $full, wholes $wholes"
-                if ($Solid) {
-                    Assert "$arm.17 the cards on show rode whole and the desk never recomposed for one moving ($full full-share card moves, $wholes riding whole at the landing)" ($full -eq 0 -and $wholes -ge 1)
-                }
+                Assert "$arm.17 the cards on show rode whole and the desk never recomposed for one moving ($full full-share card moves, $wholes riding whole at the landing)" ($full -eq 0 -and $wholes -ge 1)
             } else { Assert "$arm.17 the glide reported its desk work" $false }
         }
         # T2822: the folding card's live pane and its face went to the

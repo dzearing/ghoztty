@@ -91,9 +91,17 @@ pub const Key = struct {
     /// `masked`, carrying the card's own pixels as well (T2742): its fill,
     /// head band, rim and antialiased edge, so the desk under a card that
     /// moves needs nothing of it. Null on glass, whose sheet is the desk
-    /// under the card seen through a tint, so it cannot leave the desk.
+    /// under the card seen through a tint: `withBodyOver` composes that one
+    /// over the desk where the card lies (T2833).
     pub fn withBody(card: pane_elevation.Card, style: pane_elevation.CardStyle, others: []const pane_elevation.Card) ?Key {
-        const b = Body.of(card, style) orelse return null;
+        return withBodyOver(card, style, others, null);
+    }
+
+    /// `withBody`, and on glass the body composed over `desk` where the
+    /// card lies on it (T2833): null on glass without a desk, or for a card
+    /// not wholly on it.
+    pub fn withBodyOver(card: pane_elevation.Card, style: pane_elevation.CardStyle, others: []const pane_elevation.Card, desk: ?Desk) ?Key {
+        const b = (if (style.glass) Body.ofGlass(card, style, desk orelse return null) else Body.of(card, style)) orelse return null;
         var k = masked(card, style, others);
         k.body = b;
         return k;
@@ -117,6 +125,8 @@ pub const Body = struct {
     own: ?color_math.Rgb = null,
     head: ?color_math.Rgb = null,
     head_rows: i32 = 0,
+    /// A glass body (T2833): where it was composed over the desk.
+    glass: ?Glass = null,
 
     pub fn of(card: pane_elevation.Card, style: pane_elevation.CardStyle) ?Body {
         if (style.glass) return null;
@@ -126,6 +136,60 @@ pub const Body = struct {
             .head = card.head,
             .head_rows = if (card.head != null) card.head_bottom - card.top else 0,
         };
+    }
+
+    /// A glass card's body (T2833): its sheet is the desk under it seen
+    /// through a tint mixed in linear light, which no premultiplied layer
+    /// can lay over an arbitrary desk - the compositor blends in sRGB, 30
+    /// levels off in the mid-tones. So the body is the card composed over
+    /// the desk where it lies, and is a new picture wherever it moves to: a
+    /// glide keeps the one it had (`Surface.syncTreeShadow`), and the paint
+    /// that lands it renders the true one. Null for a card not wholly on
+    /// `desk`.
+    pub fn ofGlass(card: pane_elevation.Card, style: pane_elevation.CardStyle, desk: Desk) ?Body {
+        if (!style.glass) return null;
+        if (card.left < 0 or card.top < 0 or card.right > desk.w or card.bottom > desk.h) return null;
+        if (desk.pixels.len < @as(usize, @intCast(desk.w * desk.h))) return null;
+        var plain = style;
+        plain.glass = false;
+        var b = of(card, plain).?;
+        b.glass = .{
+            .x = card.left,
+            .y = card.top,
+            .desk_w = desk.w,
+            .desk_h = desk.h,
+            .desk_gen = desk.gen,
+            .sheet = card.sheet,
+            .head_glass = card.head_glass,
+        };
+        return b;
+    }
+};
+
+/// The desk a glass body is composed over (T2833): the window's plain
+/// gradient, `0x00RRGGBB`, in the cards' own pixels.
+pub const Desk = struct {
+    pixels: []const u32,
+    w: i32,
+    h: i32,
+    /// Moves whenever the pixels do (`PaneDesk.desk_gen`).
+    gen: u32,
+};
+
+/// Where a glass body was composed (T2833): the card's top-left on the desk,
+/// which desk, and the card's own sheet and head material.
+pub const Glass = struct {
+    x: i32,
+    y: i32,
+    desk_w: i32,
+    desk_h: i32,
+    desk_gen: u32,
+    sheet: pane_elevation.Sheet,
+    head_glass: bool,
+
+    /// Whether `desk` is the one this body was composed over.
+    pub fn over(self: Glass, desk: Desk) bool {
+        return self.desk_w == desk.w and self.desk_h == desk.h and self.desk_gen == desk.gen;
     }
 };
 
@@ -193,7 +257,23 @@ pub fn renderKey(
     style: pane_elevation.CardStyle,
     prepared: ?*const pane_elevation.Prepared,
 ) error{OutOfMemory}!?Layer {
+    return renderKeyOver(alloc, key, style, prepared, null);
+}
+
+/// `renderKey`, with the desk a glass body is composed over (T2833). Null
+/// for a glass body without the desk its key names.
+pub fn renderKeyOver(
+    alloc: std.mem.Allocator,
+    key: Key,
+    style: pane_elevation.CardStyle,
+    prepared: ?*const pane_elevation.Prepared,
+    desk: ?Desk,
+) error{OutOfMemory}!?Layer {
     if (!key.casts()) return null;
+    if (key.body) |b| if (b.glass) |g| {
+        const d = desk orelse return null;
+        if (!g.over(d)) return null;
+    };
     const reach = pane_elevation.shadowReachPx(style.scale);
     const lw = key.w + 2 * reach;
     const lh = key.h + 2 * reach;
@@ -208,6 +288,21 @@ pub fn renderKey(
         .shadow = key.shadow,
     };
     const radius: f32 = @floatFromInt(pane_elevation.radiusPx(style.scale));
+    if (key.body) |b| if (b.glass) |g| {
+        at.fill = b.own;
+        at.head = b.head;
+        at.head_bottom = at.top + b.head_rows;
+        at.head_glass = g.head_glass;
+        at.sheet = g.sheet;
+        try renderGlassBody(alloc, px, lw, lh, at, b.fill, g, desk.?, style, prepared, radius);
+        for (key.mask.slice()) |o| clearUnderCard(px, lw, lh, .{
+            .left = reach + o.left,
+            .top = reach + o.top,
+            .right = reach + o.right,
+            .bottom = reach + o.bottom,
+        }, radius);
+        return .{ .px = px, .w = lw, .h = lh, .reach = reach, .key = key };
+    };
     if (key.body) |b| {
         // The card's whole compose over a black desk and over a white one
         // (T2742). Every pixel the compose lays is a mix of the card's own
@@ -246,6 +341,129 @@ pub fn renderKey(
         .bottom = reach + o.bottom,
     }, radius);
     return .{ .px = px, .w = lw, .h = lh, .reach = reach, .key = key };
+}
+
+/// A glass card's body over its shadow (T2833), into `px` (`lw` x `lh`, the
+/// layer, `at` the card in it). The desk compose `P` of the card over the
+/// desk `D` where it lies is `cov * card + (1 - cov) * (1 - s) * D` (`s`
+/// the card's own shadow, `cov` how much of the pixel the card covers): the
+/// layer is `P - keep * D` at alpha `1 - keep`, so laid over that same desk
+/// it gives back `P` exactly, however the sheet was mixed, for any `keep`
+/// that leaves the channels in range. `keep` is how much of a change in the
+/// desk the pixel passes on (`passes`, measured): a glide carries the layer
+/// over desk it was not composed on, and through the sheet that desk shows
+/// as it would in the compose, to within a few levels (24 baked opaque,
+/// `keep = (1 - cov) * (1 - s)`). Past the card it is the shadow-only layer.
+fn renderGlassBody(
+    alloc: std.mem.Allocator,
+    px: []u32,
+    lw: i32,
+    lh: i32,
+    at: pane_elevation.Card,
+    fill: color_math.Rgb,
+    g: Glass,
+    desk: Desk,
+    style: pane_elevation.CardStyle,
+    prepared: ?*const pane_elevation.Prepared,
+    radius: f32,
+) error{OutOfMemory}!void {
+    const reach = at.left;
+    const uw: usize = @intCast(lw);
+    // The card's own shadow alone, over white: its keep, per pixel.
+    const shade = try alloc.alloc(u32, px.len);
+    defer alloc.free(shade);
+    @memset(shade, 0xFFFF_FFFF);
+    pane_elevation.paintCardShadows(shade, @intCast(lw), @intCast(lh), &.{at}, style, prepared);
+    // The card composed over the desk under the layer, and over a desk a
+    // step off in every channel: how much of a change in the desk each pixel
+    // passes on. A glide carries the layer over desk it was not composed
+    // on, so it lets that much of it through. Two buffers, not four: the
+    // desk is read again where it is needed.
+    const under = Under{ .desk = desk, .ox = g.x - reach, .oy = g.y - reach };
+    const moved = try alloc.alloc(u32, px.len);
+    defer alloc.free(moved);
+    for (0..@intCast(lh)) |ly| for (0..uw) |lx| {
+        const d = under.at(lx, ly);
+        px[ly * uw + lx] = d;
+        moved[ly * uw + lx] = nudge(d);
+    };
+    var sheet_style = style;
+    sheet_style.fill = fill;
+    sheet_style.glows = &.{};
+    pane_elevation.paintCardsWith(px, @intCast(lw), @intCast(lh), &.{at}, sheet_style, prepared);
+    pane_elevation.paintCardsWith(moved, @intCast(lw), @intCast(lh), &.{at}, sheet_style, prepared);
+    const ri: i32 = @intFromFloat(radius);
+    for (0..@intCast(lh)) |ly| for (0..uw) |lx| {
+        const i = ly * uw + lx;
+        const x: i32 = @intCast(lx);
+        const y: i32 = @intCast(ly);
+        // Two pixels in from a straight side, or past the corners' radius,
+        // a pixel is the card's alone (`clearUnderCard`'s test).
+        const deep = (y >= at.top + ri and y < at.bottom - ri and x >= at.left + 2 and x < at.right - 2) or
+            (y >= at.top + 2 and y < at.bottom - 2 and x >= at.left + ri and x < at.right - ri);
+        const cov: f32 = if (deep) 1 else std.math.clamp(0.5 - pane_elevation.roundRectDistance(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5, at, radius), 0, 1);
+        if (cov <= 0) {
+            px[i] = (255 - ((shade[i] >> 8) & 0xFF)) << 24;
+            continue;
+        }
+        const d0 = under.at(lx, ly);
+        const keep = passes(px[i], moved[i], d0, nudge(d0));
+        const a: u32 = @intFromFloat(@round((1 - keep) * 255.0));
+        var out: u32 = a << 24;
+        var k: u5 = 0;
+        while (k < 24) : (k += 8) {
+            const p: f32 = @floatFromInt((px[i] >> k) & 0xFF);
+            const d: f32 = @floatFromInt((d0 >> k) & 0xFF);
+            const v = std.math.clamp(@round(p - keep * d), 0, @as(f32, @floatFromInt(a)));
+            out |= @as(u32, @intFromFloat(v)) << k;
+        }
+        px[i] = out;
+    };
+}
+
+/// The desk under a layer whose top-left is at (`ox`, `oy`) on it, opaque.
+/// Off the desk only a shadow reaches, which needs none of it.
+const Under = struct {
+    desk: Desk,
+    ox: i32,
+    oy: i32,
+
+    fn at(self: Under, lx: usize, ly: usize) u32 {
+        const dx = self.ox + @as(i32, @intCast(lx));
+        const dy = self.oy + @as(i32, @intCast(ly));
+        if (dx < 0 or dy < 0 or dx >= self.desk.w or dy >= self.desk.h) return 0xFF00_0000;
+        return 0xFF00_0000 | (self.desk.pixels[@intCast(dy * self.desk.w + dx)] & 0x00FF_FFFF);
+    }
+};
+
+/// The step `renderGlassBody` measures a pixel's response to the desk over:
+/// a desk channel moved this far, toward the middle so it never clips.
+const NUDGE: u32 = 32;
+
+fn nudge(p: u32) u32 {
+    var out: u32 = p & 0xFF00_0000;
+    var k: u5 = 0;
+    while (k < 24) : (k += 8) {
+        const c = (p >> k) & 0xFF;
+        out |= (if (c < 128) c + NUDGE else c - NUDGE) << k;
+    }
+    return out;
+}
+
+/// How much of a change in the desk a composed pixel passes on (T2833), 0..1:
+/// its step between composes over `d0` and `d1`, over the desk's step,
+/// averaged over the channels - a layer has one alpha for all three. A
+/// solid compose passes on exactly the share the card leaves open; a glass
+/// sheet passes on most of it, since it is the desk seen through a tint.
+fn passes(p0: u32, p1: u32, d0: u32, d1: u32) f32 {
+    var sum: f32 = 0;
+    var k: u5 = 0;
+    while (k < 24) : (k += 8) {
+        const dp = @as(f32, @floatFromInt((p1 >> k) & 0xFF)) - @as(f32, @floatFromInt((p0 >> k) & 0xFF));
+        const dd = @as(f32, @floatFromInt((d1 >> k) & 0xFF)) - @as(f32, @floatFromInt((d0 >> k) & 0xFF));
+        sum += dp / dd;
+    }
+    return std.math.clamp(sum / 3, 0, 1);
 }
 
 /// Which way a card changes length (T2832): along `x` a card folding into a
@@ -802,6 +1020,154 @@ test "T2742: a body key keeps its picture wherever the card moves, and glass has
     var glass = style;
     glass.glass = true;
     try testing.expect(Key.withBody(a, glass, &.{}) == null);
+}
+
+/// The widest gap between the desk compose of a glass `card` on the test
+/// desk and its body layer - composed with the card at `from` - laid over the
+/// bare desk with the card at `card` (T2833). `from` == `card` is the layer
+/// at rest; anything else is one a glide carried.
+fn compareGlass(card: pane_elevation.Card, from: pane_elevation.Card, style: pane_elevation.CardStyle, w: usize, h: usize) !Gap {
+    const alloc = testing.allocator;
+    const want = try alloc.alloc(u32, w * h);
+    defer alloc.free(want);
+    const got = try alloc.alloc(u32, w * h);
+    defer alloc.free(got);
+    testDesk(want, w, h);
+    @memcpy(got, want);
+    const desk: Desk = .{ .pixels = got, .w = @intCast(w), .h = @intCast(h), .gen = 7 };
+    const key = Key.withBodyOver(from, style, &.{}, desk) orelse return error.NoBody;
+    var layer = (try renderKeyOver(alloc, key, style, null, desk)) orelse return error.NoLayer;
+    defer layer.deinit(alloc);
+    pane_elevation.paintCards(want, w, h, &.{card}, style);
+    const o = layer.origin(card);
+    composite(got, @intCast(w), @intCast(h), &layer, o[0], o[1]);
+    const radius: f32 = @floatFromInt(pane_elevation.radiusPx(style.scale));
+    var gap: Gap = .{};
+    for (0..h) |y| for (0..w) |x| {
+        const near = pane_elevation.roundRectDistance(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5, card, radius);
+        const diff = channelDiff(want[y * w + x], got[y * w + x]);
+        if (near >= 1.5) gap.out = @max(gap.out, diff) else if (near <= -1.5) gap.in = @max(gap.in, diff) else gap.edge = @max(gap.edge, diff);
+    };
+    return gap;
+}
+
+test "T2833: a glass card's body layer over the bare desk is the card the desk compose lays" {
+    const dark: pane_elevation.CardStyle = .{ .fill = .{ .r = 20, .g = 22, .b = 28 }, .is_light = false, .scale = 2.0, .glass = true };
+    const light: pane_elevation.CardStyle = .{ .fill = .{ .r = 250, .g = 250, .b = 248 }, .is_light = true, .scale = 1.25, .glass = true };
+    const card: pane_elevation.Card = .{ .left = 60, .top = 50, .right = 300, .bottom = 210 };
+    // At rest: the compose itself, to the rounding of the layer's channels
+    // and the compositor's blend (measured 2 / 1 / 1).
+    const g1 = try compareGlass(card, card, dark, 400, 300);
+    try testing.expect(g1.in <= 2 and g1.edge <= 2 and g1.out <= 2);
+    const g2 = try compareGlass(card, card, light, 400, 300);
+    try testing.expect(g2.in <= 2 and g2.edge <= 2 and g2.out <= 2);
+    // A viewer's opaque page under a glass nav band.
+    var viewer = card;
+    viewer.fill = .{ .r = 255, .g = 255, .b = 255 };
+    viewer.head = .{ .r = 236, .g = 236, .b = 240 };
+    viewer.head_bottom = card.top + 30;
+    viewer.head_glass = true;
+    const g3 = try compareGlass(viewer, viewer, light, 400, 300);
+    try testing.expect(g3.in <= 2 and g3.edge <= 2 and g3.out <= 2);
+    // The control: a solid-style body (the T2742 two-desk extraction) laid
+    // over the same desk is far from the glass compose - the linear-light
+    // sheet is what a premultiplied tint cannot carry.
+    const alloc = testing.allocator;
+    var solid_style = dark;
+    solid_style.glass = false;
+    var tint = (try renderKey(alloc, Key.withBody(card, solid_style, &.{}).?, solid_style, null)).?;
+    defer tint.deinit(alloc);
+    const want = try alloc.alloc(u32, 400 * 300);
+    defer alloc.free(want);
+    const got = try alloc.alloc(u32, 400 * 300);
+    defer alloc.free(got);
+    testDesk(want, 400, 300);
+    @memcpy(got, want);
+    pane_elevation.paintCards(want, 400, 300, &.{card}, dark);
+    const o = tint.origin(card);
+    composite(got, 400, 300, &tint, o[0], o[1]);
+    const mid: usize = 130 * 400 + 180;
+    try testing.expect(channelDiff(want[mid], got[mid]) > 10);
+}
+
+test "T2833: a glass body carried by a glide stays within a few levels of the compose where it lands" {
+    const dark: pane_elevation.CardStyle = .{ .fill = .{ .r = 20, .g = 22, .b = 28 }, .is_light = false, .scale = 2.0, .glass = true };
+    const from: pane_elevation.Card = .{ .left = 40, .top = 50, .right = 240, .bottom = 210 };
+    var to = from;
+    to.left += 160;
+    to.right += 160;
+    to.top += 30;
+    to.bottom += 30;
+    // The test desk runs 90 levels of red across its 480 px and 70 of green
+    // down its 300 - far steeper than a window's gradient - so a 160 px
+    // glide puts ~30 levels of new desk under the card. Baked opaque, the
+    // sheet came out 24 levels off on the rim and edge; passing the desk
+    // through by each pixel's measured response (`passes`), 2 dark, 5 light
+    // (the light sheet's mix bends more across the step), 2 for a viewer.
+    const g = try compareGlass(to, from, dark, 480, 300);
+    try testing.expect(g.in <= GLIDE_GAP and g.edge <= GLIDE_GAP and g.out <= 2);
+    const light: pane_elevation.CardStyle = .{ .fill = .{ .r = 250, .g = 250, .b = 248 }, .is_light = true, .scale = 1.25, .glass = true };
+    const gl = try compareGlass(to, from, light, 480, 300);
+    try testing.expect(gl.in <= GLIDE_GAP and gl.edge <= GLIDE_GAP and gl.out <= 2);
+    var vf = from;
+    vf.fill = .{ .r = 255, .g = 255, .b = 255 };
+    vf.head = .{ .r = 236, .g = 236, .b = 240 };
+    vf.head_bottom = from.top + 30;
+    vf.head_glass = true;
+    var vt = vf;
+    vt.left = to.left;
+    vt.right = to.right;
+    vt.top = to.top;
+    vt.bottom = to.bottom;
+    vt.head_bottom = to.top + 30;
+    const gv = try compareGlass(vt, vf, light, 480, 300);
+    try testing.expect(gv.in <= GLIDE_GAP and gv.edge <= GLIDE_GAP and gv.out <= 2);
+    // At rest where it landed, the paint renders the true one.
+    const r = try compareGlass(to, to, dark, 480, 300);
+    try testing.expect(r.in <= 2 and r.edge <= 2 and r.out <= 2);
+}
+
+const GLIDE_GAP: u32 = 6;
+
+test "T2833: a glass body key names where the card lies and which desk, and needs that desk" {
+    const alloc = testing.allocator;
+    const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 20, .g = 22, .b = 28 }, .is_light = false, .scale = 1.5, .glass = true };
+    var px = [_]u32{0} ** (200 * 150);
+    const desk: Desk = .{ .pixels = &px, .w = 200, .h = 150, .gen = 3 };
+    const a: pane_elevation.Card = .{ .left = 10, .top = 10, .right = 110, .bottom = 90 };
+    var b = a;
+    b.left += 40;
+    b.right += 40;
+    const ka = Key.withBodyOver(a, style, &.{}, desk).?;
+    try testing.expect(ka.body.?.glass != null);
+    // Moved, it is a new picture (a solid body's would be the same one).
+    try testing.expect(!std.meta.eql(ka, Key.withBodyOver(b, style, &.{}, desk).?));
+    // So is a new desk under it.
+    var d2 = desk;
+    d2.gen = 4;
+    try testing.expect(!std.meta.eql(ka, Key.withBodyOver(a, style, &.{}, d2).?));
+    // No desk, or a card hanging off it: no body.
+    try testing.expect(Key.withBodyOver(a, style, &.{}, null) == null);
+    var off = a;
+    off.right = 230;
+    try testing.expect(Key.withBodyOver(off, style, &.{}, desk) == null);
+    // And a body that cannot be composed is no layer: no desk, or another one.
+    try testing.expect((try renderKey(alloc, ka, style, null)) == null);
+    try testing.expect((try renderKeyOver(alloc, ka, style, null, d2)) == null);
+    var l = (try renderKeyOver(alloc, ka, style, null, desk)).?;
+    defer l.deinit(alloc);
+    // Deep in the sheet most of the desk shows through: it is glass.
+    const deep = l.alphaAt(l.reach + 50, l.reach + 40);
+    try testing.expect(deep > 0 and deep < 128);
+    // Past the card it is the shadow-only layer, pixel for pixel.
+    var sh = (try renderKey(alloc, Key.of(a, style), style, null)).?;
+    defer sh.deinit(alloc);
+    try testing.expectEqual(sh.px[3], l.px[3]);
+    try testing.expectEqual(sh.px[@intCast((l.reach + 85) * l.w + 2)], l.px[@intCast((l.reach + 85) * l.w + 2)]);
+    // A solid style never asks for the desk.
+    var solid = style;
+    solid.glass = false;
+    try testing.expect(Key.withBodyOver(a, solid, &.{}, null).?.body.?.glass == null);
 }
 
 /// The widest channel gap between `key`'s layer rendered whole at every
