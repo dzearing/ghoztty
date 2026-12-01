@@ -1080,11 +1080,57 @@ function Get-AcceptanceDueJobs {
     foreach ($s in $states) {
         if ($s.Kind -ne 'due' -or $s.Advisory) { continue }
         $key = "$($s.Script)|$($s.RunArgs)"
-        if ($seen.ContainsKey($key)) { continue }
-        $seen[$key] = $true
-        $jobs += [pscustomobject]@{ Script = [string]$s.Script; Args = [string]$s.RunArgs; Files = @($s.Files).Count; Order = $jobs.Count }
+        # T3326: AckedBy is set by guard-due only while the owning task is
+        # OPEN. A job is acked only when EVERY due row that maps to it is: one
+        # unacked row sharing the script still owes the run.
+        $ackBy = [string]$s.AckedBy
+        if ($seen.ContainsKey($key)) {
+            $j = $seen[$key]
+            if (-not $ackBy) { $j.AckedBy = ''; $j.AckedStatus = ''; $j.AckedTitle = '' }
+            elseif ($j.AckedBy -and $j.AckedStatus -notmatch '^in-progress' -and [string]$s.AckedStatus -match '^in-progress') {
+                # Two acks on one script: the claimed one wins, so the turn working it runs it.
+                $j.AckedBy = $ackBy; $j.AckedStatus = [string]$s.AckedStatus; $j.AckedTitle = [string]$s.AckedTitle
+            }
+            continue
+        }
+        $j = [pscustomobject]@{ Script = [string]$s.Script; Args = [string]$s.RunArgs; Files = @($s.Files).Count; Order = $jobs.Count
+            AckedBy = $ackBy; AckedStatus = [string]$s.AckedStatus; AckedTitle = [string]$s.AckedTitle }
+        $seen[$key] = $j
+        $jobs += $j
     }
-    return @($jobs | Sort-Object Files, Order | Select-Object Script, Args)
+    return @($jobs | Sort-Object Files, Order | Select-Object Script, Args, AckedBy, AckedStatus, AckedTitle)
+}
+
+function Split-AcceptanceAckedJobs {
+    <#
+    .SYNOPSIS
+    T3326: split the `due` job list into the jobs this turn owes and the ones
+    acked to an open task that nobody here is working.
+
+    .DESCRIPTION
+    A row ACKED to an open task (parity-tasks.ps1 guard-ack) already passes
+    `validate`: its red is owned. Re-running it in every turn's sweep only
+    re-confirms that red - on 2026-11-21 that was 612s of a 2024s sweep, and on
+    2026-11-30 it was every one of the 11 blocking due rows. So it is skipped
+    and NAMED, unless:
+
+      - its owning task is in-progress: that is the turn working the red, and
+        it needs the verdict (validation criterion 3), or
+      - -IncludeAcked asks for everything (a turn that wants the full picture).
+
+    The skip never hides a row that went green: guard-due keeps naming it
+    (GUARD ACKED) until a green run stamps it, and the owning task's turn is
+    the one that runs it.
+    #>
+    param([object[]]$Jobs, [switch]$IncludeAcked)
+    $run = @(); $skipped = @()
+    foreach ($j in @($Jobs)) {
+        if ($null -eq $j) { continue }
+        $acked = [string]$j.AckedBy
+        if ($acked -and -not $IncludeAcked -and [string]$j.AckedStatus -notmatch '^in-progress') { $skipped += $j }
+        else { $run += $j }
+    }
+    return [pscustomobject]@{ Run = @($run); Skipped = @($skipped) }
 }
 
 function Get-AcceptanceFinal {

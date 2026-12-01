@@ -1052,6 +1052,11 @@ environment. A script is classified from its code (comments stripped):
 beside the workers), or **exclusive** (clipboard, HKCU, the installer, box-wide
 leak counts, builds, nested harnesses — nothing runs beside it). Rules for you:
 
+- **`due` does not re-run a row ACKED to an open task** (T3326). Its red is
+  owned and `validate` already passes on it, so the sweep names it as
+  `ACKED, not run (<task>, <status>)` and moves on. The turn whose claimed
+  (in-progress) task owns the ack DOES run it, and `-IncludeAcked` runs every
+  one. On 2026-11-30 that was 11 rows and 175-777s of script time per sweep.
 - **A script that measures wall-clock cost declares `# @timing-sensitive`** in
   its header and then runs with nothing beside it; `# @parallel-unsafe` is the
   general opt-out. `classify -Scripts x.ps1` shows how a script will be run and

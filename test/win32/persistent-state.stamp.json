@@ -1,19 +1,19 @@
 {
     "guard":  "persistent-state",
     "script":  "test/win32/persistent-state.ps1",
-    "generated":  "2026-11-26T19:32:20-08:00",
-    "commit":  "f29f5e3e21",
+    "generated":  "2026-11-30T18:03:19-08:00",
+    "commit":  "61c4e135dc",
     "uncommitted":  [
                         "scripts/acceptance-parallel.ps1"
                     ],
     "files":  {
-                  "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
+                  "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
                   "test/win32/lib/FixtureClaim.ps1":  "f8c955e89e3819bf81f920f337fb0814c434da6ac6ea611427f403bb11057106",
                   "test/win32/lib/PersistentState.ps1":  "a7a054ff7c652f5ab83cf1a1d597360d40b2ac30ee2e4f1e0ceebf106558c26d",
                   "test/win32/persistent-state.ps1":  "f5e97ca7b058c447addf8a4a3b475ec5ecdd29ffcbc3286792e340fe7b6cd22c"
               },
     "code":  {
-                 "scripts/acceptance-parallel.ps1":  "code1:accabcd0dd148e6fc447d64f8ee018a01824494305b1fdaf8bb97694924bafb8",
+                 "scripts/acceptance-parallel.ps1":  "code1:422c6ef2cc48a1f7fe04a8515ab14cc4090f35aff94e9634b8d7c9f10c9af858",
                  "test/win32/lib/FixtureClaim.ps1":  "code1:a4c6504902524b2c24e45b524f7d3cee35e44ec7f7d27c1235dfe27c624cad1c",
                  "test/win32/lib/PersistentState.ps1":  "code1:58325ef412d81a29de7d28fe892ffaaa4ec109198609ff823f4cfe839c20fd3b",
                  "test/win32/persistent-state.ps1":  "code1:f9528e69bf19018fd3438eebd4cc5dcf7e9a9193634c4452b9ba0175bf08fe25"

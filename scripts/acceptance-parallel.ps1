@@ -29,6 +29,12 @@
   and does not make the run red; a person runs it directly while the user is
   away. Rules: scripts\lib\InputDesktopExceptions.ps1.
 
+  `due` does not run a row ACKED to an open task (parity-tasks.ps1 guard-ack)
+  unless that task is in-progress (T3326): the red is owned and validate
+  already passes on it, so re-running it only re-confirms it. It prints as
+  ACKED, not run (<task>, <status>) and does not make the run red; the turn
+  working the owning task, or -IncludeAcked, runs it.
+
   -Width 1 runs the same set strictly one at a time, from the real repo, with
   your environment - the serial baseline, for comparing verdicts.
 
@@ -95,8 +101,15 @@ param(
     # T3839: the @input-desktop-exception declarations to honour. Default: the
     # -Repo checkout's test\win32\lib\TestDesktop.ps1. The harness passes a
     # fixture list (its fake repo's lib is a junction to the real one).
-    [string]$InputDesktopList
+    [string]$InputDesktopList,
+    # T3326: `due` skips rows ACKED to an open task that is not in-progress
+    # (their red is owned); this runs them too.
+    [switch]$IncludeAcked,
+    # T3326 test seam: read the due rows from this file (the shape of
+    # `guard-due.ps1 check -Json`) instead of asking guard-due.
+    [string]$GuardJsonFile
 )
+$ackedNotRun = @()
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Off
@@ -147,11 +160,26 @@ if ($Action -eq 'run') {
     if (-not $Scripts) { throw "run needs -Scripts a.ps1,b.ps1" }
     $jobs = @($Scripts -split ',' | Where-Object { $_.Trim() } | ForEach-Object { [pscustomobject]@{ Script = (Resolve-ApScript $_); Args = '' } })
 } else {
-    $guard = Join-Path $PSScriptRoot 'guard-due.ps1'
-    $raw = & powershell -NoProfile -File $guard check -Json -Repo $Repo 2>$null
+    $raw = if ($GuardJsonFile) { @(Get-Content -LiteralPath $GuardJsonFile) } else {
+        $guard = Join-Path $PSScriptRoot 'guard-due.ps1'
+        & powershell -NoProfile -File $guard check -Json -Repo $Repo 2>$null
+    }
     try { $jobs = @(Get-AcceptanceDueJobs -GuardJson ($raw -join "`n")) }
     catch { throw "guard-due check -Json did not answer JSON: $($raw | Select-Object -First 3)" }
     if ($jobs.Count -eq 0) { "ACCEPTANCE DUE: nothing is due."; exit 0 }
+    # T3326: a row acked to an open task nobody here is working is not this
+    # turn's to re-confirm. Named, never silently dropped.
+    $split = Split-AcceptanceAckedJobs -Jobs $jobs -IncludeAcked:$IncludeAcked
+    $ackedNotRun = @($split.Skipped)
+    $jobs = @($split.Run)
+    foreach ($a in $ackedNotRun) {
+        "  ACKED, not run ({0}, {1}) {2}{3}: its red is owned - the owning task's turn runs it; -IncludeAcked runs it here" -f `
+            $a.AckedBy, $a.AckedStatus, (Split-Path -Leaf $a.Script), $(if ($a.Args) { " $($a.Args)" } else { '' })
+    }
+    if ($jobs.Count -eq 0) {
+        "ACCEPTANCE DUE: nothing this turn owes - {0} due script(s) ACKED to open tasks, not run (-IncludeAcked runs them)" -f $ackedNotRun.Count
+        exit 0
+    }
 }
 
 # T3839: a script on the TestDesktop.ps1 @input-desktop-exception list is never
@@ -251,6 +279,7 @@ $summary = [pscustomobject]@{
     wallSeconds = [int]$clock.Elapsed.TotalSeconds; scriptSeconds = [int]$busy
     build = $fresh.State; notRun = $notRun
     inputDesktopNotRun = @($deskNotRun | ForEach-Object { Split-Path -Leaf $_.Script })
+    ackedNotRun = @($ackedNotRun | ForEach-Object { [pscustomobject]@{ script = (Split-Path -Leaf $_.Script); args = $_.Args; task = $_.AckedBy; status = $_.AckedStatus } })
     final = $final; runs = @($results | Select-Object Seq, Name, Class, Slot, Phase, Kind, Line, ExitCode,
             @{ n = 'Started'; e = { $_.Started.ToString('o') } }, @{ n = 'Ended'; e = { $_.Ended.ToString('o') } }, Log, ErrLog)
     scheduleViolations = $overlap
@@ -282,6 +311,7 @@ $red = @($final | Where-Object { $_.Kind -notin @('pass', 'skip') })
 $counts = ($final | Group-Object Kind | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Count)" }) -join ' '
 if ($notRun.Count -gt 0) { $counts += " not-run=$($notRun.Count)" }
 if ($deskNotRun.Count -gt 0) { $counts += " input-desktop-not-run=$($deskNotRun.Count)" }
+if ($ackedNotRun.Count -gt 0) { $counts += " acked-not-run=$($ackedNotRun.Count)" }
 if ($stateChanges.Count -gt 0) { $counts += " state-changes=$($stateChanges.Count)" }
 "ACCEPTANCE {0}: {1} in {2:N0}s wall ({3:N0}s of script time, width {4}) - {5}" -f $(if ($red.Count -eq 0 -and $overlap.Count -eq 0 -and $notRun.Count -eq 0 -and $stateChanges.Count -eq 0) { 'GREEN' } else { 'RED' }),
     $final.Count, $clock.Elapsed.TotalSeconds, $busy, $Width, $counts

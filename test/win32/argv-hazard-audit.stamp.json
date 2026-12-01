@@ -1,13 +1,14 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-11-30T04:03:08-08:00",
-    "commit":  "0d966e2062",
+    "generated":  "2026-11-30T18:03:06-08:00",
+    "commit":  "61c4e135dc",
     "uncommitted":  [
-                        "scripts/parity-tasks.ps1"
+                        "scripts/acceptance-parallel.ps1",
+                        "scripts/lib/AcceptanceParallel.ps1"
                     ],
     "files":  {
-                  "scripts/acceptance-parallel.ps1":  "7cd02b3ad09cfe17adc20d49eebb85ce02ad135c8cbe368ec0d32a5f60a016dc",
+                  "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
                   "scripts/agent-stamp-inputs.ps1":  "c124afe82a09be3273f4c9c09e5461fc91b2ea23d03fbe1f9575b5993e1243a5",
                   "scripts/arp-version-check.ps1":  "5b54ae7cb88d3517dc9c5d250e95c44d7a02a34fdc31ac57656d09b17d088615",
                   "scripts/bell-fade-onscreen.ps1":  "13b481236a845edaab2ae60a6d7ebcf08082c764cc3db6a687c6c60182075f3f",
@@ -66,7 +67,7 @@
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
                   "scripts/ledger-dupes.ps1":  "925bdaab83d54c0917554c09d98a48f3fb90e26c6e1c89be2d2570d6dbb224e2",
                   "scripts/lib/AcceptanceFresh.ps1":  "6cca87511a61fdad80d2a407552895a85edd2134a0e0426cd6fa0f37ad055f8b",
-                  "scripts/lib/AcceptanceParallel.ps1":  "1541915aede06c44569971faada90f316c3a2cb3d89abfe20200451012372bd7",
+                  "scripts/lib/AcceptanceParallel.ps1":  "d92236aa748b8ce95aa5f80ff1d7d2555c66fbade2df466e167d1d8a56cdfa0c",
                   "scripts/lib/ArpVersion.ps1":  "dbeb04f3e14abfdef93e62eb5863b58f6f57bbba814b80607cd2e0194922e9e6",
                   "scripts/lib/BuildCache.ps1":  "14dd97677fbcf5fdc56626b738642e1760a404a04bc2f66dbdc6468d7e0810ff",
                   "scripts/lib/CacheHeal.ps1":  "6cfed7ef0813d88fdbe457354757834a6e557c2172437f4d5022de79656f22f3",

@@ -771,6 +771,8 @@ Concretely, in order, with no stops in between:
    red beside others is re-run alone, and `PARALLEL-SENSITIVE` means: mark that
    script. Rules and the `-Width 1` serial baseline: `docs/claude/testing.md`.
    Still never beside a floor LANE (the T401 rule above stands).
+   A row ACKED to an open task is named `ACKED, not run` and skipped unless
+   that task is the one you have claimed (T3326); `-IncludeAcked` runs them all.
 
    **Run ONE sweep, and wait for THAT one** (T2717). If you background a
    sweep, do not launch another while it runs: a second `due` (or `harness`)

@@ -82,6 +82,12 @@
        same script runs and is red (negative control); a "-Live only" entry
        refuses only the -Live run; and on the real list translucent-window.ps1
        is refused while guard-due reads its row as advisory.
+    L  T3326. `due` does not re-run a row ACKED to an open task: a planted acked
+       red is named ACKED, not run with its task, never started, and the run
+       stays green; a row acked to the in-progress task runs (the turn working
+       the red needs it), as do unacked rows and a script with one unacked row
+       of two; an all-acked set starts nothing; -IncludeAcked runs the acked
+       red and scores it red (negative control).
 
   The "app" here is a renamed copy of ping.exe started with no window, and the
   scripts are fixtures written into a throwaway repo under %TEMP%, so the run
@@ -778,6 +784,53 @@ onexistent\ghoztty-agent.exe') } finally { $rk.Close() }
     $kRow = @(($kGd -join "`n") | ConvertFrom-Json | ForEach-Object { $_ })
     Check 'K6 guard-due reads the translucent-window row as ADVISORY (reported, never a validate gate)' `
         ($kRow.Count -eq 1 -and $kRow[0].Advisory -eq $true) ("rows=$($kRow.Count) advisory=$($kRow[0].Advisory)")
+
+    # ---- L: a due row ACKED to an open task is not re-run (T3326) ---------------
+    # The due rows come from a fixture file in guard-due check -Json's shape.
+    # lown is acked to a todo task and is RED if it runs; lmine is acked to the
+    # in-progress task (the turn working it); lfree has no ack; lshare has one
+    # acked row and one unacked row for the same script. Each leaves a marker.
+    $lMk = { param($n) Join-Path $fixLog "$n-ran.txt" }
+    foreach ($n in 'lown', 'lmine', 'lfree', 'lshare') { Remove-Item -LiteralPath (& $lMk $n) -Force -ErrorAction SilentlyContinue }
+    Write-Fixture (Join-Path $fake 'test\win32\lown.ps1') "Set-Content -LiteralPath (Join-Path `$env:AP_FIXTURE_LOG 'lown-ran.txt') -Value ran`n'1 FAILURE(S)'`nexit 1`n"
+    foreach ($n in 'lmine', 'lfree', 'lshare') {
+        Write-Fixture (Join-Path $fake "test\win32\$n.ps1") "Set-Content -LiteralPath (Join-Path `$env:AP_FIXTURE_LOG '$n-ran.txt') -Value ran`n'ALL PASS'`n"
+    }
+    function New-LRow([string]$n, [string]$by, [string]$st) {
+        [pscustomobject]@{ Name = $n; Kind = 'due'; Advisory = $false; Script = "test\win32\$($n -replace '\d$','').ps1"; RunArgs = ''; Files = @('x')
+            AckedBy = $by; AckedStatus = $st; AckedTitle = $(if ($by) { "fixture red owned by $by" } else { '' }); AckExpired = '' }
+    }
+    $lJson = Join-Path $fixLog 'guard-due-fixture.json'
+    $lRows = @((New-LRow 'lown' 'T9001' 'todo'), (New-LRow 'lmine' 'T9002' 'in-progress'), (New-LRow 'lfree' '' ''),
+        (New-LRow 'lshare' 'T9001' 'todo'), (New-LRow 'lshare2' '' ''))
+    Set-Content -LiteralPath $lJson -Value (ConvertTo-Json -Depth 4 -InputObject $lRows) -Encoding ASCII
+    $r = Invoke-Runner "due -GuardJsonFile '$lJson' -Width 1 -NoRebuild -NoStateCheck"
+    Check 'L1 THE ACKED RED is not run and is named with its owning task; the run stays GREEN' `
+        ($r.Code -eq 0 -and $r.Text -match 'ACKED, not run \(T9001, todo\) lown\.ps1' -and $r.Text -match 'ACCEPTANCE GREEN' -and
+        $r.Text -match 'acked-not-run=1' -and -not (Test-Path (& $lMk 'lown'))) ("exit=$($r.Code) lownRan=$(Test-Path (& $lMk 'lown')) :: $($r.Text)")
+    Check 'L2 a row acked to the IN-PROGRESS task (the turn working it) runs, and so do unacked rows' `
+        ((Test-Path (& $lMk 'lmine')) -and (Test-Path (& $lMk 'lfree'))) ("mine=$(Test-Path (& $lMk 'lmine')) free=$(Test-Path (& $lMk 'lfree'))")
+    Check 'L3 a script with one acked and one UNACKED due row still runs' (Test-Path (& $lMk 'lshare')) ''
+    $lSum = Get-Content -Raw (Join-Path $fixLog 'runner\summary.json') | ConvertFrom-Json
+    Check 'L4 summary.json lists the acked script with its task' `
+        (@($lSum.ackedNotRun).Count -eq 1 -and $lSum.ackedNotRun[0].script -eq 'lown.ps1' -and $lSum.ackedNotRun[0].task -eq 'T9001') ($lSum.ackedNotRun | ConvertTo-Json -Compress)
+    $r = Invoke-Runner "due -GuardJsonFile '$lJson' -Width 1 -NoRebuild -NoStateCheck -IncludeAcked"
+    Check 'L5 negative control: -IncludeAcked runs the acked script, and it scores red' `
+        ($r.Code -eq 1 -and (Test-Path (& $lMk 'lown')) -and $r.Text -match 'ACCEPTANCE RED' -and $r.Text -notmatch 'ACKED, not run') ("exit=$($r.Code) :: $($r.Text)")
+    Remove-Item -LiteralPath (& $lMk 'lown') -Force -ErrorAction SilentlyContinue
+    Set-Content -LiteralPath $lJson -Value (ConvertTo-Json -Depth 4 -InputObject @((New-LRow 'lown' 'T9001' 'todo'))) -Encoding ASCII
+    $r = Invoke-Runner "due -GuardJsonFile '$lJson' -Width 1 -NoRebuild -NoStateCheck"
+    Check 'L6 a due set that is ALL acked starts nothing and exits 0' `
+        ($r.Code -eq 0 -and $r.Text -match 'nothing this turn owes - 1 due script\(s\) ACKED' -and $r.Text -notmatch 'BUILD ' -and -not (Test-Path (& $lMk 'lown'))) ("exit=$($r.Code) :: $($r.Text)")
+    # Two acks on one script: the claimed (in-progress) one decides.
+    $lTwo = ConvertTo-Json -Depth 4 -InputObject @((New-LRow 'lown' 'T9001' 'todo'), (New-LRow 'lown2' 'T9002' 'in-progress'))
+    $lSplit = Split-AcceptanceAckedJobs -Jobs @(Get-AcceptanceDueJobs -GuardJson $lTwo)
+    Check 'L7 a script acked to two tasks runs when either owning task is in-progress' `
+        ($lSplit.Run.Count -eq 1 -and $lSplit.Skipped.Count -eq 0 -and $lSplit.Run[0].AckedBy -eq 'T9002') ("run=$($lSplit.Run.Count) skipped=$($lSplit.Skipped.Count)")
+    Remove-Item -LiteralPath $lJson -Force -ErrorAction SilentlyContinue
+    foreach ($n in 'lown', 'lmine', 'lfree', 'lshare') {
+        Remove-Item -LiteralPath (Join-Path $fake "test\win32\$n.ps1"), (& $lMk $n) -Force -ErrorAction SilentlyContinue
+    }
 }
 catch { Write-Host "FAIL  the harness threw: $($_.Exception.Message) at $($_.InvocationInfo.ScriptLineNumber)"; $script:Failures++ }
 finally {
