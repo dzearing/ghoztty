@@ -65,7 +65,17 @@
 # the glass-dim sheet difference) and MUST fail.
 #
 #   powershell -NoProfile -File test\win32\pane-elevation.ps1
-param([string]$ExePath, [switch]$NegativeControl, [switch]$Interactive)
+#
+# CHROME (T4000). Since T3954 the desk, the gaps, the glow and the glass
+# chrome are drawn on the composition chrome host's visual, which the
+# synchronous capture (a forced WM_PAINT into a memory DC) never sees - it
+# read every desk probe as black. So the default run leaves
+# GHOZTTY_COMP_CHROME unset, reads what DWM composes (Get-ElevShot, the
+# T3981 shape pane-stack-strip.ps1 uses) and asserts the host was really
+# built. -GdiChrome is the opt-out leg (GHOZTTY_COMP_CHROME=0), read with the
+# synchronous capture as before; it never stamps the guard, because the
+# guard covers the chrome the product ships.
+param([string]$ExePath, [switch]$NegativeControl, [switch]$Interactive, [switch]$GdiChrome)
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
 $ErrorActionPreference = 'Stop'
@@ -74,10 +84,11 @@ $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
 if ($ExePath) { $exe = $ExePath }
 
 $env:GHOZTTY_PIPE_SUFFIX = "-elevtest$PID"
+$savedCompChrome = $env:GHOZTTY_COMP_CHROME
+if ($GdiChrome) { $env:GHOZTTY_COMP_CHROME = '0' } else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
 $conf = Join-Path $env:TEMP "ghoztty-pane-elevation-$PID.conf"
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
-. (Join-Path $PSScriptRoot 'lib\PaintWait.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\PaneCapture.ps1')
 . (Join-Path $PSScriptRoot 'lib\WindowComposite.ps1')
@@ -88,6 +99,19 @@ $script:skipped = 0
 function Assert([bool]$cond, [string]$label) {
     if ($cond) { $script:pass++; Write-Host "PASS  $label" }
     else { $script:fail++; Write-Host "FAIL  $label" -ForegroundColor Red }
+}
+
+# T4000: the window as the user sees it. On the composition chrome (the
+# default since T3954) that is what DWM composes, taken twice with a settle
+# between so a copy that landed mid-commit is not the one kept; on
+# -GdiChrome it is the synchronous repaint.
+function Get-ElevShot([IntPtr]$w) {
+    if ($GdiChrome) { return Get-TestWindowPixels -Window $w -Sync }
+    $r = 'T4000: on the composition chrome (the default since T3954) the desk, gaps, glow and glass chrome are drawn into the chrome host visual, which a synchronous capture (a forced WM_PAINT into a memory DC) never sees'
+    Close-TestWindowPixels -Shot (Get-TestWindowPixels -Window $w -TornReason $r)
+    # settle: a DWM copy can land mid-commit, so the second read, a few frames later, is the one kept (pane-stack-strip D9's shape)
+    Start-Sleep -Milliseconds 200
+    return Get-TestWindowPixels -Window $w -TornReason $r
 }
 
 function Kill-RepoInstances {
@@ -234,6 +258,17 @@ try {
 $g = Start-Gui 'elevated' $common
 $launched += $script:GhozttyTestDesktopPids
 $top = $g.Top
+# T4000: say which chrome the desk probes below read. The default leg must
+# really be the composition host - were the default ever to flip back it
+# would quietly test the GDI chrome twice - and -GdiChrome must not be.
+$hostReady = $false
+for ($t = 0; $t -lt 20 -and -not $hostReady; $t++) {
+    $hostReady = (Test-Path $errlog) -and [bool](Select-String -Path $errlog -Pattern 'chrome composition host ready' -SimpleMatch -Quiet)
+    if (-not $hostReady -and -not $GdiChrome) { Start-Sleep -Milliseconds 250 }
+    if ($GdiChrome) { break }
+}
+if ($GdiChrome) { Assert (-not $hostReady) 'C0: -GdiChrome - the window built no composition chrome host (GHOZTTY_COMP_CHROME=0)' }
+else { Assert $hostReady 'C0: the default chrome is the composition host - its desk is what the probes below read (log: chrome composition host ready)' }
 $m = Get-MarginPx $g.Scale
 $i = Get-InsetPx $g.Scale
 $p = $g.Panes[0]
@@ -259,7 +294,7 @@ if ($null -ne $hits) {
 }
 
 # The desk: the right margin, halfway down the pane.
-$shot = Get-TestWindowPixels -Window $top -Sync
+$shot = Get-ElevShot $top
 try {
     $distinct = Get-TestDistinctColors -Shot $shot -Whole
     if ($distinct -lt 4) {
@@ -286,7 +321,7 @@ if ($panes.Count -eq 2) {
     Assert ($gap -eq $m + 2 * $i) 'elevated: the panes are one spacing (+ both rims) apart'
     Assert ($A.Left -eq $B.Left -and $A.Right -eq $B.Right) 'elevated: both cards share their left and right edges'
 
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         $gx = [int](($A.Left + $A.Right) / 2)
         $gy = [int](($A.Bottom + $B.Top) / 2)
@@ -318,7 +353,7 @@ if ($panes.Count -eq 2) {
     function Test-Near($px, [int[]]$rgb, [int]$tol = 8) {
         return ([math]::Abs($px.R - $rgb[0]) -le $tol) -and ([math]::Abs($px.G - $rgb[1]) -le $tol) -and ([math]::Abs($px.B - $rgb[2]) -le $tol)
     }
-    $hoverShot = Get-TestHoverCapture -Hwnd $top -X $gx -Y $gy
+    $hoverShot = Get-TestHoverCapture -Hwnd $top -Composed:(-not $GdiChrome) -X $gx -Y $gy
     if ($null -eq $hoverShot -or $null -eq $deskGap) {
         $script:skipped++; Write-Host "SKIP  T2253 hover bar: no hovered capture ($(Get-LastHoverCaptureError))"
     } else {
@@ -351,7 +386,7 @@ if ($panes.Count -eq 2) {
         Assert $false "T2253 drag: the app reported a drag bar (bar=$db, panes=$($mid.Count))"
     } else {
         $dy = [int](($mid[0].Bottom + $mid[1].Top) / 2)
-        $ds = Get-TestWindowPixels -Window $top -Sync
+        $ds = Get-ElevShot $top
         try { $dp = Get-TestPixel -Shot $ds -X $gx -Y $dy } finally { Close-TestWindowPixels $ds }
         Write-Host "      drag mid-gap pixel = $($dp.R),$($dp.G),$($dp.B) (bar $($db -join ','))"
         Assert (Test-Near $dp $db) 'T2253 drag: the dragged gap shows the accent bar at full strength'
@@ -361,7 +396,7 @@ if ($panes.Count -eq 2) {
     # Released, the pointer not moved: no readable cursor off the input
     # desktop, so the hover re-asked at release is "nowhere" - nothing lit.
     if ($null -ne $db -and $mid.Count -eq 2) {
-        $rs = Get-TestWindowPixels -Window $top -Sync
+        $rs = Get-ElevShot $top
         try { $rp = Get-TestPixel -Shot $rs -X $gx -Y $dy } finally { Close-TestWindowPixels $rs }
         Write-Host "      released mid-gap pixel = $($rp.R),$($rp.G),$($rp.B)"
         Assert (Test-DeskPixel $rp) 'T2253 release: the gap is the plain desk again once the drag lets go'
@@ -407,7 +442,7 @@ if ($null -eq $gs) {
     Assert ((Get-ColorDistance $gs.Left $gs.Right) -ge 6) 'glass: the two ends differ - the gradient runs through the pane'
     # The seam: the pane's right edge against 60% of the desk just outside
     # the card, at the same height (the margin's desk, past the rim).
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         $mx = [int]($p.Right + $i + 2)
         $my = [int]($p.Top + $gs.EdgeY)
@@ -461,7 +496,7 @@ if ($hv.Count -eq 1) {
         if ($null -eq $s) { continue }
         if ($s.Width -eq $hw -and $s.Height -eq $hh -and $null -eq $heroShot) { $heroShot = $s } else { Close-TestPaneCapture $s }
     }
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         $ey = [int]($hh * 0.9)
         # The divider's band left of its line is the bare desk (Mac leaves it clear).
@@ -546,7 +581,7 @@ foreach ($case in @(
             $hits = Get-TestWindowRegionHits -Window ([IntPtr]$h.Hwnd) -Points @(0, 0, ($hw - 1), ($hh - 1))
             Assert (($null -eq $hits) -or ($hits[0] -and $hits[1])) "$($case.Label): the hero pane is not cut to a card (square corners, as Mac)"
         }
-        $shot = Get-TestWindowPixels -Window $top -Sync
+        $shot = Get-ElevShot $top
         try {
             $below = Get-TestPixel -Shot $shot -X ([int]($h.Left + ($h.Right - $h.Left) / 4)) -Y ([int]($cs.Bottom - [math]::Ceiling($m / 2)))
             $right = Get-TestPixel -Shot $shot -X ([int]($cs.Right - [math]::Ceiling($m / 2))) -Y ([int](($h.Top + $h.Bottom) / 2))
@@ -582,7 +617,7 @@ function Get-ChromeProbe([IntPtr]$top, $pane, [double]$scale) {
     $cs = Get-ClientScreen $top
     $chromeBottom = [int]($pane.Top - (Get-MarginPx $scale) - (Get-InsetPx $scale))
     $w = $cs.Right - $cs.Left
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 4) { return $null }
         $ys = @(([int]$cs.Top + 1), ($chromeBottom - 2))
@@ -691,7 +726,7 @@ function Get-BandProbes([string]$label, [string[]]$extra) {
     }
     Assert ($p1.Top -gt $p0.Top) "$label`: rearrange mode grew a header band above the pane ($($p0.Top) -> $($p1.Top))"
     $r = [pscustomobject]@{ Head = $null; HeadDesk = $null; Margin = $null; MarginDesk = $null; Card = $null; CardTop = $null }
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         if ((Get-TestDistinctColors -Shot $shot -Whole) -ge 4) {
             # Half a 24 DIP band above the pane, three quarters across it: past
@@ -724,7 +759,7 @@ function Get-BandProbes([string]$label, [string[]]$extra) {
             # sheet over nearly the same desk, out of the shadow's reach.
             $r.CardTop = Get-TestPixel -Shot $os -X ([int]($ov.Left + ($ov.Right - $ov.Left) * 0.5)) -Y ([int]$ov.Top + 3)
         } finally { Close-TestWindowPixels $os }
-        $ts = Get-TestWindowPixels -Window $top -Sync
+        $ts = Get-ElevShot $top
         try { $r.MarginDesk = Get-TestPixel -Shot $ts -X ([int]$ov.Right + $i + 2) -Y $my } finally { Close-TestWindowPixels $ts }
     }
     foreach ($k in 'Head', 'HeadDesk', 'Margin', 'MarginDesk', 'Card', 'CardTop') {
@@ -821,7 +856,7 @@ $p = $g.Panes[0]
 $mx = [int]($p.Right + [math]::Floor(($m + $i) / 2))
 $my = [int](($p.Top + $p.Bottom) / 2)
 function Get-MarginPixel([string]$label) {
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         $c = Get-TestPixel -Shot $shot -X $mx -Y $my
         if ($null -ne $c) { Write-Host "      $label right-margin pixel ($mx,$my) = $($c.R),$($c.G),$($c.B)" }
@@ -838,16 +873,21 @@ Assert (Send-TestKeys -Window $top -Target ([IntPtr]$p.Hwnd) -Modifiers ctrl, al
 $op = $null
 if ($null -ne $tr) {
     $trSum = $tr.R + $tr.G + $tr.B
-    $wOp = Wait-TestPaint -Window $top -KeepShot -Until {
-        param($s)
-        $c = Get-TestPixel -Shot $s -X $mx -Y $my
-        ($null -ne $c) -and ([math]::Abs(($c.R + $c.G + $c.B) - $trSum) -gt 12)
+    # T4000: polled through Get-ElevShot, not Wait-TestPaint - that helper
+    # takes the synchronous capture, which on the composition chrome never
+    # sees the desk at all.
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $polls = 0; $met = $false
+    while ($true) {
+        $polls++
+        $s = Get-ElevShot $top
+        try { $op = Get-TestPixel -Shot $s -X $mx -Y $my } finally { Close-TestWindowPixels $s }
+        $met = ($null -ne $op) -and ([math]::Abs(($op.R + $op.G + $op.B) - $trSum) -gt 12)
+        if ($met -or $sw.ElapsedMilliseconds -ge 3000) { break }
+        Start-Sleep -Milliseconds 100
     }
-    try {
-        $op = Get-TestPixel -Shot $wOp.Shot -X $mx -Y $my
-        if ($null -ne $op) { Write-Host "      toggled opaque right-margin pixel ($mx,$my) = $($op.R),$($op.G),$($op.B)" }
-    } finally { Close-TestWindowPixels $wOp.Shot }
-    Write-Host "      the opaque desk reached a capture after $($wOp.ElapsedMs)ms ($($wOp.Polls) poll(s); met=$($wOp.Met))"
+    if ($null -ne $op) { Write-Host "      toggled opaque right-margin pixel ($mx,$my) = $($op.R),$($op.G),$($op.B)" }
+    Write-Host "      the opaque desk reached a capture after $($sw.ElapsedMilliseconds)ms ($polls poll(s); met=$met)"
 }
 if ($null -eq $tr -or $null -eq $op) {
     $script:skipped++; Write-Host 'SKIP  translucent desk probe: margin pixel off the capture'
@@ -884,7 +924,7 @@ function Get-GlowLift($shot, $pane, [double]$OutDip = 3) {
 }
 function Get-GlowState([string]$label) {
     $panes = @(Get-Panes $top | Sort-Object Top)
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 4) { return $null }
         $lifts = @($panes | ForEach-Object { Get-GlowLift $shot $_ })
@@ -961,7 +1001,7 @@ $tints = @()
 foreach ($ix in 0, 1) {
     $ss = Get-GlassSamples $top "glass dim #$ix" -Index $ix
     if ($null -eq $ss) { continue }
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-ElevShot $top
     try {
         # The far side of the margin: past the focused card's glow (~8pt) and
         # the sheet's shadow, either of which would bias the reference.
@@ -1113,7 +1153,7 @@ $p = (Get-Panes $top)[0]
 # The band starts where the card's inside does: the pane's old top less the
 # banner it had, i.e. the top it had before both - $p0.
 $bandL = [int]$p.Left; $bandT = [int]$p0.Top; $bandR = [int]$p.Right
-$shot = Get-TestWindowPixels -Window $top -Sync
+$shot = Get-ElevShot $top
 try {
     if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 4) {
         $script:skipped++; Write-Host 'SKIP  header corner probes: empty capture'
@@ -1193,7 +1233,7 @@ function Measure-ViewerCard([string]$Label, [string]$File, [scriptblock]$Accept)
         # paint. A pane that logged "no web view" will never get there.
         for ($t = 0; $t -lt 40 -and -not $ok; $t++) {
             Start-Sleep -Milliseconds 400
-            $shot = Get-TestWindowPixels -Window $top -Sync
+            $shot = Get-ElevShot $top
             try {
                 $px = Get-TestPixel -Shot $shot -X $x -Y $y
             } finally { Close-TestWindowPixels $shot }
@@ -1279,6 +1319,8 @@ Remove-Item $html -ErrorAction SilentlyContinue
     Kill-RepoInstances
     Remove-Item $conf -ErrorAction SilentlyContinue
     Remove-Item $errlog -ErrorAction SilentlyContinue
+    if ($null -ne $savedCompChrome) { $env:GHOZTTY_COMP_CHROME = $savedCompChrome }
+    else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)
@@ -1290,7 +1332,7 @@ if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
 }
 
 Complete-TestBody
-if ($script:fail -eq 0 -and -not $NegativeControl) {
+if ($script:fail -eq 0 -and -not $NegativeControl -and -not $GdiChrome) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard pane-elevation -Repo $repo 2>&1 | ForEach-Object { "  $_" }
 }

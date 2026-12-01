@@ -6021,9 +6021,12 @@ $GuardTable = @(
             'src\apprt\win32\desk_palette.zig',
             'src\apprt\win32\PaneDesk.zig',
             'src\apprt\win32\split_geometry.zig',
-            'test\win32\pane-elevation.ps1',
-            # T1372: its toggle wait polls through this
-            'test\win32\lib\PaintWait.ps1'
+            # T4000: the desk, gaps, glow and glass chrome are drawn on the
+            # composition chrome host by default (T3954), and this file is
+            # where that default lives - flipping it left this stamp CURRENT
+            # over a harness that read every desk probe as black.
+            'src\apprt\win32\chrome_comp.zig',
+            'test\win32\pane-elevation.ps1'
         )
     },
     # T2670: the two fragment shaders that find their pixel from gl_FragCoord
