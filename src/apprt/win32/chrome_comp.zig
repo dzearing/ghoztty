@@ -627,20 +627,18 @@ pub fn diffRects(cur: []const u32, prev: []const u32, w: i32, h: i32, raw: Rect,
     var y = r.top;
     while (y < r.bottom) : (y += 1) {
         const row = @as(usize, @intCast(y)) * cw;
-        var lo: i32 = r.right;
-        var hi: i32 = r.left;
-        var x = r.left;
-        while (x < r.right) : (x += 1) {
-            const i = row + @as(usize, @intCast(x));
-            if ((cur[i] ^ prev[i]) & 0x00FF_FFFF != 0) {
-                lo = @min(lo, x);
-                hi = x + 1;
-            }
-        }
-        if (hi <= lo) {
+        const a = row + @as(usize, @intCast(r.left));
+        const b = row + @as(usize, @intCast(r.right));
+        // The first changed pixel from the left, then the last from the
+        // right (T3992): a row a glide moved costs two short scans, not the
+        // whole width, and an unchanged row one pass in vector blocks.
+        const first = firstDiff(cur, prev, a, b) orelse {
             open = false;
             continue;
-        }
+        };
+        const last = lastDiff(cur, prev, first, b);
+        const lo: i32 = r.left + @as(i32, @intCast(first - a));
+        const hi: i32 = r.left + @as(i32, @intCast(last - a)) + 1;
         if (open and out[n - 1].left == lo and out[n - 1].right == hi) {
             out[n - 1].bottom = y + 1;
         } else if (n == out.len) {
@@ -652,6 +650,43 @@ pub fn diffRects(cur: []const u32, prev: []const u32, w: i32, h: i32, raw: Rect,
         open = true;
     }
     return out[0..n];
+}
+
+/// `diffRects`' scan width (T3992): 32 pixels compared at once. The scalar
+/// loop it replaced cost 2.3 ms a call over a 1857x826 desk in Debug, and a
+/// flat glide tick makes two calls.
+const diff_lanes = 32;
+const DiffVec = @Vector(diff_lanes, u32);
+const diff_colour: DiffVec = @splat(0x00FF_FFFF);
+
+fn pixelDiffers(cur: []const u32, prev: []const u32, i: usize) bool {
+    return (cur[i] ^ prev[i]) & 0x00FF_FFFF != 0;
+}
+
+fn blockDiffers(cur: []const u32, prev: []const u32, i: usize) bool {
+    const c: DiffVec = cur[i..][0..diff_lanes].*;
+    const p: DiffVec = prev[i..][0..diff_lanes].*;
+    return @reduce(.Or, (c ^ p) & diff_colour) != 0;
+}
+
+/// The index of the first pixel in `[a, b)` whose colour differs, or null.
+fn firstDiff(cur: []const u32, prev: []const u32, a: usize, b: usize) ?usize {
+    var i = a;
+    while (i + diff_lanes <= b and !blockDiffers(cur, prev, i)) i += diff_lanes;
+    while (i < b) : (i += 1) if (pixelDiffers(cur, prev, i)) return i;
+    return null;
+}
+
+/// The index of the last pixel in `[a, b)` whose colour differs; `a` when
+/// none after it does (the caller knows `a` differs).
+fn lastDiff(cur: []const u32, prev: []const u32, a: usize, b: usize) usize {
+    var j = b;
+    while (j >= a + diff_lanes and !blockDiffers(cur, prev, j - diff_lanes)) j -= diff_lanes;
+    while (j > a) {
+        j -= 1;
+        if (pixelDiffers(cur, prev, j)) return j;
+    }
+    return a;
 }
 
 fn copyRect(dst: []u32, src: []const u32, w: i32, r: Rect) void {
@@ -2950,6 +2985,77 @@ test "T2545: the flat desk uploads only the rows that changed, as row bands" {
     rs = diffRects(&cur, &prev, 8, 6, whole, out[0..2]);
     try std.testing.expectEqual(@as(usize, 2), rs.len);
     try std.testing.expectEqual(Rect{ .left = 0, .top = 2, .right = 8, .bottom = 6 }, rs[1]);
+}
+
+test "T3992: the block scan finds the same row bands as a pixel-by-pixel scan" {
+    // Rows wider than two blocks, with a tail, so every path of the scan
+    // runs: a whole block skipped, a change inside a block, the tail.
+    const w = 2 * diff_lanes + 13;
+    const h = 24;
+    var cur = [_]u32{0x00101014} ** (w * h);
+    var prev = [_]u32{0x00101014} ** (w * h);
+    var prng = std.Random.DefaultPrng.init(3992);
+    const rnd = prng.random();
+    var out: [64]Rect = undefined;
+    var want: [64]Rect = undefined;
+    const whole: Rect = .{ .left = 0, .top = 0, .right = w, .bottom = h };
+    // Two changes in one row, blocks apart: the band spans both.
+    cur[3 * w + 2] = 0x00FFFFFF;
+    cur[3 * w + w - 1] = 0x00FFFFFF;
+    var rs = diffRects(&cur, &prev, w, h, whole, &out);
+    try std.testing.expectEqual(@as(usize, 1), rs.len);
+    try std.testing.expectEqual(Rect{ .left = 2, .top = 3, .right = w, .bottom = 4 }, rs[0]);
+    // A whole row changed, a strip down a later block, and one in the tail.
+    @memcpy(&prev, &cur);
+    for (0..w) |x| cur[5 * w + x] = 0x00202020;
+    for (8..12) |y| cur[y * w + diff_lanes + 5] = 0x00808080;
+    cur[20 * w + 2 * diff_lanes + 7] = 0x00808080;
+    rs = diffRects(&cur, &prev, w, h, whole, &out);
+    try std.testing.expectEqual(@as(usize, 3), rs.len);
+    try std.testing.expectEqual(Rect{ .left = 0, .top = 5, .right = w, .bottom = 6 }, rs[0]);
+    try std.testing.expectEqual(Rect{ .left = diff_lanes + 5, .top = 8, .right = diff_lanes + 6, .bottom = 12 }, rs[1]);
+    try std.testing.expectEqual(Rect{ .left = 2 * diff_lanes + 7, .top = 20, .right = 2 * diff_lanes + 8, .bottom = 21 }, rs[2]);
+    for (0..200) |_| {
+        @memcpy(&prev, &cur);
+        // A few changed pixels, some only in the alpha byte (not a change).
+        const k = rnd.uintLessThan(usize, 40);
+        for (0..k) |_| {
+            const i = rnd.uintLessThan(usize, w * h);
+            cur[i] ^= if (rnd.boolean()) 0xFF00_0000 else rnd.intRangeAtMost(u32, 1, 0x00FF_FFFF);
+        }
+        const l: i32 = @intCast(rnd.uintLessThan(u32, w));
+        const t: i32 = @intCast(rnd.uintLessThan(u32, h));
+        const raw: Rect = .{ .left = l, .top = t, .right = rnd.intRangeAtMost(i32, l + 1, w), .bottom = rnd.intRangeAtMost(i32, t + 1, h) };
+        const got = diffRects(&cur, &prev, w, h, raw, &out);
+        // The reference: every pixel of every row, as before T3992.
+        var n: usize = 0;
+        var open = false;
+        var y = raw.top;
+        while (y < raw.bottom) : (y += 1) {
+            var lo: i32 = raw.right;
+            var hi: i32 = raw.left;
+            var x = raw.left;
+            while (x < raw.right) : (x += 1) {
+                const i: usize = @intCast(y * w + x);
+                if ((cur[i] ^ prev[i]) & 0x00FF_FFFF != 0) {
+                    lo = @min(lo, x);
+                    hi = x + 1;
+                }
+            }
+            if (hi <= lo) {
+                open = false;
+                continue;
+            }
+            if (open and want[n - 1].left == lo and want[n - 1].right == hi) {
+                want[n - 1].bottom = y + 1;
+            } else {
+                want[n] = .{ .left = lo, .top = y, .right = hi, .bottom = y + 1 };
+                n += 1;
+            }
+            open = true;
+        }
+        try std.testing.expectEqualSlices(Rect, want[0..n], got);
+    }
 }
 
 test "T2545: what the flat desk sent is what its shadow holds" {

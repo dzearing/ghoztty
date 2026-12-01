@@ -14103,7 +14103,7 @@ fn reportGlideSplit(self: *Window) void {
     self.glide_split.reset();
     if (!self.drag_perf_on or s.ticks == 0) return;
     log.info("stack glide split ticks={d} cost_mean_us={d} cpu_mean_us={d} offcpu_mean_us={d} " ++
-        "step_us={d} place_us={d} paint_us={d} cards_us={d} overlay_us={d} wait_us={d} flush_us={d} rest_us={d} " ++
+        "step_us={d} place_us={d} paint_us={d} cards_us={d} overlay_us={d} wait_us={d} flush_us={d} side_us={d} rest_us={d} " ++
         "top={s} period_us={d}", .{
         s.ticks,
         s.meanCostUs(),
@@ -14116,6 +14116,7 @@ fn reportGlideSplit(self: *Window) void {
         s.mean(.overlay),
         s.mean(.wait),
         s.mean(.flush),
+        s.mean(.side),
         s.mean(.rest),
         @tagName(s.top()),
         FrameClock.periodNs() / std.time.ns_per_us,
@@ -14476,6 +14477,7 @@ fn stackSlideTick(self: *Window) void {
     const partial0 = self.pane_desk.memo_partial;
     var step_us: u64 = 0;
     var flush_us: u64 = 0;
+    var side_us: u64 = 0;
     // A quiet tick (T2828) ran no layout pass: the pass's parts below hold
     // the last laid tick's, so they read as nothing on this one.
     var laid = true;
@@ -14499,6 +14501,7 @@ fn stackSlideTick(self: *Window) void {
             .cards_us = self.frame_cards_us,
             .overlay_us = self.frame_overlay_us,
             .flush_us = flush_us,
+            .side_us = side_us,
         });
         const vc = ViewerPane.sync_cost;
         const full = (self.pane_desk.memo_misses -% misses0) > (self.pane_desk.memo_partial -% partial0);
@@ -14645,6 +14648,11 @@ fn stackSlideTick(self: *Window) void {
     // The sidebar's card follows the grid's edge in the same frame (T2406;
     // Mac `PaneStageView.didStep`), and its edge's gutter with it.
     if (self.stack_slide_column) {
+        // T3992: its own part of the glide's split, not `rest`.
+        const side_t = if (self.drag_perf_on) std.time.Instant.now() catch null else null;
+        defer if (side_t) |t0| {
+            side_us = if (std.time.Instant.now()) |e| e.since(t0) / std.time.ns_per_us else |_| 0;
+        };
         if (self.sidebar) |sb| sb.gridStepped();
         self.refreshSidebarEdge();
     }

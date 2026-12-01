@@ -260,7 +260,7 @@ function Get-GlideRuns([string]$log, [int]$from, [string]$id, [string]$class) {
 # and says whether the tick computed or waited.
 function Rep-GlideSplit([string]$log, [int]$from, [string]$label = 'stack') {
     $parts = 'cost_mean_us', 'cpu_mean_us', 'offcpu_mean_us', 'step_us', 'place_us', 'paint_us',
-    'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'rest_us'
+    'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'side_us', 'rest_us'
     $sum = @{}; foreach ($p in $parts) { $sum[$p] = [int64]0 }
     $ticks = [int64]0; $runs = 0; $tops = @{}
     $lines = @(Get-Content $log -ErrorAction SilentlyContinue)
@@ -277,17 +277,17 @@ function Rep-GlideSplit([string]$log, [int]$from, [string]$label = 'stack') {
         return
     }
     $m = @{}; foreach ($p in $parts) { $m[$p] = [int]($sum[$p] / $ticks) }
-    $named = 'step_us', 'place_us', 'paint_us', 'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'rest_us'
+    $named = 'step_us', 'place_us', 'paint_us', 'cards_us', 'overlay_us', 'wait_us', 'flush_us', 'side_us', 'rest_us'
     $topPart = ($named | Sort-Object { - $m[$_] } | Select-Object -First 1) -replace '_us$', ''
     $perRun = (@($tops.Keys | Sort-Object | ForEach-Object { "$_ x$($tops[$_])" }) -join ', ')
     # The format is one string in parens: `-f` binds tighter than `+`.
     $fmt = ("  $label split: " + '{0} glides, {1} laid ticks; mean {2}us = cpu {3}us + off-cpu {4}us; ' +
-        'place {5} paint {6} cards {7} overlay {8} wait {9} flush {10} step {11} rest {12} (us); ' +
-        'largest: {13} (per glide: {14})')
+        'place {5} paint {6} cards {7} overlay {8} wait {9} flush {10} step {11} side {12} rest {13} (us); ' +
+        'largest: {14} (per glide: {15})')
     Rep ($fmt -f
         $runs, $ticks, $m['cost_mean_us'], $m['cpu_mean_us'], $m['offcpu_mean_us'], $m['place_us'],
         $m['paint_us'], $m['cards_us'], $m['overlay_us'], $m['wait_us'], $m['flush_us'], $m['step_us'],
-        $m['rest_us'], $topPart, $perRun)
+        $m['side_us'], $m['rest_us'], $topPart, $perRun)
 }
 
 function Get-LineCount([string]$log) {
@@ -405,6 +405,8 @@ function Measure-Glides([int]$repeats, [switch]$BannerOnly) {
         }
         $rows += Sum-Runs 'sidebar' 'grid' @(Get-GlideRuns $log $mark '534c' 'GhozttyWindow')
         $rows += Sum-Runs 'sidebar' 'column' @(Get-GlideRuns $log $mark '5' 'GhozttyPaneSidebar')
+        # T3992: the sidebar grid glide's phases, as the stack row's (T3987).
+        Rep-GlideSplit $log $mark 'sidebar'
 
         # -- stack --------------------------------------------------------
         [void](Set-TestWindowPos -Window $top -X 0 -Y 0 -Width (& $px 760) -Height (& $px 700))

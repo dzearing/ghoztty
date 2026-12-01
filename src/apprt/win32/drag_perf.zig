@@ -618,6 +618,9 @@ pub const GlideStats = struct {
         cards_us: u64 = 0,
         overlay_us: u64 = 0,
         flush_us: u64 = 0,
+        /// The sidebar column and its gutter following the grid's step,
+        /// after the pass (T3992): a sidebar toggle's own share.
+        side_us: u64 = 0,
     };
 
     /// The UI thread's other work between two glide ticks.
@@ -818,9 +821,10 @@ pub const GlideSplit = struct {
     overlay_us: u64 = 0,
     wait_us: u64 = 0,
     flush_us: u64 = 0,
+    side_us: u64 = 0,
 
     /// The phases `top` chooses among, in the order the line prints them.
-    pub const Part = enum { step, place, paint, cards, overlay, wait, flush, rest };
+    pub const Part = enum { step, place, paint, cards, overlay, wait, flush, side, rest };
 
     /// One laid tick: its wall cost, its thread CPU, and its pass's parts.
     pub fn add(self: *GlideSplit, cost_us: u64, cpu_us: u64, parts: GlideStats.Parts) void {
@@ -834,6 +838,7 @@ pub const GlideSplit = struct {
         self.overlay_us +|= parts.overlay_us;
         self.wait_us +|= parts.wait_us;
         self.flush_us +|= parts.flush_us;
+        self.side_us +|= parts.side_us;
     }
 
     pub fn reset(self: *GlideSplit) void {
@@ -857,8 +862,9 @@ pub const GlideSplit = struct {
             .overlay => self.per(self.overlay_us),
             .wait => self.per(self.wait_us),
             .flush => self.per(self.flush_us),
+            .side => self.per(self.side_us),
             .rest => self.per(self.cost_us -| (self.step_us +| self.place_us +| self.paint_us +|
-                self.cards_us +| self.overlay_us +| self.wait_us +| self.flush_us)),
+                self.cards_us +| self.overlay_us +| self.wait_us +| self.flush_us +| self.side_us)),
         };
     }
 
