@@ -248,6 +248,140 @@ pub fn renderKey(
     return .{ .px = px, .w = lw, .h = lh, .reach = reach, .key = key };
 }
 
+/// Which way a card changes length (T2832): along `x` a card folding into a
+/// strip beside it, along `y` one folding into a strip above or below it.
+pub const Stretch = enum { x, y };
+
+/// A layer that fits a card of ANY length along `stretch` (T2832), rendered
+/// once: the card at a `template` length, cut into a leading cap, a one-pixel
+/// middle slice and a trailing cap. Laid with the caps at the card's two ends
+/// and the slice stretched between them, it is the layer `renderKey` would
+/// render at that length - so a card folding into its strip or opening out
+/// of it, which changes length on every frame, renders nothing per frame.
+///
+/// It holds because every pixel of a layer more than `sliceInset` in from
+/// both of the card's ends along the axis is the same down the whole run:
+/// the fill and rim are straight there, the corners are inside the caps, and
+/// the shadow is the Gaussian tail across the nearest straight side. The head
+/// band runs the card's whole width, so it is uniform along `x`; along `y`
+/// the cap reaches past it. A layer kept off a neighbour is not (`Mask`).
+pub const Sliced = struct {
+    /// The layer at the template length.
+    layer: Layer,
+    stretch: Stretch,
+    /// The leading cap's extent in the layer's pixels (the reach outside the
+    /// card plus `inset` inside it); the slice is the row or column after it,
+    /// and the trailing cap is everything after the slice.
+    cap: i32,
+    /// How far in from each end the slice is cut, in the card's pixels.
+    inset: i32,
+
+    pub fn deinit(self: *Sliced, alloc: std.mem.Allocator) void {
+        self.layer.deinit(alloc);
+        self.* = undefined;
+    }
+
+    /// The template layer's length along the axis.
+    pub fn templateLen(self: *const Sliced) i32 {
+        return switch (self.stretch) {
+            .x => self.layer.w,
+            .y => self.layer.h,
+        };
+    }
+
+    /// The trailing cap's extent along the axis.
+    pub fn trailCap(self: *const Sliced) i32 {
+        return self.templateLen() - self.cap - 1;
+    }
+
+    /// The pixel run of the template along the axis at `i`, the other axis
+    /// whole: what the slice or a cap pixel at `i` is.
+    fn at(self: *const Sliced, i: i32, j: i32) u32 {
+        const l = &self.layer;
+        return switch (self.stretch) {
+            .x => l.px[@intCast(j * l.w + i)],
+            .y => l.px[@intCast(i * l.w + j)],
+        };
+    }
+
+    /// The layer for a card `len` long along the axis (the card's own
+    /// length, not the layer's), laid out of the three pieces the way the
+    /// compositor lays them: the leading cap, the slice repeated, the
+    /// trailing cap. Null when `len` is shorter than the template's card -
+    /// the caps would overlap.
+    pub fn assemble(self: *const Sliced, alloc: std.mem.Allocator, len: i32) error{OutOfMemory}!?Layer {
+        const reach = self.layer.reach;
+        const out_len = len + 2 * reach;
+        if (out_len < self.templateLen()) return null;
+        const across = switch (self.stretch) {
+            .x => self.layer.h,
+            .y => self.layer.w,
+        };
+        const lw = if (self.stretch == .x) out_len else across;
+        const lh = if (self.stretch == .x) across else out_len;
+        const px = try alloc.alloc(u32, @intCast(lw * lh));
+        const trail = self.trailCap();
+        var i: i32 = 0;
+        while (i < out_len) : (i += 1) {
+            // Which template run this output run is.
+            const src: i32 = if (i < self.cap) i else if (i >= out_len - trail) self.templateLen() - (out_len - i) else self.cap;
+            var j: i32 = 0;
+            while (j < across) : (j += 1) {
+                const o: usize = @intCast(if (self.stretch == .x) j * lw + i else i * lw + j);
+                px[o] = self.at(src, j);
+            }
+        }
+        var key = self.layer.key;
+        switch (self.stretch) {
+            .x => key.w = len,
+            .y => key.h = len,
+        }
+        return .{ .px = px, .w = lw, .h = lh, .reach = reach, .key = key };
+    }
+};
+
+/// How far in from each end of a card a `Sliced` layer's slice is cut:
+/// `pane_elevation.edgeInnerPx`, past the corner's curve by the deepest
+/// shadow's drop - the shadow is the Gaussian tail across the nearest edge
+/// (`shadowAlpha`), so past its corner patch it no longer depends on where
+/// the card ends. (Measured minimum, T2832: the radius along `x`; along `y`,
+/// where the drop moves the patch, 17 / 28 / 36 px at 1x / 1.5x / 2x against
+/// this bound's 22 / 32 / 41.) Along `y` it reaches past a head band too.
+pub fn sliceInset(key: Key, stretch: Stretch, scale: f32) i32 {
+    const base = pane_elevation.edgeInnerPx(scale);
+    if (stretch == .y) if (key.body) |b| if (b.head != null) return @max(base, b.head_rows + 2);
+    return base;
+}
+
+/// `key`'s layer as a `Sliced` one along `stretch` (T2832). Null when the
+/// card casts nothing, is too short for its caps (`key`'s length below the
+/// template's: render it whole, it is small), or is kept off a neighbour - a
+/// mask's place along the card is not the same down its run, so it cannot be
+/// stretched.
+pub fn renderSliced(
+    alloc: std.mem.Allocator,
+    key: Key,
+    stretch: Stretch,
+    style: pane_elevation.CardStyle,
+    prepared: ?*const pane_elevation.Prepared,
+) error{OutOfMemory}!?Sliced {
+    if (!key.casts() or key.mask.n != 0) return null;
+    const inset = sliceInset(key, stretch, style.scale);
+    const tlen = 2 * inset + 1;
+    const len = switch (stretch) {
+        .x => key.w,
+        .y => key.h,
+    };
+    if (len < tlen) return null;
+    var t = key;
+    switch (stretch) {
+        .x => t.w = tlen,
+        .y => t.h = tlen,
+    }
+    const layer = (try renderKey(alloc, t, style, prepared)) orelse return null;
+    return .{ .layer = layer, .stretch = stretch, .cap = layer.reach + inset, .inset = inset };
+}
+
 /// Clear the layer where `card` (in the layer's own pixels) covers it:
 /// wholly inside its straight sides, and by the card's coverage along its
 /// antialiased edge and corners. Clipped to the layer, so a neighbour that
@@ -668,6 +802,181 @@ test "T2742: a body key keeps its picture wherever the card moves, and glass has
     var glass = style;
     glass.glass = true;
     try testing.expect(Key.withBody(a, glass, &.{}) == null);
+}
+
+/// The widest channel gap between `key`'s layer rendered whole at every
+/// length in `lens` and the same layer assembled from `s`'s pieces.
+fn slicedGap(s: *const Sliced, key: Key, style: pane_elevation.CardStyle, lens: []const i32) !u32 {
+    const alloc = testing.allocator;
+    var worst: u32 = 0;
+    for (lens) |len| {
+        var k = key;
+        switch (s.stretch) {
+            .x => k.w = len,
+            .y => k.h = len,
+        }
+        var want = (try renderKey(alloc, k, style, null)).?;
+        defer want.deinit(alloc);
+        var got = (try s.assemble(alloc, len)).?;
+        defer got.deinit(alloc);
+        try testing.expectEqual(want.w, got.w);
+        try testing.expectEqual(want.h, got.h);
+        try testing.expect(std.meta.eql(want.key, got.key));
+        for (want.px, got.px) |a, b| {
+            const da: u32 = @abs(@as(i32, @intCast(a >> 24)) - @as(i32, @intCast(b >> 24)));
+            worst = @max(worst, @max(channelDiff(a, b), da));
+        }
+    }
+    return worst;
+}
+
+test "T2832: a sliced layer stretched to any length is the layer rendered at that length" {
+    const alloc = testing.allocator;
+    const dark: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1.5 };
+    const light: pane_elevation.CardStyle = .{ .fill = .{ .r = 250, .g = 250, .b = 248 }, .is_light = true, .scale = 1.0 };
+    const glass: pane_elevation.CardStyle = .{ .fill = .{ .r = 20, .g = 22, .b = 28 }, .is_light = false, .scale = 2.0, .glass = true };
+    const viewer: pane_elevation.Card = .{
+        .left = 0,
+        .top = 0,
+        .right = 260,
+        .bottom = 190,
+        .fill = .{ .r = 255, .g = 255, .b = 255 },
+        .head = .{ .r = 236, .g = 236, .b = 240 },
+        .head_bottom = 28,
+    };
+    const plain: pane_elevation.Card = .{ .left = 0, .top = 0, .right = 240, .bottom = 170 };
+    const Case = struct { card: pane_elevation.Card, style: pane_elevation.CardStyle, body: bool };
+    const cases = [_]Case{
+        .{ .card = plain, .style = dark, .body = false },
+        .{ .card = plain, .style = glass, .body = false },
+        .{ .card = plain, .style = dark, .body = true },
+        .{ .card = plain, .style = light, .body = true },
+        .{ .card = viewer, .style = light, .body = true },
+        .{ .card = viewer, .style = dark, .body = true },
+    };
+    for (cases) |c| for ([_]Stretch{ .x, .y }) |st| {
+        const key = if (c.body) Key.withBody(c.card, c.style, &.{}).? else Key.of(c.card, c.style);
+        var s = (try renderSliced(alloc, key, st, c.style, null)).?;
+        defer s.deinit(alloc);
+        const tcard = 2 * s.inset + 1;
+        // The template's own length, one past it, and a fold's whole run.
+        const gap = try slicedGap(&s, key, c.style, &.{ tcard, tcard + 1, tcard + 37, 300, 611 });
+        try testing.expectEqual(@as(u32, 0), gap);
+        // Shorter than the template: the caps would overlap.
+        try testing.expect((try s.assemble(alloc, tcard - 1)) == null);
+    };
+}
+
+/// `key`'s layer sliced along `stretch` with the slice cut `inset` in.
+fn slicedAt(key: Key, stretch: Stretch, style: pane_elevation.CardStyle, inset: i32) !Sliced {
+    var t = key;
+    switch (stretch) {
+        .x => t.w = 2 * inset + 1,
+        .y => t.h = 2 * inset + 1,
+    }
+    const layer = (try renderKey(testing.allocator, t, style, null)).?;
+    return .{ .layer = layer, .stretch = stretch, .cap = layer.reach + inset, .inset = inset };
+}
+
+test "T2832: the slice must be cut past the corner and the shadow's drop - a shorter cap shows" {
+    const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 250, .g = 250, .b = 248 }, .is_light = true, .scale = 1.0 };
+    const key = Key.withBody(.{ .left = 0, .top = 0, .right = 240, .bottom = 170 }, style, &.{}).?;
+    const radius = pane_elevation.radiusPx(style.scale);
+    // Along x, cut inside the corner's curve: the corner shows down the run.
+    var sx = try slicedAt(key, .x, style, radius - 2);
+    defer sx.deinit(testing.allocator);
+    try testing.expect((try slicedGap(&sx, key, style, &.{ 120, 240 })) > 8);
+    // Along y, cut past the curve but not the drop: the shadow's corner
+    // patch under the bottom edge shows.
+    var sy = try slicedAt(key, .y, style, radius + 1);
+    defer sy.deinit(testing.allocator);
+    try testing.expect((try slicedGap(&sy, key, style, &.{ 120, 240 })) > 0);
+    // At the bound both are exact (the positive test covers the rest).
+    var ok = try slicedAt(key, .y, style, sliceInset(key, .y, style.scale));
+    defer ok.deinit(testing.allocator);
+    try testing.expectEqual(@as(u32, 0), try slicedGap(&ok, key, style, &.{ 120, 240 }));
+}
+
+test "T2832: a sliced layer refuses a mask, a card too short for its caps, and a card that casts nothing" {
+    const alloc = testing.allocator;
+    const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1.0 };
+    const a: pane_elevation.Card = .{ .left = 100, .top = 100, .right = 300, .bottom = 200 };
+    const near: pane_elevation.Card = .{ .left = 308, .top = 100, .right = 400, .bottom = 200 };
+    try testing.expect((try renderSliced(alloc, Key.masked(a, style, &.{ a, near }), .x, style, null)) == null);
+    const inset = sliceInset(Key.of(a, style), .x, style.scale);
+    var short = a;
+    short.right = short.left + 2 * inset;
+    try testing.expect((try renderSliced(alloc, Key.of(short, style), .x, style, null)) == null);
+    short.right += 1;
+    var ok = (try renderSliced(alloc, Key.of(short, style), .x, style, null)).?;
+    ok.deinit(alloc);
+    var none = a;
+    none.shadow = 0;
+    try testing.expect((try renderSliced(alloc, Key.of(none, style), .x, style, null)) == null);
+    // Along y a viewer's head band pushes the slice past it.
+    const viewer = Key.withBody(.{ .left = 0, .top = 0, .right = 200, .bottom = 300, .head = .{ .r = 1, .g = 2, .b = 3 }, .head_bottom = 60 }, style, &.{}).?;
+    try testing.expectEqual(@as(i32, 62), sliceInset(viewer, .y, style.scale));
+    try testing.expect(62 > pane_elevation.edgeInnerPx(style.scale));
+    try testing.expectEqual(inset, sliceInset(viewer, .x, style.scale));
+}
+
+/// `layer` faded to `opacity`, the way the compositor's effect fades it.
+fn fadeLayer(layer: *Layer, opacity: f32) void {
+    for (layer.px) |*p| {
+        var out: u32 = 0;
+        var k: u5 = 0;
+        while (true) : (k += 8) {
+            const c: f32 = @floatFromInt((p.* >> k) & 0xFF);
+            out |= @as(u32, @intFromFloat(@round(c * opacity))) << k;
+            if (k == 24) break;
+        }
+        p.* = out;
+    }
+}
+
+test "T2832: a card trading its shadow for its strip's rides as a body at full opacity over its shadow at the share" {
+    const alloc = testing.allocator;
+    const dark: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1.5 };
+    const light: pane_elevation.CardStyle = .{ .fill = .{ .r = 250, .g = 250, .b = 248 }, .is_light = true, .scale = 1.0 };
+    const w: usize = 320;
+    const h: usize = 240;
+    for ([_]pane_elevation.CardStyle{ dark, light }) |style| for ([_]f32{ 0.15, 0.55, 0.9 }) |share| {
+        const card: pane_elevation.Card = .{ .left = 50, .top = 40, .right = 250, .bottom = 180, .shadow = share };
+        const want = try alloc.alloc(u32, w * h);
+        defer alloc.free(want);
+        const got = try alloc.alloc(u32, w * h);
+        defer alloc.free(got);
+        testDesk(want, w, h);
+        @memcpy(got, want);
+        // The desk compose bakes the card with its shadow at the share.
+        pane_elevation.paintCards(want, w, h, &.{card}, style);
+        // On the compositor: the shadow-only layer at the full share, faded
+        // to the card's, and over it the body with no shadow at all.
+        var full = card;
+        full.shadow = 1;
+        var shade = (try renderKey(alloc, Key.of(full, style), style, null)).?;
+        defer shade.deinit(alloc);
+        fadeLayer(&shade, share);
+        var bare = card;
+        bare.shadow = 0;
+        var body = (try renderKey(alloc, Key.withBody(bare, style, &.{}).?, style, null)).?;
+        defer body.deinit(alloc);
+        const o = shade.origin(card);
+        composite(got, @intCast(w), @intCast(h), &shade, o[0], o[1]);
+        composite(got, @intCast(w), @intCast(h), &body, o[0], o[1]);
+        const radius: f32 = @floatFromInt(pane_elevation.radiusPx(style.scale));
+        var gap: Gap = .{};
+        for (0..h) |y| for (0..w) |x| {
+            const d = pane_elevation.roundRectDistance(@as(f32, @floatFromInt(x)) + 0.5, @as(f32, @floatFromInt(y)) + 0.5, card, radius);
+            const diff = channelDiff(want[y * w + x], got[y * w + x]);
+            if (d >= 1.5) gap.out = @max(gap.out, diff) else if (d <= -1.5) gap.in = @max(gap.in, diff) else gap.edge = @max(gap.edge, diff);
+        };
+        // T2740's bounds for a faded shadow layer (4 levels for the fade,
+        // T2740's probe) and its own-edge mix; inside, the card itself.
+        try testing.expect(gap.out <= 4);
+        try testing.expectEqual(@as(u32, 0), gap.in);
+        try testing.expect(gap.edge <= 12);
+    };
 }
 
 test "T2740: over() is darken - premultiplied black scales what is under it" {
