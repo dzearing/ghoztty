@@ -648,6 +648,11 @@ var last_hr: HRESULT = 0;
 /// path is declared, so glide-start latency can say when the motion went up.
 pub var stamp_next_commit: bool = false;
 
+/// T2843: with `on` set (the stack trace), `drawRect` sums the qpc ticks of
+/// each surface update's three calls - the begin-draw, the device copy and
+/// the end-draw - so a slow desk upload says which of them stalled.
+pub var draw_stamps: struct { on: bool = false, begin: i64 = 0, update: i64 = 0, end: i64 = 0, n: u32 = 0 } = .{};
+
 fn check(hr: HRESULT) Error!void {
     if (hr < 0) {
         last_hr = hr;
@@ -1838,7 +1843,14 @@ pub const Host = struct {
         const update: w32.RECT = .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
         var tex: ?Obj = null;
         var at: w32.POINT = .{ .x = 0, .y = 0 };
+        const stamped = draw_stamps.on;
+        var q0: i64 = 0;
+        var q1: i64 = 0;
+        var q2: i64 = 0;
+        var q3: i64 = 0;
+        if (stamped) _ = w32.QueryPerformanceCounter(&q0);
         try check(slot(*const fn (Obj, ?*const w32.RECT, *const GUID, *?Obj, *w32.POINT) callconv(.winapi) HRESULT, surf, slot_dcomp_surface_begin_draw)(surf, &update, &IID_ID3D11Texture2D, &tex, &at));
+        if (stamped) _ = w32.QueryPerformanceCounter(&q1);
         const t = tex orelse {
             _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, surf, slot_dcomp_surface_end_draw)(surf);
             return error.ComFailed;
@@ -1854,7 +1866,15 @@ pub const Host = struct {
         const first = @as(usize, @intCast(r.top)) * @as(usize, @intCast(w)) + @as(usize, @intCast(r.left));
         slot(*const fn (Obj, Obj, u32, *const D3D11_BOX, *const anyopaque, u32, u32) callconv(.winapi) void, self.context, slot_d3d11_context_update_subresource)(self.context, t, 0, &box, px[first..].ptr, @intCast(w * 4), 0);
         release(t);
+        if (stamped) _ = w32.QueryPerformanceCounter(&q2);
         try check(slot(*const fn (Obj) callconv(.winapi) HRESULT, surf, slot_dcomp_surface_end_draw)(surf));
+        if (stamped) {
+            _ = w32.QueryPerformanceCounter(&q3);
+            draw_stamps.begin += q1 - q0;
+            draw_stamps.update += q2 - q1;
+            draw_stamps.end += q3 - q2;
+            draw_stamps.n += 1;
+        }
     }
 
     fn makeShadowRoot(self: *Host, desk: Obj) Error!void {

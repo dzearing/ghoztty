@@ -13236,7 +13236,7 @@ var stack_ring: trace_ring.Ring(65536, 256) = .{};
 var moved_band_stamps: struct { desk: i64 = 0, headers: i64 = 0, strips: i64 = 0, flushed: i64 = 0, glow: i64 = 0, under: i64 = 0, glass: i64 = 0 } = .{};
 /// T2843: the desk sink's last send (`deskSinkSend`) on the QPC clock - in,
 /// after the device upload, after the overlay's mirror - and what it sent.
-var sink_stamps: struct { in: i64 = 0, up: i64 = 0, mirror: i64 = 0, rects: i32 = 0, px: i64 = 0 } = .{};
+var sink_stamps: struct { in: i64 = 0, up: i64 = 0, mirror: i64 = 0, rects: i32 = 0, px: i64 = 0, begin: i64 = 0, update: i64 = 0, end: i64 = 0, draws: u32 = 0 } = .{};
 /// T2947: the glass slices `syncGlassBackdrops` sent during the stamps above,
 /// and what sending them cost (QPC ticks), terminals and viewers apart.
 var glass_send_stats: struct { terms: u32 = 0, term_ticks: i64 = 0, viewers: u32 = 0, viewer_ticks: i64 = 0 } = .{};
@@ -14977,8 +14977,9 @@ fn clearVacatedPaneStrips(self: *Window, hwnd: w32.HWND, old: []const w32.RECT) 
             // T2843: the desk sink's send split - the device upload, then the
             // overlay's mirror of it - and what went up.
             const sk = sink_stamps;
-            if (sk.in != 0) stackTrace("stack trace vacated sink in={d} up={d} mirror={d} rects={d} px={d}", .{
+            if (sk.in != 0) stackTrace("stack trace vacated sink in={d} up={d} mirror={d} rects={d} px={d} draws={d} begin={d} update={d} end={d}", .{
                 at(t_in, sk.in), at(sk.in, sk.up), at(sk.up, sk.mirror), sk.rects, sk.px,
+                sk.draws,        sk.begin,         sk.update,          sk.end,
             });
             if (lb) |r| for (r.slice()) |q| {
                 stackTrace("stack trace vacated blit l={d} t={d} r={d} b={d}", .{ q.left, q.top, q.right, q.bottom });
@@ -16411,12 +16412,21 @@ fn deskSinkSend(self: *Window, px: []const u32, w: i32, h: i32, rects: ?[]const 
     const traced = stackTraceOn();
     if (traced) {
         sink_stamps = .{};
+        chrome_comp.draw_stamps = .{ .on = true };
         _ = w32.QueryPerformanceCounter(&sink_stamps.in);
     }
     // A translucent window's desk is `out`, premultiplied (T2541).
     host.deskPremultiplied(self.deskOpacity() != null);
     host.deskUpload(px, w, h, rs) catch return self.deskVisualFailed();
-    if (traced) _ = w32.QueryPerformanceCounter(&sink_stamps.up);
+    if (traced) {
+        _ = w32.QueryPerformanceCounter(&sink_stamps.up);
+        const ds = chrome_comp.draw_stamps;
+        sink_stamps.begin = ds.begin;
+        sink_stamps.update = ds.update;
+        sink_stamps.end = ds.end;
+        sink_stamps.draws = ds.n;
+        chrome_comp.draw_stamps = .{};
+    }
     // A new surface took the whole buffer, whatever `rs` said.
     const sent = if (host.desk_full != full) null else rs;
     if (traced) {

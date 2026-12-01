@@ -1,13 +1,13 @@
 {
     "guard":  "maximize-restore-memory",
     "script":  "test/win32/maximize-restore-memory.ps1",
-    "generated":  "2026-11-30T14:34:11-08:00",
-    "commit":  "1e8a655d54",
+    "generated":  "2026-11-30T15:59:07-08:00",
+    "commit":  "743cc7a5d6",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "9a119d1c2052d0de936bd2750cc6195e00676e4f47e4722e2b976574c46deaba",
+                  "src/apprt/win32/chrome_comp.zig":  "cbf59a3ca05429874d060381919bf693cf0a4c7fcad480b8be4be6b13b9b4ca7",
                   "src/apprt/win32/PaneDesk.zig":  "a65d061129847f9bd6a820af1a012059957f73735b538dff36ba49e29898db30",
                   "test/win32/lib/ProcessMemory.ps1":  "ac3b89e8511ead1936ce2fefb03a093aff5c43956cdddd202cc03eadc4e76863",
                   "test/win32/maximize-restore-memory.ps1":  "b1b9968c5225dffc03c465532507ee6e64f65df9bfd5f326de5c29aea14622e2"
