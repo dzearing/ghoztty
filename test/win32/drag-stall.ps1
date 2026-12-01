@@ -99,6 +99,13 @@ function Skip([string]$label) { $script:skipped++; Rep "SKIP  $label" }
 $display = 'unknown'
 try { $display = Get-DisplayState } catch { }
 $dark = ($display -eq 'off' -or $display -eq 'dimmed')
+# The display state is only the EXCUSE; the tick count is the evidence. On
+# 2026-12-01 11:07 Get-DisplayState read 'off' while the clock ticked normally
+# (210 ticks per drag, 62 inside the stall), so skipping on $dark alone would
+# never judge the check on this box. Skip only when the display is dark AND the
+# arm saw fewer frames in the stall than the bar needs; with the frames there,
+# the writes are judged whatever the display reports.
+function ClockIdle($t, [int]$min) { $dark -and ($null -eq $t -or $t.TicksInStall -lt $min) }
 
 $knobs = 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_PERF', 'GHOZTTY_COMP_DRAG_THREAD',
 'GHOZTTY_DEBUG_DRAG_STALL_MS', 'GHOZTTY_DEBUG_DRAG_CURSOR_FILE'
@@ -592,7 +599,7 @@ try {
         if ($NegativeControl) { $adv = -not $adv }
         $advLabel = ("thread on: the edge kept advancing through the stall - " +
             "$(if ($th) { "$($th.WritesInStall) writes in $($th.TicksInStall) frames inside it" } else { 'no thread line' }) (want >= $minTicks frames, all but 2 writing)")
-        if ($dark) { Skip "$advLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        if (ClockIdle $th $minTicks) { Skip "$advLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
         else { Assert $adv $advLabel }
     }
     Assert ($null -eq $r['off'].Thread -and $r['off'].Started -eq 0 -and $null -ne $r['off'].Comp) `
@@ -639,7 +646,7 @@ try {
         if ($NegativeControl) { $sadv = -not $sadv }
         $sadvLabel = ("sidebar edge, thread on: the panes kept following the edge through the stall - " +
             "$(if ($sbt) { "$($sbt.WritesInStall) writes in $($sbt.TicksInStall) frames inside it" } else { 'no sidebar thread line' }) (want >= $minTicks frames, all but 2 writing)")
-        if ($dark) { Skip "$sadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        if (ClockIdle $sbt $minTicks) { Skip "$sadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
         else { Assert $sadv $sadvLabel }
     }
     Assert ($null -eq $r['sidebar-off'].Thread -and $r['sidebar-off'].Started -eq 0 -and $null -ne $r['sidebar-off'].Comp) `
