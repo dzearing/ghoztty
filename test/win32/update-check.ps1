@@ -50,6 +50,10 @@
 #  15. "Later" DEFERS, it does not dismiss (T1232): a real click on the offer
 #      dialog's Later leaves the menu dot, the "Install Update" row and the
 #      on-disk offer in place, and the next launch still shows it waiting
+#  16. a REFUSED fetch is a failed check, never "up to date" (T3991): a 403
+#      rate-limit and a 500 served over loopback http each make a manual check
+#      say it could not check (and why), while a 200 on the same path still
+#      offers (positive control) and a 200 without win-v still says up to date
 param([string]$ExePath)
 
 # T351: the shared reset/kill helpers (Stop-RepoGhoztty). Dot-sourced HERE, ahead
@@ -586,6 +590,94 @@ Assert ($log15b -match 'restored pending update offer win-v9\.9\.9') 'later: the
 # Negative control (T1133): the run that left the dialog unanswered (scenario
 # 7) never logs a deferral, so the assertion above is about the click.
 Assert ($log7 -notmatch 'user deferred') 'later (negative control): no deferral is logged when nobody answers'
+Remove-Item $offerPath -ErrorAction SilentlyContinue
+
+
+# -- 16. a REFUSED fetch is a failed check, never "up to date" (T3991) ------
+# User report 2026-12-01: "windows builds saying there are no new updates when
+# indeed there is". The fetch never read the HTTP status, so GitHub's 403 "API
+# rate limit exceeded" page was scanned like a releases list, held no win-v
+# tag, and a manual check answered "Ghoztty is up to date". file:// cannot
+# carry a status, so this scenario serves the feed over http from a loopback
+# TcpListener (HttpListener needs an admin-registered URL ACL) with a canned
+# status line and headers.
+. (Join-Path $PSScriptRoot 'lib\FreePort.ps1')
+$feedServerScript = {
+    param($Port, $Head, $Body)
+    $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, [int]$Port)
+    $listener.Start()
+    try {
+        while ($true) {
+            $client = $listener.AcceptTcpClient()
+            try {
+                $stream = $client.GetStream()
+                $buf = New-Object byte[] 8192
+                $stream.ReadTimeout = 5000
+                try { [void]$stream.Read($buf, 0, $buf.Length) } catch {}
+                $bodyBytes = [Text.Encoding]::UTF8.GetBytes([string]$Body)
+                $h = [string]$Head + "Content-Type: application/json`r`nContent-Length: $($bodyBytes.Length)`r`nConnection: close`r`n`r`n"
+                $headBytes = [Text.Encoding]::ASCII.GetBytes($h)
+                $stream.Write($headBytes, 0, $headBytes.Length)
+                $stream.Write($bodyBytes, 0, $bodyBytes.Length)
+                $stream.Flush()
+            } catch {
+            } finally {
+                try { $client.Close() } catch {}
+            }
+        }
+    } finally { $listener.Stop() }
+}
+function Invoke-HttpFeedScenario([string]$label, [string]$head, [string]$body) {
+    $port = Get-FreePort
+    $job = Start-Job -ScriptBlock $feedServerScript -ArgumentList $port, $head, $body
+    # Wait for the listener to accept (a handshake, not a guess). The probe
+    # connects and closes at once, which the server's read sees as an empty
+    # request and answers into a closed socket.
+    $bindDeadline = (Get-Date).AddSeconds(15)
+    $up = $false
+    while (-not $up -and (Get-Date) -lt $bindDeadline -and $job.State -eq 'Running') {
+        $probe = New-Object System.Net.Sockets.TcpClient
+        try { $probe.Connect('127.0.0.1', $port); $up = $true } catch { Start-Sleep -Milliseconds 100 } finally { $probe.Close() }
+    }
+    if (-not $up) { Write-Host "SETUP FAIL ($label): feed server never listened on port $port"; exit 1 }
+    $env:GHOZTTY_UPDATE_MANUAL_MS = '4000'
+    try {
+        return (Run-Scenario $label "http://127.0.0.1:$port/releases" 12)
+    } finally {
+        Remove-Item Env:GHOZTTY_UPDATE_MANUAL_MS -ErrorAction SilentlyContinue
+        Stop-Job $job -ErrorAction SilentlyContinue
+        Remove-Job $job -Force -ErrorAction SilentlyContinue
+    }
+}
+$resetAt = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() + 1800
+$rlHead = "HTTP/1.1 403 rate limit exceeded`r`nX-RateLimit-Limit: 60`r`nX-RateLimit-Remaining: 0`r`nX-RateLimit-Reset: $resetAt`r`n"
+$rlBody = '{"message":"API rate limit exceeded for 127.0.0.1. (But here''s the good news: Authenticated requests get a higher rate limit.)","documentation_url":"https://docs.github.com/rest/overview/resources-in-the-rest-api#rate-limiting"}'
+$log16a = Invoke-HttpFeedScenario 'ratelimit' $rlHead $rlBody
+Assert ($log16a -match 'scripted manual update check') 'ratelimit: the scripted manual check fired'
+$after16a = ($log16a -split 'scripted manual update check')[-1]
+Assert ($after16a -match 'update check \(manual\) failed: HTTP 403 rate_limited=true retry_in=(29|30)m') 'ratelimit: the 403 is logged as a rate-limited failure with its reset time'
+Assert ($after16a -notmatch 'up to date|no win-v release found') 'ratelimit: a refused fetch is NOT read as "up to date" (the reported defect)'
+Assert ($after16a -match 'update answer dialog: Ghoztty could not check for updates: GitHub is limiting requests from this network\. Try again in about (29|30) minutes\.') 'ratelimit: the user who asked is told GitHub refused, and when to try again'
+
+$log16b = Invoke-HttpFeedScenario 'http500' "HTTP/1.1 500 Internal Server Error`r`n" '<html>oops</html>'
+$after16b = ($log16b -split 'scripted manual update check')[-1]
+Assert ($log16b -match 'scripted manual update check') 'http500: the scripted manual check fired'
+Assert ($after16b -match 'update check \(manual\) failed: HTTP 500 rate_limited=false') 'http500: a server error is a failed check'
+Assert ($after16b -notmatch 'up to date|no win-v release found') 'http500: and is never "up to date"'
+Assert ($after16b -match 'update answer dialog: Ghoztty could not check for updates: GitHub answered HTTP 500\.') 'http500: the answer names the status'
+
+# Positive control (T1133): the SAME http path with a 200 and a newer win-v
+# still offers - so the two reds above are about the status, not about http.
+$log16c = Invoke-HttpFeedScenario 'http200' "HTTP/1.1 200 OK`r`n" $feedNewer
+$after16c = ($log16c -split 'scripted manual update check')[-1]
+Assert ($after16c -match 'showing update dialog for win-v9\.9\.9 \(manual\)') 'http200 (positive control): a 200 over the same http path still offers the release'
+Assert ($log16c -notmatch 'failed: HTTP') 'http200 (positive control): a 200 is not reported as a refusal'
+Remove-Item $offerPath -ErrorAction SilentlyContinue
+# ...and a 200 with no win-v tag is still the honest "up to date".
+$log16d = Invoke-HttpFeedScenario 'http200-maconly' "HTTP/1.1 200 OK`r`n" $feedMacOnly
+$after16d = ($log16d -split 'scripted manual update check')[-1]
+Assert ($after16d -match 'no win-v release found') 'http200-maconly: a 200 without win-v still reads as no release'
+Assert ($after16d -match 'update answer dialog: Ghoztty is up to date') 'http200-maconly: and only that answers "up to date"'
 Remove-Item $offerPath -ErrorAction SilentlyContinue
 
 

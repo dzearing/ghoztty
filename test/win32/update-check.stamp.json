@@ -1,15 +1,19 @@
 {
     "guard":  "update-check",
     "script":  "test/win32/update-check.ps1",
-    "generated":  "2026-10-24T14:31:03-07:00",
-    "commit":  "128d1afdf",
+    "generated":  "2026-12-01T10:54:57-08:00",
+    "commit":  "2fc374365f",
     "uncommitted":  [
+                        "src/apprt/win32/update_check.zig",
                         "test/win32/update-check.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/install_location.zig":  "724fa228ee06cc60787c0710347a1002cf4d2bfcfe83e584259f36897eaf5717",
-                  "src/apprt/win32/update_check.zig":  "e8c76a63e80081788c5f082f1f2b9282ac78e19ff132a590c87767a658500489",
+                  "src/apprt/win32/update_check.zig":  "13e8ac4b266317922da50d83449bdc6ab5a35ce061471dc49df4aefcc42eae5d",
                   "src/cli/version.zig":  "6b2bc632a3f4096373189da3b0ca71103dac63ceaeb15d24cb3b9eafe2693303",
-                  "test/win32/update-check.ps1":  "fe1be3fc8d58b17a41c3734075c7b9339ecf02bcb7a24e561a481b69ab8ba2f2"
-              }
+                  "test/win32/update-check.ps1":  "7a2d23f92df22b33da2ba83417f23c006e598c2f0fe733285d6ec7c93057adaf"
+              },
+    "code":  {
+                 "test/win32/update-check.ps1":  "code1:5998c469ed892348ab8d100e344f9f848e769c54ea3db0b1d7d53d20b7c6bc51"
+             }
 }

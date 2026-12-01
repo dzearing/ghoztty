@@ -693,6 +693,13 @@ update_last_check_ms: i64 = 0,
 /// suppresses.
 update_offered_at_ms: std.atomic.Value(i64) = .init(0),
 
+/// Why the last failed manual check failed, as `update_check.packFailure`
+/// (0 = nothing more known). Written by the check thread just before it posts
+/// the "check failed" feedback and read by the GUI thread that shows it, so
+/// the user is told "GitHub is limiting requests, try again in 30 minutes"
+/// rather than a bare failure (T3991).
+update_fail_detail: std.atomic.Value(u64) = .init(0),
+
 /// The `.msi` asset URL for `update_latest_ver` (heap, app allocator), or
 /// null when that release published no installable package. This is what
 /// separates "install it for me" from the old notify-only behavior: with no
@@ -12205,13 +12212,30 @@ fn runUpdateCheck(
     // which is precisely the distinction the incident turned on. It can now.
     const how = @tagName(trigger);
 
-    var release = fetchLatestWinRelease(alloc) catch |err| switch (err) {
+    var failure: update_check.FetchFailure = .{};
+    app.update_fail_detail.store(0, .release);
+    var release = fetchLatestWinRelease(alloc, &failure) catch |err| switch (err) {
         error.NoWinRelease => {
-            // No Windows release published (or a fake feed without win-v
-            // tags): nothing to offer, which for a manual check reads as
-            // "you're up to date".
+            // A 200 releases list with no win-v tag (or a fake feed without
+            // one): nothing to offer, which for a manual check reads as
+            // "you're up to date". Only a 200 reaches here (T3991).
             log.info("update check ({s}): no win-v release found", .{how});
             return .no_release;
+        },
+        error.HttpStatus => {
+            // T3991: GitHub refused (a rate limit, a 5xx, a portal page).
+            // That is a failed check, and the user who asked is told why.
+            if (failure.retry_minutes) |m| {
+                log.warn("update check ({s}) failed: HTTP {d} rate_limited={} retry_in={d}m", .{
+                    how, failure.status, failure.rate_limited, m,
+                });
+            } else {
+                log.warn("update check ({s}) failed: HTTP {d} rate_limited={}", .{
+                    how, failure.status, failure.rate_limited,
+                });
+            }
+            app.update_fail_detail.store(update_check.packFailure(failure), .release);
+            return .failed;
         },
         else => {
             log.warn("update check ({s}) failed: {}", .{ how, err });
@@ -12554,10 +12578,14 @@ fn showUpdateFeedback(self: *App, code: isize) void {
         return;
     }
 
+    var why_buf: [256]u8 = undefined;
     const text = if (code == 2) blk: {
         self.update_download_inflight = false;
         break :blk "The update could not be downloaded.";
-    } else "Ghoztty could not check for updates.";
+    } else update_check.failureText(
+        &why_buf,
+        update_check.unpackFailure(self.update_fail_detail.load(.acquire)),
+    );
     if (self.showUpdateAnswer(
         std.unicode.utf8ToUtf16LeStringLiteral("Ghoztty"),
         text,
@@ -13558,8 +13586,9 @@ const LatestRelease = struct {
 /// Fetch the releases list from GitHub (or GHOZTTY_UPDATE_URL) and return the
 /// newest win-v release: its version text and, when the release carries one,
 /// the download URL of its MSI. error.NoWinRelease if the feed has no win-v
-/// tag.
-fn fetchLatestWinRelease(alloc: Allocator) !LatestRelease {
+/// tag; error.HttpStatus (with `failure` filled in) if the server answered
+/// anything but 200 - a refusal is a failed check, never "no release" (T3991).
+fn fetchLatestWinRelease(alloc: Allocator, failure: *update_check.FetchFailure) !LatestRelease {
     const url_owned: ?[]u8 = std.process.getEnvVarOwned(alloc, "GHOZTTY_UPDATE_URL") catch null;
     defer if (url_owned) |u| alloc.free(u);
     const url: []const u8 = if (url_owned) |u| (if (u.len > 0) u else UPDATE_URL) else UPDATE_URL;
@@ -13595,6 +13624,37 @@ fn fetchLatestWinRelease(alloc: Allocator) !LatestRelease {
         return error.InternetOpenUrlFailed;
     defer _ = w32.InternetCloseHandle(conn);
 
+    // T3991: the status decides whether the body is a releases list at all.
+    // Before this a 403 "API rate limit exceeded" page was scanned, held no
+    // win-v tag, and a manual check told the user they were up to date.
+    // InternetOpenUrlW only fills in a status for http(s); a handle that
+    // will not say is treated as unreadable, not as a 200.
+    const status: u32 = blk: {
+        var value: u32 = 0;
+        var len: u32 = @sizeOf(u32);
+        if (w32.HttpQueryInfoW(
+            conn,
+            w32.HTTP_QUERY_STATUS_CODE | w32.HTTP_QUERY_FLAG_NUMBER,
+            @ptrCast(&value),
+            &len,
+            null,
+        ) == 0) break :blk 0;
+        break :blk value;
+    };
+    if (!update_check.statusIsFeed(status)) {
+        var rem_buf: [64]u8 = undefined;
+        var reset_buf: [64]u8 = undefined;
+        var after_buf: [64]u8 = undefined;
+        failure.* = update_check.classifyFailure(
+            status,
+            queryHeaderUtf8(conn, std.unicode.utf8ToUtf16LeStringLiteral("X-RateLimit-Remaining"), &rem_buf),
+            queryHeaderUtf8(conn, std.unicode.utf8ToUtf16LeStringLiteral("X-RateLimit-Reset"), &reset_buf),
+            queryHeaderUtf8(conn, std.unicode.utf8ToUtf16LeStringLiteral("Retry-After"), &after_buf),
+            std.time.timestamp(),
+        );
+        return error.HttpStatus;
+    }
+
     // Read the whole response (heap; the releases list is far bigger than
     // the old single-release response).
     var body: std.ArrayList(u8) = .empty;
@@ -13611,6 +13671,28 @@ fn fetchLatestWinRelease(alloc: Allocator) !LatestRelease {
     }
 
     return try releaseFromFeed(alloc, body.items);
+}
+
+/// One response header's value as ASCII/UTF-8 text in `out`, or null when the
+/// response has no such header (or it does not fit). The header values this
+/// reads - rate-limit counters and clocks - are short decimal numbers.
+fn queryHeaderUtf8(conn: w32.HINTERNET, comptime name: [:0]const u16, out: []u8) ?[]const u8 {
+    // HTTP_QUERY_CUSTOM: the buffer goes in holding the name, comes back
+    // holding the value; the length is in BYTES both ways.
+    var wbuf: [64]u16 = undefined;
+    if (name.len + 1 > wbuf.len) return null;
+    @memcpy(wbuf[0..name.len], name);
+    wbuf[name.len] = 0;
+    var len: u32 = @sizeOf(@TypeOf(wbuf));
+    if (w32.HttpQueryInfoW(conn, w32.HTTP_QUERY_CUSTOM, @ptrCast(&wbuf), &len, null) == 0) return null;
+    const chars = @min(len / 2, wbuf.len);
+    if (chars > out.len) return null;
+    // ASCII only: anything else is not one of the numbers this reads.
+    for (wbuf[0..chars], 0..) |c, i| {
+        if (c > 0x7f) return null;
+        out[i] = @intCast(c);
+    }
+    return out[0..chars];
 }
 
 /// Pull the newest win-v release out of a releases-list body. Shared by both

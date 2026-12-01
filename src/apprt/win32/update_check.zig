@@ -205,3 +205,202 @@ test "decideNotify: a manual check is never suppressed" {
     try testing.expectEqual(Notify.offer, decideNotify(.manual, "1.36.23", t0, "1.36.23", t0 + 1_000));
     try testing.expectEqual(Notify.offer, decideNotify(.manual, null, 0, "1.36.23", t0));
 }
+
+/// Why a releases fetch did not produce a body worth scanning (T3991). The
+/// WinINet arm in App.zig fills it from the response's status line and
+/// headers; everything that decides what those MEAN lives here so it is
+/// unit-tested in every lane.
+///
+/// The defect this exists for: the fetch never read the HTTP status, so a
+/// GitHub refusal - a 403 "API rate limit exceeded", a 5xx, a captive-portal
+/// page - was scanned like a releases list, contained no `win-v` tag, and a
+/// MANUAL check answered "Ghoztty is up to date". Only a 200 body may mean
+/// "there is no Windows release".
+pub const FetchFailure = struct {
+    /// The HTTP status, or 0 when none was read (a transport failure).
+    status: u32 = 0,
+    /// Minutes until the server says asking again will work, from
+    /// `Retry-After` or `X-RateLimit-Reset`; null when it did not say.
+    retry_minutes: ?u32 = null,
+    /// The server said the refusal is a rate limit.
+    rate_limited: bool = false,
+};
+
+/// One word for the worker thread to hand the GUI thread across an atomic:
+/// 0 means "nothing more known". Bit 63 marks a recorded failure, bit 62 the
+/// rate limit, bits 32..61 the retry minutes plus one (0 = unknown), bits
+/// 0..31 the status.
+pub fn packFailure(f: FetchFailure) u64 {
+    var w: u64 = @as(u64, 1) << 63;
+    if (f.rate_limited) w |= @as(u64, 1) << 62;
+    if (f.retry_minutes) |m| w |= (@as(u64, @min(m, (1 << 29) - 1)) + 1) << 32;
+    return w | f.status;
+}
+
+pub fn unpackFailure(w: u64) ?FetchFailure {
+    if (w & (@as(u64, 1) << 63) == 0) return null;
+    const m: u32 = @intCast((w >> 32) & ((1 << 30) - 1));
+    return .{
+        .status = @truncate(w),
+        .rate_limited = w & (@as(u64, 1) << 62) != 0,
+        .retry_minutes = if (m == 0) null else m - 1,
+    };
+}
+
+test "packFailure: round trips, and 0 is nothing known" {
+    const testing = std.testing;
+    try testing.expectEqual(@as(?FetchFailure, null), unpackFailure(0));
+    const cases = [_]FetchFailure{
+        .{},
+        .{ .status = 500 },
+        .{ .status = 403, .rate_limited = true },
+        .{ .status = 403, .rate_limited = true, .retry_minutes = 0 },
+        .{ .status = 429, .rate_limited = true, .retry_minutes = 1440 },
+    };
+    for (cases) |c| try testing.expectEqual(@as(?FetchFailure, c), unpackFailure(packFailure(c)));
+}
+
+/// Is a response with this status a releases list we may scan? Anything else
+/// is a failed check, never "no release".
+pub fn statusIsFeed(status: u32) bool {
+    return status == 200;
+}
+
+/// Classify a non-200 response. `remaining` is the `X-RateLimit-Remaining`
+/// header text, `reset` the `X-RateLimit-Reset` epoch-seconds text,
+/// `retry_after` the `Retry-After` seconds text; any may be null. `now_s` is
+/// the current epoch-seconds time.
+///
+/// GitHub signals its primary limit as a 403 (sometimes 429) with
+/// `X-RateLimit-Remaining: 0`, and its secondary limit as a 403/429 with
+/// `Retry-After`. A 429 is a rate limit by definition.
+pub fn classifyFailure(
+    status: u32,
+    remaining: ?[]const u8,
+    reset: ?[]const u8,
+    retry_after: ?[]const u8,
+    now_s: i64,
+) FetchFailure {
+    var out: FetchFailure = .{ .status = status };
+    const rem: ?u64 = parseHeaderInt(u64, remaining);
+    const after_s: ?i64 = parseHeaderInt(i64, retry_after);
+    const reset_s: ?i64 = parseHeaderInt(i64, reset);
+
+    out.rate_limited = status == 429 or
+        (status == 403 and ((rem != null and rem.? == 0) or after_s != null));
+    if (!out.rate_limited) return out;
+
+    if (after_s) |s| {
+        out.retry_minutes = minutesCeil(s);
+    } else if (reset_s) |r| {
+        out.retry_minutes = minutesCeil(r - now_s);
+    }
+    return out;
+}
+
+fn parseHeaderInt(comptime T: type, text: ?[]const u8) ?T {
+    const t = text orelse return null;
+    return std.fmt.parseInt(T, std.mem.trim(u8, t, " \t\r\n"), 10) catch null;
+}
+
+/// Whole minutes, rounded up, never below 1: "try again in 0 minutes" is not
+/// an answer, and a reset already in the past still wants a moment.
+fn minutesCeil(seconds: i64) u32 {
+    if (seconds <= 60) return 1;
+    const m = @divFloor(seconds + 59, 60);
+    return @intCast(@min(m, 24 * 60));
+}
+
+/// The sentence a user who ASKED is shown when the check failed. `failure`
+/// null is a failure with nothing more known (a transport error).
+pub fn failureText(buf: []u8, failure: ?FetchFailure) []const u8 {
+    const generic = "Ghoztty could not check for updates.";
+    const f = failure orelse return generic;
+    if (f.rate_limited) {
+        if (f.retry_minutes) |m| {
+            return std.fmt.bufPrint(
+                buf,
+                "Ghoztty could not check for updates: GitHub is limiting requests from this network. Try again in about {d} minute{s}.",
+                .{ m, if (m == 1) "" else "s" },
+            ) catch generic;
+        }
+        return "Ghoztty could not check for updates: GitHub is limiting requests from this network. Try again later.";
+    }
+    if (f.status != 0) {
+        return std.fmt.bufPrint(
+            buf,
+            "Ghoztty could not check for updates: GitHub answered HTTP {d}.",
+            .{f.status},
+        ) catch generic;
+    }
+    return generic;
+}
+
+test "statusIsFeed: only a 200 is a releases list" {
+    const testing = std.testing;
+    try testing.expect(statusIsFeed(200));
+    // T3991: each of these used to be scanned, find no win-v tag, and answer
+    // "up to date".
+    for ([_]u32{ 0, 204, 301, 304, 403, 404, 429, 500, 502, 503 }) |s| {
+        try testing.expect(!statusIsFeed(s));
+    }
+}
+
+test "classifyFailure: GitHub's primary rate limit" {
+    const testing = std.testing;
+    const now: i64 = 1_800_000_000;
+    // The exact shape of the reported refusal: 403, nothing remaining, a
+    // reset 30 minutes out.
+    const f = classifyFailure(403, "0", "1800001800", null, now);
+    try testing.expect(f.rate_limited);
+    try testing.expectEqual(@as(u32, 403), f.status);
+    try testing.expectEqual(@as(?u32, 30), f.retry_minutes);
+    // 90 seconds rounds UP: "1 minute" for 90s sends them back too early.
+    try testing.expectEqual(@as(?u32, 2), classifyFailure(403, "0", "1800000090", null, now).retry_minutes);
+    // A reset already past still says "a minute", never 0 or negative.
+    try testing.expectEqual(@as(?u32, 1), classifyFailure(403, "0", "1799999000", null, now).retry_minutes);
+    // No reset header: still a rate limit, just without a time.
+    const g = classifyFailure(403, "0", null, null, now);
+    try testing.expect(g.rate_limited);
+    try testing.expectEqual(@as(?u32, null), g.retry_minutes);
+}
+
+test "classifyFailure: secondary limits and 429" {
+    const testing = std.testing;
+    const now: i64 = 1_800_000_000;
+    const f = classifyFailure(403, "12", null, "120", now);
+    try testing.expect(f.rate_limited);
+    try testing.expectEqual(@as(?u32, 2), f.retry_minutes);
+    // Retry-After wins over the reset clock when both are present.
+    try testing.expectEqual(@as(?u32, 1), classifyFailure(429, "0", "1800003600", "30", now).retry_minutes);
+    try testing.expect(classifyFailure(429, null, null, null, now).rate_limited);
+}
+
+test "classifyFailure: a refusal that is not a rate limit" {
+    const testing = std.testing;
+    const now: i64 = 1_800_000_000;
+    // A 403 with budget left is some other refusal (a blocked token, a proxy).
+    try testing.expect(!classifyFailure(403, "41", "1800001800", null, now).rate_limited);
+    try testing.expect(!classifyFailure(403, null, null, null, now).rate_limited);
+    const e = classifyFailure(500, null, null, null, now);
+    try testing.expect(!e.rate_limited);
+    try testing.expectEqual(@as(?u32, null), e.retry_minutes);
+    // Garbage header text is ignored, not trusted.
+    try testing.expect(!classifyFailure(403, "lots", "soon", null, now).rate_limited);
+}
+
+test "failureText: says why, and never says up to date" {
+    const testing = std.testing;
+    var buf: [256]u8 = undefined;
+    const rl = failureText(&buf, .{ .status = 403, .rate_limited = true, .retry_minutes = 30 });
+    try testing.expect(std.mem.indexOf(u8, rl, "limiting requests") != null);
+    try testing.expect(std.mem.indexOf(u8, rl, "about 30 minutes") != null);
+    try testing.expect(std.mem.indexOf(u8, failureText(&buf, .{ .status = 403, .rate_limited = true, .retry_minutes = 1 }), "about 1 minute.") != null);
+    try testing.expect(std.mem.indexOf(u8, failureText(&buf, .{ .status = 403, .rate_limited = true }), "Try again later") != null);
+    try testing.expect(std.mem.indexOf(u8, failureText(&buf, .{ .status = 500 }), "HTTP 500") != null);
+    try testing.expectEqualStrings("Ghoztty could not check for updates.", failureText(&buf, null));
+    try testing.expectEqualStrings("Ghoztty could not check for updates.", failureText(&buf, .{}));
+    for ([_]?FetchFailure{ null, .{}, .{ .status = 500 }, .{ .status = 403, .rate_limited = true } }) |f| {
+        try testing.expect(std.mem.indexOf(u8, failureText(&buf, f), "up to date") == null);
+    }
+}

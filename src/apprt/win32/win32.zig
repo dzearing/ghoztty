@@ -3190,6 +3190,12 @@ pub extern "wininet" fn InternetReadFile(
 /// so it can show a determinate progress bar (T1195).
 pub const HTTP_QUERY_CONTENT_LENGTH: u32 = 5;
 pub const HTTP_QUERY_FLAG_NUMBER: u32 = 0x20000000;
+/// The response's status code (T3991: the update check must not scan a 403
+/// rate-limit page as if it were the releases list). With `FLAG_NUMBER`.
+pub const HTTP_QUERY_STATUS_CODE: u32 = 19;
+/// A named header: the buffer goes in holding the header NAME (UTF-16, NUL
+/// terminated) and comes back holding its value.
+pub const HTTP_QUERY_CUSTOM: u32 = 65535;
 
 pub extern "wininet" fn HttpQueryInfoW(
     hRequest: HINTERNET,
