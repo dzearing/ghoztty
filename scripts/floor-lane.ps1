@@ -769,6 +769,12 @@ function Invoke-Lane {
     # this moment, is this lane's leak and nobody else's (T837).
     $preTestPids = @(Get-LaneTestProcess -ExeNames $TEST_EXE_NAMES | ForEach-Object { $_.ProcessId })
     $laneStart = Get-Date
+    # The test binaries this lane's tree actually ran, pid -> creation time
+    # (T1432): how the lane recognises its own binary in the sweep ledger even
+    # when it cannot say where it built.
+    $seenTestPids = @{}
+    $testNameSet = @{}
+    foreach ($n in $TEST_EXE_NAMES) { if ($n) { $testNameSet[$n.ToLowerInvariant()] = $true } }
 
     # On a background desktop, not the user's (T1813): every process the lane
     # starts inherits it, so a test that shows a window shows it THERE. The
@@ -856,6 +862,11 @@ function Invoke-Lane {
                 }
             }
             else {
+                foreach ($tp in $tree) {
+                    if ($tp.Name -and $testNameSet.ContainsKey(([string]$tp.Name).ToLowerInvariant())) {
+                        $seenTestPids[[int]$tp.ProcessId] = $tp.CreationDate
+                    }
+                }
                 # A test binary under a test binary is the code under test spawning its
                 # own image, not a step of this lane -- so its CPU is not progress (T933).
                 $selfSpawned = @(Get-SelfSpawnedTestPids -Tree $tree -ExeNames $TEST_EXE_NAMES)
@@ -943,6 +954,16 @@ function Invoke-Lane {
 
     $elapsed = [int]((Get-Date) - $started).TotalSeconds
 
+    # Did some OTHER run's leak sweep kill a binary this lane was running
+    # (T1432)? Asked before this run's own sweep below, whose kills all come
+    # after the verdict and so can never be what turned it red. On 2026-09-07
+    # the answer sat in another run's output and this lane printed a bare
+    # exit 255.
+    $sweptBy = @()
+    if ($result -eq 'FAIL') {
+        $sweptBy = @(Get-LaneSweepVictim -Since $started -Roots $laneRoots -Seen $seenTestPids)
+    }
+
     # The leaked test binaries go FIRST: they own the WebView2 hosts the next
     # sweep looks for, and a host whose owner is already dead is the case that
     # sweep (and its profile-directory cleanup) handles cleanly. Detection runs
@@ -970,7 +991,8 @@ function Invoke-Lane {
     $leakedTests = 0
     if ($leakedProcs.Count -gt 0) {
         $leakReport = Invoke-LaneLeakSweep -Leaked $leakedProcs -CdbPath (Get-CdbPath) `
-            -OutDir (Join-Path $Repo '.dumps') -NoStack:$NoCatch -NoKill:$NoSweep
+            -OutDir (Join-Path $Repo '.dumps') -NoStack:$NoCatch -NoKill:$NoSweep `
+            -Sweeper ("floor-lane {0} run {1}, {2}" -f $Name, $Iteration, $Repo)
         $leakedTests = $leakReport.Found
     }
 
@@ -1042,6 +1064,16 @@ function Invoke-Lane {
                 -CompilerCrash $script:LastLaneCompilerCrash -ExeNames $TEST_EXE_NAMES) {
             $result = 'CRASH'
         }
+    }
+    # A binary another run's sweep killed is neither a wrong answer nor a
+    # crash (T1432): the run stopped being a measurement at the kill. A third
+    # word, on the same exit code 1 as FAIL and CRASH (T955's compatibility
+    # rule), so every caller still reads it as red - just not as YOUR bug.
+    if ($sweptBy.Count -gt 0 -and $result -in 'FAIL', 'CRASH') {
+        foreach ($v in $sweptBy) {
+            foreach ($l in (Format-LaneSweepVictim -Victim $v -LaneName $Name)) { Write-Host $l }
+        }
+        $result = 'SWEPT'
     }
     # A window on the user's screen is a red lane whatever the tests said
     # (T1813): the user directive is that automation never reaches their
@@ -1641,7 +1673,7 @@ if ($Command) {
         foreach ($line in (Format-FloorFailureDetail -Details @(
                     Get-LaneFailureDetail -LaneName 'command' -LogPath $script:LastLaneLog `
                         -Result $r -Diagnostic $script:LastLaneDiagnostic `
-                    -ExitText $(if ($r -in 'FAIL', 'CRASH') { Format-ProcessExitCode -Code $script:LastLaneExitCode } else { '' })))) {
+                    -ExitText $(if ($r -in 'FAIL', 'CRASH', 'SWEPT') { Format-ProcessExitCode -Code $script:LastLaneExitCode } else { '' })))) {
             Write-Host $line
         }
     }
@@ -1840,10 +1872,10 @@ foreach ($l in $lanes) {
             if ($r -ne 'PASS') {
                 $failureDetails += (Get-LaneFailureDetail -LaneName $l -LogPath $script:LastLaneLog `
                         -Result $r -Diagnostic $script:LastLaneDiagnostic `
-                    -ExitText $(if ($r -in 'FAIL', 'CRASH') { Format-ProcessExitCode -Code $script:LastLaneExitCode } else { '' }))
+                    -ExitText $(if ($r -in 'FAIL', 'CRASH', 'SWEPT') { Format-ProcessExitCode -Code $script:LastLaneExitCode } else { '' }))
             }
             switch ($r) {
-                { $_ -in 'FAIL', 'CRASH' } { if ($worst -lt $EXIT_FAIL) { $worst = $EXIT_FAIL } }
+                { $_ -in 'FAIL', 'CRASH', 'SWEPT' } { if ($worst -lt $EXIT_FAIL) { $worst = $EXIT_FAIL } }
                 'STALL' { if ($worst -lt $EXIT_STALL) { $worst = $EXIT_STALL } }
                 'TIMEOUT' { if ($worst -lt $EXIT_TIMEOUT) { $worst = $EXIT_TIMEOUT } }
             }
@@ -1901,10 +1933,10 @@ foreach ($l in $lanes) {
         if ($r -ne 'PASS') {
             $failureDetails += (Get-LaneFailureDetail -LaneName $l -LogPath $script:LastLaneLog `
                     -Result $r -Diagnostic $script:LastLaneDiagnostic `
-                    -ExitText $(if ($r -in 'FAIL', 'CRASH') { Format-ProcessExitCode -Code $script:LastLaneExitCode } else { '' }))
+                    -ExitText $(if ($r -in 'FAIL', 'CRASH', 'SWEPT') { Format-ProcessExitCode -Code $script:LastLaneExitCode } else { '' }))
         }
         switch ($r) {
-            { $_ -in 'FAIL', 'CRASH' } { if ($worst -lt $EXIT_FAIL) { $worst = $EXIT_FAIL } }
+            { $_ -in 'FAIL', 'CRASH', 'SWEPT' } { if ($worst -lt $EXIT_FAIL) { $worst = $EXIT_FAIL } }
             'STALL' { if ($worst -lt $EXIT_STALL) { $worst = $EXIT_STALL } }
             'TIMEOUT' { if ($worst -lt $EXIT_TIMEOUT) { $worst = $EXIT_TIMEOUT } }
         }

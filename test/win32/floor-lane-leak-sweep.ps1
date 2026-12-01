@@ -48,6 +48,15 @@
   against the old rule) while the scoped rule reports only its own. Arm 18 runs
   it end to end through floor-lane.ps1 -Command.
 
+  Arms 19-21 are T1432's half: when a sweep DOES kill a binary a running lane
+  owns, that lane used to read a bare exit 255 while the explanation sat in
+  the sweeper's output. Arm 19 is the top-frame parser (the 2026-09-07
+  transcript's shape), arm 20 the box-wide sweep ledger's identity rules
+  (root, seen pid, recycled pid, too old), and arm 21 the whole thing: a lane
+  running a test binary, the real Invoke-LaneLeakSweep and cdb killing it from
+  another process, and the lane's own output saying SWEPT with the binary and
+  its main thread's top frame.
+
   Prints a single ALL PASS / N FAILURE(S) line, like every other script here.
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
@@ -531,6 +540,127 @@ try {
         try { Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop } catch {}
     }
 
+    # -- 19: T1432. Where was the swept binary's main thread? Read from the
+    #        shape of the real 2026-09-07 transcript (lane-leak-30468), with a
+    #        wait in ntdll planted on top the way a blocked thread reads.
+    $tx = @(
+        '.  0  Id: 7704.2e68 Suspend: 1 Teb: 0000002d`d3494000 Unfrozen',
+        'Child-SP          RetAddr               Call Site',
+        '0000002d`d45fb800 00007ff6`896afd00     ntdll!NtWaitForSingleObject+0x14',
+        '0000002d`d45fb810 00007ff6`896afd10     KERNELBASE!WaitForSingleObjectEx+0x8e',
+        '0000002d`d45fb820 00007ff6`896afdfe     ghostty_test!af_latin_hints_compute_edges+0x59e [D:\c\src\autofit\aflatin.c @ 2376]',
+        '0000002d`d45feb40 00007ff6`8705c59f     ghostty_test!add+0xe1 [D:\git\ghoztty\src\font\Collection.zig @ 129]',
+        '0000002d`d45fef80 00007ff6`86c11c97     ghostty_test!test.add full+0x22f [D:\git\ghoztty\src\font\Collection.zig @ 964]',
+        '(Inline Function) --------`--------     ghostty_test!callMain+0x9 [C:\zig\lib\std\start.zig @ 1]',
+        '   1  Id: 7704.a84c Suspend: 1 Teb: 0000002d`d3496000 Unfrozen',
+        'Child-SP          RetAddr               Call Site',
+        '0000002d`d46fb820 00007ff6`896afdfe     ghostty_test!test.some other test+0x10 [D:\x.zig @ 1]'
+    )
+    $top19 = Get-LaneStackTopFrame -Lines $tx
+    Check 'the top frame skips the ntdll/KERNELBASE wait and names the first frame of ours' `
+        ($top19 -and $top19.Frame -eq 'ghostty_test!af_latin_hints_compute_edges+0x59e') "got [$($top19.Frame)]"
+    Check 'the test the main thread was inside is named, spaces and all' `
+        ($top19 -and $top19.Test -eq 'add full') "got [$($top19.Test)]"
+    $noSym = Get-LaneStackTopFrame -Lines @('.  0  Id: 1.2 Suspend: 1 Teb: 0 Unfrozen',
+        '0000002d`d45fb800 00007ff6`896afd00     ntdll+0x9f4a4',
+        '0000002d`d45fb810 00007ff6`896afd10     ghostty_test+0x1abc')
+    Check 'a symbol-less stack still names the module offset, not ntdll' `
+        ($noSym -and $noSym.Frame -eq 'ghostty_test+0x1abc') "got [$($noSym.Frame)]"
+    Check 'a transcript with no thread 0 yields no frame' `
+        ($null -eq (Get-LaneStackTopFrame -Lines @('nothing to see'))) ''
+
+    # -- 20: T1432. The ledger's identity rules. A sweep record names THIS lane
+    #        only when it is new enough AND the binary was this lane's.
+    $Ledger20 = Join-Path $Sandbox 'arm20-sweeps.jsonl'
+    $since20 = (Get-Date).AddSeconds(-30)
+    $mk = {
+        param($procId, $exe, $created)
+        [pscustomobject]@{ ProcessId = $procId; Name = 'ghostty-test.exe'; ExecutablePath = $exe; CreationDate = $created }
+    }
+    $born = (Get-Date).AddSeconds(-20)
+    Add-LaneSweepRecord -Process (& $mk 9101 (Join-Path $MineDir 'o\ab\ghostty-test.exe') $born) `
+        -Top $top19 -StackLog 'X:\s.log' -Sweeper 'arm20 sweeper' -LedgerPath $Ledger20
+    Add-LaneSweepRecord -Process (& $mk 9102 (Join-Path $ForeignDir 'ghostty-test.exe') $born) `
+        -LedgerPath $Ledger20
+    Add-LaneSweepRecord -Process (& $mk 9103 'Z:\elsewhere\ghostty-test.exe' $born) -LedgerPath $Ledger20
+    Add-LaneSweepRecord -Process (& $mk 9104 'Z:\elsewhere\ghostty-test.exe' $born) -LedgerPath $Ledger20
+    $v20 = @(Get-LaneSweepVictim -Since $since20 -Roots @($MineDir) -LedgerPath $Ledger20 `
+            -Seen @{ 9103 = $born; 9104 = $born.AddMinutes(-10) })
+    $ids20 = @($v20 | ForEach-Object { $_.ProcessId } | Sort-Object)
+    Check 'a swept binary under this lane''s build root is this lane''s victim' ($ids20 -contains 9101) "got [$($ids20 -join ',')]"
+    Check 'a swept binary from another run''s root is not' (-not ($ids20 -contains 9102)) "got [$($ids20 -join ',')]"
+    Check 'a pid this lane''s tree ran, same creation time, is a victim wherever it lives' ($ids20 -contains 9103) "got [$($ids20 -join ',')]"
+    Check 'a RECYCLED pid (different creation time) is not' (-not ($ids20 -contains 9104)) "got [$($ids20 -join ',')]"
+    $one20 = @($v20 | Where-Object { $_.ProcessId -eq 9101 })[0]
+    Check 'the record carries the frame, the test, the stack file and the sweeper' `
+        ($one20 -and $one20.Frame -like 'ghostty_test!af_latin*' -and $one20.Test -eq 'add full' -and
+            $one20.Stack -eq 'X:\s.log' -and $one20.Sweeper -eq 'arm20 sweeper') ($one20 | Out-String)
+    $old20 = @(Get-LaneSweepVictim -Since (Get-Date).AddMinutes(5) -Roots @($MineDir) -LedgerPath $Ledger20)
+    Check 'a sweep from before the lane started is not this lane''s' ($old20.Count -eq 0) "got $($old20.Count)"
+    Check 'no ledger at all is no victim, not an error' `
+        (@(Get-LaneSweepVictim -Since $since20 -Roots @($MineDir) -LedgerPath (Join-Path $Sandbox 'none.jsonl')).Count -eq 0) ''
+    $lines20 = @(Format-LaneSweepVictim -Victim $one20 -LaneName 'none') -join "`n"
+    Check 'the victim report names the sweep, the binary and where its main thread was' `
+        ($lines20 -match 'LANE none SWEPT: ghostty-test\.exe pid=9101' -and $lines20 -match 'UNMEASURED' -and
+            $lines20 -match 'main thread was at: ghostty_test!af_latin_hints_compute_edges\+0x59e \(in test ''add full''\)') $lines20
+
+    # -- 21: T1432 end to end. A lane is RUNNING its test binary when another
+    #        run's leak sweep (the real Invoke-LaneLeakSweep, real cdb) kills
+    #        it. The lane must say SWEPT - not a bare FAIL - and name the
+    #        binary and its main thread's top frame, from its OWN output.
+    $cdb21 = Get-CdbPath
+    if (-not $cdb21) {
+        Write-Host 'SKIP  arm 21 (end-to-end sweep victim): no cdb.exe, so no stack to name'
+        $script:Skipped++
+    }
+    else {
+        $env:GHOZTTY_LANE_SWEEP_LEDGER = Join-Path $Sandbox 'arm21-sweeps.jsonl'
+        $arm21 = Join-Path $Sandbox 'arm21.cmd'
+        @(
+            '@echo off',
+            ('"{0}" /t 300 GhozttyLaneLeakArm21' -f $MineExe),
+            'exit /b %errorlevel%'
+        ) | Set-Content -LiteralPath $arm21 -Encoding ASCII
+        $sweeper21 = Join-Path $Sandbox 'arm21-sweeper.ps1'
+        @(
+            '$ErrorActionPreference = ''Stop''',
+            (". '{0}'" -f (Join-Path $RepoRoot 'scripts\lib\LaneLeak.ps1')),
+            (". '{0}'" -f (Join-Path $RepoRoot 'scripts\lib\CrashCatch.ps1')),
+            '$deadline = (Get-Date).AddSeconds(90)',
+            'while ((Get-Date) -lt $deadline) {',
+            ("    `$p = @(Get-LaneTestProcess -ExeNames @('ghostty-test.exe') | Where-Object {{ `$_.ExecutablePath -eq '{0}' }})" -f $MineExe),
+            '    if ($p.Count -gt 0) { Start-Sleep -Seconds 2; break }',
+            '    Start-Sleep -Milliseconds 250',
+            '}',
+            ("`$null = Invoke-LaneLeakSweep -Leaked `$p -CdbPath (Get-CdbPath) -OutDir '{0}' -Sweeper 'arm21 other run'" -f $Sandbox)
+        ) | Set-Content -LiteralPath $sweeper21 -Encoding ASCII
+        # persistence: not a terminal launch - a PowerShell helper standing in
+        # for another run's leak sweep.
+        $sw21 = Start-Process -FilePath 'powershell.exe' -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $sweeper21 `
+            -PassThru -WindowStyle Hidden -RedirectStandardOutput (Join-Path $Sandbox 'arm21-sweeper.out') `
+            -RedirectStandardError (Join-Path $Sandbox 'arm21-sweeper.err')
+        $null = $sw21.Handle
+        $script:Started += $sw21
+        $out21 = & powershell -NoProfile -File (Join-Path $RepoRoot 'scripts\floor-lane.ps1') `
+            -Command "$arm21 --cache-dir $MineDir" -NoCatch -SampleSeconds 2 2>&1 |
+            ForEach-Object { $_.ToString() } | Out-String
+        $null = $sw21.WaitForExit(30000)
+        $swOut = (Get-Content -LiteralPath (Join-Path $Sandbox 'arm21-sweeper.out') -Raw -ErrorAction SilentlyContinue)
+        Remove-Item Env:GHOZTTY_LANE_SWEEP_LEDGER -ErrorAction SilentlyContinue
+        Check 'the other run''s sweep really killed the lane''s binary (the staged cause)' `
+            ($swOut -match 'swept') "sweeper said: $swOut"
+        Check 'the sweeper itself prints where the main thread was' `
+            ($swOut -match 'main thread was at: ghostty_test') "sweeper said: $swOut"
+        Check 'the victim lane says SWEPT, naming the binary' `
+            ($out21 -match 'LANE command SWEPT: ghostty-test\.exe pid=\d+ was killed') $out21
+        Check 'the victim lane names where its main thread was' `
+            ($out21 -match '(?m)^\s*main thread was at: ghostty_test') $out21
+        Check 'the victim lane points at the stack file' ($out21 -match 'stack \(all threads\): .*lane-leak-') $out21
+        Check 'the verdict word is SWEPT, not a bare FAIL' ($out21 -match 'FLOOR SUMMARY: command=SWEPT') $out21
+        Check 'and the meaning line says another run killed it' ($out21 -match 'ANOTHER RUN KILLED IT') $out21
+        Check 'it is still red to every caller (exit 1)' ($LASTEXITCODE -eq 1) "exit $LASTEXITCODE"
+    }
+
     # -- 10: floor-lane.ps1 parses, and its wiring is the wiring described above
     $tokens = $null; $errors = $null
     $null = [System.Management.Automation.Language.Parser]::ParseFile(
@@ -553,6 +683,13 @@ try {
         ($src -match 'Split-LaneLeakByRoot -Candidates \$leakCandidates') ''
     Check 'floor-lane scopes only the shared test-binary names' `
         ($src -match '-Names \$script:CRASHDIAG_TEST_EXES') ''
+    Check 'floor-lane asks the sweep ledger before its own sweep (T1432)' `
+        ($src.IndexOf('Get-LaneSweepVictim') -gt 0 -and
+            $src.IndexOf('Get-LaneSweepVictim') -lt $src.IndexOf('Invoke-LaneLeakSweep -Leaked')) ''
+    Check 'every FAIL/CRASH exit site also carries SWEPT (T1432)' `
+        (([regex]::Matches($src, "\`$r -in 'FAIL', 'CRASH'\)")).Count -eq 0 -and
+            ([regex]::Matches($src, "\`$_ -in 'FAIL', 'CRASH' \}")).Count -eq 0 -and
+            ([regex]::Matches($src, "\`$r -in 'FAIL', 'CRASH', 'SWEPT'\)")).Count -ge 3) ''
     Complete-TestBody  # T1039: the run reached the end of its body
 }
 finally {

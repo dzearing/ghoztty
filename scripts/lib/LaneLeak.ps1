@@ -464,6 +464,204 @@ function Get-LeakedProcessStack {
     return $log
 }
 
+function Get-LaneSweepLedgerPath {
+    <#
+    .SYNOPSIS
+        Where every lane leak sweep records the binaries it killed (T1432).
+    .DESCRIPTION
+        Box-wide on purpose: the run that kills a binary and the run whose lane
+        that binary belonged to are DIFFERENT runs (the T1648 shape - the soak
+        daemon's round and a turn's floor), so a record kept by the sweeper's
+        own output is exactly the one the victim never reads. On 2026-09-07 the
+        sweeper's line said `leaked test binaries: 1` and the victim's said
+        `0` - both true, about two different runs - and the victim's lane read
+        as a bare exit 255. GHOZTTY_LANE_SWEEP_LEDGER moves it, for the
+        acceptance harness only.
+    #>
+    if ($env:GHOZTTY_LANE_SWEEP_LEDGER) { return $env:GHOZTTY_LANE_SWEEP_LEDGER }
+    return (Join-Path $env:TEMP 'ghoztty-lane-sweeps.jsonl')
+}
+
+function Get-LaneStackTopFrame {
+    <#
+    .SYNOPSIS
+        Where a swept binary's MAIN thread was: its top non-system frame, and
+        the zig test it was inside, read from a `~*k` transcript.
+    .DESCRIPTION
+        Thread 0 is the build runner's test thread (`mainServer` runs the tests
+        on it), so its stack is the answer to "which test wedged, and where".
+        System frames (ntdll, KERNELBASE, ...) are skipped because a blocked
+        thread's top is always a wait in ntdll, which names nothing.
+    .OUTPUTS
+        Frame / Test (either may be $null), or $null when the transcript has no
+        thread 0 with a frame in it.
+    #>
+    param([string]$StackLog, [string[]]$Lines)
+    if (-not $Lines) {
+        if (-not $StackLog -or -not (Test-Path -LiteralPath $StackLog)) { return $null }
+        $Lines = @(Get-Content -LiteralPath $StackLog -ErrorAction SilentlyContinue)
+    }
+    $system = '^(ntdll|kernelbase|kernel32|win32u|user32|ucrtbase|msvcrt|combase|rpcrt4|sechost|wow64\w*)(!|\+0x)'
+    $inMain = $false
+    $frame = $null
+    $test = $null
+    foreach ($line in @($Lines)) {
+        if ($line -match '^\s*[.#]?\s*\d+\s+Id:\s') {
+            if ($inMain) { break }
+            $inMain = ($line -match '^\s*[.#]?\s*0\s+Id:\s')
+            continue
+        }
+        if (-not $inMain) { continue }
+        # `Child-SP RetAddr Call Site`: the call site is the third column, and
+        # an inline frame's two address columns are dashes.
+        # The site runs to the `[file @ line]` suffix (-lines), not to the first
+        # space: zig names a test frame `test.<the test's own name>`, spaces
+        # and all.
+        if ($line -notmatch '^\s*(?:[0-9a-f`]+|\(Inline Function\))\s+[0-9a-f`-]+\s+(.+?)(?:\s+\[.*\])?\s*$') { continue }
+        $site = $Matches[1]
+        if ($site -notmatch '!' -and $site -notmatch '\+0x') { continue }
+        if (-not $frame -and $site -notmatch $system) { $frame = $site }
+        if (-not $test -and $site -match '!test\.(.+?)\+0x[0-9a-f]+$') { $test = $Matches[1] }
+    }
+    if (-not $frame) { return $null }
+    return [pscustomobject]@{ Frame = $frame; Test = $test }
+}
+
+function Format-LaneStackTopFrame {
+    param($Top)
+    if ($null -eq $Top) { return $null }
+    $s = $Top.Frame
+    if ($Top.Test) { $s += " (in test '$($Top.Test)')" }
+    return $s
+}
+
+function Add-LaneSweepRecord {
+    <#
+    .SYNOPSIS
+        Append one swept binary to the box-wide sweep ledger (T1432).
+    .DESCRIPTION
+        Best effort, never throws: a ledger that cannot be written costs the
+        victim its explanation, and must not also cost the sweeper its verdict.
+        Trimmed to the newest 200 records once it passes 256 KB.
+    #>
+    param(
+        [Parameter(Mandatory)]$Process,
+        [string]$StackLog,
+        $Top,
+        [string]$Sweeper = '',
+        [string]$LedgerPath = (Get-LaneSweepLedgerPath)
+    )
+    try {
+        $created = $null
+        if ($Process.CreationDate) { $created = ([datetime]$Process.CreationDate).ToString('o') }
+        $rec = [ordered]@{
+            time       = (Get-Date).ToString('o')
+            pid        = [int]$Process.ProcessId
+            name       = [string]$Process.Name
+            exe        = [string]$Process.ExecutablePath
+            created    = $created
+            sweeperPid = $PID
+            sweeper    = $Sweeper
+            stack      = $StackLog
+            frame      = $(if ($Top) { $Top.Frame } else { $null })
+            test       = $(if ($Top) { $Top.Test } else { $null })
+        }
+        $dir = Split-Path -Parent $LedgerPath
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $json = ($rec | ConvertTo-Json -Compress)
+        for ($i = 0; $i -lt 5; $i++) {
+            try { [System.IO.File]::AppendAllText($LedgerPath, $json + "`r`n"); break }
+            catch { Start-Sleep -Milliseconds 100 }
+        }
+        $fi = Get-Item -LiteralPath $LedgerPath -ErrorAction SilentlyContinue
+        if ($fi -and $fi.Length -gt 256KB) {
+            $keep = @(Get-Content -LiteralPath $LedgerPath -ErrorAction SilentlyContinue | Select-Object -Last 200)
+            [System.IO.File]::WriteAllLines($LedgerPath, [string[]]$keep)
+        }
+    }
+    catch {
+        Write-Host "  (could not record the sweep in $LedgerPath : $($_.Exception.Message))"
+    }
+}
+
+function Get-LaneSweepVictim {
+    <#
+    .SYNOPSIS
+        The test binaries of THIS lane that some leak sweep killed while the
+        lane was running (T1432).
+    .DESCRIPTION
+        A record matches when it was written at or after the lane started AND
+        the binary was this lane's: its image lives under one of the lane's
+        build roots, or its pid (with the same creation time, so a recycled pid
+        cannot match) was seen in the lane's own process tree. Ask BEFORE this
+        run's own sweep, which only ever records binaries that outlived the
+        lane's verdict and so can never be what turned it red.
+    .PARAMETER Seen
+        Hashtable pid -> creation datetime of the test binaries the watchdog saw
+        in the lane's tree.
+    #>
+    param(
+        [Parameter(Mandatory)][datetime]$Since,
+        [string[]]$Roots = @(),
+        [hashtable]$Seen = @{},
+        [string]$LedgerPath = (Get-LaneSweepLedgerPath),
+        [int]$SkewSeconds = 2
+    )
+    if (-not (Test-Path -LiteralPath $LedgerPath)) { return @() }
+    $cutoff = $Since.AddSeconds(-$SkewSeconds)
+    $scoped = @(@($Roots) | Where-Object { $_ })
+    $out = @()
+    foreach ($line in @(Get-Content -LiteralPath $LedgerPath -ErrorAction SilentlyContinue)) {
+        if (-not $line -or -not $line.Trim()) { continue }
+        try { $r = $line | ConvertFrom-Json } catch { continue }
+        try { $when = [datetime]::Parse([string]$r.time, $null, [System.Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime() }
+        catch { continue }
+        if ($when -lt $cutoff) { continue }
+        $mine = $false
+        if ($scoped.Count -gt 0 -and $r.exe -and (Test-PathUnderRoot -Path $r.exe -Roots $scoped)) { $mine = $true }
+        if (-not $mine -and $r.pid -and $Seen.ContainsKey([int]$r.pid)) {
+            $seenAt = $Seen[[int]$r.pid]
+            if (-not $r.created -or $null -eq $seenAt) { $mine = $true }
+            else {
+                try {
+                    $c = [datetime]::Parse([string]$r.created, $null, [System.Globalization.DateTimeStyles]::RoundtripKind).ToLocalTime()
+                    if ([math]::Abs(($c - [datetime]$seenAt).TotalSeconds) -le $SkewSeconds) { $mine = $true }
+                }
+                catch { $mine = $true }
+            }
+        }
+        if ($mine) {
+            $out += [pscustomobject]@{
+                Time = $when; ProcessId = [int]$r.pid; Name = [string]$r.name; Exe = [string]$r.exe
+                SweeperPid = [int]$r.sweeperPid; Sweeper = [string]$r.sweeper
+                Stack = [string]$r.stack; Frame = [string]$r.frame; Test = [string]$r.test
+            }
+        }
+    }
+    return $out
+}
+
+function Format-LaneSweepVictim {
+    <#
+    .SYNOPSIS
+        The lines a lane prints for a binary of its own that a sweep killed.
+    #>
+    param([Parameter(Mandatory)]$Victim, [string]$LaneName = '')
+    $who = if ($Victim.Sweeper) { "$($Victim.Sweeper), pid $($Victim.SweeperPid)" } else { "pid $($Victim.SweeperPid)" }
+    $lines = @()
+    $lines += ("LANE {0} SWEPT: {1} pid={2} was killed at {3} by a lane leak sweep ({4}) while this lane was running it - the run is UNMEASURED past that point, not a product failure (T1432)" -f `
+            $LaneName, $Victim.Name, $Victim.ProcessId, $Victim.Time.ToString('HH:mm:ss'), $who)
+    if ($Victim.Exe) { $lines += "  binary: $($Victim.Exe)" }
+    if ($Victim.Frame) {
+        $f = $Victim.Frame
+        if ($Victim.Test) { $f += " (in test '$($Victim.Test)')" }
+        $lines += "  main thread was at: $f"
+    }
+    else { $lines += '  main thread: unknown (the sweep took no stack)' }
+    if ($Victim.Stack) { $lines += "  stack (all threads): $($Victim.Stack)" }
+    return $lines
+}
+
 function Invoke-LaneLeakSweep {
     <#
     .SYNOPSIS
@@ -487,7 +685,9 @@ function Invoke-LaneLeakSweep {
         [string]$OutDir,
         [int]$StackTimeoutSeconds = 90,
         [switch]$NoStack,
-        [switch]$NoKill
+        [switch]$NoKill,
+        # Who is sweeping, in words, for the victim's report (T1432).
+        [string]$Sweeper = ''
     )
     # Null is an empty leak set, not a leak (T982): an empty result unrolls to
     # $null on the way out of a PS 5.1 function, and `@($null)` is a ONE-element
@@ -520,6 +720,8 @@ function Invoke-LaneLeakSweep {
             }
         }
 
+        $stack = $null
+        $top = $null
         if (-not $NoStack -and $CdbPath -and $OutDir) {
             $sym = $null
             if ($p.ExecutablePath) { $sym = Split-Path -Parent $p.ExecutablePath }
@@ -528,6 +730,9 @@ function Invoke-LaneLeakSweep {
             if ($stack) {
                 Write-Host "  stack (all threads, non-invasive): $stack"
                 $stacks += $stack
+                # T1432: the answer, not just the file it is in.
+                $top = Get-LaneStackTopFrame -StackLog $stack
+                if ($top) { Write-Host "  main thread was at: $(Format-LaneStackTopFrame -Top $top)" }
             }
             else {
                 Write-Host '  no stack: the non-invasive attach produced none (process gone, or attach refused)'
@@ -545,6 +750,10 @@ function Invoke-LaneLeakSweep {
             Stop-Process -Id $p.ProcessId -Force -ErrorAction Stop
             $swept++
             Write-Host '  swept'
+            # T1432: if this binary still belonged to a running lane, that lane
+            # is about to read exit 255 with nothing to say - so say it where
+            # that lane will look.
+            Add-LaneSweepRecord -Process $p -StackLog $stack -Top $top -Sweeper $Sweeper
         }
         catch {
             Write-Host "  could not stop it: $($_.Exception.Message)"

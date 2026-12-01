@@ -322,14 +322,14 @@ function Format-FloorFailureDetail {
         }
         $exitText = if ($d.PSObject.Properties['ExitText']) { $d.ExitText } else { '' }
         if ($d.Errors.Count -eq 0) {
-            if ($verdict -eq 'FAIL' -or $verdict -eq 'CRASH') {
+            if ($verdict -eq 'FAIL' -or $verdict -eq 'CRASH' -or $verdict -eq 'SWEPT') {
                 # T1824: the exit code is what tells a kill from a crash from
                 # an ordinary non-zero exit, so it is named when it is known.
                 $how = if ($exitText) { "it ended with $exitText" } else { 'a crash or a kill' }
                 $out += "    lane $($d.Lane): no 'error:' line in that log - the lane died without one ($how)"
             }
         }
-        elseif ($exitText -and ($verdict -eq 'FAIL' -or $verdict -eq 'CRASH')) {
+        elseif ($exitText -and ($verdict -eq 'FAIL' -or $verdict -eq 'CRASH' -or $verdict -eq 'SWEPT')) {
             $out += "    lane $($d.Lane): the lane process ended with $exitText"
         }
         else {
@@ -395,6 +395,7 @@ function Get-LaneVerdictMeaning {
         'TIMEOUT' { return 'WALL-CLOCK CAP: the lane was still making progress but ran past -TimeoutSeconds - this one may really be slow rather than wedged.' }
         'FAIL' { return 'the lane exited non-zero; the errors below come from its own log.' }
         'CRASH' { return 'A TEST BINARY DIED: this is a crash, not a wrong answer - the crash diagnostics in the lane output decode the exit code, and name the process and fault when Windows recorded one.' }
+        'SWEPT' { return 'ANOTHER RUN KILLED IT: a lane leak sweep took one of this lane''s test binaries while it was running, so the run is UNMEASURED past that point - neither a wrong answer nor a crash. The LANE SWEPT lines in the lane output name the binary, where its main thread was, and the stack file (T1432). Re-run it.' }
         default { return "the lane ended $Result." }
     }
 }
