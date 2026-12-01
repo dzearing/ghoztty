@@ -1,0 +1,19 @@
+{
+  "version": "1.57.2",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Windows stops installing the retired process-feedback skill and removes an old copy." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A grip-drag unfold's paint trace now reaches the log, so a night film can say why the divider bar drops." },
+        { "text": "Windows now runs its window chrome on the compositor by default, so glides, fades and drags no longer step by hand unless GHOZTTY_COMP_CHROME=0 opts out." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "On the compositor chrome, a fold glide's tick drops from 3.8 to 3.65 ms, at or under the GDI desk's 3.75: a desk upload no longer copies itself into an overlay nothing paints." },
+        { "text": "The compositor chrome's teardown now commits after it releases its layers, and was measured not to leak." }
+      ] }
+  ]
+}
