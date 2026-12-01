@@ -1,10 +1,9 @@
 {
     "guard":  "pane-stack-strip",
     "script":  "test/win32/pane-stack-strip.ps1",
-    "generated":  "2026-11-30T20:51:36-08:00",
-    "commit":  "01a1240aac",
+    "generated":  "2026-11-30T22:23:49-08:00",
+    "commit":  "d9f82b5038",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig",
                         "test/win32/pane-stack-strip.ps1"
                     ],
     "files":  {
@@ -12,9 +11,9 @@
                   "src/apprt/win32/pane_stack_grid.zig":  "1f70314d649e7dca5bbcb924a3484cb22a511255601210e8ccebfd25a5bb3e31",
                   "src/apprt/win32/pane_stack_strip.zig":  "d4d76fcdb46a413bcc7d9778ee00ea40d223f206f7c8acb2718d89806722f74b",
                   "src/apprt/win32/Window.zig":  "43f98ebd0eb9b6a0b8d02ece331c9c0f139d631b72137897ef1ab437085a21c5",
-                  "test/win32/pane-stack-strip.ps1":  "72ce0522eade0733c64d1cb244ac1553b8b55530e6510588cec37f7db0e242d4"
+                  "test/win32/pane-stack-strip.ps1":  "c688407d4ee7cc2d12bab7dfa90d72c64c599f8dd4386556023f0cb5f45741c5"
               },
     "code":  {
-                 "test/win32/pane-stack-strip.ps1":  "code1:779ea56a7904bd016b5c6b0b8d18cfe6e06e9cbf78ab4bfec39aa7ced2c6f1fb"
+                 "test/win32/pane-stack-strip.ps1":  "code1:75a46b77bd7d5ef5d2fbbbbce56081feb70e255588e04c4ab4471948b31080da"
              }
 }

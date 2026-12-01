@@ -83,6 +83,13 @@ pub const Request = struct {
     /// non-client — the server-side twin of `Send-TestMouse -Client`, for a
     /// probe whose subject IS that path.
     client_only: bool = false,
+    /// T3981: photograph what DWM COMPOSES (`PW_RENDERFULLCONTENT`) rather than
+    /// a GDI repaint. A window on the composition chrome (T3954's default)
+    /// draws its desk - the stack strips among it - into a DirectComposition
+    /// visual that a flags-0 `PrintWindow` never sees. The composed copy is
+    /// asynchronous (T845), so the after-frame is re-read, still without
+    /// reaching the message loop, until it has settled: see `composedStep`.
+    composed: bool = false,
     /// T1576: a pane (any `+list` identity spelling) whose title is changed
     /// AFTER the move and BEFORE the paint, through the same path a terminal's
     /// OSC title takes. This is the "state X arrives while the pointer is
@@ -105,6 +112,7 @@ pub fn parse(args: ?[]const []const u8) Error!Request {
     var y: ?i32 = null;
     var path: ?[]const u8 = null;
     var client_only = false;
+    var composed = false;
     var retitle_target: ?[]const u8 = null;
     var retitle: ?[]const u8 = null;
 
@@ -119,6 +127,8 @@ pub fn parse(args: ?[]const []const u8) Error!Request {
             path = v;
         } else if (std.mem.eql(u8, arg, "--client")) {
             client_only = true;
+        } else if (std.mem.eql(u8, arg, "--composed")) {
+            composed = true;
         } else if (drop(arg, "--retitle-target=")) |v| {
             retitle_target = v;
         } else if (drop(arg, "--retitle=")) |v| {
@@ -140,9 +150,32 @@ pub fn parse(args: ?[]const []const u8) Error!Request {
         .y = y orelse return Error.BadCoord,
         .path = p,
         .client_only = client_only,
+        .composed = composed,
         .retitle_target = retitle_target,
         .retitle = retitle,
     };
+}
+
+/// How often, and for how long, a `--composed` probe re-reads the composed
+/// surface after the hovered paint (T3981). DWM picks a commit up on its next
+/// frame, so a few frames is the normal wait; the cap is what a probe aimed at
+/// dead space (nothing to change) costs before it reports `changed=false`.
+pub const composed_poll_ms: u32 = 16;
+pub const composed_max_polls: u32 = 60;
+
+pub const ComposedStep = enum { keep_polling, settled, gave_up };
+
+/// One decision of the `--composed` settle loop (T3981), given the frame just
+/// read. A frame is SETTLED when it differs from the before-frame (the hover
+/// reached what DWM shows) and is byte-identical to the read before it (DWM
+/// is not mid-way between two commits - the torn read T835 measured is a
+/// frame that differs from both its neighbours). Out of polls, the probe gives
+/// up and reports the last frame as it stands, with `changed` saying whether
+/// it moved at all, so dead space still answers `changed=false`.
+pub fn composedStep(differs_from_before: bool, same_as_previous: bool, polls: u32) ComposedStep {
+    if (differs_from_before and same_as_previous) return .settled;
+    if (polls >= composed_max_polls) return .gave_up;
+    return .keep_polling;
 }
 
 fn drop(arg: []const u8, prefix: []const u8) ?[]const u8 {
@@ -267,7 +300,30 @@ test "parse: --client forces the client path, and unknown flags are ignored" {
     const testing = std.testing;
     const req = try parse(&.{ "--hwnd=8", "--x=3", "--y=4", "--path=a.png", "--client", "--future=1" });
     try testing.expect(req.client_only);
+    try testing.expect(!req.composed);
     try testing.expectEqual(@as(i32, 3), req.x);
+}
+
+test "parse: --composed asks for the composed surface (T3981)" {
+    const testing = std.testing;
+    const req = try parse(&.{ "--hwnd=8", "--x=3", "--y=4", "--path=a.png", "--composed" });
+    try testing.expect(req.composed);
+    try testing.expect(!req.client_only);
+}
+
+test "composedStep: settles only on a changed frame that held for two reads (T3981)" {
+    const testing = std.testing;
+    // The hover has not reached DWM yet: keep reading.
+    try testing.expectEqual(ComposedStep.keep_polling, composedStep(false, true, 1));
+    // Changed, but not the same as the read before: mid-commit, read again.
+    try testing.expectEqual(ComposedStep.keep_polling, composedStep(true, false, 2));
+    // Changed and held: that is the hovered frame.
+    try testing.expectEqual(ComposedStep.settled, composedStep(true, true, 3));
+    // Settling wins even on the last poll.
+    try testing.expectEqual(ComposedStep.settled, composedStep(true, true, composed_max_polls));
+    // Dead space never changes: the probe gives up at the cap, not before.
+    try testing.expectEqual(ComposedStep.keep_polling, composedStep(false, true, composed_max_polls - 1));
+    try testing.expectEqual(ComposedStep.gave_up, composedStep(false, true, composed_max_polls));
 }
 
 test "parse: a retitle needs both its target and its text (T1576)" {

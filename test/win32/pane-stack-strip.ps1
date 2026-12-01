@@ -16,6 +16,9 @@
 # two tucked.
 #
 # Claims:
+#   C0) T3981: the default run is on the composition chrome (the window logs
+#       its host ready), so D1-D9 read the desk visual T3954 made the default;
+#       -GdiChrome is the opt-out leg and must build no host
 #   D1) every tucked pane's leading edge is painted in the strip colour the
 #       default background (#282c34) gives, a band at least 8 DIP wide; its
 #       leading corners are the card's rounded curve in the elevated style and
@@ -76,12 +79,16 @@
 #   powershell -NoProfile -File test\win32\pane-stack-strip.ps1
 #   powershell -NoProfile -File test\win32\pane-stack-strip.ps1 -PaneStyle elevated
 #   powershell -NoProfile -File test\win32\pane-stack-strip.ps1 -Glass
+#   powershell -NoProfile -File test\win32\pane-stack-strip.ps1 -GdiChrome
 param(
     [string]$ExePath,
     [string]$AgentExe,
     [switch]$NegativeControl,
     [ValidateSet('flat', 'elevated')][string]$PaneStyle = 'flat',
     [switch]$Glass,
+    # T3981: the GDI chrome leg (GHOZTTY_COMP_CHROME=0, the opt-out). The
+    # default run leaves the knob unset, so it reads the composition desk.
+    [switch]$GdiChrome,
     [switch]$Interactive,
     # T2988, opt-in and report-only: after D9, a tucked pane retitles itself
     # ten times a second (an agent's spinner) for this many seconds and the
@@ -228,7 +235,14 @@ function Test-Near($c, [int[]]$rgb, [int]$tol = 4) {
     return ([math]::Abs($c.R - $rgb[0]) -le $tol -and [math]::Abs($c.G - $rgb[1]) -le $tol -and [math]::Abs($c.B - $rgb[2]) -le $tol)
 }
 
-function Get-Shot([IntPtr]$top) { return Get-TestWindowPixels -Window $top -Sync }
+function Get-Shot([IntPtr]$top) {
+    if ($GdiChrome) { return Get-TestWindowPixels -Window $top -Sync }
+    $r = 'T3981: on the composition chrome (the default since T3954) the strip is drawn into the desk visual, which a synchronous capture (a forced WM_PAINT into a memory DC) never sees'
+    Close-TestWindowPixels -Shot (Get-TestWindowPixels -Window $top -TornReason $r)
+    # settle: a DWM copy can land mid-commit, so the second read, a few frames later, is the one kept (D9's shape)
+    Start-Sleep -Milliseconds 200
+    return Get-TestWindowPixels -Window $top -TornReason $r
+}
 
 # The strip of tucked pane `$p` in `$shot`: its width along a row near the top
 # of the card (above where any label is), and the strip colour there. The row
@@ -392,15 +406,15 @@ $savedLocalAppData = $env:LOCALAPPDATA
 $savedAgentBin = $env:GHOSTTY_LOCAL_AGENT_BIN
 $savedPipe = $env:GHOZTTY_PIPE_SUFFIX
 $env:GHOZTTY_PIPE_SUFFIX = "-stackstrip$PID"
-# T3954: the composition chrome host is the default now, and with it the strip
-# is drawn into the desk VISUAL. This harness reads the strip with the
-# synchronous capture (Get-Shot -Sync, a forced WM_PAINT into a memory DC),
-# which sees the window's GDI surface and never that visual: D1, D2 and D7
-# read the plain background and D3 then clicks the wrong card. So it pins the
-# GDI chrome, which paints the same strip with the same code; the composition
-# desk's strip is T3981's to cover.
+# T3954: the composition chrome host is the default, and with it the strip is
+# drawn into the desk VISUAL, which the synchronous capture (a forced WM_PAINT
+# into a memory DC) never sees. T3981: so the default run leaves the knob
+# UNSET and reads what DWM composes - Get-Shot's full-content capture, read
+# twice, and capture-hover --composed for D7 - and C0 asserts the host was
+# really built. -GdiChrome is the opt-out leg (GHOZTTY_COMP_CHROME=0), read
+# with the synchronous capture as before.
 $savedCompChrome = $env:GHOZTTY_COMP_CHROME
-$env:GHOZTTY_COMP_CHROME = '0'
+if ($GdiChrome) { $env:GHOZTTY_COMP_CHROME = '0' } else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
 
 Stop-RepoInstances
 New-Item -ItemType Directory -Force $root | Out-Null
@@ -467,6 +481,14 @@ try {
     for ($i = 0; $i -lt $all.Count; $i++) {
         if (-not $all[$i].Visible) { $tucked += [pscustomobject]@{ Pane = $all[$i]; Name = $names[$i] } }
     }
+
+    # T3981: say which chrome this run's strips are on. The default leg must
+    # really be the composition desk - were the default ever to flip back, it
+    # would quietly test the GDI chrome twice - and -GdiChrome must not be.
+    $hostLog = Join-Path $tmp 'ghoztty\ghoztty-debug.log'
+    $hostReady = (Test-Path $hostLog) -and [bool](Select-String -Path $hostLog -Pattern 'chrome composition host ready' -SimpleMatch -Quiet)
+    if ($GdiChrome) { Assert (-not $hostReady) 'C0: -GdiChrome - the window built no composition chrome host (GHOZTTY_COMP_CHROME=0)' }
+    else { Assert $hostReady 'C0: the default chrome is the composition host - its desk is what the strips below are read from (log: chrome composition host ready)' }
 
     # ---- D1: every tucked pane shows its strip ---------------------------------
     Say '== D1: strips painted'
@@ -600,7 +622,9 @@ try {
         # A posted move cannot be photographed hovered off the input desktop
         # (the leave drains before the paint); `capture-hover` moves, paints
         # and photographs on one stack (T282).
-        $hot = Get-TestHoverCapture -Hwnd $top -X ($h.Pane.Left + [int]($hw / 2)) -Y ($h.Pane.Top + [int](($h.Pane.Bottom - $h.Pane.Top) / 3))
+        # T3981: on the composition desk the strip lives in a visual the GDI
+        # repaint never sees, so the probe photographs what DWM composes.
+        $hot = Get-TestHoverCapture -Hwnd $top -Composed:(-not $GdiChrome) -X ($h.Pane.Left + [int]($hw / 2)) -Y ($h.Pane.Top + [int](($h.Pane.Bottom - $h.Pane.Top) / 3))
         $lit = $null
         if ($hot) {
             $lit = $hot.Bitmap.GetPixel($sx - $hot.Left, $my - $hot.Top)
@@ -608,7 +632,7 @@ try {
         }
         # Off every strip: over the first pane on show.
         $away = @($all | Where-Object Visible)[0]
-        $cold = Get-TestHoverCapture -Hwnd $top -X ($away.Left + [int](($away.Right - $away.Left) / 2)) -Y ($away.Top + [int](($away.Bottom - $away.Top) / 2))
+        $cold = Get-TestHoverCapture -Hwnd $top -Composed:(-not $GdiChrome) -X ($away.Left + [int](($away.Right - $away.Left) / 2)) -Y ($away.Top + [int](($away.Bottom - $away.Top) / 2))
         $back = $null
         if ($cold) {
             $back = $cold.Bitmap.GetPixel($sx - $cold.Left, $my - $cold.Top)

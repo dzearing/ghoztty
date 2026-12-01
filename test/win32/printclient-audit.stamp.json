@@ -1,11 +1,11 @@
 {
     "guard":  "printclient-audit",
     "script":  "test/win32/printclient-audit.ps1",
-    "generated":  "2026-11-30T20:48:30-08:00",
-    "commit":  "01a1240aac",
+    "generated":  "2026-11-30T21:42:59-08:00",
+    "commit":  "d9f82b5038",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/hover_capture.zig",
+                        "src/apprt/win32/ipc_hover.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -159,7 +159,7 @@
                   "src/apprt/win32/HookComponent.zig":  "3d361d52017260e9ddac744a89d6c357eeaaba30f2c0bd1d7c04aa21396109b2",
                   "src/apprt/win32/host_defaults.zig":  "940a60b09d994fdfdb3d2e4e64d0510dff2176883897f50b5405b304d0ba676b",
                   "src/apprt/win32/HostSettingsDialog.zig":  "93054aa1e3906a51be134accd8a31ff154ab1c9e1c70650c1956ce903749fd93",
-                  "src/apprt/win32/hover_capture.zig":  "b7ec56fbfc97d1be11ca32a7698569b01f0b163a954c2b86e1a395d49448bd4b",
+                  "src/apprt/win32/hover_capture.zig":  "84b0c75d6fea0ba7ccf094f30f5a10217f75b1503c197f8cb2f5ede53a437f7a",
                   "src/apprt/win32/HoverTint.zig":  "5041abed18151d580a161dd0b5a535dad4a3aab950ca95f03a5ffaa95e46c189",
                   "src/apprt/win32/icon_button.zig":  "a6d1eaa3caa6c3d5f04520ffe3b96c87f1d16382208f75149a73f7781b88d4ea",
                   "src/apprt/win32/icon_button_paint.zig":  "d38db321f47560e2e4923a8aca0126bca2f58e53ee3502969f636df06da2a2b3",
@@ -175,7 +175,7 @@
                   "src/apprt/win32/ipc_agent_integration.zig":  "df7de6466f6d5036d5725e22d8d3913a03081c0b249931518f4a41c3a9d4cf80",
                   "src/apprt/win32/ipc_capture.zig":  "4d6c1c356c844d38fde23941fbe670ea16680d4d4d2ee5db08934434a217d26e",
                   "src/apprt/win32/ipc_frame_pacing.zig":  "a5968a8b85d9ab61034205d3809babad8d88cc020867d009851aa58478c48882",
-                  "src/apprt/win32/ipc_hover.zig":  "cd36f5e93bee21c853af57ca9cac0295c14bd13f5effd040f597d8320c0d96eb",
+                  "src/apprt/win32/ipc_hover.zig":  "f9e8b95475673db6b770d59007873af494f57dbdd2df1f124c086c73d40b61b3",
                   "src/apprt/win32/ipc_list.zig":  "8f5177ffa7db53ee5a09df18c64c274a394c324be344f0adbd14407ce00eaea4",
                   "src/apprt/win32/ipc_pipe_io.zig":  "413b22076f0481ab03697b2cc0d68a2830f77216fc7f3f7fc3033185c32739ae",
                   "src/apprt/win32/ipc_rearrange.zig":  "18c47591814fe4c6cb3d66e29aed1c6cbbc3e83ec66f25b0a2a57c22eae87802",

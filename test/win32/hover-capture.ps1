@@ -42,7 +42,18 @@
 #
 # Runs on the BACKGROUND test desktop and never takes the user's foreground.
 # Only touches ghoztty processes running from this repo's zig-out*.
-param([string]$ExePath, [switch]$NegativeControl, [switch]$Interactive)
+#
+# T3981: since T3954 the tab strip is drawn on the composition desk, which the
+# flags-0 PrintWindow never sees, so the default run probes with
+# `capture-hover --composed` (the composed surface, re-read in the app until the
+# hovered frame has settled) and photographs rest frames with the full-content
+# capture. -GdiChrome runs the original GDI leg (GHOZTTY_COMP_CHROME=0); only
+# the default leg stamps the guard.
+param([string]$ExePath, [switch]$NegativeControl, [switch]$Interactive,
+    # T3981: the GDI chrome leg (GHOZTTY_COMP_CHROME=0, the opt-out). The
+    # default run leaves the knob unset: the tab strip is on the composition
+    # desk (T3954), which only `capture-hover --composed` photographs.
+    [switch]$GdiChrome)
 
 # T351: the shared reset/kill helpers (Stop-RepoGhoztty). Dot-sourced HERE, ahead
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
@@ -57,6 +68,20 @@ if ($ExePath) { $exe = $ExePath }
 # this (the CLI from this shell, the GUI through the harness's CreateProcessW),
 # so they address THIS run's instance and nothing else on the box.
 $env:GHOZTTY_PIPE_SUFFIX = "-hovertest$PID"
+$savedCompChrome = $env:GHOZTTY_COMP_CHROME
+if ($GdiChrome) { $env:GHOZTTY_COMP_CHROME = '0' } else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
+$composed = -not $GdiChrome
+# T3981: a plain photo of the window as it stands. On the composition desk
+# that is the full-content capture (read twice, the second kept, past a copy
+# landing mid-commit); on the GDI chrome it is the synchronous repaint.
+function Get-PlainShot([IntPtr]$w) {
+    if (-not $composed) { return Get-TestWindowPixels -Window $w -Sync }
+    $r = 'T3981: the tab strip is drawn on the composition desk (T3954), which a synchronous capture never sees'
+    Close-TestWindowPixels -Shot (Get-TestWindowPixels -Window $w -TornReason $r)
+    # settle: a DWM copy can land mid-commit, so the second read, a few frames later, is the one kept (D9's shape)
+    Start-Sleep -Milliseconds 200
+    return Get-TestWindowPixels -Window $w -TornReason $r
+}
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\ChromeGeometry.ps1')
@@ -177,7 +202,7 @@ function Probe($shot, [int]$edgeX, [int]$cornX) {
 }
 
 # --- 1. The mechanism: a hovered capture comes back as a real image --------
-$hotPlus = Get-TestHoverCapture -Hwnd $top -X $plusSx -Y $plusSy
+$hotPlus = Get-TestHoverCapture -Hwnd $top -Composed:$composed -X $plusSx -Y $plusSy
 Assert ($null -ne $hotPlus) "capture-hover returns an image ($(Get-LastHoverCaptureError))"
 if ($null -eq $hotPlus) {
     Write-TestVerdict -Pass $script:pass -Fail ($script:fail + 1) -Skipped $script:skipped -Label 'hover-capture'
@@ -212,7 +237,7 @@ Assert ($hotPlus.Changed) `
 # RELATIVE to this frame, so a torn baseline would move all of them at once.
 # That is T941's sweep for the rest of the suite; it is taken here early because
 # 3b's stricter oracle is only as trustworthy as the number it compares against.
-$rest = Get-TestWindowPixels -Window $top -Sync
+$rest = Get-PlainShot $top
 $restPlus = Probe $rest $plusEdgeX $plusCornX
 $restClose = Probe $rest $closeEdgeX $closeCornX
 Close-TestWindowPixels $rest
@@ -223,7 +248,7 @@ if ($null -eq $restPlus -or $null -eq $restClose) {
 $pPlusHot = Probe $hotPlus $plusEdgeX $plusCornX
 $pCloseWhilePlus = Probe $hotPlus $closeEdgeX $closeCornX
 
-$hotClose = Get-TestHoverCapture -Hwnd $top -X $closeSx -Y $closeSy
+$hotClose = Get-TestHoverCapture -Hwnd $top -Composed:$composed -X $closeSx -Y $closeSy
 Assert ($null -ne $hotClose) "capture-hover returns an image over the close x ($(Get-LastHoverCaptureError))"
 Assert ($null -ne $hotClose -and $hotClose.Changed) `
     "the capture over the close 'x' is a frame the move CHANGED too (changed=$(if($hotClose){$hotClose.Changed}))"
@@ -274,7 +299,7 @@ $repeatEdges = @()
 $repeatFail = 0
 $repeatUnchanged = 0
 for ($i = 0; $i -lt $repeatN; $i++) {
-    $shot = Get-TestHoverCapture -Hwnd $top -X $plusSx -Y $plusSy
+    $shot = Get-TestHoverCapture -Hwnd $top -Composed:$composed -X $plusSx -Y $plusSy
     $p = Probe $shot $plusEdgeX $plusCornX
     if ($null -eq $p) { $repeatFail++ } else { $repeatEdges += $p.Edge }
     if ($shot -and -not $shot.Changed) { $repeatUnchanged++ }
@@ -289,7 +314,7 @@ Assert ($repeatUnchanged -eq 0) `
 Assert ($repeatEdges.Count -gt 0 -and -not ($repeatEdges | Where-Object { $_ -lt ($restPlus.Edge + 8) })) `
     "...and the '+' fill is lit in EVERY one of them, not most (edges $($repeatDistinct -join '/') vs rest=$($restPlus.Edge))"
 Assert ($repeatDistinct.Count -eq 1) `
-    "...and they all read the SAME value, so the capture is the window's own paint and not a DWM copy of it (distinct: $($repeatDistinct -join '/'))"
+    ("...and they all read the SAME value, so the capture is {0} (distinct: {1})" -f $(if ($composed) { "a SETTLED composed frame, never a torn or stale DWM copy (T3981)" } else { "the window's own paint and not a DWM copy of it" }), ($repeatDistinct -join '/'))
 
 # --- 4. The hover does NOT latch -------------------------------------------
 # The leave arrives on the next pump, exactly as it does today, so the frame
@@ -297,7 +322,7 @@ Assert ($repeatDistinct.Count -eq 1) `
 # the right shape for this seam: there is no state to leak into the next
 # assertion, and no "release" call anyone can forget.
 Start-Sleep -Milliseconds 400
-$after = Get-TestWindowPixels -Window $top -Sync
+$after = Get-PlainShot $top
 $pAfter = Probe $after $plusEdgeX $plusCornX
 Close-TestWindowPixels $after
 Assert ($null -ne $pAfter -and $pAfter.Edge -lt ($restPlus.Edge + 8)) `
@@ -356,6 +381,8 @@ Complete-TestBody  # T1039: the run reached the end of its body
     if ($appPid) { Stop-Process -Id $appPid -Force -ErrorAction SilentlyContinue }
     Kill-RepoInstances
     if ($td) { Remove-TestDesktop $td }
+    if ($null -ne $savedCompChrome) { $env:GHOZTTY_COMP_CHROME = $savedCompChrome }
+    else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
 }
 
 # --- stamp (T783, row added by T845) --------------------------------------
@@ -367,7 +394,7 @@ Complete-TestBody  # T1039: the run reached the end of its body
 # reading a correct build as a dead button. Stamped only on a CLEAN sweep - a
 # run with skipped sections proved less than the whole harness claims - and a
 # red run leaves the stamp alone on purpose.
-if ($script:fail -eq 0 -and -not $NegativeControl) {
+if ($script:fail -eq 0 -and -not $NegativeControl -and -not $GdiChrome) {
     if ($script:skipped -gt 0) {
         Write-Host "  stamp NOT updated: $script:skipped section(s) skipped, so this run did not cover the whole harness"
     } else {

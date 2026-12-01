@@ -1,10 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-11-30T21:10:21-08:00",
-    "commit":  "01a1240aac",
+    "generated":  "2026-11-30T22:22:52-08:00",
+    "commit":  "d9f82b5038",
     "uncommitted":  [
-                        "test/win32/edge-drag-rate.ps1",
+                        "test/win32/hover-capture.ps1",
+                        "test/win32/lib/HoverCapture.ps1",
                         "test/win32/pane-stack-strip.ps1"
                     ],
     "files":  {
@@ -231,7 +232,7 @@
                   "test/win32/holder-volume.ps1":  "0c729d36c52e914b79f5427f3c3f294d49cde3cd56b6a00bd9430c342845582e",
                   "test/win32/hook-json.ps1":  "7121cef6ea9052027d7436d23eb64b5e9f7e14b3449db2e999c2cda60d7a2a1f",
                   "test/win32/host-settings.ps1":  "ff923d3102d797b78bdc9ce1ec3b99730696f9fac462c806b8a30f389794d6d3",
-                  "test/win32/hover-capture.ps1":  "9d6ae2446d63d96519b3cb2c05c583706823bd33a8718851602cfbdd6716a9a5",
+                  "test/win32/hover-capture.ps1":  "5aa31b000967cc922efd3537716230331d77713bb28c393fe221ed026d4b29ba",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
@@ -324,7 +325,7 @@
                   "test/win32/lib/GuiPostmortem.ps1":  "ec3402f5749dd3fb0446bcc09004a7dd191100c96809816e45416d45688bfc56",
                   "test/win32/lib/HarnessLeak.ps1":  "68a65ded02a866891bb0e9c0745a6996bca0b99c5805f4a3206ada6f4e9d1ccd",
                   "test/win32/lib/HarnessScope.ps1":  "d3fde09c67a200a4d66feef4d1f2a58a691fb46b740781b320574625c6e230bf",
-                  "test/win32/lib/HoverCapture.ps1":  "3bf3adf26b56ae3c46e154ab3c78ed55503e8bd154aaa79d932be63c18eb62c8",
+                  "test/win32/lib/HoverCapture.ps1":  "b0e79cc42db831857db9cab7b7a4a49513f2ad931b2e6ca5fd2a53ef20064ad1",
                   "test/win32/lib/Isolation.ps1":  "eee67ba3782e551404b498bbc97457777d93a5cf48728cd2ab056f30cdbdb8f7",
                   "test/win32/lib/JobTeardown.ps1":  "0984c7f89db7d9a81188aaf7571b536948b4c0d6814bf8a6bbc80b6a0a0b75bd",
                   "test/win32/lib/lab-card.ps1":  "14b5944f80ebcd6e447fe1906c920e861c44c22a1af1c242a3151afeddbb5d1a",
@@ -455,7 +456,7 @@
                   "test/win32/pane-stack-focus.ps1":  "186fe0cb2691714d5b2d23ec1ef558249464e24e6109a3ce54964892b7bcfa6b",
                   "test/win32/pane-stack-grid.ps1":  "dfcd236f29b165da5e00b13e3eedbbbf466c2d647f4e258f3cf35d108d7d2cdb",
                   "test/win32/pane-stack-slide.ps1":  "66301ec5e15c5858966d5fb8b9f9bf3eeaf6fadbd2d64b56345ab0f934332680",
-                  "test/win32/pane-stack-strip.ps1":  "72ce0522eade0733c64d1cb244ac1553b8b55530e6510588cec37f7db0e242d4",
+                  "test/win32/pane-stack-strip.ps1":  "c688407d4ee7cc2d12bab7dfa90d72c64c599f8dd4386556023f0cb5f45741c5",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
                   "test/win32/pane-stack-unfold.ps1":  "527b7fa6941bce96cbc3f6b6aa3ad910f3266b83a3fcdb70d37d31aa855ff9ac",

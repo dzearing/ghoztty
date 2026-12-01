@@ -93,6 +93,16 @@
 //!
 //! `left`/`top` are the window rect's screen origin, so a migrated probe keeps
 //! its screen-coordinate math.
+//!
+//! `--composed` (T3981) swaps step (4) for `PW_RENDERFULLCONTENT`: what DWM
+//! composes, which is the only capture that sees a window's composition desk
+//! (the default chrome since T3954 - the stack strips live there). That copy
+//! is asynchronous (T845, below), so the after-frame is re-read every
+//! `composed_poll_ms` until it differs from the before-frame and holds for two
+//! reads in a row (`hover_capture.composedStep`), capped at
+//! `composed_max_polls`. The wait is `Sleep`, not a pump, so the ordering
+//! guarantee above still holds: the leave stays queued throughout. `composed`
+//! and `polls` come back in the reply.
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 
@@ -190,7 +200,10 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
     // reports whether the move changed anything at all — a fact the caller can
     // assert on, rather than a difference it has to infer from two probes it
     // hoped were comparable. Cheap: one extra `PrintWindow`, no second encode.
-    surface.print() catch |err| return surfaceError(alloc, err, req.hwnd, size);
+    // T3981: `--composed` reads what DWM composes, so a window whose desk is a
+    // composition visual (the default chrome since T3954) shows its strips.
+    const print_flags: u32 = if (req.composed) w32.PW_RENDERFULLCONTENT else 0;
+    surface.print(print_flags) catch |err| return surfaceError(alloc, err, req.hwnd, size);
     const before = alloc.dupe(u8, surface.dib) catch return error.OutOfMemory;
     defer alloc.free(before);
 
@@ -236,7 +249,28 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
         w32.RDW_INVALIDATE | w32.RDW_UPDATENOW | w32.RDW_ALLCHILDREN,
     );
 
-    surface.print() catch |err| return surfaceError(alloc, err, req.hwnd, size);
+    surface.print(print_flags) catch |err| return surfaceError(alloc, err, req.hwnd, size);
+    // T3981: the composed copy lags the commit the paint above made, so it is
+    // re-read until it settles (`hover_capture.composedStep`). `Sleep` is not
+    // a message pump: the posted WM_MOUSELEAVE stays queued, so the hover the
+    // move set is still the window's state on every read.
+    var polls: u32 = 1;
+    if (req.composed) {
+        const previous = alloc.dupe(u8, surface.dib) catch return error.OutOfMemory;
+        defer alloc.free(previous);
+        while (true) {
+            w32.Sleep(hover_capture.composed_poll_ms);
+            surface.print(print_flags) catch |err| return surfaceError(alloc, err, req.hwnd, size);
+            polls += 1;
+            const step = hover_capture.composedStep(
+                !std.mem.eql(u8, before, surface.dib),
+                std.mem.eql(u8, previous, surface.dib),
+                polls,
+            );
+            if (step != .keep_polling) break;
+            @memcpy(previous, surface.dib);
+        }
+    }
     const changed = !std.mem.eql(u8, before, surface.dib);
 
     const png = surface.encode(alloc) catch |err| switch (err) {
@@ -251,8 +285,8 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
         .{ req.path, @errorName(err) },
     );
 
-    log.info("capture-hover hwnd={d} at {d},{d} hit={d} nc={} changed={} {d}x{d} -> {s} ({d} bytes)", .{
-        req.hwnd, req.x, req.y, hit, nonclient, changed, size.w, size.h, req.path, png.len,
+    log.info("capture-hover hwnd={d} at {d},{d} hit={d} nc={} changed={} composed={} polls={d} {d}x{d} -> {s} ({d} bytes)", .{
+        req.hwnd, req.x, req.y, hit, nonclient, changed, req.composed, polls, size.w, size.h, req.path, png.len,
     });
 
     var out: std.Io.Writer.Allocating = .init(alloc);
@@ -278,6 +312,10 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
         jws.write(nonclient) catch break :write;
         jws.objectField("changed") catch break :write;
         jws.write(changed) catch break :write;
+        jws.objectField("composed") catch break :write;
+        jws.write(req.composed) catch break :write;
+        jws.objectField("polls") catch break :write;
+        jws.write(polls) catch break :write;
         jws.objectField("retitled") catch break :write;
         jws.write(retitle_surface != null) catch break :write;
         jws.objectField("left") catch break :write;
@@ -400,8 +438,8 @@ const Surface = struct {
 
     /// Take one frame. Reusable, so the probe can photograph the window before
     /// AND after the move without building a second surface.
-    fn print(self: *Surface) CaptureError!void {
-        if (w32.PrintWindow(self.hwnd, self.mem_dc, 0) == 0) return error.PrintFailed;
+    fn print(self: *Surface, flags: u32) CaptureError!void {
+        if (w32.PrintWindow(self.hwnd, self.mem_dc, flags) == 0) return error.PrintFailed;
 
         // GDI batches; the DIB bits are not guaranteed written until the batch
         // is flushed, and reading them straight after the call is exactly the

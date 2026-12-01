@@ -99,6 +99,11 @@ this shot need -Rect or -Whole like any other capture (T2212).
 -Client forces the client message even where the point hit-tests non-client,
 the twin of Send-TestMouse -Client.
 
+-Composed (T3981) photographs what DWM composes instead of a GDI repaint - the
+only capture that sees the composition desk (the default chrome since T3954),
+where the stack strips are drawn. The app re-reads the composed copy until the
+hovered frame has settled; { Composed, Polls } come back with it.
+
 -RetitleTarget <pane id> with -Retitle <text> (T1576) changes that pane's
 title AFTER the move and BEFORE the paint, through the same app path a
 terminal's OSC title takes - so the frame captured is one where the pointer is
@@ -117,6 +122,7 @@ function Get-TestHoverCapture {
         [Parameter(Mandatory = $true)][int]$X,
         [Parameter(Mandatory = $true)][int]$Y,
         [switch]$Client,
+        [switch]$Composed,
         [string]$RetitleTarget,
         [AllowEmptyString()][string]$Retitle,
         [string]$PipeName,
@@ -131,6 +137,7 @@ function Get-TestHoverCapture {
 
     $args = @("--hwnd=$([int64]$Hwnd)", "--x=$X", "--y=$Y", "--path=$Path")
     if ($Client) { $args += '--client' }
+    if ($Composed) { $args += '--composed' }
     if ($RetitleTarget) {
         $args += "--retitle-target=$RetitleTarget"
         $args += "--retitle=$Retitle"
@@ -173,6 +180,8 @@ function Get-TestHoverCapture {
         NonClient = [bool]$resp.data.nonclient
         Changed   = [bool]$resp.data.changed
         Retitled  = [bool]$resp.data.retitled
+        Composed  = [bool]$resp.data.composed
+        Polls     = [int]$resp.data.polls
         Path      = $Path
         Bytes     = [int]$resp.data.bytes
     }
