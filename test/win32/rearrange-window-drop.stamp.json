@@ -1,10 +1,10 @@
 {
     "guard":  "rearrange-window-drop",
     "script":  "test/win32/rearrange-window-drop.ps1",
-    "generated":  "2026-12-01T13:58:31-08:00",
-    "commit":  "c58a463f40",
+    "generated":  "2026-12-01T21:28:50-08:00",
+    "commit":  "193bb49a60",
     "uncommitted":  [
-
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "ae1976a150784489985da881f5269bb42da1a10f8a68202f7b59bd4c99db853f",
@@ -13,7 +13,7 @@
                   "src/apprt/win32/pane_drop.zig":  "39d64882481a626ec63fe66146687be97ef6071de608ee669eb3551e4228e53a",
                   "src/apprt/win32/pane_relocate.zig":  "ffd0b902a1da2b262820288664ee57186b02801673dd0f63908c245a079390c6",
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
-                  "src/apprt/win32/Window.zig":  "950e0ba6b2ebd03f0cecbd937c2a3ac425237733eb8357ecc27f2df90319d8f9",
+                  "src/apprt/win32/Window.zig":  "cc6fd83e66d2e442eb2a8f7cb568cf27be70e2e064da296397b6aeaaaa8d6695",
                   "test/win32/rearrange-window-drop.ps1":  "722e98f630f17003e80b241a69b007f7a7c2eea559fccfce8c9c695ed6b5435e"
               },
     "code":  {

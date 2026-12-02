@@ -1,11 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-01T16:05:20-08:00",
-    "commit":  "de868fc454",
+    "generated":  "2026-12-01T21:29:53-08:00",
+    "commit":  "193bb49a60",
     "uncommitted":  [
-                        "scripts/guard-due.ps1",
-                        "scripts/lib/HarnessFloor.ps1"
+                        "scripts/comp-blade-onscreen.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -18,7 +17,7 @@
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
                   "scripts/clipboard-wedge-capture.ps1":  "89ae3c2fd3f69e10fe7c7d03edfdbac34e8a49bc2ba1cf4da3e83305a06872e0",
                   "scripts/commit-pressure-probe.ps1":  "06ffbbf0dec3a89096ccd6820eb2503a4a0a1842c88e7cd82378a5a3a4e8a657",
-                  "scripts/comp-blade-onscreen.ps1":  "2ed76959c0e192802717423664a9d0e0dddd64ab010e69b6fe4d8525ab970edb",
+                  "scripts/comp-blade-onscreen.ps1":  "29bfdfd7bb28ad298dde2956c99691127c7a1a1ba0b1911de2a20b253030ce33",
                   "scripts/comp-chrome-onscreen.ps1":  "998b1bbbd8ad5c10f283dbf528a3aa98c60d1bbba9f433c4e791cb1efbe3a8d8",
                   "scripts/comp-desk-onscreen.ps1":  "4099df2703d8078c1698b2d394ce463512d2d7169703dc4e2c75c6921837fa82",
                   "scripts/comp-flat-onscreen.ps1":  "b76cd579d1cf9aeca5c629a1063f3c9ba90c9a60cf00312a84de4a2f970d5b41",

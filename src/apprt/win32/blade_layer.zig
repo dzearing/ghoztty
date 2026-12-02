@@ -224,13 +224,18 @@ fn compare(strips: []const pane_stack_strip.Band, is_light: bool, scale: f32, ra
     defer alloc.free(want);
     const got = try alloc.alloc(u32, w * h);
     defer alloc.free(got);
-    testDesk(want, w, h);
-    @memcpy(got, want);
+    // The bare desk a glass band reads through (T2840): each pixel of one is
+    // its sheet over THIS, never over what is already composed there.
+    const bare = try alloc.alloc(u32, w * h);
+    defer alloc.free(bare);
+    testDesk(bare, w, h);
+    @memcpy(want, bare);
+    @memcpy(got, bare);
     for (strips) |s| {
         blade_shadow.paint(want, w, h, s.tab, s.axis, s.leads, s.collapse, is_light, scale, radius);
-        if (s.band) pane_stack_strip.paintBand(want, w, h, s.tab, s.axis, s.rgb, radius);
+        if (s.band) layBand(want, bare, w, h, s, is_light, scale, radius);
     }
-    for (strips) |s| if (s.band) pane_stack_strip.paintBand(got, w, h, s.tab, s.axis, s.rgb, radius);
+    for (strips) |s| if (s.band) layBand(got, bare, w, h, s, is_light, scale, radius);
     var gap: Gap = .{};
     for (strips, 0..) |s, i| {
         const key = if (mask) Key.inStack(strips, i, is_light, scale, radius) else Key.of(s, is_light, scale, radius);
@@ -258,6 +263,16 @@ fn compare(strips: []const pane_stack_strip.Band, is_light: bool, scale: f32, ra
         if (deep) gap.in = @max(gap.in, d) else if (!near) gap.out = @max(gap.out, d) else gap.edge = @max(gap.edge, d);
     };
     return gap;
+}
+
+/// A band as `PaneDesk.composeOver` lays it: solid bands plain (as T2743's
+/// tests always have), a glass band (T2840) as the tucked card's sheet over
+/// the bare desk, edged with the glass rim.
+fn layBand(buf: []u32, bare: []const u32, w: usize, h: usize, s: pane_stack_strip.Band, is_light: bool, scale: f32, radius: i32) void {
+    if (s.glass) |g|
+        pane_stack_strip.paintGlassBand(buf, bare, w, h, s.tab, s.axis, g, radius, pane_stack_strip.Rim.glass(is_light, scale))
+    else
+        pane_stack_strip.paintBand(buf, w, h, s.tab, s.axis, s.rgb, radius);
 }
 
 /// Three strips of a horizontal stack before its run, each tucked 6 px under
@@ -320,6 +335,56 @@ test "T2743: a vertical stack after its run, light" {
     try testing.expect(gap.out <= 2);
     try testing.expect(gap.in <= 2);
     try testing.expect(gap.edge <= 12);
+}
+
+test "T2840: on glass the layers over the shadowless desk are the baked blade shadows too" {
+    // A glass band is the tucked card's sheet over the BARE desk under each
+    // pixel, edged with the rim: it hides what the bake laid under its
+    // interior exactly as an opaque band does, so the mask (the band's own
+    // coverage) keeps the layer off the same pixels. The rim and the sheet's
+    // read of a desk that varies under it are what this holds.
+    const dark: pane_stack_strip.Glass = .{ .bg = .{ .r = 0x28, .g = 0x2c, .b = 0x34 }, .sheet = .{} };
+    const light: pane_stack_strip.Glass = .{ .bg = .{ .r = 0xf4, .g = 0xf5, .b = 0xf7 }, .sheet = .{} };
+    for ([_]bool{ false, true }) |is_light| for ([_]f32{ 1, 1.5, 2 }) |scale| {
+        var strips = horizontalStack(1, true);
+        for (&strips) |*s| s.glass = if (is_light) light else dark;
+        const gap = try compare(&strips, is_light, scale, @intFromFloat(@round(8 * scale)), 200, 260, true);
+        try testing.expectEqual(@as(u32, 3), gap.laid);
+        // T2743's bounds, unchanged.
+        try testing.expect(gap.out <= 2);
+        try testing.expect(gap.in <= 2);
+        try testing.expect(gap.edge <= 12);
+    };
+    // A vertical glass stack after its run, and a card still gliding in over
+    // two glass strips: the shapes T2743 holds for solid bands.
+    {
+        var strips = [_]pane_stack_strip.Band{
+            .{ .tab = .{ .left = 30, .top = 140, .right = 250, .bottom = 170 }, .axis = .vertical, .rgb = light.bg, .glass = light, .leads = false },
+            .{ .tab = .{ .left = 30, .top = 114, .right = 250, .bottom = 146 }, .axis = .vertical, .rgb = light.bg, .glass = light, .leads = false },
+        };
+        const gap = try compare(&strips, true, 1.25, 10, 280, 220, true);
+        try testing.expectEqual(@as(u32, 2), gap.laid);
+        try testing.expect(gap.out <= 2 and gap.in <= 2 and gap.edge <= 12);
+    }
+    {
+        var strips = horizontalStack(0.4, false);
+        for (&strips) |*s| s.glass = dark;
+        const gap = try compare(&strips, false, 1.5, 12, 200, 260, true);
+        try testing.expectEqual(@as(u32, 3), gap.laid);
+        try testing.expect(gap.out <= 2 and gap.in <= 2 and gap.edge <= 12);
+    }
+}
+
+test "T2840: on glass, without the mask a layer darkens the band in front of it" {
+    // The negative control for the glass test above: the mask is what makes
+    // it pass, on glass as on a solid band.
+    const pale: pane_stack_strip.Glass = .{ .bg = .{ .r = 236, .g = 238, .b = 240 }, .sheet = .{ .t = 0.95 } };
+    var strips = horizontalStack(1, true);
+    for (&strips) |*s| s.glass = pale;
+    const unmasked = try compare(&strips, false, 2, 16, 220, 280, false);
+    const masked = try compare(&strips, false, 2, 16, 220, 280, true);
+    try testing.expect(unmasked.in >= masked.in + 3);
+    try testing.expect(masked.in <= 3);
 }
 
 test "T2743: a card gliding into its strip casts its layer at its collapse, and masks nothing" {

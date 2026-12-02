@@ -17,7 +17,9 @@
 # then narrowed (SetWindowPos, no activation) until two panes fold into
 # strips beside the run.
 #
-# Arms (l = light window, d = dark window, both the solid card style):
+# Arms (l = light window, d = dark window; a 'g' after it is the same window
+# with glass panes, --macos-pane-glass=true, T2840 - the rest are the solid
+# card style):
 #   - lbase/dbase:   GHOZTTY_COMP_SHADOWS=0. Every shadow - cards and blades -
 #                    stays baked into the desk visual. The reference picture.
 #   - lblade/dblade: everything rides. The log says the blades went up and
@@ -30,6 +32,13 @@
 #                    blade that also went up). Only under -NegativeControl,
 #                    which scores it as dblade: the match must then FAIL, or
 #                    the comparison cannot tell one blade shadow from two.
+#   - lgbase/dgbase, lgblade/dgblade: the base and blade arms on glass
+#                    (T2840): a glass strip is its card's sheet over the bare
+#                    desk, edged with the rim, and its blades ride too.
+#   - dgdouble:      ddouble on glass, scored as dgblade under
+#                    -NegativeControl.
+#
+# -Arms limits the run to the named arms (each blade arm wants its base).
 #
 #   powershell -NoProfile -File scripts\comp-blade-onscreen.ps1
 #   powershell -NoProfile -File scripts\comp-blade-onscreen.ps1 -NegativeControl   # must go red
@@ -51,6 +60,7 @@ param(
     [int]$BladeMaskTolerance = 2,
     # How wide the window is narrowed to, in DIPs (blade-shadow.ps1's 680).
     [int]$NarrowDip = 680,
+    [string[]]$Arms,
     [switch]$NegativeControl
 )
 
@@ -156,8 +166,9 @@ function Wait-Log($path, $pattern, $timeoutMs) {
     return $false
 }
 
-$arms = @('lbase', 'lblade', 'lnomask', 'dbase', 'dblade')
-if ($NegativeControl) { $arms += 'ddouble' }
+$arms = @('lbase', 'lblade', 'lnomask', 'dbase', 'dblade', 'lgbase', 'lgblade', 'dgbase', 'dgblade')
+if ($NegativeControl) { $arms += 'ddouble', 'dgdouble' }
+if ($Arms) { $arms = @($arms | Where-Object { $Arms -contains $_ }) }
 
 [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
 [void](Set-GhozttyTestIsolation -Tag 'bladeonscreen')
@@ -180,13 +191,14 @@ try {
         $base = $arm.EndsWith('base')
         if ($base) { $env:GHOZTTY_COMP_SHADOWS = '0' }
         if ($arm -eq 'lnomask') { $env:GHOZTTY_COMP_BLADES_NOMASK = '1' }
-        if ($arm -eq 'ddouble') { $env:GHOZTTY_COMP_BLADES_DOUBLE = '1' }
+        if ($arm.EndsWith('double')) { $env:GHOZTTY_COMP_BLADES_DOUBLE = '1' }
+        $glass = if ($arm -match '^[ld]g') { 'true' } else { 'false' }
         $bg = if ($arm.StartsWith('l')) { '#f4f4f2' } else { '#101418' }
         $err = Join-Path $dir 'stderr.txt'
         $appArgs = @(
             '--config-default-files=false', '--session-persistence=false',
             '--window-width=160', '--window-height=34', "--background=$bg",
-            '--cursor-style-blink=false', '--title=t2796-blade', '--macos-pane-glass=false')
+            '--cursor-style-blink=false', '--title=t2796-blade', "--macos-pane-glass=$glass")
         $app = Start-OnTestDesktop -Exe $Exe -Arguments $appArgs -StdErr $err
         $top = $null
         for ($t = 0; $t -lt 100 -and -not $top; $t++) {
@@ -272,7 +284,12 @@ function Score($refArm, $arm, $label) {
 
 # The match: each blade arm (ddouble in dblade's place under -NegativeControl)
 # against its own window's baked desk.
-$pairs = @(@('lbase', 'lblade', 'lmatch'), @('dbase', $(if ($NegativeControl) { 'ddouble' } else { 'dblade' }), 'dmatch'))
+$pairs = @(
+    @('lbase', 'lblade', 'lmatch'),
+    @('dbase', $(if ($NegativeControl) { 'ddouble' } else { 'dblade' }), 'dmatch'),
+    @('lgbase', 'lgblade', 'lgmatch'),
+    @('dgbase', $(if ($NegativeControl) { 'dgdouble' } else { 'dgblade' }), 'dgmatch'))
+if ($Arms) { $pairs = @($pairs | Where-Object { $arms -contains $_[0] -and $arms -contains $_[1] }) }
 $scores = @{}
 foreach ($p in $pairs) {
     $r = Score $p[0] $p[1] $p[2]
@@ -292,7 +309,7 @@ if ($grabs['lbase'] -and $grabs['lnomask'] -and $grabs['lblade']) {
         $more = $nmFine - $okFine
         Assert "mask.1 without the mask the frame differs from the baked desk in more pixels ($nmFine vs $okFine, at > $BladeMaskTolerance)" ($more -gt 0)
     } else { Assert 'mask.0 the frames are the same size' $false }
-} else { Assert 'mask.0 lbase, lnomask and lblade frames to compare' $false }
+} elseif (-not $Arms -or ($arms -contains 'lnomask')) { Assert 'mask.0 lbase, lnomask and lblade frames to compare' $false }
 "  grabs kept in $OutDir"
 Exit-IfOccludedDisplay -Root $OutDir
 if ($script:failures -eq 0) { "ALL PASS ($script:passes)"; exit 0 }

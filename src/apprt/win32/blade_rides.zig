@@ -10,13 +10,14 @@
 //! `blade_layer.Key` changes - its size, the style, the collapse, or a band
 //! in front of it moving next to it - and otherwise only moved.
 //!
-//! Which strips ride (`ridable`): a strip at rest with a solid band. A card
+//! Which strips ride (`ridable`): a strip at rest with a band. A card
 //! still gliding into or out of its strip stays baked: its key changes every
 //! frame (the collapse, and the rect with it), so riding it trades the
 //! desk's partial recompose of the strip it is already redrawing for a
 //! render and an upload per frame (measured in the T2796 test below). A
-//! glass band reads the bare desk through it, and the mask is only proven
-//! against solid bands (T2743), so a glass stack keeps baking.
+//! glass band rides too (T2840): it is its sheet over the BARE desk, so it
+//! hides what the bake laid under it exactly as a solid band does, and
+//! `blade_layer`'s glass tests hold the mask to the same bounds there.
 
 const std = @import("std");
 const chrome_comp = @import("chrome_comp.zig");
@@ -39,9 +40,10 @@ const Slot = struct {
 /// keeping off the bands in front.
 pub const Knobs = struct { double: bool = false, nomask: bool = false };
 
-/// Whether a strip's blade shadow may ride: at rest, with a solid band.
+/// Whether a strip's blade shadow may ride: at rest, with a band - solid or
+/// glass (T2840).
 pub fn ridable(b: pane_stack_strip.Band) bool {
-    return b.band and b.collapse >= 1 and b.glass == null;
+    return b.band and b.collapse >= 1;
 }
 
 /// The layer key for `bands[i]`, or null when it does not ride (or casts
@@ -180,14 +182,14 @@ fn stack(collapse_last: f32, band_last: bool) [3]pane_stack_strip.Band {
     };
 }
 
-test "T2796: resting solid strips ride; a gliding card and a glass band stay baked" {
+test "T2796: resting strips ride, glass ones too (T2840); a gliding card stays baked" {
     const s = stack(0.4, false);
     try testing.expect(ridable(s[0]));
     try testing.expect(ridable(s[1]));
     try testing.expect(!ridable(s[2]));
     var g = s[0];
     g.glass = .{ .bg = .{ .r = 0, .g = 0, .b = 0 }, .sheet = .{} };
-    try testing.expect(!ridable(g));
+    try testing.expect(ridable(g));
     // The key is the stack's: the front-most resting strip keeps off nothing
     // once the strip in front of it is a card still gliding.
     try testing.expectEqual(@as(u8, 0), keyFor(&s, 1, false, 1.5, 12, false).?.mask.n);

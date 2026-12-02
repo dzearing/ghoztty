@@ -10459,10 +10459,10 @@ fn syncTreeShadows(
 
 /// The desk paint's half of the tucked strips' blade shadows (T2796): see
 /// `blade_rides`. `eligible` is the tree shadows' terms (the desk on the
-/// compositor, nothing GDI-drawn over it, no lit gutter bar) and a solid
-/// style; `GHOZTTY_COMP_SHADOWS=0` keeps every blade in the compose with
-/// the card shadows, and the tree shadows' DOUBLE / NOMASK knobs are its
-/// on-screen oracle's controls too.
+/// compositor, nothing GDI-drawn over it, no lit gutter bar), on glass as
+/// on a solid style (T2840); `GHOZTTY_COMP_SHADOWS=0` keeps every blade in
+/// the compose with the card shadows, and the tree shadows' DOUBLE / NOMASK
+/// knobs are its on-screen oracle's controls too.
 fn syncBladeRides(self: *Window, bands: []pane_stack_strip.Band, tucked: []const TuckedStrip, style: pane_elevation.CardStyle, eligible: bool) void {
     const host = if (self.chrome_host) |*h| h else return self.blade_rides.dropAll(null);
     var ids: [MAX_DRAG_NODES]usize = undefined;
@@ -16322,7 +16322,7 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     // which unblend against the picture with every shadow in it.
     var desk_bands: [MAX_DRAG_NODES]pane_stack_strip.Band = undefined;
     @memcpy(desk_bands[0..nt], bands[0..nt]);
-    self.syncBladeRides(desk_bands[0..nt], tucked[0..nt], style, on_visual and !over and bar == null and !glass);
+    self.syncBladeRides(desk_bands[0..nt], tucked[0..nt], style, on_visual and !over and bar == null);
     if (pre_traced) {
         _ = w32.QueryPerformanceCounter(&pre[8]);
         stackTrace("stack trace deskpre slots={d} bar={d} also={d} visual={d} overlay={d} lights={d} shadows={d} blades={d}", .{ pre[1] - pre[0], pre[2] - pre[1], pre[3] - pre[2], pre[4] - pre[3], pre[5] - pre[4], pre[6] - pre[5], pre[7] - pre[6], pre[8] - pre[7] });
