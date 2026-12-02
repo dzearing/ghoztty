@@ -64,6 +64,9 @@
 #      J14-J18 (T2799): on a cleared screen the collapse really travels, the
 #      compositor is told that travel, and it lands the copy exactly where the
 #      GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED=1 arm's last step put it.
+#      J19-J20 (T2841): a second click expands the card again, and the expand
+#      is declared to the compositor (short card -> tall) with no UI-thread
+#      re-render, as J12/J13 are for the collapse.
 #   K. The banner as a child visual of the pane (T2559): knob on, the card is
 #      shown as a visual and no GhozttyBannerOverlay popup is ever visible, a
 #      window move re-renders and re-shows nothing, and its input arrives on
@@ -894,7 +897,7 @@ try {
     # pane and are read from their log lines (pane-local, so offset by the
     # pane's rect).
     function Probe-Overlays($m, $visual) {
-        $r = [ordered]@{ Scroll = $null; Bell = $null; Pill = $null; Badge = $null; Dim = $null; PaneTop = $null; Glide = $null; GlideEnd = $null; GlideCopy = $null; Toggled = $false }
+        $r = [ordered]@{ Scroll = $null; Bell = $null; Pill = $null; Badge = $null; Dim = $null; PaneTop = $null; Glide = $null; GlideEnd = $null; GlideCopy = $null; Toggled = $false; ExpandFromTo = $null; ExpandMover = $null; ExpandDeclared = $false }
         if (-not $m.Pane -or -not $m.Strip -or $m.Top -eq [IntPtr]::Zero) { return [pscustomobject]$r }
         $hw = [IntPtr]$m.Pane.Hwnd
         $p = $m.Pane
@@ -955,6 +958,28 @@ try {
             $cd = Last-Match $m.Arm.Err 'banner collapse done compositor=(true|false) ui_steps=(\d+)'
             if ($cd) { $r.CardMover = "compositor=$($cd.Groups[1].Value) ui_steps=$($cd.Groups[2].Value)" }
             $r.CardDeclared = (Count-Log $m.Arm.Err 'banner collapse on compositor from=\d+ to=\d+ ms=180 skipped_ms=\d+') -gt 0
+            # T2841: and open again - a second click on the now one-line card
+            # (half its collapsed height down, off the log's `to=`) expands
+            # it, and the expand is the toggle the compositor must take too.
+            $cf = Last-Match $m.Arm.Err 'banner collapse from=(\d+) to=(\d+)'
+            $doneBefore = Count-Log $m.Arm.Err 'banner collapse done compositor='
+            if ($cf -and $doneBefore -gt 0) {
+                $shortH = [int]$cf.Groups[2].Value
+                $r.ExpandFromTo = "$($cf.Groups[2].Value)->?"
+                [void](Send-TestMouse -Window $m.Top -Target ([IntPtr]$card.Hwnd) -X ($card.Left + [int]($card.Width / 2)) -Y ($card.Top + [int]($shortH / 2)) -Client:$visual)
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                while ($sw.ElapsedMilliseconds -lt 3000 -and (Count-Log $m.Arm.Err 'banner collapse done compositor=') -le $doneBefore) { Start-Sleep -Milliseconds 150 }
+                $ef = Last-Match $m.Arm.Err 'banner collapse from=(\d+) to=(\d+)'
+                if ($ef) { $r.ExpandFromTo = "$($ef.Groups[1].Value)->$($ef.Groups[2].Value)" }
+                if ((Count-Log $m.Arm.Err 'banner collapse done compositor=') -gt $doneBefore) {
+                    $ed = Last-Match $m.Arm.Err 'banner collapse done compositor=(true|false) ui_steps=(\d+)'
+                    $r.ExpandMover = "compositor=$($ed.Groups[1].Value) ui_steps=$($ed.Groups[2].Value)"
+                }
+                # Declared the other way: from the short card to a taller one.
+                foreach ($dm in [regex]::Matches((Read-Text $m.Arm.Err), 'banner collapse on compositor from=(\d+) to=(\d+) ms=180 skipped_ms=\d+')) {
+                    if ([int]$dm.Groups[2].Value -gt [int]$dm.Groups[1].Value) { $r.ExpandDeclared = $true }
+                }
+            }
         }
         # Read-only badge.
         [void](Send-TestKeys -Window $m.Top -Target $hw -Modifiers ctrl, shift -Key O)
@@ -1060,6 +1085,13 @@ try {
     Assert "J12 knob on the card's collapse was declared to the compositor (log)" ($jOn.CardDeclared -eq $true)
     Assert "J13 ... and no tick re-rendered the card on the UI thread, while knob off it is stepped (on=$($jOn.CardMover) off=$($jOff.CardMover))" `
         ($jOn.CardMover -eq 'compositor=true ui_steps=0' -and $jOff.CardMover -match '^compositor=false ui_steps=[1-9]\d*$')
+    # T2841: the expand is handed over the same way - a second click opens the
+    # card again, declared from the short card to the tall one, and no tick
+    # re-renders it; knob off it is stepped. The stepped arm reddens these too.
+    Assert "J19 knob on a second click expands the card, and that expand was declared to the compositor (log; on=$($jOn.ExpandFromTo) off=$($jOff.ExpandFromTo))" `
+        ($jOn.ExpandDeclared -eq $true -and $jOn.ExpandFromTo -match '^(\d+)->(\d+)$' -and [int]$Matches[2] -gt [int]$Matches[1])
+    Assert "J20 ... and no tick re-rendered the expanding card on the UI thread, while knob off it is stepped (on=$($jOn.ExpandMover) off=$($jOff.ExpandMover))" `
+        ($jOn.ExpandMover -eq 'compositor=true ui_steps=0' -and $jOff.ExpandMover -match '^compositor=false ui_steps=[1-9]\d*$')
 
     # T2799: J10/J11's collapse travels delta=0 (the grid's row shift cancels
     # the inset change), so the declared glide moved nothing. On a pane that
