@@ -82,6 +82,30 @@ pub fn pendingClient(in: Input) ?Rect {
     return .{ .left = 0, .top = 0, .right = w, .bottom = h };
 }
 
+/// The client rect a left or top edge GROW is about to take (T4019) - the
+/// changes `pendingClient` refuses because the origin moves - or null for
+/// anything else. Nothing is laid out at it: the panes would be drawn at the
+/// old origin and jump. Only the viewers' pages are sized to it ahead
+/// (`Window.preSizeViewerPages`), inside hosts that clip them until the frame
+/// lands, because the browser draws a new size a compose after it is asked
+/// for one: filmed 2026-12-02, a left-edge grow showed the page one step
+/// short of its address bar on the first compose at all 30 widths, and right
+/// on the second. A shrink is left alone: a page made smaller ahead uncovers
+/// its host before the frame moves.
+pub fn movedGrowClient(in: Input) ?Rect {
+    if (!in.in_size_loop or in.iconic) return null;
+    if (in.flags & swp_nosize != 0) return null;
+    if (in.flags & swp_nomove != 0) return null;
+    if (in.x == in.window.left and in.y == in.window.top) return null;
+    const dw = in.cx - in.window.width();
+    const dh = in.cy - in.window.height();
+    if (dw < 0 or dh < 0 or (dw == 0 and dh == 0)) return null;
+    const w = in.client.width() + dw;
+    const h = in.client.height() + dh;
+    if (w <= 0 or h <= 0) return null;
+    return .{ .left = 0, .top = 0, .right = w, .bottom = h };
+}
+
 /// Whether the `WM_SIZE` that follows a pre-layout still has to lay the panes
 /// out (T2603). `laid` is the client rect the pre-layout placed them at (null
 /// when none ran, or another pass ran since); `landed` is the client rect the
@@ -198,6 +222,53 @@ test "a left or top edge drag moves the origin and is not laid out ahead" {
     in.y = 40;
     in.cy = 810;
     try testing.expect(pendingClient(in) == null);
+}
+
+test "movedGrowClient: a left or top edge grow answers the grown client (T4019)" {
+    var in = base();
+    in.x = 88;
+    in.cx = 1412;
+    const r = movedGrowClient(in).?;
+    try testing.expectEqual(@as(i32, 0), r.left);
+    try testing.expectEqual(@as(i32, 1396), r.right);
+    try testing.expectEqual(@as(i32, 792), r.bottom);
+    in = base();
+    in.cx = 1400;
+    in.y = 40;
+    in.cy = 810;
+    const t = movedGrowClient(in).?;
+    try testing.expectEqual(@as(i32, 1384), t.right);
+    try testing.expectEqual(@as(i32, 802), t.bottom);
+}
+
+test "movedGrowClient: shrinks, right/bottom edges and non-drags answer null (T4019)" {
+    // Left-edge shrink.
+    var in = base();
+    in.x = 112;
+    in.cx = 1388;
+    try testing.expect(movedGrowClient(in) == null);
+    // A right-edge grow is pendingClient's, not this one's.
+    in = base();
+    in.cx = 1412;
+    try testing.expect(movedGrowClient(in) == null);
+    in = base();
+    in.x = 88;
+    in.cx = 1412;
+    in.flags = swp_nomove;
+    try testing.expect(movedGrowClient(in) == null);
+    in.flags = swp_nosize;
+    try testing.expect(movedGrowClient(in) == null);
+    in.flags = 0;
+    in.in_size_loop = false;
+    try testing.expect(movedGrowClient(in) == null);
+    in.in_size_loop = true;
+    in.iconic = true;
+    try testing.expect(movedGrowClient(in) == null);
+    // A pure move.
+    in = base();
+    in.cx = 1400;
+    in.x = 88;
+    try testing.expect(movedGrowClient(in) == null);
 }
 
 test "outside a size loop, minimized, no size, or no change: null" {

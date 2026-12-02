@@ -5092,6 +5092,24 @@ pub fn syncBounds(self: *ViewerPane) void {
     }
 }
 
+/// Size the page ahead of a left or top edge grow (T4019): the page rect
+/// `syncBounds` will ask for once this host is `width` x `height`, asked for
+/// now, while the host is still its old size and clips it. Nothing else moves
+/// and `page_rect` is left alone, so the `WM_SIZE` sync that follows paints
+/// and flags exactly as before; its `put_Bounds` then repeats this one.
+pub fn preSizePage(self: *ViewerPane, width: i32, height: i32) void {
+    const c = self.controller orelse return;
+    const h = self.hwnd orelse return;
+    if (width <= 0 or height <= 0 or w32.IsWindowVisible(h) == 0) return;
+    var top: i32 = 0;
+    if (self.nav) |nav| top = @min(nav_layout.Layout.init(self.scale, width, nav.shown()).bar_h, height);
+    if (self.page_rect) |cur| {
+        // Only ever grows the page: a smaller one would uncover the host.
+        if (width <= cur.right and height <= cur.bottom) return;
+    }
+    _ = c.setBounds(.{ .left = 0, .top = top, .right = width, .bottom = height });
+}
+
 /// The bounds sync a live layout batch held (T2838), run by the window once
 /// the batch has landed and the terminals' renderers are awake.
 pub fn syncBoundsLive(self: *ViewerPane) void {

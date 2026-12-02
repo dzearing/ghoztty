@@ -22249,7 +22249,7 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     var wr: w32.RECT = undefined;
     var cr: w32.RECT = undefined;
     if (w32.GetWindowRect(hwnd, &wr) == 0 or w32.GetClientRect(hwnd, &cr) == 0) return;
-    const pc = resize_prelayout.pendingClient(.{
+    const in: resize_prelayout.Input = .{
         .window = .{ .left = wr.left, .top = wr.top, .right = wr.right, .bottom = wr.bottom },
         .client = .{ .left = cr.left, .top = cr.top, .right = cr.right, .bottom = cr.bottom },
         .x = wp.x,
@@ -22262,7 +22262,12 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
         // T2666: the burst is what T2580's shrink lacked - its content landed
         // a compose EARLY because nothing held it to the frame change.
         .shrink = prelayoutShrink() or burstOn(),
-    }) orelse return;
+    };
+    const pc = resize_prelayout.pendingClient(in) orelse {
+        // A left or top edge grow (T4019): only the pages go ahead.
+        if (resize_prelayout.movedGrowClient(in)) |mc| self.preSizeViewerPages(hwnd, mc);
+        return;
+    };
     resizeTrace("prelayout-begin", hwnd);
     defer resizeTrace("prelayout-end", hwnd);
     var pt = if (self.edge_step != null) std.time.Timer.start() catch null else null;
@@ -22292,6 +22297,74 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     if (!self.tab_hero_active[self.active_tab] and self.tab_trees[self.active_tab].zoomed == null) {
         self.prelayout_laid = pc;
         self.prelayout_under = .{ .left = cr.left, .top = cr.top, .right = cr.right, .bottom = cr.bottom };
+    }
+}
+
+var page_ahead_flush_state: ?bool = null;
+
+fn pageAheadFlush() bool {
+    if (page_ahead_flush_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_PAGEAHEAD_FLUSH");
+    page_ahead_flush_state = v;
+    return v;
+}
+
+var page_ahead_off_state: ?bool = null;
+
+/// `GHOZTTY_RESIZE_NOPAGEAHEAD` turns T4019's page pre-size off, so a film can
+/// score a left-edge grow both ways on one build. Read once.
+fn pageAheadOff() bool {
+    if (page_ahead_off_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_NOPAGEAHEAD");
+    page_ahead_off_state = v;
+    return v;
+}
+
+/// A left or top edge grow (T4019): the panes cannot be laid out ahead - the
+/// origin moves with the frame, so they would be drawn at the old one and
+/// jump - but each visible viewer's PAGE can be sized ahead to the host it is
+/// about to get. Its host clips the larger page until the frame lands, and
+/// the browser, which draws a new size a compose after it is asked for one,
+/// has that compose before the frame instead of after it. Nothing is moved,
+/// painted or committed; the `WM_SIZE` pass lays everything out as before,
+/// and its own bounds sync then asks for the size already asked for.
+fn preSizeViewerPages(self: *Window, hwnd: w32.HWND, client: resize_prelayout.Rect) void {
+    if (pageAheadOff() or self.tab_count == 0) return;
+    if (self.tab_hero_active[self.active_tab]) return;
+    const tree = self.tab_trees[self.active_tab];
+    if (tree.zoomed != null) return;
+    // Any viewer in the tab at all? A terminal-only drag pays nothing.
+    var any = false;
+    var probe = tree.iterator();
+    while (probe.next()) |entry| if (entry.view.viewer() != null) {
+        any = true;
+        break;
+    };
+    if (!any) return;
+    resizeTrace("page-ahead-begin", hwnd);
+    defer resizeTrace("page-ahead-end", hwnd);
+    self.pending_client = .{ .left = client.left, .top = client.top, .right = client.right, .bottom = client.bottom };
+    defer self.pending_client = null;
+    var grid = self.stackGrid() orelse return;
+    defer grid.deinit();
+    var it = tree.iterator();
+    while (it.next()) |entry| {
+        const view = entry.view;
+        const v = view.viewer() orelse continue;
+        if (pane_stash.isStashed(view)) continue;
+        const id = pane_stack_grid.viewId(view);
+        const p = grid.placement(id) orelse continue;
+        if (p.is_tucked or self.stackSlideRect(id) != null) continue;
+        const r = self.cardLeafRect(view, winRect(p.rect));
+        v.preSizePage(r.right - r.left, r.bottom - r.top);
+    }
+    // `GHOZTTY_RESIZE_PAGEAHEAD_FLUSH` (film A/B only, T4019): wait one
+    // compose before the frame changes, so the browser has that compose of
+    // lead. Filmed 2026-12-02: left-grow bad 3/13/23 of 30 against 18-30
+    // without it, but the step grew ~4 ms -> ~11 ms, so it is not the default.
+    if (pageAheadFlush()) {
+        resizeTrace("page-ahead-flush", hwnd);
+        _ = w32.DwmFlush();
     }
 }
 
