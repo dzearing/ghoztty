@@ -858,6 +858,11 @@ glow_t0_ms: i64 = 0,
 glow_layers: [2]GlowLayerState = .{ .{}, .{} },
 glow_fade_declared: bool = false,
 glow_fade_mark: u32 = 0,
+/// T4026: whether this move's first paint left the pane the glow moves TO
+/// without a layer (`GLOW_OPEN_DEFER_MS`), and whether that layer is still
+/// to be built - the fade's clock keeps painting until it is.
+glow_open_deferred: bool = false,
+glow_layer_owed: bool = false,
 /// Whether this move's debug stall has run (T2627; `debugGlowStall`).
 glow_stalled: bool = false,
 /// The busy light (T1899): the interval its timer runs at (0 = stopped),
@@ -10255,6 +10260,8 @@ fn syncFocusGlow(self: *Window) void {
     self.glow_to = target;
     self.glow_t0_ms = std.time.milliTimestamp();
     self.glow_fade_declared = false;
+    self.glow_open_deferred = false;
+    self.glow_layer_owed = false;
     self.glow_stalled = false;
     log.debug("focus glow moves from={} to={}", .{ self.glow_from != null, target != null });
     // A compositor fade's end tick is a plain timer under the same id.
@@ -10294,6 +10301,9 @@ fn focusGlowStep(self: *Window) void {
         if (!self.glow_fade_declared) {
             self.repaintPaneDesk();
             if (self.glow_fade_declared) {
+                // The opening pane's layer was left for the next paint
+                // (T4026): the clock stays armed to make it.
+                if (self.glow_layer_owed) return;
                 FrameClock.disarm(hwnd, FOCUS_GLOW_TIMER_ID);
                 const left = @max(pane_elevation.GLOW_FADE_MS - elapsed, 1);
                 _ = w32.SetTimer(hwnd, FOCUS_GLOW_TIMER_ID, @intCast(left), null);
@@ -10301,6 +10311,12 @@ fn focusGlowStep(self: *Window) void {
             }
             // The paint took the window's own arm: step it as before.
         } else if (elapsed < pane_elevation.GLOW_FADE_MS) {
+            // A layer the declaring paint left owed (T4026) is built now,
+            // unless a glide tick already did.
+            if (self.glow_layer_owed) {
+                self.repaintPaneDesk();
+                if (self.glow_layer_owed) return;
+            }
             // A layout pass declared it before this tick: the frame clock
             // goes too, so only the end tick is left.
             FrameClock.disarm(hwnd, FOCUS_GLOW_TIMER_ID);
@@ -10556,6 +10572,7 @@ fn syncGlowLayers(
     const dur_s = @as(f64, @floatFromInt(pane_elevation.GLOW_FADE_MS)) / 1000.0;
     comp_overlay.fitCurve(pane_elevation.fadeCurve, dur_s, &segs);
     const desk = self.pane_desk.desk orelse return;
+    self.glow_layer_owed = false;
     for (want[0..nw]) |wv| {
         const i = for (self.glow_layers, 0..) |g, j| {
             if (g.view == wv.view) break j;
@@ -10564,6 +10581,11 @@ fn syncGlowLayers(
         } else continue;
         const g = &self.glow_layers[i];
         const fresh = g.view != wv.view;
+        if (deferOpeningGlow(fresh, wv.target, now - self.glow_t0_ms, self.glow_open_deferred)) {
+            self.glow_open_deferred = true;
+            self.glow_layer_owed = true;
+            continue;
+        }
         if (fresh or g.gen != self.pane_desk.compose_gen or !std.meta.eql(g.card, cards[wv.card]) or g.desk_w != desk.w or g.desk_h != desk.h) {
             // T2843: the layer's build and its upload apart, under the trace.
             var t0: i64 = 0;
@@ -10677,7 +10699,42 @@ test "deskGlows re-indexes past whole cards and refuses a whole glowing card" {
     try std.testing.expectEqual(@as(usize, 2), out[0].card);
 }
 
+/// How soon after a focus move its first paint may leave the pane the glow
+/// moves TO without a layer (T4026). The fade is an ease-out from 0, so this
+/// early it is at most ~5% (a 2.7% glow on a light desk, less on a dark one),
+/// and the layer is a whole lit-and-unlit compose of the card: ~3 ms of a 4K
+/// blade-open click whose frame had none to spare. The next paint builds it
+/// at the level the fade has reached by then, as any layer that starts
+/// mid-fade does.
+const GLOW_OPEN_DEFER_MS: i64 = 8;
+
+/// Whether a glow layer is left for the next paint (T4026): a new layer for
+/// the pane the glow moves to, within `GLOW_OPEN_DEFER_MS` of the move, once
+/// per move.
+fn deferOpeningGlow(fresh: bool, target: f32, elapsed_ms: i64, already: bool) bool {
+    return fresh and target == 1 and !already and elapsed_ms >= 0 and elapsed_ms < GLOW_OPEN_DEFER_MS;
+}
+
+test "deferOpeningGlow: only a new opening layer, early, once a move (T4026)" {
+    const t = std.testing;
+    try t.expect(deferOpeningGlow(true, 1, 0, false));
+    try t.expect(deferOpeningGlow(true, 1, GLOW_OPEN_DEFER_MS - 1, false));
+    // Late enough that the glow would show.
+    try t.expect(!deferOpeningGlow(true, 1, GLOW_OPEN_DEFER_MS, false));
+    // The leaving pane is lit right now: never left out.
+    try t.expect(!deferOpeningGlow(true, 0, 0, false));
+    // A layer already up is rebuilt as before.
+    try t.expect(!deferOpeningGlow(false, 1, 0, false));
+    // Once a move: the next paint builds it.
+    try t.expect(!deferOpeningGlow(true, 1, 0, true));
+    // A clock that went backwards is not "early".
+    try t.expect(!deferOpeningGlow(true, 1, -5, false));
+    // What is left out is near invisible.
+    try t.expect(pane_elevation.fadeLevel(GLOW_OPEN_DEFER_MS) < 0.06);
+}
+
 fn dropGlowLayers(self: *Window) void {
+    self.glow_layer_owed = false;
     for (&self.glow_layers, 0..) |*g, i| {
         if (g.view == null) continue;
         if (self.chrome_host) |*h| h.glowHide(i);

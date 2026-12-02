@@ -1,15 +1,15 @@
 {
     "guard":  "blade-shadow",
     "script":  "test/win32/blade-shadow.ps1",
-    "generated":  "2026-12-02T08:01:49-08:00",
-    "commit":  "2b89e47aed",
+    "generated":  "2026-12-02T08:42:34-08:00",
+    "commit":  "afb7edb2b4",
     "uncommitted":  [
                         "src/apprt/win32/PaneDesk.zig"
                     ],
     "files":  {
                   "src/apprt/win32/blade_shadow.zig":  "f86a1b8856b64aa638e06107fea9e3ffaf57741165c10f5055d41f36d281b666",
                   "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
-                  "src/apprt/win32/PaneDesk.zig":  "86d390d31afb366d8a5950d4cf36b7c688698c6f615b699ea1dd3abeaa261bb1",
+                  "src/apprt/win32/PaneDesk.zig":  "570f07f4443e9271d6c9fba62409926049b57c7285733207cd3d5001baf1e0e3",
                   "test/win32/blade-shadow.ps1":  "24aec3a03835aba41b00fddd5cf0857f8e2506d6743b763d9ca5a5ef1b0aea79"
               },
     "code":  {

@@ -726,6 +726,7 @@ const Memo = struct {
         if (out.area() * 4 > @as(i64, w) * h * 3) {
             full_why = .area;
             full_permille = @intCast(@min(@divFloor(out.area() * 1000, @as(i64, w) * h), 65535));
+            full_area_rects = out;
             return .full;
         }
         return .{ .rects = out };
@@ -1340,6 +1341,20 @@ fn qpcFreq() i64 {
 pub const FullWhy = enum(u8) { none, canvas, style, cards, strips, area };
 pub var full_why: FullWhy = .none;
 pub var full_permille: u16 = 0;
+/// For `.area`, the rects that covered it (T4026): the compose goes whole,
+/// but every pixel outside them is still the one `comp` held, so the sink is
+/// sent only these.
+var full_area_rects: Memo.Rects = .{ .w = 0, .h = 0 };
+
+/// Whether a sink upload of `rects` beats sending the whole desk (T4026).
+/// The surface keeps its pixels, so the cost is the pixels sent, at about
+/// 0.66 ns each at 4K: a 755-permille compose sent whole was 5.0 ms where its
+/// rects were 3.8. Past nine tenths the rects' overlap and per-rect draws eat
+/// what is left, and the whole desk goes. (A window blit keeps the 3/4 rule:
+/// there every rect can wait on DWM, T3953.)
+fn sinkTakesRects(rects: *const Memo.Rects, w: i32, h: i32) bool {
+    return rects.area() * 10 <= @as(i64, w) * h * 9;
+}
 
 var whole_shared_off_state: ?bool = null;
 
@@ -1626,7 +1641,14 @@ pub fn paint(
     // What changed on the window, for a paint that blits only that: the
     // rectangles composed, and every light's ring before and after - one
     // going out was just lifted off `comp`, and every ring moves anyway.
-    var shown: ?Memo.Rects = if (done and (self.blit_changed_only or self.sink != null)) partial.rects else null;
+    var shown: ?Memo.Rects = if (done and (self.blit_changed_only or self.sink != null))
+        partial.rects
+    else if (!done and !fresh and self.sink != null and full_why == .area and full_area_rects.w == w and full_area_rects.h == h)
+        // Composed whole for the area alone (T4026): the sink still needs
+        // only the rects that covered it.
+        full_area_rects
+    else
+        null;
     if (shown) |*sh| if (!self.lights_apart) self.addLightStrips(sh, comp);
     self.syncLights(comp, lights, style.scale);
     if (!self.lights_apart) for (self.lights[0..self.light_n]) |*c| busy_light.apply(comp.pixels(), c.px.items, c.shape, c.color, head);
@@ -1647,7 +1669,7 @@ pub fn paint(
         if (shown) |*sh| {
             if (!self.lights_apart) self.addLightStrips(sh, comp);
             if (laid) for (self.names.?.rects) |r| sh.add(r.left, r.top, r.right, r.bottom);
-            if (sh.area() * 4 <= @as(i64, w) * h * 3) return self.toSink(s, comp, sh.slice(), opacity);
+            if (sinkTakesRects(sh, w, h)) return self.toSink(s, comp, sh.slice(), opacity);
         }
         return self.toSink(s, comp, null, opacity);
     }
@@ -4268,6 +4290,66 @@ test "T2509: a sink takes the whole desk first, then only what a moved card reac
     pd.sink = null;
     pd.forget();
     try testing.expect(pd.memo.dirty(w, h, pd.desk_gen, &cards, &.{}, style, null) == .full);
+}
+
+test "T4026: a compose made whole only by its area sends the sink just its rects" {
+    const testing = std.testing;
+    const Rec = struct {
+        whole: u32 = 0,
+        area: i64 = 0,
+        fn up(ctx: *anyopaque, px: []const u32, w: i32, h: i32, rects: ?[]const busy_light.Rect) void {
+            const r: *@This() = @ptrCast(@alignCast(ctx));
+            std.debug.assert(px.len == @as(usize, @intCast(w * h)));
+            if (rects) |rs| {
+                for (rs) |x| r.area += @as(i64, x.right - x.left) * (x.bottom - x.top);
+            } else r.whole += 1;
+        }
+    };
+    const w = 800;
+    const h = 400;
+    const dc = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(dc);
+    const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1 };
+    // Two cards hanging off either side whose inner edges each sweep far in:
+    // the two bands swept are most of the desk, and the gap left between
+    // them keeps their rects apart (a union past 5/4 of the two is not
+    // merged). Lengthen the sweep until the memo says `.area` with room left
+    // under the sink's nine tenths.
+    var s: i32 = 150;
+    var found = false;
+    while (s < 340) : (s += 2) {
+        var pd: PaneDesk = .{};
+        defer pd.deinit();
+        var rec: Rec = .{};
+        pd.sink = .{ .ctx = &rec, .upload = Rec.up };
+        var cards = [_]pane_elevation.Card{
+            .{ .left = -40, .top = 20, .right = 20, .bottom = h - 20 },
+            .{ .left = w - 20, .top = 20, .right = w + 40, .bottom = h - 20 },
+        };
+        pd.paint(dc, 0, 0, w, h, &cards, &.{}, style, null, &.{}, 0, null, null);
+        try testing.expectEqual(@as(u32, 1), rec.whole);
+        cards[0].right += s;
+        cards[1].left -= s;
+        if (pd.memo.dirty(w, h, pd.desk_gen, &cards, &.{}, style, null) != .full or full_why != .area) continue;
+        if (@as(i64, full_permille) * 10 > 1000 * 9) break;
+        const want = full_area_rects.area();
+        pd.paint(dc, 0, 0, w, h, &cards, &.{}, style, null, &.{}, 0, null, null);
+        // Composed whole, sent in part: exactly the rects that covered it.
+        try testing.expectEqual(@as(u32, 1), rec.whole);
+        try testing.expectEqual(want, rec.area);
+        try testing.expect(rec.area * 4 > @as(i64, w) * h * 3);
+        try testing.expect(rec.area * 10 <= @as(i64, w) * h * 9);
+        found = true;
+        break;
+    }
+    try testing.expect(found);
+    // Past nine tenths the whole desk goes, as before.
+    var all: Memo.Rects = .{ .w = w, .h = h };
+    all.add(0, 0, w, h - 10);
+    try testing.expect(!sinkTakesRects(&all, w, h));
+    var most: Memo.Rects = .{ .w = w, .h = h };
+    most.add(0, 0, w, h - 80);
+    try testing.expect(sinkTakesRects(&most, w, h));
 }
 
 test "T2626: rings apart leave the desk unlit, and their layer over it is the desk the window draws with them" {

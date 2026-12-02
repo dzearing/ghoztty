@@ -1,14 +1,14 @@
 {
     "guard":  "pane-stack-unfold",
     "script":  "test/win32/pane-stack-unfold.ps1",
-    "generated":  "2026-12-02T05:37:49-08:00",
-    "commit":  "d6c090d32f",
+    "generated":  "2026-12-02T08:42:06-08:00",
+    "commit":  "afb7edb2b4",
     "uncommitted":  [
-                        "test/win32/pane-stack-unfold.ps1"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_slide.zig":  "326e35a603232edc82b1bab57c2ab44696da45dd326d194565f8a27a6d4c8a33",
-                  "src/apprt/win32/Window.zig":  "65201000e41e51b9c76de34a2b2089d03f44a5681a90cc462e994237c26b6a66",
+                  "src/apprt/win32/Window.zig":  "224bbe792f25fb42a0dd7ffa357bdb169a442a92eb987d645ead4f299f97e917",
                   "test/win32/pane-stack-unfold.ps1":  "e85688379ba75ca0ada0242dc1cb528a863cfaa2cb9b1383269f4d7dff1cce52"
               },
     "code":  {
