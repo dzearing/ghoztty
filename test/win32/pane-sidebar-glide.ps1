@@ -51,7 +51,9 @@
 #   powershell -NoProfile -File test\win32\pane-sidebar-glide.ps1 [-Tree [-OwnClock]]
 # @timing-sensitive
 param(
-    [string]$Exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe',
+    # This checkout's build, wherever it sits (T2860): lane B's tree grades
+    # lane B's exe on a direct run instead of being refused by the T1996 guard.
+    [string]$Exe = (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'zig-out\bin\ghoztty.exe'),
     [switch]$NegativeControl,
     [switch]$Interactive,
     [switch]$Tree,
