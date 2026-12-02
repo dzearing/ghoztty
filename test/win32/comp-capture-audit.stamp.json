@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-01T23:15:59-08:00",
-    "commit":  "3b138e563e",
+    "generated":  "2026-12-02T00:00:15-08:00",
+    "commit":  "b3e07cfb70",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-drag.ps1"
+                        "test/win32/job-teardown.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -261,7 +261,7 @@
                   "test/win32/ipc-when-idle.ps1":  "9f4f4e064df51079fdd4dd86dfb8afad9b4f639e43f91f7bd557f75dc5fb50d6",
                   "test/win32/isolation-meta.ps1":  "fed158ddddeec5a51f8eb3597dbeae80d8331b8290388a43f2632dec74ecc497",
                   "test/win32/job-escape-startup.ps1":  "a860fdb308366a87c9158707ae7751d981e02132e40aa2dc60fc4ea66bc3c3ab",
-                  "test/win32/job-teardown.ps1":  "ae13f7bf783ce14907d159c85b5b416a2f2dc028d78cbaaabb0fc3b69598eb94",
+                  "test/win32/job-teardown.ps1":  "78e48c62dc6e9db0f8739feb78d8ff5b548a38523b8b48b725ab835af71137b2",
                   "test/win32/kb-actions.ps1":  "61a54a74fc550b06ace316f34c2fa8c9294b6b42a96e690b74aa649f6737fa5b",
                   "test/win32/keybinds-t01.ps1":  "988ab04bad4158ad018ab1198a5017a157ab9e7df43d7d8ae3b5ec48830be9e6",
                   "test/win32/key-state-pill.ps1":  "c5d814a9ca33fba96fa311ecdbe4e867d76a46e3c9dfe528711c2b0551319757",

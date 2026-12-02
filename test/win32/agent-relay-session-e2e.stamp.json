@@ -1,10 +1,10 @@
 {
     "guard":  "agent-relay-session",
     "script":  "test/win32/agent-relay-session-e2e.ps1",
-    "generated":  "2026-11-25T18:32:10-08:00",
-    "commit":  "da7a3488b",
+    "generated":  "2026-12-01T23:40:59-08:00",
+    "commit":  "b3e07cfb70",
     "uncommitted":  [
-
+                        "test/win32/lib/FakeAgentRelay.ps1"
                     ],
     "files":  {
                   "src/cli/sessions.zig":  "dbc27e6b3e4ab7bb56e505b9368641029b5835d6be002978cff2cb4f2cbee915",
@@ -18,10 +18,10 @@
                   "src/remote/relay_revoke_pending.zig":  "9f411c608f6002f393cf1167038837795c75f22ca4a85a9dbace683cd345cdec",
                   "src/remote/ws_client.zig":  "e5ebe28e8a2e5442c596a12fcaa6468d9646d9aaeaa08c40e5f1dce1e71370c2",
                   "test/win32/agent-relay-session-e2e.ps1":  "3453c9cb296d20986b43bc379ec6094eacb27c64be84db06cb90703b8032a06e",
-                  "test/win32/lib/FakeAgentRelay.ps1":  "374449ee10881784377ceffe97a4c83ee9ce69680197325a3bf2ee14407ac896"
+                  "test/win32/lib/FakeAgentRelay.ps1":  "c22a3d069410e3205f0433744be57f02e515dc478d75912cc33012f5cc0ab380"
               },
     "code":  {
                  "test/win32/agent-relay-session-e2e.ps1":  "code1:1a1d041032671c5034d05de7ce9e639d9b8ec65ffc2376d6d3a30ae22bdd7b66",
-                 "test/win32/lib/FakeAgentRelay.ps1":  "code1:74d28bdb48b0d5bc199bf4ada20e71cee7aac65698aa25a2edbf653d8b83ba61"
+                 "test/win32/lib/FakeAgentRelay.ps1":  "code1:80a47eb9afe59addf25fde324e073e89c67758b1e262df79d11a7ba3ad0e602c"
              }
 }

@@ -79,3 +79,43 @@ function Stop-JobBounded {
     Remove-Job $Job -Force -ErrorAction SilentlyContinue
     return $true
 }
+
+# THE OTHER HALF: a job that outlives the script that started it (T2850).
+#
+# `Stop-JobBounded` only runs if the harness reaches its `finally`. A harness
+# killed from outside - a runner's timeout, a tree kill that missed a child, a
+# closed console - never does, and a Start-Job worker whose parent is gone does
+# not reliably die with it: 62 fake-server workers, each holding a 127.0.0.1
+# socket, piled up on 2026-11-03..08 and wedged loop turns' tool hosts with
+# their inherited handles (T2805, whose watchdog reaper now cleans up after
+# the fact).
+#
+# So each fake-server job ends ITSELF when its parent goes. The watch runs in
+# its own runspace inside the worker and waits on the parent's process handle,
+# so it fires wherever the job's own loop is parked - a blocking socket read
+# included, which is exactly where a loop-pass check would never get to run.
+#
+# Usage, inside a Start-Job scriptblock that received both values:
+#
+#     & ([ScriptBlock]::Create($parentWatch)) $parentPid
+#
+# and at the Start-Job call: `-ArgumentList ..., (Get-JobParentWatchScript), $PID`.
+# Acceptance: section G of test\win32\job-teardown.ps1.
+function Get-JobParentWatchScript {
+    return @'
+param([int]$ParentPid)
+$self = [Diagnostics.Process]::GetCurrentProcess()
+$watch = [powershell]::Create()
+$null = $watch.AddScript({
+    param([int]$pp, [int]$selfPid, [datetime]$selfStart)
+    try {
+        $p = [Diagnostics.Process]::GetProcessById($pp)
+        # A parent that started AFTER this worker is a recycled pid: the real
+        # parent is already gone, so do not wait on a stranger.
+        if ($p.StartTime -le $selfStart) { $p.WaitForExit() }
+    } catch { }
+    try { [Diagnostics.Process]::GetProcessById($selfPid).Kill() } catch { }
+}).AddArgument($ParentPid).AddArgument($self.Id).AddArgument($self.StartTime)
+$global:__JobParentWatch = @($watch, $watch.BeginInvoke())
+'@
+}

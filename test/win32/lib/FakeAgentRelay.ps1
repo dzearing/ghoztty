@@ -70,11 +70,13 @@ function Start-FakeAgentRelay {
     Remove-Item $pidFile -ErrorAction SilentlyContinue
 
     $job = Start-Job -ScriptBlock {
-        param($portFile, $logPath, $pendingTimeoutSec, $pidFile)
+        param($portFile, $logPath, $pendingTimeoutSec, $pidFile, $parentWatch, $parentPid)
 
         # FIRST statement (T1519): the teardown ends this job by PID, which is
         # bounded wherever the loop happens to be parked.
         Set-Content -Path $pidFile -Value $PID
+        # And it ends itself if the harness dies without a teardown (T2850).
+        & ([ScriptBlock]::Create($parentWatch)) $parentPid
 
         function Write-RelayLog([string]$m) {
             # AppendAllText, never Add-Content: the harness reads this file while
@@ -424,7 +426,7 @@ function Start-FakeAgentRelay {
 
             if ($idle) { Start-Sleep -Milliseconds 5 }
         }
-    } -ArgumentList $PortFile, $LogPath, $PendingTimeoutSec, $pidFile
+    } -ArgumentList $PortFile, $LogPath, $PendingTimeoutSec, $pidFile, (Get-JobParentWatchScript), $PID
     $job | Add-Member -NotePropertyName RelayPidFile -NotePropertyValue $pidFile -Force
 
     # Wait for both listeners to actually bind before handing the job back: a

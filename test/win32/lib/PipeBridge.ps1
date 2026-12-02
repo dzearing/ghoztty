@@ -49,11 +49,13 @@ function Start-PipeBridge {
     Remove-Item $pidFile -ErrorAction SilentlyContinue
 
     $job = Start-Job -ScriptBlock {
-        param($port, $pipeName, $logPath, $pidFile)
+        param($port, $pipeName, $logPath, $pidFile, $parentWatch, $parentPid)
 
         # FIRST statement (T1519): the teardown ends this job by PID, which is
         # bounded wherever the loop happens to be parked.
         Set-Content -Path $pidFile -Value $PID
+        # And it ends itself if the harness dies without a teardown (T2850).
+        & ([ScriptBlock]::Create($parentWatch)) $parentPid
 
         function Write-BridgeLog([string]$m) {
             # AppendAllText, never Add-Content: the harness reads this file while
@@ -166,7 +168,7 @@ function Start-PipeBridge {
 
             if ($idle) { Start-Sleep -Milliseconds 5 }
         }
-    } -ArgumentList $Port, $PipeName, $LogPath, $pidFile
+    } -ArgumentList $Port, $PipeName, $LogPath, $pidFile, (Get-JobParentWatchScript), $PID
     $job | Add-Member -NotePropertyName BridgePidFile -NotePropertyValue $pidFile -Force
 
     # Hand back a bridge that is actually listening: one that has not bound yet

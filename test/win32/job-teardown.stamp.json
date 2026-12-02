@@ -1,25 +1,29 @@
 {
     "guard":  "job-teardown",
     "script":  "test/win32/job-teardown.ps1",
-    "generated":  "2026-11-20T07:25:07-08:00",
-    "commit":  "7c28e92b1",
+    "generated":  "2026-12-01T23:58:07-08:00",
+    "commit":  "b3e07cfb70",
     "uncommitted":  [
-
+                        "test/win32/job-teardown.ps1",
+                        "test/win32/lib/FakeAgentRelay.ps1",
+                        "test/win32/lib/FakeRelay.ps1",
+                        "test/win32/lib/JobTeardown.ps1",
+                        "test/win32/lib/PipeBridge.ps1"
                     ],
     "files":  {
-                  "test/win32/job-teardown.ps1":  "ae13f7bf783ce14907d159c85b5b416a2f2dc028d78cbaaabb0fc3b69598eb94",
-                  "test/win32/lib/FakeAgentRelay.ps1":  "374449ee10881784377ceffe97a4c83ee9ce69680197325a3bf2ee14407ac896",
-                  "test/win32/lib/FakeRelay.ps1":  "576111ff435d3e50092a542c44614d741584fc82210acb4b635c784edb569877",
-                  "test/win32/lib/JobTeardown.ps1":  "0984c7f89db7d9a81188aaf7571b536948b4c0d6814bf8a6bbc80b6a0a0b75bd",
-                  "test/win32/lib/PipeBridge.ps1":  "1838f4231104da465f6664b0241803812ad6fe5c08b91d4f98a93327f630834f",
+                  "test/win32/job-teardown.ps1":  "78e48c62dc6e9db0f8739feb78d8ff5b548a38523b8b48b725ab835af71137b2",
+                  "test/win32/lib/FakeAgentRelay.ps1":  "c22a3d069410e3205f0433744be57f02e515dc478d75912cc33012f5cc0ab380",
+                  "test/win32/lib/FakeRelay.ps1":  "9018b27712975e4abc86181bbdc49684fef032036c50ae3d4596fbb7b502f489",
+                  "test/win32/lib/JobTeardown.ps1":  "ec74ad279d45e4bf1f7cdb463bc19433734767f3f7f0907deccf410fe94f053a",
+                  "test/win32/lib/PipeBridge.ps1":  "a3fe645a579bdafcad2fa6dffa467d4f9280d30915d856860f84e6c37716d6fc",
                   "test/win32/lib/SharedLog.ps1":  "8d1afd2835838f9e391ce76a4e212a72f64a2773efb602b58209b7eaa4d63e05"
               },
     "code":  {
-                 "test/win32/job-teardown.ps1":  "code1:7c2e67b323b9563edf7593c7dcd8278defbb87626ea2a5864e184073387e8295",
-                 "test/win32/lib/FakeAgentRelay.ps1":  "code1:74d28bdb48b0d5bc199bf4ada20e71cee7aac65698aa25a2edbf653d8b83ba61",
-                 "test/win32/lib/FakeRelay.ps1":  "code1:392389e28c2e0f91ecf4c0f4a8c4192749f6d1f41f86fa21a9bc0b590d660bea",
-                 "test/win32/lib/JobTeardown.ps1":  "code1:c7f17669b888232f6c44b0fa5a2317ef32d5baf03690951a914eaf33927ad9f5",
-                 "test/win32/lib/PipeBridge.ps1":  "code1:3175fbb3665b28d03ccbe98aa44566d2cbe038850d6c399da04f172349077ff2",
+                 "test/win32/job-teardown.ps1":  "code1:d3f78d747aef739039acab3cd1dfb9e48b14a07ff0bb36eae22c0ca7724267e1",
+                 "test/win32/lib/FakeAgentRelay.ps1":  "code1:80a47eb9afe59addf25fde324e073e89c67758b1e262df79d11a7ba3ad0e602c",
+                 "test/win32/lib/FakeRelay.ps1":  "code1:888e69046b35ed37369d307149487bc99dab7cfa6338357f91ea0a3fa3582ed7",
+                 "test/win32/lib/JobTeardown.ps1":  "code1:41d4e22d831e611c4d06f5383502da62f1f4f4c1bf3161df628e24502f2700da",
+                 "test/win32/lib/PipeBridge.ps1":  "code1:69e0aca2f5e0b11045b38562fa9b633059c20f3c6adbd7e6e0ee42e698fef372",
                  "test/win32/lib/SharedLog.ps1":  "code1:5458218c5594da706ee86ca91327cdabbc6228742593d693a26f6aa3d105271d"
              }
 }

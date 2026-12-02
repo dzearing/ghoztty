@@ -33,6 +33,9 @@
 #    shape (AppendAllText + Read-SharedLog) loses no read and no line.
 # H: the sweep - no `Start-Job` body in test\win32 appends with `Add-Content`
 #    or `Out-File -Append`.
+# I: a fake-server job whose harness is killed without a teardown ends itself
+#    (T2850) - negative control without the watch, then the watch alone, then
+#    FakeAgentRelay and PipeBridge as shipped.
 #
 # `-TeethCheck` proves sections D, F and H can go red at all: it plants violators in
 # temp copies of the swept text and passes only if the assertions turn over.
@@ -471,6 +474,93 @@ $j = Start-Job -ScriptBlock {
 } else {
     if ($appendOffenders.Count -gt 0) { $appendOffenders | ForEach-Object { "       $_" } }
     Assert "H no harness job appends to its log with Add-Content or Out-File -Append" ($appendOffenders.Count -eq 0)
+}
+
+# ============================================================================
+""
+"== I: a fake-server job whose harness is killed ends itself (T2850)"
+# ============================================================================
+# The orphan shape: a harness killed from outside never reaches its teardown,
+# and its Start-Job worker - parked in a socket call - outlives it (section A's
+# fixture shows the same). 62 of them, each holding a 127.0.0.1 socket, piled
+# up 2026-11-03..08. Each fixture below is a CHILD powershell that starts a
+# job and then sleeps; this process kills the child outright and watches the
+# worker. `bare` is the negative control (no watch: the worker survives),
+# `watched` is the same blocking job with Get-JobParentWatchScript, and the two
+# real libs prove the watch is wired into the shipped fake servers.
+$fixtureI = Join-Path $tmp 'orphan-fixture.ps1'
+Set-Content -Encoding ASCII -Path $fixtureI -Value @'
+param([string]$Mode, [string]$Lib, [string]$Dir, [int]$Port)
+. (Join-Path $Lib 'JobTeardown.ps1')
+$log = Join-Path $Dir 'w.log'
+switch ($Mode) {
+    'agentrelay' {
+        . (Join-Path $Lib 'FakeAgentRelay.ps1')
+        $null = Start-FakeAgentRelay -PortFile (Join-Path $Dir 'ports.txt') -LogPath $log
+    }
+    'pipebridge' {
+        . (Join-Path $Lib 'PipeBridge.ps1')
+        $null = Start-PipeBridge -Port $Port -PipeName "ghoztty-t2850-nobody-$PID" -LogPath $log
+    }
+    default {
+        $watch = if ($Mode -eq 'watched') { Get-JobParentWatchScript } else { '' }
+        $null = Start-Job -ScriptBlock {
+            param($port, $pidFile, $parentWatch, $parentPid)
+            Set-Content -Path $pidFile -Value $PID
+            if ($parentWatch) { & ([ScriptBlock]::Create($parentWatch)) $parentPid }
+            $l = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
+            $l.Start()
+            while ($true) { $c = $l.AcceptTcpClient(); $c.Close() }
+        } -ArgumentList $Port, "$log.pid", $watch, $PID
+    }
+}
+Start-Sleep -Seconds 600
+'@
+
+# Returns @{ Started; Exited; Seconds; WorkerPid } for one fixture mode.
+function Invoke-OrphanFixture([string]$Mode, [int]$WaitSec) {
+    $dir = Join-Path $tmp "i-$Mode"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $pidFile = Join-Path $dir 'w.log.pid'
+    $r = @{ Started = $false; Exited = $false; Seconds = -1; WorkerPid = 0 }
+    $fx = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass',
+        '-File', $fixtureI, '-Mode', $Mode, '-Lib', (Join-Path $PSScriptRoot 'lib'), '-Dir', $dir, '-Port', (Get-FreePort)
+    $null = $fx.Handle
+    foreach ($i in 1..200) {
+        if (Test-Path $pidFile) {
+            $raw = "$(Get-Content $pidFile -ErrorAction SilentlyContinue)".Trim()
+            if ($raw -match '^\d+$') { $r.WorkerPid = [int]$raw; break }
+        }
+        Start-Sleep -Milliseconds 100
+    }
+    if ($r.WorkerPid -eq 0) { try { $fx.Kill() } catch {}; return $r }
+    # Let the job body get past its first statements, so the kill lands on a
+    # worker that is running, not one still being scheduled.
+    # settle: the job body exposes no ready signal past its pid file (the lib jobs are the subject and stay unchanged); the negative control needs the bare worker inside its accept before the kill
+    Start-Sleep -Milliseconds 1500
+    $r.Started = [bool](Get-Process -Id $r.WorkerPid -ErrorAction SilentlyContinue)
+    try { $fx.Kill() } catch {}
+    $null = $fx.WaitForExit(5000)
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.Elapsed.TotalSeconds -lt $WaitSec) {
+        if (-not (Get-Process -Id $r.WorkerPid -ErrorAction SilentlyContinue)) { $r.Exited = $true; break }
+        Start-Sleep -Milliseconds 100
+    }
+    $r.Seconds = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+    # This audit must not leak the orphan it just demonstrated.
+    if (-not $r.Exited) { Stop-Process -Id $r.WorkerPid -Force -ErrorAction SilentlyContinue }
+    return $r
+}
+
+$bareI = Invoke-OrphanFixture -Mode bare -WaitSec 8
+Assert "I the bare fixture's worker was running before its harness died" $bareI.Started
+Assert "I NEGATIVE CONTROL: without the watch the worker outlives its killed harness (8s)" (
+    $bareI.Started -and -not $bareI.Exited)
+foreach ($mode in 'watched', 'agentrelay', 'pipebridge') {
+    $rI = Invoke-OrphanFixture -Mode $mode -WaitSec 10
+    Assert "I $mode worker was running before its harness died" $rI.Started
+    Assert "I $mode worker ends itself after its harness is killed (took $($rI.Seconds)s)" (
+        $rI.Started -and $rI.Exited -and $rI.Seconds -lt 5)
 }
 
 Complete-TestBody  # T1039: the run reached the end of its body

@@ -1,10 +1,10 @@
 {
     "guard":  "chooser-resume-remote",
     "script":  "test/win32/chooser-resume-remote.ps1",
-    "generated":  "2026-11-25T14:26:08-08:00",
-    "commit":  "2d40b2a37",
+    "generated":  "2026-12-01T23:40:02-08:00",
+    "commit":  "b3e07cfb70",
     "uncommitted":  [
-
+                        "test/win32/lib/PipeBridge.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chooser_sessions.zig":  "bd16fe31296c83fb3927688984e20cdf083430e0fb4107b85b34f682485646e7",
@@ -15,11 +15,11 @@
                   "src/apprt/win32/SessionRoster.zig":  "62921cd7d374bf6ad2e21f3ccdca5dd223fa16dba9c710d558c74bdd0b2ff395",
                   "test/win32/chooser-resume-remote.ps1":  "91087285ebb4512e99a335ec8e8bb54e217dd8c1dcc74ac030f45f837a0ef1d2",
                   "test/win32/lib/ChooserCursor.ps1":  "899edb2b38d63abcb8af6734687abf41a0f9e5906e1cd3d9508cc2b1e7cb1023",
-                  "test/win32/lib/PipeBridge.ps1":  "1838f4231104da465f6664b0241803812ad6fe5c08b91d4f98a93327f630834f"
+                  "test/win32/lib/PipeBridge.ps1":  "a3fe645a579bdafcad2fa6dffa467d4f9280d30915d856860f84e6c37716d6fc"
               },
     "code":  {
                  "test/win32/chooser-resume-remote.ps1":  "code1:76a3c98ce66b3cae552e776c5166df839d5f7e694f4ae4c29dc2cc6ef9c05725",
                  "test/win32/lib/ChooserCursor.ps1":  "code1:8650b760643db7e026bef8926ff2d92b3639380c171e97e78fea487fa62f13a9",
-                 "test/win32/lib/PipeBridge.ps1":  "code1:3175fbb3665b28d03ccbe98aa44566d2cbe038850d6c399da04f172349077ff2"
+                 "test/win32/lib/PipeBridge.ps1":  "code1:69e0aca2f5e0b11045b38562fa9b633059c20f3c6adbd7e6e0ee42e698fef372"
              }
 }
