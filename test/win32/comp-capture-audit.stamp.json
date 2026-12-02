@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T02:17:44-08:00",
-    "commit":  "62d3e923a2",
+    "generated":  "2026-12-02T05:59:38-08:00",
+    "commit":  "3f27ba25ad",
     "uncommitted":  [
-                        "test/win32/chainfold.ps1"
+                        "test/win32/pane-stack-unfold.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -348,7 +348,7 @@
                   "test/win32/pane-stack-strip.ps1":  "c688407d4ee7cc2d12bab7dfa90d72c64c599f8dd4386556023f0cb5f45741c5",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
-                  "test/win32/pane-stack-unfold.ps1":  "527b7fa6941bce96cbc3f6b6aa3ad910f3266b83a3fcdb70d37d31aa855ff9ac",
+                  "test/win32/pane-stack-unfold.ps1":  "e85688379ba75ca0ada0242dc1cb528a863cfaa2cb9b1383269f4d7dff1cce52",
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",

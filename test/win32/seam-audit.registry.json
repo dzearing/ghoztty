@@ -716,6 +716,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = a viewer opening out of its strip is presized while hidden and its card carries a capture of the page at the new size, which viewer-unfold-carried.ps1's default run and every other stack harness run under; set, the viewer opens as its live page under the strip's face (the pre-T2635 shape) so the negative control can prove W1/W3 go red. Debug builds only (T2635)."
         },
+        "GHOZTTY_TEST_EXACT_ANY_GRID": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "unset = a terminal opening out of its strip flushes its hidden resize at once and its card carries only a frame drawn with the grid reflowed to its size, which pane-stack-unfold.ps1's default run and every other stack harness run under; set, the card takes the first frame drawn at the size whatever grid it holds and the resize waits on the IO thread's debounce (the pre-T4017 shape) so -GridControl can prove U5 goes red. Debug builds only (T4017)."
+        },
         "GHOZTTY_TEST_OPEN_URL_LOG": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

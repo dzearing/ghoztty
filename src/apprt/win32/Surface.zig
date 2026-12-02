@@ -2993,6 +2993,16 @@ pub fn exactSnapRequest(self: *Surface, w: u32, h: u32) void {
     self.snapRequest(w, h, true);
 }
 
+/// pane-stack-unfold.ps1 -GridControl's knob (T4017), debug builds only: an
+/// opening card takes the first frame drawn at its size whatever grid it
+/// holds, and its hidden resize waits on the IO thread's debounce - the
+/// shape before T4017, whose carried text re-wrapped after landing.
+pub fn exactGridControl(self: *const Surface) bool {
+    _ = self;
+    if (comptime @import("builtin").mode != .Debug) return false;
+    return std.process.hasEnvVarConstant("GHOZTTY_TEST_EXACT_ANY_GRID");
+}
+
 fn snapRequest(self: *Surface, w: u32, h: u32, exact: bool) void {
     if (w == 0 or h == 0) return;
     if (!self.core_surface_ready) return;
@@ -6092,7 +6102,13 @@ pub fn applyResize(self: *Surface, width: u32, client_height: u32) void {
         log.err("sizeCallback error: {}", .{err});
         return;
     };
-    if (self.flush_next_resize) {
+    // A pane opening out of its strip (T2458) is resized exactly once, while
+    // hidden, and its card carries the first frame it draws at that size.
+    // On the IO thread's debounce (100 ms while a program runs) that frame
+    // still has the OLD grid in the new size, so the text re-wrapped only
+    // after the glide landed (T4017). One resize, so no SIGWINCH storm to
+    // spare it: reflow at once.
+    if (self.flush_next_resize or (self.carried_hidden and !exactGridControl(self))) {
         self.flush_next_resize = false;
         self.core_surface.flushResize();
     }

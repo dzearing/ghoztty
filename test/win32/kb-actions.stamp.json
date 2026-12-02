@@ -1,14 +1,14 @@
 {
     "guard":  "kb-actions",
     "script":  "test/win32/kb-actions.ps1",
-    "generated":  "2026-12-01T17:57:53-08:00",
-    "commit":  "e997b9dd52",
+    "generated":  "2026-12-02T05:58:47-08:00",
+    "commit":  "3f27ba25ad",
     "uncommitted":  [
                         "src/apprt/win32/Surface.zig"
                     ],
     "files":  {
                   "src/apprt/win32/RenameDialog.zig":  "b35f3a9aa5d0f37015c997aa10a494b31cc4aa4c6e5fe956e0cd54f0bc7735dc",
-                  "src/apprt/win32/Surface.zig":  "c8557231b130bd6a11514918cf0adcda48b78cf4ceaa720e083c0beddbddd1f2",
+                  "src/apprt/win32/Surface.zig":  "1b23efef23b0c1f9251fe1871287d03c50af8df53d9adbec7b36708f8053d1d2",
                   "src/termio/Termio.zig":  "554f09163ae13c1cbfa5173076197af9fdbba6f0cb40e23aefdaf7db2b7bfd0a",
                   "test/win32/kb-actions.ps1":  "61a54a74fc550b06ace316f34c2fa8c9294b6b42a96e690b74aa649f6737fa5b"
               },

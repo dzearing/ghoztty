@@ -2534,6 +2534,20 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             const req = self.rt_surface.heroSnapWanted() orelse return;
             const buf = self.rt_surface.heroSnapAcquire(req.w, req.h) orelse return;
             const ok = ok: {
+                // An exact request (T2458) is the frame an opening card
+                // carries: it must show the grid REFLOWED to its size, not
+                // only a target of that size. The terminal takes its new
+                // grid on the IO thread after the renderer has the new
+                // size, so the first frame at the size can still hold the
+                // old wrap (T4017); wait for the one that does not.
+                const want = self.size.grid();
+                const reflowed = self.cells.size.columns == want.columns and self.cells.size.rows == want.rows;
+                if (req.exact and !reflowed and !self.rt_surface.exactGridControl()) {
+                    log.debug("exact snapshot waits for the reflow drawn={d}x{d} want={d}x{d}", .{
+                        self.cells.size.columns, self.cells.size.rows, want.columns, want.rows,
+                    });
+                    break :ok false;
+                }
                 self.api.captureThumb(req.w, req.h, req.exact, buf) catch |err| {
                     // NoFrameYet is expected until the first frame presents,
                     // and NotThatSize until an exact request's resize has
@@ -2544,6 +2558,11 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     );
                     break :ok false;
                 };
+                // pane-stack-unfold.ps1 U5's oracle (T4017): the grid the
+                // carried frame was drawn with, against its size's.
+                if (req.exact) log.debug("exact snapshot landed drawn={d}x{d} want={d}x{d}", .{
+                    self.cells.size.columns, self.cells.size.rows, want.columns, want.rows,
+                });
                 break :ok true;
             };
             self.rt_surface.heroSnapCommit(ok);

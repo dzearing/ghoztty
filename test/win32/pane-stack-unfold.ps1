@@ -35,6 +35,12 @@
 #       card where the oracle draws it, and U2 holds by construction: the
 #       card is the face, a popup above every pane window, so no pane can
 #       cover it - U2 then asserts the face is what shows the card.
+#   U5) (T4017) s2 runs a program, so its presize takes the IO thread's
+#       debounced resize pace, and still every carried frame that lands was
+#       drawn with its grid reflowed to its size (the renderer's `exact
+#       snapshot landed drawn=CxR want=CxR` line) - so the text does not
+#       re-wrap after the glide lands. -GridControl puts the pre-T4017 shape
+#       back (debug knob GHOZTTY_TEST_EXACT_ANY_GRID) and MUST fail U5.
 #
 # -NegativeControl judges U2 by the pane WINDOWS alone, ignoring their
 # regions - the pre-T2187 answer, where a held pane showed all of itself - and
@@ -57,6 +63,7 @@ param(
     [string]$AgentExe,
     [switch]$NegativeControl,
     [switch]$Tree,
+    [switch]$GridControl,
     [ValidateSet('flat', 'elevated')][string]$PaneStyle = 'flat',
     [switch]$Interactive
 )
@@ -162,6 +169,18 @@ function Get-Opening([int]$from) {
     }
     return $out
 }
+# The renderer's `exact snapshot landed drawn=CxR want=CxR` oracle lines
+# (T4017): the grid each carried frame was drawn with, and its size's.
+function Get-Exact([int]$from) {
+    $lines = @(Get-Content -Path $script:errlog -ErrorAction SilentlyContinue)
+    $out = @()
+    for ($i = $from; $i -lt $lines.Count; $i++) {
+        if ($lines[$i] -match 'exact snapshot landed drawn=(\d+)x(\d+) want=(\d+)x(\d+)') {
+            $out += [pscustomobject]@{ DC = [int]$Matches[1]; DR = [int]$Matches[2]; WC = [int]$Matches[3]; WR = [int]$Matches[4] }
+        }
+    }
+    return $out
+}
 # The `stack unfold landed resizes=N live=0|1` oracle lines (T2458).
 function Get-Landed([int]$from) {
     $lines = @(Get-Content -Path $script:errlog -ErrorAction SilentlyContinue)
@@ -180,6 +199,10 @@ $savedLocalAppData = $env:LOCALAPPDATA
 $savedAgentBin = $env:GHOSTTY_LOCAL_AGENT_BIN
 $savedPipe = $env:GHOZTTY_PIPE_SUFFIX
 $savedSlide = $env:GHOZTTY_STACK_SLIDE_MS
+# -GridControl (T4017): the debug build takes the first frame drawn at the
+# opening size whatever grid it holds, as before T4017. U5 MUST fail.
+$savedGrid = $env:GHOZTTY_TEST_EXACT_ANY_GRID
+if ($GridControl) { $env:GHOZTTY_TEST_EXACT_ANY_GRID = '1' }
 $env:GHOZTTY_PIPE_SUFFIX = "-stackunfold$PID"
 $env:GHOZTTY_STACK_SLIDE_MS = "$slideMs"
 # -Tree (T2777): the composition pane tree, restored on the way out.
@@ -203,6 +226,9 @@ try {
     Assert (Test-Path $exe) 'ghoztty exe exists in zig-out'
     Assert (Test-Path $agent) 'ghoztty-agent exe exists in zig-out'
     [void](Assert-GhozttyIsolatedBuild -Exe $exe)
+    if ($GridControl) {
+        Say 'GRID CONTROL: an opening card carries the first frame at its size, reflowed or not - U5 MUST fail'
+    }
     if ($NegativeControl) {
         Say 'NEGATIVE CONTROL: U2 is judged by the pane windows alone (regions ignored) - this run MUST fail'
     }
@@ -222,6 +248,11 @@ try {
     & $exe +split --pane=s1 --direction=right --name=s2 | Out-Null
     $c3 = @(Wait-Shown $top 3)
     if ($c3.Count -ne 3) { Write-TestAssertedNothing -Reason "three columns never came up (got $($c3.Count))" }
+    # T4017: s2 runs a program, off its prompt, so its resizes take the IO
+    # thread's debounce - the film's case, where the carried frame kept the
+    # fold-time wrap. A pane at its prompt reflows at once and hid it.
+    & $exe +send-keys --target=s2 'ping -n 600 127.0.0.1' Enter | Out-Null
+    Start-Sleep -Milliseconds 1500
     Start-Sleep -Milliseconds 600
     $c3 = @(Get-VisiblePanes $top)
     Say ("      dpi {0}; columns: {1}" -f $dpi, (Format-Cols $c3))
@@ -340,6 +371,18 @@ try {
         Assert ($null -ne $land -and $land.Resizes -eq 0 -and $land.Live -eq 1) "U4: s2 lands a live pane with 0 resizes since the motion started ($landSays)"
     }
 
+    # ---- U5: the carried frame is drawn with its new grid (T4017) ----------
+    # s2 is off its prompt, so its presize takes the debounced pace; the
+    # frame its card carries must still show the text reflowed to the size
+    # it was drawn at, or the text re-wraps after the glide lands.
+    $exactLines = @(Get-Exact $logClick)
+    $debounced = @(Get-Content -Path $script:errlog -ErrorAction SilentlyContinue | Select-Object -Skip $logClick | Where-Object { $_ -match 'resize pace=debounce' }).Count
+    $exactSays = ($exactLines | ForEach-Object { '{0}x{1}/{2}x{3}' -f $_.DC, $_.DR, $_.WC, $_.WR }) -join ' '
+    Say ("      exact frames landed (drawn/want): {0}; debounced resizes: {1}" -f $(if ($exactSays) { $exactSays } else { 'none' }), $debounced)
+    Assert ($debounced -ge 1) "U5: a busy pane took the debounced resize pace on the unfold ($debounced lines) - the case under test"
+    $stale = @($exactLines | Where-Object { $_.DC -ne $_.WC -or $_.DR -ne $_.WR })
+    Assert ($exactLines.Count -ge 1 -and $stale.Count -eq 0) "U5: every carried frame that landed shows its grid reflowed to its size ($($stale.Count) of $($exactLines.Count) stale: $exactSays)"
+
     # ---- U3: settled --------------------------------------------------------
     $shown = @($after | Where-Object Visible)
     Assert ($shown.Count -eq 3) "U3: three on show after the unfold ($($shown.Count))"
@@ -362,6 +405,8 @@ try {
     foreach ($k in $treeKnobs) { [Environment]::SetEnvironmentVariable($k, $savedTree[$k]) }
     if ($null -ne $savedSlide) { $env:GHOZTTY_STACK_SLIDE_MS = $savedSlide }
     else { Remove-Item env:GHOZTTY_STACK_SLIDE_MS -ErrorAction SilentlyContinue }
+    if ($null -ne $savedGrid) { $env:GHOZTTY_TEST_EXACT_ANY_GRID = $savedGrid }
+    else { Remove-Item env:GHOZTTY_TEST_EXACT_ANY_GRID -ErrorAction SilentlyContinue }
     if ($script:fail -eq 0) { Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue }
     else { Say "artifacts preserved at $root" }
 }
@@ -374,7 +419,7 @@ if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
     Assert ($leaked.Count -eq 0) 'Z2 no test-desktop app ever became foreground on the interactive desktop'
 }
 
-if ($script:fail -eq 0 -and -not $NegativeControl -and $PaneStyle -eq 'flat') {
+if ($script:fail -eq 0 -and -not $NegativeControl -and -not $GridControl -and $PaneStyle -eq 'flat') {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard pane-stack-unfold -Repo $repo 2>&1 | ForEach-Object { Say "  $_" }
 }
