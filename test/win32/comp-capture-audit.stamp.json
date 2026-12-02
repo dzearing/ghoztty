@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T00:00:15-08:00",
-    "commit":  "b3e07cfb70",
+    "generated":  "2026-12-02T00:18:21-08:00",
+    "commit":  "37150f75cc",
     "uncommitted":  [
-                        "test/win32/job-teardown.ps1"
+                        "test/win32/divider-flicker.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -149,7 +149,7 @@
                   "test/win32/desk-variant.ps1":  "321a8e458d4681fedae48c20a2c0e6e818e58b61729dace06e3fcb9f94c2334e",
                   "test/win32/dip-rounding-audit.ps1":  "8a3979da25d92635db2d67c480af57699a7a61c55331b19d8e56a3fab18d5f5b",
                   "test/win32/divergence-inventory.ps1":  "204e43a76176ef9d5536b00eff27c9af89be83bf0ea4032a9c2eb11a59eecc3b",
-                  "test/win32/divider-flicker.ps1":  "5826fa7c92b996fddbe00baa58f16f1a82f20527ba0892bcc6c24686cb138fb0",
+                  "test/win32/divider-flicker.ps1":  "14d6fdbe07d04f6cc4bb419b2a94db0d4bb75315fe510f9588f927448f220c0c",
                   "test/win32/divider-ghost.ps1":  "4f13eb7227c14af77a22be7f50e8c693ebba3aa91fac369bc9cf84dc8cb01959",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",

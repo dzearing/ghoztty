@@ -93,7 +93,9 @@ param(
     [int]$TickMs = 8,
     # T2414's own scene: the far pane is a terminal (with its own banner), not
     # a viewer. Never stamps.
-    [switch]$NoViewer
+    [switch]$NoViewer,
+    # -Live only: write every Nth captured frame as a PNG (0 = only failing frames).
+    [int]$SampleEvery = 0
 )
 
 # T351: drops an inherited $GHOZTTY_IPC_SOCKET before anything else runs.
@@ -462,12 +464,20 @@ try {
                         $t0 = $nb.Y - $fr[1]
                         $sc.BannerLines = [int[]]@(($t0 - (Get-TestChromeDip 6 $scale)), ($t0 - (Get-TestChromeDip 16 $scale)))
                         if ($nav) {
-                            $ny = $nav.Y + (Get-TestChromeDip 4 $scale) - $fr[1]
+                            # T2400: the address bar's MIDDLE row. Its top row
+                            # (nav.Y + 4 DIP) crosses the neighbour card's
+                            # anti-aliased corner rim, which reads within EdgeTol
+                            # of the nav colour and gave a false edge left of the bar.
+                            $ny = [int]($nav.Y + $nav.H / 2) - $fr[1]
                             $pyy = [int](($nav.Y + $nav.H + $view.Y + $view.H) / 2) - $fr[1]
                             $vx = $view.X - $fr[0]
                             $sc.EdgeRows = [int[]]@($ny, $pyy)
                             $sc.EdgeColors = [int[]]@(($k0.Px[$ny * $k0.W + $vx + 30] -band 0xFFFFFF), ($k0.Px[$pyy * $k0.W + $vx + 30] -band 0xFFFFFF))
                             $sc.EdgeX0 = [math]::Max(0, $vx - 80); $sc.EdgeX1 = $vx + $amp + 80
+                            # T2400: the nav and page are flat fills, so match them
+                            # tightly; the neighbour pane's banner-box rim (374757)
+                            # sits within 10 of the nav (314054).
+                            $sc.EdgeTol = 3
                         }
                     }
                     $pr = $sc.Read($k0)
@@ -478,7 +488,7 @@ try {
                         $pr[1] -gt 0 -and -not [DfScorer]::Near($sc.Accent, $bg, 12)) ("run=$($pr[1]) accent={0:X6}" -f $sc.Accent)
 
                     $png = Join-Path $out 'frames'; $null = New-Item -ItemType Directory -Force $png
-                    $s = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery 0 -PngDir $png -Scorer $sc.AsScorer()
+                    $s = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery $SampleEvery -PngDir $png -Scorer $sc.AsScorer()
                     Start-Sleep -Milliseconds 300
                     for ($t = 1; $t -le $Ticks; $t++) {
                         $off = $(if ($t -le $Ticks / 2) { $t } else { $Ticks - $t }) * $step
@@ -496,6 +506,14 @@ try {
                     $edge = $(if ($null -eq $c.EdgeMismatch) { 'n/a' } else { "$($c.EdgeMismatch) mismatched >2px, $($c.EdgeLost) lost; first: $($c.EdgeWorst -join ' ')" })
                     "  captured=$($res.Stats.Captured) scored=$($c.Frames) travel=$($c.Travel)px dark=$($c.DarkFrames) (max $($c.DarkMax), threshold $($sc.DarkThreshold)) bar-gone=$($c.BarGoneFrames) bitten=$($c.BittenFrames) torn=$($c.TornFrames) ghost=$($c.GhostFrames) png=$($res.Stats.PngWritten)"
                     "  nav vs page: $edge"
+                    if ($null -ne $c.EdgeMismatch) {
+                        # T2400: the offset histogram (nav - page, px -> frames), so a
+                        # bad first-frame baseline reads apart from a real lead.
+                        $hist = @($sc.Edges | Where-Object { $_[0] -ge 0 -and $_[1] -ge 0 } | ForEach-Object { $_[0] - $_[1] } | Group-Object | Sort-Object Count -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Name):$($_.Count)" })
+                        "  nav-page offsets (px:frames): $($hist -join ' ')"
+                        $rows = for ($q = 0; $q -lt $sc.Edges.Count; $q++) { "$($sc.Index[$q]),$($sc.Edges[$q][0]),$($sc.Edges[$q][1]),$($sc.BarAt[$q])" }
+                        [IO.File]::WriteAllLines((Join-Path $out 'edges.csv'), [string[]](@('frame,nav,page,bar') + $rows))
+                    }
                     if (-not $sc.Transposed) {
                         # T2647: shapes the bite reading also sees, reported apart
                         # (not failed) while T2648 / T2651 own them.
