@@ -1,15 +1,20 @@
 {
     "guard":  "frame-lab-card",
     "script":  "test/win32/frame-lab-card.ps1",
-    "generated":  "2026-11-06T09:25:07-08:00",
-    "commit":  "f458464b1",
+    "generated":  "2026-12-02T10:38:28-08:00",
+    "commit":  "2935f7cdeb",
     "uncommitted":  [
-                        "test/win32/frame-lab-card.ps1"
+                        "src/apprt/win32/lab_plant.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/lab_plant.zig":  "f61d776484063b10912aa5bd4f3fe4acf2cb6eae72d7a826d06ddf253657c47c",
+                  "src/apprt/win32/lab_plant.zig":  "e4b07c9cb50820e63750cf972a72e7d07a0eaf561eaea1aeccb4c0988fc9abef",
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
                   "test/win32/lib/lab-card.ps1":  "14b5944f80ebcd6e447fe1906c920e861c44c22a1af1c242a3151afeddbb5d1a"
-              }
+              },
+    "code":  {
+                 "test/win32/frame-lab-card.ps1":  "code1:66d7e5551679366257e43557651a95130afb146c96c752c868cd01744cbc0413",
+                 "test/win32/lib/FrameLabCard.ps1":  "code1:7c5e7afb8a98dfa854f14e2efd9a936efb7de01d84bd8700056de6ffeb594da1",
+                 "test/win32/lib/lab-card.ps1":  "code1:b1473964ee305a25d6bd79202e4fa58409be73c74501c558717723db1540275f"
+             }
 }

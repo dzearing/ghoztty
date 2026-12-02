@@ -1,15 +1,15 @@
 {
     "guard":  "pane-close-memory",
     "script":  "test/win32/pane-close-memory.ps1",
-    "generated":  "2026-12-02T06:16:57-08:00",
-    "commit":  "3f27ba25ad",
+    "generated":  "2026-12-02T10:57:03-08:00",
+    "commit":  "2935f7cdeb",
     "uncommitted":  [
                         "src/apprt/win32/Surface.zig"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "9210f8638e65623f49300a63518ddb622ff3a24f18859497b60be1dae8458159",
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
-                  "src/apprt/win32/Surface.zig":  "1b23efef23b0c1f9251fe1871287d03c50af8df53d9adbec7b36708f8053d1d2",
+                  "src/apprt/win32/Surface.zig":  "072e96ab34ba5ba64b6b6c78a2b4e3fa6e3c1c37543b8ce5c6738faa72e018b9",
                   "src/apprt/win32/ViewerPane.zig":  "96a0a5f25d20bdca26434edef3e051fb4febcdec65469db0137e3b46e4b0f954",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a"

@@ -21,6 +21,10 @@
 #
 #   powershell -NoProfile -File test\win32\ipc-command-keepalive.ps1
 #
+# @parallel-unsafe - arm L ("+split -e: the spaced argument arrived as one
+# word") went red beside three other scripts and green alone (T4016's due
+# sweep, 2026-12-02): it reads the pane before a loaded box has echoed it.
+#
 # Arms - each is "the command ran" AND "the pane is still alive afterwards",
 # because either half alone passes on a broken build (a dead pane still shows
 # the command's output above the tombstone line):

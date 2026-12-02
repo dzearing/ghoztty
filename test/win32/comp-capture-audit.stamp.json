@@ -1,11 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T10:12:05-08:00",
-    "commit":  "a9f5951985",
+    "generated":  "2026-12-02T10:42:29-08:00",
+    "commit":  "2935f7cdeb",
     "uncommitted":  [
-                        "test/win32/divider-flicker.ps1",
-                        "test/win32/pane-stack-unfold.ps1"
+                        "test/win32/divider-ghost.ps1",
+                        "test/win32/ipc-command-keepalive.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -151,7 +151,7 @@
                   "test/win32/dip-rounding-audit.ps1":  "8a3979da25d92635db2d67c480af57699a7a61c55331b19d8e56a3fab18d5f5b",
                   "test/win32/divergence-inventory.ps1":  "204e43a76176ef9d5536b00eff27c9af89be83bf0ea4032a9c2eb11a59eecc3b",
                   "test/win32/divider-flicker.ps1":  "161f5254bd0f89c09217881e5560a986ec606458a5aeb9a8bb3ed7a6d7a12a20",
-                  "test/win32/divider-ghost.ps1":  "eab4dea8efa2e8aac226ab28a45be09ae5c233a27a60857fa97a675731e8bc97",
+                  "test/win32/divider-ghost.ps1":  "8577a1e26202d4885aea3c30a5fe493ec60e3077a108a4f666c5f1c6d53837c5",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
@@ -239,7 +239,7 @@
                   "test/win32/install-restart.ps1":  "8b5d287e53876170027ce6dba82d31afb89b9a1e7db242f761606d893da7cae7",
                   "test/win32/install-walkthrough.ps1":  "b9bdfcd08be4d593a4c0402a70a9e46ef1e6cd97563b47254ee13f0561752e21",
                   "test/win32/ipc-child-exited.ps1":  "64b4bd336c1f9742aaed474e62f55f124ad53a1a0d745eb40dd7619ae42b0794",
-                  "test/win32/ipc-command-keepalive.ps1":  "a45c5ed1e632085fcc8342374a9179479b781001e09f71553b27ad94e5b8a6d2",
+                  "test/win32/ipc-command-keepalive.ps1":  "8ea529b040efe1c68c9e05338cc4891cd127d06668a9316ca093df8c36425d51",
                   "test/win32/ipc-fake-server.ps1":  "9d8e13d29c266916b1f65168c58d3b9b93b8a172ad32b6d5174fbcfeee78cfeb",
                   "test/win32/ipc-floor-setup.ps1":  "28aaf7abf2a2e34135a3150477a4806db5807263d5d7fc252a9f96320c8be472",
                   "test/win32/ipc-instance-addressability.ps1":  "c3165683e8f1c2a66f915873c93c26c0e104cdd16fe48a7568192d5b87d003dc",

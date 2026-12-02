@@ -2398,6 +2398,10 @@ pub fn syncTreeVisual(self: *Surface) void {
     // A glide the compositor runs carries the visual until it lands (T2572).
     if (self.tree_glide_at == null) self.tree_glide_decl = null;
     if (self.tree_glide_decl != null) return;
+    // T4016: the frame lab's planted `place` hold - the visual keeps the
+    // placement it had while the window moves on (`lab_plant.zig`). The
+    // next move after the hold writes the real one.
+    if (lab_plant.placeHeld()) return;
     const at = self.treePlacement(.{ .left = pts[0].x, .top = pts[0].y, .right = pts[1].x, .bottom = pts[1].y }, shown);
     // A divider drag's composition thread shares the device (T2770): this
     // write and its commit hold its lock, whoever on this thread asked.

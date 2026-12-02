@@ -60,6 +60,7 @@ public sealed class DgScorer {
     public int[] StripRows = new int[0], StripColors = new int[0];
 
     public readonly List<long> Index = new List<long>();
+    public readonly List<long> Qpc = new List<long>();   // DWM's composition time (QPC)
     public readonly List<int> Runs = new List<int>();
     public readonly List<int> Widest = new List<int>();
     public readonly List<int> BarAt = new List<int>();
@@ -156,7 +157,7 @@ public sealed class DgScorer {
             }
         }
         lock (Index) {
-            Index.Add(f.Index); Runs.Add(runs.Count); Widest.Add(widest); BarAt.Add(at);
+            Index.Add(f.Index); Qpc.Add(f.Qpc); Runs.Add(runs.Count); Widest.Add(widest); BarAt.Add(at);
             HoverFrame.Add(hover); Strip.Add(strip); RunText.Add(sb.ToString().Trim());
         }
         return true;
@@ -174,7 +175,7 @@ public sealed class DgScorer {
     }
 
     public void Clear() {
-        Index.Clear(); Runs.Clear(); Widest.Clear(); BarAt.Clear(); HoverFrame.Clear(); Strip.Clear(); RunText.Clear();
+        Index.Clear(); Qpc.Clear(); Runs.Clear(); Widest.Clear(); BarAt.Clear(); HoverFrame.Clear(); Strip.Clear(); RunText.Clear();
     }
 
     public GfcScorer AsScorer() { return new GfcScorer(Score); }
@@ -208,4 +209,23 @@ function Get-DividerGhostSummary($Scorer, [int]$WorstMax = 12) {
         Bad = @(for ($i = 0; $i -lt $n; $i++) { if ($Scorer.Verdict($i)) { $i } }).Count
         Travel = $travel; Worst = $worst
     }
+}
+
+<#
+T4016: did the scorer catch a planted defect AT THE PLANT? The bad drag frames
+whose composition time lies in [FromQpc, ToQpc] - the lab plant's own `qpc=`
+line and the end of its effect. A control that accepts a bad frame anywhere in
+the drag passes on the default stack for free (its baseline has strip frames
+of its own, T4015), so the control counts only the plant's window. Pure.
+#>
+function Get-DividerGhostPlantCatch($Scorer, [long]$FromQpc, [long]$ToQpc) {
+    $hit = @(); $gone = 0
+    for ($i = 0; $i -lt $Scorer.Index.Count; $i++) {
+        $q = $Scorer.Qpc[$i]
+        if ($q -lt $FromQpc -or $q -gt $ToQpc) { continue }
+        if ($Scorer.HoverFrame[$i] -eq 1) { continue }
+        $v = $Scorer.Verdict($i)
+        if ($v) { $hit += "#$($Scorer.Index[$i]) $v strip=$($Scorer.Strip[$i])"; if ($v -eq 'GONE') { $gone++ } }
+    }
+    [pscustomobject]@{ Count = $hit.Count; Gone = $gone; Frames = $hit }
 }

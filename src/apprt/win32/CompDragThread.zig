@@ -52,6 +52,7 @@ const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_drag = @import("comp_drag.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const FrameClock = @import("FrameClock.zig");
+const lab_plant = @import("lab_plant.zig");
 
 const log = std.log.scoped(.comp_drag_thread);
 
@@ -304,6 +305,10 @@ fn tick(self: *CompDragThread) void {
         }
         return;
     }
+    // T4016: the frame lab's planted `place` hold. Nothing is written and
+    // the last-written pose is kept as it was, so the first tick after the
+    // hold writes where the cursor has got to.
+    if (lab_plant.placeHeld()) return;
     const along: i32 = switch (self.axis) {
         .x => pt.x,
         .y => pt.y,

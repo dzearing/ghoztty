@@ -29,7 +29,11 @@
        stale zone could not be told apart), and the band around the mid row
        are all left out;
     E. the summary: counts per class, drag vs hover frames, and a worst list
-       naming capture indexes.
+       naming capture indexes;
+    F. the plant window (T4016): only bad frames composed between the plant's
+       `qpc=` and the end of its effect count as the control's catch, so a
+       bad frame elsewhere in the drag (the default stack's own strip, T4015)
+       cannot pass a control that missed its plant.
 
   -Live drives the REAL pointer (SendInput at 1 kHz through
   lib\FrameLabInput.ps1) over the debug build's divider between two terminal
@@ -52,9 +56,20 @@
   -Control stale arms the frame lab's planted defect
   (GHOZTTY_LAB_PLANT=stale@8: each pane presents its 8th resize frame at its
   OLD size, src\apprt\win32\lab_plant.zig) and turns La-Lc around: the app
-  must log `lab plant fired kind=stale`, and at least one frame must score
-  GHOST, SMEAR or STRIP. A scorer that misses a planted stale present cannot
-  be trusted to have seen no real one.
+  must log `lab plant fired kind=stale`, and a frame composed within 50 ms of
+  a fire must score GHOST, SMEAR, STRIP or GONE. A scorer that misses a
+  planted stale present cannot be trusted to have seen no real one.
+
+  -Control place is the same control for the composition-tree render path
+  (GHOZTTY_COMP_PANE_TREE=1), where a stale-SIZE present cannot reach the
+  screen at all (T4016: the grown pane's uncovered sliver is filled with its
+  own background, the shrunk pane's oversized frame is cropped at its new
+  origin). There the stale frame a user could see is a pane VISUAL placed
+  late, so GHOZTTY_LAB_PLANT=place@8 holds every pane visual where it was for
+  100 ms from the drag's 8th move while the window paints the bar where it
+  now is; a frame inside that hold must score bad. GONE frames inside the
+  plant's window are the catch, not an Ld failure. Run it with the tree on:
+  without the tree there is no pane visual to hold, and the run says so.
 
   -Live photographs and injects on the input desktop, so it is an
   @input-desktop-exception script and is opt-in only (idle-is-not-absent):
@@ -68,11 +83,12 @@
   powershell -NoProfile -File test\win32\divider-ghost.ps1
   powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live
   powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live -Control stale
+  $env:GHOZTTY_COMP_PANE_TREE='1'; powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live -Control place
 #>
 [CmdletBinding()]
 param(
     [switch]$Live,
-    [ValidateSet('none', 'stale')][string]$Control = 'none',
+    [ValidateSet('none', 'stale', 'place')][string]$Control = 'none',
     [string]$Exe = '',
     [int]$TravelDip = 240,
     [int]$DragMs = 480,
@@ -258,6 +274,29 @@ if (-not $Live) {
     $sum = Get-DividerGhostSummary $s
     Assert 'E1 one GHOST, one GONE, one hover, two bad' ($sum.Ghost -eq 1 -and $sum.Gone -eq 1 -and $sum.HoverFrames -eq 1 -and $sum.Bad -eq 2) "ghost=$($sum.Ghost) gone=$($sum.Gone) hover=$($sum.HoverFrames) bad=$($sum.Bad)"
     Assert 'E2 the worst list names capture indexes 501 and 502' (($sum.Worst -join ' ') -match '#501 GHOST' -and ($sum.Worst -join ' ') -match '#502 GONE') "worst=$($sum.Worst -join ' ; ')"
+
+    # ---- F. the plant window (T4016) -----------------------------------------
+    ''
+    'F. only a bad frame inside the plant''s window is the control''s catch'
+    # Frames at qpc 1000..1900 step 100. A STRIP frame at 1300 (the default
+    # stack's own tear, before the plant) and a GHOST at 1600 (inside it).
+    $s = New-SynthScorer
+    for ($k = 0; $k -lt 10; $k++) {
+        $f = New-DragFrame (600 + $k) ($Bar0 + 4 * $k); $f.Qpc = 1000 + 100 * $k
+        if ($k -eq 3) { foreach ($y in $s.StripRows) { Set-SynthRect $f ($Bar0 + 4) $y 3 1 $Glyph } }
+        if ($k -eq 6) { Set-SynthRect $f ($Bar0 + 2) ($Mid - 1) 2 3 $DragC }
+        [void]$s.Score($f)
+    }
+    Assert 'F1 the scorer records each frame''s composition time' ($s.Qpc.Count -eq 10 -and $s.Qpc[6] -eq 1600) "qpc=$($s.Qpc -join ',')"
+    $sum = Get-DividerGhostSummary $s
+    Assert 'F2 the drag as a whole has two bad frames' ($sum.Bad -eq 2) "bad=$($sum.Bad) worst=$($sum.Worst -join ' ; ')"
+    $c = Get-DividerGhostPlantCatch $s 1500 1750
+    Assert 'F3 a window holding the GHOST frame catches exactly it' ($c.Count -eq 1 -and ($c.Frames -join ' ') -match '#606 GHOST') "catch=$($c.Frames -join ' ; ')"
+    $c = Get-DividerGhostPlantCatch $s 1400 1550
+    Assert 'F4 a window with only clean frames catches nothing, though the drag had a STRIP' ($c.Count -eq 0) "catch=$($c.Frames -join ' ; ')"
+    $f = New-DragFrame 620 ($Bar0 + 50) $LeftBg; $f.Qpc = 1700; [void]$s.Score($f)
+    $c = Get-DividerGhostPlantCatch $s 1650 1750
+    Assert 'F5 a GONE frame inside the window is caught and counted as GONE' ($c.Count -eq 1 -and $c.Gone -eq 1) "catch=$($c.Frames -join ' ; ') gone=$($c.Gone)"
 } else {
     # ---- L. the real app, the real pointer ----------------------------------
     # Injects and photographs on the input desktop: nobody may be at the box.
@@ -286,7 +325,7 @@ if (-not $Live) {
     $errlog = Join-Path $out 'app-stderr.log'
     $saved = @{ LOCALAPPDATA = $env:LOCALAPPDATA; GHOZTTY_LAB_PLANT = $env:GHOZTTY_LAB_PLANT }
     $env:LOCALAPPDATA = $prof; $env:GHOZTTY_NO_STARTUP_ESCAPE = '1'; $env:GHOZTTY_CLAUDE_SETUP = '0'
-    $env:GHOZTTY_LAB_PLANT = $(if ($Control -eq 'stale') { 'stale@8' } else { $null })
+    $env:GHOZTTY_LAB_PLANT = $(switch ($Control) { 'stale' { 'stale@8' } 'place' { 'place@8' } default { $null } })
     try { $proc = Start-Process -FilePath $Exe -ArgumentList @('--config-default-files=false', '--session-persistence=false', "--config-file=$conf") -PassThru -RedirectStandardError $errlog }
     finally { $env:LOCALAPPDATA = $saved.LOCALAPPDATA; $env:GHOZTTY_LAB_PLANT = $saved.GHOZTTY_LAB_PLANT }
     $held = $false
@@ -405,17 +444,30 @@ if (-not $Live) {
         $worst = $sum.Worst -join ' ; '
         $occl = Get-OccludedDisplaySkip -LogPath $errlog -What 'La-Le'
         if ($occl) { $occl; $script:skipped++; throw 'skipped' }
+        $plantGone = 0
         if ($Control -eq 'none') {
             Assert 'La no GHOST frame (the old bar left behind)' ($sum.Ghost -eq 0) $worst
             Assert 'Lb no SMEAR frame (two positions fused)' ($sum.Smear -eq 0) $worst
             Assert 'Lc no STRIP frame (the grown zone not repainted: a doubled column)' ($sum.Strip -eq 0) $worst
         } else {
             Start-Sleep -Milliseconds 300
-            $fired = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'lab plant fired kind=stale' })
-            Assert 'Lx the stale plant fired in the app' ($fired.Count -gt 0) "stderr: $errlog"
-            Assert 'Lx the planted stale present was caught (GHOST, SMEAR or STRIP)' (($sum.Ghost + $sum.Smear + $sum.Strip) -gt 0) "fired=$($fired.Count) $worst"
+            $fired = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match "lab plant fired kind=$Control" })
+            Assert "Lx the $Control plant fired in the app" ($fired.Count -gt 0) "stderr: $errlog$(if ($Control -eq 'place' -and -not $env:GHOZTTY_COMP_PANE_TREE) { ' (place needs GHOZTTY_COMP_PANE_TREE=1: no pane visual to hold without it)' })"
+            # T4016: the catch counts only frames composed inside the plant's
+            # effect - a stale present lands within a refresh or two; a place
+            # hold lasts lab_plant.place_hold_ms (100) - plus 50 ms of slack.
+            $qf = [Diagnostics.Stopwatch]::Frequency
+            $effectMs = $(if ($Control -eq 'place') { 150 } else { 50 })
+            $caught = 0; $hits = @()
+            foreach ($line in $fired) {
+                if ($line -notmatch 'qpc=(\d+)') { continue }
+                $q0 = [long]$Matches[1]
+                $c = Get-DividerGhostPlantCatch $sc $q0 ($q0 + [long]($qf * $effectMs / 1000))
+                $caught += $c.Count; $plantGone += $c.Gone; $hits += $c.Frames
+            }
+            Assert "Lx the planted $Control defect was caught inside its window (GHOST, SMEAR, STRIP or GONE)" ($caught -gt 0) "fired=$($fired.Count) caught=$($hits -join ' ; ') drag worst: $worst"
         }
-        Assert 'Ld no GONE frame (the bar vanished mid-drag)' ($sum.Gone -eq 0) $worst
+        Assert 'Ld no GONE frame (the bar vanished mid-drag)' (($sum.Gone - $plantGone) -eq 0) $worst
         Assert 'Le the drag happened (half the travel, 20+ drag frames)' ($sum.Travel -ge [int]($travel / 2) -and $sum.DragFrames -ge 20) "travel=$($sum.Travel) of $travel drag=$($sum.DragFrames)"
     } catch {
         if ($_.Exception.Message -notmatch '^(skipped|L0 failed|L1 failed)$') { Assert 'L the live run completed' $false $_.Exception.Message }

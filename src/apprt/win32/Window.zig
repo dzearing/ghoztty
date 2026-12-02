@@ -232,6 +232,7 @@ const drag_perf = @import("drag_perf.zig");
 const stall_probe = @import("stall_probe.zig");
 const comp_drag = @import("comp_drag.zig");
 const CompDragThread = @import("CompDragThread.zig");
+const lab_plant = @import("lab_plant.zig");
 
 /// How large a tab's split tree may be for a divider drag to compensate the
 /// rest of it (T533). 128 nodes is 64 panes in one tab — far past anything a
@@ -3725,6 +3726,7 @@ pub fn setPaneSidebarWidth(self: *Window, dip: f32) void {
         // T2815: the same window-thread stall seam a divider drag has.
         self.comp_drag_moves +|= 1;
         CompDragThread.debugStall(self.comp_drag_moves);
+        lab_plant.onDragMove(self.comp_drag_moves);
         self.comp_drag_sidebar_pending = true;
         if (self.compDragMove()) return;
         self.comp_drag_sidebar_pending = false;
@@ -18275,6 +18277,8 @@ fn updateDividerDrag(self: *Window, x: i32, y: i32) void {
     // T2770's seam: a window-thread stall in the middle of the drag.
     self.comp_drag_moves +|= 1;
     CompDragThread.debugStall(self.comp_drag_moves);
+    // T4016: the frame lab's planted `place` hold starts on its move.
+    lab_plant.onDragMove(self.comp_drag_moves);
     const rect = self.drag_start_rect;
     const handle = self.drag_split_handle;
 
