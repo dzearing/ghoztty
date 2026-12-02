@@ -106,6 +106,34 @@ pub fn movedGrowClient(in: Input) ?Rect {
     return .{ .left = 0, .top = 0, .right = w, .bottom = h };
 }
 
+/// How far a left or top edge grow just moved the client (T4019), so the page
+/// can be sized one step AHEAD of the next one.
+pub const Step = struct { dw: i32, dh: i32 };
+
+/// The step `movedGrowClient` answered for, or null when it answered null.
+pub fn growStep(in: Input) ?Step {
+    const grown = movedGrowClient(in) orelse return null;
+    return .{
+        .dw = grown.width() - in.client.width(),
+        .dh = grown.height() - in.client.height(),
+    };
+}
+
+/// The client a left or top edge grow will most likely take NEXT (T4019): the
+/// one it has now grown by the step it just took, each axis capped at `cap`
+/// (a fling must not leave the page far past its host). Sizing the page to it
+/// right after a step's `WM_SIZE` gives the browser a whole step period of
+/// lead, instead of the ~0.3 ms the `WM_WINDOWPOSCHANGING` pre-size gets; the
+/// host clips the overshoot, and the next `WM_SIZE` sync puts the page back to
+/// exactly the host it got. Null when there is nothing to predict.
+pub fn predictedClient(client: Rect, step: Step, cap: i32) ?Rect {
+    const dw = std.math.clamp(step.dw, 0, @max(cap, 0));
+    const dh = std.math.clamp(step.dh, 0, @max(cap, 0));
+    if (dw == 0 and dh == 0) return null;
+    if (client.width() <= 0 or client.height() <= 0) return null;
+    return .{ .left = 0, .top = 0, .right = client.width() + dw, .bottom = client.height() + dh };
+}
+
 /// Whether the `WM_SIZE` that follows a pre-layout still has to lay the panes
 /// out (T2603). `laid` is the client rect the pre-layout placed them at (null
 /// when none ran, or another pass ran since); `landed` is the client rect the
@@ -269,6 +297,37 @@ test "movedGrowClient: shrinks, right/bottom edges and non-drags answer null (T4
     in.cx = 1400;
     in.x = 88;
     try testing.expect(movedGrowClient(in) == null);
+}
+
+test "growStep: the step a left or top edge grow took, null otherwise (T4019)" {
+    var in = base();
+    in.x = 88;
+    in.cx = 1412;
+    const s = growStep(in).?;
+    try testing.expectEqual(@as(i32, 12), s.dw);
+    try testing.expectEqual(@as(i32, 0), s.dh);
+    in = base();
+    in.cx = 1412; // right edge: pendingClient's
+    try testing.expect(growStep(in) == null);
+    in = base();
+    in.x = 112;
+    in.cx = 1388; // left-edge shrink
+    try testing.expect(growStep(in) == null);
+}
+
+test "predictedClient: grows by the last step, capped, null for nothing (T4019)" {
+    const c: Rect = .{ .left = 0, .top = 0, .right = 1000, .bottom = 700 };
+    const p = predictedClient(c, .{ .dw = 7, .dh = 0 }, 64).?;
+    try testing.expectEqual(@as(i32, 1007), p.right);
+    try testing.expectEqual(@as(i32, 700), p.bottom);
+    const capped = predictedClient(c, .{ .dw = 200, .dh = 90 }, 64).?;
+    try testing.expectEqual(@as(i32, 1064), capped.right);
+    try testing.expectEqual(@as(i32, 764), capped.bottom);
+    try testing.expect(predictedClient(c, .{ .dw = 0, .dh = 0 }, 64) == null);
+    try testing.expect(predictedClient(c, .{ .dw = -5, .dh = -3 }, 64) == null);
+    try testing.expect(predictedClient(c, .{ .dw = 5, .dh = 0 }, 0) == null);
+    const empty: Rect = .{ .left = 0, .top = 0, .right = 0, .bottom = 700 };
+    try testing.expect(predictedClient(empty, .{ .dw = 5, .dh = 0 }, 64) == null);
 }
 
 test "outside a size loop, minimized, no size, or no change: null" {

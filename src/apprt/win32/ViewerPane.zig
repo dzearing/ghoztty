@@ -734,6 +734,12 @@ glass_buf: []u32 = &.{},
 /// glass paint skips it. Null until the controller has been placed.
 page_rect: ?w32.RECT = null,
 
+/// The bounds `preSizePage` last asked the web view for, ahead of the host
+/// (T4019); null once `syncBounds` has placed it exactly again. While set, the
+/// page is larger than its host and the host clips it, so `dropPageAhead`
+/// puts it back when the drag stops.
+ahead_rect: ?w32.RECT = null,
+
 /// The host's client size as `syncBounds` last saw it (T2654), so a resize
 /// can paint what it uncovered before the frame is composed.
 synced_w: i32 = 0,
@@ -5059,6 +5065,7 @@ pub fn syncBounds(self: *ViewerPane) void {
             .bottom = height,
         };
         _ = c.setBounds(.{ .left = page.left, .top = page.top, .right = page.right, .bottom = page.bottom });
+        self.ahead_rect = null;
         // A page that moved uncovers sheet the last paint skipped (T3041).
         if (self.page_rect == null or !std.meta.eql(self.page_rect.?, page)) self.glass_full_due = true;
         self.page_rect = page;
@@ -5107,7 +5114,22 @@ pub fn preSizePage(self: *ViewerPane, width: i32, height: i32) void {
         // Only ever grows the page: a smaller one would uncover the host.
         if (width <= cur.right and height <= cur.bottom) return;
     }
-    _ = c.setBounds(.{ .left = 0, .top = top, .right = width, .bottom = height });
+    const want: w32.RECT = .{ .left = 0, .top = top, .right = width, .bottom = height };
+    // Already asked for (the step a prediction guessed right): asking again
+    // would only make the browser lay the same size out twice.
+    if (self.ahead_rect) |a| if (std.meta.eql(a, want)) return;
+    _ = c.setBounds(.{ .left = want.left, .top = want.top, .right = want.right, .bottom = want.bottom });
+    self.ahead_rect = want;
+}
+
+/// Put a page sized ahead (`preSizePage`, T4019) back to exactly its host:
+/// a drag that stopped, or took a step the prediction did not, would
+/// otherwise leave the page's right or bottom edge - its scrollbar - clipped.
+/// It re-runs the exact sync against the host as it is now, rather than
+/// restoring `page_rect`, which a held sync (T2838) may not have caught up.
+pub fn dropPageAhead(self: *ViewerPane) void {
+    if (self.ahead_rect == null) return;
+    self.syncBounds();
 }
 
 /// The bounds sync a live layout batch held (T2838), run by the window once
@@ -5133,6 +5155,8 @@ pub fn syncBoundsLive(self: *ViewerPane) void {
 /// window calls this at `WM_EXITSIZEMOVE`.
 pub fn settleMove(self: *ViewerPane) void {
     self.in_size_loop = false;
+    // A page sized ahead of a step that never came (T4019) is put back.
+    self.dropPageAhead();
     // The nav bar the drag hid comes back now (T2767), not a beat later.
     if (self.nav) |nav| nav.settle();
     if (!self.move_owed) return;

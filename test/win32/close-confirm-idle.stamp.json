@@ -1,15 +1,15 @@
 {
     "guard":  "close-confirm",
     "script":  "test/win32/close-confirm-idle.ps1",
-    "generated":  "2026-12-02T03:53:24-08:00",
-    "commit":  "7cd095c552",
+    "generated":  "2026-12-02T04:45:19-08:00",
+    "commit":  "eab65984a7",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/ProcessTree.zig":  "169c31ca67ade421dfa08bbf50e80733e64a54e2a5daafd07c8884cc308ddb80",
                   "src/apprt/win32/Surface.zig":  "c8557231b130bd6a11514918cf0adcda48b78cf4ceaa720e083c0beddbddd1f2",
-                  "src/apprt/win32/Window.zig":  "6671405f11e5d03764410bc8b73f7c146bacef6c4f4d12b667210c418a0dfb0b",
+                  "src/apprt/win32/Window.zig":  "65201000e41e51b9c76de34a2b2089d03f44a5681a90cc462e994237c26b6a66",
                   "test/win32/close-confirm-idle.ps1":  "8e29ba91895c6f21e2d3746de3cc3de3f6fc96468a930a2827a15361fe76e797"
               },
     "code":  {

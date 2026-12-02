@@ -901,6 +901,11 @@ burst_len: usize = 0,
 /// Inside a modal size loop (`WM_ENTERSIZEMOVE` .. `WM_EXITSIZEMOVE`), for the
 /// window as a whole (T2578); the panes keep their own `in_live_resize`.
 in_size_loop: bool = false,
+/// The step the size loop's last left or top edge grow took (T4019), set in
+/// `WM_WINDOWPOSCHANGING` and read by the `WM_SIZE` after it to size the
+/// viewers' pages one step ahead (`predictViewerPages`); null for any other
+/// change.
+page_grow_step: ?resize_prelayout.Step = null,
 /// Size changes outside that loop (T2986): a burst of them paints the desk on
 /// the edge drag's canvas too (`noteSizeStep`).
 desk_burst: size_burst.State = .{},
@@ -22244,6 +22249,7 @@ fn prelayoutShrink() bool {
 fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // A change that never reached its `WM_SIZE` leaves no claim behind.
     self.prelayout_laid = null;
+    self.page_grow_step = null;
     if (self.tab_count == 0 or prelayoutOff()) return;
     const hwnd = self.hwnd orelse return;
     var wr: w32.RECT = undefined;
@@ -22265,7 +22271,10 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     };
     const pc = resize_prelayout.pendingClient(in) orelse {
         // A left or top edge grow (T4019): only the pages go ahead.
-        if (resize_prelayout.movedGrowClient(in)) |mc| self.preSizeViewerPages(hwnd, mc);
+        if (resize_prelayout.movedGrowClient(in)) |mc| {
+            self.page_grow_step = resize_prelayout.growStep(in);
+            self.preSizeViewerPages(hwnd, mc, pageAheadFlush());
+        }
         return;
     };
     resizeTrace("prelayout-begin", hwnd);
@@ -22328,7 +22337,7 @@ fn pageAheadOff() bool {
 /// has that compose before the frame instead of after it. Nothing is moved,
 /// painted or committed; the `WM_SIZE` pass lays everything out as before,
 /// and its own bounds sync then asks for the size already asked for.
-fn preSizeViewerPages(self: *Window, hwnd: w32.HWND, client: resize_prelayout.Rect) void {
+fn preSizeViewerPages(self: *Window, hwnd: w32.HWND, client: resize_prelayout.Rect, flush: bool) void {
     if (pageAheadOff() or self.tab_count == 0) return;
     if (self.tab_hero_active[self.active_tab]) return;
     const tree = self.tab_trees[self.active_tab];
@@ -22362,10 +22371,58 @@ fn preSizeViewerPages(self: *Window, hwnd: w32.HWND, client: resize_prelayout.Re
     // compose before the frame changes, so the browser has that compose of
     // lead. Filmed 2026-12-02: left-grow bad 3/13/23 of 30 against 18-30
     // without it, but the step grew ~4 ms -> ~11 ms, so it is not the default.
-    if (pageAheadFlush()) {
+    if (flush) {
         resizeTrace("page-ahead-flush", hwnd);
         _ = w32.DwmFlush();
     }
+}
+
+var page_predict_state: ?bool = null;
+
+/// `GHOZTTY_RESIZE_PAGEPREDICT` (T4019, film knob, off by default): after each
+/// left or top edge grow step, size the viewers' pages to the step after it.
+/// Off until a night film scores it against the plain page-ahead, because
+/// between steps the overshoot is clipped at the page's right or bottom edge
+/// (its scrollbar). Read once.
+fn pagePredictOn() bool {
+    if (page_predict_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_PAGEPREDICT");
+    page_predict_state = v;
+    return v;
+}
+
+/// The most one predicted step may run ahead of the host, in physical pixels.
+const page_predict_cap_px: i32 = 64;
+
+/// Right after a step's `WM_SIZE` (T4019): a left or top edge grow is most
+/// likely to take the same step again, so the viewers' pages are sized to it
+/// now. The browser then has the whole step period to draw that size, where
+/// the `WM_WINDOWPOSCHANGING` pre-size gave it ~0.3 ms (filmed 2026-12-02: one
+/// compose of lead took left-grow from 18-30 bad frames of 30 to 3-23). A
+/// guess that misses costs nothing new: the next `WM_SIZE` sync places the
+/// page exactly, and `ViewerPane.settleMove` drops a guess the drag never
+/// reached. Any step that was not a left or top grow drops the guesses now.
+fn predictViewerPages(self: *Window, hwnd: w32.HWND) void {
+    if (!pagePredictOn() or !self.in_size_loop or pageAheadOff()) return;
+    const step = self.page_grow_step orelse {
+        self.dropViewerPagesAhead();
+        return;
+    };
+    var cr: w32.RECT = undefined;
+    if (w32.GetClientRect(hwnd, &cr) == 0) return;
+    const next = resize_prelayout.predictedClient(
+        .{ .left = cr.left, .top = cr.top, .right = cr.right, .bottom = cr.bottom },
+        step,
+        page_predict_cap_px,
+    ) orelse return;
+    resizeTrace("page-predict", hwnd);
+    self.preSizeViewerPages(hwnd, next, false);
+}
+
+fn dropViewerPagesAhead(self: *Window) void {
+    if (self.tab_count == 0) return;
+    var it = self.tab_trees[self.active_tab].iterator();
+    while (it.next()) |entry| if (entry.view.viewer()) |v| v.dropPageAhead();
 }
 
 var burst_state: ?bool = null;
@@ -25117,6 +25174,8 @@ pub fn windowWndProc(
             }, true);
             if (st) |*t| window.edgeStepEnd(t.read() / std.time.ns_per_us);
             resizeTrace("size-end", hwnd);
+            // T4019 (film knob): the pages go one step ahead of the next grow.
+            window.predictViewerPages(hwnd);
             // Single-window mode (T3193): every size step re-arms the settle
             // timer, so the parked workspaces are laid out once, at the size
             // the window comes to rest at - not on every drag tick.
