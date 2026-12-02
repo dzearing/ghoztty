@@ -1,16 +1,17 @@
 {
     "guard":  "caption-bar",
     "script":  "test/win32/caption-bar.ps1",
-    "generated":  "2026-11-25T00:55:08-08:00",
-    "commit":  "5eaa241ea",
+    "generated":  "2026-12-01T18:55:23-08:00",
+    "commit":  "1d1f3c4f69",
     "uncommitted":  [
-
+                        "test/win32/caption-bar.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "39e4484c2478bd4b72a4053f80aaf39c50510637ab9b63f70a5b21ff67744603",
-                  "test/win32/caption-bar.ps1":  "5a7ed631db0b7ee152c1dc3d9e7534320929b4ff496cab559bbe6c919ceb6a1c"
+                  "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
+                  "test/win32/caption-bar.ps1":  "0590f9896b5991dc98e5a26903370b626f243c70632ccc1abcb93b17a5aa6d78"
               },
     "code":  {
-                 "test/win32/caption-bar.ps1":  "code1:af76f3a5c30f60bba556a672a19b677384eef52cc25906eb5d838e0111804530"
+                 "test/win32/caption-bar.ps1":  "code1:9cc45aa44ec1c7f57bfc60d45d10b0229bc50fa8055da01ce762d39c5ec32be2"
              }
 }

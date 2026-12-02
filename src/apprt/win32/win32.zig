@@ -2842,6 +2842,14 @@ pub extern "user32" fn EnumWindows(
     lparam: isize,
 ) callconv(.winapi) i32;
 
+/// Every descendant of `hWndParent`, depth-first (T4005: the capture-hover
+/// probe finds the terminal panes inside the window it photographs).
+pub extern "user32" fn EnumChildWindows(
+    hWndParent: ?HWND,
+    lpEnumFunc: *const fn (hwnd: HWND, lparam: isize) callconv(.winapi) i32,
+    lparam: isize,
+) callconv(.winapi) i32;
+
 pub extern "user32" fn GetWindowThreadProcessId(
     hWnd: HWND,
     lpdwProcessId: ?*u32,

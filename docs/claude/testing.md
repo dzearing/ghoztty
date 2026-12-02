@@ -1673,7 +1673,13 @@ or the read is only the "not a dead flat fill" guard; anything that claims one
 region of a window passes that region. `Get-TestHoverCapture`'s `.Changed` is
 the one whole-window answer with no region argument (the app computes it):
 treat it as "the hover landed somewhere", and read the control's own pixels
-for "this control lit". Section C of `test\win32\test-desktop-harness.ps1`
+for "this control lit". Since T4005 it says WHERE as well: `.ChangedRect`
+(window-relative, right/bottom exclusive, with a pixel count) and
+`Format-TestHoverChangedRect` for a label - put it in every dead-space
+control's message, so a red names whose paint moved. It compares colour only,
+and a `-Composed` capture leaves the window's terminal panes out
+(`.MaskedPanes`): their caret blinks on the renderer thread, and a dead-space
+probe polls long enough to catch it. Section C of `test\win32\test-desktop-harness.ps1`
 demonstrates both refusals and the chrome-passes-whole / content-fails-rect
 shape.
 

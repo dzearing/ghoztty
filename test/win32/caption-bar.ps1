@@ -516,7 +516,8 @@ try {
         $coldC   = FillShadeIn $hovDrag $win $borderX $minL $capW $padSm
         Write-Host ("  INFO  caption hover fill: rest=$($restC.R) hot=$(if($hovC){$hovC.R}) " +
                     "othercaption=$(if($coldC){$coldC.R}) hit=$(if($hovMin){$hovMin.Hit}) " +
-                    "nc=$(if($hovMin){$hovMin.NonClient}) changed=$(if($hovMin){$hovMin.Changed})/$(if($hovDrag){$hovDrag.Changed})")
+                    "nc=$(if($hovMin){$hovMin.NonClient}) changed=$(if($hovMin){$hovMin.Changed})/$(if($hovDrag){$hovDrag.Changed}) " +
+                    "rects=$(Format-TestHoverChangedRect $hovMin)/$(Format-TestHoverChangedRect $hovDrag)")
         Check ($null -ne $hovMin -and $hovMin.Hit -eq $HTMINBUTTON -and $hovMin.NonClient) `
             "the hovered capture routed the NON-client move the caption receives (hit=$(if($hovMin){$hovMin.Hit}) nc=$(if($hovMin){$hovMin.NonClient}); $(Get-LastHoverCaptureError))"
         Check ($null -ne $hovMin -and $hovMin.Changed) `

@@ -65,6 +65,8 @@
 //!
 //! → `{"success":true,"data":{"path":…,"width":N,"height":N,"bytes":N,
 //!      "hit":N,"nonclient":true|false,"changed":true|false,
+//!      "changed_rect":null|{"left","top","right","bottom","pixels"},
+//!      "masked_panes":N,
 //!      "retitled":true|false,"left":N,"top":N}}`
 //!
 //! `--retitle-target`/`--retitle` (T1576, both or neither) change a pane's
@@ -90,6 +92,12 @@
 //! `changed == true` and gets a named failure instead of a picture of the wrong
 //! moment; a probe deliberately hovering dead space asserts `changed == false`,
 //! which is a sharper oracle than "these two pixels are similar".
+//! `changed` compares COLOUR only and `changed_rect` boxes where it moved
+//! (window-relative, right/bottom exclusive; T4005), so a dead-space probe that
+//! reads `true` can name the region that moved instead of only the fact. A
+//! `--composed` probe leaves the window's visible terminal panes out of both
+//! (`masked_panes` says how many): DWM composes their GL frames as well, and a
+//! caret blinking on the renderer thread is not the hover's paint.
 //!
 //! `left`/`top` are the window rect's screen origin, so a migrated probe keeps
 //! its screen-coordinate math.
@@ -188,6 +196,13 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             .{ req.hwnd, rect.right - rect.left, rect.bottom - rect.top },
         );
 
+    // T4005: a composed capture also sees the terminal panes' GL frames, and
+    // their caret blinks on the renderer thread whatever this thread does - so
+    // the before/after comparison skips them (`hover_capture.diffBoundsMasked`).
+    var panes: PaneMask = .{ .origin = rect };
+    if (req.composed) _ = w32.EnumChildWindows(hwnd, &PaneMask.visit, @bitCast(@intFromPtr(&panes)));
+    const mask = panes.rects[0..panes.len];
+
     // ---- the probe: no message loop is reached from here to the capture ----
     var surface = Surface.init(hwnd, size) catch |err| return surfaceError(alloc, err, req.hwnd, size);
     defer surface.deinit();
@@ -263,15 +278,19 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             surface.print(print_flags) catch |err| return surfaceError(alloc, err, req.hwnd, size);
             polls += 1;
             const step = hover_capture.composedStep(
-                !std.mem.eql(u8, before, surface.dib),
-                std.mem.eql(u8, previous, surface.dib),
+                hover_capture.diffBoundsMasked(before, surface.dib, size, mask) != null,
+                hover_capture.diffBoundsMasked(previous, surface.dib, size, mask) == null,
                 polls,
             );
             if (step != .keep_polling) break;
             @memcpy(previous, surface.dib);
         }
     }
-    const changed = !std.mem.eql(u8, before, surface.dib);
+    // T4005: a COLOUR change, boxed. Alpha is not compared (the PNG never
+    // carries it), and the box lets a probe that hovered dead space say WHERE
+    // the frame moved instead of only that it did.
+    const diff = hover_capture.diffBoundsMasked(before, surface.dib, size, mask);
+    const changed = diff != null;
 
     const png = surface.encode(alloc) catch |err| switch (err) {
         error.OutOfMemory => return error.OutOfMemory,
@@ -285,8 +304,8 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
         .{ req.path, @errorName(err) },
     );
 
-    log.info("capture-hover hwnd={d} at {d},{d} hit={d} nc={} changed={} composed={} polls={d} {d}x{d} -> {s} ({d} bytes)", .{
-        req.hwnd, req.x, req.y, hit, nonclient, changed, req.composed, polls, size.w, size.h, req.path, png.len,
+    log.info("capture-hover hwnd={d} at {d},{d} hit={d} nc={} changed={} diff={?} masked_panes={d}{s} composed={} polls={d} {d}x{d} -> {s} ({d} bytes)", .{
+        req.hwnd, req.x, req.y, hit, nonclient, changed, diff, panes.len, if (panes.dropped > 0) " (more panes than the mask holds: the rest compared)" else "", req.composed, polls, size.w, size.h, req.path, png.len,
     });
 
     var out: std.Io.Writer.Allocating = .init(alloc);
@@ -312,6 +331,23 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
         jws.write(nonclient) catch break :write;
         jws.objectField("changed") catch break :write;
         jws.write(changed) catch break :write;
+        jws.objectField("changed_rect") catch break :write;
+        if (diff) |d| {
+            jws.beginObject() catch break :write;
+            jws.objectField("left") catch break :write;
+            jws.write(d.left) catch break :write;
+            jws.objectField("top") catch break :write;
+            jws.write(d.top) catch break :write;
+            jws.objectField("right") catch break :write;
+            jws.write(d.right) catch break :write;
+            jws.objectField("bottom") catch break :write;
+            jws.write(d.bottom) catch break :write;
+            jws.objectField("pixels") catch break :write;
+            jws.write(d.pixels) catch break :write;
+            jws.endObject() catch break :write;
+        } else jws.write(null) catch break :write;
+        jws.objectField("masked_panes") catch break :write;
+        jws.write(panes.len) catch break :write;
         jws.objectField("composed") catch break :write;
         jws.write(req.composed) catch break :write;
         jws.objectField("polls") catch break :write;
@@ -328,6 +364,38 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
     }
     return error.OutOfMemory;
 }
+
+/// The visible terminal panes inside the probed window, window-relative
+/// (T4005). Filled by `EnumChildWindows`; anything past `max_mask` is counted
+/// in `dropped` and compared as ordinary pixels.
+const PaneMask = struct {
+    origin: w32.RECT,
+    rects: [hover_capture.max_mask]hover_capture.Rect = undefined,
+    len: usize = 0,
+    dropped: usize = 0,
+
+    fn visit(h: w32.HWND, lparam: isize) callconv(.winapi) i32 {
+        const self: *PaneMask = @ptrFromInt(@as(usize, @bitCast(lparam)));
+        if (w32.IsWindowVisible(h) == 0) return 1;
+        var cls: [40]u16 = undefined;
+        const n = w32.GetClassNameW(h, &cls, cls.len);
+        if (n <= 0 or !std.mem.eql(u16, cls[0..@intCast(n)], App.TERMINAL_CLASS_NAME)) return 1;
+        var r: w32.RECT = undefined;
+        if (w32.GetWindowRect(h, &r) == 0) return 1;
+        if (self.len == self.rects.len) {
+            self.dropped += 1;
+            return 1;
+        }
+        self.rects[self.len] = .{
+            .left = r.left - self.origin.left,
+            .top = r.top - self.origin.top,
+            .right = r.right - self.origin.left,
+            .bottom = r.bottom - self.origin.top,
+        };
+        self.len += 1;
+        return 1;
+    }
+};
 
 const CaptureError = error{ NoDc, PrintFailed, BadPixels, EncodeFailed };
 

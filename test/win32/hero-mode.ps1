@@ -920,7 +920,7 @@ if ($null -ne $big4) {
             }
         }
         Write-Host ("INFO  tile hover: neighbours that lit = $(if($lit.Count){$lit -join ','}else{'none'}); " +
-                    "deadspace changed=$(if($deadShot){$deadShot.Changed})")
+                    "deadspace changed=$(if($deadShot){$deadShot.Changed}) at $(Format-TestHoverChangedRect $deadShot)")
         Assert ($lit.Count -gt 0) `
             "hover: a neighbouring carousel tile PAINTS its hover treatment (lit: $(if($lit.Count){$lit -join ','}else{'none'}); $(Get-LastHoverCaptureError))"
         Assert ($null -ne $deadShot -and -not $deadShot.Changed) `
@@ -1027,7 +1027,7 @@ if ($null -ne $big4) {
                 Assert ($null -ne $hovShot -and $hovShot.Changed) `
                     "T845: hovering the divider paints a DIFFERENT frame from the un-hovered one (changed=$(if($hovShot){$hovShot.Changed}); $(Get-LastHoverCaptureError))"
                 Assert ($null -ne $coldShot -and -not $coldShot.Changed) `
-                    "...and hovering the middle of the hero pane paints nothing, so that change is the divider's (changed=$(if($coldShot){$coldShot.Changed}))"
+                    "...and hovering the middle of the hero pane paints nothing, so that change is the divider's (changed=$(if($coldShot){$coldShot.Changed}) at $(Format-TestHoverChangedRect $coldShot))"
                 if ($null -eq $hovStrip) {
                     Assert $false 'divider hovered: capture held real content'
                 } else {

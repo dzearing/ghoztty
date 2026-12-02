@@ -259,6 +259,62 @@ pub fn toRgb(dst: []u8, src: []const u8, size: Size) error{BadPixels}!void {
     }
 }
 
+/// Where two same-sized BGRA DIBs differ (T4005): the bounding box of every
+/// pixel whose COLOUR changed, window-relative, `right`/`bottom` exclusive,
+/// plus how many pixels changed. The fourth byte is ignored for the reason
+/// `toRgb` drops it: a window grab's alpha is not an alpha anybody wrote, the
+/// PNG the caller gets never carries it, and a `changed` that a byte nobody
+/// can see flips is a `changed` that means nothing. Null when no colour moved
+/// (or the buffers do not match the size, which the caller cannot produce).
+///
+/// `mask` lists window-relative rects (right/bottom exclusive) whose pixels
+/// are not compared at all. A `--composed` probe masks the window's terminal
+/// panes: DWM composes their GL content too, and a caret that blinks during
+/// the second a dead-space probe polls reads as the hover having painted
+/// (T4005: caption-bar's drag band "changed" one 12x26 cell inside the pane).
+/// The hover is the window's paint; a pane's frame is its renderer's.
+pub const Bounds = struct { left: u32, top: u32, right: u32, bottom: u32, pixels: u64 };
+pub const Rect = struct { left: i32, top: i32, right: i32, bottom: i32 };
+
+/// Most panes a probe masks. A window with more (none today) has the rest
+/// compared, which can only make `changed` read true more often - the safe
+/// direction for every `changed == true` oracle, and named in the log.
+pub const max_mask: usize = 64;
+
+pub fn diffBounds(a: []const u8, b: []const u8, size: Size) ?Bounds {
+    return diffBoundsMasked(a, b, size, &.{});
+}
+
+fn masked(mask: []const Rect, x: u32, y: u32) bool {
+    const xi: i64 = x;
+    const yi: i64 = y;
+    for (mask) |r| {
+        if (xi >= r.left and xi < r.right and yi >= r.top and yi < r.bottom) return true;
+    }
+    return false;
+}
+
+pub fn diffBoundsMasked(a: []const u8, b: []const u8, size: Size, mask: []const Rect) ?Bounds {
+    if (a.len != dibLen(size) or b.len != dibLen(size)) return null;
+    var out: Bounds = .{ .left = size.w, .top = size.h, .right = 0, .bottom = 0, .pixels = 0 };
+    var y: u32 = 0;
+    while (y < size.h) : (y += 1) {
+        const row = @as(usize, y) * @as(usize, size.w) * 4;
+        var x: u32 = 0;
+        while (x < size.w) : (x += 1) {
+            const s = row + @as(usize, x) * 4;
+            if (a[s] == b[s] and a[s + 1] == b[s + 1] and a[s + 2] == b[s + 2]) continue;
+            if (mask.len > 0 and masked(mask, x, y)) continue;
+            out.pixels += 1;
+            out.left = @min(out.left, x);
+            out.top = @min(out.top, y);
+            out.right = @max(out.right, x + 1);
+            out.bottom = @max(out.bottom, y + 1);
+        }
+    }
+    return if (out.pixels == 0) null else out;
+}
+
 /// Allocating form of `toRgb`. Caller frees.
 pub fn allocRgb(
     alloc: Allocator,
@@ -274,6 +330,49 @@ pub fn allocRgb(
 // -----------------------------------------------------------------------
 // Tests (none lane)
 // -----------------------------------------------------------------------
+
+test "diffBounds: colour changes box up, alpha-only changes do not count (T4005)" {
+    const testing = std.testing;
+    const size: Size = .{ .w = 4, .h = 3 };
+    var a = [_]u8{0} ** (4 * 3 * 4);
+    var b = a;
+    try testing.expect(diffBounds(&a, &b, size) == null);
+    // Alpha alone: the PNG never carries it, so it is no change.
+    b[(1 * 4 + 2) * 4 + 3] = 0xff;
+    try testing.expect(diffBounds(&a, &b, size) == null);
+    // Two coloured pixels at (1,0) and (3,2).
+    b[(0 * 4 + 1) * 4 + 0] = 1;
+    b[(2 * 4 + 3) * 4 + 2] = 9;
+    const r = diffBounds(&a, &b, size).?;
+    try testing.expectEqual(@as(u32, 1), r.left);
+    try testing.expectEqual(@as(u32, 0), r.top);
+    try testing.expectEqual(@as(u32, 4), r.right);
+    try testing.expectEqual(@as(u32, 3), r.bottom);
+    try testing.expectEqual(@as(u64, 2), r.pixels);
+    // A buffer of the wrong size is not a diff.
+    try testing.expect(diffBounds(a[0..4], &b, size) == null);
+}
+
+test "diffBoundsMasked: a change inside a masked pane is not a change; one beside it is (T4005)" {
+    const testing = std.testing;
+    const size: Size = .{ .w = 6, .h = 4 };
+    var a = [_]u8{0} ** (6 * 4 * 4);
+    var b = a;
+    // A "caret" pixel at (3,2), inside a pane at x 2..5, y 1..4.
+    b[(2 * 6 + 3) * 4 + 1] = 200;
+    const pane = [_]Rect{.{ .left = 2, .top = 1, .right = 5, .bottom = 4 }};
+    try testing.expect(diffBoundsMasked(&a, &b, size, &pane) == null);
+    try testing.expect(diffBounds(&a, &b, size) != null);
+    // The pane's right edge is exclusive: (5,2) is chrome and counts.
+    b[(2 * 6 + 5) * 4 + 0] = 7;
+    const r = diffBoundsMasked(&a, &b, size, &pane).?;
+    try testing.expectEqual(@as(u32, 5), r.left);
+    try testing.expectEqual(@as(u32, 6), r.right);
+    try testing.expectEqual(@as(u64, 1), r.pixels);
+    // A rect hanging off the window (negative origin) still masks what it covers.
+    const off = [_]Rect{.{ .left = -10, .top = -10, .right = 6, .bottom = 4 }};
+    try testing.expect(diffBoundsMasked(&a, &b, size, &off) == null);
+}
 
 test "parse: hwnd, both coordinates and a path are all required" {
     const testing = std.testing;

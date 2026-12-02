@@ -179,6 +179,12 @@ function Get-TestHoverCapture {
         Hit       = [int]$resp.data.hit
         NonClient = [bool]$resp.data.nonclient
         Changed   = [bool]$resp.data.changed
+        # T4005: where the colour moved, window-relative (right/bottom
+        # exclusive) with a pixel count; $null when nothing moved.
+        ChangedRect = $resp.data.changed_rect
+        # T4005: a -Composed capture leaves the window's terminal panes out of
+        # Changed/ChangedRect (their caret blinks on its own); this many were.
+        MaskedPanes = [int]$resp.data.masked_panes
         Retitled  = [bool]$resp.data.retitled
         Composed  = [bool]$resp.data.composed
         Polls     = [int]$resp.data.polls
@@ -190,6 +196,19 @@ function Get-TestHoverCapture {
 function Close-TestHoverCapture {
     param($Shot)
     if ($Shot -and $Shot.Bitmap) { $Shot.Bitmap.Dispose() }
+}
+
+# T4005: a capture's changed region as text for an INFO line or a label -
+# "x0,y0-x1,y1 (n px)" window-relative, "none" when nothing moved, "-" with no
+# capture. Where a dead-space control moved is the evidence that says whose
+# paint it was.
+function Format-TestHoverChangedRect {
+    param($Shot)
+    if (-not $Shot) { return '-' }
+    $r = $Shot.ChangedRect
+    $m = if ($Shot.MaskedPanes) { ", $($Shot.MaskedPanes) pane(s) masked" } else { '' }
+    if (-not $r) { return "none$m" }
+    return ('{0},{1}-{2},{3} ({4} px{5})' -f $r.left, $r.top, $r.right, $r.bottom, $r.pixels, $m)
 }
 
 # The reason the last Get-TestHoverCapture returned $null.
