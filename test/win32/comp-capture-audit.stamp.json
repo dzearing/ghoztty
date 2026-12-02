@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T11:40:00-08:00",
-    "commit":  "d129468bf8",
+    "generated":  "2026-12-02T12:26:26-08:00",
+    "commit":  "0ac41275a7",
     "uncommitted":  [
-                        "test/win32/prompt-reflow.ps1"
+                        "test/win32/pane-sidebar-glide.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -329,7 +329,7 @@
                   "test/win32/pane-sidebar-drag.ps1":  "57cbf2a12731f71154c01bcbe84a90702ddcf97a55bc35501bfcead11f236b47",
                   "test/win32/pane-sidebar-elevated.ps1":  "0e2e8c1ca272bc158de7e81d8504574191397ca6df22bb0ccd9ee8cb2a94b4cd",
                   "test/win32/pane-sidebar-foreign-drag.ps1":  "41896d62e9125f29db942863219ea8c7ed996119e9fb003f3067ee1d31a5f379",
-                  "test/win32/pane-sidebar-glide.ps1":  "a7fd9cf346b4aa976988a0442de914d830c0de6b425b226245eab819939159dd",
+                  "test/win32/pane-sidebar-glide.ps1":  "4500af8c4e1c2ea5d1afd5a6a029aaa812d99bfaaf6f8defc2195b30c0da59c2",
                   "test/win32/pane-sidebar-hover-resync.ps1":  "a05c2b4894385ba80ac8343db8817baf84fb27cabef9dd769164ebc54e27e551",
                   "test/win32/pane-sidebar-hue.ps1":  "661c963a69bf741e1c3030d49ae248108567b4d47590b52d97d3439e1c61df28",
                   "test/win32/pane-sidebar-motion-cost.ps1":  "39ed18d7a1201e444fee8a1b9e6d454ca72d9fb7bacfb6c2d8c22283f65e1277",

@@ -353,6 +353,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2802: =1 steps the sidebar's scope slide and fold on the UI thread's frame clock, the stepped A/B arm of sidebar-transition-comp.ps1; unset is the compositor transition the same script's comp arm runs."
         },
+        "GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2856: =1 (debug builds) puts the sidebar column's collapse/expand on its own clock even with a grid glide to follow, so pane-sidebar-glide.ps1 -Tree -OwnClock can drive the own-clock compositor declaration, which in use comes only when no grid glide is planned; unset is the followed glide that -Tree and the plain run assert."
+        },
         "GHOZTTY_KEEP_VACATED_GUTTERS": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

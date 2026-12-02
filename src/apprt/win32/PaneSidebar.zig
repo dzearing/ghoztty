@@ -1009,13 +1009,30 @@ pub fn place(self: *PaneSidebar, target: w32.RECT, mode: pane_sidebar.Mode, scal
         // Placed again mid-glide (a layout pass, a window resize): it goes to
         // the width the window gives it now, from where it is drawn.
         // Declared (T2827), the compositor's glide goes somewhere else now:
-        // back to steps, from the width the grid's edge gives it.
-        if (c.declared and c.to_w != rect.right - rect.left) {
+        // declared again toward it (T2856) - a followed edge from where the
+        // compositor has it, a glide on its own clock on what is left of its
+        // ease - or, when that cannot be, back to steps from the width the
+        // grid's edge gives it.
+        const new_to = rect.right - rect.left;
+        if (c.declared and c.to_w != new_to) {
+            const was = c.to_w;
+            const at = self.reachedWidth(c);
             c.declared = false;
-            self.window.dropSidebarColumn();
-            log.info("pane sidebar column undeclared: its landing moved {d} -> {d}", .{ c.to_w, rect.right - rect.left });
+            c.to_w = new_to;
+            var redeclared = false;
+            if (c.h == rect.bottom - rect.top) {
+                var held: w32.RECT = undefined;
+                const cur_w = if (w32.GetClientRect(self.hwnd, &held) != 0) held.right - held.left else c.hold_w;
+                redeclared = self.declareColumn(c, cur_w, at);
+            }
+            if (redeclared) {
+                log.info("pane sidebar column redeclared: its landing moved {d} -> {d} from={d}", .{ was, new_to, at });
+            } else {
+                self.window.dropSidebarColumn();
+                log.info("pane sidebar column undeclared: its landing moved {d} -> {d}", .{ was, new_to });
+            }
         }
-        c.to_w = rect.right - rect.left;
+        c.to_w = new_to;
         if (c.h != rect.bottom - rect.top) {
             self.dropColumn();
         } else rect.right = rect.left + self.columnWidth(c);
@@ -4349,6 +4366,15 @@ fn transitionSteppedKnob() bool {
     return std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DEBUG_SIDEBAR_TRANSITION_STEPPED");
 }
 
+/// `GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK=1` (debug builds, T2856): the
+/// column eases on its own clock even with a grid glide to follow - the arm
+/// of pane-sidebar-glide.ps1 `-Tree -OwnClock` that drives the own-clock
+/// declaration, which in use comes only when no grid glide is planned.
+fn columnOwnClockKnob() bool {
+    if (comptime builtin.mode != .Debug) return false;
+    return std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK");
+}
+
 // -------------------------------------------------------------------------
 // Collapse and expand (T2291)
 // -------------------------------------------------------------------------
@@ -4382,7 +4408,7 @@ fn startColumn(self: *PaneSidebar, c: xf.Column, to_w: i32) void {
     // The grid glides for this change too (T2406, Mac 7e2d0a9da): the card
     // follows it step by step rather than easing beside it on a clock of
     // its own. The grid's layout has already run, so its glide is planned.
-    next.following = self.window.paneSidebarFollowLag() != null;
+    next.following = self.window.paneSidebarFollowLag() != null and !columnOwnClockKnob();
     if (!next.following and !FrameClock.arm(self.hwnd, TIMER_COLUMN, transition.frame_ms)) return next.deinit();
     if (std.process.parseEnvVarInt("GHOZTTY_SIDEBAR_COLUMN_MS", u32, 10)) |ms| {
         next.ms = ms;
@@ -4428,7 +4454,7 @@ pub fn gridStepped(self: *PaneSidebar) void {
     if (c.declared) return;
     if (!c.declare_tried) {
         c.declare_tried = true;
-        if (self.declareColumn(c, cur.right - cur.left)) return;
+        if (self.declareColumn(c, cur.right - cur.left, null)) return;
     }
     const w = self.columnWidth(c);
     if (w != cur.right - cur.left) {
@@ -4458,15 +4484,26 @@ pub fn columnDeclared(self: *const PaneSidebar) bool {
 /// the visual, and the grid's steps neither place nor paint it. False -
 /// stepped as before - when the window cannot take it, or while the edge
 /// is held: its bar is drawn on the card's moving edge every frame.
-fn declareColumn(self: *PaneSidebar, c: *xf.Column, cur_w: i32) bool {
+///
+/// A glide on its own clock (no grid glide to follow, T2856) is declared the
+/// same way on its first frame, from its start on its own ease, the part of
+/// it the clock has already run cut off. `at_w` is where a re-declaration
+/// (its landing moved mid-glide) starts a followed edge from: where the
+/// compositor has it (`reachedWidth`); null on the first declaration.
+fn declareColumn(self: *PaneSidebar, c: *xf.Column, cur_w: i32, at_w: ?i32) bool {
     if (self.edge != null) return false;
     const old = c.old orelse return false;
-    const w0 = self.columnWidth(c);
-    if (w0 == c.to_w or c.h <= 0 or c.from_w <= 0) return false;
+    const now_ms = transition.nowMs();
+    // Followed, the edge starts where it is drawn; on its own clock, the
+    // ease starts at the glide's start and the clock's part is cut off.
+    const w0 = if (!c.following) c.from_w else at_w orelse self.columnWidth(c);
+    const drawn_w = if (c.following) w0 else c.widthAt(now_ms);
+    if (w0 == c.to_w or c.h <= 0 or c.from_w <= 0 or drawn_w == c.to_w) return false;
+    const tau_s: f64 = if (c.following) self.window.paneSidebarFollowTauS() orelse return false else 0;
     {
         const screen = w32.GetDC(null) orelse return false;
         defer _ = w32.ReleaseDC(null, screen);
-        if (!self.keepColumnFrames(c, screen, w0, c.h)) return false;
+        if (!self.keepColumnFrames(c, screen, @max(w0, drawn_w), c.h)) return false;
     }
     _ = w32.GdiFlush();
     const new = c.new orelse return false;
@@ -4494,14 +4531,33 @@ fn declareColumn(self: *PaneSidebar, c: *xf.Column, cur_w: i32) bool {
             return .{ .px = s, .stride = @intCast(w), .w = @intCast(w), .h = @intCast(ht) };
         }
     }.f;
-    const p = transition.followProgress(c.from_w, c.to_w, w0);
-    if (!self.window.declareSidebarColumn(self.hwnd, pic(px[0..n], bw, h), pic(px[n..], bw, h), w0, c.to_w, @floatCast(p))) return false;
+    const p: f64 = if (c.following) transition.followProgress(c.from_w, c.to_w, w0) else 0;
+    const how: Window.SidebarColumnMotion = if (c.following) .follow else .{ .ease = .{ .ms = c.ms, .elapsed_ms = now_ms -| c.start_ms } };
+    if (!self.window.declareSidebarColumn(self.hwnd, pic(px[0..n], bw, h), pic(px[n..], bw, h), w0, c.to_w, @floatCast(p), how)) return false;
     c.declared = true;
-    c.hold_w = @min(cur_w, c.to_w);
+    c.decl_t0 = std.time.Instant.now() catch null;
+    c.decl_w0 = w0;
+    c.decl_to_w = c.to_w;
+    c.decl_tau_s = tau_s;
+    // Never past the visual's edge: an own clock's ease is declared from the
+    // glide's start, which its first frame may already have placed past.
+    c.hold_w = @min(@min(cur_w, c.to_w), w0);
     if (c.hold_w != cur_w) {
         _ = w32.SetWindowPos(self.hwnd, null, 0, 0, c.hold_w, c.h, w32.SWP_NOMOVE | w32.SWP_NOZORDER | w32.SWP_NOACTIVATE);
     }
     return true;
+}
+
+/// Where the compositor has a declared glide's edge now (T2856): a followed
+/// one on the follower it was declared on, one on its own clock where that
+/// clock has it. The window's width when it is not declared.
+fn reachedWidth(self: *PaneSidebar, c: *const xf.Column) i32 {
+    if (!c.declared) return self.columnWidth(c);
+    if (!c.following) return c.widthAt(transition.nowMs());
+    const t0 = c.decl_t0 orelse return c.decl_to_w;
+    const now = std.time.Instant.now() catch return c.decl_to_w;
+    const t_s = @as(f64, @floatFromInt(now.since(t0))) / std.time.ns_per_s;
+    return transition.followedEdgeAt(c.decl_w0, c.decl_to_w, c.decl_tau_s, t_s);
 }
 
 /// The glide is over: the column at the width it went to, repainted plain.
@@ -4551,16 +4607,26 @@ fn onColumnTick(self: *PaneSidebar) void {
         return self.onColumnTick();
     }
     if (c.done(now)) {
+        // A declared glide's visual comes down only once the window under it
+        // shows the column as it lands (T2856, as `landColumn`).
+        self.column.?.declared = false;
         self.dropColumn();
         const f = c.frames;
-        log.info("pane sidebar column glide done width={d} frames={d} steps={d} gap_max_us={d} paint_max_us={d} drawn={d}", .{ c.to_w, f.count, f.steps, f.gap_max_us, f.cost_max_us, c.drawn });
+        log.info("pane sidebar column glide done width={d} frames={d} steps={d} gap_max_us={d} paint_max_us={d} drawn={d} followed={} declared={}", .{ c.to_w, f.count, f.steps, f.gap_max_us, f.cost_max_us, c.drawn, c.following, c.declared });
         self.window.syncPaneSidebar();
         _ = w32.InvalidateRect(self.hwnd, null, 0);
         _ = w32.UpdateWindow(self.hwnd);
+        if (c.declared) self.window.dropSidebarColumn();
         return;
     }
+    // The compositor plays it (T2856): the clock only waits for its end.
+    if (c.declared) return;
     var cur: w32.RECT = undefined;
     if (w32.GetClientRect(self.hwnd, &cur) == 0) return;
+    if (!c.declare_tried) {
+        self.column.?.declare_tried = true;
+        if (self.declareColumn(&self.column.?, cur.right - cur.left, null)) return;
+    }
     const w = c.widthAt(now);
     self.column.?.frames.step();
     if (w != cur.right - cur.left) {

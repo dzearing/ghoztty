@@ -17,6 +17,7 @@
 //! Pixels are `0x00RRGGBB` words, top-down rows of `w`.
 
 const std = @import("std");
+const comp_overlay = @import("../../renderer/comp_overlay.zig");
 
 /// This window <-> all windows (Mac 0.3 s: the whole list changes).
 pub const scope_ms: u64 = 300;
@@ -282,6 +283,31 @@ pub fn columnWidthAt(from_w: i32, to_w: i32, p: f64) i32 {
 /// over the grid, or the grid slid under it. Never outside the two widths.
 pub fn followWidth(from_w: i32, to_w: i32, lag: i32) i32 {
     return std.math.clamp(to_w + lag, @min(from_w, to_w), @max(from_w, to_w));
+}
+
+/// The part of the column's own ease still to run `elapsed_ms` into a glide
+/// `duration_ms` long (T2856), as compositor cubics in 0..1 units of the
+/// WHOLE way (so a declaration from the glide's start pose picks up where
+/// the clock has it), in `out` (at least `comp_overlay.ease_segments` long,
+/// twice that is safe); `span_s` is how long is left. Empty once it is over.
+pub fn easeTail(duration_ms: u64, elapsed_ms: u64, out: []comp_overlay.Cubic) struct { curve: []comp_overlay.Cubic, span_s: f64 } {
+    if (duration_ms == 0 or elapsed_ms >= duration_ms) return .{ .curve = out[0..0], .span_s = 0 };
+    const total_s = @as(f64, @floatFromInt(duration_ms)) / 1000;
+    const from_s = @as(f64, @floatFromInt(elapsed_ms)) / 1000;
+    var whole: [comp_overlay.ease_segments]comp_overlay.Cubic = undefined;
+    comp_overlay.fitCurve(ease, total_s, &whole);
+    return .{ .curve = comp_overlay.tailOf(&whole, from_s, out), .span_s = total_s - from_s };
+}
+
+/// Where the compositor has a followed column's edge `t_s` after it was
+/// declared from `w0` toward `to_w` on a follower of time constant `tau_s`
+/// (T2856): the exact curve its cubics stand in for, so a landing that moves
+/// mid-glide is re-declared from the edge the eye sees.
+pub fn followedEdgeAt(w0: i32, to_w: i32, tau_s: f64, t_s: f64) i32 {
+    const a: f64 = @floatFromInt(w0);
+    const b: f64 = @floatFromInt(to_w);
+    const f = comp_overlay.followerAt(b - a, tau_s, @import("pane_stack_slide.zig").snap_px, t_s);
+    return @intFromFloat(@round(a + (b - a) * f));
 }
 
 /// How far a followed column of width `w` is between its two widths, 0 to
@@ -862,4 +888,45 @@ test "a followed column crossfades by how far it is between its two widths (T240
     try std.testing.expectEqual(@as(f64, 0.25), followProgress(238, 78, 198));
     try std.testing.expectEqual(@as(f64, 1), followProgress(100, 100, 100));
     try std.testing.expectEqual(@as(f64, 1), followProgress(78, 238, 300));
+}
+
+test "T2856: the own-clock column's declared ease picks up where its clock has it" {
+    var out: [2 * comp_overlay.ease_segments]comp_overlay.Cubic = undefined;
+    // From the start: the whole ease, 0 to 1 over the glide.
+    const whole = easeTail(240, 0, &out);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.24), whole.span_s, 1e-9);
+    try std.testing.expectApproxEqAbs(@as(f64, 0), whole.curve[0].at(0), 1e-6);
+    // A quarter-pixel's accuracy over a 400 px glide, sampled on its way.
+    for ([_]u64{ 20, 60, 120, 200 }) |ms| {
+        const t_s = @as(f64, @floatFromInt(ms)) / 1000;
+        try std.testing.expect(@abs(curveAt(whole.curve, t_s) - progress(ms, 240)) * 400 < 0.25);
+    }
+    // 90 ms in: the part left, re-based to start now, at the clock's value.
+    const left = easeTail(240, 90, &out);
+    try std.testing.expectApproxEqAbs(@as(f64, 0.15), left.span_s, 1e-9);
+    try std.testing.expect(@abs(left.curve[0].at(0) - progress(90, 240)) * 400 < 0.25);
+    try std.testing.expect(@abs(curveAt(left.curve, 0.15) - 1) * 400 < 0.25);
+    // Over: nothing to declare.
+    try std.testing.expectEqual(@as(usize, 0), easeTail(240, 240, &out).curve.len);
+    try std.testing.expectEqual(@as(usize, 0), easeTail(0, 0, &out).curve.len);
+}
+
+test "T2856: a followed column's declared edge runs from where it was declared to its landing" {
+    const tau = 0.045;
+    try std.testing.expectEqual(@as(i32, 76), followedEdgeAt(76, 264, tau, 0));
+    const mid = followedEdgeAt(76, 264, tau, tau);
+    // One time constant in: about 63% of the way.
+    try std.testing.expect(mid > 76 + 110 and mid < 76 + 130);
+    try std.testing.expectEqual(@as(i32, 264), followedEdgeAt(76, 264, tau, 1));
+    // Collapsing runs the other way, never past either end.
+    const back = followedEdgeAt(264, 76, tau, tau);
+    try std.testing.expect(back < 264 and back > 76);
+}
+
+fn curveAt(segs: []const comp_overlay.Cubic, t_s: f64) f64 {
+    var c = segs[0];
+    for (segs) |s| {
+        if (s.begin_s <= t_s) c = s;
+    }
+    return c.at(t_s);
 }

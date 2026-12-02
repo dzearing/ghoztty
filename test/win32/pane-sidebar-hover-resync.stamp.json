@@ -1,13 +1,13 @@
 {
     "guard":  "pane-sidebar-hover-resync",
     "script":  "test/win32/pane-sidebar-hover-resync.ps1",
-    "generated":  "2026-12-01T23:12:15-08:00",
-    "commit":  "3b138e563e",
+    "generated":  "2026-12-02T12:17:17-08:00",
+    "commit":  "0ac41275a7",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/PaneSidebar.zig":  "f50dc620ffdcb9598c7e6956b8e1f41c69834ed2c425607a4ace9b4185d6a621",
+                  "src/apprt/win32/PaneSidebar.zig":  "07711cb427ccd8d576c5cc99f984e64022d9c3c2a2bb8a0970cff728e3c5f2e5",
                   "test/win32/pane-sidebar-hover-resync.ps1":  "a05c2b4894385ba80ac8343db8817baf84fb27cabef9dd769164ebc54e27e551"
               },
     "code":  {

@@ -64,8 +64,9 @@ pub const Column = struct {
     /// grid step, and it lands when the grid's glide does. Off when there is
     /// no grid glide to follow; then it eases alone, on its own clock.
     following: bool = false,
-    /// A followed glide handed to the compositor (T2827,
-    /// `Window.declareSidebarColumn`), asked once, on its first grid step:
+    /// A glide handed to the compositor (T2827,
+    /// `Window.declareSidebarColumn`), asked once, on its first grid step -
+    /// or, on its own clock, its first frame (T2856):
     /// whether it was tried, whether it took, and the width the column's
     /// window holds meanwhile - placed once, never past the narrower of the
     /// two widths, under the visual that draws the glide. A change of where
@@ -73,6 +74,15 @@ pub const Column = struct {
     declare_tried: bool = false,
     declared: bool = false,
     hold_w: i32 = 0,
+    /// What the compositor was handed (T2856), so a landing that moves
+    /// mid-glide is declared again from the edge it has reached rather than
+    /// handed back to steps: when, from which width, toward which, and the
+    /// follower's time constant (0 for a column on its own clock, whose edge
+    /// is its clock's).
+    decl_t0: ?std.time.Instant = null,
+    decl_w0: i32 = 0,
+    decl_to_w: i32 = 0,
+    decl_tau_s: f64 = 0,
     /// The frame it goes to (`new_w` x `h`), drawn once and kept for the
     /// glide (T2403): re-rendering the whole panel every frame cost 8-11 ms
     /// against an 8.3 ms period at 120 Hz. Drawn again only when the width

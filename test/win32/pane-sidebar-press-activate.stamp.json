@@ -1,14 +1,14 @@
 {
     "guard":  "pane-sidebar-press-activate",
     "script":  "test/win32/pane-sidebar-press-activate.ps1",
-    "generated":  "2026-12-01T23:12:20-08:00",
-    "commit":  "3b138e563e",
+    "generated":  "2026-12-02T12:17:40-08:00",
+    "commit":  "0ac41275a7",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_menu.zig":  "4409d41ec7242463ae72cd22f83f1ca9b60e52ce8aa7c81368b979c2cbfeae3c",
-                  "src/apprt/win32/PaneSidebar.zig":  "f50dc620ffdcb9598c7e6956b8e1f41c69834ed2c425607a4ace9b4185d6a621",
+                  "src/apprt/win32/PaneSidebar.zig":  "07711cb427ccd8d576c5cc99f984e64022d9c3c2a2bb8a0970cff728e3c5f2e5",
                   "test/win32/pane-sidebar-press-activate.ps1":  "f02873a2853c8d0ec5a32a59b958457373b9a54308de0721a39adc4736bd103a"
               },
     "code":  {

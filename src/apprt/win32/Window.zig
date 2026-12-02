@@ -193,6 +193,7 @@ const pane_stack_strip = @import("pane_stack_strip.zig");
 const strip_uia = @import("strip_uia.zig");
 const strip_uia_provider = @import("strip_uia_provider.zig");
 const pane_stack_slide = @import("pane_stack_slide.zig");
+const sidebar_transition = @import("pane_sidebar_transition.zig");
 const glide_landing_timer = @import("glide_landing_timer.zig");
 const strip_face = @import("strip_face.zig");
 const trace_ring = @import("trace_ring.zig");
@@ -14287,10 +14288,15 @@ pub fn paneSidebarFollowLag(self: *const Window) ?i32 {
 /// until the landing drops this. False - the column is stepped as before -
 /// off the composition tree, under `GHOZTTY_GLIDE_DECLARE=0`, under a test's
 /// forced slow frames, or when the host cannot take it.
-pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.FacePic, content: chrome_comp.FacePic, w0: i32, to_w: i32, from_opacity: f32) bool {
+///
+/// `motion` is the curve the edge and the strength run on (T2856): the grid
+/// glide's follower (`.follow`), or - a column with no grid glide to follow -
+/// its own ease (`.ease`, `PaneSidebar`'s clock: `w0`/`from_opacity` are the
+/// glide's start, and what is declared is the part of the curve left
+/// `elapsed_ms` into it, so the compositor picks it up where the clock has it).
+pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.FacePic, content: chrome_comp.FacePic, w0: i32, to_w: i32, from_opacity: f32, motion: SidebarColumnMotion) bool {
     if (!faceCompWanted() or !glideDeclareOn() or !sidebarColumnDeclareOn() or self.stack_slide_dt_ms != null) return false;
-    if (!self.stack_slide_column or w0 == to_w) return false;
-    const slide = if (self.stack_slide) |*s| s else return false;
+    if (w0 == to_w) return false;
     const host = if (self.chrome_host) |*h| h else return false;
     if (!host.faceAvailable()) return false;
     const parent = self.hwnd orelse return false;
@@ -14311,11 +14317,23 @@ pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.
     var to = from;
     to.clip.right = ox + @as(f32, @floatFromInt(to_w));
     to.opacity = 1;
-    const dist = comp_tree.FacePose.distance(from, to);
-    const tau_s = slide.tau_ms / 1000.0;
     var segs: [comp_overlay.follower_segments]comp_overlay.Cubic = undefined;
-    const span_s = comp_overlay.fitFollower(dist, tau_s, pane_stack_slide.snap_px, &segs);
-    if (span_s <= 0) return false;
+    var curve: []const comp_overlay.Cubic = &segs;
+    var span_s: f64 = 0;
+    switch (motion) {
+        .follow => {
+            if (!self.stack_slide_column) return false;
+            const slide = if (self.stack_slide) |*s| s else return false;
+            const dist = comp_tree.FacePose.distance(from, to);
+            span_s = comp_overlay.fitFollower(dist, slide.tau_ms / 1000.0, pane_stack_slide.snap_px, &segs);
+        },
+        .ease => |e| {
+            const left = sidebar_transition.easeTail(e.ms, e.elapsed_ms, &segs);
+            curve = left.curve;
+            span_s = left.span_s;
+        },
+    }
+    if (span_s <= 0 or curve.len == 0) return false;
     host.faceDeclare(&self.sidebar_face, .{
         .band = band,
         .band_x = o.x,
@@ -14324,7 +14342,7 @@ pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.
         .content = content,
         .from = from,
         .to = to,
-        .curve = &segs,
+        .curve = curve,
         .span_s = span_s,
     }) catch |err| {
         const f = chrome_comp.Host.lastFailure();
@@ -14333,8 +14351,27 @@ pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.
         return false;
     };
     // The acceptance oracle (pane-sidebar-glide.ps1 -Tree) reads this.
-    log.info("pane sidebar column declared from={d} to={d} at={d},{d} h={d} opacity={d:.3}->1 span_ms={d:.0}", .{ w0, to_w, o.x, o.y, band.h, from.opacity, span_s * 1000 });
+    log.info("pane sidebar column declared from={d} to={d} at={d},{d} h={d} opacity={d:.3}->1 span_ms={d:.0} motion={s}", .{ w0, to_w, o.x, o.y, band.h, from.opacity, span_s * 1000, @tagName(motion) });
     return true;
+}
+
+/// What a declared sidebar column glide runs on (T2856,
+/// `declareSidebarColumn`).
+pub const SidebarColumnMotion = union(enum) {
+    /// The grid glide's follower, on its time constant.
+    follow,
+    /// Its own ease, `ms` long, `elapsed_ms` of it already run.
+    ease: struct { ms: u64, elapsed_ms: u64 },
+};
+
+/// The time constant of the grid glide the sidebar column follows, in
+/// seconds (T2856): what a followed declaration's follower runs on, so the
+/// column can say where the compositor has its edge when its landing moves.
+/// Null with no such glide.
+pub fn paneSidebarFollowTauS(self: *const Window) ?f64 {
+    if (!self.stack_slide_column) return null;
+    const s = if (self.stack_slide) |*v| v else return null;
+    return s.tau_ms / 1000.0;
 }
 
 var sidebar_column_declare_state: ?bool = null;

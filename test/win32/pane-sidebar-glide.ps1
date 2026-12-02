@@ -43,14 +43,19 @@
 #      landing at the new width. Sections 2-6 are the stepped glide's and are
 #      not run there. -Tree with GHOZTTY_GLIDE_DECLARE=0 is its negative
 #      control and MUST fail.
+#   8. -Tree -OwnClock (T2856): the column eases on its own clock, not the grid's
+#      glide (GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK=1) - and that glide is the
+#      compositor's too: declared motion=ease, held under the visual, landed
+#      declared. Under GHOZTTY_GLIDE_DECLARE=0 it MUST fail.
 #
-#   powershell -NoProfile -File test\win32\pane-sidebar-glide.ps1 [-Tree]
+#   powershell -NoProfile -File test\win32\pane-sidebar-glide.ps1 [-Tree [-OwnClock]]
 # @timing-sensitive
 param(
     [string]$Exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe',
     [switch]$NegativeControl,
     [switch]$Interactive,
-    [switch]$Tree
+    [switch]$Tree,
+    [switch]$OwnClock
 )
 
 $ErrorActionPreference = 'Continue'
@@ -224,6 +229,13 @@ $savedColumn = $env:GHOZTTY_SIDEBAR_COLUMN_MS
 $savedSlide = $env:GHOZTTY_STACK_SLIDE_MS
 $env:GHOZTTY_SIDEBAR_COLUMN_MS = "$glideMs"
 $env:GHOZTTY_STACK_SLIDE_MS = "$glideMs"
+# The own-clock arm (T2856): the column eases on its own clock, which in use
+# comes only when no grid glide is planned; a debug knob puts it there.
+$savedOwn = $env:GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK
+if ($OwnClock) { $env:GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK = '1' }
+if ($OwnClock -and -not $Tree) { "  -OwnClock is an arm of -Tree"; exit 2 }
+$follows = if ($OwnClock) { 'false' } else { 'true' }
+$motion = if ($OwnClock) { 'ease' } else { 'follow' }
 # The composition pane tree (T2827's arm): the window's chrome host, its pane
 # layer and the presenter that puts the panes on it.
 $treeVars = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE'
@@ -274,7 +286,7 @@ try {
     "  the gutter between the column and P at rest: $gutter"
 
     if ($Tree) {
-    "== 7: in the composition tree the column's glide is the compositor's (T2827)"
+    "== 7: in the composition tree the column's glide is the compositor's (T2827; own clock=$([bool]$OwnClock), T2856)"
     foreach ($leg in @(
             @{ Name = 'expanding'; From = $railW; To = $panelW; Mode = 'expanded' },
             @{ Name = 'collapsing'; From = $panelW; To = $railW; Mode = 'mini' })) {
@@ -290,10 +302,10 @@ try {
         }
         Start-Sleep -Milliseconds 2400
         $new = New-LogLines $mark
-        $new | Where-Object { $_ -match 'pane sidebar column (glide|declared|undeclared)' } | ForEach-Object { "    log: $_" }
+        $new | Where-Object { $_ -match 'pane sidebar column (glide|declared|undeclared|redeclared)' } | ForEach-Object { "    log: $_" }
         $sb = Get-Sidebar $top
-        Assert "$($leg.Name): the column's glide ran ($($leg.From) -> $($leg.To))" (@($new | Where-Object { $_ -match "pane sidebar column glide $($leg.Mode) from=$($leg.From) to=$($leg.To) .*follows_grid=true" }).Count -eq 1)
-        Assert "...and was declared to the compositor, toward $($leg.To) (log)" (@($new | Where-Object { $_ -match "pane sidebar column declared from=\d+ to=$($leg.To) " }).Count -eq 1)
+        Assert "$($leg.Name): the column's glide ran ($($leg.From) -> $($leg.To))" (@($new | Where-Object { $_ -match "pane sidebar column glide $($leg.Mode) from=$($leg.From) to=$($leg.To) .*follows_grid=$follows" }).Count -eq 1)
+        Assert "...and was declared to the compositor, toward $($leg.To) (log)" (@($new | Where-Object { $_ -match "pane sidebar column declared from=\d+ to=$($leg.To) .*motion=$motion" }).Count -eq 1)
         Assert "...and its landing did not move (no undeclare)" (@($new | Where-Object { $_ -match 'pane sidebar column undeclared' }).Count -eq 0)
         # Held where it was when the glide was declared, or shrunk at once to
         # where it goes - the narrower: never wider than the visual's start.
@@ -508,6 +520,7 @@ else { Remove-Item env:GHOZTTY_SIDEBAR_COLUMN_MS -ErrorAction SilentlyContinue }
 if ($null -ne $savedSlide) { $env:GHOZTTY_STACK_SLIDE_MS = $savedSlide }
 else { Remove-Item env:GHOZTTY_STACK_SLIDE_MS -ErrorAction SilentlyContinue }
 foreach ($v in $savedTree.Keys) { [Environment]::SetEnvironmentVariable($v, $savedTree[$v]) }
+[Environment]::SetEnvironmentVariable('GHOZTTY_DEBUG_SIDEBAR_COLUMN_OWN_CLOCK', $savedOwn)
 
 Complete-TestBody  # T1039: the run reached the end of its body
 

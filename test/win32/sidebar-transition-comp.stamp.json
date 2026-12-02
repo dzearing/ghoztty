@@ -1,15 +1,15 @@
 {
     "guard":  "sidebar-transition-comp",
     "script":  "test/win32/sidebar-transition-comp.ps1",
-    "generated":  "2026-11-28T23:36:04-08:00",
-    "commit":  "e6d4aa38f3",
+    "generated":  "2026-12-02T12:23:09-08:00",
+    "commit":  "0ac41275a7",
     "uncommitted":  [
-                        "src/renderer/comp_overlay.zig"
+                        "src/apprt/win32/pane_sidebar_xfade.zig"
                     ],
     "files":  {
                   "src/apprt/win32/child_comp.zig":  "d9501a0c33e411ac965879ffe17c0090d1be802bd21bbcc3927514bffc103a7d",
                   "src/apprt/win32/pane_sidebar_transition_comp.zig":  "6eb134c96c6471d333c0c556edabbeb3c133af884f8e2f8e810e427769531360",
-                  "src/apprt/win32/pane_sidebar_xfade.zig":  "e40467d5fffdaea1ae19e780f59de985ca3e515807b4a1106cec5954a8ec9ce1",
+                  "src/apprt/win32/pane_sidebar_xfade.zig":  "f24601c404d1ceba5c0ac2d447835a3d4f2e888c04147eb45dbf7aec4412f546",
                   "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
                   "test/win32/sidebar-transition-comp.ps1":  "311ee9edc37759c5a238992bd98f2265c5775afe7e9ec9a3465df78e7d873c3e"
               },
