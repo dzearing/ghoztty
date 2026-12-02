@@ -2671,16 +2671,61 @@ fn holds(outer: busy_light.Rect, inner: busy_light.Rect) bool {
 }
 
 /// The canvas a kept layer grows to when `r` falls outside `c` (T2843):
-/// their union, with every side `r` pushed past carried to the desk's edge,
-/// so a glide that keeps widening the lit card regrows it once a side
-/// rather than every tick.
+/// their union, with every side `r` pushed past carried on by the union's
+/// own extent on that axis, short of the desk's edge (T4023). So a glide
+/// that keeps widening the lit card regrows it a few times a side - the
+/// canvas at least doubles each time - rather than every tick. It used to
+/// carry the side to the desk's edge: a blade opening at the right of a 4K
+/// window moved its left edge a few pixels and the canvas went the whole
+/// desk wide, 7.3 Mpx built and uploaded in one 12 ms glide tick for a
+/// card 134 px wide.
 fn growCanvas(c: busy_light.Rect, r: busy_light.Rect, w: i32, h: i32) busy_light.Rect {
+    const uw = @max(c.right, r.right) - @min(c.left, r.left);
+    const uh = @max(c.bottom, r.bottom) - @min(c.top, r.top);
     return .{
-        .left = if (r.left < c.left) 0 else c.left,
-        .top = if (r.top < c.top) 0 else c.top,
-        .right = if (r.right > c.right) w else c.right,
-        .bottom = if (r.bottom > c.bottom) h else c.bottom,
+        .left = if (r.left < c.left) @max(0, r.left - uw) else c.left,
+        .top = if (r.top < c.top) @max(0, r.top - uh) else c.top,
+        .right = if (r.right > c.right) @min(w, r.right + uw) else c.right,
+        .bottom = if (r.bottom > c.bottom) @min(h, r.bottom + uh) else c.bottom,
     };
+}
+
+test "T4023: a kept glow canvas grows by its own extent, not to the desk's edge" {
+    const testing = std.testing;
+    // The 4K film's opening blade: a 69 px layer at the desk's right edge,
+    // whose card's left edge then moves left by 66 px.
+    const w = 3641;
+    const h = 2000;
+    const c: busy_light.Rect = .{ .left = 3572, .top = 0, .right = 3641, .bottom = 2000 };
+    const r: busy_light.Rect = .{ .left = 3506, .top = 0, .right = 3640, .bottom = 2000 };
+    const g = growCanvas(c, r, w, h);
+    try testing.expect(holds(g, r) and holds(g, c));
+    // Negative control: the rule it replaces made this the whole desk.
+    try testing.expect(g.right - g.left < w / 4);
+    try testing.expectEqual(@as(i32, 3506 - 135), g.left);
+    // Sides `r` did not push past stay where they were.
+    try testing.expectEqual(c.right, g.right);
+    try testing.expectEqual(c.top, g.top);
+    try testing.expectEqual(c.bottom, g.bottom);
+    // Clamped to the desk on every side.
+    const big = growCanvas(.{ .left = 100, .top = 100, .right = 200, .bottom = 200 }, .{ .left = 0, .top = 0, .right = w, .bottom = h }, w, h);
+    try testing.expectEqual(busy_light.Rect{ .left = 0, .top = 0, .right = w, .bottom = h }, big);
+    // A whole glide, 69 px out to the 873 px card it opens to (plus reach):
+    // every tick's rectangle is held, the canvas regrows only a few times,
+    // and it never ends more than twice the widest card wide.
+    var cv = c;
+    var regrows: usize = 0;
+    var left: i32 = 3572;
+    while (left > 2731) : (left -= 37) {
+        const t: busy_light.Rect = .{ .left = left, .top = 0, .right = 3640, .bottom = 2000 };
+        if (!holds(cv, t)) {
+            cv = growCanvas(cv, t, w, h);
+            regrows += 1;
+        }
+        try testing.expect(holds(cv, t));
+    }
+    try testing.expect(regrows <= 4);
+    try testing.expect(cv.right - cv.left <= 2 * (3641 - 2731));
 }
 
 /// Clear the pixels of `olds` that none of `news` covers, in `canvas`'s

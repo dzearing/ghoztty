@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-02T06:02:31-08:00",
-    "commit":  "3f27ba25ad",
+    "generated":  "2026-12-02T07:25:29-08:00",
+    "commit":  "eec54b608e",
     "uncommitted":  [
 
                     ],
@@ -450,7 +450,7 @@
                   "src/apprt/win32/pane_stack_state.zig":  "e3087d45b99e3a09eb31c6022d285f91114895b601b0d60ab24b48a9a3bcff51",
                   "src/apprt/win32/pane_stack_strip.zig":  "d4d76fcdb46a413bcc7d9778ee00ea40d223f206f7c8acb2718d89806722f74b",
                   "src/apprt/win32/pane_stash.zig":  "9630f313b9811db3497998a01772b4dce32497326ba99fdef7a2c883f48530cb",
-                  "src/apprt/win32/PaneDesk.zig":  "a65d061129847f9bd6a820af1a012059957f73735b538dff36ba49e29898db30",
+                  "src/apprt/win32/PaneDesk.zig":  "e7980069bb877319b70df3ef007ffb7e61840672b3c888844da109289473db83",
                   "src/apprt/win32/PaneDragGhost.zig":  "75cb6d32f4313912ab7ddcd73a624140ca91ae60ca583fccd5f5f1d69658fea2",
                   "src/apprt/win32/PaneGrabHandle.zig":  "959df18a9af052cb606f2e4b5d9e5aa196a1e5a83c53e238103bcb407907ab4e",
                   "src/apprt/win32/panel_frame_memory.zig":  "9e4993359858af2614d7f3ab0d618ca15caf28b32f29dd8fb48579950148d1ea",
