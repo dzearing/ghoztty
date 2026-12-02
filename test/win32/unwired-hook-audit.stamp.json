@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-01T16:35:58-08:00",
-    "commit":  "de868fc454",
+    "generated":  "2026-12-01T17:06:34-08:00",
+    "commit":  "6f49d483b6",
     "uncommitted":  [
 
                     ],
@@ -1773,7 +1773,7 @@
                   "test/win32/title-churn-redraw.ps1":  "e76dd03723ce484c7b6fa8cfa96272bac7cdf8048bc900b9360624cc87855369",
                   "test/win32/title-flood.ps1":  "eaf112fc93d1a24927339dbd75e75e4fd38a67e5b1bacdef0c546afb555999f0",
                   "test/win32/title-font.ps1":  "863e9c56f7baf8470082b7ab8200d1a9ae061a5211e5dc2ccd2e13087dbb151a",
-                  "test/win32/title-jitter.ps1":  "100984222fdcc4ec936d2c2912f2d136b553ef9a32e753a66c56055d4d31d331",
+                  "test/win32/title-jitter.ps1":  "fff86d6618915e9baccffc1fc3f8de5083fba7fe6f5cad9540ba70029ee82fe5",
                   "test/win32/translucent-window.ps1":  "93c22f66aa65c961605514e3f84eb1285b9cec005efe2b15f2a445ebdc5daac9",
                   "test/win32/tree-swap-audit.ps1":  "c03ecc3fc2003732cc2ff532cd53d211f53c9d9545bd760c33092ab833f6a3ab",
                   "test/win32/tui-copy-reflow.ps1":  "27aaf25b87bf115d160981b2a3cb856190ea4891ed0cd5abb2796247249d98ea",

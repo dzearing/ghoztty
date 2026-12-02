@@ -63,9 +63,13 @@
 #     windows-parity-tasks/T60.md.)
 #
 # Runs on the background test desktop (test/win32/lib/TestDesktop.ps1). Both
-# oracles are GDI-painted CHROME, which is the half of the CAPTURE LIMIT that
-# survives PrintWindow off the input desktop - the terminal surface is never
-# captured here.
+# oracles are CHROME, read through Get-TestChromePixels (the composed copy on
+# the default composition chrome, T4001/T4002) - the terminal surface is never
+# captured here. A green run with GHOZTTY_COMP_CHROME opted out never stamps.
+#
+# Measured on the composition chrome (T4002): the shipped build is green, and
+# the T60_NEUTERED build is red on 1b (every frame shifts 70-76 columns) and on
+# the published-rect half of 2a.
 #
 # Only touches ghoztty processes running from this repo's zig-out.
 param([string]$ExePath, [switch]$NegativeControl, [switch]$Interactive)
@@ -128,13 +132,16 @@ function Get-InkProfile {
 
 # A capture with real content in it. A capture that came back empty satisfies
 # "no ink anywhere" for entirely the wrong reason - one false PASS per frame if
-# this is skipped (T216). The capture is -Sync (T941): the window paints the
-# frame into our DC before the call returns, so an empty one now means the
-# chrome is not there yet rather than that the photo was taken too early.
+# this is skipped (T216). The capture is Get-TestChromePixels (T4002): on the
+# composition chrome (the default since T3954) the caption band is a
+# composition visual, so it is the composed copy, read twice; -Sync only when
+# GHOZTTY_COMP_CHROME opts out. Through -Sync the band read 5 different
+# images of the same static text across 8 frames - a capture artifact, since
+# the composed band on screen is one image.
 function Get-PaintedShot {
     param([IntPtr]$Window)
     for ($t = 0; $t -lt 20; $t++) {
-        $s = Get-TestWindowPixels -Window $Window -Sync
+        $s = Get-TestChromePixels -Window $Window
         if ((Get-TestDistinctColors -Shot $s -Whole) -ge 8) { return $s }
         Close-TestWindowPixels $s
         Start-Sleep -Milliseconds 150
@@ -246,6 +253,16 @@ try {
         Assert ($distinctText -eq 1) `
             "the title text past the cell is pixel-identical across all $($frames.Count) spinner frames ($distinctText distinct)"
     }
+    if ($distinctText -gt 1) {
+        # Where the frames disagree, so a red names the columns rather than a count.
+        for ($i = 1; $i -lt $textProfiles.Count; $i++) {
+            $a = $textProfiles[0]; $b = $textProfiles[$i]
+            $cols = @(for ($x = 0; $x -lt [Math]::Min($a.Length, $b.Length); $x++) { if ($a[$x] -ne $b[$x]) { $x } })
+            if ($cols.Count -gt 0) {
+                Write-Host ("  frame $i vs 0: $($cols.Count) column(s) differ, first at text x+$($cols[0]), last at x+$($cols[-1])")
+            }
+        }
+    }
 
     # 1c - the sensitivity control. An ASCII lead is not a spinner, gets no
     # cell, and must therefore land somewhere else.
@@ -305,7 +322,13 @@ try {
     Send-PaneLine 'chcp 65001'
     Start-Sleep -Milliseconds 600
 
+    # T4002: the painted scan alone cannot fail here. On the current strip it
+    # runs the second chiclet into the strip paint beside it (258..847 for a
+    # ~310 px tab), so it read one extent even on the T60_NEUTERED build whose
+    # tab really did resize. The rect the app PUBLISHES (T231) is the tab's own
+    # box, and it is the half of 2a that scored red on the neutered build.
     $extents = @()
+    $published = @()
     $seenTitles = @()
     foreach ($cp in $frames) {
         Send-PaneLine ('title ' + [char]$cp + ' ' + $suffix)
@@ -313,8 +336,12 @@ try {
         $t = @(Get-TestTabExtents -Window $top -Metrics $ms)
         if ($t.Count -lt 2) { Write-Host "SETUP FAIL: expected 2 tab extents, got $($t.Count)"; exit 1 }
         $extents += ("{0},{1}" -f $t[1].Left, $t[1].Right)
+        $pr = @((Get-TestStripRegions -Window $top -Exe $exe).Tabs | Where-Object { $null -ne $_ })
+        if ($pr.Count -lt 2) { Write-Host "SETUP FAIL: the strip published $($pr.Count) tab rect(s), expected 2"; exit 1 }
+        $published += ("{0},{1}" -f $pr[1].Left, $pr[1].Right)
     }
     Write-Host ("tab extents: " + ($extents -join ' | '))
+    Write-Host ("published tab rects: " + ($published -join ' | '))
 
     # The control that section 2 cannot do without: the first run of this
     # script drove the title through a mechanism that silently did nothing,
@@ -327,12 +354,15 @@ try {
         "control: the tab title is the spinner title we set ('$($seenTitles[0])')"
 
     $distinctTabs = @($extents | Select-Object -Unique).Count
+    $distinctPub = @($published | Select-Object -Unique).Count
     if ($NegativeControl) {
-        Assert ($distinctTabs -gt 1) `
-            "NEGATIVE CONTROL: the tab chiclet resizes across spinner frames ($distinctTabs distinct)"
+        Assert ($distinctTabs -gt 1 -or $distinctPub -gt 1) `
+            "NEGATIVE CONTROL: the tab chiclet resizes across spinner frames (painted $distinctTabs, published $distinctPub distinct)"
     } else {
         Assert ($distinctTabs -eq 1) `
-            "the tab chiclet keeps its exact extent across all $($frames.Count) spinner frames ($distinctTabs distinct)"
+            "the tab chiclet keeps its exact painted extent across all $($frames.Count) spinner frames ($distinctTabs distinct)"
+        Assert ($distinctPub -eq 1) `
+            "the tab's published rect is identical across all $($frames.Count) spinner frames ($distinctPub distinct)"
     }
 
     # 2b - the control. A tab still sizes to its own title (T235); the fix
@@ -366,7 +396,11 @@ try {
 }
 
 Write-Host ''
-if ($script:fail -eq 0 -and -not $NegativeControl) {
+if ($script:fail -eq 0 -and -not $NegativeControl -and (Test-TestCompChromeOptedOut)) {
+    # T4002: the GDI-chrome leg proves the opted-out path only; the shipped
+    # default is the composition chrome, so only that run may stamp.
+    Write-Host '  NOT STAMPED: GHOZTTY_COMP_CHROME opts out of the default chrome (T4002)'
+} elseif ($script:fail -eq 0 -and -not $NegativeControl) {
     # A clean green run stamps the covered files (T783/T1768); red stays due.
     # Continue: under Stop, a stderr line from the native call through 2>&1
     # would throw in PowerShell 5.1.
