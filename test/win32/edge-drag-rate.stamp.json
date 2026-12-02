@@ -1,13 +1,13 @@
 {
     "guard":  "edge-drag-rate",
     "script":  "test/win32/edge-drag-rate.ps1",
-    "generated":  "2026-11-30T20:50:59-08:00",
-    "commit":  "01a1240aac",
+    "generated":  "2026-12-02T03:56:04-08:00",
+    "commit":  "7cd095c552",
     "uncommitted":  [
-                        "test/win32/edge-drag-rate.ps1"
+                        "src/apprt/win32/resize_prelayout.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/resize_prelayout.zig":  "b472713ad9adaad68c88f6ac02426a0518d9b210b29e921e59d25c163abade15",
+                  "src/apprt/win32/resize_prelayout.zig":  "35165d4b8267efacb35f29f641dad4163a215c60594f18b2bcf051f7b3466423",
                   "test/win32/edge-drag-rate.ps1":  "746e83c13149f713c95aee6df0da27050ea3d7194f13477872330665760e6c7a"
               },
     "code":  {
