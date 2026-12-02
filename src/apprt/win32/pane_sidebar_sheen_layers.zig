@@ -302,3 +302,91 @@ test "T2801: piece sizes cover the slant and the drift's whole travel" {
     try std.testing.expectEqual(@as(u32, 0), plan.rimPixel(120, 14));
     try std.testing.expect(alphaOf(plan.rimPixel(120, 0)) > 0);
 }
+
+/// The shifts of a `0x00RRGGBB` word's three channels.
+const rgb_shifts = [_]u5{ 0, 8, 16 };
+
+/// The pill's glyph and text as a premultiplied BGRA piece (T2844), from the
+/// same content GDI drew twice: once on black (`black`) and once on white
+/// (`white`), both `0x00RRGGBB` (GDI leaves the top byte alone). Over black
+/// a pixel is the ink's premultiplied colour; over white it is that plus
+/// what shows through, `(1 - a) * 255`. So `a = 1 - (white - black)`, taken
+/// at the most opaque channel - ClearType gives each its own coverage, and
+/// the strongest keeps the stem solid - and the colour is the black render
+/// itself, clamped under `a`. Laid over the sheen it puts the label back on
+/// top, as Mac's sheen is a `.background` of the row.
+pub fn recoverInk(black: []const u32, white: []const u32, out: []u32) void {
+    std.debug.assert(black.len == white.len and out.len >= black.len);
+    for (black, white, out[0..black.len]) |k, w, *o| {
+        var a: u32 = 0;
+        inline for (rgb_shifts) |sh| {
+            const kc = (k >> sh) & 0xff;
+            const wc = (w >> sh) & 0xff;
+            const through = if (wc > kc) wc - kc else 0;
+            a = @max(a, 255 - through);
+        }
+        var px: u32 = a << 24;
+        inline for (rgb_shifts) |sh| px |= @as(u32, @min((k >> sh) & 0xff, a)) << sh;
+        o.* = px;
+    }
+}
+
+/// `p` (premultiplied BGRA) over the opaque `under` (`0x00RRGGBB`).
+fn over(p: u32, under: u32) u32 {
+    const a = p >> 24;
+    var px: u32 = 0;
+    inline for (rgb_shifts) |sh| {
+        const c = ((p >> sh) & 0xff) + ((((under >> sh) & 0xff) * (255 - a) + 127) / 255);
+        px |= @as(u32, @min(c, 255)) << sh;
+    }
+    return px;
+}
+
+test "T2844: the recovered ink over a fill is the GDI pill within 8-bit rounding" {
+    // Ink at coverage `a` over background `b`, as GDI's grayscale blend does.
+    const blend = struct {
+        fn f(ink: u32, a: u32, b: u32) u32 {
+            var px: u32 = 0;
+            inline for (rgb_shifts) |sh| {
+                const c = (((ink >> sh) & 0xff) * a + ((b >> sh) & 0xff) * (255 - a) + 127) / 255;
+                px |= c << sh;
+            }
+            return px;
+        }
+    }.f;
+    const inks = [_]u32{ 0x1d1d1f, 0x6e6e73, 0xf5f5f7, 0x0a84ff, 0xff9f0a };
+    const fills = [_]u32{ 0xffffff, 0xe8e8ed, 0x2c2c2e, 0x0a84ff, 0x000000 };
+    var black: [256]u32 = undefined;
+    var white: [256]u32 = undefined;
+    var out: [256]u32 = undefined;
+    for (inks) |ink| {
+        for (0..256) |a| {
+            black[a] = blend(ink, @intCast(a), 0x000000);
+            white[a] = blend(ink, @intCast(a), 0xffffff);
+        }
+        recoverInk(&black, &white, &out);
+        for (fills) |fill| for (0..256) |a| {
+            const want = blend(ink, @intCast(a), fill);
+            const got = over(out[a], fill);
+            inline for (rgb_shifts) |sh| {
+                const d = @as(i32, @intCast((want >> sh) & 0xff)) - @as(i32, @intCast((got >> sh) & 0xff));
+                try std.testing.expect(@abs(d) <= 2);
+            }
+        };
+    }
+    // Clear where nothing was drawn; solid where the ink is opaque.
+    recoverInk(&.{ 0x000000, 0x1d1d1f }, &.{ 0xffffff, 0x1d1d1f }, out[0..2]);
+    try std.testing.expectEqual(@as(u32, 0), out[0]);
+    try std.testing.expectEqual(@as(u32, 0xff1d1d1f), out[1]);
+}
+
+test "T2844: ClearType's per-channel coverage keeps the strongest channel's alpha" {
+    // Blue fully covered, red and green barely: alpha follows blue.
+    var out: [1]u32 = undefined;
+    recoverInk(&.{0x000000}, &.{0xf0f000}, &out);
+    try std.testing.expectEqual(@as(u32, 0xff), out[0] >> 24);
+    // A premultiplied colour never exceeds its alpha.
+    recoverInk(&.{0x808080}, &.{0xc0c0c0}, &out);
+    const a = out[0] >> 24;
+    try std.testing.expect(((out[0] >> 16) & 0xff) <= a and (out[0] & 0xff) <= a);
+}

@@ -24,6 +24,12 @@
 #   starts with `comp=1` and runs slow, so 3 s busy costs a handful of
 #   paints (`motion off ... frames=N`, N <= 12) rather than one a vblank;
 #   idle again, the faded-out sheen comes off the tree (`sheen comp reaped`).
+#   TEXT (T2844, light background, the expanded list): the busy row's
+#   glyph and text go on the tree as a fourth piece over its sheen
+#   (`sheen comp text ... order=drift,band,rim,text`), the size of the pill
+#   that was placed; a repaint that changes nothing uploads nothing, and a
+#   selection change (+split s2 takes the focus) re-renders it. The ink
+#   recovery is unit-tested (pane_sidebar_sheen_layers.zig, T2844).
 #   STEPPED (GHOZTTY_DEBUG_SIDEBAR_SHEEN_STEPPED=1): the control - nothing on
 #   the tree, the sheen painted frame by frame (frames >= 60). The sheen's
 #   pieces are unit-tested against the stepped paint pixel for pixel
@@ -93,7 +99,7 @@ $seams = @('GHOZTTY_DEBUG_SIDEBAR_COMP_FILL', 'GHOZTTY_DEBUG_SIDEBAR_COMP_LOSS',
 & {
 try {
     Assert-GhozttyPrivateEndpoint -Exe $Exe
-    foreach ($arm in @('plain', 'fill', 'loss', 'sheen', 'stepped')) {
+    foreach ($arm in @('plain', 'fill', 'loss', 'sheen', 'text', 'stepped')) {
     "==== arm: $arm"
     [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 500)
     Remove-Item ($seams | ForEach-Object { "env:$_" }) -ErrorAction SilentlyContinue
@@ -101,9 +107,13 @@ try {
     if ($arm -eq 'loss') { $env:GHOZTTY_DEBUG_SIDEBAR_COMP_LOSS = '1' }
     # T2801: the control arm keeps the sheen stepped; -NegativeControl steps
     # the compositor arm too, so its rows must go red.
-    if ($arm -eq 'stepped' -or ($arm -eq 'sheen' -and $NegativeControl)) { $env:GHOZTTY_DEBUG_SIDEBAR_SHEEN_STEPPED = '1' }
+    if ($arm -eq 'stepped' -or ($arm -in 'sheen', 'text' -and $NegativeControl)) { $env:GHOZTTY_DEBUG_SIDEBAR_SHEEN_STEPPED = '1' }
     $script:errlog = Join-Path $tmp "app-stderr-$arm.log"
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments @('--session-persistence=false')
+    $appArgs = @('--session-persistence=false')
+    # T2844: the label the glint used to dim - light, on the expanded list's
+    # rows (a window under 720pt shows the rail, so it is made wide).
+    if ($arm -eq 'text') { $appArgs += @('--background=#ffffff', '--foreground=#1d1d1f', '--macos-pane-sidebar=expanded', '--window-width=200', '--window-height=40') }
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments $appArgs
     Start-Sleep -Seconds 3
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
     if ($top -eq [IntPtr]::Zero) { "  SETUP FAIL: top window not found"; $script:failures++; return }
@@ -149,6 +159,35 @@ try {
             Assert "[loss] ... on a LATER generation than it first joined ($g1 -> $g2)" ($g1 -gt 0 -and $g2 -gt $g1)
             Start-Sleep -Milliseconds 800
             Assert "[loss] the loss seam fires once: two trees, not a rebuild loop ($(@(Get-LogLines 'pane sidebar composition tree up').Count))" (@(Get-LogLines 'pane sidebar composition tree up').Count -eq 2)
+        }
+        'text' {
+            "== T2844: the busy row's glyph and text lie over its sheen, on the tree"
+            Assert "[text] +set-state busy s1 exit 0 ($(Get-CliErr))" ((Invoke-Cli "+set-state --target=s1 --state=busy") -eq 0)
+            $text = Wait-Log 'pane sidebar sheen comp text key=([0-9a-f]+) size=(\d+)x(\d+) order=drift,band,rim,text renders=(\d+)' 6000
+            "  $text"
+            Assert "[text] the row's text went on the tree as the top piece (log)" ($null -ne $text)
+            if ($null -eq $text) { break }
+            $null = $text -match 'key=([0-9a-f]+) size=(\d+)x(\d+)'
+            $key = $Matches[1]
+            $size = "$($Matches[2])x$($Matches[3])"
+            $placedLine = @(Get-LogLines "pane sidebar sheen comp placed key=$key ") | Select-Object -Last 1
+            "  $placedLine"
+            $placedSize = if ($placedLine -match 'rect=-?\d+,-?\d+,(\d+),(\d+)') { "$($Matches[1])x$($Matches[2])" } else { '?' }
+            Assert "[text] ... the size of the pill that was placed ($size vs $placedSize)" ($size -eq $placedSize)
+            # A row (not a rail tile): wider than tall by far.
+            $w = [int]($size -split 'x')[0]; $h = [int]($size -split 'x')[1]
+            Assert "[text] ... on the expanded list's row, not a rail tile ($size)" ($w -ge 3 * $h)
+            Start-Sleep -Milliseconds 2500
+            $before = @(Get-LogLines "pane sidebar sheen comp text key=$key ").Count
+            Assert "[text] the glint passing re-uploads nothing: one render while nothing changed ($before)" ($before -eq 1)
+            Assert "[text] +split s2 (the selection moves) exit 0 ($(Get-CliErr))" ((Invoke-Cli "+split --direction=down --name=s2") -eq 0)
+            Start-Sleep -Milliseconds 2000
+            $after = @(Get-LogLines "pane sidebar sheen comp text key=$key ").Count
+            Assert "[text] the selection change re-rendered the row's text ($before -> $after)" ($after -gt $before)
+            Assert "[text] ... a handful of uploads, not one a frame ($after)" ($after -le 6)
+            Assert "[text] no text upload failed" (@(Get-LogLines 'pane sidebar sheen text could not go on the tree').Count -eq 0)
+            Assert "[text] +set-state idle s1 exit 0 ($(Get-CliErr))" ((Invoke-Cli "+set-state --target=s1 --state=idle") -eq 0)
+            Assert "[text] the faded-out sheen came off the tree, text and all (log)" ($null -ne (Wait-Log "pane sidebar sheen comp reaped key=$key" 6000))
         }
         { $_ -in 'sheen', 'stepped' } {
             "== T2801: a busy pane's sheen - on the compositor, or (control) stepped on the frame clock"

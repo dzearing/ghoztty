@@ -57,6 +57,7 @@ const scroll_mod = @import("pane_sidebar_scroll.zig");
 const motion = @import("pane_sidebar_motion.zig");
 const child_comp = @import("child_comp.zig");
 const sheen_comp = @import("pane_sidebar_sheen_comp.zig");
+const sheen_layers = @import("pane_sidebar_sheen_layers.zig");
 const reorder_comp = @import("pane_sidebar_reorder_comp.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
 const reorder = @import("pane_sidebar_reorder.zig");
@@ -546,6 +547,12 @@ paint_full: bool = false,
 /// Whether this paint may hand sheens to the compositor: motion on, and
 /// nothing else moving the column's rows (T2801).
 paint_comp_ok: bool = false,
+/// The pill the paint just handed to the compositor (T2844): set by
+/// `sheenFor`, taken by the row's painter to hand its text in on top.
+paint_placed: ?Placed = null,
+/// The paint is drawing only a pill's glyph and text, for its piece on the
+/// tree (T2844): no fill, no indicator, no sheen.
+paint_text_only: bool = false,
 /// A moving pill this paint steps itself (T2801): the clock has to run at
 /// the display rate. Otherwise every moving pill is the compositor's and the
 /// clock only polls the roster and reaps finished fades.
@@ -4618,6 +4625,64 @@ fn paintColumn(self: *PaneSidebar, hdc: w32.HDC, w: i32, h: i32) bool {
     return true;
 }
 
+/// A pill on the tree: which sheen, and where (T2844).
+const Placed = struct { key: u64, r: pane_sidebar.Rect };
+
+/// After a painter `body` drew a pill whose sheen went to the compositor:
+/// draw its glyph and text again, on black and on white, and hand the ink
+/// they recover to the tree as the piece over the sheen (T2844; Mac's sheen
+/// is the row's `.background`). Re-rendered on every repaint of the row, so
+/// hover, selection, a rename and the theme all reach it; uploaded only when
+/// it changed.
+fn sheenText(self: *PaneSidebar, hdc: w32.HDC, comptime body: anytype, args: anytype) void {
+    const p = self.paint_placed orelse return;
+    self.paint_placed = null;
+    if (self.paint_text_only) return;
+    const w = p.r.width();
+    const h = p.r.height();
+    if (w <= 0 or h <= 0) return;
+    const n: usize = @intCast(w * h);
+    const black = Dib32.create(hdc, w, h) orelse return;
+    defer black.destroy();
+    const white = Dib32.create(hdc, w, h) orelse return;
+    defer white.destroy();
+    const marks = self.paint_marks;
+    const dirty = self.paint_dirty;
+    const stepped = self.paint_stepped;
+    self.paint_text_only = true;
+    defer {
+        self.paint_text_only = false;
+        self.paint_marks = marks;
+        self.paint_dirty = dirty;
+        self.paint_stepped = stepped;
+        self.paint_placed = null;
+    }
+    inline for (.{ .{ black, @as(u32, 0x000000) }, .{ white, @as(u32, 0xffffff) } }) |pass| {
+        const d: Dib32 = pass[0];
+        @memset(d.pixels, pass[1]);
+        _ = w32.SetBkMode(d.dc, w32.TRANSPARENT);
+        _ = w32.SetViewportOrgEx(d.dc, -p.r.left, -p.r.top, null);
+        @call(.auto, body, .{ self, d.dc } ++ args);
+        _ = w32.GdiFlush();
+    }
+    const px = self.alloc.alloc(u32, n) catch return;
+    defer self.alloc.free(px);
+    sheen_layers.recoverInk(black.pixels[0..n], white.pixels[0..n], px);
+    if (!self.sheens.setText(&self.comp, p.key, px, @intCast(w), @intCast(h), self.paint_ms)) {
+        log.warn("pane sidebar sheen text could not go on the tree key={x}; the sheen lies over the label", .{p.key});
+    }
+}
+
+/// A pill the paint's clip left out went onto the tree without its text
+/// (T2844): repaint it, so its painter hands the text in.
+fn sheenTextOwed(self: *PaneSidebar) void {
+    const p = self.paint_placed orelse return;
+    self.paint_placed = null;
+    if (!self.sheens.wantsText(p.key)) return;
+    var rc: w32.RECT = .{ .left = p.r.left, .top = p.r.top, .right = p.r.right, .bottom = p.r.bottom };
+    _ = w32.InvalidateRect(self.hwnd, &rc, 0);
+}
+
 fn unrgb(c: u32) color_math.Rgb {
     return .{ .r = @truncate(c), .g = @truncate(c >> 8), .b = @truncate(c >> 16) };
 }
@@ -4640,7 +4705,10 @@ fn sheenFor(self: *PaneSidebar, key: u64, busy: bool, r: pane_sidebar.Rect) f64 
         if (self.paint_comp_ok and self.shownWhole(r)) if (self.fadeOf(key)) |f| {
             const radius = pane_sidebar.px(toc.row_corner_dip, self.scale);
             const rim_w = motion.rim_dip * @as(f64, self.scale);
-            if (self.sheens.place(&self.comp, self.alloc, key, r, radius, rim_w, self.theme().dark, f, self.paint_ms)) return 0;
+            if (self.sheens.place(&self.comp, self.alloc, key, r, radius, rim_w, self.theme().dark, f, self.paint_ms)) {
+                self.paint_placed = .{ .key = key, .r = r };
+                return 0;
+            }
         };
         _ = self.sheens.forget(key);
     }
@@ -4654,7 +4722,9 @@ fn sheenFor(self: *PaneSidebar, key: u64, busy: bool, r: pane_sidebar.Rect) f64 
 /// pills and the marks log see the whole column whatever was repainted.
 /// `bell` is whether the drawing would have shown its bell dot.
 fn tallyUnpainted(self: *PaneSidebar, e: Entry, r: pane_sidebar.Rect, bell: bool) void {
+    self.paint_placed = null;
     _ = self.sheenAt(e, r);
+    self.sheenTextOwed();
     if (bell) self.paint_marks.bells += 1;
 }
 
@@ -4793,17 +4863,20 @@ fn paintPill(self: *PaneSidebar, hdc: w32.HDC, r: pane_sidebar.Rect, e: Entry, i
         .hovered = hovered,
         .focus_visible = false,
     });
-    if (sel.fill) |f| fillRound(hdc, r, radius, rgb(f));
-    if (sel.indicator) |c| {
-        const bar = toc.selectionIndicator(r.height(), self.scale);
-        fillRound(hdc, .{
-            .left = r.left + bar.left,
-            .top = r.top + bar.top,
-            .right = r.left + bar.left + bar.width,
-            .bottom = r.top + bar.top + bar.height,
-        }, bar.radius, rgb(c));
+    // What lies under the sheen; the text pass (T2844) draws none of it.
+    if (!self.paint_text_only) {
+        if (sel.fill) |f| fillRound(hdc, r, radius, rgb(f));
+        if (sel.indicator) |c| {
+            const bar = toc.selectionIndicator(r.height(), self.scale);
+            fillRound(hdc, .{
+                .left = r.left + bar.left,
+                .top = r.top + bar.top,
+                .right = r.left + bar.left + bar.width,
+                .bottom = r.top + bar.top + bar.height,
+            }, bar.radius, rgb(c));
+        }
+        self.paintOverlay(hdc, r, radius, self.sheenAt(e, r), if (tile) motion.tileRim(t.dark, hovered) else null, t);
     }
-    self.paintOverlay(hdc, r, radius, self.sheenAt(e, r), if (tile) motion.tileRim(t.dark, hovered) else null, t);
     const under = sel.fill orelse t.surface;
     const icon_w = pane_sidebar.px(pane_sidebar.icon_dip, self.scale);
     const left = r.left + pane_sidebar.px(toc.text_inset_dip, self.scale) + indent;
@@ -5040,6 +5113,12 @@ fn paintRows(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t:
 /// One expanded row at `r` - where the layout put it, slid (T2304), or held
 /// by the pointer.
 fn paintRow(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
+    self.paint_placed = null;
+    self.paintRowBody(hdc, l, i, r, hovered, emphasized, t);
+    self.sheenText(hdc, paintRowBody, .{ l, i, r, hovered, emphasized, t });
+}
+
+fn paintRowBody(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
     const e = self.entries.items[i];
     // The pill, its sheen and its glyph: what a rail tile is too.
     const pill = self.paintPill(hdc, r, e, l.indent[i], hovered, emphasized, false, t);
@@ -5329,6 +5408,12 @@ fn paintJoinGlow(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, t: The
 /// c4dbe30be): its selected pane is inside the fold; open among other
 /// windows, the unaccented pill (T2446, Mac 9e2e2902a).
 fn paintHead(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usize, g: Group, t: Theme) void {
+    self.paint_placed = null;
+    self.paintHeadBody(hdc, hd, k, g, t);
+    self.sheenText(hdc, paintHeadBody, .{ hd, k, g, t });
+}
+
+fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usize, g: Group, t: Theme) void {
     const sm = pane_sidebar.px(pane_sidebar.sm_dip, self.scale);
     const text_inset = pane_sidebar.px(toc.text_inset_dip, self.scale);
     const hovered = self.hoverIs(.{ .head = k }) or self.hoverIs(.{ .head_fold = k }) or self.hoverIs(.{ .head_close = k }) or
@@ -5344,19 +5429,19 @@ fn paintHead(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usize, 
     if (selected or (hovered and (project or !g.own))) {
         const sel = list_selection.rowPaint(t.surface, t.accent, .{ .selected = selected, .focused = emphasized, .hovered = hovered and !selected, .focus_visible = false });
         if (sel.fill) |f| {
-            fillRound(hdc, hd.rect, pane_sidebar.px(toc.row_corner_dip, self.scale), rgb(f));
+            if (!self.paint_text_only) fillRound(hdc, hd.rect, pane_sidebar.px(toc.row_corner_dip, self.scale), rgb(f));
             under = f;
         }
-        if (sel.indicator) |c| {
+        if (!self.paint_text_only) if (sel.indicator) |c| {
             const r = hd.rect;
             const bar = toc.selectionIndicator(r.height(), self.scale);
             fillRound(hdc, .{ .left = r.left + bar.left, .top = r.top + bar.top, .right = r.left + bar.left + bar.width, .bottom = r.top + bar.top + bar.height }, bar.radius, rgb(c));
-        }
+        };
     }
     // Folded, a window's row sheens while any of its panes works (T2447, Mac
     // 9e2e2902a): the same sheen as a pane's row, over the fill and under the
     // text. Asked open too, so the sheen fades out as the window unfolds.
-    if (!project) {
+    if (!project and !self.paint_text_only) {
         const shows = pane_sidebar.headShowsBusy(hd.kind, folded, g.busy);
         const radius = pane_sidebar.px(toc.row_corner_dip, self.scale);
         self.paintOverlay(hdc, hd.rect, radius, self.sheenFor(windowFade(g), shows, hd.rect), null, t);
@@ -5568,7 +5653,9 @@ fn paintMini(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t:
         if (l.windowTiles() and !l.windowTile(i)) continue;
         if (clip) |c| if (!motion.overlaps(c, l.items[i])) {
             if (l.windowTile(i)) {
+                self.paint_placed = null;
                 if (self.tileGroup(i)) |g| _ = self.sheenFor(windowFade(g), g.busy, l.items[i]);
+                self.sheenTextOwed();
                 continue;
             }
             const e = self.entries.items[i];
@@ -5587,6 +5674,12 @@ fn paintMini(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t:
 
 /// One rail tile at `r` (see `paintRow`).
 fn paintTile(self: *PaneSidebar, hdc: w32.HDC, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
+    self.paint_placed = null;
+    self.paintTileBody(hdc, i, r, hovered, emphasized, t);
+    self.sheenText(hdc, paintTileBody, .{ i, r, hovered, emphasized, t });
+}
+
+fn paintTileBody(self: *PaneSidebar, hdc: w32.HDC, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
     const e = self.entries.items[i];
     // The row without its text (T2279): the same pill, sheen and glyph, and
     // the glassy rim a bare glyph needs to read as a button (T2309).
@@ -5608,6 +5701,12 @@ fn paintTile(self: *PaneSidebar, hdc: w32.HDC, i: usize, r: pane_sidebar.Rect, h
 /// Its busy is the window's rolled up (T2447), never its first pane's:
 /// it sheens while any of the window's panes works, folded or open.
 fn paintWindowTile(self: *PaneSidebar, hdc: w32.HDC, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
+    self.paint_placed = null;
+    self.paintWindowTileBody(hdc, i, r, hovered, emphasized, t);
+    self.sheenText(hdc, paintWindowTileBody, .{ i, r, hovered, emphasized, t });
+}
+
+fn paintWindowTileBody(self: *PaneSidebar, hdc: w32.HDC, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
     const g = self.tileGroup(i) orelse return;
     var e = self.entries.items[i];
     e.selected = self.windowTileSelected(g);
@@ -5618,17 +5717,19 @@ fn paintWindowTile(self: *PaneSidebar, hdc: w32.HDC, i: usize, r: pane_sidebar.R
         .hovered = hovered,
         .focus_visible = false,
     });
-    if (sel.fill) |f| fillRound(hdc, r, radius, rgb(f));
-    if (sel.indicator) |c| {
-        const bar = toc.selectionIndicator(r.height(), self.scale);
-        fillRound(hdc, .{
-            .left = r.left + bar.left,
-            .top = r.top + bar.top,
-            .right = r.left + bar.left + bar.width,
-            .bottom = r.top + bar.top + bar.height,
-        }, bar.radius, rgb(c));
+    if (!self.paint_text_only) {
+        if (sel.fill) |f| fillRound(hdc, r, radius, rgb(f));
+        if (sel.indicator) |c| {
+            const bar = toc.selectionIndicator(r.height(), self.scale);
+            fillRound(hdc, .{
+                .left = r.left + bar.left,
+                .top = r.top + bar.top,
+                .right = r.left + bar.left + bar.width,
+                .bottom = r.top + bar.top + bar.height,
+            }, bar.radius, rgb(c));
+        }
+        self.paintOverlay(hdc, r, radius, self.sheenFor(windowFade(g), g.busy, r), motion.tileRim(t.dark, hovered), t);
     }
-    self.paintOverlay(hdc, r, radius, self.sheenFor(windowFade(g), g.busy, r), motion.tileRim(t.dark, hovered), t);
     const icon_w = pane_sidebar.px(pane_sidebar.icon_dip, self.scale);
     const left = r.left + pane_sidebar.px(toc.text_inset_dip, self.scale);
     const top = r.top + @divTrunc(r.height() - self.metrics.title_h, 2);

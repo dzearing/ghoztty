@@ -9,11 +9,12 @@
 //! out of the GDI paint and out of the motion frames, and one that cannot be
 //! (no tree, a transition running, half scrolled away) is stepped as before.
 //!
-//! What it gives up: the tree is TOPMOST on the sidebar's window, so the
-//! sheen lies over the pill's glyph and text instead of under them (Mac's is
-//! a background). On dark the white glint over light text does not read as
-//! a difference; on light it dims the label while it passes. T2844 lays the
-//! text over it.
+//! The tree is TOPMOST on the sidebar's window, so on its own the sheen
+//! would lie over the pill's glyph and text instead of under them (Mac's is
+//! a background), and on light the glint would dim the label while it
+//! passes. So each pill carries a fourth, top piece (T2844): its glyph and
+//! text with real alpha (`layers.recoverInk`), handed in by the paint that
+//! drew them (`setText`) - drift, band, rim, TEXT.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -44,9 +45,14 @@ const Entry = struct {
     drift: Layer = .{},
     band: Layer = .{},
     rim: Layer = .{},
+    /// The pill's glyph and text over the sheen (T2844); built by `setText`.
+    text: Layer = .{},
+    /// What `text` holds (a hash of its pixels and size); 0 = nothing yet.
+    text_hash: u64 = 0,
 
     fn deinit(self: *Entry) void {
         // Children before the box they hang on.
+        self.text.deinit();
         self.rim.deinit();
         self.band.deinit();
         self.drift.deinit();
@@ -63,6 +69,8 @@ pub const SheenComp = struct {
     placed: usize = 0,
     /// Pieces built in this run, for the log and the oracle.
     builds: u64 = 0,
+    /// Text pieces uploaded in this run (T2844), for the log and the oracle.
+    text_renders: u64 = 0,
 
     pub fn beginPaint(self: *SheenComp) void {
         self.placed = 0;
@@ -85,6 +93,42 @@ pub const SheenComp = struct {
     pub fn forget(self: *SheenComp, key: u64) bool {
         const i = self.find(key) orelse return false;
         self.remove(i);
+        return true;
+    }
+
+    /// Whether the pill `key` is on the tree without its text piece yet: the
+    /// paint that placed it did not draw it (it was outside the clip), so the
+    /// caller repaints it to hand the text in.
+    pub fn wantsText(self: *SheenComp, key: u64) bool {
+        const i = self.find(key) orelse return false;
+        return self.entries[i].text_hash == 0;
+    }
+
+    /// The pill `key`'s glyph and text (T2844): `px` is `w` x `h`
+    /// premultiplied BGRA the pill's size (`layers.recoverInk`), laid over
+    /// its sheen. Uploaded only when it differs from what is there. False:
+    /// it could not go on the tree, and the caller steps the pill instead.
+    pub fn setText(self: *SheenComp, host: *child_comp.Host, key: u64, px: []const u32, w: u32, h: u32, now_ms: u64) bool {
+        if (comptime builtin.os.tag != .windows) return false;
+        const i = self.find(key) orelse return false;
+        const e = &self.entries[i];
+        var hasher = std.hash.Wyhash.init(@as(u64, w) << 32 | h);
+        hasher.update(std.mem.sliceAsBytes(px));
+        const hash = hasher.final() | 1;
+        if (hash == e.text_hash and e.text.attached) return true;
+        const s = host.ensure(now_ms, "sheen") orelse return false;
+        if (!e.text.sync(s) or !e.text.setPixels(px, w, h)) {
+            self.remove(i);
+            return false;
+        }
+        e.text.attachUnder(&e.box);
+        if (!e.text.attached) {
+            self.remove(i);
+            return false;
+        }
+        e.text_hash = hash;
+        self.text_renders += 1;
+        log.debug("pane sidebar sheen comp text key={x} size={d}x{d} order=drift,band,rim,text renders={d}", .{ key, w, h, self.text_renders });
         return true;
     }
 
