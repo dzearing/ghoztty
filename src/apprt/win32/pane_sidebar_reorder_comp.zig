@@ -22,8 +22,10 @@
 //! lift's fade is one declared opacity animation on the first, and the glide
 //! to where the row landed one declared offset animation on the box.
 //!
-//! Stays stepped: the tray header's hairline and caption, and window/group
-//! drags in the all-windows list (T2849).
+//! The tray's header - its hairline and, in the panel, its caption - slides
+//! with the rows and rides the tree as one more row (T2849).
+//!
+//! Stays stepped: window/group drags in the all-windows list (T4012).
 
 const std = @import("std");
 const builtin = @import("builtin");

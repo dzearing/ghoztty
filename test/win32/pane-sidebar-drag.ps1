@@ -545,6 +545,20 @@ try {
     "  (held top $heldE; s2's tile centre was $s2TileTop in the rail)"
     Assert "E: s2's tile is held above where it was, by the pointer (log)" ($null -ne $heldE -and $heldE -lt ($s2TileTop - (Px 20)))
     Save-RailShot $sb 't2304-held-from-tray.png'
+    # T2849: the tray's header slides down with P - on the tree beside the
+    # rows, so mid-drag the reorder clock has nothing left to step.
+    $hdrE = @(Get-LogLines $logE 'pane sidebar reorder comp header size=(\d+)x(\d+)')
+    $hdrSlideE = @(Get-LogLines $logE 'pane sidebar reorder comp slide key=1 ').Count
+    $clockE = @(Get-LogLines $logE 'pane sidebar reorder clock off frames=' | ForEach-Object { if ($_ -match 'frames=(\d+)') { [int]$Matches[1] } })
+    $clockEFrames = [int](($clockE | Measure-Object -Sum).Sum)
+    "  (T2849 mid-drag: header on tree=$($hdrE.Count) header slides=$hdrSlideE clock runs=$($clockE.Count) frames=$clockEFrames)"
+    if ($ReorderStepped) {
+        Assert "E stepped: the tray header stayed the paint's (log)" ($hdrE.Count -eq 0 -and $hdrSlideE -eq 0)
+        Assert "E stepped: the reorder clock repainted the slide (log)" ($clockEFrames -ge 5)
+    } else {
+        Assert "E: the tray header went on the tree and its slide was declared (log)" ($hdrE.Count -ge 1 -and $hdrSlideE -ge 1)
+        Assert "E: the reorder clock never stepped the slide or the header (log)" ($clockE.Count -eq 0)
+    }
     Assert "E: release delivered" (Move-Drag $top $ex $ey 'up')
     Start-Sleep -Milliseconds 700
     Assert "E: s2 is no longer stashed (+list)" (Wait-Stashed 's2' $false)
@@ -829,6 +843,17 @@ try {
     "  (held top $heldK; s2's row centre was $($panelB.Rows[2].Y) in the panel)"
     Assert "K: s2's row is held above where it was, by the pointer (log)" ($null -ne $heldK -and $heldK -lt ($panelB.Rows[2].Y - (Px 20)))
     Save-RailShot $bSb 't2319-panel-held-from-tray.png'
+    # T2849: in the panel the header carries its STASHED caption onto the tree.
+    $hdrK = @(Get-LogLines $logK 'pane sidebar reorder comp header size=\d+x\d+ caption=1')
+    $hdrCapK = @(Get-LogLines $logK 'pane sidebar reorder comp row key=1 size=(\d+)x(\d+) any=(\d+) solid=(\d+)' | ForEach-Object {
+        if ($_ -match 'size=(\d+)x(\d+) any=(\d+) solid=(\d+)') { [pscustomobject]@{ N = [int]$Matches[1] * [int]$Matches[2]; Any = [int]$Matches[3]; Solid = [int]$Matches[4] } }
+    })
+    "  (T2849 panel header on tree with caption: $($hdrK.Count); capture $(($hdrCapK | ForEach-Object { '{0}/{1}/{2}' -f $_.Any, $_.Solid, $_.N }) -join ' '))"
+    if (-not $ReorderStepped) {
+        Assert "K: the tray header and its caption went on the tree (log)" ($hdrK.Count -ge 1)
+        # A hairline and a caption: some of it covered, never a solid block.
+        Assert "K: the header's capture holds its hairline and caption, not a block (log)" ($hdrCapK.Count -ge 1 -and @($hdrCapK | Where-Object { $_.Any -eq 0 -or $_.Solid -ge $_.N }).Count -eq 0)
+    }
     Assert "K: release delivered" (Move-Drag $bTop $kx $ky 'up')
     [void](Wait-LogLine $logK 'pane sidebar row settled')
     Assert "K: s2 is no longer stashed (+list)" (Wait-Stashed 's2' $false)

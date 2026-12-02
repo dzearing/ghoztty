@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-01T22:39:16-08:00",
-    "commit":  "4d3f6bf016",
+    "generated":  "2026-12-01T23:15:59-08:00",
+    "commit":  "3b138e563e",
     "uncommitted":  [
-                        "test/win32/sidebar-comp.ps1"
+                        "test/win32/pane-sidebar-drag.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -326,7 +326,7 @@
                   "test/win32/pane-sidebar-add.ps1":  "c7ed6fc37ac65afb363beeedcb5b6c8c230d9223528d3e097e01d6e7f082090a",
                   "test/win32/pane-sidebar-all-windows.ps1":  "5a77762004ea84298bce82659b5f47bf222e0be17a2a701b294440461921ef57",
                   "test/win32/pane-sidebar-close.ps1":  "a7c8945f88ead7c8d79aa9feec72ed7980d15ae76d8c6536c0bc8dc6dff0c107",
-                  "test/win32/pane-sidebar-drag.ps1":  "0787d30978a219fb443eb8199282475fea7867c50e65f446af3cad0f4e4ccad6",
+                  "test/win32/pane-sidebar-drag.ps1":  "57cbf2a12731f71154c01bcbe84a90702ddcf97a55bc35501bfcead11f236b47",
                   "test/win32/pane-sidebar-elevated.ps1":  "0e2e8c1ca272bc158de7e81d8504574191397ca6df22bb0ccd9ee8cb2a94b4cd",
                   "test/win32/pane-sidebar-foreign-drag.ps1":  "41896d62e9125f29db942863219ea8c7ed996119e9fb003f3067ee1d31a5f379",
                   "test/win32/pane-sidebar-glide.ps1":  "a7fd9cf346b4aa976988a0442de914d830c0de6b425b226245eab819939159dd",

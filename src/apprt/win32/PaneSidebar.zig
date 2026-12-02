@@ -529,6 +529,9 @@ reorders: reorder_comp.ReorderComp = .{},
 /// The rows this paint left to the tree, and whether the held row is too.
 paint_comp_rows: std.StaticBitSet(pane_sidebar.max_items) = .initEmpty(),
 paint_held_comp: bool = false,
+/// The tray's header - its hairline and caption - is the tree's this paint
+/// (T2849): it slides with the rows, declared once per retarget.
+paint_header_comp: bool = false,
 /// Every moving row of the drag is the tree's: the reorder clock need not
 /// repaint for them (T2803).
 reorder_comp_all: bool = false,
@@ -2630,6 +2633,7 @@ fn paintFrame(self: *PaneSidebar, hdc: w32.HDC, width: i32, height: i32) void {
     defer {
         self.paint_comp_rows = .initEmpty();
         self.paint_held_comp = false;
+        self.paint_header_comp = false;
     }
     self.applyItemMotion(&l, self.paint_ms);
     defer {
@@ -2976,13 +2980,15 @@ fn reorderStepSeam() bool {
 
 /// Hand this drag's sliding rows, and its held row, to the tree (T2803):
 /// a row is captured the first time it has somewhere to slide and declared
-/// once per retarget after that; the held row is captured once and moved by
-/// `paintHeld`; let go, the held row alone stays to settle (T2848). Anything
-/// that cannot go on the tree - motion off, a transition, a window or group
-/// drag (T2849) - leaves the whole drag to the paint, as before.
+/// once per retarget after that, the tray's header with them (T2849); the
+/// held row is captured once and moved by `paintHeld`; let go, the held row
+/// alone stays to settle (T2848). Anything that cannot go on the tree -
+/// motion off, a transition, a window or group drag (T4012) - leaves the
+/// whole drag to the paint, as before.
 fn composeDrag(self: *PaneSidebar, laid: *const pane_sidebar.Layout, width: i32, height: i32, t: Theme) void {
     self.paint_comp_rows = .initEmpty();
     self.paint_held_comp = false;
+    self.paint_header_comp = false;
     if (!self.paint_live) return;
     const d = if (self.drag) |*x| x else {
         self.reorders.dropAll();
@@ -3047,8 +3053,32 @@ fn composeDrag(self: *PaneSidebar, laid: *const pane_sidebar.Layout, width: i32,
         }
         self.paint_comp_rows.set(i);
     }
+    if (!self.composeTrayHeader(d, laid, emphasized, t)) all = false;
     self.reorder_comp_all = all;
     if (!all) self.armReorderClock();
+}
+
+/// The tree's key for the tray's header: no pane's address is 1.
+const tray_header_key: usize = 1;
+
+/// The tray's header slides with the rows (`applyDragMotion`): on the tree
+/// beside them (T2849), captured the first time it has somewhere to go and
+/// declared once per retarget after that. False: it slides and the tree
+/// cannot take it, so the clock steps it. The outline's tray never slides.
+fn composeTrayHeader(self: *PaneSidebar, d: *const DragMotion, laid: *const pane_sidebar.Layout, emphasized: bool, t: Theme) bool {
+    if (laid.outline) return true;
+    const r = trayHeaderRect(laid) orelse return true;
+    if (self.reorders.has(tray_header_key)) {
+        self.reorders.follow(tray_header_key, r, d.header, self.paint_ms);
+    } else {
+        if (d.header.to == 0 and d.header.done(self.paint_ms)) return true;
+        const c = self.captureDrag(laid, 0, .header, emphasized, t) orelse return false;
+        defer self.alloc.free(c.px);
+        if (!self.reorders.addRow(&self.comp, tray_header_key, c.px, r, d.header, self.paint_ms)) return false;
+        log.info("pane sidebar reorder comp header size={d}x{d} caption={d}", .{ r.width(), r.height(), @intFromBool(laid.mode == .expanded and laid.stashed_caption != null) });
+    }
+    self.paint_header_comp = true;
+    return true;
 }
 
 /// The drag is the paint's this time: nothing of it on the tree, and the
@@ -3057,6 +3087,7 @@ fn stepDrag(self: *PaneSidebar) void {
     self.reorders.dropAll();
     self.paint_comp_rows = .initEmpty();
     self.paint_held_comp = false;
+    self.paint_header_comp = false;
     if (self.settle_comp) {
         log.info("pane sidebar reorder comp settle left the tree - stepped", .{});
         self.settle_comp = false;
@@ -3074,15 +3105,16 @@ const DragCapture = struct { px: []u32, w: i32, h: i32, pad: [2]i32 };
 /// slides), or - held, padded for its lift - the lift's glass and shadow, or
 /// the row over nothing at its place on them (T2848: the lift fades on its
 /// own once let go).
-const CapturePart = enum { row, lift, lifted_row };
+/// `header`: the tray's header across the viewport (T2849), not a row.
+const CapturePart = enum { row, lift, lifted_row, header };
 
 /// Row `i` as `paintRows` (or `paintMini`) draws it at its laid-out place,
 /// as premultiplied pixels (T2803) - held, padded by `pad` around the row
 /// for its lift, `part` saying which of the two pictures. The caller frees
 /// `px`.
 fn captureDrag(self: *PaneSidebar, laid: *const pane_sidebar.Layout, i: usize, part: CapturePart, emphasized: bool, t: Theme) ?DragCapture {
-    const held = part != .row;
-    const r = laid.items[i];
+    const held = part == .lift or part == .lifted_row;
+    const r = if (part == .header) trayHeaderRect(laid) orelse return null else laid.items[i];
     if (r.width() <= 0 or r.height() <= 0) return null;
     const g = reorder.liftInset(r.width(), r.height());
     const blur = pane_sidebar.px(reorder.shadow_radius_dip, self.scale);
@@ -3109,6 +3141,10 @@ fn captureDrag(self: *PaneSidebar, laid: *const pane_sidebar.Layout, i: usize, p
                 .right = r.right + g.x,
                 .bottom = r.bottom + g.y,
             }, 1, t);
+            continue;
+        }
+        if (part == .header) {
+            self.paintTrayHeader(dib.dc, laid, t);
             continue;
         }
         if (laid.mode == .mini)
@@ -3149,9 +3185,10 @@ fn reorderMoving(self: *PaneSidebar, now: u64) bool {
     if (now -| self.tray_hot_ms < tray_fade_ms) return true;
     const d = self.drag orelse return false;
     if (d.held) |h| if (h.settle) |s| return !self.settle_comp and (s.moving(now) or now -| s.start_ms < reorder.settle_ms);
-    if (!d.header.done(now)) return true;
-    // T2803: the tree plays the rows' slides; the clock is not theirs.
+    // T2803/T2849: the tree plays the rows' slides and the tray header's;
+    // the clock is not theirs.
     if (self.reorder_comp_all) return false;
+    if (!d.header.done(now)) return true;
     for (d.shifts[0..d.shift_count]) |s| if (!s.tween.done(now)) return true;
     return false;
 }
@@ -5075,20 +5112,7 @@ fn paintRows(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t:
         drawText(hdc, std.unicode.utf8ToUtf16LeStringLiteral("No matching panes"), r, t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
     }
 
-    if (l.section_rule) |r| fillRect(hdc, r, ruleColor(t));
-    if (l.stashed_caption) |cap| {
-        var buf: [32]u8 = undefined;
-        // Only a tray that holds something is captioned (T2313, Mac
-        // 82b9c5501), so the caption always carries the count.
-        const stashed = self.entries.items.len - l.first_stashed;
-        const text8 = std.fmt.bufPrint(&buf, "STASHED \u{00B7} {d}", .{stashed}) catch "STASHED";
-        var wbuf: [32]u16 = undefined;
-        const wn = std.unicode.utf8ToUtf16Le(&wbuf, text8) catch 0;
-        if (self.caption_bold_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-        // In by its rows' level under this window's header (T2324).
-        const indent = if (l.first_stashed < l.count) l.indent[l.first_stashed] else 0;
-        drawText(hdc, wbuf[0..wn], .{ .left = l.caption_x + indent, .top = cap.top, .right = cap.right, .bottom = cap.bottom }, t.secondary, w32.DT_VCENTER);
-    }
+    if (!self.paint_header_comp) self.paintTrayHeader(hdc, l, t);
     // The outline's hairlines and heads - or, in the single roster, this
     // window's header (T2324).
     self.paintOutline(hdc, l, t);
@@ -5333,6 +5357,40 @@ fn paintAdd(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: 
         fillRound(hdc, f, pane_sidebar.px(4, self.scale), rgb(shade(t.surface, icon_button.fillDelta(state, t.dark))));
     }
     symbol(hdc, self.scale, l.add, .plus, header_symbol_dip, t.text);
+}
+
+/// The tray's header: its hairline, and - in the panel - its `STASHED`
+/// caption. The rail draws the hairline alone.
+fn paintTrayHeader(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
+    if (l.section_rule) |r| fillRect(hdc, r, ruleColor(t));
+    if (l.mode != .expanded) return;
+    const cap = l.stashed_caption orelse return;
+    var buf: [32]u8 = undefined;
+    // Only a tray that holds something is captioned (T2313, Mac
+    // 82b9c5501), so the caption always carries the count.
+    const stashed = self.entries.items.len - l.first_stashed;
+    const text8 = std.fmt.bufPrint(&buf, "STASHED \u{00B7} {d}", .{stashed}) catch "STASHED";
+    var wbuf: [32]u16 = undefined;
+    const wn = std.unicode.utf8ToUtf16Le(&wbuf, text8) catch 0;
+    if (self.caption_bold_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
+    // In by its rows' level under this window's header (T2324).
+    const indent = if (l.first_stashed < l.count) l.indent[l.first_stashed] else 0;
+    drawText(hdc, wbuf[0..wn], .{ .left = l.caption_x + indent, .top = cap.top, .right = cap.right, .bottom = cap.bottom }, t.secondary, w32.DT_VCENTER);
+}
+
+/// Where the tray's header draws (`paintTrayHeader`), across the viewport:
+/// what the tree takes of it while it slides (T2849). Null: it has none.
+fn trayHeaderRect(l: *const pane_sidebar.Layout) ?pane_sidebar.Rect {
+    var r = l.section_rule orelse return null;
+    if (l.mode == .expanded) if (l.stashed_caption) |c| {
+        r.top = @min(r.top, c.top);
+        r.bottom = @max(r.bottom, c.bottom);
+    };
+    if (l.viewport.width() > 0) {
+        r.left = l.viewport.left;
+        r.right = l.viewport.right;
+    }
+    return r;
 }
 
 /// The outline's own furniture (T1829): the hairlines between windows and
@@ -5638,7 +5696,7 @@ fn paintMini(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t:
     defer _ = w32.RestoreDC(hdc, saved);
     const vp = l.viewport;
     if (vp.height() > 0) _ = w32.IntersectClipRect(hdc, vp.left, vp.top, vp.right, vp.bottom);
-    if (l.section_rule) |r| fillRect(hdc, r, ruleColor(t));
+    if (!self.paint_header_comp) self.paintTrayHeader(hdc, l, t);
     for (l.rules[0..l.rule_count]) |r| fillRect(hdc, r, ruleColor(t));
     // This window's header with its text taken away (T2324): its + alone,
     // always shown, on the card's material.
