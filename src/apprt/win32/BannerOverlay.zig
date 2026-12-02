@@ -428,6 +428,9 @@ pub const BannerOverlay = struct {
     /// gliding out of its strip, a card past the window's edge (T2661) -
     /// null while all of it is. The window region cuts the strip to them.
     clip_span: ?banner_layout.Span = null,
+    /// The cut the window region last applied (T2857) - `clip_span` names
+    /// the cut WANTED, which moves ahead of the region during a place.
+    region_span: ?banner_layout.Span = null,
     /// The banner sits inside an elevated pane's rounded card, so its own
     /// card's corners are concentric with the pane's (T1900,
     /// `banner_card.nestedRadius`) rather than the shared card radius.
@@ -780,11 +783,6 @@ pub const BannerOverlay = struct {
         const was_shown = w32.IsWindowVisible_(self.hwnd) != 0;
         chrome_fanout.noteMove(.banner);
 
-        // The new size's corner region goes in FIRST, without a redraw, so
-        // the synchronous paint `place` does on a resize covers every pixel
-        // the strip gains (T2400). `applyCardCorner` below is then a no-op.
-        self.applyCardCornerSized(new_w, new_h, false);
-
         // A RESIZE is presented: the frame is rendered offscreen at the new
         // size and handed to the compositor together WITH that size, in one
         // `UpdateLayeredWindow` (T2400). Resizing first and painting second -
@@ -795,6 +793,21 @@ pub const BannerOverlay = struct {
             chrome_reposition.currentSize(self.hwnd),
             .{ .w = new_w, .h = new_h },
         ).resized;
+
+        if (resized or !was_shown) {
+            // The new size's corner region goes in FIRST, without a redraw, so
+            // the synchronous paint `place` does on a resize covers every pixel
+            // the strip gains (T2400). `applyCardCorner` below is then a no-op.
+            self.applyCardCornerSized(new_w, new_h, false);
+        } else {
+            // A shown strip MOVING at its size - a cut banner gliding with its
+            // card - holds the overlap of its old and new cut across the move
+            // (T2857): either cut alone shows, for the moment between region
+            // and move, columns past the window's edge at one of the two
+            // places. `applyCardCorner` below applies the new cut once moved.
+            const want = self.clip_span orelse banner_layout.Span{ .left = 0, .right = new_w };
+            self.applyCardRegion(new_w, new_h, banner_layout.interimSpan(self.appliedSpan(new_w), want), false);
+        }
         if (resized and self.present(.{ .x = rect.left, .y = top }, .{ .cx = new_w, .cy = new_h }, null)) {
             _ = w32.SetWindowPos(self.hwnd, null, 0, 0, 0, 0, w32.SWP_NOMOVE | w32.SWP_NOSIZE |
                 w32.SWP_NOZORDER | w32.SWP_NOACTIVATE | w32.SWP_SHOWWINDOW);
@@ -822,8 +835,10 @@ pub const BannerOverlay = struct {
         // the walk is the fan-out's biggest per-pane cost (T1345).
         w32.healOverlayZOrderAfterMove(self.hwnd, self.owner, was_shown);
         // A new size needs the corner region re-cut (T1851); the same size
-        // leaves it alone.
-        self.applyCardCorner();
+        // leaves it alone - but for a moved strip's new cut (T2857), which
+        // goes in only now that it is in its new place. Its columns were all
+        // painted already (the region only masks), so no redraw.
+        if (resized or !was_shown) self.applyCardCorner() else self.applyCardCornerSized(new_w, new_h, false);
         // On glass a MOVE restyles every pixel too: the strip now sits over
         // another part of the gradient (T1884). The kept blit is the old
         // slice, so repaint.
@@ -1392,8 +1407,18 @@ pub const BannerOverlay = struct {
     /// screen - until a pumped WM_PAINT, several frames of a divider drag
     /// later: the black band beside the banner the user reported.
     fn applyCardCornerSized(self: *BannerOverlay, w: i32, h: i32, redraw: bool) void {
+        self.applyCardRegion(w, h, self.clip_span orelse .{ .left = 0, .right = w }, redraw);
+    }
+
+    /// The columns the region applied last left on show, for a strip `w`
+    /// wide: the whole strip when no cut was applied.
+    fn appliedSpan(self: *const BannerOverlay, w: i32) banner_layout.Span {
+        return self.region_span orelse .{ .left = 0, .right = w };
+    }
+
+    fn applyCardRegion(self: *BannerOverlay, w: i32, h: i32, span: banner_layout.Span, redraw: bool) void {
         const d = self.card_corner;
-        const span = self.clip_span orelse banner_layout.Span{ .left = 0, .right = w };
+        self.region_span = if (span.isWhole(w)) null else span;
         const key = banner_layout.stripRegionKey(w, h, d, span);
         if (key == self.card_region_key) return;
         self.card_region_key = key;

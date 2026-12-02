@@ -273,6 +273,45 @@ pub fn stripSpan(w: i32, view: ?ViewPart, card: ?Span) ?Span {
     return s;
 }
 
+/// The cut a moving strip holds while its popup goes from where it was to
+/// where it is going (T2857): the columns both its old and its new cut show,
+/// in window-relative coordinates. A region and a move cannot be applied in
+/// one call, so for the moment between them the popup shows one cut at the
+/// other place. The old cut at the old place and the new cut at the new place
+/// each lie in the window; their overlap lies in it at EITHER place. The new
+/// cut applied first instead showed, mid-unfold, the wider span at the old
+/// spot further right - past the window's edge for as long as a starved app
+/// thread took to reach the move. Empty (`left == right`) when they share no
+/// column: the strip shows nothing for that moment, never something outside.
+pub fn interimSpan(old: Span, new: Span) Span {
+    const left = @max(old.left, new.left);
+    const right = @min(old.right, new.right);
+    if (right <= left) return .{ .left = 0, .right = 0 };
+    return .{ .left = left, .right = right };
+}
+
+test "interim span: an unfolding strip widens only after its move (T2857)" {
+    // A 320-wide strip sliding left past the window's right edge: it showed
+    // 120 columns, the step shows 200. At the old place 200 would overhang
+    // by 80; the interim keeps the 120 both share.
+    const s = interimSpan(.{ .left = 0, .right = 120 }, .{ .left = 0, .right = 200 });
+    try std.testing.expectEqual(@as(i32, 0), s.left);
+    try std.testing.expectEqual(@as(i32, 120), s.right);
+    // Folding (sliding right) narrows: the new, narrower cut is the overlap.
+    const f = interimSpan(.{ .left = 0, .right = 200 }, .{ .left = 0, .right = 120 });
+    try std.testing.expectEqual(@as(i32, 120), f.right);
+    // A card cut on the left as well.
+    const c = interimSpan(.{ .left = 280, .right = 400 }, .{ .left = 200, .right = 380 });
+    try std.testing.expectEqual(@as(i32, 280), c.left);
+    try std.testing.expectEqual(@as(i32, 380), c.right);
+}
+
+test "interim span: no shared column shows nothing, never a stray column (T2857)" {
+    const s = interimSpan(.{ .left = 0, .right = 50 }, .{ .left = 100, .right = 300 });
+    try std.testing.expectEqual(s.left, s.right);
+    try std.testing.expect(!s.isWhole(320));
+}
+
 /// The strip's window-region key (T1851, T2661): the corner key while the
 /// whole strip shows - 0, no region, for a square one - and a key that also
 /// names the span while only part of it does.
