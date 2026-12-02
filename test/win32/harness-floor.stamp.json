@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-02T13:38:22-08:00",
-    "commit":  "a869d6ee5b",
+    "generated":  "2026-12-02T15:33:46-08:00",
+    "commit":  "559edf2cd3",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-glide.ps1"
+                        "test/win32/sidebar-transition-comp.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -568,7 +568,7 @@
                   "test/win32/shortcut-guide.ps1":  "7124d8cb6f3e5580121d94a7d3010381856277c2acc01676635dca22a1a116b5",
                   "test/win32/sidebar-comp.ps1":  "b8c2c8671f4075d71861a39a9604b2e2176224828de527b0dc0c32f08a83d0bb",
                   "test/win32/sidebar-divider-tuck.ps1":  "7ad507d8bd0a5c5690dd22984c819003693fc9ee04c09ccabce11aab01df3d0a",
-                  "test/win32/sidebar-transition-comp.ps1":  "311ee9edc37759c5a238992bd98f2265c5775afe7e9ec9a3465df78e7d873c3e",
+                  "test/win32/sidebar-transition-comp.ps1":  "44085989474c5c08c1cdb9cceaf6f99b39702a0420714a49518cf1c180715995",
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa",
                   "test/win32/side-pane-from-strip.ps1":  "905582220dc8d3f0acce9496331db4c4cf5dcaf3f12c74be698987538b3957b3",
                   "test/win32/single-instance-join.ps1":  "5b182fa1d110e5a2eb1cba34f90e80e4ff8dd811838b6d5c4c69de85c2f648f0",

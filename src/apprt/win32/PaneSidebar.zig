@@ -4175,14 +4175,24 @@ fn onTransitionTick(self: *PaneSidebar) void {
         return;
     };
     if (w32.GetTickCount64() -| x.start_ms >= x.duration()) {
-        self.dropTransition();
-        // sidebar-transition-comp.ps1's oracle: who moved it.
-        log.info("pane sidebar transition done surface=rail compositor={} ui_steps={d}", .{ x.on_comp, x.ui_steps });
+        self.finishTransition();
     } else if (x.on_comp and self.list_layers.current(&self.comp.slot)) {
         // DWM plays it: nothing to draw until it lands.
         return;
     }
     _ = w32.InvalidateRect(self.hwnd, null, 0);
+}
+
+/// The transition ran its time out: stop it and say who moved it. Both ends
+/// of a run come through here - the frame clock's tick, and a paint that
+/// arrives after the deadline because a busy UI thread let the tick slip
+/// (T2877: that paint used to drop it without the line, so a loaded box read
+/// as a transition that never landed).
+fn finishTransition(self: *PaneSidebar) void {
+    const x = self.xfade orelse return;
+    self.dropTransition();
+    // sidebar-transition-comp.ps1's oracle: who moved it.
+    log.info("pane sidebar transition done surface=rail compositor={} ui_steps={d}", .{ x.on_comp, x.ui_steps });
 }
 
 /// One frame of the transition into `hdc`: the frame after the change
@@ -4200,7 +4210,11 @@ fn paintTransition(self: *PaneSidebar, hdc: w32.HDC, w: i32, h: i32) bool {
     const x = &(self.xfade.?);
     const old = x.old orelse return false;
     const elapsed = w32.GetTickCount64() -| x.start_ms;
-    if (x.w != w or x.h != h or elapsed >= x.duration()) {
+    if (elapsed >= x.duration()) {
+        self.finishTransition();
+        return false;
+    }
+    if (x.w != w or x.h != h) {
         self.dropTransition();
         return false;
     }

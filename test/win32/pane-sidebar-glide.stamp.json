@@ -1,19 +1,16 @@
 {
     "guard":  "pane-sidebar-glide",
     "script":  "test/win32/pane-sidebar-glide.ps1",
-    "generated":  "2026-12-02T14:44:39-08:00",
-    "commit":  "4555761e53",
+    "generated":  "2026-12-02T15:21:19-08:00",
+    "commit":  "559edf2cd3",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar_transition.zig",
-                        "src/apprt/win32/pane_sidebar_xfade.zig",
-                        "src/apprt/win32/pane_stack_slide.zig",
                         "src/apprt/win32/PaneSidebar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_transition.zig":  "44fdbc9eeac74506d235ddaa37a275b6abe3e99bd160f2ba6a511f10c21fdad9",
                   "src/apprt/win32/pane_sidebar_xfade.zig":  "560ea4fdf6c264e3bc1a99810880008917a4b87eb789fb3f1a1dd231f4f83310",
                   "src/apprt/win32/pane_stack_slide.zig":  "061e6f83b104b70a57f0deafd11015adf7cd002f6f0e2227563500b1f5371870",
-                  "src/apprt/win32/PaneSidebar.zig":  "84463dcea35fd21908a18da1fab2935b8137b33187cf4dffd86a7badd1e0d035",
+                  "src/apprt/win32/PaneSidebar.zig":  "d0070d9cb048d5c265e03e006df3d2d4a0fe32b8630f314b47dce8c1690891d9",
                   "test/win32/pane-sidebar-glide.ps1":  "595621a67a38a2da7d7afead2f42ac584a6df75ea2d72c9d9c7787b745a79404"
               },
     "code":  {

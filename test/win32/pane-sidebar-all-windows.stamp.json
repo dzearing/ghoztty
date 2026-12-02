@@ -1,11 +1,9 @@
 {
     "guard":  "pane-sidebar-all-windows",
     "script":  "test/win32/pane-sidebar-all-windows.ps1",
-    "generated":  "2026-12-02T14:41:01-08:00",
-    "commit":  "4555761e53",
+    "generated":  "2026-12-02T15:19:39-08:00",
+    "commit":  "559edf2cd3",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar_transition.zig",
-                        "src/apprt/win32/pane_sidebar_xfade.zig",
                         "src/apprt/win32/PaneSidebar.zig"
                     ],
     "files":  {
@@ -13,7 +11,7 @@
                   "src/apprt/win32/pane_sidebar_outline.zig":  "152599d90d6e3043f489feb406d36848f4b671a692bcdfd6dbb52e09254d345d",
                   "src/apprt/win32/pane_sidebar_transition.zig":  "44fdbc9eeac74506d235ddaa37a275b6abe3e99bd160f2ba6a511f10c21fdad9",
                   "src/apprt/win32/pane_sidebar_xfade.zig":  "560ea4fdf6c264e3bc1a99810880008917a4b87eb789fb3f1a1dd231f4f83310",
-                  "src/apprt/win32/PaneSidebar.zig":  "84463dcea35fd21908a18da1fab2935b8137b33187cf4dffd86a7badd1e0d035",
+                  "src/apprt/win32/PaneSidebar.zig":  "d0070d9cb048d5c265e03e006df3d2d4a0fe32b8630f314b47dce8c1690891d9",
                   "test/win32/pane-sidebar-all-windows.ps1":  "5a77762004ea84298bce82659b5f47bf222e0be17a2a701b294440461921ef57"
               },
     "code":  {

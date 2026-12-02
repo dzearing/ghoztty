@@ -1,3 +1,4 @@
+# @timing-sensitive - its stepped arm needs the UI thread to paint a frame inside a 220-300 ms transition, and box load from scripts beside it starved that (T2877), so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
 # T2802 acceptance: the pane sidebar's list transitions - the scope slide
 # (this window <-> all windows) and a group's fold - run on the column's own
 # composition tree (T2765) instead of being composed from three DIBs on every
