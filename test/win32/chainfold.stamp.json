@@ -1,20 +1,20 @@
 {
     "guard":  "chainfold",
     "script":  "test/win32/chainfold.ps1",
-    "generated":  "2026-11-27T03:58:34-08:00",
-    "commit":  "9703a47f4a",
+    "generated":  "2026-12-02T02:17:39-08:00",
+    "commit":  "62d3e923a2",
     "uncommitted":  [
                         "docs/design/t2485-chainfold/tools/record-chainfold.ps1",
                         "test/win32/chainfold.ps1"
                     ],
     "files":  {
-                  "docs/design/t2485-chainfold/tools/record-chainfold.ps1":  "edd56eb51860b5e9ed737bab6d2bfd4e464fbb0d87eabd93427864e1f34b5b7d",
-                  "test/win32/chainfold.ps1":  "4d1f4f1c741e11c387a34e63e1b71eaafd09e37fd0cee5c92005871182a1c86d",
+                  "docs/design/t2485-chainfold/tools/record-chainfold.ps1":  "80b7184623db9ca5ca879a5746151e2d9c68285586549cc22480c65b1d133262",
+                  "test/win32/chainfold.ps1":  "8c616c2b4309c7f80401c6806b5f4b4619281807e733ca679312dce1facde811",
                   "test/win32/lib/ChainFoldOracle.ps1":  "6e774b2679c3acb1172991c393b17d36b1524fa4cd843863eacc1848c8fa3423"
               },
     "code":  {
-                 "docs/design/t2485-chainfold/tools/record-chainfold.ps1":  "code1:4a7b3df84d6869a50cb7202145694d2e0adb6a5e19c173a992b59d5434d13863",
-                 "test/win32/chainfold.ps1":  "code1:484a3dc2459857c6053ef04672ad6ff77329a2f675769dd84aa030b263e6c481",
+                 "docs/design/t2485-chainfold/tools/record-chainfold.ps1":  "code1:cde0c5b479c5cfffcb44f1d3bc88d5c7dbb4a1b12e696ce1113006e32f31c6c2",
+                 "test/win32/chainfold.ps1":  "code1:ab6fd3ac20fff23739abb1ff97dded34984969b7d3db1075e110ed33abcabf90",
                  "test/win32/lib/ChainFoldOracle.ps1":  "code1:0bb8260e41802eeece1b05628281fa2a7b5b47e4129f58ee0ed43ebb9cebbe0d"
              }
 }

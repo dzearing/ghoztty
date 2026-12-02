@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T01:59:56-08:00",
-    "commit":  "2d4b800a0e",
+    "generated":  "2026-12-02T02:17:44-08:00",
+    "commit":  "62d3e923a2",
     "uncommitted":  [
-                        "test/win32/divider-ghost.ps1"
+                        "test/win32/chainfold.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -68,7 +68,7 @@
                   "test/win32/caller-anchor.ps1":  "6c5ce12b4624feb742eba828395db41c9959e3875db60a481e5ce4c92584a299",
                   "test/win32/caption-bar.ps1":  "0590f9896b5991dc98e5a26903370b626f243c70632ccc1abcb93b17a5aa6d78",
                   "test/win32/caption-click-modal.ps1":  "e66ad48137be5cf233ca5e8b2087bb47d6a40782556b2d5bbda642e62f70da3c",
-                  "test/win32/chainfold.ps1":  "4d1f4f1c741e11c387a34e63e1b71eaafd09e37fd0cee5c92005871182a1c86d",
+                  "test/win32/chainfold.ps1":  "8c616c2b4309c7f80401c6806b5f4b4619281807e733ca679312dce1facde811",
                   "test/win32/checkout-guard.ps1":  "724f046a0bd26214db4f4805321f3976bb193c5d7be9b8d0a2140179063bd508",
                   "test/win32/chooser-close-chord.ps1":  "f71f2d5476086e22d6dbabc7f791f88f52748a44a6504f045b2e0903d6bd0057",
                   "test/win32/chooser-conn-pool.ps1":  "98cba556240c8e5c20f2064d05bb08a23e3e265d8eb233185ebaa59e63e7e0a2",

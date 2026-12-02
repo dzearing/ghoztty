@@ -42,11 +42,12 @@
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
   powershell -NoProfile -File test\win32\chainfold.ps1
-  powershell -NoProfile -File test\win32\chainfold.ps1 -Live -Exe temp\t2485-rel\bin\ghoztty.exe [-WinW 3000 -WinH 1700]
+  powershell -NoProfile -File test\win32\chainfold.ps1 -Live -Exe temp\t2485-rel\bin\ghoztty.exe [-WinW 3000 -WinH 1700] [-Expand]
 #>
 [CmdletBinding()]
 param(
     [switch]$Live,
+    [switch]$Expand,
     [string]$Exe = '',
     [int]$WinW = 1600,
     [int]$WinH = 800
@@ -323,14 +324,14 @@ try {
         if (-not $Exe -or -not (Test-Path $Exe)) { throw "-Live needs -Exe <a ReleaseFast ghoztty.exe outside the install>, got '$Exe'" }
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $out = Join-Path $repo "temp\chainfold-live\$stamp"
-        'L. live: the chain-fold drag on a release build, every frame'
+        "L. live: the chain-fold drag on a release build, every frame$(if ($Expand) { ' (a blade EXPANDING: one click on the first blade after a fold, T2462)' })"
         # Keep the app's ring trace with every live run: a red frame is only
         # worth the idle slot it cost if ringmap.py can say what committed in it
         # (2026-11-01: a near-full run went red with no app.log to map).
         $priorTrace = $env:GHOZTTY_STACK_TRACE
         $env:GHOZTTY_STACK_TRACE = 'ring'
         try {
-            $rec = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'docs\design\t2485-chainfold\tools\record-chainfold.ps1') -Exe $Exe -Out $out -WinW $WinW -WinH $WinH -QueueGB $(if ($WinW -gt 2000) { 16 } else { 3 }) -StdErr (Join-Path $out 'app.log') 2>&1 | ForEach-Object { "$_" }
+            $rec = & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'docs\design\t2485-chainfold\tools\record-chainfold.ps1') -Exe $Exe -Out $out -WinW $WinW -WinH $WinH -QueueGB $(if ($WinW -gt 2000) { 16 } else { 3 }) -StdErr (Join-Path $out 'app.log') @(if ($Expand) { '-Expand' }) 2>&1 | ForEach-Object { "$_" }
         } finally { $env:GHOZTTY_STACK_TRACE = $priorTrace }
         $rec | ForEach-Object { "  $_" }
         . (Join-Path $PSScriptRoot 'lib\OccludedDisplay.ps1')

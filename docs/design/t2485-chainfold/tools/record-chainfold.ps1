@@ -5,7 +5,7 @@
   its right chain-collapse, and writes EVERY composed frame of the window rect
   as PNG plus a timeline.json. Gated on nobody being at the box.
 
-  powershell -NoProfile -File docs\design\t2485-chainfold\tools\record-chainfold.ps1 -Exe <ghoztty.exe> -Out <dir> [-Panes 6] [-WinW 1600] [-WinH 800] [-DragPanes 3.4] [-DragMs 1600]
+  powershell -NoProfile -File docs\design\t2485-chainfold\tools\record-chainfold.ps1 -Exe <ghoztty.exe> -Out <dir> [-Panes 6] [-WinW 1600] [-WinH 800] [-DragPanes 3.4] [-DragMs 1600] [-Expand]
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
@@ -17,6 +17,7 @@ param(
     [string]$Style = '',
     [string]$StdErr = '',                  # keep the app's log (debug build + GHOZTTY_LOG=debug)
     [int]$SampleEvery = 1,                 # 1 = a PNG of every frame; large = timing only (the PNG writer loads the box)
+    [switch]$Expand,                       # T2462: film the unfold (an unrecorded fold drag first, then the drag back)
     [int]$QueueGB = 3                      # frames waiting for the PNG writer; a near-full-monitor frame is ~31 MB, so 3 GB holds ~96 and the rest drop
 )
 $ErrorActionPreference = 'Stop'
@@ -48,7 +49,11 @@ function PaneArgv([int]$i) {
 }
 
 $env:GHOZTTY_NO_STARTUP_ESCAPE = '1'
-$argv = @('--config-default-files=false', '--session-persistence=false', "--config-file=$conf", '-e') + (PaneArgv 1)
+# Start-Process -ArgumentList does not quote its elements, so pane 1's
+# -Command text was re-tokenized and its shell printed a parse error in every
+# film until 2026-12-02 (T2462); quote any element with a space in it.
+$argv = @('--config-default-files=false', '--session-persistence=false', "--config-file=$conf", '-e') + (PaneArgv 1) |
+    ForEach-Object { if ("$_" -match '\s') { '"' + $_ + '"' } else { $_ } }
 $proc = if ($StdErr) { Start-Process -FilePath $Exe -ArgumentList $argv -PassThru -RedirectStandardError $StdErr } else { Start-Process -FilePath $Exe -ArgumentList $argv -PassThru }
 try {
     $top = [IntPtr]::Zero
@@ -92,9 +97,41 @@ try {
     $geo = [ordered]@{ scale = $scale; window = $fr; panes = $rects; grip = @($gx, $gy); target = @($tx, $gy); dragMs = $DragMs; exe = $Exe }
     [IO.File]::WriteAllText((Join-Path $Out 'geometry.json'), ($geo | ConvertTo-Json -Depth 6))
 
+    # -Expand (T2462): film a blade EXPANDING instead (T2457's blade -> pane).
+    # An unrecorded fold drag goes first; the recorded input is then one click
+    # on the first blade, so the oracle's end states are "folded" and "that
+    # blade opened". A click has no pointer motion, so criterion d is vacuous
+    # here; a, b and c score the glide open.
+    if ($Expand) {
+        $pre = New-FrameLabPath 1000
+        [void]$pre.MoveTo($gx, $gy); [void]$pre.Hold(200); [void]$pre.Press(); [void]$pre.Hold(150)
+        [void]$pre.Line($tx, $gy, $DragMs); [void]$pre.Hold(400); [void]$pre.Release(); [void]$pre.Hold(200)
+        $preRun = Invoke-FrameLabInput -Path ($pre.Build()) -Presence (Get-UserPresence -CarryOwnInput)
+        if ($preRun.Skipped -or $preRun.AbortReason) { "SKIP fold prelude not played: $($preRun.SkipReason)$($preRun.AbortReason)"; exit 3 }
+        Save-OwnInputLedger
+        # The fold drag loses the window its topmost slot (a maximized window
+        # under it covered the blades on 2026-12-02); put it back, same rect.
+        [void][GflWin]::Place($top, $work[0] + 20, $work[1] + 20, $w, $h)
+        Start-Sleep -Milliseconds 1500
+        $folded = @([GflWin]::Children($top, 'GhozttyTerminal') | ForEach-Object { ConvertFrom-FrameLabChildRect $_ } | Sort-Object X)
+        # The open panes keep a full-height child; a folded one does not show
+        # one. The first blade is the strip just right of the last open pane.
+        $open = @($folded | Where-Object { $_.W -gt (60 * $scale) })
+        $edge = ($open | ForEach-Object { $_.X + $_.W } | Measure-Object -Maximum).Maximum
+        $bx = [int]($edge + 24 * $scale)
+        $geo.folded = $folded; $geo.blade = @($bx, $gy); $geo.expand = $true
+        $geo.grip = @($bx, $gy); $geo.target = @($bx, $gy)
+        [IO.File]::WriteAllText((Join-Path $Out 'geometry.json'), ($geo | ConvertTo-Json -Depth 6))
+        $gx = $bx; $tx = $bx
+    }
+
     $pb = New-FrameLabPath 1000
-    [void]$pb.MoveTo($gx, $gy); [void]$pb.Hold(200); [void]$pb.Press(); [void]$pb.Hold(150)
-    [void]$pb.Line($tx, $gy, $DragMs); [void]$pb.Hold(900); [void]$pb.Release(); [void]$pb.Hold(400)
+    if ($Expand) {
+        [void]$pb.MoveTo($gx, $gy); [void]$pb.Hold(300); [void]$pb.Press(); [void]$pb.Hold(60); [void]$pb.Release(); [void]$pb.Hold(1200)
+    } else {
+        [void]$pb.MoveTo($gx, $gy); [void]$pb.Hold(200); [void]$pb.Press(); [void]$pb.Hold(150)
+        [void]$pb.Line($tx, $gy, $DragMs); [void]$pb.Hold(900); [void]$pb.Release(); [void]$pb.Hold(400)
+    }
     $path = $pb.Build()
 
     # run23 (2026-10-30): another window sat over the test window, so the
@@ -106,13 +143,25 @@ public static class T2485Hit {
     [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
     [DllImport("user32.dll")] static extern IntPtr WindowFromPhysicalPoint(P p);
     [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
-    public static long RootAt(int x, int y) { var p = new P(); p.X = x; p.Y = y; return GetAncestor(WindowFromPhysicalPoint(p), 2).ToInt64(); }
+    // WindowFromPhysicalPoint is a no-op since Windows 8.1: in this DPI-unaware
+    // process it read physical x as logical, so on a 125% monitor every point
+    // right of x/1.25 hit whatever sat behind (T2462, 2026-12-02). Hit-test
+    // per-monitor aware instead, where physical is what WindowFromPoint takes.
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    static IntPtr At(int x, int y) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try { var p = new P(); p.X = x; p.Y = y; return WindowFromPhysicalPoint(p); }
+        finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    }
+    public static long RootAt(int x, int y) { return GetAncestor(At(x, y), 2).ToInt64(); }
+    // A blade's face is an owned popup of the window (T2462 -Expand).
+    public static long OwnerAt(int x, int y) { return GetAncestor(At(x, y), 3).ToInt64(); }
 }
 '@
     }
     foreach ($pt in @(@($gx, $gy), @($tx, $gy))) {
-        $root = [T2485Hit]::RootAt($pt[0], $pt[1])
-        if ($root -ne ([IntPtr]$top).ToInt64()) { "SKIP covered: window $root, not the test window, is at $($pt[0]),$($pt[1])"; exit 3 }
+        $root = $(if ($Expand) { [T2485Hit]::OwnerAt($pt[0], $pt[1]) } else { [T2485Hit]::RootAt($pt[0], $pt[1]) })
+        if ($root -ne ([IntPtr]$top).ToInt64()) { "SKIP covered: window $root, not the test window $(([IntPtr]$top).ToInt64()), is at $($pt[0]),$($pt[1]) (at the window's centre: $([T2485Hit]::RootAt($fr[0] + [int]($fr[2] / 2), $pt[1]))); sweep: $((0..19 | ForEach-Object { $sx = $fr[0] + [int]($fr[2] * $_ / 20); "$sx=$(if ([T2485Hit]::RootAt($sx, $pt[1]) -eq ([IntPtr]$top).ToInt64()) { 'T' } else { 'x' })" }) -join ' ')"; exit 3 }
     }
 
     $s = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -PngDir $frames -SampleEvery $SampleEvery -QueueBytes ([long]$QueueGB * 1GB)
