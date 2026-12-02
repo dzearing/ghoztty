@@ -1,0 +1,20 @@
+{
+  "version": "1.57.5",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The hero slide now goes over the window's glow and card layers, and every compositor layer says which end of the stack it joins." },
+        { "text": "Pane headers no longer keep old ink after a pane closes or moves in rearrange mode." },
+        { "text": "The divider test's leftover-line self-check can see leftover lines again." },
+        { "text": "Hover checks over empty space no longer mistake the terminal caret for a hover." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A pane card's outline and shadow can now be drawn once and stretched to any width." },
+        { "text": "Glass pane cards now ride the compositor whole during a glide, so the desk no longer redraws them when they move." },
+        { "text": "Glass stacks' folded strips put their blade shadows on the compositor too." },
+        { "text": "A busy row's name and icon lie over its sidebar sheen again, so the glint no longer dims the label in light mode." },
+        { "text": "The tray's divider and caption slide with a dragged pane's rows on the system compositor, so a pane drag across the tray no longer repaints the sidebar per frame." }
+      ] }
+  ]
+}
