@@ -1,0 +1,10 @@
+{
+  "version": "1.57.8",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A left-edge window grow now tells the web page its new size before the frame moves, as a right-edge grow already did." },
+        { "text": "A blade opened by a click now glides out showing its text already wrapped to the width it opens to, instead of re-wrapping after it lands." }
+      ] }
+  ]
+}
