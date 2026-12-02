@@ -1341,6 +1341,16 @@ pub const FullWhy = enum(u8) { none, canvas, style, cards, strips, area };
 pub var full_why: FullWhy = .none;
 pub var full_permille: u16 = 0;
 
+var whole_shared_off_state: ?bool = null;
+
+/// `GHOZTTY_DESK_WHOLE_SERIAL=1` composes a whole desk on the UI thread alone,
+/// as before T4024, for an A/B film of the shared one.
+fn wholeSharedOff() bool {
+    if (whole_shared_off_state == null)
+        whole_shared_off_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DESK_WHOLE_SERIAL");
+    return whole_shared_off_state.?;
+}
+
 /// More rectangles than this in the window's invalid region and it goes in
 /// as its bounding box, as it did before T2774.
 pub const ALSO_MAX = 16;
@@ -1610,7 +1620,8 @@ pub fn paint(
     self.last_stamps.rects = if (done) @intCast(partial.rects.len) else 0;
     self.last_rects = if (done) partial.rects else null;
     self.composed_permille +%= if (done) @intCast(@divFloor(partial.rects.area() * 1000, @as(i64, w) * h)) else 1000;
-    if (done) self.memo_partial +|= 1 else compose(comp.pixels(), desk.pixels(), @intCast(w), @intCast(h), cards, strips, style, bar, prep);
+    if (done) self.memo_partial +|= 1 else if (!composeWholeShared(comp.pixels(), desk.pixels(), @intCast(w), @intCast(h), cards, strips, style, bar, prep, if (wholeSharedOff()) .none else .auto))
+        compose(comp.pixels(), desk.pixels(), @intCast(w), @intCast(h), cards, strips, style, bar, prep);
     _ = w32.QueryPerformanceCounter(&tq_compose);
     // What changed on the window, for a paint that blits only that: the
     // rectangles composed, and every light's ring before and after - one
@@ -2481,6 +2492,82 @@ fn composeRectsShared(
     };
     var wg: std.Thread.WaitGroup = .{};
     for (1..n_jobs) |i| pool.spawnWg(&wg, SharedCtx.run, .{ &ctx, i });
+    ctx.run(0);
+    pool.waitAndWork(&wg);
+    return true;
+}
+
+/// One row band of a shared whole compose (T4024): every band reads the same
+/// scene and writes only its own rows of `buf`.
+const WholeCtx = struct {
+    buf: []u32,
+    desk: []const u32,
+    w: usize,
+    h: usize,
+    bands: usize,
+    cards: []const pane_elevation.Card,
+    strips: []const pane_stack_strip.Band,
+    style: pane_elevation.CardStyle,
+    bar: ?Bar,
+    prep: ?*const pane_elevation.Prepared,
+
+    fn run(ctx: *const WholeCtx, i: usize) void {
+        const rows = sheet_workers.bandRows(ctx.h, ctx.bands, i);
+        if (rows.end <= rows.start) return;
+        const r: busy_light.Rect = .{ .left = 0, .top = @intCast(rows.start), .right = @intCast(ctx.w), .bottom = @intCast(rows.end) };
+        // A band the buffer's full width is a run of its rows, so it is
+        // composed where it lies - no scratch, no copy.
+        composeIn(ctx.buf[rows.start * ctx.w ..][0 .. (rows.end - rows.start) * ctx.w], null, ctx.desk, ctx.w, r, ctx.cards, ctx.strips, ctx.style, ctx.bar, ctx.prep);
+    }
+};
+
+/// `compose` shared among the sheet workers by row bands (T4024). A whole
+/// compose ran on the UI thread alone after T2946 shared the partial one: a
+/// blade-open click at 4K re-lays three quarters of the desk, so `dirty` sends
+/// it whole, and that was 9.2 ms of the click's 26 ms pass while a partial
+/// compose of the next tick ran at well under that per pixel. A compose is the
+/// same function of a pixel's place whichever rect lays it, so the pixels are
+/// `compose`'s. False when it is the caller's alone to do: too small to
+/// share, no workers, more cards or strips than `composeIn` holds, or a glass
+/// band, which reads a desk copy a band of the buffer cannot be.
+fn composeWholeShared(
+    buf: []u32,
+    desk: []const u32,
+    w: usize,
+    h: usize,
+    cards: []const pane_elevation.Card,
+    strips: []const pane_stack_strip.Band,
+    style: pane_elevation.CardStyle,
+    bar: ?Bar,
+    prep: ?*const pane_elevation.Prepared,
+    par_workers: Workers,
+) bool {
+    if (cards.len > Memo.MAX_CARDS or strips.len > Memo.MAX_STRIPS) return false;
+    for (strips) |s| if (s.band and s.glass != null) return false;
+    const pool: *std.Thread.Pool, const workers: usize = switch (par_workers) {
+        .none => return false,
+        .auto => if (w * h < sheet_workers.min_parallel_px)
+            return false
+        else if (sheet_workers.shared()) |sh| .{ sh.pool, sh.workers } else return false,
+        .pool => |p| .{ p.pool, p.workers },
+    };
+    if (workers == 0 or h < 2) return false;
+    const bands = @min(sheet_workers.bandCount(w, h, workers), MAX_SHARED_JOBS);
+    if (bands < 2) return false;
+    const ctx: WholeCtx = .{
+        .buf = buf,
+        .desk = desk,
+        .w = w,
+        .h = h,
+        .bands = bands,
+        .cards = cards,
+        .strips = strips,
+        .style = style,
+        .bar = bar,
+        .prep = prep,
+    };
+    var wg: std.Thread.WaitGroup = .{};
+    for (1..bands) |i| pool.spawnWg(&wg, WholeCtx.run, .{ &ctx, i });
     ctx.run(0);
     pool.waitAndWork(&wg);
     return true;
@@ -3939,6 +4026,59 @@ test "T2732: overlapping rects are each laid once, and every pixel of their unio
         const inter: i64 = if (ir > il and ib > it) @as(i64, ir - il) * (ib - it) else 0;
         try testing.expectEqual(Memo.Rects.areaOf(a) - inter, area);
     }
+}
+
+test "T4024: a whole compose shared among workers by row bands is the serial compose, to the bit" {
+    const testing = std.testing;
+    if (@import("builtin").single_threaded) return error.SkipZigTest;
+    // Tall enough to cut into many bands, so a band edge runs through the
+    // cards' rounded corners, their shadows, a blade and the bar's glow.
+    const w = 640;
+    const h = 420;
+    const desk = try testing.allocator.alloc(u32, w * h);
+    defer testing.allocator.free(desk);
+    for (desk, 0..) |*p, i| p.* = @truncate((i *% 2654435761) & 0x00FF_FFFF);
+    const full = try testing.allocator.alloc(u32, w * h);
+    defer testing.allocator.free(full);
+    const comp = try testing.allocator.alloc(u32, w * h);
+    defer testing.allocator.free(comp);
+    const page: color_math.Rgb = .{ .r = 250, .g = 250, .b = 250 };
+    const nav: color_math.Rgb = .{ .r = 230, .g = 232, .b = 236 };
+    const cards = [_]pane_elevation.Card{
+        .{ .left = 10, .top = 12, .right = 230, .bottom = 200 },
+        .{ .left = 245, .top = 12, .right = 420, .bottom = 410, .shadow = 0.7, .fill = page, .head = nav, .head_bottom = 52 },
+        .{ .left = 10, .top = 215, .right = 230, .bottom = 410 },
+        .{ .left = 435, .top = 12, .right = 600, .bottom = 410 },
+    };
+    const rgb: color_math.Rgb = .{ .r = 60, .g = 60, .b = 70 };
+    const strips = [_]pane_stack_strip.Band{
+        .{ .tab = .{ .left = 605, .top = 12, .right = 625, .bottom = 410 }, .axis = .horizontal, .rgb = rgb, .leads = false, .collapse = 0.4 },
+    };
+    const bar: Bar = .{ .core = .{ .left = 231, .top = 12, .right = 244, .bottom = 410 }, .color = .{ .r = 90, .g = 140, .b = 250 }, .strength = .drag };
+    const glow = [_]pane_elevation.Glow{.{ .card = 1, .level = 1 }};
+    for ([_]bool{ false, true }) |glass| for ([_]f32{ 1, 1.5 }) |scale| {
+        const style: pane_elevation.CardStyle = .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = scale, .glass = glass, .glows = &glow };
+        var prep = pane_elevation.prepare(style);
+        defer prep.deinit();
+        compose(full, desk, w, h, &cards, &strips, style, bar, &prep);
+        for ([_]usize{ 1, 3 }) |nw| {
+            var pool: std.Thread.Pool = undefined;
+            try pool.init(.{ .allocator = testing.allocator, .n_jobs = nw });
+            defer pool.deinit();
+            @memset(comp, 0xDEAD_BEEF);
+            try testing.expect(composeWholeShared(comp, desk, w, h, &cards, &strips, style, bar, &prep, .{ .pool = .{ .pool = &pool, .workers = nw } }));
+            try testing.expectEqualSlices(u32, full, comp);
+        }
+    };
+    // The caller's alone: no workers, or a glass band (it reads a desk copy).
+    try testing.expect(!composeWholeShared(comp, desk, w, h, &cards, &strips, .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1 }, null, null, .none));
+    var pool: std.Thread.Pool = undefined;
+    try pool.init(.{ .allocator = testing.allocator, .n_jobs = 2 });
+    defer pool.deinit();
+    const glassy = [_]pane_stack_strip.Band{
+        .{ .tab = .{ .left = 605, .top = 12, .right = 625, .bottom = 410 }, .axis = .horizontal, .rgb = rgb, .leads = false, .glass = .{ .bg = .{ .r = 20, .g = 20, .b = 24 }, .sheet = .{} } },
+    };
+    try testing.expect(!composeWholeShared(comp, desk, w, h, &cards, &glassy, .{ .fill = .{ .r = 24, .g = 26, .b = 30 }, .is_light = false, .scale = 1, .glass = true }, null, null, .{ .pool = .{ .pool = &pool, .workers = 2 } }));
 }
 
 test "T2732: the extra element is the one that leaves the most pairs equal" {
