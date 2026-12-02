@@ -6010,6 +6010,7 @@ pub fn handleResize(self: *Surface, width: u32, height: u32) void {
         .live = self.in_live_resize or self.parent_window.in_live_layout,
         .window_pixels_show = resize_paint.windowPixelsShow(self.parent_window.presenter != null, self.spans_banner_band),
         .translucent = self.parent_window.translucent or self.app.config.@"background-opacity" < 1.0,
+        .keep_vacated = self.parent_window.keep_vacated_gutters,
     })) {
         if (cost_on) _ = w32.QueryPerformanceCounter(&cost_t[1]);
         self.fillUncoveredStrips(width, height);

@@ -181,6 +181,13 @@ pub const StripFill = struct {
     /// The window is translucent (`background-opacity` < 1): an opaque GDI
     /// fill there would stop the desktop showing through the grown strip.
     translucent: bool,
+    /// `GHOZTTY_KEEP_VACATED_GUTTERS` is set (T4004): the measurement knob
+    /// that puts the pre-T2418 paint model back so `split-divider.ps1`'s
+    /// T734 control can count the stale divider lines a drag leaves. This
+    /// fill covers those same pixels from the pane's side (T2651), so the
+    /// knob has to switch it off too, or the control reads one line and can
+    /// never show its counter saying more. Nothing in the product sets it.
+    keep_vacated: bool = false,
 };
 
 /// Whether `uncoveredStrips` gets the background fill (T2485 D18, T2630).
@@ -201,7 +208,7 @@ pub fn windowPixelsShow(on_presenter: bool, comp_path: bool) bool {
 }
 
 pub fn fillsUncoveredStrips(s: StripFill) bool {
-    return s.live and s.window_pixels_show and !s.translucent;
+    return s.live and s.window_pixels_show and !s.translucent and !s.keep_vacated;
 }
 
 pub fn uncoveredStrips(presented: u64, width: u32, height: u32) Uncovered {
@@ -537,6 +544,15 @@ test "T2651: a composition-path pane's window pixels show past its frame; only t
     try std.testing.expect(!windowPixelsShow(true, false));
     try std.testing.expect(!windowPixelsShow(true, true));
     try std.testing.expect(fillsUncoveredStrips(.{ .live = true, .window_pixels_show = windowPixelsShow(false, true), .translucent = false }));
+}
+
+test "T4004: the keep-vacated measurement knob switches the strip fill off, and only that changes" {
+    // Every case that fills without the knob is turned off by it, so the
+    // stale lines the T734 control counts are not covered from the pane side.
+    try std.testing.expect(!fillsUncoveredStrips(.{ .live = true, .window_pixels_show = true, .translucent = false, .keep_vacated = true }));
+    try std.testing.expect(!fillsUncoveredStrips(.{ .live = true, .window_pixels_show = windowPixelsShow(false, true), .translucent = false, .keep_vacated = true }));
+    // Its default is off: the product's fill is untouched.
+    try std.testing.expect(fillsUncoveredStrips(.{ .live = true, .window_pixels_show = true, .translucent = false }));
 }
 
 test "a batch's held resizes keep one entry per pane, at its last size, in arrival order" {

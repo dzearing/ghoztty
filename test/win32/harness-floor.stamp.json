@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-01T17:17:33-08:00",
-    "commit":  "424939eee3",
+    "generated":  "2026-12-01T18:32:43-08:00",
+    "commit":  "e997b9dd52",
     "uncommitted":  [
-                        "test/win32/chrome-merged-row.ps1"
+                        "test/win32/split-divider.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -580,7 +580,7 @@
                   "test/win32/soak-daemon.ps1":  "7c34969f977bc70c1b4348444ab5288937e1f3a711a5d457bb0238c7b16f81c3",
                   "test/win32/split-dim.ps1":  "f7fddb7e47fe4b82b735103e1f4abcea05e9ec40be893c9bb35590098f611a30",
                   "test/win32/split-dim-viewer.ps1":  "c499244428b1c2bd391ece8bee8d306226046836508ef9e23cd04f281e5377f3",
-                  "test/win32/split-divider.ps1":  "3663d3100ad3d409472adfe0675c4897599a1a27db9c1888be7405f826caa649",
+                  "test/win32/split-divider.ps1":  "382f15d6b451135bd1acc452a1182126c257d45e522eb1af7146e2062fd6c565",
                   "test/win32/split-inherit-cwd.ps1":  "adccc98d8251ea9e3ee3cc407fc29daa8e7f56e11c57ed0d50d50527ab04b998",
                   "test/win32/split-name-collision.ps1":  "5064c7b9a869a94f8023ec1afc83d5a5ea9ff17291e1e922f7840910c46299d2",
                   "test/win32/split-zoom-nav.ps1":  "8e1ad86aa8265a425b5cba060c5e51e2d27bc32b0ae877a8319abf9db75a9095",

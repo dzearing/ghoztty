@@ -1057,7 +1057,7 @@ function Measure-CrossPaneRuns([IntPtr]$top, [string]$axis, $barRgb = $null) {
         }
         $strip = Read-ShotLine $shot $fixed $lo $hi $horiz
         $runs = Count-ColorRuns $strip 0 255 0
-        $raw = $null
+        $raw = $null; $rawColors = ''
         $rawShot = Get-TestChromePixels -Window $top -AllowUniform
         try {
             $rawLine = Read-ShotLine $rawShot $fixed $lo $hi $horiz
@@ -1066,11 +1066,18 @@ function Measure-CrossPaneRuns([IntPtr]$top, [string]$axis, $barRgb = $null) {
             # what a drag frame leaves behind in the parent is a bar, not a
             # green line - count those too.
             if ($null -ne $barRgb) { $raw += Count-ColorRuns $rawLine $barRgb[0] $barRgb[1] $barRgb[2] }
+            # What the raw line was made of, for a control that reads too few
+            # runs (T4004): a line of one colour is a capture that saw nothing.
+            $rawColors = (@($rawLine | Group-Object | Sort-Object Count -Descending | Select-Object -First 6 |
+                ForEach-Object { "$($_.Name)x$($_.Count)" }) -join ' ')
         }
         finally { Close-TestWindowPixels $rawShot }
         return [pscustomobject]@{
-            Ok = ($runs -eq 1); Runs = $runs; Raw = $raw
-            Detail = "runs $runs across $lo..$hi; the same scan un-composited: $raw"
+            Ok = ($runs -eq 1); Runs = $runs; Raw = $raw; RawColors = $rawColors
+            # T4004: on the composition chrome the "raw" read is the composed
+            # chrome capture (the parent's GDI surface no longer holds the
+            # desk), so name which surface the second count came from.
+            Detail = "runs $runs across $lo..$hi; the same scan on the $(if (Test-TestCompChromeOptedOut) { 'un-composited parent surface' } else { 'composed chrome capture' }): $raw"
         }
     } finally { Close-TestWindowComposite $shot }
 }
@@ -1201,7 +1208,7 @@ foreach ($axis in @('down', 'right')) {
         # user's "copies of the sizer" - so it is a claim, not a curiosity.
         # The counter's positive control is the -KeepVacated launch below.
         Assert ($wide.Raw -eq 1) `
-            "T734/$axis : the window's own surface keeps no stale lines under the panes either ($($wide.Raw) runs un-composited; T2418)"
+            "T734/$axis : the window's own surface keeps no stale lines under the panes either ($($wide.Raw) runs on the chrome capture; T2418)"
     }
     Assert (Test-PanesTile $gap $axis) `
         ("T155/$axis : the panes tile the split across the other axis, so the gap is the only " +
@@ -1263,6 +1270,20 @@ foreach ($axis in @('down', 'right')) {
 # the knob puts the old paint model back for one launch, and the scan on its
 # un-composited capture must find the lines again - which also shows the
 # T2418 fill is what took them away.
+#
+# On the GDI chrome (T4004). The knob is a paint-model switch for the window's
+# GDI surface: it leaves the old lines in the parent's backing store. On the
+# composition chrome (the default since T3954) the desk is a composition
+# visual, so the only capture that sees the chrome is the composed one - and
+# that one shows the panes covering the stale lines, exactly as the screen
+# does, so the control could never fire (it read 1 run). The control's
+# question is "can this counter count more than one?", and only the surface
+# the knob acts on can answer it, so this one launch - and its measurement,
+# which follows the same variable through Get-TestChromePixels - opts the
+# chrome out. The scored claims above stay on the default chrome.
+$priorCompChrome = $env:GHOZTTY_COMP_CHROME
+$env:GHOZTTY_COMP_CHROME = '0'
+try {
 $g = Start-T155Gui 'right' -KeepVacated
 if ($null -eq $g) {
     Write-Host "SKIP T734 control: GUI did not come up"; $script:skipped++
@@ -1287,10 +1308,15 @@ if ($null -eq $g) {
             Write-Host "SKIP T734 control: no composite ($(Get-LastCompositeError))"; $script:skipped++
         } else {
             Assert ($ctl.Raw -gt 1) `
-                "T734 control: with GHOZTTY_KEEP_VACATED_GUTTERS the same scan un-composited counts the stale lines ($($ctl.Raw) runs) - the counter can say more than one"
+                "T734 control: with GHOZTTY_KEEP_VACATED_GUTTERS (GDI chrome) the same scan un-composited counts the stale lines ($($ctl.Raw) runs) - the counter can say more than one"
+            if ($ctl.Raw -le 1) { Write-Host "  DEBUG T734 control raw line colours: $($ctl.RawColors)" }
         }
     }
     Stop-Process -Id $g.App.Pid -Force -ErrorAction SilentlyContinue
+}
+} finally {
+    if ($null -eq $priorCompChrome) { Remove-Item Env:\GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
+    else { $env:GHOZTTY_COMP_CHROME = $priorCompChrome }
 }
 
 # ---------------------------------------------------------------------------
