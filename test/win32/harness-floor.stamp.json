@@ -1,9 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-02T05:50:21-08:00",
-    "commit":  "d6c090d32f",
+    "generated":  "2026-12-02T10:05:01-08:00",
+    "commit":  "a9f5951985",
     "uncommitted":  [
+                        "test/win32/divider-flicker.ps1",
+                        "test/win32/lib/FrameLabDriver.ps1",
                         "test/win32/pane-stack-unfold.ps1"
                     ],
     "files":  {
@@ -152,7 +154,7 @@
                   "test/win32/desk-variant.ps1":  "321a8e458d4681fedae48c20a2c0e6e818e58b61729dace06e3fcb9f94c2334e",
                   "test/win32/dip-rounding-audit.ps1":  "8a3979da25d92635db2d67c480af57699a7a61c55331b19d8e56a3fab18d5f5b",
                   "test/win32/divergence-inventory.ps1":  "204e43a76176ef9d5536b00eff27c9af89be83bf0ea4032a9c2eb11a59eecc3b",
-                  "test/win32/divider-flicker.ps1":  "14d6fdbe07d04f6cc4bb419b2a94db0d4bb75315fe510f9588f927448f220c0c",
+                  "test/win32/divider-flicker.ps1":  "161f5254bd0f89c09217881e5560a986ec606458a5aeb9a8bb3ed7a6d7a12a20",
                   "test/win32/divider-ghost.ps1":  "eab4dea8efa2e8aac226ab28a45be09ae5c233a27a60857fa97a675731e8bc97",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
@@ -313,7 +315,7 @@
                   "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
                   "test/win32/lib/FrameLabCatalogue.ps1":  "a7f1cc92b0b7c69993ed3191b3510a44f0bf1f8c4222d15cd67502a79416ee26",
-                  "test/win32/lib/FrameLabDriver.ps1":  "f4fb4bfcb18cb8ab2d9172d8eeb18382b8c8a84329164d78b9ecaf413c7c2792",
+                  "test/win32/lib/FrameLabDriver.ps1":  "aa6b661ef5e00f84e7fa35b45d3d57657566ec690c06d86fc9e4330c766dcfff",
                   "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441",
                   "test/win32/lib/FrameLabLiveScene.ps1":  "a3b7b2d008c0a28113f6658b0b6672810216857e365948d7136deea1266fe0cd",
                   "test/win32/lib/FrameLabReport.ps1":  "ef71f0b8dfc91278328690dbdac7c9f507fe467a1906bc681dfd9d57bfe4f8ed",
@@ -458,7 +460,7 @@
                   "test/win32/pane-stack-strip.ps1":  "c688407d4ee7cc2d12bab7dfa90d72c64c599f8dd4386556023f0cb5f45741c5",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
-                  "test/win32/pane-stack-unfold.ps1":  "e85688379ba75ca0ada0242dc1cb528a863cfaa2cb9b1383269f4d7dff1cce52",
+                  "test/win32/pane-stack-unfold.ps1":  "6b1da9d375040a1c6d650eb3eacdcb4e7cf15573bc7185495457a8ae7548e80d",
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",

@@ -1,21 +1,21 @@
 {
     "guard":  "frame-lab",
     "script":  "test/win32/frame-lab.ps1",
-    "generated":  "2026-12-02T01:31:50-08:00",
-    "commit":  "2d4b800a0e",
+    "generated":  "2026-12-02T09:47:27-08:00",
+    "commit":  "a9f5951985",
     "uncommitted":  [
                         "test/win32/lib/FrameLabDriver.ps1"
                     ],
     "files":  {
                   "test/win32/frame-lab.ps1":  "ecf7abddce4062f3945679687b28ffc0ab94179fe86fd90cdae8a45f849f7d65",
                   "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
-                  "test/win32/lib/FrameLabDriver.ps1":  "f4fb4bfcb18cb8ab2d9172d8eeb18382b8c8a84329164d78b9ecaf413c7c2792",
+                  "test/win32/lib/FrameLabDriver.ps1":  "aa6b661ef5e00f84e7fa35b45d3d57657566ec690c06d86fc9e4330c766dcfff",
                   "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441"
               },
     "code":  {
                  "test/win32/frame-lab.ps1":  "code1:8b2589013463f4beddc0e4f0faca44e8796be8acf93a5afc637474c2b0101108",
                  "test/win32/lib/FrameCapture.ps1":  "code1:dfb232802301a82c2524ddd5958e7de157fe3f93cba2fc89fe55e707f65d97b2",
-                 "test/win32/lib/FrameLabDriver.ps1":  "code1:e4ac7dd5dd1dda5b9813febd29ee8cefe4ce44bb020c13392b8e6db64bff1073",
+                 "test/win32/lib/FrameLabDriver.ps1":  "code1:6cecf85829b91d9403fc1db7636cab670100c1d701dd5fe1901bb1bf4c97de94",
                  "test/win32/lib/FrameLabInput.ps1":  "code1:f3ea03e2ca6062559c6d51e78fdd97e994aa1699bb65aeec84bcca7dae56300d"
              }
 }

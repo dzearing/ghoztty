@@ -305,6 +305,24 @@ try {
             Assert 'E6 one occluded arm turns the whole run into SKIP ALL naming its log, before any verdict' (
                 $outDim[0] -match '^SKIP ALL: the display was occluded' -and ($outDim -join '|') -match 'arm-b' -and ($outDim -join '|') -cnotmatch 'VERDICT ALL PASS') ($outDim -join ' | ')
         } finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+
+        # ---- F. a cell's app is gone before the next one starts (T4014) -------
+        ''
+        'F. ending a cell waits for its app to exit, so the next launch is not killed by its teardown'
+        $psi = New-Object System.Diagnostics.ProcessStartInfo -Property @{
+            FileName = "$env:SystemRoot\System32\ping.exe"; Arguments = '-n 60 127.0.0.1'
+            UseShellExecute = $false; CreateNoWindow = $true }
+        $victim = [System.Diagnostics.Process]::Start($psi)
+        $null = $victim.Handle
+        try {
+            $gone = Stop-FrameLabApp -ProcessId $victim.Id
+            Assert 'F1 Stop-FrameLabApp returns $true only once the process has exited' ($gone -and $victim.HasExited) "gone=$gone exited=$($victim.HasExited)"
+        } finally { if (-not $victim.HasExited) { try { $victim.Kill() } catch { } } }
+        Assert 'F2 a pid that is not running reads as gone, and does not throw' (Stop-FrameLabApp -ProcessId $victim.Id)
+        $src = (Get-Content -Raw -LiteralPath $PSCommandPath) + (Get-Content -Raw -LiteralPath (Join-Path $PSScriptRoot 'lib\FrameLabDriver.ps1'))
+        $bare = [regex]::Matches($src, '(?m)^[^#\r\n]*Stop-Process -Id \$(proc\.Id|l\.Pid)\b')
+        Assert 'F3 neither the L cell teardown nor the frame-lab driver ends a cell with a bare Stop-Process' (
+            $bare.Count -eq 0 -and $src -match 'Stop-FrameLabApp -ProcessId \$proc\.Id' -and $src -match 'Stop-FrameLabApp -ProcessId \$l\.Pid') (($bare | ForEach-Object { $_.Value.Trim() }) -join ' | ')
     } else {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.
@@ -355,10 +373,16 @@ try {
                     $env:LOCALAPPDATA = $savedLad
                     if ($knob) { [Environment]::SetEnvironmentVariable($knob, $savedKnob) }
                 }
+                # Cache the handle now, or ExitCode reads empty once it is reaped.
+                try { $null = $proc.Handle } catch { }
                 try {
                     $top = [IntPtr]::Zero
                     for ($i = 0; $i -lt 100 -and $top -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 200; $top = [GflWin]::FindTop($proc.Id, 'GhozttyWindow') }
-                    if ($top -eq [IntPtr]::Zero) { Assert "L0 $cell the window appeared" $false; continue }
+                    if ($top -eq [IntPtr]::Zero) {
+                        # T4014: say whether it died (and how) or is still starting.
+                        $why = $(if ($proc.HasExited) { 'the app exited 0x{0:X8}' -f $proc.ExitCode } else { 'the app is alive and windowless' })
+                        Assert "L0 $cell the window appeared" $false "$why; stderr: $errlog"; continue
+                    }
                     $scale = [GflWin]::WindowDpi($top) / 96.0
                     $wa = [GflWin]::WorkArea($top)
                     $ww = [math]::Min((Get-TestChromeDip 1500 $scale), $wa[2] - (Get-TestChromeDip 160 $scale))
@@ -550,7 +574,9 @@ try {
                             $c.EdgeMismatch -eq 0) "mismatched=$($c.EdgeMismatch) lost=$($c.EdgeLost); first: $($c.EdgeWorst -join ' ')"
                     }
                 } finally {
-                    try { Stop-Process -Id $proc.Id -Force } catch { }
+                    # T4014: wait for it to be GONE - the next cell's launch
+                    # in a dying console's shadow is killed by a Ctrl-C exit.
+                    if (-not (Stop-FrameLabApp -ProcessId $proc.Id)) { "  WARNING: the $cell app outlived its kill by 10 s" }
                 }
             }
         }

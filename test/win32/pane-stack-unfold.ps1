@@ -252,7 +252,13 @@ try {
     # thread's debounce - the film's case, where the carried frame kept the
     # fold-time wrap. A pane at its prompt reflows at once and hid it.
     & $exe +send-keys --target=s2 'ping -n 600 127.0.0.1' Enter | Out-Null
-    Start-Sleep -Milliseconds 1500
+    # Wait until ping is actually running (its replies are on screen), not a
+    # fixed 1.5 s: the case needs s2 off its prompt before the fold.
+    $pingDeadline = (Get-Date).AddSeconds(15)
+    do {
+        Start-Sleep -Milliseconds 200
+        $s2Text = (& $exe +read --name=s2 --lines=10 2>$null | Out-String)
+    } until ($s2Text -match 'Reply from|Pinging' -or (Get-Date) -gt $pingDeadline)
     Start-Sleep -Milliseconds 600
     $c3 = @(Get-VisiblePanes $top)
     Say ("      dpi {0}; columns: {1}" -f $dpi, (Format-Cols $c3))

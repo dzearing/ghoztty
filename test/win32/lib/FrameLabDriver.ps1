@@ -499,6 +499,32 @@ function Start-FrameLabPresenceClock {
 # nine, no pane near the width where the grid would fold it into a strip.
 $script:FrameLabWindowDip = @{ 1 = @(900, 600); 4 = @(1200, 800); 9 = @(1500, 1000) }
 
+<#
+End a live cell's app, and return only once it is GONE (T4014).
+
+Stop-Process -Force returns when TerminateProcess has been asked, not when the
+process has finished dying. A Debug app is a console program: started by
+Start-Process it owns a console, and while the killed instance is still being
+torn down, the NEXT cell's app - launched in that gap - can receive a console
+control event and end with STATUS_CONTROL_C_EXIT (0xC000013A) 30-100 ms into
+its startup, before its window exists. divider-flicker -Live lost a cell that
+way on every night run (the launch right after a 4-pane cell), and an
+off-desktop repro of the exact launch measured it: 4 of 16 launches dead when
+the next launch followed the kill at once, 0 of 16 after waiting for the exit.
+A release build has no console, so this is a harness rule, not an app defect.
+
+Returns $true when the process is gone (or was never there), $false when it
+outlived -TimeoutMs.
+#>
+function Stop-FrameLabApp {
+    param([Parameter(Mandatory = $true)][int]$ProcessId, [int]$TimeoutMs = 10000)
+    $p = $null
+    try { $p = [System.Diagnostics.Process]::GetProcessById($ProcessId) } catch { return $true }
+    try { $null = $p.Handle } catch { }
+    try { Stop-Process -Id $ProcessId -Force -ErrorAction Stop } catch { }
+    try { return $p.WaitForExit($TimeoutMs) } catch { return $true }
+}
+
 function Invoke-FrameLabCli {
     param([Parameter(Mandatory = $true)][string]$Exe, [Parameter(Mandatory = $true)][string[]]$Arguments)
     $out = & $Exe @Arguments 2>&1 | ForEach-Object { $_.ToString() } | Out-String
@@ -656,7 +682,7 @@ function New-FrameLabLiveDriver {
             $l = $script:FrameLabLive.Current
             if (-not $l) { return }
             if ($l.Backdrop) { try { $l.Backdrop.Dispose() } catch { }; $l.Backdrop = $null }
-            try { Stop-Process -Id $l.Pid -Force -ErrorAction Stop } catch { }
+            [void](Stop-FrameLabApp -ProcessId $l.Pid)
             $script:FrameLabLive.Current = $null
             Start-Sleep -Milliseconds 300
         }
