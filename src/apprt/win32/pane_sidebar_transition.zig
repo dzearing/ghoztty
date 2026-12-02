@@ -419,6 +419,82 @@ test "T2729: a kept frame an outward pull outgrows is drawn again with headroom,
     try std.testing.expectEqual(@as(u32, 3), draws);
 }
 
+/// One row of a declared column glide's NARROWER frame, its card widened to
+/// the whole row (T2872; Mac `PaneSidebarChrome`: ONE card whose width
+/// glides, the rail's tiles and the panel's rows crossfading inside it). The
+/// compositor cuts the frames at the card's moving edge, and a frame that
+/// stopped at its own card's edge showed the desk past it - so while the
+/// wider frame was still faint, the card the eye saw stayed at the rail as
+/// the grid moved off. `n_row` is the frame (`n_row.len` wide), `bare_n` the
+/// card's material alone at that width, `bare_w` the material at the row's
+/// whole width (`out.len`), its card reaching the row's end. What the frame
+/// drew over its material (a tile, a glyph) is kept; everything that is the
+/// material alone - the card's fill, its corner and rim, the desk past them,
+/// and all of the row past the frame - is the wide card's. Whole, not from a
+/// seam: the flat card's wash is graded by the card's size, so the narrow
+/// card's fill beside the wide card's would show a step.
+pub fn widenCardRow(out: []u32, n_row: []const u32, bare_n: []const u32, bare_w: []const u32) void {
+    const nw = @min(n_row.len, bare_n.len);
+    for (out, 0..) |*o, x| {
+        o.* = if (x < nw and (n_row[x] & 0xFFFFFF) != (bare_n[x] & 0xFFFFFF))
+            n_row[x]
+        else if (x < bare_w.len) bare_w[x] else 0;
+    }
+}
+
+test "T2872: the narrower frame's card reaches the row's end, its own drawing kept" {
+    // A 6-px frame: card material M at 0..4, desk D at 4..6; a tile T on x=1
+    // and x=4 (drawn over the material and over the desk). The wide material
+    // is card W everywhere.
+    const M: u32 = 0x00_202020;
+    const D: u32 = 0x00_101010;
+    const T: u32 = 0x00_808080;
+    const W: u32 = 0x00_303030;
+    const n_row = [_]u32{ M, T, M, M, T, D };
+    const bare_n = [_]u32{ M, M, M, M, D, D };
+    const bare_w = [_]u32{W} ** 9;
+    var out: [9]u32 = undefined;
+    widenCardRow(&out, &n_row, &bare_n, &bare_w);
+    // The frame's own drawing kept; its material and desk the wide card;
+    // past the frame the wide card alone.
+    try std.testing.expectEqualSlices(u32, &.{ W, T, W, W, T, W, W, W, W }, &out);
+    // Alpha does not count as drawing: GDI clears it where it draws text, and
+    // the material keeps coverage in it.
+    const n_alpha = [_]u32{ M, M, M, M | 0xFF000000, D, D };
+    widenCardRow(&out, &n_alpha, &bare_n, &bare_w);
+    try std.testing.expectEqualSlices(u32, &([_]u32{W} ** 9), &out);
+}
+
+/// Where a card reads as ending, in one row of its material (T2872): one
+/// past the last pixel that stands more than `tol` levels (any channel) off
+/// `under`, the backdrop with no card on it - so a soft shadow the eye
+/// reads as part of the card counts, and its last faint fringe does not.
+/// 0 when none does.
+pub fn visibleEnd(material: []const u32, under: []const u32, tol: u8) usize {
+    var x = @min(material.len, under.len);
+    while (x > 0) : (x -= 1) {
+        const a = material[x - 1];
+        const b = under[x - 1];
+        inline for (.{ 16, 8, 0 }) |sh| {
+            const ca: i32 = @intCast((a >> sh) & 0xFF);
+            const cb: i32 = @intCast((b >> sh) & 0xFF);
+            if (@abs(ca - cb) > tol) return x;
+        }
+    }
+    return 0;
+}
+
+test "T2872: a card ends where it stops reading against the backdrop, its shadow's dark part included" {
+    const U: u32 = 0x00_404040;
+    // Card fill to x=3, a shadow fading over 3 px, then the backdrop - the
+    // last fringe (2 levels) under the tolerance. Alpha is ignored.
+    const row = [_]u32{ 0x606060, 0x606060, 0x606060, 0x00_303030, 0xFF_383838, 0x00_3E3E3E, U, U };
+    const under = [_]u32{U} ** 8;
+    try std.testing.expectEqual(@as(usize, 5), visibleEnd(&row, &under, 6));
+    try std.testing.expectEqual(@as(usize, 4), visibleEnd(&row, &under, 10));
+    try std.testing.expectEqual(@as(usize, 0), visibleEnd(&under, &under, 6));
+}
+
 /// `composeColumn` into buffers `stride` wide (T2403): `out` and `under` are
 /// kept for the whole glide at the widest the column is drawn, and only the
 /// first `w` of each row is this frame's.

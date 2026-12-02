@@ -95,6 +95,15 @@ pub const Column = struct {
     under: ?Dib32 = null,
     out: ?Dib32 = null,
     buf_w: i32 = 0,
+    /// The two pictures a declared glide hands the compositor (T2872): the
+    /// frame it left over the backdrop, then the frame it goes to, the
+    /// narrower of them with its card widened - `pics_w` x `2 * h`, opaque.
+    /// Made when the glide starts, so its declaration on the grid's first
+    /// step only uploads them and goes up a frame sooner; `pics_inset` is
+    /// how far inside the column's edge the card reads as ending.
+    pics: ?Dib32 = null,
+    pics_w: i32 = 0,
+    pics_inset: i32 = 0,
     /// How many times the new frame was drawn, logged as the glide lands.
     drawn: u32 = 0,
 
@@ -113,12 +122,13 @@ pub const Column = struct {
     /// Forget the kept frames, so the next frame draws them afresh: what the
     /// column shows, or what it shows over, changed mid-glide.
     pub fn dropFrames(self: *Column) void {
-        inline for (.{ "new", "under", "out" }) |f| {
+        inline for (.{ "new", "under", "out", "pics" }) |f| {
             if (@field(self, f)) |d| d.destroy();
             @field(self, f) = null;
         }
         self.new_w = 0;
         self.buf_w = 0;
+        self.pics_w = 0;
     }
 
     pub fn deinit(self: *Column) void {

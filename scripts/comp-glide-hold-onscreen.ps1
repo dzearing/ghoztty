@@ -158,9 +158,11 @@
 #   .24  the column follows the grid: its visible edge leaves the rail within
 #        a quarter of the stall of the grid's first move, and the gutter
 #        never opens past its rest width after that
-#   .24d the gutter within 2 px of its rest width on every frame - red as of
-#        2026-11-09 with or without the stall (T2872: the crossfade starts
-#        near-invisible, and its clipped edge drops the card's margin)
+#   .24d the gutter within 2 px of its rest width on every frame - green
+#        since T2872 (2026-12-02; worst 1 px, with or without the stall): the
+#        rail's card is widened to the whole picture, the cut sits where the
+#        card reads as ending, and the column goes up in the leading card's
+#        commit. Before it, 90 px for the first ~80 ms, then ~9 px tight.
 #   .24b the leading card keeps moving through the stall
 #   .25  the log names the column's declaration
 #   powershell -NoProfile -File scripts\comp-glide-hold-onscreen.ps1 -Arms sidebar

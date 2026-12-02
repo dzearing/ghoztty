@@ -1004,7 +1004,22 @@ pub fn place(self: *PaneSidebar, target: w32.RECT, mode: pane_sidebar.Mode, scal
     self.mode = mode;
     self.scale = scale;
     var rect = target;
-    if (leaving) |c| self.startColumn(c, rect.right - rect.left);
+    if (leaving) |c| {
+        self.startColumn(c, rect.right - rect.left);
+        // Handed to the compositor now, in the pass that declared the grid's
+        // leading card (T2872): its commit is still open, so the card's edge
+        // and the grid go up in ONE commit and start moving in one frame.
+        // Declared on the grid's first step instead, the column's face came
+        // up two frames after the grid had started. Later when the leading
+        // card is not declared yet.
+        if (self.column) |*nc| if (nc.following and !nc.declare_tried and self.window.paneSidebarFollowT0() != null) {
+            nc.declare_tried = true;
+            var cr: w32.RECT = undefined;
+            if (w32.GetClientRect(self.hwnd, &cr) != 0) _ = self.declareColumn(nc, cr.right - cr.left, null);
+        };
+    }
+    // The leading card's commit waited for this (T2872): both go up now.
+    self.window.releaseColumnCommitHold();
     if (self.column) |*c| {
         // Placed again mid-glide (a layout pass, a window resize): it goes to
         // the width the window gives it now, from where it is drawn.
@@ -4421,6 +4436,9 @@ fn startColumn(self: *PaneSidebar, c: xf.Column, to_w: i32) void {
         defer _ = w32.ReleaseDC(null, screen);
         _ = self.keepColumnFrames(&self.column.?, screen, next.from_w, next.h);
     }
+    // And the pictures a declared glide hands the compositor (T2872), so the
+    // declaration on the grid's first step goes up in that step's frame.
+    if (next.following) _ = self.columnPics(&self.column.?);
     // HWND_TOP is null: without SWP_NOZORDER, the top of the children.
     _ = w32.SetWindowPos(self.hwnd, null, 0, 0, 0, 0, w32.SWP_NOMOVE | w32.SWP_NOSIZE | w32.SWP_NOACTIVATE);
     log.info("pane sidebar column glide {s} from={d} to={d} ms={d} follows_grid={}", .{ @tagName(self.mode), next.from_w, to_w, next.ms, next.following });
@@ -4492,11 +4510,19 @@ pub fn columnDeclared(self: *const PaneSidebar) bool {
 /// compositor has it (`reachedWidth`); null on the first declaration.
 fn declareColumn(self: *PaneSidebar, c: *xf.Column, cur_w: i32, at_w: ?i32) bool {
     if (self.edge != null) return false;
-    const old = c.old orelse return false;
+    if (c.old == null) return false;
     const now_ms = transition.nowMs();
-    // Followed, the edge starts where it is drawn; on its own clock, the
-    // ease starts at the glide's start and the clock's part is cut off.
-    const w0 = if (!c.following) c.from_w else at_w orelse self.columnWidth(c);
+    // Followed (T2872): in the commit the grid's leading card is held for,
+    // the edge starts with it, from the glide's start. Declared on a later
+    // tick, after the grid's commit went up, it joins the grid's follower
+    // where the leading card started it - from the glide's start, the part
+    // already run cut off; started where it is drawn instead, it ran a frame
+    // or two behind the grid all glide. A re-declaration, or a grid with no
+    // pane declared, starts where it is drawn. On its own clock, the ease
+    // starts at the glide's start and the clock's part is cut off.
+    const with_grid = c.following and at_w == null and self.window.columnCommitHeld();
+    const grid_t0: ?std.time.Instant = if (c.following and at_w == null and !with_grid) self.window.paneSidebarFollowT0() else null;
+    const w0 = if (!c.following or grid_t0 != null or with_grid) c.from_w else at_w orelse self.columnWidth(c);
     const drawn_w = if (c.following) w0 else c.widthAt(now_ms);
     if (w0 == c.to_w or c.h <= 0 or c.from_w <= 0 or drawn_w == c.to_w) return false;
     const tau_s: f64 = if (c.following) self.window.paneSidebarFollowTauS() orelse return false else 0;
@@ -4505,37 +4531,24 @@ fn declareColumn(self: *PaneSidebar, c: *xf.Column, cur_w: i32, at_w: ?i32) bool
         defer _ = w32.ReleaseDC(null, screen);
         if (!self.keepColumnFrames(c, screen, @max(w0, drawn_w), c.h)) return false;
     }
-    _ = w32.GdiFlush();
-    const new = c.new orelse return false;
-    const under = c.under orelse return false;
-    const bw: usize = @intCast(c.buf_w);
+    if (c.buf_w < @max(w0, c.to_w)) return false;
+    if (!self.columnPics(c)) return false;
+    const pics = c.pics.?;
+    const bw: usize = @intCast(c.pics_w);
     const h: usize = @intCast(c.h);
-    if (c.buf_w < @max(w0, c.to_w) or old.pixels.len < @as(usize, @intCast(c.from_w)) * h) return false;
     const n = bw * h;
-    const px = self.alloc.alloc(u32, n * 2) catch return false;
-    defer self.alloc.free(px);
-    const opaque_ = 0xFF000000;
-    const ow: usize = @intCast(c.from_w);
-    const nw: usize = @intCast(c.new_w);
-    for (0..h) |y| {
-        const u_row = under.pixels[y * bw ..][0..bw];
-        const band = px[y * bw ..][0..bw];
-        const content = px[n + y * bw ..][0..bw];
-        for (0..bw) |x| {
-            band[x] = (if (x < ow) old.pixels[y * ow + x] else u_row[x]) | opaque_;
-            content[x] = (if (x < nw) new.pixels[y * nw + x] else u_row[x]) | opaque_;
-        }
-    }
+    const px = pics.pixels;
+    const inset = c.pics_inset;
     const pic = struct {
         fn f(s: []const u32, w: usize, ht: usize) chrome_comp.FacePic {
             return .{ .px = s, .stride = @intCast(w), .w = @intCast(w), .h = @intCast(ht) };
         }
     }.f;
     const p: f64 = if (c.following) transition.followProgress(c.from_w, c.to_w, w0) else 0;
-    const how: Window.SidebarColumnMotion = if (c.following) .follow else .{ .ease = .{ .ms = c.ms, .elapsed_ms = now_ms -| c.start_ms } };
-    if (!self.window.declareSidebarColumn(self.hwnd, pic(px[0..n], bw, h), pic(px[n..], bw, h), w0, c.to_w, @floatCast(p), how)) return false;
+    const how: Window.SidebarColumnMotion = if (c.following) .{ .follow = grid_t0 } else .{ .ease = .{ .ms = c.ms, .elapsed_ms = now_ms -| c.start_ms } };
+    if (!self.window.declareSidebarColumn(self.hwnd, pic(px[0..n], bw, h), pic(px[n..], bw, h), w0, c.to_w, inset, @floatCast(p), how)) return false;
     c.declared = true;
-    c.decl_t0 = std.time.Instant.now() catch null;
+    c.decl_t0 = grid_t0 orelse (std.time.Instant.now() catch null);
     c.decl_w0 = w0;
     c.decl_to_w = c.to_w;
     c.decl_tau_s = tau_s;
@@ -4546,6 +4559,105 @@ fn declareColumn(self: *PaneSidebar, c: *xf.Column, cur_w: i32, at_w: ?i32) bool
         _ = w32.SetWindowPos(self.hwnd, null, 0, 0, c.hold_w, c.h, w32.SWP_NOMOVE | w32.SWP_NOZORDER | w32.SWP_NOACTIVATE);
     }
     return true;
+}
+
+/// Make the two pictures a declared glide hands the compositor
+/// (`Column.pics`, T2872), unless the ones made already still match the kept
+/// frames: the frame it left and the frame it goes to, each over the desk
+/// where it does not reach, opaque, the narrower one's card widened to the
+/// whole picture (`widenNarrowFrame`) - ONE card whose width glides (Mac
+/// `PaneSidebarChrome`), so the cut at the moving edge shows the card there
+/// from the first frame, however faint the wider frame still is - and where
+/// that card reads as ending, which is where the cut goes: inside the
+/// column's edge by its trailing margin, less the shadow the eye counts as
+/// card. Cut at the column's edge, the gutter ran a margin short all glide.
+/// Made as the glide starts, so the declaration on the grid's first step
+/// only uploads them. False when the frames are not there to make them from.
+fn columnPics(self: *PaneSidebar, c: *xf.Column) bool {
+    if (c.pics != null and c.pics_w == c.buf_w) return true;
+    if (c.pics) |d| d.destroy();
+    c.pics = null;
+    c.pics_w = 0;
+    const old = c.old orelse return false;
+    const new = c.new orelse return false;
+    const under = c.under orelse return false;
+    if (c.buf_w <= 0 or c.h <= 0 or c.buf_w < @max(c.from_w, c.new_w)) return false;
+    const bw: usize = @intCast(c.buf_w);
+    const h: usize = @intCast(c.h);
+    const ow: usize = @intCast(c.from_w);
+    const nw: usize = @intCast(c.new_w);
+    if (old.pixels.len < ow * h or new.pixels.len < nw * h) return false;
+    _ = w32.GdiFlush();
+    const d = blk: {
+        const screen = w32.GetDC(null) orelse return false;
+        defer _ = w32.ReleaseDC(null, screen);
+        break :blk Dib32.create(screen, c.buf_w, c.h * 2) orelse return false;
+    };
+    const n = bw * h;
+    const px = d.pixels;
+    const opaque_ = 0xFF000000;
+    for (0..h) |y| {
+        const u_row = under.pixels[y * bw ..][0..bw];
+        const band = px[y * bw ..][0..bw];
+        const content = px[n + y * bw ..][0..bw];
+        for (0..bw) |x| {
+            band[x] = (if (x < ow) old.pixels[y * ow + x] else u_row[x]) | opaque_;
+            content[x] = (if (x < nw) new.pixels[y * nw + x] else u_row[x]) | opaque_;
+        }
+    }
+    const trail = pane_sidebar.railInsets(self.elevated()).trailingPx(self.scale);
+    c.pics_inset = self.widenNarrowFrame(px[0..n], px[n..], under.pixels, bw, h, ow, nw, c.from_w < c.to_w) orelse trail;
+    c.pics = d;
+    c.pics_w = c.buf_w;
+    return true;
+}
+
+/// The narrower of a declared glide's two pictures (`band`, the frame it
+/// left, `ow` of it drawn; `content`, the frame it goes to, `nw`; both `bw` x
+/// `h`, opaque) with its card widened to the picture's width (T2872,
+/// `transition.widenCardRow`): the rail's when expanding, which is the frame
+/// it left. The card's material is drawn alone at both widths for it - once
+/// a glide, at its declaration. Returns how far inside the column's edge the
+/// card reads as ending at rest (`transition.visibleEnd` on that material's
+/// middle row against `under`, `bw` wide, at the film's 6-level threshold):
+/// where the cut goes, so the card's edge in the glide is the one at rest.
+/// Null, and the picture left as it was, when that cannot be drawn.
+fn widenNarrowFrame(self: *PaneSidebar, band: []u32, content: []u32, under: []const u32, bw: usize, h: usize, ow: usize, nw: usize, expanding: bool) ?i32 {
+    const pic = if (expanding) band else content;
+    const fw = if (expanding) ow else nw;
+    if (fw == 0 or fw >= bw or h == 0 or under.len < bw * h) return null;
+    const bare_n = self.alloc.alloc(u32, fw * h) catch return null;
+    defer self.alloc.free(bare_n);
+    const bare_w = self.alloc.alloc(u32, bw * h) catch return null;
+    defer self.alloc.free(bare_w);
+    const desk = self.window.deskBackdrop();
+    const material: Material = if (desk != null) .{ .pane = self.window.paneGlass() } else .card;
+    const bg = self.theme().bg;
+    // The card's top and bottom are the same in both modes; its right edge
+    // is the trailing inset in from the frame's.
+    const l = self.currentLayout();
+    const trail = pane_sidebar.railInsets(self.elevated()).trailingPx(self.scale);
+    const hi: i32 = @intCast(h);
+    var card = l.card;
+    card.right = @as(i32, @intCast(fw)) - trail;
+    paintMaterial(bare_n, @intCast(fw), hi, bg, self.scale, material, desk, card);
+    card.right = @as(i32, @intCast(bw)) - trail;
+    paintMaterial(bare_w, @intCast(bw), hi, bg, self.scale, material, desk, card);
+    // The frame sits in the picture's first `fw` columns of each row, over
+    // the desk past them; it is copied out first, since the row is written
+    // over in place.
+    const row = self.alloc.alloc(u32, fw) catch return null;
+    defer self.alloc.free(row);
+    for (0..h) |y| {
+        const out = pic[y * bw ..][0..bw];
+        @memcpy(row, out[0..fw]);
+        transition.widenCardRow(out, row, bare_n[y * fw ..][0..fw], bare_w[y * bw ..][0..bw]);
+        for (out) |*p| p.* |= 0xFF000000;
+    }
+    const mid = h / 2;
+    const end = transition.visibleEnd(bare_n[mid * fw ..][0..fw], under[mid * bw ..][0..fw], 6);
+    if (end == 0) return null;
+    return @intCast(fw - end);
 }
 
 /// Where the compositor has a declared glide's edge now (T2856): a followed
@@ -5975,6 +6087,16 @@ fn ensureMaterial(
     };
     _ = w32.SelectObject(mem_dc, bmp);
     const pixels = @as([*]u32, @ptrCast(@alignCast(raw)))[0..@intCast(w * h)];
+    paintMaterial(pixels, w, h, bg, scale, material, desk, card);
+
+    cache.* =.{ .dc = mem_dc, .bmp = bmp, .bits = pixels.ptr, .w = w, .h = h, .bg = bg, .scale = scale, .desk_gen = gen, .insets = ins, .material = material };
+}
+
+/// The card's material alone - the desk (or the terminal background) with the
+/// card on `card` over it, no rows - into `pixels`, `w` x `h`: what
+/// `ensureMaterial` caches for the paint, and what a declared column glide
+/// widens its narrower frame's card with (T2872).
+fn paintMaterial(pixels: []u32, w: i32, h: i32, bg: color_math.Rgb, scale: f32, material: Material, desk: ?PaneDesk.Backdrop, card: pane_sidebar.Rect) void {
     if (desk) |d| {
         copyDesk(pixels, w, h, d, bg);
         // The pane card exactly on `layout().card`, drawn by the painter the
@@ -5995,8 +6117,6 @@ fn ensureMaterial(
         // the material draws lands exactly on `layout().card`.
         banner_card.render(pixels, banner_card.Metrics.init(w, h, scale), bg);
     }
-
-    cache.* = .{ .dc = mem_dc, .bmp = bmp, .bits = pixels.ptr, .w = w, .h = h, .bg = bg, .scale = scale, .desk_gen = gen, .insets = ins, .material = material };
 }
 
 /// The desk's first `w` x `h` pixels into `out` - the sidebar's column starts

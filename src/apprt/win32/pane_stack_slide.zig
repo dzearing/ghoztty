@@ -618,6 +618,26 @@ pub const Slide = struct {
     /// less its target's. The pane sidebar's card follows it, so the gutter
     /// between them is the same at every frame. Null with nothing in the
     /// glide.
+    /// Which card - or blade - `leadingLag` reads (T2872): the one laid out
+    /// leftmost. Null with nothing in the glide.
+    pub fn leadingId(self: *const Slide) ?Id {
+        var to_left: ?i32 = null;
+        var id: ?Id = null;
+        for (self.items()) |c| {
+            if (to_left == null or c.to.left < to_left.?) {
+                to_left = c.to.left;
+                id = c.id;
+            }
+        }
+        for (self.stripItems()) |g| {
+            if (to_left == null or g.to.left < to_left.?) {
+                to_left = g.to.left;
+                id = g.id;
+            }
+        }
+        return id;
+    }
+
     pub fn leadingLag(self: *const Slide) ?i32 {
         var to_left: ?i32 = null;
         var lag: i32 = 0;
@@ -1931,6 +1951,21 @@ test "leadingLag: the grid's leading edge as drawn, against where the layout put
     try testing.expectEqual(@as(?i32, 0), s.leadingLag());
     const none: Slide = .{};
     try testing.expectEqual(@as(?i32, null), none.leadingLag());
+}
+
+test "leadingId: the card leadingLag reads, whatever order the glide holds them in (T2872)" {
+    const before = [_]Placed{
+        .{ .id = 2, .rect = r(490, 0, 400, 600), .tucked = false },
+        .{ .id = 1, .rect = r(80, 0, 400, 600), .tucked = false },
+    };
+    const after = [_]Placed{
+        .{ .id = 2, .rect = r(650, 0, 400, 600), .tucked = false },
+        .{ .id = 1, .rect = r(240, 0, 400, 600), .tucked = false },
+    };
+    const s = plan(&before, &after, null, glide_ms, false);
+    try testing.expectEqual(@as(?Id, 1), s.leadingId());
+    const none: Slide = .{};
+    try testing.expectEqual(@as(?Id, null), none.leadingId());
 }
 
 test "leadingLag: an edge drag mid-glide moves the target, never the card's edge (T2565, Mac bfb31b7ac)" {

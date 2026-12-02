@@ -1292,6 +1292,17 @@ stack_slide_dt_ms: ?f64 = null,
 /// Whether the glide under way is the grid's for the pane sidebar collapsing
 /// or expanding (T2406): the sidebar's card follows it step by step.
 stack_slide_column: bool = false,
+/// When that glide's leading pane visual went to the compositor (T2872): the
+/// instant its follower started, which the sidebar column's declaration
+/// joins, so the card's edge and the grid's leading card run one curve from
+/// one start instead of the column's starting a frame behind. Null until the
+/// leading pane of the column glide is declared.
+stack_slide_column_t0: ?std.time.Instant = null,
+/// The host's commits held from that leading pane's declaration until the
+/// sidebar has declared its column in the same layout pass (T2872), so the
+/// two go up in one commit and start moving in one frame; released by the
+/// sidebar's placement, or at the latest by the glide's first tick.
+column_commit_hold: bool = false,
 /// The pane sidebar's column handed to the compositor for the grid glide it
 /// follows (T2827, `declareSidebarColumn`): its two frames under one visual
 /// in the window's face layer, the right edge on the grid's follower.
@@ -13701,6 +13712,16 @@ fn declareGlideTreePane(self: *Window, view: *PaneView, sf: *Surface, now: w32.R
     const now_card = slide.cardRect(id) orelse return false;
     const land = slide.landing(id) orelse return false;
     const land_win = self.cardLeafRect(view, winRect(land.pane));
+    // The leading card of the sidebar column's glide (T2872): the gutter is
+    // between it and the sidebar's card, and the other cards' paths can go
+    // up a tick earlier. Its commit waits for the column's.
+    const leads_column = self.stack_slide_column and self.stack_slide_column_t0 == null and slide.leadingId() == id;
+    if (leads_column and self.sidebar != null and !self.column_commit_hold) {
+        if (self.chrome_host) |*h| if (!h.hold) {
+            h.holdCommits();
+            self.column_commit_hold = true;
+        };
+    }
     sf.glideTreeTo(
         now,
         self.glideTreeShape(view, sf, now, now_card),
@@ -13708,6 +13729,9 @@ fn declareGlideTreePane(self: *Window, view: *PaneView, sf: *Surface, now: w32.R
         self.glideTreeShape(view, sf, land_win, land.card),
         slide.tau_ms,
     );
+    if (leads_column) {
+        if (sf.tree_glide_decl) |d| self.stack_slide_column_t0 = d.t0;
+    }
     return true;
 }
 
@@ -13802,6 +13826,7 @@ fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pane_st
             self.markGlideDesk();
             self.stack_slide = next;
             self.stack_slide_column = true;
+            self.stack_slide_column_t0 = null;
             self.orderStackCards(tree, grid);
             self.runStackSlide();
         } else self.endStackSlide();
@@ -14229,6 +14254,8 @@ fn endStackSlide(self: *Window) void {
     const was_sliding = self.stack_slide != null;
     if (was_sliding) self.glide_moves_report = true;
     self.stack_slide = null;
+    self.stack_slide_column_t0 = null;
+    self.releaseColumnCommitHold();
     // Ended from inside a tick, the tick reports once its own cost is in.
     if (was_sliding and !self.glide_in_tick) self.reportGlideSplit();
     if (comptime builtin.mode == .Debug) {
@@ -14283,6 +14310,9 @@ pub fn paneSidebarFollowLag(self: *const Window) ?i32 {
 /// where the grid's leading card goes (both on the same follower over the
 /// same distance, declared in the same tick), so the gutter between them
 /// holds through a busy window thread instead of opening and closing. The
+/// cut is `edge_inset` inside the column's edge - where the card's edge is,
+/// the column's trailing margin past it (T2872) - and the narrower picture's
+/// card reaches the whole picture, so the cut IS the card's edge. The
 /// face layer is over every child window, so the column window under it is
 /// placed once (`PaneSidebar.gridStepped`) and its pixels are not seen
 /// until the landing drops this. False - the column is stepped as before -
@@ -14294,7 +14324,7 @@ pub fn paneSidebarFollowLag(self: *const Window) ?i32 {
 /// its own ease (`.ease`, `PaneSidebar`'s clock: `w0`/`from_opacity` are the
 /// glide's start, and what is declared is the part of the curve left
 /// `elapsed_ms` into it, so the compositor picks it up where the clock has it).
-pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.FacePic, content: chrome_comp.FacePic, w0: i32, to_w: i32, from_opacity: f32, motion: SidebarColumnMotion) bool {
+pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.FacePic, content: chrome_comp.FacePic, w0: i32, to_w: i32, edge_inset: i32, from_opacity: f32, motion: SidebarColumnMotion) bool {
     if (!faceCompWanted() or !glideDeclareOn() or !sidebarColumnDeclareOn() or self.stack_slide_dt_ms != null) return false;
     if (w0 == to_w) return false;
     const host = if (self.chrome_host) |*h| h else return false;
@@ -14309,23 +14339,33 @@ pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.
     const oy: f32 = @floatFromInt(o.y);
     const bottom = oy + @as(f32, @floatFromInt(band.h));
     const from: comp_tree.FacePose = .{
-        .clip = .{ .left = ox, .top = oy, .right = ox + @as(f32, @floatFromInt(w0)), .bottom = bottom },
+        .clip = .{ .left = ox, .top = oy, .right = ox + @as(f32, @floatFromInt(w0 - edge_inset)), .bottom = bottom },
         .content_x = ox,
         .content_y = oy,
         .opacity = std.math.clamp(from_opacity, 0, 1),
     };
     var to = from;
-    to.clip.right = ox + @as(f32, @floatFromInt(to_w));
+    to.clip.right = ox + @as(f32, @floatFromInt(to_w - edge_inset));
     to.opacity = 1;
     var segs: [comp_overlay.follower_segments]comp_overlay.Cubic = undefined;
     var curve: []const comp_overlay.Cubic = &segs;
     var span_s: f64 = 0;
     switch (motion) {
-        .follow => {
+        .follow => |joined| {
             if (!self.stack_slide_column) return false;
             const slide = if (self.stack_slide) |*s| s else return false;
             const dist = comp_tree.FacePose.distance(from, to);
-            span_s = comp_overlay.fitFollower(dist, slide.tau_ms / 1000.0, pane_stack_slide.snap_px, &segs);
+            var whole: [comp_overlay.follower_segments]comp_overlay.Cubic = undefined;
+            const whole_s = comp_overlay.fitFollower(dist, slide.tau_ms / 1000.0, pane_stack_slide.snap_px, &whole);
+            // Joined into the grid's follower where its leading card started
+            // it (T2872): `from` is the glide's start, and the part already
+            // run - up to now, after the pictures were made - is cut off.
+            const elapsed_s: f64 = if (joined) |t0| blk: {
+                const now = std.time.Instant.now() catch break :blk 0;
+                break :blk @as(f64, @floatFromInt(now.since(t0))) / std.time.ns_per_s;
+            } else 0;
+            curve = comp_overlay.tailOf(&whole, elapsed_s, &segs);
+            span_s = whole_s - elapsed_s;
         },
         .ease => |e| {
             const left = sidebar_transition.easeTail(e.ms, e.elapsed_ms, &segs);
@@ -14334,6 +14374,9 @@ pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.
         },
     }
     if (span_s <= 0 or curve.len == 0) return false;
+    // T2480/T2872: stamp the commit that carries the column's path up, on the
+    // film's clock, beside the grid's.
+    chrome_comp.stamp_next_commit = true;
     host.faceDeclare(&self.sidebar_face, .{
         .band = band,
         .band_x = o.x,
@@ -14358,11 +14401,41 @@ pub fn declareSidebarColumn(self: *Window, sb_hwnd: w32.HWND, band: chrome_comp.
 /// What a declared sidebar column glide runs on (T2856,
 /// `declareSidebarColumn`).
 pub const SidebarColumnMotion = union(enum) {
-    /// The grid glide's follower, on its time constant.
-    follow,
+    /// The grid glide's follower, on its time constant, joined where the
+    /// grid's leading card started it at this instant (T2872; null: from
+    /// now).
+    follow: ?std.time.Instant,
     /// Its own ease, `ms` long, `elapsed_ms` of it already run.
     ease: struct { ms: u64, elapsed_ms: u64 },
 };
+
+/// Let go of the commits held for the sidebar column's declaration (T2872,
+/// `column_commit_hold`): the leading card's path and the column's go up
+/// together now. A no-op with none held, so every way out may call it.
+pub fn releaseColumnCommitHold(self: *Window) void {
+    if (!self.column_commit_hold) return;
+    self.column_commit_hold = false;
+    if (self.chrome_host) |*h| h.releaseHold() catch |err| {
+        log.warn("sidebar column commit hold release failed ({})", .{err});
+    };
+}
+
+/// Whether the leading pane's commit is being held for the sidebar column's
+/// declaration (T2872): declared now, the column goes up in that same commit,
+/// so its follower starts with the grid's - from the glide's start, nothing
+/// to join.
+pub fn columnCommitHeld(self: *const Window) bool {
+    return self.column_commit_hold;
+}
+
+/// When the grid glide the sidebar column follows started on the compositor
+/// (T2872, `stack_slide_column_t0`): a followed column declared from the
+/// glide's start width joins its follower this far in. Null with no such
+/// glide, or none of its panes declared.
+pub fn paneSidebarFollowT0(self: *const Window) ?std.time.Instant {
+    if (!self.stack_slide_column) return null;
+    return self.stack_slide_column_t0;
+}
 
 /// The time constant of the grid glide the sidebar column follows, in
 /// seconds (T2856): what a followed declaration's follower runs on, so the
@@ -14548,6 +14621,7 @@ fn glideAllDeclared(self: *Window, s: *const pane_stack_slide.Slide) bool {
 /// changes size takes its new size, once - unless a drag is still under way,
 /// when it rests instead until the hand moves the layout again.
 fn stackSlideTick(self: *Window) void {
+    self.releaseColumnCommitHold();
     const s = if (self.stack_slide) |*sl| sl else {
         self.restStackSlide();
         return;
