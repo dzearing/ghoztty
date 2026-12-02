@@ -347,12 +347,16 @@ try {
         # Ink = pixels in the band that differ from the strip background,
         # sampled inside the group gap the title deliberately leaves after
         # the "+" - never painted, pinned or not. -1 = the window never
-        # produced a real capture. The capture is -Sync (T941), so the window
-        # draws the frame on demand; what the retry still covers is chrome
-        # that has not been built yet, not a frame that arrived half-composed.
+        # produced a real capture. The caption band is a composition visual
+        # on the default chrome (T3954), which a synchronous PrintWindow
+        # capture never sees - it read a black band, ink=0, pinned or not
+        # (T4003) - so this reads what the compositor shows
+        # (Get-TestChromePixels, T4001), falling back to -Sync (T941) only when
+        # GHOZTTY_COMP_CHROME opts the chrome out. The retry covers chrome
+        # that has not been composed yet.
         function Get-BandInk {
             for ($t = 0; $t -lt 20; $t++) {
-                $shot = Get-TestWindowPixels -Window $h -Sync
+                $shot = Get-TestChromePixels -Window $h
                 $real = ((Get-TestDistinctColors -Shot $shot -Whole) -ge 8)
                 if ($real) {
                     $bg = $shot.Bitmap.GetPixel($m7.OffX + $tL - [int]($m7.PadMd / 2), $midY7)
