@@ -1,12 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-01T19:30:18-08:00",
-    "commit":  "1d1f3c4f69",
+    "generated":  "2026-12-01T20:51:45-08:00",
+    "commit":  "f390d5d175",
     "uncommitted":  [
-                        "test/win32/caption-bar.ps1",
-                        "test/win32/hero-mode.ps1",
-                        "test/win32/lib/HoverCapture.ps1"
+                        "test/win32/lib/ProcessMemory.ps1",
+                        "test/win32/pane-close-memory.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -348,7 +347,7 @@
                   "test/win32/lib/PipeBridge.ps1":  "1838f4231104da465f6664b0241803812ad6fe5c08b91d4f98a93327f630834f",
                   "test/win32/lib/PixelOracleAudit.ps1":  "7b18849da492030e15f819601e3fbde28f4042cd6e9c3ab6b11063b22071937b",
                   "test/win32/lib/PixelScan.ps1":  "41c312f9a9db8bd3b6402118af61aa445e6f25f2dfa15f2bd45d1fe5731bb73d",
-                  "test/win32/lib/ProcessMemory.ps1":  "ac3b89e8511ead1936ce2fefb03a093aff5c43956cdddd202cc03eadc4e76863",
+                  "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
                   "test/win32/lib/ProcessTable.ps1":  "a30b9b74f376d0ef65ae9939f15b71895336b252979d462adb2884f0f59f2476",
                   "test/win32/lib/RadiusTableAudit.ps1":  "5318bf1f2556edcdafd90f5c7da8680d271f1012e597c612a59c56b91cf4f5fb",
                   "test/win32/lib/RebootShape.ps1":  "6f38d632f286dc5514f3e7973f82bcb7481953e17a20aa8215f631b8521a5c45",
@@ -424,7 +423,7 @@
                   "test/win32/pane-banner.ps1":  "25b0e0eef6f06ebcd952801efb2f8d6213cf6388edddce6f0bea4348562e9489",
                   "test/win32/pane-busy-light.ps1":  "20cb2fd99d8cdcf6d0e67ba8f61f1404f6ae51e8a9754865b7b3cd3ca079e537",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
-                  "test/win32/pane-close-memory.ps1":  "c24e44705a0b10522e5afd607e253427b08574e74ecc71bcd1b5cf7658c107a3",
+                  "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc",
                   "test/win32/pane-elevation.ps1":  "a90a3b853fd2f9cd3b97bd94e00cebc3cc1ab1a28224101d8a9788b27fd69044",
                   "test/win32/pane-grab-handle.ps1":  "d0abccbdc04d0e399b5fda02f14e3d701d8f6e99ed1d54f217023af089745c6c",

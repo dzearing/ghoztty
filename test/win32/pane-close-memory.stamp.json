@@ -1,21 +1,22 @@
 {
     "guard":  "pane-close-memory",
     "script":  "test/win32/pane-close-memory.ps1",
-    "generated":  "2026-12-01T12:32:04-08:00",
-    "commit":  "2b6111dad2",
+    "generated":  "2026-12-01T20:31:30-08:00",
+    "commit":  "f390d5d175",
     "uncommitted":  [
-                        "src/apprt/win32/Surface.zig"
+                        "test/win32/lib/ProcessMemory.ps1",
+                        "test/win32/pane-close-memory.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "9210f8638e65623f49300a63518ddb622ff3a24f18859497b60be1dae8458159",
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
-                  "src/apprt/win32/Surface.zig":  "7cedef0646f12eb425c212ecb4010d41afdf7f60e88c1b23ed6cc4e3ad64d3f8",
+                  "src/apprt/win32/Surface.zig":  "c8557231b130bd6a11514918cf0adcda48b78cf4ceaa720e083c0beddbddd1f2",
                   "src/apprt/win32/ViewerPane.zig":  "449d56fc4ced23ac6b785b468334808cf0492e4ac493555eed1bdd5a2ee38937",
-                  "test/win32/lib/ProcessMemory.ps1":  "ac3b89e8511ead1936ce2fefb03a093aff5c43956cdddd202cc03eadc4e76863",
-                  "test/win32/pane-close-memory.ps1":  "c24e44705a0b10522e5afd607e253427b08574e74ecc71bcd1b5cf7658c107a3"
+                  "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
+                  "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a"
               },
     "code":  {
-                 "test/win32/lib/ProcessMemory.ps1":  "code1:8b914efb9df95d05273bb39dcba0682d099a37feaf9f4df29035232955e55ff9",
-                 "test/win32/pane-close-memory.ps1":  "code1:b1376327ed84c9ed359cde0db79b2db77c33553080db797acd07a9e2fdf9f383"
+                 "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f",
+                 "test/win32/pane-close-memory.ps1":  "code1:f6e0bf2623bf126baa25d8d3cfd9613da3c1f7d864ca6214aae2e41c7c66f673"
              }
 }

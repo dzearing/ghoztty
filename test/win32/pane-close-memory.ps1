@@ -13,7 +13,8 @@
 #
 # HOW. One app, one window that stays open for the whole run. Each SCENARIO
 # runs -Warmup cycles (one-time costs: font atlases, the WebView2
-# environment, shader compiles, allocator arenas), samples a BASELINE, runs
+# environment, shader compiles, allocator arenas - six of them, T4009),
+# samples a BASELINE, runs
 # -Cycles more, samples the END, and asserts the per-cycle growth,
 # (end - baseline) / cycles, against a budget that is a small fraction of what
 # one open pane costs (the PEAK sample, taken with cycle 1's pane open).
@@ -65,7 +66,13 @@ param(
     [string]$ExePath,
     [ValidateSet('all', 'split', 'viewer', 'viewer-rapid', 'rapid', 'tab')][string[]]$Scenario = @('all'),
     [int]$Cycles = 10,
-    [int]$Warmup = 2,
+    # T4009: 6, not 2. The split scenario's heap keeps filling for about six
+    # pane lifetimes (5-9 MB, then 2-8 MB a cycle) before it goes flat, and
+    # with 2 warm-up cycles that fill landed in the measured window: the
+    # median read 1.05-1.55 MB in half the runs on HEAD AND on the build it
+    # was last green at, while a 25-cycle run sat flat at 262 MB from cycle 5
+    # on (0.07 MB per cycle after the fill).
+    [int]$Warmup = 6,
     [string[]]$AppArgs = @(),
     [switch]$NegativeControl,
     [switch]$Interactive,

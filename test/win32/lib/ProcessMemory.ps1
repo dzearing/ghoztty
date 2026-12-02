@@ -232,6 +232,16 @@ function Wait-Settled([int]$ProcessId, [string]$Label, [int]$TimeoutSec = 30) {
 # leaves the median where it is. That is why the old mean straddled its 1 MB
 # budget: 0.97-1.53 MB a window under load, 0.11 alone over 20 cycles.
 #
+# The median is taken over TWO-cycle growth, halved (T4009/T3901): the deltas
+# v[i+1] - v[i-1] over every overlapping pair of cycles. A heap that trims and
+# regrows on alternate cycles reads +2.5, -2.4, +2.5, -2.7 ... one cycle at a
+# time, and with five of each sign the one-cycle median lands BETWEEN the two
+# modes - tab A1 read 1.20 MB (mean 0.07) on 2026-12-01 with nothing leaking.
+# Paired, the alternation cancels; a leak still reads its full size, since
+# what grows every cycle grows by twice as much over two, and a one-off step
+# still moves only the two pairs it sits in. `Deltas` stays per cycle, for
+# the report line.
+#
 # Returns Median and Mean (MB a cycle) so a meter can assert the median against
 # the budget and still hold the mean to a gross ceiling: a leak that lands only
 # on some cycles (20 MB every 4th) has a median of 0 and a mean of 5.
@@ -240,7 +250,8 @@ function Get-LeakRate([object[]]$Samples, $Field) {
     $vals = @($Samples | ForEach-Object { if ($Field -is [scriptblock]) { [double](& $Field $_) } else { [double]$_.$Field } })
     if ($vals.Count -lt 2) { return [pscustomobject]@{ Median = $null; Mean = $null; Deltas = @() } }
     $deltas = @(for ($i = 1; $i -lt $vals.Count; $i++) { $vals[$i] - $vals[$i - 1] })
-    $sorted = @($deltas | Sort-Object)
+    $paired = if ($vals.Count -ge 3) { @(for ($i = 2; $i -lt $vals.Count; $i++) { ($vals[$i] - $vals[$i - 2]) / 2 }) } else { $deltas }
+    $sorted = @($paired | Sort-Object)
     $m = $sorted.Count
     $median = if ($m % 2) { $sorted[($m - 1) / 2] } else { ($sorted[$m / 2 - 1] + $sorted[$m / 2]) / 2 }
     return [pscustomobject]@{
