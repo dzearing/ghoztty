@@ -262,7 +262,7 @@ if (-not $Live) {
     # ---- L. the real app, the real pointer ----------------------------------
     # Injects and photographs on the input desktop: nobody may be at the box.
     . (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
-    Assert-UserAbsent
+    Assert-UserAbsent -CarryOwnInput
     . (Join-Path $PSScriptRoot 'lib\FrameLabInput.ps1')
     Import-FrameLabInput
     Start-FrameLabPresenceClock
@@ -331,28 +331,50 @@ if (-not $Live) {
         Start-Sleep -Milliseconds 300
         $rh = Stop-FrameCapture -Session $sh; $sh.Dispose()
         $hoverF = $rh.Kept[0]
-        # Part 2: press, photograph the pressed bar.
-        $p2 = (New-FrameLabPath).MoveTo($dx, $dy).Press().Hold(300).Build()
+        # Part 2: press, photograph the pressed bar WHILE the play holds it. The
+        # player releases any button a play leaves down (lib\FrameLabInput.ps1),
+        # so a photo taken after the play returns is a HOVER photo, and a drag
+        # played as a separate path never had the button down (T2418, the
+        # 2026-12-02 night run: 2 drag ticks, the release landed on the pane).
+        # The camera runs across the play; the pressed frame is the first kept
+        # frame after the initial one whose bar pixel left the hover colour.
+        $sp = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery 0 -KeepFrames 12
+        Start-Sleep -Milliseconds 150
+        $p2 = (New-FrameLabPath).MoveTo($dx, $dy).Press().Hold(400).Build()
         $res2 = Invoke-FrameLabInput -Path $p2 -Presence (Get-FrameLabPresence)
         Set-FrameLabOwnInput
-        if ($res2.Skipped) { "  SKIP L1-Le: $($res2.SkipReason)"; $script:skipped++; throw 'skipped' }
-        $held = $true
-        $sp = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery 0 -KeepFrames 1
-        Start-Sleep -Milliseconds 300
         $rpr = Stop-FrameCapture -Session $sp; $sp.Dispose()
-        $pressF = $rpr.Kept[0]
+        if ($res2.Skipped) { "  SKIP L1-Le: $($res2.SkipReason)"; $script:skipped++; throw 'skipped' }
+        $kept = @($rpr.Kept)
+        $hx = $dx - $fr[0]; $hy = $dy - $fr[1]
+        $hoverRgb = $hoverF.Px[$hy * $hoverF.W + $hx] -band 0xFFFFFF
+        $pressF = $null
+        for ($k = 1; $k -lt $kept.Count -and -not $pressF; $k++) {
+            $c = $kept[$k].Px[$hy * $kept[$k].W + $hx] -band 0xFFFFFF
+            if (-not [DgScorer]::Near($c, $hoverRgb, 12)) { $pressF = $kept[$k] }
+        }
+        if (-not $pressF) { $pressF = $kept[[math]::Min(1, $kept.Count - 1)] }
+        "  pressed photo: $($kept.Count) frame(s) kept during the press"
         [void][GfcSession]::WritePng($hoverF, (Join-Path $out 'hover.png'))
         [void][GfcSession]::WritePng($pressF, (Join-Path $out 'pressed.png'))
 
         $sc = New-Object DgScorer
         $sc.Line = $dy - $oy
         $bx = $dx - $ox
-        $dragC = $pressF.Px[$sc.Line * $pressF.W + $bx]
-        $hoverC = $hoverF.Px[$sc.Line * $hoverF.W + $bx]
+        # WGC frames are 0xAARRGGBB with alpha FF, i.e. negative as Int32, and the
+        # scorer reads a negative colour as "none" (RunsOf returns no run): mask
+        # to RGB, which is all Near compares anyway (T2418, 2026-12-02 live run).
+        $dragC = $pressF.Px[$sc.Line * $pressF.W + $bx] -band 0xFFFFFF
+        $hoverC = $hoverF.Px[$sc.Line * $hoverF.W + $bx] -band 0xFFFFFF
         $bar = [DgScorer]::RunNear($pressF, $sc.Line, $bx, (Get-TestChromeDip 8 $scale), $dragC, 12)
         $sc.Drag = $dragC
         $sc.Hover = $(if ([DgScorer]::Near($hoverC, $dragC, 12)) { -1 } else { $hoverC })
         if ($bar) {
+            # Panes are cards now: each has a rim (border + shading) about 5 px
+            # beside the bar, which moves WITH the bar. A 2 px margin put the left
+            # card's rim inside the blank-left span (no strip row qualified) and
+            # inside the grown zone (a false STRIP every frame). 6 DIP clears it.
+            $sc.Margin = [math]::Max(2, (Get-TestChromeDip 6 $scale))
             $sc.BarLeft = $bar[0]; $sc.BarRight = $bar[1]
             $sc.MaxW = ($bar[1] - $bar[0] + 1) + (Get-TestChromeDip 2 $scale)
             $sc.Lo = $bar[0] - (Get-TestChromeDip 40 $scale); $sc.Hi = $bar[1] + $travel + (Get-TestChromeDip 40 $scale)
@@ -364,7 +386,9 @@ if (-not $Live) {
 
         # Part 3: the drag itself, scored frame by frame.
         $png = Join-Path $out 'frames'; $null = New-Item -ItemType Directory -Force $png
-        $p3 = (New-FrameLabPath).MoveTo($dx, $dy).Line($dx + $travel, $dy, $DragMs).Hold(400).Release().Hold(150).Build()
+        # One play from press to release: the button is down for the whole drag.
+        # (The player itself releases on an abort, so nothing is left held.)
+        $p3 = (New-FrameLabPath).MoveTo($dx, $dy).Press().Hold(200).Line($dx + $travel, $dy, $DragMs).Hold(400).Release().Hold(150).Build()
         $s = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery 0 -PngDir $png -Scorer $sc.AsScorer()
         Start-Sleep -Milliseconds 200
         $res3 = Invoke-FrameLabInput -Path $p3 -Presence (Get-FrameLabPresence)
@@ -397,7 +421,7 @@ if (-not $Live) {
         if ($_.Exception.Message -notmatch '^(skipped|L0 failed|L1 failed)$') { Assert 'L the live run completed' $false $_.Exception.Message }
     } finally {
         # Never leave the button down on the user's desktop.
-        if ($held) { try { [void](Invoke-FrameLabInput -Path ((New-FrameLabPath).MoveTo($dx, $dy).Release().Build()) -Presence ([pscustomobject]@{ Present = $false; Reason = 'releasing our own press'; Forced = $false })) } catch { } }
+        if ($held) { try { [void](Invoke-FrameLabInput -Path ((New-FrameLabPath).MoveTo($dx, $dy).Release().Build()) -Presence ([pscustomobject]@{ Present = $false; Reason = 'releasing our own press'; Forced = $false })); Set-FrameLabOwnInput } catch { } }
         try { Stop-Process -Id $proc.Id -Force } catch { }
     }
 }
@@ -411,7 +435,8 @@ if ($script:failures -eq 0 -and $script:skipped -eq 0) {
     if (-not $Live) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard divider-ghost -Repo $repo 2>&1 | ForEach-Object { "  $_" }
-    } elseif ($Control -eq 'none' -and -not $Dim -and -not $PSBoundParameters.ContainsKey('Exe')) {
+    } elseif ($Control -eq 'none' -and -not $Dim -and -not $PSBoundParameters.ContainsKey('Exe') -and -not $env:GHOZTTY_COMP_PANE_TREE) {
+        # (An opt-in render path such as GHOZTTY_COMP_PANE_TREE is not the default scene.)
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard divider-ghost-live -Repo $repo 2>&1 | ForEach-Object { "  $_" }
     }

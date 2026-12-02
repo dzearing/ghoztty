@@ -447,10 +447,15 @@ $script:FrameLabOwnTick = [uint32]0
 $script:FrameLabIdleAtStart = -1.0
 $script:FrameLabStartTick = [uint32]0
 
-# Call right after the lab's own input ends (a play, a fire).
+# Call right after the lab's own input ends (a play, a fire). Also writes the
+# cross-process own-input ledger (lib\UserPresence.ps1), so the NEXT process -
+# night-window.ps1 check, or the next -Live script - does not read this run's
+# drag as a person for five minutes (T2418: a -Live then -Live -Control pair
+# was told NIGHT WINDOW CLOSED between the two by its own first drag).
 function Set-FrameLabOwnInput {
     Import-FrameLabTrigger
     $script:FrameLabOwnTick = [GltKeys]::LastInputTick()
+    Save-OwnInputLedger
 }
 
 <#
@@ -476,7 +481,16 @@ function Get-FrameLabPresence {
 function Start-FrameLabPresenceClock {
     $idleMs = [GhozttyUserPresence]::IdleMs()
     $script:FrameLabIdleAtStart = $(if ($idleMs -ge 0) { $idleMs / 1000.0 } else { -1 })
+    # A previous run's own drag (another process, per the ledger) is not a
+    # person: start from the person's idle, and treat the input up to now as
+    # the lab's own. Get-CarriedHumanIdle is -1 when any later input exists.
+    $carried = Get-CarriedHumanIdle
+    if ($carried -ge 0) {
+        $script:FrameLabIdleAtStart = $carried
+        $script:FrameLabOwnTick = [GhozttyUserPresence]::LastInputTick()
+    }
     $script:FrameLabStartTick = [uint32]([int64][Environment]::TickCount -band 0xFFFFFFFFL)
+    Start-OwnInputClock
 }
 
 # ---- live: the driver hashtable ---------------------------------------------
