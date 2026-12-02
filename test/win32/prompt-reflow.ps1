@@ -90,6 +90,10 @@ param(
     [string]$AgentExe,
     [int]$Moves = 40,
     [int]$MoveMs = 25,
+    # T4021: per-step overhead (ms past MoveMs) that marks the storm as
+    # stalled by a dark display. 0 with GHOZTTY_TEST_FORCE_DISPLAY_STATE=off
+    # exercises the skip.
+    [int]$StallStepMs = 150,
     [switch]$NegativeControl,
     [switch]$Interactive,
     # T2259: run section E (a wsl bash pane) INSTEAD of A-D. Opt-in, because
@@ -128,6 +132,23 @@ $savedLocalAppData = $env:LOCALAPPDATA
 $savedAgentBin = $env:GHOSTTY_LOCAL_AGENT_BIN
 $env:GHOSTTY_LOCAL_AGENT_BIN = $AgentExe
 [void](Set-GhozttyTestIsolation -Tag 't2251')
+
+# T4021: a sleeping display composes nothing, so the compositor clock barely
+# ticks (T2815, T3986) and every SetWindowPos of the storm blocks for hundreds
+# of ms. On 2026-12-02 06:39 that stretched the 40-step storm from ~1.4 s to
+# 13-20 s, which raised the debounce bound past what any pane could apply and
+# let held prompt frames sit until the 250 ms cap: 7-8 FAILURE(S), clean HEAD
+# included, while the same build on a lit display was ALL PASS. The display
+# state is only the EXCUSE; the storm's own per-step overhead is the evidence.
+# Skip the storm's pacing checks only when the display is dark AND each step
+# took StallStepMs longer than the sleep it asked for; with the steps on time
+# they are judged whatever the display reports (drag-stall.ps1 found
+# Get-DisplayState reading 'off' over a clock that ticked normally).
+. (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
+$display = 'unknown'
+try { $display = Get-DisplayState } catch { }
+$dark = ($display -eq 'off' -or $display -eq 'dimmed')
+Write-Host "  display: $display"
 
 # Every pacing line in the log, oldest first, each with its line number so a
 # section can take only what came after a mark.
@@ -255,6 +276,15 @@ function Score-Storm([string]$tag, [string]$what, $lines, [double]$secs, [bool]$
             Assert ($debounced.Count -eq 0) "$tag $what over a prompt never decides debounce ($($debounced.Count) of $($paces.Count))"
         } else {
             Assert ($debounced.Count * 2 -lt $paces.Count) "$tag $what over a prompt is mostly decided live ($($debounced.Count) of $($paces.Count) debounced)"
+        }
+        # T4021: the per-step overhead beyond the requested sleep is the
+        # evidence that the box, not the pane, set the pace.
+        $overMs = ($secs * 1000 / [math]::Max(1, $Moves)) - $MoveMs
+        if ($dark -and $overMs -gt $StallStepMs) {
+            Write-Host ("  SKIP  {0} {1} pacing NOT JUDGED: the display is {2} and each resize step blocked {3:N0}ms past its {4}ms sleep (bar {5}ms), so the storm measured the compositor clock, not the pane" -f `
+                    $tag, $what, $display, $overMs, $MoveMs, $StallStepMs) -ForegroundColor Yellow
+            $script:skipped++
+            return
         }
         $live = ($applied.Count -gt $allowed)
         if ($NegativeControl) { $live = -not $live }
