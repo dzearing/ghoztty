@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-01T17:06:34-08:00",
-    "commit":  "6f49d483b6",
+    "generated":  "2026-12-01T17:20:15-08:00",
+    "commit":  "307168d996",
     "uncommitted":  [
 
                     ],
@@ -1360,7 +1360,7 @@
                   "test/win32/chooser-sessions-push.ps1":  "77bd4ca1b2ee476f4323f9b62e04862984d61aa0e04ae2fcd55621471bbb60d5",
                   "test/win32/chooser-sessions-remote.ps1":  "02711dededed6572ce0e55af74df523c62e5829a74f8c5a381ebe3d6aa72371c",
                   "test/win32/chooser-warm-list.ps1":  "c615a0de86c2debc15e196b56f97cc2021594a6548058fa4f9a48e991fca28f2",
-                  "test/win32/chrome-merged-row.ps1":  "25e50f11ec3e34541aea2730422d203a9df19fc7bb94f968b5949a71fa5f7d05",
+                  "test/win32/chrome-merged-row.ps1":  "67832e3379665e590af384924b49d528ffd3095bba21a8f30a06e6ca0941f93b",
                   "test/win32/chrome-paint-clip.ps1":  "0b8249811e6e438749b4bc1606e7cfca9e8a0952cf36991ef5e6405a276116c7",
                   "test/win32/chrome-pref-vault.ps1":  "a233828d66fb38d7a0b96e9fd2d2d465d18b350779dd310d181aba884a40b894",
                   "test/win32/chrome-theme.ps1":  "83d6fd1e8aed28fed4060b062420e7c7fd68965df76d3eae5209eadca1e68a98",
