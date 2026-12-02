@@ -877,3 +877,11 @@ as the digest that showed them.
 - Run a selected command in a new split (select a command in output, right-click "Run in a new split" in the same folder)
 - Status marks that do not rely on colour (busy, waiting and failed marks get distinct shapes, plus a colour-blind-safe palette option)
 - A typing-delay number you can see (the Activity Monitor shows key-press-to-screen time for the pane you type in)
+
+## 2026-12-02
+
+- A pane whose folder was deleted says so (the header strikes through a path that no longer exists; one click moves the shell to the nearest folder that does)
+- A finished shell leaves a clear ending (an exited shell says "Exited with code 1 at 14:02"; Enter starts a fresh shell in the same folder, Ctrl+W closes)
+- Moving between screens never blurs the text (a window dragged to a monitor at another scale redraws sharp on arrival and keeps each pane's column count)
+- A paste lands where you are looking (a paste just after focus moved outlines the pane that received it)
+- A memory limit for history that you set (one cap on all panes' scrollback memory; idle panes' oldest history trims first, marked where it was cut)
