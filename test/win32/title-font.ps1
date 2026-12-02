@@ -184,7 +184,7 @@ function Get-Signature($g) {
     $y0 = $g.ClientTop + 4
     $y1 = $g.ClientTop + $g.BarH - 5                   # skip accent-stripe rows
     for ($t = 0; $t -lt 20; $t++) {
-        $shot = Get-TestWindowPixels -Window $g.Top -Sync
+        $shot = Get-TestChromePixels -Window $g.Top
         try {
             if ((Get-TestDistinctColors -Shot $shot -Whole) -ge 8) {
                 return [pscustomobject]@{

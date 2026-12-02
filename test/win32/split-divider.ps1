@@ -228,7 +228,7 @@ function Get-TestStrips {
         # across two calls out here. Not disposed: the caller owns it.
         $Shot
     )
-    $shot = if ($Shot) { $Shot } else { Get-TestWindowPixels -Window $Window -Sync }
+    $shot = if ($Shot) { $Shot } else { Get-TestChromePixels -Window $Window }
     try {
         if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 8) { return $null }
         $strips = New-Object System.Collections.Generic.List[object]
@@ -751,7 +751,7 @@ if (-not $hoverLogged) {
 # paint and capture the frame with the band hovered, on one GUI-thread stack
 # the message loop is never reached in the middle of, so the posted
 # WM_MOUSELEAVE cannot get in between the move and the paint.
-$hoverShot = Get-TestHoverCapture -Hwnd $top -X $d.X -Y $d.Y
+$hoverShot = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X $d.X -Y $d.Y
 $hoverBar = Get-BarRgb 'hover'
 $hoverIsHot = if ($null -eq $hoverBar) { $null } else { Gap-HasRgb $top (Mix-Half $hoverBar $HOT_G) $hoverShot }
 $hoverIsRest = Gap-Has $top $REST_G $hoverShot
@@ -1058,7 +1058,7 @@ function Measure-CrossPaneRuns([IntPtr]$top, [string]$axis, $barRgb = $null) {
         $strip = Read-ShotLine $shot $fixed $lo $hi $horiz
         $runs = Count-ColorRuns $strip 0 255 0
         $raw = $null
-        $rawShot = Get-TestWindowPixels -Window $top -Sync -AllowUniform
+        $rawShot = Get-TestChromePixels -Window $top -AllowUniform
         try {
             $rawLine = Read-ShotLine $rawShot $fixed $lo $hi $horiz
             $raw = Count-ColorRuns $rawLine 0 255 0

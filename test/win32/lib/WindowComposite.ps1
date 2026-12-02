@@ -149,7 +149,7 @@ function Get-TestWindowComposite {
     # -AllowUniform because the parent legitimately CAN be one color: off the
     # background desktop its chrome may be a flat fill and every pixel that
     # matters is about to be drawn over it by the panes.
-    $parent = Get-TestWindowPixels -Window $Window -Sync -AllowUniform -Desktop $Desktop
+    $parent = Get-TestChromePixels -Window $Window -AllowUniform -Desktop $Desktop
     $canvas = $null
     $g = $null
     $placed = New-Object System.Collections.Generic.List[object]

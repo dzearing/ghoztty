@@ -38,6 +38,10 @@ function Wait-TestPaint {
         [int]$TimeoutMs = 3000,
         [int]$IntervalMs = 100,
         [switch]$KeepShot,
+        # T4001: poll the top-level window's CHROME through Get-TestChromePixels
+        # (the composed frame on the default composition chrome, -Sync when the
+        # process opted it out) - the synchronous capture reads that chrome black.
+        [switch]$Chrome,
         $Desktop
     )
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
@@ -45,7 +49,7 @@ function Wait-TestPaint {
     $met = $false
     $shot = $null
     while ($true) {
-        $shot = Get-TestWindowPixels -Window $Window -Sync -Desktop $Desktop
+        $shot = if ($Chrome) { Get-TestChromePixels -Window $Window -Desktop $Desktop } else { Get-TestWindowPixels -Window $Window -Sync -Desktop $Desktop }
         $polls++
         $met = [bool](& $Until $shot)
         if ($met -or $sw.ElapsedMilliseconds -ge $TimeoutMs) { break }

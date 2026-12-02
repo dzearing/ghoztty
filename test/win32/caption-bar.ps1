@@ -274,7 +274,7 @@ try {
     $expectCapH = $m.CaptionH
     Write-Host "  dpi=$dpi scale=$scale window=$($win.Width)x$($win.Height) client=$($cli.Width)x$($cli.Height) borderX=$borderX expectCapH=$expectCapH"
 
-    $shot = Get-TestWindowPixels -Window $h -Sync
+    $shot = Get-TestChromePixels -Window $h
     $distinct = Get-TestDistinctColors -Shot $shot -Whole
     if ($distinct -lt 3) { throw "SETUP FAIL: captured a mid-paint frame (distinct=$distinct)" }
 
@@ -471,7 +471,7 @@ try {
         return (Get-TestPixel -Shot $shot -X $x -Y $y)
     }
     function FillShade($h, $win, $borderX, $left, $w, $padSm) {
-        $shot2 = Get-TestWindowPixels -Window $h -Sync
+        $shot2 = Get-TestChromePixels -Window $h
         $c = FillShadeIn $shot2 $win $borderX $left $w $padSm
         Close-TestWindowPixels $shot2
         return $c
@@ -506,12 +506,12 @@ try {
     if (-not (Test-HoverCaptureAvailable)) {
         Write-Host '  SKIP  hover fill: this build has no capture-hover seam (ReleaseFast)'; $script:skipped++
     } else {
-        $hovMin  = Get-TestHoverCapture -Hwnd $h -X $geo.PtMin[0] -Y $geo.PtMin[1]
+        $hovMin  = Get-TestHoverCapture -Hwnd $h -Composed:(-not (Test-TestCompChromeOptedOut)) -X $geo.PtMin[0] -Y $geo.PtMin[1]
         # The DRAG band, as the dead-space control: a caption point that is not
         # a button. T845's failure mode - a capture that came back un-hovered -
         # looks exactly like a button that did not light, so the app's own
         # before/after answer is asserted on both sides rather than inferred.
-        $hovDrag = Get-TestHoverCapture -Hwnd $h -X $geo.PtDrag[0] -Y $geo.PtDrag[1]
+        $hovDrag = Get-TestHoverCapture -Hwnd $h -Composed:(-not (Test-TestCompChromeOptedOut)) -X $geo.PtDrag[0] -Y $geo.PtDrag[1]
         $hovC    = FillShadeIn $hovMin  $win $borderX $minL $capW $padSm
         $coldC   = FillShadeIn $hovDrag $win $borderX $minL $capW $padSm
         Write-Host ("  INFO  caption hover fill: rest=$($restC.R) hot=$(if($hovC){$hovC.R}) " +
@@ -638,7 +638,7 @@ try {
         # color nor the content's, and counting them measured the frame instead
         # of the band. (Under -Sync those rows carry the real border color
         # rather than black - one more reason not to start the scan in them.)
-        $mshot = Get-TestWindowPixels -Window $h -Sync
+        $mshot = Get-TestChromePixels -Window $h
         $mProbe = $mw.Left + [int]($mw.Width / 2)
         $mChrome = Get-TestPixel -Shot $mshot -X $mProbe -Y ($mcli.Top + 2)
         $mEdge = -1

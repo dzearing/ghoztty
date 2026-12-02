@@ -291,7 +291,7 @@ function Get-HeroTileRect([IntPtr]$top, $hero, $client, [int]$selected, [int]$in
 # capture's own coordinates once, then the grid is read straight off the bitmap
 # (a per-pixel Get-TestPixel over this many points is minutes, not seconds).
 function Get-RectSignatures([IntPtr]$top, $rects, [double]$insetPct = 0.12, [int]$step = 4) {
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try {
         $origin = To-Screen $top 0 0
         $dx = $origin[0] - $shot.Left; $dy = $origin[1] - $shot.Top
@@ -368,7 +368,7 @@ function Get-PaneHitTest([IntPtr]$pane, [int]$x, [int]$y) {
 # the ownership of the bitmap differs - a caller-supplied shot is NOT disposed
 # here, because the caller still wants to read Hit/Changed off it.
 function Get-HeroDividerStrip([IntPtr]$top, $hero, [int]$grab, [int]$pad = 4, $Shot = $null) {
-    $shot = if ($null -ne $Shot) { $Shot } else { Get-TestWindowPixels -Window $top -Sync }
+    $shot = if ($null -ne $Shot) { $Shot } else { Get-TestChromePixels -Window $top }
     if ($null -eq $shot) { return $null }
     try {
         if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 8) { return $null }
@@ -413,7 +413,7 @@ function Get-ColorRun([string[]]$strip, [int]$tr, [int]$tg, [int]$tb) {
 # most useful thing to have when this goes red - but it is written where the
 # run's own output goes, never over the committed screenshot.
 function Save-WindowShot([IntPtr]$top, [string]$path) {
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try {
         $shot.Bitmap.Save($path, [System.Drawing.Imaging.ImageFormat]::Png)
         return (Get-TestCaptureContent -Shot $shot -Whole)
@@ -909,11 +909,11 @@ if ($null -ne $big4) {
         # the column, centered, so the outer 6% is band and nothing hit-tests
         # there.
         $deadS = To-Screen $top ($carouselLeft + 3) $ccy
-        $deadShot = Get-TestHoverCapture -Hwnd $top -X $deadS[0] -Y $deadS[1]
+        $deadShot = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X $deadS[0] -Y $deadS[1]
         $lit = @()
         foreach ($step in 1, -1) {
             $ns = To-Screen $top $ccx ($ccy + $step * ($thumbH + 8))
-            $nShot = Get-TestHoverCapture -Hwnd $top -X $ns[0] -Y $ns[1]
+            $nShot = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X $ns[0] -Y $ns[1]
             if ($null -ne $nShot) {
                 if ($nShot.Changed) { $lit += $step }
                 Close-TestHoverCapture $nShot
@@ -1014,13 +1014,13 @@ if ($null -ne $big4) {
                 Write-Host 'SKIP  divider hover paint: this build has no capture-hover seam (ReleaseFast)'
                 $script:skipped++
             } else {
-                $hovShot = Get-TestHoverCapture -Hwnd $top -X $sOn[0] -Y $sOn[1]
+                $hovShot = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X $sOn[0] -Y $sOn[1]
                 # Dead-space control: the middle of the hero pane, which lights
                 # nothing. T845's failure - a capture that came back
                 # un-hovered - is indistinguishable from a divider that never
                 # lit, so the app's own before/after answer is asserted on both
                 # sides instead of being inferred from two pixel readings.
-                $coldShot = Get-TestHoverCapture -Hwnd $top -X $sAway[0] -Y $sAway[1]
+                $coldShot = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X $sAway[0] -Y $sAway[1]
                 $hovStrip = Get-HeroDividerStrip $top $big5 $grabPx -Shot $hovShot
                 Write-Host ("INFO  divider hover: changed=$(if($hovShot){$hovShot.Changed})/$(if($coldShot){$coldShot.Changed}) " +
                             "strip=$(if($hovStrip){$hovStrip -join ' '})")

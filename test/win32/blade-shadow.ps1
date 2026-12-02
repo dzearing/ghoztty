@@ -203,7 +203,7 @@ try {
     # Well below the strips' rounded top corners and well above their names,
     # which are centred down their length.
     $y = $inner.Top + (Px (40))
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try {
         # Read the row from just inside the run's right edge out to the
         # window's right edge, for the log.

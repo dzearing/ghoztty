@@ -129,7 +129,7 @@ try {
     Write-Host "      scale=$scale inset=$i card=($cardL,$cardT,$cardR,$cardB)"
 
     function Read-Probes {
-        $shot = Get-TestWindowPixels -Window $top -Sync
+        $shot = Get-TestChromePixels -Window $top
         try {
             if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 4) { return $null }
             $out = [ordered]@{}

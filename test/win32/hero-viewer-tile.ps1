@@ -309,7 +309,7 @@ try {
 
     # --- Claim A: every tile is painted -------------------------------------
     $tiles = Get-TileRects $hero $client -1 1 ((Get-TestWindowDpi -Window $top) / 96.0)
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try {
         $mSel = Measure-Tile $shot $top $tiles[0]
         $mUp = Measure-Tile $shot $top $tiles[-1]

@@ -317,7 +317,7 @@ try {
     # client origin, i.e. exactly the pre-migration math.
     function Get-Shot {
         for ($t = 0; $t -lt 20; $t++) {
-            $s = Get-TestWindowPixels -Window $top -Sync
+            $s = Get-TestChromePixels -Window $top
             if ((Get-TestDistinctColors -Shot $s -Whole) -ge 8) { return $s }
             Close-TestWindowPixels $s
             Start-Sleep -Milliseconds 150
@@ -1216,7 +1216,7 @@ try {
         # and photographed by the app on one stack, like the hovered captures
         # below (T1372), where a posted move and a flat 250ms sleep used to bet
         # that the move had been drained before the capture.
-        $restShot  = Get-TestHoverCapture -Hwnd $top -X ($clientX + $t3.Left + 6) -Y ($clientY + $m.StripTopClient + $cCy)
+        $restShot  = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $t3.Left + 6) -Y ($clientY + $m.StripTopClient + $cCy)
         $restClose = Probe-Fill $restShot $cSqL $cCx $cSqT
         $restPlus  = Probe-Fill $restShot $pSqL $pCx $cSqT
         Close-TestHoverCapture $restShot
@@ -1225,8 +1225,8 @@ try {
         # hovered one must light and the other must not, which is what says the
         # capture is of the hover it named rather than of a frame where
         # everything is lit or nothing is.
-        $shotPlus  = Get-TestHoverCapture -Hwnd $top -X ($clientX + $pCx) -Y ($clientY + $m.StripTopClient + $cCy)
-        $shotClose = Get-TestHoverCapture -Hwnd $top -X ($clientX + $cCx) -Y ($clientY + $m.StripTopClient + $cCy)
+        $shotPlus  = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $pCx) -Y ($clientY + $m.StripTopClient + $cCy)
+        $shotClose = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $cCx) -Y ($clientY + $m.StripTopClient + $cCy)
         $hotPlus   = Probe-Fill $shotPlus  $pSqL $pCx $cSqT
         $hotClose  = Probe-Fill $shotClose $cSqL $cCx $cSqT
         $coldPlus  = Probe-Fill $shotClose $pSqL $pCx $cSqT
@@ -1768,7 +1768,7 @@ try {
         $freezeLogged = $false
         if (Test-Path $errlog2) {
             Clear-Content $errlog2 -ErrorAction SilentlyContinue
-            $hov = Get-TestHoverCapture -Hwnd $top -X ($clientX + $gapMid) -Y $stripY
+            $hov = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $gapMid) -Y $stripY
             $lines = @(Wait-LogLines $errlog2 'tab strip freeze=')
             $freezeLogged = ($lines.Count -gt 0)
             if (-not $hov) {
@@ -1789,7 +1789,7 @@ try {
             # that painted nothing) and none of them frozen.
             Clear-Content $errlog2 -ErrorAction SilentlyContinue
             $paneY = $clientY + $m.StripTopClient + $barH + 40
-            $ctl = Get-TestHoverCapture -Hwnd $top -X ($clientX + $gapMid) -Y $paneY
+            $ctl = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $gapMid) -Y $paneY
             $ctlLines = @(Wait-LogLines $errlog2 'tab strip freeze=')
             if (-not $ctl) {
                 Assert $false "T737 control: capture-hover over the pane failed ($(Get-LastHoverCaptureError))"
@@ -1858,7 +1858,7 @@ try {
             $eGap  = [int][Math]::Truncate(($eLast.Right + $e0.NewTab.Left) / 2)
             if ($eGap -le $eLast.Right) { $eGap = $e0.NewTab.Left + 2 }
             Clear-Content $errlog2 -ErrorAction SilentlyContinue
-            $arr = Get-TestHoverCapture -Hwnd $top -X ($clientX + $eGap) -Y $stripY `
+            $arr = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $eGap) -Y $stripY `
                 -RetitleTarget $pane8 -Retitle $growTitle
             [void](Wait-LogLines $errlog2 'tab strip freeze=')
             $eLines = @(Get-FreezeLines)
@@ -1885,7 +1885,7 @@ try {
             # not a property of the retitle path or of the cap.
             Reset-Tab1Narrow 1400
             Clear-Content $errlog2 -ErrorAction SilentlyContinue
-            $ctlArr = Get-TestHoverCapture -Hwnd $top -X ($clientX + $eGap) -Y $paneY `
+            $ctlArr = Get-TestHoverCapture -Hwnd $top -Composed:(-not (Test-TestCompChromeOptedOut)) -X ($clientX + $eGap) -Y $paneY `
                 -RetitleTarget $pane8 -Retitle $growTitle
             [void](Wait-LogLines $errlog2 'tab strip freeze=')
             $fLines = @(Get-FreezeLines)

@@ -85,6 +85,7 @@ $script:HARNESS_FLOOR_AUDITS = @(
     [pscustomobject]@{ Name = 'neuter-audit.ps1'; Why = 'a negative control has a live consumer, a shipped-value pin and a claim (T788)' }
     [pscustomobject]@{ Name = 'desktop-launch-audit.ps1'; Why = 'a GUI script launches on the test desktop, not the user''s' }
     [pscustomobject]@{ Name = 'printclient-audit.ps1'; Why = 'every painting window answers the screenshot path the tests read' }
+    [pscustomobject]@{ Name = 'comp-capture-audit.ps1'; Why = 'a capture of the app window''s chrome reads what the composition chrome shows, or says why the synchronous paint is right (T4001)' }
     # T1614: printclient's twin - same 237-file win32 Covers list, same static
     # shape. Outside the set, a win32 edit left it DUE after a green floor.
     [pscustomobject]@{ Name = 'window-active-audit.ps1'; Why = 'product code asks whether a window is active through window_active, never GetForegroundWindow, which is null on a background desktop (T730)' }

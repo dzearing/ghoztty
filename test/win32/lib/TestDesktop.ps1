@@ -4946,6 +4946,55 @@ function Close-TestWindowPixels {
 }
 
 <#
+The app's TOP-LEVEL window as the user sees its chrome (T4001):
+
+    $shot = Get-TestChromePixels -Window $top
+    try { $px = Get-TestPixel -Shot $shot -X $x -Y $y } finally { Close-TestWindowPixels $shot }
+
+Since T3954 the chrome runs on the composition chrome host by default
+(src\apprt\win32\chrome_comp.zig): the desk, the gaps, the glow, the elevated
+overlays and the caption band (caption + tab strip) are composition VISUALS.
+`-Sync` (PrintWindow with no flags) repaints the window through WM_PAINT into
+a surface that never holds a visual, so every one of those pixels reads black
+- T4000's pane-elevation.ps1 went 22-red that way, and T4001 measured a dozen
+more harnesses red the same way (0 tabs found, a close slab that never fills).
+
+So this reads what DWM composes (`-TornReason`), twice with a settle between,
+keeping the second: a DWM copy can land mid-commit, and the second read a few
+frames later is the one kept (the T3981/T4000 shape). When the process
+environment opts the chrome OUT (`GHOZTTY_COMP_CHROME=0|false|off`, the knob
+the app reads - a `-GdiChrome` leg sets it before launching), the window
+paints its chrome into its own DC again and this is the plain `-Sync` capture.
+
+Use it for every probe of the top-level window's chrome or desk. A probe of
+another window (a popup, the sidebar, a viewer card) keeps `-Sync`.
+comp-capture-audit.ps1 holds the call sites to that.
+#>
+function Test-TestCompChromeOptedOut {
+    $v = $env:GHOZTTY_COMP_CHROME
+    if ($null -eq $v) { return $false }
+    $v = $v.Trim()
+    return ($v -eq '0' -or $v -ieq 'false' -or $v -ieq 'off')
+}
+
+function Get-TestChromePixels {
+    param(
+        [Parameter(Mandatory = $true)][IntPtr]$Window,
+        $Desktop,
+        [switch]$AllowUniform,
+        [int]$SettleMs = 200
+    )
+    if (Test-TestCompChromeOptedOut) {
+        return Get-TestWindowPixels -Window $Window -Desktop $Desktop -Sync -AllowUniform:$AllowUniform
+    }
+    $r = 'T4001: on the composition chrome (the default since T3954) the desk, gaps, glow, overlays and caption band are composition visuals, which a synchronous capture (WM_PAINT into a PrintWindow surface) never sees'
+    Close-TestWindowPixels -Shot (Get-TestWindowPixels -Window $Window -Desktop $Desktop -TornReason $r -AllowUniform:$AllowUniform)
+    # settle: a DWM copy can land mid-commit; the second read, a few frames later, is the one kept (pane-stack-strip D9's shape)
+    Start-Sleep -Milliseconds $SettleMs
+    return Get-TestWindowPixels -Window $Window -Desktop $Desktop -TornReason $r -AllowUniform:$AllowUniform
+}
+
+<#
 A capture's CHILD WINDOWS, and why every shot carries them (T1404).
 
 What a window paints itself is deterministic under -Sync; a WS_CHILD control

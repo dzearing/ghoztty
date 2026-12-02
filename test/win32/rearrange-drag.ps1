@@ -178,6 +178,7 @@ $IDC_SIZEALL = 32646
 # are all vertically centred, and above the separator rule along the bottom.
 # The capture is WM_PRINTCLIENT (-Sync) of the PARENT, which paints the bands.
 function Get-HeaderColors([IntPtr]$top, $boxes, [int]$band) {
+    # comp-capture-audit: flat style - the rearrange header paints into the window DC on either chrome (no overlay route outside elevated)
     $shot = Get-TestWindowPixels -Window $top -Sync
     try {
         return , @($boxes | ForEach-Object {

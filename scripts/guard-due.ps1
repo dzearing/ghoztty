@@ -1330,6 +1330,7 @@ $GuardTable = @(
         Script = 'test\win32\caption-bar.ps1'
         Stamp  = 'test\win32\caption-bar.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\caption-bar.ps1',
             'src\apprt\win32\caption_layout.zig'
         )
@@ -1340,6 +1341,7 @@ $GuardTable = @(
         Script = 'test\win32\chrome-merged-row.ps1'
         Stamp  = 'test\win32\chrome-merged-row.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\chrome-merged-row.ps1',
             'src\apprt\win32\caption_layout.zig',
             'src\apprt\win32\tab_strip_layout.zig'
@@ -1352,6 +1354,7 @@ $GuardTable = @(
         Script = 'test\win32\close-glyph-white.ps1'
         Stamp  = 'test\win32\close-glyph-white.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\close-glyph-white.ps1',
             'src\apprt\win32\chrome_theme.zig'
         )
@@ -1374,6 +1377,7 @@ $GuardTable = @(
         Script = 'test\win32\title-font.ps1'
         Stamp  = 'test\win32\title-font.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\title-font.ps1',
             'src\apprt\win32\title_font.zig'
         )
@@ -1384,6 +1388,7 @@ $GuardTable = @(
         Script = 'test\win32\title-jitter.ps1'
         Stamp  = 'test\win32\title-jitter.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\title-jitter.ps1',
             'src\apprt\win32\title_spinner.zig'
         )
@@ -1394,6 +1399,7 @@ $GuardTable = @(
         Script = 'test\win32\tab-color.ps1'
         Stamp  = 'test\win32\tab-color.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\tab-color.ps1',
             'src\apprt\win32\tab_color.zig'
         )
@@ -1680,6 +1686,7 @@ $GuardTable = @(
         Script = 'test\win32\hero-mode.ps1'
         Stamp  = 'test\win32\hero-mode.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\hero-mode.ps1',
             'src\apprt\win32\HeroCarousel.zig',
             'src\apprt\win32\hero_math.zig',
@@ -1846,6 +1853,7 @@ $GuardTable = @(
         Script = 'test\win32\hero-viewer-tile.ps1'
         Stamp  = 'test\win32\hero-viewer-tile.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\hero-viewer-tile.ps1',
             'src\apprt\win32\HeroCarousel.zig',
             'src\apprt\win32\hero_math.zig',
@@ -2188,6 +2196,7 @@ $GuardTable = @(
         Script = 'test\win32\blade-shadow.ps1'
         Stamp  = 'test\win32\blade-shadow.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'test\win32\blade-shadow.ps1',
             'src\apprt\win32\blade_shadow.zig',
             'src\apprt\win32\PaneDesk.zig'
@@ -5138,6 +5147,7 @@ $GuardTable = @(
         Script = 'test\win32\menu-bar.ps1'
         Stamp  = 'test\win32\menu-bar.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\menu_bar.zig',
             'src\apprt\win32\commands.zig',
             'test\win32\menu-bar.ps1'
@@ -5590,6 +5600,22 @@ $GuardTable = @(
             'test\win32\printclient-audit.ps1'
         )
     },
+    # T4001: a harness that photographs the app's top-level window with the
+    # synchronous capture says which chrome it reads - since T3954 that capture
+    # cannot see the composition chrome, and pane-elevation.ps1 plus a dozen
+    # others went red (or stayed green over black) without anything noticing.
+    # The subject is the harness text, so the row watches every harness and the
+    # two helpers the fix routes through.
+    [pscustomobject]@{
+        Name   = 'comp-capture-audit'
+        Script = 'test\win32\comp-capture-audit.ps1'
+        Stamp  = 'test\win32\comp-capture-audit.stamp.json'
+        Covers = @(
+            'test\win32\*.ps1',
+            'test\win32\lib\TestDesktop.ps1',
+            'test\win32\lib\PaintWait.ps1'
+        )
+    },
     # The WHEA report's whole subject is a filter that must never be applied
     # (T452): corrected hardware errors log at WARNING level, so a query
     # filtered to Error reads a box logging 8000 of them a month as silent -
@@ -5912,6 +5938,7 @@ $GuardTable = @(
         Script = 'test\win32\remote-pill.ps1'
         Stamp  = 'test\win32\remote-pill.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\remote_pill.zig',
             'src\apprt\win32\caption_layout.zig',
             'test\win32\remote-pill.ps1'
@@ -6005,6 +6032,7 @@ $GuardTable = @(
         Script = 'test\win32\split-divider.ps1'
         Stamp  = 'test\win32\split-divider.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\split_geometry.zig',
             'test\win32\split-divider.ps1'
         )
@@ -6097,6 +6125,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-busy-light.ps1'
         Stamp  = 'test\win32\pane-busy-light.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\busy_light.zig',
             'src\apprt\win32\PaneDesk.zig',
             'test\win32\pane-busy-light.ps1'
@@ -6159,6 +6188,7 @@ $GuardTable = @(
         Script = 'test\win32\desk-variant.ps1'
         Stamp  = 'test\win32\desk-variant.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\desk_palette.zig',
             'src\apprt\win32\PaneDesk.zig',
             'src\apprt\win32\mac_layout_blob.zig',
@@ -6191,6 +6221,7 @@ $GuardTable = @(
         Script = 'test\win32\window-composite.ps1'
         Stamp  = 'test\win32\window-composite.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\ipc_capture.zig',
             'test\win32\lib\WindowComposite.ps1',
             'test\win32\lib\PaneCapture.ps1',
@@ -6281,6 +6312,7 @@ $GuardTable = @(
         Script = 'test\win32\tab-strip.ps1'
         Stamp  = 'test\win32\tab-strip.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\caption_layout.zig',
             'src\apprt\win32\tab_strip_layout.zig',
             'src\apprt\win32\tab_shape.zig',
@@ -8376,6 +8408,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-sidebar-elevated.ps1'
         Stamp  = 'test\win32\pane-sidebar-elevated.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
             'src\apprt\win32\PaneDesk.zig',
@@ -9368,6 +9401,7 @@ $GuardTable = @(
         Script = 'test\win32\chrome-theme.ps1'
         Stamp  = 'test\win32\chrome-theme.stamp.json'
         Covers = @(
+            'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\chrome_theme.zig',
             'src\apprt\win32\color_math.zig',
             'src\apprt\win32\panel_theme.zig',

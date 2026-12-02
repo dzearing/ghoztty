@@ -791,6 +791,7 @@ try {
     if ($NegativeControl) { $tornRefused = -not $tornRefused }
     Assert $tornRefused 'Get-TestWindowPixels REFUSES a capture with neither -Sync nor -TornReason (T944)'
     $bothRefused = $false
+    # comp-capture-audit: a refusal fixture - the call throws before any capture is taken
     try { Get-TestWindowPixels -Window $top -Sync -TornReason 'x' | Out-Null }
     catch { $bothRefused = ($_.Exception.Message -match 'contradict') }
     if ($NegativeControl) { $bothRefused = -not $bothRefused }
@@ -832,7 +833,8 @@ try {
     $chromeOk = $false
     $chromeErr = ''
     try {
-        $chromeShot = Get-TestWindowPixels -Window $top -Sync
+        # T4001: the chrome as shipped (composition) goes through the same uniform guard
+        $chromeShot = Get-TestChromePixels -Window $top
         try { $chromeOk = ((Get-TestDistinctColors -Shot $chromeShot -Whole) -ge 8) }
         finally { Close-TestWindowPixels $chromeShot }
     } catch { $chromeErr = $_.Exception.Message }

@@ -223,6 +223,7 @@ Assert (Near $gapPx 0 255 0 40) `
 # --- 3. The composite is NOT just the parent capture -----------------------
 # The same pixel on the raw PrintWindow is the flat fill the CAPTURE LIMIT
 # describes, which is the whole reason a composite had to exist.
+# comp-capture-audit: the RAW synchronous parent capture is the subject - what a PrintWindow alone holds, set against the composite
 $raw = Get-TestWindowPixels -Window $top -Sync -AllowUniform
 try {
     $rawA = Get-TestPixel -Shot $raw -X $ca[0] -Y $ca[1]
@@ -267,6 +268,7 @@ if ($null -eq $shot) {
     # The measurement that says why this needed a composite, printed rather
     # than scored: the same scan on the raw parent capture is the number T228
     # recorded, and it is a property of a HEALTHY build.
+    # comp-capture-audit: the RAW synchronous parent capture is the subject - what a PrintWindow alone holds, set against the composite
     $raw2 = Get-TestWindowPixels -Window $top -Sync -AllowUniform
     try {
         $rawRuns = Count-DividerRuns $raw2 $x $y0 $y1

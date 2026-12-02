@@ -1,10 +1,10 @@
 {
     "guard":  "chooser-selection",
     "script":  "test/win32/chooser-selection.ps1",
-    "generated":  "2026-11-25T08:41:46-08:00",
-    "commit":  "31b9a7fd7",
+    "generated":  "2026-12-01T16:35:42-08:00",
+    "commit":  "de868fc454",
     "uncommitted":  [
-                        "src/apprt/win32/MachineChooser.zig"
+                        "test/win32/lib/PaintWait.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chooser_rows.zig":  "3330e8e24d9f5230132d39061de1c306af1504c892b972d17bc5ed136a984f61",
@@ -16,10 +16,10 @@
                   "src/apprt/win32/session_roster_rows.zig":  "d3a7948e536cd20c83dce0063bada8f8d853416f90cb5d47ede0d33bb0948b18",
                   "src/apprt/win32/SessionRoster.zig":  "62921cd7d374bf6ad2e21f3ccdca5dd223fa16dba9c710d558c74bdd0b2ff395",
                   "test/win32/chooser-selection.ps1":  "5d76a3437c0afb5e1ca387da84b3112dd50014cd6e19fc174898eed0be8b46bd",
-                  "test/win32/lib/PaintWait.ps1":  "7203cb0ebfc11c1b3379e37f667d6d35cacf64be48f87818a427ec65322d832f"
+                  "test/win32/lib/PaintWait.ps1":  "7c00206e9d8fe2caae3804e3e33102fefc2d1cd9e4907e0b52b5683a6eab406e"
               },
     "code":  {
                  "test/win32/chooser-selection.ps1":  "code1:7c22891165080603edba14c2a41a7c3a21ed7ff6094e4081012ff956e5801451",
-                 "test/win32/lib/PaintWait.ps1":  "code1:c8a832515a989312650aae929c8aba68d015fbfec704b315fa5ce260b595e00a"
+                 "test/win32/lib/PaintWait.ps1":  "code1:9a5efdd447e078689a85483211551b1d32e4cce2359aec036aa0bfbc9e757e7b"
              }
 }

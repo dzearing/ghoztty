@@ -86,7 +86,7 @@ function Kill-RepoInstances {
 # than handing a blank frame to the comparison below.
 function Stripe-HasColor([IntPtr]$top, [int]$x, [int]$stripeTop, [int]$stripeH, [int]$tr, [int]$tg, [int]$tb, [int]$tol = 40) {
     for ($t = 0; $t -lt 20; $t++) {
-        $shot = Get-TestWindowPixels -Window $top -Sync
+        $shot = Get-TestChromePixels -Window $top
         try {
             if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 8) { Start-Sleep -Milliseconds 150; continue }
             for ($y = $stripeTop; $y -lt ($stripeTop + $stripeH); $y++) {
@@ -103,7 +103,7 @@ function Stripe-HasColor([IntPtr]$top, [int]$x, [int]$stripeTop, [int]$stripeH, 
 }
 
 function Dump-Stripe([IntPtr]$top, [int]$x, [int]$stripeTop, [int]$stripeH, [string]$label) {
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try {
         $px = @()
         for ($y = $stripeTop; $y -lt ($stripeTop + $stripeH); $y++) {

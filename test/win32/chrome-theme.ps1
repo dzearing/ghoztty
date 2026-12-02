@@ -568,7 +568,7 @@ try {
             $m = Get-TestChromeMetrics -Window $g.Top -StripVisible $false
             Assert ($m.CaptionH -gt 0) "A/$($case.Name) the window paints its own caption band"
 
-            $shot = Get-TestWindowPixels -Window $g.Top -Sync
+            $shot = Get-TestChromePixels -Window $g.Top
             try {
                 # Client-relative band, in the screen coordinates Get-TestPixel
                 # takes. Inset by 1 so a client edge cannot contribute.
@@ -653,7 +653,7 @@ try {
             $m = Get-TestChromeMetrics -Window $g.Top -StripVisible $false
             Assert ($m.CaptionH -gt 0) "H/$($case.Name) the window paints its own caption band"
 
-            $shot = Get-TestWindowPixels -Window $g.Top -Sync
+            $shot = Get-TestChromePixels -Window $g.Top
             try {
                 $band = Measure-Box $shot ($m.ClientLeft + 1) ($m.ClientTop + 1) `
                     ($m.ClientLeft + $m.ClientW - 1) ($m.ClientTop + $m.CaptionH - 1)

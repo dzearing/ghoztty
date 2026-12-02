@@ -1,21 +1,23 @@
 {
     "guard":  "tab-strip",
     "script":  "test/win32/tab-strip.ps1",
-    "generated":  "2026-11-29T22:47:12-08:00",
-    "commit":  "933d53453a",
+    "generated":  "2026-12-01T15:50:03-08:00",
+    "commit":  "de868fc454",
     "uncommitted":  [
-                        "src/apprt/win32/icon_button.zig"
+                        "test/win32/lib/ChromeGeometry.ps1",
+                        "test/win32/tab-strip.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "39e4484c2478bd4b72a4053f80aaf39c50510637ab9b63f70a5b21ff67744603",
+                  "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
                   "src/apprt/win32/icon_button.zig":  "a6d1eaa3caa6c3d5f04520ffe3b96c87f1d16382208f75149a73f7781b88d4ea",
                   "src/apprt/win32/tab_shape.zig":  "e464dc2c2802550de94229051e1576e343b175039010ba8ae6ea537a9643a837",
                   "src/apprt/win32/tab_strip_layout.zig":  "5e15e2736dbf855f372a3e76b101140f502031816e4019b233f2282b297e7894",
-                  "test/win32/lib/ChromeGeometry.ps1":  "9c51a3a8301d6b007036e816ce7700a457a405262671ce523afc25f11ef1cf6d",
-                  "test/win32/tab-strip.ps1":  "d39d1cab80b2c68171176f5fafc8722bbec00ce44cebda1485e7ee0807e77a62"
+                  "test/win32/lib/ChromeGeometry.ps1":  "8a9ba411f39a85c00c56b49c3ecff982545f43f2524bb20f06fbde2e8b85c7ae",
+                  "test/win32/tab-strip.ps1":  "aad856844c4791a0dc6c79d72c513eec46e2d74e61aa302b29b9455421e306c9"
               },
     "code":  {
-                 "test/win32/lib/ChromeGeometry.ps1":  "code1:059ad10f5e3076b5bf99ea4cc9a9edecf5433a5c756d7b02983a72f2634e3649",
-                 "test/win32/tab-strip.ps1":  "code1:950f398a7f599259b5dc6b6ecf1a03366f1741e817d3d4e376f9dfac53e93b46"
+                 "test/win32/lib/ChromeGeometry.ps1":  "code1:a4d592ea5ed0fde7f113716dc4e0584d277fd18d084ccef1937ee6cab5542388",
+                 "test/win32/tab-strip.ps1":  "code1:2f9e17e725c9ca9ca2b84940a19f18a6d709637a851562419c1c52b08babe5f1"
              }
 }

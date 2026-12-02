@@ -1,19 +1,19 @@
 {
     "guard":  "hero-viewer-tile",
     "script":  "test/win32/hero-viewer-tile.ps1",
-    "generated":  "2026-11-20T08:17:54-08:00",
-    "commit":  "59930614e",
+    "generated":  "2026-12-01T15:42:51-08:00",
+    "commit":  "de868fc454",
     "uncommitted":  [
-                        "src/apprt/win32/HeroCarousel.zig",
                         "test/win32/hero-viewer-tile.ps1"
                     ],
     "files":  {
+                  "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
                   "src/apprt/win32/hero_math.zig":  "8ad9c3c4d9a953d7ee37c2fdc930eaef3de769209325b18391c15f5b439ed932",
                   "src/apprt/win32/hero_snap_schedule.zig":  "c1eb3f178e825a6f7003d0e4cb92bc32492fe91aab289390f970e5b15ac4883f",
                   "src/apprt/win32/HeroCarousel.zig":  "b6a6247d3b4d94c4df3e9b9c52b4ad645229a54b546a68e9f6039cdb9cc00135",
-                  "test/win32/hero-viewer-tile.ps1":  "6bef1acf28d0e1c9645deab7ffc6935a35ebdd1b867eee00a9f5f6d14898332a"
+                  "test/win32/hero-viewer-tile.ps1":  "4e73eb1ea0ca0a519ccb9644a40854ccfba3d85fb24e1ab07ac4199866191201"
               },
     "code":  {
-                 "test/win32/hero-viewer-tile.ps1":  "code1:a477c8c58e15afb96565c48134364ae9449116c9ac6e123f845b5cc64d355fdc"
+                 "test/win32/hero-viewer-tile.ps1":  "code1:81f30ecc8b9700c9d7c289d3935941b16cfbd4d5773d90c329acc1a6aa6d2996"
              }
 }

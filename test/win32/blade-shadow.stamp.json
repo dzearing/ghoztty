@@ -1,17 +1,18 @@
 {
     "guard":  "blade-shadow",
     "script":  "test/win32/blade-shadow.ps1",
-    "generated":  "2026-11-30T09:21:20-08:00",
-    "commit":  "4a10e881aa",
+    "generated":  "2026-12-01T15:41:19-08:00",
+    "commit":  "de868fc454",
     "uncommitted":  [
-                        "src/apprt/win32/PaneDesk.zig"
+                        "test/win32/blade-shadow.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/blade_shadow.zig":  "f86a1b8856b64aa638e06107fea9e3ffaf57741165c10f5055d41f36d281b666",
+                  "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
                   "src/apprt/win32/PaneDesk.zig":  "a65d061129847f9bd6a820af1a012059957f73735b538dff36ba49e29898db30",
-                  "test/win32/blade-shadow.ps1":  "fc45c7debc1f254d17bfe14cab28ca9fe2bc719d3940377cf2dfdfb3c8462395"
+                  "test/win32/blade-shadow.ps1":  "24aec3a03835aba41b00fddd5cf0857f8e2506d6743b763d9ca5a5ef1b0aea79"
               },
     "code":  {
-                 "test/win32/blade-shadow.ps1":  "code1:48aa8b3196f521455700282255b6085de6fa266495cc3d71aad53e51062004b4"
+                 "test/win32/blade-shadow.ps1":  "code1:15abb82fe9e1d3d867929d7993f6373310d41997230c4f576459bbba55405c36"
              }
 }

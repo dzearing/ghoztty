@@ -193,7 +193,7 @@ function Get-DeskProbe([IntPtr]$top) {
     if ($panes.Count -lt 1) { return $null }
     $p = $panes[0]
     $cs = Get-TestWindowRect -Window $top -Client
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try {
         if ((Get-TestDistinctColors -Shot $shot -Whole) -lt 4) { return $null }
         $rx = [int](($p.Right + $cs.Right) / 2)

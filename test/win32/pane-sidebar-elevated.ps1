@@ -172,7 +172,7 @@ function Wait-SidebarWidth($top, [int]$Want, [int]$Ms = 4000) {
 # A PrintWindow of the top-level window; $null (with the reason) when the
 # capture came back empty.
 function Get-Shot($top, [string]$Name) {
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     $distinct = Get-TestDistinctColors -Shot $shot -Whole
     if ($distinct -lt 4) {
         Close-TestWindowPixels $shot
@@ -453,14 +453,14 @@ try {
     function Read-Column($shot) {
         return @{ Lead = (Get-TestPixel -Shot $shot -X $leadX -Y $ty -ChildOk); Card = (Get-TestPixel -Shot $shot -X $cardX -Y $cardY -ChildOk) }
     }
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    $shot = Get-TestChromePixels -Window $top
     try { $tr = Read-Column $shot; $shot.Bitmap.Save((Join-Path $env:TEMP 't1905-translucent.png'), [System.Drawing.Imaging.ImageFormat]::Png) } catch { } finally { Close-TestWindowPixels $shot }
     "  translucent: leading inset=$(Fmt $tr.Lead) card=$(Fmt $tr.Card)"
     Assert "translucent: toggle_background_opacity delivered" (Send-TestKeys -Window $top -Target ([IntPtr]$p.Hwnd) -Modifiers ctrl, alt -Key f8)
     $op = $null
     if ($null -ne $tr.Lead) {
         $trSum = $tr.Lead.R + $tr.Lead.G + $tr.Lead.B
-        $w = Wait-TestPaint -Window $top -KeepShot -Until {
+        $w = Wait-TestPaint -Window $top -Chrome -KeepShot -Until {
             param($s)
             $c = Get-TestPixel -Shot $s -X $leadX -Y $ty -ChildOk
             ($null -ne $c) -and ([math]::Abs(($c.R + $c.G + $c.B) - $trSum) -gt 12)
