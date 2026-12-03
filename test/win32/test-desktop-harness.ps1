@@ -49,6 +49,15 @@
 #               forced capture is a flat fill, and the fill does not move when
 #               the pane renders. The last two are the negative control for
 #               the first: without them the refusal is a superstition.
+#               T2884 (2026-12-02): the last two stopped being true. Since
+#               T2788 (7b8df1fbc3) a composition pane's GL context lives on a
+#               hidden helper, not on the pane HWND, and PW_RENDERFULLCONTENT
+#               reads the pane's DirectComposition content - the forced capture
+#               came back as the real text on the window's gradient (64 colours
+#               on the sample grid, meanLum ~242 on the light theme). With the
+#               display asleep it reads something else again (T2830's note), so
+#               the forced capture is now a MEASUREMENT printed for T3705, which
+#               owns whether the class refusal still stands, and not an assert.
 #               T275 (2026-08-11) added a fourth, and it is a PAIR with those:
 #               route 0 (`capture-pane`, the app reading back its own
 #               renderer) captures the SAME pane at the SAME moment and sees
@@ -58,7 +67,9 @@
 #               PrintWindow sees GDI, not composition, so EVERY WinUI/XAML
 #               window (Task Manager measured flat black 1379x1134, 1 color,
 #               reported success) captures as nothing. Three more assertions -
-#               the bitmap-level refusal fires on a known-flat surface, its
+#               the bitmap-level refusal fires on a known-flat surface (a
+#               GDI-painted solid fill since T2884; the terminal pane was the
+#               fixture until it stopped being flat), its
 #               message names the cause and the opt-out, and real chrome still
 #               sails through, which is the half that keeps a stricter guard
 #               from being a broken one.
@@ -780,6 +791,9 @@ try {
     #     guards a real limit. They are also the trap itself, stated as a
     #     measurement - a probe here does not fail loudly, it passes against
     #     nothing.
+    #     T2884: (2) and (3) went false with T2788 (the pane's content now
+    #     reaches PrintWindow with the display lit), so they are printed as
+    #     MEASURE lines for T3705 rather than asserted. (1) and route 0 stand.
     # T944: the torn capture is opt-in. A call with neither -Sync nor
     # -TornReason is refused before it reaches the desktop, and a call with
     # both is refused as contradictory - the demonstration that the rule can
@@ -808,14 +822,22 @@ try {
     #     no class list predicts them, so the SECOND guard reads the bitmap: a
     #     non-trivial capture that is one color over its whole interior throws,
     #     after retrying long enough to rule out a window that had not painted.
-    #     Fixture: this pane, which -AllowTerminalSurface lets past the class
-    #     refusal and which is known-flat forever - the permanent half of the
-    #     failure, measured rather than simulated. The two switches are separate
-    #     on purpose, which is what makes this fixture possible at all.
+    #     Fixture: a window whose WM_PAINT is one solid fill, taken through the
+    #     same TORN (PW_RENDERFULLCONTENT) route a DirectComposition window is.
+    #     It used to be this terminal pane, "known-flat forever" - until T2788
+    #     moved the pane's GL context off its HWND and PrintWindow began reading
+    #     its composition content (T2884). A fixture whose flatness is a GDI
+    #     fact rather than a renderer accident cannot drift that way.
     $uniformRefused = $false
     $uniformMsg = ''
-    try { Get-TestWindowPixels -Window $pane -AllowTerminalSurface -TornReason $surfaceLimit -UniformTimeoutMs 300 | Out-Null }
-    catch { $uniformMsg = $_.Exception.Message; $uniformRefused = ($uniformMsg -match 'UNIFORM') }
+    $flatH = [IntPtr]$td.PaintFixture($true, [uint32]0x00804020)   # COLORREF -> rgb(32,64,128)
+    try {
+        Assert ($flatH -ne [IntPtr]::Zero) "the known-flat fixture exists on the test desktop ($($td.LastError))"
+        try { Get-TestWindowPixels -Window $flatH -TornReason 'the uniform refusal is the subject (T303/T2884)' -UniformTimeoutMs 300 | Out-Null }
+        catch { $uniformMsg = $_.Exception.Message; $uniformRefused = ($uniformMsg -match 'UNIFORM') }
+    } finally {
+        if ($flatH -ne [IntPtr]::Zero) { [void]$td.CloseForeignWindow([long]$flatH) }
+    }
     if ($uniformRefused) {
         Write-Host "capture: uniform guard fired - $($uniformMsg.Substring(0, [math]::Min(120, $uniformMsg.Length)))..."
     }
@@ -958,9 +980,11 @@ try {
         $surfColors = Get-TestDistinctColors -Shot $shot -Whole
         $surfLum = Get-TestBrightness -Shot $shot -Whole
     } finally { Close-TestWindowPixels $shot }
-    Write-Host "capture: terminal surface distinct=$surfColors meanLum=$surfLum"
-    Assert ($surfColors -le 2) `
-        "the terminal surface captures as a FLAT FILL ($surfColors distinct colors on a pane that just echoed '$token')"
+    # T2884: a MEASUREMENT, not an assert. This used to pin a flat fill (<= 2
+    # colours); since T2788 the forced capture reads the pane's composition
+    # content with the display lit and something else with it asleep, so no
+    # fixed answer holds. T3705 owns re-deciding the class refusal from it.
+    Write-Host "MEASURE capture: terminal surface through PrintWindow distinct=$surfColors meanLum=$surfLum (flat fill would be <= 2; T3705)"
 
     Send-TestText -Window $top -Target $pane -Text 'echo ZZZZZZZZZZZZZZZZ' | Out-Null
     Send-TestKeys -Window $top -Target $pane -Key Enter | Out-Null
@@ -993,9 +1017,7 @@ try {
         $surfColors2 = Get-TestDistinctColors -Shot $shot2 -Whole
         $surfLum2 = Get-TestBrightness -Shot $shot2 -Whole
     } finally { Close-TestWindowPixels $shot2 }
-    Write-Host "capture: terminal surface after more output distinct=$surfColors2 meanLum=$surfLum2"
-    Assert (($surfColors2 -le 2) -and ([math]::Abs($surfLum2 - $surfLum) -le 1)) `
-        "the flat fill does not move when the terminal renders (distinct=$surfColors2 meanLum=$surfLum2 vs $surfLum)"
+    Write-Host "MEASURE capture: terminal surface after more output distinct=$surfColors2 meanLum=$surfLum2 (was $surfLum; T3705)"
 
     #       4. ROUTE 0 SEES WHAT PRINTWINDOW CANNOT (T275). Same pane, same
     #          moment: `capture-pane` has the pane's own renderer read back its
