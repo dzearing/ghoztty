@@ -229,8 +229,28 @@ try {
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 20000
     if ($top -eq [IntPtr]::Zero) { throw 'no window for the glide instance' }
     $top = [IntPtr]$top
-    [void](Set-TestWindowPos -Window $top -X 20 -Y 20 -Width $Width -Height $Height)
-    Start-Sleep -Milliseconds 1500
+    # Size the window, and read the size back (T2948). A fresh window can
+    # still be settling its first DPI/size pass when the resize lands, and
+    # that settle overwrote the requested 3800 px twice in ~25 runs: the row
+    # was built in a ~1950 px window, the drag folded nothing, and three
+    # assertions went red for a reason that was not the app's. So re-apply
+    # until the rect holds still at the requested size, and refuse the scene
+    # (naming the size it got) rather than measure the wrong window.
+    $sized = $null
+    for ($try = 1; $try -le 5 -and -not $sized; $try++) {
+        [void](Set-TestWindowPos -Window $top -X 20 -Y 20 -Width $Width -Height $Height)
+        Start-Sleep -Milliseconds 1500
+        $rc = Get-TestWindowRect -Window $top
+        if ([math]::Abs($rc.Width - $Width) -le 2 -and [math]::Abs($rc.Height - $Height) -le 2) {
+            # Held across the settle window: read it again a beat later.
+            Start-Sleep -Milliseconds 500
+            $rc2 = Get-TestWindowRect -Window $top
+            if ($rc2.Width -eq $rc.Width -and $rc2.Height -eq $rc.Height) { $sized = $rc2 }
+        }
+        if (-not $sized) { Rep "  window is $($rc.Width)x$($rc.Height) after resize try $try, want ${Width}x${Height}; re-applying" }
+    }
+    Assert ($null -ne $sized) "the window took the requested ${Width}x${Height} size (T2948)$(if (-not $sized) { " - it is $($rc.Width)x$($rc.Height) after 5 tries" })"
+    if (-not $sized) { throw 'the scene could not be built: the window never took its size' }
 
     # ---- the row: p1 | view | p3 | p4 | p5, equal widths ----------------
     $p1 = $null

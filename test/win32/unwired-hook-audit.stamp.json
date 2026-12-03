@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-03T11:24:59-08:00",
-    "commit":  "1cd71db59c",
+    "generated":  "2026-12-03T12:57:09-08:00",
+    "commit":  "7b87a33d0a",
     "uncommitted":  [
 
                     ],
@@ -1424,7 +1424,7 @@
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
-                  "test/win32/drag-glide.ps1":  "a07e65e4d540bb42006cd7b35190dcf8591645c1ca3d362fd1bec7ba9fe576a6",
+                  "test/win32/drag-glide.ps1":  "891d2424aa1bda59d7463f96cd76f7b0814405dd27da0cb6a7fa7d6a3d5f15ae",
                   "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
                   "test/win32/drag-stall.ps1":  "30f267f50f852233a53ec0c3aa7390e6dc4f7fa2a02b9a10f009d9a426ade616",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
