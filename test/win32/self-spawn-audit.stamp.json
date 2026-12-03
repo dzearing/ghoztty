@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-02T15:20:33-08:00",
-    "commit":  "559edf2cd3",
+    "generated":  "2026-12-02T16:04:37-08:00",
+    "commit":  "437fa81141",
     "uncommitted":  [
 
                     ],
@@ -382,7 +382,7 @@
                   "src/apprt/win32/mac_layout_blob.zig":  "9db7a00f7ba7c6ed5324f11730370dffc825edcb20601f5e8169b8706065e431",
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
                   "src/apprt/win32/machine_pool.zig":  "a5966fd74c9939733a6693e08567b9efedd963100c92b8503bda31789233229b",
-                  "src/apprt/win32/MachineChooser.zig":  "c53d1e23c4422762e38c000b7ac91807332c27693e4c895d0e9875a30392be7e",
+                  "src/apprt/win32/MachineChooser.zig":  "0742e8c883a62c40b238c08ac5f301ece67252b3f071329bcc70b86b23c43548",
                   "src/apprt/win32/MachineConnectionPool.zig":  "9169643d8995769ca4c2ca384123d1c0de560f92911078824b172b4df73c1b65",
                   "src/apprt/win32/maintenance_ca.zig":  "98c11eb22a63fc3a3dc8b2e5f18e68873c144e10ecde1e4135e011ad064dac1a",
                   "src/apprt/win32/managed_file.zig":  "e887608c709511073daefff11db44fe7389c02cca8badf4ee21c718d9059d166",

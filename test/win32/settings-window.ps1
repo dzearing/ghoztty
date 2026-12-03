@@ -404,6 +404,55 @@ try {
     Assert ($fs -and $null -eq $fs.problem) 'D: a good value clears the problem'
 
     # =====================================================================
+    # D2: a typed value COMMITS when the user clicks away to another window
+    # (T2883). Losing focus commits the field (Mac's `onChange(of: focused)`,
+    # WM_KILLFOCUS here), and C/D only ever commit through Enter. Control
+    # first: the same typing with the window keeping the keyboard leaves the
+    # field open and the file alone, so the commit below is the deactivation's
+    # and nothing else's. Both ways a window loses the keyboard: a SIBLING
+    # window taking it (the user clicking the terminal), and nobody holding it.
+    # =====================================================================
+    $sw2 = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttySettings')
+    if ($sw2.Count -ge 1) {
+        $setHwnd = [IntPtr]$sw2[0].Hwnd
+        Assert (Set-TestActiveWindow -Window $setHwnd) 'D2: the Settings window can be given the keyboard'
+        Assert (Wait-TestFocus -Window $setHwnd -Expected ([int64]$setHwnd)) `
+            "D2: positive control - the Settings window holds the keyboard (got $(Get-TestFocusedWindow -Window $setHwnd))"
+        foreach ($arm in @(@{ Name = 'sibling'; Value = '17' }, @{ Name = 'nobody'; Value = '18' })) {
+            $s = Invoke-Settings @('--op=typing', '--key=font-size', "--value=$($arm.Value)")
+            Assert ([string]$s.data.editing -eq 'font-size') "D2 ($($arm.Name)): typing $($arm.Value) leaves the field open (editing='$($s.data.editing)')"
+            Start-Sleep -Milliseconds 600
+            $s = Invoke-Settings @('--op=state')
+            $lines = @(Get-KeyLines (Read-Config) 'font-size')
+            Assert ([string]$s.data.editing -eq 'font-size' -and -not ($lines -join ' ' -match $arm.Value)) `
+                "D2 ($($arm.Name)) control: while the window keeps the keyboard nothing commits (editing='$($s.data.editing)', file: $($lines -join ' | '))"
+            if ($arm.Name -eq 'sibling') {
+                Assert (Set-TestActiveWindow -Window $top) 'D2 (sibling): the terminal window takes the keyboard'
+            } else {
+                Assert (Clear-TestActiveWindow -Window $setHwnd) 'D2 (nobody): the harness takes the keyboard off the Settings window'
+            }
+            $deadline = (Get-Date).AddSeconds(3)
+            do {
+                $s = Invoke-Settings @('--op=state')
+                $lines = @(Get-KeyLines (Read-Config) 'font-size')
+                if ([string]$s.data.editing -eq '' -and ($lines -join ' ') -match $arm.Value) { break }
+                Start-Sleep -Milliseconds 100
+            } while ((Get-Date) -lt $deadline)
+            Assert ([string]$s.data.editing -eq '') "D2 ($($arm.Name)): losing the keyboard closes the field (editing='$($s.data.editing)')"
+            Assert ($lines.Count -eq 1 -and $lines[0] -match $arm.Value) "D2 ($($arm.Name)): ...and COMMITS the typed value to the file ($($lines -join ' | '))"
+            $fs = Find-Row $s 'font-size'
+            Assert ($fs -and [string]$fs.effective -eq $arm.Value) "D2 ($($arm.Name)): ...and it applies live (effective '$($fs.effective)')"
+            # Give the keyboard back for the next arm / the sections after.
+            [void](Set-TestActiveWindow -Window $setHwnd)
+            [void](Wait-TestFocus -Window $setHwnd -Expected ([int64]$setHwnd))
+        }
+        $s = Invoke-Settings @('--op=set', '--key=font-size', '--value=16')
+        Assert ([bool]$s.data.ok) 'D2: font-size is back at 16 for the sections after'
+    } else {
+        Assert $false 'D2: the Settings window is there to deactivate'
+    }
+
+    # =====================================================================
     # E: a key a later include sets is read-only.
     # =====================================================================
     $before = Read-Config

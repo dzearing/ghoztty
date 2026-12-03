@@ -395,6 +395,81 @@ try {
         } finally { Close-TestWindowPixels -Shot $shot3 }
     }
 
+    Write-Host ''
+    Write-Host 'F. the emphasis and the rim belong to the WINDOW holding the keyboard, not only the list (T2883)'
+    # B..E only ever move focus WITHIN the chooser. The list repaints on its own
+    # WM_SETFOCUS/WM_KILLFOCUS, which a window losing activation also sends -
+    # so the emphasized wash and the 2.2 rim must leave when the user clicks
+    # another window, and come back with the keyboard. Order matters: the
+    # sibling arm runs first because a real deactivation reaches the chooser
+    # (WM_ACTIVATE) while the list still holds focus, which is how the chooser
+    # remembers where the caret was. Clear-TestActiveWindow drops focus FIRST,
+    # a state no click produces, so it is the last arm and asserts only the
+    # leave.
+    # The pill's fill, read INSIDE the rim: B..D read it on the top edge line,
+    # which is exactly where the rim sits once it is drawn (measured: the
+    # top-edge row reads #eeeeef with the rim up). The trailing column a few
+    # pixels in is past the rim's inset and short of any text.
+    function Get-InnerFill($shot) {
+        $p = Get-TestPixel -Shot $shot -X ($lr.Left + $lr.Width - $fillInsetX - (Px 8 $scale)) `
+            -Y ($lr.Top + $fillInsetY + (Px 8 $scale))
+        if (-not $p) { return $null }
+        return @([int]$p.R, [int]$p.G, [int]$p.B)
+    }
+    function Test-InnerWash($shot, [double]$wash) {
+        $bg = Get-ModalColor $shot ($lr.Left + $fillInsetX + 2) ($lr.Bottom - (Px 60 $scale)) `
+            ($lr.Right - $fillInsetX - 2) ($lr.Bottom - 2) 3
+        $fillC = Get-InnerFill $shot
+        if ($null -eq $bg -or $null -eq $fillC) { return $false }
+        return ((Get-ChannelDistance $fillC (Get-Wash $bg.Rgb $wash)) -le 2)
+    }
+    function Test-RimShown($shot) {
+        $fillC = Get-InnerFill $shot
+        if ($null -eq $fillC) { return $false }
+        for ($y = $fillInsetY; $y -lt ($fillInsetY + (Px 8 $scale)); $y++) {
+            $p = Get-TestPixel -Shot $shot -X ($lr.Left + $midX) -Y ($lr.Top + $y)
+            if ($p -and (Get-ChannelDistance @([int]$p.R, [int]$p.G, [int]$p.B) $fillC) -gt 6) { return $true }
+        }
+        return $false
+    }
+    function Measure-Emphasis([string]$label, [bool]$wantFocused) {
+        $wash = if ($wantFocused) { $SELECTION_WASH_FOCUSED } else { $SELECTION_WASH_UNFOCUSED }
+        $w = Wait-TestPaint -Window $chooser -KeepShot -Until {
+            param($s) (Test-InnerWash $s $wash) -and ((Test-RimShown $s) -eq $wantFocused)
+        }
+        try {
+            Assert (Test-InnerWash $w.Shot $wash) "$label - the row carries the $(if ($wantFocused) { 'EMPHASIZED' } else { 'unemphasized' }) wash ($($w.ElapsedMs)ms)"
+            $rimNow = Test-RimShown $w.Shot
+            Assert ($rimNow -eq $wantFocused) "$label - the focus rim is $(if ($wantFocused) { 'drawn' } else { 'gone' }) (drawn=$rimNow)"
+        } finally { Close-TestWindowPixels -Shot $w.Shot }
+    }
+
+    $listHwnd = [IntPtr]$lr.Hwnd
+    Assert (Wait-TestFocus -Window $chooser -Expected ([int64]$listHwnd)) `
+        "F positive control: the list holds the keyboard (got $(Get-TestFocusedWindow -Window $chooser))"
+    Measure-Emphasis 'F list focused' $true
+
+    # a. A SIBLING window takes the keyboard - the user clicking the terminal
+    # behind the chooser (one GUI thread, so the active-window read is exact).
+    Assert (Set-TestActiveWindow -Window $g.Top) 'F the terminal window can be activated instead'
+    Assert (Test-TestFocusHolds -Window $chooser -NotExpected ([int64]$listHwnd)) 'F ...so the list no longer holds the keyboard'
+    Measure-Emphasis 'F sibling active' $false
+
+    # b. Back to the chooser: the caret returns to the LIST it was left in
+    # (not the filter), and the emphasis with it. This is the control that
+    # makes (a) a measurement of focus rather than of a one-way repaint.
+    Assert (Set-TestActiveWindow -Window $chooser) 'F the chooser can be activated again'
+    Assert (Wait-TestFocus -Window $chooser -Expected ([int64]$listHwnd)) `
+        "F the keyboard comes back to the list it was left in (got $(Get-TestFocusedWindow -Window $chooser), list $([int64]$listHwnd))"
+    Measure-Emphasis 'F chooser re-activated' $true
+
+    # c. NOBODY holds the keyboard - the unambiguous oracle (focus reads 0).
+    Assert (Clear-TestActiveWindow -Window $chooser) 'F the harness can take the keyboard off the chooser'
+    Assert (Wait-TestFocus -Window $chooser -Expected ([int64]0)) `
+        "F positive control: the chooser's thread holds NO focus (got $(Get-TestFocusedWindow -Window $chooser))"
+    Measure-Emphasis 'F deactivated' $false
+
+    [void](Set-TestActiveWindow -Window $chooser)
     Send-TestControlKey -Control $chooser -Key Escape | Out-Null
     Start-Sleep -Milliseconds 300
 } catch {

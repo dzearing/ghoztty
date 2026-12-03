@@ -1,12 +1,10 @@
 {
     "guard":  "settings-window",
     "script":  "test/win32/settings-window.ps1",
-    "generated":  "2026-11-28T17:22:32-08:00",
-    "commit":  "26b83ba741",
+    "generated":  "2026-12-02T15:55:35-08:00",
+    "commit":  "437fa81141",
     "uncommitted":  [
-                        "src/apprt/win32/ipc_settings.zig",
-                        "src/apprt/win32/settings_pages.zig",
-                        "src/apprt/win32/SettingsWindow.zig"
+                        "test/win32/settings-window.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
@@ -19,9 +17,9 @@
                   "src/apprt/win32/SettingsSources.zig":  "0c7b13ab3d573348da668f2546fa6d35965b535df6bdf3db778c342d9f6421ca",
                   "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
                   "src/apprt/win32/theme_catalog.zig":  "6283fe51eafad698d058879ab2a4013f9dbfd7549e0681aa3f3dd2da6b6e93eb",
-                  "test/win32/settings-window.ps1":  "59030d65c39cd0846938366156706661bdcc230bc27edf23827e914bddd587fd"
+                  "test/win32/settings-window.ps1":  "22925dede4a695de57bc9f13387b9884092a9fb0cb5c34caf85728d5781cea89"
               },
     "code":  {
-                 "test/win32/settings-window.ps1":  "code1:03074de746246300d146799ced9618155a3e3cfc3555fa45d51d9b2e0af950e7"
+                 "test/win32/settings-window.ps1":  "code1:5f3893f565a8ec19622417acea0d5205ae5c80892a892a7eba206d2a6996ed7f"
              }
 }

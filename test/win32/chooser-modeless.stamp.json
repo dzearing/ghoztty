@@ -1,13 +1,13 @@
 {
     "guard":  "chooser-modeless",
     "script":  "test/win32/chooser-modeless.ps1",
-    "generated":  "2026-11-25T08:32:59-08:00",
-    "commit":  "31b9a7fd7",
+    "generated":  "2026-12-02T16:03:31-08:00",
+    "commit":  "437fa81141",
     "uncommitted":  [
                         "src/apprt/win32/MachineChooser.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/MachineChooser.zig":  "c53d1e23c4422762e38c000b7ac91807332c27693e4c895d0e9875a30392be7e",
+                  "src/apprt/win32/MachineChooser.zig":  "0742e8c883a62c40b238c08ac5f301ece67252b3f071329bcc70b86b23c43548",
                   "test/win32/chooser-modeless.ps1":  "663f862c81b149ae25e40cea0a05aff318dd82219924f9e8540d7ea9f9cbd2cf"
               },
     "code":  {

@@ -239,6 +239,12 @@ strong_font: ?*anyopaque = null,
 /// The listbox's original window procedure, saved when it is subclassed for
 /// hover tracking. Restored is unnecessary — the control dies with the dialog.
 list_proc: ?*const anyopaque = null,
+/// The control that held the keyboard when the chooser last lost activation
+/// (T2883), so switching away and back puts the caret where it was - Mac's
+/// key window restores its first responder the same way, and a Win32 dialog
+/// (`DefDlgProc`) does too. Null means "nothing of ours had it": activation
+/// then falls back to the filter field, as it always has.
+focus_on_deactivate: ?w32.HWND = null,
 /// Row under the pointer, or -1. Drives the hover wash (Mac's `hoveredIndex`).
 hover_row: i32 = -1,
 /// Whether the listbox currently has a `TrackMouseEvent` leave request in
@@ -3644,11 +3650,27 @@ fn dialogWndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callcon
         },
         w32.WM_ACTIVATE => {
             const state: u16 = @intCast(wparam & 0xFFFF);
-            if (state != w32.WA_INACTIVE) {
-                const focus = w32.GetFocus();
-                const owned = focus != null and self.ownsHwnd(focus.?);
-                if (!owned) _ = w32.SetFocus(self.filter);
+            const focus = w32.GetFocus();
+            if (state == w32.WA_INACTIVE) {
+                // Windows sends this BEFORE the focused child's WM_KILLFOCUS,
+                // so GetFocus still names the control the user was in (T2883).
+                self.focus_on_deactivate = if (focus) |f|
+                    (if (f != hwnd and self.ownsHwnd(f)) f else null)
+                else
+                    null;
+            } else {
+                // The dialog itself is not a place to type: a focus that
+                // landed on it is moved on, the way DefDlgProc does.
+                const owned = focus != null and focus.? != hwnd and self.ownsHwnd(focus.?);
+                if (!owned) _ = w32.SetFocus(self.restoreFocusTarget());
             }
+            return 0;
+        },
+        // Somebody focused the dialog window itself (an activation that ends
+        // in SetFocus(dialog)). Hand the keyboard to the control it belongs
+        // to - the one the user left, else the filter (T2883).
+        w32.WM_SETFOCUS => {
+            _ = w32.SetFocus(self.restoreFocusTarget());
             return 0;
         },
         // The class carries no background brush (it would be frozen at
@@ -4771,6 +4793,16 @@ fn filterText(self: *const MachineChooser, buf: []u8) []const u8 {
 /// True when `hwnd` is the dialog or one of its controls. The message loop
 /// uses this to route keys to `handleKey` (and to keep the chooser's children
 /// away from the Surface-cast popup-edit intercepts).
+/// Where the keyboard goes when the chooser is activated again (T2883): the
+/// control the user left, while it can still take focus, else the filter.
+fn restoreFocusTarget(self: *const MachineChooser) w32.HWND {
+    if (self.focus_on_deactivate) |h| {
+        if (w32.IsWindow(h) != 0 and w32.IsWindowVisible(h) != 0 and
+            w32.IsWindowEnabled(h) != 0) return h;
+    }
+    return self.filter;
+}
+
 pub fn ownsHwnd(self: *const MachineChooser, hwnd: w32.HWND) bool {
     return hwnd == self.hwnd or hwnd == self.filter or hwnd == self.list or
         hwnd == self.hint or hwnd == self.primary_btn or hwnd == self.cancel_btn or
