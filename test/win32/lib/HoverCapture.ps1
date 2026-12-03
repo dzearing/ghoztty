@@ -96,6 +96,15 @@ stronger, region-free claim: nothing in the whole window changed.
 Get-TestBrightness / Get-TestDistinctColors / Get-TestCaptureContent against
 this shot need -Rect or -Whole like any other capture (T2212).
 
+The frame is HONEST (T2896): the app photographs the window before the move,
+records the region it repaints for the move (a hook on synchronous paints plus
+the pending update regions), and the returned image - and Changed - is the
+before-frame with only that region replaced. That is what the screen shows,
+so a hover handler that forgot its InvalidateRect reads as unlit here, which a
+whole-window forced repaint used to hide. { Honest, Paints, RepaintedRect,
+RepaintedWhole, UnpaintedRect } describe it; UnpaintedRect boxes what a full
+repaint would have shown that the app never repainted.
+
 -Client forces the client message even where the point hit-tests non-client,
 the twin of Send-TestMouse -Client.
 
@@ -186,6 +195,17 @@ function Get-TestHoverCapture {
         # Changed/ChangedRect (their caret blinks on its own); this many were.
         MaskedPanes = [int]$resp.data.masked_panes
         Retitled  = [bool]$resp.data.retitled
+        # T2896: the PNG and Changed are what the SCREEN would show - the
+        # before-frame with only the region the app repainted replaced - so a
+        # hover handler that never invalidated reads as unlit. Honest is $false
+        # only for -Composed (DWM's copy, left as captured).
+        Honest    = [bool]$resp.data.honest
+        Paints    = [int]$resp.data.paints
+        RepaintedRect  = $resp.data.repainted_rect
+        RepaintedWhole = [bool]$resp.data.repainted_whole
+        # What a full repaint showed that the app never repainted: a control
+        # lit outside its own invalidate. $null when nothing.
+        UnpaintedRect  = $resp.data.unpainted_rect
         Composed  = [bool]$resp.data.composed
         Polls     = [int]$resp.data.polls
         Path      = $Path

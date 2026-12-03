@@ -22,7 +22,10 @@
 //!      with the hit code and screen coordinates, routed exactly the way
 //!      `Send-TestMouse` routes it (T263) — sent, so the hover state and its
 //!      `InvalidateRect` happen on this stack,
-//!   3. `RedrawWindow(RDW_UPDATENOW)`, which SENDS `WM_PAINT` on this stack,
+//!   3. `RedrawWindow(RDW_UPDATENOW)`, which SENDS `WM_PAINT` on this stack
+//!      for what the app invalidated - and ONLY that (T2896: it used to add
+//!      `RDW_INVALIDATE` over the whole window, which repainted a hover whose
+//!      handler never invalidated, so no fill assertion could fail on that),
 //!   4. `PrintWindow` with no flags into a DIB section — the window repaints
 //!      through `WM_PAINT` into PrintWindow's own surface, which is then copied
 //!      into ours, so the captured frame is painted on this stack too (T1287
@@ -98,6 +101,18 @@
 //! `--composed` probe leaves the window's visible terminal panes out of both
 //! (`masked_panes` says how many): DWM composes their GL frames as well, and a
 //! caret blinking on the renderer thread is not the hover's paint.
+//!
+//! `honest` (T2896): the PNG and `changed` describe what the SCREEN would show
+//! - the before-frame with only the region the app repainted for the move
+//! replaced. Step (4)'s flags-0 `PrintWindow` repaints the whole window, so its
+//! raw frame shows every hover state whether or not anything invalidated it;
+//! the region is read by a `WH_CALLWNDPROC` hook (synchronous paints) plus a
+//! sweep of the tree's pending update regions (`Repaint`). `repainted_rect`
+//! boxes it, `paints` counts the synchronous paints, `repainted_whole` says it
+//! could not be narrowed (a frame paint), and `unpainted_rect` boxes what the
+//! full repaint showed that the app never repainted - a control lit outside
+//! its own invalidate. `--composed` reads DWM, which already shows only what
+//! was committed, so it is left raw (`honest` false).
 //!
 //! `left`/`top` are the window rect's screen origin, so a migrated probe keeps
 //! its screen-coordinate math.
@@ -218,9 +233,23 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
     // T3981: `--composed` reads what DWM composes, so a window whose desk is a
     // composition visual (the default chrome since T3954) shows its strips.
     const print_flags: u32 = if (req.composed) w32.PW_RENDERFULLCONTENT else 0;
+    // T2896: paint whatever was already pending FIRST, so the region read
+    // below is the move's own and not some earlier invalidation the move
+    // would otherwise be credited with.
+    _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW | w32.RDW_ALLCHILDREN);
     surface.print(print_flags) catch |err| return surfaceError(alloc, err, req.hwnd, size);
     const before = alloc.dupe(u8, surface.dib) catch return error.OutOfMemory;
     defer alloc.free(before);
+
+    // T2896: watch what the app repaints for the length of the move (and the
+    // retitle). A thread hook, so it sees only this thread's sent messages,
+    // and it is gone again before this function paints anything itself.
+    var repaint = Repaint.init(hwnd, rect) orelse
+        return ipc_capture.errorResponse(alloc, "could not make a region to record the repaint", .{});
+    defer repaint.deinit();
+    Repaint.active = &repaint;
+    const hhook = w32.SetWindowsHookExW(w32.WH_CALLWNDPROC, &Repaint.hook, null, w32.GetCurrentThreadId());
+    if (hhook == null) repaint.whole = true; // unwatched: never under-count
 
     const hit: i32 = @truncate(w32.SendMessageW(
         hwnd,
@@ -250,19 +279,16 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
     // here, after the move and before the paint, so the frame below is the
     // one where both are true at once.
     if (retitle_surface) |s| s.setTitle(retitle_z.?);
-    // Invalidate the WHOLE window rather than trusting the hover handler's own
-    // partial invalidation: what a probe wants is one consistent frame, and a
-    // control that lights something outside the rect it invalidated is a bug
-    // this capture should be able to SEE rather than one it hides.
-    // Deliberately no RDW_ERASE — erasing with the class brush would flash a
-    // background under anything the paint does not cover, and the capture
-    // would record the flash.
-    _ = w32.RedrawWindow(
-        hwnd,
-        null,
-        null,
-        w32.RDW_INVALIDATE | w32.RDW_UPDATENOW | w32.RDW_ALLCHILDREN,
-    );
+    if (hhook) |h| _ = w32.UnhookWindowsHookEx(h);
+    Repaint.active = null;
+    repaint.sweep();
+    // T2896: paint ONLY what the app invalidated - the update the message
+    // loop would run next. This used to be `RDW_INVALIDATE` over the whole
+    // window, which repainted every hover state whether or not its handler had
+    // invalidated anything, so a build whose hover never invalidated still lit
+    // up under test. Deliberately no RDW_ERASE either: erasing with the class
+    // brush would flash a background under anything the paint does not cover.
+    _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW | w32.RDW_ALLCHILDREN);
 
     surface.print(print_flags) catch |err| return surfaceError(alloc, err, req.hwnd, size);
     // T3981: the composed copy lags the commit the paint above made, so it is
@@ -289,6 +315,30 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
     // T4005: a COLOUR change, boxed. Alpha is not compared (the PNG never
     // carries it), and the box lets a probe that hovered dead space say WHERE
     // the frame moved instead of only that it did.
+    //
+    // T2896: a flags-0 `PrintWindow` repaints the WHOLE window into its own
+    // surface, so its frame shows the hover STATE everywhere, invalidated or
+    // not. What the screen shows is the before-frame with only the repainted
+    // region replaced - so that is what the PNG and `changed` now describe
+    // (`honest`). `unpainted_rect` boxes what the full repaint showed and the
+    // app never repainted: a control lit outside its own invalidate. The
+    // composed path reads DWM, which already shows only what was committed,
+    // and composition visuals change without any update region - so it is
+    // left as captured (`honest` false).
+    var rect_buf: [256]hover_capture.Rect = undefined;
+    const repainted = repaint.rects(&rect_buf);
+    var unpainted: ?hover_capture.Bounds = null;
+    var honest = false;
+    if (!req.composed) if (repainted) |rs| {
+        const full = alloc.dupe(u8, surface.dib) catch return error.OutOfMemory;
+        defer alloc.free(full);
+        const scratch = alloc.alloc(u8, surface.dib.len) catch return error.OutOfMemory;
+        defer alloc.free(scratch);
+        honest = hover_capture.keepRepainted(surface.dib, before, scratch, size, rs);
+        if (honest) unpainted = hover_capture.diffBounds(full, surface.dib, size);
+    } else {
+        honest = true; // the whole window repainted: the raw frame IS the screen
+    };
     const diff = hover_capture.diffBoundsMasked(before, surface.dib, size, mask);
     const changed = diff != null;
 
@@ -304,8 +354,8 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
         .{ req.path, @errorName(err) },
     );
 
-    log.info("capture-hover hwnd={d} at {d},{d} hit={d} nc={} changed={} diff={?} masked_panes={d}{s} composed={} polls={d} {d}x{d} -> {s} ({d} bytes)", .{
-        req.hwnd, req.x, req.y, hit, nonclient, changed, diff, panes.len, if (panes.dropped > 0) " (more panes than the mask holds: the rest compared)" else "", req.composed, polls, size.w, size.h, req.path, png.len,
+    log.info("capture-hover hwnd={d} at {d},{d} hit={d} nc={} changed={} diff={?} masked_panes={d}{s} composed={} polls={d} honest={} paints={d} whole={} unpainted={?} {d}x{d} -> {s} ({d} bytes)", .{
+        req.hwnd, req.x, req.y, hit, nonclient, changed, diff, panes.len, if (panes.dropped > 0) " (more panes than the mask holds: the rest compared)" else "", req.composed, polls, honest, repaint.paints, repaint.whole, unpainted, size.w, size.h, req.path, png.len,
     });
 
     var out: std.Io.Writer.Allocating = .init(alloc);
@@ -346,6 +396,20 @@ pub fn handle(app: *App, alloc: Allocator, arguments: ?[]const []const u8) Alloc
             jws.write(d.pixels) catch break :write;
             jws.endObject() catch break :write;
         } else jws.write(null) catch break :write;
+        // T2896: what the app itself repainted, and what the forced full
+        // repaint would have shown that it did NOT (null when nothing).
+        jws.objectField("honest") catch break :write;
+        jws.write(honest) catch break :write;
+        jws.objectField("paints") catch break :write;
+        jws.write(repaint.paints) catch break :write;
+        jws.objectField("repainted_whole") catch break :write;
+        jws.write(repaint.whole) catch break :write;
+        jws.objectField("repainted_rect") catch break :write;
+        if (repaint.box()) |r| {
+            jws.write(hover_capture.Rect{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom }) catch break :write;
+        } else jws.write(null) catch break :write;
+        jws.objectField("unpainted_rect") catch break :write;
+        jws.write(unpainted) catch break :write;
         jws.objectField("masked_panes") catch break :write;
         jws.write(panes.len) catch break :write;
         jws.objectField("composed") catch break :write;
@@ -394,6 +458,109 @@ const PaneMask = struct {
         };
         self.len += 1;
         return 1;
+    }
+};
+
+/// What the app ITSELF repainted in response to the move (T2896): the union of
+/// every update region in the window tree, read two ways - by a
+/// `WH_CALLWNDPROC` hook as each synchronous `WM_PAINT` arrives (a handler that
+/// calls `UpdateWindow` has validated its region by the time the move returns),
+/// and by walking the tree once the move is over (a handler that only
+/// `InvalidateRect`s leaves its region pending). Window-relative, so it lines
+/// up with the capture's pixels.
+///
+/// A `WM_NCPAINT` of the top window counts as the whole window repainted: the
+/// frame has no update region to read, and over-counting only makes a fill
+/// assertion pass more often - never a false red.
+const Repaint = struct {
+    top: w32.HWND,
+    origin: w32.RECT,
+    rgn: *anyopaque,
+    whole: bool = false,
+    paints: u32 = 0,
+
+    /// The hook has no context argument, and the probe runs on the GUI thread
+    /// alone, so the one live collector sits here for the hook's length.
+    threadlocal var active: ?*Repaint = null;
+
+    fn init(top: w32.HWND, origin: w32.RECT) ?Repaint {
+        const rgn = w32.CreateRectRgn(0, 0, 0, 0) orelse return null;
+        return .{ .top = top, .origin = origin, .rgn = rgn };
+    }
+
+    fn deinit(self: *Repaint) void {
+        _ = w32.DeleteObject(self.rgn);
+    }
+
+    fn inTree(self: *const Repaint, h: w32.HWND) bool {
+        return h == self.top or w32.IsChild(self.top, h) != 0;
+    }
+
+    /// Fold `h`'s pending update region into the union.
+    fn take(self: *Repaint, h: w32.HWND) void {
+        const tmp = w32.CreateRectRgn(0, 0, 0, 0) orelse {
+            self.whole = true; // cannot read it: count it all, never under-count
+            return;
+        };
+        defer _ = w32.DeleteObject(tmp);
+        if (w32.GetUpdateRgn(h, tmp, 0) <= 1) return; // ERROR or NULLREGION
+        var pt: w32.POINT = .{ .x = 0, .y = 0 };
+        _ = w32.ClientToScreen(h, &pt);
+        _ = w32.OffsetRgn(tmp, pt.x - self.origin.left, pt.y - self.origin.top);
+        _ = w32.CombineRgn(self.rgn, self.rgn, tmp, w32.RGN_OR);
+    }
+
+    fn hook(code: i32, wparam: usize, lparam: isize) callconv(.winapi) isize {
+        if (code >= 0) if (active) |self| {
+            const cwp: *const w32.CWPSTRUCT = @ptrFromInt(@as(usize, @bitCast(lparam)));
+            // An observer, not a window procedure: written as ifs rather than
+            // `WM_PAINT =>` switch arms, which printclient-audit reads as a
+            // class that paints itself.
+            if (self.inTree(cwp.hwnd)) {
+                if (cwp.message == w32.WM_PAINT) {
+                    self.paints += 1;
+                    self.take(cwp.hwnd);
+                } else if (cwp.message == w32.WM_NCPAINT and cwp.hwnd == self.top) {
+                    self.paints += 1;
+                    self.whole = true;
+                }
+            }
+        };
+        return w32.CallNextHookEx(null, code, wparam, lparam);
+    }
+
+    fn visit(h: w32.HWND, lparam: isize) callconv(.winapi) i32 {
+        const self: *Repaint = @ptrFromInt(@as(usize, @bitCast(lparam)));
+        self.take(h);
+        return 1;
+    }
+
+    /// After the move: everything still pending, top window and descendants.
+    fn sweep(self: *Repaint) void {
+        self.take(self.top);
+        _ = w32.EnumChildWindows(self.top, &visit, @bitCast(@intFromPtr(self)));
+    }
+
+    /// The union as rects, or null for "the whole window" (an NC paint, or a
+    /// region too complex for the buffer - both over-count, never under).
+    fn rects(self: *const Repaint, buf: []hover_capture.Rect) ?[]hover_capture.Rect {
+        if (self.whole) return null;
+        var data: [4096]u8 align(@alignOf(w32.RGNDATAHEADER)) = undefined;
+        const need = w32.GetRegionData(self.rgn, 0, null);
+        if (need == 0 or need > data.len) return null;
+        if (w32.GetRegionData(self.rgn, data.len, &data) == 0) return null;
+        const hdr: *const w32.RGNDATAHEADER = @ptrCast(&data);
+        const raw: [*]const w32.RECT = @ptrCast(@alignCast(&data[hdr.dwSize]));
+        const n = @min(hdr.nCount, buf.len);
+        if (n < hdr.nCount) return null;
+        for (raw[0..n], buf[0..n]) |r, *o| o.* = .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
+        return buf[0..n];
+    }
+
+    fn box(self: *const Repaint) ?w32.RECT {
+        var r: w32.RECT = undefined;
+        if (w32.GetRgnBox(self.rgn, &r) <= 1) return null;
+        return r;
     }
 };
 

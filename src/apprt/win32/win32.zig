@@ -781,6 +781,34 @@ pub extern "user32" fn GetUpdateRgn(
     bErase: i32,
 ) callconv(.winapi) i32;
 
+/// A thread-local message hook (T2896): `capture-hover` installs a
+/// `WH_CALLWNDPROC` hook on the GUI thread for the length of its move, so a
+/// hover handler that paints synchronously (`UpdateWindow`, `RDW_UPDATENOW`)
+/// still has its update region read before `BeginPaint` validates it.
+pub const WH_CALLWNDPROC: i32 = 4;
+pub const HOOKPROC = *const fn (code: i32, wparam: usize, lparam: isize) callconv(.winapi) isize;
+/// What a `WH_CALLWNDPROC` hook's lparam points at.
+pub const CWPSTRUCT = extern struct {
+    lParam: isize,
+    wParam: usize,
+    message: u32,
+    hwnd: HWND,
+};
+pub extern "user32" fn SetWindowsHookExW(
+    idHook: i32,
+    lpfn: HOOKPROC,
+    hmod: ?HINSTANCE,
+    dwThreadId: u32,
+) callconv(.winapi) ?*anyopaque;
+pub extern "user32" fn UnhookWindowsHookEx(hhk: *anyopaque) callconv(.winapi) i32;
+pub extern "user32" fn CallNextHookEx(
+    hhk: ?*anyopaque,
+    code: i32,
+    wparam: usize,
+    lparam: isize,
+) callconv(.winapi) isize;
+pub const WM_NCPAINT: u32 = 0x0085;
+
 pub extern "user32" fn LoadCursorW(
     hInstance: ?HINSTANCE,
     lpCursorName: usize,

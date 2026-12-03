@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-02T21:48:39-08:00",
-    "commit":  "1440310df1",
+    "generated":  "2026-12-02T22:39:49-08:00",
+    "commit":  "4ea98d4a88",
     "uncommitted":  [
-                        "test/win32/pane-banner.ps1"
+                        "test/win32/lib/HoverCapture.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -324,7 +324,7 @@
                   "test/win32/lib/GuiPostmortem.ps1":  "ec3402f5749dd3fb0446bcc09004a7dd191100c96809816e45416d45688bfc56",
                   "test/win32/lib/HarnessLeak.ps1":  "68a65ded02a866891bb0e9c0745a6996bca0b99c5805f4a3206ada6f4e9d1ccd",
                   "test/win32/lib/HarnessScope.ps1":  "d3fde09c67a200a4d66feef4d1f2a58a691fb46b740781b320574625c6e230bf",
-                  "test/win32/lib/HoverCapture.ps1":  "22f82fdc9f9f1e4dcd788ad9f4b3475ac2021e280abbeebf868a15f42415679a",
+                  "test/win32/lib/HoverCapture.ps1":  "fdb63098ca016597beab9d7dcf5214b0623e4c9190cd42af9735e7c34ed86ded",
                   "test/win32/lib/Isolation.ps1":  "eee67ba3782e551404b498bbc97457777d93a5cf48728cd2ab056f30cdbdb8f7",
                   "test/win32/lib/JobTeardown.ps1":  "ec74ad279d45e4bf1f7cdb463bc19433734767f3f7f0907deccf410fe94f053a",
                   "test/win32/lib/lab-card.ps1":  "14b5944f80ebcd6e447fe1906c920e861c44c22a1af1c242a3151afeddbb5d1a",

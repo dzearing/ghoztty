@@ -315,6 +315,51 @@ pub fn diffBoundsMasked(a: []const u8, b: []const u8, size: Size, mask: []const 
     return if (out.pixels == 0) null else out;
 }
 
+/// Make `after` the frame the screen would actually show (T2896): pixels
+/// inside `repainted` (window-relative rects, right/bottom exclusive, clipped
+/// to the frame) keep `after`'s colour, and every other pixel takes `before`'s.
+///
+/// Why: a `PrintWindow` with no flags repaints the WHOLE window into its own
+/// surface, so the raw after-frame shows the window's hover STATE whether or
+/// not the hover handler ever invalidated the pixels that state changes. On
+/// screen, only the invalidated region is repainted, and a handler that forgot
+/// its `InvalidateRect` leaves the old pixels up. Compositing the two frames
+/// through the region the app really invalidated is what makes a fill
+/// assertion able to fail on that bug.
+///
+/// `scratch` is caller-provided (`dibLen(size)` bytes) so this stays
+/// allocation-free and testable. Returns false (and leaves `after` alone) on
+/// a size mismatch.
+pub fn keepRepainted(
+    after: []u8,
+    before: []const u8,
+    scratch: []u8,
+    size: Size,
+    repainted: []const Rect,
+) bool {
+    const len = dibLen(size);
+    if (after.len != len or before.len != len or scratch.len != len) return false;
+    @memcpy(scratch, before);
+    const w: i64 = size.w;
+    const h: i64 = size.h;
+    for (repainted) |r| {
+        const l = std.math.clamp(@as(i64, r.left), 0, w);
+        const rt = std.math.clamp(@as(i64, r.right), 0, w);
+        const t = std.math.clamp(@as(i64, r.top), 0, h);
+        const b = std.math.clamp(@as(i64, r.bottom), 0, h);
+        if (rt <= l or b <= t) continue;
+        var y = t;
+        while (y < b) : (y += 1) {
+            const row: usize = @intCast(y * w * 4);
+            const s = row + @as(usize, @intCast(l)) * 4;
+            const e = row + @as(usize, @intCast(rt)) * 4;
+            @memcpy(scratch[s..e], after[s..e]);
+        }
+    }
+    @memcpy(after, scratch);
+    return true;
+}
+
 /// Allocating form of `toRgb`. Caller frees.
 pub fn allocRgb(
     alloc: Allocator,
@@ -508,4 +553,43 @@ test "toRgb: a short buffer is refused rather than partially filled" {
     var small: [6]u8 = undefined;
     const full = [_]u8{0} ** 16;
     try testing.expectError(error.BadPixels, toRgb(&small, &full, size));
+}
+
+test "keepRepainted: only the repainted rects keep the after-frame" {
+    const testing = std.testing;
+    const size: Size = .{ .w = 4, .h = 3 };
+    var before: [4 * 3 * 4]u8 = @splat(1);
+    var after: [4 * 3 * 4]u8 = @splat(9);
+    var scratch: [4 * 3 * 4]u8 = undefined;
+    // One 2x1 rect at (1,1), plus one that spills off the right/bottom edge
+    // and one that is empty after clipping.
+    try testing.expect(keepRepainted(&after, &before, &scratch, size, &.{
+        .{ .left = 1, .top = 1, .right = 3, .bottom = 2 },
+        .{ .left = 3, .top = 2, .right = 99, .bottom = 99 },
+        .{ .left = -5, .top = 0, .right = 0, .bottom = 3 },
+    }));
+    var y: usize = 0;
+    while (y < 3) : (y += 1) {
+        var x: usize = 0;
+        while (x < 4) : (x += 1) {
+            const inside = (y == 1 and (x == 1 or x == 2)) or (y == 2 and x == 3);
+            const s = (y * 4 + x) * 4;
+            try testing.expectEqual(@as(u8, if (inside) 9 else 1), after[s]);
+            try testing.expectEqual(@as(u8, if (inside) 9 else 1), after[s + 3]);
+        }
+    }
+}
+
+test "keepRepainted: nothing repainted reads as the before-frame, a bad size is refused" {
+    const testing = std.testing;
+    const size: Size = .{ .w = 2, .h = 2 };
+    var before: [16]u8 = @splat(1);
+    var after: [16]u8 = @splat(9);
+    var scratch: [16]u8 = undefined;
+    try testing.expect(keepRepainted(&after, &before, &scratch, size, &.{}));
+    try testing.expect(diffBounds(&before, &after, size) == null);
+
+    var short: [12]u8 = @splat(9);
+    try testing.expect(!keepRepainted(&short, &before, &scratch, size, &.{}));
+    try testing.expectEqual(@as(u8, 9), short[0]);
 }
