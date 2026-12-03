@@ -110,6 +110,12 @@ recover_armed: bool = false,
 trim_h: xev.Timer,
 trim_c: xev.Completion = .{},
 
+/// Collects a Win32 pane thumbnail whose GPU readback a frame started
+/// (T2930): the pixels arrive a millisecond or two after the frame, and an
+/// idle pane draws no next frame to pick them up.
+snap_h: xev.Timer,
+snap_c: xev.Completion = .{},
+
 /// The surface we're rendering to.
 surface: *apprt.Surface,
 
@@ -230,6 +236,9 @@ pub fn init(
     // Grow-only storage trims (T2974).
     var trim_h = try xev.Timer.init();
     errdefer trim_h.deinit();
+    // Thumbnail readback collects (T2930).
+    var snap_h = try xev.Timer.init();
+    errdefer snap_h.deinit();
     // Timer for releasing idle frame resources, see comments.
     var idle_h = try xev.Timer.init();
     errdefer idle_h.deinit();
@@ -252,6 +261,7 @@ pub fn init(
         .cursor_h = cursor_timer,
         .recover_h = recover_h,
         .trim_h = trim_h,
+        .snap_h = snap_h,
         .idle_h = idle_h,
         .idle_arm = idle_arm,
         .surface = surface,
@@ -273,6 +283,7 @@ pub fn deinit(self: *Thread) void {
     self.cursor_h.deinit();
     self.recover_h.deinit();
     self.trim_h.deinit();
+    self.snap_h.deinit();
     self.idle_h.deinit();
     self.idle_arm.deinit();
     self.loop.deinit();
@@ -639,7 +650,42 @@ fn drawFrame(self: *Thread, now: bool) void {
             log.warn("error drawing err={}", .{err});
         self.recoverLostContext();
         self.armStorageTrim();
+        self.armHeroSnapCollect();
     }
+}
+
+/// After a frame that started a thumbnail readback (T2930), come back for
+/// the pixels. One timer at a time; a frame drawn before it fires collects
+/// them itself, and the timer then finds nothing to do.
+fn armHeroSnapCollect(self: *Thread) void {
+    if (comptime !@hasDecl(rendererpkg.Renderer, "heroSnapCollectInMs")) return;
+    if (self.snap_c.state() == .active) return;
+    const ms = self.renderer.heroSnapCollectInMs() orelse return;
+    self.snap_h.run(&self.loop, &self.snap_c, ms, Thread, self, heroSnapCallback);
+}
+
+fn heroSnapCallback(
+    self_: ?*Thread,
+    _: *xev.Loop,
+    _: *xev.Completion,
+    r: xev.Timer.RunError!void,
+) xev.CallbackAction {
+    _ = r catch return .disarm;
+    const t = self_ orelse return .disarm;
+    if (comptime !@hasDecl(rendererpkg.Renderer, "heroSnapCollect")) return .disarm;
+    if (t.renderer.heroSnapCollect()) {
+        // The capture was superseded or failed and the request is still
+        // there: a frame starts it again.
+        t.force_frame.store(true, .release);
+        t.wakeup.notify() catch {};
+        return .disarm;
+    }
+    // Not ready yet: look again. Rearming from inside the callback is the
+    // libxev shape for a repeating timer.
+    if (t.renderer.heroSnapCollectInMs()) |ms| {
+        t.snap_h.run(&t.loop, &t.snap_c, ms, Thread, t, heroSnapCallback);
+    }
+    return .disarm;
 }
 
 /// After a frame, come back once the size has settled if the renderer says

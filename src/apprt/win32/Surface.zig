@@ -684,6 +684,10 @@ remote_session_restored_elsewhere: bool = false,
 /// else is guarded by `snap_mutex`.
 snap_mutex: std.Thread.Mutex = .{},
 snap_requested: std.atomic.Value(bool) = .init(false),
+/// How many thumbnail readbacks the renderer has STARTED (T2930). A capture's
+/// cost to the renderer lands when it starts; it commits later, once the GPU
+/// has the pixels, so the frame-pacing probe counts these, not `snap_seq`.
+snap_started: std.atomic.Value(u32) = .init(0),
 /// Requested thumbnail size in px (guarded by snap_mutex). The GUI thread
 /// pre-sizes snap_buffer to w*h*4 so the renderer never allocates.
 snap_req_w: u32 = 0,
@@ -3032,11 +3036,12 @@ fn snapRequest(self: *Surface, w: u32, h: u32, exact: bool) void {
 }
 
 /// GUI thread, the carousel heartbeat (T1423): ask for a thumbnail only when
-/// `sched` says one is due. The capture itself is a synchronous GL readback on
-/// this pane's renderer thread, taken right after a frame is presented (T2873;
-/// it used to sit between drawing and presenting), so a request that lands
-/// while the user is typing into the hero pane still delays the NEXT frame
-/// they are waiting for. True when it asked.
+/// `sched` says one is due. The capture itself is a GL readback on this pane's
+/// renderer thread, started right after a frame is presented (T2873; it used
+/// to sit between drawing and presenting) and collected asynchronously once
+/// the GPU has the pixels (T2930; it used to wait for them, which delayed the
+/// pane's NEXT frame). It still costs the frame the request wakes, so the
+/// schedule keeps it away from a pane being typed into. True when it asked.
 pub fn heroSnapTick(
     self: *Surface,
     w: u32,
@@ -3062,6 +3067,11 @@ pub fn heroSnapWanted(self: *Surface) ?SnapReq {
     defer self.snap_mutex.unlock();
     if (self.snap_req_w == 0 or self.snap_req_h == 0) return null;
     return .{ .w = self.snap_req_w, .h = self.snap_req_h, .exact = self.snap_req_exact };
+}
+
+/// Renderer thread: a thumbnail readback was just started (T2930).
+pub fn heroSnapStarted(self: *Surface) void {
+    _ = self.snap_started.fetchAdd(1, .monotonic);
 }
 
 /// Renderer thread: lock and return the destination pixel buffer for a
@@ -3115,7 +3125,7 @@ pub fn heroSnapCommit(self: *Surface, ok: bool) void {
 /// `pane_capture.zig` for why it exists and what the pixels become.
 ///
 /// It drives the SAME request slot hero mode does, deliberately: there is one
-/// GL readback path in this app (`renderer/OpenGL.zig` `captureThumb`) and a
+/// GL readback path in this app (`renderer/OpenGL.zig` `captureThumbStart`) and a
 /// second one would be a second set of lifetime rules over the same texture.
 /// The consequence is that a capture taken while hero mode is running steals
 /// that pane's next thumbnail — the carousel simply re-requests on its next
@@ -7932,9 +7942,10 @@ pub const FramePacingProbe = if (frame_pacing_enabled) struct {
     recorder: frame_pacing.Recorder = .{},
     /// The monotonic origin timestamps are measured from (QPC underneath).
     epoch: ?std.time.Instant = null,
-    /// `snap_seq` when the probe was last reset, so a reading can say how many
-    /// thumbnail captures rode this pane's frames over the same window.
-    snap_seq_at_reset: u32 = 0,
+    /// `snap_started` when the probe was last reset, so a reading can say how
+    /// many thumbnail captures this pane's renderer started over the same
+    /// window (T2930: started, since a capture commits after its cost).
+    snap_started_at_reset: u32 = 0,
 
     fn record(self: *@This()) void {
         const now = std.time.Instant.now() catch return;
@@ -7952,32 +7963,28 @@ pub const FramePacingProbe = if (frame_pacing_enabled) struct {
 /// capture count the next reading is relative to.
 pub fn framePacingReset(self: *Surface) void {
     if (comptime !frame_pacing_enabled) return;
-    self.snap_mutex.lock();
-    const seq = self.snap_seq;
-    self.snap_mutex.unlock();
+    const started = self.snap_started.load(.monotonic);
     const p = &self.frame_pacing_probe;
     p.mutex.lock();
     defer p.mutex.unlock();
     p.recorder.reset();
-    p.snap_seq_at_reset = seq;
+    p.snap_started_at_reset = started;
 }
 
 pub const FramePacingReading = struct {
     summary: frame_pacing.Summary,
-    /// Thumbnail captures this pane's renderer committed since the reset.
+    /// Thumbnail captures this pane's renderer started since the reset.
     captures: u32,
 };
 
 /// GUI thread (T1737): the frame intervals since the last reset.
 pub fn framePacingRead(self: *Surface) FramePacingReading {
     if (comptime !frame_pacing_enabled) return .{ .summary = .{}, .captures = 0 };
-    self.snap_mutex.lock();
-    const seq = self.snap_seq;
-    self.snap_mutex.unlock();
+    const started = self.snap_started.load(.monotonic);
     const p = &self.frame_pacing_probe;
     p.mutex.lock();
     defer p.mutex.unlock();
-    return .{ .summary = p.recorder.summary(), .captures = seq -% p.snap_seq_at_reset };
+    return .{ .summary = p.recorder.summary(), .captures = started -% p.snap_started_at_reset };
 }
 
 /// Hold the frame signal back `ms` milliseconds, and actually that long

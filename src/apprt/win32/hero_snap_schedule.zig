@@ -5,11 +5,13 @@
 //! not free. On this side the costs land in two places:
 //!
 //! - A terminal capture is a GL blit + `glReadPixels` on the pane's OWN
-//!   renderer thread, between drawing a frame and presenting it. The readback
-//!   is synchronous, so the frame it rides on waits for the GPU to drain — and
-//!   the carousel asks EVERY leaf, the hero pane included, every 150ms. A hero
-//!   terminal being typed into lost a frame's worth of latency to its own
-//!   thumbnail seven times a second.
+//!   renderer thread. It used to sit between drawing a frame and presenting
+//!   it, synchronous, so the frame it rode on waited for the GPU to drain —
+//!   and the carousel asks EVERY leaf, the hero pane included, every 150ms. A
+//!   hero terminal being typed into lost a frame's worth of latency to its own
+//!   thumbnail seven times a second. Since T2873/T2930 it is started after the
+//!   present and read back asynchronously, but each request still wakes a
+//!   frame of its own.
 //! - A viewer capture is `ICoreWebView2::CapturePreview`: the browser process
 //!   paints the whole page out of band and PNG-encodes it (there is no size
 //!   knob), and GDI+ decodes it on our GUI thread. That paint competes with

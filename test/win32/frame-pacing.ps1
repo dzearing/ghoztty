@@ -5,7 +5,7 @@
 # is reported shown (`Surface.markFrameShown`, both present paths), and the
 # debug-only `frame-pacing` IPC action reads the intervals back (count, mean,
 # p50/p95/p99/max, frames over 2x the median, a histogram) together with how
-# many hero thumbnail captures that pane's renderer committed over the same
+# many hero thumbnail captures that pane's renderer started over the same
 # window. Release builds answer `unknown action`.
 #
 # Two launches on the background test desktop, identical except for one knob:
@@ -26,7 +26,7 @@
 #     a second, records under a third of the hero's frames;
 #   - reset forgets: a reading straight after a reset holds a handful of
 #     frames, not the gesture's;
-#   - paced: the hero's renderer committed <= 1 capture during the gesture,
+#   - paced: the hero's renderer started <= 1 capture during the gesture,
 #     and captures resumed (>= 3) in the quiet window;
 #   - unpaced: >= 8 captures rode the hero's frames during the gesture (the
 #     A/B arm is real - without it the comparison means nothing).
@@ -190,7 +190,7 @@ try {
         Assert ($null -ne $ar -and $ar.frames -lt 10 -and $ar.frames -lt $g.frames) `
             "probe: a reset forgets (a reading straight after one held $(if ($ar) { $ar.frames }) frames)"
         Assert ($g.captures -le 1) `
-            "paced: the hero's renderer committed at most one thumbnail capture during the gesture ($($g.captures))"
+            "paced: the hero's renderer started at most one thumbnail capture during the gesture ($($g.captures))"
         Assert ($null -ne $paced.Quiet -and $paced.Quiet.captures -ge 3) `
             "paced: captures resumed once the window was quiet ($(if ($paced.Quiet) { $paced.Quiet.captures }) in 3s)"
     }

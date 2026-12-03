@@ -56,6 +56,11 @@ const DisplayLink = switch (builtin.os.tag) {
 
 const log = std.log.scoped(.generic_renderer);
 
+/// How long a thumbnail readback may stay in flight before it is abandoned
+/// and taken again (T2930). A readback queued before the swap lands in a
+/// millisecond or two; this only bounds a driver that never signals.
+const hero_snap_stale_ms: u64 = 1000;
+
 /// A cell other than blank or a space: a cleared prompt row is spaces.
 fn hasVisibleText(cells: []const terminal.Cell) bool {
     for (cells) |c| {
@@ -277,6 +282,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// takes resources back says so here. Set while the render
         /// thread's loop runs; guarded by `draw_mutex`.
         idle_arm: ?*xev.Async = null,
+
+        /// Win32 (T2930): the grid the thumbnail in flight was drawn with
+        /// and the grid its size wants (cols, rows, cols, rows), for the
+        /// exact-snapshot log line when it lands. Renderer thread only.
+        hero_snap_grid: [4]u16 = .{ 0, 0, 0, 0 },
+        /// Win32 (T2930): how long starting the thumbnail in flight held
+        /// this thread, and how many have landed (rate-limits their log).
+        hero_snap_start_us: u64 = 0,
+        hero_snap_landed: u32 = 0,
 
         /// The font structures.
         font_grid: *font.SharedGrid,
@@ -2014,9 +2028,12 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 if (critical.preedit != null) break :changed true;
                 if (critical.overlay_features.len > 0) break :changed true;
                 if (!self.scrollbar.eql(critical.scrollbar)) break :changed true;
-                // A hero thumbnail is captured from the frame it presents.
+                // A hero thumbnail is captured from the frame it presents -
+                // unless one is already being read back (T2930), which
+                // lands without a frame of its own.
                 if (comptime apprt.runtime == apprt.win32) {
-                    if (self.rt_surface.heroSnapWanted() != null) break :changed true;
+                    if (self.rt_surface.heroSnapWanted() != null and
+                        self.api.captureThumbPending() == null) break :changed true;
                 }
                 break :changed false;
             };
@@ -2166,19 +2183,6 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 if (!self.visible) return;
             }
 
-            // Win32 thumbnails (hero mode T59a, a fold's carried frame T2457,
-            // an opening card's exact frame T2458): when the GUI thread asked
-            // for one, read this frame's target back. Registered BEFORE the
-            // drawFrameEnd defer below so it runs AFTER it (LIFO): after the
-            // swap and after `signalFrameDrawn`. The readback is a synchronous
-            // GPU sync of 4-8 ms, and taken before the swap it held the frame
-            // a layout pass was blocked waiting for (T2873: the unfold's
-            // exact-size request, once per size, landed a whole 120 Hz vblank
-            // on every glide tick that carried one). It reads the renderer's
-            // own target, never the back buffer, so after the swap it still
-            // reads exactly the frame just drawn. One atomic load when idle.
-            defer if (comptime apprt.runtime == apprt.win32) self.heroSnapshot();
-
             // Let our graphics API do any bookkeeping, etc.
             // that it needs to do before / after `drawFrame`.
             self.api.drawFrameStart();
@@ -2208,6 +2212,27 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                     self.size.screen.height,
                 );
             }
+
+            // Win32 thumbnails (hero mode T59a, a fold's carried frame T2457,
+            // an opening card's exact frame T2458): when the GUI thread asked
+            // for one, start reading this frame's target back. Registered
+            // AFTER the drawFrameEnd defer above so it runs BEFORE it (LIFO):
+            // the frame's target is drawn (`present` recorded it) and not yet
+            // swapped.
+            //
+            // T2930: the readback is asynchronous - queued here, collected
+            // once the GPU has the pixels - so it costs this frame a blit and
+            // two queued commands, not a GPU sync. It sits BEFORE the swap so
+            // its fence does not also wait out this frame's present: after
+            // the swap, no capture on the hero-mode harness landed sooner
+            // than the collect timer's first look; before it, some land in
+            // under a millisecond. The synchronous readback this replaced was
+            // moved after the swap by T2873 (taken before it, its 4-8 ms held
+            // the frame a layout pass was waiting for); a queued one holds
+            // nothing. Measured on hero-mode.ps1 (T2930): the renderer thread
+            // was held p90 254 ms by the old readback where the GPU ran
+            // behind, and is held p90 1 ms by this one.
+            defer if (comptime apprt.runtime == apprt.win32) self.heroSnapshot();
 
             // Retrieve the most up-to-date surface size from the Graphics API
             const surface_size = try self.api.surfaceSize();
@@ -2537,42 +2562,151 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         /// the surface's snapshot buffer and notify the GUI. Runs on the
         /// renderer thread at the end of drawFrame. Only analyzed on the
         /// win32 runtime (the call site is comptime-gated).
+        ///
+        /// The capture is asynchronous (T2930): this starts the GPU readback
+        /// and returns, and `heroSnapCollect` hands the pixels over once the
+        /// GPU has them - from the next frame, or from the renderer thread's
+        /// collect timer (`heroSnapCollectInMs`) when no frame comes.
         fn heroSnapshot(self: *Self) void {
-            const req = self.rt_surface.heroSnapWanted() orelse return;
-            const buf = self.rt_surface.heroSnapAcquire(req.w, req.h) orelse return;
-            const ok = ok: {
-                // An exact request (T2458) is the frame an opening card
-                // carries: it must show the grid REFLOWED to its size, not
-                // only a target of that size. The terminal takes its new
-                // grid on the IO thread after the renderer has the new
-                // size, so the first frame at the size can still hold the
-                // old wrap (T4017); wait for the one that does not.
-                const want = self.size.grid();
-                const reflowed = self.cells.size.columns == want.columns and self.cells.size.rows == want.rows;
-                if (req.exact and !reflowed and !self.rt_surface.exactGridControl()) {
-                    log.debug("exact snapshot waits for the reflow drawn={d}x{d} want={d}x{d}", .{
-                        self.cells.size.columns, self.cells.size.rows, want.columns, want.rows,
-                    });
-                    break :ok false;
+            // A capture started on an earlier frame lands first; while one
+            // is still in flight, another is not started over it - unless
+            // the request has moved to another size (an opening card's
+            // exact frame over a carousel tile), which supersedes it now
+            // rather than after it lands.
+            if (self.api.captureThumbPending()) |p| {
+                if (self.rt_surface.heroSnapWanted()) |r| {
+                    if (r.w != p.w or r.h != p.h or r.exact != p.exact) self.api.captureThumbDrop();
                 }
-                self.api.captureThumb(req.w, req.h, req.exact, buf) catch |err| {
-                    // NoFrameYet is expected until the first frame presents,
-                    // and NotThatSize until an exact request's resize has
-                    // drawn its first frame (T2458).
-                    if (err != error.NoFrameYet and err != error.NotThatSize) log.warn(
-                        "hero snapshot capture failed err={}",
-                        .{err},
-                    );
-                    break :ok false;
-                };
-                // pane-stack-unfold.ps1 U5's oracle (T4017): the grid the
-                // carried frame was drawn with, against its size's.
-                if (req.exact) log.debug("exact snapshot landed drawn={d}x{d} want={d}x{d}", .{
+                _ = self.heroSnapCollectLocked();
+                if (self.api.captureThumbPending() != null) return;
+            }
+            const req = self.rt_surface.heroSnapWanted() orelse return;
+            // An exact request (T2458) is the frame an opening card
+            // carries: it must show the grid REFLOWED to its size, not
+            // only a target of that size. The terminal takes its new
+            // grid on the IO thread after the renderer has the new
+            // size, so the first frame at the size can still hold the
+            // old wrap (T4017); wait for the one that does not.
+            const want = self.size.grid();
+            const reflowed = self.cells.size.columns == want.columns and self.cells.size.rows == want.rows;
+            if (req.exact and !reflowed and !self.rt_surface.exactGridControl()) {
+                log.debug("exact snapshot waits for the reflow drawn={d}x{d} want={d}x{d}", .{
                     self.cells.size.columns, self.cells.size.rows, want.columns, want.rows,
                 });
+                return;
+            }
+            const t0 = std.time.Instant.now() catch null;
+            self.api.captureThumbStart(req.w, req.h, req.exact) catch |err| {
+                // NoFrameYet is expected until the first frame presents,
+                // and NotThatSize until an exact request's resize has
+                // drawn its first frame (T2458).
+                if (err != error.NoFrameYet and err != error.NotThatSize) log.warn(
+                    "hero snapshot capture failed err={}",
+                    .{err},
+                );
+                return;
+            };
+            self.hero_snap_grid = .{ self.cells.size.columns, self.cells.size.rows, want.columns, want.rows };
+            self.rt_surface.heroSnapStarted();
+            // What the capture cost the renderer thread (T2930's measure):
+            // the synchronous readback this replaced held it 1-8 ms.
+            self.hero_snap_start_us = us: {
+                const s = t0 orelse break :us 0;
+                const e = std.time.Instant.now() catch break :us 0;
+                break :us e.since(s) / std.time.ns_per_us;
+            };        }
+
+        /// Win32 (T2930): milliseconds until the renderer thread should
+        /// call `heroSnapCollect`, or null when no capture is in flight.
+        pub fn heroSnapCollectInMs(self: *const Self) ?u64 {
+            if (comptime apprt.runtime != apprt.win32) return null;
+            const p = self.api.captureThumbPending() orelse return null;
+            // Look every millisecond while a readback should be landing,
+            // then back off: a pane whose GPU is behind is not polled hot.
+            return if (heroSnapAgeUs(p) < 16 * std.time.us_per_ms) 1 else 8;
+        }
+
+        /// How long the capture in flight has been in flight, in us.
+        fn heroSnapAgeUs(p: anytype) u64 {
+            const s = p.started orelse return std.math.maxInt(u64);
+            const n = std.time.Instant.now() catch return std.math.maxInt(u64);
+            return n.since(s) / std.time.ns_per_us;
+        }
+
+        /// Win32 (T2930): the renderer thread's collect timer. Takes the
+        /// draw mutex the way a frame does, so a collect never interleaves
+        /// with one. True when the caller must wake a frame to capture the
+        /// request afresh (see `heroSnapCollectLocked`).
+        pub fn heroSnapCollect(self: *Self) bool {
+            if (comptime apprt.runtime != apprt.win32) return false;
+            self.draw_mutex.lock();
+            defer self.draw_mutex.unlock();
+            // Lost device: `markLost` already dropped the capture's names.
+            if (self.swap_chain.defunct) return false;
+            return self.heroSnapCollectLocked();
+        }
+
+        /// Hand a finished thumbnail readback to the surface. Renderer
+        /// thread, with the context current and the draw mutex held. Never
+        /// waits for the GPU: a capture not ready yet stays in flight for
+        /// the next look, and one still not ready after
+        /// `hero_snap_stale_ms` is abandoned and taken again rather than
+        /// waited on, so a slow driver costs a late tile, never a frame.
+        ///
+        /// True when the capture was dropped while a request is still
+        /// pending - it moved to another size mid-flight, went stale, or the
+        /// readback failed - so the caller must ask for a frame to capture
+        /// it afresh.
+        fn heroSnapCollectLocked(self: *Self) bool {
+            if (comptime apprt.runtime != apprt.win32) return false;
+            const p = self.api.captureThumbPending() orelse return false;
+            if (!self.api.captureThumbReady()) {
+                if (self.api.captureThumbPending() != null and
+                    heroSnapAgeUs(p) >= hero_snap_stale_ms * std.time.us_per_ms)
+                {
+                    log.warn("hero snapshot readback never signalled; taking it again", .{});
+                    self.api.captureThumbDrop();
+                }
+                // A capture dropped (stale, or its fence failed): again.
+                return self.api.captureThumbPending() == null and
+                    self.rt_surface.heroSnapWanted() != null;
+            }
+            const buf = self.rt_surface.heroSnapAcquire(p.w, p.h) orelse {
+                // The request moved on (a new size) while this one was in
+                // flight: it is stale, and the request stays pending.
+                self.api.captureThumbDrop();
+                return self.rt_surface.heroSnapWanted() != null;
+            };
+            const ok = ok: {
+                self.api.captureThumbFinish(buf) catch |err| {
+                    log.warn("hero snapshot readback failed err={}", .{err});
+                    break :ok false;
+                };
                 break :ok true;
             };
+            if (ok and p.exact) {
+                // pane-stack-unfold.ps1 U5's oracle (T4017): the grid the
+                // carried frame was drawn with, against its size's.
+                const g = self.hero_snap_grid;
+                log.debug("exact snapshot landed drawn={d}x{d} want={d}x{d}", .{ g[0], g[1], g[2], g[3] });
+            }
+            if (ok) {
+                // T2930's measurement: what starting the capture held this
+                // thread, and how long the pixels took to arrive after it.
+                // Rate-limited like `heroSnapCommit`'s line: a hero session
+                // captures every tile seven times a second.
+                self.hero_snap_landed +%= 1;
+                const n = self.hero_snap_landed;
+                if (n <= 8 or n % 256 == 0) if (p.started) |started| {
+                    const now = std.time.Instant.now() catch null;
+                    if (now) |t| log.debug("hero snap readback landed start_us={d} after_us={d} w={d} h={d}", .{
+                        self.hero_snap_start_us, t.since(started) / std.time.ns_per_us, p.w, p.h,
+                    });
+                };
+            }
             self.rt_surface.heroSnapCommit(ok);
+            // A failed readback leaves the request pending: capture again.
+            return !ok;
         }
 
         // Callback from the graphics API when a frame is completed.

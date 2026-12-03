@@ -121,6 +121,14 @@ snap_rbo: ?gl.Renderbuffer = null,
 snap_w: u32 = 0,
 snap_h: u32 = 0,
 
+/// The thumbnail readback in flight (T2930): the downscaled pixels are
+/// being copied into `snap_pbo` by the GPU, and `fence` signals when they
+/// are there. `captureThumbStart` fills it, `captureThumbFinish` empties it.
+/// Renderer thread only; dropped (never deleted) with a lost context.
+snap_pbo: gl.c.GLuint = 0,
+snap_pbo_len: usize = 0,
+snap_pending: ?ThumbPending = null,
+
 /// Lost-device state (T1690, win32 only). Renderer-thread only, like every
 /// other GL-touching field here.
 device: DeviceState = .{},
@@ -1060,6 +1068,9 @@ fn markLost(self: *OpenGL, why: []const u8, report: bool, loss: gl_robust.ResetS
     self.probe_rbo = null;
     self.snap_w = 0;
     self.snap_h = 0;
+    self.snap_pbo = 0;
+    self.snap_pbo_len = 0;
+    self.snap_pending = null;
     if (self.comp) |p| {
         compRetract(self);
         p.abandon();
@@ -2071,17 +2082,25 @@ fn presRetire(self: *const OpenGL, l: anytype) void {
     };
 }
 
-/// Capture the last presented render target, downscaled to (w, h), as
-/// bottom-up BGRA pixels into `out` (len must be w*h*4). Renderer thread,
-/// win32 hero-mode thumbnails (T59a). Reads from the OFFSCREEN target
-/// texture — not the window back buffer — so it stays valid for panes
-/// whose HWND is hidden (no DWM redirection / pixel-ownership involved).
-pub fn captureThumb(self: *OpenGL, w: u32, h: u32, exact: bool, out: []u8) !void {
+/// Start capturing the last presented render target, downscaled to (w, h),
+/// as bottom-up BGRA pixels. Renderer thread, win32 hero-mode thumbnails
+/// (T59a). Reads from the OFFSCREEN target texture — not the window back
+/// buffer — so it stays valid for panes whose HWND is hidden (no DWM
+/// redirection / pixel-ownership involved).
+///
+/// Asynchronous since T2930: the pixels are read into a pixel-pack buffer
+/// behind a fence and taken by `captureThumbFinish` once the GPU has them.
+/// `glReadPixels` into client memory waited for the GPU to drain the frame
+/// just drawn - 1-1.6 ms, up to 8 ms - and the pane's next frame waited
+/// behind it. A capture already in flight is replaced.
+pub fn captureThumbStart(self: *OpenGL, w: u32, h: u32, exact: bool) !void {
     const target = self.last_target orelse return error.NoFrameYet;
     // An exact capture (T2458) is the frame drawn at that size, never one
     // from before a resize scaled to it.
     if (exact and (target.width != w or target.height != h)) return error.NotThatSize;
-    if (out.len != @as(usize, w) * @as(usize, h) * 4) return error.BadBufferSize;
+    self.captureThumbDrop();
+    const c = &gl.glad.context;
+    const len: usize = @as(usize, w) * @as(usize, h) * 4;
 
     if (self.snap_fbo == null) self.snap_fbo = try gl.Framebuffer.create();
     if (self.snap_rbo == null) self.snap_rbo = try gl.Renderbuffer.create();
@@ -2126,21 +2145,101 @@ pub fn captureThumb(self: *OpenGL, w: u32, h: u32, exact: bool, out: []u8) !void
         );
     }
 
+    if (self.snap_pbo == 0) {
+        var name: gl.c.GLuint = 0;
+        c.GenBuffers.?(1, &name);
+        if (name == 0) return error.OpenGLFailed;
+        self.snap_pbo = name;
+        self.snap_pbo_len = 0;
+    }
+    c.BindBuffer.?(gl.c.GL_PIXEL_PACK_BUFFER, self.snap_pbo);
+    // Never left bound: every other `glReadPixels` on this context reads
+    // into client memory, and a bound pack buffer would turn its pointer
+    // into an offset.
+    defer c.BindBuffer.?(gl.c.GL_PIXEL_PACK_BUFFER, 0);
+    if (self.snap_pbo_len != len) {
+        c.BufferData.?(gl.c.GL_PIXEL_PACK_BUFFER, @intCast(len), null, gl.c.GL_STREAM_READ);
+        self.snap_pbo_len = len;
+    }
+
     {
         const read = try self.snap_fbo.?.bind(.read);
         defer read.unbind();
-        gl.glad.context.ReadBuffer.?(gl.c.GL_COLOR_ATTACHMENT0);
-        gl.glad.context.PixelStorei.?(gl.c.GL_PACK_ALIGNMENT, 4);
-        gl.glad.context.ReadPixels.?(
-            0,
-            0,
-            @intCast(w),
-            @intCast(h),
-            gl.c.GL_BGRA,
-            gl.c.GL_UNSIGNED_BYTE,
-            out.ptr,
-        );
+        c.ReadBuffer.?(gl.c.GL_COLOR_ATTACHMENT0);
+        c.PixelStorei.?(gl.c.GL_PACK_ALIGNMENT, 4);
+        // Into the bound pack buffer at offset 0: queued, not waited on.
+        c.ReadPixels.?(0, 0, @intCast(w), @intCast(h), gl.c.GL_BGRA, gl.c.GL_UNSIGNED_BYTE, null);
     }
+
+    const fence = c.FenceSync.?(gl.c.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (@intFromPtr(fence) == 0) return error.OpenGLFailed;
+    // Submit now, so the fence can signal without this thread's next frame.
+    c.Flush.?();
+    self.snap_pending = .{
+        .w = w,
+        .h = h,
+        .exact = exact,
+        .fence = @intFromPtr(fence),
+        .started = std.time.Instant.now() catch null,
+    };
+}
+
+/// A thumbnail readback in flight (T2930, `snap_pending`).
+pub const ThumbPending = struct {
+    w: u32,
+    h: u32,
+    exact: bool,
+    /// The `GLsync`, as `presPublish` keeps its fences.
+    fence: usize,
+    started: ?std.time.Instant,
+};
+
+/// The capture `captureThumbStart` left in flight, or null (T2930).
+pub fn captureThumbPending(self: *const OpenGL) ?ThumbPending {
+    return self.snap_pending;
+}
+
+/// Whether the capture in flight has reached its pixel buffer. Never waits
+/// (T2930): it asks the fence with a zero timeout.
+pub fn captureThumbReady(self: *OpenGL) bool {
+    const p = self.snap_pending orelse return false;
+    const c = &gl.glad.context;
+    const r = c.ClientWaitSync.?(@ptrFromInt(p.fence), gl.c.GL_SYNC_FLUSH_COMMANDS_BIT, 0);
+    return switch (r) {
+        gl.c.GL_ALREADY_SIGNALED, gl.c.GL_CONDITION_SATISFIED => true,
+        gl.c.GL_WAIT_FAILED => {
+            // A fence the driver cannot wait on will never signal: give the
+            // capture up so the request is retried from scratch.
+            log.warn("hero snapshot fence wait failed", .{});
+            self.captureThumbDrop();
+            return false;
+        },
+        else => false,
+    };
+}
+
+/// Copy the finished capture into `out` (len must be w*h*4 of the pending
+/// capture) and retire it. Call only after `captureThumbReady` (T2930).
+pub fn captureThumbFinish(self: *OpenGL, out: []u8) !void {
+    const p = self.snap_pending orelse return error.NoCapture;
+    defer self.captureThumbDrop();
+    const len: usize = @as(usize, p.w) * @as(usize, p.h) * 4;
+    if (out.len != len or self.snap_pbo_len != len) return error.BadBufferSize;
+    const c = &gl.glad.context;
+    c.BindBuffer.?(gl.c.GL_PIXEL_PACK_BUFFER, self.snap_pbo);
+    defer c.BindBuffer.?(gl.c.GL_PIXEL_PACK_BUFFER, 0);
+    const mapped = c.MapBufferRange.?(gl.c.GL_PIXEL_PACK_BUFFER, 0, @intCast(len), gl.c.GL_MAP_READ_BIT) orelse
+        return error.OpenGLFailed;
+    const src: [*]const u8 = @ptrCast(mapped);
+    @memcpy(out, src[0..len]);
+    if (c.UnmapBuffer.?(gl.c.GL_PIXEL_PACK_BUFFER) == gl.c.GL_FALSE) return error.OpenGLFailed;
+}
+
+/// Abandon the capture in flight, if any (T2930).
+pub fn captureThumbDrop(self: *OpenGL) void {
+    const p = self.snap_pending orelse return;
+    self.snap_pending = null;
+    gl.glad.context.DeleteSync.?(@ptrFromInt(p.fence));
 }
 
 /// Returns the options to use when constructing buffers.

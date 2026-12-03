@@ -19,7 +19,7 @@
 //!
 //! `Surface.heroSnap*` already has the pane's renderer thread blit its last
 //! presented target into a downscaled FBO and `glReadPixels` it into a buffer
-//! the GUI thread owns (`renderer/OpenGL.zig` `captureThumb`). That path is
+//! the GUI thread owns (`renderer/OpenGL.zig` `captureThumbStart`). That path is
 //! already proven against a HIDDEN pane — hero mode's carousel thumbnails are
 //! exactly that — which is the property this feature needs. A second GL
 //! readback would be a second set of lifetime rules over the same texture, so
@@ -28,7 +28,7 @@
 //!
 //! ## The pixel shape, and why it is converted here
 //!
-//! `captureThumb` writes BOTTOM-UP BGRA — bottom-up because GL's readback
+//! `captureThumbStart` reads BOTTOM-UP BGRA — bottom-up because GL's readback
 //! order matches a positive-height DIB, which is what let hero mode blit the
 //! buffer with no flip (T58 decision 1). `png_encode` wants TOP-DOWN, and the
 //! fourth byte of a GL readback of a terminal target is not an alpha anybody
