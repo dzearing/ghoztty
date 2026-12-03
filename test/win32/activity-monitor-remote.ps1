@@ -108,7 +108,14 @@ $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
 if (-not (Test-Path $exe)) { $exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe' }
 if ($ExePath) { $exe = $ExePath }
 $agentExe = Join-Path (Split-Path $exe -Parent) 'ghoztty-agent.exe'
-$errlog = Join-Path $env:TEMP 'ghoztty-activity-remote-stderr.log'
+# T2924: the stderr log is per RUN, like every other name below. It used to be
+# one fixed %TEMP% file, and every oracle in this script reads it - so a second
+# run of this script elsewhere (the other lane re-stamps it after the same
+# change; on 2026-11-11 lane b did while lane a's due sweep had it running)
+# truncates or overwrites lines this run then asserts on. E2 went red on
+# exactly that: the panel was on Local, and its own "switching" line was gone.
+# A green run deletes it; a red one keeps it and prints where.
+$errlog = Join-Path $env:TEMP "ghoztty-activity-remote-$PID-stderr.log"
 $tmp = Join-Path $env:TEMP "ghoztty-activity-remote-$PID"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 $env:GHOZTTY_PIPE_SUFFIX = "-activityremote$PID"
@@ -517,7 +524,24 @@ try {
     Assert ($null -ne $sw -and $sw.Root -eq $app.Pid) "E2 it is now sampling THIS process ($($app.Pid)), not the agent ($agentPid)"
     Assert ((@(Get-Panels)).Count -eq $panelsBefore) 'E2 the switch did NOT open a second window'
     Assert ((Get-TestWindowText -Window $panel) -like '*Local*') 'E2 the window retitled for the new source'
-    Assert (Select-String -Path $errlog -Pattern 'activity monitor: switching .* -> Local' -Quiet) 'E2 the panel logged the switch'
+    # The line is written BEFORE the switch (activity_machines.zig), so with the
+    # panel already on Local it is in the file; the short wait only rides out a
+    # read that a scanner or a loaded box made fail. If it is still missing, say
+    # what the log does hold instead of a bare FAIL - the 2026-11-11 red left
+    # nothing to go on.
+    $swLine = $false
+    $swDeadline = (Get-Date).AddSeconds(3)
+    do {
+        $swLine = [bool](Select-String -Path $errlog -Pattern 'activity monitor: switching .* -> Local' -Quiet -ErrorAction SilentlyContinue)
+        if (-not $swLine) { Start-Sleep -Milliseconds 250 }
+    } while (-not $swLine -and (Get-Date) -lt $swDeadline)
+    if (-not $swLine) {
+        $len = if (Test-Path $errlog) { (Get-Item $errlog).Length } else { -1 }
+        Write-Host "      E2 log: $errlog ($len bytes); its switching/source lines:"
+        @(Select-String -Path $errlog -Pattern 'activity monitor: (switching|source=)' -ErrorAction SilentlyContinue) |
+            Select-Object -Last 6 | ForEach-Object { Write-Host "        $($_.LineNumber): $($_.Line)" }
+    }
+    Assert $swLine 'E2 the panel logged the switch'
 
     # E3. Switching away from a BORROWED connection must not free it - the same
     # ownership rule D asserts for close, at the other place it can go wrong.
@@ -965,6 +989,9 @@ try {
     }
     Kill-RepoInstances
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+    # T2924: the per-run log goes with a green run, and stays for a red one.
+    if ($script:fail -eq 0) { Remove-Item $errlog -ErrorAction SilentlyContinue }
+    else { Write-Host "app stderr kept: $errlog" }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)
