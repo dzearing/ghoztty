@@ -1010,6 +1010,110 @@ exit 0
     AssertMatch 'U12 -Status now reads the line as passed' "MANUAL CHECK OK: ime passed for the $([regex]::Escape($uLine)) line on 2026-09-01" $u12.Text
     Assert 'U12 and owes nothing' ($u12.Text -notmatch 'MANUAL CHECK OWED')
 
+    "== W. a failed notes commit names its reason and retries once (T2908) =="
+    # 2026-11-10: win-v1.54.11's notes commit failed (guard exit 6) and the
+    # publish log said nothing more - the guard's lines went to a detached
+    # console. Driven against a sandbox repo with a bare remote and a stand-in
+    # guard, so nothing here touches this repo or origin.
+    . (Join-Path $Repo 'scripts\lib\ReleaseNotesCommit.ps1')
+    $wr = Join-Path $sandbox 'notes-repo'
+    $wb = Join-Path $sandbox 'notes-remote.git'
+    & git init -q --bare $wb 2>&1 | Out-Null
+    & git init -q $wr 2>&1 | Out-Null
+    function WGit { & git -C $wr -c user.email=t@t -c user.name=t @args 2>&1 | Out-Null }
+    [IO.File]::WriteAllText((Join-Path $wr 'a.txt'), 'a')
+    WGit add -A; WGit commit -q -m base; WGit remote add origin $wb; WGit push -q origin HEAD:refs/heads/main
+    WGit fetch -q origin
+    $wBase = (& git -C $wr rev-parse HEAD).Trim()
+    $wCount = Join-Path $sandbox 'w-guard-count.txt'
+    $wGuard = Join-Path $sandbox 'w-guard.ps1'
+    $wMsg = Join-Path $sandbox 'w-msg.txt'
+    function Write-WGuard([string]$Body) {
+        Set-Content -LiteralPath $wGuard -Encoding ASCII -Value @"
+param([string]`$Verb, [string]`$Repo, [string]`$Paths, [string]`$MessageFile)
+`$n = 0; if (Test-Path -LiteralPath '$wCount') { `$n = [int](Get-Content -LiteralPath '$wCount') }
+`$n++; Set-Content -LiteralPath '$wCount' -Value `$n
+if (-not (Test-Path -LiteralPath `$MessageFile)) { 'ERROR message file missing'; exit 2 }
+$Body
+"@
+    }
+    # W1: always fails with no commit -> retried once, reason in the lines.
+    Write-WGuard @"
+'staging notes'
+'ERROR git add failed:'
+'fatal: Unable to create index.lock: File exists.'
+exit 6
+"@
+    Remove-Item -LiteralPath $wCount -ErrorAction SilentlyContinue
+    'msg' | Set-Content -LiteralPath $wMsg
+    $w1 = Invoke-ReleaseNotesCommit -Repo $wr -Guard $wGuard -Paths @('n.json') -MessageFile $wMsg -BaseHash $wBase -RetryDelaySeconds 0
+    $w1Text = $w1.Lines -join "`n"
+    Assert 'W1 a guard that never commits is not shipped' (-not $w1.Shipped)
+    AssertEq 'W1 and was tried exactly twice' 2 $w1.Attempts
+    AssertEq 'W1 the stand-in guard really ran twice' '2' ((Get-Content -LiteralPath $wCount) -join '')
+    AssertEq 'W1 the tag falls back to the pushed base' $wBase $w1.Hash
+    AssertMatch 'W1 the retry is named, with the reason' 'NOTES RETRY: guard exit 6 with no commit made \(fatal: Unable to create index\.lock' $w1Text
+    AssertMatch 'W1 the guard''s error lines are carried as NOTES lines' '(?m)^NOTES GUARD: fatal: Unable to create index\.lock' $w1Text
+    Assert 'W1 and every line is one daily-publish logs' (@($w1.Lines | Where-Object { $_ -notmatch '^NOTES ' }).Count -eq 0)
+
+    # W2: fails once, then commits and pushes -> shipped on the retry.
+    Write-WGuard @"
+if (`$n -eq 1) { 'ERROR the commit hold is held by another session'; exit 6 }
+[IO.File]::WriteAllText((Join-Path `$Repo 'n.json'), '{}')
+& git -C `$Repo -c user.email=t@t -c user.name=t add n.json 2>&1 | Out-Null
+& git -C `$Repo -c user.email=t@t -c user.name=t commit -q -F `$MessageFile 2>&1 | Out-Null
+& git -C `$Repo push -q origin HEAD:refs/heads/main 2>&1 | Out-Null
+& git -C `$Repo fetch -q origin 2>&1 | Out-Null
+Remove-Item -LiteralPath `$MessageFile
+exit 0
+"@
+    Remove-Item -LiteralPath $wCount -ErrorAction SilentlyContinue
+    'msg' | Set-Content -LiteralPath $wMsg
+    $w2 = Invoke-ReleaseNotesCommit -Repo $wr -Guard $wGuard -Paths @('n.json') -MessageFile $wMsg -BaseHash $wBase -RetryDelaySeconds 0
+    Assert 'W2 a transient failure ships on the retry' $w2.Shipped
+    AssertEq 'W2 after two attempts' 2 $w2.Attempts
+    Assert 'W2 the tag goes on the new notes commit' ($w2.Hash -and $w2.Hash -ne $wBase)
+    AssertMatch 'W2 the retry is still named' 'NOTES RETRY: guard exit 6' ($w2.Lines -join "`n")
+    Assert 'W2 and no failure tail is reported' (($w2.Lines -join "`n") -notmatch 'NOTES GUARD')
+
+    # W3: commits but the push fails -> NOT retried (a second commit would only
+    # say "no commit was created"), and named.
+    $w3Base = (& git -C $wr rev-parse HEAD).Trim()
+    Write-WGuard @"
+[IO.File]::WriteAllText((Join-Path `$Repo 'n2.json'), '{}')
+& git -C `$Repo -c user.email=t@t -c user.name=t add n2.json 2>&1 | Out-Null
+& git -C `$Repo -c user.email=t@t -c user.name=t commit -q -F `$MessageFile 2>&1 | Out-Null
+'ERROR push failed:'
+'! [rejected] HEAD -> main (fetch first)'
+exit 6
+"@
+    Remove-Item -LiteralPath $wCount -ErrorAction SilentlyContinue
+    'msg' | Set-Content -LiteralPath $wMsg
+    $w3 = Invoke-ReleaseNotesCommit -Repo $wr -Guard $wGuard -Paths @('n2.json') -MessageFile $wMsg -BaseHash $w3Base -RetryDelaySeconds 0
+    Assert 'W3 a commit whose push failed is not shipped' (-not $w3.Shipped)
+    AssertEq 'W3 and is not retried' 1 $w3.Attempts
+    AssertEq 'W3 the tag stays on the pushed base' $w3Base $w3.Hash
+    AssertMatch 'W3 the push rejection is in the NOTES lines' '(?m)^NOTES GUARD: ! \[rejected\]' ($w3.Lines -join "`n")
+
+    # W4: the publish log carries those lines (daily-publish logs ^NOTES).
+    $savedFakeW = [IO.File]::ReadAllText($fakePublish)
+    try {
+        Remove-Item -LiteralPath $watermark, $ranMarker, $requestFile -Force -ErrorAction SilentlyContinue
+        Set-Content -LiteralPath $fakePublish -Encoding ASCII -Value @"
+param([string]`$Version = '', [switch]`$DryRun)
+Set-Content -LiteralPath '$ranMarker' -Value `$Version
+Write-Host 'NOTES NOT SHIPPED: the notes commit did not reach origin (guard exit 6, 2 attempt(s))'
+Write-Host 'NOTES GUARD: fatal: Unable to create index.lock: File exists.'
+Write-Host "== pushed win-v`$Version (abcdef1) to origin =="
+exit 0
+"@
+        $w4 = Invoke-Decider -Extra @() -DockerCode 1 -GhCode 0 -At '2026-09-26T18:00:00'
+        AssertEq 'W4 the publish still goes out' 10 $w4.Exit
+        AssertMatch 'W4 and the publish log names the guard''s reason' '\d{2}:\d{2}:\d{2} NOTES GUARD: fatal: Unable to create index\.lock' $w4.Text
+    } finally {
+        [IO.File]::WriteAllText($fakePublish, $savedFakeW)
+    }
+
     # LG7/LG8 score the whole harness run from both sides: every decider run
     # above passed this sandbox's watermark, so the fixture log holds their
     # lines and the real log holds none naming the sandbox. A path, not a line

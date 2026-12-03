@@ -3609,6 +3609,8 @@ $GuardTable = @(
             'scripts\publish-windows-tag.ps1',
             # T1444: the release notes the publisher authors before it tags.
             'scripts\release-notes-author.ps1',
+            # T2908: the notes commit's retry and its NOTES GUARD lines (section W).
+            'scripts\lib\ReleaseNotesCommit.ps1',
             # T1451: the manual pre-release checks the publish names (section U).
             'scripts\lib\ManualChecks.ps1',
             'scripts\manual-check.ps1',

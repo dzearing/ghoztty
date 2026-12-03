@@ -1,26 +1,29 @@
 {
     "guard":  "daily-publish",
     "script":  "test/win32/daily-publish.ps1",
-    "generated":  "2026-11-26T12:39:47-08:00",
-    "commit":  "d627874794",
+    "generated":  "2026-12-03T02:37:13-08:00",
+    "commit":  "b2c3a7f0d4",
     "uncommitted":  [
-                        "scripts/release-notes-author.ps1",
+                        "scripts/lib/ReleaseNotesCommit.ps1",
+                        "scripts/publish-windows-tag.ps1",
                         "test/win32/daily-publish.ps1"
                     ],
     "files":  {
                   "scripts/daily-publish.ps1":  "08178386e3525122b9715a9bb5f32e0d28175c7440f15f684764251ab7e50c66",
                   "scripts/lib/ManualChecks.ps1":  "c13b824504fd874e258e5042e3eb33ed0ebdcdfb56e2671aa911160d2aeabfd4",
+                  "scripts/lib/ReleaseNotesCommit.ps1":  "37bef4ded1c2f7cec12f0fb9a3edb491df70c5f44d5e8a3030584235bebb81c9",
                   "scripts/manual-check.ps1":  "9ad7bee0f554618e7ebf1d6c349205ed326315166e4ebfdf280a9e30ed15ca37",
-                  "scripts/publish-windows-tag.ps1":  "28b1b5a25a0216a2305278b0bb48d7255813eae8f608b6f333536fee1b0d3b05",
+                  "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",
                   "scripts/release-notes-author.ps1":  "e97a7aef2100d202ea627fa9244860eb6d3e9e4fe44ae4ca376c2586a10a854c",
-                  "test/win32/daily-publish.ps1":  "5f9f35a04cd40bd6c5527c1a420d12290d638e07571a1e160df3fb6c852f8f4d"
+                  "test/win32/daily-publish.ps1":  "7523c79960fbb9781fed3f5cbac462b61fbbe2c6ac9778b83c849b2c27d57657"
               },
     "code":  {
                  "scripts/daily-publish.ps1":  "code1:c79847df5820acf00a04aff0243182aff6c0fa0014189faa2df8c2676fc3d2c8",
                  "scripts/lib/ManualChecks.ps1":  "code1:9fd8df1a9083b2e08bc89e10d624cf393b198223107fa87b39307e4daa3300f3",
+                 "scripts/lib/ReleaseNotesCommit.ps1":  "code1:615af9318466259501063607529f1de75b603c50f2fa6a02ab91a552d01428de",
                  "scripts/manual-check.ps1":  "code1:5a40bd101316e04a67994d103a4142b7c3992a737c126c79f96471dbbe6de838",
-                 "scripts/publish-windows-tag.ps1":  "code1:b824548a3fabed0c94dc63c10e35b15f372f9830adbe977c12f4f3e1543bc22f",
+                 "scripts/publish-windows-tag.ps1":  "code1:dac270af3bfbcf88afafd67a90e409a5e3711294621eab9db7cac6811ccc51ab",
                  "scripts/release-notes-author.ps1":  "code1:2ee544a259bbd19e234f7ac40a98d854353f4901415e4acfa26b8deacf3a9b02",
-                 "test/win32/daily-publish.ps1":  "code1:85a1e3217f3992a753755282b64df746d6756f0051e41f30610a2c71cbef6304"
+                 "test/win32/daily-publish.ps1":  "code1:7b213529c7bc02cfbe27924e7fa4b31f2265af56a6b55cd0d6d1dce8853755dd"
              }
 }

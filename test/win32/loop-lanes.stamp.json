@@ -1,10 +1,10 @@
 {
     "guard":  "loop-lanes",
     "script":  "test/win32/loop-lanes.ps1",
-    "generated":  "2026-11-29T12:17:26-08:00",
-    "commit":  "a632040796",
+    "generated":  "2026-12-03T02:41:00-08:00",
+    "commit":  "b2c3a7f0d4",
     "uncommitted":  [
-
+                        "scripts/publish-windows-tag.ps1"
                     ],
     "files":  {
                   "scripts/daily-publish.ps1":  "08178386e3525122b9715a9bb5f32e0d28175c7440f15f684764251ab7e50c66",
@@ -16,7 +16,7 @@
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
                   "scripts/lib/LoopLane.ps1":  "5354efc2dee6bfcdce4701e2451b0861f203c024a53e793bfcba5ab7bf2f6bb6",
                   "scripts/morning-owner.ps1":  "a50bd193e397f660dae13fa7e73006a615fd8fc931c464d49d1a061869c22d70",
-                  "scripts/publish-windows-tag.ps1":  "28b1b5a25a0216a2305278b0bb48d7255813eae8f608b6f333536fee1b0d3b05",
+                  "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",
                   "scripts/task-dashboard.js":  "284a4c16cd63d2c7d22d82113f46a425d65a4d692f0c017b4a4cf899a3f60ada",
                   "scripts/upgrade-ghoztty-windows.ps1":  "83fc5645440aeb390dc05c1cb432420dcd136a1833af441aa0cbb2ad2fe6c40c",
                   "test/win32/loop-lanes.ps1":  "b04f2e8b7b67068663345aedbfa6fac4c6bd3012d71be6400e9287f943e0bc24"
@@ -31,7 +31,7 @@
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",
                  "scripts/lib/LoopLane.ps1":  "code1:8f52f9f1aba575ffa94782c79912d45dd8246f961f716b0dbed9af7b65b3fafe",
                  "scripts/morning-owner.ps1":  "code1:43737babd6bece33b6a1f3b5843a33748f264bf1f16cd5c1a0450751c3c90392",
-                 "scripts/publish-windows-tag.ps1":  "code1:b824548a3fabed0c94dc63c10e35b15f372f9830adbe977c12f4f3e1543bc22f",
+                 "scripts/publish-windows-tag.ps1":  "code1:dac270af3bfbcf88afafd67a90e409a5e3711294621eab9db7cac6811ccc51ab",
                  "scripts/upgrade-ghoztty-windows.ps1":  "code1:c15cf4ced2767c9f61f0972cf45c723af9dc3c2ce708d75e9d02018f8e1d30f6",
                  "test/win32/loop-lanes.ps1":  "code1:4344fb88e58293f87465ebf65c4fe112498984436f2f39569b96b7975231bc3c"
              }

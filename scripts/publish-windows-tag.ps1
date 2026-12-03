@@ -125,26 +125,27 @@ if ($NoNotes) {
     $written = @($authorOut | Where-Object { $_ -match '^NOTES-PATH ' } | ForEach-Object { ($_ -replace '^NOTES-PATH ', '').Trim() })
     if ($authorCode -ne 0) {
         Write-Host "NOTES NOT SHIPPED: the notes author failed (exit $authorCode)"
+        # T2908: its reason, in lines daily-publish.ps1 carries into the log.
+        foreach ($l in @($authorOut | Where-Object { $_ -match '\S' -and $_ -notmatch '^NOTES' } | Select-Object -Last 5)) {
+            Write-Host "NOTES AUTHOR: $($l.TrimEnd())"
+        }
     } elseif ($written.Count -and -not $DryRun) {
         $msgFile = Join-Path $env:TEMP "T1444-notes-msg-$PID.txt"
         $msg = "Release notes for Ghoztty for Windows $Version`n`nWhat's New for $tag, written from the user-facing work that landed since the previous Windows release.`n"
         [IO.File]::WriteAllText($msgFile, $msg, (New-Object Text.UTF8Encoding($false)))
-        $guard = Join-Path $PSScriptRoot 'git-commit-guard.ps1'
-        $guardOut = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $guard commit -Repo $Repo `
-                -Paths ($written -join ',') -MessageFile $msgFile 2>&1 | ForEach-Object { "$_" })
-        $guardCode = $LASTEXITCODE
-        $newHash = (git rev-parse HEAD 2>$null)
-        $newOnRemote = $false
-        if ($guardCode -eq 0 -and $newHash -and $newHash.Trim() -ne $hash) {
-            $newOnRemote = [bool](@(git branch -r --contains HEAD 2>$null).Count)
-        }
-        if ($newOnRemote) {
-            $hash = $newHash.Trim()
-            $short = (git rev-parse --short HEAD).Trim()
+        # T2908: one retry on a transient no-commit failure, and the guard's
+        # own reason as `NOTES GUARD:` lines, which daily-publish.ps1 logs.
+        . (Join-Path $PSScriptRoot 'lib\ReleaseNotesCommit.ps1')
+        $nc = Invoke-ReleaseNotesCommit -Repo $Repo -Guard (Join-Path $PSScriptRoot 'git-commit-guard.ps1') `
+            -Paths $written -MessageFile $msgFile -BaseHash $hash
+        if ($nc.Shipped) {
+            foreach ($l in $nc.Lines) { Write-Host $l }
+            $hash = $nc.Hash
+            $short = (git rev-parse --short $hash).Trim()
             Write-Host "NOTES COMMITTED: $($written -join ', ') at $short, pushed"
         } else {
-            Write-Host "NOTES NOT SHIPPED: the notes commit did not reach $Remote (guard exit $guardCode); tagging the already-pushed $short without them"
-            foreach ($l in ($guardOut | Select-Object -Last 5)) { Write-Host "  $l" }
+            Write-Host "NOTES NOT SHIPPED: the notes commit did not reach $Remote (guard exit $($nc.GuardCode), $($nc.Attempts) attempt(s)); tagging the already-pushed $short without them"
+            foreach ($l in $nc.Lines) { Write-Host $l }
         }
     }
 }
