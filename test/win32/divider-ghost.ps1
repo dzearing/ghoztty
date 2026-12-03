@@ -61,15 +61,16 @@
   planted stale present cannot be trusted to have seen no real one.
 
   -Control place is the same control for the composition-tree render path
-  (GHOZTTY_COMP_PANE_TREE=1), where a stale-SIZE present cannot reach the
+  (the default since T4015; GHOZTTY_COMP_PANE_TREE=0 opts out), where a stale-SIZE present cannot reach the
   screen at all (T4016: the grown pane's uncovered sliver is filled with its
   own background, the shrunk pane's oversized frame is cropped at its new
   origin). There the stale frame a user could see is a pane VISUAL placed
   late, so GHOZTTY_LAB_PLANT=place@8 holds every pane visual where it was for
   100 ms from the drag's 8th move while the window paints the bar where it
   now is; a frame inside that hold must score bad. GONE frames inside the
-  plant's window are the catch, not an Ld failure. Run it with the tree on:
-  without the tree there is no pane visual to hold, and the run says so.
+  plant's window are the catch, not an Ld failure. It needs the tree, which is
+  the default: with GHOZTTY_COMP_PANE_TREE=0 there is no pane visual to hold,
+  and the run says so.
 
   -Live photographs and injects on the input desktop, so it is an
   @input-desktop-exception script and is opt-in only (idle-is-not-absent):
@@ -83,7 +84,7 @@
   powershell -NoProfile -File test\win32\divider-ghost.ps1
   powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live
   powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live -Control stale
-  $env:GHOZTTY_COMP_PANE_TREE='1'; powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live -Control place
+  powershell -NoProfile -File test\win32\divider-ghost.ps1 -Live -Control place
 #>
 [CmdletBinding()]
 param(
@@ -452,7 +453,7 @@ if (-not $Live) {
         } else {
             Start-Sleep -Milliseconds 300
             $fired = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match "lab plant fired kind=$Control" })
-            Assert "Lx the $Control plant fired in the app" ($fired.Count -gt 0) "stderr: $errlog$(if ($Control -eq 'place' -and -not $env:GHOZTTY_COMP_PANE_TREE) { ' (place needs GHOZTTY_COMP_PANE_TREE=1: no pane visual to hold without it)' })"
+            Assert "Lx the $Control plant fired in the app" ($fired.Count -gt 0) "stderr: $errlog$(if ($Control -eq 'place' -and "$env:GHOZTTY_COMP_PANE_TREE" -match '^\s*(0|false|off)\s*$') { ' (place needs the composition tree, which GHOZTTY_COMP_PANE_TREE=0 turned off: no pane visual to hold without it)' })"
             # T4016: the catch counts only frames composed inside the plant's
             # effect - a stale present lands within a refresh or two; a place
             # hold lasts lab_plant.place_hold_ms (100) - plus 50 ms of slack.
@@ -488,7 +489,8 @@ if ($script:failures -eq 0 -and $script:skipped -eq 0) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard divider-ghost -Repo $repo 2>&1 | ForEach-Object { "  $_" }
     } elseif ($Control -eq 'none' -and -not $Dim -and -not $PSBoundParameters.ContainsKey('Exe') -and -not $env:GHOZTTY_COMP_PANE_TREE) {
-        # (An opt-in render path such as GHOZTTY_COMP_PANE_TREE is not the default scene.)
+        # (Any explicit GHOZTTY_COMP_PANE_TREE is not the default scene: since
+        # T4015 the tree is the default, so =1 is redundant and =0 is the opt-out.)
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard divider-ghost-live -Repo $repo 2>&1 | ForEach-Object { "  $_" }
     }

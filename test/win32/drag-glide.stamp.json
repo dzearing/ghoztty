@@ -1,17 +1,17 @@
 {
     "guard":  "drag-glide",
     "script":  "test/win32/drag-glide.ps1",
-    "generated":  "2026-12-03T06:17:08-08:00",
-    "commit":  "0fb8cf768c",
+    "generated":  "2026-12-03T06:43:37-08:00",
+    "commit":  "d46ab248c5",
     "uncommitted":  [
                         "test/win32/drag-glide.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/drag_perf.zig":  "7c539c3ba6b46370309f8f8660b91d311dafdac3784856454afea6672ad33387",
                   "src/apprt/win32/PaneDesk.zig":  "570f07f4443e9271d6c9fba62409926049b57c7285733207cd3d5001baf1e0e3",
-                  "test/win32/drag-glide.ps1":  "cf3c69dc59591bca68dae6e85e7b2869770ee57cf29d433fe9bc3f2d38d216d1"
+                  "test/win32/drag-glide.ps1":  "a07e65e4d540bb42006cd7b35190dcf8591645c1ca3d362fd1bec7ba9fe576a6"
               },
     "code":  {
-                 "test/win32/drag-glide.ps1":  "code1:caee602687ce43dd465db8c38d7456b6cc4818dd96a19e4e608791394cf8a6ed"
+                 "test/win32/drag-glide.ps1":  "code1:b20a4bf7dcac9301e8415df49fefb2efd89a821cdaec0e4045a6efcbb9fb1b7b"
              }
 }

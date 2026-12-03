@@ -1257,8 +1257,8 @@ try {
         $env:GHOZTTY_STACK_SLIDE_MS = "$SlideMs"
         if ($comp) { $env:GHOZTTY_COMP_PRESENT = '1' } else { $env:GHOZTTY_COMP_PRESENT = '0' }  # T2514: off is the explicit opt-out now
         foreach ($k in 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE') {
-            # T3954: the chrome host is on by default, so the non-tree arm opts out.
-            if ($isTree) { Set-Item "env:$k" '1' } elseif ($k -eq 'GHOZTTY_COMP_CHROME') { Set-Item "env:$k" '0' } else { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+            # T3954/T4015: the chrome host and the pane tree are on by default, so the non-tree arm opts out of both.
+            if ($isTree) { Set-Item "env:$k" '1' } else { Set-Item "env:$k" '0' }
         }
         if ($NoGlideTree) { $env:GHOZTTY_GLIDE_TREE = '0' } else { Remove-Item env:GHOZTTY_GLIDE_TREE -ErrorAction SilentlyContinue }
         if ($stalls) { $env:GHOZTTY_DEBUG_GLIDE_STALL_MS = "$StallMs" } else { Remove-Item env:GHOZTTY_DEBUG_GLIDE_STALL_MS -ErrorAction SilentlyContinue }

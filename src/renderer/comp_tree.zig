@@ -30,9 +30,10 @@ const std = @import("std");
 
 pub const HANDLE = *anyopaque;
 
-/// The knob that opts panes into the window's tree. Also needs
-/// `GHOZTTY_COMP_PRESENT` (the swap chain) and `GHOZTTY_COMP_CHROME` (the
-/// window's host); without both it does nothing.
+/// The knob for panes in the window's tree: on by default since T4015,
+/// `=0` opts out. Also needs the composition present (`GHOZTTY_COMP_PRESENT`,
+/// the swap chain) and the window's chrome host (`GHOZTTY_COMP_CHROME`), both
+/// default on; without either a pane presents on its own child window.
 pub const env_knob = "GHOZTTY_COMP_PANE_TREE";
 
 pub fn Adopted(comptime R: type) type {

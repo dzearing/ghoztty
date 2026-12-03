@@ -1685,7 +1685,8 @@ fn compInit(self: *OpenGL, width: usize, height: usize) void {
     // T2945: the knob used to drop silently when the window had no chrome
     // host (GHOZTTY_COMP_CHROME off), and a whole A/B was run on the wrong
     // path before anyone read `tree=false`. Say why it did not engage.
-    if (tree_wanted and !in_tree) log.warn(
+    // Since T4015 the tree is the default, so only an explicit knob earns it.
+    if (tree_wanted and !in_tree and gl_comp_present.treeExplicitlyOn()) log.warn(
         "GHOZTTY_COMP_PANE_TREE is set but this window has no compositor chrome host (GHOZTTY_COMP_CHROME off?); the pane presents on its own child window",
         .{},
     );

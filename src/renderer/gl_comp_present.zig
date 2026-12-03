@@ -577,9 +577,33 @@ fn sharedTextureDisabled() bool {
     return !wantedWith(raw, true);
 }
 
+/// What a pane gets with no `GHOZTTY_COMP_PANE_TREE` set (T4015): the pane
+/// presents into its window's composition tree, and the knob is an opt-out
+/// (`=0`), the shape T2514 gave the present path and T3954 the chrome. On
+/// the child-window path DWM composes each divider-drag step's pane moves one
+/// frame before the window's desk commit, so the grown terminal covered the
+/// old bar for a frame on every step (T2400); in the tree both land in one
+/// commit. A window with no chrome host (`GHOZTTY_COMP_CHROME=0`, or a host
+/// that failed to build) still presents on its own child window.
+pub const tree_default_on = true;
+
+pub fn treeWanted(value: ?[]const u8) bool {
+    return wantedWith(value, tree_default_on);
+}
+
 /// Whether panes should present into their window's tree (T2553,
 /// `comp_tree.zig`) rather than a target on their own child window.
 pub fn treeEnabled() bool {
+    if (comptime builtin.os.tag != .windows) return false;
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_COMP_PANE_TREE") catch return treeWanted(null);
+    defer std.heap.page_allocator.free(raw);
+    return treeWanted(raw);
+}
+
+/// Whether `GHOZTTY_COMP_PANE_TREE` is set to an explicit on (T2945): only
+/// then is a window with no chrome host worth a warning, since with the
+/// default nobody asked for the tree by name.
+pub fn treeExplicitlyOn() bool {
     if (comptime builtin.os.tag != .windows) return false;
     const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_COMP_PANE_TREE") catch return false;
     defer std.heap.page_allocator.free(raw);
@@ -1271,6 +1295,17 @@ test "explicit knob values win and anything else is the default (T2514)" {
         try std.testing.expectEqual(d, wantedWith("yes please", d));
     }
     try std.testing.expectEqual(default_on, wanted(null));
+}
+
+test "T4015: panes present into the window's tree by default and =0 opts out" {
+    try std.testing.expect(tree_default_on);
+    try std.testing.expect(treeWanted(null));
+    try std.testing.expect(treeWanted(""));
+    try std.testing.expect(treeWanted("maybe"));
+    try std.testing.expect(treeWanted("1"));
+    try std.testing.expect(!treeWanted("0"));
+    try std.testing.expect(!treeWanted(" Off\r\n"));
+    try std.testing.expect(!treeWanted("false"));
 }
 
 test "the interop texture is tried shared first, plain as the fallback (T2785)" {

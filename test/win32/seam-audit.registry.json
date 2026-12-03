@@ -243,7 +243,7 @@
         "GHOZTTY_COMP_CHROME": {
             "class": "enable",
             "unset": "shipped-elsewhere",
-            "note": "T2769: opts a window's chrome into the composition host (chrome_comp.zig, default off); unset = the shipped HWND chrome, which every harness that does not set it runs. drag-perf.ps1's tree modes set it with GHOZTTY_COMP_PANE_TREE."
+            "note": "T2769: explicit 0 or 1 picks the HWND chrome or the composition host (chrome_comp.zig); unset is the build's default (on since T3954), which every harness that does not set it runs. drag-perf.ps1's tree modes set it with GHOZTTY_COMP_PANE_TREE."
         },
         "GHOZTTY_COMP_DRAG_SERIAL": {
             "class": "non-default",
@@ -258,7 +258,7 @@
         "GHOZTTY_COMP_PANE_TREE": {
             "class": "enable",
             "unset": "shipped-elsewhere",
-            "note": "T2553/T2769: panes present into their window's composition tree (comp_tree.zig, default off); unset = a target per child window, which every harness that does not set it runs. drag-perf.ps1's tree modes set it."
+            "note": "T2553/T2769/T4015: explicit 0 or 1 picks a target per child window or the window's composition tree (comp_tree.zig); unset is the build's default (tree_default_on in gl_comp_present.zig, on since T4015), which every harness that does not set it runs. drag-perf.ps1's non-tree modes pin 0, its tree modes pin 1."
         },
         "GHOZTTY_COMP_PRESENT": {
             "class": "enable",

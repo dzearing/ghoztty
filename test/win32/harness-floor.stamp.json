@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-03T06:34:03-08:00",
-    "commit":  "0fb8cf768c",
+    "generated":  "2026-12-03T07:03:17-08:00",
+    "commit":  "d46ab248c5",
     "uncommitted":  [
-                        "test/win32/drag-glide.ps1"
+                        "test/win32/divider-ghost.ps1",
+                        "test/win32/drag-glide.ps1",
+                        "test/win32/drag-perf.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -154,12 +156,12 @@
                   "test/win32/dip-rounding-audit.ps1":  "8a3979da25d92635db2d67c480af57699a7a61c55331b19d8e56a3fab18d5f5b",
                   "test/win32/divergence-inventory.ps1":  "204e43a76176ef9d5536b00eff27c9af89be83bf0ea4032a9c2eb11a59eecc3b",
                   "test/win32/divider-flicker.ps1":  "161f5254bd0f89c09217881e5560a986ec606458a5aeb9a8bb3ed7a6d7a12a20",
-                  "test/win32/divider-ghost.ps1":  "8577a1e26202d4885aea3c30a5fe493ec60e3077a108a4f666c5f1c6d53837c5",
+                  "test/win32/divider-ghost.ps1":  "e1b762ee5a617bf4470840254590c4cd3c516eac104a1f145ca3c515b1d7a697",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
-                  "test/win32/drag-glide.ps1":  "cf3c69dc59591bca68dae6e85e7b2869770ee57cf29d433fe9bc3f2d38d216d1",
-                  "test/win32/drag-perf.ps1":  "508546f19461777b2d03f48dd973f2da76e2bde565253d327405c8fef516cb6d",
+                  "test/win32/drag-glide.ps1":  "a07e65e4d540bb42006cd7b35190dcf8591645c1ca3d362fd1bec7ba9fe576a6",
+                  "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
                   "test/win32/drag-stall.ps1":  "30f267f50f852233a53ec0c3aa7390e6dc4f7fa2a02b9a10f009d9a426ade616",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
                   "test/win32/edge-drag-rate.ps1":  "746e83c13149f713c95aee6df0da27050ea3d7194f13477872330665760e6c7a",

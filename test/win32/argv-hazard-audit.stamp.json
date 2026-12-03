@@ -1,12 +1,12 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-03T02:41:06-08:00",
-    "commit":  "b2c3a7f0d4",
+    "generated":  "2026-12-03T06:52:30-08:00",
+    "commit":  "d46ab248c5",
     "uncommitted":  [
-                        "scripts/guard-due.ps1",
-                        "scripts/lib/ReleaseNotesCommit.ps1",
-                        "scripts/publish-windows-tag.ps1"
+                        "scripts/comp-glide-hold-onscreen.ps1",
+                        "scripts/comp-present-onscreen.ps1",
+                        "scripts/hero-glide-onscreen.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -24,10 +24,10 @@
                   "scripts/comp-desk-onscreen.ps1":  "4099df2703d8078c1698b2d394ce463512d2d7169703dc4e2c75c6921837fa82",
                   "scripts/comp-flat-onscreen.ps1":  "b76cd579d1cf9aeca5c629a1063f3c9ba90c9a60cf00312a84de4a2f970d5b41",
                   "scripts/comp-gl-baseline.ps1":  "b7f792f81e8cd6e6ad7b62ac7329665ec70edbf3a8bde0b37ff3157ec48e05ae",
-                  "scripts/comp-glide-hold-onscreen.ps1":  "b80a74ffd2cbad920feaf695bf41949ac6e1cb79a088f3561fd6700d607932bf",
+                  "scripts/comp-glide-hold-onscreen.ps1":  "248ab8576edd0887d1bc2d29110f79aebb1b98e6d710f49b607c7c12cb654725",
                   "scripts/comp-overlay-onscreen.ps1":  "297d0851a1fef3b35a0b2a5f4bcdd1d0a9162e42640e890dc1ee2a0984c2901c",
                   "scripts/comp-present-glide.ps1":  "c713451fc6a7478197431f9e159fe57498bd9de0f42915183c3484c639bbb78e",
-                  "scripts/comp-present-onscreen.ps1":  "723938f31764022e8eff6f9ab26d56c5a200b348e023681eafba985d92f74e6b",
+                  "scripts/comp-present-onscreen.ps1":  "e4bed2b7ca5c8b0f09e903534851809d0963509e7bbceb1e7db34cf0ba0ae10e",
                   "scripts/comp-shadow-onscreen.ps1":  "e5e255fc0574c0c7fb97b7325f5eeb6a920124204ae9921eb1be3bf6a162922e",
                   "scripts/comp-spike.ps1":  "e380b07244c89dcec7a35bfc6a02a6faca43838a93f8a030c9421896024b11ff",
                   "scripts/control-char-scan.ps1":  "a05f37ebf02bb8fb5bfdf123e54ee2a25488a7c25a6d46be7f29730ac8c2753f",
@@ -59,7 +59,7 @@
                   "scripts/go-loop-watchdog.ps1":  "37f19f9ce08a701645b7267fea8411125b9112d83ef5ff0cbddb8e380f058d67",
                   "scripts/guard-due.ps1":  "3f23e60590d1c35319436e3beda356e5154f961ab2682fcb4203008ad5f7adb8",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
-                  "scripts/hero-glide-onscreen.ps1":  "4cd1fda9abbd40ae1acbe256cdc10404bd07ef776388f864744db0655c7e6714",
+                  "scripts/hero-glide-onscreen.ps1":  "7cf782f147ced57d6aa2aa4437dbff6974d6118f08765c778ee6fcb418799317",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
                   "scripts/hover-tint-fade-onscreen.ps1":  "902b30b08e4d3a30f7e9c5a4d90bcb71e1faa0f42ff7556bb0e84a0391deaafc",
                   "scripts/hw-integrity-stress.ps1":  "c95abd5e0a5137b7daf7292333f3cd661e14b3f9fef83efbdc3cf73dae0bed4e",

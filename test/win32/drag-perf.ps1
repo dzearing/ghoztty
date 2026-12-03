@@ -327,7 +327,8 @@ function Measure-DragShape([string]$mode, [int[]]$counts, [int]$moves) {
         $env:GHOZTTY_COMP_PANE_TREE = '1'
         $env:GHOZTTY_COMP_CHROME = '1'
     } else {
-        Remove-Item env:GHOZTTY_COMP_PANE_TREE -ErrorAction SilentlyContinue
+        # T4015: the pane tree is on by default; these modes measure child-window panes.
+        $env:GHOZTTY_COMP_PANE_TREE = '0'
         # T3954: the chrome host is on by default; these modes measure the GDI chrome.
         $env:GHOZTTY_COMP_CHROME = '0'
     }

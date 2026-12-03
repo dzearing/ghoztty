@@ -65,7 +65,9 @@
 #   H. With GHOZTTY_COMP_PANE_TREE set in the caller's environment, every
 #      pane really presents into the window's tree (`tree=true`, and no
 #      "no compositor chrome host" warning) - T2945, where an A/B of the tree
-#      silently ran on the old path. Without the knob it is reported only.
+#      silently ran on the old path. With nothing set the tree is the
+#      default (T4015) and the same holds; an explicit =0 of the tree, the
+#      present or the chrome host is reported only.
 #   Numbers go to $env:TEMP\ghoztty-drag-glide\<stamp>\report.txt.
 #
 # -NegativeControl inverts B, C and F's agreement and MUST fail.
@@ -381,8 +383,10 @@ try {
     # A run made to A/B the composition tree (GHOZTTY_COMP_PANE_TREE in the
     # caller's environment) must really be on it: on 2026-11-12 every pane
     # logged tree=false because the window had no compositor chrome host, and
-    # the A/B measured the popup path twice. Without the knob this only
-    # reports which path the panes took.
+    # the A/B measured the popup path twice. Since T4015 the tree is also the
+    # DEFAULT, so with nothing set (and neither the present nor the chrome
+    # host opted out) every pane must be on it too: that is the shipped
+    # path. An explicit opt-out of any of the three only reports.
     $treeLines = @(Select-String -Path $log -Pattern 'pane presents through a composition swap chain .*\btree=(\w+)' |
         ForEach-Object { $_.Matches[0].Groups[1].Value })
     $treeOn = @($treeLines | Where-Object { $_ -eq 'true' }).Count
@@ -391,8 +395,11 @@ try {
     if ($treeKnob) {
         Assert ($treeLines.Count -gt 0 -and $treeOn -eq $treeLines.Count -and $treeRefused -eq 0) ("H: GHOZTTY_COMP_PANE_TREE is set and every pane presents into the window's tree " +
             "(tree=true $treeOn of $($treeLines.Count) pane line(s), refusal warnings=$treeRefused)")
+    } elseif (-not (@($env:GHOZTTY_COMP_PANE_TREE, $env:GHOZTTY_COMP_CHROME, $env:GHOZTTY_COMP_PRESENT) | Where-Object { "$_" -match '^\s*(0|false|off)\s*$' })) {
+        Assert ($treeLines.Count -gt 0 -and $treeOn -eq $treeLines.Count) ("H: nothing opted out, so by default (T4015) every pane presents into the window's tree " +
+            "(tree=true $treeOn of $($treeLines.Count) pane line(s))")
     } else {
-        Rep "H: pane tree knob unset - $treeOn of $($treeLines.Count) pane line(s) on the tree (reported only)"
+        Rep "H: the pane tree, present or chrome host is opted out - $treeOn of $($treeLines.Count) pane line(s) on the tree (reported only)"
     }
 
     Rep ''
