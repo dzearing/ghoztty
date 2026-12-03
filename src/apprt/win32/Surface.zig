@@ -574,8 +574,8 @@ palette_hwnd: ?w32.HWND = null,
 palette_edit: ?w32.HWND = null,
 /// Font handle for the palette edit (must be deleted on cleanup).
 palette_font: ?*anyopaque = null,
-/// Cached paint-time font for the palette list (14pt Segoe UI). The
-/// edit control uses palette_font (16pt); this is for FillRect/DrawText
+/// Cached paint-time font for the palette list (the ramp's body). The
+/// edit control uses palette_font (`paletteInputRamp`); this is for FillRect/DrawText
 /// in paintPalette. Cached so we don't allocate a new HFONT on every
 /// keystroke-driven repaint.
 palette_paint_font: ?*anyopaque = null,
@@ -4147,31 +4147,14 @@ pub fn setMouseOverLink(self: *Surface, url: []const u8) void {
             self.app.hinstance,
             null,
         );
-        if (self.link_preview_hwnd) |h| {
-            if (self.link_font == null) {
-                self.link_font = w32.CreateFontW(
-                    -@as(i32, @intFromFloat(@round(13.0 * s))),
-                    0,
-                    0,
-                    0,
-                    400,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    0,
-                    std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"),
-                );
-            }
-            if (self.link_font) |f| {
-                _ = w32.SendMessageW(h, w32.WM_SETFONT, @intFromPtr(f), 1);
-            }
-        }
     }
     const preview = self.link_preview_hwnd orelse return;
+    // Made here rather than with the window, so a DPI change (which drops
+    // it) gets a font at the new scale on the next hover (T2885).
+    if (self.link_font == null) {
+        self.link_font = rampFont(type_ramp.body(s));
+        if (self.link_font) |f| _ = w32.SendMessageW(preview, w32.WM_SETFONT, @intFromPtr(f), 1);
+    }
 
     var buf16: [512]u16 = undefined;
     const truncated = if (url.len > 480) url[0..480] else url;
@@ -4179,13 +4162,24 @@ pub fn setMouseOverLink(self: *Surface, url: []const u8) void {
     buf16[@min(len16, buf16.len - 1)] = 0;
     _ = w32.SetWindowTextW(preview, @ptrCast(&buf16));
 
-    // Rough width from character count, capped to the surface width.
-    const char_w: i32 = @intFromFloat(@round(7.0 * s));
+    // The text's measured width in its own font (T2885: the ramp's body is a
+    // pixel bigger than the 13 it replaced, and a per-character guess would
+    // clip a long URL), falling back to that guess if the DC is unavailable.
+    // Capped to the surface width.
     const pad: i32 = @intFromFloat(@round(12.0 * s));
-    const pw: i32 = @min(
-        @as(i32, @intCast(self.width)),
-        @as(i32, @intCast(len16)) * char_w + pad,
-    );
+    const text_w: i32 = measured: {
+        const n: i32 = @intCast(len16);
+        const guess = n * @as(i32, @intFromFloat(@round(7.0 * s)));
+        const font = self.link_font orelse break :measured guess;
+        const dc = w32.GetDC(preview) orelse break :measured guess;
+        defer _ = w32.ReleaseDC(preview, dc);
+        const old = w32.SelectObject(dc, font);
+        defer _ = w32.SelectObject(dc, old);
+        var size: w32.SIZE = undefined;
+        if (w32.GetTextExtentPoint32W(dc, &buf16, n, &size) == 0) break :measured guess;
+        break :measured size.cx;
+    };
+    const pw: i32 = @min(@as(i32, @intCast(self.width)), text_w + pad);
     const ph: i32 = @intFromFloat(@round(22.0 * s));
     // The bottom of the grid, which `self.height` measures from below the
     // banner band a spanning window carries (T2567).
@@ -4362,22 +4356,7 @@ fn ensureSearchBar(self: *Surface) void {
     );
 
     // Set a readable font (DPI-scaled)
-    self.search_font = w32.CreateFontW(
-        -@as(i32, @intFromFloat(@round(16.0 * s))),
-        0,
-        0,
-        0,
-        400,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"),
-    );
+    self.search_font = rampFont(type_ramp.body(s));
     if (self.search_font) |f| {
         _ = w32.SendMessageW(edit, w32.WM_SETFONT, @intFromPtr(f), 1);
         if (self.search_count_label) |label| {
@@ -4836,7 +4815,12 @@ fn buildPaletteJumpEntries(self: *Surface) void {
 pub const PALETTE_EDIT_ID: u16 = 200;
 
 /// Layout constants for the palette list (unscaled, multiply by self.scale).
-pub const PALETTE_LIST_TOP: f32 = 40.0;
+/// The query box is tall enough for its 20 px light face (T2885, Mac's
+/// size): Segoe UI's line is about 1.33 em, 27 px, so 28 holds it without
+/// clipping a descender, and the list starts one `pad` below it.
+pub const PALETTE_PAD: f32 = 8.0;
+pub const PALETTE_EDIT_H: f32 = 28.0;
+pub const PALETTE_LIST_TOP: f32 = PALETTE_PAD + PALETTE_EDIT_H + PALETTE_PAD;
 pub const PALETTE_ITEM_HEIGHT: f32 = 28.0;
 
 /// Toggle the command palette visibility.
@@ -4887,8 +4871,8 @@ fn ensureCommandPalette(self: *Surface) void {
     const s = self.scale;
     const pal_w: i32 = @intFromFloat(@round(500.0 * s));
     const pal_h: i32 = @intFromFloat(@round(450.0 * s));
-    const pad: i32 = @intFromFloat(@round(8.0 * s));
-    const edit_h: i32 = @intFromFloat(@round(24.0 * s));
+    const pad: i32 = @intFromFloat(@round(PALETTE_PAD * s));
+    const edit_h: i32 = @intFromFloat(@round(PALETTE_EDIT_H * s));
 
     const popup = w32.CreateWindowExW(
         w32.WS_EX_TOOLWINDOW,
@@ -4931,22 +4915,7 @@ fn ensureCommandPalette(self: *Surface) void {
     };
 
     // Set font (DPI-scaled) — stored for cleanup in deinit
-    self.palette_font = w32.CreateFontW(
-        -@as(i32, @intFromFloat(@round(16.0 * s))),
-        0,
-        0,
-        0,
-        400,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        0,
-        std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"),
-    );
+    self.palette_font = rampFont(paletteInputRamp(s));
     if (self.palette_font) |f| {
         _ = w32.SendMessageW(edit, w32.WM_SETFONT, @intFromPtr(f), 1);
     }
@@ -5633,7 +5602,15 @@ fn freePalettePaintFonts(self: *Surface) void {
 /// A cached palette font from the design system's type ramp, made on first
 /// use at the current scale.
 fn paletteRampFont(slot: *?*anyopaque, font: type_ramp.Font) ?*anyopaque {
-    if (slot.* == null) slot.* = w32.CreateFontW(
+    if (slot.* == null) slot.* = rampFont(font);
+    return slot.*;
+}
+
+/// A font for one role on the design system's type ramp (T2885). Every font
+/// this file makes goes through here, so no surface can set a size the ramp
+/// does not name; the caller owns the handle.
+fn rampFont(font: type_ramp.Font) ?*anyopaque {
+    return w32.CreateFontW(
         -font.height,
         0,
         0,
@@ -5649,8 +5626,17 @@ fn paletteRampFont(slot: *?*anyopaque, font: type_ramp.Font) ?*anyopaque {
         0,
         std.unicode.utf8ToUtf16LeStringLiteral(type_ramp.face),
     );
-    return slot.*;
 }
+
+/// The command palette's query box (T2885): the Mac sets it at 20 pt light
+/// (`CommandPalette.swift`, `.font(.system(size: 20, weight: .light))`), so it
+/// is the ramp's subtitle size at a light weight rather than body - the one
+/// input on Windows that is deliberately bigger than a dialog field, because
+/// it is on the Mac.
+fn paletteInputRamp(scale: f32) type_ramp.Font {
+    return .{ .height = type_ramp.subtitle(scale).height, .weight = palette_input_weight };
+}
+const palette_input_weight: i32 = 300;
 
 /// Whether a palette row is drawn set apart (T1754): only a registry command
 /// can be, and only the one offering the update is.
@@ -5692,26 +5678,11 @@ pub fn paintPaletteInto(self: *Surface, hdc: w32.HDC, hwnd: w32.HWND) void {
         _ = w32.FillRect(hdc, &client_rect, b);
     }
 
-    // Reuse a cached 14pt font; create on first paint and keep it for
+    // Reuse a cached body font; create on first paint and keep it for
     // the lifetime of this popup. Rebuilt by handleDpiChange.
     const s = self.scale;
     if (self.palette_paint_font == null) {
-        self.palette_paint_font = w32.CreateFontW(
-            -@as(i32, @intFromFloat(@round(14.0 * s))),
-            0,
-            0,
-            0,
-            400,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"),
-        );
+        self.palette_paint_font = rampFont(type_ramp.body(s));
     }
     const old_font = if (self.palette_paint_font) |f| w32.SelectObject(hdc, f) else null;
     defer {
@@ -6253,24 +6224,14 @@ pub fn handleDpiChange(self: *Surface, dpi: ?u32) void {
         _ = w32.DeleteObject(old);
         self.palette_font = null;
     }
+    if (self.link_font) |old| {
+        // Rebuilt at the new scale by the next hover (setMouseOverLink).
+        _ = w32.DeleteObject(old);
+        self.link_font = null;
+    }
     self.freePalettePaintFonts();
     if (self.search_edit) |edit| {
-        self.search_font = w32.CreateFontW(
-            -@as(i32, @intFromFloat(@round(16.0 * s))),
-            0,
-            0,
-            0,
-            400,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"),
-        );
+        self.search_font = rampFont(type_ramp.body(s));
         if (self.search_font) |f| {
             _ = w32.SendMessageW(edit, w32.WM_SETFONT, @intFromPtr(f), 1);
             // The count label shares the search font; re-send it too or the
@@ -6281,22 +6242,7 @@ pub fn handleDpiChange(self: *Surface, dpi: ?u32) void {
         }
     }
     if (self.palette_edit) |edit| {
-        self.palette_font = w32.CreateFontW(
-            -@as(i32, @intFromFloat(@round(16.0 * s))),
-            0,
-            0,
-            0,
-            400,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-            std.unicode.utf8ToUtf16LeStringLiteral("Segoe UI"),
-        );
+        self.palette_font = rampFont(paletteInputRamp(s));
         if (self.palette_font) |f| {
             _ = w32.SendMessageW(edit, w32.WM_SETFONT, @intFromPtr(f), 1);
         }

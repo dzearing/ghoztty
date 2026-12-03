@@ -21,6 +21,7 @@
 const std = @import("std");
 const color_math = @import("color_math.zig");
 const card = @import("banner_card.zig");
+const type_ramp = @import("type_ramp.zig");
 
 const Rgb = color_math.Rgb;
 
@@ -50,7 +51,7 @@ pub const GAP: f32 = 4.0;
 pub const GLYPH: f32 = 12.0;
 
 /// Label font size, unscaled px. Mac's badge is a 12pt medium system font.
-pub const FONT_PX: f32 = 12.0;
+pub const FONT_PX: f32 = type_ramp.caption_dip; // the ramp's caption (T2885)
 
 /// Border thickness, unscaled px, floored at one physical pixel. Design
 /// system §3.2 elevation 1 is a 1 px border; the badge's is orange rather

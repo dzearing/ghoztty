@@ -74,10 +74,6 @@ $Allow = @(
         Why = 'a face-presence probe: the font is created to ask whether the icon face is installed and is never drawn' }
     [pscustomobject]@{ File = 'pane_drag_ghost.zig'; Detail = '10'
         Why = 'the drag ghost title matches the Mac card (10 pt semibold system font) on a thumbnail-sized card' }
-    [pscustomobject]@{ File = 'Surface.zig'; Detail = '-@as(i32, @intFromFloat(@round(13.0 * s)))'
-        Why = 'pending T2885: the link preview predates the ramp' }
-    [pscustomobject]@{ File = 'Surface.zig'; Detail = '-@as(i32, @intFromFloat(@round(16.0 * s)))'
-        Why = 'pending T2885: the find bar and palette input boxes predate the ramp' }
 )
 function Test-Allowed($Finding) {
     $leaf = Split-Path $Finding.Path -Leaf
@@ -170,7 +166,7 @@ AssertEq 'C2 every declared exception still matches a site (remove an entry when
 foreach ($a in $stale) { Write-Host "      stale: $($a.File) $($a.Detail)" }
 AssertEq 'C3 every declared exception states its reason' 0 @($Allow | Where-Object { -not $_.Why -or $_.Why.Length -lt 20 }).Count
 $hand = @($sweep | Where-Object { $_.Kind -eq 'hand-ramp' })
-Write-Host "  INFO $($hand.Count) hand-written ramp size(s) - right today, wrong the day the ramp moves (T2885):"
+Write-Host "  INFO $($hand.Count) hand-written ramp size(s) - right today, wrong the day the ramp moves:"
 foreach ($x in $hand) { Write-Host "      $(Split-Path $x.Path -Leaf):$($x.Line) $($x.Name) = $($x.Detail)" }
 
 # ===========================================================================
@@ -205,7 +201,10 @@ Write-Host '== E: the scan saw the sites it judges'
 
 $cf = @($sweep | Where-Object { $_.Site -eq 'createfont' })
 $decl = @($sweep | Where-Object { $_.Site -eq 'decl' })
-Assert "E1 at least 40 CreateFontW heights judged ($($cf.Count))" ($cf.Count -ge 40)
+# 34, not 40: T2885 folded Surface.zig's six hand-written CreateFontW calls
+# into one `rampFont` helper (37 sites remain); the floor still catches a scan
+# that stops seeing a file's calls.
+Assert "E1 at least 34 CreateFontW heights judged ($($cf.Count))" ($cf.Count -ge 34)
 Assert "E2 at least 20 font-size declarations judged ($($decl.Count))" ($decl.Count -ge 20)
 $files = @($cf | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
 foreach ($want in @('BannerDialog.zig', 'MachineChooser.zig', 'Window.zig', 'Surface.zig', 'ViewerNavBar.zig', 'UpdateProgress.zig')) {

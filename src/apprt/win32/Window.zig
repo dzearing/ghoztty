@@ -24474,12 +24474,15 @@ pub fn startTabRename(self: *Window, tab_idx: usize) void {
     ));
 
     // Set font — stored for cleanup
+    // The ramp's body - the size of the tab title it stands in for
+    // (`title_font.em`), so the text does not shrink as the box opens (T2885).
+    const rename_ramp = type_ramp.body(self.scale);
     self.rename_font = w32.CreateFontW(
-        -@as(i32, @intFromFloat(@round(12.0 * self.scale))),
+        -rename_ramp.height,
         0,
         0,
         0,
-        400,
+        rename_ramp.weight,
         0,
         0,
         0,

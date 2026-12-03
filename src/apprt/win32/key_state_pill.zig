@@ -34,6 +34,7 @@ const color_math = @import("color_math.zig");
 const card = @import("banner_card.zig");
 const icon_button = @import("icon_button.zig");
 const key_state = @import("key_state.zig");
+const type_ramp = @import("type_ramp.zig");
 
 const Rgb = color_math.Rgb;
 
@@ -77,7 +78,7 @@ pub const GLYPH: f32 = 12.0;
 pub const CHEVRON: f32 = 8.0;
 
 /// Label font size, unscaled px — table names and key-cap text alike.
-pub const FONT_PX: f32 = 12.0;
+pub const FONT_PX: f32 = type_ramp.caption_dip;
 
 /// Key-cap inner padding and corner radius, unscaled px. Radius 4 is the
 /// design system's button radius, which is what a key cap is a picture of.

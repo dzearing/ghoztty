@@ -331,7 +331,7 @@ if ($null -ne $palB -and $null -ne $wantKey) {
     # The popup's own geometry, the way paintPaletteInto derives it.
     $cr = Get-TestWindowRect -Window $palB.Popup -Client
     $s = (Get-TestWindowDpi -Window $palB.Popup) / 96.0
-    $listTop = [int][math]::Round(40.0 * $s)
+    $listTop = [int][math]::Round(44.0 * $s)   # Surface.zig PALETTE_LIST_TOP (8 + 28 + 8 since T2885)
     $itemH = [int][math]::Round(28.0 * $s)
     $maxVis = [int][math]::Floor(($cr.Height - $listTop) / $itemH)
     Write-Host "      popup client $($cr.Width)x$($cr.Height) scale=$s -> $maxVis visible rows"
@@ -579,7 +579,7 @@ if ($null -ne $pal10d) {
         $shot.Bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
         Write-Host "      capture: $png"
         $s = (Get-TestWindowDpi -Window $pal10d.Popup) / 96.0
-        $listTop = [int][math]::Round(40.0 * $s)
+        $listTop = [int][math]::Round(44.0 * $s)   # Surface.zig PALETTE_LIST_TOP (8 + 28 + 8 since T2885)
         $itemH = [int][math]::Round(28.0 * $s)
         $inset = [int][math]::Round(4.0 * $s)
         $bmp = $shot.Bitmap
@@ -704,7 +704,7 @@ function Get-TitleInk($Pal, [int]$Row, [string]$Tag) {
         $shot.Bitmap.Save($png, [System.Drawing.Imaging.ImageFormat]::Png)
         Write-Host "      capture: $png"
         $s = (Get-TestWindowDpi -Window $Pal.Popup) / 96.0
-        $listTop = [int][math]::Round(40.0 * $s)
+        $listTop = [int][math]::Round(44.0 * $s)   # Surface.zig PALETTE_LIST_TOP (8 + 28 + 8 since T2885)
         $itemH = [int][math]::Round(28.0 * $s)
         $bmp = $shot.Bitmap
         $x0 = [int][math]::Round(12.0 * $s)
