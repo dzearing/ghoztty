@@ -6061,6 +6061,8 @@ $GuardTable = @(
             # where that default lives - flipping it left this stamp CURRENT
             # over a harness that read every desk probe as black.
             'src\apprt\win32\chrome_comp.zig',
+            # T2897: the glow's move is proven by its tick's own count.
+            'src\apprt\win32\paint_probe.zig',
             'test\win32\pane-elevation.ps1'
         )
     },
@@ -6135,6 +6137,8 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\busy_light.zig',
             'src\apprt\win32\PaneDesk.zig',
+            # T2897: the ring's turn is proven by its tick's own frame count.
+            'src\apprt\win32\paint_probe.zig',
             'test\win32\pane-busy-light.ps1'
         )
     },

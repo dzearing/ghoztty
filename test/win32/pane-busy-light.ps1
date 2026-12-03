@@ -27,6 +27,12 @@
 #
 #   EXPIRY. A report that is not renewed goes dark after 15s, as on Mac.
 #
+#   RING FRAMES (T2897). Every probe above is a capture, and a capture redraws
+#   the light from the clock - so they pass even if the ring's timer never
+#   runs. The app's own count of the frames its tick painted (paint_probe
+#   `timer-paint name=busy_ring`, under GHOZTTY_PAINT_PROBE) is the oracle for
+#   that: none at rest, a turn's worth while it turns, none once expired.
+#
 # Runs on a background desktop (test/win32/lib/TestDesktop.ps1): nothing here
 # takes the user's foreground, which is asserted at the end.
 #
@@ -44,6 +50,13 @@ if ($ExePath) { $exe = $ExePath }
 $env:GHOZTTY_PIPE_SUFFIX = "-busytest$PID"
 $ctl = Join-Path $env:TEMP "ghoztty-busy-light-$PID.ctl"
 $emit = Join-Path $env:TEMP "ghoztty-busy-light-$PID.ps1"
+$errlog = Join-Path $env:TEMP "ghoztty-busy-light-stderr-$PID.log"
+
+# Frames the ring's tick has painted so far (T2897, paint_probe.zig `Tick`).
+function Get-RingFrames {
+    if (-not (Test-Path $errlog)) { return 0 }
+    return @(Select-String -Path $errlog -Pattern 'timer-paint name=busy_ring n=' -ErrorAction SilentlyContinue).Count
+}
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
@@ -101,8 +114,15 @@ try {
     # persistence: off - the pane runs the emitter directly; a restored
     # layout would seed a pane this script did not make.
     $cmd = "--command=powershell.exe -NoProfile -ExecutionPolicy Bypass -File $emit $ctl"
-    $app = Start-OnTestDesktop -Exe $exe -Arguments @('--config-default-files=false', '--background=#000000',
+    # The ring's own frame count (T2897): one `timer-paint name=busy_ring`
+    # line per frame its WM_TIMER tick paints. Every pixel probe here is a
+    # capture, and a capture redraws the light from the clock, so the pixels
+    # read the same whether or not the tick ever ran.
+    Remove-Item $errlog -ErrorAction SilentlyContinue
+    $env:GHOZTTY_PAINT_PROBE = '1'
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--config-default-files=false', '--background=#000000',
         '--session-persistence=false', $cmd)
+    Remove-Item Env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue
     $launched += $script:GhozttyTestDesktopPids
     Start-Sleep -Seconds 3
     if ($app.Process -and $app.Process.HasExited) { Write-Host 'SETUP FAIL: GUI died at launch'; exit 1 }
@@ -166,9 +186,19 @@ try {
         foreach ($k in $base.Keys) { Write-Host "      base $k = $($base[$k].R),$($base[$k].G),$($base[$k].B)" }
 
         # RING ------------------------------------------------------------
+        # With no light, the ring's clock is off: nothing has painted a frame.
+        $restFrames = Get-RingFrames
+        Assert ($restFrames -eq 0) "ring frames: no report, no frame painted by the tick (saw $restFrames)"
         Set-Report 'ring'
         Start-Sleep -Milliseconds 1200
+        $ringFrames0 = Get-RingFrames
         $frames = Read-Turn 'ring'
+        # The pixel probes below pass on a capture that redraws the turn from
+        # the clock, so they cannot tell a ring that turns from one whose
+        # tick never runs (T2897). This counts the tick's own frames, which no
+        # capture adds to: ~3s at 33ms is ~90; 20 leaves room for a slow box.
+        $ringFrames = (Get-RingFrames) - $ringFrames0
+        Assert ($ringFrames -ge 20) "ring frames: the tick itself painted the turn ($ringFrames frames over the read)"
         $right = @($frames | ForEach-Object { Get-Lift $_ $base 'RightRim' } | Where-Object { $null -ne $_ })
         $bottom = @($frames | ForEach-Object { Get-Lift $_ $base 'BottomRim' } | Where-Object { $null -ne $_ })
         $rmax = ($right | Measure-Object -Maximum).Maximum; $rmin = ($right | Measure-Object -Minimum).Minimum
@@ -236,9 +266,14 @@ try {
         $stillLit = @($lit | ForEach-Object { Get-Lift $_ $base 'RightRim' } | Where-Object { $_ -ge 60 }).Count
         Assert ($stillLit -gt 0) "expiry: a report stays lit while it is fresh ($stillLit lit frames)"
         Start-Sleep -Seconds 14
+        $darkFrames0 = Get-RingFrames
         $dark = Read-Turn 'expiry: past 15s'
         $over = @($dark | ForEach-Object { Get-Lift $_ $base 'RightRim' } | Where-Object { $_ -gt 15 }).Count
         Assert (($dark.Count -ge 8) -and ($over -eq 0)) "expiry: a report not renewed for 15s goes dark ($over lit of $($dark.Count) frames)"
+        # A capture draws the expired light dark from the clock either way;
+        # the tick going quiet is what says the app noticed (T2897).
+        $darkFrames = (Get-RingFrames) - $darkFrames0
+        Assert ($darkFrames -eq 0) "ring frames: once expired the tick paints no frame ($darkFrames over the read)"
     }
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'no crash'
     Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
@@ -249,7 +284,7 @@ try {
 } finally {
     Remove-TestDesktop
     Kill-RepoInstances
-    Remove-Item $ctl, $emit -ErrorAction SilentlyContinue
+    Remove-Item $ctl, $emit, $errlog -ErrorAction SilentlyContinue
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)

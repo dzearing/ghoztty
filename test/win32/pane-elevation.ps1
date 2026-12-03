@@ -909,8 +909,20 @@ Stop-Process -Id $g.App.Pid -Force -ErrorAction SilentlyContinue
 # over the desk's at the far side of the margin, past the glow's ~8pt reach,
 # so the gradient itself cancels out - and moving focus moves the light.
 # ---------------------------------------------------------------------------
-$g = Start-Gui 'glow' ($common + '--keybind=ctrl+alt+f9=goto_split:next') -Split
+#
+# The glow's move is painted from its own WM_TIMER tick through GetDC, and a
+# capture redraws the glow from the clock, so the pixels read the same whether
+# or not that tick ran (T2897). The app's count of the tick's own repaints
+# (paint_probe `timer-paint name=focus_glow`, under GHOZTTY_PAINT_PROBE) is the
+# oracle for that half: it advances on the focus move.
+$env:GHOZTTY_PAINT_PROBE = '1'
+try { $g = Start-Gui 'glow' ($common + '--keybind=ctrl+alt+f9=goto_split:next') -Split }
+finally { Remove-Item Env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue }
 $launched += $script:GhozttyTestDesktopPids
+function Get-GlowTicks {
+    if (-not (Test-Path $errlog)) { return 0 }
+    return @(Select-String -Path $errlog -Pattern 'timer-paint name=focus_glow n=' -ErrorAction SilentlyContinue).Count
+}
 $top = $g.Top
 $m = Get-MarginPx $g.Scale
 $i = Get-InsetPx $g.Scale
@@ -962,6 +974,7 @@ if ($null -eq $s1 -or $s1.Lifts.Count -ne 2 -or $null -eq $s1.Lifts[0] -or $null
         $script:skipped++; Write-Host 'SKIP  glow edge probe: no pixel at the card edge'
     }
     # Move focus to the other pane; after the 250ms fade the light follows.
+    $glowTicks0 = Get-GlowTicks
     Assert (Send-TestKeys -Window $top -Target ([IntPtr]$s1.Panes[$litIx].Hwnd) -Modifiers ctrl, alt -Key f9) 'glow: goto_split chord delivered'
     $moved = $false
     for ($t = 0; $t -lt 10 -and -not $moved; $t++) {
@@ -972,6 +985,11 @@ if ($null -eq $s1 -or $s1.Lifts.Count -ne 2 -or $null -eq $s1.Lifts[0] -or $null
         }
     }
     Assert $moved 'glow: moving focus to the other pane moves the light with it'
+    # Every arm of the tick repaints at least once per move - the compositor
+    # declares its fade from the first, the stepped arm paints each step - and
+    # no capture above adds to this count.
+    $glowTicks = (Get-GlowTicks) - $glowTicks0
+    Assert ($glowTicks -ge 1) "glow ticks: the focus move ran the glow's own timer repaint ($glowTicks)"
 }
 Assert (-not ($g.App.Process -and $g.App.Process.HasExited)) 'glow: no crash'
 Stop-Process -Id $g.App.Pid -Force -ErrorAction SilentlyContinue

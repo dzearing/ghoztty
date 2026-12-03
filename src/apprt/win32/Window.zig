@@ -10329,7 +10329,7 @@ fn focusGlowStep(self: *Window) void {
     // runs it; the clock then sleeps until the fade is over.
     if (self.glowOnCompositor()) {
         if (!self.glow_fade_declared) {
-            self.repaintPaneDesk();
+            self.glowTickRepaint();
             if (self.glow_fade_declared) {
                 // The opening pane's layer was left for the next paint
                 // (T4026): the clock stays armed to make it.
@@ -10344,7 +10344,7 @@ fn focusGlowStep(self: *Window) void {
             // A layer the declaring paint left owed (T4026) is built now,
             // unless a glide tick already did.
             if (self.glow_layer_owed) {
-                self.repaintPaneDesk();
+                self.glowTickRepaint();
                 if (self.glow_layer_owed) return;
             }
             // A layout pass declared it before this tick: the frame clock
@@ -10358,7 +10358,7 @@ fn focusGlowStep(self: *Window) void {
             log.info("focus glow fade on the compositor done desk_uploads={d}", .{(host.desk_full +% host.desk_partial) -% self.glow_fade_mark});
             self.glow_from = null;
             // Takes the faded-out layer down; the desk itself is unchanged.
-            self.repaintPaneDesk();
+            self.glowTickRepaint();
             return;
         }
     }
@@ -10366,7 +10366,15 @@ fn focusGlowStep(self: *Window) void {
         FrameClock.disarm(hwnd, FOCUS_GLOW_TIMER_ID);
         self.glow_from = null;
     }
+    self.glowTickRepaint();
+}
+
+/// The glow tick's desk repaint, counted (T2897): the desk paint itself is
+/// `GetDC`, outside `WM_PAINT`, and a capture redraws the glow from the clock,
+/// so the count is the only evidence a focus change ran its tick.
+fn glowTickRepaint(self: *Window) void {
     self.repaintPaneDesk();
+    paint_probe.tick(.focus_glow);
 }
 
 /// One of the focus glow's compositor layers (T2574): the pane it is lit
@@ -10895,6 +10903,9 @@ fn busyLightTick(self: *Window) void {
             _ = w32.IntersectClipRect(dc, area.left + b.left, area.top + b.top, area.left + b.right, area.top + b.bottom);
         }
         self.paintAlphaCorrect(dc, paintBusyLightFrame);
+        // The capture-proof count (T2897): a pixel read re-derives this
+        // frame from the clock, so only this line says the tick ran.
+        paint_probe.tick(.busy_ring);
     }
 }
 

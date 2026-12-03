@@ -1,10 +1,12 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T21:44:59-08:00",
-    "commit":  "1440310df1",
+    "generated":  "2026-12-02T23:47:04-08:00",
+    "commit":  "75e15d15a1",
     "uncommitted":  [
-                        "test/win32/pane-banner.ps1"
+                        "test/win32/pane-busy-light.ps1",
+                        "test/win32/pane-elevation.ps1",
+                        "test/win32/printclient-audit.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -310,11 +312,11 @@
                   "test/win32/palette-order.ps1":  "1e6dad0a6262fdbd9261b64934605647d120c71f6c96c3e74d111a612401f509",
                   "test/win32/palette-shell-pick.ps1":  "27fb59f9428fa25200a43c27e3f45ad1eb59e728f3be37095a13b5f92a2edd22",
                   "test/win32/pane-banner.ps1":  "9e78fe484bef8252b319f4e2f32b905b3179b27108799ab33754c9fe97936eb7",
-                  "test/win32/pane-busy-light.ps1":  "20cb2fd99d8cdcf6d0e67ba8f61f1404f6ae51e8a9754865b7b3cd3ca079e537",
+                  "test/win32/pane-busy-light.ps1":  "e9153eef62564b4ee031d02ad2b7c8f989c5884a683c65387d3b606752eb1512",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc",
-                  "test/win32/pane-elevation.ps1":  "a90a3b853fd2f9cd3b97bd94e00cebc3cc1ab1a28224101d8a9788b27fd69044",
+                  "test/win32/pane-elevation.ps1":  "8953b1697455b74633368d0c0b62081682896fba7ff995b826e1eafe1736ad78",
                   "test/win32/pane-grab-handle.ps1":  "d0abccbdc04d0e399b5fda02f14e3d701d8f6e99ed1d54f217023af089745c6c",
                   "test/win32/pane-hwnd-reap.ps1":  "185153248b7cd21716ac8a746d9094bf13619bdc0307208032e935bec4381916",
                   "test/win32/pane-id.ps1":  "4aaa0089b0f1084148538bcae2b37a6bcd0bde75fac78374b5b1bf9ad4ce9325",
@@ -363,7 +365,7 @@
                   "test/win32/pixel-scan.ps1":  "ed2e640f16766b9a4cd8048505c14c050e5d9bbb8e0bb8b908e53783ab411846",
                   "test/win32/plain-child-strip-fill.ps1":  "7ef3ca5059da955cb1a0f6fdb4e54c32c32901c3fd643a5832061bea60ed646d",
                   "test/win32/pr-health.ps1":  "90d12cddbdc5252db6def47f05eb54527c74c9da86af4528a6f687af5db1997f",
-                  "test/win32/printclient-audit.ps1":  "e56ed09ebfd069c592d3a3ac4b39141eecdd2ab02a8b46a6b21964b4d72b9dde",
+                  "test/win32/printclient-audit.ps1":  "3d19126472553843aff29a82b254fca49acb0acc969880291acd996ab055f935",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a",
                   "test/win32/process-family.ps1":  "793bb204dbd02d9837ff4b5efeb42f794c24954d80241ec77c270c45d25dc90b",
                   "test/win32/profile-latency.ps1":  "9318c45579dfb0fdfb21d15e691ac1b474548312a7eb7473d4b53bc71940a155",

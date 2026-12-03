@@ -339,7 +339,13 @@ function Get-MessageArms([string]$Clean, [string]$Msg) {
 function Get-PaintProbeFindings {
     param(
         [Parameter(Mandatory = $true)][object[]]$Files,
-        [Parameter(Mandatory = $true)][string[]]$Surfaces
+        [Parameter(Mandatory = $true)][string[]]$Surfaces,
+        # The probe call judged, the arm it must be counted from, and the arms
+        # that must never reach it. The defaults are T1406's paint surfaces;
+        # T2897's timer paints pass `tick`, WM_TIMER, and both paint messages.
+        [string]$Call = 'record',
+        [string]$HomeMsg = 'WM_PAINT',
+        [string[]]$ForbiddenMsgs = @('WM_PRINTCLIENT')
     )
     $findings = @()
     $units = @()
@@ -351,8 +357,8 @@ function Get-PaintProbeFindings {
             Name      = $f.Name
             Aliases   = $aliases
             Functions = (Get-ZigFunctions $clean)
-            Paint     = (Get-MessageArms $clean 'WM_PAINT')
-            Print     = (Get-MessageArms $clean 'WM_PRINTCLIENT')
+            Paint     = (Get-MessageArms $clean $HomeMsg)
+            Print     = @(foreach ($msg in $ForbiddenMsgs) { Get-MessageArms $clean $msg })
         }
     }
 
@@ -370,7 +376,7 @@ function Get-PaintProbeFindings {
             foreach ($u in $units) {
                 $seedRe = $null
                 if ($u.Aliases.Count -gt 0) {
-                    $seedRe = [regex]('\b(?:' + (($u.Aliases | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\.record\s*\(\s*' + $ArgPattern + '\)')
+                    $seedRe = [regex]('\b(?:' + (($u.Aliases | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\.' + $Call + '\s*\(\s*' + $ArgPattern + '\)')
                 }
                 foreach ($fn in $u.Functions) {
                     if ($set.ContainsKey($fn.Name)) { continue }
@@ -386,8 +392,8 @@ function Get-PaintProbeFindings {
 
     function Test-ArmReaches($Unit, [string]$Body, [hashtable]$Reach, [string]$ArgPattern) {
         if ($Unit.Aliases.Count -gt 0) {
-            $seedRe = '\b(?:' + (($Unit.Aliases | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\.record\s*\(\s*' + $ArgPattern + '\)'
-            if ($Body -match $seedRe) { return 'a direct record call' }
+            $seedRe = '\b(?:' + (($Unit.Aliases | ForEach-Object { [regex]::Escape($_) }) -join '|') + ')\.' + $Call + '\s*\(\s*' + $ArgPattern + '\)'
+            if ($Body -match $seedRe) { return "a direct $Call call" }
         }
         foreach ($name in $Reach.Keys) {
             if ($Body -match ('\b' + [regex]::Escape($name) + '\s*\(')) { return "$name() in $($Reach[$name])" }
@@ -412,7 +418,7 @@ function Get-PaintProbeFindings {
             }
             if ($fromPaint) { break }
         }
-        if (-not $fromPaint) { $findings += "surface .$s is never recorded from a WM_PAINT arm - its counter cannot advance" }
+        if (-not $fromPaint) { $findings += "surface .$s is never recorded from a $HomeMsg arm - its counter cannot advance" }
     }
     return , $findings
 }
@@ -531,6 +537,52 @@ if ($surfaces.Count -gt 0 -and $realFiles.Count -gt 0) {
     $realD = Get-PaintProbeFindings -Files $realFiles -Surfaces $surfaces
     Assert 'D12 no WM_PRINTCLIENT path counts a paint, and every surface is counted from WM_PAINT' `
     ($realD.Count -eq 0) ($realD -join ' | ')
+}
+
+# --- D timer paints (T2897) --------------------------------------------------
+# The busy light's ring and the focus glow paint through GetDC from their own
+# WM_TIMER ticks, outside WM_PAINT, and every capture redraws them from the
+# clock. Their counter (`paint_probe.tick`) is evidence only while it is
+# counted from the tick: reached from WM_PAINT, a composed capture (which IS a
+# WM_PAINT) would advance it; from WM_PRINTCLIENT, the -Sync camera would.
+$tickArgs = @{ Call = 'tick'; HomeMsg = 'WM_TIMER'; ForbiddenMsgs = @('WM_PAINT', 'WM_PRINTCLIENT') }
+$timerOk = @(
+    '        w32.WM_TIMER => {',
+    '            if (wparam == 7) { self.lightTick(); return 0; }',
+    '            return 0;',
+    '        },'
+) -join "`n"
+$lightTick = @(
+    'fn lightTick(self: *Self) void {',
+    '    self.paintLights();',
+    '    paint_probe.tick(.busy_ring);',
+    '}'
+) -join "`n"
+$fxT = $lightTick + "`n" + ((New-ProcFixture $paintOk $printOk) -replace '(?m)^(\s*else =>)', ($timerOk + "`n" + '$1'))
+$fxD13 = Get-PaintProbeFindings -Files @(@{ Name = 'good.zig'; Text = $fxT }) -Surfaces @('busy_ring') @tickArgs
+Assert 'D13 a timer paint counted from its WM_TIMER tick is clean' ($fxD13.Count -eq 0) ($fxD13 -join ' | ')
+$fxD14 = Get-PaintProbeFindings -Files @(@{ Name = 'bad.zig'; Text = ($fxT -replace 'self\.paint\(hdc\);', 'self.lightTick();') }) -Surfaces @('busy_ring') @tickArgs
+Assert 'D14 ...and one a WM_PAINT arm reaches is a finding (a composed capture would count)' `
+(@($fxD14 | Where-Object { $_ -match 'WM_PAINT. arm counts a paint through lightTick\(\)' }).Count -eq 1) ($fxD14 -join ' | ')
+$fxD15 = Get-PaintProbeFindings -Files @(@{ Name = 'bad.zig'; Text = ($fxT -replace 'self\.lightTick\(\); return 0;', 'return 0;') }) -Surfaces @('busy_ring') @tickArgs
+Assert 'D15 POSITIVE: a timer paint no WM_TIMER arm reaches is a finding' `
+(@($fxD15 | Where-Object { $_ -match '\.busy_ring is never recorded from a WM_TIMER arm' }).Count -eq 1) ($fxD15 -join ' | ')
+
+$ticks = @()
+if (Test-Path -LiteralPath $probePath) {
+    $tickAt = $probeClean.IndexOf('pub const Tick = enum')
+    if ($tickAt -ge 0) {
+        $tickBody = Get-BlockAt $probeClean ($probeClean.IndexOf('{', $tickAt))
+        if ($tickBody) {
+            $ticks = @([regex]::Matches($tickBody, '(?m)^\s*(\w+)\s*,') | ForEach-Object { $_.Groups[1].Value })
+        }
+    }
+}
+Assert "D16 the probe's timer paints were read ($($ticks -join ', '))" ($ticks.Count -ge 2) "$($ticks.Count)"
+if ($ticks.Count -gt 0 -and $realFiles.Count -gt 0) {
+    $realT = Get-PaintProbeFindings -Files $realFiles -Surfaces $ticks @tickArgs
+    Assert 'D17 every timer paint is counted from WM_TIMER, and no WM_PAINT or WM_PRINTCLIENT path reaches one' `
+    ($realT.Count -eq 0) ($realT -join ' | ')
 }
 
 # --- stamp (T783 / T478) ---------------------------------------------------

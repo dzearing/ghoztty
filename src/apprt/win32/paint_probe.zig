@@ -133,11 +133,61 @@ pub fn painter(p: Painter, builds: u32) void {
     log.info("chrome-painter name={s} n={d} builds={d}", .{ @tagName(p), n, builds });
 }
 
+/// Window-owned animation that paints from its own clock, through `GetDC`,
+/// with no `WM_PAINT` at all (T2897). A capture cannot see these paths: it
+/// sends the window a `WM_PAINT` (or `WM_PRINTCLIENT`), whose full paint
+/// re-derives the right frame from the clock, so a harness reading pixels
+/// passes whether or not the timer ever ran. Counted from the `WM_TIMER`
+/// tick that paints, and from nowhere a capture reaches - printclient-audit
+/// section D holds both halves:
+///
+///     timer-paint name=busy_ring n=12
+pub const Tick = enum {
+    /// One frame of the busy light's turning ring (`busyLightTick`): only
+    /// while a light is lit and the window is in use. Holds still at rest.
+    busy_ring,
+    /// One timer-driven desk repaint for the focus glow's move
+    /// (`focusGlowStep`): at least one per focus change - the compositor
+    /// declares its fade from the first - then every step on the stepped arm.
+    focus_glow,
+};
+
+const tick_count = @typeInfo(Tick).@"enum".fields.len;
+
+var tick_runs = [_]u64{0} ** tick_count;
+
+/// Count one timer-driven paint of `t` and return the new total.
+pub fn bumpTick(t: Tick) u64 {
+    const i = @intFromEnum(t);
+    tick_runs[i] += 1;
+    return tick_runs[i];
+}
+
+/// Called from a `WM_TIMER` tick that has just painted, and from nowhere a
+/// `WM_PAINT` or `WM_PRINTCLIENT` reaches (see `Tick`).
+pub fn tick(t: Tick) void {
+    const n = bumpTick(t);
+    if (!enabled()) return;
+    log.info("timer-paint name={s} n={d}", .{ @tagName(t), n });
+}
+
 /// Test-only: the counters are module state, so a test that asserts on them
 /// has to start from a known point.
 fn resetForTest() void {
     counts = [_]u64{0} ** surface_count;
     painter_runs = [_]u64{0} ** painter_count;
+    tick_runs = [_]u64{0} ** tick_count;
+}
+
+test "timer paints are counted apart from window paints" {
+    resetForTest();
+    defer resetForTest();
+
+    try std.testing.expectEqual(@as(u64, 1), bumpTick(.busy_ring));
+    tick(.busy_ring);
+    try std.testing.expectEqual(@as(u64, 3), bumpTick(.busy_ring));
+    try std.testing.expectEqual(@as(u64, 1), bumpTick(.focus_glow));
+    try std.testing.expectEqual(@as(u64, 0), count(.window));
 }
 
 test "painter runs are counted apart from window paints" {
