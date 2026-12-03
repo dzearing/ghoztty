@@ -1749,6 +1749,13 @@ $p21 = Join-Path $fixture 'T21.md'
 [System.IO.File]::WriteAllText($p21, ([System.IO.File]::ReadAllText($p21) -replace '(?m)^status: .*$', 'status: "done"'), (New-Object System.Text.UTF8Encoding $false))
 $r = Task-Run @('next', '-Claim')
 Assert 'X6 at exactly N done the closed-count trigger fires' ((& $st 'T12') -eq 'todo' -and $r.Out -match 'REQUEUED: T12 - requeue-when-closed reached: 2 of 3 named tasks done, 2 needed \(T20, T21\)')
+
+# X6b (2026-12-03, T2400): a night-window park whose task trigger has already
+# fired is held by the window alone - the spent trigger must not hand a
+# live-only card out in daylight on every claim.
+New-FixtureTask -Id 'T14' -Status 'blocked(night window: a live run)' -PriorityLine 'priority: "P0"' -ExtraLines @('requeue-when-closed: {"count": 1, "of": ["T20"]}', 'requeue-after: "2000-01-01"')
+$r = Task-Run @('next', '-Claim')
+Assert 'X6b a night-window park ignores its fired triggers' ($r.Out -notmatch 'REQUEUED: T14' -and [System.IO.File]::ReadAllText((Join-Path $fixture 'T14.md')) -notmatch 'by its own trigger')
 Remove-Item Env:\GHOZTTY_TEST_TODAY
 
 # The negative half (T1133 rule): each malformed shape is named by validate.

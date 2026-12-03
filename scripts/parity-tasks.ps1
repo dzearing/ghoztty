@@ -1813,8 +1813,14 @@ switch ($Command) {
         # trigger fired, so the turn that picks it up can see why it is back.
         # It runs ahead of the RESUME check, so a turn that resumes a stale
         # claim still brings a due task back instead of leaving it for later.
+        # A `blocked(night window: ...)` park is NOT one of these, whatever
+        # trigger it still carries: only D104's window brings it back (the
+        # T3952 block below). On 2026-12-03 T2400 was re-parked for the window
+        # at 07:03 once its T4015 trigger had been served, and the next claim
+        # five minutes later handed it straight back out over the spent trigger
+        # - a live-only card at 07:08, every claim of the day.
         $requeueToday = Get-RequeueToday
-        foreach ($p in @($ordered | Where-Object { $_.Status -match '^blocked' -and ($_.RequeueAfterRaw -or $_.RequeueClosedRaw) -and (Test-SeatMatch $_.Seat $wantSeat) -and (Test-LaneMatch $_.Lane) -and -not $heldElsewhere.ContainsKey($_.Id) })) {
+        foreach ($p in @($ordered | Where-Object { $_.Status -match '^blocked' -and $_.Status -notmatch '^blocked\(night window\b' -and ($_.RequeueAfterRaw -or $_.RequeueClosedRaw) -and (Test-SeatMatch $_.Seat $wantSeat) -and (Test-LaneMatch $_.Lane) -and -not $heldElsewhere.ContainsKey($_.Id) })) {
             $why = Get-RequeueTrigger -T $p -ById $byId -Today $requeueToday
             if (-not $why) { continue }
             Write-Host ("REQUEUED: {0} - {1}; back in the queue now" -f $p.Id, $why)

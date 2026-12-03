@@ -1,8 +1,8 @@
 {
     "guard":  "parity-tasks",
     "script":  "test/win32/parity-tasks-seat.ps1",
-    "generated":  "2026-12-03T02:21:57-08:00",
-    "commit":  "ad2c76775b",
+    "generated":  "2026-12-03T07:11:25-08:00",
+    "commit":  "85353f5cce",
     "uncommitted":  [
                         "scripts/parity-tasks.ps1",
                         "test/win32/parity-tasks-seat.ps1"
@@ -12,15 +12,15 @@
                   "scripts/lib/NightWindow.ps1":  "2835bc4c8712de56f2f67d80f834e8b8cdb02e42aa6cb85c78d51450a3c74c7c",
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
                   "scripts/night-window.ps1":  "881c9ad6bfc0ca136b5a653fc0bb3055f55815975cfdae73f2aa76c9a5731f04",
-                  "scripts/parity-tasks.ps1":  "2ff9ab4f02e2fd6704d4307a39de82b00906a1af6e970e0122b184b6a0196670",
-                  "test/win32/parity-tasks-seat.ps1":  "5267e395ba24b32f774e7e77b3a3134e316ac651d57c98e89c2b2ba7dbfd0612"
+                  "scripts/parity-tasks.ps1":  "bf8209ec94a1a91f5b88c6446f62f563411af19a4a86a638a24512c6f044075d",
+                  "test/win32/parity-tasks-seat.ps1":  "1e412a4d427ad5fd1845c20afdcc3736ecfc31d6e5d821c0799cc94c6609b7a3"
               },
     "code":  {
                  "scripts/lib/CardRot.ps1":  "code1:ad0e609eb162a2144be17ed7f7a29a0e14a3621af864cda33e4dd8b586c5bb5a",
                  "scripts/lib/NightWindow.ps1":  "code1:a14caca3bb27728d30b4f0ef97bf1fd99488147f97e1ea4f4bc9c9c1571bf7d0",
                  "scripts/lib/TaskVerify.ps1":  "code1:08435acdddd505dd40e04ee3b55ea179024b36d93c7352e1e17525d62315649a",
                  "scripts/night-window.ps1":  "code1:3f1693d4a21a63fa8d9a9f364b71ce89935301af051b48207e87c5f57a2a05ba",
-                 "scripts/parity-tasks.ps1":  "code1:d2e67e9cf73c17e97d352b28a4dc06c5f42309dfaf8d58d32cf379f9eea7c626",
-                 "test/win32/parity-tasks-seat.ps1":  "code1:9a444a20d46b4577394b0d7155b440651dbd925de814f0817fbdec3b156a332c"
+                 "scripts/parity-tasks.ps1":  "code1:478d24141068235d31ba01d3ad9db248229ae5ee48d3390b85ed78a0967eab8c",
+                 "test/win32/parity-tasks-seat.ps1":  "code1:2b909795767da334f7ef3f4311fb80b72b86f9be8fa943b6989aaa6fe716c97f"
              }
 }
