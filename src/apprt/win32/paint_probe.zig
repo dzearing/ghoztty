@@ -60,6 +60,13 @@ pub const Surface = enum {
     /// receives a color-change broadcast itself, so its repaint can only have
     /// come from its owner's `RDW_ALLCHILDREN`.
     viewer_toc,
+    /// The pane banner popup (`GhozttyBannerOverlay`, T4046) on its popup
+    /// path - the fallback where no composition present is available. Quiet
+    /// at rest: only the collapse and glide timers repaint it, and only while
+    /// a toggle is animating. On the composition path the card is a visual
+    /// rendered by `WM_APP_BANNER_VISUAL`, never by `WM_PAINT`, so this
+    /// counter does not move there; that path's oracle is its own log lines.
+    banner,
 };
 
 const surface_count = @typeInfo(Surface).@"enum".fields.len;

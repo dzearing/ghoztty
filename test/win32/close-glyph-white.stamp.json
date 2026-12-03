@@ -1,16 +1,15 @@
 {
     "guard":  "close-glyph-white",
     "script":  "test/win32/close-glyph-white.ps1",
-    "generated":  "2026-12-02T20:24:41-08:00",
-    "commit":  "7d0975108d",
+    "generated":  "2026-12-02T21:05:07-08:00",
+    "commit":  "1440310df1",
     "uncommitted":  [
-                        "src/apprt/win32/paint_probe.zig",
-                        "test/win32/close-glyph-white.ps1"
+                        "src/apprt/win32/paint_probe.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
                   "src/apprt/win32/chrome_theme.zig":  "e9922111d945b6279e8fc42adda3469ee52117b8682e4cb8297b997b91f068b1",
-                  "src/apprt/win32/paint_probe.zig":  "a3ddde3325fe6465915cdfa43cd69c403f14a073985a4a646977756647c3f1e0",
+                  "src/apprt/win32/paint_probe.zig":  "46fc02c07e0d206e2d93fdc1f9fea6ca48e6e5ce8f84d926fcaea37fdf9fe7e6",
                   "test/win32/close-glyph-white.ps1":  "dcf7912738f8f94364e2d051371757c4d901b6766bb4d093acb6ad079659954f"
               },
     "code":  {

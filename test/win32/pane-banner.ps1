@@ -293,6 +293,14 @@ function Measure-T377Band($Shot, $Geometry) {
 
 # Capture the overlay and hand back the shot plus its own distinct-color count,
 # so every probe below can score the guard as its own assertion.
+# The banner popup's own WM_PAINTs so far (T4046): one `paint-probe
+# surface=banner n=<k>` line per paint under GHOZTTY_PAINT_PROBE. A
+# WM_PRINTCLIENT capture never adds one (paint_probe.zig), which is the point.
+function Get-BannerPaints {
+    if (-not (Test-Path $errlog)) { return 0 }
+    return @(Select-String -Path $errlog -Pattern 'paint-probe surface=banner n=' -ErrorAction SilentlyContinue).Count
+}
+
 function Get-OverlayShot($overlay) {
     $shot = Get-TestWindowPixels -Window ([IntPtr]$overlay.Hwnd) -Sync
     return @{ Shot = $shot; Colors = (Get-TestDistinctColors -Shot $shot -Whole -Inset 2) }
@@ -391,7 +399,10 @@ try {
     # exact colour over the flat pane background, and on glass (the default)
     # the strip shows the desk instead (T1884). pane-elevation.ps1's glass
     # bands run measures that.
+    # The paint probe (T4046) is read by section 2c; it only adds lines.
+    $env:GHOZTTY_PAINT_PROBE = '1'
     $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--background=#101014', '--session-persistence=false', '--macos-pane-glass=false')
+    Remove-Item Env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 3
     if ($app.Process -and $app.Process.HasExited) { Write-Host 'SETUP FAIL: GUI died at launch'; exit 1 }
     $appPid = $app.Pid
@@ -453,6 +464,47 @@ try {
         Assert (($paneRect.Top - $panePre.Top) -eq $oneLineBand) "pane top moved down by the band height ($($panePre.Top) -> $($paneRect.Top), band $oneLineBand)"
         Assert ($paneRect.Bottom -eq $panePre.Bottom) 'pane bottom unchanged (terminal shrank, not shifted)'
     } else { $script:fail += 2 }
+
+    # --- 2c. T4046: a text change repaints the SHOWN card by itself -----------
+    # Every pixel this file reads is a WM_PRINTCLIENT capture, which draws the
+    # card from its CURRENT state on demand - so a text change that never asked
+    # for a repaint would still photograph as the new text, and the screen
+    # would keep the old one. The card's own WM_PAINTs are counted instead
+    # (paint_probe surface=banner, under GHOZTTY_PAINT_PROBE), across the
+    # change with no capture in between. The quiet comes first: a shown card
+    # with nothing changing must not repaint on its own, or a count that moves
+    # below could be that and not the change. Same-length text, so the band
+    # keeps its height and no resize can repaint the card for the change.
+    if ($ov) {
+        # Let any paint the show queued land: the count holds across 300 ms.
+        $bp0 = Get-BannerPaints
+        for ($t = 0; $t -lt 20; $t++) {
+            Start-Sleep -Milliseconds 300
+            $bpN = Get-BannerPaints
+            if ($bpN -eq $bp0) { break }
+            $bp0 = $bpN
+        }
+        # settle: the claim IS an absence over a window - nothing changes, so there is no event to wait for
+        Start-Sleep -Milliseconds 1500
+        $bp1 = Get-BannerPaints
+        # No floor on $bp0: the card's first frame is PRESENTED by the layout
+        # pass (UpdateLayeredWindow, T2400) rather than painted, so a freshly
+        # shown card has counted 0 WM_PAINTs (measured 2026-12-02).
+        Assert ($bp1 -eq $bp0) "T4046: a shown card with nothing changing does not repaint on its own ($bp0 -> $bp1 over 1.5 s)"
+        & $exe +set-banner --target=bw "**PR #123** - MERGED [view](https://example.com/pr/123)" | Out-Null
+        $bc = Wait-Banner 'bw' 0 '**PR #123** - MERGED [view](https://example.com/pr/123)'
+        $bp2 = $bp1
+        for ($t = 0; $t -lt 20 -and $bp2 -le $bp1; $t++) { Start-Sleep -Milliseconds 100; $bp2 = Get-BannerPaints }
+        Assert ($bp2 -gt $bp1) "T4046: a +set-banner on the shown card repaints it with no capture asking ($bp1 -> $bp2; model $bc)"
+        $ovC = Get-Overlay $appPid $top
+        Assert ($ovC -and $ovC.Height -eq $oneLineBand) "T4046: the change kept the band height, so no resize did that repaint ($(if ($ovC) { $ovC.Height }) == $oneLineBand)"
+        # Section 3 onward reads the original text's card.
+        & $exe +set-banner --target=bw "**PR #123** - ready [view](https://example.com/pr/123)" | Out-Null
+        $null = Wait-Banner 'bw' 0 '**PR #123** - ready [view](https://example.com/pr/123)'
+        # Section 3 photographs the restored text: wait for the card's repaint.
+        $bp3 = Get-BannerPaints
+        for ($t = 0; $t -lt 20 -and (Get-BannerPaints) -le $bp3; $t++) { Start-Sleep -Milliseconds 100 }
+    } else { $script:fail += 3 }
 
     # --- 3. T131 glass card: floating, opaque, exact wash fill ---------------
     # The band is the pane background with a rounded card floating a uniform

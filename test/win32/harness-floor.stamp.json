@@ -1,13 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-02T20:40:33-08:00",
-    "commit":  "7d0975108d",
+    "generated":  "2026-12-02T21:48:39-08:00",
+    "commit":  "1440310df1",
     "uncommitted":  [
-                        "test/win32/close-glyph-white.ps1",
-                        "test/win32/hover-capture.ps1",
-                        "test/win32/remote-pill-relay-name.ps1",
-                        "test/win32/tab-color.ps1"
+                        "test/win32/pane-banner.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -422,7 +419,7 @@
                   "test/win32/palette-jump.ps1":  "ee11e403b39036691fbaf1f12aab1820f9a98ca96fc0d9a04f94e50200c1d7a7",
                   "test/win32/palette-order.ps1":  "1e6dad0a6262fdbd9261b64934605647d120c71f6c96c3e74d111a612401f509",
                   "test/win32/palette-shell-pick.ps1":  "27fb59f9428fa25200a43c27e3f45ad1eb59e728f3be37095a13b5f92a2edd22",
-                  "test/win32/pane-banner.ps1":  "25b0e0eef6f06ebcd952801efb2f8d6213cf6388edddce6f0bea4348562e9489",
+                  "test/win32/pane-banner.ps1":  "9e78fe484bef8252b319f4e2f32b905b3179b27108799ab33754c9fe97936eb7",
                   "test/win32/pane-busy-light.ps1":  "20cb2fd99d8cdcf6d0e67ba8f61f1404f6ae51e8a9754865b7b3cd3ca079e537",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",

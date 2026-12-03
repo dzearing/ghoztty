@@ -52,6 +52,7 @@ const Surface = @import("Surface.zig");
 const color_math = @import("color_math.zig");
 const desk_palette = @import("desk_palette.zig");
 const pane_elevation = @import("pane_elevation.zig");
+const paint_probe = @import("paint_probe.zig");
 const Dib32 = @import("dib32.zig");
 const icon_button = @import("icon_button.zig");
 const icon_paint = @import("icon_button_paint.zig");
@@ -638,6 +639,9 @@ pub const BannerOverlay = struct {
         self.collapsible = std.mem.indexOfScalar(u8, text, '\n') != null;
         if (!self.collapsible) self.collapsed = false;
         self.content_h = -1;
+        // The ONLY repaint a same-height text change gets on the popup path:
+        // the layout pass that follows presents nothing when the band keeps
+        // its size. pane-banner.ps1 2c went 0 -> 0 without it (T4046).
         self.invalidate();
     }
 
@@ -3782,6 +3786,10 @@ fn bannerWndProc(
             var ps: w32.PAINTSTRUCT = undefined;
             const hdc = w32.BeginPaint(hwnd, &ps) orelse return 0;
             defer _ = w32.EndPaint(hwnd, &ps);
+            // Counted here and never under WM_PRINTCLIENT below: the count is
+            // the card repainting on its own, which a capture cannot fake
+            // (T4046, `paint_probe.zig`).
+            paint_probe.record(.banner);
             // The screen takes the presented frame (T2400); the copy in this
             // DC is for a `PrintWindow` capture, and the BeginPaint/EndPaint
             // pair is still what validates the window.
