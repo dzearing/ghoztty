@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T16:26:00-08:00",
-    "commit":  "3cc586516c",
+    "generated":  "2026-12-02T16:45:55-08:00",
+    "commit":  "421f6d0380",
     "uncommitted":  [
-                        "test/win32/test-desktop-harness.ps1"
+                        "test/win32/remote-inherit.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -399,7 +399,7 @@
                   "test/win32/remote-cwd-follow.ps1":  "321a7f5001288ccde0fdb0f3045e43e50a0818d4cdb2cdd56c1a2285502bc100",
                   "test/win32/remote-disconnect.ps1":  "738c0d4f3f3ae9cfda297db9620a47d6428813006c3234862811a4ac32f49176",
                   "test/win32/remote-effects.ps1":  "8d7891b2f3cc9c874d19063cdb28864ebb6139db5e98d26ab1c2597e673f33bc",
-                  "test/win32/remote-inherit.ps1":  "8f1b2c0096154bce8f88f8ebc0f5fa6d8c22e98134e229d5854b38aacf30a310",
+                  "test/win32/remote-inherit.ps1":  "cb02f4bc600faae64261ef347d2a4d640c68a4021a92d5345a028540b1682b1f",
                   "test/win32/remote-pill.ps1":  "9730edd5724d05c39d2ab8dbd8d15189f51f9ad51c214827e5a1a5653f121cb8",
                   "test/win32/remote-pill-relay-name.ps1":  "82bc4021d0bf33b4af72a8ae60ff6d40d9cbb54c3fc3d57684d87d42946ff7df",
                   "test/win32/remote-pill-tabs.ps1":  "d40040ad40a11eee0a085da29b4b531cd4e2503d05cc3d04c1659f60d5ee7554",

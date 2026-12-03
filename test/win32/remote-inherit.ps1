@@ -48,6 +48,7 @@ $env:GHOZTTY_PIPE_SUFFIX = "-reminherit$PID"
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\FreePort.ps1')
+. (Join-Path $PSScriptRoot 'lib\ListTree.ps1')
 # T694: the port the OS just handed out, asserted free and printed, instead of a
 # number this script and some other one both guessed.
 $Port = Resolve-TestPort -Name 'agent' -Port $Port
@@ -205,6 +206,39 @@ try {
     } else {
         Assert "new tab pane identified" $false
     }
+
+    "== 4b: every new pane on the remote machine is its OWN session (T4031)"
+    # User report T4031: a new pane in a window on a (WSL) machine came up on
+    # a shell that was already running. A split or tab OPENs a fresh agent
+    # session; the only way a pane can show an existing shell is to be bound
+    # to the SAME session id as another pane. The window now holds the parent
+    # pane, a plain split (2), a --command split (3) and a ctrl+t tab (4):
+    # four panes, four distinct sessions.
+    $remLeaves = @()
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline) {
+        $raw = Get-ListJson
+        $j = $null
+        try { $j = $raw | ConvertFrom-Json } catch { $j = $null }
+        # @() OUTSIDE the if: an if statement's one-element result unrolls to
+        # a bare PSCustomObject, whose .Count is $null on PS5.1.
+        $remWin = @(if ($null -ne $j) { $j.data.windows | ForEach-Object { $_ } | Where-Object { $_.target -eq 'rem' } })
+        $remLeaves = @()
+        if ($remWin.Count -eq 1) {
+            foreach ($t in @($remWin[0].tabs | ForEach-Object { $_ })) {
+                # The lib returns `, $array`; unroll it into this list.
+                foreach ($lf in (Get-GhozttyListLeaves $t.splits)) { $remLeaves += $lf }
+            }
+        }
+        if ($remLeaves.Count -eq 4 -and @($remLeaves | Where-Object { -not $_.session_id }).Count -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    $sids = @($remLeaves | ForEach-Object { [string]$_.session_id } | Where-Object { $_ -ne '' })
+    "    remote window panes: $($remLeaves.Count); sessions: $($sids -join ', ')"
+    Assert "the remote window lists four panes" ($remLeaves.Count -eq 4)
+    Assert "every remote pane is bound to an agent session" ($sids.Count -eq $remLeaves.Count -and $sids.Count -gt 0)
+    $distinct = @($sids | Sort-Object -Unique)
+    Assert "no two remote panes share a session (each new pane got a fresh shell)" ($sids.Count -gt 0 -and $distinct.Count -eq $sids.Count)
 
     "== 5: +new-window --from-focused dials the SAME agent"
     $connsBefore = @(Get-NetTCPConnection -RemotePort $Port -State Established -ErrorAction SilentlyContinue)

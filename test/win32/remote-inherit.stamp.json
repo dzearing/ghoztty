@@ -1,16 +1,16 @@
 {
     "guard":  "remote-inherit",
     "script":  "test/win32/remote-inherit.ps1",
-    "generated":  "2026-11-24T03:08:04-08:00",
-    "commit":  "696762529",
+    "generated":  "2026-12-02T16:44:06-08:00",
+    "commit":  "421f6d0380",
     "uncommitted":  [
                         "test/win32/remote-inherit.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/inherit_cwd.zig":  "209af6600ecdc0bc48ae354425cb59dab65d9ab4c5a10225a0e245ae2e1ce2db",
-                  "test/win32/remote-inherit.ps1":  "8f1b2c0096154bce8f88f8ebc0f5fa6d8c22e98134e229d5854b38aacf30a310"
+                  "test/win32/remote-inherit.ps1":  "cb02f4bc600faae64261ef347d2a4d640c68a4021a92d5345a028540b1682b1f"
               },
     "code":  {
-                 "test/win32/remote-inherit.ps1":  "code1:d993fa656596c6c8e2f2e9e14efaabc8b89f45d03a2e33ad71e96ca29f8299ec"
+                 "test/win32/remote-inherit.ps1":  "code1:984d479510e915feb108f5f1b74a2bc19dcebd6c84c0041f145172ab94c58983"
              }
 }
