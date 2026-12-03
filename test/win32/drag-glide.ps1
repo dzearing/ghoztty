@@ -62,6 +62,10 @@
 #      line printed, describes the tick `max_us` names, and its over_frame
 #      count is non-zero exactly when max_us is over one 60 Hz frame. The
 #      count itself is the box's clock and is reported only.
+#   H. With GHOZTTY_COMP_PANE_TREE set in the caller's environment, every
+#      pane really presents into the window's tree (`tree=true`, and no
+#      "no compositor chrome host" warning) - T2945, where an A/B of the tree
+#      silently ran on the old path. Without the knob it is reported only.
 #   Numbers go to $env:TEMP\ghoztty-drag-glide\<stamp>\report.txt.
 #
 # -NegativeControl inverts B, C and F's agreement and MUST fail.
@@ -371,6 +375,24 @@ try {
         if ($glide.PeriodUs -gt 0 -and $glide.MeanGapUs -gt 2 * $glide.PeriodUs) {
             Rep "WARN  G: the release glide's mean gap is over two display periods - file a perf task (T2731)"
         }
+    }
+
+    # ---- H. the pane-tree knob engages when it is set (T2945) -------------
+    # A run made to A/B the composition tree (GHOZTTY_COMP_PANE_TREE in the
+    # caller's environment) must really be on it: on 2026-11-12 every pane
+    # logged tree=false because the window had no compositor chrome host, and
+    # the A/B measured the popup path twice. Without the knob this only
+    # reports which path the panes took.
+    $treeLines = @(Select-String -Path $log -Pattern 'pane presents through a composition swap chain .*\btree=(\w+)' |
+        ForEach-Object { $_.Matches[0].Groups[1].Value })
+    $treeOn = @($treeLines | Where-Object { $_ -eq 'true' }).Count
+    $treeRefused = @(Select-String -Path $log -Pattern 'GHOZTTY_COMP_PANE_TREE is set but this window has no compositor chrome host').Count
+    $treeKnob = "$env:GHOZTTY_COMP_PANE_TREE" -match '^\s*(1|true|on)\s*$'   # gl_comp_present.knobOn
+    if ($treeKnob) {
+        Assert ($treeLines.Count -gt 0 -and $treeOn -eq $treeLines.Count -and $treeRefused -eq 0) ("H: GHOZTTY_COMP_PANE_TREE is set and every pane presents into the window's tree " +
+            "(tree=true $treeOn of $($treeLines.Count) pane line(s), refusal warnings=$treeRefused)")
+    } else {
+        Rep "H: pane tree knob unset - $treeOn of $($treeLines.Count) pane line(s) on the tree (reported only)"
     }
 
     Rep ''

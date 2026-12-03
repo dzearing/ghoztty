@@ -1679,8 +1679,16 @@ fn compInit(self: *OpenGL, width: usize, height: usize) void {
     const p = self.alloc.create(gl_comp_present.Presenter) catch return;
     // T2553: into the window's tree only when the window says it can host
     // the visual; a handle nobody adopts is a pane that never shows.
-    const in_tree = gl_comp_present.treeEnabled() and
+    const tree_wanted = gl_comp_present.treeEnabled();
+    const in_tree = tree_wanted and
         self.rt_surface.comp_tree_slot.host_ready.load(.acquire);
+    // T2945: the knob used to drop silently when the window had no chrome
+    // host (GHOZTTY_COMP_CHROME off), and a whole A/B was run on the wrong
+    // path before anyone read `tree=false`. Say why it did not engage.
+    if (tree_wanted and !in_tree) log.warn(
+        "GHOZTTY_COMP_PANE_TREE is set but this window has no compositor chrome host (GHOZTTY_COMP_CHROME off?); the pane presents on its own child window",
+        .{},
+    );
     // T2515: composed by alpha in a translucent window, as the WGL pane is.
     const premultiplied = self.rt_surface.windowTranslucent();
     p.* = gl_comp_present.Presenter.init(hwnd, @intCast(width), @intCast(height), in_tree, premultiplied) catch |err| {

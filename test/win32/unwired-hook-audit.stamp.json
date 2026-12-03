@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-03T05:38:34-08:00",
-    "commit":  "faa898e2a2",
+    "generated":  "2026-12-03T06:28:02-08:00",
+    "commit":  "0fb8cf768c",
     "uncommitted":  [
 
                     ],
@@ -1087,7 +1087,7 @@
                   "src/renderer/metal/shaders.zig":  "0b11b90756a624e6784dad37bc375b423879d381f3b5c48674f28cd4992fee32",
                   "src/renderer/metal/Target.zig":  "85d992ee08cb21c27b84fe7c17456dc8cadd42bdc9aed21f3bec5262a2daacaf",
                   "src/renderer/metal/Texture.zig":  "73a5c2caa4cf00cff88a4136bf14c5f85b9f269a187418794af74feac7eaabbc",
-                  "src/renderer/OpenGL.zig":  "37ac71286f7ff5a59d53b8e6b63575a00f76c7c18972491631e292e2265fe432",
+                  "src/renderer/OpenGL.zig":  "6fcbae21a9cefee5153ccd326023b68061c2ae03a63d2414bb4761957cb85841",
                   "src/renderer/opengl/buffer.zig":  "754f8a7e8b6c758dd729535faef64b36a1685a878339939d81f828c91d2dcf5a",
                   "src/renderer/opengl/Frame.zig":  "e4a5a9af86f9474236f131b342023a6d63f81c6fe1e2b60f487852388d629b1c",
                   "src/renderer/opengl/Pipeline.zig":  "47ae430d1ccaaa1ab75052eb3638b47e0fe0dd337d5170884da7dee4d11d5193",
@@ -1423,7 +1423,7 @@
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
-                  "test/win32/drag-glide.ps1":  "e594ae772ef184ef469e9c5c1a4da54c7bc00cd39576d43de2868ae1e05c69ed",
+                  "test/win32/drag-glide.ps1":  "cf3c69dc59591bca68dae6e85e7b2869770ee57cf29d433fe9bc3f2d38d216d1",
                   "test/win32/drag-perf.ps1":  "508546f19461777b2d03f48dd973f2da76e2bde565253d327405c8fef516cb6d",
                   "test/win32/drag-stall.ps1":  "30f267f50f852233a53ec0c3aa7390e6dc4f7fa2a02b9a10f009d9a426ade616",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",

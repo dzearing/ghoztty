@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-03T04:20:50-08:00",
-    "commit":  "c201b25488",
+    "generated":  "2026-12-03T06:28:33-08:00",
+    "commit":  "0fb8cf768c",
     "uncommitted":  [
 
                     ],
@@ -1086,7 +1086,7 @@
                   "src/renderer/metal/shaders.zig":  "0b11b90756a624e6784dad37bc375b423879d381f3b5c48674f28cd4992fee32",
                   "src/renderer/metal/Target.zig":  "85d992ee08cb21c27b84fe7c17456dc8cadd42bdc9aed21f3bec5262a2daacaf",
                   "src/renderer/metal/Texture.zig":  "73a5c2caa4cf00cff88a4136bf14c5f85b9f269a187418794af74feac7eaabbc",
-                  "src/renderer/OpenGL.zig":  "37ac71286f7ff5a59d53b8e6b63575a00f76c7c18972491631e292e2265fe432",
+                  "src/renderer/OpenGL.zig":  "6fcbae21a9cefee5153ccd326023b68061c2ae03a63d2414bb4761957cb85841",
                   "src/renderer/opengl/buffer.zig":  "754f8a7e8b6c758dd729535faef64b36a1685a878339939d81f828c91d2dcf5a",
                   "src/renderer/opengl/Frame.zig":  "e4a5a9af86f9474236f131b342023a6d63f81c6fe1e2b60f487852388d629b1c",
                   "src/renderer/opengl/Pipeline.zig":  "47ae430d1ccaaa1ab75052eb3638b47e0fe0dd337d5170884da7dee4d11d5193",
