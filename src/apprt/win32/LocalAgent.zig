@@ -68,6 +68,17 @@ const spawn_deadline_ms: i64 = 2000;
 /// budget in one attempt.
 const probe_handshake_ns: u64 = 1200 * std.time.ns_per_ms;
 
+/// How long a dial to the local agent waits out PIPE_BUSY (T2916). A healthy
+/// agent re-lists its pipe right after each accept, so a busy pipe it owns is
+/// free again in microseconds. A SUSPENDED agent never re-lists: once a worker
+/// thread's probe dial (the orphan check, the session roster) has taken its one
+/// pending instance, every other dial meets PIPE_BUSY until the wedge ends. The
+/// transport default (`pipe_stream.default_busy_budget_ms`, 10s) spent that on
+/// the GUI thread inside in-place recovery, and pushed a merely-wedged agent past
+/// the 45s single-instance takeover age. A second is still hundreds of times the
+/// healthy gap, and keeps a wedged dial's cost to the same order as its handshake.
+const probe_busy_budget_ms: u32 = 1000;
+
 /// After a failed resolve, short-circuit to exec (no probe, no wait) for this
 /// long so an unspawnable agent doesn't re-block every window (Mac
 /// `connectFailureCooldown` = 15s).
@@ -1361,6 +1372,7 @@ fn dialExisting(self: *LocalAgent) ?tcp_dial.Dialed {
         pipe,
         .raw,
         probe_handshake_ns,
+        probe_busy_budget_ms,
         &report,
         pumpWhileDialing(),
     ) catch |err| {

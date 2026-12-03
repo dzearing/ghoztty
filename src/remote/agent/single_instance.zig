@@ -1044,12 +1044,41 @@ pub const Heartbeat = struct {
         return self;
     }
 
+    /// The ticker waits in slices of at most this long and decides whether a
+    /// beat is due from a MONOTONIC clock, not from the wait expiring (T2916).
+    ///
+    /// Measured on Windows: a thread suspended (NtSuspendProcess) part-way
+    /// through a relative timed wait resumes and then waits out the REST of
+    /// that timeout - the clock of a relative wait does not run while the
+    /// thread is suspended. A single 10s wait therefore beat up to 10s after a
+    /// resume, leaving the file 17-22s old on a healthy agent, and that lag
+    /// pushed a merely-wedged agent past the 45s takeover age. Sliced, the
+    /// first beat after a resume lands within one slice.
+    pub const beat_slice_ms: u64 = 1000;
+
     fn run(self: *Heartbeat) void {
+        var last = std.time.Instant.now() catch return self.runUnsliced();
+        while (true) {
+            const now = std.time.Instant.now() catch return self.runUnsliced();
+            const wait_ms = beatWaitMs(now.since(last) / std.time.ns_per_ms, self.interval_ms, beat_slice_ms);
+            if (wait_ms == 0) {
+                writeHeartbeat(self.path, self.role) catch {}; // transient FS hiccup: next tick retries
+                last = now;
+                continue;
+            }
+            if (self.stop_ev.timedWait(wait_ms * std.time.ns_per_ms)) |_| {
+                return; // stopped
+            } else |_| {}
+        }
+    }
+
+    /// The pre-T2916 loop, for a platform with no monotonic clock.
+    fn runUnsliced(self: *Heartbeat) void {
         while (true) {
             if (self.stop_ev.timedWait(self.interval_ms * std.time.ns_per_ms)) |_| {
                 return; // stopped
             } else |_| {}
-            writeHeartbeat(self.path, self.role) catch {}; // transient FS hiccup: next tick retries
+            writeHeartbeat(self.path, self.role) catch {};
         }
     }
 
@@ -1064,6 +1093,15 @@ pub const Heartbeat = struct {
         self.alloc.destroy(self);
     }
 };
+
+/// How long the heartbeat ticker should wait before its next look, given how
+/// long it has been since the last beat: 0 means beat now, otherwise the time
+/// left to the next beat, capped at one slice so a suspend that freezes the
+/// wait's own clock costs at most a slice (T2916). Pure; public for tests.
+pub fn beatWaitMs(elapsed_ms: u64, interval_ms: u64, slice_ms: u64) u64 {
+    if (elapsed_ms >= interval_ms) return 0;
+    return @max(1, @min(interval_ms - elapsed_ms, slice_ms));
+}
 
 // --- PID probes (best-effort, per platform) ----------------------------------
 
@@ -1304,6 +1342,21 @@ test "heartbeat: missing or garbage file reads as no-heartbeat" {
 
     try tmp.dir.writeFile(.{ .sub_path = "agent.heartbeat", .data = "-5\n" });
     try std.testing.expectEqual(@as(?HeartbeatInfo, null), readHeartbeat(path));
+}
+
+test "beatWaitMs: a beat is due once the interval has passed, and no wait is longer than a slice (T2916)" {
+    const eq = std.testing.expectEqual;
+    // Fresh beat: wait one slice, not the whole interval.
+    try eq(@as(u64, 1000), beatWaitMs(0, 10_000, 1000));
+    // Close to due: wait only what is left.
+    try eq(@as(u64, 250), beatWaitMs(9_750, 10_000, 1000));
+    // Due, and overdue (the shape after a resume from a long suspend): beat now.
+    try eq(@as(u64, 0), beatWaitMs(10_000, 10_000, 1000));
+    try eq(@as(u64, 0), beatWaitMs(25_000, 10_000, 1000));
+    // An interval shorter than a slice is honoured as is (the test seam's 10ms).
+    try eq(@as(u64, 10), beatWaitMs(0, 10, 1000));
+    // A zero slice can never spin the ticker.
+    try eq(@as(u64, 1), beatWaitMs(0, 10_000, 0));
 }
 
 test "heartbeat writer: first beat is synchronous, ticker recreates a deleted file, stop removes it" {

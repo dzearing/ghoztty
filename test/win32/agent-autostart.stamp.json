@@ -1,13 +1,13 @@
 {
     "guard":  "agent-autostart",
     "script":  "test/win32/agent-autostart.ps1",
-    "generated":  "2026-11-28T08:45:19-08:00",
-    "commit":  "3be3c5d7fb",
+    "generated":  "2026-12-03T03:16:14-08:00",
+    "commit":  "e7ceb4c665",
     "uncommitted":  [
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/LocalAgent.zig":  "5c42ce89868df53b61c44d969493d3fb3791703c43ab9ee5cda15ccc4e273895",
+                  "src/apprt/win32/LocalAgent.zig":  "5005b3831d128ab9e6957d2339e9871ac742c9ac6ac9628758b31250920febe5",
                   "src/apprt/win32/source_checkout.zig":  "f7a91595696674da68899cbdf06a056d2f9f365b13a3d7d4cab69797ec49b4da",
                   "src/os/source_checkout.zig":  "63291415bd09a9c53edbbe6fe55533f749abfbf35894df04a1448dd8e64f14e7",
                   "src/remote/agent/session_meta.zig":  "e49d5f38c06cea3ca899917c134b8ff70aa39cb8123083450c4852d2e6b39891",

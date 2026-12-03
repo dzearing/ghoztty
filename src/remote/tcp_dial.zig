@@ -277,7 +277,7 @@ pub fn dialPipeTimeout(
     encoding: protocol.TransferEncoding,
     handshake_timeout_ns: u64,
 ) !Dialed {
-    return dialPipeTimeoutReport(alloc, name, encoding, handshake_timeout_ns, null, null);
+    return dialPipeTimeoutReport(alloc, name, encoding, handshake_timeout_ns, pipe_stream.default_busy_budget_ms, null, null);
 }
 
 /// `dialPipeTimeout` that also fills in a `DialReport` about the peer. Only the
@@ -289,6 +289,12 @@ pub fn dialPipeTimeoutReport(
     name: []const u8,
     encoding: protocol.TransferEncoding,
     handshake_timeout_ns: u64,
+    // How long a PIPE_BUSY (every instance taken) is waited out before the dial
+    // fails - `pipe_stream.dialHandleWithin`. A peer that is merely between
+    // accepts frees an instance in microseconds; a SUSPENDED peer whose only
+    // instance another dial already took never does, and the local-agent dial
+    // must not spend ten seconds of GUI thread learning that (T2916).
+    busy_budget_ms: u32,
     report: ?*DialReport,
     // Run while the handshake blocks — see `WaitTick`. The win32 startup dial
     // passes one so the app keeps answering IPC through it (T630).
@@ -298,7 +304,7 @@ pub fn dialPipeTimeoutReport(
     // same pattern as the agent's --listen-unix gate, mirrored).
     if (comptime builtin.os.tag != .windows) return error.PipeUnsupported;
 
-    const handle = try pipe_stream.dialHandle(alloc, name);
+    const handle = try pipe_stream.dialHandleWithin(alloc, name, busy_budget_ms);
     // We own the handle from here; hand it to a PipeStream immediately so
     // teardown is uniform (same discipline as the TCP/AF_UNIX paths).
     const pipe = alloc.create(pipe_stream.PipeStream) catch |e| {

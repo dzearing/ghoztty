@@ -1,12 +1,10 @@
 {
     "guard":  "tree-swap",
     "script":  "test/win32/tree-swap-audit.ps1",
-    "generated":  "2026-12-03T01:28:13-08:00",
-    "commit":  "db25d6f2d2",
+    "generated":  "2026-12-03T03:12:03-08:00",
+    "commit":  "e7ceb4c665",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig",
-                        "src/apprt/win32/chooser_load_conn.zig",
-                        "src/apprt/win32/MachineChooser.zig"
+                        "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -208,7 +206,7 @@
                   "src/apprt/win32/layout_undo.zig":  "d8eea3883e2da9090992d90e39a3a9b51e8c91159ec16588dc5c715af9c10653",
                   "src/apprt/win32/LayoutUndo.zig":  "bb445c03464fe0ef393777c6d27156aa0cecbd414428711b934749ec02143b57",
                   "src/apprt/win32/list_selection.zig":  "b7f5720b1a405deacf48309f6b34439b7148e73a19a876ef9c7f38faf5308913",
-                  "src/apprt/win32/LocalAgent.zig":  "5c42ce89868df53b61c44d969493d3fb3791703c43ab9ee5cda15ccc4e273895",
+                  "src/apprt/win32/LocalAgent.zig":  "5005b3831d128ab9e6957d2339e9871ac742c9ac6ac9628758b31250920febe5",
                   "src/apprt/win32/mac_layout_blob.zig":  "9db7a00f7ba7c6ed5324f11730370dffc825edcb20601f5e8169b8706065e431",
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
                   "src/apprt/win32/machine_pool.zig":  "a5966fd74c9939733a6693e08567b9efedd963100c92b8503bda31789233229b",

@@ -1,13 +1,13 @@
 {
     "guard":  "restore-late-agent",
     "script":  "test/win32/restore-late-agent.ps1",
-    "generated":  "2026-11-28T08:31:51-08:00",
-    "commit":  "3be3c5d7fb",
+    "generated":  "2026-12-03T03:11:14-08:00",
+    "commit":  "e7ceb4c665",
     "uncommitted":  [
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/LocalAgent.zig":  "5c42ce89868df53b61c44d969493d3fb3791703c43ab9ee5cda15ccc4e273895",
+                  "src/apprt/win32/LocalAgent.zig":  "5005b3831d128ab9e6957d2339e9871ac742c9ac6ac9628758b31250920febe5",
                   "src/apprt/win32/restore_retry.zig":  "7d45262cc40021067e332e04a2ebc76a3044ec05f2c2187da6748f86ff135fb7",
                   "test/win32/restore-late-agent.ps1":  "e6bd4e7d1f5af84e8bc0ce9103fe7ad45dc47ef65a00eab9b4580e61e8cce670"
               },

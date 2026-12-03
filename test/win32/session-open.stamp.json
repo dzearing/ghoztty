@@ -1,13 +1,13 @@
 {
     "guard":  "session-open",
     "script":  "test/win32/session-open.ps1",
-    "generated":  "2026-11-28T08:26:45-08:00",
-    "commit":  "3be3c5d7fb",
+    "generated":  "2026-12-03T03:10:46-08:00",
+    "commit":  "e7ceb4c665",
     "uncommitted":  [
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/LocalAgent.zig":  "5c42ce89868df53b61c44d969493d3fb3791703c43ab9ee5cda15ccc4e273895",
+                  "src/apprt/win32/LocalAgent.zig":  "5005b3831d128ab9e6957d2339e9871ac742c9ac6ac9628758b31250920febe5",
                   "test/win32/session-open.ps1":  "a8676a1822dccea06051cf7afe281c2c2315e2332c941b6baedd67136bb7cab3"
               },
     "code":  {

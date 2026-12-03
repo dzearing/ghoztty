@@ -1,11 +1,11 @@
 {
     "guard":  "thread-join",
     "script":  "test/win32/thread-join-audit.ps1",
-    "generated":  "2026-12-03T02:07:46-08:00",
-    "commit":  "159acc69e2",
+    "generated":  "2026-12-03T03:11:22-08:00",
+    "commit":  "e7ceb4c665",
     "uncommitted":  [
-                        "src/remote/agent/grid_snapshot.zig",
-                        "src/remote/agent/grid_snapshot_budget.zig"
+                        "src/remote/agent/single_instance.zig",
+                        "src/remote/tcp_dial.zig"
                     ],
     "files":  {
                   "src/datastruct/array_list_collection.zig":  "f14f6cc26a11eabdd35a36976dce1b3702a2c7f4771b60e339afd1015d4e58dd",
@@ -57,7 +57,7 @@
                   "src/remote/agent/session.zig":  "52403ca5ed4bf2427c2b95f894ec01d43315b4325f513f86f29699848a3ea6b7",
                   "src/remote/agent/session_meta.zig":  "e49d5f38c06cea3ca899917c134b8ff70aa39cb8123083450c4852d2e6b39891",
                   "src/remote/agent/sharing.zig":  "4ecfaef4c8e7cf9428531f82beee5b28bdb604ce3385507ddc858edf781ff29a",
-                  "src/remote/agent/single_instance.zig":  "4a6ff886d1b8516b8b0e32b68c8865d07774319571be5130785c4346bb7041e4",
+                  "src/remote/agent/single_instance.zig":  "d869dc2569ca7a4755ad0dac2da91355c11c87919c6c1b5d6974bcd33293fbdd",
                   "src/remote/agent/startup_error.zig":  "39a77b7e42b11c03d92d7868d48ae3183a39971d44b406dc86464cbf8258e86b",
                   "src/remote/agent/test_util.zig":  "93a64a05d6f8bb7aee6b54e60564c856e64bc2215fb4397c4544faf58f347d83",
                   "src/remote/agent/viewer_grants.zig":  "7a5b683c57eb72ba00d95d837882f740397fa2913c3443bf573071eb192d8258",
@@ -89,7 +89,7 @@
                   "src/remote/socket_rw.zig":  "f60123e19771e6a9f902e3bc5abef5ad126ac14cde267f2571611697472122ef",
                   "src/remote/socket_stream.zig":  "83d8e9457f303c6109e4c03297de57aa700411c9ad69449791cc9baccb5bc01e",
                   "src/remote/ssh_transport.zig":  "9a062dcf5c883d49ec1a3dec1919349b84579a18f349383df04d64a6ea2f8c77",
-                  "src/remote/tcp_dial.zig":  "3b155a0c9b4a60abdd523d5672761234513aa530cfd2ff0f4f40c7d516c03626",
+                  "src/remote/tcp_dial.zig":  "8d0edaf20ddb977e501c02e84d283fabba4e7e30121ff6b9a510ca50e8410bd0",
                   "src/remote/test_client.zig":  "0e5a241fc757643e44d26b306a3464227b38987583a55a602229c2968bb24453",
                   "src/remote/test_util.zig":  "a645a6fe87547061970dfa2ddeefcbc0c6e36b008e1333d992f31cb8b50d07db",
                   "src/remote/win_acl.zig":  "f2f54e307556a1229a30c511e83c5cb88dd919e2e3100e84e66051a03b470ede",
