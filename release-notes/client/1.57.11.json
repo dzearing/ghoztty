@@ -1,0 +1,18 @@
+{
+  "version": "1.57.11",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "The machine chooser shows how busy each machine is: every visible row reads live CPU and memory." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "Dragging a divider no longer tears: panes now draw through the window's composition tree by default, and GHOZTTY_COMP_PANE_TREE=0 opts out." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A divider drag or fold glide beside a viewer no longer moves and repaints the nav bar window every frame; the viewer paints the bar's band itself." },
+        { "text": "A pane-tree A/B can no longer silently run on the old drawing path: the app warns when GHOZTTY_COMP_PANE_TREE cannot engage, and the fold-glide test fails." }
+      ] }
+  ]
+}

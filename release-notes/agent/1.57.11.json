@@ -1,0 +1,10 @@
+{
+  "version": "1.57.11",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A re-attached pane's history depth is measured against what the viewer really kept, and the 4 MiB ceiling stays." },
+        { "text": "A wedged local agent no longer costs in-place recovery a 10s pipe wait, and its heartbeat beats right after a resume." }
+      ] }
+  ]
+}
