@@ -1,0 +1,17 @@
+{
+  "version": "1.57.9",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Opening a folded blade at 4K no longer rebuilds the focus glow across the whole window on the glide's first step." },
+        { "text": "Opening a folded blade at 4K composes the whole desk on the worker threads, not the UI thread alone." },
+        { "text": "Opening a folded blade at 4K no longer builds the invisible opening glow or re-sends the whole desk on the click." },
+        { "text": "A cut banner gliding out of its strip no longer flashes past the window's edge on a busy machine." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The pane sidebar's own-clock collapse and expand now glide on the compositor." },
+        { "text": "Opening the pane sidebar no longer flashes a wide gap beside the panes." }
+      ] }
+  ]
+}
