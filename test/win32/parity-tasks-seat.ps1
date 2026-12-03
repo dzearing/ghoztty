@@ -1930,6 +1930,66 @@ $r = Task-Run @('validate')
 Assert 'AA6 validate FAILS a hand-written user park, by id' ($r.Code -eq 1 -and $r.Out -match 'USER PARK: T4 ')
 Assert 'AA6b ...and does not name the event park' ($r.Out -notmatch 'USER PARK: T1 ')
 
+# --- AB. a duplicate close carries its guard-acks to the survivor (T2906) -----
+# guard-due.ps1 expires an ack the moment its task closes. For a duplicate
+# close that re-armed a guard over a red that was still filed (T2438 -> T2300,
+# 2026-11-10). The fixture is a tree shaped like the real one, so the acks dir
+# resolves as the task dir's sibling.
+""
+"AB. skipped(duplicate of Tn) carries the closed card's guard-acks to Tn"
+$abRoot = Join-Path $env:TEMP "ghoztty-parity-ackcarry-$PID"
+if (Test-Path $abRoot) { Remove-Item -Recurse -Force $abRoot }
+$abTasks = Join-Path $abRoot 'docs\design\windows-parity-tasks'
+$abAcks = Join-Path $abRoot 'docs\design\windows-parity-guard-acks'
+New-Item -ItemType Directory -Force $abTasks, $abAcks | Out-Null
+function AB-Task {
+    param([string]$Id, [string]$Status = 'todo')
+    $lines = @('---', "id: $Id", ("title: " + (ConvertTo-Json "fixture $Id" -Compress)), 'deps: []',
+        ("status: " + (ConvertTo-Json $Status -Compress)), 'commits: []', '---', '', "# $Id - fixture", '', '## Progress log', '')
+    [System.IO.File]::WriteAllText((Join-Path $abTasks "$Id.md"), ($lines -join "`n"), (New-Object System.Text.UTF8Encoding $false))
+}
+function AB-Ack {
+    param([string]$Guard, [string]$Task)
+    $doc = [ordered]@{ guard = $Guard; task = $Task; reason = 'red for the fixture defect'; at = '2026-12-03T00:00:00-08:00' }
+    [System.IO.File]::WriteAllText((Join-Path $abAcks "$Guard.json"), (ConvertTo-Json -InputObject $doc), (New-Object System.Text.UTF8Encoding $false))
+}
+function AB-AckTask([string]$Guard) {
+    $p = Join-Path $abAcks "$Guard.json"
+    if (-not (Test-Path $p)) { return '(none)' }
+    return [string](([System.IO.File]::ReadAllText($p) | ConvertFrom-Json).task)
+}
+function AB-Text([string]$Id) { [System.IO.File]::ReadAllText((Join-Path $abTasks "$Id.md")) }
+
+AB-Task 'T10'; AB-Task 'T11'; AB-Task 'T12'; AB-Task 'T13' -Status 'done'
+AB-Ack -Guard 'g-one' -Task 'T11'; AB-Ack -Guard 'g-two' -Task 'T11'; AB-Ack -Guard 'g-other' -Task 'T12'
+
+$r = Task-Run @('set-status', 'T11', '-Status', 'skipped(duplicate of T10)', '-SourceNote', 'fixture') -Dir $abTasks
+Assert 'AB1 the duplicate close succeeds' ($r.Code -eq 0 -and (AB-Text 'T11') -match '(?m)^status: "skipped\(duplicate of T10\)"$')
+Assert 'AB1b both acks the closed card owned now name the survivor' ((AB-AckTask 'g-one') -eq 'T10' -and (AB-AckTask 'g-two') -eq 'T10')
+Assert 'AB1c ...and an ack some other card owns is untouched (negative control)' ((AB-AckTask 'g-other') -eq 'T12')
+Assert 'AB1d the carry is journaled on the closed card' ((AB-Text 'T11') -match "guard-ack 'g-one' carried to T10")
+Assert 'AB1e ...and on the survivor, naming where it came from' ((AB-Text 'T10') -match "guard 'g-two' \(guard-ack carried from T11")
+Assert 'AB1f the output says so' ($r.Out -match 'GUARD-ACK CARRIED: g-one T11 -> T10')
+$abDoc = [System.IO.File]::ReadAllText((Join-Path $abAcks 'g-one.json')) | ConvertFrom-Json
+Assert 'AB1g the carried ack keeps its reason and records carriedFrom' ($abDoc.carriedFrom -eq 'T11' -and $abDoc.reason -match 'red for the fixture defect')
+
+# A survivor that cannot own the red: refused, nothing written.
+AB-Task 'T14'; AB-Ack -Guard 'g-three' -Task 'T14'
+foreach ($case in @(@('T13', 'closed'), @('T99', 'no task T99'), @('T14', 'itself'))) {
+    $r = Task-Run @('set-status', 'T14', '-Status', "skipped(duplicate of $($case[0]))", '-SourceNote', 'fixture') -Dir $abTasks
+    Assert ("AB2 refused, exit 2, when the survivor is {0}" -f $case[1]) ($r.Code -eq 2 -and $r.Out -match "T14: refused - it owns guard-ack\(s\) g-three" -and $r.Out -match [regex]::Escape($case[1]))
+    Assert ("AB2b ...and the card and the ack are as they were ({0})" -f $case[1]) ((AB-Text 'T14') -match '(?m)^status: "todo"$' -and (AB-AckTask 'g-three') -eq 'T14')
+}
+
+# A plain close still releases the ack (guard-due expires it), and says so.
+$r = Task-Run @('set-status', 'T12', '-Status', 'done', '-SourceNote', 'fixture') -Dir $abTasks
+Assert 'AB3 a fix close is not a carry: the ack stays on the closed card for guard-due to expire, and the release is named' ($r.Code -eq 0 -and (AB-AckTask 'g-other') -eq 'T12' -and $r.Out -match 'guard-ack released: T12 owned g-other' -and $r.Out -notmatch 'CARRIED')
+# A duplicate close of a card that owns nothing behaves as it always did.
+AB-Task 'T15'
+$r = Task-Run @('set-status', 'T15', '-Status', 'skipped(duplicate of T99)', '-SourceNote', 'fixture') -Dir $abTasks
+Assert 'AB4 a duplicate close with no acks is untouched by the check, even naming a missing id (negative control)' ($r.Code -eq 0 -and $r.Out -notmatch 'guard-ack')
+if (Test-Path $abRoot) { Remove-Item -Recurse -Force $abRoot }
+
 # --- teardown ---------------------------------------------------------------
 if (Test-Path $fixture) { Remove-Item -Recurse -Force $fixture }
 

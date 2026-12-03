@@ -768,6 +768,47 @@ function Test-Done {
     return ($StatusValue -match '^(done|skipped)')
 }
 
+# ------------------------------------------------- guard-acks at a close ---
+# T2906. guard-due.ps1 keeps one ack file per guard, naming the open task that
+# owns that guard's red, and expires it the moment that task closes. That is
+# right for a fix, and wrong for a DUPLICATE close: the red is still owned,
+# just by the survivor - and on 2026-11-10 closing T2438 as a duplicate of
+# T2300 silently re-armed overlay-zorder, so the next validate would have
+# refused a commit over a red that was still filed. These find the acks a card
+# owns and carry them across.
+function Get-GuardAckDir {
+    # Same resolution as the guard-ack verb (GHOZTTY_GUARD_DUE_REPO wins), and
+    # otherwise the sibling of the task dir - which is where guard-due.ps1
+    # keeps them in the real tree, and lets a fixture carry its own.
+    if ($env:GHOZTTY_GUARD_DUE_REPO) {
+        return (Join-Path $env:GHOZTTY_GUARD_DUE_REPO 'docs\design\windows-parity-guard-acks')
+    }
+    return (Join-Path (Split-Path -Parent $TaskDir) 'windows-parity-guard-acks')
+}
+
+function Get-OwnedGuardAcks {
+    param([string]$TaskId)
+    $dir = Get-GuardAckDir
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    $owned = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File)) {
+        try { $doc = [System.IO.File]::ReadAllText($f.FullName, [System.Text.Encoding]::UTF8) | ConvertFrom-Json }
+        catch { continue }
+        if ($doc -and [string]$doc.task -eq $TaskId) {
+            $owned += [pscustomobject]@{ Path = $f.FullName; Guard = $(if ($doc.guard) { [string]$doc.guard } else { $f.BaseName }); Doc = $doc }
+        }
+    }
+    return $owned
+}
+
+function Get-DuplicateSurvivor {
+    # `skipped(duplicate of T2300)`, `skipped(a duplicate of T2300: ...)`.
+    param([string]$StatusValue)
+    $m = [regex]::Match($StatusValue, '^skipped\(\s*(?:a\s+)?duplicate\s+of\s+([Tt]\d+[a-z]?\d*)\b', 'IgnoreCase')
+    if (-not $m.Success) { return $null }
+    return ('T' + $m.Groups[1].Value.Substring(1))
+}
+
 # ------------------------------------------------------ scaffold body ---
 # T1758. `new` writes these two placeholders when it is not given the text,
 # and until this check nothing noticed when they were never replaced: T1745-
@@ -2170,6 +2211,38 @@ switch ($Command) {
             exit 2
         }
 
+        # T2906: a close releases the guard-acks this card owns. A duplicate
+        # close hands them to the survivor instead; everything is checked here,
+        # before the card is written, so a refusal leaves both as they were.
+        $ackCarry = @(); $ackSurvivor = $null; $ackSurvivorPath = $null
+        $ackOwned = @()
+        if ((Test-Done $Status) -and -not (Test-Done $was)) { $ackOwned = @(Get-OwnedGuardAcks -TaskId $tid) }
+        if ($ackOwned.Count -gt 0) {
+            $ackSurvivor = Get-DuplicateSurvivor $Status
+            $names = ($ackOwned | ForEach-Object { $_.Guard }) -join ', '
+            if ($ackSurvivor) {
+                $why = $null
+                $ackSurvivorPath = Join-Path $TaskDir "$ackSurvivor.md"
+                if ($ackSurvivor -eq $tid) { $why = "it names $tid itself as the survivor" }
+                elseif (-not (Test-Path -LiteralPath $ackSurvivorPath)) { $why = "there is no task $ackSurvivor" }
+                else {
+                    $sv = ConvertFrom-Frontmatter -Path $ackSurvivorPath
+                    if ($sv -and (Test-Done ([string]$sv.Status))) { $why = "$ackSurvivor is closed ($($sv.Status)), so it cannot own a red" }
+                }
+                if ($why) {
+                    Write-Host ("{0}: refused - it owns guard-ack(s) {1}, and the duplicate close cannot carry them: {2}." -f $tid, $names, $why)
+                    Write-Host '  Closing it would expire the ack and re-arm the guard over a red that is still filed (T2906).'
+                    Write-Host '  Name an open survivor, or hand each guard over first:'
+                    foreach ($a in $ackOwned) { Write-Host ("    parity-tasks.ps1 guard-ack <open Tid> -Guard {0}" -f $a.Guard) }
+                    exit 2
+                }
+                $ackCarry = $ackOwned
+            }
+            else {
+                Write-Host ("      guard-ack released: {0} owned {1}; the guard reads DUE again until its harness runs green (an ack ends with its task)" -f $tid, $names)
+            }
+        }
+
         $json = ConvertTo-Json $Status -Compress
         $new = [regex]::Replace($text, '(?m)^status:\s*.*$', "status: $json", 1)
         if ($Commit) {
@@ -2248,6 +2321,26 @@ switch ($Command) {
             if ($Commit) { $line += (" [commit {0}]" -f $Commit) }
             Add-ProgressNote -Path $path -SessionId $Session -NoteText $line
             Write-Host ("      journaled: {0}" -f $line)
+        }
+
+        # T2906: carry the acks checked above to the survivor, receipt on both.
+        foreach ($a in $ackCarry) {
+            $old = $a.Doc
+            $oldReason = [string]$old.reason
+            $doc = [ordered]@{
+                guard       = $a.Guard
+                task        = $ackSurvivor
+                reason      = ("carried from {0} (closed as its duplicate){1}" -f $tid, $(if ($oldReason) { ": $oldReason" } else { '' }))
+                at          = (Get-Date).ToString('yyyy-MM-ddTHH:mm:sszzz')
+                carriedFrom = $tid
+            }
+            [System.IO.File]::WriteAllText($a.Path, ((ConvertTo-Json -InputObject $doc) -replace "`r`n", "`n") + "`n",
+                (New-Object System.Text.UTF8Encoding($false)))
+            Add-ProgressNote -Path $path -SessionId $Session -NoteText (
+                "guard-ack '{0}' carried to {1}, the survivor of this duplicate close" -f $a.Guard, $ackSurvivor)
+            Add-ProgressNote -Path $ackSurvivorPath -SessionId $Session -NoteText (
+                "owns the red of acceptance guard '{0}' (guard-ack carried from {1}, closed as a duplicate of this card): validate passes on that guard while this task is open" -f $a.Guard, $tid)
+            Write-Host ("      GUARD-ACK CARRIED: {0} {1} -> {2}; commit {3}" -f $a.Guard, $tid, $ackSurvivor, $a.Path)
         }
 
         # T1315: closing a task the USER reported asks for the release that
