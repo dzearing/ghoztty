@@ -1,0 +1,13 @@
+{
+  "version": "1.57.10",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A GPU reset now waits for the driver to recover, and a rebuilt pane the driver complains about is thrown away instead of drawn into." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The find bar, command palette and link preview now use the app's type sizes." }
+      ] }
+  ]
+}
