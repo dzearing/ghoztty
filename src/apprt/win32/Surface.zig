@@ -7118,8 +7118,10 @@ pub const GlassBackdrop = pane_elevation.GlassBackdrop;
 
 /// Hand the renderer this pane's slice of the desk to draw its glass sheet
 /// over (T1833), or (null) take it away. The slice is a quarter of the
-/// pane's size: the gradient has no detail to lose, the texture is sampled
-/// linearly, and a divider drag re-sends it every frame the pane moves.
+/// pane's size, or the desk's glass copy's scale when it is cropped from one
+/// (an eighth at 4K, T2955): the gradient has no detail to lose, the texture
+/// is sampled linearly, and a divider drag re-sends it every frame the pane
+/// moves.
 /// `desk` is the window's rendered desk when it has one at `spec`'s size: the
 /// slice is then cropped out of it rather than evaluated again (T1907), which
 /// is 4.7ms a large pane in Debug on every drag move. False when the renderer
@@ -7133,20 +7135,22 @@ pub fn setPaneBackdrop(self: *Surface, spec: ?GlassBackdrop, desk: ?PaneDesk.Bac
         const rw = b.rect[2] - b.rect[0];
         const rh = b.rect[3] - b.rect[1];
         if (rw <= 0 or rh <= 0) return false;
-        const bw: usize = @intCast(@max(@divFloor(rw + 3, 4), 1));
-        const bh: usize = @intCast(@max(@divFloor(rh + 3, 4), 1));
-        const data = alloc.alloc(u8, bw * bh * 4) catch return false;
         // The desk on screen, a drag's larger canvas included (T2712).
         const rendered: ?PaneDesk.Backdrop = if (desk) |d|
             (if (desk_palette.deskCoversRegion(d.w, d.h, b.rect)) d else null)
         else
             null;
-        if (rendered) |d| if (d.quarter) |q| {
-            // The quarter-size desk (T2947), the slice's own size: a row
+        // The slice's scale: its glass copy's when it is cropped from one.
+        const div: usize = if (rendered) |d| (if (d.glass_copy) |q| q.div else 4) else 4;
+        const bw = desk_palette.glassCopySize(@intCast(rw), div);
+        const bh = desk_palette.glassCopySize(@intCast(rh), div);
+        const data = alloc.alloc(u8, bw * bh * 4) catch return false;
+        if (rendered) |d| if (d.glass_copy) |q| {
+            // The desk's glass copy (T2947), at the slice's own scale: a row
             // copy per slice row, not a 4K desk row read per texel.
             const sx = @as(f32, @floatFromInt(q.w)) / @as(f32, @floatFromInt(d.w));
             const sy = @as(f32, @floatFromInt(q.h)) / @as(f32, @floatFromInt(d.h));
-            desk_palette.cropQuarterRgba(
+            desk_palette.cropCopyRgba(
                 data,
                 bw,
                 bh,

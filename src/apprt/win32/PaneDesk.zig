@@ -464,10 +464,11 @@ scratch_grad: std.ArrayListUnmanaged(u32) = .empty,
 /// valid until the next `ensureDesk` renders (and bumps `desk_gen`).
 small_w: usize = 0,
 small_h: usize = 0,
-/// The desk at a quarter of its size (T2947), what glass panes' slices are
-/// cropped from; built on first ask for each desk (`quarter_gen`).
-quarter_buf: std.ArrayListUnmanaged(u32) = .empty,
-quarter_gen: ?u32 = null,
+/// The desk at its glass copy's scale (T2947; the desk's own downscale since
+/// T2955, `desk_palette.glassCopyDiv`), what glass panes' slices are cropped
+/// from; built on first ask for each desk (`glass_copy_gen`).
+glass_copy_buf: std.ArrayListUnmanaged(u32) = .empty,
+glass_copy_gen: ?u32 = null,
 /// Set by the window around a paint whose caller repaints only what moved
 /// (a layout pass's or an animation's `GetDC` paint, T2454): a partial
 /// compose then blits only what it composed, and the lights. Never set for
@@ -1169,13 +1170,14 @@ pub const Backdrop = struct {
     w: i32,
     h: i32,
     gen: u32,
-    /// The same desk at a quarter of its size (T2947), when asked for
+    /// The same desk at 1/`div` of its size (T2947, T2955), when asked for
     /// (`glassBackdrop`): it spans the whole of `w` x `h`, so desk pixel x
-    /// sits at x * quarter.w / w in it. RGBA texels, not desk pixels
+    /// sits at x * glass_copy.w / w in it, and a slice cropped from it is
+    /// 1/`div` of its pane too. RGBA texels, not desk pixels
     /// (`desk_palette.deskToRgba`).
-    quarter: ?Quarter = null,
+    glass_copy: ?GlassCopy = null,
 
-    pub const Quarter = struct { pixels: []const u32, w: usize, h: usize };
+    pub const GlassCopy = struct { pixels: []const u32, w: usize, h: usize, div: usize };
 
     /// The same desk from row `rows` down: the content area's slice when
     /// the desk also runs up under a glass title bar (T1886).
@@ -1187,7 +1189,7 @@ pub const Backdrop = struct {
         out.h = self.h - rows;
         // Its rows no longer line up with the cut desk's; nobody below a
         // cut crops glass slices.
-        out.quarter = null;
+        out.glass_copy = null;
         return out;
     }
 };
@@ -1210,40 +1212,42 @@ pub fn cached(self: *const PaneDesk) ?Backdrop {
     return .{ .pixels = d.pixels(), .w = d.w, .h = d.h, .gen = self.desk_gen };
 }
 
-/// `backdrop` with its quarter-size copy (T2947), for the glass panes'
-/// slices: a 4K glide re-crops every moved pane's slice each tick, and read
-/// out of the full desk that was ~0.35 ms - every slice row walking a whole
-/// 4K desk row for one pixel in four. The copy is stretched from the same
-/// small gradient the full desk is, once per desk, and kept as RGBA texels,
-/// so a slice is row copies (`desk_palette.cropQuarterRgba`) within a level
-/// of the full desk's.
+/// `backdrop` with its glass copy (T2947), for the glass panes' slices: a 4K
+/// glide re-crops every moved pane's slice each tick, and read out of the full
+/// desk that was ~0.35 ms - every slice row walking a whole 4K desk row for
+/// one pixel in four. The copy is stretched from the same small gradient the
+/// full desk is, once per desk, at that gradient's own scale (T2955: an eighth
+/// at 4K, where a quarter sent each glide tick four times the bytes for no
+/// more of the gradient), and kept as RGBA texels, so a slice is row copies
+/// (`desk_palette.cropCopyRgba`) within a level of the full desk's.
 pub fn glassBackdrop(self: *PaneDesk, area_w: i32, area_h: i32, is_light: bool, variant: ?desk_palette.Variant) ?Backdrop {
     var d = self.backdrop(area_w, area_h, is_light, variant) orelse return null;
-    d.quarter = self.ensureQuarter(d);
+    d.glass_copy = self.ensureGlassCopy(d);
     return d;
 }
 
-fn ensureQuarter(self: *PaneDesk, d: Backdrop) ?Backdrop.Quarter {
+fn ensureGlassCopy(self: *PaneDesk, d: Backdrop) ?Backdrop.GlassCopy {
     const uw: usize = @intCast(d.w);
     const uh: usize = @intCast(d.h);
-    const qw = desk_palette.quarterSize(uw);
-    const qh = desk_palette.quarterSize(uh);
-    if (self.quarter_gen == self.desk_gen and self.quarter_buf.items.len == qw * qh)
-        return .{ .pixels = self.quarter_buf.items, .w = qw, .h = qh };
-    self.quarter_gen = null;
+    const div = desk_palette.glassCopyDiv(uw, uh);
+    const qw = desk_palette.glassCopySize(uw, div);
+    const qh = desk_palette.glassCopySize(uh, div);
+    if (self.glass_copy_gen == self.desk_gen and self.glass_copy_buf.items.len == qw * qh)
+        return .{ .pixels = self.glass_copy_buf.items, .w = qw, .h = qh, .div = div };
+    self.glass_copy_gen = null;
     const sw = self.small_w;
     const sh = self.small_h;
     // `ensureDesk` left the small gradient at the head of the scratch and
-    // room for a desk-wide upscale behind it, which a quarter-wide one fits.
+    // room for a desk-wide upscale behind it, which a narrower one fits.
     if (sw < 2 or sh < 2 or self.scratch_grad.items.len < sw * sh + 3 * qw) return null;
-    fitList(&self.quarter_buf, qw * qh) catch return null;
+    fitList(&self.glass_copy_buf, qw * qh) catch return null;
     const small = self.scratch_grad.items[0 .. sw * sh];
     const rest = self.scratch_grad.items[sw * sh ..];
-    desk_palette.upscaleDesk(self.quarter_buf.items, qw, qh, small, sw, sh, rest[0 .. 2 * qw], rest[2 * qw ..][0..qw]);
+    desk_palette.upscaleDesk(self.glass_copy_buf.items, qw, qh, small, sw, sh, rest[0 .. 2 * qw], rest[2 * qw ..][0..qw]);
     // Kept as the slices' own texels, so a slice is a row copy.
-    desk_palette.deskToRgba(self.quarter_buf.items);
-    self.quarter_gen = self.desk_gen;
-    return .{ .pixels = self.quarter_buf.items, .w = qw, .h = qh };
+    desk_palette.deskToRgba(self.glass_copy_buf.items);
+    self.glass_copy_gen = self.desk_gen;
+    return .{ .pixels = self.glass_copy_buf.items, .w = qw, .h = qh, .div = div };
 }
 
 /// A window-edge drag starts (`on`) or ends (T2577). In between, the desk is
@@ -1304,7 +1308,7 @@ pub fn deinit(self: *PaneDesk) void {
     self.scratch_desk.deinit(light_alloc);
     self.scratch_grad.deinit(light_alloc);
     self.scratch_fade.deinit(light_alloc);
-    self.quarter_buf.deinit(light_alloc);
+    self.glass_copy_buf.deinit(light_alloc);
     self.names_saved.deinit(light_alloc);
     self.glow_px.deinit(light_alloc);
     self.glow_spare.deinit(light_alloc);

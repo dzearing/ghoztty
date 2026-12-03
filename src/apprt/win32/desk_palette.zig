@@ -788,10 +788,21 @@ pub fn cropDeskRegionRgba(
     }
 }
 
-/// The side of a desk's quarter-size copy (T2947), which glass slices are
-/// cropped from: every desk pixel lies under one of its texels.
-pub fn quarterSize(n: usize) usize {
-    return @max((n + 3) / 4, 1);
+/// How much smaller than the desk its glass copy is, and so every glass slice
+/// cropped from it (T2955): the desk's own downscale. The window's desk is
+/// that small gradient stretched (`deskDownscale`), so a slice at the same
+/// scale carries all the gradient has - at 4K an eighth, a quarter of the
+/// bytes a quarter-size slice was - and a glide sends every moved terminal one
+/// on every tick it moves.
+pub fn glassCopyDiv(w: usize, h: usize) usize {
+    return deskDownscale(w, h);
+}
+
+/// The side of a desk's glass copy (T2947) at `div` (`glassCopyDiv`), which
+/// glass slices are cropped from: every desk pixel lies under one of its
+/// texels.
+pub fn glassCopySize(n: usize, div: usize) usize {
+    return @max((n + div - 1) / div, 1);
 }
 
 /// Turn desk pixels (0x00RRGGBB) into RGBA texels in place (T2947), each
@@ -801,16 +812,16 @@ pub fn deskToRgba(px: []u32) void {
     for (px) |*p| p.* = rgbaOf(p.*);
 }
 
-/// A glass slice (`w` x `h` RGBA texels) out of the desk's quarter-size copy
+/// A glass slice (`w` x `h` RGBA texels) out of the desk's glass copy
 /// (T2947), `src` held as RGBA (`deskToRgba`) and `src_w` x `src_h`; the
-/// rect is in the copy's own texels. The slice is a quarter of the pane's
-/// size too, so it is the copy one to one: each row is the run of texels
-/// from the one under its first texel's centre - at most a texel off a
+/// rect is in the copy's own texels. The slice is at the copy's scale too
+/// (`glassCopyDiv`), so it is the copy one to one: each row is the run of
+/// texels from the one under its first texel's centre - at most a texel off a
 /// stretch of the exact rect, which on the desk's gradient is under a level
-/// (the test below) - copied whole. A run past the copy's edge holds its
+/// (the tests below) - copied whole. A run past the copy's edge holds its
 /// last texel. The per-texel gather of `cropDeskRegionRgba` cost ~190 us for
 /// a 4K window's widest slice on every glide tick it moved.
-pub fn cropQuarterRgba(
+pub fn cropCopyRgba(
     out: []u8,
     w: usize,
     h: usize,
@@ -842,57 +853,171 @@ pub fn cropQuarterRgba(
     }
 }
 
-test "T2947: cropQuarterRgba holds the copy's last texel past its edge" {
+test "T2947: cropCopyRgba holds the copy's last texel past its edge" {
     // Little-endian RGBA texels 1..6 in a 3x2 copy.
     const src = [_]u32{ 1, 2, 3, 4, 5, 6 };
     var out: [4 * 2 * 4]u8 = undefined;
     // Four texels from column 1: 2, 3, then 3 held twice; row 0 then row 1.
-    cropQuarterRgba(&out, 4, 2, &src, 3, 2, 1, 0, 4, 2);
+    cropCopyRgba(&out, 4, 2, &src, 3, 2, 1, 0, 4, 2);
     const want = [_]u32{ 2, 3, 3, 3, 5, 6, 6, 6 };
     for (want, 0..) |v, i| try testing.expectEqual(v, std.mem.readInt(u32, out[i * 4 ..][0..4], .little));
 }
 
-test "T2947: a slice cropped from the quarter-size desk is within a level of the full desk's" {
-    // A 4K-ish window and a second size that does not divide by four, over
-    // every palette the window can take.
-    inline for (.{ .{ 1919, 1077 }, .{ 3840, 2160 } }) |wh| {
-        const w: usize = wh[0];
-        const h: usize = wh[1];
+/// A desk at `w` x `h` the way `PaneDesk` builds one, with its glass copy at
+/// `div`, for the slice tests below (T2947, T2955).
+const TestDesk = struct {
+    full: []u32,
+    copy: []u32,
+    cw: usize,
+    ch: usize,
+
+    fn init(w: usize, h: usize, div: usize, pal: Palette) !TestDesk {
         const ds = deskDownscale(w, h);
         const sw = w / ds + 1;
         const sh = h / ds + 1;
         const small = try testing.allocator.alloc(u32, sw * sh);
         defer testing.allocator.free(small);
-        const full = try testing.allocator.alloc(u32, w * h);
-        defer testing.allocator.free(full);
-        const qw = quarterSize(w);
-        const qh = quarterSize(h);
-        const quarter = try testing.allocator.alloc(u32, qw * qh);
-        defer testing.allocator.free(quarter);
         const scratch = try testing.allocator.alloc(u32, 3 * w);
         defer testing.allocator.free(scratch);
-        for ([_]bool{ false, true }) |light| {
-            renderDesk(small, sw, sh, @floatFromInt(w), @floatFromInt(h), Palette.forWindow(null, light));
-            upscaleDesk(full, w, h, small, sw, sh, scratch[0 .. 2 * w], scratch[2 * w ..][0..w]);
-            upscaleDesk(quarter, qw, qh, small, sw, sh, scratch[0 .. 2 * qw], scratch[2 * qw ..][0..qw]);
-            deskToRgba(quarter);
+        const cw = glassCopySize(w, div);
+        const ch = glassCopySize(h, div);
+        const full = try testing.allocator.alloc(u32, w * h);
+        errdefer testing.allocator.free(full);
+        const copy = try testing.allocator.alloc(u32, cw * ch);
+        renderDesk(small, sw, sh, @floatFromInt(w), @floatFromInt(h), pal);
+        upscaleDesk(full, w, h, small, sw, sh, scratch[0 .. 2 * w], scratch[2 * w ..][0..w]);
+        upscaleDesk(copy, cw, ch, small, sw, sh, scratch[0 .. 2 * cw], scratch[2 * cw ..][0..cw]);
+        deskToRgba(copy);
+        return .{ .full = full, .copy = copy, .cw = cw, .ch = ch };
+    }
+
+    fn deinit(self: TestDesk) void {
+        testing.allocator.free(self.full);
+        testing.allocator.free(self.copy);
+    }
+
+    /// The slice `Surface.setPaneBackdrop` sends for a pane at `r` (x, y,
+    /// w, h in desk pixels) on a `w` x `h` desk: `bw` x `bh` RGBA texels.
+    fn slice(self: TestDesk, out: []u8, bw: usize, bh: usize, w: usize, h: usize, r: [4]f32) void {
+        const sx = @as(f32, @floatFromInt(self.cw)) / @as(f32, @floatFromInt(w));
+        const sy = @as(f32, @floatFromInt(self.ch)) / @as(f32, @floatFromInt(h));
+        cropCopyRgba(out, bw, bh, self.copy, self.cw, self.ch, r[0] * sx, r[1] * sy, r[2] * sx, r[3] * sy);
+    }
+};
+
+/// The palettes the slice tests run over: the ocean desk light and dark, and
+/// two random-seeded gradients each way (fixed seeds, so a failure repeats).
+fn testPalettes() [6]Palette {
+    var out: [6]Palette = undefined;
+    var i: usize = 0;
+    for ([_]bool{ false, true }) |light| {
+        out[i] = Palette.forWindow(null, light);
+        out[i + 1] = Palette.forWindow(.{ .seed = 0x2955_0001 }, light);
+        out[i + 2] = Palette.forWindow(.{ .seed = 0x9e37_79b9_7f4a_7c15 }, light);
+        i += 3;
+    }
+    return out;
+}
+
+test "T2947: a slice cropped from the glass copy is within a level of the full desk's, at a quarter and at the desk's own scale" {
+    // A 4K-ish window and a second size that does not divide by four, over
+    // every palette the window can take.
+    inline for (.{ .{ 1919, 1077 }, .{ 3840, 2160 } }) |wh| {
+        const w: usize = wh[0];
+        const h: usize = wh[1];
+        for ([_]usize{ 4, glassCopyDiv(w, h) }) |div| for (testPalettes()) |pal| {
+            const d = try TestDesk.init(w, h, div, pal);
+            defer d.deinit();
             // A wide pane, a narrow one, and one in the far corner.
             const rects = [_][4]f32{ .{ 10, 40, 2600, 1000 }, .{ 1500, 300, 281, 700 }, .{ @as(f32, @floatFromInt(w)) - 400, @as(f32, @floatFromInt(h)) - 300, 400, 300 } };
             for (rects) |r| {
-                const bw: usize = @intFromFloat(@ceil(r[2] / 4));
-                const bh: usize = @intFromFloat(@ceil(r[3] / 4));
+                const bw = glassCopySize(@intFromFloat(r[2]), div);
+                const bh = glassCopySize(@intFromFloat(r[3]), div);
                 const a = try testing.allocator.alloc(u8, bw * bh * 4);
                 defer testing.allocator.free(a);
                 const b = try testing.allocator.alloc(u8, bw * bh * 4);
                 defer testing.allocator.free(b);
-                cropDeskRegionRgba(a, bw, bh, full, w, h, r[0], r[1], r[2], r[3]);
-                const sx = @as(f32, @floatFromInt(qw)) / @as(f32, @floatFromInt(w));
-                const sy = @as(f32, @floatFromInt(qh)) / @as(f32, @floatFromInt(h));
-                cropQuarterRgba(b, bw, bh, quarter, qw, qh, r[0] * sx, r[1] * sy, r[2] * sx, r[3] * sy);
+                cropDeskRegionRgba(a, bw, bh, d.full, w, h, r[0], r[1], r[2], r[3]);
+                d.slice(b, bw, bh, w, h, r);
                 var worst: u8 = 0;
                 for (a, b) |x, y| worst = @max(worst, if (x > y) x - y else y - x);
                 testing.expect(worst <= 1) catch |e| {
-                    std.debug.print("{d}x{d} light={} rect={any}: worst {d}\n", .{ w, h, light, r, worst });
+                    std.debug.print("{d}x{d} div={d} rect={any}: worst {d}\n", .{ w, h, div, r, worst });
+                    return e;
+                };
+            }
+        };
+    }
+}
+
+/// Channel `c` of the slice stretched over a `rw` x `rh` pane the way the
+/// renderer draws it (T2955): linear filtering between texel centres, the
+/// edge texel held, sampled at pane pixel (`px`, `py`)'s centre.
+fn stretchedChannel(slice: []const u8, bw: usize, bh: usize, rw: f32, rh: f32, px: usize, py: usize, c: usize) f32 {
+    const u = (@as(f32, @floatFromInt(px)) + 0.5) * @as(f32, @floatFromInt(bw)) / rw - 0.5;
+    const v = (@as(f32, @floatFromInt(py)) + 0.5) * @as(f32, @floatFromInt(bh)) / rh - 0.5;
+    const uc = std.math.clamp(u, 0, @as(f32, @floatFromInt(bw - 1)));
+    const vc = std.math.clamp(v, 0, @as(f32, @floatFromInt(bh - 1)));
+    const x0: usize = @intFromFloat(@floor(uc));
+    const y0: usize = @intFromFloat(@floor(vc));
+    const x1 = @min(x0 + 1, bw - 1);
+    const y1 = @min(y0 + 1, bh - 1);
+    const tx = uc - @as(f32, @floatFromInt(x0));
+    const ty = vc - @as(f32, @floatFromInt(y0));
+    const at = struct {
+        fn f(s: []const u8, w: usize, x: usize, y: usize, ch: usize) f32 {
+            return @floatFromInt(s[(y * w + x) * 4 + ch]);
+        }
+    }.f;
+    const top = at(slice, bw, x0, y0, c) * (1 - tx) + at(slice, bw, x1, y0, c) * tx;
+    const bot = at(slice, bw, x0, y1, c) * (1 - tx) + at(slice, bw, x1, y1, c) * tx;
+    return top * (1 - ty) + bot * ty;
+}
+
+test "T2955: an eighth-scale slice stretched over its pane meets the desk round the card within two levels" {
+    // What the card's edge shows: the pane's glass, its slice stretched by
+    // the renderer, against the window's desk at the same pixel. The desk's
+    // own scale at 4K and at a smaller window that still takes an eighth.
+    inline for (.{ .{ 3840, 2160 }, .{ 1919, 1077 } }) |wh| {
+        const w: usize = wh[0];
+        const h: usize = wh[1];
+        const div = glassCopyDiv(w, h);
+        try testing.expectEqual(@as(usize, 8), div);
+        for (testPalettes()) |pal| {
+            const d = try TestDesk.init(w, h, div, pal);
+            defer d.deinit();
+            // Wide, narrow, off-grid, and a pane far smaller than an eighth's
+            // texel run would suggest.
+            const rects = [_][4]f32{ .{ 10, 40, 1800, 1000 }, .{ 1500, 300, 281, 700 }, .{ 333, 517, 405, 401 }, .{ 901, 77, 37, 29 } };
+            for (rects) |r| {
+                const rw: usize = @intFromFloat(r[2]);
+                const rh: usize = @intFromFloat(r[3]);
+                const bw = glassCopySize(rw, div);
+                const bh = glassCopySize(rh, div);
+                const s = try testing.allocator.alloc(u8, bw * bh * 4);
+                defer testing.allocator.free(s);
+                d.slice(s, bw, bh, w, h, r);
+                const ox: usize = @intFromFloat(r[0]);
+                const oy: usize = @intFromFloat(r[1]);
+                // The pane's border, where the seam would show, then a sparse
+                // sweep of its inside.
+                var worst: f32 = 0;
+                for (0..rh) |py| for (0..rw) |px| {
+                    const edge = px == 0 or py == 0 or px == rw - 1 or py == rh - 1;
+                    if (!edge and (px % 7 != 3 or py % 7 != 3)) continue;
+                    const desk = d.full[(oy + py) * w + ox + px];
+                    const want = [3]f32{
+                        @floatFromInt((desk >> 16) & 0xFF),
+                        @floatFromInt((desk >> 8) & 0xFF),
+                        @floatFromInt(desk & 0xFF),
+                    };
+                    for (0..3) |c| {
+                        const got = stretchedChannel(s, bw, bh, r[2], r[3], px, py, c);
+                        worst = @max(worst, @abs(got - want[c]));
+                    }
+                };
+                testing.expect(worst <= 2) catch |e| {
+                    std.debug.print("{d}x{d} rect={any}: worst {d:.2}\n", .{ w, h, r, worst });
                     return e;
                 };
             }
