@@ -540,6 +540,24 @@ pub fn deferWhileSizing(in_size_loop: bool, editing: bool) bool {
     return in_size_loop and !editing;
 }
 
+/// Whether `place` hides the bar for a LIVE layout pass too (T2922): the
+/// held bounds sync of a divider drag or a fold glide (T2838), where the bar's
+/// own move and paint were ~0.5 ms of every pass that resized the viewer. The
+/// host paints the band synchronously in that same pass (`place`), so the band
+/// moves with the pane exactly as the bar window did. Never while editing, and
+/// `GHOZTTY_LIVE_NAV_NODEFER` keeps the bar live there for an A/B on one build.
+pub fn deferWhileLive(live_layout: bool, editing: bool, nodefer: bool) bool {
+    return live_layout and !editing and !nodefer;
+}
+
+var live_nodefer_state: ?bool = null;
+fn liveNavStaysLive() bool {
+    if (live_nodefer_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_LIVE_NAV_NODEFER");
+    live_nodefer_state = v;
+    return v;
+}
+
 /// Put a drag-hidden bar back (T2767): at the rect `place` last laid out, shown
 /// without activation, painted now, its tooltips moved. A no-op when the bar is
 /// not hidden, so the pane can call it at every `WM_EXITSIZEMOVE`.
@@ -591,7 +609,9 @@ pub fn paintDeferred(self: *ViewerNavBar, hdc: w32.HDC) bool {
 /// `resize-sync-onscreen.ps1`, 128 passes) that took the bar's share of a
 /// pass from ~1.45 ms to ~1.14 ms median.
 pub fn place(self: *ViewerNavBar, width: i32, scale: f32) void {
-    const hide = deferWhileSizing(self.pane.in_size_loop, self.editing) and !resize_paint.navStaysLive();
+    const sizing = deferWhileSizing(self.pane.in_size_loop, self.editing);
+    const live = !sizing and deferWhileLive(self.pane.live_layout, self.editing, liveNavStaysLive());
+    const hide = (sizing or live) and !resize_paint.navStaysLive();
     // Leaving a drag by any road other than `settle` (the field took focus, a
     // pass after the loop ended): the window comes back first, and the
     // ordinary path below compares against where it really is.
@@ -648,7 +668,20 @@ pub fn place(self: *ViewerNavBar, width: i32, scale: f32) void {
         // paints over a 128-pass film).
         if (first or resized) if (self.pane.hwnd) |host| {
             const band = w32.RECT{ .left = 0, .top = 0, .right = width, .bottom = l.bar_h };
-            _ = w32.InvalidateRect(host, &band, 0);
+            // A live pass (T2922) has no size loop pumping the host's paint
+            // between steps: the band is painted now, in the pass that moved
+            // the pane, straight into the host's DC - only the band, which is
+            // all the bar's own `RDW_UPDATENOW` paint ever drew. (A host
+            // WM_PAINT here lays the whole client: measured ~0.45 ms dearer
+            // than the bar it replaced.) The first pass also has the hide's
+            // own invalidation under the bar, and the band covers it.
+            if (live) {
+                if (w32.GetDC(host)) |hdc| {
+                    defer _ = w32.ReleaseDC(host, hdc);
+                    _ = self.paintDeferred(hdc);
+                    _ = w32.ValidateRect(host, &band);
+                } else _ = w32.InvalidateRect(host, &band, 0);
+            } else _ = w32.InvalidateRect(host, &band, 0);
         };
         place_cost.bar_ns +|= tsince(t);
         return;
@@ -1896,6 +1929,13 @@ test "T2767: deferWhileSizing hides the bar in a drag, never while editing" {
     try std.testing.expect(!deferWhileSizing(true, true));
     try std.testing.expect(!deferWhileSizing(false, false));
     try std.testing.expect(!deferWhileSizing(false, true));
+}
+
+test "T2922: deferWhileLive hides the bar in a live pass, never while editing or under the A/B knob" {
+    try std.testing.expect(deferWhileLive(true, false, false));
+    try std.testing.expect(!deferWhileLive(true, true, false));
+    try std.testing.expect(!deferWhileLive(true, false, true));
+    try std.testing.expect(!deferWhileLive(false, false, false));
 }
 
 // T2550: the back buffer is grown in `back_step` columns and reused for any

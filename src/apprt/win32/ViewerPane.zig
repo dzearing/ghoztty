@@ -8297,20 +8297,33 @@ test "host floor: a real controller on a real window, on this box" {
             try testing.expectEqual(hw, nr.right - nr.left);
             try testing.expectEqual(bh, nr.bottom - nr.top);
 
-            // T2838: the bounds sync a live layout batch held (a divider
-            // drag, a fold glide) keeps the bar on screen and in place, but
-            // leaves its tooltip rects to the settle timer; settling pays
-            // them. An ordinary sync owes nothing.
+            // T2838/T2922: the bounds sync a live layout batch held (a
+            // divider drag, a fold glide) hides the bar and has the host
+            // paint its band, as a window-edge drag does (T2767) - the same
+            // pixels, painted in that pass; settling brings the window back
+            // at its rect. An ordinary sync owes nothing and hides nothing.
             try testing.expect(!pane.in_size_loop);
             pane.syncBounds();
             try testing.expect(!nav.tip_owed);
+            try testing.expect(!nav.deferred);
             pane.syncBoundsLive();
             try testing.expect(!pane.live_layout);
-            try testing.expect(nav.tip_owed);
-            try testing.expect(!nav.deferred);
-            try testing.expect(shownBit(nav.hwnd));
+            try testing.expect(nav.deferred);
+            try testing.expect(!shownBit(nav.hwnd));
+            {
+                const live_px = Dib32.create(screen, hw, hh) orelse return error.Win32Error;
+                defer live_px.destroy();
+                _ = w32.SendMessageW(host_w, w32.WM_PRINTCLIENT, @intFromPtr(live_px.dc), 0);
+                var live_diffs: usize = 0;
+                for (own.pixels[0..n], live_px.pixels[0..n]) |op, hp| {
+                    if ((op & 0x00FFFFFF) != (hp & 0x00FFFFFF)) live_diffs += 1;
+                }
+                try testing.expectEqual(@as(usize, 0), live_diffs);
+            }
             nav.settle();
+            try testing.expect(!nav.deferred);
             try testing.expect(!nav.tip_owed);
+            try testing.expect(shownBit(nav.hwnd));
         }
 
         // What the browser's windows under the host are, for the record: the
