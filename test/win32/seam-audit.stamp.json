@@ -1,12 +1,11 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-03T01:28:12-08:00",
-    "commit":  "db25d6f2d2",
+    "generated":  "2026-12-03T02:07:44-08:00",
+    "commit":  "159acc69e2",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig",
-                        "src/apprt/win32/chooser_load_conn.zig",
-                        "src/apprt/win32/MachineChooser.zig"
+                        "src/remote/agent/grid_snapshot.zig",
+                        "src/remote/agent/grid_snapshot_budget.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -585,8 +584,8 @@
                   "src/remote/agent/descendants.zig":  "bbd319ec821cb683fbaddfd9b76f4bc20c32d44b6efb5369aa25e6341142319b",
                   "src/remote/agent/enroll.zig":  "ebec2f4106c8aef3fd7fe9457bdb334cbb5a650bc9a0947365971e7472942919",
                   "src/remote/agent/foreground.zig":  "82275d0b6662ba646b4df91534b666f21eaaee6de7f111b85545f96391597388",
-                  "src/remote/agent/grid_snapshot.zig":  "0f09e46caa81c3444c458a42227e342f5f374b3555ea47a7e3e9a169b1fe0593",
-                  "src/remote/agent/grid_snapshot_budget.zig":  "a5b7511700bc74a6127d46f0dff6148ecb14e459df1602770ba0e6c1743413bb",
+                  "src/remote/agent/grid_snapshot.zig":  "b31091506da5f3daa51837ed7a600a8d2b05bde587034a7fc3746a6fdfc625ab",
+                  "src/remote/agent/grid_snapshot_budget.zig":  "d3d4ff0a52faf1de40a548fe6d66cb193a19842005a0e83db473a6987c1c72b0",
                   "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
                   "src/remote/agent/heap_stats.zig":  "1a2c1fd5f8e2a796428fb817d59ad96f287f6fff2b6887e47522ee63547e4294",
                   "src/remote/agent/holder_adopt.zig":  "364d11b359dad4497047e51922c728a816e34c9aa24e15e198927ab4acba261b",

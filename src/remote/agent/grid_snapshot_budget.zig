@@ -341,3 +341,144 @@ test "T1442: a build log at the scrollback ceiling repaints in fewer bytes than 
 test "T1442: an agent transcript at the scrollback ceiling repaints in fewer bytes than the ring it replaces" {
     try check(.agent_transcript);
 }
+
+// ---------------------------------------------------------------------------
+// T2901: how much history does the VIEWER end up with, before and after T621?
+//
+// T1442 found the snapshot carries ~1,900 rows of a build log where the 2 MiB
+// ring it replaced held ~29,000 lines, and filed the gap. But the ring was
+// never what the user saw: a pre-T621 attach replayed it INTO the viewer's
+// terminal, whose own `scrollback-limit` (Ghostty's default, 10 MB of pages)
+// keeps only the newest rows that fit. So the honest comparison is rows the
+// viewer RETAINS from each path, at the same geometry:
+//
+//   - before T621: the ring replayed into a viewer-shaped terminal;
+//   - after  T621: the scrollback-bearing snapshot fed into the same terminal.
+//
+// The ratio between them is what a fresh attach (chooser resume, Restore All)
+// actually lost, and it is asserted, so a change to either ceiling that widens
+// the gap past it goes red here instead of quietly.
+
+/// The viewer's scrollback ceiling: `Config.@"scrollback-limit"`'s default
+/// (src/config/Config.zig). A literal rather than an import so the agent lane
+/// does not pull the config module in; the test below asserts the agent
+/// ceiling is the smaller one, which is the only property it relies on.
+const viewer_scrollback_limit: usize = 10_000_000;
+
+const ViewerRows = struct {
+    /// Lines the 2 MiB ring held (what T1442 compared against).
+    ring_lines: usize,
+    /// Rows a viewer kept from the pre-T621 ring replay.
+    from_ring: usize,
+    /// Rows a viewer kept from the post-T621 snapshot.
+    from_snapshot: usize,
+    /// The viewer had to drop ring rows: its own ceiling, not the ring, was
+    /// the limit before T621.
+    viewer_saturated: bool,
+};
+
+fn viewerRows(w: Workload) !ViewerRows {
+    const alloc = testing.allocator;
+
+    var gen = Gen.init(alloc);
+    defer gen.deinit();
+    try gen.fill(w);
+    const stream = gen.out.items;
+    const ring = stream[stream.len - @min(stream.len, session.default_ring_bytes) ..];
+    const ring_lines = std.mem.count(u8, ring, "\n");
+
+    // Before T621: the ring, replayed into the viewer. Only its tail matters -
+    // the viewer keeps the newest rows that fit - so feed a tail that overruns
+    // the viewer's ceiling (asserted below via `viewer_saturated`; a whole-ring
+    // feed is the same end state at minutes of Debug-lane parse time).
+    const before = try GridEmulator.createWithLimit(alloc, capture_rows, capture_cols, viewer_scrollback_limit);
+    defer before.destroy();
+    {
+        // A build log reaches the viewer's ~4,500-row ceiling in ~350 KiB; a
+        // transcript's raw bytes are mostly spinner redraws, so it needs the
+        // whole ring to get there.
+        const tail: usize = switch (w) {
+            .build_log => @min(ring.len, 768 * 1024),
+            .agent_transcript => ring.len,
+        };
+        var off: usize = ring.len - tail;
+        if (std.mem.indexOfScalarPos(u8, ring, off, '\n')) |nl| off = nl + 1;
+        while (off < ring.len) {
+            const end = @min(ring.len, off + 16 * 1024);
+            before.feed(ring[off..end]);
+            off = end;
+        }
+    }
+    const before_pages = &before.term.screens.get(.primary).?.pages;
+    const viewer_saturated = before_pages.page_size * 10 >= before_pages.maxSize() * 9;
+
+    // After T621: the agent's emulator (fed the same way T1442 measures it),
+    // its scrollback-bearing snapshot fed into an identical viewer.
+    const agent = try GridEmulator.create(alloc, capture_rows, capture_cols);
+    defer agent.destroy();
+    {
+        var off: usize = stream.len - Gen.emulatorTail(w);
+        if (std.mem.indexOfScalarPos(u8, stream, off, '\n')) |nl| off = nl + 1;
+        while (off < stream.len) {
+            const end = @min(stream.len, off + 16 * 1024);
+            agent.feed(stream[off..end]);
+            off = end;
+        }
+    }
+    const snap = try agent.snapshotAlloc(alloc, .{ .scrollback = true });
+    defer alloc.free(snap);
+    const after = try GridEmulator.createWithLimit(alloc, capture_rows, capture_cols, viewer_scrollback_limit);
+    defer after.destroy();
+    after.feed(snap);
+
+    return .{
+        .ring_lines = ring_lines,
+        .from_ring = before_pages.total_rows,
+        .from_snapshot = after.term.screens.get(.primary).?.pages.total_rows,
+        .viewer_saturated = viewer_saturated,
+    };
+}
+
+fn checkViewer(w: Workload) !void {
+    const v = try viewerRows(w);
+    if (perfOn()) std.debug.print(
+        "T2901 {s}: ring_lines={d} viewer_rows_from_ring={d} viewer_rows_from_snapshot={d} ({d}%) viewer_saturated={} agent_ceiling={d}KiB viewer_ceiling={d}KiB\n",
+        .{
+            @tagName(w),
+            v.ring_lines,
+            v.from_ring,
+            v.from_snapshot,
+            v.from_snapshot * 100 / v.from_ring,
+            v.viewer_saturated,
+            grid_snapshot.max_scrollback_bytes / 1024,
+            viewer_scrollback_limit / 1024,
+        },
+    );
+
+    // The premise of the comparison: the agent keeps less than a viewer would.
+    try testing.expect(grid_snapshot.max_scrollback_bytes < viewer_scrollback_limit);
+
+    // Before T621 the viewer's OWN ceiling was the limit, not the ring: it
+    // could not keep what the ring held. This is why "~29,000 lines" was never
+    // the history a user saw. (Saturation is the claim, not a row-vs-line
+    // count: a transcript's paragraphs soft-wrap, so its rows outnumber the
+    // ring's newlines while still being only the newest part of it.)
+    try testing.expect(v.viewer_saturated);
+    if (w == .build_log) try testing.expect(v.from_ring < v.ring_lines);
+
+    // What T621 actually costs a fresh attach: the snapshot gives the viewer
+    // the agent's ceiling instead of its own. Both are byte budgets over the
+    // same page layout, so the row ratio tracks the byte ratio (~41%). Assert
+    // it stays above a third: a smaller agent ceiling or a formatter that
+    // drops rows would fall under it.
+    try testing.expect(v.from_snapshot * 3 > v.from_ring);
+    try testing.expect(v.from_snapshot < v.from_ring);
+}
+
+test "T2901: a viewer keeps at least a third of the history from a fresh attach that it kept from the old ring replay (build log)" {
+    try checkViewer(.build_log);
+}
+
+test "T2901: a viewer keeps at least a third of the history from a fresh attach that it kept from the old ring replay (agent transcript)" {
+    try checkViewer(.agent_transcript);
+}

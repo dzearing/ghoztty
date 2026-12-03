@@ -119,6 +119,14 @@ fn clampDim(v: u16) u16 {
 /// 158 KiB; a styled agent transcript holds 1,736 rows in 4,220 KiB (both
 /// screens) and repaints in 368 KiB - 7% and 18% of the 2 MiB ring replay a
 /// fresh attach no longer sends. Per session that is ~6 MiB with the ring.
+///
+/// What it costs the VIEWER (T2901, same file): the ring held ~27,700 build-log
+/// lines, but a pre-T621 replay landed in the viewer's own 10 MB
+/// `scrollback-limit`, which kept only 4,503 of them; the snapshot gives it
+/// 1,931 (42%; transcript 1,734 of 4,321, 40%). Kept deliberately: matching
+/// the viewer's 10 MB would cost ~2.5x the per-session agent memory (~12 MiB,
+/// every session, viewed or not) and ~2.5x the repaint parse on every pane of a
+/// Restore All, to deepen a history that already spans ~38 screens.
 pub const max_scrollback_bytes: usize = 4 * 1024 * 1024;
 
 /// What a snapshot should cover.
@@ -151,6 +159,18 @@ pub const GridEmulator = struct {
     /// Create a heap-pinned emulator. It MUST be heap-allocated (not moved)
     /// because the internal `stream` holds a `*Terminal` into `self.term`.
     pub fn create(alloc: Allocator, rows: u16, cols: u16) Allocator.Error!*GridEmulator {
+        return createWithLimit(alloc, rows, cols, max_scrollback_bytes);
+    }
+
+    /// `create` with a different scrollback ceiling. The agent always uses
+    /// `max_scrollback_bytes`; the T2901 measurement uses this to stand in for
+    /// a VIEWER's terminal, whose ceiling is the user's `scrollback-limit`.
+    pub fn createWithLimit(
+        alloc: Allocator,
+        rows: u16,
+        cols: u16,
+        max_scrollback: usize,
+    ) Allocator.Error!*GridEmulator {
         const self = try alloc.create(GridEmulator);
         errdefer alloc.destroy(self);
         self.alloc = alloc;
@@ -161,7 +181,7 @@ pub const GridEmulator = struct {
             // client has never seen, reflowed to ITS geometry (T621), and so the
             // reboot history (`historyAlloc`) has the rows the user was looking
             // at. See `max_scrollback_bytes` for why this number.
-            .max_scrollback = max_scrollback_bytes,
+            .max_scrollback = max_scrollback,
         });
         errdefer self.term.deinit(alloc);
         // initAlloc so OSC parsing (e.g. OSC 7 pwd, hyperlinks) can allocate; the
