@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-03T04:20:16-08:00",
-    "commit":  "c201b25488",
+    "generated":  "2026-12-03T05:38:34-08:00",
+    "commit":  "faa898e2a2",
     "uncommitted":  [
 
                     ],
@@ -1577,7 +1577,7 @@
                   "test/win32/palette-jump.ps1":  "ee11e403b39036691fbaf1f12aab1820f9a98ca96fc0d9a04f94e50200c1d7a7",
                   "test/win32/palette-order.ps1":  "1e6dad0a6262fdbd9261b64934605647d120c71f6c96c3e74d111a612401f509",
                   "test/win32/palette-shell-pick.ps1":  "27fb59f9428fa25200a43c27e3f45ad1eb59e728f3be37095a13b5f92a2edd22",
-                  "test/win32/pane-banner.ps1":  "9e78fe484bef8252b319f4e2f32b905b3179b27108799ab33754c9fe97936eb7",
+                  "test/win32/pane-banner.ps1":  "459c8e4223ccd3137175f4f77478fd597089a6c26a0d1b36617da071f6b49611",
                   "test/win32/pane-busy-light.ps1":  "e9153eef62564b4ee031d02ad2b7c8f989c5884a683c65387d3b606752eb1512",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",

@@ -1,4 +1,4 @@
-# @timing-sensitive - its collapse/expand checks sample animation frames (T149/T833/T677/T2252), and box load from scripts beside it left 0 intermediate frames on T2756's due run while it passed alone, so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
+# @timing-sensitive - its collapse/expand checks sample animation frames (T149/T833/T677/T2252), and box load from scripts beside it left 0 intermediate frames on T2756's due run while it passed alone, so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960) - and since it went red that way even running alone under another lane's load, 6f2 retries a starved toggle pair (T2923).
 # T35/T91 acceptance: sticky pane banner — `+set-banner` IPC, OSC 7778,
 # banner overlay strip on the glass, `+list` additive `banner` field, the
 # ctrl+shift+b "Set Pane Banner" editor dialog, and the T91 markdown
@@ -115,7 +115,13 @@ $script:negReached = $false
 
 # Write-Host, not the pipeline: a helper that asserts must never also return a
 # value, or its return silently becomes an array (T217 batch 5).
+#
+# T2923: while `$script:trial` holds a list, an assertion is RECORDED there
+# instead of counted - the collapse/expand section (6f2) runs a trial pass
+# whose verdicts are replayed only if every one of them held.
+$script:trial = $null
 function Assert([bool]$cond, [string]$label) {
+    if ($null -ne $script:trial) { [void]$script:trial.Add([pscustomobject]@{ Cond = $cond; Label = $label }); return }
     if ($cond) { $script:pass++; Write-Host "PASS  $label" }
     else { $script:fail++; Write-Host "FAIL  $label" -ForegroundColor Red }
 }
@@ -791,6 +797,33 @@ try {
 
         $animMid = $ovA.Left + [int]($ovA.Width / 2)
         $animExpandH = $ovA.Height
+        # T2923: every check below samples a 180ms, clock-driven animation.
+        # When the box is loaded (another lane's build, a sweep) the UI thread
+        # can be starved for the whole of it: the first tick then lands with
+        # the card already at its target (frames=64,64,64 / frames=152) and the
+        # glide's 50ms terminal capture gives up, so the frame checks go red
+        # while the product did what it should - drop frames, keep the clock.
+        # It went red that way with the row running EXCLUSIVE, so scheduling
+        # alone cannot cure it. So the collapse+expand pair runs as a TRIAL
+        # (verdicts recorded, not counted) and is toggled again when any of
+        # them missed; the last attempt is asserted for real. A build whose
+        # animation is gone misses on every attempt, so it still goes red -
+        # the retries cost a defect time, never its verdict.
+        $animAttempts = 3
+        for ($animAttempt = 1; $animAttempt -le $animAttempts; $animAttempt++) {
+        # Assigned in the branches, not through an `if` expression: an EMPTY
+        # list returned from one unrolls to $null and the trial never starts.
+        if ($animAttempt -lt $animAttempts) { $script:trial = [System.Collections.ArrayList]::new() } else { $script:trial = $null }
+        if ($animAttempt -gt 1) {
+            # A starved attempt still toggled twice, so the card should be
+            # expanded again; if a click went missing, put it back first.
+            $ovR = Get-Overlay $appPid $top
+            if ($ovR -and $ovR.Height -lt $animExpandH) {
+                Send-TestMouse -Window $top -Target ([IntPtr]$ovR.Hwnd) `
+                    -X $animMid -Y ($ovR.Top + [int]($oneLineH / 2)) | Out-Null
+                Start-Sleep -Milliseconds 1000
+            }
+        }
         foreach ($dir in @('collapse', 'expand')) {
             Clear-Content $errlog -ErrorAction SilentlyContinue
             $ovNow = Get-Overlay $appPid $top
@@ -801,6 +834,13 @@ try {
             Send-TestMouse -Window $top -Target ([IntPtr]$ovNow.Hwnd) `
                 -X $animMid -Y ($ovNow.Top + [int]($oneLineH / 2)) | Out-Null
             Start-Sleep -Milliseconds 700   # 180ms of animation, generously
+            # T2923: ...and under load, until the glide that went up has come
+            # down (its end line is what the T2252 checks read), up to 3s more.
+            for ($animW = 0; $animW -lt 20; $animW++) {
+                $wl = @(Get-Content $errlog -ErrorAction SilentlyContinue)
+                if (-not ($wl -match 'banner glide begin') -or ($wl -match 'banner glide end')) { break }
+                Start-Sleep -Milliseconds 150
+            }
 
             $a = Get-AnimFrames
             # No toggle line at all means no debug logging at all - a release
@@ -919,7 +959,12 @@ try {
             # run is the sequence with the trailing 255s stripped off.
             Write-Host "INFO  T677 $dir : alphas=$($a.Alphas -join ',')"
             $run = @($a.Alphas)
-            while ($run.Count -gt 0 -and $run[-1] -eq 255) { $run = @($run[0..($run.Count - 2)]) }
+            # T2923: by count, not by `$run[0..($run.Count - 2)]` - on a
+            # 1-element run that range is 0..-1, which is TWO elements, so a
+            # body that never faded (alphas all 255) looped here forever.
+            $keep = $run.Count
+            while ($keep -gt 0 -and $run[$keep - 1] -eq 255) { $keep-- }
+            $run = @(if ($keep -gt 0) { $run[0..($keep - 1)] })
             if ($dir -eq 'expand') {
                 # An expand's own last frame IS 255, so stripping ate it -
                 # put the sequence back and let monotonicity carry the claim.
@@ -966,6 +1011,17 @@ try {
                         "T149 (expand): the band came back to its full height ($($ovEnd.Height) px)"
                 }
             }
+        }
+        $animTrial = $script:trial
+        $script:trial = $null
+        if ($null -eq $animTrial) { break }   # the last attempt asserted for real
+        $animMissed = @($animTrial | Where-Object { -not $_.Cond })
+        if ($animMissed.Count -eq 0) {
+            foreach ($animE in $animTrial) { Assert $animE.Cond $animE.Label }
+            if ($animAttempt -gt 1) { Write-Host "INFO  T2923 the toggle pair held on attempt $animAttempt of $animAttempts" }
+            break
+        }
+        Write-Host "INFO  T2923 attempt $animAttempt of ${animAttempts}: $($animMissed.Count) frame-sampled check(s) missed (first: $($animMissed[0].Label)) - the UI thread was starved; toggling again"
         }
     }
 
