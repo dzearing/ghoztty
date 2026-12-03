@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-03T09:36:26-08:00",
-    "commit":  "5b2b64b3b0",
+    "generated":  "2026-12-03T10:52:58-08:00",
+    "commit":  "65fc376565",
     "uncommitted":  [
-                        "test/win32/frame-pacing.ps1"
+                        "test/win32/ipc-stall-report.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -256,6 +256,7 @@
                   "test/win32/ipc-remote.ps1":  "0b04d29b3811303ab1d8eda3436ce4323070ca343600d3738e75641274fca880",
                   "test/win32/ipc-send-keys-fidelity.ps1":  "d0a06c8945ec9595b14d04eb46613389577dc4c43cb63277b103c269c2e6414e",
                   "test/win32/ipc-silent-client.ps1":  "541aacd085ecd592bae59d2cd7809474dc3f096f9bf440c302261207248febd6",
+                  "test/win32/ipc-stall-report.ps1":  "f7753a2de986b5b27fa1845a20584b920b1666d08a94a87c7b7116627179820e",
                   "test/win32/ipc-startup-latency.ps1":  "230848e3814fe409b63e9627df1db6515aea7f3041b6cae9ad59e756e112b58a",
                   "test/win32/ipc-stash.ps1":  "c0e4c197d33d6da21ccd8d05e87bfd22f9b60d1850d04b4ad0994a11efb7a162",
                   "test/win32/ipc-target-exists-note.ps1":  "14306ebd394ad8f2cc5e09f4ab26d2422dca04dedd0bde4c35d2e3db94e3bcfa",

@@ -1070,6 +1070,10 @@ test {
     // before answering (T1612), same no-OS-imports deal.
     _ = @import("win32/ipc_session_await.zig");
 
+    // When the win32 IPC listener reports a request stuck on the GUI thread,
+    // and which stage it is stuck in (T2934), same no-OS-imports deal.
+    _ = @import("win32/ipc_stall_report.zig");
+
     // The dial behind `+new-remote-window`, carried off the GUI thread
     // (T3022): job lifetime across listener and worker, and the CLI sentences.
     _ = @import("win32/ipc_remote_dial.zig");

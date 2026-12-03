@@ -1,14 +1,17 @@
 {
     "guard":  "ipc-silent-client",
     "script":  "test/win32/ipc-silent-client.ps1",
-    "generated":  "2026-11-16T03:45:13-08:00",
-    "commit":  "dfc32256e",
+    "generated":  "2026-12-03T10:09:59-08:00",
+    "commit":  "65fc376565",
     "uncommitted":  [
                         "src/apprt/win32/IpcServer.zig"
                     ],
     "files":  {
                   "src/apprt/win32/ipc_pipe_io.zig":  "413b22076f0481ab03697b2cc0d68a2830f77216fc7f3f7fc3033185c32739ae",
-                  "src/apprt/win32/IpcServer.zig":  "d52089f909a9bad6600892d1cc80030a3dccfa7b251a5215fb1b16bc0d4b6570",
+                  "src/apprt/win32/IpcServer.zig":  "b4c52edb42223d499bd9f2ff1a1be33d9ce8f9e849fe4f1e1253822190af50c7",
                   "test/win32/ipc-silent-client.ps1":  "541aacd085ecd592bae59d2cd7809474dc3f096f9bf440c302261207248febd6"
-              }
+              },
+    "code":  {
+                 "test/win32/ipc-silent-client.ps1":  "code1:777dfd85a18f04b0567dadfebec58776b1bddc88cd4b3e9d26fa67b8c7152927"
+             }
 }

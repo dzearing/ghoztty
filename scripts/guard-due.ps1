@@ -631,6 +631,17 @@ $GuardTable = @(
             'src\apprt\win32\ipc_session_await.zig'
         )
     },
+    # A request the GUI thread is slow to answer is logged with its stage -
+    # queued or handling - instead of waiting silently (T2934).
+    [pscustomobject]@{
+        Name   = 'ipc-stall-report'
+        Script = 'test\win32\ipc-stall-report.ps1'
+        Stamp  = 'test\win32\ipc-stall-report.stamp.json'
+        Covers = @(
+            'test\win32\ipc-stall-report.ps1',
+            'src\apprt\win32\ipc_stall_report.zig'
+        )
+    },
     # A +rearrange that drops a pane ENDS its session; one that keeps every
     # pane ends none (T128): the swap and the sessionSpared rule.
     [pscustomobject]@{

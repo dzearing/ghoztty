@@ -1,12 +1,11 @@
 {
     "guard":  "printclient-audit",
     "script":  "test/win32/printclient-audit.ps1",
-    "generated":  "2026-12-03T08:49:07-08:00",
-    "commit":  "5b2b64b3b0",
+    "generated":  "2026-12-03T10:10:57-08:00",
+    "commit":  "65fc376565",
     "uncommitted":  [
-                        "src/apprt/win32/hero_snap_schedule.zig",
-                        "src/apprt/win32/pane_capture.zig",
-                        "src/apprt/win32/Surface.zig"
+                        "src/apprt/win32/ipc_stall_report.zig",
+                        "src/apprt/win32/IpcServer.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -187,13 +186,14 @@
                   "src/apprt/win32/ipc_session_await.zig":  "42e2b579eea7804bfafdd0a4f26b4cdb48b460a33e2a5013fd9a3d3b0052b19c",
                   "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
                   "src/apprt/win32/ipc_shortcut_guide.zig":  "82a11ae4fa9ea1831349487a5a25cdc7bf8541442e912b8113737b029a6d7fea",
+                  "src/apprt/win32/ipc_stall_report.zig":  "2501d4e197c025d9a1a10a02acf05fdf0490f972bffb227633d98768c8e5dc6c",
                   "src/apprt/win32/ipc_stash.zig":  "4bf8450bd00569112a11a8e24ccbbe94c4275922d2aaf948c2b85d25aa422706",
                   "src/apprt/win32/ipc_version.zig":  "75ab33638664ca831e4189bd34059d5153002f8f0acb23d81fab4f8219f0b065",
                   "src/apprt/win32/ipc_whats_new.zig":  "35f9a55aca347095990a162cba08e95edf95b3ff9440b04c9dd58370a58e1d10",
                   "src/apprt/win32/ipc_workspaces.zig":  "c9b57d7078145c2e43b355192d211ed5eeff61b8484c57a706b13011766c0648",
                   "src/apprt/win32/IpcHandlers.zig":  "8a058458367ed01d03ce5384b15ced2cbdf1edc0e34d3c0ff8ff07db83cc914f",
                   "src/apprt/win32/IpcRegistry.zig":  "4337c643db3bcd081f639932420132e3b87f44213f8199f16de1b76e58d40e50",
-                  "src/apprt/win32/IpcServer.zig":  "d52089f909a9bad6600892d1cc80030a3dccfa7b251a5215fb1b16bc0d4b6570",
+                  "src/apprt/win32/IpcServer.zig":  "b4c52edb42223d499bd9f2ff1a1be33d9ce8f9e849fe4f1e1253822190af50c7",
                   "src/apprt/win32/job_escape.zig":  "060f58a8a8739baf8246aaca8cf5d4a0e6113bfa69e981fdc2282ea8a060cb7e",
                   "src/apprt/win32/job_object.zig":  "33642e779f1f12facb8014d1cac70b0e60677f145149876e79be44755c87d525",
                   "src/apprt/win32/job_spawn.zig":  "fc29b31b0b0c07379fdfec6a60851d74c0aca08d4faf4d3459ad45421486649a",

@@ -751,6 +751,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = viewer file reads at disk speed, which every viewer harness except viewer-slow-path.ps1 runs under; set, every document read and resource read sleeps that long first, simulating a slow or network path wherever the read runs. Debug builds only (T3245)."
         },
+        "GHOZTTY_TEST_IPC_HANDLER_DELAY_MS": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "unset = IPC requests are handled at full speed, which every IPC harness except ipc-stall-report.ps1 runs under; set, the GUI thread sleeps that long inside every dispatched request, so the listener's stall report (queued vs handling) can be proven to fire. Debug builds only (T2934)."
+        },
         "GHOZTTY_TEST_PRE_SWITCH": {
             "class": "fault",
             "unset": "shipped-elsewhere",

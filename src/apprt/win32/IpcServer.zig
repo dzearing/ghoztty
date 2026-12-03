@@ -31,6 +31,7 @@ const windows = std.os.windows;
 const App = @import("App.zig");
 const IpcHandlers = @import("IpcHandlers.zig");
 const IpcSessionAwait = @import("ipc_session_await.zig");
+const stall_report = @import("ipc_stall_report.zig");
 const pipe_io = @import("ipc_pipe_io.zig");
 const w32 = @import("win32.zig");
 const internal_os = @import("../../os/main.zig");
@@ -130,6 +131,10 @@ shutdown: std.atomic.Value(bool) = .{ .raw = false },
 /// way instead of guessed at.
 perf: bool = false,
 
+/// T2934 test seam (Debug only, `ipc_stall_report.test_delay_env`): how long
+/// the GUI thread sleeps inside each dispatched request. Zero otherwise.
+test_delay_ms: u32 = 0,
+
 /// How many listener threads are still able to post marshal messages.
 /// Each decrements this as its very last statement; deinit spins until it
 /// reaches zero, draining WM_APP_IPC meanwhile so an in-flight request
@@ -147,6 +152,10 @@ pub const Pending = struct {
     /// request up, so the listener can split its wait into queue latency
     /// (post → pickup) and handler time (pickup → done).
     gui_start: ?std.time.Instant = null,
+    /// T2934: set by the GUI thread the instant it starts on the request,
+    /// always (not only under GHOZTTY_PERF), so a stalled wait can say whether
+    /// the request is still queued or inside its handler.
+    picked_up: std.atomic.Value(bool) = .{ .raw = false },
     /// T1612: the panes this request created whose agent session was still
     /// binding when the handler returned. Filled by the GUI thread; the
     /// listener holds the reply until they settle (`awaitSessions`).
@@ -239,6 +248,7 @@ pub fn init(self: *IpcServer, app: *App) BindError!void {
         .path_w = path_w,
         .path = path,
         .perf = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_PERF"),
+        .test_delay_ms = stall_report.testDelayFromEnv(),
     };
     self.pipes[0] = first;
 
@@ -498,7 +508,7 @@ fn serveOne(self: *IpcServer, pipe: windows.HANDLE, accept_start: ?std.time.Inst
     }
     const posted: ?std.time.Instant =
         if (self.perf) (std.time.Instant.now() catch null) else null;
-    pending.done.wait();
+    waitReporting(&pending, body);
     if (pending.remote_dial) |job| {
         if (pending.response) |placeholder| self.alloc.free(placeholder);
         pending.response = self.runRemoteDial(job);
@@ -514,6 +524,37 @@ fn serveOne(self: *IpcServer, pipe: windows.HANDLE, accept_start: ?std.time.Inst
     defer self.alloc.free(response);
     self.writeFramed(conn, response);
     return true;
+}
+
+/// Wait for the GUI thread to finish `pending` - with no timeout, exactly as
+/// before (a handler that has started must be allowed to finish) - but say so
+/// in the log when it is slow, naming the verb and whether it is still queued
+/// or inside its handler (T2934; policy in `ipc_stall_report.zig`). A stall
+/// that used to leave nothing behind but the CLI's 30s timeout now leaves the
+/// stage it was stuck in.
+fn waitReporting(pending: *Pending, body: []const u8) void {
+    var timer = std.time.Timer.start() catch {
+        pending.done.wait();
+        return;
+    };
+    var last_report: ?u64 = null;
+    while (true) {
+        const elapsed_ms = timer.read() / std.time.ns_per_ms;
+        if (stall_report.due(elapsed_ms, last_report)) {
+            last_report = elapsed_ms;
+            const st = stall_report.stage(pending.picked_up.load(.acquire));
+            log.warn("IPC request action={s} still waiting after {d}ms - {s}", .{
+                actionOf(body), elapsed_ms, st.describe(),
+            });
+        }
+        pending.done.timedWait(stall_report.nextWaitMs(elapsed_ms) * std.time.ns_per_ms) catch continue;
+        break;
+    }
+    if (last_report != null) {
+        log.warn("IPC request action={s} answered by the GUI thread after {d}ms", .{
+            actionOf(body), timer.read() / std.time.ns_per_ms,
+        });
+    }
 }
 
 /// A request read that did not complete. A timeout (silent client) or a
@@ -626,6 +667,8 @@ pub fn serveOnGuiThread(pending: *Pending) void {
         return;
     }
     if (self.perf) pending.gui_start = std.time.Instant.now() catch null;
+    pending.picked_up.store(true, .release);
+    if (self.test_delay_ms > 0) std.Thread.sleep(@as(u64, self.test_delay_ms) * std.time.ns_per_ms);
     // Saved and restored rather than cleared: a handler can pump WM_APP_IPC
     // (the local-agent resolve does) and serve a second request inside its
     // own dispatch, which must neither see nor clobber this one's panes.
