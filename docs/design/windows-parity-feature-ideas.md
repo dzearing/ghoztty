@@ -885,3 +885,11 @@ as the digest that showed them.
 - Moving between screens never blurs the text (a window dragged to a monitor at another scale redraws sharp on arrival and keeps each pane's column count)
 - A paste lands where you are looking (a paste just after focus moved outlines the pane that received it)
 - A memory limit for history that you set (one cap on all panes' scrollback memory; idle panes' oldest history trims first, marked where it was cut)
+
+## 2026-12-03
+
+- Open where there is room (the machine chooser offers "the quietest machine" first, from its live CPU and memory readings; one key opens there)
+- A new window on another machine starts in the matching folder (opening a remote window from a project pane offers the same project on the target)
+- A struggling machine says so on its windows (the machine pill turns amber and shows the number when a remote machine's CPU or memory is pinned)
+- Call your machines what you call them (a short name set in the chooser shows on the pill, the window title and Alt+Tab)
+- A graphics reset leaves a receipt (new angle on the driver-reset ideas: one quiet line says the display driver restarted and nothing was lost)
