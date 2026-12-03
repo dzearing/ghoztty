@@ -1,0 +1,16 @@
+{
+    "guard":  "pane-hwnd-reap",
+    "script":  "test/win32/pane-hwnd-reap.ps1",
+    "generated":  "2026-12-03T03:46:58-08:00",
+    "commit":  "96197a0b59",
+    "uncommitted":  [
+                        "test/win32/pane-hwnd-reap.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/surface_reap.zig":  "ba55e7ecb6cec9383f704064427889dc276ac8dff7e46844f8a4a790e6b586e9",
+                  "test/win32/pane-hwnd-reap.ps1":  "28acf55396bded8ee9347cb57dcc1a4aec72eb8a13d59e5bf0bf2d7ed22108df"
+              },
+    "code":  {
+                 "test/win32/pane-hwnd-reap.ps1":  "code1:e965a3bb626eaf70fd97758ed0c967965e236c2225bc12efc02f6011a5184b94"
+             }
+}

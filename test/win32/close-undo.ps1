@@ -46,6 +46,7 @@ $ErrorActionPreference = 'Continue'
 $script:failures = 0
 $script:passes = 0
 $tmp = Join-Path $env:TEMP "ghoztty-t1825-$PID"
+$appLog = Join-Path $env:TEMP "ghoztty-t1825-app-$PID.log"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 
 function Assert($name, $cond) {
@@ -133,6 +134,16 @@ function Wait-Until([scriptblock]$Probe, [int]$Seconds = 6) {
     return $false
 }
 
+# T2921: a closed pane's window, once its undo expires, is either destroyed or
+# PARKED in its top-level's pool for the next pane (T2597, `pane_pool.zig`) -
+# hidden, and the app logs the park. Both are the close happening for real;
+# a window still visible, or hidden with no park logged, is not.
+function Get-ParkCount { @(Select-String -Path $appLog -Pattern 'terminal pane window parked for reuse' -ErrorAction SilentlyContinue).Count }
+function Test-PaneWindowReleased([IntPtr]$Hwnd, [int]$ParkedBefore) {
+    if (-not (Test-TestWindowExists -Window $Hwnd)) { return $true }
+    return (-not (Test-TestWindowVisible -Window $Hwnd)) -and ((Get-ParkCount) -gt $ParkedBefore)
+}
+
 # Press a ctrl+shift chord at the pane that has the keyboard.
 function Send-Chord($top, $hwnd, [string]$Key) {
     [void](Focus-TestWindow -Window $top -Child ([IntPtr]$hwnd))
@@ -174,7 +185,7 @@ try {
     "== phase A: local panes (session-persistence off)"
     $timeout = if ($NegativeControl) { '0' } else { '6s' }
     if ($NegativeControl) { "  NEGATIVE CONTROL: undo-timeout=0 disables undo - this run MUST fail" }
-    $app = Start-OnTestDesktop -Exe $Exe -Arguments @('--session-persistence=false', "--undo-timeout=$timeout")
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $appLog -Arguments @('--session-persistence=false', "--undo-timeout=$timeout")
     Start-Sleep -Seconds 3
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
     if ($top -eq [IntPtr]::Zero) { "  SETUP FAIL: top window not found"; $script:failures++; return }
@@ -303,10 +314,11 @@ try {
     Assert "the first window is untouched" ((Test-TestWindowVisible -Window $top) -and $null -ne (Get-LeafById $u1Id))
 
     "== 5: when the undo expires, the close happens for real"
+    $parkedBefore = Get-ParkCount
     $code = Invoke-Cli "+close --target=u1"
     Assert "+close u1 exit 0 (expiry)" ($code -eq 0)
     Assert "u1 left +list (expiry)" (Wait-Until { $null -eq (Get-LeafById $u1Id) })
-    Assert "u1's HWND is destroyed once the 6s undo runs out" (Wait-Until { -not (Test-TestWindowExists -Window ([IntPtr]$h1)) } 14)
+    Assert "u1's HWND is destroyed or parked for reuse once the 6s undo runs out" (Wait-Until { Test-PaneWindowReleased ([IntPtr]$h1) $parkedBefore } 14)
     Assert "u1's shell has exited" (Wait-Until { -not (Test-ProcAlive $u1Pid) } 6)
     # The tab's undo is the newest entry left (it was undone, so nothing): the
     # chord must find nothing and change nothing.

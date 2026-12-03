@@ -1,10 +1,12 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-03T02:41:05-08:00",
-    "commit":  "b2c3a7f0d4",
+    "generated":  "2026-12-03T03:49:41-08:00",
+    "commit":  "96197a0b59",
     "uncommitted":  [
-                        "test/win32/daily-publish.ps1"
+                        "test/win32/close-undo.ps1",
+                        "test/win32/pane-hwnd-reap.ps1",
+                        "test/win32/rearrange-undo.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -114,7 +116,7 @@
                   "test/win32/close-force.ps1":  "0fffe6c87062dbf108451b2f9d97427350c9ca7f4126c3c366b26d697330d88d",
                   "test/win32/close-glyph-white.ps1":  "dcf7912738f8f94364e2d051371757c4d901b6766bb4d093acb6ad079659954f",
                   "test/win32/close-overlays.ps1":  "d58603f63c6237cf24217e4d524f09d0f2a5aa66752f16d75ad6fb2237fd97b2",
-                  "test/win32/close-undo.ps1":  "f0d5e471acf3b10c6ac9905e916ae094a11c43677818827586974b990f164c42",
+                  "test/win32/close-undo.ps1":  "9d2050336f2439ea919da3cd10a491d0908060714c2864028a91e9ea81b82bed",
                   "test/win32/color-contrast.ps1":  "a0d85f63a9efea20b550fb7fe4add84e412859a53a40eca2937b5e08353c698f",
                   "test/win32/command-registry.ps1":  "f4cb7125410302bde2dcfeb1f14cbb662e3a5772d67686f8c0d9e33b0ce12278",
                   "test/win32/command-resolve-audit.ps1":  "01120dbe18e6961dbb2a463fdbba0632e52388a374252a20b266a88be81e5125",
@@ -317,7 +319,7 @@
                   "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc",
                   "test/win32/pane-elevation.ps1":  "8953b1697455b74633368d0c0b62081682896fba7ff995b826e1eafe1736ad78",
                   "test/win32/pane-grab-handle.ps1":  "d0abccbdc04d0e399b5fda02f14e3d701d8f6e99ed1d54f217023af089745c6c",
-                  "test/win32/pane-hwnd-reap.ps1":  "185153248b7cd21716ac8a746d9094bf13619bdc0307208032e935bec4381916",
+                  "test/win32/pane-hwnd-reap.ps1":  "28acf55396bded8ee9347cb57dcc1a4aec72eb8a13d59e5bf0bf2d7ed22108df",
                   "test/win32/pane-id.ps1":  "4aaa0089b0f1084148538bcae2b37a6bcd0bde75fac78374b5b1bf9ad4ce9325",
                   "test/win32/pane-ingest-ab.ps1":  "5e6aff0e0aaf6c5557507b79354171161e1a4a198d6ee5d3f9c1af3e23d42621",
                   "test/win32/pane-ingest-lag.ps1":  "1edc18cdbb6b7cf3450ee030f4a674d3a94e77b7d96a63a70e4a3d9197616dcf",
@@ -385,7 +387,7 @@
                   "test/win32/rearrange-restore.ps1":  "236584ba6e7369a959b5fe0f7e6237033df077586c43ad76e3c6e01d7bff68e6",
                   "test/win32/rearrange-session-drop.ps1":  "a1c956873be1e622359375a26f6a68948a47d4ee57a700c47a1ea54f9b9bec0a",
                   "test/win32/rearrange-tab-drop.ps1":  "3481066c2100ef71731368fe8ca02bf77846594541992995295334d0612b55fc",
-                  "test/win32/rearrange-undo.ps1":  "359bdc46a1a8c8c4f103b2052df020d8ba4edac5f5ca5db1ace0878ff4be341b",
+                  "test/win32/rearrange-undo.ps1":  "3d0b8471916a4521adc0041c34b000819593aa5edf3d9b7ab533fee40b577559",
                   "test/win32/rearrange-viewer.ps1":  "ee522f1930125af3207f34809aaf274f7d85e981e312a7cf575e1580d4c6a9ff",
                   "test/win32/rearrange-window-drop.ps1":  "722e98f630f17003e80b241a69b007f7a7c2eea559fccfce8c9c695ed6b5435e",
                   "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3",

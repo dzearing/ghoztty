@@ -34,6 +34,7 @@ $ErrorActionPreference = 'Continue'
 $script:failures = 0
 $script:passes = 0
 $tmp = Join-Path $env:TEMP "ghoztty-t2234-$PID"
+$appLog = Join-Path $env:TEMP "ghoztty-t2234-app-$PID.log"
 New-Item -ItemType Directory -Force $tmp | Out-Null
 
 function Assert($name, $cond) {
@@ -149,6 +150,16 @@ function Wait-Until([scriptblock]$Probe, [int]$Seconds = 6) {
     return $false
 }
 
+# T2921: a closed pane's window, once its undo expires, is either destroyed or
+# PARKED in its top-level's pool for the next pane (T2597, `pane_pool.zig`) -
+# hidden, and the app logs the park. Both are the close happening for real;
+# a window still visible, or hidden with no park logged, is not.
+function Get-ParkCount { @(Select-String -Path $appLog -Pattern 'terminal pane window parked for reuse' -ErrorAction SilentlyContinue).Count }
+function Test-PaneWindowReleased([IntPtr]$Hwnd, [int]$ParkedBefore) {
+    if (-not (Test-TestWindowExists -Window $Hwnd)) { return $true }
+    return (-not (Test-TestWindowVisible -Window $Hwnd)) -and ((Get-ParkCount) -gt $ParkedBefore)
+}
+
 # Press a ctrl+shift chord at the pane that has the keyboard.
 function Send-Chord($top, $hwnd, [string]$Key) {
     [void](Focus-TestWindow -Window $top -Child ([IntPtr]$hwnd))
@@ -175,7 +186,7 @@ try {
 
     $timeout = if ($NegativeControl) { '0' } else { '6s' }
     if ($NegativeControl) { "  NEGATIVE CONTROL: undo-timeout=0 disables undo - this run MUST fail" }
-    $app = Start-OnTestDesktop -Exe $Exe -Arguments @('--session-persistence=false', "--undo-timeout=$timeout")
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $appLog -Arguments @('--session-persistence=false', "--undo-timeout=$timeout")
     Start-Sleep -Seconds 3
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
     if ($top -eq [IntPtr]::Zero) { "  SETUP FAIL: top window not found"; $script:failures++; return }
@@ -248,11 +259,12 @@ try {
     Assert "the swap is undone" (Wait-Until { (Get-Shape) -eq $shape0 })
 
     "== 5: expiry ends the left-out pane"
+    $parkedBefore = Get-ParkCount
     $code = Invoke-Rearrange $left
     Assert "+rearrange exit 0 (expiry)" ($code -eq 0)
     Assert "B left +list (expiry)" (Wait-Until { $null -eq (Get-LeafById $bId) })
     Assert "B's shell exits once the undo expires" (Wait-Until { -not (Test-ProcAlive $bPid) } 15)
-    Assert "B's HWND is destroyed" (Wait-Until { -not (Test-TestWindowExists -Window ([IntPtr]$hB)) } 5)
+    Assert "B's HWND is destroyed or parked for reuse" (Wait-Until { Test-PaneWindowReleased ([IntPtr]$hB) $parkedBefore } 5)
     [void](Send-Chord $top $hP 'Z')
     Start-Sleep -Milliseconds 1500
     Assert "nothing is left to undo: the layout stays C | P ($(Get-Shape))" ((Get-Shape) -eq "h(0.70,$cId,$paneP)")

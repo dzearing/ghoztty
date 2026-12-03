@@ -265,6 +265,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2514/T2747: explicit 0 or 1 picks the WGL or composition present; unset is the build's default (default_on in gl_comp_present.zig), which every harness that does not set it runs. Harnesses whose subject is the popup path pin 0; pane-banner section 13 and comp-present pin 1."
         },
+        "GHOZTTY_PANE_REUSE": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2597/T2921: 0 turns the closed-pane window pool off, so a closed plain pane's window is reaped (T681) instead of parked for the next pane; unset is the shipped default (pool on), which every harness that does not set it runs, and pane-hwnd-reap.ps1 arm B proves the pooled windows are reused."
+        },
         "GHOZTTY_PANE_LAYER": {
             "class": "enable",
             "unset": "shipped-elsewhere",

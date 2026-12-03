@@ -1,12 +1,10 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-03T03:14:00-08:00",
-    "commit":  "e7ceb4c665",
+    "generated":  "2026-12-03T03:47:09-08:00",
+    "commit":  "96197a0b59",
     "uncommitted":  [
-                        "src/apprt/win32/LocalAgent.zig",
-                        "src/remote/agent/single_instance.zig",
-                        "src/remote/tcp_dial.zig"
+                        "test/win32/seam-audit.registry.json"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -709,6 +707,6 @@
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",
                   "test/win32/lib/SeamAudit.ps1":  "209b551bd95a6e77fbd4c47f40dd4cd8401b81b6c43503acd9ca77534c171b82",
                   "test/win32/seam-audit.ps1":  "e7ef6b8614ad022f48f0cfa94c7183270545ba2d3f29fc2e0b14669429e6c586",
-                  "test/win32/seam-audit.registry.json":  "342000486856887093d17f320320baa13fad42a749fd3edc992d2d619bafd743"
+                  "test/win32/seam-audit.registry.json":  "cd5367d24f814eb0b35df8f8501a0234e53712c5c15df4f3cb6c26ffc1652045"
               }
 }

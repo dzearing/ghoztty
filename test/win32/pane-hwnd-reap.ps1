@@ -22,15 +22,27 @@
 # arm C is what proves the app survives that path rather than destroying
 # somebody else's window.
 #
+# AND SINCE T2597 a closed plain pane's window is usually not reaped at all: it
+# is parked, hidden, in its top-level's pool for the next pane to take
+# (`pane_pool.zig`). A parked window and a T681-leaked one look identical to an
+# enumeration - both hidden children - so arm B proves the pool by REUSE (the
+# next panes take the parked windows and the count does not grow), and arm D
+# proves the reap itself with the pool switched off (T2921: this script and two
+# undo harnesses went red for three weeks asserting "destroyed" over a window
+# the pool was holding on purpose).
+#
 # Arms:
-#   A. control - three panes, three GhozttyTerminal children.
-#   B. after closing two, exactly one child remains (and no HIDDEN leftovers),
-#      the app has not crashed, and the surviving pane is LIVE - a reap that
-#      took the wrong window would show up here.
+#   A. control - three panes, three GhozttyTerminal children (reuse on, the
+#      default).
+#   B. close two: one pane left on screen, at most the closed ones parked, the
+#      app alive, the survivor LIVE; then two new splits TAKE the parked
+#      windows - three children, none hidden - and a pane on one is LIVE.
 #   C. close the whole window, then open a fresh one: the app is still running
 #      and the new pane is LIVE.
+#   D. GHOZTTY_PANE_REUSE=0, fresh app: close two, exactly one child remains
+#      with no hidden leftovers (the T681 reap), and the survivor is LIVE.
 #
-# -NegativeControl inverts arm B's count assertion and MUST fail.
+# -NegativeControl inverts B5's reuse check and D2's count and MUST fail.
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
 #   powershell -NoProfile -File test\win32\pane-hwnd-reap.ps1
@@ -98,63 +110,134 @@ function Wait-PaneCount([int64]$top, [int]$want, [int]$timeoutSec = 20) {
     return , $seen
 }
 
+# Every CLI call, under Continue: the script runs under Stop, and there a
+# stderr line from a redirected native call throws in PowerShell 5.1 (T2176,
+# native-stderr-audit). The verbs' answers are not read; the window count is.
+function Invoke-Ghz {
+    $ErrorActionPreference = 'Continue'
+    & $exe @args 2>&1 | Out-Null
+}
+
+function Wait-Until([scriptblock]$Cond, [int]$timeoutSec = 20) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    do {
+        if (& $Cond) { return $true }
+        Start-Sleep -Milliseconds 400
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+# Launch the app on the test desktop (persistence off - this script closes
+# panes and windows and then counts what is left; a restore of the previous
+# run's layout would seed panes nobody in here created), size its window, and
+# build the three-pane control. Returns the top-level handle, or throws.
+function Start-ThreePanes([string]$Tag) {
+    $script:app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @(
+        '--config-default-files=false', '--session-persistence=false')
+    $script:appPid = $script:app.Pid
+    Assert (-not (Test-TestDesktopLeak -ProcessId $script:appPid)) "$Tag GUI is NOT enumerable on the interactive desktop"
+
+    $t = Wait-TestWindow -ProcessId $script:appPid -Class 'GhozttyWindow' -TimeoutMs 20000
+    Assert ($t -ne [IntPtr]::Zero) "$Tag top-level window appeared"
+    if ($t -eq [IntPtr]::Zero) { throw 'no window' }
+    [void](Set-TestWindowPos -Window ([IntPtr]$t) -X 40 -Y 40 -Width 1200 -Height 820)
+
+    # One split at a time, each waited for: the second names the pane the first
+    # created, and a `+split` fired before the window has its first pane is a
+    # race that shows up as a missing pane three assertions later.
+    $base = Wait-PaneCount ([int64]$t) 1
+    Assert ($base.Count -eq 1) "${Tag}0 the window starts with one pane (saw $($base.Count))"
+    Invoke-Ghz +split --target=window-1 --name=t681b --direction=right
+    [void](Wait-PaneCount ([int64]$t) 2)
+    Invoke-Ghz +split --pane=t681b --name=t681c --direction=down
+    $panes = Wait-PaneCount ([int64]$t) 3
+    Assert ($panes.Count -eq 3) "${Tag}1 three panes are three child windows (saw $($panes.Count))"
+    if ($panes.Count -ne 3) { throw 'splits did not land' }
+    return $t
+}
+
 $td = New-TestDesktop -Interactive:$Interactive
 Kill-RepoInstances
 
 try {
-    # persistence: off - this script closes panes and windows and then counts
-    # what is left; a restore of the previous run's layout would seed panes
-    # nobody in here created.
-    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @(
-        '--config-default-files=false', '--session-persistence=false')
-    $appPid = $app.Pid
-    Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'GUI is NOT enumerable on the interactive desktop'
+    # ---- A/B. the default: closed pane windows are POOLED (T2597) ---------
+    # Since T2597 a closed plain pane's window is not destroyed: it is parked,
+    # hidden, for the next pane in the same top-level (`pane_pool.zig`), which
+    # bounds the GPU allocations a plain WGL child leaves behind. So what this
+    # arm proves is no longer "gone" but "BOUNDED": the parked windows are
+    # hidden, no more of them than panes were closed, and the next panes TAKE
+    # them - the child count after re-splitting is back at three, not five.
+    # A window leaked the T681 way would be hidden too, and would never be
+    # taken; that is the difference B5 measures. (T2921)
+    Remove-Item Env:GHOZTTY_PANE_REUSE -ErrorAction SilentlyContinue
+    $top = Start-ThreePanes 'A'
 
-    $top = Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow' -TimeoutMs 20000
-    Assert ($top -ne [IntPtr]::Zero) 'top-level window appeared'
-    if ($top -eq [IntPtr]::Zero) { throw 'no window' }
-    [void](Set-TestWindowPos -Window ([IntPtr]$top) -X 40 -Y 40 -Width 1200 -Height 820)
-
-    # ---- A. control -------------------------------------------------------
-    # One split at a time, each waited for: the second names the pane the first
-    # created, and a `+split` fired before the window has its first pane is a
-    # race that shows up as a missing pane three assertions later.
-    $base = Wait-PaneCount ([int64]$top) 1
-    Assert ($base.Count -eq 1) "A0 the window starts with one pane (saw $($base.Count))"
-    & $exe +split --target=window-1 --name=t681b --direction=right 2>&1 | Out-Null
-    [void](Wait-PaneCount ([int64]$top) 2)
-    & $exe +split --pane=t681b --name=t681c --direction=down 2>&1 | Out-Null
-    $panes = Wait-PaneCount ([int64]$top) 3
-    Assert ($panes.Count -eq 3) "A1 three panes are three child windows (saw $($panes.Count))"
-    if ($panes.Count -ne 3) { throw 'splits did not land' }
-
-    # ---- B. the reap ------------------------------------------------------
-    & $exe +close --target=t681c 2>&1 | Out-Null
-    & $exe +close --target=t681b 2>&1 | Out-Null
-    $left = Wait-PaneCount ([int64]$top) 1
-    $countOk = ($left.Count -eq 1)
-    if ($NegativeControl) { $countOk = -not $countOk }
-    Assert $countOk "B1 the two closed panes' child windows are gone (saw $($left.Count), want 1)"
-    Assert (@($left | Where-Object { -not $_.Visible }).Count -eq 0) `
-        'B2 nothing hidden is left behind under the window'
+    Invoke-Ghz +close --target=t681c
+    Invoke-Ghz +close --target=t681b
+    # A `+close` first holds the pane for its 6s close-undo (T1791); only when
+    # that expires is the pane freed and its window handed to the pool. Wait
+    # for the app to say both windows were parked, so B5's splits find them.
+    $parkedLines = 0
+    [void](Wait-Until {
+            $script:parkedLines = @(Select-String -Path $errlog -Pattern 'terminal pane window parked for reuse' -ErrorAction SilentlyContinue).Count
+            $script:parkedLines -ge 2 } 20)
+    $left = @(Get-PaneWindows ([int64]$top))
+    $visible = @($left | Where-Object { $_.Visible })
+    Assert ($visible.Count -eq 1) "B1 one pane is left on screen (saw $($visible.Count) visible of $($left.Count))"
+    Assert ($script:parkedLines -eq 2 -and $left.Count -eq 3) `
+        "B2 once the undo expires both closed windows are parked, no more (log: $($script:parkedLines) parked; $($left.Count) children)"
 
     $alive = Get-Process -Id $appPid -ErrorAction SilentlyContinue
-    Assert ($null -ne $alive) 'B3 the app survived the destroys (no OPENGL32 teardown crash)'
+    Assert ($null -ne $alive) 'B3 the app survived the closes (no OPENGL32 teardown crash)'
 
     Assert (Test-PaneLive -Exe $exe -Target 'window-1' -Tmp $tmp -Tag 'B') `
         'B4 the surviving pane is LIVE: input reaches the child, output returns'
 
+    Invoke-Ghz +split --target=window-1 --name=t681d --direction=right
+    [void](Wait-Until { @(Get-PaneWindows ([int64]$top) | Where-Object { $_.Visible }).Count -eq 2 } 20)
+    Invoke-Ghz +split --pane=t681d --name=t681e --direction=down
+    [void](Wait-Until { @(Get-PaneWindows ([int64]$top) | Where-Object { $_.Visible }).Count -eq 3 } 20)
+    $again = @(Get-PaneWindows ([int64]$top))
+    $reuseLines = @(Select-String -Path $errlog -Pattern 'terminal pane reuses a parked window' -ErrorAction SilentlyContinue).Count
+    $reusedOk = ($again.Count -eq 3 -and @($again | Where-Object { -not $_.Visible }).Count -eq 0 -and $reuseLines -eq 2)
+    if ($NegativeControl) { $reusedOk = -not $reusedOk }
+    Assert $reusedOk "B5 two new panes take the parked windows: three children, none hidden (saw $($again.Count), $(@($again | Where-Object { -not $_.Visible }).Count) hidden; log: $reuseLines reused)"
+    Assert (Test-PaneLive -Exe $exe -Target 't681e' -Tmp $tmp -Tag 'B6') `
+        'B6 a pane on a reused window is LIVE'
+
     # ---- C. the whole-window close, where the reaps land after the free ---
-    & $exe +close --target=window-1 2>&1 | Out-Null
+    Invoke-Ghz +close --target=window-1
     Start-Sleep -Seconds 3
     $alive = Get-Process -Id $appPid -ErrorAction SilentlyContinue
     Assert ($null -ne $alive) 'C1 the app survived closing a whole window of panes'
 
-    & $exe +new-window --target=t681w2 2>&1 | Out-Null
+    Invoke-Ghz +new-window --target=t681w2
     $top2 = Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow' -TimeoutMs 20000
     Assert ($top2 -ne [IntPtr]::Zero) 'C2 a fresh window opens afterwards'
     Assert (Test-PaneLive -Exe $exe -Target 't681w2' -Tmp $tmp -Tag 'C') `
         'C3 the fresh pane is LIVE - no reap took its window'
+    Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'C4 GUI never became visible on the interactive desktop'
+    Kill-RepoInstances
+
+    # ---- D. the reap itself (T681), with the pool switched off ------------
+    # GHOZTTY_PANE_REUSE=0 is the A/B knob, not a workaround: with it the
+    # closed pane's window takes the T681 path - posted to the message-only
+    # window and destroyed from the top of the loop - and that path is still
+    # live for a layered pane, a presenter pane, and a full pool.
+    $env:GHOZTTY_PANE_REUSE = '0'
+    $topD = Start-ThreePanes 'D'
+    Invoke-Ghz +close --target=t681c
+    Invoke-Ghz +close --target=t681b
+    $leftD = Wait-PaneCount ([int64]$topD) 1
+    $countOk = ($leftD.Count -eq 1)
+    if ($NegativeControl) { $countOk = -not $countOk }
+    Assert $countOk "D2 reuse off: the two closed panes' child windows are gone (saw $($leftD.Count), want 1)"
+    Assert (@($leftD | Where-Object { -not $_.Visible }).Count -eq 0) `
+        'D3 reuse off: nothing hidden is left behind under the window'
+    Assert ($null -ne (Get-Process -Id $appPid -ErrorAction SilentlyContinue)) `
+        'D4 the app survived the destroys (no OPENGL32 teardown crash)'
+    Assert (Test-PaneLive -Exe $exe -Target 'window-1' -Tmp $tmp -Tag 'D') `
+        'D5 the surviving pane is LIVE: a reap took no wrong window'
 
     Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'GUI never became visible on the interactive desktop'
     # The try's last statement (body-complete-audit D1): an unwind above skips
@@ -162,6 +245,7 @@ try {
     Complete-TestBody
 }
 finally {
+    Remove-Item Env:GHOZTTY_PANE_REUSE -ErrorAction SilentlyContinue
     Kill-RepoInstances
     Remove-TestDesktop
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

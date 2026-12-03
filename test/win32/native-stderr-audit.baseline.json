@@ -1,6 +1,6 @@
 {
     "note":  "Per-file counts of native-stderr-audit findings: a call of the app (or another native exe) with stderr redirected, in a script running under ErrorActionPreference Stop, where the CLI\u0027s \"Waiting for Ghoztty to answer\" note ends the run (T1215). Recorded 2026-11-24 by T2176; worked down by wrapping each site in Invoke-Tolerant (lib\\NativeTolerant.ps1). May only go DOWN. See docs/design/windows-parity-tasks/T2176.md.",
-    "generated":  "2026-11-24",
+    "generated":  "2026-12-03",
     "files":  {
                   "test\\win32\\background-blur.ps1":  1,
                   "test\\win32\\background-window-frame.ps1":  1,
@@ -31,7 +31,6 @@
                   "test\\win32\\notification-click-real.ps1":  2,
                   "test\\win32\\pane-capture.ps1":  1,
                   "test\\win32\\pane-close-memory.ps1":  1,
-                  "test\\win32\\pane-hwnd-reap.ps1":  6,
                   "test\\win32\\profile-latency.ps1":  1,
                   "test\\win32\\readonly-badge.ps1":  2,
                   "test\\win32\\rearrange-tab-drop.ps1":  2,
