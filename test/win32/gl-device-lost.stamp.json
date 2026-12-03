@@ -1,19 +1,22 @@
 {
     "guard":  "gl-device-lost",
     "script":  "test/win32/gl-device-lost.ps1",
-    "generated":  "2026-11-30T01:50:44-08:00",
-    "commit":  "01fdb219f9",
+    "generated":  "2026-12-02T18:39:35-08:00",
+    "commit":  "f771cbb13d",
     "uncommitted":  [
-                        "src/apprt/win32/WindowPresenter.zig"
+                        "src/apprt/win32/WindowPresenter.zig",
+                        "src/renderer/gl_robust.zig",
+                        "src/renderer/OpenGL.zig",
+                        "test/win32/gl-device-lost.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/WindowPresenter.zig":  "87ab62e2b01cef6ff93b22cfa2d5c13c4b1740e8328d62fbf490996b12368ca0",
-                  "src/renderer/gl_robust.zig":  "e025250fd1194337a3f5cf33c7dbeca409f3f644129cad2e7a3aee7b892e00f4",
-                  "src/renderer/OpenGL.zig":  "a4ec27197e65720be0b08bd641e516273d28797314489c623302a4709f3e27ed",
+                  "src/apprt/win32/WindowPresenter.zig":  "a7fd0653e70858c6a5d6d31825660e55a4c2b58dba04cc49ae21366e66e8cf45",
+                  "src/renderer/gl_robust.zig":  "901dfecf6a198a8953111ace2e335371e2b78a5d5cf1e4cde9adc4413bebb1f3",
+                  "src/renderer/OpenGL.zig":  "37ac71286f7ff5a59d53b8e6b63575a00f76c7c18972491631e292e2265fe432",
                   "src/renderer/Thread.zig":  "1de7cfcabea0d5adb638d73d329791642ada45fa295244193aa139d1417b8fac",
-                  "test/win32/gl-device-lost.ps1":  "3a87a2acf4ebca9c19323687ecd65919747f3691aa09eb9eb245f19246d30711"
+                  "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787"
               },
     "code":  {
-                 "test/win32/gl-device-lost.ps1":  "code1:01f1f2c339b05e6defc7f467a5db697f035247ca0bdac8f10d938045f5233af7"
+                 "test/win32/gl-device-lost.ps1":  "code1:7ab2a96af03644c8dbd6bfd45cd0b4d4471b6cb66d6cf3b37b23d56485900785"
              }
 }

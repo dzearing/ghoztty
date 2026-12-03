@@ -111,19 +111,78 @@ pub const ResetStatus = enum {
 /// waits for that - but never forever: a driver being replaced may never
 /// answer for the old context at all, and the ceiling hands that case to the
 /// ordinary retry backoff below, exactly as before this existed.
+///
+/// THE FLOOR (T4040): on 2026-12-02 the same NVIDIA driver answered NO_ERROR
+/// for the dead context 90ms after a `guilty` loss, so the contract above let
+/// the rebuild run while Windows was still recovering the engine
+/// (LiveKernelEvent 141, VIDEO_ENGINE_TIMEOUT_DETECTED). The new context came
+/// up on a framebuffer the driver itself called "not a hardware accelerated
+/// resource", its first frame's buffers came back GL_OUT_OF_MEMORY, and a
+/// driver thread faulted 0.6s later. A dead context's NO_ERROR is evidence
+/// the reset completed, not proof. So a loss the DRIVER reported (`loss`, the
+/// status first seen) also waits out `reset_settle_floor_ms`, which is longer
+/// than Windows' two-second timeout-detection window plus the engine reset
+/// behind it. A loss nobody reported as a reset (`.none`: the window
+/// presenter rebuilt, which already waited) has no floor.
 pub const Settle = enum { wait, rebuild };
 
 /// The longest a rebuild waits for the reset to report itself complete.
 pub const reset_settle_cap_ms: i64 = 10_000;
 
+/// The least a rebuild waits after a driver-reported loss, whatever the dead
+/// context says (T4040).
+pub const reset_settle_floor_ms: i64 = 4_000;
+
 /// How often the dead context is asked again while it settles.
 pub const reset_settle_poll_ms: u32 = 100;
 
-pub fn settle(status: ResetStatus, waited_ms: i64) Settle {
-    if (!status.lost()) return .rebuild;
+/// `loss`: what the reset status said when the loss was seen (`.none` when
+/// the loss was not a driver reset). `status`: what the dead context says now.
+pub fn settle(loss: ResetStatus, status: ResetStatus, waited_ms: i64) Settle {
     if (waited_ms >= reset_settle_cap_ms) return .rebuild;
-    return .wait;
+    if (status.lost()) return .wait;
+    if (loss.lost() and waited_ms < reset_settle_floor_ms) return .wait;
+    return .rebuild;
 }
+
+/// Whether a GL debug message says the driver cannot back the context it just
+/// handed out (T4040) - the messages that preceded the 2026-12-02 crash, in
+/// the order it logged them:
+///
+/// - `131173` (NVIDIA): "Software processing fallback in framebuffer pipeline.
+///   The framebuffer is not a hardware accelerated resource."
+/// - id `0`, an Error: "Unknown internal debug message. The NVIDIA OpenGL
+///   driver has encountered ..." - the driver reporting its own failure.
+/// - `1285` (GL_OUT_OF_MEMORY, which NVIDIA reports under the error's own
+///   value): "Failed to allocate memory for buffer object."
+///
+/// GL_CONTEXT_LOST is in the set for the same reason. Ordinary API errors (an
+/// invalid enum, an invalid operation) are not: they are our bugs, not the
+/// device's state, and discarding a context for one would loop.
+pub const nv_framebuffer_software_fallback: u32 = 131173;
+pub const GL_OUT_OF_MEMORY: u32 = 0x0505;
+pub const GL_CONTEXT_LOST: u32 = 0x0507;
+pub const GL_DEBUG_TYPE_ERROR: u32 = 0x824C;
+
+pub fn isDriverFault(id: u32, typ: u32) bool {
+    return switch (id) {
+        nv_framebuffer_software_fallback, GL_OUT_OF_MEMORY, GL_CONTEXT_LOST => true,
+        0 => typ == GL_DEBUG_TYPE_ERROR,
+        else => false,
+    };
+}
+
+/// How long after a rebuild a driver fault (`isDriverFault`) discards the new
+/// context rather than being logged and drawn through (T4040). The 12-02 OOM
+/// arrived 10ms after the rebuild and the fault 0.6s after it; a fault this
+/// long after is a different event.
+pub const rebuild_probation_ms: i64 = 3_000;
+
+/// How many rebuilt contexts in a row a driver fault may discard before the
+/// next one is kept anyway. A driver that ALWAYS reports a framebuffer
+/// fallback (some virtual displays might) must not leave the pane blank
+/// forever; eight tries is half a minute of the floor and the backoff.
+pub const max_fault_discards: u32 = 8;
 
 /// How long to wait before rebuild attempt number `attempt` (0-based). The
 /// first try is immediate once the reset reports itself complete (`settle`)
@@ -283,18 +342,54 @@ test "ResetStatus: only GL_NO_ERROR means the context is alive" {
 
 test "settle: a reset still reporting itself is waited out, up to the cap (T2891)" {
     const testing = std.testing;
-    // Completed reset (or a loss the driver never reported, e.g. the window
-    // presenter rebuilt): rebuild now.
-    try testing.expectEqual(Settle.rebuild, settle(.none, 0));
+    // A loss the driver never reported (e.g. the window presenter rebuilt):
+    // rebuild now.
+    try testing.expectEqual(Settle.rebuild, settle(.none, .none, 0));
     // Still resetting: wait, whichever way the driver assigned blame.
-    try testing.expectEqual(Settle.wait, settle(.guilty, 0));
-    try testing.expectEqual(Settle.wait, settle(.innocent, 14));
-    try testing.expectEqual(Settle.wait, settle(.unknown, reset_settle_cap_ms - 1));
+    try testing.expectEqual(Settle.wait, settle(.guilty, .guilty, 0));
+    try testing.expectEqual(Settle.wait, settle(.innocent, .innocent, 14));
+    try testing.expectEqual(Settle.wait, settle(.unknown, .unknown, reset_settle_cap_ms - 1));
+    try testing.expectEqual(Settle.wait, settle(.guilty, .guilty, reset_settle_floor_ms + 1));
     // A driver that never answers for the old context: hand over to the
     // retry backoff at the cap rather than leave the pane blank.
-    try testing.expectEqual(Settle.rebuild, settle(.guilty, reset_settle_cap_ms));
-    try testing.expectEqual(Settle.rebuild, settle(.unknown, reset_settle_cap_ms * 6));
+    try testing.expectEqual(Settle.rebuild, settle(.guilty, .guilty, reset_settle_cap_ms));
+    try testing.expectEqual(Settle.rebuild, settle(.unknown, .unknown, reset_settle_cap_ms * 6));
     try testing.expect(reset_settle_poll_ms > 0 and reset_settle_poll_ms < reset_settle_cap_ms);
+}
+
+test "settle: a driver-reported loss waits out the floor even when the reset reads complete (T4040)" {
+    const testing = std.testing;
+    // The 2026-12-02 shape: `guilty`, then NO_ERROR 90ms later.
+    try testing.expectEqual(Settle.wait, settle(.guilty, .none, 90));
+    try testing.expectEqual(Settle.wait, settle(.unknown, .none, 0));
+    try testing.expectEqual(Settle.wait, settle(.innocent, .none, reset_settle_floor_ms - 1));
+    try testing.expectEqual(Settle.rebuild, settle(.guilty, .none, reset_settle_floor_ms));
+    try testing.expectEqual(Settle.rebuild, settle(.unknown, .none, reset_settle_floor_ms + 500));
+    // Longer than Windows' 2s timeout-detection window, shorter than the cap.
+    try testing.expect(reset_settle_floor_ms > 2_000);
+    try testing.expect(reset_settle_floor_ms < reset_settle_cap_ms);
+    // No floor for a loss that was not a driver reset.
+    try testing.expectEqual(Settle.rebuild, settle(.none, .none, 1));
+}
+
+test "isDriverFault: the 12-02 messages, not our own API errors (T4040)" {
+    const testing = std.testing;
+    const other: u32 = 0x8251; // GL_DEBUG_TYPE_OTHER
+    try testing.expect(isDriverFault(131173, other));
+    try testing.expect(isDriverFault(1285, GL_DEBUG_TYPE_ERROR));
+    try testing.expect(isDriverFault(0, GL_DEBUG_TYPE_ERROR));
+    try testing.expect(isDriverFault(GL_CONTEXT_LOST, GL_DEBUG_TYPE_ERROR));
+    // Invalid enum / value / operation / framebuffer operation: our bugs.
+    try testing.expect(!isDriverFault(0x0500, GL_DEBUG_TYPE_ERROR));
+    try testing.expect(!isDriverFault(0x0501, GL_DEBUG_TYPE_ERROR));
+    try testing.expect(!isDriverFault(0x0502, GL_DEBUG_TYPE_ERROR));
+    try testing.expect(!isDriverFault(0x0506, GL_DEBUG_TYPE_ERROR));
+    // An id-0 message that is not an error (a marker, a notification).
+    try testing.expect(!isDriverFault(0, other));
+    // NVIDIA's routine buffer-usage notification.
+    try testing.expect(!isDriverFault(131185, other));
+    try testing.expect(max_fault_discards > 0);
+    try testing.expect(rebuild_probation_ms > 0);
 }
 
 test "retryDelayMs: immediate first, then backs off to a ceiling it keeps" {

@@ -33,6 +33,9 @@
 #                                             for that long (T2891, arm F)
 #   GHOZTTY_GL_SIMULATE_REBUILD_OOM=<k>       the first k rebuilds come up out of
 #                                             memory (T2891, arm F)
+#   GHOZTTY_GL_SIMULATE_LATE_FAULT=<k>        the first k rebuilds see a driver
+#                                             fault on their first frame (T4040,
+#                                             arm G)
 # Only the DETECTION is simulated. The rebuild is the shipping one: the live
 # context is really deleted and a new one really created, so what the capture
 # proves is that a pane draws from a brand-new context.
@@ -77,8 +80,8 @@ $savedRebuildFailures = $env:GHOZTTY_GL_SIMULATE_REBUILD_FAILURES
 # or the presenter they test is never made.
 $presenterKnobs = 'GHOZTTY_WINDOW_PRESENTER', 'GHOZTTY_PRESENTER_PROBE', 'GHOZTTY_GL_SIMULATE_PRESENTER_RESET_AFTER', 'GHOZTTY_COMP_PRESENT'
 $savedPresenterKnobs = @{}
-# Arm F's knobs (T2891): unset everywhere but F.
-$t2891Knobs = 'GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS', 'GHOZTTY_GL_SIMULATE_REBUILD_OOM'
+# Arm F's and G's knobs (T2891, T4040): unset everywhere but F and G.
+$t2891Knobs = 'GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS', 'GHOZTTY_GL_SIMULATE_REBUILD_OOM', 'GHOZTTY_GL_SIMULATE_LATE_FAULT'
 $savedT2891Knobs = @{}
 foreach ($k in $t2891Knobs) {
     $savedT2891Knobs[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
@@ -312,6 +315,8 @@ try {
         ($textC -notmatch 'graphics device lost')
     Assert "C4 and nothing waited on a reset that never happened" `
         ($textC -notmatch 'still resetting' -and $textC -notmatch 'not usable yet')
+    Assert "C5 and no driver fault discarded a healthy context (T4040)" `
+        ($textC -notmatch 'the driver reported a fault')
 
     # ========================================================================
     "== F: a reset still in progress is waited out; an out-of-memory rebuild is discarded (T2891)"
@@ -361,6 +366,53 @@ try {
         ($lostF -gt 0 -and $waitsF -eq $lostF)
     Remove-Item env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS -ErrorAction SilentlyContinue
     Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_OOM -ErrorAction SilentlyContinue
+
+    # ========================================================================
+    "== G: a reset that reads complete at once still waits; a late driver fault discards the context (T4040)"
+    # ========================================================================
+    # The 2026-12-02 crash: `guilty`, the dead context read NO_ERROR 90ms
+    # later, the rebuild came up clean, and a GL_OUT_OF_MEMORY arrived through
+    # the debug callback on the first frame; the frames drawn after it ended
+    # inside the driver. Here: a guilty loss that settles at once (0ms), and
+    # one rebuild that sees a driver fault on its first frame.
+    $floorMs = 4000
+    $env:GHOZTTY_GL_SIMULATE_RESET_AFTER = '3'
+    $env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS = '0'
+    $env:GHOZTTY_GL_SIMULATE_LATE_FAULT = '1'
+    Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_FAILURES -ErrorAction SilentlyContinue
+    Remove-Item env:GHOZTTY_GL_SIMULATE_REBUILD_OOM -ErrorAction SilentlyContinue
+    $g = Start-Arm 'g' '#604020'
+    Assert "G0 the arm's window came up" ($g.Top -ne [IntPtr]::Zero -and $null -ne $g.Win)
+    Assert "G1 the loss was detected" (Wait-Log $g.Err 'graphics device lost \(simulated' 20000)
+    Assert "G2 the rebuild waited although the dead context read complete at once" `
+        (Wait-Log $g.Err 'graphics device is still resetting \(guilty\); waiting for the driver' 20000)
+    Assert "G3 the late driver fault discarded the rebuilt context" `
+        (Wait-Log $g.Err 'graphics device lost \(the driver reported a fault \(\[1285\]\) after the rebuild\)' 30000)
+    $rebuiltG = Wait-Log $g.Err 'rebuilds=2' 40000
+    $textG = Read-Text $g.Err
+    $settledG = @([regex]::Matches($textG, 'graphics device reset completed after (\d+)ms; rebuilding') |
+        ForEach-Object { [int]$_.Groups[1].Value })
+    $minG = if ($settledG.Count) { ($settledG | Measure-Object -Minimum).Minimum } else { -1 }
+    Assert "G4 every rebuild waited out the floor ($($settledG.Count) settles, shortest $minG ms, >= $($floorMs - 100))" `
+        ($settledG.Count -ge 2 -and $minG -ge ($floorMs - 100))
+    $iFault = $textG.IndexOf('the driver reported a fault ([1285]) after the rebuild')
+    $iFirst = $textG.IndexOf('graphics device rebuilt after')
+    $iWaitAgain = if ($iFault -ge 0) { $textG.IndexOf('still resetting (unknown)', $iFault) } else { -1 }
+    Assert "G5 the fault came after a rebuild, and the next rebuild waited the floor again" `
+        ($iFirst -ge 0 -and $iFault -gt $iFirst -and $iWaitAgain -gt $iFault)
+    Assert "G6 and the context was rebuilt again" $rebuiltG
+    Assert "G7 the app stayed up throughout" ($g.App.Process -and -not $g.App.Process.HasExited)
+    & $Exe +send-keys "--target=$($g.Target)" 'echo rebuilt-t4040' Enter 2>$null | Out-Null
+    $shotG = Wait-Capture $g.Target
+    Assert "G8 the pane draws again ($(Get-LastPaneCaptureError))" ($null -ne $shotG)
+    if ($shotG) {
+        $domG = Get-TestPaneDominantColor -Shot $shotG
+        Assert "G9 with its own tint #604020 (dominant $domG)" `
+            (Test-PaneColorNear -Color $domG -R 0x60 -G 0x40 -B 0x20)
+        Close-TestPaneCapture $shotG
+    }
+    Remove-Item env:GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS -ErrorAction SilentlyContinue
+    Remove-Item env:GHOZTTY_GL_SIMULATE_LATE_FAULT -ErrorAction SilentlyContinue
 
     # ========================================================================
     # The window presenter path (T2616). A reset is lost for the whole share
@@ -420,4 +472,4 @@ if ($script:failures -eq 0) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'gl-device-lost' -MinPass 63
+Write-TestVerdict -Pass $script:passes -Fail $script:failures -Label 'gl-device-lost' -MinPass 74

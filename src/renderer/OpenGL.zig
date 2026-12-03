@@ -214,6 +214,25 @@ const DeviceState = struct {
 
     /// The "still resetting" line was written for this loss.
     settle_logged: bool = false,
+
+    /// What the reset status said when the loss was seen; `.none` for a loss
+    /// that was not a driver reset. A driver-reported loss waits out
+    /// `gl_robust.reset_settle_floor_ms` (T4040).
+    loss: gl_robust.ResetStatus = .none,
+
+    /// `driver_faults` when the current context was made (T4040).
+    fault_mark: u32 = 0,
+
+    /// Until when (`std.time.milliTimestamp`) a driver fault discards the
+    /// rebuilt context, or null when it is not on probation (T4040).
+    probation_until_ms: ?i64 = null,
+
+    /// Rebuilt contexts a driver fault has discarded in a row
+    /// (`gl_robust.max_fault_discards`).
+    fault_discards: u32 = 0,
+
+    /// Debug-only: the next probation check stages a driver fault.
+    sim_fault_pending: bool = false,
 };
 
 /// NOTE: This is an error{}!OpenGL instead of just OpenGL for parity with
@@ -241,6 +260,12 @@ const gl_debug_proc_callconv =
         ).pointer.child,
     ).@"fn".calling_convention;
 
+/// Driver faults the debug callback has seen (`gl_robust.isDriverFault`), and
+/// the id of the latest, for the log line (T4040). A pane snapshots the count
+/// when it rebuilds and reads it again on probation.
+var driver_faults: std.atomic.Value(u32) = .init(0);
+var driver_fault_id: std.atomic.Value(u32) = .init(0);
+
 fn glDebugMessageCallback(
     src: gl.c.GLenum,
     typ: gl.c.GLenum,
@@ -251,6 +276,15 @@ fn glDebugMessageCallback(
     user_param: ?*const anyopaque,
 ) callconv(gl_debug_proc_callconv) void {
     _ = user_param;
+
+    // T4040: a message that says the driver cannot back its context is
+    // latched, so a pane on probation after a rebuild discards that context
+    // instead of drawing on into it. Process-wide and atomic: without
+    // GL_DEBUG_OUTPUT_SYNCHRONOUS the driver may call this from its own thread.
+    if (gl_robust.isDriverFault(id, typ)) {
+        driver_fault_id.store(id, .release);
+        _ = driver_faults.fetchAdd(1, .acq_rel);
+    }
 
     const src_str: []const u8 = switch (src) {
         gl.c.GL_DEBUG_SOURCE_API => "OpenGL API",
@@ -856,6 +890,15 @@ fn resetStatusFn() ?*const fn () callconv(.winapi) u32 {
 /// - `GHOZTTY_GL_SIMULATE_REBUILD_OOM=<k>` (T2891): the first k rebuilds in
 ///   the process come up "out of memory", which must discard the new context
 ///   and retry rather than draw into it.
+///
+/// With `GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS` set (even to 0) the simulated
+/// loss is a `guilty` one, so it also waits out the floor (T4040); `0` is
+/// the 2026-12-02 shape, a dead context that reads complete at once.
+///
+/// - `GHOZTTY_GL_SIMULATE_LATE_FAULT=<k>` (T4040): the first k rebuilds in
+///   the process see a driver fault (GL_OUT_OF_MEMORY) reported through the
+///   debug callback on their first frame, after the rebuild itself came up
+///   clean. The pane must discard that context rather than draw on.
 const sim = struct {
     var loaded: bool = false;
     var reset_after: ?u64 = null;
@@ -863,7 +906,18 @@ const sim = struct {
     var settle_ms: ?u64 = null;
     /// Process-wide (not per pane): rebuilds still to report GL_OUT_OF_MEMORY.
     var rebuild_oom: u32 = 0;
+    /// Process-wide: rebuilds still to see a late driver fault.
+    var late_fault: u32 = 0;
     var lock: std.Thread.Mutex = .{};
+
+    fn takeLateFault() bool {
+        if (comptime !build_config.is_debug) return false;
+        lock.lock();
+        defer lock.unlock();
+        if (late_fault == 0) return false;
+        late_fault -= 1;
+        return true;
+    }
 
     fn load() void {
         if (comptime !build_config.is_debug) return;
@@ -877,6 +931,8 @@ const sim = struct {
         settle_ms = envInt("GHOZTTY_GL_SIMULATE_RESET_SETTLE_MS");
         if (envInt("GHOZTTY_GL_SIMULATE_REBUILD_OOM")) |k|
             rebuild_oom = @intCast(@min(k, 1000));
+        if (envInt("GHOZTTY_GL_SIMULATE_LATE_FAULT")) |k|
+            late_fault = @intCast(@min(k, 1000));
     }
 
     fn envInt(name: []const u8) ?u64 {
@@ -895,16 +951,26 @@ fn checkDevice(self: *OpenGL) void {
     // another pane, saw first. This context is in the group it left, so it
     // goes too, without reporting: the presenter already knows.
     if (self.rt_surface.present_link) |l| if (l.stale()) {
-        self.markLost("the window presenter rebuilt its context", false);
+        self.markLost("the window presenter rebuilt its context", false, .none);
         return;
     };
+
+    // T4040: a driver fault during this frame, on a context still on
+    // probation after its rebuild.
+    if (self.probationFault()) return;
 
     if (comptime build_config.is_debug) {
         sim.load();
         if (!self.device.simulated) if (sim.reset_after) |n| {
             if (self.device.frames >= n) {
                 self.device.simulated = true;
-                self.markLost("simulated (debug test hook)", true);
+                // With a settle knob the simulated loss is the driver's
+                // (`guilty`), so it waits out the floor as well (T4040).
+                self.markLost(
+                    "simulated (debug test hook)",
+                    true,
+                    if (sim.settle_ms != null) .guilty else .none,
+                );
                 self.device.sim_failures_left = sim.rebuild_failures;
                 return;
             }
@@ -913,19 +979,76 @@ fn checkDevice(self: *OpenGL) void {
 
     const get = resetStatusFn() orelse return;
     const status = gl_robust.ResetStatus.fromGl(get());
-    if (status.lost()) self.markLost(@tagName(status), true);
+    if (status.lost()) self.markLost(@tagName(status), true, status);
+}
+
+/// Whether the driver has reported a fault (`gl_robust.isDriverFault`) since
+/// this pane's context was rebuilt, while it is still on probation (T4040).
+/// If so the context is marked lost, as a driver reset, and the caller must
+/// not draw into it. A probation that runs out clean ends the discard streak.
+fn probationFault(self: *OpenGL) bool {
+    if (comptime apprt.runtime != apprt.win32) return false;
+    if (self.device.lost) return false;
+    const until = self.device.probation_until_ms orelse return false;
+
+    if (comptime build_config.is_debug) {
+        if (self.device.sim_fault_pending) {
+            self.device.sim_fault_pending = false;
+            log.err("[1285] (OpenGL API: Error) GL_OUT_OF_MEMORY error generated. (simulated, debug test hook)", .{});
+            driver_fault_id.store(gl_robust.GL_OUT_OF_MEMORY, .release);
+            _ = driver_faults.fetchAdd(1, .acq_rel);
+        }
+    }
+
+    if (driver_faults.load(.acquire) != self.device.fault_mark) {
+        self.device.probation_until_ms = null;
+        if (self.device.fault_discards >= gl_robust.max_fault_discards) {
+            log.warn(
+                "the driver reported a fault ([{d}]) after rebuild {d}, but {d} rebuilt contexts in a row were discarded already; keeping this one",
+                .{ driver_fault_id.load(.acquire), self.device.rebuilds, self.device.fault_discards },
+            );
+            self.device.fault_discards = 0;
+            return false;
+        }
+        self.device.fault_discards += 1;
+        var buf: [96]u8 = undefined;
+        const why = std.fmt.bufPrint(
+            &buf,
+            "the driver reported a fault ([{d}]) after the rebuild",
+            .{driver_fault_id.load(.acquire)},
+        ) catch "the driver reported a fault after the rebuild";
+        self.markLost(why, true, .unknown);
+        return true;
+    }
+
+    if (std.time.milliTimestamp() >= until) {
+        self.device.probation_until_ms = null;
+        self.device.fault_discards = 0;
+    }
+    return false;
+}
+
+/// Called before a frame draws anything (T4040): a context the driver has
+/// faulted on since its rebuild is discarded here rather than drawn into -
+/// on 2026-12-02 the frames drawn after the OOM ended inside the driver.
+/// True means do not draw; the renderer thread rebuilds next.
+pub fn faultBeforeDraw(self: *OpenGL) bool {
+    return self.probationFault();
 }
 
 /// `report`: on the window presenter path, tell the presenter, which owns
 /// the share group and rebuilds first (T2616). False when the loss IS the
-/// presenter's rebuild.
-fn markLost(self: *OpenGL, why: []const u8, report: bool) void {
+/// presenter's rebuild. `loss`: the reset status that reported it, `.none`
+/// when it was not a driver reset (T4040).
+fn markLost(self: *OpenGL, why: []const u8, report: bool, loss: gl_robust.ResetStatus) void {
     self.device.lost = true;
     self.device.attempts = 0;
     self.device.next_attempt_ms = null;
     self.device.lost_at_ms = std.time.milliTimestamp();
     self.device.settled = false;
     self.device.settle_logged = false;
+    self.device.loss = loss;
+    self.device.probation_until_ms = null;
 
     // Everything below names objects in the dead context. They are dropped,
     // never deleted: once a new context exists those names can belong to ITS
@@ -992,8 +1115,7 @@ fn deadContextStatus(self: *const OpenGL, waited_ms: i64) gl_robust.ResetStatus 
 /// reporting a reset. Drains the GL error queue. Drawing on into such a
 /// context is what took an access violation inside the driver; the caller
 /// discards it and retries on the backoff instead.
-pub fn rebuildFault(self: *const OpenGL) ?[]const u8 {
-    _ = self;
+pub fn rebuildFault(self: *OpenGL) ?[]const u8 {
     if (comptime apprt.runtime != apprt.win32) return null;
     if (comptime build_config.is_debug) {
         sim.load();
@@ -1019,6 +1141,21 @@ pub fn rebuildFault(self: *const OpenGL) ?[]const u8 {
     if (resetStatusFn()) |get| {
         const status = gl_robust.ResetStatus.fromGl(get());
         if (status.lost()) return "the new context reports a reset";
+    }
+    // T4040: the driver said so through the debug callback while the rebuild
+    // made its shaders and frames (on 12-02, seven framebuffer software
+    // fallbacks within 8ms of the rebuild) - none of which is a GL error.
+    // The next attempt waits out the floor again, as after a reset.
+    if (driver_faults.load(.acquire) != self.device.fault_mark and
+        self.device.fault_discards < gl_robust.max_fault_discards)
+    {
+        self.device.fault_discards += 1;
+        self.device.probation_until_ms = null;
+        self.device.loss = .unknown;
+        self.device.lost_at_ms = std.time.milliTimestamp();
+        self.device.settled = false;
+        self.device.settle_logged = false;
+        return "the driver reported a fault while it was rebuilt";
     }
     return null;
 }
@@ -1063,13 +1200,16 @@ pub fn rebuildContext(self: *OpenGL) !void {
         const now = std.time.milliTimestamp();
         const waited = now - self.device.lost_at_ms;
         const status = self.deadContextStatus(waited);
-        switch (gl_robust.settle(status, waited)) {
+        switch (gl_robust.settle(self.device.loss, status, waited)) {
             .wait => {
                 if (!self.device.settle_logged) {
                     self.device.settle_logged = true;
+                    // The status the wait is on: the dead context's own, or,
+                    // once that reads complete, the loss that started it -
+                    // the floor (T4040).
                     log.warn(
                         "graphics device is still resetting ({s}); waiting for the driver to finish before rebuilding",
-                        .{@tagName(status)},
+                        .{@tagName(if (status.lost()) status else self.device.loss)},
                     );
                 }
                 self.device.next_attempt_ms = now + gl_robust.reset_settle_poll_ms;
@@ -1113,6 +1253,9 @@ pub fn rebuildContext(self: *OpenGL) !void {
         surface.hglrc = null;
     }
 
+    // T4040: a driver fault from here on is about the context made below.
+    self.device.fault_mark = driver_faults.load(.acquire);
+
     // On the presenter path, through the presenter's share handshake (its
     // thread lets go of its context for the moment), into its new group; the
     // link then drops everything it named in the old one. A detached link
@@ -1142,6 +1285,9 @@ pub fn rebuildContext(self: *OpenGL) !void {
     self.device.lost = false;
     self.device.next_attempt_ms = null;
     self.device.rebuilds += 1;
+    // T4040: on probation; a driver fault in its first frames discards it.
+    self.device.probation_until_ms = std.time.milliTimestamp() + gl_robust.rebuild_probation_ms;
+    if (sim.takeLateFault()) self.device.sim_fault_pending = true;
     log.warn(
         "graphics device rebuilt after {d} attempt(s) robust={} rebuilds={d}",
         .{ attempt + 1, created.robust, self.device.rebuilds },

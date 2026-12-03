@@ -1,13 +1,13 @@
 {
     "guard":  "prompt-reflow",
     "script":  "test/win32/prompt-reflow.ps1",
-    "generated":  "2026-12-02T11:39:28-08:00",
-    "commit":  "d129468bf8",
+    "generated":  "2026-12-02T18:58:11-08:00",
+    "commit":  "f771cbb13d",
     "uncommitted":  [
-                        "test/win32/prompt-reflow.ps1"
+                        "src/renderer/generic.zig"
                     ],
     "files":  {
-                  "src/renderer/generic.zig":  "0dfb2d38d711e73121821468326181656a0e044c7734c41d42d187ed4cfc6be3",
+                  "src/renderer/generic.zig":  "7b0c6f232b04af75dccb2cc71b0afb3903a217c67b163de387549faf0e249a93",
                   "src/renderer/Thread.zig":  "1de7cfcabea0d5adb638d73d329791642ada45fa295244193aa139d1417b8fac",
                   "src/shell-integration/powershell/ghostty.ps1":  "0e2c1488bf860cd453bb87a7f0e6464c526fb3a8e23d1f5dd0f30a7e5b80a726",
                   "src/termio/shell_integration.zig":  "77b1ca5e9aa49d6af14806ed8810e83150e5f50cff7a565c4b6db62bfc1ff15b",

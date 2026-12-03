@@ -1,14 +1,13 @@
 {
     "guard":  "window-presenter",
     "script":  "test/win32/window-presenter.ps1",
-    "generated":  "2026-11-30T01:33:08-08:00",
-    "commit":  "01fdb219f9",
+    "generated":  "2026-12-02T18:47:51-08:00",
+    "commit":  "f771cbb13d",
     "uncommitted":  [
-                        "src/apprt/win32/WindowPresenter.zig",
-                        "src/renderer/gl_window_presenter.zig"
+                        "src/apprt/win32/WindowPresenter.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/WindowPresenter.zig":  "87ab62e2b01cef6ff93b22cfa2d5c13c4b1740e8328d62fbf490996b12368ca0",
+                  "src/apprt/win32/WindowPresenter.zig":  "a7fd0653e70858c6a5d6d31825660e55a4c2b58dba04cc49ae21366e66e8cf45",
                   "src/renderer/gl_window_presenter.zig":  "d80ac65eecabb515e222ad94ee7518236a5d74d4c5280817a02f4b9fa50d676c",
                   "test/win32/window-presenter.ps1":  "b06942b30d4485bf9012e5530b2ef5c55c34af792beca40e3c16f56f9d44b3c5"
               },

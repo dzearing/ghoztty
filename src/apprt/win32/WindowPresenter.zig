@@ -916,10 +916,14 @@ const Device = struct {
     lost_at_ms: i64 = 0,
     settled: bool = false,
     settle_logged: bool = false,
+    /// What reported the loss; a driver reset waits out
+    /// `gl_robust.reset_settle_floor_ms` (T4040).
+    loss: gl_robust.ResetStatus = .none,
 
-    fn markLost(self: *Device, why: []const u8) void {
+    fn markLost(self: *Device, why: []const u8, loss: gl_robust.ResetStatus) void {
         if (self.lost) return;
         self.lost = true;
+        self.loss = loss;
         self.attempts = 0;
         self.next_ms = null;
         self.lost_at_ms = std.time.milliTimestamp();
@@ -994,13 +998,15 @@ fn threadMain(self: *WindowPresenter) void {
             _ = w32.SetEvent(self.share_paused);
             _ = w32.WaitForSingleObject(self.share_done, 5000);
             if (live) |l| if (api.makeCurrent(@ptrCast(hdc), l.created.hglrc) == 0)
-                dev.markLost("could not take its context back after a share");
+                dev.markLost("could not take its context back after a share", .none);
         }
         // A pane saw the device go. Only a report on THIS generation: a pane
         // still on an older one is reporting the loss this rebuilt.
         const reported = self.lost_gen.swap(0, .acq_rel);
         if (reported != 0 and reported == self.generation.load(.acquire))
-            dev.markLost("reported by a pane renderer");
+            // A pane reports a loss its driver reported (or a driver fault
+            // after its rebuild): the same reset, so the same floor (T4040).
+            dev.markLost("reported by a pane renderer", .unknown);
 
         if (dev.due()) self.rebuild(hdc, &live, &dev);
         const l = live orelse continue;
@@ -1015,11 +1021,11 @@ fn threadMain(self: *WindowPresenter) void {
         dev.composes +%= 1;
         if (sim_after) |n| if (!dev.simulated and dev.composes >= n) {
             dev.simulated = true;
-            dev.markLost("simulated (debug test hook)");
+            dev.markLost("simulated (debug test hook)", .none);
         };
         if (!dev.lost) if (l.gl.resetStatus) |get| {
             const status = gl_robust.ResetStatus.fromGl(get());
-            if (status.lost()) dev.markLost(@tagName(status));
+            if (status.lost()) dev.markLost(@tagName(status), status);
         };
     }
 }
@@ -1089,11 +1095,11 @@ fn rebuild(self: *WindowPresenter, hdc: w32.HDC, live: *?Live, dev: *Device) voi
             const get = l.gl.resetStatus orelse break :status .none;
             break :status gl_robust.ResetStatus.fromGl(get());
         };
-        switch (gl_robust.settle(status, waited)) {
+        switch (gl_robust.settle(dev.loss, status, waited)) {
             .wait => {
                 if (!dev.settle_logged) {
                     dev.settle_logged = true;
-                    log.warn("window presenter: graphics device is still resetting ({s}); waiting for the driver to finish before rebuilding", .{@tagName(status)});
+                    log.warn("window presenter: graphics device is still resetting ({s}); waiting for the driver to finish before rebuilding", .{@tagName(if (status.lost()) status else dev.loss)});
                 }
                 dev.next_ms = now + gl_robust.reset_settle_poll_ms;
                 return;

@@ -2142,6 +2142,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             // is nothing to present, and trying would only fail every frame.
             if (self.swap_chain.defunct) return;
 
+            // T4040: a context the driver has faulted on since it was rebuilt
+            // is not drawn into; the renderer thread rebuilds it after this
+            // returns (`recoverLostContext`).
+            if (comptime @hasDecl(GraphicsAPI, "faultBeforeDraw")) {
+                if (self.api.faultBeforeDraw()) return;
+            }
+
             // After the graphics API is complete (so we defer) we want to
             // update our scrollbar state.
             defer if (self.scrollbar_dirty) {
