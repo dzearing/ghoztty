@@ -96,7 +96,12 @@ function Get-DialogDark([IntPtr]$dlg) {
         try {
             $c = Get-TestWindowRect -Window $dlg -Client
             $colors = Get-TestDistinctColors -Shot $shot -Whole
-            $lum = Get-TestBrightness -Shot $shot -Rect @($c.Left, $c.Top, $c.Right, $c.Bottom)
+            # -ChildOk (T2890): the claim is "the dialog is dark", an average
+            # over the whole client, and the message Static covers a real
+            # share of it. A capture that drops the Static's paint (T1404)
+            # shows the dialog's own dark background in its place, so the
+            # average stays dark either way - the read tolerates the absence.
+            $lum = Get-TestBrightness -Shot $shot -Rect @($c.Left, $c.Top, $c.Right, $c.Bottom) -ChildOk
         } finally { Close-TestWindowPixels $shot }
         if ($colors -ge 8) { break }
     }

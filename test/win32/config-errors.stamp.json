@@ -1,8 +1,8 @@
 {
     "guard":  "config-errors",
     "script":  "test/win32/config-errors.ps1",
-    "generated":  "2026-11-27T04:48:59-08:00",
-    "commit":  "d56e766a0a",
+    "generated":  "2026-12-02T18:11:07-08:00",
+    "commit":  "6942b2d1a0",
     "uncommitted":  [
                         "test/win32/config-errors.ps1"
                     ],
@@ -11,9 +11,9 @@
                   "src/apprt/win32/confirm_dialog_window.zig":  "d8c2e7ee21bfa93507d2f09ad06f79faa743cdb290444231ad7273dbe140b6c0",
                   "src/apprt/win32/ConfirmDialog.zig":  "2ca1b50613e150804e35bcf9754a120724fbe199b9676f3717abb63f89ff4008",
                   "src/config/file_load.zig":  "4eb4e37b6cb6a6d614d2a7b978972c06590d3683f205eef29f5418930f3b7072",
-                  "test/win32/config-errors.ps1":  "860862e952e796a57031a7ee8ef2836d37fd6d52dcc963bffbffa16142536bb3"
+                  "test/win32/config-errors.ps1":  "34a96d354618a7ca54fecc0702d99425742a6587f1a71b0ae8af702ff28b0ca4"
               },
     "code":  {
-                 "test/win32/config-errors.ps1":  "code1:865cf9fb2cec881aa891fee8ddf05951e1f6cd01b3b5f40bc0fe7eee0ca4b141"
+                 "test/win32/config-errors.ps1":  "code1:9deaa1631f0fe3c65ba4dc38dbca700247755873f5f7969caf7460186a9c7b77"
              }
 }
