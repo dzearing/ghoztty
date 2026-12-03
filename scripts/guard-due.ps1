@@ -7474,6 +7474,24 @@ $GuardTable = @(
             'test\win32\chooser-sessions-remote.ps1'
         )
     },
+    # The chooser's per-row LOAD readings (T2900): a probe per visible relay
+    # row, the selected machine's reading on the pooled connection, Local from
+    # an in-process sampler - and the teardown that frees every probe
+    # connection, in-flight dials included. Silent by construction (the rows
+    # are owner-drawn and no floor lane opens the chooser against a relay).
+    # `MachineChooser.zig` is left out for the reason the `chooser-resume` row
+    # states.
+    [pscustomobject]@{
+        Name   = 'chooser-load'
+        Script = 'test\win32\chooser-load.ps1'
+        Stamp  = 'test\win32\chooser-load.stamp.json'
+        Covers = @(
+            'src\apprt\win32\chooser_load.zig',
+            'src\apprt\win32\chooser_load_conn.zig',
+            'test\win32\lib\FakeRelay.ps1',
+            'test\win32\chooser-load.ps1'
+        )
+    },
     # The Activity Monitor control bar's HOVER HELP (T1634): Mac's `.help()`
     # words on the count, the truncated-list badge, Show all, Kill and New
     # Process, through the tooltip control the chooser shares. Silent by

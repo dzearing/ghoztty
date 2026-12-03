@@ -1,15 +1,15 @@
 {
     "guard":  "chooser-shape",
     "script":  "test/win32/ipc-machine-chooser.ps1",
-    "generated":  "2026-12-02T16:05:02-08:00",
-    "commit":  "437fa81141",
+    "generated":  "2026-12-03T01:29:26-08:00",
+    "commit":  "db25d6f2d2",
     "uncommitted":  [
                         "src/apprt/win32/MachineChooser.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chooser_layout.zig":  "a76bcd60ab3371f126e7873989c7b2a1f9060fe4b72d1a12d7ef89490d19639e",
                   "src/apprt/win32/chooser_rows.zig":  "3330e8e24d9f5230132d39061de1c306af1504c892b972d17bc5ed136a984f61",
-                  "src/apprt/win32/MachineChooser.zig":  "0742e8c883a62c40b238c08ac5f301ece67252b3f071329bcc70b86b23c43548",
+                  "src/apprt/win32/MachineChooser.zig":  "da3886fcf2bde2c86d621708d22fc76899e2f669372e984fd1959da828c4706d",
                   "test/win32/ipc-machine-chooser.ps1":  "06335e89e47df0a4ace0cc9d25ce0f8ed5943cc29165b59034dda827e4dbff6f"
               },
     "code":  {

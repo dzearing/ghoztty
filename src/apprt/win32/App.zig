@@ -34,6 +34,7 @@ const SessionRoster = @import("SessionRoster.zig");
 const window_title_owner = @import("window_title_owner.zig");
 const hero_math = @import("hero_math.zig");
 const SessionCpuProbe = @import("SessionCpuProbe.zig");
+const ChooserLoad = @import("chooser_load_conn.zig");
 const SessionRosterProbe = @import("SessionRosterProbe.zig");
 const DirectoryProbe = @import("DirectoryProbe.zig");
 const relay_directory = @import("../../remote/relay_directory.zig");
@@ -15301,6 +15302,17 @@ fn msgWndProc(
         if (wparam != 0) {
             const res: *ActivityMonitor.MachineListResult = @ptrFromInt(wparam);
             ActivityMonitor.onMachines(res);
+        }
+        return 0;
+    }
+
+    if (msg == ChooserLoad.WM_APP_CHOOSER_LOAD) {
+        // wparam = heap *DialResult owned by the handler (T2900): a machine
+        // chooser's per-row load probe finished dialing. Routed by chooser id,
+        // so a dial that outlived its chooser frees the connection it opened.
+        if (wparam != 0) {
+            const res: *ChooserLoad.DialResult = @ptrFromInt(wparam);
+            MachineChooser.onLoadDialed(app, res);
         }
         return 0;
     }

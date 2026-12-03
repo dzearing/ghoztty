@@ -78,6 +78,8 @@ const utf16_text = @import("utf16_text.zig");
 const SessionRoster = @import("SessionRoster.zig");
 const SessionCpuProbe = @import("SessionCpuProbe.zig");
 const SessionRosterProbe = @import("SessionRosterProbe.zig");
+const ChooserLoad = @import("chooser_load_conn.zig");
+const chooser_load = @import("chooser_load.zig");
 const chooser_session_sort = @import("chooser_session_sort.zig");
 const chooser_refresh = @import("chooser_refresh.zig");
 const machine_cache = @import("machine_cache.zig");
@@ -376,6 +378,17 @@ cpu: SessionCpuProbe = .{},
 /// and the same order — a subscription that outlived its lease would fire into a
 /// freed transport exactly as the meter's would.
 push: SessionRosterProbe,
+
+/// Every visible machine's LOAD reading (T2900): a probe per visible relay row,
+/// the selected machine's reading on its pooled connection, and an in-process
+/// sampler for Local. Torn down in `releaseOwned` BEFORE the lease, beside
+/// `cpu` and `push`, because the selected reading rides the same connection.
+load: ChooserLoad = .{},
+/// A hash of the subline each listbox row last showed, so a tick repaints (and
+/// logs) only the rows whose reading actually moved. 0 = not yet seen.
+load_row_hash: [MAX_DEVICES + 1]u64 = @splat(0),
+/// Whether the load tick is armed on this dialog's own HWND.
+load_armed: bool = false,
 
 /// A Restore All is working on a worker thread — dialing across the relay
 /// (T339) or pulling this box's own layouts (T618). It gates a second press:
@@ -1016,11 +1029,25 @@ pub fn open(window: *Window) void {
     if (w32.SetTimer(hwnd, POLL_TIMER_ID, chooser_refresh.poll_ms, null) != 0) {
         self.poll_armed = true;
     }
+    // The per-row load readings (T2900): the probes dial on the first tick's
+    // sync (already run once by `refilter` above), and every tick after that
+    // repaints whichever rows' readings moved.
+    self.syncLoad();
+    if (w32.SetTimer(hwnd, LOAD_TIMER_ID, load_tick_ms, null) != 0) {
+        self.load_armed = true;
+    }
 }
 
 /// The live directory poll, on this dialog's OWN hwnd - its own timer id
 /// space, so it is not a `msg_timer` id (see that file's closing note).
 const POLL_TIMER_ID: usize = 1;
+
+/// The per-row load tick (T2900), in the same timer space as the poll. Half the
+/// cadence the agents are asked to push at, so a pushed reading is on screen
+/// within a second of landing, and fast enough to drive the probes' backoff
+/// and staleness clocks.
+const LOAD_TIMER_ID: usize = 3;
+const load_tick_ms: u32 = chooser_load.interval_ms / 2;
 
 /// The account the cache is keyed on: the signed-in email, or the empty
 /// "bare token" bucket when the credential came from `GHOSTTY_RELAY_TOKEN`.
@@ -1357,6 +1384,10 @@ fn refilter(self: *MachineChooser, needle: []const u8) void {
         _ = w32.SendMessageW(self.list, w32.LB_ADDSTRING, 0, @intCast(i));
     }
     if (self.row_count > 0) _ = w32.SendMessageW(self.list, w32.LB_SETCURSEL, 0, 0);
+    // The listbox was rebuilt, so every row is repainting anyway: forget what
+    // each row index last showed, and move the probe budget onto what is left.
+    self.load_row_hash = @splat(0);
+    self.syncLoad();
     self.refreshDetail();
 }
 
@@ -1380,6 +1411,109 @@ fn rowText(self: *const MachineChooser, row: Row) chooser_rows.RowText {
             self.presence(i),
         ),
     };
+}
+
+/// The subline a row draws: its own `base` with the machine's live load
+/// appended when there is one (T2900, `chooser_load.subline`).
+fn rowSubline(self: *MachineChooser, buf: []u8, row: Row, base: []const u8) []const u8 {
+    const reading: chooser_load.Reading = switch (row) {
+        .local => self.load.localReading(),
+        .device => |i| if (i < self.devices.len) self.load.readingFor(self.devices[i].id) else .none,
+    };
+    return chooser_load.subline(buf, base, reading);
+}
+
+/// The selected row's relay device id, or null for Local / no selection.
+fn selectedDeviceId(self: *const MachineChooser, buf: []u8) ?[]const u8 {
+    const row = self.selectedRow() orelse return null;
+    return switch (row) {
+        .local => null,
+        .device => |i| blk: {
+            if (i >= self.devices.len) break :blk null;
+            const id = self.devices[i].id;
+            if (id.len > buf.len) break :blk null;
+            @memcpy(buf[0..id.len], id);
+            break :blk buf[0..id.len];
+        },
+    };
+}
+
+/// Bring the load probes in line with the rows on screen (T2900). Only machines
+/// the LIVE directory calls online are probed: a dial to a machine the relay
+/// says is not there can only fail, and it would spend one of the eight probes
+/// and a backoff entry doing it. Rows still seeded from the cache wait for the
+/// directory's first answer (about a second after the dialog opens) for the
+/// same reason - their presence is exactly what nobody has asked about yet.
+fn syncLoad(self: *MachineChooser) void {
+    var ids: [chooser_load.max_plan_input][]const u8 = undefined;
+    var n: usize = 0;
+    for (self.rows[0..self.row_count]) |row| switch (row) {
+        .local => {},
+        .device => |i| {
+            if (n == ids.len) break;
+            if (i >= self.devices.len) continue;
+            if (self.seeded or !self.devices[i].online) continue;
+            ids[n] = self.devices[i].id;
+            n += 1;
+        },
+    };
+    var sel_buf: [chooser_load.max_id]u8 = undefined;
+    const app = self.window.app;
+    self.load.sync(.{
+        .alloc = app.core_app.alloc,
+        .msg_hwnd = app.msg_hwnd,
+        .chooser_id = self.id,
+        .base = self.relay_base,
+        .token = self.token,
+    }, ids[0..n], self.selectedDeviceId(&sel_buf));
+}
+
+/// The load tick (T2900): resync the probes, then repaint the rows whose
+/// subline moved. Each change is logged once - an owner-drawn row has no text
+/// to read back, so this line is the acceptance oracle for what it shows.
+fn loadTick(self: *MachineChooser) void {
+    self.syncLoad();
+    self.refreshLoadRows();
+}
+
+fn refreshLoadRows(self: *MachineChooser) void {
+    for (self.rows[0..self.row_count], 0..) |row, idx| {
+        const base = self.rowText(row).subtitle;
+        var buf: [chooser_load.max_subline_len]u8 = undefined;
+        const sub = self.rowSubline(&buf, row, base);
+        const h = std.hash.Wyhash.hash(0, sub) | 1;
+        if (self.load_row_hash[idx] == h) continue;
+        const first = self.load_row_hash[idx] == 0;
+        self.load_row_hash[idx] = h;
+        // The first sight of a row is what `refilter` already painted; only a
+        // MOVE is worth a log line and a repaint.
+        if (first and sub.ptr == base.ptr) continue;
+        log.info("chooser load: row key={s} text=\"{s}\"", .{
+            switch (row) {
+                .local => "local",
+                .device => |i| if (i < self.devices.len) self.devices[i].id else "?",
+            },
+            sub,
+        });
+        var r: w32.RECT = undefined;
+        if (w32.SendMessageW(self.list, w32.LB_GETITEMRECT, idx, @bitCast(@intFromPtr(&r))) != -1) {
+            _ = w32.InvalidateRect(self.list, &r, 0);
+        }
+    }
+}
+
+/// GUI thread: a load probe's dial finished (T2900). Routed by chooser id, so a
+/// dialog that closed in the meantime is not found - and the result is freed,
+/// which closes the connection it carries.
+pub fn onLoadDialed(app: *App, res: *ChooserLoad.DialResult) void {
+    defer res.destroy();
+    for (app.windows.items) |win| {
+        const chooser = win.machine_chooser orelse continue;
+        if (chooser.id != res.chooser_id) continue;
+        if (chooser.load.adopt(res)) chooser.refreshLoadRows();
+        return;
+    }
+    log.info("chooser load: dial landed after its chooser closed machine={s}", .{res.idSlice()});
 }
 
 /// Relabel AND recompose the account row from the current state (T141, T311).
@@ -2441,6 +2575,12 @@ fn retargetStreams(
     const hwnd = self.window.app.msg_hwnd;
     const moved = self.cpu.retarget(hwnd, self.id, conn);
     _ = self.push.retarget(hwnd, self.id, conn);
+    // The selected machine's LOAD reading (T2900) rides the same connection -
+    // but only for a relay machine: Local's comes from the in-process sampler,
+    // and the local agent's link is not a statement about this box's load.
+    var id_buf: [chooser_load.max_id]u8 = undefined;
+    const sel = self.selectedDeviceId(&id_buf);
+    self.load.retargetSelected(if (sel != null) conn else null, sel);
     return moved;
 }
 
@@ -2539,6 +2679,7 @@ fn syncPoolLease(
         // would unsubscribe through a freed transport.
         self.cpu.stop();
         self.push.stop();
+        self.load.stopSelected();
         self.window.app.machine_pool.release(lease);
         self.pool_lease = null;
     }
@@ -2583,9 +2724,11 @@ fn onPoolChange(
     } else if (failure == .redialing) {
         self.cpu.stop();
         self.push.stop();
+        self.load.stopSelected();
     } else {
         self.cpu.forget();
         self.push.forget();
+        self.load.forgetSelected();
     }
     if (self.syncCpuColumn()) changed = true;
     // T1745: a pool verdict can fail the roster (unreachable, signed out,
@@ -3092,7 +3235,12 @@ fn drawRow(self: *MachineChooser, dis: *const w32.DRAWITEMSTRUCT) void {
     _ = w32.SetTextColor(hdc, rgb(chrome_theme.textOn(surface)));
     drawTextUtf8(hdc, text.title, &title_rect);
 
-    if (text.subtitle.len > 0) {
+    // The machine's live load, appended to its own subline (T2900). Only a
+    // live reading is drawn: dialing, refused and quiet rows keep the plain
+    // line they had before.
+    var load_buf: [chooser_load.max_subline_len]u8 = undefined;
+    const subtitle = self.rowSubline(&load_buf, self.rows[@intCast(idx)], text.subtitle);
+    if (subtitle.len > 0) {
         var sub_rect: w32.RECT = .{
             .left = r.left + m.text_x,
             .top = r.top + m.subtitle_y,
@@ -3101,7 +3249,7 @@ fn drawRow(self: *MachineChooser, dis: *const w32.DRAWITEMSTRUCT) void {
         };
         const old = if (self.subtitle_font) |f| w32.SelectObject(hdc, f) else null;
         _ = w32.SetTextColor(hdc, rgb(chooser_rows.secondaryOn(surface)));
-        drawTextUtf8(hdc, text.subtitle, &sub_rect);
+        drawTextUtf8(hdc, subtitle, &sub_rect);
         if (old) |o| _ = w32.SelectObject(hdc, o);
     }
 }
@@ -3545,6 +3693,10 @@ fn dialogWndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callcon
         w32.WM_TIMER => {
             if (wparam == POLL_TIMER_ID) {
                 self.pollTick();
+                return 0;
+            }
+            if (wparam == LOAD_TIMER_ID) {
+                self.loadTick();
                 return 0;
             }
             if (wparam == HELP_TIP_TIMER_ID) {
@@ -5130,6 +5282,9 @@ fn releaseOwned(self: *MachineChooser) void {
     // then fire into freed memory (T462, T710).
     self.cpu.stop();
     self.push.stop();
+    // Every load probe's own connection, and the selected reading's handler on
+    // the pooled one - before the lease, for the reason above (T2900).
+    self.load.stopAll(self.window.app.core_app.alloc);
     if (self.pool_lease) |lease| {
         self.window.app.machine_pool.release(lease);
         self.pool_lease = null;
@@ -5155,6 +5310,10 @@ fn close(self: *MachineChooser, refocus_owner: bool) void {
     if (self.poll_armed) {
         _ = w32.KillTimer(self.hwnd, POLL_TIMER_ID);
         self.poll_armed = false;
+    }
+    if (self.load_armed) {
+        _ = w32.KillTimer(self.hwnd, LOAD_TIMER_ID);
+        self.load_armed = false;
     }
 
     // The help tooltip is a POPUP, not a child, so `DestroyWindow` on the

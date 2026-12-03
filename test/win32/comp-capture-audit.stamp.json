@@ -1,12 +1,12 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-02T23:47:04-08:00",
-    "commit":  "75e15d15a1",
+    "generated":  "2026-12-03T01:45:54-08:00",
+    "commit":  "db25d6f2d2",
     "uncommitted":  [
-                        "test/win32/pane-busy-light.ps1",
-                        "test/win32/pane-elevation.ps1",
-                        "test/win32/printclient-audit.ps1"
+                        "test/win32/chooser-conn-pool.ps1",
+                        "test/win32/chooser-load.ps1",
+                        "test/win32/chooser-selection.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -73,11 +73,12 @@
                   "test/win32/chainfold.ps1":  "8c616c2b4309c7f80401c6806b5f4b4619281807e733ca679312dce1facde811",
                   "test/win32/checkout-guard.ps1":  "724f046a0bd26214db4f4805321f3976bb193c5d7be9b8d0a2140179063bd508",
                   "test/win32/chooser-close-chord.ps1":  "f71f2d5476086e22d6dbabc7f791f88f52748a44a6504f045b2e0903d6bd0057",
-                  "test/win32/chooser-conn-pool.ps1":  "98cba556240c8e5c20f2064d05bb08a23e3e265d8eb233185ebaa59e63e7e0a2",
+                  "test/win32/chooser-conn-pool.ps1":  "653bdb0532b641a66990fd583cc6e8ec474d7a01ae0caee56f131b0d9dc79773",
                   "test/win32/chooser-controls.ps1":  "24fefe9c62de66b7ed9f04b0f9b8b5b28df29e0079fc8a421c7b15ebbce62e64",
                   "test/win32/chooser-help-tooltips.ps1":  "8beec224463672893c89c41236ff0713e1987978b8697e256aa79bad391bad92",
                   "test/win32/chooser-kill-hover.ps1":  "9cd2585d6dcdc9d28c06f26a3b7b1beff92cf81047eda1939e59a072221fbb93",
                   "test/win32/chooser-link-hover.ps1":  "614cd0dc1c5f97009a6a316edecb31d3df93cba9037cf836739f3b7b2f0a2cb0",
+                  "test/win32/chooser-load.ps1":  "0da149c3aa2e3480334e28390617154a5c63a30e239c8e5eee40967d34a4c9a9",
                   "test/win32/chooser-menu.ps1":  "ce2af4d14bdfe8c974a86591af0337dff8a4061a0d1dff60c4971519c952d87e",
                   "test/win32/chooser-modeless.ps1":  "663f862c81b149ae25e40cea0a05aff318dd82219924f9e8540d7ea9f9cbd2cf",
                   "test/win32/chooser-open-chord.ps1":  "5c05cdf6638181c3ce19595e6d142f0508a829220136260efeb88f8b39ce36b1",
@@ -88,7 +89,7 @@
                   "test/win32/chooser-resume.ps1":  "0c4c9fa47a90807e5e350703f40dba85d4dbfb2ab51ae0dd430746a9388eb719",
                   "test/win32/chooser-resume-remote.ps1":  "91087285ebb4512e99a335ec8e8bb54e217dd8c1dcc74ac030f45f837a0ef1d2",
                   "test/win32/chooser-roster-refetch.ps1":  "346616b3a5e1845c30994e76edfb842d64e3585863dbe9fd79c6d1c18c6c1525",
-                  "test/win32/chooser-selection.ps1":  "6dbe7a4f786849b686a0f0840afc47bd8f7fa5e113346dd9199c81fd668bd455",
+                  "test/win32/chooser-selection.ps1":  "8bd06b4aa7a980cbdaa6473ba0022007bcd66affeaf9fd6ed844c2767f13bba7",
                   "test/win32/chooser-session-cpu.ps1":  "5b72b0207dcb962086d7f4e753821feb8569f153b5d8467365e61320ae77693a",
                   "test/win32/chooser-sessions.ps1":  "31eb6436d9882345d8e86f4a697144e6f934b46fc408262281c9b386732dd600",
                   "test/win32/chooser-session-sort.ps1":  "1f650e0f01b18dc8f2312f8eef5f1a9a35c0429e9fa1789bc94eb707da289c8c",

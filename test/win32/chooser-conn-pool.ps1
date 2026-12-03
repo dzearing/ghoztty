@@ -123,6 +123,14 @@ function Count-RelayConnects($path, $device) {
     return @(Get-FakeRelayLog $path | Select-String "CONNECT device=$device").Count
 }
 
+# The chooser's per-row LOAD probe dials (T2900): a visible machine that is NOT
+# selected gets a connection of its own for its CPU/memory reading, so a raw
+# relay-connect delta taken across a selection change counts those too. This is
+# the app's own count of them, subtracted to keep the pool deltas honest.
+function Count-LoadProbes {
+    return (Count-LogLines $errlog "chooser load: probing machine=$DEV\b")
+}
+
 # Wait until the relay's connect count STOPS moving, so a delta is measured
 # against a settled number rather than against a dial still in flight.
 function Wait-RelaySettled($path, $device, $quietMs = 1200) {
@@ -392,6 +400,7 @@ try {
     # Re-baseline for the sections below, which measure deltas.
     $afterRefetch = Wait-RelaySettled $relaylog $DEV
     $loadsAfter = Count-LogLines $errlog "chooser roster: loaded \d+ session.*device=$DEV"
+    $probesAfterRefetch = Count-LoadProbes
 
     # --- F: leaving the machine gives the socket back ----------------------
     Write-Host ''
@@ -403,8 +412,14 @@ try {
     Send-TestControlKey -Control $chooser -Key Down | Out-Null
     $backLoads = Wait-LogCount $errlog "chooser roster: loaded \d+ session.*device=$DEV" ($loadsAfter + 1) 15000
     $afterBack = Wait-RelaySettled $relaylog $DEV
-    Assert ($backLoads -and ($afterBack - $afterRefetch) -eq 1) `
-        "F coming back dials once more and loads again (delta $($afterBack - $afterRefetch))"
+    # T2900: while the selection is OFF the machine, its row is visible and not
+    # selected, so the chooser's load probe dials it on a connection of its own.
+    # Those dials are the app's own logged count, taken out of the relay's so
+    # this stays a statement about the POOL.
+    $probesBack = Count-LoadProbes
+    $poolBack = ($afterBack - $afterRefetch) - ($probesBack - $probesAfterRefetch)
+    Assert ($backLoads -and $poolBack -eq 1) `
+        "F coming back dials once more and loads again (pool delta $poolBack; relay $($afterBack - $afterRefetch), load probes $($probesBack - $probesAfterRefetch))"
 
     # --- D: the chooser closing takes the connection with it ---------------
     Write-Host ''
@@ -433,8 +448,12 @@ try {
         $reload = Wait-LogCount $errlog "chooser roster: loaded \d+ session.*device=$DEV" ($loads2Before + 1) 15000
         $afterSecond = Wait-RelaySettled $relaylog $DEV
         Assert $reload 'E the second chooser loads the roster again'
-        Assert (($afterSecond - $afterBack) -eq 1) `
-            "E and it really re-dialed (delta $($afterSecond - $afterBack))"
+        # T2900: the second chooser opens on Local, so its load probe dials the
+        # machine first; that dial is the app's own logged count, not the pool's.
+        $probesSecond = Count-LoadProbes
+        $poolSecond = ($afterSecond - $afterBack) - ($probesSecond - $probesBack)
+        Assert ($poolSecond -eq 1) `
+            "E and it really re-dialed (pool delta $poolSecond; relay $($afterSecond - $afterBack), load probes $($probesSecond - $probesBack))"
         Assert (Test-TestWindowResponsive -Window $chooser2) 'E the chooser''s message loop is not wedged'
         Send-TestControlKey -Control $chooser2 -Key Escape | Out-Null
         Start-Sleep -Milliseconds 500

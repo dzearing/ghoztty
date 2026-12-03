@@ -229,13 +229,25 @@ try {
         # Where the row ends: found by reading down the pill rather than by
         # re-deriving a row height here (the T256 rule - a datum that the paint
         # already carries is measured, never restated). Read down the pill's
-        # trailing column, which the row's text never reaches; the middle does,
-        # and a subpixel-antialiased glyph would end the scan on the title line.
+        # trailing column, which the row's TITLE never reaches. Since T2900 a
+        # row's subline carries a live load reading (`This machine - CPU 5% -
+        # 21.1 GB / 63.7 GB`) that can run out to that column, so the scan no
+        # longer stops at the first non-fill pixel: the row ends at the LAST
+        # fill pixel before a gap taller than a text line (the pill's own
+        # bottom edge, then the next row's background).
         $probeX = $lr.Width - $fillInsetX - (Px 8 $scale)
         $rowBottom = 0
+        $gap = 0
+        $maxGap = Px 24 $scale
         for ($y = $fillInsetY; $y -lt ($lr.Height - 1); $y++) {
             $p = Get-TestPixel -Shot $shot -X ($lr.Left + $probeX) -Y ($lr.Top + $y)
-            if (-not $p -or (Get-ChannelDistance @([int]$p.R, [int]$p.G, [int]$p.B) $fill) -gt 2) { $rowBottom = $y; break }
+            if ($p -and (Get-ChannelDistance @([int]$p.R, [int]$p.G, [int]$p.B) $fill) -le 2) {
+                $rowBottom = $y + 1
+                $gap = 0
+            } else {
+                $gap++
+                if ($gap -gt $maxGap) { break }
+            }
         }
         Assert ($rowBottom -ge (Px 40 $scale)) "$label - the selected row is a full row tall ($rowBottom px)"
         if ($rowBottom -lt (Px 40 $scale)) { return }
