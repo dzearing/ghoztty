@@ -84,6 +84,12 @@ function Kill-RepoInstances {
 # frame itself before the call returns; the window class answers WM_PRINTCLIENT
 # to make that possible, and a capture that comes back untouched FAILS rather
 # than handing a blank frame to the comparison below.
+# WM_PAINTs of the top-level window so far, from the paint-probe lines (T2894).
+function WindowPaints {
+    if (-not $script:applog -or -not (Test-Path $script:applog)) { return 0 }
+    return @(Select-String -Path $script:applog -Pattern 'paint-probe surface=window n=' -ErrorAction SilentlyContinue).Count
+}
+
 function Stripe-HasColor([IntPtr]$top, [int]$x, [int]$stripeTop, [int]$stripeH, [int]$tr, [int]$tg, [int]$tb, [int]$tol = 40) {
     for ($t = 0; $t -lt 20; $t++) {
         $shot = Get-TestChromePixels -Window $top
@@ -173,7 +179,15 @@ try {
     # reason; tab-strip-autohide.ps1 pinned flat for the same one in T2014, and
     # pane-elevation.ps1 is what scores the margin.
     # -----------------------------------------------------------------------
-    $app = Start-OnTestDesktop -Exe $exe -Arguments @(
+    # The paint probe (T2894): a composed capture of the window repaints it
+    # (two WM_PAINTs per Get-TestChromePixels, measured), so the stripe read
+    # below would appear even if picking the color never asked for a repaint.
+    # The pick's OWN repaint is scored by counting WM_PAINTs with no capture
+    # in between (src/apprt/win32/paint_probe.zig).
+    $env:GHOZTTY_PAINT_PROBE = '1'
+    $script:applog = Join-Path $env:TEMP "tab-color-$PID.log"
+    Remove-Item $script:applog -ErrorAction SilentlyContinue
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $script:applog -Arguments @(
         '--config-default-files=false', '--background=#000000', '--session-persistence=false',
         '--window-show-tab-bar=always', '--macos-pane-style=flat'
     )
@@ -272,8 +286,13 @@ try {
     $menu = Open-TabMenu $app.Pid $top $tab0x $barMidY
     Assert ($menu -ne [IntPtr]::Zero) 'context menu: menu window (#32768) opened on tab right-click'
     if ($menu -eq [IntPtr]::Zero) { exit 1 }
+    Start-Sleep -Milliseconds 500   # settle: quiet interval - the open menu's paints land before the count is taken
+    $n0 = WindowPaints
     Select-TabColor $app.Pid $menu 'R'   # 'R' -> Red
     Assert ((Get-Menu $app.Pid) -eq [IntPtr]::Zero) 'context menu: closed after selection'
+    Start-Sleep -Milliseconds 500   # settle: a fixed window - the red case is the count NOT moving, so it waits the whole span
+    $n1 = WindowPaints
+    Assert ($n0 -gt 0 -and $n1 -gt $n0) "T2894: picking Red repaints the strip ITSELF, before any capture (window paints $n0 -> $n1)"
 
     $red = $false
     for ($t = 0; $t -lt 15; $t++) {
@@ -315,6 +334,7 @@ try {
     # it, so the verdict reads DID NOT FINISH instead of green.
     Complete-TestBody
 } finally {
+    Remove-Item Env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue
     Remove-TestDesktop
     Kill-RepoInstances
 }

@@ -573,6 +573,10 @@ tracking_nc_mouse: bool = false,
 /// width follows a GDI-measured label. `refreshRemotePill` is the one writer;
 /// it runs when the ladder moves and when the DPI does.
 remote_pill_w: i32 = 0,
+/// What the pill last SAID (T2894): a hash of its mode and label, so a change
+/// that keeps the width ("Box12" -> "Box21", a same-width rename from the relay
+/// directory) still repaints. `refreshRemotePill` is the one writer.
+remote_pill_said: u64 = 0,
 /// The pill label's font: the type ramp's CAPTION role, which is the badge
 /// size, not the 16 px face the tab titles use. Owned; created and deleted
 /// alongside `tab_font`.
@@ -3295,7 +3299,8 @@ fn captionPill(self: *const Window) caption_layout.Pill {
     };
 }
 
-/// Re-measure the pill's label and, if its width moved, repaint the chrome.
+/// Re-measure the pill's label and, if its width or its words moved, repaint
+/// the chrome.
 ///
 /// The chrome and not just the caption: the pill's width decides `band_left`,
 /// which is the seam the tab strip lays out against, so a pill that grew from
@@ -3320,8 +3325,19 @@ pub fn refreshRemotePill(self: *Window) void {
             self.measurePillLabel(parts.status),
         );
     };
-    if (want == self.remote_pill_w) return;
+    // The WIDTH alone used to decide (T2894): a rename to a name that
+    // measures the same - the relay directory's `adoptRelayNames` - changed
+    // the words and kept the old ones on screen until something else
+    // repainted the caption. So what the pill says is part of the key.
+    const said: u64 = blk: {
+        if (!self.hasRemotePill()) break :blk 0;
+        var lbuf: [remote_pill.label_cap]u8 = undefined;
+        const text = remote_pill.label(&lbuf, self.reconnect.ladder, self.machineDisplayName());
+        break :blk std.hash.Wyhash.hash(@intFromEnum(self.remotePillMode()), text);
+    };
+    if (want == self.remote_pill_w and said == self.remote_pill_said) return;
     self.remote_pill_w = want;
+    self.remote_pill_said = said;
     // The debug oracle for `test\win32\remote-pill.ps1` section 2 (T610). The
     // pill's LABEL is the one thing a pixel probe cannot read back — a name
     // rendered in the caption face at 100% is a handful of grey pixels — so the

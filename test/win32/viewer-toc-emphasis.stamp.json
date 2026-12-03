@@ -1,13 +1,13 @@
 {
     "guard":  "viewer-toc-emphasis",
     "script":  "test/win32/viewer-toc-emphasis.ps1",
-    "generated":  "2026-11-25T08:54:10-08:00",
-    "commit":  "31b9a7fd7",
+    "generated":  "2026-12-02T20:01:13-08:00",
+    "commit":  "7d0975108d",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerTOCPanel.zig"
+                        "src/apprt/win32/paint_probe.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/paint_probe.zig":  "175e7a520cb57253034c5af53866945b9da6e1b2e232f6de579615130941564e",
+                  "src/apprt/win32/paint_probe.zig":  "a3ddde3325fe6465915cdfa43cd69c403f14a073985a4a646977756647c3f1e0",
                   "src/apprt/win32/viewer_toc_paint.zig":  "2224e5af2ab63bfbc5dc7d8568f362a8cf1d84f44c79bf1bbb0539685f0fbccc",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "078f58e513a7cc782fb29c1fa91081b355a07118894eef39bb641552410a5700",
                   "src/apprt/win32/window_active.zig":  "9c82c52ed63a12a6670d7d1dd891f8f59c504ce50811e3a65620f647e787f944",

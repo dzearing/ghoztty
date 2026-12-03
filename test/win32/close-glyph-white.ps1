@@ -63,6 +63,12 @@ function Check([bool]$cond, [string]$msg) { if ($cond) { Ok $msg } else { Bad $m
 $HTMINBUTTON = 8; $HTCLOSE = 20
 $WM_NCLBUTTONDOWN = 0x00A1; $WM_NCLBUTTONUP = 0x00A2
 
+# WM_PAINTs of the top-level window so far, from the paint-probe lines (T2894).
+function WindowPaints {
+    if (-not $applog -or -not (Test-Path $applog)) { return 0 }
+    return @(Select-String -Path $applog -Pattern 'paint-probe surface=window n=' -ErrorAction SilentlyContinue).Count
+}
+
 function PackPoint([int]$x, [int]$y) {
     return [IntPtr](([int64]($y -band 0xFFFF) -shl 16) -bor [int64]($x -band 0xFFFF))
 }
@@ -78,7 +84,15 @@ try {
     Write-Host "T528 close-button glyph acceptance"
     Write-Host "  exe: $exe"
 
-    $proc = Start-OnTestDesktop -Exe $exe -Arguments @(
+    # The paint probe (T2894): a composed capture of the window repaints it -
+    # measured, two WM_PAINTs per Get-TestChromePixels - so the red fill read
+    # below would show even if the press never asked for a repaint. The
+    # press's OWN repaint is scored by counting WM_PAINTs with no capture in
+    # between (src\apprt\win32\paint_probe.zig).
+    $env:GHOZTTY_PAINT_PROBE = '1'
+    $applog = Join-Path $env:TEMP "close-glyph-white-$PID.log"
+    Remove-Item $applog -ErrorAction SilentlyContinue
+    $proc = Start-OnTestDesktop -Exe $exe -StdErr $applog -Arguments @(
         '--config-default-files=false',
         # `false`, not `off`: the bool parser takes true/false only and swallows
         # the error, so `=off` silently leaves persistence ON and this run
@@ -141,9 +155,14 @@ try {
     Check ($restDelta -le 8) `
         "the resting close slab is bare chrome, not red (rgb $($rest.R),$($rest.G),$($rest.B) vs band $($bandRef.R),$($bandRef.G),$($bandRef.B))"
 
+    Start-Sleep -Milliseconds 600   # settle: quiet interval - the rest capture's own paints land before the count is taken
+    $n0 = WindowPaints
     Send-TestRawMessage -Window $h -Message $WM_NCLBUTTONDOWN `
         -WParam ([IntPtr]$HTCLOSE) -LParam (PackPoint 0 0) | Out-Null
-    Start-Sleep -Milliseconds 500
+    Start-Sleep -Milliseconds 500   # settle: a fixed window - the red case is the count NOT moving, so it waits the whole span
+    $n1 = WindowPaints
+    Check ($n0 -gt 0 -and $n1 -gt $n0) `
+        "T2894: the press repaints the window ITSELF, before any capture (window paints $n0 -> $n1)"
     $shot = Get-TestChromePixels -Window $h
 
     # The fill, sampled at the slab's left edge where no glyph reaches.
@@ -176,9 +195,14 @@ try {
 
     # Release over MINIMIZE: the codes differ, so the press is cancelled and
     # the window is not closed by the measurement.
+    Start-Sleep -Milliseconds 600   # settle: quiet interval - the lit capture's own paints land before the count is taken
+    $n2 = WindowPaints
     Send-TestRawMessage -Window $h -Message $WM_NCLBUTTONUP `
         -WParam ([IntPtr]$HTMINBUTTON) -LParam (PackPoint 0 0) | Out-Null
-    Start-Sleep -Milliseconds 300
+    Start-Sleep -Milliseconds 500   # settle: a fixed window - the red case is the count NOT moving, so it waits the whole span
+    $n3 = WindowPaints
+    Check ($n3 -gt $n2) `
+        "T2894: the cancelled release repaints the window itself, so the slab goes dark (window paints $n2 -> $n3)"
     Check (Test-TestWindowExists -Window $h) "the window survived the measurement"
 
     # The try's last statement (body-complete-audit D1): an unwind above skips
@@ -191,6 +215,7 @@ try {
 } finally {
     if ($proc) { Stop-Process -Id $proc.Pid -Force -ErrorAction SilentlyContinue }
     Remove-TestDesktop
+    Remove-Item Env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue
 }
 Write-Host ''
 if ($script:fail -eq 0 -and $script:skipped -eq 0) {

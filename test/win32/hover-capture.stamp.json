@@ -1,21 +1,19 @@
 {
     "guard":  "hover-capture",
     "script":  "test/win32/hover-capture.ps1",
-    "generated":  "2026-12-01T18:56:08-08:00",
-    "commit":  "1d1f3c4f69",
+    "generated":  "2026-12-02T19:39:23-08:00",
+    "commit":  "7d0975108d",
     "uncommitted":  [
-                        "src/apprt/win32/hover_capture.zig",
-                        "src/apprt/win32/ipc_hover.zig",
-                        "test/win32/lib/HoverCapture.ps1"
+                        "test/win32/hover-capture.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/hover_capture.zig":  "394c2c5e2815ab4e723e2c2f437560b7718e9a0a2629af828ef253a803bb44a9",
                   "src/apprt/win32/ipc_hover.zig":  "359b8633c25e3a59adc1ea0c5c0eeb41f7cd9a90c854e7488b4904bc0d1a99f6",
-                  "test/win32/hover-capture.ps1":  "5aa31b000967cc922efd3537716230331d77713bb28c393fe221ed026d4b29ba",
+                  "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/lib/HoverCapture.ps1":  "22f82fdc9f9f1e4dcd788ad9f4b3475ac2021e280abbeebf868a15f42415679a"
               },
     "code":  {
-                 "test/win32/hover-capture.ps1":  "code1:42cc4baa851818fa04975923e8792c2c3c3aee9a5fd1d718ba1b7d2c752fa072",
+                 "test/win32/hover-capture.ps1":  "code1:0487ef88dd3cb9ab04cfaff739d98bdd8a1c3b9fab886295f651d625c4341847",
                  "test/win32/lib/HoverCapture.ps1":  "code1:ad6ded0191c2cacf554e75ed046cb84b7f286c4c314079bce5741369701ba352"
              }
 }

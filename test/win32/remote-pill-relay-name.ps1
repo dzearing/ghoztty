@@ -105,6 +105,17 @@ function Get-PillLabels() {
         ForEach-Object { $_.Matches[0].Groups[1].Value })
 }
 
+# The width the oracle line logged for a connected pill reading $label (the
+# last one), or $null when it never read that.
+function Get-PillWidth([string]$label) {
+    if (-not (Test-Path $errlog)) { return $null }
+    $w = $null
+    foreach ($m in @(Select-String -Path $errlog -Pattern ('remote pill mode=connected label=' + [regex]::Escape($label) + ' w=(\d+)') -ErrorAction SilentlyContinue)) {
+        $w = [int]$m.Matches[0].Groups[1].Value
+    }
+    return $w
+}
+
 function Wait-PillLabel([string]$label, [int]$timeoutMs) {
     $waited = 0
     while ($waited -lt $timeoutMs) {
@@ -128,7 +139,12 @@ $TOKEN = 'faketoken-t1418'
 $DEV = 'dev-t1418-listed'
 $DEV2 = 'dev-t1418-unlisted'
 $NAME1 = 'PillFriendly'
-$NAME1B = 'PillRenamedBox'
+# T2894: the rename is to a PERMUTATION of NAME1 ("ie" -> "ei"), which GDI
+# measures at exactly the same width (no kerning in GetTextExtentPoint32). The
+# pill used to repaint only when its width moved, so a same-width rename kept
+# the old name on screen; C asserts both widths are equal, so the arm cannot
+# quietly stop exercising that case.
+$NAME1B = 'PillFreindly'
 $NAME2 = 'Second-Machine-Name'
 $PINNED = 'CallerPinnedLabel'
 # The remembered list for the env-token account bucket (`""`), which is what
@@ -262,7 +278,11 @@ try {
     $ren2 = Wait-LogCount $errlog "remote machine renamed from directory device=$DEV2 name=$NAME2" 1 15000
     Assert $ren1 "C the listed window is renamed to '$NAME1B'"
     Assert $ren2 "C the hostname-named window takes its new directory name '$NAME2'"
-    Assert (Wait-PillLabel $NAME1B 5000) "C the first pill now reads '$NAME1B'"
+    Assert (Wait-PillLabel $NAME1B 5000) "C the first pill now reads '$NAME1B' (a same-width rename still re-derives and repaints the pill, T2894)"
+    # ...and it WAS a same-width rename, or the line above proves nothing new.
+    $wOld = Get-PillWidth $NAME1
+    $wNew = Get-PillWidth $NAME1B
+    Assert ($null -ne $wOld -and $wOld -eq $wNew) "C the rename kept the pill's width ($NAME1 w=$wOld, $NAME1B w=$wNew), so only the words changed"
     Assert (Wait-PillLabel $NAME2 5000) "C the second pill now reads '$NAME2'"
 
     # --- D (listing): the same listing leaves the pinned window alone ------

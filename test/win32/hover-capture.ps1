@@ -321,6 +321,13 @@ Assert ($repeatDistinct.Count -eq 1) `
 # after the probe is back at rest. This is the property that makes a capture
 # the right shape for this seam: there is no state to leak into the next
 # assertion, and no "release" call anyone can forget.
+#
+# What this scores is the hover STATE being cleared, not the leave's own
+# repaint: a composed capture repaints the window before reading it (T2894
+# measured two WM_PAINTs per capture), so this stayed green with
+# `handleTabBarMouseLeave`'s `invalidateTabBar` deleted. The "+" and "x"
+# un-hovering on a real leave rides the same invalidate as every other strip
+# hover change; nothing here would catch it going missing.
 Start-Sleep -Milliseconds 400
 $after = Get-PlainShot $top
 $pAfter = Probe $after $plusEdgeX $plusCornX

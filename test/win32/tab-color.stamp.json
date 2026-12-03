@@ -1,17 +1,19 @@
 {
     "guard":  "tab-color",
     "script":  "test/win32/tab-color.ps1",
-    "generated":  "2026-12-01T15:45:55-08:00",
-    "commit":  "de868fc454",
+    "generated":  "2026-12-02T20:24:54-08:00",
+    "commit":  "7d0975108d",
     "uncommitted":  [
+                        "src/apprt/win32/paint_probe.zig",
                         "test/win32/tab-color.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
+                  "src/apprt/win32/paint_probe.zig":  "a3ddde3325fe6465915cdfa43cd69c403f14a073985a4a646977756647c3f1e0",
                   "src/apprt/win32/tab_color.zig":  "ee99fbcd94d862893aa21d4bcd3c3f7f393bcb56efd94d9061a4697971973063",
-                  "test/win32/tab-color.ps1":  "00c7742221e5e0e00ef16ed8f4a12788f65f057238567ee0ba304053f300b762"
+                  "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f"
               },
     "code":  {
-                 "test/win32/tab-color.ps1":  "code1:68f7b0758fdac7153650f4003258771a4b7b1730359d82e6ee54a7fb8cd3338d"
+                 "test/win32/tab-color.ps1":  "code1:54a68415d40832c390deb8073c295c040f4135c16c99a230b1b66c7c635e28f2"
              }
 }

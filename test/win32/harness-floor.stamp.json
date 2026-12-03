@@ -1,10 +1,13 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-02T19:10:52-08:00",
-    "commit":  "f771cbb13d",
+    "generated":  "2026-12-02T20:40:33-08:00",
+    "commit":  "7d0975108d",
     "uncommitted":  [
-                        "test/win32/gl-device-lost.ps1"
+                        "test/win32/close-glyph-white.ps1",
+                        "test/win32/hover-capture.ps1",
+                        "test/win32/remote-pill-relay-name.ps1",
+                        "test/win32/tab-color.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -114,7 +117,7 @@
                   "test/win32/cli-unknown-flag.ps1":  "113c82da658e4244469714ea10631d50b0f9b08f3c13ec11df628965ff719109",
                   "test/win32/close-confirm-idle.ps1":  "8e29ba91895c6f21e2d3746de3cc3de3f6fc96468a930a2827a15361fe76e797",
                   "test/win32/close-force.ps1":  "0fffe6c87062dbf108451b2f9d97427350c9ca7f4126c3c366b26d697330d88d",
-                  "test/win32/close-glyph-white.ps1":  "1b17dda738b7aab9dba22aadefe50c486364450e9e4dbfd0e5d87deb6ecbd13f",
+                  "test/win32/close-glyph-white.ps1":  "dcf7912738f8f94364e2d051371757c4d901b6766bb4d093acb6ad079659954f",
                   "test/win32/close-overlays.ps1":  "d58603f63c6237cf24217e4d524f09d0f2a5aa66752f16d75ad6fb2237fd97b2",
                   "test/win32/close-undo.ps1":  "f0d5e471acf3b10c6ac9905e916ae094a11c43677818827586974b990f164c42",
                   "test/win32/color-contrast.ps1":  "a0d85f63a9efea20b550fb7fe4add84e412859a53a40eca2937b5e08353c698f",
@@ -231,7 +234,7 @@
                   "test/win32/holder-volume.ps1":  "0c729d36c52e914b79f5427f3c3f294d49cde3cd56b6a00bd9430c342845582e",
                   "test/win32/hook-json.ps1":  "7121cef6ea9052027d7436d23eb64b5e9f7e14b3449db2e999c2cda60d7a2a1f",
                   "test/win32/host-settings.ps1":  "ff923d3102d797b78bdc9ce1ec3b99730696f9fac462c806b8a30f389794d6d3",
-                  "test/win32/hover-capture.ps1":  "5aa31b000967cc922efd3537716230331d77713bb28c393fe221ed026d4b29ba",
+                  "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
@@ -511,7 +514,7 @@
                   "test/win32/remote-effects.ps1":  "8d7891b2f3cc9c874d19063cdb28864ebb6139db5e98d26ab1c2597e673f33bc",
                   "test/win32/remote-inherit.ps1":  "cb02f4bc600faae64261ef347d2a4d640c68a4021a92d5345a028540b1682b1f",
                   "test/win32/remote-pill.ps1":  "9730edd5724d05c39d2ab8dbd8d15189f51f9ad51c214827e5a1a5653f121cb8",
-                  "test/win32/remote-pill-relay-name.ps1":  "82bc4021d0bf33b4af72a8ae60ff6d40d9cbb54c3fc3d57684d87d42946ff7df",
+                  "test/win32/remote-pill-relay-name.ps1":  "5a9e15d2a5f7dbefb5ba801d3e958e650e59055d891e47f72dc337c2ee315986",
                   "test/win32/remote-pill-tabs.ps1":  "d40040ad40a11eee0a085da29b4b531cd4e2503d05cc3d04c1659f60d5ee7554",
                   "test/win32/remote-reconnect-fresh.ps1":  "9fb44934bb36ef24f7b144f53cefc08f164327be85ac4c3d390ffc53df59bc92",
                   "test/win32/remote-reconnect-relay.ps1":  "fe3f924c5d98e6d35d9a48983ffc163a52a6156cfd40e7e555119ba3c272497a",
@@ -598,7 +601,7 @@
                   "test/win32/stderr-launch-capture.ps1":  "7c95a6330bbc5d8e441a55cd8a63ef764d4a6a6fefad6b91f0726db02985746b",
                   "test/win32/storage-trim-memory.ps1":  "013edf25e4692fcfdd704c3a7127fd4ee8ab33065939042702d4105c28af612d",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
-                  "test/win32/tab-color.ps1":  "00c7742221e5e0e00ef16ed8f4a12788f65f057238567ee0ba304053f300b762",
+                  "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-overview-action.ps1":  "e20977448b9d6f5a30acf7e71cfa6cae58389f9e719eab6884dcab83f5de8938",
                   "test/win32/tab-strip.ps1":  "aad856844c4791a0dc6c79d72c513eec46e2d74e61aa302b29b9455421e306c9",
                   "test/win32/tab-strip-autohide.ps1":  "0cf86103c3e6cad7fc179939568b35edfddb16dd400b50116d6f602c92478353",

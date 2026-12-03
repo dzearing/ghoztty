@@ -1356,7 +1356,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\close-glyph-white.ps1',
-            'src\apprt\win32\chrome_theme.zig'
+            'src\apprt\win32\chrome_theme.zig',
+            # T2894: the press/release repaint is scored by the probe's count
+            'src\apprt\win32\paint_probe.zig'
         )
     },
     # The strip is not painted at one tab, and the window menu is the caption's
@@ -1401,7 +1403,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\tab-color.ps1',
-            'src\apprt\win32\tab_color.zig'
+            'src\apprt\win32\tab_color.zig',
+            # T2894: the pick's repaint is scored by the probe's count
+            'src\apprt\win32\paint_probe.zig'
         )
     },
     # Resizing a pane with a banner never leaves an unpainted band around the

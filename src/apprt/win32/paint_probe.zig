@@ -23,6 +23,15 @@
 //! (T1406): no `WM_PRINTCLIENT` arm may reach `record`, directly or through a
 //! helper, and every `Surface` must be recorded from a `WM_PAINT` arm.
 //!
+//! That covers `-Sync` only. A COMPOSED capture of the top-level window
+//! (`PrintWindow(PW_RENDERFULLCONTENT)`, i.e. `Get-TestChromePixels` on the
+//! default composition chrome) is answered with a real `WM_PAINT`, which this
+//! counts: T2894 measured two `window` paints per `Get-TestChromePixels`
+//! (it reads twice). So a composed capture repaints the chrome before reading
+//! it, exactly like `-Sync` - and a count that spans one is contaminated. Take
+//! the count across the state change with no capture in between
+//! (close-glyph-white.ps1 and tab-color.ps1 have the shape).
+//!
 //! The counters are UI-thread only, like `system_colors`' accent cache, and
 //! for the same reason: every `WM_PAINT` is delivered on the thread that owns
 //! the window. There is no lock because there is no second reader, and adding

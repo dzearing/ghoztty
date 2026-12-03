@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-02T14:42:08-08:00",
-    "commit":  "4555761e53",
+    "generated":  "2026-12-02T19:58:48-08:00",
+    "commit":  "7d0975108d",
     "uncommitted":  [
-                        "scripts/comp-glide-hold-onscreen.ps1"
+                        "scripts/guard-due.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -55,7 +55,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
                   "scripts/go-loop-watchdog.ps1":  "37f19f9ce08a701645b7267fea8411125b9112d83ef5ff0cbddb8e380f058d67",
-                  "scripts/guard-due.ps1":  "12b8e9c1a8e28c38cfdc6cd940be20c759b7d74256ebd7934029cd3466148772",
+                  "scripts/guard-due.ps1":  "6f7b6d5edb53fe00e09ac0bbc9cd2281ee3630c8f2ba050edbfa697affeffdb4",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/hero-glide-onscreen.ps1":  "4cd1fda9abbd40ae1acbe256cdc10404bd07ef776388f864744db0655c7e6714",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
