@@ -1,13 +1,13 @@
 {
     "guard":  "stderr-launch-capture",
     "script":  "test/win32/stderr-launch-capture.ps1",
-    "generated":  "2026-12-01T19:07:57-08:00",
-    "commit":  "1d1f3c4f69",
+    "generated":  "2026-12-03T11:44:49-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
                         "docs/claude/testing.md"
                     ],
     "files":  {
-                  "docs/claude/testing.md":  "4949f10ba517683f9ccca9a7de092e3e666167505ed74748bda800bade77e4e3",
+                  "docs/claude/testing.md":  "da4443174bed5b65e12817d28b9ee5854d813a2d92e8f4a2a8bfe870767d0069",
                   "test/win32/lib/PersistenceSweep.ps1":  "913e1694b52e58aae0cfc4b449683b978a7ca1f7a2185ce64ac53d69142206f7",
                   "test/win32/lib/TestDesktop.ps1":  "c7eacd923952f372c3ae6240992f3e69ea8e3443a9ccc7217b29e23cc68ac9b9",
                   "test/win32/stderr-launch-capture.ps1":  "7c95a6330bbc5d8e441a55cd8a63ef764d4a6a6fefad6b91f0726db02985746b"

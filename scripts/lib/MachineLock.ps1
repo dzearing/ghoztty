@@ -133,7 +133,10 @@ function Enter-MachineLock {
         [double]$WaitMinutes = -1,
         [int]$PollSeconds = 30,
         [string]$Repo,
-        [string]$Detail
+        [string]$Detail,
+        # T2944: a build slot passes through the timing lock on every build;
+        # say nothing when it got the lock without waiting.
+        [switch]$Quiet
     )
     $k = $script:MachineLockKinds[$Kind]
     if ($WaitMinutes -lt 0) {
@@ -200,7 +203,7 @@ function Enter-MachineLock {
     if ($Kind -eq 'testrun') { $env:GHOZTTY_TESTRUN_OWNER = [string]$PID }
     if ($announced) {
         Write-Host ("{0} acquired after {1}s: {2} for {3}" -f $k.Label, $waitedSec, $name, $Label)
-    } else {
+    } elseif (-not $Quiet) {
         Write-Host ("{0} acquired: {1} for {2}" -f $k.Label, $name, $Label)
     }
     return [pscustomobject]@{ Acquired = $true; WaitedSeconds = $waitedSec; Holder = $holder; Kind = $Kind; Mutex = $mutex; Reentrant = $false; Nested = $false; Repo = $Repo }
@@ -219,6 +222,169 @@ function Exit-MachineLock {
     try { $Lock.Mutex.ReleaseMutex() } catch { }
     try { $Lock.Mutex.Dispose() } catch { }
     if ($global:GhozttyMachineLocks) { $global:GhozttyMachineLocks.Remove($Lock.Kind) }
+}
+
+# ---- Build slots (T2944) --------------------------------------------------------
+# The timing lock kept the other lane's TIMING scripts out, but not its zig
+# builds, and a build is what actually skews a measurement: on 2026-11-12 a 4K
+# drag-glide run beside lane B's compile read 55 frames over 16.7 ms (max 68.7
+# ms) against 0-2 on a quiet box. So a zig build the loop launches takes a SLOT:
+#
+#   builder  passes through the timing mutex (so it WAITS while a timing run
+#            holds it), drops a marker file naming itself into the slot dir,
+#            and lets the mutex go before it compiles. Builds never wait on
+#            each other - only on a timing run.
+#   timing   once it holds the mutex, waits for the live markers to drain
+#            before it measures. No new marker can appear while it holds the
+#            mutex, because writing one needs the mutex. A drain that runs out
+#            is ASSERTED NOTHING, the same verdict as a lock timeout.
+#
+# Neither side ever holds the mutex while waiting for the other's work to end
+# except the timing run, and builders do not need the mutex to finish, so it
+# cannot deadlock. A builder whose wait runs out builds anyway and says the
+# timing run's numbers now include its compile.
+#
+# Pass-through: a build inside the timing run itself (this process holds the
+# timing lock, or GHOZTTY_TIMING_OWNER names a live ancestor) takes no slot -
+# it is the measurement's own preparation. And a timing script started UNDER a
+# builder (GHOZTTY_BUILD_SLOT_PIDS) does not wait on its own ancestor.
+#
+# Covered builders: Invoke-ZigBuildHealed (scripts\zig-build.ps1, the
+# acceptance rebuild in BuildFresh.ps1, the remote test client), every
+# floor-lane lane run, and the commit guard's post-pull build check. A bare
+# `zig build` typed into a shell is not covered; use scripts\zig-build.ps1.
+# Acceptance: section J of test\win32\machine-lock.ps1.
+
+function Get-BuildSlotDir {
+    $dir = [string]$env:GHOZTTY_MACHINE_LOCK_DIR
+    if (-not $dir) { $dir = Join-Path $env:LOCALAPPDATA 'ghoztty\machine-locks' }
+    $leaf = 'build-slots'
+    $scope = [string]$env:GHOZTTY_MACHINE_LOCK_SCOPE
+    if ($scope) { $leaf += '-' + ($scope -replace '[^A-Za-z0-9_-]', '_') }
+    return (Join-Path $dir $leaf)
+}
+
+# True when this process is the timing run, or runs inside one.
+function Test-InsideTimingRun {
+    if ($global:GhozttyMachineLocks -and $global:GhozttyMachineLocks.ContainsKey('timing')) { return $true }
+    $owner = [string]$env:GHOZTTY_TIMING_OWNER
+    if ($owner -notmatch '^\d+$' -or [int]$owner -eq $PID) { return $false }
+    return ($null -ne (Get-Process -Id ([int]$owner) -ErrorAction SilentlyContinue))
+}
+
+function Get-ProcessStartStamp([int]$ProcessId) {
+    try { return [string](Get-Process -Id $ProcessId -ErrorAction Stop).StartTime.ToFileTimeUtc() } catch { return '' }
+}
+
+function Enter-BuildSlot {
+    <#
+    .SYNOPSIS
+        Register a zig build so a timing run waits for it (T2944). Waits while
+        a timing run holds the timing lock. Returns @{ Taken; Path; Reason;
+        PrevPids }; hand it to Exit-BuildSlot when the build ends.
+    #>
+    param([string]$Label = 'zig build', [double]$WaitMinutes = -1)
+    $none = [pscustomobject]@{ Taken = $false; Path = $null; Reason = ''; PrevPids = $null }
+    if ($env:GHOZTTY_TIMING_LOCK -eq '0' -or $env:GHOZTTY_BUILD_SLOT -eq '0') { $none.Reason = 'disabled'; return $none }
+    if (Test-InsideTimingRun) { $none.Reason = 'inside the timing run'; return $none }
+    if ($WaitMinutes -lt 0) {
+        $envWait = [string]$env:GHOZTTY_BUILD_SLOT_WAIT_MIN
+        $WaitMinutes = if ($envWait) { [double]$envWait } else { [double]$script:MachineLockKinds.timing.WaitMinutes }
+    }
+    $gate = Enter-MachineLock -Kind timing -Label "build slot: $Label" -WaitMinutes $WaitMinutes -Quiet
+    if (-not $gate.Acquired) {
+        Write-Host ("BUILD SLOT: a timing run held the timing lock for the whole {0} min wait; {1} builds anyway, and that run's numbers now include this compile" -f $WaitMinutes, $Label)
+    }
+    $path = $null
+    try {
+        $dir = Get-BuildSlotDir
+        if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $path = Join-Path $dir ("{0}-{1}.json" -f $PID, [guid]::NewGuid().ToString('N').Substring(0, 8))
+        $rec = [ordered]@{ label = $Label; lane = (Get-MachineLockLane); pid = $PID; started = (Get-ProcessStartStamp $PID); at = (Get-Date).ToString('yyyy-MM-ddTHH:mm:ss') }
+        [IO.File]::WriteAllText($path, ($rec | ConvertTo-Json -Compress))
+    } catch { $path = $null }
+    finally { if ($gate.Acquired) { Exit-MachineLock $gate } }
+    $prev = $env:GHOZTTY_BUILD_SLOT_PIDS
+    $env:GHOZTTY_BUILD_SLOT_PIDS = (@(([string]$prev -split ',') + [string]$PID) | Where-Object { $_ }) -join ','
+    return [pscustomobject]@{ Taken = $true; Path = $path; Reason = ''; PrevPids = $prev }
+}
+
+function Exit-BuildSlot {
+    param($Slot)
+    if ($null -eq $Slot -or -not $Slot.Taken) { return }
+    if ($Slot.Path) { Remove-Item -LiteralPath $Slot.Path -Force -ErrorAction SilentlyContinue }
+    if ($Slot.PrevPids) { $env:GHOZTTY_BUILD_SLOT_PIDS = $Slot.PrevPids }
+    else { Remove-Item Env:GHOZTTY_BUILD_SLOT_PIDS -ErrorAction SilentlyContinue }
+    $Slot.Taken = $false
+}
+
+# The builds registered right now and still alive. A marker whose process is
+# gone (or whose pid was reused: the start time differs) is stale; -Prune
+# deletes it. This process and the builders it runs under are left out.
+function Get-LiveBuildSlots {
+    param([switch]$Prune)
+    $dir = Get-BuildSlotDir
+    if (-not (Test-Path -LiteralPath $dir)) { return @() }
+    $mine = @(([string]$env:GHOZTTY_BUILD_SLOT_PIDS -split ',') | Where-Object { $_ }) + [string]$PID
+    $live = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $dir -Filter '*.json' -File -ErrorAction SilentlyContinue)) {
+        $rec = $null
+        try { $rec = [IO.File]::ReadAllText($f.FullName) | ConvertFrom-Json } catch { }
+        if ($null -eq $rec -or [string]$rec.pid -notmatch '^\d+$') {
+            if ($Prune) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+            continue
+        }
+        $stamp = Get-ProcessStartStamp ([int]$rec.pid)
+        $alive = $stamp -and (-not $rec.started -or [string]$rec.started -eq $stamp)
+        if (-not $alive) {
+            if ($Prune) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+            continue
+        }
+        if ($mine -contains [string]$rec.pid) { continue }
+        $live += $rec
+    }
+    # Plain return: callers wrap in @(). (`return ,` of an EMPTY array counts
+    # as one element at an @() call site.)
+    return $live
+}
+
+function Format-BuildSlots($Slots) {
+    return ((@($Slots) | ForEach-Object { "{0} (lane {1}, pid {2}, since {3})" -f $_.label, $_.lane, $_.pid, $_.at }) -join '; ')
+}
+
+# The timing run's half: holding the timing lock, wait (bounded, printed) for
+# the builds already registered to finish. Returns @{ Drained; WaitedSeconds; Slots }.
+function Wait-BuildSlotsDrained {
+    param([string]$Label, [double]$WaitMinutes = -1, [int]$PollSeconds = 30)
+    if ($WaitMinutes -lt 0) {
+        $envWait = [string]$env:GHOZTTY_BUILD_DRAIN_WAIT_MIN
+        $WaitMinutes = if ($envWait) { [double]$envWait } else { [double]$script:MachineLockKinds.timing.WaitMinutes }
+    }
+    $started = Get-Date
+    $deadline = $started.AddMinutes($WaitMinutes)
+    $lastSay = $started
+    $announced = $false
+    while ($true) {
+        $live = @(Get-LiveBuildSlots -Prune)
+        $waited = [int]((Get-Date) - $started).TotalSeconds
+        if ($live.Count -eq 0) {
+            if ($announced) { Write-Host ("TIMING LOCK: the builds finished after {0}s; {1} measures now" -f $waited, $Label) }
+            return [pscustomobject]@{ Drained = $true; WaitedSeconds = $waited; Slots = @() }
+        }
+        if (-not $announced) {
+            Write-Host ("TIMING LOCK WAIT: {0} build(s) running - {1}; {2} waits up to {3} min for them to finish before it measures" -f $live.Count, (Format-BuildSlots $live), $Label, $WaitMinutes)
+            $announced = $true
+        }
+        if ((Get-Date) -ge $deadline) {
+            Write-Host ("TIMING LOCK TIMEOUT after {0}s: still compiling - {1}" -f $waited, (Format-BuildSlots $live))
+            return [pscustomobject]@{ Drained = $false; WaitedSeconds = $waited; Slots = $live }
+        }
+        if (((Get-Date) - $lastSay).TotalSeconds -ge $PollSeconds) {
+            Write-Host ("TIMING LOCK: still waiting for {0} build(s) ({1}s)" -f $live.Count, $waited)
+            $lastSay = Get-Date
+        }
+        Start-Sleep -Milliseconds 500
+    }
 }
 
 # T1658: the test run holding -Repo's testrun lock right now, or $null when it
@@ -270,6 +436,13 @@ function Invoke-TimingLockForCaller {
         # the caller would go on and measure under the other lane's load
         # (caught by section B of test\win32\machine-lock.ps1). Nothing has
         # been launched yet at this point, so there is nothing to tear down.
+        [Environment]::Exit(2)
+    }
+    # T2944: builds started inside this run (its own rebuild) take no slot.
+    $env:GHOZTTY_TIMING_OWNER = [string]$PID
+    $drain = Wait-BuildSlotsDrained -Label (Split-Path $caller -Leaf)
+    if (-not $drain.Drained) {
+        Write-Host ("ASSERTED NOTHING (build slots: {0} build(s) were still compiling after the whole wait, and a measurement taken beside a compile is not evidence; re-run when they finish)" -f @($drain.Slots).Count)
         [Environment]::Exit(2)
     }
 }

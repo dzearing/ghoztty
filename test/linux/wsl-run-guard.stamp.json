@@ -1,22 +1,20 @@
 {
     "guard":  "wsl-run",
     "script":  "test/linux/wsl-run-guard.ps1",
-    "generated":  "2026-11-28T19:09:43-08:00",
-    "commit":  "82ccaba947",
+    "generated":  "2026-12-03T11:59:49-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
-                        "scripts/lib/MachineLock.ps1",
-                        "scripts/linux/wsl-run.ps1",
-                        "test/linux/wsl-run-guard.ps1"
+                        "scripts/lib/MachineLock.ps1"
                     ],
     "files":  {
-                  "scripts/lib/MachineLock.ps1":  "712d6f7b5f9785ea794d5283f55a6de7479fc30f84aa68b279f3c27b8513296e",
+                  "scripts/lib/MachineLock.ps1":  "d93564f42dc6473c661ffceffba4f0165c2468b4fca64e9f78a082d2d8307c51",
                   "scripts/lib/WslLease.ps1":  "b47dbd4fe727e1e6810fa70b2cba977b88b0505f948ea344a8ba68a96d38a780",
                   "scripts/linux/open.ps1":  "a507bb9a799023af3a702d4377243943650d2089eadaa7121b2d0a5a6932655a",
                   "scripts/linux/wsl-run.ps1":  "eeef5ea0020090b028d1279e55660a47fc22e728dbf86e108e57d32baa3045b7",
                   "test/linux/wsl-run-guard.ps1":  "51f040372460522c6cb114b813caa503fa16066c4f687271138adcea8396fb04"
               },
     "code":  {
-                 "scripts/lib/MachineLock.ps1":  "code1:a0c7e825e652e2b49bbf14f1572d990fd8ddf5a0a7fdbc8fdf24d6aa83a65202",
+                 "scripts/lib/MachineLock.ps1":  "code1:7ccd840e997ac3505c3ca9ed8944a3e0d220733b3abb91b0bab3b2533c200a17",
                  "scripts/lib/WslLease.ps1":  "code1:bd8b05bc1e024770163a0d230d8d9dd9f3cf9c21003b2b8e00b9329ddeb7fdf2",
                  "scripts/linux/open.ps1":  "code1:116335df6b616196363f568ca34fb876d54b4e47abe387867ecdf3a0408c9603",
                  "scripts/linux/wsl-run.ps1":  "code1:bbda6737d8c1d90358445214810e9a9b3355f707e261f27d32d162defaacd8dc",

@@ -1,20 +1,18 @@
 {
     "guard":  "lane-leak-sweep",
     "script":  "test/win32/floor-lane-leak-sweep.ps1",
-    "generated":  "2026-11-30T22:50:56-08:00",
-    "commit":  "1879a467af",
+    "generated":  "2026-12-03T11:58:22-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
-                        "scripts/floor-lane.ps1",
-                        "scripts/lib/LaneLeak.ps1",
-                        "test/win32/floor-lane-leak-sweep.ps1"
+                        "scripts/floor-lane.ps1"
                     ],
     "files":  {
-                  "scripts/floor-lane.ps1":  "f568b0f2c376b3894b3bca17581da35c2bffcc2cca61d9f58c7f5f35f6c70429",
+                  "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
                   "scripts/lib/LaneLeak.ps1":  "bbd1e065a3919afb0504fb6e78126f94ebab90a5485578d499858882a9c4a2e4",
                   "test/win32/floor-lane-leak-sweep.ps1":  "e28ae22ebd0e8a4a24c07a4b387ae59fdbe2dd8c1507c6a1a77c7a5e35f789ad"
               },
     "code":  {
-                 "scripts/floor-lane.ps1":  "code1:758831dca7bbec6cc78fae64a8200345e44f919598b770f95d24265b88bc1d14",
+                 "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
                  "scripts/lib/LaneLeak.ps1":  "code1:6419936f05f619b6ca4cb0e3389a0646e200bcb1658f73eb289abd897a88d012",
                  "test/win32/floor-lane-leak-sweep.ps1":  "code1:0fdf4383f1ddda7e7238cf4d45bf725e13c77adadffb3fd9a24aa6dab2c0bd6c"
              }

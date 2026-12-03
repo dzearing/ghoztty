@@ -1,19 +1,19 @@
 {
     "guard":  "harness-floor-teeth",
     "script":  "test/win32/harness-floor.ps1",
-    "generated":  "2026-12-01T16:45:16-08:00",
-    "commit":  "de868fc454",
+    "generated":  "2026-12-03T11:59:25-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
-                        "scripts/lib/HarnessFloor.ps1"
+                        "scripts/floor-lane.ps1"
                     ],
     "files":  {
-                  "scripts/floor-lane.ps1":  "f568b0f2c376b3894b3bca17581da35c2bffcc2cca61d9f58c7f5f35f6c70429",
+                  "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/lib/HarnessFloor.ps1":  "7374c0864ceca8eddff596e460c0c1b957f346b61d28fce46dafaa28ecb89137",
                   "test/win32/harness-floor.ps1":  "1db054250529b447363a296512d10e0b44eef62f4ac94b957ddd29ef11c922c5"
               },
     "code":  {
-                 "scripts/floor-lane.ps1":  "code1:758831dca7bbec6cc78fae64a8200345e44f919598b770f95d24265b88bc1d14",
+                 "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
                  "scripts/harness-floor.ps1":  "code1:2173302eb617c4de314147930412b90d90f66c2bd5e803dfa61e8d3240cecd30",
                  "scripts/lib/HarnessFloor.ps1":  "code1:8c396f9cc239f9c2a8bf9c24e0d385efb1216c237ec7c05225cf039e310c828e",
                  "test/win32/harness-floor.ps1":  "code1:73c297c4d87d6c4eb0196fd59938b64ee66c20a0ae3357c73d3b9e4e63d8875f"

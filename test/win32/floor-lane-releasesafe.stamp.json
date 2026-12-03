@@ -1,18 +1,18 @@
 {
     "guard":  "lane-releasesafe",
     "script":  "test/win32/floor-lane-releasesafe.ps1",
-    "generated":  "2026-11-30T22:59:11-08:00",
-    "commit":  "1879a467af",
+    "generated":  "2026-12-03T11:57:37-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
                         "scripts/floor-lane.ps1"
                     ],
     "files":  {
-                  "scripts/floor-lane.ps1":  "f568b0f2c376b3894b3bca17581da35c2bffcc2cca61d9f58c7f5f35f6c70429",
+                  "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
                   "scripts/soak-daemon.ps1":  "bd8726720ced0165a658128b044bce3f796b979f57049c92f4e8ab4687aba046",
                   "test/win32/floor-lane-releasesafe.ps1":  "691cb0b20e21706b03a604b3a91d7a5d409e0ce77f8315d29ddd896bccc0fe3e"
               },
     "code":  {
-                 "scripts/floor-lane.ps1":  "code1:758831dca7bbec6cc78fae64a8200345e44f919598b770f95d24265b88bc1d14",
+                 "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
                  "scripts/soak-daemon.ps1":  "code1:e0504a3985907d902284a87624a005ac8407d98a1a06afb491524d345552a298",
                  "test/win32/floor-lane-releasesafe.ps1":  "code1:644399fc620b31f00b97f06c004f6912ca0f7194bb56dc32a280a6f36c61aed5"
              }

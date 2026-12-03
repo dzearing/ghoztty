@@ -768,6 +768,11 @@ function Invoke-PostPullBuildCheck([string]$preHead) {
             Set-Content -LiteralPath $log -Value '' -Encoding utf8
             $saved = $env:ZIG_GLOBAL_CACHE_DIR
             $env:ZIG_GLOBAL_CACHE_DIR = $cache
+            # T2944: a build slot, so a timing run on the box waits for this
+            # compile. Loaded here, not at the top: no other verb needs it.
+            $slot = $null
+            $ml = Join-Path $PSScriptRoot 'lib\MachineLock.ps1'
+            if (Test-Path -LiteralPath $ml) { . $ml; $slot = Enter-BuildSlot -Label "commit guard build check ($(Split-Path -Leaf $Repo))" }
             Push-Location -LiteralPath $Repo
             try {
                 foreach ($s in $steps) {
@@ -777,7 +782,7 @@ function Invoke-PostPullBuildCheck([string]$preHead) {
                     if ($o.Count -gt 0) { Add-Content -LiteralPath $log -Value $o -Encoding utf8 }
                     if ($code -ne 0) { break }
                 }
-            } finally { Pop-Location; $env:ZIG_GLOBAL_CACHE_DIR = $saved }
+            } finally { Pop-Location; $env:ZIG_GLOBAL_CACHE_DIR = $saved; if ($slot) { Exit-BuildSlot $slot } }
         }
     } finally { $ErrorActionPreference = $prev }
     if ($code -eq 0) {

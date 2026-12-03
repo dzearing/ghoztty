@@ -92,6 +92,8 @@
 #>
 
 . (Join-Path $PSScriptRoot 'HardDelete.ps1')
+# T2944: every build run here takes a build slot, so a timing run waits for it.
+. (Join-Path $PSScriptRoot 'MachineLock.ps1')
 
 # Dropped inside a cache entry whose delete could not finish, so the
 # half-removed state has a tell of its own (T1499). Without it a partial
@@ -636,6 +638,7 @@ function Invoke-ZigBuildHealed {
     $runOnce = {
         $lines = New-Object System.Collections.Generic.List[string]
         $code = 1
+        $slot = Enter-BuildSlot -Label "$Label ($(Split-Path -Leaf $RepoPath))"
         Push-Location -LiteralPath $RepoPath
         try {
             & $ZigExe @Arguments 2>&1 | ForEach-Object {
@@ -649,7 +652,7 @@ function Invoke-ZigBuildHealed {
             $lines.Add("could not run ${ZigExe}: $($_.Exception.Message)")
             $code = 1
         }
-        finally { Pop-Location }
+        finally { Pop-Location; Exit-BuildSlot $slot }
         if ($null -eq $code) { $code = 1 }
         return [pscustomobject]@{ ExitCode = [int]$code; Lines = $lines.ToArray() }
     }

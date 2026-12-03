@@ -783,6 +783,9 @@ function Invoke-Lane {
     # it $proc.ExitCode reads empty after the child exits, which is how gating
     # on exit codes fabricates failures).
     $script:LastLaneExitCode = $null
+    # A build slot for the whole lane run (T2944): a timing run on the box waits
+    # for this compile to finish, and this waits while a timing run measures.
+    $buildSlot = Enter-BuildSlot -Label "floor-lane $Name ($(Split-Path -Leaf $Repo))"
     $proc = Start-LaneProcess -CommandLine ('cmd.exe /c ' + $cmd)
     $rootPid = $proc.Id
     # Windows this lane's tree showed on the INPUT desktop, keyed by hwnd. The
@@ -1084,6 +1087,7 @@ function Invoke-Lane {
         if ($result -eq 'PASS') { $result = 'FAIL' }
     }
     $desktopNote = if ($proc.LaneDesktop) { "desktop: $($proc.LaneDesktop)" } else { 'desktop: INPUT (fallback)' }
+    Exit-BuildSlot $buildSlot
     Write-Host "LANE $Name $result in ${elapsed}s (leaked webview hosts swept: $leaked; leaked test binaries: $leakedTests; $desktopNote) | $tail"
     return $result
 }

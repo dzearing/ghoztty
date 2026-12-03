@@ -34,6 +34,13 @@
 #      harness still HOLDS the scoped lock (I0), and a copy of this script
 #      started under I5's ap-run fixture refuses at once (I11) - T3409, the
 #      2026-11-22 57-level recursion.
+#   J. Build slots (T2944): a zig build registers itself; a timing run waits
+#      for registered builds to drain (J2) and asserts nothing when one
+#      outlasts the wait (J1); J3 is the negative control (no slot, the same
+#      timing run measures at once). A build waits while a timing run holds
+#      the lock (J4), a build inside the timing run passes through (J5), a
+#      dead builder's marker never blocks (J6), the real scripts\zig-build.ps1
+#      path holds a slot (J7), and every loop build path takes one (J8).
 #
 # Hermetic: every mutex name is suffixed by GHOZTTY_MACHINE_LOCK_SCOPE and the
 # holder files live under $env:TEMP, so no real lane's lock is ever touched. No
@@ -337,12 +344,130 @@ try {
     Assert 'I11 a copy started under the ap-run fixture refuses at once: RECURSION REFUSED, exit 2, no section ran' (
         $r.Out -match 'MACHINE-LOCK RECURSION REFUSED' -and $r.Code -eq 2 -and $r.Out -notmatch '(?m)^A\. uncontended' -and $r.Seconds -lt 30) $r.Out
 
+    # ---- J. build slots (T2944)
+    # The timing lock kept the other lane's timing scripts out but not its
+    # compiles. A zig build now takes a slot; a timing run waits for the slots
+    # to drain before it measures, and a build waits while a timing run holds
+    # the lock.
+    "J. build slots"
+    # Outside any real timing run, whatever this harness inherited.
+    $script:outerTimingOwner = $env:GHOZTTY_TIMING_OWNER
+    Remove-Item Env:GHOZTTY_TIMING_OWNER -ErrorAction SilentlyContinue
+    $builder = Join-Path $work 'builder.ps1'
+    [IO.File]::WriteAllText($builder, @"
+. '$mlLib'
+`$s = Enter-BuildSlot -Label fixture-build
+Write-Host ('SLOT TAKEN=' + `$s.Taken + ' REASON=' + `$s.Reason)
+`$secs = if (`$env:FIXTURE_BUILD_SECONDS) { [double]`$env:FIXTURE_BUILD_SECONDS } else { 0 }
+Start-Sleep -Milliseconds ([int](`$secs * 1000))
+if (-not `$env:FIXTURE_BUILD_DIE) { Exit-BuildSlot `$s }
+Write-Host 'BUILD DONE'
+exit 0
+"@)
+    $sleeper = Join-Path $work 'sleeper.ps1'
+    [IO.File]::WriteAllText($sleeper, "Start-Sleep -Seconds 20`r`nexit 0")
+    # Start a script in the background; returns once its output says $Ready.
+    $startBg = {
+        param([string[]]$ArgList, [string]$Ready, [hashtable]$Vars = @{})
+        $out = Join-Path $work ("bg-{0}.out" -f [guid]::NewGuid().ToString('N').Substring(0, 6))
+        $saved = @{}
+        foreach ($k in $Vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $Vars[$k]) }
+        try {
+            $bp = Start-Process powershell -ArgumentList $ArgList -RedirectStandardOutput $out -NoNewWindow -PassThru
+            $null = $bp.Handle
+        } finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+        # An empty -Ready returns at once (an empty output file reads as $null,
+        # which matches nothing).
+        $deadline = if ($Ready) { (Get-Date).AddSeconds(45) } else { Get-Date }
+        while ((Get-Date) -lt $deadline -and -not ((Test-Path $out) -and ((Get-Content $out -Raw) -match $Ready))) { Start-Sleep -Milliseconds 200 }
+        return [pscustomobject]@{ Proc = $bp; Out = $out }
+    }
+    $bgText = { param($Bg) if (Test-Path $Bg.Out) { Get-Content $Bg.Out -Raw } else { '' } }
+    $builderArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$builder`"")
+
+    # J1: a timing run beside a build that outlasts its drain wait asserts nothing.
+    $bg = & $startBg $builderArgs 'SLOT TAKEN=True' @{ FIXTURE_BUILD_SECONDS = '25' }
+    $r = Run-Fixture $timed @{ GHOZTTY_BUILD_DRAIN_WAIT_MIN = '0.05' }
+    try { $bg.Proc.Kill() } catch { }
+    Assert 'J1a the build fixture took a slot' ((& $bgText $bg) -match 'SLOT TAKEN=True') (& $bgText $bg)
+    Assert 'J1b a timing run beside it announces the wait, naming the build and its lane' (
+        $r.Out -match 'TIMING LOCK WAIT: 1 build\(s\) running - fixture-build \(lane harness-lane, pid \d+') $r.Out
+    Assert 'J1c and when the build outlasts the wait: TIMEOUT, ASSERTED NOTHING, exit 2, body never ran' (
+        $r.Out -match 'TIMING LOCK TIMEOUT after \d+s: still compiling' -and $r.Out -match 'ASSERTED NOTHING \(build slots' -and
+        $r.Code -eq 2 -and $r.Out -notmatch 'BODY RAN') $r.Out
+
+    # J2: a build that finishes inside the wait - the timing run waits, then measures.
+    $bg = & $startBg $builderArgs 'SLOT TAKEN=True' @{ FIXTURE_BUILD_SECONDS = '5' }
+    $r = Run-Fixture $timed @{ GHOZTTY_BUILD_DRAIN_WAIT_MIN = '1' }
+    $null = $bg.Proc.WaitForExit(30000)
+    Assert 'J2 a build that ends inside the wait: the timing run waits for it, then runs its body, exit 0' (
+        $r.Out -match 'TIMING LOCK WAIT: 1 build' -and $r.Out -match 'the builds finished after \d+s' -and
+        $r.Out -match 'BODY RAN' -and $r.Code -eq 0) $r.Out
+
+    # J3: negative control - the same contention with the build slot switched off.
+    $bg = & $startBg $builderArgs 'SLOT TAKEN=False' @{ FIXTURE_BUILD_SECONDS = '25'; GHOZTTY_BUILD_SLOT = '0' }
+    $r = Run-Fixture $timed @{ GHOZTTY_BUILD_DRAIN_WAIT_MIN = '0.05' }
+    try { $bg.Proc.Kill() } catch { }
+    Assert 'J3 negative control: with no slot taken the same timing run measures at once - J1 is measuring the slot' (
+        $r.Out -notmatch 'build\(s\) running' -and $r.Out -match 'BODY RAN' -and $r.Code -eq 0) $r.Out
+
+    # J4: a build waits while a timing run holds the lock, and builds anyway when the wait runs out.
+    $held = Enter-MachineLock -Kind timing -Label 'harness-timing-holder'
+    try { $r = Run-Fixture $builder @{ GHOZTTY_BUILD_SLOT_WAIT_MIN = '0.05'; GHOZTTY_TIMING_OWNER = $null } } finally { Exit-MachineLock $held }
+    Assert 'J4a a build while a timing run measures waits, naming the timing run' (
+        $r.Out -match 'TIMING LOCK WAIT: .*held by harness-timing-holder') $r.Out
+    Assert 'J4b bounded: it builds anyway and says the timing run''s numbers now include it' (
+        $r.Out -match 'BUILD SLOT: a timing run held the timing lock' -and $r.Out -match 'BUILD DONE' -and $r.Code -eq 0) $r.Out
+
+    # J5: a build inside the timing run (its own rebuild) passes straight through.
+    $held = Enter-MachineLock -Kind timing -Label 'harness-timing-holder'
+    try { $r = Run-Fixture $builder @{ GHOZTTY_BUILD_SLOT_WAIT_MIN = '0.05'; GHOZTTY_TIMING_OWNER = [string]$PID } } finally { Exit-MachineLock $held }
+    Assert 'J5 a build inside the timing run takes no slot and never waits' (
+        $r.Out -match 'SLOT TAKEN=False REASON=inside the timing run' -and $r.Out -notmatch 'WAIT' -and $r.Out -match 'BUILD DONE') $r.Out
+
+    # J6: a builder that died holding a slot never blocks a timing run.
+    $r1 = Run-Fixture $builder @{ FIXTURE_BUILD_DIE = '1' }
+    $slotDir = Get-BuildSlotDir
+    $before = @(Get-ChildItem -LiteralPath $slotDir -Filter *.json -File -ErrorAction SilentlyContinue).Count
+    $r = Run-Fixture $timed @{ GHOZTTY_BUILD_DRAIN_WAIT_MIN = '0.05' }
+    $after = @(Get-ChildItem -LiteralPath $slotDir -Filter *.json -File -ErrorAction SilentlyContinue).Count
+    Assert 'J6 a dead builder''s marker is stale: the timing run measures at once and prunes it' (
+        $r1.Out -match 'SLOT TAKEN=True' -and $before -ge 1 -and $r.Out -notmatch 'build\(s\) running' -and
+        $r.Out -match 'BODY RAN' -and $after -eq 0) ("before=$before after=$after`n" + $r.Out)
+
+    # J7: the real build path - scripts\zig-build.ps1 (Invoke-ZigBuildHealed)
+    # with a stand-in zig that runs 20s holds a slot a timing run sees.
+    $zb = Join-Path $Repo 'scripts\zig-build.ps1'
+    $bg = & $startBg @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$zb`"", '-Dfixture') '' @{
+        GHOZTTY_ZIG_BUILD_EXE = 'powershell'; GHOZTTY_ZIG_BUILD_PREFIX = "-NoProfile|-File|$sleeper" }
+    $deadline = (Get-Date).AddSeconds(30)
+    while ((Get-Date) -lt $deadline -and @(Get-LiveBuildSlots).Count -eq 0) { Start-Sleep -Milliseconds 200 }
+    $r = Run-Fixture $timed @{ GHOZTTY_BUILD_DRAIN_WAIT_MIN = '0.05' }
+    try { $bg.Proc.Kill() } catch { }
+    Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" -OperationTimeoutSec 10 -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine.Contains($sleeper) } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Assert 'J7 a real scripts\zig-build.ps1 run holds a slot: the timing run beside it names it and asserts nothing' (
+        $r.Out -match 'TIMING LOCK WAIT: 1 build\(s\) running - zig-build' -and $r.Out -match 'ASSERTED NOTHING \(build slots' -and $r.Code -eq 2) $r.Out
+
+    # J8: every loop build path takes a slot.
+    foreach ($w in @(
+            @{ F = 'scripts\lib\CacheHeal.ps1'; Rx = 'Enter-BuildSlot[\s\S]*& \$ZigExe @Arguments[\s\S]*Exit-BuildSlot \$slot' },
+            @{ F = 'scripts\floor-lane.ps1'; Rx = 'Enter-BuildSlot[^\r\n]*\r?\n\s*\$proc = Start-LaneProcess[\s\S]*Exit-BuildSlot \$buildSlot' },
+            @{ F = 'scripts\git-commit-guard.ps1'; Rx = 'Enter-BuildSlot[\s\S]*& zig @s[\s\S]*Exit-BuildSlot \$slot' })) {
+        $t = [IO.File]::ReadAllText((Join-Path $Repo $w.F))
+        Assert ("J8 {0} wraps its zig run in a build slot" -f $w.F) ($t -match $w.Rx)
+    }
+
     Complete-TestBody
 }
 finally {
     if ($null -ne (Get-Variable -Name outerTestRunOwner -Scope Script -ErrorAction SilentlyContinue)) {
         if ($script:outerTestRunOwner) { $env:GHOZTTY_TESTRUN_OWNER = $script:outerTestRunOwner }
         else { Remove-Item Env:GHOZTTY_TESTRUN_OWNER -ErrorAction SilentlyContinue }
+    }
+    if ($null -ne (Get-Variable -Name outerTimingOwner -Scope Script -ErrorAction SilentlyContinue) -and $script:outerTimingOwner) {
+        $env:GHOZTTY_TIMING_OWNER = $script:outerTimingOwner
     }
     Remove-Item Env:GHOZTTY_MACHINE_LOCK_SCOPE, Env:GHOZTTY_MACHINE_LOCK_DIR, Env:GHOZTTY_LOOP_LANE -ErrorAction SilentlyContinue
     if (Test-Path $work) { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }

@@ -1071,6 +1071,14 @@ leak counts, builds, nested harnesses — nothing runs beside it). Rules for you
   fails one that does not. `floor-lane.ps1 -Lane harness` likewise takes
   `Global\GhozttyHarnessFloor` (45 min, then it sweeps anyway and says so).
   Both live in `scripts\lib\MachineLock.ps1`.
+- **The loop's zig builds take a build slot against that lock** (T2944): a
+  build waits while a timing run holds it, and a timing run waits for the
+  builds already running to finish (`TIMING LOCK WAIT: n build(s) running`,
+  `GHOZTTY_BUILD_DRAIN_WAIT_MIN`) or ends `ASSERTED NOTHING`. Covered:
+  `scripts\zig-build.ps1` and everything through `Invoke-ZigBuildHealed`,
+  floor-lane lanes, the commit guard's build check. A bare `zig build` typed
+  into a shell takes no slot, so build through `scripts\zig-build.ps1` when the
+  other lane may be measuring. Section J of `test\win32\machine-lock.ps1`.
 - **A row red beside others is re-run alone before the run ends.** Red in the
   pool and green alone prints `PARALLEL-SENSITIVE <name>` — add a marker to that
   script (or fix what it shares); the alone verdict is the one that counts, and

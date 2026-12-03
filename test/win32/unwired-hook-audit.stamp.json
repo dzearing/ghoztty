@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-03T10:54:58-08:00",
-    "commit":  "65fc376565",
+    "generated":  "2026-12-03T11:24:59-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
 
                     ],
@@ -1551,7 +1551,7 @@
                   "test/win32/loop-lanes.ps1":  "b04f2e8b7b67068663345aedbfa6fac4c6bd3012d71be6400e9287f943e0bc24",
                   "test/win32/low-power-render.ps1":  "4ab3013818a91b62591d7a51bafb500f09d63232a7da81246aaaf00817b27b37",
                   "test/win32/machine-chooser.ps1":  "c69e331b19e83e300b5f0c22860220ea1d2de144d587db1ee4ae4e797ce6b79e",
-                  "test/win32/machine-lock.ps1":  "9602e2bd3bc08b206a5cc8b6eff0c2f872de8f2c7a65b858d7a83d7e7aa2c444",
+                  "test/win32/machine-lock.ps1":  "e610876644c00dbe340004a8644916eb7fe0e12c747e32dd6687f4b7a35ecadb",
                   "test/win32/main-intake.ps1":  "1902f11d0ba7222f21da46d202725c544777bbfa0604c8a17bf4d1c5fb49098b",
                   "test/win32/maximize-restore-memory.ps1":  "b1b9968c5225dffc03c465532507ee6e64f65df9bfd5f326de5c29aea14622e2",
                   "test/win32/memory-verdict-shape.ps1":  "d31774c63af5e4f728245eae62043ea9db40e38cbc478cbb9a0167e972598840",

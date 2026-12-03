@@ -1,13 +1,13 @@
 {
     "guard":  "go-loop",
     "script":  "test/win32/go-loop-guard.ps1",
-    "generated":  "2026-11-29T12:06:00-08:00",
-    "commit":  "a632040796",
+    "generated":  "2026-12-03T11:54:02-08:00",
+    "commit":  "1cd71db59c",
     "uncommitted":  [
-
+                        "scripts/git-commit-guard.ps1"
                     ],
     "files":  {
-                  "scripts/git-commit-guard.ps1":  "51fcf4881b95883941dbdb3ec062e11436951769a9f07351ea8cd11e9f887ef9",
+                  "scripts/git-commit-guard.ps1":  "a568ed03637f1a50351013bba4c585896d412ab22756462fdd783187a9661bef",
                   "scripts/githooks/post-commit":  "5d1b525a670c0a0346ab4ba430e884172f586afd273f3ca2ec41a2c3835dd1f8",
                   "scripts/githooks/pre-commit":  "e02c6918ce8e6ae30f3e627de81fc74fe7e1990f9e18b9919ca819d50bd0b2c2",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
