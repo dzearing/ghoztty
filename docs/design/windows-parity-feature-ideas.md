@@ -893,3 +893,12 @@ as the digest that showed them.
 - A struggling machine says so on its windows (the machine pill turns amber and shows the number when a remote machine's CPU or memory is pinned)
 - Call your machines what you call them (a short name set in the chooser shows on the pill, the window title and Alt+Tab)
 - A graphics reset leaves a receipt (new angle on the driver-reset ideas: one quiet line says the display driver restarted and nothing was lost)
+
+## 2026-12-04
+
+- A document being rewritten shows you where (a viewer keeps your place when an agent rewrites the file and tints the changed sections, with a chip that jumps between them)
+- The viewer remembers where you were reading (reopening a document returns to the paragraph you left, across restarts)
+- Read two documents in step (two side-by-side viewers scroll together with one key)
+- Pages follow Windows' light and dark switch (markdown and local pages re-theme live with no reload or lost scroll)
+- Zoom a web page, and it stays zoomed (new angle on pinch to zoom: Ctrl+wheel or pinch zooms the viewer page, remembered per site or file)
+- Twenty panes for the memory of five (panes on one font share glyph images and shaders; the Activity Monitor shows each pane's cost)
