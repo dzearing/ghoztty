@@ -592,6 +592,13 @@ pub fn threadExit(self: *const OpenGL) void {
             // T2615: off the presenter first, then the slot textures and
             // fences go while this context is current.
             if (self.rt_surface.present_link) |l| presRetire(self, l);
+            // T2980: the thumbnail and corner-probe objects. In the window
+            // presenter's share group the renderbuffers and the pixel buffer
+            // are shared objects, so the context's own deletion does not
+            // reclaim them: they lived until the WINDOW closed, one set per
+            // pane ever closed in it. A lost context left these null
+            // (`markLost`), so nothing here names another context's objects.
+            releaseCaptureObjects(self);
             // Release the WGL context from the renderer thread.
             _ = gl_loader.active().makeCurrent(null, null);
         },
@@ -2278,6 +2285,20 @@ pub fn captureThumbFinish(self: *OpenGL, out: []u8) !void {
     const src: [*]const u8 = @ptrCast(mapped);
     @memcpy(out, src[0..len]);
     if (c.UnmapBuffer.?(gl.c.GL_PIXEL_PACK_BUFFER) == gl.c.GL_FALSE) return error.OpenGLFailed;
+}
+
+/// Delete the thumbnail (`snap_*`) and corner-probe (`probe_*`) objects in
+/// the current context (T2980), for `threadExit`. Takes `*const` like its
+/// caller: the names are about to die with the renderer, so they are not
+/// cleared.
+fn releaseCaptureObjects(self: *const OpenGL) void {
+    const ctx = &gl.glad.context;
+    if (self.snap_pending) |p| ctx.DeleteSync.?(@ptrFromInt(p.fence));
+    if (self.snap_pbo != 0) ctx.DeleteBuffers.?(1, &self.snap_pbo);
+    if (self.snap_fbo) |f| f.destroy();
+    if (self.snap_rbo) |r| r.destroy();
+    if (self.probe_fbo) |f| f.destroy();
+    if (self.probe_rbo) |r| r.destroy();
 }
 
 /// Abandon the capture in flight, if any (T2930).

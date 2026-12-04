@@ -69,7 +69,14 @@ pub fn init(comptime VertexAttributes: ?type, opts: Options) !Self {
     };
 }
 
+/// Release every GL object `init` created (T2980). The framebuffer and vertex
+/// array used to outlive the pipeline: five of each leaked per shader rebuild
+/// (a `blending` or custom-shader config change) until the context went away.
+/// Like the program, they are deleted in whatever context is current, which
+/// the callers keep the pipeline's own (a lost context's deletes are no-ops).
 pub fn deinit(self: *const Self) void {
+    self.vao.destroy();
+    self.fbo.destroy();
     self.program.destroy();
 }
 
