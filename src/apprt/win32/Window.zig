@@ -22647,14 +22647,17 @@ fn preSizeViewerPages(self: *Window, hwnd: w32.HWND, client: resize_prelayout.Re
 
 var page_predict_state: ?bool = null;
 
-/// `GHOZTTY_RESIZE_PAGEPREDICT` (T4019, film knob, off by default): after each
-/// left or top edge grow step, size the viewers' pages to the step after it.
-/// Off until a night film scores it against the plain page-ahead, because
-/// between steps the overshoot is clipped at the page's right or bottom edge
-/// (its scrollbar). Read once.
+/// T4019's page prediction: after each left or top edge grow step, size the
+/// viewers' pages to the step after it. On by default since the 2026-12-04
+/// night films (ReleaseSafe, after T4075): left-grow 10/11/13/16 bad frames
+/// of ~62 against 20-29 without it, the other three edge drags at parity, the
+/// drag step ~4.0 ms against ~4.4 ms, and the settled frame exact. Between
+/// steps the overshoot (one step, at most `page_predict_cap_px`) is clipped
+/// at the page's right or bottom edge until the frame catches up.
+/// `GHOZTTY_RESIZE_NOPAGEPREDICT=1` turns it off for an A/B. Read once.
 fn pagePredictOn() bool {
     if (page_predict_state) |v| return v;
-    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_PAGEPREDICT");
+    const v = !std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_NOPAGEPREDICT");
     page_predict_state = v;
     return v;
 }
