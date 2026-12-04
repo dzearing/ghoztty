@@ -1650,6 +1650,10 @@ hero_snap_probe_pt: w32.POINT = .{ .x = 0, .y = 0 },
 hero_snap_declined: u32 = 0,
 hero_snap_paused: bool = false,
 hero_snap_requests: u64 = 0,
+/// The heartbeat is holding because nobody can see the window (T2982); its
+/// held/unheld debug lines carry `hero_snap_requests`, which is what
+/// `test\win32\hidden-new-pane.ps1` section D scores.
+hero_snap_held: bool = false,
 /// Wall-clock ms of the last throttled leaf resize during a divider drag.
 hero_drag_resize_ms: i64 = 0,
 /// How far from the band's center the drag was grabbed (T1422). The grab
@@ -8994,9 +8998,16 @@ fn heroSnapTick(self: *Window) void {
         if (self.hwnd) |h| if (w32.KillTimer(h, HERO_SNAP_TIMER_ID) != 0) self.releaseIdleSnapshots(self.active_tab);
         return;
     }
-    // Minimized: panes are occluded and produce no frames — don't wake
-    // every renderer thread each tick for nothing (T53 bar).
-    if (self.hwnd) |h| if (w32.IsIconic(h) != 0) return;
+    // Minimized or covered: nobody sees the carousel, and the panes are
+    // held hidden - don't wake every renderer thread each tick for a
+    // snapshot nobody looks at (T53 bar, T2982). The reveal relays out and
+    // the next tick catches the tiles up.
+    const hidden = self.occluded or if (self.hwnd) |h| w32.IsIconic(h) != 0 else false;
+    if (hidden != self.hero_snap_held) {
+        self.hero_snap_held = hidden;
+        log.debug("hero snap {s} requests={}", .{ if (hidden) "held (window hidden)" else "unheld (window shown)", self.hero_snap_requests });
+    }
+    if (hidden) return;
     const geo = HeroCarousel.geometry(self) orelse return;
     const now = std.time.milliTimestamp();
     self.heroProbeForeignInput(now);
@@ -25345,7 +25356,12 @@ pub fn windowWndProc(
                 window.applyOcclusion(true);
                 return 0;
             }
-            if (wparam == w32.SIZE_RESTORED or wparam == w32.SIZE_MAXIMIZED) {
+            // Re-ask only for a window held hidden - back from minimized, or
+            // covered - never on the size steps of a window on view (T2982):
+            // SIZE_RESTORED fires for every programmatic resize, and the
+            // visible path re-showed the panes behind a zoom or in the stash
+            // on each step, undoing their release (T3104).
+            if ((wparam == w32.SIZE_RESTORED or wparam == w32.SIZE_MAXIMIZED) and window.occluded) {
                 window.refreshOcclusion();
                 // Back from minimized: a title held meanwhile lands now
                 // (T2912), unless the poll still has the window covered.

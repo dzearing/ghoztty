@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-03T16:05:39-08:00",
-    "commit":  "c582591fbc",
+    "generated":  "2026-12-03T19:38:01-08:00",
+    "commit":  "f990de1c2e",
     "uncommitted":  [
-                        "test/win32/comp-repeat-present.ps1"
+                        "test/win32/hidden-new-pane.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -222,7 +222,7 @@
                   "test/win32/hero-mode.ps1":  "ce79fe7ba95c16e0262d3b5a48e71cedee2c6b6e330b7ad490b518ec92cc8966",
                   "test/win32/hero-nav.ps1":  "339030f72107a485bb293bbf6ab48916eea1de709d8fc9cb83f71454c5b76d63",
                   "test/win32/hero-viewer-tile.ps1":  "4e73eb1ea0ca0a519ccb9644a40854ccfba3d85fb24e1ab07ac4199866191201",
-                  "test/win32/hidden-new-pane.ps1":  "5f12c8912a7fded420286713a1349614717b14fd5a56bd4517f10bafe3294ae1",
+                  "test/win32/hidden-new-pane.ps1":  "589b4bfb1958cca888ff7a1468158be04efb22c8e889aff7defff2dbaaec5ff5",
                   "test/win32/hidden-title.ps1":  "ba19c0ded6b798a6fe069c2e9ce5ce9845a94f0c994bd29356d56977955cabcb",
                   "test/win32/hidden-viewer.ps1":  "6ac84b06e1632973d41ca813fd54c0d611bcbd6083fb11adcd3eea00fe8113a7",
                   "test/win32/hidden-window-memory.ps1":  "03bd8cd23d538c22f00944ffc334d289a006f7bfa62c85ecbb6fb5dc493b94bd",

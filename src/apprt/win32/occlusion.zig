@@ -203,11 +203,13 @@ pub fn windowView(hwnd: w32.HWND) View {
         if (w32.GetWindow(above, w32.GW_OWNER) == hwnd) continue;
         const ex: u32 = @bitCast(w32.GetWindowLongW(above, w32.GWL_EXSTYLE));
         if (ex & (w32.WS_EX_LAYERED | w32.WS_EX_TRANSPARENT) != 0) continue;
-        if (cloaked(above)) continue;
         var wr: w32.RECT = undefined;
         if (w32.GetWindowRect(above, &wr) == 0) continue;
         const above_rect = Rect{ .left = wr.left, .top = wr.top, .right = wr.right, .bottom = wr.bottom };
         if (above_rect.intersect(target).empty()) continue;
+        // The DWM round trip last, for the few windows that overlap at all
+        // (T2982): most windows above miss the target entirely.
+        if (cloaked(above)) continue;
         covers[n] = above_rect;
         n += 1;
     }

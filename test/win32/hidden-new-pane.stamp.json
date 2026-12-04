@@ -1,18 +1,19 @@
 {
     "guard":  "hidden-new-pane",
     "script":  "test/win32/hidden-new-pane.ps1",
-    "generated":  "2026-12-01T08:18:47-08:00",
-    "commit":  "b6a2bb19b7",
+    "generated":  "2026-12-03T19:33:48-08:00",
+    "commit":  "f990de1c2e",
     "uncommitted":  [
-                        "src/apprt/win32/PaneView.zig"
+                        "src/apprt/win32/occlusion.zig",
+                        "test/win32/hidden-new-pane.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "9210f8638e65623f49300a63518ddb622ff3a24f18859497b60be1dae8458159",
-                  "src/apprt/win32/occlusion.zig":  "6f49e880e753900a0ef7cc46d71a50237bb9159af49bb2ddf3f66a426c7caa24",
+                  "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
-                  "test/win32/hidden-new-pane.ps1":  "5f12c8912a7fded420286713a1349614717b14fd5a56bd4517f10bafe3294ae1"
+                  "test/win32/hidden-new-pane.ps1":  "589b4bfb1958cca888ff7a1468158be04efb22c8e889aff7defff2dbaaec5ff5"
               },
     "code":  {
-                 "test/win32/hidden-new-pane.ps1":  "code1:467537704aae66639940fd9e418a01f59975e37d6b33e8e1850035ba3f000da9"
+                 "test/win32/hidden-new-pane.ps1":  "code1:66f1fca48dd06e02f35ea5321aae9e902c7aaf767e18e7e12263008e38908fdf"
              }
 }

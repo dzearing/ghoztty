@@ -32,6 +32,16 @@
 #   B2  and releases at most the new pane's target
 #   B3  uncovered: the new pane draws, with its text
 #   B4  and the reveal redraws (positive control)
+#   C0  ctrl+shift+enter zooms one of the three panes
+#   C1  six programmatic resize steps of the zoomed window neither redraw
+#       nor release the panes behind the zoom (T2982: every SIZE_RESTORED
+#       re-asked occlusion and re-showed them)
+#   C2  unzoom brings all three back
+#   D0  ctrl+shift+space enters hero mode
+#   D1  covering the window logs the heartbeat held, uncovering unheld
+#   D2  covered, the 150 ms hero heartbeat asks for no snapshot (T2982: it
+#       stopped only for a minimized window)
+#   D3  on view again, it asks (positive control on the request meter)
 #   X1  no segfault or panic; X2 the GUI never reached the interactive desktop
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
@@ -203,6 +213,102 @@ try {
         Write-Host "  diag list: $((Invoke-Verb @('+list', '--json')).Text)"
     }
     Assert ((Get-LogCount $DRW) -gt $drwB) "B4 the reveal redraws (positive control: $((Get-LogCount $DRW) - $drwB) lines)"
+
+    # ---- C: resizing a zoomed window on view (T2982) -------------------------
+    # SIZE_RESTORED fires for every programmatic resize step; the occlusion
+    # re-ask it ran used to re-show the panes behind the zoom on each step,
+    # which drew them again and released them again.
+    Write-Host '== C: resize steps of a zoomed window on view'
+    # The measured window's visible pane count, once it reads $Want or the
+    # timeout runs out (then whatever it last read).
+    function Wait-VisiblePanes([int]$Want, [int]$TimeoutMs = 5000) {
+        $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
+        do {
+            $n = @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object Visible).Count
+            if ($n -eq $Want) { return $n }
+            Start-Sleep -Milliseconds 100
+        } while ((Get-Date) -lt $deadline)
+        return $n
+    }
+    $vis = @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object Visible)
+    if ($vis.Count -lt 3) { throw "setup C: expected 3 visible panes, saw $($vis.Count)" }
+    [void](Send-TestKeys -Window $top -Target ([IntPtr][int64]$vis[0].Hwnd) -Modifiers @('ctrl', 'shift') -Key 'Enter')
+    $zv = Wait-VisiblePanes 1
+    Start-Sleep -Milliseconds 500   # settle: quiet interval - the zoom's own release lines land before the count is taken
+    Assert ($zv -eq 1) "C0 zoomed: one pane on view ($zv)"
+    $rel0 = Get-LogCount $REL
+    $drw0 = Get-LogCount $DRW
+    $m = @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow') | Where-Object { [int64]$_.Hwnd -eq [int64]$top } | Select-Object -First 1
+    foreach ($i in 1..6) {
+        [void](Set-TestWindowPos -Window $top -X $m.Left -Y $m.Top -Width ($m.Width - 16 * $i) -Height ($m.Height - 8 * $i))
+        Start-Sleep -Milliseconds 300
+    }
+    Start-Sleep -Milliseconds 800   # settle: a fixed window - the red case is the count moving after the last step, so it waits the span
+    $cRel = (Get-LogCount $REL) - $rel0
+    $cDrw = (Get-LogCount $DRW) - $drw0
+    Write-Host "  six resize steps: released=$cRel redrawn=$cDrw"
+    Assert ($cDrw -eq 0 -and $cRel -eq 0) "C1 the steps neither redraw nor release the panes behind the zoom ($cDrw redraw, $cRel release lines)"
+    [void](Set-TestWindowPos -Window $top -X $m.Left -Y $m.Top -Width $m.Width -Height $m.Height)
+    [void](Send-TestKeys -Window $top -Target ([IntPtr][int64]$vis[0].Hwnd) -Modifiers @('ctrl', 'shift') -Key 'Enter')
+    $uv = Wait-VisiblePanes 3
+    Assert ($uv -eq 3) "C2 unzoomed: all three panes on view again ($uv)"
+
+    # ---- D: hero mode in a covered window takes no snapshots (T2982) ---------
+    Write-Host '== D: the hero heartbeat in a covered window'
+    # The heartbeat's held/unheld lines carry its running request count, so
+    # the requests made while covered are the difference between the two.
+    function Get-HeldLines {
+        if (-not (Test-Path $errlog)) { return @() }
+        return @(Select-String -Path $errlog -Pattern 'hero snap (held|unheld) .*requests=(\d+)' -ErrorAction SilentlyContinue |
+            ForEach-Object { [pscustomobject]@{ Kind = $_.Matches[0].Groups[1].Value; Requests = [int64]$_.Matches[0].Groups[2].Value } })
+    }
+    function Set-Covered([bool]$On) {
+        if ($On) {
+            $mm = @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow') | Where-Object { [int64]$_.Hwnd -eq [int64]$top } | Select-Object -First 1
+            [void](Set-TestWindowPos -Window $cov -X $mm.Left -Y $mm.Top -Width $mm.Width -Height $mm.Height)
+            # The hero chord brought the measured window to the front. Raise
+            # the cover the way B opened it: focusing a named window that
+            # exists brings it to the top. (A topmost pin does not hold - the
+            # app clears an injected one, T142.)
+            # It answers "already exists; focused it" on stderr, which this
+            # script's Stop preference would otherwise turn into a throw.
+            try { [void](Invoke-Verb @('+new-window', '--target=hnpcov', '--focus')) } catch { }
+            $zc = Get-TestZIndex -Window $cov; $zm = Get-TestZIndex -Window $top
+            if ($zc -lt 0 -or $zc -ge $zm) { Write-Host "  diag cover not above measured after focus (z cover=$zc measured=$zm)" }
+        } else {
+            [void](Set-TestWindowPos -Window $cov -X $ax -Y ($wa.Top + 330) -Width $aw -Height 200)
+        }
+        Start-Sleep -Milliseconds 1500   # settle: the product's timers are the subject - several visibility polls (250 ms) and hero heartbeats (150 ms)
+    }
+    [void](Send-TestKeys -Window $top -Target ([IntPtr][int64]$vis[0].Hwnd) -Modifiers @('ctrl', 'shift') -Key 'Space')
+    $hv = Wait-VisiblePanes 1
+    Assert ($hv -eq 1) "D0 hero mode: one pane on view, the rest in the carousel ($hv)"
+    $h0 = @(Get-HeldLines).Count
+    function Get-LogLineCount { if (Test-Path $errlog) { @(Get-Content $errlog).Count } else { 0 } }
+    $marks = [ordered]@{ start = (Get-LogLineCount) }
+    Set-Covered $true
+    Start-Sleep -Milliseconds 1500   # settle: a fixed window - ten heartbeats that must ask for nothing
+    $marks['covered1'] = Get-LogLineCount
+    Set-Covered $false
+    Start-Sleep -Milliseconds 1500   # settle: a fixed window - ten heartbeats that may ask (the D3 control)
+    $marks['shown1'] = Get-LogLineCount
+    Set-Covered $true
+    $marks['covered2'] = Get-LogLineCount
+    Set-Covered $false
+    $marks['shown2'] = Get-LogLineCount
+    $new = @(Get-HeldLines | Select-Object -Skip $h0)
+    Write-Host "  held/unheld lines: $(($new | ForEach-Object { "$($_.Kind)=$($_.Requests)" }) -join ' ')"
+    $ok = $new.Count -ge 4 -and $new[0].Kind -eq 'held' -and $new[1].Kind -eq 'unheld' -and $new[2].Kind -eq 'held'
+    Assert $ok "D1 covering the window holds the hero heartbeat, uncovering lets it go (held, unheld, held: $($new.Count) lines)"
+    if (-not $ok) {
+        Write-Host "  diag phase ends (log line): $(($marks.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')"
+        Select-String -Path $errlog -Pattern 'hero snap (held|unheld|paused|resumed)|window (hidden|revealed)|toggle_hero' |
+            Where-Object { $_.LineNumber -gt $marks['start'] - 200 } | ForEach-Object { Write-Host "  diag $($_.LineNumber): $($_.Line)" }
+    }
+    if ($ok) {
+        Assert ($new[1].Requests -eq $new[0].Requests) "D2 covered, the heartbeat asks for no snapshot ($($new[1].Requests - $new[0].Requests) requests over ~3 s)"
+        Assert ($new[2].Requests -gt $new[1].Requests) "D3 on view, it asks again (positive control: $($new[2].Requests - $new[1].Requests) requests)"
+    }
 
     $crashed = (Test-Path $errlog) -and (Select-String -Path $errlog -Pattern 'Segmentation fault|panic' -Quiet)
     Assert (-not $crashed) 'X1 no segfault or panic in the app log'
