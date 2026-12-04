@@ -2160,6 +2160,26 @@ pub const Host = struct {
         return vis;
     }
 
+    /// An empty container in the pane layer for a composition-hosted viewer
+    /// page (T4077): the web view adds its own visual under it
+    /// (`put_RootVisualTarget`), and `panePlace` moves and clips it in the
+    /// same commit as the terminal pane visuals beside it. Same z rule as
+    /// `paneAdopt`; the caller owns the reference and hands it to `paneDrop`.
+    pub fn viewerAdopt(self: *Host) Error!Obj {
+        const root = try self.ensurePaneRoot();
+        stage = "viewer-visual";
+        const vis = try self.newVisual();
+        errdefer release(vis);
+        const none: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+        try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_clip_rect)(vis, &none));
+        if (self.face_root) |faces| {
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 0, faces));
+        } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, at_front, null));
+        stage = "";
+        log.info("viewer page container adopted into the window tree", .{});
+        return vis;
+    }
+
     /// Put a pane's visual at `(x, y)` in the client area, clipped to `c`
     /// (`comp_tree.clip`: its own pixels, the banner band above its origin
     /// included, cut to the pane's card shape), and commit. A rounded clip

@@ -960,6 +960,17 @@ $GuardTable = @(
             'src\apprt\win32\viewer_content.zig'
         )
     },
+    # GHOZTTY_VIEWER_COMP=1 hosts a viewer's page as a visual in the window's
+    # pane layer and forwards the host window's mouse to it (T4077).
+    [pscustomobject]@{
+        Name   = 'viewer-comp'
+        Script = 'test\win32\viewer-comp.ps1'
+        Stamp  = 'test\win32\viewer-comp.stamp.json'
+        Covers = @(
+            'test\win32\viewer-comp.ps1',
+            'src\apprt\win32\viewer_comp.zig'
+        )
+    },
     # A window.open() popup with no URL or a non-web scheme becomes its own
     # ghoztty window whose viewer pane IS the popup (T163).
     [pscustomobject]@{

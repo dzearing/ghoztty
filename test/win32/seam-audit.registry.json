@@ -423,6 +423,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2601. unset = a composition pane's GL context lives on a hidden helper (T2788), which is what ships; set to `0` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion F goes red on the pre-T2788 shape. Every other -Trace run leaves it unset."
         },
+        "GHOZTTY_VIEWER_COMP": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T4077 (spike, a step of T4074). 1 = a viewer's page is a composition-hosted web view in the window's pane layer; unset is the shipped child-window page until T4081 flips the default. viewer-comp.ps1 sets it for its section A/B and clears it for its section C control, so the unset path is the control of the same run; every other viewer harness runs unset."
+        },
         "GHOZTTY_VIEWER_SYNC_INLINE": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

@@ -1885,6 +1885,176 @@ pub const ICoreWebView2Environment = extern struct {
         if (com.failed(self.vtable.get_BrowserVersionString(self, &raw))) return null;
         return raw;
     }
+
+    /// The `ICoreWebView2Environment3` view, or null on a runtime that
+    /// predates composition hosting (T4077). Caller owns the reference.
+    pub fn queryV3(self: *ICoreWebView2Environment) ?*ICoreWebView2Environment3 {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2Environment3, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
+};
+
+// ------------------------------------------------ composition hosting (T4077)
+//
+// A web view whose pixels go into a DirectComposition visual the host owns
+// instead of a child window of its own, so the host can move it in the same
+// commit as the rest of its composition tree (T4074's Design). Slot layouts
+// from `WebView2.h` (1.0.3485.44).
+
+// {80A22AE3-BE7C-4CE2-AFE1-5A50056CDEEB}
+pub const IID_ICoreWebView2Environment3: GUID = .{
+    .Data1 = 0x80A22AE3,
+    .Data2 = 0xBE7C,
+    .Data3 = 0x4CE2,
+    .Data4 = .{ 0xAF, 0xE1, 0x5A, 0x50, 0x05, 0x6C, 0xDE, 0xEB },
+};
+
+// {02FAB84B-1428-4FB7-AD45-1B2E64736184}
+pub const IID_CompositionControllerCompletedHandler: GUID = .{
+    .Data1 = 0x02FAB84B,
+    .Data2 = 0x1428,
+    .Data3 = 0x4FB7,
+    .Data4 = .{ 0xAD, 0x45, 0x1B, 0x2E, 0x64, 0x73, 0x61, 0x84 },
+};
+
+// {3DF9B733-B9AE-4A15-86B4-EB9EE9826469}
+pub const IID_ICoreWebView2CompositionController: GUID = .{
+    .Data1 = 0x3DF9B733,
+    .Data2 = 0xB9AE,
+    .Data3 = 0x4A15,
+    .Data4 = .{ 0x86, 0xB4, 0xEB, 0x9E, 0xE9, 0x82, 0x64, 0x69 },
+};
+
+// {9DA43CCC-26E1-4DAD-B56C-D8961C94C571}
+pub const IID_CursorChangedHandler: GUID = .{
+    .Data1 = 0x9DA43CCC,
+    .Data2 = 0x26E1,
+    .Data3 = 0x4DAD,
+    .Data4 = .{ 0xB5, 0x6C, 0xD8, 0x96, 0x1C, 0x94, 0xC5, 0x71 },
+};
+
+/// `COREWEBVIEW2_MOUSE_EVENT_KIND`. The values are the `WM_*` mouse message
+/// numbers, so a forwarded message's kind is its own id.
+pub const MouseEventKind = enum(i32) {
+    move = 0x0200,
+    left_down = 0x0201,
+    left_up = 0x0202,
+    left_double = 0x0203,
+    right_down = 0x0204,
+    right_up = 0x0205,
+    right_double = 0x0206,
+    middle_down = 0x0207,
+    middle_up = 0x0208,
+    middle_double = 0x0209,
+    wheel = 0x020A,
+    x_down = 0x020B,
+    x_up = 0x020C,
+    x_double = 0x020D,
+    horizontal_wheel = 0x020E,
+    leave = 0x02A3,
+
+    /// The kind a window mouse message forwards as, or null for one that
+    /// does not forward.
+    pub fn fromMessage(msg: u32) ?MouseEventKind {
+        return std.meta.intToEnum(MouseEventKind, @as(i32, @intCast(msg))) catch null;
+    }
+};
+
+/// Win32 `POINT`, passed by value (8 bytes, in a register).
+pub const POINT = extern struct { x: i32, y: i32 };
+
+/// `ICoreWebView2Environment3`: the base environment's 8 slots, revision 2's
+/// `CreateWebResourceRequest`, then the composition controller factory.
+pub const ICoreWebView2Environment3 = extern struct {
+    vtable: *const Vtbl,
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*ICoreWebView2Environment3, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*ICoreWebView2Environment3) callconv(.winapi) u32,
+        Release: *const fn (*ICoreWebView2Environment3) callconv(.winapi) u32,
+        /// Slots 3..7: the base interface's, reached through it.
+        environment: [5]*const anyopaque,
+        CreateWebResourceRequest: *const anyopaque,
+        /// `(HWND parentWindow, ...CompositionControllerCompletedHandler *)`.
+        CreateCoreWebView2CompositionController: *const fn (*ICoreWebView2Environment3, HWND, *anyopaque) callconv(.winapi) HRESULT,
+        CreateCoreWebView2PointerInfo: *const anyopaque,
+    };
+
+    pub fn release(self: *ICoreWebView2Environment3) void {
+        _ = self.vtable.Release(self);
+    }
+
+    /// Start creating a composition-hosted controller parented to `hwnd`
+    /// (input, focus and accessibility still go through that window).
+    pub fn createCompositionController(self: *ICoreWebView2Environment3, hwnd: HWND, handler: *anyopaque) HRESULT {
+        return self.vtable.CreateCoreWebView2CompositionController(self, hwnd, handler);
+    }
+};
+
+/// The host side of a composition-hosted web view: where its visual hangs,
+/// and the input the host forwards to it because no window of its own gets
+/// any. Its bounds, visibility and focus are on the `ICoreWebView2Controller`
+/// the same object answers for (`queryController`).
+pub const ICoreWebView2CompositionController = extern struct {
+    vtable: *const Vtbl,
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*ICoreWebView2CompositionController, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*ICoreWebView2CompositionController) callconv(.winapi) u32,
+        Release: *const fn (*ICoreWebView2CompositionController) callconv(.winapi) u32,
+        get_RootVisualTarget: *const anyopaque,
+        /// An `IDCompositionVisual` (or a WinRT `ContainerVisual`): the web
+        /// view adds its own visual as a child of it.
+        put_RootVisualTarget: *const fn (*ICoreWebView2CompositionController, ?*anyopaque) callconv(.winapi) HRESULT,
+        /// `point` is relative to the web view's bounds origin.
+        SendMouseInput: *const fn (*ICoreWebView2CompositionController, MouseEventKind, u32, u32, POINT) callconv(.winapi) HRESULT,
+        SendPointerInput: *const anyopaque,
+        get_Cursor: *const fn (*ICoreWebView2CompositionController, *?*anyopaque) callconv(.winapi) HRESULT,
+        get_SystemCursorId: *const anyopaque,
+        add_CursorChanged: *const fn (*ICoreWebView2CompositionController, *anyopaque, *EventRegistrationToken) callconv(.winapi) HRESULT,
+        remove_CursorChanged: *const anyopaque,
+    };
+
+    pub fn addRef(self: *ICoreWebView2CompositionController) void {
+        _ = self.vtable.AddRef(self);
+    }
+
+    pub fn release(self: *ICoreWebView2CompositionController) void {
+        _ = self.vtable.Release(self);
+    }
+
+    pub fn setRootVisualTarget(self: *ICoreWebView2CompositionController, visual: ?*anyopaque) HRESULT {
+        return self.vtable.put_RootVisualTarget(self, visual);
+    }
+
+    /// `keys` is the `MK_*` mask of the message (the runtime's virtual-key
+    /// flags are the same bits); `data` the wheel delta or X button.
+    pub fn sendMouseInput(self: *ICoreWebView2CompositionController, kind: MouseEventKind, keys: u32, data: u32, at: POINT) bool {
+        return !com.failed(self.vtable.SendMouseInput(self, kind, keys, data, at));
+    }
+
+    /// The cursor the page wants under the mouse, or null.
+    pub fn cursor(self: *ICoreWebView2CompositionController) ?*anyopaque {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.get_Cursor(self, &out))) return null;
+        return out;
+    }
+
+    /// Register a `CursorChanged` handler; the token is discarded for the
+    /// reason `ICoreWebView2Controller.addAcceleratorKeyPressed` gives.
+    pub fn addCursorChanged(self: *ICoreWebView2CompositionController, handler: *anyopaque) bool {
+        var token: EventRegistrationToken = .{};
+        return !com.failed(self.vtable.add_CursorChanged(self, handler, &token));
+    }
+
+    /// The `ICoreWebView2Controller` view of the same object. Caller owns
+    /// the reference.
+    pub fn queryController(self: *ICoreWebView2CompositionController) ?*ICoreWebView2Controller {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2Controller, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
 };
 
 // ------------------------------------------------------------------- tests
@@ -1920,6 +2090,27 @@ test "vtable slot counts match the SDK's own layout" {
     try testing.expectEqual(26 * ptr, @sizeOf(ICoreWebView2Controller.Vtbl));
     try testing.expectEqual(36 * ptr, @sizeOf(ICoreWebView2Controller3.Vtbl));
     try testing.expectEqual(8 * ptr, @sizeOf(ICoreWebView2Environment.Vtbl));
+}
+
+test "T4077: the composition hosting slots sit where WebView2.h puts them" {
+    const ptr = @sizeOf(*const anyopaque);
+    try testing.expectEqual(11 * ptr, @sizeOf(ICoreWebView2Environment3.Vtbl));
+    try testing.expectEqual(9 * ptr, @offsetOf(ICoreWebView2Environment3.Vtbl, "CreateCoreWebView2CompositionController"));
+    try testing.expectEqual(11 * ptr, @sizeOf(ICoreWebView2CompositionController.Vtbl));
+    try testing.expectEqual(4 * ptr, @offsetOf(ICoreWebView2CompositionController.Vtbl, "put_RootVisualTarget"));
+    try testing.expectEqual(5 * ptr, @offsetOf(ICoreWebView2CompositionController.Vtbl, "SendMouseInput"));
+    try testing.expectEqual(7 * ptr, @offsetOf(ICoreWebView2CompositionController.Vtbl, "get_Cursor"));
+    try testing.expectEqual(9 * ptr, @offsetOf(ICoreWebView2CompositionController.Vtbl, "add_CursorChanged"));
+    try testing.expectEqual(@as(usize, 0), @offsetOf(ICoreWebView2Environment3, "vtable"));
+    try testing.expectEqual(@as(usize, 0), @offsetOf(ICoreWebView2CompositionController, "vtable"));
+    try testing.expectEqual(@as(usize, 8), @sizeOf(POINT));
+    // The kinds are the WM_* numbers (header values).
+    try testing.expectEqual(@as(i32, 512), @intFromEnum(MouseEventKind.move));
+    try testing.expectEqual(@as(i32, 522), @intFromEnum(MouseEventKind.wheel));
+    try testing.expectEqual(@as(i32, 526), @intFromEnum(MouseEventKind.horizontal_wheel));
+    try testing.expectEqual(@as(i32, 675), @intFromEnum(MouseEventKind.leave));
+    try testing.expectEqual(MouseEventKind.left_down, MouseEventKind.fromMessage(0x0201).?);
+    try testing.expect(MouseEventKind.fromMessage(0x0020) == null);
 }
 
 test "the slots we actually call sit where the header puts them" {

@@ -889,6 +889,8 @@ test {
     // Pure win32 pane-layer rule — whether a terminal pane window gets a
     // composition surface of its own (T2499), same no-OS-imports deal.
     _ = @import("win32/pane_layer.zig");
+    // Pure win32 composition-hosted viewer page rules (T4077).
+    _ = @import("win32/viewer_comp.zig");
     _ = @import("win32/pane_pool.zig");
     _ = @import("win32/trace_ring.zig");
 

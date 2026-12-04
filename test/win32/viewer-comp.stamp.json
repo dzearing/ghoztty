@@ -1,0 +1,17 @@
+{
+    "guard":  "viewer-comp",
+    "script":  "test/win32/viewer-comp.ps1",
+    "generated":  "2026-12-04T05:54:07-08:00",
+    "commit":  "d5b3e2d05a",
+    "uncommitted":  [
+                        "src/apprt/win32/viewer_comp.zig",
+                        "test/win32/viewer-comp.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/viewer_comp.zig":  "d284e995b31c19f2fcf1587895d86be41d9edf664ee4ecabd5669b4585099698",
+                  "test/win32/viewer-comp.ps1":  "f33d4b42aeacadd97a54c1085062b6b7065f49055c74ded0cc89207e37c4a75c"
+              },
+    "code":  {
+                 "test/win32/viewer-comp.ps1":  "code1:a474719a8ed8db1e286f784bed51058ed2abcda044c8cf4198632648582aafbb"
+             }
+}

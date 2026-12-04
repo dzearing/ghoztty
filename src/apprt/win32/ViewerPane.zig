@@ -103,6 +103,9 @@ const image_clipboard = @import("image_clipboard.zig");
 const utf16_text = @import("utf16_text.zig");
 const DimOverlay = @import("DimOverlay.zig").DimOverlay;
 const PaneView = @import("PaneView.zig");
+const chrome_comp = @import("chrome_comp.zig");
+const comp_tree = @import("../../renderer/comp_tree.zig");
+const viewer_comp = @import("viewer_comp.zig");
 const Window = @import("Window.zig");
 const hero_snap_schedule = @import("hero_snap_schedule.zig");
 const viewer_glass = @import("viewer_glass.zig");
@@ -453,6 +456,18 @@ zoom_factor: f64 = 1.0,
 
 /// The live controller, once there is one.
 controller: ?*iface.ICoreWebView2Controller = null,
+
+/// T4077 (`GHOZTTY_VIEWER_COMP=1`): the composition side of `controller`
+/// when the page is a visual in the window's pane layer rather than the web
+/// view's own child window. Null on the HWND-hosted path.
+comp_controller: ?*iface.ICoreWebView2CompositionController = null,
+/// The pane-layer container the page hangs from (`Host.viewerAdopt`), and
+/// the host generation it was made on: a rebuilt host gets a new one and
+/// the web view is pointed at it again.
+comp_visual: ?chrome_comp.Obj = null,
+comp_epoch: u32 = 0,
+/// The host window is tracking a leave for the page (`TrackMouseEvent`).
+comp_tracking: bool = false,
 
 /// The in-flight async chain's token; see the file header. Non-null from the
 /// first `start` until `deinit`, whether or not a hop is outstanding — the
@@ -996,6 +1011,7 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
         c.release();
         self.controller = null;
     }
+    self.dropCompPage();
     if (self.new_window_handler) |h| {
         h.release();
         self.new_window_handler = null;
@@ -1343,6 +1359,8 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     if (self.hwnd) |h| {
         _ = w32.ShowWindow(h, if (visible) w32.SW_SHOW else w32.SW_HIDE);
     }
+    // A composition-hosted page shows by its visual's clip (T4077).
+    self.placeCompPage();
     // The controller's `IsVisible` is what pauses the PAGE (T2913): a hidden
     // WebView2 produces no frames, so an animated image holds its frame and
     // goes on from there when shown - Mac's `ViewerImageView.advanceFrame`.
@@ -5319,6 +5337,9 @@ fn onEnvironmentReady(ctx: *anyopaque, result: webview2.Host.Result) void {
                 env.addRef();
                 self.env = env;
             }
+            // T4077: the page as a visual in the window's tree, when asked
+            // for and possible; anything short of that is the HWND page.
+            if (self.startCompController(p, env, hwnd)) return;
             const handler = ControllerCompletedHandler.create(p.alloc, p) catch {
                 self.fail(.environment_unavailable);
                 p.release();
@@ -5372,6 +5393,245 @@ fn onControllerCompleted(
     controller.?.addRef();
     self.adoptController(controller.?);
     return com.S_OK;
+}
+
+/// `ICoreWebView2CreateCoreWebView2CompositionControllerCompletedHandler`
+/// (T4077), on the same one vtable.
+const CompControllerCompletedHandler = com.Callback(
+    iface.IID_CompositionControllerCompletedHandler,
+    onCompControllerCompleted,
+);
+
+/// Ask for the web view as a composition-hosted controller (T4077) when
+/// `GHOZTTY_VIEWER_COMP` is on and the window has a composition tree to hang
+/// the page in. False when the HWND page should be made instead; the hop's
+/// reference on `p` is then still the caller's.
+fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2Environment, hwnd: w32.HWND) bool {
+    if (!viewer_comp.enabled()) return false;
+    // A bare test pane has no window, so no tree.
+    if (self.pane_view == null) return false;
+    if (self.parent_window.chrome_host == null) {
+        log.info("viewer pane {s}: no composition host on this window; the page is a child window", .{self.paneId()});
+        return false;
+    }
+    const env3 = env.queryV3() orelse {
+        log.info("viewer pane {s}: runtime has no ICoreWebView2Environment3; the page is a child window", .{self.paneId()});
+        return false;
+    };
+    defer env3.release();
+    const handler = CompControllerCompletedHandler.create(p.alloc, p) catch return false;
+    defer handler.release();
+    self.state = .creating;
+    const hr = env3.createCompositionController(hwnd, @ptrCast(handler));
+    if (com.failed(hr)) {
+        log.warn("CreateCoreWebView2CompositionController hr=0x{X:0>8}; the page is a child window", .{@as(u32, @bitCast(hr))});
+        return false;
+    }
+    log.info("viewer pane {s}: web view creating in the window's composition tree (T4077)", .{self.paneId()});
+    return true;
+}
+
+fn onCompControllerCompleted(
+    p: *Pending,
+    result: com.HRESULT,
+    cc: ?*iface.ICoreWebView2CompositionController,
+) com.HRESULT {
+    const self = p.pane orelse {
+        // The pane went away mid-creation: close what was made.
+        if (cc) |c| if (c.queryController()) |ctl| {
+            ctl.close();
+            ctl.release();
+        };
+        p.release();
+        return com.S_OK;
+    };
+    defer p.release();
+    const c = cc orelse {
+        log.warn("composition controller creation failed hr=0x{X:0>8}; the page is a child window", .{@as(u32, @bitCast(result))});
+        self.startHwndController(p);
+        return com.S_OK;
+    };
+    if (com.failed(result)) {
+        log.warn("composition controller creation failed hr=0x{X:0>8}; the page is a child window", .{@as(u32, @bitCast(result))});
+        self.startHwndController(p);
+        return com.S_OK;
+    }
+    const ctl = c.queryController() orelse {
+        log.warn("composition controller answers no ICoreWebView2Controller; the page is a child window", .{});
+        self.startHwndController(p);
+        return com.S_OK;
+    };
+    // Borrowed for the duration of Invoke; we are keeping it.
+    c.addRef();
+    self.comp_controller = c;
+    if (!self.attachCompPage()) {
+        ctl.close();
+        ctl.release();
+        c.release();
+        self.comp_controller = null;
+        self.startHwndController(p);
+        return com.S_OK;
+    }
+    self.adoptController(ctl);
+    // `adoptController` placed the bounds; the container follows them.
+    self.placeCompPage();
+    return com.S_OK;
+}
+
+/// The HWND page after the composition route could not be had (T4077): one
+/// more hop on `p`, exactly as `onEnvironmentReady` makes it.
+fn startHwndController(self: *ViewerPane, p: *Pending) void {
+    const env = self.env orelse return self.fail(.environment_unavailable);
+    const hwnd = self.hwnd orelse return self.fail(.environment_unavailable);
+    const handler = ControllerCompletedHandler.create(p.alloc, p) catch return self.fail(.environment_unavailable);
+    defer handler.release();
+    p.refs += 1;
+    self.state = .creating;
+    const hr = env.createController(hwnd, @ptrCast(handler));
+    if (com.failed(hr)) {
+        log.warn("CreateCoreWebView2Controller hr=0x{X:0>8}", .{@as(u32, @bitCast(hr))});
+        self.fail(.create_call_failed);
+        p.release();
+    }
+}
+
+/// Hang the page in the window's pane layer (T4077): a container from the
+/// host, and the web view pointed at it. False, with the reason logged, when
+/// either step fails - the open question this spike answers first is
+/// whether `put_RootVisualTarget` takes a visual from the host's
+/// `DCompositionCreateDevice` device.
+fn attachCompPage(self: *ViewerPane) bool {
+    const c = self.comp_controller orelse return false;
+    const h = if (self.parent_window.chrome_host) |*h| h else return false;
+    const vis = h.viewerAdopt() catch |err| {
+        const f = chrome_comp.Host.lastFailure();
+        log.warn("viewer page container failed ({}) at {s}: hr=0x{x:0>8}", .{ err, f.stage, chrome_comp.hex(f.hr) });
+        return false;
+    };
+    const hr = c.setRootVisualTarget(vis);
+    if (com.failed(hr)) {
+        log.warn("put_RootVisualTarget hr=0x{X:0>8}; the page is a child window", .{@as(u32, @bitCast(hr))});
+        h.paneDrop(vis);
+        return false;
+    }
+    self.comp_visual = vis;
+    self.comp_epoch = h.rebuilds;
+    log.info("viewer pane {s}: page hosted in the window's composition tree (T4077, host rebuilds={d})", .{ self.paneId(), h.rebuilds });
+    return true;
+}
+
+/// Put the page's container where the host window is, clipped to it (T4077),
+/// and commit - under a held batch (`Host.holdCommits`) that commit waits and
+/// goes up with the terminal panes and the divider bar. A no-op on the HWND
+/// path. A host rebuilt since (device loss) gets a new container first.
+pub fn placeCompPage(self: *ViewerPane) void {
+    const old = self.comp_visual orelse return;
+    const hwnd = self.hwnd orelse return;
+    const win = self.parent_window;
+    const h = if (win.chrome_host) |*h| h else return;
+    if (h.rebuilds != self.comp_epoch) {
+        self.comp_visual = null;
+        chrome_comp.Host.releaseRef(old);
+        if (!self.attachCompPage()) {
+            log.warn("viewer pane {s}: page lost its container after a host rebuild", .{self.paneId()});
+            return;
+        }
+    }
+    const vis = self.comp_visual.?;
+    const top = win.hwnd orelse return;
+    const shown = w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0;
+    var rc: w32.RECT = undefined;
+    if (w32.GetClientRect(hwnd, &rc) == 0) return;
+    var pts = [2]w32.POINT{ .{ .x = rc.left, .y = rc.top }, .{ .x = rc.right, .y = rc.bottom } };
+    _ = w32.MapWindowPoints(hwnd, top, &pts, 2);
+    const clip: comp_tree.Clip = if (shown) .{
+        .right = @floatFromInt(rc.right - rc.left),
+        .bottom = @floatFromInt(rc.bottom - rc.top),
+    } else .{};
+    // The divider drag's composition thread shares the device (T2770).
+    const cdt = win.comp_drag_thread;
+    const take = if (cdt) |t| !t.lockedByMe() else false;
+    if (take) cdt.?.acquire();
+    defer if (take) cdt.?.release();
+    var no_round: ?chrome_comp.Obj = null;
+    h.panePlace(vis, pts[0].x, pts[0].y, clip, &no_round, null) catch {
+        const f = chrome_comp.Host.lastFailure();
+        log.warn("viewer page place failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
+    };
+}
+
+/// Take the composition side down (T4077): the controller reference (its
+/// `Close` went through `controller`) and the container.
+fn dropCompPage(self: *ViewerPane) void {
+    if (self.comp_controller) |c| {
+        c.release();
+        self.comp_controller = null;
+    }
+    self.comp_tracking = false;
+    const vis = self.comp_visual orelse return;
+    self.comp_visual = null;
+    if (self.parent_window.chrome_host) |*h| {
+        if (h.rebuilds == self.comp_epoch) return h.paneDrop(vis);
+    }
+    chrome_comp.Host.releaseRef(vis);
+}
+
+/// Forward a host-window mouse message to a composition-hosted page
+/// (T4077): the page has no window of its own, so nothing else delivers
+/// it. True when the message was the page's.
+fn forwardCompMouse(self: *ViewerPane, hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) bool {
+    const c = self.comp_controller orelse return false;
+    const page = self.page_rect orelse return false;
+    if (msg == w32.WM_MOUSELEAVE) {
+        self.comp_tracking = false;
+        _ = c.sendMouseInput(.leave, 0, 0, .{ .x = 0, .y = 0 });
+        return true;
+    }
+    const kind = iface.MouseEventKind.fromMessage(msg) orelse return false;
+    var pt: w32.POINT = .{
+        .x = @as(i16, @truncate(lparam & 0xFFFF)),
+        .y = @as(i16, @truncate((lparam >> 16) & 0xFFFF)),
+    };
+    if (viewer_comp.screenPoint(msg)) _ = w32.ScreenToClient(hwnd, &pt);
+    const captured = w32.GetCapture() == hwnd;
+    const at = viewer_comp.pagePoint(
+        .{ .left = page.left, .top = page.top, .right = page.right, .bottom = page.bottom },
+        .{ .x = pt.x, .y = pt.y },
+        captured,
+    ) orelse return false;
+    const keys: u32 = @truncate(wparam & 0xFFFF);
+    switch (kind) {
+        .left_down, .right_down, .middle_down, .x_down => _ = w32.SetCapture(hwnd),
+        .left_up, .right_up, .middle_up, .x_up => {
+            // The up message's keys no longer carry the button that rose.
+            if (keys & viewer_comp.mk_buttons == 0 and captured) _ = w32.ReleaseCapture();
+        },
+        .move => if (!self.comp_tracking) {
+            var tme: w32.TRACKMOUSEEVENT = .{ .cbSize = @sizeOf(w32.TRACKMOUSEEVENT), .dwFlags = w32.TME_LEAVE, .hwndTrack = hwnd, .dwHoverTime = 0 };
+            self.comp_tracking = w32.TrackMouseEvent(&tme) != 0;
+        },
+        else => {},
+    }
+    _ = c.sendMouseInput(kind, keys, viewer_comp.mouseData(msg, wparam), .{ .x = at.x, .y = at.y });
+    return true;
+}
+
+/// The page's cursor over a composition-hosted page (T4077). True when set.
+fn compCursor(self: *ViewerPane, hwnd: w32.HWND, lparam: isize) bool {
+    const c = self.comp_controller orelse return false;
+    const page = self.page_rect orelse return false;
+    if (@as(u16, @truncate(@as(usize, @bitCast(lparam)) & 0xFFFF)) != w32.HTCLIENT) return false;
+    var pt: w32.POINT = undefined;
+    if (w32.GetCursorPos_(&pt) == 0) return false;
+    _ = w32.ScreenToClient(hwnd, &pt);
+    _ = viewer_comp.pagePoint(
+        .{ .left = page.left, .top = page.top, .right = page.right, .bottom = page.bottom },
+        .{ .x = pt.x, .y = pt.y },
+        false,
+    ) orelse return false;
+    const cur = c.cursor() orelse return false;
+    _ = w32.SetCursor(@ptrCast(cur));
+    return true;
 }
 
 /// Take ownership of a live controller and bring it up to the pane's current
@@ -6075,6 +6335,7 @@ fn dropController(self: *ViewerPane, reason: webview2.Failure) void {
         c.release();
         self.controller = null;
     }
+    self.dropCompPage();
     self.fail(reason);
 }
 
@@ -7108,6 +7369,9 @@ pub fn wndProc(
         w32.WM_SIZE => {
             Window.traceRenderStage("viewer-size", self.hwnd);
             self.resizes +%= 1;
+            // A composition-hosted page's container takes the new clip now,
+            // into the batch's held commit (T4077).
+            self.placeCompPage();
             // Inside a live batch's `EndDeferWindowPos` the bounds sync (nav
             // bar, put_Bounds: ~2.5 ms) waits until the terminals' held resize
             // work has woken their renderers (T2838). Routed through
@@ -7136,6 +7400,9 @@ pub fn wndProc(
             // A fold glide pays it on every frame, deliberately (T2866): the
             // release trace measured it at ~2.6 ms over a whole glide's ~7k
             // pane moves, so deferring it would buy nothing a frame can show.
+            // A composition-hosted page's container moves on every step
+            // (T4077): it is the page itself, not a cache of where it is.
+            self.placeCompPage();
             if (self.in_size_loop and !resize_paint.liveViewerMoves()) {
                 self.move_owed = true;
                 return 0;
@@ -7355,6 +7622,17 @@ pub fn wndProc(
         // Every pixel is painted in WM_PAINT; erasing first is one full-window
         // fill of flicker per resize.
         w32.WM_ERASEBKGND => return 1,
+
+        // A composition-hosted page has no window of its own (T4077): the
+        // host forwards it the mouse and asks it for the cursor.
+        w32.WM_MOUSEMOVE...w32.WM_MOUSEHWHEEL, w32.WM_MOUSELEAVE => {
+            if (self.forwardCompMouse(hwnd, msg, wparam, lparam)) return 0;
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
+        w32.WM_SETCURSOR => {
+            if (self.compCursor(hwnd, lparam)) return 1;
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
 
         w32.WM_PAINT => {
             // The update region's bounds, read before BeginPaint validates

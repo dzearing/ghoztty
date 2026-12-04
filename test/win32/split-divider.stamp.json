@@ -1,13 +1,13 @@
 {
     "guard":  "split-divider",
     "script":  "test/win32/split-divider.ps1",
-    "generated":  "2026-12-01T17:49:24-08:00",
-    "commit":  "e997b9dd52",
+    "generated":  "2026-12-04T05:12:25-08:00",
+    "commit":  "d5b3e2d05a",
     "uncommitted":  [
-                        "test/win32/split-divider.ps1"
+                        "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "716a96fd812a237ab0c35076e140df655ee76c21c090f5c5ee06cfbbb94749b5",
+                  "src/apprt/win32/chrome_comp.zig":  "97b6c13e922c6a1b79adb2be8eef0f870a6feb2f03e8b825ec445d2f804fbb10",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
                   "test/win32/split-divider.ps1":  "382f15d6b451135bd1acc452a1182126c257d45e522eb1af7146e2062fd6c565"
               },
