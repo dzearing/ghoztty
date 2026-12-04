@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-03T16:27:26-08:00",
-    "commit":  "14c774bad0",
+    "generated":  "2026-12-03T17:20:21-08:00",
+    "commit":  "68d1650650",
     "uncommitted":  [
 
                     ],
@@ -1060,7 +1060,7 @@
                   "src/remote/ws_client.zig":  "e5ebe28e8a2e5442c596a12fcaa6468d9646d9aaeaa08c40e5f1dce1e71370c2",
                   "src/remote_backend_e2e_main.zig":  "29314a78b9ebea17d0e23e539fd689d74bb37b31128f31653a40c3fa05727699",
                   "src/remote_test_client_main.zig":  "61984e801459beaec019afd7d56f2c141b8c04165726ba7213e033544c740855",
-                  "src/renderer.zig":  "5a9760020ed9a09f30cf79a9a5703018d8e324dbec197734c4811fc980ef16a9",
+                  "src/renderer.zig":  "189a0e20886ac7d0d0be39d8eb464eb8e80cda4cdfc4116ed352447c1e42098a",
                   "src/renderer/backend.zig":  "6c17bdd1d4eeb9eda89fc7259147fd4e28b207a684dece941104c6e1e6cf5b79",
                   "src/renderer/cell.zig":  "614f84869215b7f98dc72ec53280632912855c25c4fc4ae512fe53b9b3e4a065",
                   "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
@@ -1088,10 +1088,11 @@
                   "src/renderer/metal/shaders.zig":  "0b11b90756a624e6784dad37bc375b423879d381f3b5c48674f28cd4992fee32",
                   "src/renderer/metal/Target.zig":  "85d992ee08cb21c27b84fe7c17456dc8cadd42bdc9aed21f3bec5262a2daacaf",
                   "src/renderer/metal/Texture.zig":  "73a5c2caa4cf00cff88a4136bf14c5f85b9f269a187418794af74feac7eaabbc",
-                  "src/renderer/OpenGL.zig":  "1866d4c26caaf18ead5118bf5db99eae4b6b75ddc9795e489f462cba1a299979",
+                  "src/renderer/OpenGL.zig":  "e204b634cae9972c7e1e2f7fbeb3394559f3f669200db1b1f6415f7396883688",
                   "src/renderer/opengl/buffer.zig":  "754f8a7e8b6c758dd729535faef64b36a1685a878339939d81f828c91d2dcf5a",
                   "src/renderer/opengl/Frame.zig":  "e4a5a9af86f9474236f131b342023a6d63f81c6fe1e2b60f487852388d629b1c",
-                  "src/renderer/opengl/Pipeline.zig":  "47ae430d1ccaaa1ab75052eb3638b47e0fe0dd337d5170884da7dee4d11d5193",
+                  "src/renderer/opengl/Pipeline.zig":  "55aef453994afc3d382bd7acc1530b38846f0c1bc9e8830c5064aab08b3bebc3",
+                  "src/renderer/opengl/pipeline_gl_test.zig":  "f36bc57dc28fa50710a131a267b4006ec15d6ca79aed3d543a5555c70c803b24",
                   "src/renderer/opengl/RenderPass.zig":  "c6f8b57c180bce25436320be89b3bb9bdae6bbc9dc94ca04448608e5edbda343",
                   "src/renderer/opengl/Sampler.zig":  "9a637fd1d9aa3150ee65fa7861c69b6658e8c36887badd24873a17a007a2ff20",
                   "src/renderer/opengl/shaders.zig":  "a26bc31a970cf94a633352941b478ee9e6947eb1f052c18099844ac89d7fc45c",
