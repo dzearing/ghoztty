@@ -1978,11 +1978,22 @@ pub const ICoreWebView2Environment3 = extern struct {
         CreateWebResourceRequest: *const anyopaque,
         /// `(HWND parentWindow, ...CompositionControllerCompletedHandler *)`.
         CreateCoreWebView2CompositionController: *const fn (*ICoreWebView2Environment3, HWND, *anyopaque) callconv(.winapi) HRESULT,
-        CreateCoreWebView2PointerInfo: *const anyopaque,
+        CreateCoreWebView2PointerInfo: *const fn (*ICoreWebView2Environment3, *?*ICoreWebView2PointerInfo) callconv(.winapi) HRESULT,
     };
+
+    pub fn addRef(self: *ICoreWebView2Environment3) void {
+        _ = self.vtable.AddRef(self);
+    }
 
     pub fn release(self: *ICoreWebView2Environment3) void {
         _ = self.vtable.Release(self);
+    }
+
+    /// A blank pointer record for `SendPointerInput` (T4079). Caller owns it.
+    pub fn createPointerInfo(self: *ICoreWebView2Environment3) ?*ICoreWebView2PointerInfo {
+        var out: ?*ICoreWebView2PointerInfo = null;
+        if (com.failed(self.vtable.CreateCoreWebView2PointerInfo(self, &out))) return null;
+        return out;
     }
 
     /// Start creating a composition-hosted controller parented to `hwnd`
@@ -2009,7 +2020,8 @@ pub const ICoreWebView2CompositionController = extern struct {
         put_RootVisualTarget: *const fn (*ICoreWebView2CompositionController, ?*anyopaque) callconv(.winapi) HRESULT,
         /// `point` is relative to the web view's bounds origin.
         SendMouseInput: *const fn (*ICoreWebView2CompositionController, MouseEventKind, u32, u32, POINT) callconv(.winapi) HRESULT,
-        SendPointerInput: *const anyopaque,
+        /// `(COREWEBVIEW2_POINTER_EVENT_KIND, ICoreWebView2PointerInfo *)`.
+        SendPointerInput: *const fn (*ICoreWebView2CompositionController, PointerEventKind, *ICoreWebView2PointerInfo) callconv(.winapi) HRESULT,
         get_Cursor: *const fn (*ICoreWebView2CompositionController, *?*anyopaque) callconv(.winapi) HRESULT,
         get_SystemCursorId: *const anyopaque,
         add_CursorChanged: *const fn (*ICoreWebView2CompositionController, *anyopaque, *EventRegistrationToken) callconv(.winapi) HRESULT,
@@ -2034,6 +2046,19 @@ pub const ICoreWebView2CompositionController = extern struct {
         return !com.failed(self.vtable.SendMouseInput(self, kind, keys, data, at));
     }
 
+    /// Forward one touch or pen pointer message (T4079).
+    pub fn sendPointerInput(self: *ICoreWebView2CompositionController, kind: PointerEventKind, info: *ICoreWebView2PointerInfo) bool {
+        return !com.failed(self.vtable.SendPointerInput(self, kind, info));
+    }
+
+    /// The revision with drag and drop (T4079), or null on a runtime without
+    /// it. Caller owns the reference.
+    pub fn queryV3(self: *ICoreWebView2CompositionController) ?*ICoreWebView2CompositionController3 {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2CompositionController3, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
+
     /// The cursor the page wants under the mouse, or null.
     pub fn cursor(self: *ICoreWebView2CompositionController) ?*anyopaque {
         var out: ?*anyopaque = null;
@@ -2054,6 +2079,154 @@ pub const ICoreWebView2CompositionController = extern struct {
         var out: ?*anyopaque = null;
         if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2Controller, &out))) return null;
         return @ptrCast(@alignCast(out orelse return null));
+    }
+};
+
+// ------------------------------------------------- composition input (T4079)
+//
+// The rest of what a window-hosted web view got from Windows on its own:
+// touch and pen pointers, and OLE drag and drop. Slot layouts from
+// `WebView2.h` (1.0.2903.40).
+
+// {9570570E-4D76-4361-9EE1-F04D0DBDFB1E}
+pub const IID_ICoreWebView2CompositionController3: GUID = .{
+    .Data1 = 0x9570570E,
+    .Data2 = 0x4D76,
+    .Data3 = 0x4361,
+    .Data4 = .{ 0x9E, 0xE1, 0xF0, 0x4D, 0x0D, 0xBD, 0xFB, 0x1E },
+};
+
+/// `COREWEBVIEW2_POINTER_EVENT_KIND`: the `WM_POINTER*` message numbers.
+pub const PointerEventKind = enum(i32) {
+    update = 0x0245,
+    down = 0x0246,
+    up = 0x0247,
+    enter = 0x0249,
+    leave = 0x024A,
+    activate = 0x024B,
+
+    pub fn fromMessage(msg: u32) ?PointerEventKind {
+        return std.meta.intToEnum(PointerEventKind, @as(i32, @intCast(msg))) catch null;
+    }
+};
+
+/// `ICoreWebView2CompositionController3`: the base interface's 11 slots,
+/// revision 2's `get_AutomationProvider`, then the four drag and drop
+/// forwards. Points are relative to the web view's bounds origin, like
+/// `SendMouseInput`'s.
+pub const ICoreWebView2CompositionController3 = extern struct {
+    vtable: *const Vtbl,
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*ICoreWebView2CompositionController3, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*ICoreWebView2CompositionController3) callconv(.winapi) u32,
+        Release: *const fn (*ICoreWebView2CompositionController3) callconv(.winapi) u32,
+        /// Slots 3..10: `ICoreWebView2CompositionController`'s own.
+        base: [8]*const anyopaque,
+        get_AutomationProvider: *const anyopaque,
+        /// `(IDataObject *, DWORD keyState, POINT, DWORD *effect)`.
+        DragEnter: *const fn (*ICoreWebView2CompositionController3, *anyopaque, u32, POINT, *u32) callconv(.winapi) HRESULT,
+        DragLeave: *const fn (*ICoreWebView2CompositionController3) callconv(.winapi) HRESULT,
+        DragOver: *const fn (*ICoreWebView2CompositionController3, u32, POINT, *u32) callconv(.winapi) HRESULT,
+        Drop: *const fn (*ICoreWebView2CompositionController3, *anyopaque, u32, POINT, *u32) callconv(.winapi) HRESULT,
+    };
+
+    pub fn release(self: *ICoreWebView2CompositionController3) void {
+        _ = self.vtable.Release(self);
+    }
+
+    pub fn dragEnter(self: *ICoreWebView2CompositionController3, data: *anyopaque, keys: u32, at: POINT, effect: *u32) HRESULT {
+        return self.vtable.DragEnter(self, data, keys, at, effect);
+    }
+
+    pub fn dragOver(self: *ICoreWebView2CompositionController3, keys: u32, at: POINT, effect: *u32) HRESULT {
+        return self.vtable.DragOver(self, keys, at, effect);
+    }
+
+    pub fn dragLeave(self: *ICoreWebView2CompositionController3) HRESULT {
+        return self.vtable.DragLeave(self);
+    }
+
+    pub fn drop(self: *ICoreWebView2CompositionController3, data: *anyopaque, keys: u32, at: POINT, effect: *u32) HRESULT {
+        return self.vtable.Drop(self, data, keys, at, effect);
+    }
+};
+
+/// `ICoreWebView2PointerInfo`: a `POINTER_INFO` plus its pen or touch extra,
+/// as `SendPointerInput` takes it. Only the setters are declared; the getter
+/// before each is a placeholder that holds its slot.
+pub const ICoreWebView2PointerInfo = extern struct {
+    vtable: *const Vtbl,
+
+    const Get = *const anyopaque;
+    fn Put(comptime T: type) type {
+        return *const fn (*ICoreWebView2PointerInfo, T) callconv(.winapi) HRESULT;
+    }
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*ICoreWebView2PointerInfo, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*ICoreWebView2PointerInfo) callconv(.winapi) u32,
+        Release: *const fn (*ICoreWebView2PointerInfo) callconv(.winapi) u32,
+        get_PointerKind: Get,
+        put_PointerKind: Put(u32),
+        get_PointerId: Get,
+        put_PointerId: Put(u32),
+        get_FrameId: Get,
+        put_FrameId: Put(u32),
+        get_PointerFlags: Get,
+        put_PointerFlags: Put(u32),
+        get_PointerDeviceRect: Get,
+        put_PointerDeviceRect: Put(RECT),
+        get_DisplayRect: Get,
+        put_DisplayRect: Put(RECT),
+        get_PixelLocation: Get,
+        put_PixelLocation: Put(POINT),
+        get_HimetricLocation: Get,
+        put_HimetricLocation: Put(POINT),
+        get_PixelLocationRaw: Get,
+        put_PixelLocationRaw: Put(POINT),
+        get_HimetricLocationRaw: Get,
+        put_HimetricLocationRaw: Put(POINT),
+        get_Time: Get,
+        put_Time: Put(u32),
+        get_HistoryCount: Get,
+        put_HistoryCount: Put(u32),
+        get_InputData: Get,
+        put_InputData: Put(i32),
+        get_KeyStates: Get,
+        put_KeyStates: Put(u32),
+        get_PerformanceCount: Get,
+        put_PerformanceCount: Put(u64),
+        get_ButtonChangeKind: Get,
+        put_ButtonChangeKind: Put(i32),
+        get_PenFlags: Get,
+        put_PenFlags: Put(u32),
+        get_PenMask: Get,
+        put_PenMask: Put(u32),
+        get_PenPressure: Get,
+        put_PenPressure: Put(u32),
+        get_PenRotation: Get,
+        put_PenRotation: Put(u32),
+        get_PenTiltX: Get,
+        put_PenTiltX: Put(i32),
+        get_PenTiltY: Get,
+        put_PenTiltY: Put(i32),
+        get_TouchFlags: Get,
+        put_TouchFlags: Put(u32),
+        get_TouchMask: Get,
+        put_TouchMask: Put(u32),
+        get_TouchContact: Get,
+        put_TouchContact: Put(RECT),
+        get_TouchContactRaw: Get,
+        put_TouchContactRaw: Put(RECT),
+        get_TouchOrientation: Get,
+        put_TouchOrientation: Put(u32),
+        get_TouchPressure: Get,
+        put_TouchPressure: Put(u32),
+    };
+
+    pub fn release(self: *ICoreWebView2PointerInfo) void {
+        _ = self.vtable.Release(self);
     }
 };
 
@@ -2111,6 +2284,35 @@ test "T4077: the composition hosting slots sit where WebView2.h puts them" {
     try testing.expectEqual(@as(i32, 675), @intFromEnum(MouseEventKind.leave));
     try testing.expectEqual(MouseEventKind.left_down, MouseEventKind.fromMessage(0x0201).?);
     try testing.expect(MouseEventKind.fromMessage(0x0020) == null);
+}
+
+test "T4079: the pointer and drag and drop slots sit where WebView2.h puts them" {
+    const ptr = @sizeOf(*const anyopaque);
+    try testing.expectEqual(10 * ptr, @offsetOf(ICoreWebView2Environment3.Vtbl, "CreateCoreWebView2PointerInfo"));
+    try testing.expectEqual(6 * ptr, @offsetOf(ICoreWebView2CompositionController.Vtbl, "SendPointerInput"));
+    // Revision 3: 11 base slots, revision 2's one, then the four drag calls.
+    try testing.expectEqual(16 * ptr, @sizeOf(ICoreWebView2CompositionController3.Vtbl));
+    try testing.expectEqual(11 * ptr, @offsetOf(ICoreWebView2CompositionController3.Vtbl, "get_AutomationProvider"));
+    try testing.expectEqual(12 * ptr, @offsetOf(ICoreWebView2CompositionController3.Vtbl, "DragEnter"));
+    try testing.expectEqual(13 * ptr, @offsetOf(ICoreWebView2CompositionController3.Vtbl, "DragLeave"));
+    try testing.expectEqual(14 * ptr, @offsetOf(ICoreWebView2CompositionController3.Vtbl, "DragOver"));
+    try testing.expectEqual(15 * ptr, @offsetOf(ICoreWebView2CompositionController3.Vtbl, "Drop"));
+    // PointerInfo: IUnknown, then 28 get/put pairs (PointerKind .. TouchPressure).
+    try testing.expectEqual((3 + 56) * ptr, @sizeOf(ICoreWebView2PointerInfo.Vtbl));
+    try testing.expectEqual(4 * ptr, @offsetOf(ICoreWebView2PointerInfo.Vtbl, "put_PointerKind"));
+    try testing.expectEqual(16 * ptr, @offsetOf(ICoreWebView2PointerInfo.Vtbl, "put_PixelLocation"));
+    try testing.expectEqual(32 * ptr, @offsetOf(ICoreWebView2PointerInfo.Vtbl, "put_PerformanceCount"));
+    try testing.expectEqual(36 * ptr, @offsetOf(ICoreWebView2PointerInfo.Vtbl, "put_PenFlags"));
+    try testing.expectEqual(48 * ptr, @offsetOf(ICoreWebView2PointerInfo.Vtbl, "put_TouchFlags"));
+    try testing.expectEqual(58 * ptr, @offsetOf(ICoreWebView2PointerInfo.Vtbl, "put_TouchPressure"));
+    // The kinds are the WM_POINTER* numbers (header values).
+    try testing.expectEqual(@as(i32, 581), @intFromEnum(PointerEventKind.update));
+    try testing.expectEqual(@as(i32, 582), @intFromEnum(PointerEventKind.down));
+    try testing.expectEqual(@as(i32, 583), @intFromEnum(PointerEventKind.up));
+    try testing.expectEqual(@as(i32, 585), @intFromEnum(PointerEventKind.enter));
+    try testing.expectEqual(@as(i32, 586), @intFromEnum(PointerEventKind.leave));
+    try testing.expectEqual(@as(i32, 587), @intFromEnum(PointerEventKind.activate));
+    try testing.expect(PointerEventKind.fromMessage(0x0248) == null);
 }
 
 test "the slots we actually call sit where the header puts them" {

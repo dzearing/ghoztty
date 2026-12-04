@@ -240,7 +240,7 @@ function Wait-ChromeChild([IntPtr]$top) {
         foreach ($h in @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer')) {
             if (-not $h.Visible) { continue }
             $kids = @(Get-TestChildWindows -Window ([IntPtr][int64]$h.Hwnd) -Class '*')
-            $widget = @($kids | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' })
+            $widget = @($kids | Where-Object { ($_.Class -eq 'Chrome_WidgetWin_1' -or ($env:GHOZTTY_VIEWER_COMP -eq '1' -and $_.Class -eq 'Chrome_WidgetWin_0' -and $_.Width -eq 0)) })
             if ($widget.Count -ge 1) {
                 return [pscustomobject]@{
                     Host   = [IntPtr][int64]$h.Hwnd

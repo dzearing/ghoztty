@@ -241,3 +241,80 @@ test "mouseData carries the signed wheel delta and the X button" {
     try std.testing.expect(screenPoint(0x020A));
     try std.testing.expect(!screenPoint(0x0201));
 }
+
+// ---------------------------------------------------------------------------
+// The rest of the page's input (T4079)
+// ---------------------------------------------------------------------------
+//
+// A composition-hosted page gets no window messages, so touch and pen
+// (`SendPointerInput`) and OLE drag and drop (`ICoreWebView2CompositionController3`)
+// are forwarded by the host the way the mouse is. All of it is in page
+// coordinates: relative to the page's bounds origin.
+
+/// Whether a `WM_POINTER*` message goes to the page: inside it, or wherever
+/// it is while the contact that went down on the page is still down (`held`),
+/// and always for the up and leave that end one, so the page never keeps a
+/// pointer that left it in contact.
+pub fn pointerPoint(page: Rect, at: Point, msg: u32, held: bool) ?Point {
+    const ends = msg == 0x0247 or msg == 0x024A; // WM_POINTERUP, WM_POINTERLEAVE
+    return pagePoint(page, at, held or ends);
+}
+
+/// `r` moved by `-dx`, `-dy`: a screen rectangle made relative to a page
+/// whose origin is at `dx`, `dy` on screen.
+pub fn toPage(r: Rect, dx: i32, dy: i32) Rect {
+    return .{ .left = r.left - dx, .top = r.top - dy, .right = r.right - dx, .bottom = r.bottom - dy };
+}
+
+/// A page-relative pixel point in the digitizer's HIMETRIC units: scaled by
+/// the device rectangle over the display rectangle `GetPointerDeviceRects`
+/// gives, as the WebView2 sample host does. A degenerate display rectangle
+/// (a device that reported none) leaves the point unscaled.
+pub fn himetric(p: Point, display: Rect, device: Rect) Point {
+    const dw: i64 = display.right - display.left;
+    const dh: i64 = display.bottom - display.top;
+    if (dw <= 0 or dh <= 0) return p;
+    const hw: i64 = device.right - device.left;
+    const hh: i64 = device.bottom - device.top;
+    return .{
+        .x = @intCast(@divTrunc(@as(i64, p.x) * hw, dw)),
+        .y = @intCast(@divTrunc(@as(i64, p.y) * hh, dh)),
+    };
+}
+
+/// The OLE drop effects a forwarded drag answers with when the page has
+/// none to give (no controller revision 3, or the call failed): nothing.
+pub const drop_effect_none: u32 = 0;
+
+test "T4079: pointerPoint forwards inside the page and ends a contact anywhere" {
+    const page: Rect = .{ .left = 0, .top = 40, .right = 300, .bottom = 240 };
+    // Inside: page-relative.
+    const in = pointerPoint(page, .{ .x = 10, .y = 50 }, 0x0246, false).?;
+    try std.testing.expectEqual(@as(i32, 10), in.x);
+    try std.testing.expectEqual(@as(i32, 10), in.y);
+    // Over the address band, no contact held: not the page's.
+    try std.testing.expect(pointerPoint(page, .{ .x = 10, .y = 5 }, 0x0246, false) == null);
+    try std.testing.expect(pointerPoint(page, .{ .x = 10, .y = 5 }, 0x0245, false) == null);
+    // A held contact dragged out still updates the page.
+    try std.testing.expectEqual(@as(i32, -35), pointerPoint(page, .{ .x = 10, .y = 5 }, 0x0245, true).?.y);
+    // The up and the leave always go, so the page never strands a contact.
+    try std.testing.expect(pointerPoint(page, .{ .x = 900, .y = 5 }, 0x0247, false) != null);
+    try std.testing.expect(pointerPoint(page, .{ .x = 900, .y = 5 }, 0x024A, false) != null);
+}
+
+test "T4079: toPage makes a screen rectangle page-relative" {
+    const r = toPage(.{ .left = 110, .top = 220, .right = 130, .bottom = 250 }, 100, 200);
+    try std.testing.expectEqual(Rect{ .left = 10, .top = 20, .right = 30, .bottom = 50 }, r);
+}
+
+test "T4079: himetric scales by device over display and survives a blank display" {
+    // A 1920x1080 display over a 50800x28575 HIMETRIC digitizer (~26.46/px).
+    const display: Rect = .{ .left = 0, .top = 0, .right = 1920, .bottom = 1080 };
+    const device: Rect = .{ .left = 0, .top = 0, .right = 50800, .bottom = 28575 };
+    const h = himetric(.{ .x = 100, .y = 40 }, display, device);
+    try std.testing.expectEqual(@as(i32, 2645), h.x);
+    try std.testing.expectEqual(@as(i32, 1058), h.y);
+    const same = himetric(.{ .x = 7, .y = 9 }, .{ .left = 0, .top = 0, .right = 0, .bottom = 0 }, device);
+    try std.testing.expectEqual(@as(i32, 7), same.x);
+    try std.testing.expectEqual(@as(i32, 9), same.y);
+}

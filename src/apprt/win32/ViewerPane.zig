@@ -469,6 +469,17 @@ comp_visual: ?chrome_comp.Obj = null,
 comp_epoch: u32 = 0,
 /// The host window is tracking a leave for the page (`TrackMouseEvent`).
 comp_tracking: bool = false,
+/// T4079: the page's `CursorChanged` subscription, so a cursor the page
+/// changes under a still mouse (a link that appears, a busy state) shows
+/// without waiting for the next move.
+comp_cursor_handler: ?*CompCursorChangedHandler = null,
+/// T4079: the host window's OLE drop target, forwarding drags to the page
+/// through `ICoreWebView2CompositionController3` (`comp_v3`).
+comp_drop: ?*CompDropTarget = null,
+comp_v3: ?*iface.ICoreWebView2CompositionController3 = null,
+/// T4079: the touch or pen contact that went down on the page, which keeps
+/// going to it when it is dragged out of the page.
+comp_pointer: ?u32 = null,
 /// T4078: the address band as a visual in front of the page's container,
 /// placed and committed with it (`viewer_band_comp.zig`). Idle on the HWND
 /// path, where `comp_visual` is null.
@@ -5480,7 +5491,312 @@ fn onCompControllerCompleted(
     self.adoptController(ctl);
     // `adoptController` placed the bounds; the container follows them.
     self.placeCompPage();
+    self.wireCompInput(p);
     return com.S_OK;
+}
+
+/// `ICoreWebView2CursorChangedEventHandler` (T4079): `Invoke(sender, args)`.
+const CompCursorChangedHandler = com.CallbackOwning(
+    iface.IID_CursorChangedHandler,
+    onCompCursorChanged,
+    releasePendingToken,
+);
+
+fn onCompCursorChanged(p: *Pending, sender: ?*anyopaque, args: ?*anyopaque) com.HRESULT {
+    _ = sender;
+    _ = args;
+    const self = p.pane orelse return com.S_OK;
+    const hwnd = self.hwnd orelse return com.S_OK;
+    // Only while the mouse is over this host: WM_SETCURSOR owns it otherwise.
+    var pt: w32.POINT = undefined;
+    const over = w32.GetCursorPos_(&pt) != 0 and w32.WindowFromPoint(pt) == hwnd;
+    const shown = over and self.applyCompCursor(hwnd);
+    log.debug("viewer pane {s}: page cursor changed (shown={}) (T4079)", .{ self.paneId(), shown });
+    return com.S_OK;
+}
+
+/// The input a composition-hosted page gets from no window of its own
+/// beyond the mouse (T4079): the page's own cursor changes, and OLE drag and
+/// drop. Touch and pen are forwarded straight from the host's WM_POINTER
+/// messages (`forwardCompPointer`). Each piece that cannot be had is logged
+/// and the page keeps the rest.
+fn wireCompInput(self: *ViewerPane, p: *Pending) void {
+    const c = self.comp_controller orelse return;
+    if (self.comp_cursor_handler == null) cursor: {
+        const handler = CompCursorChangedHandler.create(p.alloc, p) catch break :cursor;
+        p.refs += 1;
+        if (!c.addCursorChanged(@ptrCast(handler))) {
+            log.warn("viewer pane {s}: add_CursorChanged failed; the page's cursor follows the mouse only", .{self.paneId()});
+            handler.release();
+            break :cursor;
+        }
+        self.comp_cursor_handler = handler;
+    }
+    if (self.comp_drop == null) self.registerCompDrop();
+}
+
+/// The host window's drop target for the page (T4079). The window-hosted
+/// web view registers one on its own child window; here there is none, so
+/// without this a drag over the page - from Explorer, or from the page
+/// itself - finds nowhere to land.
+fn registerCompDrop(self: *ViewerPane) void {
+    const c = self.comp_controller orelse return;
+    const hwnd = self.hwnd orelse return;
+    const v3 = c.queryV3() orelse {
+        log.warn("viewer pane {s}: runtime has no ICoreWebView2CompositionController3; no drag and drop on the page", .{self.paneId()});
+        return;
+    };
+    // RegisterDragDrop wants OLE, not just COM, on this thread.
+    if (!ole_ready) {
+        const hr = w32.OleInitialize(null);
+        ole_ready = !com.failed(hr);
+        if (!ole_ready) log.warn("OleInitialize hr=0x{X:0>8}", .{@as(u32, @bitCast(hr))});
+    }
+    const target = CompDropTarget.create(self) orelse {
+        v3.release();
+        return;
+    };
+    const hr = w32.RegisterDragDrop(hwnd, @ptrCast(target));
+    if (com.failed(hr)) {
+        log.warn("viewer pane {s}: RegisterDragDrop hr=0x{X:0>8}; no drag and drop on the page", .{ self.paneId(), @as(u32, @bitCast(hr)) });
+        target.pane = null;
+        target.release();
+        v3.release();
+        return;
+    }
+    self.comp_v3 = v3;
+    self.comp_drop = target;
+    log.info("viewer pane {s}: drop target registered for the composition-hosted page (T4079)", .{self.paneId()});
+}
+
+threadlocal var ole_ready: bool = false;
+
+/// A screen point (OLE's `POINTL`) as a page point, for the drag forwards.
+fn compDropPoint(self: *ViewerPane, x: i32, y: i32) iface.POINT {
+    var pt: w32.POINT = .{ .x = x, .y = y };
+    if (self.hwnd) |h| _ = w32.ScreenToClient(h, &pt);
+    const page = self.page_rect orelse return .{ .x = pt.x, .y = pt.y };
+    return .{ .x = pt.x - page.left, .y = pt.y - page.top };
+}
+
+/// `IDropTarget` on the viewer's host window (T4079), forwarding to the
+/// page. Its own reference count: OLE holds one while it is registered and
+/// another across a drag in progress, so it can outlive the pane, which
+/// nulls `pane` when it goes and every call after that refuses the drop.
+const CompDropTarget = extern struct {
+    vtable: *const Vtbl,
+    refs: u32,
+    pane: ?*ViewerPane,
+
+    // {00000122-0000-0000-C000-000000000046}
+    const IID_IDropTarget: com.GUID = .{
+        .Data1 = 0x00000122,
+        .Data2 = 0x0000,
+        .Data3 = 0x0000,
+        .Data4 = .{ 0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 },
+    };
+
+    /// OLE's `POINTL`, by value.
+    const POINTL = extern struct { x: i32, y: i32 };
+
+    const Vtbl = extern struct {
+        QueryInterface: *const fn (*CompDropTarget, *const com.GUID, *?*anyopaque) callconv(.winapi) com.HRESULT,
+        AddRef: *const fn (*CompDropTarget) callconv(.winapi) u32,
+        Release: *const fn (*CompDropTarget) callconv(.winapi) u32,
+        DragEnter: *const fn (*CompDropTarget, ?*anyopaque, u32, POINTL, *u32) callconv(.winapi) com.HRESULT,
+        DragOver: *const fn (*CompDropTarget, u32, POINTL, *u32) callconv(.winapi) com.HRESULT,
+        DragLeave: *const fn (*CompDropTarget) callconv(.winapi) com.HRESULT,
+        Drop: *const fn (*CompDropTarget, ?*anyopaque, u32, POINTL, *u32) callconv(.winapi) com.HRESULT,
+    };
+
+    const vtable_impl: Vtbl = .{
+        .QueryInterface = queryInterface,
+        .AddRef = addRefCom,
+        .Release = releaseCom,
+        .DragEnter = dragEnter,
+        .DragOver = dragOver,
+        .DragLeave = dragLeave,
+        .Drop = dropCom,
+    };
+
+    fn create(pane: *ViewerPane) ?*CompDropTarget {
+        const self = std.heap.page_allocator.create(CompDropTarget) catch return null;
+        self.* = .{ .vtable = &vtable_impl, .refs = 1, .pane = pane };
+        return self;
+    }
+
+    fn release(self: *CompDropTarget) void {
+        _ = releaseCom(self);
+    }
+
+    fn queryInterface(self: *CompDropTarget, riid: *const com.GUID, out: *?*anyopaque) callconv(.winapi) com.HRESULT {
+        if (com.guidEql(riid, &com.IID_IUnknown) or com.guidEql(riid, &IID_IDropTarget)) {
+            _ = addRefCom(self);
+            out.* = self;
+            return com.S_OK;
+        }
+        out.* = null;
+        return com.E_NOINTERFACE;
+    }
+
+    fn addRefCom(self: *CompDropTarget) callconv(.winapi) u32 {
+        return @atomicRmw(u32, &self.refs, .Add, 1, .monotonic) + 1;
+    }
+
+    fn releaseCom(self: *CompDropTarget) callconv(.winapi) u32 {
+        const left = @atomicRmw(u32, &self.refs, .Sub, 1, .acq_rel) - 1;
+        if (left == 0) std.heap.page_allocator.destroy(self);
+        return left;
+    }
+
+    fn page(self: *CompDropTarget) ?struct { *ViewerPane, *iface.ICoreWebView2CompositionController3 } {
+        const pane = self.pane orelse return null;
+        const v3 = pane.comp_v3 orelse return null;
+        return .{ pane, v3 };
+    }
+
+    fn dragEnter(self: *CompDropTarget, data: ?*anyopaque, keys: u32, pt: POINTL, effect: *u32) callconv(.winapi) com.HRESULT {
+        const pv = self.page() orelse {
+            effect.* = viewer_comp.drop_effect_none;
+            return com.S_OK;
+        };
+        const d = data orelse {
+            effect.* = viewer_comp.drop_effect_none;
+            return com.S_OK;
+        };
+        const hr = pv[1].dragEnter(d, keys, pv[0].compDropPoint(pt.x, pt.y), effect);
+        log.info("viewer pane {s}: drag entered the page hr=0x{X:0>8} effect={d} (T4079)", .{ pv[0].paneId(), @as(u32, @bitCast(hr)), effect.* });
+        return hr;
+    }
+
+    fn dragOver(self: *CompDropTarget, keys: u32, pt: POINTL, effect: *u32) callconv(.winapi) com.HRESULT {
+        const pv = self.page() orelse {
+            effect.* = viewer_comp.drop_effect_none;
+            return com.S_OK;
+        };
+        return pv[1].dragOver(keys, pv[0].compDropPoint(pt.x, pt.y), effect);
+    }
+
+    fn dragLeave(self: *CompDropTarget) callconv(.winapi) com.HRESULT {
+        const pv = self.page() orelse return com.S_OK;
+        return pv[1].dragLeave();
+    }
+
+    fn dropCom(self: *CompDropTarget, data: ?*anyopaque, keys: u32, pt: POINTL, effect: *u32) callconv(.winapi) com.HRESULT {
+        const pv = self.page() orelse {
+            effect.* = viewer_comp.drop_effect_none;
+            return com.S_OK;
+        };
+        const d = data orelse {
+            effect.* = viewer_comp.drop_effect_none;
+            return com.S_OK;
+        };
+        const hr = pv[1].drop(d, keys, pv[0].compDropPoint(pt.x, pt.y), effect);
+        log.info("viewer pane {s}: drop on the page hr=0x{X:0>8} effect={d} (T4079)", .{ pv[0].paneId(), @as(u32, @bitCast(hr)), effect.* });
+        return hr;
+    }
+};
+
+/// Forward a host-window touch or pen pointer message to a
+/// composition-hosted page (T4079), the way `forwardCompMouse` forwards the
+/// mouse. True when it went to the page; a mouse pointer, or one the page
+/// does not own, goes on to `DefWindowProc`, which makes the ordinary mouse
+/// messages of it.
+fn forwardCompPointer(self: *ViewerPane, hwnd: w32.HWND, msg: u32, wparam: usize) bool {
+    const c = self.comp_controller orelse return false;
+    const page = self.page_rect orelse return false;
+    const kind = iface.PointerEventKind.fromMessage(msg) orelse return false;
+    const id: u32 = @truncate(wparam & 0xFFFF);
+    var ptype: u32 = 0;
+    if (w32.GetPointerType(id, &ptype) == 0) return false;
+    if (ptype != w32.PT_TOUCH and ptype != w32.PT_PEN) return false;
+    var touch: w32.POINTER_TOUCH_INFO = undefined;
+    var pen: w32.POINTER_PEN_INFO = undefined;
+    const pi: *const w32.POINTER_INFO = if (ptype == w32.PT_TOUCH) blk: {
+        if (w32.GetPointerTouchInfo(id, &touch) == 0) return false;
+        break :blk &touch.pointerInfo;
+    } else blk: {
+        if (w32.GetPointerPenInfo(id, &pen) == 0) return false;
+        break :blk &pen.pointerInfo;
+    };
+    var origin: w32.POINT = .{ .x = 0, .y = 0 };
+    _ = w32.ClientToScreen(hwnd, &origin);
+    const held = if (self.comp_pointer) |p| p == id else false;
+    const at = viewer_comp.pointerPoint(
+        .{ .left = page.left, .top = page.top, .right = page.right, .bottom = page.bottom },
+        .{ .x = pi.ptPixelLocation.x - origin.x, .y = pi.ptPixelLocation.y - origin.y },
+        msg,
+        held,
+    ) orelse return false;
+    // The page's origin on screen: every location below is made relative to it.
+    const dx = origin.x + page.left;
+    const dy = origin.y + page.top;
+
+    const env = self.env orelse return false;
+    const env3 = env.queryV3() orelse return false;
+    defer env3.release();
+    const info = env3.createPointerInfo() orelse return false;
+    defer info.release();
+    const v = info.vtable;
+    _ = v.put_PointerKind(info, ptype);
+    _ = v.put_PointerId(info, pi.pointerId);
+    _ = v.put_FrameId(info, pi.frameId);
+    _ = v.put_PointerFlags(info, pi.pointerFlags);
+    var dev: w32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+    var disp: w32.RECT = dev;
+    if (w32.GetPointerDeviceRects(pi.sourceDevice, &dev, &disp) != 0) {
+        _ = v.put_PointerDeviceRect(info, ifaceRect(dev));
+        _ = v.put_DisplayRect(info, ifaceRect(disp));
+    }
+    const raw: viewer_comp.Point = .{ .x = pi.ptPixelLocationRaw.x - dx, .y = pi.ptPixelLocationRaw.y - dy };
+    const vdisp = compRect(disp);
+    const vdev = compRect(dev);
+    const him = viewer_comp.himetric(at, vdisp, vdev);
+    const him_raw = viewer_comp.himetric(raw, vdisp, vdev);
+    _ = v.put_PixelLocation(info, .{ .x = at.x, .y = at.y });
+    _ = v.put_PixelLocationRaw(info, .{ .x = raw.x, .y = raw.y });
+    _ = v.put_HimetricLocation(info, .{ .x = him.x, .y = him.y });
+    _ = v.put_HimetricLocationRaw(info, .{ .x = him_raw.x, .y = him_raw.y });
+    _ = v.put_Time(info, pi.dwTime);
+    _ = v.put_HistoryCount(info, pi.historyCount);
+    _ = v.put_InputData(info, pi.InputData);
+    _ = v.put_KeyStates(info, pi.dwKeyStates);
+    _ = v.put_PerformanceCount(info, pi.PerformanceCount);
+    _ = v.put_ButtonChangeKind(info, pi.ButtonChangeType);
+    if (ptype == w32.PT_PEN) {
+        _ = v.put_PenFlags(info, pen.penFlags);
+        _ = v.put_PenMask(info, pen.penMask);
+        _ = v.put_PenPressure(info, pen.pressure);
+        _ = v.put_PenRotation(info, pen.rotation);
+        _ = v.put_PenTiltX(info, pen.tiltX);
+        _ = v.put_PenTiltY(info, pen.tiltY);
+    } else {
+        _ = v.put_TouchFlags(info, touch.touchFlags);
+        _ = v.put_TouchMask(info, touch.touchMask);
+        _ = v.put_TouchContact(info, ifaceRect(viewer_comp.toPage(compRect(touch.rcContact), dx, dy)));
+        _ = v.put_TouchContactRaw(info, ifaceRect(viewer_comp.toPage(compRect(touch.rcContactRaw), dx, dy)));
+        _ = v.put_TouchOrientation(info, touch.orientation);
+        _ = v.put_TouchPressure(info, touch.pressure);
+    }
+    switch (kind) {
+        .down => self.comp_pointer = id,
+        .up, .leave => if (held) {
+            self.comp_pointer = null;
+        },
+        else => {},
+    }
+    if (!c.sendPointerInput(kind, info)) {
+        log.debug("viewer pane {s}: SendPointerInput refused kind={s}", .{ self.paneId(), @tagName(kind) });
+    }
+    return true;
+}
+
+fn compRect(r: anytype) viewer_comp.Rect {
+    return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
+}
+
+fn ifaceRect(r: anytype) iface.RECT {
+    return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
 }
 
 /// The HWND page after the composition route could not be had (T4077): one
@@ -5574,6 +5890,9 @@ pub fn placeCompPage(self: *ViewerPane) void {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page place failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
     };
+    // Where the page itself starts in its host (T4079): a harness that
+    // measured the page's child window has none to measure on this path.
+    if (self.page_rect) |pr| log.debug("viewer comp page host={d} top={d} left={d} bottom={d}", .{ @intFromPtr(hwnd), pr.top, pr.left, pr.bottom });
     if (self.band.live(h)) {
         const ext = viewer_comp.bandExtent(self.band.w, self.band.h, rc.right - rc.left, rc.bottom - rc.top);
         log.debug("viewer comp place pane={s} page={d},{d} band={d},{d} band_size={d}x{d} host={d}x{d} shown={} hole={} commits={d}", .{
@@ -5634,6 +5953,23 @@ pub fn navEditChanged(self: *ViewerPane) void {
 /// Take the composition side down (T4077): the controller reference (its
 /// `Close` went through `controller`) and the container.
 fn dropCompPage(self: *ViewerPane) void {
+    // The drop target first (T4079): a drag in progress may still hold it,
+    // so it is cut loose from the pane rather than freed.
+    if (self.comp_drop) |d| {
+        if (self.hwnd) |h| _ = w32.RevokeDragDrop(h);
+        d.pane = null;
+        d.release();
+        self.comp_drop = null;
+    }
+    if (self.comp_v3) |v| {
+        v.release();
+        self.comp_v3 = null;
+    }
+    if (self.comp_cursor_handler) |h| {
+        h.release();
+        self.comp_cursor_handler = null;
+    }
+    self.comp_pointer = null;
     if (self.comp_controller) |c| {
         c.release();
         self.comp_controller = null;
@@ -5693,9 +6029,15 @@ fn forwardCompMouse(self: *ViewerPane, hwnd: w32.HWND, msg: u32, wparam: usize, 
 
 /// The page's cursor over a composition-hosted page (T4077). True when set.
 fn compCursor(self: *ViewerPane, hwnd: w32.HWND, lparam: isize) bool {
+    if (@as(u16, @truncate(@as(usize, @bitCast(lparam)) & 0xFFFF)) != w32.HTCLIENT) return false;
+    return self.applyCompCursor(hwnd);
+}
+
+/// Set the page's cursor when the mouse is over the page (T4077; shared with
+/// T4079's `CursorChanged`). True when set.
+fn applyCompCursor(self: *ViewerPane, hwnd: w32.HWND) bool {
     const c = self.comp_controller orelse return false;
     const page = self.page_rect orelse return false;
-    if (@as(u16, @truncate(@as(usize, @bitCast(lparam)) & 0xFFFF)) != w32.HTCLIENT) return false;
     var pt: w32.POINT = undefined;
     if (w32.GetCursorPos_(&pt) == 0) return false;
     _ = w32.ScreenToClient(hwnd, &pt);
@@ -7706,6 +8048,12 @@ pub fn wndProc(
         },
         w32.WM_SETCURSOR => {
             if (self.compCursor(hwnd, lparam)) return 1;
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
+        // Touch and pen, the same way (T4079). A pointer the page does not
+        // take goes on to DefWindowProc, which makes mouse messages of it.
+        w32.WM_POINTERUPDATE...w32.WM_POINTERLEAVE => {
+            if (self.forwardCompPointer(hwnd, msg, wparam)) return 0;
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
         },
 

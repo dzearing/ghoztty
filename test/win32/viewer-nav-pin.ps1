@@ -101,7 +101,17 @@ function Measure-Bar([IntPtr]$topHwnd) {
     foreach ($c in @(Get-TestChildWindows -Window ([IntPtr]$h.Hwnd) -Class '*')) {
         if (-not $c.Visible) { continue }
         if ($c.Class -notlike 'Chrome_*') { continue }
+        # A zero-size one draws nothing: the composition-hosted page's input
+        # window (T4079), which sits at the host's origin.
+        if ($c.Width -le 0 -or $c.Height -le 0) { continue }
         if ($null -eq $pageTop -or $c.Top -lt $pageTop) { $pageTop = $c.Top }
+    }
+    # GHOZTTY_VIEWER_COMP=1 (T4079): the page is a visual with no window to
+    # measure, so its top is the one the pane logs when it places it.
+    if ($null -eq $pageTop -and $env:GHOZTTY_VIEWER_COMP -eq '1' -and (Test-Path $errlog)) {
+        $pat = "viewer comp page host=$([int64]$h.Hwnd) top=(-?\d+) "
+        $last = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match $pat }) | Select-Object -Last 1
+        if ($last -and $last -match $pat) { $pageTop = $h.Top + [int]$Matches[1] }
     }
     return [pscustomobject]@{
         Host = $h

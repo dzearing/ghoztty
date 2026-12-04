@@ -465,9 +465,19 @@ try {
                 # same band IS the background, so the two runs are provably in
                 # different states rather than merely scoring differently.
                 $band = Measure-Box $shot ($shot.Left + 2) ($midY - 8) ($shot.Left + $lay.Margin - 2) ($midY + 8)
+                # GHOZTTY_VIEWER_COMP=1 (T4079): the live page is a visual in
+                # the window's composition tree, which a window capture of the
+                # host never contains, so the live state is the pane's own word
+                # that the page went up there.
+                $cErr = Join-Path $env:TEMP 'ghoztty-viewer-error-card-C-control.log'
+                if ($env:GHOZTTY_VIEWER_COMP -eq '1') {
+                    Assert ([bool](Get-Content $cErr -ErrorAction SilentlyContinue | Where-Object { $_ -match "page hosted in the window's composition tree" } | Select-Object -First 1)) `
+                        'C/control a live web view is up (knob on: hosted in the window''s composition tree, which a host capture cannot see)'
+                } else {
                 Assert ($null -ne $band -and -not ($band.Mode[0] -eq $bg[0] -and $band.Mode[1] -eq $bg[1] -and $band.Mode[2] -eq $bg[2])) `
                     ("C/control a live web view covers the host's own painting " +
                      "(clearance band is $(if ($band) { Format-Rgb $band.Mode } else { 'nothing' }), not $hex)")
+                }
             }
         } finally {
             if ($shot) { Close-TestWindowPixels $shot }

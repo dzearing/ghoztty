@@ -30,6 +30,18 @@
 #      band visual (the pane layer composes over child windows, so the EDIT
 #      would be under it), and the blur closes the hole again.
 #   Knob OFF (C) drives the same edit and resize: no band line at all.
+#   G. (T4079) the rest of the page's input, knob ON: a horizontal wheel
+#      (WM_MOUSEHWHEEL, screen point) reaches the page as a wheel with a
+#      deltaX; a right click reaches it as a `contextmenu` event; moving onto
+#      an element with its own cursor raises the page's CursorChanged on the
+#      host; and the host window registered an OLE drop target that forwards
+#      to the page. Knob OFF (C): none of the four.
+#
+# NOT asserted here (T4079): a real OLE drag, and real touch or pen input.
+# Both need the input desktop (DoDragDrop polls the physical buttons, and
+# InjectSyntheticPointerInput goes to the input queue), which this script
+# never touches; the forwarding arithmetic is in viewer_comp.zig's tests and
+# the slot layouts in webview2_iface.zig's.
 #
 # The divider-drag film itself (`divider-flicker.ps1 -Live`, knob on) is the
 # night-window acceptance on the T4078/T4081 cards, not this script.
@@ -178,9 +190,14 @@ Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value @'
 <link rel="stylesheet" href="app.css"></head>
 <body style="margin:0;height:3000px">
 <h1>T4077 composition page</h1>
+<div id="xh" style="position:fixed;left:0;top:30%;width:60px;height:40%;cursor:crosshair"></div>
 <script>
 document.addEventListener("mousedown", function () { fetch("clicked.txt"); });
-document.addEventListener("wheel", function () { fetch("wheeled.txt"); }, { passive: true });
+document.addEventListener("wheel", function (e) {
+  fetch("wheeled.txt");
+  if (e.deltaX !== 0) fetch("hwheeled.txt");
+}, { passive: true });
+document.addEventListener("contextmenu", function (e) { e.preventDefault(); fetch("ctxmenu.txt"); });
 fetch("ready.txt");
 </script>
 </body></html>
@@ -189,11 +206,16 @@ Set-Content -LiteralPath (Join-Path $site 'app.css') -Value 'h1 { color: #b30000
 Set-Content -LiteralPath (Join-Path $site 'clicked.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'wheeled.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'ready.txt') -Value 'ok' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $site 'hwheeled.txt') -Value 'ok' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $site 'ctxmenu.txt') -Value 'ok' -Encoding UTF8
 
 $WM_MOUSEMOVE = 0x0200
 $WM_LBUTTONDOWN = 0x0201
 $WM_LBUTTONUP = 0x0202
 $WM_MOUSEWHEEL = 0x020A
+$WM_RBUTTONDOWN = 0x0204
+$WM_RBUTTONUP = 0x0205
+$WM_MOUSEHWHEEL = 0x020E
 
 # Run one app with the knob as given, open the page, send the host window a
 # click and a wheel over the page. Returns what the log shows.
@@ -206,6 +228,7 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
     Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
     $res = [ordered]@{ Errlog = $errlog; Pane = $null; Doc = 0; Css = 0; Ready = 0; Click = 0; Wheel = 0; Host = [IntPtr]::Zero; Alive = $false
         BandUp = $false; HoleOn = $false; HolePlaced = 0; Nav = $false; HoleOff = $false; UnholedPlaced = 0
+        HWheel = 0; CtxMenu = 0; CursorChanged = $false; DropTarget = $false
         XBefore = $null; SplitPlaces = @(); WBefore = $null; ResizeWidths = @(); ResizePlaces = @(); AllPlaces = @() }
     $appPid = $app.Pid
     if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
@@ -239,6 +262,22 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
         $wwp = [IntPtr](((-120 -band 0xFFFF)) -shl 16)
         [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEWHEEL -WParam $wwp -LParam $wlp)
         $res.Wheel = Wait-Served $errlog $res.Pane 'wheeled.txt' 6
+
+        # --- T4079: the rest of the page's input ----------------------------
+        $wwp = [IntPtr]((120 -band 0xFFFF) -shl 16)
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEHWHEEL -WParam $wwp -LParam $wlp)
+        $res.HWheel = Wait-Served $errlog $res.Pane 'hwheeled.txt' 6
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_RBUTTONDOWN -WParam ([IntPtr]2) -LParam $lp)
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_RBUTTONUP -LParam $lp)
+        $res.CtxMenu = Wait-Served $errlog $res.Pane 'ctxmenu.txt' 6
+        # Onto the crosshair strip at the page's left edge: the page's cursor
+        # changes, and the host hears it.
+        $mark = Get-LogCount $errlog
+        $clp = [IntPtr](($y -shl 16) -bor 20)
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam $clp)
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam ([IntPtr](($y -shl 16) -bor 24)))
+        $res.CursorChanged = Wait-LogLine $errlog $mark "viewer pane $([regex]::Escape($res.Pane)): page cursor changed" 6
+        $res.DropTarget = Test-LogLine $errlog "viewer pane $([regex]::Escape($res.Pane)): drop target registered for the composition-hosted page"
 
         # --- T4078: the address band as a visual in front of the page ------
         $res.BandUp = Wait-LogLine $errlog 0 "viewer pane $([regex]::Escape($res.Pane)): address band visual up in front of the page's container" 8
@@ -341,6 +380,13 @@ try {
     Assert ($on.Click -ge 1) "knob on: a click sent to the HOST window reached the page (clicked.txt x$($on.Click))"
     Assert ($on.Wheel -ge 1) "knob on: ...and a wheel turn (wheeled.txt x$($on.Wheel))"
 
+    # --- G (T4079): the rest of the page's input ----------------------------
+    Assert ($on.HWheel -ge 1) "knob on: a horizontal wheel reached the page with a deltaX (hwheeled.txt x$($on.HWheel))"
+    Assert ($on.CtxMenu -ge 1) "knob on: a right click reached the page as a contextmenu event (ctxmenu.txt x$($on.CtxMenu))"
+    Assert $on.CursorChanged 'knob on: moving onto an element with its own cursor raised the page''s CursorChanged on the host'
+    Assert $on.DropTarget 'knob on: the host window registered a drop target forwarding to the page'
+    Assert (-not (Test-LogLine $on.Errlog 'no drag and drop on the page')) '...and no drag-and-drop step failed'
+
     # --- D-F (T4078): the address band as a visual in front of the page ----
     Assert $on.BandUp 'knob on: the nav band''s paint went up as a visual in front of the page''s container (T4078)'
     Assert (-not (Test-LogLine $on.Errlog 'address band visual failed')) 'knob on: ...and no band step fell back to GDI'
@@ -380,6 +426,10 @@ try {
     Assert (-not (Test-LogLine $off.Errlog 'composition tree')) 'knob off: no composition line (the default is the child-window page)'
     Assert ($off.Click -eq 0) "knob off: the same click to the host never reaches the page (clicked.txt x$($off.Click))"
     Assert ($off.Wheel -eq 0) "knob off: ...nor the wheel (wheeled.txt x$($off.Wheel))"
+    Assert ($off.HWheel -eq 0) "knob off: ...nor the horizontal wheel (hwheeled.txt x$($off.HWheel))"
+    Assert ($off.CtxMenu -eq 0) "knob off: ...nor the right click (ctxmenu.txt x$($off.CtxMenu))"
+    Assert (-not $off.CursorChanged) 'knob off: no CursorChanged on the host (the child-window page sets its own)'
+    Assert (-not $off.DropTarget) 'knob off: no host drop target (the child-window page registers its own)'
     Assert ($off.Nav) 'knob off: the nav bar window was found (the same edit was driven)'
     Assert (-not (Test-LogLine $off.Errlog 'address band')) 'knob off: no band visual, no cut-out after the same edit and resize (the band stays GDI)'
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
@@ -402,4 +452,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

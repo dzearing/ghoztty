@@ -235,7 +235,7 @@ function Open-ViewerTop([string]$target, [string]$path) {
             $top = [IntPtr]$new[0].Hwnd
             foreach ($h in @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer')) {
                 $widget = @(Get-TestChildWindows -Window ([IntPtr][int64]$h.Hwnd) -Class '*' |
-                    Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' })
+                    Where-Object { ($_.Class -eq 'Chrome_WidgetWin_1' -or ($env:GHOZTTY_VIEWER_COMP -eq '1' -and $_.Class -eq 'Chrome_WidgetWin_0' -and $_.Width -eq 0)) })
                 if ($widget.Count -ge 1) {
                     $chrome = [IntPtr][int64]$widget[0].Hwnd
                     $viewHost = [IntPtr][int64]$h.Hwnd

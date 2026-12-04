@@ -2474,6 +2474,88 @@ pub extern "user32" fn TrackMouseEvent(
 ) callconv(.winapi) i32;
 
 // -----------------------------------------------------------------------
+// Pointer input (touch and pen), forwarded to a composition-hosted web
+// view's `SendPointerInput` (T4079).
+// -----------------------------------------------------------------------
+
+pub const WM_POINTERUPDATE: u32 = 0x0245;
+pub const WM_POINTERDOWN: u32 = 0x0246;
+pub const WM_POINTERUP: u32 = 0x0247;
+pub const WM_POINTERENTER: u32 = 0x0249;
+pub const WM_POINTERLEAVE: u32 = 0x024A;
+
+pub const PT_TOUCH: u32 = 2;
+pub const PT_PEN: u32 = 3;
+pub const POINTER_FLAG_INCONTACT: u32 = 0x0000_0004;
+
+pub const POINTER_INFO = extern struct {
+    pointerType: u32,
+    pointerId: u32,
+    frameId: u32,
+    pointerFlags: u32,
+    sourceDevice: ?*anyopaque,
+    hwndTarget: ?HWND,
+    ptPixelLocation: POINT,
+    ptHimetricLocation: POINT,
+    ptPixelLocationRaw: POINT,
+    ptHimetricLocationRaw: POINT,
+    dwTime: u32,
+    historyCount: u32,
+    InputData: i32,
+    dwKeyStates: u32,
+    PerformanceCount: u64,
+    ButtonChangeType: i32,
+};
+
+pub const POINTER_TOUCH_INFO = extern struct {
+    pointerInfo: POINTER_INFO,
+    touchFlags: u32,
+    touchMask: u32,
+    rcContact: RECT,
+    rcContactRaw: RECT,
+    orientation: u32,
+    pressure: u32,
+};
+
+pub const POINTER_PEN_INFO = extern struct {
+    pointerInfo: POINTER_INFO,
+    penFlags: u32,
+    penMask: u32,
+    pressure: u32,
+    rotation: u32,
+    tiltX: i32,
+    tiltY: i32,
+};
+
+// The x64 layouts winuser.h gives (a wrong field silently shifts every
+// later one the page reads).
+comptime {
+    if (@sizeOf(usize) == 8) {
+        std.debug.assert(@sizeOf(POINTER_INFO) == 96);
+        std.debug.assert(@offsetOf(POINTER_INFO, "ptPixelLocation") == 32);
+        std.debug.assert(@offsetOf(POINTER_INFO, "PerformanceCount") == 80);
+        std.debug.assert(@sizeOf(POINTER_TOUCH_INFO) == 144);
+        std.debug.assert(@sizeOf(POINTER_PEN_INFO) == 120);
+    }
+}
+
+pub extern "user32" fn GetPointerType(pointerId: u32, pointerType: *u32) callconv(.winapi) i32;
+pub extern "user32" fn GetPointerInfo(pointerId: u32, info: *POINTER_INFO) callconv(.winapi) i32;
+pub extern "user32" fn GetPointerTouchInfo(pointerId: u32, info: *POINTER_TOUCH_INFO) callconv(.winapi) i32;
+pub extern "user32" fn GetPointerPenInfo(pointerId: u32, info: *POINTER_PEN_INFO) callconv(.winapi) i32;
+pub extern "user32" fn GetPointerDeviceRects(device: ?*anyopaque, pointerDeviceRect: *RECT, displayRect: *RECT) callconv(.winapi) i32;
+
+// -----------------------------------------------------------------------
+// OLE drag and drop: the composition-hosted viewer's drop target (T4079).
+// -----------------------------------------------------------------------
+
+pub extern "ole32" fn OleInitialize(pvReserved: ?*anyopaque) callconv(.winapi) std.os.windows.HRESULT;
+pub extern "ole32" fn RegisterDragDrop(hwnd: HWND, target: *anyopaque) callconv(.winapi) std.os.windows.HRESULT;
+pub extern "ole32" fn RevokeDragDrop(hwnd: HWND) callconv(.winapi) std.os.windows.HRESULT;
+
+pub const DROPEFFECT_NONE: u32 = 0;
+
+// -----------------------------------------------------------------------
 // Tooltip control (comctl32) — the tab-strip cwd tooltip (T447). Track
 // mode (TTF_TRACK): the app decides when and where the tip shows, which
 // matches the strip's existing hover tracking; the control itself stays
