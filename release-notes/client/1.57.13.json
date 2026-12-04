@@ -1,0 +1,10 @@
+{
+  "version": "1.57.13",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A grab handle resting over a still terminal stops checking the mouse 20 times a second." },
+        { "text": "Hovering a background window's pane grab handle no longer brings the window to the front." }
+      ] }
+  ]
+}
