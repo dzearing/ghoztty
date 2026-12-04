@@ -132,6 +132,11 @@ pub const handoff_overdue: usize = 31;
 /// missing (T3352, `App.armRelaySidCapture`); stops itself within 30 s.
 pub const relay_sid: usize = 32;
 
+/// One-shot debounce after a loaded config file changed on disk (T4071,
+/// `App.reloadConfigIfChangedOnDisk`): an editor's save is several
+/// notifications, and the reload waits for them to stop.
+pub const config_reload: usize = 33;
+
 // Fail the build if two ids above are equal. Every `pub const … : usize` in
 // this file is a timer id and is compared against every other one, so a new
 // entry is covered by adding it — there is no second list to keep in step.

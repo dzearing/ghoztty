@@ -1,13 +1,13 @@
 {
     "guard":  "rearrange-mode-action",
     "script":  "test/win32/rearrange-mode-action.ps1",
-    "generated":  "2026-12-03T21:20:34-08:00",
-    "commit":  "3b5d121f08",
+    "generated":  "2026-12-03T23:09:07-08:00",
+    "commit":  "40ebb38d02",
     "uncommitted":  [
                         "src/apprt/win32/App.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/App.zig":  "a696ec4290eca78d0d8070ff07fe1ccdab1066b232882549a39a2c47aa9b99ed",
+                  "src/apprt/win32/App.zig":  "f6d234490b245da1dc565a5cf041c46732d6901a85ed188f61448ab00d002580",
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/apprt/win32/Window.zig":  "a8c802cf39283b986e980ee9611c057608fa0050057e477f22661d700171dc1f",
                   "test/win32/rearrange-mode-action.ps1":  "6b737090574504451c98fb36261a4d38db4fa30dac1f8ee8fdde33689c6ece07"

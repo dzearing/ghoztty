@@ -1,0 +1,18 @@
+{
+    "guard":  "config-live-reload",
+    "script":  "test/win32/config-live-reload.ps1",
+    "generated":  "2026-12-03T23:37:37-08:00",
+    "commit":  "40ebb38d02",
+    "uncommitted":  [
+                        "src/apprt/win32/config_watch.zig",
+                        "test/win32/config-live-reload.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/config_watch.zig":  "6528985e88c6a261896e6447e29ecbbd5b679dc2abb3c6e6da2ea5dc6bdc5454",
+                  "src/apprt/win32/viewer_watcher.zig":  "83c16feb387f38f51f21f2888a6f990e58b498cac1f5ca1bdeb6bfa87cfe2d88",
+                  "test/win32/config-live-reload.ps1":  "56ca2329e97d5d76ca691cb3e81b891c4e14421d0ca2b94f4322fce755cd23c8"
+              },
+    "code":  {
+                 "test/win32/config-live-reload.ps1":  "code1:6c1ff2705b21f34fa6a4826e21835a12337d50ed62e63bd7bf12f17adb122fc2"
+             }
+}

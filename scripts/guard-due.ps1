@@ -4527,6 +4527,20 @@ $GuardTable = @(
             'test\win32\lib\ApplierSandbox.ps1'
         )
     },
+    # A config edit made OUTSIDE the app is obeyed by the running app (T4071),
+    # `auto-update = off` above all: the watch on the loaded files and the
+    # re-read before every automatic update step. App.zig is out for the usual
+    # reason; the watch module and the registry its timer id lives in are in.
+    [pscustomobject]@{
+        Name   = 'config-live-reload'
+        Script = 'test\win32\config-live-reload.ps1'
+        Stamp  = 'test\win32\config-live-reload.stamp.json'
+        Covers = @(
+            'src\apprt\win32\config_watch.zig',
+            'src\apprt\win32\viewer_watcher.zig',
+            'test\win32\config-live-reload.ps1'
+        )
+    },
     # The release-channel check itself (T24, T1171): does the app find a newly
     # published win-v release, and does it stay quiet about one it has already
     # offered? Nothing tied this harness to the code under it, and it drifted

@@ -91,6 +91,7 @@ const install_location = @import("install_location.zig");
 const update_apply = @import("update_apply.zig");
 const update_auto_apply = @import("update_auto_apply.zig");
 const update_install = @import("update_install.zig");
+const config_watch = @import("config_watch.zig");
 const update_reopen = @import("update_reopen.zig");
 const app_restart = @import("app_restart.zig");
 const update_progress = @import("update_progress.zig");
@@ -233,6 +234,14 @@ const WM_APP_SHOW_WORKSPACE: u32 = w32.WM_APP + 48;
 /// inside the pane being replaced - has returned. (+49..+52 and +56 are
 /// taken, see ViewerPane, RelayWindowRestore and Window.)
 pub const WM_APP_RESTART_PANE: u32 = w32.WM_APP + 57;
+
+/// A file the config was loaded from changed on disk (T4071). Posted by a
+/// `config_watch.Set` thread to `msg_hwnd`; the handler only (re)arms the
+/// debounce timer, and the timer does the reload.
+const WM_APP_CONFIG_FILE_CHANGED: u32 = w32.WM_APP + 59;
+
+/// The config-reload debounce (T4071). One-shot.
+const CONFIG_RELOAD_TIMER_ID: usize = msg_timer.config_reload;
 
 /// Ceiling on agent restarts spent chasing the bundled build in one app run
 /// (T147). Two: one for the ordinary "the binary was swapped under us" case,
@@ -726,6 +735,15 @@ update_asset_url: ?[]u8 = null,
 /// than starting a fetch the user has to wait through.
 update_staged_msi: ?[]u8 = null,
 
+/// The config files watched for edits made outside the app (T4071), and the
+/// content fingerprint of those files as the last load read them. Null until
+/// the first arm; a reload whose files still match it is skipped.
+config_watch_set: config_watch.Set = .{},
+config_disk_fp: ?u64 = null,
+/// Which files `config_disk_fp` covers (a hash of the path list), so a reload
+/// that changed the include set knows the pre-load fingerprint is not its own.
+config_watch_paths_key: u64 = 0,
+
 /// When the user was FIRST told about `update_latest_ver`, in ms since the
 /// epoch — the clock the persistent affordance's escalation ladder measures
 /// from (T1673), and deliberately NOT `update_offered_at_ms`, which is reset
@@ -1199,6 +1217,10 @@ pub fn init(
     // `deinit` before that window is destroyed.
     gui_pump.install(self, pumpIpcHook);
 
+    // T4071: from here on, an edit to a loaded config file reloads it, the
+    // way `+reload` does, without anyone having to ask.
+    self.rearmConfigWatch(&self.config, null);
+
     // T118: an app launched from inside ANOTHER instance's pane inherits that
     // instance's `$GHOZTTY_IPC_SOCKET` (running `zig-out\bin\ghoztty.exe` from
     // a pane of the installed release is the everyday case). That value names
@@ -1670,6 +1692,7 @@ pub fn refreshLowPower(self: *App) void {
     const reduce = want;
 
     const alloc = self.core_app.alloc;
+    const fp_before = self.configDiskFingerprint(&self.config);
     var new_config = Config.load(alloc) catch |err| {
         log.err("low-power: failed to reload config err={}", .{err});
         return;
@@ -1679,6 +1702,8 @@ pub fn refreshLowPower(self: *App) void {
     self.pushConfigToSurfaces(&new_config) catch |err| {
         log.err("low-power: config update error err={}", .{err});
     };
+    // This read the files too (T4071): it is the load the watch compares to.
+    self.rearmConfigWatch(&new_config, fp_before);
     // config_change re-laid every window out; the sidebar's shimmer reads the
     // motion switch at paint, so ask it for one.
     for (self.windows.items) |w| if (w.sidebar) |sb| sb.repaint();
@@ -3007,6 +3032,9 @@ pub fn terminate(self: *App) void {
         server.deinit();
         self.ipc_server = null;
     }
+
+    // T4071: the watcher threads post to msg_hwnd; join them before it goes.
+    self.config_watch_set.stop();
 
     if (self.msg_hwnd) |hwnd| {
         // T992: stop handing this window out as the clipboard owner before it
@@ -10399,9 +10427,11 @@ pub fn performAction(
             log.debug("config_change applied app-wide windows={d}", .{self.windows.items.len});
 
             // Update our stored config with the new one.
+            const policy_before = self.updatePolicy();
             if (value.config.clone(self.core_app.alloc)) |new_config| {
                 self.config.deinit();
                 self.config = new_config;
+                self.noteUpdatePolicyChange(policy_before);
 
                 // Recreate the background brush from the new config.
                 if (self.bg_brush) |old_brush| {
@@ -10714,7 +10744,10 @@ pub fn performAction(
                     .surface => |core_surface| self.pushConfigToSurface(core_surface, &self.config),
                 }
             } else {
-                // Hard reload: read config from disk
+                // Hard reload: read config from disk. The files are
+                // fingerprinted BEFORE the read (T4071), so an edit that lands
+                // while it runs still reads as new to the next re-check.
+                const fp_before = self.configDiskFingerprint(&self.config);
                 var new_config = Config.load(alloc) catch |err| {
                     log.err("failed to reload config: {}", .{err});
                     return true;
@@ -10724,6 +10757,7 @@ pub fn performAction(
                 self.pushConfigToSurfaces(&new_config) catch |err| {
                     log.err("config update error: {}", .{err});
                 };
+                self.rearmConfigWatch(&new_config, fp_before);
 
                 // A hard reload re-parses the file: surface any
                 // diagnostics like startup does (T69).
@@ -11940,6 +11974,95 @@ fn updatePolicy(self: *const App) update_apply.Policy {
     return update_apply.policyWithEnv(name, env, envUpdateUrlIsSet(alloc));
 }
 
+/// The content fingerprint of every file `cfg` was loaded from (T4071), and
+/// which files those were. Null fingerprint when the list cannot be built.
+fn configDiskState(self: *const App, cfg: *const Config) struct { fp: ?u64, key: u64 } {
+    const alloc = self.core_app.alloc;
+    const paths = config_watch.loadedPaths(alloc, cfg) catch return .{ .fp = null, .key = 0 };
+    defer {
+        config_watch.freePaths(alloc, paths);
+        alloc.free(paths);
+    }
+    var key = std.hash.Wyhash.init(0);
+    for (paths) |p| {
+        key.update(p);
+        key.update(&.{0});
+    }
+    return .{ .fp = config_watch.fingerprint(alloc, paths), .key = key.final() };
+}
+
+fn configDiskFingerprint(self: *const App, cfg: *const Config) ?u64 {
+    return self.configDiskState(cfg).fp;
+}
+
+/// Record what a load just read and watch its files (T4071). `fp_before` is
+/// the fingerprint taken before the load started: when the load read the same
+/// files, that earlier value is the one kept, so an edit made DURING the load
+/// still reads as a change afterwards rather than being folded into it.
+fn rearmConfigWatch(self: *App, cfg: *const Config, fp_before: ?u64) void {
+    const alloc = self.core_app.alloc;
+    const now = self.configDiskState(cfg);
+    self.config_disk_fp = if (fp_before != null and now.key == self.config_watch_paths_key)
+        fp_before
+    else
+        now.fp;
+    self.config_watch_paths_key = now.key;
+
+    const hwnd = self.msg_hwnd orelse return;
+    // Debug seam: GHOZTTY_CONFIG_WATCH=0 arms no watch, so
+    // test\win32\config-live-reload.ps1 can prove the pre-update re-check
+    // catches an edit on its own. Compiled out of every release build.
+    if (comptime build_config.is_debug) {
+        if (std.process.getEnvVarOwned(alloc, "GHOZTTY_CONFIG_WATCH")) |v| {
+            defer alloc.free(v);
+            if (std.mem.eql(u8, std.mem.trim(u8, v, " \t\r\n"), "0")) {
+                self.config_watch_set.stop();
+                log.info("config watch: off (GHOZTTY_CONFIG_WATCH=0)", .{});
+                return;
+            }
+        } else |_| {}
+    }
+    const paths = config_watch.loadedPaths(alloc, cfg) catch return;
+    defer {
+        config_watch.freePaths(alloc, paths);
+        alloc.free(paths);
+    }
+    self.config_watch_set.arm(alloc, hwnd, WM_APP_CONFIG_FILE_CHANGED, paths);
+}
+
+/// Reload the config when a file it came from no longer holds what the last
+/// load read (T4071) - the same hard reload `+reload` performs. Called by the
+/// file watch's debounce and, as the backstop that does not depend on a
+/// notification arriving, before every automatic update step: a user who
+/// turned `auto-update` off in an editor is obeyed at the next decision even
+/// if the watch missed the save.
+pub fn reloadConfigIfChangedOnDisk(self: *App, why: []const u8) void {
+    const fp = self.configDiskFingerprint(&self.config) orelse return;
+    if (self.config_disk_fp) |known| if (known == fp) return;
+    log.info("config file changed on disk; reloading (trigger={s})", .{why});
+    _ = self.performAction(.app, .reload_config, .{ .soft = false }) catch |err| {
+        log.err("config reload after an outside edit failed: {}", .{err});
+    };
+}
+
+/// Say when a reload changed what `auto-update` asks for (T4071), and what
+/// that does to an update already downloaded. Nothing is deleted: a staged
+/// package still installs on the user's own click, but no automatic step
+/// (`autoApplyEnabled`, the hourly check) will act on it while the policy is
+/// not `download`.
+fn noteUpdatePolicyChange(self: *App, before: update_apply.Policy) void {
+    const after = self.updatePolicy();
+    if (after == before) return;
+    log.info("auto-update policy re-read: {t} (was {t})", .{ after, before });
+    if (after != .download) {
+        if (self.update_staged_msi != null) {
+            log.info("auto-update is now {t}: the staged win-v{s} will not install automatically", .{
+                after, self.update_latest_ver orelse "?",
+            });
+        }
+    }
+}
+
 /// Start a background thread to check for updates (T24, extended by T1178
 /// from notify-only to notify-download-install).
 ///
@@ -11966,6 +12089,8 @@ pub fn startUpdateCheck(self: *App, trigger: UpdateTrigger) void {
     if (trigger == .automatic) {
         const overridden = envUpdateUrlIsSet(self.core_app.alloc);
         if (!self.autoUpdateCheckAllowed() and !overridden) return;
+        // T4071: answer the policy from the files as they are NOW.
+        self.reloadConfigIfChangedOnDisk("before update check");
         if (self.updatePolicy() == .off) {
             log.info("update check disabled (auto-update = off)", .{});
             return;
@@ -12963,6 +13088,10 @@ fn reportInstallNotStarted(self: *App, err: anyerror) void {
 /// happened on the way back in.
 fn maybeAutoApplyUpdate(self: *App, moment: update_auto_apply.Moment) bool {
     const alloc = self.core_app.alloc;
+    // T4071: an install is never decided on a policy the files no longer say.
+    // Only when something is staged - the tick fires every minute, and with
+    // nothing to install there is no decision to protect.
+    if (self.update_staged_msi != null) self.reloadConfigIfChangedOnDisk("before auto-install");
     const now = std.time.milliTimestamp();
     const version = self.update_latest_ver;
     const msi = self.update_staged_msi;
@@ -15204,6 +15333,16 @@ fn msgWndProc(
     }
     if (msg == WM_APP_RESTART_PANE) {
         pane_restart.perform(app);
+        return 0;
+    }
+    if (msg == WM_APP_CONFIG_FILE_CHANGED) {
+        // T4071: (re)start the quiet period; the timer below reloads.
+        _ = w32.SetTimer(hwnd, CONFIG_RELOAD_TIMER_ID, config_watch.debounce_ms, null);
+        return 0;
+    }
+    if (msg == w32.WM_TIMER and wparam == CONFIG_RELOAD_TIMER_ID) {
+        _ = w32.KillTimer(hwnd, CONFIG_RELOAD_TIMER_ID);
+        app.reloadConfigIfChangedOnDisk("file watch");
         return 0;
     }
 

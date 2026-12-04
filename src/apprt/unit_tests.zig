@@ -352,6 +352,12 @@ test {
     // no-OS-imports deal.
     _ = @import("win32/update_reopen.zig");
 
+    // The config re-read when a loaded file changes on disk (T4071): which
+    // files a load reads and the content fingerprint that says whether a
+    // reload would see anything new. The watcher `Set` (OS imports) is never
+    // referenced from a test, so this stays a pure-module import.
+    _ = @import("win32/config_watch.zig");
+
     // Pure win32 "Ghoztty closed unexpectedly" notice (T2862): how a crash's
     // age is worded and what the balloon a crash relaunch shows says.
     _ = @import("win32/crash_reopen.zig");
