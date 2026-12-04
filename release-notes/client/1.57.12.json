@@ -1,0 +1,20 @@
+{
+  "version": "1.57.12",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "An IPC request the app is slow to answer now says so in the app log, and whether it is still queued or inside its handler." },
+        { "text": "A render pipeline and a closing pane now hand back every graphics object they made." },
+        { "text": "Minimized or locked, Ghoztty stops checking four times a second whether anyone can see its windows." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A pane thumbnail no longer stalls the pane's drawing thread while the graphics card hands back its pixels." },
+        { "text": "Glass panes' backdrop slices at 4K go out at an eighth of the pane, a quarter of the bytes, and a 4K glide's glass step drops from 154 to 56 us." },
+        { "text": "A pane with nothing new to draw no longer re-presents its unchanged picture through the composition swap chain." },
+        { "text": "A grid resize keeps the rows it already has instead of rebuilding every row's glyph list." },
+        { "text": "Terminal panes no longer reserve a depth and stencil buffer they never draw into." },
+        { "text": "Resizing a window no longer flickers the panes hidden behind a zoom, and a covered hero window stops taking thumbnails." }
+      ] }
+  ]
+}
