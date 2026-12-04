@@ -53,6 +53,14 @@
 #      frame is released, not timed out), and a burst step costs no more than
 #      -BurstBudgetPct of the shipped step and holds -MinFps.
 #
+# -AtFrame (T3968) measures GHOZTTY_RESIZE_COMMIT_AT_FRAME against the shipped
+# pre-layout, both traced: every right/bottom edge step is laid out ahead,
+# shrinks included, and the chrome's commits are held to the
+# WM_WINDOWPOSCHANGED right after the frame change. Off the input desktop:
+#   H. the knob lays shrinking steps out too, logs a `frame-commit` for the
+#      steps it laid out (the shipped arm logs none), and a step costs no more
+#      than -BurstBudgetPct of the shipped step and holds -MinFps.
+#
 # -ContentArms (T2609 step 1) measures instead WHERE a step's time goes: the
 # shipped path in three arms of GHOZTTY_RESIZE_NO_CONTENT (src/apprt/win32/
 # resize_content.zig) - `content` (`0`: every step resizes the terminals),
@@ -110,6 +118,7 @@ param(
     [switch]$NegativeControl,
     [switch]$ContentArms,
     [switch]$Burst,
+    [switch]$AtFrame,
     [int]$BurstBudgetPct = 150,
     [switch]$Trace,
     [switch]$ReleaseSandbox,
@@ -347,8 +356,10 @@ function Measure-Scene([string]$scene, [string]$mode) {
     else { Remove-Item env:GHOZTTY_RESIZE_NOPRELAYOUT -ErrorAction SilentlyContinue }
     if ($mode -eq 'burst') { $env:GHOZTTY_RESIZE_BURST = '1' }
     else { Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue }
-    # Both -Burst arms trace, so the rate compares like with like.
-    if ($Burst -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
+    if ($mode -eq 'atframe') { $env:GHOZTTY_RESIZE_COMMIT_AT_FRAME = '1' }
+    else { Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue }
+    # Both -Burst (and -AtFrame) arms trace, so the rate compares like with like.
+    if ($Burst -or $AtFrame -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
     # T2601's negative control: the pre-T2788 shape, context on the pane window.
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_PANE_GL_HELPER = '0' }
     # T2773's negative control: the viewer's bounds sync back inside the batch.
@@ -391,6 +402,7 @@ function Measure-Scene([string]$scene, [string]$mode) {
         Remove-Item env:GHOZTTY_RESIZE_NOPRELAYOUT -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_NO_CONTENT -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_PANE_GL_HELPER -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_VIEWER_SYNC_INLINE -ErrorAction SilentlyContinue
@@ -408,7 +420,7 @@ try {
     Rep "  exe:   $exe"
     Rep "  $Steps steps of $StepPx px, posted $StepMs ms apart; budget: grow <= $GrowBudgetPct% of no-prelayout, >= $MinFps fps"
     Rep ''
-    $modes = if ($ContentArms) { @('content', 'held', 'empty') } elseif ($Burst) { @('burst', 'prelayout') } else { @('prelayout', 'noprelayout') }
+    $modes = if ($ContentArms) { @('content', 'held', 'empty') } elseif ($Burst) { @('burst', 'prelayout') } elseif ($AtFrame) { @('atframe', 'prelayout') } else { @('prelayout', 'noprelayout') }
     foreach ($scene in 'row3', 'viewer') {
         foreach ($mode in $modes) {
             $r = Measure-Scene $scene $mode
@@ -474,7 +486,31 @@ try {
             }
         }
     }
-    foreach ($scene in @(if (-not $ContentArms -and -not $Burst) { 'row3', 'viewer' })) {
+    if ($AtFrame) {
+        foreach ($scene in 'row3', 'viewer') {
+            $a = $all["$scene/atframe"]; $p = $all["$scene/prelayout"]
+            if ($null -eq $a.shrink -or $null -eq $a.grow -or $null -eq $p.grow) { Assert $false "H. $scene has at-frame and shipped samples"; continue }
+            Assert ($a.shrink.Prelayouts -gt 0 -and $p.shrink.Prelayouts -eq 0) `
+                "H. $scene at-frame lays shrinking steps out too ($($a.shrink.Prelayouts) at-frame, $($p.shrink.Prelayouts) shipped)"
+            $text = if (Test-Path $a.log) { Get-Content $a.log } else { @() }
+            $fc = @($text | Select-String -SimpleMatch 'resize trace frame-commit').Count
+            # Traced against traced: the trace does not cover every drag of a
+            # run (the summaries' prelayout counts do), as in E.
+            $pre = @($text | Select-String -SimpleMatch 'resize trace prelayout-begin').Count
+            Rep ("  {0,-7} at-frame trace: frame-commit={1} prelayout-begin={2}" -f $scene, $fc, $pre)
+            # One per pre-laid step: the hold is per step, released at its
+            # frame change or, failing that, by the next step or the drag's end.
+            Assert ($fc -gt 0 -and $fc -eq $pre) "H. $scene the chrome was committed at the frame change for every traced pre-laid step ($fc commits, $pre steps)"
+            $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
+            Assert (@($ptext | Select-String -SimpleMatch 'resize trace frame-commit').Count -eq 0) "H. $scene the shipped path holds nothing to the frame change (negative control for the trace)"
+            foreach ($dir in 'grow', 'shrink') {
+                $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
+                Assert ($a.$dir.MeanUs -le $limit -and $a.$dir.Fps -ge $MinFps) `
+                    "H. $scene an at-frame $dir step costs $($a.$dir.MeanUs)us at $($a.$dir.Fps) fps, budget ${limit}us ($BurstBudgetPct% of $($p.$dir.MeanUs)us) and $MinFps fps"
+            }
+        }
+    }
+    foreach ($scene in @(if (-not $ContentArms -and -not $Burst -and -not $AtFrame) { 'row3', 'viewer' })) {
         $on = $all["$scene/prelayout"]; $off = $all["$scene/noprelayout"]
         if ($null -eq $on.grow -or $null -eq $off.grow) { Assert $false "B/C. $scene has both grow samples"; continue }
         Assert ($on.grow.Prelayouts -gt 0 -and $off.grow.Prelayouts -eq 0) `

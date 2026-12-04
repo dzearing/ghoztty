@@ -931,6 +931,9 @@ prelayout_laid: ?resize_prelayout.Rect = null,
 /// The client rect of the frame that pre-layout painted under (T2711): what
 /// of `prelayout_laid` the old frame did not clip.
 prelayout_under: ?resize_prelayout.Rect = null,
+/// `GHOZTTY_RESIZE_COMMIT_AT_FRAME` (T3968): the pre-layout's chrome commits
+/// are held until the `WM_WINDOWPOSCHANGED` right after the frame change.
+frame_hold: bool = false,
 /// The flat-style gutters the last divider paint drew (T2418), in client
 /// pixels. A layout that moves a divider hands its old gutter to a pane, and
 /// `WS_CLIPCHILDREN` keeps every later paint off it, so the old line and bar
@@ -22518,6 +22521,7 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // A change that never reached its `WM_SIZE` leaves no claim behind.
     self.prelayout_laid = null;
     self.page_grow_step = null;
+    if (self.hwnd) |h| self.releaseFrameHold(h);
     if (self.tab_count == 0 or prelayoutOff()) return;
     const hwnd = self.hwnd orelse return;
     var wr: w32.RECT = undefined;
@@ -22535,7 +22539,7 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
         .iconic = w32.IsIconic(hwnd) != 0,
         // T2666: the burst is what T2580's shrink lacked - its content landed
         // a compose EARLY because nothing held it to the frame change.
-        .shrink = prelayoutShrink() or burstOn(),
+        .shrink = prelayoutShrink() or burstOn() or commitAtFrame(),
     };
     const pc = resize_prelayout.pendingClient(in) orelse {
         // A left or top edge grow (T4019): only the pages go ahead.
@@ -22564,6 +22568,14 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // swaps, and this is the backstop for a pass that held no pane.
     defer if (burst) self.releaseChromeHold(hwnd);
     if (burst and chromeHoldOn()) if (self.chrome_host) |*h| h.holdCommits();
+    // T3968: without the burst, hold the chrome past the end of the pass and
+    // commit it at the first message after the frame change, so the frame and
+    // the content it was laid out for meet at one DWM latch instead of
+    // straddling one (the 2026-12-04 film: ~45% of shrink steps did).
+    if (!burst and commitAtFrame()) if (self.chrome_host) |*h| {
+        h.holdCommits();
+        self.frame_hold = true;
+    };
     // Released on every way out, so no pane is ever left holding.
     defer if (burst) self.releaseBurst(hwnd);
     self.layoutSplitsLive();
@@ -22710,6 +22722,29 @@ fn chromeHoldOn() bool {
     } else |_| true;
     chrome_hold_state = v;
     return v;
+}
+
+var commit_at_frame_state: ?bool = null;
+
+/// `GHOZTTY_RESIZE_COMMIT_AT_FRAME` (T3968): every edge step is laid out
+/// ahead in `WM_WINDOWPOSCHANGING` (shrinks included) with the chrome's
+/// commits held, and the hold is released on `WM_WINDOWPOSCHANGED`. Off until
+/// a night film shows it beating the default. Read once.
+fn commitAtFrame() bool {
+    if (commit_at_frame_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_COMMIT_AT_FRAME");
+    commit_at_frame_state = v;
+    return v;
+}
+
+/// Commit what `prelayoutForPos` held for the frame change (T3968). A no-op
+/// when nothing is held, so every way out of a step may call it.
+fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
+    if (!self.frame_hold) return;
+    self.frame_hold = false;
+    const h = if (self.chrome_host) |*host| host else return;
+    resizeTrace("frame-commit", hwnd);
+    h.releaseHold() catch self.deskVisualFailed();
 }
 
 /// Commit what the burst pre-layout held back on the chrome host (T3968).
@@ -25514,6 +25549,12 @@ pub fn windowWndProc(
             window.prelayoutForPos(wp);
             return r;
         },
+        w32.WM_WINDOWPOSCHANGED => {
+            // The frame change has just happened (T3968): what the pre-layout
+            // held goes up now, before DefWindowProc sends the `WM_SIZE`.
+            window.releaseFrameHold(hwnd);
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
         w32.WM_ENTERSIZEMOVE => {
             window.in_size_loop = true;
             if (window.tab_count > 0) {
@@ -25532,6 +25573,7 @@ pub fn windowWndProc(
         },
         w32.WM_EXITSIZEMOVE => {
             window.in_size_loop = false;
+            window.releaseFrameHold(hwnd);
             window.edgeDragEnded();
             // The release (T2623): every grid the edge held takes its size now,
             // once - nothing if the last rest already gave it.

@@ -388,6 +388,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2666. unset = no swap hold, which is what ships; set only by edge-drag-rate.ps1 -Burst's burst arm, whose prelayout arm runs it unset."
         },
+        "GHOZTTY_RESIZE_COMMIT_AT_FRAME": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T3968. unset = the chrome commits in the size pass, which is what ships; set only by edge-drag-rate.ps1 -AtFrame's atframe arm, whose prelayout arm runs it unset."
+        },
         "GHOZTTY_RESIZE_TRACE": {
             "class": "non-default",
             "unset": "shipped-elsewhere",
