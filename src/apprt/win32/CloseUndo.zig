@@ -673,6 +673,7 @@ fn restoreWorkspace(self: *CloseUndo, parked: ParkedWindow) ?Reclose {
         window.closeNow();
         return null;
     };
+    app.armVisibilityPoll(); // T2991: it may be the only window on view
     app.workspaces.admit(alloc, window, true) catch |err| {
         log.warn("undo: workspace restore failed: {}", .{err});
         _ = app.windows.pop();
@@ -717,6 +718,7 @@ fn restoreWindow(self: *CloseUndo, parked: ParkedWindow) ?Reclose {
         window.closeNow();
         return null;
     };
+    app.armVisibilityPoll(); // T2991: it may be the only window on view
     window.parked_for_undo = false;
     window.closing = false;
     for (parked.names) |n| app.ipcRegister(n.name, n.target) catch {};

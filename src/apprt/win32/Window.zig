@@ -25356,6 +25356,9 @@ pub fn windowWndProc(
                 window.applyOcclusion(true);
                 return 0;
             }
+            // Out of minimized (or a first show): the visibility poll may be
+            // parked with every window minimized (T2991) - re-arm it.
+            window.app.armVisibilityPoll();
             // Re-ask only for a window held hidden - back from minimized, or
             // covered - never on the size steps of a window on view (T2982):
             // SIZE_RESTORED fires for every programmatic resize, and the

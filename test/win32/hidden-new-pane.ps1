@@ -42,6 +42,12 @@
 #   D2  covered, the 150 ms hero heartbeat asks for no snapshot (T2982: it
 #       stopped only for a minimized window)
 #   D3  on view again, it asks (positive control on the request meter)
+#   E1  every window minimized: the 250 ms visibility poll parks (T2991:
+#       it used to tick four times a second for the life of the process)
+#   E2  no poll tick fires while parked (the tick counts on the park and
+#       resume lines match)
+#   E3  restoring one window resumes the poll and its pane draws
+#   E4  and the restore redraws (positive control)
 #   X1  no segfault or panic; X2 the GUI never reached the interactive desktop
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
@@ -309,6 +315,42 @@ try {
         Assert ($new[1].Requests -eq $new[0].Requests) "D2 covered, the heartbeat asks for no snapshot ($($new[1].Requests - $new[0].Requests) requests over ~3 s)"
         Assert ($new[2].Requests -gt $new[1].Requests) "D3 on view, it asks again (positive control: $($new[2].Requests - $new[1].Requests) requests)"
     }
+
+    # ---- E: every window minimized parks the visibility poll (T2991) --------
+    # The 250 ms poll used to tick for the life of the process. With every
+    # window minimized its answer cannot change until a restore, so it stops;
+    # the park and resume lines carry the running tick count, so the ticks
+    # delivered while parked are their difference.
+    Write-Host '== E: the visibility poll with every window minimized'
+    function Get-PollLines {
+        if (-not (Test-Path $errlog)) { return @() }
+        return @(Select-String -Path $errlog -Pattern 'visibility poll (parked|resumed).*ticks=(\d+)' -ErrorAction SilentlyContinue |
+            ForEach-Object { [pscustomobject]@{ Kind = $_.Matches[0].Groups[1].Value; Ticks = [int64]$_.Matches[0].Groups[2].Value; Line = $_.Line } })
+    }
+    [void](Send-TestKeys -Window $top -Target ([IntPtr][int64]$vis[0].Hwnd) -Modifiers @('ctrl', 'shift') -Key 'Space')   # leave hero mode
+    [void](Wait-VisiblePanes 3)
+    $p0 = @(Get-PollLines).Count
+    $all = @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow')
+    foreach ($w in $all) { [void](Send-TestSysCommand -Window ([IntPtr][int64]$w.Hwnd) -Command minimize) }
+    Start-Sleep -Milliseconds 2500   # settle: a fixed window - ten poll periods that must deliver no tick
+    $parked = @(Get-PollLines | Select-Object -Skip $p0)
+    $drwE = Get-LogCount $DRW
+    [void](Send-TestSysCommand -Window $top -Command restore)
+    $d = Test-PaneDraws 'hnp1'
+    Start-Sleep -Milliseconds 1000   # settle: a fixed window - four poll periods that must tick (the E4 control)
+    $after = @(Get-PollLines | Select-Object -Skip $p0)
+    Write-Host "  $($all.Count) windows minimized; poll lines: $(($after | ForEach-Object { "$($_.Kind)=$($_.Ticks)" }) -join ' ')"
+    $okE = $parked.Count -ge 1 -and $parked[-1].Kind -eq 'parked'
+    Assert $okE "E1 every window minimized: the visibility poll parks ($($parked.Count) lines while minimized)"
+    $res = @($after | Where-Object Kind -eq 'resumed')
+    if ($okE -and $res.Count -ge 1) {
+        Assert ($res[0].Ticks -eq $parked[-1].Ticks) "E2 no poll tick fires while parked ($($res[0].Ticks - $parked[-1].Ticks) ticks over ~2.5 s)"
+        Assert $d.Ok "E3 restored: the poll resumes and the pane draws ($($d.Why); $($res[0].Line.Trim()))"
+    } else {
+        Assert $false "E2/E3 the restore resumes the poll (no resumed line after the park)"
+    }
+    Assert ((Get-LogCount $DRW) -gt $drwE) "E4 the restore redraws (positive control: $((Get-LogCount $DRW) - $drwE) lines)"
+    foreach ($w in $all) { if ([int64]$w.Hwnd -ne [int64]$top) { [void](Send-TestSysCommand -Window ([IntPtr][int64]$w.Hwnd) -Command restore) } }
 
     $crashed = (Test-Path $errlog) -and (Select-String -Path $errlog -Pattern 'Segmentation fault|panic' -Quiet)
     Assert (-not $crashed) 'X1 no segfault or panic in the app log'

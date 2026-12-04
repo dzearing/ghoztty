@@ -453,6 +453,18 @@ config: Config,
 /// The session is locked or disconnected, so no window can be seen (T1951).
 session_hidden: bool = false,
 
+/// Whether the visibility poll's timer is running (T2991). It is parked -
+/// killed - while nobody can see any window (the session is locked or
+/// disconnected, or every window is minimized), and re-armed by whatever can
+/// end that state: a session change, a window leaving minimized, a window
+/// added. See `pollVisibility`.
+visibility_armed: bool = false,
+/// Visibility-poll timer ticks delivered so far, and when the poll last
+/// parked: the park/resume trace lines carry both, so a harness can read that
+/// no tick fired while it was parked.
+visibility_ticks: u64 = 0,
+visibility_parked_ms: i64 = 0,
+
 /// A message-only window used to receive WM_APP_WAKEUP.
 /// This is not a visible window; it just participates in the message loop.
 msg_hwnd: ?w32.HWND = null,
@@ -1170,7 +1182,7 @@ pub fn init(
     // T1951: hear the session move between the console and Remote Desktop,
     // and poll who can see each window (no message says "covered").
     remote_session.register(self.msg_hwnd.?);
-    _ = w32.SetTimer(self.msg_hwnd.?, VISIBILITY_TIMER_ID, VISIBILITY_POLL_MS, null);
+    self.armVisibilityPoll();
 
     // T2365: every animation steps on one vsync-aligned clock delivered here.
     FrameClock.start(alloc, self.msg_hwnd.?);
@@ -1575,12 +1587,70 @@ pub fn onSessionChange(self: *App, code: usize) void {
 pub fn pollVisibility(self: *App) void {
     self.refreshLowPower();
     if (occlusion.disabled()) return;
+    // Counted over windows that own an HWND: a single-window-mode workspace
+    // off show has none, and nothing it does can be seen.
+    var with_hwnd: usize = 0;
+    var iconic: usize = 0;
     for (self.windows.items) |w| {
         const h = w.hwnd orelse continue;
+        with_hwnd += 1;
+        if (w32.IsIconic(h) != 0) iconic += 1;
         const view = occlusion.windowView(h);
         const hidden = self.session_hidden or view.state != .visible;
         w.applyView(hidden, if (hidden) 0 else view.seen_permille);
     }
+    // T2991: with nothing anybody could see, the next tick can only give the
+    // same answer, so stop ticking - four wakeups a second for the life of a
+    // minimized or locked process. Every way out of that state re-arms it
+    // (`armVisibilityPoll`). This tick has already hidden every window.
+    if (visibilityPollParks(self.session_hidden, with_hwnd, iconic)) {
+        self.parkVisibilityPoll(if (self.session_hidden) "session hidden" else "every window minimized");
+    } else self.armVisibilityPoll();
+}
+
+/// The visibility poll may stop (T2991) when its answer cannot change until
+/// an event this app is told about: the session is locked or disconnected
+/// (`WM_WTSSESSION_CHANGE` ends that), or every window is minimized (a restore
+/// is a `WM_SIZE`). No windows at all counts too - a new one re-arms it. A
+/// covered window is NOT one of these: nothing says "uncovered", so only the
+/// poll can see it come back.
+pub fn visibilityPollParks(session_hidden: bool, windows: usize, iconic: usize) bool {
+    return session_hidden or iconic >= windows;
+}
+
+/// Start the visibility poll if it is parked. The caller answers its own
+/// window at once where that matters (a restore runs `refreshOcclusion`); the
+/// poll takes over from the next tick. A no-op while it runs, so callers on
+/// hot paths (every `WM_SIZE`) cost a branch.
+pub fn armVisibilityPoll(self: *App) void {
+    if (self.visibility_armed) return;
+    const hwnd = self.msg_hwnd orelse return;
+    if (w32.SetTimer(hwnd, VISIBILITY_TIMER_ID, VISIBILITY_POLL_MS, null) == 0) return;
+    self.visibility_armed = true;
+    if (self.visibility_parked_ms != 0) {
+        log.debug("visibility poll resumed after {d} ms ticks={d}", .{
+            std.time.milliTimestamp() - self.visibility_parked_ms, self.visibility_ticks,
+        });
+        self.visibility_parked_ms = 0;
+    }
+}
+
+fn parkVisibilityPoll(self: *App, why: []const u8) void {
+    if (!self.visibility_armed) return;
+    const hwnd = self.msg_hwnd orelse return;
+    _ = w32.KillTimer(hwnd, VISIBILITY_TIMER_ID);
+    self.visibility_armed = false;
+    self.visibility_parked_ms = std.time.milliTimestamp();
+    log.debug("visibility poll parked ({s}) ticks={d}", .{ why, self.visibility_ticks });
+}
+
+test "visibility poll parks only when nothing can be seen (T2991)" {
+    const t = std.testing;
+    try t.expect(visibilityPollParks(true, 3, 0)); // locked
+    try t.expect(visibilityPollParks(false, 2, 2)); // all minimized
+    try t.expect(visibilityPollParks(false, 0, 0)); // no windows
+    try t.expect(!visibilityPollParks(false, 2, 1)); // one on screen
+    try t.expect(!visibilityPollParks(false, 1, 0)); // covered or shown: only the poll can tell
 }
 
 /// Bring the remote input of low-power mode, and the effects-off config, in
@@ -8642,6 +8712,8 @@ pub fn createEmptyWindow(self: *App, opts: Window.InitOptions) !*Window {
     }
 
     try self.windows.append(alloc, window);
+    // A new window may be the first anybody can see (T2991).
+    self.armVisibilityPoll();
     return window;
 }
 
@@ -15078,6 +15150,7 @@ fn msgWndProc(
     }
 
     if (msg == w32.WM_TIMER and wparam == VISIBILITY_TIMER_ID) {
+        app.visibility_ticks +%= 1;
         app.pollVisibility();
         return 0;
     }
