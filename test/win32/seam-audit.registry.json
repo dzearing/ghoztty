@@ -290,6 +290,11 @@
             "unset": "shipped-elsewhere",
             "note": "T3739: debug builds fail every move of a pane's GL context onto its own window, the user's blank-pane state; unset = the move is attempted for real, which every other run does. comp-present.ps1 R2 sets it."
         },
+        "GHOZTTY_COMP_REPEAT_PRESENT": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "T2977: debug builds present an unchanged frame through the composition chain again even when it already shows it, the pre-T2977 waste, for comp-repeat-present.ps1's negative control; unset = the repeat is skipped, which that script's default run and every other run exercise."
+        },
         "GHOZTTY_CONPTY_SYNC_HOLD": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

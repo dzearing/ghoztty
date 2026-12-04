@@ -1,0 +1,19 @@
+{
+    "guard":  "comp-repeat-present",
+    "script":  "test/win32/comp-repeat-present.ps1",
+    "generated":  "2026-12-03T16:04:24-08:00",
+    "commit":  "c582591fbc",
+    "uncommitted":  [
+                        "src/renderer/gl_comp_present.zig",
+                        "src/renderer/OpenGL.zig",
+                        "test/win32/comp-repeat-present.ps1"
+                    ],
+    "files":  {
+                  "src/renderer/gl_comp_present.zig":  "b8a3754abf58ddf6ca1c3c0f050a5683d569355f563be69755300ba12a4fca15",
+                  "src/renderer/OpenGL.zig":  "1866d4c26caaf18ead5118bf5db99eae4b6b75ddc9795e489f462cba1a299979",
+                  "test/win32/comp-repeat-present.ps1":  "0ff90bc15ec47e6c14400e1a06c0cfe48d616302a4f0994827988c732b855757"
+              },
+    "code":  {
+                 "test/win32/comp-repeat-present.ps1":  "code1:a6dcb0d97437684893d7aea7b27b250a7221a367c73dd1e70980546525fc8674"
+             }
+}

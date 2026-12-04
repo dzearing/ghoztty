@@ -133,6 +133,25 @@ fn debugFailAfter() ?u64 {
     return std.fmt.parseInt(u64, std.mem.trim(u8, raw, " \t\r\n"), 10) catch null;
 }
 
+/// `GHOZTTY_COMP_REPEAT_PRESENT=1` (debug builds only, T2977): an unchanged
+/// frame is presented again through the chain even when it already shows it,
+/// the pre-T2977 shape. The negative control of comp-repeat-present.ps1.
+/// Read once per process: it is asked on every skipped frame.
+pub fn debugRepeatPresent() bool {
+    if (comptime builtin.mode != .Debug) return false;
+    const S = struct {
+        var once = std.once(read);
+        var on: bool = false;
+        fn read() void {
+            const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_COMP_REPEAT_PRESENT") catch return;
+            defer std.heap.page_allocator.free(raw);
+            on = knobOn(raw);
+        }
+    };
+    S.once.call();
+    return S.on;
+}
+
 /// `GHOZTTY_COMP_PRESENT_SIMULATE_NO_INTEROP=1` (debug builds only, T2514):
 /// every pane's chain fails to build at the interop stage, as on a GL with no
 /// WGL_NV_DX_interop2.
@@ -704,6 +723,13 @@ pub const Presenter = struct {
 
     /// Frames presented, for the debug-only failure seam below.
     presents: u64 = 0,
+    /// The chain's last Present showed the caller's last whole target frame,
+    /// so presenting that target again would put the same pixels back
+    /// (T2977). A flip-model chain keeps its last frame on screen by itself.
+    /// Owned by the caller (`OpenGL.drawFrameEnd`), which clears it for a
+    /// frame that was written and then dropped. A new chain starts without
+    /// one.
+    shows_last_target: bool = false,
     /// The pane window this chain presents for, set by the caller after
     /// `init`: the key of its `present_stamps` clock (T2845).
     hwnd: ?HWND = null,

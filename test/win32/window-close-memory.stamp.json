@@ -1,17 +1,16 @@
 {
     "guard":  "window-close-memory",
     "script":  "test/win32/window-close-memory.ps1",
-    "generated":  "2026-12-03T14:58:33-08:00",
-    "commit":  "f2bf75867a",
+    "generated":  "2026-12-03T15:59:02-08:00",
+    "commit":  "c582591fbc",
     "uncommitted":  [
-                        "src/apprt/win32/PaneDesk.zig",
-                        "src/apprt/win32/Surface.zig"
+                        "src/renderer/gl_comp_present.zig"
                     ],
     "files":  {
                   "src/apprt/win32/PaneDesk.zig":  "7e7fdbd8a6a8c8558cb62df8cb17057141c63d75011995d4d3261cb1b05e6732",
                   "src/apprt/win32/Surface.zig":  "84be978bba2531072899d99c1cdd2536bc355816157f4e8f3068d3dfc4fb10e8",
                   "src/apprt/win32/Window.zig":  "08f305004b1e17cedfc460e5ba5f7ade587980483a745f102a843673aa7714bc",
-                  "src/renderer/gl_comp_present.zig":  "5380fcb95765efca71d895a5d28dcfc7c791a46e7a095363e3496b18f831ad09",
+                  "src/renderer/gl_comp_present.zig":  "b8a3754abf58ddf6ca1c3c0f050a5683d569355f563be69755300ba12a4fca15",
                   "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
                   "test/win32/window-close-memory.ps1":  "d4218327620c8e6ee5fd2f539b49ac84464733eccc21f30c9533d1f5ae4d7205"

@@ -138,6 +138,10 @@ device: DeviceState = .{},
 /// opted it in and the chain could be built. Null means the WGL path. Heap
 /// allocated so the `*const` `threadExit` can still tear it down.
 comp: ?*gl_comp_present.Presenter = null,
+/// This pass's `present` wrote a whole target into the composition chain's
+/// texture (not the lab's planted magenta), so once presented the chain shows
+/// `last_target` (T2977, `Presenter.shows_last_target`).
+comp_wrote_target: bool = false,
 
 /// Whether this context has decided between the two paths yet. A failure
 /// leaves it set with `comp` null: the pane stays on WGL until its context is
@@ -785,8 +789,13 @@ pub fn drawFrameEnd(self: *OpenGL) void {
     // resize that changed the size already asked for the next frame, and the
     // layout's frame wait keeps waiting, since this one reports its old size.
     if (hdc != null and self.frameOutlivedItsWindow(hdc.?)) {
-        // The composition path still owes the interop unlock (T2466).
-        if (self.comp) |p| p.end(false) catch |err| self.compFail(err);
+        // The composition path still owes the interop unlock (T2466). The
+        // chain keeps showing an older frame than the target just written,
+        // so a repeat of that target is no longer a no-op (T2977).
+        if (self.comp) |p| {
+            p.shows_last_target = false;
+            p.end(false) catch |err| self.compFail(err);
+        }
         log.debug("frame dropped: the window was resized while it was drawn", .{});
         self.rt_surface.tracePresent(self.drawn_client, false);
         return;
@@ -824,7 +833,12 @@ pub fn drawFrameEnd(self: *OpenGL) void {
         self.traceStage("swap-begin");
         self.rt_surface.traceSwapBegin();
         if (self.comp) |p| {
-            p.end(true) catch |err| self.compFail(err);
+            const before = p.presents;
+            if (p.end(true)) |_| {
+                // T2977: a frame this pass wrote is now on screen. A pass that
+                // wrote nothing (a skipped repeat) leaves the chain as it was.
+                if (p.presents != before) p.shows_last_target = self.comp_wrote_target;
+            } else |err| self.compFail(err);
         } else {
             _ = gl_loader.active().swapBuffers(hdc);
         }
@@ -1588,6 +1602,8 @@ pub fn present(self: *OpenGL, target: Target) !void {
     self.traceStage("comp-begun");
     const comp_bind = if (comp_fbo) |f| try f.bind(.draw) else null;
     defer if (comp_bind) |b| b.unbind();
+    // Set once the blit below is issued (T2977).
+    self.comp_wrote_target = false;
 
     // The lab's planted one-frame background flash (T2383). The whole window,
     // not just the target's extent: `glClear` ignores the viewport. The target
@@ -1625,6 +1641,7 @@ pub fn present(self: *OpenGL, target: Target) !void {
         gl.c.GL_COLOR_BUFFER_BIT,
         gl.c.GL_NEAREST,
     );
+    self.comp_wrote_target = comp_fbo != null;
 
     // T2515: a premultiplied chain under a window toggled opaque shows its
     // frame solid, the way the WGL pane's window stops honouring alpha then:
@@ -1919,8 +1936,36 @@ pub fn presentLastTarget(self: *OpenGL) !void {
     // still goes through.
     if (comptime apprt.runtime == apprt.win32) {
         if (self.rt_surface.present_link != null and self.pres_has_frame and !self.lab_erase_next) return;
+        // T2977: the same on the composition path. Its flip-model chain keeps
+        // its last Present on screen, so a repeat was a full-frame blit, a
+        // full-frame copy and a Present of pixels already there. Only the WGL
+        // path, whose SwapBuffers leaves an undefined back buffer, needs it.
+        // The debug log is the oracle of test\win32\comp-repeat-present.ps1.
+        if (self.comp) |p| if (self.last_target != null) {
+            if (repeatIsNoop(p.shows_last_target, self.lab_erase_next) and !gl_comp_present.debugRepeatPresent()) {
+                log.debug("comp repeat present skipped: the chain already shows the frame", .{});
+                return;
+            }
+            log.debug("comp repeat presented", .{});
+        };
     }
     if (self.last_target) |target| try self.present(target);
+}
+
+/// Whether presenting the last target again would change nothing on screen
+/// (T2977): the composition chain already shows it, and no planted lab frame
+/// is due (that one must go through, `lab_plant.zig`).
+fn repeatIsNoop(shows_last_target: bool, lab_erase_next: bool) bool {
+    return shows_last_target and !lab_erase_next;
+}
+
+test "a repeat of the composition chain's own last frame is skipped, nothing else is (T2977)" {
+    try std.testing.expect(repeatIsNoop(true, false));
+    // A frame written and then dropped (the layout outran it), a new chain,
+    // and a planted lab frame all still present.
+    try std.testing.expect(!repeatIsNoop(false, false));
+    try std.testing.expect(!repeatIsNoop(true, true));
+    try std.testing.expect(!repeatIsNoop(false, true));
 }
 
 // -------------------------------------------------------------------------

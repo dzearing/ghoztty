@@ -1,12 +1,12 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-03T14:40:44-08:00",
-    "commit":  "f2bf75867a",
+    "generated":  "2026-12-03T15:50:47-08:00",
+    "commit":  "c582591fbc",
     "uncommitted":  [
-                        "src/apprt/win32/desk_palette.zig",
-                        "src/apprt/win32/PaneDesk.zig",
-                        "src/apprt/win32/Surface.zig"
+                        "src/renderer/gl_comp_present.zig",
+                        "src/renderer/OpenGL.zig",
+                        "test/win32/seam-audit.registry.json"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -662,7 +662,7 @@
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
                   "src/renderer/generic.zig":  "249b4ad2a00ac2f762cf21d31a23a4d39b1d9ad88627ddadf6b03c29fafc81fe",
-                  "src/renderer/gl_comp_present.zig":  "5380fcb95765efca71d895a5d28dcfc7c791a46e7a095363e3496b18f831ad09",
+                  "src/renderer/gl_comp_present.zig":  "b8a3754abf58ddf6ca1c3c0f050a5683d569355f563be69755300ba12a4fca15",
                   "src/renderer/gl_loader.zig":  "9a92b476463d9e027dc3b104a7309fc97386c6a555482f494714a67f507fa89a",
                   "src/renderer/gl_report.zig":  "cab949c5e9d9586daef1261de0090f4cd58a53dee78ef01022aa478d1ce3f51e",
                   "src/renderer/gl_robust.zig":  "901dfecf6a198a8953111ace2e335371e2b78a5d5cf1e4cde9adc4413bebb1f3",
@@ -672,7 +672,7 @@
                   "src/renderer/low_power.zig":  "561c61649c3385011078e4c7646604e1f28b70e3cd6889967b8d997e8788e8cb",
                   "src/renderer/message.zig":  "d48c9c6252695951f0c7808643a0eabe6b0a90a9886d7aa2ad9a9f4f5c340373",
                   "src/renderer/Metal.zig":  "281fbaffd863a3ee8f36f0654796757459620fadde62965f6c896f2151366937",
-                  "src/renderer/OpenGL.zig":  "b7ac3e1e14cc65d1b5bd99503107f1cc1f7f7c71d72a44965e9bf13f6227ba30",
+                  "src/renderer/OpenGL.zig":  "1866d4c26caaf18ead5118bf5db99eae4b6b75ddc9795e489f462cba1a299979",
                   "src/renderer/Options.zig":  "884d0510167fbc720bde36b502c75ff9ed4b5fcce47a07c8c3b74cbc490ed6fd",
                   "src/renderer/Overlay.zig":  "7cbdcee4452a18989936b19ad73484a64182d9660bd25dc95997ec18edec109e",
                   "src/renderer/pace.zig":  "7d85fe15556797de7937e9bb264650d74fff9e592d61e8cf0c62ce3ae11618b3",
@@ -710,6 +710,6 @@
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",
                   "test/win32/lib/SeamAudit.ps1":  "209b551bd95a6e77fbd4c47f40dd4cd8401b81b6c43503acd9ca77534c171b82",
                   "test/win32/seam-audit.ps1":  "e7ef6b8614ad022f48f0cfa94c7183270545ba2d3f29fc2e0b14669429e6c586",
-                  "test/win32/seam-audit.registry.json":  "07b4eb8375c61faea1a951230738d45aa5ff47bf88dd48ac0f2263457a215325"
+                  "test/win32/seam-audit.registry.json":  "5097b93e157510ac310b93f9202e7fb839a7a720a93572a60aedb5853adf5ca8"
               }
 }

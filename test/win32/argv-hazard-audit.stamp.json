@@ -1,13 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-03T11:45:53-08:00",
-    "commit":  "1cd71db59c",
+    "generated":  "2026-12-03T15:43:14-08:00",
+    "commit":  "c582591fbc",
     "uncommitted":  [
-                        "scripts/floor-lane.ps1",
-                        "scripts/git-commit-guard.ps1",
-                        "scripts/lib/CacheHeal.ps1",
-                        "scripts/lib/MachineLock.ps1"
+                        "scripts/guard-due.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -58,7 +55,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
                   "scripts/go-loop-watchdog.ps1":  "37f19f9ce08a701645b7267fea8411125b9112d83ef5ff0cbddb8e380f058d67",
-                  "scripts/guard-due.ps1":  "d1372176cff66ef440730ac3b1cceb3ad7ea76ef0d4b1adef45176265c54cd2a",
+                  "scripts/guard-due.ps1":  "4c0f7688c8948ed5fdc816addf242d1f5cdbd2782ca0e28f491e5395984c2b88",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/hero-glide-onscreen.ps1":  "7cf782f147ced57d6aa2aa4437dbff6974d6118f08765c778ee6fcb418799317",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",

@@ -9157,6 +9157,22 @@ $GuardTable = @(
             'test\win32\conpty-sync-hold.ps1'
         )
     },
+    # The composition path's repeat of an unchanged frame (T2977): a pane held
+    # in synchronized output reaches the 500 ms safety bound with nothing new,
+    # and the chain already shows its last frame, so the repeat is skipped.
+    # The decision lives in OpenGL.zig (presentLastTarget / drawFrameEnd) and
+    # the chain's flag in gl_comp_present.zig. About half a minute, off the
+    # input desktop.
+    [pscustomobject]@{
+        Name   = 'comp-repeat-present'
+        Script = 'test\win32\comp-repeat-present.ps1'
+        Stamp  = 'test\win32\comp-repeat-present.stamp.json'
+        Covers = @(
+            'src\renderer\OpenGL.zig',
+            'src\renderer\gl_comp_present.zig',
+            'test\win32\comp-repeat-present.ps1'
+        )
+    },
     # Terminal title pacing (T2428): a pane that re-titles itself per output
     # line (cmd's `for /L ... do @echo`) sends at most one title per frame, and
     # the last one still lands when the output stops. The policy lives in
