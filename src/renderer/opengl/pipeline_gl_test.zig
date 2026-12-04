@@ -49,18 +49,11 @@ test "Pipeline.deinit deletes its framebuffer, vertex array and program, a hundr
     const hdc = w32.GetDC(hwnd) orelse return error.SkipZigTest;
     defer _ = w32.ReleaseDC(hwnd, hdc);
 
-    const pfd = std.mem.zeroInit(w32.PIXELFORMATDESCRIPTOR, .{
-        .nSize = @sizeOf(w32.PIXELFORMATDESCRIPTOR),
-        .nVersion = 1,
-        .dwFlags = w32.PFD_DRAW_TO_WINDOW | w32.PFD_SUPPORT_OPENGL | w32.PFD_DOUBLEBUFFER,
-        .iPixelType = w32.PFD_TYPE_RGBA,
-        .cColorBits = 32,
-        .cAlphaBits = 8,
-        .cDepthBits = 24,
-        .cStencilBits = 8,
-    });
+    // The pane's own format (T2981), so the test draws on what a pane does.
+    const pixel_format = @import("../../apprt/win32/gl_pixel_format.zig");
+    const pfd = pixel_format.descriptor();
     const api = gl_loader.active();
-    const format = api.choosePixelFormat(@ptrCast(hdc), &pfd);
+    const format = pixel_format.choose(api, hdc, &pfd);
     if (format == 0) return error.SkipZigTest;
     if (api.setPixelFormat(@ptrCast(hdc), format, &pfd) == 0) return error.SkipZigTest;
 

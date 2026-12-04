@@ -94,6 +94,7 @@ const open_url_seam = @import("open_url_seam.zig");
 const about_rows = @import("about_rows.zig");
 const color_math = @import("color_math.zig");
 const hero_snap_schedule = @import("hero_snap_schedule.zig");
+const gl_pixel_format = @import("gl_pixel_format.zig");
 const frame_pacing = @import("frame_pacing.zig");
 const pace_cap = @import("../../renderer/pace.zig");
 const build_config = @import("../../build_config.zig");
@@ -1950,40 +1951,15 @@ fn setupPixelFormat(self: *Surface) !void {
 /// (T2610, `WindowPresenter.zig`) takes the same one, so a pane context and
 /// the presenter's can share a group.
 pub fn setupGlPixelFormat(hdc: w32.HDC) !void {
-    const pfd = w32.PIXELFORMATDESCRIPTOR{
-        .nSize = @sizeOf(w32.PIXELFORMATDESCRIPTOR),
-        .nVersion = 1,
-        .dwFlags = w32.PFD_DRAW_TO_WINDOW | w32.PFD_SUPPORT_OPENGL | w32.PFD_DOUBLEBUFFER | w32.PFD_SUPPORT_COMPOSITION,
-        .iPixelType = w32.PFD_TYPE_RGBA,
-        .cColorBits = 32,
-        .cRedBits = 0,
-        .cRedShift = 0,
-        .cGreenBits = 0,
-        .cGreenShift = 0,
-        .cBlueBits = 0,
-        .cBlueShift = 0,
-        .cAlphaBits = 8,
-        .cAlphaShift = 0,
-        .cAccumBits = 0,
-        .cAccumRedBits = 0,
-        .cAccumGreenBits = 0,
-        .cAccumBlueBits = 0,
-        .cAccumAlphaBits = 0,
-        .cDepthBits = 24,
-        .cStencilBits = 8,
-        .cAuxBuffers = 0,
-        .iLayerType = 0, // PFD_MAIN_PLANE
-        .bReserved = 0,
-        .dwLayerMask = 0,
-        .dwVisibleMask = 0,
-        .dwDamageMask = 0,
-    };
+    // Colour and alpha only: no depth or stencil buffer (T2981,
+    // `gl_pixel_format.zig` says why).
+    const pfd = gl_pixel_format.descriptor();
 
     // Through the chosen implementation, not gdi32 directly (T1251): a
     // standalone fallback such as Mesa's `opengl32.dll` owns its own pixel
     // formats, and GDI knows nothing about them.
     const gl = gl_loader.active();
-    const format = gl.choosePixelFormat(@ptrCast(hdc), &pfd);
+    const format = gl_pixel_format.choose(gl, hdc, &pfd);
     if (format == 0) return error.Win32Error;
 
     if (gl.setPixelFormat(@ptrCast(hdc), format, &pfd) == 0)

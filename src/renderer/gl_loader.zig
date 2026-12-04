@@ -143,6 +143,7 @@ const win = if (builtin.os.tag == .windows) struct {
     extern "gdi32" fn ChoosePixelFormat(hdc: HDC, pfd: *const anyopaque) callconv(.winapi) i32;
     extern "gdi32" fn SetPixelFormat(hdc: HDC, format: i32, pfd: *const anyopaque) callconv(.winapi) i32;
     extern "gdi32" fn SwapBuffers(hdc: HDC) callconv(.winapi) i32;
+    extern "gdi32" fn DescribePixelFormat(hdc: HDC, format: i32, bytes: u32, pfd: ?*anyopaque) callconv(.winapi) i32;
 } else struct {};
 
 /// One loaded OpenGL implementation and the entry points resolved out of it.
@@ -169,6 +170,10 @@ pub const Api = struct {
     choosePixelFormat: *const fn (HDC, *const anyopaque) callconv(.winapi) i32,
     setPixelFormat: *const fn (HDC, i32, *const anyopaque) callconv(.winapi) i32,
     swapBuffers: *const fn (HDC) callconv(.winapi) i32,
+    /// Describe one pixel format (or, with a null descriptor, count them).
+    /// Null only for a standalone implementation that does not export its
+    /// own; a caller then keeps whatever `choosePixelFormat` picked (T2981).
+    describePixelFormat: ?*const fn (HDC, i32, u32, ?*anyopaque) callconv(.winapi) i32,
 
     /// Resolve a GL entry point the way a WGL client must: ask the context
     /// first (`wglGetProcAddress`, which is the only way to reach anything
@@ -203,6 +208,7 @@ pub const Api = struct {
         const own_choose = win.GetProcAddress(module, "wglChoosePixelFormat");
         const own_set = win.GetProcAddress(module, "wglSetPixelFormat");
         const own_swap = win.GetProcAddress(module, "wglSwapBuffers");
+        const own_describe = win.GetProcAddress(module, "wglDescribePixelFormat");
         const standalone = kind == .fallback and
             own_choose != null and own_set != null and own_swap != null;
 
@@ -227,6 +233,10 @@ pub const Api = struct {
                 @ptrCast(own_swap.?)
             else
                 win.SwapBuffers,
+            .describePixelFormat = if (standalone)
+                (if (own_describe) |p| @as(*const fn (HDC, i32, u32, ?*anyopaque) callconv(.winapi) i32, @ptrCast(p)) else null)
+            else
+                win.DescribePixelFormat,
         };
     }
 };

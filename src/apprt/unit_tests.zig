@@ -24,6 +24,10 @@ test {
 
     // Pure win32 hero-mode thumbnail pacing (T1423), same no-OS-imports deal.
     _ = @import("win32/hero_snap_schedule.zig");
+
+    // The pane's OpenGL pixel format (T2981): the request is pure, and the
+    // driver read-back skips off Windows.
+    _ = @import("win32/gl_pixel_format.zig");
     // ... and the frame-interval recorder that scores it (T1737).
     _ = @import("win32/frame_pacing.zig");
 
