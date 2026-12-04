@@ -1,12 +1,12 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-03T20:10:05-08:00",
-    "commit":  "3725641b19",
+    "generated":  "2026-12-03T21:21:45-08:00",
+    "commit":  "3b5d121f08",
     "uncommitted":  [
                         "src/apprt/win32/App.zig",
-                        "src/apprt/win32/CloseUndo.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/pane_grab_handle.zig",
+                        "src/apprt/win32/PaneGrabHandle.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "010ba0170efe429aca180d5d7237144bca0bc212fa7421662fa9872019141c27",
@@ -41,7 +41,7 @@
                   "src/apprt/win32/agent_upgrade.zig":  "49c5c7ceea8da9bbf31619d51bfdede3b0e3d952e59553c4447410fd508895e9",
                   "src/apprt/win32/AgentIntegration.zig":  "07b2fb5f55a0f4c8909841ed76c57c662fc0022249985a151d1393204d49de86",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "246d10bd97a670440044da56b0072d1e41dff7d0c20ac4caae859bc0ab900eee",
-                  "src/apprt/win32/App.zig":  "c9a2a3e17e663e39732772a2cbab7902c39d0bb22a4f9288452a57ead8e16a13",
+                  "src/apprt/win32/App.zig":  "a696ec4290eca78d0d8070ff07fe1ccdab1066b232882549a39a2c47aa9b99ed",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
                   "src/apprt/win32/ArpOrphanSweep.zig":  "84bc2b0e4717d2fa8fc18d8cfb68a77440d2089c719b6c4a52941b8f8be89c1f",
@@ -243,7 +243,7 @@
                   "src/apprt/win32/pane_drop.zig":  "39d64882481a626ec63fe66146687be97ef6071de608ee669eb3551e4228e53a",
                   "src/apprt/win32/pane_elevation.zig":  "9af0019bdcaac1dd31def64f3fa7e633aaf03ba472ecbcd08aa659372798e0c5",
                   "src/apprt/win32/pane_gap.zig":  "c0aa81a73ab491b73a64567f06a6aac468ec5a134c258eb2df078c408d48f555",
-                  "src/apprt/win32/pane_grab_handle.zig":  "c88d26a4c72cb14f51081890cb915598da1115058c14df06bd0707c8989e1f95",
+                  "src/apprt/win32/pane_grab_handle.zig":  "329b71f446e6e09b9fa3a81d24bd6549373797fbb4428ff15afd589f90dbb7a8",
                   "src/apprt/win32/pane_hue.zig":  "a9728a736592c2792ef3ccb3e6016b3101113454f68fc527f80568ed0a849e64",
                   "src/apprt/win32/pane_layer.zig":  "cea26bdc728715422e7faab67c22a78b49dab5de61f149c1a30b40cc772c27d6",
                   "src/apprt/win32/pane_layout.zig":  "26c669b1304588a43beb02c5eeff7bec66092c41f8e569e733fcc50551ff222d",
@@ -284,7 +284,7 @@
                   "src/apprt/win32/pane_stash.zig":  "9630f313b9811db3497998a01772b4dce32497326ba99fdef7a2c883f48530cb",
                   "src/apprt/win32/PaneDesk.zig":  "7e7fdbd8a6a8c8558cb62df8cb17057141c63d75011995d4d3261cb1b05e6732",
                   "src/apprt/win32/PaneDragGhost.zig":  "75cb6d32f4313912ab7ddcd73a624140ca91ae60ca583fccd5f5f1d69658fea2",
-                  "src/apprt/win32/PaneGrabHandle.zig":  "959df18a9af052cb606f2e4b5d9e5aa196a1e5a83c53e238103bcb407907ab4e",
+                  "src/apprt/win32/PaneGrabHandle.zig":  "7868f5aebe6700f8315ec92fb57684b415915d59194f3cc3f36f12dd66b8550a",
                   "src/apprt/win32/panel_frame_memory.zig":  "9e4993359858af2614d7f3ab0d618ca15caf28b32f29dd8fb48579950148d1ea",
                   "src/apprt/win32/panel_theme.zig":  "caf0cd7e30f705d17e3590985e3fa51a7a3a32f90b619fd38e51b932a6c7a134",
                   "src/apprt/win32/PaneSidebar.zig":  "d0070d9cb048d5c265e03e006df3d2d4a0fe32b8630f314b47dce8c1690891d9",

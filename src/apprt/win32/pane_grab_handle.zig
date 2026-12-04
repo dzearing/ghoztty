@@ -203,14 +203,54 @@ pub fn suppressed(rearrange_mode: bool, hero: bool, fullscreen: bool, panes: usi
 /// a terminal every move IS seen, so once the pointer has been still for a
 /// while the timer stops and the next move restarts it — a terminal you are
 /// only typing into costs nothing.
+///
+/// That holds while the handle is SHOWN, too (T2992): a pointer resting in a
+/// terminal's top band used to keep the timer at 20 wakeups a second for as
+/// long as it rested there. The one thing a shown handle needs the timer for
+/// over a terminal is the pointer leaving to another application's window,
+/// which raises nothing here either - so the timer may stop only once a
+/// leave watch (`TrackMouseEvent(TME_LEAVE)` on the window under the
+/// pointer) is armed to restart it. Without one, it keeps sampling.
 pub const poll_ms: u32 = 50;
 pub const idle_ticks: u32 = 10;
 
-pub fn keepPolling(shown: bool, over_window: bool, over_viewer: bool, still_ticks: u32) bool {
-    if (shown) return true;
-    if (!over_window) return false;
-    if (over_viewer) return true;
-    return still_ticks < idle_ticks;
+pub const Poll = struct {
+    /// The handle is on screen.
+    shown: bool = false,
+    /// Its pane is being dragged from it (the capture window hears every
+    /// move, but a drag is short and nothing here should go quiet mid-way).
+    dragging: bool = false,
+    over_window: bool = false,
+    over_viewer: bool = false,
+    still_ticks: u32 = 0,
+    /// A leave watch is armed on the window under the pointer, so moving off
+    /// it - even into another process's window - restarts the sampling.
+    leave_watched: bool = false,
+};
+
+pub fn keepPolling(p: Poll) bool {
+    if (p.shown and p.dragging) return true;
+    if (!p.over_window) return false;
+    if (p.over_viewer) return true;
+    if (p.still_ticks < idle_ticks) return true;
+    // Still, over a terminal: a hidden handle can stop outright; a shown one
+    // only once something will tell it the pointer has gone.
+    return p.shown and !p.leave_watched;
+}
+
+/// A leave arrived on a watched window. It means the pointer moved only if
+/// the cursor is no longer where the last sample saw it: posted input (the
+/// acceptance suite's background desktop) raises a leave for a window the
+/// real cursor was never over, and restarting the timer for that would turn
+/// the quiet state back into a 2 Hz cycle of ten samples and a re-arm.
+///
+/// An unreadable cursor (`GetCursorPos` fails on a desktop that is not the
+/// input desktop) is not movement: the sampling itself reads that as still,
+/// so restarting it would only run ten still ticks and stop again.
+pub fn leaveMoved(sampled: ?[2]i32, cursor: ?[2]i32) bool {
+    const c = cursor orelse return false;
+    const s = sampled orelse return true;
+    return c[0] != s[0] or c[1] != s[1];
 }
 
 // ---------------------------------------------------------------------------
@@ -425,11 +465,38 @@ test "T1830: a pane too small for a handle gets none" {
 }
 
 test "T1830: polling stops on a still terminal and runs over a page it cannot hear" {
-    try testing.expect(keepPolling(true, false, false, 99));
-    try testing.expect(!keepPolling(false, false, true, 0));
-    try testing.expect(keepPolling(false, true, true, 99));
-    try testing.expect(keepPolling(false, true, false, idle_ticks - 1));
-    try testing.expect(!keepPolling(false, true, false, idle_ticks));
+    try testing.expect(keepPolling(.{ .shown = true, .dragging = true, .still_ticks = 99 }));
+    try testing.expect(!keepPolling(.{ .over_viewer = true }));
+    try testing.expect(keepPolling(.{ .over_window = true, .over_viewer = true, .still_ticks = 99 }));
+    try testing.expect(keepPolling(.{ .over_window = true, .still_ticks = idle_ticks - 1 }));
+    try testing.expect(!keepPolling(.{ .over_window = true, .still_ticks = idle_ticks }));
+}
+
+test "T2992: a shown handle over a still terminal stops sampling once a leave is watched" {
+    const still: Poll = .{ .shown = true, .over_window = true, .still_ticks = idle_ticks };
+    // The audit's finding: shown used to mean polling forever.
+    var watched = still;
+    watched.leave_watched = true;
+    try testing.expect(!keepPolling(watched));
+    // No leave watch: it cannot know the pointer left for another app, so it keeps looking.
+    try testing.expect(keepPolling(still));
+    // Moving, or over a viewer, or mid-drag: always sampling.
+    try testing.expect(keepPolling(.{ .shown = true, .over_window = true, .still_ticks = 0, .leave_watched = true }));
+    try testing.expect(keepPolling(.{ .shown = true, .over_window = true, .over_viewer = true, .still_ticks = 99, .leave_watched = true }));
+    try testing.expect(keepPolling(.{ .shown = true, .dragging = true, .over_window = true, .still_ticks = 99, .leave_watched = true }));
+    // Off the window and not dragging: the handle hid, nothing to sample.
+    try testing.expect(!keepPolling(.{ .shown = true, .still_ticks = 0 }));
+}
+
+test "T2992: a leave restarts sampling only when the real cursor moved" {
+    try testing.expect(leaveMoved(.{ 10, 10 }, .{ 11, 10 }));
+    try testing.expect(!leaveMoved(.{ 10, 10 }, .{ 10, 10 }));
+    // Nothing to compare against: assume it moved, sampling is the safe side.
+    try testing.expect(leaveMoved(null, .{ 10, 10 }));
+    // A cursor nobody can read cannot have been seen to move - and the
+    // sampling it would restart reads it as still too.
+    try testing.expect(!leaveMoved(.{ 10, 10 }, null));
+    try testing.expect(!leaveMoved(null, null));
 }
 
 test "T1830: the solid capsule stands off the pane, and its dots clear 3:1" {

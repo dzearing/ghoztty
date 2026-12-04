@@ -27,6 +27,10 @@
 # Claims:
 #   A) a move into a terminal pane's top band reveals the handle, hinted,
 #      centered on that pane's top edge
+#   A2) resting there, the handle STAYS up but stops sampling the pointer
+#      (T2992): the published `GhozttyGrabPolling` goes 1 -> 0 within a few
+#      ticks, and the next move turns it back on. Before T2992 a shown handle
+#      sampled 20 times a second for as long as it was shown.
 #   B) a move into the middle of the pane hides it again
 #   C) a move into the OTHER pane's band moves it there
 #   D) a press on the handle engages it; a release without travel moves
@@ -60,6 +64,7 @@ $errlog = Join-Path $env:TEMP 'ghoztty-pane-grab-handle-stderr.log'
 Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
+. (Join-Path $PSScriptRoot 'lib\ChromeGeometry.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -118,6 +123,7 @@ function Get-Handle([int]$AppPid) {
         Visible = [bool]$h.Visible
         Left = $h.Left; Top = $h.Top; Width = $h.Width; Height = $h.Height
         State = [int64][GrabHandleProp]::GetPropW([IntPtr]$h.Hwnd, 'GhozttyGrabState')
+        Polling = [int64][GrabHandleProp]::GetPropW([IntPtr]$h.Hwnd, 'GhozttyGrabPolling')
     }
 }
 
@@ -232,6 +238,31 @@ try {
         Assert (Test-HandleOn $h $left) 'A: the handle is up, centered on the left pane''s top edge'
         Assert ($h -and $h.State -eq 1) "A: and it is HINTED, not engaged (state=$($h.State))"
         Assert ($h -and (Test-Near $h.Width ([int][math]::Round(80 * $scale)))) 'A: the hit box is 80 DIP wide'
+
+        # --- A2: a handle resting shown over a still terminal goes quiet ----
+        # Positive control first: the move just made is sampling, so a 0
+        # below is the timer stopping, not a property that never existed.
+        Assert ($h -and $h.Polling -eq 1) "A2: control - the move started the pointer sampling (polling=$(if ($h) { $h.Polling }))"
+        $quiet = $null
+        $deadline = (Get-Date).AddSeconds(4)
+        while ((Get-Date) -lt $deadline) {
+            Start-Sleep -Milliseconds 100
+            $q = Get-Handle $session.Pid
+            if ($q -and $q.Polling -eq 0) { $quiet = $q; break }
+        }
+        Assert ($null -ne $quiet) 'A2: resting in the band, the handle stops sampling the pointer (T2992)'
+        Assert ($quiet -and (Test-HandleOn $quiet $left) -and $quiet.State -eq 1) `
+            "A2: and it is still up and hinted while quiet (state=$(if ($quiet) { $quiet.State }))"
+        # And it stays quiet: no move, nothing restarts it.
+        Start-Sleep -Milliseconds 800   # settle: a fixed window - the red case is the sampling timer coming back on its own, so it waits the whole span
+        $still = Get-Handle $session.Pid
+        Assert ($still -and $still.Polling -eq 0 -and $still.State -eq 1) `
+            "A2: a second later it is still quiet and still shown (polling=$(if ($still) { $still.Polling }))"
+        [void](Send-TestMouse -Window $top -Target ([IntPtr]$left.Hwnd) -X ($left.Left + 104) -Y ($left.Top + (Get-TestChromeDip -Dip 10 -Scale $scale)) -Action move)
+        Start-Sleep -Milliseconds 60   # settle: one message pump - the move is posted, and the property is set when the app handles it
+        $woke = Get-Handle $session.Pid
+        Assert ($woke -and $woke.Polling -eq 1 -and $woke.State -eq 1) `
+            "A2: the next move turns the sampling back on (polling=$(if ($woke) { $woke.Polling }))"
     }
 
     # --- B: the middle of the pane is not the band -------------------------

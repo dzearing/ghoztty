@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-03T20:53:28-08:00",
-    "commit":  "04a505f88c",
+    "generated":  "2026-12-03T21:37:33-08:00",
+    "commit":  "bcfb51b310",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-actions.ps1"
+                        "test/win32/pane-grab-handle.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -428,7 +428,7 @@
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc",
                   "test/win32/pane-elevation.ps1":  "8953b1697455b74633368d0c0b62081682896fba7ff995b826e1eafe1736ad78",
-                  "test/win32/pane-grab-handle.ps1":  "d0abccbdc04d0e399b5fda02f14e3d701d8f6e99ed1d54f217023af089745c6c",
+                  "test/win32/pane-grab-handle.ps1":  "534f80f9a448f6eabcd66fcd566a5fe9747f348117af86a1ab5c31a5da188816",
                   "test/win32/pane-hwnd-reap.ps1":  "28acf55396bded8ee9347cb57dcc1a4aec72eb8a13d59e5bf0bf2d7ed22108df",
                   "test/win32/pane-id.ps1":  "4aaa0089b0f1084148538bcae2b37a6bcd0bde75fac78374b5b1bf9ad4ce9325",
                   "test/win32/pane-ingest-ab.ps1":  "5e6aff0e0aaf6c5557507b79354171161e1a4a198d6ee5d3f9c1af3e23d42621",

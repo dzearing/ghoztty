@@ -44,6 +44,11 @@ const TIMER_POLL: usize = 1;
 /// 2 engaged. Read by `test\win32\pane-grab-handle.ps1`.
 pub const STATE_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyGrabState");
 
+/// 1 while the pointer-sampling timer runs, 0 while it is stopped (T2992).
+/// Read by `test\win32\pane-grab-handle.ps1`, which proves a handle resting
+/// shown over a still terminal costs no wakeups.
+pub const POLLING_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyGrabPolling");
+
 /// What the window answers about a point on screen.
 pub const Probe = struct {
     /// The pointer is over this window (and not over a dialog or another
@@ -100,6 +105,14 @@ pub const PaneGrabHandle = struct {
     sampled: ?w32.POINT = null,
     still_ticks: u32 = 0,
 
+    /// The window a leave watch is armed on (T2992): while the pointer rests
+    /// over a terminal with the handle shown, the timer is stopped and this
+    /// watch is what restarts it. Compared, never dereferenced.
+    leave_hwnd: ?w32.HWND = null,
+    /// A leave that came without the cursor moving has already re-armed the
+    /// watch once since the pointer last moved (see `leaveSeen`).
+    leave_rearmed: bool = false,
+
     pixels: []u32 = &.{},
 
     pub fn create(
@@ -150,11 +163,42 @@ pub const PaneGrabHandle = struct {
     pub fn poke(self: *PaneGrabHandle, pt: w32.POINT) void {
         self.pt = pt;
         self.still_ticks = 0;
-        if (!self.polling) {
-            _ = w32.SetTimer(self.hwnd, TIMER_POLL, grab.poll_ms, null);
-            self.polling = true;
-        }
+        self.leave_rearmed = false;
+        self.startPolling();
         self.evaluate();
+    }
+
+    /// A `WM_MOUSELEAVE` reached the run loop for `hwnd`, one of the window's
+    /// own (T2992). Only the watch this handle armed counts.
+    pub fn noteLeave(self: *PaneGrabHandle, hwnd: w32.HWND) void {
+        const watched = self.leave_hwnd orelse return;
+        if (watched != hwnd) return;
+        self.leaveSeen();
+    }
+
+    /// The pointer left the watched window. If the cursor really moved,
+    /// sample again: the next ticks find where it went and hide the handle if
+    /// that is another application. A leave with the cursor where the last
+    /// sample saw it is posted input's (`grab.leaveMoved`), or the window
+    /// under a still pointer changed - re-arm once on whatever is there now,
+    /// and sample if nothing can be watched.
+    fn leaveSeen(self: *PaneGrabHandle) void {
+        self.leave_hwnd = null;
+        if (self.polling) return;
+        var cur: w32.POINT = undefined;
+        const have = w32.GetCursorPos_(&cur) != 0;
+        const sampled: ?[2]i32 = if (self.sampled) |s| .{ s.x, s.y } else null;
+        if (grab.leaveMoved(sampled, if (have) .{ cur.x, cur.y } else null)) {
+            self.still_ticks = 0;
+            self.startPolling();
+            return;
+        }
+        if (self.shown == .hidden or self.leave_rearmed) return;
+        self.leave_rearmed = true;
+        if (!self.watchLeave()) {
+            self.still_ticks = 0;
+            self.startPolling();
+        }
     }
 
     /// Hide now, whatever the pointer is doing — the pane it was on is
@@ -186,6 +230,7 @@ pub const PaneGrabHandle = struct {
             self.sampled = cur;
             self.pt = cur;
             self.still_ticks = 0;
+            self.leave_rearmed = false;
         } else {
             self.still_ticks +|= 1;
         }
@@ -223,14 +268,55 @@ pub const PaneGrabHandle = struct {
             if (st == .hidden) self.hide() else self.show(t, st);
         } else self.hide();
 
-        if (!grab.keepPolling(self.shown != .hidden, probe.over_window, probe.over_viewer, self.still_ticks))
-            self.stopPolling();
+        const dragging = if (self.view) |v| self.window.grabDragging(v) else false;
+        var poll: grab.Poll = .{
+            .shown = self.shown != .hidden,
+            .dragging = dragging,
+            .over_window = probe.over_window,
+            .over_viewer = probe.over_viewer,
+            .still_ticks = self.still_ticks,
+        };
+        // Only ask for a watch at the moment it would let the timer stop.
+        if (poll.shown and !dragging and probe.over_window and !probe.over_viewer and
+            self.still_ticks >= grab.idle_ticks)
+            poll.leave_watched = self.watchLeave();
+        if (grab.keepPolling(poll)) self.startPolling() else self.stopPolling();
+    }
+
+    /// Arm `TrackMouseEvent(TME_LEAVE)` on the window under the pointer, if
+    /// it is one of this thread's and the pointer is in its client area - a
+    /// non-client point would have the leave posted at once. On the handle
+    /// itself the handle's own tracking already is that watch.
+    fn watchLeave(self: *PaneGrabHandle) bool {
+        const h = w32.WindowFromPoint(self.pt) orelse return false;
+        if (h == self.hwnd) return self.tracking;
+        if (w32.GetWindowThreadProcessId(h, null) != w32.GetCurrentThreadId()) return false;
+        const lp: isize = @bitCast(@as(usize, (@as(u32, @as(u16, @bitCast(@as(i16, @truncate(self.pt.y))))) << 16) |
+            @as(u16, @bitCast(@as(i16, @truncate(self.pt.x))))));
+        if (w32.SendMessageW(h, w32.WM_NCHITTEST, 0, lp) != w32.HTCLIENT) return false;
+        var tme = w32.TRACKMOUSEEVENT{
+            .cbSize = @sizeOf(w32.TRACKMOUSEEVENT),
+            .dwFlags = w32.TME_LEAVE,
+            .hwndTrack = h,
+            .dwHoverTime = 0,
+        };
+        if (w32.TrackMouseEvent(&tme) == 0) return false;
+        self.leave_hwnd = h;
+        return true;
+    }
+
+    fn startPolling(self: *PaneGrabHandle) void {
+        if (self.polling) return;
+        _ = w32.SetTimer(self.hwnd, TIMER_POLL, grab.poll_ms, null);
+        self.polling = true;
+        _ = w32.SetPropW(self.hwnd, POLLING_PROP, @ptrFromInt(1));
     }
 
     fn stopPolling(self: *PaneGrabHandle) void {
         if (!self.polling) return;
         _ = w32.KillTimer(self.hwnd, TIMER_POLL);
         self.polling = false;
+        _ = w32.SetPropW(self.hwnd, POLLING_PROP, null);
     }
 
     fn show(self: *PaneGrabHandle, t: Target, st: grab.State) void {

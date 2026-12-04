@@ -2846,6 +2846,12 @@ pub fn run(self: *App) !void {
         if (msg.hwnd != null and (msg.message == w32.WM_MOUSEMOVE or msg.message == w32.WM_NCMOUSEMOVE)) {
             self.routeGrabPointer(msg.hwnd.?, msg.message, msg.lParam);
         }
+        // ...and hears the leave its watch asked for (T2992): with the handle
+        // shown over a still terminal the sampling timer stops, and a leave
+        // on the window under the pointer is what restarts it.
+        if (msg.hwnd != null and msg.message == w32.WM_MOUSELEAVE) {
+            self.routeGrabLeave(msg.hwnd.?);
+        }
 
         // Skip TranslateMessage for keyboard events on terminal surface
         // windows: handleKeyEvent (and sendWin32InputEvent in Win32 input
@@ -2896,6 +2902,20 @@ fn routeGrabPointer(self: *App, hwnd: w32.HWND, msg: u32, lparam: isize) void {
         const wh = win.hwnd orelse continue;
         if (wh == root or (owner != null and wh == owner.?)) {
             win.noteGrabPointer(pt);
+            return;
+        }
+    }
+}
+
+/// Hand a `WM_MOUSELEAVE` to the grab handle of the window it happened in
+/// (T2992); the handle ignores any it did not ask for.
+fn routeGrabLeave(self: *App, hwnd: w32.HWND) void {
+    const root = w32.GetAncestor(hwnd, w32.GA_ROOT) orelse return;
+    const owner = w32.GetWindow(root, w32.GW_OWNER);
+    for (self.windows.items) |win| {
+        const wh = win.hwnd orelse continue;
+        if (wh == root or (owner != null and wh == owner.?)) {
+            if (win.grab_handle) |gh| gh.noteLeave(hwnd);
             return;
         }
     }
