@@ -249,6 +249,25 @@ try {
         $c = Get-DividerFlickerCounts -Scorer $s
         Assert 'C1 moving together is no mismatch; the page one 6 px step behind its nav is one (#12); a lost nav is counted apart' (
             $c.EdgeMismatch -eq 1 -and $c.EdgeWorst[0] -eq '#12:nav=132,page=126' -and $c.EdgeLost -eq 1) ($c | ConvertTo-Json -Compress)
+        # T2400: the scan starts at the frame's divider bar. Across the bar, a
+        # neighbour card in the nav's colour (the 9-pane cell's window gradient)
+        # must not read as the address bar's edge.
+        $s = New-SynthScorer
+        $s.EdgeRows = [int[]]@(30, 80); $s.EdgeColors = [int[]]@($Nav, $Page); $s.EdgeX0 = 60; $s.EdgeX1 = 200
+        $f = New-SynthFrame 15; Set-SynthRect $f 120 26 80 8 $Nav; Set-SynthRect $f 120 40 80 60 $Page; [void]$s.Score($f)
+        $f = New-SynthFrame 16; Set-SynthRect $f 120 26 80 8 $Nav; Set-SynthRect $f 120 40 80 60 $Page; Set-SynthRect $f 70 26 20 8 $Nav; [void]$s.Score($f)
+        $c = Get-DividerFlickerCounts -Scorer $s
+        Assert 'C2 a nav-coloured patch left of the divider bar is not the address bar edge (no mismatch, nothing lost)' (
+            $c.EdgeMismatch -eq 0 -and $c.EdgeLost -eq 0 -and $s.Edges[1][0] -eq 120) ($c | ConvertTo-Json -Compress)
+        # T2400: a lone pixel of the bar's glow in the nav's colour, 3 px before
+        # the nav, is not its edge either: the edge is the start of a 4 px run.
+        $s = New-SynthScorer
+        $s.EdgeRows = [int[]]@(30, 80); $s.EdgeColors = [int[]]@($Nav, $Page); $s.EdgeX0 = 60; $s.EdgeX1 = 200
+        $f = New-SynthFrame 17; Set-SynthRect $f 120 26 80 8 $Nav; Set-SynthRect $f 120 40 80 60 $Page; [void]$s.Score($f)
+        $f = New-SynthFrame 18; Set-SynthRect $f 120 26 80 8 $Nav; Set-SynthRect $f 120 40 80 60 $Page; Set-SynthRect $f 117 26 1 8 $Nav; [void]$s.Score($f)
+        $c = Get-DividerFlickerCounts -Scorer $s
+        Assert 'C3 a 1 px nav-coloured glow pixel 3 px before the address bar is not its edge (no mismatch)' (
+            $c.EdgeMismatch -eq 0 -and $c.EdgeLost -eq 0 -and $s.Edges[1][0] -eq 120) ($c | ConvertTo-Json -Compress)
 
         # ---- D. travel and the worst lists ------------------------------------
         ''
@@ -493,7 +512,12 @@ try {
                             # anti-aliased corner rim, which reads within EdgeTol
                             # of the nav colour and gave a false edge left of the bar.
                             $ny = [int]($nav.Y + $nav.H / 2) - $fr[1]
-                            $pyy = [int](($nav.Y + $nav.H + $view.Y + $view.H) / 2) - $fr[1]
+                            # T2400: the page row sits in the page's bottom fifth,
+                            # below its text. Half-way down, the small 9-pane viewer's
+                            # row ran through the <p> line, so the "edge" was the
+                            # first glyph (17 px in at rest) and every frame read
+                            # as a split.
+                            $pyy = [int]($view.Y + $view.H * 0.8) - $fr[1]
                             $vx = $view.X - $fr[0]
                             $sc.EdgeRows = [int[]]@($ny, $pyy)
                             $sc.EdgeColors = [int[]]@(($k0.Px[$ny * $k0.W + $vx + 30] -band 0xFFFFFF), ($k0.Px[$pyy * $k0.W + $vx + 30] -band 0xFFFFFF))

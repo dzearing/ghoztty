@@ -39,10 +39,11 @@
             GHOST is tested first: its two runs make the mid width
             meaningless for the TORN test. 0 is a frame that is not bitten.
     Edges   for a viewer beside a vertical divider: on each of EdgeRows, the
-            first x at or after EdgeX0 whose colour is near that row's colour
-            - the address bar's left edge and the page's. Their offset moving
-            by more than 2 px is the page landing in a different compositor
-            frame from the GDI chrome. REPORTED, never failed, until T2360.
+            first x at or after EdgeX0 (and this frame's divider bar, when it
+            is seen) whose colour is near that row's colour - the address
+            bar's left edge and the page's. Their offset moving by more than
+            2 px is the page landing in a different compositor frame from the
+            chrome (the harness's Le).
 
   Pure pixel arithmetic, so section A of the harness proves it on frames whose
   truth is known, anywhere, with no app and no capture.
@@ -142,19 +143,34 @@ public sealed class DfScorer {
         }
         return new int[] { dark, run, at, bite, kind };
     }
-    public int[] EdgesOf(GfcFrame f) {
+    public int[] EdgesOf(GfcFrame f) { return EdgesOf(f, -1); }
+    // barAt: this frame's divider bar (Read's `at`), or -1. The scan starts at
+    // the bar when it is seen, because the address bar and the page are always
+    // on its right: from EdgeX0 alone, the neighbour card across the divider
+    // could sit on a part of the window gradient within EdgeTol of the
+    // translucent nav and read as its edge (T2400, 9-pane vertical).
+    // The edge is the first of EdgeRun matching pixels in a row: the nav and
+    // the page are flat fills, while a single pixel of the bar's glow (313F55
+    // against a 314355 nav) is within EdgeTol and read 3 px early (T2400).
+    public int EdgeRun = 4;
+    public int[] EdgesOf(GfcFrame f, int barAt) {
         var e = new int[EdgeRows.Length];
+        int x0 = Math.Max(0, Math.Max(EdgeX0, barAt));
         for (int r = 0; r < EdgeRows.Length; r++) {
             e[r] = -1;
             int y = EdgeRows[r]; if (y < 0 || y >= f.H) continue;
-            for (int x = Math.Max(0, EdgeX0); x < Math.Min(f.W, EdgeX1); x++)
-                if (Near(f.Px[y * f.W + x], EdgeColors[r], EdgeTol)) { e[r] = x; break; }
+            int start = -1, run = 0;
+            for (int x = x0; x < Math.Min(f.W, EdgeX1); x++) {
+                if (!Near(f.Px[y * f.W + x], EdgeColors[r], EdgeTol)) { start = -1; run = 0; continue; }
+                if (start < 0) start = x;
+                if (++run >= EdgeRun) { e[r] = start; break; }
+            }
         }
         return e;
     }
     public bool Score(GfcFrame f) {
         var r = Read(f);
-        var e = EdgesOf(f);
+        var e = EdgesOf(f, Transposed ? -1 : r[2]);
         lock (Index) { Index.Add(f.Index); Dark.Add(r[0]); BarRun.Add(r[1]); BarAt.Add(r[2]); Bite.Add(r[3]); Kind.Add(r[4]); Edges.Add(e); }
         return r[0] > DarkThreshold || r[1] == 0 || r[3] > BiteBase;
     }
