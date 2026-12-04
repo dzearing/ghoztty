@@ -1,15 +1,15 @@
 {
     "guard":  "viewer-close",
     "script":  "test/win32/viewer-close.ps1",
-    "generated":  "2026-12-04T00:01:17-08:00",
-    "commit":  "34ec6ae068",
+    "generated":  "2026-12-04T02:19:35-08:00",
+    "commit":  "0196affd02",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
                   "src/apprt/win32/ViewerPane.zig":  "f949fe803cfddd8e2ca180d64eaf6f03b7107eb80c22210452430e0a075b1060",
-                  "src/apprt/win32/Window.zig":  "a52e4073921d2f2dc7112051014622d533711c5639f4e1740a8a7aefab5e44e7",
+                  "src/apprt/win32/Window.zig":  "28aacbe07b5690bdf85bf540516b9d697acd0779c9f42565fe66078af0438c08",
                   "test/win32/viewer-close.ps1":  "d05262185d670bea1f9f54f5e4c9d738ab979b908f57fd6ffac2aabb0623ed0e"
               },
     "code":  {

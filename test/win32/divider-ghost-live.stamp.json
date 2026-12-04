@@ -1,0 +1,21 @@
+{
+    "guard":  "divider-ghost-live",
+    "script":  "test/win32/divider-ghost.ps1",
+    "generated":  "2026-12-04T02:07:58-08:00",
+    "commit":  "0196affd02",
+    "uncommitted":  [
+                        "src/apprt/win32/Window.zig"
+                    ],
+    "files":  {
+                  "src/apprt/win32/Window.zig":  "28aacbe07b5690bdf85bf540516b9d697acd0779c9f42565fe66078af0438c08",
+                  "src/renderer/OpenGL.zig":  "e204b634cae9972c7e1e2f7fbeb3394559f3f669200db1b1f6415f7396883688",
+                  "test/win32/divider-ghost.ps1":  "e1b762ee5a617bf4470840254590c4cd3c516eac104a1f145ca3c515b1d7a697",
+                  "test/win32/lib/DividerGhostScore.ps1":  "585088bd03e8a14576bcb637eb9d823b26b3a459c26ab523e937c6c38cb519eb",
+                  "test/win32/lib/OccludedDisplay.ps1":  "8dd39834f961bd5884304a53447ecaf2ea1984920d42e6082e5afe992d5f5087"
+              },
+    "code":  {
+                 "test/win32/divider-ghost.ps1":  "code1:d26f0fe300e0656cf964f2042bd7a0975465c9b1ddceaeb04fc63748214f6e4d",
+                 "test/win32/lib/DividerGhostScore.ps1":  "code1:21660386acaaa767ed2326d092fcda01c568a7051aaa065acde70e16acb43d73",
+                 "test/win32/lib/OccludedDisplay.ps1":  "code1:6f7ae6694ff70a337e9e3de2e50cdcbdf1f6526d5cf9f1129c90becc43ba1bd6"
+             }
+}

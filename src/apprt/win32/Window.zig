@@ -1266,6 +1266,9 @@ glide_quiet_ticks: u32 = 0,
 /// How many tree panes' card shadows were up as visuals at the last desk
 /// paint (T2741), for the log line that says when it changes.
 tree_shadows_up: usize = 0,
+/// A window-edge drag took the tree shadows down (T4075): `WM_EXITSIZEMOVE`
+/// repaints the desk so they go back up, whatever size the drag ended at.
+tree_shadows_held: bool = false,
 /// How many of those carried their whole card (T2793).
 tree_wholes_up: usize = 0,
 /// The tucked strips' blade shadows on the compositor (T2796).
@@ -10464,6 +10467,17 @@ var tree_shadows_state: ?bool = null;
 /// Whether tree panes' card shadows go up as their own visuals (T2741).
 /// `GHOZTTY_COMP_SHADOWS=0` keeps them in the desk compose: the A/B of
 /// scripts\comp-shadow-onscreen.ps1, and the way back if a box misdraws them.
+var resize_tree_shadows_state: ?bool = null;
+
+/// `GHOZTTY_RESIZE_TREE_SHADOWS=1` keeps the tree panes' shadow layers up
+/// through a window-edge drag, as before T4075 - the film's A/B. Read once.
+fn resizeTreeShadowsLive() bool {
+    if (resize_tree_shadows_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_TREE_SHADOWS");
+    resize_tree_shadows_state = v;
+    return v;
+}
+
 fn treeShadowsOn() bool {
     if (tree_shadows_state) |v| return v;
     var buf: [8]u8 = undefined;
@@ -10518,7 +10532,16 @@ fn syncTreeShadows(
     desk: ?shadow_layer.Desk,
 ) void {
     @memset(whole, false);
-    const on = eligible and treeShadowsOn() and
+    // T4075: not under a window-edge drag. Every step changes every card's
+    // size, and a layer is re-rendered on a new size - ~16 ms of CPU a step
+    // on the 2026-12-04 film, which slowed the drag (78 frames for 30 widths
+    // instead of 61) and landed every pane's content a compose behind its
+    // frame. The desk composes the shadows for the drag (the
+    // `GHOZTTY_COMP_SHADOWS=0` look, 10-26 bad of ~61 against 58-69 of ~77),
+    // and `WM_EXITSIZEMOVE` repaints the desk to put the layers back.
+    const held = self.in_size_loop and !resizeTreeShadowsLive();
+    if (held and self.tree_shadows_up > 0) self.tree_shadows_held = true;
+    const on = eligible and !held and treeShadowsOn() and
         (if (self.chrome_host) |*h| h.shadowAvailable() else false);
     const alloc = self.app.core_app.alloc;
     // The on-screen oracle's controls (comp-shadow-onscreen.ps1): the desk
@@ -25526,6 +25549,12 @@ pub fn windowWndProc(
             // again on the next paint (T2577). A move never left the window's
             // own size, and has nothing to lay out again.
             window.dropDeskCanvas(hwnd);
+            // The shadow layers the drag kept on the desk go back up (T4075).
+            if (window.tree_shadows_held) {
+                window.tree_shadows_held = false;
+                const area = window.deskRect();
+                _ = w32.InvalidateRect(hwnd, &area, 0);
+            }
             // T85: the user finished an interactive resize/move — remember
             // the outer size. Drag-to-top ("aero snap" maximize) can zoom
             // the window before this arrives, so read the live state and
