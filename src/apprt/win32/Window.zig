@@ -1819,8 +1819,8 @@ pub fn systemUsesLightTheme() bool {
 /// resolved half of them here and half from a literal is back to the three
 /// disagreeing answers T203 was filed against.
 ///
-/// The accent read is `system_colors.accentCached()` — the registry is not
-/// touched per paint; `WM_DWMCOLORIZATIONCOLORCHANGED` and `WM_SETTINGCHANGE`
+/// The accent read is `system_colors.accentCached()` and the light/dark read
+/// is cached the same way (T2993) — the registry is not touched per paint; `WM_DWMCOLORIZATIONCOLORCHANGED` and `WM_SETTINGCHANGE`
 /// drop the cache and invalidate the chrome instead.
 fn chromePalette(self: *const Window) chrome_theme.Palette {
     const bg = self.app.config.background;
@@ -1829,14 +1829,46 @@ fn chromePalette(self: *const Window) chrome_theme.Palette {
         .{ .r = bg.r, .g = bg.g, .b = bg.b },
         systemUsesLightTheme(),
     );
-    return chrome_theme.resolve(
-        // T43: a debug build's chrome is tinted so the window is unmistakable
-        // at a glance. Applied to the BASE, so every color `resolve` derives —
-        // the text ramp, the accent, the danger red — carries its contrast
-        // floor against the band that is really painted.
-        if (debugMarkerEnabled()) chrome_theme.debugChromeBase(base) else base,
-        system_colors.accentCached(),
-    );
+    // T43: a debug build's chrome is tinted so the window is unmistakable
+    // at a glance. Applied to the BASE, so every color `resolve` derives —
+    // the text ramp, the accent, the danger red — carries its contrast
+    // floor against the band that is really painted.
+    const painted = if (debugMarkerEnabled()) chrome_theme.debugChromeBase(base) else base;
+    return chromePaletteFor(painted, system_colors.accentCached());
+}
+
+/// `chrome_theme.resolve`, memoized on its two inputs (T2993) the way
+/// `system_colors.panelPalette` is: `resolve` runs a contrast search per
+/// derived color, and the caption, strip and desk painters each asked for the
+/// same unchanged palette on every paint. Keyed on the inputs, not invalidated
+/// by a message, so a theme flip, an accent change or a config reload that
+/// moves the background is simply a different key. UI thread only, like the
+/// caches it sits on.
+var chrome_palette_key: ?struct { base: chrome_theme.Rgb, accent: chrome_theme.Rgb } = null;
+var chrome_palette_cache: chrome_theme.Palette = undefined;
+
+fn chromePaletteFor(base: chrome_theme.Rgb, accent: chrome_theme.Rgb) chrome_theme.Palette {
+    if (chrome_palette_key) |k| {
+        if (k.base.eql(base) and k.accent.eql(accent)) return chrome_palette_cache;
+    }
+    chrome_palette_cache = chrome_theme.resolve(base, accent);
+    chrome_palette_key = .{ .base = base, .accent = accent };
+    return chrome_palette_cache;
+}
+
+test "chromePaletteFor: memoized on its inputs, a new input re-resolves (T2993)" {
+    const testing = std.testing;
+    const dark: chrome_theme.Rgb = .{ .r = 0x20, .g = 0x20, .b = 0x20 };
+    const light: chrome_theme.Rgb = .{ .r = 0xF3, .g = 0xF3, .b = 0xF3 };
+    const acc: chrome_theme.Rgb = .{ .r = 0x00, .g = 0x78, .b = 0xD4 };
+    const acc2: chrome_theme.Rgb = .{ .r = 0xC4, .g = 0x2B, .b = 0x1C };
+    try testing.expectEqual(chrome_theme.resolve(dark, acc), chromePaletteFor(dark, acc));
+    try testing.expectEqual(chrome_theme.resolve(dark, acc), chromePaletteFor(dark, acc));
+    // A light/dark flip and an accent move are each a different palette, never
+    // the cached one.
+    try testing.expectEqual(chrome_theme.resolve(light, acc), chromePaletteFor(light, acc));
+    try testing.expectEqual(chrome_theme.resolve(light, acc2), chromePaletteFor(light, acc2));
+    try testing.expectEqual(chrome_theme.resolve(dark, acc), chromePaletteFor(dark, acc));
 }
 
 /// Repaint the chrome ROW — the caption band plus the strip under it — after
@@ -2324,6 +2356,9 @@ pub fn init(self: *Window, app: *App, options: InitOptions) !void {
     // The new-window sidebar defaults persist across a restart (T1847).
     // `macos-pane-sidebar` decides how they start (T2588).
     PaneSidebar.loadRemembered(app.core_app.alloc, app.config.@"macos-pane-sidebar");
+    // A light/dark or accent change made while no window was open had nobody
+    // to hear its broadcast, so a new window starts from a live read (T2993).
+    system_colors.invalidate();
     self.* = .{
         .app = app,
         .is_quick_terminal = options.is_quick_terminal,
@@ -25102,6 +25137,12 @@ pub fn windowWndProc(
             // live (T26), and re-apply the DWM chrome theme for
             // `window-theme = system`. The core no-ops when the scheme is
             // unchanged, so reacting to every setting change is safe.
+            //
+            // Drop the cached light/dark answer (and the accent) FIRST: every
+            // read below - the scheme report, the DWM caption, the menu theme -
+            // must see the flip this broadcast may carry, and since T2993 they
+            // read a cache rather than the registry.
+            system_colors.invalidate();
             window.reportColorScheme();
             // The scrollbar mode is a setting too, and a child terminal never
             // hears the broadcast (T1579).

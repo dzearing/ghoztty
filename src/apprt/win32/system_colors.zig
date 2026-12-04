@@ -78,8 +78,12 @@ pub fn accentCached() Rgb {
     return c;
 }
 
+/// Drop every cached system color: the accent AND the light/dark answer
+/// (T2993). Both are read on paint paths and both move only when the user
+/// visits Settings, so they share one invalidation and cannot be wired apart.
 pub fn invalidate() void {
     cached_accent = null;
+    cached_light = null;
 }
 
 /// The setting name Windows broadcasts when the apps light/dark theme or the
@@ -143,7 +147,26 @@ pub fn repaintForColorChange(hwnd: w32.HWND) void {
 /// and this file is where those are — `Window.systemUsesLightTheme` delegates
 /// to it, so the panels and the chrome cannot end up asking the OS two
 /// different questions.
+///
+/// Cached (T2993): the chrome's caption, strip and desk painters each asked
+/// this per paint, which was three registry open/query/close round trips per
+/// elevated chrome paint. The cache shares `invalidate()` with the accent, and
+/// every place that can learn of a flip calls it: each top-level window's
+/// `WM_SETTINGCHANGE` (first thing, before anything in that handler reads the
+/// answer), every dialog's color broadcast via `repaintForColorChange`, and
+/// `Window.init` (a flip while no window was open to hear it).
+var cached_light: ?bool = null;
+
 pub fn usesLightTheme() bool {
+    if (cached_light) |v| return v;
+    const v = usesLightThemeLive();
+    cached_light = v;
+    return v;
+}
+
+/// The uncached registry read behind `usesLightTheme`. Paint paths never call
+/// this directly.
+pub fn usesLightThemeLive() bool {
     const subkey = std.unicode.utf8ToUtf16LeStringLiteral(
         "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
     );
@@ -168,8 +191,9 @@ pub fn usesLightTheme() bool {
 /// Memoized on its INPUTS rather than invalidated by a message, unlike the
 /// accent above. `resolve` runs a contrast search per derived color and the
 /// panels call this per painted row, so re-deriving an unchanged palette is
-/// pure waste — but the light/dark read stays live, because a cache with two
-/// invalidation sources is a cache that goes stale on the one nobody wired.
+/// pure waste. The light/dark input comes from `usesLightTheme`, whose cache
+/// shares the accent's one `invalidate()` (T2993), so keying on the resolved
+/// base still sees a flip on the next paint.
 var panel_key: ?struct { base: Rgb, accent: Rgb } = null;
 var panel_cache: panel_theme.Panel = undefined;
 
@@ -378,6 +402,24 @@ test "accentCached: first read populates, invalidate forces a re-read" {
     invalidate();
     try testing.expect(cached_accent == null);
     try testing.expectEqual(first, accentCached());
+}
+
+test "usesLightTheme: cached after the first read, invalidate drops it (T2993)" {
+    const testing = std.testing;
+    invalidate();
+    try testing.expect(cached_light == null);
+    const first = usesLightTheme();
+    try testing.expectEqual(first, cached_light.?);
+    // The cache answers what the registry answers - only cheaper.
+    try testing.expectEqual(usesLightThemeLive(), usesLightTheme());
+    // A stale value survives until invalidate, which is the point of a
+    // cache - and invalidate is what makes the next read live again.
+    cached_light = !first;
+    try testing.expectEqual(!first, usesLightTheme());
+    invalidate();
+    try testing.expect(cached_light == null);
+    try testing.expect(cached_accent == null);
+    try testing.expectEqual(first, usesLightTheme());
 }
 
 test "isColorSettingChange: only the color broadcast, and case-insensitively" {
