@@ -115,7 +115,7 @@ const UiaRect = extern struct { left: f64, top: f64, width: f64, height: f64 };
 /// `SAFEARRAY*`, opaque: only made here, and handed to UIA, which frees it.
 const SAFEARRAY = opaque {};
 
-extern "uiautomationcore" fn UiaReturnRawElementProvider(hwnd: w32.HWND, wParam: usize, lParam: isize, el: ?*anyopaque) callconv(.winapi) isize;
+pub extern "uiautomationcore" fn UiaReturnRawElementProvider(hwnd: w32.HWND, wParam: usize, lParam: isize, el: ?*anyopaque) callconv(.winapi) isize;
 extern "uiautomationcore" fn UiaHostProviderFromHwnd(hwnd: w32.HWND, out: *?*anyopaque) callconv(.winapi) HRESULT;
 extern "uiautomationcore" fn UiaDisconnectProvider(el: *anyopaque) callconv(.winapi) HRESULT;
 extern "oleaut32" fn SysAllocStringLen(s: ?[*]const u16, len: u32) callconv(.winapi) BSTR;

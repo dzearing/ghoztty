@@ -95,6 +95,46 @@ public static class GhozttyUiaProbe {
         });
     }
 
+    // T4080: depth-first through the raw view under the window, looking for an
+    // element whose Name contains `needle` (page text reaches UIA as Text
+    // elements named by their content). FOUND|depth|type|class|visited, or
+    // MISSING|visited|<the first few names seen>.
+    public static string FindName(string desktop, long hwnd, string needle, int maxNodes) {
+        return OnDesktop(desktop, delegate() {
+            var root = AutomationElement.FromHandle(new IntPtr(hwnd));
+            var walker = TreeWalker.RawViewWalker;
+            var stack = new System.Collections.Generic.Stack<System.Tuple<AutomationElement, int>>();
+            stack.Push(System.Tuple.Create(root, 0));
+            int visited = 0;
+            var seen = new System.Collections.Generic.List<string>();
+            while (stack.Count > 0 && visited < maxNodes) {
+                var top = stack.Pop();
+                var e = top.Item1;
+                visited++;
+                string name = "";
+                try { name = e.Current.Name ?? ""; } catch (ElementNotAvailableException) { continue; }
+                if (name.IndexOf(needle, StringComparison.Ordinal) >= 0) {
+                    var c = e.Current;
+                    return String.Join("|", new string[] { "FOUND", top.Item2.ToString(),
+                        c.ControlType == null ? "" : c.ControlType.ProgrammaticName, Clean(c.ClassName), visited.ToString() });
+                }
+                if (seen.Count < 12) {
+                    string ty = "";
+                    string cls = "";
+                    try { var cc = e.Current; ty = cc.ControlType == null ? "" : cc.ControlType.ProgrammaticName.Replace("ControlType.", ""); cls = cc.ClassName ?? ""; } catch (ElementNotAvailableException) { }
+                    seen.Add(ty + ":" + Clean(cls) + ":" + Clean(name));
+                }
+                var kids = new System.Collections.Generic.List<AutomationElement>();
+                try {
+                    var k = walker.GetFirstChild(e);
+                    while (k != null && kids.Count < 500) { kids.Add(k); k = walker.GetNextSibling(k); }
+                } catch (ElementNotAvailableException) { }
+                for (int i = kids.Count - 1; i >= 0; i--) stack.Push(System.Tuple.Create(kids[i], top.Item2 + 1));
+            }
+            return "MISSING|" + visited + "|" + String.Join(" / ", seen.ToArray());
+        });
+    }
+
     public static string InvokeByName(string desktop, long hwnd, string automationId, string name) {
         return OnDesktop(desktop, delegate() {
             var root = AutomationElement.FromHandle(new IntPtr(hwnd));
@@ -163,4 +203,30 @@ function Invoke-UiaButton {
         [Parameter(Mandatory = $true)][string]$Name
     )
     return [GhozttyUiaProbe]::InvokeByName((Get-UiaDesktopName $Desktop), [long]$Window, $AutomationId, $Name)
+}
+
+# T4080: is text containing $Needle reachable by UI Automation under $Window?
+# Retried for up to $Seconds: Chromium builds its accessibility tree only once
+# a client first asks, so the first walk can come back before the page is in it.
+function Find-UiaName {
+    param(
+        [Parameter(Mandatory = $true)][IntPtr]$Window,
+        $Desktop,
+        [Parameter(Mandatory = $true)][string]$Needle,
+        [int]$Seconds = 15,
+        [int]$MaxNodes = 3000
+    )
+    $raw = ''
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        $raw = [GhozttyUiaProbe]::FindName((Get-UiaDesktopName $Desktop), [long]$Window, $Needle, $MaxNodes)
+        if ($null -eq $raw) { $raw = '' }
+        if ($raw.StartsWith('FOUND')) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    $f = $raw -split '\|'
+    if ($f[0] -eq 'FOUND') {
+        return [pscustomobject]@{ Found = $true; Depth = [int]$f[1]; Type = $f[2]; Class = $f[3]; Visited = [int]$f[4]; Detail = $raw }
+    }
+    return [pscustomobject]@{ Found = $false; Depth = -1; Type = ''; Class = ''; Visited = 0; Detail = $raw }
 }

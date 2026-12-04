@@ -30,6 +30,13 @@
 #      band visual (the pane layer composes over child windows, so the EDIT
 #      would be under it), and the blur closes the hole again.
 #   Knob OFF (C) drives the same edit and resize: no band line at all.
+#   H. (T4080) accessibility: a UI Automation client (the same raw-view walk a
+#      screen reader makes, lib\UiaProbe.ps1) finds the page's text under the
+#      viewer host window with the knob ON, and from the top-level window, the
+#      way a screen reader walks it. Knob OFF (C) is the reference: the same
+#      walk finds the same text through the child-window page, and the host
+#      never answers for it. RED with the knob on as of 2026-12-04 (WebView2
+#      runtime 158.0.4370.45): see T4080's card for what was measured.
 #   G. (T4079) the rest of the page's input, knob ON: a horizontal wheel
 #      (WM_MOUSEHWHEEL, screen point) reaches the page as a wheel with a
 #      deltaX; a right click reaches it as a `contextmenu` event; moving onto
@@ -73,6 +80,7 @@ $env:GHOZTTY_PIPE_SUFFIX = "-viewercomp$PID"
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
+. (Join-Path $PSScriptRoot 'lib\UiaProbe.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -190,6 +198,7 @@ Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value @'
 <link rel="stylesheet" href="app.css"></head>
 <body style="margin:0;height:3000px">
 <h1>T4077 composition page</h1>
+<p>Accessible marker paragraph T4080</p>
 <div id="xh" style="position:fixed;left:0;top:30%;width:60px;height:40%;cursor:crosshair"></div>
 <script>
 document.addEventListener("mousedown", function () { fetch("clicked.txt"); });
@@ -229,6 +238,7 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
     $res = [ordered]@{ Errlog = $errlog; Pane = $null; Doc = 0; Css = 0; Ready = 0; Click = 0; Wheel = 0; Host = [IntPtr]::Zero; Alive = $false
         BandUp = $false; HoleOn = $false; HolePlaced = 0; Nav = $false; HoleOff = $false; UnholedPlaced = 0
         HWheel = 0; CtxMenu = 0; CursorChanged = $false; DropTarget = $false
+        Uia = $null; UiaTop = $null
         XBefore = $null; SplitPlaces = @(); WBefore = $null; ResizeWidths = @(); ResizePlaces = @(); AllPlaces = @() }
     $appPid = $app.Pid
     if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
@@ -278,6 +288,10 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
         [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam ([IntPtr](($y -shl 16) -bor 24)))
         $res.CursorChanged = Wait-LogLine $errlog $mark "viewer pane $([regex]::Escape($res.Pane)): page cursor changed" 6
         $res.DropTarget = Test-LogLine $errlog "viewer pane $([regex]::Escape($res.Pane)): drop target registered for the composition-hosted page"
+
+        # --- T4080: the page reachable by UI Automation through the host -----
+        $res.Uia = Find-UiaName -Window $res.Host -Desktop $td -Needle 'Accessible marker paragraph T4080' -Seconds 15
+        $res.UiaTop = Find-UiaName -Window $top -Desktop $td -Needle 'Accessible marker paragraph T4080' -Seconds 5
 
         # --- T4078: the address band as a visual in front of the page ------
         $res.BandUp = Wait-LogLine $errlog 0 "viewer pane $([regex]::Escape($res.Pane)): address band visual up in front of the page's container" 8
@@ -387,6 +401,11 @@ try {
     Assert $on.DropTarget 'knob on: the host window registered a drop target forwarding to the page'
     Assert (-not (Test-LogLine $on.Errlog 'no drag and drop on the page')) '...and no drag-and-drop step failed'
 
+    # --- H (T4080): accessibility ---------------------------------------------
+    Assert ($on.Uia -and $on.Uia.Found) "knob on: a UI Automation walk of the viewer host finds the page's text ($(if ($on.Uia) { $on.Uia.Detail }))"
+    Assert ($on.UiaTop -and $on.UiaTop.Found) "knob on: ...and from the top-level window, as a screen reader walks it ($(if ($on.UiaTop) { $on.UiaTop.Detail }))"
+    Assert (-not (Test-LogLine $on.Errlog 'not reachable by UI Automation|is no IRawElementProviderSimple')) '...and no accessibility step failed'
+
     # --- D-F (T4078): the address band as a visual in front of the page ----
     Assert $on.BandUp 'knob on: the nav band''s paint went up as a visual in front of the page''s container (T4078)'
     Assert (-not (Test-LogLine $on.Errlog 'address band visual failed')) 'knob on: ...and no band step fell back to GDI'
@@ -433,6 +452,8 @@ try {
     Assert ($off.Nav) 'knob off: the nav bar window was found (the same edit was driven)'
     Assert (-not (Test-LogLine $off.Errlog 'address band')) 'knob off: no band visual, no cut-out after the same edit and resize (the band stays GDI)'
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
+    Assert ($off.Uia -and $off.Uia.Found) "knob off (reference): the same walk finds the page's text through its child window ($(if ($off.Uia) { $off.Uia.Detail }))"
+    Assert (-not (Test-LogLine $off.Errlog 'UI Automation (root is|override answered)')) 'knob off: the host never answers for the page (its child window does)'
     Assert $off.Alive 'knob off: the app survived'
     Complete-TestBody
 } finally {
@@ -452,4 +473,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

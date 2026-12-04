@@ -51,6 +51,8 @@ pub const Allocator = std.mem.Allocator;
 const w32 = @import("win32.zig");
 const com = @import("com.zig");
 const iface = @import("webview2_iface.zig");
+const strip_uia_provider = @import("strip_uia_provider.zig");
+const viewer_uia_host = @import("viewer_uia_host.zig");
 const frame_iface = @import("webview2_frame_iface.zig");
 const webview2 = @import("webview2.zig");
 const color_math = @import("color_math.zig");
@@ -480,6 +482,12 @@ comp_v3: ?*iface.ICoreWebView2CompositionController3 = null,
 /// T4079: the touch or pen contact that went down on the page, which keeps
 /// going to it when it is dragged out of the page.
 comp_pointer: ?u32 = null,
+/// T4080: the host's UI Automation root provider (`viewer_uia_host.zig`),
+/// made on the first ask on the composition path; detached with the page.
+comp_uia_host: ?*viewer_uia_host.Host = null,
+/// T4080: the page's provider could not be had (logged once; the host then
+/// leaves UIA to DefWindowProc rather than ask again on every query).
+comp_uia_warned: bool = false,
 /// T4078: the address band as a visual in front of the page's container,
 /// placed and committed with it (`viewer_band_comp.zig`). Idle on the HWND
 /// path, where `comp_visual` is null.
@@ -5571,6 +5579,51 @@ fn registerCompDrop(self: *ViewerPane) void {
 
 threadlocal var ole_ready: bool = false;
 
+/// `WM_GETOBJECT(UiaRootObjectId)` on the host of a composition-hosted page
+/// (T4080): the host's own root provider, whose `IRawElementProviderHwndOverride`
+/// hands UIA the page's provider for Chromium's input window under the host
+/// (`viewer_uia_host.zig` says why it is not the page's provider itself, and
+/// why the provider is fetched here, on the UI thread, and parked in the
+/// GIT). Null (DefWindowProc answers) on the child-window path, or when the
+/// page's provider cannot be had: the page is then absent to a screen
+/// reader, the state before this.
+fn compUiaRoot(self: *ViewerPane, hwnd: w32.HWND, wparam: usize, lparam: isize) ?isize {
+    const c = self.comp_controller orelse return null;
+    if (self.comp_uia_host == null) {
+        if (self.comp_uia_warned) return null;
+        const cookie = registerCompUiaPage(self, c) orelse {
+            self.comp_uia_warned = true;
+            return null;
+        };
+        var id: [36]u8 = undefined;
+        @memcpy(&id, self.paneId()[0..36]);
+        self.comp_uia_host = viewer_uia_host.Host.create(self.parent_window.app.core_app.alloc, hwnd, cookie, id) catch return null;
+        log.info("viewer pane {s}: UI Automation root is the host's override provider (T4080)", .{self.paneId()});
+    }
+    return strip_uia_provider.UiaReturnRawElementProvider(hwnd, wparam, lparam, self.comp_uia_host.?.simplePtr());
+}
+
+/// The page's UIA provider, fetched on this (the UI) thread and registered
+/// in the GIT for UIA's worker thread. Its cookie, or null (logged).
+fn registerCompUiaPage(self: *ViewerPane, c: *iface.ICoreWebView2CompositionController) ?u32 {
+    const v2 = c.queryV2() orelse {
+        log.warn("viewer pane {s}: runtime has no ICoreWebView2CompositionController2; the page is not reachable by UI Automation", .{self.paneId()});
+        return null;
+    };
+    defer v2.release();
+    const unk = v2.automationProvider() orelse {
+        log.warn("viewer pane {s}: get_AutomationProvider gave nothing; the page is not reachable by UI Automation", .{self.paneId()});
+        return null;
+    };
+    defer unk.release();
+    const simple = unk.query(&viewer_uia_host.IID_IRawElementProviderSimple) orelse {
+        log.warn("viewer pane {s}: the page's automation provider is no IRawElementProviderSimple; the page is not reachable by UI Automation", .{self.paneId()});
+        return null;
+    };
+    defer simple.release();
+    return viewer_uia_host.registerPage(@ptrCast(simple));
+}
+
 /// A screen point (OLE's `POINTL`) as a page point, for the drag forwards.
 fn compDropPoint(self: *ViewerPane, x: i32, y: i32) iface.POINT {
     var pt: w32.POINT = .{ .x = x, .y = y };
@@ -5964,6 +6017,11 @@ fn dropCompPage(self: *ViewerPane) void {
     if (self.comp_v3) |v| {
         v.release();
         self.comp_v3 = null;
+    }
+    if (self.comp_uia_host) |u| {
+        // A client may still hold it; it offers no override from here on.
+        u.detach();
+        self.comp_uia_host = null;
     }
     if (self.comp_cursor_handler) |h| {
         h.release();
@@ -8048,6 +8106,17 @@ pub fn wndProc(
         },
         w32.WM_SETCURSOR => {
             if (self.compCursor(hwnd, lparam)) return 1;
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
+        // Accessibility, the same way (T4080): a composition-hosted page has
+        // no child window for UI Automation to find, so the host answers for
+        // it with the page's own provider. Only UIA's own question; MSAA's
+        // OBJID_CLIENT keeps DefWindowProc's answer, as on the child-window
+        // path, so no oleacc proxy is built here that was not before (T48).
+        w32.WM_GETOBJECT => {
+            if (@as(i32, @truncate(lparam)) == strip_uia_provider.UiaRootObjectId) {
+                if (self.compUiaRoot(hwnd, wparam, lparam)) |r| return r;
+            }
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
         },
         // Touch and pen, the same way (T4079). A pointer the page does not
@@ -12997,3 +13066,4 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
     try testing.expect(pane.controller == null);
     try testing.expectEqual(@as(u32, viewer_process.restart_limit), pane.process_reloads);
 }
+

@@ -2059,6 +2059,14 @@ pub const ICoreWebView2CompositionController = extern struct {
         return @ptrCast(@alignCast(out orelse return null));
     }
 
+    /// The revision with the page's UI Automation provider (T4080), or null
+    /// on a runtime without it. Caller owns the reference.
+    pub fn queryV2(self: *ICoreWebView2CompositionController) ?*ICoreWebView2CompositionController2 {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2CompositionController2, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
+
     /// The cursor the page wants under the mouse, or null.
     pub fn cursor(self: *ICoreWebView2CompositionController) ?*anyopaque {
         var out: ?*anyopaque = null;
@@ -2078,6 +2086,70 @@ pub const ICoreWebView2CompositionController = extern struct {
     pub fn queryController(self: *ICoreWebView2CompositionController) ?*ICoreWebView2Controller {
         var out: ?*anyopaque = null;
         if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2Controller, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
+};
+
+// --------------------------------------- composition accessibility (T4080)
+//
+// A window-hosted web view answers UI Automation from its own child window. A
+// composition-hosted one has none, so the host window answers
+// `WM_GETOBJECT(UiaRootObjectId)` with the provider this revision hands out.
+// Slot layout from `WebView2.h` (1.0.2903.40): the base interface's 11 slots,
+// then `get_AutomationProvider`.
+
+// {0B6A3D24-49CB-4806-BA20-B5E0734A7B26}
+pub const IID_ICoreWebView2CompositionController2: GUID = .{
+    .Data1 = 0x0B6A3D24,
+    .Data2 = 0x49CB,
+    .Data3 = 0x4806,
+    .Data4 = .{ 0xBA, 0x20, 0xB5, 0xE0, 0x73, 0x4A, 0x7B, 0x26 },
+};
+
+/// A bare `IUnknown`: what `get_AutomationProvider` hands back, queried for
+/// the UIA interface the host returns.
+pub const IUnknown = extern struct {
+    vtable: *const Vtbl,
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*IUnknown, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*IUnknown) callconv(.winapi) u32,
+        Release: *const fn (*IUnknown) callconv(.winapi) u32,
+    };
+
+    pub fn query(self: *IUnknown, iid: *const GUID) ?*IUnknown {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.QueryInterface(self, iid, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
+
+    pub fn release(self: *IUnknown) void {
+        _ = self.vtable.Release(self);
+    }
+};
+
+pub const ICoreWebView2CompositionController2 = extern struct {
+    vtable: *const Vtbl,
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*ICoreWebView2CompositionController2, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*ICoreWebView2CompositionController2) callconv(.winapi) u32,
+        Release: *const fn (*ICoreWebView2CompositionController2) callconv(.winapi) u32,
+        /// Slots 3..10: `ICoreWebView2CompositionController`'s own.
+        base: [8]*const anyopaque,
+        /// `(IUnknown **)`: the page's UIA provider; the host queries it for
+        /// `IRawElementProviderSimple`.
+        get_AutomationProvider: *const fn (*ICoreWebView2CompositionController2, *?*anyopaque) callconv(.winapi) HRESULT,
+    };
+
+    pub fn release(self: *ICoreWebView2CompositionController2) void {
+        _ = self.vtable.Release(self);
+    }
+
+    /// The page's provider as an `IUnknown`, or null. Caller owns it.
+    pub fn automationProvider(self: *ICoreWebView2CompositionController2) ?*IUnknown {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.get_AutomationProvider(self, &out))) return null;
         return @ptrCast(@alignCast(out orelse return null));
     }
 };
@@ -2284,6 +2356,19 @@ test "T4077: the composition hosting slots sit where WebView2.h puts them" {
     try testing.expectEqual(@as(i32, 675), @intFromEnum(MouseEventKind.leave));
     try testing.expectEqual(MouseEventKind.left_down, MouseEventKind.fromMessage(0x0201).?);
     try testing.expect(MouseEventKind.fromMessage(0x0020) == null);
+}
+
+test "T4080: the automation provider slot sits where WebView2.h puts it" {
+    const ptr = @sizeOf(*const anyopaque);
+    // Revision 2: the base interface's 11 slots, then get_AutomationProvider,
+    // the same slot revision 3 inherits.
+    try testing.expectEqual(12 * ptr, @sizeOf(ICoreWebView2CompositionController2.Vtbl));
+    try testing.expectEqual(11 * ptr, @offsetOf(ICoreWebView2CompositionController2.Vtbl, "get_AutomationProvider"));
+    try testing.expectEqual(
+        @offsetOf(ICoreWebView2CompositionController3.Vtbl, "get_AutomationProvider"),
+        @offsetOf(ICoreWebView2CompositionController2.Vtbl, "get_AutomationProvider"),
+    );
+    try testing.expectEqual(@sizeOf(ICoreWebView2CompositionController.Vtbl), @offsetOf(ICoreWebView2CompositionController2.Vtbl, "get_AutomationProvider"));
 }
 
 test "T4079: the pointer and drag and drop slots sit where WebView2.h puts them" {

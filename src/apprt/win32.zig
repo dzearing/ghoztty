@@ -53,6 +53,8 @@ test {
     // nobody has checked.
     _ = @import("win32/PaneView.zig");
     _ = @import("win32/ViewerPane.zig");
+    // The composition-hosted viewer host's UI Automation override provider (T4080).
+    _ = @import("win32/viewer_uia_host.zig");
     // The desktop snapshot + crop (T647). Its only caller, the feedback
     // composer's region selector, went with the composer (T3962); listed so
     // the module and its tests still compile until a later slice decides
