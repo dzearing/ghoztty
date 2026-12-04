@@ -1,20 +1,20 @@
 {
     "guard":  "test-desktop",
     "script":  "test/win32/test-desktop-harness.ps1",
-    "generated":  "2026-12-02T16:25:21-08:00",
-    "commit":  "3cc586516c",
+    "generated":  "2026-12-03T22:10:28-08:00",
+    "commit":  "f68012846d",
     "uncommitted":  [
-                        "test/win32/test-desktop-harness.ps1"
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "test/win32/lib/DesktopCapability.ps1":  "d515c5b58b16aaaf2e077e22e86b8b6eb33fda4d639461ba0b133460b3cdf7e7",
-                  "test/win32/lib/TestDesktop.ps1":  "c7eacd923952f372c3ae6240992f3e69ea8e3443a9ccc7217b29e23cc68ac9b9",
+                  "test/win32/lib/TestDesktop.ps1":  "67be469663ed86d7d270026078761fe71083100e969ea3987503870f3fc824fa",
                   "test/win32/lib/UserPresence.ps1":  "df4cf4de2d55ac2c741fe3a0b03342c47e3cee4fbf5f1a973aef86fdee563c65",
                   "test/win32/test-desktop-harness.ps1":  "15124d0580aedb5cc2aa7b233cfbcc57b857abf165397b2a43804002a83d4925"
               },
     "code":  {
                  "test/win32/lib/DesktopCapability.ps1":  "code1:bf725df019390f6fcc2be2f4eea33bfb2efc61cb1efd1fd17ef5130530820955",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:9cd0dab8f2c83ced9ba3927ba21d82572aa97ee0c61f6168a3974528cfe1b743",
+                 "test/win32/lib/TestDesktop.ps1":  "code1:8bfd262d9c45b5608dca78fc1545c44f21e57105b39bed1dbb57337940787904",
                  "test/win32/lib/UserPresence.ps1":  "code1:d6bc143087ebab232be675ff4efd47d17555b374d3ddc13d5131142808fc503b",
                  "test/win32/test-desktop-harness.ps1":  "code1:78d7a29adeebca0336bddf58bd8f6a82ec284eabdf7452ef64e138a4a705d428"
              }

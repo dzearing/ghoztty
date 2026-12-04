@@ -49,6 +49,13 @@ pub const STATE_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyGrabState"
 /// shown over a still terminal costs no wakeups.
 pub const POLLING_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyGrabPolling");
 
+/// Where the last show seated the handle: 1 directly below another window,
+/// 2 the top of the band (T4070). Read by `test\win32\pane-grab-handle.ps1`:
+/// on the background test desktop Windows does not visibly raise an owner
+/// for an owned popup's top-of-band seat, so the z-order there cannot go red
+/// on the defect and the seat itself is what the harness scores.
+pub const SEAT_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyGrabSeat");
+
 /// What the window answers about a point on screen.
 pub const Probe = struct {
     /// The pointer is over this window (and not over a dialog or another
@@ -355,15 +362,20 @@ pub const PaneGrabHandle = struct {
         if (!was_shown) {
             // Seat it above the window's other popups — a pane's banner is
             // one, and the handle is drawn over it — and below everything
-            // that is not this window's. A stray topmost bit goes first.
+            // that is not this window's. ONE call (T4070): the stray-topmost
+            // fix used to be a separate HWND_NOTOPMOST first, which is itself
+            // a raise to the top of the band and drags the owner along. A
+            // seat below a normal window clears the bit on its own; only a
+            // top-of-band seat needs NOTOPMOST, and then the window already is
+            // the frontmost, so it raises it over nothing.
             const root_ex = w32.GetWindowLongW(self.owner, w32.GWL_EXSTYLE);
-            if (overlay_zorder.isStray(w32.GetWindowLongW(self.hwnd, w32.GWL_EXSTYLE), root_ex)) {
-                _ = w32.SetWindowPos(self.hwnd, w32.HWND_NOTOPMOST, 0, 0, 0, 0, w32.SWP_NOACTIVATE | w32.SWP_NOMOVE | w32.SWP_NOSIZE);
-            }
+            const stray = overlay_zorder.isStray(w32.GetWindowLongW(self.hwnd, w32.GWL_EXSTYLE), root_ex);
+            const seat = seatFor(self.owner, self.hwnd);
+            _ = w32.SetPropW(self.hwnd, SEAT_PROP, @ptrFromInt(@as(usize, if (seat == null) 2 else 1)));
             chrome_fanout.noteMove(.badge);
             _ = w32.SetWindowPos(
                 self.hwnd,
-                seatAfterFor(self.owner, self.hwnd),
+                if (seat == null and stray) w32.HWND_NOTOPMOST else seat,
                 rect.left,
                 rect.top,
                 rect.right - rect.left,
@@ -448,27 +460,68 @@ pub const PaneGrabHandle = struct {
     }
 };
 
+/// A cycle guard, not a cap on the answer: a live z-order chain this long
+/// does not happen, and one that does is answered as cut short - never as
+/// the top (T4070).
+const SEAT_WALK_LIMIT: usize = 32768;
+
+/// T4070's negative control: `true` restores the pre-T4070 seat - a walk
+/// capped at 64 windows that answers the top of the band when it runs out -
+/// so `test\win32\pane-grab-handle.ps1` section H can be shown to go red.
+pub const T4070_NEUTERED = false;
+
+test "PaneGrabHandle: the T4070 negative control ships clear" {
+    try std.testing.expect(!T4070_NEUTERED);
+}
+
 /// Where in the z-order a popup `c` owned by `root` goes when it has to sit
-/// above its sibling popups (`overlay_zorder.seatAfter`): directly below the
+/// above its sibling popups (`overlay_zorder.SeatWalk`): directly below the
 /// first visible window above the root that is not one of the root's own, or
-/// the top of the band.
-fn seatAfterFor(root: w32.HWND, c: w32.HWND) ?w32.HWND {
-    var steps: [64]overlay_zorder.ZStep = undefined;
-    var hwnds: [64]w32.HWND = undefined;
+/// - only when nothing visible of anyone else's is above the root in its
+/// band - the top of the band.
+///
+/// The walk covers the WHOLE chain. Until T4070 it stopped after 64 windows
+/// and answered the top; a background window has far more hidden windows
+/// than that above it, so showing the handle raised the popup to the top -
+/// and an owned popup raised to the top brings its owner along, which put
+/// the whole window in front of the app the user was in, on a mere hover.
+fn seatFor(root: w32.HWND, c: w32.HWND) ?w32.HWND {
+    const root_top = overlay_zorder.isTopmost(w32.GetWindowLongW(root, w32.GWL_EXSTYLE));
+    var walk: overlay_zorder.SeatWalk = .{};
+    // The windows a fallback seat can name, kept as the walk goes so it needs
+    // no buffer: `finish` answers the first foreign window, else the last one
+    // seen (`overlay_zorder.SeatWalk.finish`).
+    var first_foreign: ?w32.HWND = null;
+    var last: ?w32.HWND = null;
+    var end: overlay_zorder.WalkEnd = .reached_top;
     var n: usize = 0;
     var cur = w32.GetWindow(root, w32.GW_HWNDPREV);
     while (cur) |h| : (cur = w32.GetWindow(h, w32.GW_HWNDPREV)) {
-        if (n == steps.len) break;
-        steps[n] = .{
+        if (n == (if (T4070_NEUTERED) 64 else SEAT_WALK_LIMIT)) {
+            // The neutered walk answered the top here (T4070).
+            end = if (T4070_NEUTERED) .reached_top else .cut_short;
+            break;
+        }
+        n += 1;
+        const step: overlay_zorder.ZStep = .{
             .is_self = h == c,
             .is_sibling = w32.GetWindow(h, w32.GW_OWNER) == root,
             .is_visible = w32.IsWindowVisible(h) != 0,
+            .other_band = overlay_zorder.isTopmost(w32.GetWindowLongW(h, w32.GWL_EXSTYLE)) != root_top,
         };
-        hwnds[n] = h;
-        n += 1;
+        const had_foreign = walk.first_foreign != null;
+        const decided = walk.feed(step);
+        if (!had_foreign and walk.first_foreign != null) first_foreign = h;
+        if (decided) |s| return switch (s) {
+            .after => h,
+            .top => null,
+        };
+        last = h;
     }
-    const i = overlay_zorder.seatAfter(steps[0..n]) orelse return null; // HWND_TOP
-    return hwnds[i];
+    return switch (walk.finish(end)) {
+        .after => first_foreign orelse last,
+        .top => null,
+    };
 }
 
 var class_registered: bool = false;

@@ -1,9 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-03T21:44:47-08:00",
-    "commit":  "bcfb51b310",
+    "generated":  "2026-12-03T22:38:16-08:00",
+    "commit":  "f68012846d",
     "uncommitted":  [
+                        "test/win32/lib/TestDesktop.ps1",
                         "test/win32/pane-grab-handle.ps1"
                     ],
     "files":  {
@@ -275,7 +276,7 @@
                   "test/win32/layout-capture-cost.ps1":  "88be4c2ac15a9831adba440e937a4f2660bbbcb1f7b9b9b6150c15f222a6b590",
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/PaintWait.ps1":  "7c00206e9d8fe2caae3804e3e33102fefc2d1cd9e4907e0b52b5683a6eab406e",
-                  "test/win32/lib/TestDesktop.ps1":  "c7eacd923952f372c3ae6240992f3e69ea8e3443a9ccc7217b29e23cc68ac9b9",
+                  "test/win32/lib/TestDesktop.ps1":  "67be469663ed86d7d270026078761fe71083100e969ea3987503870f3fc824fa",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",
@@ -318,7 +319,7 @@
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "3756a37a55d104dc948b038deb96d6da3f9e7455f5e5fa270d4461cd9176acdc",
                   "test/win32/pane-elevation.ps1":  "8953b1697455b74633368d0c0b62081682896fba7ff995b826e1eafe1736ad78",
-                  "test/win32/pane-grab-handle.ps1":  "534f80f9a448f6eabcd66fcd566a5fe9747f348117af86a1ab5c31a5da188816",
+                  "test/win32/pane-grab-handle.ps1":  "6a67c064aa9721fb06cc4aba3e518a09fe619999f81a3c3cf8235921bcfb33f6",
                   "test/win32/pane-hwnd-reap.ps1":  "28acf55396bded8ee9347cb57dcc1a4aec72eb8a13d59e5bf0bf2d7ed22108df",
                   "test/win32/pane-id.ps1":  "4aaa0089b0f1084148538bcae2b37a6bcd0bde75fac78374b5b1bf9ad4ce9325",
                   "test/win32/pane-ingest-ab.ps1":  "5e6aff0e0aaf6c5557507b79354171161e1a4a198d6ee5d3f9c1af3e23d42621",

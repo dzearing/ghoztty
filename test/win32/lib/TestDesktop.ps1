@@ -2338,6 +2338,39 @@ public class GhozttyTestDesktop {
         });
     }
 
+    // The same, placed and optionally VISIBLE (WS_POPUP | WS_VISIBLE): another
+    // app's window covering ours, for z-order claims (T4070). Created last, so
+    // it lands at the top of the non-topmost band. Nothing pumps this thread,
+    // so keep it alive for seconds, not minutes: a window that never answers
+    // can be ghosted by the shell, and a ghost is a different HWND.
+    public long ForeignPopup(int x, int y, int w, int h, bool visible) {
+        return (long)Run(delegate() {
+            uint style = 0x80000000u | (visible ? 0x10000000u : 0u);
+            IntPtr hw = CreateWindowExW(0, "STATIC", "ghoztty-test-foreign",
+                                        style, x, y, w, h,
+                                        IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero);
+            if (hw == IntPtr.Zero) LastError = "CreateWindowExW failed: " + Marshal.GetLastWin32Error();
+            return hw.ToInt64();
+        });
+    }
+
+    // How many top-level windows, HIDDEN ONES INCLUDED, sit strictly between
+    // `lower` and `upper` (GW_HWNDPREV from lower); -1 when upper is not above
+    // lower at all. EnumWindows-based ZIndex counts visible windows only, so
+    // it cannot say how long a z-order walk from `lower` really is (T4070).
+    public int ZChainBetween(IntPtr lower, IntPtr upper) {
+        return (int)Run(delegate() {
+            int n = 0;
+            IntPtr cur = GetWindow(lower, 3); // GW_HWNDPREV
+            while (cur != IntPtr.Zero && n < 100000) {
+                if (cur == upper) return n;
+                n++;
+                cur = GetWindow(cur, 3);
+            }
+            return -1;
+        });
+    }
+
     // Same thread that created it: DestroyWindow refuses a window owned by
     // another thread.
     public bool CloseForeignWindow(long h) {
@@ -4702,9 +4735,23 @@ not reachable across desktops. Neither reaches the guard.
 Returns [IntPtr]::Zero if the window could not be created.
 #>
 function New-TestForeignWindow {
-    param($Desktop)
+    param($Desktop, [int[]]$Rect, [switch]$Visible)
     $td = Resolve-TestDesktop $Desktop
+    # -Rect left,top,width,height and/or -Visible: a placed popup that can
+    # cover the app's window (T4070's "another app in front"). Without
+    # either, the original hidden 10x10 fixture.
+    if ($Rect -or $Visible) {
+        if (-not $Rect) { $Rect = @(0, 0, 10, 10) }
+        return [IntPtr]($td.ForeignPopup($Rect[0], $Rect[1], $Rect[2], $Rect[3], [bool]$Visible))
+    }
     return [IntPtr]($td.ForeignWindow())
+}
+
+# Top-level windows (hidden ones too) strictly between -Lower and -Upper in
+# z-order; -1 when -Upper is not above -Lower.
+function Get-TestZChainBetween {
+    param([Parameter(Mandatory = $true)][IntPtr]$Lower, [Parameter(Mandatory = $true)][IntPtr]$Upper, $Desktop)
+    return (Resolve-TestDesktop $Desktop).ZChainBetween($Lower, $Upper)
 }
 
 function Remove-TestForeignWindow {

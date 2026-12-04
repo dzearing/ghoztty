@@ -40,6 +40,11 @@
 #   F) rearrange mode suppresses the handle (the header is the grip there)
 #   G) a VIEWER pane gets the handle too (pointer on its nav bar), and dragging
 #      it swaps it with a terminal
+#   H) on a BACKGROUND window - another app's window in front, more than 64
+#      hidden windows between - showing the handle never seats it at the top
+#      of the band (T4070: that raise dragged the whole window in front of the
+#      app the user was in, on a mere hover). Scored by the published
+#      `GhozttyGrabSeat`; `T4070_NEUTERED` in PaneGrabHandle.zig turns it red.
 #
 # -NegativeControl inverts claim A to "no handle appears" - the pre-T1830
 # behavior - and MUST fail; it is how a run proves the oracle discriminates.
@@ -124,6 +129,8 @@ function Get-Handle([int]$AppPid) {
         Left = $h.Left; Top = $h.Top; Width = $h.Width; Height = $h.Height
         State = [int64][GrabHandleProp]::GetPropW([IntPtr]$h.Hwnd, 'GhozttyGrabState')
         Polling = [int64][GrabHandleProp]::GetPropW([IntPtr]$h.Hwnd, 'GhozttyGrabPolling')
+        # 1 seated below another window, 2 the top of the band (T4070).
+        Seat = [int64][GrabHandleProp]::GetPropW([IntPtr]$h.Hwnd, 'GhozttyGrabSeat')
     }
 }
 
@@ -269,6 +276,54 @@ try {
     [void](Move-To $session ([IntPtr]$left.Hwnd) ($left.Left + 100) ($left.Top + [int]($left.Height / 2)))
     $h = Get-Handle $session.Pid
     Assert (-not $h -or -not $h.Visible -or $h.State -eq 0) 'B: leaving the band hides the handle'
+
+    # --- H: a hover on a BACKGROUND window never raises it (T4070) ----------
+    # Another app's window in front, covering the right pane, with more hidden
+    # windows between it and ours than the old 64-step seat walk could cross.
+    # Showing the handle used to fall back to HWND_TOP there, and raising an
+    # owned popup to the top drags its owner - the whole Ghoztty window - in
+    # front of the app the user is in.
+    $hidden = New-Object System.Collections.Generic.List[IntPtr]
+    $cover = [IntPtr]::Zero
+    try {
+        for ($i = 0; $i -lt 80; $i++) {
+            $w = New-TestForeignWindow -Rect @(0, 0, 10, 10)
+            if ($w -ne [IntPtr]::Zero) { $hidden.Add($w) }
+        }
+        $cover = New-TestForeignWindow -Visible -Rect @($right.Left, $right.Top, $right.Width, $right.Height)
+        if ($cover -eq [IntPtr]::Zero -or $hidden.Count -lt 80) {
+            Write-TestAssertedNothing -Reason "could not build the covering fixture (cover=$cover hidden=$($hidden.Count))"
+        }
+        # Positive control: the fixture really is in front of our window.
+        $zc = Get-TestZIndex -Window $cover
+        $zt = Get-TestZIndex -Window $top
+        Assert ($zc -ge 0 -and $zt -ge 0 -and $zc -lt $zt) "H: control - the foreign window is in front of ours (cover z=$zc, ghoztty z=$zt)"
+        $between = Get-TestZChainBetween -Lower $top -Upper $cover
+        Assert ($between -gt 64) "H: control - more than 64 windows sit between ours and it (got $between)"
+
+        Assert (Move-To $session ([IntPtr]$left.Hwnd) ($left.Left + 100) ($left.Top + (Get-TestChromeDip -Dip 10 -Scale $scale))) `
+            'H: move into the uncovered left pane''s band delivered'
+        $h = Get-Handle $session.Pid
+        Assert (Test-HandleOn $h $left) 'H: the handle came up on the background window (the seat ran)'
+        # The discriminating claim. On this desktop Windows does not visibly
+        # drag the owner up for a top-of-band seat (measured: the pre-T4070
+        # build seated at the top here and the z-order below still read
+        # green), so the seat the app chose is what is scored. The z-order
+        # claims after it stay as the user-visible statement.
+        Assert ($h -and $h.Seat -eq 1) "H: the handle was seated BELOW the foreign window, not at the top of the band (seat=$(if ($h) { $h.Seat }); 2 = top)"
+        $zc2 = Get-TestZIndex -Window $cover
+        $zt2 = Get-TestZIndex -Window $top
+        Assert ($zc2 -ge 0 -and $zt2 -ge 0 -and $zc2 -lt $zt2) `
+            "H: showing the handle left Ghoztty BEHIND the foreign window (cover z=$zc2, ghoztty z=$zt2)"
+        if ($h) {
+            $zh = Get-TestZIndex -Window $h.Hwnd
+            Assert ($zh -gt $zc2) "H: and the handle itself sits below the foreign window (handle z=$zh, cover z=$zc2)"
+        }
+        [void](Move-To $session ([IntPtr]$left.Hwnd) ($left.Left + 100) ($left.Top + [int]($left.Height / 2)))
+    } finally {
+        if ($cover -ne [IntPtr]::Zero) { [void](Remove-TestForeignWindow -Window $cover) }
+        foreach ($w in $hidden) { [void](Remove-TestForeignWindow -Window $w) }
+    }
 
     # --- C: the other pane's band moves it there ----------------------------
     Assert (Move-To $session ([IntPtr]$right.Hwnd) ($right.Left + 100) ($right.Top + [int](10 * $scale))) `

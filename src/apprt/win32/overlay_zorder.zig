@@ -139,6 +139,11 @@ pub const ZStep = struct {
     /// overlay, scrollbar, badge. A seated popup goes ABOVE these.
     is_sibling: bool = false,
     is_visible: bool = true,
+    /// In the other band than the root (a topmost window above a normal
+    /// root: the taskbar, an always-on-top app). The root's band ends here,
+    /// so a walk that reaches one has reached the top (T4070): seating below
+    /// it would put the popup INTO the topmost band.
+    other_band: bool = false,
 };
 
 /// The index in `above` the popup is inserted AFTER (i.e. placed directly
@@ -149,10 +154,94 @@ pub const ZStep = struct {
 /// T142 shape this file describes).
 pub fn seatAfter(above: []const ZStep) ?usize {
     for (above, 0..) |s, i| {
-        if (s.is_self or s.is_sibling or !s.is_visible) continue;
-        return i;
+        if (isSeat(s)) return i;
     }
     return null;
+}
+
+/// Is this the window a popup seats directly below? `seatAfter`'s test for
+/// one step, for a walker that reads the z-order one window at a time and
+/// must not stop early (T4070).
+pub fn isSeat(s: ZStep) bool {
+    return !(s.is_self or s.is_sibling or !s.is_visible);
+}
+
+/// How a walk up from the root ended, and therefore where the popup goes
+/// (T4070). `top` is only ever right when the walk reached the top of the
+/// z-order and found NOTHING visible that is not this window's: then the
+/// window already is the frontmost, and the top of the band raises it over
+/// nothing. A walk that was cut short knows no such thing - a background
+/// window routinely has hundreds of hidden windows above it - so it seats
+/// below the first foreign window it saw, hidden or not, which is still above
+/// the root and therefore still below every visible window above that.
+/// Raising an owned popup to the top drags its OWNER up with it: the whole
+/// Ghoztty window jumping in front of the app the user is in.
+pub const WalkEnd = enum { reached_top, cut_short };
+
+pub const Seat = union(enum) {
+    /// Directly below the window at this step.
+    after: usize,
+    /// The top of the band.
+    top,
+};
+
+/// The seat for a walk of `above` (nearest first) that ended as `end`.
+/// `seatAfter` decides when a visible foreign window was seen; otherwise a
+/// cut-short walk falls back to the first foreign window of any visibility,
+/// and only a walk that reached the top answers `top`. A cut-short walk that
+/// saw nothing but this window's own popups seats below the last one it saw:
+/// never the top.
+pub fn seatFor(above: []const ZStep, end: WalkEnd) Seat {
+    var w: SeatWalk = .{};
+    for (above) |s| if (w.feed(s)) |seat| return seat;
+    return w.finish(end);
+}
+
+/// `seatFor` one step at a time, for the window code's walk up the live
+/// z-order: no buffer, so no fixed cap to run out of (the pre-T4070 walk
+/// stopped after 64 windows and answered the top).
+pub const SeatWalk = struct {
+    i: usize = 0,
+    first_foreign: ?usize = null,
+
+    /// Feed the next window above (nearest first). Non-null: the seat is
+    /// decided, stop walking.
+    pub fn feed(self: *SeatWalk, s: ZStep) ?Seat {
+        if (s.other_band) return self.finish(.reached_top);
+        defer self.i += 1;
+        if (isSeat(s)) return .{ .after = self.i };
+        if (self.first_foreign == null and !s.is_self and !s.is_sibling) self.first_foreign = self.i;
+        return null;
+    }
+
+    /// The walk is over without a visible foreign window.
+    pub fn finish(self: *const SeatWalk, end: WalkEnd) Seat {
+        if (end == .reached_top or self.i == 0) return .top;
+        if (self.first_foreign) |f| return .{ .after = f };
+        return .{ .after = self.i - 1 };
+    }
+};
+
+test "seatFor: only a walk that reached the top answers top (T4070)" {
+    const hidden_foreign: ZStep = .{ .is_visible = false };
+    // Nothing visible above, and the walk saw the whole chain: top.
+    try testing.expectEqual(Seat.top, seatFor(&.{ .{ .is_sibling = true }, hidden_foreign }, .reached_top));
+    // The same, cut short: below the first foreign window, hidden or not.
+    try testing.expectEqual(Seat{ .after = 1 }, seatFor(&.{ .{ .is_sibling = true }, hidden_foreign, hidden_foreign }, .cut_short));
+    // Cut short over nothing but siblings: below the last one seen, never top.
+    try testing.expectEqual(Seat{ .after = 1 }, seatFor(&.{ .{ .is_sibling = true }, .{ .is_self = true } }, .cut_short));
+    // A visible foreign window decides whatever the ending.
+    try testing.expectEqual(Seat{ .after = 2 }, seatFor(&.{ hidden_foreign, .{ .is_sibling = true }, .{} }, .cut_short));
+    try testing.expectEqual(Seat{ .after = 2 }, seatFor(&.{ hidden_foreign, .{ .is_sibling = true }, .{} }, .reached_top));
+    // Nothing above the root at all.
+    try testing.expectEqual(Seat.top, seatFor(&.{}, .reached_top));
+    // The frontmost normal window: the walk meets the topmost band (the
+    // taskbar) first. That is the top of OUR band - never below the taskbar,
+    // which would make the popup topmost - even though the walk did not reach
+    // the end of the chain.
+    try testing.expectEqual(Seat.top, seatFor(&.{ .{ .is_sibling = true }, hidden_foreign, .{ .other_band = true }, .{} }, .cut_short));
+    // A visible foreign window before the band boundary still decides.
+    try testing.expectEqual(Seat{ .after = 1 }, seatFor(&.{ hidden_foreign, .{}, .{ .other_band = true } }, .cut_short));
 }
 
 test "seatAfter: above its siblings, below the first foreign window" {
