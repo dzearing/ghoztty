@@ -106,6 +106,7 @@ const PaneView = @import("PaneView.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const viewer_comp = @import("viewer_comp.zig");
+const viewer_band_comp = @import("viewer_band_comp.zig");
 const Window = @import("Window.zig");
 const hero_snap_schedule = @import("hero_snap_schedule.zig");
 const viewer_glass = @import("viewer_glass.zig");
@@ -468,6 +469,10 @@ comp_visual: ?chrome_comp.Obj = null,
 comp_epoch: u32 = 0,
 /// The host window is tracking a leave for the page (`TrackMouseEvent`).
 comp_tracking: bool = false,
+/// T4078: the address band as a visual in front of the page's container,
+/// placed and committed with it (`viewer_band_comp.zig`). Idle on the HWND
+/// path, where `comp_visual` is null.
+band: viewer_band_comp.Band = .{},
 
 /// The in-flight async chain's token; see the file header. Non-null from the
 /// first `start` until `deinit`, whether or not a hop is outstanding — the
@@ -5516,6 +5521,9 @@ fn attachCompPage(self: *ViewerPane) bool {
     }
     self.comp_visual = vis;
     self.comp_epoch = h.rebuilds;
+    // The band was painted before there was a page to hang over (T4078):
+    // its next paint puts it up as a visual in front of this container.
+    if (self.nav) |n| _ = w32.InvalidateRect(n.hwnd, null, 0);
     log.info("viewer pane {s}: page hosted in the window's composition tree (T4077, host rebuilds={d})", .{ self.paneId(), h.rebuilds });
     return true;
 }
@@ -5532,6 +5540,9 @@ pub fn placeCompPage(self: *ViewerPane) void {
     if (h.rebuilds != self.comp_epoch) {
         self.comp_visual = null;
         chrome_comp.Host.releaseRef(old);
+        // The band hung in the old tree (T4078): the bar's next paint (asked
+        // for by `attachCompPage`) hangs it again, in front of the new one.
+        self.band.drop(null);
         if (!self.attachCompPage()) {
             log.warn("viewer pane {s}: page lost its container after a host rebuild", .{self.paneId()});
             return;
@@ -5553,11 +5564,71 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const take = if (cdt) |t| !t.lockedByMe() else false;
     if (take) cdt.?.acquire();
     defer if (take) cdt.?.release();
+    // The address band first, uncommitted (T4078): the page's commit below
+    // carries both, so page and bar can never land in different frames.
+    const commits0 = h.commits;
+    const hole = self.navHole();
+    self.band.place(h, self.paneId(), pts[0].x, pts[0].y, rc.right - rc.left, rc.bottom - rc.top, shown, hole);
     var no_round: ?chrome_comp.Obj = null;
     h.panePlace(vis, pts[0].x, pts[0].y, clip, &no_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page place failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
     };
+    if (self.band.live(h)) {
+        const ext = viewer_comp.bandExtent(self.band.w, self.band.h, rc.right - rc.left, rc.bottom - rc.top);
+        log.debug("viewer comp place pane={s} page={d},{d} band={d},{d} band_size={d}x{d} host={d}x{d} shown={} hole={} commits={d}", .{
+            self.paneId(), pts[0].x,         pts[0].y,          self.band.x, self.band.y,
+            ext[0],        ext[1],           rc.right - rc.left, rc.bottom - rc.top, shown,
+            hole != null,  h.commits -% commits0,
+        });
+    }
+}
+
+/// The live address EDIT's rect in host client pixels while it is on screen
+/// (T4078): what the band visual cuts out for it.
+fn navHole(self: *ViewerPane) ?viewer_comp.Rect {
+    const nav = self.nav orelse return null;
+    const host = self.hwnd orelse return null;
+    return nav.editHole(host);
+}
+
+/// The nav band was just painted (T4078), from `ViewerNavBar.paintBuffered`:
+/// `px` holds `hgt` rows `stride` pixels apart, the band its left `w`
+/// columns, or null when it was painted with no buffer to read back. A
+/// composition-hosted page's band visual takes the new picture; a no-op on
+/// the HWND path.
+pub fn navBandPainted(self: *ViewerPane, px: ?[]const u32, stride: i32, w: i32, hgt: i32) void {
+    const page = self.comp_visual orelse return;
+    const win = self.parent_window;
+    const h = if (win.chrome_host) |*h| h else return;
+    // A rebuilt host: `placeCompPage` re-attaches the page, then asks again.
+    if (h.rebuilds != self.comp_epoch) return;
+    const cdt = win.comp_drag_thread;
+    const take = if (cdt) |t| !t.lockedByMe() else false;
+    if (take) cdt.?.acquire();
+    defer if (take) cdt.?.release();
+    const pixels = px orelse {
+        // Nothing to upload: the stale picture comes down, the GDI band shows.
+        if (self.band.live(h)) {
+            log.info("viewer pane {s}: address band painted without a buffer; GDI band shows (T4078)", .{self.paneId()});
+            self.band.drop(h);
+        }
+        return;
+    };
+    // GDI may still be writing the section the band was painted into.
+    _ = w32.GdiFlush();
+    self.band.upload(h, page, self.paneId(), pixels, stride, w, hgt, self.navHole());
+}
+
+/// The address field went into or out of editing (T4078): the band visual
+/// cuts the live EDIT's rect out, or closes the hole - after the band has
+/// been repainted with the printed field back in it, so the hole never
+/// closes over an empty field. A no-op on the HWND path.
+pub fn navEditChanged(self: *ViewerPane) void {
+    if (self.comp_visual == null) return;
+    const nav = self.nav orelse return;
+    if (!nav.editing) _ = w32.UpdateWindow(nav.hwnd);
+    self.placeCompPage();
 }
 
 /// Take the composition side down (T4077): the controller reference (its
@@ -5571,8 +5642,12 @@ fn dropCompPage(self: *ViewerPane) void {
     const vis = self.comp_visual orelse return;
     self.comp_visual = null;
     if (self.parent_window.chrome_host) |*h| {
-        if (h.rebuilds == self.comp_epoch) return h.paneDrop(vis);
+        if (h.rebuilds == self.comp_epoch) {
+            self.band.drop(h);
+            return h.paneDrop(vis);
+        }
     }
+    self.band.drop(null);
     chrome_comp.Host.releaseRef(vis);
 }
 

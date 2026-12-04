@@ -58,6 +58,7 @@ const w32 = @import("win32.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
 const gl_comp_present = @import("../../renderer/gl_comp_present.zig");
+const viewer_comp = @import("viewer_comp.zig");
 
 const log = std.log.scoped(.comp_chrome);
 
@@ -961,6 +962,28 @@ pub const FaceGlide = struct {
     live: bool = false,
 };
 
+/// A viewer's address band as a picture over its page (T4078): a container
+/// in the pane layer, directly in front of the page's container
+/// (`Host.viewerAdopt`) and placed at the same offset in the same commit,
+/// holding four pieces that all show one surface - the band's GDI paint -
+/// each clipped to one part of the band, so the address field's rect can be
+/// cut out while its real EDIT is on screen (`viewer_comp.bandPieces`). The
+/// pane owns it; `bandUpload` makes it and `bandDrop` ends it.
+pub const BandVis = struct {
+    visual: ?Obj = null,
+    pieces: [4]?Obj = .{ null, null, null, null },
+    surface: ?Obj = null,
+    /// The surface's size: the upload buffer's row stride by the band height.
+    sw: i32 = 0,
+    sh: i32 = 0,
+    /// The host it was made on (`Host.rebuilds`).
+    epoch: u32 = 0,
+
+    pub fn live(self: *const BandVis) bool {
+        return self.visual != null;
+    }
+};
+
 /// A pane card's shadow riding with its pane visual (T2741): its offset is
 /// the pane visual's plus `dx`, `dy` - the desk's origin already taken out -
 /// set or glided in the same commit as the pane's.
@@ -1134,6 +1157,10 @@ pub const Host = struct {
     face_failed: bool = false,
     /// Face frames uploaded since the host was built, for the log.
     face_uploads: u32 = 0,
+
+    /// Device commits this host has made (T4078): a caller that reads it
+    /// before and after a pass can say how many commits the pass took.
+    commits: u32 = 0,
 
     /// How many times this window's host was rebuilt after a device loss.
     rebuilds: u32 = 0,
@@ -1488,6 +1515,7 @@ pub const Host = struct {
             return;
         }
         try check(slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp));
+        self.commits +%= 1;
         if (stamp_next_commit) {
             stamp_next_commit = false;
             var q: i64 = 0;
@@ -2178,6 +2206,103 @@ pub const Host = struct {
         stage = "";
         log.info("viewer page container adopted into the window tree", .{});
         return vis;
+    }
+
+    /// Whether `bv` hangs in this host's tree (T4078).
+    pub fn bandCurrent(self: *const Host, bv: *const BandVis) bool {
+        return bv.visual != null and bv.epoch == self.rebuilds and self.pane_root != null;
+    }
+
+    /// Put a viewer's address band paint into `bv` (T4078): `px` holds `h`
+    /// rows `stride` pixels apart, the band its left `w` columns. The first
+    /// call (or the first under a rebuilt host) hangs the band's container in
+    /// the pane layer directly in front of `page`, the page's container.
+    /// Neither places nor commits - `bandPlace` does, so the new pixels and
+    /// the band's clip go up together. On an error `bv` may hold a part-built
+    /// band: the caller hands it to `bandDrop`.
+    pub fn bandUpload(self: *Host, bv: *BandVis, page: Obj, px: []const u32, stride: i32, w: i32, h: i32) Error!void {
+        if (w <= 0 or h <= 0 or stride < w) return error.ComFailed;
+        if (px.len < @as(usize, @intCast(stride)) * @as(usize, @intCast(h))) return error.ComFailed;
+        if (bv.visual != null and !self.bandCurrent(bv)) releaseBand(bv);
+        defer stage = "";
+        if (bv.visual == null) {
+            const root = try self.ensurePaneRoot();
+            stage = "band-visual";
+            const vis = try self.newVisual();
+            bv.* = .{ .visual = vis, .epoch = self.rebuilds };
+            const none: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+            for (&bv.pieces) |*p| {
+                const kid = try self.newVisual();
+                p.* = kid;
+                try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_clip_rect)(kid, &none));
+                try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_add_visual)(vis, kid, at_front, null));
+            }
+            // In front of the page's container: TRUE with a reference visual
+            // is "above it" (dcomp.h AddVisual).
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 1, page));
+        }
+        var fresh = false;
+        if (viewer_comp.bandSurfaceStale(bv.surface != null, bv.sw, bv.sh, stride, h)) {
+            stage = "band-surface";
+            if (bv.surface) |old| release(old);
+            bv.surface = null;
+            var surface: ?Obj = null;
+            // Opaque, like the caption band: GDI leaves the alpha byte at
+            // zero, and the band paints every pixel it covers.
+            try check(slot(*const fn (Obj, u32, u32, u32, u32, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_surface)(self.dcomp, @intCast(stride), @intCast(h), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_IGNORE, &surface));
+            const surf = surface orelse return error.ComFailed;
+            bv.surface = surf;
+            bv.sw = stride;
+            bv.sh = h;
+            for (bv.pieces) |p| try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, p.?, slot_dcomp_visual_set_content)(p.?, surf));
+            fresh = true;
+        }
+        stage = "band-upload";
+        const r = viewer_comp.bandUploadRect(fresh, stride, w, h);
+        try self.drawRect(bv.surface.?, px, stride, .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom });
+    }
+
+    /// Put `bv` at (`x`, `y`) in the client area - the page container's
+    /// offset - showing `pieces` of its picture (band-local, unused ones
+    /// empty). Commits only when `commit_now`: a caller about to place the
+    /// page commits both at once.
+    pub fn bandPlace(self: *Host, bv: *BandVis, x: i32, y: i32, pieces: [4]viewer_comp.Rect, commit_now: bool) Error!void {
+        if (!self.bandCurrent(bv)) return error.Unavailable;
+        defer stage = "";
+        stage = "band-place";
+        const vis = bv.visual.?;
+        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
+        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(y)));
+        for (bv.pieces, pieces) |p, c| {
+            const kid = p orelse return error.ComFailed;
+            const r: D2D1_RECT_F = .{
+                .left = @floatFromInt(c.left),
+                .top = @floatFromInt(c.top),
+                .right = @floatFromInt(c.right),
+                .bottom = @floatFromInt(c.bottom),
+            };
+            try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_clip_rect)(kid, &r));
+        }
+        if (commit_now) try self.commit();
+    }
+
+    /// Take `bv` off the compositor (when it hangs in this host's tree) and
+    /// drop its references. Commits, or leaves it to the batch.
+    pub fn bandDrop(self: *Host, bv: *BandVis) void {
+        const vis = bv.visual orelse return releaseBand(bv);
+        if (self.bandCurrent(bv)) {
+            _ = slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, self.pane_root.?, slot_dcomp_visual_remove_visual)(self.pane_root.?, vis);
+            self.commit() catch {};
+        }
+        releaseBand(bv);
+    }
+
+    /// Drop `bv`'s references without touching a tree (a rebuilt host's).
+    pub fn releaseBand(bv: *BandVis) void {
+        if (bv.surface) |o| release(o);
+        for (bv.pieces) |p| if (p) |o| release(o);
+        if (bv.visual) |o| release(o);
+        bv.* = .{};
     }
 
     /// Put a pane's visual at `(x, y)` in the client area, clipped to `c`

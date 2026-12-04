@@ -18,6 +18,21 @@
 #      line, and neither fetch - the HWND-hosted page has its own window, so a
 #      message to the host never reaches it. This is what makes B mean
 #      "forwarded" rather than "the page saw a click somehow".
+#   D. (T4078) knob ON: the nav band's paint goes up as a visual in front of
+#      the page's container, and every `viewer comp place` line - one
+#      placeCompPage - put the band at the page container's offset and made
+#      at most ONE device commit (0 under a held batch): band and page cannot
+#      reach the screen apart.
+#   E. (T4078) a terminal split in on the viewer's left moves the page's
+#      container, and the band moves with it in the same commit at every step;
+#      a narrower window re-uploads the band at its new width.
+#   F. (T4078) focusing the address field cuts the live EDIT's rect out of the
+#      band visual (the pane layer composes over child windows, so the EDIT
+#      would be under it), and the blur closes the hole again.
+#   Knob OFF (C) drives the same edit and resize: no band line at all.
+#
+# The divider-drag film itself (`divider-flicker.ps1 -Live`, knob on) is the
+# night-window acceptance on the T4078/T4081 cards, not this script.
 #
 # ORACLE: the log, as in viewer-html.ps1 - this runs on the background test
 # desktop, where nothing can see a rendered page. `viewer page pane=<id>
@@ -102,6 +117,56 @@ function Test-LogLine($errlog, [string]$Pattern) {
     return [bool](Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match $Pattern } | Select-Object -First 1)
 }
 
+# The log's lines from line $From on (T4078: each step reads only what it caused).
+function Get-LogLines($errlog, [int]$From = 0) {
+    if (-not (Test-Path $errlog)) { return @() }
+    $all = @(Get-Content $errlog -ErrorAction SilentlyContinue)
+    if ($From -ge $all.Count) { return @() }
+    return @($all[$From..($all.Count - 1)])
+}
+
+function Get-LogCount($errlog) {
+    if (-not (Test-Path $errlog)) { return 0 }
+    return @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+}
+
+function Wait-LogLine($errlog, [int]$From, [string]$Pattern, [int]$Seconds = 8) {
+    for ($t = 0; $t -lt ($Seconds * 4); $t++) {
+        if (@(Get-LogLines $errlog $From | Where-Object { $_ -match $Pattern }).Count -ge 1) { return $true }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
+
+# `viewer comp place` debug lines (T4078): where the page's container and the
+# band visual were put by ONE placeCompPage, and how many device commits that
+# call made (0 under a held batch, 1 otherwise; 2+ would mean the band and the
+# page went up apart).
+function Get-PlaceLines($errlog, $paneId, [int]$From = 0) {
+    $pat = "viewer comp place pane=$([regex]::Escape($paneId)) page=(-?\d+),(-?\d+) band=(-?\d+),(-?\d+) band_size=(\d+)x(\d+) host=(\d+)x(\d+) shown=(\w+) hole=(\w+) commits=(\d+)"
+    return @(Get-LogLines $errlog $From | ForEach-Object {
+        if ($_ -match $pat) {
+            [pscustomobject]@{
+                PageX = [int]$Matches[1]; PageY = [int]$Matches[2]
+                BandX = [int]$Matches[3]; BandY = [int]$Matches[4]
+                BandW = [int]$Matches[5]; BandH = [int]$Matches[6]
+                HostW = [int]$Matches[7]; HostH = [int]$Matches[8]
+                Shown = ($Matches[9] -eq 'true'); Hole = ($Matches[10] -eq 'true')
+                Commits = [int]$Matches[11]
+            }
+        }
+    })
+}
+
+function Get-UploadWidths($errlog, $paneId, [int]$From = 0) {
+    $pat = "viewer band upload pane=$([regex]::Escape($paneId)) size=(\d+)x(\d+) "
+    return @(Get-LogLines $errlog $From | ForEach-Object { if ($_ -match $pat) { [int]$Matches[1] } })
+}
+
+$WM_COMMAND = 0x0111
+$EN_KILLFOCUS = 0x0200
+$WM_APP_VIEWER_FOCUS_ADDRESS = 0x8000 + 22
+
 # The page under test: a click and a wheel each fetch a file the page host
 # logs, so the request IS the evidence that the event reached the page.
 $site = Join-Path $env:TEMP ('ghoztty-t4077-site-' + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -132,14 +197,16 @@ $WM_MOUSEWHEEL = 0x020A
 
 # Run one app with the knob as given, open the page, send the host window a
 # click and a wheel over the page. Returns what the log shows.
-function Invoke-Arm([string]$Knob, [string]$Tag) {
+function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
     Stop-RepoInstances
     if ($Knob) { $env:GHOZTTY_VIEWER_COMP = $Knob } else { Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue }
     $errlog = Join-Path $env:TEMP "ghoztty-viewer-comp-$Tag-$PID.log"
     Remove-Item $errlog -ErrorAction SilentlyContinue
     $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--session-persistence=false')
     Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
-    $res = [ordered]@{ Errlog = $errlog; Pane = $null; Doc = 0; Css = 0; Ready = 0; Click = 0; Wheel = 0; Host = [IntPtr]::Zero; Alive = $false }
+    $res = [ordered]@{ Errlog = $errlog; Pane = $null; Doc = 0; Css = 0; Ready = 0; Click = 0; Wheel = 0; Host = [IntPtr]::Zero; Alive = $false
+        BandUp = $false; HoleOn = $false; HolePlaced = 0; Nav = $false; HoleOff = $false; UnholedPlaced = 0
+        XBefore = $null; SplitPlaces = @(); WBefore = $null; ResizeWidths = @(); ResizePlaces = @(); AllPlaces = @() }
     $appPid = $app.Pid
     if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
         Write-Host "SETUP FAIL ($Tag): no GhozttyWindow"; return [pscustomobject]$res
@@ -172,6 +239,78 @@ function Invoke-Arm([string]$Knob, [string]$Tag) {
         $wwp = [IntPtr](((-120 -band 0xFFFF)) -shl 16)
         [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEWHEEL -WParam $wwp -LParam $wlp)
         $res.Wheel = Wait-Served $errlog $res.Pane 'wheeled.txt' 6
+
+        # --- T4078: the address band as a visual in front of the page ------
+        $res.BandUp = Wait-LogLine $errlog 0 "viewer pane $([regex]::Escape($res.Pane)): address band visual up in front of the page's container" 8
+        # The edit: the field takes the caret (the palette's own message), then
+        # loses it (the EDIT's EN_KILLFOCUS to its bar, as a real blur sends).
+        $mark = Get-LogCount $errlog
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_APP_VIEWER_FOCUS_ADDRESS)
+        $res.HoleOn = Wait-LogLine $errlog $mark 'address band cuts the field out for the edit' 4
+        $res.HolePlaced = 0
+        for ($t = 0; $t -lt 16 -and $res.HolePlaced -lt 1; $t++) {
+            $res.HolePlaced = @(Get-PlaceLines $errlog $res.Pane $mark | Where-Object { $_.Hole }).Count
+            if ($res.HolePlaced -lt 1) { Start-Sleep -Milliseconds 250 }
+        }
+        $nav = Get-TestChildWindow -Window $res.Host -Class 'GhozttyViewerNav' -AllowHidden
+        $res.Nav = ($nav -and $nav -ne [IntPtr]::Zero)
+        $mark = Get-LogCount $errlog
+        if ($res.Nav) {
+            $wp = [IntPtr](($EN_KILLFOCUS -shl 16) -bor 1)
+            [void](Invoke-TestMessage -Window ([IntPtr]$nav) -Message $WM_COMMAND -WParam $wp)
+        }
+        $res.HoleOff = Wait-LogLine $errlog $mark 'address band whole again after the edit' 4
+        $res.UnholedPlaced = 0
+        for ($t = 0; $t -lt 16 -and $res.UnholedPlaced -lt 1; $t++) {
+            $res.UnholedPlaced = @(Get-PlaceLines $errlog $res.Pane $mark | Where-Object { -not $_.Hole }).Count
+            if ($res.UnholedPlaced -lt 1) { Start-Sleep -Milliseconds 250 }
+        }
+
+        # A divider move: a terminal split in on the viewer's left pushes the
+        # host (and so the page's container) right.
+        $before = @(Get-PlaceLines $errlog $res.Pane 0)
+        $res.XBefore = if ($before.Count) { $before[-1].PageX } else { $null }
+        if ($Split) {
+            $mark = Get-LogCount $errlog
+            $null = & $exe +split --direction=left "--target=$target" 2>$null
+            for ($t = 0; $t -lt 40; $t++) {
+                $after = @(Get-PlaceLines $errlog $res.Pane $mark)
+                if (@($after | Where-Object { $_.PageX -ne $res.XBefore }).Count -ge 1) { break }
+                Start-Sleep -Milliseconds 250
+            }
+            # Quiet: the layout settles over several placements; wait until
+            # two polls in a row see no new one.
+            $n = -1
+            for ($t = 0; $t -lt 20; $t++) {
+                $c = @(Get-PlaceLines $errlog $res.Pane $mark).Count
+                if ($c -eq $n) { break }
+                $n = $c
+                Start-Sleep -Milliseconds 250
+            }
+            $res.SplitPlaces = @(Get-PlaceLines $errlog $res.Pane $mark)
+        }
+        # A resize: the window 120 px narrower, so the band is repainted at a
+        # new width and uploaded.
+        $mark = Get-LogCount $errlog
+        $widthsBefore = @(Get-UploadWidths $errlog $res.Pane 0)
+        $res.WBefore = if ($widthsBefore.Count) { $widthsBefore[-1] } else { $null }
+        [void](Set-TestWindowSize -Window $top -Width -120 -Height 0 -Grow)
+        # Wait for the band to be uploaded at a new width, then for the
+        # placements to go quiet.
+        for ($t = 0; $t -lt 40; $t++) {
+            if (@(Get-UploadWidths $errlog $res.Pane $mark | Where-Object { $_ -ne $res.WBefore }).Count -ge 1) { break }
+            Start-Sleep -Milliseconds 250
+        }
+        $n = -1
+        for ($t = 0; $t -lt 20; $t++) {
+            $c = @(Get-PlaceLines $errlog $res.Pane $mark).Count
+            if ($c -eq $n) { break }
+            $n = $c
+            Start-Sleep -Milliseconds 250
+        }
+        $res.ResizeWidths = @(Get-UploadWidths $errlog $res.Pane $mark)
+        $res.ResizePlaces = @(Get-PlaceLines $errlog $res.Pane $mark)
+        $res.AllPlaces = @(Get-PlaceLines $errlog $res.Pane 0)
     }
     $res.Alive = -not ($app.Process -and $app.Process.HasExited)
     $res.Leak = Test-TestDesktopLeak -ProcessId $appPid
@@ -185,7 +324,7 @@ $td = New-TestDesktop -Interactive:$Interactive
 
 try {
     # --- A + B: the knob on --------------------------------------------------
-    $on = Invoke-Arm -Knob '1' -Tag 'on'
+    $on = Invoke-Arm -Knob '1' -Tag 'on' -Split
     Assert ($null -ne $on.Pane) 'knob on: the viewer window has one pane'
     Assert (Test-LogLine $on.Errlog 'web view creating in the window''s composition tree') `
         'knob on: the web view was asked for as a composition controller'
@@ -201,6 +340,35 @@ try {
     Assert ($on.Host -ne [IntPtr]::Zero) 'knob on: the viewer host window was found'
     Assert ($on.Click -ge 1) "knob on: a click sent to the HOST window reached the page (clicked.txt x$($on.Click))"
     Assert ($on.Wheel -ge 1) "knob on: ...and a wheel turn (wheeled.txt x$($on.Wheel))"
+
+    # --- D-F (T4078): the address band as a visual in front of the page ----
+    Assert $on.BandUp 'knob on: the nav band''s paint went up as a visual in front of the page''s container (T4078)'
+    Assert (-not (Test-LogLine $on.Errlog 'address band visual failed')) 'knob on: ...and no band step fell back to GDI'
+    $places = @($on.AllPlaces)
+    $live = @($places | Where-Object { $_.BandW -gt 0 })
+    Assert ($live.Count -ge 1) "knob on: the page's placement carried the band ($($live.Count) of $($places.Count) places with a live band)"
+    $apart = @($live | Where-Object { $_.BandX -ne $_.PageX -or $_.BandY -ne $_.PageY })
+    Assert ($apart.Count -eq 0) "knob on: every placement put the band at the page container's offset ($($apart.Count) apart)"
+    $split2 = @($live | Where-Object { $_.Commits -gt 1 })
+    Assert ($split2.Count -eq 0) "knob on: every placement went up in at most ONE commit, band and page together ($($split2.Count) took more; commits seen: $((@($live | ForEach-Object { $_.Commits }) | Sort-Object -Unique) -join ','))"
+    $past = @($live | Where-Object { $_.BandW -gt $_.HostW -or $_.BandH -gt $_.HostH })
+    Assert ($past.Count -eq 0) "knob on: the band never showed past its host's client, even placed before its repaint ($($past.Count) past)"
+    # E: a divider move and a resize.
+    $moved = @($on.SplitPlaces | Where-Object { $_.BandW -gt 0 -and $_.PageX -ne $on.XBefore })
+    Assert ($moved.Count -ge 1) "knob on: a terminal split in on the left moved the page's container (x $($on.XBefore) -> $((@($moved | ForEach-Object { $_.PageX }) | Sort-Object -Unique) -join ','))"
+    Assert (@($moved | Where-Object { $_.BandX -ne $_.PageX -or $_.Commits -gt 1 }).Count -eq 0) `
+        '...and the band moved with it, in the same commit, at every step'
+    $newW = @($on.ResizeWidths | Where-Object { $_ -ne $on.WBefore })
+    Assert ($newW.Count -ge 1) "knob on: a narrower window re-uploaded the band at its new width ($($on.WBefore) -> $(($on.ResizeWidths | Sort-Object -Unique) -join ','))"
+    Assert (@($on.ResizePlaces | Where-Object { $_.BandW -gt 0 -and ($_.BandX -ne $_.PageX -or $_.Commits -gt 1) }).Count -eq 0) `
+        "...and the resize's placements kept band and page together ($(@($on.ResizePlaces).Count) places)"
+    # F: the edit cut-out.
+    Assert $on.HoleOn 'knob on: focusing the address field cut its rect out of the band visual (the live EDIT shows through)'
+    Assert ($on.HolePlaced -ge 1) "...placed with the hole ($($on.HolePlaced) placements)"
+    Assert $on.Nav 'knob on: the nav bar window was found'
+    Assert $on.HoleOff 'knob on: the blur closed the hole again'
+    Assert ($on.UnholedPlaced -ge 1) "...placed whole ($($on.UnholedPlaced) placements)"
+
     Assert $on.Alive 'knob on: the app survived'
     Assert (-not $on.Leak) 'knob on: the app never became visible on the interactive desktop'
 
@@ -212,6 +380,9 @@ try {
     Assert (-not (Test-LogLine $off.Errlog 'composition tree')) 'knob off: no composition line (the default is the child-window page)'
     Assert ($off.Click -eq 0) "knob off: the same click to the host never reaches the page (clicked.txt x$($off.Click))"
     Assert ($off.Wheel -eq 0) "knob off: ...nor the wheel (wheeled.txt x$($off.Wheel))"
+    Assert ($off.Nav) 'knob off: the nav bar window was found (the same edit was driven)'
+    Assert (-not (Test-LogLine $off.Errlog 'address band')) 'knob off: no band visual, no cut-out after the same edit and resize (the band stays GDI)'
+    Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
     Assert $off.Alive 'knob off: the app survived'
     Complete-TestBody
 } finally {
@@ -231,4 +402,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

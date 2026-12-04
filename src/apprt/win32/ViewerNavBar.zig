@@ -46,6 +46,7 @@ const ViewerPane = @import("ViewerPane.zig");
 const input = @import("../../input.zig");
 const utf16_text = @import("utf16_text.zig");
 const resize_paint = @import("resize_paint.zig");
+const viewer_comp = @import("viewer_comp.zig");
 
 const log = std.log.scoped(.viewer_nav);
 
@@ -1420,10 +1421,33 @@ fn freeBack(self: *ViewerNavBar) void {
 
 /// The whole band into `hdc` at `width` x `height`: through the back buffer
 /// and one blit when there is one (T2550), straight into `hdc` otherwise.
+///
+/// Every band paint goes through here, so this is also where a
+/// composition-hosted page's band visual takes its picture (T4078,
+/// `ViewerPane.navBandPainted`; a no-op on the HWND path).
 fn paintBuffered(self: *ViewerNavBar, hdc: w32.HDC, width: i32, height: i32) void {
-    const back = self.ensureBack(width, height) orelse return self.paint(hdc, width, height, null);
+    const back = self.ensureBack(width, height) orelse {
+        self.paint(hdc, width, height, null);
+        self.pane.navBandPainted(null, 0, width, height);
+        return;
+    };
     self.paint(back, width, height, .{ .bits = self.back_bits.?, .stride = @intCast(self.back_w) });
     _ = w32.BitBlt(hdc, 0, 0, width, height, back, 0, 0, w32.SRCCOPY);
+    const n: usize = @as(usize, @intCast(self.back_w)) * @as(usize, @intCast(self.back_h));
+    self.pane.navBandPainted(self.back_bits.?[0..n], self.back_w, width, height);
+}
+
+/// The live EDIT's rect in `host`'s client pixels while it is on screen
+/// (T4078) - the hole a composition-hosted band visual leaves for it, since
+/// that visual composes over every child window. Null while the field is the
+/// band's own printed paint.
+pub fn editHole(self: *const ViewerNavBar, host: w32.HWND) ?viewer_comp.Rect {
+    if (!self.editing or w32.IsWindowVisible(self.edit) == 0) return null;
+    var wr: w32.RECT = undefined;
+    if (w32.GetWindowRect(self.edit, &wr) == 0) return null;
+    var pts = [2]w32.POINT{ .{ .x = wr.left, .y = wr.top }, .{ .x = wr.right, .y = wr.bottom } };
+    _ = w32.MapWindowPoints(null, host, &pts, 2);
+    return .{ .left = pts[0].x, .top = pts[0].y, .right = pts[1].x, .bottom = pts[1].y };
 }
 
 /// The back buffer's pixels, for a glass band copied in without a GDI call.
@@ -1479,6 +1503,8 @@ fn beginEdit(self: *ViewerNavBar) void {
     self.syncEdit();
     self.editing = true;
     self.syncEditVisible(self.fieldWidth());
+    // A composition band visual cuts the live field out (T4078).
+    self.pane.navEditChanged();
 }
 
 /// The field lost focus: back to the printed image. The scroll returns to the
@@ -1490,6 +1516,8 @@ fn endEdit(self: *ViewerNavBar) void {
     self.syncEditVisible(self.fieldWidth());
     // Typing may have changed the text; the print is stale either way.
     self.fieldChanged();
+    // ...and a composition band visual closes the hole over it (T4078).
+    self.pane.navEditChanged();
 }
 
 /// Whether bar-local (x, y) is over the painted address field.
