@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-03T20:10:18-08:00",
-    "commit":  "3725641b19",
+    "generated":  "2026-12-03T20:56:05-08:00",
+    "commit":  "e14cef9e38",
     "uncommitted":  [
 
                     ],
@@ -1594,7 +1594,7 @@
                   "test/win32/pane-ingest-ab.ps1":  "5e6aff0e0aaf6c5557507b79354171161e1a4a198d6ee5d3f9c1af3e23d42621",
                   "test/win32/pane-ingest-lag.ps1":  "1edc18cdbb6b7cf3450ee030f4a674d3a94e77b7d96a63a70e4a3d9197616dcf",
                   "test/win32/pane-sidebar.ps1":  "ca39c3b6ef8818b23ca6f68ce734833f7f89b0e60430f3b739bba45da968080e",
-                  "test/win32/pane-sidebar-actions.ps1":  "f522881b34a6f7bf2359255759c7dc3fd1cf441bd234d104874bc8dd5d70862b",
+                  "test/win32/pane-sidebar-actions.ps1":  "30ba2026d1725b46f170f592bbde63d67f5c29b361fb981a516da75e2259ec8e",
                   "test/win32/pane-sidebar-activity.ps1":  "dc4f2eb43ad53d37c5b3da2b921227a67191d59a5c90f6e6dcbaf094096628a6",
                   "test/win32/pane-sidebar-add.ps1":  "c7ed6fc37ac65afb363beeedcb5b6c8c230d9223528d3e097e01d6e7f082090a",
                   "test/win32/pane-sidebar-all-windows.ps1":  "5a77762004ea84298bce82659b5f47bf222e0be17a2a701b294440461921ef57",
