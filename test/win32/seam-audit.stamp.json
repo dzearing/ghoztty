@@ -1,12 +1,10 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-03T15:50:47-08:00",
-    "commit":  "c582591fbc",
+    "generated":  "2026-12-03T16:27:19-08:00",
+    "commit":  "14c774bad0",
     "uncommitted":  [
-                        "src/renderer/gl_comp_present.zig",
-                        "src/renderer/OpenGL.zig",
-                        "test/win32/seam-audit.registry.json"
+                        "src/renderer/cell.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -656,7 +654,7 @@
                   "src/remote/wp4_e2e.zig":  "3e9e478bce138dec04eb191c830f614fe269a3a8ff8638e5e1d7161c0617e0fe",
                   "src/remote/ws_client.zig":  "e5ebe28e8a2e5442c596a12fcaa6468d9646d9aaeaa08c40e5f1dce1e71370c2",
                   "src/renderer/backend.zig":  "6c17bdd1d4eeb9eda89fc7259147fd4e28b207a684dece941104c6e1e6cf5b79",
-                  "src/renderer/cell.zig":  "e7b1395f5740944729142bdb88371003d61839c05f0baef19ccd64a6642663f5",
+                  "src/renderer/cell.zig":  "614f84869215b7f98dc72ec53280632912855c25c4fc4ae512fe53b9b3e4a065",
                   "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",

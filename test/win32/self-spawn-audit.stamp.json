@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-03T15:51:30-08:00",
-    "commit":  "c582591fbc",
+    "generated":  "2026-12-03T16:28:02-08:00",
+    "commit":  "14c774bad0",
     "uncommitted":  [
 
                     ],
@@ -1061,7 +1061,7 @@
                   "src/remote_test_client_main.zig":  "61984e801459beaec019afd7d56f2c141b8c04165726ba7213e033544c740855",
                   "src/renderer.zig":  "5a9760020ed9a09f30cf79a9a5703018d8e324dbec197734c4811fc980ef16a9",
                   "src/renderer/backend.zig":  "6c17bdd1d4eeb9eda89fc7259147fd4e28b207a684dece941104c6e1e6cf5b79",
-                  "src/renderer/cell.zig":  "e7b1395f5740944729142bdb88371003d61839c05f0baef19ccd64a6642663f5",
+                  "src/renderer/cell.zig":  "614f84869215b7f98dc72ec53280632912855c25c4fc4ae512fe53b9b3e4a065",
                   "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",

@@ -60,19 +60,18 @@ pub const Contents = struct {
     bg_cells: []shaderpkg.CellBg = &.{},
 
     /// The ArrayListCollection which holds all of the foreground cells. When
-    /// sized with Contents.resize the individual ArrayLists are given enough
-    /// room that they can hold a single row with #cols glyphs, underlines, and
-    /// strikethroughs; however, appendAssumeCapacity MUST NOT be used since
+    /// sized with Contents.resize a new row's ArrayList is given room for one
+    /// glyph per column (T3010) and grows on demand when a row also carries
+    /// decorations; appendAssumeCapacity MUST NOT be used since
     /// it is possible to exceed this with combining glyphs that add a glyph
     /// but take up no column since they combine with the previous one, as
     /// well as with fonts that perform multi-substitutions for glyphs, which
     /// can result in a similar situation where multiple glyphs reside in the
     /// same column.
     ///
-    /// Allocations should nevertheless be exceedingly rare since hitting the
-    /// initial capacity of a list would require a row filled with underlined
-    /// struck through characters, at least one of which is a multi-glyph
-    /// composite.
+    /// A row's list keeps the capacity it grew to across frames and across
+    /// resizes that keep the row (T2978), so a decorated row allocates once,
+    /// not once per frame.
     ///
     /// Rows are indexed as Contents.fg_rows[y + 1], because the first list in
     /// the collection is reserved for the cursor, which must be the first item
@@ -94,49 +93,101 @@ pub const Contents = struct {
         alloc: Allocator,
         size: renderer.GridSize,
     ) Allocator.Error!void {
-        self.size = size;
-
-        const cell_count = @as(usize, size.columns) * @as(usize, size.rows);
-
-        const bg_cells = try alloc.alloc(shaderpkg.CellBg, cell_count);
-        errdefer alloc.free(bg_cells);
-        @memset(bg_cells, .{ 0, 0, 0, 0 });
-
-        // The foreground lists can hold 3 types of items:
-        // - Glyphs
-        // - Underlines
-        // - Strikethroughs
-        // So we give them an initial capacity of size.columns * 3, which will
-        // avoid any further allocations in the vast majority of cases. Sadly
-        // we can not assume capacity though, since with combining glyphs that
-        // form a single grapheme, and multi-substitutions in fonts, the number
-        // of glyphs in a row is theoretically unlimited.
+        // A resize happens on every step of a window or divider drag, so it
+        // reuses what it already holds instead of rebuilding everything
+        // (T2978): the background array is only reallocated when the cell
+        // count changes, and the per-row glyph lists of rows that survive the
+        // resize keep their storage. Only rows that are new get a list.
         //
-        // We have size.rows + 2 lists because indexes 0 and size.rows - 1 are
+        // The foreground lists can hold glyphs, underlines, strikethroughs
+        // and overlines, but a typical row is one glyph per column with no
+        // decorations, so a new row starts at size.columns and grows on
+        // demand through `add` (T3010; it used to start at 3x, about 0.7 MB
+        // per pane at 160x45 that was almost never touched). We can not
+        // assume capacity anyway: with combining glyphs that form a single
+        // grapheme, and multi-substitutions in fonts, the number of glyphs in
+        // a row is theoretically unlimited.
+        //
+        // We have size.rows + 2 lists because indexes 0 and size.rows + 1 are
         // used for special lists containing the cursor cell which need to
-        // be first and last in the buffer, respectively.
-        var fg_rows: ArrayListCollection(shaderpkg.CellText) = try .init(
-            alloc,
-            size.rows + 2,
-            size.columns * 3,
-        );
-        errdefer fg_rows.deinit(alloc);
+        // be first and last in the buffer, respectively. They hold one cell.
+        const cell_count = @as(usize, size.columns) * @as(usize, size.rows);
+        const new_count: usize = @as(usize, size.rows) + 2;
+        const old_lists = self.fg_rows.lists;
+        const old_rows: usize = if (old_lists.len >= 2) old_lists.len - 2 else 0;
+        const kept_rows = @min(old_rows, @as(usize, size.rows));
 
-        // We don't need 3*cols worth of cells for the cursor lists, so we can
-        // replace them with smaller lists. This is technically a tiny bit of
-        // extra work but resize is not a hot function so it's worth it to not
-        // waste the memory.
-        fg_rows.lists[0].deinit(alloc);
-        fg_rows.lists[0] = try .initCapacity(alloc, 1);
-        fg_rows.lists[size.rows + 1].deinit(alloc);
-        fg_rows.lists[size.rows + 1] = try .initCapacity(alloc, 1);
+        // Every allocation happens before anything is changed, so a failure
+        // leaves the old contents intact.
+        const new_bg: ?[]shaderpkg.CellBg = if (self.bg_cells.len != cell_count)
+            try alloc.alloc(shaderpkg.CellBg, cell_count)
+        else
+            null;
+        errdefer if (new_bg) |bg| alloc.free(bg);
+
+        const ListT = std.ArrayListUnmanaged(shaderpkg.CellText);
+        const new_lists: ?[]ListT = if (old_lists.len != new_count)
+            try alloc.alloc(ListT, new_count)
+        else
+            null;
+        errdefer if (new_lists) |l| alloc.free(l);
+
+        // The lists the resize has to create: the rows past the old row
+        // count, plus the two cursor lists when there were none before.
+        const fresh_cursors = old_lists.len < 2;
+        var fresh: [2]ListT = .{ .empty, .empty };
+        errdefer for (&fresh) |*l| l.deinit(alloc);
+        if (fresh_cursors) {
+            fresh[0] = try .initCapacity(alloc, 1);
+            fresh[1] = try .initCapacity(alloc, 1);
+        }
+        const lists = new_lists orelse old_lists;
+        var made: usize = 0;
+        errdefer for (lists[1 + kept_rows ..][0..made]) |*l| l.deinit(alloc);
+        for (lists[1 + kept_rows ..][0 .. size.rows - kept_rows]) |*l| {
+            l.* = try .initCapacity(alloc, size.columns);
+            made += 1;
+        }
 
         // Perform the swap, no going back from here.
         errdefer comptime unreachable;
-        alloc.free(self.bg_cells);
-        self.fg_rows.deinit(alloc);
-        self.bg_cells = bg_cells;
-        self.fg_rows = fg_rows;
+        if (new_lists) |l| {
+            // Move the surviving rows and both cursor lists across, and drop
+            // the rows the grid lost.
+            if (fresh_cursors) {
+                l[0] = fresh[0];
+                l[new_count - 1] = fresh[1];
+            } else {
+                @memcpy(l[1..][0..kept_rows], old_lists[1..][0..kept_rows]);
+                for (old_lists[1 + kept_rows ..][0 .. old_rows - kept_rows]) |*dropped| {
+                    dropped.deinit(alloc);
+                }
+                l[0] = old_lists[0];
+                l[new_count - 1] = old_lists[old_lists.len - 1];
+            }
+            alloc.free(old_lists);
+            self.fg_rows.lists = l;
+        }
+        if (new_bg) |bg| {
+            alloc.free(self.bg_cells);
+            self.bg_cells = bg;
+        }
+        @memset(self.bg_cells, .{ 0, 0, 0, 0 });
+
+        // A row that once held a much wider grid gives the excess back, so
+        // shrinking a pane does not pin its widest row's storage forever.
+        for (self.fg_rows.lists[1..][0..kept_rows]) |*l| {
+            l.clearRetainingCapacity();
+            if (l.capacity > @as(usize, size.columns) * 4) {
+                // Freed outright rather than shrunk: a shrink cannot fail
+                // here only if it frees, and the row regrows on demand.
+                l.deinit(alloc);
+                l.* = .empty;
+            }
+        }
+        self.fg_rows.lists[0].clearRetainingCapacity();
+        self.fg_rows.lists[new_count - 1].clearRetainingCapacity();
+        self.size = size;
     }
 
     /// Reset the cell contents to an empty state without resizing.
@@ -503,6 +554,97 @@ test "Contents clear last added content" {
     try testing.expectEqual(bg_cell_1, c.bgCell(1, 4).*);
     // Fg row index is +1 because of cursor list at start
     try testing.expectEqual(fg_cell_1, c.fg_rows.lists[2].items[0]);
+}
+
+test "Contents resize reuses its rows instead of rebuilding them (T2978)" {
+    const testing = std.testing;
+    var counting = testing.FailingAllocator.init(testing.allocator, .{});
+    const alloc = counting.allocator();
+
+    var c: Contents = .{};
+    defer c.deinit(alloc);
+    try c.resize(alloc, .{ .rows = 45, .columns = 160 });
+
+    // New rows start at one cell per column, not three (T3010); the cursor
+    // lists hold exactly one cell.
+    try testing.expectEqual(@as(usize, 47), c.fg_rows.lists.len);
+    try testing.expectEqual(@as(usize, 1), c.fg_rows.lists[0].capacity);
+    try testing.expectEqual(@as(usize, 1), c.fg_rows.lists[46].capacity);
+    for (c.fg_rows.lists[1..46]) |l| try testing.expectEqual(@as(usize, 160), l.capacity);
+
+    // Put content in a row, so the resize has something to invalidate.
+    try c.add(alloc, .text, .{ .atlas = .grayscale, .grid_pos = .{ 3, 2 }, .color = .{ 0, 0, 0, 1 } });
+    c.bgCell(2, 3).* = .{ 1, 2, 3, 4 };
+
+    // A column-only step (the common divider-drag step) touches nothing but
+    // the background array: one allocation, where it used to be 48.
+    var before = counting.allocations;
+    try c.resize(alloc, .{ .rows = 45, .columns = 161 });
+    try testing.expectEqual(@as(usize, 1), counting.allocations - before);
+    try testing.expectEqual(@as(usize, 0), c.fg_rows.lists[3].items.len);
+    for (0..45) |y| for (0..161) |x| try testing.expectEqual(shaderpkg.CellBg{ 0, 0, 0, 0 }, c.bgCell(y, x).*);
+
+    // A step to the same cell count reallocates nothing at all.
+    before = counting.allocations;
+    try c.resize(alloc, .{ .rows = 45, .columns = 161 });
+    try testing.expectEqual(@as(usize, 0), counting.allocations - before);
+
+    // Growing by two rows: the background, the list array and two new rows.
+    before = counting.allocations;
+    try c.resize(alloc, .{ .rows = 47, .columns = 161 });
+    try testing.expectEqual(@as(usize, 4), counting.allocations - before);
+    try testing.expectEqual(@as(usize, 49), c.fg_rows.lists.len);
+    try testing.expectEqual(@as(usize, 1), c.fg_rows.lists[48].capacity);
+    try testing.expectEqual(@as(usize, 161), c.fg_rows.lists[47].capacity);
+
+    // Shrinking by rows creates no row lists; the cursor lists move to the
+    // new ends and still work.
+    before = counting.allocations;
+    try c.resize(alloc, .{ .rows = 10, .columns = 161 });
+    try testing.expectEqual(@as(usize, 2), counting.allocations - before);
+    try testing.expectEqual(@as(usize, 12), c.fg_rows.lists.len);
+    const cursor: shaderpkg.CellText = .{ .atlas = .grayscale, .bools = .{ .is_cursor_glyph = true }, .grid_pos = .{ 1, 1 }, .color = .{ 0, 0, 0, 1 } };
+    c.setCursor(cursor, .bar);
+    try testing.expectEqual(cursor, c.fg_rows.lists[11].items[0]);
+    c.setCursor(cursor, .block);
+    try testing.expectEqual(cursor, c.fg_rows.lists[0].items[0]);
+}
+
+test "Contents resize gives back a row's storage after a big shrink (T2978)" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var c: Contents = .{};
+    defer c.deinit(alloc);
+    try c.resize(alloc, .{ .rows = 4, .columns = 400 });
+    try c.resize(alloc, .{ .rows = 4, .columns = 20 });
+
+    // 400 > 4 x 20, so the kept rows are freed and regrow on demand.
+    for (c.fg_rows.lists[1..5]) |l| try testing.expectEqual(@as(usize, 0), l.capacity);
+    try c.add(alloc, .text, .{ .atlas = .grayscale, .grid_pos = .{ 0, 0 }, .color = .{ 0, 0, 0, 1 } });
+    try testing.expectEqual(@as(usize, 1), c.fg_rows.lists[1].items.len);
+
+    // A small shrink keeps the storage.
+    var d: Contents = .{};
+    defer d.deinit(alloc);
+    try d.resize(alloc, .{ .rows = 4, .columns = 400 });
+    try d.resize(alloc, .{ .rows = 4, .columns = 399 });
+    try testing.expectEqual(@as(usize, 400), d.fg_rows.lists[2].capacity);
+}
+
+fn resizeSequence(alloc: Allocator) !void {
+    var c: Contents = .{};
+    defer c.deinit(alloc);
+    try c.resize(alloc, .{ .rows = 3, .columns = 5 });
+    try c.add(alloc, .text, .{ .atlas = .grayscale, .grid_pos = .{ 1, 1 }, .color = .{ 0, 0, 0, 1 } });
+    try c.resize(alloc, .{ .rows = 6, .columns = 5 });
+    try c.resize(alloc, .{ .rows = 6, .columns = 7 });
+    try c.resize(alloc, .{ .rows = 2, .columns = 30 });
+    try c.resize(alloc, .{ .rows = 2, .columns = 3 });
+}
+
+test "Contents resize leaks nothing when any allocation fails (T2978)" {
+    try std.testing.checkAllAllocationFailures(std.testing.allocator, resizeSequence, .{});
 }
 
 test "Contents with zero-sized screen" {
