@@ -1,0 +1,9 @@
+{
+  "version": "1.57.14",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Editing the config file outside the app now takes effect in the running app, so turning auto-update off is obeyed." }
+      ] }
+  ]
+}
