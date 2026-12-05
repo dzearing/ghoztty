@@ -4634,6 +4634,30 @@ $GuardTable = @(
             'test\win32\update-graceful.ps1'
         )
     },
+    # The user's 2026-12-04 report (T4101): after an update every session came
+    # back except the main Claude one. A real update between two DIFFERENT
+    # published releases, over four sessions - two shells and two full-screen
+    # node programs (one typed at a prompt, one the pane's command) in the
+    # last-focused window - asserting every holder, every node pid, every
+    # per-pane restore verdict and every program's input, before and after the
+    # agent hands itself off to the new build.
+    [pscustomobject]@{
+        Name   = 'update-sessions-survive'
+        Script = 'test\win32\update-sessions-survive.ps1'
+        Stamp  = 'test\win32\update-sessions-survive.stamp.json'
+        Covers = @(
+            'src\apprt\win32\update_apply.zig',
+            'src\apprt\win32\update_install.zig',
+            'src\apprt\win32\install_prepare.zig',
+            'src\apprt\win32\restore_pane_verdict.zig',
+            'src\remote\agent\holder_adopt.zig',
+            'src\remote\agent\handoff.zig',
+            'scripts\msi-test-identity.ps1',
+            'test\win32\lib\ThrowawayProduct.ps1',
+            'test\win32\lib\UserInstallSentinel.ps1',
+            'test\win32\update-sessions-survive.ps1'
+        )
+    },
     # The proof that a real-msiexec harness never reached the user's installed
     # Ghoztty (T3394): the package pre-flight, the install snapshot and the
     # installer-event filter, each measured against a state it must catch -
