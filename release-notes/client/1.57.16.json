@@ -1,0 +1,12 @@
+{
+  "version": "1.57.16",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A viewer's find and contents cards now show over a composition-hosted page instead of under it, behind GHOZTTY_VIEWER_COMP=1." },
+        { "text": "A divider drag now moves a composition-hosted web page with the terminal beside it, instead of a frame behind." },
+        { "text": "A web pane opened while a screen reader is running now uses the readable window drawing instead of the composition drawing screen readers cannot read." },
+        { "text": "A web pane that is already open now switches to the readable drawing when a screen reader starts, and back when it stops, keeping its page and scroll position." }
+      ] }
+  ]
+}
