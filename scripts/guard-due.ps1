@@ -1125,6 +1125,19 @@ $GuardTable = @(
             'src\build\GhosttyExe.zig'
         )
     },
+    # The side-by-side install's stable launcher (T4117, T4088 step 1): which
+    # app-<v> folder it runs and the byte-for-byte command line it hands on.
+    [pscustomobject]@{
+        Name   = 'sbs-launcher'
+        Script = 'test\win32\sbs-launcher.ps1'
+        Stamp  = 'test\win32\sbs-launcher.stamp.json'
+        Covers = @(
+            'test\win32\sbs-launcher.ps1',
+            'src\apprt\win32\sbs_layout.zig',
+            'src\apprt\win32\sbs_launcher_main.zig',
+            'src\build\GhosttyLauncher.zig'
+        )
+    },
     # A new window opens in the focused pane's directory, never System32,
     # under session persistence (T144/T185): the CLI verb, the home fallback,
     # the config template self-heal and the agent-side cwd forwarding.

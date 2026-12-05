@@ -396,6 +396,14 @@ pub fn build(b: *std.Build) !void {
                 // cached images back over them.
                 b.step("setup", "Build ghoztty-setup.exe alone (T2198; embeds -Dsetup-msi)")
                     .dependOn(&setup.install_step.step);
+
+                // T4117 (T4088 step 1): the side-by-side install's stable
+                // launcher. Built beside the exe for test/win32/sbs-launcher.ps1;
+                // not yet part of any package.
+                const launcher = buildpkg.GhosttyLauncher.init(b, &config);
+                launcher.install();
+                install_unlock.guardArtifact(launcher.gui_step);
+                install_unlock.guardInstallFile(launcher.console_step);
             }
 
             // Linux (T3337): the GTK app finds ghoztty-agent beside itself

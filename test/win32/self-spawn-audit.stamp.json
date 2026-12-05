@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-05T10:55:59-08:00",
-    "commit":  "37d6c85c5f",
+    "generated":  "2026-12-05T12:01:51-08:00",
+    "commit":  "28297ebc05",
     "uncommitted":  [
 
                     ],
@@ -179,7 +179,7 @@
                   "src/apprt/structs.zig":  "5690ddd03492459eb0416624b5a11ccba92e1f840a6b6c338e6983f08b4f5d61",
                   "src/apprt/surface.zig":  "7a465159bfaeb123ab88dfffdd810ab0b593800ce58df9911264ff3ab0b8d494",
                   "src/apprt/unit_tests.zig":  "0e8ae06f2fe25950574b699ad1337b89f9cdd07a6f474678ee78608e676e1bdf",
-                  "src/apprt/win32.zig":  "cee3eef8851ea91f034eced69aba14ce51757ddf5790f354857039963ff43cf5",
+                  "src/apprt/win32.zig":  "d8723f8b9e385d502bdea8da5f3de9c77d0c59872c860a7faeef88e3e2d2937b",
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
                   "src/apprt/win32/about_rows.zig":  "1de3a206f3363acd1957233f53ff207dad9cb8984b5579f7198c5222ccf91078",
                   "src/apprt/win32/activation_trace.zig":  "2750276265c391ccf3df1a785ba07e9b65c23a406290ea332179054e0c260aa1",
@@ -508,6 +508,8 @@
                   "src/apprt/win32/runtime_probe.zig":  "e9a8927087558063833d30e15d1cbd1b0f3648ead5f24a8616415e3b3efb6254",
                   "src/apprt/win32/RuntimeIntegration.zig":  "7204e96380cabe6bb265f69d26817f5c5360ae2aef99acd6ac0d2517d69165a3",
                   "src/apprt/win32/sample_gate.zig":  "5984ec3f9f607c5437c4c49cd5e26defda53e10205fa17e19f40d10d81fb1080",
+                  "src/apprt/win32/sbs_launcher_main.zig":  "c04acebd1c2cc2359dadbc219d5b5f83749e3fb268a327ff8f3b20109b13f2af",
+                  "src/apprt/win32/sbs_layout.zig":  "acb3ff19fc02ce9eac06f67d280d3217427d7f9c01d0212c48a42a5c8e93288a",
                   "src/apprt/win32/screen_capture.zig":  "607dc7af49664c1d481275c89183a0a2a88ff1d5b84070afab7339bcf6b05d62",
                   "src/apprt/win32/Scrollbar.zig":  "192197a0530e29b3c7981263b35b194000a3bee8b87e9a35302242921386b513",
                   "src/apprt/win32/session_disconnect.zig":  "48e500d2b9b46d62ba035fa218d792e4a6047d35065952cb3428ebc0c40db025",
@@ -693,6 +695,7 @@
                   "src/build/GhosttyExe.zig":  "70da73ddeccdd92097081b79b1b3650e81f18665be71b783378af1ab78576a2c",
                   "src/build/GhosttyFrameData.zig":  "4f1b7bcf08d34cadeace4900651bf5c6ae8108f08c22c30e55151b297f76bcdd",
                   "src/build/GhosttyI18n.zig":  "6b5d2799d1ea73d12c7e4cd8dfcd406bbde9be1e0f27287691b6a725584a1eef",
+                  "src/build/GhosttyLauncher.zig":  "ea0b00f3a92f9f762836fbe48f56a45c7918da7d5923228ada42f71779f81f5e",
                   "src/build/GhosttyLib.zig":  "8ca33e379424745184f1edfe87ebca0a3de66da0c69264a05cc61399e98cd5a7",
                   "src/build/GhosttyLibVt.zig":  "d17a522030b3fc9400efad11da49d3f2a0587b84e42dc879caf1cb2183b8b4cb",
                   "src/build/GhosttyMsiCa.zig":  "db2997ff27a9bc7ef87f4315336584a4cae0b8a869baeb63de88720fa58195c2",
@@ -714,7 +717,7 @@
                   "src/build/LaneStamp.zig":  "0cd0380e6d468f65f79f90150bdd354340bb4cf8c65f5f5216b88badb5484c02",
                   "src/build/LibtoolStep.zig":  "0236983b8c58c7e4f354acb871c0a8615eaf38bef951bdc50e96a006e8784f68",
                   "src/build/LipoStep.zig":  "ed7565d9548ace72aa31ded21f065f8ebb5c59d7365dd600e33885f711fe4ec3",
-                  "src/build/main.zig":  "6fada06fbc9062b38abb578a906d5b5b82e9de1a06c23278d4ac7b289670626a",
+                  "src/build/main.zig":  "8597860344dc7c4300d37cdcb4a38f8c50f31e950877c4746f365fb667769a07",
                   "src/build/mdgen/main_ghostty_1.zig":  "9d9a76408c39cc968b9614a6d2c534a2afbc09f731abc5e8ca0de90268ec2c0f",
                   "src/build/mdgen/main_ghostty_5.zig":  "a5f41c22eec6924b488eae0903f4845e1d66a0f8ae7e2d83e7421a90dbb2033f",
                   "src/build/mdgen/mdgen.zig":  "2f8cfa6997cb4c95935a1e6a05d06ab4ee8c70a66c525b4ad7b2562283058ff3",
@@ -1290,6 +1293,6 @@
                   "src/unicode/symbols_uucode.zig":  "cb6ae86fe8549c435e11a2e038960aa9cae907aa89aa14598f8b6416c51b61ce",
                   "test/win32/lib/SelfSpawnAudit.ps1":  "97af60fbd58ea585cf651d137c4e35e0a1d3b35cea6a71bd3498117339d70999",
                   "test/win32/self-spawn-audit.ps1":  "f7be29f3b35947dbefe27866db48ad4524996c2486c748a0641c5012f1acb13a",
-                  "test/win32/self-spawn-audit.registry.json":  "b526f94d169dd717ca282e4db6aa599d84cc6dd0f3cd003256227396df2b20a0"
+                  "test/win32/self-spawn-audit.registry.json":  "83f725f6af5d8d301d69f629e8c6031fb589493aa7f8431dbca3035993c155a0"
               }
 }
