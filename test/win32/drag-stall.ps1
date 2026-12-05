@@ -48,6 +48,15 @@
 #   sidebar-off : the same with GHOZTTY_COMP_DRAG_THREAD=0: no thread at all
 #               (the negative control - before T2815 this was every
 #               sidebar-edge drag).
+#   viewer    : T4085. A viewer split in on the right, its page hosted in
+#               the window's composition tree (GHOZTTY_VIEWER_COMP=1), stall
+#               -StallMs, thread on. The thread's model carries the page's
+#               container (and the address band and card mirror riding its
+#               offset) with its leading edge on the gutter - the `divider
+#               drag thread viewers pages=N moving=N` line - and the divider
+#               keeps advancing through the stall.
+#   viewer-hwnd : the same with the knob off (the control): the page is a
+#               child window, so the thread is given no viewer page at all.
 #   caploss, close, glide : T2816 - a drag ended by capture loss, by the
 #               window closing, and a drag that folds/unfolds panes under the
 #               live thread (described at Invoke-LifeArm). The close arm went
@@ -108,7 +117,7 @@ $dark = ($display -eq 'off' -or $display -eq 'dimmed')
 function ClockIdle($t, [int]$min) { $dark -and ($null -eq $t -or $t.TicksInStall -lt $min) }
 
 $knobs = 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_PERF', 'GHOZTTY_COMP_DRAG_THREAD',
-'GHOZTTY_DEBUG_DRAG_STALL_MS', 'GHOZTTY_DEBUG_DRAG_CURSOR_FILE'
+'GHOZTTY_DEBUG_DRAG_STALL_MS', 'GHOZTTY_DEBUG_DRAG_CURSOR_FILE', 'GHOZTTY_VIEWER_COMP'
 # The pointer the composition thread reads (GHOZTTY_DEBUG_DRAG_CURSOR_FILE),
 # written on its own .NET thread every 2 ms along the drag's path.
 Add-Type -TypeDefinition @"
@@ -158,6 +167,14 @@ function Get-VisiblePanes([IntPtr]$top) {
     return @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object Visible)
 }
 
+# The two panes an arm drags between: terminals, or (T4085) the terminal and
+# the viewer host split in beside it.
+function Get-ArmPanes([IntPtr]$top, [bool]$viewer) {
+    $out = @(Get-VisiblePanes $top)
+    if ($viewer) { $out += @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer' | Where-Object Visible) }
+    return @($out)
+}
+
 function Get-ThreadLines([string]$log, [string]$kind = 'divider') {
     $out = @()
     if (-not (Test-Path $log)) { return @() }
@@ -199,6 +216,19 @@ function Get-CompLine([string]$log, [string]$kind = 'divider') {
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
         if ($l -match ($kind + ' drag comp commits=(\d+) mean_commit_us=(\d+) max_commit_us=(\d+)')) {
             $last = [pscustomobject]@{ Commits = [int]$Matches[1]; MeanUs = [int]$Matches[2]; MaxUs = [int]$Matches[3] }
+        }
+    }
+    return $last
+}
+
+# T4085: the composition-hosted viewer pages the thread moved with the
+# panes (`<kind> drag thread viewers pages=N moving=N`), the last drag's.
+function Get-ViewerLine([string]$log, [string]$kind = 'divider') {
+    if (-not (Test-Path $log)) { return $null }
+    $last = $null
+    foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
+        if ($l -match ($kind + ' drag thread viewers pages=(\d+) moving=(\d+)')) {
+            $last = [pscustomobject]@{ Pages = [int]$Matches[1]; Moving = [int]$Matches[2] }
         }
     }
     return $last
@@ -248,6 +278,13 @@ function Invoke-Arm([string]$arm) {
     $env:GHOZTTY_DEBUG_DRAG_CURSOR_FILE = $cursorFile
     if ($arm -ne 'nostall') { $env:GHOZTTY_DEBUG_DRAG_STALL_MS = "$StallMs" }
     if ($arm -eq 'off' -or $arm -eq 'sidebar-off') { $env:GHOZTTY_COMP_DRAG_THREAD = '0' }
+    # T4085: the viewer arms split a viewer in on the right instead of a
+    # terminal - its page composition-hosted in 'viewer', a child window in
+    # 'viewer-hwnd' (the negative control: nothing for the thread to take).
+    $viewerArm = ($arm -like 'viewer*')
+    if ($arm -eq 'viewer') { $env:GHOZTTY_VIEWER_COMP = '1' }
+    $page = Join-Path $outDir "$arm-page.html"
+    if ($viewerArm) { Set-Content -LiteralPath $page -Value '<!doctype html><html><body style="background:#2a6"><h1>T4085</h1></body></html>' -Encoding ascii }
     $launch = @('--config-default-files=false', '--background=#101014', '--session-persistence=false')
     if ($kind -eq 'sidebar') { $launch += '--macos-pane-sidebar=expanded' }
     $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments $launch
@@ -259,13 +296,21 @@ function Invoke-Arm([string]$arm) {
         $width = if ($kind -eq 'sidebar') { 1600 } else { 1400 }
         [void](Set-TestWindowPos -Window ([IntPtr]$top) -X 40 -Y 40 -Width $width -Height 800)
         Start-Sleep -Milliseconds 800
-        & $exe +split --direction=right 2>&1 | Out-Null
+        if ($viewerArm) { [void](Invoke-Cli @('+split', '--direction=right', "--view=$page")) }
+        else { & $exe +split --direction=right 2>&1 | Out-Null }
         for ($t = 0; $t -lt 40; $t++) {
             Start-Sleep -Milliseconds 250
-            if (@(Get-VisiblePanes ([IntPtr]$top)).Count -ge 2) { break }
+            if (@(Get-ArmPanes ([IntPtr]$top) $viewerArm).Count -ge 2) { break }
+        }
+        # A viewer's page is hung in the tree once its web view is up.
+        if ($arm -eq 'viewer') {
+            for ($t = 0; $t -lt 60; $t++) {
+                if (@(Select-String -LiteralPath $log -Pattern 'page hosted in the window.s composition tree' -ErrorAction SilentlyContinue).Count -ge 1) { break }
+                Start-Sleep -Milliseconds 250
+            }
         }
         Start-Sleep -Milliseconds 600
-        $panes = @(Get-VisiblePanes ([IntPtr]$top) | Sort-Object Left)
+        $panes = @(Get-ArmPanes ([IntPtr]$top) $viewerArm | Sort-Object Left)
         if ($panes.Count -lt 2) { throw "arm ${arm}: the split never showed two panes" }
         $target = [IntPtr]$top
         $v = $speed
@@ -343,8 +388,10 @@ function Invoke-Arm([string]$arm) {
         # Why a stall tick wrote nothing (same travel / no model / dead / no cursor).
         $skips = @(Select-String -LiteralPath $log -Pattern "$kind drag thread stall skips (.*)$" -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -Last 1
+        $hosted = @(Select-String -LiteralPath $log -Pattern 'page hosted in the window.s composition tree' -ErrorAction SilentlyContinue).Count
         return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log $kind); Started = $started; Stalls = $stalls
-            Lines = @(Get-ThreadLines $log $kind).Count; Skips = $skips; Land = (Get-LandLine $log $kind) }
+            Lines = @(Get-ThreadLines $log $kind).Count; Skips = $skips; Land = (Get-LandLine $log $kind)
+            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted }
     } finally {
         [T2770CursorWriter]::Join()
         Kill-RepoInstances
@@ -573,7 +620,7 @@ try {
     Rep "T2770 drag through a UI-thread stall, $stamp"
     Rep "  exe: $exe   stall: $StallMs ms   path: $speed px/s out and back, $halfMs ms each way   display: $display"
     $r = @{}
-    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off') {
+    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off', 'viewer', 'viewer-hwnd') {
         $r[$arm] = Invoke-Arm $arm
         $t = $r[$arm].Thread; $c = $r[$arm].Comp
         Rep ("  {0,-11} thread: {1}   comp: {2}   started={3} stalls={4}" -f $arm,
@@ -658,6 +705,26 @@ try {
         "($(if ($sl) { "landed=$($sl.Landed) off=$($sl.Off)" } else { 'no landed line' }))")
     Assert ($r['sidebar'].Started -eq 1 -and $r['sidebar'].Lines -eq 1) `
     ("sidebar edge: one thread for the drag, stopped at button-up (started/lines $($r['sidebar'].Started)/$($r['sidebar'].Lines))")
+
+    # T4085: a composition-hosted viewer page beside the divider rides the
+    # thread with its terminal neighbour instead of the window pass behind it.
+    $vw = $r['viewer']; $vl = $vw.Viewers; $vt = $vw.Thread
+    Assert ($vw.Hosted -ge 1) "viewer, knob on: the page was hosted in the window's composition tree (hosted lines: $($vw.Hosted))"
+    $vOk = ($null -ne $vl -and $vl.Pages -ge 1 -and $vl.Moving -ge 1)
+    if ($NegativeControl) { $vOk = -not $vOk }
+    Assert $vOk ("viewer, knob on: the thread's model carried the viewer page with an edge on the gutter " +
+        "($(if ($vl) { "pages=$($vl.Pages) moving=$($vl.Moving)" } else { 'no viewers line' }))")
+    if ($stalled) {
+        $vadv = ($null -ne $vt -and $vt.TicksInStall -ge $minTicks -and $vt.WritesInStall -ge ($vt.TicksInStall - 2) -and $vt.WritesInStall -gt 0)
+        $vadvLabel = ("viewer, knob on: the divider kept advancing through the stall with the page in the model - " +
+            "$(if ($vt) { "$($vt.WritesInStall) writes in $($vt.TicksInStall) frames inside it" } else { 'no thread line' }) (want >= $minTicks frames, all but 2 writing)")
+        if (ClockIdle $vt $minTicks) { Skip "$vadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        else { Assert $vadv $vadvLabel }
+    }
+    $hv = $r['viewer-hwnd'].Viewers
+    Assert ($r['viewer-hwnd'].Hosted -eq 0 -and $null -ne $hv -and $hv.Pages -eq 0) `
+    ("viewer, knob off (the control): a child-window page gives the thread nothing to move " +
+        "($(if ($hv) { "pages=$($hv.Pages)" } else { 'no viewers line' }), hosted lines $($r['viewer-hwnd'].Hosted))")
 
     # T2816: the endings without a button-up, and the drag+glide stress run.
     Rep ''

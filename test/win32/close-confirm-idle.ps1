@@ -1,3 +1,4 @@
+# @parallel-unsafe - section C counts the remote shell's descendants, and beside activity-monitor-remote (its own remote agents) it found 3 where it wants 0; green alone (T2470 recurrence, T4085 due sweep 2026-12-05).
 # T41 acceptance: the close confirmation is skipped when the pane's shell is
 # IDLE, and still shown when something is running under it.
 #

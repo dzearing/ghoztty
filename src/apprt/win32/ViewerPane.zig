@@ -110,6 +110,7 @@ const comp_tree = @import("../../renderer/comp_tree.zig");
 const viewer_comp = @import("viewer_comp.zig");
 const viewer_band_comp = @import("viewer_band_comp.zig");
 const viewer_cards_comp = @import("viewer_cards_comp.zig");
+const comp_drag = @import("comp_drag.zig");
 const Window = @import("Window.zig");
 const hero_snap_schedule = @import("hero_snap_schedule.zig");
 const viewer_glass = @import("viewer_glass.zig");
@@ -5941,6 +5942,9 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const take = if (cdt) |t| !t.lockedByMe() else false;
     if (take) cdt.?.acquire();
     defer if (take) cdt.?.release();
+    // The thread's next tick writes its pose again over this one (T4085),
+    // as it does for a terminal pane's (`Surface.syncTreeVisual`).
+    defer if (cdt) |t| t.invalidate();
     // The address band first, uncommitted (T4078): the page's commit below
     // carries both, so page and bar can never land in different frames.
     const commits0 = h.commits;
@@ -5951,6 +5955,10 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const cards = self.openCards(&card_buf);
     if (cards.len > 0) self.ensureLayeredHost(hwnd);
     self.cards.place(h, vis, hwnd, self.paneId(), pts[0].x, pts[0].y, rc.right - rc.left, rc.bottom - rc.top, shown, cards, false);
+    // The band's and the mirror's containers are clipped to the page (T4085):
+    // a no-op at rest, where their pieces already sit inside the host, and
+    // the truth again after a drag thread narrowed them with the page.
+    self.clipRiders(h, .{ .x = @floatFromInt(pts[0].x), .y = @floatFromInt(pts[0].y), .clip = clip });
     var no_round: ?chrome_comp.Obj = null;
     h.panePlace(vis, pts[0].x, pts[0].y, clip, &no_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
@@ -5967,6 +5975,61 @@ pub fn placeCompPage(self: *ViewerPane) void {
             hole != null,  h.commits -% commits0,
         });
     }
+}
+
+/// The visuals riding the page container's offset (T4085): the address band
+/// (T4078) and the card mirror (T4084), each when it hangs in `h`'s tree.
+fn riders(self: *ViewerPane, h: *const chrome_comp.Host) [2]?chrome_comp.Obj {
+    return .{
+        if (self.band.live(h)) self.band.vis.visual else null,
+        if (self.cards.live(h)) self.cards.vis.visual else null,
+    };
+}
+
+/// Write `pose` - the page container's - to the riders' containers,
+/// uncommitted: the page's own placement commits them with it.
+fn clipRiders(self: *ViewerPane, h: *chrome_comp.Host, pose: comp_tree.Pose) void {
+    for (self.riders(h)) |r| if (r) |v| {
+        if (!chrome_comp.writePose(v, null, pose, null, 0, 0)) log.warn("viewer pane {s}: a rider's clip write failed (T4085)", .{self.paneId()});
+    };
+}
+
+/// What the divider drag's composition thread moves for this pane (T4085):
+/// the page's container and the visuals riding its offset, at `pose`.
+pub const CompDragVisuals = struct {
+    page: chrome_comp.Obj,
+    riders: [2]?chrome_comp.Obj,
+    pose: comp_tree.Pose,
+    /// The slot's size (the host's client size the layout is about to give).
+    w: i32,
+    h: i32,
+};
+
+/// Window thread, a drag move in the composition tree (T4085): the page's
+/// container - and the band and card mirror riding its offset - drawn at
+/// `at` (top-level client px, where the layout is about to put the host),
+/// ahead of the layout pass that moves the host there, as
+/// `Surface.preplaceTreeAt` does for a terminal pane. The caller holds the
+/// host's batch and the drag thread's lock, so it goes up in the move's one
+/// commit. The page's web content keeps the size it has until the pass
+/// resizes the controller: a page that grew shows desk past its old edge.
+/// Null on the HWND path, or under a host rebuilt since the page was hung
+/// (the pass's `placeCompPage` re-attaches it).
+pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
+    const vis = self.comp_visual orelse return null;
+    const hwnd = self.hwnd orelse return null;
+    const h = if (self.parent_window.chrome_host) |*host| host else return null;
+    if (h.rebuilds != self.comp_epoch) return null;
+    const shown = w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0;
+    const pose = comp_drag.viewerPose(at.left, at.top, at.right, at.bottom, viewer_comp.pageShows(shown, self.state == .failed));
+    self.clipRiders(h, pose);
+    var no_round: ?chrome_comp.Obj = null;
+    h.panePlace(vis, at.left, at.top, pose.clip, &no_round, null) catch {
+        const f = chrome_comp.Host.lastFailure();
+        log.warn("viewer page preplace failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
+        return null;
+    };
+    return .{ .page = vis, .riders = self.riders(h), .pose = pose, .w = at.right - at.left, .h = at.bottom - at.top };
 }
 
 /// The viewer's own cards that are open over the page right now (T4084), in

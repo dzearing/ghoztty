@@ -337,6 +337,20 @@ pub fn poseAt(p: PaneModel, axis: Axis, d: f32) comp_tree.Pose {
     return out;
 }
 
+/// A composition-hosted viewer page's pose at its host's slot (T4085), in
+/// top-level client px: the container at the slot's origin, clipped square to
+/// the slot - a viewer card has no rounded clip of its own - or clipped away
+/// entirely when the page does not show (`viewer_comp.pageShows`). The
+/// address band and the card mirror ride the container's offset, so the drag
+/// thread gives all three this pose and the same model.
+pub fn viewerPose(left: i32, top: i32, right: i32, bottom: i32, shows: bool) comp_tree.Pose {
+    const clip: comp_tree.Clip = if (shows) .{
+        .right = @floatFromInt(@max(right - left, 0)),
+        .bottom = @floatFromInt(@max(bottom - top, 0)),
+    } else .{};
+    return .{ .x = @floatFromInt(left), .y = @floatFromInt(top), .clip = clip };
+}
+
 /// Nearest-rank percentile of `samples` (sorted in place), 0 when empty.
 pub fn percentile(samples: []u32, pct: u32) u32 {
     if (samples.len == 0) return 0;
@@ -477,6 +491,40 @@ test "poseAt: the leading edge carries the visual, the trailing edge stretches t
     try std.testing.expectEqual(@as(f32, 288), below.clip.bottom);
     // Never inverted.
     try std.testing.expect(poseAt(right, .x, 1000).clip.right >= 0);
+}
+
+test "viewerPose: a viewer page beside the gutter moves with it, band and cards in step (T4085)" {
+    // A viewer host at 404..800 x 30..630, right of the dragged gutter.
+    const page = viewerPose(404, 30, 800, 630, true);
+    try std.testing.expectEqual(@as(f32, 404), page.x);
+    try std.testing.expectEqual(@as(f32, 30), page.y);
+    try std.testing.expectEqual(@as(f32, 0), page.clip.left);
+    try std.testing.expectEqual(@as(f32, 396), page.clip.right);
+    try std.testing.expectEqual(@as(f32, 600), page.clip.bottom);
+    // Square: the thread writes it as a plain clip rect.
+    try std.testing.expect(!page.clip.rounded());
+    // Classified like a terminal pane, its leading edge rides the gutter.
+    const e = classify(404, 800, 396, 404, true, 2);
+    const model: PaneModel = .{ .pose = page, .size = 396, .lo_moves = e.lo, .hi_moves = e.hi };
+    const moved = poseAt(model, .x, -50);
+    try std.testing.expectEqual(@as(f32, 354), moved.x);
+    // Its far edge stays at 800: 354 + 446.
+    try std.testing.expectEqual(@as(f32, 446), moved.clip.right);
+    // The band and the card mirror carry the same model, so they land on the
+    // page's offset and inside its clip on every tick, and add no limit of
+    // their own: three visuals of one pane clamp the travel like one.
+    const one = travelLimits(&.{model}, 100);
+    const three = travelLimits(&.{ model, model, model }, 100);
+    try std.testing.expectEqual(one, three);
+    // A page that does not show (the host hidden, the error card) is clipped
+    // away, and stays away wherever the thread moves it.
+    const hidden = viewerPose(404, 30, 800, 630, false);
+    try std.testing.expectEqual(@as(f32, 0), hidden.clip.right);
+    try std.testing.expectEqual(@as(f32, 0), hidden.clip.bottom);
+    const hm: PaneModel = .{ .pose = hidden, .size = 396, .lo_moves = true };
+    try std.testing.expectEqual(@as(f32, 0), poseAt(hm, .x, 30).clip.right);
+    // A degenerate slot never yields an inverted clip.
+    try std.testing.expectEqual(@as(f32, 0), viewerPose(500, 0, 400, 10, true).clip.right);
 }
 
 test "travelLimits: the pointer stops where a moving pane reaches its minimum" {

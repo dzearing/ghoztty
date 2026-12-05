@@ -1062,6 +1062,11 @@ comp_drag_sidebar_pending: bool = false,
 comp_drag_thread: ?*CompDragThread = null,
 /// The thread follows a sidebar-edge drag (T2815), not a divider's.
 comp_drag_thread_sidebar: bool = false,
+/// The most composition-hosted viewer pages one publish of this drag gave
+/// the thread, and the most of them with an edge on the gutter (T4085): the
+/// `drag thread viewers` perf line.
+comp_drag_viewer_pages: u32 = 0,
+comp_drag_viewer_moving: u32 = 0,
 /// This drag's moves (a divider's or a sidebar edge's), for the debug stall
 /// seam's trigger.
 comp_drag_moves: u32 = 0,
@@ -18817,6 +18822,10 @@ fn compDragThreadStop(self: *Window) void {
     const t = self.comp_drag_thread orelse return;
     const kind = self.compDragKind();
     self.comp_drag_thread = null;
+    const viewer_pages = self.comp_drag_viewer_pages;
+    const viewer_moving = self.comp_drag_viewer_moving;
+    self.comp_drag_viewer_pages = 0;
+    self.comp_drag_viewer_moving = 0;
     var st = t.stop();
     // Whatever the thread extrapolated, the window lays out the truth once
     // more before the drag is over.
@@ -18824,6 +18833,12 @@ fn compDragThreadStop(self: *Window) void {
     if (self.tab_count > 0) {
         var it = self.tab_trees[self.active_tab].iterator();
         while (it.next()) |entry| {
+            // A viewer page the thread moved (T4085), and the band and card
+            // mirror it narrowed with it, back over their host.
+            if (entry.view.viewer()) |vp| {
+                if (vp.comp_visual != null) vp.placeCompPage();
+                continue;
+            }
             const sf = entry.view.surface() orelse continue;
             sf.compDragForgetShadow();
             // Back to the window thread's own pose, wherever the thread left it.
@@ -18839,6 +18854,8 @@ fn compDragThreadStop(self: *Window) void {
         "{s} drag thread stall skips same={d} empty={d} dead={d} nocursor={d} commit_retries={d}",
         .{ kind, st.stall_same, st.stall_empty, st.stall_dead, st.stall_nocursor, st.commit_retries },
     );
+    // T4085: composition-hosted viewer pages the thread moved with the panes.
+    log.info("{s} drag thread viewers pages={d} moving={d}", .{ kind, viewer_pages, viewer_moving });
     // T2814: where the cursor-to-commit lag goes.
     log.info(
         "{s} drag thread lag split lock_p95_us={d} lock_max_us={d} write_p95_us={d} write_max_us={d} commit_p95_us={d} commit_max_us={d} read_p95_us={d} read_max_us={d}",
@@ -18903,25 +18920,55 @@ fn preplaceDragVisuals(self: *Window) bool {
     const axis: comp_drag.Axis = if (self.drag_split_layout == .horizontal) .x else .y;
     var models: [CompDragThread.max_panes]CompDragThread.Pane = undefined;
     var nm: usize = 0;
+    var viewer_pages: u32 = 0;
+    var viewer_moving: u32 = 0;
+    defer {
+        self.comp_drag_viewer_pages = @max(self.comp_drag_viewer_pages, viewer_pages);
+        self.comp_drag_viewer_moving = @max(self.comp_drag_viewer_moving, viewer_moving);
+    }
     it = tree.iterator();
     while (it.next()) |entry| {
         const view = entry.view;
         if (pane_stash.isStashed(view)) continue;
-        const sf = view.surface() orelse continue;
-        if (sf.tree_visual == null) continue;
         const h = view.hwnd() orelse continue;
         if (w32.GetWindowLongW(h, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) continue;
+        // A composition-hosted viewer page (T4085) is preplaced and modelled
+        // like a terminal pane, so the thread moves it with its neighbours
+        // instead of leaving it to follow the window pass behind them.
+        if (view.viewer()) |vp| {
+            if (vp.comp_visual == null) continue;
+            const p = grid.placement(pane_stack_grid.viewId(view)) orelse continue;
+            const cv = vp.preplaceCompAt(self.leafRect(view, winRect(p.rect))) orelse continue;
+            const g = gutter orelse continue;
+            const e = gutterEdges(axis, p.rect, g);
+            const model: comp_drag.PaneModel = .{
+                .pose = cv.pose,
+                .size = @floatFromInt(if (axis == .x) cv.w else cv.h),
+                .lo_moves = e.lo,
+                .hi_moves = e.hi,
+            };
+            // The page, then the band and the card mirror on its offset: one
+            // model each, so all three land together on every tick.
+            if (nm == models.len) continue;
+            models[nm] = CompDragThread.pane(cv.page, null, null, 0, 0, model);
+            nm += 1;
+            viewer_pages += 1;
+            if (model.moves()) viewer_moving += 1;
+            for (cv.riders) |rider| if (rider) |rv| {
+                if (nm == models.len) break;
+                models[nm] = CompDragThread.pane(rv, null, null, 0, 0, model);
+                nm += 1;
+            };
+            continue;
+        }
+        const sf = view.surface() orelse continue;
+        if (sf.tree_visual == null) continue;
         const p = grid.placement(pane_stack_grid.viewId(view)) orelse continue;
         sf.preplaceTreeAt(self.leafRect(view, winRect(p.rect)));
         const g = gutter orelse continue;
         if (nm == models.len) continue;
         const cp = sf.compDragPane() orelse continue;
-        const r = p.rect;
-        const tol: i32 = 2;
-        const e = switch (axis) {
-            .x => comp_drag.classify(r.left, r.right, g.left, g.right, r.top < g.bottom and r.bottom > g.top, tol),
-            .y => comp_drag.classify(r.top, r.bottom, g.top, g.bottom, r.left < g.right and r.right > g.left, tol),
-        };
+        const e = gutterEdges(axis, p.rect, g);
         models[nm] = CompDragThread.pane(cp.vis, cp.rounded, cp.shadow, cp.sdx, cp.sdy, .{
             .pose = cp.pose,
             .size = @floatFromInt(if (axis == .x) cp.w else cp.h),
@@ -18958,6 +19005,16 @@ fn preplaceDragVisuals(self: *Window) bool {
         self.comp_drag_move_t0 = null;
     } else self.comp_drag_stats.recordCommit(0);
     return true;
+}
+
+/// Which of a placement's edges sit on the dragged gutter `g`, along `axis`
+/// (client px; the layout's rounding absorbed).
+fn gutterEdges(axis: comp_drag.Axis, r: pane_stack_grid.PxRect, g: pane_stack_grid.PxRect) comp_drag.Edges {
+    const tol: i32 = 2;
+    return switch (axis) {
+        .x => comp_drag.classify(r.left, r.right, g.left, g.right, r.top < g.bottom and r.bottom > g.top, tol),
+        .y => comp_drag.classify(r.top, r.bottom, g.top, g.bottom, r.left < g.right and r.right > g.left, tol),
+    };
 }
 
 const SidebarDragModel = struct { p: CompDragThread.Publish, n: usize };
