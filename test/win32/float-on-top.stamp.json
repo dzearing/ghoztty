@@ -1,13 +1,13 @@
 {
     "guard":  "float-on-top",
     "script":  "test/win32/float-on-top.ps1",
-    "generated":  "2026-12-04T08:30:02-08:00",
-    "commit":  "f5fd1d8fc1",
+    "generated":  "2026-12-05T12:50:21-08:00",
+    "commit":  "90613e6861",
     "uncommitted":  [
                         "src/apprt/win32/win32.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/win32.zig":  "b089e55c233e7fc8e1689b5a84b875c9c91bd61ab64e9278de23410583059f16",
+                  "src/apprt/win32/win32.zig":  "ac4a7319f3d3099f8387ae3588eb91df3bdf18303d9808c0fca1c95a317564b9",
                   "test/win32/float-on-top.ps1":  "b4f9825a9e63f8400b54c33ab6f85ae3866af58e9306305c63c033c818b9239d"
               },
     "code":  {

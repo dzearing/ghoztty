@@ -1060,6 +1060,8 @@ pub extern "user32" fn SetLayeredWindowAttributes(
 pub const RDW_INVALIDATE: u32 = 0x0001;
 pub const RDW_ERASE: u32 = 0x0004;
 pub const RDW_ALLCHILDREN: u32 = 0x0080;
+/// Leave the child windows' own invalid regions to their own `WM_PAINT`.
+pub const RDW_NOCHILDREN: u32 = 0x0040;
 /// Send `WM_PAINT` right now rather than leaving it in the queue. A SENT
 /// message, so it runs on the caller's stack — which is the whole ordering
 /// guarantee `hover_capture.zig` depends on (T282).

@@ -22883,8 +22883,13 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
         resizeTrace("frame-moves-placed", hwnd);
         // Only a redrawing move left anything invalid (measured: a whole
         // `RDW_UPDATENOW` desk paint here cost ~2.1 ms of each viewer step).
+        // T4093: only the desk's own paint belongs in the held commit. Without
+        // `RDW_NOCHILDREN` the update ran on into the moved children's paints
+        // too - ~1.3 ms of the 2.1 after the desk's `WM_PAINT` had returned -
+        // which reach the screen through their own queued `WM_PAINT`, as they
+        // did when the move was not held at all.
         if (redraw) {
-            _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW);
+            _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW | w32.RDW_NOCHILDREN);
             resizeTrace("frame-moves-painted", hwnd);
         }
     }
