@@ -1,0 +1,17 @@
+{
+  "version": "1.57.15",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The window chrome no longer asks the registry for the light/dark theme on every paint." },
+        { "text": "A left-edge window grow now keeps a web viewer's page in step with its address bar on most frames." },
+        { "text": "Window edge drags beside a web viewer are back in step with the composition pane tree on." },
+        { "text": "Window edge drags can commit the chrome at the frame change behind a knob; the film says the panes must follow it there too." },
+        { "text": "A viewer's web page can now be drawn inside the window's own composition tree, behind GHOZTTY_VIEWER_COMP=1." },
+        { "text": "A viewer's address bar now goes up in the same composition commit as its page, behind GHOZTTY_VIEWER_COMP=1." },
+        { "text": "A composition-hosted viewer page now gets touch, pen, drag and drop and its own cursor changes, behind GHOZTTY_VIEWER_COMP=1." },
+        { "text": "The composition-hosted viewer host now answers UI Automation for its page, but the page is still silent to screen readers." },
+        { "text": "With the resize commit-at-frame switch on, the terminal and the web page now wait for the window frame too, instead of showing a step early." }
+      ] }
+  ]
+}
