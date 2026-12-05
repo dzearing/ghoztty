@@ -31,9 +31,13 @@ pub const Action = struct {
     rescale: bool = false,
     /// Re-read the scrollbar mode, re-flowing the grid if it moved.
     reread_scrollbar: bool = false,
+    /// Ask again whether the page belongs in the composition tree or in a
+    /// child window: a screen reader starting or stopping raises a setting
+    /// change, and a composition page is silent to one (T4099).
+    recheck_hosting: bool = false,
 
     pub fn any(self: Action) bool {
-        return self.rescale or self.reread_scrollbar;
+        return self.rescale or self.reread_scrollbar or self.recheck_hosting;
     }
 };
 
@@ -43,8 +47,9 @@ pub fn actionFor(event: Event, kind: PaneKind) Action {
         .setting_changed => switch (kind) {
             .terminal => .{ .reread_scrollbar = true },
             // A viewer has no Win32 scrollbar of ours - WebView2 draws its own
-            // and follows the setting itself.
-            .viewer => .{},
+            // and follows the setting itself. What it does owe a setting
+            // change is the screen-reader question (T4099).
+            .viewer => .{ .recheck_hosting = true },
         },
     };
 }
@@ -119,11 +124,16 @@ test "a DPI change rescales every kind of pane" {
     try std.testing.expect(!actionFor(.dpi_changed, .terminal).reread_scrollbar);
 }
 
-test "a setting change re-reads the terminal's scrollbar and leaves a viewer alone" {
+test "a setting change re-reads the terminal's scrollbar and re-checks a viewer's hosting (T4099)" {
     const term = actionFor(.setting_changed, .terminal);
     try std.testing.expect(term.reread_scrollbar);
     try std.testing.expect(!term.rescale);
-    try std.testing.expect(!actionFor(.setting_changed, .viewer).any());
+    try std.testing.expect(!term.recheck_hosting);
+    const viewer = actionFor(.setting_changed, .viewer);
+    try std.testing.expect(viewer.recheck_hosting);
+    try std.testing.expect(!viewer.reread_scrollbar);
+    try std.testing.expect(!viewer.rescale);
+    try std.testing.expect(!actionFor(.dpi_changed, .viewer).recheck_hosting);
 }
 
 test "every event owes the terminal something" {

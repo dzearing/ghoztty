@@ -43,6 +43,16 @@
 #      (knob on, no screen reader) still walks the composition page and
 #      prints the result as INFO, never scored: the day it reads FOUND, the
 #      runtime carries the page and T4092's fallback can retire.
+#   J. (T4099) a screen reader starting or stopping under an OPEN viewer,
+#      knob ON: opened with the stand-in screen reader off (the Debug-only
+#      GHOZTTY_TEST_SCREEN_READER_FILE, read at every ask) the page is in the
+#      composition tree; a setting change that flips nothing rebuilds
+#      nothing; the page is wheeled down, the file flips to "1" and the
+#      top-level window gets WM_SETTINGCHANGE(SPI_SETSCREENREADER): the pane
+#      re-hosts as a child window at the address it was showing and the
+#      offset it was at, the page is served again, comes back at that offset,
+#      and a UI Automation walk finds its text. Flipping back to "0" re-hosts
+#      it into the composition tree the same way.
 #   I. (T4084) the viewer's own cards over the page, knob ON: the pane layer
 #      composes over every child window, so an open find card would be under
 #      the page. Opening it (the pane's ctrl+F accelerator) hangs a live mirror
@@ -225,6 +235,8 @@ document.addEventListener("wheel", function (e) {
   if (e.deltaX !== 0) fetch("hwheeled.txt");
 }, { passive: true });
 document.addEventListener("contextmenu", function (e) { e.preventDefault(); fetch("ctxmenu.txt"); });
+// T4099: the page has come to rest scrolled down (arm J waits on it).
+document.addEventListener("scrollend", function () { if (window.scrollY >= 300) fetch("scrolled.txt"); });
 fetch("ready.txt");
 </script>
 </body></html>
@@ -235,6 +247,11 @@ Set-Content -LiteralPath (Join-Path $site 'wheeled.txt') -Value 'ok' -Encoding U
 Set-Content -LiteralPath (Join-Path $site 'ready.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'hwheeled.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'ctxmenu.txt') -Value 'ok' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $site 'scrolled.txt') -Value 'ok' -Encoding UTF8
+# T4099: a page that moves itself on, so the re-host arm can tell the address
+# the pane is SHOWING from the one it was opened with.
+$startPath = Join-Path $site 'start.html'
+Set-Content -LiteralPath $startPath -Encoding UTF8 -Value '<!doctype html><meta charset="utf-8"><script>location.replace("index.html?moved=1");</script>'
 
 $WM_MOUSEMOVE = 0x0200
 $WM_LBUTTONDOWN = 0x0201
@@ -410,6 +427,110 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split, [switch]$Screen
     return [pscustomobject]$res
 }
 
+# --- J (T4099): a screen reader starting and stopping under an open viewer ---
+# Knob ON, the stand-in screen reader OFF at open (a file the Debug build reads
+# at every ask, GHOZTTY_TEST_SCREEN_READER_FILE). The page is scrolled, then the
+# file flips to "1" and the top-level window is sent the WM_SETTINGCHANGE
+# (SPI_SETSCREENREADER) a real screen reader raises. Then back to "0".
+$WM_SETTINGCHANGE = 0x001A
+$SPI_SETSCREENREADER = 0x0047
+function Send-ScreenReaderChange([IntPtr]$Top) {
+    [void](Invoke-TestMessage -Window $Top -Message $WM_SETTINGCHANGE -WParam ([IntPtr]$SPI_SETSCREENREADER))
+}
+
+function Invoke-RehostArm {
+    Stop-RepoInstances
+    $flag = Join-Path $env:TEMP "ghoztty-t4099-sr-$PID.txt"
+    [IO.File]::WriteAllText($flag, '0')
+    $env:GHOZTTY_VIEWER_COMP = '1'
+    $env:GHOZTTY_TEST_SCREEN_READER_FILE = $flag
+    $errlog = Join-Path $env:TEMP "ghoztty-viewer-comp-rehost-$PID.log"
+    Remove-Item $errlog -ErrorAction SilentlyContinue
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--session-persistence=false')
+    Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_TEST_SCREEN_READER_FILE -ErrorAction SilentlyContinue
+    $res = [ordered]@{ Errlog = $errlog; Pane = $null; ComposedAtOpen = $false; Host = [IntPtr]::Zero; Scrolled = 0
+        Quiet = $false; ToWindow = $null; WindowLine = $false; DocAfterOn = 0; Restored = $null; Uia = $null
+        ToComp = $null; CompAgain = $false; DocAfterOff = 0; RestoredOff = $null; Alive = $false; Leak = $false }
+    $appPid = $app.Pid
+    try {
+        if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
+            Write-Host 'SETUP FAIL (rehost): no GhozttyWindow'; return [pscustomobject]$res
+        }
+        $target = 't4099rehost'
+        $null = & $exe +new-window "--target=$target" "--view=$startPath" 2>$null
+        $res.Pane = Get-OnlyPaneId $target
+        $paneRx = [regex]::Escape([string]$res.Pane)
+        [void](Wait-Served $errlog $res.Pane 'ready.txt' 20)
+        $res.ComposedAtOpen = Test-LogLine $errlog 'page hosted in the window''s composition tree'
+        $top = [IntPtr]::Zero
+        foreach ($w in @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow')) {
+            $v = Get-TestChildWindow -Window ([IntPtr]$w.Hwnd) -Class 'GhozttyViewer'
+            if ($v -and $v -ne [IntPtr]::Zero) { $top = [IntPtr]$w.Hwnd; $res.Host = [IntPtr]$v; break }
+        }
+        if ($res.Host -eq [IntPtr]::Zero) { return [pscustomobject]$res }
+
+        # A setting change with no screen-reader flip rebuilds nothing.
+        $mark = Get-LogCount $errlog
+        Send-ScreenReaderChange $top
+        $res.Quiet = -not (Wait-LogLine $errlog $mark "viewer pane ${paneRx}: hosting .* re-hosting" 2)
+
+        # Scroll the composition page down: wheel turns to the host, which
+        # forwards them (arm A proves the forwarding).
+        $rc = Get-TestWindowRect -Window $res.Host -Client
+        $wr = Get-TestWindowRect -Window $res.Host
+        $sx = $wr.Left + [int]($rc.Width / 2); $sy = $wr.Top + [int]($rc.Height / 2)
+        $wlp = [IntPtr]((($sy -band 0xFFFF) -shl 16) -bor ($sx -band 0xFFFF))
+        $wwp = [IntPtr](((-120 -band 0xFFFF)) -shl 16)
+        for ($i = 0; $i -lt 4; $i++) { [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEWHEEL -WParam $wwp -LParam $wlp) }
+        # The page says when its scroll has come to rest past 300 px.
+        $res.Scrolled = Wait-Served $errlog $res.Pane 'scrolled.txt' 10
+
+        # The screen reader starts.
+        $docBefore = Get-Served $errlog $res.Pane 'index.html'
+        $mark = Get-LogCount $errlog
+        [IO.File]::WriteAllText($flag, '1')
+        Send-ScreenReaderChange $top
+        if (Wait-LogLine $errlog $mark "viewer pane ${paneRx}: re-hosting as window_screen_reader url=\S+ scroll=-?\d+,-?\d+" 10) {
+            $line = @(Get-LogLines $errlog $mark | Where-Object { $_ -match "viewer pane ${paneRx}: re-hosting as window_screen_reader url=(\S+) scroll=(-?\d+),(-?\d+)" })[0]
+            [void]($line -match 'url=(\S+) scroll=(-?\d+),(-?\d+)')
+            $res.ToWindow = [pscustomobject]@{ Url = $Matches[1]; X = [int]$Matches[2]; Y = [int]$Matches[3] }
+        }
+        $res.WindowLine = Wait-LogLine $errlog $mark "viewer pane ${paneRx}: a screen reader is running; the page is a child window" 10
+        for ($t = 0; $t -lt 60 -and (Get-Served $errlog $res.Pane 'index.html') -le $docBefore; $t++) { Start-Sleep -Milliseconds 250 }
+        $res.DocAfterOn = (Get-Served $errlog $res.Pane 'index.html') - $docBefore
+        if (Wait-LogLine $errlog $mark "viewer pane ${paneRx}: re-hosted page is at " 10) {
+            $l = @(Get-LogLines $errlog $mark | Where-Object { $_ -match "viewer pane ${paneRx}: re-hosted page is at \[(-?[\d.]+),(-?[\d.]+)\]" })
+            if ($l.Count) { [void]($l[0] -match '\[(-?[\d.]+),(-?[\d.]+)\]'); $res.Restored = [int][double]$Matches[2] }
+        }
+        $res.Uia = Find-UiaName -Window $res.Host -Desktop $td -Needle 'Accessible marker paragraph T4080' -Seconds 15
+
+        # And stops again: back into the composition tree.
+        $docBefore = Get-Served $errlog $res.Pane 'index.html'
+        $mark = Get-LogCount $errlog
+        [IO.File]::WriteAllText($flag, '0')
+        Send-ScreenReaderChange $top
+        if (Wait-LogLine $errlog $mark "viewer pane ${paneRx}: re-hosting as composition url=\S+ scroll=-?\d+,-?\d+" 10) {
+            $line = @(Get-LogLines $errlog $mark | Where-Object { $_ -match "viewer pane ${paneRx}: re-hosting as composition url=(\S+) scroll=(-?\d+),(-?\d+)" })[0]
+            [void]($line -match 'url=(\S+) scroll=(-?\d+),(-?\d+)')
+            $res.ToComp = [pscustomobject]@{ Url = $Matches[1]; X = [int]$Matches[2]; Y = [int]$Matches[3] }
+        }
+        $res.CompAgain = Wait-LogLine $errlog $mark 'page hosted in the window''s composition tree' 10
+        for ($t = 0; $t -lt 60 -and (Get-Served $errlog $res.Pane 'index.html') -le $docBefore; $t++) { Start-Sleep -Milliseconds 250 }
+        $res.DocAfterOff = (Get-Served $errlog $res.Pane 'index.html') - $docBefore
+        if (Wait-LogLine $errlog $mark "viewer pane ${paneRx}: re-hosted page is at " 10) {
+            $l = @(Get-LogLines $errlog $mark | Where-Object { $_ -match "viewer pane ${paneRx}: re-hosted page is at \[(-?[\d.]+),(-?[\d.]+)\]" })
+            if ($l.Count) { [void]($l[0] -match '\[(-?[\d.]+),(-?[\d.]+)\]'); $res.RestoredOff = [int][double]$Matches[2] }
+        }
+    } finally {
+        $res.Alive = -not ($app.Process -and $app.Process.HasExited)
+        $res.Leak = Test-TestDesktopLeak -ProcessId $appPid
+        Stop-RepoInstances
+        Remove-Item $flag -ErrorAction SilentlyContinue
+    }
+    return [pscustomobject]$res
+}
+
 Stop-RepoInstances
 Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
@@ -503,6 +624,28 @@ try {
     Assert (-not (Test-LogLine $sr.Errlog 'UI Automation (root is|override answered)')) 'screen reader: the host never answers for the page (its child window does)'
     Assert $sr.Alive 'screen reader: the app survived'
 
+    # --- J (T4099): the screen reader starts, then stops, under an open page --
+    $rh = Invoke-RehostArm
+    # Opened as start.html, which moved itself on: the CURRENT address.
+    $indexUrlPat = '^https?://\S+/index\.html\?moved=1$'
+    Assert ($null -ne $rh.Pane) 're-host: the viewer window has one pane'
+    Assert $rh.ComposedAtOpen 're-host: opened with no screen reader, the page went into the composition tree'
+    Assert $rh.Quiet 're-host: a setting change that did not flip the screen reader rebuilt nothing'
+    Assert ($rh.Scrolled -ge 1) "re-host: the wheel turns brought the page to rest scrolled down (scrolled.txt x$($rh.Scrolled))"
+    Assert ($null -ne $rh.ToWindow) "re-host: the screen reader starting re-hosted the open page as a child window$(if ($rh.ToWindow) { " (url=$($rh.ToWindow.Url) scroll=$($rh.ToWindow.X),$($rh.ToWindow.Y))" })"
+    Assert ($rh.ToWindow -and $rh.ToWindow.Url -match $indexUrlPat) "re-host: ...going back to the address the page was showing, not the one it opened with ($(if ($rh.ToWindow) { $rh.ToWindow.Url }))"
+    Assert ($rh.ToWindow -and $rh.ToWindow.Y -gt 0) "re-host: ...with the scroll offset the page had been wheeled to ($(if ($rh.ToWindow) { $rh.ToWindow.Y }))"
+    Assert $rh.WindowLine 're-host: the rebuilt web view chose the child-window page because a screen reader is running'
+    Assert ($rh.DocAfterOn -ge 1) "re-host: the same page was served again ($($rh.DocAfterOn))"
+    Assert ($rh.ToWindow -and $null -ne $rh.Restored -and [math]::Abs($rh.Restored - $rh.ToWindow.Y) -le 1) "re-host: the rebuilt page is back at its scroll offset (at $($rh.Restored), wanted $(if ($rh.ToWindow) { $rh.ToWindow.Y }))"
+    Assert ($rh.Uia -and $rh.Uia.Found) "re-host: a UI Automation walk of the viewer host now finds the page's text ($(if ($rh.Uia) { $rh.Uia.Detail }))"
+    Assert ($null -ne $rh.ToComp) "re-host: the screen reader stopping re-hosted the page back into the composition tree$(if ($rh.ToComp) { " (url=$($rh.ToComp.Url) scroll=$($rh.ToComp.X),$($rh.ToComp.Y))" })"
+    Assert $rh.CompAgain 're-host: ...and put_RootVisualTarget took the container again'
+    Assert ($rh.DocAfterOff -ge 1) "re-host: the page was served again on the way back ($($rh.DocAfterOff))"
+    Assert ($rh.ToComp -and $rh.ToComp.Y -gt 0 -and $null -ne $rh.RestoredOff -and [math]::Abs($rh.RestoredOff - $rh.ToComp.Y) -le 1) "re-host: ...and is back at its scroll offset (at $($rh.RestoredOff), wanted $(if ($rh.ToComp) { $rh.ToComp.Y }))"
+    Assert $rh.Alive 're-host: the app survived both rebuilds'
+    Assert (-not $rh.Leak) 're-host: the app never became visible on the interactive desktop'
+
     # --- C: the control, knob off --------------------------------------------
     $off = Invoke-Arm -Knob '' -Tag 'off'
     Assert ($off.Doc -ge 1) "knob off: the same page loads ($($off.Doc))"
@@ -543,4 +686,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4092 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4092+T4099 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

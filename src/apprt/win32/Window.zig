@@ -20359,6 +20359,7 @@ fn forwardToPanes(self: *Window, event: window_broadcast.Event, dpi: ?u32) usize
                 if (action.rescale) {
                     if (dpi) |d| v.setDpi(d);
                 }
+                if (action.recheck_hosting) v.recheckHosting();
                 if (action.any()) reached += 1;
                 continue;
             }

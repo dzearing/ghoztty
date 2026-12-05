@@ -756,6 +756,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = a viewer's hosting follows SPI_GETSCREENREADER (composition-hosted with GHOZTTY_VIEWER_COMP on and no screen reader running), which viewer-comp.ps1 arms A and C and every other viewer harness run under; set, the viewer reads a screen reader as running and is made window-hosted so arm SR can prove a screen reader still reads the page. Debug builds only (T4092)."
         },
+        "GHOZTTY_TEST_SCREEN_READER_FILE": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "unset = a viewer's hosting follows SPI_GETSCREENREADER at creation and at every WM_SETTINGCHANGE, which every viewer harness but viewer-comp.ps1 arm J runs under; set, the named file is read at every ask and \"1\" reads as a screen reader running, so arm J can start and stop the stand-in screen reader under a running app and prove an open viewer re-hosts both ways. Debug builds only (T4099)."
+        },
         "GHOZTTY_TEST_OPEN_URL_LOG": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

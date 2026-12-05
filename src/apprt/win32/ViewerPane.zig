@@ -234,6 +234,11 @@ pub const WM_APP_VIEWER_PROCESS_FAILED: u32 = w32.WM_APP + 46;
 /// pane hidden by then waits for its first `setVisible(true)`.
 pub const WM_APP_VIEWER_START: u32 = w32.WM_APP + 47;
 
+/// "Rebuild your web view on the other hosting path" (T4099): the page's
+/// scroll offset has been read (or could not be), so the controller can go.
+/// Posted from that read's completion, never torn down under its `Invoke`.
+pub const WM_APP_VIEWER_REHOST: u32 = w32.WM_APP + 53;
+
 /// The image decode worker finished (T3043): a HEIC/TIFF the `wic` route
 /// decoded off the GUI thread is ready to hand to its parked request.
 pub const WM_APP_VIEWER_IMAGE: u32 = w32.WM_APP + 49;
@@ -510,6 +515,27 @@ pending: ?*Pending = null,
 /// background-tab viewer that is never shown never costs a renderer process or
 /// a page load.
 deferred_start: ?DeferredStart = null,
+
+/// The shared environment `start` was handed, kept so a re-host (T4099) can
+/// run `start` again.
+webview_host: ?*webview2.Host = null,
+
+/// How this pane's current web view was asked for (T4092), so a screen
+/// reader starting or stopping later can tell whether it is now on the
+/// wrong path (T4099). Null until `start` reaches the choice. The CHOICE,
+/// not the outcome: a composition page that fell back to a child window
+/// still reads `.composition`, so a setting change cannot rebuild it over
+/// and over.
+hosting: ?viewer_comp.Hosting = null,
+
+/// A re-host in flight (T4099): the scroll read is out, or its post is.
+rehost_pending: bool = false,
+
+/// Where a re-hosted page goes back to (T4099): the address it was showing
+/// (owned; used by `applyNavigation` for a page that is not the template)
+/// and its scroll offset, put back once the rebuilt page has loaded.
+rehost_url: ?[]u8 = null,
+rehost_scroll: ?viewer_comp.Scroll = null,
 
 /// Our reference on the `NewWindowRequested` handler, held for the pane's life
 /// so the same object can be un-registered — and, more to the point, so there
@@ -1025,6 +1051,27 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
     // an in-flight capture's completion handler reads them THROUGH the token,
     // so clearing them first is what makes the null-pane check sufficient.
     self.deinitHeroSnap();
+    self.releaseWebView(alloc);
+    // A pane that dies before its controller arrives still owes the opening
+    // script an answer (T163). Releasing the last reference here is what turns
+    // its `window.open()` into a null return instead of a permanent wait.
+    if (self.popup) |req| {
+        req.release();
+        self.popup = null;
+    }
+    if (self.env) |e| {
+        e.release();
+        self.env = null;
+    }
+    self.deinitRest(alloc);
+}
+
+/// Everything that belongs to ONE web view: the token its callbacks hold,
+/// the controller, the composition page, and every subscription made on it.
+/// `deinit` runs it on the way out; a re-host (T4099) runs it and then
+/// `start`s a fresh web view in the same pane, whose nav bar, find card,
+/// table of contents, file and history all stay.
+fn releaseWebView(self: *ViewerPane, alloc: Allocator) void {
     // Drop out of any in-flight callback FIRST: a controller that completes
     // after this point must find a dead token, not a half-freed pane. The
     // token itself outlives this call — every handler that borrowed it holds a
@@ -1083,13 +1130,6 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
         self.window_close_handler = null;
     }
     self.releaseFrames(alloc);
-    // A pane that dies before its controller arrives still owes the opening
-    // script an answer (T163). Releasing the last reference here is what turns
-    // its `window.open()` into a null return instead of a permanent wait.
-    if (self.popup) |req| {
-        req.release();
-        self.popup = null;
-    }
     if (self.source_handler) |h| {
         h.release();
         self.source_handler = null;
@@ -1098,10 +1138,10 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
         h.release();
         self.history_handler = null;
     }
-    if (self.env) |e| {
-        e.release();
-        self.env = null;
-    }
+}
+
+/// The rest of `deinit`: the pane's own chrome and state, after its web view.
+fn deinitRest(self: *ViewerPane, alloc: Allocator) void {
     self.clearHeadings(alloc);
     // The TOC panel after clearHeadings (whose hook just emptied its
     // borrowed rows) and before the host window, for the nav bar's reason.
@@ -1178,6 +1218,9 @@ pub fn deinit(self: *ViewerPane, alloc: Allocator) void {
         self.hwnd = null;
     }
     if (self.title) |t| alloc.free(t);
+    if (self.rehost_url) |u| alloc.free(u);
+    self.rehost_url = null;
+    self.rehost_scroll = null;
     if (self.location) |l| alloc.free(l);
     if (self.home_location) |l| alloc.free(l);
     if (self.origin_directory) |d| alloc.free(d);
@@ -2122,6 +2165,11 @@ pub fn applyOpenMetadata(self: *ViewerPane, alloc: Allocator, opts: Open) void {
 
 fn applyNavigation(self: *ViewerPane) void {
     const c = self.controller orelse return;
+    // A re-hosted page (T4099) goes back to the address it was SHOWING - a
+    // site the user followed a link to - not the one the pane opened with.
+    const resumed = self.rehost_url;
+    self.rehost_url = null;
+    defer if (resumed) |u| if (self.pending) |p| p.alloc.free(u);
     // A file-mode pane navigates to the BUNDLED TEMPLATE, not to the file: the
     // file's bytes arrive afterwards through `window.__viewer` (T90a design
     // §6). Navigating to the file itself would hand markdown to Chromium's
@@ -2132,7 +2180,9 @@ fn applyNavigation(self: *ViewerPane) void {
     // run exactly as they would if it were served (T601). The fallback is the
     // template, whose error card is the only thing that can name a file that
     // could not be read.
-    const loc: []const u8 = if (self.mode == .html)
+    const loc: []const u8 = if (resumed) |u|
+        u
+    else if (self.mode == .html)
         (if (self.html_fallback) content.page_url else self.html_url orelse content.page_url)
     else if (self.mode.usesTemplate())
         content.page_url
@@ -3454,6 +3504,9 @@ fn onNavigationCompleted(
         return com.S_OK;
     };
     self.page_loaded = true;
+    // A re-hosted page (T4099) goes back to its scroll offset - last, so a
+    // template's content script below runs first and the page has its height.
+    defer self.restoreRehostScroll();
     // Keyboard page zoom survives navigation (T161): re-push a non-default
     // factor so following a link or reloading keeps the chosen zoom — the
     // same re-apply Mac does after `didFinish`.
@@ -5313,6 +5366,7 @@ pub fn start(self: *ViewerPane, alloc: Allocator, host: *webview2.Host) void {
     p.* = .{ .pane = self, .refs = 2, .alloc = alloc };
     self.pending = p;
     self.state = .waiting_env;
+    self.webview_host = host;
 
     // The other half of `createHostWindow`'s ensureNav — whichever call runs
     // second creates the bar (T159).
@@ -5438,12 +5492,16 @@ const CompControllerCompletedHandler = com.Callback(
 /// reference on `p` is then still the caller's.
 fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2Environment, hwnd: w32.HWND) bool {
     const knob = viewer_comp.enabled();
-    if (!knob) return false;
+    if (!knob) {
+        self.hosting = .window_knob_off;
+        return false;
+    }
     // T4092 (D112): a screen reader reads nothing of a composition-hosted
     // page on today's runtimes, so while one is running the page is made as
-    // a child window. Asked per pane, at creation.
-    const reader = viewer_uia_host.screenReaderActive(viewer_comp.screenReaderForced());
-    const hosting = viewer_comp.choose(knob, reader);
+    // a child window. Asked per pane, at creation - and again when a screen
+    // reader starts or stops (`recheckHosting`, T4099).
+    const hosting = currentHosting(knob);
+    self.hosting = hosting;
     if (!hosting.composed()) {
         log.info("viewer pane {s}: a screen reader is running; the page is a child window so it stays readable (T4092)", .{self.paneId()});
         return false;
@@ -6947,6 +7005,180 @@ fn dropController(self: *ViewerPane, reason: webview2.Failure) void {
     self.fail(reason);
 }
 
+// -------------------------------------------------------------------------
+// Re-hosting when a screen reader starts or stops (T4099)
+// -------------------------------------------------------------------------
+
+/// The hosting `choose` gives a web view made right now (T4092).
+fn currentHosting(knob: bool) viewer_comp.Hosting {
+    return viewer_comp.choose(knob, viewer_uia_host.screenReaderActive(viewer_comp.screenReaderForced()));
+}
+
+/// A system setting changed (the window's `WM_SETTINGCHANGE`, forwarded by
+/// `Window.forwardToPanes`). When a screen reader started or stopped since
+/// this pane's web view was made, the page is on the wrong path: a
+/// composition page reads as EMPTY to a screen reader (T4080), and a
+/// child-window page lags the divider for nobody's benefit. Rebuild it on
+/// the right one, at the address and scroll offset it has now.
+///
+/// Asked on every setting change rather than only `SPI_SETSCREENREADER`:
+/// the read is one `SystemParametersInfoW`, and a missed wparam would leave
+/// a silent page. A pane still being created keeps the choice it was made
+/// with; a hidden one (a background tab) is rebuilt like any other, so it is
+/// right when shown.
+pub fn recheckHosting(self: *ViewerPane) void {
+    const chosen = self.hosting orelse return;
+    if (self.state != .ready or self.rehost_pending) return;
+    const now = currentHosting(viewer_comp.enabled());
+    if (!viewer_comp.needsRehost(chosen, now)) return;
+    log.info("viewer pane {s}: hosting {s} -> {s}; re-hosting the page (T4099)", .{
+        self.paneId(), @tagName(chosen), @tagName(now),
+    });
+    self.rehost_pending = true;
+    if (self.readScrollForRehost()) return;
+    // No page to ask: rebuild now (not under any web view callback here).
+    self.rehost();
+}
+
+/// `ExecuteScript(scroll_read_js)`, whose completion posts the rebuild.
+const RehostScrollReadHandler = com.CallbackOwning(
+    iface.IID_ExecuteScriptCompletedHandler,
+    onRehostScrollRead,
+    releasePendingToken,
+);
+
+/// Ask the page where it is scrolled to. False when it cannot be asked.
+fn readScrollForRehost(self: *ViewerPane) bool {
+    if (!self.page_loaded) return false;
+    const c = self.controller orelse return false;
+    const p = self.pending orelse return false;
+    const web = c.coreWebView() orelse return false;
+    defer web.release();
+    const handler = RehostScrollReadHandler.create(p.alloc, p) catch return false;
+    p.refs += 1;
+    defer handler.release();
+    const js = std.unicode.utf8ToUtf16LeStringLiteral(viewer_comp.scroll_read_js);
+    return web.executeScript(js, @ptrCast(handler));
+}
+
+/// A script result as UTF-8, in `buf`; empty when there is none or it does
+/// not fit (a scroll offset is a dozen bytes).
+fn scriptResult(buf: []u8, value: ?[*:0]const u16) []const u8 {
+    const v = value orelse return "";
+    const wide = std.mem.span(v);
+    var n: usize = 0;
+    var it = std.unicode.Utf16LeIterator.init(wide);
+    while (it.nextCodepoint() catch return "") |cp| {
+        const len = std.unicode.utf8CodepointSequenceLength(cp) catch return "";
+        if (n + len > buf.len) return "";
+        n += std.unicode.utf8Encode(cp, buf[n..]) catch return "";
+    }
+    return buf[0..n];
+}
+
+fn onRehostScrollRead(p: *Pending, result: com.HRESULT, value: ?[*:0]const u16) com.HRESULT {
+    const self = p.pane orelse return com.S_OK;
+    var buf: [128]u8 = undefined;
+    const text = if (com.failed(result)) "" else scriptResult(&buf, value);
+    self.rehost_scroll = viewer_comp.parseScroll(text);
+    // Not here: tearing the web view down under its own `Invoke`.
+    const hwnd = self.hwnd orelse {
+        self.rehost_pending = false;
+        return com.S_OK;
+    };
+    if (w32.PostMessageW(hwnd, WM_APP_VIEWER_REHOST, 0, 0) == 0) self.rehost_pending = false;
+    return com.S_OK;
+}
+
+/// Rebuild the web view on the hosting `choose` gives now (T4099): note the
+/// address the page is showing, release the web view, and `start` again. The
+/// pane's chrome, file and state stay; the page reloads at that address and
+/// `restoreRehostScroll` puts it back where it was. Session history (back /
+/// forward) belongs to the old web view and does not come along.
+fn rehost(self: *ViewerPane) void {
+    self.rehost_pending = false;
+    const chosen = self.hosting orelse return;
+    // Closed, failed or already rebuilding since the ask.
+    if (self.state != .ready) return;
+    const now = currentHosting(viewer_comp.enabled());
+    if (!viewer_comp.needsRehost(chosen, now)) {
+        // The screen reader went away again before the read came back.
+        self.rehost_scroll = null;
+        log.info("viewer pane {s}: hosting is {s} again; no re-host (T4099)", .{ self.paneId(), @tagName(chosen) });
+        return;
+    }
+    const host = self.webview_host orelse return;
+    const p = self.pending orelse return;
+    const alloc = p.alloc;
+    // The address a template page shows is the template: its content comes
+    // from the file again. Anything else goes back to where it is now.
+    if (!self.mode.usesTemplate() and !(self.mode == .html and self.html_fallback)) {
+        if (self.rehost_url) |u| alloc.free(u);
+        self.rehost_url = self.currentSource(alloc);
+    }
+    const s = self.rehost_scroll orelse viewer_comp.Scroll{};
+    log.info("viewer pane {s}: re-hosting as {s} url={s} scroll={d},{d} (T4099)", .{
+        self.paneId(), @tagName(now), self.rehost_url orelse "-", s.x, s.y,
+    });
+    self.releaseWebView(alloc);
+    self.state = .idle;
+    self.page_loaded = false;
+    self.failure = null;
+    self.start(alloc, host);
+}
+
+/// The address the web view is showing (`get_Source`), owned. Null for
+/// none, or a blank page, which `applyNavigation`'s own choice beats.
+fn currentSource(self: *ViewerPane, alloc: Allocator) ?[]u8 {
+    const c = self.controller orelse return null;
+    const web = c.coreWebView() orelse return null;
+    defer web.release();
+    const raw = web.sourceRaw() orelse return null;
+    defer w32.CoTaskMemFree(@ptrCast(raw));
+    const utf8 = std.unicode.utf16LeToUtf8Alloc(alloc, std.mem.span(raw)) catch return null;
+    if (utf8.len == 0 or std.mem.eql(u8, utf8, "about:blank") or utf8.len >= location_cap) {
+        alloc.free(utf8);
+        return null;
+    }
+    return utf8;
+}
+
+/// Put a re-hosted page back at its scroll offset (T4099), once its rebuilt
+/// web view has loaded.
+const RehostScrollRestoredHandler = com.CallbackOwning(
+    iface.IID_ExecuteScriptCompletedHandler,
+    onRehostScrollRestored,
+    releasePendingToken,
+);
+
+fn restoreRehostScroll(self: *ViewerPane) void {
+    const s = self.rehost_scroll orelse return;
+    self.rehost_scroll = null;
+    const c = self.controller orelse return;
+    const p = self.pending orelse return;
+    const web = c.coreWebView() orelse return;
+    defer web.release();
+    var buf: [512]u8 = undefined;
+    const js = viewer_comp.scrollRestoreJs(&buf, s) catch return;
+    var wide: [512:0]u16 = undefined;
+    const len = std.unicode.utf8ToUtf16Le(&wide, js) catch return;
+    wide[len] = 0;
+    const handler = RehostScrollRestoredHandler.create(p.alloc, p) catch return;
+    p.refs += 1;
+    defer handler.release();
+    log.info("viewer pane {s}: re-hosted page loaded; scrolling back to {d},{d} (T4099)", .{ self.paneId(), s.x, s.y });
+    if (!web.executeScript(wide[0..len :0].ptr, @ptrCast(handler)))
+        log.warn("viewer pane {s}: the scroll restore could not be run (T4099)", .{self.paneId()});
+}
+
+fn onRehostScrollRestored(p: *Pending, result: com.HRESULT, value: ?[*:0]const u16) com.HRESULT {
+    const self = p.pane orelse return com.S_OK;
+    var buf: [128]u8 = undefined;
+    const text = if (com.failed(result)) "" else scriptResult(&buf, value);
+    log.info("viewer pane {s}: re-hosted page is at {s} (T4099)", .{ self.paneId(), if (text.len > 0) text else "?" });
+    return com.S_OK;
+}
+
 /// `ICoreWebView2DocumentTitleChangedEventHandler`: a website naming itself.
 const DocumentTitleChangedHandler = com.CallbackOwning(
     iface.IID_DocumentTitleChangedHandler,
@@ -8131,6 +8363,12 @@ pub fn wndProc(
             } else if (self.deferred_start != null) {
                 log.debug("viewer pane {s}: hidden at birth, web view deferred until shown", .{self.paneId()});
             }
+            return 0;
+        },
+
+        // The scroll read of a re-host came back (T4099).
+        WM_APP_VIEWER_REHOST => {
+            self.rehost();
             return 0;
         },
 

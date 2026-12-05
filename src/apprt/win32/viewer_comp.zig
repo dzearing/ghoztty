@@ -83,14 +83,129 @@ pub fn choose(knob: bool, screen_reader: bool) Hosting {
     return .composition;
 }
 
-/// Whether the screen-reader test hook is set (by `knobOn`'s values).
+/// Test hook (T4099): the path of a file whose contents read like the knob
+/// ("1" = a screen reader is running). Read at every ask, so a script can
+/// START or STOP the stand-in screen reader under a running app, then post
+/// the `WM_SETTINGCHANGE` a real one sends. Debug builds only.
+pub const screen_reader_test_file = "GHOZTTY_TEST_SCREEN_READER_FILE";
+
+/// Whether the screen-reader test hook is set (by `knobOn`'s values): the
+/// env knob, or the file it names (T4099).
 pub fn screenReaderForced() bool {
     if (comptime builtin.os.tag != .windows) return false;
     // A test hook: debug builds only, like every GHOZTTY_TEST_* seam.
     if (comptime builtin.mode != .Debug) return false;
-    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, screen_reader_test_knob) catch return false;
-    defer std.heap.page_allocator.free(raw);
-    return knobOn(raw);
+    const a = std.heap.page_allocator;
+    if (std.process.getEnvVarOwned(a, screen_reader_test_knob)) |raw| {
+        defer a.free(raw);
+        if (knobOn(raw)) return true;
+    } else |_| {}
+    const path = std.process.getEnvVarOwned(a, screen_reader_test_file) catch return false;
+    defer a.free(path);
+    var buf: [16]u8 = undefined;
+    const file = std.fs.cwd().openFile(path, .{}) catch return false;
+    defer file.close();
+    const n = file.readAll(&buf) catch return false;
+    return knobOn(buf[0..n]);
+}
+
+// ---------------------------------------------------------------------------
+// Re-hosting an open viewer (T4099)
+// ---------------------------------------------------------------------------
+//
+// `choose` runs when a viewer's web view is created. A screen reader started
+// or stopped AFTER that leaves the page on the wrong path - a composition
+// page a screen reader reads as empty, or a child-window page that lags the
+// divider once nobody needs it. On the `WM_SETTINGCHANGE` such a change
+// raises, each open viewer asks again, and one whose answer moved rebuilds
+// its web view on the new path, at the address it is showing now and at the
+// scroll offset it had.
+
+/// `SPI_SETSCREENREADER`: the `WM_SETTINGCHANGE` wparam a screen reader
+/// starting or stopping raises.
+pub const spi_setscreenreader: usize = 0x0047;
+
+/// Whether a viewer whose web view was made as `chosen` must be rebuilt now
+/// that `choose` says `now`. Only the composed/window line matters: the two
+/// window reasons put the page in the same place.
+pub fn needsRehost(chosen: Hosting, now: Hosting) bool {
+    return chosen.composed() != now.composed();
+}
+
+/// The script that reads the page's scroll offset before a re-host. Its
+/// `ExecuteScript` result is the JSON `[x,y]`.
+pub const scroll_read_js = "[window.scrollX, window.scrollY]";
+
+pub const Scroll = struct { x: i32 = 0, y: i32 = 0 };
+
+/// Parse `scroll_read_js`'s result: `[x,y]`, either number possibly
+/// fractional (a zoomed page). Null for anything else - `null` from a page
+/// that threw, a string - and the re-host then lands at the top.
+pub fn parseScroll(json: []const u8) ?Scroll {
+    const t = std.mem.trim(u8, json, " \t\r\n");
+    if (t.len < 5 or t[0] != '[' or t[t.len - 1] != ']') return null;
+    var it = std.mem.splitScalar(u8, t[1 .. t.len - 1], ',');
+    const xs = it.next() orelse return null;
+    const ys = it.next() orelse return null;
+    if (it.next() != null) return null;
+    const x = std.fmt.parseFloat(f64, std.mem.trim(u8, xs, " ")) catch return null;
+    const y = std.fmt.parseFloat(f64, std.mem.trim(u8, ys, " ")) catch return null;
+    if (!std.math.isFinite(x) or !std.math.isFinite(y)) return null;
+    const clamp = struct {
+        fn f(v: f64) i32 {
+            return @intFromFloat(std.math.clamp(@round(v), 0, 1e9));
+        }
+    }.f;
+    return .{ .x = clamp(x), .y = clamp(y) };
+}
+
+/// The script that puts the page back at `s` once the rebuilt web view has
+/// loaded. A rendered document can still be growing (pictures, a diff the
+/// worker is reading), so it tries again every 50 ms for two seconds until
+/// the offset holds. Its result is where the page is right after the first
+/// try, as `[x,y]`, for the log.
+pub fn scrollRestoreJs(buf: []u8, s: Scroll) ![]const u8 {
+    return std.fmt.bufPrint(buf,
+        "(function(x,y){{var n=0;function go(){{window.scrollTo(x,y);" ++
+        "if(Math.abs(window.scrollY-y)>1&&n++<40)setTimeout(go,50);}}go();" ++
+        "return [window.scrollX,window.scrollY];}})({d},{d})", .{ s.x, s.y });
+}
+
+test "T4099: only a move across the composed/window line rebuilds" {
+    try std.testing.expect(needsRehost(.composition, .window_screen_reader));
+    try std.testing.expect(needsRehost(.window_screen_reader, .composition));
+    try std.testing.expect(!needsRehost(.composition, .composition));
+    try std.testing.expect(!needsRehost(.window_screen_reader, .window_screen_reader));
+    try std.testing.expect(!needsRehost(.window_knob_off, .window_screen_reader));
+}
+
+test "T4099: a screen reader starting or stopping moves an open viewer, knob on" {
+    try std.testing.expect(needsRehost(choose(true, false), choose(true, true)));
+    try std.testing.expect(needsRehost(choose(true, true), choose(true, false)));
+    // Knob off: a screen reader changes nothing.
+    try std.testing.expect(!needsRehost(choose(false, false), choose(false, true)));
+}
+
+test "T4099: the scroll read parses whole and fractional offsets" {
+    try std.testing.expectEqual(Scroll{ .x = 0, .y = 120 }, parseScroll("[0,120]").?);
+    try std.testing.expectEqual(Scroll{ .x = 3, .y = 241 }, parseScroll(" [2.6, 240.5] ").?);
+    try std.testing.expectEqual(Scroll{ .x = 0, .y = 0 }, parseScroll("[-4,0]").?);
+}
+
+test "T4099: anything but [x,y] is no scroll" {
+    try std.testing.expect(parseScroll("null") == null);
+    try std.testing.expect(parseScroll("\"[0,1]\"") == null);
+    try std.testing.expect(parseScroll("[1]") == null);
+    try std.testing.expect(parseScroll("[1,2,3]") == null);
+    try std.testing.expect(parseScroll("[a,b]") == null);
+    try std.testing.expect(parseScroll("") == null);
+}
+
+test "T4099: the restore script carries the offset" {
+    var buf: [512]u8 = undefined;
+    const js = try scrollRestoreJs(&buf, .{ .x = 0, .y = 340 });
+    try std.testing.expect(std.mem.endsWith(u8, js, "(0,340)"));
+    try std.testing.expect(std.mem.indexOf(u8, js, "window.scrollTo(x,y)") != null);
 }
 
 test "T4092: composition only when asked for and no screen reader is running" {

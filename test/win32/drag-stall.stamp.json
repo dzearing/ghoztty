@@ -1,17 +1,17 @@
 {
     "guard":  "drag-stall",
     "script":  "test/win32/drag-stall.ps1",
-    "generated":  "2026-12-02T10:44:18-08:00",
-    "commit":  "2935f7cdeb",
+    "generated":  "2026-12-05T04:32:55-08:00",
+    "commit":  "1993e7ca86",
     "uncommitted":  [
-                        "src/apprt/win32/CompDragThread.zig"
+
                     ],
     "files":  {
-                  "src/apprt/win32/comp_drag.zig":  "a8d05504cd36296dc124301c138a3bfac5abb44c18ebd309cfac36f9875d1fce",
+                  "src/apprt/win32/comp_drag.zig":  "0895c6aaa9d8b254e5732efd66362e0e1ce930932f6550b6fa9b512e9a07e7ec",
                   "src/apprt/win32/CompDragThread.zig":  "bb6c6683cf02025b051509beae883e6a01c7b15651a25f5e4ef54fdfeb28c7d8",
-                  "test/win32/drag-stall.ps1":  "30f267f50f852233a53ec0c3aa7390e6dc4f7fa2a02b9a10f009d9a426ade616"
+                  "test/win32/drag-stall.ps1":  "4c3737358c695aafa1a38d77694bedf0b2b568591ee876a81a9fe1eed2b8beac"
               },
     "code":  {
-                 "test/win32/drag-stall.ps1":  "code1:14dbeecd0b0ad89292c6f4c6565864f51dbdbcac3f62304c50dec05b187203b7"
+                 "test/win32/drag-stall.ps1":  "code1:4f77802d249f33f15541af286acd526aad3a316667a8fc37890cba38be01a54c"
              }
 }
