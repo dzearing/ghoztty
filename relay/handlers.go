@@ -37,6 +37,9 @@ type Handler struct {
 
 	// adminSubs is the ADMIN_SUBS bootstrap allowlist as a set (admin.go).
 	adminSubs map[string]bool
+
+	// crash is the crash-report collector's disk accounting (crash_ingest.go).
+	crash crashIngest
 }
 
 // NewHandler constructs a Handler.
@@ -92,6 +95,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	// Admin surface (M2): a distinct, separately authorized set of routes —
 	// never satisfiable with a normal user token (admin.go).
 	h.registerAdmin(mux)
+	// Crash-report collector (T4107): Sentry's two ingest endpoints, 404 until
+	// CRASH_INGEST_KEY is set (crash_ingest.go).
+	h.registerCrashIngest(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))

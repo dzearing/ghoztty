@@ -25,6 +25,7 @@
 #   POST /v1/enroll/start         POST   /v1/enroll/poll
 #   GET  /enroll/callback         GET    /enroll/{nonce}
 #   GET  /healthz
+#   POST /api/{project}/minidump/ POST   /api/{project}/envelope/  (T4107 crash collector)
 #
 # `handle /` matches ONLY the exact path "/", so none of the above are
 # shadowed by the landing page.

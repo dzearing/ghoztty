@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-05T09:33:00-08:00",
-    "commit":  "9480816bff",
+    "generated":  "2026-12-05T10:22:18-08:00",
+    "commit":  "68f9514fc5",
     "uncommitted":  [
 
                     ],
@@ -682,7 +682,7 @@
                   "src/build/BuildTestSweep.zig":  "5c2aa1125bda9cc7b3d3d2eedb06f5e6e8c10053a18be5403c0efaf4d6868079",
                   "src/build/combine_archives.zig":  "8f3326f65a5791af0e0bb8d18fc840d6d8d3a033b1ab90a22b10edad5b10893b",
                   "src/build/CombineArchivesStep.zig":  "31be7eee49915ea374e808982c0eb1d1c1bea972a313fb06a55286c3c0abcba0",
-                  "src/build/Config.zig":  "cab978dc2dcdccbea714f1a96a1ffa32fde593c007e30af9a122497d26137358",
+                  "src/build/Config.zig":  "63c2c5c3b287eea3019b572157cf78c105e2b0c1b1303cfa76e213ebf7300492",
                   "src/build/drive_check.zig":  "a355ce6d3af9b9e1ee61dd60d0595bae80a6074f833734a736c2455f3ad70425",
                   "src/build/GhosttyAgent.zig":  "d84fac98460a8d0fdae9b53874987d79f0449fe1799cf0250907f18955aaf160",
                   "src/build/GhosttyBench.zig":  "50387a0b268b3d9ac437bc2dc12abe3d94e84597f9b0d2f45ebc5541d0429676",
@@ -816,7 +816,7 @@
                   "src/crash/send.zig":  "550c5490a18f6459dcbf556daf2e84e7dc7a2df61935011d770dc61fbab6510d",
                   "src/crash/sentry.zig":  "e7fb6a2a291e084beeb8eca90f5e3416fa801c416e7113b079f809c18b9a718a",
                   "src/crash/sentry_envelope.zig":  "e3ab701f6cda2bb5c7edf84b2df01899817877ebf993d9863aacf08d1a23d95d",
-                  "src/crash/upload.zig":  "ea7669c678f47812d8c688558694014fbf0b318fab62e8827b70d21c2d2ead91",
+                  "src/crash/upload.zig":  "0caf8450a3ba0cfa8a31f099aeca46ad6f9d9f083618625b4dca639283657125",
                   "src/crash/windows.zig":  "fa1107d97a2c73ec0eb51321a5efa89a8bc23306360f190d0bb262cd940d958f",
                   "src/crash/windows_report.zig":  "6c7936e2c23f826ef4325ca04b2680eba0df6c38d4b907aefde0e7efa299d64c",
                   "src/datastruct/array_list_collection.zig":  "f14f6cc26a11eabdd35a36976dce1b3702a2c7f4771b60e339afd1015d4e58dd",

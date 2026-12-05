@@ -1,15 +1,15 @@
 {
     "guard":  "install-launch",
     "script":  "test/win32/install-launch.ps1",
-    "generated":  "2026-11-24T21:13:03-08:00",
-    "commit":  "18d8d609a",
+    "generated":  "2026-12-05T10:22:20-08:00",
+    "commit":  "68f9514fc5",
     "uncommitted":  [
                         "dist/windows-installer/build-release-artifacts.sh"
                     ],
     "files":  {
                   ".github/workflows/fork-ci.yml":  "9b05043cfab7688d8a095ff1e138fd2f2da5024deee1f6d9838ac2a89a34bac8",
                   "dist/windows-installer/build-msi.sh":  "35dcf00bedc93b6520412c6359831132fb85605d82a7f45d13eb17ca0b4baf5a",
-                  "dist/windows-installer/build-release-artifacts.sh":  "08ff3eb917384baadac17bae6b91a99d0e76a49c2c9b6c102ef9250df86068db",
+                  "dist/windows-installer/build-release-artifacts.sh":  "b8f6dc118f2caa89510bae492f6d86c80430c9331b7e5ef974988fbb0aa3899f",
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c"
               },
     "code":  {

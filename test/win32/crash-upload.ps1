@@ -28,6 +28,10 @@ Sections:
   G. a macOS envelope goes to /envelope/ as itself
   H. a DSN that is not a DSN is refused, exit 1, nothing sent
   I. a dump the send cannot parse is never sent (T4102)
+  P. T4107 - the relay is a collector: the real relay binary, built from
+     relay/ with CRASH_INGEST_KEY set, takes the real client's send on a
+     loopback port, stores dump + text + meta under the id it replies with,
+     and refuses a wrong key (the report stays pending)
 
 T4103 - the same reports go up on their own, from the NEXT launch (the app on
 the background test desktop, a crash planted in a private exit ledger):
@@ -98,6 +102,7 @@ $env:GHOZTTY_PIPE_SUFFIX = "-t4103send$PID"
 
 $script:pass = 0
 $script:fail = 0
+$script:skipped = 0
 function Assert([bool]$cond, [string]$label) {
     if ($cond) { $script:pass++; Write-Host "PASS  $label" }
     else { $script:fail++; Write-Host "FAIL  $label" -ForegroundColor Red }
@@ -384,6 +389,77 @@ try {
     Assert ($r.Requests.Count -eq 0 -and -not (Test-Path (Join-Path $crashDir "$s5.sent"))) 'I: and is never sent (T4102)'
     Remove-Item (Join-Path $crashDir "$s5.*")
 
+    # ---------------------------------------------------------------- P
+    # T4107: the relay IS a collector. The real relay binary (built from
+    # relay/ into the throwaway state root) with CRASH_INGEST_KEY set, on a
+    # loopback port, receives the real client's send: 200, the reply's id in
+    # the .sent marker, and the report on the relay's disk as minidump.dmp +
+    # the text attachment + meta.json carrying the release field.
+    $go = Get-Command go -ErrorAction SilentlyContinue
+    if (-not $go) {
+        $script:skipped++
+        Write-Host 'SKIP  P: no Go toolchain on PATH, so the relay cannot be built here'
+    } else {
+        $relayExe = Join-Path $stateRoot 'relay-t4107.exe'
+        Push-Location (Join-Path $repo 'relay')
+        $buildOut = & $go.Source build -o $relayExe . 2>&1
+        Pop-Location
+        Assert (Test-Path $relayExe) "P: the relay builds ($buildOut)"
+        $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
+        $probe.Start(); $rport = $probe.LocalEndpoint.Port; $probe.Stop()
+        $relayState = Join-Path $stateRoot 'relay-state'
+        $relayCrash = Join-Path $stateRoot 'relay-crash'
+        New-Item -ItemType Directory -Force $relayState | Out-Null
+        $envSaved = @{}
+        $relayEnv = @{
+            LISTEN_ADDR = "127.0.0.1:$rport"; METRICS_ADDR = 'off'; STATE_DIR = $relayState
+            CRASH_INGEST_KEY = 'relaykey4107'; CRASH_INGEST_PROJECT = '7'; CRASH_DIR = $relayCrash
+            DEV_AUTH = 'true'; DEV_CLIENT_TOKEN = 'unused-t4107'; DEV_EMAIL = 't4107@example.invalid'
+        }
+        foreach ($k in $relayEnv.Keys) { $envSaved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $relayEnv[$k]) }
+        $relayLog = Join-Path $stateRoot 'relay-t4107.log'
+        $relay = Start-Process -FilePath $relayExe -PassThru -WindowStyle Hidden -RedirectStandardError $relayLog -RedirectStandardOutput "$relayLog.out"
+        $null = $relay.Handle
+        foreach ($k in $relayEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $envSaved[$k]) }
+        try {
+            $up = $false
+            $deadline = (Get-Date).AddSeconds(30)
+            while (-not $up -and (Get-Date) -lt $deadline -and -not $relay.HasExited) {
+                try { $up = ((Invoke-WebRequest -UseBasicParsing -Uri "http://127.0.0.1:$rport/healthz" -TimeoutSec 2).StatusCode -eq 200) } catch { Start-Sleep -Milliseconds 200 }
+            }
+            Assert $up "P: the relay answers /healthz on loopback port $rport"
+            if ($up) {
+                $sp = '20261205T060606Z-666'
+                New-PlantedReport -Stem $sp -Build '1.57.20'
+                $r = Invoke-Send -CliArgs @('+crash-report', '--send', "--dsn=http://relaykey4107@127.0.0.1:$rport/7")
+                Assert ($r.Code -eq 0 -and $r.Out -match "sent $sp") "P: the send to the relay succeeds (exit $($r.Code): $($r.Out.Trim()))"
+                $marker = Join-Path $crashDir "$sp.sent"
+                $mtext = if (Test-Path $marker) { Get-Content $marker -Raw } else { '' }
+                $rid = if ($mtext -match '"id":"([0-9a-f]{32})"') { $Matches[1] } else { '' }
+                Assert ($mtext -match 'status=200' -and $rid) "P: the .sent marker records the relay's event id ($($mtext.Trim() -replace '\s+', ' '))"
+                $stored = @(Get-ChildItem -Directory -Path (Join-Path $relayCrash '*') -ErrorAction SilentlyContinue | ForEach-Object { Get-ChildItem -Directory $_.FullName } | Where-Object { $_.Name -eq $rid })
+                Assert ($stored.Count -eq 1) "P: the relay stored the report under that id ($($stored.Count))"
+                if ($stored.Count -eq 1) {
+                    $dmp = Join-Path $stored[0].FullName 'minidump.dmp'
+                    $head = if (Test-Path $dmp) { $latin1.GetString([System.IO.File]::ReadAllBytes($dmp), 0, 4) } else { '' }
+                    Assert ($head -eq 'MDMP') "P: minidump.dmp is a minidump ($head)"
+                    Assert (Test-Path (Join-Path $stored[0].FullName 'attachment-report.txt')) 'P: the text report arrived as an attachment'
+                    $meta = Get-Content (Join-Path $stored[0].FullName 'meta.json') -Raw
+                    Assert ($meta -match 'ghoztty-windows@1\.57\.20') 'P: meta.json carries the release the report names'
+                }
+                # Negative control: the wrong key is refused and nothing is marked.
+                $sq = '20261205T070707Z-777'
+                New-PlantedReport -Stem $sq
+                $r = Invoke-Send -CliArgs @('+crash-report', '--send', "--dsn=http://wrongkey@127.0.0.1:$rport/7")
+                Assert ($r.Code -eq 1 -and -not (Test-Path (Join-Path $crashDir "$sq.sent"))) "P: a wrong key is refused by the relay and the report stays pending (exit $($r.Code))"
+                Remove-Item (Join-Path $crashDir "$sp.*"), (Join-Path $crashDir "$sq.*") -ErrorAction SilentlyContinue
+            }
+        } finally {
+            if (-not $relay.HasExited) { try { $relay.Kill() } catch {} }
+            $relay.WaitForExit(5000) | Out-Null
+        }
+    }
+
     # T4103 from here on: the launch sends. Every earlier report is sent or
     # gone, so each section plants exactly the one it is about.
     Stop-RepoGhoztty -Exe $exe -SettleMs 500 | Out-Null
@@ -465,4 +541,4 @@ if ($script:fail -eq 0 -and (Test-TestBodyComplete)) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-upload' -MinPass 66
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'crash-upload' -MinPass 74

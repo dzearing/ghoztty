@@ -44,6 +44,8 @@ architecture, §5 security).
 | GET    | `/enroll/{nonce}`                 | none (browser) | Web-enroll entry link (single-use): 302 to Google's auth endpoint with the Web client and a fresh `state` bound to the pending enrollment. |
 | GET    | `/enroll/callback?code&state`     | none (browser) | The Web client's registered redirect URI: exchanges the code server-side, verifies the identity (same gate as everything else), upserts the device, renders a tiny success/error page. |
 | GET    | `/healthz`                        | none         | Liveness probe. |
+| POST   | `/api/{project}/minidump/`        | crash key    | **Crash collector** (T4107; off unless `CRASH_INGEST_KEY` is set, 404 otherwise). Sentry's minidump endpoint: multipart with the dump as `upload_file_minidump`. Stored under `CRASH_DIR`; replies `{"id":"<32 hex>"}`. |
+| POST   | `/api/{project}/envelope/`        | crash key    | **Crash collector**: Sentry's envelope endpoint (a Mac `.ghosttycrash` envelope, stored verbatim). |
 
 ### Device name vs hostname
 
@@ -276,6 +278,40 @@ both accepted until `DEV_AUTH` is turned off.
   control connections have a ping/pong heartbeat with timeout, and the
   unauthenticated enroll endpoints cap pending enrollments and throttle polls
   per handle.
+
+## Crash-report collector (T4107)
+
+Ghoztty's `+crash-report --send` (and the next launch after a crash, per the
+`crash-reports` setting) uploads to whatever its **DSN** names - the
+`-Dcrash-dsn` build option, which both release workflows fill from the
+`GHOZTTY_CRASH_DSN` repo **variable**, else `$GHOZTTY_CRASH_DSN` on the
+machine. It speaks Sentry's two ingest endpoints without the Sentry SDK, so a
+Sentry project works, and so does this relay. See `crash_ingest.go`.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CRASH_INGEST_KEY` | *(unset = off)* | The DSN's public key. Public by design (it ships inside every build), so it only says "a Ghoztty build sent this"; the caps below bound abuse. |
+| `CRASH_INGEST_PROJECT` | `1` | The project id in the DSN path. |
+| `CRASH_DIR` | `<STATE_DIR>/crash` | One directory per report: `<yyyymmdd>/<id>/` with `minidump.dmp` (or `envelope.bin`), `attachment-*` files and `meta.json`. The client IP is never written. |
+| `CRASH_MAX_BYTES` | 80 MiB | One report's body; larger is 413 and nothing is kept. |
+| `CRASH_MAX_TOTAL_BYTES` | 4 GiB | Everything under `CRASH_DIR`; past it new reports are 507. |
+| `RATELIMIT_CRASH_PER_MIN` | `6` | Reports per client IP per minute (429). |
+
+Turning it on (on the VM, then one repo variable):
+
+```bash
+KEY=$(openssl rand -hex 16)
+echo "CRASH_INGEST_KEY=$KEY" | sudo tee -a /etc/ghoztty-relay.env
+sudo systemctl restart ghoztty-relay        # after deploying a relay build with crash_ingest.go
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "https://<relay-host>/api/1/envelope/?sentry_key=$KEY" --data-binary '{}'
+# expect 200 (a test report lands in CRASH_DIR; delete it)
+gh variable set GHOZTTY_CRASH_DSN --repo dzearing/ghoztty --body "https://$KEY@<relay-host>/1"
+```
+
+The next release bakes that DSN in. Caddy needs no change: everything that is
+not `/`, `/dl/*` falls through to the relay already. Reading a received
+Windows dump is the loop's cdb recipe (`scripts\crash-catch.ps1` and the
+T48 notes) against the matching `Ghoztty-symbols-<version>-x64.zip`.
 
 ## Build
 

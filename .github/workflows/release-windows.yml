@@ -148,6 +148,11 @@ jobs:
           # or the two clients sign in to different projects. The confidential
           # client secret lives only on the relay, never here.
           GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          # The crash collector's DSN (T4107), baked via -Dcrash-dsn so a crash
+          # on a user's machine can be sent. A repo VARIABLE, not a secret: a
+          # Sentry-shaped DSN carries only a public key, designed to ship
+          # inside a client. Unset, the release keeps reports on the machine.
+          CRASH_DSN: ${{ vars.GHOZTTY_CRASH_DSN }}
           # The Authenticode certificate, base64-encoded because a GitHub
           # secret is a string and a .pfx is binary (T1203). While these are
           # unset the build still succeeds and prints an UNSIGNED banner --

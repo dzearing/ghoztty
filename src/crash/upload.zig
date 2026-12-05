@@ -31,6 +31,7 @@
 
 const std = @import("std");
 const builtin = @import("builtin");
+const build_options = @import("build_options");
 const Allocator = std.mem.Allocator;
 
 /// The environment variable that names the collector when no `--dsn` is
@@ -38,10 +39,12 @@ const Allocator = std.mem.Allocator;
 /// way a send has anywhere to go.
 pub const dsn_env = "GHOZTTY_CRASH_DSN";
 
-/// The collector a shipping build sends to when nothing overrides it. Empty
-/// until the project exists: an empty DSN means "not configured", and a send
-/// then says so and leaves every report pending rather than dropping it.
-pub const default_dsn = "";
+/// The collector a shipping build sends to when nothing overrides it: the
+/// `-Dcrash-dsn` build option (T4107), which the release workflow fills from
+/// its `GHOZTTY_CRASH_DSN` repo variable. Empty in a build without one: an
+/// empty DSN means "not configured", and a send then says so and leaves every
+/// report pending rather than dropping it.
+pub const default_dsn: []const u8 = build_options.crash_dsn;
 
 /// A dump larger than this is not uploaded (it is named as skipped). The
 /// minidumps `windows.zig` writes are a few MB; this bounds a pathological

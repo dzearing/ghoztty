@@ -142,6 +142,28 @@ type Config struct {
 	// from SESSION_ENC_KEY (base64 of 32 bytes). Empty disables the brokered
 	// flow (fail-closed): /oauth/exchange + /oauth/renew answer 503.
 	SessionEncKey []byte
+
+	// --- Crash-report collector (crash_ingest.go, T4107) ---
+
+	// CrashIngestKey is the PUBLIC key a client's crash DSN carries
+	// (`https://<key>@<relay>/<project>`). Empty disables the collector: both
+	// crash routes answer 404, exactly as if they did not exist. Public by
+	// design - it is baked into every shipped build - so it gates nothing but
+	// "this POST came from a Ghoztty build"; the size, rate and disk caps
+	// below are what bound abuse.
+	CrashIngestKey string // CRASH_INGEST_KEY
+	// CrashIngestProject is the project id in the DSN path (CRASH_INGEST_PROJECT, default "1").
+	CrashIngestProject string
+	// CrashDir is where received reports land (CRASH_DIR, default <STATE_DIR>/crash).
+	CrashDir string
+	// CrashMaxBytes bounds one report's body (CRASH_MAX_BYTES, default 80 MiB:
+	// the client refuses dumps over 64 MiB, plus the text report and log).
+	CrashMaxBytes int64
+	// CrashMaxTotalBytes bounds everything stored under CrashDir; past it new
+	// reports are refused with 507 (CRASH_MAX_TOTAL_BYTES, default 4 GiB).
+	CrashMaxTotalBytes int64
+	// RateCrashPerMin is reports per IP per minute (RATELIMIT_CRASH_PER_MIN, default 6).
+	RateCrashPerMin int
 }
 
 // LoadConfig reads configuration from the environment, applying defaults.
@@ -171,6 +193,14 @@ func LoadConfig() *Config {
 	cfg.RateEnrollPerMin = getenvInt("RATELIMIT_ENROLL_PER_MIN", 6)
 	cfg.RateEnrollPollPerMin = getenvInt("RATELIMIT_ENROLL_POLL_PER_MIN", 120)
 	cfg.RateConnectPerMin = getenvInt("RATELIMIT_CONNECT_PER_MIN", 60)
+
+	// Crash-report collector (T4107). Off until CRASH_INGEST_KEY is set.
+	cfg.CrashIngestKey = strings.TrimSpace(os.Getenv("CRASH_INGEST_KEY"))
+	cfg.CrashIngestProject = getenv("CRASH_INGEST_PROJECT", "1")
+	cfg.CrashDir = getenv("CRASH_DIR", filepath.Join(cfg.StateDir, "crash"))
+	cfg.CrashMaxBytes = int64(getenvInt("CRASH_MAX_BYTES", 80<<20))
+	cfg.CrashMaxTotalBytes = int64(getenvInt("CRASH_MAX_TOTAL_BYTES", 4<<30))
+	cfg.RateCrashPerMin = getenvInt("RATELIMIT_CRASH_PER_MIN", 6)
 
 	for _, e := range strings.Split(os.Getenv("ALLOWED_EMAILS"), ",") {
 		e = strings.ToLower(strings.TrimSpace(e))

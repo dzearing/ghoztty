@@ -1,13 +1,9 @@
 {
     "guard":  "crash-upload",
     "script":  "test/win32/crash-upload.ps1",
-    "generated":  "2026-12-05T09:35:49-08:00",
-    "commit":  "9480816bff",
+    "generated":  "2026-12-05T10:00:18-08:00",
+    "commit":  "68f9514fc5",
     "uncommitted":  [
-                        "src/apprt/win32/crash_auto_send.zig",
-                        "src/cli/crash_report.zig",
-                        "src/crash/auto_send.zig",
-                        "src/crash/send.zig",
                         "src/crash/upload.zig",
                         "test/win32/crash-upload.ps1"
                     ],
@@ -17,10 +13,10 @@
                   "src/crash/auto_send.zig":  "6237903812d77f1ee974a70063ea3d296f916f32021a19c02c11e2b7d8c0e8e4",
                   "src/crash/dir.zig":  "b87ca707a96f8266d2ef5e0362d9c00a145399e6dbd2b61541a6deee29e88e33",
                   "src/crash/send.zig":  "550c5490a18f6459dcbf556daf2e84e7dc7a2df61935011d770dc61fbab6510d",
-                  "src/crash/upload.zig":  "ea7669c678f47812d8c688558694014fbf0b318fab62e8827b70d21c2d2ead91",
-                  "test/win32/crash-upload.ps1":  "2a426d94102cf2e79c5a7fb368013c378c0b960977ae73a1d6aa3899013b1137"
+                  "src/crash/upload.zig":  "0caf8450a3ba0cfa8a31f099aeca46ad6f9d9f083618625b4dca639283657125",
+                  "test/win32/crash-upload.ps1":  "a9781fceef8915740bbbb244236598dbfa94f949409b038187c68eb0d75d876d"
               },
     "code":  {
-                 "test/win32/crash-upload.ps1":  "code1:b6afe8c20f18519580c4f045fa90e00932624a4e212f18de528b6b96da2e46aa"
+                 "test/win32/crash-upload.ps1":  "code1:d9ac7138fb56a7fcb94c529f259278a9aec143d13b2ccdccdb715acb7d1ae5ea"
              }
 }

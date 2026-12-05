@@ -1,15 +1,16 @@
 {
     "guard":  "release-artifacts",
     "script":  "test/win32/release-artifacts.ps1",
-    "generated":  "2026-11-30T23:37:28-08:00",
-    "commit":  "e226857121",
+    "generated":  "2026-12-05T10:22:54-08:00",
+    "commit":  "68f9514fc5",
     "uncommitted":  [
-                        "test/win32/release-artifacts.ps1"
+                        ".github/workflows/release-windows.yml",
+                        "dist/windows-installer/build-release-artifacts.sh"
                     ],
     "files":  {
                   ".github/workflows/fork-ci.yml":  "9b05043cfab7688d8a095ff1e138fd2f2da5024deee1f6d9838ac2a89a34bac8",
-                  ".github/workflows/release-windows.yml":  "f91ddd7f307d1ca5e5e2526e289e4c880f201852c5bea0bcc0e84b30faa27226",
-                  "dist/windows-installer/build-release-artifacts.sh":  "08ff3eb917384baadac17bae6b91a99d0e76a49c2c9b6c102ef9250df86068db",
+                  ".github/workflows/release-windows.yml":  "c097e7faf365b07c4fbe1ca010a53f98a4a4c2cedc4760f2e94e5b2229bc5677",
+                  "dist/windows-installer/build-release-artifacts.sh":  "b8f6dc118f2caa89510bae492f6d86c80430c9331b7e5ef974988fbb0aa3899f",
                   "dist/windows-installer/install-msitools.sh":  "cb4fdb384cf3a87e514ae12f59ef7a3b05a271d18c236eed030b04544ca6fb6c",
                   "dist/windows-installer/sign-artifacts.sh":  "fc8baac16a2f6b699aa3deb79ab0782e5646a2b19e6961bd423d4fab47213404",
                   "dist/windows-installer/verify-setup-embed.py":  "af14f0110816b7a3148b3b0ef009163f7e8d1f8c1f692810a704813edcb57b27",

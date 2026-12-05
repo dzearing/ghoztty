@@ -185,6 +185,7 @@ type RateLimiters struct {
 	enrollStart *RateLimiter // enroll starts, per IP
 	enrollPoll  *RateLimiter // enroll polls, per IP (backstop)
 	connect     *RateLimiter // client connects, per identity
+	crash       *RateLimiter // crash reports received, per IP (T4107)
 }
 
 // NewRateLimiters builds the limiter set from config (0 disables a surface).
@@ -194,6 +195,7 @@ func NewRateLimiters(cfg *Config) *RateLimiters {
 		enrollStart: newRateLimiter(cfg.RateEnrollPerMin),
 		enrollPoll:  newRateLimiter(cfg.RateEnrollPollPerMin),
 		connect:     newRateLimiter(cfg.RateConnectPerMin),
+		crash:       newRateLimiter(cfg.RateCrashPerMin),
 	}
 }
 

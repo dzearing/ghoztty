@@ -49,6 +49,14 @@ lib_version: std.SemanticVersion = .{ .major = 0, .minor = 0, .patch = 0 },
 /// `macos/google-client-id.txt` for dev builds. Empty in a build with neither.
 google_client_id: []const u8 = "",
 
+/// The crash collector a shipping build sends crash reports to (T4107): a
+/// Sentry-shaped DSN whose key is PUBLIC by design, so it is safe to bake into
+/// a client. Sourced from `-Dcrash-dsn` (the release workflow passes its
+/// `GHOZTTY_CRASH_DSN` repo variable). Empty means "not configured": a send
+/// then says so and leaves every report pending; `GHOZTTY_CRASH_DSN` in the
+/// environment still names one per machine.
+crash_dsn: []const u8 = "",
+
 /// Binary properties
 pie: bool = false,
 strip: bool = false,
@@ -305,6 +313,12 @@ pub fn init(b: *std.Build, appVersion: []const u8, libVersion: []const u8) !Conf
         "google-client-id",
         "Google OAuth client id baked into the macOS app (Info.plist GhosttyGoogleClientID).",
     ) orelse readDevGoogleClientID(b);
+
+    config.crash_dsn = b.option(
+        []const u8,
+        "crash-dsn",
+        "Crash collector DSN baked into the build (public Sentry key; empty = not configured).",
+    ) orelse "";
 
     const version_string = b.option(
         []const u8,
@@ -638,6 +652,7 @@ pub fn addOptions(self: *const Config, step: *std.Build.Step.Options) !void {
     step.addOption(bool, "wasm_shared", self.wasm_shared);
     step.addOption(bool, "windows_update_check", self.windows_update_check);
     step.addOption([]const u8, "google_client_id", self.google_client_id);
+    step.addOption([]const u8, "crash_dsn", self.crash_dsn);
 
     // Our version. We also add the string version so we don't need
     // to do any allocations at runtime. This has to be long enough to

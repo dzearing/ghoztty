@@ -143,8 +143,23 @@ if [[ "$SKIP_BUILD" -eq 0 ]]; then
       "falling back to google-client-id.txt if this tree has one, else this" \
       "build ships with sign-in unavailable"
   fi
+  # The crash collector (T4107): a Sentry-shaped DSN whose key is public by
+  # design, so a crash on a user's machine has somewhere to go. The workflow
+  # passes the GHOZTTY_CRASH_DSN repo variable as $CRASH_DSN. Same
+  # only-when-non-empty rule as the client id above: an absent one builds a
+  # release whose `+crash-report --send` says NOT CONFIGURED and keeps every
+  # report pending on the machine - a note, never an error.
+  CRASH_DSN_ARGS=()
+  if [[ -n "${CRASH_DSN:-}" ]]; then
+    CRASH_DSN_ARGS+=("-Dcrash-dsn=$CRASH_DSN")
+    echo "    crash reports: baking the collector DSN from \$CRASH_DSN"
+  else
+    echo "    crash reports: NO \$CRASH_DSN in the environment; this build" \
+      "keeps crash reports on the machine unless GHOZTTY_CRASH_DSN is set there"
+  fi
   zig build "${ZIG_ARGS[@]}" \
-    "${GOOGLE_CLIENT_ID_ARGS[@]+"${GOOGLE_CLIENT_ID_ARGS[@]}"}"
+    "${GOOGLE_CLIENT_ID_ARGS[@]+"${GOOGLE_CLIENT_ID_ARGS[@]}"}" \
+    "${CRASH_DSN_ARGS[@]+"${CRASH_DSN_ARGS[@]}"}"
 fi
 
 EXE="$REPO_ROOT/zig-out/bin/ghoztty.exe"
