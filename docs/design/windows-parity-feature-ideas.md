@@ -902,3 +902,12 @@ as the digest that showed them.
 - Pages follow Windows' light and dark switch (markdown and local pages re-theme live with no reload or lost scroll)
 - Zoom a web page, and it stays zoomed (new angle on pinch to zoom: Ctrl+wheel or pinch zooms the viewer page, remembered per site or file)
 - Twenty panes for the memory of five (panes on one font share glyph images and shaders; the Activity Monitor shows each pane's cost)
+
+## 2026-12-05
+
+- Queue the next command while this one runs (type into a busy pane; the command waits as a dimmed line and starts when the prompt returns, Esc takes it back)
+- Copy from a web page as markdown (a selection in a viewer page copies headings, links and code blocks as markdown)
+- Duplicate a pane, command and all ("split like this" opens the same folder and shell with the same command typed, waiting for Enter)
+- Hear when a long command finishes (new angle on screen-reader support: a pane out of view announces a long command's end, exit code and duration)
+- An update that checks itself, and steps back (new angle on going back to the release before: a post-update self-check that returns to the previous version on failure and says why)
+- Low memory trims Ghoztty before Windows kills anything (idle panes release graphics and oldest history under memory pressure, with one line saying what was freed)
