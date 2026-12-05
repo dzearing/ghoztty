@@ -57,6 +57,13 @@
 #               keeps advancing through the stall.
 #   viewer-hwnd : the same with the knob off (the control): the page is a
 #               child window, so the thread is given no viewer page at all.
+#   sidebar-viewer : T4097. The viewer arm's scene, but the pane SIDEBAR's
+#               edge dragged (the sidebar arm's drag): the sidebar model
+#               measures the page like a terminal and carries it, band and
+#               card mirror riding it - `sidebar drag thread viewers pages=N
+#               moving=N` reads pages>=1 moving>=1, and every frame inside the
+#               stall still writes.
+#   sidebar-viewer-hwnd : the same with the knob off (the control): pages=0.
 #   caploss, close, glide : T2816 - a drag ended by capture loss, by the
 #               window closing, and a drag that folds/unfolds panes under the
 #               live thread (described at Invoke-LifeArm). The close arm went
@@ -281,8 +288,10 @@ function Invoke-Arm([string]$arm) {
     # T4085: the viewer arms split a viewer in on the right instead of a
     # terminal - its page composition-hosted in 'viewer', a child window in
     # 'viewer-hwnd' (the negative control: nothing for the thread to take).
-    $viewerArm = ($arm -like 'viewer*')
-    if ($arm -eq 'viewer') { $env:GHOZTTY_VIEWER_COMP = '1' }
+    # T4097: the sidebar-viewer arms are the same scene under a sidebar drag.
+    $viewerArm = ($arm -like 'viewer*' -or $arm -like 'sidebar-viewer*')
+    $viewerComp = ($arm -eq 'viewer' -or $arm -eq 'sidebar-viewer')
+    if ($viewerComp) { $env:GHOZTTY_VIEWER_COMP = '1' }
     $page = Join-Path $outDir "$arm-page.html"
     if ($viewerArm) { Set-Content -LiteralPath $page -Value '<!doctype html><html><body style="background:#2a6"><h1>T4085</h1></body></html>' -Encoding ascii }
     $launch = @('--config-default-files=false', '--background=#101014', '--session-persistence=false')
@@ -303,7 +312,7 @@ function Invoke-Arm([string]$arm) {
             if (@(Get-ArmPanes ([IntPtr]$top) $viewerArm).Count -ge 2) { break }
         }
         # A viewer's page is hung in the tree once its web view is up.
-        if ($arm -eq 'viewer') {
+        if ($viewerComp) {
             for ($t = 0; $t -lt 60; $t++) {
                 if (@(Select-String -LiteralPath $log -Pattern 'page hosted in the window.s composition tree' -ErrorAction SilentlyContinue).Count -ge 1) { break }
                 Start-Sleep -Milliseconds 250
@@ -620,7 +629,7 @@ try {
     Rep "T2770 drag through a UI-thread stall, $stamp"
     Rep "  exe: $exe   stall: $StallMs ms   path: $speed px/s out and back, $halfMs ms each way   display: $display"
     $r = @{}
-    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off', 'viewer', 'viewer-hwnd') {
+    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off', 'viewer', 'viewer-hwnd', 'sidebar-viewer', 'sidebar-viewer-hwnd') {
         $r[$arm] = Invoke-Arm $arm
         $t = $r[$arm].Thread; $c = $r[$arm].Comp
         Rep ("  {0,-11} thread: {1}   comp: {2}   started={3} stalls={4}" -f $arm,
@@ -725,6 +734,26 @@ try {
     Assert ($r['viewer-hwnd'].Hosted -eq 0 -and $null -ne $hv -and $hv.Pages -eq 0) `
     ("viewer, knob off (the control): a child-window page gives the thread nothing to move " +
         "($(if ($hv) { "pages=$($hv.Pages)" } else { 'no viewers line' }), hosted lines $($r['viewer-hwnd'].Hosted))")
+
+    # T4097: the same page under a pane-sidebar edge drag, which moves every
+    # pane - the page included, on the sidebar model's measured share.
+    $sv = $r['sidebar-viewer']; $svl = $sv.Viewers; $svt = $sv.Thread
+    Assert ($sv.Hosted -ge 1) "sidebar edge + viewer, knob on: the page was hosted in the window's composition tree (hosted lines: $($sv.Hosted))"
+    $svOk = ($null -ne $svl -and $svl.Pages -ge 1 -and $svl.Moving -ge 1)
+    if ($NegativeControl) { $svOk = -not $svOk }
+    Assert $svOk ("sidebar edge + viewer, knob on: the sidebar model carried the viewer page with a moving edge " +
+        "($(if ($svl) { "pages=$($svl.Pages) moving=$($svl.Moving)" } else { 'no viewers line' }))")
+    if ($stalled) {
+        $svadv = ($null -ne $svt -and $svt.TicksInStall -ge $minTicks -and $svt.WritesInStall -ge ($svt.TicksInStall - 2) -and $svt.WritesInStall -gt 0)
+        $svadvLabel = ("sidebar edge + viewer, knob on: the panes and the page kept following the edge through the stall - " +
+            "$(if ($svt) { "$($svt.WritesInStall) writes in $($svt.TicksInStall) frames inside it" } else { 'no thread line' }) (want >= $minTicks frames, all but 2 writing)")
+        if (ClockIdle $svt $minTicks) { Skip "$svadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        else { Assert $svadv $svadvLabel }
+    }
+    $svh = $r['sidebar-viewer-hwnd'].Viewers
+    Assert ($r['sidebar-viewer-hwnd'].Hosted -eq 0 -and $null -ne $svh -and $svh.Pages -eq 0) `
+    ("sidebar edge + viewer, knob off (the control): a child-window page gives the thread nothing to move " +
+        "($(if ($svh) { "pages=$($svh.Pages)" } else { 'no viewers line' }), hosted lines $($r['sidebar-viewer-hwnd'].Hosted))")
 
     # T2816: the endings without a button-up, and the drag+glide stress run.
     Rep ''

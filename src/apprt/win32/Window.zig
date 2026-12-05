@@ -18926,6 +18926,10 @@ fn preplaceDragVisuals(self: *Window) bool {
     var nm: usize = 0;
     var viewer_pages: u32 = 0;
     var viewer_moving: u32 = 0;
+    // A sidebar-edge drag's viewer pages, as preplaced here: their model is
+    // measured below, from the two layouts (T4097).
+    var sb_viewers: [CompDragThread.max_panes]SidebarViewer = undefined;
+    var n_sb_viewers: usize = 0;
     defer {
         self.comp_drag_viewer_pages = @max(self.comp_drag_viewer_pages, viewer_pages);
         self.comp_drag_viewer_moving = @max(self.comp_drag_viewer_moving, viewer_moving);
@@ -18943,6 +18947,10 @@ fn preplaceDragVisuals(self: *Window) bool {
             if (vp.comp_visual == null) continue;
             const p = grid.placement(pane_stack_grid.viewId(view)) orelse continue;
             const cv = vp.preplaceCompAt(self.leafRect(view, winRect(p.rect))) orelse continue;
+            if (cdt != null and !self.dragging_split and n_sb_viewers < sb_viewers.len) {
+                sb_viewers[n_sb_viewers] = .{ .id = pane_stack_grid.viewId(view), .cv = cv };
+                n_sb_viewers += 1;
+            }
             const g = gutter orelse continue;
             const e = gutterEdges(axis, p.rect, g);
             const model: comp_drag.PaneModel = .{
@@ -18985,7 +18993,9 @@ fn preplaceDragVisuals(self: *Window) bool {
     // A sidebar-edge drag (T2815): every pane moves, each edge by its share
     // of the width the panel takes, measured from the layout itself.
     if (cdt) |t| if (!self.dragging_split) {
-        if (self.sidebarDragModel(&grid, &models)) |pub_| {
+        if (self.sidebarDragModel(&grid, sb_viewers[0..n_sb_viewers], &models)) |pub_| {
+            viewer_pages += pub_.viewer_pages;
+            viewer_moving += pub_.viewer_moving;
             t.publish(pub_.p, models[0..pub_.n]);
         } else {
             // No linear model here (a fold or tuck a few px away): the thread
@@ -19021,7 +19031,17 @@ fn gutterEdges(axis: comp_drag.Axis, r: pane_stack_grid.PxRect, g: pane_stack_gr
     };
 }
 
-const SidebarDragModel = struct { p: CompDragThread.Publish, n: usize };
+const SidebarDragModel = struct {
+    p: CompDragThread.Publish,
+    n: usize,
+    /// Composition-hosted viewer pages in the model, and how many of them
+    /// have an edge that moves (T4097): the `drag thread viewers` line.
+    viewer_pages: u32 = 0,
+    viewer_moving: u32 = 0,
+};
+
+/// A viewer page a sidebar-edge drag move preplaced (T4097), by its grid id.
+const SidebarViewer = struct { id: pane_stack_grid.Id, cv: ViewerPane.CompDragVisuals };
 
 /// The composition thread's model of a sidebar-edge drag (T2815), after the
 /// move's visuals are placed. Unlike a divider's, the drag moves every pane:
@@ -19031,7 +19051,15 @@ const SidebarDragModel = struct { p: CompDragThread.Publish, n: usize };
 /// each pane edge's rate is what moved between the two. Null when there is
 /// no live edge drag, or no linear model either way (a pane tucked, folded or
 /// moved across the axis between the two): the thread then moves nothing.
-fn sidebarDragModel(self: *Window, grid: *const pane_stack_grid.Grid, out: *[CompDragThread.max_panes]CompDragThread.Pane) ?SidebarDragModel {
+/// A composition-hosted viewer page in `viewers` (T4097) is measured the same
+/// way and goes in with the band and card mirror riding its offset, so the
+/// page moves with the terminals instead of standing still through a stall.
+fn sidebarDragModel(
+    self: *Window,
+    grid: *const pane_stack_grid.Grid,
+    viewers: []const SidebarViewer,
+    out: *[CompDragThread.max_panes]CompDragThread.Pane,
+) ?SidebarDragModel {
     if (self.paneSidebarMode() != .expanded) return null;
     const sb = self.sidebar orelse return null;
     const base = sb.edgePointerX(self.pane_sidebar_width_dip) orelse return null;
@@ -19042,12 +19070,22 @@ fn sidebarDragModel(self: *Window, grid: *const pane_stack_grid.Grid, out: *[Com
         var shifted = self.stackGridShifted(dx) orelse continue;
         defer shifted.deinit();
         var n: usize = 0;
+        var viewer_pages: u32 = 0;
+        var viewer_moving: u32 = 0;
         var it = tree.iterator();
         while (it.next()) |entry| {
             const view = entry.view;
             if (pane_stash.isStashed(view)) continue;
-            const sf = view.surface() orelse continue;
-            if (sf.tree_visual == null) continue;
+            const sv: ?*const SidebarViewer = if (view.viewer() != null) found: {
+                const vid = pane_stack_grid.viewId(view);
+                for (viewers) |*v| if (v.id == vid) break :found v;
+                continue;
+            } else null;
+            const sf = view.surface();
+            if (sv == null) {
+                const surf = sf orelse continue;
+                if (surf.tree_visual == null) continue;
+            }
             const h = view.hwnd() orelse continue;
             if (w32.GetWindowLongW(h, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) continue;
             const id = pane_stack_grid.viewId(view);
@@ -19058,7 +19096,29 @@ fn sidebarDragModel(self: *Window, grid: *const pane_stack_grid.Grid, out: *[Com
             const lo_k = comp_drag.coefficient(p.rect.left, q.rect.left, dx) orelse continue :probe;
             const hi_k = comp_drag.coefficient(p.rect.right, q.rect.right, dx) orelse continue :probe;
             if (n == out.len) continue;
-            const cp = sf.compDragPane() orelse continue;
+            if (sv) |v| {
+                // The page, then the band and the card mirror on its offset:
+                // one model each, so all three land together on every tick.
+                const model: comp_drag.PaneModel = .{
+                    .pose = v.cv.pose,
+                    .size = @floatFromInt(v.cv.w),
+                    .lo_moves = lo_k != 0,
+                    .hi_moves = hi_k != 0,
+                    .lo_k = lo_k,
+                    .hi_k = hi_k,
+                };
+                out[n] = CompDragThread.pane(v.cv.page, v.cv.rounded, null, 0, 0, model);
+                n += 1;
+                viewer_pages += 1;
+                if (model.moves()) viewer_moving += 1;
+                for (v.cv.riders) |rider| if (rider) |rv| {
+                    if (n == out.len) break;
+                    out[n] = CompDragThread.pane(rv, v.cv.rounded, null, 0, 0, model);
+                    n += 1;
+                };
+                continue;
+            }
+            const cp = sf.?.compDragPane() orelse continue;
             out[n] = CompDragThread.pane(cp.vis, cp.rounded, cp.shadow, cp.sdx, cp.sdy, .{
                 .pose = cp.pose,
                 .size = @floatFromInt(cp.w),
@@ -19073,7 +19133,7 @@ fn sidebarDragModel(self: *Window, grid: *const pane_stack_grid.Grid, out: *[Com
         const min_px: f32 = @floatCast(@as(f64, min.width) * self.scale);
         const s = self.scale;
         const w = self.pane_sidebar_width_dip;
-        return .{ .n = n, .p = .{
+        return .{ .n = n, .viewer_pages = viewer_pages, .viewer_moving = viewer_moving, .p = .{
             .axis = .x,
             .base = base,
             .min = min_px,
