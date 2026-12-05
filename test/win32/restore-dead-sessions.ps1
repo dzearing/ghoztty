@@ -252,6 +252,11 @@ try {
     Assert (Wait-LogLine $errLog 'every session of .* is gone; rebuilding the window with fresh shells' 10) 'C: the log names the rebuild'
     $rebuilt = Count-LogLines $errLog 'rebuilding the window with fresh shells'
     Assert ($rebuilt -eq 2) "C: both windows were rebuilt that way (got $rebuilt)"
+    # T4089: each pane says which session it lost and why, by id.
+    # The second window is built by the paced restore a moment later, so wait for all three.
+    $deadline = (Get-Date).AddSeconds(10)
+    do { $lostLines = @($oldSids | Where-Object { (Count-LogLines $errLog ("session-restore: pane \S+ in '[^']+' session=" + [regex]::Escape($_) + ": opening a fresh shell: the agent does not list this session")) -eq 1 }); if ($lostLines.Count -lt 3) { Start-Sleep -Milliseconds 400 } } while ($lostLines.Count -lt 3 -and (Get-Date) -lt $deadline)
+    Assert ($lostLines.Count -eq 3) "C: one per-pane line names each lost session as not listed by the agent (got $($lostLines.Count) of 3)"
     $rects = Get-AppRects
     foreach ($s in $saved) {
         Assert (Has-Frame $rects $s) ("C: a window is back at {0}x{1} at {2},{3}" -f $s.W, $s.H, $s.X, $s.Y)
@@ -287,6 +292,12 @@ try {
     Assert ($shapeD.Windows -eq 2 -and $shapeD.Leaves -eq 3) "D: both windows come back (got $($shapeD.Windows)/$($shapeD.Leaves))"
     Assert (Wait-LogLine $errLog 'session-restore: restored 2 window' 10) 'D: the restore finished'
     Assert ((Count-LogLines $errLog 'rebuilding the window with fresh shells') -eq 0) 'D: no window was rebuilt by the T1978 rule - C measured the empty roster'
+    # T4089: and with the roster kept, each pane's line says it re-attaches to
+    # the session it recorded (live on its holder, or a relaunchable tombstone).
+    $deadline = (Get-Date).AddSeconds(10)
+    do { $keptLines = @($newSids | Where-Object { (Count-LogLines $errLog ("session-restore: pane \S+ in '[^']+' session=" + [regex]::Escape($_) + ": re-attaching to ")) -eq 1 }); if ($keptLines.Count -lt 3) { Start-Sleep -Milliseconds 400 } } while ($keptLines.Count -lt 3 -and (Get-Date) -lt $deadline)
+    Assert ($keptLines.Count -eq 3) "D: one per-pane line names each kept session as re-attaching (got $($keptLines.Count) of 3)"
+    Assert ((Count-LogLines $errLog 'session-restore: pane .*: opening a fresh shell') -eq 0) 'D: no pane line says it lost its session'
     Complete-TestBody
 } finally {
     Remove-TestDesktop

@@ -1,11 +1,10 @@
 {
     "guard":  "thread-join",
     "script":  "test/win32/thread-join-audit.ps1",
-    "generated":  "2026-12-03T03:11:22-08:00",
-    "commit":  "e7ceb4c665",
+    "generated":  "2026-12-05T06:05:39-08:00",
+    "commit":  "5e8bd6e7fa",
     "uncommitted":  [
-                        "src/remote/agent/single_instance.zig",
-                        "src/remote/tcp_dial.zig"
+                        "src/remote/agent/holder_adopt.zig"
                     ],
     "files":  {
                   "src/datastruct/array_list_collection.zig":  "f14f6cc26a11eabdd35a36976dce1b3702a2c7f4771b60e339afd1015d4e58dd",
@@ -30,7 +29,7 @@
                   "src/remote/agent/grid_snapshot_budget.zig":  "d3d4ff0a52faf1de40a548fe6d66cb193a19842005a0e83db473a6987c1c72b0",
                   "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
                   "src/remote/agent/heap_stats.zig":  "1a2c1fd5f8e2a796428fb817d59ad96f287f6fff2b6887e47522ee63547e4294",
-                  "src/remote/agent/holder_adopt.zig":  "364d11b359dad4497047e51922c728a816e34c9aa24e15e198927ab4acba261b",
+                  "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
                   "src/remote/agent/keepalive.zig":  "b4444bb09e5b39ac697f978df7f1723ffdc5d991c7e0f806f841a72405ddd7fc",
                   "src/remote/agent/layout_meta.zig":  "7541949239eed45aec6cd00297fa95e56239239e8aab33600439f258f81a00be",
                   "src/remote/agent/link_control.zig":  "8a0fb05ef020d3b2ae734aaa9489547cde0cb9e5e7f2c0bdf6d2782b3274c09c",

@@ -1,17 +1,18 @@
 {
     "guard":  "holder-adopt",
     "script":  "test/win32/holder-adopt.ps1",
-    "generated":  "2026-11-21T08:34:02-08:00",
-    "commit":  "b1376b8e6",
+    "generated":  "2026-12-05T06:08:13-08:00",
+    "commit":  "5e8bd6e7fa",
     "uncommitted":  [
+                        "src/remote/agent/holder_adopt.zig",
                         "test/win32/holder-adopt.ps1"
                     ],
     "files":  {
-                  "src/remote/agent/holder_adopt.zig":  "364d11b359dad4497047e51922c728a816e34c9aa24e15e198927ab4acba261b",
+                  "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
                   "src/remote/agent/session_meta.zig":  "e49d5f38c06cea3ca899917c134b8ff70aa39cb8123083450c4852d2e6b39891",
-                  "test/win32/holder-adopt.ps1":  "70acb6fe2b26bcbd6ddc0ddfccd1e6110385fa944827a7f136de91624359cc92"
+                  "test/win32/holder-adopt.ps1":  "15d0d36604b9c380935b1737292bf96ab3a986b058db3550114556a780cd5032"
               },
     "code":  {
-                 "test/win32/holder-adopt.ps1":  "code1:23a2d9d6f60c9882f11218caf9b8f4b4ee7bc8d131f9312a28095f63ddeabf46"
+                 "test/win32/holder-adopt.ps1":  "code1:31ade2cef039584876dfd66865c7091726e7063542074e172dd02e388e5b8c2a"
              }
 }

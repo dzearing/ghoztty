@@ -123,6 +123,7 @@ const window_placement = @import("window_placement.zig");
 const agent_recovery = @import("agent_recovery.zig");
 const restore_retry = @import("restore_retry.zig");
 const restore_pacing = @import("restore_pacing.zig");
+const restore_pane_verdict = @import("restore_pane_verdict.zig");
 const resolve_defer = @import("resolve_defer.zig");
 const persistence_notice = @import("persistence_notice.zig");
 const restore_placeholder = @import("restore_placeholder.zig");
@@ -4468,6 +4469,38 @@ fn collectAttachedLeaves(
     }
 }
 
+/// One line per restored TERMINAL pane that recorded a session (T4089): which
+/// pane, which session, what the agent's roster said about it, and what the
+/// pane does. The summary line counts only what attached, so a pane that lost
+/// its session (the user's "everything came back except the main Claude
+/// session") left no trace of which pane it was or why. A lost one logs at
+/// warn. Viewers and id-less leaves own no session and log nothing.
+fn logPaneRestoreVerdicts(
+    win: session_layout.Window,
+    attach: ?*const std.StringHashMap(void),
+    roster: ?[]const remote_connection.OwnedSession,
+) void {
+    for (win.tabs) |tab| {
+        for (tab.nodes) |node| {
+            const leaf = node.leaf orelse continue;
+            if (leaf.isViewer()) continue;
+            const sid = leaf.session_id orelse continue;
+            const v = restore_pane_verdict.verdict(remote_connection.OwnedSession, sid, roster, attach);
+            const fmt = "session-restore: pane {s} in '{s}' session={s}: {s} (pid={d} holder={s} exit={?d})";
+            const args = .{
+                leaf.pane_id orelse "-",
+                win.id,
+                sid,
+                v.describe(),
+                v.pid,
+                if (v.kind == .fresh_absent or v.kind == .attempt_unknown) "-" else if (v.holder_backed) "yes" else "no",
+                v.exit_code,
+            };
+            if (v.lost()) log.warn(fmt, args) else log.info(fmt, args);
+        }
+    }
+}
+
 /// How many of the agent's LIVE sessions no restored pane attached to (T411).
 /// A live pinned session outside the layout is invisible otherwise — the reaper
 /// is (correctly) not allowed to touch it, so it holds a slot and a real shell
@@ -5239,6 +5272,7 @@ fn restorePass(self: *App, only: ?[]const []const u8) bool {
         if (lead == null) lead = built;
         restored += 1;
         collectAttachedLeaves(win, attach_ptr, &attached_ids, &attached_panes);
+        logPaneRestoreVerdicts(win, attach_ptr, if (probe.roster) |r| r.sessions else null);
     }
     if (!deferred) self.armDeferredRestore(union_set.windows, positively_adjudicated);
 
@@ -5267,6 +5301,7 @@ fn restorePass(self: *App, only: ?[]const []const u8) bool {
             };
             restored += 1;
             collectAttachedLeaves(win, attach_ptr, &attached_ids, &attached_panes);
+            logPaneRestoreVerdicts(win, attach_ptr, if (probe.roster) |r| r.sessions else null);
         }
     }
     if (restored == 0) return false;
@@ -5531,6 +5566,7 @@ fn tickPacedRestore(self: *App) void {
         var ids = std.StringHashMap(void).init(gpa);
         defer ids.deinit();
         collectAttachedLeaves(win, p.probe.attachSet(), &ids, &p.attached_panes);
+        logPaneRestoreVerdicts(win, p.probe.attachSet(), if (p.probe.roster) |r| r.sessions else null);
         // Some show paths activate (a maximized placement, a later tab's
         // focus). If this one did, hand the front back to the window the user
         // was working in - but only from ourselves, never from another app.

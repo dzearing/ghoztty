@@ -449,6 +449,14 @@ try {
     Assert 'C4 no holder was added (adoption picked shells up, it did not respawn them)' (
         (Get-TestHolders).Count -eq $holderCountA)
 
+    # T4089: the replacement manager names each session it adopted, so an
+    # update's handoff leaves a per-session record in the agent's log.
+    $agentLogs = @(Get-ChildItem (Join-Path $env:LOCALAPPDATA 'ghoztty') -Directory -Filter 'local-agent-debug*' -ErrorAction SilentlyContinue |
+        ForEach-Object { Join-Path $_.FullName 'agent.log' } | Where-Object { Test-Path $_ })
+    $adoptLine = ($sessionId -ne '') -and $agentLogs.Count -gt 0 -and
+        [bool](Select-String -Path $agentLogs -Pattern ('session ' + [regex]::Escape($sessionId) + ': adopted its holder on ') -Quiet)
+    Assert 'C4b the agent log names the adopted session by id (T4089)' $adoptLine
+
     # Scrollback continuity: what the user typed before the manager died is
     # still on screen afterwards.
     $txtC = ''

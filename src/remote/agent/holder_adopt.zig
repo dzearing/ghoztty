@@ -163,6 +163,14 @@ pub fn run(alloc: Allocator, store: *session.SessionStore) Outcome {
 
         // Outside the store lock, exactly like RELAUNCH: the sink takes it.
         spawned.child.attach(store, session.SessionStore.onChildOutputTrampoline, channel);
+        // T4089: one line per adopted session, beside the abandoned/left lines
+        // above, so an update's handoff leaves a per-session record on BOTH
+        // sides: this one says the agent kept it; the app's restore line says
+        // which pane attached to it.
+        log.info(
+            "session {s}: adopted its holder on '{s}' (holder pid {d}, shell pid {d}) at offset {d}",
+            .{ &c.id_str, c.pipe, c.holder_pid, spawned.info.shell_pid, c.ack },
+        );
         out.adopted += 1;
     }
 

@@ -210,6 +210,7 @@ test {
     _ = @import("win32/persistence_notice.zig");
     _ = @import("win32/restore_placeholder.zig");
     _ = @import("win32/restore_pacing.zig");
+    _ = @import("win32/restore_pane_verdict.zig");
     _ = @import("win32/startup_window.zig");
     // Low-power rendering (T1951): who can see a window (the coverage maths)
     // and what a session event means for it.
