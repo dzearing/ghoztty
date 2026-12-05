@@ -211,6 +211,81 @@ test "T4078: the band surface is remade only for a new buffer size" {
     try std.testing.expectEqual(Rect{ .left = 0, .top = 0, .right = 768, .bottom = 40 }, bandUploadRect(false, 768, 900, 40));
 }
 
+// ---------------------------------------------------------------------------
+// The viewer's own cards over the page (T4084)
+// ---------------------------------------------------------------------------
+//
+// The pane layer composes over every child window, so the find card, the
+// contents card and anything else the host parents over the page would be
+// under it. A mirror of the host's own surface (its children draw into it)
+// hangs in front of the page, shown only where those cards are.
+
+/// How many cards the mirror can show at once: one piece visual each.
+pub const max_cards = 4;
+
+/// The mirror's pieces (host-client pixels): each of `cards` cut to the
+/// host's `w` x `h` client, the empty ones dropped, at most `max_cards` of
+/// them. A hidden host shows none. Unused pieces are `empty`. `dropped`
+/// counts the cards past the limit, which stay under the page.
+pub fn cardPieces(cards: []const Rect, w: i32, h: i32, shown: bool, dropped: *usize) [max_cards]Rect {
+    var out: [max_cards]Rect = .{empty} ** max_cards;
+    dropped.* = 0;
+    if (!shown) return out;
+    const client: Rect = .{ .left = 0, .top = 0, .right = w, .bottom = h };
+    var n: usize = 0;
+    for (cards) |c| {
+        const r = intersect(c, client);
+        if (isEmpty(r)) continue;
+        if (n == max_cards) {
+            dropped.* += 1;
+            continue;
+        }
+        out[n] = r;
+        n += 1;
+    }
+    return out;
+}
+
+/// The page container's clip: the host's whole client while it shows a
+/// page, nothing while it is hidden or shows the error card instead - the
+/// card is painted into the host, under the pane layer, so a page left up
+/// would cover it.
+pub fn pageShows(host_shown: bool, failed: bool) bool {
+    return host_shown and !failed;
+}
+
+test "T4084: cardPieces keeps the cards on the host, at most four" {
+    var dropped: usize = 0;
+    const find_card: Rect = .{ .left = 500, .top = 50, .right = 790, .bottom = 110 };
+    const toc_card: Rect = .{ .left = 0, .top = 45, .right = 240, .bottom = 600 };
+    const p = cardPieces(&.{ find_card, toc_card }, 800, 600, true, &dropped);
+    try std.testing.expectEqual(find_card, p[0]);
+    try std.testing.expectEqual(toc_card, p[1]);
+    try std.testing.expect(isEmpty(p[2]) and isEmpty(p[3]));
+    try std.testing.expectEqual(@as(usize, 0), dropped);
+    // A card past the host's edge (a pane narrowing under a divider drag) is
+    // cut to it; one wholly off it shows nothing.
+    const q = cardPieces(&.{ .{ .left = 700, .top = 50, .right = 990, .bottom = 110 }, .{ .left = 900, .top = 0, .right = 950, .bottom = 40 } }, 800, 600, true, &dropped);
+    try std.testing.expectEqual(Rect{ .left = 700, .top = 50, .right = 800, .bottom = 110 }, q[0]);
+    try std.testing.expect(isEmpty(q[1]));
+}
+
+test "T4084: cardPieces shows nothing for a hidden host and counts what it drops" {
+    var dropped: usize = 0;
+    const c: Rect = .{ .left = 0, .top = 0, .right = 10, .bottom = 10 };
+    for (cardPieces(&.{c}, 800, 600, false, &dropped)) |r| try std.testing.expect(isEmpty(r));
+    const five = [_]Rect{ c, c, c, c, c };
+    const p = cardPieces(&five, 800, 600, true, &dropped);
+    for (p) |r| try std.testing.expectEqual(c, r);
+    try std.testing.expectEqual(@as(usize, 1), dropped);
+}
+
+test "T4084: the page hides under the error card" {
+    try std.testing.expect(pageShows(true, false));
+    try std.testing.expect(!pageShows(true, true));
+    try std.testing.expect(!pageShows(false, false));
+}
+
 test "knobOn is off unless the knob says on" {
     try std.testing.expect(!knobOn(null));
     try std.testing.expect(!knobOn(""));

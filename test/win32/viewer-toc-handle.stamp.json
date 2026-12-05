@@ -1,17 +1,17 @@
 {
     "guard":  "viewer-toc-handle",
     "script":  "test/win32/viewer-toc-handle.ps1",
-    "generated":  "2026-11-29T07:23:14-08:00",
-    "commit":  "4f3dbf75bf",
+    "generated":  "2026-12-05T00:12:40-08:00",
+    "commit":  "d1cb1d0e8b",
     "uncommitted":  [
-                        "src/apprt/win32/viewer_toc_place.zig"
+                        "src/apprt/win32/ViewerTOCPanel.zig"
                     ],
     "files":  {
                   "src/apprt/win32/gutter_bar_dc.zig":  "01173ddfd1b088710c95a3ac53ef549e3d944b0fb35df79c7760174c8b87ec4d",
                   "src/apprt/win32/viewer_toc_layout.zig":  "9f24eedd78eb88d2083bf724ce8a96a1b928dd65044ef8f07e239f274d78679c",
                   "src/apprt/win32/viewer_toc_paint.zig":  "2224e5af2ab63bfbc5dc7d8568f362a8cf1d84f44c79bf1bbb0539685f0fbccc",
                   "src/apprt/win32/viewer_toc_place.zig":  "9ca5c88e211b916984b59bd0e109becfecf1b5106509d4f684549f95d6b993bc",
-                  "src/apprt/win32/ViewerTOCPanel.zig":  "078f58e513a7cc782fb29c1fa91081b355a07118894eef39bb641552410a5700",
+                  "src/apprt/win32/ViewerTOCPanel.zig":  "6e361e5e91af1d5d278e9a8ce45877a09f6fb4c06d0eb9bdb4a6c4850c443d9b",
                   "test/win32/viewer-toc-handle.ps1":  "c03d9bea47d45df56e8df941ddc0e2156e4af4b5474a2ecf2ec4e1672b97ab9d"
               },
     "code":  {

@@ -895,6 +895,14 @@ fn wndProc(
     switch (msg) {
         w32.WM_ERASEBKGND => return 1,
 
+        // Opened, closed, moved or resized: a composition-hosted page's
+        // card mirror follows (T4084). DefWindowProc still sends the
+        // WM_SIZE / WM_MOVE this message stands for.
+        w32.WM_WINDOWPOSCHANGED => {
+            self.pane.compCardsChanged();
+            return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
+        },
+
         // The compact overlay's slide (T543).
         w32.WM_TIMER => {
             if (wparam == SLIDE_TIMER_ID) {

@@ -202,6 +202,7 @@ const slot_dcomp_device_create_target = 6;
 const slot_dcomp_device_create_visual = 7;
 const slot_dcomp_device_create_surface = 8;
 const slot_dcomp_device_create_surface_from_handle = 10;
+const slot_dcomp_device_create_surface_from_hwnd = 11;
 const slot_dcomp_device_create_rectangle_clip = 24;
 const slot_dcomp_device_check_state = 26;
 const slot_dcomp_surface_begin_draw = 3;
@@ -2295,6 +2296,40 @@ pub const Host = struct {
             self.commit() catch {};
         }
         releaseBand(bv);
+    }
+
+    /// Hang a live mirror of the layered window `src` - the viewer host,
+    /// whose GDI children (the find card and its EDIT, the contents card)
+    /// all draw into its one surface - in the pane layer directly in front of
+    /// `page`, the page's container (T4084). `bv` is a `BandVis` whose
+    /// surface is `CreateSurfaceFromHwnd`'s wrapper rather than an upload
+    /// target: DWM keeps it current, caret and typing included, so nothing
+    /// is ever drawn into it. `bandPlace` clips its pieces to the cards that
+    /// are open. A no-op while it already hangs in this host's tree; on an
+    /// error `bv` may hold a part-built mirror the caller hands to `bandDrop`.
+    pub fn mirrorEnsure(self: *Host, bv: *BandVis, page: Obj, src: HWND) Error!void {
+        if (self.bandCurrent(bv)) return;
+        if (bv.visual != null or bv.surface != null) releaseBand(bv);
+        defer stage = "";
+        const root = try self.ensurePaneRoot();
+        stage = "cards-surface";
+        var surface: ?Obj = null;
+        try check(slot(*const fn (Obj, HWND, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_surface_from_hwnd)(self.dcomp, src, &surface));
+        bv.* = .{ .surface = surface orelse return error.ComFailed, .epoch = self.rebuilds };
+        stage = "cards-visual";
+        const vis = try self.newVisual();
+        bv.visual = vis;
+        const none: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+        for (&bv.pieces) |*p| {
+            const kid = try self.newVisual();
+            p.* = kid;
+            try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_clip_rect)(kid, &none));
+            try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_content)(kid, bv.surface.?));
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_add_visual)(vis, kid, at_front, null));
+        }
+        // Directly in front of the page's container, so under the address
+        // band (T4078) when one was hung in front of it first.
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 1, page));
     }
 
     /// Drop `bv`'s references without touching a tree (a rebuilt host's).

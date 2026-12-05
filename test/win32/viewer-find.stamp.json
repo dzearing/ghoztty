@@ -1,15 +1,15 @@
 {
     "guard":  "viewer-find",
     "script":  "test/win32/viewer-find.ps1",
-    "generated":  "2026-12-04T08:16:49-08:00",
-    "commit":  "0a814f08d4",
+    "generated":  "2026-12-05T00:11:48-08:00",
+    "commit":  "d1cb1d0e8b",
     "uncommitted":  [
-                        "test/win32/viewer-find.ps1"
+                        "src/apprt/win32/ViewerFindBar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/apprt/win32/viewer_find.zig":  "2d1018fde968a349c12070c0c51b34590cd495f70b7000cc639e2627a118efc0",
-                  "src/apprt/win32/ViewerFindBar.zig":  "6ee907004fb2b44c09adbb581f154b4066299fd389391a8379fab8758387760b",
+                  "src/apprt/win32/ViewerFindBar.zig":  "a0657e9dc47179213c750e16170dd89986d19c016b2ee19458d01d9da5879d7c",
                   "src/viewer/find.js":  "93c7bfc677d8bc5cf24b1a2c64ff6fed4553ec90ac8be46f299c58f958c97f66",
                   "test/win32/viewer-find.ps1":  "22cf051059ace6e481446012dcfe4142602a69dd6849401b964fa497bef38b45"
               },

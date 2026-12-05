@@ -962,7 +962,8 @@ $GuardTable = @(
     },
     # GHOZTTY_VIEWER_COMP=1 hosts a viewer's page as a visual in the window's
     # pane layer and forwards the host window's mouse to it (T4077), with its
-    # address band as a visual in front of it in the same commit (T4078).
+    # address band as a visual in front of it in the same commit (T4078), and
+    # a mirror of the host showing its open cards over the page (T4084).
     [pscustomobject]@{
         Name   = 'viewer-comp'
         Script = 'test\win32\viewer-comp.ps1'
@@ -970,7 +971,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\viewer-comp.ps1',
             'src\apprt\win32\viewer_comp.zig',
-            'src\apprt\win32\viewer_band_comp.zig'
+            'src\apprt\win32\viewer_band_comp.zig',
+            'src\apprt\win32\viewer_cards_comp.zig'
         )
     },
     # A window.open() popup with no URL or a non-web scheme becomes its own

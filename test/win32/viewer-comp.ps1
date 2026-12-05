@@ -37,6 +37,15 @@
 #      walk finds the same text through the child-window page, and the host
 #      never answers for it. RED with the knob on as of 2026-12-04 (WebView2
 #      runtime 158.0.4370.45): see T4080's card for what was measured.
+#   I. (T4084) the viewer's own cards over the page, knob ON: the pane layer
+#      composes over every child window, so an open find card would be under
+#      the page. Opening it (the pane's ctrl+F accelerator) hangs a live mirror
+#      of the host's surface in front of the page's container, shown as ONE
+#      piece at exactly the card window's rect; Escape closes the card and
+#      the mirror shows nothing. Knob OFF (C): the same open and close, no
+#      mirror line at all. Placed by placeCompPage, so D's one-commit check
+#      covers the mirror too. Whether the mirror's PIXELS are the card is a
+#      film of the real screen (night window), not this script.
 #   G. (T4079) the rest of the page's input, knob ON: a horizontal wheel
 #      (WM_MOUSEHWHEEL, screen point) reaches the page as a wheel with a
 #      deltaX; a right click reaches it as a `contextmenu` event; moving onto
@@ -186,6 +195,9 @@ function Get-UploadWidths($errlog, $paneId, [int]$From = 0) {
 $WM_COMMAND = 0x0111
 $EN_KILLFOCUS = 0x0200
 $WM_APP_VIEWER_FOCUS_ADDRESS = 0x8000 + 22
+# T4084: a matched chord, as the page's accelerator handler posts it (wparam
+# the vkey, lparam the input.Mods bits: ctrl is bit 1).
+$WM_APP_VIEWER_ACCEL = 0x8000 + 21
 
 # The page under test: a click and a wheel each fetch a file the page host
 # logs, so the request IS the evidence that the event reached the page.
@@ -239,6 +251,7 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
         BandUp = $false; HoleOn = $false; HolePlaced = 0; Nav = $false; HoleOff = $false; UnholedPlaced = 0
         HWheel = 0; CtxMenu = 0; CursorChanged = $false; DropTarget = $false
         Uia = $null; UiaTop = $null
+        CardsUp = $false; CardsOne = $false; Card = $null; Pieces = @(); CardsNone = $false
         XBefore = $null; SplitPlaces = @(); WBefore = $null; ResizeWidths = @(); ResizePlaces = @(); AllPlaces = @() }
     $appPid = $app.Pid
     if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
@@ -318,6 +331,24 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
             $res.UnholedPlaced = @(Get-PlaceLines $errlog $res.Pane $mark | Where-Object { -not $_.Hole }).Count
             if ($res.UnholedPlaced -lt 1) { Start-Sleep -Milliseconds 250 }
         }
+
+        # --- T4084: the find card over the page ----------------------------
+        $mark = Get-LogCount $errlog
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_APP_VIEWER_ACCEL -WParam ([IntPtr]0x46) -LParam ([IntPtr]2))
+        $res.CardsUp = Wait-LogLine $errlog $mark "viewer pane $([regex]::Escape($res.Pane)): card mirror up in front of the page's container" 6
+        $res.CardsOne = Wait-LogLine $errlog $mark "viewer pane $([regex]::Escape($res.Pane)): 1 card\(s\) shown over the page" 6
+        $card = Get-TestChildWindow -Window $res.Host -Class 'GhozttyViewerFind'
+        if ($card -and $card -ne [IntPtr]::Zero) {
+            $cr = Get-TestWindowRect -Window ([IntPtr]$card)
+            $hr = Get-TestWindowRect -Window $res.Host
+            $res.Card = '{0},{1},{2},{3}' -f ($cr.Left - $hr.Left), ($cr.Top - $hr.Top), ($cr.Left - $hr.Left + $cr.Width), ($cr.Top - $hr.Top + $cr.Height)
+        }
+        $res.Pieces = @(Get-LogLines $errlog $mark | ForEach-Object {
+                if ($_ -match "viewer card piece pane=$([regex]::Escape($res.Pane)) rect=(-?\d+,-?\d+,-?\d+,-?\d+)") { $Matches[1] }
+            })
+        $mark = Get-LogCount $errlog
+        [void](Invoke-TestMessage -Window $res.Host -Message $WM_APP_VIEWER_ACCEL -WParam ([IntPtr]0x1B) -LParam ([IntPtr]0))
+        $res.CardsNone = Wait-LogLine $errlog $mark "viewer pane $([regex]::Escape($res.Pane)): 0 card\(s\) shown over the page" 6
 
         # A divider move: a terminal split in on the viewer's left pushes the
         # host (and so the page's container) right.
@@ -434,6 +465,15 @@ try {
     Assert $on.HoleOff 'knob on: the blur closed the hole again'
     Assert ($on.UnholedPlaced -ge 1) "...placed whole ($($on.UnholedPlaced) placements)"
 
+    # --- I (T4084): the viewer's own cards over the page -------------------
+    Assert $on.CardsUp 'knob on: opening the find card hung the card mirror in front of the page''s container'
+    Assert (-not (Test-LogLine $on.Errlog 'card mirror failed')) '...and no mirror step failed'
+    Assert $on.CardsOne 'knob on: ...showing one card over the page'
+    Assert ($null -ne $on.Card) 'knob on: the find card window was found'
+    Assert (@($on.Pieces).Count -ge 1 -and @($on.Pieces | Where-Object { $_ -ne $on.Card }).Count -eq 0) `
+        "knob on: the mirror's piece is exactly the card window's rect (card $($on.Card); pieces $(@($on.Pieces) -join ' / '))"
+    Assert $on.CardsNone 'knob on: Escape closed the card and the mirror shows nothing over the page'
+
     Assert $on.Alive 'knob on: the app survived'
     Assert (-not $on.Leak) 'knob on: the app never became visible on the interactive desktop'
 
@@ -454,6 +494,8 @@ try {
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
     Assert ($off.Uia -and $off.Uia.Found) "knob off (reference): the same walk finds the page's text through its child window ($(if ($off.Uia) { $off.Uia.Detail }))"
     Assert (-not (Test-LogLine $off.Errlog 'UI Automation (root is|override answered)')) 'knob off: the host never answers for the page (its child window does)'
+    Assert ($null -ne $off.Card) 'knob off: the same find card opened (the same open and close was driven)'
+    Assert (-not (Test-LogLine $off.Errlog 'card mirror|card\(s\) shown over the page')) 'knob off: no card mirror (the cards are child windows over a child-window page)'
     Assert $off.Alive 'knob off: the app survived'
     Complete-TestBody
 } finally {

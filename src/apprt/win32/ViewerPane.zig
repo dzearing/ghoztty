@@ -109,6 +109,7 @@ const chrome_comp = @import("chrome_comp.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const viewer_comp = @import("viewer_comp.zig");
 const viewer_band_comp = @import("viewer_band_comp.zig");
+const viewer_cards_comp = @import("viewer_cards_comp.zig");
 const Window = @import("Window.zig");
 const hero_snap_schedule = @import("hero_snap_schedule.zig");
 const viewer_glass = @import("viewer_glass.zig");
@@ -492,6 +493,10 @@ comp_uia_warned: bool = false,
 /// placed and committed with it (`viewer_band_comp.zig`). Idle on the HWND
 /// path, where `comp_visual` is null.
 band: viewer_band_comp.Band = .{},
+/// T4084: a mirror of the host's surface in front of the page, showing the
+/// viewer's own cards (find, contents) the pane layer would otherwise cover
+/// (`viewer_cards_comp.zig`). Idle on the HWND path.
+cards: viewer_cards_comp.Cards = .{},
 
 /// The in-flight async chain's token; see the file header. Non-null from the
 /// first `start` until `deinit`, whether or not a hop is outstanding — the
@@ -5912,6 +5917,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
         // The band hung in the old tree (T4078): the bar's next paint (asked
         // for by `attachCompPage`) hangs it again, in front of the new one.
         self.band.drop(null);
+        self.cards.drop(null);
         if (!self.attachCompPage()) {
             log.warn("viewer pane {s}: page lost its container after a host rebuild", .{self.paneId()});
             return;
@@ -5924,7 +5930,9 @@ pub fn placeCompPage(self: *ViewerPane) void {
     if (w32.GetClientRect(hwnd, &rc) == 0) return;
     var pts = [2]w32.POINT{ .{ .x = rc.left, .y = rc.top }, .{ .x = rc.right, .y = rc.bottom } };
     _ = w32.MapWindowPoints(hwnd, top, &pts, 2);
-    const clip: comp_tree.Clip = if (shown) .{
+    // Under the error card the page comes down: the card is the host's own
+    // paint, under the pane layer (T4084).
+    const clip: comp_tree.Clip = if (viewer_comp.pageShows(shown, self.state == .failed)) .{
         .right = @floatFromInt(rc.right - rc.left),
         .bottom = @floatFromInt(rc.bottom - rc.top),
     } else .{};
@@ -5938,6 +5946,11 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const commits0 = h.commits;
     const hole = self.navHole();
     self.band.place(h, self.paneId(), pts[0].x, pts[0].y, rc.right - rc.left, rc.bottom - rc.top, shown, hole);
+    // The open cards over the page, uncommitted too (T4084).
+    var card_buf: [viewer_comp.max_cards + 2]viewer_comp.Rect = undefined;
+    const cards = self.openCards(&card_buf);
+    if (cards.len > 0) self.ensureLayeredHost(hwnd);
+    self.cards.place(h, vis, hwnd, self.paneId(), pts[0].x, pts[0].y, rc.right - rc.left, rc.bottom - rc.top, shown, cards, false);
     var no_round: ?chrome_comp.Obj = null;
     h.panePlace(vis, pts[0].x, pts[0].y, clip, &no_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
@@ -5954,6 +5967,50 @@ pub fn placeCompPage(self: *ViewerPane) void {
             hole != null,  h.commits -% commits0,
         });
     }
+}
+
+/// The viewer's own cards that are open over the page right now (T4084), in
+/// host client pixels: every shown child of the host this app painted -
+/// the find card, the contents card - other than the nav bar, whose band has
+/// its own visual. Read from the windows themselves, so a card added later
+/// is covered without being named here.
+fn openCards(self: *ViewerPane, buf: []viewer_comp.Rect) []const viewer_comp.Rect {
+    const host = self.hwnd orelse return buf[0..0];
+    const nav_hwnd: ?w32.HWND = if (self.nav) |n| n.hwnd else null;
+    var n: usize = 0;
+    var child = w32.GetWindow(host, w32.GW_CHILD);
+    while (child) |c| : (child = w32.GetWindow(c, w32.GW_HWNDNEXT)) {
+        if (n == buf.len) break;
+        if (nav_hwnd != null and c == nav_hwnd.?) continue;
+        if (w32.GetWindowLongW(c, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) continue;
+        if (!isOwnChrome(c)) continue;
+        var r: w32.RECT = undefined;
+        if (w32.GetWindowRect(c, &r) == 0) continue;
+        var pts = [2]w32.POINT{ .{ .x = r.left, .y = r.top }, .{ .x = r.right, .y = r.bottom } };
+        _ = w32.MapWindowPoints(null, host, &pts, 2);
+        buf[n] = .{ .left = pts[0].x, .top = pts[0].y, .right = pts[1].x, .bottom = pts[1].y };
+        n += 1;
+    }
+    return buf[0..n];
+}
+
+/// The card mirror reads the host's own surface, which only a layered
+/// window has apart from its parent's (T4084). A window that lifts its GDI
+/// chrome onto a layer already made it one (T1787, T2576); in one that did
+/// not, the pane takes the same opaque layer the first time a card opens.
+fn ensureLayeredHost(self: *ViewerPane, hwnd: w32.HWND) void {
+    const ex: u32 = @bitCast(w32.GetWindowLongW(hwnd, w32.GWL_EXSTYLE));
+    if (ex & w32.WS_EX_LAYERED != 0) return;
+    log.info("viewer pane {s}: host made an opaque layer for the card mirror (T4084)", .{self.paneId()});
+    self.composeOpaque();
+}
+
+/// A card of the host's opened, closed, moved or resized (T4084), from its
+/// own `WM_WINDOWPOSCHANGED`: the mirror over a composition-hosted page
+/// follows, in the page's commit. A no-op on the HWND path.
+pub fn compCardsChanged(self: *ViewerPane) void {
+    if (self.comp_visual == null) return;
+    self.placeCompPage();
 }
 
 /// The live address EDIT's rect in host client pixels while it is on screen
@@ -6038,10 +6095,12 @@ fn dropCompPage(self: *ViewerPane) void {
     if (self.parent_window.chrome_host) |*h| {
         if (h.rebuilds == self.comp_epoch) {
             self.band.drop(h);
+            self.cards.drop(h);
             return h.paneDrop(vis);
         }
     }
     self.band.drop(null);
+    self.cards.drop(null);
     chrome_comp.Host.releaseRef(vis);
 }
 
@@ -7392,6 +7451,8 @@ fn fail(self: *ViewerPane, reason: webview2.Failure) void {
     self.state = .failed;
     self.failure = reason;
     log.info("viewer pane has no web view: {s}", .{@tagName(reason)});
+    // A composition-hosted page comes down for the error card (T4084).
+    self.placeCompPage();
     // A pane that will never have a web view cannot adopt a popup (T163).
     // Answer NOW rather than at deinit: the opening script is blocked in
     // `window.open()`, and the failed pane may sit on screen with its error
