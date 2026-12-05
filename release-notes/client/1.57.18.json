@@ -1,0 +1,9 @@
+{
+  "version": "1.57.18",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A Windows crash dump no longer carries what was on the screen, and each crash report now says what machine, GPU, driver and versions it came from." }
+      ] }
+  ]
+}
