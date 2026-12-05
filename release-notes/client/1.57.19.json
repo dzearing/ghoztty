@@ -1,0 +1,9 @@
+{
+  "version": "1.57.19",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "After a crash, the next launch sends the crash report by itself or offers to, with a crash-reports = ask|always|never setting." }
+      ] }
+  ]
+}
