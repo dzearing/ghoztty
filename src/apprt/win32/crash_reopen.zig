@@ -43,15 +43,30 @@ pub fn describeAge(buf: []u8, crash_ms: ?i64, now_ms: i64) []const u8 {
     return std.fmt.bufPrint(buf, "{d} days ago", .{@divFloor(age, day)}) catch "earlier";
 }
 
+/// What a click on the balloon does, which the sentence has to say.
+pub const Click = enum {
+    /// Open the crash reports folder (T2862).
+    show_report,
+    /// Ask whether to send the report (T4103, `crash-reports = ask`).
+    ask_to_send,
+};
+
 /// The sentence, sized for a balloon's 255-character body.
-pub fn notice(buf: []u8, crash_ms: ?i64, now_ms: i64) Notice {
+pub fn notice(buf: []u8, crash_ms: ?i64, now_ms: i64, click: Click) Notice {
     var age_buf: [32]u8 = undefined;
     const ago = describeAge(&age_buf, crash_ms, now_ms);
+    const tail = switch (click) {
+        .show_report => "Click to see the crash report.",
+        .ask_to_send => "Click to send the crash report.",
+    };
     const body = std.fmt.bufPrint(
         buf,
-        "It crashed {s} and was reopened. Click to see the crash report.",
-        .{ago},
-    ) catch "It crashed and was reopened. Click to see the crash report.";
+        "It crashed {s} and was reopened. {s}",
+        .{ ago, tail },
+    ) catch switch (click) {
+        .show_report => "It crashed and was reopened. Click to see the crash report.",
+        .ask_to_send => "It crashed and was reopened. Click to send the crash report.",
+    };
     return .{ .title = title, .body = body };
 }
 
@@ -77,7 +92,7 @@ test "describeAge never invents a number it cannot know" {
 test "notice names the crash, the relaunch and what a click does" {
     const testing = std.testing;
     var buf: [256]u8 = undefined;
-    const n = notice(&buf, 0, 30_000);
+    const n = notice(&buf, 0, 30_000, .show_report);
     try testing.expectEqualStrings(title, n.title);
     try testing.expectEqualStrings(
         "It crashed a moment ago and was reopened. Click to see the crash report.",
@@ -85,4 +100,14 @@ test "notice names the crash, the relaunch and what a click does" {
     );
     // A balloon body is capped at 255 UTF-16 units (szInfo is 256 with NUL).
     try testing.expect(n.body.len < 256);
+}
+
+test "T4103 notice under crash-reports = ask offers the send" {
+    const testing = std.testing;
+    var buf: [256]u8 = undefined;
+    const n = notice(&buf, 0, 30_000, .ask_to_send);
+    try testing.expectEqualStrings(
+        "It crashed a moment ago and was reopened. Click to send the crash report.",
+        n.body,
+    );
 }

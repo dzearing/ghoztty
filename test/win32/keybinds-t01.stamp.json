@@ -1,13 +1,13 @@
 {
     "guard":  "keybinds-t01",
     "script":  "test/win32/keybinds-t01.ps1",
-    "generated":  "2026-11-30T23:18:55-08:00",
-    "commit":  "e226857121",
+    "generated":  "2026-12-05T09:33:45-08:00",
+    "commit":  "9480816bff",
     "uncommitted":  [
-                        "test/win32/keybinds-t01.ps1"
+                        "src/config/Config.zig"
                     ],
     "files":  {
-                  "src/config/Config.zig":  "3ca7bbee0ba1ddff00ab8570efdbf03baac6bcaf24602f13822c2e1567c54c79",
+                  "src/config/Config.zig":  "4d2c5c02d8d5bd1e0a62cc8eca6f00e4cbe656a187ff45030ab9243bdd68b8bb",
                   "src/input/Binding.zig":  "e2efd6d8bedc00085602c57ccd4d60e4b0c930ce4048dfd5699c09a9d3ebcfd2",
                   "test/win32/keybinds-t01.ps1":  "988ab04bad4158ad018ab1198a5017a157ab9e7df43d7d8ae3b5ec48830be9e6"
               },

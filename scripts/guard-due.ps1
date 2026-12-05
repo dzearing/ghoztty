@@ -4355,6 +4355,11 @@ $GuardTable = @(
             'src\crash\upload.zig',
             'src\crash\dir.zig',
             'src\cli\crash_report.zig',
+            # T4103: the launch-time send - the shared one-report sender, the
+            # send/ask/nothing policy, and the win32 thread + ask dialog.
+            'src\crash\send.zig',
+            'src\crash\auto_send.zig',
+            'src\apprt\win32\crash_auto_send.zig',
             'test\win32\crash-upload.ps1'
         )
     },

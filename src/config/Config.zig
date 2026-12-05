@@ -4068,6 +4068,26 @@ term: []const u8 = "xterm-ghostty",
 /// This only works on macOS since only macOS has an auto-update feature.
 @"auto-update-channel": ?build_config.ReleaseChannel = null,
 
+/// What happens to a crash report after Ghostty crashes. A crashed process
+/// cannot send anything, so reports are written to disk at the crash and
+/// sent by the next launch, in the background.
+///
+/// Before a report leaves the machine, its memory dump is cut down to what a
+/// stack trace needs (no terminal text) and your account name is taken out
+/// of every path in it. A report is never deleted, and one you chose not to
+/// send is never sent automatically later.
+///
+/// Valid values are:
+///
+///  * `ask` - On the first launch after a crash, offer to send the report
+///    (Send, Always, or Don't send). Choosing Always sets this to `always`.
+///  * `always` - Send pending reports at launch without asking.
+///  * `never` - Never send automatically. `ghostty +crash-report --send`
+///    still sends them by hand.
+///
+/// Reports are sent only when a crash collector is configured for the build.
+@"crash-reports": CrashReports = .ask,
+
 /// This is set by the CLI parser for deinit.
 _arena: ?ArenaAllocator = null,
 
@@ -10558,6 +10578,10 @@ pub const AutoUpdate = enum {
     check,
     download,
 };
+
+/// See crash-reports (T4103). Defined beside the launch-time policy that
+/// reads it, so the frontends and the config agree on one enum.
+pub const CrashReports = @import("../crash/auto_send.zig").Setting;
 
 /// See background-blur
 pub const BackgroundBlur = union(enum) {

@@ -57,6 +57,12 @@ pub const io_timeout_ms: u32 = 30_000;
 /// The suffix of the marker a successful upload leaves beside a report.
 pub const sent_suffix = ".sent";
 
+/// The suffix of the marker a "Don't send" answer leaves beside a report
+/// (T4103). A declined report is never sent automatically - not even after
+/// the user later picks "Always" for a different crash - but an explicit
+/// `+crash-report --send` still sends it, because that is a fresh yes.
+pub const declined_suffix = ".declined";
+
 pub const Dsn = struct {
     scheme: []const u8,
     public_key: []const u8,
@@ -156,7 +162,7 @@ pub const Pending = struct {
 /// is not part of a report.
 pub const Classified = struct {
     stem: []const u8,
-    what: enum { dump, text, log, envelope, sent },
+    what: enum { dump, text, log, envelope, sent, declined },
 };
 
 pub fn classify(name: []const u8) ?Classified {
@@ -166,6 +172,7 @@ pub fn classify(name: []const u8) ?Classified {
         .{ ".log", .log },
         .{ ".ghosttycrash", .envelope },
         .{ sent_suffix, .sent },
+        .{ declined_suffix, .declined },
     };
     inline for (table) |row| {
         if (name.len > row[0].len and std.ascii.endsWithIgnoreCase(name, row[0]))
@@ -182,7 +189,17 @@ pub fn classify(name: []const u8) ?Classified {
 /// held, dbghelp missing) is still returned, with `has_dump = false`, so the
 /// caller can name it rather than lose it.
 pub fn pending(alloc: Allocator, names: []const []const u8) Allocator.Error![]Pending {
-    var by_stem: std.StringArrayHashMapUnmanaged(struct { p: Pending, sent: bool }) = .empty;
+    return pendingImpl(alloc, names, false);
+}
+
+/// `pending` for a send nobody asked for at that moment (the launch-time
+/// send, T4103): the same set minus every report the user declined.
+pub fn pendingAuto(alloc: Allocator, names: []const []const u8) Allocator.Error![]Pending {
+    return pendingImpl(alloc, names, true);
+}
+
+fn pendingImpl(alloc: Allocator, names: []const []const u8, skip_declined: bool) Allocator.Error![]Pending {
+    var by_stem: std.StringArrayHashMapUnmanaged(struct { p: Pending, sent: bool, declined: bool = false }) = .empty;
     defer by_stem.deinit(alloc);
 
     for (names) |name| {
@@ -199,6 +216,7 @@ pub fn pending(alloc: Allocator, names: []const []const u8) Allocator.Error![]Pe
             .log => v.p.has_log = true,
             .envelope => v.p.kind = .envelope,
             .sent => v.sent = true,
+            .declined => v.declined = true,
         }
     }
 
@@ -206,6 +224,7 @@ pub fn pending(alloc: Allocator, names: []const []const u8) Allocator.Error![]Pe
     errdefer out.deinit(alloc);
     for (by_stem.values()) |v| {
         if (v.sent) continue;
+        if (skip_declined and v.declined) continue;
         // A bare marker with no report beside it is nothing to send.
         if (v.p.kind == .minidump and !v.p.has_dump and !v.p.has_text) continue;
         try out.append(alloc, v.p);

@@ -29,6 +29,22 @@ Sections:
   H. a DSN that is not a DSN is refused, exit 1, nothing sent
   I. a dump the send cannot parse is never sent (T4102)
 
+T4103 - the same reports go up on their own, from the NEXT launch (the app on
+the background test desktop, a crash planted in a private exit ledger):
+  J. crash-reports = always, after a crash: the launch sends the pending
+     report in the background - the fake gets the same minidump POST - and
+     marks it sent
+  K. crash-reports = never: the launch decides nothing, opens no connection
+  L. crash-reports = ask (the default): the launch asks - the crash balloon
+     says "Click to send the crash report." - and sends nothing unanswered
+  M. ask, answered Don't Send: a .declined marker, nothing sent, and a later
+     `always` launch still never sends that report
+  N. ask, answered Always Send: crash-reports = always lands in the config
+     file and the report goes up
+  O. always after a CLEAN exit still sends what is pending (the retry path)
+The dialog itself is answered through the Debug-only GHOZTTY_CRASH_ASK_ANSWER
+seam, so no input desktop is needed.
+
 T4102 also rides on B: the planted dump is a real minimal minidump, and what
 arrives has the "screen" text outside every module zeroed, the in-module code
 bytes intact, the account name overwritten in the UTF-16 module path and
@@ -36,7 +52,9 @@ replaced by <user> in the text report and the log tail (the third
 attachment), while the files on disk keep what was written.
 
 Isolation: XDG_STATE_HOME points the crash directory at a throwaway folder;
-only the CLI verb runs (no app window); the fake listens on loopback only.
+A-I run only the CLI verb, J-O run the app on the background test desktop
+with a private LOCALAPPDATA and XDG_CONFIG_HOME; the fake listens on
+loopback only.
 #>
 # @log-sink-literal - the planted <stem>.log fixture copies the crash filter's section header, which names the sink literally; nothing reads a real log
 param([string]$ExePath)
@@ -60,6 +78,23 @@ $savedState = $env:XDG_STATE_HOME
 $savedDsn = $env:GHOZTTY_CRASH_DSN
 $env:XDG_STATE_HOME = $stateRoot
 Remove-Item Env:\GHOZTTY_CRASH_DSN -ErrorAction SilentlyContinue
+# T4103's launches: a private LOCALAPPDATA (the exit ledger that says "the run
+# before this one crashed", and the config backups) and a private config home
+# (where "Always Send" writes crash-reports = always), so no other debug
+# launch on the box can clear the planted crash and nothing touches a real
+# config.
+$savedLocalAppData = $env:LOCALAPPDATA
+$savedConfigHome = $env:XDG_CONFIG_HOME
+$env:LOCALAPPDATA = Join-Path $stateRoot 'localappdata'
+$env:XDG_CONFIG_HOME = Join-Path $stateRoot 'config'
+New-Item -ItemType Directory -Force (Join-Path $env:LOCALAPPDATA 'ghoztty'), (Join-Path $env:XDG_CONFIG_HOME 'ghostty') | Out-Null
+$ledgerPath = Join-Path $env:LOCALAPPDATA 'ghoztty\exit-log-debug.txt'
+$configPath = Join-Path $env:XDG_CONFIG_HOME 'ghostty\config-debug.ghostty'
+# Its own app pipe, so a launch never joins another debug instance on the box.
+$savedPipeSuffix = $env:GHOZTTY_PIPE_SUFFIX
+$env:GHOZTTY_PIPE_SUFFIX = "-t4103send$PID"
+. (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -130,6 +165,26 @@ function Invoke-Send([string[]]$CliArgs, $Listener = $null, [int]$Status = 200, 
     $deadline = (Get-Date).AddSeconds(60)
     while ((Get-Date) -lt $deadline) {
         if ($Listener -and $Listener.Pending()) {
+            [void]$requests.Add((Receive-Request -Listener $Listener -Status $Status -Reply $Reply))
+            continue
+        }
+        if ($p.HasExited) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    if (-not $p.HasExited) { try { $p.Kill() } catch {} ; Write-Host "  (cli timed out)" }
+    $p.WaitForExit()
+    return [pscustomobject]@{
+        Code     = $p.ExitCode
+        Out      = $outTask.Result
+        Err      = $errTask.Result
+        Requests = @($requests)
+    }
+}
+
+# Accepts ONE pending connection on $Listener, answers it with HTTP $Status
+# and $Reply, and returns what was asked (method, target, headers, body as
+# latin-1). Shared by the CLI sections and the app-launch ones (T4103).
+function Receive-Request($Listener, [int]$Status = 200, [string]$Reply = '{"id":"fakeevent0001"}') {
             $client = $Listener.AcceptTcpClient()
             try {
                 $client.ReceiveTimeout = 10000
@@ -156,12 +211,12 @@ function Invoke-Send([string[]]$CliArgs, $Listener = $null, [int]$Status = 200, 
                 $head = if ($headerEnd -ge 0) { $all.Substring(0, $headerEnd) } else { $all }
                 $lines = $head -split "`r`n"
                 $first = $lines[0] -split ' '
-                [void]$requests.Add([pscustomobject]@{
+                $req = [pscustomobject]@{
                     Method  = $first[0]
                     Target  = $first[1]
                     Headers = ($lines | Select-Object -Skip 1) -join "`n"
                     Body    = if ($headerEnd -ge 0) { $all.Substring($headerEnd + 4) } else { '' }
-                })
+                }
                 $replyBytes = $latin1.GetBytes($Reply)
                 $resp = "HTTP/1.1 $Status X`r`nContent-Type: application/json`r`nContent-Length: $($replyBytes.Length)`r`nConnection: close`r`n`r`n"
                 $rb = $latin1.GetBytes($resp)
@@ -169,19 +224,53 @@ function Invoke-Send([string[]]$CliArgs, $Listener = $null, [int]$Status = 200, 
                 $ns.Write($replyBytes, 0, $replyBytes.Length)
                 $ns.Flush()
             } finally { $client.Close() }
-            continue
+            return $req
+}
+
+# T4103: launch the app (background test desktop) with crash-reports =
+# $Setting, after a planted crash when -AfterCrash, and serve the fake
+# collector until the launch's sender says it is done (or, for a launch that
+# decides not to send, for a settle window after the decision). Returns the
+# decision line, the balloon line, every request, and the log text.
+function Invoke-LaunchSend([string]$Tag, [string]$Setting, [switch]$AfterCrash, [string]$Answer = '') {
+    if ($AfterCrash) {
+        $ts = [DateTime]::UtcNow.ToString("yyyy-MM-ddTHH:mm:ss.fffZ")
+        Add-Content -LiteralPath $ledgerPath -Value "$ts pid=4242 event=crash code=0xC0000005 addr=0x7ffb00001234" -Encoding ASCII
+    }
+    $env:GHOZTTY_CRASH_DSN = $dsn
+    $env:GHOZTTY_CRASH_SEND_DELAY_MS = '200'
+    if ($Answer) { $env:GHOZTTY_CRASH_ASK_ANSWER = $Answer } else { Remove-Item Env:\GHOZTTY_CRASH_ASK_ANSWER -ErrorAction SilentlyContinue }
+    $errFile = Join-Path $stateRoot "launch-$Tag.err"
+    $requests = New-Object System.Collections.ArrayList
+    $decide = ''; $balloon = ''; $done = $false
+    try {
+        $h = Start-OnTestDesktop -Exe $exe -StdErr $errFile -Arguments @(
+            '--background=#101014', '--session-persistence=false', "--crash-reports=$Setting")
+        if ($h.Process) { $null = $h.Process.Handle }
+        $deadline = (Get-Date).AddSeconds(45)
+        $quietUntil = $null
+        while ((Get-Date) -lt $deadline) {
+            if ($listener.Pending()) { [void]$requests.Add((Receive-Request -Listener $listener)); continue }
+            if (Test-Path -LiteralPath $errFile) {
+                $text = Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue
+                if (-not $decide -and $text -match '(crash-send: decide [^\r\n]*)') { $decide = $Matches[1] }
+                if (-not $balloon -and $text -match '(crash-reopen: notice shown=[^\r\n]*)') { $balloon = $Matches[1] }
+                if ($text -match 'crash-send: done ') { $done = $true }
+            }
+            if ($done) { break }
+            # A launch that will not send: give a stray connection 3s to show up.
+            if ($decide -and $decide -notmatch 'action=send' -and -not ($Answer -in @('send', 'always'))) {
+                if (-not $quietUntil) { $quietUntil = (Get-Date).AddSeconds(3) }
+                if ((Get-Date) -gt $quietUntil) { break }
+            }
+            Start-Sleep -Milliseconds 100
         }
-        if ($p.HasExited) { break }
-        Start-Sleep -Milliseconds 50
+    } finally {
+        [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500)
+        Remove-Item Env:\GHOZTTY_CRASH_DSN, Env:\GHOZTTY_CRASH_SEND_DELAY_MS, Env:\GHOZTTY_CRASH_ASK_ANSWER -ErrorAction SilentlyContinue
     }
-    if (-not $p.HasExited) { try { $p.Kill() } catch {} ; Write-Host "  (cli timed out)" }
-    $p.WaitForExit()
-    return [pscustomobject]@{
-        Code     = $p.ExitCode
-        Out      = $outTask.Result
-        Err      = $errTask.Result
-        Requests = @($requests)
-    }
+    $log = if (Test-Path -LiteralPath $errFile) { Get-Content -LiteralPath $errFile -Raw } else { '' }
+    return [pscustomobject]@{ Decide = $decide; Balloon = $balloon; Done = $done; Requests = @($requests); Log = $log }
 }
 
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
@@ -293,11 +382,77 @@ try {
     $r = Invoke-Send -CliArgs @('+crash-report', '--send', "--dsn=$dsn") -Listener $listener
     Assert ($r.Out -match "skipped ${s5}: the minidump could not be redacted") "I: a dump that cannot be redacted is named as skipped (T4102) ($($r.Out.Trim()))"
     Assert ($r.Requests.Count -eq 0 -and -not (Test-Path (Join-Path $crashDir "$s5.sent"))) 'I: and is never sent (T4102)'
+    Remove-Item (Join-Path $crashDir "$s5.*")
+
+    # T4103 from here on: the launch sends. Every earlier report is sent or
+    # gone, so each section plants exactly the one it is about.
+    Stop-RepoGhoztty -Exe $exe -SettleMs 500 | Out-Null
+    $td = New-TestDesktop
+    Start-TestForegroundWatch
+    try {
+        # ------------------------------------------------------------ J
+        $sj = '20261205T060606Z-666'
+        New-PlantedReport -Stem $sj -Build '1.57.9'
+        $j = Invoke-LaunchSend -Tag 'J' -Setting 'always' -AfterCrash
+        Assert ($j.Decide -match 'setting=always crashed=true pending=1 configured=true action=send') "J: always after a crash decides to send ($($j.Decide))"
+        Assert ($j.Requests.Count -eq 1) "J: the launch sent one request in the background ($($j.Requests.Count))"
+        if ($j.Requests.Count -ge 1) {
+            $q = $j.Requests[0]
+            Assert ($q.Target -eq '/api/42/minidump/?sentry_key=testkey') "J: to the minidump endpoint ($($q.Target))"
+            Assert ($q.Body -match 'name="upload_file_minidump"' -and $q.Body -match 'ghoztty-windows@1\.57\.9') 'J: the same minidump POST the manual send makes, with the crashed build as the release'
+        }
+        Assert ((Test-Path (Join-Path $crashDir "$sj.sent")) -and $j.Log -match "crash-send: sent $sj") 'J: marked sent and logged'
+        Assert ($j.Log -match 'crash-send: done sent=1 failed=0') 'J: the sender finished clean'
+
+        # ------------------------------------------------------------ K
+        $sk = '20261205T070707Z-777'
+        New-PlantedReport -Stem $sk
+        $k = Invoke-LaunchSend -Tag 'K' -Setting 'never' -AfterCrash
+        Assert ($k.Decide -match 'setting=never crashed=true pending=1 .*action=nothing') "K: never decides nothing ($($k.Decide))"
+        Assert ($k.Requests.Count -eq 0 -and -not (Test-Path (Join-Path $crashDir "$sk.sent"))) 'K: and opens no connection'
+        Assert ($k.Balloon -match 'Click to see the crash report\.') "K: the crash balloon still offers the report ($($k.Balloon))"
+
+        # ------------------------------------------------------------ L
+        $l = Invoke-LaunchSend -Tag 'L' -Setting 'ask' -AfterCrash
+        Assert ($l.Decide -match 'setting=ask crashed=true pending=1 .*action=ask') "L: ask after a crash asks ($($l.Decide))"
+        Assert ($l.Balloon -match 'body="It crashed a moment ago and was reopened\. Click to send the crash report\."') "L: the balloon offers the send ($($l.Balloon))"
+        Assert ($l.Requests.Count -eq 0 -and -not (Test-Path (Join-Path $crashDir "$sk.sent"))) 'L: unanswered, nothing is sent'
+        Assert (-not (Test-Path (Join-Path $crashDir "$sk.declined"))) 'L: and nothing is declined'
+
+        # ------------------------------------------------------------ M
+        $m = Invoke-LaunchSend -Tag 'M' -Setting 'ask' -AfterCrash -Answer 'decline'
+        Assert ($m.Log -match "crash-send: declined $sk") "M: Don't Send declines the pending report"
+        Assert ((Test-Path (Join-Path $crashDir "$sk.declined")) -and $m.Requests.Count -eq 0) 'M: a .declined marker, nothing sent'
+        $m2 = Invoke-LaunchSend -Tag 'M2' -Setting 'always' -AfterCrash
+        Assert ($m2.Decide -match 'setting=always crashed=true pending=0 .*action=nothing') "M: a later always launch does not count the declined report ($($m2.Decide))"
+        Assert ($m2.Requests.Count -eq 0 -and -not (Test-Path (Join-Path $crashDir "$sk.sent"))) 'M: and never sends it'
+
+        # ------------------------------------------------------------ N
+        $sn = '20261205T080808Z-888'
+        New-PlantedReport -Stem $sn
+        $n = Invoke-LaunchSend -Tag 'N' -Setting 'ask' -AfterCrash -Answer 'always'
+        $cfg = if (Test-Path $configPath) { Get-Content $configPath -Raw } else { '' }
+        Assert ($cfg -match '(?m)^\s*crash-reports\s*=\s*always\s*$') "N: Always Send writes crash-reports = always to the config file"
+        Assert ($n.Requests.Count -eq 1 -and (Test-Path (Join-Path $crashDir "$sn.sent"))) "N: and sends the report ($($n.Requests.Count) request(s))"
+
+        # ------------------------------------------------------------ O
+        $so = '20261205T090909Z-999'
+        New-PlantedReport -Stem $so
+        $o = Invoke-LaunchSend -Tag 'O' -Setting 'always'
+        Assert ($o.Decide -match 'setting=always crashed=false pending=1 configured=true action=send') "O: always after a clean exit still sends what is pending ($($o.Decide))"
+        Assert ($o.Requests.Count -eq 1 -and (Test-Path (Join-Path $crashDir "$so.sent"))) 'O: and it goes up'
+    } finally {
+        Stop-TestForegroundWatch | Out-Null
+        Remove-TestDesktop
+    }
 
     Complete-TestBody
 } finally {
     $listener.Stop()
     $env:XDG_STATE_HOME = $savedState
+    $env:LOCALAPPDATA = $savedLocalAppData
+    if ($null -ne $savedPipeSuffix) { $env:GHOZTTY_PIPE_SUFFIX = $savedPipeSuffix } else { Remove-Item Env:\GHOZTTY_PIPE_SUFFIX -ErrorAction SilentlyContinue }
+    if ($null -ne $savedConfigHome) { $env:XDG_CONFIG_HOME = $savedConfigHome } else { Remove-Item Env:\XDG_CONFIG_HOME -ErrorAction SilentlyContinue }
     if ($null -ne $savedDsn) { $env:GHOZTTY_CRASH_DSN = $savedDsn }
     Remove-Item -Recurse -Force $stateRoot -ErrorAction SilentlyContinue
 }
@@ -310,4 +465,4 @@ if ($script:fail -eq 0 -and (Test-TestBodyComplete)) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-upload' -MinPass 45
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-upload' -MinPass 66

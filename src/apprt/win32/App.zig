@@ -111,6 +111,7 @@ const orphan_notify = @import("orphan_notify.zig");
 const exit_reason = @import("exit_reason.zig");
 const exit_ledger = @import("../../os/exit_ledger.zig");
 const crash_reopen = @import("crash_reopen.zig");
+const crash_auto_send = @import("crash_auto_send.zig");
 const crash = @import("../../crash/main.zig");
 const palette_order = @import("palette_order.zig");
 const session_layout = @import("session_layout.zig");
@@ -478,6 +479,11 @@ visibility_parked_ms: i64 = 0,
 /// A message-only window used to receive WM_APP_WAKEUP.
 /// This is not a visible window; it just participates in the message loop.
 msg_hwnd: ?w32.HWND = null,
+
+/// The launch decided to ASK before sending crash reports (T4103), so a click
+/// on the crash-reopen balloon opens the Send / Always Send / Don't Send
+/// dialog instead of the crash folder. Cleared once answered.
+crash_send_ask: bool = false,
 
 /// Coalesces WM_APP_WAKEUP posts (same N-signals -> >=1-delivery contract
 /// as xev.Async): at most one wakeup message is in the queue at a time.
@@ -13608,7 +13614,12 @@ fn announceUpdateReopen(self: *App) void {
 /// before this launch's own `start` was written, so the next launch finds that
 /// `start` past the crash and says nothing: told once, no marker to consume.
 fn announceCrashReopen(self: *App) void {
-    const prev = exit_reason.previousCrash() orelse {
+    const prev_crash = exit_reason.previousCrash();
+    // T4103: send, ask or do nothing about the pending crash reports. Decided
+    // on every launch (an `always` launch after a clean exit still retries
+    // what an earlier one could not send); only a crash can make it ask.
+    const send_action = crash_auto_send.begin(self, prev_crash != null);
+    const prev = prev_crash orelse {
         // Logged so a test can tell "decided there was nothing to say" from
         // "never got this far" (crash-report.ps1 section H).
         log.info("crash-reopen: the previous run did not crash, nothing to say", .{});
@@ -13619,6 +13630,9 @@ fn announceCrashReopen(self: *App) void {
         &body_buf,
         exit_ledger.parseTimestampMs(prev.ts()),
         std.time.milliTimestamp(),
+        // Under `ask` (and not already answered by the test seam) the click
+        // is the question, so the balloon says so.
+        if (send_action == .ask and self.crash_send_ask) .ask_to_send else .show_report,
     );
     const shown = self.showTrayBalloon(NOTIF_CRASHED_UID, NOTIF_CRASHED_TIMER_ID, n.title, n.body);
     // The line the acceptance script reads back, as for the update notice.
@@ -15718,8 +15732,10 @@ fn msgWndProc(
             },
             .open_crash_reports => {
                 // T2862: the user was told the terminal crashed and was
-                // reopened; the click asks to see what happened.
-                app.openCrashReports();
+                // reopened; the click asks to see what happened. Under
+                // `crash-reports = ask` (T4103) the balloon offered to send
+                // the report instead, so the click asks that question.
+                if (app.crash_send_ask) crash_auto_send.askAndAct(app) else app.openCrashReports();
             },
             .open_whats_new => {
                 // T1208: the user was just told their terminal was closed and
