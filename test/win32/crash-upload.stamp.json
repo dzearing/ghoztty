@@ -1,0 +1,21 @@
+{
+    "guard":  "crash-upload",
+    "script":  "test/win32/crash-upload.ps1",
+    "generated":  "2026-12-05T06:38:26-08:00",
+    "commit":  "ca21bd2889",
+    "uncommitted":  [
+                        "src/cli/crash_report.zig",
+                        "src/crash/dir.zig",
+                        "src/crash/upload.zig",
+                        "test/win32/crash-upload.ps1"
+                    ],
+    "files":  {
+                  "src/cli/crash_report.zig":  "bc416f12d0d14210e33413c026dbe5595f4a4949fc0101c806b7244fb69479d3",
+                  "src/crash/dir.zig":  "b87ca707a96f8266d2ef5e0362d9c00a145399e6dbd2b61541a6deee29e88e33",
+                  "src/crash/upload.zig":  "4c93dbf2d9f1dd6fba6ca78b8f0f56f80f8cc0766f58b8c064757ed4e04fbbae",
+                  "test/win32/crash-upload.ps1":  "c4fbac98be96e45dfb227ad6d49a53dd05e470c097d04cc57bc50ac1cd98afdb"
+              },
+    "code":  {
+                 "test/win32/crash-upload.ps1":  "code1:89b3f722d193618ebdea988851e0cd370ac681d90165830f57e6256f260be58f"
+             }
+}

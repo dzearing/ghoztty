@@ -300,6 +300,12 @@
             "unset": "shipped-elsewhere",
             "note": "T1763. =0 turns the ConPTY sync hold OFF for conpty-sync-hold.ps1's negative control; unset = the hold on, which that script's default run and every other run exercise."
         },
+        "GHOZTTY_CRASH_DSN": {
+            "class": "enable",
+            "unset": "armed",
+            "unsetArm": "test\\win32\\crash-upload.ps1::A: no collector configured exits 3",
+            "note": "T4090: names the crash collector for +crash-report --send. Unset (with no baked default_dsn) is the shipping state today: nothing is sent and every pending report is named. Section A runs with it removed; section E sets it to the loopback fake."
+        },
         "GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED": {
             "class": "fault",
             "unset": "shipped-elsewhere",

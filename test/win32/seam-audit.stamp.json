@@ -1,12 +1,11 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-05T06:06:25-08:00",
-    "commit":  "5e8bd6e7fa",
+    "generated":  "2026-12-05T06:58:46-08:00",
+    "commit":  "ca21bd2889",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig",
-                        "src/apprt/win32/restore_pane_verdict.zig",
-                        "src/remote/agent/holder_adopt.zig"
+                        "src/cli/crash_report.zig",
+                        "test/win32/seam-audit.registry.json"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -501,7 +500,7 @@
                   "src/cli/close.zig":  "bee3f9f9c91df726676f24a8be2279a2dd9f7704ae51664041c33f3e3b5016cc",
                   "src/cli/com_shim.zig":  "2a8e81d192077280e76e99d30de3ec62256def112f9f4e113f8b18cda8e3cbd9",
                   "src/cli/CommaSplitter.zig":  "656dc9562dd81cb638234082c53b1b3b709153ab47271648321bdf6e1f861891",
-                  "src/cli/crash_report.zig":  "26e7efaaab1276009ff47d6e42a842f2743443ccb6e74390fe0f905f3e3689c5",
+                  "src/cli/crash_report.zig":  "bc416f12d0d14210e33413c026dbe5595f4a4949fc0101c806b7244fb69479d3",
                   "src/cli/diagnostics.zig":  "0e3e9e5b6bf77f1269c5425ae3ed068c290c5bd769e92e5ab4eabb6ac9024726",
                   "src/cli/edit_config.zig":  "35cfec1fbb018cdbdf8d47509d6cec226318006cd85306143d572039a8f8129b",
                   "src/cli/explain_config.zig":  "6eb0234bb89f76d9cb82998d08da330d4a6113c5f8912fec134ce406119fb35a",
@@ -717,6 +716,6 @@
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",
                   "test/win32/lib/SeamAudit.ps1":  "209b551bd95a6e77fbd4c47f40dd4cd8401b81b6c43503acd9ca77534c171b82",
                   "test/win32/seam-audit.ps1":  "e7ef6b8614ad022f48f0cfa94c7183270545ba2d3f29fc2e0b14669429e6c586",
-                  "test/win32/seam-audit.registry.json":  "768184d6371848c0a15d813e475622db9905e3f9478fa11ccaeb57a0c12e4a39"
+                  "test/win32/seam-audit.registry.json":  "78793ddaa57c194ec3f051399a9a30418596c9567b2b672f982c6d15a06e5b76"
               }
 }

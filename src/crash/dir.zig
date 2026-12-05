@@ -38,7 +38,10 @@ pub const ReportIterator = struct {
     it: std.fs.Dir.Iterator = undefined,
 
     pub fn deinit(self: *ReportIterator) void {
-        if (self.dir) |dir| dir.close();
+        // `|*dir|`: `close` takes the Dir by pointer. Nothing called this
+        // until T4090, so the by-value capture never had to compile.
+        if (self.dir) |*dir| dir.close();
+        self.dir = null;
     }
 
     pub fn next(self: *ReportIterator) !?Report {

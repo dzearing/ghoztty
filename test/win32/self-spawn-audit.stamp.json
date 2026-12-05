@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-05T06:07:12-08:00",
-    "commit":  "5e8bd6e7fa",
+    "generated":  "2026-12-05T06:59:30-08:00",
+    "commit":  "ca21bd2889",
     "uncommitted":  [
 
                     ],
@@ -743,7 +743,7 @@
                   "src/cli/close.zig":  "bee3f9f9c91df726676f24a8be2279a2dd9f7704ae51664041c33f3e3b5016cc",
                   "src/cli/com_shim.zig":  "2a8e81d192077280e76e99d30de3ec62256def112f9f4e113f8b18cda8e3cbd9",
                   "src/cli/CommaSplitter.zig":  "656dc9562dd81cb638234082c53b1b3b709153ab47271648321bdf6e1f861891",
-                  "src/cli/crash_report.zig":  "26e7efaaab1276009ff47d6e42a842f2743443ccb6e74390fe0f905f3e3689c5",
+                  "src/cli/crash_report.zig":  "bc416f12d0d14210e33413c026dbe5595f4a4949fc0101c806b7244fb69479d3",
                   "src/cli/diagnostics.zig":  "0e3e9e5b6bf77f1269c5425ae3ed068c290c5bd769e92e5ab4eabb6ac9024726",
                   "src/cli/edit_config.zig":  "35cfec1fbb018cdbdf8d47509d6cec226318006cd85306143d572039a8f8129b",
                   "src/cli/explain_config.zig":  "6eb0234bb89f76d9cb82998d08da330d4a6113c5f8912fec134ce406119fb35a",
@@ -808,10 +808,11 @@
                   "src/config/url.zig":  "d37a97661e533fc92f71aef24f3b3974714f6f5b8a2a5d65f52d3261d3a20a26",
                   "src/config/Wasm.zig":  "7eabffe61cc7cf8fb22ae25b0d05e8c1e1f9cc42551c8da3c2b702c78b1ad61b",
                   "src/conpty_smoke_main.zig":  "feee668adaf995db4832a0749b64a2b7c3314dfbb5a349d23b67dd872438f4c0",
-                  "src/crash/dir.zig":  "f3f99fdfd41eef9af2e026f9bbb4a36ce631e977614d1cc2fc4f82174f4fbd4d",
-                  "src/crash/main.zig":  "dce33698396ce06900fc2a76298c3ba93fef65f2b36d6fe73ae5d2d99f9414f4",
+                  "src/crash/dir.zig":  "b87ca707a96f8266d2ef5e0362d9c00a145399e6dbd2b61541a6deee29e88e33",
+                  "src/crash/main.zig":  "05e1cb8766dae9f998dd26605c225950abbc0ee772304cb8cf7b0324eff735fa",
                   "src/crash/sentry.zig":  "e7fb6a2a291e084beeb8eca90f5e3416fa801c416e7113b079f809c18b9a718a",
                   "src/crash/sentry_envelope.zig":  "e3ab701f6cda2bb5c7edf84b2df01899817877ebf993d9863aacf08d1a23d95d",
+                  "src/crash/upload.zig":  "4c93dbf2d9f1dd6fba6ca78b8f0f56f80f8cc0766f58b8c064757ed4e04fbbae",
                   "src/crash/windows.zig":  "33e271855694c8803d8312a1ef7ba3e0bce89c47acc61b9f0325a37046392326",
                   "src/crash/windows_report.zig":  "bbd15178cbd81eddc721011a170ceff5d5caa6f96e58f1e74ea21478688f1c68",
                   "src/datastruct/array_list_collection.zig":  "f14f6cc26a11eabdd35a36976dce1b3702a2c7f4771b60e339afd1015d4e58dd",

@@ -13,6 +13,8 @@ pub const sentry = @import("sentry.zig");
 /// same crash dir instead.
 pub const windows = if (builtin.os.tag == .windows) @import("windows.zig") else struct {};
 pub const windows_report = @import("windows_report.zig");
+/// Sending reports to a collector (T4090), on both platforms.
+pub const upload = @import("upload.zig");
 pub const Envelope = sentry_envelope.Envelope;
 pub const defaultDir = dir.defaultDir;
 pub const Dir = dir.Dir;

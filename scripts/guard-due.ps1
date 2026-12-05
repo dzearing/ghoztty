@@ -4345,6 +4345,19 @@ $GuardTable = @(
             'test\win32\crash-report.ps1'
         )
     },
+    # A crash report leaves the machine (T4090): `+crash-report --send`, the
+    # upload client it drives, and the crash-dir iterator both halves read.
+    [pscustomobject]@{
+        Name   = 'crash-upload'
+        Script = 'test\win32\crash-upload.ps1'
+        Stamp  = 'test\win32\crash-upload.stamp.json'
+        Covers = @(
+            'src\crash\upload.zig',
+            'src\crash\dir.zig',
+            'src\cli\crash_report.zig',
+            'test\win32\crash-upload.ps1'
+        )
+    },
     # A startup failure is VISIBLE (T1177). The whole point of this code is a
     # dialog that appears when nothing else can, so an edit to any link in that
     # chain - the reporter, the dialog it builds on, the message text, or the
