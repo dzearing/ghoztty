@@ -59,7 +59,10 @@
 # WM_WINDOWPOSCHANGED right after the frame change. Off the input desktop:
 #   H. the knob lays shrinking steps out too, logs a `frame-commit` for the
 #      steps it laid out (the shipped arm logs none), and a step costs no more
-#      than -BurstBudgetPct of the shipped step and holds -MinFps.
+#      than -BurstBudgetPct of the shipped step and holds -MinFps. Since T4083
+#      the terminals' frames are held to the frame change too (`swap-held`,
+#      `frame-swaps`, no hold timeout) and, in the viewer scene, the viewer
+#      host's move (`frame-moves`; none in row3).
 #
 # -ContentArms (T2609 step 1) measures instead WHERE a step's time goes: the
 # shipped path in three arms of GHOZTTY_RESIZE_NO_CONTENT (src/apprt/win32/
@@ -503,6 +506,22 @@ try {
             Assert ($fc -gt 0 -and $fc -eq $pre) "H. $scene the chrome was committed at the frame change for every traced pre-laid step ($fc commits, $pre steps)"
             $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
             Assert (@($ptext | Select-String -SimpleMatch 'resize trace frame-commit').Count -eq 0) "H. $scene the shipped path holds nothing to the frame change (negative control for the trace)"
+            # T4083: the terminals' new-size frames are held to the frame
+            # change too, and released there (never by the renderer's timeout),
+            # and a viewer host's move waits for it as well.
+            $held = @($text | Select-String -SimpleMatch 'swap-held').Count
+            $fsw = @($text | Select-String -SimpleMatch 'resize trace frame-swaps').Count
+            $tout = @($text | Select-String -SimpleMatch 'swap-hold-timeout').Count
+            $fmv = @($text | Select-String -SimpleMatch 'resize trace frame-moves').Count
+            Rep ("  {0,-7} at-frame holds: swap-held={1} frame-swaps={2} timeouts={3} frame-moves={4}" -f $scene, $held, $fsw, $tout, $fmv)
+            Assert ($held -gt 0 -and $fsw -gt 0) "H. $scene the terminals' frames were held to the frame change (swap-held=$held, frame-swaps=$fsw) (T4083)"
+            Assert ($tout -eq 0) "H. $scene no held frame ran out the renderer's hold timeout ($tout did) (T4083)"
+            if ($scene -eq 'viewer') {
+                Assert ($fmv -gt 0) "H. viewer the viewer host's move was held to the frame change ($fmv steps) (T4083)"
+            } else {
+                Assert ($fmv -eq 0) "H. row3 no move is held where there is no viewer ($fmv) (T4083)"
+            }
+            Assert (@($ptext | Select-String -SimpleMatch 'swap-held').Count -eq 0) "H. $scene the shipped path holds no frame (negative control for the trace) (T4083)"
             foreach ($dir in 'grow', 'shrink') {
                 $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
                 Assert ($a.$dir.MeanUs -le $limit -and $a.$dir.Fps -ge $MinFps) `

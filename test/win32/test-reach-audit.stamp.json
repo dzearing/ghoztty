@@ -1,14 +1,10 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-12-04T10:21:37-08:00",
-    "commit":  "4694506fde",
+    "generated":  "2026-12-04T12:01:29-08:00",
+    "commit":  "2723ee2ede",
     "uncommitted":  [
-                        "src/apprt/win32.zig",
-                        "src/apprt/win32/strip_uia_provider.zig",
-                        "src/apprt/win32/viewer_uia_host.zig",
-                        "src/apprt/win32/ViewerPane.zig",
-                        "src/apprt/win32/webview2_iface.zig"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32.zig":  "758301d07eea4f5acbeb159a7978af242541c3bcfad730cec84e0cd9044353bc",
@@ -482,7 +478,7 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "b089e55c233e7fc8e1689b5a84b875c9c91bd61ab64e9278de23410583059f16",
-                  "src/apprt/win32/Window.zig":  "add8f0cd92fd15a9b565d67f082dce96336530d16e7a4f393f2ed40e307a1137",
+                  "src/apprt/win32/Window.zig":  "3dd716fb7d610edba6536a3aef2d90440c6fe71c88982119adfccf4a15cec147",
                   "src/apprt/win32/window_active.zig":  "9c82c52ed63a12a6670d7d1dd891f8f59c504ce50811e3a65620f647e787f944",
                   "src/apprt/win32/window_broadcast.zig":  "fc5995714ac90f0cd549c8ab3466748b2cc43bb47593ba01e439c358a8f0b054",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",

@@ -245,6 +245,10 @@ const MAX_DRAG_NODES: usize = 128;
 /// than 64 visible panes is not a case worth a second wait — the overflow
 /// panes simply do not hold the pass up.
 const MAX_FRAME_WAITS: usize = 64;
+
+/// A viewer host's placement the commit-at-frame pre-layout held back until
+/// the frame change (T4083).
+const FrameMove = struct { hwnd: w32.HWND, x: i32, y: i32, cx: i32, cy: i32, flags: u32 };
 const tab_strip = @import("tab_strip_layout.zig");
 const caption_layout = @import("caption_layout.zig");
 const frame_size = @import("frame_size.zig");
@@ -933,7 +937,15 @@ prelayout_laid: ?resize_prelayout.Rect = null,
 prelayout_under: ?resize_prelayout.Rect = null,
 /// `GHOZTTY_RESIZE_COMMIT_AT_FRAME` (T3968): the pre-layout's chrome commits
 /// are held until the `WM_WINDOWPOSCHANGED` right after the frame change.
+/// The panes' new-size frames (`burst_panes`, armed without the burst's latch
+/// wait and repaint) and the viewer hosts' moves (`frame_moves`) are held
+/// with them since T4083, and released at the same point.
 frame_hold: bool = false,
+/// T4083: the commit-at-frame pre-layout is running, so `placeLeaf` records a
+/// shown viewer host's move in `frame_moves` instead of making it.
+frame_defer_moves: bool = false,
+frame_moves: [MAX_FRAME_WAITS]FrameMove = undefined,
+frame_moves_len: usize = 0,
 /// The flat-style gutters the last divider paint drew (T2418), in client
 /// pixels. A layout that moves a divider hands its old gutter to a pane, and
 /// `WS_CLIPCHILDREN` keeps every later paint off it, so the old line and bar
@@ -12262,7 +12274,61 @@ fn placeLeaf(self: *Window, hdwp: *?w32.HDWP, view: *PaneView, h: w32.HWND, slot
         s.tree_glide_at = null;
         s.tree_glide_landing = true;
     };
+    // T4083: under the commit-at-frame pre-layout a shown viewer host keeps
+    // its place until the frame change, so its page is never a step ahead of
+    // the frame it sits in. Its `WM_SIZE` (and the bounds sync in it) follows
+    // the move, at `WM_WINDOWPOSCHANGED`.
+    if (self.frame_defer_moves and show and view.viewer() != null and w32.IsWindowVisible(h) != 0) {
+        if (self.deferFrameMove(h, r)) return;
+    }
     placePane(hdwp, h, r.left, r.top, @intCast(r.right - r.left), @intCast(r.bottom - r.top), show);
+}
+
+/// Record a viewer host's placement for `releaseFrameHold` (T4083). False
+/// when the list is full; the caller then places it now, as before.
+fn deferFrameMove(self: *Window, h: w32.HWND, r: w32.RECT) bool {
+    // The pass's own flags: with no redirection surface (T2577) that is
+    // `SWP_NOREDRAW`, since the desk is a composition visual that a child's
+    // move uncovers as it is. Without it, the move invalidates what it
+    // uncovers and `releaseFrameHold` paints that before the chrome commit.
+    const flags: u32 = w32.SWP_NOZORDER | w32.SWP_NOACTIVATE | place_extra_flags | w32.SWP_SHOWWINDOW;
+    const m: FrameMove = .{ .hwnd = h, .x = r.left, .y = r.top, .cx = r.right - r.left, .cy = r.bottom - r.top, .flags = flags };
+    for (self.frame_moves[0..self.frame_moves_len]) |*e| if (e.hwnd == h) {
+        e.* = m;
+        return true;
+    };
+    if (self.frame_moves_len >= MAX_FRAME_WAITS) return false;
+    self.frame_moves[self.frame_moves_len] = m;
+    self.frame_moves_len += 1;
+    return true;
+}
+
+/// Make the viewer moves `deferFrameMove` held (T4083), as one batch. True
+/// when any of them redraws, so what it uncovered is left to paint.
+fn applyFrameMoves(self: *Window) bool {
+    const n = self.frame_moves_len;
+    self.frame_moves_len = 0;
+    if (n == 0) return false;
+    var redraw = false;
+    var batch: ?w32.HDWP = w32.BeginDeferWindowPos(@intCast(n));
+    for (self.frame_moves[0..n]) |m| {
+        if (w32.IsWindow(m.hwnd) == 0) continue;
+        if (m.flags & w32.SWP_NOREDRAW == 0) redraw = true;
+        placePaneFlags(&batch, m.hwnd, m.x, m.y, m.cx, m.cy, m.flags);
+    }
+    if (batch) |b| _ = w32.EndDeferWindowPos(b);
+    return redraw;
+}
+
+fn placePaneFlags(hdwp: *?w32.HDWP, h: w32.HWND, x: i32, y: i32, cx: i32, cy: i32, flags: u32) void {
+    if (hdwp.*) |batch| {
+        if (w32.DeferWindowPos(batch, h, null, x, y, cx, cy, flags)) |next| {
+            hdwp.* = next;
+            return;
+        }
+        hdwp.* = null;
+    }
+    _ = w32.SetWindowPos(h, null, x, y, cx, cy, flags);
 }
 
 /// After a layout pass (T2571): every pane `placeLeaf` took off a glide's
@@ -22558,8 +22624,13 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     self.pending_client = .{ .left = pc.left, .top = pc.top, .right = pc.right, .bottom = pc.bottom };
     defer self.pending_client = null;
     const burst = burstOn();
+    // T4083: commit-at-frame holds the panes' frames and the viewer moves too.
+    const at_frame = !burst and commitAtFrame();
     self.burst_len = 0;
-    self.burst_active = burst;
+    self.burst_active = burst or at_frame;
+    self.frame_moves_len = 0;
+    self.frame_defer_moves = at_frame;
+    defer self.frame_defer_moves = false;
     // The chrome's commits are held with the panes' frames (T3968): on the
     // 2026-11-30 film the burst held the terminal to the frame change while
     // the desk and bands the pass painted went up at once, a compose ahead
@@ -22572,10 +22643,10 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // commit it at the first message after the frame change, so the frame and
     // the content it was laid out for meet at one DWM latch instead of
     // straddling one (the 2026-12-04 film: ~45% of shrink steps did).
-    if (!burst and commitAtFrame()) if (self.chrome_host) |*h| {
-        h.holdCommits();
+    if (at_frame) {
+        if (self.chrome_host) |*h| h.holdCommits();
         self.frame_hold = true;
-    };
+    }
     // Released on every way out, so no pane is ever left holding.
     defer if (burst) self.releaseBurst(hwnd);
     self.layoutSplitsLive();
@@ -22742,6 +22813,26 @@ fn commitAtFrame() bool {
 fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     if (!self.frame_hold) return;
     self.frame_hold = false;
+    // T4083: the viewer hosts move first, and the desk they uncover is
+    // painted into the still-held chrome, so all of it commits below at once.
+    if (self.frame_moves_len > 0) {
+        resizeTrace("frame-moves", hwnd);
+        const redraw = self.applyFrameMoves();
+        resizeTrace("frame-moves-placed", hwnd);
+        // Only a redrawing move left anything invalid (measured: a whole
+        // `RDW_UPDATENOW` desk paint here cost ~2.1 ms of each viewer step).
+        if (redraw) {
+            _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW);
+            resizeTrace("frame-moves-painted", hwnd);
+        }
+    }
+    // Then the panes' held frames swap, in step with the chrome commit.
+    const n = self.burst_len;
+    self.burst_len = 0;
+    if (n > 0) {
+        resizeTrace("frame-swaps", hwnd);
+        for (self.burst_panes[0..n]) |s| s.releaseSwapHold();
+    }
     const h = if (self.chrome_host) |*host| host else return;
     resizeTrace("frame-commit", hwnd);
     h.releaseHold() catch self.deskVisualFailed();
