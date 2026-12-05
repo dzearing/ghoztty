@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-05T10:27:10-08:00",
-    "commit":  "68f9514fc5",
+    "generated":  "2026-12-05T11:24:49-08:00",
+    "commit":  "37d6c85c5f",
     "uncommitted":  [
-                        "test/win32/crash-upload.ps1"
+                        "test/win32/viewer-comp.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -651,7 +651,7 @@
                   "test/win32/verify-release-assets.ps1":  "b5a798c36076a6ccb82cf39576a7fdedb5d1f34310755dc973f9f425996e5327",
                   "test/win32/verify-release-clean.ps1":  "756fee5cbd0b8a1ad8d3d01987658087b62efb6dd8327de4cb9aef10d5107dd3",
                   "test/win32/viewer-close.ps1":  "d05262185d670bea1f9f54f5e4c9d738ab979b908f57fd6ffac2aabb0623ed0e",
-                  "test/win32/viewer-comp.ps1":  "87ee71bb76c14c61ccaddef47455e04ae1e84c52acfc990b714324071ece9b94",
+                  "test/win32/viewer-comp.ps1":  "64dde5dbc32d54d60a60857c9b603805da5aaec588940f5322f5c8576b5fd3ae",
                   "test/win32/viewer-diff.ps1":  "52073bc4114f711bdbc1afc35a37c929fa8cee624b03bf28c85bf38702cbfe69",
                   "test/win32/viewer-diff-tree.ps1":  "88025654dcd8819678596bfcd043f45a0e14dbb3ef2057abb99eed9a09474f82",
                   "test/win32/viewer-error-card.ps1":  "99dc17a2fbd694afa1b092bc2a69b12d5899f70d358bb3c4c9c84cc8b28b9545",

@@ -12502,6 +12502,10 @@ fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void {
                         resize_trace.line("resize trace region-deferred hwnd={x}", .{@intFromPtr(h)});
                     continue;
                 }
+            } else if (entry.view.viewer()) |vp| {
+                // A composition-hosted page is a visual too (T4086): the
+                // region clips the host, never the page's container.
+                vp.setCompShape(plan.treeShape(d));
             }
             if (entry.view.surface()) |s| if (s.tree_glide_at) |g| {
                 self.cutGlideTreeRegion(parent, entry.view, h, plan, g, d);
@@ -18950,13 +18954,13 @@ fn preplaceDragVisuals(self: *Window) bool {
             // The page, then the band and the card mirror on its offset: one
             // model each, so all three land together on every tick.
             if (nm == models.len) continue;
-            models[nm] = CompDragThread.pane(cv.page, null, null, 0, 0, model);
+            models[nm] = CompDragThread.pane(cv.page, cv.rounded, null, 0, 0, model);
             nm += 1;
             viewer_pages += 1;
             if (model.moves()) viewer_moving += 1;
             for (cv.riders) |rider| if (rider) |rv| {
                 if (nm == models.len) break;
-                models[nm] = CompDragThread.pane(rv, null, null, 0, 0, model);
+                models[nm] = CompDragThread.pane(rv, cv.rounded, null, 0, 0, model);
                 nm += 1;
             };
             continue;

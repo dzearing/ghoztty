@@ -2351,6 +2351,19 @@ pub const Host = struct {
         stage = "pane-place";
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(y)));
+        try self.paneClip(vis, c, rounded);
+        stage = "";
+        try self.commit();
+    }
+
+    /// Clip `vis` to `c` (its own pixels) without moving it or committing:
+    /// a rounded clip through the rectangle clip object kept in `rounded`
+    /// (made here once; the caller owns it), a plain one as the visual's own
+    /// clip rect. One object may clip several visuals that share a frame - a
+    /// viewer page's container and the band and card mirror riding its offset
+    /// (T4086) - so a write to its edges moves all of them at once.
+    pub fn paneClip(self: *Host, vis: Obj, c: comp_tree.Clip, rounded: *?Obj) Error!void {
+        stage = "pane-clip";
         if (c.rounded()) {
             const rc = try self.paneClipObject(vis, c, rounded);
             const Set = *const fn (Obj, f32) callconv(.winapi) HRESULT;
@@ -2362,8 +2375,6 @@ pub const Host = struct {
             const r: D2D1_RECT_F = .{ .left = c.left, .top = c.top, .right = c.right, .bottom = c.bottom };
             try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_clip_rect)(vis, &r));
         }
-        stage = "";
-        try self.commit();
     }
 
     /// The pane's rectangle clip object (made once, kept in `rounded`), with

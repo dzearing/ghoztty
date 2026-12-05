@@ -62,6 +62,14 @@
 #      mirror line at all. Placed by placeCompPage, so D's one-commit check
 #      covers the mirror too. Whether the mirror's PIXELS are the card is a
 #      film of the real screen (night window), not this script.
+#   K. (T4086) knob ON, elevated pane style (the default): the window path
+#      hands the viewer the card shape it cuts into the host's region, and
+#      the page's container is clipped through a rounded clip object with the
+#      card's corner radius (`viewer comp clip ... bottom_radius=R object=true`)
+#      - still so at rest after the split and the resize - and the band and
+#      card mirror riding it share that clip without a failed step. Knob OFF:
+#      no page clip or shape line at all. Whether the corners' PIXELS are
+#      round is a film of the real screen (night window), not this script.
 #   G. (T4079) the rest of the page's input, knob ON: a horizontal wheel
 #      (WM_MOUSEHWHEEL, screen point) reaches the page as a wheel with a
 #      deltaX; a right click reaches it as a `contextmenu` event; moving onto
@@ -608,6 +616,19 @@ try {
         "knob on: the mirror's piece is exactly the card window's rect (card $($on.Card); pieces $(@($on.Pieces) -join ' / '))"
     Assert $on.CardsNone 'knob on: Escape closed the card and the mirror shows nothing over the page'
 
+    # --- K (T4086): the page takes the pane card's rounded corners ----------
+    $clipPat = 'viewer comp clip pane={0} right=(\d+) bottom=(\d+) top_radius=([\d.]+) bottom_radius=([\d.]+) object=(true|false)' -f [regex]::Escape([string]$on.Pane)
+    $clips = @(Get-LogLines $on.Errlog | ForEach-Object { if ($_ -match $clipPat) { [pscustomobject]@{ R = [int]$Matches[1]; B = [int]$Matches[2]; Top = [double]$Matches[3]; Bot = [double]$Matches[4]; Obj = ($Matches[5] -eq 'true') } } })
+    $shownClips = @($clips | Where-Object { $_.R -gt 0 -and $_.B -gt 0 })
+    $roundClips = @($shownClips | Where-Object { $_.Bot -gt 0 -and $_.Obj })
+    Assert ($roundClips.Count -ge 1) "knob on: the page's container was clipped through a rounded clip object with the card's corner radius ($($roundClips.Count) of $($shownClips.Count) shown placements; radii $((@($roundClips | ForEach-Object { "$($_.Top)/$($_.Bot)" }) | Sort-Object -Unique) -join ','))"
+    $lastClip = if ($shownClips.Count -gt 0) { $shownClips[-1] } else { $null }
+    Assert ($null -ne $lastClip -and $lastClip.Bot -gt 0) "knob on: ...and the page at rest, after the split and the resize, still has its rounded corners (last: $(if ($lastClip) { "$($lastClip.R)x$($lastClip.B) r=$($lastClip.Top)/$($lastClip.Bot)" } else { 'none' }))"
+    Assert (Test-LogLine $on.Errlog ('viewer comp shape pane={0} \d+,\d+-\d+,\d+ radius=[1-9]' -f [regex]::Escape([string]$on.Pane))) `
+        'knob on: the window path handed the viewer the card shape it cut into the host''s region'
+    Assert (-not (Test-LogLine $on.Errlog 'rider''s clip (write )?failed|viewer page place failed')) `
+        'knob on: the band and card mirror took the page''s rounded clip with it (no clip step failed)'
+
     Assert $on.Alive 'knob on: the app survived'
     Assert (-not $on.Leak) 'knob on: the app never became visible on the interactive desktop'
 
@@ -661,6 +682,7 @@ try {
     Assert ($off.Nav) 'knob off: the nav bar window was found (the same edit was driven)'
     Assert (-not (Test-LogLine $off.Errlog 'address band')) 'knob off: no band visual, no cut-out after the same edit and resize (the band stays GDI)'
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
+    Assert (-not (Test-LogLine $off.Errlog 'viewer comp (clip|shape)')) 'knob off: no page clip and no page shape (the host''s window region alone rounds the child-window page, T4086)'
     Assert ($off.Uia -and $off.Uia.Found) "knob off (reference): the same walk finds the page's text through its child window ($(if ($off.Uia) { $off.Uia.Detail }))"
     Assert (-not (Test-LogLine $off.Errlog 'UI Automation (root is|override answered)')) 'knob off: the host never answers for the page (its child window does)'
     Assert (-not (Test-LogLine $off.Errlog 'a screen reader is running')) 'knob off: no screen-reader line (the knob decides first)'
@@ -686,4 +708,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4092+T4099 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

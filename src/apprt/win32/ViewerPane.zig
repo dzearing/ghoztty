@@ -476,6 +476,14 @@ comp_controller: ?*iface.ICoreWebView2CompositionController = null,
 /// the web view is pointed at it again.
 comp_visual: ?chrome_comp.Obj = null,
 comp_epoch: u32 = 0,
+/// The pane's card shape in the host's own pixels (T4086), as the window
+/// path cuts it into the host's region (`Window.applyCardRegions`): a region
+/// does not clip a visual, so the container takes it as its clip.
+comp_shape: comp_tree.Shape = .{},
+/// The rounded clip object the container - and the band and card mirror
+/// riding its offset - are clipped through while the card has corners
+/// (`Host.paneClip`). Released with the container.
+comp_round: ?chrome_comp.Obj = null,
 /// The host window is tracking a leave for the page (`TrackMouseEvent`).
 comp_tracking: bool = false,
 /// T4079: the page's `CursorChanged` subscription, so a cursor the page
@@ -5984,6 +5992,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
     if (h.rebuilds != self.comp_epoch) {
         self.comp_visual = null;
         chrome_comp.Host.releaseRef(old);
+        self.dropCompRound();
         // The band hung in the old tree (T4078): the bar's next paint (asked
         // for by `attachCompPage`) hangs it again, in front of the new one.
         self.band.drop(null);
@@ -6001,11 +6010,9 @@ pub fn placeCompPage(self: *ViewerPane) void {
     var pts = [2]w32.POINT{ .{ .x = rc.left, .y = rc.top }, .{ .x = rc.right, .y = rc.bottom } };
     _ = w32.MapWindowPoints(hwnd, top, &pts, 2);
     // Under the error card the page comes down: the card is the host's own
-    // paint, under the pane layer (T4084).
-    const clip: comp_tree.Clip = if (viewer_comp.pageShows(shown, self.state == .failed)) .{
-        .right = @floatFromInt(rc.right - rc.left),
-        .bottom = @floatFromInt(rc.bottom - rc.top),
-    } else .{};
+    // paint, under the pane layer (T4084). Otherwise the host's slot cut to
+    // the pane card's shape, rounded corners and all (T4086).
+    const clip = comp_drag.viewerPose(pts[0].x, pts[0].y, pts[1].x, pts[1].y, viewer_comp.pageShows(shown, self.state == .failed), self.comp_shape).clip;
     // The divider drag's composition thread shares the device (T2770).
     const cdt = win.comp_drag_thread;
     const take = if (cdt) |t| !t.lockedByMe() else false;
@@ -6028,11 +6035,14 @@ pub fn placeCompPage(self: *ViewerPane) void {
     // a no-op at rest, where their pieces already sit inside the host, and
     // the truth again after a drag thread narrowed them with the page.
     self.clipRiders(h, .{ .x = @floatFromInt(pts[0].x), .y = @floatFromInt(pts[0].y), .clip = clip });
-    var no_round: ?chrome_comp.Obj = null;
-    h.panePlace(vis, pts[0].x, pts[0].y, clip, &no_round, null) catch {
+    h.panePlace(vis, pts[0].x, pts[0].y, clip, &self.comp_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page place failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
     };
+    // The oracle for the card's corners on the page (T4086).
+    log.debug("viewer comp clip pane={s} right={d:.0} bottom={d:.0} top_radius={d:.1} bottom_radius={d:.1} object={}", .{
+        self.paneId(), clip.right, clip.bottom, clip.top_radius, clip.bottom_radius, self.comp_round != null,
+    });
     // Where the page itself starts in its host (T4079): a harness that
     // measured the page's child window has none to measure on this path.
     if (self.page_rect) |pr| log.debug("viewer comp page host={d} top={d} left={d} bottom={d}", .{ @intFromPtr(hwnd), pr.top, pr.left, pr.bottom });
@@ -6056,17 +6066,46 @@ fn riders(self: *ViewerPane, h: *const chrome_comp.Host) [2]?chrome_comp.Obj {
 }
 
 /// Write `pose` - the page container's - to the riders' containers,
-/// uncommitted: the page's own placement commits them with it.
+/// uncommitted: the page's own placement commits them with it. A rounded
+/// clip goes through the page's own clip object (T4086), which the riders
+/// share - they sit in the page's frame - so the band's top corners round
+/// with the page's and the drag thread's one edge write moves all three.
 fn clipRiders(self: *ViewerPane, h: *chrome_comp.Host, pose: comp_tree.Pose) void {
     for (self.riders(h)) |r| if (r) |v| {
-        if (!chrome_comp.writePose(v, null, pose, null, 0, 0)) log.warn("viewer pane {s}: a rider's clip write failed (T4085)", .{self.paneId()});
+        h.paneClip(v, pose.clip, &self.comp_round) catch {
+            log.warn("viewer pane {s}: a rider's clip failed (T4086)", .{self.paneId()});
+            continue;
+        };
+        if (!chrome_comp.writePose(v, self.comp_round, pose, null, 0, 0)) log.warn("viewer pane {s}: a rider's clip write failed (T4085)", .{self.paneId()});
     };
+}
+
+/// Window thread: the card shape the window path just cut into the host's
+/// region (T4086). The page's container takes it as its clip at once, as a
+/// terminal pane's visual does (`Surface.setTreeShape`).
+pub fn setCompShape(self: *ViewerPane, shape: comp_tree.Shape) void {
+    if (std.meta.eql(self.comp_shape, shape)) return;
+    self.comp_shape = shape;
+    if (self.comp_visual == null) return;
+    if (shape.rect) |r| {
+        log.debug("viewer comp shape pane={s} {d},{d}-{d},{d} radius={d:.1} square_top={}", .{ self.paneId(), r.left, r.top, r.right, r.bottom, shape.radius, shape.square_top });
+    } else log.debug("viewer comp shape pane={s} none", .{self.paneId()});
+    self.placeCompPage();
+}
+
+/// The rounded clip object goes with the container it clipped.
+fn dropCompRound(self: *ViewerPane) void {
+    if (self.comp_round) |c| chrome_comp.Host.releaseRef(c);
+    self.comp_round = null;
 }
 
 /// What the divider drag's composition thread moves for this pane (T4085):
 /// the page's container and the visuals riding its offset, at `pose`.
 pub const CompDragVisuals = struct {
     page: chrome_comp.Obj,
+    /// The rounded clip object the page and its riders share (T4086), when
+    /// the card has corners.
+    rounded: ?chrome_comp.Obj,
     riders: [2]?chrome_comp.Obj,
     pose: comp_tree.Pose,
     /// The slot's size (the host's client size the layout is about to give).
@@ -6090,15 +6129,21 @@ pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
     const h = if (self.parent_window.chrome_host) |*host| host else return null;
     if (h.rebuilds != self.comp_epoch) return null;
     const shown = w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0;
-    const pose = comp_drag.viewerPose(at.left, at.top, at.right, at.bottom, viewer_comp.pageShows(shown, self.state == .failed));
+    // The card shape carried to the slot's size, as a terminal pane's is
+    // (`Surface.preplaceTreeAt`); the pass's region cut sets the true one.
+    var rc: w32.RECT = undefined;
+    const shape = if (w32.GetClientRect(hwnd, &rc) != 0)
+        comp_drag.reshape(self.comp_shape, rc.right - rc.left, rc.bottom - rc.top, at.right - at.left, at.bottom - at.top)
+    else
+        self.comp_shape;
+    const pose = comp_drag.viewerPose(at.left, at.top, at.right, at.bottom, viewer_comp.pageShows(shown, self.state == .failed), shape);
     self.clipRiders(h, pose);
-    var no_round: ?chrome_comp.Obj = null;
-    h.panePlace(vis, at.left, at.top, pose.clip, &no_round, null) catch {
+    h.panePlace(vis, at.left, at.top, pose.clip, &self.comp_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page preplace failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
         return null;
     };
-    return .{ .page = vis, .riders = self.riders(h), .pose = pose, .w = at.right - at.left, .h = at.bottom - at.top };
+    return .{ .page = vis, .rounded = self.comp_round, .riders = self.riders(h), .pose = pose, .w = at.right - at.left, .h = at.bottom - at.top };
 }
 
 /// The viewer's own cards that are open over the page right now (T4084), in
@@ -6224,6 +6269,7 @@ fn dropCompPage(self: *ViewerPane) void {
     self.comp_tracking = false;
     const vis = self.comp_visual orelse return;
     self.comp_visual = null;
+    self.dropCompRound();
     if (self.parent_window.chrome_host) |*h| {
         if (h.rebuilds == self.comp_epoch) {
             self.band.drop(h);
