@@ -69,6 +69,27 @@ pub const page_window_class = "Chrome_WidgetWin_0";
 const VARIANT = extern struct { vt: u16, r1: u16, r2: u16, r3: u16, raw: [2]usize };
 
 extern "uiautomationcore" fn UiaHostProviderFromHwnd(hwnd: w32.HWND, out: *?*anyopaque) callconv(.winapi) HRESULT;
+extern "uiautomationcore" fn UiaClientsAreListening() callconv(.winapi) w32.BOOL;
+
+/// `SPI_GETSCREENREADER`.
+const SPI_GETSCREENREADER: u32 = 0x0046;
+
+/// Whether a screen reader is running (T4092): `SPI_GETSCREENREADER`, which
+/// Narrator, NVDA and JAWS set, or the `viewer_comp.screen_reader_test_knob`
+/// hook. See viewer_comp.zig's T4092 block for why this is the signal and
+/// `uiaClientsListening` is not.
+pub fn screenReaderActive(forced: bool) bool {
+    if (forced) return true;
+    var on: w32.BOOL = 0;
+    if (w32.SystemParametersInfoW(SPI_GETSCREENREADER, 0, @ptrCast(&on), 0) == 0) return false;
+    return on != 0;
+}
+
+/// `UiaClientsAreListening()`: logged beside the hosting choice, never
+/// deciding it (true on an ordinary desktop with no assistive tool).
+pub fn uiaClientsListening() bool {
+    return UiaClientsAreListening() != 0;
+}
 
 // ------------------------------------------------- Global Interface Table
 

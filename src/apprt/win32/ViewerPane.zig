@@ -5437,7 +5437,18 @@ const CompControllerCompletedHandler = com.Callback(
 /// the page in. False when the HWND page should be made instead; the hop's
 /// reference on `p` is then still the caller's.
 fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2Environment, hwnd: w32.HWND) bool {
-    if (!viewer_comp.enabled()) return false;
+    const knob = viewer_comp.enabled();
+    if (!knob) return false;
+    // T4092 (D112): a screen reader reads nothing of a composition-hosted
+    // page on today's runtimes, so while one is running the page is made as
+    // a child window. Asked per pane, at creation.
+    const reader = viewer_uia_host.screenReaderActive(viewer_comp.screenReaderForced());
+    const hosting = viewer_comp.choose(knob, reader);
+    if (!hosting.composed()) {
+        log.info("viewer pane {s}: a screen reader is running; the page is a child window so it stays readable (T4092)", .{self.paneId()});
+        return false;
+    }
+    log.debug("viewer pane {s}: hosting={s} screen_reader=false uia_clients={}", .{ self.paneId(), @tagName(hosting), viewer_uia_host.uiaClientsListening() });
     // A bare test pane has no window, so no tree.
     if (self.pane_view == null) return false;
     if (self.parent_window.chrome_host == null) {

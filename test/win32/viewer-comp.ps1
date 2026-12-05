@@ -30,13 +30,19 @@
 #      band visual (the pane layer composes over child windows, so the EDIT
 #      would be under it), and the blur closes the hole again.
 #   Knob OFF (C) drives the same edit and resize: no band line at all.
-#   H. (T4080) accessibility: a UI Automation client (the same raw-view walk a
-#      screen reader makes, lib\UiaProbe.ps1) finds the page's text under the
-#      viewer host window with the knob ON, and from the top-level window, the
-#      way a screen reader walks it. Knob OFF (C) is the reference: the same
-#      walk finds the same text through the child-window page, and the host
-#      never answers for it. RED with the knob on as of 2026-12-04 (WebView2
-#      runtime 158.0.4370.45): see T4080's card for what was measured.
+#   H. (T4080, T4092) accessibility. WebView2's provider for a composition-
+#      hosted page is empty (runtime 158, T4080's card), so a viewer created
+#      while a screen reader is running is window-hosted (D112). Arm SR: knob
+#      ON plus GHOZTTY_TEST_SCREEN_READER=1 (the hook standing in for
+#      SPI_GETSCREENREADER): the pane says a screen reader made it a child
+#      window, nothing goes into the composition tree, and a UI Automation
+#      client (the raw-view walk a screen reader makes, lib\UiaProbe.ps1)
+#      finds the page's text under the viewer host and from the top-level
+#      window. Knob OFF (C) is the reference: the same walk finds the same
+#      text, the host never answers for it, and no screen-reader line. Arm A
+#      (knob on, no screen reader) still walks the composition page and
+#      prints the result as INFO, never scored: the day it reads FOUND, the
+#      runtime carries the page and T4092's fallback can retire.
 #   I. (T4084) the viewer's own cards over the page, knob ON: the pane layer
 #      composes over every child window, so an open find card would be under
 #      the page. Opening it (the pane's ctrl+F accelerator) hangs a live mirror
@@ -240,13 +246,15 @@ $WM_MOUSEHWHEEL = 0x020E
 
 # Run one app with the knob as given, open the page, send the host window a
 # click and a wheel over the page. Returns what the log shows.
-function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split) {
+function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split, [switch]$ScreenReader) {
     Stop-RepoInstances
     if ($Knob) { $env:GHOZTTY_VIEWER_COMP = $Knob } else { Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue }
+    if ($ScreenReader) { $env:GHOZTTY_TEST_SCREEN_READER = '1' } else { Remove-Item Env:GHOZTTY_TEST_SCREEN_READER -ErrorAction SilentlyContinue }
     $errlog = Join-Path $env:TEMP "ghoztty-viewer-comp-$Tag-$PID.log"
     Remove-Item $errlog -ErrorAction SilentlyContinue
     $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--session-persistence=false')
     Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_TEST_SCREEN_READER -ErrorAction SilentlyContinue
     $res = [ordered]@{ Errlog = $errlog; Pane = $null; Doc = 0; Css = 0; Ready = 0; Click = 0; Wheel = 0; Host = [IntPtr]::Zero; Alive = $false
         BandUp = $false; HoleOn = $false; HolePlaced = 0; Nav = $false; HoleOff = $false; UnholedPlaced = 0
         HWheel = 0; CtxMenu = 0; CursorChanged = $false; DropTarget = $false
@@ -432,10 +440,15 @@ try {
     Assert $on.DropTarget 'knob on: the host window registered a drop target forwarding to the page'
     Assert (-not (Test-LogLine $on.Errlog 'no drag and drop on the page')) '...and no drag-and-drop step failed'
 
-    # --- H (T4080): accessibility ---------------------------------------------
-    Assert ($on.Uia -and $on.Uia.Found) "knob on: a UI Automation walk of the viewer host finds the page's text ($(if ($on.Uia) { $on.Uia.Detail }))"
-    Assert ($on.UiaTop -and $on.UiaTop.Found) "knob on: ...and from the top-level window, as a screen reader walks it ($(if ($on.UiaTop) { $on.UiaTop.Detail }))"
-    Assert (-not (Test-LogLine $on.Errlog 'not reachable by UI Automation|is no IRawElementProviderSimple')) '...and no accessibility step failed'
+    # --- H, informational (T4092): does the runtime carry the page yet? ----
+    $carried = ($on.Uia -and $on.Uia.Found)
+    $uiaDetail = if ($on.Uia) { $on.Uia.Detail } else { 'no walk' }
+    if ($carried) {
+        Write-Host "INFO  knob on, no screen reader: the composition page IS read by a UI Automation walk ($uiaDetail) - the runtime now carries the page, so T4092's screen-reader fallback can retire"
+    } else {
+        Write-Host "INFO  knob on, no screen reader: the composition page is NOT read by a UI Automation walk ($uiaDetail) - expected on runtime 158; arm SR's fallback covers it"
+    }
+    Assert (-not (Test-LogLine $on.Errlog 'a screen reader is running')) 'knob on, no screen reader: the pane did not take the screen-reader fallback'
 
     # --- D-F (T4078): the address band as a visual in front of the page ----
     Assert $on.BandUp 'knob on: the nav band''s paint went up as a visual in front of the page''s container (T4078)'
@@ -477,6 +490,19 @@ try {
     Assert $on.Alive 'knob on: the app survived'
     Assert (-not $on.Leak) 'knob on: the app never became visible on the interactive desktop'
 
+    # --- H (T4092): a screen reader running, knob on -----------------------
+    $sr = Invoke-Arm -Knob '1' -Tag 'sr' -ScreenReader
+    Assert ($null -ne $sr.Pane) 'screen reader: the viewer window has one pane'
+    $srPat = 'viewer pane {0}: a screen reader is running; the page is a child window so it stays readable' -f [regex]::Escape([string]$sr.Pane)
+    Assert (Test-LogLine $sr.Errlog $srPat) 'screen reader: the pane chose the child-window page because a screen reader is running (T4092)'
+    Assert (-not (Test-LogLine $sr.Errlog 'composition tree')) 'screen reader: nothing went into the window''s composition tree, knob on notwithstanding'
+    Assert ($sr.Doc -ge 1) "screen reader: the page loads ($($sr.Doc))"
+    Assert ($sr.Ready -ge 1) "screen reader: the page's script ran (ready.txt x$($sr.Ready))"
+    Assert ($sr.Uia -and $sr.Uia.Found) "screen reader: a UI Automation walk of the viewer host finds the page's text ($(if ($sr.Uia) { $sr.Uia.Detail }))"
+    Assert ($sr.UiaTop -and $sr.UiaTop.Found) "screen reader: ...and from the top-level window, as a screen reader walks it ($(if ($sr.UiaTop) { $sr.UiaTop.Detail }))"
+    Assert (-not (Test-LogLine $sr.Errlog 'UI Automation (root is|override answered)')) 'screen reader: the host never answers for the page (its child window does)'
+    Assert $sr.Alive 'screen reader: the app survived'
+
     # --- C: the control, knob off --------------------------------------------
     $off = Invoke-Arm -Knob '' -Tag 'off'
     Assert ($off.Doc -ge 1) "knob off: the same page loads ($($off.Doc))"
@@ -494,12 +520,14 @@ try {
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
     Assert ($off.Uia -and $off.Uia.Found) "knob off (reference): the same walk finds the page's text through its child window ($(if ($off.Uia) { $off.Uia.Detail }))"
     Assert (-not (Test-LogLine $off.Errlog 'UI Automation (root is|override answered)')) 'knob off: the host never answers for the page (its child window does)'
+    Assert (-not (Test-LogLine $off.Errlog 'a screen reader is running')) 'knob off: no screen-reader line (the knob decides first)'
     Assert ($null -ne $off.Card) 'knob off: the same find card opened (the same open and close was driven)'
     Assert (-not (Test-LogLine $off.Errlog 'card mirror|card\(s\) shown over the page')) 'knob off: no card mirror (the cards are child windows over a child-window page)'
     Assert $off.Alive 'knob off: the app survived'
     Complete-TestBody
 } finally {
     Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_TEST_SCREEN_READER -ErrorAction SilentlyContinue
     Remove-TestDesktop
     Stop-RepoInstances
     Remove-Item $site -Recurse -Force -ErrorAction SilentlyContinue
@@ -515,4 +543,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079+T4080 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4092 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

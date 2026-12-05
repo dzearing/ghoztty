@@ -35,6 +35,79 @@ pub fn enabled() bool {
     return knobOn(raw);
 }
 
+// ---------------------------------------------------------------------------
+// The screen-reader fallback (T4092, decision D112)
+// ---------------------------------------------------------------------------
+//
+// WebView2's automation provider for a composition-hosted page is empty
+// (runtime 158, measured on T4080: no properties, no children), so a
+// composition-hosted page is silent to Narrator, NVDA and JAWS. Until a
+// runtime carries the page, a viewer created while a screen reader is running
+// is window-hosted - readable, with the divider-drag lag the composition path
+// fixes - and every other viewer gets the composition path.
+//
+// The signal is `SPI_GETSCREENREADER`, which Narrator, NVDA and JAWS all set.
+// NOT `UiaClientsAreListening()`: measured TRUE on this box with no screen
+// reader running (2026-12-05) - some client is always registered for events
+// on a Windows 11 desktop - so keying on it would turn the composition path
+// off for everyone and bring the flicker back. It is logged beside the choice
+// and never decides it.
+
+/// Test hook: "1" makes a viewer read a screen reader as running, so an
+/// acceptance script can drive the fallback on a box with none
+/// (viewer-comp.ps1 arm SR). Read once per pane, like `env_knob`. Debug
+/// builds only.
+pub const screen_reader_test_knob = "GHOZTTY_TEST_SCREEN_READER";
+
+/// How a viewer's page is hosted, and why.
+pub const Hosting = enum {
+    /// A visual in the window's composition tree.
+    composition,
+    /// WebView2's own child window, because the knob is off.
+    window_knob_off,
+    /// WebView2's own child window, because a screen reader is running and
+    /// a composition-hosted page would be silent to it.
+    window_screen_reader,
+
+    pub fn composed(self: Hosting) bool {
+        return self == .composition;
+    }
+};
+
+/// The hosting a new viewer gets: composition only when asked for and no
+/// screen reader is running. A screen reader outranks the knob, so the
+/// T4081 default flip cannot silence a page.
+pub fn choose(knob: bool, screen_reader: bool) Hosting {
+    if (!knob) return .window_knob_off;
+    if (screen_reader) return .window_screen_reader;
+    return .composition;
+}
+
+/// Whether the screen-reader test hook is set (by `knobOn`'s values).
+pub fn screenReaderForced() bool {
+    if (comptime builtin.os.tag != .windows) return false;
+    // A test hook: debug builds only, like every GHOZTTY_TEST_* seam.
+    if (comptime builtin.mode != .Debug) return false;
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, screen_reader_test_knob) catch return false;
+    defer std.heap.page_allocator.free(raw);
+    return knobOn(raw);
+}
+
+test "T4092: composition only when asked for and no screen reader is running" {
+    try std.testing.expectEqual(Hosting.composition, choose(true, false));
+    try std.testing.expect(choose(true, false).composed());
+}
+
+test "T4092: a screen reader outranks the knob" {
+    try std.testing.expectEqual(Hosting.window_screen_reader, choose(true, true));
+    try std.testing.expect(!choose(true, true).composed());
+}
+
+test "T4092: knob off is the window page whatever the screen reader says" {
+    try std.testing.expectEqual(Hosting.window_knob_off, choose(false, false));
+    try std.testing.expectEqual(Hosting.window_knob_off, choose(false, true));
+}
+
 pub const Rect = struct { left: i32, top: i32, right: i32, bottom: i32 };
 pub const Point = struct { x: i32, y: i32 };
 
