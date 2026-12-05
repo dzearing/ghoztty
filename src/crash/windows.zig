@@ -55,6 +55,9 @@ const build_config = @import("../build_config.zig");
 const dir = @import("dir.zig");
 const report = @import("windows_report.zig");
 const sentry = @import("sentry.zig");
+const log_rotate = @import("../os/log_rotate.zig");
+const gl_report = @import("../renderer/gl_report.zig");
+const minidump_redact = @import("minidump_redact.zig");
 
 const windows = std.os.windows;
 const Allocator = std.mem.Allocator;
@@ -109,6 +112,36 @@ var crash_thread_kind: ?[]const u8 = null;
 /// is named `main` even when no surface callback set `thread_state`.
 var main_thread: DWORD = 0;
 
+/// `GetTickCount64` when `init` ran, for the report's `uptime_s`.
+var start_tick: u64 = 0;
+
+/// `%LOCALAPPDATA%\ghoztty\` as UTF-16 (T4102): where the app log and the
+/// exit ledger live, so the crash path can copy their tails beside the report
+/// without allocating. Zero length when LOCALAPPDATA is unset or too long.
+var appdata_w: [400]u16 = undefined;
+var appdata_len: usize = 0;
+
+/// The app log and exit ledger file names. The ledger's debug split mirrors
+/// `apprt/win32/exit_reason.zig`'s `ledgerPath`, which the crash package
+/// cannot import (it is below the apprt).
+const log_name = log_rotate.live_name;
+const ledger_name = if (build_config.is_debug) "exit-log-debug.txt" else "exit-log.txt";
+
+/// Facts the running app sets as it learns them (T4102); see
+/// `windows_report.Context`.
+var context: report.Context = .{};
+
+/// Where a tail is read into on the crash path. Static, so the crash path
+/// neither allocates nor needs a large stack.
+var tail_buf: [report.log_tail_bytes]u8 = undefined;
+
+/// Record a fact for any later crash report (T4102): the agent build, whether
+/// this launch followed an update. Safe from any thread; a value longer than
+/// `Context.value_max` is cut.
+pub fn setContext(key: report.Context.Key, value: []const u8) void {
+    context.set(key, value);
+}
+
 /// Per-thread panic depth: a panic raised while this thread is already
 /// inside `panic` (a fault in the stack dump, say) goes straight to the
 /// default handler instead of round again.
@@ -130,6 +163,18 @@ pub fn init(gpa: Allocator) !void {
     if (std.fs.path.dirname(d.path)) |parent| {
         parent_len = std.unicode.calcUtf16LeLen(parent) catch 0;
     }
+
+    start_tick = GetTickCount64();
+    if (std.process.getenvW(std.unicode.utf8ToUtf16LeStringLiteral("LOCALAPPDATA"))) |la| {
+        const suffix = std.unicode.utf8ToUtf16LeStringLiteral("\\ghoztty\\");
+        // Room for the longest file name we append, plus its NUL.
+        if (la.len + suffix.len + 32 < appdata_w.len) {
+            @memcpy(appdata_w[0..la.len], la);
+            @memcpy(appdata_w[la.len..][0..suffix.len], suffix);
+            appdata_len = la.len + suffix.len;
+        }
+    }
+    context.set(.just_updated, "no");
 
     main_thread = GetCurrentThreadId();
     prev_filter = SetUnhandledExceptionFilter(onUnhandled);
@@ -284,6 +329,37 @@ fn writeReport(loader_ok: bool) void {
         } else |_| {}
     }
 
+    // The log tail (T4102): what the app was doing up to the moment it died,
+    // copied now because a send can come long after the log has rotated.
+    var log_name_buf: [48]u8 = undefined;
+    if (std.fmt.bufPrint(&log_name_buf, "{s}.log", .{base})) |n| {
+        fields.log = if (writeLogTail(n)) |why| .{ .skipped = why } else .{ .written = n };
+    } else |_| {}
+
+    // Context (T4102).
+    fields.commit = build_config.version.build;
+    fields.channel = @tagName(build_config.release_channel);
+    var os_buf: [32]u8 = undefined;
+    var ver: windows.RTL_OSVERSIONINFOW = undefined;
+    ver.dwOSVersionInfoSize = @sizeOf(windows.RTL_OSVERSIONINFOW);
+    if (windows.ntdll.RtlGetVersion(&ver) == .SUCCESS) {
+        fields.os_build = std.fmt.bufPrint(&os_buf, "{d}.{d}.{d}", .{
+            ver.dwMajorVersion, ver.dwMinorVersion, ver.dwBuildNumber,
+        }) catch null;
+    }
+    if (start_tick != 0) fields.uptime_ms = GetTickCount64() -% start_tick;
+    const monitors = GetSystemMetrics(SM_CMONITORS);
+    if (monitors > 0) fields.monitors = @intCast(monitors);
+    const dpi = GetDpiForSystem();
+    if (dpi > 0) fields.dpi = dpi;
+    if (gl_report.peekForCrash()) |gl| {
+        if (gl.renderer.len > 0) fields.gpu = gl.renderer.slice();
+        if (gl.vendor.len > 0) fields.gpu_vendor = gl.vendor.slice();
+        if (gl.version.len > 0) fields.gpu_driver = gl.version.slice();
+    }
+    var ctx_entries: [report.Context.max_entries]report.Context.Entry = undefined;
+    fields.context = context.entries(&ctx_entries);
+
     var text_buf: [4096]u8 = undefined;
     const text = report.format(&text_buf, fields);
     var name_buf: [48]u8 = undefined;
@@ -321,11 +397,15 @@ fn filePath(out: *[crash_dir_w.len]u16, name: []const u8) ?[*:0]const u16 {
 }
 
 fn createFile(name: []const u8) ?HANDLE {
+    return createFileAccess(name, windows.GENERIC_WRITE);
+}
+
+fn createFileAccess(name: []const u8, access: DWORD) ?HANDLE {
     var path: [crash_dir_w.len]u16 = undefined;
     const p = filePath(&path, name) orelse return null;
     const h = CreateFileW(
         p,
-        windows.GENERIC_WRITE,
+        access,
         windows.FILE_SHARE_READ,
         null,
         windows.CREATE_ALWAYS,
@@ -343,6 +423,76 @@ fn writeFile(name: []const u8, bytes: []const u8) void {
     _ = WriteFile(h, bytes.ptr, @intCast(bytes.len), &wrote, null);
 }
 
+/// Copy the tails of the app log and the exit ledger into `<crash dir>\<name>`
+/// (T4102), each under a `== <file> (...) ==` header. Returns null when at
+/// least one was copied, or why there is no file. The exit ledger's own
+/// filter runs before this one, so its tail already holds this crash's line.
+fn writeLogTail(name: []const u8) ?[]const u8 {
+    if (appdata_len == 0) return "LOCALAPPDATA is not set";
+    var out: ?HANDLE = null;
+    defer if (out) |h| {
+        _ = CloseHandle(h);
+    };
+
+    const sources = [_]struct { file: []const u8, max: usize }{
+        .{ .file = log_name, .max = report.log_tail_bytes },
+        .{ .file = ledger_name, .max = report.ledger_tail_bytes },
+    };
+    for (sources) |s| {
+        const got = readTail(s.file, tail_buf[0..s.max]) orelse continue;
+        if (out == null) out = createFile(name) orelse return "could not create the log file";
+        var hb: [96]u8 = undefined;
+        const body = got.bytes[report.tailStart(got.bytes, got.truncated)..];
+        const head = report.tailHeader(&hb, s.file, body.len, got.truncated);
+        var wrote: DWORD = 0;
+        _ = WriteFile(out.?, head.ptr, @intCast(head.len), &wrote, null);
+        _ = WriteFile(out.?, body.ptr, @intCast(body.len), &wrote, null);
+        _ = WriteFile(out.?, "\r\n", 2, &wrote, null);
+    }
+    if (out == null) return "no app log or exit ledger to copy";
+    return null;
+}
+
+const Tail = struct { bytes: []const u8, truncated: bool };
+
+/// The last `buf.len` bytes of `%LOCALAPPDATA%\ghoztty\<file>`, or null when
+/// it cannot be opened. Shared for reading and writing, since the app (and
+/// every other Ghoztty process) may be appending to it right now.
+fn readTail(file: []const u8, buf: []u8) ?Tail {
+    var path: [appdata_w.len]u16 = undefined;
+    if (appdata_len + file.len + 1 > path.len) return null;
+    @memcpy(path[0..appdata_len], appdata_w[0..appdata_len]);
+    for (file, 0..) |c, i| path[appdata_len + i] = c;
+    path[appdata_len + file.len] = 0;
+
+    const h = CreateFileW(
+        @ptrCast(&path),
+        windows.GENERIC_READ,
+        windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE | windows.FILE_SHARE_DELETE,
+        null,
+        windows.OPEN_EXISTING,
+        windows.FILE_ATTRIBUTE_NORMAL,
+        null,
+    );
+    if (h == windows.INVALID_HANDLE_VALUE) return null;
+    defer _ = CloseHandle(h);
+
+    var size: i64 = 0;
+    if (GetFileSizeEx(h, &size) == 0) return null;
+    const truncated = size > buf.len;
+    if (truncated) {
+        if (SetFilePointerEx(h, size - @as(i64, @intCast(buf.len)), null, FILE_BEGIN) == 0) return null;
+    }
+    var total: usize = 0;
+    while (total < buf.len) {
+        var got: DWORD = 0;
+        const want: DWORD = @intCast(@min(buf.len - total, std.math.maxInt(DWORD)));
+        if (ReadFile(h, buf[total..].ptr, want, &got, null) == 0 or got == 0) break;
+        total += got;
+    }
+    return .{ .bytes = buf[0..total], .truncated = truncated };
+}
+
 /// Write the minidump. Returns null on success, or why there is none.
 fn writeDump(name: []const u8, info: *EXCEPTION_POINTERS) ?[]const u8 {
     const lib = LoadLibraryExW(
@@ -354,8 +504,12 @@ fn writeDump(name: []const u8, info: *EXCEPTION_POINTERS) ?[]const u8 {
         return "dbghelp.dll has no MiniDumpWriteDump";
     const write_dump: MiniDumpWriteDumpFn = @ptrCast(proc);
 
-    const h = createFile(name) orelse return "could not create the dump file";
-    defer _ = CloseHandle(h);
+    const h = createFileAccess(name, windows.GENERIC_READ | windows.GENERIC_WRITE) orelse
+        return "could not create the dump file";
+    var closed = false;
+    defer if (!closed) {
+        _ = CloseHandle(h);
+    };
 
     var exc: MINIDUMP_EXCEPTION_INFORMATION = .{
         .ThreadId = crash_thread,
@@ -372,6 +526,32 @@ fn writeDump(name: []const u8, info: *EXCEPTION_POINTERS) ?[]const u8 {
         null,
     );
     if (ok == 0) return "MiniDumpWriteDump failed";
+
+    // T4102: take terminal text out of the stacks and registers before the
+    // file is closed. Mapped, so the crash path allocates nothing. A dump
+    // that cannot be redacted is deleted rather than left to be sent.
+    if (redactMapped(h)) |why| {
+        _ = CloseHandle(h);
+        closed = true;
+        var path: [crash_dir_w.len]u16 = undefined;
+        if (filePath(&path, name)) |p| _ = DeleteFileW(p);
+        return why;
+    }
+    return null;
+}
+
+fn redactMapped(h: HANDLE) ?[]const u8 {
+    var size: i64 = 0;
+    if (GetFileSizeEx(h, &size) == 0 or size <= 0) return "the dump could not be redacted (no size)";
+    const mapping = CreateFileMappingW(h, null, PAGE_READWRITE, 0, 0, null) orelse
+        return "the dump could not be redacted (no mapping)";
+    defer _ = CloseHandle(mapping);
+    const view = MapViewOfFile(mapping, FILE_MAP_WRITE, 0, 0, 0) orelse
+        return "the dump could not be redacted (no view)";
+    defer _ = UnmapViewOfFile(view);
+    const bytes = @as([*]u8, @ptrCast(view))[0..@intCast(size)];
+    _ = minidump_redact.redact(bytes) catch return "the dump could not be redacted (unreadable)";
+    _ = FlushViewOfFile(view, 0);
     return null;
 }
 
@@ -394,11 +574,24 @@ fn moduleOf(address: usize, buf: []u8) ?Module {
 }
 
 // Thread info and unloaded modules make the dump answer "which thread, and
-// what had just been unloaded"; indirectly referenced memory gives each
-// stack's pointers their targets. Full memory is deliberately not taken: a
-// terminal with a large scrollback would write a dump the size of its heap.
-const dump_type: DWORD = 0x00000020 | // MiniDumpWithUnloadedModules
-    0x00000040 | // MiniDumpWithIndirectlyReferencedMemory
+// what had just been unloaded". What it must NOT carry is anything the user
+// typed or saw (T4102): these dumps leave the machine (`+crash-report
+// --send`), so the dump is redacted at the source.
+//
+//  - No MiniDumpWithIndirectlyReferencedMemory (0x40), which T1355 took: it
+//    copies the memory each stack's pointers point at, and a pointer into a
+//    page of the terminal grid or a PTY buffer brings that text along.
+//  - Stacks are always in a minidump, and stack memory is where text sits in
+//    transit: the PTY reader's read buffer is a stack array. dbghelp's
+//    MiniDumpFilterMemory (0x08) was measured leaving that buffer intact, so
+//    it is not used; `minidump_redact.redact` runs over the written file
+//    instead (see `writeDump`) and keeps only what a stack walk needs.
+//
+// The cost is local variable VALUES in a debugger; the stacks, modules,
+// return addresses and exception record - what groups and explains a crash -
+// stay. Full memory is never taken: a large scrollback would make a dump the
+// size of the heap, and it is exactly the content this must not ship.
+pub const dump_type: DWORD = 0x00000020 | // MiniDumpWithUnloadedModules
     0x00001000; // MiniDumpWithThreadInfo
 
 // ---------------------------------------------------------------------
@@ -409,6 +602,10 @@ const dump_type: DWORD = 0x00000020 | // MiniDumpWithUnloadedModules
 const LOAD_LIBRARY_SEARCH_SYSTEM32: DWORD = 0x00000800;
 const GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT: DWORD = 0x00000002;
 const GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS: DWORD = 0x00000004;
+const FILE_BEGIN: DWORD = 0;
+const PAGE_READWRITE: DWORD = 0x04;
+const FILE_MAP_WRITE: DWORD = 0x0002;
+const SM_CMONITORS: i32 = 80;
 
 const SYSTEMTIME = extern struct {
     wYear: u16,
@@ -476,6 +673,41 @@ extern "kernel32" fn WriteFile(
     lpOverlapped: ?*anyopaque,
 ) callconv(.winapi) BOOL;
 extern "kernel32" fn CloseHandle(hObject: HANDLE) callconv(.winapi) BOOL;
+extern "kernel32" fn ReadFile(
+    hFile: HANDLE,
+    lpBuffer: [*]u8,
+    nNumberOfBytesToRead: DWORD,
+    lpNumberOfBytesRead: ?*DWORD,
+    lpOverlapped: ?*anyopaque,
+) callconv(.winapi) BOOL;
+extern "kernel32" fn GetFileSizeEx(hFile: HANDLE, lpFileSize: *i64) callconv(.winapi) BOOL;
+extern "kernel32" fn SetFilePointerEx(
+    hFile: HANDLE,
+    liDistanceToMove: i64,
+    lpNewFilePointer: ?*i64,
+    dwMoveMethod: DWORD,
+) callconv(.winapi) BOOL;
+extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
+extern "kernel32" fn CreateFileMappingW(
+    hFile: HANDLE,
+    lpFileMappingAttributes: ?*anyopaque,
+    flProtect: DWORD,
+    dwMaximumSizeHigh: DWORD,
+    dwMaximumSizeLow: DWORD,
+    lpName: ?[*:0]const u16,
+) callconv(.winapi) ?HANDLE;
+extern "kernel32" fn MapViewOfFile(
+    hFileMappingObject: HANDLE,
+    dwDesiredAccess: DWORD,
+    dwFileOffsetHigh: DWORD,
+    dwFileOffsetLow: DWORD,
+    dwNumberOfBytesToMap: usize,
+) callconv(.winapi) ?*anyopaque;
+extern "kernel32" fn UnmapViewOfFile(lpBaseAddress: *const anyopaque) callconv(.winapi) BOOL;
+extern "kernel32" fn FlushViewOfFile(lpBaseAddress: *const anyopaque, dwNumberOfBytesToFlush: usize) callconv(.winapi) BOOL;
+extern "kernel32" fn DeleteFileW(lpFileName: [*:0]const u16) callconv(.winapi) BOOL;
+extern "user32" fn GetSystemMetrics(nIndex: i32) callconv(.winapi) i32;
+extern "user32" fn GetDpiForSystem() callconv(.winapi) u32;
 extern "kernel32" fn CreateThread(
     lpThreadAttributes: ?*anyopaque,
     dwStackSize: usize,

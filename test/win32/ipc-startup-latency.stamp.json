@@ -1,14 +1,14 @@
 {
     "guard":  "ipc-startup-latency",
     "script":  "test/win32/ipc-startup-latency.ps1",
-    "generated":  "2026-12-03T03:15:35-08:00",
-    "commit":  "e7ceb4c665",
+    "generated":  "2026-12-05T08:34:03-08:00",
+    "commit":  "fb115f0c38",
     "uncommitted":  [
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
                   "src/apprt/win32/gui_pump.zig":  "ac66102200ebf3a08b1992846ff7189d4ff80226cfdb6dc750db74501be02782",
-                  "src/apprt/win32/LocalAgent.zig":  "5005b3831d128ab9e6957d2339e9871ac742c9ac6ac9628758b31250920febe5",
+                  "src/apprt/win32/LocalAgent.zig":  "6e4072cd2288412dee25f4ce9f8d7cd49a991d94bcd8e8584922ba9801fa4e17",
                   "src/apprt/win32/resolve_defer.zig":  "267a538d490ece3f25763b40bb3b88b1ea1b9f7e0d026bdb126f510d06f07f80",
                   "test/win32/ipc-startup-latency.ps1":  "230848e3814fe409b63e9627df1db6515aea7f3041b6cae9ad59e756e112b58a"
               },

@@ -404,6 +404,7 @@ fn prepareContext(getProcAddress: anytype) !void {
     var report: gl_report.Report = .{
         .vendor = gl_report.Str.of(glString(gl.c.GL_VENDOR)),
         .renderer = gl_report.Str.of(glString(gl.c.GL_RENDERER)),
+        .version = gl_report.Str.of(glString(gl.c.GL_VERSION)),
     };
     if (forcedVersion()) |forced| {
         major = forced.major;

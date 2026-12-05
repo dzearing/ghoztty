@@ -44,8 +44,12 @@ pub const Options = struct {
 ///
 /// With `--send`, every report that has not been sent is uploaded to the
 /// crash collector named by `--dsn` or `$GHOZTTY_CRASH_DSN`: a Windows
-/// minidump with its text report, or a macOS crash envelope. Nothing is ever
-/// deleted. Exit codes: 0 everything pending was sent (or nothing was
+/// minidump with its text report and log tail, or a macOS crash envelope.
+/// Before a Windows report goes up, the minidump is redacted (stack memory
+/// and registers keep only what a stack trace needs, so no terminal text
+/// leaves the machine) and the account name is taken out of every path in
+/// it, the report and the log tail; the files on disk are left as they were.
+/// Nothing is ever deleted. Exit codes: 0 everything pending was sent (or nothing was
 /// pending), 1 at least one report failed to send, 3 no collector is
 /// configured and reports are waiting.
 pub fn run(alloc_gpa: Allocator) !u8 {
@@ -223,10 +227,27 @@ fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pending
                 else => |e| return e,
             };
             const text_name = try std.fmt.allocPrint(alloc, "{s}.txt", .{p.stem});
-            const text: ?[]const u8 = if (p.has_text)
+            const raw_text: ?[]const u8 = if (p.has_text)
                 dir.readFileAlloc(alloc, text_name, upload.max_text_bytes) catch null
             else
                 null;
+            const log_name = try std.fmt.allocPrint(alloc, "{s}.log", .{p.stem});
+            const raw_log: ?[]const u8 = if (p.has_log)
+                dir.readFileAlloc(alloc, log_name, upload.max_text_bytes) catch null
+            else
+                null;
+
+            // T4102: the account name comes out of every path before any of
+            // it leaves the machine. The files on disk keep it.
+            const names = userNames(alloc);
+            // Redacted again here, not only at crash time: a pending dump
+            // from an older build carries the stacks (and the indirectly
+            // referenced memory) it was written with.
+            _ = crash.minidump_redact.redact(dump) catch
+                return .{ .skipped = "the minidump could not be redacted, so it is not sent" };
+            _ = upload.scrubDumpPaths(dump, names.slice());
+            const text: ?[]const u8 = if (raw_text) |t| try upload.scrubText(alloc, t, names.slice()) else null;
+            const log_tail: ?[]const u8 = if (raw_log) |l| try upload.scrubText(alloc, l, names.slice()) else null;
 
             var rel_buf: [128]u8 = undefined;
             const release: ?[]const u8 = if (text) |t| r: {
@@ -235,13 +256,15 @@ fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pending
             } else null;
 
             var b_buf: [40]u8 = undefined;
-            const b = upload.boundary(&b_buf, &.{ dump, text orelse "" });
+            const b = upload.boundary(&b_buf, &.{ dump, text orelse "", log_tail orelse "" });
             var aw: std.Io.Writer.Allocating = .init(alloc);
             try upload.writeMinidumpBody(&aw.writer, b, .{
                 .dump = dump,
                 .dump_name = dump_name,
                 .text = text,
                 .text_name = text_name,
+                .log = log_tail,
+                .log_name = log_name,
                 .release = release,
                 .mode = if (text) |t| upload.reportField(t, "mode") else null,
             });
@@ -265,6 +288,18 @@ fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pending
     });
     try dir.writeFile(.{ .sub_path = marker, .data = content });
     return .{ .sent = resp.body };
+}
+
+/// The account names `upload.scrubText` / `scrubDumpPaths` take out (T4102):
+/// the login name and the home folder's name, on either platform.
+fn userNames(alloc: Allocator) upload.Names {
+    const keys_login = [_][]const u8{ "USERNAME", "USER" };
+    const keys_home = [_][]const u8{ "USERPROFILE", "HOME" };
+    var logins: [keys_login.len]?[]const u8 = undefined;
+    var homes: [keys_home.len]?[]const u8 = undefined;
+    for (keys_login, 0..) |k, i| logins[i] = if (internal_os.getenv(alloc, k) catch null) |e| e.value else null;
+    for (keys_home, 0..) |k, i| homes[i] = if (internal_os.getenv(alloc, k) catch null) |e| e.value else null;
+    return upload.userNames(&logins, &homes);
 }
 
 fn lt(_: void, lhs: crash.Report, rhs: crash.Report) bool {

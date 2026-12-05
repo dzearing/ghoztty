@@ -66,6 +66,10 @@ pub const Report = struct {
     minor: u32 = 0,
     vendor: Str = .{},
     renderer: Str = .{},
+    /// The full GL_VERSION string. Windows drivers put their own version in
+    /// it ("4.6.0 NVIDIA 566.36"), which is what a crash report names as the
+    /// driver (T4102).
+    version: Str = .{},
 
     /// True when this context cannot run Ghoztty's renderer.
     pub fn belowFloor(self: Report) bool {
@@ -92,6 +96,15 @@ pub fn get() ?Report {
     mutex.lock();
     defer mutex.unlock();
     return current;
+}
+
+/// The recorded context WITHOUT taking the mutex, for the crash filter
+/// (T4102): a crash on a thread that holds the lock would otherwise wait on
+/// itself. `record` runs once per context load, so a torn read can only mix
+/// two real reports' strings, each still bounded by its own length.
+pub fn peekForCrash() ?*const Report {
+    if (current) |*r| return r;
+    return null;
 }
 
 /// Forget the recorded context. Tests only — the app records once and keeps it.

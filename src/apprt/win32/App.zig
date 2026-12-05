@@ -13561,6 +13561,16 @@ fn announceUpdateReopen(self: *App) void {
     };
 
     const marker = update_reopen.parse(raw[0..n]);
+    // A crash report from this launch says which version it came from
+    // (T4102): "it crashed right after an update" is half a diagnosis. Only a
+    // fresh marker whose version moved counts, the same rule as the notice.
+    if (marker) |m| {
+        var probe: [256]u8 = undefined;
+        const fresh = update_reopen.decide(&probe, m, WhatsNewWindow.currentVersion(), std.time.milliTimestamp());
+        if (fresh != null and !std.mem.eql(u8, m.from_version, WhatsNewWindow.currentVersion())) {
+            crash.windows.setContext(.just_updated, m.from_version);
+        }
+    }
     var body_buf: [256]u8 = undefined;
     const notice = update_reopen.decide(
         &body_buf,

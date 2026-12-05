@@ -148,19 +148,22 @@ pub const Pending = struct {
     /// Windows only: whether the `.dmp` / `.txt` halves exist.
     has_dump: bool = false,
     has_text: bool = false,
+    /// Windows only: whether the crash filter left a `.log` tail (T4102).
+    has_log: bool = false,
 };
 
 /// The stem of a crash-dir file name and what it is, or null for a file that
 /// is not part of a report.
 pub const Classified = struct {
     stem: []const u8,
-    what: enum { dump, text, envelope, sent },
+    what: enum { dump, text, log, envelope, sent },
 };
 
 pub fn classify(name: []const u8) ?Classified {
     const table = .{
         .{ ".dmp", .dump },
         .{ ".txt", .text },
+        .{ ".log", .log },
         .{ ".ghosttycrash", .envelope },
         .{ sent_suffix, .sent },
     };
@@ -193,6 +196,7 @@ pub fn pending(alloc: Allocator, names: []const []const u8) Allocator.Error![]Pe
         switch (c.what) {
             .dump => v.p.has_dump = true,
             .text => v.p.has_text = true,
+            .log => v.p.has_log = true,
             .envelope => v.p.kind = .envelope,
             .sent => v.sent = true,
         }
@@ -250,6 +254,10 @@ pub const Minidump = struct {
     /// same lines a person reads on the box.
     text: ?[]const u8 = null,
     text_name: []const u8 = "report.txt",
+    /// The app log and exit ledger tails the crash filter copied (T4102),
+    /// sent as a third attachment.
+    log: ?[]const u8 = null,
+    log_name: []const u8 = "report.log",
     /// `ghoztty-windows@<build>`, from the report's own `build=` line: the
     /// version that crashed, not the version sending it.
     release: ?[]const u8 = null,
@@ -289,6 +297,7 @@ pub fn writeMinidumpBody(w: *std.Io.Writer, b: []const u8, m: Minidump) std.Io.W
     if (m.mode) |mode| try field(w, b, "sentry[tags][build_mode]", mode);
     try file(w, b, "upload_file_minidump", m.dump_name, "application/octet-stream", m.dump);
     if (m.text) |t| try file(w, b, "report", m.text_name, "text/plain", t);
+    if (m.log) |l| try file(w, b, "log", m.log_name, "text/plain", l);
     try w.print("--{s}--\r\n", .{b});
 }
 
@@ -317,6 +326,145 @@ fn file(
 /// report line cannot end a header or open a new part.
 fn writeHeaderSafe(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
     for (s) |c| try w.writeByte(if (c < 0x20 or c == '"' or c == 0x7F) '_' else c);
+}
+
+// --- Scrubbing the user's name (T4102) ----------------------------------------
+//
+// A report names files by path, and on every platform a path under the
+// user's home carries their account name: `C:\Users\<name>\AppData\...`,
+// `/Users/<name>/...`, and on Windows the IPC pipe `ghoztty-<name>`. None of
+// that helps a collector group a crash, so it is replaced before anything
+// leaves the machine. The copies on disk keep it: they are the user's own.
+
+/// What a scrubbed name becomes in text.
+pub const user_placeholder = "<user>";
+
+/// The account names to scrub, gathered from the environment: the login
+/// name and the last component of the home directory, which differ on an
+/// account that was renamed. Duplicates and names under 2 bytes are dropped
+/// (a one-letter name would take every lone letter in a log with it).
+pub const Names = struct {
+    buf: [4][]const u8 = undefined,
+    len: usize = 0,
+
+    pub fn slice(self: *const Names) []const []const u8 {
+        return self.buf[0..self.len];
+    }
+
+    fn add(self: *Names, raw: ?[]const u8) void {
+        const n = std.mem.trim(u8, raw orelse return, " \t\r\n");
+        if (n.len < 2 or self.len == self.buf.len) return;
+        for (self.slice()) |have| if (std.ascii.eqlIgnoreCase(have, n)) return;
+        self.buf[self.len] = n;
+        self.len += 1;
+    }
+};
+
+/// `login` is USERNAME / USER; `home` is USERPROFILE / HOME, whose last
+/// path component is taken.
+pub fn userNames(logins: []const ?[]const u8, homes: []const ?[]const u8) Names {
+    var out: Names = .{};
+    for (logins) |l| out.add(l);
+    for (homes) |h| {
+        const home = std.mem.trimRight(u8, h orelse continue, "\\/");
+        const cut = std.mem.lastIndexOfAny(u8, home, "\\/") orelse continue;
+        out.add(home[cut + 1 ..]);
+    }
+    return out;
+}
+
+fn isNameChar(c: u32) bool {
+    return c == '_' or (c < 0x80 and std.ascii.isAlphanumeric(@intCast(c))) or c >= 0x80;
+}
+
+fn unitEq(a: u32, b: u32) bool {
+    if (a == b) return true;
+    if (a < 0x80 and b < 0x80) return std.ascii.toLower(@intCast(a)) == std.ascii.toLower(@intCast(b));
+    return false;
+}
+
+/// `text` with every whole-word occurrence of each name (ASCII
+/// case-insensitive) replaced by `user_placeholder`. A name inside a longer
+/// word (`Davidson` for `David`) is left alone. Caller frees.
+pub fn scrubText(alloc: Allocator, text: []const u8, names: []const []const u8) Allocator.Error![]u8 {
+    var out: std.ArrayList(u8) = .empty;
+    errdefer out.deinit(alloc);
+    var i: usize = 0;
+    outer: while (i < text.len) {
+        if (i == 0 or !isNameChar(text[i - 1])) {
+            for (names) |n| {
+                const end = i + n.len;
+                if (end > text.len) continue;
+                const same = for (n, 0..) |c, j| {
+                    if (!unitEq(text[i + j], c)) break false;
+                } else true;
+                if (!same) continue;
+                if (end < text.len and isNameChar(text[end])) continue;
+                try out.appendSlice(alloc, user_placeholder);
+                i = end;
+                continue :outer;
+            }
+        }
+        try out.append(alloc, text[i]);
+        i += 1;
+    }
+    return out.toOwnedSlice(alloc);
+}
+
+/// Overwrite, in place, the name in every `\Users\<name>` path in a binary
+/// minidump - both as UTF-16LE (module paths) and as 8-bit text - with `_`
+/// of the same length, so no structure in the file moves. Only the path form
+/// is touched: in a dump, a bare word match could be any bytes at all.
+/// Returns how many were overwritten.
+pub fn scrubDumpPaths(bytes: []u8, names: []const []const u8) usize {
+    var count: usize = 0;
+    for (names) |n| {
+        count += scrubPathsAs(u8, bytes, n);
+        count += scrubPathsAs(u16, bytes, n);
+    }
+    return count;
+}
+
+fn scrubPathsAs(comptime U: type, bytes: []u8, name: []const u8) usize {
+    const w = @sizeOf(U);
+    const prefix = "\\users\\";
+    // The unit after the name must end the component (a slash or NUL) or the
+    // buffer, so `\Users\Davidson` is not taken for `David`.
+    const total = (prefix.len + name.len) * w;
+    if (bytes.len < total) return 0;
+    var count: usize = 0;
+    var i: usize = 0;
+    while (i + total <= bytes.len) : (i += 1) {
+        const at = struct {
+            fn unit(b: []const u8, off: usize) u32 {
+                return if (U == u8) b[off] else std.mem.readInt(u16, b[off..][0..2], .little);
+            }
+        };
+        var ok = true;
+        for (prefix, 0..) |c, k| if (!unitEq(at.unit(bytes, i + k * w), c)) {
+            ok = false;
+            break;
+        };
+        if (!ok) continue;
+        const name_at = i + prefix.len * w;
+        for (name, 0..) |c, k| if (!unitEq(at.unit(bytes, name_at + k * w), c)) {
+            ok = false;
+            break;
+        };
+        if (!ok) continue;
+        const end_off = name_at + name.len * w;
+        if (end_off + w <= bytes.len) {
+            const after = at.unit(bytes, end_off);
+            if (after != '\\' and after != '/' and after != 0) continue;
+        }
+        for (0..name.len) |k| {
+            const off = name_at + k * w;
+            if (U == u8) bytes[off] = '_' else std.mem.writeInt(u16, bytes[off..][0..2], '_', .little);
+        }
+        count += 1;
+        i = name_at + name.len * w - 1;
+    }
+    return count;
 }
 
 pub const Response = struct {
@@ -516,6 +664,82 @@ test "T4090 boundary never occurs in the parts" {
     try testing.expect(std.mem.startsWith(u8, b, "ghoztty-"));
     var ct: [80]u8 = undefined;
     try testing.expect(std.mem.endsWith(u8, try contentType(&ct, b), b));
+}
+
+test "T4102 userNames takes the login and the home folder, once each" {
+    const n = userNames(&.{ "David", null, "david" }, &.{ "C:\\Users\\dzear\\", "/Users/David", "C:\\", null });
+    try testing.expectEqual(@as(usize, 2), n.len);
+    try testing.expectEqualStrings("David", n.slice()[0]);
+    try testing.expectEqualStrings("dzear", n.slice()[1]);
+    // A one-letter name is never scrubbed: it would eat every lone letter.
+    try testing.expectEqual(@as(usize, 0), userNames(&.{"x"}, &.{}).len);
+}
+
+test "T4102 scrubText replaces whole-word names in paths and pipe names" {
+    const text = "module=C:\\Users\\David\\AppData\\Local\\ghoztty.exe+0x10\r\n" ++
+        "pipe \\\\.\\pipe\\ghoztty-debug-DAVID ok\n" ++
+        "/Users/david/Library x Davidson davidx _David";
+    const out = try scrubText(testing.allocator, text, &.{"David"});
+    defer testing.allocator.free(out);
+    try testing.expectEqualStrings(
+        "module=C:\\Users\\<user>\\AppData\\Local\\ghoztty.exe+0x10\r\n" ++
+            "pipe \\\\.\\pipe\\ghoztty-debug-<user> ok\n" ++
+            "/Users/<user>/Library x Davidson davidx _David",
+        out,
+    );
+    const none = try scrubText(testing.allocator, "nothing here", &.{});
+    defer testing.allocator.free(none);
+    try testing.expectEqualStrings("nothing here", none);
+}
+
+test "T4102 scrubDumpPaths overwrites the name in UTF-16 and 8-bit paths without moving bytes" {
+    const a = testing.allocator;
+    var dump: std.ArrayList(u8) = .empty;
+    defer dump.deinit(a);
+    try dump.appendSlice(a, "MDMP\x00\x01");
+    var w16: [64]u16 = undefined;
+    const p16 = "C:\\USERS\\David\\AppData\\x.dll";
+    for (p16, 0..) |c, i| w16[i] = c;
+    try dump.append(a, 0); // odd offset: the scan does not assume alignment
+    try dump.appendSlice(a, std.mem.sliceAsBytes(w16[0..p16.len]));
+    try dump.appendSlice(a, "\x00\x00 C:\\Users\\david/y.pdb\x00 C:\\Users\\Davidson\\z \\Users\\David");
+    const before = dump.items.len;
+    const n = scrubDumpPaths(dump.items, &.{"David"});
+    try testing.expectEqual(@as(usize, 3), n);
+    try testing.expectEqual(before, dump.items.len);
+    for (p16, 0..) |_, i| w16[i] = std.mem.readInt(u16, dump.items[7 + i * 2 ..][0..2], .little);
+    var back: [64]u8 = undefined;
+    for (w16[0..p16.len], 0..) |c, i| back[i] = @intCast(c);
+    try testing.expectEqualStrings("C:\\USERS\\_____\\AppData\\x.dll", back[0..p16.len]);
+    try testing.expect(std.mem.indexOf(u8, dump.items, "C:\\Users\\_____/y.pdb") != null);
+    // A longer name that merely starts with it is a different user.
+    try testing.expect(std.mem.indexOf(u8, dump.items, "C:\\Users\\Davidson\\z") != null);
+    // A path that ends the buffer is still a path.
+    try testing.expect(std.mem.endsWith(u8, dump.items, "\\Users\\_____"));
+}
+
+test "T4102 the minidump body carries the log tail as a third attachment" {
+    var aw: std.Io.Writer.Allocating = .init(testing.allocator);
+    defer aw.deinit();
+    try writeMinidumpBody(&aw.writer, "B", .{
+        .dump = "MDMP",
+        .dump_name = "x.dmp",
+        .text = "build=1\r\n",
+        .text_name = "x.txt",
+        .log = "== ghoztty.log (5 bytes) ==\r\nhello\r\n",
+        .log_name = "x.log",
+    });
+    const body = aw.written();
+    try testing.expect(std.mem.indexOf(u8, body, "name=\"log\"; filename=\"x.log\"\r\nContent-Type: text/plain\r\n\r\n== ghoztty.log (5 bytes) ==\r\nhello\r\n\r\n") != null);
+    try testing.expect(std.mem.endsWith(u8, body, "\r\n--B--\r\n"));
+}
+
+test "T4102 pending notes the log tail beside a report" {
+    const names = [_][]const u8{ "20261205T010101Z-9.dmp", "20261205T010101Z-9.txt", "20261205T010101Z-9.log" };
+    const p = try pending(testing.allocator, &names);
+    defer testing.allocator.free(p);
+    try testing.expectEqual(@as(usize, 1), p.len);
+    try testing.expect(p[0].has_dump and p[0].has_text and p[0].has_log);
 }
 
 test "T4090 releaseName" {

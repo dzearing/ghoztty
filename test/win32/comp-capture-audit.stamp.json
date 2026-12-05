@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-05T07:45:19-08:00",
-    "commit":  "30996d422c",
+    "generated":  "2026-12-05T09:02:00-08:00",
+    "commit":  "fb115f0c38",
     "uncommitted":  [
-                        "test/win32/update-sessions-survive.ps1"
+                        "test/win32/crash-report.ps1",
+                        "test/win32/crash-upload.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -136,9 +137,9 @@
                   "test/win32/crash-databreak.ps1":  "1d4b6f42416ae9bc0e298bf5461be8f5df1f0448c96f3b6b9220230aa5e53f10",
                   "test/win32/crash-diagnostics.ps1":  "337e9b2ef4ebd393e94adcfe2200edb774f5d5a6d1d4352d2aba2742c28333de",
                   "test/win32/crash-first-chance.ps1":  "c5a0cb62d4a0328d312e047457f2d81402f4a10d55a27695e1f9f10740669a1e",
-                  "test/win32/crash-report.ps1":  "6025d55f192e5b76edf56c865f4fe57f18dda58b29d1bc73bb637940556dce95",
+                  "test/win32/crash-report.ps1":  "9e9325c460a6083fbbb22d5eba93ce522944da301a3ae036d559ab0b6e430050",
                   "test/win32/crash-stacks.ps1":  "dd47c1c863fb595f6b170407e6d1f2ce9027bb7d1b35717a4b5e2be1cc0d0980",
-                  "test/win32/crash-upload.ps1":  "c4fbac98be96e45dfb227ad6d49a53dd05e470c097d04cc57bc50ac1cd98afdb",
+                  "test/win32/crash-upload.ps1":  "0a03e408b3e523d8c21dc706279544a8cef9efb4d775134437e3868a263f6c08",
                   "test/win32/cursor-blink-redraw.ps1":  "5c7725e905ad660031583cb9a2058be442b6df96c4c7b18f24f4a0be372f4e34",
                   "test/win32/daily-publish.ps1":  "7523c79960fbb9781fed3f5cbac462b61fbbe2c6ac9778b83c849b2c27d57657",
                   "test/win32/dark-menus.ps1":  "ff95db79cd0ac8bc9cd9c7def98d112d129127759b3c084a1f5f5e087e3e9502",

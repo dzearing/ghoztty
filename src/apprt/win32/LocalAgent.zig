@@ -44,6 +44,7 @@ const agent_lineage = @import("../../remote/agent_lineage.zig");
 const run_key = @import("../../remote/run_key.zig");
 const internal_os = @import("../../os/main.zig");
 const build_config = @import("../../build_config.zig");
+const crash = @import("../../crash/main.zig");
 const protocol = @import("../../remote/protocol.zig");
 const agent_recovery = @import("agent_recovery.zig");
 const agent_upgrade = @import("agent_upgrade.zig");
@@ -1483,6 +1484,11 @@ const InfoFile = struct {
 /// that every session sits inside somebody else's kill-on-close job (T1970,
 /// T1973) — the one condition that loses all of them at once.
 fn noteSharedAgent(self: *LocalAgent) void {
+    // A crash report names the agent this app was talking to (T4102): an
+    // app/agent skew is a classic cause, and only the running app knows it.
+    if (comptime builtin.os.tag == .windows) {
+        if (self.runningVersion()) |v| crash.windows.setContext(.agent, v);
+    }
     const info = self.readInfoFile();
     self.shared_pid = if (info) |i| i.pid else 0;
     const job: ?job_object.SelfJob = if (info) |i| i.job else null;

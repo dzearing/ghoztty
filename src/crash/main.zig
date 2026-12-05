@@ -15,6 +15,8 @@ pub const windows = if (builtin.os.tag == .windows) @import("windows.zig") else 
 pub const windows_report = @import("windows_report.zig");
 /// Sending reports to a collector (T4090), on both platforms.
 pub const upload = @import("upload.zig");
+/// Taking terminal text out of a minidump before it is sent (T4102).
+pub const minidump_redact = @import("minidump_redact.zig");
 pub const Envelope = sentry_envelope.Envelope;
 pub const defaultDir = dir.defaultDir;
 pub const Dir = dir.Dir;

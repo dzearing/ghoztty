@@ -35,6 +35,14 @@ Sections:
   G/H. the first launch after the crash says so, and only that one (T2862)
   I. `crash:render` and `crash:io` each leave a report naming their own
      thread kind, the panic message and a dump, with the panic exit code (T2244)
+  J. the dump is redacted and the report carries context (T4102): a marker
+     the pane's shell printed - proven on screen by +read first - is in
+     neither the dump (8-bit or UTF-16; the module name ghoztty.exe IS found,
+     so the search works), the log tail nor the text report; the report names
+     its `<stem>.log` tail (app log + exit ledger, with this crash's line), the
+     OS build, uptime, monitors, DPI, GPU and driver, channel, commit and
+     `just_updated=no`. `agent=` is not asserted: the harness runs with
+     persistence off, so there is no agent to name.
 
 -ReleaseSandbox runs the same sections against a release build named by
 -ExePath (e.g. a ReleaseFast `zig build --prefix zig-out-t2244rel`), isolated
@@ -50,6 +58,7 @@ pipe gets a private suffix; the app runs on the background test desktop. The
 error mode is set to suppress the Windows "stopped working" box, which a
 child inherits, so the deliberate crash raises no UI anywhere.
 #>
+# @log-sink-literal - section J asserts the HEADER the crash filter writes into <stem>.log, which names the sink by its literal file name; nothing here reads the log itself
 param(
     [string]$ExePath,
     [switch]$Interactive,
@@ -359,6 +368,104 @@ try {
         Stop-RepoInstances
     }
 
+    # -------------------------------------------------------------------
+    # J. The dump carries no terminal text; the report carries context (T4102).
+    # -------------------------------------------------------------------
+    # The marker is printed by the pane's shell and exists in this process only
+    # as screen text: the command line holds it with a caret in the middle,
+    # which cmd removes when it echoes, so a hit can only be the screen (the
+    # grid, a PTY read buffer, a stack) and never the config.
+    $mk1 = 'GZT4102'
+    $mk2 = 'Q{0:X8}' -f (Get-Random)
+    $marker = "$mk1$mk2"
+    $j = Start-OnTestDesktop -Exe $exe -AllowReleaseBuild:$ReleaseSandbox -Arguments @(
+        '--background=#101014',
+        '--session-persistence=false',
+        "--command=cmd.exe /K echo $mk1^$mk2",
+        '--keybind=ctrl+shift+f8=crash:main')
+    if ($j.Process) { $null = $j.Process.Handle }
+    $jw = Wait-TestWindow -ProcessId $j.Pid -Class 'GhozttyWindow' -TimeoutMs 30000
+    Assert ($jw -ne [IntPtr]::Zero) "J: the app came up with the marker command (pid $($j.Pid))"
+    # Positive control: the marker really is on the screen when it crashes.
+    $onScreen = $false
+    $paneId = $null
+    for ($t = 0; $t -lt 40 -and -not $onScreen; $t++) {
+        if (-not $paneId) {
+            $lj = (& $cli '+list' '--json' 2>$null | Out-String)
+            try {
+                $tree = $lj | ConvertFrom-Json
+                $wins = if ($null -ne $tree.data) { @($tree.data.windows) } else { @($tree.windows) }
+                foreach ($win in $wins) { foreach ($tab in @($win.tabs)) {
+                    $stack = @($tab.splits)
+                    while ($stack.Count -gt 0 -and -not $paneId) {
+                        $node = $stack[0]; $stack = @($stack | Select-Object -Skip 1)
+                        if ($null -eq $node) { continue }
+                        if ($node.type -eq 'leaf') { $paneId = [string]$node.terminal.id }
+                        elseif ($node.type -eq 'split') { $stack += @($node.left, $node.right) }
+                    }
+                } }
+            } catch { }
+        }
+        if ($paneId) {
+            $screen = (& $cli '+read' "--name=$paneId" '--lines=20' 2>$null | Out-String)
+            if ($screen -match [regex]::Escape($marker)) { $onScreen = $true }
+        }
+        if (-not $onScreen) { Start-Sleep -Milliseconds 250 }
+    }
+    Assert $onScreen "J: positive control - the marker $marker is on the pane's screen (pane $paneId)"
+
+    $jwin = [IntPtr](@(Get-TestWindows -ProcessId $j.Pid -Class 'GhozttyWindow')[0].Hwnd)
+    $jpane = Get-TestChildWindow -Window $jwin -Class 'GhozttyTerminal'
+    $jExited = $false
+    for ($t = 0; $t -lt 150; $t++) {
+        if ($t % 25 -eq 0) {
+            Focus-TestWindow -Window $jwin -Child $jpane | Out-Null
+            Send-TestKeys -Window $jwin -Target $jpane -Key F8 -Modifiers ctrl, shift | Out-Null
+        }
+        if ($j.Process.HasExited) { $jExited = $true; break }
+        Start-Sleep -Milliseconds 200
+    }
+    Assert $jExited 'J: the marker run crashed on the binding'
+    $jt = $null
+    for ($t = 0; $t -lt 25 -and -not $jt; $t++) {
+        $jt = Get-ChildItem $crashDir -Filter "*-$($j.Pid).txt" -File -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $jt) { Start-Sleep -Milliseconds 200 }
+    }
+    $jf = if ($jt) { Read-CrashFields $jt.FullName } else { @{} }
+    if ($jt) { Write-Host ("      report (J): " + ((Get-Content $jt.FullName) -join ' | ')) }
+    $jDump = if ($jf['dump']) { Join-Path $crashDir $jf['dump'] } else { '' }
+    $jBytes = if ($jDump -and (Test-Path $jDump)) { [System.IO.File]::ReadAllBytes($jDump) } else { $null }
+    Assert ($null -ne $jBytes -and $jBytes.Length -gt 4) "J: the marker run left a dump ($($jf['dump']))"
+    if ($jBytes) {
+        Write-Host ("      dump (J): {0:N0} bytes" -f $jBytes.Length)
+        $latin = [System.Text.Encoding]::GetEncoding(28591).GetString($jBytes)
+        $u16 = [System.Text.Encoding]::Unicode.GetString($jBytes) + [System.Text.Encoding]::Unicode.GetString($jBytes, 1, $jBytes.Length - 1)
+        # Positive control for the grep itself: the module list is in every
+        # minidump as UTF-16, so a search that cannot find ghoztty.exe there is
+        # a broken search, not a clean dump.
+        Assert ($u16 -match 'ghoztty\.exe') 'J: positive control - a UTF-16 search of the dump finds the module name ghoztty.exe'
+        Assert ($latin -notmatch [regex]::Escape($marker)) "J: the dump does not contain the on-screen marker as 8-bit text"
+        Assert ($u16 -notmatch [regex]::Escape($marker)) "J: the dump does not contain the on-screen marker as UTF-16"
+    }
+    $jLog = if ($jf['log']) { Join-Path $crashDir $jf['log'] } else { '' }
+    Assert ($jf['log'] -like "*-$($j.Pid).log" -and (Test-Path $jLog)) "J: the report names a log tail beside it ($($jf['log']))"
+    $jLogText = if ($jLog -and (Test-Path $jLog)) { [System.IO.File]::ReadAllText($jLog) } else { '' }
+    $logHead = if ($ReleaseSandbox) { 'ghoztty.log' } else { 'ghoztty-debug.log' }
+    Assert ($jLogText -match ('== ' + [regex]::Escape($logHead) + ' \(')) "J: the log tail opens with the app log ($logHead)"
+    Assert ($jLogText -match ('== ' + [regex]::Escape($ledgerName) + ' \(') -and $jLogText -match "pid=$($j.Pid) event=crash") `
+        "J: the log tail carries the exit ledger, with this crash's own line in it"
+    Assert ($jLogText -notmatch [regex]::Escape($marker)) 'J: the log tail does not contain the on-screen marker'
+    Assert ((Get-Content $jt.FullName -Raw) -notmatch [regex]::Escape($marker)) 'J: the text report does not contain the on-screen marker'
+    Assert ($jf['os_build'] -match '^10\.0\.\d{5,}$') "J: report names the OS build ($($jf['os_build']))"
+    Assert ($jf['uptime_s'] -match '^\d+\.\d{3}$' -and [double]$jf['uptime_s'] -gt 0) "J: report names the uptime ($($jf['uptime_s']))"
+    Assert ($jf['monitors'] -match '^[1-9]\d*$') "J: report names the monitor count ($($jf['monitors']))"
+    Assert ($jf['dpi'] -match '^[1-9]\d*$') "J: report names the system DPI ($($jf['dpi']))"
+    Assert ([string]$jf['gpu'] -ne '' -and [string]$jf['gpu_driver'] -match '\d') "J: report names the GPU and its driver ($($jf['gpu']) / $($jf['gpu_driver']))"
+    Assert ($jf['channel'] -match '^(tip|stable)$') "J: report names the release channel ($($jf['channel']))"
+    Assert ($jf['commit'] -match '^[0-9a-f]{7,}$') "J: report names the commit ($($jf['commit']))"
+    Assert ($jf['just_updated'] -eq 'no') "J: report says this launch did not follow an update ($($jf['just_updated']))"
+    Stop-RepoInstances
+
     Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'GUI never became visible on the interactive desktop'
     Complete-TestBody
 } finally {
@@ -377,4 +484,4 @@ if ($script:fail -eq 0 -and -not $ReleaseSandbox -and (Test-TestBodyComplete)) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-report' -MinPass 50
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-report' -MinPass 72

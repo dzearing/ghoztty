@@ -1,19 +1,22 @@
 {
     "guard":  "crash-report",
     "script":  "test/win32/crash-report.ps1",
-    "generated":  "2026-12-05T06:50:38-08:00",
-    "commit":  "ca21bd2889",
+    "generated":  "2026-12-05T08:54:47-08:00",
+    "commit":  "fb115f0c38",
     "uncommitted":  [
-                        "src/crash/main.zig"
+                        "src/crash/main.zig",
+                        "src/crash/windows.zig",
+                        "src/crash/windows_report.zig",
+                        "test/win32/crash-report.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/exit_reason.zig":  "1b170ac05a42b64198f38013bcb64e23d69e0a90d58f093c3912f891e6c7a1a7",
-                  "src/crash/main.zig":  "05e1cb8766dae9f998dd26605c225950abbc0ee772304cb8cf7b0324eff735fa",
-                  "src/crash/windows.zig":  "33e271855694c8803d8312a1ef7ba3e0bce89c47acc61b9f0325a37046392326",
-                  "src/crash/windows_report.zig":  "bbd15178cbd81eddc721011a170ceff5d5caa6f96e58f1e74ea21478688f1c68",
-                  "test/win32/crash-report.ps1":  "6025d55f192e5b76edf56c865f4fe57f18dda58b29d1bc73bb637940556dce95"
+                  "src/crash/main.zig":  "b8a74791f4c56dfbb15477840949889b139ade0e0f6c70213bae87ca7a59e3ca",
+                  "src/crash/windows.zig":  "fa1107d97a2c73ec0eb51321a5efa89a8bc23306360f190d0bb262cd940d958f",
+                  "src/crash/windows_report.zig":  "6c7936e2c23f826ef4325ca04b2680eba0df6c38d4b907aefde0e7efa299d64c",
+                  "test/win32/crash-report.ps1":  "9e9325c460a6083fbbb22d5eba93ce522944da301a3ae036d559ab0b6e430050"
               },
     "code":  {
-                 "test/win32/crash-report.ps1":  "code1:68ab0a97b1d60dd78cd7e60d13cf07e2295b71fc2a9c17cd5cf48ade694e7623"
+                 "test/win32/crash-report.ps1":  "code1:b3e4b5a1e180be6921820db7a9a198cf71a5f63f95a4766a94cde298693ab049"
              }
 }

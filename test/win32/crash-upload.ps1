@@ -27,10 +27,18 @@ Sections:
      pending
   G. a macOS envelope goes to /envelope/ as itself
   H. a DSN that is not a DSN is refused, exit 1, nothing sent
+  I. a dump the send cannot parse is never sent (T4102)
+
+T4102 also rides on B: the planted dump is a real minimal minidump, and what
+arrives has the "screen" text outside every module zeroed, the in-module code
+bytes intact, the account name overwritten in the UTF-16 module path and
+replaced by <user> in the text report and the log tail (the third
+attachment), while the files on disk keep what was written.
 
 Isolation: XDG_STATE_HOME points the crash directory at a throwaway folder;
 only the CLI verb runs (no app window); the fake listens on loopback only.
 #>
+# @log-sink-literal - the planted <stem>.log fixture copies the crash filter's section header, which names the sink literally; nothing reads a real log
 param([string]$ExePath)
 
 $ErrorActionPreference = 'Continue'
@@ -64,14 +72,44 @@ $latin1 = [System.Text.Encoding]::GetEncoding(28591)
 
 # A planted Windows report: a fake minidump (MDMP signature + a marker) and a
 # text report in windows_report.format's shape.
-function New-PlantedReport([string]$Stem, [string]$Build = '9.9.9', [switch]$NoDump) {
-    $txt = "Ghoztty crash report`r`nbuild=$Build`r`nmode=ReleaseFast`r`ntime=2026-12-05T00:00:00.000Z`r`npid=1`r`nthread=2`r`ncode=0xC0000005 (access violation)`r`naddress=0x1000`r`nmodule=unknown`r`ndump=$Stem.dmp`r`n"
+#
+# T4102: the dump is a real (minimal) minidump, because the send now redacts
+# it and refuses one it cannot parse. One module - ghoztty.exe under the
+# user's own profile path, named as UTF-16 the way dbghelp writes it - and two
+# captured memory ranges: code bytes INSIDE the module (kept as they are) and
+# a range outside every module holding "screen" text (zeroed by the send).
+$user = $env:USERNAME
+function New-PlantedReport([string]$Stem, [string]$Build = '9.9.9', [switch]$NoDump, [switch]$WithLog) {
+    $txt = "Ghoztty crash report`r`nbuild=$Build`r`nmode=ReleaseFast`r`ntime=2026-12-05T00:00:00.000Z`r`npid=1`r`nthread=2`r`ncode=0xC0000005 (access violation)`r`naddress=0x1000`r`nmodule=C:\Users\$user\AppData\Local\Programs\Ghoztty\ghoztty.exe+0x1000`r`ndump=$Stem.dmp`r`n"
+    if ($WithLog) { $txt += "log=$Stem.log`r`n" }
     [System.IO.File]::WriteAllText((Join-Path $crashDir "$Stem.txt"), $txt, $latin1)
+    if ($WithLog) {
+        $log = "== ghoztty.log (last 120 bytes) ==`r`ninfo(ipc): listening on \\.\pipe\ghoztty-$user`r`nLOG-TAIL-$Stem`r`n== exit-log.txt (40 bytes) ==`r`npid=1 event=crash code=0xC0000005`r`n"
+        [System.IO.File]::WriteAllText((Join-Path $crashDir "$Stem.log"), $log, $latin1)
+    }
     if (-not $NoDump) {
-        $bytes = $latin1.GetBytes("MDMP" + [char]0x93 + [char]0xA7 + [char]0 + [char]0 + "DUMP-MARKER-$Stem" + [char]0xFF + [char]0)
-        [System.IO.File]::WriteAllBytes((Join-Path $crashDir "$Stem.dmp"), $bytes)
+        $b = New-Object byte[] 1024
+        function Put32([int]$o, [uint32]$v) { [BitConverter]::GetBytes($v).CopyTo($b, $o) }
+        function Put64([int]$o, [uint64]$v) { [BitConverter]::GetBytes($v).CopyTo($b, $o) }
+        $base = [uint64]140694538682368   # 0x7FF600000000
+        $latin1.GetBytes("MDMP").CopyTo($b, 0)
+        $b[4] = 0x93; $b[5] = 0xA7
+        Put32 8 2; Put32 12 32
+        Put32 32 4; Put32 36 112; Put32 40 64      # ModuleListStream
+        Put32 44 5; Put32 48 36; Put32 52 176      # MemoryListStream
+        Put32 64 1; Put64 68 $base; Put32 76 1048576; Put32 88 400
+        Put32 176 2
+        Put64 180 ([uint64]2130303778816); Put32 188 32; Put32 192 256   # heap 0x1F000000000
+        Put64 196 ($base + 4096); Put32 204 32; Put32 208 300            # code inside the module
+        $latin1.GetBytes(('SCREEN-SECRET-' + $Stem).PadRight(32, 'x').Substring(0, 32)).CopyTo($b, 256)
+        $latin1.GetBytes(("DUMP-MARKER-$Stem").PadRight(32, 'y').Substring(0, 32)).CopyTo($b, 300)
+        $path = "C:\Users\$user\AppData\Local\Programs\Ghoztty\ghoztty.exe"
+        Put32 400 ($path.Length * 2)
+        [System.Text.Encoding]::Unicode.GetBytes($path).CopyTo($b, 404)
+        [System.IO.File]::WriteAllBytes((Join-Path $crashDir "$Stem.dmp"), $b)
     }
 }
+function U16([string]$s) { ($s.ToCharArray() | ForEach-Object { [string]$_ + [char]0 }) -join '' }
 
 # Runs the CLI with $CliArgs while serving every connection it makes on
 # $Listener (when given) with HTTP $Status and $Reply. Returns the exit code,
@@ -154,7 +192,7 @@ $dsn = "http://testkey@127.0.0.1:$port/42"
 Reset-TestBody
 try {
     $s1 = '20261205T010101Z-111'
-    New-PlantedReport -Stem $s1 -Build '1.57.8'
+    New-PlantedReport -Stem $s1 -Build '1.57.8' -WithLog
 
     # ---------------------------------------------------------------- A
     $r = Invoke-Send -CliArgs @('+crash-report', '--send') -Listener $listener
@@ -173,12 +211,22 @@ try {
         Assert ($q.Method -eq 'POST' -and $q.Target -eq '/api/42/minidump/?sentry_key=testkey') "B: POST to the minidump endpoint with the public key ($($q.Method) $($q.Target))"
         Assert ($q.Headers -match '(?im)^content-type:\s*multipart/form-data; boundary=ghoztty-[0-9a-f]{32}\s*$') "B: multipart with a random boundary"
         Assert ($q.Body -match 'name="upload_file_minidump"; filename="20261205T010101Z-111\.dmp"') "B: the dump is upload_file_minidump"
-        Assert ($q.Body.Contains("MDMP" + [char]0x93 + [char]0xA7) -and $q.Body.Contains("DUMP-MARKER-$s1" + [char]0xFF)) "B: the dump bytes arrive unaltered"
+        Assert ($q.Body.Contains("MDMP" + [char]0x93 + [char]0xA7) -and $q.Body.Contains("DUMP-MARKER-$s1")) "B: the dump arrives as a minidump, its in-module code bytes intact"
         Assert ($q.Body -match 'name="report"; filename="20261205T010101Z-111\.txt"' -and $q.Body.Contains("code=0xC0000005 (access violation)")) "B: the text report rides along as an attachment"
+        # T4102: redaction and scrubbing, on the wire.
+        Assert (-not $q.Body.Contains('SCREEN-SECRET')) 'B: text in captured memory outside every module is zeroed before sending (T4102)'
+        Assert ($q.Body.Contains((U16 "C:\Users\$('_' * $user.Length)\AppData"))) 'B: the dump module path arrives with the account name overwritten in place (T4102)'
+        Assert (-not $q.Body.Contains((U16 "\Users\$user\"))) "B: the account name ($user) is in no UTF-16 path of the dump (T4102)"
+        Assert ($q.Body.Contains('module=C:\Users\<user>\AppData')) 'B: the text report names the module path as \Users\<user> (T4102)'
+        Assert ($q.Body -match 'name="log"; filename="20261205T010101Z-111\.log"' -and $q.Body.Contains("LOG-TAIL-$s1")) 'B: the log tail rides along as a third attachment (T4102)'
+        Assert ($q.Body.Contains('\\.\pipe\ghoztty-<user>')) 'B: the log tail names the pipe as ghoztty-<user> (T4102)'
+        Assert ($q.Body -notmatch ('(?i)(?<![A-Za-z0-9_])' + [regex]::Escape($user) + '(?![A-Za-z0-9_])')) "B: the account name ($user) appears nowhere in the payload as a word (T4102)"
         Assert ($q.Body.Contains("name=`"sentry[release]`"`r`n`r`nghoztty-windows@1.57.8`r`n")) "B: the release is the crashed build's (1.57.8), not the sender's"
         Assert ($q.Body.Contains("name=`"sentry[tags][build_mode]`"`r`n`r`nReleaseFast`r`n")) "B: the build mode is tagged"
         Assert ($q.Body.Contains("name=`"sentry[tags][report_kind]`"`r`n`r`ncrash`r`n")) "B: tagged as a crash"
     }
+    # The copies on disk are the user's own and keep the name and the text.
+    Assert ((Get-Content (Join-Path $crashDir "$s1.txt") -Raw).Contains("\Users\$user\")) 'B: the report on disk is left as written (T4102)'
     $marker = Join-Path $crashDir "$s1.sent"
     Assert ((Test-Path $marker) -and ((Get-Content $marker -Raw) -match 'status=200' ) -and ((Get-Content $marker -Raw) -match 'fakeevent0001')) "B: the sent marker records the collector's reply"
     Assert ($r.Out -match "sent $s1") "B: names what it sent"
@@ -232,6 +280,19 @@ try {
     $r = Invoke-Send -CliArgs @('+crash-report', '--send', '--dsn=not-a-dsn') -Listener $listener
     Assert ($r.Code -eq 1 -and $r.Out -match 'not a valid Sentry DSN') "H: an invalid DSN is refused (exit $($r.Code))"
     Assert ($r.Requests.Count -eq 0) "H: nothing was sent"
+    Remove-Item (Join-Path $crashDir '20261205T040404Z-444.*')
+
+    # ---------------------------------------------------------------- I
+    # T4102: a dump the send cannot parse cannot be redacted, so it never
+    # goes up - it is named and stays pending.
+    $s5 = '20261205T050505Z-555'
+    New-PlantedReport -Stem $s5
+    $bad = [System.IO.File]::ReadAllBytes((Join-Path $crashDir "$s5.dmp"))
+    [BitConverter]::GetBytes([uint32]1073741824).CopyTo($bad, 192)   # heap range rva far past the end
+    [System.IO.File]::WriteAllBytes((Join-Path $crashDir "$s5.dmp"), $bad)
+    $r = Invoke-Send -CliArgs @('+crash-report', '--send', "--dsn=$dsn") -Listener $listener
+    Assert ($r.Out -match "skipped ${s5}: the minidump could not be redacted") "I: a dump that cannot be redacted is named as skipped (T4102) ($($r.Out.Trim()))"
+    Assert ($r.Requests.Count -eq 0 -and -not (Test-Path (Join-Path $crashDir "$s5.sent"))) 'I: and is never sent (T4102)'
 
     Complete-TestBody
 } finally {
@@ -249,4 +310,4 @@ if ($script:fail -eq 0 -and (Test-TestBodyComplete)) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-upload' -MinPass 25
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'crash-upload' -MinPass 45

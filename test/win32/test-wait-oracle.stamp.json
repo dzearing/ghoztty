@@ -1,8 +1,8 @@
 {
     "guard":  "test-wait-oracle",
     "script":  "test/win32/test-wait-oracle.ps1",
-    "generated":  "2026-12-05T06:49:58-08:00",
-    "commit":  "ca21bd2889",
+    "generated":  "2026-12-05T08:32:08-08:00",
+    "commit":  "fb115f0c38",
     "uncommitted":  [
                         "src/cli/crash_report.zig"
                     ],
@@ -14,7 +14,7 @@
                   "src/cli/close.zig":  "bee3f9f9c91df726676f24a8be2279a2dd9f7704ae51664041c33f3e3b5016cc",
                   "src/cli/com_shim.zig":  "2a8e81d192077280e76e99d30de3ec62256def112f9f4e113f8b18cda8e3cbd9",
                   "src/cli/CommaSplitter.zig":  "656dc9562dd81cb638234082c53b1b3b709153ab47271648321bdf6e1f861891",
-                  "src/cli/crash_report.zig":  "bc416f12d0d14210e33413c026dbe5595f4a4949fc0101c806b7244fb69479d3",
+                  "src/cli/crash_report.zig":  "72248bdf006bf6704ea3c3937726c95ad11d6923382954305085b74a66eb9793",
                   "src/cli/diagnostics.zig":  "0e3e9e5b6bf77f1269c5425ae3ed068c290c5bd769e92e5ab4eabb6ac9024726",
                   "src/cli/edit_config.zig":  "35cfec1fbb018cdbdf8d47509d6cec226318006cd85306143d572039a8f8129b",
                   "src/cli/explain_config.zig":  "6eb0234bb89f76d9cb82998d08da330d4a6113c5f8912fec134ce406119fb35a",

@@ -35,7 +35,111 @@ pub const Fields = struct {
     /// Only for an access violation: what the faulting instruction tried.
     access: ?Access = null,
     dump: Dump,
+
+    // --- Context (T4102): what a collector needs to group and reproduce a
+    // crash from a machine nobody here can look at. Every one is optional;
+    // a value nobody could read is left out rather than guessed.
+
+    /// The git commit the build was made from (`build_config.version.build`).
+    commit: ?[]const u8 = null,
+    /// `tip` or `stable` (`build_config.release_channel`).
+    channel: ?[]const u8 = null,
+    /// `10.0.26100`, from RtlGetVersion (which, unlike GetVersionEx, does not
+    /// lie to an unmanifested caller).
+    os_build: ?[]const u8 = null,
+    /// Milliseconds since the crash handler was installed, i.e. since the
+    /// process started.
+    uptime_ms: ?u64 = null,
+    /// How many monitors the desktop has, and the system DPI.
+    monitors: ?u32 = null,
+    dpi: ?u32 = null,
+    /// What the OpenGL context said about itself when it loaded
+    /// (`renderer/gl_report.zig`): the GPU, its vendor, and the GL version
+    /// string - which is where Windows drivers spell their driver version
+    /// ("4.6.0 NVIDIA 566.36", "4.6.0 - Build 31.0.101.4502").
+    gpu: ?[]const u8 = null,
+    gpu_vendor: ?[]const u8 = null,
+    gpu_driver: ?[]const u8 = null,
+    /// Values the app set while it ran (`Context`): the agent build, whether
+    /// this launch followed an update.
+    context: []const Context.Entry = &.{},
+    /// The log-tail file written beside the report, or why there is none.
+    log: ?Dump = null,
 };
+
+/// Facts only the running app learns, set as it learns them and read by the
+/// crash filter. Fixed slots and fixed buffers, so the crash path reads them
+/// without allocating or locking.
+///
+/// A set racing a crash can at worst garble one value: the length is written
+/// after the bytes, and a reader that sees a new length over old bytes prints
+/// a diagnostic that is wrong, never one that reads out of bounds.
+pub const Context = struct {
+    pub const Key = enum {
+        /// The bundled `ghoztty-agent` build stamp.
+        agent,
+        /// The version this launch was updated FROM, or `no`.
+        just_updated,
+    };
+
+    pub const value_max = 64;
+    const key_count = @typeInfo(Key).@"enum".fields.len;
+
+    bufs: [key_count][value_max]u8 = undefined,
+    lens: [key_count]std.atomic.Value(usize) = [_]std.atomic.Value(usize){.init(0)} ** key_count,
+
+    pub const Entry = struct { key: []const u8, value: []const u8 };
+
+    /// Store `value` for `key`, capped at `value_max` bytes, with control
+    /// bytes turned into spaces so a value cannot add a line to the report.
+    pub fn set(self: *Context, key: Key, value: []const u8) void {
+        const i = @intFromEnum(key);
+        const n = @min(value.len, value_max);
+        // Shrink first, so a concurrent reader never sees the new length
+        // over bytes that are not written yet.
+        self.lens[i].store(0, .release);
+        for (value[0..n], 0..) |c, j| self.bufs[i][j] = if (c < 0x20 or c == 0x7F) ' ' else c;
+        self.lens[i].store(n, .release);
+    }
+
+    /// The entries that have been set, in `Key` order, written into `out`.
+    pub fn entries(self: *const Context, out: *[key_count]Entry) []const Entry {
+        var n: usize = 0;
+        inline for (@typeInfo(Key).@"enum".fields) |f| {
+            const len = self.lens[f.value].load(.acquire);
+            if (len > 0) {
+                out[n] = .{ .key = f.name, .value = self.bufs[f.value][0..len] };
+                n += 1;
+            }
+        }
+        return out[0..n];
+    }
+
+    pub const max_entries = key_count;
+};
+
+/// How many bytes of the app's log the crash filter copies beside the
+/// report, and how many of the exit ledger.
+pub const log_tail_bytes: usize = 256 * 1024;
+pub const ledger_tail_bytes: usize = 16 * 1024;
+
+/// Where a tail read starting mid-file should begin: just past the first
+/// newline, so the copy opens on a whole line. A tail that read the whole
+/// file (`truncated` false) starts at 0; a tail with no newline at all is
+/// kept whole rather than dropped.
+pub fn tailStart(bytes: []const u8, truncated: bool) usize {
+    if (!truncated) return 0;
+    const nl = std.mem.indexOfScalar(u8, bytes, '\n') orelse return 0;
+    return nl + 1;
+}
+
+/// The header line that opens each section of the log-tail file, so a reader
+/// (and `upload.zig`) can tell the app log from the exit ledger.
+pub fn tailHeader(buf: []u8, name: []const u8, shown: usize, truncated: bool) []const u8 {
+    return std.fmt.bufPrint(buf, "== {s} ({s}{d} bytes) ==\r\n", .{
+        name, if (truncated) "last " else "", shown,
+    }) catch buf[0..0];
+}
 
 pub const Access = struct {
     op: Op,
@@ -171,6 +275,28 @@ fn write(w: *std.Io.Writer, f: Fields) std.Io.Writer.Error!void {
         .written => |name| try w.print("dump={s}\r\n", .{name}),
         .skipped => |why| try w.print("dump=none ({s})\r\n", .{why}),
     }
+    if (f.log) |l| switch (l) {
+        .written => |name| try w.print("log={s}\r\n", .{name}),
+        .skipped => |why| try w.print("log=none ({s})\r\n", .{why}),
+    };
+    if (f.commit) |v| try w.print("commit={s}\r\n", .{v});
+    if (f.channel) |v| try w.print("channel={s}\r\n", .{v});
+    if (f.os_build) |v| try w.print("os_build={s}\r\n", .{v});
+    if (f.uptime_ms) |v| try w.print("uptime_s={d}.{d:0>3}\r\n", .{ v / 1000, v % 1000 });
+    if (f.monitors) |v| try w.print("monitors={d}\r\n", .{v});
+    if (f.dpi) |v| try w.print("dpi={d}\r\n", .{v});
+    if (f.gpu) |v| try writeLine(w, "gpu", v);
+    if (f.gpu_vendor) |v| try writeLine(w, "gpu_vendor", v);
+    if (f.gpu_driver) |v| try writeLine(w, "gpu_driver", v);
+    for (f.context) |e| try writeLine(w, e.key, e.value);
+}
+
+/// `key=value` with the value forced onto one line: a driver string or an
+/// app-set value cannot add a line of its own.
+fn writeLine(w: *std.Io.Writer, key: []const u8, value: []const u8) std.Io.Writer.Error!void {
+    try w.print("{s}=", .{key});
+    for (value) |c| try w.writeByte(if (c < 0x20 or c == 0x7F) ' ' else c);
+    try w.writeAll("\r\n");
 }
 
 test "baseName is sortable and pid-qualified" {
@@ -310,6 +436,84 @@ test "a long panic message is capped and marked" {
         .dump = .{ .skipped = "x" },
     });
     try std.testing.expect(std.mem.indexOf(u8, text, "message=" ++ ("x" ** message_max) ++ "...\r\n") != null);
+}
+
+test "T4102 the report carries the context lines, one line each, after the dump" {
+    var buf: [2048]u8 = undefined;
+    var ctx: Context = .{};
+    ctx.set(.agent, "20261205-abc1234");
+    ctx.set(.just_updated, "1.57.16\r\ninjected=1");
+    var entries: [Context.max_entries]Context.Entry = undefined;
+    const text = format(&buf, .{
+        .build = "1.57.17",
+        .mode = "ReleaseFast",
+        .time = "t",
+        .pid = 1,
+        .thread = 2,
+        .code = code_access_violation,
+        .address = 0x10,
+        .dump = .{ .written = "x.dmp" },
+        .log = .{ .written = "x.log" },
+        .commit = "fb115f0c38",
+        .channel = "stable",
+        .os_build = "10.0.26100",
+        .uptime_ms = 3_600_042,
+        .monitors = 2,
+        .dpi = 144,
+        .gpu = "NVIDIA GeForce RTX 4080\nx",
+        .gpu_vendor = "NVIDIA Corporation",
+        .gpu_driver = "4.6.0 NVIDIA 566.36",
+        .context = ctx.entries(&entries),
+    });
+    try std.testing.expect(std.mem.indexOf(u8, text, "dump=x.dmp\r\nlog=x.log\r\ncommit=fb115f0c38\r\nchannel=stable\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "os_build=10.0.26100\r\nuptime_s=3600.042\r\nmonitors=2\r\ndpi=144\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "gpu=NVIDIA GeForce RTX 4080 x\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "gpu_driver=4.6.0 NVIDIA 566.36\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "agent=20261205-abc1234\r\n") != null);
+    // A value with a newline cannot start a line of its own.
+    try std.testing.expect(std.mem.indexOf(u8, text, "just_updated=1.57.16  injected=1\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "\r\ninjected=") == null);
+}
+
+test "T4102 Context keeps only what was set, capped, and a re-set replaces" {
+    var ctx: Context = .{};
+    var entries: [Context.max_entries]Context.Entry = undefined;
+    try std.testing.expectEqual(@as(usize, 0), ctx.entries(&entries).len);
+    ctx.set(.just_updated, "no");
+    ctx.set(.just_updated, "1.57.1");
+    ctx.set(.agent, "a" ** (Context.value_max + 10));
+    const e = ctx.entries(&entries);
+    try std.testing.expectEqual(@as(usize, 2), e.len);
+    try std.testing.expectEqualStrings("agent", e[0].key);
+    try std.testing.expectEqual(Context.value_max, e[0].value.len);
+    try std.testing.expectEqualStrings("just_updated", e[1].key);
+    try std.testing.expectEqualStrings("1.57.1", e[1].value);
+}
+
+test "T4102 a report with no context says nothing it does not know" {
+    var buf: [1024]u8 = undefined;
+    const text = format(&buf, .{
+        .build = "b",
+        .mode = "m",
+        .time = "t",
+        .pid = 1,
+        .thread = 2,
+        .code = 0,
+        .address = 0,
+        .dump = .{ .skipped = "x" },
+    });
+    inline for (.{ "log=", "commit=", "os_build=", "uptime_s=", "monitors=", "gpu=", "agent=" }) |k|
+        try std.testing.expect(std.mem.indexOf(u8, text, k) == null);
+}
+
+test "T4102 tailStart opens a mid-file tail on a whole line" {
+    try std.testing.expectEqual(@as(usize, 0), tailStart("partial\nwhole\n", false));
+    try std.testing.expectEqual(@as(usize, 8), tailStart("partial\nwhole\n", true));
+    // No newline at all: keep it rather than drop everything.
+    try std.testing.expectEqual(@as(usize, 0), tailStart("no newline", true));
+    var hb: [96]u8 = undefined;
+    try std.testing.expectEqualStrings("== ghoztty.log (last 10 bytes) ==\r\n", tailHeader(&hb, "ghoztty.log", 10, true));
+    try std.testing.expectEqualStrings("== exit-log.txt (7 bytes) ==\r\n", tailHeader(&hb, "exit-log.txt", 7, false));
 }
 
 test "access violation kinds" {
