@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-06T10:23:57-08:00",
-    "commit":  "fd0fe5d61b",
+    "generated":  "2026-12-06T11:10:02-08:00",
+    "commit":  "7d982e6628",
     "uncommitted":  [
-                        "test/win32/agent-sibling-resolve.ps1",
+                        "test/win32/sbs-holder.ps1",
                         "test/win32/sbs-registrations.ps1"
                     ],
     "files":  {
@@ -428,8 +428,9 @@
                   "test/win32/restore-pane-shell.ps1":  "4b03f52c9beedd2b140ff3c22471f868710fc7a15d3091c3fea6f82e508d7db7",
                   "test/win32/restore-session-dup.ps1":  "08129486438d22cf77147ef39338b257f503f9d3f379764160e5c3f1dd719ecf",
                   "test/win32/sbs-apply.ps1":  "84e63eb7b65368461aad34e111a288490d44903aa16f9de490c8803fbb9c8839",
+                  "test/win32/sbs-holder.ps1":  "bbac8d6f280136b8261c13b54544e178b34175812199979f4516b21529dbeb07",
                   "test/win32/sbs-launcher.ps1":  "55d95b900b3e0cd7e8fc2afef0f66d910f3d04b521273f1bdca54205617bc268",
-                  "test/win32/sbs-registrations.ps1":  "3176fbdb0240c2053c12446d0272fa3b0c0b621d27e0b74471f661c7b9814429",
+                  "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
                   "test/win32/scratch-dir.ps1":  "81f77d2c9034122c64971c1155c83c1157d12ce97d52a145cf23a652bc5612e0",
                   "test/win32/scrollback-clear-memory.ps1":  "0f59364844f35fb40cf91f4c3015eb274e7c35b6f26ef7d8aaa58616c9375082",
                   "test/win32/scrollback-narrow.ps1":  "67ef6dceb10f8a735bed4c59fdfccd2b23f67102fd7bf0b0bc07e7e25754689d",

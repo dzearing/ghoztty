@@ -53,6 +53,7 @@ const session = @import("session.zig");
 const internal_os = @import("../../os/main.zig");
 const agent_lineage = @import("../agent_lineage.zig");
 const foreground = @import("foreground.zig");
+const holder_image = @import("holder_image.zig");
 
 const is_windows = builtin.os.tag == .windows;
 const log = std.log.scoped(.pty_holder);
@@ -901,6 +902,37 @@ const win = struct {
     fn open(alloc: Allocator, opts: Options) !Spawned {
         if (!proto.validSessionId(opts.session_id)) return error.InvalidSessionId;
 
+        // The exe we spawn is OUR OWN — and inside a test binary that is the
+        // test runner, which has no `--pty-host` mode: it would launch a
+        // detached copy of the suite that the job escape puts beyond the reach
+        // of the lane that made it (T933). `productExePathAlloc` refuses
+        // there, and the refusal lands on `spawnFn`'s existing fallback to
+        // the in-process ConPTY child, which is what those tests want anyway.
+        const self_exe = try internal_os.self_exe.productExePathAlloc(alloc);
+        defer alloc.free(self_exe);
+
+        // T4120: under the side-by-side install the holder runs from a frozen
+        // copy in `<root>\holder\` that no update ever replaces, so a live
+        // shell never pins (or rides on) an `app-<v>` folder. Every other
+        // install shape answers `self_exe` unchanged.
+        const image = try holder_image.resolve(alloc, self_exe);
+        defer alloc.free(image);
+
+        if (std.mem.eql(u8, image, self_exe)) return openWith(alloc, opts, self_exe);
+        return openWith(alloc, opts, image) catch |err| {
+            // A frozen image that cannot serve (deleted under us, blocked by
+            // policy) must not cost the session its holder: the agent's own
+            // image is the pre-T4120 answer and still a correct one.
+            log.warn(
+                "holder from the frozen image '{s}' failed ({}); retrying from the agent's own image",
+                .{ image, err },
+            );
+            return openWith(alloc, opts, self_exe);
+        };
+    }
+
+    fn openWith(alloc: Allocator, opts: Options, self_exe: []const u8) !Spawned {
+
         const pipe_name = try pty_host.defaultPipeName(alloc, opts.session_id);
         errdefer alloc.free(pipe_name);
 
@@ -933,15 +965,7 @@ const win = struct {
         // 2. Spawn the holder OUT of the agent's kill-on-close job — the entire
         //    point is that it outlives us. `spawnEscapingJob` is the existing
         //    tiered escape (breakaway → shell-parent hop → in-job, loudly).
-        //    The exe we spawn is OUR OWN — and inside a test binary that is the
-        //    test runner, which has no `--pty-host` mode: it would launch a
-        //    detached copy of the suite that this escape puts beyond the reach
-        //    of the lane that made it (T933). `productExePathAlloc` refuses
-        //    there, and the refusal lands on `spawnFn`'s existing fallback to
-        //    the in-process ConPTY child, which is what those tests want anyway.
-        const self_exe = try internal_os.self_exe.productExePathAlloc(alloc);
-        defer alloc.free(self_exe);
-
+        //    `self_exe` is the image `open` chose (T4120).
         var cmd: std.ArrayList(u8) = .empty;
         defer cmd.deinit(alloc);
         try appendQuoted(&cmd, alloc, self_exe);

@@ -3362,6 +3362,7 @@ test {
     _ = @import("pty_host_proto.zig");
     _ = @import("pty_host_spec.zig");
     _ = @import("pty_holder_child.zig");
+    _ = @import("holder_image.zig");
     _ = @import("relay_perf.zig");
     _ = @import("grid_snapshot_budget.zig");
     _ = @import("holder_adopt.zig");

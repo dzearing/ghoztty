@@ -1,14 +1,17 @@
 {
     "guard":  "pty-holder",
     "script":  "test/win32/pty-holder.ps1",
-    "generated":  "2026-11-16T05:47:25-08:00",
-    "commit":  "63f550d39",
+    "generated":  "2026-12-06T10:54:51-08:00",
+    "commit":  "7d982e6628",
     "uncommitted":  [
-
+                        "src/remote/agent/pty_holder_child.zig"
                     ],
     "files":  {
-                  "src/remote/agent/pty_holder_child.zig":  "07a24cb7372e1b65e5aa4fda62e668996b10e8f0f8cd57876d67795913e8c53e",
+                  "src/remote/agent/pty_holder_child.zig":  "11dbced63c9a59825fa7912cdc5b48adceee38b915b859bcdb5c860606814872",
                   "src/remote/agent/pty_host_spec.zig":  "8f7154a95aeb18b04a70a979080c4fa37deaf304b0156ff86c746206cda10c67",
                   "test/win32/pty-holder.ps1":  "ac9811305a50f2a86dca0af16b2725c8414ed78ebe26c84572ca6599326af88e"
-              }
+              },
+    "code":  {
+                 "test/win32/pty-holder.ps1":  "code1:c7f9e5f3ed5841cbe10f88cdd8d448a218f099aa17c8a8da2fee112ce6d03424"
+             }
 }

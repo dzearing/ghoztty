@@ -128,6 +128,7 @@ function Stop-SandboxProcs {
     $names = @('ghoztty.exe', 'ghoztty.com', 'ghoztty-agent.exe')
     $mine = {
         foreach ($n in $names) {
+            # cleanslate-exempt: the sandbox kill described above, scoped to $work
             Get-CimInstance Win32_Process -Filter "Name='$n'" |
                 Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($work, 'OrdinalIgnoreCase') }
         }

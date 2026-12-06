@@ -1,14 +1,14 @@
 {
     "guard":  "agent-sharing-uplink",
     "script":  "test/win32/agent-sharing-uplink.ps1",
-    "generated":  "2026-11-25T18:31:13-08:00",
-    "commit":  "da7a3488b",
+    "generated":  "2026-12-06T11:01:17-08:00",
+    "commit":  "7d982e6628",
     "uncommitted":  [
-
+                        "src/remote/agent/main.zig"
                     ],
     "files":  {
                   "src/remote/agent/link_control.zig":  "8a0fb05ef020d3b2ae734aaa9489547cde0cb9e5e7f2c0bdf6d2782b3274c09c",
-                  "src/remote/agent/main.zig":  "4cb6ca98810decfeae4c6a47e9d3b0afd616f7772e850beb6dc7eb622106a404",
+                  "src/remote/agent/main.zig":  "41905bef82ad7f16999ad8e4cec0dc496e8fbfea157c79ac5db335c877e27047",
                   "src/remote/agent/relay_creds.zig":  "906cf1f4bd95c0c1e28f73298abbea8a657c4860e7a215cced15245a13db230d",
                   "src/remote/agent/revoke_watch.zig":  "f9fcde81a20c06c12cb8f8b7876386ee8aa1055743cd78ec840ec86c8d207b90",
                   "src/remote/agent/sharing.zig":  "4ecfaef4c8e7cf9428531f82beee5b28bdb604ce3385507ddc858edf781ff29a",

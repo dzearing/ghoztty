@@ -1169,6 +1169,19 @@ $GuardTable = @(
             'src\apprt\win32\install_location.zig'
         )
     },
+    # The frozen PTY holder image (T4120, T4088 step 4): under the side-by-side
+    # layout a session's holder runs from <root>\holder\, so an update can
+    # delete the old app-<v> folder while every shell lives on.
+    [pscustomobject]@{
+        Name   = 'sbs-holder'
+        Script = 'test\win32\sbs-holder.ps1'
+        Stamp  = 'test\win32\sbs-holder.stamp.json'
+        Covers = @(
+            'test\win32\sbs-holder.ps1',
+            'src\remote\agent\holder_image.zig',
+            'src\remote\agent\pty_holder_child.zig'
+        )
+    },
     # A new window opens in the focused pane's directory, never System32,
     # under session persistence (T144/T185): the CLI verb, the home fallback,
     # the config template self-heal and the agent-side cwd forwarding.

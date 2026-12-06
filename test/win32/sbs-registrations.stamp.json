@@ -1,14 +1,9 @@
 {
     "guard":  "sbs-registrations",
     "script":  "test/win32/sbs-registrations.ps1",
-    "generated":  "2026-12-06T10:21:20-08:00",
-    "commit":  "fd0fe5d61b",
+    "generated":  "2026-12-06T11:07:46-08:00",
+    "commit":  "7d982e6628",
     "uncommitted":  [
-                        "src/apprt/win32/install_location.zig",
-                        "src/apprt/win32/PathInstaller.zig",
-                        "src/apprt/win32/url_scheme.zig",
-                        "src/os/sbs_root.zig",
-                        "src/os/self_exe.zig",
                         "test/win32/sbs-registrations.ps1"
                     ],
     "files":  {
@@ -17,9 +12,9 @@
                   "src/apprt/win32/url_scheme.zig":  "c60a548053de103aa77ee526a463a3d9d1a8eda4d36b89f4ca5be216971917e8",
                   "src/os/sbs_root.zig":  "31c819905930b458082d7a9047806b80498151cfc1ecff9980552c63b2b53c68",
                   "src/os/self_exe.zig":  "0796a427c52832111345797e8772e3877e172438d4e1bf4e0684155db5ad4eb8",
-                  "test/win32/sbs-registrations.ps1":  "3176fbdb0240c2053c12446d0272fa3b0c0b621d27e0b74471f661c7b9814429"
+                  "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76"
               },
     "code":  {
-                 "test/win32/sbs-registrations.ps1":  "code1:733b6bb5176444afa699d41b69ba2665abea31713688469ff5949a2a6e6d9610"
+                 "test/win32/sbs-registrations.ps1":  "code1:520d96ced4730e18a89871e974aabd0a9b62f7e6f350c9b05b5cadb1ded3137b"
              }
 }
