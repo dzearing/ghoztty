@@ -6001,6 +6001,21 @@ fn attachCompPage(self: *ViewerPane) bool {
     return true;
 }
 
+var page_gdiflush_state: ?bool = null;
+
+/// `GHOZTTY_VIEWER_PAGE_GDIFLUSH=1` (T4153): `placeCompPage` flushes the GDI
+/// batch before it commits the page, a candidate for the 0-2 frames a divider
+/// drag still shows the page a step off its address bar after T4149 (the page
+/// commits from `WM_MOVE`, the host's GDI move reaches DWM on a frame of its
+/// own). Default off until the night film (D104) says it helps. Read once.
+fn pageGdiFlushOn() bool {
+    if (page_gdiflush_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_VIEWER_PAGE_GDIFLUSH");
+    page_gdiflush_state = v;
+    if (v) log.info("viewer page commits flush GDI first (GHOZTTY_VIEWER_PAGE_GDIFLUSH, T4153)", .{});
+    return v;
+}
+
 /// Put the page's container where the host window is, clipped to it (T4077),
 /// and commit - under a held batch (`Host.holdCommits`) that commit waits and
 /// goes up with the terminal panes and the divider bar. A no-op on the HWND
@@ -6043,6 +6058,10 @@ pub fn placeCompPage(self: *ViewerPane) void {
     // The thread's next tick writes its pose again over this one (T4085),
     // as it does for a terminal pane's (`Surface.syncTreeVisual`).
     defer if (cdt) |t| t.invalidate();
+    // T4153 A/B (`GHOZTTY_VIEWER_PAGE_GDIFLUSH=1`): push this thread's
+    // batched GDI work - the host's moved card and nav - to the kernel
+    // before the page's commit, so the two stop straddling a DWM frame.
+    if (pageGdiFlushOn()) _ = w32.GdiFlush();
     // The address band first, uncommitted (T4078): the page's commit below
     // carries both, so page and bar can never land in different frames.
     const commits0 = h.commits;

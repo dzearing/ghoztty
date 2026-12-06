@@ -1,11 +1,9 @@
 {
     "guard":  "printclient-audit",
     "script":  "test/win32/printclient-audit.ps1",
-    "generated":  "2026-12-06T04:13:33-08:00",
-    "commit":  "3079eef430",
+    "generated":  "2026-12-06T04:58:01-08:00",
+    "commit":  "9776988e1b",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
-                        "src/apprt/win32/viewer_comp.zig",
                         "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
@@ -470,7 +468,7 @@
                   "src/apprt/win32/ViewerFindBar.zig":  "a0657e9dc47179213c750e16170dd89986d19c016b2ee19458d01d9da5879d7c",
                   "src/apprt/win32/ViewerImageDecode.zig":  "33c49dc1ba55cc190ef59b0b60dea214753a179c9e38c9551595f40222002134",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
-                  "src/apprt/win32/ViewerPane.zig":  "cc1645df11b58cf7597b51660d219957625c24b632f566da7990ee9ab06de749",
+                  "src/apprt/win32/ViewerPane.zig":  "8eadd28c9a0868c33180266b05d37dc3186a81591555cf97efc7db0f1177fbf4",
                   "src/apprt/win32/ViewerResourceServe.zig":  "bd121e0ff837e006c5be318b0908551de2987af86c7312da37e0143a0fbcb2f8",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "6e361e5e91af1d5d278e9a8ce45877a09f6fb4c06d0eb9bdb4a6c4850c443d9b",
                   "src/apprt/win32/webview2.zig":  "6b9625f15d8a8460adca1915afe1ea3368a034129976f9b75659b6749cfecccd",
