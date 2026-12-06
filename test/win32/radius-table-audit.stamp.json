@@ -1,11 +1,9 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-06T00:51:33-08:00",
-    "commit":  "013d5f473c",
+    "generated":  "2026-12-06T01:57:14-08:00",
+    "commit":  "850d1342d2",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
-                        "src/apprt/win32/viewer_band_comp.zig",
                         "src/apprt/win32/viewer_cards_comp.zig",
                         "src/apprt/win32/viewer_comp.zig"
                     ],
@@ -435,8 +433,8 @@
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/apprt/win32/viewer_band_comp.zig":  "114eba2c4fa2fd4ec80fbabcac06773af163e32a3cdc999314ef360ce902efc2",
                   "src/apprt/win32/viewer_bridge.zig":  "2e1499ef56a7dd8f132f4b6cdf921086e0a667c93c214c618aa81cde759153b4",
-                  "src/apprt/win32/viewer_cards_comp.zig":  "5abc154fd7de253d0db081c50381052aef5e0f26a27511d42b1d279652c066c1",
-                  "src/apprt/win32/viewer_comp.zig":  "99e340943b1f9d4f7bbc75e67c5552f55f11dc113a02880eb520264253283372",
+                  "src/apprt/win32/viewer_cards_comp.zig":  "e20532a3862d483d502d43554b9e514cc77dec4cd393e16ec3d95231d236cb29",
+                  "src/apprt/win32/viewer_comp.zig":  "1677bbe2b0633a77bd86c608f370b38c6bb5e543cd2f857e80e0cd7d935bf8fb",
                   "src/apprt/win32/viewer_content.zig":  "79d09a06e1254cec30d2daf1c27021f2167fdb341aaec4e95ebf879abc0e8536",
                   "src/apprt/win32/viewer_diff.zig":  "ab7315d1415a453e4aa2cc356df48f3beb74773451787aee44f5a3ca25a6bb2f",
                   "src/apprt/win32/viewer_document.zig":  "0171029ff500c58fa6b8d184dcb580476fd75ac516a57e536db216eeed14e22c",
