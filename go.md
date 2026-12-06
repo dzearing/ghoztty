@@ -92,6 +92,24 @@ Concretely, in order, with no stops in between:
      turn's, and it prints that it was used. Ask directly with
      `scripts\ci-status.ps1 check`; acceptance is section E of
      `test\win32\gate-negatives.ps1`.
+   - **It also says whether a CRASH INTAKE is due** (T4106): crash reports
+     from users' machines reach the collector grouped into issues, and
+     `CRASH INTAKE DUE` (hourly) means read them before step 1:
+
+     ```
+     powershell -NoProfile -File scripts\crash-intake.ps1 run
+     ```
+
+     It files one P0 card per new Windows crash issue (the key
+     `crash-issue: sentry:<id>` is on the card, so it never files twice),
+     notes an open card whose count grew, and **reopens a closed card at P0**
+     when its crash recurs on a release that carries the fix. Commit
+     `docs/design/windows-parity-crash-intake.json` with the cards it touched
+     through the guard. `CRASH INTAKE UNKNOWN` (exit 1) means the collector
+     could not be read and nothing changed. `CRASH INTAKE SKIP` names what is
+     missing: today's collector is the relay, which has no read side yet
+     (T4143), so this is the normal line until it does. Acceptance:
+     `test\win32\crash-intake.ps1`.
    - **It also checks the stall catch can still READ a composer** (T1320):
      it reads this turn's own Claude Code pane - the one live composer every
      turn is guaranteed to have - and prints `composer recognised`, or

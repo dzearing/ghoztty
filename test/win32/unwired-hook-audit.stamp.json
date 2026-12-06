@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-05T16:16:20-08:00",
-    "commit":  "cb3d2c6043",
+    "generated":  "2026-12-05T17:07:19-08:00",
+    "commit":  "382d8c3fcd",
     "uncommitted":  [
 
                     ],
@@ -1424,6 +1424,7 @@
                   "test/win32/crash-diagnostics.ps1":  "337e9b2ef4ebd393e94adcfe2200edb774f5d5a6d1d4352d2aba2742c28333de",
                   "test/win32/crash-first-chance.ps1":  "c5a0cb62d4a0328d312e047457f2d81402f4a10d55a27695e1f9f10740669a1e",
                   "test/win32/crash-hang.ps1":  "8349d198179ba0cea54774be02a2bfa302d2a32c108fc83603ec1c55ac0a0a10",
+                  "test/win32/crash-intake.ps1":  "9d4f40bf34ceb77a127db38c311ae3d67e75e31c561440353339cd72d66c6f50",
                   "test/win32/crash-report.ps1":  "9e9325c460a6083fbbb22d5eba93ce522944da301a3ae036d559ab0b6e430050",
                   "test/win32/crash-stacks.ps1":  "dd47c1c863fb595f6b170407e6d1f2ce9027bb7d1b35717a4b5e2be1cc0d0980",
                   "test/win32/crash-upload.ps1":  "a9781fceef8915740bbbb244236598dbfa94f949409b038187c68eb0d75d876d",
@@ -1489,7 +1490,7 @@
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854",
                   "test/win32/fullscreen-guard.ps1":  "9ee58513d37b94ce12024ae726dd6d65dac625528cfecfd60d0682c18ece9436",
-                  "test/win32/gate-negatives.ps1":  "f9b6454165621fe54bea9a4d40629b09f3b6a0ffc117348394a7926b1188564a",
+                  "test/win32/gate-negatives.ps1":  "ec3b8cb2e6efe14b243ca87945fbe38ddb3d467a21597ab528e9702285b300fb",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787",

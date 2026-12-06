@@ -648,6 +648,17 @@ switch ($Action) {
             foreach ($line in ($intakeOut -split "`r?`n")) { if ($line.Trim()) { "  $line" } }
         }
 
+        # T4106: is a CRASH intake due? Crash reports from the field land at
+        # the collector grouped into issues, and only this read turns them
+        # into tasks. Hourly, any lane; reported, never refused - the remedy
+        # is the turn running `crash-intake.ps1 run` before step 1, and with
+        # no collector to read (no token / org / project) it is a named SKIP.
+        $crashScript = Join-Path $PSScriptRoot 'crash-intake.ps1'
+        if (Test-Path -LiteralPath $crashScript) {
+            $crashOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $crashScript check -Repo $Repo 2>&1 | Out-String
+            foreach ($line in ($crashOut -split "`r?`n")) { if ($line.Trim()) { "  $line" } }
+        }
+
         # T1823: a shell "open with" picker sitting on the user's desktop is a
         # focus pull some earlier turn caused, and nothing else here would ever
         # say so. Reported, never refused - the picker is the user's to dismiss.

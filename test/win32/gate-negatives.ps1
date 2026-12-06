@@ -239,6 +239,12 @@ $Registry = @(
     [pscustomobject]@{ Label = 'INTAKE DUE'; Kind = 'gate'; Demo = 'test\win32\main-intake.ps1'
         Marker = 'INTAKE DUE'; Via = 'scripts\main-intake.ps1'
     }
+    # T4106. A crash intake is due (configured collector, an hour since the
+    # last read). Reported, never refused - the remedy is the turn running it -
+    # and driven skip / due / not-due in section F of test\win32\crash-intake.ps1.
+    [pscustomobject]@{ Label = 'CRASH INTAKE DUE'; Kind = 'gate'; Demo = 'test\win32\crash-intake.ps1'
+        Marker = 'CRASH INTAKE DUE'; Via = 'scripts\crash-intake.ps1'
+    }
     [pscustomobject]@{ Label = 'CI IN PROGRESS'; Kind = 'status'; Via = 'scripts\ci-status.ps1' }
     [pscustomobject]@{ Label = 'CI OK'; Kind = 'status'; Via = 'scripts\ci-status.ps1' }
     [pscustomobject]@{ Label = 'CI UNKNOWN'; Kind = 'status'; Via = 'scripts\ci-status.ps1' }

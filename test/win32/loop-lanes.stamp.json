@@ -1,16 +1,16 @@
 {
     "guard":  "loop-lanes",
     "script":  "test/win32/loop-lanes.ps1",
-    "generated":  "2026-12-03T02:41:00-08:00",
-    "commit":  "b2c3a7f0d4",
+    "generated":  "2026-12-05T16:48:57-08:00",
+    "commit":  "382d8c3fcd",
     "uncommitted":  [
-                        "scripts/publish-windows-tag.ps1"
+                        "scripts/go-loop-exec.ps1"
                     ],
     "files":  {
                   "scripts/daily-publish.ps1":  "08178386e3525122b9715a9bb5f32e0d28175c7440f15f684764251ab7e50c66",
                   "scripts/deliver-windows-build.ps1":  "8871956f8ac46b4e5c163adab71ee284bb218cdcf0b4a43e0801b9db28baaa07",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
-                  "scripts/go-loop-exec.ps1":  "c5aec26a63700e415ba9bc7ce50ef47e017ced6b256b7a3f4f42910aec979b76",
+                  "scripts/go-loop-exec.ps1":  "f113d1977d39422a94eaf81d226acff8ff0e5666a88367995be2940daa204d7f",
                   "scripts/go-loop-health.ps1":  "87ca2bf518da426b05fb607d5afcc0c0c80ed21d4b7a57b8e23c459c2ef0fcf0",
                   "scripts/go-loop-watchdog.ps1":  "37f19f9ce08a701645b7267fea8411125b9112d83ef5ff0cbddb8e380f058d67",
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
@@ -25,7 +25,7 @@
                  "scripts/daily-publish.ps1":  "code1:c79847df5820acf00a04aff0243182aff6c0fa0014189faa2df8c2676fc3d2c8",
                  "scripts/deliver-windows-build.ps1":  "code1:bc76ee0f44f0689302d4dbde5c99ad983ad8e94a6627aa8ba50e7b1c2228693f",
                  "scripts/go-loop-boot.ps1":  "code1:3a6f52330144f61ecaa7cdcde3b7a9eb84aa47ba0be12584cf71696f6fc55ba0",
-                 "scripts/go-loop-exec.ps1":  "code1:288aa5ff6e31e7943724e9c621e3cf12884d9aa211f6a608f88f803c20374084",
+                 "scripts/go-loop-exec.ps1":  "code1:44a6514ea588329a2fe95bf530ae7401cea85bdeedffb1459c200cbd3836d873",
                  "scripts/go-loop-health.ps1":  "code1:c4c77dcfd24513747b4d8ffda0f337a473b61d688055be7d88684dd0c719449e",
                  "scripts/go-loop-watchdog.ps1":  "code1:f50b5b1f370dd50442c1878b13fe2db23ae608bc7c686d8611493965e2091914",
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",

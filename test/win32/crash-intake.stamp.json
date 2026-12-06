@@ -1,0 +1,18 @@
+{
+    "guard":  "crash-intake",
+    "script":  "test/win32/crash-intake.ps1",
+    "generated":  "2026-12-05T16:59:41-08:00",
+    "commit":  "382d8c3fcd",
+    "uncommitted":  [
+                        "scripts/crash-intake.ps1",
+                        "test/win32/crash-intake.ps1"
+                    ],
+    "files":  {
+                  "scripts/crash-intake.ps1":  "2ca65916e29b16f2893eb6b50d0fad0a7ddbc5a147c4713a0724cee9c7407f41",
+                  "test/win32/crash-intake.ps1":  "9d4f40bf34ceb77a127db38c311ae3d67e75e31c561440353339cd72d66c6f50"
+              },
+    "code":  {
+                 "scripts/crash-intake.ps1":  "code1:fbe3ea680073de358d4fbf82a085e30aa6e37add68c6b731cc2554e475c33649",
+                 "test/win32/crash-intake.ps1":  "code1:d817c593f46e964df2f7c722385fdd3fd72790865c439f2ded3835a95d1d1edc"
+             }
+}

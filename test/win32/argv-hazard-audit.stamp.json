@@ -1,9 +1,11 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-05T16:19:11-08:00",
-    "commit":  "cb3d2c6043",
+    "generated":  "2026-12-05T16:50:03-08:00",
+    "commit":  "382d8c3fcd",
     "uncommitted":  [
+                        "scripts/crash-intake.ps1",
+                        "scripts/go-loop-exec.ps1",
                         "scripts/guard-due.ps1"
                     ],
     "files":  {
@@ -32,6 +34,7 @@
                   "scripts/cpu-sample.ps1":  "83495b09a4afab4570f38760eab14c6e56d7ea6d8995401dd7ce59688bbc6d23",
                   "scripts/crash-catch.ps1":  "830f8e5827d8b2eecfa934fece0733f87fc00c736297952450908dd0dab9360c",
                   "scripts/crash-databreak.ps1":  "03e868f010ac75c549778e05aa225c97033a1af23bc86eec268cf5708f0dc3b6",
+                  "scripts/crash-intake.ps1":  "2ca65916e29b16f2893eb6b50d0fad0a7ddbc5a147c4713a0724cee9c7407f41",
                   "scripts/daily-publish.ps1":  "08178386e3525122b9715a9bb5f32e0d28175c7440f15f684764251ab7e50c66",
                   "scripts/deliver-audit.ps1":  "b6c6cf46f84044da7ea61b28be8fb6ce22c24620b3e2f40e1929d2a3721135f2",
                   "scripts/deliver-windows-build.ps1":  "8871956f8ac46b4e5c163adab71ee284bb218cdcf0b4a43e0801b9db28baaa07",
@@ -50,12 +53,12 @@
                   "scripts/git-commit-guard.ps1":  "a568ed03637f1a50351013bba4c585896d412ab22756462fdd783187a9661bef",
                   "scripts/glass-viewer-onscreen.ps1":  "402d6bedef7961f660a9806dd9cb9bea09da4050b8bee78a0755ba8ceb528685",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
-                  "scripts/go-loop-exec.ps1":  "c5aec26a63700e415ba9bc7ce50ef47e017ced6b256b7a3f4f42910aec979b76",
+                  "scripts/go-loop-exec.ps1":  "f113d1977d39422a94eaf81d226acff8ff0e5666a88367995be2940daa204d7f",
                   "scripts/go-loop-health.ps1":  "87ca2bf518da426b05fb607d5afcc0c0c80ed21d4b7a57b8e23c459c2ef0fcf0",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
                   "scripts/go-loop-watchdog.ps1":  "37f19f9ce08a701645b7267fea8411125b9112d83ef5ff0cbddb8e380f058d67",
-                  "scripts/guard-due.ps1":  "5de15f84a22a06f89d2e5f0390ac671aebda2603bb63ec57588826390ddae0c0",
+                  "scripts/guard-due.ps1":  "02a1fd0f1a8bea38ef4c5e8ded1a99533ebed725ecbf77ac26d78754c08f5db2",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/hero-glide-onscreen.ps1":  "7cf782f147ced57d6aa2aa4437dbff6974d6118f08765c778ee6fcb418799317",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",

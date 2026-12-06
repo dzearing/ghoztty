@@ -6760,6 +6760,18 @@ $GuardTable = @(
     # When the Mac side's main is read into the Windows queue (T2260). A broken
     # due-check fails quiet - main moves, nothing says INTAKE DUE, and Mac work
     # waits a day again - so only this harness's fixture proves it can say due.
+    # The crash intake (T4106). Its failure is silent the same way: a dedupe
+    # that breaks files the same crash twice, a regression check that breaks
+    # never reopens anything - only the fixture tracker in this harness shows it.
+    [pscustomobject]@{
+        Name   = 'crash-intake'
+        Script = 'test\win32\crash-intake.ps1'
+        Stamp  = 'test\win32\crash-intake.stamp.json'
+        Covers = @(
+            'scripts\crash-intake.ps1',
+            'test\win32\crash-intake.ps1'
+        )
+    },
     [pscustomobject]@{
         Name   = 'main-intake'
         Script = 'test\win32\main-intake.ps1'
