@@ -481,6 +481,9 @@ comp_epoch: u32 = 0,
 /// was last put: at the page's Bounds origin, below the address band.
 comp_page_vis: ?chrome_comp.Obj = null,
 comp_page_at: ?viewer_comp.Point = null,
+/// The page's colour laid behind `comp_page_vis` (T4152): what a page the
+/// drag already grew shows past its old edge until the web view catches up.
+comp_backdrop: chrome_comp.Backdrop = .{},
 /// The pane's card shape in the host's own pixels (T4086), as the window
 /// path cuts it into the host's region (`Window.applyCardRegions`): a region
 /// does not clip a visual, so the container takes it as its clip.
@@ -2889,6 +2892,8 @@ fn setPageBackground(self: *ViewerPane, bg: ?bridge.PageBackground) void {
     const next: ?color_math.Rgb = if (bg) |c| pageCanvas(c) else null;
     if (std.meta.eql(self.page_bg, next)) return;
     self.page_bg = next;
+    // The backdrop behind a composition-hosted page takes the new colour (T4152).
+    if (self.comp_visual != null) self.placeCompPage();
     const h = self.hwnd orelse return;
     // The card is the parent's paint, outside this window.
     if (w32.GetParent(h)) |parent| _ = w32.InvalidateRect(parent, null, 0);
@@ -4761,6 +4766,8 @@ fn applyGlass(self: *ViewerPane) void {
     }
     self.pushGlassToPage();
     self.glass_full_due = true;
+    // On glass the page is see-through: no backdrop behind it (T4152).
+    if (self.comp_visual != null) self.placeCompPage();
     if (self.hwnd) |h| _ = w32.InvalidateRect(h, null, 0);
 }
 
@@ -6084,6 +6091,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
     // The page under the band, not behind it (T4151), uncommitted: the
     // container's commit below carries it.
     self.placeCompPageVis();
+    self.placeCompBackdrop(h, vis);
     h.panePlace(vis, pts[0].x, pts[0].y, clip, &self.comp_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page place failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
@@ -6163,11 +6171,38 @@ fn placeCompPageVis(self: *ViewerPane) void {
     self.comp_page_at = at;
 }
 
-/// The page's own visual goes with the container it hangs in (T4151).
+/// Lay the page's colour behind the page (T4152), uncommitted - the
+/// caller's commit carries it. A change of colour, of the page's top, or of
+/// whether the page is an opaque ready one is the only write; a failure is
+/// logged once and leaves the page as it was before there was a backdrop.
+fn placeCompBackdrop(self: *ViewerPane, h: *chrome_comp.Host, container: chrome_comp.Obj) void {
+    const page = self.comp_page_vis orelse return;
+    const fill = self.cardColors().fill;
+    const rgb = (@as(u32, fill.r) << 16) | (@as(u32, fill.g) << 8) | @as(u32, fill.b);
+    const r: ?viewer_comp.Rect = if (self.page_rect) |p| .{ .left = p.left, .top = p.top, .right = p.right, .bottom = p.bottom } else null;
+    const want = viewer_comp.pageBackdrop(self.state == .ready, self.drawsOnGlass(), rgb, r);
+    const was = self.comp_backdrop;
+    h.viewerBackdrop(&self.comp_backdrop, container, page, want) catch {
+        const f = chrome_comp.Host.lastFailure();
+        log.warn("viewer pane {s}: page backdrop failed at {s}: hr=0x{x:0>8} (T4152)", .{ self.paneId(), f.stage, chrome_comp.hex(f.hr) });
+        chrome_comp.Host.releaseBackdrop(&self.comp_backdrop);
+        return;
+    };
+    const now = self.comp_backdrop;
+    if (was.shown != now.shown or !std.meta.eql(was.rgb, now.rgb) or !std.meta.eql(was.top, now.top)) {
+        if (want) |b| {
+            log.debug("viewer comp backdrop pane={s} rgb=0x{x:0>6} top={d} (T4152)", .{ self.paneId(), b.rgb, b.top });
+        } else log.debug("viewer comp backdrop pane={s} none (T4152)", .{self.paneId()});
+    }
+}
+
+/// The page's own visual goes with the container it hangs in (T4151), and
+/// the backdrop behind it with it (T4152).
 fn dropCompPageVis(self: *ViewerPane) void {
     if (self.comp_page_vis) |v| chrome_comp.Host.releaseRef(v);
     self.comp_page_vis = null;
     self.comp_page_at = null;
+    chrome_comp.Host.releaseBackdrop(&self.comp_backdrop);
 }
 
 /// The rounded clip object goes with the container it clipped.

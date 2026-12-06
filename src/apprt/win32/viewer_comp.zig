@@ -264,6 +264,42 @@ pub fn pageVisualAt(page: ?Rect) Point {
     return .{ .x = p.left, .y = p.top };
 }
 
+/// The flat colour laid behind a composition-hosted page inside its
+/// container (T4152), from the page's top down: the page's own background,
+/// 0xRRGGBB. A divider drag places the container at the slot's new size a
+/// frame or more before the web view has rendered that size, so a page that
+/// grew leaves a strip past its old edge; without this the strip shows
+/// whatever is under the pane layer - the host's own surface, which as an
+/// opaque layer (the card mirror's, T4084) is unpainted black there. This is
+/// the composition-tree form of the HWND path's grown-strip paint (T2654):
+/// the lag reads as page. Null - nothing laid - while the page is not an
+/// opaque, ready page: on glass the host's sheet must show through a
+/// see-through page, before ready the host's own paint is what shows, and
+/// over the error card the page is down anyway.
+pub const Backdrop = struct { rgb: u32, top: i32 };
+
+pub fn pageBackdrop(ready: bool, on_glass: bool, fill_rgb: u32, page: ?Rect) ?Backdrop {
+    if (!ready or on_glass) return null;
+    const p = page orelse return null;
+    return .{ .rgb = fill_rgb & 0xFFFFFF, .top = p.top };
+}
+
+test "T4152: an opaque ready page gets its own colour behind it, from its top" {
+    const page: Rect = .{ .left = 0, .top = 45, .right = 800, .bottom = 1039 };
+    try std.testing.expectEqual(Backdrop{ .rgb = 0xE8E0C0, .top = 45 }, pageBackdrop(true, false, 0xE8E0C0, page).?);
+    // Only the colour bits.
+    try std.testing.expectEqual(@as(u32, 0xFFFFFF), pageBackdrop(true, false, 0xFFFFFFFF, page).?.rgb);
+    // No bar: from the host's top.
+    try std.testing.expectEqual(@as(i32, 0), pageBackdrop(true, false, 0, .{ .left = 0, .top = 0, .right = 8, .bottom = 8 }).?.top);
+}
+
+test "T4152: no backdrop on glass, before ready, or with no page bounds" {
+    const page: Rect = .{ .left = 0, .top = 45, .right = 800, .bottom = 1039 };
+    try std.testing.expect(pageBackdrop(true, true, 0xFFFFFF, page) == null);
+    try std.testing.expect(pageBackdrop(false, false, 0xFFFFFF, page) == null);
+    try std.testing.expect(pageBackdrop(true, false, 0xFFFFFF, null) == null);
+}
+
 test "T4151: the page's visual sits at its Bounds origin, under the band" {
     // The T4084 film's page: Bounds top=45, host 1039 tall.
     const page: Rect = .{ .left = 0, .top = 45, .right = 800, .bottom = 1039 };

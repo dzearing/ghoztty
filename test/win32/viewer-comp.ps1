@@ -83,6 +83,13 @@
 #      drew from the host's top, under the band, a band's height short of
 #      the bottom. Knob OFF: no such line. Whether the PIXELS start under the
 #      band is a film of the real screen (night window), not this script.
+#   N. (T4152) knob ON: a page the drag has grown shows past its old edge
+#      until the web view catches up, and what showed there was the host's
+#      own surface - unpainted black once the card mirror made it a layer.
+#      A `viewer comp backdrop pane=P rgb=0x.. top=T` line goes up behind the
+#      ready page, and the last one at rest (after the find card opened and
+#      closed) is still shown, from the page's top. Knob OFF: none. That the
+#      strip reads as page is the night film (divider-flicker -Live -FindCard).
 #   M. (T4095) the compact contents card's slide, knob ON: a markdown doc
 #      with headings in a window narrower than the gutter layout shows the
 #      nav bar's contents toggle (its `viewer nav tips` line names a
@@ -784,6 +791,16 @@ try {
     Assert ($drawn.Count -ge 1 -and $offBand.Count -eq 0) "knob on: every placement drew the page's visual at its bounds' top, so it starts under the band and reaches the host's bottom ($($offBand.Count) of $($drawn.Count) apart$(if ($offBand.Count) { ': top/drawn ' + ((@($offBand | ForEach-Object { "$($_.Top)/$($_.Drawn)" }) | Sort-Object -Unique) -join ',') }))"
     Assert (-not (Test-LogLine $on.Errlog 'page visual (offset )?failed')) 'knob on: ...and no page-visual step failed'
 
+    # --- N (T4152): the page's colour is laid behind the page ---------------
+    $bdPat = 'viewer comp backdrop pane={0} (?:rgb=0x([0-9a-f]{{6}}) top=(-?\d+)|none)' -f [regex]::Escape([string]$on.Pane)
+    $bd = @(Get-LogLines $on.Errlog | ForEach-Object { if ($_ -match $bdPat) { [pscustomobject]@{ Rgb = $Matches[1]; Top = $(if ($Matches[2]) { [int]$Matches[2] } else { $null }) } } })
+    $bdShown = @($bd | Where-Object { $_.Rgb })
+    Assert ($bdShown.Count -ge 1) "knob on: a backdrop in the page's colour went up behind the ready page ($($bdShown.Count) of $($bd.Count) backdrop lines; $((@($bdShown | ForEach-Object { "0x$($_.Rgb)@$($_.Top)" }) | Sort-Object -Unique) -join ','))"
+    $lastTop = if ($banded.Count) { $banded[-1].Top } else { $null }
+    $lastBd = if ($bd.Count) { $bd[-1] } else { $null }
+    Assert ($null -ne $lastBd -and $lastBd.Rgb -and $lastBd.Top -eq $lastTop) "knob on: ...still up at rest after the find card opened and closed, from the page's top under the band (last: $(if ($lastBd) { if ($lastBd.Rgb) { "0x$($lastBd.Rgb) top=$($lastBd.Top)" } else { 'none' } } else { 'no line' }), page top $lastTop)"
+    Assert (-not (Test-LogLine $on.Errlog 'page backdrop failed')) 'knob on: ...and no backdrop step failed'
+
     Assert $on.Alive 'knob on: the app survived'
     Assert (-not $on.Leak) 'knob on: the app never became visible on the interactive desktop'
 
@@ -839,6 +856,7 @@ try {
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
     Assert (-not (Test-LogLine $off.Errlog 'viewer comp (clip|shape)')) 'knob off: no page clip and no page shape (the host''s window region alone rounds the child-window page, T4086)'
     Assert (-not (Test-LogLine $off.Errlog 'viewer comp page host=')) 'knob off: no page visual placed (the child-window page is positioned by its bounds, T4151)'
+    Assert (-not (Test-LogLine $off.Errlog 'viewer comp backdrop')) 'knob off: no backdrop (the child-window page lags over the host''s own grown-strip paint, T2654/T4152)'
     Assert ($off.Uia -and $off.Uia.Found) "knob off (reference): the same walk finds the page's text through its child window ($(if ($off.Uia) { $off.Uia.Detail }))"
     Assert (-not (Test-LogLine $off.Errlog 'UI Automation (root is|override answered)')) 'knob off: the host never answers for the page (its child window does)'
     Assert (-not (Test-LogLine $off.Errlog 'a screen reader is running')) 'knob off: no screen-reader line (the knob decides first)'
@@ -885,4 +903,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099+T4151+T4095 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099+T4151+T4152+T4095 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

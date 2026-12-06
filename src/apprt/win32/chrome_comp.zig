@@ -990,6 +990,16 @@ pub const BandVis = struct {
     }
 };
 
+/// The flat page colour behind a composition-hosted viewer page (T4152,
+/// `Host.viewerBackdrop`), and what it was last given.
+pub const Backdrop = struct {
+    visual: ?Obj = null,
+    surface: ?Obj = null,
+    rgb: ?u32 = null,
+    top: ?i32 = null,
+    shown: bool = false,
+};
+
 /// A pane card's shadow riding with its pane visual (T2741): its offset is
 /// the pane visual's plus `dx`, `dy` - the desk's origin already taken out -
 /// set or glided in the same commit as the pane's.
@@ -2241,6 +2251,66 @@ pub const Host = struct {
         stage = "viewer-page-at";
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(at.x)));
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(at.y)));
+    }
+
+    /// Lay `want` behind a viewer's page visual (T4152,
+    /// `viewer_comp.pageBackdrop`): one pixel of its colour, scaled past any
+    /// pane from the page's top down - nearest sampling and hard edges, as
+    /// the backstop does - so the container's clip, which the drag thread
+    /// moves, is what sizes it and no drag step has to touch it. Made on
+    /// first use, directly behind `page` in `container`; recoloured or moved
+    /// only on a change; a null `want` takes its content away. Uncommitted:
+    /// the page's placement commits it. On an error `bd` may be part-built:
+    /// the caller hands it to `releaseBackdrop`.
+    pub fn viewerBackdrop(self: *Host, bd: *Backdrop, container: Obj, page: Obj, want: ?viewer_comp.Backdrop) Error!void {
+        defer stage = "";
+        if (bd.visual == null) {
+            if (want == null) return;
+            stage = "viewer-backdrop-surface";
+            var surface: ?Obj = null;
+            try check(slot(*const fn (Obj, u32, u32, u32, u32, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_surface)(self.dcomp, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_IGNORE, &surface));
+            bd.surface = surface orelse return error.ComFailed;
+            stage = "viewer-backdrop-visual";
+            const vis = try self.newVisual();
+            bd.visual = vis;
+            try check(slot(*const fn (Obj, u32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_interpolation)(vis, DCOMPOSITION_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR));
+            try check(slot(*const fn (Obj, u32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_border_mode)(vis, DCOMPOSITION_BORDER_MODE_HARD));
+            // Behind the page: FALSE with a reference visual is "below it".
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, container, slot_dcomp_visual_add_visual)(container, vis, 0, page));
+        }
+        const vis = bd.visual.?;
+        const w = want orelse {
+            if (bd.shown) {
+                stage = "viewer-backdrop-hide";
+                try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_content)(vis, null));
+                bd.shown = false;
+            }
+            return;
+        };
+        if (bd.rgb != w.rgb) {
+            stage = "viewer-backdrop-fill";
+            try self.clearSurface(bd.surface.?, 1, 1, rgbColor(w.rgb));
+            bd.rgb = w.rgb;
+        }
+        if (bd.top != w.top) {
+            stage = "viewer-backdrop-place";
+            const m: D2D_MATRIX_3X2_F = .{ .m11 = backstop_scale, .m12 = 0, .m21 = 0, .m22 = backstop_scale, .dx = 0, .dy = @floatFromInt(w.top) };
+            try check(slot(*const fn (Obj, *const D2D_MATRIX_3X2_F) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_transform_matrix)(vis, &m));
+            bd.top = w.top;
+        }
+        if (!bd.shown) {
+            stage = "viewer-backdrop-show";
+            try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_content)(vis, bd.surface.?));
+            bd.shown = true;
+        }
+    }
+
+    /// Let go of a viewer backdrop's references (T4152). Its container's
+    /// removal takes the visual out of the tree.
+    pub fn releaseBackdrop(bd: *Backdrop) void {
+        if (bd.visual) |v| release(v);
+        if (bd.surface) |s| release(s);
+        bd.* = .{};
     }
 
     /// Whether `bv` hangs in this host's tree (T4078).
