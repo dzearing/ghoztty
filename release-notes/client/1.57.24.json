@@ -1,0 +1,24 @@
+{
+  "version": "1.57.24",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "An update can now install a new version beside the running one and switch to it in one atomic step, leaving the old version current if anything goes wrong." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "The web viewer's address bar no longer snaps back a step when it repaints during a divider drag." },
+        { "text": "The viewer's find card is filmed on the real screen over a composition-hosted page through a whole divider drag." },
+        { "text": "A web page beside a dragged divider no longer jumps a step ahead of its own frame and address bar as the divider closes in on it." },
+        { "text": "Widening a window from its right or bottom edge now gives a web page a step's head start, so its address bar and page stop splitting apart mid-drag." },
+        { "text": "A composition-hosted web page now starts under its address bar and reaches the bottom of its pane, instead of hiding its top lines behind the bar over a see-through strip." },
+        { "text": "A candidate fix for a web page slipping a step off its address bar during a divider drag is ready to film behind a switch." },
+        { "text": "A candidate fix for a widened window's web page showing a frame off its window edge is ready to film behind a switch." },
+        { "text": "The contents card now slides in over a composition-hosted web page instead of popping in when its slide ends." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The find box and the floating contents card over a composition-hosted web page now have round corners instead of four square specks of pane colour." }
+      ] }
+  ]
+}
