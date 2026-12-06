@@ -452,22 +452,43 @@ pub fn slideOnCompositor(self: *ViewerTOCPanel) bool {
 }
 
 pub fn declareCompSlide(self: *ViewerTOCPanel, t: f32, want: f32, geom: [4]i32) bool {
-    if (self.comp == null) {
-        const parent = w32.GetParent(self.hwnd) orelse return false;
-        self.comp = toc_comp.Host.init(parent) catch {
-            const f = toc_comp.Host.lastFailure();
-            log.warn("viewer toc slide compositor unavailable at {s} hr=0x{x:0>8}; stepping it", .{ f.stage, f.hr });
-            return false;
-        };
+    // T4095: over a composition-hosted page the host's own target composes
+    // under the page, so the slide hangs in the pane layer in front of it.
+    const in_pane = self.pane.compSlideInPane();
+    if (in_pane) {
+        if (self.comp) |*host| host.deinit();
+        self.comp = null;
+    } else {
+        if (self.comp_pane) self.pane.compSlideDrop();
+        self.comp_pane = false;
+        if (self.comp == null) {
+            const parent = w32.GetParent(self.hwnd) orelse return false;
+            self.comp = toc_comp.Host.init(parent) catch {
+                const f = toc_comp.Host.lastFailure();
+                log.warn("viewer toc slide compositor unavailable at {s} hr=0x{x:0>8}; stepping it", .{ f.stage, f.hr });
+                return false;
+            };
+        }
     }
-    const host = &self.comp.?;
     const w = self.slide_w;
     const h = self.slide_h;
     const pic = self.snapshotCard(w, h) orelse return false;
     defer self.alloc.free(pic);
     const plan = toc.slidePlan(t, want, self.slide_x, w);
-    host.setPicture(pic, w, h) catch return self.compFailed();
-    host.play(self.slide_y, plan) catch return self.compFailed();
+    if (in_pane) {
+        // Placed and committed with the page, and waited on (the pane logs
+        // its own failure).
+        if (!self.pane.compSlidePlay(pic, w, h, self.slide_y, plan)) {
+            self.releaseComp();
+            self.comp_slide = false;
+            return false;
+        }
+        self.comp_pane = true;
+    } else {
+        const host = &self.comp.?;
+        host.setPicture(pic, w, h) catch return self.compFailed();
+        host.play(self.slide_y, plan) catch return self.compFailed();
+    }
     // The visual is the card now (and the commit has reached DWM): the
     // window waits at its resting place, hidden, for the hand-back.
     _ = w32.ShowWindow(self.hwnd, w32.SW_HIDE);
@@ -482,8 +503,8 @@ pub fn declareCompSlide(self: *ViewerTOCPanel, t: f32, want: f32, geom: [4]i32) 
     self.comp_slides +|= 1;
     const ms = slideMs(plan);
     _ = w32.SetTimer(self.hwnd, SLIDE_END_TIMER_ID, ms, null);
-    log.info("viewer toc slide on compositor pane={s} from={d:.3} to={d:.0} ms={d} x={d:.0}->{d:.0} retarget={}", .{
-        self.pane.paneId(), t, want, ms, plan.at(0), plan.end_x, was_running,
+    log.info("viewer toc slide on compositor pane={s} from={d:.3} to={d:.0} ms={d} x={d:.0}->{d:.0} retarget={} layer={s}", .{
+        self.pane.paneId(), t, want, ms, plan.at(0), plan.end_x, was_running, if (in_pane) "pane" else "host",
     });
     debugStall();
     return true;
@@ -571,6 +592,8 @@ pub fn cancelCompSlide(self: *ViewerTOCPanel) void {
 pub fn releaseComp(self: *ViewerTOCPanel) void {
     if (self.comp) |*host| host.deinit();
     self.comp = null;
+    if (self.comp_pane) self.pane.compSlideDrop();
+    self.comp_pane = false;
 }
 
 /// Whether a compositor host is held right now, and whether its D3D11

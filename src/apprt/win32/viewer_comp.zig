@@ -455,6 +455,34 @@ test "T4078: the band surface is remade only for a new buffer size" {
 }
 
 // ---------------------------------------------------------------------------
+// The contents card's slide over the page (T4095)
+// ---------------------------------------------------------------------------
+
+/// Where the compact contents card's compositor slide hangs: on the viewer
+/// host's own DirectComposition target (`viewer_toc_comp.Host`), or in the
+/// window's pane layer in front of the page (`chrome_comp.Host.slideUpload`).
+pub const SlideLayer = enum { host, pane };
+
+/// A composition-hosted page is a visual in the pane layer, which composes
+/// over everything the host's own target shows - so with the page there the
+/// slide must hang there too, or it runs under the page and the card pops
+/// in when it ends (T4095). Only while the page's container is in the
+/// host's current tree: a rebuilt host re-attaches the page at its next
+/// placement, and until then the host target is the card's only stage.
+pub fn slideLayer(page_composed: bool, page_current: bool) SlideLayer {
+    return if (page_composed and page_current) .pane else .host;
+}
+
+test "T4095: a composed page takes the slide into the pane layer" {
+    try std.testing.expectEqual(SlideLayer.pane, slideLayer(true, true));
+    // The HWND path keeps the host's own target, over its child page.
+    try std.testing.expectEqual(SlideLayer.host, slideLayer(false, false));
+    try std.testing.expectEqual(SlideLayer.host, slideLayer(false, true));
+    // A page container from a rebuilt host's tree is no stage to hang in.
+    try std.testing.expectEqual(SlideLayer.host, slideLayer(true, false));
+}
+
+// ---------------------------------------------------------------------------
 // The viewer's own cards over the page (T4084)
 // ---------------------------------------------------------------------------
 //

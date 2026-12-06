@@ -516,6 +516,10 @@ band: viewer_band_comp.Band = .{},
 /// viewer's own cards (find, contents) the pane layer would otherwise cover
 /// (`viewer_cards_comp.zig`). Idle on the HWND path.
 cards: viewer_cards_comp.Cards = .{},
+/// T4095: the compact contents card's slide as a visual in front of the
+/// page's container, riding its offset and clip (`compSlidePlay`). Up only
+/// while a slide runs; idle on the HWND path.
+toc_slide: chrome_comp.BandVis = .{},
 
 /// The in-flight async chain's token; see the file header. Non-null from the
 /// first `start` until `deinit`, whether or not a hop is outstanding — the
@@ -6034,6 +6038,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
         // for by `attachCompPage`) hangs it again, in front of the new one.
         self.band.drop(null);
         self.cards.drop(null);
+        chrome_comp.Host.releaseBand(&self.toc_slide);
         if (!self.attachCompPage()) {
             log.warn("viewer pane {s}: page lost its container after a host rebuild", .{self.paneId()});
             return;
@@ -6106,10 +6111,11 @@ pub fn placeCompPage(self: *ViewerPane) void {
 
 /// The visuals riding the page container's offset (T4085): the address band
 /// (T4078) and the card mirror (T4084), each when it hangs in `h`'s tree.
-fn riders(self: *ViewerPane, h: *const chrome_comp.Host) [2]?chrome_comp.Obj {
+fn riders(self: *ViewerPane, h: *const chrome_comp.Host) [3]?chrome_comp.Obj {
     return .{
         if (self.band.live(h)) self.band.vis.visual else null,
         if (self.cards.live(h)) self.cards.vis.visual else null,
+        if (h.bandCurrent(&self.toc_slide)) self.toc_slide.visual else null,
     };
 }
 
@@ -6177,7 +6183,7 @@ pub const CompDragVisuals = struct {
     /// The rounded clip object the page and its riders share (T4086), when
     /// the card has corners.
     rounded: ?chrome_comp.Obj,
-    riders: [2]?chrome_comp.Obj,
+    riders: [3]?chrome_comp.Obj,
     pose: comp_tree.Pose,
     /// The slot's size (the host's client size the layout is about to give).
     w: i32,
@@ -6279,6 +6285,64 @@ pub fn compCardsChanged(self: *ViewerPane) void {
     self.placeCompPage();
 }
 
+/// Whether the contents card's slide goes in the pane layer (T4095): the
+/// page is a visual there, in front of everything the host's own
+/// DirectComposition target shows, so a slide on that target runs under
+/// the page.
+pub fn compSlideInPane(self: *const ViewerPane) bool {
+    if (self.comp_visual == null) return false;
+    const h = if (self.parent_window.chrome_host) |*h| h else return false;
+    return viewer_comp.slideLayer(true, h.rebuilds == self.comp_epoch) == .pane;
+}
+
+/// The contents card's slide over a composition-hosted page (T4095): `px`
+/// (premultiplied, `w` x `hgt`) goes up in front of the page's container,
+/// its top at `y` and its x along `plan` (host-client pixels) on the
+/// compositor's clock, placed and committed with the page and waited on to
+/// reach DWM - so the card's window can be hidden next. False on any
+/// failure (logged; the slide visual is taken down).
+pub fn compSlidePlay(self: *ViewerPane, px: []const u32, w: i32, hgt: i32, y: i32, plan: toc_layout.SlidePlan) bool {
+    const page = self.comp_visual orelse return false;
+    const win = self.parent_window;
+    const h = if (win.chrome_host) |*h| h else return false;
+    if (h.rebuilds != self.comp_epoch) return false;
+    // The divider drag's composition thread shares the device (T2770).
+    const cdt = win.comp_drag_thread;
+    const take = if (cdt) |t| !t.lockedByMe() else false;
+    if (take) cdt.?.acquire();
+    defer if (take) cdt.?.release();
+    const first = !h.bandCurrent(&self.toc_slide);
+    h.slideUpload(&self.toc_slide, page, px, w, hgt) catch return self.compSlideFailed(h);
+    h.slidePlay(&self.toc_slide, y, plan.c, plan.span_s, plan.end_x) catch return self.compSlideFailed(h);
+    if (first) log.info("viewer pane {s}: contents slide visual up in front of the page's container (T4095) {d}x{d}", .{ self.paneId(), w, hgt });
+    // The container takes the page's offset and clip as a rider, and the
+    // page's commit carries the slide.
+    self.placeCompPage();
+    h.waitCommit();
+    return true;
+}
+
+fn compSlideFailed(self: *ViewerPane, h: *chrome_comp.Host) bool {
+    const f = chrome_comp.Host.lastFailure();
+    log.warn("viewer pane {s}: contents slide visual failed at {s}: hr=0x{x:0>8} (T4095)", .{ self.paneId(), f.stage, chrome_comp.hex(f.hr) });
+    h.bandDrop(&self.toc_slide);
+    return false;
+}
+
+/// Take the contents card's slide visual down (T4095): the card's window
+/// is the card again. Commits.
+pub fn compSlideDrop(self: *ViewerPane) void {
+    if (self.toc_slide.visual == null) return;
+    const win = self.parent_window;
+    if (win.chrome_host) |*h| {
+        const cdt = win.comp_drag_thread;
+        const take = if (cdt) |t| !t.lockedByMe() else false;
+        if (take) cdt.?.acquire();
+        defer if (take) cdt.?.release();
+        h.bandDrop(&self.toc_slide);
+    } else chrome_comp.Host.releaseBand(&self.toc_slide);
+}
+
 /// The live address EDIT's rect in host client pixels while it is on screen
 /// (T4078): what the band visual cuts out for it.
 fn navHole(self: *ViewerPane) ?viewer_comp.Rect {
@@ -6364,11 +6428,13 @@ fn dropCompPage(self: *ViewerPane) void {
         if (h.rebuilds == self.comp_epoch) {
             self.band.drop(h);
             self.cards.drop(h);
+            h.bandDrop(&self.toc_slide);
             return h.paneDrop(vis);
         }
     }
     self.band.drop(null);
     self.cards.drop(null);
+    chrome_comp.Host.releaseBand(&self.toc_slide);
     chrome_comp.Host.releaseRef(vis);
 }
 

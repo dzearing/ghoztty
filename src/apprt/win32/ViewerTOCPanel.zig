@@ -214,6 +214,10 @@ slide_steps: u32 = 0,
 /// the card, moving from `comp_t0` toward `comp_want` since `comp_start_ms`
 /// along `comp_plan`; `comp_geom` is the resting rect the plan was made for.
 comp: ?toc_comp.Host = null,
+/// T4095: the slide's visual hangs in the window's pane layer in front of a
+/// composition-hosted page (`ViewerPane.compSlidePlay`) instead of on
+/// `comp`, whose target composes under that page.
+comp_pane: bool = false,
 comp_slide: bool = false,
 comp_t0: f32 = 0,
 comp_want: f32 = 0,

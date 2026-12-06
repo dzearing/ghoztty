@@ -83,6 +83,21 @@
 #      drew from the host's top, under the band, a band's height short of
 #      the bottom. Knob OFF: no such line. Whether the PIXELS start under the
 #      band is a film of the real screen (night window), not this script.
+#   M. (T4095) the compact contents card's slide, knob ON: a markdown doc
+#      with headings in a window narrower than the gutter layout shows the
+#      nav bar's contents toggle (its `viewer nav tips` line names a
+#      `contents:` tool). A click on it (WM_LBUTTONDOWN/UP to the nav bar at
+#      the tool rect's centre) slides the card open on the compositor, and the
+#      slide hangs in the window's PANE layer (`viewer toc slide on compositor
+#      ... to=1 ... layer=pane`), in front of the page, with a `contents slide
+#      visual up in front of the page's container` line, no `contents slide
+#      visual failed`, and `viewer toc slide done ... to=1 ...
+#      compositor=true`. Before the fix it hung on the host's own target,
+#      which composes UNDER the pane layer, so the slide ran under the page.
+#      Knob OFF: the same click slides on the host's target (`layer=host`)
+#      and no contents slide visual line at all. No slide line in either arm
+#      is a FAIL. Whether the PIXELS show the card over the page is a film of
+#      the real screen (night window), not this script.
 #   G. (T4079) the rest of the page's input, knob ON: a horizontal wheel
 #      (WM_MOUSEHWHEEL, screen point) reaches the page as a wheel with a
 #      deltaX; a right click reaches it as a `contextmenu` event; moving onto
@@ -563,6 +578,105 @@ function Invoke-RehostArm {
     return [pscustomobject]$res
 }
 
+# --- M (T4095): the compact contents card's slide in front of the page ------
+# A markdown doc with headings in a narrow window shows the compact contents
+# toggle on the nav bar; clicking it slides the card in on the compositor.
+$tocMdPath = Join-Path $site 'toc.md'
+$tocBody = 'Body text for the contents card slide. ' * 12
+$tocLines = New-Object System.Collections.Generic.List[string]
+$tocLines.Add('# T4095 contents slide'); $tocLines.Add(''); $tocLines.Add($tocBody); $tocLines.Add('')
+foreach ($n in 1..6) {
+    $tocLines.Add("## Section $n"); $tocLines.Add(''); $tocLines.Add($tocBody); $tocLines.Add('')
+    $tocLines.Add("### Detail $n"); $tocLines.Add(''); $tocLines.Add($tocBody); $tocLines.Add('')
+}
+[IO.File]::WriteAllText($tocMdPath, ($tocLines -join "`n"))
+
+# The pane's LAST nav-bar tooltip line, parsed as viewer-nav-buttons.ps1 does
+# (rects in nav-bar client pixels).
+function Get-NavTips($errlog, $paneId) {
+    if (-not (Test-Path $errlog) -or -not $paneId) { return $null }
+    $tail = $null
+    foreach ($line in (Get-Content $errlog -ErrorAction SilentlyContinue)) {
+        if ($line -match "viewer nav tips pane=$([regex]::Escape($paneId))(.*)$") { $tail = $Matches[1] }
+    }
+    if ($null -eq $tail) { return $null }
+    $tips = @{}
+    $rx = '(\w+):paint=(-?\d+),(-?\d+),(-?\d+),(-?\d+):tool=(-?\d+),(-?\d+),(-?\d+),(-?\d+)'
+    foreach ($m in [regex]::Matches($tail, $rx)) {
+        $g = $m.Groups
+        $tips[$g[1].Value] = [pscustomobject]@{
+            Paint = @([int]$g[2].Value, [int]$g[3].Value, [int]$g[4].Value, [int]$g[5].Value)
+            Tool  = @([int]$g[6].Value, [int]$g[7].Value, [int]$g[8].Value, [int]$g[9].Value)
+        }
+    }
+    return $tips
+}
+
+function Invoke-TocSlideArm([string]$Knob, [string]$Tag) {
+    Stop-RepoInstances
+    if ($Knob) { $env:GHOZTTY_VIEWER_COMP = $Knob } else { Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue }
+    $errlog = Join-Path $env:TEMP "ghoztty-viewer-comp-toc$Tag-$PID.log"
+    Remove-Item $errlog -ErrorAction SilentlyContinue
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--session-persistence=false')
+    Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
+    $res = [ordered]@{ Errlog = $errlog; Pane = $null; Host = [IntPtr]::Zero; Nav = [IntPtr]::Zero; Contents = $null
+        Mark = 0; Slide = $null; SlideLines = @(); VisualUp = $false; VisualAny = $false; VisualFailed = $false; Done = $false
+        Alive = $false; Leak = $false }
+    $appPid = $app.Pid
+    try {
+        if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
+            Write-Host "SETUP FAIL (toc $Tag): no GhozttyWindow"; return [pscustomobject]$res
+        }
+        $target = "t4095toc$Tag"
+        $null = & $exe +new-window "--target=$target" "--view=$tocMdPath" 2>$null
+        $res.Pane = Get-OnlyPaneId $target
+        $top = [IntPtr]::Zero
+        for ($t = 0; $t -lt 40 -and $res.Host -eq [IntPtr]::Zero; $t++) {
+            foreach ($w in @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow')) {
+                $v = Get-TestChildWindow -Window ([IntPtr]$w.Hwnd) -Class 'GhozttyViewer'
+                if ($v -and $v -ne [IntPtr]::Zero) { $top = [IntPtr]$w.Hwnd; $res.Host = [IntPtr]$v; break }
+            }
+            if ($res.Host -eq [IntPtr]::Zero) { Start-Sleep -Milliseconds 250 }
+        }
+        if ($res.Host -eq [IntPtr]::Zero -or -not $res.Pane) { return [pscustomobject]$res }
+        # Narrow: well under the 720 DIP gutter threshold, so the card is compact.
+        [void](Set-TestWindowSize -Window $top -Width 560 -Height 700)
+        for ($t = 0; $t -lt 60; $t++) {
+            $tips = Get-NavTips $errlog $res.Pane
+            if ($tips -and $tips.ContainsKey('contents')) { $res.Contents = $tips['contents']; break }
+            Start-Sleep -Milliseconds 250
+        }
+        if ($null -eq $res.Contents) { return [pscustomobject]$res }
+        $nav = Get-TestChildWindow -Window $res.Host -Class 'GhozttyViewerNav' -AllowHidden
+        if (-not $nav -or $nav -eq [IntPtr]::Zero) { return [pscustomobject]$res }
+        $res.Nav = [IntPtr]$nav
+        $tool = $res.Contents.Tool
+        $x = [int](($tool[0] + $tool[2]) / 2); $y = [int](($tool[1] + $tool[3]) / 2)
+        $lp = [IntPtr](($y -shl 16) -bor $x)
+        $res.Mark = Get-LogCount $errlog
+        [void](Invoke-TestMessage -Window $res.Nav -Message $WM_MOUSEMOVE -LParam $lp)
+        [void](Invoke-TestMessage -Window $res.Nav -Message $WM_LBUTTONDOWN -WParam ([IntPtr]1) -LParam $lp)
+        [void](Invoke-TestMessage -Window $res.Nav -Message $WM_LBUTTONUP -LParam $lp)
+        $paneRx = [regex]::Escape([string]$res.Pane)
+        $slidePat = "viewer toc slide on compositor pane=$paneRx from=\S+ to=(\d+) ms=\d+ x=\S+ retarget=(true|false) layer=(\w+)"
+        [void](Wait-LogLine $errlog $res.Mark $slidePat 8)
+        $res.Done = Wait-LogLine $errlog $res.Mark "viewer toc slide done pane=$paneRx to=1 ms=\d+ compositor=true ui_steps=0" 8
+        $after = @(Get-LogLines $errlog $res.Mark)
+        $res.SlideLines = @($after | ForEach-Object {
+                if ($_ -match $slidePat) { [pscustomobject]@{ To = [int]$Matches[1]; Layer = $Matches[3] } }
+            })
+        $res.Slide = @($res.SlideLines | Where-Object { $_.To -eq 1 }) | Select-Object -First 1
+        $res.VisualUp = [bool](@($after | Where-Object { $_ -match "viewer pane ${paneRx}: contents slide visual up in front of the page's container \(T4095\) \d+x\d+" }).Count)
+        $res.VisualAny = [bool](@(Get-LogLines $errlog 0 | Where-Object { $_ -match 'contents slide visual' }).Count)
+        $res.VisualFailed = [bool](@(Get-LogLines $errlog 0 | Where-Object { $_ -match 'contents slide visual failed' }).Count)
+    } finally {
+        $res.Alive = -not ($app.Process -and $app.Process.HasExited)
+        $res.Leak = Test-TestDesktopLeak -ProcessId $appPid
+        Stop-RepoInstances
+    }
+    return [pscustomobject]$res
+}
+
 Stop-RepoInstances
 Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
@@ -731,6 +845,27 @@ try {
     Assert ($null -ne $off.Card) 'knob off: the same find card opened (the same open and close was driven)'
     Assert (-not (Test-LogLine $off.Errlog 'card mirror|card\(s\) shown over the page')) 'knob off: no card mirror (the cards are child windows over a child-window page)'
     Assert $off.Alive 'knob off: the app survived'
+
+    # --- M (T4095): the contents card slides in front of the page -----------
+    foreach ($arm in @(@{ Knob = '1'; Tag = 'on'; Name = 'knob on' }, @{ Knob = ''; Tag = 'off'; Name = 'knob off' })) {
+        $m = Invoke-TocSlideArm -Knob $arm.Knob -Tag $arm.Tag
+        $nm = $arm.Name
+        Assert ($null -ne $m.Pane -and $m.Host -ne [IntPtr]::Zero) "contents slide, ${nm}: the markdown viewer window and its host were found"
+        Assert ($null -ne $m.Contents) "contents slide, ${nm}: the narrow window shows the compact contents toggle on the nav bar$(if ($m.Contents) { " (tool $($m.Contents.Tool -join ','))" })"
+        Assert ($m.Nav -ne [IntPtr]::Zero) "contents slide, ${nm}: the nav bar window was found"
+        Assert ($null -ne $m.Slide) "contents slide, ${nm}: clicking the toggle slid the card open on the compositor (to=1; slide lines: $((@($m.SlideLines | ForEach-Object { "to=$($_.To) layer=$($_.Layer)" })) -join ' / '))"
+        if ($arm.Knob) {
+            Assert ($m.Slide -and $m.Slide.Layer -eq 'pane') "contents slide, ${nm}: the slide hangs in the window's pane layer, in front of the page (layer=$(if ($m.Slide) { $m.Slide.Layer }))"
+            Assert $m.VisualUp "contents slide, ${nm}: the contents slide visual went up in front of the page's container"
+            Assert (-not $m.VisualFailed) "contents slide, ${nm}: ...and no slide-visual step failed"
+            Assert $m.Done "contents slide, ${nm}: the slide finished open on the compositor (done to=1 compositor=true)"
+        } else {
+            Assert ($m.Slide -and $m.Slide.Layer -eq 'host') "contents slide, ${nm}: the slide hangs on the viewer host's own target (layer=$(if ($m.Slide) { $m.Slide.Layer }))"
+            Assert (-not $m.VisualAny) "contents slide, ${nm}: no contents slide visual in the pane layer (no page there to be in front of)"
+        }
+        Assert $m.Alive "contents slide, ${nm}: the app survived"
+        Assert (-not $m.Leak) "contents slide, ${nm}: the app never became visible on the interactive desktop"
+    }
     Complete-TestBody
 } finally {
     Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
@@ -750,4 +885,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099+T4151 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099+T4151+T4095 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

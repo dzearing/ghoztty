@@ -198,6 +198,7 @@ const slot_d2d_rt_end_draw = 49;
 const slot_d2d_dc_bitmap_from_dxgi = 62;
 const slot_d2d_dc_set_target = 74;
 const slot_dcomp_device_commit = 3;
+const slot_dcomp_device_wait_commit = 4;
 const slot_dcomp_device_create_target = 6;
 const slot_dcomp_device_create_visual = 7;
 const slot_dcomp_device_create_surface = 8;
@@ -2408,6 +2409,77 @@ pub const Host = struct {
             }
         }
         if (commit_now) try self.commit();
+    }
+
+    /// The compact contents card's slide over a composition-hosted page
+    /// (T4095): `px` (premultiplied, `w` x `h`) goes on piece 0 of `bv`,
+    /// whose container the first call hangs in the pane layer directly in
+    /// front of `page`, the page's container - so it rides the page's offset
+    /// and clip as the band and the card mirror do (the pane's `riders`).
+    /// The contents card's own slide target was the viewer host's, which
+    /// composes under the pane layer: the whole slide ran under the page.
+    /// Neither places nor commits; on an error `bv` may hold a part-built
+    /// slide the caller hands to `bandDrop`.
+    pub fn slideUpload(self: *Host, bv: *BandVis, page: Obj, px: []const u32, w: i32, h: i32) Error!void {
+        if (w <= 0 or h <= 0) return error.ComFailed;
+        if (px.len < @as(usize, @intCast(w)) * @as(usize, @intCast(h))) return error.ComFailed;
+        if (bv.visual != null and !self.bandCurrent(bv)) releaseBand(bv);
+        defer stage = "";
+        if (bv.visual == null) {
+            const root = try self.ensurePaneRoot();
+            stage = "slide-visual";
+            const vis = try self.newVisual();
+            bv.* = .{ .visual = vis, .epoch = self.rebuilds };
+            const kid = try self.newVisual();
+            bv.pieces[0] = kid;
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_add_visual)(vis, kid, at_front, null));
+            // Directly in front of the page's container (TRUE with a
+            // reference is "above it"), so under the band and the mirror.
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 1, page));
+        }
+        const kid = bv.pieces[0] orelse return error.ComFailed;
+        if (bv.surface == null or bv.sw != w or bv.sh != h) {
+            stage = "slide-surface";
+            if (bv.surface) |old| release(old);
+            bv.surface = null;
+            var surface: ?Obj = null;
+            // Premultiplied: the card's rounded corners are clear.
+            try check(slot(*const fn (Obj, u32, u32, u32, u32, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_surface)(self.dcomp, @intCast(w), @intCast(h), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED, &surface));
+            bv.surface = surface orelse return error.ComFailed;
+            bv.sw = w;
+            bv.sh = h;
+            try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_content)(kid, bv.surface.?));
+        }
+        stage = "slide-upload";
+        try self.drawRect(bv.surface.?, px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
+    }
+
+    /// Declare the slide on `bv`'s picture (T4095): its top at `y`, its x the
+    /// cubic `c` (seconds from now) until `span_s`, then `end_x` - host-client
+    /// pixels, inside the container the page's placement offsets. Uncommitted:
+    /// the page's placement commits it with the container's pose.
+    pub fn slidePlay(self: *Host, bv: *BandVis, y: i32, c: [4]f64, span_s: f64, end_x: f64) Error!void {
+        if (!self.bandCurrent(bv)) return error.Unavailable;
+        const kid = bv.pieces[0] orelse return error.ComFailed;
+        stage = "slide-animation";
+        defer stage = "";
+        var made: ?Obj = null;
+        try check(slot(*const fn (Obj, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_animation)(self.dcomp, &made));
+        const anim = made orelse return error.ComFailed;
+        // The visual keeps its own snapshot of the function once it is set.
+        defer release(anim);
+        try check(slot(*const fn (Obj, f64, f32, f32, f32, f32) callconv(.winapi) HRESULT, anim, slot_dcomp_anim_add_cubic)(anim, 0, @floatCast(c[0]), @floatCast(c[1]), @floatCast(c[2]), @floatCast(c[3])));
+        try check(slot(*const fn (Obj, f64, f32) callconv(.winapi) HRESULT, anim, slot_dcomp_anim_end)(anim, span_s, @floatCast(end_x)));
+        // The setter's animation form sits one slot before its value form.
+        try check(slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_offset_x - 1)(kid, anim));
+        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_offset_y)(kid, @floatFromInt(y)));
+    }
+
+    /// Wait for the last commit to reach DWM (T4095): a caller about to hide
+    /// the window the committed visual stands in for cannot open a frame with
+    /// neither on screen.
+    pub fn waitCommit(self: *Host) void {
+        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_wait_commit)(self.dcomp);
     }
 
     /// Drop `bv`'s references without touching a tree (a rebuilt host's).
