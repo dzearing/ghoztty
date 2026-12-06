@@ -2263,17 +2263,22 @@ pub const Host = struct {
         try self.drawRect(bv.surface.?, px, stride, .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom });
     }
 
-    /// Put `bv` at (`x`, `y`) in the client area - the page container's
+    /// Put `bv` at `at` (x, y) in the client area - the page container's
     /// offset - showing `pieces` of its picture (band-local, unused ones
-    /// empty). Commits only when `commit_now`: a caller about to place the
-    /// page commits both at once.
-    pub fn bandPlace(self: *Host, bv: *BandVis, x: i32, y: i32, pieces: [4]viewer_comp.Rect, commit_now: bool) Error!void {
+    /// empty). A null `at` leaves the offset where it is: whoever moves the
+    /// page (a layout pass, the divider drag's thread) owns it, and a
+    /// repaint that wrote its own stale copy back snapped the band a drag
+    /// step behind the page (T4078). Commits only when `commit_now`: a
+    /// caller about to place the page commits both at once.
+    pub fn bandPlace(self: *Host, bv: *BandVis, at: ?[2]i32, pieces: [4]viewer_comp.Rect, commit_now: bool) Error!void {
         if (!self.bandCurrent(bv)) return error.Unavailable;
         defer stage = "";
         stage = "band-place";
         const vis = bv.visual.?;
-        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
-        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(y)));
+        if (at) |xy| {
+            try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(xy[0])));
+            try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(xy[1])));
+        }
         for (bv.pieces, pieces) |p, c| {
             const kid = p orelse return error.ComFailed;
             const r: D2D1_RECT_F = .{

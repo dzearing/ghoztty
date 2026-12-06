@@ -58,7 +58,7 @@ pub const Cards = struct {
         const first = !h.bandCurrent(&self.vis);
         h.mirrorEnsure(&self.vis, page, src) catch return self.fail(h, id);
         if (first) log.info("viewer pane {s}: card mirror up in front of the page's container (T4084)", .{id});
-        h.bandPlace(&self.vis, x, y, .{ pieces[0], pieces[1], pieces[2], pieces[3] }, commit_now) catch return self.fail(h, id);
+        h.bandPlace(&self.vis, .{ x, y }, .{ pieces[0], pieces[1], pieces[2], pieces[3] }, commit_now) catch return self.fail(h, id);
         if (n != self.shown_n) {
             for (pieces[0..n]) |p| log.debug("viewer card piece pane={s} rect={d},{d},{d},{d}", .{ id, p.left, p.top, p.right, p.bottom });
         }

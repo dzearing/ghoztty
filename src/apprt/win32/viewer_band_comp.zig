@@ -61,8 +61,13 @@ pub const Band = struct {
         self.h = hgt;
         self.uploads +%= 1;
         if (first) log.info("viewer pane {s}: address band visual up in front of the page's container (T4078) {d}x{d}", .{ id, w, hgt });
-        log.debug("viewer band upload pane={s} size={d}x{d} stride={d} uploads={d}", .{ id, w, hgt, stride, self.uploads });
-        if (self.placed) self.apply(h, id, hole, true);
+        // A repaint re-clips the band to its new size and leaves its offset
+        // to whoever moves the page: mid-drag the thread's pose is ahead of
+        // `x`/`y` (the last layout pass), and writing that back with a commit
+        // put the bar a step behind the page (T4078's night-window film).
+        const moves = viewer_comp.bandUploadMoves(first);
+        log.debug("viewer band upload pane={s} size={d}x{d} stride={d} uploads={d} moves={}", .{ id, w, hgt, stride, self.uploads, moves });
+        if (self.placed) self.apply(h, id, hole, true, moves);
     }
 
     /// The page's container is about to be placed at (`x`, `y`): the band
@@ -74,10 +79,10 @@ pub const Band = struct {
         self.host_h = host_h;
         self.shown = shown;
         self.placed = true;
-        self.apply(h, id, hole, false);
+        self.apply(h, id, hole, false, true);
     }
 
-    fn apply(self: *Band, h: *chrome_comp.Host, id: []const u8, hole: ?viewer_comp.Rect, commit_now: bool) void {
+    fn apply(self: *Band, h: *chrome_comp.Host, id: []const u8, hole: ?viewer_comp.Rect, commit_now: bool, move: bool) void {
         if (!self.live(h)) return;
         const ext = viewer_comp.bandExtent(self.w, self.h, self.host_w, self.host_h);
         const pieces = viewer_comp.bandPieces(ext[0], ext[1], self.shown, hole);
@@ -89,7 +94,7 @@ pub const Band = struct {
                 log.info("viewer pane {s}: address band cuts the field out for the edit (T4078) field={d},{d},{d},{d}", .{ id, r.left, r.top, r.right, r.bottom });
             } else log.info("viewer pane {s}: address band whole again after the edit (T4078)", .{id});
         }
-        h.bandPlace(&self.vis, self.x, self.y, pieces, commit_now) catch self.fail(h, id);
+        h.bandPlace(&self.vis, if (move) .{ self.x, self.y } else null, pieces, commit_now) catch self.fail(h, id);
     }
 
     fn fail(self: *Band, h: *chrome_comp.Host, id: []const u8) void {

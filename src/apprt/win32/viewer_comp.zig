@@ -338,6 +338,22 @@ pub fn bandUploadRect(fresh: bool, stride: i32, w: i32, h: i32) Rect {
     return .{ .left = 0, .top = 0, .right = if (fresh) stride else @min(w, stride), .bottom = h };
 }
 
+/// Whether an upload (a repaint of the bar) writes the band's offset. Only
+/// the first one, which hangs a fresh visual at the origin: after that the
+/// offset belongs to whoever moves the page - the layout pass's
+/// `placeCompPage`, or the divider drag's thread writing the page and its
+/// riders on the compositor clock - and a repaint that wrote back the last
+/// pass's copy, with a commit, put the bar a drag step behind the page on
+/// the frames it landed (T4078's night-window film, Le 7-8 a drag).
+pub fn bandUploadMoves(first: bool) bool {
+    return first;
+}
+
+test "T4078: a repaint of the bar never moves the band, except the first" {
+    try std.testing.expect(bandUploadMoves(true));
+    try std.testing.expect(!bandUploadMoves(false));
+}
+
 test "T4078: bandPieces is the whole band with no hole, nothing when hidden" {
     const p = bandPieces(800, 40, true, null);
     try std.testing.expectEqual(Rect{ .left = 0, .top = 0, .right = 800, .bottom = 40 }, p[0]);
