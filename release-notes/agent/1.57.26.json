@@ -1,0 +1,9 @@
+{
+  "version": "1.57.26",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Under the side-by-side install, each session's shell helper now runs from its own frozen copy, so an update can retire the old version while every tab keeps running." }
+      ] }
+  ]
+}
