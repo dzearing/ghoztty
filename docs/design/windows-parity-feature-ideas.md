@@ -911,3 +911,11 @@ as the digest that showed them.
 - Hear when a long command finishes (new angle on screen-reader support: a pane out of view announces a long command's end, exit code and duration)
 - An update that checks itself, and steps back (new angle on going back to the release before: a post-update self-check that returns to the previous version on failure and says why)
 - Low memory trims Ghoztty before Windows kills anything (idle panes release graphics and oldest history under memory pressure, with one line saying what was freed)
+
+## 2026-12-06
+
+- Open a command's output as a document (right-click a command's output; it opens in a viewer pane, searchable and foldable, kept after the history scrolls it away)
+- Rerun when I save (right-click a command, "run again when files here change"; an eye on the sidebar row, Esc stops it)
+- See exactly what a crash report sends (new angle on the crash report that files itself: "show me" opens the report in a viewer with removed parts marked)
+- A frozen app comes back with every session (new angle on coming back after a crash: a frozen window restarts itself, re-attaches every session, and says it froze and when)
+- A freeze tells you what froze (the launch after a hang names the part that stopped and whether a newer release fixes it)
