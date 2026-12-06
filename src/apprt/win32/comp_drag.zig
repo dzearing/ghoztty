@@ -349,6 +349,30 @@ pub fn viewerPose(left: i32, top: i32, right: i32, bottom: i32, shows: bool, sha
     return comp_tree.Pose.of(at, comp_tree.clip(at, 0, shape));
 }
 
+/// Whether a divider drag move writes a composition-hosted viewer page ahead
+/// of its layout pass (T4149): only when the page's origin stays or moves out
+/// (left or up - the page grows past the edge it had). Filmed on 2026-12-06:
+/// written ahead on a step that moves the origin IN, the page led its own
+/// card and the divider bar by a frame (4-8 frames a drag, all on the shrink
+/// half); left to the pass on a step that moves it OUT, it trailed them (3-7
+/// frames, all on the grow half). `cur` is where the host is, `to` where the
+/// layout puts it, both top-level client px.
+pub fn viewerGoesAhead(cur_left: i32, cur_top: i32, to_left: i32, to_top: i32) bool {
+    return to_left <= cur_left and to_top <= cur_top;
+}
+
+test "viewerGoesAhead: a page whose origin moves in waits for the pass; out or still, it goes ahead (T4149)" {
+    // The divider moving right over a page on its right: origin in, wait.
+    try std.testing.expect(!viewerGoesAhead(1000, 40, 1008, 40));
+    // Back left: the page grows past its old left edge, ahead.
+    try std.testing.expect(viewerGoesAhead(1008, 40, 1000, 40));
+    // A page left of the divider: its origin stays, ahead (only its clip moves).
+    try std.testing.expect(viewerGoesAhead(10, 40, 10, 40));
+    // A horizontal divider moving down over a page below it: wait.
+    try std.testing.expect(!viewerGoesAhead(10, 400, 10, 409));
+    try std.testing.expect(viewerGoesAhead(10, 409, 10, 400));
+}
+
 /// Nearest-rank percentile of `samples` (sorted in place), 0 when empty.
 pub fn percentile(samples: []u32, pct: u32) u32 {
     if (samples.len == 0) return 0;

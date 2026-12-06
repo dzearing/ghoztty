@@ -18662,6 +18662,21 @@ fn compDragSerial() bool {
     return v;
 }
 
+var viewer_preplace_state: ?bool = null;
+
+/// `GHOZTTY_VIEWER_PREPLACE=1` (T4149): a divider drag move writes a
+/// composition-hosted viewer page ahead of its layout pass on EVERY step, as
+/// before T4149, for an A/B. By default only a step that moves the page's
+/// origin out goes ahead (`comp_drag.viewerGoesAhead`). 2026-12-06 night
+/// film, 1- and 4-pane vertical cells, three runs each: 8/5/3 and 2/5/5
+/// NAV-VS-PAGE frames with the knob, 1/0/2 and 0/1/0 without. Read once.
+fn viewerPreplaceOn() bool {
+    if (viewer_preplace_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_VIEWER_PREPLACE");
+    viewer_preplace_state = v;
+    return v;
+}
+
 /// Nanoseconds since this drag's first move, on the monotonic clock.
 fn compDragNow(self: *Window) u64 {
     const now = std.time.Instant.now() catch return 0;
@@ -18716,6 +18731,10 @@ fn compDragPass(self: *Window, now: u64, period: u64) void {
     // the panes' resized frames, and the thread must keep moving the edge
     // through exactly that. Each visual write takes the lock on its own
     // (`Surface.syncTreeVisual`, T2770).
+    // T4149: a composition-hosted viewer page is placed by this pass alone
+    // (`viewerPreplaceOn`), committed at once from its host's `WM_MOVE`.
+    // Holding that commit to the pass's end was filmed (2026-12-06) and made
+    // the page trail its window instead: 13 and 16 frames against 0 and 2.
     self.layoutSplitsLive();
     if (lt) |*t| self.frame_layout_us = t.read() / std.time.ns_per_us;
     if (self.comp_drag_sidebar_pending) {
@@ -18946,7 +18965,16 @@ fn preplaceDragVisuals(self: *Window) bool {
         if (view.viewer()) |vp| {
             if (vp.comp_visual == null) continue;
             const p = grid.placement(pane_stack_grid.viewId(view)) orelse continue;
-            const cv = vp.preplaceCompAt(self.leafRect(view, winRect(p.rect))) orelse continue;
+            const to = self.leafRect(view, winRect(p.rect));
+            // T4149: a step that moves the page's origin in leaves it to the
+            // pass that moves its window and the divider bar - written ahead,
+            // it led both by a frame (`comp_drag.viewerGoesAhead`). A
+            // sidebar-edge drag keeps T4097's measured model.
+            if (self.dragging_split and !viewerPreplaceOn()) {
+                const cur = childClientRect(self.hwnd.?, h) orelse continue;
+                if (!comp_drag.viewerGoesAhead(cur.left, cur.top, to.left, to.top)) continue;
+            }
+            const cv = vp.preplaceCompAt(to) orelse continue;
             if (cdt != null and !self.dragging_split and n_sb_viewers < sb_viewers.len) {
                 sb_viewers[n_sb_viewers] = .{ .id = pane_stack_grid.viewId(view), .cv = cv };
                 n_sb_viewers += 1;
