@@ -107,6 +107,32 @@ pub fn latchWait(now: i64, clock: ?Clock, lead: i64, span: i64, margin: i64) i64
     return until + margin;
 }
 
+/// T4154: a held right or bottom edge GROW (`GHOZTTY_RESIZE_GROW_LATCH`)
+/// keeps its content back until `WM_WINDOWPOSCHANGED`, right after the frame
+/// change, and waits out any latch that would fall between the end of
+/// `WM_WINDOWPOSCHANGING` and the end of that release, so the frame and the
+/// content it was drawn for reach the same compose. The span it guards is
+/// measured on every step (`foldSpan`); this is the guess before the first.
+pub const frame_span_default_us: u64 = 1500;
+
+/// The measured span is kept inside these bounds, in microseconds: under the
+/// floor a guard would be no guard at all, and over the ceiling the wait it
+/// buys (up to the span) would cost the drag its rate.
+pub const frame_span_min_us: u64 = 300;
+pub const frame_span_max_us: u64 = 6000;
+
+/// Fold one measured frame-change span into the running estimate, in ticks.
+/// A longer step raises the estimate at once - the guard must cover the slow
+/// steps, since one that runs past the estimate can straddle a latch - while
+/// shorter ones lower it a quarter of the gap at a time. Clamped to
+/// `[lo, hi]`; a `prev` of 0 or less takes the sample as it is.
+pub fn foldSpan(prev: i64, sample: i64, lo: i64, hi: i64) i64 {
+    const s = std.math.clamp(sample, lo, hi);
+    if (prev <= 0) return s;
+    if (s >= prev) return s;
+    return std.math.clamp(prev - @divTrunc(prev - s, 4), lo, hi);
+}
+
 const testing = std.testing;
 
 // 120 Hz at a 10 MHz QPC: 83_333 ticks a t_period, t_lead 34_000, t_span 15_000.
@@ -192,4 +218,34 @@ test "the wait never exceeds the burst span plus the margin" {
         try testing.expect(w >= 0);
         try testing.expect(w <= t_span + t_margin);
     }
+}
+
+test "T4154: foldSpan rises at once, falls by a quarter, stays in bounds" {
+    const lo: i64 = 3_000;
+    const hi: i64 = 60_000;
+    // The first sample is taken as it is.
+    try testing.expectEqual(@as(i64, 12_000), foldSpan(0, 12_000, lo, hi));
+    // A slower step raises it at once.
+    try testing.expectEqual(@as(i64, 20_000), foldSpan(12_000, 20_000, lo, hi));
+    // A faster one lowers it a quarter of the gap.
+    try testing.expectEqual(@as(i64, 17_000), foldSpan(20_000, 8_000, lo, hi));
+    // Clamped both ways, the sample and the result.
+    try testing.expectEqual(@as(i64, hi), foldSpan(12_000, 900_000, lo, hi));
+    try testing.expectEqual(@as(i64, lo), foldSpan(0, 10, lo, hi));
+    try testing.expectEqual(@as(i64, lo), foldSpan(lo, -5, lo, hi));
+    // A run of fast steps converges on them.
+    var e: i64 = hi;
+    var i: usize = 0;
+    while (i < 64) : (i += 1) e = foldSpan(e, 9_000, lo, hi);
+    try testing.expect(e >= 9_000 and e <= 9_010);
+}
+
+test "T4154: a grow's guard waits out a latch inside the measured span" {
+    // The same arithmetic as the burst, over the frame-change span: a latch
+    // 5_000 ticks ahead of a 12_000-tick span is waited out, one 20_000
+    // ahead is not.
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    const latch: i64 = 1_000_000 - t_lead;
+    try testing.expectEqual(@as(i64, 5_000 + t_margin), latchWait(latch - 5_000, c, t_lead, 12_000, t_margin));
+    try testing.expectEqual(@as(i64, 0), latchWait(latch - 20_000, c, t_lead, 12_000, t_margin));
 }

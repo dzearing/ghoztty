@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-06T04:13:56-08:00",
-    "commit":  "3079eef430",
+    "generated":  "2026-12-06T05:52:48-08:00",
+    "commit":  "ec919f1a82",
     "uncommitted":  [
-                        "test/win32/viewer-comp.ps1"
+                        "test/win32/edge-drag-rate.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -164,7 +164,7 @@
                   "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
                   "test/win32/drag-stall.ps1":  "36b674516b5f2b1f0aadbc410fa98ebd63073fd3e6b0ec8e1f87554f695816cc",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
-                  "test/win32/edge-drag-rate.ps1":  "d3174f3054e632ebaeb43044527ec959feeadd0654e6e23a29247cc4d63242f2",
+                  "test/win32/edge-drag-rate.ps1":  "172529fd5e86b8dd826c356d6da41af9fa856796e479f3f0a97b2e4f58321525",
                   "test/win32/exec-user-env.ps1":  "2320afd696e761ea6c0c3850cd3df9b0a893aedb1da9e9863df4014d35ee2ea1",
                   "test/win32/exit-reason.ps1":  "0ca75a25399950b555b7ba59118f8dab9a0313d5a4189296e88d4910e66e98ff",
                   "test/win32/fail-transcript.ps1":  "96961e5658923dda19ea6d47e0c671b62c31229a983dfc25f4ff9a0051831fbe",

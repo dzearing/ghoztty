@@ -64,6 +64,21 @@
 #      `frame-swaps`, no hold timeout) and, in the viewer scene, the viewer
 #      host's move (`frame-moves`; none in row3).
 #
+# -GrowLatch (T4154) measures GHOZTTY_RESIZE_GROW_LATCH against the shipped
+# pre-layout, both traced: a right/bottom edge GROW is held to the frame
+# change, and the end of WM_WINDOWPOSCHANGING first waits out any DWM latch
+# inside the measured span from there to the end of the release. Whether the
+# frame and the content then share a compose is the night film's question;
+# off the input desktop:
+#   J. the guard ran on growing steps (`grow-latch-go`) and measured each one
+#      (`grow-latch-span`, one per go), the measured span stays in its
+#      bounds, the grow's chrome commit went up at the frame change
+#      (`frame-commit`), no held frame ran out the renderer's hold timeout, a
+#      viewer host's move was held too (viewer scene), a shrink is left as
+#      shipped (no shrink pre-layout), the shipped arm logs no guard at all,
+#      and a step costs no more than -BurstBudgetPct of the shipped step and
+#      holds -MinFps.
+#
 # -ContentArms (T2609 step 1) measures instead WHERE a step's time goes: the
 # shipped path in three arms of GHOZTTY_RESIZE_NO_CONTENT (src/apprt/win32/
 # resize_content.zig) - `content` (`0`: every step resizes the terminals),
@@ -122,6 +137,7 @@ param(
     [switch]$ContentArms,
     [switch]$Burst,
     [switch]$AtFrame,
+    [switch]$GrowLatch,
     [int]$BurstBudgetPct = 150,
     [switch]$Trace,
     [switch]$ReleaseSandbox,
@@ -361,8 +377,10 @@ function Measure-Scene([string]$scene, [string]$mode) {
     else { Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue }
     if ($mode -eq 'atframe') { $env:GHOZTTY_RESIZE_COMMIT_AT_FRAME = '1' }
     else { Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue }
-    # Both -Burst (and -AtFrame) arms trace, so the rate compares like with like.
-    if ($Burst -or $AtFrame -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
+    if ($mode -eq 'growlatch') { $env:GHOZTTY_RESIZE_GROW_LATCH = '1' }
+    else { Remove-Item env:GHOZTTY_RESIZE_GROW_LATCH -ErrorAction SilentlyContinue }
+    # Both -Burst (and -AtFrame, -GrowLatch) arms trace, so the rate compares like with like.
+    if ($Burst -or $AtFrame -or $GrowLatch -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
     # T2601's negative control: the pre-T2788 shape, context on the pane window.
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_PANE_GL_HELPER = '0' }
     # T2773's negative control: the viewer's bounds sync back inside the batch.
@@ -406,6 +424,7 @@ function Measure-Scene([string]$scene, [string]$mode) {
         Remove-Item env:GHOZTTY_RESIZE_NO_CONTENT -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_RESIZE_GROW_LATCH -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_PANE_GL_HELPER -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_VIEWER_SYNC_INLINE -ErrorAction SilentlyContinue
@@ -423,7 +442,7 @@ try {
     Rep "  exe:   $exe"
     Rep "  $Steps steps of $StepPx px, posted $StepMs ms apart; budget: grow <= $GrowBudgetPct% of no-prelayout, >= $MinFps fps"
     Rep ''
-    $modes = if ($ContentArms) { @('content', 'held', 'empty') } elseif ($Burst) { @('burst', 'prelayout') } elseif ($AtFrame) { @('atframe', 'prelayout') } else { @('prelayout', 'noprelayout') }
+    $modes = if ($ContentArms) { @('content', 'held', 'empty') } elseif ($Burst) { @('burst', 'prelayout') } elseif ($AtFrame) { @('atframe', 'prelayout') } elseif ($GrowLatch) { @('growlatch', 'prelayout') } else { @('prelayout', 'noprelayout') }
     foreach ($scene in 'row3', 'viewer') {
         foreach ($mode in $modes) {
             $r = Measure-Scene $scene $mode
@@ -529,7 +548,38 @@ try {
             }
         }
     }
-    foreach ($scene in @(if (-not $ContentArms -and -not $Burst -and -not $AtFrame) { 'row3', 'viewer' })) {
+    if ($GrowLatch) {
+        foreach ($scene in 'row3', 'viewer') {
+            $g = $all["$scene/growlatch"]; $p = $all["$scene/prelayout"]
+            if ($null -eq $g.shrink -or $null -eq $g.grow -or $null -eq $p.grow -or $null -eq $p.shrink) { Assert $false "J. $scene has grow-latch and shipped samples"; continue }
+            $text = if (Test-Path $g.log) { Get-Content $g.log } else { @() }
+            $go = @($text | Select-String -SimpleMatch 'resize trace grow-latch-go').Count
+            $waits = @($text | Select-String -SimpleMatch 'resize trace grow-latch-wait').Count
+            $spans = @($text | Select-String -SimpleMatch 'resize trace grow-latch-span').Count
+            $fc = @($text | Select-String -SimpleMatch 'resize trace frame-commit').Count
+            $tout = @($text | Select-String -SimpleMatch 'swap-hold-timeout').Count
+            $fmv = @($text | Select-String -SimpleMatch 'resize trace frame-moves').Count
+            $est = @($text | Select-String -Pattern 'grow-latch-span sample_us=(\d+) est_us=(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[2].Value })
+            $lastEst = if ($est.Count -gt 0) { $est[$est.Count - 1] } else { -1 }
+            Rep ("  {0,-7} grow-latch trace: go={1} waits={2} spans={3} frame-commit={4} timeouts={5} frame-moves={6} last-est={7}us" -f $scene, $go, $waits, $spans, $fc, $tout, $fmv, $lastEst)
+            Assert ($go -gt 0 -and $spans -eq $go) "J. $scene the guard ran on growing steps and measured each one (go=$go, spans=$spans)"
+            Assert ($lastEst -ge 300 -and $lastEst -le 6000) "J. $scene the measured span stays inside its bounds (last estimate ${lastEst}us)"
+            Assert ($fc -ge $go) "J. $scene every guarded grow's chrome was committed at the frame change ($fc commits, $go guarded)"
+            Assert ($tout -eq 0) "J. $scene no held frame ran out the renderer's hold timeout ($tout did)"
+            if ($scene -eq 'viewer') {
+                Assert ($fmv -gt 0) "J. viewer the viewer host's move was held to the frame change ($fmv steps)"
+            }
+            Assert ($g.shrink.Prelayouts -eq $p.shrink.Prelayouts) "J. $scene a shrink is left as shipped ($($g.shrink.Prelayouts) pre-laid with the switch, $($p.shrink.Prelayouts) shipped)"
+            $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
+            Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the shipped path never runs the guard (negative control for the trace)"
+            foreach ($dir in 'grow', 'shrink') {
+                $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
+                Assert ($g.$dir.MeanUs -le $limit -and $g.$dir.Fps -ge $MinFps) `
+                    "J. $scene a grow-latch $dir step costs $($g.$dir.MeanUs)us at $($g.$dir.Fps) fps, budget ${limit}us ($BurstBudgetPct% of $($p.$dir.MeanUs)us) and $MinFps fps"
+            }
+        }
+    }
+    foreach ($scene in @(if (-not $ContentArms -and -not $Burst -and -not $AtFrame -and -not $GrowLatch) { 'row3', 'viewer' })) {
         $on = $all["$scene/prelayout"]; $off = $all["$scene/noprelayout"]
         if ($null -eq $on.grow -or $null -eq $off.grow) { Assert $false "B/C. $scene has both grow samples"; continue }
         Assert ($on.grow.Prelayouts -gt 0 -and $off.grow.Prelayouts -eq 0) `

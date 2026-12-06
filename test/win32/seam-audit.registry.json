@@ -420,6 +420,11 @@
             "unset": "shipped-elsewhere",
             "note": "T3968. unset = the chrome commits in the size pass, which is what ships; set only by edge-drag-rate.ps1 -AtFrame's atframe arm, whose prelayout arm runs it unset."
         },
+        "GHOZTTY_RESIZE_GROW_LATCH": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T4154. unset = a right/bottom edge grow is presented in WM_WINDOWPOSCHANGING, which is what ships; set only by edge-drag-rate.ps1 -GrowLatch's growlatch arm, whose prelayout arm runs it unset."
+        },
         "GHOZTTY_RESIZE_TRACE": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

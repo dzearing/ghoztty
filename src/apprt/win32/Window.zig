@@ -941,6 +941,16 @@ prelayout_under: ?resize_prelayout.Rect = null,
 /// wait and repaint) and the viewer hosts' moves (`frame_moves`) are held
 /// with them since T4083, and released at the same point.
 frame_hold: bool = false,
+/// T4154: the held step is a right or bottom edge GROW under
+/// `GHOZTTY_RESIZE_GROW_LATCH`, so `growLatchGuard` waits out a latch before
+/// the frame changes.
+frame_hold_grow: bool = false,
+/// T4154: when `growLatchGuard` let the frame change go (QPC ticks), 0 when it
+/// did not run; `releaseFrameHold` measures the span from here.
+grow_latch_mark: i64 = 0,
+/// T4154: the measured span from the end of `WM_WINDOWPOSCHANGING` to the end
+/// of the held release (`resize_burst.foldSpan`), in QPC ticks; 0 = not yet.
+grow_latch_span: i64 = 0,
 /// T4083: the commit-at-frame pre-layout is running, so `placeLeaf` records a
 /// shown viewer host's move in `frame_moves` instead of making it.
 frame_defer_moves: bool = false,
@@ -22738,6 +22748,8 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     self.prelayout_laid = null;
     self.page_grow_step = null;
     if (self.hwnd) |h| self.releaseFrameHold(h);
+    self.frame_hold_grow = false;
+    self.grow_latch_mark = 0;
     if (self.tab_count == 0 or prelayoutOff()) return;
     const hwnd = self.hwnd orelse return;
     var wr: w32.RECT = undefined;
@@ -22785,7 +22797,11 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // compose late (the 2026-12-06 film: bar and page one step short, bare
     // desk in the strip). Presented here instead, a grow's overhang is
     // clipped by the old frame until it lands - T2578's grow, unchanged.
-    const at_frame = !burst and commitAtFrame() and (edge_grow == null or growHoldOn());
+    // T4154: `GHOZTTY_RESIZE_GROW_LATCH` holds a grow too, on its own, and
+    // `growLatchGuard` then keeps a latch out of the frame change's span.
+    const grow_latch = !burst and edge_grow != null and growLatchOn();
+    const at_frame = grow_latch or (!burst and commitAtFrame() and (edge_grow == null or growHoldOn()));
+    self.frame_hold_grow = grow_latch;
     self.burst_len = 0;
     self.burst_active = burst or at_frame;
     self.frame_moves_len = 0;
@@ -22990,11 +23006,95 @@ fn commitAtFrame() bool {
     return v;
 }
 
+var grow_latch_state: ?bool = null;
+
+/// `GHOZTTY_RESIZE_GROW_LATCH` (T4154): a right or bottom edge GROW is held
+/// to the frame change (as `GHOZTTY_RESIZE_GROW_HOLD` does under
+/// commit-at-frame), and the end of `WM_WINDOWPOSCHANGING` first waits out
+/// any latch that would fall between the frame change and that release. Off
+/// until a night film shows it beating the default. Read once.
+fn growLatchOn() bool {
+    if (grow_latch_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_GROW_LATCH");
+    grow_latch_state = v;
+    return v;
+}
+
+/// The end of a held grow's `WM_WINDOWPOSCHANGING` (T4154). Filmed
+/// 2026-12-06: a grow presented before the frame change showed a step AHEAD
+/// on 11 of 63 frames, and one held to `WM_WINDOWPOSCHANGED` a step BEHIND on
+/// 13 - each time a latch split the content from the frame. So the frame
+/// change waits here until the next latch is clear of the span from now to
+/// the end of the release (measured each step, `noteGrowLatchSpan`): frame
+/// and content then go up on one compose. A no-op unless the step is held.
+fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
+    self.grow_latch_mark = 0;
+    if (!self.frame_hold or !self.frame_hold_grow) return;
+    var freq: i64 = 0;
+    if (w32.QueryPerformanceFrequency(&freq) == 0 or freq <= 0) return;
+    const f: u64 = @intCast(freq);
+    var now: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&now);
+    const span: i64 = if (self.grow_latch_span > 0)
+        self.grow_latch_span
+    else
+        @intCast(resize_burst.ticks(resize_burst.frame_span_default_us, f));
+    const wait = resize_burst.latchWait(
+        now,
+        composeClock(),
+        @intCast(resize_burst.ticks(resize_burst.latch_lead_us, f)),
+        span,
+        @intCast(resize_burst.ticks(resize_burst.latch_margin_us, f)),
+    );
+    if (wait > 0) {
+        resizeTrace("grow-latch-wait", hwnd);
+        // Spin: bounded by the span plus the margin (under 6.3 ms), far
+        // finer than the timer tick.
+        const until = now + wait;
+        while (true) {
+            var t: i64 = 0;
+            _ = w32.QueryPerformanceCounter(&t);
+            if (t >= until) break;
+            std.atomic.spinLoopHint();
+        }
+    }
+    resizeTrace("grow-latch-go", hwnd);
+    var mark: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&mark);
+    self.grow_latch_mark = mark;
+}
+
+/// After a held grow's release (T4154): fold the span from `growLatchGuard`'s
+/// go to now into `grow_latch_span`, so the next step guards what this one
+/// actually took.
+fn noteGrowLatchSpan(self: *Window, hwnd: w32.HWND) void {
+    const mark = self.grow_latch_mark;
+    if (mark == 0) return;
+    self.grow_latch_mark = 0;
+    var freq: i64 = 0;
+    if (w32.QueryPerformanceFrequency(&freq) == 0 or freq <= 0) return;
+    const f: u64 = @intCast(freq);
+    var now: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&now);
+    resizeTrace("grow-latch-released", hwnd);
+    self.grow_latch_span = resize_burst.foldSpan(
+        self.grow_latch_span,
+        now - mark,
+        @intCast(resize_burst.ticks(resize_burst.frame_span_min_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.frame_span_max_us, f)),
+    );
+    if (resizeTraceOn()) resize_trace.line("resize trace grow-latch-span sample_us={d} est_us={d}", .{
+        @divTrunc((now - mark) * std.time.us_per_s, freq),
+        @divTrunc(self.grow_latch_span * std.time.us_per_s, freq),
+    });
+}
+
 /// Commit what `prelayoutForPos` held for the frame change (T3968). A no-op
 /// when nothing is held, so every way out of a step may call it.
 fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     if (!self.frame_hold) return;
     self.frame_hold = false;
+    defer self.noteGrowLatchSpan(hwnd);
     // T4083: the viewer hosts move first, and the desk they uncover is
     // painted into the still-held chrome, so all of it commits below at once.
     if (self.frame_moves_len > 0) {
@@ -25825,6 +25925,8 @@ pub fn windowWndProc(
             window.noteEdgeMotion(wp);
             const r = w32.DefWindowProcW(hwnd, msg, wparam, lparam);
             window.prelayoutForPos(wp);
+            // T4154: a held grow keeps a latch out of the frame change.
+            window.growLatchGuard(hwnd);
             return r;
         },
         w32.WM_WINDOWPOSCHANGED => {
