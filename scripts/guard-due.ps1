@@ -1140,6 +1140,19 @@ $GuardTable = @(
             'src\build\GhosttyLauncher.zig'
         )
     },
+    # The side-by-side update's install step (T4118, T4088 step 2): extract to
+    # app-<v>.partial, check, promote, flip current.json; a killed extract or a
+    # bad payload leaves the old version current.
+    [pscustomobject]@{
+        Name   = 'sbs-apply'
+        Script = 'test\win32\sbs-apply.ps1'
+        Stamp  = 'test\win32\sbs-apply.stamp.json'
+        Covers = @(
+            'test\win32\sbs-apply.ps1',
+            'src\apprt\win32\update_sbs.zig',
+            'src\apprt\win32\sbs_layout.zig'
+        )
+    },
     # A new window opens in the focused pane's directory, never System32,
     # under session persistence (T144/T185): the CLI verb, the home fallback,
     # the config template self-heal and the agent-side cwd forwarding.

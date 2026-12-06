@@ -1,0 +1,471 @@
+//! The side-by-side update's install step (T4088 step 2, T4118): put a new
+//! version beside the running one and point the stable launcher at it. No
+//! msiexec, no file the running app holds, and no moment at which the install
+//! root has no runnable version in it.
+//!
+//! The layout is `sbs_layout.zig`'s:
+//!
+//!     <root>\current.json      {"version":"<v>","previous":"<old>"}
+//!     <root>\app-<old>\...     the running build, untouched
+//!     <root>\app-<v>\...       the new build, written by `apply`
+//!
+//! `apply(root, zip, version)`, in order:
+//!  1. `app-<v>` already complete (a re-apply after a crash between steps 4
+//!     and 5): skip straight to the flip.
+//!  2. Extract the release ZIP into `app-<v>.partial`. The launcher never
+//!     looks at that name (`appDirVersion` refuses it), so a half-written
+//!     folder is invisible to it, however the extract ends.
+//!  3. Find the payload (the portable ZIP's single `Ghoztty\` root, or the
+//!     folder itself) and refuse it unless every image the launcher can be
+//!     asked to start is there and non-empty.
+//!  4. Rename the payload to `app-<v>`: the one step that makes the version
+//!     visible, and a rename, so the folder appears complete or not at all.
+//!  5. Write `current.json` to a temp file, flush it, and
+//!     `MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH)` it over the old one.
+//!
+//! A failure at any step before 5 leaves `current.json` untouched, so the old
+//! version stays current and runnable: the T4088 guarantee "a failed extract
+//! leaves the old version current". Step 5 itself is one rename.
+//!
+//! What this module does NOT do yet (T4118's follow-ups): choose the ZIP asset
+//! and verify its hash, decide when the app runs it, and relaunch through the
+//! launcher. Its only caller today is `runFromEnv`, a DEBUG-ONLY entry the
+//! acceptance script (`test\win32\sbs-apply.ps1`) drives.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const Allocator = std.mem.Allocator;
+
+const layout = @import("sbs_layout.zig");
+
+const log = std.log.scoped(.win32_update_sbs);
+
+/// Every image the stable launcher can be installed as, and so every name it
+/// may be asked to start out of `app-<v>`. A payload missing one of them would
+/// make that entry point fall back to an OLDER folder while the others ran the
+/// new one: the split-brain this layout exists to rule out.
+pub const required_images = [_][]const u8{ "ghoztty.exe", "ghoztty.com", "ghoztty-agent.exe" };
+
+/// Suffix of the extraction folder. Not a version token (`parseVersion`
+/// refuses `1.2.3.partial`), so the launcher can never pick it.
+pub const partial_suffix = ".partial";
+
+/// The DEBUG-ONLY entry: `GHOZTTY_SBS_APPLY=<root>|<zip>|<version>`.
+pub const env_var = "GHOZTTY_SBS_APPLY";
+
+/// DEBUG-ONLY seam: fail the extract after this many entries, standing in for
+/// a killed or crashed extract (T4088 acceptance: "kill the extract midway").
+pub const fail_after_seam_var = "GHOZTTY_SBS_FAIL_AFTER";
+
+pub const ApplySpec = struct {
+    root: []const u8,
+    zip: []const u8,
+    version: []const u8,
+};
+
+/// Parse `<root>|<zip>|<version>`. Null when any part is missing or the
+/// version is not one the layout accepts as a single path component.
+pub fn parseSpec(raw: []const u8) ?ApplySpec {
+    var it = std.mem.splitScalar(u8, raw, '|');
+    const root = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    const zip = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    const version = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    if (it.next() != null) return null;
+    if (root.len == 0 or zip.len == 0) return null;
+    if (layout.parseVersion(version) == null) return null;
+    return .{ .root = root, .zip = zip, .version = version };
+}
+
+/// `app-<v>`.
+pub fn appDirName(buf: []u8, version: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}{s}", .{ layout.app_dir_prefix, version });
+}
+
+/// `app-<v>.partial`.
+pub fn partialDirName(buf: []u8, version: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}{s}{s}", .{ layout.app_dir_prefix, version, partial_suffix });
+}
+
+/// The bytes `current.json` holds after a flip. `previous` (the version that
+/// was current before, when there was a usable one) is what a rollback
+/// (T4121) flips back to; the launcher ignores it.
+pub fn currentJson(buf: []u8, version: []const u8, previous: ?[]const u8) ![]const u8 {
+    // Both tokens passed `parseVersion`, whose character set has nothing JSON
+    // would need escaped, so plain formatting is exact.
+    std.debug.assert(layout.parseVersion(version) != null);
+    if (previous) |p| {
+        if (layout.parseVersion(p) != null and !std.ascii.eqlIgnoreCase(p, version))
+            return std.fmt.bufPrint(buf, "{{\"version\":\"{s}\",\"previous\":\"{s}\"}}\n", .{ version, p });
+    }
+    return std.fmt.bufPrint(buf, "{{\"version\":\"{s}\"}}\n", .{version});
+}
+
+/// The `previous` a flip to `version` writes, from the `current.json` it
+/// replaces: that file's version, or - when the flip re-applies the version
+/// already current - that file's own `previous`, so a re-apply never loses the
+/// rollback target. Null when the old file is unusable.
+pub fn previousFor(alloc: Allocator, old_bytes: []const u8, version: []const u8) ?[]const u8 {
+    const cur = layout.parseCurrent(alloc, old_bytes) orelse return null;
+    if (!std.ascii.eqlIgnoreCase(cur, version)) return cur;
+    const body = if (std.mem.startsWith(u8, old_bytes, "\xEF\xBB\xBF")) old_bytes[3..] else old_bytes;
+    const Shape = struct { previous: ?[]const u8 = null };
+    const parsed = std.json.parseFromSlice(Shape, alloc, body, .{ .ignore_unknown_fields = true }) catch return null;
+    defer parsed.deinit();
+    const prev = std.mem.trim(u8, parsed.value.previous orelse return null, " \t\r\n");
+    if (layout.parseVersion(prev) == null) return null;
+    return alloc.dupe(u8, prev) catch null;
+}
+
+/// Where in the extracted tree the build sits.
+pub const PayloadAt = enum {
+    /// Under the ZIP's single top-level folder (the portable ZIP's `Ghoztty\`).
+    rooted,
+    /// At the top of the extraction folder.
+    top,
+};
+
+/// Choose the payload: the ZIP's common root folder when it holds the app,
+/// else the top when IT does, else nothing.
+pub fn pickPayload(common_root: []const u8, rooted_has_exe: bool, top_has_exe: bool) ?PayloadAt {
+    if (common_root.len > 0 and rooted_has_exe) return .rooted;
+    if (top_has_exe) return .top;
+    return null;
+}
+
+/// The install root and version of a build running from a side-by-side
+/// layout, from its own exe path: `<root>\app-<v>\ghoztty.exe`. Null for any
+/// other install (the MSI's flat `INSTALLDIR`, a portable unpack, zig-out).
+pub const RunningFrom = struct {
+    root: []const u8,
+    version: []const u8,
+};
+
+pub fn runningFrom(exe_path: []const u8) ?RunningFrom {
+    const dir = std.fs.path.dirnameWindows(exe_path) orelse return null;
+    const root = std.fs.path.dirnameWindows(dir) orelse return null;
+    const version = layout.appDirVersion(std.fs.path.basenameWindows(dir)) orelse return null;
+    return .{ .root = root, .version = version };
+}
+
+// =============================================================================
+// The OS half
+// =============================================================================
+
+pub const ApplyError = error{
+    BadVersion,
+    NoPayload,
+    IncompletePayload,
+    ForcedFailure,
+} || anyerror;
+
+pub const Outcome = enum {
+    /// Extracted, promoted, flipped.
+    installed,
+    /// `app-<v>` was already complete; only `current.json` was written.
+    reflipped,
+};
+
+/// Install `zip` as `app-<version>` under `root` and make it current. See the
+/// file comment for the order and what each failure leaves behind.
+pub fn apply(alloc: Allocator, root: []const u8, zip: []const u8, version: []const u8) ApplyError!Outcome {
+    if (layout.parseVersion(version) == null) return error.BadVersion;
+
+    var arena_state = std.heap.ArenaAllocator.init(alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var root_dir = try std.fs.cwd().openDir(root, .{});
+    defer root_dir.close();
+
+    var name_buf: [layout.max_version_len + 32]u8 = undefined;
+    const app_name = try arena.dupe(u8, try appDirName(&name_buf, version));
+    const partial_name = try arena.dupe(u8, try partialDirName(&name_buf, version));
+
+    // 1. Already there and complete: a re-apply only flips.
+    if (hasAllImages(root_dir, app_name)) {
+        log.info("sbs apply: {s} already complete; flipping only", .{app_name});
+        try flip(arena, root_dir, version);
+        return .reflipped;
+    }
+    // An incomplete app-<v> was not made by `apply` (step 4 renames only a
+    // complete payload); clear it so the rename below has somewhere to land.
+    root_dir.deleteTree(app_name) catch |err| {
+        log.err("sbs apply: an incomplete {s} could not be cleared: {}", .{ app_name, err });
+        return err;
+    };
+
+    // 2. Extract, into a name the launcher cannot see. A leftover from an
+    //    earlier interrupted attempt is cleared first.
+    try root_dir.deleteTree(partial_name);
+    try root_dir.makeDir(partial_name);
+    var partial_dir = try root_dir.openDir(partial_name, .{});
+    var partial_open = true;
+    defer if (partial_open) partial_dir.close();
+
+    const common_root = extract(arena, zip, partial_dir) catch |err| {
+        log.err("sbs apply: extracting {s} failed: {}; current.json untouched", .{ zip, err });
+        return err;
+    };
+
+    // 3. Find the payload and check it is whole.
+    const rooted_has_exe = common_root.len > 0 and fileNonEmpty(partial_dir, common_root, "ghoztty.exe");
+    const top_has_exe = fileNonEmpty(partial_dir, "", "ghoztty.exe");
+    const at = pickPayload(common_root, rooted_has_exe, top_has_exe) orelse {
+        log.err("sbs apply: {s} holds no ghoztty.exe at its top or under '{s}'", .{ zip, common_root });
+        return error.NoPayload;
+    };
+    const payload_rel = switch (at) {
+        .rooted => common_root,
+        .top => "",
+    };
+    for (required_images) |img| {
+        if (!fileNonEmpty(partial_dir, payload_rel, img)) {
+            log.err("sbs apply: the payload is missing {s}; refusing it", .{img});
+            return error.IncompletePayload;
+        }
+    }
+    partial_dir.close();
+    partial_open = false;
+
+    // 4. Promote with one rename.
+    switch (at) {
+        .top => try root_dir.rename(partial_name, app_name),
+        .rooted => {
+            const from = try std.fs.path.join(arena, &.{ partial_name, common_root });
+            try root_dir.rename(from, app_name);
+            root_dir.deleteTree(partial_name) catch |err|
+                log.warn("sbs apply: the emptied {s} was not removed: {}", .{ partial_name, err });
+        },
+    }
+
+    // 5. Flip.
+    try flip(arena, root_dir, version);
+    log.warn("sbs apply: installed {s} and made it current", .{app_name});
+    return .installed;
+}
+
+/// Write `current.json` atomically: temp file, flushed, then one
+/// `MoveFileEx(REPLACE_EXISTING | WRITE_THROUGH)` over the old file.
+fn flip(arena: Allocator, root_dir: std.fs.Dir, version: []const u8) !void {
+    const previous: ?[]const u8 = blk: {
+        const bytes = root_dir.readFileAlloc(arena, layout.current_file, layout.max_current_bytes + 1) catch break :blk null;
+        break :blk previousFor(arena, bytes, version);
+    };
+
+    var body_buf: [2 * layout.max_version_len + 48]u8 = undefined;
+    const body = try currentJson(&body_buf, version, previous);
+
+    var tmp_buf: [64]u8 = undefined;
+    const pid: u32 = if (comptime builtin.os.tag == .windows) std.os.windows.GetCurrentProcessId() else 0;
+    const tmp_name = try std.fmt.bufPrint(&tmp_buf, "{s}.tmp-{d}", .{ layout.current_file, pid });
+    {
+        const f = try root_dir.createFile(tmp_name, .{ .truncate = true });
+        defer f.close();
+        try f.writeAll(body);
+        try f.sync();
+    }
+    errdefer root_dir.deleteFile(tmp_name) catch {};
+
+    if (comptime builtin.os.tag == .windows) {
+        const windows = std.os.windows;
+        const from = try root_dir.realpathAlloc(arena, tmp_name);
+        const root_path = try root_dir.realpathAlloc(arena, ".");
+        const to = try std.fs.path.join(arena, &.{ root_path, layout.current_file });
+        const from_w = try std.unicode.wtf8ToWtf16LeAllocZ(arena, from);
+        const to_w = try std.unicode.wtf8ToWtf16LeAllocZ(arena, to);
+        try windows.MoveFileExW(from_w.ptr, to_w.ptr, windows.MOVEFILE_REPLACE_EXISTING | windows.MOVEFILE_WRITE_THROUGH);
+    } else {
+        try root_dir.rename(tmp_name, layout.current_file);
+    }
+    log.info("sbs apply: current.json -> {s} (previous {s})", .{ version, previous orelse "none" });
+}
+
+/// Extract every entry of `zip_path` into `dest` and return the ZIP's common
+/// top-level folder ("" when the entries do not share one).
+fn extract(arena: Allocator, zip_path: []const u8, dest: std.fs.Dir) ![]const u8 {
+    const file = try std.fs.cwd().openFile(zip_path, .{});
+    defer file.close();
+    var read_buf: [64 * 1024]u8 = undefined;
+    var fr = file.reader(&read_buf);
+
+    var diag: std.zip.Diagnostics = .{ .allocator = arena };
+    const options: std.zip.ExtractOptions = .{ .allow_backslashes = true, .diagnostics = &diag };
+
+    const fail_after = forcedFailAfter(arena);
+    var iter = try std.zip.Iterator.init(&fr);
+    var filename_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var n: usize = 0;
+    while (try iter.next()) |entry| : (n += 1) {
+        if (fail_after) |limit| if (n >= limit) {
+            log.warn("sbs apply: {s}={d}; failing the extract after {d} entries", .{ fail_after_seam_var, limit, n });
+            return error.ForcedFailure;
+        };
+        try entry.extract(&fr, options, &filename_buf, dest);
+        try diag.nextFilename(filename_buf[0..entry.filename_len]);
+    }
+    if (n == 0) return error.NoPayload;
+    return diag.root_dir;
+}
+
+fn forcedFailAfter(arena: Allocator) ?usize {
+    if (comptime builtin.mode != .Debug) return null;
+    const raw = std.process.getEnvVarOwned(arena, fail_after_seam_var) catch return null;
+    return std.fmt.parseUnsigned(usize, std.mem.trim(u8, raw, " \t\r\n"), 10) catch null;
+}
+
+fn fileNonEmpty(dir: std.fs.Dir, sub: []const u8, name: []const u8) bool {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const path = if (sub.len == 0) name else std.fmt.bufPrint(&path_buf, "{s}\\{s}", .{ sub, name }) catch return false;
+    const st = dir.statFile(path) catch return false;
+    return st.kind == .file and st.size > 0;
+}
+
+fn hasAllImages(root_dir: std.fs.Dir, app_name: []const u8) bool {
+    for (required_images) |img| {
+        if (!fileNonEmpty(root_dir, app_name, img)) return false;
+    }
+    return true;
+}
+
+/// Called from `main` before anything else exists (beside the msiexec
+/// applier's `runFromEnv`). Null for a normal start. DEBUG-ONLY until T4118's
+/// app wiring defines the shipping entry: a release build never honours it.
+pub fn runFromEnv(alloc: Allocator) ?u8 {
+    if (comptime builtin.os.tag != .windows) return null;
+    if (comptime builtin.mode != .Debug) return null;
+
+    const raw = std.process.getEnvVarOwned(alloc, env_var) catch return null;
+    defer alloc.free(raw);
+    if (raw.len == 0) return null;
+
+    const stderr = std.fs.File.stderr();
+    const spec = parseSpec(raw) orelse {
+        stderr.writeAll("SBS APPLY MALFORMED\n") catch {};
+        return 2;
+    };
+    const outcome = apply(alloc, spec.root, spec.zip, spec.version) catch |err| {
+        var buf: [256]u8 = undefined;
+        const line = std.fmt.bufPrint(&buf, "SBS APPLY FAILED {s}\n", .{@errorName(err)}) catch "SBS APPLY FAILED\n";
+        stderr.writeAll(line) catch {};
+        return 1;
+    };
+    var buf: [128]u8 = undefined;
+    const line = std.fmt.bufPrint(&buf, "SBS APPLY OK {s} {s}\n", .{ @tagName(outcome), spec.version }) catch "SBS APPLY OK\n";
+    stderr.writeAll(line) catch {};
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+
+const testing = std.testing;
+
+test "parseSpec: the three parts, trimmed, with a version the layout accepts" {
+    const s = parseSpec("C:\\Users\\x\\Programs\\Ghoztty|C:\\t\\Ghoztty-portable-1.57.14-x64.zip| 1.57.14 ").?;
+    try testing.expectEqualStrings("C:\\Users\\x\\Programs\\Ghoztty", s.root);
+    try testing.expectEqualStrings("C:\\t\\Ghoztty-portable-1.57.14-x64.zip", s.zip);
+    try testing.expectEqualStrings("1.57.14", s.version);
+
+    for ([_][]const u8{
+        "",
+        "C:\\r|C:\\z.zip",
+        "|C:\\z.zip|1.0.0",
+        "C:\\r||1.0.0",
+        "C:\\r|C:\\z.zip|..\\evil",
+        "C:\\r|C:\\z.zip|1.0.0|extra",
+    }) |bad| {
+        if (parseSpec(bad) != null) {
+            std.debug.print("accepted: '{s}'\n", .{bad});
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+test "folder names: the partial name is never a version folder" {
+    var buf: [128]u8 = undefined;
+    try testing.expectEqualStrings("app-1.57.14", try appDirName(&buf, "1.57.14"));
+    const p = try partialDirName(&buf, "1.57.14");
+    try testing.expectEqualStrings("app-1.57.14.partial", p);
+    try testing.expect(layout.appDirVersion(p) == null);
+}
+
+test "currentJson: what the launcher parses back, with previous for rollback" {
+    const a = testing.allocator;
+    var buf: [256]u8 = undefined;
+
+    const first = try currentJson(&buf, "1.57.14", null);
+    try testing.expectEqualStrings("{\"version\":\"1.57.14\"}\n", first);
+    const v1 = layout.parseCurrent(a, first).?;
+    defer a.free(v1);
+    try testing.expectEqualStrings("1.57.14", v1);
+
+    const next = try currentJson(&buf, "1.57.15", "1.57.14");
+    try testing.expectEqualStrings("{\"version\":\"1.57.15\",\"previous\":\"1.57.14\"}\n", next);
+    const v2 = layout.parseCurrent(a, next).?;
+    defer a.free(v2);
+    try testing.expectEqualStrings("1.57.15", v2);
+
+    // A re-flip to the same version does not name itself as previous.
+    try testing.expectEqualStrings("{\"version\":\"1.57.15\"}\n", try currentJson(&buf, "1.57.15", "1.57.15"));
+}
+
+test "previousFor: the old version, or the old previous on a re-apply" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    try testing.expectEqualStrings("1.0.0", previousFor(a, "{\"version\":\"1.0.0\"}", "1.0.1").?);
+    try testing.expectEqualStrings("1.0.0", previousFor(a, "{\"version\":\"1.0.1\",\"previous\":\"1.0.0\"}", "1.0.1").?);
+    try testing.expect(previousFor(a, "{\"version\":\"1.0.1\"}", "1.0.1") == null);
+    try testing.expect(previousFor(a, "{\"version\":\"1.0.1\",\"previous\":\"..\\\\x\"}", "1.0.1") == null);
+    try testing.expect(previousFor(a, "garbage", "1.0.1") == null);
+}
+
+test "pickPayload: the portable ZIP's root, a flat ZIP, and neither" {
+    try testing.expectEqual(PayloadAt.rooted, pickPayload("Ghoztty", true, false).?);
+    try testing.expectEqual(PayloadAt.top, pickPayload("", false, true).?);
+    // A common root that does not hold the app (e.g. every entry under share/)
+    // falls back to the top.
+    try testing.expectEqual(PayloadAt.top, pickPayload("share", false, true).?);
+    try testing.expect(pickPayload("Ghoztty", false, false) == null);
+    try testing.expect(pickPayload("", false, false) == null);
+}
+
+test "runningFrom: only an exe inside app-<v> is a side-by-side install" {
+    const r = runningFrom("C:\\Users\\x\\AppData\\Local\\Programs\\Ghoztty\\app-1.57.14\\ghoztty.exe").?;
+    try testing.expectEqualStrings("C:\\Users\\x\\AppData\\Local\\Programs\\Ghoztty", r.root);
+    try testing.expectEqualStrings("1.57.14", r.version);
+
+    try testing.expect(runningFrom("C:\\Users\\x\\AppData\\Local\\Programs\\Ghoztty\\ghoztty.exe") == null);
+    try testing.expect(runningFrom("D:\\git\\ghoztty\\zig-out\\bin\\ghoztty.exe") == null);
+    try testing.expect(runningFrom("C:\\G\\app-1.57.14.partial\\ghoztty.exe") == null);
+    try testing.expect(runningFrom("ghoztty.exe") == null);
+}
+
+test "apply: a complete app-<v> is only re-flipped, atomically, naming previous" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    // The extract path needs a real ZIP, which zig 0.15.2 cannot write
+    // (its deflate compressor is a stub); the acceptance script builds one
+    // with .NET and drives `apply` end to end. Here: the reflip path on a
+    // hand-made complete folder, and the flip's file contents.
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    try tmp.dir.makePath("app-1.0.1");
+    var path_buf: [64]u8 = undefined;
+    for (required_images) |img| {
+        const f = try tmp.dir.createFile(try std.fmt.bufPrint(&path_buf, "app-1.0.1\\{s}", .{img}), .{});
+        defer f.close();
+        try f.writeAll("MZ");
+    }
+    try tmp.dir.writeFile(.{ .sub_path = "current.json", .data = "{\"version\":\"1.0.0\"}" });
+
+    const root = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    defer testing.allocator.free(root);
+    const outcome = try apply(testing.allocator, root, "C:\\does-not-matter.zip", "1.0.1");
+    try testing.expectEqual(Outcome.reflipped, outcome);
+
+    const bytes = try tmp.dir.readFileAlloc(testing.allocator, "current.json", 4096);
+    defer testing.allocator.free(bytes);
+    try testing.expectEqualStrings("{\"version\":\"1.0.1\",\"previous\":\"1.0.0\"}\n", bytes);
+    // No temp file is left beside it.
+    var it = tmp.dir.iterate();
+    while (try it.next()) |e| try testing.expect(!std.mem.startsWith(u8, e.name, "current.json.tmp"));
+}

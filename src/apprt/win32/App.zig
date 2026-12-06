@@ -91,6 +91,7 @@ const install_location = @import("install_location.zig");
 const update_apply = @import("update_apply.zig");
 const update_auto_apply = @import("update_auto_apply.zig");
 const update_install = @import("update_install.zig");
+const update_sbs = @import("update_sbs.zig");
 const config_watch = @import("config_watch.zig");
 const update_reopen = @import("update_reopen.zig");
 const app_restart = @import("app_restart.zig");
@@ -14025,6 +14026,9 @@ pub fn runRelaunchGuard(alloc: Allocator) ?u8 {
 ///
 /// A DECL on the apprt for the same reason `runRelaunchGuard` is one.
 pub fn runUpdateApplier(alloc: Allocator) ?u8 {
+    // The side-by-side install step (T4118), debug-only until its app wiring
+    // lands; null on every ordinary start.
+    if (update_sbs.runFromEnv(alloc)) |code| return code;
     return update_install.runFromEnv(alloc);
 }
 

@@ -25,6 +25,9 @@ test {
     // its own root and is not reached from here, so this line is the only
     // thing that runs these tests.
     _ = @import("win32/sbs_layout.zig");
+    // ...and the update step that installs app-<v> beside the running one and
+    // flips current.json (T4118).
+    _ = @import("win32/update_sbs.zig");
     // The update-download progress panel (T1195). Its LAYOUT is the part a
     // lane can check - the paint needs a desktop - and a panel whose rows
     // overlap at 1.5x is a panel nobody can read the status line off.
