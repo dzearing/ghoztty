@@ -1,16 +1,17 @@
 {
     "guard":  "update-apply",
     "script":  "test/win32/update-apply.ps1",
-    "generated":  "2026-12-06T10:01:35-08:00",
-    "commit":  "fd0fe5d61b",
+    "generated":  "2026-12-06T11:59:21-08:00",
+    "commit":  "96bf2a076f",
     "uncommitted":  [
-                        "src/apprt/win32/install_location.zig"
+                        "src/apprt/win32/update_apply.zig",
+                        "src/apprt/win32/update_install.zig"
                     ],
     "files":  {
                   "src/apprt/win32/install_location.zig":  "bc78752e54e3aa8c9370941b0e5ff6a7f103fdba506fe5ec7f6d0442e8b77d4c",
-                  "src/apprt/win32/update_apply.zig":  "3c1dc00f07f7af391e6b2531c9a25b720abe5b097183480f63e6a68cf523f119",
+                  "src/apprt/win32/update_apply.zig":  "5ddd3bb63d5fb1c8b2c28717d73118fd52759c76fe369062e5ed9d5556a49b11",
                   "src/apprt/win32/update_check.zig":  "13e8ac4b266317922da50d83449bdc6ab5a35ce061471dc49df4aefcc42eae5d",
-                  "src/apprt/win32/update_install.zig":  "9523be7a31405350edf0795f6be857b756468b3de3bf4a259703e90cfd35f2b5",
+                  "src/apprt/win32/update_install.zig":  "96d956f01893508ba414ce24d828ab864f3689e9d175832af9f911c3cef5f2d7",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
                   "test/win32/update-apply.ps1":  "246ffffc4826ce5ef3cd70d14d66bb507bda06dd420e871b0b862933c3657c6d"
               },

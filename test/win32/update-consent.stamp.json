@@ -1,17 +1,17 @@
 {
     "guard":  "update-consent",
     "script":  "test/win32/update-consent.ps1",
-    "generated":  "2026-11-24T20:27:11-08:00",
-    "commit":  "fe9b21c28",
+    "generated":  "2026-12-06T12:01:58-08:00",
+    "commit":  "96bf2a076f",
     "uncommitted":  [
-
+                        "src/apprt/win32/update_install.zig"
                     ],
     "files":  {
                   "src/apprt/win32/confirm_dialog_layout.zig":  "17e33492e711719692c1628bb6a72d8934eebc8e666b40fdb517e65469874708",
                   "src/apprt/win32/confirm_dialog_window.zig":  "d8c2e7ee21bfa93507d2f09ad06f79faa743cdb290444231ad7273dbe140b6c0",
                   "src/apprt/win32/ConfirmDialog.zig":  "2ca1b50613e150804e35bcf9754a120724fbe199b9676f3717abb63f89ff4008",
                   "src/apprt/win32/tray_notify.zig":  "438ad677381ef9f53b06473e00de87530b524a401fc78cad5414a5e26cc4480f",
-                  "src/apprt/win32/update_install.zig":  "9523be7a31405350edf0795f6be857b756468b3de3bf4a259703e90cfd35f2b5",
+                  "src/apprt/win32/update_install.zig":  "96d956f01893508ba414ce24d828ab864f3689e9d175832af9f911c3cef5f2d7",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
                   "test/win32/update-consent.ps1":  "517612970c1552db2ab81a772712b7eab145162f65f0d043e2de6df081505bf9"
               },

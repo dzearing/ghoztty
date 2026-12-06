@@ -1,0 +1,19 @@
+{
+    "guard":  "quit-deadline",
+    "script":  "test/win32/quit-deadline.ps1",
+    "generated":  "2026-12-06T12:20:39-08:00",
+    "commit":  "96bf2a076f",
+    "uncommitted":  [
+                        "src/apprt/win32/quit_deadline.zig",
+                        "test/win32/quit-deadline.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/quit_deadline.zig":  "4e5bceff28fb8d7df45abe598ac94a1a94f58b856e3cc59f3e2b710edb3bc983",
+                  "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
+                  "test/win32/quit-deadline.ps1":  "9fd23eb2a79d08af0feea1b2d9318d1f02b4f442ede9686700d5efa359371c86"
+              },
+    "code":  {
+                 "test/win32/lib/ApplierSandbox.ps1":  "code1:3d41e1bfcdd50de97efd44c8aea391dee98a6858f650e0895d2717466a551476",
+                 "test/win32/quit-deadline.ps1":  "code1:6b7c419459e65137433a6bc277926438a01e6e714218483950c0b8ed87493e92"
+             }
+}

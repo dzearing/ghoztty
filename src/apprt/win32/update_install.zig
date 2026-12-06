@@ -63,10 +63,9 @@ const log = std.log.scoped(.win32_update_install);
 /// The environment variable that turns a `ghoztty.exe` start into an applier.
 pub const env_var = "GHOZTTY_UPDATE_APPLY";
 
-/// Hard cap on how long the applier waits for the app to exit. Far above a
-/// normal quit and low enough that an app which hangs forever does not leave
-/// an applier resident.
-const max_app_wait_ms: i64 = 2 * std.time.ms_per_min;
+/// Hard cap on how long the applier waits for the app to exit (defined beside
+/// the app's quit deadline that must beat it, T4147).
+const max_app_wait_ms = update_apply.max_app_wait_ms;
 
 /// How long msiexec is allowed to take. A per-user MSI of this size installs
 /// in seconds; ten minutes is "something is very wrong", not "be patient".

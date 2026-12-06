@@ -91,6 +91,7 @@ const install_location = @import("install_location.zig");
 const update_apply = @import("update_apply.zig");
 const update_auto_apply = @import("update_auto_apply.zig");
 const update_install = @import("update_install.zig");
+const quit_deadline = @import("quit_deadline.zig");
 const update_sbs = @import("update_sbs.zig");
 const config_watch = @import("config_watch.zig");
 const update_reopen = @import("update_reopen.zig");
@@ -2979,6 +2980,8 @@ pub fn terminate(self: *App) void {
     // quit that began is the fact worth keeping, and a crash partway
     // through still writes its own line after this one.
     exit_reason.recordExit("user-quit");
+    // T4147: the stage a quit deadline names if teardown hangs from here.
+    markTeardown(.flush);
 
     self.stopQuitTimer();
 
@@ -3052,6 +3055,7 @@ pub fn terminate(self: *App) void {
     // in-flight requests, and the window it peeks is about to be destroyed.
     gui_pump.uninstall();
 
+    markTeardown(.ipc_drain);
     // Stop the IPC listener while msg_hwnd is still alive (a request could
     // be mid-marshal; deinit joins the listener thread).
     if (self.ipc_server) |*server| {
@@ -3060,8 +3064,10 @@ pub fn terminate(self: *App) void {
     }
 
     // T4071: the watcher threads post to msg_hwnd; join them before it goes.
+    markTeardown(.config_watch);
     self.config_watch_set.stop();
 
+    markTeardown(.msg_window);
     if (self.msg_hwnd) |hwnd| {
         // T992: stop handing this window out as the clipboard owner before it
         // is destroyed — a stale handle there would fail every later open.
@@ -3077,6 +3083,7 @@ pub fn terminate(self: *App) void {
     }
 
     // Deinit and free all Window containers.
+    markTeardown(.windows);
     const alloc = self.core_app.alloc;
     for (self.windows.items) |window| {
         window.deinit();
@@ -3093,6 +3100,7 @@ pub fn terminate(self: *App) void {
     // Every window finalized its own parked closes on the way out (T1825);
     // this ends anything left over, while the agent link is still up to
     // carry the CLOSE.
+    markTeardown(.agent_link);
     self.close_undo.deinit();
 
     // Tear down the shared local-agent connection AFTER every window (and its
@@ -3104,6 +3112,7 @@ pub fn terminate(self: *App) void {
     // Same ordering rule for the remote machines' warm connections (T461): every
     // chooser is gone with its window above, so every lease is released and this
     // is only mopping up an entry a borrow still held.
+    markTeardown(.bookkeeping);
     self.machine_pool.deinit();
 
     // Free the IPC target registry (keys are owned).
@@ -3151,7 +3160,10 @@ pub fn terminate(self: *App) void {
 
     // Releases the shared environment; the client DLL stays loaded on purpose
     // (see `webview2.Host.client_dll`).
+    markTeardown(.webview);
     self.webview2_host.deinit();
+
+    markTeardown(.finishing);
 
     if (self.viewer_class_atom != 0) {
         _ = w32.UnregisterClassW(ViewerPane.CLASS_NAME, self.hinstance);
@@ -3179,6 +3191,7 @@ pub fn terminate(self: *App) void {
     }
 
     self.config.deinit();
+    markTeardown(.after_terminate);
 }
 
 /// Wake up the message loop from any thread by posting a message
@@ -13091,6 +13104,7 @@ fn applyStagedUpdate(self: *App) void {
     };
     log.warn("update: applier armed, quitting to install", .{});
     recordUpdateClose(self.core_app.alloc, .updater);
+    armQuitDeadline("quit-to-install (manual)");
     self.quit_requested = true;
     w32.PostQuitMessage(0);
 }
@@ -13220,6 +13234,7 @@ fn maybeAutoApplyUpdate(self: *App, moment: update_auto_apply.Moment) bool {
     };
     log.warn("update: applier armed, quitting to install", .{});
     recordUpdateClose(alloc, .updater);
+    armQuitDeadline("quit-to-install (auto)");
     if (moment == .tick) {
         self.quit_requested = true;
         w32.PostQuitMessage(0);
@@ -13505,6 +13520,9 @@ pub fn restartApp(self: *App, kind: app_restart.Kind) app_restart.Outcome {
     _ = w32.AllowSetForegroundWindow(w32.ASFW_ANY);
 
     log.warn("restart: quitting for the relaunch guard (kind={s})", .{@tagName(kind)});
+    // The relaunch guard waits for this process to exit, exactly as the
+    // update applier does; a stuck teardown would strand it the same way.
+    armQuitDeadline("restart");
     self.quit_requested = true;
     w32.PostQuitMessage(0);
     return .quitting;
@@ -13526,6 +13544,82 @@ pub fn scheduleHandoffQuit(self: *App) void {
     // app that is gone, so its forward fails and it says so.
     self.quit_requested = true;
     w32.PostQuitMessage(0);
+}
+
+/// Where teardown is (T4147), for the quit deadline's report. Written by the
+/// GUI thread as `terminate` walks its stages, read by the watchdog thread.
+var teardown_stage = std.atomic.Value(u8).init(@intFromEnum(quit_deadline.Stage.run_loop));
+/// Set once a deadline is armed, so a second request never starts a second
+/// watchdog.
+var quit_deadline_armed = std.atomic.Value(bool).init(false);
+/// Debug seam: the stage teardown parks in forever (`quit_deadline.test_stall_env`).
+var teardown_test_stall: ?quit_deadline.Stage = null;
+
+/// Give a quit that something outside this process is waiting on - the update
+/// applier, the restart's relaunch guard - one deadline for ALL of teardown
+/// (T4147). T4144 bounded the IPC drain; this bounds everything else, because
+/// any other join or wait hanging in `terminate` left the same half-quit:
+/// windows up, IPC dead, and the update never installed. Past
+/// `quit_deadline.budget_ms` the watchdog logs the stage teardown is stuck in
+/// and ends the process. Call it AFTER the quit is committed (the applier is
+/// armed), never for an ordinary quit, which nobody outside is waiting on.
+fn armQuitDeadline(why: []const u8) void {
+    if (quit_deadline_armed.swap(true, .acq_rel)) return;
+    if (comptime build_config.is_debug) {
+        if (std.process.getEnvVarOwned(std.heap.page_allocator, quit_deadline.test_stall_env)) |raw| {
+            defer std.heap.page_allocator.free(raw);
+            teardown_test_stall = quit_deadline.parseTestStall(raw);
+            if (teardown_test_stall) |s| log.warn("quit deadline: TEST SEAM - teardown will stall in stage={s}", .{s.text()});
+        } else |_| {}
+        if (std.process.getEnvVarOwned(std.heap.page_allocator, quit_deadline.test_off_env)) |raw| {
+            defer std.heap.page_allocator.free(raw);
+            if (std.mem.eql(u8, std.mem.trim(u8, raw, " \t\r\n"), "1")) {
+                log.warn("quit deadline: TEST SEAM - no deadline armed for {s}", .{why});
+                return;
+            }
+        } else |_| {}
+    }
+    const started = std.time.milliTimestamp();
+    const t = std.Thread.spawn(.{}, quitDeadlineThread, .{started}) catch |err| {
+        // No watchdog costs the guarantee, not the quit.
+        log.err("quit deadline: could not start the watchdog ({t}); quitting without one", .{err});
+        return;
+    };
+    t.detach();
+    log.warn("quit deadline: armed for {s}; teardown has {d} ms before the process ends itself", .{ why, quit_deadline.budget_ms });
+}
+
+fn quitDeadlineThread(started_ms: i64) void {
+    while (true) {
+        const elapsed: u64 = @intCast(@max(0, std.time.milliTimestamp() - started_ms));
+        if (quit_deadline.expired(elapsed)) break;
+        const step_ms: u64 = @min(quit_deadline.budget_ms - elapsed, 1000);
+        std.Thread.sleep(step_ms * std.time.ns_per_ms);
+    }
+    const stage: quit_deadline.Stage = @enumFromInt(teardown_stage.load(.acquire));
+    log.err(
+        "quit deadline: teardown still in stage={s} after {d} ms (layout flushed={}); ending the process so the waiting update/relaunch can run",
+        .{ stage.text(), quit_deadline.budget_ms, stage.flushed() },
+    );
+    exit_reason.recordExit("quit-deadline");
+    // TerminateProcess, not ExitProcess: ExitProcess runs DLL detach under the
+    // loader lock, which the stuck thread may be holding - the one shape this
+    // must not hang on. Everything worth keeping was written synchronously.
+    const self_process: std.os.windows.HANDLE = @ptrFromInt(std.math.maxInt(usize));
+    _ = std.os.windows.kernel32.TerminateProcess(self_process, 0);
+}
+
+/// Record that teardown reached `stage` (T4147). With the Debug stall seam
+/// naming this stage, park here forever, so the acceptance proves the deadline
+/// is what ends the quit.
+fn markTeardown(stage: quit_deadline.Stage) void {
+    teardown_stage.store(@intFromEnum(stage), .release);
+    if (comptime build_config.is_debug) {
+        if (teardown_test_stall) |s| if (s == stage) {
+            log.warn("quit deadline: TEST SEAM - stalling teardown in stage={s}", .{s.text()});
+            while (true) std.Thread.sleep(std.time.ns_per_s);
+        };
+    }
 }
 
 /// `%LOCALAPPDATA%\ghoztty\update-reopen[-debug]` (T1208). Caller frees.

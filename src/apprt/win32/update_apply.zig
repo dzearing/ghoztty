@@ -276,6 +276,12 @@ test "isApplierImage: both applier shapes, and nothing else (T3429)" {
 /// day, which is what it did on 2026-10-26.
 pub const report_timeout_ms: u32 = 10 * 60 * 1000;
 
+/// Hard cap on how long the applier waits for the app to exit. Far above a
+/// normal quit and low enough that an app which hangs forever does not leave
+/// an applier resident. The app's own quit deadline (`quit_deadline.budget_ms`,
+/// T4147) sits well inside it, so a stuck teardown ends before this runs out.
+pub const max_app_wait_ms: i64 = 2 * std.time.ms_per_min;
+
 /// How the applier process is told what to do: `<pid>|<msi>|<exe>`.
 /// Same shape and same reasoning as `relaunch_guard.Spec` — neither a Windows
 /// path nor a decimal pid can contain `|`, so nothing needs escaping.

@@ -8556,6 +8556,21 @@ $GuardTable = @(
             'test\win32\quit-queued-ipc.ps1'
         )
     },
+    # One deadline over ALL of a quit-to-install's teardown (T4147): the budget
+    # against the IPC drain bound and the applier's wait is unit-tested, but
+    # whether a stalled stage really ends in an exit, an install and a reopen
+    # is only answered by the running app and a real applier. App.zig (where
+    # the watchdog lives) is left out for the usual reason.
+    [pscustomobject]@{
+        Name   = 'quit-deadline'
+        Script = 'test\win32\quit-deadline.ps1'
+        Stamp  = 'test\win32\quit-deadline.stamp.json'
+        Covers = @(
+            'src\apprt\win32\quit_deadline.zig',
+            'test\win32\quit-deadline.ps1',
+            'test\win32\lib\ApplierSandbox.ps1'
+        )
+    },
     # The pane stash (T1827): the model's invariants are unit-tested in every
     # lane, but whether the window actually hides, sizes, refuses and restores
     # a stashed pane is only answered by the acceptance script. Covers the pure

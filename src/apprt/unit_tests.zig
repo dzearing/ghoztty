@@ -1086,6 +1086,10 @@ test {
     // and which stage it is stuck in (T2934), same no-OS-imports deal.
     _ = @import("win32/ipc_stall_report.zig");
 
+    // The overall deadline on a quit-to-install (T4147): budget vs the IPC
+    // drain bound and the applier's wait, and the Debug stall seam's parse.
+    _ = @import("win32/quit_deadline.zig");
+
     // The dial behind `+new-remote-window`, carried off the GUI thread
     // (T3022): job lifetime across listener and worker, and the CLI sentences.
     _ = @import("win32/ipc_remote_dial.zig");
