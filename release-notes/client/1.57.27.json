@@ -1,0 +1,14 @@
+{
+  "version": "1.57.27",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "A side-by-side install now updates itself by unpacking the new version beside the running one and reopening on it, never through msiexec." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A quit-to-install that hangs anywhere in teardown now ends itself after 30 s, so the update still installs and the app reopens." },
+        { "text": "A divider drag that widens a composition-hosted web viewer no longer flashes a black bar down its right edge while the page catches up." }
+      ] }
+  ]
+}
