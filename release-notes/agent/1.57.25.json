@@ -1,0 +1,9 @@
+{
+  "version": "1.57.25",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Under the side-by-side install, the link handler, the sign-in agent entry and the PATH entry now name the stable launcher instead of the version folder." }
+      ] }
+  ]
+}
