@@ -172,6 +172,14 @@ $Registry = @(
         Marker = 'RECOVER INCOMPLETE'
     }
     [pscustomobject]@{ Label = 'APP GONE'; Kind = 'status' }
+    # T4145: APP WEDGED is recover's exit 6 - the app's process is up but +list
+    # fails, so nothing is launched. Demonstrated by H29 of go-loop-guard.ps1
+    # against a live stand-in process. APP STARTING is the same exit inside the
+    # app's start grace: a wait, not a verdict on the app.
+    [pscustomobject]@{ Label = 'APP WEDGED'; Kind = 'gate'; Demo = $Loop
+        Marker = 'APP WEDGED'
+    }
+    [pscustomobject]@{ Label = 'APP STARTING'; Kind = 'status' }
     [pscustomobject]@{ Label = 'RECOVERED'; Kind = 'status' }
 
     # --- what claim DELEGATES ----------------------------------------------

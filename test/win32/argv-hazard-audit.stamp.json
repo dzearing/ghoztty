@@ -1,10 +1,13 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-05T20:58:27-08:00",
-    "commit":  "0935433a22",
+    "generated":  "2026-12-05T22:12:10-08:00",
+    "commit":  "a578640401",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/go-loop-exec.ps1",
+                        "scripts/go-loop-watchdog.ps1",
+                        "scripts/guard-due.ps1",
+                        "scripts/lib/AppState.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -51,12 +54,12 @@
                   "scripts/git-commit-guard.ps1":  "a568ed03637f1a50351013bba4c585896d412ab22756462fdd783187a9661bef",
                   "scripts/glass-viewer-onscreen.ps1":  "402d6bedef7961f660a9806dd9cb9bea09da4050b8bee78a0755ba8ceb528685",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
-                  "scripts/go-loop-exec.ps1":  "f113d1977d39422a94eaf81d226acff8ff0e5666a88367995be2940daa204d7f",
+                  "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
                   "scripts/go-loop-health.ps1":  "87ca2bf518da426b05fb607d5afcc0c0c80ed21d4b7a57b8e23c459c2ef0fcf0",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
-                  "scripts/go-loop-watchdog.ps1":  "37f19f9ce08a701645b7267fea8411125b9112d83ef5ff0cbddb8e380f058d67",
-                  "scripts/guard-due.ps1":  "9b708450f7feb725070e95935388e4d83b813ac14c2d5fa1919f45d62f8c1e9e",
+                  "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
+                  "scripts/guard-due.ps1":  "05e08607f68a9e991a62c65ccb06781ca7a0b93d81168c1144e0dc0816afe69f",
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
                   "scripts/hero-glide-onscreen.ps1":  "7cf782f147ced57d6aa2aa4437dbff6974d6118f08765c778ee6fcb418799317",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -68,6 +71,7 @@
                   "scripts/ledger-dupes.ps1":  "925bdaab83d54c0917554c09d98a48f3fb90e26c6e1c89be2d2570d6dbb224e2",
                   "scripts/lib/AcceptanceFresh.ps1":  "6cca87511a61fdad80d2a407552895a85edd2134a0e0426cd6fa0f37ad055f8b",
                   "scripts/lib/AcceptanceParallel.ps1":  "d92236aa748b8ce95aa5f80ff1d7d2555c66fbade2df466e167d1d8a56cdfa0c",
+                  "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/ArpVersion.ps1":  "dbeb04f3e14abfdef93e62eb5863b58f6f57bbba814b80607cd2e0194922e9e6",
                   "scripts/lib/BuildCache.ps1":  "14dd97677fbcf5fdc56626b738642e1760a404a04bc2f66dbdc6468d7e0810ff",
                   "scripts/lib/CacheHeal.ps1":  "bb92061df13f3bb78fa31d29189c9f73df17491bba56c145ddbb8a793e3e8404",

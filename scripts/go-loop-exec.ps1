@@ -37,7 +37,9 @@
 # Exit codes: 0 primary (carry on), 3 stood down (stop), 4 stopped by request
 #             (the queue is drained; do not pick a task), 5 resume/recover did
 #             not bring the loop back, 2 error (recover: an app IS running, so
-#             whatever failed was not this).
+#             whatever failed was not this), 6 recover: the app is running but
+#             WEDGED (its process is up, +list fails) - lock released, nothing
+#             launched, the app named (T4145).
 #
 #   powershell -NoProfile -File scripts\go-loop-exec.ps1 claim
 #   powershell -NoProfile -File scripts\go-loop-exec.ps1 list
@@ -82,6 +84,12 @@ param(
     # claim: the instant the daily-digest check is judged against (T1262).
     # Defaults to now; the harness passes one so "before 05:00" is reachable.
     [datetime]$DigestAsOf = [datetime]::MinValue,
+    # recover (T4145): the process that means "the app is running" when +list
+    # fails (default: the GUI exe -GhozttyExe names) and the app log quoted for
+    # a wedged app. Test seams.
+    [string]$AppExePath,
+    [string]$AppLogPath = (Join-Path $env:LOCALAPPDATA 'ghoztty\ghoztty.log'),
+    [int]$AppStartGraceSeconds = 30,
     [switch]$Json
 )
 
@@ -97,6 +105,8 @@ if (-not $GhozttyExe) {
     $installed = Join-Path $env:LOCALAPPDATA 'Programs\Ghoztty\ghoztty.exe'
     if (Test-Path $installed) { $GhozttyExe = $installed }
 }
+. (Join-Path $PSScriptRoot 'lib\AppState.ps1')
+if (-not $AppExePath) { $AppExePath = Resolve-GhozttyAppExePath $GhozttyExe }
 $lockScript = Join-Path $PSScriptRoot 'go-loop-lock.ps1'
 # New-LoopPromptFile (T210). Functions only, no side effects at load.
 . (Join-Path $PSScriptRoot 'loop-session.ps1')
@@ -396,6 +406,23 @@ switch ($Action) {
             "  Whatever failed, it was not 'there is nowhere to type'. Read the reset's own"
             "  log first: %TEMP%\reset-context-last.log (or /tmp/reset-context-last.log)."
             exit 2
+        }
+        # T4145: "+list does not answer" is not "no app". With the app's own exe
+        # still running, the app is WEDGED (2026-12-05: a T4144 half-quit), and
+        # launching another copy only hands it argv and exits - three times in an
+        # hour that day. Say what is wrong, give up the lock (this session's UI is
+        # in that wedged app, so the watchdog must be free to take over once it
+        # is closed), and launch nothing. Exit 6: its own code, because neither
+        # 2 (an app answers) nor 5 (a launch did not come back) is what happened.
+        $appState = Get-GhozttyAppState -ListResult $probe -AppExePath $AppExePath -LogPath $AppLogPath -StartGraceSeconds $AppStartGraceSeconds
+        if ($appState.State -in @('wedged', 'starting')) {
+            if ($appState.State -eq 'wedged') { "APP WEDGED $(Format-GhozttyAppWedged $appState $AppExePath)" }
+            else { "APP STARTING $AppExePath (pid=$($appState.Pid)) started $($appState.AgeSeconds)s ago and is not answering yet" }
+            $rel = (& powershell @(Lock-Args 'release') 2>&1 | Out-String).Trim()
+            foreach ($line in ($rel -split "`r?`n")) { if ($line.Trim()) { "  $($line.Trim())" } }
+            "  nothing launched. Close the wedged app (or wait for it to quit); the watchdog re-enters"
+            "  on its next tick once +list answers or the process is gone."
+            exit 6
         }
         "APP GONE +list finds no running instance$(if ($probe.Err) { " ($($probe.Err))" })"
 

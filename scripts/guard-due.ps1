@@ -189,6 +189,8 @@ $GuardTable = @(
             # T2842/T2966: sections MK and MR - which window the claim marks,
             # and which window is the loop's when the user renamed it.
             'scripts\lib\LoopMark.ps1',
+            # T4145: sections H21-H29 - gone vs wedged when +list fails.
+            'scripts\lib\AppState.ps1',
             'scripts\githooks\*',
             'test\win32\go-loop-guard.ps1'
         )

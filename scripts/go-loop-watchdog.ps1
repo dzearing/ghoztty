@@ -204,6 +204,12 @@ param(
     # nudge" - -Force says the heartbeat is not evidence, not that nothing is.
     [switch]$Force,
     [switch]$DryRun,        # decide and log, but take no action
+    # T4145: the process whose presence means "the app is running" when +list
+    # fails (default: the GUI exe -GhozttyExe names), and the app log the
+    # wedged report quotes. Test seams; the defaults are the installed app's.
+    [string]$AppExePath,
+    [string]$AppLogPath = (Join-Path $env:LOCALAPPDATA 'ghoztty\ghoztty.log'),
+    [int]$AppStartGraceSeconds = 30,
     # How often the revival scheduled task re-launches this script (T440). The
     # launch is a no-op whenever the watchdog is already alive, so this is the
     # WORST-CASE dead time after a crash, not a polling cost.
@@ -251,6 +257,9 @@ $probeScript = Join-Path $PSScriptRoot 'go-loop-pane-probe.ps1'
 . (Join-Path $PSScriptRoot 'lib\UserAlert.ps1')
 # Get-LoopPidSessionVerdict (T1482): is the session in that pane still the loop's?
 . (Join-Path $PSScriptRoot 'lib\LoopPaneSession.ps1')
+# Get-GhozttyAppState (T4145): gone vs wedged, when +list does not answer.
+. (Join-Path $PSScriptRoot 'lib\AppState.ps1')
+if (-not $AppExePath) { $AppExePath = Resolve-GhozttyAppExePath $GhozttyExe }
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $runValue = Get-LoopLaneTaskName $Lane
 
@@ -575,13 +584,20 @@ function Resolve-ReentryTarget {
 # An unreachable or missing exe counts as no app: it is the same dead end from
 # where the caller stands, and a probe that throws must never take the
 # supervisor down with it.
-function Test-AppRunning {
+# T4145: a failed +list is GONE only when no process runs the app's exe; with one running it is
+# WEDGED (or still STARTING), and launching a copy beside it is futile - the
+# copy hands its argv over and exits (2026-12-05: three such launches in an hour).
+function Get-AppState {
+    $r = $null
+    try { $r = Invoke-Ghoztty @('+list', '--json') } catch {
+        Log "  note: the app probe failed ($($_.Exception.Message)); checking for the app's process"
+        $r = @{ Code = -1; Out = ''; Err = $_.Exception.Message }
+    }
     try {
-        $r = Invoke-Ghoztty @('+list', '--json')
-        return ($r.Code -eq 0)
+        return Get-GhozttyAppState -ListResult $r -AppExePath $AppExePath -LogPath $AppLogPath -StartGraceSeconds $AppStartGraceSeconds
     } catch {
-        Log "  note: the app probe failed ($($_.Exception.Message)); treating the app as gone"
-        return $false
+        Log "  note: the app-process check failed ($($_.Exception.Message)); treating the app as gone"
+        return [pscustomobject]@{ State = $(if ($r.Code -eq 0) { 'running' } else { 'gone' }); Pid = 0; AgeSeconds = 0; StallLine = ''; Err = '' }
     }
 }
 
@@ -1265,7 +1281,24 @@ function Invoke-Tick {
     # window's `--command` - so this is the one
     # call that works either way, and the probe below only decides which line
     # goes in the log.
-    $appAlive = Test-AppRunning
+    $appState = Get-AppState
+    $appAlive = ($appState.State -eq 'running')
+    if ($appState.State -in @('wedged', 'starting')) {
+        # T4145: an app process IS running and does not answer. Launching
+        # another copy is futile and opening a window is impossible, so report
+        # it - and do not count it as an ineffective re-entry, since none was
+        # made. The next tick asks again; once the app is closed (or T4144's
+        # bounded quit lets it exit) the probe reads gone and launch-app runs.
+        if ($appState.State -eq 'starting') {
+            Log ("re-entering: no live loop pane, and the app (pid=$($appState.Pid)) started " +
+                 "$($appState.AgeSeconds)s ago and is not answering yet - waiting for it rather than " +
+                 "launching a second copy (state=$state, remaining=$remaining)")
+            return 'app-starting'
+        }
+        Log ("re-entering: no live loop pane - APP WEDGED " + (Format-GhozttyAppWedged $appState $AppExePath) +
+             " (state=$state, remaining=$remaining)")
+        return 'app-wedged'
+    }
     $histLabel = if ($NoPaneHistory) { 'not looked up' } else {
         $hp = Get-HistoryPane
         if (-not $hp) { 'none' } elseif ($hp -eq $foreignPane) { "$hp (no longer the loop's)" } else { "$hp (closed)" }
@@ -1335,6 +1368,13 @@ function Wait-LoopHeld([int]$seconds) {
 # caller asked to be gated on it.
 function Confirm-Recovery($action) {
     if ($WaitForHeldSeconds -le 0) { return $true }
+    # T4145: a wedged app is a diagnosis, not a recovery - a caller gated on
+    # the loop coming back must not read it as success, and there is nothing
+    # to wait for.
+    if ($action -in @('app-wedged', 'app-starting')) {
+        Log "  RECOVERY UNCONFIRMED: $action, so nothing was re-entered - the loop is still down"
+        return $false
+    }
     if ($action -notin @('nudge', 'restart-in-pane', 'new-window', 'launch-app')) { return $true }
     if ($DryRun) { return $true }
     if (Wait-LoopHeld $WaitForHeldSeconds) {
@@ -1373,7 +1413,8 @@ if ($Once) {
 # lets the replacement pick up where it left off; a watchdog is exactly the
 # kind of thing that must not need a human to notice it is out of date.
 $WatchedScripts = @($PSCommandPath, (Join-Path $PSScriptRoot 'loop-session.ps1'),
-    (Join-Path $PSScriptRoot 'lib\LoopLane.ps1'), (Join-Path $PSScriptRoot 'lib\UserAlert.ps1'))
+    (Join-Path $PSScriptRoot 'lib\LoopLane.ps1'), (Join-Path $PSScriptRoot 'lib\UserAlert.ps1'),
+    (Join-Path $PSScriptRoot 'lib\AppState.ps1'))
 
 function Get-ScriptStamp {
     # Content hash, not mtime: `git pull` and `git checkout` both rewrite

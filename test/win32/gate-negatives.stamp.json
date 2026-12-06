@@ -1,24 +1,24 @@
 {
     "guard":  "gate-negatives",
     "script":  "test/win32/gate-negatives.ps1",
-    "generated":  "2026-12-05T16:44:46-08:00",
-    "commit":  "382d8c3fcd",
+    "generated":  "2026-12-05T22:13:26-08:00",
+    "commit":  "a578640401",
     "uncommitted":  [
                         "scripts/go-loop-exec.ps1",
                         "test/win32/gate-negatives.ps1"
                     ],
     "files":  {
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
-                  "scripts/go-loop-exec.ps1":  "f113d1977d39422a94eaf81d226acff8ff0e5666a88367995be2940daa204d7f",
+                  "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
                   "scripts/parity-tasks.ps1":  "bf8209ec94a1a91f5b88c6446f62f563411af19a4a86a638a24512c6f044075d",
-                  "test/win32/gate-negatives.ps1":  "ec3b8cb2e6efe14b243ca87945fbe38ddb3d467a21597ab528e9702285b300fb"
+                  "test/win32/gate-negatives.ps1":  "e3d909ddfb50a22e9f4101f26bde9fa620c79d626b9d48a560f6a5f59522d9e5"
               },
     "code":  {
                  "scripts/ci-status.ps1":  "code1:d631ebeec06660b4b6c364a6e17c0a9eb90cf84c0774f932325b9f57d6bd4aa9",
-                 "scripts/go-loop-exec.ps1":  "code1:44a6514ea588329a2fe95bf530ae7401cea85bdeedffb1459c200cbd3836d873",
+                 "scripts/go-loop-exec.ps1":  "code1:50765d93e3e4fc47ac0b18f59c06465b51aaaa99aa6cccde65cc23fb7c8d9828",
                  "scripts/lib/DigestState.ps1":  "code1:d956d293f941b58701840da44538dff6fbdb86bf7bc24b1debc7c656a67362ad",
                  "scripts/parity-tasks.ps1":  "code1:478d24141068235d31ba01d3ad9db248229ae5ee48d3390b85ed78a0967eab8c",
-                 "test/win32/gate-negatives.ps1":  "code1:3c718346aea4943061bc1c9bb6762559b7a3f06a4204854e87e0102ba9846ebd"
+                 "test/win32/gate-negatives.ps1":  "code1:778b46927bbc22e441a5facbb1c2acbfb119ff2e06056ad3faf7d96ccfaccbef"
              }
 }

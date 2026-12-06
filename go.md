@@ -1392,7 +1392,11 @@ message, and only one of them is the user's problem:
   up to 45 minutes, and is what happened on 2026-08-14. Exit 0 means the loop
   is running again and **this turn is over**: do not pick up another task, and
   do not keep working in a window nobody can see. Exit 5 means the app was
-  launched and the loop did not come back - say so and stop. Exit **2** means
+  launched and the loop did not come back - say so and stop. Exit **6**,
+  `APP WEDGED` (T4145), means the app's process IS running but answers no
+  IPC (a T4144-shaped half-quit): the lock is released, nothing is launched,
+  and the line names the pid and the app log's last still-waiting line - say
+  so and stop; the watchdog re-enters once that app is closed. Exit **2** means
   an app IS running and answering, so this was never the app-gone case:
   fall through to the line below.
 - **This session genuinely is not in a Ghoztty** (Windows Terminal, a

@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-05T21:21:32-08:00",
-    "commit":  "0935433a22",
+    "generated":  "2026-12-05T21:56:59-08:00",
+    "commit":  "a578640401",
     "uncommitted":  [
-                        "test/win32/quit-queued-ipc.ps1"
+                        "test/win32/gate-negatives.ps1",
+                        "test/win32/go-loop-guard.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -203,11 +204,11 @@
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854",
                   "test/win32/fullscreen-guard.ps1":  "9ee58513d37b94ce12024ae726dd6d65dac625528cfecfd60d0682c18ece9436",
-                  "test/win32/gate-negatives.ps1":  "ec3b8cb2e6efe14b243ca87945fbe38ddb3d467a21597ab528e9702285b300fb",
+                  "test/win32/gate-negatives.ps1":  "e3d909ddfb50a22e9f4101f26bde9fa620c79d626b9d48a560f6a5f59522d9e5",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787",
-                  "test/win32/go-loop-guard.ps1":  "41aa7f5ac145d973f72bdba597b6e75cfe3c4eab60db671d60fd35fa18dd4cec",
+                  "test/win32/go-loop-guard.ps1":  "7e9e940625555dd87129165fc0c109d2e5be7aa70892159deed2a30853db27ab",
                   "test/win32/go-loop-resume.ps1":  "6295cd2d72a24a6150d414e1c831c6a9581868d66ae6e17fa821a27d08696b78",
                   "test/win32/go-loop-uptime.ps1":  "7c2ceea601e716ffba45f0054228e1925a0932a14a100dd7f0a34f4765e12a20",
                   "test/win32/goto-window.ps1":  "46d315222e373a99e41e10787bf31cbd847e3cd8c383da93e902008f549627a1",

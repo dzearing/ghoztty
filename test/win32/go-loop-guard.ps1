@@ -596,6 +596,85 @@ Assert 'H20 and never as --command, which would make it every pane''s default' `
     ($launchLine -and $launchLine -notmatch '(^|\s)"?--command=')
 Remove-Item $state, $argvLog -Force -ErrorAction SilentlyContinue
 
+# --- H21-H29. the app is WEDGED, not gone (T4145) ---------------------------
+#
+# 2026-12-05 17:12: the installed app was alive with its windows up but
+# half-quit (T4144), so +list answered "No running Ghoztty instance found".
+# recover read that as APP GONE and released the lock, and the watchdog then
+# launched a fresh ghoztty.exe three times in an hour - each copy exited beside
+# the live one - ending in RECOVERY INEFFECTIVE with no cause named. The stand-in
+# here is the same shape: the app-gone .cmd answers +list exactly as the CLI did
+# that day, while a long-lived process runs the app's "exe" (-AppExePath, a copy
+# of ping.exe) and a fake app log carries that pid's still-waiting line.
+""
+"H21-H29. wedged-app recovery (T4145)"
+. (Join-Path $Repo 'scripts\lib\AppState.ps1')
+$wedgedExe = Join-Path $root 'fake-wedged-app.exe'
+Copy-Item -LiteralPath (Join-Path $env:SystemRoot 'System32\PING.EXE') -Destination $wedgedExe -Force
+$wedged = Start-Process -FilePath $wedgedExe -ArgumentList @('-n', '600', '127.0.0.1') -WindowStyle Hidden -PassThru
+$appLog = Join-Path $root 'fake-app.log'
+@("2026-12-06T01:12:00.000Z $($wedged.Id) info(win32): unrelated line",
+  "2026-12-06T01:12:38.819Z $($wedged.Id) warning(win32_ipc): IPC request action=set-banner still waiting after 13495022ms - queued",
+  "2026-12-06T01:12:39.000Z 99999 warning(win32_ipc): IPC request action=list still waiting after 5ms - another pid") |
+    Out-File -FilePath $appLog -Encoding utf8
+$wedgedArgs = @('-AppExePath', $wedgedExe, '-AppLogPath', $appLog)
+try {
+    # The library first, on injected processes: every verdict, and the pid filter.
+    $gone = @{ Code = 1; Err = 'No running Ghoztty instance found.' }
+    $old = [pscustomobject]@{ Id = $wedged.Id; StartTime = (Get-Date).AddMinutes(-10) }
+    $young = [pscustomobject]@{ Id = $wedged.Id; StartTime = (Get-Date).AddSeconds(-2) }
+    $s1 = Get-GhozttyAppState -ListResult @{ Code = 0 } -Processes @($old) -LogPath $appLog
+    $s2 = Get-GhozttyAppState -ListResult $gone -Processes @() -LogPath $appLog
+    $s3 = Get-GhozttyAppState -ListResult $gone -Processes @($young) -LogPath $appLog
+    $s4 = Get-GhozttyAppState -ListResult $gone -Processes @($old) -LogPath $appLog
+    Assert 'H21 the probe tells running / gone / starting / wedged apart' `
+        ($s1.State -eq 'running' -and $s2.State -eq 'gone' -and $s3.State -eq 'starting' -and $s4.State -eq 'wedged')
+    Assert 'H22 a wedged verdict quotes THAT pid''s still-waiting line, not another pid''s' `
+        ($s4.StallLine -match 'action=set-banner still waiting' -and $s4.StallLine -notmatch 'another pid')
+    # The process lookup is by full path: the real stand-in is found, and the
+    # same file name at another path is not.
+    $found = @(Get-GhozttyAppProcesses $wedgedExe)
+    $other = @(Get-GhozttyAppProcesses (Join-Path $root 'elsewhere\fake-wedged-app.exe'))
+    Assert 'H23 the app process is matched by full exe path only' `
+        ($found.Count -eq 1 -and $found[0].Id -eq $wedged.Id -and $other.Count -eq 0)
+
+    # The watchdog, against the real stand-in process.
+    Remove-Item $lock, $state -Force -ErrorAction SilentlyContinue
+    $r = Dog-Run (@('-DryRun', '-GhozttyExe', $fakeAppGone, '-AppStartGraceSeconds', '0') + $wedgedArgs)
+    Assert 'H24 a wedged app is reported, not launched over' `
+        ($r.Out -match 'ACTION app-wedged' -and $r.Out -notmatch 'ACTION launch-app')
+    Assert 'H25 and the report names the pid and the stall line' `
+        ($r.Out -match "APP WEDGED .*pid=$($wedged.Id)" -and $r.Out -match 'action=set-banner still waiting')
+    $r = Dog-Run (@('-DryRun', '-GhozttyExe', $fakeAppGone) + $wedgedArgs)
+    Assert 'H26 an app still inside its start grace is waited for, not launched over' `
+        ($r.Out -match 'ACTION app-starting' -and $r.Out -notmatch 'ACTION launch-app')
+    # Negative control: the same tick with the process gone launches (H11's verdict).
+    $r = Dog-Run (@('-DryRun', '-GhozttyExe', $fakeAppGone, '-AppStartGraceSeconds', '0',
+        '-AppExePath', (Join-Path $root 'elsewhere\fake-wedged-app.exe'), '-AppLogPath', $appLog))
+    Assert 'H27 with no such process the same tick still launches (the probe can say gone)' ($r.Out -match 'ACTION launch-app')
+    # A forced tick gated on the loop coming back must not read a wedge as success.
+    $r = Dog-Run (@('-RearmMinutes', '0', '-Force', '-WaitForHeldSeconds', '5', '-GhozttyExe', $fakeAppGone,
+        '-AppStartGraceSeconds', '0') + $wedgedArgs)
+    Assert 'H28 a gated tick over a wedged app is RECOVERY UNCONFIRMED (exit 5)' `
+        ($r.Code -eq 5 -and $r.Out -match 'ACTION app-wedged')
+
+    # recover: names the wedge, releases the lock, launches nothing (exit 6).
+    # The lock is this session's own (recover runs as -PaneId PANE-NONE), as it
+    # is for a real turn whose reset failed.
+    Lock-Run @('acquire', '-PaneId', 'PANE-NONE', '-ClaudePid', $PID) | Out-Null
+    $r = Recover-Run $fakeAppGone (@('-HeldTimeoutSeconds', '6', '-AppStartGraceSeconds', '0') + $wedgedArgs)
+    $lk = $null; try { $lk = Get-Content -LiteralPath $lock -Raw | ConvertFrom-Json } catch { }
+    Assert 'H29 recover over a wedged app says APP WEDGED, exits 6, releases the lock and launches nothing' `
+        ($r.Code -eq 6 -and $r.Out -match "APP WEDGED .*pid=$($wedged.Id)" -and $r.Out -notmatch 'APP GONE' -and
+         $r.Out -notmatch 'launch-app' -and (-not $lk -or $lk.state -ne 'held'))
+} catch {
+    # A throw in this section is a red, never an unwind past the verdict.
+    Assert "H21-H29 section ran to the end (threw: $($_.Exception.Message))" $false
+} finally {
+    Stop-Process -Id $wedged.Id -Force -ErrorAction SilentlyContinue
+    Remove-Item $lock, $state -Force -ErrorAction SilentlyContinue
+}
+
 # --- I / J. real re-entry against a live GUI -----------------------------
 ""
 "I. real re-entry (new window)"
