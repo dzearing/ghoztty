@@ -277,3 +277,24 @@ jobs:
           dist/website/publish-windows-links.sh \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
             "$VERSION" /tmp/gh-pages
+
+      # T4105. The symbol store above is ALSO sent to the crash collector when
+      # that collector is a Sentry project, so an uploaded minidump arrives
+      # symbolicated. Today the collector is the relay (T4107), which stores
+      # dumps and does not symbolicate, so this step SKIPS with a named reason
+      # until SENTRY_AUTH_TOKEN plus the GHOZTTY_SENTRY_ORG/PROJECT variables
+      # exist; the GitHub asset stays the store of record either way
+      # (scripts/fetch-symbols.ps1 reads it). Last, and continue-on-error, so a
+      # Sentry outage is a red step on a release that still shipped -- never a
+      # release held back over its second copy of the symbols. The body is a
+      # script for the T353 reason: section G of test\win32\release-symbols.ps1
+      # runs every branch of it against a stub sentry-cli.
+      - name: Upload symbols to the crash collector
+        if: env.PUBLISH == 'true'
+        continue-on-error: true
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          SENTRY_ORG: ${{ vars.GHOZTTY_SENTRY_ORG }}
+          SENTRY_PROJECT: ${{ vars.GHOZTTY_SENTRY_PROJECT }}
+          SENTRY_URL: ${{ vars.GHOZTTY_SENTRY_URL }}
+        run: dist/windows-installer/upload-symbols-sentry.sh "$SYMBOLS"

@@ -17,6 +17,10 @@
   and an image whose CodeView GUID or age has been tampered with is REFUSED,
   both by the packager (which then leaves no zip) and by the fetch script.
 
+  Section G (T4105) runs dist\windows-installer\upload-symbols-sentry.sh, the
+  release's upload of the same store to a Sentry crash collector, through every
+  branch against a stub sentry-cli under Git's bash.
+
   Uses the zig-out debug build's ghoztty.exe/.com/ghoztty-agent.exe and their
   PDBs; it launches nothing but cdb (section E, skipped when WinDbg is not
   installed) and ghoztty.com +version. No window, no agent, no IPC.
@@ -125,6 +129,101 @@ try {
     # T1328, so there is no second upload list left to fall out of step with F4/F5.
     Assert 'F6 no on-box publisher is left to attach assets' `
         (-not (Test-Path -LiteralPath (Join-Path $repo 'scripts\publish-windows-release.ps1')))
+
+    # --- G. the collector upload (T4105) -----------------------------------
+    # upload-symbols-sentry.sh only ever runs inside a real release, and on
+    # every release today it takes the skip branch. So every branch is run
+    # here, against a stub sentry-cli that records its argv: skip without a
+    # token, skip without a project, upload when configured, fail when the
+    # upload fails, and fail on a missing zip even with nothing configured.
+    ''
+    '-- G. the symbols go to the crash collector when one is configured'
+    $up = Join-Path $repo 'dist\windows-installer\upload-symbols-sentry.sh'
+    $wfStep = $wf.IndexOf('upload-symbols-sentry.sh "$SYMBOLS"')
+    $wfPub = $wf.IndexOf('- name: Publish win-v release')
+    Assert 'G1 release-windows.yml runs it over $SYMBOLS, after the publish' (($wfStep -gt 0) -and ($wfPub -gt 0) -and ($wfStep -gt $wfPub))
+    Assert 'G2 ... with the token from a secret, never interpolated into the script' `
+        (($wf -match 'SENTRY_AUTH_TOKEN: \$\{\{ secrets\.SENTRY_AUTH_TOKEN \}\}') -and ($wf -notmatch 'run:.*secrets\.SENTRY'))
+    Assert 'G3 ... and a Sentry failure cannot hold the release (continue-on-error)' `
+        ($wf -match '(?s)name: Upload symbols to the crash collector\s+if: env\.PUBLISH == ''true''\s+continue-on-error: true')
+    # Git's bash by path: a bare `bash` on PATH can be System32's, which
+    # boots WSL (never started unasked on this box).
+    $bash = $null
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        $gitRoot = Split-Path -Parent (Split-Path -Parent $git.Source)
+        foreach ($c in @('bin\bash.exe', 'usr\bin\bash.exe')) {
+            $p = Join-Path $gitRoot $c
+            if (Test-Path -LiteralPath $p) { $bash = $p; break }
+        }
+    }
+    if (-not $bash) {
+        Skip 'G4-G9' 'no Git bash beside git.exe'
+    } else {
+        function ConvertTo-Msys([string]$Path) {
+            $f = $Path -replace '\\', '/'
+            if ($f -match '^([A-Za-z]):(.*)$') { $f = '/' + $Matches[1].ToLowerInvariant() + $Matches[2] }
+            return $f
+        }
+        $g = Join-Path $work 'sentry'
+        New-Item -ItemType Directory -Force -Path $g | Out-Null
+        $stub = Join-Path $g 'sentry-cli-stub.sh'
+        $stubLog = Join-Path $g 'stub.log'
+        $zipG = Join-Path $g 'Ghoztty-symbols-9.9.9-x64.zip'
+        # LF and no BOM: bash reads a CRLF shebang as "bash\r".
+        [IO.File]::WriteAllText($stub, ("#!/usr/bin/env bash`n" +
+            "printf '%s\n' `"`$@`" > `"`$STUB_LOG`"`n" +
+            "if [ -n `"`${SENTRY_URL+x}`" ]; then echo `"SENTRY_URL=[`$SENTRY_URL]`" >> `"`$STUB_LOG`"; fi`n" +
+            "exit `${STUB_EXIT:-0}`n"), (New-Object Text.UTF8Encoding $false))
+        [IO.File]::WriteAllBytes($zipG, [byte[]](0x50, 0x4B, 0x05, 0x06) + [byte[]](,0 * 18))
+        $names = @('SENTRY_AUTH_TOKEN', 'SENTRY_ORG', 'SENTRY_PROJECT', 'SENTRY_URL', 'SENTRY_CLI', 'STUB_LOG', 'STUB_EXIT')
+        $saved = @{}
+        foreach ($n in $names) { $saved[$n] = [Environment]::GetEnvironmentVariable($n, 'Process') }
+        # One run of the script with exactly $Vars set; returns @{ Code; Out; Log }.
+        function Invoke-Upload([hashtable]$Vars, [string]$Zip) {
+            foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $null, 'Process') }
+            $env:SENTRY_CLI = ConvertTo-Msys $stub
+            $env:STUB_LOG = ConvertTo-Msys $stubLog
+            foreach ($k in $Vars.Keys) { [Environment]::SetEnvironmentVariable($k, $Vars[$k], 'Process') }
+            if (Test-Path -LiteralPath $stubLog) { Remove-Item -LiteralPath $stubLog -Force }
+            $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+            try {
+                $out = (& $bash (ConvertTo-Msys $up) (ConvertTo-Msys $Zip) 2>&1 | ForEach-Object { "$_" } | Out-String)
+                $code = $LASTEXITCODE
+            } finally { $ErrorActionPreference = $prev }
+            $log = if (Test-Path -LiteralPath $stubLog) { (Get-Content -Raw -LiteralPath $stubLog) } else { $null }
+            return @{ Code = $code; Out = $out; Log = $log }
+        }
+        try {
+            $full = @{ SENTRY_AUTH_TOKEN = 'tok4105'; SENTRY_ORG = 'org4105'; SENTRY_PROJECT = 'proj4105' }
+
+            $r = Invoke-Upload @{} $zipG
+            Assert 'G4 no token: SKIP with the reason, exit 0, sentry-cli never run' `
+                (($r.Code -eq 0) -and ($r.Out -match 'SYMBOLS SENTRY SKIP: no SENTRY_AUTH_TOKEN secret') -and ($null -eq $r.Log)) $r.Out.Trim()
+
+            $r = Invoke-Upload @{ SENTRY_AUTH_TOKEN = 'tok4105'; SENTRY_ORG = 'org4105' } $zipG
+            Assert 'G5 a token but no project: SKIP naming the missing variable' `
+                (($r.Code -eq 0) -and ($r.Out -match 'SKIP: no GHOZTTY_SENTRY_PROJECT repo variable') -and ($null -eq $r.Log)) $r.Out.Trim()
+
+            # SENTRY_URL='' is what an unset repo variable becomes in the step's env.
+            $r = Invoke-Upload ($full + @{ SENTRY_URL = '' }) $zipG
+            $argv = if ($r.Log) { @($r.Log -split "`n" | Where-Object { $_ -ne '' }) } else { @() }
+            $want = @('debug-files', 'upload', '--org', 'org4105', '--project', 'proj4105', '--type', 'pdb', '--type', 'pe', '--wait', (ConvertTo-Msys $zipG))
+            Assert 'G6 configured: sentry-cli debug-files upload of the zip as published, exit 0' `
+                (($r.Code -eq 0) -and ($r.Out -match 'SYMBOLS SENTRY OK') -and (($argv | Select-Object -First 12) -join ' ') -eq ($want -join ' ')) "$($r.Out.Trim()) | argv: $($argv -join ' ')"
+            Assert 'G7 ... and an empty SENTRY_URL is unset, not passed as the server' `
+                (($null -ne $r.Log) -and ($r.Log -notmatch 'SENTRY_URL=')) "$($r.Log)"
+
+            $r = Invoke-Upload ($full + @{ STUB_EXIT = '3' }) $zipG
+            Assert 'G8 a failed upload is a FAIL, exit 1' (($r.Code -eq 1) -and ($r.Out -match 'SYMBOLS SENTRY FAIL: sentry-cli exited 3')) $r.Out.Trim()
+
+            $r = Invoke-Upload @{} (Join-Path $g 'missing.zip')
+            Assert 'G9 a missing zip fails even with nothing configured (the skip cannot hide it)' `
+                (($r.Code -eq 1) -and ($r.Out -match 'SYMBOLS SENTRY FAIL: .*missing\.zip does not exist')) $r.Out.Trim()
+        } finally {
+            foreach ($n in $names) { [Environment]::SetEnvironmentVariable($n, $saved[$n], 'Process') }
+        }
+    }
 
     if ($have) {
         Skip 'A-E' "no debug build to package (missing: $($have -join ', ')) - run zig build -Dapp-runtime=win32 -Doptimize=Debug"

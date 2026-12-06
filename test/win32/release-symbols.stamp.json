@@ -1,21 +1,23 @@
 {
     "guard":  "release-symbols",
     "script":  "test/win32/release-symbols.ps1",
-    "generated":  "2026-12-05T10:22:37-08:00",
-    "commit":  "68f9514fc5",
+    "generated":  "2026-12-05T16:09:34-08:00",
+    "commit":  "cb3d2c6043",
     "uncommitted":  [
                         ".github/workflows/release-windows.yml",
-                        "dist/windows-installer/build-release-artifacts.sh"
+                        "dist/windows-installer/upload-symbols-sentry.sh",
+                        "test/win32/release-symbols.ps1"
                     ],
     "files":  {
-                  ".github/workflows/release-windows.yml":  "c097e7faf365b07c4fbe1ca010a53f98a4a4c2cedc4760f2e94e5b2229bc5677",
+                  ".github/workflows/release-windows.yml":  "ecec7a15712ba6cc1a0940832c6d0251e33be6f1118c3fbd81e9a089fb7f3ca2",
                   "dist/windows-installer/build-release-artifacts.sh":  "b8f6dc118f2caa89510bae492f6d86c80430c9331b7e5ef974988fbb0aa3899f",
                   "dist/windows-installer/build-symbols-zip.py":  "b03fd147943cfcdaa8adb366d3e00e831e796ee21e70b73f68439622bbe377a5",
+                  "dist/windows-installer/upload-symbols-sentry.sh":  "1046b31182f6336cc743e727cd1baadb89a45ab07d137c5ef251e5fe11a2f021",
                   "scripts/fetch-symbols.ps1":  "33ea1e1fcef7c475b9aa9757da23487b01ee54257ab03f1601e03bc242128a6e",
-                  "test/win32/release-symbols.ps1":  "28d5679628b3048afebc61b849709c190bf058db784bfec585fc8228e1eefd2d"
+                  "test/win32/release-symbols.ps1":  "6b0c36edb27781bd1d45c70efd5d7a751505e37f1ba17f959756dfa97dc8c383"
               },
     "code":  {
                  "scripts/fetch-symbols.ps1":  "code1:9e2c0a76982c9376028056ebbe9f2afcea805c08e5ef3436abef1a843b7b446b",
-                 "test/win32/release-symbols.ps1":  "code1:4f4275f133ca4f94454f4253a7ccf008a7b7e22935ef38fffb05c196a33e03b0"
+                 "test/win32/release-symbols.ps1":  "code1:654d97899f2a3d15ab9e3e8fe0aeb69a9262348f481308d06637b9f4ecc5495c"
              }
 }

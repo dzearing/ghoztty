@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-05T15:49:03-08:00",
-    "commit":  "bba7321b5b",
+    "generated":  "2026-12-05T16:16:20-08:00",
+    "commit":  "cb3d2c6043",
     "uncommitted":  [
 
                     ],
@@ -1687,7 +1687,7 @@
                   "test/win32/relay-window-relaunch.ps1":  "4beadd83eb1cd6cba1975068b4182453fd6263c391533c9f21b5d42b850b1341",
                   "test/win32/release-artifacts.ps1":  "e05c31b73c11c2302177864dba2fc3d74f1a581a43c2f672ede7e5f4aa77385d",
                   "test/win32/release-parity.ps1":  "92babe2c0e154c766dd02f9578073f6a04ec281ee706aa8a8dc83c505d579f9f",
-                  "test/win32/release-symbols.ps1":  "28d5679628b3048afebc61b849709c190bf058db784bfec585fc8228e1eefd2d",
+                  "test/win32/release-symbols.ps1":  "6b0c36edb27781bd1d45c70efd5d7a751505e37f1ba17f959756dfa97dc8c383",
                   "test/win32/remote-cwd-follow.ps1":  "321a7f5001288ccde0fdb0f3045e43e50a0818d4cdb2cdd56c1a2285502bc100",
                   "test/win32/remote-disconnect.ps1":  "738c0d4f3f3ae9cfda297db9620a47d6428813006c3234862811a4ac32f49176",
                   "test/win32/remote-effects.ps1":  "8d7891b2f3cc9c874d19063cdb28864ebb6139db5e98d26ab1c2597e673f33bc",

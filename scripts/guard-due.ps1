@@ -4077,6 +4077,7 @@ $GuardTable = @(
         Covers = @(
             'dist\windows-installer\build-symbols-zip.py',
             'dist\windows-installer\build-release-artifacts.sh',
+            'dist\windows-installer\upload-symbols-sentry.sh',
             'scripts\fetch-symbols.ps1',
             '.github\workflows\release-windows.yml',
             'test\win32\release-symbols.ps1'
