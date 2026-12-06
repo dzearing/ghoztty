@@ -70,6 +70,14 @@
 #      card mirror riding it share that clip without a failed step. Knob OFF:
 #      no page clip or shape line at all. Whether the corners' PIXELS are
 #      round is a film of the real screen (night window), not this script.
+#   L. (T4151) knob ON: a composition-hosted web view is SIZED by its Bounds
+#      and POSITIONED by the visual it hangs on, so the page hangs from a
+#      visual of its own inside the container, offset to the Bounds' origin.
+#      Every `viewer comp page ... drawn_top=D` line has D equal to the
+#      Bounds' top, which is below the band (> 0). Before the fix the page
+#      drew from the host's top, under the band, a band's height short of
+#      the bottom. Knob OFF: no such line. Whether the PIXELS start under the
+#      band is a film of the real screen (night window), not this script.
 #   G. (T4079) the rest of the page's input, knob ON: a horizontal wheel
 #      (WM_MOUSEHWHEEL, screen point) reaches the page as a wheel with a
 #      deltaX; a right click reaches it as a `contextmenu` event; moving onto
@@ -629,6 +637,15 @@ try {
     Assert (-not (Test-LogLine $on.Errlog 'rider''s clip (write )?failed|viewer page place failed')) `
         'knob on: the band and card mirror took the page''s rounded clip with it (no clip step failed)'
 
+    # --- L (T4151): the page is drawn under the band, not behind it ---------
+    $drawnPat = 'viewer comp page host={0} top=(\d+) left=(-?\d+) bottom=(\d+) drawn_top=(-?\d+)' -f [int64]$on.Host
+    $drawn = @(Get-LogLines $on.Errlog | ForEach-Object { if ($_ -match $drawnPat) { [pscustomobject]@{ Top = [int]$Matches[1]; Bottom = [int]$Matches[3]; Drawn = [int]$Matches[4] } } })
+    $banded = @($drawn | Where-Object { $_.Top -gt 0 })
+    Assert ($banded.Count -ge 1) "knob on: the page's bounds start below the address band ($($banded.Count) of $($drawn.Count) placements; tops $((@($drawn | ForEach-Object { $_.Top }) | Sort-Object -Unique) -join ','))"
+    $offBand = @($drawn | Where-Object { $_.Drawn -ne $_.Top })
+    Assert ($drawn.Count -ge 1 -and $offBand.Count -eq 0) "knob on: every placement drew the page's visual at its bounds' top, so it starts under the band and reaches the host's bottom ($($offBand.Count) of $($drawn.Count) apart$(if ($offBand.Count) { ': top/drawn ' + ((@($offBand | ForEach-Object { "$($_.Top)/$($_.Drawn)" }) | Sort-Object -Unique) -join ',') }))"
+    Assert (-not (Test-LogLine $on.Errlog 'page visual (offset )?failed')) 'knob on: ...and no page-visual step failed'
+
     Assert $on.Alive 'knob on: the app survived'
     Assert (-not $on.Leak) 'knob on: the app never became visible on the interactive desktop'
 
@@ -683,6 +700,7 @@ try {
     Assert (-not (Test-LogLine $off.Errlog 'address band')) 'knob off: no band visual, no cut-out after the same edit and resize (the band stays GDI)'
     Assert (@($off.AllPlaces).Count -eq 0) 'knob off: no composition placement at all'
     Assert (-not (Test-LogLine $off.Errlog 'viewer comp (clip|shape)')) 'knob off: no page clip and no page shape (the host''s window region alone rounds the child-window page, T4086)'
+    Assert (-not (Test-LogLine $off.Errlog 'viewer comp page host=')) 'knob off: no page visual placed (the child-window page is positioned by its bounds, T4151)'
     Assert ($off.Uia -and $off.Uia.Found) "knob off (reference): the same walk finds the page's text through its child window ($(if ($off.Uia) { $off.Uia.Detail }))"
     Assert (-not (Test-LogLine $off.Errlog 'UI Automation (root is|override answered)')) 'knob off: the host never answers for the page (its child window does)'
     Assert (-not (Test-LogLine $off.Errlog 'a screen reader is running')) 'knob off: no screen-reader line (the knob decides first)'
@@ -708,4 +726,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-comp -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
 }
-Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped
+Write-TestVerdict -Label 'T4077+T4078+T4079+T4080+T4086+T4092+T4099+T4151 ACCEPTANCE' -Pass $script:pass -Fail $script:fail -Skipped $script:skipped

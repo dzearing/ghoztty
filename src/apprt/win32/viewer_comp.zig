@@ -253,6 +253,30 @@ pub fn pagePoint(page: Rect, at: Point, captured: bool) ?Point {
     return .{ .x = at.x - page.left, .y = at.y - page.top };
 }
 
+/// Where the page's own visual sits inside its container (T4151): at the
+/// page's Bounds origin (host client pixels), (0, 0) before there are any. A
+/// composition-hosted web view takes its size from the Bounds and its
+/// position from the visual it hangs on, so this is what puts the page under
+/// the address band - and lines its drawn pixels up with `pagePoint`, which
+/// maps input relative to the same origin.
+pub fn pageVisualAt(page: ?Rect) Point {
+    const p = page orelse return .{ .x = 0, .y = 0 };
+    return .{ .x = p.left, .y = p.top };
+}
+
+test "T4151: the page's visual sits at its Bounds origin, under the band" {
+    // The T4084 film's page: Bounds top=45, host 1039 tall.
+    const page: Rect = .{ .left = 0, .top = 45, .right = 800, .bottom = 1039 };
+    const at = pageVisualAt(page);
+    try std.testing.expectEqual(Point{ .x = 0, .y = 45 }, at);
+    // Drawn from there at the Bounds' size, the page ends at the host's
+    // bottom - no see-through strip under it.
+    try std.testing.expectEqual(page.bottom, at.y + (page.bottom - page.top));
+    // And the drawn page's top-left pixel is the one input maps to (0, 0).
+    try std.testing.expectEqual(Point{ .x = 0, .y = 0 }, pagePoint(page, at, false).?);
+    try std.testing.expectEqual(Point{ .x = 0, .y = 0 }, pageVisualAt(null));
+}
+
 /// A message's `MK_*` button bits (the low word of its WPARAM); the
 /// runtime's virtual-key flags are the same bits.
 pub const mk_buttons: u32 = 0x0001 | 0x0002 | 0x0010 | 0x0020 | 0x0040;

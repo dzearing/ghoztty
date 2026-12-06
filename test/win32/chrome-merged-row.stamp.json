@@ -1,14 +1,14 @@
 {
     "guard":  "chrome-merged-row",
     "script":  "test/win32/chrome-merged-row.ps1",
-    "generated":  "2026-12-06T00:49:26-08:00",
-    "commit":  "013d5f473c",
+    "generated":  "2026-12-06T04:10:43-08:00",
+    "commit":  "3079eef430",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "39e4484c2478bd4b72a4053f80aaf39c50510637ab9b63f70a5b21ff67744603",
-                  "src/apprt/win32/chrome_comp.zig":  "bd96e7c6f531be044d64f7b5ac0e403a8fc0e6c9346c4c0865a0e8e2ae5494fa",
+                  "src/apprt/win32/chrome_comp.zig":  "b513f1d3e667a64f7c6b3e6b6b3a51537b1eaa85a9469de3957e818b9cce17b8",
                   "src/apprt/win32/tab_strip_layout.zig":  "5e15e2736dbf855f372a3e76b101140f502031816e4019b233f2282b297e7894",
                   "test/win32/chrome-merged-row.ps1":  "67832e3379665e590af384924b49d528ffd3095bba21a8f30a06e6ca0941f93b"
               },

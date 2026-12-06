@@ -2209,6 +2209,35 @@ pub const Host = struct {
         return vis;
     }
 
+    /// The page's own visual inside a viewer's `container` (T4151): the web
+    /// view hangs its tree here (`put_RootVisualTarget`), not on the
+    /// container. A composition-hosted web view takes its SIZE from the
+    /// controller's Bounds and its POSITION from the visual it hangs on - the
+    /// Bounds' origin only maps input - so a page hung straight on the
+    /// container drew from the host's top, under the address band, and ended
+    /// a band's height short of the bottom. `viewerPageAt` puts this visual at
+    /// the Bounds' origin; the container keeps the host's origin, its clip and
+    /// the drag thread's pose, so the band and the cards riding the container
+    /// are untouched. Behind anything else hung in the container. The caller
+    /// owns the reference; the container's removal takes it out of the tree.
+    pub fn viewerPageVisual(self: *Host, container: Obj) Error!Obj {
+        defer stage = "";
+        stage = "viewer-page-visual";
+        const vis = try self.newVisual();
+        errdefer release(vis);
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, container, slot_dcomp_visual_add_visual)(container, vis, at_back, null));
+        return vis;
+    }
+
+    /// Put a page visual (`viewerPageVisual`) at `at` inside its container,
+    /// uncommitted: the container's placement commits it with the page's pose.
+    pub fn viewerPageAt(vis: Obj, at: viewer_comp.Point) Error!void {
+        defer stage = "";
+        stage = "viewer-page-at";
+        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(at.x)));
+        try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(at.y)));
+    }
+
     /// Whether `bv` hangs in this host's tree (T4078).
     pub fn bandCurrent(self: *const Host, bv: *const BandVis) bool {
         return bv.visual != null and bv.epoch == self.rebuilds and self.pane_root != null;

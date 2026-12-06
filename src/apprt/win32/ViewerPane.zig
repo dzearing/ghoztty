@@ -476,6 +476,11 @@ comp_controller: ?*iface.ICoreWebView2CompositionController = null,
 /// the web view is pointed at it again.
 comp_visual: ?chrome_comp.Obj = null,
 comp_epoch: u32 = 0,
+/// The page's own visual inside `comp_visual` (T4151,
+/// `Host.viewerPageVisual`), which the web view hangs from, and where it
+/// was last put: at the page's Bounds origin, below the address band.
+comp_page_vis: ?chrome_comp.Obj = null,
+comp_page_at: ?viewer_comp.Point = null,
 /// The pane's card shape in the host's own pixels (T4086), as the window
 /// path cuts it into the host's region (`Window.applyCardRegions`): a region
 /// does not clip a visual, so the container takes it as its clip.
@@ -5177,7 +5182,12 @@ pub fn syncBounds(self: *ViewerPane) void {
         self.ahead_rect = null;
         // A page that moved uncovers sheet the last paint skipped (T3041).
         if (self.page_rect == null or !std.meta.eql(self.page_rect.?, page)) self.glass_full_due = true;
+        const moved = self.page_rect == null or self.page_rect.?.top != page.top or self.page_rect.?.left != page.left;
         self.page_rect = page;
+        // A composition-hosted page is positioned by its visual, not by the
+        // Bounds just set (T4151): the bar showing, hiding or rescaling moves
+        // the page's origin, and the visual follows in its own commit.
+        if (moved and self.comp_page_vis != null) self.placeCompPage();
         sync_cost.bounds_ns +|= sinceNs(tb);
     }
 
@@ -5965,13 +5975,24 @@ fn attachCompPage(self: *ViewerPane) bool {
         log.warn("viewer page container failed ({}) at {s}: hr=0x{x:0>8}", .{ err, f.stage, chrome_comp.hex(f.hr) });
         return false;
     };
-    const hr = c.setRootVisualTarget(vis);
+    // The web view hangs from a visual of its own inside the container, put
+    // at the Bounds' origin by `placeCompPage` (T4151).
+    const page_vis = h.viewerPageVisual(vis) catch |err| {
+        const f = chrome_comp.Host.lastFailure();
+        log.warn("viewer page visual failed ({}) at {s}: hr=0x{x:0>8}", .{ err, f.stage, chrome_comp.hex(f.hr) });
+        h.paneDrop(vis);
+        return false;
+    };
+    const hr = c.setRootVisualTarget(page_vis);
     if (com.failed(hr)) {
         log.warn("put_RootVisualTarget hr=0x{X:0>8}; the page is a child window", .{@as(u32, @bitCast(hr))});
+        chrome_comp.Host.releaseRef(page_vis);
         h.paneDrop(vis);
         return false;
     }
     self.comp_visual = vis;
+    self.comp_page_vis = page_vis;
+    self.comp_page_at = null;
     self.comp_epoch = h.rebuilds;
     // The band was painted before there was a page to hang over (T4078):
     // its next paint puts it up as a visual in front of this container.
@@ -5992,6 +6013,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
     if (h.rebuilds != self.comp_epoch) {
         self.comp_visual = null;
         chrome_comp.Host.releaseRef(old);
+        self.dropCompPageVis();
         self.dropCompRound();
         // The band hung in the old tree (T4078): the bar's next paint (asked
         // for by `attachCompPage`) hangs it again, in front of the new one.
@@ -6035,6 +6057,9 @@ pub fn placeCompPage(self: *ViewerPane) void {
     // a no-op at rest, where their pieces already sit inside the host, and
     // the truth again after a drag thread narrowed them with the page.
     self.clipRiders(h, .{ .x = @floatFromInt(pts[0].x), .y = @floatFromInt(pts[0].y), .clip = clip });
+    // The page under the band, not behind it (T4151), uncommitted: the
+    // container's commit below carries it.
+    self.placeCompPageVis();
     h.panePlace(vis, pts[0].x, pts[0].y, clip, &self.comp_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page place failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
@@ -6045,7 +6070,11 @@ pub fn placeCompPage(self: *ViewerPane) void {
     });
     // Where the page itself starts in its host (T4079): a harness that
     // measured the page's child window has none to measure on this path.
-    if (self.page_rect) |pr| log.debug("viewer comp page host={d} top={d} left={d} bottom={d}", .{ @intFromPtr(hwnd), pr.top, pr.left, pr.bottom });
+    // `drawn_top` is where the page's visual actually sits in the host
+    // (T4151): the same as `top` once the two agree.
+    if (self.page_rect) |pr| log.debug("viewer comp page host={d} top={d} left={d} bottom={d} drawn_top={d}", .{
+        @intFromPtr(hwnd), pr.top, pr.left, pr.bottom, if (self.comp_page_at) |a| a.y else -1,
+    });
     if (self.band.live(h)) {
         const ext = viewer_comp.bandExtent(self.band.w, self.band.h, rc.right - rc.left, rc.bottom - rc.top);
         log.debug("viewer comp place pane={s} page={d},{d} band={d},{d} band_size={d}x{d} host={d}x{d} shown={} hole={} commits={d}", .{
@@ -6093,6 +6122,29 @@ pub fn setCompShape(self: *ViewerPane, shape: comp_tree.Shape) void {
     self.placeCompPage();
 }
 
+/// Put the page's own visual at the page's Bounds origin inside its
+/// container (T4151), uncommitted - the caller's commit carries it. Written
+/// only when it moved: the band's height changes with the bar's shown state
+/// and the scale, not with a drag.
+fn placeCompPageVis(self: *ViewerPane) void {
+    const vis = self.comp_page_vis orelse return;
+    const at = viewer_comp.pageVisualAt(if (self.page_rect) |r| .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom } else null);
+    if (self.comp_page_at) |was| if (std.meta.eql(was, at)) return;
+    chrome_comp.Host.viewerPageAt(vis, at) catch {
+        const f = chrome_comp.Host.lastFailure();
+        log.warn("viewer pane {s}: page visual offset failed at {s}: hr=0x{x:0>8} (T4151)", .{ self.paneId(), f.stage, chrome_comp.hex(f.hr) });
+        return;
+    };
+    self.comp_page_at = at;
+}
+
+/// The page's own visual goes with the container it hangs in (T4151).
+fn dropCompPageVis(self: *ViewerPane) void {
+    if (self.comp_page_vis) |v| chrome_comp.Host.releaseRef(v);
+    self.comp_page_vis = null;
+    self.comp_page_at = null;
+}
+
 /// The rounded clip object goes with the container it clipped.
 fn dropCompRound(self: *ViewerPane) void {
     if (self.comp_round) |c| chrome_comp.Host.releaseRef(c);
@@ -6138,6 +6190,7 @@ pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
         self.comp_shape;
     const pose = comp_drag.viewerPose(at.left, at.top, at.right, at.bottom, viewer_comp.pageShows(shown, self.state == .failed), shape);
     self.clipRiders(h, pose);
+    self.placeCompPageVis();
     h.panePlace(vis, at.left, at.top, pose.clip, &self.comp_round, null) catch {
         const f = chrome_comp.Host.lastFailure();
         log.warn("viewer page preplace failed at {s}: hr=0x{x:0>8}", .{ f.stage, chrome_comp.hex(f.hr) });
@@ -6269,6 +6322,7 @@ fn dropCompPage(self: *ViewerPane) void {
     self.comp_tracking = false;
     const vis = self.comp_visual orelse return;
     self.comp_visual = null;
+    self.dropCompPageVis();
     self.dropCompRound();
     if (self.parent_window.chrome_host) |*h| {
         if (h.rebuilds == self.comp_epoch) {
