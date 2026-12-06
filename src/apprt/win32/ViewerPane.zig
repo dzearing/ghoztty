@@ -6068,7 +6068,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const hole = self.navHole();
     self.band.place(h, self.paneId(), pts[0].x, pts[0].y, rc.right - rc.left, rc.bottom - rc.top, shown, hole);
     // The open cards over the page, uncommitted too (T4084).
-    var card_buf: [viewer_comp.max_cards + 2]viewer_comp.Rect = undefined;
+    var card_buf: [viewer_comp.max_cards + 2]viewer_comp.Card = undefined;
     const cards = self.openCards(&card_buf);
     if (cards.len > 0) self.ensureLayeredHost(hwnd);
     self.cards.place(h, vis, hwnd, self.paneId(), pts[0].x, pts[0].y, rc.right - rc.left, rc.bottom - rc.top, shown, cards, false);
@@ -6223,7 +6223,7 @@ pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
 /// the find card, the contents card - other than the nav bar, whose band has
 /// its own visual. Read from the windows themselves, so a card added later
 /// is covered without being named here.
-fn openCards(self: *ViewerPane, buf: []viewer_comp.Rect) []const viewer_comp.Rect {
+fn openCards(self: *ViewerPane, buf: []viewer_comp.Card) []const viewer_comp.Card {
     const host = self.hwnd orelse return buf[0..0];
     const nav_hwnd: ?w32.HWND = if (self.nav) |n| n.hwnd else null;
     var n: usize = 0;
@@ -6237,10 +6237,27 @@ fn openCards(self: *ViewerPane, buf: []viewer_comp.Rect) []const viewer_comp.Rec
         if (w32.GetWindowRect(c, &r) == 0) continue;
         var pts = [2]w32.POINT{ .{ .x = r.left, .y = r.top }, .{ .x = r.right, .y = r.bottom } };
         _ = w32.MapWindowPoints(null, host, &pts, 2);
-        buf[n] = .{ .left = pts[0].x, .top = pts[0].y, .right = pts[1].x, .bottom = pts[1].y };
+        buf[n] = .{
+            .rect = .{ .left = pts[0].x, .top = pts[0].y, .right = pts[1].x, .bottom = pts[1].y },
+            .radius = self.cardRadius(c),
+        };
         n += 1;
     }
     return buf[0..n];
+}
+
+/// The corner radius `card`'s window region rounds at (T4094), read from
+/// the number its owner cut the region with: the find card's
+/// (`viewer_find.cornerRegion`) and the compact contents card's
+/// (`ViewerTOCPanel.RgnKey`). Any other card - the gutter contents card
+/// among them - has no region and is square.
+fn cardRadius(self: *const ViewerPane, card: w32.HWND) f32 {
+    if (self.find_bar) |bar| if (bar.hwnd == card) return bar.corner_radius;
+    if (self.toc) |panel| if (panel.hwnd == card) {
+        const key = panel.applied_rgn orelse return 0;
+        return if (key.round) @floatFromInt(key.r) else 0;
+    };
+    return 0;
 }
 
 /// The card mirror reads the host's own surface, which only a layered

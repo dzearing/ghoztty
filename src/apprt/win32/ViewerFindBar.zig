@@ -107,6 +107,9 @@ card_scale: f32 = 0,
 /// sync, so a line per call would be noise; a line per CHANGE is the rule the
 /// TOC card's `logCardMetrics` already follows, and it is what an acceptance
 /// script reads to see the corner clip that was applied.
+/// The corner radius the window's region rounds at (`applyCornerRegion`),
+/// 0 while it has none: the card mirror's piece rounds at it (T4094).
+corner_radius: f32 = 0,
 logged_card_w: i32 = -1,
 logged_card_h: i32 = -1,
 
@@ -356,7 +359,17 @@ fn applyCornerRegion(self: *ViewerFindBar, w: i32, h: i32) void {
     // keeps the square corners it had before this existed — a worse card, not
     // a broken one.
     const rgn = w32.CreateRoundRectRgn(0, 0, r.right, r.bottom, r.ellipse, r.ellipse);
-    _ = w32.SetWindowRgn(self.hwnd, rgn, 1);
+    // The radius the window actually rounds at, for the composition path's
+    // card mirror (T4094): 0 when the window kept its square corners.
+    const set = w32.SetWindowRgn(self.hwnd, rgn, 1) != 0;
+    if (!set) if (rgn) |owned| {
+        _ = w32.DeleteObject(owned);
+    };
+    const was = self.corner_radius;
+    self.corner_radius = if (set and rgn != null) @as(f32, @floatFromInt(r.ellipse)) / 2 else 0;
+    // The mirror may have been placed by this move's WM_WINDOWPOSCHANGED,
+    // before the region was cut: place it again at the new radius.
+    if (self.corner_radius != was) self.pane.compCardsChanged();
 
     if (w == self.logged_card_w and h == self.logged_card_h) return;
     self.logged_card_w = w;

@@ -60,8 +60,13 @@
 #      piece at exactly the card window's rect; Escape closes the card and
 #      the mirror shows nothing. Knob OFF (C): the same open and close, no
 #      mirror line at all. Placed by placeCompPage, so D's one-commit check
-#      covers the mirror too. Whether the mirror's PIXELS are the card is a
-#      film of the real screen (night window), not this script.
+#      covers the mirror too. (T4094) The piece rounds where the card's
+#      window does: its four corner radii are equal and non-zero, and they
+#      are the radius of the window's REAL region - read back with
+#      GetWindowRgn, the first point on the card's diagonal the region keeps
+#      sits where a circle of that radius puts it, R(1 - 1/sqrt 2), within
+#      2 px. Whether the mirror's PIXELS are the card is a film of the real
+#      screen (night window), not this script.
 #   K. (T4086) knob ON, elevated pane style (the default): the window path
 #      hands the viewer the card shape it cuts into the host's region, and
 #      the page's container is clipped through a rounded clip object with the
@@ -383,9 +388,20 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split, [switch]$Screen
             $cr = Get-TestWindowRect -Window ([IntPtr]$card)
             $hr = Get-TestWindowRect -Window $res.Host
             $res.Card = '{0},{1},{2},{3}' -f ($cr.Left - $hr.Left), ($cr.Top - $hr.Top), ($cr.Left - $hr.Left + $cr.Width), ($cr.Top - $hr.Top + $cr.Height)
+            # T4094: where the card window's real region first keeps a point
+            # on its top-left diagonal (window coordinates).
+            $diag = [int[]]@(0..40 | ForEach-Object { $_; $_ })
+            # No region at all (square corners) comes back empty: no inset.
+            $hits = @(Get-TestWindowRegionHits -Window ([IntPtr]$card) -Points $diag)
+            for ($k = 0; $k -lt $hits.Count; $k++) { if ($hits[$k]) { $res.RegionInset = $k; break } }
         }
         $res.Pieces = @(Get-LogLines $errlog $mark | ForEach-Object {
                 if ($_ -match "viewer card piece pane=$([regex]::Escape($res.Pane)) rect=(-?\d+,-?\d+,-?\d+,-?\d+)") { $Matches[1] }
+            })
+        $res.PieceRadii = @(Get-LogLines $errlog $mark | ForEach-Object {
+                if ($_ -match "viewer card piece pane=$([regex]::Escape($res.Pane)) rect=\S+ radii=([\d.]+),([\d.]+),([\d.]+),([\d.]+)") {
+                    , @([double]$Matches[1], [double]$Matches[2], [double]$Matches[3], [double]$Matches[4])
+                }
             })
         $mark = Get-LogCount $errlog
         [void](Invoke-TestMessage -Window $res.Host -Message $WM_APP_VIEWER_ACCEL -WParam ([IntPtr]0x1B) -LParam ([IntPtr]0))
@@ -622,6 +638,14 @@ try {
     Assert ($null -ne $on.Card) 'knob on: the find card window was found'
     Assert (@($on.Pieces).Count -ge 1 -and @($on.Pieces | Where-Object { $_ -ne $on.Card }).Count -eq 0) `
         "knob on: the mirror's piece is exactly the card window's rect (card $($on.Card); pieces $(@($on.Pieces) -join ' / '))"
+    # T4094: the piece rounds at the radius the card's window region does.
+    $radii = @($on.PieceRadii)
+    $rad = if ($radii.Count -ge 1) { $radii[-1] } else { $null }
+    $evenRound = ($null -ne $rad) -and ($rad[0] -gt 0) -and (@($rad | Where-Object { $_ -ne $rad[0] }).Count -eq 0)
+    Assert $evenRound "knob on: the mirror's piece rounds all four corners at one non-zero radius (radii $(if ($rad) { $rad -join ',' } else { 'none logged' }))"
+    $want = if ($evenRound) { $rad[0] * (1 - 1 / [math]::Sqrt(2)) } else { $null }
+    Assert ($evenRound -and $null -ne $on.RegionInset -and [math]::Abs($on.RegionInset - $want) -le 2) `
+        "knob on: ...and that radius is the card window's region's: the region's diagonal inset is $($on.RegionInset) px, a radius-$(if ($rad) { $rad[0] } else { '?' }) corner puts it at $(if ($null -ne $want) { '{0:N1}' -f $want } else { '?' })"
     Assert $on.CardsNone 'knob on: Escape closed the card and the mirror shows nothing over the page'
 
     # --- K (T4086): the page takes the pane card's rounded corners ----------

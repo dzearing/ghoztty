@@ -8,7 +8,8 @@
 //! children all draw into its one surface, so a live mirror of that surface
 //! (`Host.mirrorEnsure`, `CreateSurfaceFromHwnd`) hangs directly in front of
 //! the page's container, clipped to the cards that are open right now
-//! (`viewer_comp.cardPieces`). DWM keeps the mirror current - the find
+//! (`viewer_comp.cardPieces`), each piece rounded where its card's window
+//! region rounds (T4094). DWM keeps the mirror current - the find
 //! field's typing and caret included - so nothing is drawn into it, and
 //! `ViewerPane.placeCompPage` places it with the page, in the page's commit.
 //!
@@ -30,6 +31,8 @@ pub const Cards = struct {
     shown_n: usize = 0,
     /// Cards past `viewer_comp.max_cards` were seen (logged once).
     overflow_logged: bool = false,
+    /// The pieces the last `viewer card piece` lines described (T4094).
+    logged: [viewer_comp.max_cards]viewer_comp.Piece = .{viewer_comp.Piece{}} ** viewer_comp.max_cards,
     /// The T4084 negative-control knob was read (debug builds only).
     knob_read: bool = false,
 
@@ -41,7 +44,7 @@ pub const Cards = struct {
     /// `cards` (host-client pixels). With no card to show it is not made at
     /// all, and one already made shows nothing. Uncommitted when `commit_now`
     /// is false: the page's commit carries it.
-    pub fn place(self: *Cards, h: *chrome_comp.Host, page: chrome_comp.Obj, src: w32.HWND, id: []const u8, x: i32, y: i32, host_w: i32, host_h: i32, shown: bool, cards: []const viewer_comp.Rect, commit_now: bool) void {
+    pub fn place(self: *Cards, h: *chrome_comp.Host, page: chrome_comp.Obj, src: w32.HWND, id: []const u8, x: i32, y: i32, host_w: i32, host_h: i32, shown: bool, cards: []const viewer_comp.Card, commit_now: bool) void {
         if (self.failed) return;
         if (!self.knob_read) {
             self.knob_read = true;
@@ -55,7 +58,7 @@ pub const Cards = struct {
         const pieces = viewer_comp.cardPieces(cards, host_w, host_h, shown, &dropped);
         var n: usize = 0;
         for (pieces) |p| {
-            if (!viewer_comp.isEmpty(p)) n += 1;
+            if (!viewer_comp.isEmpty(p.rect)) n += 1;
         }
         if (dropped > 0 and !self.overflow_logged) {
             self.overflow_logged = true;
@@ -68,11 +71,19 @@ pub const Cards = struct {
         const first = !h.bandCurrent(&self.vis);
         h.mirrorEnsure(&self.vis, page, src) catch return self.fail(h, id);
         if (first) log.info("viewer pane {s}: card mirror up in front of the page's container (T4084)", .{id});
-        h.bandPlace(&self.vis, .{ x, y }, .{ pieces[0], pieces[1], pieces[2], pieces[3] }, commit_now) catch return self.fail(h, id);
-        if (n != self.shown_n) {
-            for (pieces[0..n]) |p| log.debug("viewer card piece pane={s} rect={d},{d},{d},{d}", .{ id, p.left, p.top, p.right, p.bottom });
+        h.mirrorPlace(&self.vis, .{ x, y }, pieces, commit_now) catch return self.fail(h, id);
+        // On a change of count or of any corner's radius - not on every
+        // move, which a divider drag makes many of.
+        if (n != self.shown_n or !sameRadii(pieces, self.logged)) {
+            self.logged = pieces;
+            for (pieces[0..n]) |p| log.debug("viewer card piece pane={s} rect={d},{d},{d},{d} radii={d:.1},{d:.1},{d:.1},{d:.1}", .{ id, p.rect.left, p.rect.top, p.rect.right, p.rect.bottom, p.radii[0], p.radii[1], p.radii[2], p.radii[3] });
         }
         self.note(id, n);
+    }
+
+    fn sameRadii(a: [viewer_comp.max_cards]viewer_comp.Piece, b: [viewer_comp.max_cards]viewer_comp.Piece) bool {
+        for (a, b) |x, y| if (!std.meta.eql(x.radii, y.radii)) return false;
+        return true;
     }
 
     fn note(self: *Cards, id: []const u8, n: usize) void {
@@ -93,5 +104,6 @@ pub const Cards = struct {
     pub fn drop(self: *Cards, h: ?*chrome_comp.Host) void {
         if (h) |host| host.bandDrop(&self.vis) else chrome_comp.Host.releaseBand(&self.vis);
         self.shown_n = 0;
+        self.logged = .{viewer_comp.Piece{}} ** viewer_comp.max_cards;
     }
 };

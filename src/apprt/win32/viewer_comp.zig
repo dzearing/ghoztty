@@ -466,27 +466,69 @@ test "T4078: the band surface is remade only for a new buffer size" {
 /// How many cards the mirror can show at once: one piece visual each.
 pub const max_cards = 4;
 
+/// One card the mirror shows (T4094): its window rect in host-client
+/// pixels, and the corner radius of the rounded region its window is cut to
+/// (0 for a square card). The radius is the region's own number - the find
+/// card's `viewer_find.cornerRegion`, the compact contents card's `RgnKey.r`
+/// - so the mirror rounds exactly where the window does.
+pub const Card = struct {
+    rect: Rect,
+    radius: f32 = 0,
+};
+
+/// One piece of the mirror: the card cut to the host, with a radius per
+/// corner - top-left, top-right, bottom-left, bottom-right.
+pub const Piece = struct {
+    rect: Rect = empty,
+    radii: [4]f32 = .{ 0, 0, 0, 0 },
+};
+
 /// The mirror's pieces (host-client pixels): each of `cards` cut to the
 /// host's `w` x `h` client, the empty ones dropped, at most `max_cards` of
 /// them. A hidden host shows none. Unused pieces are `empty`. `dropped`
 /// counts the cards past the limit, which stay under the page.
-pub fn cardPieces(cards: []const Rect, w: i32, h: i32, shown: bool, dropped: *usize) [max_cards]Rect {
-    var out: [max_cards]Rect = .{empty} ** max_cards;
+///
+/// Inside a rounded card's corners the host's surface holds the host's own
+/// fill, not the page (the card window's region keeps them unpainted), so a
+/// square piece would put four specks of pane colour over the page (T4094).
+/// Each piece rounds at its card's radius - except a corner the host's edge
+/// cut away, which is no corner of the card's.
+pub fn cardPieces(cards: []const Card, w: i32, h: i32, shown: bool, dropped: *usize) [max_cards]Piece {
+    var out: [max_cards]Piece = .{Piece{}} ** max_cards;
     dropped.* = 0;
     if (!shown) return out;
     const client: Rect = .{ .left = 0, .top = 0, .right = w, .bottom = h };
     var n: usize = 0;
     for (cards) |c| {
-        const r = intersect(c, client);
+        const r = intersect(c.rect, client);
         if (isEmpty(r)) continue;
         if (n == max_cards) {
             dropped.* += 1;
             continue;
         }
-        out[n] = r;
+        out[n] = .{ .rect = r, .radii = pieceRadii(c, r) };
         n += 1;
     }
     return out;
+}
+
+/// The corner radii of `piece`, `card` cut to the host: a corner whose two
+/// edges are both the card's own keeps the card's radius, never more than
+/// half the piece's shortest side; a corner on a cut edge is square.
+pub fn pieceRadii(card: Card, piece: Rect) [4]f32 {
+    if (!(card.radius > 0)) return .{ 0, 0, 0, 0 };
+    const shortest: f32 = @floatFromInt(@max(@min(piece.right - piece.left, piece.bottom - piece.top), 0));
+    const r = @min(card.radius, shortest / 2);
+    const l = piece.left == card.rect.left;
+    const t = piece.top == card.rect.top;
+    const rt = piece.right == card.rect.right;
+    const b = piece.bottom == card.rect.bottom;
+    return .{
+        if (t and l) r else 0,
+        if (t and rt) r else 0,
+        if (b and l) r else 0,
+        if (b and rt) r else 0,
+    };
 }
 
 /// The page container's clip: the host's whole client while it shows a
@@ -501,26 +543,58 @@ test "T4084: cardPieces keeps the cards on the host, at most four" {
     var dropped: usize = 0;
     const find_card: Rect = .{ .left = 500, .top = 50, .right = 790, .bottom = 110 };
     const toc_card: Rect = .{ .left = 0, .top = 45, .right = 240, .bottom = 600 };
-    const p = cardPieces(&.{ find_card, toc_card }, 800, 600, true, &dropped);
-    try std.testing.expectEqual(find_card, p[0]);
-    try std.testing.expectEqual(toc_card, p[1]);
-    try std.testing.expect(isEmpty(p[2]) and isEmpty(p[3]));
+    const p = cardPieces(&.{ .{ .rect = find_card }, .{ .rect = toc_card } }, 800, 600, true, &dropped);
+    try std.testing.expectEqual(find_card, p[0].rect);
+    try std.testing.expectEqual(toc_card, p[1].rect);
+    try std.testing.expect(isEmpty(p[2].rect) and isEmpty(p[3].rect));
     try std.testing.expectEqual(@as(usize, 0), dropped);
     // A card past the host's edge (a pane narrowing under a divider drag) is
     // cut to it; one wholly off it shows nothing.
-    const q = cardPieces(&.{ .{ .left = 700, .top = 50, .right = 990, .bottom = 110 }, .{ .left = 900, .top = 0, .right = 950, .bottom = 40 } }, 800, 600, true, &dropped);
-    try std.testing.expectEqual(Rect{ .left = 700, .top = 50, .right = 800, .bottom = 110 }, q[0]);
-    try std.testing.expect(isEmpty(q[1]));
+    const q = cardPieces(&.{ .{ .rect = .{ .left = 700, .top = 50, .right = 990, .bottom = 110 } }, .{ .rect = .{ .left = 900, .top = 0, .right = 950, .bottom = 40 } } }, 800, 600, true, &dropped);
+    try std.testing.expectEqual(Rect{ .left = 700, .top = 50, .right = 800, .bottom = 110 }, q[0].rect);
+    try std.testing.expect(isEmpty(q[1].rect));
 }
 
 test "T4084: cardPieces shows nothing for a hidden host and counts what it drops" {
     var dropped: usize = 0;
     const c: Rect = .{ .left = 0, .top = 0, .right = 10, .bottom = 10 };
-    for (cardPieces(&.{c}, 800, 600, false, &dropped)) |r| try std.testing.expect(isEmpty(r));
-    const five = [_]Rect{ c, c, c, c, c };
+    for (cardPieces(&.{.{ .rect = c }}, 800, 600, false, &dropped)) |r| try std.testing.expect(isEmpty(r.rect));
+    const five = [_]Card{.{ .rect = c }} ** 5;
     const p = cardPieces(&five, 800, 600, true, &dropped);
-    for (p) |r| try std.testing.expectEqual(c, r);
+    for (p) |r| try std.testing.expectEqual(c, r.rect);
     try std.testing.expectEqual(@as(usize, 1), dropped);
+}
+
+test "T4094: a rounded card's piece rounds at the card's radius, a square one does not" {
+    var dropped: usize = 0;
+    const find_card: Card = .{ .rect = .{ .left = 500, .top = 50, .right = 790, .bottom = 110 }, .radius = 14 };
+    const gutter: Card = .{ .rect = .{ .left = 0, .top = 45, .right = 240, .bottom = 600 } };
+    const p = cardPieces(&.{ find_card, gutter }, 800, 600, true, &dropped);
+    try std.testing.expectEqual([4]f32{ 14, 14, 14, 14 }, p[0].radii);
+    try std.testing.expectEqual([4]f32{ 0, 0, 0, 0 }, p[1].radii);
+    // Unused pieces are square and empty.
+    try std.testing.expectEqual([4]f32{ 0, 0, 0, 0 }, p[2].radii);
+}
+
+test "T4094: a corner the host's edge cut away is square" {
+    var dropped: usize = 0;
+    // Past the right edge: the left corners are the card's, the right ones
+    // are the host's edge running through the card.
+    const p = cardPieces(&.{.{ .rect = .{ .left = 700, .top = 50, .right = 990, .bottom = 110 }, .radius = 14 }}, 800, 600, true, &dropped);
+    try std.testing.expectEqual([4]f32{ 14, 0, 14, 0 }, p[0].radii);
+    // Past the top: only the bottom corners stay round.
+    const q = cardPieces(&.{.{ .rect = .{ .left = 10, .top = -20, .right = 300, .bottom = 40 }, .radius = 14 }}, 800, 600, true, &dropped);
+    try std.testing.expectEqual([4]f32{ 0, 0, 14, 14 }, q[0].radii);
+}
+
+test "T4094: a piece never rounds past half its shortest side" {
+    // A card cut down to a 10 px sliver keeps its own corners at 5, the
+    // stadium the region degrades to (viewer_find.cornerRegion clamps the
+    // same way), never a radius larger than the piece.
+    const r = pieceRadii(.{ .rect = .{ .left = 0, .top = 0, .right = 200, .bottom = 10 }, .radius = 14 }, .{ .left = 0, .top = 0, .right = 200, .bottom = 10 });
+    try std.testing.expectEqual([4]f32{ 5, 5, 5, 5 }, r);
+    // An empty piece has nothing to round.
+    try std.testing.expectEqual([4]f32{ 0, 0, 0, 0 }, pieceRadii(.{ .rect = empty, .radius = 14 }, empty));
 }
 
 test "T4084: the page hides under the error card" {

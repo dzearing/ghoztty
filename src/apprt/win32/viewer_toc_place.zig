@@ -270,6 +270,10 @@ pub fn place(
     // squared-off patch of card fill. The gutter window sits over the page's
     // reserved padding and needs no region.
     if (!RgnKey.same(self.applied_rgn, key)) {
+        // The card mirror rounds at the region's radius (T4094): once the
+        // new region is in, place it again - this move's WM_WINDOWPOSCHANGED
+        // placed it under the old one.
+        defer self.pane.compCardsChanged();
         if (key.round) {
             const rgn = w32.CreateRoundRectRgn(0, 0, key.w + 1, key.h + 1, 2 * key.r, 2 * key.r);
             // The system owns the region on success; on failure the window

@@ -1,15 +1,15 @@
 {
     "guard":  "viewer-nav-pin",
     "script":  "test/win32/viewer-nav-pin.ps1",
-    "generated":  "2026-12-06T04:57:36-08:00",
-    "commit":  "9776988e1b",
+    "generated":  "2026-12-06T06:29:06-08:00",
+    "commit":  "12e3f31de6",
     "uncommitted":  [
                         "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_nav_layout.zig":  "a2cbe44d312b7fcbad2a92621a356f572d896a824bf03a29d97939d4bce2e034",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
-                  "src/apprt/win32/ViewerPane.zig":  "8eadd28c9a0868c33180266b05d37dc3186a81591555cf97efc7db0f1177fbf4",
+                  "src/apprt/win32/ViewerPane.zig":  "65a975bed170922e7838b1c8a50964a51c5173312e2036048ef90b5808a41f2e",
                   "test/win32/viewer-nav-pin.ps1":  "e3f82318052b3fe5fabbddcacb03404918989df2a2b9a291882116cca02bff4b"
               },
     "code":  {

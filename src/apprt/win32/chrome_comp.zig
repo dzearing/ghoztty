@@ -973,6 +973,10 @@ pub const FaceGlide = struct {
 pub const BandVis = struct {
     visual: ?Obj = null,
     pieces: [4]?Obj = .{ null, null, null, null },
+    /// The card mirror's piece clips (T4094): one rectangle clip object per
+    /// piece, so a rounded card's piece rounds where its window does. The
+    /// address band's pieces are square and never make one.
+    clips: [4]?Obj = .{ null, null, null, null },
     surface: ?Obj = null,
     /// The surface's size: the upload buffer's row stride by the band height.
     sw: i32 = 0,
@@ -2338,7 +2342,7 @@ pub const Host = struct {
     /// `page`, the page's container (T4084). `bv` is a `BandVis` whose
     /// surface is `CreateSurfaceFromHwnd`'s wrapper rather than an upload
     /// target: DWM keeps it current, caret and typing included, so nothing
-    /// is ever drawn into it. `bandPlace` clips its pieces to the cards that
+    /// is ever drawn into it. `mirrorPlace` clips its pieces to the cards that
     /// are open. A no-op while it already hangs in this host's tree; on an
     /// error `bv` may hold a part-built mirror the caller hands to `bandDrop`.
     pub fn mirrorEnsure(self: *Host, bv: *BandVis, page: Obj, src: HWND) Error!void {
@@ -2366,9 +2370,50 @@ pub const Host = struct {
         try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 1, page));
     }
 
+    /// Put the card mirror `bv` at `at` (x, y) in the client area - the page
+    /// container's offset - showing `pieces` of the host's surface (T4084),
+    /// each clipped through a rectangle clip object of its own with the
+    /// piece's corner radii (T4094): inside a rounded card's corners the
+    /// host's surface holds the host's fill, not the page, so a square piece
+    /// would show four specks of it. Commits only when `commit_now`.
+    pub fn mirrorPlace(self: *Host, bv: *BandVis, at: ?[2]i32, pieces: [4]viewer_comp.Piece, commit_now: bool) Error!void {
+        if (!self.bandCurrent(bv)) return error.Unavailable;
+        defer stage = "";
+        stage = "cards-place";
+        const vis = bv.visual.?;
+        if (at) |xy| {
+            try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(xy[0])));
+            try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(xy[1])));
+        }
+        const Set = *const fn (Obj, f32) callconv(.winapi) HRESULT;
+        for (bv.pieces, &bv.clips, pieces) |p, *clip, c| {
+            const kid = p orelse return error.ComFailed;
+            if (clip.* == null) {
+                stage = "cards-clip";
+                var made: ?Obj = null;
+                try check(slot(*const fn (Obj, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_rectangle_clip)(self.dcomp, &made));
+                clip.* = made orelse return error.ComFailed;
+                try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, kid, slot_dcomp_visual_set_clip)(kid, clip.*.?));
+                stage = "cards-place";
+            }
+            const rc = clip.*.?;
+            try check(slot(Set, rc, slot_dcomp_rect_clip_set_left)(rc, @floatFromInt(c.rect.left)));
+            try check(slot(Set, rc, slot_dcomp_rect_clip_set_top)(rc, @floatFromInt(c.rect.top)));
+            try check(slot(Set, rc, slot_dcomp_rect_clip_set_right)(rc, @floatFromInt(c.rect.right)));
+            try check(slot(Set, rc, slot_dcomp_rect_clip_set_bottom)(rc, @floatFromInt(c.rect.bottom)));
+            // TL x/y, TR x/y, BL x/y, BR x/y: each corner circular.
+            for (c.radii, 0..) |r, i| {
+                try check(slot(Set, rc, slot_dcomp_rect_clip_first_radius + 4 * i)(rc, r));
+                try check(slot(Set, rc, slot_dcomp_rect_clip_first_radius + 4 * i + 2)(rc, r));
+            }
+        }
+        if (commit_now) try self.commit();
+    }
+
     /// Drop `bv`'s references without touching a tree (a rebuilt host's).
     pub fn releaseBand(bv: *BandVis) void {
         if (bv.surface) |o| release(o);
+        for (bv.clips) |c| if (c) |o| release(o);
         for (bv.pieces) |p| if (p) |o| release(o);
         if (bv.visual) |o| release(o);
         bv.* = .{};
