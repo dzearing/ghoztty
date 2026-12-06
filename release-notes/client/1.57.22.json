@@ -1,0 +1,9 @@
+{
+  "version": "1.57.22",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Quitting to install an update no longer leaves the app half-quit when a pane talks to it at that moment." }
+      ] }
+  ]
+}
