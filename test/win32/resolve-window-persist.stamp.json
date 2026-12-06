@@ -1,13 +1,13 @@
 {
     "guard":  "resolve-window-persist",
     "script":  "test/win32/resolve-window-persist.ps1",
-    "generated":  "2026-12-05T08:26:17-08:00",
-    "commit":  "fb115f0c38",
+    "generated":  "2026-12-06T09:08:30-08:00",
+    "commit":  "fd0fe5d61b",
     "uncommitted":  [
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/LocalAgent.zig":  "6e4072cd2288412dee25f4ce9f8d7cd49a991d94bcd8e8584922ba9801fa4e17",
+                  "src/apprt/win32/LocalAgent.zig":  "738be124cf0e14533920169845320cb8c6abead836c2eb867cd05f663fddd3b0",
                   "src/apprt/win32/resolve_defer.zig":  "267a538d490ece3f25763b40bb3b88b1ea1b9f7e0d026bdb126f510d06f07f80",
                   "test/win32/resolve-window-persist.ps1":  "1e4386ee3b89a7e8ebb39eb53263a8c596ca2d405c2ccc9ed8716e013fad5958"
               },

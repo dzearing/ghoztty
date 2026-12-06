@@ -1,16 +1,16 @@
 {
     "guard":  "path-selfheal",
     "script":  "test/win32/path-selfheal.ps1",
-    "generated":  "2026-11-22T05:47:46-08:00",
-    "commit":  "1577c31bc",
+    "generated":  "2026-12-06T09:43:39-08:00",
+    "commit":  "fd0fe5d61b",
     "uncommitted":  [
-                        "test/win32/path-selfheal.ps1"
+                        "src/apprt/win32/PathInstaller.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/PathInstaller.zig":  "77ee61d5ba639eb627756e917077c3de09b6f77c1fd2440fb707b1a7a9e5d2e5",
+                  "src/apprt/win32/PathInstaller.zig":  "0809693dedee821d7ac4db9a897edc44db7e664eb887bd52184675a7c3d6e212",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2"
               },
     "code":  {
-                 "test/win32/path-selfheal.ps1":  "code1:1733cecf522bc4fbdffe3d9b0bfa7e546d05da0a39a40ce9cfe937e3f3fcd3cf"
+                 "test/win32/path-selfheal.ps1":  "code1:52829a40ec515a2b40f3e554811e5d11b603949b057b85b14fede30207b1076c"
              }
 }

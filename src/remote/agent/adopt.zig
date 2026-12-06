@@ -541,8 +541,10 @@ fn composeOwnCommand(alloc: Allocator) ![]u8 {
     // This command line goes into the Run key, so "our own exe" had better be
     // the agent: a test binary would register the TEST RUNNER to start at every
     // logon (T933). The caller treats a failure here as "leave the Run entry
-    // alone", which is the only sane answer in a test build.
-    const exe = try internal_os.self_exe.productExePathAlloc(alloc);
+    // alone", which is the only sane answer in a test build. And the STABLE
+    // path (T4119): a Run entry outlives every update, so under the
+    // side-by-side install it names the root launcher, not `app-<v>`.
+    const exe = try internal_os.self_exe.stableExePathAlloc(alloc);
     defer alloc.free(exe);
     const args = try std.process.argsAlloc(alloc);
     defer std.process.argsFree(alloc, args);

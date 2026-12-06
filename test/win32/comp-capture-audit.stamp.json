@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-06T08:33:11-08:00",
-    "commit":  "543327d25e",
+    "generated":  "2026-12-06T10:23:57-08:00",
+    "commit":  "fd0fe5d61b",
     "uncommitted":  [
-                        "test/win32/sbs-apply.ps1"
+                        "test/win32/agent-sibling-resolve.ps1",
+                        "test/win32/sbs-registrations.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -41,7 +42,7 @@
                   "test/win32/agent-setup.ps1":  "bf09830ce3bf86d493b74f95370921e2f82d1936b5af0846ebae25a13849c8dd",
                   "test/win32/agent-sharing-uplink.ps1":  "1af396252ddcc7ef09f92e687a042e5d23a8f55dec730d2a74a70f234a9de7d2",
                   "test/win32/agent-shell-integration.ps1":  "6548cc27513354ad43ae96e0db22350b6898d169b4edca044bffdb6972d7720f",
-                  "test/win32/agent-sibling-resolve.ps1":  "008e915d0bd423968168199706c94bbcaeaaccaaa4a160816999c6205facd464",
+                  "test/win32/agent-sibling-resolve.ps1":  "61d228e7d2b71b1da443e797360533153c6e0982afbdbc5cf68dc1219d3b0f23",
                   "test/win32/agent-stamp-inputs.ps1":  "5ffc240653e41bb86e540c6fd647e9225614ee0c9f6288b353209d88b6bcbc6b",
                   "test/win32/agent-upgrade.ps1":  "d317c6fb323486396b42ac7049f5d889f487f1dd46309705a20135d6712de963",
                   "test/win32/agent-user-env.ps1":  "bfeb37fd8f252900b37aafe4fed65466093d23788984077b14c1f50616b9a22a",
@@ -428,6 +429,7 @@
                   "test/win32/restore-session-dup.ps1":  "08129486438d22cf77147ef39338b257f503f9d3f379764160e5c3f1dd719ecf",
                   "test/win32/sbs-apply.ps1":  "84e63eb7b65368461aad34e111a288490d44903aa16f9de490c8803fbb9c8839",
                   "test/win32/sbs-launcher.ps1":  "55d95b900b3e0cd7e8fc2afef0f66d910f3d04b521273f1bdca54205617bc268",
+                  "test/win32/sbs-registrations.ps1":  "3176fbdb0240c2053c12446d0272fa3b0c0b621d27e0b74471f661c7b9814429",
                   "test/win32/scratch-dir.ps1":  "81f77d2c9034122c64971c1155c83c1157d12ce97d52a145cf23a652bc5612e0",
                   "test/win32/scrollback-clear-memory.ps1":  "0f59364844f35fb40cf91f4c3015eb274e7c35b6f26ef7d8aaa58616c9375082",
                   "test/win32/scrollback-narrow.ps1":  "67ef6dceb10f8a735bed4c59fdfccd2b23f67102fd7bf0b0bc07e7e25754689d",

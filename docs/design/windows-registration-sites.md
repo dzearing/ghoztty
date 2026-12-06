@@ -116,6 +116,19 @@ for development builds (`docs/claude/build.md`); it is not a registration and
 gating it on location would break the portable and dev-install shapes that are
 supposed to keep their own state.
 
+## Which path a registration names (T4119)
+
+A registration is a launch Windows performs LATER, after any number of updates.
+Under the side-by-side install (T4088) the running image lives in
+`<root>\app-<v>\`, the folder an update stops using and garbage collection
+deletes, while a stable launcher of the same name sits at `<root>\`. So the path
+written into a registration comes from `internal_os.self_exe.stableExePathAlloc`
+(or `stableExeDirPathAlloc(alloc, "<sibling>")` for a sibling such as
+`ghoztty.com` or `ghoztty-agent.exe`): the root launcher when it is there, else
+the running image. `productExePath*` stays the answer for a launch made NOW (the
+on-demand agent spawn starts this build's own agent). Rows 1, 2, 3 and 5 follow
+this; `test\win32\sbs-registrations.ps1` proves it on a real side-by-side root.
+
 ## When you add a registration
 
 1. Ask the location question at the site with

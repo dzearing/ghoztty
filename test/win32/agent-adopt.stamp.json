@@ -1,13 +1,16 @@
 {
     "guard":  "agent-adopt",
     "script":  "test/win32/agent-adopt.ps1",
-    "generated":  "2026-11-14T13:32:24-08:00",
-    "commit":  "c82d9fe49",
+    "generated":  "2026-12-06T09:44:06-08:00",
+    "commit":  "fd0fe5d61b",
     "uncommitted":  [
                         "src/remote/agent/adopt.zig"
                     ],
     "files":  {
-                  "src/remote/agent/adopt.zig":  "0af7bf58df99cd1f6036c58e4fa45797fe9b6df93c255de1e90960703030b5bb",
+                  "src/remote/agent/adopt.zig":  "efc346d4f5364955451e661cb83356fae8bd091827a33d87bc08fb7e0af1e960",
                   "test/win32/agent-adopt.ps1":  "ad4c265f486a204233a6a3ae02d75b63429b1e22f5d61a654189ee77185ce643"
-              }
+              },
+    "code":  {
+                 "test/win32/agent-adopt.ps1":  "code1:ca0530145b043d019a7167b12bb7636cd2e4a0f771280a6784be3ca2f811894c"
+             }
 }

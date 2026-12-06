@@ -26,6 +26,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const build_config = @import("../../build_config.zig");
 const path_env = @import("../../os/path_env.zig");
+const internal_os = @import("../../os/main.zig");
 const source_checkout = @import("source_checkout.zig");
 
 /// The install directory's tail, under `%LOCALAPPDATA%`.
@@ -76,7 +77,10 @@ fn eqlPathIgnoreSep(a: []const u8, b: []const u8) bool {
 /// read — an unknown location is treated as "not the install", which is the
 /// safe side of every gate that asks.
 pub fn isInstalledRelease(arena: std.mem.Allocator) bool {
-    const exe_dir = std.fs.selfExeDirPathAlloc(arena) catch return false;
+    // A side-by-side version folder (`<install>/app-<v>/`) is the install too
+    // (T4119): the question is which install this is, and its root answers it.
+    const exe = std.fs.selfExePathAlloc(arena) catch return false;
+    const exe_dir = internal_os.sbs_root.stableDirFor(exe) orelse return false;
     const local = std.process.getEnvVarOwned(arena, "LOCALAPPDATA") catch return false;
     return isInstallDir(exe_dir, local);
 }

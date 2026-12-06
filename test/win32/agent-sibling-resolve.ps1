@@ -1,3 +1,4 @@
+# @timing-sensitive - its arms wait a bounded time for the GUI to come up and the pane to answer, and box load from scripts beside it missed that bound twice on 2026-12-06 (T4119's due runs; green alone both times), so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
 # T1619 acceptance: the app finds ghoztty-agent.exe BESIDE ITS OWN EXE when
 # nothing tells it where the agent is - the branch every delivered build takes.
 #

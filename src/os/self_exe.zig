@@ -68,7 +68,62 @@ pub fn productExeDirPathAlloc(alloc: Allocator) ![]u8 {
     return try std.fs.selfExeDirPathAlloc(alloc);
 }
 
+// =============================================================================
+// The path a REGISTRATION names (T4119)
+// =============================================================================
+//
+// In the side-by-side install (T4088) the running image lives in a versioned
+// folder, `<root>\app-<v>\ghoztty.exe`, and a stable launcher of the same name
+// sits at `<root>\ghoztty.exe` (T4117). A launch needs the image it is about to
+// run, so every function above keeps answering `app-<v>\...`. A REGISTRATION -
+// the `ghoztty://` handler, the agent's Run entry, the user-PATH entry - is a
+// launch the shell performs LATER, after any number of updates, and
+// `app-<v>` is exactly the folder an update stops using and garbage collection
+// (T4121) deletes. So a registration names the root launcher instead, which
+// is the whole point of the layout: nothing a shortcut, a handler, a Run entry
+// or PATH names ever changes on an update.
+
+const sbs_root = @import("sbs_root.zig");
+
+/// Our own exe as a registration should name it: the root launcher when this
+/// image runs from a side-by-side version folder AND that launcher is there,
+/// else the image itself. The existence check keeps a folder that merely
+/// happens to be called `app-1.2.3` (a portable unpack someone named that) on
+/// the path that works. Allocated; caller frees. Refuses in a test binary,
+/// exactly as `productExePathAlloc` does.
+pub fn stableExePathAlloc(alloc: Allocator) ![]u8 {
+    if (comptime builtin.is_test) return Error.SelfSpawnFromTestBinary;
+    const exe = try productExePathAlloc(alloc);
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const launcher = sbs_root.launcherFor(&buf, exe) orelse return exe;
+    std.fs.cwd().access(launcher, .{}) catch return exe;
+    const out = try alloc.dupe(u8, launcher);
+    alloc.free(exe);
+    return out;
+}
+
+/// The directory a registration names for our siblings (`ghoztty.com`,
+/// `ghoztty-agent.exe`): the install root under the side-by-side layout when
+/// a launcher for `sibling` is there, else our own directory. Allocated.
+pub fn stableExeDirPathAlloc(alloc: Allocator, sibling: []const u8) ![]u8 {
+    if (comptime builtin.is_test) return Error.SelfSpawnFromTestBinary;
+    const exe = try productExePathAlloc(alloc);
+    defer alloc.free(exe);
+    const own_dir = std.fs.path.dirnameWindows(exe) orelse return alloc.dupe(u8, exe);
+    const root = sbs_root.stableDirFor(exe) orelse own_dir;
+    if (root.ptr == own_dir.ptr and root.len == own_dir.len) return alloc.dupe(u8, own_dir);
+    const probe = try std.fmt.allocPrint(alloc, "{s}\\{s}", .{ root, sibling });
+    defer alloc.free(probe);
+    std.fs.cwd().access(probe, .{}) catch return alloc.dupe(u8, own_dir);
+    return alloc.dupe(u8, root);
+}
+
 const testing = std.testing;
+
+test "T4119: the registration paths refuse in a test binary like the launch paths" {
+    try testing.expectError(Error.SelfSpawnFromTestBinary, stableExePathAlloc(testing.allocator));
+    try testing.expectError(Error.SelfSpawnFromTestBinary, stableExeDirPathAlloc(testing.allocator, "ghoztty.com"));
+}
 
 test "productExePathAlloc: a test binary is never handed its own path to spawn" {
     // The whole guard: this runs INSIDE a test binary, so the answer must be

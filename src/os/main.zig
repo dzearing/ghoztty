@@ -37,6 +37,7 @@ pub const power = @import("power.zig");
 pub const path_env = @import("path_env.zig");
 pub const process_cwd = @import("process_cwd.zig");
 pub const self_exe = @import("self_exe.zig");
+pub const sbs_root = @import("sbs_root.zig");
 pub const source_checkout = @import("source_checkout.zig");
 pub const passwd = @import("passwd.zig");
 pub const user_env = @import("user_env.zig");
@@ -102,6 +103,7 @@ test {
     _ = reusable_thread;
     _ = thread_stack;
     _ = self_exe;
+    _ = sbs_root;
     _ = source_checkout;
     _ = uri;
     _ = shell;

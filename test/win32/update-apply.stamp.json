@@ -1,13 +1,13 @@
 {
     "guard":  "update-apply",
     "script":  "test/win32/update-apply.ps1",
-    "generated":  "2026-12-01T10:28:48-08:00",
-    "commit":  "2fc374365f",
+    "generated":  "2026-12-06T10:01:35-08:00",
+    "commit":  "fd0fe5d61b",
     "uncommitted":  [
-                        "src/apprt/win32/update_check.zig"
+                        "src/apprt/win32/install_location.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/install_location.zig":  "724fa228ee06cc60787c0710347a1002cf4d2bfcfe83e584259f36897eaf5717",
+                  "src/apprt/win32/install_location.zig":  "bc78752e54e3aa8c9370941b0e5ff6a7f103fdba506fe5ec7f6d0442e8b77d4c",
                   "src/apprt/win32/update_apply.zig":  "3c1dc00f07f7af391e6b2531c9a25b720abe5b097183480f63e6a68cf523f119",
                   "src/apprt/win32/update_check.zig":  "13e8ac4b266317922da50d83449bdc6ab5a35ce061471dc49df4aefcc42eae5d",
                   "src/apprt/win32/update_install.zig":  "9523be7a31405350edf0795f6be857b756468b3de3bf4a259703e90cfd35f2b5",

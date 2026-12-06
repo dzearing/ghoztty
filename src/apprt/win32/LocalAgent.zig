@@ -598,7 +598,7 @@ pub fn bundledVersion(self: *LocalAgent) ?[]const u8 {
         } else |_| {}
     }
 
-    const exe = self.agentBinary(arena) catch return null;
+    const exe = self.agentBinary(arena, false) catch return null;
     std.fs.cwd().access(exe, .{}) catch {
         log.warn("bundled agent binary not found at {s}; upgrade check disabled", .{exe});
         return null;
@@ -1026,7 +1026,7 @@ fn terminateAgent(self: *LocalAgent, pid: i64, sessions: RestartSessions) bool {
     var arena_state = std.heap.ArenaAllocator.init(self.alloc);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const expected: ?[]const u8 = self.agentBinary(arena) catch null;
+    const expected: ?[]const u8 = self.agentBinary(arena, false) catch null;
 
     if (processImagePath(h, arena)) |image| {
         if (!agent_upgrade.imageIsAgent(image, expected)) {
@@ -1229,7 +1229,7 @@ fn autostartValueName(buf: []u8) []const u8 {
 }
 
 fn writeAutostart(self: *LocalAgent, arena: Allocator) !void {
-    const cmd = try self.agentCommandLine(arena);
+    const cmd = try self.agentCommandLine(arena, true);
 
     var key: w32.HKEY = undefined;
     // T2917: the real Run key unless a test run redirected it (run_key.zig).
@@ -1545,7 +1545,7 @@ fn spawnAgent(self: *LocalAgent) !void {
         else => return err,
     };
 
-    const exe = try self.agentBinary(arena);
+    const exe = try self.agentBinary(arena, false);
     // Fail fast (no spawn) if the binary is missing — the caller records the
     // failure and falls back to exec for the cooldown.
     std.fs.cwd().access(exe, .{}) catch {
@@ -1553,7 +1553,7 @@ fn spawnAgent(self: *LocalAgent) !void {
         return error.AgentBinaryNotFound;
     };
 
-    const cmd_utf8 = try self.agentCommandLine(arena);
+    const cmd_utf8 = try self.agentCommandLine(arena, false);
     const cmd_w = try std.unicode.utf8ToUtf16LeAllocZ(arena, cmd_utf8);
 
     const spawned = job_spawn.spawnEscapingJob(
@@ -1590,8 +1590,14 @@ fn spawnAgent(self: *LocalAgent) !void {
 /// Every token is quoted so a path with spaces (e.g. a roaming profile)
 /// survives CreateProcessW's parsing; the values never contain embedded
 /// quotes.
-fn agentCommandLine(self: *LocalAgent, arena: Allocator) ![]const u8 {
-    const exe = try self.agentBinary(arena);
+///
+/// `for_run_key` is the one difference between the two (T4119): the spawn
+/// starts the agent of THIS build, `app-<v>\ghoztty-agent.exe` beside us under
+/// the side-by-side install, while the Run entry is a launch Windows performs
+/// at a later sign-in, after any number of updates, so it names the root
+/// launcher that always starts the current version.
+fn agentCommandLine(self: *LocalAgent, arena: Allocator, for_run_key: bool) ![]const u8 {
+    const exe = try self.agentBinary(arena, for_run_key);
     const dir = try self.agentDir(arena);
     const pipe = try self.pipeName(arena);
     return std.fmt.allocPrint(
@@ -1670,12 +1676,15 @@ fn pipeName(self: *LocalAgent, arena: Allocator) ![]const u8 {
 /// The agent binary to spawn: `GHOSTTY_LOCAL_AGENT_BIN` override (tests/dev),
 /// else `ghoztty-agent.exe` next to our own executable (delivery lands it
 /// there — T89h).
-fn agentBinary(self: *LocalAgent, arena: Allocator) ![]const u8 {
+fn agentBinary(self: *LocalAgent, arena: Allocator, for_run_key: bool) ![]const u8 {
     if (std.process.getEnvVarOwned(self.alloc, "GHOSTTY_LOCAL_AGENT_BIN")) |override| {
         defer self.alloc.free(override);
         if (override.len > 0) return arena.dupe(u8, override);
     } else |_| {}
-    const exe_dir = try internal_os.self_exe.productExeDirPathAlloc(arena);
+    const exe_dir = if (for_run_key)
+        try internal_os.self_exe.stableExeDirPathAlloc(arena, "ghoztty-agent.exe")
+    else
+        try internal_os.self_exe.productExeDirPathAlloc(arena);
     return std.fmt.allocPrint(arena, "{s}\\ghoztty-agent.exe", .{exe_dir});
 }
 
@@ -1704,7 +1713,7 @@ test "agentCommandLine quotes every token and pins the daemon flags" {
     // the quoting exists for.
     try setEnvForTest("GHOSTTY_LOCAL_AGENT_BIN", "C:\\Program Files\\Ghoztty\\ghoztty-agent.exe");
     defer setEnvForTest("GHOSTTY_LOCAL_AGENT_BIN", null) catch {};
-    const cmd = try la.agentCommandLine(arena.allocator());
+    const cmd = try la.agentCommandLine(arena.allocator(), false);
     try std.testing.expect(cmd.len > 0 and cmd[0] == '"' and cmd[cmd.len - 1] == '"');
     try std.testing.expect(std.mem.startsWith(u8, cmd, "\"C:\\Program Files\\Ghoztty\\ghoztty-agent.exe\" "));
     try std.testing.expect(std.mem.indexOf(u8, cmd, "\"--listen-pipe=\\\\.\\pipe\\ghoztty-agent") != null);
@@ -1804,7 +1813,7 @@ test "T167: the spawned agent command line carries the sandbox's own dir and pip
     defer setEnvForTest(agent_lineage.env_var, null) catch {};
     try setEnvForTest("GHOSTTY_LOCAL_AGENT_BIN", "C:\\x\\ghoztty-agent.exe"); // no install dir in a test binary (T980)
     defer setEnvForTest("GHOSTTY_LOCAL_AGENT_BIN", null) catch {};
-    const cmd = try la.agentCommandLine(a);
+    const cmd = try la.agentCommandLine(a, false);
     try std.testing.expect(std.mem.indexOf(u8, cmd, "-sbx1-") != null); // the pipe
     try std.testing.expect(std.mem.indexOf(u8, cmd, "-sbx1\\port.json") != null);
     try std.testing.expect(std.mem.indexOf(u8, cmd, "-sbx1\\sessions.json") != null);

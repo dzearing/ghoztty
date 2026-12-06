@@ -29,6 +29,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const path_env = @import("../../os/path_env.zig");
+const internal_os = @import("../../os/main.zig");
 const install_location = @import("install_location.zig");
 
 const log = std.log.scoped(.win32_path_installer);
@@ -69,7 +70,10 @@ fn ensureOnPath(arena: std.mem.Allocator) !void {
     // CLI setup unless a test opts in (Mac: `checkCommandLineToolOnLaunch`).
     if (builtin.mode == .Debug and !force) return;
 
-    const exe_dir = try std.fs.selfExeDirPathAlloc(arena);
+    // The STABLE directory (T4119): under the side-by-side install the entry
+    // names the install root, whose `ghoztty.com` launcher survives every
+    // update, never the `app-<v>` folder the next update retires.
+    const exe_dir = try internal_os.self_exe.stableExeDirPathAlloc(arena, "ghoztty.com");
 
     // Location gate: the entry is owned and re-pointed, so any real copy may
     // write it — the rule is `install_location.SelfHealGate` (T1213, T2169).

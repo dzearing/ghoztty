@@ -1153,6 +1153,22 @@ $GuardTable = @(
             'src\apprt\win32\sbs_layout.zig'
         )
     },
+    # Under the side-by-side install, registrations name the stable root
+    # launcher, never app-<v> (T4119): the agent Run value and the ghoztty://
+    # handler, with a control that removes the launchers.
+    [pscustomobject]@{
+        Name   = 'sbs-registrations'
+        Script = 'test\win32\sbs-registrations.ps1'
+        Stamp  = 'test\win32\sbs-registrations.stamp.json'
+        Covers = @(
+            'test\win32\sbs-registrations.ps1',
+            'src\os\self_exe.zig',
+            'src\os\sbs_root.zig',
+            'src\apprt\win32\url_scheme.zig',
+            'src\apprt\win32\PathInstaller.zig',
+            'src\apprt\win32\install_location.zig'
+        )
+    },
     # A new window opens in the focused pane's directory, never System32,
     # under session persistence (T144/T185): the CLI verb, the home fallback,
     # the config template self-heal and the agent-side cwd forwarding.

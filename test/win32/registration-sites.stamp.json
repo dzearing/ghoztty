@@ -1,21 +1,26 @@
 {
     "guard":  "registration-sites",
     "script":  "test/win32/registration-sites.ps1",
-    "generated":  "2026-12-05T08:40:35-08:00",
-    "commit":  "fb115f0c38",
+    "generated":  "2026-12-06T10:07:18-08:00",
+    "commit":  "fd0fe5d61b",
     "uncommitted":  [
-                        "src/apprt/win32/LocalAgent.zig"
+                        "docs/design/windows-registration-sites.md",
+                        "src/apprt/win32/install_location.zig",
+                        "src/apprt/win32/LocalAgent.zig",
+                        "src/apprt/win32/PathInstaller.zig",
+                        "src/apprt/win32/url_scheme.zig",
+                        "src/remote/agent/adopt.zig"
                     ],
     "files":  {
-                  "docs/design/windows-registration-sites.md":  "3d9679dbe0a31af34f5ae48050c05b2055249f78dcad007f375bf78b144591c3",
+                  "docs/design/windows-registration-sites.md":  "2c04806c3bd479d2d2d4e3eff1f2c74aa4abd9cc5949d692b097323041a4a2df",
                   "src/apprt/win32/AgentIntegration.zig":  "07b2fb5f55a0f4c8909841ed76c57c662fc0022249985a151d1393204d49de86",
-                  "src/apprt/win32/install_location.zig":  "724fa228ee06cc60787c0710347a1002cf4d2bfcfe83e584259f36897eaf5717",
-                  "src/apprt/win32/LocalAgent.zig":  "6e4072cd2288412dee25f4ce9f8d7cd49a991d94bcd8e8584922ba9801fa4e17",
-                  "src/apprt/win32/PathInstaller.zig":  "77ee61d5ba639eb627756e917077c3de09b6f77c1fd2440fb707b1a7a9e5d2e5",
+                  "src/apprt/win32/install_location.zig":  "bc78752e54e3aa8c9370941b0e5ff6a7f103fdba506fe5ec7f6d0442e8b77d4c",
+                  "src/apprt/win32/LocalAgent.zig":  "738be124cf0e14533920169845320cb8c6abead836c2eb867cd05f663fddd3b0",
+                  "src/apprt/win32/PathInstaller.zig":  "0809693dedee821d7ac4db9a897edc44db7e664eb887bd52184675a7c3d6e212",
                   "src/apprt/win32/source_checkout.zig":  "f7a91595696674da68899cbdf06a056d2f9f365b13a3d7d4cab69797ec49b4da",
-                  "src/apprt/win32/url_scheme.zig":  "0f98f577b470ea849aac5b5a026b302c302ab727feea131676b8b959922ec964",
+                  "src/apprt/win32/url_scheme.zig":  "c60a548053de103aa77ee526a463a3d9d1a8eda4d36b89f4ca5be216971917e8",
                   "src/os/source_checkout.zig":  "63291415bd09a9c53edbbe6fe55533f749abfbf35894df04a1448dd8e64f14e7",
-                  "src/remote/agent/adopt.zig":  "0af7bf58df99cd1f6036c58e4fa45797fe9b6df93c255de1e90960703030b5bb",
+                  "src/remote/agent/adopt.zig":  "efc346d4f5364955451e661cb83356fae8bd091827a33d87bc08fb7e0af1e960",
                   "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3"
               },
     "code":  {
