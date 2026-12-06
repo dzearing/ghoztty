@@ -8459,6 +8459,21 @@ $GuardTable = @(
             'test\win32\ipc-silent-client.ps1'
         )
     },
+    # A request queued at the instant of quit (T4144): the shutdown budget is
+    # unit-tested, but whether the run loop answers the request in hand and
+    # the app actually exits is only answered against the running app.
+    # App.zig (where the loop lives) is left out: every unrelated edit there
+    # would make this row due forever.
+    [pscustomobject]@{
+        Name   = 'quit-queued-ipc'
+        Script = 'test\win32\quit-queued-ipc.ps1'
+        Stamp  = 'test\win32\quit-queued-ipc.stamp.json'
+        Covers = @(
+            'src\apprt\win32\IpcServer.zig',
+            'src\apprt\win32\ipc_stall_report.zig',
+            'test\win32\quit-queued-ipc.ps1'
+        )
+    },
     # The pane stash (T1827): the model's invariants are unit-tested in every
     # lane, but whether the window actually hides, sizes, refuses and restores
     # a stashed pane is only answered by the acceptance script. Covers the pure

@@ -68,6 +68,22 @@ pub fn stage(picked_up: bool) Stage {
     return if (picked_up) .handling else .queued;
 }
 
+/// The most quit waits for the IPC listeners to come home (T4144). Quit drains
+/// every queued request and lets a started handler finish, so this is normally
+/// never reached; it exists because one request the drain cannot see (it was
+/// lost before the drain began) used to hold its listener - and therefore the
+/// whole process - forever. An app that never exits is the worst outcome on
+/// the quit-to-install path: the applier gives up after two minutes
+/// (`update_install.max_app_wait_ms`) and nothing installs or reopens. So the
+/// budget sits well inside that cap, and past it quit stops waiting, says so,
+/// and exits with the stuck listener still parked.
+pub const shutdown_budget_ms: u64 = 20_000;
+
+/// Has the shutdown drain run out of budget after `elapsed_ms`?
+pub fn shutdownGiveUp(elapsed_ms: u64) bool {
+    return elapsed_ms >= shutdown_budget_ms;
+}
+
 /// How long the listener should wait before it next checks in, given how long
 /// it has waited so far. Lands exactly on `first_ms`, then on each `every_ms`
 /// step after it.
@@ -131,6 +147,20 @@ test "the test delay is read, capped, and garbage is none" {
     try std.testing.expectEqual(max_test_delay_ms, parseTestDelay("9999999"));
     try std.testing.expectEqual(@as(u32, 0), parseTestDelay("slow"));
     try std.testing.expectEqual(@as(u32, 0), parseTestDelay("-1"));
+}
+
+test "the shutdown drain gives up inside the update applier's wait (T4144)" {
+    try std.testing.expect(!shutdownGiveUp(0));
+    try std.testing.expect(!shutdownGiveUp(shutdown_budget_ms - 1));
+    try std.testing.expect(shutdownGiveUp(shutdown_budget_ms));
+    // update_install.max_app_wait_ms is two minutes; quit must be over well
+    // before the applier stops waiting for it, with room for the rest of
+    // teardown after the drain.
+    try std.testing.expect(shutdown_budget_ms * 4 <= 2 * std.time.ms_per_min);
+    // And long enough that a slow-but-healthy handler still finishes: past the
+    // point where the CLI itself starts calling a request slow.
+    const ipc_timeout = @import("../../os/ipc_timeout.zig");
+    try std.testing.expect(shutdown_budget_ms >= 2 * ipc_timeout.notice_ms);
 }
 
 test "the first report comes after the CLI's own still-waiting notice" {

@@ -298,7 +298,26 @@ pub fn deinit(self: *IpcServer) void {
     // Meanwhile a listener may be blocked on `Pending.done` for a request
     // whose WM_APP_IPC is sitting in our no-longer-pumped queue, so drain
     // those in the same loop or the join below deadlocks.
+    //
+    // T4144: and the wait is BOUNDED. A request that never reached this
+    // drain (the run loop used to pull one off the queue and drop it on its
+    // way out) parks its listener on `done` for good, and an unbounded spin
+    // here then kept a quitting app alive forever - windows up, IPC dead, the
+    // update applier waiting on it until it gave up and installed nothing.
+    var timer = std.time.Timer.start() catch null;
     while (self.listeners_live.load(.acquire) > 0) {
+        if (timer) |*t| {
+            const elapsed_ms = t.read() / std.time.ns_per_ms;
+            if (stall_report.shutdownGiveUp(elapsed_ms)) {
+                // The parked listeners still reference this server, so
+                // nothing they can touch is freed: no join, no close, no
+                // free. The process is on its way out; leaking beats hanging.
+                log.err("IPC shutdown: {d} listener(s) still busy after {d}ms; quitting without them", .{
+                    self.listeners_live.load(.acquire), elapsed_ms,
+                });
+                return;
+            }
+        }
         // T3105: abort whatever each listener is waiting on — an accept, or a
         // client that is slow to send, read or hang up — so quit waits on
         // none of them. Repeated every pass because a listener between two

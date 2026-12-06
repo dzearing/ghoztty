@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-05T17:05:43-08:00",
-    "commit":  "382d8c3fcd",
+    "generated":  "2026-12-05T21:17:26-08:00",
+    "commit":  "0935433a22",
     "uncommitted":  [
-                        "test/win32/crash-intake.ps1",
-                        "test/win32/gate-negatives.ps1"
+                        "test/win32/quit-queued-ipc.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -489,6 +488,7 @@
                   "test/win32/pty-holder.ps1":  "ac9811305a50f2a86dca0af16b2725c8414ed78ebe26c84572ca6599326af88e",
                   "test/win32/pty-host.ps1":  "eabce30049b73683fb21d99f383f7ed19916333bf05ffbad59cd932db9144efc",
                   "test/win32/quick-terminal-slide.ps1":  "86e609fdd30fe537e48d5ef68c3be7c6e8432c3c0f7513985f56604757233deb",
+                  "test/win32/quit-queued-ipc.ps1":  "b0aee09b5ae6cad3a42357d304f9573b42d8eacbda5afea56a895c8df177e000",
                   "test/win32/radius-table-audit.ps1":  "0813582a3dc8636ffef2f12b0e85e78be1db342eb23e90af04fb46328ba3ca66",
                   "test/win32/rdp-perf-probe.ps1":  "f1cea5346be5a4954a28f5544c4349444383b9b1ccf2ced09189b8df36fc356d",
                   "test/win32/rdp-session.ps1":  "ed59516cdc81b12f71f32ed555ae9888a3d36facc5c8b4549ee7b0ca0527ef5c",

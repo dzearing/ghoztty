@@ -2650,7 +2650,17 @@ pub fn run(self: *App) !void {
             break;
         }
         if (result < 0) return error.Win32Error;
-        if (self.quit_requested) break;
+        if (self.quit_requested) {
+            // T4144: this message is already off the queue, so the shutdown
+            // drain in IpcServer.deinit will never see it. An IPC request
+            // dropped here leaves its listener waiting on an answer that
+            // cannot come, and quit then waited on that listener forever
+            // (the half-quit auto-update: a +set-banner from a pane's hook
+            // landed in the same instant the updater asked the app to quit).
+            // Answer it the way the drain would have.
+            if (msg.message == WM_APP_IPC) _ = w32.DispatchMessageW(&msg);
+            break;
+        }
 
         // Deferred focus (T48). Perform SetFocus here — at the top of the
         // message loop, outside any nested SendMessage/hook/CTF callback —

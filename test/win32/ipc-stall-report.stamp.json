@@ -1,14 +1,13 @@
 {
     "guard":  "ipc-stall-report",
     "script":  "test/win32/ipc-stall-report.ps1",
-    "generated":  "2026-12-03T10:48:50-08:00",
-    "commit":  "65fc376565",
+    "generated":  "2026-12-05T20:55:29-08:00",
+    "commit":  "0935433a22",
     "uncommitted":  [
-                        "src/apprt/win32/ipc_stall_report.zig",
-                        "test/win32/ipc-stall-report.ps1"
+                        "src/apprt/win32/ipc_stall_report.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/ipc_stall_report.zig":  "2501d4e197c025d9a1a10a02acf05fdf0490f972bffb227633d98768c8e5dc6c",
+                  "src/apprt/win32/ipc_stall_report.zig":  "ce2ab052f1bdca5a894b9de6deb43f94d515d697701fba1f85a770afed6bd576",
                   "test/win32/ipc-stall-report.ps1":  "f7753a2de986b5b27fa1845a20584b920b1666d08a94a87c7b7116627179820e"
               },
     "code":  {

@@ -1,14 +1,14 @@
 {
     "guard":  "ipc-instance-addressability",
     "script":  "test/win32/ipc-instance-addressability.ps1",
-    "generated":  "2026-12-03T10:10:41-08:00",
-    "commit":  "65fc376565",
+    "generated":  "2026-12-05T20:56:07-08:00",
+    "commit":  "0935433a22",
     "uncommitted":  [
                         "src/apprt/win32/IpcServer.zig"
                     ],
     "files":  {
                   "src/apprt/ipc.zig":  "9ef878d717fc58b742a96034d43fc73db9baaacd226fd2bd54762e3b16bdb598",
-                  "src/apprt/win32/IpcServer.zig":  "b4c52edb42223d499bd9f2ff1a1be33d9ce8f9e849fe4f1e1253822190af50c7",
+                  "src/apprt/win32/IpcServer.zig":  "d5765a9e46769dcb06520ed16351be8d3fbdac3511221fd2bf0b7a0d06ddd60c",
                   "src/os/env.zig":  "71071114bb27a1a70225dc402c43cd979291b0b5775bd6a2a06600ca212e3bcd",
                   "src/os/ipc_client.zig":  "b90cfaf1bb3298b3bb7ff3be1d9f8447e127d7104872f34fa034c77990085348",
                   "test/win32/ipc-instance-addressability.ps1":  "c3165683e8f1c2a66f915873c93c26c0e104cdd16fe48a7568192d5b87d003dc"
