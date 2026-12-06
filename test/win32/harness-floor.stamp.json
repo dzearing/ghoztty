@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-06T14:44:21-08:00",
-    "commit":  "a8f7d980b5",
+    "generated":  "2026-12-06T14:57:52-08:00",
+    "commit":  "999b2c00ea",
     "uncommitted":  [
-                        "test/win32/lib/ChromePrefVault.ps1",
-                        "test/win32/sbs-update.ps1"
+                        "test/win32/sbs-launcher.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -540,7 +539,7 @@
                   "test/win32/restore-session-dup.ps1":  "08129486438d22cf77147ef39338b257f503f9d3f379764160e5c3f1dd719ecf",
                   "test/win32/sbs-apply.ps1":  "84e63eb7b65368461aad34e111a288490d44903aa16f9de490c8803fbb9c8839",
                   "test/win32/sbs-holder.ps1":  "bbac8d6f280136b8261c13b54544e178b34175812199979f4516b21529dbeb07",
-                  "test/win32/sbs-launcher.ps1":  "55d95b900b3e0cd7e8fc2afef0f66d910f3d04b521273f1bdca54205617bc268",
+                  "test/win32/sbs-launcher.ps1":  "d966869ee4736c582348dcce08fb14eabca2f8bd071d376bb52a0b32a0858c28",
                   "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
                   "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286",
                   "test/win32/scratch-dir.ps1":  "81f77d2c9034122c64971c1155c83c1157d12ce97d52a145cf23a652bc5612e0",

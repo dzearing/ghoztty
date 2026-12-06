@@ -24,9 +24,27 @@
 #      stderr that names the root, instead of a silent nothing.
 #   6. The real thing: ghoztty.com +version through the launcher prints what
 #      the build prints directly, exit 0.
+#   7. Ctrl+C (T4156). A compiled driver runs in its OWN windowless console
+#      (so the event can never reach this runner or a sweep beside it),
+#      clears any inherited ignore-^C flag, starts the launcher, and sends
+#      CTRL_C_EVENT to every process on that console:
+#      a. a child that only waits dies of it, and the launcher returns
+#         STATUS_CONTROL_C_EXIT; the child's own ConsoleFlags (read from its
+#         PEB) show no inherited ignore flag - the launcher installs a
+#         handler, never SetConsoleCtrlHandler(null, TRUE) (T84);
+#      b. negative control: a driver that DOES set the ignore flag before
+#         starting the launcher is seen by both checks (the child reads the
+#         flag and survives), so a launcher that regressed to the null
+#         handler would turn (a) red;
+#      c. a child that handles Ctrl+C and exits 42 a moment later: the
+#         launcher swallowed its own copy, kept waiting, and returns 42;
+#      d. the real CLI: ghoztty.com +list through the launcher, against a
+#         fake server that accepts the connection and never answers, ends on
+#         Ctrl+C in seconds, not at the 30s IPC timeout.
 #
 # No window is opened and no instance is started; +version answers without a
-# server. Safe to run beside a live session.
+# server, and section 7's server is the test's own private pipe. Safe to run
+# beside a live session.
 #
 #   powershell -NoProfile -File test\win32\sbs-launcher.ps1
 param(
@@ -110,6 +128,118 @@ function Get-RanVersion([string]$Launcher) {
     if ($r.Out -match '\\app-([^\\]+)\\[^\\"]+"') { return $Matches[1] }
     return "none(code=$($r.Code) out=$($r.Out) err=$($r.Err))"
 }
+
+# Section 7's one image, two roles. "--driver" runs in the windowless console
+# Invoke-Exact gives it (its own, never this runner's), starts the launcher,
+# and sends CTRL_C_EVENT to that console. Without it, it is the PROBE: the app
+# the launcher starts, which reports its inherited ConsoleFlags (bit 0 = the
+# ignore-^C flag, RTL_USER_PROCESS_PARAMETERS) before it does anything else.
+$script:CtrlCSource = @'
+using System;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Pipes;
+using System.Runtime.InteropServices;
+using System.Threading;
+
+public static class CtrlCProbe {
+    delegate bool CtrlHandler(uint type);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool SetConsoleCtrlHandler(CtrlHandler h, bool add);
+    [DllImport("kernel32.dll", SetLastError = true)]
+    static extern bool GenerateConsoleCtrlEvent(uint ev, uint group);
+    [StructLayout(LayoutKind.Sequential)]
+    struct PBI { public IntPtr ExitStatus; public IntPtr Peb; public IntPtr Affinity; public IntPtr Priority; public IntPtr Pid; public IntPtr ParentPid; }
+    [DllImport("ntdll.dll")]
+    static extern int NtQueryInformationProcess(IntPtr h, int cls, ref PBI pbi, int len, out int ret);
+
+    static CtrlHandler swallow = delegate(uint t) { return true; };
+    static volatile bool caught = false;
+
+    static int ConsoleFlags() {
+        PBI pbi = new PBI(); int ret;
+        if (NtQueryInformationProcess(Process.GetCurrentProcess().Handle, 0, ref pbi, Marshal.SizeOf(pbi), out ret) != 0) return -1;
+        bool x64 = IntPtr.Size == 8;
+        IntPtr pp = Marshal.ReadIntPtr(pbi.Peb, x64 ? 0x20 : 0x10);
+        return Marshal.ReadInt32(pp, x64 ? 0x18 : 0x14);
+    }
+
+    public static int Main(string[] args) {
+        if (args.Length >= 4 && args[0] == "--driver") return Driver(args);
+        return Probe();
+    }
+
+    static int Probe() {
+        int flags = ConsoleFlags();
+        string mode = Environment.GetEnvironmentVariable("T4156_PROBE_MODE") ?? "wait";
+        string outp = Environment.GetEnvironmentVariable("T4156_PROBE_OUT");
+        if (mode == "catch") Console.CancelKeyPress += delegate(object s, ConsoleCancelEventArgs e) { e.Cancel = true; caught = true; };
+        File.WriteAllText(outp, "pid=" + Process.GetCurrentProcess().Id + " flags=" + flags + "\nready\n");
+        if (mode == "catch") {
+            for (int i = 0; i < 200 && !caught; i++) Thread.Sleep(100);
+            File.AppendAllText(outp, caught ? "caught\n" : "never-caught\n");
+            Thread.Sleep(1500);
+            return 42;
+        }
+        Thread.Sleep(20000);
+        File.AppendAllText(outp, "survived\n");
+        return 0;
+    }
+
+    static int Driver(string[] args) {
+        string launcher = args[1]; bool ignore = args[2] == "1"; string probeOut = args[3];
+        string pipe = args.Length > 4 ? args[4] : "";
+        string rest = args.Length > 5 ? string.Join(" ", args, 5, args.Length - 5) : "";
+        // Whatever this console inherited, start clean (T84): then either
+        // reproduce the bug on purpose (the negative control) or survive the
+        // event with a handler, the way the launcher does.
+        SetConsoleCtrlHandler(null, false);
+        if (ignore) SetConsoleCtrlHandler(null, true); else SetConsoleCtrlHandler(swallow, true);
+
+        NamedPipeServerStream server = null;
+        IAsyncResult accept = null;
+        if (pipe.Length > 0) {
+            server = new NamedPipeServerStream(pipe, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            accept = server.BeginWaitForConnection(null, null);
+        }
+        ProcessStartInfo psi = new ProcessStartInfo(launcher, rest);
+        psi.UseShellExecute = false;
+        Process p = Process.Start(psi);
+
+        bool ready = false; int probePid = 0;
+        Stopwatch wait = Stopwatch.StartNew();
+        while (!ready && wait.ElapsedMilliseconds < 15000 && !p.HasExited) {
+            if (accept != null) {
+                ready = accept.AsyncWaitHandle.WaitOne(100);
+            } else {
+                try {
+                    string t = File.Exists(probeOut) ? File.ReadAllText(probeOut) : "";
+                    if (t.Contains("ready")) {
+                        ready = true;
+                        int at = t.IndexOf("pid=");
+                        if (at >= 0) int.TryParse(t.Substring(at + 4).Split(' ')[0], out probePid);
+                    }
+                } catch (IOException) { }
+                if (!ready) Thread.Sleep(100);
+            }
+        }
+        // Let the CLI finish writing its request and block on the reply.
+        if (ready) Thread.Sleep(500);
+        Stopwatch sw = Stopwatch.StartNew();
+        GenerateConsoleCtrlEvent(0, 0);
+        bool exited = p.WaitForExit(6000);
+        long ms = sw.ElapsedMilliseconds;
+        string code = exited ? p.ExitCode.ToString() : "none";
+        if (!exited) {
+            if (probePid != 0) { try { Process.GetProcessById(probePid).Kill(); } catch { } }
+            try { p.Kill(); } catch { }
+        }
+        if (server != null) server.Dispose();
+        Console.WriteLine("RESULT exit=" + code + " ms=" + ms + " connected=" + ready + " timedout=" + (!exited) + " sent=1");
+        return 0;
+    }
+}
+'@
 
 try {
     New-Item -ItemType Directory -Force $root | Out-Null
@@ -197,6 +327,70 @@ try {
     $direct = Invoke-Exact $Com '+version'
     Assert "+version exits 0 through the launcher" ($via.Code -eq 0)
     Assert "+version prints what the build prints directly" (($via.Out.Length -gt 0) -and ($via.Out -eq $direct.Out))
+
+    "== 7: Ctrl+C through the launcher (T4156)"
+    $ctrlExe = Join-Path $root 'ctrlc-probe.exe'
+    Add-Type -TypeDefinition $script:CtrlCSource -OutputAssembly $ctrlExe -OutputType ConsoleApplication
+    # The probe IS the app: whatever the launcher starts as app-<v>\ghoztty.com.
+    $probeDir = Join-Path $root 'app-3.0.0'
+    New-Item -ItemType Directory -Force $probeDir | Out-Null
+    Copy-Item $ctrlExe (Join-Path $probeDir 'ghoztty.com') -Force
+    Set-Current '{"version":"3.0.0"}'
+    $statusCtrlC = -1073741510   # STATUS_CONTROL_C_EXIT, 0xC000013A
+
+    # One driver run; returns the RESULT fields plus what the probe recorded.
+    function Invoke-CtrlC([string]$Mode, [switch]$Ignore, [string]$Pipe = '', [string]$LauncherArgs = 'probe') {
+        $probeOut = Join-Path $root "probe-$Mode-$([int][bool]$Ignore).txt"
+        Remove-Item $probeOut -Force -ErrorAction SilentlyContinue
+        $env:T4156_PROBE_MODE = $Mode
+        $env:T4156_PROBE_OUT = $probeOut
+        $ign = if ($Ignore) { '1' } else { '0' }
+        $r = Invoke-Exact $ctrlExe ('--driver "' + $l + '" ' + $ign + ' "' + $probeOut + '" "' + $Pipe + '" ' + $LauncherArgs)
+        Remove-Item Env:\T4156_PROBE_MODE, Env:\T4156_PROBE_OUT -ErrorAction SilentlyContinue
+        $f = @{}
+        if ($r.Out -match 'RESULT (.*)$') {
+            foreach ($kv in ($Matches[1] -split ' ')) { $p = $kv -split '=', 2; if ($p.Count -eq 2) { $f[$p[0]] = $p[1] } }
+        }
+        $probe = if (Test-Path $probeOut) { [IO.File]::ReadAllText($probeOut) } else { '' }
+        return [pscustomobject]@{ F = $f; Probe = $probe; Raw = $r }
+    }
+    function Show-CtrlC($res) { "    driver: $($res.Raw.Out) | err: $($res.Raw.Err) | probe: $($res.Probe -replace "`r?`n", ' ')" }
+
+    $a = Invoke-CtrlC 'wait'
+    Assert "7a: the probe started and read its ConsoleFlags" ($a.Probe -match 'flags=(\d+)')
+    $aFlags = if ($a.Probe -match 'flags=(\d+)') { [int]$Matches[1] } else { -1 }
+    Assert "7a: the launcher's child did NOT inherit the ignore-^C flag (flags=$aFlags)" ($aFlags -ge 0 -and ($aFlags -band 1) -eq 0)
+    Assert "7a: Ctrl+C ended the waiting child, and the launcher with it" ($a.F['timedout'] -eq 'False')
+    Assert "7a: the launcher returned STATUS_CONTROL_C_EXIT (got $($a.F['exit']))" ($a.F['exit'] -eq "$statusCtrlC")
+    Assert "7a: the child never reached the end of its wait" ($a.Probe -notmatch 'survived')
+    if ($script:failures) { Show-CtrlC $a }
+
+    $b = Invoke-CtrlC 'wait' -Ignore
+    $bFlags = if ($b.Probe -match 'flags=(\d+)') { [int]$Matches[1] } else { -1 }
+    Assert "7b (negative control): an ignore flag set above the launcher IS seen in the child (flags=$bFlags)" ($bFlags -ge 0 -and ($bFlags -band 1) -eq 1)
+    Assert "7b (negative control): and the child survives the Ctrl+C" ($b.F['timedout'] -eq 'True')
+    if ($bFlags -lt 0 -or ($bFlags -band 1) -ne 1 -or $b.F['timedout'] -ne 'True') { Show-CtrlC $b }
+
+    $c = Invoke-CtrlC 'catch'
+    Assert "7c: the child's own handler received the Ctrl+C" ($c.Probe -match 'caught')
+    Assert "7c: the launcher outlived its own copy and returned the child's 42 (got $($c.F['exit']))" ($c.F['exit'] -eq '42')
+    if ($c.F['exit'] -ne '42') { Show-CtrlC $c }
+
+    # 7d: the real CLI. Its pipe is a private suffix the driver serves itself.
+    New-Item -ItemType Directory -Force $real | Out-Null
+    Set-Current '{"version":"1.1.0"}'
+    $suffix = "-t4156ctrlc-$PID"
+    $pipe = "ghoztty$suffix-$env:USERNAME"
+    $savedSuffix = $env:GHOZTTY_PIPE_SUFFIX
+    $env:GHOZTTY_PIPE_SUFFIX = $suffix
+    try { $d = Invoke-CtrlC 'none' -Pipe $pipe -LauncherArgs '+list' }
+    finally { $env:GHOZTTY_PIPE_SUFFIX = $savedSuffix }
+    Assert "7d: +list through the launcher connected to the test's server" ($d.F['connected'] -eq 'True')
+    Assert "7d: Ctrl+C ended it (no timeout)" ($d.F['timedout'] -eq 'False')
+    $dMs = if ($d.F['ms']) { [int]$d.F['ms'] } else { 999999 }
+    Assert "7d: in seconds, not at the 30s IPC bound (${dMs}ms after the Ctrl+C)" ($dMs -lt 10000)
+    Assert "7d: the launcher returned STATUS_CONTROL_C_EXIT (got $($d.F['exit']))" ($d.F['exit'] -eq "$statusCtrlC")
+    if ($d.F['exit'] -ne "$statusCtrlC") { Show-CtrlC $d }
 
     Complete-TestBody
 } finally {
