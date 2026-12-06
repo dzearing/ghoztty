@@ -112,6 +112,7 @@ const exit_reason = @import("exit_reason.zig");
 const exit_ledger = @import("../../os/exit_ledger.zig");
 const crash_reopen = @import("crash_reopen.zig");
 const crash_auto_send = @import("crash_auto_send.zig");
+const hang_watchdog = @import("hang_watchdog.zig");
 const crash = @import("../../crash/main.zig");
 const palette_order = @import("palette_order.zig");
 const session_layout = @import("session_layout.zig");
@@ -2627,6 +2628,13 @@ pub fn run(self: *App) !void {
     // line runs with the loop not yet started, so without it a request that
     // arrived during the final startup steps would wait on them too.
     gui_pump.pump();
+
+    // T4104: from here a GUI thread that stops answering for long enough
+    // leaves a hang report in the crash folder, which the crash-report send
+    // uploads tagged as a hang. Stopped when the loop ends, so a slow
+    // teardown is not reported as one.
+    if (self.msg_hwnd) |mh| hang_watchdog.start(self.core_app.alloc, mh);
+    defer hang_watchdog.stop();
 
     // Enter the Win32 message loop
     var msg: w32.MSG = undefined;

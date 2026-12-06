@@ -4376,6 +4376,22 @@ $GuardTable = @(
             'test\win32\crash-upload.ps1'
         )
     },
+    # A hang leaves a report too (T4104): the in-process freeze watchdog, the
+    # episode rule it asks, and the hang half of the crash writer. The report
+    # goes up through the same send, tagged report_kind=hang.
+    [pscustomobject]@{
+        Name   = 'crash-hang'
+        Script = 'test\win32\crash-hang.ps1'
+        Stamp  = 'test\win32\crash-hang.stamp.json'
+        Covers = @(
+            'src\apprt\win32\hang_watchdog.zig',
+            'src\crash\hang_detect.zig',
+            'src\crash\windows.zig',
+            'src\crash\windows_report.zig',
+            'src\crash\send.zig',
+            'test\win32\crash-hang.ps1'
+        )
+    },
     # A startup failure is VISIBLE (T1177). The whole point of this code is a
     # dialog that appears when nothing else can, so an edit to any link in that
     # chain - the reporter, the dialog it builds on, the message text, or the

@@ -15,6 +15,7 @@ const internal_os = @import("../os/main.zig");
 const dir_mod = @import("dir.zig");
 const upload = @import("upload.zig");
 const minidump_redact = @import("minidump_redact.zig");
+const windows_report = @import("windows_report.zig");
 
 pub const Outcome = union(enum) {
     /// The collector's reply, which is also what the marker holds.
@@ -103,6 +104,11 @@ pub fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pen
                 .log_name = log_name,
                 .release = release,
                 .mode = if (text) |t| upload.reportField(t, "mode") else null,
+                // T4104: a freeze-watchdog report says `kind=hang`; the tag
+                // is one of two fixed words, never the report's own bytes.
+                .report_kind = @tagName(windows_report.Kind.parse(
+                    if (text) |t| upload.reportField(t, "kind") else null,
+                )),
             });
             body = aw.written();
             url = try dsn.minidumpUrl(&url_buf);

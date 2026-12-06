@@ -317,6 +317,16 @@
             "unset": "shipped-elsewhere",
             "note": "T4103 (Debug only): unset = the shipped 3 s grace before a launch's background crash-report send (auto_send.backoffMs(0))."
         },
+        "GHOZTTY_HANG_WATCHDOG_MS": {
+            "class": "tuning",
+            "unset": "shipped-elsewhere",
+            "note": "T4104 (Debug only): the in-process freeze watchdog's threshold; =0 turns it off (crash-hang.ps1 F). Unset = the shipped 10 s (hang_detect.default_threshold_ms), which every other launch runs; the episode rule at that threshold is pinned by the T4104 unit tests in src/crash/hang_detect.zig."
+        },
+        "GHOZTTY_TEST_WEDGE_GUI_MS": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "T4104 (Debug only): stalls the GUI thread once, shortly after the message loop starts, so crash-hang.ps1 can make the freeze watchdog fire. Unset = no stall, which every other run (and crash-hang.ps1 E) exercises."
+        },
         "GHOZTTY_DEBUG_BANNER_GLIDE_STEPPED": {
             "class": "fault",
             "unset": "shipped-elsewhere",

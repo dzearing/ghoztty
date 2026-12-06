@@ -1,0 +1,25 @@
+{
+    "guard":  "crash-hang",
+    "script":  "test/win32/crash-hang.ps1",
+    "generated":  "2026-12-05T15:46:48-08:00",
+    "commit":  "bba7321b5b",
+    "uncommitted":  [
+                        "src/apprt/win32/hang_watchdog.zig",
+                        "src/crash/hang_detect.zig",
+                        "src/crash/send.zig",
+                        "src/crash/windows.zig",
+                        "src/crash/windows_report.zig",
+                        "test/win32/crash-hang.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/hang_watchdog.zig":  "ddc855edc742d0055d8de0baa007449046d8662154ee9c04700a4119eebb9853",
+                  "src/crash/hang_detect.zig":  "ae85a1e2256a3d1b054e8f474cf262e72f9f87d37440b2043e1b57277b9ae8e3",
+                  "src/crash/send.zig":  "c0f6eba1bea5d76954ef41023500455d829583ccd74b0da34512c33b736e3af9",
+                  "src/crash/windows.zig":  "a2d760a002e3ab7e8ddc9ee5816aa671d280b72412db04dcc34cfb3771ee0991",
+                  "src/crash/windows_report.zig":  "dcae6a98c364d3401aeb66ed6dbd8ca62b33c9b28064468754d3bf5b2f9c0db9",
+                  "test/win32/crash-hang.ps1":  "8349d198179ba0cea54774be02a2bfa302d2a32c108fc83603ec1c55ac0a0a10"
+              },
+    "code":  {
+                 "test/win32/crash-hang.ps1":  "code1:8863c0213a93d5d48ca03efb7337c8c8b1c145db1fcebf7e0d61d84dd2b064e1"
+             }
+}

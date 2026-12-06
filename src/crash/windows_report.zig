@@ -11,6 +11,14 @@ const std = @import("std");
 
 /// Everything the report says, gathered by the filter before formatting.
 pub const Fields = struct {
+    /// A crash (fault or panic) or a hang the in-process freeze watchdog
+    /// caught (T4104). A hang report is written while the process is still
+    /// alive, so it has no exception: its `thread` is the GUI thread that
+    /// stopped answering and `hung_ms` says for how long.
+    kind: Kind = .crash,
+    /// Hang reports only: how long the GUI thread had not answered when the
+    /// report was written.
+    hung_ms: ?u64 = null,
     build: []const u8,
     mode: []const u8,
     /// ISO-8601 UTC, e.g. `2026-10-24T23:45:12.123Z`.
@@ -65,6 +73,22 @@ pub const Fields = struct {
     context: []const Context.Entry = &.{},
     /// The log-tail file written beside the report, or why there is none.
     log: ?Dump = null,
+};
+
+/// What a report is about (T4104). Written as the report's `kind=` line,
+/// which the upload reads to tag the event `report_kind`, so a collector
+/// keeps hangs apart from crashes.
+pub const Kind = enum {
+    crash,
+    hang,
+
+    /// The kind a report's `kind=` value names. Anything else (an older
+    /// report with no such line, a garbled value) is a crash, which is what
+    /// every report was before hangs had one.
+    pub fn parse(value: ?[]const u8) Kind {
+        const v = value orelse return .crash;
+        return std.meta.stringToEnum(Kind, std.mem.trim(u8, v, " \t\r")) orelse .crash;
+    }
 };
 
 /// Facts only the running app learns, set as it learns them and read by the
@@ -250,10 +274,20 @@ pub fn format(buf: []u8, f: Fields) []const u8 {
 }
 
 fn write(w: *std.Io.Writer, f: Fields) std.Io.Writer.Error!void {
-    try w.writeAll("Ghoztty crash report\r\n");
+    try w.writeAll(switch (f.kind) {
+        .crash => "Ghoztty crash report\r\n",
+        .hang => "Ghoztty hang report\r\n",
+    });
+    try w.print("kind={s}\r\n", .{@tagName(f.kind)});
     try w.print("build={s}\r\nmode={s}\r\ntime={s}\r\n", .{ f.build, f.mode, f.time });
     try w.print("pid={d}\r\nthread={d}\r\n", .{ f.pid, f.thread });
     if (f.thread_kind) |k| try w.print("thread_kind={s}\r\n", .{k});
+    if (f.kind == .hang) {
+        // No exception, so no code, address or module: the dump's stack of
+        // `thread` is the whole answer to "where was it stuck".
+        if (f.hung_ms) |v| try w.print("hung_s={d}.{d:0>3}\r\n", .{ v / 1000, v % 1000 });
+        return writeShared(w, f);
+    }
     try w.print("code=0x{X:0>8}", .{f.code});
     if (codeName(f.code)) |name| try w.print(" ({s})", .{name});
     try w.writeAll("\r\n");
@@ -271,6 +305,12 @@ fn write(w: *std.Io.Writer, f: Fields) std.Io.Writer.Error!void {
         try w.writeAll("module=unknown\r\n");
     }
     if (f.access) |a| try w.print("access={s} 0x{X}\r\n", .{ @tagName(a.op), a.target });
+    return writeShared(w, f);
+}
+
+/// The lines every report kind ends with: the dump, the log tail and the
+/// context.
+fn writeShared(w: *std.Io.Writer, f: Fields) std.Io.Writer.Error!void {
     switch (f.dump) {
         .written => |name| try w.print("dump={s}\r\n", .{name}),
         .skipped => |why| try w.print("dump=none ({s})\r\n", .{why}),
@@ -329,6 +369,7 @@ test "format names the code, the address, the module offset and the dump" {
     });
     try std.testing.expectEqualStrings(
         "Ghoztty crash report\r\n" ++
+            "kind=crash\r\n" ++
             "build=1.37.2\r\nmode=ReleaseFast\r\ntime=2026-10-24T23:45:12.123Z\r\n" ++
             "pid=1234\r\nthread=5678\r\n" ++
             "code=0xC0000005 (access violation)\r\n" ++
@@ -403,6 +444,44 @@ test "crashAddress names the panic site for a panic and the fault address otherw
     try std.testing.expectEqual(@as(usize, 0x7FFB0000AAAA), crashAddress(code_panic, &zero, 0x7FFB0000AAAA));
     // Any other code is its own address, whatever its parameters say.
     try std.testing.expectEqual(@as(usize, 0x500), crashAddress(code_access_violation, &params, 0x500));
+}
+
+test "T4104 a hang report says kind=hang, for how long, and has no exception lines" {
+    var buf: [1024]u8 = undefined;
+    const text = format(&buf, .{
+        .kind = .hang,
+        .hung_ms = 12_345,
+        .build = "1.58.0",
+        .mode = "ReleaseFast",
+        .time = "t",
+        .pid = 7,
+        .thread = 9,
+        .thread_kind = "main",
+        .code = 0,
+        .address = 0,
+        .dump = .{ .written = "x.dmp" },
+        .uptime_ms = 2000,
+    });
+    try std.testing.expect(std.mem.startsWith(u8, text, "Ghoztty hang report\r\nkind=hang\r\nbuild=1.58.0\r\n"));
+    try std.testing.expect(std.mem.indexOf(u8, text, "thread=9\r\nthread_kind=main\r\nhung_s=12.345\r\ndump=x.dmp\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "code=") == null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "module=") == null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "uptime_s=2.000\r\n") != null);
+}
+
+test "T4104 a crash report says kind=crash" {
+    var buf: [1024]u8 = undefined;
+    const text = format(&buf, .{ .build = "b", .mode = "m", .time = "t", .pid = 1, .thread = 2, .code = 0, .address = 0, .dump = .{ .skipped = "x" } });
+    try std.testing.expect(std.mem.startsWith(u8, text, "Ghoztty crash report\r\nkind=crash\r\nbuild=b\r\n"));
+}
+
+test "T4104 Kind.parse: hang is a hang, anything else is a crash" {
+    try std.testing.expectEqual(Kind.hang, Kind.parse("hang"));
+    try std.testing.expectEqual(Kind.hang, Kind.parse("hang\r"));
+    try std.testing.expectEqual(Kind.crash, Kind.parse("crash"));
+    try std.testing.expectEqual(Kind.crash, Kind.parse(null));
+    try std.testing.expectEqual(Kind.crash, Kind.parse("hang\r\nX-Injected: 1"));
+    try std.testing.expectEqual(Kind.crash, Kind.parse(""));
 }
 
 test "a fault report has no thread_kind or message lines" {

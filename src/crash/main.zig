@@ -22,6 +22,8 @@ pub const send = @import("send.zig");
 pub const auto_send = @import("auto_send.zig");
 /// Taking terminal text out of a minidump before it is sent (T4102).
 pub const minidump_redact = @import("minidump_redact.zig");
+/// When the GUI thread counts as hung (T4104).
+pub const hang_detect = @import("hang_detect.zig");
 pub const Envelope = sentry_envelope.Envelope;
 pub const defaultDir = dir.defaultDir;
 pub const Dir = dir.Dir;

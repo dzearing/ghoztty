@@ -41,6 +41,12 @@
 //! and the exit ledger's exactly like a fault, so a panic on the GUI,
 //! renderer or IO thread gets a report naming the message and the thread.
 //!
+//! Hangs (T4104). `writeHangReport` writes the same three files for a GUI
+//! thread that stopped answering, from the in-process freeze watchdog
+//! (`apprt/win32/hang_watchdog.zig`) while the process is still alive: the
+//! text report says `kind=hang` and names the stuck thread, the dump has no
+//! exception record, and the upload tags it `report_kind=hang`.
+//!
 //! What it does not catch: in Debug and ReleaseSafe builds Zig's own
 //! vectored handler turns an access violation into a panic before any
 //! unhandled-exception filter runs - which, since T2244, is reported as a
@@ -222,8 +228,27 @@ fn threadKind() ?[]const u8 {
     return null;
 }
 
+/// Take `reporting` for a crash. A hang report in flight (T4104) holds it
+/// only for as long as one dump takes, so a crash that lands meanwhile waits
+/// for it - bounded - rather than losing its own report to a report about a
+/// process that was, until then, still alive.
+fn takeForCrash() bool {
+    var waited: u32 = 0;
+    while (true) {
+        if (reporting.cmpxchgStrong(false, true, .acq_rel, .acquire) == null) return true;
+        // `writeHangReport` releases `reporting` before `hang_writing`, so a
+        // hang that finished between the failed exchange and this read is
+        // caught by the retry below, not mistaken for a second crash.
+        if (!hang_writing.load(.acquire) or waited >= hang_wait_polls) {
+            return reporting.cmpxchgStrong(false, true, .acq_rel, .acquire) == null;
+        }
+        Sleep(hang_wait_poll_ms);
+        waited += 1;
+    }
+}
+
 fn onUnhandled(info: ?*EXCEPTION_POINTERS) callconv(.winapi) i32 {
-    if (reporting.cmpxchgStrong(false, true, .acq_rel, .acquire) == null) {
+    if (takeForCrash()) {
         crash_info = info;
         crash_thread = GetCurrentThreadId();
         crash_thread_kind = threadKind();
@@ -231,12 +256,12 @@ fn onUnhandled(info: ?*EXCEPTION_POINTERS) callconv(.winapi) i32 {
         if (holdsLoaderLock()) {
             // A new thread's DLL_THREAD_ATTACH would wait on the lock this
             // thread holds, so write the text report right here instead.
-            writeReport(false);
+            writeReport(false, null);
         } else if (CreateThread(null, report_stack_bytes, reportThread, null, 0, null)) |h| {
             _ = WaitForSingleObject(h, report_timeout_ms);
             _ = CloseHandle(h);
         } else {
-            writeReport(true);
+            writeReport(true, null);
         }
     }
 
@@ -245,8 +270,64 @@ fn onUnhandled(info: ?*EXCEPTION_POINTERS) callconv(.winapi) i32 {
 }
 
 fn reportThread(_: windows.LPVOID) callconv(.winapi) DWORD {
-    writeReport(true);
+    writeReport(true, null);
     return 0;
+}
+
+/// A hang report's subject (T4104): the thread that stopped answering and
+/// for how long.
+pub const Hang = struct {
+    thread: DWORD,
+    hung_ms: u64,
+};
+
+/// Set while `writeHangReport` runs; see `takeForCrash`.
+var hang_writing = std.atomic.Value(bool).init(false);
+const hang_wait_poll_ms: DWORD = 100;
+const hang_wait_polls: u32 = 100;
+
+/// dbghelp.dll, loaded ahead of any hang by `preloadDumpWriter`.
+var dbghelp_preloaded: ?HMODULE = null;
+
+/// Load dbghelp.dll ahead of a hang report. The report is written while some
+/// thread is wedged - possibly one holding the loader lock, which
+/// `LoadLibraryExW` would then wait on forever. The freeze watchdog calls this
+/// at the first unanswered probe, seconds before the report is due, so a
+/// healthy run never loads it (startup pays nothing for the dump writer,
+/// `test\win32\crash-report.ps1` section A) and a hang usually finds it
+/// loaded. Skipped while any thread holds the loader lock.
+pub fn preloadDumpWriter() void {
+    if (dbghelp_preloaded != null) return;
+    if (@intFromPtr(windows.peb().LoaderLock.OwningThread) != 0) return;
+    dbghelp_preloaded = LoadLibraryExW(
+        std.unicode.utf8ToUtf16LeStringLiteral("dbghelp.dll"),
+        null,
+        LOAD_LIBRARY_SEARCH_SYSTEM32,
+    );
+}
+
+/// Write a hang report (T4104): `<stamp>-<pid>.txt` with `kind=hang`, the
+/// redacted `.dmp` of every thread as it stands, and the `.log` tail, into
+/// the same crash directory - so `+crash-report --send` and the launch-time
+/// send carry it exactly like a crash, tagged `report_kind=hang`.
+///
+/// Called from the freeze watchdog's own thread while the hung thread is
+/// still stuck. Returns false when nothing was written: no crash dir, or a
+/// crash is being reported right now (that report is the better one).
+pub fn writeHangReport(h: Hang) bool {
+    if (!installed or crash_dir_len == 0) return false;
+    hang_writing.store(true, .release);
+    defer hang_writing.store(false, .release);
+    if (reporting.cmpxchgStrong(false, true, .acq_rel, .acquire) != null) return false;
+    // Released before `hang_writing` (the deferred store above runs after
+    // this one): `takeForCrash` relies on that order.
+    defer reporting.store(false, .release);
+
+    // A thread holding the loader lock may be the hung one; dbghelp's module
+    // walk would then wait on it too. Write the text report alone.
+    const lock_owner = @intFromPtr(windows.peb().LoaderLock.OwningThread);
+    writeReport(lock_owner == 0, h);
+    return true;
 }
 
 /// Does the current thread own the process loader lock? Read straight from
@@ -256,7 +337,7 @@ fn holdsLoaderLock() bool {
     return owner == GetCurrentThreadId();
 }
 
-fn writeReport(loader_ok: bool) void {
+fn writeReport(loader_ok: bool, hang: ?Hang) void {
     if (crash_dir_len == 0) return;
 
     var st: SYSTEMTIME = undefined;
@@ -286,8 +367,16 @@ fn writeReport(loader_ok: bool) void {
         .address = 0,
         .dump = .{ .skipped = "no exception record" },
     };
+    if (hang) |h| {
+        fields.kind = .hang;
+        fields.hung_ms = h.hung_ms;
+        fields.thread = h.thread;
+        fields.thread_kind = if (h.thread == main_thread) "main" else null;
+    }
 
-    const info = crash_info;
+    // A hang has no exception: the dump is taken of every thread as it
+    // stands, and the stuck thread's stack is the answer.
+    const info: ?*EXCEPTION_POINTERS = if (hang == null) crash_info else null;
     if (info) |p| {
         const rec: *const windows.EXCEPTION_RECORD = p.ExceptionRecord;
         fields.code = rec.ExceptionCode;
@@ -319,10 +408,13 @@ fn writeReport(loader_ok: bool) void {
 
     var dump_name_buf: [48]u8 = undefined;
     if (!loader_ok) {
-        fields.dump = .{ .skipped = "loader lock held by the crashing thread" };
-    } else if (info) |p| {
+        fields.dump = .{ .skipped = if (hang != null)
+            "loader lock held while the app was hung"
+        else
+            "loader lock held by the crashing thread" };
+    } else if (info != null or hang != null) {
         if (std.fmt.bufPrint(&dump_name_buf, "{s}.dmp", .{base})) |dump_name| {
-            fields.dump = if (writeDump(dump_name, p)) |why|
+            fields.dump = if (writeDump(dump_name, info)) |why|
                 .{ .skipped = why }
             else
                 .{ .written = dump_name };
@@ -494,8 +586,8 @@ fn readTail(file: []const u8, buf: []u8) ?Tail {
 }
 
 /// Write the minidump. Returns null on success, or why there is none.
-fn writeDump(name: []const u8, info: *EXCEPTION_POINTERS) ?[]const u8 {
-    const lib = LoadLibraryExW(
+fn writeDump(name: []const u8, info: ?*EXCEPTION_POINTERS) ?[]const u8 {
+    const lib = dbghelp_preloaded orelse LoadLibraryExW(
         std.unicode.utf8ToUtf16LeStringLiteral("dbghelp.dll"),
         null,
         LOAD_LIBRARY_SEARCH_SYSTEM32,
@@ -511,17 +603,17 @@ fn writeDump(name: []const u8, info: *EXCEPTION_POINTERS) ?[]const u8 {
         _ = CloseHandle(h);
     };
 
-    var exc: MINIDUMP_EXCEPTION_INFORMATION = .{
-        .ThreadId = crash_thread,
-        .ExceptionPointers = info,
-        .ClientPointers = 0,
-    };
+    var exc_storage: MINIDUMP_EXCEPTION_INFORMATION = undefined;
+    const exc: ?*MINIDUMP_EXCEPTION_INFORMATION = if (info) |p| e: {
+        exc_storage = .{ .ThreadId = crash_thread, .ExceptionPointers = p, .ClientPointers = 0 };
+        break :e &exc_storage;
+    } else null;
     const ok = write_dump(
         GetCurrentProcess(),
         windows.GetCurrentProcessId(),
         h,
         dump_type,
-        &exc,
+        exc,
         null,
         null,
     );
@@ -717,6 +809,7 @@ extern "kernel32" fn CreateThread(
     lpThreadId: ?*DWORD,
 ) callconv(.winapi) ?HANDLE;
 extern "kernel32" fn WaitForSingleObject(hHandle: HANDLE, dwMilliseconds: DWORD) callconv(.winapi) DWORD;
+extern "kernel32" fn Sleep(dwMilliseconds: DWORD) callconv(.winapi) void;
 extern "kernel32" fn LoadLibraryExW(
     lpLibFileName: [*:0]const u16,
     hFile: ?HANDLE,
