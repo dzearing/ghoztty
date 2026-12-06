@@ -1,8 +1,8 @@
 {
     "guard":  "update-sessions-survive",
     "script":  "test/win32/update-sessions-survive.ps1",
-    "generated":  "2026-12-06T12:04:58-08:00",
-    "commit":  "96bf2a076f",
+    "generated":  "2026-12-06T14:11:01-08:00",
+    "commit":  "a8f7d980b5",
     "uncommitted":  [
                         "src/apprt/win32/update_apply.zig",
                         "src/apprt/win32/update_install.zig"
@@ -11,8 +11,8 @@
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
                   "src/apprt/win32/install_prepare.zig":  "661e30c9ca180ca97b65a87d98517d1b8acb38caa27678533309ea357d780462",
                   "src/apprt/win32/restore_pane_verdict.zig":  "40fc63088e691a370c9c8c7e840af2acff070a794ff4f7108509d4d9dfa32905",
-                  "src/apprt/win32/update_apply.zig":  "5ddd3bb63d5fb1c8b2c28717d73118fd52759c76fe369062e5ed9d5556a49b11",
-                  "src/apprt/win32/update_install.zig":  "96d956f01893508ba414ce24d828ab864f3689e9d175832af9f911c3cef5f2d7",
+                  "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
+                  "src/apprt/win32/update_install.zig":  "a1254d208ef651ecb9c167c883c14bb33a55e2cbe354c7e98aff01b6343c5ece",
                   "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
                   "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
                   "test/win32/lib/ThrowawayProduct.ps1":  "44251729c95f1c92ef33b4dff3b867356a29e4f64e2af6f849d1732cf4de2bae",

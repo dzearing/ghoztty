@@ -27,10 +27,14 @@
 //! version stays current and runnable: the T4088 guarantee "a failed extract
 //! leaves the old version current". Step 5 itself is one rename.
 //!
-//! What this module does NOT do yet (T4118's follow-ups): choose the ZIP asset
-//! and verify its hash, decide when the app runs it, and relaunch through the
-//! launcher. Its only caller today is `runFromEnv`, a DEBUG-ONLY entry the
-//! acceptance script (`test\win32\sbs-apply.ps1`) drives.
+//! The app's update path (T4155) is the shipping caller: when this build runs
+//! from `<root>\app-<v>\` (`runningFrom`), `decideMode` answers `.sbs`, the
+//! update check picks the release's portable ZIP (`findZipAsset`) instead of
+//! the MSI, the download is refused unless its SHA-256 matches the asset's
+//! published `digest` (`checkZip`), `apply` runs on a worker while the app
+//! keeps running, and the app quits for a relaunch through the root launcher
+//! (`launcherPath`). `runFromEnv` stays as the DEBUG-ONLY entry
+//! `test\win32\sbs-apply.ps1` drives.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -145,6 +149,137 @@ pub fn runningFrom(exe_path: []const u8) ?RunningFrom {
     const root = std.fs.path.dirnameWindows(dir) orelse return null;
     const version = layout.appDirVersion(std.fs.path.basenameWindows(dir)) orelse return null;
     return .{ .root = root, .version = version };
+}
+
+// =============================================================================
+// The app's update path (T4155)
+// =============================================================================
+
+/// How an update is taken.
+pub const Mode = enum {
+    /// msiexec over the flat install (`update_install.zig`).
+    msi,
+    /// A new `app-<v>` beside the running one, then a relaunch (this file).
+    sbs,
+};
+
+/// `GHOZTTY_UPDATE_MODE=msi|sbs`: the override. Read in every build.
+pub const mode_env_var = "GHOZTTY_UPDATE_MODE";
+
+/// The update path for this copy. A side-by-side install takes the
+/// side-by-side path unless `msi` is asked for explicitly; anything else takes
+/// msiexec whatever the variable says, because `sbs` needs the layout to put a
+/// version beside (an MSI-installed product is migrated first, T4119).
+pub fn decideMode(running_sbs: bool, env_value: ?[]const u8) Mode {
+    if (!running_sbs) return .msi;
+    if (env_value) |raw| {
+        if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, raw, " \t\r\n"), "msi")) return .msi;
+    }
+    return .sbs;
+}
+
+/// The asset a side-by-side update installs: the portable ZIP, never the
+/// symbol store the same release carries (`Ghoztty-symbols-<v>-x64.zip`).
+pub const zip_asset_prefix = "Ghoztty-portable-";
+pub const zip_extension = ".zip";
+
+/// The release's portable ZIP and the digest GitHub publishes for it.
+pub const ZipAsset = struct {
+    url: []u8,
+    /// `sha256:<hex>` as the API gives it, or null when the release object has
+    /// none (an asset uploaded before GitHub computed digests). `checkZip`
+    /// refuses a null: an unverified package is never installed.
+    digest: ?[]u8,
+
+    pub fn deinit(self: *ZipAsset, alloc: Allocator) void {
+        alloc.free(self.url);
+        if (self.digest) |d| alloc.free(d);
+        self.* = undefined;
+    }
+};
+
+/// Find the `win-v<version>` release's portable ZIP in a releases-list body.
+/// Parsed as JSON rather than scanned, because the URL and its digest are two
+/// fields of one asset object and only a parser can say which digest belongs
+/// to which URL without assuming a field order. The URL must also sit under
+/// `/download/win-v<version>/`, the same self-check `findMsiUrl` makes.
+/// Null when there is none (or the body is not a releases list).
+pub fn findZipAsset(alloc: Allocator, json: []const u8, version: []const u8) ?ZipAsset {
+    const Asset = struct {
+        name: []const u8 = "",
+        browser_download_url: []const u8 = "",
+        digest: ?[]const u8 = null,
+    };
+    const Release = struct {
+        tag_name: []const u8 = "",
+        assets: []const Asset = &.{},
+    };
+    const parsed = std.json.parseFromSlice([]const Release, alloc, json, .{
+        .ignore_unknown_fields = true,
+        .allocate = .alloc_always,
+    }) catch return null;
+    defer parsed.deinit();
+
+    var tag_buf: [layout.max_version_len + 16]u8 = undefined;
+    const tag = std.fmt.bufPrint(&tag_buf, "win-v{s}", .{version}) catch return null;
+    var marker_buf: [layout.max_version_len + 32]u8 = undefined;
+    const marker = std.fmt.bufPrint(&marker_buf, "/download/win-v{s}/", .{version}) catch return null;
+
+    for (parsed.value) |rel| {
+        if (!std.mem.eql(u8, rel.tag_name, tag)) continue;
+        for (rel.assets) |a| {
+            const url = a.browser_download_url;
+            const base = if (std.mem.lastIndexOfScalar(u8, url, '/')) |s| url[s + 1 ..] else url;
+            if (!std.ascii.startsWithIgnoreCase(base, zip_asset_prefix)) continue;
+            if (!std.ascii.endsWithIgnoreCase(base, zip_extension)) continue;
+            if (std.mem.indexOf(u8, url, marker) == null) continue;
+            const url_owned = alloc.dupe(u8, url) catch return null;
+            const digest_owned: ?[]u8 = if (a.digest) |d| (alloc.dupe(u8, d) catch {
+                alloc.free(url_owned);
+                return null;
+            }) else null;
+            return .{ .url = url_owned, .digest = digest_owned };
+        }
+    }
+    return null;
+}
+
+/// The 32 bytes a `sha256:<64 hex>` digest names. Null for any other shape,
+/// including another algorithm.
+pub fn parseSha256Digest(text: []const u8) ?[32]u8 {
+    const t = std.mem.trim(u8, text, " \t\r\n");
+    const prefix = "sha256:";
+    if (!std.ascii.startsWithIgnoreCase(t, prefix)) return null;
+    const hex = t[prefix.len..];
+    if (hex.len != 64) return null;
+    var out: [32]u8 = undefined;
+    _ = std.fmt.hexToBytes(&out, hex) catch return null;
+    return out;
+}
+
+/// A ZIP's local-file-header signature. An HTML error page, a rate-limit
+/// body or an empty transfer all fail it.
+pub fn looksLikeZip(bytes: []const u8) bool {
+    return bytes.len >= 22 and std.mem.startsWith(u8, bytes, "PK\x03\x04");
+}
+
+pub const CheckError = error{ NotAZip, NoDigest, BadDigest, DigestMismatch };
+
+/// Whether `bytes` may be staged as the update: a ZIP whose SHA-256 is the one
+/// the release published. The order matters only for the message: a body that
+/// is not a ZIP at all says so before any hash is computed.
+pub fn checkZip(bytes: []const u8, digest: ?[]const u8) CheckError!void {
+    if (!looksLikeZip(bytes)) return error.NotAZip;
+    const want = parseSha256Digest(digest orelse return error.NoDigest) orelse return error.BadDigest;
+    var got: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(bytes, &got, .{});
+    if (!std.mem.eql(u8, &got, &want)) return error.DigestMismatch;
+}
+
+/// `<root>\ghoztty.exe`: the launcher a side-by-side update relaunches
+/// through, so the new process starts out of whatever `current.json` names.
+pub fn launcherPath(buf: []u8, root: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}\\ghoztty.exe", .{std.mem.trimRight(u8, root, "\\/")});
 }
 
 // =============================================================================
@@ -438,6 +573,82 @@ test "runningFrom: only an exe inside app-<v> is a side-by-side install" {
     try testing.expect(runningFrom("D:\\git\\ghoztty\\zig-out\\bin\\ghoztty.exe") == null);
     try testing.expect(runningFrom("C:\\G\\app-1.57.14.partial\\ghoztty.exe") == null);
     try testing.expect(runningFrom("ghoztty.exe") == null);
+}
+
+test "decideMode: sbs only for a side-by-side install, msi on request" {
+    try testing.expectEqual(Mode.sbs, decideMode(true, null));
+    try testing.expectEqual(Mode.sbs, decideMode(true, "sbs"));
+    try testing.expectEqual(Mode.sbs, decideMode(true, "garbage"));
+    try testing.expectEqual(Mode.msi, decideMode(true, " MSI\r\n"));
+    // Without the layout there is nowhere to put a version beside.
+    try testing.expectEqual(Mode.msi, decideMode(false, null));
+    try testing.expectEqual(Mode.msi, decideMode(false, "sbs"));
+}
+
+test "findZipAsset: the portable ZIP of THIS release, with its digest, in any field order" {
+    const a = testing.allocator;
+    const feed =
+        \\[{"tag_name":"win-v1.57.27","assets":[
+        \\  {"browser_download_url":"https://x/releases/download/win-v1.57.27/Ghoztty-symbols-1.57.27-x64.zip","digest":"sha256:00"},
+        \\  {"digest":"sha256:abcd","name":"Ghoztty-portable-1.57.27-x64.zip","uploader":{"login":"x"},
+        \\   "browser_download_url":"https://x/releases/download/win-v1.57.27/Ghoztty-portable-1.57.27-x64.zip"},
+        \\  {"browser_download_url":"https://x/releases/download/win-v1.57.27/Ghoztty-1.57.27-x64.msi"}]},
+        \\ {"tag_name":"win-v1.57.26","assets":[
+        \\  {"browser_download_url":"https://x/releases/download/win-v1.57.26/Ghoztty-portable-1.57.26-x64.zip","digest":"sha256:ef"}]}]
+    ;
+    var hit = findZipAsset(a, feed, "1.57.27").?;
+    defer hit.deinit(a);
+    try testing.expectEqualStrings("https://x/releases/download/win-v1.57.27/Ghoztty-portable-1.57.27-x64.zip", hit.url);
+    try testing.expectEqualStrings("sha256:abcd", hit.digest.?);
+
+    var older = findZipAsset(a, feed, "1.57.26").?;
+    defer older.deinit(a);
+    try testing.expectEqualStrings("sha256:ef", older.digest.?);
+
+    // No digest published: found, and `checkZip` is what refuses it.
+    var bare = findZipAsset(a,
+        \\[{"tag_name":"win-v2.0.0","assets":[{"browser_download_url":"https://x/download/win-v2.0.0/Ghoztty-portable-2.0.0-x64.zip"}]}]
+    , "2.0.0").?;
+    defer bare.deinit(a);
+    try testing.expect(bare.digest == null);
+
+    // A URL under ANOTHER release's tag, a version with no ZIP, a body that is
+    // not a releases list.
+    try testing.expect(findZipAsset(a,
+        \\[{"tag_name":"win-v3.0.0","assets":[{"browser_download_url":"https://x/download/win-v2.9.9/Ghoztty-portable-3.0.0-x64.zip"}]}]
+    , "3.0.0") == null);
+    try testing.expect(findZipAsset(a, feed, "9.9.9") == null);
+    try testing.expect(findZipAsset(a, "{\"message\":\"API rate limit exceeded\"}", "1.57.27") == null);
+}
+
+test "parseSha256Digest: sha256 and 64 hex digits, nothing else" {
+    const d = parseSha256Digest("sha256:" ++ "ab" ** 32).?;
+    try testing.expectEqual(@as(u8, 0xab), d[0]);
+    try testing.expect(parseSha256Digest("SHA256:" ++ "AB" ** 32) != null);
+    try testing.expect(parseSha256Digest("sha512:" ++ "ab" ** 32) == null);
+    try testing.expect(parseSha256Digest("sha256:" ++ "ab" ** 31) == null);
+    try testing.expect(parseSha256Digest("sha256:" ++ "zz" ** 32) == null);
+    try testing.expect(parseSha256Digest("") == null);
+}
+
+test "checkZip: a ZIP whose hash matches the published digest, and every refusal" {
+    const body = "PK\x03\x04" ++ "\x00" ** 60;
+    var sum: [32]u8 = undefined;
+    std.crypto.hash.sha2.Sha256.hash(body, &sum, .{});
+    const hex = std.fmt.bytesToHex(sum, .lower);
+    const digest = "sha256:" ++ hex;
+
+    try checkZip(body, digest);
+    try testing.expectError(error.NoDigest, checkZip(body, null));
+    try testing.expectError(error.BadDigest, checkZip(body, "md5:abc"));
+    try testing.expectError(error.DigestMismatch, checkZip(body, "sha256:" ++ "00" ** 32));
+    try testing.expectError(error.NotAZip, checkZip("<html>rate limited</html>" ++ " " ** 40, digest));
+}
+
+test "launcherPath: the root launcher, with or without a trailing separator" {
+    var buf: [128]u8 = undefined;
+    try testing.expectEqualStrings("C:\\G\\ghoztty.exe", try launcherPath(&buf, "C:\\G"));
+    try testing.expectEqualStrings("C:\\G\\ghoztty.exe", try launcherPath(&buf, "C:\\G\\"));
 }
 
 test "apply: a complete app-<v> is only re-flipped, atomically, naming previous" {

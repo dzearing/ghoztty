@@ -81,6 +81,24 @@ pub fn stagedName(buf: []u8, url: []const u8, version: []const u8) ![]const u8 {
     return std.fmt.bufPrint(buf, "Ghoztty-{s}-x64.msi", .{version});
 }
 
+/// `stagedName` for the side-by-side update's portable ZIP (T4155).
+pub fn stagedZipName(buf: []u8, url: []const u8, version: []const u8) ![]const u8 {
+    if (std.mem.lastIndexOfScalar(u8, url, '/')) |slash| {
+        const name = url[slash + 1 ..];
+        if (name.len > 0 and std.ascii.endsWithIgnoreCase(name, zip_extension) and !unsafeName(name)) {
+            return std.fmt.bufPrint(buf, "{s}", .{name});
+        }
+    }
+    return std.fmt.bufPrint(buf, "Ghoztty-portable-{s}-x64.zip", .{version});
+}
+
+pub const zip_extension = ".zip";
+
+/// Whether a staged path is a side-by-side ZIP rather than an MSI.
+pub fn isStagedZip(path: []const u8) bool {
+    return std.ascii.endsWithIgnoreCase(path, zip_extension);
+}
+
 /// A name taken from a URL becomes a path on disk, so anything that could
 /// steer it out of the staging directory disqualifies it: a separator, a
 /// drive-letter colon, or a parent-directory hop.
@@ -113,8 +131,22 @@ pub const min_msi_bytes: usize = 4096;
 /// Whether a file in the staging directory is a superseded package that a new
 /// download may delete (T1934): any `.msi` other than the one just staged.
 pub fn isPrunableStaged(name: []const u8, keep: []const u8) bool {
-    if (!std.ascii.endsWithIgnoreCase(name, msi_extension)) return false;
+    if (!std.ascii.endsWithIgnoreCase(name, msi_extension) and
+        !std.ascii.endsWithIgnoreCase(name, zip_extension)) return false;
     return !std.ascii.eqlIgnoreCase(name, keep);
+}
+
+test "stagedZipName and isStagedZip (T4155)" {
+    var buf: [128]u8 = undefined;
+    try testing.expectEqualStrings(
+        "Ghoztty-portable-1.0.1-x64.zip",
+        try stagedZipName(&buf, "https://x/download/win-v1.0.1/Ghoztty-portable-1.0.1-x64.zip", "1.0.1"),
+    );
+    try testing.expectEqualStrings("Ghoztty-portable-1.0.1-x64.zip", try stagedZipName(&buf, "https://x/..%2f/", "1.0.1"));
+    try testing.expect(isStagedZip("C:\\u\\Ghoztty-portable-1.0.1-x64.ZIP"));
+    try testing.expect(!isStagedZip("C:\\u\\Ghoztty-1.0.1-x64.msi"));
+    // A superseded ZIP is pruned like a superseded MSI.
+    try testing.expect(isPrunableStaged("Ghoztty-portable-1.0.0-x64.zip", "Ghoztty-portable-1.0.1-x64.zip"));
 }
 
 test "isPrunableStaged: superseded packages go, the new one and non-packages stay" {
@@ -450,6 +482,13 @@ pub fn armFailureCause(err_name: []const u8) []const u8 {
     if (std.mem.eql(u8, err_name, "NotTheInstalledCopy"))
         return "This copy of Ghoztty is not the installed one, so the installer " ++
             "would have updated a different copy instead of this one.";
+    // The side-by-side path (T4155): the new version is unpacked beside the
+    // running one, and these are its refusals.
+    if (std.mem.eql(u8, err_name, "IncompletePayload") or std.mem.eql(u8, err_name, "NoPayload"))
+        return "The downloaded update is missing part of Ghoztty, so it was not installed.";
+    if (std.mem.eql(u8, err_name, "RelaunchNotArmed"))
+        return "The new version is in place, but Ghoztty could not arrange to reopen " ++
+            "itself, so it did not close. It starts the new version the next time you open it.";
     return "Ghoztty could not prepare the installer.";
 }
 

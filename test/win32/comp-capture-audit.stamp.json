@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-06T12:53:45-08:00",
-    "commit":  "fc21e5537a",
+    "generated":  "2026-12-06T13:51:34-08:00",
+    "commit":  "a8f7d980b5",
     "uncommitted":  [
-                        "test/win32/viewer-comp.ps1"
+                        "test/win32/sbs-update.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -431,6 +431,7 @@
                   "test/win32/sbs-holder.ps1":  "bbac8d6f280136b8261c13b54544e178b34175812199979f4516b21529dbeb07",
                   "test/win32/sbs-launcher.ps1":  "55d95b900b3e0cd7e8fc2afef0f66d910f3d04b521273f1bdca54205617bc268",
                   "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
+                  "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286",
                   "test/win32/scratch-dir.ps1":  "81f77d2c9034122c64971c1155c83c1157d12ce97d52a145cf23a652bc5612e0",
                   "test/win32/scrollback-clear-memory.ps1":  "0f59364844f35fb40cf91f4c3015eb274e7c35b6f26ef7d8aaa58616c9375082",
                   "test/win32/scrollback-narrow.ps1":  "67ef6dceb10f8a735bed4c59fdfccd2b23f67102fd7bf0b0bc07e7e25754689d",

@@ -79,6 +79,7 @@ $script:ChromePrefVaultTable = @(
     [pscustomobject]@{ File = 'machine_cache.zig'; Literal = 'machines-debug.json'; Class = 'exempt'; Names = @(); Why = 'machine cache; remote harnesses own it' }
     [pscustomobject]@{ File = 'relaunch_guard.zig'; Literal = 'agent-refresh-debug.marker'; Class = 'exempt'; Names = @(); Why = 'relaunch marker' }
     [pscustomobject]@{ File = 'relaunch_guard.zig'; Literal = 'app-restart-debug.marker'; Class = 'exempt'; Names = @(); Why = 'relaunch marker' }
+    [pscustomobject]@{ File = 'relaunch_guard.zig'; Literal = 'update-relaunch-debug.marker'; Class = 'exempt'; Names = @(); Why = 'relaunch marker (side-by-side update, T4155)' }
     [pscustomobject]@{ File = 'relay_manifest.zig'; Literal = 'remote-windows-debug'; Class = 'exempt'; Names = @(); Why = 'remote window manifest; session state' }
     [pscustomobject]@{ File = 'session_layout.zig'; Literal = 'session-layout-debug'; Class = 'exempt'; Names = @(); Why = 'session layout; every GUI script clears it (T131)' }
     [pscustomobject]@{ File = 'setup_main.zig'; Literal = 'setup-debug'; Class = 'exempt'; Names = @(); Why = 'installer setup state' }

@@ -1,10 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-06T13:14:07-08:00",
-    "commit":  "fc21e5537a",
+    "generated":  "2026-12-06T14:44:21-08:00",
+    "commit":  "a8f7d980b5",
     "uncommitted":  [
-                        "test/win32/viewer-comp.ps1"
+                        "test/win32/lib/ChromePrefVault.ps1",
+                        "test/win32/sbs-update.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -294,7 +295,7 @@
                   "test/win32/lib/ChooserControls.ps1":  "a89ca8550ef8143250eb27df76bfa9e11b5c1af46f086ea23e07defd5d8eaec0",
                   "test/win32/lib/ChooserCursor.ps1":  "899edb2b38d63abcb8af6734687abf41a0f9e5906e1cd3d9508cc2b1e7cb1023",
                   "test/win32/lib/ChromeGeometry.ps1":  "8a9ba411f39a85c00c56b49c3ecff982545f43f2524bb20f06fbde2e8b85c7ae",
-                  "test/win32/lib/ChromePrefVault.ps1":  "b8ba16daa2c058cb6022ba319b9f452c29f1cea38106bb592dd0fcebe887ed21",
+                  "test/win32/lib/ChromePrefVault.ps1":  "08ea247b66536f3b4f86722f9d0887e0479682c5450ddccd9aa0380b2ca4679c",
                   "test/win32/lib/CleanSlate.ps1":  "f7bfe9a4e3d0fb4f8e1c66b980a38230f18357cb0672a602b5cfd10de53b0aa4",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445",
                   "test/win32/lib/ClickCoordAudit.ps1":  "a4f10183b8b35e20233dd742eeaab468bdf8eb2a6cd61380c3ff5604240cf8ad",
@@ -541,6 +542,7 @@
                   "test/win32/sbs-holder.ps1":  "bbac8d6f280136b8261c13b54544e178b34175812199979f4516b21529dbeb07",
                   "test/win32/sbs-launcher.ps1":  "55d95b900b3e0cd7e8fc2afef0f66d910f3d04b521273f1bdca54205617bc268",
                   "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
+                  "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286",
                   "test/win32/scratch-dir.ps1":  "81f77d2c9034122c64971c1155c83c1157d12ce97d52a145cf23a652bc5612e0",
                   "test/win32/scrollback-clear-memory.ps1":  "0f59364844f35fb40cf91f4c3015eb274e7c35b6f26ef7d8aaa58616c9375082",
                   "test/win32/scrollback-narrow.ps1":  "67ef6dceb10f8a735bed4c59fdfccd2b23f67102fd7bf0b0bc07e7e25754689d",

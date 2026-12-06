@@ -1153,6 +1153,21 @@ $GuardTable = @(
             'src\apprt\win32\sbs_layout.zig'
         )
     },
+    # The app taking an update BY the side-by-side path (T4155): from app-<v>
+    # the check picks the portable ZIP, the download must match the published
+    # SHA-256, apply runs while the app is up, and the relaunch goes through the
+    # root launcher. App.zig is out for the usual reason.
+    [pscustomobject]@{
+        Name   = 'sbs-update'
+        Script = 'test\win32\sbs-update.ps1'
+        Stamp  = 'test\win32\sbs-update.stamp.json'
+        Covers = @(
+            'test\win32\sbs-update.ps1',
+            'src\apprt\win32\update_sbs.zig',
+            'src\apprt\win32\update_install.zig',
+            'src\apprt\win32\relaunch_guard.zig'
+        )
+    },
     # Under the side-by-side install, registrations name the stable root
     # launcher, never app-<v> (T4119): the agent Run value and the ghoztty://
     # handler, with a control that removes the launchers.

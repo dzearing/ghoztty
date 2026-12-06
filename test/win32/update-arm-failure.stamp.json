@@ -1,8 +1,8 @@
 {
     "guard":  "update-arm-failure",
     "script":  "test/win32/update-arm-failure.ps1",
-    "generated":  "2026-12-06T12:03:37-08:00",
-    "commit":  "96bf2a076f",
+    "generated":  "2026-12-06T14:08:52-08:00",
+    "commit":  "a8f7d980b5",
     "uncommitted":  [
                         "src/apprt/win32/update_apply.zig",
                         "src/apprt/win32/update_install.zig"
@@ -11,9 +11,9 @@
                   "src/apprt/win32/confirm_dialog_layout.zig":  "17e33492e711719692c1628bb6a72d8934eebc8e666b40fdb517e65469874708",
                   "src/apprt/win32/confirm_dialog_window.zig":  "d8c2e7ee21bfa93507d2f09ad06f79faa743cdb290444231ad7273dbe140b6c0",
                   "src/apprt/win32/ConfirmDialog.zig":  "2ca1b50613e150804e35bcf9754a120724fbe199b9676f3717abb63f89ff4008",
-                  "src/apprt/win32/update_apply.zig":  "5ddd3bb63d5fb1c8b2c28717d73118fd52759c76fe369062e5ed9d5556a49b11",
+                  "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
                   "src/apprt/win32/update_badge.zig":  "ae2e792492c96ae7b19ac3e7a08fa87e1f34d56e5a47c0ed1469fd54a859a546",
-                  "src/apprt/win32/update_install.zig":  "96d956f01893508ba414ce24d828ab864f3689e9d175832af9f911c3cef5f2d7",
+                  "src/apprt/win32/update_install.zig":  "a1254d208ef651ecb9c167c883c14bb33a55e2cbe354c7e98aff01b6343c5ece",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
                   "test/win32/update-arm-failure.ps1":  "f83ee14adcbd496ec449c338f4087397072c710e4bfca200270262c4a8737398"
               },

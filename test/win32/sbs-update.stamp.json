@@ -1,0 +1,21 @@
+{
+    "guard":  "sbs-update",
+    "script":  "test/win32/sbs-update.ps1",
+    "generated":  "2026-12-06T13:47:43-08:00",
+    "commit":  "a8f7d980b5",
+    "uncommitted":  [
+                        "src/apprt/win32/relaunch_guard.zig",
+                        "src/apprt/win32/update_install.zig",
+                        "src/apprt/win32/update_sbs.zig",
+                        "test/win32/sbs-update.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/relaunch_guard.zig":  "6b7b649ef29903cee2ab6945c4dabc01b102339bfca80134f586bf43b2fe3eca",
+                  "src/apprt/win32/update_install.zig":  "a1254d208ef651ecb9c167c883c14bb33a55e2cbe354c7e98aff01b6343c5ece",
+                  "src/apprt/win32/update_sbs.zig":  "91e0e783d76015569c5714621e826bbc61f8285c14ac6962ca4f553551ed1f75",
+                  "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286"
+              },
+    "code":  {
+                 "test/win32/sbs-update.ps1":  "code1:bae16e32565155df8aaf460442b458a4366230350b43d15b6aeec8ebe2e38d0a"
+             }
+}

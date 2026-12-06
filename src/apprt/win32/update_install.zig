@@ -54,6 +54,7 @@ const ConfirmDialog = @import("ConfirmDialog.zig");
 const job_spawn = @import("job_spawn.zig");
 const update_apply = @import("update_apply.zig");
 const update_progress = @import("update_progress.zig");
+const update_sbs = @import("update_sbs.zig");
 const update_target = @import("update_target.zig");
 const update_target_msi = @import("update_target_msi.zig");
 const w32 = @import("win32.zig");
@@ -128,10 +129,20 @@ pub const Progress = struct {
     }
 };
 
+/// What a download must turn out to be before it is staged.
+pub const Expect = union(enum) {
+    /// An MSI package (`update_apply.looksLikeMsi`).
+    msi,
+    /// The side-by-side update's portable ZIP (T4155), whose SHA-256 must be
+    /// the release's published `sha256:<hex>` digest. Null digest = refused.
+    zip: ?[]const u8,
+};
+
 pub fn download(
     alloc: Allocator,
     url: []const u8,
     version: []const u8,
+    expect: Expect,
     progress: ?Progress,
 ) ![]u8 {
     var arena_state = std.heap.ArenaAllocator.init(alloc);
@@ -140,17 +151,31 @@ pub fn download(
 
     const dir = try stagingDir(arena);
     var name_buf: [512]u8 = undefined;
-    const name = try update_apply.stagedName(&name_buf, url, version);
+    const name = switch (expect) {
+        .msi => try update_apply.stagedName(&name_buf, url, version),
+        .zip => try update_apply.stagedZipName(&name_buf, url, version),
+    };
     const dest = try std.fmt.allocPrint(arena, "{s}\\{s}", .{ dir, name });
 
     const body = try fetch(arena, url, progress);
     // The last moment a cancel can still mean "stage nothing" (T1244): the
     // final read may have landed just as the user pressed it.
     if (progress) |p| if (p.cancelled()) return error.Cancelled;
-    if (!update_apply.looksLikeMsi(body)) {
-        log.warn("update download: {d} bytes from {s} is not an MSI package", .{ body.len, url });
-        return error.NotAPackage;
+    switch (expect) {
+        .msi => if (!update_apply.looksLikeMsi(body)) {
+            log.warn("update download: {d} bytes from {s} is not an MSI package", .{ body.len, url });
+            return error.NotAPackage;
+        },
+        // Checked BEFORE anything is written, so a package that fails its
+        // digest never exists on disk under a name the app would install.
+        .zip => |digest| update_sbs.checkZip(body, digest) catch |err| {
+            log.warn("update download: {d} bytes from {s} REFUSED: {t} (published digest {s})", .{
+                body.len, url, err, digest orelse "none",
+            });
+            return err;
+        },
     }
+    if (expect == .zip) log.info("update download: sha256 matches the published digest", .{});
 
     const f = try std.fs.cwd().createFile(dest, .{ .truncate = true });
     defer f.close();

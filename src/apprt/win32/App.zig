@@ -745,6 +745,15 @@ update_asset_url: ?[]u8 = null,
 /// than starting a fetch the user has to wait through.
 update_staged_msi: ?[]u8 = null,
 
+/// The published `sha256:<hex>` digest of `update_asset_url` when that is a
+/// side-by-side ZIP (T4155; heap, app allocator). A ZIP is never staged
+/// without matching it.
+update_asset_digest: ?[]u8 = null,
+
+/// A side-by-side install is unpacking on its worker (T4155). Holds off the
+/// automatic install and a second click while it runs.
+update_sbs_applying: bool = false,
+
 /// The config files watched for edits made outside the app (T4071), and the
 /// content fingerprint of those files as the last load read them. Null until
 /// the first arm; a reload whose files still match it is skipped.
@@ -3033,6 +3042,10 @@ pub fn terminate(self: *App) void {
     if (self.update_staged_msi) |v| {
         self.core_app.alloc.free(v);
         self.update_staged_msi = null;
+    }
+    if (self.update_asset_digest) |v| {
+        self.core_app.alloc.free(v);
+        self.update_asset_digest = null;
     }
 
     // Unregister all global hotkeys.
@@ -11947,11 +11960,14 @@ const UpdateFound = struct {
     /// A verified package already on disk, when `auto-update = download`
     /// fetched it in the background.
     staged_msi: ?[]u8,
+    /// The side-by-side ZIP's published digest (T4155), for a later download.
+    asset_digest: ?[]u8 = null,
 
     fn destroy(self: *UpdateFound, alloc: Allocator) void {
         alloc.free(self.version);
         if (self.asset_url) |u| alloc.free(u);
         if (self.staged_msi) |p| alloc.free(p);
+        if (self.asset_digest) |d| alloc.free(d);
         alloc.destroy(self);
     }
 };
@@ -12302,6 +12318,10 @@ fn loadPendingUpdate(self: *App) void {
         // staged install: the click path must download rather than hand
         // msiexec a path that has been cleaned up underneath it.
         std.fs.cwd().access(p, .{}) catch break :blk null;
+        // A package for the OTHER update path is not installable here (T4155):
+        // an MSI staged before this copy moved to the side-by-side layout, or
+        // the reverse. The click path downloads the right one.
+        if (update_apply.isStagedZip(p) != (updateMode(alloc) == .sbs)) break :blk null;
         break :blk alloc.dupe(u8, p) catch null;
     } else null;
     self.update_pending = true;
@@ -12590,7 +12610,7 @@ fn runUpdateCheck(
             // No progress panel here: this download is unprompted background
             // work the user did not ask for and is not waiting on. The panel
             // belongs to the click path, where somebody IS waiting (T1195).
-            staged = update_install.download(alloc, url, release.version, null) catch |err| blk: {
+            staged = update_install.download(alloc, url, release.version, downloadExpect(url, release.asset_digest), null) catch |err| blk: {
                 log.warn("update pre-download failed: {}", .{err});
                 break :blk null;
             };
@@ -12607,6 +12627,7 @@ fn runUpdateCheck(
         .version = release.version,
         .asset_url = release.asset_url,
         .staged_msi = staged,
+        .asset_digest = release.asset_digest,
     };
 
     const hwnd = app.msg_hwnd orelse {
@@ -12643,13 +12664,14 @@ fn postUpdateFeedback(app: *App, code: isize) void {
 /// `shared` is the progress channel the panel reads (T1195); this thread
 /// holds one of its two references and releases it on every exit, including
 /// the failure paths, so a panel that has already closed frees it here.
-fn updateDownloadThread(app: *App, version: []u8, url: []u8, shared: *update_progress.Shared) void {
+fn updateDownloadThread(app: *App, version: []u8, url: []u8, digest: ?[]u8, shared: *update_progress.Shared) void {
     const alloc = app.core_app.alloc;
     defer alloc.free(version);
     defer alloc.free(url);
+    defer if (digest) |d| alloc.free(d);
     defer shared.release(alloc);
 
-    const staged: []u8 = update_install.download(alloc, url, version, .{
+    const staged: []u8 = update_install.download(alloc, url, version, downloadExpect(url, digest), .{
         .ctx = shared,
         .report = reportUpdateProgress,
         .abort = &shared.abort,
@@ -12733,6 +12755,12 @@ fn rememberUpdate(self: *App, found: *UpdateFound) void {
     self.update_asset_url = if (found.asset_url) |u| (alloc.dupe(u8, u) catch null) else null;
     if (self.update_staged_msi) |old| alloc.free(old);
     self.update_staged_msi = if (found.staged_msi) |p| (alloc.dupe(u8, p) catch null) else null;
+    // The digest only travels with an asset: a found with no URL (a finished
+    // consented download) keeps the one already held.
+    if (found.asset_url != null) {
+        if (self.update_asset_digest) |old| alloc.free(old);
+        self.update_asset_digest = if (found.asset_digest) |d| (alloc.dupe(u8, d) catch null) else null;
+    }
 
     // The PERSISTENT half (T1673): the offer outlives this balloon, and the
     // affordance that says so goes up now and stays up until the install
@@ -12995,6 +13023,10 @@ pub fn offerUpdate(self: *App) bool {
         self.showUpdateBalloon("Ghoztty", "The update is still downloading.");
         return true;
     }
+    if (self.update_sbs_applying) {
+        self.showUpdateBalloon("Ghoztty", "The update is being installed.");
+        return true;
+    }
 
     var text_buf: [512]u8 = undefined;
     const text = std.fmt.bufPrint(
@@ -13045,22 +13077,29 @@ pub fn offerUpdate(self: *App) bool {
         alloc.free(ver_copy);
         return true;
     };
+    const digest_copy: ?[]u8 = if (self.update_asset_digest) |d| (alloc.dupe(u8, d) catch {
+        alloc.free(ver_copy);
+        alloc.free(url_copy);
+        return true;
+    }) else null;
     // The progress channel (T1195): two holders, the worker and the panel,
     // whichever outlives the other frees it. Allocated before the thread so a
     // failure to allocate never leaves a thread reporting into nothing.
     const shared = alloc.create(update_progress.Shared) catch {
         alloc.free(ver_copy);
         alloc.free(url_copy);
+        if (digest_copy) |d| alloc.free(d);
         return true;
     };
     shared.* = .{};
 
     self.update_download_inflight = true;
-    _ = std.Thread.spawn(.{}, updateDownloadThread, .{ self, ver_copy, url_copy, shared }) catch |err| {
+    _ = std.Thread.spawn(.{}, updateDownloadThread, .{ self, ver_copy, url_copy, digest_copy, shared }) catch |err| {
         log.warn("failed to start update download thread: {}", .{err});
         self.update_download_inflight = false;
         alloc.free(ver_copy);
         alloc.free(url_copy);
+        if (digest_copy) |d| alloc.free(d);
         // Both references are ours to drop: no worker, and no panel yet.
         shared.release(alloc);
         shared.release(alloc);
@@ -13095,6 +13134,10 @@ pub fn offerUpdate(self: *App) bool {
 /// the app does not quit, so the user keeps the terminal they have.
 fn applyStagedUpdate(self: *App) void {
     const msi = self.update_staged_msi orelse return;
+    if (update_apply.isStagedZip(msi)) {
+        self.startSbsUpdate(.manual);
+        return;
+    }
     update_install.arm(self.core_app.alloc, msi, .{
         .origin = .manual,
         .from_version = WhatsNewWindow.currentVersion(),
@@ -13107,6 +13150,186 @@ fn applyStagedUpdate(self: *App) void {
     armQuitDeadline("quit-to-install (manual)");
     self.quit_requested = true;
     w32.PostQuitMessage(0);
+}
+
+/// Which update path this copy takes (T4155): side-by-side when it runs from
+/// `<root>\app-<v>\`, msiexec otherwise. Read where it is needed rather than
+/// cached, so the answer is always this image's.
+fn updateMode(alloc: Allocator) update_sbs.Mode {
+    const exe = internal_os.self_exe.productExePathAlloc(alloc) catch return .msi;
+    defer alloc.free(exe);
+    const env: ?[]u8 = std.process.getEnvVarOwned(alloc, update_sbs.mode_env_var) catch null;
+    defer if (env) |e| alloc.free(e);
+    return update_sbs.decideMode(update_sbs.runningFrom(exe) != null, env);
+}
+
+/// What a download of `url` must check before staging: a ZIP against its
+/// published digest, anything else as an MSI.
+fn downloadExpect(url: []const u8, digest: ?[]const u8) update_install.Expect {
+    if (std.ascii.endsWithIgnoreCase(url, update_sbs.zip_extension)) return .{ .zip = digest };
+    return .msi;
+}
+
+/// Posted by the side-by-side install's worker when `update_sbs.apply` has
+/// finished. wparam = *SbsApplyJob, owned by the handler.
+const WM_APP_SBS_APPLIED: u32 = w32.WM_APP + 60;
+
+/// One side-by-side install, from the GUI thread to the worker and back.
+const SbsApplyJob = struct {
+    root: []u8,
+    zip: []u8,
+    version: []u8,
+    origin: update_apply.Origin,
+    /// Set by the worker: null = installed and current.json flipped.
+    err: ?anyerror = null,
+
+    fn destroy(self: *SbsApplyJob, alloc: Allocator) void {
+        alloc.free(self.root);
+        alloc.free(self.zip);
+        alloc.free(self.version);
+        alloc.destroy(self);
+    }
+};
+
+/// The job for the staged ZIP, or null (with the reason logged) when this
+/// copy is not running from a side-by-side layout after all.
+fn makeSbsJob(self: *App, origin: update_apply.Origin) ?*SbsApplyJob {
+    const alloc = self.core_app.alloc;
+    const zip = self.update_staged_msi orelse return null;
+    const version = self.update_latest_ver orelse return null;
+    const exe = internal_os.self_exe.productExePathAlloc(alloc) catch return null;
+    defer alloc.free(exe);
+    const from = update_sbs.runningFrom(exe) orelse {
+        log.err("update: a side-by-side package is staged but {s} is not in an app-<v> folder; not installing it", .{exe});
+        return null;
+    };
+    const job = alloc.create(SbsApplyJob) catch return null;
+    job.* = .{
+        .root = alloc.dupe(u8, from.root) catch {
+            alloc.destroy(job);
+            return null;
+        },
+        .zip = alloc.dupe(u8, zip) catch {
+            alloc.free(job.root);
+            alloc.destroy(job);
+            return null;
+        },
+        .version = alloc.dupe(u8, version) catch {
+            alloc.free(job.root);
+            alloc.free(job.zip);
+            alloc.destroy(job);
+            return null;
+        },
+        .origin = origin,
+    };
+    return job;
+}
+
+/// Start the side-by-side install of the staged ZIP (T4155): unpack it beside
+/// the running version on a worker - nothing in `app-<new>` is in use, so the
+/// app keeps running meanwhile - and quit for the relaunch when it lands.
+fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
+    if (self.update_sbs_applying) return;
+    const job = self.makeSbsJob(origin) orelse {
+        self.sbsUpdateFailed(origin, error.NotTheInstalledCopy);
+        return;
+    };
+    self.update_sbs_applying = true;
+    log.warn("update: side-by-side install of win-v{s} starting into {s} ({t})", .{ job.version, job.root, origin });
+    const t = std.Thread.spawn(.{}, sbsApplyThread, .{ self, job }) catch |err| {
+        self.update_sbs_applying = false;
+        job.destroy(self.core_app.alloc);
+        self.sbsUpdateFailed(origin, err);
+        return;
+    };
+    t.detach();
+}
+
+fn sbsApplyThread(app: *App, job: *SbsApplyJob) void {
+    const alloc = app.core_app.alloc;
+    if (update_sbs.apply(alloc, job.root, job.zip, job.version)) |outcome| {
+        log.info("update: side-by-side apply {t} for win-v{s}", .{ outcome, job.version });
+    } else |err| {
+        job.err = err;
+    }
+    const hwnd = app.msg_hwnd orelse {
+        job.destroy(alloc);
+        return;
+    };
+    if (w32.PostMessageW(hwnd, WM_APP_SBS_APPLIED, @intFromPtr(job), 0) == 0) job.destroy(alloc);
+}
+
+/// The worker's answer, on the GUI thread.
+fn finishSbsUpdate(self: *App, job: *SbsApplyJob) void {
+    self.update_sbs_applying = false;
+    if (job.err) |err| {
+        log.err("update: side-by-side install of win-v{s} FAILED ({t}); the running version stays current", .{ job.version, err });
+        self.sbsUpdateFailed(job.origin, err);
+        return;
+    }
+    self.quitForSbsRelaunch(job.root, job.origin) catch |err| self.sbsUpdateFailed(job.origin, err);
+}
+
+/// The new version is current; quit so the relaunch guard starts it through
+/// the root launcher. Sessions come back the way they do after an MSI update:
+/// the close is recorded as the updater's, and the relaunch re-attaches them
+/// from the agent.
+fn quitForSbsRelaunch(self: *App, root: []const u8, origin: update_apply.Origin) !void {
+    const alloc = self.core_app.alloc;
+    var lbuf: [std.fs.max_path_bytes]u8 = undefined;
+    const launcher = try update_sbs.launcherPath(&lbuf, root);
+    var guard = relaunch_guard.armForExe(alloc, .update_relaunch, launcher) orelse
+        return error.RelaunchNotArmed;
+    // The marker is the guard's order to relaunch, so it stays on disk.
+    alloc.free(guard.marker);
+    guard.marker = &.{};
+
+    recordUpdateClose(alloc, .updater);
+    if (origin == .manual) _ = w32.AllowSetForegroundWindow(w32.ASFW_ANY);
+    log.warn("update: side-by-side install done; quitting to relaunch through {s} ({t})", .{ launcher, origin });
+    armQuitDeadline("quit-to-relaunch (side-by-side)");
+    self.quit_requested = true;
+    w32.PostQuitMessage(0);
+}
+
+/// At launch (T1934's `.launch` moment) nothing is on screen, so the unpack
+/// runs inline and `run` returns into the relaunch.
+fn applySbsAtLaunch(self: *App) bool {
+    const alloc = self.core_app.alloc;
+    const job = self.makeSbsJob(.auto) orelse {
+        self.sbsUpdateFailed(.auto, error.NotTheInstalledCopy);
+        return false;
+    };
+    defer job.destroy(alloc);
+    _ = update_sbs.apply(alloc, job.root, job.zip, job.version) catch |err| {
+        log.err("update: side-by-side install of win-v{s} at launch FAILED ({t}); starting the running version", .{ job.version, err });
+        self.sbsUpdateFailed(.auto, err);
+        return false;
+    };
+    var lbuf: [std.fs.max_path_bytes]u8 = undefined;
+    const launcher = update_sbs.launcherPath(&lbuf, job.root) catch return false;
+    var guard = relaunch_guard.armForExe(alloc, .update_relaunch, launcher) orelse {
+        self.sbsUpdateFailed(.auto, error.RelaunchNotArmed);
+        return false;
+    };
+    alloc.free(guard.marker);
+    guard.marker = &.{};
+    recordUpdateClose(alloc, .updater);
+    log.warn("update: side-by-side install done at launch; exiting to relaunch through {s}", .{launcher});
+    return true;
+}
+
+/// A side-by-side install that did not land. The old version is still the
+/// current one (`apply` flips `current.json` last) and the app never closed,
+/// so this is the arm-failure report: a dialog for a click, the menu row for
+/// an automatic try.
+fn sbsUpdateFailed(self: *App, origin: update_apply.Origin, err: anyerror) void {
+    if (origin == .manual) {
+        self.reportInstallNotStarted(err);
+    } else {
+        log.err("update: automatic side-by-side install could not finish ({t}); the offer stays up", .{err});
+        self.markInstallFailed();
+    }
 }
 
 /// Flag the offer's row as "last try failed" (T2322) and repaint the chrome
@@ -13194,7 +13417,7 @@ fn maybeAutoApplyUpdate(self: *App, moment: update_auto_apply.Moment) bool {
         .staged = staged,
         .persistence = self.config.@"session-persistence",
         .launch_command = moment == .launch and self.config.@"initial-command" != null,
-        .busy = self.update_download_inflight or self.update_prompt_open or self.quit_requested,
+        .busy = self.update_download_inflight or self.update_prompt_open or self.quit_requested or self.update_sbs_applying,
         .idle_ms = idle,
         .fullscreen = fullscreen,
         .offered_for_ms = if (self.update_first_offered_ms > 0) now -| self.update_first_offered_ms else 0,
@@ -13222,6 +13445,14 @@ fn maybeAutoApplyUpdate(self: *App, moment: update_auto_apply.Moment) bool {
     log.warn("update: installing win-v{s} automatically ({t}; moment={t} idle={d}ms persistence={})", .{
         version.?, verdict.reason, moment, idle, self.config.@"session-persistence",
     });
+    if (update_apply.isStagedZip(msi.?)) {
+        // The side-by-side path (T4155). At launch there is no window to keep
+        // responsive, so the unpack runs here and the caller returns from
+        // `run`; on a tick it runs on a worker and the app quits when it lands.
+        if (moment == .launch) return self.applySbsAtLaunch();
+        self.startSbsUpdate(.auto);
+        return false;
+    }
     update_install.arm(alloc, msi.?, .{
         .origin = .auto,
         .from_version = WhatsNewWindow.currentVersion(),
@@ -13967,13 +14198,17 @@ const UPDATE_RESPONSE_MAX: usize = 1024 * 1024;
 const LatestRelease = struct {
     /// Version text, e.g. "1.4.1".
     version: []u8,
-    /// Its `.msi` asset URL, or null when the release published none — an
-    /// update that can be announced but not installed.
+    /// Its `.msi` asset URL - or, on the side-by-side path (T4155), its
+    /// portable ZIP's - or null when the release published none: an update
+    /// that can be announced but not installed.
     asset_url: ?[]u8,
+    /// The ZIP's published `sha256:<hex>` digest (side-by-side path only).
+    asset_digest: ?[]u8 = null,
 
     fn deinit(self: *LatestRelease, alloc: Allocator) void {
         alloc.free(self.version);
         if (self.asset_url) |u| alloc.free(u);
+        if (self.asset_digest) |d| alloc.free(d);
         self.* = undefined;
     }
 };
@@ -14097,6 +14332,13 @@ fn releaseFromFeed(alloc: Allocator, data: []const u8) !LatestRelease {
     const ver = update_check.findLatestWinVersion(data) orelse return error.NoWinRelease;
     const version = try alloc.dupe(u8, ver);
     errdefer alloc.free(version);
+    // A side-by-side install takes the portable ZIP and never the MSI (T4155):
+    // msiexec would install a second, flat copy somewhere else.
+    if (updateMode(alloc) == .sbs) {
+        const zip = update_sbs.findZipAsset(alloc, data, ver) orelse
+            return .{ .version = version, .asset_url = null };
+        return .{ .version = version, .asset_url = zip.url, .asset_digest = zip.digest };
+    }
     const asset_url: ?[]u8 = if (update_apply.findMsiUrl(data, ver)) |u|
         try alloc.dupe(u8, u)
     else
@@ -15768,6 +16010,13 @@ fn msgWndProc(
             const res: *RemoteReconnect.Result = @ptrFromInt(wparam);
             RemoteReconnect.onDialed(app, res);
         }
+        return 0;
+    }
+
+    if (msg == WM_APP_SBS_APPLIED) {
+        const job: *SbsApplyJob = @ptrFromInt(wparam);
+        defer job.destroy(app.core_app.alloc);
+        app.finishSbsUpdate(job);
         return 0;
     }
 

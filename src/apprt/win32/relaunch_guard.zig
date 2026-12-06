@@ -130,11 +130,16 @@ pub const Purpose = enum {
     /// the IPC pipe would forward a new-window request to the dying instance
     /// and quit (`App.init`'s AlreadyRunning arm), and nothing would come back.
     app_restart,
+    /// A side-by-side update (T4155): the new version is already in place and
+    /// `current.json` names it, so the app EXITS and the guard starts it again
+    /// through the root launcher (`armForExe`), which runs the new folder.
+    update_relaunch,
 
     pub fn markerName(self: Purpose, is_debug: bool) []const u8 {
         return switch (self) {
             .agent_refresh => if (is_debug) "agent-refresh-debug.marker" else "agent-refresh.marker",
             .app_restart => if (is_debug) "app-restart-debug.marker" else "app-restart.marker",
+            .update_relaunch => if (is_debug) "update-relaunch-debug.marker" else "update-relaunch.marker",
         };
     }
 };
@@ -178,14 +183,21 @@ pub fn arm(alloc: Allocator) ?Armed {
 /// on success: the marker still being there when the app exits is the order to
 /// start it again. It disarms only when it backs out of the restart.
 pub fn armFor(alloc: Allocator, purpose: Purpose) ?Armed {
+    return armForExe(alloc, purpose, null);
+}
+
+/// `armFor` with the binary to relaunch named by the caller instead of this
+/// image (null = this image). The side-by-side update relaunches the root
+/// launcher, because the image running now is the OLD version's.
+pub fn armForExe(alloc: Allocator, purpose: Purpose, relaunch_exe: ?[]const u8) ?Armed {
     if (comptime builtin.os.tag != .windows) return null;
-    return armImpl(alloc, purpose) catch |err| {
+    return armImpl(alloc, purpose, relaunch_exe) catch |err| {
         log.warn("relaunch guard: NOT armed for {s} err={}", .{ @tagName(purpose), err });
         return null;
     };
 }
 
-fn armImpl(alloc: Allocator, purpose: Purpose) !Armed {
+fn armImpl(alloc: Allocator, purpose: Purpose, relaunch_exe: ?[]const u8) !Armed {
     const windows = std.os.windows;
 
     var arena_state = std.heap.ArenaAllocator.init(alloc);
@@ -198,6 +210,7 @@ fn armImpl(alloc: Allocator, purpose: Purpose) !Armed {
     // another guard (T933). `arm` already treats any failure here as "NOT
     // armed", which is the right answer in a test build.
     const exe = try internal_os.self_exe.productExePathAlloc(arena);
+    const target = relaunch_exe orelse exe;
     const marker = try markerPath(arena, purpose);
     if (std.fs.path.dirname(marker)) |dir| {
         std.fs.cwd().makePath(dir) catch |err| switch (err) {
@@ -214,13 +227,13 @@ fn armImpl(alloc: Allocator, purpose: Purpose) !Armed {
         const f = try std.fs.cwd().createFile(marker, .{ .truncate = true });
         defer f.close();
         var buf: [std.fs.max_path_bytes + 64]u8 = undefined;
-        const line = try std.fmt.bufPrint(&buf, "pid={d}\nexe={s}\n", .{ pid, exe });
+        const line = try std.fmt.bufPrint(&buf, "pid={d}\nexe={s}\n", .{ pid, target });
         try f.writeAll(line);
     }
     errdefer std.fs.cwd().deleteFile(marker) catch {};
 
     var spec_buf: [2 * std.fs.max_path_bytes + 32]u8 = undefined;
-    const spec = try formatSpec(&spec_buf, .{ .pid = pid, .marker = marker, .exe = exe });
+    const spec = try formatSpec(&spec_buf, .{ .pid = pid, .marker = marker, .exe = target });
 
     // The child inherits our environment, so the variable is set on US for the
     // duration of the spawn and removed immediately after. Building a private
@@ -248,8 +261,8 @@ fn armImpl(alloc: Allocator, purpose: Purpose) !Armed {
     windows.CloseHandle(spawned.pi.hThread);
 
     log.info(
-        "relaunch guard: ARMED (guard pid {d} watching app pid {d}; marker {s}; escape={s}; purpose={s})",
-        .{ guard_pid, pid, marker, spawned.tier.name(), @tagName(purpose) },
+        "relaunch guard: ARMED (guard pid {d} watching app pid {d}; marker {s}; escape={s}; purpose={s}; relaunches {s})",
+        .{ guard_pid, pid, marker, spawned.tier.name(), @tagName(purpose), target },
     );
     return .{ .alloc = alloc, .marker = try alloc.dupe(u8, marker) };
 }
