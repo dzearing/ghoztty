@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-05T22:59:04-08:00",
-    "commit":  "6be9789d3e",
+    "generated":  "2026-12-06T00:16:51-08:00",
+    "commit":  "f8992b8053",
     "uncommitted":  [
-                        "test/win32/pane-reopen-fresh-session.ps1"
+                        "test/win32/update-sessions-survive.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -643,7 +643,7 @@
                   "test/win32/update-graceful.ps1":  "7dc9554f8f1cc26a1f499cca63334bd21c4b08f8fedc564a90e40fc3a857c385",
                   "test/win32/update-progress.ps1":  "8072f7491ab432094f5742d7fe667110a060189d5c4a581f92e1ef208771f4f7",
                   "test/win32/update-real-msi.ps1":  "3da4e05442f8c785fc9b847fb66bbceadb24dbf132b8fd976cfaf416ca24f13a",
-                  "test/win32/update-sessions-survive.ps1":  "12dad022aaa0f277256c740cdf4de2ef5fb41d465e87d2392b60ebb9159c8563",
+                  "test/win32/update-sessions-survive.ps1":  "3e4ff3ef365ced62ff5c6b25b158508cb18f6ee64c83b77aec7723a9fde2b92e",
                   "test/win32/update-target-guard.ps1":  "974f769665137f3b098d25bde89298dc26146f6077d0f1427420ff490fbcbd1e",
                   "test/win32/upgrade-no-fork.ps1":  "9812b7ca0c2b022741c18885aaa8a110578379341fe8e895453394be4b0581ac",
                   "test/win32/upgrade-resume-readiness.ps1":  "e5957b091de230bdc31d0899be7e58f5d258658c578513d707d121c696ab01a0",

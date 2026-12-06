@@ -54,6 +54,13 @@
 # LOCALAPPDATA, and a product identity that is not the user's.
 #
 #   powershell -NoProfile -File test\win32\update-sessions-survive.ps1
+#
+# THE SHAPES (T4110) - same sessions, same asserts, a different update:
+#   ... -Apply Msiexec                       double-clicked MSI / winget
+#   ... -OldTag win-v1.57.5                  a jump over many releases
+#   ... -Busy                                programs streaming output
+#   ... -ThenTag win-v1.57.17                two updates in a row, no reboot
+# Section letters repeat per update round; round 2's labels carry "R2".
 
 param(
     [string]$Identity = 'GhozttyT4101Test',
@@ -62,6 +69,25 @@ param(
     # restore lines, which section G reads.
     [string]$OldTag = 'win-v1.57.15',
     [string]$NewTag = 'win-v1.57.16',
+    # T4110: the update shapes T4101 did not drive, one parameter each.
+    #   -Apply Msiexec  the double-clicked MSI / winget path: the app is
+    #                   closed the Restart Manager's way, then msiexec /quiet
+    #                   runs over the LIVE agent and holders, so the only thing
+    #                   keeping them alive is the package's own PrepareInstallDir
+    #                   custom action (install_prepare.zig) - not the in-app
+    #                   applier's clearInstallDir. The user reopens the app.
+    #   -OldTag far back  a jump over several releases: the holders were born
+    #                   from an agent several generations older than the one
+    #                   that adopts them.
+    #   -Busy           both node programs stream screenfuls of output for the
+    #                   whole update instead of a redraw a second.
+    #   -ThenTag        a SECOND in-app update straight after the first, no
+    #                   reboot: the holders now run out of the first update's
+    #                   ghoztty-agent.exe.old-<stamp>, which the second
+    #                   update's sweep must leave alone.
+    [ValidateSet('InApp', 'Msiexec')][string]$Apply = 'InApp',
+    [switch]$Busy,
+    [string]$ThenTag = '',
     [int]$HandoffWaitSec = 240,
     [switch]$Interactive,
     [switch]$KeepInstall
@@ -259,11 +285,27 @@ $tuiJs = Join-Path $run 'tui.js'
 const fs = require('fs');
 const out = process.argv[2];
 const tag = process.argv[3] || 'X';
+const busy = process.argv[4] === 'busy';
 fs.writeFileSync(out + '.pid', String(process.pid));
 let keys = '';
 let n = 0;
 process.stdout.write('\x1b[?1049h\x1b[2J\x1b[H');
 const draw = () => process.stdout.write('\x1b[H\x1b[2KTUIFRAME-' + tag + ' n=' + (n++) + ' keys=' + keys);
+// -Busy (T4110): a screenful of fresh text every 20 ms, written below the
+// frame line with absolute positioning. Every row stays inside the pane: a
+// line wider than the pane wraps, and a wrap on the bottom row scrolls the
+// alternate screen and takes the frame line with it.
+if (busy) {
+  let b = 0;
+  setInterval(() => {
+    const rows = Math.max(3, (process.stdout.rows || 24) - 1);
+    const cols = Math.max(20, (process.stdout.columns || 80) - 2);
+    let s = '';
+    for (let r = 2; r <= rows; r++) s += '\x1b[' + r + ';1H\x1b[2K' + ('STREAM ' + (b++) + ' ' + 'x'.repeat(cols)).slice(0, cols);
+    process.stdout.write(s);
+    draw();
+  }, 20);
+}
 if (process.stdin.isTTY) process.stdin.setRawMode(true);
 process.stdin.resume();
 process.stdin.on('data', d => {
@@ -278,6 +320,9 @@ draw();
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 $typedOut = Join-Path $run 'typed'
 $cmdOut = Join-Path $run 'cmd'
+$busyArg = if ($Busy) { ' busy' } else { '' }
+$busyKeys = if ($Busy) { ' Space busy' } else { '' }
+Write-Host "shape: apply=$Apply $OldTag -> $NewTag$(if ($ThenTag) { " -> $ThenTag" }) busy=$([bool]$Busy)"
 
 $pathBefore = Get-UserPathEntryCount
 $runStarted = Get-Date
@@ -316,8 +361,22 @@ if (-not ([version]$prodOld -lt [version]$prodNew)) {
 }
 Assert ([version]$prodOld -lt [version]$prodNew) "A3 the older release registers BELOW the newer ($prodOld -> $prodNew)"
 
+$msiThen = $null
+$thenVer = ''
+if ($ThenTag) {
+    $thenVer = $ThenTag -replace '^win-v', ''
+    $msiThen = Get-ThrowawayPackage -Tag $ThenTag -Version $thenVer -Work $work -Identity $Identity -Repo $repo
+    if (-not $msiThen) {
+        Write-TestAssertedNothing -Reason "could not obtain the published package $ThenTag" -Label 'update-sessions-survive'
+    }
+    $prodThen = Get-MsiProperty -Msi $msiThen -Name 'ProductVersion'
+    $upThen = Get-MsiProperty -Msi $msiThen -Name 'UpgradeCode'
+    Assert ($upThen -eq $upNew) "A3b the third package ($ThenTag) shares the throwaway UpgradeCode"
+    Assert ([version]$prodNew -lt [version]$prodThen) "A3c and registers ABOVE the second ($prodNew -> $prodThen)"
+}
+
 $reach = @()
-foreach ($m in @($msiOld, $msiNew)) {
+foreach ($m in @(@($msiOld, $msiNew, $msiThen) | Where-Object { $_ })) {
     foreach ($r in @(Get-PackageUserProductReach -Msi $m)) { $reach += "$(Split-Path $m -Leaf): $r" }
 }
 Assert ($reach.Count -eq 0) "A4 neither package can reach the user's installed Ghoztty$(if ($reach.Count) { ' - ' + ($reach -join '; ') })"
@@ -325,6 +384,210 @@ if ($reach.Count -gt 0) {
     Write-Host "`nREFUSED: no msiexec was run - the packages are not a throwaway identity." -ForegroundColor Red
     Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skip -Label 'update-sessions-survive'
     exit 1
+}
+
+# --- one update round (D, E, G, I) ------------------------------------------
+# T4110: the update T4101 drove once, as a function, so a run can apply it
+# through either installer path and twice in a row. Reads the session state
+# the B section built ($sids, $holders, $nodePids, $typedOut, $cmdOut) from
+# the script scope. Returns the relaunched app's process for a next round, or
+# $null when the round could not get that far.
+function Get-ThrowawayAppProcess {
+    for ($i = 0; $i -lt 60; $i++) {
+        foreach ($p in @(Get-ThrowawayProcesses -InstallDir $installDir -Names @('ghoztty'))) {
+            $path = try { $p.Path } catch { '' }
+            if ($path -notlike '*ghoztty.exe') { continue }
+            $w = @(Get-TestWindows -ProcessId $p.Id -Class 'GhozttyWindow')
+            if ($w.Count -gt 0) { return $p }
+        }
+        Start-Sleep -Seconds 1
+    }
+    return $null
+}
+
+function Invoke-UpdateRound {
+    param(
+        [string]$Round,            # '' for the first round, 'R2' for the second
+        [object]$AppProc,          # the running app (System.Diagnostics.Process)
+        [string]$Msi,              # the package this round installs
+        [string]$Tag,
+        [string]$Ver,
+        [string]$Mode              # InApp | Msiexec
+    )
+    $pfx = if ($Round) { "$Round " } else { '' }
+    $appPid = $AppProc.Id
+
+    # ========================================================== D. the update
+    $logMark = (Get-SandboxLogText).Length
+    $holderImages = @{}
+    foreach ($k in $holders.Keys) {
+        $hp = Get-ProcInfo $holders[$k]
+        $holderImages[$k] = if ($hp) { $hp.ExecutablePath } else { '?' }
+    }
+    Write-Host "  holders run from: $(($holderImages.Values | Sort-Object -Unique) -join '; ')"
+
+    $ap = $null
+    $apProc = $null
+    if ($Mode -eq 'InApp') {
+        Write-Host "`n-- ${pfx}D. arm on the live app, close it the installer's way, install $Tag --"
+        Copy-Item $testExe $applier -Force
+        $env:GHOZTTY_UPDATE_APPLY = "$appPid|$Msi|$testExe"
+        try { $ap = Start-OnTestDesktop -Exe $applier -Arguments @() }
+        finally { Remove-Item Env:GHOZTTY_UPDATE_APPLY -ErrorAction SilentlyContinue }
+        $apProc = if ($ap) { $ap.Process } else { $null }
+        if ($apProc) { $null = $apProc.Handle }
+        Assert ($null -ne $apProc) "${pfx}D1 the applier started"
+        # The applier reports nothing a poll could wait on, and a close that
+        # wins the race only makes the run fail D4, never pass it falsely.
+        # settle: the applier must be parked on the app's pid before the close messages go out
+        Start-Sleep -Seconds 3
+    } else {
+        Write-Host "`n-- ${pfx}D. msiexec /quiet installs $Tag over the live agent and holders (winget / double-click) --"
+    }
+
+    # The Restart Manager asks EVERY top-level window of the process. In the
+    # Msiexec shape this is the close the Restart Manager itself makes when a
+    # package wants ghoztty.exe (T1204); it is sent here rather than left to
+    # msiexec because a Restart Manager RESTART would bring the app back on the
+    # user's desktop, which no harness may do. What the shape is about - the
+    # agent and holders still running while msiexec writes their image - is
+    # untouched by that: they have no window and nothing here closes them.
+    $wins = @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow' | ForEach-Object { [IntPtr]$_.Hwnd })
+    $agreed = 0
+    foreach ($w in $wins) {
+        $agreed += [int](Invoke-TestMessage -Window $w -Message ([uint32]$WM_QUERYENDSESSION) `
+                -WParam ([IntPtr]::Zero) -LParam ([IntPtr]$ENDSESSION_CLOSEAPP))
+    }
+    Assert ($agreed -ne 0) "${pfx}D2 the running terminal agrees to close for the update ($($wins.Count) window(s))"
+    foreach ($w in $wins) {
+        [void](Invoke-TestMessage -Window $w -Message ([uint32]$WM_ENDSESSION) `
+                -WParam ([IntPtr]1) -LParam ([IntPtr]$ENDSESSION_CLOSEAPP))
+    }
+    $appExited = $AppProc.WaitForExit(30000)
+    Assert $appExited "${pfx}D3 and it exits"
+
+    if ($Mode -eq 'InApp') {
+        $apExited = $false
+        if ($apProc) { $apExited = $apProc.WaitForExit(600000) }
+        $apCode = if ($apProc -and $apExited) { $apProc.ExitCode } else { -1 }
+        Assert ($apCode -eq 0) "${pfx}D4 msiexec upgraded the product and the terminal was relaunched (applier exit $apCode)"
+    } else {
+        $alive = @($holders.Keys | Where-Object { Test-PidAlive $holders[$_] })
+        Write-Host "  before msiexec: $($alive.Count) of $($holders.Count) holders alive, agent image in place: $(Test-Path (Join-Path $installDir 'ghoztty-agent.exe'))"
+        $mlog = Join-Path $run "install-$Ver.log"
+        $mp = Start-Process msiexec.exe -ArgumentList @('/i', "`"$Msi`"", '/quiet', '/norestart',
+            '/l*v', "`"$mlog`"") -Wait -PassThru
+        $null = $mp.Handle
+        Assert ($mp.ExitCode -eq 0) "${pfx}D4 msiexec /quiet upgraded the product over the live sessions without asking for a reboot (exit $($mp.ExitCode); 3010 = files in use)"
+        $mtxt = ''
+        if (Test-Path $mlog) { try { $mtxt = [IO.File]::ReadAllText($mlog, [Text.Encoding]::Unicode) } catch { $mtxt = '' } }
+        Assert ($mtxt -match 'Doing action: PrepareInstallDir') "${pfx}D5 the package ran its PrepareInstallDir step (install_prepare) before InstallValidate"
+        $rm = @($mtxt -split "`r?`n" | Where-Object { $_ -match 'RESTART MANAGER|RMShutdown|files in use|FilesInUse' } | Select-Object -First 12)
+        foreach ($l in $rm) { Write-Host "  msi: $($l.Trim())" }
+        $side = @(Get-ChildItem $installDir -Filter 'ghoztty-agent.exe.old-*' -File -ErrorAction SilentlyContinue)
+        Assert ($side.Count -ge 1) "${pfx}D6 the live agent image was renamed aside, not closed ($(($side | ForEach-Object { $_.Name }) -join ', '))"
+        # The user opens Ghoztty again (a /quiet install launches nothing).
+        $relaunch = Start-OnTestDesktop -Exe $testExe -Arguments @()
+        Assert ($null -ne $relaunch) "${pfx}D7 the user reopens the terminal after the install"
+    }
+
+    # ================================== E. the terminal came back, newer
+    Write-Host "`n-- ${pfx}E. the terminal came back on $Tag --"
+    $newApp = Get-ThrowawayAppProcess
+    Assert ($null -ne $newApp) "${pfx}E1 a terminal is running again with a window"
+    $verAfter = Get-ThrowawayExeVersion -Exe $testExe
+    Assert ($verAfter -eq $Ver) "${pfx}E2 and it is $Ver (got '$verAfter')"
+
+    # ================================== G. every session came back
+    Write-Host "`n-- ${pfx}G. every session came back --"
+    $deadHolders = @()
+    foreach ($k in $holders.Keys) { if (-not (Test-PidAlive $holders[$k])) { $deadHolders += "$k($($holders[$k]))" } }
+    Assert ($holders.Count -eq 4 -and $deadHolders.Count -eq 0) "${pfx}G1 (b) every holder survived the install (dead: $(if ($deadHolders.Count) { $deadHolders -join ',' } else { 'none' }))"
+    Assert ((Test-PidAlive $nodePids['typed']) -and (Test-PidAlive $nodePids['cmd'])) `
+        "${pfx}G2 (d) both node programs survived (typed $(Test-PidAlive $nodePids['typed']), cmd $(Test-PidAlive $nodePids['cmd']))"
+
+    # The relaunched app's own account, one line per pane (T4089).
+    $lines = @()
+    for ($i = 0; $i -lt 60; $i++) {
+        $txt = Get-SandboxLogText
+        if ($txt.Length -gt $logMark) { $txt = $txt.Substring([Math]::Min($logMark, $txt.Length)) }
+        $lines = @($txt -split "`r?`n" | Where-Object { $_ -match 'session-restore: pane ' })
+        if ($lines.Count -ge $sids.Count) { break }
+        Start-Sleep -Seconds 1
+    }
+    foreach ($l in $lines) { Write-Host "  $l" }
+    $notLive = @()
+    foreach ($k in ($sids.Keys | Sort-Object)) {
+        $mine = @($lines | Where-Object { $_ -match [regex]::Escape("session=$($sids[$k])") })
+        if ($mine.Count -eq 0 -or -not ($mine[-1] -match 're-attaching to the live session')) { $notLive += $k }
+    }
+    Assert ($sids.Count -eq 4 -and $notLive.Count -eq 0) "${pfx}G3 (c) the restore re-attached every pane to its live session (not: $(if ($notLive.Count) { $notLive -join ',' } else { 'none' }))"
+    $firstWin = ''
+    $tail = Get-SandboxLogText
+    if ($tail.Length -gt $logMark) { $tail = $tail.Substring($logMark) }
+    if ($tail -match "restored the last-focused window '([^']+)'") { $firstWin = $Matches[1] }
+    Write-Host "  restored first: '$firstWin'"
+
+    $after = @()
+    for ($i = 0; $i -lt 30; $i++) {
+        $after = @(Get-ListedPanes)
+        $bound = 0
+        foreach ($sid in $sids.Values) { if (Find-PaneBySession $after $sid) { $bound++ } }
+        if ($bound -eq $sids.Count) { break }
+        Start-Sleep -Seconds 1
+    }
+    $unbound = @()
+    foreach ($k in ($sids.Keys | Sort-Object)) { if (-not (Find-PaneBySession $after $sids[$k])) { $unbound += $k } }
+    Assert ($sids.Count -eq 4 -and $unbound.Count -eq 0) "${pfx}G4 every session is bound to a pane in the reopened terminal (unbound: $(if ($unbound.Count) { $unbound -join ',' } else { 'none' }))"
+
+    $t1 = Find-PaneBySession $after $sids['s1']
+    $t2 = Find-PaneBySession $after $sids['s2']
+    $live1 = $t1 -and (Test-PaneLive -Exe $cli -Target $t1.Id -Tmp $run -Tag "${Round}G1")
+    $live2 = $t2 -and (Test-PaneLive -Exe $cli -Target $t2.Id -Tmp $run -Tag "${Round}G2")
+    Assert ($live1 -and $live2) "${pfx}G5 both plain shells answer (s1 $live1, s2 $live2)"
+
+    $t3 = Find-PaneBySession $after $sids['s3']
+    $t4 = Find-PaneBySession $after $sids['s4']
+    $g6 = $t3 -and (Test-TuiInput $t3.Id "$typedOut.keys" "${Round}post1")
+    $g7 = $t4 -and (Test-TuiInput $t4.Id "$cmdOut.keys" "${Round}post2")
+    Assert $g6 "${pfx}G6 (e) s3, the TYPED node program, receives keys after the update"
+    Assert $g7 "${pfx}G7 (e) s4, the COMMANDED node program, receives keys after the update"
+    $f3 = $t3 -and (Test-TuiFrame $t3.Id 'TYPED')
+    $f4 = $t4 -and (Test-TuiFrame $t4.Id 'CMD')
+    Assert ($f3 -and $f4) "${pfx}G8 both full-screen programs are still drawing in their panes (s3 $f3, s4 $f4)"
+
+    # ================================== I. after the agent hands itself off
+    Write-Host "`n-- ${pfx}I. the agent hands itself off to $Tag; the sessions are still there --"
+    $agentExe = Join-Path $installDir 'ghoztty-agent.exe'
+    $handedOff = $false
+    $adopted = @()
+    $deadline = (Get-Date).AddSeconds($HandoffWaitSec)
+    while ((Get-Date) -lt $deadline) {
+        $txt = Get-SandboxLogText
+        if ($txt.Length -gt $logMark) { $txt = $txt.Substring($logMark) }
+        $adopted = @($sids.Keys | Where-Object { $txt -match ("session " + [regex]::Escape($sids[$_]) + ": adopted its holder") })
+        if ($adopted.Count -eq $sids.Count) { $handedOff = $true; break }
+        Start-Sleep -Seconds 3
+    }
+    $agents = @(Get-CimInstance Win32_Process -Filter "Name='ghoztty-agent.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.ExecutablePath -eq $agentExe -and $_.CommandLine -notmatch '--pty-host' })
+    Write-Host "  agents on the canonical image: $(($agents | ForEach-Object { $_.ProcessId }) -join ',')"
+    Assert ($handedOff -and $sids.Count -eq 4) "${pfx}I1 the agent that took over adopted every session's holder ($($adopted.Count) of $($sids.Count): $((@($adopted) | Sort-Object) -join ','))"
+    $deadHolders = @()
+    foreach ($k in $holders.Keys) { if (-not (Test-PidAlive $holders[$k])) { $deadHolders += "$k($($holders[$k]))" } }
+    Assert ($holders.Count -eq 4 -and $deadHolders.Count -eq 0) "${pfx}I2 every holder is still alive after the handoff (dead: $(if ($deadHolders.Count) { $deadHolders -join ',' } else { 'none' }))"
+    Assert ((Test-PidAlive $nodePids['typed']) -and (Test-PidAlive $nodePids['cmd'])) "${pfx}I3 both node programs are still alive after the handoff"
+    $after = @(Get-ListedPanes)
+    $t3 = Find-PaneBySession $after $sids['s3']
+    $t4 = Find-PaneBySession $after $sids['s4']
+    $i4 = $t3 -and (Test-TuiInput $t3.Id "$typedOut.keys" "${Round}hand1")
+    $i5 = $t4 -and (Test-TuiInput $t4.Id "$cmdOut.keys" "${Round}hand2")
+    Assert ($i4 -and $i5) "${pfx}I4 (e) both node programs still receive keys after the handoff (s3 $i4, s4 $i5)"
+    $t1 = Find-PaneBySession $after $sids['s1']
+    $live1 = $t1 -and (Test-PaneLive -Exe $cli -Target $t1.Id -Tmp $run -Tag "${Round}I1")
+    Assert $live1 "${pfx}I5 and a plain shell still answers after the handoff"
+
+    return (Get-ThrowawayAppProcess)
 }
 
 $td = New-TestDesktop -Interactive:$Interactive
@@ -357,8 +620,12 @@ try {
         '[{"tag_name":"v1.0.0","assets":[]},' +
         '{"tag_name":"' + $NewTag + '","assets":[{"browser_download_url":"' + $assetUrl + '"}]}]')
 
-    $env:GHOZTTY_UPDATE_URL = 'file:///' + ($feedPath -replace '\\', '/')
-    $env:GHOZTTY_UPDATE_RECHECK_MS = '10000'
+    # The Msiexec shape offers the app nothing: msiexec is the parent there,
+    # and a staged offer would only add an in-app path the shape is not.
+    if ($Apply -eq 'InApp') {
+        $env:GHOZTTY_UPDATE_URL = 'file:///' + ($feedPath -replace '\\', '/')
+        $env:GHOZTTY_UPDATE_RECHECK_MS = '10000'
+    }
     $app = $null
     $sids = @{}
     $holders = @{}
@@ -385,7 +652,7 @@ try {
         [void](Invoke-Cli "+new-window --target=wnode --name=t4101s3 --focus")
         $s3 = Wait-PaneSession 't4101s3'
         if ($s3) { $sids['s3'] = $s3.Session }
-        [void](Invoke-Cli "+split --target=t4101s3 --direction=right --name=t4101s4 --focus -e `"$node`" `"$tuiJs`" `"$cmdOut`" CMD")
+        [void](Invoke-Cli "+split --target=t4101s3 --direction=right --name=t4101s4 --focus -e `"$node`" `"$tuiJs`" `"$cmdOut`" CMD$busyArg")
         $s4 = Wait-PaneSession 't4101s4'
         if ($s4) { $sids['s4'] = $s4.Session }
         Assert ($sids.Count -eq 4) "B4 four sessions are open: $(($sids.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" }) -join ' ')"
@@ -397,7 +664,7 @@ try {
         # paths here hold both (`\tui.js`, `\run-<pid>`).
         $tuiFwd = $tuiJs -replace '\\', '/'
         $typedFwd = $typedOut -replace '\\', '/'
-        [void](Invoke-Cli "+send-keys --target=t4101s3 node Space $tuiFwd Space $typedFwd Space TYPED Enter")
+        [void](Invoke-Cli "+send-keys --target=t4101s3 node Space $tuiFwd Space $typedFwd Space TYPED$busyKeys Enter")
         for ($i = 0; $i -lt 40; $i++) {
             if ((Test-Path "$typedOut.pid") -and (Test-Path "$cmdOut.pid")) { break }
             Start-Sleep -Milliseconds 500
@@ -438,14 +705,17 @@ try {
         # ==================================== C. the app stages the update
         Write-Host "`n-- C. the app is offered $NewTag and stages its package --"
         $staged = $null
-        for ($i = 0; $i -lt 120; $i++) {
+        if ($Apply -eq 'Msiexec') { Write-Host "  (Msiexec shape: nothing is staged; msiexec installs $NewTag's package directly)" }
+        for ($i = 0; $i -lt 120 -and $Apply -eq 'InApp'; $i++) {
             Start-Sleep -Seconds 1
             if (Test-Path $stagingDir) {
                 $hit = @(Get-ChildItem $stagingDir -Filter '*.msi' -File -ErrorAction SilentlyContinue)
                 if ($hit.Count -gt 0) { $staged = $hit[0].FullName; break }
             }
         }
-        Assert ($null -ne $staged) "C1 the app downloaded and staged a package into $stagingDir"
+        if ($Apply -eq 'InApp') {
+            Assert ($null -ne $staged) "C1 the app downloaded and staged a package into $stagingDir"
+        }
     } finally {
         Remove-Item Env:GHOZTTY_UPDATE_URL -ErrorAction SilentlyContinue
         Remove-Item Env:GHOZTTY_UPDATE_RECHECK_MS -ErrorAction SilentlyContinue
@@ -457,143 +727,29 @@ try {
         if ($stagedReach.Count -gt 0) { $staged = $null }
     }
 
-    # ============================================================ D. the update
-    Write-Host "`n-- D. arm on the live app, close it the installer's way, install --"
-    if (-not $staged) {
+    # ========================================================= D-I. the update(s)
+    if ($Apply -eq 'InApp' -and -not $staged) {
         Skip 'D  nothing was staged, so there is no update to apply'
+    } elseif (-not $appProc) {
+        Skip 'D  the app process was never captured, so there is nothing to close for the update'
     } else {
-        Copy-Item $testExe $applier -Force
-        $logMark = (Get-SandboxLogText).Length
-        $env:GHOZTTY_UPDATE_APPLY = "$($app.Pid)|$staged|$testExe"
-        $ap = $null
-        try { $ap = Start-OnTestDesktop -Exe $applier -Arguments @() }
-        finally { Remove-Item Env:GHOZTTY_UPDATE_APPLY -ErrorAction SilentlyContinue }
-        $apProc = if ($ap) { $ap.Process } else { $null }
-        if ($apProc) { $null = $apProc.Handle }
-        Assert ($null -ne $apProc) 'D1 the applier started'
-        # The applier reports nothing a poll could wait on, and a close that
-        # wins the race only makes the run fail D4, never pass it falsely.
-        # settle: the applier must be parked on the app's pid before the close messages go out
-        Start-Sleep -Seconds 3
-
-        # The Restart Manager asks EVERY top-level window of the process.
-        $wins = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyWindow' | ForEach-Object { [IntPtr]$_.Hwnd })
-        $agreed = 0
-        foreach ($w in $wins) {
-            $agreed += [int](Invoke-TestMessage -Window $w -Message ([uint32]$WM_QUERYENDSESSION) `
-                    -WParam ([IntPtr]::Zero) -LParam ([IntPtr]$ENDSESSION_CLOSEAPP))
+        $pkg = if ($Apply -eq 'InApp') { $staged } else { $msiNew }
+        $r1 = @(Invoke-UpdateRound -Round '' -AppProc $appProc -Msi $pkg -Tag $NewTag -Ver $newVer -Mode $Apply)
+        $next = @($r1 | Where-Object { $_ -is [System.Diagnostics.Process] }) | Select-Object -Last 1
+        if ($ThenTag) {
+            # Round 2: straight on, no reboot, through the in-app applier (the
+            # path an app that was just updated takes for the next release).
+            if (-not $next) {
+                Skip "R2 the first update left no running terminal to update again to $ThenTag"
+            } else {
+                New-Item -ItemType Directory -Force $stagingDir | Out-Null
+                $staged2 = Join-Path $stagingDir "Ghoztty-$thenVer-x64.msi"
+                Copy-Item $msiThen $staged2 -Force
+                $r2 = @(Invoke-UpdateRound -Round 'R2' -AppProc $next -Msi $staged2 -Tag $ThenTag -Ver $thenVer -Mode 'InApp')
+                $sweep = @(Get-ChildItem $installDir -Filter 'ghoztty-agent.exe.old-*' -File -ErrorAction SilentlyContinue)
+                Write-Host "  sidelined agent images after two updates: $(($sweep | ForEach-Object { $_.Name }) -join ', ')"
+            }
         }
-        Assert ($agreed -ne 0) "D2 the running terminal agrees to close for the update ($($wins.Count) window(s))"
-        foreach ($w in $wins) {
-            [void](Invoke-TestMessage -Window $w -Message ([uint32]$WM_ENDSESSION) `
-                    -WParam ([IntPtr]1) -LParam ([IntPtr]$ENDSESSION_CLOSEAPP))
-        }
-        $appExited = $false
-        if ($appProc) { $appExited = $appProc.WaitForExit(30000) }
-        Assert $appExited 'D3 and it exits'
-        $apExited = $false
-        if ($apProc) { $apExited = $apProc.WaitForExit(600000) }
-        $apCode = if ($apProc -and $apExited) { $apProc.ExitCode } else { -1 }
-        Assert ($apCode -eq 0) "D4 msiexec upgraded the product and the terminal was relaunched (applier exit $apCode)"
-
-        # ================================== E. the terminal came back, newer
-        Write-Host "`n-- E. the terminal came back on $NewTag --"
-        $back = @()
-        for ($i = 0; $i -lt 60; $i++) {
-            $back = @(Get-ThrowawayProcesses -InstallDir $installDir -Names @('ghoztty'))
-            if ($back.Count -gt 0) { break }
-            Start-Sleep -Seconds 1
-        }
-        Assert ($back.Count -ge 1) "E1 a terminal is running again without anybody starting one"
-        $verAfter = Get-ThrowawayExeVersion -Exe $testExe
-        Assert ($verAfter -eq $newVer) "E2 and it is $newVer (got '$verAfter')"
-
-        # ================================== G. every session came back
-        Write-Host "`n-- G. every session came back --"
-        $deadHolders = @()
-        foreach ($k in $holders.Keys) { if (-not (Test-PidAlive $holders[$k])) { $deadHolders += "$k($($holders[$k]))" } }
-        Assert ($holders.Count -eq 4 -and $deadHolders.Count -eq 0) "G1 (b) every holder survived the install (dead: $(if ($deadHolders.Count) { $deadHolders -join ',' } else { 'none' }))"
-        Assert ((Test-PidAlive $nodePids['typed']) -and (Test-PidAlive $nodePids['cmd'])) `
-            "G2 (d) both node programs survived (typed $(Test-PidAlive $nodePids['typed']), cmd $(Test-PidAlive $nodePids['cmd']))"
-
-        # The relaunched app's own account, one line per pane (T4089).
-        $lines = @()
-        for ($i = 0; $i -lt 60; $i++) {
-            $txt = Get-SandboxLogText
-            if ($txt.Length -gt $logMark) { $txt = $txt.Substring([Math]::Min($logMark, $txt.Length)) }
-            $lines = @($txt -split "`r?`n" | Where-Object { $_ -match 'session-restore: pane ' })
-            if ($lines.Count -ge $sids.Count) { break }
-            Start-Sleep -Seconds 1
-        }
-        foreach ($l in $lines) { Write-Host "  $l" }
-        $notLive = @()
-        foreach ($k in ($sids.Keys | Sort-Object)) {
-            $mine = @($lines | Where-Object { $_ -match [regex]::Escape("session=$($sids[$k])") })
-            if ($mine.Count -eq 0 -or -not ($mine[-1] -match 're-attaching to the live session')) { $notLive += $k }
-        }
-        Assert ($sids.Count -eq 4 -and $notLive.Count -eq 0) "G3 (c) the restore re-attached every pane to its live session (not: $(if ($notLive.Count) { $notLive -join ',' } else { 'none' }))"
-        $firstWin = ''
-        if ((Get-SandboxLogText) -match "restored the last-focused window '([^']+)'") { $firstWin = $Matches[1] }
-        Write-Host "  restored first: '$firstWin'"
-
-        $after = @()
-        for ($i = 0; $i -lt 30; $i++) {
-            $after = @(Get-ListedPanes)
-            $bound = 0
-            foreach ($sid in $sids.Values) { if (Find-PaneBySession $after $sid) { $bound++ } }
-            if ($bound -eq $sids.Count) { break }
-            Start-Sleep -Seconds 1
-        }
-        $unbound = @()
-        foreach ($k in ($sids.Keys | Sort-Object)) { if (-not (Find-PaneBySession $after $sids[$k])) { $unbound += $k } }
-        Assert ($sids.Count -eq 4 -and $unbound.Count -eq 0) "G4 every session is bound to a pane in the reopened terminal (unbound: $(if ($unbound.Count) { $unbound -join ',' } else { 'none' }))"
-
-        $t1 = Find-PaneBySession $after $sids['s1']
-        $t2 = Find-PaneBySession $after $sids['s2']
-        $live1 = $t1 -and (Test-PaneLive -Exe $cli -Target $t1.Id -Tmp $run -Tag 'G1')
-        $live2 = $t2 -and (Test-PaneLive -Exe $cli -Target $t2.Id -Tmp $run -Tag 'G2')
-        Assert ($live1 -and $live2) "G5 both plain shells answer (s1 $live1, s2 $live2)"
-
-        $t3 = Find-PaneBySession $after $sids['s3']
-        $t4 = Find-PaneBySession $after $sids['s4']
-        $g6 = $t3 -and (Test-TuiInput $t3.Id "$typedOut.keys" 'post1')
-        $g7 = $t4 -and (Test-TuiInput $t4.Id "$cmdOut.keys" 'post2')
-        Assert $g6 "G6 (e) s3, the TYPED node program, receives keys after the update"
-        Assert $g7 "G7 (e) s4, the COMMANDED node program, receives keys after the update"
-        $f3 = $t3 -and (Test-TuiFrame $t3.Id 'TYPED')
-        $f4 = $t4 -and (Test-TuiFrame $t4.Id 'CMD')
-        Assert ($f3 -and $f4) "G8 both full-screen programs are still drawing in their panes (s3 $f3, s4 $f4)"
-
-        # ================================== I. after the agent hands itself off
-        Write-Host "`n-- I. the agent hands itself off to $NewTag; the sessions are still there --"
-        $agentExe = Join-Path $installDir 'ghoztty-agent.exe'
-        $handedOff = $false
-        $adopted = @()
-        $deadline = (Get-Date).AddSeconds($HandoffWaitSec)
-        while ((Get-Date) -lt $deadline) {
-            $txt = Get-SandboxLogText
-            if ($txt.Length -gt $logMark) { $txt = $txt.Substring($logMark) }
-            $adopted = @($sids.Keys | Where-Object { $txt -match ("session " + [regex]::Escape($sids[$_]) + ": adopted its holder") })
-            if ($adopted.Count -eq $sids.Count) { $handedOff = $true; break }
-            Start-Sleep -Seconds 3
-        }
-        $agents = @(Get-CimInstance Win32_Process -Filter "Name='ghoztty-agent.exe'" -ErrorAction SilentlyContinue |
-                Where-Object { $_.ExecutablePath -eq $agentExe -and $_.CommandLine -notmatch '--pty-host' })
-        Write-Host "  agents on the canonical image: $(($agents | ForEach-Object { $_.ProcessId }) -join ',')"
-        Assert ($handedOff -and $sids.Count -eq 4) "I1 the agent that took over adopted every session's holder ($($adopted.Count) of $($sids.Count): $((@($adopted) | Sort-Object) -join ','))"
-        $deadHolders = @()
-        foreach ($k in $holders.Keys) { if (-not (Test-PidAlive $holders[$k])) { $deadHolders += "$k($($holders[$k]))" } }
-        Assert ($holders.Count -eq 4 -and $deadHolders.Count -eq 0) "I2 every holder is still alive after the handoff (dead: $(if ($deadHolders.Count) { $deadHolders -join ',' } else { 'none' }))"
-        Assert ((Test-PidAlive $nodePids['typed']) -and (Test-PidAlive $nodePids['cmd'])) 'I3 both node programs are still alive after the handoff'
-        $after = @(Get-ListedPanes)
-        $t3 = Find-PaneBySession $after $sids['s3']
-        $t4 = Find-PaneBySession $after $sids['s4']
-        $i4 = $t3 -and (Test-TuiInput $t3.Id "$typedOut.keys" 'hand1')
-        $i5 = $t4 -and (Test-TuiInput $t4.Id "$cmdOut.keys" 'hand2')
-        Assert ($i4 -and $i5) "I4 (e) both node programs still receive keys after the handoff (s3 $i4, s4 $i5)"
-        $t1 = Find-PaneBySession $after $sids['s1']
-        $live1 = $t1 -and (Test-PaneLive -Exe $cli -Target $t1.Id -Tmp $run -Tag 'I1')
-        Assert $live1 'I5 and a plain shell still answers after the handoff'
 
         Stop-ThrowawayInstances -InstallDir $installDir -RealLocalAppData $realLocalAppData -AppOnly
     }
@@ -632,9 +788,17 @@ try {
 }
 
 if ($script:fail -eq 0 -and $script:skip -eq 0) {
-    & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
-        update -Guard update-sessions-survive -Repo $repo 2>&1 |
-        ForEach-Object { Write-Host "  $_" }
+    # One guard row per installer path (T4110); the other shapes are variants
+    # of the path they ride on.
+    if ($Apply -eq 'Msiexec') {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
+            update -Guard update-sessions-survive-msiexec -Repo $repo 2>&1 |
+            ForEach-Object { Write-Host "  $_" }
+    } else {
+        & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
+            update -Guard update-sessions-survive -Repo $repo 2>&1 |
+            ForEach-Object { Write-Host "  $_" }
+    }
 }
 
 Write-Host ''

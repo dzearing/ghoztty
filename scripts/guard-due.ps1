@@ -4710,6 +4710,29 @@ $GuardTable = @(
             'test\win32\update-sessions-survive.ps1'
         )
     },
+    # The same sessions through the OTHER installer path (T4110): a
+    # double-clicked MSI / winget runs msiexec /quiet over the live agent and
+    # holders, and the only thing between them and the Restart Manager is the
+    # package's PrepareInstallDir step. The default run above never reaches it
+    # (the in-app applier has already moved the agent aside), so without this
+    # row an install_prepare.zig edit would be re-stamped green by a run that
+    # never exercised it.
+    [pscustomobject]@{
+        Name    = 'update-sessions-survive-msiexec'
+        Script  = 'test\win32\update-sessions-survive.ps1'
+        RunArgs = '-Apply Msiexec'
+        Stamp   = 'test\win32\update-sessions-survive-msiexec.stamp.json'
+        Covers  = @(
+            'src\apprt\win32\install_prepare.zig',
+            'src\apprt\win32\restore_pane_verdict.zig',
+            'src\remote\agent\holder_adopt.zig',
+            'src\remote\agent\handoff.zig',
+            'scripts\msi-test-identity.ps1',
+            'test\win32\lib\ThrowawayProduct.ps1',
+            'test\win32\lib\UserInstallSentinel.ps1',
+            'test\win32\update-sessions-survive.ps1'
+        )
+    },
     # The proof that a real-msiexec harness never reached the user's installed
     # Ghoztty (T3394): the package pre-flight, the install snapshot and the
     # installer-event filter, each measured against a state it must catch -
