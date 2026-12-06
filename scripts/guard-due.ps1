@@ -1593,6 +1593,21 @@ $GuardTable = @(
             'src\apprt\win32\inherit_cwd.zig'
         )
     },
+    # Close a pane, open a new one: the new pane is a FRESH session on both the
+    # local-agent and the remote route, never the closed pane's (T4146). Covers
+    # where a close decides CLOSE vs DETACH (Remote.threadExit), the undo park
+    # that defers it, and the remote Disconnect policy.
+    [pscustomobject]@{
+        Name   = 'pane-reopen-fresh-session'
+        Script = 'test\win32\pane-reopen-fresh-session.ps1'
+        Stamp  = 'test\win32\pane-reopen-fresh-session.stamp.json'
+        Covers = @(
+            'test\win32\pane-reopen-fresh-session.ps1',
+            'src\termio\Remote.zig',
+            'src\apprt\win32\CloseUndo.zig',
+            'src\apprt\win32\session_disconnect.zig'
+        )
+    },
     # A relay window's pill names the machine by its listed name, never its
     # device id; a listing renames open windows; a caller-pinned name holds
     # (T1418, T1736). The naming order is machine_cache's.

@@ -1,11 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-05T21:56:59-08:00",
-    "commit":  "a578640401",
+    "generated":  "2026-12-05T22:55:12-08:00",
+    "commit":  "6be9789d3e",
     "uncommitted":  [
-                        "test/win32/gate-negatives.ps1",
-                        "test/win32/go-loop-guard.ps1"
+                        "test/win32/pane-reopen-fresh-session.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -328,6 +327,7 @@
                   "test/win32/pane-id.ps1":  "4aaa0089b0f1084148538bcae2b37a6bcd0bde75fac78374b5b1bf9ad4ce9325",
                   "test/win32/pane-ingest-ab.ps1":  "5e6aff0e0aaf6c5557507b79354171161e1a4a198d6ee5d3f9c1af3e23d42621",
                   "test/win32/pane-ingest-lag.ps1":  "1edc18cdbb6b7cf3450ee030f4a674d3a94e77b7d96a63a70e4a3d9197616dcf",
+                  "test/win32/pane-reopen-fresh-session.ps1":  "f1381ecc1b956cf720d1dcf7468f281fa81ce1cea840da83ee050768c30b8eb9",
                   "test/win32/pane-sidebar.ps1":  "ca39c3b6ef8818b23ca6f68ce734833f7f89b0e60430f3b739bba45da968080e",
                   "test/win32/pane-sidebar-actions.ps1":  "30ba2026d1725b46f170f592bbde63d67f5c29b361fb981a516da75e2259ec8e",
                   "test/win32/pane-sidebar-activity.ps1":  "dc4f2eb43ad53d37c5b3da2b921227a67191d59a5c90f6e6dcbaf094096628a6",
