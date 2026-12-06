@@ -83,6 +83,21 @@ pub fn choose(knob: bool, screen_reader: bool) Hosting {
     return .composition;
 }
 
+/// Test hook (T4084): "1" withholds the card mirror, so a viewer's cards sit
+/// under a composition-hosted page the way they did before T4084 - the
+/// negative control of `divider-flicker.ps1 -Live -FindCard -Control cards`.
+/// Debug builds only.
+pub const no_card_mirror_test_knob = "GHOZTTY_TEST_NO_CARD_MIRROR";
+
+pub fn cardMirrorWithheld() bool {
+    if (comptime builtin.os.tag != .windows) return false;
+    if (comptime builtin.mode != .Debug) return false;
+    const a = std.heap.page_allocator;
+    const raw = std.process.getEnvVarOwned(a, no_card_mirror_test_knob) catch return false;
+    defer a.free(raw);
+    return knobOn(raw);
+}
+
 /// Test hook (T4099): the path of a file whose contents read like the knob
 /// ("1" = a screen reader is running). Read at every ask, so a script can
 /// START or STOP the stand-in screen reader under a running app, then post

@@ -177,6 +177,31 @@ public sealed class DfScorer {
     public GfcScorer AsScorer() { return new GfcScorer(Score); }
     public void Clear() { lock (Index) { Index.Clear(); Dark.Clear(); BarRun.Clear(); BarAt.Clear(); Bite.Clear(); Kind.Clear(); Edges.Clear(); } }
 }
+// T4084: is the viewer's find card on the screen, over the page? Reads one
+// row through the card, X0..X1 inclusive, and counts the pixels that are NOT
+// the page's flat fill. A card drawn under the page reads ~0; a card shown
+// reads most of the span. Chains to Inner so the bar/edge scorer still runs.
+public sealed class DfCardScorer {
+    public int Row = -1, X0, X1, Page, Tol = 10;
+    public GfcScorer Inner;
+    public readonly List<long> Index = new List<long>();
+    public readonly List<int> Visible = new List<int>();
+    public int Span { get { return X1 - X0 + 1; } }
+    public int Read(GfcFrame f) {
+        if (Row < 0 || Row >= f.H) return -1;
+        int c = 0;
+        for (int x = Math.Max(0, X0); x <= X1 && x < f.W; x++)
+            if (!DfScorer.Near(f.Px[Row * f.W + x] & 0xFFFFFF, Page, Tol)) c++;
+        return c;
+    }
+    public bool Score(GfcFrame f) {
+        int v = Read(f);
+        lock (Index) { Index.Add(f.Index); Visible.Add(v); }
+        bool inner = Inner != null && Inner(f);
+        return inner || v * 10 < Span * 6;
+    }
+    public GfcScorer AsScorer() { return new GfcScorer(Score); }
+}
 '@
 }
 

@@ -69,6 +69,18 @@
                       (SLWA banner resize) -> DARK frames
     -Control gdi      GHOZTTY_COMP_CHROME=0 (the pre-T3954 GDI chrome)
                       -> NAV-VS-PAGE frames
+    -Control cards    with -FindCard: GHOZTTY_TEST_NO_CARD_MIRROR=1 (debug
+                      builds; the pre-T4084 cards under the page)
+                      -> frames with the find card hidden
+
+  -FindCard (T4084) runs the viewer composition-hosted (GHOZTTY_VIEWER_COMP=1)
+  with its find card open and a query typed, and in vertical cells adds:
+
+    Lf0 the pressed frame shows the card over the page (its middle row is not
+        page fill, and the card rect holds text-many colours);
+    Lf  on EVERY captured frame of the drag, that row past the bar's farthest
+        reach is at least 60% card (lib\DividerFlickerScore.ps1 DfCardScorer;
+        synthetic section G proves the reader). Never stamps.
 
   -Live captures the input desktop, so it is an @input-desktop-exception
   script: it runs only when lib\UserPresence.ps1 reads nobody at the box
@@ -85,7 +97,7 @@
 [CmdletBinding()]
 param(
     [switch]$Live,
-    [ValidateSet('none', 'gutters', 'bite', 'banner', 'gdi')][string]$Control = 'none',
+    [ValidateSet('none', 'gutters', 'bite', 'banner', 'gdi', 'cards')][string]$Control = 'none',
     [string]$Exe = '',
     [int[]]$Panes = @(1, 4, 9),
     [ValidateSet('vertical', 'horizontal')][string[]]$Orientation = @('vertical', 'horizontal'),
@@ -95,7 +107,11 @@ param(
     # a viewer. Never stamps.
     [switch]$NoViewer,
     # -Live only: write every Nth captured frame as a PNG (0 = only failing frames).
-    [int]$SampleEvery = 0
+    [int]$SampleEvery = 0,
+    # T4084: the viewer page composition-hosted (GHOZTTY_VIEWER_COMP=1) with
+    # its find card open and a query typed; vertical cells also score Lf, the
+    # card on the screen over the page on every frame. Never stamps.
+    [switch]$FindCard
 )
 
 # T351: drops an inherited $GHOZTTY_IPC_SOCKET before anything else runs.
@@ -342,6 +358,20 @@ try {
         $bare = [regex]::Matches($src, '(?m)^[^#\r\n]*Stop-Process -Id \$(proc\.Id|l\.Pid)\b')
         Assert 'F3 neither the L cell teardown nor the frame-lab driver ends a cell with a bare Stop-Process' (
             $bare.Count -eq 0 -and $src -match 'Stop-FrameLabApp -ProcessId \$proc\.Id' -and $src -match 'Stop-FrameLabApp -ProcessId \$l\.Pid') (($bare | ForEach-Object { $_.Value.Trim() }) -join ' | ')
+
+        # ---- G. the find-card reader (T4084) ----------------------------------
+        ''
+        'G. the find-card reader: a card over the page reads as most of its span, a card under it as none'
+        $g = New-Object DfCardScorer
+        $g.Row = 40; $g.X0 = 120; $g.X1 = 179; $g.Page = $Page
+        $fp = New-SynthFrame 1
+        for ($x = 104; $x -lt 200; $x++) { $fp.Px[40 * $W + $x] = $Page }
+        $fc = New-SynthFrame 2
+        for ($x = 104; $x -lt 200; $x++) { $fc.Px[40 * $W + $x] = $Page }
+        for ($x = 130; $x -lt 175; $x++) { $fc.Px[40 * $W + $x] = $(if ($x -eq 150) { 0xFFFFFF } else { 0x303844 }) }
+        Assert 'G1 a page-only row reads no card' ($g.Read($fp) -eq 0) "got=$($g.Read($fp))"
+        Assert 'G2 a card across 45 of the 60 px reads 45, and is not flagged' ($g.Read($fc) -eq 45 -and -not $g.Score($fc)) "got=$($g.Read($fc))"
+        Assert 'G3 the card under the page is flagged' ($g.Score($fp) -and $g.Visible.Count -eq 2 -and $g.Visible[1] -eq 0)
     } else {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.
@@ -359,7 +389,8 @@ try {
         if ($Control -eq 'banner' -and -not $PSBoundParameters.ContainsKey('Exe')) {
             throw '-Control banner needs -Exe <a build with BannerOverlay.T2400_NEUTERED = true>; the default zig-out build ships it false'
         }
-        $knob = @{ none = $null; gutters = 'GHOZTTY_CLEAR_WHOLE_GUTTERS'; bite = 'GHOZTTY_OVERLAYS_AFTER_BANDS'; banner = $null; gdi = 'GHOZTTY_COMP_CHROME' }[$Control]
+        $knob = @{ none = $null; gutters = 'GHOZTTY_CLEAR_WHOLE_GUTTERS'; bite = 'GHOZTTY_OVERLAYS_AFTER_BANDS'; banner = $null; gdi = 'GHOZTTY_COMP_CHROME'; cards = 'GHOZTTY_TEST_NO_CARD_MIRROR' }[$Control]
+        if ($Control -eq 'cards' -and -not $FindCard) { throw '-Control cards needs -FindCard (it withholds the find card''s mirror)' }
         # The value the knob is set to: '1' turns a pre-fix path ON, except the
         # composition chrome, which is on by default and is turned OFF.
         $knobValue = $(if ($Control -eq 'gdi') { '0' } else { '1' })
@@ -367,9 +398,12 @@ try {
         $outRoot = Join-Path $repo "temp\divider-flicker\$stamp-$Control"
         $null = New-Item -ItemType Directory -Force -Path $outRoot
         $html = Join-Path $outRoot 'page.html'
-        [IO.File]::WriteAllText($html, '<!doctype html><html><body style="background:#e8e0c0;color:#806020;font:20px sans-serif"><h1>viewer</h1><p>T2476 divider-flicker page</p></body></html>')
+        # T4084: with the find card open, the page's text starts below the
+        # card's row, so the row reads only page fill where no card shows.
+        $pad = $(if ($FindCard) { 'padding-top:220px;' } else { '' })
+        [IO.File]::WriteAllText($html, "<!doctype html><html><body style=`"background:#e8e0c0;color:#806020;font:20px sans-serif;$pad`"><h1>viewer</h1><p>T2476 divider-flicker page</p></body></html>")
         "L. live: control=$Control exe=$Exe out=$outRoot"
-        $seen = @{ dark = 0; gone = 0; bite = 0; biteCells = 0; edge = 0; edgeCells = 0; occluded = 0; lit = 0 }
+        $seen = @{ dark = 0; gone = 0; bite = 0; biteCells = 0; edge = 0; edgeCells = 0; occluded = 0; lit = 0; hidden = 0; cardCells = 0 }
         # The input desktop's handle, for the POSTED mouse messages only.
         [void](New-TestDesktop -Interactive)
 
@@ -385,11 +419,14 @@ try {
                 $prof = Join-Path $out 'profile'; $null = New-Item -ItemType Directory -Force (Join-Path $prof 'ghoztty')
                 $errlog = Join-Path $out 'app-stderr.log'
                 $savedLad = $env:LOCALAPPDATA; $savedKnob = $(if ($knob) { [Environment]::GetEnvironmentVariable($knob) } else { $null })
+                $savedComp = $env:GHOZTTY_VIEWER_COMP
                 $env:LOCALAPPDATA = $prof; $env:GHOZTTY_NO_STARTUP_ESCAPE = '1'
+                if ($FindCard) { $env:GHOZTTY_VIEWER_COMP = '1' }
                 if ($knob) { [Environment]::SetEnvironmentVariable($knob, $knobValue) }
                 try { $proc = Start-Process -FilePath $Exe -ArgumentList @('--config-default-files=false', '--session-persistence=false', "--config-file=$conf") -PassThru -RedirectStandardError $errlog }
                 finally {
                     $env:LOCALAPPDATA = $savedLad
+                    $env:GHOZTTY_VIEWER_COMP = $savedComp
                     if ($knob) { [Environment]::SetEnvironmentVariable($knob, $savedKnob) }
                 }
                 # Cache the handle now, or ExitCode reads empty once it is reaped.
@@ -465,6 +502,28 @@ try {
                     $wantTerms = $(if ($n -eq 1) { 1 } else { $n - 1 })
                     if (-not $view -or $terms.Count -ne $wantTerms) { Assert "L0 $cell found $wantTerms terminal(s) and the viewer" $false "terms=$($terms.Count) viewer=$([bool]$view)"; continue }
                     $vTop = $(if ($nav) { [math]::Min($view.Y, $nav.Y) } else { $view.Y })
+                    # T4084: open the find card (the pane's ctrl+F accelerator)
+                    # and type a query, then read where the card sits.
+                    $cardR = $null
+                    if ($FindCard -and -not $NoViewer -and $o -eq 'vertical') {
+                        $vh = [IntPtr][int64]$view.Hwnd
+                        $card = [IntPtr]::Zero
+                        if ($vh -ne [IntPtr]::Zero) {
+                            [void](Invoke-TestMessage -Window $vh -Message (0x8000 + 21) -WParam ([IntPtr]0x46) -LParam ([IntPtr]2))
+                            for ($i = 0; $i -lt 30 -and $card -eq [IntPtr]::Zero; $i++) {
+                                Start-Sleep -Milliseconds 100
+                                $c1 = Get-TestChildWindow -Window $vh -Class 'GhozttyViewerFind'
+                                if ($c1) { $card = [IntPtr]$c1 }
+                            }
+                        }
+                        if ($card -eq [IntPtr]::Zero) { Assert "Lf0 $cell ctrl+F opened the find card" $false "viewer host=$vh"; continue }
+                        $ed = @(Get-TestChildWindows -Window $card -Class 'Edit')
+                        if ($ed.Count) { [void](Send-TestControlText -Control ([IntPtr][int64]$ed[0].Hwnd) -Text 'divider') }
+                        Start-Sleep -Milliseconds 600
+                        $cr = Get-TestWindowRect -Window $card
+                        $cardR = [pscustomobject]@{ X = $cr.Left; Y = $cr.Top; W = $cr.Width; H = $cr.Height }
+                        "  find card at ($($cardR.X),$($cardR.Y)) $($cardR.W)x$($cardR.H), query typed: $($ed.Count -gt 0)"
+                    }
                     # The neighbour across the divider: the nearest terminal on the
                     # far side that overlaps the viewer's middle.
                     if ($o -eq 'vertical') {
@@ -535,8 +594,31 @@ try {
                     Assert "L0 $cell the pressed bar is seen on the mid line in a colour that is not the background" (
                         $pr[1] -gt 0 -and -not [DfScorer]::Near($sc.Accent, $bg, 12)) ("run=$($pr[1]) accent={0:X6}" -f $sc.Accent)
 
+                    $cs = $null
+                    if ($cardR) {
+                        # The card's middle row, from past the bar's farthest
+                        # reach to the card's right edge, read against the
+                        # page's own fill (sampled below the card).
+                        $cs = New-Object DfCardScorer
+                        $cs.Row = [int]($cardR.Y + $cardR.H / 2) - $fr[1]
+                        $cs.X0 = [math]::Max($cardR.X, $view.X + $amp + (Get-TestChromeDip 24 $scale)) - $fr[0]
+                        $cs.X1 = $cardR.X + $cardR.W - 1 - $fr[0]
+                        $pgy = [int]($view.Y + $view.H * 0.8) - $fr[1]
+                        $cs.Page = $k0.Px[$pgy * $k0.W + ($cardR.X + [int]($cardR.W / 2) - $fr[0])] -band 0xFFFFFF
+                        $cs.Inner = $sc.AsScorer()
+                        $v0 = $cs.Read($k0)
+                        $ccol = @{}
+                        for ($yy = $cardR.Y - $fr[1]; $yy -lt $cardR.Y + $cardR.H - $fr[1]; $yy++) {
+                            for ($xx = $cardR.X - $fr[0]; $xx -lt $cardR.X + $cardR.W - $fr[0]; $xx++) { $ccol[$k0.Px[$yy * $k0.W + $xx] -band 0xFFFFFF] = 1 }
+                        }
+                        "  find card row {0}, x {1}..{2} (span {3}), page {4:X6}: pressed frame reads {5} card px, {6} distinct colours in the card rect" -f $cs.Row, $cs.X0, $cs.X1, $cs.Span, $cs.Page, $v0, $ccol.Count
+                        if ($Control -ne 'cards') {
+                            Assert "Lf0 $cell the pressed frame shows the find card over the page (its row, and text in it)" (
+                                $cs.Span -ge 40 -and $v0 * 10 -ge $cs.Span * 6 -and $ccol.Count -ge 6) "span=$($cs.Span) visible=$v0 colours=$($ccol.Count)"
+                        }
+                    }
                     $png = Join-Path $out 'frames'; $null = New-Item -ItemType Directory -Force $png
-                    $s = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery $SampleEvery -PngDir $png -Scorer $sc.AsScorer()
+                    $s = Start-FrameCapture -X $fr[0] -Y $fr[1] -W $fr[2] -H $fr[3] -SampleEvery $SampleEvery -PngDir $png -Scorer $(if ($cs) { $cs.AsScorer() } else { $sc.AsScorer() })
                     Start-Sleep -Milliseconds 300
                     for ($t = 1; $t -le $Ticks; $t++) {
                         $off = $(if ($t -le $Ticks / 2) { $t } else { $Ticks - $t }) * $step
@@ -593,6 +675,15 @@ try {
                     if ($Control -ne 'bite' -and -not $sc.Transposed) {
                         Assert "Lc $cell no BITTEN frame" ($c.BittenFrames -eq 0) ($c.BittenWorst -join ' ')
                     }
+                    if ($cs) {
+                        $hid = @(for ($q = 0; $q -lt $cs.Visible.Count; $q++) { if ($cs.Visible[$q] * 10 -lt $cs.Span * 6) { "$($cs.Index[$q]):$($cs.Visible[$q])" } })
+                        "  find card: $($cs.Visible.Count) frames, hidden on $($hid.Count) (min $(($cs.Visible | Measure-Object -Minimum).Minimum) of $($cs.Span) px)"
+                        $seen.hidden += $hid.Count; $seen.cardCells++
+                        if ($Control -ne 'cards') {
+                            Assert "Lf $cell the find card is on the screen over the page on every frame of the drag" (
+                                $cs.Visible.Count -ge 20 -and $hid.Count -eq 0) "frames=$($cs.Visible.Count) hidden=$($hid.Count); first: $(($hid | Select-Object -First 6) -join ' ')"
+                        }
+                    }
                     if ($Control -ne 'gdi' -and $null -ne $c.EdgeMismatch) {
                         Assert "Le $cell no NAV-VS-PAGE frame (address bar and page edges within 2 px)" (
                             $c.EdgeMismatch -eq 0) "mismatched=$($c.EdgeMismatch) lost=$($c.EdgeLost); first: $($c.EdgeWorst -join ' ')"
@@ -617,6 +708,10 @@ try {
                 else { Assert 'Lx the popups placed after the bands (GHOZTTY_OVERLAYS_AFTER_BANDS) are seen: BITTEN frames' ($seen.bite -gt 0) "bitten=$($seen.bite) over $($seen.biteCells) cell(s)" }
             }
             'banner' { Assert 'Lx the SLWA banner resize (T2400_NEUTERED build) is seen: DARK frames' ($seen.dark -gt 0) "dark=$($seen.dark)" }
+            'cards' {
+                if ($seen.cardCells -eq 0) { "  SKIP Lx: no vertical cell with a find card ran"; $script:skipped++ }
+                else { Assert 'Lx the withheld card mirror (GHOZTTY_TEST_NO_CARD_MIRROR) is seen: frames with the find card under the page' ($seen.hidden -gt 0) "hidden=$($seen.hidden) over $($seen.cardCells) cell(s)" }
+            }
             'gdi' {
                 if ($seen.edgeCells -eq 0) { "  SKIP Lx: no vertical cell with a viewer ran, so the nav-vs-page split cannot appear"; $script:skipped++ }
                 else { Assert 'Lx the GDI chrome (GHOZTTY_COMP_CHROME=0) is seen: NAV-VS-PAGE frames' ($seen.edge -gt 0) "mismatched=$($seen.edge) over $($seen.edgeCells) cell(s)" }
@@ -635,7 +730,7 @@ if ($script:failures -eq 0 -and $script:skipped -eq 0) {
     if (-not $Live) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard divider-flicker -Repo $repo 2>&1 | ForEach-Object { "  $_" }
-    } elseif ($Control -eq 'none' -and -not $NoViewer -and @($Panes).Count -eq 3 -and @($Orientation).Count -eq 2 -and -not $PSBoundParameters.ContainsKey('Exe')) {
+    } elseif ($Control -eq 'none' -and -not $NoViewer -and -not $FindCard -and @($Panes).Count -eq 3 -and @($Orientation).Count -eq 2 -and -not $PSBoundParameters.ContainsKey('Exe')) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard divider-flicker-live -Repo $repo 2>&1 | ForEach-Object { "  $_" }
     }

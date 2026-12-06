@@ -30,6 +30,8 @@ pub const Cards = struct {
     shown_n: usize = 0,
     /// Cards past `viewer_comp.max_cards` were seen (logged once).
     overflow_logged: bool = false,
+    /// The T4084 negative-control knob was read (debug builds only).
+    knob_read: bool = false,
 
     pub fn live(self: *const Cards, h: *const chrome_comp.Host) bool {
         return !self.failed and h.bandCurrent(&self.vis);
@@ -41,6 +43,14 @@ pub const Cards = struct {
     /// is false: the page's commit carries it.
     pub fn place(self: *Cards, h: *chrome_comp.Host, page: chrome_comp.Obj, src: w32.HWND, id: []const u8, x: i32, y: i32, host_w: i32, host_h: i32, shown: bool, cards: []const viewer_comp.Rect, commit_now: bool) void {
         if (self.failed) return;
+        if (!self.knob_read) {
+            self.knob_read = true;
+            if (viewer_comp.cardMirrorWithheld()) {
+                self.failed = true;
+                log.info("viewer pane {s}: card mirror withheld by {s}; the cards stay under the page (T4084 negative control)", .{ id, viewer_comp.no_card_mirror_test_knob });
+                return;
+            }
+        }
         var dropped: usize = 0;
         const pieces = viewer_comp.cardPieces(cards, host_w, host_h, shown, &dropped);
         var n: usize = 0;
