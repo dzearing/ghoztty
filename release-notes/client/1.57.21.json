@@ -1,0 +1,19 @@
+{
+  "version": "1.57.21",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "A stable launcher for a side-by-side install: it runs the app-<version> folder current.json names, and falls back to the newest one that can run." },
+        { "text": "A frozen Windows app now leaves a hang report that uploads with the crash reports, tagged as a hang." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A composition-hosted viewer page now has the pane card's rounded corners, not square ones." },
+        { "text": "A pane-sidebar edge drag now moves a composition-hosted web page with the terminals, instead of leaving it standing still." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A viewer window's edge drag under commit-at-frame no longer spends 1.3 ms per step painting child windows early." }
+      ] }
+  ]
+}
