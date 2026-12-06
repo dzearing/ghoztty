@@ -22765,6 +22765,11 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
         }
         return;
     };
+    // T4150: a right or bottom edge grow records its step, so the `WM_SIZE`
+    // after it sizes the pages one step ahead (`predictViewerPages`), the way
+    // T4019 does for a left or top grow.
+    const edge_grow = resize_prelayout.edgeGrowStep(in);
+    if (edgeGrowPredictOn()) self.page_grow_step = edge_grow;
     resizeTrace("prelayout-begin", hwnd);
     defer resizeTrace("prelayout-end", hwnd);
     var pt = if (self.edge_step != null) std.time.Timer.start() catch null else null;
@@ -22775,7 +22780,12 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     defer self.pending_client = null;
     const burst = burstOn();
     // T4083: commit-at-frame holds the panes' frames and the viewer moves too.
-    const at_frame = !burst and commitAtFrame();
+    // T4150: a shrink only. On a grow the frame uncovers the new strip AT the
+    // change, so content held to the `WM_WINDOWPOSCHANGED` after it lands a
+    // compose late (the 2026-12-06 film: bar and page one step short, bare
+    // desk in the strip). Presented here instead, a grow's overhang is
+    // clipped by the old frame until it lands - T2578's grow, unchanged.
+    const at_frame = !burst and commitAtFrame() and (edge_grow == null or growHoldOn());
     self.burst_len = 0;
     self.burst_active = burst or at_frame;
     self.frame_moves_len = 0;
@@ -22946,6 +22956,28 @@ fn chromeHoldOn() bool {
 }
 
 var commit_at_frame_state: ?bool = null;
+var grow_hold_state: ?bool = null;
+var edge_grow_predict_state: ?bool = null;
+
+/// `GHOZTTY_RESIZE_GROW_HOLD` (T4150): commit-at-frame holds a right or
+/// bottom edge GROW to the frame change too, the T4083 shape, so a film can
+/// score the grow both ways on one build. Off: a grow presents ahead. Read
+/// once.
+fn growHoldOn() bool {
+    if (grow_hold_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_GROW_HOLD");
+    grow_hold_state = v;
+    return v;
+}
+
+/// T4150's right/bottom grow page prediction: on unless
+/// `GHOZTTY_RESIZE_NOEDGEPREDICT`, so a film can score it both ways. Read once.
+fn edgeGrowPredictOn() bool {
+    if (edge_grow_predict_state) |v| return v;
+    const v = !std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_NOEDGEPREDICT");
+    edge_grow_predict_state = v;
+    return v;
+}
 
 /// `GHOZTTY_RESIZE_COMMIT_AT_FRAME` (T3968): every edge step is laid out
 /// ahead in `WM_WINDOWPOSCHANGING` (shrinks included) with the chrome's

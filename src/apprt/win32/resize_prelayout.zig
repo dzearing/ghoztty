@@ -119,6 +119,23 @@ pub fn growStep(in: Input) ?Step {
     };
 }
 
+/// The step a right or bottom edge GROW is taking (T4150): the change
+/// `pendingClient` lays out ahead, when neither axis shrinks. Null for a
+/// shrink, a moved origin, or anything `pendingClient` refuses. Like the left
+/// edge's `growStep`, it lets the page be sized one step AHEAD of the next
+/// step: the browser draws a new size a compose after it is asked for one,
+/// and filmed 2026-12-06 that left a right-edge grow's page (and, with the
+/// commit-at-frame holds, its bar) one step short on ~10 of 63 frames.
+pub fn edgeGrowStep(in: Input) ?Step {
+    var probe = in;
+    probe.shrink = false;
+    const grown = pendingClient(probe) orelse return null;
+    return .{
+        .dw = grown.width() - in.client.width(),
+        .dh = grown.height() - in.client.height(),
+    };
+}
+
 /// The client a left or top edge grow will most likely take NEXT (T4019): the
 /// one it has now grown by the step it just took, each axis capped at `cap`
 /// (a fling must not leave the page far past its host). Sizing the page to it
@@ -313,6 +330,26 @@ test "growStep: the step a left or top edge grow took, null otherwise (T4019)" {
     in.x = 112;
     in.cx = 1388; // left-edge shrink
     try testing.expect(growStep(in) == null);
+}
+
+test "edgeGrowStep: the step a right or bottom edge grow took, null otherwise (T4150)" {
+    var in = base();
+    in.cx = 1412; // right-edge grow
+    const s = edgeGrowStep(in).?;
+    try testing.expectEqual(@as(i32, 12), s.dw);
+    try testing.expectEqual(@as(i32, 0), s.dh);
+    in = base();
+    in.cx = 1388; // right-edge shrink, even with shrink laid out ahead
+    in.shrink = true;
+    try testing.expect(edgeGrowStep(in) == null);
+    in = base();
+    in.x = 88;
+    in.cx = 1412; // left edge: growStep's
+    try testing.expect(edgeGrowStep(in) == null);
+    in = base();
+    in.in_size_loop = false;
+    in.cx = 1412;
+    try testing.expect(edgeGrowStep(in) == null);
 }
 
 test "predictedClient: grows by the last step, capped, null for nothing (T4019)" {
