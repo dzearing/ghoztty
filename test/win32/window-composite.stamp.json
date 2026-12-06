@@ -1,13 +1,13 @@
 {
     "guard":  "window-composite",
     "script":  "test/win32/window-composite.ps1",
-    "generated":  "2026-12-06T07:32:02-08:00",
-    "commit":  "30b1953c1d",
+    "generated":  "2026-12-06T12:52:54-08:00",
+    "commit":  "fc21e5537a",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "48146a7cac1b4ddd8bfb8c939eba575bb11390f7268ba7e9afa7666775040494",
+                  "src/apprt/win32/chrome_comp.zig":  "db7b4e0b683a50294949ea11d3960bd93ee5d36f5596a4ae58665b256aeb3969",
                   "src/apprt/win32/ipc_capture.zig":  "4d6c1c356c844d38fde23941fbe670ea16680d4d4d2ee5db08934434a217d26e",
                   "test/win32/lib/PaneCapture.ps1":  "9086543a9bb1c1013d0c5cd987b5f22c55cdd0e918b524fdbcabc746066a61d5",
                   "test/win32/lib/WindowComposite.ps1":  "277ccf211a1c93fe170cd41da5d601d3691aad03a00b2cb67d7059c414e66541",
