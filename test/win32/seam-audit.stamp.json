@@ -1,14 +1,12 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-06T13:51:36-08:00",
-    "commit":  "a8f7d980b5",
+    "generated":  "2026-12-06T15:33:40-08:00",
+    "commit":  "081072110b",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig",
-                        "src/apprt/win32/relaunch_guard.zig",
-                        "src/apprt/win32/update_apply.zig",
-                        "src/apprt/win32/update_install.zig",
-                        "src/apprt/win32/update_sbs.zig"
+                        "src/apprt/win32/setup_main.zig",
+                        "src/apprt/win32/setup_sbs.zig",
+                        "src/os/path_env.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -371,8 +369,9 @@
                   "src/apprt/win32/SettingsModel.zig":  "8939047fd548ea95897bea7ef170685479d294fa534589a6dd70b240677a382c",
                   "src/apprt/win32/SettingsSources.zig":  "0c7b13ab3d573348da668f2546fa6d35965b535df6bdf3db778c342d9f6421ca",
                   "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
-                  "src/apprt/win32/setup_main.zig":  "fabeb7c56eb23bcc54a893572e3b11856c4c523f72a589e7387e2ee5b0509fa8",
+                  "src/apprt/win32/setup_main.zig":  "856c85f888be948b8893342eca5a6b3d6a4c269283366c4180a75bd532dbd25e",
                   "src/apprt/win32/setup_result.zig":  "851e1ca5e48e98682a5145ffd7075d5e1ba89471029999f252a0c386fd70f79d",
+                  "src/apprt/win32/setup_sbs.zig":  "a2e5324293c6cc7954fb6bd67c0c3a9f55e5487b3c6daae58edb6947bc9eaf53",
                   "src/apprt/win32/shadow_layer.zig":  "033fe0a02195b7cc1883b84d5bed8e4698ec0e9e2cd224d4db53e20a033a013a",
                   "src/apprt/win32/ShareMachineRow.zig":  "a14730ba50280286a89dd4f567be1bce63f0a2f9488eb72573b65a14da7d6038",
                   "src/apprt/win32/sheet_workers.zig":  "73af86c1b6068a5bd493ac5253f149ffe024cd7a15f1d917c22909faa8998d0a",
@@ -576,7 +575,7 @@
                   "src/os/open.zig":  "89118036df033e6c765aa38b5c2d2cdd1246623b5e30705538e91b000cdf61be",
                   "src/os/passwd.zig":  "1913a8c1626d68cbc322cd509f19655ac0a50554e994e44d1708595f82cb566b",
                   "src/os/path.zig":  "381e879ae7df0f160819cb2c484a1af627f1b2f70dcdc67e2d127a4e1b374dce",
-                  "src/os/path_env.zig":  "ce0aa01b0c66df70eeaf0de464120d242c4ac4fcdf731ddcd6690a77b1a6c3bf",
+                  "src/os/path_env.zig":  "e5ef9654c49a1d7a7bf8377f4c548fde8dd00545fc6bd35f15805c5de4fad8ca",
                   "src/os/pipe.zig":  "f5f2b6e6de4ce181f68a0120780282472dc524ca9206676ac77e90073bb0c1c4",
                   "src/os/power.zig":  "e885aa82fc39a006827d097d50fd9fd53168bdb1cddca564c69baf75bfee264f",
                   "src/os/process_cwd.zig":  "af02cad98d3e4028e6d97128c3cf20d9d7cdd83d0b6013ee647c4fdac8f6bc98",

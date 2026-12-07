@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-06T14:54:03-08:00",
-    "commit":  "999b2c00ea",
+    "generated":  "2026-12-06T15:58:48-08:00",
+    "commit":  "081072110b",
     "uncommitted":  [
-                        "test/win32/sbs-launcher.ps1"
+                        "test/win32/setup-sbs.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -467,6 +467,7 @@
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
                   "test/win32/settings-window.ps1":  "22925dede4a695de57bc9f13387b9884092a9fb0cb5c34caf85728d5781cea89",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
+                  "test/win32/setup-sbs.ps1":  "b1f398c2dd458867d994217db5459cf8b3aac7fc930539c9b9ea577fe8646e78",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
                   "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",

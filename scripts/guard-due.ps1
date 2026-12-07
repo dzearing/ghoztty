@@ -1184,6 +1184,21 @@ $GuardTable = @(
             'src\apprt\win32\install_location.zig'
         )
     },
+    # Ghoztty-Setup.exe lays out the side-by-side install and its uninstall
+    # takes all of it back out (T4157): root launchers, app-<v>, shortcut,
+    # PATH, Apps and Features, and the refusal over an MSI layout.
+    [pscustomobject]@{
+        Name   = 'setup-sbs'
+        Script = 'test\win32\setup-sbs.ps1'
+        Stamp  = 'test\win32\setup-sbs.stamp.json'
+        Covers = @(
+            'test\win32\setup-sbs.ps1',
+            'src\apprt\win32\setup_sbs.zig',
+            'src\apprt\win32\setup_main.zig',
+            'src\build\GhosttySetup.zig',
+            'src\os\path_env.zig'
+        )
+    },
     # The frozen PTY holder image (T4120, T4088 step 4): under the side-by-side
     # layout a session's holder runs from <root>\holder\, so an update can
     # delete the old app-<v> folder while every shell lives on.

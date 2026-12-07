@@ -10,10 +10,9 @@
 //! keeps both on the console, the same rule as `ghoztty.exe`, so a dev run
 //! shows the launcher's own complaint.
 //!
-//! Neither is part of today's installed product: the MSI does not list them.
-//! They are installed into `zig-out/bin` for the acceptance script
-//! (`test/win32/sbs-launcher.ps1`) and for the side-by-side install that
-//! T4088's later steps build.
+//! The MSI does not list them. They are installed into `zig-out/bin` for the
+//! acceptance script (`test/win32/sbs-launcher.ps1`), and ghoztty-setup.exe
+//! embeds both and writes them at the side-by-side root (T4157).
 
 const Launcher = @This();
 
@@ -23,6 +22,9 @@ const setMsvcGuiEntry = @import("win32_entry.zig").setMsvcGuiEntry;
 
 gui_step: *std.Build.Step.InstallArtifact,
 console_step: *std.Build.Step.InstallFile,
+/// The two links themselves, for ghoztty-setup.exe to embed (T4157).
+gui: *std.Build.Step.Compile,
+console: *std.Build.Step.Compile,
 
 pub fn init(b: *std.Build, cfg: *const Config) Launcher {
     const gui = link(b, cfg, "ghoztty-launcher", if (cfg.optimize == .Debug) .Console else .Windows);
@@ -30,6 +32,8 @@ pub fn init(b: *std.Build, cfg: *const Config) Launcher {
     return .{
         .gui_step = b.addInstallArtifact(gui, .{}),
         .console_step = b.addInstallBinFile(console.getEmittedBin(), "ghoztty-launcher.com"),
+        .gui = gui,
+        .console = console,
     };
 }
 

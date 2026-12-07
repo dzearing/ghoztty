@@ -18,6 +18,15 @@
 //!      and everything else is said in Ghoztty's dark dialog
 //!      (`ConfirmDialog.showStandalone`), which stays until it is read.
 //!
+//! SIDE-BY-SIDE MODE (T4157). A setup built with `-Dsetup-zip=<release zip>`
+//! carries the release ZIP instead of an MSI and lays out the side-by-side
+//! install (`setup_sbs.zig`): the stable launchers and `uninstall.exe` at the
+//! root, the release in `app-<v>\`, the Start-menu shortcut, the PATH entry and
+//! the Apps and Features entry, then it opens Ghoztty. `uninstall.exe` is this
+//! same program built with no package at all; run with `--uninstall` it takes
+//! the install back out. Exit codes keep Windows Installer's meanings (0, 1602
+//! cancelled, 1603 failed).
+//!
 //! The exit code is Windows Installer's, so a script can tell the outcomes
 //! apart. msi.dll is resolved at run time, like the custom-action DLLs: it keeps
 //! the build identical under the gnu and msvc ABIs.
@@ -31,6 +40,14 @@
 //!   GHOZTTY_SETUP_MSI_PATH        - install this package instead of the one
 //!                                   embedded (acceptance hands it a fake one).
 //!   GHOZTTY_SETUP_REPORT_TIMEOUT_MS - dismiss the dialog after this long.
+//!   GHOZTTY_SETUP_ZIP_PATH        - side-by-side mode with this release ZIP
+//!                                   (its name carries the version).
+//!   GHOZTTY_SETUP_SANDBOX=<tag>   - registry writes go under
+//!                                   HKCU\Software\Ghoztty-test\setup-<tag>
+//!                                   and the shortcut under
+//!                                   %LOCALAPPDATA%\Start Menu\Programs.
+//!   GHOZTTY_SETUP_LAUNCH=0        - do not open Ghoztty after installing.
+//!   GHOZTTY_SETUP_CONFIRM=yes|no  - answer the uninstall's "close Ghoztty?".
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -38,6 +55,7 @@ const w32 = @import("win32.zig");
 const ConfirmDialog = @import("ConfirmDialog.zig");
 const setup_result = @import("setup_result.zig");
 const update_apply = @import("update_apply.zig");
+const setup_sbs = @import("setup_sbs.zig");
 const payload = @import("setup_payload");
 
 // The root (`src/setup_main.zig`) declares `ghoztty_dialog_app_less`: the
@@ -118,6 +136,9 @@ pub fn main() void {
 }
 
 fn run(arena: std.mem.Allocator) u32 {
+    if (wantsUninstall(arena)) return runUninstall(arena);
+    if (sbsZip(arena)) |zip| return runSbsInstall(arena, zip);
+
     const dir = setupDir(arena) catch |err| {
         log.err("no setup directory: {s}", .{@errorName(err)});
         reportNotStarted("Windows would not let the installer create its working folder in your profile.");
@@ -219,6 +240,176 @@ fn install(arena: std.mem.Allocator, pkg: []const u8, log_path: []const u8) u32 
 
     log.info("installing {s} (log {s})", .{ pkg, log_path });
     return api.installProduct(pkg_w.ptr, null);
+}
+
+// =============================================================================
+// Side-by-side mode (T4157)
+// =============================================================================
+
+const SbsZip = struct {
+    /// Embedded bytes, or null when the Debug seam names a file instead.
+    bytes: ?[]const u8,
+    path: ?[]const u8,
+    version: []const u8,
+};
+
+fn wantsUninstall(arena: std.mem.Allocator) bool {
+    const args = std.process.argsAlloc(arena) catch return false;
+    for (args[1..]) |a| if (std.ascii.eqlIgnoreCase(a, setup_sbs.uninstall_flag)) return true;
+    return false;
+}
+
+fn sbsZip(arena: std.mem.Allocator) ?SbsZip {
+    if (comptime builtin.mode == .Debug) {
+        if (std.process.getEnvVarOwned(arena, "GHOZTTY_SETUP_ZIP_PATH")) |p| {
+            log.warn("GHOZTTY_SETUP_ZIP_PATH={s}; side-by-side mode with this release", .{p});
+            return .{ .bytes = null, .path = p, .version = setup_sbs.versionFromZipName(p) orelse "" };
+        } else |_| {}
+    }
+    if (payload.zip.len == 0) return null;
+    return .{ .bytes = payload.zip, .path = null, .version = setup_sbs.versionFromZipName(payload.zip_name) orelse "" };
+}
+
+fn places(arena: std.mem.Allocator) !setup_sbs.Places {
+    const id = setup_sbs.identityFor(builtin.mode == .Debug);
+    const local = try std.process.getEnvVarOwned(arena, "LOCALAPPDATA");
+    const sandbox = sandboxKey(arena);
+    const start_menu = if (sandbox != null)
+        try std.fs.path.join(arena, &.{ local, "Start Menu", "Programs" })
+    else blk: {
+        const appdata = try std.process.getEnvVarOwned(arena, "APPDATA");
+        break :blk try std.fs.path.join(arena, &.{ appdata, "Microsoft", "Windows", "Start Menu", "Programs" });
+    };
+    // The uninstaller removes the root it was installed into, wherever that
+    // was; Setup installs into the per-user Programs folder.
+    const root = blk: {
+        const self = setup_sbs.selfPath(arena) catch break :blk null;
+        if (!std.ascii.eqlIgnoreCase(std.fs.path.basename(self), setup_sbs.uninstaller_name)) break :blk null;
+        break :blk std.fs.path.dirname(self);
+    } orelse try std.fs.path.join(arena, &.{ local, "Programs", id.product });
+    return .{ .root = root, .start_menu = start_menu, .sandbox_key = sandbox, .id = id };
+}
+
+fn sandboxKey(arena: std.mem.Allocator) ?[]const u8 {
+    if (comptime builtin.mode != .Debug) return null;
+    const raw = std.process.getEnvVarOwned(arena, "GHOZTTY_SETUP_SANDBOX") catch return null;
+    const tag = std.mem.trim(u8, raw, " \t\r\n");
+    if (tag.len == 0 or tag.len > 40) return null;
+    for (tag) |c| if (!std.ascii.isAlphanumeric(c) and c != '-' and c != '_') return null;
+    return std.fmt.allocPrint(arena, "{s}\\setup-{s}", .{ setup_sbs.sandbox_parent, tag }) catch null;
+}
+
+fn runSbsInstall(arena: std.mem.Allocator, zip: SbsZip) u32 {
+    if (zip.version.len == 0) {
+        reportNotStarted("This installer's Ghoztty package does not say which version it is.");
+        return update_apply.install_failure;
+    }
+    const p = places(arena) catch |err| {
+        log.err("no install location: {s}", .{@errorName(err)});
+        reportNotStarted("Windows would not tell the installer where your profile's programs folder is.");
+        return update_apply.install_failure;
+    };
+    const images: setup_sbs.Images = .{
+        .launcher_gui = payload.launcher_gui,
+        .launcher_console = payload.launcher_console,
+        .uninstaller = payload.uninstaller,
+    };
+    if (images.launcher_gui.len == 0 or images.uninstaller.len == 0) {
+        reportNotStarted("This installer was built without the parts it installs beside Ghoztty.");
+        return update_apply.install_failure;
+    }
+
+    // `update_sbs.apply` reads the release from a file.
+    var written: ?[]const u8 = null;
+    const zip_path = zip.path orelse blk: {
+        const dir = setupDir(arena) catch {
+            reportNotStarted("Windows would not let the installer create its working folder in your profile.");
+            return update_apply.install_failure;
+        };
+        const path = std.fmt.allocPrint(arena, "{s}\\{s}", .{ dir, std.fs.path.basename(payload.zip_name) }) catch return update_apply.install_failure;
+        std.fs.cwd().writeFile(.{ .sub_path = path, .data = zip.bytes.? }) catch {
+            reportNotStarted("The installer could not unpack its Ghoztty package into your profile.");
+            return update_apply.install_failure;
+        };
+        written = path;
+        break :blk path;
+    };
+    defer if (written) |w| std.fs.cwd().deleteFile(w) catch {};
+
+    setup_sbs.install(arena, p, images, zip_path, zip.version) catch |err| {
+        log.err("side-by-side install failed: {s}", .{@errorName(err)});
+        var buf: [update_apply.max_failure_message]u8 = undefined;
+        const text = if (err == error.OtherInstall)
+            std.fmt.bufPrint(&buf, "Ghoztty is already installed in {s} by its earlier installer. Update it from inside Ghoztty instead; it moves to the new layout on its own.", .{p.root}) catch "Ghoztty is already installed by its earlier installer."
+        else
+            std.fmt.bufPrint(&buf, "Ghoztty could not be installed in {s} ({s}). Nothing that was already working was changed; run the installer again to retry.", .{ p.root, @errorName(err) }) catch "Ghoztty could not be installed.";
+        report(text);
+        return update_apply.install_failure;
+    };
+
+    if (launchAfterInstall(arena)) {
+        const exe = std.fmt.allocPrint(arena, "{s}\\ghoztty.exe", .{p.root}) catch return 0;
+        const exe_w = std.unicode.wtf8ToWtf16LeAllocZ(arena, exe) catch return 0;
+        const rc = w32.ShellExecuteW(null, std.unicode.utf8ToUtf16LeStringLiteral("open"), exe_w.ptr, null, null, 1);
+        if (rc <= 32) log.warn("opening {s} failed ({d})", .{ exe, rc });
+    }
+    return 0;
+}
+
+fn launchAfterInstall(arena: std.mem.Allocator) bool {
+    if (comptime builtin.mode != .Debug) return true;
+    const raw = std.process.getEnvVarOwned(arena, "GHOZTTY_SETUP_LAUNCH") catch return true;
+    return !std.mem.eql(u8, std.mem.trim(u8, raw, " \t\r\n"), "0");
+}
+
+fn runUninstall(arena: std.mem.Allocator) u32 {
+    const p = places(arena) catch |err| {
+        log.err("no install location: {s}", .{@errorName(err)});
+        return update_apply.install_failure;
+    };
+    log.info("uninstalling {s}", .{p.root});
+
+    const running = setup_sbs.runningUnder(arena, p.root) catch &.{};
+    if (running.len > 0) {
+        for (running) |r| log.info("running from the install: {d} {s}", .{ r.pid, r.image });
+        if (!confirmClose(arena, running.len)) {
+            log.info("cancelled; nothing changed", .{});
+            return update_apply.install_user_exit;
+        }
+        setup_sbs.endAll(running);
+    }
+
+    setup_sbs.uninstall(arena, p) catch |err| {
+        var buf: [update_apply.max_failure_message]u8 = undefined;
+        report(std.fmt.bufPrint(&buf, "Ghoztty could not be removed from {s} ({s}). It is still listed in Apps and Features, so you can try again once nothing is using it.", .{ p.root, @errorName(err) }) catch "Ghoztty could not be removed.");
+        return update_apply.install_failure;
+    };
+    return 0;
+}
+
+fn confirmClose(arena: std.mem.Allocator, n: usize) bool {
+    if (comptime builtin.mode == .Debug) {
+        if (std.process.getEnvVarOwned(arena, "GHOZTTY_SETUP_CONFIRM")) |raw| {
+            const yes = std.ascii.eqlIgnoreCase(std.mem.trim(u8, raw, " \t\r\n"), "yes");
+            log.warn("GHOZTTY_SETUP_CONFIRM: answered {s}", .{if (yes) "yes" else "no"});
+            return yes;
+        } else |_| {}
+    }
+    var buf: [512]u8 = undefined;
+    const text = std.fmt.bufPrint(&buf, "Ghoztty is running ({d} program{s}). Uninstalling closes it and ends every session it is keeping, including ones running in the background.", .{ n, if (n == 1) "" else "s" }) catch return false;
+    var wbuf: [1024]u16 = undefined;
+    const len = std.unicode.utf8ToUtf16Le(wbuf[0 .. wbuf.len - 1], text) catch return false;
+    wbuf[len] = 0;
+    var seam_buf: [64]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&seam_buf);
+    return ConfirmDialog.showStandalone(null, ConfirmDialog.standaloneScale(), .{
+        .title = std.unicode.utf8ToUtf16LeStringLiteral("Uninstall Ghoztty"),
+        .text = wbuf[0..len :0],
+        .style = .ok_cancel,
+        .icon = .warning,
+        .ok_label = std.unicode.utf8ToUtf16LeStringLiteral("Close and uninstall"),
+        .timeout_ms = forcedTimeout(fba.allocator()),
+    }) == .ok;
 }
 
 fn reportNotStarted(what: []const u8) void {

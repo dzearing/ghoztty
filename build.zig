@@ -385,7 +385,10 @@ pub fn build(b: *std.Build) !void {
                 // T2197: the installer's front door. Built beside the exe for
                 // the acceptance script and release-windows.yml (which passes
                 // -Dsetup-msi); never installed by the MSI itself.
-                const setup = buildpkg.GhosttySetup.init(b, &config);
+                // T4157: the setup embeds the side-by-side launchers (T4117),
+                // so they are linked first.
+                const launcher = buildpkg.GhosttyLauncher.init(b, &config);
+                const setup = buildpkg.GhosttySetup.init(b, &config, &launcher);
                 setup.install();
                 install_unlock.guardArtifact(setup.install_step);
 
@@ -398,9 +401,8 @@ pub fn build(b: *std.Build) !void {
                     .dependOn(&setup.install_step.step);
 
                 // T4117 (T4088 step 1): the side-by-side install's stable
-                // launcher. Built beside the exe for test/win32/sbs-launcher.ps1;
-                // not yet part of any package.
-                const launcher = buildpkg.GhosttyLauncher.init(b, &config);
+                // launcher. Built beside the exe for test/win32/sbs-launcher.ps1,
+                // and embedded in ghoztty-setup.exe (T4157).
                 launcher.install();
                 install_unlock.guardArtifact(launcher.gui_step);
                 install_unlock.guardInstallFile(launcher.console_step);

@@ -138,6 +138,33 @@ pub fn repoint(
     return try append(alloc, rest, r.dir);
 }
 
+/// The PATH value with every entry naming `dir` (raw or `%VAR%`-expanded)
+/// removed, or null when there is none to remove. Every other segment keeps
+/// its exact bytes. The side-by-side uninstall (T4157) takes its own entry
+/// back out this way. The caller owns the result.
+pub fn remove(
+    alloc: Allocator,
+    path_value: []const u8,
+    dir: []const u8,
+    expander: anytype,
+) Allocator.Error!?[]u8 {
+    var kept: std.ArrayList([]const u8) = .empty;
+    defer kept.deinit(alloc);
+    var dropped = false;
+    var it = std.mem.splitScalar(u8, path_value, ';');
+    while (it.next()) |entry| {
+        if (normalize(entry).len > 0 and
+            (eqlDir(entry, dir) or eqlDir(expander.expand(entry), dir)))
+        {
+            dropped = true;
+            continue;
+        }
+        try kept.append(alloc, entry);
+    }
+    if (!dropped) return null;
+    return try join(alloc, kept.items);
+}
+
 fn join(alloc: Allocator, parts: []const []const u8) Allocator.Error![]u8 {
     return std.mem.join(alloc, ";", parts);
 }
@@ -313,3 +340,26 @@ test "repoint: %VAR% entries are matched through the expander" {
     defer if (got) |g| testing.allocator.free(g);
     try testing.expectEqualStrings("C:\\x;" ++ t_portable ++ ";%LOCALAPPDATA%\\Programs\\Ghoztty", got.?);
 }
+
+test "remove: every spelling of the dir goes, the rest keeps its bytes" {
+    const testing = std.testing;
+    const a = testing.allocator;
+    const got = (try remove(a, "C:\\x;;\"" ++ t_install ++ "\\\";C:\\y;" ++ t_install, t_install, no_expansion)).?;
+    defer a.free(got);
+    try testing.expectEqualStrings("C:\\x;;C:\\y", got);
+
+    // Nothing to take out: null, so the caller never rewrites the value.
+    try testing.expect((try remove(a, "C:\\x;C:\\y", t_install, no_expansion)) == null);
+    try testing.expect((try remove(a, "", t_install, no_expansion)) == null);
+
+    const Exp = struct {
+        pub fn expand(_: @This(), entry: []const u8) []const u8 {
+            if (std.mem.eql(u8, entry, "%LOCALAPPDATA%\\Programs\\Ghoztty")) return t_install;
+            return entry;
+        }
+    };
+    const exp = (try remove(a, "%LOCALAPPDATA%\\Programs\\Ghoztty;C:\\x", t_install, Exp{})).?;
+    defer a.free(exp);
+    try testing.expectEqualStrings("C:\\x", exp);
+}
+

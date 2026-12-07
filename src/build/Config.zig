@@ -69,6 +69,7 @@ windows_console: bool = false,
 windows_file_version: [4]u16 = .{ 0, 1, 0, 0 },
 /// The MSI `Ghoztty-Setup.exe` embeds (T2197); null builds it empty.
 setup_msi: ?[]const u8 = null,
+setup_zip: ?[]const u8 = null,
 windows_update_check: bool = false,
 /// Whether the terminal's slow integrity checks run inside the runnable
 /// artifacts (app, agent, libghostty). Test binaries ignore this and keep
@@ -228,6 +229,16 @@ pub fn init(b: *std.Build, appVersion: []const u8, libVersion: []const u8) !Conf
             "built empty and says so when run; release-windows.yml passes the " ++
             "package wixl just produced.",
     );
+
+    config.setup_zip = b.option(
+        []const u8,
+        "setup-zip",
+        "Path of the release ZIP (Ghoztty-portable-<version>-x64.zip) that " ++
+            "ghoztty-setup.exe embeds and lays out as the side-by-side install " ++
+            "(T4157) instead of running an MSI. Not together with -Dsetup-msi.",
+    );
+    if (config.setup_msi != null and config.setup_zip != null)
+        @panic("-Dsetup-msi and -Dsetup-zip are two different setups; pass one");
 
     config.windows_update_check = b.option(
         bool,

@@ -73,7 +73,9 @@ $script:ChromePrefVaultTable = @(
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = 'GhozttyAgent-debug'; Class = 'exempt'; Names = @(); Why = 'agent Run-key value name (HarnessLeak.ps1)' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = 'local-agent-debug'; Class = 'exempt'; Names = @(); Why = 'agent state dir; CleanSlate and the agent lineage own it' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = '-debug'; Class = 'exempt'; Names = @(); Why = 'agent lineage suffix' }
-    [pscustomobject]@{ File = 'PathInstaller.zig'; Literal = 'PathEntry-debug'; Class = 'exempt'; Names = @(); Why = 'HKCU registry value, not a file' }
+    [pscustomobject]@{ File = 'setup_sbs.zig'; Literal = 'GhozttyAgent-debug'; Class = 'exempt'; Names = @(); Why = 'the Run value the side-by-side uninstall removes when it names its root (T4157)' }
+    [pscustomobject]@{ File = 'setup_sbs.zig'; Literal = 'ghoztty-debug'; Class = 'exempt'; Names = @(); Why = 'the protocol class the side-by-side uninstall removes when it names its root (T4157)' }
+    [pscustomobject]@{ File = 'PathInstaller.zig'; Literal = 'PathEntry-debug';Class = 'exempt'; Names = @(); Why = 'HKCU registry value, not a file' }
     [pscustomobject]@{ File = 'exit_reason.zig'; Literal = 'exit-log-debug.txt'; Class = 'exempt'; Names = @(); Why = 'a log' }
     [pscustomobject]@{ File = 'host_defaults.zig'; Literal = 'host_defaults-debug.json'; Class = 'exempt'; Names = @(); Why = 'per-host remote defaults; remote harnesses own it' }
     [pscustomobject]@{ File = 'machine_cache.zig'; Literal = 'machines-debug.json'; Class = 'exempt'; Names = @(); Why = 'machine cache; remote harnesses own it' }
