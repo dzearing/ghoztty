@@ -643,6 +643,7 @@ $expectedTree = @(
     '&Help/---'
     "&Help/Check for &Updates$EL"
     "&Help/Set Up Agent &Integrations$EL"
+    "&Help/Report a &Problem$EL"
     '&Help/---'
     "&Help/&About Ghoztty"
     "&Help/&What${RQ}s New in Ghoztty$EL"

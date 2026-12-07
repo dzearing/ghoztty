@@ -1,18 +1,18 @@
 {
     "guard":  "menu-bar",
     "script":  "test/win32/menu-bar.ps1",
-    "generated":  "2026-12-06T12:52:35-08:00",
-    "commit":  "fc21e5537a",
+    "generated":  "2026-12-06T22:02:21-08:00",
+    "commit":  "eda434c8a3",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig"
+                        "test/win32/menu-bar.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "db7b4e0b683a50294949ea11d3960bd93ee5d36f5596a4ae58665b256aeb3969",
-                  "src/apprt/win32/commands.zig":  "db6fe67c3f5a6f69520f855ceb87bef108d544d80505e04fcc5f8b6514293f29",
-                  "src/apprt/win32/menu_bar.zig":  "909b6670e8bc2d22a52dcff62dd860f33b1b31f3e2a8887afa371152270e8e5c",
-                  "test/win32/menu-bar.ps1":  "12b987cbd99e0f6c736d43d29d2519f3730dac1e489ee2cdebba0108fd5db855"
+                  "src/apprt/win32/commands.zig":  "7cf60b7001a7ef67944256111b3d3d00bee40c3eda01907ee0027367c697e2d2",
+                  "src/apprt/win32/menu_bar.zig":  "ee3dc887a96f94c1a85e2588c4d346ce1caee1d2d776adb32ec605abb060d0a1",
+                  "test/win32/menu-bar.ps1":  "fb35c563b1dd3325ec7272643374594e21dfeb8df2f7355267820edca85edeba"
               },
     "code":  {
-                 "test/win32/menu-bar.ps1":  "code1:32a9278df8ecf8cb8f6f9338d33055d8ebcf3204c2169dd9c0aadead6ae43b77"
+                 "test/win32/menu-bar.ps1":  "code1:d3685bdd6dac97f0edb9ace7d9a0aacb95a5e6b18340cd98b70aab4abb54d145"
              }
 }

@@ -1,18 +1,16 @@
 {
     "guard":  "crash-report",
     "script":  "test/win32/crash-report.ps1",
-    "generated":  "2026-12-05T15:33:57-08:00",
-    "commit":  "bba7321b5b",
+    "generated":  "2026-12-06T22:01:58-08:00",
+    "commit":  "eda434c8a3",
     "uncommitted":  [
-                        "src/crash/main.zig",
-                        "src/crash/windows.zig",
-                        "src/crash/windows_report.zig"
+
                     ],
     "files":  {
                   "src/apprt/win32/exit_reason.zig":  "1b170ac05a42b64198f38013bcb64e23d69e0a90d58f093c3912f891e6c7a1a7",
                   "src/crash/main.zig":  "9bd9bbcfd59fb347d76caf1974dcbad7c822144683da97eb5b246da8fda98176",
-                  "src/crash/windows.zig":  "a2d760a002e3ab7e8ddc9ee5816aa671d280b72412db04dcc34cfb3771ee0991",
-                  "src/crash/windows_report.zig":  "dcae6a98c364d3401aeb66ed6dbd8ca62b33c9b28064468754d3bf5b2f9c0db9",
+                  "src/crash/windows.zig":  "22d15cd8b8fe56a028b9bc8d14e21d818497dc4c1ed21af2f104e66aafd1c6e6",
+                  "src/crash/windows_report.zig":  "880807235b19ef92ee5e9d55ea1ed63d51beafdf5d34b7cbcdc40d2e1b92ec87",
                   "test/win32/crash-report.ps1":  "9e9325c460a6083fbbb22d5eba93ce522944da301a3ae036d559ab0b6e430050"
               },
     "code":  {
