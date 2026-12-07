@@ -175,8 +175,13 @@ pub const Grid = struct {
     origin_x: i32,
     origin_y: i32,
     scale: f64,
+    /// A copy lent by the window's paint memo (T2994, `paint_memo.zig`):
+    /// the memo frees the one it built, so `deinit` on a lent copy is a
+    /// no-op and every reader keeps its usual `defer grid.deinit()`.
+    lent: bool = false,
 
     pub fn deinit(self: *Grid) void {
+        if (self.lent) return;
         self.result.deinit();
         self.* = undefined;
     }

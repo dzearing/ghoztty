@@ -1,8 +1,8 @@
 {
     "guard":  "pane-grab-handle",
     "script":  "test/win32/pane-grab-handle.ps1",
-    "generated":  "2026-12-07T04:40:04-08:00",
-    "commit":  "c76c31773f",
+    "generated":  "2026-12-07T08:50:10-08:00",
+    "commit":  "689a137f92",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/App.zig":  "b8289c5a2f0284b9ee52fa87a2f654310c02dc7dbd6d2a579895092243ef163f",
                   "src/apprt/win32/pane_grab_handle.zig":  "329b71f446e6e09b9fa3a81d24bd6549373797fbb4428ff15afd589f90dbb7a8",
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
-                  "src/apprt/win32/Window.zig":  "de454538c54a7491beae786105a8ec99973e86ca12be0feb71c63c73610a580c",
+                  "src/apprt/win32/Window.zig":  "2ea0ae8f95c43458eaf05f7d9cdefaba5546a79e39de0102adf50f2b32978026",
                   "test/win32/pane-grab-handle.ps1":  "6a67c064aa9721fb06cc4aba3e518a09fe619999f81a3c3cf8235921bcfb33f6"
               },
     "code":  {

@@ -461,6 +461,8 @@ test {
     // The window's side of that layout - its split tree as the engine's
     // nodes, the engine's DIPs as pixel rects (T2107) - same deal.
     _ = @import("win32/pane_stack_grid.zig");
+    // One grid per chrome paint, lent to every reader (T2994) - same deal.
+    _ = @import("win32/paint_memo.zig");
     // The exact ratios behind the tree's f16 ones (T2485 D19) - same deal.
     _ = @import("win32/split_ratio_shadow.zig");
     // What a tucked pane's strip looks like (T2109) - same deal.

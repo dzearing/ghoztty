@@ -189,6 +189,7 @@ const pane_elevation = @import("pane_elevation.zig");
 const shadow_layer = @import("shadow_layer.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
+const paint_memo = @import("paint_memo.zig");
 const pane_stack_layout = @import("pane_stack_layout.zig");
 const pane_stack_strip = @import("pane_stack_strip.zig");
 const strip_uia = @import("strip_uia.zig");
@@ -965,6 +966,10 @@ frame_moves_len: usize = 0,
 /// fills them with the background before the next band paint.
 painted_gutters: [MAX_DRAG_NODES * 2]w32.RECT = undefined,
 painted_gutters_len: usize = 0,
+/// The active tab's stacked grid, built once per chrome paint and lent to
+/// every reader inside it (T2994, `paint_memo.zig`): the gutters, the desk's
+/// slots, the tucked strips and the lit bar used to lay it out once each.
+grid_memo: paint_memo.PaintMemo(pane_stack_grid.Grid) = .{},
 /// `GHOZTTY_KEEP_VACATED_GUTTERS`: skip that fill (and `clearVacatedPaneStrips`'s
 /// fill of what a moved pane left), so the old lines stay in the
 /// window's surface the way they did before T2418. The positive control
@@ -9780,6 +9785,9 @@ fn endFrameWaitBatch(self: *Window) void {
 }
 
 pub fn layoutSplits(self: *Window) void {
+    // A layout run from inside a paint moves what that paint's grid holds
+    // (T2994): the rest of the paint lays out fresh.
+    self.grid_memo.bypass();
     // After everything: a PARKED workspace's pass (a `+split` or a new tab
     // made while it waits, a resize of the shared window) sizes its panes
     // and leaves every one of them hidden, fresh ones included (T3192).
@@ -13061,8 +13069,32 @@ fn viewerSyncInline() bool {
 /// The focused pane is noted into the stack state first, so a stack's run is
 /// built around it. Pane ids are the views' addresses
 /// (`pane_stack_grid.viewId`). Caller deinits.
+///
+/// Inside a chrome paint (`beginPaintGrid`) the grid is built once and lent:
+/// a lent grid's `deinit` is a no-op, so every reader keeps its own `defer`.
 fn stackGrid(self: *Window) ?pane_stack_grid.Grid {
+    const got = self.grid_memo.get(self, buildVisibleGrid);
+    var g = got.value orelse return null;
+    g.lent = got.lent;
+    return g;
+}
+
+fn buildVisibleGrid(self: *Window) ?pane_stack_grid.Grid {
     return self.stackGridOf(.visible);
+}
+
+/// Open a paint's grid scope (T2994): until the matching `endPaintGrid`,
+/// `stackGrid` lays the grid out once and lends it. Nestable.
+fn beginPaintGrid(self: *Window) void {
+    self.grid_memo.begin();
+}
+
+fn endPaintGrid(self: *Window) void {
+    self.grid_memo.end(self, freePaintGrid);
+}
+
+fn freePaintGrid(_: *Window, g: *pane_stack_grid.Grid) void {
+    g.deinit();
 }
 
 fn stackGridOf(self: *Window, comptime panes: pane_stack_grid.Panes) ?pane_stack_grid.Grid {
@@ -15078,6 +15110,9 @@ pub fn dividerConfiguredColor(self: *Window) color_math.Rgb {
 /// The post-layout `GetDC` pass: the bands a layout can MOVE (see the call
 /// site in `layoutSplits`). One painter so `paintAlphaCorrect` wraps both.
 fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
+    // One grid for every band below (T2994).
+    self.beginPaintGrid();
+    defer self.endPaintGrid();
     // The desk and the headers over it go up in one commit (T2544), as a
     // paint's do.
     const host: ?*chrome_comp.Host = if (self.chrome_host) |*h| (if (h.defer_commit) null else h) else null;
@@ -21696,6 +21731,9 @@ fn paintChromeInto(self: *Window, hdc_screen: w32.HDC) void {
 }
 
 fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
+    // One grid for every band this paint draws (T2994).
+    self.beginPaintGrid();
+    defer self.endPaintGrid();
     // T2543: with a chrome host the caption band paints into its mirror, and
     // `captionBandFinish` sends it on once this paint knows where the desk is.
     const band_dc = self.captionBandTarget(hdc_screen);
