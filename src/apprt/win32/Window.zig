@@ -4465,7 +4465,11 @@ pub fn addTab(self: *Window) !*Surface {
     };
 
     const surface = try alloc.create(Surface);
-    try surface.init(self.app, self, .tab);
+    // T2999: a failed init frees the allocation, as the sibling callers do.
+    surface.init(self.app, self, .tab) catch |err| {
+        alloc.destroy(surface);
+        return err;
+    };
     // After surface.init succeeds, wrap it as a pane and create the SplitTree,
     // which takes ownership via ref(). If either fails, clean up by hand.
     const pane = PaneView.createTerminal(alloc, surface) catch |err| {

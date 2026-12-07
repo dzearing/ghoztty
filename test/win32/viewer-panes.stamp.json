@@ -1,8 +1,8 @@
 {
     "guard":  "viewer-panes",
     "script":  "test/win32/viewer-panes.ps1",
-    "generated":  "2026-12-07T13:33:48-08:00",
-    "commit":  "e72bdb11ce",
+    "generated":  "2026-12-07T14:19:35-08:00",
+    "commit":  "44bbb28157",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/apprt/win32/viewer_content.zig":  "79d09a06e1254cec30d2daf1c27021f2167fdb341aaec4e95ebf879abc0e8536",
                   "src/apprt/win32/ViewerPane.zig":  "4dd96fc9d4fb7c818e4e198985d201204bcfa66e55eb20d9b86a4514807fcb9d",
-                  "src/apprt/win32/Window.zig":  "0057f345a57bc0d2e3f80d3b7fe53f00d438a4eeb93d1ffab802288d105bce88",
+                  "src/apprt/win32/Window.zig":  "fedc84fdaa9b5a3fb8380ba95f6cc06d98ebb458fd45726cc9086c1647691af1",
                   "src/cli/list.zig":  "d667393b27b28bcf9d0626f085967507756d1ba13765500e42e47fc447a3ac53",
                   "src/cli/reload.zig":  "5755d8fdc574f26b41cf39486b2e31502bc0ee938346c7bd337f40b985095ced",
                   "test/win32/lib/BrowserLeak.ps1":  "ae41845c0869dc0a37c9104ff6189f07d1e4ede98445bdecbeb3e222f5224826",

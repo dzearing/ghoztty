@@ -972,6 +972,52 @@ pub fn init(
     };
 }
 
+/// Close the resize-sync pair (`frame_event`, `swap_release`) and clear the
+/// fields, so a second call is a no-op. Shared by `deinit` and `initOnce`'s
+/// failure path (T2999).
+fn closeSyncEvents(frame_event: *?w32.HANDLE, swap_release: *?w32.HANDLE) void {
+    if (frame_event.*) |event| {
+        _ = w32.CloseHandle(event);
+        frame_event.* = null;
+    }
+    if (swap_release.*) |event| {
+        _ = w32.CloseHandle(event);
+        swap_release.* = null;
+    }
+}
+
+test "a failed pane init gives back both resize-sync events (T2999)" {
+    const GetHandleInformation = struct {
+        extern "kernel32" fn GetHandleInformation(h: w32.HANDLE, flags: *u32) callconv(.winapi) w32.BOOL;
+    }.GetHandleInformation;
+
+    var frame_event: ?w32.HANDLE = null;
+    var swap_release: ?w32.HANDLE = null;
+    const Attempt = struct {
+        // The shape of `initOnce`: both events, then a step that fails.
+        fn run(fe: *?w32.HANDLE, sr: *?w32.HANDLE, made: *[2]w32.HANDLE) !void {
+            fe.* = w32.CreateEventW(null, 1, 0, null);
+            sr.* = w32.CreateEventW(null, 1, 1, null);
+            errdefer closeSyncEvents(fe, sr);
+            made.* = .{ fe.*.?, sr.*.? };
+            return error.Injected;
+        }
+    };
+    var made: [2]w32.HANDLE = undefined;
+    try std.testing.expectError(error.Injected, Attempt.run(&frame_event, &swap_release, &made));
+    try std.testing.expect(frame_event == null);
+    try std.testing.expect(swap_release == null);
+    var flags: u32 = 0;
+    // Positive control: a live event answers.
+    const live = w32.CreateEventW(null, 1, 0, null).?;
+    try std.testing.expect(GetHandleInformation(live, &flags) != 0);
+    _ = w32.CloseHandle(live);
+    for (made) |h| try std.testing.expect(GetHandleInformation(h, &flags) == 0);
+
+    // A second close (deinit after a failed init) is a no-op.
+    closeSyncEvents(&frame_event, &swap_release);
+}
+
 /// One attempt at creating the Win32 window and WGL context, then the core
 /// terminal surface (fonts, renderer, PTY, IO). See `init` for why this is a
 /// separate function.
@@ -998,6 +1044,10 @@ fn initOnce(
     // T2666: manual-reset, signaled = "not holding". Created signaled so a
     // renderer that somehow reads a hold before the first arm never waits.
     self.swap_release = w32.CreateEventW(null, 1, 1, null);
+    // T2999: a failed attempt gives both back. `init`'s fallback retry
+    // re-assigns `self.*` over them, and a caller that frees the Surface
+    // never runs `deinit`, so nothing else would.
+    errdefer closeSyncEvents(&self.frame_event, &self.swap_release);
     self.present_lag_ms = @min(
         std.process.parseEnvVarInt("GHOZTTY_PRESENT_LAG_MS", u8, 10) catch 0,
         drag_perf.present_lag_max_ms,
@@ -1581,14 +1631,7 @@ pub fn deinit(self: *Surface) void {
         self.snap_dib_bits = null;
     }
 
-    if (self.frame_event) |event| {
-        _ = w32.CloseHandle(event);
-        self.frame_event = null;
-    }
-    if (self.swap_release) |event| {
-        _ = w32.CloseHandle(event);
-        self.swap_release = null;
-    }
+    closeSyncEvents(&self.frame_event, &self.swap_release);
     log.debug("surface deinit: frame_event closed", .{});
 
     if (self.hglrc) |hglrc| {
