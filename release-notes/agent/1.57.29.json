@@ -1,0 +1,9 @@
+{
+  "version": "1.57.29",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A forced agent takeover can no longer kill the side-by-side launcher and leave the agent orphaned." }
+      ] }
+  ]
+}
