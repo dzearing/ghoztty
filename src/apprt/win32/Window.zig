@@ -1100,6 +1100,10 @@ edge_stats: struct {
     prelayouts: u32 = 0,
     prelayout_us: u64 = 0,
     size_us: u64 = 0,
+    /// The sidebar card's section and material counts when the drag began
+    /// (T2995): the summary reports what the drag added.
+    card_allocs0: u32 = 0,
+    card_paints0: u32 = 0,
 } = .{},
 
 /// Frame waits owed by the layout pass currently running (T1343).
@@ -23501,8 +23505,15 @@ fn edgeDragEnded(self: *Window) void {
     const e = self.edge_stats;
     self.edge_stats = .{};
     const ticks: u64 = self.drag_stats.ticks;
+    // What the drag cost the sidebar's card (T2995): repaints of its
+    // material, and new sections - which a drag the column does not outgrow
+    // must not make.
+    const card_allocs: u32, const card_paints: u32 = if (self.sidebar) |sb|
+        .{ sb.card.allocs -% e.card_allocs0, sb.card.paints -% e.card_paints0 }
+    else
+        .{ 0, 0 };
     if (self.drag_perf_on and ticks > 0) log.info(
-        "window drag steps={d} prelayouts={d} mean_prelayout_us={d} mean_size_us={d} mean_us={d} fps={d}",
+        "window drag steps={d} prelayouts={d} mean_prelayout_us={d} mean_size_us={d} mean_us={d} fps={d} sidebar_card_allocs={d} sidebar_card_paints={d}",
         .{
             ticks,
             e.prelayouts,
@@ -23510,6 +23521,8 @@ fn edgeDragEnded(self: *Window) void {
             e.size_us / ticks,
             self.drag_stats.meanUs(),
             self.drag_stats.fps(),
+            card_allocs,
+            card_paints,
         },
     );
     self.reportDragCost("window");
@@ -26007,6 +26020,10 @@ pub fn windowWndProc(
             _ = w32.KillTimer(hwnd, SIZE_BURST_TIMER_ID);
             _ = window.desk_burst.settle();
             window.pane_desk.liveResize(true);
+            if (window.sidebar) |sb| {
+                window.edge_stats.card_allocs0 = sb.card.allocs;
+                window.edge_stats.card_paints0 = sb.card.paints;
+            }
             return 0;
         },
         w32.WM_EXITSIZEMOVE => {

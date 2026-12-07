@@ -1,8 +1,8 @@
 {
     "guard":  "pane-sidebar-window-order",
     "script":  "test/win32/pane-sidebar-window-order.ps1",
-    "generated":  "2026-12-02T15:18:53-08:00",
-    "commit":  "559edf2cd3",
+    "generated":  "2026-12-07T10:23:00-08:00",
+    "commit":  "bf917bc30e",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/pane_sidebar_cross_drop.zig":  "71d6314d6dad99d556ad938edda701ad951219a95f789eca024b70f8c7701178",
                   "src/apprt/win32/pane_sidebar_order.zig":  "b3994221ac7babd5feda1cdc7804fc1803abd1af8df67dad0c5f22a5efeb8cfd",
                   "src/apprt/win32/pane_sidebar_window_order.zig":  "f9f98fafbb0aba45202da9e5ef1d53270eaa7c17d57f078fa93adbc4cec8132f",
-                  "src/apprt/win32/PaneSidebar.zig":  "d0070d9cb048d5c265e03e006df3d2d4a0fe32b8630f314b47dce8c1690891d9",
+                  "src/apprt/win32/PaneSidebar.zig":  "45af6539db1d856a3996d3ee11bb320d63d0a1c2951f68d1e7f47fe0bc356193",
                   "test/win32/pane-sidebar-window-order.ps1":  "15df570d23abd611720842b7ed74e5fa52e53c5ba99656ddfe81bc04dc464d8f"
               },
     "code":  {

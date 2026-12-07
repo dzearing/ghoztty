@@ -69,6 +69,7 @@ const xf = @import("pane_sidebar_xfade.zig");
 const list_comp = @import("pane_sidebar_transition_comp.zig");
 const Dib32 = @import("dib32.zig");
 const rim_cache_mod = @import("pane_sidebar_rim_cache.zig");
+const card_surface = @import("pane_sidebar_card_surface.zig");
 const desk_palette = @import("desk_palette.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const App = @import("App.zig");
@@ -803,13 +804,33 @@ const CardCache = struct {
     /// The card rect it was built for.
     insets: [4]i32 = .{ 0, 0, 0, 0 },
     material: Material = .card,
+    /// The section's own size (T2995): `w` wide, `cap_h` tall, grown only
+    /// when the material outgrows it (`pane_sidebar_card_surface`). The
+    /// material is its first `w * h` pixels.
+    cap_h: i32 = 0,
+    /// Sections made over this sidebar's life: a resize burst must not move
+    /// it, except when the column outgrows the one it has.
+    allocs: u32 = 0,
+    /// Materials painted into a section, new or reused.
+    paints: u32 = 0,
 
     fn release(self: *CardCache) void {
         if (self.dc) |dc| _ = w32.DeleteDC(dc);
         if (self.bmp) |b| _ = w32.DeleteObject(b);
-        self.* = .{};
+        self.* = .{ .allocs = self.allocs, .paints = self.paints };
     }
 };
+
+var card_realloc_state: ?bool = null;
+
+/// `GHOZTTY_SIDEBAR_CARD_REALLOC=1` puts the card material back to a new
+/// section on every change (T2995's negative control): a drag that repaints
+/// the card then counts a section per repaint.
+fn cardReallocOn() bool {
+    if (card_realloc_state == null)
+        card_realloc_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_SIDEBAR_CARD_REALLOC");
+    return card_realloc_state.?;
+}
 
 var class_registered: bool = false;
 
@@ -6078,32 +6099,60 @@ fn ensureMaterial(
         !std.meta.eql(cache.bg, bg) or cache.scale != scale or
         cache.desk_gen != gen or !std.meta.eql(cache.insets, ins) or !std.meta.eql(cache.material, material);
     if (!stale) return;
-    cache.release();
-    if (w <= 0 or h <= 0) return;
-
-    var bmi = std.mem.zeroes(w32.BITMAPINFO);
-    bmi.bmiHeader.biSize = @sizeOf(w32.BITMAPINFOHEADER);
-    bmi.bmiHeader.biWidth = w;
-    bmi.bmiHeader.biHeight = -h; // top-down
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-
-    const mem_dc = w32.CreateCompatibleDC(hdc) orelse return;
-    var bits: ?*anyopaque = null;
-    const bmp = w32.CreateDIBSection(mem_dc, &bmi, w32.DIB_RGB_COLORS, &bits, null, 0) orelse {
-        _ = w32.DeleteDC(mem_dc);
+    if (w <= 0 or h <= 0) {
+        cache.release();
         return;
-    };
-    const raw = bits orelse {
-        _ = w32.DeleteObject(bmp);
-        _ = w32.DeleteDC(mem_dc);
-        return;
-    };
-    _ = w32.SelectObject(mem_dc, bmp);
-    const pixels = @as([*]u32, @ptrCast(@alignCast(raw)))[0..@intCast(w * h)];
+    }
+
+    // Repaint into the section already made when it still holds the material
+    // (T2995: a resize step or a new desk generation is a repaint, not a new
+    // section); make one only when the column outgrew it or its width moved.
+    const reuse = cache.dc != null and cache.bits != null and
+        card_surface.fits(cache.w, cache.cap_h, w, h) and !cardReallocOn();
+    if (!reuse) {
+        cache.release();
+        const cap_h = card_surface.capacityHeight(h);
+        var bmi = std.mem.zeroes(w32.BITMAPINFO);
+        bmi.bmiHeader.biSize = @sizeOf(w32.BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = w;
+        bmi.bmiHeader.biHeight = -cap_h; // top-down
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+
+        const mem_dc = w32.CreateCompatibleDC(hdc) orelse return;
+        var bits: ?*anyopaque = null;
+        const bmp = w32.CreateDIBSection(mem_dc, &bmi, w32.DIB_RGB_COLORS, &bits, null, 0) orelse {
+            _ = w32.DeleteDC(mem_dc);
+            return;
+        };
+        const raw = bits orelse {
+            _ = w32.DeleteObject(bmp);
+            _ = w32.DeleteDC(mem_dc);
+            return;
+        };
+        _ = w32.SelectObject(mem_dc, bmp);
+        cache.dc = mem_dc;
+        cache.bmp = bmp;
+        cache.bits = @as([*]u32, @ptrCast(@alignCast(raw)));
+        cache.cap_h = cap_h;
+        cache.allocs +%= 1;
+    } else {
+        // GDI may still hold a batched blit out of this section.
+        _ = w32.GdiFlush();
+    }
+    // Rows are `w` wide in either case, so the material is the section's
+    // first `w * h` pixels: what the `bits` readers take as a `w`-wide image.
+    const pixels = @constCast(cache.bits.?)[0..@intCast(w * h)];
     paintMaterial(pixels, w, h, bg, scale, material, desk, card);
+    cache.paints +%= 1;
 
-    cache.* =.{ .dc = mem_dc, .bmp = bmp, .bits = pixels.ptr, .w = w, .h = h, .bg = bg, .scale = scale, .desk_gen = gen, .insets = ins, .material = material };
+    cache.w = w;
+    cache.h = h;
+    cache.bg = bg;
+    cache.scale = scale;
+    cache.desk_gen = gen;
+    cache.insets = ins;
+    cache.material = material;
 }
 
 /// The card's material alone - the desk (or the terminal background) with the

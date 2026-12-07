@@ -155,6 +155,8 @@ test {
     // Imports only std. Every lane.
     _ = @import("win32/pane_sidebar_motion.zig");
     _ = @import("win32/pane_sidebar_rim_cache.zig");
+    // When the sidebar's card material reuses its DIB section (T2995).
+    _ = @import("win32/pane_sidebar_card_surface.zig");
 
     // Pure win32 frame-clock subscriptions and interval stats (T2365).
     _ = @import("win32/frame_clock.zig");

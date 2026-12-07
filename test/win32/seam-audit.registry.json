@@ -470,6 +470,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2774. unset = a changed-only desk paint is handed the window's invalid REGION as its own rects, which is what ships; set to `1` only by edge-drag-rate.ps1 -Trace -NegativeControl, to prove assertion H goes red on the pre-T2774 shape (the region's bounding box, which on a window-edge step is most of the desk). Every other -Trace run leaves it unset."
         },
+        "GHOZTTY_SIDEBAR_CARD_REALLOC": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2995. unset = the sidebar's card material repaints into the DIB section it already has and makes a new one only when the column outgrows it, which is what ships; set to `1` only by edge-drag-rate.ps1 -NegativeControl, to prove assertion K goes red on the pre-T2995 shape (a new section per repaint). Every other run leaves it unset."
+        },
         "GHOZTTY_ENROLL_NO_OPEN": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

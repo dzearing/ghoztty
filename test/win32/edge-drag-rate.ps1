@@ -118,6 +118,13 @@
 #      drags also run with GHOZTTY_ALSO_BLIT_BOX=1 (the pre-T2774 shape), and
 #      H must go red.
 #
+# K (T2995), every run: the sidebar's card is repainted during the drags (its
+# premise) and never made a new DIB section - a width drag the column does not
+# outgrow repaints the card in the section it has. The `window drag` summary
+# carries `sidebar_card_allocs` / `sidebar_card_paints` for it. With
+# -NegativeControl the drags also run with GHOZTTY_SIDEBAR_CARD_REALLOC=1 (a
+# section per repaint, the pre-T2995 shape), and K must go red.
+#
 # -ReleaseSandbox runs a release build (-ExePath, e.g. a ReleaseFast
 # `--prefix zig-out-perf`) under all three isolating knobs (lib\Isolation.ps1),
 # because a Debug build's own pixel loops inflate the very stages being
@@ -311,11 +318,14 @@ function Get-RateSamples([string]$log) {
     if (-not (Test-Path $log)) { return @() }
     $out = @()
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match 'window drag steps=(\d+) prelayouts=(\d+) mean_prelayout_us=(\d+) mean_size_us=(\d+) mean_us=(\d+) fps=(\d+)') {
+        if ($l -match 'window drag steps=(\d+) prelayouts=(\d+) mean_prelayout_us=(\d+) mean_size_us=(\d+) mean_us=(\d+) fps=(\d+)(?: sidebar_card_allocs=(\d+) sidebar_card_paints=(\d+))?') {
+            # The sidebar card's counts (T2995) are -1 on a build that predates them.
             $out += [pscustomobject]@{
                 Steps = [int]$Matches[1]; Prelayouts = [int]$Matches[2]
                 PrelayoutUs = [int]$Matches[3]; SizeUs = [int]$Matches[4]
                 MeanUs = [int]$Matches[5]; Fps = [int]$Matches[6]
+                CardAllocs = if ($Matches[7]) { [int]$Matches[7] } else { -1 }
+                CardPaints = if ($Matches[8]) { [int]$Matches[8] } else { -1 }
             }
         }
     }
@@ -387,6 +397,8 @@ function Measure-Scene([string]$scene, [string]$mode) {
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_VIEWER_SYNC_INLINE = '1' }
     # T2774's negative control: the vacated paint handed the invalid box again.
     if ($Trace -and $NegativeControl) { $env:GHOZTTY_ALSO_BLIT_BOX = '1' }
+    # T2995's negative control: the card back to a new section per repaint.
+    if ($NegativeControl) { $env:GHOZTTY_SIDEBAR_CARD_REALLOC = '1' }
     switch ($mode) {
         'held' { $env:GHOZTTY_RESIZE_NO_CONTENT = '1' }
         'empty' { $env:GHOZTTY_RESIZE_NO_CONTENT = 'empty' }
@@ -426,6 +438,7 @@ function Measure-Scene([string]$scene, [string]$mode) {
         Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_GROW_LATCH -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_SIDEBAR_CARD_REALLOC -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_PANE_GL_HELPER -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_VIEWER_SYNC_INLINE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_ALSO_BLIT_BOX -ErrorAction SilentlyContinue
@@ -450,8 +463,8 @@ try {
             foreach ($dir in 'grow', 'shrink') {
                 $s = $r[$dir]
                 if ($null -eq $s) { Rep ("  {0,-7} {1,-12} {2,-6} NO SAMPLE" -f $scene, $mode, $dir); continue }
-                Rep ("  {0,-7} {1,-12} {2,-6} steps={3,-3} mean={4,6}us prelayout={5,6}us ({6} ran) size={7,6}us ~{8,4} fps  wall={9} ms" -f
-                    $scene, $mode, $dir, $s.Steps, $s.MeanUs, $s.PrelayoutUs, $s.Prelayouts, $s.SizeUs, $s.Fps, $s.WallMs)
+                Rep ("  {0,-7} {1,-12} {2,-6} steps={3,-3} mean={4,6}us prelayout={5,6}us ({6} ran) size={7,6}us ~{8,4} fps  wall={9} ms  sidebar card: {10} sections / {11} paints" -f
+                    $scene, $mode, $dir, $s.Steps, $s.MeanUs, $s.PrelayoutUs, $s.Prelayouts, $s.SizeUs, $s.Fps, $s.WallMs, $s.CardAllocs, $s.CardPaints)
                 if ($ContentArms -and $null -ne $s.Cost) {
                     $c = $s.Cost
                     Rep ("  {0,-7} {1,-12} {2,-6}   stages: wait={3}us ({4} waits) layout={5}us place={6}us paint={7}us overlay={8}us resize={9}us max={10}us" -f
@@ -591,6 +604,14 @@ try {
     $shipped = if ($ContentArms) { '*/content' } else { '*/prelayout' }
     $slow = @($all.GetEnumerator() | Where-Object { $_.Key -like $shipped } | ForEach-Object { $_.Value.grow; $_.Value.shrink } | Where-Object { $null -ne $_ -and $_.Fps -lt $MinFps })
     Assert ($slow.Count -eq 0) "C. every shipped-path drag holds $MinFps fps or better ($($slow.Count) below)"
+    # K (T2995): the sidebar card is repainted in the section it already has.
+    $cards = @($live | Where-Object { $_.CardAllocs -ge 0 })
+    if ($cards.Count -gt 0) {
+        $painted = @($cards | Measure-Object CardPaints -Sum).Sum
+        $made = @($cards | Measure-Object CardAllocs -Sum).Sum
+        Assert ($painted -gt 0) "K. the drags repainted the sidebar card at all ($painted paints) - otherwise K tests nothing"
+        Assert ($made -eq 0) "K. no drag made the sidebar card a new section ($made sections over $painted repaints)"
+    }
     if ($Trace) {
         $rowLogs = @($all.GetEnumerator() | Where-Object { $_.Key -like 'row3/*' } | ForEach-Object { $_.Value.log })
         $st = Get-SyncStall $rowLogs
