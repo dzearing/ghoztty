@@ -1364,6 +1364,11 @@ pub fn init(
     // never while an install is running.
     ArpOrphanSweep.sweepAsync();
 
+    // A side-by-side copy finishes a migration from the MSI that stopped
+    // part way, and deletes the files a migration or Setup moved aside once
+    // nothing maps them (T4165). Background thread; nothing for any other copy.
+    msi_migrate.tidyAtStartAsync();
+
     // Tell the shell that `ghoztty://` links belong to this build (T695).
     // Background thread; a debug build registers `ghoztty-debug://` only, so a
     // dev instance never takes over the user's links.
@@ -12322,7 +12327,7 @@ fn loadPendingUpdate(self: *App) void {
         // A package for the OTHER update path is not installable here (T4155):
         // an MSI staged before this copy moved to the side-by-side layout, or
         // the reverse. The click path downloads the right one.
-        if (update_apply.isStagedZip(p) != (updateMode(alloc) == .sbs)) break :blk null;
+        if (update_apply.isStagedZip(p) != updateMode(alloc).takesZip()) break :blk null;
         break :blk alloc.dupe(u8, p) catch null;
     } else null;
     self.update_pending = true;
@@ -13153,15 +13158,27 @@ fn applyStagedUpdate(self: *App) void {
     w32.PostQuitMessage(0);
 }
 
-/// Which update path this copy takes (T4155): side-by-side when it runs from
-/// `<root>\app-<v>\`, msiexec otherwise. Read where it is needed rather than
-/// cached, so the answer is always this image's.
+/// Which update path this copy takes (T4155, T4165): side-by-side when it runs
+/// from `<root>\app-<v>\`, the in-place migration when it is the exe of an
+/// installed MSI product, msiexec otherwise. Read where it is needed rather
+/// than cached, so the answer is always this image's.
 fn updateMode(alloc: Allocator) update_sbs.Mode {
     const exe = internal_os.self_exe.productExePathAlloc(alloc) catch return .msi;
     defer alloc.free(exe);
     const env: ?[]u8 = std.process.getEnvVarOwned(alloc, update_sbs.mode_env_var) catch null;
     defer if (env) |e| alloc.free(e);
-    return update_sbs.decideMode(update_sbs.runningFrom(exe) != null, env);
+    const running_sbs = update_sbs.runningFrom(exe) != null;
+    var arena_state = std.heap.ArenaAllocator.init(alloc);
+    defer arena_state.deinit();
+    const product = !running_sbs and msiProductOf(arena_state.allocator(), exe) != null;
+    return update_sbs.decideMode(running_sbs, product, env);
+}
+
+/// The ProductCode of the installed MSI product `exe` is the root exe of, or
+/// null (T4165).
+fn msiProductOf(arena: Allocator, exe: []const u8) ?[]const u8 {
+    const dir = std.fs.path.dirnameWindows(exe) orelse return null;
+    return msi_migrate.productAt(arena, dir);
 }
 
 /// What a download of `url` must check before staging: a ZIP against its
@@ -13181,6 +13198,9 @@ const SbsApplyJob = struct {
     zip: []u8,
     version: []u8,
     origin: update_apply.Origin,
+    /// Set for an MSI-installed copy (T4165): the product `msi_migrate`
+    /// retires while it converts `root` to the side-by-side layout.
+    product_code: ?[]u8 = null,
     /// Set by the worker: null = installed and current.json flipped.
     err: ?anyerror = null,
 
@@ -13188,34 +13208,94 @@ const SbsApplyJob = struct {
         alloc.free(self.root);
         alloc.free(self.zip);
         alloc.free(self.version);
+        if (self.product_code) |c| alloc.free(c);
         alloc.destroy(self);
+    }
+
+    /// The install itself: `update_sbs.apply` beside the running version, or
+    /// for an MSI-installed copy the whole in-place migration.
+    fn run(self: *SbsApplyJob, alloc: Allocator) !void {
+        const code = self.product_code orelse {
+            const outcome = try update_sbs.apply(alloc, self.root, self.zip, self.version);
+            log.info("update: side-by-side apply {t} for win-v{s}", .{ outcome, self.version });
+            return;
+        };
+        var arena_state = std.heap.ArenaAllocator.init(alloc);
+        defer arena_state.deinit();
+        const arena = arena_state.allocator();
+        const out = try msi_migrate.migrate(arena, .{ .start_menu = try msi_migrate.startMenuPrograms(arena) }, .{
+            .root = self.root,
+            .zip = self.zip,
+            .version = self.version,
+            .product_code = code,
+        });
+        log.warn("update: {s} migrated to the side-by-side layout at win-v{s} (msiexec={d}, {d} file(s) left for a later start)", .{
+            self.root, self.version, out.msiexec_code, out.aside_left,
+        });
+    }
+
+    /// Where the relaunch starts the new version. The root launcher, unless a
+    /// migration retired the product but could not place the root (T4165):
+    /// then the new version's own exe, whose first start finishes the
+    /// placement (`msi_migrate.tidyRoot`).
+    fn relaunchExe(self: *const SbsApplyJob, buf: []u8) ![]const u8 {
+        if (self.err) |e| if (e == error.PlaceFailed)
+            return update_sbs.payloadImagePath(buf, self.root, self.version, "ghoztty.exe");
+        return update_sbs.launcherPath(buf, self.root);
+    }
+
+    /// Whether the new version is now the one to run, so the app should quit
+    /// for it: the install landed, or a migration got past the point of no
+    /// return (the product is gone) before failing.
+    fn landed(self: *const SbsApplyJob) bool {
+        const e = self.err orelse return true;
+        return e == error.PlaceFailed;
     }
 };
 
 /// The job for the staged ZIP, or null (with the reason logged) when this
-/// copy is not running from a side-by-side layout after all.
+/// copy is neither running from a side-by-side layout nor the exe of an
+/// installed MSI product after all.
 fn makeSbsJob(self: *App, origin: update_apply.Origin) ?*SbsApplyJob {
     const alloc = self.core_app.alloc;
     const zip = self.update_staged_msi orelse return null;
     const version = self.update_latest_ver orelse return null;
     const exe = internal_os.self_exe.productExePathAlloc(alloc) catch return null;
     defer alloc.free(exe);
-    const from = update_sbs.runningFrom(exe) orelse {
-        log.err("update: a side-by-side package is staged but {s} is not in an app-<v> folder; not installing it", .{exe});
+    var product_code: ?[]u8 = null;
+    const root: []const u8 = if (update_sbs.runningFrom(exe)) |from| from.root else blk: {
+        if (updateMode(alloc) != .migrate) {
+            log.err("update: a side-by-side package is staged but {s} is neither in an app-<v> folder nor an installed MSI product; not installing it", .{exe});
+            return null;
+        }
+        var arena_state = std.heap.ArenaAllocator.init(alloc);
+        defer arena_state.deinit();
+        const code = msiProductOf(arena_state.allocator(), exe) orelse return null;
+        product_code = alloc.dupe(u8, code) catch return null;
+        break :blk std.fs.path.dirnameWindows(exe) orelse {
+            alloc.free(product_code.?);
+            return null;
+        };
+    };
+    const job = alloc.create(SbsApplyJob) catch {
+        if (product_code) |c| alloc.free(c);
         return null;
     };
-    const job = alloc.create(SbsApplyJob) catch return null;
     job.* = .{
-        .root = alloc.dupe(u8, from.root) catch {
+        .product_code = product_code,
+        .root = alloc.dupe(u8, root) catch {
+            if (product_code) |c| alloc.free(c);
             alloc.destroy(job);
             return null;
         },
         .zip = alloc.dupe(u8, zip) catch {
+            if (product_code) |c| alloc.free(c);
             alloc.free(job.root);
             alloc.destroy(job);
             return null;
         },
         .version = alloc.dupe(u8, version) catch {
+            if (product_code) |c| alloc.free(c);
             alloc.free(job.root);
             alloc.free(job.zip);
             alloc.destroy(job);
@@ -13236,7 +13316,11 @@ fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
         return;
     };
     self.update_sbs_applying = true;
-    log.warn("update: side-by-side install of win-v{s} starting into {s} ({t})", .{ job.version, job.root, origin });
+    if (job.product_code) |code| {
+        log.warn("update: migrating MSI product {s} at {s} to the side-by-side layout at win-v{s} ({t})", .{ code, job.root, job.version, origin });
+    } else {
+        log.warn("update: side-by-side install of win-v{s} starting into {s} ({t})", .{ job.version, job.root, origin });
+    }
     const t = std.Thread.spawn(.{}, sbsApplyThread, .{ self, job }) catch |err| {
         self.update_sbs_applying = false;
         job.destroy(self.core_app.alloc);
@@ -13248,11 +13332,9 @@ fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
 
 fn sbsApplyThread(app: *App, job: *SbsApplyJob) void {
     const alloc = app.core_app.alloc;
-    if (update_sbs.apply(alloc, job.root, job.zip, job.version)) |outcome| {
-        log.info("update: side-by-side apply {t} for win-v{s}", .{ outcome, job.version });
-    } else |err| {
+    job.run(alloc) catch |err| {
         job.err = err;
-    }
+    };
     const hwnd = app.msg_hwnd orelse {
         job.destroy(alloc);
         return;
@@ -13263,22 +13345,26 @@ fn sbsApplyThread(app: *App, job: *SbsApplyJob) void {
 /// The worker's answer, on the GUI thread.
 fn finishSbsUpdate(self: *App, job: *SbsApplyJob) void {
     self.update_sbs_applying = false;
-    if (job.err) |err| {
-        log.err("update: side-by-side install of win-v{s} FAILED ({t}); the running version stays current", .{ job.version, err });
-        self.sbsUpdateFailed(job.origin, err);
+    if (!job.landed()) {
+        log.err("update: side-by-side install of win-v{s} FAILED ({t}); the running version stays current", .{ job.version, job.err.? });
+        self.sbsUpdateFailed(job.origin, job.err.?);
         return;
     }
-    self.quitForSbsRelaunch(job.root, job.origin) catch |err| self.sbsUpdateFailed(job.origin, err);
+    if (job.err) |err| log.err("update: the migration to win-v{s} retired the MSI product but could not place the root ({t}); relaunching into the new version, whose start finishes it", .{ job.version, err });
+    var lbuf: [std.fs.max_path_bytes]u8 = undefined;
+    const target = job.relaunchExe(&lbuf) catch |err| {
+        self.sbsUpdateFailed(job.origin, err);
+        return;
+    };
+    self.quitForSbsRelaunch(target, job.origin) catch |err| self.sbsUpdateFailed(job.origin, err);
 }
 
 /// The new version is current; quit so the relaunch guard starts it through
-/// the root launcher. Sessions come back the way they do after an MSI update:
-/// the close is recorded as the updater's, and the relaunch re-attaches them
-/// from the agent.
-fn quitForSbsRelaunch(self: *App, root: []const u8, origin: update_apply.Origin) !void {
+/// `launcher` (the root launcher, `SbsApplyJob.relaunchExe`). Sessions come
+/// back the way they do after an MSI update: the close is recorded as the
+/// updater's, and the relaunch re-attaches them from the agent.
+fn quitForSbsRelaunch(self: *App, launcher: []const u8, origin: update_apply.Origin) !void {
     const alloc = self.core_app.alloc;
-    var lbuf: [std.fs.max_path_bytes]u8 = undefined;
-    const launcher = try update_sbs.launcherPath(&lbuf, root);
     var guard = relaunch_guard.armForExe(alloc, .update_relaunch, launcher) orelse
         return error.RelaunchNotArmed;
     // The marker is the guard's order to relaunch, so it stays on disk.
@@ -13302,13 +13388,16 @@ fn applySbsAtLaunch(self: *App) bool {
         return false;
     };
     defer job.destroy(alloc);
-    _ = update_sbs.apply(alloc, job.root, job.zip, job.version) catch |err| {
-        log.err("update: side-by-side install of win-v{s} at launch FAILED ({t}); starting the running version", .{ job.version, err });
-        self.sbsUpdateFailed(.auto, err);
-        return false;
+    job.run(alloc) catch |err| {
+        job.err = err;
     };
+    if (!job.landed()) {
+        log.err("update: side-by-side install of win-v{s} at launch FAILED ({t}); starting the running version", .{ job.version, job.err.? });
+        self.sbsUpdateFailed(.auto, job.err.?);
+        return false;
+    }
     var lbuf: [std.fs.max_path_bytes]u8 = undefined;
-    const launcher = update_sbs.launcherPath(&lbuf, job.root) catch return false;
+    const launcher = job.relaunchExe(&lbuf) catch return false;
     var guard = relaunch_guard.armForExe(alloc, .update_relaunch, launcher) orelse {
         self.sbsUpdateFailed(.auto, error.RelaunchNotArmed);
         return false;
@@ -14334,8 +14423,9 @@ fn releaseFromFeed(alloc: Allocator, data: []const u8) !LatestRelease {
     const version = try alloc.dupe(u8, ver);
     errdefer alloc.free(version);
     // A side-by-side install takes the portable ZIP and never the MSI (T4155):
-    // msiexec would install a second, flat copy somewhere else.
-    if (updateMode(alloc) == .sbs) {
+    // msiexec would install a second, flat copy somewhere else. So does an
+    // MSI install that is about to migrate to that layout (T4165).
+    if (updateMode(alloc).takesZip()) {
         const zip = update_sbs.findZipAsset(alloc, data, ver) orelse
             return .{ .version = version, .asset_url = null };
         return .{ .version = version, .asset_url = zip.url, .asset_digest = zip.digest };
@@ -14366,8 +14456,8 @@ pub fn runUpdateApplier(alloc: Allocator) ?u8 {
     // The side-by-side install step (T4118), debug-only until its app wiring
     // lands; null on every ordinary start.
     if (update_sbs.runFromEnv(alloc)) |code| return code;
-    // The MSI-to-side-by-side migration (T4164), debug-only until the update
-    // path calls it (T4165).
+    // The MSI-to-side-by-side migration's debug entry (T4164); the update
+    // path calls `msi_migrate.migrate` itself (T4165).
     if (msi_migrate.runFromEnv(alloc)) |code| return code;
     return update_install.runFromEnv(alloc);
 }

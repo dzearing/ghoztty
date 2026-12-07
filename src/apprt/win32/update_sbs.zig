@@ -161,21 +161,33 @@ pub const Mode = enum {
     msi,
     /// A new `app-<v>` beside the running one, then a relaunch (this file).
     sbs,
+    /// An MSI-installed copy converts its root to the side-by-side layout in
+    /// place and retires its Windows Installer product (`msi_migrate.zig`,
+    /// T4165). It takes the portable ZIP, like `sbs`.
+    migrate,
+
+    /// Whether this path installs the release's portable ZIP (and never its
+    /// MSI).
+    pub fn takesZip(self: Mode) bool {
+        return self != .msi;
+    }
 };
 
 /// `GHOZTTY_UPDATE_MODE=msi|sbs`: the override. Read in every build.
 pub const mode_env_var = "GHOZTTY_UPDATE_MODE";
 
 /// The update path for this copy. A side-by-side install takes the
-/// side-by-side path unless `msi` is asked for explicitly; anything else takes
-/// msiexec whatever the variable says, because `sbs` needs the layout to put a
-/// version beside (an MSI-installed product is migrated first, T4119).
-pub fn decideMode(running_sbs: bool, env_value: ?[]const u8) Mode {
-    if (!running_sbs) return .msi;
+/// side-by-side path; a copy that IS the exe of a registered MSI product
+/// (`msi_product`) migrates to that layout (T4165); anything else - a portable
+/// unpack, zig-out - takes msiexec. `msi` keeps msiexec for either of the
+/// first two; no value moves a copy with neither a layout nor a product onto a
+/// ZIP path, because there would be no root to put a version in.
+pub fn decideMode(running_sbs: bool, msi_product: bool, env_value: ?[]const u8) Mode {
+    if (!running_sbs and !msi_product) return .msi;
     if (env_value) |raw| {
         if (std.ascii.eqlIgnoreCase(std.mem.trim(u8, raw, " \t\r\n"), "msi")) return .msi;
     }
-    return .sbs;
+    return if (running_sbs) .sbs else .migrate;
 }
 
 /// The asset a side-by-side update installs: the portable ZIP, never the
@@ -603,14 +615,21 @@ test "runningFrom: only an exe inside app-<v> is a side-by-side install" {
     try testing.expect(runningFrom("ghoztty.exe") == null);
 }
 
-test "decideMode: sbs only for a side-by-side install, msi on request" {
-    try testing.expectEqual(Mode.sbs, decideMode(true, null));
-    try testing.expectEqual(Mode.sbs, decideMode(true, "sbs"));
-    try testing.expectEqual(Mode.sbs, decideMode(true, "garbage"));
-    try testing.expectEqual(Mode.msi, decideMode(true, " MSI\r\n"));
-    // Without the layout there is nowhere to put a version beside.
-    try testing.expectEqual(Mode.msi, decideMode(false, null));
-    try testing.expectEqual(Mode.msi, decideMode(false, "sbs"));
+test "decideMode: sbs for a side-by-side install, migrate for an MSI product, msi on request" {
+    try testing.expectEqual(Mode.sbs, decideMode(true, false, null));
+    try testing.expectEqual(Mode.sbs, decideMode(true, false, "sbs"));
+    try testing.expectEqual(Mode.sbs, decideMode(true, false, "garbage"));
+    try testing.expectEqual(Mode.msi, decideMode(true, false, " MSI\r\n"));
+    // A side-by-side copy is never migrated, whatever the registration says.
+    try testing.expectEqual(Mode.sbs, decideMode(true, true, null));
+    // The exe of a registered MSI product migrates (T4165) unless msi is asked for.
+    try testing.expectEqual(Mode.migrate, decideMode(false, true, null));
+    try testing.expectEqual(Mode.migrate, decideMode(false, true, "sbs"));
+    try testing.expectEqual(Mode.msi, decideMode(false, true, "msi"));
+    // With neither the layout nor a product there is nowhere to put a version.
+    try testing.expectEqual(Mode.msi, decideMode(false, false, null));
+    try testing.expectEqual(Mode.msi, decideMode(false, false, "sbs"));
+    try testing.expect(Mode.sbs.takesZip() and Mode.migrate.takesZip() and !Mode.msi.takesZip());
 }
 
 test "findZipAsset: the portable ZIP of THIS release, with its digest, in any field order" {

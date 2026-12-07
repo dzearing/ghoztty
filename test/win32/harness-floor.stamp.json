@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-06T19:01:52-08:00",
-    "commit":  "a4d23ab672",
+    "generated":  "2026-12-06T20:31:22-08:00",
+    "commit":  "53bd592577",
     "uncommitted":  [
-                        "test/win32/msi-migrate.ps1"
+                        "test/win32/msi-update.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -409,6 +409,7 @@
                   "test/win32/msg-timer-ids.ps1":  "1902016b971ba544cbaead864229fdde15c761b66333fa3b85f33cb5734989f8",
                   "test/win32/msiexec-sentinel-audit.ps1":  "53eb9d7cc515b056197a00a9bac5093e10a899bb0800f38dc77ab58f56456062",
                   "test/win32/msi-migrate.ps1":  "d38600f68bca0348063bc697d54908fc0c552cb0c0dd2acc6333c50dd0ba3bc1",
+                  "test/win32/msi-update.ps1":  "beebd44a03cd0f0216561dc1f34970d88234930a82d9ec0ca1403452d65f1521",
                   "test/win32/msi-upgrade.ps1":  "756713b20450fba0ca2ab0f9cfcf923b93bee1e449300266acbf7ada59d8cb84",
                   "test/win32/native-stderr-audit.ps1":  "652d2abb648dff1eec9505a5d0454f75bd083ddc57666379491d1f18272bbdcc",
                   "test/win32/neuter-audit.ps1":  "b2057597d46fad5597ff832b399d8ee9a585f9131fbfe7244b7cea9bf44bd928",

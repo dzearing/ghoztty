@@ -1,12 +1,12 @@
 {
     "guard":  "tree-swap",
     "script":  "test/win32/tree-swap-audit.ps1",
-    "generated":  "2026-12-06T18:44:07-08:00",
-    "commit":  "a4d23ab672",
+    "generated":  "2026-12-06T20:05:55-08:00",
+    "commit":  "53bd592577",
     "uncommitted":  [
                         "src/apprt/win32/App.zig",
                         "src/apprt/win32/msi_migrate.zig",
-                        "src/apprt/win32/setup_sbs.zig"
+                        "src/apprt/win32/update_sbs.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -40,7 +40,7 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "07b2fb5f55a0f4c8909841ed76c57c662fc0022249985a151d1393204d49de86",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "246d10bd97a670440044da56b0072d1e41dff7d0c20ac4caae859bc0ab900eee",
-                  "src/apprt/win32/App.zig":  "47fb55c813074e8fd7ad18dade89d5edaec7882e74e6b30d9f57c1bb4f7be293",
+                  "src/apprt/win32/App.zig":  "b8289c5a2f0284b9ee52fa87a2f654310c02dc7dbd6d2a579895092243ef163f",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
                   "src/apprt/win32/ArpOrphanSweep.zig":  "84bc2b0e4717d2fa8fc18d8cfb68a77440d2089c719b6c4a52941b8f8be89c1f",
@@ -226,7 +226,7 @@
                   "src/apprt/win32/menu_bar.zig":  "909b6670e8bc2d22a52dcff62dd860f33b1b31f3e2a8887afa371152270e8e5c",
                   "src/apprt/win32/menu_label.zig":  "a0de304b15968486fbaba1ea66a4549aabecc4e5c1b9881e6b41f43ad0d90d7b",
                   "src/apprt/win32/msg_timer.zig":  "0c115068ebfa45350c3db85c4350e2d9f3a19353b3e378217f90daee787bf4ce",
-                  "src/apprt/win32/msi_migrate.zig":  "76a10f836cbd0cbd34a1ee8981de2b3eaa7f77d9764abea511e3f3a5113d1d66",
+                  "src/apprt/win32/msi_migrate.zig":  "ee700910fac9defc0e374f632622e92bb0896906cef72c20fdca700dd97198bb",
                   "src/apprt/win32/new_tab_shell.zig":  "0ce08329e3ce909e9bfbe6519577511a35378e5737e65d42e365510ae80a0637",
                   "src/apprt/win32/NewProcessDialog.zig":  "c3879674e8ac21ef656f29c1a280a1bd833ba23a23ec23623864e6075e999157",
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
@@ -427,7 +427,7 @@
                   "src/apprt/win32/update_install.zig":  "a1254d208ef651ecb9c167c883c14bb33a55e2cbe354c7e98aff01b6343c5ece",
                   "src/apprt/win32/update_progress.zig":  "22e63ca2dc45f03d1215fc2e9bf1ff87ceee1ed8f5eba1e71c4c01fb65117c24",
                   "src/apprt/win32/update_reopen.zig":  "4ed799edea2e15b512323b5c811e6129e5c4b896421a9f543723a152256be944",
-                  "src/apprt/win32/update_sbs.zig":  "9b96264bbee105cd05e8666f3cb09f79b24c8d551c2cf54a31dfcc7f1da7e50a",
+                  "src/apprt/win32/update_sbs.zig":  "34494c8f13020eaad21272292ce9845f8a08fe45ada54c79dd856e5aa4ae2bc3",
                   "src/apprt/win32/update_target.zig":  "81e78859640bd220c3e105401042030ba88fb1d45cc012b49b574e564bc035a7",
                   "src/apprt/win32/update_target_msi.zig":  "47644e8dec7b3f4cc1744b0aa7e8c76be4b0f47d2eb587ab88ff20f25a9bc6f4",
                   "src/apprt/win32/UpdateProgress.zig":  "5850c9202764ff669b747dac79a235ac6887850f5a18f909727945fee7dd8cec",

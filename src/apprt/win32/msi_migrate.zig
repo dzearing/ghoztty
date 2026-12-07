@@ -32,15 +32,21 @@
 //!     `app-<v>` (`update_sbs.root_images`), then the side-by-side shortcut,
 //!     PATH entry and Apps and Features row are written (`setup_sbs`), under
 //!     the identity the MSI product had (`identityFromProduct`).
+//!     A `msi-migrate.pending` marker spans this step: if it stops part way
+//!     the product is already gone, so the next start of the new version
+//!     finishes the placement instead of rolling back (`tidyRoot`).
 //!  5. The aside files are deleted best-effort; one still mapped by a running
-//!     process stays until a later start sweeps it (T4165).
+//!     process stays until a later start sweeps it (`tidyRoot`, run at every
+//!     start of a side-by-side copy).
 //!
-//! The shipping caller is the app's update path (T4165). Until then the only
-//! way in is the DEBUG-ONLY entry `GHOZTTY_MSI_MIGRATE=<root>|<zip>|<version>|
-//! <productcode>`, which `test\win32\msi-migrate.ps1` drives against a real
-//! MSI rewritten to a throwaway identity. A Debug build refuses the shipping
-//! product outright (`refuseShippingProduct`): a dev build never uninstalls
-//! the user's terminal.
+//! The shipping caller is the app's update path (T4165): a copy whose exe is
+//! the root of an installed MSI product (`productAt`) takes `.migrate`, picks
+//! the release's portable ZIP, runs `migrate` on its worker and relaunches
+//! through the new root launcher. The DEBUG-ONLY entry
+//! `GHOZTTY_MSI_MIGRATE=<root>|<zip>|<version>|<productcode>` stays for
+//! `test\win32\msi-migrate.ps1`. A Debug build refuses the shipping product
+//! outright (`refuseShippingProduct`): a dev build never uninstalls the
+//! user's terminal.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -51,6 +57,7 @@ const layout = @import("sbs_layout.zig");
 const update_sbs = @import("update_sbs.zig");
 const setup_sbs = @import("setup_sbs.zig");
 const job_spawn = @import("job_spawn.zig");
+const internal_os = @import("../../os/main.zig");
 
 const log = std.log.scoped(.win32_msi_migrate);
 
@@ -116,6 +123,7 @@ pub fn isProductCode(s: []const u8) bool {
 /// MSI's `share\` and `gl\` are msiexec's to remove.
 pub fn isLayoutOwnedFile(name: []const u8) bool {
     if (std.ascii.eqlIgnoreCase(name, layout.current_file)) return true;
+    if (std.ascii.eqlIgnoreCase(name, pending_file)) return true;
     if (std.ascii.startsWithIgnoreCase(name, layout.current_file ++ ".tmp-")) return true;
     if (std.ascii.eqlIgnoreCase(name, setup_sbs.uninstaller_name)) return true;
     if (isAside(name)) return true;
@@ -129,6 +137,56 @@ pub fn isAside(name: []const u8) bool {
     const tail = name[at + aside_marker.len ..];
     if (tail.len == 0) return false;
     for (tail) |c| if (!std.ascii.isDigit(c)) return false;
+    return true;
+}
+
+/// A leftover a start of the side-by-side copy may delete (T4165): a file
+/// step 2 moved aside, or a root image Setup moved aside while it was running
+/// (`setup_sbs.placeImage`: `<name>.old-<digits>`).
+pub fn isLeftover(name: []const u8) bool {
+    if (isAside(name)) return true;
+    const marker = ".old-";
+    const at = std.mem.lastIndexOf(u8, name, marker) orelse return false;
+    if (at == 0) return false;
+    const tail = name[at + marker.len ..];
+    if (tail.len == 0) return false;
+    for (tail) |c| if (!std.ascii.isDigit(c)) return false;
+    return true;
+}
+
+/// Written after msiexec has retired the product and removed once the root
+/// is fully placed (step 4). Present at a start means that step did not
+/// finish, so the start finishes it (`finishAtStart`). Holds the product's
+/// display name on its first line and the version on its second: the name is
+/// gone from Windows Installer by then, and the identity is built from it.
+pub const pending_file = "msi-migrate.pending";
+
+pub const Pending = struct { product_name: []const u8, version: []const u8 };
+
+pub fn pendingBytes(buf: []u8, product_name: []const u8, version: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}\n{s}\n", .{ product_name, version });
+}
+
+pub fn parsePending(bytes: []const u8) ?Pending {
+    var it = std.mem.splitScalar(u8, bytes, '\n');
+    const name = std.mem.trim(u8, it.next() orelse return null, " \t\r");
+    const version = std.mem.trim(u8, it.next() orelse return null, " \t\r");
+    if (layout.parseVersion(version) == null) return null;
+    return .{ .product_name = name, .version = version };
+}
+
+/// Whether two directory paths name the same folder, ignoring case, slash
+/// direction and a trailing separator. The MSI writes `InstallLocation` as
+/// `[INSTALLDIR]`, which ends in a backslash; the exe's folder does not.
+pub fn sameDir(a: []const u8, b: []const u8) bool {
+    const x = std.mem.trimRight(u8, a, "\\/");
+    const y = std.mem.trimRight(u8, b, "\\/");
+    if (x.len == 0 or x.len != y.len) return false;
+    for (x, y) |c, d| {
+        const cs = if (c == '/') '\\' else std.ascii.toLower(c);
+        const ds = if (d == '/') '\\' else std.ascii.toLower(d);
+        if (cs != ds) return false;
+    }
     return true;
 }
 
@@ -257,23 +315,16 @@ pub fn migrate(arena: Allocator, ctx: Context, spec: Spec) MigrateError!Outcome 
     }
     log.warn("msi migrate: msiexec /x {s} exited {d}; the product is retired", .{ spec.product_code, code });
 
-    // 4. The side-by-side root and its registrations.
-    placeRootImages(arena, root_dir, app_name) catch |err| {
-        log.err("msi migrate: placing the root images failed: {}", .{err});
-        return error.PlaceFailed;
-    };
-    setup_sbs.writeShortcut(arena, places) catch |err| {
-        log.err("msi migrate: the Start-menu shortcut failed: {}", .{err});
-        return error.PlaceFailed;
-    };
-    setup_sbs.addToPath(arena, places) catch |err| {
-        log.err("msi migrate: the PATH entry failed: {}", .{err});
-        return error.PlaceFailed;
-    };
-    setup_sbs.writeArp(arena, places, spec.version) catch |err| {
-        log.err("msi migrate: the Apps and Features entry failed: {}", .{err});
-        return error.PlaceFailed;
-    };
+    // 4. The side-by-side root and its registrations. The pending marker is
+    // what lets a start of the new version finish this if it stops part way
+    // (T4165): from here on there is no MSI install to go back to.
+    var pending_buf: [512]u8 = undefined;
+    if (pendingBytes(&pending_buf, id.display_name, spec.version)) |bytes| {
+        root_dir.writeFile(.{ .sub_path = pending_file, .data = bytes }) catch |err|
+            log.warn("msi migrate: the pending marker could not be written: {}", .{err});
+    } else |_| {}
+    placeAll(arena, root_dir, app_name, places, spec.version, .overwrite) catch return error.PlaceFailed;
+    root_dir.deleteFile(pending_file) catch {};
 
     // 5. Best-effort cleanup.
     var left: usize = 0;
@@ -301,7 +352,7 @@ fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
     for (names.items) |name| {
         var buf: [std.fs.max_path_bytes]u8 = undefined;
         const aside = try arena.dupe(u8, try asideName(&buf, name, pid));
-        root_dir.rename(name, aside) catch |err| {
+        renameRetrying(root_dir, name, aside) catch |err| {
             log.err("msi migrate: {s} could not be moved aside: {}", .{ name, err });
             moveBack(root_dir, moved.items);
             return err;
@@ -312,11 +363,71 @@ fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
     return moved.items;
 }
 
+/// How long a refused rename is retried. A running image renames fine; what
+/// refuses it is a handle opened without FILE_SHARE_DELETE, and in practice
+/// that is a scanner reading a freshly started image (T4165: the first run of
+/// the update hit AccessDenied on the agent seconds after it started, and the
+/// same rename from outside succeeded moments later).
+const rename_retry_ms: u64 = 10_000;
+const rename_retry_step_ms: u64 = 250;
+
+extern "kernel32" fn MoveFileExW(from: [*:0]const u16, to: ?[*:0]const u16, flags: u32) callconv(.winapi) std.os.windows.BOOL;
+
+/// Rename `from` to `to` inside `root_dir` with MoveFileExW. Not
+/// `Dir.rename`: on the first end-to-end run (T4165) it answered AccessDenied
+/// for the running agent's image, steadily for ten seconds, while MoveFileExW
+/// on the very same file - from another process, at the same moment - moved
+/// it. MoveFileExW is also what `console_twin` already uses for an image in
+/// use.
+fn moveFile(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {
+    var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const dir = try root_dir.realpath(".", &dir_buf);
+    var a_buf: [std.fs.max_path_bytes]u8 = undefined;
+    var b_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const a = try std.fmt.bufPrint(&a_buf, "{s}\\{s}", .{ dir, from });
+    const b = try std.fmt.bufPrint(&b_buf, "{s}\\{s}", .{ dir, to });
+    var aw: [std.fs.max_path_bytes:0]u16 = undefined;
+    var bw: [std.fs.max_path_bytes:0]u16 = undefined;
+    const an = try std.unicode.wtf8ToWtf16Le(&aw, a);
+    aw[an] = 0;
+    const bn = try std.unicode.wtf8ToWtf16Le(&bw, b);
+    bw[bn] = 0;
+    if (MoveFileExW(aw[0..an :0].ptr, bw[0..bn :0].ptr, 0) != 0) return;
+    return switch (std.os.windows.GetLastError()) {
+        .ACCESS_DENIED => error.AccessDenied,
+        .SHARING_VIOLATION => error.FileBusy,
+        .FILE_NOT_FOUND, .PATH_NOT_FOUND => error.FileNotFound,
+        .ALREADY_EXISTS, .FILE_EXISTS => error.PathAlreadyExists,
+        else => |e| blk: {
+            log.err("msi migrate: MoveFileExW {s} -> {s} failed: {t}", .{ from, to, e });
+            break :blk error.Unexpected;
+        },
+    };
+}
+
+fn renameRetrying(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {
+    var waited: u64 = 0;
+    while (true) {
+        moveFile(root_dir, from, to) catch |err| switch (err) {
+            error.AccessDenied, error.FileBusy => {
+                if (waited >= rename_retry_ms) return err;
+                if (waited == 0) log.info("msi migrate: {s} is held ({}); retrying for up to {d}ms", .{ from, err, rename_retry_ms });
+                std.Thread.sleep(rename_retry_step_ms * std.time.ns_per_ms);
+                waited += rename_retry_step_ms;
+                continue;
+            },
+            else => return err,
+        };
+        if (waited > 0) log.info("msi migrate: {s} moved after {d}ms", .{ from, waited });
+        return;
+    }
+}
+
 fn moveBack(root_dir: std.fs.Dir, moved: []const Moved) void {
     var i = moved.len;
     while (i > 0) {
         i -= 1;
-        root_dir.rename(moved[i].aside, moved[i].name) catch |err|
+        renameRetrying(root_dir, moved[i].aside, moved[i].name) catch |err|
             log.err("msi migrate: {s} could not be put back as {s}: {}", .{ moved[i].aside, moved[i].name, err });
     }
 }
@@ -330,14 +441,131 @@ fn undoApply(root_dir: std.fs.Dir, app_name: []const u8) void {
         log.warn("msi migrate: {s} could not be removed: {}", .{ app_name, err });
 }
 
-fn placeRootImages(arena: Allocator, root_dir: std.fs.Dir, app_name: []const u8) !void {
-    _ = arena;
+const ImageMode = enum {
+    /// Step 4 of a migration: the MSI images are already aside.
+    overwrite,
+    /// A start finishing step 4: only what is missing, since a placed launcher
+    /// may be the very process that started this one.
+    missing_only,
+};
+
+/// Step 4: the root images, then the shortcut, PATH entry and Apps and
+/// Features row. Every part is idempotent, so a start can run it again.
+fn placeAll(arena: Allocator, root_dir: std.fs.Dir, app_name: []const u8, places: setup_sbs.Places, version: []const u8, mode: ImageMode) !void {
+    placeRootImages(root_dir, app_name, mode) catch |err| {
+        log.err("msi migrate: placing the root images failed: {}", .{err});
+        return err;
+    };
+    setup_sbs.writeShortcut(arena, places) catch |err| {
+        log.err("msi migrate: the Start-menu shortcut failed: {}", .{err});
+        return err;
+    };
+    setup_sbs.addToPath(arena, places) catch |err| {
+        log.err("msi migrate: the PATH entry failed: {}", .{err});
+        return err;
+    };
+    setup_sbs.writeArp(arena, places, version) catch |err| {
+        log.err("msi migrate: the Apps and Features entry failed: {}", .{err});
+        return err;
+    };
+}
+
+fn placeRootImages(root_dir: std.fs.Dir, app_name: []const u8, mode: ImageMode) !void {
     for (update_sbs.root_images) |img| {
+        if (mode == .missing_only and fileNonEmpty(root_dir, ".", img.root_name)) continue;
         var src_buf: [std.fs.max_path_bytes]u8 = undefined;
         const src = try std.fmt.bufPrint(&src_buf, "{s}\\{s}", .{ app_name, img.payload_name });
         try root_dir.copyFile(src, root_dir, img.root_name, .{});
         log.info("msi migrate: {s} <- {s}", .{ img.root_name, src });
     }
+}
+
+/// What a start of a side-by-side copy did about a migration (T4165).
+pub const StartTidy = struct {
+    /// A migration's step 4 had not finished, and this start finished it.
+    finished: bool = false,
+    /// Step 4 was pending and could not be finished this time either.
+    finish_failed: bool = false,
+    /// Leftover files deleted / still in use.
+    swept: usize = 0,
+    left: usize = 0,
+};
+
+/// At every start of a side-by-side copy: finish a migration whose step 4 did
+/// not complete (the marker says so), then delete the files a migration or
+/// Setup moved aside, best-effort. A file still mapped by a running process -
+/// the old MSI app, an agent started from the old image - refuses the delete
+/// and waits for a later start.
+pub fn tidyRoot(arena: Allocator, root: []const u8, start_menu: ?[]const u8, debug: bool) StartTidy {
+    var out: StartTidy = .{};
+    var root_dir = std.fs.cwd().openDir(root, .{ .iterate = true }) catch return out;
+    defer root_dir.close();
+
+    if (root_dir.readFileAlloc(arena, pending_file, 4096)) |bytes| finish: {
+        const p = parsePending(bytes) orelse {
+            log.warn("msi migrate: {s} is unreadable; leaving it", .{pending_file});
+            out.finish_failed = true;
+            break :finish;
+        };
+        const menu = start_menu orelse {
+            out.finish_failed = true;
+            break :finish;
+        };
+        var shortcut_buf: [256]u8 = undefined;
+        const id = identityFromProduct(root, p.product_name, &shortcut_buf, debug) catch {
+            out.finish_failed = true;
+            break :finish;
+        };
+        var name_buf: [layout.max_version_len + 32]u8 = undefined;
+        const app_name = update_sbs.appDirName(&name_buf, p.version) catch {
+            out.finish_failed = true;
+            break :finish;
+        };
+        log.warn("msi migrate: a migration to {s} did not finish placing the root; finishing it now", .{p.version});
+        placeAll(arena, root_dir, app_name, .{ .root = root, .start_menu = menu, .id = id }, p.version, .missing_only) catch {
+            out.finish_failed = true;
+            break :finish;
+        };
+        root_dir.deleteFile(pending_file) catch {};
+        out.finished = true;
+        log.warn("msi migrate: {s} is now a side-by-side install of {s}", .{ root, p.version });
+    } else |_| {}
+
+    var doomed: std.ArrayList([]const u8) = .empty;
+    var it = root_dir.iterate();
+    while (it.next() catch null) |e| {
+        if (e.kind != .file or !isLeftover(e.name)) continue;
+        doomed.append(arena, arena.dupe(u8, e.name) catch continue) catch {};
+    }
+    for (doomed.items) |name| {
+        if (root_dir.deleteFile(name)) |_| {
+            out.swept += 1;
+        } else |_| {
+            out.left += 1;
+        }
+    }
+    if (out.swept > 0 or out.left > 0)
+        log.info("msi migrate: start sweep removed {d} leftover file(s); {d} still in use", .{ out.swept, out.left });
+    return out;
+}
+
+/// `tidyRoot` for the running exe's root, on a background thread. Nothing
+/// for a copy that is not running from a side-by-side layout.
+pub fn tidyAtStartAsync() void {
+    const t = std.Thread.spawn(.{}, tidyThread, .{}) catch |err| {
+        log.warn("msi migrate: start sweep thread spawn failed: {}", .{err});
+        return;
+    };
+    t.detach();
+}
+
+fn tidyThread() void {
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+    const exe = internal_os.self_exe.productExePathAlloc(arena) catch return;
+    const from = update_sbs.runningFrom(exe) orelse return;
+    _ = tidyRoot(arena, from.root, startMenuPrograms(arena) catch null, builtin.mode == .Debug);
 }
 
 fn fileNonEmpty(dir: std.fs.Dir, sub: []const u8, name: []const u8) bool {
@@ -437,8 +665,94 @@ pub fn startMenuPrograms(arena: Allocator) ![]const u8 {
     return std.fs.path.join(arena, &.{ appdata, "Microsoft", "Windows", "Start Menu", "Programs" });
 }
 
+// --- which product this copy is ------------------------------------------------
+
+const INSTALLSTATE_DEFAULT: i32 = 5;
+const KEY_ENUMERATE_SUB_KEYS: u32 = 0x0008;
+const ERROR_NO_MORE_ITEMS: u32 = 259;
+extern "advapi32" fn RegEnumKeyExW(
+    hKey: w32.HKEY,
+    dwIndex: u32,
+    lpName: [*]u16,
+    lpcchName: *u32,
+    lpReserved: ?*u32,
+    lpClass: ?[*]u16,
+    lpcchClass: ?*u32,
+    lpftLastWriteTime: ?*anyopaque,
+) callconv(.winapi) u32;
+
+/// The ProductCode of the installed MSI product whose root is `root`, or null
+/// when there is not exactly one (T4165).
+///
+/// The package writes its own Apps and Features row (C_ArpEntry) under
+/// `HKCU\...\Uninstall\{ProductCode}` with `InstallLocation=[INSTALLDIR]`. A
+/// row is a candidate when its key is a product code and its location is this
+/// root; it counts only when Windows Installer reports that product INSTALLED,
+/// which rules out the dead rows pre-T2327 updates left behind (T2679). Two
+/// installed products claiming one root is not a state to guess about: null,
+/// and the copy keeps taking msiexec.
+pub fn productAt(arena: Allocator, root: []const u8) ?[]const u8 {
+    const msi = w32.LoadLibraryExW(
+        std.unicode.utf8ToUtf16LeStringLiteral("msi.dll"),
+        null,
+        w32.LOAD_LIBRARY_SEARCH_SYSTEM32,
+    ) orelse return null;
+    const query: *const fn ([*:0]const u16) callconv(.winapi) i32 =
+        @ptrCast(w32.GetProcAddress(msi, "MsiQueryProductStateW") orelse return null);
+
+    var key: w32.HKEY = undefined;
+    if (w32.RegOpenKeyExW(
+        w32.HKEY_CURRENT_USER,
+        std.unicode.utf8ToUtf16LeStringLiteral("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall"),
+        0,
+        w32.KEY_READ | KEY_ENUMERATE_SUB_KEYS,
+        &key,
+    ) != w32.ERROR_SUCCESS) return null;
+    defer _ = w32.RegCloseKey(key);
+
+    var found: ?[]const u8 = null;
+    var index: u32 = 0;
+    while (index < 4096) : (index += 1) {
+        var buf: [256]u16 = undefined;
+        var len: u32 = buf.len;
+        const rc = RegEnumKeyExW(key, index, &buf, &len, null, null, null, null);
+        if (rc == ERROR_NO_MORE_ITEMS) break;
+        if (rc != w32.ERROR_SUCCESS) continue;
+        const name = std.unicode.utf16LeToUtf8Alloc(arena, buf[0..len]) catch continue;
+        if (!isProductCode(name)) continue;
+        const name_w = arena.dupeZ(u16, buf[0..len]) catch continue;
+        const location = readRegString(arena, key, name_w, std.unicode.utf8ToUtf16LeStringLiteral("InstallLocation")) orelse continue;
+        if (!sameDir(location, root)) continue;
+        if (query(name_w.ptr) != INSTALLSTATE_DEFAULT) continue;
+        if (found != null) {
+            log.warn("msi migrate: more than one installed product claims {s}; not migrating", .{root});
+            return null;
+        }
+        found = name;
+    }
+    return found;
+}
+
+fn readRegString(arena: Allocator, parent: w32.HKEY, sub_w: [:0]const u16, value: [*:0]const u16) ?[]const u8 {
+    var sub: w32.HKEY = undefined;
+    if (w32.RegOpenKeyExW(parent, sub_w.ptr, 0, w32.KEY_QUERY_VALUE, &sub) != w32.ERROR_SUCCESS) return null;
+    defer _ = w32.RegCloseKey(sub);
+    var vtype: u32 = 0;
+    var size: u32 = 0;
+    if (w32.RegQueryValueExW(sub, value, null, &vtype, null, &size) != w32.ERROR_SUCCESS) return null;
+    if (vtype != w32.REG_SZ and vtype != w32.REG_EXPAND_SZ) return null;
+    if (size < 2) return null;
+    const wbuf = arena.alloc(u16, (size + 1) / 2) catch return null;
+    var got: u32 = @intCast(wbuf.len * 2);
+    if (w32.RegQueryValueExW(sub, value, null, &vtype, @ptrCast(wbuf.ptr), &got) != w32.ERROR_SUCCESS) return null;
+    var wide: []const u16 = wbuf[0 .. got / 2];
+    while (wide.len > 0 and wide[wide.len - 1] == 0) wide = wide[0 .. wide.len - 1];
+    return std.unicode.utf16LeToUtf8Alloc(arena, wide) catch null;
+}
+
 /// Called from `main` before anything else exists. Null for a normal start.
-/// DEBUG-ONLY until the app's update path calls `migrate` (T4165).
+/// DEBUG-ONLY: the shipping caller is the app's update path (T4165), which
+/// calls `migrate` directly.
 pub fn runFromEnv(alloc: Allocator) ?u8 {
     if (comptime builtin.os.tag != .windows) return null;
     if (comptime builtin.mode != .Debug) return null;
@@ -571,4 +885,53 @@ test "moveAside / moveBack: MSI files out and back, layout files untouched" {
     defer testing.allocator.free(back);
     try testing.expectEqualStrings("ghoztty-agent.exe", back);
     try testing.expect(tmp.dir.access("ghoztty-agent.exe.msi-old-77", .{}) == error.FileNotFound);
+}
+
+test "isLeftover: moved-aside MSI files and Setup's .old-<pid> images, nothing else" {
+    for ([_][]const u8{ "ghoztty.exe.msi-old-42", "ghoztty.com.MSI-OLD-7", "ghoztty.exe.old-1234", "ghoztty-agent.exe.old-1700000000" }) |n|
+        try testing.expect(isLeftover(n));
+    for ([_][]const u8{ "ghoztty.exe", "current.json", "uninstall.exe", "ghoztty.exe.old-", "ghoztty.exe.old-12a", ".old-12", "app-1.0.0", "msi-migrate.pending", "ghoztty.exe.new-12" }) |n|
+        try testing.expect(!isLeftover(n));
+}
+
+test "sameDir: case, slash direction and a trailing separator do not matter" {
+    try testing.expect(sameDir("C:\\Users\\x\\AppData\\Local\\Programs\\Ghoztty\\", "c:/users/X/appdata/local/programs/ghoztty"));
+    try testing.expect(sameDir("C:\\P\\G", "C:\\P\\G\\\\"));
+    try testing.expect(!sameDir("C:\\P\\G", "C:\\P\\G2"));
+    try testing.expect(!sameDir("C:\\P\\G", "C:\\P"));
+    try testing.expect(!sameDir("\\", "\\"));
+    try testing.expect(!sameDir("", ""));
+}
+
+test "pendingBytes / parsePending round trip; a bad version is refused" {
+    var buf: [128]u8 = undefined;
+    const p = parsePending(try pendingBytes(&buf, "Ghoztty", "1.57.31")).?;
+    try testing.expectEqualStrings("Ghoztty", p.product_name);
+    try testing.expectEqualStrings("1.57.31", p.version);
+    try testing.expect(parsePending("Ghoztty\r\n1.2.3\r\n") != null);
+    try testing.expect(parsePending("Ghoztty\n..\\x\n") == null);
+    try testing.expect(parsePending("Ghoztty") == null);
+    try testing.expect(isLayoutOwnedFile(pending_file));
+}
+
+test "tidyRoot: sweeps leftovers, keeps the layout, leaves an unreadable marker" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    for ([_][]const u8{ "ghoztty.exe", "current.json", "uninstall.exe", "ghoztty.exe.msi-old-9", "share.msi-old-9", "ghoztty.com.old-5" }) |n|
+        try tmp.dir.writeFile(.{ .sub_path = n, .data = n });
+    try tmp.dir.makePath("app-1.0.0");
+    try tmp.dir.writeFile(.{ .sub_path = pending_file, .data = "Ghoztty\nnot-a-version\n" });
+
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const root = try tmp.dir.realpathAlloc(arena_state.allocator(), ".");
+    const r = tidyRoot(arena_state.allocator(), root, null, true);
+    try testing.expectEqual(@as(usize, 3), r.swept);
+    try testing.expectEqual(@as(usize, 0), r.left);
+    try testing.expect(r.finish_failed and !r.finished);
+    for ([_][]const u8{ "ghoztty.exe", "current.json", "uninstall.exe", pending_file }) |n| try tmp.dir.access(n, .{});
+    try tmp.dir.access("app-1.0.0", .{});
+    try testing.expect(tmp.dir.access("ghoztty.exe.msi-old-9", .{}) == error.FileNotFound);
+    try testing.expect(tmp.dir.access("ghoztty.com.old-5", .{}) == error.FileNotFound);
 }

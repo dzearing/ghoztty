@@ -1,0 +1,19 @@
+{
+    "guard":  "msi-update",
+    "script":  "test/win32/msi-update.ps1",
+    "generated":  "2026-12-06T20:07:53-08:00",
+    "commit":  "53bd592577",
+    "uncommitted":  [
+                        "src/apprt/win32/msi_migrate.zig",
+                        "src/apprt/win32/update_sbs.zig",
+                        "test/win32/msi-update.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/msi_migrate.zig":  "ee700910fac9defc0e374f632622e92bb0896906cef72c20fdca700dd97198bb",
+                  "src/apprt/win32/update_sbs.zig":  "34494c8f13020eaad21272292ce9845f8a08fe45ada54c79dd856e5aa4ae2bc3",
+                  "test/win32/msi-update.ps1":  "beebd44a03cd0f0216561dc1f34970d88234930a82d9ec0ca1403452d65f1521"
+              },
+    "code":  {
+                 "test/win32/msi-update.ps1":  "code1:25808c63a25bc482a481273a9de5b4c4ca482c69193bcf543df177f434f06b0f"
+             }
+}

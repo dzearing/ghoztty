@@ -1197,6 +1197,22 @@ $GuardTable = @(
             'src\apprt\win32\msi_migrate.zig'
         )
     },
+    # The MSI-installed app takes the migration as its next update (T4165): the
+    # check picks the portable ZIP from an MSI root, the app migrates itself,
+    # relaunches through the root launcher with the agent still alive, and a
+    # later start sweeps the aside files and finishes a stopped placement.
+    # Installs a real published MSI (throwaway identity). App.zig is out for
+    # the usual reason.
+    [pscustomobject]@{
+        Name   = 'msi-update'
+        Script = 'test\win32\msi-update.ps1'
+        Stamp  = 'test\win32\msi-update.stamp.json'
+        Covers = @(
+            'test\win32\msi-update.ps1',
+            'src\apprt\win32\msi_migrate.zig',
+            'src\apprt\win32\update_sbs.zig'
+        )
+    },
     # Ghoztty-Setup.exe lays out the side-by-side install and its uninstall
     # takes all of it back out (T4157): root launchers, app-<v>, shortcut,
     # PATH, Apps and Features, and the refusal over an MSI layout.
