@@ -32,6 +32,9 @@
 #      ghoztty-debug:// class naming the root are all gone.
 #   F  a root holding a non-side-by-side Ghoztty (the MSI layout) is refused:
 #      exit 1603 and its files untouched.
+#   G  the release's shape (T4162): a setup built with the ZIP EMBEDDED
+#      (-Dsetup-zip), run with no ZIP seam, installs 9.9.9 and its uninstall
+#      takes it all back out.
 #
 # ORACLE. Files, registry values, the .lnk read back through WScript.Shell,
 # process image paths and exit codes; never the setup's own log.
@@ -280,6 +283,46 @@ try {
     Assert 'F2 ...and leaves that install untouched' (
         ([IO.File]::ReadAllText((Join-Path $rootF 'ghoztty.exe')) -eq 'MSI-installed app') -and
         -not (Test-Path (Join-Path $rootF 'uninstall.exe')) -and -not (Test-Path (Join-Path $rootF 'current.json')))
+
+    # ------------------------------------------------------------------ G
+    # T4162: the release builds the setup with the ZIP EMBEDDED
+    # (`zig build setup -Dsetup-zip=<zip>`), not the GHOZTTY_SETUP_ZIP_PATH
+    # seam A-F use. Same build, same layout: the release only differs in mode.
+    "G: a setup with the release ZIP embedded installs and uninstalls with no ZIP seam"
+    if (-not $env:ZIG_GLOBAL_CACHE_DIR) { $env:ZIG_GLOBAL_CACHE_DIR = (Split-Path -Qualifier $repo) + '\zig-global-cache' }
+    $gPrefix = Join-Path $work 'gprefix'
+    $gLog = Join-Path $work 'g-build.log'
+    Push-Location $repo
+    try {
+        & zig build setup -Dapp-runtime=win32 -Doptimize=Debug "-Dsetup-zip=$zip" --prefix $gPrefix 2>&1 |
+            ForEach-Object { $_.ToString() } | Set-Content -LiteralPath $gLog -Encoding UTF8
+        $gRc = $LASTEXITCODE
+    } finally { Pop-Location }
+    $gSetup = Join-Path $gPrefix 'bin\ghoztty-setup.exe'
+    $gTail = (Get-Content -LiteralPath $gLog -ErrorAction SilentlyContinue | Select-Object -Last 6) -join ' | '
+    Assert 'G1 zig build setup -Dsetup-zip builds the setup' ($gRc -eq 0 -and (Test-Path $gSetup)) "rc=$gRc $gTail"
+    $ladG = Join-Path $work 'ladG'
+    $rootG = Join-Path $ladG 'Programs\Ghoztty-Debug'
+    $lnkG = Join-Path $ladG 'Start Menu\Programs\Ghoztty (Debug).lnk'
+    New-Item -ItemType Directory -Force $ladG | Out-Null
+    $gSeams = @{ GHOZTTY_SETUP_SANDBOX = $tag; GHOZTTY_SETUP_LAUNCH = '0'; GHOZTTY_SETUP_REPORT_TIMEOUT_MS = '5000' }
+    $codeG = -1
+    if (Test-Path $gSetup) { $codeG = Invoke-SetupExe -Image $gSetup -Label 'g' -Seams $gSeams -LocalAppData $ladG }
+    Assert 'G2 the embedded setup exits 0' ($codeG -eq 0) "exit $codeG"
+    $curG = try { (Get-Content -Raw (Join-Path $rootG 'current.json') | ConvertFrom-Json).version } catch { $null }
+    Assert 'G3 current.json names the version read off the embedded ZIP''s name (9.9.9)' ($curG -eq '9.9.9') "got: $curG"
+    Assert 'G4 app-9.9.9 holds this build''s app and the root holds the launcher' (
+        (Get-FileHashHex (Join-Path $rootG 'app-9.9.9\ghoztty.exe')) -eq (Get-FileHashHex $Exe) -and
+        (Get-FileHashHex (Join-Path $rootG 'ghoztty.exe')) -eq $guiHash)
+    Assert 'G5 Apps and Features names 9.9.9 at this root' (
+        (Get-RegValue $arpKey 'DisplayVersion') -eq '9.9.9' -and (Get-RegValue $arpKey 'InstallLocation') -ieq $rootG)
+    $codeG2 = -1
+    $unG = Join-Path $rootG 'uninstall.exe'
+    if (Test-Path $unG) {
+        $codeG2 = Invoke-SetupExe -Image $unG -Label 'g-un' -Seams @{ GHOZTTY_SETUP_SANDBOX = $tag; GHOZTTY_SETUP_CONFIRM = 'yes' } -Arguments @('--uninstall') -LocalAppData $ladG
+    }
+    Assert 'G6 its uninstall exits 0 and takes the root, shortcut and Apps and Features entry' (
+        $codeG2 -eq 0 -and -not (Test-Path $rootG) -and -not (Test-Path $lnkG) -and -not (Test-Path $arpKey)) "exit $codeG2"
 }
 catch {
     # An unwind is a red run, never a quiet one that still reaches a verdict.

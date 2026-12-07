@@ -45,7 +45,7 @@ name: Release (Windows)
 # The Windows half of a release (T38). It builds the Windows terminal at the
 # version a release carries, so one release produces both platforms'
 # artifacts at the same version -- Ghoztty-Setup-<version>-x64.exe (T2198,
-# which embeds the MSI), Ghoztty-<version>-x64.msi and
+# which embeds the portable ZIP since T4162), Ghoztty-<version>-x64.msi and
 # Ghoztty-portable-<version>-x64.zip alongside Ghoztty-<version>-arm64.dmg.
 # Until the cutover that is two tag pushes rather than one, for the reason
 # spelled out on the triggers above; the version number is what ties them.
@@ -190,7 +190,8 @@ jobs:
           # The point of the release is the PAIR, at one version. Assert both
           # exist under their versioned names before anything is published --
           # a missing half is how a "successful" release ships one platform.
-          # The setup exe (T2198) embeds the MSI; the shared script has already
+          # The setup exe (T2198) embeds the portable ZIP and lays it out as
+          # the side-by-side install (T4162); the shared script has already
           # proven that it carries the published package byte for byte.
           for f in "$MSI" "$SETUP" "$ZIP" "$SYMBOLS"; do
             [ -f "$f" ] || { echo "::error::$f was not produced"; exit 1; }
@@ -217,18 +218,21 @@ jobs:
           published alongside the macOS v$VERSION release.
 
           **Install:** download \`Ghoztty-Setup-$VERSION-x64.exe\` and run it (per-user,
-          no admin). Upgrades an existing install in place -- close Ghoztty first. If
-          Windows cannot install right now (another installation is still running, say),
-          it tells you why and what to do.
+          no admin). It installs to \`%LOCALAPPDATA%\Programs\Ghoztty\`, with each
+          version in its own folder beside the last, so an update unpacks next to the
+          running copy and takes over when Ghoztty restarts. Running it again over a
+          Setup install updates it in place. If Ghoztty is already installed from the
+          MSI, Setup says so and leaves it alone: update it from inside Ghoztty, and it
+          moves itself to the new layout. Uninstall from Apps and Features.
 
-          **MSI:** \`Ghoztty-$VERSION-x64.msi\` is the same package without the setup
-          front door, for managed deployment (\`msiexec /i\`).
+          **MSI:** \`Ghoztty-$VERSION-x64.msi\` is the Windows Installer package, for
+          managed deployment (\`msiexec /i\`).
 
           **Portable:** \`Ghoztty-portable-$VERSION-x64.zip\` needs no installer --
-          unzip it and run \`Ghoztty\ghoztty.exe\`.
+          unzip it and run \`Ghoztty\ghoztty.exe\`. It is also what Setup installs.
 
           Installed builds update themselves from this channel: they check it, fetch
-          the MSI in the background, and offer to install and reopen when you click
+          the update in the background, and offer to install and reopen when you click
           the notification. \`auto-update = off\` in your config turns the check off;
           \`auto-update = check\` downloads only when you ask.
 

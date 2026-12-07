@@ -26,9 +26,10 @@
 #      ZIP really contains the MSI's payload under a single Ghoztty/ root, twin
 #      included (ZIP half - needs only bash + python3, so it runs here).
 #   C  the documented process points at the automated one.
-#   H  Ghoztty-Setup-<version>-x64.exe ships beside the MSI and carries THAT
-#      MSI, built after it is signed (T2198); a real setup is built around a
-#      fixture package here and the embed check is shown to fail.
+#   H  Ghoztty-Setup-<version>-x64.exe ships beside the MSI and carries THE
+#      published portable ZIP, built after it from the signed payload (T2198,
+#      T4162); a real setup is built around a fixture package here and the
+#      embed check is shown to fail.
 #   (D, the on-box -DryRun publish end to end, went with that publish in T1328.)
 #
 # Read-only apart from zig-out artifact files and a temp dir; never launches
@@ -1130,11 +1131,14 @@ if (-not $bash) {
 }
 
 # ============================================================================
-"== H: the release ships Ghoztty-Setup beside the MSI, carrying THAT MSI (T2198)"
+"== H: the release ships Ghoztty-Setup carrying THE published portable ZIP (T2198, T4162)"
 # ============================================================================
-# The setup exe (T2197) embeds the package it installs, so it can only be
-# built once the MSI exists - and once it is SIGNED, or the setup would carry
-# bytes nobody can download. H1-H6 pin the order and the publish; H7-H11 build
+# The setup exe (T2197) embeds the package it installs. Since T4162 that is
+# the portable ZIP, laid out as the side-by-side install (T4157); before it,
+# the MSI. So the setup can only be built once the ZIP exists - built from
+# the SIGNED payload, or the setup would carry bytes nobody can download.
+# The MSI is still published beside it. H1-H6 pin the order and the publish;
+# H12 is the negative of the switch: no release setup embeds the MSI. H7-H11 build
 # a real setup around a fixture package on this box (no wixl needed: the
 # embed does not care what the bytes are) and prove the embed check both
 # passes and FAILS, and that `zig build setup` installs nothing but the setup
@@ -1148,18 +1152,23 @@ Assert "H2 workflow verifies, uploads and publishes it (create AND re-upload)" (
     ($wf -match '"\$MSI" "\$SETUP" "\$ZIP" "\$SYMBOLS"\s*\r?\n\s*fi'))
 Assert "H3 shared script names it" ($shared -match 'SETUP="\$OUT_DIR/Ghoztty-Setup-\$SEMVER-x64\.exe"')
 $iMsiSign = $shared.IndexOf('bash "$SCRIPT_DIR/sign-artifacts.sh" "$MSI"')
-$iSetupBuild = $shared.IndexOf('zig build setup "${ZIG_ARGS[@]}" "-Dsetup-msi=$MSI"')
+$iSetupBuild = $shared.IndexOf('zig build setup "${ZIG_ARGS[@]}" "-Dsetup-zip=$ZIP"')
 $iSetupSign = $shared.IndexOf('bash "$SCRIPT_DIR/sign-artifacts.sh" "$SETUP"')
 $iZip = $shared.IndexOf('bash "$SCRIPT_DIR/build-portable-zip.sh"')
-Assert "H4 the setup is built from the MSI only AFTER the MSI is signed ($iMsiSign < $iSetupBuild)" (
-    $iMsiSign -ge 0 -and $iSetupBuild -gt $iMsiSign)
-$verifyCalls = [regex]::Matches($shared, 'verify-setup-embed\.py" "\$SETUP" "\$MSI"').Count
-$iVerifyLast = $shared.LastIndexOf('verify-setup-embed.py" "$SETUP" "$MSI"')
+$iPayloadSign = $shared.IndexOf('bash "$SCRIPT_DIR/sign-artifacts.sh" \')
+Assert "H4 the setup is built from the ZIP only AFTER the ZIP is built from the signed payload ($iPayloadSign < $iZip < $iSetupBuild)" (
+    $iPayloadSign -ge 0 -and $iZip -gt $iPayloadSign -and $iSetupBuild -gt $iZip -and $iMsiSign -ge 0)
+$verifyCalls = [regex]::Matches($shared, 'verify-setup-embed\.py" "\$SETUP" "\$ZIP"').Count
+$iVerifyLast = $shared.LastIndexOf('verify-setup-embed.py" "$SETUP" "$ZIP"')
 Assert "H5 the setup is signed, and its embed checked before AND after signing ($verifyCalls checks)" (
     $iSetupSign -gt $iSetupBuild -and $verifyCalls -ge 2 -and $iVerifyLast -gt $iSetupSign)
 Assert "H6 the setup is built with the named step (never a bare zig build) and the release flags" (
-    $iSetupBuild -ge 0 -and $iSetupBuild -lt $iZip -and
+    $iSetupBuild -ge 0 -and
     ((Get-Content -LiteralPath (Join-Path $Repo 'build.zig') -Raw) -match 'b\.step\("setup",'))
+# T4162: the switch itself. A setup carrying the MSI would run Windows
+# Installer on a new machine and never lay down the side-by-side layout.
+Assert "H12 no release setup embeds the MSI any more (-Dsetup-msi absent from the shared script)" (
+    $shared -notmatch '-Dsetup-msi' -and $shared -notmatch 'verify-setup-embed\.py" "\$SETUP" "\$MSI"')
 
 $zigH = Get-Command zig -ErrorAction SilentlyContinue
 $verifyPy = Join-Path $Repo 'dist\windows-installer\verify-setup-embed.py'
@@ -1187,14 +1196,15 @@ if (-not $pyExe) {
     # A fixture package: random bytes, so it cannot occur in the exe by chance.
     $fixture = New-Object byte[] 65536
     (New-Object Random 2198).NextBytes($fixture)
-    $fixturePath = Join-Path $hWork 'fixture.msi'
+    # Named like the release ZIP, because the setup reads its version off it.
+    $fixturePath = Join-Path $hWork 'Ghoztty-portable-9.9.9-x64.zip'
     [IO.File]::WriteAllBytes($fixturePath, $fixture)
     $hLog = Join-Path $hWork 'zig-build-setup.log'
     Push-Location $Repo
     try {
         # Same redirect shape as build-locked-artifact.ps1: zig's stderr as
         # strings, never ErrorRecords, and the exit code read straight after.
-        & zig build setup -Dapp-runtime=win32 -Doptimize=Debug "-Dsetup-msi=$fixturePath" --prefix $hPrefix 2>&1 |
+        & zig build setup -Dapp-runtime=win32 -Doptimize=Debug "-Dsetup-zip=$fixturePath" --prefix $hPrefix 2>&1 |
             ForEach-Object { $_.ToString() } | Set-Content -LiteralPath $hLog -Encoding UTF8
         $hRc = $LASTEXITCODE
     } finally { Pop-Location }
@@ -1220,7 +1230,7 @@ if (-not $pyExe) {
             $r.Code -eq 0 -and $r.Text -match 'byte for byte')
         $flipped = [byte[]]$fixture.Clone()
         $flipped[32768] = $flipped[32768] -bxor 0xFF
-        $flippedPath = Join-Path $hWork 'flipped.msi'
+        $flippedPath = Join-Path $hWork 'flipped.zip'
         [IO.File]::WriteAllBytes($flippedPath, $flipped)
         $r = Invoke-VerifyEmbed $hSetup $flippedPath
         Assert "H9 negative control: a package that differs by one byte is NOT embedded (rc=$($r.Code))" (

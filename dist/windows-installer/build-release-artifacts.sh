@@ -16,9 +16,10 @@
 #
 # Produces, in --out-dir (default zig-out):
 #   Ghoztty-<semver>-x64.msi           per-user installer (build-msi.sh)
-#   Ghoztty-Setup-<semver>-x64.exe     the installer's front door: embeds that
-#                                      MSI and runs it (T2197/T2198)
 #   Ghoztty-portable-<semver>-x64.zip  no-installer layout (build-portable-zip.sh)
+#   Ghoztty-Setup-<semver>-x64.exe     the installer's front door: embeds that
+#                                      ZIP and lays it out as the side-by-side
+#                                      install (T2197/T4157/T4162)
 #   Ghoztty-symbols-<semver>-x64.zip   PDBs + images as a symbol store
 #                                      (build-symbols-zip.py, T1936)
 #
@@ -41,7 +42,7 @@
 #                 it does.
 #
 # Requires: wixl + msiinfo + python3 (packaging), and zig (the exe unless
-# --skip-build; the setup exe, which embeds the MSI, always). Everything runs on Linux/macOS -- no Windows box needed.
+# --skip-build; the setup exe, which embeds the portable ZIP, always). Everything runs on Linux/macOS -- no Windows box needed.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -223,39 +224,49 @@ bash "$SCRIPT_DIR/build-msi.sh" --skip-build \
 # inside it were signed before it was built.
 bash "$SCRIPT_DIR/sign-artifacts.sh" "$MSI" || exit 1
 
-# -- 2a. the setup exe (T2198) -------------------------------------------
-# Ghoztty-Setup-<semver>-x64.exe is the installer's front door (T2197): it
-# runs the MSI itself, so a refusal is explained in Ghoztty's own dialog
-# instead of a window that flashes and vanishes. It EMBEDS the package, so it
-# is built only now, from the MSI exactly as published -- signed. The MSI stays
-# a release asset: it is the in-app updater's payload (T1178) and the
-# managed-deployment download.
-#
-# `zig build setup`, never a bare `zig build`: the named step installs ONLY
-# the setup exe. ghoztty.exe, the twin and the agent in zig-out/bin are signed
-# by now, and a full install would copy the unsigned cached images back over
-# them, under the portable ZIP and the symbol store built below.
-echo "==> setup exe"
-command -v zig >/dev/null || { echo "error: zig not found (the setup exe is built after the MSI, even under --skip-build)" >&2; exit 1; }
-SETUP_BUILT="$REPO_ROOT/zig-out/bin/ghoztty-setup.exe"
-rm -f "$SETUP_BUILT"
-zig build setup "${ZIG_ARGS[@]}" "-Dsetup-msi=$MSI"
-[[ -f "$SETUP_BUILT" ]] || { echo "error: zig build setup produced no $SETUP_BUILT" >&2; exit 1; }
-cp "$SETUP_BUILT" "$SETUP"
-# The one assertion that makes the pair one install: the setup carries the
-# published MSI's bytes, unaltered. Checked before the setup is signed, and
-# again after (a signature appends to the image and must not touch the
-# payload), so the file that ships is the file that was checked.
-python3 "$SCRIPT_DIR/verify-setup-embed.py" "$SETUP" "$MSI"
-bash "$SCRIPT_DIR/sign-artifacts.sh" "$SETUP" || exit 1
-python3 "$SCRIPT_DIR/verify-setup-embed.py" "$SETUP" "$MSI"
-
+# -- 2a. the portable ZIP ------------------------------------------------
+# Before the setup exe, because the setup carries it (step 2b).
 echo "==> portable ZIP"
 bash "$SCRIPT_DIR/build-portable-zip.sh" \
   --semver "$SEMVER" --stamp "$STAMP" --out "$ZIP"
 
-# -- 2b. symbols --------------------------------------------------------
-# The two packages above are PDB-free on purpose (D64), which left a shipped
+# -- 2b. the setup exe (T2198, T4162) ------------------------------------
+# Ghoztty-Setup-<semver>-x64.exe is the installer's front door (T2197). It
+# EMBEDS the portable ZIP and lays it out as the side-by-side install (T4157):
+# the stable launchers at the root, app-<semver>\ beside them, current.json,
+# the shortcut, the PATH and Apps and Features entries, uninstall.exe. That
+# layout updates by unpacking the next version beside the running one, with
+# no Windows Installer in the path. Until T4162 the setup embedded the MSI; it
+# moved once an MSI-installed copy converts itself on its next update
+# (T4164/T4165). A side-by-side setup run over a root the MSI owns refuses it
+# and tells the user to update from inside Ghoztty, which does that.
+#
+# Built from the ZIP exactly as published, which step 2a built from the
+# payload signed in step 1b. The MSI stays a release asset: a not-yet-migrated
+# MSI install's in-app updater reads this channel, and managed deployment
+# (msiexec /i) downloads it.
+#
+# `zig build setup`, never a bare `zig build`: the named step installs ONLY
+# the setup exe. ghoztty.exe, the twin and the agent in zig-out/bin are signed
+# by now, and a full install would copy the unsigned cached images back over
+# them, under the symbol store built below.
+echo "==> setup exe"
+command -v zig >/dev/null || { echo "error: zig not found (the setup exe is built after the packages, even under --skip-build)" >&2; exit 1; }
+SETUP_BUILT="$REPO_ROOT/zig-out/bin/ghoztty-setup.exe"
+rm -f "$SETUP_BUILT"
+zig build setup "${ZIG_ARGS[@]}" "-Dsetup-zip=$ZIP"
+[[ -f "$SETUP_BUILT" ]] || { echo "error: zig build setup produced no $SETUP_BUILT" >&2; exit 1; }
+cp "$SETUP_BUILT" "$SETUP"
+# The one assertion that makes the pair one install: the setup carries the
+# published ZIP's bytes, unaltered. Checked before the setup is signed, and
+# again after (a signature appends to the image and must not touch the
+# payload), so the file that ships is the file that was checked.
+python3 "$SCRIPT_DIR/verify-setup-embed.py" "$SETUP" "$ZIP"
+bash "$SCRIPT_DIR/sign-artifacts.sh" "$SETUP" || exit 1
+python3 "$SCRIPT_DIR/verify-setup-embed.py" "$SETUP" "$ZIP"
+
+# -- 2c. symbols --------------------------------------------------------
+# The packages above are PDB-free on purpose (D64), which left a shipped
 # build with no symbols anywhere: a stack from a user's hot or hung app was
 # bare ghoztty+0x... offsets for good (T1936). The PDBs are kept here
 # instead, as a third asset laid out as a symbol store. After signing, so the

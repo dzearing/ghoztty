@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-06T20:02:41-08:00",
-    "commit":  "53bd592577",
+    "generated":  "2026-12-06T20:56:26-08:00",
+    "commit":  "256cfc1326",
     "uncommitted":  [
 
                     ],
@@ -708,7 +708,7 @@
                   "src/build/GhosttyRemoteBackendE2e.zig":  "b69957cbe2c014c6cffd7fc7c6952124e50210fec61e414b8aabfbcf7036159b",
                   "src/build/GhosttyRemoteTestClient.zig":  "ed0c4739290471d1c02db3dc73da5d2f5412f473f9add62f3ee98c99dc8cf62c",
                   "src/build/GhosttyResources.zig":  "e81cc12f5318e0d5fae0fd9f8300a946e1a958e16213ff3f14db727973c3e3b6",
-                  "src/build/GhosttySetup.zig":  "4799baabab676f90c1fffe2eb0034cd6cab8f0e4603aada322a3773cb1524585",
+                  "src/build/GhosttySetup.zig":  "a10c5cbef41e563c392b13b0f57705dc8fc6071ccb673b4bbb5e94bbedfb88d2",
                   "src/build/GhosttyWebdata.zig":  "7a497ac4f76d833eb9ec7c0df76cad8d5a53cc6b4dd8534bee89ef3f6a9c6b88",
                   "src/build/GhosttyWp4E2e.zig":  "d838f190322f987f3bca7ac98cf00e7b81566fe758dfa4a26846edb80736ed0d",
                   "src/build/GhosttyXCFramework.zig":  "c3e1e8166b78452d8bf93806955b3b428f64862eabd3ef21f45886ccd94b3053",

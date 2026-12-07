@@ -1,9 +1,10 @@
 //! `ghoztty-setup.exe` - the installer's front door (T2197;
 //! `src/apprt/win32/setup_main.zig`). Windows targets only.
 //!
-//! It embeds the MSI named by `-Dsetup-msi` (release-windows.yml publishes it
-//! as `Ghoztty-Setup-<version>-x64.exe`, T2198), or with `-Dsetup-zip` the
-//! release ZIP it lays out as the side-by-side install (T4157). Either way it
+//! It embeds the release ZIP named by `-Dsetup-zip` and lays it out as the
+//! side-by-side install (T4157; release-windows.yml publishes that as
+//! `Ghoztty-Setup-<version>-x64.exe` since T4162), or with `-Dsetup-msi` an
+//! MSI it runs (T2198, what the release published before). Either way it
 //! also embeds the stable launchers (T4117) and its own package-less twin,
 //! `uninstall.exe`, which the side-by-side install writes at its root.
 //! Without either option it is built with no package, which is what every dev build and the acceptance script

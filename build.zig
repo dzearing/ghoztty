@@ -384,7 +384,7 @@ pub fn build(b: *std.Build) !void {
 
                 // T2197: the installer's front door. Built beside the exe for
                 // the acceptance script and release-windows.yml (which passes
-                // -Dsetup-msi); never installed by the MSI itself.
+                // -Dsetup-zip since T4162); never installed by the MSI itself.
                 // T4157: the setup embeds the side-by-side launchers (T4117),
                 // so they are linked first.
                 const launcher = buildpkg.GhosttyLauncher.init(b, &config);
@@ -393,12 +393,12 @@ pub fn build(b: *std.Build) !void {
                 install_unlock.guardArtifact(setup.install_step);
                 install_unlock.guardArtifact(setup.uninstaller_step);
 
-                // T2198: `zig build setup -Dsetup-msi=<msi>` installs ONLY the
-                // setup exe. The release builds it after the MSI is signed,
-                // and by then the exe, twin and agent in zig-out/bin are
-                // signed too: a full `zig build` would copy the unsigned
+                // T2198: `zig build setup -Dsetup-zip=<zip>` installs ONLY the
+                // setup exe. The release builds it after the portable ZIP
+                // (T4162), and by then the exe, twin and agent in zig-out/bin
+                // are signed: a full `zig build` would copy the unsigned
                 // cached images back over them.
-                b.step("setup", "Build ghoztty-setup.exe alone (T2198; embeds -Dsetup-msi)")
+                b.step("setup", "Build ghoztty-setup.exe alone (T2198; embeds -Dsetup-zip or -Dsetup-msi)")
                     .dependOn(&setup.install_step.step);
 
                 // T4117 (T4088 step 1): the side-by-side install's stable

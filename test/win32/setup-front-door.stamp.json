@@ -1,8 +1,8 @@
 {
     "guard":  "setup-front-door",
     "script":  "test/win32/setup-front-door.ps1",
-    "generated":  "2026-12-06T18:03:41-08:00",
-    "commit":  "8a1b4db44a",
+    "generated":  "2026-12-06T20:57:01-08:00",
+    "commit":  "256cfc1326",
     "uncommitted":  [
                         "src/build/GhosttySetup.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/dialog_app.zig":  "bdba26f9c586c3d8ea807d037380730be9561857ff11f3daf55d2632cacce42f",
                   "src/apprt/win32/setup_main.zig":  "856c85f888be948b8893342eca5a6b3d6a4c269283366c4180a75bd532dbd25e",
                   "src/apprt/win32/setup_result.zig":  "851e1ca5e48e98682a5145ffd7075d5e1ba89471029999f252a0c386fd70f79d",
-                  "src/build/GhosttySetup.zig":  "4799baabab676f90c1fffe2eb0034cd6cab8f0e4603aada322a3773cb1524585",
+                  "src/build/GhosttySetup.zig":  "a10c5cbef41e563c392b13b0f57705dc8fc6071ccb673b4bbb5e94bbedfb88d2",
                   "src/setup_main.zig":  "0390c3c4a321456898573dd241e780e653274bb8a603be7318352f3f898e9b0c",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b"
               },

@@ -1,14 +1,15 @@
 {
     "guard":  "release-symbols",
     "script":  "test/win32/release-symbols.ps1",
-    "generated":  "2026-12-06T18:03:26-08:00",
-    "commit":  "8a1b4db44a",
+    "generated":  "2026-12-06T20:56:46-08:00",
+    "commit":  "256cfc1326",
     "uncommitted":  [
+                        ".github/workflows/release-windows.yml",
                         "dist/windows-installer/build-release-artifacts.sh"
                     ],
     "files":  {
-                  ".github/workflows/release-windows.yml":  "ecec7a15712ba6cc1a0940832c6d0251e33be6f1118c3fbd81e9a089fb7f3ca2",
-                  "dist/windows-installer/build-release-artifacts.sh":  "281c24283c0dc4baf674592b2416917d0fb8d975f2f67945cff122d49f45928a",
+                  ".github/workflows/release-windows.yml":  "8141dea62f96afbacec1ededcde5b7e2606563c6de5424b40668537204ce29de",
+                  "dist/windows-installer/build-release-artifacts.sh":  "10585e5090ca12a71cc717f0d0eb23d5c9aea8fe179be4efb756ece53cd43b80",
                   "dist/windows-installer/build-symbols-zip.py":  "b03fd147943cfcdaa8adb366d3e00e831e796ee21e70b73f68439622bbe377a5",
                   "dist/windows-installer/upload-symbols-sentry.sh":  "1046b31182f6336cc743e727cd1baadb89a45ab07d137c5ef251e5fe11a2f021",
                   "scripts/fetch-symbols.ps1":  "33ea1e1fcef7c475b9aa9757da23487b01ee54257ab03f1601e03bc242128a6e",

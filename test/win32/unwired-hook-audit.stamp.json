@@ -1,13 +1,13 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-06T20:05:45-08:00",
-    "commit":  "53bd592577",
+    "generated":  "2026-12-06T20:55:49-08:00",
+    "commit":  "256cfc1326",
     "uncommitted":  [
 
                     ],
     "files":  {
-                  "build.zig":  "040e6a2a33b04d7098d131b3751a0c8931ec5b487a8c485bb07a21ba214d9e03",
+                  "build.zig":  "3f4745a120d1c456df1a2003f4e0389824e3b0a713343829c0d7611f78ab9656",
                   "src/agent_main.zig":  "99e6cb028e2b775a2d08465c84314b7ab3d525262d4d07119a2d170bc71db940",
                   "src/App.zig":  "f37fc79030cbe520bca8c44853c6c4fc4e95ecf9a7bc2f5b626b6dd44e24afe4",
                   "src/apprt.zig":  "a96054dc24dea9d7329e9ffe4fac84e09f29cb09cd58bbdf2e0c6b4e742a5a46",
@@ -709,7 +709,7 @@
                   "src/build/GhosttyRemoteBackendE2e.zig":  "b69957cbe2c014c6cffd7fc7c6952124e50210fec61e414b8aabfbcf7036159b",
                   "src/build/GhosttyRemoteTestClient.zig":  "ed0c4739290471d1c02db3dc73da5d2f5412f473f9add62f3ee98c99dc8cf62c",
                   "src/build/GhosttyResources.zig":  "e81cc12f5318e0d5fae0fd9f8300a946e1a958e16213ff3f14db727973c3e3b6",
-                  "src/build/GhosttySetup.zig":  "4799baabab676f90c1fffe2eb0034cd6cab8f0e4603aada322a3773cb1524585",
+                  "src/build/GhosttySetup.zig":  "a10c5cbef41e563c392b13b0f57705dc8fc6071ccb673b4bbb5e94bbedfb88d2",
                   "src/build/GhosttyWebdata.zig":  "7a497ac4f76d833eb9ec7c0df76cad8d5a53cc6b4dd8534bee89ef3f6a9c6b88",
                   "src/build/GhosttyWp4E2e.zig":  "d838f190322f987f3bca7ac98cf00e7b81566fe758dfa4a26846edb80736ed0d",
                   "src/build/GhosttyXCFramework.zig":  "c3e1e8166b78452d8bf93806955b3b428f64862eabd3ef21f45886ccd94b3053",
@@ -1697,7 +1697,7 @@
                   "test/win32/relay-account.ps1":  "aeda41ced1deeedcf6a9a0c1cbd0d9caafff4b1c341a6bb521eaedd6ca5bbdbf",
                   "test/win32/relay-signin-live.ps1":  "94bad10f442e2ce59e55993c5b9b0691bdeb86f58f41dccb4b1b62f3fe4c6d61",
                   "test/win32/relay-window-relaunch.ps1":  "4beadd83eb1cd6cba1975068b4182453fd6263c391533c9f21b5d42b850b1341",
-                  "test/win32/release-artifacts.ps1":  "ffe298c3a16e48c960dca2b29c8a1b11af09fecf9eb511fb6fa0c24e27ad5200",
+                  "test/win32/release-artifacts.ps1":  "b689007fe0ca5c2f86177bdd76bee872b6feb14ad631f4c36e9c7f4385362114",
                   "test/win32/release-parity.ps1":  "92babe2c0e154c766dd02f9578073f6a04ec281ee706aa8a8dc83c505d579f9f",
                   "test/win32/release-symbols.ps1":  "6b0c36edb27781bd1d45c70efd5d7a751505e37f1ba17f959756dfa97dc8c383",
                   "test/win32/remote-cwd-follow.ps1":  "321a7f5001288ccde0fdb0f3045e43e50a0818d4cdb2cdd56c1a2285502bc100",
@@ -1762,7 +1762,7 @@
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
                   "test/win32/settings-window.ps1":  "22925dede4a695de57bc9f13387b9884092a9fb0cb5c34caf85728d5781cea89",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
-                  "test/win32/setup-sbs.ps1":  "b1f398c2dd458867d994217db5459cf8b3aac7fc930539c9b9ea577fe8646e78",
+                  "test/win32/setup-sbs.ps1":  "bdecf65f2fdc1dc8ae182cd7c8430e90e5674cd4438dbba2eba06389d7f95d3a",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
                   "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",
