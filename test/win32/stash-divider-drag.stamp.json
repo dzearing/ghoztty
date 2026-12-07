@@ -1,15 +1,15 @@
 {
     "guard":  "stash-divider-drag",
     "script":  "test/win32/stash-divider-drag.ps1",
-    "generated":  "2026-12-07T10:17:34-08:00",
-    "commit":  "bf917bc30e",
+    "generated":  "2026-12-07T11:50:27-08:00",
+    "commit":  "ebf09054b0",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stash.zig":  "9630f313b9811db3497998a01772b4dce32497326ba99fdef7a2c883f48530cb",
                   "src/apprt/win32/split_resize.zig":  "d3eae03a488e5b2375a45eb9d983cb85adc66553a588892cc0298abff66b3c1d",
-                  "src/apprt/win32/Window.zig":  "db4e0a17805f254dbec9e13d32f69531e4b6e363973a0667147404c2313c458b",
+                  "src/apprt/win32/Window.zig":  "f051cd51cece1a6005542bf8e5607e6327b085937ff3d838acaa07770cac22ef",
                   "test/win32/stash-divider-drag.ps1":  "4134757458d5901fb054ee6b8c547fad766e904db689f03a7cebae7151354a79"
               },
     "code":  {

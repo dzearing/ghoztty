@@ -12,6 +12,7 @@ const apprt = @import("../../apprt.zig");
 const input = @import("../../input.zig");
 
 const App = @import("App.zig");
+const brush_cache = @import("brush_cache.zig");
 const occlusion = @import("occlusion.zig");
 const pace_cap = @import("../../renderer/pace.zig");
 const remote_session = @import("remote_session.zig");
@@ -1282,6 +1283,9 @@ strip_label_dc: ?w32.HDC = null,
 strip_label_height: i32 = 0,
 strip_label_across: ?*anyopaque = null,
 strip_label_down: ?*anyopaque = null,
+/// The strip band's fill and its hovered fill (T2996), kept across paints.
+strip_brush: brush_cache.CachedBrush = .{},
+strip_hover_brush: brush_cache.CachedBrush = .{},
 
 /// The carousel slide under way (T2102): the cards gliding to their new slots
 /// after a stack's run changed. Null at rest.
@@ -2957,6 +2961,8 @@ fn releaseWindowBound(self: *Window) void {
     self.flat_desk.deinit();
     self.pane_desk.deinit();
     self.dropStripLabelFonts();
+    self.strip_brush.deinit();
+    self.strip_hover_brush.deinit();
     if (self.strip_label_dc) |dc| _ = w32.DeleteDC(dc);
     self.strip_label_dc = null;
     self.strip_labels.deinit(self.app.core_app.alloc);
@@ -11506,8 +11512,7 @@ fn paintStripFace(self: *Window, view: *PaneView) bool {
     // The name along it, laid out over the face as the strip lays it out
     // over itself.
     const axis = face.axis;
-    if (self.stripFont(if (axis == .horizontal) 2700 else 0)) |font| {
-        defer _ = w32.DeleteObject(font);
+    if (self.stripLabelFont(axis == .horizontal)) |font| {
         const old_mode = w32.SetBkMode(painting.dc, w32.TRANSPARENT);
         defer _ = w32.SetBkMode(painting.dc, old_mode);
         const ink = pane_stack_strip.inkRgb(strip_rgb, color_math.isLight(bg), false);
@@ -11835,8 +11840,7 @@ fn declareStripFace(
     var name_pic: ?chrome_comp.FacePic = null;
     if (f.begin(nw, nh, nw, nh)) |p| {
         for (0..p.frame.h) |y| @memset(p.frame.row(y), 0);
-        if (self.stripFont(if (horiz) 2700 else 0)) |font| {
-            defer _ = w32.DeleteObject(font);
+        if (self.stripLabelFont(horiz)) |font| {
             const old_mode = w32.SetBkMode(p.dc, w32.TRANSPARENT);
             defer _ = w32.SetBkMode(p.dc, old_mode);
             self.paintStripLabel(p.dc, view, .{ .left = 0, .top = 0, .right = nw, .bottom = nh }, axis, font, .{ .r = 255, .g = 255, .b = 255 });
@@ -12023,8 +12027,7 @@ fn declareMovingStrip(self: *Window, view: *PaneView) bool {
     var name_pic: ?chrome_comp.FacePic = null;
     if (f.begin(nw, nh, nw, nh)) |pt| {
         for (0..pt.frame.h) |y| @memset(pt.frame.row(y), 0);
-        if (self.stripFont(if (horiz) 2700 else 0)) |font| {
-            defer _ = w32.DeleteObject(font);
+        if (self.stripLabelFont(horiz)) |font| {
             const old_mode = w32.SetBkMode(pt.dc, w32.TRANSPARENT);
             defer _ = w32.SetBkMode(pt.dc, old_mode);
             self.paintStripLabel(pt.dc, view, .{ .left = 0, .top = 0, .right = nw, .bottom = nh }, axis, font, .{ .r = 255, .g = 255, .b = 255 });
@@ -15687,19 +15690,13 @@ fn paintStripBandsAndNames(self: *Window, hdc: w32.HDC, bands: bool) void {
     // card's is the card, whose hover changes only the ink (T2519).
     const strip_rgb = self.stripFace(bg, false);
     const hover_rgb = self.stripFace(bg, true);
-    const brush = w32.CreateSolidBrush(w32.RGB(strip_rgb.r, strip_rgb.g, strip_rgb.b)) orelse return;
-    defer _ = w32.DeleteObject(brush);
-    const hover_brush = w32.CreateSolidBrush(w32.RGB(hover_rgb.r, hover_rgb.g, hover_rgb.b)) orelse return;
-    defer _ = w32.DeleteObject(hover_brush);
+    // Both kept across paints, keyed on what they were made for (T2996): this
+    // runs on every paint of a window with tucked panes.
+    const brush = self.strip_brush.get(w32.RGB(strip_rgb.r, strip_rgb.g, strip_rgb.b)) orelse return;
+    const hover_brush = self.strip_hover_brush.get(w32.RGB(hover_rgb.r, hover_rgb.g, hover_rgb.b)) orelse return;
     // One face turned to read down a tall strip, one level for a short one.
-    const across = self.stripFont(0);
-    defer if (across) |f| {
-        _ = w32.DeleteObject(f);
-    };
-    const down = self.stripFont(2700);
-    defer if (down) |f| {
-        _ = w32.DeleteObject(f);
-    };
+    const across = self.stripLabelFont(false);
+    const down = self.stripLabelFont(true);
     const old_mode = w32.SetBkMode(hdc, w32.TRANSPARENT);
     defer _ = w32.SetBkMode(hdc, old_mode);
 
@@ -15877,10 +15874,14 @@ fn stripFace(self: *Window, bg: color_math.Rgb, hovered: bool) color_math.Rgb {
 }
 
 /// The strip label's face (Mac's 11 pt semibold), turned `escapement`
-/// tenths of a degree. Caller deletes it.
+/// tenths of a degree. Caller deletes it; paint paths take the cached pair
+/// through `stripLabelFont` instead.
 fn stripFont(self: *Window, escapement: i32) ?*anyopaque {
     const face = std.unicode.utf8ToUtf16LeStringLiteral(type_ramp.face);
     const height: i32 = @intFromFloat(@round(pane_stack_strip.label_dip * self.scale));
+    // Every face made is logged (T2996): pane-stack-strip.ps1 D10 holds a
+    // window to one pair at one scale, however often its strips repaint.
+    log.info("strip label face made hwnd=0x{x} escapement={d} height={d}", .{ @intFromPtr(self.hwnd), escapement, height });
     return w32.CreateFontW(
         -height, // cHeight (negative = character height)
         0, // cWidth
@@ -16119,15 +16120,29 @@ fn stripLabelDc(self: *Window) ?w32.HDC {
         _ = w32.SetTextColor(dc, w32.RGB(255, 255, 255));
         self.strip_label_dc = dc;
     }
+    if (!self.refreshStripLabelFonts()) return null;
+    return self.strip_label_dc;
+}
+
+/// Make the window's pair of strip faces current for its scale: made once,
+/// and again only when the scale moves the face's pixel height. False when
+/// GDI will not make either.
+fn refreshStripLabelFonts(self: *Window) bool {
     const height: i32 = @intFromFloat(@round(pane_stack_strip.label_dip * self.scale));
     if (height != self.strip_label_height or self.strip_label_across == null or self.strip_label_down == null) {
         self.dropStripLabelFonts();
         self.strip_label_across = self.stripFont(0);
         self.strip_label_down = self.stripFont(2700);
         self.strip_label_height = height;
-        if (self.strip_label_across == null or self.strip_label_down == null) return null;
     }
-    return self.strip_label_dc;
+    return self.strip_label_across != null and self.strip_label_down != null;
+}
+
+/// The strip face for a name reading down (`down`) or across, from the
+/// window's cached pair (T2996). The window owns it: never delete it.
+fn stripLabelFont(self: *Window, down: bool) ?*anyopaque {
+    if (!self.refreshStripLabelFonts()) return null;
+    return if (down) self.strip_label_down else self.strip_label_across;
 }
 
 fn dropStripLabelFonts(self: *Window) void {

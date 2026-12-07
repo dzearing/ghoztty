@@ -50,6 +50,8 @@
 #       not the D3 click)
 #   D5) T2120: a strip dropped in a gap between two other items of its row
 #       moves the pane there (tree order from +list), same HWND
+#   D10) T2996: across D1-D9's repaints the window made its two strip faces
+#       once (log: strip label face made hwnd=...), not on every strip paint
 #   D6) T2120: a strip dropped at the screen's right edge opens a window of
 #       its own over the right half of the work area, holding that pane
 #   D8) T2282 (Mac 8aedaae61, `aStripWithABannerIsTheSameGlassTopToBottom`),
@@ -805,6 +807,18 @@ try {
         & $exe +send-keys --target=$($t.Name) C-c 2>&1 | Out-Null
         Start-Sleep -Milliseconds 600
     }
+
+    # ---- D10: one pair of strip faces, however often the strips repaint -------
+    # T2996: D1-D9 repaint the strips dozens of times (hover in and out, every
+    # banner and title change). The window keeps its two strip faces (across
+    # and down) at one scale; before T2996 every strip paint made and deleted
+    # both. The app logs each face it makes, with its window.
+    Say '== D10: strip faces made once'
+    $faceLog = Join-Path $tmp 'ghoztty\ghoztty-debug.log'
+    $topHex = '0x{0:x}' -f [int64]$top
+    $faces = @(Get-Content -Path $faceLog -ErrorAction SilentlyContinue | Where-Object { $_ -match "strip label face made hwnd=$topHex " })
+    Say ("      {0} strip face(s) made for window {1} across D1-D9" -f $faces.Count, $topHex)
+    Assert ($faces.Count -ge 1 -and $faces.Count -le 2) "D10: the window made its strip faces once (one across + one down) across every repaint of D1-D9, not per paint ($($faces.Count) made)"
 
     # ---- D3: a click on the strip brings the pane on show ----------------------
     Say '== D3: strip click'
