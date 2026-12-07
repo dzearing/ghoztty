@@ -48,6 +48,23 @@
 //!                                   %LOCALAPPDATA%\Start Menu\Programs.
 //!   GHOZTTY_SETUP_LAUNCH=0        - do not open Ghoztty after installing.
 //!   GHOZTTY_SETUP_CONFIRM=yes|no  - answer the uninstall's "close Ghoztty?".
+//!   GHOZTTY_SETUP_ROOT=<dir>      - install into this root instead of
+//!                                   %LOCALAPPDATA%\Programs\<product>
+//!                                   (acceptance points it at a throwaway
+//!                                   MSI install, T4167).
+//!   GHOZTTY_SETUP_RESTART=restart|later - answer the restart offer made to
+//!                                   an MSI install's open windows (T4167).
+//!
+//! OVER AN MSI INSTALL (T4167). A root that an installed Ghoztty MSI product
+//! claims (`msi_migrate.productAt`) is converted in place by the same
+//! migration an update takes (`msi_migrate.migrate`, T4164): the new version
+//! beside the MSI files, the MSI's files moved aside (a running app and agent
+//! keep running from them, so no session ends), `msiexec /x`, then the
+//! side-by-side launchers and registrations. Windows of the old app are found
+//! BEFORE the move renames its image, and are offered the installer's usual
+//! restart (`install_restart.offer`) instead of a second copy being opened
+//! beside them. A root no installed product claims (a portable unpack) is
+//! still refused: there is nothing to retire and nothing that says it is ours.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -56,6 +73,8 @@ const ConfirmDialog = @import("ConfirmDialog.zig");
 const setup_result = @import("setup_result.zig");
 const update_apply = @import("update_apply.zig");
 const setup_sbs = @import("setup_sbs.zig");
+const msi_migrate = @import("msi_migrate.zig");
+const install_restart = @import("install_restart.zig");
 const payload = @import("setup_payload");
 
 // The root (`src/setup_main.zig`) declares `ghoztty_dialog_app_less`: the
@@ -286,8 +305,17 @@ fn places(arena: std.mem.Allocator) !setup_sbs.Places {
         const self = setup_sbs.selfPath(arena) catch break :blk null;
         if (!std.ascii.eqlIgnoreCase(std.fs.path.basename(self), setup_sbs.uninstaller_name)) break :blk null;
         break :blk std.fs.path.dirname(self);
-    } orelse try std.fs.path.join(arena, &.{ local, "Programs", id.product });
+    } orelse rootSeam(arena) orelse try std.fs.path.join(arena, &.{ local, "Programs", id.product });
     return .{ .root = root, .start_menu = start_menu, .sandbox_key = sandbox, .id = id };
+}
+
+fn rootSeam(arena: std.mem.Allocator) ?[]const u8 {
+    if (comptime builtin.mode != .Debug) return null;
+    const raw = std.process.getEnvVarOwned(arena, "GHOZTTY_SETUP_ROOT") catch return null;
+    const root = std.mem.trim(u8, raw, " \t\r\n");
+    if (root.len == 0) return null;
+    log.warn("GHOZTTY_SETUP_ROOT={s}", .{root});
+    return root;
 }
 
 fn sandboxKey(arena: std.mem.Allocator) ?[]const u8 {
@@ -338,22 +366,86 @@ fn runSbsInstall(arena: std.mem.Allocator, zip: SbsZip) u32 {
 
     setup_sbs.install(arena, p, images, zip_path, zip.version) catch |err| {
         log.err("side-by-side install failed: {s}", .{@errorName(err)});
+        if (err == error.OtherInstall) {
+            if (migrateMsiRoot(arena, p, zip_path, zip.version)) |code| return code;
+        }
         var buf: [update_apply.max_failure_message]u8 = undefined;
         const text = if (err == error.OtherInstall)
-            std.fmt.bufPrint(&buf, "Ghoztty is already installed in {s} by its earlier installer. Update it from inside Ghoztty instead; it moves to the new layout on its own.", .{p.root}) catch "Ghoztty is already installed by its earlier installer."
+            std.fmt.bufPrint(&buf, "{s} already holds a copy of Ghoztty that no installer registered, such as an unpacked portable copy. Move or delete that folder, then run the installer again.", .{p.root}) catch "The install folder already holds an unregistered copy of Ghoztty."
         else
             std.fmt.bufPrint(&buf, "Ghoztty could not be installed in {s} ({s}). Nothing that was already working was changed; run the installer again to retry.", .{ p.root, @errorName(err) }) catch "Ghoztty could not be installed.";
         report(text);
         return update_apply.install_failure;
     };
 
-    if (launchAfterInstall(arena)) {
-        const exe = std.fmt.allocPrint(arena, "{s}\\ghoztty.exe", .{p.root}) catch return 0;
-        const exe_w = std.unicode.wtf8ToWtf16LeAllocZ(arena, exe) catch return 0;
-        const rc = w32.ShellExecuteW(null, std.unicode.utf8ToUtf16LeStringLiteral("open"), exe_w.ptr, null, null, 1);
-        if (rc <= 32) log.warn("opening {s} failed ({d})", .{ exe, rc });
+    openInstalled(arena, p.root);
+    return 0;
+}
+
+/// A root an installed Ghoztty MSI product claims: convert it in place
+/// (T4167; module header, OVER AN MSI INSTALL). Null when no installed product
+/// claims the root, which leaves the caller's refusal standing. Otherwise the
+/// exit code: 0 migrated, 1603 failed (and said why).
+fn migrateMsiRoot(arena: std.mem.Allocator, p: setup_sbs.Places, zip_path: []const u8, version: []const u8) ?u32 {
+    const product = msi_migrate.productAt(arena, p.root) orelse {
+        log.info("no installed product claims {s}; not migrating", .{p.root});
+        return null;
+    };
+    // Before the move: it renames the running app's image, and the windows are
+    // found by that image's path.
+    const windows = install_restart.windowsOf(arena, p.root) catch &.{};
+    log.warn("{s} is MSI product {s}; converting it to side-by-side {s} ({d} open window(s))", .{ p.root, product, version, windows.len });
+
+    const out = msi_migrate.migrate(arena, .{ .start_menu = p.start_menu }, .{
+        .root = p.root,
+        .zip = zip_path,
+        .version = version,
+        .product_code = product,
+    }) catch |err| {
+        log.err("msi migration failed: {s}", .{@errorName(err)});
+        var buf: [update_apply.max_failure_message]u8 = undefined;
+        report(migrateFailure(&buf, err, p.root));
+        return update_apply.install_failure;
+    };
+    log.warn("migrated {s} to side-by-side {s} (msiexec {d}, {d} old file(s) left for the next start)", .{ p.root, version, out.msiexec_code, out.aside_left });
+
+    if (windows.len > 0) {
+        // The old app is still running out of its moved-aside image. Opening
+        // the launcher now would only hand a new window to that old process,
+        // so offer the restart that moves it onto the new version instead.
+        install_restart.offer(arena, p.root, windows, version, restartAnswer(arena));
+    } else {
+        openInstalled(arena, p.root);
     }
     return 0;
+}
+
+/// What a failed conversion tells the user. Every failure before msiexec
+/// retired the product puts the MSI install back exactly as it was; only
+/// `PlaceFailed` happens after, and the new version finishes it at its start.
+pub fn migrateFailure(buf: []u8, err: anyerror, root: []const u8) []const u8 {
+    const text = switch (err) {
+        error.PlaceFailed => std.fmt.bufPrint(buf, "Ghoztty's earlier installer was removed and the new version is in {s}, but its shortcut or Apps and Features entry could not be written. Start Ghoztty from that folder once; it finishes the setup itself.", .{root}),
+        error.MsiexecFailed => std.fmt.bufPrint(buf, "Windows Installer would not remove Ghoztty's earlier installer, so nothing was changed and your Ghoztty in {s} works as before. Close every Ghoztty window and run the installer again.", .{root}),
+        else => std.fmt.bufPrint(buf, "Ghoztty in {s} could not be moved to the new install ({s}). Nothing was changed and your Ghoztty works as before; run the installer again to retry.", .{ root, @errorName(err) }),
+    };
+    return text catch "Ghoztty could not be moved to the new install.";
+}
+
+fn restartAnswer(arena: std.mem.Allocator) ?install_restart.Answer {
+    if (comptime builtin.mode != .Debug) return null;
+    const raw = std.process.getEnvVarOwned(arena, "GHOZTTY_SETUP_RESTART") catch return null;
+    const a = install_restart.Answer.parse(std.mem.trim(u8, raw, " \t\r\n"));
+    if (a) |v| log.warn("GHOZTTY_SETUP_RESTART: answered {s}", .{@tagName(v)});
+    return a;
+}
+
+fn openInstalled(arena: std.mem.Allocator, root: []const u8) void {
+    if (!launchAfterInstall(arena)) return;
+    const exe = std.fmt.allocPrint(arena, "{s}\\ghoztty.exe", .{root}) catch return;
+    const exe_w = std.unicode.wtf8ToWtf16LeAllocZ(arena, exe) catch return;
+    const rc = w32.ShellExecuteW(null, std.unicode.utf8ToUtf16LeStringLiteral("open"), exe_w.ptr, null, null, 1);
+    if (rc <= 32) log.warn("opening {s} failed ({d})", .{ exe, rc });
 }
 
 fn launchAfterInstall(arena: std.mem.Allocator) bool {

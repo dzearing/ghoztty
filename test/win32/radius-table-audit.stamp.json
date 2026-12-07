@@ -1,11 +1,12 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-07T04:44:00-08:00",
-    "commit":  "c76c31773f",
+    "generated":  "2026-12-07T05:46:06-08:00",
+    "commit":  "c29a1bbf45",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/install_restart.zig",
+                        "src/apprt/win32/setup_main.zig",
+                        "src/apprt/win32/setup_sbs.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "010ba0170efe429aca180d5d7237144bca0bc212fa7421662fa9872019141c27",
@@ -177,7 +178,7 @@
                   "src/apprt/win32/install_location.zig":  "bc78752e54e3aa8c9370941b0e5ff6a7f103fdba506fe5ec7f6d0442e8b77d4c",
                   "src/apprt/win32/install_maintenance.zig":  "f32c61e5503f95dbf65c016f73347f007ec86ebe76db9ce5f198d4bfcbc53eed",
                   "src/apprt/win32/install_prepare.zig":  "fad9db779ea2b7d282c5d16b3312cf97e0bdcbcf277610ecc44725474e5c0a3a",
-                  "src/apprt/win32/install_restart.zig":  "33dfa41ec77d83babfa627709686cb0b806f13e164e3ab8a13bf3cd96ff32347",
+                  "src/apprt/win32/install_restart.zig":  "a0ee1286b107f03585c2fefcdd8b4ac652035b5e9f0fa840b8a8f2affe0a74fa",
                   "src/apprt/win32/ipc_agent_integration.zig":  "df7de6466f6d5036d5725e22d8d3913a03081c0b249931518f4a41c3a9d4cf80",
                   "src/apprt/win32/ipc_capture.zig":  "4d6c1c356c844d38fde23941fbe670ea16680d4d4d2ee5db08934434a217d26e",
                   "src/apprt/win32/ipc_frame_pacing.zig":  "a5968a8b85d9ab61034205d3809babad8d88cc020867d009851aa58478c48882",
@@ -372,9 +373,9 @@
                   "src/apprt/win32/SettingsModel.zig":  "8939047fd548ea95897bea7ef170685479d294fa534589a6dd70b240677a382c",
                   "src/apprt/win32/SettingsSources.zig":  "0c7b13ab3d573348da668f2546fa6d35965b535df6bdf3db778c342d9f6421ca",
                   "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
-                  "src/apprt/win32/setup_main.zig":  "856c85f888be948b8893342eca5a6b3d6a4c269283366c4180a75bd532dbd25e",
+                  "src/apprt/win32/setup_main.zig":  "9ee9beaf47688e94d3dbf67df18b8fdc238df4a9cbd84948ea78a677bfb63095",
                   "src/apprt/win32/setup_result.zig":  "851e1ca5e48e98682a5145ffd7075d5e1ba89471029999f252a0c386fd70f79d",
-                  "src/apprt/win32/setup_sbs.zig":  "f35cebc089279acdeda6728e365b99fabf3a596cc8f731f9c598c70ca5e0df4f",
+                  "src/apprt/win32/setup_sbs.zig":  "89ebbc30bcce59c29864424de967599dfd44b82e5777eb0c06ced16212c658f7",
                   "src/apprt/win32/shadow_layer.zig":  "033fe0a02195b7cc1883b84d5bed8e4698ec0e9e2cd224d4db53e20a033a013a",
                   "src/apprt/win32/ShareMachineRow.zig":  "a14730ba50280286a89dd4f567be1bce63f0a2f9488eb72573b65a14da7d6038",
                   "src/apprt/win32/sheet_workers.zig":  "73af86c1b6068a5bd493ac5253f149ffe024cd7a15f1d917c22909faa8998d0a",

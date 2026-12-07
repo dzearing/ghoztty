@@ -28,13 +28,20 @@
 #      shortcut targets <root>\ghoztty.exe, the root launcher answers +version
 #      with the NEW build's version, the user PATH holds the root once, the
 #      root images are the launcher/uninstaller bytes, no MSI file is left
+#   S  Ghoztty-Setup.exe over the MSI install (T4167): the MSI is installed
+#      again from scratch, then zig-out's setup runs in its side-by-side mode
+#      with GHOZTTY_SETUP_ROOT naming the MSI root:
+#        S1 NEGATIVE CONTROL: msiexec "fails" (GHOZTTY_MSI_MIGRATE_FORCE_CODE
+#           1603) - Setup exits 1603 and the MSI install is intact
+#        S2 Setup converts it: exit 0 and every check C makes
 #   E  cleanup, and the user's own install is byte-for-byte what it was
 #
 # preflight: Assert-GhozttyIsolatedBuild on the zig-out migrator; the MSI's
 # binaries are release builds by definition and are only ever asked +version.
 # isolation: -ReleaseSandbox (its own pipe, agent lineage and LOCALAPPDATA), so
 # the release binaries asked +version never dial the user's agent.
-# No window is opened.
+# No terminal window is opened. Section S runs the setup on the test desktop,
+# where its failure dialog (S1) is shown and times itself out.
 #
 #   powershell -NoProfile -File test\win32\msi-migrate.ps1
 param(
@@ -57,11 +64,12 @@ $Agent = Join-Path $Bin 'ghoztty-agent.exe'
 $LauncherGui = Join-Path $Bin 'ghoztty-launcher.exe'
 $LauncherCon = Join-Path $Bin 'ghoztty-launcher.com'
 $Uninstaller = Join-Path $Bin 'ghoztty-uninstall.exe'
+$Setup = Join-Path $Bin 'ghoztty-setup.exe'
 
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null
-foreach ($p in @($Com, $Agent, $LauncherGui, $LauncherCon, $Uninstaller)) {
+foreach ($p in @($Com, $Agent, $LauncherGui, $LauncherCon, $Uninstaller, $Setup)) {
     if (-not (Test-Path $p)) {
         Write-Host "SETUP FAIL: $p not found - build with zig build -Dapp-runtime=win32 -Doptimize=Debug"
         exit 1
@@ -70,6 +78,7 @@ foreach ($p in @($Com, $Agent, $LauncherGui, $LauncherCon, $Uninstaller)) {
 . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
 . (Join-Path $PSScriptRoot 'lib\ThrowawayProduct.ps1')
 . (Join-Path $PSScriptRoot 'lib\UserInstallSentinel.ps1')
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 [void](Set-GhozttyTestIsolation -Tag 't4164' -ReleaseSandbox)
 
 Add-Type -AssemblyName System.IO.Compression
@@ -114,6 +123,89 @@ function Invoke-Migrate([string]$Spec, [hashtable]$ExtraEnv = @{}, [int]$Timeout
     }
     $p.WaitForExit()
     return [pscustomobject]@{ Out = $out.Result; Err = $err.Result; Code = $p.ExitCode }
+}
+
+# persistence: n/a - the setup image only, never the terminal (no window to restore).
+# Ghoztty-Setup.exe in its Debug side-by-side mode, on the test desktop, with
+# its root pointed at the MSI install. Returns the exit code (-1: no finish).
+function Invoke-Setup([string]$Label, [hashtable]$ExtraEnv = @{}, [int]$TimeoutMs = 400000) {
+    $errFile = Join-Path $work "setup-$Label.err.txt"
+    $seams = @{
+        GHOZTTY_SETUP_ZIP_PATH = $zip
+        GHOZTTY_SETUP_ROOT = $installDir
+        GHOZTTY_SETUP_LAUNCH = '0'
+        GHOZTTY_SETUP_REPORT_TIMEOUT_MS = '3000'
+    }
+    foreach ($k in $ExtraEnv.Keys) { $seams[$k] = $ExtraEnv[$k] }
+    foreach ($k in $seams.Keys) { Set-Item "env:$k" $seams[$k] }
+    try {
+        $p = Start-OnTestDesktop -Exe $Setup -StdErr $errFile
+    } finally {
+        foreach ($k in $seams.Keys) { Remove-Item "env:$k" -ErrorAction SilentlyContinue }
+    }
+    $code = -1
+    try {
+        if ($p.Process -and $p.Process.WaitForExit($TimeoutMs)) { $code = [int64]$p.Process.ExitCode }
+    } catch { }
+    if ($code -eq -1) { try { Stop-Process -Id $p.Pid -Force -ErrorAction SilentlyContinue } catch { } }
+    Write-Host "  [setup $Label] exit $code"
+    if (Test-Path $errFile) {
+        Get-Content $errFile -ErrorAction SilentlyContinue | Where-Object { $_ -match 'error|warn|migrat|refus' } |
+            Select-Object -First 10 | ForEach-Object { Write-Host "    | $_" }
+    }
+    return [int64]$code
+}
+
+# Everything C checks of a converted root, under a section label.
+function Test-Converted([string]$Label) {
+    $rows = @(Get-ThrowawayUninstallEntries -Identity $Identity -IncludeHidden)
+    Assert ($rows.Count -eq 1) "${Label}: exactly one Apps and Features row is left, hidden ones included (got $($rows.Count))"
+    $arp = Get-ItemProperty $arpKey -ErrorAction SilentlyContinue
+    Assert ($null -ne $arp) "${Label}: it is the side-by-side row (Uninstall\$Identity)"
+    if ($arp) {
+        Assert ($arp.UninstallString -eq "`"$installDir\uninstall.exe`" --uninstall") "${Label}: its uninstall runs the root's uninstall.exe ($($arp.UninstallString))"
+        Assert ($arp.DisplayVersion -eq $NewVersion) "${Label}: it shows $NewVersion (got '$($arp.DisplayVersion)')"
+    }
+    Assert ((Get-ProductState $productCode) -eq -1) "${Label}: MsiQueryProductState says the product is unknown (state $(Get-ProductState $productCode))"
+    Assert ((Get-ShortcutTarget $shortcut) -ieq (Join-Path $installDir 'ghoztty.exe')) "${Label}: the Start-menu shortcut targets <root>\ghoztty.exe"
+    Assert ((Get-RootPathCount) -eq 1) "${Label}: the user PATH holds the root exactly once (got $(Get-RootPathCount))"
+    $names = Get-RootListing
+    Assert ($names -contains 'current.json' -and $names -contains "app-$NewVersion") "${Label}: the root holds current.json and app-$NewVersion"
+    Assert ([IO.File]::ReadAllText((Join-Path $installDir 'current.json')) -match "`"version`":`"$([regex]::Escape($NewVersion))`"") "${Label}: current.json names $NewVersion"
+    Assert (Test-SameBytes (Join-Path $installDir 'ghoztty.exe') $LauncherGui) "${Label}: <root>\ghoztty.exe is the GUI launcher"
+    Assert (Test-SameBytes (Join-Path $installDir 'ghoztty-agent.exe') $LauncherGui) "${Label}: <root>\ghoztty-agent.exe is the GUI launcher"
+    Assert (Test-SameBytes (Join-Path $installDir 'ghoztty.com') $LauncherCon) "${Label}: <root>\ghoztty.com is the console launcher"
+    Assert (Test-SameBytes (Join-Path $installDir 'uninstall.exe') $Uninstaller) "${Label}: <root>\uninstall.exe is the uninstaller"
+    $leftover = @($names | Where-Object { $_ -like '*.msi-old-*' -or $_ -in @('share', 'gl') })
+    Assert ($leftover.Count -eq 0) "${Label}: nothing of the MSI layout is left (got: $($leftover -join ', '))"
+    $v = Get-VersionOf (Join-Path $installDir 'ghoztty.com')
+    Assert ($v -eq $newBuildVersion) "${Label}: the root launcher answers +version with the new build's $newBuildVersion (got '$v')"
+}
+
+# Install the throwaway MSI for real, from nothing.
+function Install-ThrowawayMsi([string]$Label) {
+    Stop-ThrowawayInstances -InstallDir $installDir -RealLocalAppData $realLocalAppData
+    Remove-ThrowawayProduct -Identity $Identity -InstallDir $installDir -RealLocalAppData $realLocalAppData
+    Remove-Item $arpKey -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item $shortcut -Force -ErrorAction SilentlyContinue
+    Remove-RootFromUserPath
+    Remove-Item $installDir -Recurse -Force -ErrorAction SilentlyContinue
+    $installLog = Join-Path $work "install-$Label.log"
+    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$msi`"", '/qn', '/norestart',
+        'LAUNCHAPP=0', '/l*v', "`"$installLog`"") -Wait -PassThru
+    $null = $p.Handle
+    Assert ($p.ExitCode -eq 0) "${Label}: msiexec installed $Tag (exit $($p.ExitCode))"
+    Assert ((Get-ProductState $productCode) -eq 5) "${Label}: Windows Installer has the product installed"
+    Assert ((@(Get-ThrowawayUninstallEntries -Identity $Identity)).Count -eq 1) "${Label}: one visible Apps and Features row (the MSI's)"
+}
+
+function Remove-RootFromUserPath {
+    $up = [Environment]::GetEnvironmentVariable('PATH', 'User')
+    if (-not $up) { return }
+    $kept = @($up -split ';' | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ine $installDir.TrimEnd('\') })
+    if ($kept.Count -ne @($up -split ';' | Where-Object { $_ -ne '' }).Count) {
+        [Environment]::SetEnvironmentVariable('PATH', ($kept -join ';'), 'User')
+    }
 }
 
 function Get-ProductState([string]$Code) {
@@ -295,30 +387,20 @@ Write-Host "`n-- C. migrate $installDir to the side-by-side layout --"
 $r = Invoke-Migrate "$installDir|$zip|$NewVersion|$productCode"
 Write-Host "  migrator: code=$($r.Code) $($r.Err.Trim() -split "`n" | Select-Object -Last 1)"
 Assert (($r.Code -eq 0) -and ($r.Err -match 'MSI MIGRATE OK')) "C: the migration succeeded (code=$($r.Code))"
+Test-Converted -Label 'C'
 
-$rows = @(Get-ThrowawayUninstallEntries -Identity $Identity -IncludeHidden)
-Assert ($rows.Count -eq 1) "C: exactly one Apps and Features row is left, hidden ones included (got $($rows.Count))"
-$arp = Get-ItemProperty $arpKey -ErrorAction SilentlyContinue
-Assert ($null -ne $arp) "C: it is the side-by-side row (Uninstall\$Identity)"
-if ($arp) {
-    Assert ($arp.UninstallString -eq "`"$installDir\uninstall.exe`" --uninstall") "C: its uninstall runs the root's uninstall.exe ($($arp.UninstallString))"
-    Assert ($arp.DisplayVersion -eq $NewVersion) "C: it shows $NewVersion (got '$($arp.DisplayVersion)')"
-}
-Assert ((Get-ProductState $productCode) -eq -1) "C: MsiQueryProductState says the product is unknown (state $(Get-ProductState $productCode))"
-Assert ((Get-ShortcutTarget $shortcut) -ieq (Join-Path $installDir 'ghoztty.exe')) "C: the Start-menu shortcut targets <root>\ghoztty.exe"
-Assert ((Get-RootPathCount) -eq 1) "C: the user PATH holds the root exactly once (got $(Get-RootPathCount))"
+# ============================================== S. Setup.exe over the MSI
+Write-Host "`n-- S. Ghoztty-Setup.exe over an MSI install (T4167) --"
+Install-ThrowawayMsi -Label 'S0'
+[void](New-TestDesktop)
+$code = Invoke-Setup -Label 's1' -ExtraEnv @{ GHOZTTY_MSI_MIGRATE_FORCE_CODE = '1603' }
+Assert ($code -eq 1603) "S1: a failed msiexec fails the setup with 1603 (got $code)"
+Test-MsiIntact -Code $productCode -Label 'S1'
+Assert ((@(Get-ThrowawayUninstallEntries -Identity $Identity)).Count -eq 1) 'S1: still one Apps and Features row'
 
-$names = Get-RootListing
-Assert ($names -contains 'current.json' -and $names -contains "app-$NewVersion") "C: the root holds current.json and app-$NewVersion"
-Assert ([IO.File]::ReadAllText((Join-Path $installDir 'current.json')) -match "`"version`":`"$([regex]::Escape($NewVersion))`"") "C: current.json names $NewVersion"
-Assert (Test-SameBytes (Join-Path $installDir 'ghoztty.exe') $LauncherGui) 'C: <root>\ghoztty.exe is the GUI launcher'
-Assert (Test-SameBytes (Join-Path $installDir 'ghoztty-agent.exe') $LauncherGui) 'C: <root>\ghoztty-agent.exe is the GUI launcher'
-Assert (Test-SameBytes (Join-Path $installDir 'ghoztty.com') $LauncherCon) 'C: <root>\ghoztty.com is the console launcher'
-Assert (Test-SameBytes (Join-Path $installDir 'uninstall.exe') $Uninstaller) 'C: <root>\uninstall.exe is the uninstaller'
-$leftover = @($names | Where-Object { $_ -like '*.msi-old-*' -or $_ -in @('share', 'gl') })
-Assert ($leftover.Count -eq 0) "C: nothing of the MSI layout is left (got: $($leftover -join ', '))"
-$v = Get-VersionOf (Join-Path $installDir 'ghoztty.com')
-Assert ($v -eq $newBuildVersion) "C: the root launcher answers +version with the new build's $newBuildVersion (got '$v')"
+$code = Invoke-Setup -Label 's2'
+Assert ($code -eq 0) "S2: Setup.exe converted the MSI install (exit $code)"
+Test-Converted -Label 'S2'
 
 Complete-TestBody
 
@@ -327,6 +409,7 @@ Complete-TestBody
     $script:fail++
 } finally {
     Write-Host "`n-- E. cleanup --"
+    Remove-TestDesktop | Out-Null
     Stop-ThrowawayInstances -InstallDir $installDir -RealLocalAppData $realLocalAppData
     if ($productCode -and (Get-ProductState $productCode) -ne -1) {
         Start-Process msiexec.exe -ArgumentList @('/x', $productCode, '/qn') -Wait | Out-Null
@@ -334,13 +417,7 @@ Complete-TestBody
     Remove-ThrowawayProduct -Identity $Identity -InstallDir $installDir -RealLocalAppData $realLocalAppData
     Remove-Item $arpKey -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item $shortcut -Force -ErrorAction SilentlyContinue
-    $up = [Environment]::GetEnvironmentVariable('PATH', 'User')
-    if ($up) {
-        $kept = @($up -split ';' | Where-Object { $_ -ne '' -and $_.TrimEnd('\') -ine $installDir.TrimEnd('\') })
-        if ($kept.Count -ne @($up -split ';' | Where-Object { $_ -ne '' }).Count) {
-            [Environment]::SetEnvironmentVariable('PATH', ($kept -join ';'), 'User')
-        }
-    }
+    Remove-RootFromUserPath
     Remove-Item $installDir -Recurse -Force -ErrorAction SilentlyContinue
     Assert ((Get-UserPathEntryCount) -eq $pathBefore) "E: the user PATH is back to $pathBefore entries (got $(Get-UserPathEntryCount))"
     Assert (-not (Test-Path $installDir)) 'E: the throwaway root is gone'

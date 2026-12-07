@@ -30,8 +30,11 @@
 #   E  uninstall answered "yes": exit 0; no process from the root; the root,
 #      shortcut, PATH entry, Apps and Features entry, Run value and the
 #      ghoztty-debug:// class naming the root are all gone.
-#   F  a root holding a non-side-by-side Ghoztty (the MSI layout) is refused:
-#      exit 1603 and its files untouched.
+#   F  a root holding a non-side-by-side Ghoztty that no installed product
+#      claims (an unpacked portable copy) is refused: exit 1603 and its files
+#      untouched. A root an installed MSI product claims is CONVERTED instead
+#      (T4167); that path needs a real product and is section S of
+#      msi-migrate.ps1.
 #   G  the release's shape (T4162): a setup built with the ZIP EMBEDDED
 #      (-Dsetup-zip), run with no ZIP seam, installs 9.9.9 and its uninstall
 #      takes it all back out.
@@ -273,7 +276,7 @@ try {
     Assert 'E8 no ghoztty-debug:// handler names the root' (-not ($schemeE -and $schemeE.StartsWith("`"$sbsRoot", 'OrdinalIgnoreCase'))) "got: $schemeE"
 
     # ------------------------------------------------------------------ F
-    "F: a root holding a non-side-by-side Ghoztty is refused"
+    "F: a root holding a non-side-by-side Ghoztty no product claims is refused"
     $ladF = Join-Path $work 'ladF'
     $rootF = Join-Path $ladF 'Programs\Ghoztty-Debug'
     New-Item -ItemType Directory -Force $rootF | Out-Null

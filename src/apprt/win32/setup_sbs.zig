@@ -34,11 +34,12 @@
 //!  4. The shortcut, the PATH entry, the Apps and Features entry, and the Run
 //!     value and protocol class when they name this root.
 //!
-//! An install over a root that holds an MSI-installed Ghoztty (files at the
-//! root, no `current.json`) is refused: replacing the MSI's `ghoztty.exe` with
-//! a launcher would break the MSI product without removing it. Migrating that
-//! install is T4158; `msi_migrate.zig` (T4164) converts such a root in place and
-//! reuses the shortcut, PATH and Apps and Features writers below.
+//! `install` refuses a root that holds an MSI-installed Ghoztty (files at the
+//! root, no `current.json`): replacing the MSI's `ghoztty.exe` with a launcher
+//! would break the MSI product without removing it. Its caller then converts a
+//! root an installed MSI product claims in place instead (`setup_main.zig`,
+//! T4167, through `msi_migrate.zig`, T4164, which reuses the shortcut, PATH and
+//! Apps and Features writers below), and refuses only a root no product claims.
 
 const std = @import("std");
 const builtin = @import("builtin");

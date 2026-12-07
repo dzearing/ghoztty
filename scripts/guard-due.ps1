@@ -1188,13 +1188,16 @@ $GuardTable = @(
     # Windows Installer product retired (T4164): one Apps and Features row, the
     # shortcut and PATH on the root launcher, and a failed msiexec that puts
     # the MSI install back. Installs a real published MSI (throwaway identity).
+    # Section S runs Ghoztty-Setup.exe over the same MSI install, which
+    # converts it the same way (T4167), so the setup's entry point is here too.
     [pscustomobject]@{
         Name   = 'msi-migrate'
         Script = 'test\win32\msi-migrate.ps1'
         Stamp  = 'test\win32\msi-migrate.stamp.json'
         Covers = @(
             'test\win32\msi-migrate.ps1',
-            'src\apprt\win32\msi_migrate.zig'
+            'src\apprt\win32\msi_migrate.zig',
+            'src\apprt\win32\setup_main.zig'
         )
     },
     # The MSI-installed app takes the migration as its next update (T4165): the
@@ -1215,7 +1218,7 @@ $GuardTable = @(
     },
     # Ghoztty-Setup.exe lays out the side-by-side install and its uninstall
     # takes all of it back out (T4157): root launchers, app-<v>, shortcut,
-    # PATH, Apps and Features, and the refusal over an MSI layout.
+    # PATH, Apps and Features, and the refusal over a root no product claims.
     [pscustomobject]@{
         Name   = 'setup-sbs'
         Script = 'test\win32\setup-sbs.ps1'

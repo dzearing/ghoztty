@@ -309,6 +309,30 @@ pub fn runFromArgs(alloc: Allocator) ?u8 {
     return 0;
 }
 
+/// Every top-level window of `<dir>\ghoztty.exe` running now.
+///
+/// For a caller that replaces the install ITSELF and so has to look before it
+/// does: Ghoztty-Setup.exe converting an MSI install in place (T4167) renames
+/// the running `ghoztty.exe` aside, after which no window matches `<dir>` any
+/// more. Collected first, the targets are still the right processes after the
+/// rename, because they are held by pid and window.
+pub fn windowsOf(arena: Allocator, dir: []const u8) ![]Target {
+    return collectWindows(arena, dir);
+}
+
+/// The offer `runFromArgs` makes, for windows the caller found earlier
+/// (`windowsOf`): ask (or take `answer`), then restart onto `<dir>\ghoztty.exe`
+/// or leave the reminder. Nothing to do for an empty list.
+pub fn offer(arena: Allocator, dir: []const u8, targets: []const Target, version: []const u8, answer: ?Answer) void {
+    if (targets.len == 0) return;
+    const a = answer orelse ask(version, targets.len);
+    log.warn("install restart: {d} window(s) from {s}; answer={s}", .{ targets.len, dir, @tagName(a) });
+    switch (a) {
+        .later => remind(version),
+        .restart => restart(arena, dir, targets),
+    }
+}
+
 /// A window of the install being replaced, and the process behind it.
 pub const Target = struct {
     hwnd: w32.HWND,

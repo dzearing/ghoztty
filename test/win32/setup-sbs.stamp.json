@@ -1,19 +1,21 @@
 {
     "guard":  "setup-sbs",
     "script":  "test/win32/setup-sbs.ps1",
-    "generated":  "2026-12-07T01:18:31-08:00",
-    "commit":  "c37d7e6061",
+    "generated":  "2026-12-07T05:52:22-08:00",
+    "commit":  "c29a1bbf45",
     "uncommitted":  [
-                        "src/apprt/win32/setup_sbs.zig"
+                        "src/apprt/win32/setup_main.zig",
+                        "src/apprt/win32/setup_sbs.zig",
+                        "test/win32/setup-sbs.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/setup_main.zig":  "856c85f888be948b8893342eca5a6b3d6a4c269283366c4180a75bd532dbd25e",
-                  "src/apprt/win32/setup_sbs.zig":  "f35cebc089279acdeda6728e365b99fabf3a596cc8f731f9c598c70ca5e0df4f",
+                  "src/apprt/win32/setup_main.zig":  "9ee9beaf47688e94d3dbf67df18b8fdc238df4a9cbd84948ea78a677bfb63095",
+                  "src/apprt/win32/setup_sbs.zig":  "89ebbc30bcce59c29864424de967599dfd44b82e5777eb0c06ced16212c658f7",
                   "src/build/GhosttySetup.zig":  "a10c5cbef41e563c392b13b0f57705dc8fc6071ccb673b4bbb5e94bbedfb88d2",
                   "src/os/path_env.zig":  "e5ef9654c49a1d7a7bf8377f4c548fde8dd00545fc6bd35f15805c5de4fad8ca",
-                  "test/win32/setup-sbs.ps1":  "bdecf65f2fdc1dc8ae182cd7c8430e90e5674cd4438dbba2eba06389d7f95d3a"
+                  "test/win32/setup-sbs.ps1":  "b40114dab50177e0be7d284559b489e1de157939104fcfbb0379702e6bbff55f"
               },
     "code":  {
-                 "test/win32/setup-sbs.ps1":  "code1:c4aa7051c6d04dc9f35777bd23e49ea42854f3afadd405084841c341f2fca481"
+                 "test/win32/setup-sbs.ps1":  "code1:62e9a549b28afeb67f558d0069800cecea901f58856305597ef1468853de5657"
              }
 }

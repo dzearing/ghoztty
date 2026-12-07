@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-07T03:43:42-08:00",
-    "commit":  "e7e6db179c",
+    "generated":  "2026-12-07T05:46:00-08:00",
+    "commit":  "c29a1bbf45",
     "uncommitted":  [
-                        "test/win32/msi-migrate.ps1"
+                        "test/win32/msi-migrate.ps1",
+                        "test/win32/setup-sbs.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -298,7 +299,7 @@
                   "test/win32/mouse-nc-routing.ps1":  "3db56b4cbf515ec3000fc54f8bc6b3536f7ec26b6146528a112b9567890319eb",
                   "test/win32/msg-timer-ids.ps1":  "1902016b971ba544cbaead864229fdde15c761b66333fa3b85f33cb5734989f8",
                   "test/win32/msiexec-sentinel-audit.ps1":  "53eb9d7cc515b056197a00a9bac5093e10a899bb0800f38dc77ab58f56456062",
-                  "test/win32/msi-migrate.ps1":  "6808fd36218f6282750e36a294830538ac85396daabe1ed33646931d26a46a74",
+                  "test/win32/msi-migrate.ps1":  "f021751416d52e9ad85cb5dd3895f65d1c67ee6f22f3768a332842ac3ab0b2f3",
                   "test/win32/msi-update.ps1":  "beebd44a03cd0f0216561dc1f34970d88234930a82d9ec0ca1403452d65f1521",
                   "test/win32/msi-upgrade.ps1":  "756713b20450fba0ca2ab0f9cfcf923b93bee1e449300266acbf7ada59d8cb84",
                   "test/win32/native-stderr-audit.ps1":  "652d2abb648dff1eec9505a5d0454f75bd083ddc57666379491d1f18272bbdcc",
@@ -470,7 +471,7 @@
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
                   "test/win32/settings-window.ps1":  "22925dede4a695de57bc9f13387b9884092a9fb0cb5c34caf85728d5781cea89",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
-                  "test/win32/setup-sbs.ps1":  "bdecf65f2fdc1dc8ae182cd7c8430e90e5674cd4438dbba2eba06389d7f95d3a",
+                  "test/win32/setup-sbs.ps1":  "b40114dab50177e0be7d284559b489e1de157939104fcfbb0379702e6bbff55f",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc",
                   "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e",
                   "test/win32/ship-workflow.ps1":  "7bf70cc43ea794bd74bf0805a941d717b21105f67302ea654794cebdd6195ac6",
