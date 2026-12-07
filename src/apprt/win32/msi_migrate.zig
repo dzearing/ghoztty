@@ -54,6 +54,7 @@ const Allocator = std.mem.Allocator;
 
 const w32 = @import("win32.zig");
 const layout = @import("sbs_layout.zig");
+const move_image = @import("move_image.zig");
 const update_sbs = @import("update_sbs.zig");
 const setup_sbs = @import("setup_sbs.zig");
 const job_spawn = @import("job_spawn.zig");
@@ -363,46 +364,19 @@ fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
     return moved.items;
 }
 
-/// How long a refused rename is retried. A running image renames fine; what
-/// refuses it is a handle opened without FILE_SHARE_DELETE, and in practice
-/// that is a scanner reading a freshly started image (T4165: the first run of
-/// the update hit AccessDenied on the agent seconds after it started, and the
-/// same rename from outside succeeded moments later).
+/// How long a refused rename is retried. A running image renames fine with
+/// MoveFileExW (DELETE access only; see move_image.zig). What can still refuse
+/// it is a handle opened without FILE_SHARE_DELETE - in practice a scanner
+/// reading a freshly started image - and that passes in moments. (T4165's
+/// ten steady seconds of AccessDenied were std's rename asking for write
+/// access, not a scanner: T4166.)
 const rename_retry_ms: u64 = 10_000;
 const rename_retry_step_ms: u64 = 250;
 
-extern "kernel32" fn MoveFileExW(from: [*:0]const u16, to: ?[*:0]const u16, flags: u32) callconv(.winapi) std.os.windows.BOOL;
-
-/// Rename `from` to `to` inside `root_dir` with MoveFileExW. Not
-/// `Dir.rename`: on the first end-to-end run (T4165) it answered AccessDenied
-/// for the running agent's image, steadily for ten seconds, while MoveFileExW
-/// on the very same file - from another process, at the same moment - moved
-/// it. MoveFileExW is also what `console_twin` already uses for an image in
-/// use.
+/// Rename `from` to `to` inside `root_dir`. Through move_image (MoveFileExW),
+/// never `Dir.rename`, which is refused on a running image (T4166).
 fn moveFile(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {
-    var dir_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const dir = try root_dir.realpath(".", &dir_buf);
-    var a_buf: [std.fs.max_path_bytes]u8 = undefined;
-    var b_buf: [std.fs.max_path_bytes]u8 = undefined;
-    const a = try std.fmt.bufPrint(&a_buf, "{s}\\{s}", .{ dir, from });
-    const b = try std.fmt.bufPrint(&b_buf, "{s}\\{s}", .{ dir, to });
-    var aw: [std.fs.max_path_bytes:0]u16 = undefined;
-    var bw: [std.fs.max_path_bytes:0]u16 = undefined;
-    const an = try std.unicode.wtf8ToWtf16Le(&aw, a);
-    aw[an] = 0;
-    const bn = try std.unicode.wtf8ToWtf16Le(&bw, b);
-    bw[bn] = 0;
-    if (MoveFileExW(aw[0..an :0].ptr, bw[0..bn :0].ptr, 0) != 0) return;
-    return switch (std.os.windows.GetLastError()) {
-        .ACCESS_DENIED => error.AccessDenied,
-        .SHARING_VIOLATION => error.FileBusy,
-        .FILE_NOT_FOUND, .PATH_NOT_FOUND => error.FileNotFound,
-        .ALREADY_EXISTS, .FILE_EXISTS => error.PathAlreadyExists,
-        else => |e| blk: {
-            log.err("msi migrate: MoveFileExW {s} -> {s} failed: {t}", .{ from, to, e });
-            break :blk error.Unexpected;
-        },
-    };
+    return move_image.moveIn(root_dir, from, to, .{});
 }
 
 fn renameRetrying(root_dir: std.fs.Dir, from: []const u8, to: []const u8) !void {

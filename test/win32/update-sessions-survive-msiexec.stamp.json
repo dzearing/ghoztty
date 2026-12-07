@@ -1,14 +1,14 @@
 {
     "guard":  "update-sessions-survive-msiexec",
     "script":  "test/win32/update-sessions-survive.ps1",
-    "generated":  "2026-12-06T00:12:31-08:00",
-    "commit":  "f8992b8053",
+    "generated":  "2026-12-07T01:23:17-08:00",
+    "commit":  "c37d7e6061",
     "uncommitted":  [
-                        "test/win32/update-sessions-survive.ps1"
+                        "src/apprt/win32/install_prepare.zig"
                     ],
     "files":  {
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
-                  "src/apprt/win32/install_prepare.zig":  "661e30c9ca180ca97b65a87d98517d1b8acb38caa27678533309ea357d780462",
+                  "src/apprt/win32/install_prepare.zig":  "fad9db779ea2b7d282c5d16b3312cf97e0bdcbcf277610ecc44725474e5c0a3a",
                   "src/apprt/win32/restore_pane_verdict.zig":  "40fc63088e691a370c9c8c7e840af2acff070a794ff4f7108509d4d9dfa32905",
                   "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
                   "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",

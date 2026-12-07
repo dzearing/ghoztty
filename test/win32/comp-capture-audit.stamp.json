@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-07T00:19:38-08:00",
-    "commit":  "a0ef7adb08",
+    "generated":  "2026-12-07T00:54:54-08:00",
+    "commit":  "c37d7e6061",
     "uncommitted":  [
-                        "test/win32/crash-intake.ps1"
+                        "test/win32/install-prepare.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -240,7 +240,7 @@
                   "test/win32/install-launch.ps1":  "13bb4e37b028cfdb3f4cc18afcb2ea630463fe5a4909a7932cb187a3b512709c",
                   "test/win32/install-maintenance.ps1":  "bfd4f065d52cebcac54c03366eecbe1f5749b82aeab9b38d0b6d990b6fbe2839",
                   "test/win32/install-ownership.ps1":  "d6827b12d6ca61c014375f689c60247ff0e9810c84568c9fd397fb0b420bbc08",
-                  "test/win32/install-prepare.ps1":  "ea23f3d11ebd6f3e08001d961084ffac716bfde439a96f3511ce7a6db0fe2972",
+                  "test/win32/install-prepare.ps1":  "aada62d7ca55cac729c9f3229b27a09f258e76faeae8864d041ca8dfc894cdea",
                   "test/win32/install-restart.ps1":  "8b5d287e53876170027ce6dba82d31afb89b9a1e7db242f761606d893da7cae7",
                   "test/win32/install-walkthrough.ps1":  "b9bdfcd08be4d593a4c0402a70a9e46ef1e6cd97563b47254ee13f0561752e21",
                   "test/win32/ipc-child-exited.ps1":  "64b4bd336c1f9742aaed474e62f55f124ad53a1a0d745eb40dd7619ae42b0794",

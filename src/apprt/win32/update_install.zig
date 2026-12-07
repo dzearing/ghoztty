@@ -52,6 +52,7 @@ const build_config = @import("../../build_config.zig");
 const internal_os = @import("../../os/main.zig");
 const ConfirmDialog = @import("ConfirmDialog.zig");
 const job_spawn = @import("job_spawn.zig");
+const move_image = @import("move_image.zig");
 const update_apply = @import("update_apply.zig");
 const update_progress = @import("update_progress.zig");
 const update_sbs = @import("update_sbs.zig");
@@ -787,7 +788,10 @@ fn clearInstallDir(arena: Allocator, install_dir: []const u8) void {
         if (!isLocked(path)) continue;
         var side_buf: [std.fs.max_path_bytes + 32]u8 = undefined;
         const side = update_apply.sidelineName(&side_buf, path, stamp) catch continue;
-        if (std.fs.renameAbsolute(path, side)) |_| {
+        // A running image: MoveFileExW (DELETE access only), stated rather
+        // than inherited from std. `Dir.rename` would open it for writing,
+        // which `isLocked` just watched fail (T4166, move_image.zig).
+        if (move_image.moveAbsolute(path, side, .{})) |_| {
             log.warn("update apply: {s} is in use; renamed it aside so msiexec can write a fresh one", .{name});
         } else |err| {
             log.err("update apply: {s} is in use and could not be renamed ({}); the install may need a reboot", .{ name, err });

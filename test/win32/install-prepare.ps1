@@ -116,7 +116,7 @@ $checks = [ordered]@{
           $decl = ([regex]'(?s)pub const sideline_images = \[_\]\[\]const u8\{(.*?)\};').Match($t.prep)
           $decl.Success -and ($decl.Groups[1].Value -notmatch '"ghoztty\.exe"') }
     'A4 an in-use image is RENAMED, never deleted or killed' =
-        { param($t) $t.prep -match 'renameAbsolute' -and $t.prep -notmatch 'TerminateProcess' }
+        { param($t) $t.prep -match 'move_image\.moveAbsolute\(path, side' -and $t.prep -notmatch 'TerminateProcess' }
     'A5 only a locked image is touched, so a normal install churns nothing' =
         { param($t) $t.prep -match '(?m)^\s*if \(!isLocked\(path\)\) continue;' }
     'A6 nothing here can fail the install' =
@@ -159,7 +159,7 @@ $mutations = [ordered]@{
         @{ Key = 'prep'; Find = 'pub const sideline_images = [_][]const u8{"ghoztty-agent.exe"};'
            Replace = 'pub const sideline_images = [_][]const u8{ "ghoztty-agent.exe", "ghoztty.exe" };' }
     'A4 an in-use image is RENAMED, never deleted or killed' =
-        @{ Key = 'prep'; Find = 'renameAbsolute'; Replace = 'TerminateProcess' }
+        @{ Key = 'prep'; Find = 'move_image.moveAbsolute(path, side'; Replace = 'TerminateProcess(path, side' }
     'A5 only a locked image is touched, so a normal install churns nothing' =
         @{ Key = 'prep'; Find = '        if (!isLocked(path)) continue;'; Replace = '' }
     'A6 nothing here can fail the install' =

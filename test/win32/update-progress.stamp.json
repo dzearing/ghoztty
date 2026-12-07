@@ -1,13 +1,13 @@
 {
     "guard":  "update-progress",
     "script":  "test/win32/update-progress.ps1",
-    "generated":  "2026-12-06T14:04:35-08:00",
-    "commit":  "a8f7d980b5",
+    "generated":  "2026-12-07T01:18:07-08:00",
+    "commit":  "c37d7e6061",
     "uncommitted":  [
                         "src/apprt/win32/update_install.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/update_install.zig":  "a1254d208ef651ecb9c167c883c14bb33a55e2cbe354c7e98aff01b6343c5ece",
+                  "src/apprt/win32/update_install.zig":  "782a4aa486fa1936fd2f6881324c351238e5b6a425f5413659b634f359971176",
                   "src/apprt/win32/update_progress.zig":  "22e63ca2dc45f03d1215fc2e9bf1ff87ceee1ed8f5eba1e71c4c01fb65117c24",
                   "src/apprt/win32/UpdateProgress.zig":  "5850c9202764ff669b747dac79a235ac6887850f5a18f909727945fee7dd8cec",
                   "test/win32/update-progress.ps1":  "8072f7491ab432094f5742d7fe667110a060189d5c4a581f92e1ef208771f4f7"

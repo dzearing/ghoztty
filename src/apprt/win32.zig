@@ -34,6 +34,8 @@ test {
     // ...and the in-place migration of an MSI-installed root to that layout
     // (T4164).
     _ = @import("win32/msi_migrate.zig");
+    // ...and the rename every one of those uses on a running image (T4166).
+    _ = @import("win32/move_image.zig");
     // The update-download progress panel (T1195). Its LAYOUT is the part a
     // lane can check - the paint needs a desktop - and a panel whose rows
     // overlap at 1.5x is a panel nobody can read the status line off.

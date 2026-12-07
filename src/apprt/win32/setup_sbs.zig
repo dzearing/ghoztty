@@ -46,6 +46,7 @@ const Allocator = std.mem.Allocator;
 
 const w32 = @import("win32.zig");
 const layout = @import("sbs_layout.zig");
+const move_image = @import("move_image.zig");
 const update_sbs = @import("update_sbs.zig");
 const path_env = @import("../../os/path_env.zig");
 const run_key = @import("../../remote/run_key.zig");
@@ -286,7 +287,10 @@ fn placeImage(arena: Allocator, root_dir: std.fs.Dir, name: []const u8, bytes: [
     root_dir.rename(tmp, name) catch |err| switch (err) {
         error.AccessDenied => {
             const aside = try std.fmt.allocPrint(arena, "{s}.old-{d}", .{ name, pid });
-            try root_dir.rename(name, aside);
+            // `name` is the running image: MoveFileExW, never std's rename,
+            // which opens it for writing and is refused (T4166). `tmp` is
+            // not running, so std's rename is fine for it.
+            try move_image.moveIn(root_dir, name, aside, .{});
             try root_dir.rename(tmp, name);
             log.info("{s} was in use; the old image waits as {s}", .{ name, aside });
         },
@@ -653,6 +657,27 @@ fn removeSchemeClass(arena: Allocator, places: Places) void {
 // ---------------------------------------------------------------------------
 
 const testing = std.testing;
+
+test "T4166: placeImage replaces a RUNNING image by moving it aside" {
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const dir = try tmp.dir.realpathAlloc(arena, ".");
+    var child = try move_image.startRunningImage(arena, dir, "ghoztty.exe");
+    defer if (child.kill()) |_| {} else |_| {};
+
+    // Before T4166 the move-aside was Dir.rename, which is refused with
+    // AccessDenied on a running image: Setup failed over a launcher that was
+    // still waiting on the app.
+    try placeImage(arena, tmp.dir, "ghoztty.exe", "new launcher bytes");
+    var buf: [64]u8 = undefined;
+    try testing.expectEqualStrings("new launcher bytes", try tmp.dir.readFile("ghoztty.exe", &buf));
+    const aside = try std.fmt.allocPrint(arena, "ghoztty.exe.old-{d}", .{std.os.windows.GetCurrentProcessId()});
+    try tmp.dir.access(aside, .{});
+}
 
 test "identityFor: Debug never shares a release name" {
     const r = identityFor(false);
