@@ -19,6 +19,9 @@ pub const Fields = struct {
     /// Hang reports only: how long the GUI thread had not answered when the
     /// report was written.
     hung_ms: ?u64 = null,
+    /// Problem reports only (T4113): what the user typed into Report a
+    /// Problem, on one line and capped at `note_max` bytes.
+    note: ?[]const u8 = null,
     build: []const u8,
     mode: []const u8,
     /// ISO-8601 UTC, e.g. `2026-10-24T23:45:12.123Z`.
@@ -81,6 +84,11 @@ pub const Fields = struct {
 pub const Kind = enum {
     crash,
     hang,
+    /// Report a Problem (T4113): the user asked to send one. Nothing
+    /// crashed, so there is no exception and no dump - only the note, the
+    /// context lines and the log tail - and the upload sends it as an event
+    /// rather than a minidump.
+    feedback,
 
     /// The kind a report's `kind=` value names. Anything else (an older
     /// report with no such line, a garbled value) is a crash, which is what
@@ -214,6 +222,11 @@ pub const panic_param_count = 3;
 /// Longest panic message the report carries.
 pub const message_max = 512;
 
+/// The longest Report a Problem note a report keeps (T4113). The dialog's
+/// field is one line; this bounds a pasted essay so the context lines after
+/// it still fit the report buffer.
+pub const note_max = 1024;
+
 /// The address a report (and the exit ledger) names for an exception: the
 /// panic site for a `code_panic`, which `RaiseException` would otherwise
 /// misreport as a frame in kernelbase.dll, else the exception's own address.
@@ -277,6 +290,7 @@ fn write(w: *std.Io.Writer, f: Fields) std.Io.Writer.Error!void {
     try w.writeAll(switch (f.kind) {
         .crash => "Ghoztty crash report\r\n",
         .hang => "Ghoztty hang report\r\n",
+        .feedback => "Ghoztty problem report\r\n",
     });
     try w.print("kind={s}\r\n", .{@tagName(f.kind)});
     try w.print("build={s}\r\nmode={s}\r\ntime={s}\r\n", .{ f.build, f.mode, f.time });
@@ -286,6 +300,14 @@ fn write(w: *std.Io.Writer, f: Fields) std.Io.Writer.Error!void {
         // No exception, so no code, address or module: the dump's stack of
         // `thread` is the whole answer to "where was it stuck".
         if (f.hung_ms) |v| try w.print("hung_s={d}.{d:0>3}\r\n", .{ v / 1000, v % 1000 });
+        return writeShared(w, f);
+    }
+    if (f.kind == .feedback) {
+        // No exception either: what the user said is the whole subject.
+        if (f.note) |n| {
+            const shown = n[0..@min(n.len, note_max)];
+            if (std.mem.trim(u8, shown, " \t\r\n").len > 0) try writeLine(w, "note", shown);
+        }
         return writeShared(w, f);
     }
     try w.print("code=0x{X:0>8}", .{f.code});
@@ -600,4 +622,38 @@ test "access violation kinds" {
     try std.testing.expectEqual(Access.Op.write, Access.fromInformation(1, 0).op);
     try std.testing.expectEqual(Access.Op.execute, Access.fromInformation(8, 0).op);
     try std.testing.expectEqual(Access.Op.unknown, Access.fromInformation(3, 0).op);
+}
+
+test "T4113 a problem report says kind=feedback, carries the note on one line, and has no exception lines" {
+    var buf: [2048]u8 = undefined;
+    const text = format(&buf, .{
+        .kind = .feedback,
+        .note = "tabs vanish\r\nafter resume",
+        .build = "1.58.0",
+        .mode = "ReleaseFast",
+        .time = "t",
+        .pid = 7,
+        .thread = 8,
+        .code = 0,
+        .address = 0,
+        .dump = .{ .skipped = "a problem report has no dump" },
+        .log = .{ .written = "x.log" },
+    });
+    try std.testing.expect(std.mem.startsWith(u8, text, "Ghoztty problem report\r\nkind=feedback\r\nbuild=1.58.0\r\n"));
+    try std.testing.expect(std.mem.indexOf(u8, text, "note=tabs vanish  after resume\r\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "code=") == null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "address=") == null);
+    try std.testing.expect(std.mem.indexOf(u8, text, "log=x.log\r\n") != null);
+    try std.testing.expectEqual(Kind.feedback, Kind.parse("feedback"));
+}
+
+test "T4113 a blank note is left out and a long one is capped" {
+    var buf: [4096]u8 = undefined;
+    const base: Fields = .{ .kind = .feedback, .build = "b", .mode = "m", .time = "t", .pid = 1, .thread = 2, .code = 0, .address = 0, .dump = .{ .skipped = "x" } };
+    var f = base;
+    f.note = "   ";
+    try std.testing.expect(std.mem.indexOf(u8, format(&buf, f), "note=") == null);
+    f.note = "y" ** (note_max + 50);
+    const text = format(&buf, f);
+    try std.testing.expect(std.mem.indexOf(u8, text, "note=" ++ ("y" ** note_max) ++ "\r\n") != null);
 }

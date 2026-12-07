@@ -42,6 +42,7 @@ const CloseUndo = @import("CloseUndo.zig");
 const ViewerPane = @import("ViewerPane.zig");
 const ViewerNavBar = @import("ViewerNavBar.zig");
 const viewer_accel = @import("viewer_accel.zig");
+const crash_auto_send = @import("crash_auto_send.zig");
 const tooltip_window = @import("tooltip_window.zig");
 const viewer_content = @import("viewer_content.zig");
 const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree;
@@ -24068,6 +24069,10 @@ fn performMenuCommand(self: *Window, id: commands.Id) void {
             },
             .help => {
                 self.app.openUrl(commands.help_url);
+                return;
+            },
+            .report_problem => {
+                crash_auto_send.reportProblem(self.app, self.hwnd, self.scale, null);
                 return;
             },
             else => {},

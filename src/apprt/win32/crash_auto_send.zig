@@ -26,6 +26,12 @@
 //! each pending report, so a later "Always" never sends it behind the user's
 //! back.
 //!
+//! Report a Problem (T4113) is the user-initiated half: the Help menu row and
+//! the palette row both land in `reportProblem`, which asks for an optional
+//! note, writes a `kind=feedback` report (the note, the context lines and the
+//! log tail; no dump) into the crash folder, and sends it - with anything
+//! else still pending - through the same sender, at once.
+//!
 //! Every step logs a `crash-send:` line - that is what
 //! `test\win32\crash-upload.ps1` reads back.
 
@@ -78,7 +84,7 @@ pub fn begin(app: *App, crashed_last_run: bool) auto_send.Action {
     });
     switch (action) {
         .nothing => {},
-        .send => spawnSender(alloc, dsn.?),
+        .send => spawnSender(alloc, dsn.?, firstDelay(alloc)),
         .ask => {
             app.crash_send_ask = true;
             if (debugAnswer(a)) |answer| {
@@ -114,6 +120,78 @@ pub fn askAndAct(app: *App) void {
 
 pub const Answer = enum { send, always, decline };
 
+/// What `submitProblem` did, for the dialog's follow-up and the IPC seam.
+pub const Submitted = struct {
+    /// The report's stem in the crash folder; empty when none was written.
+    stem: []const u8 = "",
+    /// A sender was started (a collector is configured).
+    sending: bool = false,
+};
+
+/// Report a Problem... (T4113), from the Help menu or the palette: ask for an
+/// optional note, then write and send the report. `owner` is the window the
+/// dialog belongs to; `refocus` gets focus back after it closes.
+pub fn reportProblem(app: *App, owner: ?w32.HWND, scale: f32, refocus: ?w32.HWND) void {
+    const L = std.unicode.utf8ToUtf16LeStringLiteral;
+    var buf: [upload_note_bytes]u8 = undefined;
+    const note = ConfirmDialog.prompt(app, owner, scale, refocus, .{
+        .title = L("Report a Problem"),
+        .text = L("Send a problem report? Say what went wrong, if you like (optional)."),
+        .note = comptime blk: {
+            @setEvalBranchQuota(10_000);
+            break :blk L("The report holds your note, which version this is, details about this PC, and the app's recent log - never what was on your screen, and your account name is taken out of it. Any crash reports not yet sent go with it.");
+        },
+        .icon = .info,
+        .default_cancel = false,
+        .ok_label = L("Send"),
+        .input = L(""),
+    }, &buf) orelse {
+        log.info("crash-send: report a problem cancelled", .{});
+        return;
+    };
+    var stem_buf: [64]u8 = undefined;
+    const r = submitProblem(app, note, &stem_buf);
+    if (r.stem.len == 0) {
+        _ = ConfirmDialog.show(app, owner, scale, refocus, .{
+            .title = L("Report a Problem"),
+            .text = L("The problem report could not be written."),
+            .style = .ok_only,
+            .icon = .warning,
+        });
+    } else if (!r.sending) {
+        _ = ConfirmDialog.show(app, owner, scale, refocus, .{
+            .title = L("Report a Problem"),
+            .text = L("The report was saved, but this build has nowhere to send it."),
+            .note = L("It stays in the crash reports folder, and `ghoztty +crash-report --send` can send it later."),
+            .style = .ok_only,
+            .icon = .info,
+        });
+    }
+}
+
+/// The dialog's field is read into a buffer this size; the report keeps the
+/// first `note_max` bytes of it.
+const upload_note_bytes = 2048;
+
+/// Write the problem report carrying `note` and start sending it with every
+/// other pending report. The dialog's answer and the IPC seam both end here.
+pub fn submitProblem(app: *App, note: []const u8, stem_buf: []u8) Submitted {
+    const alloc = app.core_app.alloc;
+    const stem = crash.windows.writeFeedbackReport(note, stem_buf) orelse {
+        log.warn("crash-send: report a problem wrote no report", .{});
+        return .{};
+    };
+    var arena = std.heap.ArenaAllocator.init(alloc);
+    defer arena.deinit();
+    const dsn = resolveDsn(arena.allocator()) orelse {
+        log.info("crash-send: report a problem saved {s}; no collector configured, left pending", .{stem});
+        return .{ .stem = stem };
+    };
+    log.info("crash-send: report a problem saved {s}; sending", .{stem});
+    spawnSender(alloc, dsn, 0);
+    return .{ .stem = stem, .sending = true };
+}
+
 fn act(app: *App, answer: Answer) void {
     app.crash_send_ask = false;
     const alloc = app.core_app.alloc;
@@ -124,9 +202,9 @@ fn act(app: *App, answer: Answer) void {
         .decline => declineAll(a),
         .always => {
             persistAlways(a);
-            if (resolveDsn(a)) |d| spawnSender(alloc, d);
+            if (resolveDsn(a)) |d| spawnSender(alloc, d, firstDelay(alloc));
         },
-        .send => if (resolveDsn(a)) |d| spawnSender(alloc, d),
+        .send => if (resolveDsn(a)) |d| spawnSender(alloc, d, firstDelay(alloc)),
     }
 }
 
@@ -192,19 +270,21 @@ fn persistAlways(a: Allocator) void {
     log.info("crash-send: wrote crash-reports = always to {s}", .{path});
 }
 
+var send_lock: std.Thread.Mutex = .{};
+
 const Job = struct {
     gpa: Allocator,
     dsn: []u8,
     delay_ms: u32,
 };
 
-fn spawnSender(gpa: Allocator, dsn: []const u8) void {
+fn spawnSender(gpa: Allocator, dsn: []const u8, delay_ms: u32) void {
     const job = gpa.create(Job) catch return;
     const owned = gpa.dupe(u8, dsn) catch {
         gpa.destroy(job);
         return;
     };
-    job.* = .{ .gpa = gpa, .dsn = owned, .delay_ms = firstDelay(gpa) };
+    job.* = .{ .gpa = gpa, .dsn = owned, .delay_ms = delay_ms };
     const t = std.Thread.spawn(.{}, run, .{job}) catch |err| {
         log.warn("crash-send: could not start the send thread err={}", .{err});
         gpa.free(owned);
@@ -238,6 +318,14 @@ fn run(job: *Job) void {
     const a = arena.allocator();
 
     std.Thread.sleep(@as(u64, job.delay_ms) * std.time.ns_per_ms);
+
+    // One sender at a time (T4113): a Report a Problem send can start while
+    // the launch-time one is still working through the same reports, and two
+    // threads reading the same pending set would post a report twice. The
+    // second waits, then reads the set afresh - by then without what the
+    // first sent.
+    send_lock.lock();
+    defer send_lock.unlock();
 
     const dsn = upload.Dsn.parse(job.dsn) catch return;
     const d = crash.defaultDir(a) catch return;

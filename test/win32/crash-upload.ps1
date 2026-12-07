@@ -49,6 +49,15 @@ the background test desktop, a crash planted in a private exit ledger):
 The dialog itself is answered through the Debug-only GHOZTTY_CRASH_ASK_ANSWER
 seam, so no input desktop is needed.
 
+T4113 - Report a Problem (Help menu / palette), the user-initiated send:
+  Q. the debug-only `report-problem` IPC seam (what the note dialog's Send
+     ends in) writes a kind=feedback report with the note and no dump, and
+     sends it - to the ENVELOPE endpoint, as an event tagged
+     report_kind=feedback whose message is the note, with the text report
+     and log tail attached and no account name anywhere - together with a
+     crash report that was still pending; with no collector the report is
+     kept, named in the log, and a later `+crash-report --send` carries it
+
 T4102 also rides on B: the planted dump is a real minimal minidump, and what
 arrives has the "screen" text outside every module zeroed, the in-module code
 bytes intact, the account name overwritten in the UTF-16 module path and
@@ -99,6 +108,7 @@ $savedPipeSuffix = $env:GHOZTTY_PIPE_SUFFIX
 $env:GHOZTTY_PIPE_SUFFIX = "-t4103send$PID"
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+. (Join-Path $PSScriptRoot 'lib\PaneCapture.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -276,6 +286,48 @@ function Invoke-LaunchSend([string]$Tag, [string]$Setting, [switch]$AfterCrash, 
     }
     $log = if (Test-Path -LiteralPath $errFile) { Get-Content -LiteralPath $errFile -Raw } else { '' }
     return [pscustomobject]@{ Decide = $decide; Balloon = $balloon; Done = $done; Requests = @($requests); Log = $log }
+}
+
+# T4113: launch the app (crash-reports = never, so the launch sends nothing),
+# wait for it to come up, file a problem report through the debug-only
+# `report-problem` IPC seam - what the dialog's Send ends in - and serve the
+# fake collector until the sender is done. -NoDsn launches with no collector.
+function Invoke-ProblemReport([string]$Tag, [string]$Note, [switch]$NoDsn) {
+    if ($NoDsn) { Remove-Item Env:\GHOZTTY_CRASH_DSN -ErrorAction SilentlyContinue } else { $env:GHOZTTY_CRASH_DSN = $dsn }
+    $errFile = Join-Path $stateRoot "launch-$Tag.err"
+    $requests = New-Object System.Collections.ArrayList
+    $reply = $null; $replyText = ''
+    try {
+        $h = Start-OnTestDesktop -Exe $exe -StdErr $errFile -Arguments @(
+            '--background=#101014', '--session-persistence=false', '--crash-reports=never')
+        if ($h.Process) { $null = $h.Process.Handle }
+        $deadline = (Get-Date).AddSeconds(30)
+        while ((Get-Date) -lt $deadline) {
+            $text = if (Test-Path -LiteralPath $errFile) { Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue } else { '' }
+            if ($text -match 'crash-send: decide ') { break }
+            Start-Sleep -Milliseconds 100
+        }
+        $deadline = (Get-Date).AddSeconds(20)
+        while (-not $reply -and (Get-Date) -lt $deadline) {
+            $reply = Invoke-GhozttyIpc -Action 'report-problem' -Arguments @("--note=$Note")
+            if (-not $reply) { Start-Sleep -Milliseconds 250 }
+        }
+        if ($reply) { $replyText = ($reply | ConvertTo-Json -Compress -Depth 5) }
+        $deadline = (Get-Date).AddSeconds(45)
+        $quietUntil = (Get-Date).AddSeconds(3)
+        while ((Get-Date) -lt $deadline) {
+            if ($listener.Pending()) { [void]$requests.Add((Receive-Request -Listener $listener)); continue }
+            $text = if (Test-Path -LiteralPath $errFile) { Get-Content -LiteralPath $errFile -Raw -ErrorAction SilentlyContinue } else { '' }
+            if ($text -match 'crash-send: done ') { break }
+            if ((-not $reply -or -not $reply.data.sending) -and (Get-Date) -gt $quietUntil) { break }
+            Start-Sleep -Milliseconds 100
+        }
+    } finally {
+        [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500)
+        Remove-Item Env:\GHOZTTY_CRASH_DSN -ErrorAction SilentlyContinue
+    }
+    $log = if (Test-Path -LiteralPath $errFile) { Get-Content -LiteralPath $errFile -Raw } else { '' }
+    return [pscustomobject]@{ Reply = $reply; ReplyText = $replyText; Requests = @($requests); Log = $log }
 }
 
 $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0)
@@ -517,6 +569,47 @@ try {
         $o = Invoke-LaunchSend -Tag 'O' -Setting 'always'
         Assert ($o.Decide -match 'setting=always crashed=false pending=1 configured=true action=send') "O: always after a clean exit still sends what is pending ($($o.Decide))"
         Assert ($o.Requests.Count -eq 1 -and (Test-Path (Join-Path $crashDir "$so.sent"))) 'O: and it goes up'
+
+        # ------------------------------------------------------------ Q
+        # T4113: Report a Problem. crash-reports = never, so the launch itself
+        # sends nothing and every request below is the report's own send.
+        $sq = '20261205T101010Z-1010'
+        New-PlantedReport -Stem $sq -Build '1.57.30'
+        $user = $env:USERNAME
+        $note = "the tab froze while $user was typing"
+        $q = Invoke-ProblemReport -Tag 'Q' -Note $note
+        Assert ($q.Reply -and $q.Reply.success) "Q: the report-problem seam answers success ($($q.ReplyText))"
+        $qstem = if ($q.Reply -and $q.Reply.data) { [string]$q.Reply.data.stem } else { '' }
+        Assert ($qstem -match '-report1$' -and $q.Reply.data.sending) "Q: a problem report was written and is sending (stem=$qstem)"
+        $qtxt = Join-Path $crashDir "$qstem.txt"
+        $qdisk = if ($qstem -and (Test-Path $qtxt)) { Get-Content -LiteralPath $qtxt -Raw } else { '' }
+        Assert ($qdisk -match '(?m)^kind=feedback\r?$' -and $qdisk -match [regex]::Escape("note=$note")) 'Q: the report on disk says kind=feedback and keeps the note as typed'
+        Assert (-not (Test-Path (Join-Path $crashDir "$qstem.dmp"))) 'Q: and has no dump'
+        $env1 = @($q.Requests | Where-Object { $_.Target -eq '/api/42/envelope/?sentry_key=testkey' })
+        $dmp1 = @($q.Requests | Where-Object { $_.Target -eq '/api/42/minidump/?sentry_key=testkey' })
+        Assert ($env1.Count -eq 1) "Q: the problem report goes to the envelope endpoint ($($env1.Count) of $($q.Requests.Count) request(s))"
+        Assert ($dmp1.Count -eq 1 -and $dmp1[0].Body -match 'ghoztty-windows@1\.57\.30') 'Q: the pending crash report goes up with it'
+        if ($env1.Count -eq 1) {
+            $b = $env1[0].Body
+            Assert ($b -match '"type":"event"' -and $b -match '"report_kind":"feedback"') 'Q: as an event tagged report_kind=feedback'
+            Assert ($b -match [regex]::Escape('"formatted":"the tab froze while <user> was typing"')) 'Q: the note is the event message, account name taken out'
+            Assert ($b -match '"type":"attachment"' -and $b -match [regex]::Escape("`"filename`":`"$qstem.txt`"")) 'Q: the text report rides as an attachment'
+            Assert ($b -match [regex]::Escape("`"filename`":`"$qstem.log`"") -and $b -match '== ') 'Q: and so does the log tail'
+            Assert ($b -cnotmatch [regex]::Escape($user)) "Q: no account name anywhere in the payload"
+        }
+        Assert ((Test-Path (Join-Path $crashDir "$qstem.sent")) -and (Test-Path (Join-Path $crashDir "$sq.sent"))) 'Q: both are marked sent'
+        Assert ($q.Log -match 'crash-send: done sent=2 failed=0') "Q: the sender finished clean"
+
+        # No collector: the report is kept and named, nothing is sent.
+        $q2 = Invoke-ProblemReport -Tag 'Q2' -Note '' -NoDsn
+        $q2stem = if ($q2.Reply -and $q2.Reply.data) { [string]$q2.Reply.data.stem } else { '' }
+        Assert ($q2stem -and -not $q2.Reply.data.sending) "Q: with no collector the report is saved and not sent (stem=$q2stem)"
+        Assert ($q2.Requests.Count -eq 0 -and $q2stem -and (Test-Path (Join-Path $crashDir "$q2stem.txt")) -and -not (Test-Path (Join-Path $crashDir "$q2stem.sent"))) 'Q: no connection, the report stays pending'
+        Assert ($q2.Log -match "crash-send: report a problem saved $([regex]::Escape($q2stem)); no collector configured") 'Q: and the log says why'
+        # A blank note still files: the CLI send carries it under the fixed message.
+        $r = Invoke-Send -CliArgs @('+crash-report', '--send', "--dsn=$dsn") -Listener $listener
+        $env2 = @($r.Requests | Where-Object { $_.Target -like '/api/42/envelope/*' })
+        Assert ($r.Code -eq 0 -and $env2.Count -eq 1 -and $env2[0].Body -match [regex]::Escape('"formatted":"Problem report (no note)"')) "Q: +crash-report --send sends a saved problem report too (exit $($r.Code))"
     } finally {
         Stop-TestForegroundWatch | Out-Null
         Remove-TestDesktop
@@ -541,4 +634,4 @@ if ($script:fail -eq 0 -and (Test-TestBodyComplete)) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'crash-upload' -MinPass 74
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'crash-upload' -MinPass 89

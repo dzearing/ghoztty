@@ -264,6 +264,8 @@ const help_menu = [_]Node{
     .separator,
     .{ .item = .{ .cmd = .check_for_updates, .title = u16lit("Check for &Updates…") } },
     .{ .item = .{ .cmd = .claude_integration, .title = u16lit("Set Up Agent &Integrations…") } },
+    // T4113: send a note with the recent log and any unsent crash reports.
+    .{ .item = .{ .cmd = .report_problem, .title = u16lit("Report a &Problem…") } },
     .separator,
     .{ .item = .{ .cmd = .about, .title = u16lit("&About Ghoztty") } },
     // Mac puts this directly under About in the application menu

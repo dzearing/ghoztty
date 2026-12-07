@@ -23,6 +23,7 @@ const ipc_shortcut_guide = @import("ipc_shortcut_guide.zig");
 const ipc_settings = @import("ipc_settings.zig");
 const ipc_workspaces = @import("ipc_workspaces.zig");
 const ipc_restart_pane = @import("ipc_restart_pane.zig");
+const ipc_report_problem = @import("ipc_report_problem.zig");
 const PaneView = @import("PaneView.zig");
 const ViewerPane = @import("ViewerPane.zig");
 const Window = @import("Window.zig");
@@ -178,6 +179,11 @@ pub fn handleSeam(ctx: Context, request: Request) Allocator.Error!ipc_server.Sea
         // background desktop cannot click. Release builds fall through to
         // unknown-action.
         return .{ .reply = try ipc_restart_pane.handle(ctx.app, ctx.alloc, request.arguments) };
+    } else if (ipc_report_problem.enabled and std.mem.eql(u8, request.action, "report-problem")) {
+        // T4113: the DEBUG-ONLY seam for Report a Problem - the user's ways in
+        // open a note dialog, which a test on the background desktop cannot
+        // answer. Release builds fall through to unknown-action.
+        return .{ .reply = try ipc_report_problem.handle(ctx.app, ctx.alloc, request.arguments) };
     }
 
     return .unhandled;

@@ -350,6 +350,91 @@ fn writeHeaderSafe(w: *std.Io.Writer, s: []const u8) std.Io.Writer.Error!void {
     for (s) |c| try w.writeByte(if (c < 0x20 or c == '"' or c == 0x7F) '_' else c);
 }
 
+// --- Report a Problem (T4113) ------------------------------------------------
+//
+// A problem report has no dump, so the minidump endpoint has nothing to take.
+// It goes up as a Sentry envelope instead: one `event` item (the note as the
+// message, tagged `report_kind=feedback`) and the text report and log tail as
+// `attachment` items - the same two attachments a crash carries, under the
+// same names, so a collector shows them the same way.
+
+/// The message a problem report with no note is filed under.
+pub const feedback_no_note = "Problem report (no note)";
+
+pub const Feedback = struct {
+    /// 32 lowercase hex digits (`eventId`).
+    event_id: []const u8,
+    /// The note the user typed; null or blank is `feedback_no_note`.
+    note: ?[]const u8 = null,
+    /// The report's own `time=` (RFC 3339), so the event is dated when the
+    /// user asked, not when a retry finally got through.
+    time: ?[]const u8 = null,
+    /// `ghoztty-windows@<build>`, from the report's `build=` line.
+    release: ?[]const u8 = null,
+    /// The report's `mode=` line.
+    mode: ?[]const u8 = null,
+    text: ?[]const u8 = null,
+    text_name: []const u8 = "report.txt",
+    log: ?[]const u8 = null,
+    log_name: []const u8 = "report.log",
+};
+
+/// A fresh event id: 16 random bytes as 32 hex digits.
+pub fn eventId(buf: *[32]u8) []const u8 {
+    var raw: [16]u8 = undefined;
+    std.crypto.random.bytes(&raw);
+    buf.* = std.fmt.bytesToHex(raw, .lower);
+    return buf;
+}
+
+/// Writes the envelope a problem report is POSTed as (to `envelopeUrl`).
+pub fn writeFeedbackEnvelope(alloc: Allocator, w: *std.Io.Writer, f: Feedback) !void {
+    const note = blk: {
+        const n = std.mem.trim(u8, f.note orelse "", " \t\r\n");
+        break :blk if (n.len == 0) feedback_no_note else n;
+    };
+    const Tags = struct {
+        os: []const u8 = "windows",
+        report_kind: []const u8 = "feedback",
+        build_mode: ?[]const u8 = null,
+    };
+    const Event = struct {
+        event_id: []const u8,
+        timestamp: ?[]const u8,
+        platform: []const u8 = "native",
+        level: []const u8 = "info",
+        logger: []const u8 = "report-a-problem",
+        release: ?[]const u8,
+        message: struct { formatted: []const u8 },
+        tags: Tags,
+    };
+    const event = try std.json.Stringify.valueAlloc(alloc, Event{
+        .event_id = f.event_id,
+        .timestamp = f.time,
+        .release = f.release,
+        .message = .{ .formatted = note },
+        .tags = .{ .build_mode = f.mode },
+    }, .{ .emit_null_optional_fields = false });
+    defer alloc.free(event);
+
+    try w.writeAll("{\"event_id\":");
+    try std.json.Stringify.encodeJsonString(f.event_id, .{}, w);
+    try w.writeAll("}\n");
+    try w.print("{{\"type\":\"event\",\"length\":{d}}}\n", .{event.len});
+    try w.writeAll(event);
+    try w.writeAll("\n");
+    if (f.text) |t| try attachment(w, f.text_name, t);
+    if (f.log) |l| try attachment(w, f.log_name, l);
+}
+
+fn attachment(w: *std.Io.Writer, name: []const u8, data: []const u8) !void {
+    try w.print("{{\"type\":\"attachment\",\"length\":{d},\"content_type\":\"text/plain\",\"filename\":", .{data.len});
+    try std.json.Stringify.encodeJsonString(name, .{}, w);
+    try w.writeAll("}\n");
+    try w.writeAll(data);
+    try w.writeAll("\n");
+}
+
 // --- Scrubbing the user's name (T4102) ----------------------------------------
 //
 // A report names files by path, and on every platform a path under the
@@ -767,4 +852,53 @@ test "T4102 pending notes the log tail beside a report" {
 test "T4090 releaseName" {
     var buf: [64]u8 = undefined;
     try testing.expectEqualStrings("ghoztty-windows@1.57.16", try releaseName(&buf, "1.57.16"));
+}
+
+test "T4113 a problem report is an event envelope with the note, tags and both attachments" {
+    const alloc = std.testing.allocator;
+    var aw: std.Io.Writer.Allocating = .init(alloc);
+    defer aw.deinit();
+    try writeFeedbackEnvelope(alloc, &aw.writer, .{
+        .event_id = "0123456789abcdef0123456789abcdef",
+        .note = "the \"tab\" froze",
+        .time = "2026-12-06T21:00:00.000Z",
+        .release = "ghoztty-windows@1.58.0",
+        .mode = "Debug",
+        .text = "Ghoztty problem report\r\nkind=feedback\r\n",
+        .text_name = "x.txt",
+        .log = "line one\r\n",
+        .log_name = "x.log",
+    });
+    const out = aw.written();
+    var lines = std.mem.splitScalar(u8, out, '\n');
+    try std.testing.expectEqualStrings("{\"event_id\":\"0123456789abcdef0123456789abcdef\"}", lines.next().?);
+    const item = lines.next().?;
+    try std.testing.expect(std.mem.startsWith(u8, item, "{\"type\":\"event\",\"length\":"));
+    const ev = lines.next().?;
+    const len = try std.fmt.parseInt(usize, item["{\"type\":\"event\",\"length\":".len .. item.len - 1], 10);
+    try std.testing.expectEqual(len, ev.len);
+    const parsed = try std.json.parseFromSlice(std.json.Value, alloc, ev, .{});
+    defer parsed.deinit();
+    const o = parsed.value.object;
+    try std.testing.expectEqualStrings("the \"tab\" froze", o.get("message").?.object.get("formatted").?.string);
+    try std.testing.expectEqualStrings("feedback", o.get("tags").?.object.get("report_kind").?.string);
+    try std.testing.expectEqualStrings("Debug", o.get("tags").?.object.get("build_mode").?.string);
+    try std.testing.expectEqualStrings("ghoztty-windows@1.58.0", o.get("release").?.string);
+    try std.testing.expectEqualStrings("2026-12-06T21:00:00.000Z", o.get("timestamp").?.string);
+    try std.testing.expect(std.mem.indexOf(u8, out, "\"filename\":\"x.txt\"}\nGhoztty problem report\r\nkind=feedback\r\n\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "{\"type\":\"attachment\",\"length\":10,\"content_type\":\"text/plain\",\"filename\":\"x.log\"}\nline one\r\n\n") != null);
+}
+
+test "T4113 a problem report with no note, release or mode still files under a fixed message" {
+    const alloc = std.testing.allocator;
+    var aw: std.Io.Writer.Allocating = .init(alloc);
+    defer aw.deinit();
+    try writeFeedbackEnvelope(alloc, &aw.writer, .{ .event_id = "00000000000000000000000000000000", .note = "  " });
+    const out = aw.written();
+    try std.testing.expect(std.mem.indexOf(u8, out, feedback_no_note) != null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "release") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "build_mode") == null);
+    try std.testing.expect(std.mem.indexOf(u8, out, "attachment") == null);
+    var id: [32]u8 = undefined;
+    try std.testing.expectEqual(@as(usize, 32), eventId(&id).len);
 }

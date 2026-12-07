@@ -44,7 +44,7 @@ pub fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pen
     var content_type: []const u8 = undefined;
     var body: []const u8 = undefined;
 
-    switch (p.kind) {
+    sw: switch (p.kind) {
         .envelope => {
             const name = try std.fmt.allocPrint(alloc, "{s}.ghosttycrash", .{p.stem});
             body = dir.readFileAlloc(alloc, name, upload.max_text_bytes) catch |err| switch (err) {
@@ -55,6 +55,17 @@ pub fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pen
             content_type = "application/x-sentry-envelope";
         },
         .minidump => {
+            // T4113: a Report a Problem report has no dump by design and goes
+            // up as an event envelope instead.
+            if (!p.has_dump and p.has_text) feedback: {
+                const text_name = try std.fmt.allocPrint(alloc, "{s}.txt", .{p.stem});
+                const raw = dir.readFileAlloc(alloc, text_name, upload.max_text_bytes) catch break :feedback;
+                if (windows_report.Kind.parse(upload.reportField(raw, "kind")) != .feedback) break :feedback;
+                body = try feedbackBody(alloc, dir, p, text_name, raw);
+                url = try dsn.envelopeUrl(&url_buf);
+                content_type = "application/x-sentry-envelope";
+                break :sw;
+            }
             // The minidump endpoint needs a dump. A text-only report (its
             // dump was skipped at crash time) stays pending and is named.
             if (!p.has_dump) return .{ .skipped = "no minidump beside the text report" };
@@ -130,6 +141,41 @@ pub fn sendOne(alloc: Allocator, dir: std.fs.Dir, dsn: upload.Dsn, p: upload.Pen
     });
     try dir.writeFile(.{ .sub_path = marker, .data = content });
     return .{ .sent = resp.body };
+}
+
+/// The envelope for problem report `p` (T4113): its text report `raw` and
+/// log tail, scrubbed of the account name exactly as a crash's are, under a
+/// fresh event id.
+fn feedbackBody(alloc: Allocator, dir: std.fs.Dir, p: upload.Pending, text_name: []const u8, raw: []const u8) ![]const u8 {
+    const names = userNames(alloc);
+    const text = try upload.scrubText(alloc, raw, names.slice());
+    const log_name = try std.fmt.allocPrint(alloc, "{s}.log", .{p.stem});
+    const log_tail: ?[]const u8 = if (p.has_log)
+        if (dir.readFileAlloc(alloc, log_name, upload.max_text_bytes) catch null) |l|
+            try upload.scrubText(alloc, l, names.slice())
+        else
+            null
+    else
+        null;
+    var rel_buf: [128]u8 = undefined;
+    const release: ?[]const u8 = if (upload.reportField(text, "build")) |b|
+        upload.releaseName(&rel_buf, b) catch null
+    else
+        null;
+    var id_buf: [32]u8 = undefined;
+    var aw: std.Io.Writer.Allocating = .init(alloc);
+    try upload.writeFeedbackEnvelope(alloc, &aw.writer, .{
+        .event_id = upload.eventId(&id_buf),
+        .note = upload.reportField(text, "note"),
+        .time = upload.reportField(text, "time"),
+        .release = release,
+        .mode = upload.reportField(text, "mode"),
+        .text = text,
+        .text_name = text_name,
+        .log = log_tail,
+        .log_name = log_name,
+    });
+    return aw.written();
 }
 
 /// Leave a `.declined` marker beside report `stem` (T4103's "Don't send").

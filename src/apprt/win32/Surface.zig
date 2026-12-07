@@ -30,6 +30,7 @@ const App = @import("App.zig");
 const AgentIntegration = @import("AgentIntegration.zig");
 const AgentIntegrationsDialog = @import("AgentIntegrationsDialog.zig");
 const WhatsNewWindow = @import("WhatsNewWindow.zig");
+const crash_auto_send = @import("crash_auto_send.zig");
 const ActivityMonitor = @import("ActivityMonitor.zig");
 const ConfirmDialog = @import("ConfirmDialog.zig");
 const PaneView = @import("PaneView.zig");
@@ -5229,6 +5230,14 @@ pub fn performCommand(self: *Surface, id: commands.Id) void {
 
         // The docs, in the default browser (macOS "Ghoztty Help").
         .help => self.app.openUrl(commands.help_url),
+
+        // Report a Problem… (T4113): note, then the report goes up.
+        .report_problem => crash_auto_send.reportProblem(
+            self.app,
+            self.parent_window.hwnd,
+            self.parent_window.scale,
+            self.hwnd,
+        ),
 
         // The three viewer palette entries (T396; Mac ViewerCommands.swift).
         .viewer_open_file => self.viewerOpenFilePrompt(),

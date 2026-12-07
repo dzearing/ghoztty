@@ -51,6 +51,9 @@ pub const Kind = enum {
     dismiss_update,
     /// Install the agent integrations for every detected agent (T870).
     claude,
+    /// Report a Problem… (T4113): ask for a note, then send it with the log
+    /// tail and any unsent crash reports (`crash_auto_send.reportProblem`).
+    report_problem,
     /// Open the documentation in the default browser (macOS "Ghoztty Help").
     help,
     /// Open a file-picker and show the chosen file in a viewer split (T396).
@@ -198,6 +201,7 @@ pub const Id = enum {
     new_window_with_shell,
     split_right_with_shell,
     split_down_with_shell,
+    report_problem,
 };
 
 /// Where "Ghoztty Help" goes. The docs are the same for every platform, so
@@ -431,6 +435,8 @@ pub const registry = [_]Command{
     // keywords are the words people search for it by (T2604: "skill" found
     // nothing, so a user with Claude Code installed later had no way in).
     .{ .id = .claude_integration, .name = "Set Up Agent Integrations…", .action = .new_window, .kind = .claude, .keywords = "skill skills claude copilot plugin hooks banner install integration" },
+    // T4113: the user-initiated half of the crash reporter.
+    .{ .id = .report_problem, .name = "Report a Problem…", .action = .new_window, .kind = .report_problem, .keywords = "bug feedback issue crash send log support" },
     // T1804, the pair Mac carries too (T1805): the first relaunches the app
     // and keeps every background session; the second restarts the background
     // process as well and asks first, naming what ends (`app_restart.zig`).
@@ -645,6 +651,7 @@ test "only the local kinds carry a placeholder action" {
         .about,
         .whats_new,
         .claude,
+        .report_problem,
         .help,
         .viewer_open_file,
         .viewer_open_url,

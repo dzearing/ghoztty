@@ -256,12 +256,12 @@ fn onUnhandled(info: ?*EXCEPTION_POINTERS) callconv(.winapi) i32 {
         if (holdsLoaderLock()) {
             // A new thread's DLL_THREAD_ATTACH would wait on the lock this
             // thread holds, so write the text report right here instead.
-            writeReport(false, null);
+            writeReport(false, .crash);
         } else if (CreateThread(null, report_stack_bytes, reportThread, null, 0, null)) |h| {
             _ = WaitForSingleObject(h, report_timeout_ms);
             _ = CloseHandle(h);
         } else {
-            writeReport(true, null);
+            writeReport(true, .crash);
         }
     }
 
@@ -270,7 +270,7 @@ fn onUnhandled(info: ?*EXCEPTION_POINTERS) callconv(.winapi) i32 {
 }
 
 fn reportThread(_: windows.LPVOID) callconv(.winapi) DWORD {
-    writeReport(true, null);
+    writeReport(true, .crash);
     return 0;
 }
 
@@ -326,9 +326,47 @@ pub fn writeHangReport(h: Hang) bool {
     // A thread holding the loader lock may be the hung one; dbghelp's module
     // walk would then wait on it too. Write the text report alone.
     const lock_owner = @intFromPtr(windows.peb().LoaderLock.OwningThread);
-    writeReport(lock_owner == 0, h);
+    writeReport(lock_owner == 0, .{ .hang = h });
     return true;
 }
+
+/// Write a problem report (T4113, Report a Problem): `<stem>.txt` with
+/// `kind=feedback` and the user's note, plus the `.log` tail, into the crash
+/// directory - no dump, since nothing crashed. The launch-time sender and
+/// `+crash-report --send` carry it like any other pending report; the upload
+/// sends it as an event (`upload.writeFeedbackEnvelope`).
+///
+/// Called on the GUI thread when the user answers the dialog. Returns the
+/// report's stem in `out`, or null when nothing was written: no crash dir,
+/// or a crash or hang report is being written right now.
+pub fn writeFeedbackReport(note: []const u8, out: []u8) ?[]const u8 {
+    if (!installed or crash_dir_len == 0) return null;
+    if (reporting.cmpxchgStrong(false, true, .acq_rel, .acquire) != null) return null;
+    defer reporting.store(false, .release);
+    last_base_len = 0;
+    writeReport(true, .{ .feedback = note });
+    if (last_base_len == 0 or last_base_len > out.len) return null;
+    @memcpy(out[0..last_base_len], last_base_buf[0..last_base_len]);
+    return out[0..last_base_len];
+}
+
+/// What a report is about, for `writeReport`.
+const Subject = union(enum) {
+    crash,
+    hang: Hang,
+    /// The user's note (T4113).
+    feedback: []const u8,
+};
+
+/// The stem `writeReport` last used, read back by `writeFeedbackReport`
+/// while it still holds `reporting`.
+var last_base_buf: [64]u8 = undefined;
+var last_base_len: usize = 0;
+
+/// Problem reports in this process so far: two sent within one second would
+/// otherwise share a stem, and the first one's `.sent` marker would then
+/// claim the second.
+var feedback_seq: u32 = 0;
 
 /// Does the current thread own the process loader lock? Read straight from
 /// the PEB: the lock's `OwningThread` holds the owner's thread id.
@@ -337,7 +375,11 @@ fn holdsLoaderLock() bool {
     return owner == GetCurrentThreadId();
 }
 
-fn writeReport(loader_ok: bool, hang: ?Hang) void {
+fn writeReport(loader_ok: bool, subject: Subject) void {
+    const hang: ?Hang = switch (subject) {
+        .hang => |h| h,
+        else => null,
+    };
     if (crash_dir_len == 0) return;
 
     var st: SYSTEMTIME = undefined;
@@ -351,8 +393,15 @@ fn writeReport(loader_ok: bool, hang: ?Hang) void {
 
     const pid = windows.GetCurrentProcessId();
     var base_buf: [40]u8 = undefined;
-    const base = report.baseName(&base_buf, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, pid);
+    var base = report.baseName(&base_buf, st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, pid);
     if (base.len == 0) return;
+    var fb_buf: [64]u8 = undefined;
+    if (subject == .feedback) {
+        feedback_seq += 1;
+        base = std.fmt.bufPrint(&fb_buf, "{s}-report{d}", .{ base, feedback_seq }) catch return;
+    }
+    @memcpy(last_base_buf[0..base.len], base);
+    last_base_len = base.len;
 
     ensureDir();
 
@@ -373,10 +422,17 @@ fn writeReport(loader_ok: bool, hang: ?Hang) void {
         fields.thread = h.thread;
         fields.thread_kind = if (h.thread == main_thread) "main" else null;
     }
+    if (subject == .feedback) {
+        fields.kind = .feedback;
+        fields.note = subject.feedback;
+        fields.thread = GetCurrentThreadId();
+        fields.thread_kind = threadKind();
+        fields.dump = .{ .skipped = "a problem report has no dump" };
+    }
 
     // A hang has no exception: the dump is taken of every thread as it
     // stands, and the stuck thread's stack is the answer.
-    const info: ?*EXCEPTION_POINTERS = if (hang == null) crash_info else null;
+    const info: ?*EXCEPTION_POINTERS = if (subject == .crash) crash_info else null;
     if (info) |p| {
         const rec: *const windows.EXCEPTION_RECORD = p.ExceptionRecord;
         fields.code = rec.ExceptionCode;
