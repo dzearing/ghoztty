@@ -24,6 +24,11 @@ const Launcher = @import("GhosttyLauncher.zig");
 const setMsvcGuiEntry = @import("win32_entry.zig").setMsvcGuiEntry;
 
 install_step: *std.Build.Step.InstallArtifact,
+/// `ghoztty-uninstall.exe` in `zig-out/bin` (T4163): the release's portable
+/// ZIP carries it, so an MSI-installed copy migrating to the side-by-side
+/// layout (T4164) can write the root `uninstall.exe` from `app-<v>` without
+/// Setup.exe.
+uninstaller_step: *std.Build.Step.InstallArtifact,
 
 pub fn init(b: *std.Build, cfg: *const Config, launcher: *const Launcher) Setup {
     // The uninstaller (T4157): this same program with no package and no
@@ -39,7 +44,10 @@ pub fn init(b: *std.Build, cfg: *const Config, launcher: *const Launcher) Setup 
         .launcher_console = launcher.console.getEmittedBin(),
         .uninstaller = uninstaller.getEmittedBin(),
     }));
-    return .{ .install_step = b.addInstallArtifact(exe, .{}) };
+    return .{
+        .install_step = b.addInstallArtifact(exe, .{}),
+        .uninstaller_step = b.addInstallArtifact(uninstaller, .{}),
+    };
 }
 
 const Payload = struct {
@@ -123,4 +131,5 @@ fn link(b: *std.Build, cfg: *const Config, name: []const u8, payload: *std.Build
 pub fn install(self: *const Setup) void {
     const b = self.install_step.step.owner;
     b.getInstallStep().dependOn(&self.install_step.step);
+    b.getInstallStep().dependOn(&self.uninstaller_step.step);
 }

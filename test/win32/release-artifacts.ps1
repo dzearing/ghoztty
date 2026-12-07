@@ -472,12 +472,21 @@ if (-not $builtZip) {
     $comEntry = $za.Entries | Where-Object { $_.FullName -eq 'Ghoztty/ghoztty.com' }
     $comOut = Join-Path $work 'ghoztty.com'
     if ($comEntry) { [IO.Compression.ZipFileExtensions]::ExtractToFile($comEntry, $comOut, $true) }
+    # T4163: the side-by-side launcher's console link becomes a migrated
+    # install's root ghoztty.com, so it is held to the twin's rule.
+    $lcomEntry = $za.Entries | Where-Object { $_.FullName -eq 'Ghoztty/ghoztty-launcher.com' }
+    $lcomOut = Join-Path $work 'ghoztty-launcher.com'
+    if ($lcomEntry) { [IO.Compression.ZipFileExtensions]::ExtractToFile($lcomEntry, $lcomOut, $true) }
     $readmeEntry = $za.Entries | Where-Object { $_.FullName -eq 'Ghoztty/READ-ME-FIRST.txt' }
     $readmeOut = Join-Path $work 'READ-ME-FIRST.txt'
     if ($readmeEntry) { [IO.Compression.ZipFileExtensions]::ExtractToFile($readmeEntry, $readmeOut, $true) }
     $za.Dispose()
     Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+    # T4163: the side-by-side launcher's two links and the uninstaller ride in
+    # the ZIP, so an installed copy can lay out the side-by-side root from the
+    # release it updates to without Setup.exe.
     foreach ($need in @('Ghoztty/ghoztty.exe', 'Ghoztty/ghoztty.com', 'Ghoztty/ghoztty-agent.exe',
+            'Ghoztty/ghoztty-launcher.exe', 'Ghoztty/ghoztty-launcher.com', 'Ghoztty/ghoztty-uninstall.exe',
             'Ghoztty/share/terminfo/ghostty.terminfo', 'Ghoztty/READ-ME-FIRST.txt')) {
         Assert "B2 portable ZIP has $need" ($names -contains $need)
     }
@@ -492,6 +501,11 @@ if (-not $builtZip) {
         AssertEq "B4 portable ZIP console twin is console-subsystem" 3 (Get-PeSubsystem $comOut)
     } else {
         Assert "B4 portable ZIP console twin is console-subsystem" $false
+    }
+    if (Test-Path -LiteralPath $lcomOut) {
+        AssertEq "B4a portable ZIP launcher console link is console-subsystem" 3 (Get-PeSubsystem $lcomOut)
+    } else {
+        Assert "B4a portable ZIP launcher console link is console-subsystem" $false
     }
 
     # B4b: the READ-ME-FIRST's SmartScreen caveat. Every release ships
@@ -936,7 +950,8 @@ $signPayloadAt = $shared.IndexOf('zig-out/bin/ghoztty-agent.exe')
 $msiBuildAt = $shared.IndexOf('build-msi.sh" --skip-build')
 Assert "G3 the payload is signed before the MSI is built" `
     ($signPayloadAt -ge 0 -and $msiBuildAt -ge 0 -and $signPayloadAt -lt $msiBuildAt)
-foreach ($bin in @('ghoztty.exe', 'ghoztty.com', 'ghoztty-agent.exe')) {
+foreach ($bin in @('ghoztty.exe', 'ghoztty.com', 'ghoztty-agent.exe',
+        'ghoztty-launcher.exe', 'ghoztty-launcher.com', 'ghoztty-uninstall.exe')) {
     Assert "G4 $bin is in the signed set" `
         ($shared -match ('zig-out/bin/' + [regex]::Escape($bin) + '"'))
 }

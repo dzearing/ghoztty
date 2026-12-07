@@ -199,12 +199,17 @@ fi
 #
 # ghoztty.com carries ghoztty.exe's identity as the console twin, and the
 # agent is a required sibling the installer runs on its own, so all three are
-# in scope. Absent certificate config is a no-op with a banner -- see the
-# script.
+# in scope. So are the side-by-side launcher's two links and the uninstaller
+# (T4163): the portable ZIP carries them, and a migrated install runs them as
+# its root ghoztty.exe / ghoztty.com / uninstall.exe. Absent certificate
+# config is a no-op with a banner -- see the script.
 bash "$SCRIPT_DIR/sign-artifacts.sh" \
   "$REPO_ROOT/zig-out/bin/ghoztty.exe" \
   "$REPO_ROOT/zig-out/bin/ghoztty.com" \
-  "$REPO_ROOT/zig-out/bin/ghoztty-agent.exe" || exit 1
+  "$REPO_ROOT/zig-out/bin/ghoztty-agent.exe" \
+  "$REPO_ROOT/zig-out/bin/ghoztty-launcher.exe" \
+  "$REPO_ROOT/zig-out/bin/ghoztty-launcher.com" \
+  "$REPO_ROOT/zig-out/bin/ghoztty-uninstall.exe" || exit 1
 
 # -- 2. MSI + portable ZIP ----------------------------------------------
 echo "==> MSI"

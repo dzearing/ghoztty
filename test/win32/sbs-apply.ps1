@@ -8,6 +8,8 @@
 #   1. A portable-shaped ZIP (single Ghoztty\ root, a deflated text file):
 #      installed as app-<v>, the old folder untouched, current.json names the
 #      new version and the old one as previous, no .partial or temp file left.
+#      It also carries the side-by-side root's images (T4163: the launcher's
+#      two links and the uninstaller), which arrive in app-<v> byte for byte.
 #   2. The stable launcher (T4117) in that root now runs the new folder.
 #   3. Re-applying the same version only re-flips and keeps previous.
 #   4. An extract killed midway (GHOZTTY_SBS_FAIL_AFTER): current.json is
@@ -36,11 +38,13 @@ function Assert($name, $cond) {
 $Exe = Join-Path $Bin 'ghoztty.exe'
 $Com = Join-Path $Bin 'ghoztty.com'
 $LauncherCon = Join-Path $Bin 'ghoztty-launcher.com'
+$LauncherGui = Join-Path $Bin 'ghoztty-launcher.exe'
+$Uninstaller = Join-Path $Bin 'ghoztty-uninstall.exe'
 
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null
 
-foreach ($p in @($Com, $LauncherCon)) {
+foreach ($p in @($Com, $LauncherCon, $LauncherGui, $Uninstaller)) {
     if (-not (Test-Path $p)) {
         "SETUP FAIL: $p not found - build with zig build -Dapp-runtime=win32 -Doptimize=Debug"
         exit 1
@@ -157,10 +161,22 @@ try {
 
     "== 1: a portable-shaped ZIP installs beside the running version"
     $z1 = Join-Path $work 'Ghoztty-portable-1.0.1-x64.zip'
-    New-Zip $z1 (New-PayloadEntries 'Ghoztty/')
+    # Since T4163 the release ZIP also carries the side-by-side root's own
+    # images (the launcher's two links and the uninstaller, update_sbs.
+    # payload_*), so this ZIP does too: the real built ones, which apply must
+    # carry into app-<v> byte for byte for a migration to copy out of.
+    $sbsImages = @{ 'ghoztty-launcher.exe' = $LauncherGui; 'ghoztty-launcher.com' = $LauncherCon; 'ghoztty-uninstall.exe' = $Uninstaller }
+    $e1 = New-PayloadEntries 'Ghoztty/'
+    foreach ($k in $sbsImages.Keys) { $e1["Ghoztty/$k"] = (Get-Item $sbsImages[$k]) }
+    New-Zip $z1 $e1
     $r = Invoke-Apply "$root|$z1|1.0.1"
     Assert "exit 0 and SBS APPLY OK installed (code=$($r.Code) err=$($r.Err.Trim()))" (($r.Code -eq 0) -and ($r.Err -match 'SBS APPLY OK installed 1\.0\.1'))
     Assert "app-1.0.1 holds all three images" (Test-Complete '1.0.1')
+    foreach ($k in $sbsImages.Keys) {
+        $got = Join-Path $root "app-1.0.1\$k"
+        Assert "T4163: app-1.0.1\$k arrives byte for byte" ((Test-Path $got) -and
+            ((Get-FileHash $got).Hash -eq (Get-FileHash $sbsImages[$k]).Hash))
+    }
     $noteOut = Join-Path $root 'app-1.0.1\share\note.txt'
     Assert "the deflated file round-trips byte for byte" ((Test-Path $noteOut) -and ([IO.File]::ReadAllText($noteOut) -eq $note))
     Assert "current.json names 1.0.1 and previous 1.0.0" ((Get-Current) -eq "{`"version`":`"1.0.1`",`"previous`":`"1.0.0`"}`n")

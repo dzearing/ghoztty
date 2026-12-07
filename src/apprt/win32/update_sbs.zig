@@ -282,6 +282,34 @@ pub fn launcherPath(buf: []u8, root: []const u8) ![]const u8 {
     return std.fmt.bufPrint(buf, "{s}\\ghoztty.exe", .{std.mem.trimRight(u8, root, "\\/")});
 }
 
+/// What a release's portable ZIP calls the side-by-side root's own images
+/// (T4163). The ZIP carries them beside the app so a copy that unpacks it into
+/// `app-<v>` can lay out the root without Setup.exe: the MSI-to-side-by-side
+/// migration (T4164) copies each out of `app-<v>` to its `root_images` name.
+/// A ZIP from before T4163 lacks them, so `apply` does not require them.
+pub const payload_launcher_gui = "ghoztty-launcher.exe";
+pub const payload_launcher_console = "ghoztty-launcher.com";
+pub const payload_uninstaller = "ghoztty-uninstall.exe";
+
+/// Every file a side-by-side root holds beside `current.json` and the
+/// `app-*` folders, with the `app-<v>` file it is a copy of. The GUI launcher
+/// is installed twice, as the app and as the agent (setup_sbs.root_images).
+pub const RootImage = struct { root_name: []const u8, payload_name: []const u8 };
+pub const root_images = [_]RootImage{
+    .{ .root_name = "ghoztty.exe", .payload_name = payload_launcher_gui },
+    .{ .root_name = "ghoztty-agent.exe", .payload_name = payload_launcher_gui },
+    .{ .root_name = "ghoztty.com", .payload_name = payload_launcher_console },
+    .{ .root_name = "uninstall.exe", .payload_name = payload_uninstaller },
+};
+
+/// `<root>\app-<v>\<name>`: where an unpacked release keeps `name`, e.g.
+/// `payloadImagePath(buf, root, "1.2.3", payload_launcher_gui)`.
+pub fn payloadImagePath(buf: []u8, root: []const u8, version: []const u8, name: []const u8) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}\\{s}{s}\\{s}", .{
+        std.mem.trimRight(u8, root, "\\/"), layout.app_dir_prefix, version, name,
+    });
+}
+
 // =============================================================================
 // The OS half
 // =============================================================================
@@ -649,6 +677,29 @@ test "launcherPath: the root launcher, with or without a trailing separator" {
     var buf: [128]u8 = undefined;
     try testing.expectEqualStrings("C:\\G\\ghoztty.exe", try launcherPath(&buf, "C:\\G"));
     try testing.expectEqualStrings("C:\\G\\ghoztty.exe", try launcherPath(&buf, "C:\\G\\"));
+}
+
+test "payloadImagePath: a root image's source inside app-<v>" {
+    var buf: [128]u8 = undefined;
+    try testing.expectEqualStrings(
+        "C:\\G\\app-1.57.30\\ghoztty-launcher.exe",
+        try payloadImagePath(&buf, "C:\\G\\", "1.57.30", payload_launcher_gui),
+    );
+    try testing.expectEqualStrings(
+        "C:\\G\\app-1.2.3\\ghoztty-uninstall.exe",
+        try payloadImagePath(&buf, "C:\\G", "1.2.3", payload_uninstaller),
+    );
+    var small: [8]u8 = undefined;
+    try testing.expectError(error.NoSpaceLeft, payloadImagePath(&small, "C:\\G", "1.2.3", payload_launcher_gui));
+}
+
+test "root_images: each root file once, from a payload image that is not an app image" {
+    for (root_images, 0..) |a, i| {
+        for (root_images[i + 1 ..]) |b| try testing.expect(!std.ascii.eqlIgnoreCase(a.root_name, b.root_name));
+        // A launcher copied from the app's own ghoztty.exe would make the root
+        // start the app directly, pinned to one version.
+        for (required_images) |app| try testing.expect(!std.ascii.eqlIgnoreCase(a.payload_name, app));
+    }
 }
 
 test "apply: a complete app-<v> is only re-flipped, atomically, naming previous" {

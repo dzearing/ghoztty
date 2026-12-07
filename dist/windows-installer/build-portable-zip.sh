@@ -17,6 +17,14 @@
 # a windowed program is not waited for. Both released artifacts shipped without
 # it until T1052, so every downloaded install had a dead command line.
 #
+# The ZIP also carries the side-by-side install's stable launcher
+# (ghoztty-launcher.exe GUI link, ghoztty-launcher.com console link) and its
+# uninstaller (ghoztty-uninstall.exe), T4163. Nothing in an unzipped copy runs
+# them; they are there so an installed copy that unpacks this release into
+# app-<v>\ can lay out the side-by-side root from it (the root ghoztty.exe,
+# ghoztty-agent.exe, ghoztty.com and uninstall.exe) without Setup.exe -- the
+# MSI-to-side-by-side migration (T4164). The MSI does not list them.
+#
 # Usage:
 #   dist/windows-installer/build-portable-zip.sh --semver <X.Y.Z>
 #       [--stamp <build-stamp>] [--out <path>]
@@ -60,6 +68,9 @@ cd "$REPO_ROOT"
 EXE="$REPO_ROOT/zig-out/bin/ghoztty.exe"
 COM_EXE="$REPO_ROOT/zig-out/bin/ghoztty.com"
 AGENT_EXE="$REPO_ROOT/zig-out/bin/ghoztty-agent.exe"
+LAUNCHER_GUI="$REPO_ROOT/zig-out/bin/ghoztty-launcher.exe"
+LAUNCHER_CON="$REPO_ROOT/zig-out/bin/ghoztty-launcher.com"
+UNINSTALLER="$REPO_ROOT/zig-out/bin/ghoztty-uninstall.exe"
 GL_DIR="$REPO_ROOT/zig-out/bin/gl"
 SHARE="$REPO_ROOT/zig-out/share"
 [[ -f "$EXE" ]] || { echo "error: $EXE not found (build first)" >&2; exit 1; }
@@ -70,6 +81,12 @@ SHARE="$REPO_ROOT/zig-out/share"
 # working command line. `zig build` installs it on every Windows target,
 # cross-builds included, so a missing one means the build did not run.
 [[ -f "$COM_EXE" ]] || { echo "error: $COM_EXE not found -- the portable ZIP must carry the console twin or the ghoztty command line does nothing from PowerShell (T245); build first" >&2; exit 1; }
+# The side-by-side images (T4163). Required, not best-effort: a release whose
+# ZIP lacks them is one an MSI install can update to but never migrate with,
+# and nothing would say so until a user's update quietly stayed on the MSI.
+for img in "$LAUNCHER_GUI" "$LAUNCHER_CON" "$UNINSTALLER"; do
+  [[ -f "$img" ]] || { echo "error: $img not found -- the portable ZIP must carry the side-by-side launcher and uninstaller (T4163); build first" >&2; exit 1; }
+done
 [[ -f "$SHARE/terminfo/ghostty.terminfo" ]] || { echo "error: $SHARE/terminfo/ghostty.terminfo missing -- resourcesDir sentinel would break" >&2; exit 1; }
 # The fallback OpenGL implementation (T1252). A layout without it starts fine
 # on every machine with working graphics and REFUSES TO START on the ones this
@@ -97,6 +114,9 @@ mkdir -p "$ROOT"
 cp "$EXE" "$ROOT/ghoztty.exe"
 cp "$COM_EXE" "$ROOT/ghoztty.com"
 cp "$AGENT_EXE" "$ROOT/ghoztty-agent.exe"
+cp "$LAUNCHER_GUI" "$ROOT/ghoztty-launcher.exe"
+cp "$LAUNCHER_CON" "$ROOT/ghoztty-launcher.com"
+cp "$UNINSTALLER" "$ROOT/ghoztty-uninstall.exe"
 # -L would follow the symlinks zig's terminfo tree contains; the MSI skips
 # them for the same reason (a ZIP consumer on Windows cannot represent one,
 # and ghostty.terminfo is the file resourcesDir actually needs).
@@ -172,6 +192,9 @@ required = [
     "Ghoztty/ghoztty.exe",
     "Ghoztty/ghoztty.com",
     "Ghoztty/ghoztty-agent.exe",
+    "Ghoztty/ghoztty-launcher.exe",
+    "Ghoztty/ghoztty-launcher.com",
+    "Ghoztty/ghoztty-uninstall.exe",
     "Ghoztty/share/terminfo/ghostty.terminfo",
     "Ghoztty/gl/opengl32.dll",
     "Ghoztty/gl/LICENSE-Mesa.txt",
@@ -184,12 +207,16 @@ with zipfile.ZipFile(out) as z:
     # image: a plain copy of the GUI exe under a .com name is WORSE than no
     # twin at all, because PATHEXT prefers it and the shell still does not
     # wait. Read the packaged bytes rather than trusting the copy (T1052).
-    if "Ghoztty/ghoztty.com" in names:
-        head = z.read("Ghoztty/ghoztty.com")[:1024]
+    # The launcher's console link (T4163) is held to the same rule: it becomes
+    # the side-by-side root's ghoztty.com, the binary a shell runs.
+    for twin in ("Ghoztty/ghoztty.com", "Ghoztty/ghoztty-launcher.com"):
+        if twin not in names:
+            continue
+        head = z.read(twin)[:1024]
         pe = struct.unpack_from("<I", head, 0x3C)[0]
         subsystem = struct.unpack_from("<H", head, pe + 0x5C)[0]
         if subsystem != 3:
-            sys.exit(f"error: Ghoztty/ghoztty.com has PE subsystem {subsystem}, expected 3 (console)")
+            sys.exit(f"error: {twin} has PE subsystem {subsystem}, expected 3 (console)")
     # T1252: the fallback GL must be in gl\ and NOWHERE ELSE. `opengl32.dll`
     # is not a KnownDLL, so a copy that landed at the archive root would be
     # loaded by the operating system on every launch and would put every user

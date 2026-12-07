@@ -1,15 +1,15 @@
 {
     "guard":  "sbs-launcher",
     "script":  "test/win32/sbs-launcher.ps1",
-    "generated":  "2026-12-06T15:39:24-08:00",
-    "commit":  "081072110b",
+    "generated":  "2026-12-06T18:01:17-08:00",
+    "commit":  "8a1b4db44a",
     "uncommitted":  [
                         "src/build/GhosttyLauncher.zig"
                     ],
     "files":  {
                   "src/apprt/win32/sbs_launcher_main.zig":  "c04acebd1c2cc2359dadbc219d5b5f83749e3fb268a327ff8f3b20109b13f2af",
                   "src/apprt/win32/sbs_layout.zig":  "acb3ff19fc02ce9eac06f67d280d3217427d7f9c01d0212c48a42a5c8e93288a",
-                  "src/build/GhosttyLauncher.zig":  "d9fcb2b7f6e23b8dd144ddb4e9145133b9d692317840e93e590ff427c4a772c6",
+                  "src/build/GhosttyLauncher.zig":  "3af272f4efea897d38b874932bf03ddfacef74f61364e1ad1f00b24934231bc0",
                   "test/win32/sbs-launcher.ps1":  "d966869ee4736c582348dcce08fb14eabca2f8bd071d376bb52a0b32a0858c28"
               },
     "code":  {

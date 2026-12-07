@@ -11,8 +11,10 @@
 //! shows the launcher's own complaint.
 //!
 //! The MSI does not list them. They are installed into `zig-out/bin` for the
-//! acceptance script (`test/win32/sbs-launcher.ps1`), and ghoztty-setup.exe
-//! embeds both and writes them at the side-by-side root (T4157).
+//! acceptance script (`test/win32/sbs-launcher.ps1`), ghoztty-setup.exe
+//! embeds both and writes them at the side-by-side root (T4157), and the
+//! release's portable ZIP carries both (T4163) so an installed copy can lay
+//! out that root from `app-<v>` itself (`update_sbs.root_images`).
 
 const Launcher = @This();
 

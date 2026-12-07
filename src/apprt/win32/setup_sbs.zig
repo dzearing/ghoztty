@@ -698,6 +698,32 @@ test "uninstallString: the quoted uninstaller and its flag" {
     try testing.expectEqualStrings("\"C:\\G\\uninstall.exe\" --uninstall", try uninstallString(&buf, "C:\\G\\"));
 }
 
+test "update_sbs.root_images: the same root files Setup writes, from the matching link" {
+    // T4163: a migration lays out the root from app-<v>, Setup from its
+    // embedded images. Both must produce the same root.
+    try testing.expectEqual(root_images.len + 1, update_sbs.root_images.len);
+    for (root_images) |mine| {
+        const want = switch (mine.kind) {
+            .gui => update_sbs.payload_launcher_gui,
+            .console => update_sbs.payload_launcher_console,
+        };
+        var found = false;
+        for (update_sbs.root_images) |theirs| {
+            if (!std.mem.eql(u8, theirs.root_name, mine.name)) continue;
+            try testing.expectEqualStrings(want, theirs.payload_name);
+            found = true;
+        }
+        try testing.expect(found);
+    }
+    var found_uninstaller = false;
+    for (update_sbs.root_images) |theirs| {
+        if (!std.mem.eql(u8, theirs.root_name, uninstaller_name)) continue;
+        try testing.expectEqualStrings(update_sbs.payload_uninstaller, theirs.payload_name);
+        found_uninstaller = true;
+    }
+    try testing.expect(found_uninstaller);
+}
+
 test "classifyRoot: an MSI or portable layout is never overwritten" {
     try testing.expectEqual(RootState.empty, classifyRoot(false, false, false, false));
     try testing.expectEqual(RootState.side_by_side, classifyRoot(true, false, false, true));

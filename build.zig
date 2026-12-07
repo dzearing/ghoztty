@@ -391,6 +391,7 @@ pub fn build(b: *std.Build) !void {
                 const setup = buildpkg.GhosttySetup.init(b, &config, &launcher);
                 setup.install();
                 install_unlock.guardArtifact(setup.install_step);
+                install_unlock.guardArtifact(setup.uninstaller_step);
 
                 // T2198: `zig build setup -Dsetup-msi=<msi>` installs ONLY the
                 // setup exe. The release builds it after the MSI is signed,
