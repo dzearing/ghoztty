@@ -11,7 +11,7 @@ dc: w32.HDC,
 bmp: *anyopaque,
 pixels: []u32,
 
-pub fn create(hdc: w32.HDC, w: i32, h: i32) ?Dib32 {
+pub fn create(hdc: ?w32.HDC, w: i32, h: i32) ?Dib32 {
     var bmi = std.mem.zeroes(w32.BITMAPINFO);
     bmi.bmiHeader.biSize = @sizeOf(w32.BITMAPINFOHEADER);
     bmi.bmiHeader.biWidth = w;

@@ -1,14 +1,14 @@
 {
     "guard":  "readonly-badge",
     "script":  "test/win32/readonly-badge.ps1",
-    "generated":  "2026-12-02T17:11:06-08:00",
-    "commit":  "cd17cffa1a",
+    "generated":  "2026-12-07T12:26:11-08:00",
+    "commit":  "0a1a23b01a",
     "uncommitted":  [
-                        "src/apprt/win32/readonly_badge.zig"
+                        "src/apprt/win32/ReadonlyBadge.zig"
                     ],
     "files":  {
                   "src/apprt/win32/readonly_badge.zig":  "60b39c53a3bc336fc8fbe7c709db0edeb97f14566c926f34aa4550b0f3cec433",
-                  "src/apprt/win32/ReadonlyBadge.zig":  "f23bd520779528b8f80ad09b02694c56777476f739612a3c2c81f1bfbab1857b",
+                  "src/apprt/win32/ReadonlyBadge.zig":  "e34ad7ac5d350f09c3abaef8b3a4b605dad7313a18c69a6a58554c39c9c88061",
                   "src/cli/list.zig":  "d667393b27b28bcf9d0626f085967507756d1ba13765500e42e47fc447a3ac53",
                   "test/win32/readonly-badge.ps1":  "56649e3f6655350f93c1642f0e93ccac1102cd16bd7b7242b0beedcd1b002776"
               },

@@ -158,6 +158,51 @@ pub fn moveNeeded(shown: bool, same_placement: bool) bool {
     return !shown or !same_placement;
 }
 
+/// Where a layered popup sits on screen and how big it is (T2997). Only the
+/// size is part of what its pixels look like; the position is not.
+pub const Box = struct {
+    x: i32 = 0,
+    y: i32 = 0,
+    w: i32 = 0,
+    h: i32 = 0,
+
+    pub fn eql(a: Box, b: Box) bool {
+        return a.x == b.x and a.y == b.y and a.w == b.w and a.h == b.h;
+    }
+};
+
+/// Whether a layered popup that paints itself with `UpdateLayeredWindow` has
+/// to RE-RENDER for a new placement (T2997).
+///
+/// A layered window keeps the bitmap it was last handed across a
+/// `SetWindowPos` that only moves it, so a pure move needs no new pixels at
+/// all. The key-state pill and the read-only badge used to re-render and
+/// re-blit on every move anyway - one per pane per mouse move of a divider
+/// drag. A new size does need one (the old surface would be stretched or
+/// clipped, the T1343 defect), and so does anything the caller knows changed
+/// the content. `prev` null means nothing has been painted since the popup
+/// was last hidden. The legacy shape is the pre-T2997 rule: any move repaints.
+pub fn shouldRerender(prev: ?Box, now: Box, content_changed: bool, legacy: bool) bool {
+    if (content_changed) return true;
+    const p = prev orelse return true;
+    if (p.w != now.w or p.h != now.h) return true;
+    return legacy and (p.x != now.x or p.y != now.y);
+}
+
+/// `shouldRerender` against the live state.
+pub fn rerenderNeeded(prev: ?Box, now: Box, content_changed: bool) bool {
+    return shouldRerender(prev, now, content_changed, state.legacy);
+}
+
+/// Whether an animated chrome popup's timer tick should repaint (T2997). Only
+/// a popup on screen in the window that is in use (`window_active.inUse`,
+/// T2909) - nobody sees an occluded, minimized or background window's dots
+/// turn, and each tick is a whole layered blit. The timer keeps running, so
+/// the motion resumes on the first tick after the window comes back.
+pub fn animationTickRuns(shown: bool, window_in_use: bool) bool {
+    return shown and window_in_use;
+}
+
 /// Everything that decides what a chrome popup's pixels are. Two signatures
 /// that compare equal describe the same bitmap at the same size, so the blit
 /// between them would hand the compositor what it already has.
@@ -400,6 +445,38 @@ test "move time accumulates per tick and only a live pass starts the clock (T135
     try testing.expectEqual(@as(u64, 2000), state.counts.move_ns);
     state.counts.reset();
     try testing.expectEqual(@as(u64, 0), state.counts.move_ns);
+}
+
+test "T2997: a pure move keeps the layered bitmap; a resize or new content re-renders" {
+    const at: Box = .{ .x = 100, .y = 200, .w = 80, .h = 30 };
+    const moved: Box = .{ .x = 140, .y = 260, .w = 80, .h = 30 };
+    const resized: Box = .{ .x = 100, .y = 200, .w = 96, .h = 30 };
+
+    // Never painted (first show, or shown again after a hide): render.
+    try testing.expect(shouldRerender(null, at, false, false));
+    // Same place, same content: nothing to do.
+    try testing.expect(!shouldRerender(at, at, false, false));
+    // The divider-drag shape: the popup moves, its pixels do not change.
+    try testing.expect(!shouldRerender(at, moved, false, false));
+    // A new size needs a new surface, or the old one is stretched (T1343).
+    try testing.expect(shouldRerender(at, resized, false, false));
+    try testing.expect(shouldRerender(at, .{ .x = 100, .y = 200, .w = 80, .h = 31 }, false, false));
+    // New content (theme, words, layout) always renders, even in place.
+    try testing.expect(shouldRerender(at, at, true, false));
+    try testing.expect(shouldRerender(at, moved, true, false));
+
+    // The legacy control re-renders on any move, and only on a move.
+    try testing.expect(shouldRerender(at, moved, false, true));
+    try testing.expect(!shouldRerender(at, at, false, true));
+}
+
+test "T2997: the animation tick repaints only on screen, in the window in use" {
+    try testing.expect(animationTickRuns(true, true));
+    // Covered, minimized or another window in use: the dots hold still.
+    try testing.expect(!animationTickRuns(true, false));
+    // Hidden pill: nothing to paint whatever the window is doing.
+    try testing.expect(!animationTickRuns(false, true));
+    try testing.expect(!animationTickRuns(false, false));
 }
 
 test "suppression nests, and a nested pass ending does not lift it" {

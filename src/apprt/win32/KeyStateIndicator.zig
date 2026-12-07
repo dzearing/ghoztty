@@ -54,6 +54,7 @@ const key_state = @import("key_state.zig");
 const icon_paint = @import("icon_button_paint.zig");
 const color_math = @import("color_math.zig");
 const banner_layout = @import("banner_layout.zig");
+const Dib32 = @import("dib32.zig");
 
 const log = std.log.scoped(.win32_key_state);
 
@@ -120,6 +121,12 @@ const Measured = struct {
     text_h: i32 = 0,
 };
 
+/// A question the indicator asks its owner without knowing its type.
+pub const InUse = struct {
+    ctx: *anyopaque,
+    f: *const fn (ctx: *anyopaque) bool,
+};
+
 pub const KeyStateIndicator = struct {
     alloc: std.mem.Allocator,
     /// The surface HWND this pill sits on top of (popup owner).
@@ -151,6 +158,19 @@ pub const KeyStateIndicator = struct {
     /// Scratch surfaces for the layered paint, grown on demand.
     bgr: []u32 = &.{},
     mask: []u8 = &.{},
+    /// The DIB the pill is rendered into and blitted from, kept across
+    /// paints and remade only when the pill's size changes (T2997). The dots
+    /// repaint ten times a second while a sequence is pending, and each of
+    /// those used to create and delete a memory DC and a DIB section.
+    dib: ?Dib32 = null,
+    dib_w: i32 = 0,
+    dib_h: i32 = 0,
+    /// Where and how big the bitmap the compositor holds was painted (T2997).
+    /// A pure move keeps it; null after a hide, so the next show paints.
+    painted: ?chrome_fanout.Box = null,
+    /// Whether the pane's window is the one in use (T2909). The dots only
+    /// turn there; null reads as in use. Set by the owning `Surface`.
+    in_use: ?InUse = null,
 
     /// The explainer tooltip (T576), created on the first pill that shows and
     /// kept for the pane's life. `tip_rect` is the card rect the control was
@@ -223,6 +243,7 @@ pub const KeyStateIndicator = struct {
         if (self.font) |f| _ = w32.DeleteObject(f);
         if (self.bgr.len > 0) self.alloc.free(self.bgr);
         if (self.mask.len > 0) self.alloc.free(self.mask);
+        if (self.dib) |d| d.destroy();
         self.alloc.destroy(self);
     }
 
@@ -273,6 +294,7 @@ pub const KeyStateIndicator = struct {
             // old font.
             self.signature = 0;
             self.placed = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+            self.painted = null;
         }
 
         const sig = signatureOf(model, scale);
@@ -298,29 +320,44 @@ pub const KeyStateIndicator = struct {
             .bottom = owner_rect.top + l.win.bottom,
         };
         const bg_changed = self.pane_bg == null or !std.meta.eql(self.pane_bg.?, pane_bg);
-        const moved = !std.meta.eql(self.placed, rect);
-        const relaid = !std.meta.eql(self.layout, l);
+        const same_place = std.meta.eql(self.placed, rect);
+        // What is drawn INSIDE the pill. Its window rect is placement, and
+        // the size half of that is `rerenderNeeded`'s question: a divider drag
+        // re-centers the pill on every move without changing one pixel of it.
+        const relaid = !std.meta.eql(contentOf(self.layout), contentOf(l));
         self.pane_bg = pane_bg;
         self.placed = rect;
         self.metrics = m;
         self.layout = l;
 
+        // Move only what moved (T2997, the Scrollbar's T1345 guard): `update`
+        // runs on every layout, focus and tab-switch pass, and a pill already
+        // on screen where it belongs needs no `SetWindowPos` at all.
         const was_shown = self.visible;
-        chrome_fanout.noteMove(.key_state);
-        const clock = chrome_fanout.startMoveClock();
-        _ = w32.SetWindowPos(
-            self.hwnd,
-            null,
-            rect.left,
-            rect.top,
-            @max(rect.right - rect.left, 1),
-            @max(rect.bottom - rect.top, 1),
-            w32.SWP_NOACTIVATE | w32.SWP_NOZORDER | w32.SWP_SHOWWINDOW,
-        );
-        chrome_fanout.stopMoveClock(clock);
-        self.visible = true;
+        const moved = chrome_fanout.moveNeeded(was_shown, same_place);
+        if (moved) {
+            chrome_fanout.noteMove(.key_state);
+            const clock = chrome_fanout.startMoveClock();
+            _ = w32.SetWindowPos(
+                self.hwnd,
+                null,
+                rect.left,
+                rect.top,
+                @max(rect.right - rect.left, 1),
+                @max(rect.bottom - rect.top, 1),
+                w32.SWP_NOACTIVATE | w32.SWP_NOZORDER | w32.SWP_SHOWWINDOW,
+            );
+            chrome_fanout.stopMoveClock(clock);
+            self.visible = true;
+        }
 
-        if (moved or bg_changed or relaid) self.repaint();
+        // A pure move keeps the bitmap the compositor already holds (T2997):
+        // only a new size or new content re-renders.
+        if (chrome_fanout.rerenderNeeded(self.painted, boxOf(rect), bg_changed or relaid)) {
+            self.repaint();
+        } else {
+            chrome_fanout.noteBlitSkipped();
+        }
 
         // The explainer's hit box is the card, so it follows every re-layout.
         self.syncTip(bg_changed);
@@ -333,8 +370,9 @@ pub const KeyStateIndicator = struct {
         // whatever last touched it (T142, `overlay_zorder.zig`) — except
         // inside a live layout pass, where an already-shown popup cannot have
         // moved in the z-order and the walk is the fan-out's biggest per-pane
-        // cost (T1345).
-        w32.healOverlayZOrderAfterMove(self.hwnd, self.owner, was_shown);
+        // cost (T1345). A pass that moved nothing re-checks nothing, as the
+        // scrollbar's does.
+        if (moved) w32.healOverlayZOrderAfterMove(self.hwnd, self.owner, was_shown);
     }
 
     pub fn hide(self: *KeyStateIndicator) void {
@@ -346,6 +384,9 @@ pub const KeyStateIndicator = struct {
         if (!self.visible) return;
         _ = w32.ShowWindow(self.hwnd, w32.SW_HIDE);
         self.visible = false;
+        // The dots were stopped at whatever frame was last painted; the next
+        // show starts them from the top, so it has to paint.
+        self.painted = null;
     }
 
     // --- The explainer tooltip (T576) --------------------------------------
@@ -548,7 +589,10 @@ pub const KeyStateIndicator = struct {
     }
 
     fn tick(self: *KeyStateIndicator) void {
-        if (!self.visible or self.layout.hidden) return;
+        // Nobody sees an occluded, minimized or background window's dots
+        // turn (T2997, the T2909 rule), and every tick is a whole blit.
+        const in_use = if (self.in_use) |u| u.f(u.ctx) else true;
+        if (!chrome_fanout.animationTickRuns(self.visible and !self.layout.hidden, in_use)) return;
         self.frame = (self.frame + 1) % PERIOD_FRAMES;
         self.repaint();
     }
@@ -654,33 +698,8 @@ pub const KeyStateIndicator = struct {
 
         pill.render(self.bgr[0..n], self.mask[0..n], m, l, pane_bg, self.phase());
 
-        const screen_dc = w32.GetDC(null) orelse return;
-        defer _ = w32.ReleaseDC(null, screen_dc);
-        const mem_dc = w32.CreateCompatibleDC(screen_dc) orelse return;
-        defer _ = w32.DeleteDC(mem_dc);
-
-        var bits: ?*anyopaque = null;
-        const bmi = w32.BITMAPINFO{
-            .bmiHeader = .{
-                .biWidth = w,
-                // Negative for a top-down DIB, so row 0 is the top row and the
-                // pure renderer's row order is the one that lands.
-                .biHeight = -h,
-            },
-        };
-        const bitmap = w32.CreateDIBSection(
-            mem_dc,
-            &bmi,
-            w32.DIB_RGB_COLORS,
-            &bits,
-            null,
-            0,
-        ) orelse return;
-        defer _ = w32.DeleteObject(bitmap);
-        const old_bmp = w32.SelectObject(mem_dc, bitmap) orelse return;
-        defer _ = w32.SelectObject(mem_dc, old_bmp);
-
-        const px: [*]u32 = @ptrCast(@alignCast(bits.?));
+        const px = self.ensureDib(w, h) orelse return;
+        const mem_dc = self.dib.?.dc;
         @memcpy(px[0..n], self.bgr[0..n]);
 
         self.drawText(mem_dc, m, l, pane_bg);
@@ -703,9 +722,12 @@ pub const KeyStateIndicator = struct {
         const dst_size = w32.SIZE{ .cx = w, .cy = h };
         const src_pt = w32.POINT{ .x = 0, .y = 0 };
         const blend = w32.BLENDFUNCTION{ .SourceConstantAlpha = 255 };
+        chrome_fanout.noteBlit();
+        // A null destination DC is the screen's default palette, which is
+        // what a `GetDC(null)` per paint used to hand over.
         _ = w32.UpdateLayeredWindow(
             self.hwnd,
-            screen_dc,
+            null,
             &dst_pt,
             &dst_size,
             mem_dc,
@@ -714,6 +736,21 @@ pub const KeyStateIndicator = struct {
             &blend,
             w32.ULW_ALPHA,
         );
+        self.painted = boxOf(rect);
+    }
+
+    /// The pill's DIB at `w` x `h`, remade only when the size changed.
+    fn ensureDib(self: *KeyStateIndicator, w: i32, h: i32) ?[*]u32 {
+        if (self.dib) |d| {
+            if (self.dib_w == w and self.dib_h == h) return d.pixels.ptr;
+            d.destroy();
+            self.dib = null;
+        }
+        const d = Dib32.create(null, w, h) orelse return null;
+        self.dib = d;
+        self.dib_w = w;
+        self.dib_h = h;
+        return d.pixels.ptr;
     }
 
     /// The glyph, the chevrons and every label, at their contrast floors.
@@ -831,6 +868,16 @@ fn trackPosition(tip: w32.HWND, x: i32, y: i32) void {
     const pos: isize = @bitCast(@as(usize, @as(u16, @bitCast(@as(i16, @truncate(x))))) |
         (@as(usize, @as(u16, @bitCast(@as(i16, @truncate(y))))) << 16));
     _ = w32.SendMessageW(tip, w32.TTM_TRACKPOSITION, 0, pos);
+}
+
+fn contentOf(l: pill.Layout) pill.Layout {
+    var c = l;
+    c.win = .{};
+    return c;
+}
+
+fn boxOf(r: w32.RECT) chrome_fanout.Box {
+    return .{ .x = r.left, .y = r.top, .w = r.right - r.left, .h = r.bottom - r.top };
 }
 
 fn toRect(r: pill.Rect) w32.RECT {

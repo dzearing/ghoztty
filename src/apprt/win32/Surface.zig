@@ -2217,6 +2217,11 @@ pub fn updateReadonlyBadge(self: *Surface) void {
     self.readonly_badge.?.update(self.scale, pane_bg);
 }
 
+fn keyStateWindowInUse(ctx: *anyopaque) bool {
+    const self: *Surface = @ptrCast(@alignCast(ctx));
+    return self.parent_window.inUse();
+}
+
 /// Move a shown dim to the path the read-only badge needs, then stack it
 /// over the pane's chrome (T2335).
 fn syncDimToBadge(self: *Surface) void {
@@ -2250,6 +2255,10 @@ pub fn updateKeyStateIndicator(self: *Surface) void {
             return;
         };
         self.key_state_indicator.?.grid_band = &self.grid_band;
+        // The dots turn only in the window in use (T2997, T2909). Asked on
+        // each tick through the back-pointer, which follows a pane moved to
+        // another window (T1538).
+        self.key_state_indicator.?.in_use = .{ .ctx = self, .f = keyStateWindowInUse };
     }
     const config = &self.app.config;
     const pane_bg: color_math.Rgb = self.background_tint orelse .{

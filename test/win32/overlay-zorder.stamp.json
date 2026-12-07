@@ -1,13 +1,13 @@
 {
     "guard":  "overlay-zorder",
     "script":  "test/win32/overlay-zorder.ps1",
-    "generated":  "2026-12-03T22:10:11-08:00",
-    "commit":  "f68012846d",
+    "generated":  "2026-12-07T12:34:28-08:00",
+    "commit":  "0a1a23b01a",
     "uncommitted":  [
-                        "src/apprt/win32/overlay_zorder.zig"
+                        "src/apprt/win32/chrome_fanout.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_fanout.zig":  "bea347360142561191e52f52276f8225404f5493ef23ff53a6ac3455b2fc4114",
+                  "src/apprt/win32/chrome_fanout.zig":  "58529ea5197640ab8f33c4f8292e64137b4cf0972c5bbc61953f4cd20f538da5",
                   "src/apprt/win32/overlay_zorder.zig":  "37338a0d0eb630491af33e4f0120707d891670ffdc8005bc75b190fbce5b31b6",
                   "test/win32/overlay-zorder.ps1":  "837f71e3a5bc07e9ec8ed29afbcf8dd7f8ad31a2db1d7a87572b70da346238bc"
               },

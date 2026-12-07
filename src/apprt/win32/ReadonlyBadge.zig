@@ -35,6 +35,7 @@ const icon_button = @import("icon_button.zig");
 const color_math = @import("color_math.zig");
 const Surface = @import("Surface.zig");
 const banner_layout = @import("banner_layout.zig");
+const Dib32 = @import("dib32.zig");
 
 const log = std.log.scoped(.win32_readonly_badge);
 
@@ -73,6 +74,19 @@ pub const ReadonlyBadge = struct {
     /// Scratch surfaces for the layered paint, grown on demand.
     bgr: []u32 = &.{},
     mask: []u8 = &.{},
+    /// The DIB the card is rendered into and blitted from, kept across
+    /// paints and remade only on a new size (T2997).
+    dib: ?Dib32 = null,
+    dib_w: i32 = 0,
+    dib_h: i32 = 0,
+    /// The label's GDI extent at the current font (T2997). The label never
+    /// changes, so this is measured once per font rather than on every
+    /// layout pass.
+    label_size: ?w32.SIZE = null,
+    /// What the compositor holds: where it was painted and what was drawn
+    /// inside it. Null after a hide, so the next show paints.
+    painted: ?chrome_fanout.Box = null,
+    drawn: ?badge.Layout = null,
 
     pub fn create(
         alloc: std.mem.Allocator,
@@ -125,6 +139,7 @@ pub const ReadonlyBadge = struct {
         if (self.font) |f| _ = w32.DeleteObject(f);
         if (self.bgr.len > 0) self.alloc.free(self.bgr);
         if (self.mask.len > 0) self.alloc.free(self.mask);
+        if (self.dib) |d| d.destroy();
         self.alloc.destroy(self);
     }
 
@@ -167,12 +182,15 @@ pub const ReadonlyBadge = struct {
                 0,
                 ui_face,
             );
-            // Force a repaint: the cached placement was measured with the
-            // old font.
+            // Force a re-measure and a repaint: both were made with the old
+            // font.
             self.placed = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+            self.label_size = null;
+            self.painted = null;
         }
 
-        const text = self.measureLabel();
+        if (self.label_size == null) self.label_size = self.measureLabel();
+        const text = self.label_size.?;
         const l = badge.layout(m, pane_w, pane_h, text.cx, text.cy);
         if (l.hidden) {
             self.hide();
@@ -186,39 +204,55 @@ pub const ReadonlyBadge = struct {
             .bottom = owner_rect.top + l.win.bottom,
         };
         const bg_changed = self.pane_bg == null or !std.meta.eql(self.pane_bg.?, pane_bg);
-        const moved = !std.meta.eql(self.placed, rect);
+        const same_place = std.meta.eql(self.placed, rect);
+        // What is drawn INSIDE the card; its window rect is placement, which
+        // `rerenderNeeded` asks about by size alone.
+        const content = contentOf(l);
+        const relaid = self.drawn == null or !std.meta.eql(self.drawn.?, content);
         self.pane_bg = pane_bg;
         self.placed = rect;
 
+        // Move only what moved (T2997, the Scrollbar's T1345 guard): this
+        // runs on every layout, focus and tab-switch pass.
         const was_shown = self.visible;
-        chrome_fanout.noteMove(.badge);
-        const clock = chrome_fanout.startMoveClock();
-        _ = w32.SetWindowPos(
-            self.hwnd,
-            null,
-            rect.left,
-            rect.top,
-            @max(rect.right - rect.left, 1),
-            @max(rect.bottom - rect.top, 1),
-            w32.SWP_NOACTIVATE | w32.SWP_NOZORDER | w32.SWP_SHOWWINDOW,
-        );
-        chrome_fanout.stopMoveClock(clock);
-        self.visible = true;
+        const moved = chrome_fanout.moveNeeded(was_shown, same_place);
+        if (moved) {
+            chrome_fanout.noteMove(.badge);
+            const clock = chrome_fanout.startMoveClock();
+            _ = w32.SetWindowPos(
+                self.hwnd,
+                null,
+                rect.left,
+                rect.top,
+                @max(rect.right - rect.left, 1),
+                @max(rect.bottom - rect.top, 1),
+                w32.SWP_NOACTIVATE | w32.SWP_NOZORDER | w32.SWP_SHOWWINDOW,
+            );
+            chrome_fanout.stopMoveClock(clock);
+            self.visible = true;
+        }
 
-        if (moved or bg_changed) self.repaint(m, l, pane_bg, rect);
+        // A pure move keeps the bitmap the compositor already holds.
+        if (chrome_fanout.rerenderNeeded(self.painted, boxOf(rect), bg_changed or relaid)) {
+            self.repaint(m, l, pane_bg, rect);
+            self.drawn = content;
+        } else {
+            chrome_fanout.noteBlitSkipped();
+        }
 
         // Every reposition re-checks the z-order rather than leaving it to
         // whatever last touched it (T142, `overlay_zorder.zig`) — except
         // inside a live layout pass, where an already-shown popup cannot have
         // moved in the z-order and the walk is the fan-out's biggest per-pane
-        // cost (T1345).
-        w32.healOverlayZOrderAfterMove(self.hwnd, self.owner, was_shown);
+        // cost (T1345). A pass that moved nothing re-checks nothing.
+        if (moved) w32.healOverlayZOrderAfterMove(self.hwnd, self.owner, was_shown);
     }
 
     pub fn hide(self: *ReadonlyBadge) void {
         if (!self.visible) return;
         _ = w32.ShowWindow(self.hwnd, w32.SW_HIDE);
         self.visible = false;
+        self.painted = null;
     }
 
     /// GDI extent of the label at the current font. Zero when there is no
@@ -258,33 +292,8 @@ pub const ReadonlyBadge = struct {
 
         badge.render(self.bgr[0..n], self.mask[0..n], m, l, pane_bg);
 
-        const screen_dc = w32.GetDC(null) orelse return;
-        defer _ = w32.ReleaseDC(null, screen_dc);
-        const mem_dc = w32.CreateCompatibleDC(screen_dc) orelse return;
-        defer _ = w32.DeleteDC(mem_dc);
-
-        var bits: ?*anyopaque = null;
-        const bmi = w32.BITMAPINFO{
-            .bmiHeader = .{
-                .biWidth = w,
-                // Negative for a top-down DIB, so row 0 is the top row and
-                // the pure renderer's row order is the one that lands.
-                .biHeight = -h,
-            },
-        };
-        const bitmap = w32.CreateDIBSection(
-            mem_dc,
-            &bmi,
-            w32.DIB_RGB_COLORS,
-            &bits,
-            null,
-            0,
-        ) orelse return;
-        defer _ = w32.DeleteObject(bitmap);
-        const old_bmp = w32.SelectObject(mem_dc, bitmap) orelse return;
-        defer _ = w32.SelectObject(mem_dc, old_bmp);
-
-        const px: [*]u32 = @ptrCast(@alignCast(bits.?));
+        const px = self.ensureDib(w, h) orelse return;
+        const mem_dc = self.dib.?.dc;
         @memcpy(px[0..n], self.bgr[0..n]);
 
         // The glyph and the label, in the accent at its floors.
@@ -349,9 +358,12 @@ pub const ReadonlyBadge = struct {
         const dst_size = w32.SIZE{ .cx = w, .cy = h };
         const src_pt = w32.POINT{ .x = 0, .y = 0 };
         const blend = w32.BLENDFUNCTION{ .SourceConstantAlpha = 255 };
+        chrome_fanout.noteBlit();
+        // A null destination DC is the screen's default palette, which is
+        // what a `GetDC(null)` per paint used to hand over.
         _ = w32.UpdateLayeredWindow(
             self.hwnd,
-            screen_dc,
+            null,
             &dst_pt,
             &dst_size,
             mem_dc,
@@ -360,6 +372,21 @@ pub const ReadonlyBadge = struct {
             &blend,
             w32.ULW_ALPHA,
         );
+        self.painted = boxOf(rect);
+    }
+
+    /// The card's DIB at `w` x `h`, remade only when the size changed.
+    fn ensureDib(self: *ReadonlyBadge, w: i32, h: i32) ?[*]u32 {
+        if (self.dib) |d| {
+            if (self.dib_w == w and self.dib_h == h) return d.pixels.ptr;
+            d.destroy();
+            self.dib = null;
+        }
+        const d = Dib32.create(null, w, h) orelse return null;
+        self.dib = d;
+        self.dib_w = w;
+        self.dib_h = h;
+        return d.pixels.ptr;
     }
 
     fn ensureSurfaces(self: *ReadonlyBadge, n: usize) bool {
@@ -392,6 +419,16 @@ pub const ReadonlyBadge = struct {
 };
 
 var class_registered: bool = false;
+
+fn contentOf(l: badge.Layout) badge.Layout {
+    var c = l;
+    c.win = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+    return c;
+}
+
+fn boxOf(r: w32.RECT) chrome_fanout.Box {
+    return .{ .x = r.left, .y = r.top, .w = r.right - r.left, .h = r.bottom - r.top };
+}
 
 fn registerClassOnce(hinstance: w32.HINSTANCE) !void {
     if (class_registered) return;
