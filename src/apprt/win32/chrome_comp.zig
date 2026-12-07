@@ -157,6 +157,10 @@ fn guid(comptime s: []const u8) GUID {
 }
 
 const IID_IDXGIDevice = guid("54ec77fa-1377-44e6-8c32-88fd5f44c84c");
+const IID_IDXGIDevice3 = guid("6007896c-3244-4afd-bf18-a6d3beda5023");
+/// IUnknown 3 + IDXGIObject 4 + IDXGIDevice 5 + IDXGIDevice1 2 +
+/// IDXGIDevice2 3: Trim is the first of IDXGIDevice3's own.
+const slot_dxgi_device3_trim = 17;
 const IID_IDXGISurface = guid("cafcb56c-6ac3-4889-bf47-9e23bbd260ec");
 const IID_IDCompositionDevice = guid("c37ea93a-e7aa-450d-b16f-9746cb0407f3");
 const IID_ID2D1Factory1 = guid("bb12d362-daee-4b9a-aa1d-14ba401cfa1f");
@@ -1059,6 +1063,90 @@ test "Census counts live surfaces only, four bytes a pixel" {
     try std.testing.expectEqual(c.desk + c.glows, c.total());
 }
 
+/// Giving back the copies DirectComposition keeps after a burst of drawing
+/// (T4176). Every `BeginDraw` on a composition surface hands out a fresh
+/// copy of the WHOLE surface while the one on screen is still in use, so a
+/// desk paint, a cycle of panes or an animation leaves a pool of
+/// desk-sized buffers behind. Nothing ever frees that pool on its own: an
+/// idle window makes no further commits, and `IDXGIDevice3::Trim` right
+/// after a commit returns nothing because the copies are still in flight
+/// (T4170's null result). Measured with a standalone probe (1400x860 desk,
+/// RTX 4090, test desktop): thirty partial uploads, each committed, held
+/// +44 MB for as long as the process lived; a bare commit, a second one a
+/// second later, then a Trim gave all of it back. That is this sequence,
+/// run once the chrome has gone quiet for `ms`, one step per tick.
+pub const IdleTrim = struct {
+    stage: u8 = 0,
+
+    /// The pause before each step, and the window timer it runs on ('IT').
+    pub const ms: u32 = 1000;
+    pub const timer_id: usize = 0x4954;
+
+    pub const Step = enum {
+        /// Something else is committing on the device: start over later.
+        wait,
+        /// A bare commit, so the compositor retires what it last used.
+        commit,
+        /// A bare commit, then the trim; one more tick follows.
+        commit_trim,
+        /// The same, and the timer stops.
+        last,
+    };
+
+    /// A real commit went up: the count starts over.
+    pub fn arm(self: *IdleTrim) void {
+        self.stage = 0;
+    }
+
+    /// One tick of the timer. `busy`: a batch or hold is open on the host,
+    /// or another thread is committing on its device (a drag), and a bare
+    /// commit here would put half of that up.
+    pub fn tick(self: *IdleTrim, busy: bool) Step {
+        if (busy) {
+            self.stage = 0;
+            return .wait;
+        }
+        self.stage +|= 1;
+        return switch (self.stage) {
+            1 => .commit,
+            2 => .commit_trim,
+            else => .last,
+        };
+    }
+};
+
+test "IdleTrim commits twice a tick apart before trimming, and starts over when busy" {
+    var t: IdleTrim = .{};
+    try std.testing.expectEqual(IdleTrim.Step.commit, t.tick(false));
+    try std.testing.expectEqual(IdleTrim.Step.commit_trim, t.tick(false));
+    try std.testing.expectEqual(IdleTrim.Step.last, t.tick(false));
+    // A drag (or an open batch) on a tick: nothing is committed, and the
+    // sequence restarts from its first bare commit.
+    t.arm();
+    try std.testing.expectEqual(IdleTrim.Step.commit, t.tick(false));
+    try std.testing.expectEqual(IdleTrim.Step.wait, t.tick(true));
+    try std.testing.expectEqual(IdleTrim.Step.commit, t.tick(false));
+    // A real commit between ticks also starts it over.
+    t.arm();
+    try std.testing.expectEqual(IdleTrim.Step.commit, t.tick(false));
+}
+
+var idle_trim_state: ?bool = null;
+
+/// `GHOZTTY_COMP_IDLE_TRIM=0` keeps the pool (T4176), for an A/B of what the
+/// trim gives back. On by default; read once.
+pub fn idleTrimOn() bool {
+    if (idle_trim_state) |v| return v;
+    var v = true;
+    if (comptime builtin.os.tag == .windows) {
+        const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_COMP_IDLE_TRIM") catch null;
+        defer if (raw) |r| std.heap.page_allocator.free(r);
+        v = wantedWith(raw, true);
+    }
+    idle_trim_state = v;
+    return v;
+}
+
 /// One top-level window's chrome host. Created, used and destroyed on the
 /// window's own thread.
 pub const Host = struct {
@@ -1226,6 +1314,9 @@ pub const Host = struct {
     /// Device commits this host has made (T4078): a caller that reads it
     /// before and after a pass can say how many commits the pass took.
     commits: u32 = 0,
+    /// The idle trim's count (T4176) and how many times it has run.
+    idle_trim: IdleTrim = .{},
+    idle_trims: u32 = 0,
 
     /// How many times this window's host was rebuilt after a device loss.
     rebuilds: u32 = 0,
@@ -1619,12 +1710,50 @@ pub const Host = struct {
         }
         try check(slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp));
         self.commits +%= 1;
+        self.armIdleTrim();
         if (stamp_next_commit) {
             stamp_next_commit = false;
             var q: i64 = 0;
             _ = w32.QueryPerformanceCounter(&q);
             log.debug("stack glide declared commit qpc={d}", .{q});
         }
+    }
+
+    /// Restart the idle trim's count (T4176): (re)setting the timer pushes
+    /// its first tick a full `IdleTrim.ms` past this commit.
+    fn armIdleTrim(self: *Host) void {
+        if (!idleTrimOn()) return;
+        self.idle_trim.arm();
+        _ = w32.SetTimer(self.hwnd, IdleTrim.timer_id, IdleTrim.ms, null);
+    }
+
+    /// One tick of `IdleTrim.timer_id`; true when the window should kill the
+    /// timer. `other_committer`: a thread besides this one is committing on
+    /// the device right now (the drag composition thread).
+    pub fn idleTrimTick(self: *Host, other_committer: bool) bool {
+        const busy = other_committer or self.hold or self.defer_commit or self.commit_pending;
+        const step = self.idle_trim.tick(busy);
+        if (step == .wait) return false;
+        _ = commitDevice(self.dcomp);
+        if (step == .commit) return false;
+        self.trimDevice();
+        if (step == .last) {
+            self.idle_trims +%= 1;
+            log.debug("chrome idle trim done (trims={d})", .{self.idle_trims});
+            self.logCensus("idle-trim");
+            return true;
+        }
+        return false;
+    }
+
+    /// `IDXGIDevice3::Trim` on the process device: the driver drops what it
+    /// keeps for resources already released - here the composition copies.
+    /// The device is multithread-protected, so the renderer threads sharing
+    /// it are safe.
+    fn trimDevice(self: *Host) void {
+        const d3 = query(self.device, &IID_IDXGIDevice3) catch return;
+        defer release(d3);
+        slot(*const fn (Obj) callconv(.winapi) void, d3, slot_dxgi_device3_trim)(d3);
     }
 
     /// Start batching a paint's uploads into one commit.

@@ -8003,7 +8003,7 @@ const window_timer_ids = [_]usize{
     SIDEBAR_SYNC_TIMER_ID,   FULLSCREEN_POLL_TIMER_ID,   STACK_SLIDE_TIMER_ID,
     DRAG_QUIET_TIMER_ID,     COMP_DRAG_TIMER_ID,         RESIZE_TRACE_FLUSH_TIMER_ID,
     SIZE_BURST_TIMER_ID,     HELD_TITLE_TIMER_ID,        RESIZE_OVERLAY_TIMER_ID,
-    DESK_FADE_TIMER_ID,
+    DESK_FADE_TIMER_ID,      chrome_comp.IdleTrim.timer_id,
 };
 
 /// The state that belongs to the top-level HWND, not to the workspace on it:
@@ -18817,6 +18817,17 @@ fn compDragEnd(self: *Window, comptime what: []const u8) void {
     );
 }
 
+/// `WM_TIMER` for `chrome_comp.IdleTrim.timer_id` (T4176): the chrome host's
+/// commits went quiet, so it gives back the composition copies the last
+/// burst left. Held off while the drag thread commits on the same device.
+fn chromeIdleTrimTick(self: *Window, hwnd: w32.HWND) void {
+    const host = if (self.chrome_host) |*h| h else {
+        _ = w32.KillTimer(hwnd, chrome_comp.IdleTrim.timer_id);
+        return;
+    };
+    if (host.idleTrimTick(self.comp_drag_thread != null)) _ = w32.KillTimer(hwnd, chrome_comp.IdleTrim.timer_id);
+}
+
 /// Start the drag's composition thread (T2770) the first time a move writes
 /// the visuals: a divider drag, or a sidebar-edge drag (T2815), with the knob
 /// on.
@@ -25781,6 +25792,10 @@ pub fn windowWndProc(
             }
             if (wparam == FULLSCREEN_POLL_TIMER_ID) {
                 window.fullscreenPollTick();
+                return 0;
+            }
+            if (wparam == chrome_comp.IdleTrim.timer_id) {
+                window.chromeIdleTrimTick(hwnd);
                 return 0;
             }
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
