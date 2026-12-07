@@ -1,0 +1,9 @@
+{
+  "version": "1.57.34",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Report a Problem... in Help and the command palette sends a note with the recent log and any unsent crash reports." }
+      ] }
+  ]
+}
