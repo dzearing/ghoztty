@@ -1,0 +1,9 @@
+{
+  "version": "1.57.28",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Ghoztty-Setup.exe can lay out the side-by-side install, and its uninstall takes all of it back out." }
+      ] }
+  ]
+}
