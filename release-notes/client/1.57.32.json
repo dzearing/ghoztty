@@ -1,0 +1,9 @@
+{
+  "version": "1.57.32",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "An MSI-installed Ghoztty moves itself to the side-by-side install as its next update." }
+      ] }
+  ]
+}
