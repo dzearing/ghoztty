@@ -184,6 +184,28 @@ function Assert([bool]$cond, [string]$label) {
     else { $script:fail++; $host.UI.WriteErrorLine("FAIL  $label"); "FAIL  $label" | Out-File -Append $report }
 }
 
+# T4182: whether the monitor was OFF at any point of the run. With it off for
+# hours, DWM stops retiring the chrome's composition buffers, and the first few
+# steps of a drag each wait ~200-250 ms inside the chrome commit
+# (`chrome_host.flush`, the `flushed=` stamp of GHOZTTY_STACK_TRACE's `vacated
+# tail` line) - the 2026-12-06 code read 3.7 ms a shrink step with the display
+# lit and 17-42 ms on 2026-12-07 with it off since 21:15 the night before. A
+# rate floor missed then measures the box, not the app, so a red on it is a
+# SKIP naming the display (a green still counts). -NegativeControl never
+# downgrades. GHOZTTY_TEST_FORCE_DISPLAY_STATE=off drives the branch.
+. (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
+$script:displaySeen = New-Object System.Collections.Generic.List[string]
+function Note-DisplayState { $script:displaySeen.Add((Get-DisplayState)) }
+function Test-DisplayWasOff { return ($script:displaySeen -contains 'off') }
+function Assert-Rate([bool]$cond, [string]$label) {
+    if (-not $cond -and -not $NegativeControl -and (Test-DisplayWasOff)) {
+        $script:skipped++
+        Rep "SKIP  $label - the display was off during the run ($($script:displaySeen -join ',')), so the rate is the compositor's, not the app's (T4182)"
+        return
+    }
+    Assert $cond $label
+}
+
 # T2601: the target-ready -> synced stage of every terminal frame on a resize
 # trace, split into new-size frames drawn 4+ ms after the pane's last present
 # and same-size frames. Returns @{ NewN; NewMs; SameN; SameMs } (medians, ms).
@@ -458,13 +480,17 @@ try {
     $modes = if ($ContentArms) { @('content', 'held', 'empty') } elseif ($Burst) { @('burst', 'prelayout') } elseif ($AtFrame) { @('atframe', 'prelayout') } elseif ($GrowLatch) { @('growlatch', 'prelayout') } else { @('prelayout', 'noprelayout') }
     foreach ($scene in 'row3', 'viewer') {
         foreach ($mode in $modes) {
+            Note-DisplayState
             $r = Measure-Scene $scene $mode
             $all["$scene/$mode"] = $r
             foreach ($dir in 'grow', 'shrink') {
                 $s = $r[$dir]
                 if ($null -eq $s) { Rep ("  {0,-7} {1,-12} {2,-6} NO SAMPLE" -f $scene, $mode, $dir); continue }
-                Rep ("  {0,-7} {1,-12} {2,-6} steps={3,-3} mean={4,6}us prelayout={5,6}us ({6} ran) size={7,6}us ~{8,4} fps  wall={9} ms  sidebar card: {10} sections / {11} paints" -f
-                    $scene, $mode, $dir, $s.Steps, $s.MeanUs, $s.PrelayoutUs, $s.Prelayouts, $s.SizeUs, $s.Fps, $s.WallMs, $s.CardAllocs, $s.CardPaints)
+                # max: the slowest step (T4182) - a mean of 30 ms can be four
+                # 250 ms stalls among 4 ms steps, which is a different defect.
+                $maxUs = if ($null -ne $s.Cost) { $s.Cost.MaxUs } else { -1 }
+                Rep ("  {0,-7} {1,-12} {2,-6} steps={3,-3} mean={4,6}us max={12,7}us prelayout={5,6}us ({6} ran) size={7,6}us ~{8,4} fps  wall={9} ms  sidebar card: {10} sections / {11} paints" -f
+                    $scene, $mode, $dir, $s.Steps, $s.MeanUs, $s.PrelayoutUs, $s.Prelayouts, $s.SizeUs, $s.Fps, $s.WallMs, $s.CardAllocs, $s.CardPaints, $maxUs)
                 if ($ContentArms -and $null -ne $s.Cost) {
                     $c = $s.Cost
                     Rep ("  {0,-7} {1,-12} {2,-6}   stages: wait={3}us ({4} waits) layout={5}us place={6}us paint={7}us overlay={8}us resize={9}us max={10}us" -f
@@ -473,6 +499,8 @@ try {
             }
         }
     }
+    Note-DisplayState
+    Rep "  display: $($script:displaySeen -join ',') (sampled before each instance and at the end; T4182)"
     Rep ''
     $samples = @($all.Values | ForEach-Object { $_.grow; $_.shrink })
     $live = @($samples | Where-Object { $null -ne $_ })
@@ -516,7 +544,7 @@ try {
             Assert (@($ptext | Select-String -SimpleMatch 'swap-held').Count -eq 0) "E. $scene the shipped path holds nothing (negative control for the trace)"
             foreach ($dir in 'grow', 'shrink') {
                 $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
-                Assert ($b.$dir.MeanUs -le $limit -and $b.$dir.Fps -ge $MinFps) `
+                Assert-Rate ($b.$dir.MeanUs -le $limit -and $b.$dir.Fps -ge $MinFps) `
                     "E. $scene a burst $dir step costs $($b.$dir.MeanUs)us at $($b.$dir.Fps) fps, budget ${limit}us ($BurstBudgetPct% of $($p.$dir.MeanUs)us) and $MinFps fps"
             }
         }
@@ -556,7 +584,7 @@ try {
             Assert (@($ptext | Select-String -SimpleMatch 'swap-held').Count -eq 0) "H. $scene the shipped path holds no frame (negative control for the trace) (T4083)"
             foreach ($dir in 'grow', 'shrink') {
                 $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
-                Assert ($a.$dir.MeanUs -le $limit -and $a.$dir.Fps -ge $MinFps) `
+                Assert-Rate ($a.$dir.MeanUs -le $limit -and $a.$dir.Fps -ge $MinFps) `
                     "H. $scene an at-frame $dir step costs $($a.$dir.MeanUs)us at $($a.$dir.Fps) fps, budget ${limit}us ($BurstBudgetPct% of $($p.$dir.MeanUs)us) and $MinFps fps"
             }
         }
@@ -587,7 +615,7 @@ try {
             Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the shipped path never runs the guard (negative control for the trace)"
             foreach ($dir in 'grow', 'shrink') {
                 $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
-                Assert ($g.$dir.MeanUs -le $limit -and $g.$dir.Fps -ge $MinFps) `
+                Assert-Rate ($g.$dir.MeanUs -le $limit -and $g.$dir.Fps -ge $MinFps) `
                     "J. $scene a grow-latch $dir step costs $($g.$dir.MeanUs)us at $($g.$dir.Fps) fps, budget ${limit}us ($BurstBudgetPct% of $($p.$dir.MeanUs)us) and $MinFps fps"
             }
         }
@@ -598,12 +626,12 @@ try {
         Assert ($on.grow.Prelayouts -gt 0 -and $off.grow.Prelayouts -eq 0) `
             "B. $scene the pre-layout ran on growing steps only when on ($($on.grow.Prelayouts) on, $($off.grow.Prelayouts) off)"
         $limit = [int]($off.grow.MeanUs * $GrowBudgetPct / 100)
-        Assert ($on.grow.MeanUs -le $limit) `
+        Assert-Rate ($on.grow.MeanUs -le $limit) `
             "C. $scene a growing step costs $($on.grow.MeanUs)us with the pre-layout, budget ${limit}us ($GrowBudgetPct% of $($off.grow.MeanUs)us without)"
     }
     $shipped = if ($ContentArms) { '*/content' } else { '*/prelayout' }
     $slow = @($all.GetEnumerator() | Where-Object { $_.Key -like $shipped } | ForEach-Object { $_.Value.grow; $_.Value.shrink } | Where-Object { $null -ne $_ -and $_.Fps -lt $MinFps })
-    Assert ($slow.Count -eq 0) "C. every shipped-path drag holds $MinFps fps or better ($($slow.Count) below)"
+    Assert-Rate ($slow.Count -eq 0) "C. every shipped-path drag holds $MinFps fps or better ($($slow.Count) below)"
     # K (T2995): the sidebar card is repainted in the section it already has.
     $cards = @($live | Where-Object { $_.CardAllocs -ge 0 })
     if ($cards.Count -gt 0) {
