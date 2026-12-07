@@ -28,6 +28,12 @@ You are the on-box Windows session for the Windows parity effort.
 > parked` lists them). If the window closes mid-task, commit what ran and
 > re-park on what is left. The sweeps (`acceptance-parallel due`) still never
 > start one; only the turn that holds the night card does.
+>
+> Every verdict judged inside the hours is recorded (T4178) in
+> `temp\night-window.jsonl`: `night-window.ps1 night` says what last night did
+> (opened and for how long, or why it never did), and `go-loop-health.ps1`
+> carries it as `night=`, degrading only when cards were parked and the window
+> never opened for a reason other than the user being at the box.
 
 ## THE TURN (user, 2026-07-28 — this is the whole job, every time)
 
@@ -294,6 +300,18 @@ Concretely, in order, with no stops in between:
        that the thin output is the block and not the work. `LOOP UNKNOWN` (no
        watchdog log for the day) is said as unknown, never as "not blocked".
        Drop `-Format` for the per-lane spans.
+
+       **And name what the NIGHT WINDOW did** (T4178) when anything is
+       parked for it - one line, pasted into **Yesterday**:
+
+       ```
+       powershell -NoProfile -File scripts\night-window.ps1 night -Format markdown
+       ```
+
+       OPEN (how long, how many live runs), NEVER OPENED (and the usual why:
+       the user present, the display off, too late), or NO CHECKS. A night the
+       films waited through is a day the P0s behind them did not move, and
+       until this it left no trace at all.
 
        **And name any `MANUAL CHECK OWED` line it prints** (T1451) under
        **Decisions**, in one plain sentence: a check only a person can run

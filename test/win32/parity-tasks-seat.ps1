@@ -1027,6 +1027,108 @@ try {
     $env:GHOZTTY_LOOP_LANE = $prevLane
 }
 
+""
+"P0j. every night-window verdict is recorded, and the night can be read back (T4178)"
+# 2026-12-07: lane a turned six times between 00:05 and 04:00 while three P0
+# films sat blocked(night window), and nothing on disk said why it read closed.
+$prevPresence = $env:GHOZTTY_TEST_FORCE_USER_PRESENCE
+$prevDisplay = $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE
+$prevNow = $env:GHOZTTY_NIGHT_WINDOW_NOW
+$prevLane = $env:GHOZTTY_LOOP_LANE
+$prevLog = $env:GHOZTTY_NIGHT_WINDOW_LOG
+$prevTaskDir = $env:GHOZTTY_TASK_DIR
+$nwLog = Join-Path $env:TEMP "ghoztty-night-window-$PID.jsonl"
+$nwScript = Join-Path $Repo 'scripts\night-window.ps1'
+function NW-Run([string[]]$A) {
+    $o = & powershell -NoProfile -File $nwScript @A 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    return @{ Code = $LASTEXITCODE; Out = $o }
+}
+function NW-Lines { if (Test-Path -LiteralPath $nwLog) { @(Get-Content -LiteralPath $nwLog | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json }) } else { @() } }
+try {
+    if (Test-Path -LiteralPath $nwLog) { Remove-Item -LiteralPath $nwLog -Force }
+    Reset-Fixture
+    New-FixtureTask -Id 'T1' -Status 'blocked(night window: film viewer-comp.ps1 -Live)' -PriorityLine 'priority: "P0"'
+    New-FixtureTask -Id 'T2' -Status 'todo' -PriorityLine 'priority: "P1"'
+    $env:GHOZTTY_TASK_DIR = $fixture
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    # Negative control: a faked clock with no log override writes nowhere, so
+    # a harness can never put a 01:30 verdict into the real night's record.
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = ''
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'present'
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T01:30:00'
+    $real = Join-Path $Repo 'temp\night-window.jsonl'
+    $realBefore = if (Test-Path -LiteralPath $real) { (Get-Item -LiteralPath $real).Length } else { -1 }
+    $null = NW-Run @('check')
+    $realAfter = if (Test-Path -LiteralPath $real) { (Get-Item -LiteralPath $real).Length } else { -1 }
+    Assert 'P0j1 a faked clock never writes the real record' ($realBefore -eq $realAfter)
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = $nwLog
+    # Outside the hours: the clock is the whole answer, nothing recorded.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-06T23:30:00'
+    $r = NW-Run @('check')
+    Assert 'P0j2 23:30 reads closed and records nothing' ($r.Code -eq 3 -and @(NW-Lines).Count -eq 0)
+    # Inside, user present, from `next`: recorded with source, kind and the parks.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T01:10:00'
+    $r = Task-Run @('next')
+    $L = @(NW-Lines)
+    Assert 'P0j3 next inside the hours records its verdict' ($L.Count -eq 1 -and $L[0].source -eq 'next' -and $L[0].kind -eq 'present' -and -not $L[0].open -and $L[0].lane -eq 'a')
+    Assert 'P0j4 with the parks it was judged for' (@($L[0].parked) -contains 'T1')
+    # Display off, from `check`.
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'off'
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T02:10:00'
+    $r = NW-Run @('check')
+    $L = @(NW-Lines)
+    Assert 'P0j5 check records a display-off closure' ($r.Code -eq 3 -and $L.Count -eq 2 -and $L[1].source -eq 'check' -and $L[1].kind -eq 'display')
+    # Lane b inside the hours: recorded as lane b, kind lane.
+    $env:GHOZTTY_LOOP_LANE = 'b'
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T02:20:00'
+    $null = NW-Run @('check')
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $L = @(NW-Lines)
+    Assert 'P0j6 another lane''s refusal is recorded as that lane' ($L.Count -eq 3 -and $L[2].lane -eq 'b' -and $L[2].kind -eq 'lane')
+    # The morning read: never opened, for a box-side reason -> exit 1, named.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T08:00:00'
+    $r = NW-Run @('night')
+    Assert 'P0j7 night: a lost night with a park waiting exits 1 and says why' ($r.Code -eq 1 -and $r.Out -match 'NEVER OPENED - 2 checks' -and $r.Out -match 'display x1' -and $r.Out -match 'present x1' -and $r.Out -match '1 card\(s\) parked for it \(T1\)')
+    Assert 'P0j8 and counts the other lane apart' ($r.Out -match '1 check\(s\) from other lanes')
+    # The night before the record existed is unknown, never a flag.
+    $r = NW-Run @('night', '-Date', '2026-12-06', '-Format', 'markdown')
+    Assert 'P0j9 a night older than the record reads UNKNOWN and exits 0' ($r.Code -eq 0 -and $r.Out -match '^- \*\*Night window Sun 2026-12-06: UNKNOWN')
+    # A night lost only to the user being present is the window working.
+    $L0 = @(Get-Content -LiteralPath $nwLog)
+    [System.IO.File]::WriteAllText($nwLog, ($L0[0] + "`n"), (New-Object System.Text.UTF8Encoding $false))
+    $r = NW-Run @('night')
+    Assert 'P0j10 present-only: NEVER OPENED, but not flagged (exit 0)' ($r.Code -eq 0 -and $r.Out -match 'NEVER OPENED')
+    # An open verdict from a live check makes the night OPEN.
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T03:00:00'
+    $r = NW-Run @('check')
+    Assert 'P0j11 an open check exits 0 and is recorded open' ($r.Code -eq 0 -and @(NW-Lines)[-1].open -eq $true)
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-07T08:00:00'
+    $r = NW-Run @('night')
+    Assert 'P0j12 night: OPEN, with the live-script count' ($r.Code -eq 0 -and $r.Out -match 'OPEN - 1 of 2 checks read open' -and $r.Out -match '1 of them before a live script')
+    # The health line carries it, and only a flagged night degrades it.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = ''
+    $h = & powershell -NoProfile -File (Join-Path $Repo 'scripts\go-loop-health.ps1') -NoPaneProbe -NightLog $nwLog -NightAsOf '2026-12-07T08:00:00' 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0j13 go-loop-health: night=opened, no night note' ($h -match 'night=opened' -and $h -notmatch 'Night window')
+    $old = '{"at":"2026-12-01T01:00:00","lane":"a","source":"next","open":false,"kind":"present","reason":"x","minutesLeft":180,"parked":["T1"],"pid":1}'
+    [System.IO.File]::WriteAllText($nwLog, ($old + "`n"), (New-Object System.Text.UTF8Encoding $false))
+    $h = & powershell -NoProfile -File (Join-Path $Repo 'scripts\go-loop-health.ps1') -NoPaneProbe -NightLog $nwLog -NightAsOf '2026-12-07T08:00:00' 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0j14 go-loop-health: a night nobody asked about with a park waiting is flagged' ($h -match 'night=no-checks' -and $h -match 'DEGRADED' -and $h -match 'Night window Mon 2026-12-07: NO CHECKS')
+} catch {
+    "  FAIL P0j the night-window record section threw: $_"
+    $script:failures++
+} finally {
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = $prevPresence
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $prevDisplay
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = $prevNow
+    $env:GHOZTTY_LOOP_LANE = $prevLane
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = $prevLog
+    $env:GHOZTTY_TASK_DIR = $prevTaskDir
+    if (Test-Path -LiteralPath $nwLog) { Remove-Item -LiteralPath $nwLog -Force }
+}
+
 "P. set-status gates the way OUT of blocked(...)"
 Reset-Fixture
 $unblockText = 'powercfg PROCTHROTTLEMAX must read 99 (boost off) before this comes back.'

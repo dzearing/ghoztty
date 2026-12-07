@@ -1925,7 +1925,7 @@ switch ($Command) {
             $night = $null
             try {
                 . (Join-Path $RepoRoot 'scripts\lib\NightWindow.ps1')
-                $night = Get-NightWindow -Lane (Get-ThisLaneId) -Repo $RepoRoot
+                $night = Get-NightWindow -Lane (Get-ThisLaneId) -Repo $RepoRoot -Source 'next' -Parked @(@($nightParked | ForEach-Object { $_.Id }) + @($nightRequeued | ForEach-Object { $_.Task.Id }))
             }
             catch { Write-Host ("      WARNING: night window not checked: {0}" -f $_.Exception.Message) }
             if ($night -and $night.Open -and $nightParked.Count -gt 0) {

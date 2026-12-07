@@ -1,10 +1,13 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-07T05:45:39-08:00",
-    "commit":  "c29a1bbf45",
+    "generated":  "2026-12-07T08:16:02-08:00",
+    "commit":  "e36957c552",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/go-loop-health.ps1",
+                        "scripts/lib/NightWindow.ps1",
+                        "scripts/night-window.ps1",
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -52,7 +55,7 @@
                   "scripts/glass-viewer-onscreen.ps1":  "402d6bedef7961f660a9806dd9cb9bea09da4050b8bee78a0755ba8ceb528685",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
-                  "scripts/go-loop-health.ps1":  "87ca2bf518da426b05fb607d5afcc0c0c80ed21d4b7a57b8e23c459c2ef0fcf0",
+                  "scripts/go-loop-health.ps1":  "721927309ac2b48e082dc1249fd4f71060c7a18eae7f3b4035d2b49785810d4b",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
@@ -98,7 +101,7 @@
                   "scripts/lib/MachineLock.ps1":  "d93564f42dc6473c661ffceffba4f0165c2468b4fca64e9f78a082d2d8307c51",
                   "scripts/lib/ManualChecks.ps1":  "c13b824504fd874e258e5042e3eb33ed0ebdcdfb56e2671aa911160d2aeabfd4",
                   "scripts/lib/NativeArgv.ps1":  "49faad6cbe0907079281ac45a3e96f140fd6162f4c1729e82b145105137933b5",
-                  "scripts/lib/NightWindow.ps1":  "2835bc4c8712de56f2f67d80f834e8b8cdb02e42aa6cb85c78d51450a3c74c7c",
+                  "scripts/lib/NightWindow.ps1":  "811d53e232a8a913b6f4f083e780f8e04b5441dc2ec94879450e710cd0fd94ee",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",
                   "scripts/lib/ReleaseNotesCommit.ps1":  "37bef4ded1c2f7cec12f0fb9a3edb491df70c5f44d5e8a3030584235bebb81c9",
                   "scripts/lib/RunVerdict.ps1":  "ed6bb40ba6413b29c93c3dfffddd61dbe0fd36068ae92429442ae07dd4a7cb4e",
@@ -116,10 +119,10 @@
                   "scripts/manual-check.ps1":  "9ad7bee0f554618e7ebf1d6c349205ed326315166e4ebfdf280a9e30ed15ca37",
                   "scripts/morning-owner.ps1":  "a50bd193e397f660dae13fa7e73006a615fd8fc931c464d49d1a061869c22d70",
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
-                  "scripts/night-window.ps1":  "881c9ad6bfc0ca136b5a653fc0bb3055f55815975cfdae73f2aa76c9a5731f04",
+                  "scripts/night-window.ps1":  "eab3834825a6eab303cef18df8d2a97cbce148ec8e86bfe05a6fc08eee48e5fa",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "bf8209ec94a1a91f5b88c6446f62f563411af19a4a86a638a24512c6f044075d",
+                  "scripts/parity-tasks.ps1":  "65d49229f376157a74c059baa9259346693225426e76098229721f0c49dec304",
                   "scripts/perf-baseline.ps1":  "7b2d6b59c7a20654fb4f1a8ea40dae951a2be4c03734bd33768b4d049a88b91f",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",

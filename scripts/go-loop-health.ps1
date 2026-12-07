@@ -79,6 +79,10 @@ param(
     # the harness passes an explicit one so "before 05:00" and "after 05:00"
     # are both reachable without waiting for a particular hour of the day.
     [datetime]$DigestAsOf = [datetime]::MinValue,
+    # T4178: the night-window verdict record and the clock that picks the night
+    # (tests point both at fixtures; default <repo>\temp\night-window.jsonl, now).
+    [string]$NightLog,
+    [datetime]$NightAsOf = [datetime]::MinValue,
     # The daily publish's watermark, and the instant it is judged against
     # (T1292). Both are seams for the harness; the defaults are what the loop
     # actually reads.
@@ -284,6 +288,29 @@ try {
 # The answer lives in lib\DigestState.ps1 since T1262, because the claim asks
 # the same question on behalf of the turn that owes the digest.
 $digest = Get-DigestState -Repo $Repo -AsOf $DigestAsOf
+
+# T4178: did D104's night window open last night? On 2026-12-07 three P0 films
+# stayed parked through 00:00-04:00 while lane a turned six times, and nothing
+# said why. Lane a only (no other lane may open it). `night=` is the summary's
+# state (opened | lost(<kind>) | no-checks | unrecorded | not-owed); a note -
+# DEGRADED - only when cards were parked for it and it never opened for a
+# reason other than the user being at the box, which is the window working.
+$nightState = 'n/a'
+$nightLine = $null
+$nightFlag = $false
+if ($laneId -eq 'a') {
+    try {
+        . (Join-Path $PSScriptRoot 'lib\NightWindow.ps1')
+        $nAsOf = if ($NightAsOf -ne [datetime]::MinValue) { $NightAsOf } else { Get-Date }
+        $nLog = if ($NightLog) { $NightLog } else { Join-Path $Repo 'temp\night-window.jsonl' }
+        $nDir = if ($env:GHOZTTY_TASK_DIR) { $env:GHOZTTY_TASK_DIR } else { Join-Path $Repo 'docs\design\windows-parity-tasks' }
+        $nParked = @((Get-NightWindowParked -Dir $nDir) | ForEach-Object { $_.Id })
+        $ns = Get-NightWindowSummary -Records (Read-NightWindowLog -Path $nLog) -Night (Get-NightWindowLastNight -Now $nAsOf) -ParkedNow $nParked
+        $nightState = if (-not $ns.Owed -and $ns.State -ne 'opened') { 'not-owed' } elseif ($ns.State -eq 'lost') { "lost($($ns.Dominant))" } else { $ns.State }
+        $nightLine = Format-NightWindowSummary $ns
+        $nightFlag = [bool]$ns.Flag
+    } catch { $nightState = 'unknown' }
+}
 $digestRel = $digest.Path
 # `partial:<slugs>` (T1279) when the file is there but a morning step's H2
 # category is not - steps 0.6/0.7 skipped in silence read healthy before.
@@ -620,6 +647,9 @@ if ($digestOwedElsewhere) {
         ((@($digest.Missing) | ForEach-Object { "## $_" }) -join ', ') +
         ' (go.md steps 0.5-0.7 each write one; finish them, never stub them)')
 }
+if ($nightFlag) {
+    $notes += ("$nightLine - scripts\night-window.ps1 night says the same; the parked films wait another day")
+}
 if ($publishState -eq 'never') {
     $notes += 'nothing has ever been published from this box - go.md step 6.5, scripts\daily-publish.ps1 -Check says whether one is due'
 } elseif ($publishState -eq 'failed') {
@@ -700,6 +730,8 @@ if ($Json) {
         publish_commit = $publishCommit
         publish_behind = $publishBehind
         publish_request = $requestReason
+        night            = $nightState
+        night_summary    = $nightLine
         deliver          = $deliverState
         deliver_problems = $deliverProblems
         deliver_summary  = $deliverSummary
@@ -711,7 +743,7 @@ if ($Json) {
 } else {
     $task = if ($inProgress.Count) { $inProgress -join ',' } else { 'none' }
     "$(Now-Iso) $($verdict.ToUpper()) uptime=$uptime turn=$turn turn_age=$(Format-Age $turnAgeMin) pane_state=$paneWorking state=$state pane=$pane pid=$loopPid " +
-    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard lane=$laneId lanes=$lanesText"
+    "task=$task decisions_open=$openDecisions digest=$digestState publish=$publishState night=$nightState deliver=$(if ($deliverState -eq 'wrong') { "wrong($deliverProblems)" } else { $deliverState }) blocked=$(if ($blocker.Blocked) { $blocker.Kind + $(if ($blocker.NeedsUser) { '(needs-you)' } else { '' }) } else { 'no' }) windows=$marked watchdog=$watchdog dashboard=$dashboard lane=$laneId lanes=$lanesText"
     foreach ($n in $notes) { "  - $n" }
 }
 
