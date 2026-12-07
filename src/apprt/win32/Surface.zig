@@ -1781,7 +1781,13 @@ fn parkWindow(self: *Surface, hwnd: w32.HWND) bool {
         .own_layer = self.own_layer,
         .window_closing = win.closing,
         .parent_matches = w32.GetParent(hwnd) == win_hwnd,
-    })) return false;
+        // T3000: a composition pane that never left its helper gave its
+        // window no pixel format; the window holds no allocation to reuse.
+        .carries_format = windowPixelFormat(hwnd) != 0,
+    })) {
+        log.debug("terminal pane window not parked (destroyed)", .{});
+        return false;
+    }
     _ = w32.ShowWindow(hwnd, w32.SW_HIDE);
     if (!win.pane_pool.give(hwnd)) return false;
     log.info("terminal pane window parked for reuse (GHOZTTY_PANE_REUSE)", .{});

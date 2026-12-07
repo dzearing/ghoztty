@@ -1,11 +1,11 @@
 {
     "guard":  "printclient-audit",
     "script":  "test/win32/printclient-audit.ps1",
-    "generated":  "2026-12-07T14:19:09-08:00",
-    "commit":  "44bbb28157",
+    "generated":  "2026-12-07T15:12:11-08:00",
+    "commit":  "05ad876a06",
     "uncommitted":  [
-                        "src/apprt/win32/Surface.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/pane_pool.zig",
+                        "src/apprt/win32/Surface.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -253,7 +253,7 @@
                   "src/apprt/win32/pane_layer.zig":  "cea26bdc728715422e7faab67c22a78b49dab5de61f149c1a30b40cc772c27d6",
                   "src/apprt/win32/pane_layout.zig":  "26c669b1304588a43beb02c5eeff7bec66092c41f8e569e733fcc50551ff222d",
                   "src/apprt/win32/pane_move_trace.zig":  "2f47b0ebb248fc74781a66ea763095e31f1a6cb990fe837cf4bcad0c7edce96e",
-                  "src/apprt/win32/pane_pool.zig":  "7051701d9ae20fb4545cb30cc23d896443debacaaa11aef43c32a8e82278bd65",
+                  "src/apprt/win32/pane_pool.zig":  "b1fed44612f5a3b80681b71bb07af2ecc2c90f92923f5f565105824a433e54bd",
                   "src/apprt/win32/pane_refcount.zig":  "ea4cb30787d3ff3582bf7a6615bc1c75688c51c25d0c2319ffb34cef6c28c1ea",
                   "src/apprt/win32/pane_relocate.zig":  "ffd0b902a1da2b262820288664ee57186b02801673dd0f63908c245a079390c6",
                   "src/apprt/win32/pane_restart.zig":  "024a4bc0aca9e59eda1db93576b3f97aeb60735e88d4f956f7b602565b5f6332",
@@ -403,7 +403,7 @@
                   "src/apprt/win32/strip_uia.zig":  "b3aa56a2be440c387364d480521c68a6e77ca45eb6a6b2940a8df1208ece2507",
                   "src/apprt/win32/strip_uia_provider.zig":  "e359159e2fa480a4e9d7794c81a3b58d61efacb5981b70f45df9330c48d55fc3",
                   "src/apprt/win32/StripFace.zig":  "cdd93c1e218d6fb66eebdd720bc70dd7d66167e236d46b8fb963aad8e00b4174",
-                  "src/apprt/win32/Surface.zig":  "8533d9ae31cb42bbff993d7f60e8e3e98bb6dfe72ba7ad3e5f5db34a3d20b9f5",
+                  "src/apprt/win32/Surface.zig":  "a02d3c314451f673ee2a8e46f885e1a8994b69c85aed0f351f646813eac0a853",
                   "src/apprt/win32/surface_reap.zig":  "ba55e7ecb6cec9383f704064427889dc276ac8dff7e46844f8a4a790e6b586e9",
                   "src/apprt/win32/surface_sticky.zig":  "c25eb6dd3f469d6fac4435d71781c9d82c5bcb8c096b43d46297264319da17df",
                   "src/apprt/win32/surface_window_role.zig":  "5af08d4834c92f03c30c4a642d598f21e7961c8bf976b63c55d91f90bf652528",

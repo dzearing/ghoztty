@@ -34,15 +34,25 @@
 # Arms:
 #   A. control - three panes, three GhozttyTerminal children (reuse on, the
 #      default).
-#   B. close two: one pane left on screen, at most the closed ones parked, the
-#      app alive, the survivor LIVE; then two new splits TAKE the parked
-#      windows - three children, none hidden - and a pane on one is LIVE.
+#   B. close two (default composition path): one pane left on screen, both
+#      closed windows destroyed and none parked, the app alive, the survivor
+#      LIVE; then two new splits - three children, none hidden - one LIVE.
 #   C. close the whole window, then open a fresh one: the app is still running
 #      and the new pane is LIVE.
 #   D. GHOZTTY_PANE_REUSE=0, fresh app: close two, exactly one child remains
 #      with no hidden leftovers (the T681 reap), and the survivor is LIVE.
+#   E. GHOZTTY_COMP_PRESENT=0 + GHOZTTY_PANE_LAYER=0 (the plain SwapBuffers
+#      child), reuse on: the two closed
+#      windows are parked, the next two splits take them, and a pane on one is
+#      LIVE - the T2597 pool on the path whose windows carry its allocation.
 #
-# -NegativeControl inverts B5's reuse check and D2's count and MUST fail.
+# Since T3000 arm B is the default composition path, where a pane's context
+# stays on a hidden helper and its window never takes a pixel format: there
+# the closed windows are DESTROYED with reuse on, because parking them saved
+# nothing and held a USER object each.
+#
+# -NegativeControl inverts B2's destroy check, D2's count and E5's reuse check
+# and MUST fail.
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
 #   powershell -NoProfile -File test\win32\pane-hwnd-reap.ps1
@@ -118,6 +128,13 @@ function Invoke-Ghz {
     & $exe @args 2>&1 | Out-Null
 }
 
+# How many lines of the app's stderr log match $Pattern (0 when there is no log
+# yet). Arms count the difference across their own run.
+function Get-LogCount([string]$Pattern) {
+    if (-not (Test-Path $errlog)) { return 0 }
+    return @(Select-String -Path $errlog -Pattern $Pattern -ErrorAction SilentlyContinue).Count
+}
+
 function Wait-Until([scriptblock]$Cond, [int]$timeoutSec = 20) {
     $deadline = (Get-Date).AddSeconds($timeoutSec)
     do {
@@ -160,32 +177,32 @@ $td = New-TestDesktop -Interactive:$Interactive
 Kill-RepoInstances
 
 try {
-    # ---- A/B. the default: closed pane windows are POOLED (T2597) ---------
-    # Since T2597 a closed plain pane's window is not destroyed: it is parked,
-    # hidden, for the next pane in the same top-level (`pane_pool.zig`), which
-    # bounds the GPU allocations a plain WGL child leaves behind. So what this
-    # arm proves is no longer "gone" but "BOUNDED": the parked windows are
-    # hidden, no more of them than panes were closed, and the next panes TAKE
-    # them - the child count after re-splitting is back at three, not five.
-    # A window leaked the T681 way would be hidden too, and would never be
-    # taken; that is the difference B5 measures. (T2921)
+    # ---- A/B. the default: a helper-path pane's window is DESTROYED (T3000) -
+    # On the default composition path a pane's GL context lives on a hidden
+    # helper (T2788) and its own window never takes a pixel format, so it
+    # never presents into the top-level's redirection surface and holds none
+    # of the allocation T2597's pool exists to bound. Parking it only held a
+    # USER object (audit PA-W16), so since T3000 it is reaped the T681 way,
+    # reuse still ON. Arm E proves the pool on the path it pays on.
     Remove-Item Env:GHOZTTY_PANE_REUSE -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_PANE_LAYER -ErrorAction SilentlyContinue
     $top = Start-ThreePanes 'A'
+    # Counted after the launch: the app may start its stderr log afresh.
+    $parkedBefore = Get-LogCount 'terminal pane window parked for reuse'
 
     Invoke-Ghz +close --target=t681c
     Invoke-Ghz +close --target=t681b
     # A `+close` first holds the pane for its 6s close-undo (T1791); only when
-    # that expires is the pane freed and its window handed to the pool. Wait
-    # for the app to say both windows were parked, so B5's splits find them.
-    $parkedLines = 0
-    [void](Wait-Until {
-            $script:parkedLines = @(Select-String -Path $errlog -Pattern 'terminal pane window parked for reuse' -ErrorAction SilentlyContinue).Count
-            $script:parkedLines -ge 2 } 20)
-    $left = @(Get-PaneWindows ([int64]$top))
+    # that expires is the pane freed and its window reaped.
+    $left = Wait-PaneCount ([int64]$top) 1
+    $parkedB = (Get-LogCount 'terminal pane window parked for reuse') - $parkedBefore
     $visible = @($left | Where-Object { $_.Visible })
     Assert ($visible.Count -eq 1) "B1 one pane is left on screen (saw $($visible.Count) visible of $($left.Count))"
-    Assert ($script:parkedLines -eq 2 -and $left.Count -eq 3) `
-        "B2 once the undo expires both closed windows are parked, no more (log: $($script:parkedLines) parked; $($left.Count) children)"
+    $destroyedOk = ($parkedB -eq 0 -and $left.Count -eq 1)
+    if ($NegativeControl) { $destroyedOk = -not $destroyedOk }
+    Assert $destroyedOk `
+        "B2 reuse on, helper path: both closed windows are destroyed, none parked (log: $parkedB parked; $($left.Count) children)"
 
     $alive = Get-Process -Id $appPid -ErrorAction SilentlyContinue
     Assert ($null -ne $alive) 'B3 the app survived the closes (no OPENGL32 teardown crash)'
@@ -198,12 +215,10 @@ try {
     Invoke-Ghz +split --pane=t681d --name=t681e --direction=down
     [void](Wait-Until { @(Get-PaneWindows ([int64]$top) | Where-Object { $_.Visible }).Count -eq 3 } 20)
     $again = @(Get-PaneWindows ([int64]$top))
-    $reuseLines = @(Select-String -Path $errlog -Pattern 'terminal pane reuses a parked window' -ErrorAction SilentlyContinue).Count
-    $reusedOk = ($again.Count -eq 3 -and @($again | Where-Object { -not $_.Visible }).Count -eq 0 -and $reuseLines -eq 2)
-    if ($NegativeControl) { $reusedOk = -not $reusedOk }
-    Assert $reusedOk "B5 two new panes take the parked windows: three children, none hidden (saw $($again.Count), $(@($again | Where-Object { -not $_.Visible }).Count) hidden; log: $reuseLines reused)"
+    Assert ($again.Count -eq 3 -and @($again | Where-Object { -not $_.Visible }).Count -eq 0) `
+        "B5 two new panes on fresh windows: three children, none hidden (saw $($again.Count), $(@($again | Where-Object { -not $_.Visible }).Count) hidden)"
     Assert (Test-PaneLive -Exe $exe -Target 't681e' -Tmp $tmp -Tag 'B6') `
-        'B6 a pane on a reused window is LIVE'
+        'B6 a new pane is LIVE'
 
     # ---- C. the whole-window close, where the reaps land after the free ---
     Invoke-Ghz +close --target=window-1
@@ -238,6 +253,47 @@ try {
         'D4 the app survived the destroys (no OPENGL32 teardown crash)'
     Assert (Test-PaneLive -Exe $exe -Target 'window-1' -Tmp $tmp -Tag 'D') `
         'D5 the surviving pane is LIVE: a reap took no wrong window'
+    Kill-RepoInstances
+
+    # ---- E. the SwapBuffers path: closed pane windows are POOLED (T2597) --
+    # With composition off and no layer of its own (GHOZTTY_PANE_LAYER=0; a
+    # layered child's surface dies with it and is never parked) every pane is
+    # the plain WGL child T2597 was built for: it draws into its own window,
+    # which takes a pixel format and leaves the top-level-sized allocation the
+    # pool bounds. A
+    # closed one is parked, hidden, and the next panes TAKE it: the child count
+    # after re-splitting is back at three, not five. A window leaked the T681
+    # way would be hidden too, and would never be taken; that is the
+    # difference E5 measures. (T2921)
+    Remove-Item Env:GHOZTTY_PANE_REUSE -ErrorAction SilentlyContinue
+    $env:GHOZTTY_COMP_PRESENT = '0'
+    $env:GHOZTTY_PANE_LAYER = '0'
+    $topE = Start-ThreePanes 'E'
+    $parkedBefore = Get-LogCount 'terminal pane window parked for reuse'
+    $reusedBefore = Get-LogCount 'terminal pane reuses a parked window'
+    Invoke-Ghz +close --target=t681c
+    Invoke-Ghz +close --target=t681b
+    $parkedE = 0
+    [void](Wait-Until {
+            $script:parkedE = (Get-LogCount 'terminal pane window parked for reuse') - $parkedBefore
+            $script:parkedE -ge 2 } 20)
+    $leftE = @(Get-PaneWindows ([int64]$topE))
+    Assert (@($leftE | Where-Object { $_.Visible }).Count -eq 1) "E2a one pane is left on screen (saw $(@($leftE | Where-Object { $_.Visible }).Count) visible)"
+    Assert ($script:parkedE -eq 2 -and $leftE.Count -eq 3) `
+        "E2 once the undo expires both closed windows are parked, no more (log: $($script:parkedE) parked; $($leftE.Count) children)"
+    Invoke-Ghz +split --target=window-1 --name=t681d --direction=right
+    [void](Wait-Until { @(Get-PaneWindows ([int64]$topE) | Where-Object { $_.Visible }).Count -eq 2 } 20)
+    Invoke-Ghz +split --pane=t681d --name=t681e --direction=down
+    [void](Wait-Until { @(Get-PaneWindows ([int64]$topE) | Where-Object { $_.Visible }).Count -eq 3 } 20)
+    $againE = @(Get-PaneWindows ([int64]$topE))
+    $reuseE = (Get-LogCount 'terminal pane reuses a parked window') - $reusedBefore
+    $reusedOk = ($againE.Count -eq 3 -and @($againE | Where-Object { -not $_.Visible }).Count -eq 0 -and $reuseE -eq 2)
+    if ($NegativeControl) { $reusedOk = -not $reusedOk }
+    Assert $reusedOk "E5 two new panes take the parked windows: three children, none hidden (saw $($againE.Count), $(@($againE | Where-Object { -not $_.Visible }).Count) hidden; log: $reuseE reused)"
+    Assert (Test-PaneLive -Exe $exe -Target 't681e' -Tmp $tmp -Tag 'E6') `
+        'E6 a pane on a reused window is LIVE'
+    Remove-Item Env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_PANE_LAYER -ErrorAction SilentlyContinue
 
     Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'GUI never became visible on the interactive desktop'
     # The try's last statement (body-complete-audit D1): an unwind above skips
@@ -246,6 +302,8 @@ try {
 }
 finally {
     Remove-Item Env:GHOZTTY_PANE_REUSE -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue
+    Remove-Item Env:GHOZTTY_PANE_LAYER -ErrorAction SilentlyContinue
     Kill-RepoInstances
     Remove-TestDesktop
     Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue

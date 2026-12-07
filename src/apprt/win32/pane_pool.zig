@@ -10,6 +10,10 @@
 //! one worth keeping. Reusing the window bounds the allocations by the most
 //! panes the top-level ever held at once, not by how many ever closed.
 //!
+//! Only a window that carries a pixel format is parked (T3000): one whose pane
+//! stayed on a composition helper never presented into it, so it holds no
+//! allocation and is destroyed as before.
+//!
 //! What is parked is the bare HWND: hidden, `GWLP_USERDATA` cleared, its pixel
 //! format already set when its pane ever drew into it (a window takes one
 //! pixel format for life, so the next pane skips `SetPixelFormat`). The GL
@@ -60,11 +64,20 @@ pub const Closing = struct {
     /// The pane window is still a child of that top-level. A pane re-parented
     /// mid-teardown, or whose top-level is already gone, is reaped instead.
     parent_matches: bool,
+    /// The window carries a pixel format (`GetPixelFormat` of its DC is not
+    /// 0). A window only presents through `SwapBuffers`, and so only leaves
+    /// the top-level-sized allocation the pool exists to bound, once it has
+    /// one. A composition pane that stayed on its hidden helper (T2788, the
+    /// default path) never gave its window a format: parking it saves no GPU
+    /// memory and only holds a USER object (T3000, audit PA-W16). Its pane
+    /// fell back to SwapBuffers, the window took the format then, and it is
+    /// parked like any other.
+    carries_format: bool,
 };
 
 /// May this closing pane's window be parked rather than reaped?
 pub fn mayPark(c: Closing) bool {
-    return c.enabled and !c.own_layer and !c.window_closing and c.parent_matches;
+    return c.enabled and !c.own_layer and !c.window_closing and c.parent_matches and c.carries_format;
 }
 
 /// What a parked handle looks like at the moment a new pane wants it. Any
@@ -162,9 +175,14 @@ test "knobAllows is on unless the knob says off" {
 }
 
 test "only a plain child of a live, open top-level is parked" {
-    const ok: Closing = .{ .enabled = true, .own_layer = false, .window_closing = false, .parent_matches = true };
+    const ok: Closing = .{ .enabled = true, .own_layer = false, .window_closing = false, .parent_matches = true, .carries_format = true };
     try std.testing.expect(mayPark(ok));
     var c = ok;
+    // T3000: a window that never took a pixel format (a composition pane
+    // that stayed on its helper) holds no allocation worth keeping.
+    c.carries_format = false;
+    try std.testing.expect(!mayPark(c));
+    c = ok;
     c.enabled = false;
     try std.testing.expect(!mayPark(c));
     c = ok;
