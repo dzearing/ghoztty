@@ -9078,6 +9078,24 @@ fn settleLiveController(pane: *const ViewerPane, who: []const u8) !void {
     log.warn("{s}: controller {s} in {d}ms", .{ who, @tagName(pane.state), ms });
 }
 
+/// Point a live test's pane at the SOURCE tree's viewer assets - byte-identical
+/// to what the installer stages - instead of whatever `resourcesDir` resolves.
+///
+/// The test binary is not an installed ghoztty, so the walk up from the exe
+/// finds no `share/`, and a Debug build then falls back to an inherited
+/// `GHOSTTY_RESOURCES_DIR`: the USER's installed app, whatever layout it has
+/// today. T4169: once the installer moved to versioned `app-<ver>\` folders,
+/// a shell started before that install still named the old root `share\`,
+/// whose `viewer\` no longer holds `viewer.html`, and T3107 went red on every
+/// lane on this box while the code under test was fine. A test must not read
+/// the user's install. `zig build` runs test binaries from the build root, and
+/// this failing loudly if that ever changes is the point.
+fn useSourceViewerAssets(pane: *ViewerPane, alloc: Allocator) !void {
+    if (pane.resources_dir) |d| alloc.free(d);
+    pane.resources_dir = null;
+    pane.resources_dir = try std.fs.cwd().realpathAlloc(alloc, "src/viewer");
+}
+
 test "host floor: a real controller on a real window, on this box" {
     // The test that proves T373's half of the undocumented ABI, the way T372
     // proved the environment's: it drives the WHOLE chain against the live
@@ -9164,14 +9182,7 @@ test "host floor: a real controller on a real window, on this box" {
     try pane.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 640, .bottom = 480 });
     pane.start(alloc, &host);
 
-    // The test binary is not an installed ghoztty, so `resourcesDir`'s walk up
-    // from the exe finds nothing and file mode would 404 its own template.
-    // Point the pane at the SOURCE tree's copy of the assets — byte-identical
-    // to what the installer stages — so the file-mode chain below is exercised
-    // rather than quietly skipped. `zig build` runs test binaries from the
-    // build root, and this failing loudly if that ever changes is the point.
-    if (pane.resources_dir) |d| alloc.free(d);
-    pane.resources_dir = try std.fs.cwd().realpathAlloc(alloc, "src/viewer");
+    try useSourceViewerAssets(&pane, alloc);
 
     // Both completed handlers arrive on THIS thread's message loop, so the
     // test has to be one. Bounded: a hang would wedge the lane, and a silent
@@ -13635,6 +13646,10 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
         _ = pane_id_mod.format(&pane.pane_id, id_bytes);
     }
     try settleLiveEnvironment(alloc, &host, "T3107");
+    // Set before `start`, which resolves the directory only while it is null:
+    // the markdown template must come from this tree, never the user's install
+    // (T4169).
+    try useSourceViewerAssets(&pane, alloc);
     try pane.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 640, .bottom = 480 });
     try pane.navigate(alloc, doc_path);
     pane.start(alloc, &host);
