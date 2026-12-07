@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-06T16:59:41-08:00",
-    "commit":  "eb8a47a6de",
+    "generated":  "2026-12-06T17:37:11-08:00",
+    "commit":  "56d0cd5cab",
     "uncommitted":  [
 
                     ],
@@ -1720,7 +1720,7 @@
                   "test/win32/restore-session-dup.ps1":  "08129486438d22cf77147ef39338b257f503f9d3f379764160e5c3f1dd719ecf",
                   "test/win32/sbs-apply.ps1":  "84e63eb7b65368461aad34e111a288490d44903aa16f9de490c8803fbb9c8839",
                   "test/win32/sbs-holder.ps1":  "bbac8d6f280136b8261c13b54544e178b34175812199979f4516b21529dbeb07",
-                  "test/win32/sbs-identity.ps1":  "4a9f3f915f4813cdf36b32ac040343d305e93af47d75ff812de8a295fe406da4",
+                  "test/win32/sbs-identity.ps1":  "3f3cee149fe29c2dba32dc0dd64aec634f9e5987ae51416c92d0c127b02c6527",
                   "test/win32/sbs-launcher.ps1":  "d966869ee4736c582348dcce08fb14eabca2f8bd071d376bb52a0b32a0858c28",
                   "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
                   "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286",
