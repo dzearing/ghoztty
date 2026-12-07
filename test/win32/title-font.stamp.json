@@ -1,13 +1,13 @@
 {
     "guard":  "title-font",
     "script":  "test/win32/title-font.ps1",
-    "generated":  "2026-12-06T12:49:56-08:00",
-    "commit":  "fc21e5537a",
+    "generated":  "2026-12-07T03:10:25-08:00",
+    "commit":  "4816d885f9",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "db7b4e0b683a50294949ea11d3960bd93ee5d36f5596a4ae58665b256aeb3969",
+                  "src/apprt/win32/chrome_comp.zig":  "d2c8b3cb7b3930eca5021cd9b90d5dd9df6b0ce1289407bfde43eaf587390e10",
                   "src/apprt/win32/title_font.zig":  "667b752eff243abd0730eb33a74feb4d24aa6938d0b40e4e49e9aaf03476e15d",
                   "test/win32/title-font.ps1":  "863e9c56f7baf8470082b7ab8200d1a9ae061a5211e5dc2ccd2e13087dbb151a"
               },

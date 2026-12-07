@@ -1013,6 +1013,52 @@ pub const ShadowRide = struct {
 /// from `begin_s` on, c0 + c1 s + c2 s^2 + c3 s^3 with `s` the seconds since.
 pub const Cubic = comp_overlay.Cubic;
 
+/// The live surface bytes a host holds, by layer (T4170): `w` x `h` x 4 per
+/// BGRA surface, so the GPU memory a window's chrome costs can be named
+/// layer by layer rather than only switched off whole. What the driver keeps
+/// past a released surface (its pool) is not here; that is the difference
+/// between this and the process's dedicated-memory counter.
+pub const Census = struct {
+    desk: u64 = 0,
+    cap: u64 = 0,
+    ovl: u64 = 0,
+    lights: u64 = 0,
+    glows: u64 = 0,
+    hero: u64 = 0,
+    /// The debug fill and the backstop's one pixel.
+    misc: u64 = 0,
+    surfaces: u32 = 0,
+
+    pub fn bytes(w: i32, h: i32) u64 {
+        if (w <= 0 or h <= 0) return 0;
+        return @as(u64, @intCast(w)) * @as(u64, @intCast(h)) * 4;
+    }
+
+    /// Count one surface of `w` x `h` into `field` when it is live.
+    pub fn add(self: *Census, comptime field: []const u8, live: bool, w: i32, h: i32) void {
+        if (!live) return;
+        @field(self, field) += bytes(w, h);
+        self.surfaces += 1;
+    }
+
+    pub fn total(self: Census) u64 {
+        return self.desk + self.cap + self.ovl + self.lights + self.glows + self.hero + self.misc;
+    }
+};
+
+test "Census counts live surfaces only, four bytes a pixel" {
+    var c: Census = .{};
+    c.add("desk", true, 1400, 860);
+    c.add("ovl", false, 1400, 860);
+    c.add("glows", true, 300, 200);
+    c.add("glows", true, 0, 200);
+    try std.testing.expectEqual(@as(u64, 1400 * 860 * 4), c.desk);
+    try std.testing.expectEqual(@as(u64, 0), c.ovl);
+    try std.testing.expectEqual(@as(u64, 300 * 200 * 4), c.glows);
+    try std.testing.expectEqual(@as(u32, 3), c.surfaces);
+    try std.testing.expectEqual(c.desk + c.glows, c.total());
+}
+
 /// One top-level window's chrome host. Created, used and destroyed on the
 /// window's own thread.
 pub const Host = struct {
@@ -1136,6 +1182,9 @@ pub const Host = struct {
     hero_box: ?Obj = null,
     hero_pics: [2]?Obj = .{ null, null },
     hero_surfs: [2]?Obj = .{ null, null },
+    /// The pictures' size, for the census (T4170).
+    hero_w: i32 = 0,
+    hero_h: i32 = 0,
     /// Slides declared since the host was built, for the log and the oracle.
     hero_slides: u32 = 0,
     /// A step of the overlay failed on this host; a window that needs one
@@ -1282,6 +1331,43 @@ pub const Host = struct {
 
     pub fn adapter(self: *const Host) []const u8 {
         return if (self.warp) "warp" else "hardware";
+    }
+
+    /// The surfaces this host holds right now, by layer (T4170). The panes'
+    /// own surfaces (shadows, faces, bands) are their owners' to count.
+    pub fn census(self: *const Host) Census {
+        var c: Census = .{};
+        c.add("desk", self.desk_surface != null, self.desk_w, self.desk_h);
+        c.add("cap", self.cap_surface != null, self.cap_w, self.cap_h);
+        c.add("ovl", self.ovl_surface != null, self.ovl_w, self.ovl_h);
+        c.add("lights", self.lights_vis.surface != null, self.lights_vis.w, self.lights_vis.h);
+        for (&self.glows) |*g| c.add("glows", g.surface != null, g.w, g.h);
+        for (self.hero_surfs) |s| c.add("hero", s != null, self.hero_w, self.hero_h);
+        c.add("misc", self.backstop_surface != null, 1, 1);
+        return c;
+    }
+
+    var census_state: ?bool = null;
+
+    /// `GHOZTTY_COMP_CENSUS`: log the census whenever a layer's surface is
+    /// made or let go (T4170). Read once; works in every build, since the
+    /// question is asked of release builds by `perf-baseline`.
+    pub fn censusOn() bool {
+        if (census_state) |v| return v;
+        const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_COMP_CENSUS");
+        census_state = v;
+        return v;
+    }
+
+    /// One census line, tagged with what just changed.
+    pub fn logCensus(self: *const Host, why: []const u8) void {
+        if (!censusOn()) return;
+        const c = self.census();
+        const kb = 1024;
+        log.info("chrome census {s}: surfaces={d} total_kb={d} desk_kb={d} cap_kb={d} ovl_kb={d} lights_kb={d} glows_kb={d} hero_kb={d} misc_kb={d}", .{
+            why,          c.surfaces,     c.total() / kb, c.desk / kb, c.cap / kb, c.ovl / kb,
+            c.lights / kb, c.glows / kb, c.hero / kb,    c.misc / kb,
+        });
     }
 
     /// One magenta visual over the whole client area, drawn with Direct2D
@@ -1490,6 +1576,7 @@ pub const Host = struct {
             self.desk_w = w;
             self.desk_h = h;
             whole = true;
+            self.logCensus("desk");
         }
         stage = "desk-upload";
         if (whole) {
@@ -1628,6 +1715,7 @@ pub const Host = struct {
             // The band's height moves with the tab strip; the on-screen
             // oracle scores the rows of the LAST size it reads here (T2547).
             log.debug("chrome caption surface: {d}x{d}", .{ w, h });
+            self.logCensus("caption");
             whole = true;
         }
         stage = "caption-upload";
@@ -1694,6 +1782,7 @@ pub const Host = struct {
             self.ovl_w = w;
             self.ovl_h = h;
             whole = true;
+            self.logCensus("overlay");
         }
         stage = "overlay-upload";
         if (!whole and self.ovl_freeze) return;
@@ -1710,6 +1799,7 @@ pub const Host = struct {
         self.commit() catch {};
         self.releaseOvl();
         log.info("chrome overlay visual detached", .{});
+        self.logCensus("overlay-gone");
     }
 
     fn releaseOvl(self: *Host) void {
@@ -1777,6 +1867,7 @@ pub const Host = struct {
             g.w = w;
             g.h = h;
             self.glow_surfaces +|= 1;
+            self.logCensus("glow");
         }
         if (x != g.x or y != g.y) {
             try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
@@ -1830,6 +1921,7 @@ pub const Host = struct {
         if (self.desk_visual) |desk| _ = slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_remove_visual)(desk, vis);
         self.commit() catch {};
         releaseGlow(g);
+        self.logCensus("glow-gone");
     }
 
     fn releaseGlow(g: *GlowVis) void {
@@ -1880,6 +1972,7 @@ pub const Host = struct {
             g.w = w;
             g.h = h;
             whole = true;
+            self.logCensus("lights");
         }
         stage = "lights-upload";
         defer stage = "";
@@ -1907,6 +2000,7 @@ pub const Host = struct {
         self.commit() catch {};
         releaseGlow(&self.lights_vis);
         log.info("chrome busy lights visual detached", .{});
+        self.logCensus("lights-gone");
     }
 
     /// A hero selection slide, declared whole (T2573): `pics` are the
@@ -1926,6 +2020,8 @@ pub const Host = struct {
         defer stage = "";
         const box = try self.newVisual();
         self.hero_box = box;
+        self.hero_w = w;
+        self.hero_h = h;
         const SetF = *const fn (Obj, f32) callconv(.winapi) HRESULT;
         // In the desk's own space, which starts at its offset.
         try check(slot(SetF, box, slot_dcomp_visual_set_offset_x)(box, @floatFromInt(hero.left - self.desk_x)));
@@ -1953,6 +2049,7 @@ pub const Host = struct {
         // riding cards, the glow and the busy lights).
         try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, desk, slot_dcomp_visual_add_visual)(desk, box, at_front, null));
         self.hero_slides +|= 1;
+        self.logCensus("hero");
         try self.commit();
     }
 
@@ -1967,6 +2064,7 @@ pub const Host = struct {
         if (self.hero_box == null) return;
         self.releaseHeroSlide(desk);
         self.commit() catch {};
+        self.logCensus("hero-gone");
     }
 
     fn releaseHeroSlide(self: *Host, desk: ?Obj) void {
@@ -3032,6 +3130,7 @@ pub const Host = struct {
         if (had_cap) log.info("chrome caption visual detached", .{});
         if (had_ovl) log.info("chrome overlay visual detached", .{});
         log.info("chrome desk visual detached", .{});
+        self.logCensus("desk-gone");
     }
 
     fn releaseDesk(self: *Host) void {
