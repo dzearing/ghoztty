@@ -1,0 +1,17 @@
+{
+    "guard":  "msi-migrate",
+    "script":  "test/win32/msi-migrate.ps1",
+    "generated":  "2026-12-06T18:32:44-08:00",
+    "commit":  "a4d23ab672",
+    "uncommitted":  [
+                        "src/apprt/win32/msi_migrate.zig",
+                        "test/win32/msi-migrate.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/msi_migrate.zig":  "76a10f836cbd0cbd34a1ee8981de2b3eaa7f77d9764abea511e3f3a5113d1d66",
+                  "test/win32/msi-migrate.ps1":  "d38600f68bca0348063bc697d54908fc0c552cb0c0dd2acc6333c50dd0ba3bc1"
+              },
+    "code":  {
+                 "test/win32/msi-migrate.ps1":  "code1:e50eacf8a8b3c482c2441566d0692dc90468e9d9b61cbfe8c80c37419c359ae3"
+             }
+}

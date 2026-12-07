@@ -1,0 +1,574 @@
+//! Convert an MSI-installed Ghoztty to the side-by-side layout in place
+//! (T4088 step 3c-2, T4164), and retire its Windows Installer product so Apps
+//! and Features is left with exactly one row: the side-by-side one.
+//!
+//! The MSI's layout is flat - `<root>\ghoztty.exe`, `ghoztty.com` (derived at
+//! install time), `ghoztty-agent.exe`, `share\`, `gl\` - and its product owns
+//! a Start-menu shortcut, a user PATH entry, a hand-written HKCU Apps and
+//! Features row (C_ArpEntry) and a Windows Installer registration that lives
+//! where only msiexec can reach it. `migrate(root, zip, version, code)`:
+//!
+//!  1. `update_sbs.apply` writes `app-<v>` and `current.json` beside the MSI
+//!     files. Nothing the MSI owns is touched, and the release must carry the
+//!     side-by-side root's own images (T4163) or the migration stops here.
+//!  2. Every top-level root FILE that the side-by-side layout does not own is
+//!     moved aside as `<name>.msi-old-<pid>`. A running image can be renamed
+//!     though not deleted, so the running app, the agent and any PTY holder
+//!     mapping a root image keep running, and Windows Installer finds nothing
+//!     at the paths it is about to remove. This must come BEFORE msiexec: on
+//!     REMOVE the package runs `[INSTALLDIR]ghoztty.exe --install-prepare`
+//!     (PrepareInstallDir, condition Installed) - with a launcher there that
+//!     would rename `app-<v>\ghoztty-agent.exe` aside - RemoveConsoleTwin
+//!     deletes `[INSTALLDIR]ghoztty.com`, and RemoveFiles would delete the
+//!     launchers.
+//!  3. `msiexec /x {code} /qn REBOOT=ReallySuppress
+//!     MSIRESTARTMANAGERCONTROL=Disable`, waited with a cap. 0, 3010 and 1605
+//!     (the product is not installed) all mean the product is retired. It
+//!     takes the MSI's shortcut, PATH entry, Apps and Features row, `share\`,
+//!     `gl\` and the Windows Installer registration with it. Any other answer
+//!     moves the aside files back and removes `current.json` and `app-<v>`, so
+//!     the root is an intact MSI install again and the next update retries.
+//!  4. The root launcher images and `uninstall.exe` are copied out of
+//!     `app-<v>` (`update_sbs.root_images`), then the side-by-side shortcut,
+//!     PATH entry and Apps and Features row are written (`setup_sbs`), under
+//!     the identity the MSI product had (`identityFromProduct`).
+//!  5. The aside files are deleted best-effort; one still mapped by a running
+//!     process stays until a later start sweeps it (T4165).
+//!
+//! The shipping caller is the app's update path (T4165). Until then the only
+//! way in is the DEBUG-ONLY entry `GHOZTTY_MSI_MIGRATE=<root>|<zip>|<version>|
+//! <productcode>`, which `test\win32\msi-migrate.ps1` drives against a real
+//! MSI rewritten to a throwaway identity. A Debug build refuses the shipping
+//! product outright (`refuseShippingProduct`): a dev build never uninstalls
+//! the user's terminal.
+
+const std = @import("std");
+const builtin = @import("builtin");
+const Allocator = std.mem.Allocator;
+
+const w32 = @import("win32.zig");
+const layout = @import("sbs_layout.zig");
+const update_sbs = @import("update_sbs.zig");
+const setup_sbs = @import("setup_sbs.zig");
+const job_spawn = @import("job_spawn.zig");
+
+const log = std.log.scoped(.win32_msi_migrate);
+
+// =============================================================================
+// The pure half
+// =============================================================================
+
+/// The DEBUG-ONLY entry: `GHOZTTY_MSI_MIGRATE=<root>|<zip>|<version>|<code>`.
+pub const env_var = "GHOZTTY_MSI_MIGRATE";
+
+/// DEBUG-ONLY seam: the msiexec exit code to act on WITHOUT running msiexec,
+/// the negative control's "msiexec failed".
+pub const code_seam_var = "GHOZTTY_MSI_MIGRATE_FORCE_CODE";
+
+/// The suffix step 2 gives a moved-aside MSI file, before the pid.
+pub const aside_marker = ".msi-old-";
+
+/// The shipping product's UpgradeCode (build-msi.sh). A Debug build refuses
+/// any product registered under it.
+pub const shipping_upgrade_code = "{5EB02044-7F06-498B-B7A9-7EFD65486CFB}";
+
+/// How long msiexec may take to remove the product.
+pub const max_msiexec_ms: u32 = 5 * 60 * 1000;
+
+pub const Spec = struct {
+    root: []const u8,
+    zip: []const u8,
+    version: []const u8,
+    product_code: []const u8,
+};
+
+/// Parse `<root>|<zip>|<version>|<code>`. Null when a part is missing, the
+/// version is not a layout version, or the code is not a braced GUID.
+pub fn parseSpec(raw: []const u8) ?Spec {
+    var it = std.mem.splitScalar(u8, raw, '|');
+    const root = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    const zip = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    const version = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    const code = std.mem.trim(u8, it.next() orelse return null, " \t\r\n");
+    if (it.next() != null) return null;
+    if (root.len == 0 or zip.len == 0) return null;
+    if (layout.parseVersion(version) == null) return null;
+    if (!isProductCode(code)) return null;
+    return .{ .root = root, .zip = zip, .version = version, .product_code = code };
+}
+
+/// `{XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXXXXXX}`, hex digits only. The code goes
+/// onto msiexec's command line, so nothing else is accepted.
+pub fn isProductCode(s: []const u8) bool {
+    if (s.len != 38 or s[0] != '{' or s[37] != '}') return false;
+    for (s[1..37], 1..) |c, i| {
+        if (i == 9 or i == 14 or i == 19 or i == 24) {
+            if (c != '-') return false;
+        } else if (!std.ascii.isHex(c)) return false;
+    }
+    return true;
+}
+
+/// Whether a top-level FILE of the root belongs to the side-by-side layout
+/// (and so stays where it is in step 2): `current.json` and the temp file a
+/// flip writes beside it, `uninstall.exe`, and anything already moved aside.
+/// Folders are never moved: `app-*` and `holder\` are the layout's, and the
+/// MSI's `share\` and `gl\` are msiexec's to remove.
+pub fn isLayoutOwnedFile(name: []const u8) bool {
+    if (std.ascii.eqlIgnoreCase(name, layout.current_file)) return true;
+    if (std.ascii.startsWithIgnoreCase(name, layout.current_file ++ ".tmp-")) return true;
+    if (std.ascii.eqlIgnoreCase(name, setup_sbs.uninstaller_name)) return true;
+    if (isAside(name)) return true;
+    return false;
+}
+
+/// A name step 2 produced: `<something>.msi-old-<digits>`.
+pub fn isAside(name: []const u8) bool {
+    const at = std.ascii.indexOfIgnoreCase(name, aside_marker) orelse return false;
+    if (at == 0) return false;
+    const tail = name[at + aside_marker.len ..];
+    if (tail.len == 0) return false;
+    for (tail) |c| if (!std.ascii.isDigit(c)) return false;
+    return true;
+}
+
+/// `<name>.msi-old-<pid>`.
+pub fn asideName(buf: []u8, name: []const u8, pid: u32) ![]const u8 {
+    return std.fmt.bufPrint(buf, "{s}{s}{d}", .{ name, aside_marker, pid });
+}
+
+/// msiexec's answer, read as "is the product gone": success, success with a
+/// reboot wanted, and "this product is not installed".
+pub fn msiexecRetired(code: u32) bool {
+    return code == 0 or code == 3010 or code == 1605;
+}
+
+/// The command line that retires the product.
+pub fn msiexecRemoveCommandLine(buf: []u8, product_code: []const u8) ![]const u8 {
+    std.debug.assert(isProductCode(product_code));
+    return std.fmt.bufPrint(
+        buf,
+        "msiexec.exe /x {s} /qn REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable",
+        .{product_code},
+    );
+}
+
+/// The side-by-side identity of a migrated MSI product: the root's leaf names
+/// the product (its Apps and Features key) and the product's own name is what
+/// Apps and Features and the Start menu show, so a migrated install looks
+/// exactly as the MSI one did. The run value and scheme are the lineage's.
+pub fn identityFromProduct(root: []const u8, product_name: ?[]const u8, shortcut_buf: []u8, debug: bool) !setup_sbs.Identity {
+    var id = setup_sbs.identityFor(debug);
+    const leaf = std.fs.path.basenameWindows(std.mem.trimRight(u8, root, "\\/"));
+    if (leaf.len == 0) return error.BadRoot;
+    const name = blk: {
+        const n = std.mem.trim(u8, product_name orelse "", " \t\r\n");
+        break :blk if (n.len == 0) leaf else n;
+    };
+    for (name) |c| if (c < 0x20 or std.mem.indexOfScalar(u8, "\\/:*?\"<>|", c) != null) return error.BadProductName;
+    id.product = leaf;
+    id.display_name = name;
+    id.shortcut = try std.fmt.bufPrint(shortcut_buf, "{s}.lnk", .{name});
+    return id;
+}
+
+// =============================================================================
+// The OS half
+// =============================================================================
+
+pub const MigrateError = error{
+    BadVersion,
+    BadProductCode,
+    /// The release predates T4163 and carries no root launcher images.
+    NoRootImages,
+    /// A Debug build was pointed at the shipping product.
+    ShippingProduct,
+    /// A root file could not be moved aside; everything was put back.
+    MoveAsideFailed,
+    /// msiexec did not retire the product; everything was put back.
+    MsiexecFailed,
+    /// The product is gone but the root images or registrations could not be
+    /// placed. The root holds `app-<v>` and `current.json`, and is left as it
+    /// is for a retry (T4165 finishes it at the next start).
+    PlaceFailed,
+} || anyerror;
+
+pub const Outcome = struct {
+    /// msiexec's exit code (or the seam's).
+    msiexec_code: u32,
+    /// Moved-aside files that could not be deleted yet (in use).
+    aside_left: usize,
+};
+
+/// Everything a migration needs from the OS besides the root itself.
+pub const Context = struct {
+    /// The per-user Start menu `Programs` folder.
+    start_menu: []const u8,
+    debug: bool = builtin.mode == .Debug,
+};
+
+pub fn migrate(arena: Allocator, ctx: Context, spec: Spec) MigrateError!Outcome {
+    if (layout.parseVersion(spec.version) == null) return error.BadVersion;
+    if (!isProductCode(spec.product_code)) return error.BadProductCode;
+    if (ctx.debug and refuseShippingProduct(arena, spec.product_code)) {
+        log.err("msi migrate: {s} is registered under the shipping UpgradeCode; a Debug build never removes it", .{spec.product_code});
+        return error.ShippingProduct;
+    }
+
+    // Read the product's name before msiexec takes the registration with it.
+    const product_name = msiProductName(arena, spec.product_code);
+    var shortcut_buf: [256]u8 = undefined;
+    const id = try identityFromProduct(spec.root, product_name, &shortcut_buf, ctx.debug);
+    const places: setup_sbs.Places = .{ .root = spec.root, .start_menu = ctx.start_menu, .id = id };
+    log.info("msi migrate: {s} ({s}) at {s} -> side-by-side {s}", .{ spec.product_code, id.display_name, spec.root, spec.version });
+
+    var root_dir = try std.fs.cwd().openDir(spec.root, .{ .iterate = true });
+    defer root_dir.close();
+
+    var name_buf: [layout.max_version_len + 32]u8 = undefined;
+    const app_name = try arena.dupe(u8, try update_sbs.appDirName(&name_buf, spec.version));
+
+    // 1. The new version beside the MSI files.
+    const outcome = try update_sbs.apply(arena, spec.root, spec.zip, spec.version);
+    log.info("msi migrate: release {s}: {s}", .{ spec.version, @tagName(outcome) });
+    for (update_sbs.root_images) |img| {
+        if (!fileNonEmpty(root_dir, app_name, img.payload_name)) {
+            log.err("msi migrate: the release has no {s} (it predates T4163); the MSI install is left as it was", .{img.payload_name});
+            undoApply(root_dir, app_name);
+            return error.NoRootImages;
+        }
+    }
+
+    // 2. Move the MSI's files out of its paths.
+    const pid: u32 = std.os.windows.GetCurrentProcessId();
+    const moved = moveAside(arena, root_dir, pid) catch |err| {
+        log.err("msi migrate: moving the MSI files aside failed: {}; the MSI install is left as it was", .{err});
+        undoApply(root_dir, app_name);
+        return error.MoveAsideFailed;
+    };
+
+    // 3. Retire the product.
+    const code = runMsiexec(arena, spec.product_code);
+    if (!msiexecRetired(code)) {
+        log.err("msi migrate: msiexec /x exited {d}; putting the MSI install back", .{code});
+        moveBack(root_dir, moved);
+        undoApply(root_dir, app_name);
+        return error.MsiexecFailed;
+    }
+    log.warn("msi migrate: msiexec /x {s} exited {d}; the product is retired", .{ spec.product_code, code });
+
+    // 4. The side-by-side root and its registrations.
+    placeRootImages(arena, root_dir, app_name) catch |err| {
+        log.err("msi migrate: placing the root images failed: {}", .{err});
+        return error.PlaceFailed;
+    };
+    setup_sbs.writeShortcut(arena, places) catch |err| {
+        log.err("msi migrate: the Start-menu shortcut failed: {}", .{err});
+        return error.PlaceFailed;
+    };
+    setup_sbs.addToPath(arena, places) catch |err| {
+        log.err("msi migrate: the PATH entry failed: {}", .{err});
+        return error.PlaceFailed;
+    };
+    setup_sbs.writeArp(arena, places, spec.version) catch |err| {
+        log.err("msi migrate: the Apps and Features entry failed: {}", .{err});
+        return error.PlaceFailed;
+    };
+
+    // 5. Best-effort cleanup.
+    var left: usize = 0;
+    for (moved) |m| {
+        root_dir.deleteFile(m.aside) catch {
+            left += 1;
+            log.info("msi migrate: {s} is still in use; a later start removes it", .{m.aside});
+        };
+    }
+    log.warn("msi migrate: {s} is now a side-by-side install of {s}", .{ spec.root, spec.version });
+    return .{ .msiexec_code = code, .aside_left = left };
+}
+
+const Moved = struct { name: []const u8, aside: []const u8 };
+
+fn moveAside(arena: Allocator, root_dir: std.fs.Dir, pid: u32) ![]const Moved {
+    var names: std.ArrayList([]const u8) = .empty;
+    var it = root_dir.iterate();
+    while (try it.next()) |e| {
+        if (e.kind != .file) continue;
+        if (isLayoutOwnedFile(e.name)) continue;
+        try names.append(arena, try arena.dupe(u8, e.name));
+    }
+    var moved: std.ArrayList(Moved) = .empty;
+    for (names.items) |name| {
+        var buf: [std.fs.max_path_bytes]u8 = undefined;
+        const aside = try arena.dupe(u8, try asideName(&buf, name, pid));
+        root_dir.rename(name, aside) catch |err| {
+            log.err("msi migrate: {s} could not be moved aside: {}", .{ name, err });
+            moveBack(root_dir, moved.items);
+            return err;
+        };
+        try moved.append(arena, .{ .name = name, .aside = aside });
+        log.info("msi migrate: {s} -> {s}", .{ name, aside });
+    }
+    return moved.items;
+}
+
+fn moveBack(root_dir: std.fs.Dir, moved: []const Moved) void {
+    var i = moved.len;
+    while (i > 0) {
+        i -= 1;
+        root_dir.rename(moved[i].aside, moved[i].name) catch |err|
+            log.err("msi migrate: {s} could not be put back as {s}: {}", .{ moved[i].aside, moved[i].name, err });
+    }
+}
+
+/// Take step 1 back: without `current.json` and `app-<v>` the root is a plain
+/// MSI install again, and Setup will not mistake it for a side-by-side one.
+fn undoApply(root_dir: std.fs.Dir, app_name: []const u8) void {
+    root_dir.deleteFile(layout.current_file) catch |err| if (err != error.FileNotFound)
+        log.err("msi migrate: current.json could not be removed: {}", .{err});
+    root_dir.deleteTree(app_name) catch |err|
+        log.warn("msi migrate: {s} could not be removed: {}", .{ app_name, err });
+}
+
+fn placeRootImages(arena: Allocator, root_dir: std.fs.Dir, app_name: []const u8) !void {
+    _ = arena;
+    for (update_sbs.root_images) |img| {
+        var src_buf: [std.fs.max_path_bytes]u8 = undefined;
+        const src = try std.fmt.bufPrint(&src_buf, "{s}\\{s}", .{ app_name, img.payload_name });
+        try root_dir.copyFile(src, root_dir, img.root_name, .{});
+        log.info("msi migrate: {s} <- {s}", .{ img.root_name, src });
+    }
+}
+
+fn fileNonEmpty(dir: std.fs.Dir, sub: []const u8, name: []const u8) bool {
+    var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+    const path = std.fmt.bufPrint(&path_buf, "{s}\\{s}", .{ sub, name }) catch return false;
+    const st = dir.statFile(path) catch return false;
+    return st.kind == .file and st.size > 0;
+}
+
+// --- msiexec -------------------------------------------------------------------
+
+extern "kernel32" fn GetExitCodeProcess(hProcess: std.os.windows.HANDLE, lpExitCode: *u32) callconv(.winapi) std.os.windows.BOOL;
+
+fn runMsiexec(arena: Allocator, product_code: []const u8) u32 {
+    if (forcedCode(arena)) |code| {
+        log.warn("msi migrate: {s}={d}; msiexec not run", .{ code_seam_var, code });
+        return code;
+    }
+    var cmd_buf: [256]u8 = undefined;
+    const cmd = msiexecRemoveCommandLine(&cmd_buf, product_code) catch return 1602;
+    const cmd_w = std.unicode.utf8ToUtf16LeAllocZ(arena, cmd) catch return 1602;
+    log.warn("msi migrate: {s}", .{cmd});
+
+    // Out of any job, so nothing that ends this process ends msiexec mid-way.
+    const spawned = job_spawn.spawnEscapingJob(arena, cmd_w.ptr, job_spawn.CREATE_NO_WINDOW, "msiexec") catch |err| {
+        log.err("msi migrate: could not start msiexec: {}", .{err});
+        return 1601;
+    };
+    defer std.os.windows.CloseHandle(spawned.pi.hProcess);
+    defer std.os.windows.CloseHandle(spawned.pi.hThread);
+    if (w32.WaitForSingleObject(spawned.pi.hProcess, max_msiexec_ms) != w32.WAIT_OBJECT_0) {
+        log.err("msi migrate: msiexec did not finish within {d}ms", .{max_msiexec_ms});
+        return 1618;
+    }
+    var code: u32 = 1603;
+    if (GetExitCodeProcess(spawned.pi.hProcess, &code) == 0) return 1603;
+    return code;
+}
+
+fn forcedCode(arena: Allocator) ?u32 {
+    if (comptime builtin.mode != .Debug) return null;
+    const raw = std.process.getEnvVarOwned(arena, code_seam_var) catch return null;
+    return std.fmt.parseUnsigned(u32, std.mem.trim(u8, raw, " \t\r\n"), 10) catch null;
+}
+
+// --- msi.dll -------------------------------------------------------------------
+
+const Msi = struct {
+    get_product_info: *const fn ([*:0]const u16, [*:0]const u16, ?[*]u16, *u32) callconv(.winapi) u32,
+    enum_related: *const fn ([*:0]const u16, u32, u32, [*]u16) callconv(.winapi) u32,
+
+    fn load() ?Msi {
+        const msi = w32.LoadLibraryExW(
+            std.unicode.utf8ToUtf16LeStringLiteral("msi.dll"),
+            null,
+            w32.LOAD_LIBRARY_SEARCH_SYSTEM32,
+        ) orelse return null;
+        return .{
+            .get_product_info = @ptrCast(w32.GetProcAddress(msi, "MsiGetProductInfoW") orelse return null),
+            .enum_related = @ptrCast(w32.GetProcAddress(msi, "MsiEnumRelatedProductsW") orelse return null),
+        };
+    }
+};
+
+/// The registered ProductName, or null when the product is not registered.
+fn msiProductName(arena: Allocator, product_code: []const u8) ?[]const u8 {
+    const api = Msi.load() orelse return null;
+    const code_w = std.unicode.utf8ToUtf16LeAllocZ(arena, product_code) catch return null;
+    const prop = std.unicode.utf8ToUtf16LeStringLiteral("ProductName");
+    var buf: [256]u16 = undefined;
+    var len: u32 = buf.len;
+    if (api.get_product_info(code_w.ptr, prop, &buf, &len) != 0) return null;
+    return std.unicode.wtf16LeToWtf8Alloc(arena, buf[0..len]) catch null;
+}
+
+/// Whether `product_code` is one of the products registered under the
+/// shipping UpgradeCode. A lookup that cannot be made refuses too.
+fn refuseShippingProduct(arena: Allocator, product_code: []const u8) bool {
+    const api = Msi.load() orelse return true;
+    const upgrade_w = std.unicode.utf8ToUtf16LeAllocZ(arena, shipping_upgrade_code) catch return true;
+    var i: u32 = 0;
+    while (i < 64) : (i += 1) {
+        var buf: [39]u16 = undefined;
+        const rc = api.enum_related(upgrade_w.ptr, 0, i, &buf);
+        if (rc == 259) return false; // ERROR_NO_MORE_ITEMS
+        if (rc != 0) return true;
+        const got = std.unicode.wtf16LeToWtf8Alloc(arena, buf[0..38]) catch return true;
+        if (std.ascii.eqlIgnoreCase(got, product_code)) return true;
+    }
+    return true;
+}
+
+/// `%APPDATA%\Microsoft\Windows\Start Menu\Programs`, where the MSI put its
+/// shortcut and Setup puts its own.
+pub fn startMenuPrograms(arena: Allocator) ![]const u8 {
+    const appdata = try std.process.getEnvVarOwned(arena, "APPDATA");
+    return std.fs.path.join(arena, &.{ appdata, "Microsoft", "Windows", "Start Menu", "Programs" });
+}
+
+/// Called from `main` before anything else exists. Null for a normal start.
+/// DEBUG-ONLY until the app's update path calls `migrate` (T4165).
+pub fn runFromEnv(alloc: Allocator) ?u8 {
+    if (comptime builtin.os.tag != .windows) return null;
+    if (comptime builtin.mode != .Debug) return null;
+
+    const raw = std.process.getEnvVarOwned(alloc, env_var) catch return null;
+    defer alloc.free(raw);
+    if (raw.len == 0) return null;
+
+    var arena_state = std.heap.ArenaAllocator.init(alloc);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const stderr = std.fs.File.stderr();
+    const spec = parseSpec(raw) orelse {
+        stderr.writeAll("MSI MIGRATE MALFORMED\n") catch {};
+        return 2;
+    };
+    const start_menu = startMenuPrograms(arena) catch {
+        stderr.writeAll("MSI MIGRATE FAILED NoStartMenu\n") catch {};
+        return 1;
+    };
+    const out = migrate(arena, .{ .start_menu = start_menu }, spec) catch |err| {
+        var buf: [256]u8 = undefined;
+        const line = std.fmt.bufPrint(&buf, "MSI MIGRATE FAILED {s}\n", .{@errorName(err)}) catch "MSI MIGRATE FAILED\n";
+        stderr.writeAll(line) catch {};
+        return 1;
+    };
+    var buf: [160]u8 = undefined;
+    const line = std.fmt.bufPrint(&buf, "MSI MIGRATE OK {s} msiexec={d} aside_left={d}\n", .{ spec.version, out.msiexec_code, out.aside_left }) catch "MSI MIGRATE OK\n";
+    stderr.writeAll(line) catch {};
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+
+const testing = std.testing;
+
+test "parseSpec: four parts, a layout version and a braced product code" {
+    const s = parseSpec("C:\\P\\GhozttyT|C:\\t\\Ghoztty-portable-1.57.30-x64.zip|1.57.30|{0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8}").?;
+    try testing.expectEqualStrings("C:\\P\\GhozttyT", s.root);
+    try testing.expectEqualStrings("1.57.30", s.version);
+    try testing.expectEqualStrings("{0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8}", s.product_code);
+    for ([_][]const u8{
+        "",
+        "C:\\r|C:\\z.zip|1.0.0",
+        "C:\\r|C:\\z.zip|1.0.0|{0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8}|x",
+        "C:\\r|C:\\z.zip|..\\x|{0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8}",
+        "C:\\r|C:\\z.zip|1.0.0|0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8",
+        "C:\\r|C:\\z.zip|1.0.0|{0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8} /qb",
+        "C:\\r|C:\\z.zip|1.0.0|{0F6A1B2C 3D4E-5F60-7182-93A4B5C6D7E8}",
+    }) |bad| {
+        if (parseSpec(bad) != null) {
+            std.debug.print("accepted: '{s}'\n", .{bad});
+            return error.TestUnexpectedResult;
+        }
+    }
+}
+
+test "isLayoutOwnedFile: only the side-by-side files stay put" {
+    for ([_][]const u8{ "current.json", "CURRENT.JSON", "current.json.tmp-123", "uninstall.exe", "ghoztty.exe.msi-old-42" }) |n|
+        try testing.expect(isLayoutOwnedFile(n));
+    for ([_][]const u8{ "ghoztty.exe", "ghoztty.com", "ghoztty-agent.exe", "ghoztty-agent.exe.old-1700000000", "readme.txt", "ghoztty.exe.msi-old-", "ghoztty.exe.msi-old-4x" }) |n|
+        try testing.expect(!isLayoutOwnedFile(n));
+}
+
+test "asideName: a name isAside recognises, and that is no layout file" {
+    var buf: [64]u8 = undefined;
+    const a = try asideName(&buf, "ghoztty-agent.exe", 1234);
+    try testing.expectEqualStrings("ghoztty-agent.exe.msi-old-1234", a);
+    try testing.expect(isAside(a));
+    try testing.expect(layout.appDirVersion(a) == null);
+    try testing.expect(!isAside(".msi-old-1"));
+}
+
+test "msiexecRetired: success, reboot-wanted and not-installed" {
+    for ([_]u32{ 0, 3010, 1605 }) |c| try testing.expect(msiexecRetired(c));
+    for ([_]u32{ 1, 1601, 1602, 1603, 1618, 1641 }) |c| try testing.expect(!msiexecRetired(c));
+}
+
+test "msiexecRemoveCommandLine: quiet, no reboot, no Restart Manager" {
+    var buf: [256]u8 = undefined;
+    try testing.expectEqualStrings(
+        "msiexec.exe /x {0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8} /qn REBOOT=ReallySuppress MSIRESTARTMANAGERCONTROL=Disable",
+        try msiexecRemoveCommandLine(&buf, "{0F6A1B2C-3D4E-5F60-7182-93A4B5C6D7E8}"),
+    );
+}
+
+test "identityFromProduct: the shipping MSI keeps the shipping identity" {
+    var buf: [128]u8 = undefined;
+    const r = try identityFromProduct("C:\\U\\AppData\\Local\\Programs\\Ghoztty\\", "Ghoztty", &buf, false);
+    const want = setup_sbs.identityFor(false);
+    try testing.expectEqualStrings(want.product, r.product);
+    try testing.expectEqualStrings(want.display_name, r.display_name);
+    try testing.expectEqualStrings(want.shortcut, r.shortcut);
+    try testing.expectEqualStrings(want.run_value, r.run_value);
+
+    // A throwaway identity: named after itself everywhere a person looks.
+    var buf2: [128]u8 = undefined;
+    const t = try identityFromProduct("C:\\P\\GhozttyT4164Test", "GhozttyT4164Test", &buf2, true);
+    try testing.expectEqualStrings("GhozttyT4164Test", t.product);
+    try testing.expectEqualStrings("GhozttyT4164Test.lnk", t.shortcut);
+
+    // No name registered: the folder's.
+    var buf3: [128]u8 = undefined;
+    try testing.expectEqualStrings("Leaf", (try identityFromProduct("C:\\P\\Leaf", null, &buf3, false)).display_name);
+    var buf4: [128]u8 = undefined;
+    try testing.expectError(error.BadProductName, identityFromProduct("C:\\P\\Leaf", "a\\..\\b", &buf4, false));
+}
+
+test "moveAside / moveBack: MSI files out and back, layout files untouched" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    for ([_][]const u8{ "ghoztty.exe", "ghoztty.com", "ghoztty-agent.exe", "current.json" }) |n|
+        try tmp.dir.writeFile(.{ .sub_path = n, .data = n });
+    try tmp.dir.makePath("share");
+    try tmp.dir.makePath("app-1.0.0");
+
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const moved = try moveAside(arena_state.allocator(), tmp.dir, 77);
+    try testing.expectEqual(@as(usize, 3), moved.len);
+    try testing.expect(tmp.dir.access("ghoztty.exe", .{}) == error.FileNotFound);
+    try tmp.dir.access("ghoztty.exe.msi-old-77", .{});
+    try tmp.dir.access("current.json", .{});
+    try tmp.dir.access("share", .{});
+
+    moveBack(tmp.dir, moved);
+    const back = try tmp.dir.readFileAlloc(testing.allocator, "ghoztty-agent.exe", 64);
+    defer testing.allocator.free(back);
+    try testing.expectEqualStrings("ghoztty-agent.exe", back);
+    try testing.expect(tmp.dir.access("ghoztty-agent.exe.msi-old-77", .{}) == error.FileNotFound);
+}

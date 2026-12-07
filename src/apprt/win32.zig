@@ -31,6 +31,9 @@ test {
     // ...and Ghoztty-Setup.exe's side-by-side install and uninstall (T4157).
     // The setup exe is its own root, so this line runs its tests.
     _ = @import("win32/setup_sbs.zig");
+    // ...and the in-place migration of an MSI-installed root to that layout
+    // (T4164).
+    _ = @import("win32/msi_migrate.zig");
     // The update-download progress panel (T1195). Its LAYOUT is the part a
     // lane can check - the paint needs a desktop - and a panel whose rows
     // overlap at 1.5x is a panel nobody can read the status line off.

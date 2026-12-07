@@ -1,11 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-06T18:12:36-08:00",
-    "commit":  "8a1b4db44a",
+    "generated":  "2026-12-06T18:44:03-08:00",
+    "commit":  "a4d23ab672",
     "uncommitted":  [
-                        "test/win32/release-artifacts.ps1",
-                        "test/win32/sbs-apply.ps1"
+                        "test/win32/msi-migrate.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -299,6 +298,7 @@
                   "test/win32/mouse-nc-routing.ps1":  "3db56b4cbf515ec3000fc54f8bc6b3536f7ec26b6146528a112b9567890319eb",
                   "test/win32/msg-timer-ids.ps1":  "1902016b971ba544cbaead864229fdde15c761b66333fa3b85f33cb5734989f8",
                   "test/win32/msiexec-sentinel-audit.ps1":  "53eb9d7cc515b056197a00a9bac5093e10a899bb0800f38dc77ab58f56456062",
+                  "test/win32/msi-migrate.ps1":  "d38600f68bca0348063bc697d54908fc0c552cb0c0dd2acc6333c50dd0ba3bc1",
                   "test/win32/msi-upgrade.ps1":  "756713b20450fba0ca2ab0f9cfcf923b93bee1e449300266acbf7ada59d8cb84",
                   "test/win32/native-stderr-audit.ps1":  "652d2abb648dff1eec9505a5d0454f75bd083ddc57666379491d1f18272bbdcc",
                   "test/win32/neuter-audit.ps1":  "b2057597d46fad5597ff832b399d8ee9a585f9131fbfe7244b7cea9bf44bd928",

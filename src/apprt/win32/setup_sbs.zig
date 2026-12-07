@@ -37,7 +37,8 @@
 //! An install over a root that holds an MSI-installed Ghoztty (files at the
 //! root, no `current.json`) is refused: replacing the MSI's `ghoztty.exe` with
 //! a launcher would break the MSI product without removing it. Migrating that
-//! install is T4158.
+//! install is T4158; `msi_migrate.zig` (T4164) converts such a root in place and
+//! reuses the shortcut, PATH and Apps and Features writers below.
 
 const std = @import("std");
 const builtin = @import("builtin");
@@ -358,7 +359,7 @@ fn failed(hr: HRESULT) bool {
     return hr < 0;
 }
 
-fn writeShortcut(arena: Allocator, places: Places) !void {
+pub fn writeShortcut(arena: Allocator, places: Places) !void {
     try std.fs.cwd().makePath(places.start_menu);
     const lnk = try places.shortcutPath(arena);
     const target = try std.fs.path.join(arena, &.{ places.root, "ghoztty.exe" });
@@ -445,7 +446,7 @@ fn readString(arena: Allocator, key: w32.HKEY, name: []const u8, kind_out: ?*u32
     return std.unicode.wtf16LeToWtf8Alloc(arena, wide) catch null;
 }
 
-fn writeArp(arena: Allocator, places: Places, version: []const u8) !void {
+pub fn writeArp(arena: Allocator, places: Places, version: []const u8) !void {
     const key = try createKey(arena, try places.arpKey(arena));
     defer _ = w32.RegCloseKey(key);
     var buf: [std.fs.max_path_bytes + 64]u8 = undefined;
@@ -489,7 +490,7 @@ const Expander = struct {
     }
 };
 
-fn addToPath(arena: Allocator, places: Places) !void {
+pub fn addToPath(arena: Allocator, places: Places) !void {
     const key = try createKey(arena, try places.envKey(arena));
     defer _ = w32.RegCloseKey(key);
     var kind: u32 = w32.REG_EXPAND_SZ;

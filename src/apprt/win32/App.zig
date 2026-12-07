@@ -93,6 +93,7 @@ const update_auto_apply = @import("update_auto_apply.zig");
 const update_install = @import("update_install.zig");
 const quit_deadline = @import("quit_deadline.zig");
 const update_sbs = @import("update_sbs.zig");
+const msi_migrate = @import("msi_migrate.zig");
 const config_watch = @import("config_watch.zig");
 const update_reopen = @import("update_reopen.zig");
 const app_restart = @import("app_restart.zig");
@@ -14365,6 +14366,9 @@ pub fn runUpdateApplier(alloc: Allocator) ?u8 {
     // The side-by-side install step (T4118), debug-only until its app wiring
     // lands; null on every ordinary start.
     if (update_sbs.runFromEnv(alloc)) |code| return code;
+    // The MSI-to-side-by-side migration (T4164), debug-only until the update
+    // path calls it (T4165).
+    if (msi_migrate.runFromEnv(alloc)) |code| return code;
     return update_install.runFromEnv(alloc);
 }
 

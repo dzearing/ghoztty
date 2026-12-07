@@ -1184,6 +1184,19 @@ $GuardTable = @(
             'src\apprt\win32\install_location.zig'
         )
     },
+    # An MSI-installed root converted to the side-by-side layout in place, its
+    # Windows Installer product retired (T4164): one Apps and Features row, the
+    # shortcut and PATH on the root launcher, and a failed msiexec that puts
+    # the MSI install back. Installs a real published MSI (throwaway identity).
+    [pscustomobject]@{
+        Name   = 'msi-migrate'
+        Script = 'test\win32\msi-migrate.ps1'
+        Stamp  = 'test\win32\msi-migrate.stamp.json'
+        Covers = @(
+            'test\win32\msi-migrate.ps1',
+            'src\apprt\win32\msi_migrate.zig'
+        )
+    },
     # Ghoztty-Setup.exe lays out the side-by-side install and its uninstall
     # takes all of it back out (T4157): root launchers, app-<v>, shortcut,
     # PATH, Apps and Features, and the refusal over an MSI layout.
