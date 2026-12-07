@@ -1,13 +1,13 @@
 {
     "guard":  "agent-instance-lineage",
     "script":  "test/win32/agent-instance-lineage.ps1",
-    "generated":  "2026-12-03T03:15:19-08:00",
-    "commit":  "e7ceb4c665",
+    "generated":  "2026-12-06T17:07:01-08:00",
+    "commit":  "eb8a47a6de",
     "uncommitted":  [
                         "src/remote/agent/single_instance.zig"
                     ],
     "files":  {
-                  "src/remote/agent/single_instance.zig":  "d869dc2569ca7a4755ad0dac2da91355c11c87919c6c1b5d6974bcd33293fbdd",
+                  "src/remote/agent/single_instance.zig":  "08945bc52c7516d6cae9e11b282e6b3bcb35e294b0526e7486d99c1f672d1547",
                   "src/remote/agent_lineage.zig":  "277bca4d33eb667f06fc7676e7c933d74b7a50911fadf6266fae5f8cc69f40d7",
                   "test/win32/agent-instance-lineage.ps1":  "97c4b128791a30ffd7be840ba0e016a3e488ca08ba58163171ea72db463d5053"
               },

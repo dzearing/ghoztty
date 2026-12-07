@@ -1212,6 +1212,21 @@ $GuardTable = @(
             'src\remote\agent\pty_holder_child.zig'
         )
     },
+    # Process identity under the side-by-side layout (T4159): the root launcher
+    # shares the agent's name and waits on it, so every kill gate must pick
+    # the app-<v> agent and never the launcher, and ending the agent ends it.
+    [pscustomobject]@{
+        Name   = 'sbs-identity'
+        Script = 'test\win32\sbs-identity.ps1'
+        Stamp  = 'test\win32\sbs-identity.stamp.json'
+        Covers = @(
+            'test\win32\sbs-identity.ps1',
+            'src\os\sbs_root.zig',
+            'src\apprt\win32\agent_upgrade.zig',
+            'src\remote\agent\single_instance.zig',
+            'src\apprt\win32\sbs_launcher_main.zig'
+        )
+    },
     # A new window opens in the focused pane's directory, never System32,
     # under session persistence (T144/T185): the CLI verb, the home fallback,
     # the config template self-heal and the agent-side cwd forwarding.

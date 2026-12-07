@@ -158,6 +158,7 @@ const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const agent_lineage = @import("../agent_lineage.zig");
 const utf16_text = @import("../../apprt/win32/utf16_text.zig");
+const sbs_root = @import("../../os/sbs_root.zig");
 
 /// Exit code used when another daemon instance already holds the lock.
 /// 183 == Windows ERROR_ALREADY_EXISTS, reused verbatim on POSIX so the code
@@ -1215,6 +1216,13 @@ fn checkPidImage(pid: i32) ImageCheck {
             var buf8: [3072]u8 = undefined; // 1024 units x 3 bytes: always fits
             const n = utf16_text.toUtf8AllOrNothing(&buf8, buf16[0..size]);
             if (n == 0) return .unavailable;
+            // T4159: the side-by-side root launcher carries the agent's name
+            // and waits on it; killing it would orphan the agent with the guard
+            // still held. It is never the agent, whatever its name says.
+            var self_buf: [std.fs.max_path_bytes]u8 = undefined;
+            if (std.fs.selfExePath(&self_buf)) |self| {
+                if (sbs_root.isLauncherOf(buf8[0..n], self)) return .confirmed_other;
+            } else |_| {}
             return if (imageLooksLikeAgent(buf8[0..n])) .confirmed_agent else .confirmed_other;
         },
         .linux => {

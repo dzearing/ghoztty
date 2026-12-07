@@ -1,15 +1,14 @@
 {
     "guard":  "agent-stamp-inputs",
     "script":  "test/win32/agent-stamp-inputs.ps1",
-    "generated":  "2026-11-24T03:08:12-08:00",
-    "commit":  "066952673",
+    "generated":  "2026-12-06T17:08:40-08:00",
+    "commit":  "eb8a47a6de",
     "uncommitted":  [
-                        "scripts/agent-stamp-inputs.ps1",
-                        "test/win32/agent-stamp-inputs.ps1"
+                        "src/apprt/win32/agent_upgrade.zig"
                     ],
     "files":  {
                   "scripts/agent-stamp-inputs.ps1":  "c124afe82a09be3273f4c9c09e5461fc91b2ea23d03fbe1f9575b5993e1243a5",
-                  "src/apprt/win32/agent_upgrade.zig":  "49c5c7ceea8da9bbf31619d51bfdede3b0e3d952e59553c4447410fd508895e9",
+                  "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/build/GhosttyAgent.zig":  "d84fac98460a8d0fdae9b53874987d79f0449fe1799cf0250907f18955aaf160",
                   "src/remote/agent_build.zig":  "a5c429e91c7eed2a6995e2fbf8459962a16e0dc519c96f6c479fa3ad2d744d2f",
                   "test/win32/agent-stamp-inputs.ps1":  "5ffc240653e41bb86e540c6fd647e9225614ee0c9f6288b353209d88b6bcbc6b"

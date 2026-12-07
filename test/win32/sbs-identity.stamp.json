@@ -1,0 +1,22 @@
+{
+    "guard":  "sbs-identity",
+    "script":  "test/win32/sbs-identity.ps1",
+    "generated":  "2026-12-06T17:34:13-08:00",
+    "commit":  "eb8a47a6de",
+    "uncommitted":  [
+                        "src/apprt/win32/agent_upgrade.zig",
+                        "src/os/sbs_root.zig",
+                        "src/remote/agent/single_instance.zig",
+                        "test/win32/sbs-identity.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
+                  "src/apprt/win32/sbs_launcher_main.zig":  "c04acebd1c2cc2359dadbc219d5b5f83749e3fb268a327ff8f3b20109b13f2af",
+                  "src/os/sbs_root.zig":  "85be7abe19f052704d7cf22c34ae94195faa2cd9af01ee6102f07a470c66fe12",
+                  "src/remote/agent/single_instance.zig":  "08945bc52c7516d6cae9e11b282e6b3bcb35e294b0526e7486d99c1f672d1547",
+                  "test/win32/sbs-identity.ps1":  "3f3cee149fe29c2dba32dc0dd64aec634f9e5987ae51416c92d0c127b02c6527"
+              },
+    "code":  {
+                 "test/win32/sbs-identity.ps1":  "code1:a43f86ee5f557f704f6bd87a1bbcc1d6fa91fa08ee667f9650c9e34b658fb1aa"
+             }
+}

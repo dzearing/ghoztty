@@ -1,13 +1,13 @@
 {
     "guard":  "agent-handoff",
     "script":  "test/win32/agent-handoff.ps1",
-    "generated":  "2026-11-21T08:36:23-08:00",
-    "commit":  "b1376b8e6",
+    "generated":  "2026-12-06T17:08:27-08:00",
+    "commit":  "eb8a47a6de",
     "uncommitted":  [
-                        "test/win32/agent-handoff.ps1"
+                        "src/apprt/win32/agent_upgrade.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/agent_upgrade.zig":  "49c5c7ceea8da9bbf31619d51bfdede3b0e3d952e59553c4447410fd508895e9",
+                  "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
                   "src/remote/agent_build.zig":  "a5c429e91c7eed2a6995e2fbf8459962a16e0dc519c96f6c479fa3ad2d744d2f",
                   "test/win32/agent-handoff.ps1":  "b87f82453b874a22cf45ad0ae579af5a2a3522ec0ca77010af2d7d448a10a079"

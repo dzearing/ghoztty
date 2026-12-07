@@ -17,6 +17,7 @@
     { "file": "src\\apprt\\win32\\update_install.zig", "fn": "runningInside", "use": "read", "why": "compares our image path against an install dir" },
     { "file": "src\\apprt\\gtk\\IpcHandlers.zig", "fn": "selfExe", "use": "read", "why": "reports the running image path in the Linux app's +version answer" },
     { "file": "src\\remote\\agent\\adopt.zig", "fn": "runningFromSourceCheckout", "use": "read", "why": "location gate: is the running agent build output?" },
+    { "file": "src\\remote\\agent\\single_instance.zig", "fn": "checkPidImage", "use": "read", "why": "identity gate: a takeover never kills the side-by-side root launcher in front of our own app-<v> image (T4159)" },
     { "file": "src\\apprt\\win32\\sbs_launcher_main.zig", "fn": "run", "use": "spawn-ok", "why": "T4117: the side-by-side launcher launches app-<v>/<its own name> BESIDE its own path, never its own image; it is its own exe root, so no test binary links it (its tests live in sbs_layout.zig, which has no Win32), and self_exe.productExePath would hand back the launcher itself" }
   ]
 }

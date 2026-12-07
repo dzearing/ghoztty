@@ -1,11 +1,11 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-12-06T15:34:10-08:00",
-    "commit":  "081072110b",
+    "generated":  "2026-12-06T16:44:57-08:00",
+    "commit":  "eb8a47a6de",
     "uncommitted":  [
-                        "src/apprt/win32/setup_main.zig",
-                        "src/apprt/win32/setup_sbs.zig"
+                        "src/apprt/win32/agent_upgrade.zig",
+                        "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -36,7 +36,7 @@
                   "src/apprt/win32/agent_offer.zig":  "e9393d79ddb7c9af31b8618ceccb26170df8e5ad6a6753dc5b9059137e4c7d4d",
                   "src/apprt/win32/agent_recovery.zig":  "518b0429ac5125fa4dd90df0a7e1b04297dd314bf2f2e5ef43a47c3512fabcfb",
                   "src/apprt/win32/agent_session_count.zig":  "da3f7605c3d01781000853c149b443e2600960d0ca577d6631376c63e15b6093",
-                  "src/apprt/win32/agent_upgrade.zig":  "49c5c7ceea8da9bbf31619d51bfdede3b0e3d952e59553c4447410fd508895e9",
+                  "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "07b2fb5f55a0f4c8909841ed76c57c662fc0022249985a151d1393204d49de86",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "246d10bd97a670440044da56b0072d1e41dff7d0c20ac4caae859bc0ab900eee",
                   "src/apprt/win32/App.zig":  "cbf684f33fd76f3f4c092cd69a8d116714d69c336cb09b52528b003f3b0454da",
@@ -212,7 +212,7 @@
                   "src/apprt/win32/layout_undo.zig":  "d8eea3883e2da9090992d90e39a3a9b51e8c91159ec16588dc5c715af9c10653",
                   "src/apprt/win32/LayoutUndo.zig":  "bb445c03464fe0ef393777c6d27156aa0cecbd414428711b934749ec02143b57",
                   "src/apprt/win32/list_selection.zig":  "b7f5720b1a405deacf48309f6b34439b7148e73a19a876ef9c7f38faf5308913",
-                  "src/apprt/win32/LocalAgent.zig":  "738be124cf0e14533920169845320cb8c6abead836c2eb867cd05f663fddd3b0",
+                  "src/apprt/win32/LocalAgent.zig":  "1b6a7affb2de1aa5c93c7d280f3159b3538337df1ab704a5dc9eb810c30ca091",
                   "src/apprt/win32/mac_layout_blob.zig":  "9db7a00f7ba7c6ed5324f11730370dffc825edcb20601f5e8169b8706065e431",
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
                   "src/apprt/win32/machine_pool.zig":  "a5966fd74c9939733a6693e08567b9efedd963100c92b8503bda31789233229b",

@@ -1029,6 +1029,15 @@ fn terminateAgent(self: *LocalAgent, pid: i64, sessions: RestartSessions) bool {
     const expected: ?[]const u8 = self.agentBinary(arena, false) catch null;
 
     if (processImagePath(h, arena)) |image| {
+        if (agent_upgrade.isRootLauncher(image, expected)) {
+            log.err(
+                "agent restart: REFUSING to terminate pid {d} — its image '{s}' is the " ++
+                    "side-by-side launcher, which waits on the agent; killing it would " ++
+                    "orphan the agent (T4159)",
+                .{ pid, image },
+            );
+            return false;
+        }
         if (!agent_upgrade.imageIsAgent(image, expected)) {
             log.err(
                 "agent restart: REFUSING to terminate pid {d} — its image is '{s}', " ++

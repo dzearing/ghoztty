@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-06T15:34:30-08:00",
-    "commit":  "081072110b",
+    "generated":  "2026-12-06T16:57:58-08:00",
+    "commit":  "eb8a47a6de",
     "uncommitted":  [
 
                     ],
@@ -208,7 +208,7 @@
                   "src/apprt/win32/agent_offer.zig":  "e9393d79ddb7c9af31b8618ceccb26170df8e5ad6a6753dc5b9059137e4c7d4d",
                   "src/apprt/win32/agent_recovery.zig":  "518b0429ac5125fa4dd90df0a7e1b04297dd314bf2f2e5ef43a47c3512fabcfb",
                   "src/apprt/win32/agent_session_count.zig":  "da3f7605c3d01781000853c149b443e2600960d0ca577d6631376c63e15b6093",
-                  "src/apprt/win32/agent_upgrade.zig":  "49c5c7ceea8da9bbf31619d51bfdede3b0e3d952e59553c4447410fd508895e9",
+                  "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "07b2fb5f55a0f4c8909841ed76c57c662fc0022249985a151d1393204d49de86",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "246d10bd97a670440044da56b0072d1e41dff7d0c20ac4caae859bc0ab900eee",
                   "src/apprt/win32/App.zig":  "cbf684f33fd76f3f4c092cd69a8d116714d69c336cb09b52528b003f3b0454da",
@@ -384,7 +384,7 @@
                   "src/apprt/win32/layout_undo.zig":  "d8eea3883e2da9090992d90e39a3a9b51e8c91159ec16588dc5c715af9c10653",
                   "src/apprt/win32/LayoutUndo.zig":  "bb445c03464fe0ef393777c6d27156aa0cecbd414428711b934749ec02143b57",
                   "src/apprt/win32/list_selection.zig":  "b7f5720b1a405deacf48309f6b34439b7148e73a19a876ef9c7f38faf5308913",
-                  "src/apprt/win32/LocalAgent.zig":  "738be124cf0e14533920169845320cb8c6abead836c2eb867cd05f663fddd3b0",
+                  "src/apprt/win32/LocalAgent.zig":  "1b6a7affb2de1aa5c93c7d280f3159b3538337df1ab704a5dc9eb810c30ca091",
                   "src/apprt/win32/mac_layout_blob.zig":  "9db7a00f7ba7c6ed5324f11730370dffc825edcb20601f5e8169b8706065e431",
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
                   "src/apprt/win32/machine_pool.zig":  "a5966fd74c9939733a6693e08567b9efedd963100c92b8503bda31789233229b",
@@ -983,7 +983,7 @@
                   "src/os/process_cwd.zig":  "af02cad98d3e4028e6d97128c3cf20d9d7cdd83d0b6013ee647c4fdac8f6bc98",
                   "src/os/resourcesdir.zig":  "e298e6ab9c15cfa27709505e5f8dcc5567ec18a437ee42dca74240f354f77aab",
                   "src/os/reusable_thread.zig":  "c922cce0f3535f551d11d00e54cd41eb73fbaa343f41c092dd7e84b4a4e56fd9",
-                  "src/os/sbs_root.zig":  "31c819905930b458082d7a9047806b80498151cfc1ecff9980552c63b2b53c68",
+                  "src/os/sbs_root.zig":  "85be7abe19f052704d7cf22c34ae94195faa2cd9af01ee6102f07a470c66fe12",
                   "src/os/self_exe.zig":  "0796a427c52832111345797e8772e3877e172438d4e1bf4e0684155db5ad4eb8",
                   "src/os/shell.zig":  "1fa83705f39d9e7b2ab0ec9cbb1f104fb06884a13434532088120e4ece7cfb7b",
                   "src/os/source_checkout.zig":  "63291415bd09a9c53edbbe6fe55533f749abfbf35894df04a1448dd8e64f14e7",
@@ -1039,7 +1039,7 @@
                   "src/remote/agent/session.zig":  "52403ca5ed4bf2427c2b95f894ec01d43315b4325f513f86f29699848a3ea6b7",
                   "src/remote/agent/session_meta.zig":  "e49d5f38c06cea3ca899917c134b8ff70aa39cb8123083450c4852d2e6b39891",
                   "src/remote/agent/sharing.zig":  "4ecfaef4c8e7cf9428531f82beee5b28bdb604ce3385507ddc858edf781ff29a",
-                  "src/remote/agent/single_instance.zig":  "d869dc2569ca7a4755ad0dac2da91355c11c87919c6c1b5d6974bcd33293fbdd",
+                  "src/remote/agent/single_instance.zig":  "08945bc52c7516d6cae9e11b282e6b3bcb35e294b0526e7486d99c1f672d1547",
                   "src/remote/agent/spike/main.zig":  "b71536cbde4584fef58020a80fad0b0d8b2d8edeaf94742bbcf04ea025410978",
                   "src/remote/agent/spike/win32.zig":  "cd254e53f175987a404f35d20667558e077147e3ed2bdc9abb8d986d219b64bd",
                   "src/remote/agent/startup_error.zig":  "39a77b7e42b11c03d92d7868d48ae3183a39971d44b406dc86464cbf8258e86b",
@@ -1300,6 +1300,6 @@
                   "src/unicode/symbols_uucode.zig":  "cb6ae86fe8549c435e11a2e038960aa9cae907aa89aa14598f8b6416c51b61ce",
                   "test/win32/lib/SelfSpawnAudit.ps1":  "97af60fbd58ea585cf651d137c4e35e0a1d3b35cea6a71bd3498117339d70999",
                   "test/win32/self-spawn-audit.ps1":  "f7be29f3b35947dbefe27866db48ad4524996c2486c748a0641c5012f1acb13a",
-                  "test/win32/self-spawn-audit.registry.json":  "2df7fea3ffe0ba9631e1ebbabdd3ce432a269b515863834e96a67cf2c4add3d5"
+                  "test/win32/self-spawn-audit.registry.json":  "d64f20a733ee5c1075c74093fcab7f0ce113121f43bd5201809883e8cfedff7b"
               }
 }

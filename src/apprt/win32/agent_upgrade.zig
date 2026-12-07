@@ -41,6 +41,7 @@
 
 const std = @import("std");
 const agent_build = @import("../../remote/agent_build.zig");
+const sbs_root = @import("../../os/sbs_root.zig");
 
 /// The stamp primitives are SHARED with the CLI (`+sessions --agent`, T662) and
 /// live in `remote/agent_build.zig`, so "stale" has exactly one definition on
@@ -706,11 +707,26 @@ fn stem(name: []const u8) []const u8 {
 ///
 /// `expected` is the path this build would spawn (`GHOSTTY_LOCAL_AGENT_BIN` can
 /// move or rename it); null falls back to `default_agent_image`.
+///
+/// **Never the side-by-side root launcher (T4159).** Under that layout the
+/// agent runs from `<root>\app-<v>\ghoztty-agent.exe` and the launcher that
+/// started it - same name, waiting on it - sits at `<root>\ghoztty-agent.exe`.
+/// The name match alone would accept the launcher, and killing it orphans the
+/// agent. The agent never runs from the root, so that exact path is refused;
+/// killing the real agent ends its launcher anyway (it exits with the child).
 pub fn imageIsAgent(image: []const u8, expected: ?[]const u8) bool {
+    if (isRootLauncher(image, expected)) return false;
     const want = stem(baseName(expected orelse default_agent_image));
     const got = baseName(image);
     if (want.len == 0 or got.len < want.len) return false;
     return std.ascii.eqlIgnoreCase(got[0..want.len], want);
+}
+
+/// Is `image` the side-by-side root launcher standing in front of `expected`
+/// (T4159)? Split out so the kill path can say WHY it refused.
+pub fn isRootLauncher(image: []const u8, expected: ?[]const u8) bool {
+    const e = expected orelse return false;
+    return sbs_root.isLauncherOf(image, e);
 }
 
 // =============================================================================
@@ -1199,6 +1215,24 @@ test "imageIsAgent refuses anything that is not the agent" {
     // Nothing to compare against on either side.
     try testing.expect(!imageIsAgent("", null));
     try testing.expect(!imageIsAgent("C:\\p\\ghoztty-agent.exe", "C:\\p\\"));
+}
+
+test "T4159: imageIsAgent refuses the side-by-side root launcher, accepts the agent behind it" {
+    const root = "C:\\Users\\u\\AppData\\Local\\Programs\\Ghoztty";
+    const expected = root ++ "\\app-1.57.24\\ghoztty-agent.exe";
+    // The waiting launcher shares the agent's name; it is never the agent.
+    try testing.expect(!imageIsAgent(root ++ "\\ghoztty-agent.exe", expected));
+    try testing.expect(isRootLauncher(root ++ "\\ghoztty-agent.exe", expected));
+    // This version's agent, an older version's agent (the stale one a refresh
+    // replaces), and the migrated MSI agent's renamed image all still match.
+    try testing.expect(imageIsAgent(expected, expected));
+    try testing.expect(imageIsAgent(root ++ "\\app-1.57.20\\ghoztty-agent.exe", expected));
+    try testing.expect(imageIsAgent(root ++ "\\ghoztty-agent.exe.msi-old-4242", expected));
+    // Outside the side-by-side layout nothing changes: the flat install's agent
+    // is the agent, and with no expected path there is no root to name.
+    try testing.expect(imageIsAgent("C:\\P\\Ghoztty\\ghoztty-agent.exe", "C:\\P\\Ghoztty\\ghoztty-agent.exe"));
+    try testing.expect(imageIsAgent(root ++ "\\ghoztty-agent.exe", null));
+    try testing.expect(!isRootLauncher(root ++ "\\ghoztty-agent.exe", null));
 }
 
 test "imageIsAgent honors a relocated expected binary (GHOSTTY_LOCAL_AGENT_BIN)" {
