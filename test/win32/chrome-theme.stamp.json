@@ -1,13 +1,13 @@
 {
     "guard":  "chrome-theme",
     "script":  "test/win32/chrome-theme.ps1",
-    "generated":  "2026-12-07T04:57:54-08:00",
-    "commit":  "c76c31773f",
+    "generated":  "2026-12-07T07:27:56-08:00",
+    "commit":  "145ba0d0cd",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "92ef3318fc59d1415b93485ba4a4ae4d1bea074437e961781547ab83c42dcc4b",
+                  "src/apprt/win32/chrome_comp.zig":  "757340f2df8d80a9899b9eec90e96a195eb7f14233cf49b4f45fb2855766509f",
                   "src/apprt/win32/chrome_theme.zig":  "e9922111d945b6279e8fc42adda3469ee52117b8682e4cb8297b997b91f068b1",
                   "src/apprt/win32/color_math.zig":  "c876c6551fd55dc02606b05d65665ef55e8d2bd4197d28a4c86ba32eaedb8b7f",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",

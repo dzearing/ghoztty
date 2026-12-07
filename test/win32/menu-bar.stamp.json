@@ -1,13 +1,13 @@
 {
     "guard":  "menu-bar",
     "script":  "test/win32/menu-bar.ps1",
-    "generated":  "2026-12-07T04:40:22-08:00",
-    "commit":  "c76c31773f",
+    "generated":  "2026-12-07T07:21:38-08:00",
+    "commit":  "145ba0d0cd",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "92ef3318fc59d1415b93485ba4a4ae4d1bea074437e961781547ab83c42dcc4b",
+                  "src/apprt/win32/chrome_comp.zig":  "757340f2df8d80a9899b9eec90e96a195eb7f14233cf49b4f45fb2855766509f",
                   "src/apprt/win32/commands.zig":  "7cf60b7001a7ef67944256111b3d3d00bee40c3eda01907ee0027367c697e2d2",
                   "src/apprt/win32/menu_bar.zig":  "ee3dc887a96f94c1a85e2588c4d346ce1caee1d2d776adb32ec605abb060d0a1",
                   "test/win32/menu-bar.ps1":  "fb35c563b1dd3325ec7272643374594e21dfeb8df2f7355267820edca85edeba"

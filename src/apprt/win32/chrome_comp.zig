@@ -277,6 +277,84 @@ pub fn bandDirty(clip: Rect, w: i32, h: i32) ?Rect {
     return r;
 }
 
+/// The one rectangle that covers every `rects` inside a `w` x `h` surface,
+/// or null when none of them lands on it (T4177). Every `BeginDraw` on a
+/// composition surface takes a copy of the WHOLE surface, and the copies
+/// from several draws inside one commit stay held after it - Trim cannot
+/// give them back (T4176's probe: 30 in one commit, +121 MB). So a surface
+/// takes one draw per upload, over the bounds: the extra pixels sent are at
+/// most one surface's worth, which each extra draw already cost the GPU.
+pub fn dirtyBounds(rects: []const Rect, w: i32, h: i32) ?Rect {
+    var acc: ?Rect = null;
+    for (rects) |d| {
+        const r = bandDirty(d, w, h) orelse continue;
+        acc = if (acc) |a| .{
+            .left = @min(a.left, r.left),
+            .top = @min(a.top, r.top),
+            .right = @max(a.right, r.right),
+            .bottom = @max(a.bottom, r.bottom),
+        } else r;
+    }
+    return acc;
+}
+
+test "dirtyBounds covers every rect on the surface and drops the ones off it" {
+    const rs = [_]Rect{
+        .{ .left = 10, .top = 20, .right = 30, .bottom = 40 },
+        .{ .left = 500, .top = 5, .right = 900, .bottom = 25 }, // clamped to w
+        .{ .left = -50, .top = -50, .right = -1, .bottom = -1 }, // off the surface
+        .{ .left = 40, .top = 700, .right = 60, .bottom = 650 }, // empty
+    };
+    try std.testing.expectEqual(Rect{ .left = 10, .top = 5, .right = 800, .bottom = 40 }, dirtyBounds(&rs, 800, 600).?);
+    try std.testing.expectEqual(@as(?Rect, null), dirtyBounds(rs[2..], 800, 600));
+    try std.testing.expectEqual(@as(?Rect, null), dirtyBounds(&.{}, 800, 600));
+}
+
+/// Draws a commit has put on each surface (T4177): a second `BeginDraw` on a
+/// surface before the commit is the copy Trim cannot free, so it is counted
+/// - the census names how many a host made - rather than guessed at.
+pub const DrawLedger = struct {
+    seen: [16]usize = undefined,
+    n: u8 = 0,
+    /// Draws on a surface that already had one in the same commit.
+    repeats: u32 = 0,
+    /// The most draws one commit has put on one surface.
+    worst: u32 = 1,
+    run: [16]u32 = undefined,
+
+    pub fn draw(self: *DrawLedger, surf: usize) void {
+        for (self.seen[0..self.n], self.run[0..self.n]) |s, *k| if (s == surf) {
+            k.* += 1;
+            self.repeats +|= 1;
+            self.worst = @max(self.worst, k.*);
+            return;
+        };
+        if (self.n == self.seen.len) return;
+        self.seen[self.n] = surf;
+        self.run[self.n] = 1;
+        self.n += 1;
+    }
+
+    pub fn committed(self: *DrawLedger) void {
+        self.n = 0;
+    }
+};
+
+test "DrawLedger counts a second draw on one surface inside one commit" {
+    var l: DrawLedger = .{};
+    l.draw(1);
+    l.draw(2);
+    try std.testing.expectEqual(@as(u32, 0), l.repeats);
+    l.draw(1);
+    l.draw(1);
+    try std.testing.expectEqual(@as(u32, 2), l.repeats);
+    try std.testing.expectEqual(@as(u32, 3), l.worst);
+    // After a commit the same surface starts clean.
+    l.committed();
+    l.draw(1);
+    try std.testing.expectEqual(@as(u32, 2), l.repeats);
+}
+
 /// The caption band's persistent mirror (T2543): a top-down 32bpp DIB the
 /// width of the client area and the chrome's height, selected into a memory
 /// DC whose origin is the client's. The caption and tab bar painters draw
@@ -1317,6 +1395,8 @@ pub const Host = struct {
     /// The idle trim's count (T4176) and how many times it has run.
     idle_trim: IdleTrim = .{},
     idle_trims: u32 = 0,
+    /// Draws per surface inside the pending commit (T4177).
+    draw_ledger: DrawLedger = .{},
 
     /// How many times this window's host was rebuilt after a device loss.
     rebuilds: u32 = 0,
@@ -1673,14 +1753,8 @@ pub const Host = struct {
         if (whole) {
             try self.deskDraw(px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
             self.desk_full +|= 1;
-        } else for (rects.?) |r| {
-            const c: Rect = .{
-                .left = std.math.clamp(r.left, 0, w),
-                .top = std.math.clamp(r.top, 0, h),
-                .right = std.math.clamp(r.right, 0, w),
-                .bottom = std.math.clamp(r.bottom, 0, h),
-            };
-            if (c.right <= c.left or c.bottom <= c.top) continue;
+        } else if (dirtyBounds(rects.?, w, h)) |c| {
+            // One draw over all of them (T4177), never one per rectangle.
             try self.deskDraw(px, w, c);
             self.desk_partial +|= 1;
             self.desk_partial_px +|= @intCast(@as(i64, c.right - c.left) * (c.bottom - c.top));
@@ -1710,6 +1784,7 @@ pub const Host = struct {
         }
         try check(slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp));
         self.commits +%= 1;
+        self.draw_ledger.committed();
         self.armIdleTrim();
         if (stamp_next_commit) {
             stamp_next_commit = false;
@@ -1739,7 +1814,9 @@ pub const Host = struct {
         self.trimDevice();
         if (step == .last) {
             self.idle_trims +%= 1;
-            log.debug("chrome idle trim done (trims={d})", .{self.idle_trims});
+            const fmt = "chrome idle trim done (trims={d} commits={d} repeat_draws={d} worst_draws_per_commit={d})";
+            const args = .{ self.idle_trims, self.commits, self.draw_ledger.repeats, self.draw_ledger.worst };
+            if (censusOn()) log.info(fmt, args) else log.debug(fmt, args);
             self.logCensus("idle-trim");
             return true;
         }
@@ -2008,10 +2085,8 @@ pub const Host = struct {
         if (whole) {
             try self.drawRect(g.surface.?, px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
         } else {
-            for (dirty.?) |d| {
-                const r = bandDirty(d, w, h) orelse continue;
-                try self.drawRect(g.surface.?, px, w, r);
-            }
+            // One draw over all of them (T4177).
+            if (dirtyBounds(dirty.?, w, h)) |r| try self.drawRect(g.surface.?, px, w, r);
             self.glow_partial +|= 1;
         }
         self.glow_uploads +|= 1;
@@ -2108,14 +2183,8 @@ pub const Host = struct {
         if (whole) {
             try self.drawRect(g.surface.?, px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
             self.lights_full +|= 1;
-        } else for (rects.?) |r| {
-            const c: Rect = .{
-                .left = std.math.clamp(r.left, 0, w),
-                .top = std.math.clamp(r.top, 0, h),
-                .right = std.math.clamp(r.right, 0, w),
-                .bottom = std.math.clamp(r.bottom, 0, h),
-            };
-            if (c.right <= c.left or c.bottom <= c.top) continue;
+        } else if (dirtyBounds(rects.?, w, h)) |c| {
+            // One draw over all of them (T4177).
             try self.drawRect(g.surface.?, px, w, c);
             self.lights_partial +|= 1;
         }
@@ -2221,6 +2290,7 @@ pub const Host = struct {
         var q1: i64 = 0;
         var q2: i64 = 0;
         var q3: i64 = 0;
+        self.draw_ledger.draw(@intFromPtr(surf));
         if (stamped) _ = w32.QueryPerformanceCounter(&q0);
         try check(slot(*const fn (Obj, ?*const w32.RECT, *const GUID, *?Obj, *w32.POINT) callconv(.winapi) HRESULT, surf, slot_dcomp_surface_begin_draw)(surf, &update, &IID_ID3D11Texture2D, &tex, &at));
         if (stamped) _ = w32.QueryPerformanceCounter(&q1);
