@@ -1,0 +1,9 @@
+{
+  "version": "1.57.30",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "The release's portable ZIP carries the side-by-side launcher and uninstaller." }
+      ] }
+  ]
+}
