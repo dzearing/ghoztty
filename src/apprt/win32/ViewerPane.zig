@@ -13100,6 +13100,7 @@ test "T163: a popup is adopted as a pane, sized, and can close itself" {
 
     try opener.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 640, .bottom = 480 });
     try opener.navigate(alloc, opener_url);
+    try useSourceViewerAssets(&opener, alloc); // T4175: never the user's install
     opener.start(alloc, &host);
 
     var msg: w32.MSG = undefined;
@@ -13520,6 +13521,7 @@ test "T927: a harness press is a real click, and an ExecuteScript click is not" 
     try settleLiveEnvironment(alloc, &host, "T927");
     try pane.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 640, .bottom = 480 });
     try pane.navigate(alloc, page_path);
+    try useSourceViewerAssets(&pane, alloc); // T4175: never the user's install
     pane.start(alloc, &host);
 
     var msg: w32.MSG = undefined;

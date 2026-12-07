@@ -49,7 +49,8 @@ pub fn resourcesDir(alloc: Allocator) !ResourcesDir {
     // freed, do not try to use internal_os.getenv or posix getenv.
     if (comptime builtin.mode != .Debug) {
         if (std.process.getEnvVarOwned(alloc, "GHOSTTY_RESOURCES_DIR")) |dir| {
-            if (dir.len > 0) return .{ .app_path = dir };
+            if (envDirUsable(dir)) return .{ .app_path = dir };
+            alloc.free(dir);
         } else |err| switch (err) {
             error.EnvironmentVariableNotFound => {},
             else => return err,
@@ -103,7 +104,8 @@ pub fn resourcesDir(alloc: Allocator) !ResourcesDir {
     // fallback and use the provided resources dir.
     if (comptime builtin.mode == .Debug) {
         if (std.process.getEnvVarOwned(alloc, "GHOSTTY_RESOURCES_DIR")) |dir| {
-            if (dir.len > 0) return .{ .app_path = dir };
+            if (envDirUsable(dir)) return .{ .app_path = dir };
+            alloc.free(dir);
         } else |err| switch (err) {
             error.EnvironmentVariableNotFound => {},
             else => return err,
@@ -111,6 +113,35 @@ pub fn resourcesDir(alloc: Allocator) !ResourcesDir {
     }
 
     return .{};
+}
+
+/// Whether an inherited `GHOSTTY_RESOURCES_DIR` may be trusted.
+///
+/// Everywhere but Windows that is "it is not empty", upstream's rule. On
+/// Windows (T4175) the directory must also still BE a resources directory:
+/// its parent `share\` must hold the same terminfo sentinel the walk up from
+/// the exe looks for. The side-by-side install puts each version in its own
+/// `app-<ver>\` folder, so a shell that outlives an update carries a value
+/// naming the old MSI layout's root `share\ghostty` (left hollow: no
+/// `viewer.html`, no terminfo) or an `app-<ver>\` folder an update later
+/// removes. Trusting that sent `+open`'s viewer and every pane the app opened
+/// to a folder that was not there. A value that fails the check is ignored
+/// and the walk from the running exe decides, which is the answer a fresh
+/// shell would have been given.
+fn envDirUsable(dir: []const u8) bool {
+    if (dir.len == 0) return false;
+    if (comptime builtin.target.os.tag != .windows) return true;
+    return envDirHasSentinel(dir);
+}
+
+/// The Windows half of `envDirUsable`, separate so the test lanes on every
+/// platform can exercise it against a temp directory.
+fn envDirHasSentinel(dir: []const u8) bool {
+    const share = std.fs.path.dirname(dir) orelse return false;
+    var buf: [std.fs.max_path_bytes]u8 = undefined;
+    const probe = std.fmt.bufPrint(&buf, "{s}/terminfo/ghostty.terminfo", .{share}) catch return false;
+    std.fs.cwd().access(probe, .{}) catch return false;
+    return true;
 }
 
 /// Little helper to check if the "base/sub/suffix" directory exists and
@@ -136,4 +167,36 @@ pub fn maybeDir(
     }
 
     return null;
+}
+
+test "envDirHasSentinel: a live share/ghostty passes; hollow, missing and rootless do not (T4175)" {
+    const testing = std.testing;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const alloc = testing.allocator;
+
+    // live: share/ghostty beside share/terminfo/ghostty.terminfo
+    try tmp.dir.makePath("live/share/ghostty");
+    try tmp.dir.makePath("live/share/terminfo");
+    try tmp.dir.writeFile(.{ .sub_path = "live/share/terminfo/ghostty.terminfo", .data = "x" });
+    // hollow: the pre-versioned root's leftover, share/ghostty with no terminfo
+    try tmp.dir.makePath("hollow/share/ghostty/viewer/vendor");
+
+    const base = try tmp.dir.realpathAlloc(alloc, ".");
+    defer alloc.free(base);
+    const live = try std.fs.path.join(alloc, &.{ base, "live", "share", "ghostty" });
+    defer alloc.free(live);
+    const live_slash = try std.mem.concat(alloc, u8, &.{ live, std.fs.path.sep_str });
+    defer alloc.free(live_slash);
+    const hollow = try std.fs.path.join(alloc, &.{ base, "hollow", "share", "ghostty" });
+    defer alloc.free(hollow);
+    const gone = try std.fs.path.join(alloc, &.{ base, "app-1.0.0", "share", "ghostty" });
+    defer alloc.free(gone);
+
+    try testing.expect(envDirHasSentinel(live));
+    try testing.expect(envDirHasSentinel(live_slash));
+    try testing.expect(!envDirHasSentinel(hollow));
+    try testing.expect(!envDirHasSentinel(gone));
+    try testing.expect(!envDirHasSentinel("ghostty"));
+    try testing.expect(!envDirUsable(""));
 }

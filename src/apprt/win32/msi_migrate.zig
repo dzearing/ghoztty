@@ -470,6 +470,9 @@ pub const StartTidy = struct {
     /// Leftover files deleted / still in use.
     swept: usize = 0,
     left: usize = 0,
+    /// The MSI layout's root `share\` was left hollow and this start removed
+    /// it (T4175).
+    hollow_share_removed: bool = false,
 };
 
 /// At every start of a side-by-side copy: finish a migration whose step 4 did
@@ -527,7 +530,35 @@ pub fn tidyRoot(arena: Allocator, root: []const u8, start_menu: ?[]const u8, deb
     }
     if (out.swept > 0 or out.left > 0)
         log.info("msi migrate: start sweep removed {d} leftover file(s); {d} still in use", .{ out.swept, out.left });
+
+    out.hollow_share_removed = removeHollowShare(root_dir);
     return out;
+}
+
+/// The MSI layout kept its resources in `<root>\share\`; the side-by-side
+/// layout keeps them in each `app-<v>\share\` and owns no root `share\`.
+/// msiexec removes the files its product installed there, but anything it did
+/// not install (the viewer's fetched `vendor\`, a shell integration's own
+/// files) keeps the tree alive, hollow: no `viewer.html`, no terminfo. A shell
+/// started before the migration still names it in `GHOSTTY_RESOURCES_DIR`
+/// (T4175), and nothing ever reads it again, so it goes. Only in a root that
+/// IS side-by-side (`current.json`), and only while the tree is hollow - a
+/// `share\` still holding the terminfo sentinel is a live MSI install's, and
+/// that is msiexec's to remove. Best-effort: a file in use leaves the rest of
+/// the tree for a later start.
+fn removeHollowShare(root_dir: std.fs.Dir) bool {
+    root_dir.access(layout.current_file, .{}) catch return false;
+    // statFile opens a FILE on Windows and fails on a directory; openDir is
+    // both the existence and the kind check.
+    var share = root_dir.openDir("share", .{}) catch return false;
+    share.close();
+    if (root_dir.access("share/terminfo/ghostty.terminfo", .{})) |_| return false else |_| {}
+    root_dir.deleteTree("share") catch |err| {
+        log.warn("msi migrate: the hollow root share folder could not be removed yet: {}", .{err});
+        return false;
+    };
+    log.info("msi migrate: removed the hollow root share folder the MSI layout left behind", .{});
+    return true;
 }
 
 /// `tidyRoot` for the running exe's root, on a background thread. Nothing
@@ -927,4 +958,49 @@ test "tidyRoot: sweeps leftovers, keeps the layout, leaves an unreadable marker"
     try tmp.dir.access("app-1.0.0", .{});
     try testing.expect(tmp.dir.access("ghoztty.exe.msi-old-9", .{}) == error.FileNotFound);
     try testing.expect(tmp.dir.access("ghoztty.com.old-5", .{}) == error.FileNotFound);
+    try testing.expect(!r.hollow_share_removed);
+}
+
+test "tidyRoot: removes the hollow root share the MSI left, never a live one (T4175)" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // Side-by-side root with the hollow leftover: removed.
+    {
+        var tmp = testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(.{ .sub_path = "current.json", .data = "{\"version\":\"1.0.0\"}" });
+        try tmp.dir.makePath("app-1.0.0/share/terminfo");
+        try tmp.dir.makePath("share/ghostty/viewer/vendor");
+        try tmp.dir.writeFile(.{ .sub_path = "share/ghostty/viewer/vendor/x.js", .data = "x" });
+        const root = try tmp.dir.realpathAlloc(arena, ".");
+        const r = tidyRoot(arena, root, null, true);
+        try testing.expect(r.hollow_share_removed);
+        try testing.expect(tmp.dir.access("share", .{}) == error.FileNotFound);
+        try tmp.dir.access("app-1.0.0/share/terminfo", .{});
+    }
+    // A share that still carries the terminfo sentinel: left alone.
+    {
+        var tmp = testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        try tmp.dir.writeFile(.{ .sub_path = "current.json", .data = "{\"version\":\"1.0.0\"}" });
+        try tmp.dir.makePath("share/terminfo");
+        try tmp.dir.writeFile(.{ .sub_path = "share/terminfo/ghostty.terminfo", .data = "x" });
+        const root = try tmp.dir.realpathAlloc(arena, ".");
+        const r = tidyRoot(arena, root, null, true);
+        try testing.expect(!r.hollow_share_removed);
+        try tmp.dir.access("share/terminfo/ghostty.terminfo", .{});
+    }
+    // No current.json (not a side-by-side root): left alone, hollow or not.
+    {
+        var tmp = testing.tmpDir(.{ .iterate = true });
+        defer tmp.cleanup();
+        try tmp.dir.makePath("share/ghostty");
+        const root = try tmp.dir.realpathAlloc(arena, ".");
+        const r = tidyRoot(arena, root, null, true);
+        try testing.expect(!r.hollow_share_removed);
+        try tmp.dir.access("share/ghostty", .{});
+    }
 }

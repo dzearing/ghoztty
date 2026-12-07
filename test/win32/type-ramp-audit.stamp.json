@@ -1,12 +1,11 @@
 {
     "guard":  "type-ramp",
     "script":  "test/win32/type-ramp-audit.ps1",
-    "generated":  "2026-12-07T05:45:54-08:00",
-    "commit":  "c29a1bbf45",
+    "generated":  "2026-12-07T06:25:29-08:00",
+    "commit":  "be5f5b708d",
     "uncommitted":  [
-                        "src/apprt/win32/install_restart.zig",
-                        "src/apprt/win32/setup_main.zig",
-                        "src/apprt/win32/setup_sbs.zig"
+                        "src/apprt/win32/msi_migrate.zig",
+                        "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -228,7 +227,7 @@
                   "src/apprt/win32/menu_label.zig":  "a0de304b15968486fbaba1ea66a4549aabecc4e5c1b9881e6b41f43ad0d90d7b",
                   "src/apprt/win32/move_image.zig":  "bbfb803ca0bc7098aa270afeff78f88c429bce7ef104228abdb384b9598af27e",
                   "src/apprt/win32/msg_timer.zig":  "0c115068ebfa45350c3db85c4350e2d9f3a19353b3e378217f90daee787bf4ce",
-                  "src/apprt/win32/msi_migrate.zig":  "146c7a763c03b651b7efac2f4a54208d78686064c1743967883af3e20ba50adc",
+                  "src/apprt/win32/msi_migrate.zig":  "2cf243ab1c07cb95ddc083109ab549fc968bc6c70d45ab2e2c12b20d42268cf2",
                   "src/apprt/win32/new_tab_shell.zig":  "0ce08329e3ce909e9bfbe6519577511a35378e5737e65d42e365510ae80a0637",
                   "src/apprt/win32/NewProcessDialog.zig":  "c3879674e8ac21ef656f29c1a280a1bd833ba23a23ec23623864e6075e999157",
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
@@ -476,7 +475,7 @@
                   "src/apprt/win32/ViewerFindBar.zig":  "f2fa4e04ae59884c5a55199ef3b46d4d4160652f8f904e0e6e8c0cee20e08289",
                   "src/apprt/win32/ViewerImageDecode.zig":  "33c49dc1ba55cc190ef59b0b60dea214753a179c9e38c9551595f40222002134",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
-                  "src/apprt/win32/ViewerPane.zig":  "8fc5da4b98aadffd58a0308286250605d7c2be7664873a15ced0c076f406b358",
+                  "src/apprt/win32/ViewerPane.zig":  "4dd96fc9d4fb7c818e4e198985d201204bcfa66e55eb20d9b86a4514807fcb9d",
                   "src/apprt/win32/ViewerResourceServe.zig":  "bd121e0ff837e006c5be318b0908551de2987af86c7312da37e0143a0fbcb2f8",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "52adbb6f7a3a6aa57e951d3db3c6ec71c9b6088689d30fe389ba16e97e44aac2",
                   "src/apprt/win32/webview2.zig":  "6b9625f15d8a8460adca1915afe1ea3368a034129976f9b75659b6749cfecccd",

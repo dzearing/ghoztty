@@ -100,6 +100,7 @@ test {
     _ = path;
     _ = path_env;
     _ = process_cwd;
+    _ = resourcesdir;
     _ = reusable_thread;
     _ = thread_stack;
     _ = self_exe;
