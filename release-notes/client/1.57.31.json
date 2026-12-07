@@ -1,0 +1,9 @@
+{
+  "version": "1.57.31",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "An MSI-installed Ghoztty can be converted to the side-by-side layout in place." }
+      ] }
+  ]
+}
