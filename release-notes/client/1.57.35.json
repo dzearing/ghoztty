@@ -1,0 +1,23 @@
+{
+  "version": "1.57.35",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Ghoztty-Setup.exe run over an MSI-installed Ghoztty converts it to the side-by-side install instead of refusing." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "Setup can replace a launcher that is still running: every move-aside of a running image now uses MoveFileExW." },
+        { "text": "The viewer renderer-death test no longer reads the user's installed Ghoztty, so the win32 floor is green again." },
+        { "text": "A shell that outlived the versioned-folder install no longer sends Ghoztty to a hollow or deleted resources folder." },
+        { "text": "One chrome paint lays the pane stack grid out once, not four or five times." },
+        { "text": "Resizing the window no longer rebuilds the sidebar card's backing bitmap on every step." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Compositor chrome logs a per-layer census of its live GPU surfaces, and the idle memory regression is shown not to be them." },
+        { "text": "Idle windows give back the spare copies the composited chrome leaves after it redraws." },
+        { "text": "Partial chrome uploads take one draw per surface, and every repeat draw in a commit is now counted." }
+      ] }
+  ]
+}
