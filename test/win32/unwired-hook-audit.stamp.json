@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-06T22:46:10-08:00",
-    "commit":  "eda434c8a3",
+    "generated":  "2026-12-07T00:19:51-08:00",
+    "commit":  "a0ef7adb08",
     "uncommitted":  [
 
                     ],
@@ -1431,7 +1431,7 @@
                   "test/win32/crash-diagnostics.ps1":  "337e9b2ef4ebd393e94adcfe2200edb774f5d5a6d1d4352d2aba2742c28333de",
                   "test/win32/crash-first-chance.ps1":  "c5a0cb62d4a0328d312e047457f2d81402f4a10d55a27695e1f9f10740669a1e",
                   "test/win32/crash-hang.ps1":  "8349d198179ba0cea54774be02a2bfa302d2a32c108fc83603ec1c55ac0a0a10",
-                  "test/win32/crash-intake.ps1":  "9d4f40bf34ceb77a127db38c311ae3d67e75e31c561440353339cd72d66c6f50",
+                  "test/win32/crash-intake.ps1":  "3ba53e06e5873f0f469822be9e906f580b33226c28a031c46ffe8121d30f5aaf",
                   "test/win32/crash-report.ps1":  "9e9325c460a6083fbbb22d5eba93ce522944da301a3ae036d559ab0b6e430050",
                   "test/win32/crash-stacks.ps1":  "dd47c1c863fb595f6b170407e6d1f2ce9027bb7d1b35717a4b5e2be1cc0d0980",
                   "test/win32/crash-upload.ps1":  "0ec098f6b89043ed36b5c7cd08d3eaf19bd06b9a6a022ac665b394c0a9d20509",

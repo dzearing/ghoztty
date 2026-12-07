@@ -7,10 +7,12 @@
 #
 # isolation: none - no ghoztty binary is run and no CLI verb is invoked; the
 # only executables this script starts are powershell (the subject, and the
-# parity-tasks.ps1 it drives against a FIXTURE tracker via -TaskDir) and git
-# (read-only tag lookups in a fixture repo). The collector is canned JSON or a
-# loopback fake; the token store is a private -StateDir. (T680 meta-check reads
-# this marker.)
+# parity-tasks.ps1 it drives against a FIXTURE tracker via -TaskDir), git
+# (read-only tag lookups in a fixture repo), and in section I `go build` plus
+# the relay it builds into the sandbox, run on a free loopback port with
+# throwaway keys and its own STATE_DIR. Otherwise the collector is canned JSON
+# or a loopback fake; the token store is a private -StateDir. (T680 meta-check
+# reads this marker.)
 #
 # WHY IT EXISTS
 #
@@ -35,6 +37,12 @@
 #     Bearer token is sent, and the outcome matches the canned run; an
 #     unreachable collector is UNKNOWN, exit 1, with nothing filed.
 # H - wiring: claim reaches the check, go.md's step 0 names it.
+# I - the relay source (T4143): the real relay, built from relay/ and run on
+#     loopback, holds two reports of one crash and one of another; the intake
+#     reads them with the SECRET read key (a wrong key and the public ingest
+#     key are UNKNOWN), files exactly two cards, links the latest dump, files
+#     nothing on a re-run and updates the count on a new report; check SKIPs
+#     without the key and set-token -Source relay stores it under DPAPI.
 param(
     [string]$Repo
 )
@@ -65,7 +73,7 @@ $fixRepo = Join-Path $sandbox 'repo'
 New-Item -ItemType Directory -Path $tasks, $state, $fixRepo -Force | Out-Null
 
 # Nothing from the real environment may configure the subject.
-foreach ($v in 'SENTRY_AUTH_TOKEN', 'GHOZTTY_SENTRY_ORG', 'GHOZTTY_SENTRY_PROJECT', 'GHOZTTY_SENTRY_URL', 'GHOZTTY_LOOP_LEDGER') {
+foreach ($v in 'SENTRY_AUTH_TOKEN', 'GHOZTTY_SENTRY_ORG', 'GHOZTTY_SENTRY_PROJECT', 'GHOZTTY_SENTRY_URL', 'GHOZTTY_LOOP_LEDGER', 'GHOZTTY_CRASH_RELAY_URL', 'GHOZTTY_CRASH_RELAY_PROJECT', 'GHOZTTY_CRASH_READ_KEY') {
     Remove-Item "Env:$v" -ErrorAction SilentlyContinue
 }
 
@@ -326,6 +334,132 @@ try {
     $st = Get-Content -LiteralPath (Join-Path $freshState 'state.json') -Raw | ConvertFrom-Json
     Assert 'G7 the failed attempt is remembered with its reason (check shows it)' ($st.lastResult -match '^UNKNOWN: ')
     foreach ($v in 'GHOZTTY_SENTRY_ORG', 'GHOZTTY_SENTRY_PROJECT', 'GHOZTTY_SENTRY_URL') { Remove-Item "Env:$v" -ErrorAction SilentlyContinue }
+
+    # =====================================================================
+    Say ''
+    Say 'I - the relay source (T4143): a real loopback relay, built from relay/'
+    # =====================================================================
+    $go = Get-Command go -ErrorAction SilentlyContinue
+    if (-not $go) {
+        Write-Host '  SKIP I: go is not installed, so the relay cannot be built' -ForegroundColor Yellow; $script:skips++
+    }
+    else {
+        $relayExe = Join-Path $sandbox 'crash-relay.exe'
+        Push-Location (Join-Path $Repo 'relay')
+        $ErrorActionPreference = 'SilentlyContinue'
+        $bo = @(& go build -o $relayExe . 2>&1 | ForEach-Object { $_.ToString() })
+        $ErrorActionPreference = 'Continue'
+        Pop-Location
+        Assert 'I0 the relay builds' (Test-Path $relayExe) ($bo -join ' | ')
+        $probe = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, 0); $probe.Start()
+        $rport = $probe.LocalEndpoint.Port; $probe.Stop()
+        $ingestKey = [guid]::NewGuid().ToString('N')
+        $readKey = 'read-' + [guid]::NewGuid().ToString('N')
+        $relayEnv = @{
+            LISTEN_ADDR = "127.0.0.1:$rport"; METRICS_ADDR = '127.0.0.1:0'; STATE_DIR = (Join-Path $sandbox 'relay-state')
+            DEV_AUTH = 'true'; DEV_CLIENT_TOKEN = [guid]::NewGuid().ToString('N'); DEV_EMAIL = 'dev@example.invalid'
+            CRASH_INGEST_KEY = $ingestKey; CRASH_READ_KEY = $readKey; RATELIMIT_CRASH_PER_MIN = '1000'
+        }
+        $saved = @{}
+        foreach ($k in $relayEnv.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $relayEnv[$k]) }
+        $relay = $null
+        try {
+            $relay = Start-Process -FilePath $relayExe -PassThru -WindowStyle Hidden `
+                -RedirectStandardError (Join-Path $sandbox 'relay.err') -RedirectStandardOutput (Join-Path $sandbox 'relay.out')
+        }
+        finally { foreach ($k in $relayEnv.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
+        $base = "http://127.0.0.1:$rport"
+        try {
+            Add-Type -AssemblyName System.Net.Http
+            $http = [System.Net.Http.HttpClient]::new()
+            $up = $false
+            for ($i = 0; $i -lt 100 -and -not $up; $i++) {
+                try { $null = $http.GetAsync("$base/healthz").Result; $up = $true } catch { Start-Sleep -Milliseconds 100 }
+            }
+            Assert 'I1 the relay is listening' $up
+            # Three reports shaped like src/crash/upload.zig's: two of one crash
+            # (same code, same module+offset), one of another.
+            function Send-Report([string]$Release, [string]$Report, [string]$Dump) {
+                $mp = [System.Net.Http.MultipartFormDataContent]::new()
+                $mp.Add([System.Net.Http.StringContent]::new($Release), 'sentry[release]')
+                $mp.Add([System.Net.Http.StringContent]::new('ReleaseFast'), 'sentry[tags][build_mode]')
+                $mp.Add([System.Net.Http.ByteArrayContent]::new([Text.Encoding]::ASCII.GetBytes($Dump)), 'upload_file_minidump', 'x.dmp')
+                $mp.Add([System.Net.Http.ByteArrayContent]::new([Text.Encoding]::ASCII.GetBytes($Report)), 'report', 'x.txt')
+                $resp = $http.PostAsync("$base/api/1/minidump/?sentry_key=$ingestKey", $mp).Result
+                return [int]$resp.StatusCode
+            }
+            $av = "kind=crash`r`nbuild=1.57.30`r`nmode=ReleaseFast`r`ncode=0xC0000005 (EXCEPTION_ACCESS_VIOLATION)`r`nmodule=ghoztty.exe+0x1A2B3C`r`naccess=read 0x0`r`n"
+            $so = "kind=crash`r`nbuild=1.57.30`r`nmode=ReleaseFast`r`ncode=0xC00000FD (EXCEPTION_STACK_OVERFLOW)`r`nmodule=ntdll.dll+0x9F00`r`n"
+            $codes = @(
+                (Send-Report 'ghoztty-windows@1.57.30' $av 'MDMP-one'),
+                (Send-Report 'ghoztty-windows@1.57.30' $av 'MDMP-two'),
+                (Send-Report 'ghoztty-windows@1.57.30' $so 'MDMP-three')
+            )
+            Assert 'I2 the relay stored all three reports' (@($codes | Where-Object { $_ -ne 200 }).Count -eq 0) ($codes -join ',')
+
+            $tasksI = Join-Path $sandbox 'tasks-i'; New-Item -ItemType Directory -Path $tasksI -Force | Out-Null
+            Copy-Item (Join-Path $tasks 'T10.md') $tasksI
+            $mapI = Join-Path $sandbox 'map-i.json'; $stateI = Join-Path $sandbox 'state-i'
+            function Invoke-RelayRun([string]$Key, [string]$Now) {
+                $env:GHOZTTY_CRASH_RELAY_URL = $base; $env:GHOZTTY_CRASH_READ_KEY = $Key
+                $ErrorActionPreference = 'SilentlyContinue'
+                $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $Subject run -TaskDir $tasksI -MapPath $mapI -StateDir $stateI -Repo $fixRepo -Now $Now -TimeoutSec 10 2>&1 | ForEach-Object { $_.ToString() })
+                $c = $LASTEXITCODE
+                $ErrorActionPreference = 'Continue'
+                Remove-Item Env:GHOZTTY_CRASH_RELAY_URL, Env:GHOZTTY_CRASH_READ_KEY -ErrorAction SilentlyContinue
+                return [pscustomobject]@{ Code = $c; Lines = $o; Text = ($o -join ' | ') }
+            }
+            $r = Invoke-RelayRun 'not-the-key' '2026-12-07T10:00:00Z'
+            Assert 'I3 a wrong read key is CRASH INTAKE UNKNOWN, exit 1, nothing filed' ($r.Code -eq 1 -and $r.Lines[-1] -match '^CRASH INTAKE UNKNOWN' -and @(Get-ChildItem -LiteralPath $tasksI -Filter 'T*.md').Count -eq 1) "code=$($r.Code) $($r.Text)"
+            $r = Invoke-RelayRun $ingestKey '2026-12-07T10:00:00Z'
+            Assert 'I4 the public INGEST key cannot read the reports' ($r.Code -eq 1 -and $r.Lines[-1] -match '^CRASH INTAKE UNKNOWN') "code=$($r.Code) $($r.Text)"
+            $r = Invoke-RelayRun $readKey '2026-12-07T10:00:00Z'
+            Assert 'I5 three reports are two issues: exactly two cards filed' ($r.Code -eq 0 -and $r.Lines[-1] -match '^CRASH INTAKE DONE: 2 issue\(s\) - filed 2,') "code=$($r.Code) $($r.Text)"
+            $iCards = @(Get-ChildItem -LiteralPath $tasksI -Filter 'T*.md' | Where-Object { (Read-Text $_.FullName) -match 'crash-issue: relay:[0-9a-f]{12}' })
+            Assert 'I6 both cards carry a relay: key' ($iCards.Count -eq 2) "cards=$($iCards.Count)"
+            $avCard = @($iCards | Where-Object { (Read-Text $_.FullName) -match 'EXCEPTION_ACCESS_VIOLATION' })[0]
+            if ($avCard) {
+                $t = Read-Text $avCard.FullName
+                Assert 'I7 the twice-reported crash counts 2 events, users unknown, on its release' ($t -match '\*\*Events:\*\* 2 from users unknown' -and $t -match 'ghoztty-windows@1\.57\.30 \(2\)') (($t -split "`n" | Select-String 'Events|Releases') -join ' | ')
+                Assert 'I8 the title names the exception and the faulting module+offset' ($t -match '(?m)^title: "Crash: EXCEPTION_ACCESS_VIOLATION \(0xC0000005\) at ghoztty\.exe\+0x1A2B3C"') (($t -split "`n" | Select-String '^title') -join '')
+                Assert 'I9 the card quotes the latest report''s crash fields' ($t -match '(?s)```\s*kind=crash\s*code=0xC0000005 \(EXCEPTION_ACCESS_VIOLATION\)\s*module=ghoztty\.exe\+0x1A2B3C\s*access=read 0x0')
+                $link = ([regex]::Match($t, '\]\((http://127\.0\.0\.1:\d+/api/1/crash-reports/[0-9a-f]{32}/minidump\.dmp)\)')).Groups[1].Value
+                $dump = $null
+                if ($link) {
+                    $req = [System.Net.Http.HttpRequestMessage]::new([System.Net.Http.HttpMethod]::Get, $link)
+                    $req.Headers.Authorization = [System.Net.Http.Headers.AuthenticationHeaderValue]::new('Bearer', $readKey)
+                    $resp = $http.SendAsync($req).Result
+                    if ($resp.IsSuccessStatusCode) { $dump = $resp.Content.ReadAsStringAsync().Result }
+                }
+                Assert 'I10 the card links the LATEST dump, and the read key fetches it' ($dump -eq 'MDMP-two') "link=$link dump=$dump"
+            }
+            else { Assert 'I7 an access-violation card exists' $false }
+            $r = Invoke-RelayRun $readKey '2026-12-07T11:00:00Z'
+            Assert 'I11 a second run files nothing' ($r.Code -eq 0 -and $r.Lines[-1] -match 'filed 0, updated 0, reopened 0, noted 0, unchanged 2') "$($r.Text)"
+            [void](Send-Report 'ghoztty-windows@1.57.30' $so 'MDMP-four')
+            $r = Invoke-RelayRun $readKey '2026-12-07T12:00:00Z'
+            Assert 'I12 a third report of the second crash UPDATES its card 1 -> 2' ($r.Code -eq 0 -and $r.Text -match 'UPDATED T\d+ relay:[0-9a-f]{12}: 1 -> 2 events' -and $r.Lines[-1] -match 'filed 0, updated 1') "$($r.Text)"
+
+            # check: relay configured but no key is a SKIP that says how to add
+            # one; set-token -Source relay stores it (DPAPI) and check is DUE.
+            $stateC = Join-Path $sandbox 'state-ic'
+            $env:GHOZTTY_CRASH_RELAY_URL = $base
+            $ErrorActionPreference = 'SilentlyContinue'
+            $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $Subject check -StateDir $stateC 2>&1 | ForEach-Object { $_.ToString() }); $c = $LASTEXITCODE
+            Assert 'I13 relay without a read key: SKIP naming the relay key, exit 0' ($c -eq 0 -and ($o -join ' ') -match '^CRASH INTAKE SKIP: .*no relay read key.*set-token -Source relay') ($o -join ' ')
+            $o = @($readKey | & powershell -NoProfile -ExecutionPolicy Bypass -File $Subject set-token -Source relay -StateDir $stateC 2>&1 | ForEach-Object { $_.ToString() })
+            $kf = Join-Path $stateC 'relay-read-key.dpapi'
+            Assert 'I14 set-token -Source relay stores the key, not as plaintext' ((Test-Path $kf) -and -not ([System.IO.File]::ReadAllText($kf, [Text.Encoding]::Default) -match [regex]::Escape($readKey)) -and -not (Test-Path (Join-Path $stateC 'sentry-token.dpapi'))) ($o -join ' ')
+            $o = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $Subject check -StateDir $stateC 2>&1 | ForEach-Object { $_.ToString() }); $c = $LASTEXITCODE
+            Assert 'I15 with the stored key: CRASH INTAKE DUE, exit 3' ($c -eq 3 -and ($o -join ' ') -match '^CRASH INTAKE DUE: never run on this box') "code=$c $($o -join ' ')"
+            $ErrorActionPreference = 'Continue'
+            Remove-Item Env:GHOZTTY_CRASH_RELAY_URL -ErrorAction SilentlyContinue
+            $http.Dispose()
+        }
+        finally {
+            if ($relay -and -not $relay.HasExited) { Stop-Process -Id $relay.Id -Force -ErrorAction SilentlyContinue; $relay.WaitForExit(5000) | Out-Null }
+        }
+    }
 
     # =====================================================================
     Say ''

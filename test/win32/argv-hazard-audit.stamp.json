@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-06T19:55:40-08:00",
-    "commit":  "53bd592577",
+    "generated":  "2026-12-07T00:20:36-08:00",
+    "commit":  "a0ef7adb08",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/crash-intake.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -32,7 +32,7 @@
                   "scripts/cpu-sample.ps1":  "83495b09a4afab4570f38760eab14c6e56d7ea6d8995401dd7ce59688bbc6d23",
                   "scripts/crash-catch.ps1":  "830f8e5827d8b2eecfa934fece0733f87fc00c736297952450908dd0dab9360c",
                   "scripts/crash-databreak.ps1":  "03e868f010ac75c549778e05aa225c97033a1af23bc86eec268cf5708f0dc3b6",
-                  "scripts/crash-intake.ps1":  "2ca65916e29b16f2893eb6b50d0fad0a7ddbc5a147c4713a0724cee9c7407f41",
+                  "scripts/crash-intake.ps1":  "1b5cbd47a20d5967bfe8b417a7c34a3e36f15492ea735a52b80ac2383ae88be3",
                   "scripts/daily-publish.ps1":  "08178386e3525122b9715a9bb5f32e0d28175c7440f15f684764251ab7e50c66",
                   "scripts/deliver-audit.ps1":  "b6c6cf46f84044da7ea61b28be8fb6ce22c24620b3e2f40e1929d2a3721135f2",
                   "scripts/deliver-windows-build.ps1":  "8871956f8ac46b4e5c163adab71ee284bb218cdcf0b4a43e0801b9db28baaa07",

@@ -107,8 +107,12 @@ Concretely, in order, with no stops in between:
      `docs/design/windows-parity-crash-intake.json` with the cards it touched
      through the guard. `CRASH INTAKE UNKNOWN` (exit 1) means the collector
      could not be read and nothing changed. `CRASH INTAKE SKIP` names what is
-     missing: today's collector is the relay, which has no read side yet
-     (T4143), so this is the normal line until it does. Acceptance:
+     missing. Today's collector is the relay, which has a read side since
+     T4143 (`relay/crash_read.go`); the line stays SKIP until the box has
+     `GHOZTTY_CRASH_RELAY_URL` and the relay's `CRASH_READ_KEY`
+     (`crash-intake.ps1 set-token -Source relay`), which needs the deployed
+     relay to carry that key (`relay/README.md`, Crash-report collector).
+     Relay cards are keyed `relay:<signature hash>`. Acceptance:
      `test\win32\crash-intake.ps1`.
    - **It also checks the stall catch can still READ a composer** (T1320):
      it reads this turn's own Claude Code pane - the one live composer every

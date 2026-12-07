@@ -98,6 +98,9 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	// Crash-report collector (T4107): Sentry's two ingest endpoints, 404 until
 	// CRASH_INGEST_KEY is set (crash_ingest.go).
 	h.registerCrashIngest(mux)
+	// Its read side for the loop's crash intake (crash_read.go, T4143), 404
+	// until CRASH_READ_KEY is set.
+	h.registerCrashRead(mux)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok\n"))

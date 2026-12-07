@@ -122,9 +122,12 @@ func (h *Handler) handleCrashIngest(w http.ResponseWriter, r *http.Request, kind
 
 	body := http.MaxBytesReader(w, r.Body, cfg.CrashMaxBytes)
 	meta := map[string]any{
-		"id":          id,
-		"kind":        kind,
-		"received":    now.Format(time.RFC3339),
+		"id":       id,
+		"kind":     kind,
+		"received": now.Format(time.RFC3339),
+		// The read side's order (crash_read.go): RFC3339 is whole seconds,
+		// and two reports in one second must still have a latest.
+		"received_ns": now.UnixNano(),
 		"user_agent":  r.Header.Get("User-Agent"),
 		"fields":      map[string]string{},
 		"files":       []string{},

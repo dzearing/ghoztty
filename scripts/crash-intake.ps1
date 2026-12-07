@@ -23,16 +23,27 @@
   so a second run, on either lane, updates instead of duplicating; the card
   text carries the key too, so a lost map still dedupes.
 
-  THE SOURCE. The reader speaks the Sentry web API
-  (`/api/0/projects/<org>/<project>/issues/`, `/api/0/issues/<id>/events/latest/`,
-  `/api/0/issues/<id>/tags/release/`). Today's collector is the relay
-  (T4107), which stores reports and has no read API, so until a Sentry
-  project exists every check is a named SKIP; `-FromFile` reads the same
-  three answers from a JSON file (the harness's canned responses).
+  THE SOURCE. Two collectors, one normalized issue list:
+    - THE RELAY (T4107 stores, T4143 reads): GET
+      `<relay>/api/<project>/crash-reports/` with CRASH_READ_KEY as a Bearer
+      token pages through every stored report. The relay does not group, so
+      this script does: one issue per crash SIGNATURE read from the report's
+      text (kind + exception code + faulting module+offset; a hang by its
+      thread), key `relay:<sha1 of the signature, 12 hex>`. The offset moves
+      between releases, so until T4171 symbolicates the dumps a crash that
+      survives a release files a fresh card rather than reopening the old one.
+      Configured by GHOZTTY_CRASH_RELAY_URL / GHOZTTY_CRASH_RELAY_PROJECT
+      (default 1) or relayUrl / relayProject in config.json, and wins over
+      Sentry when set.
+    - SENTRY: the web API (`/api/0/projects/<org>/<project>/issues/`,
+      `/api/0/issues/<id>/events/latest/`, `/api/0/issues/<id>/tags/release/`).
+  `-FromFile` reads canned answers from a JSON file: the three Sentry answers,
+  or a relay listing (`{"reports": [...]}`).
 
   CREDENTIALS. Never in the repo. The token comes from SENTRY_AUTH_TOKEN, else
   from a DPAPI (CurrentUser) file written by `set-token` (the token piped on
-  stdin, never on argv). Org/project/url from GHOZTTY_SENTRY_ORG /
+  stdin, never on argv); the relay's read key from GHOZTTY_CRASH_READ_KEY,
+  else `set-token -Source relay`. Org/project/url from GHOZTTY_SENTRY_ORG /
   GHOZTTY_SENTRY_PROJECT / GHOZTTY_SENTRY_URL (the same names the release's
   symbol upload reads, T4105), else from config.json beside the token. A
   missing piece is a named skip, exit 0.
@@ -72,7 +83,11 @@ param(
     # ISO time standing in for now (tests).
     [string]$Now,
     [int]$TimeoutSec = 30,
-    [switch]$DryRun
+    [switch]$DryRun,
+    # set-token: which secret the stdin token is - the Sentry auth token, or
+    # the relay's CRASH_READ_KEY (T4143).
+    [ValidateSet('sentry', 'relay')]
+    [string]$Source = 'sentry'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,6 +107,7 @@ $ReleasePrefix = 'ghoztty-windows@'
 # ---------------------------------------------------------------------------
 function Get-StatePath { Join-Path $StateDir 'state.json' }
 function Get-TokenPath { Join-Path $StateDir 'sentry-token.dpapi' }
+function Get-RelayKeyPath { Join-Path $StateDir 'relay-read-key.dpapi' }
 
 function Read-JsonFile([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return $null }
@@ -119,6 +135,19 @@ function Read-Token {
     catch { return @{ Token = $null; From = "DPAPI store unreadable ($($_.Exception.Message))" } }
 }
 
+function Read-RelayKey {
+    if ($env:GHOZTTY_CRASH_READ_KEY) { return @{ Token = $env:GHOZTTY_CRASH_READ_KEY.Trim(); From = 'GHOZTTY_CRASH_READ_KEY' } }
+    $p = Get-RelayKeyPath
+    if (-not (Test-Path -LiteralPath $p)) { return $null }
+    try {
+        Add-Type -AssemblyName System.Security
+        $plain = [System.Security.Cryptography.ProtectedData]::Unprotect(
+            [System.IO.File]::ReadAllBytes($p), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
+        return @{ Token = $Utf8.GetString($plain).Trim(); From = 'DPAPI store' }
+    }
+    catch { return @{ Token = $null; From = "relay read key DPAPI store unreadable ($($_.Exception.Message))" } }
+}
+
 function Get-CollectorConfig {
     $cfg = Read-JsonFile (Join-Path $StateDir 'config.json')
     $pick = {
@@ -128,7 +157,26 @@ function Get-CollectorConfig {
         if ($cfg -and $cfg.PSObject.Properties[$prop] -and $cfg.$prop) { return ([string]$cfg.$prop).Trim() }
         return $default
     }
+    # THE RELAY (T4143) wins when it is configured: it is the collector the
+    # shipped builds post to today, and a Sentry project is the alternative.
+    $relayUrl = & $pick 'GHOZTTY_CRASH_RELAY_URL' 'relayUrl' ''
+    if ($relayUrl) {
+        $c = [ordered]@{
+            Source   = 'relay'
+            RelayUrl = $relayUrl.TrimEnd('/')
+            Project  = & $pick 'GHOZTTY_CRASH_RELAY_PROJECT' 'relayProject' '1'
+            Org      = 'relay'
+            Token    = $null
+            Missing  = @()
+        }
+        $k = Read-RelayKey
+        if ($k -and $k.Token) { $c.Token = $k.Token }
+        elseif ($k) { $c.Missing += $k.From }
+        else { $c.Missing += 'no relay read key (GHOZTTY_CRASH_READ_KEY, or `crash-intake.ps1 set-token -Source relay`)' }
+        return [pscustomobject]$c
+    }
     $c = [ordered]@{
+        Source  = 'sentry'
         Url     = (& $pick 'GHOZTTY_SENTRY_URL' 'url' 'https://sentry.io').TrimEnd('/')
         Org     = & $pick 'GHOZTTY_SENTRY_ORG' 'org' ''
         Project = & $pick 'GHOZTTY_SENTRY_PROJECT' 'project' ''
@@ -163,25 +211,131 @@ function Invoke-SentryGet([pscustomobject]$Cfg, [string]$PathAndQuery) {
     return ($text | ConvertFrom-Json)
 }
 
-# Returns @{ Issues = [raw]; Events = @{id=raw}; Tags = @{id=raw} } or throws.
+# Returns @{ Issues = [normalized issue]; Count = <issues read> } or throws.
+# Both sources end in the same shape (ConvertTo-Issue / ConvertFrom-RelayReports),
+# so everything after this is source-blind.
 function Read-Collector([pscustomobject]$Cfg) {
     if ($FromFile) {
         $doc = [System.IO.File]::ReadAllText($FromFile, $Utf8) | ConvertFrom-Json
+        # A canned relay listing ({"reports": [...]}) or canned Sentry answers.
+        if ($doc.PSObject.Properties['reports']) {
+            return @{ Issues = @(ConvertFrom-RelayReports @($doc.reports | ForEach-Object { $_ }) 'relay.invalid' '1') }
+        }
         $events = @{}; $tags = @{}
         if ($doc.latestEvents) { foreach ($p in $doc.latestEvents.PSObject.Properties) { $events[$p.Name] = $p.Value } }
         if ($doc.releaseTags) { foreach ($p in $doc.releaseTags.PSObject.Properties) { $tags[$p.Name] = $p.Value } }
-        return @{ Issues = @($doc.issues | ForEach-Object { $_ }); Events = $events; Tags = $tags }
+        return @{ Issues = @($doc.issues | ForEach-Object { $_ } | ForEach-Object { ConvertTo-Issue $_ $events[[string]$_.id] $tags[[string]$_.id] }) }
     }
+    if ($Cfg.Source -eq 'relay') { return @{ Issues = @(ConvertFrom-RelayReports @(Read-RelayReports $Cfg) $Cfg.RelayUrl $Cfg.Project) } }
     $org = [uri]::EscapeDataString($Cfg.Org); $proj = [uri]::EscapeDataString($Cfg.Project)
     $q = [uri]::EscapeDataString('is:unresolved')
     $issues = @(Invoke-SentryGet $Cfg "/api/0/projects/$org/$proj/issues/?query=$q&statsPeriod=14d&limit=100" | ForEach-Object { $_ })
-    $events = @{}; $tags = @{}
+    $out = @()
     foreach ($i in $issues) {
         $id = [string]$i.id
-        $tags[$id] = Invoke-SentryGet $Cfg "/api/0/issues/$([uri]::EscapeDataString($id))/tags/release/"
-        $events[$id] = Invoke-SentryGet $Cfg "/api/0/issues/$([uri]::EscapeDataString($id))/events/latest/"
+        $tags = Invoke-SentryGet $Cfg "/api/0/issues/$([uri]::EscapeDataString($id))/tags/release/"
+        $event = Invoke-SentryGet $Cfg "/api/0/issues/$([uri]::EscapeDataString($id))/events/latest/"
+        $out += ConvertTo-Issue $i $event $tags
     }
-    return @{ Issues = $issues; Events = $events; Tags = $tags }
+    return @{ Issues = $out }
+}
+
+# ---------------------------------------------------------------------------
+# the relay source (T4143)
+# ---------------------------------------------------------------------------
+# Every stored report, oldest first, paged through the relay's read API
+# (relay/crash_read.go). All of them, every run: an issue's count is the
+# number of reports carrying its signature, and the relay's disk cap bounds
+# the list.
+function Read-RelayReports([pscustomobject]$Cfg) {
+    $proj = [uri]::EscapeDataString($Cfg.Project)
+    $headers = @{ Authorization = "Bearer $($Cfg.Token)"; Accept = 'application/json' }
+    $after = ''; $all = @()
+    for ($page = 0; $page -lt 200; $page++) {
+        $uri = '{0}/api/{1}/crash-reports/?limit=500&after={2}' -f $Cfg.RelayUrl, $proj, [uri]::EscapeDataString($after)
+        $resp = Invoke-WebRequest -Uri $uri -Headers $headers -UseBasicParsing -TimeoutSec $TimeoutSec -Method Get
+        $doc = $Utf8.GetString($resp.RawContentStream.ToArray()) | ConvertFrom-Json
+        $all += @($doc.reports | ForEach-Object { $_ })
+        if (-not $doc.more) { return $all }
+        if ([string]$doc.next -eq $after) { throw "relay pager did not advance past '$after'" }
+        $after = [string]$doc.next
+    }
+    throw 'relay listing did not end within 200 pages'
+}
+
+# The `key=value` lines of the client's text report (src/crash/windows_report.zig).
+function Get-ReportFields([string]$Text) {
+    $f = @{}
+    foreach ($line in ([string]$Text -split "`r?`n")) {
+        $k, $v = $line -split '=', 2
+        if ($null -ne $v -and $k -match '^[a-z_]+$' -and -not $f.ContainsKey($k)) { $f[$k] = $v.Trim() }
+    }
+    return $f
+}
+
+# A crash signature from the text report alone: the kind, the exception code
+# and the faulting module+offset. The offset is exact within one release and
+# moves between releases, so the same defect on two releases is two issues
+# until the dump is symbolicated into release-stable frames (T4171).
+function Get-RelaySignature($Report) {
+    $f = Get-ReportFields $Report.report
+    $kind = if ($f['kind']) { $f['kind'] } else { 'unknown' }
+    $code = if ($f['code']) { $f['code'] } else { '' }
+    $codeHex = ([regex]::Match($code, '0x[0-9A-Fa-f]+')).Value.ToUpperInvariant() -replace '^0X', '0x'
+    $codeName = ([regex]::Match($code, '\(([^)]+)\)')).Groups[1].Value
+    $module = if ($f['module']) { $f['module'] } else { '' }
+    if ($kind -eq 'hang') {
+        $tk = if ($f['thread_kind']) { $f['thread_kind'] } else { 'ui' }
+        return [pscustomobject]@{ Sig = "hang|$tk"; Title = "Hang: the $tk thread stopped responding"; Culprit = "$tk thread"; Fields = $f }
+    }
+    if (-not $codeHex -and -not $module) {
+        return [pscustomobject]@{ Sig = "unparsed|$kind"; Title = "Crash report with no exception code ($kind)"; Culprit = '(no text report)'; Fields = $f }
+    }
+    $what = if ($codeName) { "$codeName ($codeHex)" } elseif ($codeHex) { $codeHex } else { 'crash' }
+    $where = if ($module) { $module } else { 'an unknown module' }
+    return [pscustomobject]@{ Sig = "$kind|$codeHex|$module"; Title = "$what at $where"; Culprit = $where; Fields = $f }
+}
+
+function ConvertFrom-RelayReports($Reports, [string]$RelayUrl, [string]$Project) {
+    $groups = [ordered]@{}
+    foreach ($r in @($Reports | Sort-Object { [string]$_.cursor })) {
+        $s = Get-RelaySignature $r
+        if (-not $groups.Contains($s.Sig)) { $groups[$s.Sig] = [pscustomobject]@{ S = $s; Reports = New-Object System.Collections.ArrayList } }
+        [void]$groups[$s.Sig].Reports.Add([pscustomobject]@{ R = $r; S = $s })
+    }
+    $sha = [System.Security.Cryptography.SHA1]::Create()
+    foreach ($sig in $groups.Keys) {
+        $g = $groups[$sig]
+        $hash = (-join ($sha.ComputeHash($Utf8.GetBytes($sig)) | ForEach-Object { $_.ToString('x2') })).Substring(0, 12)
+        $latest = $g.Reports[$g.Reports.Count - 1]
+        $rels = @()
+        foreach ($rg in @($g.Reports | Group-Object { [string]$_.R.release } | Sort-Object Name)) {
+            if (-not $rg.Name) { continue }
+            $last = @($rg.Group | ForEach-Object { [string]$_.R.received } | Sort-Object)[-1]
+            $rels += [pscustomobject]@{ Name = $rg.Name; Count = $rg.Count; LastSeen = $last }
+        }
+        $lf = $latest.S.Fields
+        $frames = @()
+        foreach ($k in 'kind', 'code', 'module', 'address', 'access', 'thread_kind', 'hung_s', 'build', 'mode', 'commit', 'os_build') {
+            if ($lf[$k]) { $frames += "$k=$($lf[$k])" }
+        }
+        [pscustomobject]@{
+            Key       = "relay:$hash"
+            Id        = $hash
+            ShortId   = ''
+            Title     = $g.S.Title
+            Culprit   = $g.S.Culprit
+            Count     = $g.Reports.Count
+            Users     = -1
+            FirstSeen = [string]$g.Reports[0].R.received
+            LastSeen  = [string]$latest.R.received
+            Substatus = ''
+            Link      = '{0}/api/{1}/crash-reports/{2}/minidump.dmp' -f $RelayUrl, $Project, $latest.R.id
+            Releases  = $rels
+            Frames    = $frames
+            Signature = $sig
+        }
+    }
 }
 
 # The crashing thread's frames, innermost first: the exception entry's
@@ -305,6 +459,8 @@ function Get-FixVersion([string[]]$Commits) {
     return $best
 }
 
+function Format-Users([int]$N, [string]$Noun = 'user(s)') { if ($N -lt 0) { return 'users unknown' } return ('{0} {1}' -f $N, $Noun) }
+
 function Format-Card([pscustomobject]$I) {
     $rels = (@($I.Releases | ForEach-Object { if ($_.Count) { '{0} ({1})' -f $_.Name, $_.Count } else { $_.Name } }) -join ', ')
     $lines = @(
@@ -314,10 +470,10 @@ function Format-Card([pscustomobject]$I) {
         ''
         ('- **Collector issue:** [{0}]({1})' -f $(if ($I.ShortId) { $I.ShortId } else { $I.Key }), $I.Link)
         ('- **Where:** `{0}`' -f $I.Culprit)
-        ('- **Events:** {0} from {1} user(s); first seen {2}, last seen {3}' -f $I.Count, $I.Users, $I.FirstSeen, $I.LastSeen)
+        ('- **Events:** {0} from {1}; first seen {2}, last seen {3}' -f $I.Count, (Format-Users $I.Users), $I.FirstSeen, $I.LastSeen)
         ('- **Releases:** {0}' -f $(if ($rels) { $rels } else { 'unknown' }))
         ''
-        'Top frames of the latest event, innermost first:'
+        $(if ($I.Key.StartsWith('relay:')) { 'The latest report''s crash fields (its text report; the dump is the link above, and T4171 symbolicates it):' } else { 'Top frames of the latest event, innermost first:' })
         ''
         '```'
     )
@@ -352,15 +508,17 @@ switch ($Command) {
         Add-Type -AssemblyName System.Security
         $blob = [System.Security.Cryptography.ProtectedData]::Protect($Utf8.GetBytes($tok), $null, [System.Security.Cryptography.DataProtectionScope]::CurrentUser)
         if (-not (Test-Path -LiteralPath $StateDir)) { New-Item -ItemType Directory -Force -Path $StateDir | Out-Null }
-        [System.IO.File]::WriteAllBytes((Get-TokenPath), $blob)
-        Write-Output ("crash-intake: token stored (DPAPI, this user only) at {0}" -f (Get-TokenPath))
+        $dest = if ($Source -eq 'relay') { Get-RelayKeyPath } else { Get-TokenPath }
+        [System.IO.File]::WriteAllBytes($dest, $blob)
+        Write-Output ("crash-intake: {0} stored (DPAPI, this user only) at {1}" -f $(if ($Source -eq 'relay') { 'relay read key' } else { 'token' }), $dest)
         exit 0
     }
 
     { $_ -in 'check', 'status' } {
         $cfg = Get-CollectorConfig
         if ($cfg.Missing.Count -gt 0) {
-            Write-Output ("CRASH INTAKE SKIP: no crash collector to read - {0}. Today's collector is the relay, which stores reports and has no issues API (T4143); a Sentry project switches this on." -f ($cfg.Missing -join '; '))
+            $hint = if ($cfg.Source -eq 'relay') { 'the relay is configured; store its CRASH_READ_KEY with set-token -Source relay' } else { "today's collector is the relay: set GHOZTTY_CRASH_RELAY_URL (or relayUrl in config.json) and its read key (T4143), or configure a Sentry project" }
+            Write-Output ("CRASH INTAKE SKIP: no crash collector to read - {0}. {1}." -f ($cfg.Missing -join '; '), $hint)
             exit 0
         }
         $st = Read-JsonFile (Get-StatePath)
@@ -402,8 +560,7 @@ switch ($Command) {
 
         $filed = @(); $updated = 0; $reopened = @(); $unchanged = 0; $deferred = 0; $ignored = 0; $noted = 0
         foreach ($raw in $src.Issues) {
-            $id = [string]$raw.id
-            $I = ConvertTo-Issue $raw $src.Events[$id] $src.Tags[$id]
+            $I = $raw
             # Windows releases only: the Mac seat may share the project (T4108).
             if (-not (@($I.Releases | Where-Object { $_.Name.StartsWith($ReleasePrefix) }).Count)) { $ignored++; continue }
 
@@ -418,7 +575,7 @@ switch ($Command) {
                 $title = 'Crash: {0}' -f $I.Title
                 if ($title.Length -gt 140) { $title = $title.Substring(0, 137) + '...' }
                 $title += $(if ($I.ShortId) { " ($($I.ShortId))" } else { '' })
-                $summary = 'Filed by crash intake (T4106) from collector issue {0}: {1} event(s) from {2} user(s) on {3}, last seen {4}. The crashing frames and the link are under Crash report; fetch the dump and its release symbols, find the cause, fix it with a test that reproduces it.' -f $I.Key, $I.Count, $I.Users, $relText, $I.LastSeen
+                $summary = 'Filed by crash intake (T4106) from collector issue {0}: {1} event(s) from {2} on {3}, last seen {4}. The crashing frames and the link are under Crash report; fetch the dump and its release symbols, find the cause, fix it with a test that reproduces it.' -f $I.Key, $I.Count, (Format-Users $I.Users), $relText, $I.LastSeen
                 if ($DryRun) { Write-Output ("  WOULD FILE {0} {1}" -f $I.Key, $title); $filed += 'T?'; continue }
                 $r = Invoke-Tasks @('new', '-Title', $title, '-Summary', $summary, '-Priority', 'P0', '-Tags', 'fix', '-Seat', 'win', '-UserReport', '-NoSimilarCheck')
                 $m = [regex]::Match($r.Text, 'created (T\d+)')
@@ -452,7 +609,7 @@ switch ($Command) {
                 }
                 if ($I.Count -gt $prevCount) {
                     $why = if ($card.Status -notmatch '^done') { "card is $($card.Status)" } elseif ($fixV) { "no event from a release at or past win-v$fixV" } else { 'the fix is not in a release yet' }
-                    $note = 'crash-intake: {0} now {1} events ({2} users), last seen {3} on {4} - not reopened: {5}' -f $I.Key, $I.Count, $I.Users, $I.LastSeen, $relText, $why
+                    $note = 'crash-intake: {0} now {1} events ({2}), last seen {3} on {4} - not reopened: {5}' -f $I.Key, $I.Count, (Format-Users $I.Users 'users'), $I.LastSeen, $relText, $why
                     if (-not $DryRun) { [void](Invoke-Tasks @('note', $card.Id, '-Text', $note)) }
                     $noted++
                     Write-Output ("  NOTED {0} (closed; {1})" -f $card.Id, $why)
@@ -466,7 +623,7 @@ switch ($Command) {
 
             # Open card.
             if ($I.Count -gt $prevCount) {
-                $note = 'crash-intake: {0} now {1} events ({2} users, was {3}), last seen {4} on {5}' -f $I.Key, $I.Count, $I.Users, $prevCount, $I.LastSeen, $relText
+                $note = 'crash-intake: {0} now {1} events ({2}, was {3}), last seen {4} on {5}' -f $I.Key, $I.Count, (Format-Users $I.Users 'users'), $prevCount, $I.LastSeen, $relText
                 if (-not $DryRun) { [void](Invoke-Tasks @('note', $card.Id, '-Text', $note)) }
                 $updated++
                 Write-Output ("  UPDATED {0} {1}: {2} -> {3} events" -f $card.Id, $I.Key, $prevCount, $I.Count)

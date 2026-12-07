@@ -296,6 +296,23 @@ Sentry project works, and so does this relay. See `crash_ingest.go`.
 | `CRASH_MAX_BYTES` | 80 MiB | One report's body; larger is 413 and nothing is kept. |
 | `CRASH_MAX_TOTAL_BYTES` | 4 GiB | Everything under `CRASH_DIR`; past it new reports are 507. |
 | `RATELIMIT_CRASH_PER_MIN` | `6` | Reports per client IP per minute (429). |
+| `CRASH_READ_KEY` | *(unset = no read side)* | The SECRET Bearer token the loop's crash intake reads reports with (T4143). Never in a build, unlike `CRASH_INGEST_KEY`, which cannot read. |
+
+Reading them back (`crash_read.go`, T4143), both with
+`Authorization: Bearer $CRASH_READ_KEY`, both 404 while that key is unset:
+
+- `GET /api/1/crash-reports/?after=<cursor>&limit=<n>` - stored reports,
+  oldest first (`limit` default 100, capped at 500): id, kind, received time,
+  release, the `sentry[...]` fields, the stored files with sizes, and the text
+  report inline (exception code, faulting module). `next` is the cursor to
+  pass as `after`; `more` says another page exists.
+- `GET /api/1/crash-reports/<id>/<file>` - one stored file by the name the
+  listing gave (`minidump.dmp` for cdb). Nothing outside that list is served.
+
+The relay does not group reports into issues; `scripts\crash-intake.ps1` does
+(one per crash signature) and files the parity cards. Point it at the relay
+with `GHOZTTY_CRASH_RELAY_URL=https://<relay-host>` on the loop box and store
+the key with `crash-intake.ps1 set-token -Source relay` (DPAPI, key on stdin).
 
 Turning it on (on the VM, then one repo variable):
 
@@ -306,6 +323,8 @@ sudo systemctl restart ghoztty-relay        # after deploying a relay build with
 curl -s -o /dev/null -w '%{http_code}\n' -X POST "https://<relay-host>/api/1/envelope/?sentry_key=$KEY" --data-binary '{}'
 # expect 200 (a test report lands in CRASH_DIR; delete it)
 gh variable set GHOZTTY_CRASH_DSN --repo dzearing/ghoztty --body "https://$KEY@<relay-host>/1"
+# the read side, for the loop's crash intake:
+echo "CRASH_READ_KEY=$(openssl rand -hex 32)" | sudo tee -a /etc/ghoztty-relay.env && sudo systemctl restart ghoztty-relay
 ```
 
 The next release bakes that DSN in. Caddy needs no change: everything that is

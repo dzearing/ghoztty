@@ -164,6 +164,10 @@ type Config struct {
 	CrashMaxTotalBytes int64
 	// RateCrashPerMin is reports per IP per minute (RATELIMIT_CRASH_PER_MIN, default 6).
 	RateCrashPerMin int
+	// CrashReadKey is the SECRET bearer token the loop's crash intake reads
+	// stored reports with (crash_read.go, T4143). Unlike CrashIngestKey it is
+	// never shipped in a build. Empty disables the read routes (404).
+	CrashReadKey string // CRASH_READ_KEY
 }
 
 // LoadConfig reads configuration from the environment, applying defaults.
@@ -201,6 +205,7 @@ func LoadConfig() *Config {
 	cfg.CrashMaxBytes = int64(getenvInt("CRASH_MAX_BYTES", 80<<20))
 	cfg.CrashMaxTotalBytes = int64(getenvInt("CRASH_MAX_TOTAL_BYTES", 4<<30))
 	cfg.RateCrashPerMin = getenvInt("RATELIMIT_CRASH_PER_MIN", 6)
+	cfg.CrashReadKey = strings.TrimSpace(os.Getenv("CRASH_READ_KEY"))
 
 	for _, e := range strings.Split(os.Getenv("ALLOWED_EMAILS"), ",") {
 		e = strings.ToLower(strings.TrimSpace(e))
