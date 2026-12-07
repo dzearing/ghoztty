@@ -1,0 +1,9 @@
+{
+  "version": "1.57.33",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Ghoztty-Setup.exe installs the side-by-side layout: the release builds it around the portable ZIP instead of the MSI." }
+      ] }
+  ]
+}
