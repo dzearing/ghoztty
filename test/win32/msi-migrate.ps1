@@ -15,8 +15,10 @@
 #   A  the package: the published MSI, rewritten, and the T3394 refusal
 #   B  install it for real (msiexec exit 0): an MSI root, one registered product
 #   R  refusals that leave the MSI install exactly as it was:
-#        R1 a Debug build refuses the SHIPPING product (the user's real code,
-#           against a scratch root, with msiexec stubbed as a second fence)
+#        R1 a Debug build refuses a product registered under a refused
+#           UpgradeCode: the throwaway, named by the T4174 seam (always), and
+#           the user's real shipping product when one is registered - against
+#           a scratch root, with msiexec stubbed as a second fence
 #        R2 a release ZIP from before T4163 (no root images)
 #        R3 NEGATIVE CONTROL: msiexec "fails" (the debug seam answers 1603) -
 #           every file is put back, no current.json, no app-<v>, the product
@@ -252,17 +254,31 @@ Assert ((Get-ShortcutTarget $shortcut) -ieq (Join-Path $installDir 'ghoztty.exe'
 
 # ============================================================ R. refusals
 Write-Host "`n-- R. refusals leave the MSI install as it was --"
+# R1 (T4174): the refusal is proven against a product this run installed, so
+# it runs on every box. GHOZTTY_MSI_MIGRATE_ALSO_REFUSE_UPGRADE names the
+# throwaway's UpgradeCode as one more the Debug build refuses; the guard walks
+# Windows Installer's registrations for it exactly as it does for the shipping
+# code. The target is a scratch root, and msiexec is stubbed as a second fence.
+$scratch = Join-Path $work 'r1-root'
+Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
+New-Item -ItemType Directory -Force $scratch | Out-Null
+$throwawayUpgrade = Get-MsiProperty -Msi $msi -Name 'UpgradeCode'
+$r = Invoke-Migrate "$scratch|$zip|$NewVersion|$productCode" @{ GHOZTTY_MSI_MIGRATE_FORCE_CODE = '0'; GHOZTTY_MSI_MIGRATE_ALSO_REFUSE_UPGRADE = $throwawayUpgrade }
+Assert (($r.Code -eq 1) -and ($r.Err -match 'MSI MIGRATE FAILED ShippingProduct')) "R1: a Debug build refuses a product registered under a refused UpgradeCode (code=$($r.Code))"
+Assert (@(Get-ChildItem $scratch -Force).Count -eq 0) 'R1: and wrote nothing'
+Test-MsiIntact -Code $productCode -Label 'R1'
+# A seam value that is not an UpgradeCode refuses too, rather than reading as "none".
+$r = Invoke-Migrate "$scratch|$zip|$NewVersion|$productCode" @{ GHOZTTY_MSI_MIGRATE_FORCE_CODE = '0'; GHOZTTY_MSI_MIGRATE_ALSO_REFUSE_UPGRADE = 'not-a-code' }
+Assert (($r.Code -eq 1) -and ($r.Err -match 'MSI MIGRATE FAILED ShippingProduct')) "R1: a malformed refused UpgradeCode refuses (code=$($r.Code))"
+Assert (@(Get-ChildItem $scratch -Force).Count -eq 0) 'R1: and wrote nothing'
+# And the user's real shipping product, when this box still has one.
 $userCodes = @(Get-UserProductCodes)
 if ($userCodes.Count -gt 0) {
-    $scratch = Join-Path $work 'r1-root'
-    Remove-Item $scratch -Recurse -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force $scratch | Out-Null
-    # Second fence: msiexec is stubbed, so even a broken guard runs nothing.
     $r = Invoke-Migrate "$scratch|$zip|$NewVersion|$($userCodes[0])" @{ GHOZTTY_MSI_MIGRATE_FORCE_CODE = '0' }
-    Assert (($r.Code -eq 1) -and ($r.Err -match 'MSI MIGRATE FAILED ShippingProduct')) "R1: a Debug build refuses the shipping product (code=$($r.Code))"
+    Assert (($r.Code -eq 1) -and ($r.Err -match 'MSI MIGRATE FAILED ShippingProduct')) "R1: a Debug build refuses the user's shipping product (code=$($r.Code))"
     Assert (@(Get-ChildItem $scratch -Force).Count -eq 0) 'R1: and wrote nothing'
 } else {
-    Skip 'R1: no shipping product is registered for this user to be refused'
+    Write-Host '  R1: no shipping product is registered for this user; the throwaway refusal above stands in for it'
 }
 
 $r = Invoke-Migrate "$installDir|$zipOld|$NewVersion|$productCode" @{ GHOZTTY_MSI_MIGRATE_FORCE_CODE = '0' }

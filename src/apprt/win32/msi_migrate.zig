@@ -45,7 +45,7 @@
 //! through the new root launcher. The DEBUG-ONLY entry
 //! `GHOZTTY_MSI_MIGRATE=<root>|<zip>|<version>|<productcode>` stays for
 //! `test\win32\msi-migrate.ps1`. A Debug build refuses the shipping product
-//! outright (`refuseShippingProduct`): a dev build never uninstalls the
+//! outright (`refuseProduct`): a dev build never uninstalls the
 //! user's terminal.
 
 const std = @import("std");
@@ -79,6 +79,13 @@ pub const aside_marker = ".msi-old-";
 /// The shipping product's UpgradeCode (build-msi.sh). A Debug build refuses
 /// any product registered under it.
 pub const shipping_upgrade_code = "{5EB02044-7F06-498B-B7A9-7EFD65486CFB}";
+
+/// DEBUG-ONLY seam (T4174): one MORE UpgradeCode whose products a Debug build
+/// refuses exactly as it refuses the shipping one. It only ever widens the
+/// refusal - the shipping code is checked first, whatever it says - so the
+/// acceptance can prove the refusal against a throwaway product it installed
+/// itself, on a box where the user's install is no longer an MSI product.
+pub const refuse_seam_var = "GHOZTTY_MSI_MIGRATE_ALSO_REFUSE_UPGRADE";
 
 /// How long msiexec may take to remove the product.
 pub const max_msiexec_ms: u32 = 5 * 60 * 1000;
@@ -269,7 +276,7 @@ pub const Context = struct {
 pub fn migrate(arena: Allocator, ctx: Context, spec: Spec) MigrateError!Outcome {
     if (layout.parseVersion(spec.version) == null) return error.BadVersion;
     if (!isProductCode(spec.product_code)) return error.BadProductCode;
-    if (ctx.debug and refuseShippingProduct(arena, spec.product_code)) {
+    if (ctx.debug and refuseProduct(arena, spec.product_code)) {
         log.err("msi migrate: {s} is registered under the shipping UpgradeCode; a Debug build never removes it", .{spec.product_code});
         return error.ShippingProduct;
     }
@@ -615,11 +622,23 @@ fn msiProductName(arena: Allocator, product_code: []const u8) ?[]const u8 {
     return std.unicode.wtf16LeToWtf8Alloc(arena, buf[0..len]) catch null;
 }
 
-/// Whether `product_code` is one of the products registered under the
-/// shipping UpgradeCode. A lookup that cannot be made refuses too.
-fn refuseShippingProduct(arena: Allocator, product_code: []const u8) bool {
+/// Whether a Debug build must refuse `product_code`: it is registered under
+/// the shipping UpgradeCode, or under the one `refuse_seam_var` names (T4174).
+/// A lookup that cannot be made refuses too, and so does a seam value that is
+/// not an UpgradeCode.
+fn refuseProduct(arena: Allocator, product_code: []const u8) bool {
+    if (registeredUnder(arena, shipping_upgrade_code, product_code)) return true;
+    const extra = std.process.getEnvVarOwned(arena, refuse_seam_var) catch return false;
+    if (extra.len == 0) return false;
+    if (!isProductCode(extra)) return true;
+    return registeredUnder(arena, extra, product_code);
+}
+
+/// Whether `product_code` is one of the products registered under
+/// `upgrade_code`. A lookup that cannot be made answers yes.
+fn registeredUnder(arena: Allocator, upgrade_code: []const u8, product_code: []const u8) bool {
     const api = Msi.load() orelse return true;
-    const upgrade_w = std.unicode.utf8ToUtf16LeAllocZ(arena, shipping_upgrade_code) catch return true;
+    const upgrade_w = std.unicode.utf8ToUtf16LeAllocZ(arena, upgrade_code) catch return true;
     var i: u32 = 0;
     while (i < 64) : (i += 1) {
         var buf: [39]u16 = undefined;
