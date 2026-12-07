@@ -21955,10 +21955,9 @@ fn paintUpdateDot(
 /// brush so the rim cannot read as a second color at fractional scales.
 fn fillEllipse(hdc: w32.HDC, r: icon_button.Rect, color: color_math.Rgb) void {
     const ref = w32.RGB(color.r, color.g, color.b);
-    const brush = w32.CreateSolidBrush(ref) orelse return;
-    defer _ = w32.DeleteObject(brush);
-    const pen = w32.CreatePen(w32.PS_SOLID, 1, ref) orelse return;
-    defer _ = w32.DeleteObject(pen);
+    // Cached (T2998): the strip paints these dots every frame.
+    const brush = brush_cache.solidBrush(ref) orelse return;
+    const pen = brush_cache.pen(w32.PS_SOLID, 1, ref) orelse return;
     const ob = w32.SelectObject(hdc, brush);
     const op = w32.SelectObject(hdc, pen);
     _ = w32.Ellipse(hdc, r.left, r.top, r.right, r.bottom);
@@ -22005,8 +22004,7 @@ fn paintIconButton(
         const f = icon_button.fillRegion(ib, box);
         if (w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse)) |rgn| {
             defer _ = w32.DeleteObject(rgn);
-            if (w32.CreateSolidBrush(color)) |brush| {
-                defer _ = w32.DeleteObject(@ptrCast(brush));
+            if (brush_cache.solidBrush(color)) |brush| {
                 _ = w32.FillRgn(mem_dc, rgn, @ptrCast(brush));
             }
         }

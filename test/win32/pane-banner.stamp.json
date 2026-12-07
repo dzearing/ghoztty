@@ -1,10 +1,10 @@
 {
     "guard":  "pane-banner",
     "script":  "test/win32/pane-banner.ps1",
-    "generated":  "2026-12-07T06:31:00-08:00",
-    "commit":  "be5f5b708d",
+    "generated":  "2026-12-07T13:07:09-08:00",
+    "commit":  "e72bdb11ce",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerPane.zig"
+                        "src/apprt/win32/BannerOverlay.zig"
                     ],
     "files":  {
                   "src/apprt/win32/banner_card.zig":  "9697c5e10f7cbd77852c8d9318f8f1e65bffb6e934d6c8a673ccefc4ae5cb53f",
@@ -14,7 +14,7 @@
                   "src/apprt/win32/banner_markdown.zig":  "0c30c9bc6353310c3e8c7cf4940e010df8a818e106630daf38710f946329f51c",
                   "src/apprt/win32/BannerDialog.zig":  "4bd17f175a1edac2f80752b525f38044cdb579755c7f23a296962e966a8ef1c0",
                   "src/apprt/win32/BannerFreeze.zig":  "5e3e319e25bc29776558711cf4b98a034ff49c8b4228c19f8d3189cce76e057b",
-                  "src/apprt/win32/BannerOverlay.zig":  "6901af4d61bd65a378058a21b493f6a683ea6b768abb934ec38ca8ece3bc7786",
+                  "src/apprt/win32/BannerOverlay.zig":  "b9e2980e209cc9ad86f807c8d6a53251896443a1d492d6c8e51b130bcca29bef",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
                   "src/apprt/win32/ViewerPane.zig":  "4dd96fc9d4fb7c818e4e198985d201204bcfa66e55eb20d9b86a4514807fcb9d",
                   "test/win32/pane-banner.ps1":  "459c8e4223ccd3137175f4f77478fd597089a6c26a0d1b36617da071f6b49611"

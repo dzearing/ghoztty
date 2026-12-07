@@ -34,6 +34,7 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const w32 = @import("win32.zig");
+const brush_cache = @import("brush_cache.zig");
 const FrameClock = @import("FrameClock.zig");
 const pane_clip = @import("pane_clip.zig");
 const chrome_fanout = @import("chrome_fanout.zig");
@@ -1704,8 +1705,7 @@ pub const BannerOverlay = struct {
     ) void {
         if (w <= 0) return;
         const u = banner_layout.linkUnderline(text_y, text_h, self.scale);
-        const brush = w32.CreateSolidBrush(self.link_fg) orelse return;
-        defer _ = w32.DeleteObject(@ptrCast(brush));
+        const brush = brush_cache.solidBrush(self.link_fg) orelse return;
         if (solid) {
             var r: w32.RECT = .{
                 .left = x,
@@ -1753,8 +1753,8 @@ pub const BannerOverlay = struct {
         else
             self.overStrip(self.fg_rgb, 0.55);
 
-        const fill = w32.CreateSolidBrush(fill_ref);
-        const pen = w32.CreatePen(0, 1, border_ref); // PS_SOLID
+        const fill = brush_cache.solidBrush(fill_ref);
+        const pen = brush_cache.pen(0, 1, border_ref); // PS_SOLID
         if (fill != null and pen != null) {
             const prev_brush = w32.SelectObject(hdc, @ptrCast(fill.?));
             const prev_pen = w32.SelectObject(hdc, pen.?);
@@ -1762,11 +1762,9 @@ pub const BannerOverlay = struct {
             _ = w32.SelectObject(hdc, prev_pen);
             _ = w32.SelectObject(hdc, prev_brush);
         }
-        if (fill) |b| _ = w32.DeleteObject(@ptrCast(b));
-        if (pen) |p| _ = w32.DeleteObject(p);
 
         if (checked) {
-            const check_pen = w32.CreatePen(0, @max(1, self.px(1.6)), w32.RGB(GREEN.r, GREEN.g, GREEN.b));
+            const check_pen = brush_cache.pen(0, @max(1, self.px(1.6)), w32.RGB(GREEN.r, GREEN.g, GREEN.b));
             if (check_pen) |p| {
                 const prev_pen = w32.SelectObject(hdc, p);
                 const fx: f32 = @floatFromInt(x);
@@ -1776,7 +1774,6 @@ pub const BannerOverlay = struct {
                 _ = w32.LineTo(hdc, @intFromFloat(fx + fs * 0.44), @intFromFloat(fy + fs * 0.72));
                 _ = w32.LineTo(hdc, @intFromFloat(fx + fs * 0.76), @intFromFloat(fy + fs * 0.30));
                 _ = w32.SelectObject(hdc, prev_pen);
-                _ = w32.DeleteObject(p);
             }
         }
         return side;
@@ -2257,13 +2254,12 @@ pub const BannerOverlay = struct {
     }
 
     fn drawHLine(self: *BannerOverlay, hdc: w32.HDC, x1: i32, x2: i32, y: i32) void {
-        const pen = w32.CreatePen(0, 1, self.divider); // PS_SOLID
+        const pen = brush_cache.pen(0, 1, self.divider); // PS_SOLID
         if (pen) |p| {
             const prev = w32.SelectObject(hdc, p);
             _ = w32.MoveToEx(hdc, x1, y, null);
             _ = w32.LineTo(hdc, x2, y);
             _ = w32.SelectObject(hdc, prev);
-            _ = w32.DeleteObject(p);
         }
     }
 
@@ -2319,8 +2315,8 @@ pub const BannerOverlay = struct {
                         // is a filled circle.
                         const mx = x0 + @divTrunc(gutter - dot, 2);
                         const my = y + @divTrunc(line_h - dot, 2);
-                        const brush = w32.CreateSolidBrush(self.secondary());
-                        const pen = w32.CreatePen(0, 1, self.secondary());
+                        const brush = brush_cache.solidBrush(self.secondary());
+                        const pen = brush_cache.pen(0, 1, self.secondary());
                         if (brush != null and pen != null) {
                             const pb = w32.SelectObject(hdc, @ptrCast(brush.?));
                             const pp = w32.SelectObject(hdc, pen.?);
@@ -2328,8 +2324,6 @@ pub const BannerOverlay = struct {
                             _ = w32.SelectObject(hdc, pp);
                             _ = w32.SelectObject(hdc, pb);
                         }
-                        if (brush) |b| _ = w32.DeleteObject(@ptrCast(b));
-                        if (pen) |p| _ = w32.DeleteObject(p);
                     },
                     .ordered => |n| {
                         var buf: [12]u8 = undefined;
@@ -3012,8 +3006,7 @@ pub const BannerOverlay = struct {
             const f = icon_button.fillRegion(ib, box);
             if (w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse)) |rgn| {
                 defer _ = w32.DeleteObject(rgn);
-                if (w32.CreateSolidBrush(color)) |brush| {
-                    defer _ = w32.DeleteObject(@ptrCast(brush));
+                if (brush_cache.solidBrush(color)) |brush| {
                     _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
                 }
             }

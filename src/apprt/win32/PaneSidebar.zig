@@ -39,6 +39,7 @@ const build_config = @import("../../build_config.zig");
 const Allocator = std.mem.Allocator;
 
 const w32 = @import("win32.zig");
+const brush_cache = @import("brush_cache.zig");
 const clipboard_open = @import("clipboard_open.zig");
 const FrameClock = @import("FrameClock.zig");
 const frame_clock = @import("frame_clock.zig");
@@ -2553,16 +2554,14 @@ fn theme(self: *const PaneSidebar) Theme {
 }
 
 fn fillRect(hdc: w32.HDC, r: pane_sidebar.Rect, color: u32) void {
-    const brush = w32.CreateSolidBrush(color) orelse return;
-    defer _ = w32.DeleteObject(@ptrCast(brush));
+    const brush = brush_cache.solidBrush(color) orelse return;
     var rr = w32.RECT{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
     _ = w32.FillRect(hdc, &rr, brush);
 }
 
 /// `r`'s rounded outline, `width` thick, drawn inside it.
 fn strokeRound(hdc: w32.HDC, r: pane_sidebar.Rect, radius: i32, color: u32, width: i32) void {
-    const pen = w32.CreatePen(PS_INSIDEFRAME, width, color) orelse return;
-    defer _ = w32.DeleteObject(pen);
+    const pen = brush_cache.pen(PS_INSIDEFRAME, width, color) orelse return;
     const old_brush = w32.SelectObject(hdc, w32.GetStockObject(w32.NULL_BRUSH));
     defer _ = w32.SelectObject(hdc, old_brush);
     const old_pen = w32.SelectObject(hdc, pen);
@@ -2575,8 +2574,7 @@ const PS_INSIDEFRAME: i32 = 6;
 fn fillRound(hdc: w32.HDC, r: pane_sidebar.Rect, radius: i32, color: u32) void {
     const rgn = w32.CreateRoundRectRgn(r.left, r.top, r.right + 1, r.bottom + 1, 2 * radius, 2 * radius) orelse return;
     defer _ = w32.DeleteObject(rgn);
-    const brush = w32.CreateSolidBrush(color) orelse return;
-    defer _ = w32.DeleteObject(@ptrCast(brush));
+    const brush = brush_cache.solidBrush(color) orelse return;
     _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
 }
 

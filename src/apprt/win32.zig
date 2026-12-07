@@ -84,6 +84,8 @@ test {
     _ = @import("win32/session_roster_paint.zig");
     _ = @import("win32/confirm_dialog_layout.zig");
     _ = @import("win32/confirm_dialog_window.zig");
+    // The shared GDI brush/pen cache the chrome painters use (T2998).
+    _ = @import("win32/brush_cache.zig");
     // The one place the viewer runs `git` (T636), and since T818 the one place
     // a wedged git is given up on. Listed in its own right for the reason this
     // list exists: ViewerPane already imported it, so it compiled, and its
