@@ -919,3 +919,12 @@ as the digest that showed them.
 - See exactly what a crash report sends (new angle on the crash report that files itself: "show me" opens the report in a viewer with removed parts marked)
 - A frozen app comes back with every session (new angle on coming back after a crash: a frozen window restarts itself, re-attaches every session, and says it froze and when)
 - A freeze tells you what froze (the launch after a hang names the part that stopped and whether a newer release fixes it)
+
+## 2026-12-07
+
+- Click a path printed before you changed folder (a relative path in old output opens from the folder the command ran in, not the current one)
+- Why does it work in that pane? Compare two environments (new angle on this pane's environment in a side pane: two panes, only the variables that differ)
+- Back to the folder I was just in (Alt+Left/Right walk the pane's folder history like Explorer's back button)
+- Where the time went in this output (the scrollbar marks the pauses inside a long command's output; click to land on the line it waited after)
+- Try the new version in one window first (new angle on seeing an update before you take it: side-by-side keeps both versions, so one window opens on the new one)
+- The first launch after an update is as fast as any other (new angle on a pre-warmed first window: the unpacked update reads its own files in the background so a virus scan never lands on the first click)
