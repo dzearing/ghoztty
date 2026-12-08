@@ -1,14 +1,14 @@
 {
     "guard":  "agent-pipe",
     "script":  "test/win32/agent-pipe.ps1",
-    "generated":  "2026-11-22T09:31:16-08:00",
-    "commit":  "14b236f46",
+    "generated":  "2026-12-07T21:45:55-08:00",
+    "commit":  "957fe370c2",
     "uncommitted":  [
-
+                        "src/remote/pipe_stream.zig"
                     ],
     "files":  {
                   "src/cli/sessions.zig":  "dbc27e6b3e4ab7bb56e505b9368641029b5835d6be002978cff2cb4f2cbee915",
-                  "src/remote/pipe_stream.zig":  "8567c09a0a231520224bd07e2dea247094273ec7a584cdc4cda9c7dbbbc7b1db",
+                  "src/remote/pipe_stream.zig":  "9ef7c7af18429ed16c700abadd9dd6529fd7db02a57e23c3123c65aad973a233",
                   "test/win32/agent-pipe.ps1":  "19720721076a90b8beb2380fccb59ec6019c22eaf5d872b5738977d938b6884b"
               },
     "code":  {

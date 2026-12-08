@@ -1,16 +1,16 @@
 {
     "guard":  "session-relaunch",
     "script":  "test/win32/session-relaunch-notify.ps1",
-    "generated":  "2026-12-07T21:01:19-08:00",
-    "commit":  "e525058cc7",
+    "generated":  "2026-12-07T21:53:02-08:00",
+    "commit":  "957fe370c2",
     "uncommitted":  [
-                        "src/termio/Remote.zig"
+                        "src/remote/pipe_stream.zig"
                     ],
     "files":  {
                   "src/apprt/win32/layout_refresh.zig":  "aa275cb7cdaeb39821a60fed42c57ea2928e5b024db5a523ef0e9aed24131f94",
                   "src/apprt/win32/session_layout.zig":  "d679844c7039cbdb10e7772229aac91e0db1dcce40ca13fe056b52ce06fedf97",
                   "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
-                  "src/remote/pipe_stream.zig":  "8567c09a0a231520224bd07e2dea247094273ec7a584cdc4cda9c7dbbbc7b1db",
+                  "src/remote/pipe_stream.zig":  "9ef7c7af18429ed16c700abadd9dd6529fd7db02a57e23c3123c65aad973a233",
                   "src/termio/Remote.zig":  "995c09628630fbed3cc3f328b5a676e3459eab0dbcb71f593c0699d6874ed02c",
                   "src/termio/session_notice.zig":  "1aa4830a68bd520fa8f3114d44499bec8442be4fa8309afa3fe17fe5bc211728",
                   "test/win32/lib/RebootShape.ps1":  "6f38d632f286dc5514f3e7973f82bcb7481953e17a20aa8215f631b8521a5c45",

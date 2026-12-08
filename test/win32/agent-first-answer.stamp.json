@@ -1,14 +1,14 @@
 {
     "guard":  "agent-first-answer",
     "script":  "test/win32/agent-first-answer.ps1",
-    "generated":  "2026-12-05T06:08:15-08:00",
-    "commit":  "5e8bd6e7fa",
+    "generated":  "2026-12-07T21:46:25-08:00",
+    "commit":  "957fe370c2",
     "uncommitted":  [
-                        "src/remote/agent/holder_adopt.zig"
+                        "src/remote/pipe_stream.zig"
                     ],
     "files":  {
                   "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
-                  "src/remote/pipe_stream.zig":  "8567c09a0a231520224bd07e2dea247094273ec7a584cdc4cda9c7dbbbc7b1db",
+                  "src/remote/pipe_stream.zig":  "9ef7c7af18429ed16c700abadd9dd6529fd7db02a57e23c3123c65aad973a233",
                   "test/win32/agent-first-answer.ps1":  "9c9f092829b9334f23e2bbd700cd98339d2946cce8757548fa9a32b5191e9a3d"
               },
     "code":  {

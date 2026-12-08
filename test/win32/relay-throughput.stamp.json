@@ -1,10 +1,10 @@
 {
     "guard":  "relay-throughput",
     "script":  "test/win32/pane-ingest-ab.ps1",
-    "generated":  "2026-12-07T20:29:30-08:00",
-    "commit":  "c7247dd201",
+    "generated":  "2026-12-07T21:48:28-08:00",
+    "commit":  "957fe370c2",
     "uncommitted":  [
-                        "src/remote/agent/pty_holder_child.zig"
+                        "src/remote/pipe_stream.zig"
                     ],
     "files":  {
                   "src/os/power.zig":  "e885aa82fc39a006827d097d50fd9fd53168bdb1cddca564c69baf75bfee264f",
@@ -12,7 +12,7 @@
                   "src/remote/agent/pty_host.zig":  "eb7ba9a88d3eed1c4d7004dc0d701fa1d71b423ca284bcf820d4a6a1fbffc7f5",
                   "src/remote/agent/relay_perf.zig":  "b74d79c5fa170240818c28504aeac97e85b194fc24042d225a073a23573a2ca7",
                   "src/remote/agent/server.zig":  "23e78ae28d5fa90b6271bcd38d7b339300a39403a4263bbed891798edb11fab3",
-                  "src/remote/pipe_stream.zig":  "8567c09a0a231520224bd07e2dea247094273ec7a584cdc4cda9c7dbbbc7b1db",
+                  "src/remote/pipe_stream.zig":  "9ef7c7af18429ed16c700abadd9dd6529fd7db02a57e23c3123c65aad973a233",
                   "test/win32/pane-ingest-ab.ps1":  "5e6aff0e0aaf6c5557507b79354171161e1a4a198d6ee5d3f9c1af3e23d42621"
               },
     "code":  {
