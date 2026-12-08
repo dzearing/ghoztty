@@ -1,13 +1,13 @@
 {
     "guard":  "resume-offset",
     "script":  "test/win32/session-resume-offset.ps1",
-    "generated":  "2026-12-07T20:51:33-08:00",
-    "commit":  "e525058cc7",
+    "generated":  "2026-12-07T23:06:52-08:00",
+    "commit":  "ec425b7468",
     "uncommitted":  [
-                        "src/termio/Remote.zig"
+                        "src/remote/connection.zig"
                     ],
     "files":  {
-                  "src/remote/connection.zig":  "c7dba346238de4440f183969ebe967d2085809d2b03298f2a80055ce5da79bd2",
+                  "src/remote/connection.zig":  "58db11b3b110d9db0b1f89df2cbfdbc43fb6fb0b5513c6247176964f33659d87",
                   "src/termio/Remote.zig":  "995c09628630fbed3cc3f328b5a676e3459eab0dbcb71f593c0699d6874ed02c",
                   "test/win32/session-resume-offset.ps1":  "d35b1fd5a524b1ec6c3a677225792c204fff3851b3a709956397a7f1686247dd"
               },
