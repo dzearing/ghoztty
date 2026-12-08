@@ -1,15 +1,15 @@
 {
     "guard":  "idle-frame-release",
     "script":  "test/win32/idle-frame-release.ps1",
-    "generated":  "2026-12-05T08:35:28-08:00",
-    "commit":  "fb115f0c38",
+    "generated":  "2026-12-07T17:12:01-08:00",
+    "commit":  "c8b6007d5d",
     "uncommitted":  [
-                        "src/renderer/OpenGL.zig"
+                        "src/renderer/Thread.zig"
                     ],
     "files":  {
                   "src/renderer/generic.zig":  "249b4ad2a00ac2f762cf21d31a23a4d39b1d9ad88627ddadf6b03c29fafc81fe",
                   "src/renderer/OpenGL.zig":  "dac849d46d76963400864d492ff7e6a42824fbde50c04cca0f99baa9dfb30dd9",
-                  "src/renderer/Thread.zig":  "3146d980047c3e92d303c5a92c701755cc6d4902f2f2bb45b843bb796c925449",
+                  "src/renderer/Thread.zig":  "2ee0ecde5729b9e6bd5f1cb7bbfd166ff964bf27382be7abed9e2e98e6389cea",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012"
               },
