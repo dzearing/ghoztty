@@ -971,6 +971,12 @@ agent_skew_notice_shown: bool = false,
 /// innocent agent over and over.
 agent_upgrade_attempts: u8 = 0,
 
+/// The reason of an upgrade check that found the bundled-agent version probe
+/// still running (T3027), re-run when the probe posts
+/// `LocalAgent.WM_APP_AGENT_VERSION_PROBED`. Always a string literal, so the
+/// slice outlives the call that stored it. Null when nothing is waiting.
+agent_upgrade_check_deferred: ?[]const u8 = null,
+
 /// A newer background process is installed and waiting for a quiet moment
 /// (T1068), as the last staleness check found it. Puts the "Background Update
 /// Ready…" row on the window menu and its palette row; null hides both. Only a
@@ -1346,6 +1352,9 @@ pub fn init(
     if (self.config.@"session-persistence") {
         if (self.msg_hwnd) |mh|
             _ = w32.SetTimer(mh, LAYOUT_REFRESH_TIMER_ID, LAYOUT_REFRESH_MS, null);
+        // T3027: learn the bundled agent's build stamp now, on a worker, so the
+        // upgrade check after launch restore finds it already answered.
+        if (self.msg_hwnd) |mh| self.local_agent.startBundledVersionProbe(mh);
     }
 
     // Anchor "what's new" on the version the user was running BEFORE this
@@ -3093,6 +3102,7 @@ pub fn terminate(self: *App) void {
         clipboard_open.setDefaultOwner(null);
         remote_session.unregister(hwnd);
         FrameClock.stop(); // T2365: its worker posts to this window
+        self.local_agent.detachVersionProbeNotify(); // T3027: so does this one
         // Clear GWLP_USERDATA before destroying so msgWndProc sees
         // userdata=0 and falls through to DefWindowProc for any
         // messages during destruction (e.g. WM_DESTROY).
@@ -7050,7 +7060,18 @@ pub fn refreshLocalAgentIfStale(self: *App, reason: []const u8) void {
         return;
     }
 
-    const bundled = self.local_agent.bundledVersion();
+    // T3027: the bundled stamp comes from a `ghoztty-agent --version` probe on
+    // a worker thread. Until it answers, park this check and let the worker's
+    // WM_APP_AGENT_VERSION_PROBED run it again, rather than waiting here on the
+    // GUI thread for a process to start and exit.
+    const bundled = switch (self.local_agent.bundledVersion(self.msg_hwnd)) {
+        .known => |v| v,
+        .pending => {
+            self.agent_upgrade_check_deferred = reason;
+            log.info("agent upgrade check: waiting for the bundled agent's --version probe [{s}]", .{reason});
+            return;
+        },
+    };
     const running = self.local_agent.runningVersion();
 
     // Unknown liveness ⇒ do nothing. "We couldn't ask how much this would
@@ -16069,6 +16090,16 @@ fn msgWndProc(
         if (wparam != 0) {
             const res: *ActivityMonitor.ProbeResult = @ptrFromInt(wparam);
             ActivityMonitor.onProbeDialed(res);
+        }
+        return 0;
+    }
+
+    if (msg == LocalAgent.WM_APP_AGENT_VERSION_PROBED) {
+        // T3027: the bundled agent's --version probe answered. Run the check it
+        // held up, if one did; an early probe with nobody waiting is a no-op.
+        if (app.agent_upgrade_check_deferred) |reason| {
+            app.agent_upgrade_check_deferred = null;
+            app.refreshLocalAgentIfStale(reason);
         }
         return 0;
     }

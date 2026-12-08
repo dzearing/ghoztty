@@ -1,14 +1,14 @@
 {
     "guard":  "persistence-restore",
     "script":  "test/win32/persistence-restore.ps1",
-    "generated":  "2026-12-06T16:42:28-08:00",
-    "commit":  "eb8a47a6de",
+    "generated":  "2026-12-07T22:25:26-08:00",
+    "commit":  "aef234af00",
     "uncommitted":  [
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
                   "src/apprt/win32/layout_blobs.zig":  "0aa66783a8d060eade2dbdac90586ab5bddc866c40346fec85af32b6f1ceb7be",
-                  "src/apprt/win32/LocalAgent.zig":  "1b6a7affb2de1aa5c93c7d280f3159b3538337df1ab704a5dc9eb810c30ca091",
+                  "src/apprt/win32/LocalAgent.zig":  "23cbaa96c5cf4e80c31803048d2ea214d080b24eb31261c46b808424358f09bb",
                   "src/apprt/win32/session_layout.zig":  "d679844c7039cbdb10e7772229aac91e0db1dcce40ca13fe056b52ce06fedf97",
                   "test/win32/lib/PaneLiveness.ps1":  "d6e189f9d6336ccf01f67a4c971f82c2ef65833f99250200e7f7655ac54f52fd",
                   "test/win32/persistence-restore.ps1":  "2e137e80ddda5e1e6a07cc2eaa33fee12db3bb237b423c531013fb07c8e93dd4"

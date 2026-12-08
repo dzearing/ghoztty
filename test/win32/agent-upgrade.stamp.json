@@ -1,10 +1,9 @@
 {
     "guard":  "agent-upgrade",
     "script":  "test/win32/agent-upgrade.ps1",
-    "generated":  "2026-12-06T17:18:37-08:00",
-    "commit":  "eb8a47a6de",
+    "generated":  "2026-12-07T22:15:48-08:00",
+    "commit":  "aef234af00",
     "uncommitted":  [
-                        "src/apprt/win32/agent_upgrade.zig",
                         "src/apprt/win32/LocalAgent.zig"
                     ],
     "files":  {
@@ -12,7 +11,7 @@
                   "src/apprt/win32/confirm_dialog_layout.zig":  "17e33492e711719692c1628bb6a72d8934eebc8e666b40fdb517e65469874708",
                   "src/apprt/win32/confirm_dialog_window.zig":  "d8c2e7ee21bfa93507d2f09ad06f79faa743cdb290444231ad7273dbe140b6c0",
                   "src/apprt/win32/ConfirmDialog.zig":  "2ca1b50613e150804e35bcf9754a120724fbe199b9676f3717abb63f89ff4008",
-                  "src/apprt/win32/LocalAgent.zig":  "1b6a7affb2de1aa5c93c7d280f3159b3538337df1ab704a5dc9eb810c30ca091",
+                  "src/apprt/win32/LocalAgent.zig":  "23cbaa96c5cf4e80c31803048d2ea214d080b24eb31261c46b808424358f09bb",
                   "src/apprt/win32/tray_notify.zig":  "438ad677381ef9f53b06473e00de87530b524a401fc78cad5414a5e26cc4480f",
                   "src/apprt/win32/WhatsNewNotesView.zig":  "99362cb87a42faf9328a2e737227a04a41a00060897804264d803c2cfc92a1da",
                   "test/win32/agent-upgrade.ps1":  "d317c6fb323486396b42ac7049f5d889f487f1dd46309705a20135d6712de963"

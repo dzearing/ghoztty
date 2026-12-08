@@ -86,8 +86,15 @@ const probe_busy_budget_ms: u32 = 1000;
 const failure_cooldown_ms: i64 = 15_000;
 
 /// Poll interval while waiting for a freshly-spawned agent to bind + write its
-/// info file.
-const poll_interval_ms: u64 = 100;
+/// info file. The first window of a cold start waits on this loop, so its
+/// quantum is added to that window's latency: 100 ms cost about 50 ms on
+/// average (T3027). A poll that finds nothing is one failed file open, so 10 ms
+/// keeps the rounding under the frame budget for a few hundred cheap misses.
+const poll_interval_ms: u64 = 10;
+
+/// Step for the debug-only `GHOZTTY_AGENT_RESOLVE_DELAY_MS` hold, which only
+/// needs to keep pumping IPC, not to wake promptly.
+const test_delay_step_ms: u64 = 100;
 
 /// Why a find-or-spawn gave up, in the terms the APP has to act on (T1177).
 /// Deliberately coarser than the errors underneath: what changes the user's
@@ -183,9 +190,22 @@ autostart_done: bool = false,
 /// The build stamp of the agent binary THIS app ships beside (T147), learned
 /// once by running `<agent exe> --version`. Null means "not knowable" — no
 /// binary, or the probe failed — which the policy turns into "never judge the
-/// running agent stale". Owned; freed in `deinit`.
+/// running agent stale". A slice of `bundled_version_buf`; only meaningful once
+/// `version_probe` reads `.done` (T3027: the probe runs on a worker thread).
 bundled_version: ?[]const u8 = null,
-bundled_version_probed: bool = false,
+bundled_version_buf: [128]u8 = undefined,
+
+/// Where the bundled-version probe is (T3027). `idle` until something asks,
+/// `running` while the worker waits on `ghoztty-agent --version`, `done` once
+/// `bundled_version` is final. The worker's `.release` store of `done` is what
+/// publishes `bundled_version` to the GUI thread's `.acquire` load.
+version_probe: std.atomic.Value(ProbeState) = .init(.idle),
+version_probe_thread: ?std.Thread = null,
+
+/// The window the probe worker posts `WM_APP_AGENT_VERSION_PROBED` to when it
+/// finishes, as a usize so the worker can read it while the app clears it at
+/// teardown (`detachVersionProbeNotify`). 0 = tell nobody.
+version_probe_notify: std.atomic.Value(usize) = .init(0),
 
 /// The last dial that failed because the agent speaks a protocol this build
 /// cannot negotiate (T125), or null when the last dial did not fail that way.
@@ -212,7 +232,10 @@ pub fn deinit(self: *LocalAgent) void {
     self.session_count.deinit();
     if (self.shared) |*d| d.deinit();
     self.shared = null;
-    if (self.bundled_version) |v| self.alloc.free(v);
+    // The probe worker writes `bundled_version_buf`, which dies with us (T3027).
+    self.version_probe_notify.store(0, .release);
+    if (self.version_probe_thread) |t| t.join();
+    self.version_probe_thread = null;
     self.bundled_version = null;
     // Let every async teardown finish before the allocations it is walking are
     // freed below.
@@ -365,7 +388,7 @@ pub fn liveStatus(self: *LocalAgent, pipe_out: []u8) ?struct { pid: i64, pipe: [
 /// `bundledVersion` runs `ghoztty-agent --version` on its first call; a
 /// reader that must not start an agent process (Settings) uses this.
 pub fn bundledVersionIfProbed(self: *const LocalAgent) ?[]const u8 {
-    return if (self.bundled_version_probed) self.bundled_version else null;
+    return if (self.version_probe.load(.acquire) == .done) self.bundled_version else null;
 }
 
 /// Whether `pid` names a currently-running process. Access-denied counts as
@@ -563,19 +586,93 @@ pub fn sharedConnection(self: *LocalAgent) ?*connection.Connection {
 // Non-destructive agent upgrade (T147)
 // =============================================================================
 
-/// The build stamp of the agent binary this app ships beside, or null when it
-/// cannot be determined (missing binary, `--version` failed or printed
-/// nothing). Probed at most ONCE per app run — the binary can be swapped
-/// underneath us mid-run (that is exactly what the upgrade script does), but
-/// the app that shipped it is this process, so the stamp it should adopt is the
-/// one that was next to it when it started. Cached either way, including the
-/// failure, so a broken probe costs one spawn and never repeats.
-pub fn bundledVersion(self: *LocalAgent) ?[]const u8 {
-    if (comptime builtin.os.tag != .windows) return null;
-    if (self.bundled_version_probed) return self.bundled_version;
-    self.bundled_version_probed = true;
+pub const ProbeState = enum(u8) { idle, running, done };
 
-    var arena_state = std.heap.ArenaAllocator.init(self.alloc);
+/// Posted to the window given to `startBundledVersionProbe` when the probe
+/// worker has a final answer (T3027). wparam/lparam unused; the answer is read
+/// with `bundledVersion`.
+pub const WM_APP_AGENT_VERSION_PROBED: u32 = w32.WM_APP + 61;
+
+/// What `bundledVersion` knows right now (T3027).
+pub const BundledVersion = union(enum) {
+    /// The probe is still running; `WM_APP_AGENT_VERSION_PROBED` will say when
+    /// it is not.
+    pending,
+    /// Final: the stamp, or null when it cannot be determined.
+    known: ?[]const u8,
+};
+
+/// Start learning the bundled agent's build stamp on a worker thread, if
+/// nothing has yet (T3027). Idempotent. `notify` receives
+/// `WM_APP_AGENT_VERSION_PROBED` when the answer is in; null means nobody is
+/// told, and with no window the probe runs inline instead, because a deferred
+/// check would then have nothing to wake it.
+///
+/// Why a worker: the probe is a process create plus a wait for that process to
+/// print and exit, and its callers are on the GUI thread — the launch-restore
+/// upgrade check among them, which sits between the user and their first
+/// responsive window.
+pub fn startBundledVersionProbe(self: *LocalAgent, notify: ?w32.HWND) void {
+    if (comptime builtin.os.tag != .windows) return;
+    if (self.version_probe.load(.acquire) != .idle) return;
+    const hwnd = notify orelse {
+        self.version_probe.store(.running, .monotonic);
+        self.runBundledVersionProbe();
+        return;
+    };
+    self.version_probe_notify.store(@intFromPtr(hwnd), .release);
+    self.version_probe.store(.running, .monotonic);
+    self.version_probe_thread = std.Thread.spawn(.{}, probeWorker, .{self}) catch |err| {
+        log.warn("agent --version probe thread failed to start err={}; probing inline", .{err});
+        self.runBundledVersionProbe();
+        return;
+    };
+}
+
+/// Stop the probe worker from posting to the app's message window, which is
+/// about to be destroyed (T3027). The worker itself is joined in `deinit`.
+pub fn detachVersionProbeNotify(self: *LocalAgent) void {
+    self.version_probe_notify.store(0, .release);
+}
+
+fn probeWorker(self: *LocalAgent) void {
+    self.runBundledVersionProbe();
+    const hwnd = self.version_probe_notify.load(.acquire);
+    if (hwnd != 0) _ = w32.PostMessageW(@ptrFromInt(hwnd), WM_APP_AGENT_VERSION_PROBED, 0, 0);
+}
+
+/// The build stamp of the agent binary this app ships beside: `.known` with the
+/// stamp, or with null when it cannot be determined (missing binary,
+/// `--version` failed or printed nothing); `.pending` while the worker probe
+/// started by `startBundledVersionProbe` is still out. Probed at most ONCE per
+/// app run — the binary can be swapped underneath us mid-run (that is exactly
+/// what the upgrade script does), but the app that shipped it is this process,
+/// so the stamp it should adopt is the one that was next to it when it started.
+/// Cached either way, including the failure, so a broken probe costs one spawn
+/// and never repeats. A first call starts the probe, posting to `notify`.
+pub fn bundledVersion(self: *LocalAgent, notify: ?w32.HWND) BundledVersion {
+    if (comptime builtin.os.tag != .windows) return .{ .known = null };
+    switch (self.version_probe.load(.acquire)) {
+        .done => return .{ .known = self.bundled_version },
+        .running => return .pending,
+        .idle => {
+            self.startBundledVersionProbe(notify);
+            if (self.version_probe.load(.acquire) == .done) return .{ .known = self.bundled_version };
+            return .pending;
+        },
+    }
+}
+
+/// The probe body. Runs once, on the worker or inline, and always ends by
+/// publishing `.done`, whatever it found.
+fn runBundledVersionProbe(self: *LocalAgent) void {
+    self.bundled_version = self.probeBundledVersion();
+    self.version_probe.store(.done, .release);
+}
+
+fn probeBundledVersion(self: *LocalAgent) ?[]const u8 {
+    // Scratch only; what survives is copied into `bundled_version_buf`.
+    var arena_state = std.heap.ArenaAllocator.init(std.heap.page_allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
 
@@ -588,12 +685,11 @@ pub fn bundledVersion(self: *LocalAgent) ?[]const u8 {
     // honored in a release build: a stray env var must not be able to kill a
     // user's agent.
     if (build_config.is_debug) {
-        if (std.process.getEnvVarOwned(self.alloc, "GHOZTTY_AGENT_BUNDLED_VERSION")) |v| {
-            defer self.alloc.free(v);
+        if (std.process.getEnvVarOwned(arena, "GHOZTTY_AGENT_BUNDLED_VERSION")) |v| {
             if (v.len > 0) {
-                self.bundled_version = self.alloc.dupe(u8, v) catch return null;
-                log.warn("bundled agent build OVERRIDDEN to {s} (debug test hook)", .{v});
-                return self.bundled_version;
+                const kept = self.keepStamp(v) orelse return null;
+                log.warn("bundled agent build OVERRIDDEN to {s} (debug test hook)", .{kept});
+                return kept;
             }
         } else |_| {}
     }
@@ -620,9 +716,21 @@ pub fn bundledVersion(self: *LocalAgent) ?[]const u8 {
         log.warn("agent --version printed nothing usable; upgrade check disabled", .{});
         return null;
     };
-    self.bundled_version = self.alloc.dupe(u8, stamp) catch return null;
-    log.info("bundled agent build is {s}", .{self.bundled_version.?});
-    return self.bundled_version;
+    const kept = self.keepStamp(stamp) orelse return null;
+    log.info("bundled agent build is {s}", .{kept});
+    return kept;
+}
+
+/// Copy a probed stamp into `bundled_version_buf`. A stamp too long to keep is
+/// treated like one that could not be read: the upgrade check is disabled
+/// rather than fed a truncated build that matches nothing.
+fn keepStamp(self: *LocalAgent, stamp: []const u8) ?[]const u8 {
+    if (stamp.len > self.bundled_version_buf.len) {
+        log.warn("agent --version stamp is {d} bytes, over {d}; upgrade check disabled", .{ stamp.len, self.bundled_version_buf.len });
+        return null;
+    }
+    @memcpy(self.bundled_version_buf[0..stamp.len], stamp);
+    return self.bundled_version_buf[0..stamp.len];
 }
 
 /// The build stamp the CONNECTED agent advertised in its HELLO, or null when
@@ -1317,8 +1425,11 @@ fn findOrSpawn(self: *LocalAgent) ?tcp_dial.Dialed {
             .spawn_failed;
         return null;
     };
+    const spawned_at = std.time.milliTimestamp();
+    var polls: u32 = 0;
     while (std.time.milliTimestamp() < deadline) {
         std.Thread.sleep(poll_interval_ms * std.time.ns_per_ms);
+        polls += 1;
         // T188: this loop is where the worst measured startup blackout lives —
         // an agent suspended across the relaunch holds the single-instance guard,
         // so every poll fails and we spend the whole deadline here. We are asleep
@@ -1326,7 +1437,15 @@ fn findOrSpawn(self: *LocalAgent) ?tcp_dial.Dialed {
         // us instead of making their callers wait for an agent they never asked
         // about. A no-op off the GUI thread and before the app installs the hook.
         gui_pump.pump();
-        if (self.dialExisting()) |d| return d;
+        if (self.dialExisting()) |d| {
+            // T3027: the first window of a cold start waits exactly this long.
+            log.info("spawned local agent dialable after {d}ms ({d} polls of {d}ms)", .{
+                std.time.milliTimestamp() - spawned_at,
+                polls,
+                poll_interval_ms,
+            });
+            return d;
+        }
         // An agent that ANSWERED and disagreed is up; polling it again just
         // re-runs the same handshake to the same conclusion, and every extra
         // second of that is spent blocking the GUI thread. Stop and let the
@@ -1363,7 +1482,7 @@ fn testResolveDelay() void {
     const deadline = std.time.milliTimestamp() + ms;
     while (std.time.milliTimestamp() < deadline) {
         gui_pump.pump();
-        std.Thread.sleep(poll_interval_ms * std.time.ns_per_ms);
+        std.Thread.sleep(test_delay_step_ms * std.time.ns_per_ms);
     }
     gui_pump.pump();
 }
@@ -1730,6 +1849,56 @@ test "agentCommandLine quotes every token and pins the daemon flags" {
     try std.testing.expect(std.mem.indexOf(u8, cmd, "\\sessions.json\"") != null);
     // Exactly 4 quoted tokens => 8 quotes; no embedded quoting surprises.
     try std.testing.expectEqual(@as(usize, 8), std.mem.count(u8, cmd, "\""));
+}
+
+test "T3027: the bundled-version probe answers pending while out and known once done" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    var la = LocalAgent.init(std.testing.allocator);
+    defer la.deinit();
+
+    // A probe still out is `.pending`, never a guessed null that would read as
+    // "not knowable" and switch the upgrade check off for the whole run.
+    la.version_probe.store(.running, .monotonic);
+    try std.testing.expect(la.bundledVersion(null) == .pending);
+    try std.testing.expect(la.bundledVersionIfProbed() == null);
+
+    la.bundled_version = la.keepStamp("20261207-1be609e642");
+    la.version_probe.store(.done, .release);
+    const got = la.bundledVersion(null);
+    try std.testing.expect(got == .known);
+    try std.testing.expectEqualStrings("20261207-1be609e642", got.known.?);
+    try std.testing.expectEqualStrings("20261207-1be609e642", la.bundledVersionIfProbed().?);
+
+    // A stamp too long to keep is unusable, not truncated into a false match.
+    try std.testing.expect(la.keepStamp("x" ** 200) == null);
+}
+
+test "T3027: the probe worker publishes its answer and the GUI thread never waits on it" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    // No agent binary at the named path, so the worker's answer is a known null
+    // without starting a process; the bundled-version hook is cleared so a
+    // debug environment cannot answer for it.
+    try setEnvForTest("GHOSTTY_LOCAL_AGENT_BIN", "Z:\\no-such-dir-t3027\\ghoztty-agent.exe");
+    defer setEnvForTest("GHOSTTY_LOCAL_AGENT_BIN", null) catch {};
+    try setEnvForTest("GHOZTTY_AGENT_BUNDLED_VERSION", null);
+
+    var la = LocalAgent.init(std.testing.allocator);
+    defer la.deinit();
+    // A window handle nobody owns: the completion post fails harmlessly, which
+    // is the same thing that happens if the app's window is already gone.
+    la.startBundledVersionProbe(@ptrFromInt(0x10));
+    try std.testing.expect(la.version_probe_thread != null);
+    // Idempotent: a second start neither spawns again nor disturbs the first.
+    const first = la.version_probe_thread.?;
+    la.startBundledVersionProbe(@ptrFromInt(0x10));
+    try std.testing.expectEqual(first.getHandle(), la.version_probe_thread.?.getHandle());
+
+    first.join();
+    la.version_probe_thread = null;
+    try std.testing.expectEqual(ProbeState.done, la.version_probe.load(.acquire));
+    const got = la.bundledVersion(null);
+    try std.testing.expect(got == .known);
+    try std.testing.expect(got.known == null);
 }
 
 test "pipeName is a valid pipe path and lineage-suffixed" {
