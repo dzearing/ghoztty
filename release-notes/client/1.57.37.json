@@ -1,0 +1,16 @@
+{
+  "version": "1.57.37",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A viewer pane loads only the libraries its content needs, so an image pane carries 700 KB less script." },
+        { "text": "A live diff pane's refresh no longer copies its whole file list on the window thread, and line counts join in one pass." },
+        { "text": "A divider drag no longer hands a composition-hosted page to the drag thread on a still step, so the page stops leading its own address bar by a frame." },
+        { "text": "A hidden working-tree diff pane stops waking the app every two seconds, and a crashed one stops running git behind its error card." },
+        { "text": "Hero mode no longer re-captures and re-decodes an unchanged viewer page every second." },
+        { "text": "Dragging the viewer's file list wider or narrower over a big diff no longer re-measures every row and repaints twice per mouse move." },
+        { "text": "A viewer pane builds its find-in-page box on the first Ctrl+F instead of when it opens." },
+        { "text": "A viewer pane lets go of the old page's iframes when you navigate away, and finds its bundled assets once per app run." }
+      ] }
+  ]
+}

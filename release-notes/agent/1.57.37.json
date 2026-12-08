@@ -1,0 +1,14 @@
+{
+  "version": "1.57.37",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A stalled link can no longer make the terminal or its session service queue output without limit." },
+        { "text": "A closed session no longer leaves its shell's process handle open in the session service." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "An exited session shell no longer leaves its holder and console host running until the pane closes." }
+      ] }
+  ]
+}
