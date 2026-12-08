@@ -1,10 +1,11 @@
 {
     "guard":  "go-loop",
     "script":  "test/win32/go-loop-guard.ps1",
-    "generated":  "2026-12-07T08:24:38-08:00",
-    "commit":  "e36957c552",
+    "generated":  "2026-12-07T18:33:32-08:00",
+    "commit":  "22329e43aa",
     "uncommitted":  [
-                        "scripts/go-loop-health.ps1"
+                        "scripts/go-loop-pane-probe.ps1",
+                        "test/win32/go-loop-guard.ps1"
                     ],
     "files":  {
                   "scripts/git-commit-guard.ps1":  "a568ed03637f1a50351013bba4c585896d412ab22756462fdd783187a9661bef",
@@ -14,7 +15,7 @@
                   "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
                   "scripts/go-loop-health.ps1":  "721927309ac2b48e082dc1249fd4f71060c7a18eae7f3b4035d2b49785810d4b",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
-                  "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
+                  "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
@@ -23,6 +24,6 @@
                   "scripts/lib/UserAlert.ps1":  "785ec9f42291ab67113193989a0a59f2f576c2cc2801fb26cbf7217edd346563",
                   "scripts/loop-session.ps1":  "40bf602b8d9867a42b98e872161298c6403507ff93c12bc0d321fe2f1aee5e94",
                   "scripts/stamp-merge.ps1":  "9cac1de32cf4554fbc4070e374cbe163e5b34cf164564499b002c0b3b6a67f3a",
-                  "test/win32/go-loop-guard.ps1":  "7e9e940625555dd87129165fc0c109d2e5be7aa70892159deed2a30853db27ab"
+                  "test/win32/go-loop-guard.ps1":  "332234e74e82367add5a50c343888e28e587d7fa148c755dfd6f92a1ffb61697"
               }
 }

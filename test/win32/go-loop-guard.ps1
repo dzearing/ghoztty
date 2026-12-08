@@ -4130,6 +4130,68 @@ $bbGreen = @(Format-PaneComposerReport -Shape 'recognised' -Tail $bbLive1024 -Pa
 Assert 'BB42 and the live chrome gets the quiet line, no COMPOSER UNRECOGNISED' `
     ($bbGreen.Count -eq 1 -and $bbGreen[0] -match 'composer recognised' -and ($bbGreen -join "`n") -notmatch 'UNRECOGNISED')
 
+# --- BB43-BB49. a SOFT-WRAPPED composer row (T4197) --------------------------
+#
+# Measured off the controller's read of the loop pane 2026-12-07 18:12 (Claude
+# Code v2.1.332, 276 columns), mid tool call: the running tool's progress block,
+# the spinner, the Tip, the right-aligned update notice, the composer rule and
+# the `>`+NBSP marker all reached `+read` as ONE logical line of 2486 cells,
+# because every row in it is full-width. The marker was therefore not at line
+# start, the composer read `unrecognised`, the session `unknown`, and health
+# went DEGRADED over a loop that was demonstrably working. Rows rebuilt here
+# from that capture (temp\pane-unknown-ctl.txt, gitignored), padded to the
+# measured width and joined with no newline, exactly as +read returned them.
+$bbW = 276
+$bbDot = [string][char]0x00B7
+function BBRow([string]$s) { if ($s.Length -ge $bbW) { return $s } else { return $s + (' ' * ($bbW - $s.Length)) } }
+function BBWrapPane([string]$composer, [switch]$Idle) {
+    # -Idle: the same soft-wrapped chrome over a FINISHED reply - no running
+    # tool (its own `(1m 0s ...` counter is a working sign too) and no spinner.
+    if ($Idle) {
+        $rows = @((BBRow (([string][char]0x25CF) + ' Committed and pushed; resetting context.')), (BBRow ''))
+    } else {
+        $rows = @(
+            (BBRow (([string][char]0x25CF) + " Ack guard to T4062 and re-validate $bbDot 1m 1s")),
+            (BBRow ('  ' + ([string][char]0x23BF) + '  $ powershell -NoProfile -File scripts\parity-tasks.ps1 guard-ack T4062 -Guard resize-debounce')),
+            (BBRow ('     ALL PASS 16 assertions but 1' + ([string][char]0x2026) + " (1m 0s $bbDot 4 lines)")),
+            (BBRow '     (ctrl+b to run in background)'),
+            (BBRow '')
+        )
+    }
+    if (-not $Idle) {
+        $rows += (BBRow (([string][char]0x273B) + ' Pondering' + ([string][char]0x2026) + " (10m 54s $bbDot " + ([string][char]0x2193) + ' 13.9k tokens)'))
+        $rows += (BBRow ('  ' + ([string][char]0x23BF) + ' Tip: Use /btw to ask a side question without interrupting Claude'))
+    }
+    $rows += (BBRow ((' ' * 235) + ([string][char]0x26A0) + " Update installed $bbDot Restart to update"))
+    $rows += (([string][char]0x2500) * $bbW)
+    $logical = ($rows -join '') + '>' + ([string][char]0x00A0) + $composer
+    return (@(
+        '  Ran 1 shell command',
+        '',
+        $logical,
+        (([string][char]0x2500) * $bbW),
+        '  ctx: 219k/1000k (22%) | files: 30 changed | v2.1.332 (Opus 5.5)',
+        '  users/dzearing/windows-amd64 | D:\git\ghoztty',
+        ('  ' + ([string][char]0x23F5) + ' bypass permissions on ' + $bbDot + ' 2 background tasks ' + $bbDot + ' esc to interrupt')
+    ) -join "`r`n")
+}
+$bbWrap = BBWrapPane ''
+Assert 'BB43 a composer row soft-wrapped onto a running tool block is recognised' `
+    ((Get-PaneComposerShape -Tail $bbWrap) -eq 'recognised')
+Assert 'BB44 ...and the spinner in that same logical line reads as working, not unknown' `
+    ((Get-PaneWorkingState -Tail $bbWrap) -eq 'working')
+Assert 'BB45 ...and its NBSP-marked composer is empty' ((Get-PaneComposerText -Tail $bbWrap) -eq '')
+Assert 'BB46 an unsent continuation in a soft-wrapped composer row is pending text' `
+    ((Get-PaneComposerText -Tail (BBWrapPane '/rc')) -eq '/rc')
+Assert 'BB47 the same chrome over a finished reply is idle, not unknown' `
+    ((Get-PaneWorkingState -Tail (BBWrapPane '' -Idle)) -eq 'idle')
+Assert 'BB48 the last output above it is the session text, not the rule' `
+    ((Get-PaneLastOutput -Tail $bbWrap) -match '^Ack guard to T4062')
+# The split is at a LONG rule only, and the marker must still follow the rule
+# directly: words between a rule and a `>` keep it a transcript line.
+Assert 'BB49 words after a mid-line rule and before a > are not a composer' `
+    ((Get-PaneComposerShape -Tail ('some output' + (([string][char]0x2500) * 60) + ' a > b')) -eq 'unrecognised')
+
 Remove-Item $lock, $state -Force -ErrorAction SilentlyContinue
 
 # --- CC. an external blocker is NAMED, and repetition is counted (T1483) ----

@@ -181,17 +181,46 @@ $script:ComposerPlaceholders = @(
     '^\?\s'
 )
 
+# A composer row that arrives MID-LINE (T4197). Measured 2026-12-07 (v2.1.332,
+# 276 columns) off the loop pane mid tool call: the running tool's progress
+# block, the spinner, the Tip, the right-aligned update notice, the composer
+# rule and the marker came back from `+read` as ONE logical line of 2486 cells,
+# because every row in it was full-width and so read as a soft wrap. The marker
+# was not at line start, so the pane read `unrecognised`, the session `unknown`,
+# and health went DEGRADED over a working loop. So a logical line is cut before
+# every LONG run of box-drawing cells that does not already start it - the rule
+# is pane-wide, 40 cells is far below any measured width and far above a
+# transcript glyph - and each piece is a row. The rule stays at the head of its
+# piece, so the indent rule below still demands that the marker follow the rule
+# directly: words between a rule and a `>` are still a transcript line.
+$script:ComposerRuleSplitPattern = ('(?=(?<![{0}-{1}])[{0}-{1}]{{40,}})' -f [char]0x2500, [char]0x257F)
+
+# Pure: the tail as rows, soft-wrapped rule rows cut apart, then flattened -
+# borders by RANGE, never by glyph: PS 5.1 decodes a BOM-less UTF-8 script as
+# ANSI, so a literal box character in this source would not survive (the
+# encoding note at the top of this file). The regex above builds its range from
+# code points (U+2500-U+257F, the box-drawing block) for the same reason.
+function ConvertTo-PaneRows {
+    param([AllowEmptyString()][string]$Tail)
+
+    $rows = New-Object System.Collections.Generic.List[string]
+    foreach ($l in @($Tail -split "`r?`n")) {
+        $parts = @([regex]::Split($l, $script:ComposerRuleSplitPattern) | Where-Object { $_ -ne '' })
+        if ($parts.Count -eq 0) { $parts = @($l) }
+        foreach ($p in $parts) { $rows.Add(($p -replace '[^\x20-\x7E]', ' ')) }
+    }
+    # Never empty (a blank tail is one blank row), so no unary comma: callers
+    # wrap this in @(), which would nest a comma-returned array one level deep.
+    return $rows.ToArray()
+}
+
 # The composer's pending text, or '' when it is empty, absent or unreadable.
 # Pure, so the watchdog's decision can be tested without a live TUI.
 function Get-PaneComposerText {
     param([AllowEmptyString()][string]$Tail)
 
     if ([string]::IsNullOrWhiteSpace($Tail)) { return '' }
-    # Borders are flattened by RANGE, never matched by glyph: PS 5.1 decodes a
-    # BOM-less UTF-8 script as ANSI, so a literal box character in this source
-    # would not survive (the encoding note at the top of this file).
-    $flat = ($Tail -replace '[^\x20-\x7E\r\n]', ' ')
-    $lines = @($flat -split "`r?`n")
+    $lines = @(ConvertTo-PaneRows -Tail $Tail)
     if ($lines.Count -gt $script:ComposerWindowLines) {
         $lines = @($lines | Select-Object -Last $script:ComposerWindowLines)
     }
@@ -226,8 +255,7 @@ function Get-PaneComposerShape {
     param([AllowEmptyString()][string]$Tail)
 
     if ([string]::IsNullOrWhiteSpace($Tail)) { return 'blind' }
-    $flat = ($Tail -replace '[^\x20-\x7E\r\n]', ' ')
-    $lines = @($flat -split "`r?`n")
+    $lines = @(ConvertTo-PaneRows -Tail $Tail)
     if ($lines.Count -gt $script:ComposerWindowLines) {
         $lines = @($lines | Select-Object -Last $script:ComposerWindowLines)
     }
@@ -296,8 +324,7 @@ function Get-PaneWorkingState {
     # The composer marker is the proof there is a Claude TUI here at all - the
     # same question Get-PaneComposerShape answers, so it is asked there.
     if ((Get-PaneComposerShape -Tail $Tail) -ne 'recognised') { return 'unknown' }
-    $flat = ($Tail -replace '[^\x20-\x7E\r\n]', ' ')
-    $lines = @($flat -split "`r?`n")
+    $lines = @(ConvertTo-PaneRows -Tail $Tail)
     if ($lines.Count -gt $script:ComposerWindowLines) {
         $lines = @($lines | Select-Object -Last $script:ComposerWindowLines)
     }
@@ -352,8 +379,7 @@ function Get-PaneLastOutput {
     param([AllowEmptyString()][string]$Tail, [int]$MaxLength = 140)
 
     if ([string]::IsNullOrWhiteSpace($Tail)) { return '' }
-    $flat = ($Tail -replace '[^\x20-\x7E\r\n]', ' ')
-    $lines = @($flat -split "`r?`n")
+    $lines = @(ConvertTo-PaneRows -Tail $Tail)
     $composer = -1
     for ($i = $lines.Count - 1; $i -ge 0; $i--) {
         if ($lines[$i].TrimEnd() -match ($script:ComposerMarkerPattern + '\s*(\S.*)?$')) { $composer = $i; break }

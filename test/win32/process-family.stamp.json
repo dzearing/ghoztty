@@ -1,14 +1,13 @@
 {
     "guard":  "process-family",
     "script":  "test/win32/process-family.ps1",
-    "generated":  "2026-11-23T21:17:09-08:00",
-    "commit":  "a7ac15b3b",
+    "generated":  "2026-12-07T18:35:07-08:00",
+    "commit":  "22329e43aa",
     "uncommitted":  [
-                        "scripts/soak-daemon.ps1",
-                        "scripts/test-binary-soak.ps1"
+                        "scripts/go-loop-pane-probe.ps1"
                     ],
     "files":  {
-                  "scripts/go-loop-pane-probe.ps1":  "e491be3477c3236c4e10af70db2f40e9d632c45f83bf860f4b09fe6eeda5e2b7",
+                  "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",
                   "scripts/loop-session.ps1":  "40bf602b8d9867a42b98e872161298c6403507ff93c12bc0d321fe2f1aee5e94",
                   "scripts/soak-daemon.ps1":  "bd8726720ced0165a658128b044bce3f796b979f57049c92f4e8ab4687aba046",
@@ -17,7 +16,7 @@
                   "test/win32/process-family.ps1":  "793bb204dbd02d9837ff4b5efeb42f794c24954d80241ec77c270c45d25dc90b"
               },
     "code":  {
-                 "scripts/go-loop-pane-probe.ps1":  "code1:4b98ff7707d435e391f969ea85f26dfcff84f7c5fd864eced05f66a05dc9e9a1",
+                 "scripts/go-loop-pane-probe.ps1":  "code1:31088508463afe0db79888feb27dbb7d61599fea519fd1f60240f41e13100750",
                  "scripts/lib/ProcessFamily.ps1":  "code1:1fcb4fad53b58054eca35291cb6d22418b01e5062e471b6afd0ee39d1125217b",
                  "scripts/loop-session.ps1":  "code1:3be2e5ba6184b654644d2dd295123e5438009bea11aaa1ff111068c4d840a2bd",
                  "scripts/soak-daemon.ps1":  "code1:e0504a3985907d902284a87624a005ac8407d98a1a06afb491524d345552a298",
