@@ -6392,7 +6392,11 @@ pub fn handleKeyEvent(self: *Surface, wparam: usize, lparam: isize, action: inpu
     // We still need to check keybindings first (e.g., Ctrl+Shift+C
     // for copy) so they work in this mode. Only fall through to
     // Win32 input encoding if no binding matched.
-    if (self.isWin32InputMode()) {
+    // ONE priority lock per key event (T3066): the mode and the encoder
+    // options are read together here and handed on, so neither the core's
+    // encodeKey nor the kitty bridge re-takes the mutex for the same event.
+    const key_modes = self.keyModeSnapshot();
+    if (key_modes.win32_input) {
         // Check keybindings for non-modifier keys (Ctrl+Shift+C, etc.).
         // Modifier-only keys never have bindings, and sending them
         // through keyCallback would clear the selection.
@@ -6402,14 +6406,14 @@ pub fn handleKeyEvent(self: *Surface, wparam: usize, lparam: isize, action: inpu
             else
                 action;
             const unshifted_cp: u21 = if (key.codepoint()) |cp| cp else 0;
-            const effect = self.core_surface.keyCallback(.{
+            const effect = self.core_surface.keyCallbackOpts(.{
                 .action = actual_action_w32,
                 .key = key,
                 .mods = mods,
                 .consumed_mods = .{},
                 .utf8 = "", // no text — let Win32 input handle it
                 .unshifted_codepoint = unshifted_cp,
-            }) catch |err| {
+            }, .{ .win32_input = true }) catch |err| {
                 log.err("key callback error: {}", .{err});
                 return;
             };
@@ -6419,7 +6423,7 @@ pub fn handleKeyEvent(self: *Surface, wparam: usize, lparam: isize, action: inpu
             // A modified Enter/Tab/Backspace/Escape the program asked to
             // receive in kitty or modifyOtherKeys form cannot survive as a
             // key record: conhost flattens Ctrl+Enter to LF (T2693).
-            if (self.sendKittyBridgedKey(key, mods, actual_action_w32)) return;
+            if (self.sendKittyBridgedKey(key_modes.encode, key, mods, actual_action_w32)) return;
         }
 
         // No binding matched — send as Win32 input sequence.
@@ -7641,6 +7645,26 @@ pub fn isWin32InputMode(self: *Surface) bool {
     return self.core_surface.io.terminal.modes.get(.win32_input);
 }
 
+/// The terminal state one key event needs, read under ONE priority lock
+/// (T3066). Before this a press in Win32 Input Mode took the renderer mutex
+/// three times - the mode check here, the core's encodeKey re-reading the same
+/// mode with a plain lock, and the kitty bridge's encoder options - and each
+/// cycle could wait behind a flooding IO thread.
+const KeyModeSnapshot = struct {
+    win32_input: bool,
+    encode: input.key_encode.Options,
+};
+
+fn keyModeSnapshot(self: *Surface) KeyModeSnapshot {
+    self.core_surface.renderer_state.lockPriority();
+    defer self.core_surface.renderer_state.unlockPriority();
+    const t = &self.core_surface.io.terminal;
+    return .{
+        .win32_input = t.modes.get(.win32_input),
+        .encode = input.key_encode.Options.fromTerminal(t),
+    };
+}
+
 /// Encode and send a key event in Win32 Input Mode format.
 /// Format: \x1b[Vk;Sc;Uc;Kd;Cs;Rc_
 fn sendWin32InputEvent(self: *Surface, vk: u16, lparam: isize, action: input.Action) void {
@@ -7722,12 +7746,8 @@ fn sendWin32InputEvent(self: *Surface, vk: u16, lparam: isize, action: input.Act
 /// encoder's bytes, one Win32 Input Mode char event per byte, which conhost
 /// passes through verbatim (T2693; the why is `kitty_key_bridge.zig`).
 /// Returns false when the key should go out as its key record as before.
-fn sendKittyBridgedKey(self: *Surface, key: input.Key, mods: input.Mods, action: input.Action) bool {
-    const opts = opts: {
-        self.core_surface.renderer_state.lockPriority();
-        defer self.core_surface.renderer_state.unlockPriority();
-        break :opts input.key_encode.Options.fromTerminal(&self.core_surface.io.terminal);
-    };
+/// `opts` is the key event's `keyModeSnapshot` (T3066), so this takes no lock.
+fn sendKittyBridgedKey(self: *Surface, opts: input.key_encode.Options, key: input.Key, mods: input.Mods, action: input.Action) bool {
     var buf: [64]u8 = undefined;
     const bytes = kitty_key_bridge.encode(&buf, opts, action, key, mods) orelse return false;
     if (bytes.len == 0) return true;

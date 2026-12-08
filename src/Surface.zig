@@ -3966,6 +3966,27 @@ pub fn keyCallback(
     self: *Surface,
     event_orig: input.KeyEvent,
 ) !InputEffect {
+    return self.keyCallbackOpts(event_orig, .{});
+}
+
+/// What an apprt already read from the terminal for this key event, under a
+/// lock it took itself, so the core does not take the renderer mutex again
+/// just to read the same mode (T3066).
+pub const KeyCallbackOpts = struct {
+    /// Win32 Input Mode (DEC 9001) as the apprt saw it for this event. Null
+    /// means unknown, and `encodeKey` reads it under the lock as before.
+    win32_input: ?bool = null,
+};
+
+/// `keyCallback`, with mode state the apprt already holds (T3066): the win32
+/// key path reads Win32 Input Mode under one priority lock per key event, and
+/// passing it here saves the core a second, plain lock cycle on every press
+/// and release while a busy pane's IO thread holds the mutex.
+pub fn keyCallbackOpts(
+    self: *Surface,
+    event_orig: input.KeyEvent,
+    opts: KeyCallbackOpts,
+) !InputEffect {
     // log.warn("text keyCallback event={}", .{event_orig});
 
     // Apply key remappings to transform modifiers before any processing.
@@ -4013,8 +4034,10 @@ pub fn keyCallback(
     )) |v| return v;
     // If we allow KAM and KAM is enabled then we do nothing.
     if (self.config.vt_kam_allowed) {
-        self.renderer_state.mutex.lock();
-        defer self.renderer_state.mutex.unlock();
+        // PRIORITY (T3066): the key path runs on the GUI thread, and a lost
+        // race with a flooding IO thread is felt as laggy typing.
+        self.renderer_state.lockPriority();
+        defer self.renderer_state.unlockPriority();
         if (self.io.terminal.modes.get(.disable_keyboard)) return .consumed;
     }
 
@@ -4125,6 +4148,7 @@ pub fn keyCallback(
     if (try self.encodeKey(
         event,
         if (insp_ev) |*ev| ev else null,
+        opts.win32_input,
     )) |write_req| {
         // If our process is exited and we press a key that results in
         // an encoded value, we close the surface. We want to eventually
@@ -4150,8 +4174,9 @@ pub fn keyCallback(
     // some data to send to the pty, then we move the viewport down to the
     // bottom. We also clear the selection for any key other then modifiers.
     if (!event.key.modifier()) {
-        self.renderer_state.mutex.lock();
-        defer self.renderer_state.mutex.unlock();
+        // PRIORITY (T3066), as for the KAM read above.
+        self.renderer_state.lockPriority();
+        defer self.renderer_state.unlockPriority();
 
         if (self.config.selection_clear_on_typing or
             event.key == .escape)
@@ -4259,7 +4284,7 @@ fn maybeHandleBinding(
             // Store this event so that we can drain and encode on invalid.
             // We don't need to cap this because it is naturally capped by
             // the config validation.
-            if (try self.encodeKey(event, insp_ev)) |req| {
+            if (try self.encodeKey(event, insp_ev, null)) |req| {
                 try self.keyboard.sequence_queued.append(self.alloc, req);
             }
 
@@ -4512,6 +4537,7 @@ fn encodeKey(
     self: *Surface,
     event: input.KeyEvent,
     insp_ev: ?*inspectorpkg.KeyEvent,
+    win32_input_hint: ?bool,
 ) !?termio.Message.WriteReq {
     // On Windows, Win32 Input Mode (DEC mode 9001) is exclusive: the
     // apprt encodes every key event as `\x1b[Vk;Sc;Uc;Kd;Cs;Rc_`, and
@@ -4524,16 +4550,22 @@ fn encodeKey(
     // The gate is comptime-Windows-only so that an app on Linux/macOS
     // erroneously enabling mode 9001 cannot silently drop keystrokes:
     // those apprts have no Win32 Input Mode emitter to fall back to.
+    //
+    // T3066: when the apprt already read the mode for this event
+    // (`win32_input_hint`), a set mode returns here without touching the
+    // renderer mutex, and otherwise the mode read and the encoding options
+    // share ONE priority lock cycle instead of two plain ones.
     if (comptime builtin.os.tag == .windows) {
-        self.renderer_state.mutex.lock();
-        const win32_input = self.io.terminal.modes.get(.win32_input);
-        self.renderer_state.mutex.unlock();
-        if (win32_input) return null;
+        if (win32_input_hint orelse false) return null;
     }
+    const encoding_opts: input.key_encode.Options = if (comptime builtin.os.tag == .windows) opts: {
+        self.renderer_state.lockPriority();
+        defer self.renderer_state.unlockPriority();
+        if (win32_input_hint == null and self.io.terminal.modes.get(.win32_input)) return null;
+        break :opts .fromTerminal(&self.io.terminal);
+    } else self.encodeKeyOpts();
 
     const write_req: termio.Message.WriteReq = req: {
-        // Build our encoding options, which requires the lock.
-        const encoding_opts = self.encodeKeyOpts();
 
         // Try to write the input into a small array. This fits almost
         // every scenario. Larger situations can happen due to long
