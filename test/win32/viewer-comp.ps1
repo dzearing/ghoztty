@@ -83,6 +83,9 @@
 #      drew from the host's top, under the band, a band's height short of
 #      the bottom. Knob OFF: no such line. Whether the PIXELS start under the
 #      band is a film of the real screen (night window), not this script.
+#      The click oracle: two fixed strips at known page rows (0-30, 40-80);
+#      a click at host y = Bounds top + 60 hits the lower one and not the
+#      top, and one at top + 10 hits the top one.
 #   N. (T4152) knob ON: a page the drag has grown shows past its old edge
 #      until the web view catches up, and what showed there was the host's
 #      own surface - unpainted black once the card mirror made it a layer.
@@ -271,8 +274,13 @@ Set-Content -LiteralPath $indexPath -Encoding UTF8 -Value @'
 <h1>T4077 composition page</h1>
 <p>Accessible marker paragraph T4080</p>
 <div id="xh" style="position:fixed;left:0;top:30%;width:60px;height:40%;cursor:crosshair"></div>
+<div id="toprow" style="position:fixed;left:0;right:0;top:0;height:30px"></div>
+<div id="belowrow" style="position:fixed;left:0;right:0;top:40px;height:40px"></div>
 <script>
 document.addEventListener("mousedown", function () { fetch("clicked.txt"); });
+// T4151: two strips at known page rows, so a click's host y says which it hit.
+document.getElementById("toprow").addEventListener("mousedown", function () { fetch("toprow.txt"); });
+document.getElementById("belowrow").addEventListener("mousedown", function () { fetch("belowrow.txt"); });
 document.addEventListener("wheel", function (e) {
   fetch("wheeled.txt");
   if (e.deltaX !== 0) fetch("hwheeled.txt");
@@ -286,6 +294,8 @@ fetch("ready.txt");
 '@
 Set-Content -LiteralPath (Join-Path $site 'app.css') -Value 'h1 { color: #b30000; }' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'clicked.txt') -Value 'ok' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $site 'toprow.txt') -Value 'ok' -Encoding UTF8
+Set-Content -LiteralPath (Join-Path $site 'belowrow.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'wheeled.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'ready.txt') -Value 'ok' -Encoding UTF8
 Set-Content -LiteralPath (Join-Path $site 'hwheeled.txt') -Value 'ok' -Encoding UTF8
@@ -318,6 +328,7 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split, [switch]$Screen
     $res = [ordered]@{ Errlog = $errlog; Pane = $null; Doc = 0; Css = 0; Ready = 0; Click = 0; Wheel = 0; Host = [IntPtr]::Zero; Alive = $false
         BandUp = $false; HoleOn = $false; HolePlaced = 0; Nav = $false; HoleOff = $false; UnholedPlaced = 0
         HWheel = 0; CtxMenu = 0; CursorChanged = $false; DropTarget = $false
+        RowTop = $null; RowMissTop = 0; RowMissBelow = 0; RowHitTop = 0
         Uia = $null; UiaTop = $null
         CardsUp = $false; CardsOne = $false; Card = $null; Pieces = @(); CardsNone = $false
         XBefore = $null; SplitPlaces = @(); WBefore = $null; ResizeWidths = @(); ResizePlaces = @(); AllPlaces = @() }
@@ -346,6 +357,26 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split, [switch]$Screen
         [void](Invoke-TestMessage -Window $res.Host -Message $WM_LBUTTONDOWN -WParam ([IntPtr]1) -LParam $lp)
         [void](Invoke-TestMessage -Window $res.Host -Message $WM_LBUTTONUP -LParam $lp)
         $res.Click = Wait-Served $errlog $res.Pane 'clicked.txt' 6
+        # --- T4151: a click lands on the page row drawn under it ---------
+        # The page is drawn from its Bounds' top (the band's height down the
+        # host); a click at host y = top+60 is page row 60 (the lower strip),
+        # one at top+10 is page row 10 (the top strip). Input measured from
+        # the host's top instead would put both 45 px off.
+        $rowPat = 'viewer comp page host={0} top=(\d+) ' -f [int64]$res.Host
+        foreach ($ln in @(Get-LogLines $errlog)) { if ($ln -match $rowPat) { $res.RowTop = [int]$Matches[1] } }
+        if ($null -ne $res.RowTop) {
+            $mlp = [IntPtr]((($res.RowTop + 60) -shl 16) -bor $x)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam $mlp)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_LBUTTONDOWN -WParam ([IntPtr]1) -LParam $mlp)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_LBUTTONUP -LParam $mlp)
+            $res.RowMissBelow = Wait-Served $errlog $res.Pane 'belowrow.txt' 6
+            $res.RowMissTop = Get-Served $errlog $res.Pane 'toprow.txt'
+            $hlp = [IntPtr]((($res.RowTop + 10) -shl 16) -bor $x)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam $hlp)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_LBUTTONDOWN -WParam ([IntPtr]1) -LParam $hlp)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_LBUTTONUP -LParam $hlp)
+            $res.RowHitTop = Wait-Served $errlog $res.Pane 'toprow.txt' 6
+        }
         # The wheel's point is in SCREEN coordinates.
         $wr = Get-TestWindowRect -Window $res.Host
         $sx = $wr.Left + $x; $sy = $wr.Top + $y
@@ -790,6 +821,9 @@ try {
     $offBand = @($drawn | Where-Object { $_.Drawn -ne $_.Top })
     Assert ($drawn.Count -ge 1 -and $offBand.Count -eq 0) "knob on: every placement drew the page's visual at its bounds' top, so it starts under the band and reaches the host's bottom ($($offBand.Count) of $($drawn.Count) apart$(if ($offBand.Count) { ': top/drawn ' + ((@($offBand | ForEach-Object { "$($_.Top)/$($_.Drawn)" }) | Sort-Object -Unique) -join ',') }))"
     Assert (-not (Test-LogLine $on.Errlog 'page visual (offset )?failed')) 'knob on: ...and no page-visual step failed'
+    Assert ($null -ne $on.RowTop -and $on.RowTop -gt 0) "knob on: the page's bounds top was read for the click oracle (top=$($on.RowTop))"
+    Assert ($on.RowMissBelow -ge 1 -and $on.RowMissTop -eq 0) "knob on: a click at host y=top+60 landed on page row 60 (the lower strip), not the top strip (belowrow.txt x$($on.RowMissBelow), toprow.txt x$($on.RowMissTop))"
+    Assert ($on.RowHitTop -ge 1) "knob on: ...and one at host y=top+10 on page row 10 (the top strip; toprow.txt x$($on.RowHitTop)), so input and the drawn page share one origin"
 
     # --- N (T4152): the page's colour is laid behind the page ---------------
     $bdPat = 'viewer comp backdrop pane={0} (?:rgb=0x([0-9a-f]{{6}}) top=(-?\d+)|none)' -f [regex]::Escape([string]$on.Pane)

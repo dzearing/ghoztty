@@ -1,19 +1,18 @@
 {
     "guard":  "viewer-comp",
     "script":  "test/win32/viewer-comp.ps1",
-    "generated":  "2026-12-06T12:41:53-08:00",
-    "commit":  "fc21e5537a",
+    "generated":  "2026-12-08T03:05:30-08:00",
+    "commit":  "b74b00bd4b",
     "uncommitted":  [
-                        "src/apprt/win32/viewer_comp.zig",
                         "test/win32/viewer-comp.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_band_comp.zig":  "114eba2c4fa2fd4ec80fbabcac06773af163e32a3cdc999314ef360ce902efc2",
                   "src/apprt/win32/viewer_cards_comp.zig":  "a76466466618581a6864974270bfb8b3b51824021cf80d651212cc26913079b7",
                   "src/apprt/win32/viewer_comp.zig":  "947b5c3aa0d4f4fd5bc1cd6331d7f5513b7998a22d4487822d693a936c56e22e",
-                  "test/win32/viewer-comp.ps1":  "dd5e11abd6305fc8307cd2811f04bcd155b272bc645bd39108e08ab946e95621"
+                  "test/win32/viewer-comp.ps1":  "810fe511030ec7714b80982774486453a6c14621869307f94937786f90e904fd"
               },
     "code":  {
-                 "test/win32/viewer-comp.ps1":  "code1:6ec6fb9e1f7df8673f896dbf7b72502ef3a3767fb4e9f54e708b5b9268c897fe"
+                 "test/win32/viewer-comp.ps1":  "code1:8abe8138f95334ccb74a8743095f6d320fd38a7969a5489505521363f450cc78"
              }
 }
