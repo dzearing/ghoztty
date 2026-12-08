@@ -111,6 +111,14 @@ pub const StreamHandler = struct {
     /// startup noise from the shell image, not something a user asked for.
     seen_pwd: bool = false,
 
+    /// The last OSC 7 URL `reportPwd` applied, and the path it produced, so a
+    /// shell that re-reports the same directory at every prompt costs a
+    /// compare instead of a URI parse, a computer-name syscall, allocations
+    /// and a GUI-thread message (T3069). Owned by `alloc`; empty means "no
+    /// accepted OSC 7 to compare against".
+    pwd_url: std.ArrayListUnmanaged(u8) = .empty,
+    pwd_path: std.ArrayListUnmanaged(u8) = .empty,
+
     /// The backend whose child this stream comes from, so a sync bracket can
     /// ask what kind of pty produced it (T1763). Null when the handler is
     /// built without one, which reads as "not ConPTY" and changes nothing.
@@ -129,6 +137,8 @@ pub const StreamHandler = struct {
     pub fn deinit(self: *StreamHandler) void {
         self.apc.deinit();
         self.dcs.deinit();
+        self.pwd_url.deinit(self.alloc);
+        self.pwd_path.deinit(self.alloc);
         if (comptime tmux_enabled) tmux: {
             const viewer = self.tmux_viewer orelse break :tmux;
             viewer.deinit();
@@ -1317,9 +1327,26 @@ pub const StreamHandler = struct {
             }
 
             // Report the change.
+            self.pwd_url.clearRetainingCapacity();
+            self.pwd_path.clearRetainingCapacity();
             self.surfaceMessageWriter(.{ .pwd_change = .{ .stable = "" } });
             return;
         }
+
+        // The same URL as the one last applied, with the terminal still
+        // holding the path it produced and the title needing nothing, changes
+        // nothing anywhere: skip the parse, the hostname syscall and the
+        // surface message (T3069). Anything that moved the pwd since (a
+        // reset, an agent-pushed cwd) fails the compare and takes the full
+        // path below.
+        if (isRepeatPwd(.{
+            .seen_pwd = self.seen_pwd,
+            .seen_title = self.seen_title,
+            .last_url = self.pwd_url.items,
+            .last_path = self.pwd_path.items,
+            .current_pwd = self.terminal.getPwd(),
+            .current_title = self.terminal.getTitle(),
+        }, url)) return;
 
         // Attempt to parse this file-style URI using options appropriate
         // for this OSC 7 context (e.g. kitty-shell-cwd expects the full,
@@ -1424,6 +1451,7 @@ pub const StreamHandler = struct {
 
         log.debug("terminal pwd: {s}", .{path});
         try self.terminal.setPwd(path);
+        self.rememberPwd(url, path);
 
         // Report it to the surface. If creating our write request fails
         // then we just ignore it.
@@ -1438,6 +1466,22 @@ pub const StreamHandler = struct {
             try self.windowTitle(path);
             self.seen_title = false;
         }
+    }
+
+    /// Record the OSC 7 URL just applied and the path it produced, for
+    /// `isRepeatPwd`. Out of memory forgets both, which only costs the next
+    /// repeat the full path.
+    fn rememberPwd(self: *StreamHandler, url: []const u8, path: []const u8) void {
+        self.pwd_url.clearRetainingCapacity();
+        self.pwd_path.clearRetainingCapacity();
+        self.pwd_url.appendSlice(self.alloc, url) catch {
+            self.pwd_url.clearRetainingCapacity();
+            return;
+        };
+        self.pwd_path.appendSlice(self.alloc, path) catch {
+            self.pwd_url.clearRetainingCapacity();
+            self.pwd_path.clearRetainingCapacity();
+        };
     }
 
     fn colorOperation(
@@ -1811,6 +1855,92 @@ fn isRepeatTitle(seen_title: bool, current: ?[]const u8, title: []const u8) bool
     if (!seen_title or title.len == 0) return false;
     const cur = current orelse return false;
     return std.mem.eql(u8, cur, title);
+}
+
+/// What `isRepeatPwd` compares: the handler's memory of the last OSC 7 it
+/// applied, and the terminal state that OSC 7 left behind.
+const PwdRepeatState = struct {
+    seen_pwd: bool,
+    seen_title: bool,
+    last_url: []const u8,
+    last_path: []const u8,
+    current_pwd: ?[]const u8,
+    current_title: ?[]const u8,
+};
+
+/// Is an OSC 7 a repeat that would change nothing (T3069)? Only when it is
+/// byte-for-byte the URL last applied, the terminal still holds the path that
+/// URL produced (a reset or an agent-pushed cwd since breaks this), and the
+/// title needs no work: either a program owns it, or it already reads that
+/// path. Anything else takes the full parse-and-notify path, so the surface
+/// hears every real change exactly as before.
+fn isRepeatPwd(s: PwdRepeatState, url: []const u8) bool {
+    if (!s.seen_pwd or url.len == 0 or s.last_url.len == 0) return false;
+    if (!std.mem.eql(u8, s.last_url, url)) return false;
+    const pwd = s.current_pwd orelse return false;
+    if (!std.mem.eql(u8, pwd, s.last_path)) return false;
+    if (s.seen_title) return true;
+    const title = s.current_title orelse return false;
+    return std.mem.eql(u8, title, s.last_path);
+}
+
+test "isRepeatPwd: the same OSC 7 at the next prompt is a repeat" {
+    const testing = std.testing;
+    const url = "file://BOX/D:/git/x";
+    const base: PwdRepeatState = .{
+        .seen_pwd = true,
+        .seen_title = false,
+        .last_url = url,
+        .last_path = "D:\\git\\x",
+        .current_pwd = "D:\\git\\x",
+        .current_title = "D:\\git\\x",
+    };
+    // Title follows the pwd and already shows it.
+    try testing.expect(isRepeatPwd(base, url));
+    // A program owns the title: the pwd alone decides.
+    var owned = base;
+    owned.seen_title = true;
+    owned.current_title = "vim";
+    try testing.expect(isRepeatPwd(owned, url));
+}
+
+test "isRepeatPwd: anything that would change state is never a repeat" {
+    const testing = std.testing;
+    const url = "file://BOX/D:/git/x";
+    const base: PwdRepeatState = .{
+        .seen_pwd = true,
+        .seen_title = false,
+        .last_url = url,
+        .last_path = "D:\\git\\x",
+        .current_pwd = "D:\\git\\x",
+        .current_title = "D:\\git\\x",
+    };
+    // A different directory.
+    try testing.expect(!isRepeatPwd(base, "file://BOX/D:/git/y"));
+    // The empty URL is the reset path, never a repeat.
+    try testing.expect(!isRepeatPwd(base, ""));
+    // No OSC 7 applied yet (first one: the seen_pwd title logic must run).
+    var first = base;
+    first.seen_pwd = false;
+    try testing.expect(!isRepeatPwd(first, url));
+    var none = base;
+    none.last_url = "";
+    none.last_path = "";
+    try testing.expect(!isRepeatPwd(none, url));
+    // The terminal was reset (pwd cleared) or an agent cwd moved it.
+    var reset = base;
+    reset.current_pwd = null;
+    try testing.expect(!isRepeatPwd(reset, url));
+    var moved = base;
+    moved.current_pwd = "C:\\Users";
+    try testing.expect(!isRepeatPwd(moved, url));
+    // Title follows the pwd but does not show it yet (an OSC 2 "" reset).
+    var stale_title = base;
+    stale_title.current_title = "";
+    try testing.expect(!isRepeatPwd(stale_title, url));
+    var no_title = base;
+    no_title.current_title = null;
+    try testing.expect(!isRepeatPwd(no_title, url));
 }
 
 test "isRepeatTitle: the title already in force is a repeat" {

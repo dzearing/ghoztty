@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-08T09:41:54-08:00",
-    "commit":  "4097236ab7",
+    "generated":  "2026-12-08T10:45:14-08:00",
+    "commit":  "5b599145be",
     "uncommitted":  [
 
                     ],
@@ -1293,7 +1293,7 @@
                   "src/termio/session_notice.zig":  "1aa4830a68bd520fa8f3114d44499bec8442be4fa8309afa3fe17fe5bc211728",
                   "src/termio/session_snapshot.zig":  "72d2abd34fd2df726b6ae44aa88ed1b22c84cdb1b17253f9136597e278052ada",
                   "src/termio/shell_integration.zig":  "77b1ca5e9aa49d6af14806ed8810e83150e5f50cff7a565c4b6db62bfc1ff15b",
-                  "src/termio/stream_handler.zig":  "3752baf775e06b249ae48cb56f761a884da3154fab47afd1bb6f2914f8b7c36b",
+                  "src/termio/stream_handler.zig":  "7ac5cd6d1a90748bf7a493c53c0658a8acfe96eb5cfd73d829b3e9647ea428a9",
                   "src/termio/Termio.zig":  "554f09163ae13c1cbfa5173076197af9fdbba6f0cb40e23aefdaf7db2b7bfd0a",
                   "src/termio/Thread.zig":  "07011ad4b9ee0103050ef59022a97e3ab73f2edcec1dabed5c74331f64e927ac",
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",

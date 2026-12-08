@@ -1,16 +1,18 @@
 {
     "guard":  "conpty-sync-hold",
     "script":  "test/win32/conpty-sync-hold.ps1",
-    "generated":  "2026-11-17T20:15:56-08:00",
-    "commit":  "a1537b41d",
+    "generated":  "2026-12-08T10:46:08-08:00",
+    "commit":  "5b599145be",
     "uncommitted":  [
-                        "src/termio/stream_handler.zig",
-                        "src/termio/Termio.zig"
+                        "src/termio/stream_handler.zig"
                     ],
     "files":  {
                   "src/termio/conpty_sync_hold.zig":  "3674f41c08c9257d82578e47c2761d03dcd72a59613d137bf61484fc1b35a0f1",
-                  "src/termio/stream_handler.zig":  "3752baf775e06b249ae48cb56f761a884da3154fab47afd1bb6f2914f8b7c36b",
+                  "src/termio/stream_handler.zig":  "7ac5cd6d1a90748bf7a493c53c0658a8acfe96eb5cfd73d829b3e9647ea428a9",
                   "src/termio/Termio.zig":  "554f09163ae13c1cbfa5173076197af9fdbba6f0cb40e23aefdaf7db2b7bfd0a",
                   "test/win32/conpty-sync-hold.ps1":  "c35c5319c5f9a7dfcbad49e519d19f9af4a0c0a68dcf303aae1717a6d47eb18c"
-              }
+              },
+    "code":  {
+                 "test/win32/conpty-sync-hold.ps1":  "code1:f05ebaf96f38c25ccd8148a411341f002820b73f20fc137beea0fbbdfa8adbc6"
+             }
 }
