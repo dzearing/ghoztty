@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-08T09:04:11-08:00",
-    "commit":  "f17106b42f",
+    "generated":  "2026-12-08T09:42:30-08:00",
+    "commit":  "4097236ab7",
     "uncommitted":  [
 
                     ],
@@ -881,7 +881,7 @@
                   "src/font/shaper/Cache.zig":  "97125de15dc42dd9083c2c284ee6d4fc0d1c886db364570e84402ff3f9d2b5a0",
                   "src/font/shaper/coretext.zig":  "6eab2cdcb37510b93ba1170c50e07747a6dbdbadb6e451068bddfbc54f7c029e",
                   "src/font/shaper/feature.zig":  "5467e70521a160edf25ca93b8e9ff5b887e00e497b3a704ee7b9c839469276fc",
-                  "src/font/shaper/harfbuzz.zig":  "fff917caacd9108673b9c75e8f210d23e997a04764b9cb14ea77529ae46b2ca0",
+                  "src/font/shaper/harfbuzz.zig":  "e2f37e6038271004d443412e69359cce317cd7d53e5f21f446a5c500abd1f93a",
                   "src/font/shaper/noop.zig":  "4c27bc644a7e3259836234abbfccd503718385def495b15c471f79a82857ae75",
                   "src/font/shaper/run.zig":  "e00c774dd4f41d7b1d056946f148b52ba193a633a604409efbeb7c69535bf6f2",
                   "src/font/shaper/web_canvas.zig":  "c9c59d0583eebe70f0ebf965e9b835f57f72f58f329b4780c2ac19155e8bf9ae",

@@ -128,25 +128,18 @@ pub const Shaper = struct {
     ///
     /// If there is not enough space in the cell buffer, an error is returned.
     pub fn shape(self: *Shaper, run: font.shape.TextRun) ![]const font.shape.Cell {
+        // Fill the HarfBuzz buffer from the codepoints the run iterator
+        // recorded. This is deferred to here, rather than done per cell
+        // while iterating, because the renderer consults its shaping cache
+        // before calling shape: a cache hit (the common case) never needs
+        // the buffer, so filling it eagerly was wasted work on every hit
+        // (PA-C14, T3067). Special-case fonts need the filled buffer too,
+        // since their glyph index is the codepoint itself.
+        self.fillBuffer();
+
         // We only do shaping if the font is not a special-case. For special-case
         // fonts, the codepoint == glyph_index so we don't need to run any shaping.
-        if (run.font_index.special() == null) {
-            // We have to lock the grid to get the face and unfortunately
-            // freetype faces (typically used with harfbuzz) are not thread
-            // safe so this has to be an exclusive lock.
-            run.grid.lock.lock();
-            defer run.grid.lock.unlock();
-
-            const face = try run.grid.resolver.collection.getFace(run.font_index);
-            const i = if (!face.quirks_disable_default_font_features) 0 else i: {
-                // If we are disabling default font features we just offset
-                // our features by the hardcoded items because always
-                // add those at the beginning.
-                break :i default_features.len;
-            };
-
-            harfbuzz.shape(face.hb_font, self.hb_buf, self.hb_feats[i..]);
-        }
+        if (run.font_index.special() == null) try self.shapeLocked(run);
 
         // If our buffer is empty, we short-circuit the rest of the work
         // return nothing.
@@ -258,35 +251,94 @@ pub const Shaper = struct {
         return self.cell_buf.items;
     }
 
+    /// Reset the HarfBuzz buffer and add the codepoints the run iterator
+    /// recorded for the current run.
+    fn fillBuffer(self: *Shaper) void {
+        self.hb_buf.reset();
+        self.hb_buf.setContentType(.unicode);
+
+        // We set the cluster level to `characters` to give us the most
+        // granularity, matching the CoreText shaper, and allowing us
+        // to use our same ligature detection heuristics.
+        self.hb_buf.setClusterLevel(.characters);
+
+        // We don't support RTL text because RTL in terminals is messy.
+        // Its something we want to improve. For now, we force LTR because
+        // our renderers assume a strictly increasing X value.
+        self.hb_buf.setDirection(.ltr);
+
+        // We pass the index into codepoints as the cluster value to HarfBuzz.
+        // After shaping, we use info.cluster to get back the index, which
+        // lets us look up the original cluster value from codepoints.
+        for (self.codepoints.items, 0..) |cp, index| {
+            self.hb_buf.add(cp.codepoint, @intCast(index));
+        }
+
+        self.hb_buf.guessSegmentProperties();
+    }
+
+    /// Run HarfBuzz over the filled buffer with the run's face.
+    ///
+    /// The face only has to stay alive and unmodified for the call, which a
+    /// SHARED grid lock guarantees (every collection mutation takes the
+    /// exclusive lock). FreeType faces are not thread safe, so the FreeType
+    /// work HarfBuzz does is serialized on the face's own mutex - the same
+    /// one renderGlyph holds - rather than on the grid's exclusive lock.
+    /// Before T3067 (PA-C13) every shaping miss took the exclusive lock, so
+    /// one pane's shaping blocked every other pane on the grid, and even the
+    /// shared-lock cache lookups of its own run iterator.
+    ///
+    /// Lock order is grid lock then face mutex, as in renderGlyph.
+    fn shapeLocked(self: *Shaper, run: font.shape.TextRun) !void {
+        const grid = run.grid;
+        const collection = &grid.resolver.collection;
+
+        grid.lock.lockShared();
+        var exclusive = false;
+        defer if (exclusive) grid.lock.unlock() else grid.lock.unlockShared();
+
+        // The run's font index came from SharedGrid.getIndex, which loads a
+        // deferred face, so the face is almost always loaded here. If it is
+        // not, loading it mutates the collection: retake the lock
+        // exclusively for that (and keep it for the shape, which is rare).
+        const face: *Face = face: {
+            const entry = try collection.getEntry(run.font_index);
+            if (entry.getLoaded()) |f| break :face f;
+            grid.lock.unlockShared();
+            grid.lock.lock();
+            exclusive = true;
+            break :face try collection.getFace(run.font_index);
+        };
+
+        const i = if (!face.quirks_disable_default_font_features) 0 else i: {
+            // If we are disabling default font features we just offset
+            // our features by the hardcoded items because always
+            // add those at the beginning.
+            break :i default_features.len;
+        };
+
+        if (comptime @hasField(Face, "ft_mutex")) {
+            face.ft_mutex.lock();
+            defer face.ft_mutex.unlock();
+            harfbuzz.shape(face.hb_font, self.hb_buf, self.hb_feats[i..]);
+        } else {
+            harfbuzz.shape(face.hb_font, self.hb_buf, self.hb_feats[i..]);
+        }
+    }
+
     /// The hooks for RunIterator.
     pub const RunIteratorHook = struct {
         shaper: *Shaper,
 
+        // The hooks only record codepoints. The HarfBuzz buffer is filled
+        // in shape(), which is only called on a shaping-cache miss
+        // (PA-C14, T3067).
         pub fn prepare(self: RunIteratorHook) void {
-            // Reset the buffer for our current run
-            self.shaper.hb_buf.reset();
-            self.shaper.hb_buf.setContentType(.unicode);
-
-            // We set the cluster level to `characters` to give us the most
-            // granularity, matching the CoreText shaper, and allowing us
-            // to use our same ligature detection heuristics.
-            self.shaper.hb_buf.setClusterLevel(.characters);
-
             self.shaper.codepoints.clearRetainingCapacity();
-
-            // We don't support RTL text because RTL in terminals is messy.
-            // Its something we want to improve. For now, we force LTR because
-            // our renderers assume a strictly increasing X value.
-            self.shaper.hb_buf.setDirection(.ltr);
         }
 
         pub fn addCodepoint(self: RunIteratorHook, cp: u32, cluster: u32) !void {
             // log.warn("cluster={} cp={x}", .{ cluster, cp });
-            // We pass the index into codepoints as the cluster value to HarfBuzz.
-            // After shaping, we use info.cluster to get back the index, which
-            // lets us look up the original cluster value from codepoints.
-            const index: u32 = @intCast(self.shaper.codepoints.items.len);
-            self.shaper.hb_buf.add(cp, index);
             try self.shaper.codepoints.append(self.shaper.alloc, .{
                 .cluster = cluster,
                 .codepoint = cp,
@@ -294,7 +346,7 @@ pub const Shaper = struct {
         }
 
         pub fn finalize(self: RunIteratorHook) void {
-            self.shaper.hb_buf.guessSegmentProperties();
+            _ = self;
         }
     };
 
@@ -512,7 +564,7 @@ test "run iterator" {
             count += 1;
 
             // All runs should be exactly length 1
-            try testing.expectEqual(@as(u32, 1), shaper.hb_buf.getLength());
+            try testing.expectEqual(@as(usize, 1), shaper.codepoints.items.len);
         }
         try testing.expectEqual(@as(usize, 3), count);
     }
@@ -565,7 +617,7 @@ test "run iterator: empty cells with background set" {
         });
         {
             const run = (try it.next(alloc)).?;
-            try testing.expectEqual(@as(u32, 3), shaper.hb_buf.getLength());
+            try testing.expectEqual(@as(usize, 3), shaper.codepoints.items.len);
             const cells = try shaper.shape(run);
             try testing.expectEqual(@as(usize, 3), cells.len);
         }
@@ -607,7 +659,7 @@ test "shape" {
     var count: usize = 0;
     while (try it.next(alloc)) |run| {
         count += 1;
-        try testing.expectEqual(@as(u32, 3), shaper.hb_buf.getLength());
+        try testing.expectEqual(@as(usize, 3), shaper.codepoints.items.len);
         _ = try shaper.shape(run);
     }
     try testing.expectEqual(@as(usize, 1), count);
@@ -843,7 +895,7 @@ test "shape emoji width long" {
     var count: usize = 0;
     while (try it.next(alloc)) |run| {
         count += 1;
-        try testing.expectEqual(@as(u32, 4), shaper.hb_buf.getLength());
+        try testing.expectEqual(@as(usize, 4), shaper.codepoints.items.len);
 
         const cells = try shaper.shape(run);
 
@@ -885,7 +937,7 @@ test "shape variation selector VS15" {
     var count: usize = 0;
     while (try it.next(alloc)) |run| {
         count += 1;
-        try testing.expectEqual(@as(u32, 1), shaper.hb_buf.getLength());
+        try testing.expectEqual(@as(usize, 1), shaper.codepoints.items.len);
 
         const cells = try shaper.shape(run);
         try testing.expectEqual(@as(usize, 1), cells.len);
@@ -926,7 +978,7 @@ test "shape variation selector VS16" {
     var count: usize = 0;
     while (try it.next(alloc)) |run| {
         count += 1;
-        try testing.expectEqual(@as(u32, 1), shaper.hb_buf.getLength());
+        try testing.expectEqual(@as(usize, 1), shaper.codepoints.items.len);
 
         const cells = try shaper.shape(run);
         try testing.expectEqual(@as(usize, 1), cells.len);
@@ -1502,7 +1554,7 @@ test "shape box glyphs" {
     var count: usize = 0;
     while (try it.next(alloc)) |run| {
         count += 1;
-        try testing.expectEqual(@as(u32, 2), shaper.hb_buf.getLength());
+        try testing.expectEqual(@as(usize, 2), shaper.codepoints.items.len);
         const cells = try shaper.shape(run);
         try testing.expectEqual(@as(usize, 2), cells.len);
         try testing.expectEqual(@as(u32, 0x2500), cells[0].glyph_index);
