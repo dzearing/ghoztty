@@ -91,6 +91,43 @@ pub const Renderer = struct {
     /// it: the click that follows the link happens long after that arena is
     /// gone. Reset by `beginPaint`, which is also when `links` is cleared.
     link_text: std.heap.ArenaAllocator,
+    /// Wrapped layouts, keyed by everything that decides one (T3056): the
+    /// source text, the wrap width, the size class and the inherited style.
+    /// Parsing the markdown and measuring every word is what a paint used to
+    /// pay for each note on every WM_PAINT and every scroll step; a layout
+    /// only changes when the width, the fonts or the text do, so a scroll now
+    /// pays for none of it. Owned by `wrap_arena`, emptied by `clearWraps`.
+    wraps: std.AutoHashMapUnmanaged(u64, WrapLayout) = .empty,
+    wrap_arena: std.heap.ArenaAllocator,
+    /// How many layouts this renderer has computed (cache misses) - the
+    /// counter the T3056 unit test reads to prove a repaint lays out nothing.
+    wrap_layouts: u64 = 0,
+
+    /// One positioned run of a cached wrapped layout. `wtext` is already
+    /// UTF-16, so a paint converts nothing and measures nothing.
+    const WrapRun = struct {
+        wtext: []const u16,
+        style: markdown.Style,
+        link: ?[]const u8,
+        dx: i32,
+        dy: i32,
+        w: i32,
+        is_space: bool,
+    };
+
+    const WrapLayout = struct {
+        source: []const u8,
+        width: i32,
+        class: SizeClass,
+        base: markdown.Style,
+        runs: []const WrapRun,
+        height: i32,
+    };
+
+    /// Past this many cached layouts the cache starts over rather than grow
+    /// (a live resize mints a full set per width). The whole bundled history
+    /// is a few hundred notes, so one width's set always fits.
+    const wrap_cap = 4096;
 
     pub fn init(
         alloc: Allocator,
@@ -104,6 +141,7 @@ pub const Renderer = struct {
             .density = density,
             .palette = palette,
             .link_text = .init(alloc),
+            .wrap_arena = .init(alloc),
         };
     }
 
@@ -111,13 +149,25 @@ pub const Renderer = struct {
         self.clearFonts();
         self.links.deinit(self.alloc);
         self.link_text.deinit();
+        self.wraps.deinit(self.alloc);
+        self.wrap_arena.deinit();
     }
 
+    /// New fonts measure differently, so every cached layout goes with them.
     pub fn clearFonts(self: *Renderer) void {
         for (&self.fonts) |*f| {
             if (f.*) |h| _ = w32.DeleteObject(h);
             f.* = null;
         }
+        self.clearWraps();
+    }
+
+    /// Forget every cached wrapped layout. Nothing outside `drawWrapped`
+    /// holds one past its call (a recorded link copies its URL into
+    /// `link_text`), so this is safe at any point, mid-paint included.
+    pub fn clearWraps(self: *Renderer) void {
+        self.wraps.clearRetainingCapacity();
+        _ = self.wrap_arena.reset(.retain_capacity);
     }
 
     /// A DPI change means every cached font is the wrong size.
@@ -297,7 +347,9 @@ pub const Renderer = struct {
     };
 
     /// Parse `source` as inline markdown, wrap it to `width`, and draw it (or
-    /// just measure it). Returns the height consumed.
+    /// just measure it). Returns the height consumed. The parse and the
+    /// measuring happen once per (text, width, class, style) and are cached
+    /// (T3056); a repaint only draws the runs the clip lets through.
     ///
     /// `base` is the style every run inherits — a bullet's bold lead is bold
     /// markdown or not, and either way it renders bold.
@@ -314,16 +366,108 @@ pub const Renderer = struct {
         draw: bool,
     ) i32 {
         const line_h = self.lineHeight(class);
+        const lay = self.wrapped(hdc, width, source, base, class) orelse {
+            // Out of memory mid-layout: fall back to the raw string rather
+            // than dropping the note entirely.
+            if (draw) _ = self.drawText(hdc, x, y, source, base, class, color, true);
+            return line_h;
+        };
+        if (!draw) return lay.height;
+
+        // Only the lines the clip lets through are drawn: the hosts paint the
+        // whole document under a viewport clip, and GDI discarding a TextOut
+        // still costs the call. NULLREGION (1) = nothing visible; ERROR (0) =
+        // no box to trust, so draw everything.
+        var clip: w32.RECT = undefined;
+        const region = w32.GetClipBox(hdc, &clip);
+        if (region == 1) return lay.height;
+        const cull = region > 1;
+
+        for (lay.runs) |run| {
+            const ry = y + run.dy;
+            if (cull and (ry + line_h <= clip.top or ry >= clip.bottom)) continue;
+            const rx = x + run.dx;
+            if (run.wtext.len > 0) {
+                const c = if (run.link != null) cr(self.palette.accent) else color;
+                const prev = w32.SelectObject(hdc, self.fontFor(run.style, class));
+                defer _ = w32.SelectObject(hdc, prev);
+                _ = w32.SetTextColor(hdc, c);
+                _ = w32.TextOutW(hdc, rx, ry, run.wtext.ptr, @intCast(run.wtext.len));
+            }
+            if (run.link != null and !run.is_space) {
+                // Copied, not borrowed: the cache may be emptied before the
+                // click that follows this link arrives.
+                if (self.link_text.allocator().dupe(u8, run.link.?)) |url| {
+                    self.links.append(self.alloc, .{
+                        .rect = .{
+                            .left = rx,
+                            .top = ry,
+                            .right = rx + run.w,
+                            .bottom = ry + line_h,
+                        },
+                        .url = url,
+                    }) catch {};
+                } else |_| {}
+            }
+        }
+        return lay.height;
+    }
+
+    /// The wrapped layout of `source` at `width`, from the cache or computed
+    /// and cached now (T3056). Null only when out of memory.
+    fn wrapped(
+        self: *Renderer,
+        hdc: w32.HDC,
+        width: i32,
+        source: []const u8,
+        base: markdown.Style,
+        class: SizeClass,
+    ) ?WrapLayout {
+        var h = std.hash.Wyhash.init(0x7305_6);
+        h.update(source);
+        h.update(std.mem.asBytes(&width));
+        h.update(std.mem.asBytes(&@intFromEnum(class)));
+        const base_bits: u8 = @as(u8, @intFromBool(base.bold)) |
+            (@as(u8, @intFromBool(base.italic)) << 1) |
+            (@as(u8, @intFromBool(base.underline)) << 2) |
+            (@as(u8, @intFromBool(base.code)) << 3);
+        h.update(&.{base_bits});
+        const key = h.final();
+
+        if (self.wraps.get(key)) |hit| {
+            if (hit.width == width and hit.class == class and
+                std.meta.eql(hit.base, base) and
+                std.mem.eql(u8, hit.source, source)) return hit;
+        }
+
+        // Start over rather than grow without bound. Checked before the
+        // layout is built, because the reset frees the arena it is built in.
+        if (self.wraps.count() >= wrap_cap) self.clearWraps();
+        const lay = self.layoutWrapped(hdc, width, source, base, class) catch return null;
+        self.wrap_layouts += 1;
+        // A layout that cannot be cached is still correct for this call: it
+        // lives in `wrap_arena` until the next clear.
+        self.wraps.put(self.alloc, key, lay) catch {};
+        return lay;
+    }
+
+    /// Parse, measure and wrap `source` - the work the cache exists to skip.
+    /// Everything the result points at lives in `wrap_arena`.
+    fn layoutWrapped(
+        self: *Renderer,
+        hdc: w32.HDC,
+        width: i32,
+        source: []const u8,
+        base: markdown.Style,
+        class: SizeClass,
+    ) Allocator.Error!WrapLayout {
+        const line_h = self.lineHeight(class);
+        const keep = self.wrap_arena.allocator();
         var arena_state: std.heap.ArenaAllocator = .init(self.alloc);
         defer arena_state.deinit();
         const arena = arena_state.allocator();
 
-        const segs = markdown.parseSegs(arena, .{}, source, false) catch {
-            // Out of memory mid-parse: fall back to the raw string rather than
-            // dropping the note entirely.
-            if (draw) _ = self.drawText(hdc, x, y, source, base, class, color, true);
-            return line_h;
-        };
+        const segs = try markdown.parseSegs(arena, .{}, source, false);
 
         var tokens: std.ArrayList(Token) = .empty;
         for (segs) |item| {
@@ -339,50 +483,65 @@ pub const Renderer = struct {
             // A link's rule is drawn by its color; GDI's own underline is only
             // ever solid and would read as permanently hovered.
             style.underline = false;
-            self.tokenize(hdc, arena, &tokens, seg.text, style, seg.link, class) catch break;
+            try self.tokenize(hdc, arena, &tokens, seg.text, style, seg.link, class);
         }
-        if (tokens.items.len == 0) return line_h;
 
-        var widths: std.ArrayList(f32) = .empty;
-        var spaces: std.ArrayList(bool) = .empty;
-        for (tokens.items) |t| {
-            widths.append(arena, @floatFromInt(t.width)) catch break;
-            spaces.append(arena, t.is_space) catch break;
+        const source_copy = try keep.dupe(u8, source);
+        if (tokens.items.len == 0) return .{
+            .source = source_copy,
+            .width = width,
+            .class = class,
+            .base = base,
+            .runs = &.{},
+            .height = line_h,
+        };
+
+        const widths = try arena.alloc(f32, tokens.items.len);
+        const spaces = try arena.alloc(bool, tokens.items.len);
+        for (tokens.items, 0..) |t, i| {
+            widths[i] = @floatFromInt(t.width);
+            spaces[i] = t.is_space;
         }
-        if (widths.items.len != tokens.items.len) return line_h;
 
-        const lines = markdown.wrapTokens(
+        const lines = try markdown.wrapTokens(
             arena,
-            widths.items,
-            spaces.items,
+            widths,
+            spaces,
             @floatFromInt(@max(1, width)),
-        ) catch return line_h;
+        );
 
-        var ly = y;
+        var runs: std.ArrayList(WrapRun) = .empty;
+        var dy: i32 = 0;
         for (lines) |line| {
-            var lx = x;
+            var dx: i32 = 0;
             for (tokens.items[line.start..line.end]) |t| {
-                const c = if (t.link != null) cr(self.palette.accent) else color;
-                const w = self.drawText(hdc, lx, ly, t.text, t.style, class, c, draw);
-                if (draw and t.link != null and !t.is_space) {
-                    // Copied, not borrowed: `t.link` lives in this call's arena.
-                    if (self.link_text.allocator().dupe(u8, t.link.?)) |url| {
-                        self.links.append(self.alloc, .{
-                            .rect = .{
-                                .left = lx,
-                                .top = ly,
-                                .right = lx + w,
-                                .bottom = ly + line_h,
-                            },
-                            .url = url,
-                        }) catch {};
-                    } else |_| {}
-                }
-                lx += w;
+                // Text that is not valid UTF-8 measured 0 and draws nothing,
+                // exactly as `drawText` treats it.
+                const wtext = std.unicode.utf8ToUtf16LeAlloc(keep, t.text) catch |err| switch (err) {
+                    error.OutOfMemory => return error.OutOfMemory,
+                    else => &[_]u16{},
+                };
+                try runs.append(keep, .{
+                    .wtext = wtext,
+                    .style = t.style,
+                    .link = if (t.link) |l| try keep.dupe(u8, l) else null,
+                    .dx = dx,
+                    .dy = dy,
+                    .w = t.width,
+                    .is_space = t.is_space,
+                });
+                dx += t.width;
             }
-            ly += line_h;
+            dy += line_h;
         }
-        return ly - y;
+        return .{
+            .source = source_copy,
+            .width = width,
+            .class = class,
+            .base = base,
+            .runs = runs.items,
+            .height = dy,
+        };
     }
 
     /// Split `text` into words and whitespace runs, measuring each. The link
@@ -646,4 +805,58 @@ test "Renderer: linkAt answers only inside a recorded rectangle" {
     // re-layout cannot follow a link that has moved.
     r.beginPaint();
     try testing.expect(r.linkAt(11, 21) == null);
+}
+
+test "Renderer: a repaint at the same width lays out nothing (T3056)" {
+    const hdc = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(hdc);
+
+    var r: Renderer = .init(testing.allocator, 1.0, .spacious, testPalette());
+    defer r.deinit();
+
+    const items = [_]release_notes.Note{
+        .{ .title = "Scrolling", .text = "The **What's New** window no longer lays out every note again on each scroll step; see [the notes](https://example.invalid/)." },
+        .{ .text = "A second note long enough to wrap at a narrow width, so the narrow layout is a genuinely different one." },
+    };
+    const sections = [_]release_notes.Section{.{ .title = "Fixes", .items = &items }};
+    const versions = [_]release_notes.VersionNotes{.{ .version = "1.2.3", .sections = &sections }};
+    const split: release_notes.Partitioned = .{ .fresh = &versions, .installed = &.{} };
+
+    // First measure at a width: every note is laid out once.
+    const h1 = r.render(hdc, 0, 0, 400, split, false);
+    const n1 = r.wrap_layouts;
+    try testing.expect(n1 > 0);
+
+    // A measure and a paint at that width - what every WM_PAINT and every
+    // scroll step does - lay out nothing and agree on the height.
+    try testing.expectEqual(h1, r.render(hdc, 0, 0, 400, split, false));
+    r.beginPaint();
+    try testing.expectEqual(h1, r.render(hdc, 0, -37, 400, split, true));
+    try testing.expectEqual(n1, r.wrap_layouts);
+
+    // A new width is a new layout, and wraps taller; then it is cached too.
+    const h2 = r.render(hdc, 0, 0, 120, split, false);
+    const n2 = r.wrap_layouts;
+    try testing.expect(n2 > n1);
+    try testing.expect(h2 > h1);
+    try testing.expectEqual(h2, r.render(hdc, 0, 0, 120, split, false));
+    try testing.expectEqual(n2, r.wrap_layouts);
+
+    // The key is the TEXT, not where it lives: a copy at another address
+    // hits, and different text of the same length misses.
+    _ = r.drawWrapped(hdc, 0, 0, 77, items[1].text, .{}, .body, 0, false);
+    try testing.expectEqual(n2 + 1, r.wrap_layouts);
+    const copy = try testing.allocator.dupe(u8, items[1].text);
+    defer testing.allocator.free(copy);
+    _ = r.drawWrapped(hdc, 0, 0, 77, copy, .{}, .body, 0, false);
+    try testing.expectEqual(n2 + 1, r.wrap_layouts);
+    copy[0] = 'B';
+    _ = r.drawWrapped(hdc, 0, 0, 77, copy, .{}, .body, 0, false);
+    try testing.expectEqual(n2 + 2, r.wrap_layouts);
+
+    // A DPI change re-measures everything.
+    r.setScale(2.0);
+    try testing.expect(r.wraps.count() == 0);
+    _ = r.render(hdc, 0, 0, 120, split, false);
+    try testing.expect(r.wrap_layouts > n2 + 2);
 }
