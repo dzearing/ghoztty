@@ -1,14 +1,15 @@
 {
     "guard":  "webview-browser-exit",
     "script":  "test/win32/webview-browser-exit.ps1",
-    "generated":  "2026-12-08T06:56:47-08:00",
-    "commit":  "3fa1395ace",
+    "generated":  "2026-12-08T07:35:23-08:00",
+    "commit":  "aed316861c",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerPane.zig"
+                        "src/apprt/win32/ViewerPane.zig",
+                        "src/apprt/win32/webview2.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/ViewerPane.zig":  "875f0840ee8b1d6316cb5655ce52d490fd2a3297355a72806eeb5beb1ef9233d",
-                  "src/apprt/win32/webview2.zig":  "6b9625f15d8a8460adca1915afe1ea3368a034129976f9b75659b6749cfecccd",
+                  "src/apprt/win32/ViewerPane.zig":  "f379d191c26056e94bebcc199efd8708037e68bc3552c1517e716be2668b24d0",
+                  "src/apprt/win32/webview2.zig":  "7db729c2517d5eccd534d35fe331597fc99939b22ff26dfc337f53f289d7f3f6",
                   "test/win32/webview-browser-exit.ps1":  "fc5366b411e3c79e5be9d1a529b45e0b66c1047558d1680fb5ee2e5f4e9e9a2d"
               },
     "code":  {

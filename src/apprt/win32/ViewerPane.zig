@@ -3559,6 +3559,11 @@ fn onNavigationCompleted(
     _ = sender;
     const self = p.pane orelse return com.S_OK;
     self.wait_progress +%= 1;
+    // The document that just replaced the old one took the old one's iframes
+    // with it; drop our references now rather than at the next iframe or at
+    // close (T3055). Before the success check: a failed load replaced the
+    // old document too.
+    self.pruneFrames();
     // A failed load has no `window.__viewer` to call, and injecting into
     // Chromium's own error page would throw in someone else's document. It is
     // also not a page `+reload` may re-render into, which is why the flag is
@@ -5514,18 +5519,16 @@ pub fn start(self: *ViewerPane, alloc: Allocator, host: *webview2.Host) void {
     // second creates the bar (T159).
     if (self.hwnd) |h| self.ensureNav(alloc, self.hinstance, h);
 
-    // Resolved once, here, rather than per request: it is a directory walk
-    // from the exe outward and the resource handler runs dozens of times for
-    // one page. A null result is not fatal — the pane still comes up, and its
-    // template request 404s with a log line naming the cause.
+    // Resolved here rather than per request: the resource handler runs dozens
+    // of times for one page. The walk itself (from the exe outward) happens
+    // once per process — the host caches it for every pane (T3055) — and the
+    // pane keeps its own copy because tests point it elsewhere. A null result
+    // is not fatal — the pane still comes up, and its template request 404s
+    // with a log line naming the cause.
     if (self.resources_dir == null) {
-        if (internal_os.resourcesDir(alloc)) |*found| {
-            var dirs = found.*;
-            defer dirs.deinit(alloc);
-            if (dirs.app()) |dir| {
-                self.resources_dir = std.fs.path.join(alloc, &.{ dir, "viewer" }) catch null;
-            }
-        } else |_| {}
+        if (host.viewerAssetsDir(resolveViewerAssets)) |dir| {
+            self.resources_dir = alloc.dupe(u8, dir) catch null;
+        }
         if (self.resources_dir == null) log.warn(
             "no bundled viewer assets found; file viewers will not render",
             .{},
@@ -5535,6 +5538,15 @@ pub fn start(self: *ViewerPane, alloc: Allocator, host: *webview2.Host) void {
     // May answer synchronously when the environment is already up or already
     // known to be unavailable, which is why `pending`/`state` are set first.
     host.request(.{ .ctx = p, .func = onEnvironmentReady });
+}
+
+/// The walk `Host.viewerAssetsDir` caches: the app resources directory plus
+/// `viewer`, or null when this installation has none.
+fn resolveViewerAssets(alloc: Allocator) ?[]u8 {
+    var dirs = internal_os.resourcesDir(alloc) catch return null;
+    defer dirs.deinit(alloc);
+    const dir = dirs.app() orelse return null;
+    return std.fs.path.join(alloc, &.{ dir, "viewer" }) catch null;
 }
 
 fn onEnvironmentReady(ctx: *anyopaque, result: webview2.Host.Result) void {
@@ -11411,6 +11423,35 @@ test "host floor: a real controller on a real window, on this box" {
         try testing.expectEqualStrings("t928-ready", pane.active_heading.?);
         try testing.expectEqual(@as(usize, 17), sink.entries.items.len);
         try testing.expect(pane.frames.items.len >= 2);
+
+        // T3055: navigating to a page with no iframes lets go of the old
+        // page's frames on the navigation itself. Before, the references
+        // were only pruned when the NEXT iframe was adopted (or the pane
+        // closed), so this page - which has none - would hold both forever.
+        try tmp.dir.writeFile(.{ .sub_path = "t3055-plain.html", .data =
+        \\<!doctype html><meta charset="utf-8"><title>t3055</title>
+        \\<p>no frames here</p>
+        \\<script>
+        \\window.webkit.messageHandlers.viewerTOC.postMessage(
+        \\  { type: "active", id: "t3055-plain" });
+        \\</script>
+        \\
+        });
+        const plain_path = try std.fs.path.join(alloc, &.{ dir_path, "t3055-plain.html" });
+        defer alloc.free(plain_path);
+        try pane.navigate(alloc, plain_path);
+        // Both halves, in whichever order they arrive: the plain page is up
+        // (its own message) and the navigation completed (page_loaded is set
+        // in the same handler that prunes).
+        try waitFor(&msg, 30, struct {
+            fn ready(p: *ViewerPane) bool {
+                const a = p.active_heading orelse return false;
+                return p.page_loaded and std.mem.eql(u8, a, "t3055-plain") and
+                    p.frames.items.len == 0;
+            }
+        }.ready, &pane);
+        log.warn("t3055: plain page up, live frames={d}", .{pane.frames.items.len});
+        try testing.expectEqual(@as(usize, 0), pane.frames.items.len);
     }
 
     // ------------------------------------------------------------------

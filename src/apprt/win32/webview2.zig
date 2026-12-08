@@ -491,6 +491,19 @@ pub const Host = struct {
     /// get right.
     client_dll: ?w32.HINSTANCE = null,
 
+    /// The bundled viewer assets directory (`…/share/ghostty/viewer`), walked
+    /// for once per process rather than once per pane (T3055): finding it is a
+    /// directory walk from the exe outward, and the answer cannot change while
+    /// the exe is running. `.unresolved` until the first pane asks; a `null`
+    /// answer is cached too, so an install without resources is not re-walked
+    /// by every pane that opens.
+    viewer_assets: AssetsDir = .unresolved,
+
+    pub const AssetsDir = union(enum) {
+        unresolved,
+        resolved: ?[]u8,
+    };
+
     pub const State = enum { idle, creating, ready, failed };
 
     pub const Result = union(enum) {
@@ -515,7 +528,30 @@ pub const Host = struct {
         if (self.runtime) |*rt| rt.deinit(self.alloc);
         self.runtime = null;
         self.waiters.deinit(self.alloc);
+        switch (self.viewer_assets) {
+            .unresolved => {},
+            .resolved => |d| if (d) |dir| self.alloc.free(dir),
+        }
+        self.viewer_assets = .unresolved;
         // client_dll is deliberately left loaded; see the field comment.
+    }
+
+    /// The bundled viewer assets directory, resolved on the first call and
+    /// cached for every later one (T3055). `resolve` does the walk; it is a
+    /// parameter so the unit test can count calls without a real install.
+    /// The returned slice is owned by the host; callers that keep it dupe it.
+    pub fn viewerAssetsDir(
+        self: *Host,
+        resolve: *const fn (Allocator) ?[]u8,
+    ) ?[]const u8 {
+        switch (self.viewer_assets) {
+            .resolved => |d| return d,
+            .unresolved => {
+                const d = resolve(self.alloc);
+                self.viewer_assets = .{ .resolved = d };
+                return d;
+            },
+        }
     }
 
     /// Ask for the environment, and be told when there is one.
@@ -780,6 +816,42 @@ test "waiters fire once, in order, and a re-entrant request is safe" {
     // Terminal state: a later request answers synchronously.
     host.request(.{ .ctx = &rec, .func = Recorder.cb });
     try testing.expectEqualStrings("ffff", rec.seen.items);
+}
+
+test "viewerAssetsDir: walked once per host, a miss included (T3055)" {
+    const Walk = struct {
+        var calls: usize = 0;
+        fn found(alloc: Allocator) ?[]u8 {
+            calls += 1;
+            return alloc.dupe(u8, "C:\\share\\ghostty\\viewer") catch null;
+        }
+        fn missing(alloc: Allocator) ?[]u8 {
+            _ = alloc;
+            calls += 1;
+            return null;
+        }
+    };
+
+    {
+        Walk.calls = 0;
+        var host = Host.init(testing.allocator);
+        defer host.deinit(); // frees the cached string; the leak check proves it
+        for (0..3) |_| {
+            const d = host.viewerAssetsDir(Walk.found) orelse return error.TestUnexpectedResult;
+            try testing.expectEqualStrings("C:\\share\\ghostty\\viewer", d);
+        }
+        try testing.expectEqual(@as(usize, 1), Walk.calls);
+    }
+    {
+        // An install with no resources is a cached answer too, not a walk
+        // per pane.
+        Walk.calls = 0;
+        var host = Host.init(testing.allocator);
+        defer host.deinit();
+        try testing.expect(host.viewerAssetsDir(Walk.missing) == null);
+        try testing.expect(host.viewerAssetsDir(Walk.missing) == null);
+        try testing.expectEqual(@as(usize, 1), Walk.calls);
+    }
 }
 
 test "probe: the runtime-absent branch is reachable on a box that has one" {

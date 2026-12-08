@@ -1,10 +1,11 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-08T06:57:57-08:00",
-    "commit":  "3fa1395ace",
+    "generated":  "2026-12-08T07:36:38-08:00",
+    "commit":  "aed316861c",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerPane.zig"
+                        "src/apprt/win32/ViewerPane.zig",
+                        "src/apprt/win32/webview2.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "010ba0170efe429aca180d5d7237144bca0bc212fa7421662fa9872019141c27",
@@ -477,10 +478,10 @@
                   "src/apprt/win32/ViewerFindBar.zig":  "d3fb9450f3e8510f1dbec38021d99971fc1fa484a7dcc0a2b851534073fca77e",
                   "src/apprt/win32/ViewerImageDecode.zig":  "33c49dc1ba55cc190ef59b0b60dea214753a179c9e38c9551595f40222002134",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
-                  "src/apprt/win32/ViewerPane.zig":  "875f0840ee8b1d6316cb5655ce52d490fd2a3297355a72806eeb5beb1ef9233d",
+                  "src/apprt/win32/ViewerPane.zig":  "f379d191c26056e94bebcc199efd8708037e68bc3552c1517e716be2668b24d0",
                   "src/apprt/win32/ViewerResourceServe.zig":  "bd121e0ff837e006c5be318b0908551de2987af86c7312da37e0143a0fbcb2f8",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "160fa272e6672181258057611315f24d99c6a5b19b69fa84a9880079fbf565b3",
-                  "src/apprt/win32/webview2.zig":  "6b9625f15d8a8460adca1915afe1ea3368a034129976f9b75659b6749cfecccd",
+                  "src/apprt/win32/webview2.zig":  "7db729c2517d5eccd534d35fe331597fc99939b22ff26dfc337f53f289d7f3f6",
                   "src/apprt/win32/webview2_frame_iface.zig":  "6c509ae0191fc30c7b0d4ec0128fecaabe4485ded37a023b072e636355590670",
                   "src/apprt/win32/webview2_iface.zig":  "9d9f29bc50a3305b6a7372fe81e7bd7769274f5a6a9434ecbce0a414b3800eb7",
                   "src/apprt/win32/webview2_paths.zig":  "125e4d497fe25e488b9f5a8aee4f0ffe34b7c6f377b0741a89c6781552bc9cf6",
