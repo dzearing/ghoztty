@@ -1025,6 +1025,13 @@ pub const PtyChild = struct {
         self.mutex.unlock();
         if (need_reap) _ = self.cmd.wait(true) catch {};
 
+        // Windows: `pid` is the shell's process HANDLE (CommandCore keeps
+        // hProcess and closes only hThread), and this is its last use - the
+        // reader and writer are joined, and `self` is freed below. Without this
+        // every ended session left one handle plus a retained kernel process
+        // object in the agent for its whole life (T3030).
+        if (is_windows) windows.CloseHandle(self.pid);
+
         self.alloc.destroy(self);
     }
 };
@@ -2413,6 +2420,48 @@ test "PtyChild (Windows): a ConPTY shell that exits on its own is reapable by tr
         // second exit, and must not lose this one.
         try testing.expectEqual(@as(?i64, c.code), pc.child().tryWait());
     }
+}
+
+test "PtyChild (Windows): an ended session gives its shell's process handle back (T3030)" {
+    // On Windows `pid` IS the shell's process HANDLE (CommandCore keeps
+    // hProcess and closes only hThread), so terminate owns closing it. Before
+    // T3030 nothing did: every session that ended on the in-process path left
+    // one handle and a retained kernel process object in the agent for the
+    // agent's whole life. Count this process's handles around N sessions; a
+    // leak of one per session is N, the noise floor is a handful.
+    if (!is_windows) return error.SkipZigTest;
+    const K = struct {
+        extern "kernel32" fn GetProcessHandleCount(
+            process: windows.HANDLE,
+            count: *windows.DWORD,
+        ) callconv(.winapi) windows.BOOL;
+    };
+    const alloc = testing.allocator;
+    var spawner = try PtySpawner.init(alloc);
+    defer spawner.deinit();
+
+    // Warm-up session: first-use costs (lazy DLL loads, the job's completion
+    // port) are not a per-session leak.
+    {
+        const pc = try spawner.spawnChild(.{ .rows = 24, .cols = 80, .command = "exit 0" });
+        pc.child().terminate();
+    }
+
+    var before: windows.DWORD = 0;
+    try testing.expect(K.GetProcessHandleCount(windows.GetCurrentProcess(), &before) != 0);
+    const n = 12;
+    for (0..n) |_| {
+        const pc = try spawner.spawnChild(.{ .rows = 24, .cols = 80, .command = "exit 0" });
+        pc.child().terminate();
+    }
+    var after: windows.DWORD = 0;
+    try testing.expect(K.GetProcessHandleCount(windows.GetCurrentProcess(), &after) != 0);
+    const grew: i64 = @as(i64, after) - @as(i64, before);
+    if (grew >= n / 2) std.debug.print(
+        "T3030: {d} sessions grew the handle count by {d} ({d} -> {d})\n",
+        .{ n, grew, before, after },
+    );
+    try testing.expect(grew < n / 2);
 }
 
 test "PtyJob (Windows): the shell AND what it starts are opted out of efficiency mode (T3239)" {

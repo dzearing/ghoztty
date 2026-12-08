@@ -1,8 +1,8 @@
 {
     "guard":  "job-escape-startup",
     "script":  "test/win32/job-escape-startup.ps1",
-    "generated":  "2026-12-07T20:20:43-08:00",
-    "commit":  "c7247dd201",
+    "generated":  "2026-12-07T23:57:32-08:00",
+    "commit":  "699281ff4d",
     "uncommitted":  [
                         "src/remote/agent/pty_child.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/job_escape.zig":  "060f58a8a8739baf8246aaca8cf5d4a0e6113bfa69e981fdc2282ea8a060cb7e",
                   "src/apprt/win32/job_object.zig":  "33642e779f1f12facb8014d1cac70b0e60677f145149876e79be44755c87d525",
                   "src/apprt/win32/job_spawn.zig":  "fc29b31b0b0c07379fdfec6a60851d74c0aca08d4faf4d3459ad45421486649a",
-                  "src/remote/agent/pty_child.zig":  "ac6a7e38eed2b98d899344f0e59f8ad387be0ef97198ef0baecf36f4e99e600b",
+                  "src/remote/agent/pty_child.zig":  "4ca69d1246eaa68d9203e8921664c1613a44107ee92d4328010d77188df4057b",
                   "src/remote/pty_job_name.zig":  "613abf1c9722bb3e78ff7e3221f5995373a5b0c30df36709b75740fcd4c969df",
                   "test/win32/job-escape-startup.ps1":  "a860fdb308366a87c9158707ae7751d981e02132e40aa2dc60fc4ea66bc3c3ab"
               },

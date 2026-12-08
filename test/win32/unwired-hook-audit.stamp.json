@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-07T23:31:06-08:00",
-    "commit":  "0b1e8146f7",
+    "generated":  "2026-12-07T23:57:45-08:00",
+    "commit":  "699281ff4d",
     "uncommitted":  [
 
                     ],
@@ -1031,7 +1031,7 @@
                   "src/remote/agent/proc.zig":  "510ec29f604b9698739ac39b64f3f4651cc71b44c119a3e1239db3756d2bd709",
                   "src/remote/agent/proc_control.zig":  "2d4d6f313adf91a24201f8d66441aa8dede7208c0d0f5d63d6cf3dd2af14d20e",
                   "src/remote/agent/proc_spawn.zig":  "b1e25c9238ad59049062f8d5f99048b791243e09578919730a8b272beefcabb5",
-                  "src/remote/agent/pty_child.zig":  "ac6a7e38eed2b98d899344f0e59f8ad387be0ef97198ef0baecf36f4e99e600b",
+                  "src/remote/agent/pty_child.zig":  "4ca69d1246eaa68d9203e8921664c1613a44107ee92d4328010d77188df4057b",
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "src/remote/agent/pty_host.zig":  "eb7ba9a88d3eed1c4d7004dc0d701fa1d71b423ca284bcf820d4a6a1fbffc7f5",
                   "src/remote/agent/pty_host_proto.zig":  "8c89f7b5b300eeb8070ac6b2f9c6df1ecf7ed14b936c92cf68af6e2bdbfad6ba",
