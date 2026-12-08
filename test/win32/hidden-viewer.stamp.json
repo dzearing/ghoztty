@@ -1,13 +1,17 @@
 {
     "guard":  "hidden-viewer",
     "script":  "test/win32/hidden-viewer.ps1",
-    "generated":  "2026-11-16T16:07:53-08:00",
-    "commit":  "48c2b2820",
+    "generated":  "2026-12-08T04:31:49-08:00",
+    "commit":  "dd563c6ac6",
     "uncommitted":  [
+                        "src/apprt/win32/hidden_poll.zig",
                         "test/win32/hidden-viewer.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/hidden_poll.zig":  "a991df6af8dcb5c9c79f64fb50a37f02989d03124b172d55b14831cce4c2e03c",
-                  "test/win32/hidden-viewer.ps1":  "6ac84b06e1632973d41ca813fd54c0d611bcbd6083fb11adcd3eea00fe8113a7"
-              }
+                  "src/apprt/win32/hidden_poll.zig":  "e53eb911d015636aac618104124b5d3694585c6b80d4340c1aa9c1e7fa0c4f4b",
+                  "test/win32/hidden-viewer.ps1":  "dcf34bc6615367d9f76b7a5635a8738fc77cb2a6dc377d80424d366aba94ba70"
+              },
+    "code":  {
+                 "test/win32/hidden-viewer.ps1":  "code1:b61dc3f134712e9bcd21087e210b70b646d0dbcd34d08a992b56782a51e57ab1"
+             }
 }

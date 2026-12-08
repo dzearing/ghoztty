@@ -1462,12 +1462,12 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     // A pane born into a background tab starts its web view the first time it
     // is shown (T3036); the controller then adopts this visibility.
     const started = visible and self.payDeferredStart();
-    // A `git-status:` poll skipped while hidden is paid now, once, so a change
-    // made meanwhile is on screen as the pane is - not one interval later.
-    if (visible and self.diff_poll_gate.reveal()) {
-        log.debug("viewer pane {s}: diff poll catch-up on show", .{self.paneId()});
-        self.refreshDiff();
-    }
+    // The `git-status:` poll stops outright while hidden (T3049) - a tick
+    // that only decided to skip still woke the app every two seconds - and
+    // starts again on show. A poll the hide cost is paid now, once, so a
+    // change made meanwhile is on screen as the pane is - not one interval
+    // later.
+    self.syncDiffPollVisibility(visible);
     // Likewise a save of the viewed file that landed while hidden (T3037) -
     // unless the web view only started just now, whose first load reads the
     // file as it stands and is the catch-up.
@@ -1908,9 +1908,43 @@ fn syncDiffPoll(self: *ViewerPane) void {
     _ = w32.KillTimer(hwnd, diff_timer_id);
     // A tick skipped at the old location is not owed by the new one.
     self.diff_poll_gate.reset();
-    const spec = self.diffSpec() orelse return;
-    if (!spec.tracksWorkingTree()) return;
+    if (!self.diffPollsHere()) return;
+    // Hidden (T3049): no timer at all. `setVisible(true)` arms it, and the
+    // page-ready call asks for the first listing whenever the page loads.
+    if (!self.visible) return;
     _ = w32.SetTimer(hwnd, diff_timer_id, diff_poll_ms, null);
+}
+
+/// Whether this pane follows a working tree at all, visible or not: a
+/// `git-status:` location on a pane that still has a page. A pane that gave
+/// up on its page (T3101 / PA-V30: a crash loop, the browser gone) shows an
+/// error card that no listing can reach, so polling it would only spend git
+/// runs every two seconds for the life of the pane.
+fn diffPollsHere(self: *const ViewerPane) bool {
+    if (self.state == .failed) return false;
+    const spec = self.diffSpec() orelse return false;
+    return spec.tracksWorkingTree();
+}
+
+/// The pane was shown or hidden (T3049). Hidden, the poll's timer is
+/// stopped rather than left to fire and skip - a skipped tick is still a
+/// wakeup every two seconds for a pane nobody can see. Shown, it is armed
+/// again, and pays once for a poll the hide cost (`hidden_poll.Gate.reveal`).
+fn syncDiffPollVisibility(self: *ViewerPane, visible: bool) void {
+    const hwnd = self.hwnd orelse return;
+    if (!self.diffPollsHere()) return;
+    const now = std.time.milliTimestamp();
+    if (!visible) {
+        _ = w32.KillTimer(hwnd, diff_timer_id);
+        self.diff_poll_gate.hide(now);
+        log.debug("viewer pane {s}: diff poll stopped (hidden)", .{self.paneId()});
+        return;
+    }
+    _ = w32.SetTimer(hwnd, diff_timer_id, diff_poll_ms, null);
+    if (self.diff_poll_gate.reveal(now, diff_poll_ms)) {
+        log.debug("viewer pane {s}: diff poll catch-up on show", .{self.paneId()});
+        self.refreshDiff();
+    }
 }
 
 /// Ask git for this pane's file list. Everything below lands later, on
@@ -7991,6 +8025,9 @@ fn fail(self: *ViewerPane, reason: webview2.Failure) void {
     self.state = .failed;
     self.failure = reason;
     log.info("viewer pane has no web view: {s}", .{@tagName(reason)});
+    // A `git-status:` pane's poll has no page left to feed (T3101 / PA-V30):
+    // stop it rather than run git every two seconds behind the error card.
+    if (self.hwnd) |h| _ = w32.KillTimer(h, diff_timer_id);
     // A composition-hosted page comes down for the error card (T4084).
     self.placeCompPage();
     // A pane that will never have a web view cannot adopt a popup (T163).
@@ -8676,6 +8713,8 @@ pub fn wndProc(
                 // Hidden (T2913): the window is minimized or covered, or the
                 // pane's tab is not showing. Nobody can read the answer, so
                 // the tick runs no git and `setVisible(true)` catches up once.
+                // Since T3049 a hide stops this timer outright, so this branch
+                // is only the net for a tick that raced the hide.
                 if (!self.diff_poll_gate.tick(self.visible)) return 0;
                 self.pollDiff();
                 return 0;
@@ -12773,6 +12812,76 @@ test "T380: the dim overlay glues to the host window and follows it" {
 
     // The heal pass runs against a live overlay without complaint (T142).
     pane.healOverlayZOrders();
+}
+
+test "T3049: a hidden git-status: pane has no poll timer, and a failed one never gets one back" {
+    // The oracle is the timer itself: `KillTimer` answers nonzero only when
+    // there was one to kill, so each probe below also takes the timer away,
+    // and each re-arm says how it came back. Host floor only - no WebView2.
+    const alloc = testing.allocator;
+    const hinstance = w32.GetModuleHandleW(null);
+    _ = registerClass(hinstance);
+    defer _ = w32.UnregisterClassW(CLASS_NAME, hinstance);
+
+    const parent_class = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyT3049Parent");
+    const pc = w32.WNDCLASSEXW{
+        .cbSize = @sizeOf(w32.WNDCLASSEXW),
+        .style = 0,
+        .lpfnWndProc = &w32.DefWindowProcW,
+        .cbClsExtra = 0,
+        .cbWndExtra = 0,
+        .hInstance = hinstance,
+        .hIcon = null,
+        .hCursor = null,
+        .hbrBackground = null,
+        .lpszMenuName = null,
+        .lpszClassName = parent_class,
+        .hIconSm = null,
+    };
+    _ = w32.RegisterClassExW(&pc);
+    defer _ = w32.UnregisterClassW(parent_class, hinstance);
+    const parent = w32.CreateWindowExW(0, parent_class, std.unicode.utf8ToUtf16LeStringLiteral("t3049"), w32.WS_OVERLAPPEDWINDOW, 0, 0, 400, 300, null, null, hinstance, null) orelse return error.Win32Error;
+    defer _ = w32.DestroyWindow(parent);
+
+    var pane: ViewerPane = .{};
+    defer pane.deinit(alloc);
+    try pane.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 300, .bottom = 200 });
+    const host = pane.hwnd.?;
+
+    // Positive control: a shown `git-status:` pane polls.
+    try pane.navigate(alloc, "git-status:");
+    try testing.expect(w32.KillTimer(host, diff_timer_id) != 0);
+
+    // Hidden: no timer at all, not a timer that skips (THE ORACLE - restoring
+    // the T2913-only behavior leaves one armed here).
+    pane.setVisible(true);
+    pane.syncDiffPoll();
+    pane.setVisible(false);
+    try testing.expectEqual(@as(i32, 0), w32.KillTimer(host, diff_timer_id));
+
+    // Shown again: the poll is back.
+    pane.setVisible(true);
+    try testing.expect(w32.KillTimer(host, diff_timer_id) != 0);
+
+    // Navigating while hidden arms nothing; the show arms it.
+    pane.setVisible(false);
+    try pane.navigate(alloc, "git-status:");
+    try testing.expectEqual(@as(i32, 0), w32.KillTimer(host, diff_timer_id));
+    pane.setVisible(true);
+    try testing.expect(w32.KillTimer(host, diff_timer_id) != 0);
+
+    // A fixed range never polls, shown or not.
+    try pane.navigate(alloc, "git-diff:HEAD~1..HEAD");
+    try testing.expectEqual(@as(i32, 0), w32.KillTimer(host, diff_timer_id));
+
+    // PA-V30: a pane that gave up on its page stops polling, and a later
+    // show does not start it again.
+    try pane.navigate(alloc, "git-status:");
+    pane.fail(.browser_process_exited);
+    try testing.expectEqual(@as(i32, 0), w32.KillTimer(host, diff_timer_id));
+    pane.setVisible(false);
+    pane.setVisible(true);
+    try testing.expectEqual(@as(i32, 0), w32.KillTimer(host, diff_timer_id));
 }
 
 // T1295: the same overlay, asked the same question twice. A viewer pane over

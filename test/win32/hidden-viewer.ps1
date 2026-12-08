@@ -27,6 +27,8 @@
 #   A2  shown: the page produces frames (positive control for B3/C3)
 #   B1  minimized: no git runs in 6 s
 #   B2  the panes were told: "page paused (hidden)" for both
+#       and the git-status pane stopped its poll timer (T3049: "diff poll
+#       stopped (hidden)"), so a hidden pane does not even wake to skip
 #   B3  minimized: the page produces no frames
 #   B4  restored: a file added while minimized is listed within 1.5 s, via
 #       the one catch-up ("diff poll catch-up on show")
@@ -280,6 +282,9 @@ try {
         $log = Get-Log
         Assert ($log -match "viewer pane $([regex]::Escape($diffId)): page paused \(hidden\)") 'B2 the git-status pane was told it is hidden'
         Assert ($log -match "viewer pane $([regex]::Escape($webId)): page paused \(hidden\)") 'B2 the website pane was told it is hidden (its WebView2 stops drawing)'
+        # T3049: the poll's timer is STOPPED, not left to fire and skip - a
+        # skipped tick was still a wakeup every 2 s for a pane nobody can see.
+        Assert ($log -match "viewer pane $([regex]::Escape($diffId)): diff poll stopped \(hidden\)") 'B2 the git-status pane stopped its poll timer (T3049)'
     }
     if ($framesLive) { Assert (($f1 - $f0) -le 5) "B3 minimized, the page drew $($f1 - $f0) frames in 6 s (<= 5: paused; raf $f0 -> $f1)" }
     $before = @(Get-DiffLines $diffId).Count
