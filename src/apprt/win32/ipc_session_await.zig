@@ -11,9 +11,9 @@
 //!
 //! The waiting happens on the IPC LISTENER thread, never the GUI thread: the
 //! handler records the new panes here, `IpcServer` copies the list into the
-//! request's `Pending`, and the listener polls readiness back through the GUI
-//! thread (the only thread allowed to walk panes) until it holds or the budget
-//! is spent. The GUI thread keeps pumping the whole time, which it must — the
+//! request's `Pending`, and the listener asks readiness back through the GUI
+//! thread (the only thread allowed to walk panes) each time a bring-up settles
+//! (`termio/bringup_signal.zig`, T3024) until it holds or the budget is spent. The GUI thread keeps pumping the whole time, which it must — the
 //! OPEN being waited on may need it.
 //!
 //! Pure data and policy only, so the none lane can test it.
@@ -33,8 +33,6 @@ pub const capacity = 4;
 /// budget is only ever spent on an agent that is neither answering nor failing.
 pub const budget_ms: u64 = 3000;
 
-/// Gap between readiness polls. Each poll is one GUI-thread round trip.
-pub const poll_ms: u64 = 15;
 
 ids: [capacity]pane_id.Buf = undefined,
 lens: [capacity]u8 = @splat(0),

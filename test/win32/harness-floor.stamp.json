@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-07T19:54:24-08:00",
-    "commit":  "231078888e",
+    "generated":  "2026-12-07T21:14:46-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "test/win32/window-close-dialogs.ps1"
+                        "test/win32/ipc-list-session-id.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -251,7 +251,7 @@
                   "test/win32/ipc-fake-server.ps1":  "9d8e13d29c266916b1f65168c58d3b9b93b8a172ad32b6d5174fbcfeee78cfeb",
                   "test/win32/ipc-floor-setup.ps1":  "28aaf7abf2a2e34135a3150477a4806db5807263d5d7fc252a9f96320c8be472",
                   "test/win32/ipc-instance-addressability.ps1":  "c3165683e8f1c2a66f915873c93c26c0e104cdd16fe48a7568192d5b87d003dc",
-                  "test/win32/ipc-list-session-id.ps1":  "19c4e044a427a7d1844e742f29edaf14179eba49d4f6555409aed7a0e559a455",
+                  "test/win32/ipc-list-session-id.ps1":  "1d3d94e3a308c4c32fa07dd8454f4aa5c655345482cf5adce3475d7c62f34c67",
                   "test/win32/ipc-machine-chooser.ps1":  "06335e89e47df0a4ace0cc9d25ce0f8ed5943cc29165b59034dda827e4dbff6f",
                   "test/win32/ipc-p1.ps1":  "4c42469cf2230b427ed3f88fe2886bb70196b416802d0fa56f347fcef02e6744",
                   "test/win32/ipc-p2.ps1":  "47ce0321660f3211bd2e21417ba3a19290cc5c5d0317080ddfcc2af274ec53c9",

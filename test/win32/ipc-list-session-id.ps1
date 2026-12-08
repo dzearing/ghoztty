@@ -144,6 +144,10 @@ Assert "viewer has no session_id property" (
 # which is the shape that measured the race - a warm agent hides it. Five
 # rounds at the old 11/15 miss rate pass by luck with p ~ (4/15)^5 ~ 0.1%.
 $rounds = 5
+# T3024 (section 5): remember where the app log ends, so only this run's
+# held-reply lines are counted.
+$appLog = Get-GhozttyAppLogPath -Exe $Exe
+$appLogStart = if (Test-Path $appLog) { (Get-Content $appLog).Count } else { 0 }
 for ($i = 1; $i -le $rounds; $i++) {
     "== 4.${i}: cold start - one +list read right after +new-window and +split"
     Stop-DebugGhoztty
@@ -179,6 +183,28 @@ for ($i = 1; $i -le $rounds; $i++) {
             $s[0].session_id -ne $b[0].session_id)
     }
 }
+
+# T3024: the wait above used to re-ask the GUI thread every 15 ms (up to 200
+# times per verb). It now sleeps until a bring-up settles, so each held reply
+# logs how many GUI checks it took: one when the pane was already bound, two
+# when it bound during the wait, plus one per unrelated pane settling meanwhile.
+# Five ~250-774 ms cold waits at the old 15 ms poll would log 15-50 checks each.
+"== 5: the held reply checks the GUI thread a handful of times, not every 15 ms"
+$waitLines = @()
+if (Test-Path $appLog) {
+    $appLogLines = @(Get-Content $appLog)
+    # A rotation mid-run leaves a shorter live file: read all of it then.
+    if ($appLogLines.Count -lt $appLogStart) { $appLogStart = 0 }
+    $waitLines = @($appLogLines | Select-Object -Skip $appLogStart |
+            Select-String -Pattern 'IPC session wait: settled after (\d+) check')
+}
+Assert "5 the app logged its held-reply waits ($($waitLines.Count) line(s) in $appLog)" (
+    $waitLines.Count -ge 1)
+$checkCounts = @($waitLines | ForEach-Object { [int]$_.Matches[0].Groups[1].Value })
+$maxChecks = ($checkCounts | Measure-Object -Maximum).Maximum
+"  checks per held reply: $($checkCounts -join ', ')"
+Assert "5 no held reply took more than 4 GUI checks (max $maxChecks)" (
+    $checkCounts.Count -ge 1 -and $maxChecks -le 4)
 
 "== teardown"
 Stop-DebugGhoztty

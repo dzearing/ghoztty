@@ -25,6 +25,7 @@ pub const mailbox = @import("termio/mailbox.zig");
 pub const Exec = @import("termio/Exec.zig");
 pub const Remote = @import("termio/Remote.zig");
 pub const session_notice = @import("termio/session_notice.zig");
+pub const bringup_signal = @import("termio/bringup_signal.zig");
 pub const Options = @import("termio/Options.zig");
 pub const Termio = @import("termio/Termio.zig");
 pub const Thread = @import("termio/Thread.zig");
@@ -49,4 +50,5 @@ test {
     _ = @import("termio/conpty_exit_gate.zig");
     _ = @import("termio/restore_history.zig");
     _ = @import("termio/session_snapshot.zig");
+    _ = @import("termio/bringup_signal.zig");
 }

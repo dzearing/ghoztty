@@ -1,16 +1,14 @@
 {
     "guard":  "quit-queued-ipc",
     "script":  "test/win32/quit-queued-ipc.ps1",
-    "generated":  "2026-12-05T21:17:40-08:00",
-    "commit":  "0935433a22",
+    "generated":  "2026-12-07T20:50:14-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "src/apprt/win32/ipc_stall_report.zig",
-                        "src/apprt/win32/IpcServer.zig",
-                        "test/win32/quit-queued-ipc.ps1"
+                        "src/apprt/win32/IpcServer.zig"
                     ],
     "files":  {
                   "src/apprt/win32/ipc_stall_report.zig":  "ce2ab052f1bdca5a894b9de6deb43f94d515d697701fba1f85a770afed6bd576",
-                  "src/apprt/win32/IpcServer.zig":  "d5765a9e46769dcb06520ed16351be8d3fbdac3511221fd2bf0b7a0d06ddd60c",
+                  "src/apprt/win32/IpcServer.zig":  "e6910533c35de7737405cf8ec0365ac63d814850104db4d81b80a346cfabc50c",
                   "test/win32/quit-queued-ipc.ps1":  "b0aee09b5ae6cad3a42357d304f9573b42d8eacbda5afea56a895c8df177e000"
               },
     "code":  {

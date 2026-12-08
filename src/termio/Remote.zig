@@ -52,6 +52,7 @@ const attach_failed_notice = @import("attach_failed_notice.zig");
 const restore_park = @import("restore_park.zig");
 const history_guard = @import("history_guard.zig");
 const restore_history = @import("restore_history.zig");
+const bringup_signal = @import("bringup_signal.zig");
 
 const log = std.log.scoped(.io_remote);
 
@@ -863,7 +864,13 @@ pub fn threadEnter(
     io: *termio.Termio,
     td: *termio.Termio.ThreadData,
 ) !void {
-    defer self.bringup_settled.store(true, .release);
+    // Flip the flag, THEN wake anyone waiting on a bring-up (T3024): the IPC
+    // listener holding a +new-window/+split reply re-checks on this bump
+    // instead of polling the GUI thread every 15 ms.
+    defer {
+        self.bringup_settled.store(true, .release);
+        bringup_signal.bump();
+    }
 
     // Set true when the pane below came back via RELAUNCH (a dead-but-relaunchable
     // session respawned across an agent restart) rather than a live attach/open —

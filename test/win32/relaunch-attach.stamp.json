@@ -1,16 +1,16 @@
 {
     "guard":  "relaunch-attach",
     "script":  "test/win32/relaunch-attach.ps1",
-    "generated":  "2026-11-23T20:22:50-08:00",
-    "commit":  "4f8d6a3de",
+    "generated":  "2026-12-07T20:56:47-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "test/win32/relaunch-attach.ps1"
+                        "src/termio/Remote.zig"
                     ],
     "files":  {
                   "src/remote/connection.zig":  "c7dba346238de4440f183969ebe967d2085809d2b03298f2a80055ce5da79bd2",
                   "src/termio/attach_failed_notice.zig":  "b55be52efe949b44482b1354eae9395d6ebb5dcc046f8a1c95e0f639ebc0c199",
                   "src/termio/open_failed_notice.zig":  "709aba3d06eb0a956a167b00dde2231439d7f7dd43535bad8d2eb36811019d8e",
-                  "src/termio/Remote.zig":  "161d0bdcc1bd8719c5e08ee43cf5840fe97d3f133800cb5bc66b75da7e866a68",
+                  "src/termio/Remote.zig":  "995c09628630fbed3cc3f328b5a676e3459eab0dbcb71f593c0699d6874ed02c",
                   "test/win32/relaunch-attach.ps1":  "e6f23303055b2df7a122944d41b28dbeff0dea002914521574dd85be05264c5d"
               },
     "code":  {

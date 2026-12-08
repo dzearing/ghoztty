@@ -31,6 +31,7 @@ const windows = std.os.windows;
 const App = @import("App.zig");
 const IpcHandlers = @import("IpcHandlers.zig");
 const IpcSessionAwait = @import("ipc_session_await.zig");
+const bringup_signal = @import("../../termio/bringup_signal.zig");
 const stall_report = @import("ipc_stall_report.zig");
 const pipe_io = @import("ipc_pipe_io.zig");
 const w32 = @import("win32.zig");
@@ -289,6 +290,9 @@ pub fn init(self: *IpcServer, app: *App) BindError!void {
 /// the App destroys its message-only window.
 pub fn deinit(self: *IpcServer) void {
     self.shutdown.store(true, .release);
+    // T3024: a listener holding a reply for a pane's bring-up sleeps on this
+    // signal; wake it so it sees the shutdown instead of riding out its budget.
+    bringup_signal.bump();
 
     // Every listener parked in ConnectNamedPipe needs a throwaway client
     // connect to wake it, and one connect wakes exactly ONE instance — so
@@ -416,29 +420,45 @@ fn listen(self: *IpcServer, idx: usize) void {
 /// Hold a verb's reply until the panes it created have bound their agent
 /// session (T1612), so `+list --json` right after `+new-window`/`+split` reads
 /// the new pane's `session_id` instead of racing the OPEN. Runs on the
-/// LISTENER thread and polls through the GUI thread, which keeps pumping — the
-/// OPEN may need it. Bounded by `IpcSessionAwait.budget_ms`: past it the reply
-/// goes out anyway, exactly as it did before this wait existed, and says so in
-/// the log. A pane whose bring-up FAILED counts as settled, so a broken agent
-/// costs the poll interval, not the budget.
+/// LISTENER thread; readiness is asked of the GUI thread, which keeps pumping —
+/// the OPEN may need it. Bounded by `IpcSessionAwait.budget_ms`: past it the
+/// reply goes out anyway, exactly as it did before this wait existed, and says
+/// so in the log. A pane whose bring-up FAILED counts as settled.
+///
+/// T3024: between checks the listener SLEEPS on `bringup_signal`, which the
+/// remote backend bumps the moment any bring-up ends, instead of re-asking the
+/// GUI thread every 15 ms. The generation is read before each check, so a
+/// settle that lands between the check and the sleep ends the sleep at once.
+/// A wait therefore costs one GUI round trip when the pane is already bound,
+/// two when it binds later, plus one per unrelated pane that settles meanwhile.
 fn awaitSessions(self: *IpcServer, list: *const IpcSessionAwait) void {
     const hwnd = self.app.msg_hwnd orelse return;
     var timer = std.time.Timer.start() catch return;
+    var checks: u32 = 0;
+    const budget_ns = IpcSessionAwait.budget_ms * std.time.ns_per_ms;
     while (!self.shutdown.load(.acquire)) {
+        const seen = bringup_signal.current();
         var check: SessionCheck = .{ .list = list };
         var poll: Pending = .{ .server = self, .request_json = "", .session_check = &check };
         if (w32.PostMessageW(hwnd, App.WM_APP_IPC, @intFromPtr(&poll), 0) == 0) return;
         poll.done.wait();
-        if (check.ready) return;
-        const elapsed_ms = timer.read() / std.time.ns_per_ms;
-        if (elapsed_ms >= IpcSessionAwait.budget_ms) {
+        checks += 1;
+        if (check.ready) {
+            log.info("IPC session wait: settled after {d} check(s) in {d} ms", .{
+                checks, timer.read() / std.time.ns_per_ms,
+            });
+            return;
+        }
+        const elapsed = timer.read();
+        if (elapsed >= budget_ns or
+            !bringup_signal.waitPast(seen, budget_ns - elapsed))
+        {
             log.info(
-                "IPC reply sent before the new pane's session bound ({d} ms budget spent); +list will report session_id once it does",
-                .{IpcSessionAwait.budget_ms},
+                "IPC reply sent before the new pane's session bound ({d} ms budget spent, {d} check(s)); +list will report session_id once it does",
+                .{ IpcSessionAwait.budget_ms, checks },
             );
             return;
         }
-        std.Thread.sleep(IpcSessionAwait.poll_ms * std.time.ns_per_ms);
     }
 }
 

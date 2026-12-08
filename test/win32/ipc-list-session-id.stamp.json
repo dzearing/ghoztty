@@ -1,17 +1,18 @@
 {
     "guard":  "ipc-list-session-id",
     "script":  "test/win32/ipc-list-session-id.ps1",
-    "generated":  "2026-11-25T20:26:05-08:00",
-    "commit":  "169fd8fa7c",
+    "generated":  "2026-12-07T20:41:46-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "src/apprt/ipc/list.zig"
+                        "src/apprt/win32/ipc_session_await.zig",
+                        "test/win32/ipc-list-session-id.ps1"
                     ],
     "files":  {
                   "src/apprt/ipc/list.zig":  "078850a9a4f0e1456e50df5bd74942976c03d40f4d437f42b5210ae1ed2243ae",
-                  "src/apprt/win32/ipc_session_await.zig":  "42e2b579eea7804bfafdd0a4f26b4cdb48b460a33e2a5013fd9a3d3b0052b19c",
-                  "test/win32/ipc-list-session-id.ps1":  "19c4e044a427a7d1844e742f29edaf14179eba49d4f6555409aed7a0e559a455"
+                  "src/apprt/win32/ipc_session_await.zig":  "b5ebabde04e3dde8c9b3a9030b538145c91775bb8eb1eef17e420bff7b7e0b39",
+                  "test/win32/ipc-list-session-id.ps1":  "1d3d94e3a308c4c32fa07dd8454f4aa5c655345482cf5adce3475d7c62f34c67"
               },
     "code":  {
-                 "test/win32/ipc-list-session-id.ps1":  "code1:3ad728c02cd42fac6d5e3c74d84f4bd91fe5a6c93bb04ff98759b35e37cb3dc4"
+                 "test/win32/ipc-list-session-id.ps1":  "code1:8880be9e4d6725b5a322e3adfd61d97b6c8c8b2cc9205f15eec3213da678e658"
              }
 }

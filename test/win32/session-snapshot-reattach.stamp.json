@@ -1,14 +1,14 @@
 {
     "guard":  "session-snapshot-reattach",
     "script":  "test/win32/session-snapshot-reattach.ps1",
-    "generated":  "2026-12-03T02:08:05-08:00",
-    "commit":  "159acc69e2",
+    "generated":  "2026-12-07T20:50:36-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "src/remote/agent/grid_snapshot.zig"
+                        "src/termio/Remote.zig"
                     ],
     "files":  {
                   "src/remote/agent/grid_snapshot.zig":  "b31091506da5f3daa51837ed7a600a8d2b05bde587034a7fc3746a6fdfc625ab",
-                  "src/termio/Remote.zig":  "161d0bdcc1bd8719c5e08ee43cf5840fe97d3f133800cb5bc66b75da7e866a68",
+                  "src/termio/Remote.zig":  "995c09628630fbed3cc3f328b5a676e3459eab0dbcb71f593c0699d6874ed02c",
                   "src/termio/session_snapshot.zig":  "72d2abd34fd2df726b6ae44aa88ed1b22c84cdb1b17253f9136597e278052ada",
                   "test/win32/session-snapshot-reattach.ps1":  "4684a936d30408e2047de3dcf1705478e1331b1e781d7741ca78f3a22821a389"
               },

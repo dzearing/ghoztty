@@ -1,16 +1,16 @@
 {
     "guard":  "fail-transcript",
     "script":  "test/win32/fail-transcript.ps1",
-    "generated":  "2026-11-24T02:08:11-08:00",
-    "commit":  "503867a87",
+    "generated":  "2026-12-07T20:51:10-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "test/win32/lib/GuiPostmortem.ps1"
+                        "test/win32/ipc-list-session-id.ps1"
                     ],
     "files":  {
                   "test/win32/cli-argv-fidelity.ps1":  "477c8ec73f32fcf34676b6aed44c9d968d85d1561e9465366dd0720b6e7062df",
                   "test/win32/fail-transcript.ps1":  "96961e5658923dda19ea6d47e0c671b62c31229a983dfc25f4ff9a0051831fbe",
                   "test/win32/ipc-floor-setup.ps1":  "28aaf7abf2a2e34135a3150477a4806db5807263d5d7fc252a9f96320c8be472",
-                  "test/win32/ipc-list-session-id.ps1":  "19c4e044a427a7d1844e742f29edaf14179eba49d4f6555409aed7a0e559a455",
+                  "test/win32/ipc-list-session-id.ps1":  "1d3d94e3a308c4c32fa07dd8454f4aa5c655345482cf5adce3475d7c62f34c67",
                   "test/win32/ipc-p1.ps1":  "4c42469cf2230b427ed3f88fe2886bb70196b416802d0fa56f347fcef02e6744",
                   "test/win32/ipc-p2.ps1":  "47ce0321660f3211bd2e21417ba3a19290cc5c5d0317080ddfcc2af274ec53c9",
                   "test/win32/ipc-p3.ps1":  "edb9916fa8997b7b6cd0d3b3b8b3880fd6e6bba5907aae72eca47c63f6348797",
@@ -22,7 +22,7 @@
                  "test/win32/cli-argv-fidelity.ps1":  "code1:cdaa8b9f1352f449ee6800d37e4b9a03462d3f0364c08f3817dc712261b15639",
                  "test/win32/fail-transcript.ps1":  "code1:e165f818667937b8c29c3b4e8b6fc63504ffe78449735ce13e42ce3b1f638a9b",
                  "test/win32/ipc-floor-setup.ps1":  "code1:a4db0241c3623dc4b2b111175ec9262e3190e04ca2a5f6ddae0fa0628e7f2c8c",
-                 "test/win32/ipc-list-session-id.ps1":  "code1:3ad728c02cd42fac6d5e3c74d84f4bd91fe5a6c93bb04ff98759b35e37cb3dc4",
+                 "test/win32/ipc-list-session-id.ps1":  "code1:8880be9e4d6725b5a322e3adfd61d97b6c8c8b2cc9205f15eec3213da678e658",
                  "test/win32/ipc-p1.ps1":  "code1:199ed6cb0896b85dbfadc96791645117af5fbc036d3d0590c012350babcc5f3b",
                  "test/win32/ipc-p2.ps1":  "code1:f8b37dada945f3ef8603c7993138014d3cc8adaca560ed2c5e3354ad1a4c6970",
                  "test/win32/ipc-p3.ps1":  "code1:739ce97cce57c16bf074cd70ce0bebc97194e2d6b9f8896f2644f26e78505009",

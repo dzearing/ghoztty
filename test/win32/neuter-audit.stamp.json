@@ -1,14 +1,11 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-12-07T19:18:30-08:00",
-    "commit":  "231078888e",
+    "generated":  "2026-12-07T20:52:30-08:00",
+    "commit":  "e525058cc7",
     "uncommitted":  [
-                        "src/apprt/win32/BannerDialog.zig",
-                        "src/apprt/win32/CloseUndo.zig",
-                        "src/apprt/win32/MachineChooser.zig",
-                        "src/apprt/win32/RenameDialog.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/ipc_session_await.zig",
+                        "src/apprt/win32/IpcServer.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -191,7 +188,7 @@
                   "src/apprt/win32/ipc_remote_window.zig":  "76e29d6164e95daebffdab396f0a2208582a241fd3c783f914f497fc7cd317a1",
                   "src/apprt/win32/ipc_report_problem.zig":  "a348c99d717d93d4d75c0132bcc229df1fa80842bdd0a3602e450e6b9fee9231",
                   "src/apprt/win32/ipc_restart_pane.zig":  "1765c3c5a4c394f854e2624118f54a8086573dd48d5ca983e0df5b80d301d764",
-                  "src/apprt/win32/ipc_session_await.zig":  "42e2b579eea7804bfafdd0a4f26b4cdb48b460a33e2a5013fd9a3d3b0052b19c",
+                  "src/apprt/win32/ipc_session_await.zig":  "b5ebabde04e3dde8c9b3a9030b538145c91775bb8eb1eef17e420bff7b7e0b39",
                   "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
                   "src/apprt/win32/ipc_shortcut_guide.zig":  "82a11ae4fa9ea1831349487a5a25cdc7bf8541442e912b8113737b029a6d7fea",
                   "src/apprt/win32/ipc_stall_report.zig":  "ce2ab052f1bdca5a894b9de6deb43f94d515d697701fba1f85a770afed6bd576",
@@ -201,7 +198,7 @@
                   "src/apprt/win32/ipc_workspaces.zig":  "c9b57d7078145c2e43b355192d211ed5eeff61b8484c57a706b13011766c0648",
                   "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
                   "src/apprt/win32/IpcRegistry.zig":  "4337c643db3bcd081f639932420132e3b87f44213f8199f16de1b76e58d40e50",
-                  "src/apprt/win32/IpcServer.zig":  "d5765a9e46769dcb06520ed16351be8d3fbdac3511221fd2bf0b7a0d06ddd60c",
+                  "src/apprt/win32/IpcServer.zig":  "e6910533c35de7737405cf8ec0365ac63d814850104db4d81b80a346cfabc50c",
                   "src/apprt/win32/job_escape.zig":  "060f58a8a8739baf8246aaca8cf5d4a0e6113bfa69e981fdc2282ea8a060cb7e",
                   "src/apprt/win32/job_object.zig":  "33642e779f1f12facb8014d1cac70b0e60677f145149876e79be44755c87d525",
                   "src/apprt/win32/job_spawn.zig":  "fc29b31b0b0c07379fdfec6a60851d74c0aca08d4faf4d3459ad45421486649a",
