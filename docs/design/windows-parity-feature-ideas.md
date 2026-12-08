@@ -928,3 +928,12 @@ as the digest that showed them.
 - Where the time went in this output (the scrollbar marks the pauses inside a long command's output; click to land on the line it waited after)
 - Try the new version in one window first (new angle on seeing an update before you take it: side-by-side keeps both versions, so one window opens on the new one)
 - The first launch after an update is as fast as any other (new angle on a pre-warmed first window: the unpacked update reads its own files in the background so a virus scan never lands on the first click)
+
+## 2026-12-08
+
+- Updates when it suits you (choose when update offers appear: at once, once a day at a set time, or next launch; a release fixing something you reported still offers at once)
+- Follow a log file in a viewer pane (a `.log` viewer keeps up with new lines, coloured by level, with a filter box; scroll up to stop following)
+- Which pane is flooding? (a pane printing heavily shows a rate chip like "40 MB/s"; hover names the program)
+- A missing character says what would show it (hovering a missing-glyph box names the character and an installed font that has it, one click adds it as fallback)
+- A new split is ready the instant it opens (one shell kept warm in the background so a split or new tab shows its prompt with no wait)
+- Updates wait off a metered connection (an update on a metered network waits or asks before downloading)
