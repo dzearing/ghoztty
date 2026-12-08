@@ -45,6 +45,32 @@ clock ticks over 60 s; T3111), because at a few tenths of a percent the busy
 floor of 0.5 let a 7x rise pass. Memory has ±15%. Handle and object counts
 have ±10%.
 
+### Busy is a median of three (T3080)
+
+One release build read 27.9 s then 13.7 s of busy CPU (T2971), and 8.9 /
+10.2 / 13.4 s in one morning (T3880). A single busy run is one draw, so an
+audit that compared single runs reported regressions that were not there
+(audit-5's 2.3x). The busy span and the resize after it now run
+`-BusyRepeats` times (default 3), each in a fresh app. Every scalar in
+`busy` and `resize` is the **median**. `busy.runs` lists each run.
+`busy.spread` gives each metric's min, max and `<metric>_spread_pct`, which
+is (max - min) / median. `box_other_cpu_pct_max` is what other processes
+burned over the span, as a percent of all cores.
+
+- **The smallest effect the busy phase can resolve is that run's
+  `cpu_s_spread_pct`.** If two builds' median CPU differs by less, the
+  difference is noise. On a quiet box (other load about 11%) the spread was
+  2.1% for `cpu_s`, 8.7% for `cpu_cycle_s` and 11% for `wall_s`
+  (`temp\T3080-busy3.json`, 2026-12-08).
+- `-Compare` widens a busy or resize metric's tolerance to the larger of the
+  two documents' measured spread when that is wider than the family's, and
+  tags the row `run spread N%`. A document with no repeats (baselines 1-9)
+  is named `SINGLE-RUN BUSY`. Re-measure it before calling a busy change a
+  regression.
+- `MISSING` rows (a's metrics that b never measured, e.g. a busy-only b) are
+  counted apart from the OUT count. Before T3080 they were added to it, which
+  printed "191 of 11 metrics".
+
 ### Reading busy.perf (T3059)
 
 The busy app runs under `GHOZTTY_PERF=1` and `busy.perf` is parsed from the

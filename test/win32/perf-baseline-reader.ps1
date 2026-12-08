@@ -20,6 +20,10 @@
      the wide family.
   Section C is synthetic JSON for the T3111 leaves (cpu_cycle_pct and the
   agent's idle_cpu_cycle_pct), so the new metrics are judged as idle CPU too.
+  Section G (T3080) covers the busy repeats: the median and spread fold in
+  scripts\lib\PerfRunSummary.ps1, a compare that widens busy CPU to the
+  measured run spread (and a negative control without one), the single-run
+  note, and the missing-metric count that once printed "191 of 11".
 
   Pure logic: no exe, no window, no agent. ASCII-only by design.
 
@@ -202,6 +206,66 @@ public static class T3111Spi {
     $row = Get-Row $same.Lines 'release.viewer.open.growth.private_mb'
     Assert 'F4 both post-T3169: growth is scored against growth, untagged' ($row -match '^ok\s.*\s52\.00\s.*mb\)$') "row: $row"
     Assert 'F5 and no definition note' (@($same.Lines | Where-Object { $_ -like 'DEFINITION CHANGED*' }).Count -eq 0) ''
+
+    # --- G. busy repeats: median, spread, and a compare that uses them (T3080)
+    # One release build read 27.9 s then 13.7 s of busy CPU (T2971), and
+    # 8.89 / 10.20 / 13.36 s in one morning (T3880): a single draw cannot
+    # carry a +-30% tolerance. The busy span now runs N times and records the
+    # median with the spread beside it, and -Compare judges against that.
+    ''
+    '-- G. busy repeats (T3080)'
+    . (Join-Path $repo 'scripts\lib\PerfRunSummary.ps1')
+    $runs = @(
+        [pscustomobject]@{ run = 1; cpu_s = 8.89;  wall_s = 25.4 },
+        [pscustomobject]@{ run = 2; cpu_s = 13.36; wall_s = 27.0 },
+        [pscustomobject]@{ run = 3; cpu_s = 10.20; wall_s = 25.2 })
+    $s = Get-PerfRunSummary $runs @('cpu_s', 'wall_s') 'cpu_s'
+    Assert 'G1 median cpu_s of the T3880 base runs is 10.20' ($s.Medians.cpu_s -eq 10.2) "got $($s.Medians.cpu_s)"
+    Assert 'G2 the representative run is the median one (run 3)' ($runs[$s.MedianRun].run -eq 3) "got run $($runs[$s.MedianRun].run)"
+    Assert 'G3 spread is (13.36 - 8.89) / 10.20 = 43.8%' ($s.Spread.cpu_s_spread_pct -eq 43.8 -and $s.Spread.cpu_s_min -eq 8.89 -and $s.Spread.cpu_s_max -eq 13.36) "got $($s.Spread.cpu_s_spread_pct) [$($s.Spread.cpu_s_min)..$($s.Spread.cpu_s_max)]"
+    Assert 'G4 an even count takes the mean of the middle two' ((Get-PerfMedian @(1.0, 2.0, 4.0, 9.0)) -eq 3.0) ''
+    Assert 'G5 one run has no spread' ($null -eq (Get-PerfSpreadPct @(5.0))) ''
+
+    $mkb = {
+        param($cpu, $reps, $spread, [bool]$idle)
+        $busy = [ordered]@{ cpu_s = $cpu }
+        if ($null -ne $reps) { $busy.repeats = $reps }
+        if ($null -ne $spread) { $busy.spread = [ordered]@{ runs = $reps; cpu_s_min = 1.0; cpu_s_spread_pct = $spread } }
+        $r = [ordered]@{ busy = $busy }
+        if ($idle) { $r.idle = [ordered]@{ cpu_pct = 0.2; threads = 30 } }
+        [ordered]@{ schema = 'ghoztty-perf-baseline/1'; builds = [ordered]@{ release = $r } } | ConvertTo-Json -Depth 6
+    }
+    $ga = Join-Path $work 'ga.json'; $gb = Join-Path $work 'gb.json'
+    # 10.0 -> 13.5 s is +35%: outside the seconds family's 30%, inside a
+    # measured 44% run spread.
+    (& $mkb 10.0 3 44.0 $false) | Set-Content -Path $ga -Encoding ascii
+    (& $mkb 13.5 3 40.0 $false) | Set-Content -Path $gb -Encoding ascii
+    $g = Invoke-Pb @('-Compare', "$ga,$gb")
+    $row = Get-Row $g.Lines 'release.busy.cpu_s'
+    Assert 'G6 a +35% median inside a 44% run spread is ok, tagged with the spread' ($row -match '^ok\s.*run spread 44%\)$') "row: $row"
+    Assert 'G7 the spread leaves are not scored as metrics' (@($g.Lines | Where-Object { $_ -match '\.spread\.' -and $_ -match '^(ok|OUT|MISSING)' }).Count -eq 0) ''
+    Assert 'G8 a median-of-3 pair prints no single-run note' (@($g.Lines | Where-Object { $_ -like 'SINGLE-RUN BUSY*' }).Count -eq 0) ''
+    # Negative control: the same +35% with no measured spread is OUT.
+    (& $mkb 10.0 3 $null $false) | Set-Content -Path $ga -Encoding ascii
+    (& $mkb 13.5 3 $null $false) | Set-Content -Path $gb -Encoding ascii
+    $g = Invoke-Pb @('-Compare', "$ga,$gb")
+    Assert 'G9 negative control: +35% with no spread is OUT on the seconds family' ((Get-Row $g.Lines 'release.busy.cpu_s') -match '^OUT\s.*seconds\)$') ''
+    # A pre-T3080 document (no repeats) is named as a single draw.
+    (& $mkb 10.0 $null $null $false) | Set-Content -Path $ga -Encoding ascii
+    $g = Invoke-Pb @('-Compare', "$ga,$gb")
+    Assert 'G10 a single-run busy document is named' (@($g.Lines | Where-Object { $_ -like 'SINGLE-RUN BUSY a: release.busy is 1 run(s)*' }).Count -eq 1) (($g.Lines | Where-Object { $_ -like 'SINGLE-RUN*' }) -join ' | ')
+    # The "191 of 11 metrics" count: a's metrics b never measured are counted
+    # as missing, not added to the OUT count over a total that excludes them.
+    (& $mkb 10.0 3 $null $true) | Set-Content -Path $ga -Encoding ascii
+    (& $mkb 10.5 3 $null $false) | Set-Content -Path $gb -Encoding ascii
+    $g = Invoke-Pb @('-Compare', "$ga,$gb")
+    $last = @($g.Lines | Where-Object { $_ -like 'COMPARE *' }) | Select-Object -Last 1
+    Assert 'G11 a busy-only b against a fuller a reports the missing count apart' ($last -eq "COMPARE OUT OF TOLERANCE: 2 of a's metrics missing from b; all 1 compared metrics within tolerance") "got: $last"
+    Assert 'G12 and still exits 1' ($g.Exit -eq 1) "exit $($g.Exit)"
+    $b15 = Invoke-Pb @('-Compare', "$audit\baseline-1.json,$audit\baseline-5.json")
+    $last = @($b15.Lines | Where-Object { $_ -like 'COMPARE *' }) | Select-Object -Last 1
+    $m = [regex]::Match("$last", '(\d+) of (\d+) metrics out')
+    Assert 'G13 on real baselines the OUT count never exceeds the total' (-not $m.Success -or [int]$m.Groups[1].Value -le [int]$m.Groups[2].Value) "got: $last"
 
     Complete-TestBody
 }
