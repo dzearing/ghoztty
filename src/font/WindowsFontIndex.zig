@@ -45,6 +45,9 @@ pub const Entry = struct {
     sfnt_family: []const u8,
     /// Sorted, non-overlapping, non-adjacent inclusive ranges.
     ranges: []const Range,
+    /// The face's style, from FreeType's style flags (which it derives from
+    /// the OS/2 fsSelection and head macStyle bits).
+    style: Style = .{},
 
     pub fn covers(self: *const Entry, cp: u32) bool {
         return rangesContain(self.ranges, cp);
@@ -55,6 +58,27 @@ pub const Entry = struct {
             (self.sfnt_family.len > 0 and std.ascii.eqlIgnoreCase(self.sfnt_family, family));
     }
 };
+
+/// The bold/italic style a face has, or a query wants (T3070).
+pub const Style = struct {
+    bold: bool = false,
+    italic: bool = false,
+
+    /// How well a face of style `self` serves a query for `want`; higher is
+    /// better. Italic outranks bold, the same weighting the CoreText scorer
+    /// uses: a face slanted when it should not be (or upright when it should
+    /// slant) is a bigger miss than one a weight off.
+    pub fn score(self: Style, want: Style) u8 {
+        var s: u8 = 0;
+        if (self.italic == want.italic) s += 2;
+        if (self.bold == want.bold) s += 1;
+        return s;
+    }
+};
+
+/// FreeType's FT_STYLE_FLAG_ITALIC and FT_STYLE_FLAG_BOLD.
+const ft_style_italic: c_long = 1;
+const ft_style_bold: c_long = 2;
 
 /// A face discovery should open: the caller owns `path`.
 pub const Candidate = struct {
@@ -113,26 +137,42 @@ pub fn deinit(self: *WindowsFontIndex) void {
 }
 
 /// The faces matching `family` (when non-null) whose cmap maps `codepoint`
-/// (when non-zero), in folder-walk order. The caller owns the slice and
-/// each candidate's path.
+/// (when non-zero), best match for `style` first and in folder-walk order
+/// within the same match (T3070: before this a bold or italic query got
+/// whichever face of the family the folder listed first). The caller owns
+/// the slice and each candidate's path.
 pub fn candidates(
     self: *WindowsFontIndex,
     alloc: Allocator,
     family: ?[]const u8,
     codepoint: u32,
+    style: Style,
 ) Allocator.Error![]Candidate {
     self.mutex.lock();
     defer self.mutex.unlock();
     const snap = try self.currentLocked();
+
+    var matched: std.ArrayList(*const Entry) = .empty;
+    defer matched.deinit(alloc);
+    for (snap.entries) |*e| {
+        if (family) |f| if (!e.familyMatches(f)) continue;
+        if (codepoint != 0 and !e.covers(codepoint)) continue;
+        try matched.append(alloc, e);
+    }
+    // Stable, so faces that match equally keep folder-walk order. A
+    // codepoint-only query can match hundreds of faces, so not insertion.
+    std.sort.block(*const Entry, matched.items, style, struct {
+        fn better(want: Style, a: *const Entry, b: *const Entry) bool {
+            return a.style.score(want) > b.style.score(want);
+        }
+    }.better);
 
     var list: std.ArrayList(Candidate) = .empty;
     errdefer {
         for (list.items) |c| c.deinit(alloc);
         list.deinit(alloc);
     }
-    for (snap.entries) |*e| {
-        if (family) |f| if (!e.familyMatches(f)) continue;
-        if (codepoint != 0 and !e.covers(codepoint)) continue;
+    for (matched.items) |e| {
         const path = try alloc.dupeZ(u8, e.path);
         errdefer alloc.free(path);
         try list.append(alloc, .{ .path = path, .face_index = e.face_index });
@@ -246,6 +286,10 @@ fn build(self: *WindowsFontIndex, stamp: Stamp) Allocator.Error!*Snapshot {
                     .family = try arena.dupe(u8, ft_family),
                     .sfnt_family = try arena.dupe(u8, sfnt),
                     .ranges = try arena.dupe(Range, ranges.items),
+                    .style = .{
+                        .bold = face.face.handle.*.style_flags & ft_style_bold != 0,
+                        .italic = face.face.handle.*.style_flags & ft_style_italic != 0,
+                    },
                 });
             }
         }
@@ -410,7 +454,7 @@ test "index answers family and codepoint queries and sees a newly installed font
     defer index.deinit();
 
     {
-        const got = try index.candidates(alloc, "JetBrains Mono", 0);
+        const got = try index.candidates(alloc, "JetBrains Mono", 0, .{});
         defer {
             for (got) |c| c.deinit(alloc);
             alloc.free(got);
@@ -421,16 +465,16 @@ test "index answers family and codepoint queries and sees a newly installed font
     }
     {
         // A codepoint the font maps, and one no font maps.
-        const hit = try index.candidates(alloc, null, 'A');
+        const hit = try index.candidates(alloc, null, 'A', .{});
         defer {
             for (hit) |c| c.deinit(alloc);
             alloc.free(hit);
         }
         try testing.expectEqual(@as(usize, 1), hit.len);
-        const miss = try index.candidates(alloc, null, 0x10FFFD);
+        const miss = try index.candidates(alloc, null, 0x10FFFD, .{});
         defer alloc.free(miss);
         try testing.expectEqual(@as(usize, 0), miss.len);
-        const wrong_family = try index.candidates(alloc, "No Such Family", 'A');
+        const wrong_family = try index.candidates(alloc, "No Such Family", 'A', .{});
         defer alloc.free(wrong_family);
         try testing.expectEqual(@as(usize, 0), wrong_family.len);
     }
@@ -442,7 +486,7 @@ test "index answers family and codepoint queries and sees a newly installed font
     // those would not prove anything). Pin that before relying on it.
     const nerd_only: u32 = 0xF120;
     {
-        const none_yet = try index.candidates(alloc, null, nerd_only);
+        const none_yet = try index.candidates(alloc, null, nerd_only, .{});
         defer alloc.free(none_yet);
         try testing.expectEqual(@as(usize, 0), none_yet.len);
     }
@@ -458,7 +502,7 @@ test "index answers family and codepoint queries and sees a newly installed font
         std.Thread.sleep(50 * std.time.ns_per_ms);
     }
     {
-        const got = try index.candidates(alloc, null, nerd_only);
+        const got = try index.candidates(alloc, null, nerd_only, .{});
         defer {
             for (got) |c| c.deinit(alloc);
             alloc.free(got);
@@ -467,6 +511,54 @@ test "index answers family and codepoint queries and sees a newly installed font
         try testing.expect(std.mem.indexOf(u8, got[0].path, "symbols") != null);
     }
     try testing.expectEqual(@as(u32, 2), index.builds);
+}
+
+test "style score prefers the exact style and ranks italic above bold" {
+    const want_bold: Style = .{ .bold = true };
+    try testing.expect(want_bold.score(want_bold) > (Style{}).score(want_bold));
+    // A bold query would rather have the regular face than the italic one.
+    try testing.expect((Style{}).score(want_bold) > (Style{ .italic = true }).score(want_bold));
+    const want_bi: Style = .{ .bold = true, .italic = true };
+    try testing.expect((Style{ .italic = true }).score(want_bi) > (Style{ .bold = true }).score(want_bi));
+}
+
+test "a styled query gets the matching face of the family first (T3070)" {
+    if (font.options.backend != .freetype_windows) return error.SkipZigTest;
+    const embedded = @import("embedded.zig");
+    const alloc = testing.allocator;
+
+    var tmp = testing.tmpDir(.{ .iterate = true });
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realpathAlloc(alloc, ".");
+    defer alloc.free(dir_path);
+
+    // Named so the folder walk is unlikely to list the face a query wants
+    // first; the assertions do not depend on the walk order either way.
+    try writeFont(tmp.dir, "a-bold-italic.ttf", embedded.bold_italic);
+    try writeFont(tmp.dir, "b-italic.ttf", embedded.italic);
+    try writeFont(tmp.dir, "c-bold.ttf", embedded.bold);
+    try writeFont(tmp.dir, "d-regular.ttf", embedded.regular);
+
+    const dirs = [_][]const u8{dir_path};
+    var index: WindowsFontIndex = .init(alloc, &dirs);
+    defer index.deinit();
+
+    const cases = [_]struct { want: Style, file: []const u8 }{
+        .{ .want = .{}, .file = "d-regular.ttf" },
+        .{ .want = .{ .bold = true }, .file = "c-bold.ttf" },
+        .{ .want = .{ .italic = true }, .file = "b-italic.ttf" },
+        .{ .want = .{ .bold = true, .italic = true }, .file = "a-bold-italic.ttf" },
+    };
+    for (cases) |case| {
+        const got = try index.candidates(alloc, "JetBrains Mono", 'A', case.want);
+        defer {
+            for (got) |c| c.deinit(alloc);
+            alloc.free(got);
+        }
+        // Every face of the family is still a candidate; only the order moved.
+        try testing.expectEqual(@as(usize, 4), got.len);
+        try testing.expect(std.mem.endsWith(u8, got[0].path, case.file));
+    }
 }
 
 test "index agrees with opening every face, on the real Fonts folders" {
@@ -481,7 +573,7 @@ test "index agrees with opening every face, on the real Fonts folders" {
     // map it (no false positives); exactness in the other direction is
     // `collectRanges` reading the same cmap `glyphIndex` does.
     for ([_]u32{ 'A', 0x4E00, 0x0E01, 0x2603, 0x10FFFD }) |cp| {
-        const got = try index.candidates(alloc, null, cp);
+        const got = try index.candidates(alloc, null, cp, .{});
         defer {
             for (got) |c| c.deinit(alloc);
             alloc.free(got);

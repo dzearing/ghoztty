@@ -923,6 +923,7 @@ pub const Windows = struct {
             alloc,
             if (desc.family) |f| f else null,
             desc.codepoint,
+            .{ .bold = desc.bold, .italic = desc.italic },
         );
         return .{
             .alloc = alloc,
@@ -949,7 +950,8 @@ pub const Windows = struct {
         lib: Library,
         desc: Descriptor,
         variations: []const Variation,
-        /// The faces the index says match, in folder-walk order.
+        /// The faces the index says match, best style match first and in
+        /// folder-walk order within a style match (T3070).
         candidates: []WindowsFontIndex.Candidate,
         i: usize,
 
@@ -1236,4 +1238,40 @@ test "windows" {
     var face = (try it.next()) orelse return error.TestFontNotFound;
     defer face.deinit();
     try testing.expect(face.hasCodepoint('A', null));
+}
+
+test "windows discovery honours bold and italic (T3070)" {
+    if (options.backend != .freetype_windows) return error.SkipZigTest;
+
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var lib = try Library.init(alloc);
+    defer lib.deinit();
+
+    var win = Windows.init(lib);
+    defer win.deinit();
+
+    // Arial ships Regular, Bold, Italic and Bold Italic on every stock
+    // Windows install; each styled query must get its own face.
+    const cases = [_]struct { bold: bool, italic: bool }{
+        .{ .bold = false, .italic = false },
+        .{ .bold = true, .italic = false },
+        .{ .bold = false, .italic = true },
+        .{ .bold = true, .italic = true },
+    };
+    for (cases) |case| {
+        var it = try win.discover(alloc, .{
+            .family = "Arial",
+            .size = 12,
+            .bold = case.bold,
+            .italic = case.italic,
+        });
+        defer it.deinit();
+        var face = (try it.next()) orelse return error.TestFontNotFound;
+        defer face.deinit();
+        const flags = face.win.?.peek.face.handle.*.style_flags;
+        try testing.expectEqual(case.bold, flags & 2 != 0);
+        try testing.expectEqual(case.italic, flags & 1 != 0);
+    }
 }
