@@ -38,6 +38,10 @@
 #      full-screen installer needs. The child prints markers around the
 #      switch because a +read failure is NOT a usable oracle for "on the alt
 #      screen" (it fires for other reasons too - the T190 lesson).
+#   H  (T3006) a pane with 30k lines of scrollback reads back EXACTLY its
+#      last N lines: +read now formats only the end of the screen instead of
+#      the whole scrollback, and this is the end-to-end check that the
+#      bounded dump tails like the whole one did. Prints each read's time.
 #
 # Runs on a BACKGROUND Win32 desktop (test/win32/lib/TestDesktop.ps1) so it
 # never takes the user's foreground.
@@ -270,6 +274,49 @@ try {
         }
     }
     Invoke-Ghoztty "+close --target=altscr" "$tmp\close-altscr.txt" | Out-Null
+
+    # ------------------------------------------------------------------
+    "== H: a deep-scrollback pane tails exactly (T3006)"
+    # ------------------------------------------------------------------
+    # +read formats only the end of the screen now, not the whole scrollback.
+    # The child prints $deep numbered lines and an end marker, so the last N
+    # lines are known exactly: the bounded read must return precisely those.
+    $deep = 30000
+    $deepPs1 = Join-Path $tmp 'deep.ps1'
+    @(
+        "`$sb = New-Object System.Text.StringBuilder"
+        "for (`$i = 1; `$i -le $deep; `$i++) { [void]`$sb.Append(""T3006L`$i``n"") }"
+        "[Console]::Out.Write(`$sb.ToString()); [Console]::Out.Write(""T3006END``n"")"
+        "Start-Sleep 120"
+    ) | Set-Content -Path $deepPs1 -Encoding ascii
+    Invoke-Ghoztty "+new-window --target=deep -e powershell -NoProfile -File `"$deepPs1`"" "$tmp\new-deep.txt" | Out-Null
+    $deepLeaf = $null
+    for ($t = 0; $t -lt 40 -and -not $deepLeaf; $t++) { Start-Sleep -Milliseconds 250; $deepLeaf = Get-Leaf 'deep' }
+    AssertAlways "H +list reports the deep-scrollback pane" ($null -ne $deepLeaf)
+    if ($deepLeaf) {
+        $deepDone = $null
+        for ($t = 0; $t -lt 240; $t++) {
+            Start-Sleep -Milliseconds 250
+            $r = Invoke-Ghoztty "+read --name=$($deepLeaf.id) --lines=5" "$tmp\read-deep-wait.txt"
+            if ($r.Code -eq 0 -and $r.Text -match 'T3006END') { $deepDone = $r; break }
+        }
+        AssertAlways "H the deep pane finished printing ($deep lines)" ($null -ne $deepDone)
+        if ($deepDone) {
+            foreach ($n in 50, 200) {
+                $expected = @(($deep - $n + 2)..$deep | ForEach-Object { "T3006L$_" }) + 'T3006END'
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                $r = Invoke-Ghoztty "+read --name=$($deepLeaf.id) --lines=$n" "$tmp\read-deep-$n.txt"
+                $sw.Stop()
+                $got = @(($r.Text -replace "`r", '').TrimEnd("`n") -split "`n" | ForEach-Object { $_.TrimEnd() })
+                $same = ($r.Code -eq 0) -and ($got.Count -eq $expected.Count) -and
+                    (-not (Compare-Object $got $expected -SyncWindow 0))
+                Assert "H +read --lines=$n of a $deep-line pane is exactly its last $n lines" $same
+                if (-not $same) { "    got $($got.Count) lines: first=[$($got[0])] last=[$($got[-1])]" }
+                "    +read --lines=$n took $($sw.ElapsedMilliseconds) ms (CLI round trip)"
+            }
+        }
+    }
+    Invoke-Ghoztty "+close --target=deep" "$tmp\close-deep.txt" | Out-Null
 
     "== foreground"
     $fgSeen = @(Stop-TestForegroundWatch)

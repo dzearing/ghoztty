@@ -25,9 +25,11 @@
 //!   - `fn writeBracketed(self, bytes) !void` - bytes as a paste, framed when
 //!     the program asked for bracketed paste;
 //!   - `fn pasteIsBracketed(self) bool`;
-//!   - `fn dumpScreen(self, arena, timing: ?*DumpTiming) ?[]const u8` - the
-//!     whole screen (scrollback + active) as laid out, or null when it could
-//!     not be serialized at all.
+//!   - `fn dumpScreen(self, arena, lines, timing: ?*DumpTiming) ?[]const u8`
+//!     - the screen (scrollback + active) as laid out, or null when it could
+//!     not be serialized at all. It may return only a suffix of the whole
+//!     dump, as long as `read_tail.tail(_, lines)` reads it exactly as it
+//!     would the whole one (T3006); `lines == 0` asks for everything.
 //!   `core_terminal.zig` is that handle over the shared core `Surface`, which
 //!   both frontends use.
 //! - `fn replyAllocator(ctx) Allocator` - what replies are allocated with.
@@ -177,7 +179,7 @@ pub fn read(comptime F: type, ctx: F.Context, request: Request) Allocator.Error!
     // of contention on that pane's renderer lock.
     var timing: DumpTiming = .{};
     const perf = perfEnabled();
-    const full = term.dumpScreen(arena, if (perf) &timing else null) orelse
+    const full = term.dumpScreen(arena, line_count, if (perf) &timing else null) orelse
         return try errorResponse(alloc, "failed to read terminal content from '{s}'", .{name});
     if (perf) std.log.scoped(F.log_scope).info("ipcperf read pane={s} lockwait={d}ms dump={d}ms", .{
         name,
@@ -1046,7 +1048,8 @@ const FakeTerm = struct {
     pub fn pasteIsBracketed(self: FakeTerm) bool {
         return self.state.bracketed;
     }
-    pub fn dumpScreen(self: FakeTerm, arena: Allocator, timing: ?*DumpTiming) ?[]const u8 {
+    pub fn dumpScreen(self: FakeTerm, arena: Allocator, lines: usize, timing: ?*DumpTiming) ?[]const u8 {
+        _ = lines;
         _ = timing;
         const s = self.state.screen orelse return null;
         return arena.dupe(u8, s) catch null;

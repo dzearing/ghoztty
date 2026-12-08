@@ -53,6 +53,34 @@ pub fn tail(text: []const u8, lines: usize) []const u8 {
     return full;
 }
 
+/// Whether `tail(text, lines)` stops at a newline inside `text` rather than
+/// returning all of it - i.e. `text` holds more than `lines` lines. When it
+/// does, `tail` of any longer text that ENDS with `text` is the same answer,
+/// which is what lets `+read` format a suffix of the screen instead of the
+/// whole scrollback (T3006, `screen_tail.zig`). False for `lines == 0`, which
+/// `tail` reads as "everything".
+pub fn holdsLines(text: []const u8, lines: usize) bool {
+    if (lines == 0) return false;
+    var full = text;
+    if (full.len > 0 and full[full.len - 1] == '\n') full = full[0 .. full.len - 1];
+    return std.mem.count(u8, full, "\n") >= lines;
+}
+
+test "holdsLines: true exactly when tail stops inside the text" {
+    const testing = std.testing;
+    try testing.expect(!holdsLines("", 1));
+    try testing.expect(!holdsLines("a", 1));
+    try testing.expect(holdsLines("a\nb", 1));
+    try testing.expect(!holdsLines("a\nb", 2));
+    try testing.expect(!holdsLines("a\nb\n", 2));
+    try testing.expect(holdsLines("\nb", 1));
+    try testing.expect(!holdsLines("a\nb\nc", 0));
+    // The property itself: tail of a longer text ending in it agrees.
+    const suffix = "b\nc\nd";
+    try testing.expect(holdsLines(suffix, 2));
+    try testing.expectEqualStrings(tail(suffix, 2), tail("x\ny\n" ++ suffix, 2));
+}
+
 test "tail: empty input is empty output, not an error" {
     const testing = std.testing;
     try testing.expectEqualStrings("", tail("", 50));

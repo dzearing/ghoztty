@@ -8,8 +8,8 @@
 const std = @import("std");
 const Allocator = std.mem.Allocator;
 const CoreSurface = @import("../../Surface.zig");
-const terminal = @import("../../terminal/main.zig");
 const verbs = @import("verbs.zig");
+const screen_tail = @import("screen_tail.zig");
 
 pub const CoreTerminal = struct {
     core: *CoreSurface,
@@ -27,10 +27,13 @@ pub const CoreTerminal = struct {
         return self.core.pasteIsBracketed();
     }
 
-    /// The whole screen (scrollback + active) as plain text, the Mac's
-    /// full-SCREEN `ghostty_surface_read_text` selection, as laid out (no
-    /// TUI reflow, main d886ba4b5). Null when it cannot be serialized at all.
-    pub fn dumpScreen(self: CoreTerminal, arena: Allocator, timing: ?*verbs.DumpTiming) ?[]const u8 {
+    /// The screen (scrollback + active) as plain text, the Mac's full-SCREEN
+    /// `ghostty_surface_read_text` selection, as laid out (no TUI reflow,
+    /// main d886ba4b5) - but only as much of its end as the last `lines`
+    /// lines need (T3006): `screen_tail.dump` formats a suffix that tails
+    /// exactly like the whole dump, instead of the whole scrollback. Null
+    /// when it cannot be serialized at all.
+    pub fn dumpScreen(self: CoreTerminal, arena: Allocator, lines: usize, timing: ?*verbs.DumpTiming) ?[]const u8 {
         const core = self.core;
         const t_enter: ?std.time.Instant = if (timing != null) (std.time.Instant.now() catch null) else null;
         // PRIORITY (T114): every frontend calls this on its UI thread, so
@@ -47,11 +50,7 @@ pub const CoreTerminal = struct {
             tm.dump_ns = now.since(locked);
         };
 
-        const pages = &core.io.terminal.screens.active.pages;
-        const tl = pages.getTopLeft(.screen);
-        const br = pages.getBottomRight(.screen) orelse return null;
-        const sel = terminal.Selection.init(tl, br, false);
-        const text = core.dumpTextLocked(arena, sel, false) catch return null;
-        return text.text;
+        const t = &core.io.terminal;
+        return screen_tail.dump(arena, t.screens.active, lines, t.rows) catch null;
     }
 };

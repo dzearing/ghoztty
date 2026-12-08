@@ -1,13 +1,13 @@
 {
     "guard":  "caller-anchor",
     "script":  "test/win32/caller-anchor.ps1",
-    "generated":  "2026-12-06T22:07:57-08:00",
-    "commit":  "eda434c8a3",
+    "generated":  "2026-12-07T16:03:01-08:00",
+    "commit":  "e24179776b",
     "uncommitted":  [
-
+                        "src/apprt/ipc.zig"
                     ],
     "files":  {
-                  "src/apprt/ipc.zig":  "9ef878d717fc58b742a96034d43fc73db9baaacd226fd2bd54762e3b16bdb598",
+                  "src/apprt/ipc.zig":  "67145be6474251141e72de8223b287d7d1fd35c14e5a4c29e35decaf0dc18a41",
                   "src/apprt/ipc/args.zig":  "dc9b1c4597e533feb94149f21c47aff6a6ed507355335bd4d71f9db450a93327",
                   "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
                   "test/win32/caller-anchor.ps1":  "6c5ce12b4624feb742eba828395db41c9959e3875db60a481e5ce4c92584a299"

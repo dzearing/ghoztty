@@ -444,6 +444,7 @@ test {
     _ = args;
     _ = segments;
     _ = read_tail;
+    _ = @import("ipc/screen_tail.zig");
     _ = url_scheme;
     _ = split_name_collision;
     _ = target_lookup;
