@@ -1,14 +1,14 @@
 {
     "guard":  "sbs-holder",
     "script":  "test/win32/sbs-holder.ps1",
-    "generated":  "2026-12-07T20:21:40-08:00",
-    "commit":  "c7247dd201",
+    "generated":  "2026-12-07T23:35:35-08:00",
+    "commit":  "0b1e8146f7",
     "uncommitted":  [
-                        "src/remote/agent/pty_holder_child.zig"
+
                     ],
     "files":  {
                   "src/remote/agent/holder_image.zig":  "9344087efc63c1ce872068f246997d768c27c9bb0d79b3fc0217d9d44a3dbce9",
-                  "src/remote/agent/pty_holder_child.zig":  "159fcef2a25a0d1ff807f593dbc9e255ff3b99804a37011f30c9c5b0f6122187",
+                  "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "test/win32/sbs-holder.ps1":  "bbac8d6f280136b8261c13b54544e178b34175812199979f4516b21529dbeb07"
               },
     "code":  {

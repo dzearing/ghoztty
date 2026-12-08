@@ -1,14 +1,14 @@
 {
     "guard":  "relay-throughput",
     "script":  "test/win32/pane-ingest-ab.ps1",
-    "generated":  "2026-12-07T23:09:41-08:00",
-    "commit":  "ec425b7468",
+    "generated":  "2026-12-07T23:38:30-08:00",
+    "commit":  "0b1e8146f7",
     "uncommitted":  [
-                        "src/remote/agent/server.zig"
+
                     ],
     "files":  {
                   "src/os/power.zig":  "e885aa82fc39a006827d097d50fd9fd53168bdb1cddca564c69baf75bfee264f",
-                  "src/remote/agent/pty_holder_child.zig":  "159fcef2a25a0d1ff807f593dbc9e255ff3b99804a37011f30c9c5b0f6122187",
+                  "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "src/remote/agent/pty_host.zig":  "eb7ba9a88d3eed1c4d7004dc0d701fa1d71b423ca284bcf820d4a6a1fbffc7f5",
                   "src/remote/agent/relay_perf.zig":  "b74d79c5fa170240818c28504aeac97e85b194fc24042d225a073a23573a2ca7",
                   "src/remote/agent/server.zig":  "501b781d4a94b2c8743a8fa74ae94c7c40b3a8a5c7edaf0d0b447b23c058dc28",

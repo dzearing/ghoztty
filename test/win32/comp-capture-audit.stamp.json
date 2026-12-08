@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-07T20:52:05-08:00",
-    "commit":  "e525058cc7",
+    "generated":  "2026-12-07T23:34:30-08:00",
+    "commit":  "0b1e8146f7",
     "uncommitted":  [
-                        "test/win32/ipc-list-session-id.ps1"
+
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -458,7 +458,7 @@
                   "test/win32/session-restore-maximized.ps1":  "9084c0abd218f1ecbf35a0951c95b2695dbb1061deb62d8f88c368a615f352db",
                   "test/win32/session-resume-offset.ps1":  "d35b1fd5a524b1ec6c3a677225792c204fff3851b3a709956397a7f1686247dd",
                   "test/win32/sessions-agent-build.ps1":  "9310172a9f38b8066bf875e711bd6471bc5706b40e3b89d30cd6c5a2592f2617",
-                  "test/win32/session-shell-exit.ps1":  "3d60d7703bb364ea19de403a9c101e68d7ea5a6909d185970b897e35e71fb032",
+                  "test/win32/session-shell-exit.ps1":  "ad09ae7c0b72871899999eb7aece39a06be433b681d96750b82d83c080b43ec7",
                   "test/win32/session-snapshot-reattach.ps1":  "4684a936d30408e2047de3dcf1705478e1331b1e781d7741ca78f3a22821a389",
                   "test/win32/sessions-running-cmd.ps1":  "1551065dfbd1567f338bba68af7f21e1368b3a4557fa0a59a12658a60cb7a172",
                   "test/win32/session-vanished.ps1":  "e0019c099845add5401f0faf816a19db34eb148ba1dc8a4b7d8b390ad86ab0a5",
