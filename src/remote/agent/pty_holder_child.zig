@@ -518,7 +518,33 @@ const win = struct {
             // the server to reap-check (the same zero-length nudge `PtyChild`'s
             // reader ends on).
             self.ackDelivered(true);
+            self.releaseExitedHolder();
             self.deliver(&.{});
+        }
+
+        /// The shell's EXIT is in, so the holder has nothing left to give us:
+        /// hang up (T3029). The holder finishes only when its owner disconnects
+        /// after EXIT was delivered (`pty_host.run`), and until this the agent
+        /// kept the link open for as long as the pane stayed bound — holding
+        /// the holder AND its conhost (~50-65 MB) alive behind a dead shell.
+        ///
+        /// Agent-only: every holder already exits on that disconnect, so an
+        /// old holder gets the same benefit. Safe after EXIT because nothing
+        /// downstream reads from the link again — `tryWait` answers from
+        /// `exited`, which is set before the frame loop broke — and a later
+        /// INPUT/RESIZE/SHUTDOWN write on the closed stream just fails, as it
+        /// would against a holder that went away. `close` is idempotent, so
+        /// `terminate` closing it again is a no-op. Under `write_mutex` for the
+        /// same reason `terminate` takes it: no frame write is mid-flight.
+        fn releaseExitedHolder(self: *HolderChild) void {
+            self.mutex.lock();
+            const release = self.exited and !self.lost_exit and !self.closed;
+            self.mutex.unlock();
+            if (!release) return;
+            self.write_mutex.lock();
+            self.stream.close();
+            self.write_mutex.unlock();
+            log.info("shell exited; released holder for pipe '{s}'", .{self.pipe_name});
         }
 
         /// Handle one frame. Returns true when the shell's EXIT arrived.

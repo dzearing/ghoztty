@@ -257,6 +257,23 @@ function Test-ShellExit {
         Assert "$Label.4a premise: a background ping shares the session's console" ($null -ne $gc)
     }
 
+    # T3029: the shell's holder and its conhost, captured while the shell is
+    # alive, so section .10 can measure that they go once the shell has
+    # exited - while the pane itself stays open on its notice.
+    $holderPid = 0
+    $conhostPids = @()
+    $shellProc = Get-CimInstance Win32_Process -Filter "ProcessId=$shellPid" -ErrorAction SilentlyContinue
+    if ($null -ne $shellProc) {
+        $hp = Get-CimInstance Win32_Process -Filter "ProcessId=$([int]$shellProc.ParentProcessId)" -ErrorAction SilentlyContinue
+        if ($null -ne $hp -and $hp.ExecutablePath -eq $AgentExe -and $hp.CommandLine -match '--pty-host') {
+            $holderPid = [int]$hp.ProcessId
+            $conhostPids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$holderPid" -ErrorAction SilentlyContinue |
+                Where-Object { $_.Name -match '^(conhost|OpenConsole)\.exe$' } | ForEach-Object { [int]$_.ProcessId })
+        }
+    }
+    Assert "$Label.4c premise: the shell runs under a --pty-host holder that owns a conhost" (
+        $holderPid -gt 0 -and $conhostPids.Count -ge 1)
+
     $sent = Get-Date
     Run-CliArgs (@('+send-keys', "--target=$Pane") + $ExitKeys + @('Enter')) "$tmp\exit-$Pane.txt" 12 | Out-Null
 
@@ -283,6 +300,25 @@ function Test-ShellExit {
         $null -ne $row -and -not [bool]$row.alive)
 
     Assert "$Label.7 the pane shows the exited notice" (Wait-PaneHas $Pane "$Pane-n" 'Process exited' 15)
+
+    # T3029: an exited shell's holder and conhost (~50-65 MB together) must
+    # not outlive it for as long as the pane stays open. The agent closes the
+    # link once EXIT is in, and the holder's own "exit delivered, owner gone"
+    # path ends it. Bound: 5 s from the tombstone (the holder's exit is one
+    # pipe EOF away; the slack is for a loaded box).
+    if ($holderPid -gt 0) {
+        $relDeadline = $(if ($gone) { $gone } else { Get-Date }).AddSeconds(5)
+        $alive = @()
+        do {
+            $alive = @(@($holderPid) + $conhostPids | Where-Object { $null -ne (Get-Process -Id $_ -ErrorAction SilentlyContinue) })
+            if ($alive.Count -eq 0) { break }
+            Start-Sleep -Milliseconds 200
+        } while ((Get-Date) -lt $relDeadline)
+        $relMs = [int](((Get-Date) - $(if ($gone) { $gone } else { $sent })).TotalMilliseconds)
+        Say "    holder $holderPid + conhost $($conhostPids -join ',') : $(if ($alive.Count -eq 0) { "gone ${relMs} ms after the tombstone" } else { "STILL ALIVE: $($alive -join ',')" })"
+        Assert "$Label.10 the exited shell's holder and conhost are gone within 5 s while the pane stays open" (
+            $alive.Count -eq 0 -and $null -ne (Get-SessionRow $sid "$Pane-h"))
+    }
 
     # Keys after the exit. The Mac symptom was every key logging `pty input
     # write failed` into a session still marked alive. Here the agent writes a
