@@ -361,13 +361,10 @@ pub fn catchUp(self: *ViewerDiff, v: *Viewer) void {
 /// The worker landed (UI thread). The ONLY place its answer is read.
 fn completed(self: *ViewerDiff, v: *Viewer) void {
     const probe = if (self.probe) |*p| p else return;
-    const alloc = std.heap.c_allocator;
-    const before = probe.snapshot(alloc);
-    defer Probe.freeSnapshot(alloc, before);
-
     switch (probe.complete()) {
         .none => return,
-        .listing => if (v.mode == .diff and (probe.listingDiffers(before) or !self.pushed)) {
+        // `complete` compared the old list against the new one (T3048).
+        .listing => if (v.mode == .diff and (probe.listing_changed or !self.pushed)) {
             self.pushed = true;
             self.applyListing(v);
         },

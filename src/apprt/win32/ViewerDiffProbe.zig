@@ -275,6 +275,13 @@ deferred: u64 = 0,
 /// `git-status:` pane costs one process per tick.
 git_processes: u64 = 0,
 unchanged_polls: u64 = 0,
+/// Whether the last `.listing` completion published a file list that differs
+/// from the one it replaced: what a live refresh asks before redrawing, so a
+/// `git-status:` pane polling every two seconds does not re-render (and
+/// re-scroll) a diff nobody changed. Decided inside `complete`, while both
+/// lists are still in hand, rather than by the pane deep-copying the old list
+/// before every completion (T3048).
+listing_changed: bool = false,
 /// When the current worker was spawned, for "out for how long".
 spawned_at_ms: i64 = 0,
 
@@ -560,6 +567,7 @@ pub fn complete(self: *Probe) Completion {
                 self.unchanged_polls += 1;
                 what = .unchanged;
             } else {
+                self.listing_changed = !sameListing(self.files.items, job.out_files.items);
                 self.clearListing();
                 self.repo = job.out_repo;
                 job.out_repo = null;
@@ -628,39 +636,14 @@ pub fn busyForMs(self: *const Probe) i64 {
     return std.time.milliTimestamp() - self.spawned_at_ms;
 }
 
-/// Whether `files` differs from `previous` — what a live refresh asks before
-/// redrawing, so a `git-status:` pane polling every two seconds does not
-/// re-render (and re-scroll) a diff nobody changed.
-pub fn listingDiffers(self: *const Probe, previous: []const Entry) bool {
-    if (self.files.items.len != previous.len) return true;
-    for (self.files.items, previous) |a, b| {
-        if (!a.eql(b)) return true;
+/// Same files, same order, same counts: the compare `complete` makes between
+/// the list on screen and the one replacing it. No allocation.
+fn sameListing(a: []const Entry, b: []const Entry) bool {
+    if (a.len != b.len) return false;
+    for (a, b) |x, y| {
+        if (!x.eql(y)) return false;
     }
-    return false;
-}
-
-/// A snapshot of the current file list, owned by the caller, for that compare.
-pub fn snapshot(self: *Probe, alloc: Allocator) []Entry {
-    const out = alloc.alloc(Entry, self.files.items.len) catch return &.{};
-    var n: usize = 0;
-    for (self.files.items) |f| {
-        out[n] = .{
-            .path = alloc.dupe(u8, f.path) catch break,
-            .old_path = if (f.old_path) |o| (alloc.dupe(u8, o) catch null) else null,
-            .status = f.status,
-            .origin = f.origin,
-            .additions = f.additions,
-            .deletions = f.deletions,
-            .binary = f.binary,
-        };
-        n += 1;
-    }
-    return out[0..n];
-}
-
-pub fn freeSnapshot(alloc: Allocator, entries: []Entry) void {
-    for (entries) |*e| e.destroy(alloc);
-    alloc.free(entries);
+    return true;
 }
 
 // -------------------------------------------------------------------------
@@ -772,6 +755,9 @@ fn workListing(job: *Job) void {
                 if (counts.ok) counts_bytes = counts.bytes else alloc.free(counts.bytes);
             }
         }
+        // Keyed once, so the join below is one lookup per file (T3048).
+        var count_index: diff.CountIndex = if (counts_bytes) |c| diff.CountIndex.build(alloc, c) else .{};
+        defer count_index.deinit(alloc);
 
         var it = diff.nameStatus(listed.bytes);
         while (it.next()) |entry| {
@@ -781,15 +767,10 @@ fn workListing(job: *Job) void {
                 .status = entry.status,
                 .origin = origin,
             };
-            if (counts_bytes) |c| {
-                var counts = diff.numstat(c);
-                while (counts.next()) |lc| {
-                    if (!std.mem.eql(u8, lc.path, entry.path)) continue;
-                    e.additions = lc.additions;
-                    e.deletions = lc.deletions;
-                    e.binary = lc.binary;
-                    break;
-                }
+            if (count_index.get(entry.path)) |lc| {
+                e.additions = lc.additions;
+                e.deletions = lc.deletions;
+                e.binary = lc.binary;
             }
             job.out_files.append(alloc, e) catch {
                 e.destroy(alloc);
@@ -1046,6 +1027,18 @@ test "a probe with no window resolves nothing and frees cleanly" {
     p.requestListing("git-status:", "D:\\git\\ghoztty");
     try testing.expect(!p.busy());
     try testing.expectEqual(Completion.none, p.complete());
+}
+
+test "T3048: a listing compares equal only on the same files, order and counts" {
+    const a: Entry = .{ .path = @constCast("a.zig"), .status = .modified, .origin = .unstaged, .additions = 1 };
+    const b: Entry = .{ .path = @constCast("b.zig"), .status = .added, .origin = .unstaged, .additions = 2 };
+    var a_more = a;
+    a_more.additions = 3;
+    try testing.expect(sameListing(&.{}, &.{}));
+    try testing.expect(sameListing(&.{ a, b }, &.{ a, b }));
+    try testing.expect(!sameListing(&.{ a, b }, &.{ b, a }));
+    try testing.expect(!sameListing(&.{a}, &.{ a, b }));
+    try testing.expect(!sameListing(&.{ a, b }, &.{ a_more, b }));
 }
 
 test "the file list of this repository's own working tree" {

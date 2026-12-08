@@ -2095,16 +2095,13 @@ fn pushDiffFile(
 /// the GUI thread — which is what lets the page be driven straight from it.
 fn completeDiff(self: *ViewerPane, alloc: Allocator) void {
     const probe = if (self.diff_probe) |*p| p else return;
-    // A snapshot of what was on screen BEFORE this answer, so a poll that found
-    // nothing new redraws nothing: re-pushing an identical listing would reset
-    // the page's scroll every two seconds.
-    const before = probe.snapshot(alloc);
-    defer ViewerDiffProbe.freeSnapshot(alloc, before);
-
     switch (probe.complete()) {
         .none => return,
         .listing => {
-            if (probe.listingDiffers(before) or !self.diff_pushed) {
+            // A poll that found nothing new redraws nothing: re-pushing an
+            // identical listing would reset the page's scroll every two
+            // seconds. `complete` compared the lists itself (T3048).
+            if (probe.listing_changed or !self.diff_pushed) {
                 self.diff_pushed = true;
                 self.applyDiffListing(alloc);
             }

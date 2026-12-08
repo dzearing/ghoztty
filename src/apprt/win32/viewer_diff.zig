@@ -588,6 +588,36 @@ pub fn numstat(out: []const u8) NumstatIterator {
     return .{ .f = fields(out) };
 }
 
+/// `--numstat -z` output keyed by path, so the listing joins its counts in one
+/// pass over each list (T3048). The join used to re-walk the whole numstat
+/// output for every `--name-status` entry - about 25 million path compares for
+/// a 5,000-file diff, on every two-second refresh of a live pane.
+///
+/// Keys borrow from the bytes handed to `build`, which must outlive the index.
+/// A path reported twice keeps its FIRST counts, which is what the linear scan
+/// it replaces answered.
+pub const CountIndex = struct {
+    map: std.StringHashMapUnmanaged(LineCount) = .empty,
+
+    pub fn build(alloc: Allocator, out: []const u8) CountIndex {
+        var self: CountIndex = .{};
+        var it = numstat(out);
+        while (it.next()) |lc| {
+            const gop = self.map.getOrPut(alloc, lc.path) catch break;
+            if (!gop.found_existing) gop.value_ptr.* = lc;
+        }
+        return self;
+    }
+
+    pub fn get(self: *const CountIndex, path: []const u8) ?LineCount {
+        return self.map.get(path);
+    }
+
+    pub fn deinit(self: *CountIndex, alloc: Allocator) void {
+        self.map.deinit(alloc);
+    }
+};
+
 // -------------------------------------------------------------------------
 // The `window.__viewer` calls
 // -------------------------------------------------------------------------
@@ -1066,6 +1096,39 @@ test "numstat parses counts, binaries and renames" {
     try testing.expectEqualStrings("new.zig", c.path);
     try testing.expectEqual(@as(u32, 10), c.additions);
     try testing.expect(it.next() == null);
+}
+
+test "T3048: the count index answers what the linear scan did, renames and binaries included" {
+    var index = CountIndex.build(testing.allocator, "3\t1\tsrc/a.zig\x00-\t-\timg.png\x0010\t0\t\x00old.zig\x00new.zig\x00" ++
+        // A path reported twice keeps its first counts, as the scan's `break` did.
+        "7\t7\tsrc/a.zig\x00");
+    defer index.deinit(testing.allocator);
+    try testing.expectEqual(@as(u32, 3), index.get("src/a.zig").?.additions);
+    try testing.expectEqual(@as(u32, 1), index.get("src/a.zig").?.deletions);
+    try testing.expect(index.get("img.png").?.binary);
+    try testing.expectEqual(@as(u32, 10), index.get("new.zig").?.additions);
+    // A rename is keyed by its current path only.
+    try testing.expect(index.get("old.zig") == null);
+    try testing.expect(index.get("missing.zig") == null);
+}
+
+test "T3048: a 5,000-file numstat indexes every path once" {
+    const n = 5000;
+    var bytes: std.ArrayList(u8) = .empty;
+    defer bytes.deinit(testing.allocator);
+    for (0..n) |i| try bytes.print(testing.allocator, "{d}\t{d}\tdir/file{d}.zig\x00", .{ i, n - i, i });
+
+    var index = CountIndex.build(testing.allocator, bytes.items);
+    defer index.deinit(testing.allocator);
+    try testing.expectEqual(@as(u32, n), index.map.count());
+
+    var buf: [64]u8 = undefined;
+    for (0..n) |i| {
+        const path = try std.fmt.bufPrint(&buf, "dir/file{d}.zig", .{i});
+        const lc = index.get(path) orelse return error.TestMissingPath;
+        try testing.expectEqual(@as(u32, @intCast(i)), lc.additions);
+        try testing.expectEqual(@as(u32, @intCast(n - i)), lc.deletions);
+    }
 }
 
 test "the origin HEAD ref parses, or falls through" {
