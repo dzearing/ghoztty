@@ -356,7 +356,8 @@ fn drainMailbox(
 
     // If we're draining, we just drain the mailbox and return.
     if (self.flags.drain) {
-        while (io.mailbox.next()) |_| {}
+        // Discarded unhandled, so free what each owns (T3009).
+        while (io.mailbox.next()) |msg| msg.deinit();
         return;
     }
 

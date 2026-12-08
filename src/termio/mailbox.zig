@@ -131,6 +131,11 @@ pub const Mailbox = union(enum) {
     pub fn deinit(self: *Mailbox, alloc: Allocator) void {
         switch (self.*) {
             .spsc => |*v| {
+                // Nothing will handle what is still queued; free what it
+                // owns (a write_alloc buffer, a change_config) rather than
+                // leak it with the queue (T3009).
+                while (v.queue.pop()) |msg| msg.deinit();
+                while (v.overflow.pop()) |msg| msg.deinit();
                 v.queue.destroy(alloc);
                 v.wakeup.deinit();
                 v.overflow.list.deinit(alloc);
@@ -190,6 +195,7 @@ pub const Mailbox = union(enum) {
                 // lock so we need to unlock.
                 mb.wakeup.notify() catch |err| {
                     log.warn("failed to wake up writer, data will be dropped err={}", .{err});
+                    msg.deinit();
                     return;
                 };
 
@@ -219,9 +225,15 @@ pub const Mailbox = union(enum) {
                 var attempts: usize = 0;
                 while (attempts < 5) : (attempts += 1) {
                     if (mb.queue.push(msg, .{ .ns = 10 * std.time.ns_per_ms }) > 0) return;
-                    if (mb.queue.isClosed()) return;
+                    if (mb.queue.isClosed()) {
+                        // Teardown: nobody will ever drain this, and the
+                        // message is ours to free (T3009).
+                        msg.deinit();
+                        return;
+                    }
                 }
                 log.warn("termio mailbox full for 50ms, dropping message={s}", .{@tagName(msg)});
+                msg.deinit();
             },
         }
     }
@@ -243,6 +255,7 @@ pub const Mailbox = union(enum) {
             .spsc => |*mb| {
                 mb.overflow.push(msg) catch {
                     log.warn("termio mailbox overflow out of memory, dropping message={s}", .{@tagName(msg)});
+                    msg.deinit();
                     return;
                 };
                 mb.wakeup.notify() catch |err|
@@ -322,3 +335,35 @@ test "another thread sending to a full mailbox still gives up rather than block 
     try testing.expectEqual(@as(usize, Queue.max_len), seen);
 }
 
+
+test "deinit frees the payloads still queued, in the queue and the overflow" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var mailbox = try Mailbox.initSPSC(alloc);
+    defer mailbox.deinit(alloc);
+    mailbox.claim();
+
+    // An allocated write in the queue, then enough self-sends to spill
+    // allocated writes onto the overflow list. std.testing.allocator fails
+    // the test if any of them outlives the mailbox (T3009).
+    const big = [_]u8{'x'} ** 200;
+    for (0..Queue.max_len + 3) |_| {
+        mailbox.send(try termio.Message.writeReq(alloc, @as([]const u8, &big)), null);
+    }
+    try testing.expect(mailbox.spsc.overflow.pending());
+}
+
+test "a send dropped by a closed mailbox frees its payload" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var mailbox = try Mailbox.initSPSC(alloc);
+    defer mailbox.deinit(alloc);
+    // A producer, not the consumer, sending at teardown: fill the queue,
+    // close it, and send once more.
+    for (0..Queue.max_len) |_| mailbox.send(.{ .inspector = true }, null);
+    mailbox.close();
+    const big = [_]u8{'y'} ** 200;
+    mailbox.send(try termio.Message.writeReq(alloc, @as([]const u8, &big)), null);
+}

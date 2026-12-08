@@ -289,7 +289,36 @@ pub fn deinit(self: *Thread) void {
     self.loop.deinit();
 
     // Nothing can possibly access the mailbox anymore, destroy it.
-    self.mailbox.destroy(self.alloc);
+    destroyMailbox(self.mailbox, self.alloc);
+}
+
+/// Destroy a renderer mailbox nobody will drain again, freeing the payload
+/// of every message still queued (a `change_config`, a `pane_backdrop`
+/// slice) without acting on it. Destroying the queue alone frees only the
+/// queue, so a message that landed after the last drain leaked (T3009).
+fn destroyMailbox(mailbox: *Mailbox, alloc: Allocator) void {
+    while (mailbox.pop()) |msg| msg.deinit();
+    mailbox.destroy(alloc);
+}
+
+test "destroying the mailbox frees the payloads still queued in it" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    const mailbox = try Mailbox.create(alloc);
+    const data = try alloc.alloc(u8, 4 * 2 * 2);
+    @memset(data, 0);
+    try testing.expect(mailbox.push(.{ .pane_backdrop = .{
+        .alloc = alloc,
+        .data = data,
+        .width = 2,
+        .height = 2,
+        .opacity = 1,
+    } }, .{ .instant = {} }) > 0);
+    try testing.expect(mailbox.push(.{ .inspector = true }, .{ .instant = {} }) > 0);
+
+    // std.testing.allocator fails the test if the backdrop slice leaked.
+    destroyMailbox(mailbox, alloc);
 }
 
 /// The main entrypoint for the thread.

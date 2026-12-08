@@ -111,6 +111,22 @@ pub const Message = union(enum) {
         };
     }
 
+    /// Free whatever this message owns WITHOUT acting on it: for a message
+    /// that will never be handled - one still queued when the mailbox is
+    /// torn down, one discarded by a draining thread, or one a send had to
+    /// drop (T3009). A handled message frees its own payload in
+    /// `Thread.drainMailbox` instead; never call this on one of those.
+    pub fn deinit(self: Message) void {
+        switch (self) {
+            .change_config => |v| {
+                v.ptr.deinit();
+                v.alloc.destroy(v.ptr);
+            },
+            .write_alloc => |v| v.alloc.free(v.data),
+            else => {},
+        }
+    }
+
     /// The types of size reports that we support.
     pub const SizeReport = terminal.size_report.Style;
 };
