@@ -928,10 +928,17 @@ diff_pushed: bool = false,
 /// that never shows a diff must not pay for a file open.
 diff_style: ?viewer_diff.Style = null,
 
-/// The find-in-page card (T1184). Created hidden alongside the nav bar, in
-/// `ensureNav`, for the same reason it is: that is the one place with both
-/// halves a child window needs.
+/// The find-in-page card (T1184). Built on the first ctrl+F (`ensureFindBar`,
+/// T3054), not with the pane: most viewers are never searched, and the card
+/// is two windows (card + EDIT) plus fonts and a brush that every pane paid
+/// for up front before this.
 find_bar: ?*ViewerFindBar = null,
+
+/// The allocator `ensureNav` was handed, kept so chrome built LATER - today the
+/// find card on its first open - can be built from a key handler that has no
+/// allocator of its own. Null until the nav bar's two halves exist, which is
+/// also the earliest a find card could be parented.
+chrome_alloc: ?Allocator = null,
 
 /// Whether the card is up. Ephemeral like `toc_open`: a restored pane
 /// comes back with no card, because the highlights it would be counting died
@@ -1432,15 +1439,13 @@ fn ensureNav(self: *ViewerPane, alloc: Allocator, hinstance: ?w32.HINSTANCE, hwn
         self.resource_serve = ViewerResourceServe.init(alloc);
         self.resource_serve.?.attach(hwnd, WM_APP_VIEWER_RESOURCE);
     }
-    // The find card (T1184) needs the same two halves, and is built here: it
-    // carries an EDIT whose keys are routed from the main message loop, which
-    // needs the window to exist before the first ctrl+F rather than during it.
-    if (self.find_bar == null) {
-        self.find_bar = ViewerFindBar.create(alloc, self, hinstance, hwnd);
-        if (self.find_bar == null) {
-            log.warn("viewer find card could not be created; ctrl+F does nothing", .{});
-        }
-    }
+    // The find card (T1184) needs the same two halves, but is NOT built here
+    // (T3054): `openFind` builds it on the first ctrl+F from the allocator
+    // kept below. Its EDIT's keys are routed from the main message loop by
+    // `ViewerFindBar.owningEdit`, which asks the window that holds the caret,
+    // so a card that did not exist before ctrl+F is routed exactly like one
+    // that did: `openFind` creates it and focuses its field in the same call.
+    self.chrome_alloc = alloc;
     // Last, once there IS a bar: place it and inset the content below it, so
     // the page paints once at its final size rather than being pushed down by
     // chrome that arrived later (T1185).
@@ -6975,7 +6980,7 @@ fn findQuery(self: *const ViewerPane) []const u8 {
 /// too narrow to hold a legible one), so ctrl+F falls through rather than being
 /// silently swallowed.
 pub fn openFind(self: *ViewerPane) bool {
-    const bar = self.find_bar orelse return false;
+    const bar = self.ensureFindBar() orelse return false;
     if (!self.placeFind()) return false;
     if (!self.find_open) {
         self.find_open = true;
@@ -6995,6 +7000,23 @@ pub fn openFind(self: *ViewerPane) bool {
     // highlight off the screen. The pane states what it did instead.
     log.info("viewer find pane={s} state=open query={s}", .{ self.paneId(), self.findQuery() });
     return true;
+}
+
+/// The find card, built on first use (T3054). Null when the pane has no host
+/// window or nav bar yet (nothing to parent a card to, so ctrl+F falls
+/// through), or when the windows could not be created - the same "ctrl+F
+/// does nothing" degradation the eager build had.
+fn ensureFindBar(self: *ViewerPane) ?*ViewerFindBar {
+    if (self.find_bar) |bar| return bar;
+    const alloc = self.chrome_alloc orelse return null;
+    const h = self.hwnd orelse return null;
+    self.find_bar = ViewerFindBar.create(alloc, self, self.hinstance, h);
+    if (self.find_bar == null) {
+        log.warn("viewer find card could not be created; ctrl+F does nothing", .{});
+    } else {
+        log.debug("viewer pane {s}: find card built on first open", .{self.paneId()});
+    }
+    return self.find_bar;
 }
 
 /// Close the card, clear the page's highlights, and hand focus back to the
