@@ -2417,6 +2417,20 @@ pub fn select(self: *Screen, sel_: ?Selection) Allocator.Error!void {
         return;
     };
 
+    // An untracked selection identical to the current one changes nothing:
+    // keep the pins we already track and leave dirty.selection alone. A
+    // mouse drag re-selects on every motion event, and sub-cell movement
+    // yields the same selection each time; without this each event tracked
+    // two new pins, untracked the old pair and set dirty.selection, which
+    // forces a full render-state rebuild (T3065, perf audit PA-C11). A
+    // tracked selection is the caller handing over ownership, so it always
+    // takes the normal path.
+    if (!sel.tracked()) {
+        if (self.selection) |cur| {
+            if (cur.eql(sel)) return;
+        }
+    }
+
     // If this selection is untracked then we track it.
     const tracked_sel = if (sel.tracked()) sel else try sel.track(self);
     errdefer if (!sel.tracked()) tracked_sel.deinit(self);
@@ -7670,6 +7684,46 @@ test "Screen: select untracked" {
         false,
     ));
     try testing.expectEqual(tracked + 2, s.pages.countTrackedPins());
+    try s.select(null);
+    try testing.expectEqual(tracked, s.pages.countTrackedPins());
+}
+
+test "Screen: select of an unchanged selection is a no-op (T3065)" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var s = try init(alloc, .{ .cols = 10, .rows = 10, .max_scrollback = 0 });
+    defer s.deinit();
+    try s.testWriteString("ABC  DEF\n 123\n456");
+
+    const a = s.pages.pin(.{ .active = .{ .x = 0, .y = 0 } }).?;
+    const b = s.pages.pin(.{ .active = .{ .x = 3, .y = 0 } }).?;
+    const tracked = s.pages.countTrackedPins();
+
+    try s.select(Selection.init(a, b, false));
+    try testing.expect(s.dirty.selection);
+    const first_start = s.selection.?.bounds.tracked.start;
+    s.dirty.selection = false;
+
+    // Same bounds again (what a sub-cell drag produces): no new pins, no
+    // dirty flag, and the tracked pins we already hold are kept.
+    try s.select(Selection.init(a, b, false));
+    try testing.expect(!s.dirty.selection);
+    try testing.expectEqual(tracked + 2, s.pages.countTrackedPins());
+    try testing.expectEqual(first_start, s.selection.?.bounds.tracked.start);
+
+    // Same pins as a rectangle is a different selection.
+    try s.select(Selection.init(a, b, true));
+    try testing.expect(s.dirty.selection);
+    try testing.expectEqual(tracked + 2, s.pages.countTrackedPins());
+    s.dirty.selection = false;
+
+    // A moved end is a different selection.
+    const c = s.pages.pin(.{ .active = .{ .x = 4, .y = 0 } }).?;
+    try s.select(Selection.init(a, c, true));
+    try testing.expect(s.dirty.selection);
+    try testing.expectEqual(tracked + 2, s.pages.countTrackedPins());
+
     try s.select(null);
     try testing.expectEqual(tracked, s.pages.countTrackedPins());
 }

@@ -1,10 +1,10 @@
 {
     "guard":  "lib-vt",
     "script":  "scripts/floor-lane.ps1",
-    "generated":  "2026-11-24T16:49:46-08:00",
-    "commit":  "c856d195e",
+    "generated":  "2026-12-08T08:42:51-08:00",
+    "commit":  "d574b39e66",
     "uncommitted":  [
-
+                        "src/terminal/Screen.zig"
                     ],
     "files":  {
                   "src/lib_vt.zig":  "ffb473589caa41983c72384bac6031a73ac6a339c140ef5f3063a2396e3a1ca4",
@@ -99,7 +99,7 @@
                   "src/terminal/point.zig":  "d6ff3edfdcaa5a39126e050d8e7ef67daec98f6c4120636b0926bcb4221ea8c8",
                   "src/terminal/ref_counted_set.zig":  "4b0757563db85ea7efd08010833609ac6321ee2574d1ae7e7685557135cea16e",
                   "src/terminal/render.zig":  "5a1a38909acbc81320b0e7de9bb4a2ccb5491b277a1f1f666dfaa9688c40df25",
-                  "src/terminal/Screen.zig":  "0fc7d92166e3a1a1975f52e5e2b9846322c82231ba4e0544207094d15ddd5843",
+                  "src/terminal/Screen.zig":  "fcbf422a7a624c3f6fd8790f82a8b664a98897ffcb65b31ffb60b0f89c307042",
                   "src/terminal/ScreenSet.zig":  "497584516ca71c8c3e618644079454fd8998beeb2741db25d07761680c936df1",
                   "src/terminal/search.zig":  "f9c1db57cee7c4be1c39769b574be6a1d6bef7ef8e5fd84186d7a2f225c391fe",
                   "src/terminal/search/active.zig":  "6436380df169fee7666f7ca2a2173a74d836ea8db19bb303b6e144e8826c3b15",
