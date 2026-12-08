@@ -18,7 +18,9 @@
 #                 D3D app, presentation mode) - the hour is permission, not
 #                 evidence that nobody is there.
 #   display lit   a sleeping monitor composes nothing, so a capture would
-#                 photograph black and prove nothing (T2645).
+#                 photograph black and prove nothing (T2645). At night it is
+#                 always asleep, so Get-NightWindow -Wake wakes it (T4204).
+#   unlocked      the lock screen composes none of our windows (T4204).
 #
 # A park that waits on this window is written `blocked(night window: <the live
 # step>)`. `parity-tasks.ps1 next -Claim` re-queues it while the window is
@@ -45,6 +47,7 @@ The pure decision. Returns { Open, Reason, MinutesLeft, OpensAt }.
   -Present        UserPresence's verdict; -PresenceReason its words
   -Display        'on' | 'off' | 'dimmed' | 'unknown' ('unknown' passes, as in T2645)
   -MinutesNeeded  refuse to open with less than this left before 04:00
+  -Locked         the session is locked (T4204): closed, and never woken
 #>
 function Resolve-NightWindow {
     param(
@@ -53,14 +56,16 @@ function Resolve-NightWindow {
         [bool]$Present = $false,
         [string]$PresenceReason = '',
         [string]$Display = 'unknown',
-        [int]$MinutesNeeded = 15
+        [int]$MinutesNeeded = 15,
+        [bool]$Locked = $false
     )
     $start = $Now.Date.AddHours($script:NightWindowStartHour)
     $end = $Now.Date.AddHours($script:NightWindowEndHour)
     $opensAt = if ($Now -lt $start) { $start } elseif ($Now -lt $end) { $start } else { $start.AddDays(1) }
     $left = [math]::Floor(($end - $Now).TotalMinutes)
     # Kind (T4178) is the reason in one word, so a night's record can be
-    # tallied: open | lane | hours | too-late | present | display.
+    # tallied: open | lane | hours | too-late | present | locked | display;
+    # Get-NightWindow -Wake adds woke (open) and wake-failed (T4204).
     $mk = {
         param($o, $k, $r)
         [pscustomobject]@{ Open = $o; Kind = $k; Reason = $r; MinutesLeft = $(if ($Now -ge $start -and $Now -lt $end) { [int]$left } else { 0 }); OpensAt = $opensAt }
@@ -78,6 +83,9 @@ function Resolve-NightWindow {
     if ($Present) {
         $why = if ($PresenceReason) { $PresenceReason } else { 'somebody is using this box' }
         return & $mk $false 'present' ("inside D104's window, but the user is present: {0}" -f $why)
+    }
+    if ($Locked) {
+        return & $mk $false 'locked' "inside D104's window and the box is idle, but the session is locked - the lock screen composes none of our windows, and the loop never unlocks it"
     }
     if ($Display -in @('off', 'dimmed')) {
         return & $mk $false 'display' ("inside D104's window and the box is idle, but the display is {0} - a capture would photograph black" -f $Display)
@@ -101,7 +109,7 @@ Presence is only probed inside the hours (outside them the answer is already
 no, and the probe costs a window walk). Returns Resolve-NightWindow's object.
 #>
 function Get-NightWindow {
-    param([string]$Lane, [string]$Repo, [int]$MinutesNeeded = 15, [string]$Source = 'probe', [string[]]$Parked = @())
+    param([string]$Lane, [string]$Repo, [int]$MinutesNeeded = 15, [string]$Source = 'probe', [string[]]$Parked = @(), [switch]$Wake)
     if (-not $Repo) { $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
     if (-not $Lane) {
         try {
@@ -116,10 +124,219 @@ function Get-NightWindow {
         $p = Get-UserPresence -CarryOwnInput
         $display = 'unknown'
         try { $display = Get-DisplayState } catch { }
-        $w = Resolve-NightWindow -Now $now -Lane $Lane -Present ([bool]$p.Present) -PresenceReason $p.Reason -Display $display -MinutesNeeded $MinutesNeeded
+        $locked = $false
+        if (-not $p.Present) { $locked = Test-NightWindowSessionLocked }
+        $w = Resolve-NightWindow -Now $now -Lane $Lane -Present ([bool]$p.Present) -PresenceReason $p.Reason -Display $display -MinutesNeeded $MinutesNeeded -Locked $locked
+        # T4204: at night the monitor is asleep, so `display` closed every
+        # check of 2026-12-07 and -08. D104 already lets the loop open windows
+        # and move the pointer in this slot, which wakes a monitor anyway, so
+        # the gate wakes it itself rather than parking 36 cards on it.
+        if ($Wake -and -not $w.Open -and $w.Kind -eq 'display') {
+            $wk = Invoke-NightWindowWake
+            if ($wk -and $wk.Ok) {
+                $w2 = Resolve-NightWindow -Now $now -Lane $Lane -Present $false -PresenceReason $p.Reason -Display $wk.Display -MinutesNeeded $MinutesNeeded
+                if ($w2.Open) {
+                    $w2.Kind = 'woke'
+                    $w2.Reason = ("the display was {0}; woke it ({1}) - {2}" -f $display, $wk.How, $w2.Reason)
+                    $w = $w2
+                }
+            } elseif ($wk) {
+                $w.Kind = 'wake-failed'
+                $w.Reason = ("inside D104's window and the box is idle, but the display is {0} and waking it failed: {1}" -f $display, $wk.How)
+            }
+        }
+        if ($Wake -and $w.Open) {
+            $until = Set-NightWindowHold -Repo $Repo -Now $now -Lane $Lane
+            if ($until) { $w.Reason = ("{0}; display held on until {1:HH:mm} (night-window.ps1 release ends it)" -f $w.Reason, $until) }
+        }
     }
     Write-NightWindowVerdict -Verdict $w -Now $now -Lane $Lane -Source $Source -Parked $Parked -Repo $Repo
     return $w
+}
+
+# ---------------------------------------------------------------------------
+# Waking and holding the display (T4204).
+#
+# Test hooks, so no harness ever moves the real pointer or spawns a holder:
+#   GHOZTTY_TEST_NIGHT_WAKE=on|off|locked  stands in for the wake (on = it
+#       worked, off = the display stayed dark) and for the lock probe.
+#   GHOZTTY_TEST_FORCE_DISPLAY_STATE set with no wake hook: no wake is tried
+#       at all (the reading is fake, so a real wake could not change it), and
+#       the lock probe reads unlocked - the T3952/T4178 sections' behaviour.
+#   GHOZTTY_NIGHT_WINDOW_HOLD_FILE  the lease file; under any hook or a faked
+#       clock no holder process is started, the lease is only written.
+# ---------------------------------------------------------------------------
+
+if (-not ('GhozttyNightWake' -as [type])) {
+Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public static class GhozttyNightWake {
+    [DllImport("kernel32.dll")] public static extern uint SetThreadExecutionState(uint flags);
+    [DllImport("user32.dll", SetLastError = true)] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool GetUserObjectInformation(IntPtr h, int index, StringBuilder sb, int len, out int needed);
+
+    // The input desktop's name: "Default" when the session is unlocked,
+    // "" when it cannot be opened (locked, or a secure desktop is up).
+    public static string InputDesktopName() {
+        IntPtr d = OpenInputDesktop(0, false, 0x0001 /* DESKTOP_READOBJECTS */);
+        if (d == IntPtr.Zero) return "";
+        try {
+            StringBuilder sb = new StringBuilder(256);
+            int needed;
+            return GetUserObjectInformation(d, 2 /* UOI_NAME */, sb, sb.Capacity * 2, out needed) ? sb.ToString() : "";
+        } finally { CloseDesktop(d); }
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct INPUT { public uint type; public MOUSEINPUT mi; }
+    [DllImport("user32.dll", SetLastError = true)] static extern uint SendInput(uint n, INPUT[] inputs, int size);
+
+    // One pixel right and back: real input (so the monitor wakes) that leaves
+    // the pointer where it was. Returns how many events were injected.
+    public static uint Nudge() {
+        INPUT[] a = new INPUT[2];
+        a[0].type = 0; a[0].mi.dx = 1;  a[0].mi.dwFlags = 0x0001 /* MOUSEEVENTF_MOVE */;
+        a[1].type = 0; a[1].mi.dx = -1; a[1].mi.dwFlags = 0x0001;
+        return SendInput(2, a, Marshal.SizeOf(typeof(INPUT)));
+    }
+}
+'@
+}
+
+function Test-NightWindowTestHooks {
+    return [bool]([string]$env:GHOZTTY_TEST_NIGHT_WAKE -or [string]$env:GHOZTTY_TEST_FORCE_DISPLAY_STATE -or [string]$env:GHOZTTY_NIGHT_WINDOW_NOW)
+}
+
+# Is the session locked? (T4204) A locked box composes none of our windows,
+# so a capture would film the lock screen; the loop never unlocks it.
+function Test-NightWindowSessionLocked {
+    $hook = [string]$env:GHOZTTY_TEST_NIGHT_WAKE
+    if ($hook) { return ($hook -eq 'locked') }
+    if ([string]$env:GHOZTTY_TEST_FORCE_DISPLAY_STATE) { return $false }
+    try { return ([GhozttyNightWake]::InputDesktopName() -ne 'Default') } catch { return $false }
+}
+
+<#
+Wake a sleeping display. Returns { Ok, Display, How }, or $null when no wake
+was tried (a harness forcing the display reading). The nudge is real input, so
+it is written to UserPresence's own-input ledger: the next presence check, in
+this process or the next, still sees the time since the PERSON last touched
+the box, and the live script that follows does not read our nudge as a user.
+#>
+function Invoke-NightWindowWake {
+    $hook = [string]$env:GHOZTTY_TEST_NIGHT_WAKE
+    if ($hook -eq 'on') { return [pscustomobject]@{ Ok = $true; Display = 'on'; How = 'test hook' } }
+    if ($hook) { return [pscustomobject]@{ Ok = $false; Display = 'off'; How = 'test hook: the display stayed off' } }
+    if ([string]$env:GHOZTTY_TEST_FORCE_DISPLAY_STATE) { return $null }
+    try {
+        Start-OwnInputClock
+        # ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED, one-shot: resets the idle
+        # timers; the nudge is what turns a monitor that is already off back on.
+        $null = [GhozttyNightWake]::SetThreadExecutionState(0x00000003)
+        $sent = [GhozttyNightWake]::Nudge()
+        Save-OwnInputLedger
+        $state = 'unknown'
+        foreach ($i in 1..16) {
+            Start-Sleep -Milliseconds 500
+            $state = Get-DisplayState
+            if ($state -eq 'on') { break }
+            if ($i -eq 8) { Start-OwnInputClock; $sent += [GhozttyNightWake]::Nudge(); Save-OwnInputLedger }
+        }
+        if ($state -eq 'on') {
+            return [pscustomobject]@{ Ok = $true; Display = 'on'; How = ("{0} pointer nudge event(s) and a display-required request" -f $sent) }
+        }
+        return [pscustomobject]@{ Ok = $false; Display = $state; How = ("{0} nudge event(s) sent and the display still reads {1} after 8s" -f $sent, $state) }
+    } catch {
+        return [pscustomobject]@{ Ok = $false; Display = 'unknown'; How = ("the wake threw: {0}" -f $_.Exception.Message) }
+    }
+}
+
+$script:NightWindowHoldMinutes = 30
+$script:NightWindowHoldMutex = if ([string]$env:GHOZTTY_NIGHT_WINDOW_HOLD_MUTEX) { [string]$env:GHOZTTY_NIGHT_WINDOW_HOLD_MUTEX } else { 'Local\GhozttyNightWindowHold' }
+
+function Get-NightWindowHoldPath {
+    param([string]$Repo)
+    $o = [string]$env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE
+    if ($o) { return $o }
+    if ([string]$env:GHOZTTY_NIGHT_WINDOW_NOW) { return $null }
+    if (-not $Repo) { $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
+    return (Join-Path $Repo 'temp\night-window-hold.json')
+}
+
+function Test-NightWindowHolderRunning {
+    $m = $null
+    try {
+        if ([System.Threading.Mutex]::TryOpenExisting($script:NightWindowHoldMutex, [ref]$m)) { $m.Dispose(); return $true }
+    } catch { return $true }   # exists but not ours to open: something holds it
+    return $false
+}
+
+<#
+Keep the display lit while the live runs go (T4204): write a lease that ends
+30 minutes from now (never past 04:00) and make sure a holder process is
+running - scripts\night-window-hold.ps1, which holds ES_CONTINUOUS |
+ES_DISPLAY_REQUIRED | ES_SYSTEM_REQUIRED until the lease runs out or is
+removed, then exits, and the display sleeps again on its normal timer. Every
+OPEN check renews the lease. Returns the lease end, or $null when none was
+written.
+#>
+function Set-NightWindowHold {
+    param([string]$Repo, [datetime]$Now, [string]$Lane = 'a')
+    $path = Get-NightWindowHoldPath -Repo $Repo
+    if (-not $path) { return $null }
+    if (-not $Repo) { $Repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent }
+    $end = $Now.Date.AddHours($script:NightWindowEndHour)
+    $until = $Now.AddMinutes($script:NightWindowHoldMinutes)
+    if ($until -gt $end) { $until = $end }
+    try {
+        $dir = Split-Path -Parent $path
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+        $rec = [ordered]@{ until = $until.ToString('yyyy-MM-ddTHH:mm:ss'); lane = $Lane; written = $Now.ToString('yyyy-MM-ddTHH:mm:ss'); pid = $PID }
+        [System.IO.File]::WriteAllText($path, (ConvertTo-Json $rec -Compress), (New-Object System.Text.UTF8Encoding $false))
+    } catch { return $null }
+    if (-not (Test-NightWindowTestHooks) -and -not (Test-NightWindowHolderRunning)) {
+        try { Start-NightWindowHolder -Repo $Repo -LeaseFile $path } catch { }
+    }
+    return $until
+}
+
+# Remove the lease; a running holder sees it gone within seconds and exits.
+function Clear-NightWindowHold {
+    param([string]$Repo)
+    $path = Get-NightWindowHoldPath -Repo $Repo
+    $had = [bool]($path -and (Test-Path -LiteralPath $path))
+    if ($had) { Remove-Item -LiteralPath $path -Force -ErrorAction SilentlyContinue }
+    return [pscustomobject]@{ Lease = $had; Holder = (Test-NightWindowHolderRunning) }
+}
+
+# Started the T1198 way: a one-shot VBS under wscript.exe, which has no
+# console, so nothing flashes or takes focus (`Start-Process powershell
+# -WindowStyle Hidden` does both).
+function Start-NightWindowHolder {
+    param([string]$Repo, [string]$LeaseFile)
+    $script = Join-Path $Repo 'scripts\night-window-hold.ps1'
+    $cmd = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "{0}" -LeaseFile "{1}"' -f $script, $LeaseFile
+    $dir = Join-Path $Repo 'temp'
+    if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Force -Path $dir | Out-Null }
+    $vbs = Join-Path $dir 'night-window-hold.vbs'
+    # VBS string literals escape a quote by doubling it. Built outside an
+    # expandable string: a '""' inside "$(...)" collapses back to one quote.
+    $vbsCmd = $cmd.Replace('"', '""')
+    $body = @(
+        "' GENERATED by scripts\lib\NightWindow.ps1 (T4204) - rewritten on every start.",
+        'Option Explicit',
+        'Dim shell',
+        'Set shell = CreateObject("WScript.Shell")',
+        ('shell.Run "' + $vbsCmd + '", 0, False')
+    )
+    [System.IO.File]::WriteAllText($vbs, (($body -join "`r`n") + "`r`n"), [System.Text.Encoding]::ASCII)
+    Start-Process -FilePath 'wscript.exe' -ArgumentList @('//B', '//Nologo', "`"$vbs`"") | Out-Null
 }
 
 # ---------------------------------------------------------------------------
@@ -254,6 +471,7 @@ function Get-NightWindowSummary {
         OtherLanes  = ($in.Count - $a.Count)
         Opens       = $opens.Count
         LiveChecks  = @($opens | Where-Object { [string]$_.source -eq 'check' }).Count
+        Woke        = @($opens | Where-Object { [string]$_.kind -eq 'woke' }).Count
         FirstOpen   = $first
         LastOpen    = $last
         OpenMinutes = $span
@@ -275,7 +493,8 @@ function Format-NightWindowSummary {
     $parks = if ($S.Parked.Count) { ('{0} card(s) parked for it ({1}{2})' -f $S.Parked.Count, ($ids -join ', '), $more) } else { 'nothing parked for it' }
     switch ($S.State) {
         'opened' {
-            return ('Night window {0}: OPEN - {1} of {2} checks read open between {3:HH:mm} and {4:HH:mm} (~{5} min), {6} of them before a live script; {7}.' -f $d, $S.Opens, $S.Checks, $S.FirstOpen, $S.LastOpen, $S.OpenMinutes, $S.LiveChecks, $parks)
+            $woke = if ($S.Woke) { (', {0} after waking the display' -f $S.Woke) } else { '' }
+            return ('Night window {0}: OPEN - {1} of {2} checks read open between {3:HH:mm} and {4:HH:mm} (~{5} min), {6} of them before a live script{7}; {8}.' -f $d, $S.Opens, $S.Checks, $S.FirstOpen, $S.LastOpen, $S.OpenMinutes, $S.LiveChecks, $woke, $parks)
         }
         'lost' {
             $tally = (($S.Kinds.GetEnumerator() | ForEach-Object { '{0} x{1}' -f $_.Key, $_.Value }) -join ', ')

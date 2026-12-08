@@ -6839,6 +6839,8 @@ $GuardTable = @(
             # T3952: `next`'s night-window re-queue and its CLI (section P0h).
             'scripts\lib\NightWindow.ps1',
             'scripts\night-window.ps1',
+            # T4204: the display wake and its holder (section P0k).
+            'scripts\night-window-hold.ps1',
             'test\win32\parity-tasks-seat.ps1'
         )
     },

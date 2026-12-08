@@ -1,28 +1,31 @@
 {
     "guard":  "parity-tasks",
     "script":  "test/win32/parity-tasks-seat.ps1",
-    "generated":  "2026-12-07T08:17:41-08:00",
-    "commit":  "e36957c552",
+    "generated":  "2026-12-08T02:38:15-08:00",
+    "commit":  "820eb14e6a",
     "uncommitted":  [
                         "scripts/lib/NightWindow.ps1",
                         "scripts/night-window.ps1",
+                        "scripts/night-window-hold.ps1",
                         "scripts/parity-tasks.ps1",
                         "test/win32/parity-tasks-seat.ps1"
                     ],
     "files":  {
                   "scripts/lib/CardRot.ps1":  "c0ee5e1d432d4ad22f7a5020db60edae29b5cc3f4271f1ce9c8627490b6f3a74",
-                  "scripts/lib/NightWindow.ps1":  "811d53e232a8a913b6f4f083e780f8e04b5441dc2ec94879450e710cd0fd94ee",
+                  "scripts/lib/NightWindow.ps1":  "b476b89e0847295d82dba7ba4ae2ca0e5f91ce973216631557e97710b8c364be",
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
-                  "scripts/night-window.ps1":  "eab3834825a6eab303cef18df8d2a97cbce148ec8e86bfe05a6fc08eee48e5fa",
-                  "scripts/parity-tasks.ps1":  "65d49229f376157a74c059baa9259346693225426e76098229721f0c49dec304",
-                  "test/win32/parity-tasks-seat.ps1":  "5685556338daa4cf9b5724dc6837c59be05cb07a07576d04812b5528ec9982d4"
+                  "scripts/night-window.ps1":  "14ee616d2ecfb36800910b0746ad8d6e36f89c90b9bdb6c15092333b8bf91635",
+                  "scripts/night-window-hold.ps1":  "7054a05a67c1f83d2da635dd6fadcc69b55786e1930b1b4e7bf2450bbe181123",
+                  "scripts/parity-tasks.ps1":  "16ce4103669fb32e481ee09958005d82f467eee2d8d7e2e52e5e3307d728cc68",
+                  "test/win32/parity-tasks-seat.ps1":  "0c0db7bc1fd5cf4fb6497dd92b6147a25d1654393424250b87cd63f3c3c67600"
               },
     "code":  {
                  "scripts/lib/CardRot.ps1":  "code1:ad0e609eb162a2144be17ed7f7a29a0e14a3621af864cda33e4dd8b586c5bb5a",
-                 "scripts/lib/NightWindow.ps1":  "code1:2c16a77bfb6cc4ca5c8540c9a9c1f96ae0b4464c49204c377de52382f29fa806",
+                 "scripts/lib/NightWindow.ps1":  "code1:9b8c4fe7c7822d9f75631a4dfae5f5ccb4bceff6844550b6b9a6db8d74f34174",
                  "scripts/lib/TaskVerify.ps1":  "code1:08435acdddd505dd40e04ee3b55ea179024b36d93c7352e1e17525d62315649a",
-                 "scripts/night-window.ps1":  "code1:821cdb4eef9eae281bdbde2a9fe2c7e284c0950e71aa14217d860f900e913a6a",
-                 "scripts/parity-tasks.ps1":  "code1:d5dd047a94f2bac1ae39d21a784760640d7a8860f4bc3ee889753b3c9542ac79",
-                 "test/win32/parity-tasks-seat.ps1":  "code1:6d59f2385c09829881ef43e3308bfe111ba079b3176071fa4004da5298ffd583"
+                 "scripts/night-window.ps1":  "code1:2c62d2a3df6936f36a1bac8ae7eee402b7d46975dc32603d710aef37262ba84e",
+                 "scripts/night-window-hold.ps1":  "code1:ec52ec107f76f5c9ada3cdf57beb9eb2a76460ce49d2125fdc59499b6534158d",
+                 "scripts/parity-tasks.ps1":  "code1:847fe1e74bc6729c8eb35008affd19a983d01de3d7c9c0f64162ed3a4e0235c0",
+                 "test/win32/parity-tasks-seat.ps1":  "code1:9bea035eea3110d60b9edfad261b4c994268ac5241815e61e569868e057609a2"
              }
 }

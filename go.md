@@ -22,7 +22,12 @@ You are the on-box Windows session for the Windows parity effort.
 > ```
 >
 > Exit 0 (`NIGHT WINDOW OPEN`) = run it; exit 3 (`NIGHT WINDOW CLOSED`, with
-> the reason) = do not. A task whose only step left is such a run is parked
+> the reason) = do not. At night the monitor is asleep, so `check` (and
+> `next -Claim`) WAKES it when the user is away (T4204: a one-pixel pointer
+> nudge, logged as the loop's own input) and holds it lit on a 30-minute lease
+> that each open check renews and that never outlives 04:00. After the
+> night's last live script, run `night-window.ps1 release`. A locked
+> session is never woken or unlocked; it reads `locked`. A task whose only step left is such a run is parked
 > `blocked(night window: <the live step>)` - never `skipped(needs-user)` - and
 > `next -Claim` hands it back while the window is open (`night-window.ps1
 > parked` lists them). If the window closes mid-task, commit what ran and

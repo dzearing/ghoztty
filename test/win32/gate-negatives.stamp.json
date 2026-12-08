@@ -1,8 +1,8 @@
 {
     "guard":  "gate-negatives",
     "script":  "test/win32/gate-negatives.ps1",
-    "generated":  "2026-12-07T08:04:21-08:00",
-    "commit":  "e36957c552",
+    "generated":  "2026-12-08T02:44:53-08:00",
+    "commit":  "820eb14e6a",
     "uncommitted":  [
                         "scripts/parity-tasks.ps1"
                     ],
@@ -10,14 +10,14 @@
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
                   "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
                   "scripts/lib/DigestState.ps1":  "3b0d48ec0c53dfeace8df7d1d9fd675b3541f1f9205a0af31987bdf60be00d0e",
-                  "scripts/parity-tasks.ps1":  "65d49229f376157a74c059baa9259346693225426e76098229721f0c49dec304",
+                  "scripts/parity-tasks.ps1":  "16ce4103669fb32e481ee09958005d82f467eee2d8d7e2e52e5e3307d728cc68",
                   "test/win32/gate-negatives.ps1":  "e3d909ddfb50a22e9f4101f26bde9fa620c79d626b9d48a560f6a5f59522d9e5"
               },
     "code":  {
                  "scripts/ci-status.ps1":  "code1:d631ebeec06660b4b6c364a6e17c0a9eb90cf84c0774f932325b9f57d6bd4aa9",
                  "scripts/go-loop-exec.ps1":  "code1:50765d93e3e4fc47ac0b18f59c06465b51aaaa99aa6cccde65cc23fb7c8d9828",
                  "scripts/lib/DigestState.ps1":  "code1:d956d293f941b58701840da44538dff6fbdb86bf7bc24b1debc7c656a67362ad",
-                 "scripts/parity-tasks.ps1":  "code1:d5dd047a94f2bac1ae39d21a784760640d7a8860f4bc3ee889753b3c9542ac79",
+                 "scripts/parity-tasks.ps1":  "code1:847fe1e74bc6729c8eb35008affd19a983d01de3d7c9c0f64162ed3a4e0235c0",
                  "test/win32/gate-negatives.ps1":  "code1:778b46927bbc22e441a5facbb1c2acbfb119ff2e06056ad3faf7d96ccfaccbef"
              }
 }

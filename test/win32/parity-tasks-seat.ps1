@@ -1129,6 +1129,151 @@ try {
     if (Test-Path -LiteralPath $nwLog) { Remove-Item -LiteralPath $nwLog -Force }
 }
 
+""
+"P0k. a sleeping display is woken inside the window, a locked one never is (T4204)"
+# 2026-12-07 and -08: every night check read `display` - the monitor is asleep
+# at night - so 36 cards sat parked on a window that could never open. The
+# wake and the lock probe are stood in for by GHOZTTY_TEST_NIGHT_WAKE, so this
+# section never moves the real pointer or starts a holder.
+$prevPresence = $env:GHOZTTY_TEST_FORCE_USER_PRESENCE
+$prevDisplay = $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE
+$prevNow = $env:GHOZTTY_NIGHT_WINDOW_NOW
+$prevLane = $env:GHOZTTY_LOOP_LANE
+$prevLog = $env:GHOZTTY_NIGHT_WINDOW_LOG
+$prevTaskDir = $env:GHOZTTY_TASK_DIR
+$prevWake = $env:GHOZTTY_TEST_NIGHT_WAKE
+$prevHold = $env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE
+$prevMutex = $env:GHOZTTY_NIGHT_WINDOW_HOLD_MUTEX
+$nwLog = Join-Path $env:TEMP "ghoztty-night-window-k-$PID.jsonl"
+$nwHold = Join-Path $env:TEMP "ghoztty-night-window-hold-k-$PID.json"
+$nwScript = Join-Path $Repo 'scripts\night-window.ps1'
+function NWk-Run([string[]]$A) {
+    $o = & powershell -NoProfile -File $nwScript @A 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    return @{ Code = $LASTEXITCODE; Out = $o }
+}
+function NWk-Last { if (Test-Path -LiteralPath $nwLog) { @(Get-Content -LiteralPath $nwLog | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })[-1] } }
+function NWk-Lease { if (Test-Path -LiteralPath $nwHold) { [System.IO.File]::ReadAllText($nwHold) | ConvertFrom-Json } }
+try {
+    foreach ($f in @($nwLog, $nwHold)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = $nwLog
+    $env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE = $nwHold
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'off'
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-08T01:30:00'
+    # Negative control: the display reading is forced and no wake hook is set,
+    # so no wake is tried - the pre-T4204 verdict, and no lease.
+    $env:GHOZTTY_TEST_NIGHT_WAKE = ''
+    $r = NWk-Run @('check')
+    Assert 'P0k1 forced-off display with no wake hook: closed as display, no lease' ($r.Code -eq 3 -and (NWk-Last).kind -eq 'display' -and -not (Test-Path -LiteralPath $nwHold))
+    # The wake works: open, recorded as woke, and a 30-minute lease is written.
+    $env:GHOZTTY_TEST_NIGHT_WAKE = 'on'
+    $r = NWk-Run @('check')
+    $last = NWk-Last
+    Assert 'P0k2 display off, wake works: OPEN, exit 0, says it woke the display' ($r.Code -eq 0 -and $r.Out -match 'NIGHT WINDOW OPEN: the display was off; woke it')
+    Assert 'P0k3 recorded open with kind woke' ($last.open -eq $true -and $last.kind -eq 'woke')
+    Assert 'P0k4 the display is held on a 30-minute lease, named in the verdict' ((NWk-Lease).until -eq '2026-12-08T02:00:00' -and $r.Out -match 'display held on until 02:00')
+    # A lease near the end of the window never runs past 04:00.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-08T03:40:00'
+    $r = NWk-Run @('check')
+    Assert 'P0k5 at 03:40 the lease is capped at 04:00' ($r.Code -eq 0 -and (NWk-Lease).until -eq '2026-12-08T04:00:00')
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-08T01:30:00'
+    # The wake fails: closed, and the record says the wake failed, not just "display".
+    $env:GHOZTTY_TEST_NIGHT_WAKE = 'off'
+    Remove-Item -LiteralPath $nwHold -Force
+    $r = NWk-Run @('check')
+    Assert 'P0k6 the wake fails: closed (exit 3), kind wake-failed, with why' ($r.Code -eq 3 -and (NWk-Last).kind -eq 'wake-failed' -and $r.Out -match 'waking it failed' -and -not (Test-Path -LiteralPath $nwHold))
+    # Locked: never woken, recorded as locked - with the display off, and on.
+    $env:GHOZTTY_TEST_NIGHT_WAKE = 'locked'
+    $r = NWk-Run @('check')
+    Assert 'P0k7 a locked session is closed as locked and not woken' ($r.Code -eq 3 -and (NWk-Last).kind -eq 'locked' -and $r.Out -match 'session is locked' -and $r.Out -notmatch 'woke')
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    $r = NWk-Run @('check')
+    Assert 'P0k8 locked with the display lit is still closed' ($r.Code -eq 3 -and (NWk-Last).kind -eq 'locked')
+    # The user being present outranks everything: no wake over a person.
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'off'
+    $env:GHOZTTY_TEST_NIGHT_WAKE = 'on'
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'present'
+    $r = NWk-Run @('check')
+    Assert 'P0k9 user present: closed as present, never woken' ($r.Code -eq 3 -and (NWk-Last).kind -eq 'present' -and $r.Out -notmatch 'woke')
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    # Outside the hours: no wake, nothing recorded.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-08T14:00:00'
+    $n = @(Get-Content -LiteralPath $nwLog).Count
+    $r = NWk-Run @('check')
+    Assert 'P0k10 14:00: closed by the clock, no wake, no record' ($r.Code -eq 3 -and $r.Out -match 'outside D104' -and @(Get-Content -LiteralPath $nwLog).Count -eq $n)
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-08T01:30:00'
+    # `next`: plain next stays read-only (no wake), next -Claim wakes and requeues.
+    Reset-Fixture
+    New-FixtureTask -Id 'T1' -Status 'blocked(night window: film viewer-comp.ps1 -Live)' -PriorityLine 'priority: "P0"'
+    New-FixtureTask -Id 'T2' -Status 'todo' -PriorityLine 'priority: "P1"'
+    $env:GHOZTTY_TASK_DIR = $fixture
+    if (Test-Path -LiteralPath $nwHold) { Remove-Item -LiteralPath $nwHold -Force }
+    $r = Task-Run @('next')
+    Assert 'P0k11 plain next never wakes: the park is held on the display' ($r.Out -match 'parked for the night window: T1 [^\r\n]*display is off' -and $r.Out -match 'NEXT: T2' -and -not (Test-Path -LiteralPath $nwHold))
+    $r = Task-Run @('next', '-Claim')
+    $t1 = Get-Content -Raw (Join-Path $fixture 'T1.md')
+    Assert 'P0k12 next -Claim wakes the display and claims the park' ($r.Out -match 'NIGHT WINDOW OPEN \(the display was off; woke it' -and $t1 -match '(?m)^status: "in-progress"$' -and (Test-Path -LiteralPath $nwHold))
+    # release ends the lease; a second release says there was none.
+    $r = NWk-Run @('release')
+    Assert 'P0k13 release removes the lease' ($r.Code -eq 0 -and $r.Out -match 'NIGHT WINDOW HOLD RELEASED' -and -not (Test-Path -LiteralPath $nwHold))
+    $r = NWk-Run @('release')
+    Assert 'P0k14 a second release says no lease was held' ($r.Code -eq 0 -and $r.Out -match 'no lease was held')
+    # The morning line counts the wakes.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-08T08:00:00'
+    $r = NWk-Run @('night')
+    Assert 'P0k15 night: OPEN, naming the checks that woke the display' ($r.Code -eq 0 -and $r.Out -match 'Night window [^\r\n]*: OPEN' -and $r.Out -match '\d+ after waking the display')
+    # The holder itself, on a private mutex: a lease in the past ends it at
+    # once; a live lease holds it until the lease is removed; a lease past the
+    # 30-minute cap is refused.
+    $env:GHOZTTY_NIGHT_WINDOW_HOLD_MUTEX = "Local\GhozttyNightWindowHoldTest-$PID"
+    $holdScript = Join-Path $Repo 'scripts\night-window-hold.ps1'
+    $holdLog = [System.IO.Path]::ChangeExtension($nwHold, '.log')
+    if (Test-Path -LiteralPath $holdLog) { Remove-Item -LiteralPath $holdLog -Force }
+    $enc = New-Object System.Text.UTF8Encoding $false
+    [System.IO.File]::WriteAllText($nwHold, ('{"until":"' + (Get-Date).AddMinutes(-1).ToString('yyyy-MM-ddTHH:mm:ss') + '"}'), $enc)
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $null = & powershell -NoProfile -File $holdScript -LeaseFile $nwHold -PollSeconds 1 2>&1
+    Assert 'P0k16 holder: an expired lease ends it at once, logged' ($sw.Elapsed.TotalSeconds -lt 30 -and (Get-Content -Raw $holdLog) -match 'released \(lease ran out')
+    [System.IO.File]::WriteAllText($nwHold, ('{"until":"' + (Get-Date).AddHours(3).ToString('yyyy-MM-ddTHH:mm:ss') + '"}'), $enc)
+    $null = & powershell -NoProfile -File $holdScript -LeaseFile $nwHold -PollSeconds 1 2>&1
+    Assert 'P0k17 holder: a lease past the 30-min cap is refused' ((Get-Content -Raw $holdLog) -match 'past the 30-min cap')
+    [System.IO.File]::WriteAllText($nwHold, ('{"until":"' + (Get-Date).AddMinutes(10).ToString('yyyy-MM-ddTHH:mm:ss') + '"}'), $enc)
+    # CreateNoWindow: no console at all (a hidden-window powershell flashes one, T1198).
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'powershell.exe'
+    $psi.Arguments = ('-NoProfile -File "{0}" -LeaseFile "{1}" -PollSeconds 1' -f $holdScript, $nwHold)
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $hp = [System.Diagnostics.Process]::Start($psi)
+    $held = $false
+    foreach ($i in 1..40) { Start-Sleep -Milliseconds 250; if ((Get-Content -Raw $holdLog) -match "pid=$($hp.Id) holding") { $held = $true; break } }
+    $aliveBefore = -not $hp.HasExited
+    Remove-Item -LiteralPath $nwHold -Force
+    $exited = $hp.WaitForExit(15000)
+    Assert 'P0k18 holder: holds while the lease lives, exits when it is released' ($held -and $aliveBefore -and $exited -and (Get-Content -Raw $holdLog) -match "pid=$($hp.Id) released \(lease released\)")
+    if (-not $hp.HasExited) { $hp.Kill() }
+    # Pure decision: -Locked sits after presence and before the display.
+    . (Join-Path $Repo 'scripts\lib\NightWindow.ps1')
+    $v = Resolve-NightWindow -Now ([datetime]'2026-12-08T01:30:00') -Lane 'a' -Present $false -Display 'on' -Locked $true
+    $v2 = Resolve-NightWindow -Now ([datetime]'2026-12-08T01:30:00') -Lane 'a' -Present $true -Display 'off' -Locked $true
+    Assert 'P0k19 Resolve-NightWindow: locked closes; present still outranks it' (-not $v.Open -and $v.Kind -eq 'locked' -and $v2.Kind -eq 'present')
+} catch {
+    "  FAIL P0k the night-window wake section threw: $_"
+    $script:failures++
+} finally {
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = $prevPresence
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $prevDisplay
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = $prevNow
+    $env:GHOZTTY_LOOP_LANE = $prevLane
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = $prevLog
+    $env:GHOZTTY_TASK_DIR = $prevTaskDir
+    $env:GHOZTTY_TEST_NIGHT_WAKE = $prevWake
+    $env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE = $prevHold
+    $env:GHOZTTY_NIGHT_WINDOW_HOLD_MUTEX = $prevMutex
+    foreach ($f in @($nwLog, $nwHold, [System.IO.Path]::ChangeExtension($nwHold, '.log'))) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+}
+
 "P. set-status gates the way OUT of blocked(...)"
 Reset-Fixture
 $unblockText = 'powercfg PROCTHROTTLEMAX must read 99 (boost off) before this comes back.'
