@@ -18760,6 +18760,21 @@ fn viewerPreplaceOn() bool {
     return v;
 }
 
+var viewer_still_ahead_state: ?bool = null;
+
+/// `GHOZTTY_VIEWER_STILL_AHEAD=1` (T4153): a still divider-drag step hands a
+/// composition-hosted page whose origin sits on the dragged gutter to the
+/// drag thread, as T4149 did, for the night film's A/B. By default such a
+/// page goes ahead only on a step that moves its origin out
+/// (`comp_drag.viewerGoesAhead`). Read once.
+fn viewerStillAheadOn() bool {
+    if (viewer_still_ahead_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_VIEWER_STILL_AHEAD");
+    viewer_still_ahead_state = v;
+    if (v) log.info("divider drag: still steps hand the viewer page to the drag thread (GHOZTTY_VIEWER_STILL_AHEAD, T4153)", .{});
+    return v;
+}
+
 /// Nanoseconds since this drag's first move, on the monotonic clock.
 fn compDragNow(self: *Window) u64 {
     const now = std.time.Instant.now() catch return 0;
@@ -19066,7 +19081,10 @@ fn preplaceDragVisuals(self: *Window) bool {
             // sidebar-edge drag keeps T4097's measured model.
             if (self.dragging_split and !viewerPreplaceOn()) {
                 const cur = childClientRect(self.hwnd.?, h) orelse continue;
-                if (!comp_drag.viewerGoesAhead(cur.left, cur.top, to.left, to.top)) continue;
+                // T4153: a still step does not hand a page whose origin the
+                // drag moves to the thread, which would walk it in ahead.
+                const origin_on_gutter = if (gutter) |g| gutterEdges(axis, p.rect, g).lo else false;
+                if (!comp_drag.viewerGoesAhead(cur.left, cur.top, to.left, to.top, origin_on_gutter and !viewerStillAheadOn())) continue;
             }
             const cv = vp.preplaceCompAt(to) orelse continue;
             if (cdt != null and !self.dragging_split and n_sb_viewers < sb_viewers.len) {

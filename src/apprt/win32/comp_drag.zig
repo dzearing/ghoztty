@@ -357,20 +357,45 @@ pub fn viewerPose(left: i32, top: i32, right: i32, bottom: i32, shows: bool, sha
 /// half); left to the pass on a step that moves it OUT, it trailed them (3-7
 /// frames, all on the grow half). `cur` is where the host is, `to` where the
 /// layout puts it, both top-level client px.
-pub fn viewerGoesAhead(cur_left: i32, cur_top: i32, to_left: i32, to_top: i32) bool {
-    return to_left <= cur_left and to_top <= cur_top;
+///
+/// `origin_on_gutter` (T4153): the page's left/top edge is the one the drag
+/// moves. Going ahead hands the page to the drag thread, which then moves
+/// that edge with the cursor on every tick until the next move - so a STILL
+/// step (the pass just caught up, `cur == to`) let the thread walk the
+/// origin IN ahead of the pass whenever the cursor went on that way: the
+/// 2026-12-08 night film's one-frame lead (page 8 px past its bar, then
+/// back, then both together). Such a page goes ahead only on a step that
+/// strictly moves its origin out. A page whose origin is not on the gutter
+/// (left of a vertical divider) can never have it moved, and still goes
+/// ahead on a still step.
+pub fn viewerGoesAhead(cur_left: i32, cur_top: i32, to_left: i32, to_top: i32, origin_on_gutter: bool) bool {
+    const not_in = to_left <= cur_left and to_top <= cur_top;
+    if (!origin_on_gutter) return not_in;
+    return not_in and (to_left < cur_left or to_top < cur_top);
 }
 
 test "viewerGoesAhead: a page whose origin moves in waits for the pass; out or still, it goes ahead (T4149)" {
     // The divider moving right over a page on its right: origin in, wait.
-    try std.testing.expect(!viewerGoesAhead(1000, 40, 1008, 40));
+    try std.testing.expect(!viewerGoesAhead(1000, 40, 1008, 40, true));
     // Back left: the page grows past its old left edge, ahead.
-    try std.testing.expect(viewerGoesAhead(1008, 40, 1000, 40));
+    try std.testing.expect(viewerGoesAhead(1008, 40, 1000, 40, true));
     // A page left of the divider: its origin stays, ahead (only its clip moves).
-    try std.testing.expect(viewerGoesAhead(10, 40, 10, 40));
+    try std.testing.expect(viewerGoesAhead(10, 40, 10, 40, false));
     // A horizontal divider moving down over a page below it: wait.
-    try std.testing.expect(!viewerGoesAhead(10, 400, 10, 409));
-    try std.testing.expect(viewerGoesAhead(10, 409, 10, 400));
+    try std.testing.expect(!viewerGoesAhead(10, 400, 10, 409, true));
+    try std.testing.expect(viewerGoesAhead(10, 409, 10, 400, true));
+}
+
+test "viewerGoesAhead: a still step leaves a page whose origin is on the gutter to the pass (T4153)" {
+    // Right of a vertical divider, the pass just caught up: the thread would
+    // move the origin with the cursor, so the page waits.
+    try std.testing.expect(!viewerGoesAhead(1000, 40, 1000, 40, true));
+    // Below a horizontal divider, the same.
+    try std.testing.expect(!viewerGoesAhead(10, 400, 10, 400, true));
+    // Left of the divider (origin off the gutter): still goes ahead.
+    try std.testing.expect(viewerGoesAhead(10, 40, 10, 40, false));
+    // Out on the gutter axis, still on the other: ahead.
+    try std.testing.expect(viewerGoesAhead(1008, 40, 1000, 40, true));
 }
 
 /// Nearest-rank percentile of `samples` (sorted in place), 0 when empty.
