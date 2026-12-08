@@ -199,9 +199,9 @@ const win = struct {
         SecurityDescriptorSize: ?*W.DWORD,
     ) callconv(.winapi) W.BOOL;
 
-    /// A fresh manual-reset event for one overlapped operation. Per-call (not
-    /// per-stream) so concurrent read+write — and any incidental concurrent
-    /// writes — can never share (and corrupt) a wait state.
+    /// A fresh manual-reset event for an overlapped operation. `Stream` caches
+    /// one per direction (`EventSlot`, T3026); the listener's accept uses one
+    /// per call.
     fn overlappedEvent() !W.HANDLE {
         return k32.CreateEventExW(null, null, CREATE_EVENT_MANUAL_RESET, EVENT_ALL_ACCESS) orelse
             error.EventCreateFailed;
@@ -224,9 +224,68 @@ const win = struct {
         };
     }
 
+    /// Process-wide tallies of the events `Stream` caches (T3026). The unit
+    /// tests read them to prove the cost is per CONNECTION, not per I/O, and
+    /// that every cached event is closed exactly once.
+    var stream_events_created: std.atomic.Value(usize) = .init(0);
+    var stream_events_closed: std.atomic.Value(usize) = .init(0);
+
+    /// One cached overlapped event per direction, per stream (T3026).
+    ///
+    /// Before this every `ReadFile`/`WriteFile` created and closed its own
+    /// event: two extra syscalls per I/O, measured at ~0.85 s of the agent
+    /// family's CPU over a 64 MB flood (T3159). The slot holds the idle event;
+    /// an operation TAKES it (atomic swap to null), so two operations can never
+    /// share a wait state. A caller that finds the slot empty - a second
+    /// concurrent writer, which the callers' own serialisation should prevent
+    /// but which this module does not rely on - gets a fresh one-shot event,
+    /// exactly the old behaviour. `ReadFile`/`WriteFile` reset the event when
+    /// they start the operation, so a reused event needs no `ResetEvent`.
+    ///
+    /// Lifetime: `close` and a finishing operation both release through
+    /// `swap(null)`, so each event is closed exactly once whichever of them
+    /// runs last. An operation still parked on its event when `close` runs is
+    /// woken by `CancelIoEx`, sees `closed`, and closes the event itself.
+    const EventSlot = struct {
+        ev: std.atomic.Value(?W.HANDLE) = .init(null),
+
+        /// The event for one operation: the slot's idle one, or a fresh one
+        /// when the slot is empty (first use, or a concurrent operation holds
+        /// it). Either way `give` hands it back.
+        fn take(self: *EventSlot) !W.HANDLE {
+            if (self.ev.swap(null, .acq_rel)) |ev| return ev;
+            const ev = try overlappedEvent();
+            _ = stream_events_created.fetchAdd(1, .monotonic);
+            return ev;
+        }
+
+        /// Return `ev` to the slot, or close it when the slot was refilled
+        /// meanwhile (the loser of a concurrent pair stays one-shot).
+        fn give(self: *EventSlot, ev: W.HANDLE, closed: *const std.atomic.Value(bool)) void {
+            if (self.ev.cmpxchgStrong(null, ev, .acq_rel, .acquire) != null) {
+                closeEvent(ev);
+                return;
+            }
+            // `close` may have drained the slot before the put-back landed;
+            // re-check so the event is not stranded on a dead stream.
+            if (closed.load(.acquire)) self.drain();
+        }
+
+        fn drain(self: *EventSlot) void {
+            if (self.ev.swap(null, .acq_rel)) |ev| closeEvent(ev);
+        }
+
+        fn closeEvent(ev: W.HANDLE) void {
+            W.CloseHandle(ev);
+            _ = stream_events_closed.fetchAdd(1, .monotonic);
+        }
+    };
+
     const Stream = struct {
         handle: W.HANDLE,
         closed: std.atomic.Value(bool) = .{ .raw = false },
+        read_event: EventSlot = .{},
+        write_event: EventSlot = .{},
 
         /// Wrap an already-connected overlapped pipe handle (either end).
         pub fn init(handle: W.HANDLE) Stream {
@@ -251,8 +310,8 @@ const win = struct {
             if (self.closed.load(.acquire)) return 0;
             if (buf.len == 0) return 0;
 
-            const ev = try overlappedEvent();
-            defer W.CloseHandle(ev);
+            const ev = try self.read_event.take();
+            defer self.read_event.give(ev, &self.closed);
             var ov = std.mem.zeroes(W.OVERLAPPED);
             ov.hEvent = ev;
 
@@ -278,8 +337,8 @@ const win = struct {
             if (self.closed.load(.acquire)) return 0;
             if (bytes.len == 0) return 0;
 
-            const ev = try overlappedEvent();
-            defer W.CloseHandle(ev);
+            const ev = try self.write_event.take();
+            defer self.write_event.give(ev, &self.closed);
             var ov = std.mem.zeroes(W.OVERLAPPED);
             ov.hEvent = ev;
 
@@ -307,6 +366,10 @@ const win = struct {
             if (self.closed.swap(true, .acq_rel)) return;
             _ = k32.CancelIoEx(self.handle, null);
             W.CloseHandle(self.handle);
+            // Idle cached events go now; one held by an operation still
+            // unwinding from the cancel is closed by that operation (T3026).
+            self.read_event.drain();
+            self.write_event.drain();
         }
 
         // --- server.Stream adapter (agent side) ------------------------------
@@ -1009,6 +1072,202 @@ test "PipeListener: a client that vanishes before accept() does not wedge the li
     client.connectionStream().close();
 
     try testing.expect(accepter.served);
+}
+
+/// A connected (agent end, client end) handle pair on a fresh test pipe.
+fn testConnectedPair(alloc: Allocator, listener: *PipeListener, name: []const u8) ![2]std.os.windows.HANDLE {
+    const Accepter = struct {
+        listener: *PipeListener,
+        handle: std.os.windows.HANDLE = undefined,
+        err: ?anyerror = null,
+        done: std.atomic.Value(bool) = .init(false),
+        fn run(self: *@This()) void {
+            defer self.done.store(true, .release);
+            self.handle = self.listener.accept() catch |e| {
+                self.err = e;
+                return;
+            };
+        }
+    };
+    var accepter = Accepter{ .listener = listener };
+    const t = try std.Thread.spawn(.{}, Accepter.run, .{&accepter});
+    const client_h = dialHandle(alloc, name) catch |e| {
+        unparkAccepter(listener, &accepter.done);
+        t.join();
+        return e;
+    };
+    t.join();
+    if (accepter.err) |e| {
+        std.os.windows.CloseHandle(client_h);
+        return e;
+    }
+    return .{ accepter.handle, client_h };
+}
+
+test "PipeStream: overlapped events are per connection, not per read or write (T3026)" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = testing.allocator;
+
+    var nbuf: [128]u8 = undefined;
+    const name = try testPipeName(&nbuf, "evcache");
+    var listener = try PipeListener.bind(alloc, name);
+    defer listener.deinit();
+    const hs = try testConnectedPair(alloc, &listener, name);
+
+    const created0 = win.stream_events_created.load(.acquire);
+    const closed0 = win.stream_events_closed.load(.acquire);
+
+    var a = PipeStream.init(hs[0]);
+    var b = PipeStream.init(hs[1]);
+    {
+        errdefer a.serverStream().close();
+        errdefer b.connectionStream().close();
+        const sa = a.serverStream();
+        const sb = b.connectionStream();
+        var buf: [16]u8 = undefined;
+        for (0..500) |_| {
+            try sa.writeAll("ping");
+            var got: usize = 0;
+            while (got < 4) {
+                const n = try sb.read(buf[got..4]);
+                try testing.expect(n > 0);
+                got += n;
+            }
+            try sb.writeAll("pong");
+            got = 0;
+            while (got < 4) {
+                const n = try sa.read(buf[got..4]);
+                try testing.expect(n > 0);
+                got += n;
+            }
+        }
+    }
+    // 2000 operations; one read event and one write event per stream. The
+    // per-I/O shape this replaced created 2000.
+    try testing.expectEqual(@as(usize, 4), win.stream_events_created.load(.acquire) - created0);
+
+    a.serverStream().close();
+    b.connectionStream().close();
+    try testing.expectEqual(
+        win.stream_events_created.load(.acquire) - created0,
+        win.stream_events_closed.load(.acquire) - closed0,
+    );
+}
+
+test "PipeStream: concurrent writers on one stream each get their own event, and close frees them all (T3026)" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = testing.allocator;
+
+    var nbuf: [128]u8 = undefined;
+    const name = try testPipeName(&nbuf, "evconc");
+    var listener = try PipeListener.bind(alloc, name);
+    defer listener.deinit();
+    const hs = try testConnectedPair(alloc, &listener, name);
+
+    const created0 = win.stream_events_created.load(.acquire);
+    const closed0 = win.stream_events_closed.load(.acquire);
+
+    var a = PipeStream.init(hs[0]);
+    var b = PipeStream.init(hs[1]);
+
+    const writers = 4;
+    const per_writer = 200;
+    const Writer = struct {
+        s: *PipeStream,
+        failed: bool = false,
+        fn run(self: *@This()) void {
+            for (0..per_writer) |_| {
+                self.s.serverStream().writeAll("x") catch {
+                    self.failed = true;
+                    return;
+                };
+            }
+        }
+    };
+    var ws: [writers]Writer = undefined;
+    var ts: [writers]std.Thread = undefined;
+    var spawned: usize = 0;
+    for (&ws, 0..) |*w, i| {
+        w.* = .{ .s = &a };
+        ts[i] = std.Thread.spawn(.{}, Writer.run, .{w}) catch |e| {
+            a.serverStream().close();
+            b.connectionStream().close();
+            for (ts[0..spawned]) |t| t.join();
+            return e;
+        };
+        spawned = i + 1;
+    }
+    var joined = false;
+    // An early return closes both ends first - that is what unparks a writer
+    // blocked on a full pipe - and only then joins.
+    errdefer if (!joined) {
+        a.serverStream().close();
+        b.connectionStream().close();
+        for (ts[0..spawned]) |t| t.join();
+    };
+
+    // Drain every byte the writers send; a shared (corrupted) wait state
+    // would lose or hang a write.
+    var total: usize = 0;
+    var buf: [256]u8 = undefined;
+    while (total < writers * per_writer) {
+        const n = try b.connectionStream().read(&buf);
+        try testing.expect(n > 0);
+        for (buf[0..n]) |c| try testing.expectEqual(@as(u8, 'x'), c);
+        total += n;
+    }
+    for (ts[0..spawned]) |t| t.join();
+    joined = true;
+    for (ws) |w| try testing.expect(!w.failed);
+
+    a.serverStream().close();
+    b.connectionStream().close();
+    // However the writers interleaved, nothing leaks: every event created
+    // was closed, by `give` (a surplus one) or by `close` (the cached one).
+    try testing.expectEqual(
+        win.stream_events_created.load(.acquire) - created0,
+        win.stream_events_closed.load(.acquire) - closed0,
+    );
+}
+
+test "PipeStream: a read parked when close runs frees its cached event on the way out (T3026)" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = testing.allocator;
+
+    var nbuf: [128]u8 = undefined;
+    const name = try testPipeName(&nbuf, "evpark");
+    var listener = try PipeListener.bind(alloc, name);
+    defer listener.deinit();
+    const hs = try testConnectedPair(alloc, &listener, name);
+
+    const created0 = win.stream_events_created.load(.acquire);
+    const closed0 = win.stream_events_closed.load(.acquire);
+
+    var a = PipeStream.init(hs[0]);
+    var b = PipeStream.init(hs[1]);
+    defer b.connectionStream().close();
+
+    const Reader = struct {
+        s: *PipeStream,
+        got_eof: bool = false,
+        fn run(self: *@This()) void {
+            var rbuf: [16]u8 = undefined;
+            const n = self.s.serverStream().read(&rbuf) catch 0;
+            self.got_eof = (n == 0);
+        }
+    };
+    var r = Reader{ .s = &a };
+    const t = try std.Thread.spawn(.{}, Reader.run, .{&r});
+    // Wait until the reader holds its event (created, slot empty), then close.
+    var spins: usize = 0;
+    while (win.stream_events_created.load(.acquire) == created0 and spins < 2000) : (spins += 1)
+        std.Thread.sleep(1 * std.time.ns_per_ms);
+    std.Thread.sleep(20 * std.time.ns_per_ms);
+    a.serverStream().close();
+    t.join();
+    try testing.expect(r.got_eof);
+    try testing.expectEqual(@as(usize, 1), win.stream_events_created.load(.acquire) - created0);
+    try testing.expectEqual(@as(usize, 1), win.stream_events_closed.load(.acquire) - closed0);
 }
 
 test {
