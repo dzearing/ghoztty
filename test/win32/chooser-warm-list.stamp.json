@@ -1,18 +1,19 @@
 {
     "guard":  "chooser-warm-list",
     "script":  "test/win32/chooser-warm-list.ps1",
-    "generated":  "2026-11-25T14:22:21-08:00",
-    "commit":  "2d40b2a37",
+    "generated":  "2026-12-07T16:21:34-08:00",
+    "commit":  "a66790ef8d",
     "uncommitted":  [
-
+                        "src/apprt/win32/DirectoryProbe.zig",
+                        "test/win32/chooser-warm-list.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chooser_refresh.zig":  "d3e12f7c3193379910b5f1e0184652edd17615b78f2a27f30939ca9e5905d2da",
-                  "src/apprt/win32/DirectoryProbe.zig":  "8a3c2a82c923ef8c08aabbeb3af4abbbf50515d5c1f6f8442bc92e0715936ef1",
+                  "src/apprt/win32/DirectoryProbe.zig":  "5fa2b477be640034f9bf39c71159460781edf0741dac26c19a016ecd9b211975",
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
-                  "test/win32/chooser-warm-list.ps1":  "c615a0de86c2debc15e196b56f97cc2021594a6548058fa4f9a48e991fca28f2"
+                  "test/win32/chooser-warm-list.ps1":  "760c374ad098214f765e65ed7d4918c31f76b69dd0e3a9322b4ddcc747582fef"
               },
     "code":  {
-                 "test/win32/chooser-warm-list.ps1":  "code1:91713063872a31039a87796a713bf84880687561fd851c8bce41ccbfb8c5f316"
+                 "test/win32/chooser-warm-list.ps1":  "code1:ace6b26a4c3774e79cbd084cb7efa5819a910ed9e90c418ed9774dbf5befacbe"
              }
 }

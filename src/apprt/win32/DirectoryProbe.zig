@@ -35,6 +35,9 @@ const Allocator = std.mem.Allocator;
 
 const relay_directory = @import("../../remote/relay_directory.zig");
 const w32 = @import("win32.zig");
+/// T3008: fetches and checks run on parked threads, not a fresh OS thread
+/// each (every thread created beside a live GL context strands driver memory).
+const worker_pool = @import("worker_pool.zig");
 
 const log = std.log.scoped(.win32);
 
@@ -152,7 +155,7 @@ pub fn start(
         return false;
     };
 
-    const thread = std.Thread.spawn(.{}, worker, .{req}) catch |err| {
+    const thread = worker_pool.spawn(worker, .{req}) catch |err| {
         log.warn("chooser directory: fetch thread spawn failed err={}", .{err});
         req.destroy();
         return false;
@@ -168,6 +171,10 @@ pub fn start(
 fn worker(req: *Request) void {
     defer req.destroy();
     const alloc = req.alloc;
+    // T3008 thread census: the OS thread this fetch runs on. On the worker
+    // pool every poll tick names the same parked thread; a fresh thread per
+    // fetch would name a new one each tick.
+    log.info("chooser directory: fetch running tid={d}", .{std.Thread.getCurrentId()});
 
     var parsed: ?relay_directory.Parsed = null;
     var err: ?anyerror = null;

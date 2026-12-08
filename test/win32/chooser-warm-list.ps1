@@ -194,6 +194,18 @@ try {
         Assert ($quiet -eq 0) "C (inverted): no poll tick ever ran (really quiet=$quiet)"
     } else {
         Assert ($quiet -ge 2) "C the 5s poll kept re-asking while the chooser was open (quiet ticks=$quiet)"
+        # T3008 thread census: each fetch logs the OS thread it runs on. The
+        # refusal is immediate, so every tick's fetch is done long before the
+        # next: on the worker pool they all name ONE parked thread, where a
+        # fresh thread per fetch names a new one each tick. The first fetch is
+        # left out: it can overlap the launch-time agent check on the same
+        # pool, which then holds two parked threads; the ticks after it always
+        # take the most recently parked one.
+        $tids = @(Select-String -Path $errlog2 -Pattern 'fetch running tid=(\d+)' |
+            ForEach-Object { $_.Matches[0].Groups[1].Value } | Select-Object -Skip 1)
+        $distinct = @($tids | Sort-Object -Unique)
+        Assert ($tids.Count -ge 2 -and $distinct.Count -eq 1) `
+            "C the poll ticks' fetches reused one parked thread (fetches=$($tids.Count) threads=$($distinct.Count))"
     }
     $list2 = Get-ChooserList -Chooser $chooser2
     $rows2 = if ($list2) { Get-RowCount ([IntPtr]$list2.Hwnd) } else { -1 }

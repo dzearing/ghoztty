@@ -1,15 +1,14 @@
 {
     "guard":  "claude-integration",
     "script":  "test/win32/claude-integration.ps1",
-    "generated":  "2026-11-23T03:32:11-08:00",
-    "commit":  "ebfc09b56",
+    "generated":  "2026-12-07T16:15:58-08:00",
+    "commit":  "a66790ef8d",
     "uncommitted":  [
-                        "src/apprt/win32/AgentIntegration.zig",
-                        "test/win32/claude-integration.ps1"
+                        "src/apprt/win32/AgentIntegration.zig"
                     ],
     "files":  {
                   "src/apprt/win32/agent_integrations_vm.zig":  "42b753ce83ad0b8994a1ed4f30a27604fbb16dd21c874af1228b546402eef089",
-                  "src/apprt/win32/AgentIntegration.zig":  "07b2fb5f55a0f4c8909841ed76c57c662fc0022249985a151d1393204d49de86",
+                  "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "246d10bd97a670440044da56b0072d1e41dff7d0c20ac4caae859bc0ab900eee",
                   "src/apprt/win32/claude_plugin_migration.zig":  "b2412476c3a45aaaae81863a2c23428b6a29cb9c0b60e3dc19b1f80841366297",
                   "src/apprt/win32/claude_setup.zig":  "7800892ae8d8afadd52d0574aaa86fb7e0d945b2824030c79661e3e5761fb47f",

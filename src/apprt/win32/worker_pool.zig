@@ -10,6 +10,9 @@
 //! watchdog that probe starts (`git_run.zig`). A thread census of the window-close meter
 //! named exactly those three, at the measured ~0.3 MB a closed window. The
 //! diff probe (`ViewerDiffProbe.zig`) is the same shape, so it runs here too.
+//! So, since T3008, do the app's own fire-and-forget workers - the machine
+//! chooser's directory fetch (every poll tick) and the agent-setup checks -
+//! which `detach` the handle instead of joining it.
 //!
 //! So they run on parked threads instead. `join` waits for the job, not for
 //! the OS thread, which parks for the next viewer. One pool serves all of them:

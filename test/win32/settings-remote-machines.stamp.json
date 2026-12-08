@@ -1,13 +1,13 @@
 {
     "guard":  "settings-remote-machines",
     "script":  "test/win32/settings-remote-machines.ps1",
-    "generated":  "2026-11-28T08:32:04-08:00",
-    "commit":  "3be3c5d7fb",
+    "generated":  "2026-12-07T16:29:27-08:00",
+    "commit":  "a66790ef8d",
     "uncommitted":  [
-                        "src/apprt/win32/settings_live.zig"
+                        "src/apprt/win32/DirectoryProbe.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/DirectoryProbe.zig":  "8a3c2a82c923ef8c08aabbeb3af4abbbf50515d5c1f6f8442bc92e0715936ef1",
+                  "src/apprt/win32/DirectoryProbe.zig":  "5fa2b477be640034f9bf39c71159460781edf0741dac26c19a016ecd9b211975",
                   "src/apprt/win32/settings_live.zig":  "bafac22ccecbc7c85f400d5d8eb8a889ad17fa90a6b74ca97689a4a3b8b7a97a",
                   "src/apprt/win32/settings_remote_view.zig":  "52296df322144692b2d3d96c0002660838407b16c2e5306efe3bc72c5d9358e5",
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c"

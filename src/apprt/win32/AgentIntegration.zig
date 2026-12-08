@@ -43,6 +43,9 @@
 const std = @import("std");
 const builtin = @import("builtin");
 const w32 = @import("win32.zig");
+/// T3008: fetches and checks run on parked threads, not a fresh OS thread
+/// each (every thread created beside a live GL context strands driver memory).
+const worker_pool = @import("worker_pool.zig");
 const App = @import("App.zig");
 const ConfirmDialog = @import("ConfirmDialog.zig");
 const setup = @import("claude_setup.zig");
@@ -153,7 +156,7 @@ var migration_running: std.atomic.Value(bool) = .init(false);
 /// the one-time plugin-migration offer. Never blocks startup.
 pub fn checkOnLaunchAsync(app: *App) void {
     last_check_ms.store(std.time.milliTimestamp(), .release);
-    const thread = std.Thread.spawn(.{}, launchCheck, .{ app, true }) catch |err| {
+    const thread = worker_pool.spawn(launchCheck, .{ app, true }) catch |err| {
         log.warn("agent setup: check thread spawn failed: {}", .{err});
         return;
     };
@@ -169,7 +172,7 @@ pub fn recheckSoon(app: *App) void {
     const last = last_check_ms.load(.acquire);
     if (!agent_offer.recheckDue(now, last)) return;
     if (last_check_ms.cmpxchgStrong(last, now, .acq_rel, .acquire) != null) return;
-    const thread = std.Thread.spawn(.{}, launchCheck, .{ app, false }) catch |err| {
+    const thread = worker_pool.spawn(launchCheck, .{ app, false }) catch |err| {
         log.warn("agent setup: re-check thread spawn failed: {}", .{err});
         return;
     };
@@ -380,7 +383,7 @@ pub fn installAsync(app: *App, agents: std.EnumSet(RuntimeAgent)) void {
         log.info("agent setup: install already running; ignoring", .{});
         return;
     }
-    const thread = std.Thread.spawn(.{}, installThread, .{ app, agents }) catch |err| {
+    const thread = worker_pool.spawn(installThread, .{ app, agents }) catch |err| {
         install_running.store(false, .release);
         log.warn("agent setup: install thread spawn failed: {}", .{err});
         return;
@@ -509,7 +512,7 @@ pub fn showMigrationPrompt(app: *App) void {
     if (result != .ok) return;
 
     if (migration_running.swap(true, .acq_rel)) return;
-    const thread = std.Thread.spawn(.{}, migrateThread, .{app}) catch |err| {
+    const thread = worker_pool.spawn(migrateThread, .{app}) catch |err| {
         migration_running.store(false, .release);
         log.warn("plugin migration: thread spawn failed: {}", .{err});
         return;

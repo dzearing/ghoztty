@@ -161,6 +161,20 @@ const Job = struct {
     run: *const fn (*Job) void,
     free: *const fn (*Job) void,
     done: std.Thread.ResetEvent = .{},
+    /// Two owners (T3008): the handle (dropped by `join` or `detach`) and
+    /// the worker (dropped once it has signalled `done`). The last one out
+    /// frees the job, so neither side touches it after the other freed it.
+    refs: std.atomic.Value(u8) = .init(2),
+
+    fn release(self: *Job) void {
+        if (self.refs.fetchSub(1, .acq_rel) == 1) self.free(self);
+    }
+
+    /// Worker side, after the call returned and the thread parked.
+    fn finish(self: *Job) void {
+        self.done.set();
+        self.release();
+    }
 };
 
 const Worker = struct {
@@ -182,7 +196,7 @@ const Worker = struct {
             // spawn that lands between the two sets `wake`, which the next
             // `wait` sees.
             const parked = self.pool.park(self);
-            job.done.set();
+            job.finish();
             if (!parked) break;
         }
         alloc.destroy(self);
@@ -195,7 +209,14 @@ pub const Handle = struct {
     /// Wait for the spawned call to return. The OS thread lives on, parked.
     pub fn join(self: Handle) void {
         self.job.done.wait();
-        self.job.free(self.job);
+        self.job.release();
+    }
+
+    /// Fire and forget, like `std.Thread.detach` (T3008): nobody will join,
+    /// so whichever of this call and the worker finishing comes second frees
+    /// the job. The OS thread parks for the next job either way.
+    pub fn detach(self: Handle) void {
+        self.job.release();
     }
 
     /// True once the spawned call has returned; waits at most `timeout_ns`.
@@ -305,4 +326,39 @@ test "an error-returning job is logged, not lost, and the thread parks" {
     };
     (try pool.spawn(S.fail, .{})).join();
     try std.testing.expectEqual(@as(u32, 1), pool.idleCount());
+}
+
+test "detached jobs run, free themselves, and reuse the parked thread (T3008)" {
+    var pool: Pool = .{};
+    defer pool.shutdown();
+    const S = struct {
+        fn bump(n: *std.atomic.Value(u32), slow: bool) void {
+            if (slow) std.Thread.sleep(5 * std.time.ns_per_ms);
+            _ = n.fetchAdd(1, .acq_rel);
+        }
+        fn parked(p: *Pool) void {
+            while (p.idleCount() < 1) std.Thread.sleep(std.time.ns_per_ms);
+        }
+    };
+    var hits: std.atomic.Value(u32) = .init(0);
+    // Detach before the call returns (the worker frees the job) ...
+    (try pool.spawn(S.bump, .{ &hits, true })).detach();
+    while (hits.load(.acquire) < 1) std.Thread.sleep(std.time.ns_per_ms);
+    // ... and after it returned (detach frees it). Wait for the park first
+    // so the next spawn finds the thread idle.
+    while (pool.idleCount() < 1) std.Thread.sleep(std.time.ns_per_ms);
+    const h = try pool.spawn(S.bump, .{ &hits, false });
+    while (hits.load(.acquire) < 2) std.Thread.sleep(std.time.ns_per_ms);
+    h.job.done.wait();
+    h.detach();
+    // Each spawn waits (on a condition, not a count) for the previous job's
+    // thread to park, then reuses it.
+    for (0..8) |_| {
+        S.parked(&pool);
+        (try pool.spawn(S.bump, .{ &hits, false })).detach();
+    }
+    while (hits.load(.acquire) < 10) std.Thread.sleep(std.time.ns_per_ms);
+    // Parked again before `pool` (a stack value) goes out of scope.
+    while (pool.idleCount() < 1) std.Thread.sleep(std.time.ns_per_ms);
+    try std.testing.expectEqual(@as(u32, 1), pool.created);
 }
