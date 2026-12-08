@@ -153,7 +153,12 @@ That is T3236.
   number: since T3169, compare viewer growth across documents with
   `growth_vs_warm`, which `-Compare` does on its own for a pre-T3169 `a`.
   See `audit-5.md`.
-- `audit-1.md` to `audit-5.md` are the audit write-ups; `audit-N/` holds each
+- `baseline-6.json` to `baseline-8.json` are the audit-6 (T3877), audit-7
+  (T4138) and audit-8 (T4194, commit 5ff1a09fa7) baselines; each
+  `audit-N.md` carries its `-Compare` against the one before. Baselines 7
+  and 8 ran with the display off, so their busy and resize rows compare only
+  with each other (T4195).
+- `audit-1.md` to `audit-8.md` are the audit write-ups; `audit-N/` holds each
   area's detail.
 
 What baseline-1 already shows. These numbers are measured, not explained;
