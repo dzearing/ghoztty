@@ -1,13 +1,13 @@
 {
     "guard":  "agent-role-guard",
     "script":  "test/win32/agent-role-guard.ps1",
-    "generated":  "2026-12-06T17:07:45-08:00",
-    "commit":  "eb8a47a6de",
+    "generated":  "2026-12-07T20:25:02-08:00",
+    "commit":  "c7247dd201",
     "uncommitted":  [
-                        "src/remote/agent/single_instance.zig"
+                        "src/remote/agent/pty_child.zig"
                     ],
     "files":  {
-                  "src/remote/agent/pty_child.zig":  "372c2a9763483afb7a4684dde749d7d3d0b3ec55249985d75f24e5f347a3b844",
+                  "src/remote/agent/pty_child.zig":  "ac6a7e38eed2b98d899344f0e59f8ad387be0ef97198ef0baecf36f4e99e600b",
                   "src/remote/agent/single_instance.zig":  "08945bc52c7516d6cae9e11b282e6b3bcb35e294b0526e7486d99c1f672d1547",
                   "src/remote/ws_client.zig":  "e5ebe28e8a2e5442c596a12fcaa6468d9646d9aaeaa08c40e5f1dce1e71370c2",
                   "test/win32/agent-role-guard.ps1":  "957cfcde77365fe019417a0b3729912a9a88df85f1e4c0fdc93f6f25d3cc1bca"

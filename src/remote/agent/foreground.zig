@@ -34,15 +34,19 @@
 //!     The command line comes from the child's PEB, the same cross-process
 //!     read `process_cwd.zig` already does for the cwd.
 //!
-//! The Toolhelp walk + per-candidate `GetProcessTimes` is NOT a cheap single
-//! syscall, so callers must treat this like `Child.queryCwd`: called on a slow
-//! periodic tick, OUTSIDE the store lock (collect-then-act).
+//! The process-table query is NOT a cheap single syscall, so callers must
+//! treat this like `Child.queryCwd`: called on a slow periodic tick, OUTSIDE
+//! the store lock (collect-then-act). Since T3023 the store takes ONE table
+//! snapshot per refresh for every Windows session (`snapshotChildrenWindows`
+//! + `queryWindowsIn`) instead of one Toolhelp walk, plus an `OpenProcess`
+//! per candidate, for each session.
 
 const std = @import("std");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const process_cwd = @import("../../os/process_cwd.zig");
 const utf16_text = @import("../../apprt/win32/utf16_text.zig");
+const proc = @import("proc.zig");
 
 /// The outcome of a foreground-command query. See the module doc for the
 /// tri-state contract (`.cmd` record / `.none` clear / null keep).
@@ -103,67 +107,111 @@ pub fn normalizeCmdline(buf: []u8) []u8 {
 }
 
 // -----------------------------------------------------------------------------
-// Windows: Toolhelp direct-child walk + PEB command-line read
+// Windows: one process-table query + PEB command-line read
 // -----------------------------------------------------------------------------
 
-/// Windows foreground-command query for the shell process `shell_pid`.
-/// See the module doc for the walk and the tri-state contract.
-pub fn queryWindows(alloc: Allocator, shell_pid: u32) ?FgQuery {
+/// The direct children of a set of shells, read from ONE process-table query
+/// (T3023): every row whose parent is one of `parents`, console infrastructure
+/// already dropped. A refresh that answers N sessions takes one of these, not
+/// N; `queryWindowsIn` then answers each shell from it.
+pub const ChildTable = struct {
+    entries: []Entry,
+
+    pub fn deinit(self: ChildTable, alloc: Allocator) void {
+        alloc.free(self.entries);
+    }
+};
+
+/// Take one process-table snapshot and keep the direct children of `parents`.
+/// Windows only; null elsewhere or when the table cannot be read (the caller
+/// KEEPS every last known value, the tri-state's null).
+pub fn snapshotChildrenWindows(alloc: Allocator, parents: []const u32) ?ChildTable {
+    if (comptime builtin.os.tag != .windows) return null;
+    const table = proc.querySystemProcessInformation(alloc) orelse return null;
+    defer alloc.free(table.alloc_buf);
+    return childrenFromProcessInformation(alloc, table.data, parents);
+}
+
+/// Walk a `SystemProcessInformation` buffer for the direct children of
+/// `parents`. The table carries each process's creation time and image name,
+/// so no per-candidate `OpenProcess` is needed (the Toolhelp walk this replaced
+/// took one per child). Null on a malformed table or OOM.
+pub fn childrenFromProcessInformation(
+    alloc: Allocator,
+    buf: []align(8) const u8,
+    parents: []const u32,
+) ?ChildTable {
+    const Info = proc.SystemProcessInformationHead;
+    var out: std.ArrayList(Entry) = .empty;
+    var off: usize = 0;
+    while (true) {
+        if (off + @sizeOf(Info) > buf.len) {
+            out.deinit(alloc);
+            return null;
+        }
+        const info: *const Info = @ptrCast(@alignCast(buf.ptr + off));
+        const pid: u32 = @truncate(info.UniqueProcessId);
+        const ppid: u32 = @truncate(info.InheritedFromUniqueProcessId);
+        if (pid != ppid and std.mem.indexOfScalar(u32, parents, ppid) != null and
+            !excludedImage(info.ImageName))
+        {
+            out.append(alloc, .{
+                .pid = pid,
+                .ppid = ppid,
+                .created = if (info.CreateTime > 0) @intCast(info.CreateTime) else 0,
+            }) catch {
+                out.deinit(alloc);
+                return null;
+            };
+        }
+        if (info.NextEntryOffset == 0) break;
+        if (info.NextEntryOffset % 8 != 0) {
+            out.deinit(alloc);
+            return null;
+        }
+        off += info.NextEntryOffset;
+    }
+    return .{ .entries = out.toOwnedSlice(alloc) catch {
+        out.deinit(alloc);
+        return null;
+    } };
+}
+
+/// Whether a table row's image name is console infrastructure. The name points
+/// into the same buffer; a null buffer (the System Idle Process, a synthetic
+/// test row) is not excluded.
+fn excludedImage(name: std.os.windows.UNICODE_STRING) bool {
+    const ptr = name.Buffer orelse return false;
+    const wide = ptr[0 .. name.Length / 2];
+    // Basename to UTF-8 in a stack buffer through the bounded helper (T991).
+    var name_buf: [780]u8 = undefined;
+    const n = utf16_text.toUtf8AllOrNothing(&name_buf, wide[0..@min(wide.len, 260)]);
+    return isExcluded(name_buf[0..n]);
+}
+
+/// Answer the foreground query for `shell_pid` from a `ChildTable` taken by
+/// `snapshotChildrenWindows` over a parent set that included it.
+pub fn queryWindowsIn(alloc: Allocator, table: ChildTable, shell_pid: u32) ?FgQuery {
     if (comptime builtin.os.tag != .windows) return null;
     if (shell_pid == 0) return null;
-    const w = win;
-    const W = std.os.windows;
-
-    const snap = w.CreateToolhelp32Snapshot(w.TH32CS_SNAPPROCESS, 0);
-    if (snap == W.INVALID_HANDLE_VALUE) return null;
-    defer W.CloseHandle(snap);
-
-    var candidates: std.ArrayList(Entry) = .empty;
-    defer candidates.deinit(alloc);
-
-    var entry: w.PROCESSENTRY32W = .{ .dwSize = @sizeOf(w.PROCESSENTRY32W) };
-    var ok = w.Process32FirstW(snap, &entry) != 0;
-    while (ok) : (ok = w.Process32NextW(snap, &entry) != 0) {
-        if (entry.th32ParentProcessID != shell_pid) continue;
-        if (entry.th32ProcessID == shell_pid) continue;
-
-        // Basename to UTF-8 in a stack buffer (260 WCHARs x 3 bytes = 780,
-        // so it always fits). Through the bounded helper anyway (T991): the
-        // measurement lives in one place instead of in this comment.
-        var name_buf: [780]u8 = undefined;
-        const name_w = std.mem.sliceTo(&entry.szExeFile, 0);
-        const name_len = utf16_text.toUtf8AllOrNothing(&name_buf, name_w);
-        if (isExcluded(name_buf[0..name_len])) continue;
-
-        // Creation time for the most-recent tie-break; a denied handle keeps
-        // the candidate with created=0 (it loses ties but still counts as "a
-        // program is running").
-        var created: u64 = 0;
-        if (w.OpenProcess(w.PROCESS_QUERY_LIMITED_INFORMATION, 0, entry.th32ProcessID)) |h| {
-            defer W.CloseHandle(h);
-            var c: W.FILETIME = undefined;
-            var e: W.FILETIME = undefined;
-            var k: W.FILETIME = undefined;
-            var u: W.FILETIME = undefined;
-            if (w.GetProcessTimes(h, &c, &e, &k, &u) != 0) {
-                created = (@as(u64, c.dwHighDateTime) << 32) | @as(u64, c.dwLowDateTime);
-            }
-        }
-
-        candidates.append(alloc, .{
-            .pid = entry.th32ProcessID,
-            .ppid = entry.th32ParentProcessID,
-            .created = created,
-        }) catch return null; // OOM: can't tell → keep last known
-    }
-
-    const fg_pid = pickForeground(candidates.items, shell_pid) orelse return .none;
+    const fg_pid = pickForeground(table.entries, shell_pid) orelse return .none;
     const cmd = process_cwd.cmdlineFromPid(fg_pid, alloc) orelse return null;
     if (cmd.len == 0) {
         alloc.free(cmd);
         return null;
     }
     return .{ .cmd = cmd };
+}
+
+/// Windows foreground-command query for the shell process `shell_pid`: one
+/// table snapshot, answered for that one shell. A caller answering several
+/// sessions takes `snapshotChildrenWindows` once instead (T3023).
+pub fn queryWindows(alloc: Allocator, shell_pid: u32) ?FgQuery {
+    if (comptime builtin.os.tag != .windows) return null;
+    if (shell_pid == 0) return null;
+    const table = snapshotChildrenWindows(alloc, &.{shell_pid}) orelse return null;
+    defer table.deinit(alloc);
+    return queryWindowsIn(alloc, table, shell_pid);
 }
 
 // -----------------------------------------------------------------------------
@@ -183,48 +231,6 @@ pub fn cmdlineLinux(alloc: Allocator, pid: i64) ?[]u8 {
     if (norm.len == 0) return null;
     return alloc.dupe(u8, norm) catch null;
 }
-
-// -----------------------------------------------------------------------------
-// Windows externs (mirrors proc.zig's local decls — kept local per house style)
-// -----------------------------------------------------------------------------
-
-const win = struct {
-    const W = std.os.windows;
-    const BOOL = W.BOOL;
-    const DWORD = W.DWORD;
-    const HANDLE = W.HANDLE;
-    const FILETIME = W.FILETIME;
-    const WCHAR = W.WCHAR;
-
-    const TH32CS_SNAPPROCESS: DWORD = 0x00000002;
-    const PROCESS_QUERY_LIMITED_INFORMATION: DWORD = 0x1000;
-    const MAX_PATH = 260;
-
-    const PROCESSENTRY32W = extern struct {
-        dwSize: DWORD,
-        cntUsage: DWORD = 0,
-        th32ProcessID: DWORD = 0,
-        th32DefaultHeapID: usize = 0,
-        th32ModuleID: DWORD = 0,
-        cntThreads: DWORD = 0,
-        th32ParentProcessID: DWORD = 0,
-        pcPriClassBase: W.LONG = 0,
-        dwFlags: DWORD = 0,
-        szExeFile: [MAX_PATH]WCHAR = undefined,
-    };
-
-    extern "kernel32" fn CreateToolhelp32Snapshot(dwFlags: DWORD, th32ProcessID: DWORD) callconv(.winapi) HANDLE;
-    extern "kernel32" fn Process32FirstW(hSnapshot: HANDLE, lppe: *PROCESSENTRY32W) callconv(.winapi) BOOL;
-    extern "kernel32" fn Process32NextW(hSnapshot: HANDLE, lppe: *PROCESSENTRY32W) callconv(.winapi) BOOL;
-    extern "kernel32" fn OpenProcess(dwDesiredAccess: DWORD, bInheritHandle: BOOL, dwProcessId: DWORD) callconv(.winapi) ?HANDLE;
-    extern "kernel32" fn GetProcessTimes(
-        hProcess: HANDLE,
-        lpCreationTime: *FILETIME,
-        lpExitTime: *FILETIME,
-        lpKernelTime: *FILETIME,
-        lpUserTime: *FILETIME,
-    ) callconv(.winapi) BOOL;
-};
 
 // -----------------------------------------------------------------------------
 // Tests
@@ -299,4 +305,44 @@ test "queryWindows: our own shell-less process reports an idle prompt or a child
         .none => {},
         .cmd => |c| alloc.free(c),
     };
+}
+
+test "childrenFromProcessInformation: keeps the direct children of the asked shells, drops conhost, refuses a malformed table (T3023)" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    const Info = proc.SystemProcessInformationHead;
+    const stride = 160;
+    var buf: [stride * 5]u8 align(8) = @splat(0);
+    var conhost = std.unicode.utf8ToUtf16LeStringLiteral("conhost.exe").*;
+    // pid, ppid, created, conhost?
+    const rows = [_]struct { u32, u32, i64, bool }{
+        .{ 100, 4, 1, false }, // shell A
+        .{ 200, 4, 2, false }, // shell B
+        .{ 101, 100, 50, false }, // A's command
+        .{ 102, 100, 90, true }, // A's console host: never the foreground
+        .{ 201, 300, 70, false }, // a child of a shell nobody asked about
+    };
+    for (rows, 0..) |r, i| {
+        const info: *Info = @ptrCast(@alignCast(&buf[i * stride]));
+        info.NextEntryOffset = if (i + 1 < rows.len) stride else 0;
+        info.UniqueProcessId = r[0];
+        info.InheritedFromUniqueProcessId = r[1];
+        info.CreateTime = r[2];
+        if (r[3]) info.ImageName = .{
+            .Length = conhost.len * 2,
+            .MaximumLength = conhost.len * 2,
+            .Buffer = &conhost,
+        };
+    }
+    const t = childrenFromProcessInformation(alloc, &buf, &.{ 100, 200 }).?;
+    defer t.deinit(alloc);
+    try std.testing.expectEqual(@as(usize, 1), t.entries.len);
+    try std.testing.expectEqual(@as(?u32, 101), pickForeground(t.entries, 100));
+    try std.testing.expectEqual(@as(?u32, null), pickForeground(t.entries, 200));
+
+    const first: *Info = @ptrCast(@alignCast(&buf[0]));
+    first.NextEntryOffset = stride * 5;
+    try std.testing.expect(childrenFromProcessInformation(alloc, &buf, &.{100}) == null);
+    first.NextEntryOffset = stride + 4;
+    try std.testing.expect(childrenFromProcessInformation(alloc, &buf, &.{100}) == null);
 }

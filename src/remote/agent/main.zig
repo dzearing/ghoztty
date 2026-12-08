@@ -3379,6 +3379,8 @@ test {
     _ = @import("../run_key.zig");
     _ = @import("descendants.zig");
     _ = @import("proc.zig");
+    // The foreground-command walk (T429; one shared snapshot since T3023).
+    _ = @import("foreground.zig");
     _ = @import("viewer_grants.zig");
     _ = @import("web_tunnel.zig");
     // The shared test-wait helpers. Their own tests ran in NO lane until T436:

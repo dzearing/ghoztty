@@ -445,6 +445,7 @@ pub const PtyChild = struct {
         .queryCwd = queryCwdFn,
         .queryForegroundPid = queryForegroundPidFn,
         .queryForegroundCommand = queryForegroundCommandFn,
+        .foregroundShellPid = foregroundShellPidFn,
     };
 
     // --- attach: publish channel + sink, start the reader ---------------------
@@ -937,6 +938,19 @@ pub const PtyChild = struct {
                 else => null,
             };
         }
+    }
+
+    /// Windows: the shell pid the store's shared foreground snapshot answers
+    /// for (T3023). POSIX answers through `tcgetpgrp` instead, so null there.
+    fn foregroundShellPidFn(ctx: *anyopaque) ?u32 {
+        if (!is_windows) return null;
+        const self: *PtyChild = @ptrCast(@alignCast(ctx));
+        self.mutex.lock();
+        const dead = self.reaped or self.closed;
+        self.mutex.unlock();
+        if (dead) return null;
+        const pid = win_job.GetProcessId(self.pid);
+        return if (pid == 0) null else pid;
     }
 
     // --- terminate: SIGKILL + reap + join + free -------------------------------

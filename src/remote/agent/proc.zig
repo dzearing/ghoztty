@@ -1345,13 +1345,37 @@ var parents_buf_hint = std.atomic.Value(usize).init(512 * 1024);
 /// reads `InheritedFromUniqueProcessId` too), so the answer does not change.
 fn snapshotParentsWindows(alloc: Allocator) ?descendants.ParentMap {
     if (comptime builtin.os.tag != .windows) return null;
+    const table = querySystemProcessInformation(alloc) orelse return null;
+    defer alloc.free(table.alloc_buf);
+    return parentsFromProcessInformation(alloc, table.data);
+}
+
+/// One entry of a `querySystemProcessInformation` table: the leading fields of
+/// SYSTEM_PROCESS_INFORMATION (pid, parent pid, creation time, image name).
+/// Public so the foreground-command query (T3023) walks the same table this
+/// module takes, instead of a Toolhelp snapshot of its own.
+pub const SystemProcessInformationHead = windows.SYSTEM_PROCESS_INFORMATION_HEAD;
+
+/// A raw `SystemProcessInformation` table. `data` is the filled prefix of
+/// `alloc_buf`; free `alloc_buf` with the allocator that took it.
+pub const SystemProcessTable = struct {
+    alloc_buf: []align(8) u8,
+    data: []align(8) const u8,
+};
+
+/// The whole process table in ONE `NtQuerySystemInformation
+/// (SystemProcessInformation)` call (T3235), retried with a bigger buffer while
+/// the table outgrows it. Windows only; null elsewhere and on failure.
+pub fn querySystemProcessInformation(alloc: Allocator) ?SystemProcessTable {
+    if (comptime builtin.os.tag != .windows) return null;
     const w = windows;
 
     var size = parents_buf_hint.load(.monotonic);
     var attempt: usize = 0;
     while (attempt < 4) : (attempt += 1) {
         const buf = alloc.alignedAlloc(u8, .of(u64), size) catch return null;
-        defer alloc.free(buf);
+        var keep = false;
+        defer if (!keep) alloc.free(buf);
         var needed: w.ULONG = 0;
         const status = w.NtQuerySystemInformation(
             w.SystemProcessInformation,
@@ -1367,7 +1391,8 @@ fn snapshotParentsWindows(alloc: Allocator) ?descendants.ParentMap {
         }
         if (status != 0) return null;
         parents_buf_hint.store(@as(usize, needed) + 64 * 1024, .monotonic);
-        return parentsFromProcessInformation(alloc, buf[0..@min(buf.len, @as(usize, needed))]);
+        keep = true;
+        return .{ .alloc_buf = buf, .data = buf[0..@min(buf.len, @as(usize, needed))] };
     }
     return null;
 }

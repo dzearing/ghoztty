@@ -1,13 +1,16 @@
 {
     "guard":  "holder-soak",
     "script":  "test/win32/holder-soak.ps1",
-    "generated":  "2026-11-19T04:50:47-08:00",
-    "commit":  "afc1907f3",
+    "generated":  "2026-12-07T20:21:30-08:00",
+    "commit":  "c7247dd201",
     "uncommitted":  [
-
+                        "src/remote/agent/pty_child.zig"
                     ],
     "files":  {
-                  "src/remote/agent/pty_child.zig":  "372c2a9763483afb7a4684dde749d7d3d0b3ec55249985d75f24e5f347a3b844",
+                  "src/remote/agent/pty_child.zig":  "ac6a7e38eed2b98d899344f0e59f8ad387be0ef97198ef0baecf36f4e99e600b",
                   "test/win32/holder-soak.ps1":  "a8c7eaa00a75aeb97f8436055214b4afc913f9af0f6f9c552f672cd42f4f30f6"
-              }
+              },
+    "code":  {
+                 "test/win32/holder-soak.ps1":  "code1:aed217dfbce5a7c5a46deb331a996b179a93978cf46057fb93162f29d0eeb436"
+             }
 }

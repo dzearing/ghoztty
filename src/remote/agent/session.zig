@@ -57,6 +57,8 @@ const grid_snapshot = @import("grid_snapshot.zig");
 // externs it needs. Neither imports this module, so there is no cycle.
 const descendants = @import("descendants.zig");
 const proc = @import("proc.zig");
+// Foreground-command sampling (T429); the store batches its Windows walk (T3023).
+const foreground = @import("foreground.zig");
 const heap_stats = @import("heap_stats.zig");
 // Only for the vanish sweep's own-pid control test (T1162).
 const builtin = @import("builtin");
@@ -208,6 +210,14 @@ pub const Child = struct {
         /// syscall (a Toolhelp walk + PEB read on Windows), so it is called on
         /// a slow periodic tick OUTSIDE the store lock.
         queryForegroundCommand: ?*const fn (ctx: *anyopaque, alloc: Allocator) ?ForegroundCommand = null,
+        /// Optional, Windows: the pid of the shell whose newest direct child
+        /// is the foreground command (T3023), or null when the child is dead
+        /// or has no such pid. A child that answers lets the store answer
+        /// EVERY session's foreground command from one process-table snapshot
+        /// per refresh (`foreground.snapshotChildrenWindows`) instead of one
+        /// `queryForegroundCommand` walk each. Cheap: a field read under the
+        /// child's own lock, called OUTSIDE the store lock.
+        foregroundShellPid: ?*const fn (ctx: *anyopaque) ?u32 = null,
         /// Optional: how many bytes of this child's output stream have been
         /// handed to the sink so far, in the child's OWN offset space (T906).
         /// Only a holder-backed child answers — its stream offsets are shared
@@ -312,6 +322,13 @@ pub const Child = struct {
     pub fn queryForegroundCommand(self: Child, alloc: Allocator) ?ForegroundCommand {
         const f = self.vtable.queryForegroundCommand orelse return null;
         return f(self.ctx, alloc);
+    }
+
+    /// The shell pid a shared foreground snapshot answers for (see
+    /// `VTable.foregroundShellPid`). Null when the impl declines.
+    pub fn foregroundShellPid(self: Child) ?u32 {
+        const f = self.vtable.foregroundShellPid orelse return null;
+        return f(self.ctx);
     }
 
     /// Bytes delivered to the sink in the child's own offset space (see
@@ -1630,6 +1647,11 @@ pub const SessionStore = struct {
     /// floor above. Touched only from the reaper thread.
     last_snapshot_ms: i64 = 0,
 
+    /// How many process-table snapshots `refreshForegroundCommands` has taken
+    /// (T3023). One per refresh however many sessions it answers; a test
+    /// reads it to prove the walk no longer scales with the session count.
+    fg_snapshots: std.atomic.Value(u64) = .init(0),
+
     /// Opaque per-window layout blobs pushed by owning viewers (§5.4 "Resume
     /// all", T18), keyed by the viewer's manifest-entry id. The agent stores +
     /// returns each blob VERBATIM (topology-agnostic); it only inspects the
@@ -2440,8 +2462,13 @@ pub const SessionStore = struct {
     ///     "previous command" for a program that already finished is exactly
     ///     the false assertion this field exists to avoid,
     ///   - null (query failed) → KEEP the last known value (T425's rule).
+    ///
+    /// On Windows every session whose child names its shell pid is answered
+    /// from ONE process-table snapshot (T3023): the walk used to run once per
+    /// live session every ten seconds, so its cost grew with the session
+    /// count. A failed snapshot is a failed query for all of them (keep).
     pub fn refreshForegroundCommands(self: *SessionStore) void {
-        const Probe = struct { id: u128, child: Child };
+        const Probe = struct { id: u128, child: Child, shell_pid: ?u32 = null };
         var probes: std.ArrayList(Probe) = .empty;
         defer probes.deinit(self.table.alloc);
 
@@ -2459,9 +2486,33 @@ pub const SessionStore = struct {
         }
         self.mutex.unlock();
 
+        // One shared snapshot for every shell that can be answered from it.
+        var shared: ?foreground.ChildTable = null;
+        defer if (shared) |t| t.deinit(self.table.alloc);
+        if (comptime builtin.os.tag == .windows) {
+            var pids: std.ArrayList(u32) = .empty;
+            defer pids.deinit(self.table.alloc);
+            for (probes.items) |*p| {
+                p.shell_pid = p.child.foregroundShellPid();
+                if (p.shell_pid) |pid| pids.append(self.table.alloc, pid) catch {
+                    p.shell_pid = null; // OOM: this one asks on its own
+                };
+            }
+            if (pids.items.len > 0) {
+                _ = self.fg_snapshots.fetchAdd(1, .monotonic);
+                shared = foreground.snapshotChildrenWindows(self.table.alloc, pids.items);
+            }
+        }
+
         var changed = false;
         for (probes.items) |p| {
-            const q = p.child.queryForegroundCommand(self.table.alloc) orelse continue;
+            const q: ForegroundCommand = if (p.shell_pid) |pid| blk: {
+                const t = shared orelse continue; // snapshot failed: keep
+                break :blk switch (foreground.queryWindowsIn(self.table.alloc, t, pid) orelse continue) {
+                    .none => .none,
+                    .cmd => |c| .{ .cmd = c },
+                };
+            } else p.child.queryForegroundCommand(self.table.alloc) orelse continue;
             const cmd: ?[]u8 = switch (q) {
                 .none => null,
                 .cmd => |c| c,
@@ -3781,6 +3832,9 @@ const FakeChild = struct {
     fake_fg: ??[]const u8 = null,
     /// How many times `queryForegroundCommand` was asked (dead-session skip proof).
     fg_queries: usize = 0,
+    /// What `foregroundShellPid` answers (T3023): a pid opts the session into
+    /// the store's shared Windows snapshot; null keeps it on its own query.
+    fake_shell_pid: ?u32 = null,
     /// Stands in for a holder-backed child's stream position (T906). Null keeps
     /// the child answering like every in-process child does — "I have no holder
     /// offset" — so the reconciliation code paths stay off unless a test asks.
@@ -3806,6 +3860,7 @@ const FakeChild = struct {
         .terminate = tm,
         .queryCwd = qcwd,
         .queryForegroundCommand = qfg,
+        .foregroundShellPid = fsp,
         .deliveredOffset = dof,
         .releaseTo = rel,
         .lost = lst,
@@ -3813,6 +3868,10 @@ const FakeChild = struct {
     fn lst(ctx: *anyopaque) bool {
         const self: *FakeChild = @ptrCast(@alignCast(ctx));
         return self.fake_lost;
+    }
+    fn fsp(ctx: *anyopaque) ?u32 {
+        const self: *FakeChild = @ptrCast(@alignCast(ctx));
+        return self.fake_shell_pid;
     }
     fn dof(ctx: *anyopaque) ?u64 {
         const self: *FakeChild = @ptrCast(@alignCast(ctx));
@@ -4935,6 +4994,47 @@ test "SessionStore.refreshForegroundCommands: a failed query keeps the record; a
     live.fake_fg = null;
     store.refreshForegroundCommands();
     try testing.expectEqualStrings("zig build test", s_live.fg_cmd.?);
+}
+
+test "SessionStore.refreshForegroundCommands: twenty Windows sessions share ONE process-table snapshot (T3023)" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = testing.allocator;
+    var prng = std.Random.DefaultPrng.init(0x3023);
+    var clock: MutClock = .{ .ms = 100 };
+    var store = SessionStore.init(alloc, prng.random(), &clock, MutClock.nowFn, 1000);
+    defer store.deinit();
+
+    // Twenty live sessions whose "shell" is this test process: a real pid the
+    // real snapshot can answer for. The test runner spawns nothing, so each
+    // answer is an idle prompt - what matters here is how it was reached.
+    const me: u32 = std.os.windows.GetCurrentProcessId();
+    var fakes: [20]FakeChild = undefined;
+    for (&fakes, 0..) |*f, i| {
+        f.* = .{ .alloc = alloc, .fake_shell_pid = me, .fake_fg = @as(?[]const u8, "never-asked") };
+        _ = try store.table.create(f.child(), @intCast(900 + i), 24, 80, 1024, 100);
+    }
+    // One more that cannot name a shell pid keeps its own per-child query.
+    var own: FakeChild = .{ .alloc = alloc, .fake_fg = @as(?[]const u8, "own query") };
+    const s_own = try store.table.create(own.child(), 950, 24, 80, 1024, 100);
+    defer {
+        for (&fakes) |*f| f.deinit();
+        own.deinit();
+    }
+
+    store.refreshForegroundCommands();
+    try testing.expectEqual(@as(u64, 1), store.fg_snapshots.load(.monotonic));
+    for (&fakes) |*f| try testing.expectEqual(@as(usize, 0), f.fg_queries);
+    try testing.expectEqual(@as(usize, 1), own.fg_queries);
+    try testing.expectEqualStrings("own query", s_own.fg_cmd.?);
+
+    // The next refresh is one more snapshot, not twenty.
+    store.refreshForegroundCommands();
+    try testing.expectEqual(@as(u64, 2), store.fg_snapshots.load(.monotonic));
+
+    // No session able to share: no snapshot at all.
+    for (&fakes) |*f| f.fake_shell_pid = null;
+    store.refreshForegroundCommands();
+    try testing.expectEqual(@as(u64, 2), store.fg_snapshots.load(.monotonic));
 }
 
 test "SessionTable.materialize: fg_cmd survives the reboot floor round-trip (T429)" {

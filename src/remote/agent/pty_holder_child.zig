@@ -385,6 +385,7 @@ const win = struct {
             .queryCwd = queryCwdFn,
             .queryForegroundPid = queryForegroundPidFn,
             .queryForegroundCommand = queryForegroundCommandFn,
+            .foregroundShellPid = foregroundShellPidFn,
             .deliveredOffset = deliveredOffsetFn,
             .releaseTo = releaseToFn,
             .lost = lostFn,
@@ -762,6 +763,16 @@ const win = struct {
                 .none => .none,
                 .cmd => |c| .{ .cmd = c },
             };
+        }
+
+        /// The shell pid the store's shared foreground snapshot answers for
+        /// (T3023); null once the shell is gone, like the query above.
+        fn foregroundShellPidFn(ctx: *anyopaque) ?u32 {
+            const self: *HolderChild = @ptrCast(@alignCast(ctx));
+            self.mutex.lock();
+            defer self.mutex.unlock();
+            if (self.reaped or self.closed or self.exited or self.shell_pid == 0) return null;
+            return self.shell_pid;
         }
 
         // --- terminate ---------------------------------------------------------

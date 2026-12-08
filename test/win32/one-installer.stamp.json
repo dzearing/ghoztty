@@ -1,10 +1,10 @@
 {
     "guard":  "one-installer",
     "script":  "test/win32/one-installer.ps1",
-    "generated":  "2026-12-07T00:20:46-08:00",
-    "commit":  "a0ef7adb08",
+    "generated":  "2026-12-07T20:32:06-08:00",
+    "commit":  "c7247dd201",
     "uncommitted":  [
-                        "relay/README.md"
+                        "src/remote/agent/main.zig"
                     ],
     "files":  {
                   ".claude/commands/release.md":  "d39ba184568b02dbca5deed10f7e5f3b55c5a85b43e3f6c1f5cb557d8b28a2e3",
@@ -13,7 +13,7 @@
                   "relay/deploy/publish-agent.sh":  "2d81df89a033ae30f4a6d693d5e60dd74c5cecaf165ea20b8b81f866e20f4b8c",
                   "relay/deploy/www/index.html":  "760ea43a1e910c1009620fd798003f76e7d1886e126e909f60cb4760dccbbf9f",
                   "relay/README.md":  "d7b8bbd152cd029c787db25ba9ccbe3646abe414e5cdcabe8fd42259c8ababa3",
-                  "src/remote/agent/main.zig":  "41905bef82ad7f16999ad8e4cec0dc496e8fbfea157c79ac5db335c877e27047",
+                  "src/remote/agent/main.zig":  "07f7bba2117afbe397c32283d5bb84e8a4244a41b4dde372d8c728e0566b473b",
                   "test/win32/one-installer.ps1":  "20b16f954121b2913f599bceb36d9e8e3f89b737bb42cf76c6c2bb54cc1b6ae4"
               },
     "code":  {
