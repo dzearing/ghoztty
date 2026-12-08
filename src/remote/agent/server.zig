@@ -910,6 +910,16 @@ pub const Server = struct {
         self.write_cond.signal();
     }
 
+    /// How many more DATA bytes fit in the queue right now. An empty queue
+    /// answers the whole ring's worth, matching `dataQueueHasRoom`'s rule that
+    /// one chunk always goes.
+    fn dataQueueRoom(self: *Server) usize {
+        self.write_mutex.lock();
+        defer self.write_mutex.unlock();
+        if (self.queued_data_bytes == 0) return std.math.maxInt(usize);
+        return self.data_queue_limit -| self.queued_data_bytes;
+    }
+
     /// Whether `len` more bytes of child output fit in the queue. An empty
     /// queue always has room, so one chunk larger than the limit still goes.
     fn dataQueueHasRoom(self: *Server, len: usize) bool {
@@ -1798,9 +1808,22 @@ pub const Server = struct {
         // snapshot deliberately omits scrollback there so the two do not overlap.
         const skip_replay = have_snapshot and (s.gridOnAltScreen() or snapshot_scrollback);
 
+        // Set when the ring replay goes out through the bounded catch-up path
+        // instead of as one frame (T3028); `sent_offset` is then that path's.
+        var replay_deferred = false;
         if (att.last_byte_offset < snapshot_at) {
             const base = s.ring.base_offset;
             var replay_from = att.last_byte_offset;
+            // Bounded (T3028, PA-I14): the replay counts against the DATA
+            // queue's room like every other output byte. With a snapshot to
+            // follow it must go out first and in one piece, so a queue that
+            // cannot hold all of it gets the NEWEST part that fits, and the
+            // trimmed head is reported below like any other lost gap.
+            if (!skip_replay and have_snapshot) {
+                const room = self.dataQueueRoom();
+                if (snapshot_at - @max(replay_from, base) > room)
+                    replay_from = snapshot_at - room;
+            }
             // T621: not on a scrollback-bearing fresh attach. The client is not
             // resuming from a point we lost — it never had one — and the number
             // this would print is the whole ring base, a "lost during disconnect"
@@ -1808,11 +1831,12 @@ pub const Server = struct {
             // getting is the emulator's retained history, whose depth the ring
             // base does not describe. (It was invisible in practice anyway: the
             // repaint's own ED2 erases the two lines it writes.)
-            if (replay_from < base and !snapshot_scrollback) {
-                // The exact resume point was evicted. Emit a marker for the
-                // genuinely-lost deep scrollback ABOVE the visible screen, then
-                // replay from the oldest byte we still have.
-                const lost = base - att.last_byte_offset;
+            if (@max(replay_from, base) > att.last_byte_offset and !snapshot_scrollback) {
+                // The exact resume point was evicted (or trimmed for room,
+                // T3028). Emit a marker for the genuinely-lost deep scrollback
+                // ABOVE the visible screen, then replay from the oldest byte we
+                // still have.
+                const lost = @max(replay_from, base) - att.last_byte_offset;
                 var marker_buf: [96]u8 = undefined;
                 const marker = std.fmt.bufPrint(
                     &marker_buf,
@@ -1826,7 +1850,14 @@ pub const Server = struct {
                 if (marker.len > 0) self.sendRepaint(s.channel, att.last_byte_offset, marker) catch {};
             }
             if (replay_from < base) replay_from = base;
-            if (!skip_replay) {
+            if (!skip_replay and !have_snapshot) {
+                // Nothing follows the replay, so it can wait for room like a
+                // paused viewer's gap: the catch-up path sends what fits now,
+                // in order, and the writer calls back for the rest (T3028).
+                s.sent_offset = replay_from;
+                self.catchUpLocked(s);
+                replay_deferred = true;
+            } else if (!skip_replay) {
                 const want: usize = @intCast(snapshot_at - replay_from);
                 if (want > 0) {
                     const buf = self.allocDataPayload(want) catch return;
@@ -1867,8 +1898,9 @@ pub const Server = struct {
             }
         }
         // This viewer now has everything up to S; live output continues from there
-        // (and a FLOW resume catches up from here — `catchUpLocked`).
-        s.sent_offset = snapshot_at;
+        // (and a FLOW resume catches up from here — `catchUpLocked`). A deferred
+        // replay owns `sent_offset` already: it stands at what has been framed.
+        if (!replay_deferred) s.sent_offset = snapshot_at;
     }
 
     fn handleResize(self: *Server, channel: u128, payload: []const u8) void {
@@ -2614,18 +2646,16 @@ pub const Server = struct {
         // relaunch geometry, before the child's first byte, exactly like a viewer.
         rs.setGeometry(req.rows, req.cols);
         if (replay_buf) |rb| rs.feedEmulator(dataPayloadBody(rb)[0..replay_n]);
-        // The replay below delivers everything up to the current tail.
-        rs.sent_offset = rs.out_offset.value;
+        if (replay_buf) |rb| self.alloc.free(rb);
+        // Replay the preloaded scrollback + divider through the bounded
+        // catch-up path (T3028, PA-I14): it counts against the DATA queue's
+        // room, goes out in order before any live child output (live output
+        // waits while `sent_offset` is behind), and whatever does not fit now
+        // follows as the writer drains instead of growing the queue past its
+        // bound. Done under the store lock, before the child's reader exists.
+        rs.sent_offset = replay_lo;
+        self.catchUpLocked(rs);
         self.store.mutex.unlock();
-
-        // Replay the preloaded scrollback + divider first (outside the lock), so
-        // its DATA frames are queued ahead of any live child output.
-        if (replay_buf) |rb| {
-            if (replay_n > 0)
-                self.enqueueDataPayload(.data, channel, replay_lo, rb, replay_n) catch {}
-            else
-                self.alloc.free(rb);
-        }
 
         // Arm the durability gate before the reader exists, exactly as the OPEN
         // path does (T911) — a relaunched session gets a brand-new holder, and
@@ -2645,16 +2675,19 @@ pub const Server = struct {
             // suppresses its own snapshot-less divider (no double marker). This
             // means a real SNAPSHOT, sampled BEFORE any `notice` was appended —
             // a notice on an otherwise-empty ring must not read as scrollback.
-            .replayed = had_snapshot and replay_n > 0,
+            .replayed = had_snapshot and replay_len > 0,
             // Width the replayed bytes were drawn at (0 when unknown) so the client
             // can replay at that width then reflow — see Relaunched.replay_cols.
-            .replay_cols = if (had_snapshot and replay_n > 0) replay_cols else 0,
-            .replay_rows = if (had_snapshot and replay_n > 0) replay_rows else 0,
-            // Where the respawned child's own output starts (T1264). Unlike
+            .replay_cols = if (had_snapshot and replay_len > 0) replay_cols else 0,
+            .replay_rows = if (had_snapshot and replay_len > 0) replay_rows else 0,
+            // Where the respawned child's own output starts (T1264). The whole
+            // `[replay_lo, tail)` span is delivered by the catch-up above, now
+            // or as the writer drains (T3028), so it is the span's length that
+            // counts here, not what the emulator copy managed to slice. Unlike
             // `replayed` this counts EVERYTHING queued ahead of it — divider and
             // notice included — because it is a stream position, not a claim
             // about scrollback.
-            .replay_bytes = replay_lo + replay_n,
+            .replay_bytes = replay_lo + replay_len,
             .tty = tty_copy,
         }) catch {};
 
@@ -7546,6 +7579,245 @@ test "a full outbound queue holds output in the ring and delivers it in order wh
     const dp = try protocol.DataPayload.decode(d.payload);
     try testing.expectEqual(@as(u64, total + 4), dp.byte_offset);
     try testing.expectEqualSlices(u8, "LIVE", dp.bytes);
+}
+
+test "T3028: an ATTACH replay to a viewer whose queue is full waits for room and arrives whole, in order" {
+    // PA-I14: the attach gap-fill used to be framed as one DATA frame of up
+    // to a whole ring, whatever the queue held. With no snapshot to follow it
+    // now goes through the catch-up path: nothing past the bound is queued,
+    // and the replay follows, in order, once the viewer reads again.
+    const alloc = testing.allocator;
+    var clock: TestClock = .{};
+    var fc: FakeChild = .{ .alloc = alloc };
+    defer fc.deinit();
+    var kids = [_]*FakeChild{&fc};
+    var sp: FakeSpawner = .{ .children = &kids };
+    var prng = std.Random.DefaultPrng.init(3028);
+
+    var h = try Harness.init(alloc, .raw, &clock, &sp, 1024 * 1024, prng.random());
+    defer h.deinit();
+    try h.server.start();
+    try h.client.handshake();
+    _ = try h.server.waitHandshake();
+    const o = try doOpen(&h, .{ .rows = 24, .cols = 80 });
+
+    const total = catch_up_chunk * 3 + 1000;
+    const printed = try alloc.alloc(u8, total);
+    defer alloc.free(printed);
+    for (printed, 0..) |*b, i| b.* = @intCast('a' + (i % 26));
+    h.server.onChildOutput(o.channel, printed);
+    {
+        // Drain the live copy.
+        var at: usize = 0;
+        while (at < total) {
+            const d = (try h.client.nextData()).?;
+            at += (try protocol.DataPayload.decode(d.payload)).bytes.len;
+        }
+    }
+
+    // The viewer stops reading, then re-attaches from the very start.
+    h.server.write_mutex.lock();
+    h.server.queued_data_bytes = data_queue_high_water;
+    h.server.write_mutex.unlock();
+    var id_buf: [32]u8 = o.id;
+    try h.client.sendControlJson(.attach, protocol.control_channel, protocol.Attach{
+        .session_id = id_buf[0..],
+        .rows = 24,
+        .cols = 80,
+    });
+    _ = try h.client.waitControl(.attached);
+
+    // Nothing was queued past the bound; the session knows it is behind.
+    {
+        h.server.write_mutex.lock();
+        defer h.server.write_mutex.unlock();
+        try testing.expectEqual(data_queue_high_water, h.server.queued_data_bytes);
+        for (h.server.write_queue.items) |f| try testing.expect(f.stream != .data);
+    }
+    {
+        h.server.store.mutex.lock();
+        defer h.server.store.mutex.unlock();
+        const s = h.server.store.table.getByChannel(o.channel).?;
+        try testing.expectEqual(@as(u64, 0), s.sent_offset);
+    }
+
+    // Room again: the next output has the writer catch the replay up.
+    h.server.write_mutex.lock();
+    h.server.queued_data_bytes = 0;
+    h.server.write_mutex.unlock();
+    h.server.onChildOutput(o.channel, "TAIL");
+
+    const got = try alloc.alloc(u8, total + 4);
+    defer alloc.free(got);
+    var at: usize = 0;
+    while (at < total + 4) {
+        const d = (try h.client.nextData()).?;
+        const dp = try protocol.DataPayload.decode(d.payload);
+        try testing.expectEqual(@as(u64, at), dp.byte_offset);
+        @memcpy(got[at .. at + dp.bytes.len], dp.bytes);
+        at += dp.bytes.len;
+    }
+    try testing.expectEqualSlices(u8, printed, got[0..total]);
+    try testing.expectEqualSlices(u8, "TAIL", got[total..]);
+}
+
+test "T3028: an ATTACH replay ahead of a snapshot is trimmed to the room left, and the trimmed head is reported" {
+    // With a grid snapshot to follow, the replay must go out first and in one
+    // piece, so it cannot wait. A queue with little room gets the newest part
+    // of the gap that fits, behind the usual lost-bytes marker.
+    const alloc = testing.allocator;
+    var clock: TestClock = .{};
+    var fc: FakeChild = .{ .alloc = alloc };
+    defer fc.deinit();
+    var kids = [_]*FakeChild{&fc};
+    var sp: FakeSpawner = .{ .children = &kids };
+    var prng = std.Random.DefaultPrng.init(30282);
+
+    var h = try Harness.init(alloc, .raw, &clock, &sp, 1024 * 1024, prng.random());
+    defer h.deinit();
+    try h.server.start();
+    const caps = [_][]const u8{ protocol.capability.close_session, protocol.capability.grid_snapshot };
+    try h.client.handshakeCaps(&caps);
+    _ = try h.server.waitHandshake();
+    const o = try doOpen(&h, .{ .rows = 24, .cols = 80 });
+
+    const total: usize = 20_000;
+    const printed = try alloc.alloc(u8, total);
+    defer alloc.free(printed);
+    for (printed, 0..) |*b, i| b.* = if (i % 80 == 79) '\n' else @intCast('a' + (i % 26));
+    h.server.onChildOutput(o.channel, printed);
+    {
+        var at: usize = 0;
+        while (at < total) {
+            const d = (try h.client.nextData()).?;
+            at += (try protocol.DataPayload.decode(d.payload)).bytes.len;
+        }
+    }
+
+    // 1000 bytes of room left; the client resumes from offset 100.
+    const room: usize = 1000;
+    h.server.write_mutex.lock();
+    h.server.queued_data_bytes = data_queue_high_water - room;
+    h.server.write_mutex.unlock();
+    var id_buf: [32]u8 = o.id;
+    try h.client.sendControlJson(.attach, protocol.control_channel, protocol.Attach{
+        .session_id = id_buf[0..],
+        .rows = 24,
+        .cols = 80,
+        .last_byte_offset = 100,
+    });
+    _ = try h.client.waitControl(.attached);
+
+    // The marker names the trimmed head, anchored at the resume point...
+    const m = (try h.client.nextData()).?;
+    const mp = try protocol.DataPayload.decode(m.payload);
+    try testing.expectEqual(@as(u64, 100), mp.byte_offset);
+    var want_buf: [96]u8 = undefined;
+    const want_marker = try std.fmt.bufPrint(&want_buf, "\r\n[ghoztty: {d} bytes of scrollback lost during disconnect]\r\n", .{total - room - 100});
+    try testing.expectEqualSlices(u8, want_marker, mp.bytes);
+    // ...then the newest `room` bytes of the gap, ending at S. (The snapshot
+    // repaint rides plain DATA at S for this peer, so the writer may have
+    // merged it onto the end of this frame.)
+    const r = (try h.client.nextData()).?;
+    const rp = try protocol.DataPayload.decode(r.payload);
+    try testing.expectEqual(@as(u64, total - room), rp.byte_offset);
+    try testing.expect(std.mem.startsWith(u8, rp.bytes, printed[total - room ..]));
+}
+
+test "T3028: a RELAUNCH replay to a viewer whose queue is full waits for room and arrives whole, before live output" {
+    const ring_snapshot = @import("ring_snapshot.zig");
+    const alloc = testing.allocator;
+    var clock: TestClock = .{ .ms = 100 };
+    var fc: FakeChild = .{ .alloc = alloc };
+    defer fc.deinit();
+    var kids = [_]*FakeChild{&fc};
+    var sp: FakeSpawner = .{ .children = &kids };
+    var prng = std.Random.DefaultPrng.init(30283);
+
+    var h = try Harness.init(alloc, .raw, &clock, &sp, 1 << 16, prng.random());
+    var tmp = testing.tmpDir(.{});
+    const dir_path = try tmp.dir.realpathAlloc(alloc, ".");
+    const meta = try std.fs.path.join(alloc, &.{ dir_path, "sessions.json" });
+    const rings = try std.fs.path.join(alloc, &.{ dir_path, "rings" });
+    h.store.meta_path = meta;
+    h.store.rings_dir = rings;
+    // Deinit before freeing the borrowed paths (see the reboot-replay test).
+    defer {
+        h.deinit();
+        alloc.free(rings);
+        alloc.free(meta);
+        alloc.free(dir_path);
+        tmp.cleanup();
+    }
+
+    const rec_id = "fedcfedcfedcfedcfedcfedcfedcfedc";
+    const scrollback = "line-one\r\nline-two\r\n";
+    {
+        const recs = [_]@import("session_meta.zig").Record{.{ .id = rec_id, .argv = "sleep 600", .pinned = true, .created_ms = 50 }};
+        const body = try @import("session_meta.zig").serialize(alloc, &recs);
+        defer alloc.free(body);
+        try @import("session_meta.zig").writeAtomic(alloc, meta, body);
+        const rp = try ring_snapshot.pathFor(alloc, rings, rec_id);
+        defer alloc.free(rp);
+        try ring_snapshot.writeAtomic(alloc, rp, 0, 80, 24, scrollback);
+    }
+    try testing.expectEqual(@as(usize, 1), h.store.loadPersisted(1 << 16));
+
+    try h.server.start();
+    try h.client.handshake();
+    _ = try h.server.waitHandshake();
+    try h.client.sendControlJson(.attach, protocol.control_channel, protocol.Attach{
+        .session_id = rec_id,
+        .rows = 24,
+        .cols = 80,
+    });
+    const channel = (try h.client.waitControl(.attached)).channel;
+
+    // The viewer stops reading before it asks for the relaunch.
+    h.server.write_mutex.lock();
+    h.server.queued_data_bytes = data_queue_high_water;
+    h.server.write_mutex.unlock();
+    try h.client.sendControlJson(.relaunch, protocol.control_channel, protocol.Relaunch{
+        .session_id = rec_id,
+        .rows = 24,
+        .cols = 80,
+    });
+    const rf = try h.client.waitControl(.relaunched);
+    var parsed = try protocol.parseJson(protocol.Relaunched, alloc, rf.payload);
+    defer parsed.deinit();
+    try testing.expect(parsed.value.ok and parsed.value.replayed);
+    const replay_end = parsed.value.replay_bytes;
+    try testing.expect(replay_end > 0);
+
+    // Nothing was queued past the bound, and the session waits at offset 0.
+    {
+        h.server.write_mutex.lock();
+        defer h.server.write_mutex.unlock();
+        try testing.expectEqual(data_queue_high_water, h.server.queued_data_bytes);
+        for (h.server.write_queue.items) |f| try testing.expect(f.stream != .data);
+    }
+    {
+        h.server.store.mutex.lock();
+        defer h.server.store.mutex.unlock();
+        try testing.expectEqual(@as(u64, 0), h.server.store.table.getByChannel(channel).?.sent_offset);
+    }
+
+    // Room again: the child's first output brings the replay, then itself.
+    h.server.write_mutex.lock();
+    h.server.queued_data_bytes = 0;
+    h.server.write_mutex.unlock();
+    h.server.onChildOutput(channel, "fresh$ ");
+
+    var got: std.ArrayList(u8) = .empty;
+    defer got.deinit(alloc);
+    while (got.items.len < replay_end + 7) {
+        const d = (try h.client.nextData()).?;
+        const dp = try protocol.DataPayload.decode(d.payload);
+        try testing.expectEqual(@as(u64, got.items.len), dp.byte_offset);
+        try got.appendSlice(alloc, dp.bytes);
+    }
+    try testing.expect(std.mem.startsWith(u8, got.items, "line-one\r\nline-two"));
+    try testing.expectEqualSlices(u8, "fresh$ ", got.items[replay_end..]);
 }
 
 test "named pipe: a viewer that stops reading while a pane floods keeps the queue bounded and catches up with no gap" {

@@ -113,6 +113,17 @@ pub const Stream = struct {
 /// Which of the two SSH channels a queued frame is destined for.
 const StreamId = enum { control, data };
 
+/// Bytes of frame payload the outbound queue may hold before it refuses more
+/// (T3028, PA-I14). The writer drains it into the agent's pipe or socket; a
+/// peer that stops reading (wedged, or the relay stalled) used to let every
+/// keystroke, paste and ping pile up here with no limit. Past this the frame is
+/// refused with `error.WriteQueueFull` - `writeInput` fails and the pane's
+/// input offset does not advance, so nothing the agent later reads has a hole
+/// in it. An empty queue always takes a frame, so one paste larger than the
+/// limit still goes. Sized well above anything a healthy link queues: a
+/// multi-megabyte paste over a slow relay is the largest legitimate backlog.
+pub const write_queue_limit: usize = 16 * 1024 * 1024;
+
 /// A control-frame handler invoked by the control reader for every inbound
 /// control frame AFTER the handshake. `frame.payload` borrows the reader's buffer
 /// and is valid ONLY for the duration of the call — copy it out to retain it.
@@ -1211,6 +1222,15 @@ pub const Connection = struct {
     write_cond: std.Thread.Condition = .{},
     /// FIFO of frames awaiting the writer. Guarded by `write_mutex`.
     write_queue: std.ArrayList(OutFrame) = .empty,
+    /// Payload bytes queued or held by the writer's in-flight batch, held to
+    /// `queue_limit_bytes` (T3028). Guarded by `write_mutex`.
+    queued_bytes: usize = 0,
+    /// The bound `queued_bytes` is held to. Always `write_queue_limit` in
+    /// production; a field so a test can reach it without queueing 16 MiB.
+    queue_limit_bytes: usize = write_queue_limit,
+    /// Set while frames are being refused, so the refusal is logged once per
+    /// episode rather than once per keystroke. Guarded by `write_mutex`.
+    queue_full_logged: bool = false,
 
     // --- Handshake ------------------------------------------------------------
     /// Set by the control reader once the peer HELLO has been read and negotiated.
@@ -2081,12 +2101,26 @@ pub const Connection = struct {
             return;
         }
         errdefer self.alloc.free(owned);
+        // Bounded (T3028): a peer that stops reading must not let this queue
+        // grow without limit. An empty queue always has room, so one frame
+        // larger than the limit still goes.
+        if (self.queued_bytes > 0 and self.queued_bytes + owned.len > self.queue_limit_bytes) {
+            if (!self.queue_full_logged) {
+                self.queue_full_logged = true;
+                std.log.scoped(.remote_conn).warn(
+                    "outbound queue full ({d} bytes queued, limit {d}): the agent is not reading; refusing frames until it drains",
+                    .{ self.queued_bytes, self.queue_limit_bytes },
+                );
+            }
+            return error.WriteQueueFull;
+        }
         try self.write_queue.append(self.alloc, .{
             .stream = stream,
             .ftype = ftype,
             .channel = channel,
             .payload = owned,
         });
+        self.queued_bytes += owned.len;
         self.write_cond.signal();
     }
 
@@ -2154,6 +2188,7 @@ pub const Connection = struct {
         // payloads it would have freed. After a normal run the queue is empty.
         for (self.write_queue.items) |f| self.alloc.free(f.payload);
         self.write_queue.clearRetainingCapacity();
+        self.queued_bytes = 0;
 
         // Unblock anyone still waiting on the handshake (e.g. shutdown before the
         // peer HELLO arrived) so they don't hang. Leaves a prior result intact.
@@ -3333,9 +3368,14 @@ pub const Connection = struct {
     /// and enqueue it on the data stream. The offset advances by `bytes.len` so the
     /// agent can resync the client→agent stream. Safe to call from the pane's IO
     /// thread (the only writer of `pane.out_offset`).
+    ///
+    /// Fails with `error.WriteQueueFull` when the agent has stopped reading and
+    /// the outbound queue is at its bound (T3028). The offset advances only once
+    /// the frame is queued, so a refused write leaves no hole in the stream.
     pub fn writeInput(self: *Connection, pane: *Pane, bytes: []const u8) !void {
-        const offset = pane.out_offset.advance(bytes.len);
+        const offset = pane.out_offset.value;
         try self.writeData(pane.id, offset, bytes);
+        _ = pane.out_offset.advance(bytes.len);
     }
 
     /// Emit `FLOW{resume}` for `channel` (§3.4 consumer-side counterpart to the
@@ -3941,6 +3981,8 @@ pub const Connection = struct {
             const done = self.closed and batch.items.len == 0;
             self.write_mutex.unlock();
 
+            var batch_bytes: usize = 0;
+            for (batch.items) |f| batch_bytes += f.payload.len;
             for (batch.items) |f| {
                 // Assign seq at send time (single writer ⇒ seq order == wire order).
                 const frame: protocol.Frame = .{
@@ -3965,6 +4007,15 @@ pub const Connection = struct {
                 self.alloc.free(f.payload);
             }
             batch.clearRetainingCapacity();
+            if (batch_bytes > 0) {
+                // The batch is on the wire (or dropped with a dead link): give
+                // its room back. Counted until now, so a writer blocked in
+                // `writeAll` on a wedged peer still holds the queue to its bound.
+                self.write_mutex.lock();
+                self.queued_bytes -|= batch_bytes;
+                if (self.queued_bytes == 0) self.queue_full_logged = false;
+                self.write_mutex.unlock();
+            }
 
             if (done) break;
         }
@@ -8160,6 +8211,69 @@ test "writeInput: bytes reach the agent as DATA with monotonic byte_offset" {
     const dp2 = try protocol.DataPayload.decode(f2.payload);
     try testing.expectEqual(@as(u64, 5), dp2.byte_offset); // advanced by "hello".len
     try testing.expectEqualStrings("world!", dp2.bytes);
+
+    h.conn.closeChannel(pane);
+}
+
+test "writeInput: a full outbound queue refuses the write and leaves the input offset where it was (T3028)" {
+    // PA-I14: an agent that stops reading used to let every keystroke, paste
+    // and ping pile up in this queue with no limit. Past the bound the write
+    // now fails, and since the frame was never queued the pane's offset must
+    // not move - otherwise the agent would see a hole in the input stream.
+    const alloc = testing.allocator;
+    const h = try LifecycleHarness.create(alloc);
+    defer h.destroy();
+    try h.start();
+
+    const pane = try h.conn.openChannel(.{ .rows = 24, .cols = 80 });
+    try test_util.waitEvent(&h.agent.saw_request);
+
+    // Stand in for an agent that has stopped reading: the queue is at its
+    // bound (the loopback never blocks the writer). A paste-sized write is
+    // larger than anything the writer could still be giving back.
+    h.conn.write_mutex.lock();
+    h.conn.queued_bytes = h.conn.queue_limit_bytes;
+    h.conn.write_mutex.unlock();
+    var paste: [4096]u8 = undefined;
+    @memset(&paste, 'p');
+    try testing.expectError(error.WriteQueueFull, h.conn.writeInput(pane, &paste));
+    try testing.expectEqual(@as(u64, 0), pane.out_offset.value);
+
+    // The agent reads again: the next write goes, at the offset the refused
+    // one never took.
+    h.conn.write_mutex.lock();
+    h.conn.queued_bytes = 0;
+    h.conn.write_mutex.unlock();
+    try h.conn.writeInput(pane, "after");
+    const f = (try h.data_agent.nextFrame()) orelse return error.NoData;
+    const dp = try protocol.DataPayload.decode(f.payload);
+    try testing.expectEqual(@as(u64, 0), dp.byte_offset);
+    try testing.expectEqualStrings("after", dp.bytes);
+    try testing.expectEqual(@as(u64, 5), pane.out_offset.value);
+
+    h.conn.closeChannel(pane);
+}
+
+test "outbound queue: an empty queue still takes one frame larger than the bound (T3028)" {
+    const alloc = testing.allocator;
+    const h = try LifecycleHarness.create(alloc);
+    defer h.destroy();
+    try h.start();
+    const pane = try h.conn.openChannel(.{ .rows = 24, .cols = 80 });
+    try test_util.waitEvent(&h.agent.saw_request);
+
+    h.conn.write_mutex.lock();
+    h.conn.queue_limit_bytes = 16;
+    h.conn.write_mutex.unlock();
+    // Bigger than the bound, into an empty queue: it goes (one paste is
+    // never refused outright). Read it back so the writer has given its room
+    // back before the next step.
+    var big: [64]u8 = undefined;
+    @memset(&big, 'b');
+    try h.conn.writeInput(pane, &big);
+    const f = (try h.data_agent.nextFrame()) orelse return error.NoData;
+    try testing.expectEqual(@as(usize, 64), (try protocol.DataPayload.decode(f.payload)).bytes.len);
+    try testing.expectEqual(@as(u64, 64), pane.out_offset.value);
 
     h.conn.closeChannel(pane);
 }
