@@ -1,10 +1,9 @@
 {
     "guard":  "go-loop",
     "script":  "test/win32/go-loop-guard.ps1",
-    "generated":  "2026-12-07T18:33:32-08:00",
-    "commit":  "22329e43aa",
+    "generated":  "2026-12-08T15:19:03-08:00",
+    "commit":  "d37df59a45",
     "uncommitted":  [
-                        "scripts/go-loop-pane-probe.ps1",
                         "test/win32/go-loop-guard.ps1"
                     ],
     "files":  {
@@ -24,6 +23,6 @@
                   "scripts/lib/UserAlert.ps1":  "785ec9f42291ab67113193989a0a59f2f576c2cc2801fb26cbf7217edd346563",
                   "scripts/loop-session.ps1":  "40bf602b8d9867a42b98e872161298c6403507ff93c12bc0d321fe2f1aee5e94",
                   "scripts/stamp-merge.ps1":  "9cac1de32cf4554fbc4070e374cbe163e5b34cf164564499b002c0b3b6a67f3a",
-                  "test/win32/go-loop-guard.ps1":  "332234e74e82367add5a50c343888e28e587d7fa148c755dfd6f92a1ffb61697"
+                  "test/win32/go-loop-guard.ps1":  "1a230c0a704b6f47fbdde3a1c85a38135ee12dc4b0fb277b770ae07f047acdb7"
               }
 }

@@ -3226,12 +3226,16 @@ function ZHealthReq([string]$json, [string]$request, [string]$repo) {
 }
 
 # Measured against the REAL repo, because the count is a git question: a
-# watermark pointing three commits back must read ok+3, not ok.
+# watermark pointing back at HEAD~3 must read ok+<n>, not ok. n is asked of
+# git rather than assumed to be 3 (T3082): HEAD~3 walks first parents only,
+# so when one of those three is a merge, <wm>..HEAD also holds every commit
+# the merge brought in - all of them genuinely stranded, and all counted.
 $zBehindCommit = (& git -C $Repo rev-parse --short HEAD~3 2>$null)
 if ($LASTEXITCODE -eq 0 -and $zBehindCommit) {
     $zBehindCommit = $zBehindCommit.Trim()
+    $zBehindN = [int]((& git -C $Repo rev-list --count "$zBehindCommit..HEAD" 2>$null) | Select-Object -Last 1)
     $z = ZHealthReq "{`"date`":`"2026-09-03`",`"at`":`"2026-09-03T06:10:00-07:00`",`"tag`":`"win-v1.36.2`",`"commit`":`"$zBehindCommit`",`"result`":`"published`"}" $null $Repo
-    Assert 'Z8 a release three commits behind HEAD reads ok+3, not ok' ($z -match 'publish=ok\+3\b')
+    Assert "Z8 a release three first-parent commits behind HEAD reads ok+$zBehindN (git's count), not ok" (($zBehindN -ge 3) -and ($z -match "publish=ok\+$zBehindN\b"))
 
     $zHead = (& git -C $Repo rev-parse --short HEAD).Trim()
     $z = ZHealthReq "{`"date`":`"2026-09-03`",`"at`":`"2026-09-03T06:10:00-07:00`",`"tag`":`"win-v1.36.2`",`"commit`":`"$zHead`",`"result`":`"published`"}" $null $Repo
