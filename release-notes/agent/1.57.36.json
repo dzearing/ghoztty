@@ -1,0 +1,10 @@
+{
+  "version": "1.57.36",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "The session service checks what each tab is running with one process listing per refresh, not one per tab." },
+        { "text": "The session service reuses one wait event per direction on each pipe connection instead of making one for every read and write." }
+      ] }
+  ]
+}

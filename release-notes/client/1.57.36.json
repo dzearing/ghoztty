@@ -1,0 +1,22 @@
+{
+  "version": "1.57.36",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Tucked-pane strips no longer remake their fonts and brushes on every paint." },
+        { "text": "The key-state pill and read-only badge stop redrawing on every move, and the pill's dots pause while nobody can see the window." },
+        { "text": "Tab strip, sidebar and banner repaints stop making and throwing away brushes and pens." },
+        { "text": "A terminal pane that fails to open gives back its sync events, and a failed new tab frees its pane." },
+        { "text": "Closing a pane on the default drawing path no longer keeps its window parked for reuse." },
+        { "text": "+read formats only the end of a pane's screen, not its whole scrollback." },
+        { "text": "The machine chooser's polling and the agent-setup checks reuse one parked thread instead of creating a new OS thread each time." },
+        { "text": "A pane that closes with a settings change or backdrop still queued frees it instead of leaking it." },
+        { "text": "Closing a window takes its open dialogs with it on every path, including +close --force." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A new window or split waits for its pane's session without nudging the UI thread every 15 ms." },
+        { "text": "A cold start no longer waits a tenth of a second for its background process, and reading the process's version moved off the window thread." }
+      ] }
+  ]
+}
