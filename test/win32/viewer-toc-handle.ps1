@@ -20,6 +20,17 @@
 #      same pixel at rest is the card's neutral rim, and the paint log names
 #      the drag's full-strength bar;
 #   D. after the release the last bar painted is `none`.
+#   E. over a 2,000-file diff (T3053) a width drag stays under a frame: each
+#      move runs NO text measures (a tree row's side labels are the same width
+#      at every card width; before T3053 a move re-measured ~6,000 of them),
+#      a move paints the card ONCE (a second full paint per move went with
+#      T3053), and the worst move - the debug log's `drag move us=`, which
+#      includes the resized card's synchronous repaint - stays under two
+#      frames. Two, because this is a Debug build: its unoptimized pixel loop
+#      re-renders the card backdrop at ~5-7 ms a move (an optimized build has
+#      no debug log to time; measured 2026-12-08: 26.6 ms worst with the
+#      re-measure forced back on, 15-18 ms without). The measure count is the
+#      tooth; the bound catches a regression of a different shape.
 #
 #   powershell -NoProfile -File test\win32\viewer-toc-handle.ps1
 #
@@ -194,6 +205,99 @@ try {
     [void](Send-TestMouse -Window $vtop -Target $toc -X ($bx - ($rc2.Width - $rc.Width)) -Y $hy -Action up)
     Start-Sleep -Milliseconds 300
 
+    Write-Host '== E: a width drag over a 2,000-file diff stays under a frame (T3053)'
+    # A scratch repository whose one commit adds 2,000 files in 40 folders.
+    $script:bigRepo = Join-Path $env:TEMP "ghoztty-t3053-diff-$PID"
+    New-Item -ItemType Directory -Force -Path $script:bigRepo | Out-Null
+    for ($d = 0; $d -lt 40; $d++) {
+        $pkgDir = Join-Path $script:bigRepo ("pkg{0:D2}" -f $d)
+        New-Item -ItemType Directory -Force -Path $pkgDir | Out-Null
+        for ($f = 0; $f -lt 50; $f++) {
+            [IO.File]::WriteAllText((Join-Path $pkgDir ("module_file_{0:D3}.txt" -f $f)), "line $d $f`n")
+        }
+    }
+    & git -C $script:bigRepo init -q 2>&1 | Out-Null
+    & git -C $script:bigRepo -c user.name=t -c user.email=t@example.invalid -c core.autocrlf=false add -A 2>&1 | Out-Null
+    & git -C $script:bigRepo -c user.name=t -c user.email=t@example.invalid commit -q -m big 2>&1 | Out-Null
+    $bigSha = (& git -C $script:bigRepo rev-parse HEAD 2>$null | Out-String).Trim()
+    Assert ($bigSha -match '^[0-9a-f]{40}$') "E the 2,000-file scratch commit exists ($bigSha)"
+
+    $r = Invoke-Verb @('+new-window', '--target=tocbig', "--view=git-diff:$bigSha",
+        "--working-directory=$script:bigRepo")
+    # Wait for the new viewer window, then for its file card to show in the
+    # gutter at the widened size (the diff is listed asynchronously).
+    $btop = [IntPtr]::Zero
+    $btoc = [IntPtr]::Zero
+    $sized = $false
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline -and -not ($btoc -ne [IntPtr]::Zero -and (Test-TestWindowVisible -Window $btoc))) {
+        if ($btop -eq [IntPtr]::Zero) {
+            foreach ($t in @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyWindow')) {
+                if ([IntPtr]$t.Hwnd -eq $vtop) { continue }
+                if (@(Get-TestChildWindows -Window ([IntPtr]$t.Hwnd) -Class 'GhozttyViewer').Count -ge 1) {
+                    $btop = [IntPtr]$t.Hwnd
+                }
+            }
+        }
+        if ($btop -ne [IntPtr]::Zero -and -not $sized) {
+            Set-TestWindowSize -Window $btop -Width 1400 -Height 900 | Out-Null
+            $sized = $true
+        }
+        if ($btop -ne [IntPtr]::Zero) {
+            foreach ($v in @(Get-TestChildWindows -Window $btop -Class 'GhozttyViewer')) {
+                foreach ($c in @(Get-TestChildWindows -Window ([IntPtr]$v.Hwnd) -Class 'GhozttyViewerTOC')) {
+                    $btoc = [IntPtr]$c.Hwnd
+                }
+            }
+        }
+        Start-Sleep -Milliseconds 200
+    }
+    Assert ($r.Code -eq 0 -and $btoc -ne [IntPtr]::Zero -and (Test-TestWindowVisible -Window $btoc)) `
+        "E the diff viewer opened with its file card in the gutter (exit $($r.Code))"
+    if ($btoc -ne [IntPtr]::Zero) {
+        $brc = Get-TestWindowRect -Window $btoc
+        $bhx = $brc.Right - (Px 12) - 1
+        $bhy = $brc.Top + (Px 60)
+        $bDip = ($brc.Width / $script:scale) - 24
+        $bdir = if ($bDip + 80 -gt 450) { -1 } else { 1 }
+        $from = Get-LogCount
+        [void](Send-TestMouse -Window $btop -Target $btoc -X $bhx -Y $bhy -Action move)
+        Start-Sleep -Milliseconds 150   # settle: pacing - the hover lands before the press, as a hand's would
+        [void](Send-TestMouse -Window $btop -Target $btoc -X $bhx -Y $bhy -Action down)
+        for ($k = 1; $k -le 8; $k++) {
+            [void](Send-TestMouse -Window $btop -Target $btoc -X ($bhx + (Px (10 * $k * $bdir))) -Y $bhy -Action move)
+            Start-Sleep -Milliseconds 120   # settle: pacing - one drag move per paint, the cadence being timed
+        }
+        [void](Send-TestMouse -Window $btop -Target $btoc -X ($bhx + (Px (80 * $bdir))) -Y $bhy -Action up)
+        Start-Sleep -Milliseconds 400   # settle: quiet interval - the release's own paint lands before the log is read
+        # Put the remembered width back.
+        $bx2 = $bhx + (Px (80 * $bdir))
+        [void](Send-TestMouse -Window $btop -Target $btoc -X $bx2 -Y $bhy -Action down)
+        [void](Send-TestMouse -Window $btop -Target $btoc -X $bhx -Y $bhy -Action move)
+        Start-Sleep -Milliseconds 150   # settle: pacing - the move lands before the release
+        [void](Send-TestMouse -Window $btop -Target $btoc -X $bhx -Y $bhy -Action up)
+        Start-Sleep -Milliseconds 300   # settle: quiet interval - the width save lands before the log is read
+
+        $lines = @(Get-LogSince $from)
+        $moves = @($lines | ForEach-Object {
+            if ($_ -match 'drag move us=(\d+) measures=(\d+) rows=(\d+)') {
+                [pscustomobject]@{ Us = [int]$Matches[1]; Measures = [int]$Matches[2]; Rows = [int]$Matches[3] }
+            } })
+        $paints = @($lines | ForEach-Object { if ($_ -match 'drag paint us=(\d+)') { [int]$Matches[1] } })
+        $worstMove = if ($moves.Count) { ($moves | Measure-Object -Property Us -Maximum).Maximum } else { -1 }
+        $worstPaint = if ($paints.Count) { ($paints | Measure-Object -Maximum).Maximum } else { -1 }
+        $maxMeasures = if ($moves.Count) { ($moves | Measure-Object -Property Measures -Maximum).Maximum } else { -1 }
+        $rows = if ($moves.Count) { $moves[0].Rows } else { 0 }
+        Write-Host ("  {0} moves over {1} rows: worst move {2} us, worst paint {3} us, most measures {4}" -f `
+            $moves.Count, $rows, $worstMove, $worstPaint, $maxMeasures)
+        Assert ($moves.Count -ge 5 -and $rows -ge 40) "E the drag moved the card over the file tree ($($moves.Count) moves, $rows rows)"
+        Assert ($moves.Count -gt 0 -and $maxMeasures -eq 0) "E no drag move re-measured a row's labels (most: $maxMeasures)"
+        Assert ($worstMove -ge 0 -and $worstMove -lt 33333) "E the worst drag move fit two Debug frames ($worstMove us, its paint included)"
+        # One paint per resizing move, not two: allow the press and release.
+        $resizing = @($moves | Where-Object { $_.Us -gt 50 }).Count
+        Assert ($resizing -gt 0 -and $paints.Count -le $resizing + 2) "E each resizing move painted the card once ($($paints.Count) paints for $resizing resizing moves)"
+    }
+
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'the GUI survived the whole run'
 } catch {
     $script:fail++
@@ -202,6 +306,10 @@ try {
 } finally {
     if ($td) { Remove-TestDesktop }
     [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 300)
+    # The run's own scratch repository (E), never anything else.
+    if ($script:bigRepo -and $script:bigRepo -like "*ghoztty-t3053-diff-$PID") {
+        Remove-Item -LiteralPath $script:bigRepo -Recurse -Force -ErrorAction SilentlyContinue
+    }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)
@@ -220,4 +328,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'viewer-toc-handle' -MinPass 9
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'viewer-toc-handle' -MinPass 14

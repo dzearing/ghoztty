@@ -177,6 +177,9 @@ layout: toc.Layout = .{ .which = .hidden },
 /// The measured card width the rows were laid against, px.
 measured_w: i32 = 0,
 measured_scale: f32 = 0,
+/// Text measures the last `measureRows` ran (T3053): what the width-drag
+/// timing probe reads, so a regression back to per-row measuring shows.
+last_measures: usize = 0,
 
 /// Resize drag state: the card width (DIP) when the drag started, and the
 /// mouse x (client px) it started at. Null when not dragging.
@@ -848,10 +851,43 @@ fn hitRow(self: *const ViewerTOCPanel, x: i32, y: i32) i32 {
     if (x < l.card.left or x >= l.card.right) return -1;
     if (y < list_top or y >= l.card.bottom - self.px(toc.fill_inset_dip)) return -1;
     const ly = y - list_top + self.scroll;
-    for (self.rows.items, 0..) |r, i| {
-        if (ly >= r.y and ly < r.y + r.h) return @intCast(i);
-    }
+    const i = firstRowEndingAfter(self.rows.items, ly);
+    if (i < self.rows.items.len and ly >= self.rows.items[i].y) return @intCast(i);
     return -1;
+}
+
+/// The index of the first row whose bottom lies below list-y `ly` (rows are
+/// laid top to bottom, so their bottoms ascend), or `rows.len`. A binary
+/// search (T3053): hit-testing ran once per mouse move and painting skipped
+/// the rows above the viewport one at a time, both linear in a 2,000-file diff.
+pub fn firstRowEndingAfter(rows: []const Row, ly: i32) usize {
+    var lo: usize = 0;
+    var hi: usize = rows.len;
+    while (lo < hi) {
+        const mid = lo + (hi - lo) / 2;
+        if (rows[mid].y + rows[mid].h > ly) hi = mid else lo = mid + 1;
+    }
+    return lo;
+}
+
+/// Invalidate one row's band of the card, in client coordinates (T3053): a
+/// hover moving from one row to the next repaints those two rows, not the
+/// whole card. Clipped to the card, so a row under the header repaints the
+/// header over it exactly as a full paint would.
+fn invalidateRow(self: *const ViewerTOCPanel, index: i32) void {
+    if (index < 0 or @as(usize, @intCast(index)) >= self.rows.items.len) return;
+    const l = self.layout;
+    if (l.which == .hidden) return;
+    const row = self.rows.items[@intCast(index)];
+    const top = l.card.top + self.headerH() + self.px(toc.fill_inset_dip) - self.scroll + row.y;
+    var r = w32.RECT{
+        .left = l.card.left,
+        .top = @max(top, l.card.top),
+        .right = l.card.right,
+        .bottom = @min(top + row.h, l.card.bottom),
+    };
+    if (r.bottom <= r.top) return;
+    _ = w32.InvalidateRect(self.hwnd, &r, 0);
 }
 
 pub fn onHandle(self: *const ViewerTOCPanel, x: i32, y: i32) bool {
@@ -932,7 +968,13 @@ fn wndProc(
             defer _ = w32.EndPaint(hwnd, &ps);
             var r: w32.RECT = undefined;
             if (w32.GetClientRect(hwnd, &r) != 0) {
+                const t0 = std.time.nanoTimestamp();
                 self.paint(hdc, r.right - r.left, r.bottom - r.top);
+                // The other half of a drag move's cost (T3053).
+                if (self.drag != null) log.debug("viewer tree pane={s} drag paint us={d}", .{
+                    self.pane.paneId(),
+                    @divTrunc(std.time.nanoTimestamp() - t0, 1000),
+                });
             }
             return 0;
         },
@@ -992,16 +1034,32 @@ fn wndProc(
             const y = yOf(lparam);
             if (self.drag) |d| {
                 const dx = @as(f32, @floatFromInt(x - d.start_x)) / self.scale;
+                const t0 = std.time.nanoTimestamp();
+                self.last_measures = 0;
                 self.pane.setTOCWidthLive(d.start_dip + dx);
+                // Debug-build oracle (T3053): what one drag move cost and how
+                // many text measures it ran - zero for a tree of files.
+                log.debug("viewer tree pane={s} drag move us={d} measures={d} rows={d}", .{
+                    self.pane.paneId(),
+                    @divTrunc(std.time.nanoTimestamp() - t0, 1000),
+                    self.last_measures,
+                    self.rows.items.len,
+                });
                 return 0;
             }
             self.setHandleHover(hwnd, self.onHandle(x, y));
             const hot = self.hitRow(x, y);
             const clear_hot = self.onClear(x, y);
-            if (hot != self.hover or clear_hot != self.clear_hover) {
+            if (clear_hot != self.clear_hover) {
                 self.hover = hot;
                 self.clear_hover = clear_hot;
                 _ = w32.InvalidateRect(hwnd, null, 0);
+            } else if (hot != self.hover) {
+                // Only the row the pointer left and the one it entered
+                // change (T3053).
+                self.invalidateRow(self.hover);
+                self.invalidateRow(hot);
+                self.hover = hot;
             }
             if (!self.tracking) {
                 var tme = w32.TRACKMOUSEEVENT{
@@ -1135,6 +1193,35 @@ pub fn rgnKey(which: toc.Mode, w: i32, h: i32, r: i32) RgnKey {
 /// on either path, and whose window is already hidden.
 pub fn parkedHidden(which: toc.Mode, last: toc.Mode, visible: bool, slide_timer: bool, comp_slide: bool, shown: bool) bool {
     return which == .compact and last == .compact and !visible and !slide_timer and !comp_slide and !shown;
+}
+
+test "T3053: firstRowEndingAfter finds the row under a list-y" {
+    const mk = struct {
+        fn row(y: i32, h: i32) Row {
+            var r: Row = undefined;
+            r.y = y;
+            r.h = h;
+            return r;
+        }
+    };
+    // Three 10px rows with a 1px gap: [0,10) [11,21) [22,32).
+    const rows = [_]Row{ mk.row(0, 10), mk.row(11, 10), mk.row(22, 10) };
+    try std.testing.expectEqual(@as(usize, 0), firstRowEndingAfter(&rows, -5));
+    try std.testing.expectEqual(@as(usize, 0), firstRowEndingAfter(&rows, 0));
+    try std.testing.expectEqual(@as(usize, 0), firstRowEndingAfter(&rows, 9));
+    try std.testing.expectEqual(@as(usize, 1), firstRowEndingAfter(&rows, 10)); // the gap
+    try std.testing.expectEqual(@as(usize, 1), firstRowEndingAfter(&rows, 20));
+    try std.testing.expectEqual(@as(usize, 2), firstRowEndingAfter(&rows, 31));
+    try std.testing.expectEqual(@as(usize, 3), firstRowEndingAfter(&rows, 32));
+    try std.testing.expectEqual(@as(usize, 0), firstRowEndingAfter(rows[0..0], 5));
+}
+
+test "T3053: only a width-only re-measure keeps the tree rows' side labels" {
+    const reusable = viewer_toc_place.labelsReusable;
+    try std.testing.expect(reusable(false, 1.5, 1.5));
+    try std.testing.expect(!reusable(true, 1.5, 1.5)); // new items
+    try std.testing.expect(!reusable(false, 1.0, 1.5)); // new scale
+    try std.testing.expect(!reusable(false, 0, 1.0)); // never measured
 }
 
 test "T2946: only a closed, still, hidden compact card skips its window work" {

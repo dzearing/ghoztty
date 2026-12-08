@@ -92,6 +92,13 @@ select_on_up: bool = false,
 scale: f32 = 0,
 content_w: i32 = 0,
 font: ?*anyopaque = null, // HFONT for the query field and the count
+/// The count label `measureCount` last measured, and its width (T3053): every
+/// hover move and paint asks for the layout, and the label only changes when a
+/// search result or the font does, so a mouse move costs a compare, not a
+/// GetDC + text measure. `count_w < 0` means nothing is cached.
+count_key: [find.Result.label_cap]u8 = undefined,
+count_key_len: usize = 0,
+count_w: i32 = -1,
 note_font: ?*anyopaque = null, // HFONT for the honesty line
 edit_brush: ?w32.HBRUSH = null,
 
@@ -520,6 +527,7 @@ fn ensureFonts(self: *ViewerFindBar, scale: f32) void {
     if (self.font) |f| _ = w32.DeleteObject(@ptrCast(f));
     if (self.note_font) |f| _ = w32.DeleteObject(@ptrCast(f));
     self.font = makeFont(type_ramp.body(scale));
+    self.count_w = -1;
     self.note_font = makeFont(type_ramp.caption(scale));
     if (self.font) |f| _ = w32.SendMessageW(self.edit, w32.WM_SETFONT, @intFromPtr(f), 1);
 }
@@ -550,6 +558,18 @@ fn makeFont(ramp: type_ramp.Font) ?*anyopaque {
 fn measureCount(self: *ViewerFindBar) i32 {
     var buf: [find.Result.label_cap]u8 = undefined;
     const text = self.result.label(&buf, self.hasQuery()) orelse return 0;
+    if (self.count_w >= 0 and std.mem.eql(u8, self.count_key[0..self.count_key_len], text)) return self.count_w;
+    const w = self.measureLabel(text);
+    // A zero is a failed measure (no DC), never a real label: not cached.
+    if (w > 0 and text.len <= self.count_key.len) {
+        @memcpy(self.count_key[0..text.len], text);
+        self.count_key_len = text.len;
+        self.count_w = w;
+    }
+    return w;
+}
+
+fn measureLabel(self: *ViewerFindBar, text: []const u8) i32 {
     const hdc = w32.GetDC(self.hwnd) orelse return 0;
     defer _ = w32.ReleaseDC(self.hwnd, hdc);
     const old = if (self.font) |f| w32.SelectObject(hdc, @ptrCast(f)) else null;

@@ -240,7 +240,10 @@ pub fn paintCard(self: *ViewerTOCPanel, hdc: w32.HDC, width: i32, height: i32) v
         const emphasized = self.isEmphasized();
 
         if (self.row_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-        for (self.rows.items, 0..) |row, i| {
+        // Rows wholly above the card are skipped by search, not one by one
+        // (T3053).
+        const first = ViewerTOCPanel.firstRowEndingAfter(self.rows.items, l.card.top - origin_y - 1);
+        for (self.rows.items[first..], first..) |row, i| {
             const top = origin_y + row.y;
             if (top + row.h < l.card.top) continue;
             if (top > l.card.bottom) break;

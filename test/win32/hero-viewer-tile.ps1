@@ -65,6 +65,7 @@ Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
 
 $script:pass = 0
 $script:fail = 0
+$script:skipped = 0
 
 function Assert([bool]$cond, [string]$label) {
     if ($cond) { $script:pass++; Write-Host "PASS  $label" }
@@ -374,7 +375,7 @@ try {
     # one more decode, and few answers at all.
     if ($haveLog) {
         $before = @(Get-Content $errlog)
-        Start-Sleep -Seconds 12
+        Start-Sleep -Seconds 12   # settle: a fixed window - the product's own settled capture timer IS the subject, so the span is waited out whole
         $span = @(Get-Content $errlog | Select-Object -Skip $before.Count)
         $commits = @($span | Where-Object { $_ -match 'hero snap committed .*kind=viewer' }).Count
         $same = @($span | Where-Object { $_ -match 'hero snap unchanged kind=viewer' }).Count
@@ -382,6 +383,7 @@ try {
         Assert ($commits -le 1) "an unchanged page is not re-decoded while idle ($commits decodes in 12 s, ceiling 1)"
         Assert (($commits + $same) -le 3) "an unchanged page is captured at the settled pace ($($commits + $same) captures in 12 s, ceiling 3)"
     } else {
+        $script:skipped++
         Write-Host 'SKIP  claim E: no debug log (release build) to count captures in'
     }
 
@@ -419,4 +421,4 @@ if ($script:fail -eq 0 -and $script:pass -gt 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'HERO-VIEWER-TILE' -Unit 'checks'
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -Label 'HERO-VIEWER-TILE' -Unit 'checks'

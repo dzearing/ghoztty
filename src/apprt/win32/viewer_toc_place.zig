@@ -104,6 +104,13 @@ pub fn measureRows(self: *ViewerTOCPanel, card_w: i32) void {
     self.filter_edit_h = self.line_h;
 
     const gap = self.px(1); // Mac: VStack spacing 1 between rows
+    // A tree row's side labels (badge, +adds, -dels) are the same width at
+    // every card width, so a re-measure that only the WIDTH asked for - a
+    // resize drag, one per mouse move - reuses them (T3053). Before this a
+    // drag over a 2,000-file diff ran ~6,000 text measures per move. New
+    // items or a new scale set `dirty` / move the scale and measure afresh.
+    const reuse_labels = labelsReusable(self.dirty, self.measured_scale, self.scale);
+    var measures: usize = 0;
     var y: i32 = 0;
     for (self.rows.items, 0..) |*row, i| {
         if (i != 0) y += gap;
@@ -113,14 +120,17 @@ pub fn measureRows(self: *ViewerTOCPanel, card_w: i32) void {
         // impossible to scan. It is the side labels that decide how much room
         // the name gets, so they are measured first.
         if (row.kind != .heading) {
-            row.badge_w = if (row.badge16.len > 0)
-                toc.badgeWidth(measureText(hdc, row.badge16), self.line_h, self.scale)
-            else
-                0;
-            const adds_w = measureText(hdc, row.adds16);
-            const dels_w = measureText(hdc, row.dels16);
-            const both = if (adds_w > 0 and dels_w > 0) self.px(toc.row_gap_dip) else 0;
-            row.counts_w = adds_w + both + dels_w;
+            if (!reuse_labels) {
+                row.badge_w = if (row.badge16.len > 0)
+                    toc.badgeWidth(measureText(hdc, row.badge16), self.line_h, self.scale)
+                else
+                    0;
+                const adds_w = measureText(hdc, row.adds16);
+                const dels_w = measureText(hdc, row.dels16);
+                const both = if (adds_w > 0 and dels_w > 0) self.px(toc.row_gap_dip) else 0;
+                row.counts_w = adds_w + both + dels_w;
+                measures += 3;
+            }
             row.y = y;
             // A filter hit carries its folder on a second line (T1336).
             const lines: i32 = if (row.detail16.len > 0) 2 else 1;
@@ -130,6 +140,7 @@ pub fn measureRows(self: *ViewerTOCPanel, card_w: i32) void {
         }
 
         const text_w = toc.rowTextWidth(card_w, row.depth, self.scale);
+        measures += 1;
         var r = w32.RECT{ .left = 0, .top = 0, .right = text_w, .bottom = 0 };
         _ = w32.DrawTextW(
             hdc,
@@ -148,6 +159,13 @@ pub fn measureRows(self: *ViewerTOCPanel, card_w: i32) void {
     self.measured_w = card_w;
     self.measured_scale = self.scale;
     self.dirty = false;
+    self.last_measures = measures;
+}
+
+/// Whether `measureRows` may keep the tree rows' side-label widths it measured
+/// last time: nothing but the card width moved since (T3053).
+pub fn labelsReusable(dirty: bool, measured_scale: f32, scale: f32) bool {
+    return !dirty and measured_scale == scale;
 }
 
 /// One run's width in the DC's current font.
@@ -256,7 +274,12 @@ pub fn place(
     // Resize-aware, in-frame reposition (T1392) — see `chrome_reposition`.
     // The gutter card is as wide as the pane's reserved column, so a divider
     // drag resizes it on every mouse-move.
-    _ = chrome_reposition.place(
+    // The filter field moves FIRST (T3053): resizing it invalidates the part
+    // of the card it uncovered, and the card's sync paint below then takes
+    // that in the same paint instead of a second one after the move.
+    self.placeFilterEdit();
+    const shown_before = w32.IsWindowVisible(self.hwnd) != 0;
+    const moved = chrome_reposition.place(
         self.hwnd,
         self.windowX(),
         self.slide_y,
@@ -292,9 +315,15 @@ pub fn place(
     // moved, not when the pane crossed the threshold between the two.
     const animate = which == .compact and self.last_mode == .compact;
     self.last_mode = which;
-    self.placeFilterEdit();
     self.setVisible(visible, animate);
-    _ = w32.InvalidateRect(self.hwnd, null, 0);
+    // A resized gutter card that was showing and still is has just painted
+    // itself in full, in this frame (`chrome_reposition`'s sync paint, at
+    // this layout). Invalidating it again bought a second full paint per
+    // width-drag move (T3053). Anything else - a card coming or going, the
+    // compact overlay's slide or region, a move with no resize - still asks.
+    const painted = moved.sync_paint and which == .gutter and shown_before and
+        w32.IsWindowVisible(self.hwnd) != 0;
+    if (!painted) _ = w32.InvalidateRect(self.hwnd, null, 0);
     self.logCardMetrics();
     // Where the window now RESTS, for the parked fast path above: only a
     // placement that left no slide running put it exactly there.
