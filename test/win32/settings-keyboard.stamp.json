@@ -1,18 +1,16 @@
 {
     "guard":  "settings-keyboard",
     "script":  "test/win32/settings-keyboard.ps1",
-    "generated":  "2026-11-28T17:21:55-08:00",
-    "commit":  "26b83ba741",
+    "generated":  "2026-12-08T11:30:58-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/ipc_settings.zig",
-                        "src/apprt/win32/settings_kbfocus_view.zig",
                         "src/apprt/win32/SettingsWindow.zig"
                     ],
     "files":  {
                   "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
                   "src/apprt/win32/settings_kbfocus.zig":  "27191b26c5f91b9eba9643b48a333854d1693d51d36eb380710593df71579dbe",
                   "src/apprt/win32/settings_kbfocus_view.zig":  "18138867163925630a415870ad4103737fb063f4c0450b351fe2beecf7903429",
-                  "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
+                  "src/apprt/win32/SettingsWindow.zig":  "efbdbbd286f350a228d0eed1e4a0912081a5579702f78bb271634e49825ae756",
                   "test/win32/settings-keyboard.ps1":  "774fda4f7f814fe243062119b731b69dd6db9ff2f4093902e2f910a100b4cd4a"
               },
     "code":  {

@@ -51,6 +51,7 @@
 const MachineConnectionPool = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -574,7 +575,7 @@ fn startDial(self: *MachineConnectionPool, hwnd: w32.HWND, slot: usize, generati
     };
     @memcpy(req.key_buf[0..k.len], k);
 
-    const thread = std.Thread.spawn(.{}, dialWorker, .{req}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, dialWorker, .{req}) catch |err| {
         log.warn("machine pool: dial thread spawn failed err={}", .{err});
         req.destroy();
         _ = self.ledger.dialFailed(k, generation, std.time.milliTimestamp());

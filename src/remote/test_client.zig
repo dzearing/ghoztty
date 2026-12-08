@@ -31,6 +31,7 @@
 //! the report.)
 
 const std = @import("std");
+// thread-stack-audit-file: the remote-test-client tool exe, never shipped (T3075)
 const builtin = @import("builtin");
 const posix = std.posix;
 const Allocator = std.mem.Allocator;

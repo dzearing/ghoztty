@@ -50,6 +50,7 @@
 const SettingsWindow = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 
 const App = @import("App.zig");
@@ -447,7 +448,7 @@ const WM_APP_SESSION_COUNT: u32 = w32.WM_APP + 3;
 
 fn startThemeLoad(self: *SettingsWindow) void {
     if (self.themes != null or self.theme_thread != null) return;
-    self.theme_thread = std.Thread.spawn(.{}, themeWorker, .{self}) catch |err| blk: {
+    self.theme_thread = std.Thread.spawn(thread_stack.config, themeWorker, .{self}) catch |err| blk: {
         // No thread: `themeCatalog` reads on the UI thread, as it used to.
         log.warn("settings: theme read thread failed to start err={}; reading inline", .{err});
         break :blk null;

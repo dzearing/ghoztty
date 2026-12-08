@@ -36,6 +36,7 @@
 //! `test\win32\crash-upload.ps1` reads back.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 const build_config = @import("../../build_config.zig");
 const configpkg = @import("../../config.zig");
@@ -285,7 +286,7 @@ fn spawnSender(gpa: Allocator, dsn: []const u8, delay_ms: u32) void {
         return;
     };
     job.* = .{ .gpa = gpa, .dsn = owned, .delay_ms = delay_ms };
-    const t = std.Thread.spawn(.{}, run, .{job}) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, run, .{job}) catch |err| {
         log.warn("crash-send: could not start the send thread err={}", .{err});
         gpa.free(owned);
         gpa.destroy(job);

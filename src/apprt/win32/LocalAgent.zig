@@ -35,6 +35,7 @@
 const LocalAgent = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -285,7 +286,7 @@ fn retire(self: *LocalAgent, dialed: tcp_dial.Dialed) void {
     // deliberately never freed (see the doc comment above), and `deinit` — the
     // one place it IS freed — joins these threads first. So run it off the GUI
     // thread and let the message loop keep pumping.
-    const t = std.Thread.spawn(.{}, shutdownRetired, .{d.conn}) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, shutdownRetired, .{d.conn}) catch |err| {
         // Spawn failed: fall back to the blocking teardown. No worse than the
         // behavior this replaced, and said out loud rather than skipped.
         log.warn("retired local-agent connection: async teardown unavailable ({}), shutting down inline", .{err});
@@ -622,7 +623,7 @@ pub fn startBundledVersionProbe(self: *LocalAgent, notify: ?w32.HWND) void {
     };
     self.version_probe_notify.store(@intFromPtr(hwnd), .release);
     self.version_probe.store(.running, .monotonic);
-    self.version_probe_thread = std.Thread.spawn(.{}, probeWorker, .{self}) catch |err| {
+    self.version_probe_thread = std.Thread.spawn(thread_stack.config, probeWorker, .{self}) catch |err| {
         log.warn("agent --version probe thread failed to start err={}; probing inline", .{err});
         self.runBundledVersionProbe();
         return;

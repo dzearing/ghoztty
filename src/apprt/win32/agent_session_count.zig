@@ -22,6 +22,7 @@
 const Probe = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const connection = @import("../../remote/connection.zig");
 
@@ -113,7 +114,7 @@ pub fn maybeAsk(self: *Probe, conn: *connection.Connection, now_ms: i64) void {
     // The previous worker has finished (in_flight was false), so this join
     // returns at once.
     if (prev) |t| t.join();
-    const t = std.Thread.spawn(.{}, worker, .{ self, conn }) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, worker, .{ self, conn }) catch |err| {
         log.warn("session count: worker failed to start err={}", .{err});
         self.mutex.lock();
         self.in_flight = false;

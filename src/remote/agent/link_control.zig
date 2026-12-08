@@ -665,6 +665,7 @@ const LoopbackWs = struct {
         errdefer testing.allocator.destroy(self);
         const addr = try std.net.Address.parseIp("127.0.0.1", 0);
         self.* = .{ .listener = try addr.listen(.{ .reuse_address = true }) };
+        // thread-stack-audit: LoopbackWs is a test double (T3075)
         self.thread = try std.Thread.spawn(.{}, LoopbackWs.serve, .{self});
         return self;
     }

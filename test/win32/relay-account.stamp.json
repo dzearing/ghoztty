@@ -1,14 +1,14 @@
 {
     "guard":  "relay-account",
     "script":  "test/win32/relay-account.ps1",
-    "generated":  "2026-11-26T08:25:13-08:00",
-    "commit":  "8f47920cba",
+    "generated":  "2026-12-08T11:40:30-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-
+                        "src/apprt/win32/RelayAccountRow.zig"
                     ],
     "files":  {
                   "src/apprt/win32/relay_signout.zig":  "994dc25858584da4db9520c7933cb40ddff6b1b9ed803117bf7a7867689114ed",
-                  "src/apprt/win32/RelayAccountRow.zig":  "e1b4ae251a9ccce48fc4ed2b5a5cff3899ed71aca062b2481a1b1d8d89d98c60",
+                  "src/apprt/win32/RelayAccountRow.zig":  "e7099e06abcbebe70843d10aa90200908ddd471accecb387db477a9d31e30650",
                   "src/remote/relay_account.zig":  "c678bd4b41c89909a09b36cde331b8fe7cc64d194dda83c8eea988016c52125d",
                   "src/remote/relay_revoke_pending.zig":  "9f411c608f6002f393cf1167038837795c75f22ca4a85a9dbace683cd345cdec",
                   "src/remote/relay_signin.zig":  "78a186c739f8b0fa572a212c6983f48438f3a5af72ef84b201623bec6562877c",

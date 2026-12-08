@@ -54,6 +54,7 @@
 //! owner and centers on that screen.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const build_config = @import("../../build_config.zig");
@@ -121,7 +122,7 @@ pub fn classDescription(buf: []u8) ?[]const u8 {
 /// Register the scheme on a detached background thread. Registry writes are
 /// fast but they are still I/O, and this runs during launch.
 pub fn registerAsync() void {
-    const thread = std.Thread.spawn(.{}, registerThread, .{}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, registerThread, .{}) catch |err| {
         log.warn("url scheme: thread spawn failed: {}", .{err});
         return;
     };

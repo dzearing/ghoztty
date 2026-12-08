@@ -43,7 +43,7 @@ pub const PaneThread = if (pooled) Handle else std.Thread;
 /// Spawn a per-pane thread: on `pool` when pooled, else a fresh `std.Thread`.
 pub fn spawnPane(pool: *Pool, comptime f: anytype, args: anytype) std.Thread.SpawnError!PaneThread {
     if (comptime pooled) return pool.spawn(f, args);
-    return std.Thread.spawn(.{}, f, args);
+    return std.Thread.spawn(thread_stack.config, f, args);
 }
 
 /// Memory for jobs and workers. Not the app's allocator on purpose: the pool

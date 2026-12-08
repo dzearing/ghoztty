@@ -45,6 +45,7 @@
 const ViewerPane = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 pub const Allocator = std.mem.Allocator;
 
@@ -12298,7 +12299,7 @@ const TestPage = struct {
         errdefer self.server.deinit();
         self.port = self.server.listen_address.getPort();
         self.stopping = .init(false);
-        self.thread = try std.Thread.spawn(.{}, serve, .{self});
+        self.thread = try std.Thread.spawn(thread_stack.config, serve, .{self});
     }
 
     /// T430: **wake the accept, then close** — never close and hope.
@@ -12408,7 +12409,7 @@ const ReloadPage = struct {
         self.requests = .init(0);
         self.no_cache = .init(false);
         self.stopping = .init(false);
-        self.thread = try std.Thread.spawn(.{}, serve, .{self});
+        self.thread = try std.Thread.spawn(thread_stack.config, serve, .{self});
     }
 
     /// Wake the accept with a real connection before closing the listener — see
@@ -13161,7 +13162,7 @@ const PopupPage = struct {
         errdefer self.server.deinit();
         self.port = self.server.listen_address.getPort();
         self.stopping = .init(false);
-        self.thread = try std.Thread.spawn(.{}, serve, .{self});
+        self.thread = try std.Thread.spawn(thread_stack.config, serve, .{self});
     }
 
     /// Wake the accept, then close — `TestPage.stop`'s rule, same reason (T430).

@@ -1,3 +1,4 @@
+# @timing-sensitive - it measures how fast the Settings window comes up against a time bound, and box load from scripts beside it missed that bound on 2026-12-08 (T3075 due run; green alone), so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
 # T3664 acceptance: the Settings window is on screen at once, even when the
 # theme catalog is slow to read.
 #

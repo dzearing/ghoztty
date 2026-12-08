@@ -1,16 +1,17 @@
 {
     "guard":  "msg-timer-ids",
     "script":  "test/win32/msg-timer-ids.ps1",
-    "generated":  "2026-12-07T22:24:57-08:00",
-    "commit":  "aef234af00",
+    "generated":  "2026-12-08T11:30:53-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig"
+                        "src/apprt/win32/App.zig",
+                        "src/apprt/win32/RemoteReconnect.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/App.zig":  "8d7fff11342f86a9859cc3ca81e6d97d40f25f691c8b06b3e9c952aaf4c72a6e",
+                  "src/apprt/win32/App.zig":  "17ab9222210773560dfd5cdbe4ea2f54334ced955c6c71a197d0f6157d0988ce",
                   "src/apprt/win32/msg_timer.zig":  "0c115068ebfa45350c3db85c4350e2d9f3a19353b3e378217f90daee787bf4ce",
                   "src/apprt/win32/QuickTerminal.zig":  "a3ccde78efb633abc7b6b3841babadadab1baf6fc0ef9d9684f691774b4cc847",
-                  "src/apprt/win32/RemoteReconnect.zig":  "bfcae2e60984b3a46b1b36123d2efd42d113c456045521397e08c7ef84a8f058",
+                  "src/apprt/win32/RemoteReconnect.zig":  "707e87e45cd2a9578c5a3bfe9747ac97a74d5ee6b1e97caf728d9a7d406860c5",
                   "test/win32/msg-timer-ids.ps1":  "1902016b971ba544cbaead864229fdde15c761b66333fa3b85f33cb5734989f8"
               },
     "code":  {

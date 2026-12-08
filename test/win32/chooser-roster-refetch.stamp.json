@@ -1,16 +1,16 @@
 {
     "guard":  "chooser-roster-refetch",
     "script":  "test/win32/chooser-roster-refetch.ps1",
-    "generated":  "2026-11-25T00:02:50-08:00",
-    "commit":  "ac1593e8f",
+    "generated":  "2026-12-08T11:28:48-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "test/win32/chooser-roster-refetch.ps1"
+                        "src/apprt/win32/SessionRoster.zig"
                     ],
     "files":  {
                   "src/apprt/win32/session_roster_input.zig":  "db8f3b93c2cf2a08d644ac6dfe74a5ab5abb9503f0305b391f7dfeccb30e71aa",
                   "src/apprt/win32/session_roster_paint.zig":  "dff7f62acb9f8d079371247854d2cc5078e6a0cafea0814e8dc243ee9ff36e04",
                   "src/apprt/win32/session_roster_rows.zig":  "d3a7948e536cd20c83dce0063bada8f8d853416f90cb5d47ede0d33bb0948b18",
-                  "src/apprt/win32/SessionRoster.zig":  "62921cd7d374bf6ad2e21f3ccdca5dd223fa16dba9c710d558c74bdd0b2ff395",
+                  "src/apprt/win32/SessionRoster.zig":  "abb16b1cda99b41c55576aa5608eb29b51d92d30665c32e07754e40675d56d14",
                   "test/win32/chooser-roster-refetch.ps1":  "346616b3a5e1845c30994e76edfb842d64e3585863dbe9fd79c6d1c18c6c1525"
               },
     "code":  {

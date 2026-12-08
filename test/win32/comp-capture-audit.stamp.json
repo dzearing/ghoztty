@@ -1,11 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-08T06:28:43-08:00",
-    "commit":  "42c87510a6",
+    "generated":  "2026-12-08T11:41:06-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "test/win32/hero-viewer-tile.ps1",
-                        "test/win32/viewer-toc-handle.ps1"
+                        "test/win32/settings-open-latency.ps1",
+                        "test/win32/thread-stack-audit.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -467,7 +467,7 @@
                   "test/win32/settings-advanced.ps1":  "163e889110586bcab9f17f189fc06e6e0c16bb733e35a734c65f157a4e81ab1f",
                   "test/win32/settings-agent-sessions.ps1":  "1e8c72d66b32ab02f1139df1fea41e6b709dc62cb2c529dde15d833446d40285",
                   "test/win32/settings-keyboard.ps1":  "774fda4f7f814fe243062119b731b69dd6db9ff2f4093902e2f910a100b4cd4a",
-                  "test/win32/settings-open-latency.ps1":  "2d89e51886b2d7042ec60cb6e3835ef66b809e9c6aa9c3a5bd951d38fd0c4f72",
+                  "test/win32/settings-open-latency.ps1":  "ad31b6760f447e2683c19add0c6b5910ec26b9d04ea067dfad2f7bc38db57072",
                   "test/win32/settings-remote-machines.ps1":  "a16e827b8c1836eb395c408b47a29c7ea0687b5cdaf877b5c58297dfca52b44c",
                   "test/win32/settings-window.ps1":  "22925dede4a695de57bc9f13387b9884092a9fb0cb5c34caf85728d5781cea89",
                   "test/win32/setup-front-door.ps1":  "adf700c80246004738d8717e9cc25c7be3b4c4e32ecf3354cfb977d9fc72d13b",
@@ -524,6 +524,7 @@
                   "test/win32/test-reach-audit.ps1":  "a7881ca22ad27300fab2af130c191a89d443460ec4d55fb51964e9929a27ff92",
                   "test/win32/test-wait-oracle.ps1":  "63ccef37878450ba45a00998c1d19974c42da08ece7b4160305becb11549ec3d",
                   "test/win32/thread-join-audit.ps1":  "e46a6d22e67ac938984fa9ebcf60bb9dcdecb96efeedd55a553bc7f3b18c945b",
+                  "test/win32/thread-stack-audit.ps1":  "8a2b5af991a141bb5aaeb41fc00dd72dbf387ea9d13cbac39855da559eb81b3a",
                   "test/win32/title-churn-redraw.ps1":  "e76dd03723ce484c7b6fa8cfa96272bac7cdf8048bc900b9360624cc87855369",
                   "test/win32/title-flood.ps1":  "eaf112fc93d1a24927339dbd75e75e4fd38a67e5b1bacdef0c546afb555999f0",
                   "test/win32/title-font.ps1":  "863e9c56f7baf8470082b7ab8200d1a9ae061a5211e5dc2ccd2e13087dbb151a",

@@ -5319,6 +5319,7 @@ const T2221Http = struct {
     thread: ?std.Thread = null,
 
     fn start(self: *T2221Http) !void {
+        // thread-stack-audit: T2221Http is a test double (T3075)
         self.thread = try std.Thread.spawn(.{}, run, .{self});
     }
 

@@ -49,6 +49,7 @@
 //! user's terminal.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -564,7 +565,7 @@ fn removeHollowShare(root_dir: std.fs.Dir) bool {
 /// `tidyRoot` for the running exe's root, on a background thread. Nothing
 /// for a copy that is not running from a side-by-side layout.
 pub fn tidyAtStartAsync() void {
-    const t = std.Thread.spawn(.{}, tidyThread, .{}) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, tidyThread, .{}) catch |err| {
         log.warn("msi migrate: start sweep thread spawn failed: {}", .{err});
         return;
     };

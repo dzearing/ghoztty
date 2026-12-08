@@ -355,6 +355,7 @@ const TestWsServer = struct {
             .listener = try addr.listen(.{ .reuse_address = true }),
             .ping_every_ms = ping_every_ms,
         };
+        // thread-stack-audit: TestWsServer is a test double (T3075)
         self.thread = try std.Thread.spawn(.{}, TestWsServer.serve, .{self});
         return self;
     }
@@ -426,6 +427,7 @@ const TestWsServer = struct {
         var writer_thread: ?std.Thread = null;
         var conn_done = std.atomic.Value(bool){ .raw = false };
         if (self.ping_every_ms) |every| {
+            // thread-stack-audit: TestWsServer is a test double (T3075)
             writer_thread = std.Thread.spawn(.{}, pingLoop, .{ stream, every, &conn_done }) catch null;
         }
 

@@ -23,6 +23,7 @@
 const SessionRoster = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 pub const Allocator = std.mem.Allocator;
 
@@ -491,7 +492,7 @@ pub fn fetch(
         };
     }
 
-    const thread = std.Thread.spawn(.{}, worker, .{req}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{req}) catch |err| {
         log.warn("chooser roster: fetch thread spawn failed err={}", .{err});
         req.destroy();
         self.state = .failed;

@@ -1,16 +1,16 @@
 {
     "guard":  "shell-starting-folder",
     "script":  "test/win32/shell-starting-folder.ps1",
-    "generated":  "2026-12-08T09:02:44-08:00",
-    "commit":  "f17106b42f",
+    "generated":  "2026-12-08T11:36:32-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/Surface.zig"
+                        "src/apprt/win32/SettingsWindow.zig"
                     ],
     "files":  {
                   "src/apprt/ipc/shell_folder.zig":  "9b17df95dca8fd8ce76f329f031e52622820d127b6f94fa810ec66d85c976656",
                   "src/apprt/win32/ipc_settings.zig":  "9704a0b1421ea93372257c1f3d626f43349541bfa0edccfc296efd7954fdacfa",
                   "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
-                  "src/apprt/win32/SettingsWindow.zig":  "d6d627b8e7eb3aafcb1356234ba0461fa17fcc4bdc63b991f19428afab036c8b",
+                  "src/apprt/win32/SettingsWindow.zig":  "efbdbbd286f350a228d0eed1e4a0912081a5579702f78bb271634e49825ae756",
                   "src/apprt/win32/Surface.zig":  "89b97d9bbb1a527e4a143b54378a6c3bc663df7056912b02c4d9acc78b63769e",
                   "test/win32/shell-starting-folder.ps1":  "f5ee2672c8bf6d622dbb2d8982a3dda23b3edd3f680a02d973954c8a9197676e"
               },

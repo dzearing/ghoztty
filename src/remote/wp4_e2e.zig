@@ -76,6 +76,7 @@
 //! blank).
 
 const std = @import("std");
+// thread-stack-audit-file: the wp4-e2e harness exe, never shipped (T3075)
 const Allocator = std.mem.Allocator;
 
 const protocol = @import("protocol.zig");

@@ -1,10 +1,9 @@
 {
     "guard":  "update-graceful",
     "script":  "test/win32/update-graceful.ps1",
-    "generated":  "2026-12-07T01:21:56-08:00",
-    "commit":  "c37d7e6061",
+    "generated":  "2026-12-08T13:25:07-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/install_prepare.zig",
                         "src/apprt/win32/update_install.zig"
                     ],
     "files":  {
@@ -12,7 +11,7 @@
                   "scripts/msi-test-identity.ps1":  "f4114e015c29fa884abebff8fb7e057aab52582cf89584351f7b9b0c08ecce63",
                   "src/apprt/win32/install_prepare.zig":  "fad9db779ea2b7d282c5d16b3312cf97e0bdcbcf277610ecc44725474e5c0a3a",
                   "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
-                  "src/apprt/win32/update_install.zig":  "782a4aa486fa1936fd2f6881324c351238e5b6a425f5413659b634f359971176",
+                  "src/apprt/win32/update_install.zig":  "9bb2ef8f7bfaa0280f97335d65d2273e90cd94682dbe2b4210e173806ea18a90",
                   "test/win32/lib/ThrowawayProduct.ps1":  "44251729c95f1c92ef33b4dff3b867356a29e4f64e2af6f849d1732cf4de2bae",
                   "test/win32/lib/UserInstallSentinel.ps1":  "e8e4fb160ba7370674c1b595c129a17200347056287c078e6074a04f5751c4b0",
                   "test/win32/update-graceful.ps1":  "7dc9554f8f1cc26a1f499cca63334bd21c4b08f8fedc564a90e40fc3a857c385"

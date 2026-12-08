@@ -27,6 +27,7 @@
 //! `test\win32\arp-sweep.ps1`); a Debug build never touches the release rows.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const arp_orphan = @import("arp_orphan.zig");
@@ -58,7 +59,7 @@ extern "kernel32" fn OpenMutexW(dwDesiredAccess: u32, bInheritHandle: i32, lpNam
 const MsiQueryProductStateWFn = *const fn ([*:0]const u16) callconv(.winapi) i32;
 
 pub fn sweepAsync() void {
-    const thread = std.Thread.spawn(.{}, run, .{}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, run, .{}) catch |err| {
         log.warn("ARP sweep: thread spawn failed: {}", .{err});
         return;
     };

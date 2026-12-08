@@ -1090,6 +1090,7 @@ fn testConnectedPair(alloc: Allocator, listener: *PipeListener, name: []const u8
         }
     };
     var accepter = Accepter{ .listener = listener };
+    // thread-stack-audit: test helper thread, test-only (T3075)
     const t = try std.Thread.spawn(.{}, Accepter.run, .{&accepter});
     const client_h = dialHandle(alloc, name) catch |e| {
         unparkAccepter(listener, &accepter.done);

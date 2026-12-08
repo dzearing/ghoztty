@@ -22,6 +22,7 @@
 //! GNU ABI is used to match the WP2 spike (MinGW import libs).
 
 const std = @import("std");
+// thread-stack-audit-file: the conpty-smoke probe exe, never shipped (T3075)
 const builtin = @import("builtin");
 
 const Pty = @import("../../pty.zig").Pty;

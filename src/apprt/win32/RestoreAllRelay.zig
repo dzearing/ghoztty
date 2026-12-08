@@ -42,6 +42,7 @@
 //! a relay that may rate-limit them.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -307,7 +308,7 @@ pub fn start(app: *App, chooser_id: u64, target: Target) bool {
         .relay = .{ .base = job.base, .device = job.device },
     });
 
-    const thread = std.Thread.spawn(.{}, worker, .{job}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{job}) catch |err| {
         log.warn("restore all: worker thread spawn failed err={}", .{err});
         job.destroy();
         return false;
@@ -475,7 +476,7 @@ fn dialAll(job: *Job) void {
     var spawned: usize = 0;
     const helpers = helperCount(job.prepared.len);
     while (spawned < helpers) : (spawned += 1) {
-        threads[spawned] = std.Thread.spawn(.{}, Fanout.run, .{&fan}) catch |err| {
+        threads[spawned] = std.Thread.spawn(thread_stack.config, Fanout.run, .{&fan}) catch |err| {
             log.warn(
                 "restore all: dial fan-out spawn failed err={}; dialing {d} at a time",
                 .{ err, spawned + 1 },

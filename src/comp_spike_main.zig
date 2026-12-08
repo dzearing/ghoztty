@@ -32,6 +32,7 @@
 //! (WS_EX_NOACTIVATE, SW_SHOWNOACTIVATE), and the harness runs it on the
 //! background test desktop unless told to run live.
 const std = @import("std");
+// thread-stack-audit-file: a measurement spike exe that never ships (T3075)
 const w32 = @import("apprt/win32/win32.zig");
 const rt = @import("apprt/win32/winrt_comp.zig");
 const stats = @import("apprt/win32/comp_spike_stats.zig");

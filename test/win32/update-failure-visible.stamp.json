@@ -1,14 +1,14 @@
 {
     "guard":  "update-failure-visible",
     "script":  "test/win32/update-failure-visible.ps1",
-    "generated":  "2026-12-07T01:03:58-08:00",
-    "commit":  "c37d7e6061",
+    "generated":  "2026-12-08T12:31:02-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
                         "src/apprt/win32/update_install.zig"
                     ],
     "files":  {
                   "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
-                  "src/apprt/win32/update_install.zig":  "782a4aa486fa1936fd2f6881324c351238e5b6a425f5413659b634f359971176",
+                  "src/apprt/win32/update_install.zig":  "9bb2ef8f7bfaa0280f97335d65d2273e90cd94682dbe2b4210e173806ea18a90",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
                   "test/win32/update-failure-visible.ps1":  "d74635ae29d85fa767b62d2eff51f8e798eddfc1a3780a05694c94bb460d5a07"
               },

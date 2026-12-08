@@ -1,14 +1,14 @@
 {
     "guard":  "chooser-conn-pool",
     "script":  "test/win32/chooser-conn-pool.ps1",
-    "generated":  "2026-12-03T01:12:18-08:00",
-    "commit":  "db25d6f2d2",
+    "generated":  "2026-12-08T11:26:16-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "test/win32/chooser-conn-pool.ps1"
+                        "src/apprt/win32/MachineConnectionPool.zig"
                     ],
     "files":  {
                   "src/apprt/win32/machine_pool.zig":  "a5966fd74c9939733a6693e08567b9efedd963100c92b8503bda31789233229b",
-                  "src/apprt/win32/MachineConnectionPool.zig":  "9169643d8995769ca4c2ca384123d1c0de560f92911078824b172b4df73c1b65",
+                  "src/apprt/win32/MachineConnectionPool.zig":  "2484a3b71812ad73b747246c418e82a9e19b57c44bc1e29f98138239d5ebdadd",
                   "test/win32/chooser-conn-pool.ps1":  "653bdb0532b641a66990fd583cc6e8ec474d7a01ae0caee56f131b0d9dc79773"
               },
     "code":  {

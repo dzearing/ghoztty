@@ -1,15 +1,14 @@
 {
     "guard":  "relay-window-relaunch",
     "script":  "test/win32/relay-window-relaunch.ps1",
-    "generated":  "2026-11-23T06:10:51-08:00",
-    "commit":  "94b89cfd3",
+    "generated":  "2026-12-08T11:26:14-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/relay_manifest.zig",
                         "src/apprt/win32/RelayWindowRestore.zig"
                     ],
     "files":  {
                   "src/apprt/win32/relay_manifest.zig":  "3aaaca079c57845fc8ea375056b17e45d90a98409e5b55220dbdda58c75f5fac",
-                  "src/apprt/win32/RelayWindowRestore.zig":  "bd740fcabae987b18681c4f7e0a36d91fff0f17c7c810194ca2002e404e6f548",
+                  "src/apprt/win32/RelayWindowRestore.zig":  "d026317272f11cb451dceea0477a56f76c30fb93545fe1130e2364f7c5cfa1e3",
                   "test/win32/relay-window-relaunch.ps1":  "4beadd83eb1cd6cba1975068b4182453fd6263c391533c9f21b5d42b850b1341"
               },
     "code":  {

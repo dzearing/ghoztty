@@ -5,6 +5,7 @@
 const App = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 const apprt = @import("../../apprt.zig");
 const configpkg = @import("../../config.zig");
@@ -12238,7 +12239,7 @@ pub fn startUpdateCheck(self: *App, trigger: UpdateTrigger) void {
         null;
 
     self.update_last_check_ms = std.time.milliTimestamp();
-    _ = std.Thread.spawn(.{}, updateCheckThread, .{ self, trigger, already_offered }) catch |err| {
+    _ = std.Thread.spawn(thread_stack.config, updateCheckThread, .{ self, trigger, already_offered }) catch |err| {
         log.warn("failed to start update check thread: {}", .{err});
         if (already_offered) |o| self.core_app.alloc.free(o);
     };
@@ -13121,7 +13122,7 @@ pub fn offerUpdate(self: *App) bool {
     shared.* = .{};
 
     self.update_download_inflight = true;
-    _ = std.Thread.spawn(.{}, updateDownloadThread, .{ self, ver_copy, url_copy, digest_copy, shared }) catch |err| {
+    _ = std.Thread.spawn(thread_stack.config, updateDownloadThread, .{ self, ver_copy, url_copy, digest_copy, shared }) catch |err| {
         log.warn("failed to start update download thread: {}", .{err});
         self.update_download_inflight = false;
         alloc.free(ver_copy);
@@ -13342,7 +13343,7 @@ fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
     } else {
         log.warn("update: side-by-side install of win-v{s} starting into {s} ({t})", .{ job.version, job.root, origin });
     }
-    const t = std.Thread.spawn(.{}, sbsApplyThread, .{ self, job }) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, sbsApplyThread, .{ self, job }) catch |err| {
         self.update_sbs_applying = false;
         job.destroy(self.core_app.alloc);
         self.sbsUpdateFailed(origin, err);
@@ -13922,7 +13923,7 @@ fn armQuitDeadline(why: []const u8) void {
         } else |_| {}
     }
     const started = std.time.milliTimestamp();
-    const t = std.Thread.spawn(.{}, quitDeadlineThread, .{started}) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, quitDeadlineThread, .{started}) catch |err| {
         // No watchdog costs the guarantee, not the quit.
         log.err("quit deadline: could not start the watchdog ({t}); quitting without one", .{err});
         return;
@@ -14756,7 +14757,7 @@ fn startOrphanCheck(self: *App) void {
     // handing it the wedged one means every check interval costs a full timeout
     // on a background thread for a roster it never gets.
     const warm = self.local_agent.sharedConnectionIfLive();
-    const thread = std.Thread.spawn(.{}, orphanCheckWorker, .{ res, hwnd, warm }) catch {
+    const thread = std.Thread.spawn(thread_stack.config, orphanCheckWorker, .{ res, hwnd, warm }) catch {
         self.orphan_check_inflight = false;
         res.destroy();
         return;

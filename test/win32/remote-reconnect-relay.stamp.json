@@ -1,14 +1,14 @@
 {
     "guard":  "remote-reconnect-relay",
     "script":  "test/win32/remote-reconnect-relay.ps1",
-    "generated":  "2026-12-01T23:39:55-08:00",
-    "commit":  "b3e07cfb70",
+    "generated":  "2026-12-08T11:30:52-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "test/win32/lib/FakeRelay.ps1"
+                        "src/apprt/win32/RemoteReconnect.zig"
                     ],
     "files":  {
                   "src/apprt/win32/remote_reconnect.zig":  "9d6a394fad06de85157f2c3615fce271ce7841c6b9c8ea82c47c6385d03538a4",
-                  "src/apprt/win32/RemoteReconnect.zig":  "bfcae2e60984b3a46b1b36123d2efd42d113c456045521397e08c7ef84a8f058",
+                  "src/apprt/win32/RemoteReconnect.zig":  "707e87e45cd2a9578c5a3bfe9747ac97a74d5ee6b1e97caf728d9a7d406860c5",
                   "src/remote/relay_dial.zig":  "4427ea9f8bef837116c73264ed6c76f67ac0f99e624dc393322989ba2328e786",
                   "test/win32/lib/FakeRelay.ps1":  "9018b27712975e4abc86181bbdc49684fef032036c50ae3d4596fbb7b502f489",
                   "test/win32/remote-reconnect-relay.ps1":  "fe3f924c5d98e6d35d9a48983ffc163a52a6156cfd40e7e555119ba3c272497a"

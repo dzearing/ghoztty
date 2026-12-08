@@ -38,6 +38,7 @@
 //! chooser is matched on the way back by ID and never by pointer.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -152,7 +153,7 @@ pub fn start(app: *App, chooser_id: u64, pull: *remote_connection.Connection) bo
         .stall_ns = stallNs(alloc),
     };
 
-    const thread = std.Thread.spawn(.{}, worker, .{job}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{job}) catch |err| {
         log.warn("restore all: local worker thread spawn failed err={}", .{err});
         job.destroy();
         return false;

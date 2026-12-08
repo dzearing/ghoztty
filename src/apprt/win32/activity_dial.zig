@@ -47,6 +47,7 @@
 //! confident flat zero.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 
 const ActivityMonitor = @import("ActivityMonitor.zig");
@@ -186,7 +187,7 @@ pub fn startDial(self: *ActivityMonitor) void {
         return;
     };
 
-    const thread = std.Thread.spawn(.{}, dialWorker, .{req}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, dialWorker, .{req}) catch |err| {
         log.warn("activity monitor: dial thread spawn failed err={}", .{err});
         req.destroy();
         self.refresh_failed = true;

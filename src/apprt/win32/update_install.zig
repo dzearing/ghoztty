@@ -45,6 +45,7 @@
 //!   that failed from one that never started.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -416,7 +417,7 @@ fn retryApplierDelete(dir: []const u8, names: []const []const u8) void {
         job.names[job.count] = gpa.dupe(u8, n) catch continue;
         job.count += 1;
     }
-    const t = std.Thread.spawn(.{}, RetryJob.run, .{job}) catch {
+    const t = std.Thread.spawn(thread_stack.config, RetryJob.run, .{job}) catch {
         job.deinit();
         return;
     };

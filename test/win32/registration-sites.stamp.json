@@ -1,19 +1,21 @@
 {
     "guard":  "registration-sites",
     "script":  "test/win32/registration-sites.ps1",
-    "generated":  "2026-12-07T22:29:05-08:00",
-    "commit":  "aef234af00",
+    "generated":  "2026-12-08T13:30:33-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/LocalAgent.zig"
+                        "src/apprt/win32/LocalAgent.zig",
+                        "src/apprt/win32/PathInstaller.zig",
+                        "src/apprt/win32/url_scheme.zig"
                     ],
     "files":  {
                   "docs/design/windows-registration-sites.md":  "037cb7a2200e74a49385045987e85c9e810e13f60c2edba94bc0f795d163c003",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/install_location.zig":  "bc78752e54e3aa8c9370941b0e5ff6a7f103fdba506fe5ec7f6d0442e8b77d4c",
-                  "src/apprt/win32/LocalAgent.zig":  "23cbaa96c5cf4e80c31803048d2ea214d080b24eb31261c46b808424358f09bb",
-                  "src/apprt/win32/PathInstaller.zig":  "0809693dedee821d7ac4db9a897edc44db7e664eb887bd52184675a7c3d6e212",
+                  "src/apprt/win32/LocalAgent.zig":  "d845851d65717a694349c3e1a0de5bce20ffdec20ea52a0d224c67d929eb60d7",
+                  "src/apprt/win32/PathInstaller.zig":  "bf74128b914dd7d56a0e409f4f7781faae4117157b95691bd64dbf0d32c3c4e5",
                   "src/apprt/win32/source_checkout.zig":  "f7a91595696674da68899cbdf06a056d2f9f365b13a3d7d4cab69797ec49b4da",
-                  "src/apprt/win32/url_scheme.zig":  "c60a548053de103aa77ee526a463a3d9d1a8eda4d36b89f4ca5be216971917e8",
+                  "src/apprt/win32/url_scheme.zig":  "803abab5d3b635330cddfc457f80ed7a87351aa9e819aa2a64166de16efb8c4a",
                   "src/os/source_checkout.zig":  "63291415bd09a9c53edbbe6fe55533f749abfbf35894df04a1448dd8e64f14e7",
                   "src/remote/agent/adopt.zig":  "efc346d4f5364955451e661cb83356fae8bd091827a33d87bc08fb7e0af1e960",
                   "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3"

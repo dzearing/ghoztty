@@ -22,6 +22,7 @@
 //! pure (unit-tested label/status text) or off-thread.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 const App = @import("App.zig");
 const MachineChooser = @import("MachineChooser.zig");
@@ -94,7 +95,7 @@ fn startAsync(app: *App, kind: Kind, mode: relay_signin.SignOutMode, origin: ?w3
         log.info("relay account: an operation is already running; ignoring", .{});
         return false;
     }
-    const thread = std.Thread.spawn(.{}, worker, .{ app, kind, mode, origin }) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{ app, kind, mode, origin }) catch |err| {
         running.store(false, .release);
         log.warn("relay account: thread spawn failed err={}", .{err});
         return false;

@@ -39,6 +39,7 @@
 //! Exits 0 on PASS (grid rendered the marker), non-zero on FAIL (blank grid).
 
 const std = @import("std");
+// thread-stack-audit-file: the remote-backend-e2e harness exe, never shipped (T3075)
 const Allocator = std.mem.Allocator;
 
 const protocol = @import("protocol.zig");

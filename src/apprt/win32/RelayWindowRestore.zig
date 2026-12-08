@@ -27,6 +27,7 @@
 //! nothing.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 
 const App = @import("App.zig");
@@ -120,7 +121,7 @@ pub fn start(app: *App) bool {
     for (items, entries) |*item, e| item.* = .{ .entry = e };
     job.* = .{ .alloc = alloc, .hwnd = hwnd, .items = items };
 
-    const thread = std.Thread.spawn(.{}, run, .{job}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, run, .{job}) catch |err| {
         log.warn("relay window restore: worker did not start err={}", .{err});
         for (items) |item| app.relay_manifest.releaseRestore(item.entry.id);
         job.destroy();

@@ -119,6 +119,7 @@ pub const FlatpakHostCommand = struct {
     ///
     /// Precondition: The self pointer MUST be stable.
     pub fn spawn(self: *FlatpakHostCommand, alloc: Allocator) !u32 {
+        // thread-stack-audit: Linux only; pthread stacks commit lazily (T3075)
         const thread = try std.Thread.spawn(.{}, threadMain, .{ self, alloc });
         thread.setName("flatpak-host-command") catch {};
         // We don't track this thread, it will terminate on its own on command exit

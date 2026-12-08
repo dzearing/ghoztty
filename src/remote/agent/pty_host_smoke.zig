@@ -13,6 +13,7 @@
 //! only on ALL PASS. A hung step is ended by the global watchdog (exit 2).
 
 const std = @import("std");
+// thread-stack-audit-file: runs only under the agent's --pty-host-smoke diagnostic flag (T3075)
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 

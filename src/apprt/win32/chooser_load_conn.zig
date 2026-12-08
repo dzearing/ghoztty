@@ -44,6 +44,7 @@
 const ChooserLoad = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 
 const Window = @import("Window.zig");
@@ -319,7 +320,7 @@ fn startDial(self: *ChooserLoad, ctx: Context, p: *Probe, now: i64) void {
     req.base = alloc.dupe(u8, ctx.base) catch return failReq(req, p, now);
     req.token = alloc.dupe(u8, token) catch return failReq(req, p, now);
 
-    const thread = std.Thread.spawn(.{}, worker, .{req}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{req}) catch |err| {
         log.warn("chooser load: dial thread spawn failed err={}", .{err});
         return failReq(req, p, now);
     };

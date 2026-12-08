@@ -50,6 +50,7 @@
 //! shell.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 
 const ActivityMonitor = @import("ActivityMonitor.zig");
@@ -216,7 +217,7 @@ pub fn startMachineList(self: *ActivityMonitor) void {
         return;
     };
 
-    const thread = std.Thread.spawn(.{}, machineListWorker, .{req}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, machineListWorker, .{req}) catch |err| {
         log.warn("activity monitor: machine-list thread spawn failed err={}", .{err});
         req.destroy();
         return;

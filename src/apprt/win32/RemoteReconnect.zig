@@ -56,6 +56,7 @@
 //! ladder only ever looks at windows with a `remote_dialed` transport.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 
@@ -508,7 +509,7 @@ fn startAttempt(app: *App, window: *Window) void {
         .target = target,
     };
 
-    const thread = std.Thread.spawn(.{}, worker, .{req}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{req}) catch |err| {
         log.warn("remote reconnect: dial thread spawn failed err={}", .{err});
         req.destroy();
         return failAttempt(app, window);
@@ -906,7 +907,7 @@ fn retire(app: *App, window: *Window, d: Window.RemoteDialed) void {
     // retired connection is never freed until window teardown, and teardown
     // joins these threads first, so nothing here needs the join to have
     // happened.
-    const t = std.Thread.spawn(.{}, shutdownRetired, .{d.conn()}) catch |err| {
+    const t = std.Thread.spawn(thread_stack.config, shutdownRetired, .{d.conn()}) catch |err| {
         log.warn("remote reconnect: async teardown unavailable ({}), shutting down inline", .{err});
         d.conn().shutdown();
         return;

@@ -9608,6 +9608,25 @@ $GuardTable = @(
         )
     }
 
+    # T3075 - the thread-stack sweep. A `std.Thread.spawn(.{}, ...)` commits a
+    # 16 MB stack on Windows for the thread's lifetime (T2985), and a new one
+    # can land anywhere in `src\`, so the whole tree is covered depth by depth;
+    # the run is a few seconds of text scanning.
+    [pscustomobject]@{
+        Name   = 'thread-stack'
+        Script = 'test\win32\thread-stack-audit.ps1'
+        Stamp  = 'test\win32\thread-stack-audit.stamp.json'
+        Covers = @(
+            'test\win32\thread-stack-audit.ps1',
+            'test\win32\lib\ThreadStackAudit.ps1',
+            'src\*.zig',
+            'src\*\*.zig',
+            'src\*\*\*.zig',
+            'src\*\*\*\*.zig',
+            'src\*\*\*\*\*.zig'
+        )
+    }
+
     # T1358 - the swap-then-release sweep. The sweep reads every `.zig` file
     # in the win32 frontend, because the case the rule exists for is a NEW
     # site replacing or removing a tab's split tree, and that can land in any

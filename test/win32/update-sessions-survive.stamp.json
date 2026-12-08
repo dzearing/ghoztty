@@ -1,10 +1,9 @@
 {
     "guard":  "update-sessions-survive",
     "script":  "test/win32/update-sessions-survive.ps1",
-    "generated":  "2026-12-07T01:24:46-08:00",
-    "commit":  "c37d7e6061",
+    "generated":  "2026-12-08T13:32:45-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/install_prepare.zig",
                         "src/apprt/win32/update_install.zig"
                     ],
     "files":  {
@@ -12,7 +11,7 @@
                   "src/apprt/win32/install_prepare.zig":  "fad9db779ea2b7d282c5d16b3312cf97e0bdcbcf277610ecc44725474e5c0a3a",
                   "src/apprt/win32/restore_pane_verdict.zig":  "40fc63088e691a370c9c8c7e840af2acff070a794ff4f7108509d4d9dfa32905",
                   "src/apprt/win32/update_apply.zig":  "802b197e7a76d850bc2049b221036a853832c04c51e428d10649e0b53e96caa8",
-                  "src/apprt/win32/update_install.zig":  "782a4aa486fa1936fd2f6881324c351238e5b6a425f5413659b634f359971176",
+                  "src/apprt/win32/update_install.zig":  "9bb2ef8f7bfaa0280f97335d65d2273e90cd94682dbe2b4210e173806ea18a90",
                   "src/remote/agent/handoff.zig":  "3ffbc1ebd2a6752ac58994f16796eeb21c70bea19b48f75eb8c9571b5e988469",
                   "src/remote/agent/holder_adopt.zig":  "46b919412c45242e30e507d81403415f507aedc9895dc8a007a314dac960b9ba",
                   "test/win32/lib/ThrowawayProduct.ps1":  "44251729c95f1c92ef33b4dff3b867356a29e4f64e2af6f849d1732cf4de2bae",
@@ -23,6 +22,6 @@
                  "scripts/msi-test-identity.ps1":  "code1:c9eff8a038544061614b41475c3b9c2d21c89a4e90977530fc78e611f5afd582",
                  "test/win32/lib/ThrowawayProduct.ps1":  "code1:782aad43cabe884b5975509e1865c7619472ea75bee22e9e9da8b57bc0537810",
                  "test/win32/lib/UserInstallSentinel.ps1":  "code1:6418946dfd448c0e51da4cb466f1911fa865a937f9bff6b5a35016be6172281b",
-                 "test/win32/update-sessions-survive.ps1":  "code1:1e031b63b116f8918526231421ab5b589e740604848469f7bc300a3092bcb941"
+                 "test/win32/update-sessions-survive.ps1":  "code1:8545c51f8cefdb509daa0602c868d3623e418d33b58cdab3b365cd4f700ea225"
              }
 }

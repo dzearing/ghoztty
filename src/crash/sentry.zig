@@ -1,4 +1,5 @@
 const std = @import("std");
+const thread_stack = @import("../os/thread_stack.zig");
 const assert = std.debug.assert;
 const Allocator = std.mem.Allocator;
 const builtin = @import("builtin");
@@ -70,7 +71,7 @@ pub fn init(gpa: Allocator) !void {
     // is safe to do on a separate thread and fast enough that its very
     // likely to be done before a crash occurs.
     const thr = try std.Thread.spawn(
-        .{},
+        thread_stack.config,
         initThread,
         .{gpa},
     );

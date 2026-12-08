@@ -6887,6 +6887,7 @@ const LifecycleHarness = struct {
     }
 
     fn start(h: *LifecycleHarness) !void {
+        // thread-stack-audit: test harness agent, test-only (T3075)
         h.thread = try std.Thread.spawn(.{}, LifecycleAgent.run, .{&h.agent});
         try h.conn.start();
         _ = try h.conn.waitHandshake();
@@ -8877,6 +8878,7 @@ const LateReplyHarness = struct {
     }
 
     fn start(h: *LateReplyHarness) !void {
+        // thread-stack-audit: test harness agent, test-only (T3075)
         h.thread = try std.Thread.spawn(.{}, LateReplyAgent.run, .{&h.agent});
         try h.conn.start();
         _ = try h.conn.waitHandshake();

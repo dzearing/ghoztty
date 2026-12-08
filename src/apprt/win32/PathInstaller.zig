@@ -26,6 +26,7 @@
 //! check entirely; `force` skips both gates (test hook for path-selfheal.ps1,
 //! which must exercise the flow with a zig-out debug build).
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const path_env = @import("../../os/path_env.zig");
@@ -43,7 +44,7 @@ const owner_value = if (builtin.mode == .Debug) "PathEntry-debug" else "PathEntr
 /// fast, but the WM_SETTINGCHANGE broadcast can block on unresponsive
 /// windows, so none of this belongs on the GUI thread during startup.
 pub fn ensureOnPathAsync() void {
-    const thread = std.Thread.spawn(.{}, run, .{}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, run, .{}) catch |err| {
         log.warn("PATH self-heal: thread spawn failed: {}", .{err});
         return;
     };

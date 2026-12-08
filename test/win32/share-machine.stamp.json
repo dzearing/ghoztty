@@ -1,14 +1,13 @@
 {
     "guard":  "share-machine",
     "script":  "test/win32/share-machine.ps1",
-    "generated":  "2026-11-20T12:44:48-08:00",
-    "commit":  "a3661155f",
+    "generated":  "2026-12-08T11:25:50-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/ShareMachineRow.zig",
-                        "test/win32/share-machine.ps1"
+                        "src/apprt/win32/ShareMachineRow.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/ShareMachineRow.zig":  "a14730ba50280286a89dd4f567be1bce63f0a2f9488eb72573b65a14da7d6038",
+                  "src/apprt/win32/ShareMachineRow.zig":  "52075c284d67a98086826f5cde3dcc88611e7e7b9184970393f74795fb0db97e",
                   "test/win32/share-machine.ps1":  "34e40c8ca85c443766d887410f57d43e8e2085a3a0cd8b71bdfdc2f64df792cc"
               },
     "code":  {

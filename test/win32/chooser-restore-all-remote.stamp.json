@@ -1,13 +1,13 @@
 {
     "guard":  "restore-all-remote",
     "script":  "test/win32/chooser-restore-all-remote.ps1",
-    "generated":  "2026-11-23T06:14:15-08:00",
-    "commit":  "94b89cfd3",
+    "generated":  "2026-12-08T11:25:37-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
                         "src/apprt/win32/RestoreAllRelay.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/RestoreAllRelay.zig":  "3a2b182a33f2774968f84fdb290d2899295921d530b89bad2b97c0af53652533",
+                  "src/apprt/win32/RestoreAllRelay.zig":  "4e421f8322b987b734c2fdc1fbe32a39230ebf86b481a61e2b515e709bedda33",
                   "test/win32/chooser-restore-all-remote.ps1":  "2648f0f9712f467dcbddd500ad1906ad1f79fefa70ac3e5c0101640b93ffef03"
               },
     "code":  {

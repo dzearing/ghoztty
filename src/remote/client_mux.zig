@@ -660,6 +660,7 @@ fn runLoopback(enc: protocol.TransferEncoding, bound: bool, destroy_before_join:
     var agent = MockAgent.init(alloc, pipe.agentStream(), enc);
     defer agent.deinit();
     var runner = AgentRunner{ .agent = &agent };
+    // thread-stack-audit: test helper; runLoopback runs only from tests (T3075)
     const agent_thread = try std.Thread.spawn(.{}, AgentRunner.run, .{&runner});
 
     // --- Client side: a real Connection over the mux's two lanes. ---------

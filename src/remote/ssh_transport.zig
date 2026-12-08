@@ -1085,6 +1085,7 @@ const FakeAgentCommand = struct {
         // doesn't yank the fds out from under the agent thread.
         const child_in = try std.posix.dup(self.stdin.?.handle); // child reads stdin
         const child_out = try std.posix.dup(self.stdout.?.handle); // child writes stdout
+        // thread-stack-audit: FakeAgentCommand is a test double (T3075)
         self.thread = try std.Thread.spawn(.{}, struct {
             fn entry(in_fd: std.posix.fd_t, out_fd: std.posix.fd_t, a: Allocator) void {
                 // Own the duped fds; close them when the agent thread exits.

@@ -25,6 +25,7 @@
 const AgentIntegrationsDialog = @This();
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const App = @import("App.zig");
 const AgentIntegration = @import("AgentIntegration.zig");
 const ConfirmDialog = @import("ConfirmDialog.zig");
@@ -664,7 +665,7 @@ const WorkKind = enum { install, uninstall };
 const Work = struct { agent: RuntimeAgent, kind: WorkKind };
 
 fn spawnWork(app: *App, work: ?Work) void {
-    const thread = std.Thread.spawn(.{}, workThread, .{ app, work }) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, workThread, .{ app, work }) catch |err| {
         log.warn("agent integrations: worker spawn failed: {}", .{err});
         return;
     };

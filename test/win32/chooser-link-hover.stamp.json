@@ -1,14 +1,14 @@
 {
     "guard":  "chooser-link-hover",
     "script":  "test/win32/chooser-link-hover.ps1",
-    "generated":  "2026-12-07T19:09:25-08:00",
-    "commit":  "231078888e",
+    "generated":  "2026-12-08T11:25:43-08:00",
+    "commit":  "eb0731d219",
     "uncommitted":  [
-                        "src/apprt/win32/MachineChooser.zig"
+                        "src/apprt/win32/RelayAccountRow.zig"
                     ],
     "files":  {
                   "src/apprt/win32/MachineChooser.zig":  "2fdd8f9f51547de75155cb23c4a89a6f0c92b3e8f265073ee55c6a1b5eecbfcc",
-                  "src/apprt/win32/RelayAccountRow.zig":  "e1b4ae251a9ccce48fc4ed2b5a5cff3899ed71aca062b2481a1b1d8d89d98c60",
+                  "src/apprt/win32/RelayAccountRow.zig":  "e7099e06abcbebe70843d10aa90200908ddd471accecb387db477a9d31e30650",
                   "test/win32/chooser-link-hover.ps1":  "614cd0dc1c5f97009a6a316edecb31d3df93cba9037cf836739f3b7b2f0a2cb0"
               },
     "code":  {

@@ -24,6 +24,7 @@
 const WindowsFontIndex = @This();
 
 const std = @import("std");
+const thread_stack = @import("../os/thread_stack.zig");
 const Allocator = std.mem.Allocator;
 const freetype = @import("freetype");
 const font = @import("main.zig");
@@ -394,7 +395,7 @@ pub fn shared() *WindowsFontIndex {
 /// building a second copy.
 pub fn prewarm() void {
     if (prewarm_started.swap(true, .acq_rel)) return;
-    const thread = std.Thread.spawn(.{}, prewarmMain, .{}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, prewarmMain, .{}) catch |err| {
         log.warn("font index prewarm thread failed err={}", .{err});
         return;
     };

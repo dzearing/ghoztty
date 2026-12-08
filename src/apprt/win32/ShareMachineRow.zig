@@ -24,6 +24,7 @@
 //! either pure (unit-tested labels and sentences) or off-thread.
 
 const std = @import("std");
+const thread_stack = @import("../../os/thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const App = @import("App.zig");
@@ -146,7 +147,7 @@ pub fn disable(app: *App, relay_base: []const u8, config_path: []const u8) Disab
         _ = armLeave(arena_state.allocator(), relay_base);
         return .off;
     };
-    const thread = std.Thread.spawn(.{}, leaveWorker, .{job}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, leaveWorker, .{job}) catch |err| {
         log.warn("share machine: leave thread spawn failed err={}", .{err});
         job.deinit();
         release();
@@ -353,7 +354,7 @@ pub fn enableAsync(
         return .failed;
     };
 
-    const thread = std.Thread.spawn(.{}, worker, .{job}) catch |err| {
+    const thread = std.Thread.spawn(thread_stack.config, worker, .{job}) catch |err| {
         job.deinit();
         release();
         log.warn("share machine: thread spawn failed err={}", .{err});

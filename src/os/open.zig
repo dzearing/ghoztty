@@ -1,4 +1,5 @@
 const std = @import("std");
+const thread_stack = @import("thread_stack.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const build_config = @import("../build_config.zig");
@@ -69,7 +70,7 @@ pub fn open(
     // the process. This is done in a separate thread because SOME
     // open implementations block and some do not. It's easier to just
     // spawn a thread to handle this so that we never block.
-    const thread = try std.Thread.spawn(.{}, openThread, .{ alloc, exe });
+    const thread = try std.Thread.spawn(thread_stack.config, openThread, .{ alloc, exe });
     thread.detach();
 }
 
