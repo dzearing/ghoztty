@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-07T18:40:51-08:00",
-    "commit":  "22329e43aa",
+    "generated":  "2026-12-07T19:54:24-08:00",
+    "commit":  "231078888e",
     "uncommitted":  [
-                        "test/win32/go-loop-guard.ps1"
+                        "test/win32/window-close-dialogs.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -693,6 +693,7 @@
                   "test/win32/wheel-scroll.ps1":  "102b83d67fee16785f293727fae1691eecf661003b52638bbb5afdc796bcafa3",
                   "test/win32/window-active.ps1":  "1e8da7c61ec9ca7ddc6019092ab0187d4c2b069cd3e780e1afbac64edad27f43",
                   "test/win32/window-active-audit.ps1":  "713214a5212d2f50713ae9eaff05d788293b6f8ada9b6daa78d1dcf081406879",
+                  "test/win32/window-close-dialogs.ps1":  "9a7ef9c5fdd795da8d3745a64b1e338b63863bd05562a8ab0cbe7be55205f7f6",
                   "test/win32/window-close-memory.ps1":  "d4218327620c8e6ee5fd2f539b49ac84464733eccc21f30c9533d1f5ae4d7205",
                   "test/win32/window-color.ps1":  "a084fa33aa2a295229fa83447b572402bf66a2b4b53ba9208f5caf4a21eee975",
                   "test/win32/window-composite.ps1":  "b560117e0d5a26d259027b38591fa1bbe159ba42acf1687300b6b4434a45c200",

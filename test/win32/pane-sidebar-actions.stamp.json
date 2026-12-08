@@ -1,13 +1,13 @@
 {
     "guard":  "pane-sidebar-actions",
     "script":  "test/win32/pane-sidebar-actions.ps1",
-    "generated":  "2026-12-07T13:01:30-08:00",
-    "commit":  "e72bdb11ce",
+    "generated":  "2026-12-07T19:13:12-08:00",
+    "commit":  "231078888e",
     "uncommitted":  [
-                        "src/apprt/win32/PaneSidebar.zig"
+                        "src/apprt/win32/CloseUndo.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/CloseUndo.zig":  "df6c5124807386f89ee4cedbafb266bcbb17853c65b78bf682a6041c6cf4f258",
+                  "src/apprt/win32/CloseUndo.zig":  "0e795f5d38f61cfed8c8e3dcbaa62a06e7a7c117a225b2011b319526b43fefdf",
                   "src/apprt/win32/pane_sidebar_menu.zig":  "4409d41ec7242463ae72cd22f83f1ca9b60e52ce8aa7c81368b979c2cbfeae3c",
                   "src/apprt/win32/PaneSidebar.zig":  "a8c99d33d0b28e20e4c3c356f6d00da3da1b406a9884df9d3f57d8304b8bc3a0",
                   "test/win32/pane-sidebar-actions.ps1":  "30ba2026d1725b46f170f592bbde63d67f5c29b361fb981a516da75e2259ec8e"

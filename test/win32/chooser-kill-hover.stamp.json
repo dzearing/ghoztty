@@ -1,13 +1,13 @@
 {
     "guard":  "chooser-kill-hover",
     "script":  "test/win32/chooser-kill-hover.ps1",
-    "generated":  "2026-12-03T01:19:33-08:00",
-    "commit":  "db25d6f2d2",
+    "generated":  "2026-12-07T19:15:12-08:00",
+    "commit":  "231078888e",
     "uncommitted":  [
                         "src/apprt/win32/MachineChooser.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/MachineChooser.zig":  "da3886fcf2bde2c86d621708d22fc76899e2f669372e984fd1959da828c4706d",
+                  "src/apprt/win32/MachineChooser.zig":  "2fdd8f9f51547de75155cb23c4a89a6f0c92b3e8f265073ee55c6a1b5eecbfcc",
                   "src/apprt/win32/session_roster_input.zig":  "db8f3b93c2cf2a08d644ac6dfe74a5ab5abb9503f0305b391f7dfeccb30e71aa",
                   "src/apprt/win32/session_roster_paint.zig":  "dff7f62acb9f8d079371247854d2cc5078e6a0cafea0814e8dc243ee9ff36e04",
                   "src/apprt/win32/session_roster_rows.zig":  "d3a7948e536cd20c83dce0063bada8f8d853416f90cb5d47ede0d33bb0948b18",

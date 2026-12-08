@@ -557,7 +557,7 @@ pub fn finish(self: *RenameDialog) void {
     const window = self.window;
     const level = self.level;
     const target = self.target_surface;
-    self.close();
+    self.close(true);
     switch (level) {
         // Change Window Title: the user's, so `+rename` leaves it (T2404),
         // and it moves nothing in the all-windows list (T2405, Mac
@@ -598,7 +598,7 @@ fn finishViewerUrl(self: *RenameDialog) void {
 
     const window = self.window;
     const target = self.target_surface;
-    self.close();
+    self.close(true);
     if (typed.len == 0) return;
 
     var url_buf: [viewer_nav.max_address]u8 = undefined;
@@ -612,13 +612,21 @@ fn finishViewerUrl(self: *RenameDialog) void {
 
 /// Dismiss without applying.
 pub fn cancel(self: *RenameDialog) void {
-    self.close();
+    self.close(true);
+}
+
+/// Dismiss without applying and WITHOUT handing focus back (T3012): the
+/// owner window is going away (closed, quit, or surrendered to another
+/// workspace), so bringing it forward would only pull the foreground to a
+/// window about to vanish. `Window.dismissDialogs` is the one caller.
+pub fn dismiss(self: *RenameDialog) void {
+    self.close(false);
 }
 
 /// Tear down: re-enable and refocus the owner, destroy the dialog, free.
 /// The owner MUST be re-enabled before the dialog is destroyed, otherwise
 /// Windows may activate another application's window.
-fn close(self: *RenameDialog) void {
+fn close(self: *RenameDialog, refocus_owner: bool) void {
     const window = self.window;
     window.rename_dialog = null;
 
@@ -633,9 +641,11 @@ fn close(self: *RenameDialog) void {
         self.font = null;
     }
 
-    if (window.hwnd) |owner| _ = w32.SetForegroundWindow(owner);
-    if (window.getActiveSurface()) |s| {
-        if (s.hwnd) |h| App.deferSetFocus(h); // T48
+    if (refocus_owner) {
+        if (window.hwnd) |owner| _ = w32.SetForegroundWindow(owner);
+        if (window.getActiveSurface()) |s| {
+            if (s.hwnd) |h| App.deferSetFocus(h); // T48
+        }
     }
 
     window.app.core_app.alloc.destroy(self);

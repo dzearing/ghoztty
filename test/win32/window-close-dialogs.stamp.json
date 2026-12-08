@@ -1,0 +1,19 @@
+{
+    "guard":  "window-close-dialogs",
+    "script":  "test/win32/window-close-dialogs.ps1",
+    "generated":  "2026-12-07T19:53:50-08:00",
+    "commit":  "231078888e",
+    "uncommitted":  [
+                        "src/apprt/win32/BannerDialog.zig",
+                        "src/apprt/win32/RenameDialog.zig",
+                        "test/win32/window-close-dialogs.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/BannerDialog.zig":  "f591ba9c4caa9156ae3c2bb915211a29d807d5242217db40907f169469189eee",
+                  "src/apprt/win32/RenameDialog.zig":  "37da3656410677bccc37a273e54b2742a4e5d3034551599a7432ab5bffa0b665",
+                  "test/win32/window-close-dialogs.ps1":  "9a7ef9c5fdd795da8d3745a64b1e338b63863bd05562a8ab0cbe7be55205f7f6"
+              },
+    "code":  {
+                 "test/win32/window-close-dialogs.ps1":  "code1:221fd2016879761799d89d5a419bff33682cb3fb8990ab7b669067b81cb5b5e9"
+             }
+}

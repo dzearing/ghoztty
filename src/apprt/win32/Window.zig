@@ -2860,11 +2860,8 @@ pub fn setRemoteDialed(self: *Window, dialed: RemoteDialed) void {
 pub fn deinit(self: *Window) void {
     // A drag's composition thread holds the window's device (T2770).
     self.compDragThreadStop();
-    // Close the rename dialog / machine chooser first (each re-enables and
-    // refocuses this window's HWND, which must still be alive).
-    if (self.rename_dialog) |dlg| dlg.cancel();
-    if (self.banner_dialog) |dlg| dlg.cancel();
-    if (self.machine_chooser) |ch| ch.cancel();
+    // The window's dialogs go first, while its HWND is still alive.
+    self.dismissDialogs();
 
     // App quit with a close still undoable (T1825): the user closed it, so
     // it ENDS - unlike the live panes below, which detach for re-attach.
@@ -2913,6 +2910,25 @@ pub fn deinit(self: *Window) void {
         _ = w32.DestroyWindow(hwnd);
         self.hwnd = null;
     }
+}
+
+/// Dismiss every dialog this window has open - the rename and banner
+/// dialogs and the machine chooser - without applying them and without
+/// handing focus back to the window. The ONE place a window's teardown
+/// releases them (T3012): `deinit` (app quit), `close`/`closeNow` (a user
+/// close, `+close`, an undo expiring), `surrenderWindow` (single-window mode),
+/// CloseUndo's two parks and `onDestroy` (a backstop for a DestroyWindow that
+/// came some other way) all call it. Before, four hand-written copies of these
+/// three lines covered every path but `closeNow`, so `+close --force`, a close
+/// with undo off and the restore stand-in's retirement left them behind. Each dialog owns heap state, fonts and - for the chooser - a
+/// machine-pool lease and push/cpu subscriptions whose callbacks hold the
+/// chooser, which holds this window: left behind, they outlived the window
+/// and the next roster change called into freed memory. Idempotent: each
+/// dismissal clears its own field.
+pub fn dismissDialogs(self: *Window) void {
+    if (self.rename_dialog) |dlg| dlg.dismiss();
+    if (self.banner_dialog) |dlg| dlg.dismiss();
+    if (self.machine_chooser) |ch| ch.dismiss();
 }
 
 /// Free everything the window owns that is not a pane: GDI objects, the
@@ -8099,9 +8115,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     const hwnd = self.hwnd orelse return null;
     // Transient UI that lives on the window: it is the workspace's on show,
     // and answering it later there is not possible once the window moved.
-    if (self.rename_dialog) |dlg| dlg.cancel();
-    if (self.banner_dialog) |dlg| dlg.cancel();
-    if (self.machine_chooser) |ch| ch.cancel();
+    self.dismissDialogs();
     self.cancelTabRename();
     _ = self.cancelPaneDrag();
     self.resetPointerTransients();
@@ -25315,6 +25329,10 @@ pub fn close(self: *Window) void {
     // window keeps no drag either.
     if (self.dragging_split) self.endDividerDrag();
     self.compDragThreadStop();
+    // Its dialogs end too, parked or not (T3012): a parked window is hidden,
+    // and a dialog left over it would float alone - or, for a modal one, keep
+    // the window disabled when an undo brings it back.
+    self.dismissDialogs();
     // T1874: with `undo-timeout`, the window is PARKED - hidden, with all of
     // its tabs and sessions intact - and only ended when the undo expires.
     // A window that is already parked and is closed again (its last shell
@@ -25350,6 +25368,10 @@ pub fn closeNow(self: *Window) void {
     // (`closeTabByIndex`) ever raised it, so a title-bar X on a window that
     // still had tabs tore itself down with the flag still false.
     self.closing = true;
+    // Every caller (an undo expiring, `+close --force`, the app's own close
+    // paths) reaches here without `close`, so the dialogs go here as well,
+    // while the HWND they are owned by still exists (T3012).
+    self.dismissDialogs();
     // Single-window mode (T3184): a workspace closes without the shared
     // window - on show, it hands the window to the one shown before it
     // first; parked, it never had one.
@@ -25426,6 +25448,12 @@ fn markAllSessionsClose(self: *Window) void {
 /// Surfaces are already cleaned up by close() before DestroyWindow.
 fn onDestroy(self: *Window) void {
     const app = self.app;
+
+    // A DestroyWindow that did not come through `closeNow` (a quick terminal's
+    // included) has already taken the dialogs' HWNDs - owned windows go
+    // before their owner - but not their heap state, fonts or the chooser's
+    // pool lease (T3012).
+    self.dismissDialogs();
 
     // Quick terminal windows are managed by QuickTerminal, not the windows list.
     if (self.is_quick_terminal) {

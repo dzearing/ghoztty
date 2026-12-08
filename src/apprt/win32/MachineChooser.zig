@@ -5254,6 +5254,14 @@ pub fn cancel(self: *MachineChooser) void {
     self.close(true);
 }
 
+/// Dismiss without opening anything and WITHOUT handing focus back (T3012):
+/// the owner window is going away, so the pool lease and subscriptions must
+/// go with it (each holds `self`, whose `window` is about to be freed) but the
+/// foreground must not be pulled to it. `Window.dismissDialogs` is the caller.
+pub fn dismiss(self: *MachineChooser) void {
+    self.close(false);
+}
+
 /// Free state that was allocated before the HWND existed (early-return paths
 /// in `open`). Does NOT touch `machine_chooser` or the owner (never set yet).
 fn destroyState(self: *MachineChooser) void {

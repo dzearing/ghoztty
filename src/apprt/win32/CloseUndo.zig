@@ -317,11 +317,9 @@ pub fn parkWindow(self: *CloseUndo, window: *Window) bool {
         return false;
     };
 
-    // Anything modal on it goes first: each re-enables and refocuses this
-    // HWND, which is about to vanish.
-    if (window.rename_dialog) |dlg| dlg.cancel();
-    if (window.banner_dialog) |dlg| dlg.cancel();
-    if (window.machine_chooser) |ch| ch.cancel();
+    // Anything modal on it goes first, while the HWND that owns it is still
+    // up (one teardown for every close path, T3012).
+    window.dismissDialogs();
     window.cancelTabRename();
 
     // `closing` is the window's own "I am gone" flag - input is dropped and no
@@ -377,9 +375,7 @@ pub fn parkWorkspace(self: *CloseUndo, window: *Window) bool {
         return false;
     };
 
-    if (window.rename_dialog) |dlg| dlg.cancel();
-    if (window.banner_dialog) |dlg| dlg.cancel();
-    if (window.machine_chooser) |ch| ch.cancel();
+    window.dismissDialogs();
     window.cancelTabRename();
 
     // The window goes on to the next workspace now, as on any close; this

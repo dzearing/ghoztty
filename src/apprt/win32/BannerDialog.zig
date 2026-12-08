@@ -531,19 +531,27 @@ pub fn finish(self: *BannerDialog) void {
     const text = normalizeText(utf8_buf[0..utf8_len]);
 
     const surface = self.surface;
-    self.close();
+    self.close(true);
     surface.setPaneBanner(if (text.len > 0) text else null);
 }
 
 /// Dismiss without applying.
 pub fn cancel(self: *BannerDialog) void {
-    self.close();
+    self.close(true);
+}
+
+/// Dismiss without applying and WITHOUT handing focus back (T3012): the
+/// owner window is going away (closed, quit, or surrendered to another
+/// workspace), so bringing it forward would only pull the foreground to a
+/// window about to vanish. `Window.dismissDialogs` is the one caller.
+pub fn dismiss(self: *BannerDialog) void {
+    self.close(false);
 }
 
 /// Tear down: re-enable and refocus the owner, destroy, free. The owner
 /// MUST be re-enabled before the dialog is destroyed (else Windows may
 /// activate another application's window).
-fn close(self: *BannerDialog) void {
+fn close(self: *BannerDialog, refocus_owner: bool) void {
     const window = self.window;
     window.banner_dialog = null;
 
@@ -556,9 +564,11 @@ fn close(self: *BannerDialog) void {
         self.font = null;
     }
 
-    if (window.hwnd) |owner| _ = w32.SetForegroundWindow(owner);
-    if (window.getActiveSurface()) |s| {
-        if (s.hwnd) |h| App.deferSetFocus(h); // T48
+    if (refocus_owner) {
+        if (window.hwnd) |owner| _ = w32.SetForegroundWindow(owner);
+        if (window.getActiveSurface()) |s| {
+            if (s.hwnd) |h| App.deferSetFocus(h); // T48
+        }
     }
 
     window.app.core_app.alloc.destroy(self);

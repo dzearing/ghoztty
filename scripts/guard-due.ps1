@@ -8044,6 +8044,22 @@ $GuardTable = @(
             'test\win32\chooser-modeless.ps1'
         )
     },
+    # A window closed with a dialog up takes that dialog with it (T3012): the
+    # rename and banner dialogs and the machine chooser, each closed by
+    # `+close` and `+close --force`, judged on the app's GDI count against a
+    # no-dialog control. Window.zig is where `dismissDialogs` lives, but it is
+    # left out on the chooser-modeless reasoning above (every Window.zig edit
+    # would make it due); the dialogs' own teardown is what it covers.
+    [pscustomobject]@{
+        Name   = 'window-close-dialogs'
+        Script = 'test\win32\window-close-dialogs.ps1'
+        Stamp  = 'test\win32\window-close-dialogs.stamp.json'
+        Covers = @(
+            'src\apprt\win32\RenameDialog.zig',
+            'src\apprt\win32\BannerDialog.zig',
+            'test\win32\window-close-dialogs.ps1'
+        )
+    },
     # The isolation meta-check (T680): the only thing that fails when a
     # test\win32 script drives the CLI with no private IPC endpoint - the
     # defect class that reads the user's own panes. The property must be
