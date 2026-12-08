@@ -683,6 +683,18 @@ pub const IStream = extern struct {
     pub fn rewind(self: *IStream) bool {
         return !com.failed(self.vtable.Seek(self, 0, seek_set, null));
     }
+
+    /// `STREAM_SEEK_CUR`.
+    pub const seek_cur: u32 = 1;
+
+    /// The seek pointer, without moving it; null on failure. A stream the
+    /// runtime has just written leaves it at the END, so this is the length
+    /// of what was written (T3050).
+    pub fn position(self: *IStream) ?u64 {
+        var pos: u64 = 0;
+        if (com.failed(self.vtable.Seek(self, 0, seek_cur, &pos))) return null;
+        return pos;
+    }
 };
 
 // ------------------------------------------ ICoreWebView2WebResourceRequest

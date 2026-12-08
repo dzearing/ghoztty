@@ -64,6 +64,22 @@ pub fn minimumIntervalMs(kind: PaneKind) i64 {
     };
 }
 
+/// Minimum time between two captures of a tile whose last capture came back
+/// identical to the picture it already had (T3050, PA-V18). A viewer is the
+/// case this exists for: each capture is a full-page paint and PNG encode in
+/// the browser process plus a GDI+ decode on our GUI thread, and a page that
+/// is just sitting there answers the same bytes every second. Ten seconds is
+/// the most a page that changes on its own (a dashboard, a clock) lags in its
+/// tile; anything the user does, a reload or a navigation puts the tile back
+/// on the one-second cadence at once. A terminal tile is cheap and keeps its
+/// live cadence.
+pub fn settledIntervalMs(kind: PaneKind) i64 {
+    return switch (kind) {
+        .terminal => minimumIntervalMs(.terminal),
+        .viewer => 10_000,
+    };
+}
+
 pub const Scheduler = struct {
     /// When the user last did something in this window, or null for never.
     last_interaction_ms: ?i64 = null,
@@ -98,13 +114,41 @@ pub const Scheduler = struct {
         in_flight_since_ms: ?i64,
         resized: bool,
     ) bool {
+        return self.shouldCaptureTile(now_ms, kind, last_capture_ms, in_flight_since_ms, resized, false);
+    }
+
+    /// `shouldCapture` for a tile that knows whether its last capture came
+    /// back UNCHANGED - identical to the picture it already shows (T3050).
+    /// Such a tile waits `settledIntervalMs` instead of the idle cadence,
+    /// unless the user has done something in the window since it last asked:
+    /// a scroll or a keystroke is how most pages change, so the first quiet
+    /// tick after one is back on the ordinary cadence.
+    pub fn shouldCaptureTile(
+        self: Scheduler,
+        now_ms: i64,
+        kind: PaneKind,
+        last_capture_ms: ?i64,
+        in_flight_since_ms: ?i64,
+        resized: bool,
+        unchanged: bool,
+    ) bool {
         if (in_flight_since_ms) |since| {
             if (now_ms - since < stale_capture_timeout_ms) return false;
         }
         if (!self.isQuiet(now_ms)) return false;
         if (resized) return true;
         const last = last_capture_ms orelse return true;
-        return now_ms - last >= minimumIntervalMs(kind) - jitter_tolerance_ms;
+        const interval = if (unchanged and !self.interactedSince(last))
+            settledIntervalMs(kind)
+        else
+            minimumIntervalMs(kind);
+        return now_ms - last >= interval - jitter_tolerance_ms;
+    }
+
+    /// True when the user did something in the window after `at_ms`.
+    pub fn interactedSince(self: Scheduler, at_ms: i64) bool {
+        const last = self.last_interaction_ms orelse return false;
+        return last > at_ms;
     }
 };
 
@@ -259,6 +303,34 @@ test "idle cadence is per kind: terminals live, viewers settle to 1s" {
     // Viewer: declines until a second has passed.
     try testing.expect(!s.shouldCapture(1_500, .viewer, 1_000, null, false));
     try testing.expect(s.shouldCapture(1_990, .viewer, 1_000, null, false));
+}
+
+test "an unchanged viewer tile settles to 10s until the user does something (T3050)" {
+    var s: Scheduler = .{};
+    try testing.expectEqual(@as(i64, 10_000), settledIntervalMs(.viewer));
+    // Last asked at 1s and the answer matched the picture already held: the
+    // ordinary 1s cadence no longer applies...
+    try testing.expect(!s.shouldCaptureTile(2_000, .viewer, 1_000, null, false, true));
+    try testing.expect(!s.shouldCaptureTile(10_980, .viewer, 1_000, null, false, true));
+    // ...the settled one does, with the same jitter slack.
+    try testing.expect(s.shouldCaptureTile(10_990, .viewer, 1_000, null, false, true));
+    // A changed answer keeps the ordinary cadence.
+    try testing.expect(s.shouldCaptureTile(2_000, .viewer, 1_000, null, false, false));
+    // Interaction after the last ask: back on 1s once the window is quiet.
+    s.noteInteraction(1_500);
+    try testing.expect(s.interactedSince(1_000));
+    try testing.expect(!s.interactedSince(1_500));
+    try testing.expect(s.shouldCaptureTile(2_000, .viewer, 1_000, null, false, true));
+    // Interaction BEFORE the last ask says nothing about the page since.
+    try testing.expect(!s.shouldCaptureTile(3_000, .viewer, 2_000, null, false, true));
+    // A resize still jumps the cadence, settled or not.
+    try testing.expect(s.shouldCaptureTile(3_000, .viewer, 2_000, null, true, true));
+}
+
+test "a terminal tile keeps its live cadence even when unchanged" {
+    const s: Scheduler = .{};
+    try testing.expectEqual(minimumIntervalMs(.terminal), settledIntervalMs(.terminal));
+    try testing.expect(s.shouldCaptureTile(1_150, .terminal, 1_000, null, false, true));
 }
 
 test "a resize jumps the idle cadence but not the quiet gate or the in-flight guard" {

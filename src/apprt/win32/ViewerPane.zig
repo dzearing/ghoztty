@@ -730,6 +730,15 @@ snap_w: i32 = 0,
 snap_h: i32 = 0,
 snap_asked_ms: i64 = 0,
 
+/// Hash of the encoded PNG behind `snap_dib`, and of the size it was decoded
+/// at (T3050, PA-V18). A capture that answers the same bytes at the same size
+/// is the picture the tile already shows, so it is not decoded again.
+snap_png_hash: ?u64 = null,
+/// The last capture came back identical to the picture held: the tile waits
+/// `hero_snap_schedule.settledIntervalMs` before asking again, until the user
+/// does something in the window or the page loads or reloads (T3050).
+snap_unchanged: bool = false,
+
 /// A newly decoded thumbnail is in `snap_dib` and the tile has not repainted
 /// yet — the viewer's half of `Surface.snap_seq != snap_dib_seq`.
 snap_dirty: bool = false,
@@ -3557,6 +3566,9 @@ fn onNavigationCompleted(
         return com.S_OK;
     };
     self.page_loaded = true;
+    // A new page: the hero tile's next capture goes out on the ordinary
+    // cadence, whatever the old page settled to (T3050).
+    self.snap_unchanged = false;
     // A re-hosted page (T4099) goes back to its scroll offset - last, so a
     // template's content script below runs first and the page has its height.
     defer self.restoreRehostScroll();
@@ -3624,6 +3636,9 @@ pub var link_sink: ?*LinkSink = null;
 /// either, so it takes the `full_load` branch, and `applyNavigation` is already
 /// a no-op until there is something to navigate.
 pub fn reloadContent(self: *ViewerPane, reason: content.ReloadReason) void {
+    // New content is coming: the hero tile stops waiting out a settled
+    // interval for the old picture (T3050).
+    self.snap_unchanged = false;
     // An html pane sitting on the fallback template has no page to reload: the
     // file it wants is the one that was missing, so the recovery is to try the
     // navigation again — which is exactly what a save of that file should do.
@@ -4895,7 +4910,7 @@ pub fn heroSnapRequest(
     // `snap_asked_ms == 0` is "never asked": the field predates the pacing
     // module and zero is its unset value.
     const last: ?i64 = if (self.snap_asked_ms == 0) null else self.snap_asked_ms;
-    if (!sched.shouldCapture(now, .viewer, last, self.snap_in_flight_since_ms, resized)) return false;
+    if (!sched.shouldCaptureTile(now, .viewer, last, self.snap_in_flight_since_ms, resized, self.snap_unchanged)) return false;
     if (self.snap_in_flight_since_ms != null) log.warn(
         "viewer thumbnail capture outstanding for {d}ms; presumed lost, asking again",
         .{now - self.snap_in_flight_since_ms.?},
@@ -5067,6 +5082,20 @@ fn onCapturePreviewCompleted(cap: *SnapCapture, result: com.HRESULT) com.HRESULT
         return com.S_OK;
     }
     const stream = self.snap_stream orelse return com.S_OK;
+    // The same bytes at the same size are the picture the tile already shows
+    // (T3050): a page sitting still answers an identical PNG every time, and
+    // decoding it again on this thread buys nothing. Read before the rewind,
+    // while the seek pointer still marks the end of what was written. An
+    // opening card's capture (T2635) is always decoded: its fit is the check.
+    const png_hash = snapStreamHash(stream, self.snap_w, self.snap_h);
+    if (self.exact_want == null and self.snap_dib != null and
+        sameSnap(self.snap_png_hash, png_hash))
+    {
+        self.snap_unchanged = true;
+        log.debug("hero snap unchanged kind=viewer {}x{}; decode skipped", .{ self.snap_w, self.snap_h });
+        return com.S_OK;
+    }
+    self.snap_unchanged = false;
     // The runtime leaves the seek pointer at the END, exactly as `respond`
     // documents for the resource-response stream. A decoder handed that reads
     // zero bytes and reports a corrupt image.
@@ -5094,6 +5123,7 @@ fn onCapturePreviewCompleted(cap: *SnapCapture, result: com.HRESULT) com.HRESULT
     };
     if (self.exact_want != null) self.exact_landed = true;
     if (self.snap_dib) |old| _ = w32.DeleteObject(old);
+    self.snap_png_hash = png_hash;
     self.snap_dib = thumb.dib;
     self.snap_dib_bits = thumb.bits;
     self.snap_dib_w = thumb.w;
@@ -5121,6 +5151,51 @@ pub fn heroSnapPublish(self: *ViewerPane) bool {
     return true;
 }
 
+/// Hash of the PNG a capture wrote into `stream` (its bytes up to the seek
+/// pointer, where the runtime leaves it) together with the size it is to be
+/// decoded at (T3050). Null when the bytes cannot be read, which makes the
+/// capture a changed one: the decode is the safe answer.
+fn snapStreamHash(stream: *iface.IStream, w: i32, h: i32) ?u64 {
+    const len = stream.position() orelse return null;
+    if (len == 0 or len > std.math.maxInt(usize)) return null;
+    var hglobal: ?*anyopaque = null;
+    if (com.failed(w32.GetHGlobalFromStream(@ptrCast(stream), &hglobal))) return null;
+    const hg = hglobal orelse return null;
+    const mem = w32.GlobalLock(hg) orelse return null;
+    defer _ = w32.GlobalUnlock(hg);
+    return snapHash(mem[0..@intCast(len)], w, h);
+}
+
+/// The pure half of `snapStreamHash`: the encoded bytes and the decode size.
+pub fn snapHash(png: []const u8, w: i32, h: i32) u64 {
+    var hasher = std.hash.Wyhash.init(0);
+    hasher.update(std.mem.asBytes(&w));
+    hasher.update(std.mem.asBytes(&h));
+    hasher.update(png);
+    return hasher.final();
+}
+
+/// Whether a capture hashing to `new` is the picture hashed as `held`. An
+/// unreadable capture (null) is never the same as anything (T3050).
+pub fn sameSnap(held: ?u64, new: ?u64) bool {
+    const a = held orelse return false;
+    const b = new orelse return false;
+    return a == b;
+}
+
+test "a hero capture is the held picture only for the same bytes at the same size (T3050)" {
+    const png = "\x89PNG\r\n\x1a\nsame page";
+    const held = snapHash(png, 320, 200);
+    try std.testing.expect(sameSnap(held, snapHash(png, 320, 200)));
+    // Same page decoded for a different tile size: a different picture.
+    try std.testing.expect(!sameSnap(held, snapHash(png, 321, 200)));
+    // A page that changed by one byte.
+    try std.testing.expect(!sameSnap(held, snapHash("\x89PNG\r\n\x1a\nsame pagf", 320, 200)));
+    // Nothing held, or an unreadable capture, is never "the same".
+    try std.testing.expect(!sameSnap(null, held));
+    try std.testing.expect(!sameSnap(held, null));
+}
+
 fn releaseSnapStream(self: *ViewerPane) void {
     if (self.snap_stream) |s| s.release();
     self.snap_stream = null;
@@ -5140,6 +5215,8 @@ pub fn releaseSnapshot(self: *ViewerPane) void {
     self.exact_landed = false;
     if (self.snap_in_flight_since_ms != null) return;
     if (self.snap_dib) |dib| _ = w32.DeleteObject(dib);
+    self.snap_png_hash = null;
+    self.snap_unchanged = false;
     self.snap_dib = null;
     self.snap_dib_bits = null;
     self.snap_dib_w = 0;

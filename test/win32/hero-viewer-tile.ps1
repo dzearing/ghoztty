@@ -22,6 +22,9 @@
 #      path end to end, on a pane whose host window is HIDDEN (hero mode
 #      hides every non-selected leaf while keeping the controller visible).
 #
+# And E (T3050): a page that has not changed is neither re-decoded nor
+# re-captured every second while the window is idle.
+#
 # Plus C: arrow navigation lands on the viewer coherently - ctrl+alt+down
 # makes the VIEWER the single visible pane at the hero rect, which is what
 # "selectable" has to mean now that the tile is real.
@@ -359,6 +362,27 @@ try {
     if ($haveLog) {
         Assert ((Select-String -Path $errlog -Pattern 'hero snap committed .*kind=viewer' -Quiet)) `
             'CapturePreview -> GDI+ decode committed a viewer thumbnail (debug log)'
+    }
+
+    # --- Claim E: an idle page is not re-decoded every second (T3050) -------
+    # Nothing touches the window from here, and the fixture page never changes
+    # on its own. Before T3050 the tile still asked the browser for a fresh
+    # full-page PNG every second and decoded every one of them on the GUI
+    # thread (12 commits in 12 s). Now an answer identical to the last one is
+    # not decoded, and a tile whose page came back unchanged waits the settled
+    # interval (10 s) before asking again. So over a 12 s quiet span: at most
+    # one more decode, and few answers at all.
+    if ($haveLog) {
+        $before = @(Get-Content $errlog)
+        Start-Sleep -Seconds 12
+        $span = @(Get-Content $errlog | Select-Object -Skip $before.Count)
+        $commits = @($span | Where-Object { $_ -match 'hero snap committed .*kind=viewer' }).Count
+        $same = @($span | Where-Object { $_ -match 'hero snap unchanged kind=viewer' }).Count
+        Write-Host "      idle 12 s: viewer decodes=$commits unchanged answers=$same"
+        Assert ($commits -le 1) "an unchanged page is not re-decoded while idle ($commits decodes in 12 s, ceiling 1)"
+        Assert (($commits + $same) -le 3) "an unchanged page is captured at the settled pace ($($commits + $same) captures in 12 s, ceiling 3)"
+    } else {
+        Write-Host 'SKIP  claim E: no debug log (release build) to count captures in'
     }
 
     # --- Claim C: the viewer is selectable and lands coherently -------------
