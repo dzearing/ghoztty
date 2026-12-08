@@ -94,7 +94,8 @@ function Get-Tops([int]$procId) {
 # there before).
 function New-NamedWindow([int]$procId, [string]$name, [string]$cmd) {
     $before = Get-Tops $procId
-    & $exe +new-window "--target=$name" $cmd | Out-Null
+    # --name too: the pane is what Wait-Spinning reads (+read --name=).
+    & $exe +new-window "--target=$name" "--name=$name" $cmd | Out-Null
     for ($t = 0; $t -lt 30; $t++) {
         Start-Sleep -Milliseconds 200
         $new = @(Get-Tops $procId | Where-Object { $before -notcontains $_ })
@@ -126,6 +127,40 @@ function Measure-Fps([string]$path, [int]$seconds) {
 
 function Format-Fps($list) { ($list | ForEach-Object { [math]::Round($_, 1) }) -join ' ' }
 
+# The last lines a named pane holds, through the app's own IPC - its terminal
+# state, which does not depend on the pane presenting. `cmd /c` rather than
+# `& $exe`: stderr from a native command inside a redirect can throw here.
+function Read-Pane([string]$name) {
+    $out = Join-Path $env:TEMP "ghoztty-lowpwr-read-$PID.txt"
+    Remove-Item $out -ErrorAction SilentlyContinue
+    cmd /c "`"$exe`" +read --name=$name --lines=5 > `"$out`" 2>&1" | Out-Null
+    if (-not (Test-Path $out)) { return '' }
+    $text = Get-Content $out -Raw
+    Remove-Item $out -ErrorAction SilentlyContinue
+    if ($text) { return $text } else { return '' }
+}
+
+# T3081: wait until a spinner pane is really printing - two reads whose
+# timestamps differ - before any frame rate is scored. A pane whose shell has
+# not started yet presents ~1 fps (the cursor), and on 2026-11-14 the
+# hardware section read exactly that ('1 1') and failed as if the app had
+# stopped presenting. This reads terminal state, not presents, so it cannot
+# hide a renderer that genuinely stops: a spinner that prints but does not
+# present still fails the fps assertion that follows.
+function Wait-Spinning([string]$name, [int]$timeoutMs = 20000) {
+    $first = $null
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($sw.ElapsedMilliseconds -lt $timeoutMs) {
+        $m = [regex]::Match((Read-Pane $name), 'working (\d\d:\d\d:\d\d\.\d{3})')
+        if ($m.Success) {
+            if ($null -eq $first) { $first = $m.Groups[1].Value }
+            elseif ($m.Groups[1].Value -ne $first) { return [int]$sw.ElapsedMilliseconds }
+        }
+        Start-Sleep -Milliseconds 250
+    }
+    return -1
+}
+
 # Launch, then open F (spinner, focused) and U (spinner, unfocused).
 function Start-Pair([string]$label) {
     Kill-RepoInstances
@@ -143,7 +178,11 @@ function Start-Pair([string]$label) {
     [void](Focus-TestWindow -Window $f -Child ([IntPtr]$fp.Hwnd))
     $focusOk = Wait-TestFocus -Window $f -Expected ([int64]$fp.Hwnd)
     Assert $focusOk "$label setup: F's pane holds the keyboard"
-    Start-Sleep -Seconds 3
+    $uMs = Wait-Spinning 'lp-u'
+    $fMs = Wait-Spinning 'lp-f'
+    Write-Host "      $label spinners printing: U after $uMs ms, F after $fMs ms (-1 = never)"
+    Assert (($uMs -ge 0) -and ($fMs -ge 0)) "$label setup: both spinner panes are printing before fps is scored"
+    Start-Sleep -Seconds 2
     [pscustomobject]@{ App = $app; Err = $err; U = $u; F = $f }
 }
 
@@ -181,6 +220,9 @@ if ($fps.Count -ge 2) {
 
 # Cover U with an idle window C, bigger on every side.
 $c = New-NamedWindow $g.App.Pid 'lp-c' $idleCmd
+# Negative control for the T3081 setup gate: C runs an idle cmd.exe, so the
+# probe must read it as NOT printing, or the gate above proves nothing.
+Assert ((Wait-Spinning 'lp-c' 3000) -lt 0) 'negative control: the spinner probe reads an idle pane as not printing'
 $ur = Get-TestWindowRect -Window $g.U
 [void](Set-TestWindowPos -Window $c -X ([int]$ur.Left - 40) -Y ([int]$ur.Top - 40) -Width ([int]($ur.Right - $ur.Left) + 80) -Height ([int]($ur.Bottom - $ur.Top) + 80))
 Start-Sleep -Seconds 2

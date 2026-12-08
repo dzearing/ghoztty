@@ -1,20 +1,18 @@
 {
     "guard":  "low-power-render",
     "script":  "test/win32/low-power-render.ps1",
-    "generated":  "2026-11-25T19:50:52-08:00",
-    "commit":  "caa0d1e032",
+    "generated":  "2026-12-08T14:55:03-08:00",
+    "commit":  "fcbec5b0ea",
     "uncommitted":  [
-                        "src/apprt/win32/occlusion.zig",
-                        "src/renderer/Thread.zig",
                         "test/win32/low-power-render.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/occlusion.zig":  "6f49e880e753900a0ef7cc46d71a50237bb9159af49bb2ddf3f66a426c7caa24",
+                  "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
                   "src/renderer/low_power.zig":  "561c61649c3385011078e4c7646604e1f28b70e3cd6889967b8d997e8788e8cb",
-                  "src/renderer/Thread.zig":  "1de7cfcabea0d5adb638d73d329791642ada45fa295244193aa139d1417b8fac",
-                  "test/win32/low-power-render.ps1":  "4ab3013818a91b62591d7a51bafb500f09d63232a7da81246aaaf00817b27b37"
+                  "src/renderer/Thread.zig":  "2ee0ecde5729b9e6bd5f1cb7bbfd166ff964bf27382be7abed9e2e98e6389cea",
+                  "test/win32/low-power-render.ps1":  "850047150330ecdf95c651a0db5e5587decf0b05173cf51900935f223b231b94"
               },
     "code":  {
-                 "test/win32/low-power-render.ps1":  "code1:e505a4e6aa7b4554760e269aebb798a7e4e1725b618a00449b35157b3f409a9f"
+                 "test/win32/low-power-render.ps1":  "code1:db5f3b44223a01ad27d8f54d0baf93f9c3166a49023dbc0380434d7211e78420"
              }
 }
