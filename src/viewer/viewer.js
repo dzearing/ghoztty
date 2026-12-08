@@ -4,25 +4,52 @@
 "use strict";
 
 (function () {
-  const md = window.markdownit({
-    // Emit raw inline/block HTML (e.g. the GitHub-style <h1>/<p align>/<img>
-    // header many READMEs use) instead of escaping it to literal text. This
-    // renders arbitrary local files AND remote sites, so the emitted HTML is
-    // always run through DOMPurify below before it touches the DOM — script,
-    // event handlers, and other active content are stripped, matching the
-    // sanitized-subset approach GitHub uses.
-    html: true,
-    linkify: true,
-    typographer: true,
-    highlight: function (str, lang) {
-      if (lang && window.hljs.getLanguage(lang)) {
-        try {
-          return window.hljs.highlight(str, { language: lang, ignoreIllegals: true }).value;
-        } catch (e) { /* fall through */ }
-      }
-      return ""; // use markdown-it's default escaping
-    },
-  }).use(window.markdownitTaskLists, { enabled: false, label: true });
+  // The vendor libraries arrive through assets.js (T3047): all of them up
+  // front on a host that loads eagerly, or on first use on one that loads
+  // lazily, so a pane that never renders markdown never pays for markdown-it.
+  // `need` is a no-op once a group has loaded.
+  function need(group) {
+    if (window.ghozttyNeed) window.ghozttyNeed(group);
+  }
+
+  // Highlight.js is asked for only when a language is named: plain text and
+  // unknown extensions render without it.
+  function highlighter(lang) {
+    if (!lang) return null;
+    need("highlight");
+    return window.hljs && window.hljs.getLanguage(lang) ? window.hljs : null;
+  }
+
+  let md = null;
+  function markdown() {
+    if (md) return md;
+    need("markdown");
+    md = makeMarkdown();
+    return md;
+  }
+
+  function makeMarkdown() {
+    return window.markdownit({
+      // Emit raw inline/block HTML (e.g. the GitHub-style <h1>/<p align>/<img>
+      // header many READMEs use) instead of escaping it to literal text. This
+      // renders arbitrary local files AND remote sites, so the emitted HTML is
+      // always run through DOMPurify below before it touches the DOM — script,
+      // event handlers, and other active content are stripped, matching the
+      // sanitized-subset approach GitHub uses.
+      html: true,
+      linkify: true,
+      typographer: true,
+      highlight: function (str, lang) {
+        const hl = highlighter(lang);
+        if (hl) {
+          try {
+            return hl.highlight(str, { language: lang, ignoreIllegals: true }).value;
+          } catch (e) { /* fall through */ }
+        }
+        return ""; // use markdown-it's default escaping
+      },
+    }).use(window.markdownitTaskLists, { enabled: false, label: true });
+  }
 
   // DOMPurify's default URI allowlist plus `ghoztty:` / `ghoztty-debug:` —
   // the focus-only custom scheme (src/apprt/ipc/url_scheme.zig on Windows,
@@ -36,6 +63,7 @@
     /^(?:(?:(?:f|ht)tps?|mailto|tel|callto|sms|cid|xmpp|matrix|ghoztty|ghoztty-debug):|[^a-z]|[a-z+.\-]+(?:[^a-z+.\-:]|$))/i;
 
   function sanitize(html) {
+    need("sanitize");
     return window.DOMPurify.sanitize(html, { ALLOWED_URI_REGEXP: ALLOWED_URI_REGEXP });
   }
 
@@ -91,7 +119,7 @@
     // default DOMPurify profile keeps the tags/attributes a README header needs
     // (<h1>, <p align>, <img width>, <a href>, <br>) and highlight.js/task-list
     // markup (<span class>, <input type=checkbox disabled>).
-    content.innerHTML = sanitize(md.render(source));
+    content.innerHTML = sanitize(markdown().render(source));
     // Heading ids are assigned AFTER sanitization, on the live nodes, so the
     // TOC's anchors can never be stripped by DOMPurify (and a file that ships
     // its own heading ids keeps them).
@@ -108,9 +136,10 @@
     const pre = document.createElement("pre");
     pre.className = "viewer-code";
     const code = document.createElement("code");
-    if (lang && window.hljs.getLanguage(lang)) {
+    const hl = highlighter(lang);
+    if (hl) {
       code.className = "language-" + lang;
-      code.innerHTML = window.hljs.highlight(source, {
+      code.innerHTML = hl.highlight(source, {
         language: lang,
         ignoreIllegals: true,
       }).value;

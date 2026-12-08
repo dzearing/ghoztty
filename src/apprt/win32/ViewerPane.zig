@@ -9096,6 +9096,61 @@ fn useSourceViewerAssets(pane: *ViewerPane, alloc: Allocator) !void {
     pane.resources_dir = try std.fs.cwd().realpathAlloc(alloc, "src/viewer");
 }
 
+/// Which vendor library groups the template page has loaded (T3047), read
+/// through `window.ghozttyAssetsLoaded()` as a JSON string ("markdown,sanitize").
+/// `ready`, when given, is a JS expression the page must make truthy first;
+/// until it does, and until the loader exists, the page answers `null` and the
+/// probe asks again. Bounded at 15 s like every other live probe here.
+const AssetsProbe = struct {
+    done: bool = false,
+    ok: bool = false,
+    buf: [256]u8 = undefined,
+    len: usize = 0,
+
+    fn text(self: *const AssetsProbe) []const u8 {
+        return self.buf[0..self.len];
+    }
+
+    fn onDone(p: *AssetsProbe, result: com.HRESULT, value: ?[*:0]const u16) com.HRESULT {
+        p.done = true;
+        p.ok = !com.failed(result);
+        p.len = if (value) |v| utf16_text.toUtf8Truncating(&p.buf, std.mem.span(v)) else 0;
+        return com.S_OK;
+    }
+
+    fn run(self: *AssetsProbe, alloc: Allocator, web: *iface.ICoreWebView2, msg: *w32.MSG, ready: ?[]const u8) !void {
+        const Handler = com.Callback(iface.IID_ExecuteScriptCompletedHandler, AssetsProbe.onDone);
+        const js = try std.fmt.allocPrint(alloc,
+            \\(function () {{
+            \\  if (!window.ghozttyAssetsLoaded) return null;
+            \\  if (!({s})) return null;
+            \\  return window.ghozttyAssetsLoaded().join(",");
+            \\}})()
+        , .{ready orelse "true"});
+        defer alloc.free(js);
+        const wide = try std.unicode.utf8ToUtf16LeAllocZ(alloc, js);
+        defer alloc.free(wide);
+        var t = try std.time.Timer.start();
+        while (t.read() < 15 * std.time.ns_per_s) {
+            self.* = .{};
+            const handler = try Handler.create(alloc, self);
+            defer handler.release();
+            try testing.expect(web.executeScript(wide.ptr, @ptrCast(handler)));
+            while (t.read() < 15 * std.time.ns_per_s and !self.done) {
+                while (w32.PeekMessageW(msg, null, 0, 0, w32.PM_REMOVE) != 0) {
+                    _ = w32.TranslateMessage(msg);
+                    _ = w32.DispatchMessageW(msg);
+                }
+                std.Thread.sleep(10 * std.time.ns_per_ms);
+            }
+            if (self.done and self.ok and !std.mem.eql(u8, self.text(), "null")) return;
+            std.Thread.sleep(50 * std.time.ns_per_ms);
+        }
+        try testing.expect(self.done and self.ok);
+        return error.TestUnexpectedResult;
+    }
+};
+
 test "host floor: a real controller on a real window, on this box" {
     // The test that proves T373's half of the undocumented ABI, the way T372
     // proved the environment's: it drives the WHOLE chain against the live
@@ -9353,6 +9408,16 @@ test "host floor: a real controller on a real window, on this box" {
     try testing.expectEqual(@as(usize, 2), pane.headings.len);
     try testing.expectEqualStrings("Alpha", pane.headings[0].text);
     try testing.expectEqualStrings("Beta", pane.headings[1].text);
+
+    // T3047: the template loads a vendor library only when a render asks for
+    // it. A document with no fenced code needs the parser and the sanitizer
+    // and never highlight.js.
+    {
+        var probe: AssetsProbe = .{};
+        try probe.run(alloc, web, &msg, null);
+        log.warn("T3047 markdown pane assets: {s}", .{probe.text()});
+        try testing.expectEqualStrings("\"markdown,sanitize\"", probe.text());
+    }
 
     // And the page really did load the TEMPLATE rather than the file: a
     // file-mode pane never navigates Chromium at the document itself, which is
@@ -9946,11 +10011,67 @@ test "host floor: a real controller on a real window, on this box" {
     }
     try testing.expectEqual(@as(usize, 0), pane.headings.len);
     try testing.expectEqualStrings("t90e.zig", pane.title.?);
+    // T3047: a fresh template for a code file never loads the markdown parser
+    // or the sanitizer, and `.zig` names no highlight.js language
+    // (`content.highlightLanguage`), so this one loads nothing at all.
+    {
+        var probe: AssetsProbe = .{};
+        try probe.run(alloc, web, &msg, null);
+        log.warn("T3047 code pane assets: {s}", .{probe.text()});
+        try testing.expectEqualStrings("\"\"", probe.text());
+    }
     // No headings, no card: the TOC retracted with the document that fed it
     // (T160 — a code file gets no contents card, and neither does a
     // one-heading document, which the page reports as an empty list too).
     try testing.expectEqual(toc_layout.Mode.hidden, pane.toc_mode);
     try testing.expect(!shownByStyle(pane.toc.?.hwnd));
+    // A code file in a language highlight.js knows loads highlight.js, and
+    // still nothing else: the lazy load is synchronous, so the coloured
+    // markup is on the page by the time `setCode` returns.
+    {
+        try tmp.dir.writeFile(.{ .sub_path = "t3047.js", .data = "const answer = 42;\n" });
+        const js_path = try std.fs.path.join(alloc, &.{ dir_path, "t3047.js" });
+        defer alloc.free(js_path);
+        try pane.navigate(alloc, js_path);
+        try testing.expectEqual(content.Mode.code, pane.mode);
+        var probe: AssetsProbe = .{};
+        try probe.run(alloc, web, &msg, "document.querySelector('code.language-javascript .hljs-keyword')");
+        log.warn("T3047 javascript pane assets: {s}", .{probe.text()});
+        try testing.expectEqualStrings("\"highlight\"", probe.text());
+    }
+    // ...and an IMAGE pane loads none of them: the picture is drawn by
+    // image.js alone, which is the pane the audit measured paying ~280 KB of
+    // script it never ran.
+    {
+        try tmp.dir.writeFile(.{
+            .sub_path = "t3047.svg",
+            .data = "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"8\" height=\"8\"><rect width=\"8\" height=\"8\" fill=\"red\"/></svg>",
+        });
+        const svg_path = try std.fs.path.join(alloc, &.{ dir_path, "t3047.svg" });
+        defer alloc.free(svg_path);
+        try pane.navigate(alloc, svg_path);
+        try testing.expectEqual(content.Mode.image, pane.mode);
+        var probe: AssetsProbe = .{};
+        // Wait for the picture itself, so the answer is read off a page that
+        // has rendered its image rather than one still loading.
+        try probe.run(alloc, web, &msg, "document.querySelector('#content img')");
+        log.warn("T3047 image pane assets: {s}", .{probe.text()});
+        try testing.expectEqualStrings("\"\"", probe.text());
+
+        // What that saves, measured: the page's JS heap as it is, then with
+        // every group forced in - which is what every image pane carried
+        // before. Logged loud, and asserted only to be a real saving (the
+        // vendored scripts alone are ~280 KB of source).
+        const lazy_heap = try testHeapUsed(web, alloc);
+        probe = .{};
+        try probe.run(alloc, web, &msg, "ghozttyNeed('markdown') && ghozttyNeed('highlight') && ghozttyNeed('sanitize')");
+        try testing.expectEqualStrings("\"highlight,markdown,sanitize\"", probe.text());
+        const eager_heap = try testHeapUsed(web, alloc);
+        log.warn("T3047 image pane JS heap: lazy={d} KB, every library loaded={d} KB, saved={d} KB", .{
+            lazy_heap / 1024, eager_heap / 1024, (eager_heap -| lazy_heap) / 1024,
+        });
+        try testing.expect(eager_heap > lazy_heap + 256 * 1024);
+    }
 
     // A missing file must not take the pane down: it renders the page's own
     // error card and the pane stays a live, navigable citizen.
@@ -13387,6 +13508,44 @@ fn testPressAt(pane: *ViewerPane, alloc: Allocator, x: f64, y: f64) !void {
             return error.PressFailed;
         }
     }
+}
+
+/// The page's live JS heap in bytes after a forced collection (T3047): the
+/// DevTools `Runtime.getHeapUsage` figure, which - unlike
+/// `performance.memory` - is exact rather than bucketed.
+fn testHeapUsed(web: *iface.ICoreWebView2, alloc: Allocator) !u64 {
+    const Done = struct {
+        done: bool = false,
+        hr: com.HRESULT = com.S_OK,
+        buf: [256]u8 = undefined,
+        len: usize = 0,
+
+        fn onDone(p: *@This(), result: com.HRESULT, value: ?[*:0]const u16) com.HRESULT {
+            p.done = true;
+            p.hr = result;
+            p.len = if (value) |v| utf16_text.toUtf8Truncating(&p.buf, std.mem.span(v)) else 0;
+            return com.S_OK;
+        }
+    };
+    const Handler = com.Callback(iface.IID_CallDevToolsProtocolMethodCompletedHandler, Done.onDone);
+    const calls = [_][:0]const u16{
+        std.unicode.utf8ToUtf16LeStringLiteral("HeapProfiler.collectGarbage"),
+        std.unicode.utf8ToUtf16LeStringLiteral("Runtime.getHeapUsage"),
+    };
+    var done: Done = .{};
+    for (calls) |method| {
+        done = .{};
+        const handler = try Handler.create(alloc, &done);
+        defer handler.release();
+        if (!web.callDevToolsProtocolMethod(method.ptr, std.unicode.utf8ToUtf16LeStringLiteral("{}"), @ptrCast(handler)))
+            return error.HeapRefused;
+        if (!testPumpUntil(&done.done)) return error.HeapTimeout;
+        if (com.failed(done.hr)) return error.HeapFailed;
+    }
+    const Usage = struct { usedSize: f64 };
+    const parsed = try std.json.parseFromSlice(Usage, alloc, done.buf[0..done.len], .{ .ignore_unknown_fields = true });
+    defer parsed.deinit();
+    return @intFromFloat(parsed.value.usedSize);
 }
 
 /// A real press on the middle of element `id` (see the block comment above).

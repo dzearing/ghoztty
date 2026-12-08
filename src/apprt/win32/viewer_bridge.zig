@@ -100,6 +100,21 @@ pub const links_js = @embedFile("../../viewer/links.js");
 /// laid-out frame is on the page).
 pub const find_js = @embedFile("../../viewer/find.js");
 
+/// The template's host, `viewer_content.virtual_host` - spelled out here
+/// because this module stays import-free (the none lane tests it alone); a
+/// test in `viewer_content.zig` holds the two equal.
+pub const template_host = "ghoztty-viewer";
+
+/// Tell the bundled template to load its vendor libraries on first use
+/// (T3047; `src/viewer/assets.js`). Only the template reads the flag, and only
+/// the template's origin gets it, so a website or a rendered `.html` page
+/// never sees a stray global. It runs at document creation, which is before
+/// `assets.js` decides how to load. Mac and GTK do not set it, so their
+/// template keeps loading every library up front, exactly as before.
+pub const lazy_assets_js =
+    "  if (location.protocol === \"https:\" && location.host === \"" ++ template_host ++
+    "\") window.__ghozttyLazyAssets = true;\n";
+
 const prologue =
     "(function () {\n" ++
     "  \"use strict\";\n" ++
@@ -179,7 +194,7 @@ const epilogue = "\n})();\n";
 /// removed the Quote / Copy popover and the feedback report the tracker fed,
 /// so a selection here is the browser's own and nothing reports it upward.
 pub const injected_js =
-    prologue ++ shim_js ++ links_js ++ find_js ++ page_background_js ++ epilogue;
+    prologue ++ shim_js ++ lazy_assets_js ++ links_js ++ find_js ++ page_background_js ++ epilogue;
 
 /// The SUBFRAME blob (T928): the shim, then `links.js`, and nothing else.
 ///
@@ -583,7 +598,7 @@ test "T3961: the blob is the wrapper, the shim and the shared scripts, no select
     // forked, nothing extra" check: a patched copy, or a toolbar slipped back
     // in, changes the sum.
     try testing.expectEqual(
-        prologue.len + shim_js.len + links_js.len + find_js.len +
+        prologue.len + shim_js.len + lazy_assets_js.len + links_js.len + find_js.len +
             page_background_js.len + epilogue.len,
         injected_js.len,
     );
@@ -594,6 +609,21 @@ test "T3961: the blob is the wrapper, the shim and the shared scripts, no select
     try testing.expect(std.mem.indexOf(u8, injected_js, "window.__ghozttySelection") == null);
     try testing.expect(std.mem.indexOf(u8, injected_js, "selectionchange") == null);
     try testing.expect(std.mem.indexOf(u8, injected_js, "type: \"selection\"") == null);
+}
+
+test "T3047: the template, and only the template, is told to load its libraries lazily" {
+    // In the main blob, after the guard that turns subframes away.
+    const guard = std.mem.indexOf(u8, injected_js, "if (window.top !== window) return;").?;
+    const lazy = std.mem.indexOf(u8, injected_js, lazy_assets_js).?;
+    try testing.expect(guard < lazy);
+    // Keyed on the template's origin, so a website never gets the global.
+    try testing.expect(std.mem.indexOf(u8, lazy_assets_js, "location.host === \"ghoztty-viewer\"") != null);
+    try testing.expect(std.mem.indexOf(u8, lazy_assets_js, "window.__ghozttyLazyAssets = true") != null);
+    // A subframe is content we did not render; it is never told anything.
+    try testing.expect(std.mem.indexOf(u8, subframe_js, "__ghozttyLazyAssets") == null);
+    // And the flag is the one the shared loader reads.
+    const assets_js = @embedFile("../../viewer/assets.js");
+    try testing.expect(std.mem.indexOf(u8, assets_js, "window.__ghozttyLazyAssets === true") != null);
 }
 
 test "T826: links.js is embedded VERBATIM too, and it is the shared file" {

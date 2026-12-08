@@ -130,6 +130,10 @@ window.__viewerDiff = (function () {
      * ------------------------------------------------------------------ */
 
     function canHighlight(language) {
+      // Highlight.js arrives through assets.js (T3047): on a lazily loading
+      // host a diff pane asks for it here, the first time a hunk names a
+      // language it could colour.
+      if (language && window.ghozttyNeed) window.ghozttyNeed("highlight");
       return !!(language && window.hljs && window.hljs.getLanguage(language));
     }
 

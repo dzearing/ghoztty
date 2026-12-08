@@ -2632,3 +2632,7 @@ test "initialTitle: a file is its basename, a website its host" {
     // is the one input with no answer, and no pane ever has one.)
     try testing.expect(initialTitle(.markdown, "docs/", "docs/").len > 0);
 }
+
+test "T3047: the bridge's template host is the template's virtual host" {
+    try testing.expectEqualStrings(virtual_host, @import("viewer_bridge.zig").template_host);
+}
