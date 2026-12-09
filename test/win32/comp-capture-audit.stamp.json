@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-09T08:41:18-08:00",
-    "commit":  "f646505387",
+    "generated":  "2026-12-09T09:43:36-08:00",
+    "commit":  "0d001c57fe",
     "uncommitted":  [
-                        "test/win32/perf-baseline-reader.ps1"
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -280,7 +280,7 @@
                   "test/win32/layout-capture-cost.ps1":  "223c3d0529a18e550d6fed15de16af8bc7c2ee12d43ca0f4a240784921928ba4",
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/PaintWait.ps1":  "7c00206e9d8fe2caae3804e3e33102fefc2d1cd9e4907e0b52b5683a6eab406e",
-                  "test/win32/lib/TestDesktop.ps1":  "67be469663ed86d7d270026078761fe71083100e969ea3987503870f3fc824fa",
+                  "test/win32/lib/TestDesktop.ps1":  "94a2e8432c45dba804dd787a3b1e51ced3cfaee931c6fc1a110bf4dd5384d15a",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",

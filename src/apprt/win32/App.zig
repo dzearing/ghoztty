@@ -106,6 +106,7 @@ const install_restart = @import("install_restart.zig");
 const utf16_text = @import("utf16_text.zig");
 const tray_notify = @import("tray_notify.zig");
 const remote_session = @import("remote_session.zig");
+const display_state = @import("display_state.zig");
 const occlusion = @import("occlusion.zig");
 const low_power = @import("../../renderer/low_power.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
@@ -468,6 +469,10 @@ config: Config,
 
 /// The session is locked or disconnected, so no window can be seen (T1951).
 session_hidden: bool = false,
+
+/// The monitor is asleep (`display_state.zig`, T4240), so no window can be
+/// seen either: every window stops presenting until it wakes.
+display_off: bool = false,
 
 /// Whether the visibility poll's timer is running (T2991). It is parked -
 /// killed - while nobody can see any window (the session is locked or
@@ -1236,6 +1241,9 @@ pub fn init(
     // T1951: hear the session move between the console and Remote Desktop,
     // and poll who can see each window (no message says "covered").
     remote_session.register(self.msg_hwnd.?);
+    // T4240: and hear the monitor go to sleep; Windows answers with the
+    // current state at once, so a launch onto a dark display is caught too.
+    display_state.register(self.msg_hwnd.?);
     self.armVisibilityPoll();
 
     // T2365: every animation steps on one vsync-aligned clock delivered here.
@@ -1647,6 +1655,28 @@ pub fn onSessionChange(self: *App, code: usize) void {
     self.pollVisibility();
 }
 
+/// The monitor went to sleep, woke, or dimmed (T4240). Asleep, nobody can see
+/// any window, and presenting into the dark display costs whole cores (the GL
+/// driver spin-waits on occluded presents), so every window stops presenting
+/// the way a locked session does; on waking each draws one catch-up frame.
+pub fn onDisplayState(self: *App, state: display_state.State) void {
+    const off = display_state.hides(state);
+    if (off != self.display_off) {
+        log.info("display {s}: windows {s}", .{
+            @tagName(state),
+            if (off) "stop presenting" else "present again",
+        });
+    }
+    self.display_off = off;
+    self.pollVisibility();
+}
+
+/// Nobody can see any window: the session is locked or disconnected, or the
+/// monitor is asleep.
+pub fn nothingSeen(self: *const App) bool {
+    return self.session_hidden or self.display_off;
+}
+
 /// The visibility poll (every `VISIBILITY_POLL_MS`, and on session changes):
 /// low-power mode follows the session and the renderer, and each window's
 /// panes present only while somebody can see it.
@@ -1662,15 +1692,16 @@ pub fn pollVisibility(self: *App) void {
         with_hwnd += 1;
         if (w32.IsIconic(h) != 0) iconic += 1;
         const view = occlusion.windowView(h);
-        const hidden = self.session_hidden or view.state != .visible;
+        const hidden = self.nothingSeen() or view.state != .visible;
         w.applyView(hidden, if (hidden) 0 else view.seen_permille);
     }
     // T2991: with nothing anybody could see, the next tick can only give the
     // same answer, so stop ticking - four wakeups a second for the life of a
     // minimized or locked process. Every way out of that state re-arms it
     // (`armVisibilityPoll`). This tick has already hidden every window.
-    if (visibilityPollParks(self.session_hidden, with_hwnd, iconic)) {
-        self.parkVisibilityPoll(if (self.session_hidden) "session hidden" else "every window minimized");
+    // A display asleep parks it the same way: waking is a WM_POWERBROADCAST.
+    if (visibilityPollParks(self.nothingSeen(), with_hwnd, iconic)) {
+        self.parkVisibilityPoll(if (self.session_hidden) "session hidden" else if (self.display_off) "display off" else "every window minimized");
     } else self.armVisibilityPoll();
 }
 
@@ -3112,6 +3143,7 @@ pub fn terminate(self: *App) void {
         // is destroyed — a stale handle there would fail every later open.
         clipboard_open.setDefaultOwner(null);
         remote_session.unregister(hwnd);
+        display_state.unregister();
         FrameClock.stop(); // T2365: its worker posts to this window
         self.local_agent.detachVersionProbeNotify(); // T3027: so does this one
         // Clear GWLP_USERDATA before destroying so msgWndProc sees
@@ -15873,6 +15905,14 @@ fn msgWndProc(
     if (msg == remote_session.WM_WTSSESSION_CHANGE) {
         app.onSessionChange(wparam);
         return 0;
+    }
+
+    if (msg == display_state.WM_POWERBROADCAST) {
+        if (display_state.fromMessage(wparam, lparam)) |state| {
+            app.onDisplayState(state);
+            return 1;
+        }
+        return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
     }
 
     if (msg == w32.WM_TIMER and wparam == VISIBILITY_TIMER_ID) {

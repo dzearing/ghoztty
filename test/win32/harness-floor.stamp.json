@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-09T08:46:40-08:00",
-    "commit":  "f646505387",
+    "generated":  "2026-12-09T10:24:27-08:00",
+    "commit":  "0d001c57fe",
     "uncommitted":  [
-                        "test/win32/perf-baseline-reader.ps1"
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -370,7 +370,7 @@
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/lib/TestClient.ps1":  "2540c6af1c32c497f17c0e4fe04fc49480072ef7b54d464b12d0bd252897a3c5",
-                  "test/win32/lib/TestDesktop.ps1":  "67be469663ed86d7d270026078761fe71083100e969ea3987503870f3fc824fa",
+                  "test/win32/lib/TestDesktop.ps1":  "94a2e8432c45dba804dd787a3b1e51ced3cfaee931c6fc1a110bf4dd5384d15a",
                   "test/win32/lib/TestReachAudit.ps1":  "1cea2a2a4dd2d796a8ecc05877b2769421979d9d83b05111748b9044f3a0e452",
                   "test/win32/lib/TestScore.ps1":  "3fb664ca0d24b67641b761935f5956fecc2773a91915507f5d9b03d8934c10ba",
                   "test/win32/lib/TestWaitAudit.ps1":  "632b1d2adad0400247dd7d51c7f9ebad0e2c47ca9a7afe5cbdca2cd09318be3d",

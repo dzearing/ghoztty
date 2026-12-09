@@ -1,8 +1,8 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-09T08:42:20-08:00",
-    "commit":  "f646505387",
+    "generated":  "2026-12-09T09:43:18-08:00",
+    "commit":  "0d001c57fe",
     "uncommitted":  [
                         "scripts/perf-baseline.ps1"
                     ],
@@ -122,7 +122,7 @@
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
                   "scripts/parity-tasks.ps1":  "16ce4103669fb32e481ee09958005d82f467eee2d8d7e2e52e5e3307d728cc68",
-                  "scripts/perf-baseline.ps1":  "aa7a32d807b2645d8a624ac492ab5ac47bb0e9ea2c4bcd1a37aad47a0f4af5df",
+                  "scripts/perf-baseline.ps1":  "70567b9935b9fc197561ac8854108d2adbef5a4499561bf28cc4c19c544fee15",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",
                   "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",

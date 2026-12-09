@@ -5406,7 +5406,7 @@ pub fn applyOcclusion(self: *Window, hidden: bool) void {
 pub fn refreshOcclusion(self: *Window) void {
     const h = self.hwnd orelse return;
     const hidden = !occlusion.disabled() and
-        (self.app.session_hidden or occlusion.windowHidden(h) != .visible);
+        (self.app.nothingSeen() or occlusion.windowHidden(h) != .visible);
     if (hidden or self.occluded) return self.applyOcclusion(hidden);
     self.setActiveTabVisible(true);
 }

@@ -2717,6 +2717,14 @@ function New-TestStdErrPath {
 # Inherited by every child: `StartProcess` passes a null lpEnvironment.
 $env:GHOZTTY_DEBUG_MARKER = '0'
 
+# T4240: and the app draws whatever the user's monitor is doing. A real app
+# stops presenting while the display is asleep (src\apprt\win32\display_state.zig),
+# so without this every harness that waits on a pane's pixels went red
+# whenever the box's monitor slept (pane-drag-ghost D, rearrange-mode-action C
+# on 2026-12-09). `scripts\perf-baseline.ps1` clears it after dot-sourcing:
+# measuring the dark-display cost is its subject.
+$env:GHOZTTY_IGNORE_DISPLAY_STATE = '1'
+
 # T2726: and the remembered chrome preferences (TOC card width, pane sidebar
 # flags and order, panel frames, ...) start at the design defaults, the way
 # they do in an acceptance worker's private LOCALAPPDATA. Only a run on the

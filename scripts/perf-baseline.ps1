@@ -375,6 +375,10 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
 . (Join-Path $lib 'CleanSlate.ps1')
 . (Join-Path $lib 'Isolation.ps1')
 . (Join-Path $lib 'TestDesktop.ps1')
+# T4240: TestDesktop.ps1 tells every harness's app to draw whatever the
+# monitor is doing; the baseline measures the app as users run it, which stops
+# presenting while the display is asleep (the -AllowDisplayOff cost).
+Remove-Item Env:GHOZTTY_IGNORE_DISPLAY_STATE -ErrorAction SilentlyContinue
 . (Join-Path $lib 'ProcessMemory.ps1')
 . (Join-Path $lib 'JobTeardown.ps1')
 . (Join-Path $PSScriptRoot 'lib\PerfRunSummary.ps1')

@@ -342,6 +342,12 @@
             "unset": "shipped-elsewhere",
             "note": "T2770: blocks the window thread for N ms at a divider drag's 6th move, so drag-stall.ps1 can prove the composition thread keeps the edge moving through a busy UI; unset = no stall, which drag-stall.ps1's nostall arm and every other drag run take."
         },
+        "GHOZTTY_IGNORE_DISPLAY_STATE": {
+            "class": "non-default",
+            "unset": "armed",
+            "unsetArm": "scripts\\perf-baseline.ps1::Remove-Item Env:GHOZTTY_IGNORE_DISPLAY_STATE",
+            "note": "T4240: TestDesktop.ps1 sets it at load so harness apps paint while the user's monitor sleeps; unset is the shipped app, which stops presenting with the display off. perf-baseline clears it and -AllowDisplayOff measures exactly that state; T4241 adds a seam-driven harness for the wake half."
+        },
         "GHOZTTY_DEBUG_MARKER": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

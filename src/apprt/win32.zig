@@ -235,6 +235,8 @@ test {
     // and what a session event means for it.
     _ = @import("win32/occlusion.zig");
     _ = @import("win32/remote_session.zig");
+    // The monitor asleep hides every window like a lock does (T4240).
+    _ = @import("win32/display_state.zig");
     // What a pane keeps across an app-wide config push (T1957).
     _ = @import("win32/surface_sticky.zig");
     // The floating chrome's one reposition path (T1392) and the pixel proof of
