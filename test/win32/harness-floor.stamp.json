@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-08T19:13:38-08:00",
-    "commit":  "4831e436af",
+    "generated":  "2026-12-08T19:53:01-08:00",
+    "commit":  "74e2543b5b",
     "uncommitted":  [
-                        "test/win32/hidden-window-memory.ps1"
+                        "test/win32/go-loop-guard.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -211,7 +211,7 @@
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787",
-                  "test/win32/go-loop-guard.ps1":  "1a230c0a704b6f47fbdde3a1c85a38135ee12dc4b0fb277b770ae07f047acdb7",
+                  "test/win32/go-loop-guard.ps1":  "9d90124fcd9ef94f1e322108e2c5e907f5211f7e69fc81e8a01d41ba90d58f5f",
                   "test/win32/go-loop-resume.ps1":  "6295cd2d72a24a6150d414e1c831c6a9581868d66ae6e17fa821a27d08696b78",
                   "test/win32/go-loop-uptime.ps1":  "7c2ceea601e716ffba45f0054228e1925a0932a14a100dd7f0a34f4765e12a20",
                   "test/win32/goto-window.ps1":  "46d315222e373a99e41e10787bf31cbd847e3cd8c383da93e902008f549627a1",
