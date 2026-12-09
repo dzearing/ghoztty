@@ -2435,31 +2435,96 @@ fn modsChanged(self: *Surface, mods: input.Mods) void {
     // mouse.mods holds binding() mods, so compare on binding mods too:
     // a raw compare never matches with NumLock/CapsLock on and forced a
     // full-screen rebuild on every mouse move and keystroke (T3058).
-    if (!self.mouse.mods.bindingEqual(mods)) {
-        // The mouse mods only contain binding modifiers since we don't
-        // want caps/num lock or sided modifiers to affect the mouse.
-        self.mouse.mods = mods.binding();
+    if (self.mouse.mods.bindingEqual(mods)) return;
 
-        // We also need to update the renderer so it knows if it should
-        // highlight links. Additionally, mark the screen as dirty so
-        // that the highlight state of all links is properly updated.
-        {
-            self.renderer_state.mutex.lock();
-            defer self.renderer_state.mutex.unlock();
-            self.renderer_state.mouse.mods = self.mouseModsWithCapture(self.mouse.mods);
+    // The mouse mods only contain binding modifiers since we don't
+    // want caps/num lock or sided modifiers to affect the mouse.
+    self.mouse.mods = mods.binding();
 
-            // We use the clear screen dirty flag to force a rebuild of all
-            // rows because changing mouse mods can affect the highlight state
-            // of a link. If there is no link this seems very wasteful but
-            // its really only one frame so it's not so bad.
-            self.renderer_state.terminal.flags.dirty.clear = true;
-        }
+    // We also need to update the renderer so it knows if it should
+    // highlight links.
+    const flipped = flipped: {
+        self.renderer_state.mutex.lock();
+        defer self.renderer_state.mutex.unlock();
+        const old = self.renderer_state.mouse.mods;
+        const new = self.mouseModsWithCapture(self.mouse.mods);
+        self.renderer_state.mouse.mods = new;
 
-        self.queueRender() catch |err| {
-            // Not a big deal if this fails.
-            log.warn("failed to notify renderer of mods change err={}", .{err});
-        };
+        // Only a change that can light up or put out a link needs the
+        // whole screen rebuilt (T3099, PA-C17). Until then every Shift,
+        // Ctrl, Alt or Win press and release forced a full rebuild, so a
+        // capital letter or a Ctrl chord cost two, with no link in sight.
+        if (!linkHighlightFlips(self.config.links, old, new)) break :flipped false;
+
+        // We use the clear screen dirty flag to force a rebuild of all
+        // rows because the highlight state of any link may have changed.
+        self.renderer_state.terminal.flags.dirty.clear = true;
+        break :flipped true;
+    };
+    if (!flipped) return;
+
+    self.queueRender() catch |err| {
+        // Not a big deal if this fails.
+        log.warn("failed to notify renderer of mods change err={}", .{err});
+    };
+}
+
+/// True when a change of the renderer's link mods from `old` to `new` can
+/// change which links are highlighted: the OSC8 hyperlink condition (the
+/// renderer lights those only under exactly Ctrl/Cmd) or any configured
+/// link's modifier requirement turns over. `links` is any slice whose
+/// items carry an `input.Link.Highlight` named `highlight` (T3099).
+fn linkHighlightFlips(links: anytype, old: input.Mods, new: input.Mods) bool {
+    const osc8 = input.ctrlOrSuper(.{});
+    if (old.equal(osc8) != new.equal(osc8)) return true;
+    for (links) |link| {
+        if (link.highlight.allowsMods(old) != link.highlight.allowsMods(new)) return true;
     }
+    return false;
+}
+
+/// Whether link hovering runs for mouse `mods`: always when the terminal
+/// does not capture the mouse, and under capture only while Shift is held
+/// and not reported to the terminal (Shift escapes the capture).
+fn linkHoverEnabled(self: *Surface, mods: input.Mods) bool {
+    return self.io.terminal.flags.mouse_event == .none or
+        (mods.shift and !self.mouseShiftCapture(false));
+}
+
+test "linkHighlightFlips: only a change that can light or put out a link" {
+    const testing = std.testing;
+    const L = struct { highlight: input.Link.Highlight };
+    const ctrl = input.ctrlOrSuper(.{});
+    const none: input.Mods = .{};
+    const shift: input.Mods = .{ .shift = true };
+    const alt: input.Mods = .{ .alt = true };
+    var ctrl_shift = ctrl;
+    ctrl_shift.shift = true;
+
+    // No configured links: only the OSC8 Ctrl/Cmd condition matters.
+    const empty: []const L = &.{};
+    try testing.expect(!linkHighlightFlips(empty, none, shift));
+    try testing.expect(!linkHighlightFlips(empty, shift, none));
+    try testing.expect(!linkHighlightFlips(empty, none, alt));
+    try testing.expect(linkHighlightFlips(empty, none, ctrl));
+    try testing.expect(linkHighlightFlips(empty, ctrl, none));
+    try testing.expect(linkHighlightFlips(empty, ctrl, ctrl_shift));
+
+    // The default link (hover + Ctrl/Cmd): Shift for a capital letter
+    // rebuilds nothing; Ctrl does.
+    const default: []const L = &.{.{ .highlight = .{ .hover_mods = ctrl } }};
+    try testing.expect(!linkHighlightFlips(default, none, shift));
+    try testing.expect(!linkHighlightFlips(default, shift, none));
+    try testing.expect(linkHighlightFlips(default, none, ctrl));
+
+    // Links that need no modifier never flip on their own.
+    const plain: []const L = &.{ .{ .highlight = .always }, .{ .highlight = .hover } };
+    try testing.expect(!linkHighlightFlips(plain, none, alt));
+
+    // A link that wants Alt flips on Alt alone.
+    const alt_link: []const L = &.{.{ .highlight = .{ .always_mods = alt } }};
+    try testing.expect(linkHighlightFlips(alt_link, none, alt));
+    try testing.expect(!linkHighlightFlips(alt_link, none, shift));
 }
 
 /// Call this whenever the mouse moves or mods changed. The time
@@ -4055,16 +4120,30 @@ pub fn keyCallbackOpts(
     // If our mouse modifiers change we may need to change our
     // link highlight state.
     if (!self.mouse.mods.bindingEqual(event.mods)) mouse_mods: {
+        // What the link matcher saw before this change, so a change that
+        // cannot alter any link skips the match below (T3099, PA-C17).
+        const old_hover = self.linkHoverEnabled(self.mouse.mods);
+        const old_link_mods = self.mouseModsWithCapture(self.mouse.mods);
+
         // Update our modifiers, this will update mouse mods too
         self.modsChanged(event.mods);
+
+        // Neither whether links are hovered nor which links the modifiers
+        // allow changed (Shift for a capital letter, with the default
+        // Ctrl/Cmd links): the link under the mouse is the same one, so
+        // there is nothing to re-match or reset.
+        if (old_hover == self.linkHoverEnabled(self.mouse.mods) and
+            !linkHighlightFlips(
+                self.config.links,
+                old_link_mods,
+                self.mouseModsWithCapture(self.mouse.mods),
+            )) break :mouse_mods;
 
         // We only refresh links if
         // 1. mouse reporting is off
         // OR
         // 2. mouse reporting is on and we are not reporting shift to the terminal
-        if (self.io.terminal.flags.mouse_event == .none or
-            (self.mouse.mods.shift and !self.mouseShiftCapture(false)))
-        {
+        if (self.linkHoverEnabled(self.mouse.mods)) {
             // Refresh our link state
             const pos = self.rt_surface.getCursorPos() catch break :mouse_mods;
             self.renderer_state.mutex.lock();
