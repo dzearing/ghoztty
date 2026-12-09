@@ -1,14 +1,14 @@
 {
     "guard":  "viewer-restore",
     "script":  "test/win32/viewer-restore.ps1",
-    "generated":  "2026-12-08T22:36:16-08:00",
-    "commit":  "41e7662883",
+    "generated":  "2026-12-09T07:54:54-08:00",
+    "commit":  "2f15751a92",
     "uncommitted":  [
-                        "src/apprt/win32/session_layout.zig"
+                        "src/apprt/win32/webview2.zig"
                     ],
     "files":  {
                   "src/apprt/win32/session_layout.zig":  "36234d8d4fffc5a944011faae881d2079a4655ee30308ba38aa70e81d935c175",
-                  "src/apprt/win32/webview2.zig":  "7db729c2517d5eccd534d35fe331597fc99939b22ff26dfc337f53f289d7f3f6",
+                  "src/apprt/win32/webview2.zig":  "504c56dc61c66057badf0a2df76ec6e7a0e74f5fda99884ff4c5081f77075079",
                   "test/win32/viewer-restore.ps1":  "37bea5f3a4350fd5fb7c3aa2380e938dbe81608edc6fff679d80c6c037af3313"
               },
     "code":  {

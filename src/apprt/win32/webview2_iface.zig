@@ -1099,8 +1099,6 @@ pub const ICoreWebView2 = extern struct {
     pub const CaptureFormat = enum(u32) { png = 0, jpeg = 1 };
     /// Slot 35: `remove_WebMessageReceived`.
     pub const remove_message_slots = 1;
-    /// Slot 37: `get_BrowserProcessId`.
-    pub const browser_pid_slots = 1;
     /// Slots 42..43: `GetDevToolsProtocolEventReceiver`, `Stop`.
     pub const post_forward_slots = 2;
     /// Slot 45: `remove_NewWindowRequested`.
@@ -1164,7 +1162,9 @@ pub const ICoreWebView2 = extern struct {
             [*:0]const u16,
             ?*anyopaque,
         ) callconv(.winapi) HRESULT,
-        browser_pid: [browser_pid_slots]*const anyopaque,
+        /// Slot 37. The pid of the browser process this web view's whole
+        /// environment runs in (T3115: the live test kills it).
+        get_BrowserProcessId: *const fn (*ICoreWebView2, *u32) callconv(.winapi) HRESULT,
         get_CanGoBack: *const fn (*ICoreWebView2, *BOOL) callconv(.winapi) HRESULT,
         get_CanGoForward: *const fn (*ICoreWebView2, *BOOL) callconv(.winapi) HRESULT,
         GoBack: *const fn (*ICoreWebView2) callconv(.winapi) HRESULT,
@@ -1382,6 +1382,14 @@ pub const ICoreWebView2 = extern struct {
     /// cache hit is a wrong answer that is indistinguishable from a right one.
     pub fn reload(self: *ICoreWebView2) bool {
         return !com.failed(self.vtable.Reload(self));
+    }
+
+    /// The browser process's pid (T3115), or null when the runtime will not
+    /// say (a web view whose browser is already gone).
+    pub fn browserProcessId(self: *ICoreWebView2) ?u32 {
+        var pid: u32 = 0;
+        if (com.failed(self.vtable.get_BrowserProcessId(self, &pid)) or pid == 0) return null;
+        return pid;
     }
 
     /// Call one Chrome DevTools Protocol method (`Page.reload`, …) with its
@@ -2484,6 +2492,7 @@ test "the slots we actually call sit where the header puts them" {
     try testing.expectEqual(33 * ptr, @offsetOf(ICoreWebView2.Vtbl, "PostWebMessageAsString"));
     try testing.expectEqual(34 * ptr, @offsetOf(ICoreWebView2.Vtbl, "add_WebMessageReceived"));
     try testing.expectEqual(36 * ptr, @offsetOf(ICoreWebView2.Vtbl, "CallDevToolsProtocolMethod"));
+    try testing.expectEqual(37 * ptr, @offsetOf(ICoreWebView2.Vtbl, "get_BrowserProcessId"));
     // T159's history quartet, out of the old 7-slot `post_devtools` run. The
     // getters take a BOOL out-param and the Go pair take nothing, so a
     // one-off here reads as a navigation that silently does not happen.

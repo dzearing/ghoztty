@@ -11,8 +11,13 @@
 //!   `restart_limit` times in `restart_window_ms`, so a page that kills its
 //!   renderer on every load does not respawn one forever. Past the cap the
 //!   pane says so (its error card) rather than staying blank.
-//! - The browser process exited: the controller is gone with it, and a reload
-//!   has nothing to run in. The pane says so.
+//! - The browser process exited (T3115): the controller AND the environment
+//!   are gone with it, and a reload has nothing to run in. The pane rebuilds
+//!   its web view on a fresh environment, out of the same budget, so a browser
+//!   that dies on every start is not relaunched forever. Past the cap the pane
+//!   says so. Mac has no counterpart (WebKit has no browser process); this is
+//!   the Windows half of the same promise: a dead process never leaves a
+//!   blank pane behind.
 //! - Anything else (an iframe's renderer, the GPU or a utility process): the
 //!   runtime recovers those itself and the page is still alive. Ignored.
 
@@ -42,7 +47,10 @@ pub const Action = enum {
     reload,
     /// The renderer died again inside the window: stop, and say so.
     capped,
-    /// The browser process is gone: no reload can run, say so.
+    /// The browser process is gone: rebuild the web view on a new
+    /// environment (T3115).
+    restart_browser,
+    /// The browser died again inside the window: stop, and say so.
     browser_gone,
     /// Not the page's process; the runtime handles it.
     ignore,
@@ -59,16 +67,16 @@ pub const Budget = struct {
     /// dead one blank is the defect.
     pub fn decide(self: *Budget, kind: ?Kind, now_ms: i64) Action {
         const k = kind orelse .render_process_exited;
-        switch (k) {
-            .browser_process_exited => return .browser_gone,
-            .render_process_exited, .render_process_unresponsive => {},
+        const browser = switch (k) {
+            .browser_process_exited => true,
+            .render_process_exited, .render_process_unresponsive => false,
             else => return .ignore,
-        }
+        };
         self.expire(now_ms);
-        if (self.len >= restart_limit) return .capped;
+        if (self.len >= restart_limit) return if (browser) .browser_gone else .capped;
         self.stamps[self.len] = now_ms;
         self.len += 1;
-        return .reload;
+        return if (browser) .restart_browser else .reload;
     }
 
     fn expire(self: *Budget, now_ms: i64) void {
@@ -109,10 +117,26 @@ test "viewer_process: restarts older than the window are forgiven" {
     try testing.expectEqual(Action.capped, b.decide(.render_process_exited, 60_002));
 }
 
-test "viewer_process: the browser process exiting is never a reload and spends nothing" {
+test "viewer_process: the browser process exiting restarts the web view, up to the cap (T3115)" {
     var b: Budget = .{};
-    try testing.expectEqual(Action.browser_gone, b.decide(.browser_process_exited, 0));
-    try testing.expectEqual(@as(usize, 0), b.len);
+    try testing.expectEqual(Action.restart_browser, b.decide(.browser_process_exited, 0));
+    try testing.expectEqual(@as(usize, 1), b.len);
+    try testing.expectEqual(Action.restart_browser, b.decide(.browser_process_exited, 1_000));
+    try testing.expectEqual(Action.restart_browser, b.decide(.browser_process_exited, 2_000));
+    // A browser that dies on every start gives up with the card.
+    try testing.expectEqual(Action.browser_gone, b.decide(.browser_process_exited, 3_000));
+    // Forgiven a minute on, like a renderer.
+    try testing.expectEqual(Action.restart_browser, b.decide(.browser_process_exited, 60_001));
+}
+
+test "viewer_process: renderer and browser deaths share one budget (T3115)" {
+    var b: Budget = .{};
+    _ = b.decide(.render_process_exited, 0);
+    _ = b.decide(.browser_process_exited, 1_000);
+    _ = b.decide(.render_process_exited, 2_000);
+    // Whichever dies next past the cap names its own failure.
+    try testing.expectEqual(Action.browser_gone, b.decide(.browser_process_exited, 3_000));
+    try testing.expectEqual(Action.capped, b.decide(.render_process_exited, 3_000));
 }
 
 test "viewer_process: processes the page does not run in are ignored" {

@@ -616,6 +616,15 @@ process_restarts: viewer_process.Budget = .{},
 /// `+list` diagnostics (T3107).
 process_reloads: u32 = 0,
 
+/// How many times this pane rebuilt its web view on a fresh environment
+/// after the browser process exited (T3115), for the live test.
+browser_restarts: u32 = 0,
+
+/// The `Host.generation` of the environment `env` belongs to (T3115), so a
+/// dead browser is reported against the environment that died and not a
+/// successor another pane already created.
+env_generation: u32 = 0,
+
 /// Our reference on the `AcceleratorKeyPressed` handler (T394), same rule.
 accel_handler: ?*AcceleratorKeyPressedHandler = null,
 
@@ -5575,6 +5584,7 @@ fn onEnvironmentReady(ctx: *anyopaque, result: webview2.Host.Result) void {
             if (self.env == null) {
                 env.addRef();
                 self.env = env;
+                if (self.webview_host) |h| self.env_generation = h.generation;
             }
             // T4077: the page as a visual in the window's tree, when asked
             // for and possible; anything short of that is the HWND page.
@@ -7371,8 +7381,55 @@ fn handleProcessFailed(self: *ViewerPane, action: viewer_process.Action) void {
         // close the controller (its view is dead or a crash loop) so the
         // pane's error card shows instead of a blank.
         .capped => self.dropController(.page_keeps_crashing),
-        .browser_gone => self.dropController(.browser_process_exited),
+        .restart_browser => self.restartBrowser(),
+        .browser_gone => {
+            self.dropController(.browser_process_exited);
+            // This pane gives up, but the next viewer the user opens must not
+            // be handed the dead environment (T3115).
+            self.forgetDeadEnvironment();
+        },
     }
+}
+
+/// Let go of an environment whose browser process exited, and tell the host
+/// so it is recreated for whoever asks next (T3115).
+fn forgetDeadEnvironment(self: *ViewerPane) void {
+    if (self.env) |e| {
+        e.release();
+        self.env = null;
+    }
+    if (self.webview_host) |h| _ = h.forgetDead(self.env_generation);
+}
+
+/// The browser process exited (T3115): the controller and the environment
+/// died with it. Rebuild this pane's web view in place, on a fresh
+/// environment, the way a re-host (T4099) does: the pane's chrome, file and
+/// state stay, and the page loads again at the address it was showing. Every
+/// pane on the dead browser lands here; the first to tell the host drops the
+/// shared environment, and the rest queue behind the one it is recreating.
+/// Session history and the scroll offset belong to the dead page and do not
+/// come along - there is no live page left to ask.
+fn restartBrowser(self: *ViewerPane) void {
+    if (self.state != .ready) return;
+    const host = self.webview_host orelse return self.dropController(.browser_process_exited);
+    const p = self.pending orelse return self.dropController(.browser_process_exited);
+    const alloc = p.alloc;
+    if (!self.mode.usesTemplate() and !(self.mode == .html and self.html_fallback)) {
+        if (self.rehost_url) |u| alloc.free(u);
+        self.rehost_url = self.currentSource(alloc);
+    }
+    self.rehost_scroll = null;
+    self.rehost_pending = false;
+    log.warn("viewer pane {s}: browser process exited; rebuilding on a new environment url={s} (T3115)", .{
+        self.paneId(), self.rehost_url orelse "-",
+    });
+    self.releaseWebView(alloc);
+    self.forgetDeadEnvironment();
+    self.state = .idle;
+    self.page_loaded = false;
+    self.failure = null;
+    self.browser_restarts +|= 1;
+    self.start(alloc, host);
 }
 
 fn dropController(self: *ViewerPane, reason: webview2.Failure) void {
@@ -14098,5 +14155,147 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
     try testing.expectEqual(webview2.Failure.page_keeps_crashing, pane.failure.?);
     try testing.expect(pane.controller == null);
     try testing.expectEqual(@as(u32, viewer_process.restart_limit), pane.process_reloads);
+}
+
+/// Kill the browser process the pane's environment runs in (T3115), the way a
+/// crash or an over-eager task manager would: TerminateProcess on the pid the
+/// web view reports. The whole tree goes with it.
+fn testKillBrowser(pane: *ViewerPane) !void {
+    const c = pane.controller orelse return error.NoController;
+    const web = c.coreWebView() orelse return error.NoWebView;
+    defer web.release();
+    const pid = web.browserProcessId() orelse return error.NoBrowserPid;
+    const PROCESS_TERMINATE: u32 = 0x0001;
+    const h = w32.OpenProcess(PROCESS_TERMINATE | w32.SYNCHRONIZE, 0, pid) orelse return error.OpenProcessFailed;
+    defer _ = w32.CloseHandle(h);
+    if (std.os.windows.kernel32.TerminateProcess(h, 1) == 0) return error.TerminateFailed;
+    _ = w32.WaitForSingleObject(h, 10_000);
+}
+
+test "T3115: viewer panes whose browser process dies come back on one new environment, and give up with a card past the cap" {
+    // Live: the claim is about what WebView2 reports when its browser process
+    // dies and whether a fresh environment can be stood up behind it, which
+    // nothing short of the runtime can answer.
+    const alloc = testing.allocator;
+
+    var test_profile = try webview2.TestProfile.begin(alloc);
+    defer test_profile.end();
+    _ = w32.CoInitializeEx(null, w32.COINIT_APARTMENTTHREADED);
+
+    const hinstance = w32.GetModuleHandleW(null);
+    _ = registerClass(hinstance);
+    defer _ = w32.UnregisterClassW(CLASS_NAME, hinstance);
+
+    const parent_class = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyBrowserDeathTestParent");
+    const pc = w32.WNDCLASSEXW{
+        .cbSize = @sizeOf(w32.WNDCLASSEXW),
+        .style = 0,
+        .lpfnWndProc = &w32.DefWindowProcW,
+        .cbClsExtra = 0,
+        .cbWndExtra = 0,
+        .hInstance = hinstance,
+        .hIcon = null,
+        .hCursor = null,
+        .hbrBackground = null,
+        .lpszMenuName = null,
+        .lpszClassName = parent_class,
+        .hIconSm = null,
+    };
+    _ = w32.RegisterClassExW(&pc);
+    defer _ = w32.UnregisterClassW(parent_class, hinstance);
+    const parent = w32.CreateWindowExW(
+        0,
+        parent_class,
+        std.unicode.utf8ToUtf16LeStringLiteral("browser death test"),
+        w32.WS_OVERLAPPEDWINDOW,
+        0,
+        0,
+        1300,
+        600,
+        null,
+        null,
+        hinstance,
+        null,
+    ) orelse return error.Win32Error;
+    defer _ = w32.DestroyWindow(parent);
+
+    var host = webview2.Host.init(alloc);
+    defer host.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realpathAlloc(alloc, ".");
+    defer alloc.free(dir_path);
+    try tmp.dir.writeFile(.{ .sub_path = "doc.md", .data = "# One\n\ntext\n\n## Two\n" });
+    const doc_path = try std.fs.path.join(alloc, &.{ dir_path, "doc.md" });
+    defer alloc.free(doc_path);
+
+    // Two panes on the one shared environment: a dead browser is reported to
+    // both, and only one new environment may come of it.
+    var a: ViewerPane = .{};
+    defer a.deinit(alloc);
+    var b: ViewerPane = .{};
+    defer b.deinit(alloc);
+    for ([_]*ViewerPane{ &a, &b }) |pane| {
+        var id_bytes: [16]u8 = undefined;
+        std.crypto.random.bytes(&id_bytes);
+        _ = pane_id_mod.format(&pane.pane_id, id_bytes);
+    }
+    try settleLiveEnvironment(alloc, &host, "T3115");
+    const first_generation = host.generation;
+    try useSourceViewerAssets(&a, alloc);
+    try useSourceViewerAssets(&b, alloc);
+    try a.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 640, .bottom = 480 });
+    try b.createHostWindow(hinstance, parent, .{ .left = 650, .top = 0, .right = 1290, .bottom = 480 });
+    try a.navigate(alloc, doc_path);
+    try b.navigate(alloc, doc_path);
+    a.start(alloc, &host);
+    b.start(alloc, &host);
+
+    var msg: w32.MSG = undefined;
+    try settleLiveController(&a, "T3115 a");
+    try settleLiveController(&b, "T3115 b");
+    if (a.state == .failed or b.state == .failed) {
+        log.warn("SKIPPED live browser-death test, no usable runtime: {s}", .{@tagName((if (a.state == .failed) a else b).failure.?)});
+        return;
+    }
+    const Both = struct {
+        var other: *ViewerPane = undefined;
+        fn rendered(p: *const ViewerPane) bool {
+            return p.state == .ready and p.page_loaded and p.mode == .markdown and p.headings.len == 2;
+        }
+        fn up(p: *ViewerPane) bool {
+            return rendered(p) and rendered(other);
+        }
+    };
+    Both.other = &b;
+    try waitFor(&msg, 30, Both.up, &a);
+
+    // THE CLAIM, up to the cap: the browser dies, both panes notice, and both
+    // documents are on screen again - re-rendered on ONE new environment.
+    inline for (1..viewer_process.restart_limit + 1) |n| {
+        try testKillBrowser(&a);
+        try waitFor(&msg, 30, struct {
+            fn back(p: *ViewerPane) bool {
+                return p.browser_restarts >= n and Both.other.browser_restarts >= n and Both.up(p);
+            }
+        }.back, &a);
+        try testing.expectEqual(first_generation + n, host.generation);
+        try testing.expectEqual(host.generation, a.env_generation);
+        try testing.expectEqual(host.generation, b.env_generation);
+    }
+
+    // Past the cap inside the minute: no fourth environment. Both panes close
+    // their controllers and say why rather than staying blank.
+    try testKillBrowser(&a);
+    try waitFor(&msg, 30, struct {
+        fn gaveUp(p: *ViewerPane) bool {
+            return p.state == .failed and Both.other.state == .failed;
+        }
+    }.gaveUp, &a);
+    try testing.expectEqual(webview2.Failure.browser_process_exited, a.failure.?);
+    try testing.expectEqual(webview2.Failure.browser_process_exited, b.failure.?);
+    try testing.expect(a.controller == null and b.controller == null);
+    try testing.expectEqual(first_generation + viewer_process.restart_limit, host.generation);
 }
 

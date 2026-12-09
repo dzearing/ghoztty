@@ -480,6 +480,10 @@ pub const Host = struct {
     state: State = .idle,
     env: ?*ICoreWebView2Environment = null,
     failure: ?Failure = null,
+    /// Bumped each time an environment comes up, so a pane can name WHICH one
+    /// it saw die (T3115): every pane on a dead browser reports it, and only
+    /// the first report may drop it - the rest must not drop its successor.
+    generation: u32 = 0,
     runtime: ?Runtime = null,
 
     /// Panes waiting on an environment that is still being created. Fired
@@ -600,6 +604,9 @@ pub const Host = struct {
             log.info("no WebView2 runtime: {}", .{err});
             return self.finishFailure(.runtime_not_found);
         };
+        // A second creation (a browser that exited, T3115) re-probes: the
+        // runtime may have been updated underneath us. Free the old answer.
+        if (self.runtime) |*old| old.deinit(self.alloc);
         self.runtime = rt;
         log.info(
             "WebView2 runtime {}.{}.{}.{} via {s} at {s}",
@@ -681,8 +688,22 @@ pub const Host = struct {
         return try std.unicode.utf8ToUtf16LeAllocZ(self.alloc, utf8);
     }
 
+    /// Drop an environment whose browser process exited (T3115), so the next
+    /// `request` creates a fresh one. `generation` is the one the caller was
+    /// built on; a report about an environment already replaced (another pane
+    /// got there first) changes nothing. True when this call dropped it.
+    pub fn forgetDead(self: *Host, generation: u32) bool {
+        if (self.state != .ready or generation != self.generation) return false;
+        if (self.env) |e| e.release();
+        self.env = null;
+        self.state = .idle;
+        log.warn("environment {d}: browser process exited; the next viewer recreates it (T3115)", .{generation});
+        return true;
+    }
+
     fn finishSuccess(self: *Host, env: *ICoreWebView2Environment) void {
         self.state = .ready;
+        self.generation +%= 1;
         self.env = env;
         self.failure = null;
         self.drain(.{ .ready = env });
@@ -816,6 +837,31 @@ test "waiters fire once, in order, and a re-entrant request is safe" {
     // Terminal state: a later request answers synchronously.
     host.request(.{ .ctx = &rec, .func = Recorder.cb });
     try testing.expectEqualStrings("ffff", rec.seen.items);
+}
+
+test "forgetDead: only the environment the caller saw die is dropped, once (T3115)" {
+    var host = Host.init(testing.allocator);
+    defer host.deinit();
+    // Not up yet: nothing to forget.
+    try testing.expect(!host.forgetDead(0));
+    try testing.expectEqual(Host.State.idle, host.state);
+
+    // Up, as generation 1 (no real environment: `env` stays null).
+    host.state = .ready;
+    host.generation = 1;
+    // A report about an older environment (a pane that outlived a restart).
+    try testing.expect(!host.forgetDead(0));
+    try testing.expectEqual(Host.State.ready, host.state);
+    // The first pane to see generation 1 die drops it...
+    try testing.expect(host.forgetDead(1));
+    try testing.expectEqual(Host.State.idle, host.state);
+    // ...and the next pane's report of the same death is a no-op.
+    try testing.expect(!host.forgetDead(1));
+
+    // Being recreated: a late report must not interrupt it.
+    host.state = .creating;
+    try testing.expect(!host.forgetDead(1));
+    try testing.expectEqual(Host.State.creating, host.state);
 }
 
 test "viewerAssetsDir: walked once per host, a miss included (T3055)" {
