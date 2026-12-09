@@ -41,8 +41,15 @@
 #       further down the strip than a short one, and back. That title change
 #       now repaints the strip's rect alone. D9 guards "the strip still
 #       follows the title"; it does NOT prove the narrowed repaint carries
-#       it - with that repaint removed D9 still passed (the busy light of the
-#       command that set the title also reaches the strip). T3118
+#       it - with that repaint removed D9 still passes (the busy light of the
+#       command that set the title also reaches the strip). D11 does.
+#   D11) T3118: an agent's spinner in that tucked pane (one program retitling
+#       it every 100 ms, no command starting) repaints the window on its own
+#       (paint probe: >= 8 WM_PAINTs in 4 s, no capture in between) and none
+#       of those paints reaches the caption (<= 1 caption-painter run). Both
+#       halves bite (2026-12-09): with T2988's strip invalidation removed, 0
+#       paints; with the pre-T2988 whole-window invalidation, 36 caption runs
+#       for 36 paints. Not in the -Glass leg (its strip shows the banner).
 #   D3) a click on a tucked pane's strip brings that pane on show (its window
 #       visible), keeps two on show, and focuses it (+list --json)
 #   D4) T2120: a strip pressed and dragged over the middle of a card on show
@@ -92,10 +99,10 @@ param(
     # default run leaves the knob unset, so it reads the composition desk.
     [switch]$GdiChrome,
     [switch]$Interactive,
-    # T2988, opt-in and report-only: after D9, a tucked pane retitles itself
-    # ten times a second (an agent's spinner) for this many seconds and the
-    # app's CPU over that run is printed - the A/B between two builds' -ExePath
-    # for "a spinner in a folded pane no longer repaints the whole window".
+    # T2988, opt-in and report-only: D11's spinner keeps running for this many
+    # seconds more and the app's CPU over that run is printed - an A/B between
+    # two builds' -ExePath. Process CPU is too noisy at this size to tell the
+    # two apart (T3118); D11's paint counts are the oracle, this is colour.
     [int]$SpinnerCpuSeconds = 0
 )
 
@@ -424,6 +431,10 @@ $tmp = Join-Path $root 'app'
 New-Item -ItemType Directory -Force (Get-GhozttyAgentStateDir -Root $tmp) | Out-Null
 $env:LOCALAPPDATA = $tmp
 $env:GHOSTTY_LOCAL_AGENT_BIN = $agent
+# D11 (T3118) counts the window's own WM_PAINTs and caption-painter runs from
+# the paint-probe lines in the app's debug log (src\apprt\win32\paint_probe.zig).
+$savedPaintProbe = $env:GHOZTTY_PAINT_PROBE
+$env:GHOZTTY_PAINT_PROBE = '1'
 
 Reset-TestBody
 Start-TestForegroundWatch
@@ -771,8 +782,24 @@ try {
         }
     }
 
-    if ($SpinnerCpuSeconds -gt 0) {
-        Say "== SPINNER CPU: $($t.Name) retitles every 100 ms for $SpinnerCpuSeconds s"
+    # ---- D11: a spinner in a folded pane repaints its strip alone (T3118) -------
+    # D9 proves the strip follows the title; it cannot say WHICH repaint
+    # carried it (with T2988's strip invalidation removed it still passed: the
+    # busy light of the `title` command reached the strip too). Here one
+    # long-running program retitles the tucked pane ten times a second - an
+    # agent's spinner, with no command starting or ending - and the window's
+    # own paints are counted from the paint probe over a stretch with no
+    # capture in it (a composed capture is itself a WM_PAINT, T2894):
+    #   - the window DOES repaint (the title change asked for it; with the
+    #     invalidation removed this count is ~0), and
+    #   - the caption painter does NOT run (it runs only when a paint's clip
+    #     reaches the caption, T2987; with the pre-T2988 whole-window
+    #     invalidation it ran once per window paint).
+    # Not in the glass leg: D9 put the banner back there, and a strip showing a
+    # banner title does not follow the pane's own, so it rightly never repaints.
+    $runD11 = (-not $NegativeControl) -and (-not $Glass)
+    if ($runD11 -or $SpinnerCpuSeconds -gt 0) {
+        Say "== D11: $($t.Name) retitles every 100 ms (an agent's spinner)"
         # A file, not an inline -Command: cmd's and the CLI's quoting both sit
         # between here and the pane, and an inline loop never ran.
         $spinFile = Join-Path $root 'spinner.ps1'
@@ -795,15 +822,39 @@ try {
             Start-Sleep -Milliseconds 230
         }
         Say ("      titles seen: {0}" -f (($seen.Keys | Sort-Object) -join ' ; '))
-        Assert ($seen.Count -ge 2) "SPINNER: $($t.Name)'s title changes while the CPU is sampled ($($seen.Count) distinct)"
-        $proc = Get-Process -Id $app.Pid
-        $cpu0 = $proc.TotalProcessorTime.TotalMilliseconds
-        $wall0 = [Diagnostics.Stopwatch]::StartNew()
-        Start-Sleep -Seconds $SpinnerCpuSeconds
-        $proc.Refresh()
-        $cpuMs = $proc.TotalProcessorTime.TotalMilliseconds - $cpu0
-        $pct = 100.0 * $cpuMs / $wall0.Elapsed.TotalMilliseconds
-        Say ("SPINNER CPU: {0:N0} ms of CPU in {1:N1} s = {2:N1}% of one core (exe {3})" -f $cpuMs, $wall0.Elapsed.TotalSeconds, $pct, $exe)
+        Assert ($seen.Count -ge 2) "D11: $($t.Name)'s title spins while it is measured ($($seen.Count) distinct)"
+        if ($runD11) {
+            $probeLog = Join-Path $tmp 'ghoztty\ghoztty-debug.log'
+            function Get-ProbeCounts {
+                $lines = @(Get-Content -Path $probeLog -ErrorAction SilentlyContinue)
+                return [pscustomobject]@{
+                    Window  = @($lines | Where-Object { $_ -match 'paint-probe surface=window n=' }).Count
+                    Caption = @($lines | Where-Object { $_ -match 'chrome-painter name=caption n=' }).Count
+                    TabBar  = @($lines | Where-Object { $_ -match 'chrome-painter name=strip n=' }).Count
+                }
+            }
+            $spanSec = 4
+            $c0 = Get-ProbeCounts
+            # settle: a fixed measurement span - the paints counted ARE the result, so there is no condition to poll for
+            Start-Sleep -Seconds $spanSec
+            $c1 = Get-ProbeCounts
+            $wp = $c1.Window - $c0.Window
+            $cp = $c1.Caption - $c0.Caption
+            $tp = $c1.TabBar - $c0.TabBar
+            Say ("      over {0} s: {1} window paint(s), {2} caption painter run(s), {3} tab-bar painter run(s)" -f $spanSec, $wp, $cp, $tp)
+            Assert ($wp -ge 8) "D11: the spinning title repaints the window on its own ($wp WM_PAINTs in $spanSec s; ~0 if the title change asks for no repaint)"
+            Assert ($cp -le 1) "D11: and those repaints never reach the caption ($cp caption runs vs $wp paints; one per paint was the pre-T2988 whole-window repaint)"
+        }
+        if ($SpinnerCpuSeconds -gt 0) {
+            $proc = Get-Process -Id $app.Pid
+            $cpu0 = $proc.TotalProcessorTime.TotalMilliseconds
+            $wall0 = [Diagnostics.Stopwatch]::StartNew()
+            Start-Sleep -Seconds $SpinnerCpuSeconds
+            $proc.Refresh()
+            $cpuMs = $proc.TotalProcessorTime.TotalMilliseconds - $cpu0
+            $pct = 100.0 * $cpuMs / $wall0.Elapsed.TotalMilliseconds
+            Say ("SPINNER CPU: {0:N0} ms of CPU in {1:N1} s = {2:N1}% of one core (exe {3})" -f $cpuMs, $wall0.Elapsed.TotalSeconds, $pct, $exe)
+        }
         & $exe +send-keys --target=$($t.Name) C-c 2>&1 | Out-Null
         Start-Sleep -Milliseconds 600
     }
@@ -978,6 +1029,8 @@ try {
     $env:GHOZTTY_PIPE_SUFFIX = $savedPipe
     if ($null -ne $savedCompChrome) { $env:GHOZTTY_COMP_CHROME = $savedCompChrome }
     else { Remove-Item env:GHOZTTY_COMP_CHROME -ErrorAction SilentlyContinue }
+    if ($null -ne $savedPaintProbe) { $env:GHOZTTY_PAINT_PROBE = $savedPaintProbe }
+    else { Remove-Item env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue }
     if ($script:fail -eq 0) { Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue }
     else { Say "artifacts preserved at $root" }
 }
