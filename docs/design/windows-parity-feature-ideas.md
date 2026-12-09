@@ -937,3 +937,11 @@ as the digest that showed them.
 - A missing character says what would show it (hovering a missing-glyph box names the character and an installed font that has it, one click adds it as fallback)
 - A new split is ready the instant it opens (one shell kept warm in the background so a split or new tab shows its prompt with no wait)
 - Updates wait off a metered connection (an update on a metered network waits or asks before downloading)
+
+## 2026-12-09
+
+- Your selection stays put while output streams (a selection in a still-printing pane stays on the chosen words as new lines arrive; copy gets exactly those)
+- Colour codes show their colour (a `#1e90ff` or `rgb(...)` in output gets a small swatch; hover shows it larger with other formats)
+- Window edges land on whole cells (window edge drags move in whole character steps, so no empty sliver at the right or bottom)
+- Quick look at a path (hover a printed file path and press Space for a popup of its first lines or picture, without opening a pane)
+- The first window skips the font scan (the installed-font list is kept between launches and refreshed in the background)
