@@ -1094,6 +1094,33 @@ function Format-CensusDelta($A, $B) {
     return $o
 }
 
+# T3120: per-kind growth across a series of censuses (one per settled cycle):
+# the least-squares slope of every kernel handle type, window class and thread
+# group that moved at all, plus non-window USER objects, with the raw series
+# beside each so a step is told apart from a steady climb.
+function Get-CensusSlopes($Series) {
+    $s = @($Series | Where-Object { $null -ne $_ })
+    if ($s.Count -lt 2) { return $null }
+    $rows = { param($pick)
+        $keys = @($s | ForEach-Object { @((& $pick $_).Keys) } | Sort-Object -Unique)
+        @(foreach ($k in $keys) {
+                $ys = [double[]]@($s | ForEach-Object { [double][int](& $pick $_)[$k] })
+                if (($ys | Sort-Object -Unique).Count -gt 1) { [pscustomobject]@{ name = $k; per_cycle = (Get-Slope $ys); series = @($ys | ForEach-Object { [int]$_ }) } }
+            }) | Sort-Object { -[math]::Abs($_.per_cycle) }, name
+    }
+    $nonWin = @(foreach ($c in $s) {
+            $wc = 0; foreach ($v in $c.windows.Values) { $wc += $v }
+            if ($null -ne $c.user) { $c.user - $wc } else { $null }
+        })
+    return [ordered]@{
+        method = 'T3120: Get-ObjectCensus after the last warm-up cycle and after each measured cycle; per_cycle = least-squares slope of that kind over the series; only kinds whose count moved are listed'
+        handle_types = @(& $rows { param($c) $c.handles })
+        windows = @(& $rows { param($c) $c.windows })
+        threads = @(& $rows { param($c) $c.threads })
+        user_non_window = [ordered]@{ per_cycle = $(if ($nonWin -notcontains $null) { Get-Slope ([double[]]$nonWin) } else { $null }); series = $nonWin }
+    }
+}
+
 # Totals of one census, for a reader who wants the composition not the delta.
 function Format-CensusTotals($C) {
     if ($null -eq $C) { return $null }
@@ -1773,9 +1800,14 @@ try {
                 Write-Host "[$Build] cycle: $warm warm-up cycle(s) after the first two, $(if ($settledOk) { 'settled' } else { "NEVER settled (cap $CycleMaxWarmup) - measuring anyway" }); $SettledCycles measured"
                 $series = @($prev)
                 $regions.settle_start = Get-RegionCensus $a.Pid
+                # T3120: an object census after the last warm-up and every
+                # measured cycle, so the settled slope is split by kernel
+                # handle type and non-window USER objects, not only totals.
+                $settleCensus = @(Get-ObjectCensus $a.Pid)
                 for ($m = 1; $m -le $SettledCycles; $m++) {
                     $cy = Invoke-PaneCycle (2 + $warm + $m)
                     $series += $cy.Closed
+                    $settleCensus += Get-ObjectCensus $a.Pid
                 }
                 $slopeOf = { param($sel) Get-Slope ([double[]]@($series | ForEach-Object { [double](& $sel $_) })) }
                 $settle = [ordered]@{
@@ -1786,6 +1818,7 @@ try {
                     warmup_deltas = $warmRows
                     closed_private_mb = @($series | ForEach-Object { $_.PrivMB })
                     closed_gpu_shared_mb = @($series | ForEach-Object { $_.GpuShMB })
+                    census_slopes = Get-CensusSlopes $settleCensus
                 }
                 $settleSlopes = [ordered]@{
                     settled_private_mb_per_cycle = & $slopeOf { param($s) $s.PrivMB }
