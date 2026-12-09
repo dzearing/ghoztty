@@ -58,6 +58,8 @@ const builtin = @import("builtin");
 const agent_lineage = @import("../../remote/agent_lineage.zig");
 const Allocator = std.mem.Allocator;
 const atomic_write = @import("../../remote/agent/atomic_write.zig");
+const layout_writer = @import("layout_writer.zig");
+pub const LayoutWriter = layout_writer.LayoutWriter;
 
 /// On-disk schema version. Bumped only on an INCOMPATIBLE change; additive
 /// fields (readers tolerate unknown + absent) need no bump.
@@ -588,21 +590,54 @@ pub fn bodyId(alloc: Allocator, file: File) ?BodyId {
 /// the comparison is made on the serialized body rather than by asking the
 /// topology whether it changed — which is also the only version that catches "a
 /// pane repainted itself back to what it already looked like".
-pub fn writeIfChanged(alloc: Allocator, file: File, prev: *?BodyId) bool {
+///
+/// T3106: with a `writer`, the disk half (the atomic write's fsync and its
+/// rename retry, or the delete) is QUEUED to the writer's thread and this
+/// returns once it is queued; true then means "queued", and `prev` records what
+/// was SUBMITTED. Only a write that landed may be remembered, so a job the
+/// writer reports as failed (`takeFailure`) clears `prev` first, and this
+/// capture rewrites rather than skipping a body that never reached disk.
+/// Without a writer it is the synchronous pre-T3106 path.
+pub fn writeIfChanged(alloc: Allocator, file: File, prev: *?BodyId, writer: ?*LayoutWriter) bool {
+    if (writer) |w| if (w.takeFailure()) {
+        prev.* = null;
+    };
     const path = layoutPath(alloc) orelse return false;
-    defer alloc.free(path);
 
     if (file.windows.len == 0) {
-        if (prev.*) |p| if (p.eql(.deleted)) return false;
-        std.fs.cwd().deleteFile(path) catch {};
+        if (prev.*) |p| if (p.eql(.deleted)) {
+            alloc.free(path);
+            return false;
+        };
         prev.* = .deleted;
+        if (writer) |w| {
+            w.submit(.{ .path = path, .body = null });
+            return true;
+        }
+        defer alloc.free(path);
+        std.fs.cwd().deleteFile(path) catch {};
         return true;
     }
 
-    const body = serialize(alloc, file) catch return false;
-    defer alloc.free(body);
+    const body = serialize(alloc, file) catch {
+        alloc.free(path);
+        return false;
+    };
     const id = hashBody(body);
-    if (prev.*) |p| if (p.eql(id)) return false;
+    if (prev.*) |p| if (p.eql(id)) {
+        alloc.free(path);
+        alloc.free(body);
+        return false;
+    };
+    if (writer) |w| {
+        // The writer frees both, after the write (or when a newer body
+        // supersedes this one unwritten).
+        w.submit(.{ .path = path, .body = body });
+        prev.* = id;
+        return true;
+    }
+    defer alloc.free(path);
+    defer alloc.free(body);
     // Only a write that LANDED may be remembered: recording the hash of a body
     // that failed to reach disk would make every later tick skip it as
     // "already written", and the manifest would stay at whatever the last
@@ -612,10 +647,34 @@ pub fn writeIfChanged(alloc: Allocator, file: File, prev: *?BodyId) bool {
     return true;
 }
 
+/// The production `layout_writer.Sink` (T3106): publish the job's body
+/// atomically, or delete the file when it carries none. Runs on the writer
+/// thread. A delete of a file that is already gone has landed.
+pub fn persistJob(alloc: Allocator, job: layout_writer.Job) bool {
+    if (job.body) |body| {
+        writeAtomic(alloc, job.path, body) catch |err| {
+            std.log.scoped(.session_layout).warn("session-layout write failed err={}", .{err});
+            return false;
+        };
+        return true;
+    }
+    std.fs.cwd().deleteFile(job.path) catch |err| switch (err) {
+        error.FileNotFound => {},
+        else => return false,
+    };
+    return true;
+}
+
 /// Delete the manifest (persistence turned off, or nothing to restore).
-/// Best-effort; a missing file is success.
-pub fn clear(alloc: Allocator) void {
+/// Best-effort; a missing file is success. With a `writer` the delete is
+/// queued behind any write still pending (T3106), so an older write can never
+/// land after it and resurrect the file.
+pub fn clear(alloc: Allocator, writer: ?*LayoutWriter) void {
     const path = layoutPath(alloc) orelse return;
+    if (writer) |w| {
+        w.submit(.{ .path = path, .body = null });
+        return;
+    }
     defer alloc.free(path);
     std.fs.cwd().deleteFile(path) catch {};
 }

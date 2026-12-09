@@ -1135,6 +1135,12 @@ test {
     // against on box.
     _ = @import("win32/layout_cost.zig");
 
+    // The manifest's disk half on its own thread (T3106): latest body wins,
+    // a delete never overtaken by an older write, flush-at-quit, and a write
+    // that did not land reported so the next capture rewrites. Threads and a
+    // fake sink only; no file I/O, no OS imports.
+    _ = @import("win32/layout_writer.zig");
+
     // What one motion tick of a splitter drag costs, and whether that reads as
     // smooth or steppy to the person dragging (T1343), same no-OS-imports deal
     // — arithmetic over a clock and a pane count. The two wait ceilings it

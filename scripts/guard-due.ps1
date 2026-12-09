@@ -7604,6 +7604,8 @@ $GuardTable = @(
         KnownBlockedBy = 'T1989'
         Covers = @(
             'src\apprt\win32\layout_cost.zig',
+            # T3106: sections H and I measure and prove the manifest writer thread.
+            'src\apprt\win32\layout_writer.zig',
             'test\win32\layout-capture-cost.ps1'
         )
     },

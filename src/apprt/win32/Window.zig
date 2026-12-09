@@ -26162,8 +26162,10 @@ pub fn windowWndProc(
             // certainly nothing to exit.
             if (wparam == 0) return 0;
             // The last write before the session ends, so the screens must be
-            // current (T412) — this is what a post-reboot restore paints.
-            window.app.syncSessionLayout(.fresh);
+            // current (T412) — this is what a post-reboot restore paints. And
+            // it must be ON DISK before we return (T3106): the Restart Manager
+            // branch below exits the process, and a logoff ends it from outside.
+            window.app.flushSessionLayout();
 
             // T1686: a logoff or shutdown ends this process from outside once
             // we return, so this is the last moment it can say why.

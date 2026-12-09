@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-08T21:01:16-08:00",
-    "commit":  "fe710affd9",
+    "generated":  "2026-12-08T23:37:41-08:00",
+    "commit":  "41e7662883",
     "uncommitted":  [
-                        "test/win32/storage-trim-memory.ps1"
+                        "test/win32/layout-capture-cost.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -280,7 +280,7 @@
                   "test/win32/launch-preflight-audit.ps1":  "9358e543d900e488b7d45ac923e588e57aefa42eb0c9f8da489bae919b70a46d",
                   "test/win32/layout-blob-cross-lineage.ps1":  "a5dc44c2c32c8604a69332ad83d9b0f90bf37eb23797d13c4f96e496cb2080a8",
                   "test/win32/layout-blobs.ps1":  "dabc0b7a3137ad21de416481d022aac49c2ae1852a60a6106a7fc0fd771e5fa0",
-                  "test/win32/layout-capture-cost.ps1":  "88be4c2ac15a9831adba440e937a4f2660bbbcb1f7b9b9b6150c15f222a6b590",
+                  "test/win32/layout-capture-cost.ps1":  "223c3d0529a18e550d6fed15de16af8bc7c2ee12d43ca0f4a240784921928ba4",
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/AgentLineage.ps1":  "44fd40c6b34712aba13c84ef5257e392195ca475396909bc8052a3e7fd845dc3",
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",

@@ -562,6 +562,15 @@ restore_shell_scratch: ?std.heap.ArenaAllocator = null,
 /// first write.
 layout_body_id: ?session_layout.BodyId = null,
 
+/// The manifest's disk half, on its own thread (T3106; Mac 2a4388ee4): the
+/// capture stays on the UI thread, the fsync + rename move off it, latest body
+/// wins, and the quit / session-end paths `flushSessionLayout` before the
+/// process can go. Created by the first sync; joined in `terminate`.
+layout_writer: ?session_layout.LayoutWriter = null,
+layout_writer_joined: bool = false,
+/// Debug builds only: `GHOZTTY_LAYOUT_WRITE_INLINE` was set (read once).
+layout_write_inline: ?bool = null,
+
 /// T922 refresh bookkeeping, all in the units the tick compares: the summed
 /// agent-stream offset across every pane, which moves iff some pane applied
 /// output. `seen` is the last poll, `captured` the poll the manifest on disk
@@ -3038,8 +3047,9 @@ pub fn terminate(self: *App) void {
     // the quit path has already walked past.
     self.cancelRestoreRetry();
     // The authoritative last write before the app goes away, so the screens
-    // it records must be the ones the user was actually looking at (T412).
-    self.syncSessionLayout(.fresh);
+    // it records must be the ones the user was actually looking at (T412) -
+    // and on disk before teardown goes on (T3106).
+    self.flushSessionLayout();
 
     // A window the user closed and could still have undone (T1874) is closed
     // for real now - its sessions END, unlike the live windows' below - while
@@ -3163,6 +3173,11 @@ pub fn terminate(self: *App) void {
 
     // T1163: a paced restore still building windows owns its copy and probe.
     self.cancelPacedRestore();
+
+    // T3106: write whatever the teardown above queued, then join the writer.
+    // Any sync after this point writes inline (`layoutWriter`).
+    if (self.layout_writer) |*w| w.deinit();
+    self.layout_writer_joined = true;
 
     // T590: the carried-window keys are gpa-owned dupes of manifest keys.
     self.clearCarriedLayouts();
@@ -3413,7 +3428,7 @@ fn tickLayoutRefresh(self: *App) void {
 pub fn syncSessionLayout(self: *App, screens: ScreenCapture) void {
     const gpa = self.core_app.alloc;
     if (!self.config.@"session-persistence") {
-        session_layout.clear(gpa);
+        session_layout.clear(gpa, self.layoutWriter());
         // Forget what was on disk: if persistence comes back on, the next
         // capture must write even when it happens to serialize to the same
         // bytes as the file this just deleted.
@@ -3482,7 +3497,9 @@ pub fn syncSessionLayout(self: *App, screens: ScreenCapture) void {
         };
     }
     const file: session_layout.File = .{ .windows = windows };
-    cost.wrote = session_layout.writeIfChanged(gpa, file, &self.layout_body_id);
+    // T3106: `write_us` is now serialize + hash + queue; the fsync and the
+    // rename happen on the writer's thread, so `wrote` means "queued".
+    cost.wrote = session_layout.writeIfChanged(gpa, file, &self.layout_body_id, self.layoutWriter());
     if (timer) |*t| cost.write_us = t.lap() / std.time.ns_per_us;
     // The blob push is NOT gated on that write. It reconciles against what this
     // process has already pushed, so an unchanged topology costs nothing — but
@@ -3503,6 +3520,32 @@ pub fn syncSessionLayout(self: *App, screens: ScreenCapture) void {
     } else {
         self.layout_sid_retries = 0;
     }
+}
+
+/// The session-layout writer (T3106), created on first use. Null only once
+/// `terminate` has joined it: a sync after that writes inline, the pre-T3106
+/// way, rather than queueing to a thread that will never run it.
+fn layoutWriter(self: *App) ?*session_layout.LayoutWriter {
+    if (self.layout_writer_joined) return null;
+    // Debug-only A/B knob for `test\win32\layout-capture-cost.ps1 -InlineWrite`:
+    // the pre-T3106 inline write, so one harness measures both sides of it.
+    if (@import("builtin").mode == .Debug) {
+        if (self.layout_write_inline == null)
+            self.layout_write_inline = std.process.hasEnvVar(self.core_app.alloc, "GHOZTTY_LAYOUT_WRITE_INLINE") catch false;
+        if (self.layout_write_inline.?) return null;
+    }
+    if (self.layout_writer == null)
+        self.layout_writer = session_layout.LayoutWriter.init(self.core_app.alloc, session_layout.persistJob);
+    return &self.layout_writer.?;
+}
+
+/// The last capture before the process may end, ON DISK when this returns
+/// (T3106). Quit and session end both call it: either can exit the process the
+/// moment it returns, and a body still queued to the writer would die with it
+/// — a banner set just before quitting would not survive the restart.
+pub fn flushSessionLayout(self: *App) void {
+    self.syncSessionLayout(.fresh);
+    if (self.layout_writer) |*w| w.flush();
 }
 
 /// Emit what the sync just cost (T412).

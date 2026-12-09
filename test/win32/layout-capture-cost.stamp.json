@@ -1,16 +1,18 @@
 {
     "guard":  "layout-capture-cost",
     "script":  "test/win32/layout-capture-cost.ps1",
-    "generated":  "2026-11-23T13:23:44-08:00",
-    "commit":  "d8357978d",
+    "generated":  "2026-12-08T23:33:34-08:00",
+    "commit":  "41e7662883",
     "uncommitted":  [
-
+                        "src/apprt/win32/layout_writer.zig",
+                        "test/win32/layout-capture-cost.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/layout_cost.zig":  "f6c2b30ef9278ffa2e894c2d0f51649e1be475974ab53c159ddd8ebc3736bcde",
-                  "test/win32/layout-capture-cost.ps1":  "88be4c2ac15a9831adba440e937a4f2660bbbcb1f7b9b9b6150c15f222a6b590"
+                  "src/apprt/win32/layout_writer.zig":  "144a7147fb921c69d84ca6b3106812f87f0f92f1460dfc351bb5e3e68eb22d29",
+                  "test/win32/layout-capture-cost.ps1":  "223c3d0529a18e550d6fed15de16af8bc7c2ee12d43ca0f4a240784921928ba4"
               },
     "code":  {
-                 "test/win32/layout-capture-cost.ps1":  "code1:e815e352b531b8d6c5be5a4ecd97004690eff7b1198614b0c3c4fc70bc68826e"
+                 "test/win32/layout-capture-cost.ps1":  "code1:9a4ae0996e1673477e27f7170755ee5d4d224df848813405fdec134ae7a0e5d7"
              }
 }

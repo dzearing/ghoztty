@@ -540,6 +540,11 @@
             "unset": "shipped-elsewhere",
             "note": "T4040. unset = a rebuilt context is discarded only when the real GL debug callback reports a driver fault (gl_robust.isDriverFault) during its probation (OpenGL.probationFault); gl-device-lost.ps1 arms A-F run it that way, and C5 asserts no healthy context is discarded."
         },
+        "GHOZTTY_LAYOUT_WRITE_INLINE": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T3106 A/B arm, Debug builds only: set = the pre-T3106 inline session-layout write on the UI thread; unset = the writer thread, which every other run (and layout-capture-cost.ps1 without -InlineWrite) uses."
+        },
         "GHOZTTY_LOW_POWER": {
             "class": "non-default",
             "unset": "armed",

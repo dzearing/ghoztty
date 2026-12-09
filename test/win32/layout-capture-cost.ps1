@@ -77,6 +77,10 @@ param(
     # T1516 negative control: score the run against a budget nobody could meet,
     # to prove the cost assertions still go red. 0 = the budget layout_cost.zig owns.
     [int]$BudgetOverrideUs = 0,
+    # T3106 A/B: run the app with the pre-T3106 INLINE manifest write
+    # (GHOZTTY_LAYOUT_WRITE_INLINE, honoured by Debug builds only), so section H
+    # measures what the UI thread paid before the writer thread. Never stamps.
+    [switch]$InlineWrite,
     [switch]$Interactive
 )
 
@@ -197,6 +201,8 @@ $savedLocalAppData = $env:LOCALAPPDATA
 $savedAgentBin = $env:GHOSTTY_LOCAL_AGENT_BIN
 $env:LOCALAPPDATA = $tmp
 $env:GHOSTTY_LOCAL_AGENT_BIN = $AgentExe
+if ($InlineWrite) { $env:GHOZTTY_LAYOUT_WRITE_INLINE = '1'; "  NOTE: -InlineWrite - the app writes the manifest on the UI thread (pre-T3106 A/B arm)" }
+else { Remove-Item env:GHOZTTY_LAYOUT_WRITE_INLINE -ErrorAction SilentlyContinue }
 
 . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
 [void](Set-GhozttyTestIsolation -Tag 't412cost')
@@ -376,6 +382,69 @@ try {
     Assert 'D3 flood control: the panes are actually printing at n=8' $flooded8
     Assert "D4 the captures carry a real screen for every pane ($($d1.SnapKB) KB)" ($d1.SnapKB -gt 0)
 
+    $manifest = Get-GhozttySessionLayoutPath -Root $tmp
+    "== H: a banner change, at 8 panes (T3106)"
+    # Mac 2a4388ee4 measured 3.6 ms of main thread per banner change at 22 panes
+    # and moved the manifest write off it. A banner change is the most frequent
+    # layout trigger an agent produces - a status line updated every few
+    # seconds - and on Windows each one re-arms the 250 ms debounce, then
+    # captures (screens carried forward), serializes, and WRITES: a temp file,
+    # FlushFileBuffers, and a publish rename whose retry loop can sleep for
+    # seconds on a contended rename. T3106 put that disk half on a writer
+    # thread, so what the UI thread pays is `write_us` = serialize + hash +
+    # queue. -InlineWrite runs the same arm with the old inline write, which is
+    # the "before" number and this section's negative control.
+    $hMark = Get-LogEnd
+    $bannerTargets = @($script:panes)
+    $hN = [math]::Max($Gestures, 8)
+    for ($i = 0; $i -lt $hN; $i++) {
+        $p = $bannerTargets[$i % $bannerTargets.Count]
+        [void](Run-Cli @('+set-banner', "--target=$p", "**T3106** status $i of $hN"))
+        # Past the 250 ms debounce, so every change is its own sync.
+        Start-Sleep -Milliseconds 700
+    }
+    # Poll for the last change's sync rather than guessing how long its
+    # debounce takes: done once there is a writing sample per change.
+    $hSamples = @()
+    $hDeadline = (Get-Date).AddSeconds(10)
+    do {
+        $hSamples = @(@((Read-Samples $hMark).Samples) | Where-Object { $_.Wrote -and -not $_.Fresh })
+        if ($hSamples.Count -ge $hN) { break }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $hDeadline)
+    $hLoad = Get-BoxLoad
+    Assert "H1 every banner change wrote the manifest ($($hSamples.Count) writing samples for $hN changes)" ($hSamples.Count -ge $hN)
+    if ($hSamples.Count -gt 0) {
+        $hWriteMed = Get-MedianUs $hSamples 'WriteUs'
+        $hWriteMax = ($hSamples | Measure-Object -Property WriteUs -Maximum).Maximum
+        $hTotalMed = Get-MedianUs $hSamples 'TotalUs'
+        $hPanes = ($hSamples | Measure-Object -Property Panes -Maximum).Maximum
+        $hMode = if ($InlineWrite) { 'INLINE (pre-T3106)' } else { 'writer thread' }
+        "    [banner change, $hMode] n=$($hSamples.Count) panes=$hPanes write_median=$([math]::Round($hWriteMed/1000,3))ms write_max=$([math]::Round($hWriteMax/1000,3))ms total_median=$([math]::Round($hTotalMed/1000,3))ms box_cpu=$hLoad%"
+        Assert ("H2 the banner change's total UI-thread sync fits the frame (median {0} ms vs {1} ms)" -f
+            [math]::Round($hTotalMed / 1000, 3), [math]::Round($budgetUs / 1000, 2)) ($hTotalMed -le $budgetUs)
+        if (-not $InlineWrite) {
+            # The claim itself: with the disk half off the UI thread, what is
+            # left of `write_us` is serialize + hash + queue, well under 2 ms at
+            # 8 panes. The inline write's fsync + rename alone is typically
+            # several ms, and its max is unbounded (the rename retry).
+            Assert ("H3 the UI thread no longer pays for the disk write (write median {0} ms, max {1} ms; <= 2 ms / 1 frame)" -f
+                [math]::Round($hWriteMed / 1000, 3), [math]::Round($hWriteMax / 1000, 3)) ($hWriteMed -le 2000 -and $hWriteMax -le $budgetUs)
+        }
+    }
+    # The writer is latest-wins and asynchronous, so prove the LAST change is
+    # what reached disk, not merely that something did. Polled: the write lands
+    # on the writer thread a moment after the sample that queued it.
+    $hLast = "status $($hN - 1) of $hN"
+    $hOnDisk = $false
+    $hDeadline = (Get-Date).AddSeconds(10)
+    do {
+        $hOnDisk = (Test-Path $manifest) -and ((Get-Content $manifest -Raw -ErrorAction SilentlyContinue) -match [regex]::Escape($hLast))
+        if ($hOnDisk) { break }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $hDeadline)
+    Assert "H4 the newest banner is the one on disk ('$hLast')" $hOnDisk
+
     "== F: the drag path carries screens forward"
     # T412's fix, stated as a measurement rather than as a claim: every gesture
     # syncs, and every gesture's sync must have taken the cheap path. Counted as
@@ -516,11 +585,32 @@ try {
     @{n = 'mean_ms'; e = { [math]::Round($_.MeanUs / 1000, 2) } },
     @{n = 'median_ms'; e = { [math]::Round($_.MedianUs / 1000, 2) } }, LoadPct,
     @{n = 'capture_max_ms'; e = { [math]::Round($_.MaxCapUs / 1000, 2) } }, SnapKB, Fresh, Reuse | Out-String | Write-Host
+    "== I: a quit right after a banner change keeps it (T3106)"
+    # The writer flushes before the process may end. The Restart Manager close
+    # (WM_QUERYENDSESSION, then WM_ENDSESSION with ENDSESSION_CLOSEAPP) is the
+    # harshest quit there is: the app syncs and calls exit() in the same
+    # message, inside the 250 ms debounce the banner change just armed. A body
+    # still queued to the writer at that moment would die with the process.
+    $iText = "quit-flush-$PID"
+    [void](Run-Cli @('+set-banner', "--target=$($script:panes[0])", "**T3106** $iText"))
+    $iWins = @(Get-TestWindows -ProcessId $app.Pid -Class 'GhozttyWindow' | ForEach-Object { [IntPtr]$_.Hwnd })
+    $iProc = Get-Process -Id $app.Pid -ErrorAction SilentlyContinue
+    if ($iWins.Count -gt 0) {
+        [void](Invoke-TestMessage -Window $iWins[0] -Message ([uint32]0x0011) -WParam ([IntPtr]::Zero) -LParam ([IntPtr]1))
+        [void](Invoke-TestMessage -Window $iWins[0] -Message ([uint32]0x0016) -WParam ([IntPtr]1) -LParam ([IntPtr]1))
+    }
+    $iExited = $false
+    if ($iProc) { $iExited = $iProc.WaitForExit(20000) }
+    Assert "I1 the app ended on the Restart Manager close ($($iWins.Count) window(s))" $iExited
+    $iOnDisk = (Test-Path $manifest) -and ((Get-Content $manifest -Raw) -match [regex]::Escape($iText))
+    Assert "I2 the banner set just before the quit is in the manifest it left behind" $iOnDisk
+
     Complete-TestBody  # T1039/T1511: the last statement of the body, so an unwind cannot reach it
 } finally {
     Remove-TestDesktop
     [void](Stop-RepoGhoztty -Exe $Exe -ScopeToLineage -SettleMs 700)
     $env:LOCALAPPDATA = $savedLocalAppData
+    Remove-Item env:GHOZTTY_LAYOUT_WRITE_INLINE -ErrorAction SilentlyContinue
     if ($null -ne $savedAgentBin) { $env:GHOSTTY_LOCAL_AGENT_BIN = $savedAgentBin }
     else { Remove-Item env:GHOSTTY_LOCAL_AGENT_BIN -ErrorAction SilentlyContinue }
     Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue
@@ -529,7 +619,7 @@ try {
 # A clean green run stamps the covered files (T783) so scripts\guard-due.ps1 can
 # answer "has anybody measured the sync cost against the code as it now stands?"
 # Red leaves the stamp alone - red stays due.
-if ($script:failures -eq 0 -and $BudgetOverrideUs -eq 0) {
+if ($script:failures -eq 0 -and $BudgetOverrideUs -eq 0 -and -not $InlineWrite) {
     $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard layout-capture-cost -Repo $repo 2>&1 | ForEach-Object { "  $_" }
