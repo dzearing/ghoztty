@@ -1,23 +1,22 @@
 {
     "guard":  "hidden-window-memory",
     "script":  "test/win32/hidden-window-memory.ps1",
-    "generated":  "2026-12-08T16:57:06-08:00",
-    "commit":  "bddf441a7c",
+    "generated":  "2026-12-08T18:48:01-08:00",
+    "commit":  "4831e436af",
     "uncommitted":  [
-                        "src/renderer/generic.zig",
                         "src/renderer/OpenGL.zig",
                         "test/win32/hidden-window-memory.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
                   "src/renderer/generic.zig":  "ea69bddb4fb081636333f83c7947bcf99e4b14c8117ac36358cd3d3686b5318e",
-                  "src/renderer/OpenGL.zig":  "68c1fe7f38cacd701b8e0bf32d3fb580d4238a412de685b7344808897d8c8353",
-                  "test/win32/hidden-window-memory.ps1":  "e2abd94b3306126e83077462fbf959a9f990c28d4ea369e87950e4765719e7fe",
+                  "src/renderer/OpenGL.zig":  "28aad1d37888db04488b41e5dd63569229882162c0e7066c12ff2d19bcb3c523",
+                  "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",
                   "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012"
               },
     "code":  {
-                 "test/win32/hidden-window-memory.ps1":  "code1:bed6d36ac6fd2844d977ef2e37aca75375f56cfdfda2af356a085038cfc9cb50",
+                 "test/win32/hidden-window-memory.ps1":  "code1:db1d744573a73808add48d5032b8479e314598988f27067b8f694444240d559c",
                  "test/win32/lib/MemoryVerdictShape.ps1":  "code1:a466d84d70e51b0221a84df86d30c2de7ab03e971aefbf01aa1274ee17d604db",
                  "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f"
              }

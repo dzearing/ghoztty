@@ -845,6 +845,14 @@ fn wakeupCallback(
     t.drainMailbox() catch |err|
         log.err("error draining mailbox err={}", .{err});
 
+    // A hidden pane draws nothing, but its hidden release may still owe work
+    // that had to wait for another thread (Win32 window presenter, T3092).
+    if (comptime @hasField(rendererpkg.Renderer, "api")) {
+        if (comptime @hasDecl(@FieldType(rendererpkg.Renderer, "api"), "hiddenWake")) {
+            if (!t.flags.visible) t.renderer.api.hiddenWake();
+        }
+    }
+
     // In low-power mode (T1951), and in a window nobody is using (T3761),
     // output inside the pane's present cap waits for the cap rather than
     // building a frame now: the timer below renders once with everything that

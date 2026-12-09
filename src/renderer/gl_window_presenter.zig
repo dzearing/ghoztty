@@ -165,6 +165,46 @@ pub const SlotPair = struct {
         return .{ .slot = h, .frame = self.frames[h].?, .fresh = false };
     }
 
+    /// What `dropSpare` let go of: which slots the renderer may free (texture
+    /// storage and all), and the fence each one's forgotten frame carried,
+    /// for the renderer to delete (0 for none).
+    pub const Spare = struct {
+        slots: [2]bool = .{ false, false },
+        fences: [2]usize = .{ 0, 0 },
+
+        pub fn any(self: Spare) bool {
+            return self.slots[0] or self.slots[1];
+        }
+    };
+
+    /// T3092: a pane the presenter is not composing (hidden behind a tab,
+    /// under a zoom, stashed) keeps only the ONE frame its reveal would show,
+    /// and gives up the other slot. That kept frame is the pending one when
+    /// there is one (the reveal's compose takes it, fresh), else the held one
+    /// (the reveal re-composes it until the redraw lands), so the reveal shows
+    /// exactly what it showed before. With nothing published both go.
+    ///
+    /// Only for a pane nobody is composing: the caller holds the presenter's
+    /// lock and has read `PaneLink.composed` false under it, so no compose is
+    /// reading either slot. A forgotten held slot stops being held, so the
+    /// renderer's next `acquire` may hand it out and the reveal's `take`
+    /// releases nothing; the renderer recreates a freed slot's texture on use.
+    pub fn dropSpare(self: *SlotPair) Spare {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        var out: Spare = .{};
+        const keep: ?u1 = self.pending orelse self.held;
+        for (0..2) |i| {
+            const s: u1 = @intCast(i);
+            if (keep != null and keep.? == s) continue;
+            out.slots[i] = true;
+            if (self.frames[i]) |f| out.fences[i] = f.fence;
+            self.frames[i] = null;
+            if (self.held != null and self.held.? == s) self.held = null;
+        }
+        return out;
+    }
+
     /// Forget every frame: the share group was rebuilt (lost device, or the
     /// window turned translucent), so every texture and fence named here is
     /// gone with it.
@@ -501,6 +541,66 @@ test "SlotPair: a frame taken before the reclaim leaves nothing to reclaim (T262
     try testing.expectEqual(@as(?u1, null), s.reclaim());
     // The ordinary path still answers.
     try testing.expectEqual(@as(?u1, 1), s.acquire());
+}
+
+test "SlotPair: dropSpare with nothing published gives up both slots (T3092)" {
+    var s: SlotPair = .{};
+    const d = s.dropSpare();
+    try testing.expect(d.slots[0] and d.slots[1]);
+    try testing.expectEqual([2]usize{ 0, 0 }, d.fences);
+    try testing.expectEqual(@as(?SlotPair.Take, null), s.take());
+    try testing.expectEqual(@as(?u1, 0), s.acquire());
+}
+
+test "SlotPair: dropSpare keeps the held frame a reveal re-composes, frees the other (T3092)" {
+    var s: SlotPair = .{};
+    _ = s.publish(s.acquire().?, frameN(1)); // slot 0
+    _ = s.take(); // held 0
+    _ = s.publish(s.acquire().?, frameN(2)); // slot 1
+    _ = s.take(); // held 1; slot 0 still names frame 1
+    const d = s.dropSpare();
+    try testing.expect(d.slots[0] and !d.slots[1]);
+    try testing.expectEqual([2]usize{ 101, 0 }, d.fences);
+    // The reveal shows the held frame, as before.
+    const t = s.take().?;
+    try testing.expectEqual(@as(u1, 1), t.slot);
+    try testing.expectEqual(@as(u64, 2), t.frame.frame_id);
+    // The freed slot is the renderer's next, with no stale fence to hand back.
+    try testing.expectEqual(@as(?u1, 0), s.acquire());
+    try testing.expectEqual(@as(?usize, null), s.publish(0, frameN(3)));
+}
+
+test "SlotPair: dropSpare keeps the pending frame and forgets the held one (T3092)" {
+    var s: SlotPair = .{};
+    _ = s.publish(s.acquire().?, frameN(1)); // slot 0
+    _ = s.take(); // held 0
+    _ = s.publish(s.acquire().?, frameN(2)); // slot 1, pending (pane hidden)
+    const d = s.dropSpare();
+    try testing.expect(d.slots[0] and !d.slots[1]);
+    try testing.expectEqual([2]usize{ 101, 0 }, d.fences);
+    // Still one frame ahead: the renderer waits or reclaims, as before.
+    try testing.expectEqual(@as(?u1, null), s.acquire());
+    // The reveal takes the newest frame, and lets go of no slot.
+    const t = s.take().?;
+    try testing.expect(t.fresh);
+    try testing.expectEqual(@as(u64, 2), t.frame.frame_id);
+    try testing.expectEqual(@as(?u1, null), t.released);
+    try testing.expectEqual(@as(?u1, 0), s.acquire());
+}
+
+test "SlotPair: a reclaim after dropSpare still redraws over the pending slot, never a forgotten one (T3092)" {
+    var s: SlotPair = .{};
+    _ = s.publish(s.acquire().?, frameN(1));
+    _ = s.take(); // held 0
+    _ = s.publish(s.acquire().?, frameN(2)); // pending 1
+    _ = s.dropSpare(); // held forgotten
+    const r = s.reclaim().?;
+    try testing.expectEqual(@as(u1, 1), r);
+    // Mid-redraw, a reveal compose finds nothing to show rather than a
+    // forgotten frame.
+    try testing.expectEqual(@as(?SlotPair.Take, null), s.take());
+    try testing.expectEqual(@as(?usize, 102), s.publish(r, frameN(3)));
+    try testing.expectEqual(@as(u64, 3), s.take().?.frame.frame_id);
 }
 
 test "SlotPair: reset forgets every frame" {

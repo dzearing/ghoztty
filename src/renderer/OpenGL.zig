@@ -1958,6 +1958,14 @@ pub fn hiddenTargetsReleased(self: *OpenGL, hidden: bool) void {
             if (hidden and hiddenSwapShrinkEnabled() and !self.rt_surface.windowMinimized()) p.shrinkSwap();
         }
     }
+    // T3092: the window presenter path's counterpart. Its two slot textures
+    // are pane-sized too; a pane the presenter is not composing gives up the
+    // one its reveal would not show. Same knob as the swap shrink.
+    if (comptime apprt.runtime == apprt.win32) {
+        if (hidden and hiddenSwapShrinkEnabled()) {
+            if (self.rt_surface.present_link) |l| self.presDropSpare(l);
+        }
+    }
     // The deletes sit in the command stream until something submits it, and
     // a hidden pane draws nothing that would: without this the driver keeps
     // the storage until the window is shown again.
@@ -2147,6 +2155,47 @@ fn presPublish(self: *OpenGL, l: anytype) void {
     if (l.composed.load(.seq_cst)) _ = l.notify();
     self.rt_surface.tracePresent(self.drawn_client, true);
     if (self.pres_frame_id == 1) log.info("pane renderer published its first frame to the window presenter", .{});
+}
+
+/// Renderer thread, woken while hidden (`Thread.wakeupCallback`): the hidden
+/// release found the pane still composed - it runs as the pane is hidden,
+/// usually before the layout pass syncs the presenter - and the presenter's
+/// sync has since marked it uncomposed and woken this thread (T3092).
+pub fn hiddenWake(self: *OpenGL) void {
+    if (comptime apprt.runtime != apprt.win32) return;
+    const l = self.rt_surface.present_link orelse return;
+    if (!l.drop_owed.load(.acquire)) return;
+    if (self.device.lost) return;
+    self.presDropSpare(l);
+    gl.finish();
+}
+
+/// Renderer thread, after a hidden release (T3092): free the slot texture a
+/// reveal would not show (`PaneLink.dropSpareSlots`). Not between a frame's
+/// `present` and its publish: the slot drawn is owed to the presenter.
+fn presDropSpare(self: *OpenGL, l: anytype) void {
+    if (self.pres_slot != null) return;
+    const left = l.dropSpareSlots() orelse return;
+    const c = &gl.glad.context;
+    for (left.fences) |f| if (f != 0) c.DeleteSync.?(@ptrFromInt(f));
+    // The slot FBO still names the last slot drawn, and a delete detaches a
+    // texture only from the BOUND framebuffer: left attached, its storage
+    // would live on. `presToSlot` attaches a slot again every frame.
+    if (self.pres_fbo) |fbo| {
+        if (fbo.bind(.draw)) |draw| {
+            defer draw.unbind();
+            c.FramebufferTexture2D.?(gl.c.GL_DRAW_FRAMEBUFFER, gl.c.GL_COLOR_ATTACHMENT0, gl.c.GL_TEXTURE_2D, 0, 0);
+        } else |_| {}
+    }
+    var freed: u32 = 0;
+    for (left.tex, 0..) |t, i| {
+        if (t == 0) continue;
+        var name: gl.c.GLuint = t;
+        c.DeleteTextures.?(1, &name);
+        self.pres_cap[i] = .{ 0, 0 };
+        freed += 1;
+    }
+    if (freed > 0) log.debug("hidden pane's spare presenter slot freed slots={d}", .{freed});
 }
 
 /// Renderer thread, as it exits, with the context current: take the pane off

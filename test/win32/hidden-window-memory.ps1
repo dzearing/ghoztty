@@ -45,7 +45,9 @@
 #   S3  and every pane captures with text
 #   T1  a tab sent behind another releases every one of its panes (T2975)
 #   T2  and each shrinks its swap chain (T3091; none under
-#       GHOZTTY_HIDDEN_SWAP_SHRINK=0, the baseline run)
+#       GHOZTTY_HIDDEN_SWAP_SHRINK=0, the baseline run). Under -Presenter
+#       (the window presenter path, GHOZTTY_WINDOW_PRESENTER=1): each frees
+#       the presenter slot texture its reveal would not show instead (T3092)
 #   T3  brought back, every pane redraws in full
 #   T4  and captures with text at its width (the tab strip shortens it)
 #
@@ -61,7 +63,11 @@
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
 #   powershell -NoProfile -File test\win32\hidden-window-memory.ps1
-param([string]$ExePath, [int]$Cycles = 4, [switch]$NegativeControl, [switch]$Interactive)
+#
+# -Presenter runs the whole script on the window presenter path (T3092); the
+# composition path has to be off for it, since that knob wins. It never
+# stamps: the guard asks about the default path.
+param([string]$ExePath, [int]$Cycles = 4, [switch]$NegativeControl, [switch]$Interactive, [switch]$Presenter)
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
 $ErrorActionPreference = 'Stop'
@@ -75,6 +81,10 @@ $env:GHOZTTY_PIPE_SUFFIX = "-hidwinmem$PID"
 # minimize, leaving the hidden release nothing to measure; it has its own
 # harness (idle-frame-release.ps1, whose section H covers idle-then-hidden).
 $env:GHOZTTY_IDLE_FRAME_RELEASE = '0'
+if ($Presenter) {
+    $env:GHOZTTY_WINDOW_PRESENTER = '1'
+    $env:GHOZTTY_COMP_PRESENT = '0'
+}
 $errlog = Join-Path $env:TEMP "ghoztty-hidden-window-memory-$PID.log"
 
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
@@ -353,7 +363,9 @@ try {
         if ($visible.Count -lt 1) { throw 'T: no visible pane to send the tab keys to' }
         $relT = Get-LogCount 'released hidden render targets'
         $drwT = Get-LogCount 'redrawing after a hidden release'
-        $shrT = Get-LogCount "hidden pane's swap chain shrunk"
+        $shrinkLine = $(if ($Presenter) { "hidden pane's spare presenter slot freed" } else { "hidden pane's swap chain shrunk" })
+        $shrinkWhat = $(if ($Presenter) { 'frees its spare presenter slot' } else { 'shrinks its swap chain' })
+        $shrT = Get-LogCount $shrinkLine
         $front = Wait-Settled $appPid 'tab 1 in front'
         [void](Send-TestKeys -Window ([IntPtr]$top) -Target ([IntPtr]$visible[0].Hwnd) -Key F9)
         Start-Sleep -Seconds 4
@@ -362,11 +374,16 @@ try {
         Assert (($relT2 - $relT) -ge $panes.Count) "T1 opening a second tab releases every pane of the first ($($relT2 - $relT) of $($panes.Count) log lines)"
         # T3091: and each of them shrinks its swap chain too, unless the run
         # opted out (GHOZTTY_HIDDEN_SWAP_SHRINK=0, the A/B baseline).
-        $shrT2 = Get-LogCount "hidden pane's swap chain shrunk"
+        $shrT2 = Get-LogCount $shrinkLine
         if ($env:GHOZTTY_HIDDEN_SWAP_SHRINK -eq '0') {
-            Assert (($shrT2 - $shrT) -eq 0) "T2 opted out: no swap chain shrinks ($($shrT2 - $shrT) log lines)"
+            Assert (($shrT2 - $shrT) -eq 0) "T2 opted out: no pane $shrinkWhat ($($shrT2 - $shrT) log lines)"
         } else {
-            Assert (($shrT2 - $shrT) -ge $panes.Count) "T2 every pane sent behind shrinks its swap chain ($($shrT2 - $shrT) of $($panes.Count) log lines)"
+            Assert (($shrT2 - $shrT) -ge $panes.Count) "T2 every pane sent behind $shrinkWhat ($($shrT2 - $shrT) of $($panes.Count) log lines)"
+        }
+        if ($Presenter) {
+            # And the panes really are on the presenter path (not a silent
+            # fallback to the per-pane present that would leave T2 vacuous).
+            Assert ((Get-LogCount 'published its first frame to the window presenter') -ge $panes.Count) 'T2 the panes publish to the window presenter'
         }
         # Reported, not scored: the new tab's own pane takes a full-window
         # target, staging texture and swap chain in the same step, so the
@@ -420,7 +437,8 @@ Complete-TestBody  # T1039/T1511: before the stamp, which is a child process rea
 # zig-out debug build - it measured somebody else's code.
 $foreignExe = -not (Test-RepoDefaultExe $repo $ExePath)
 if ($foreignExe) { Write-Host "  NOT STAMPED (diagnostic run: -ExePath $ExePath is not this checkout's zig-out)" }
-if ($script:fail -eq 0 -and $script:skipped -eq 0 -and $Cycles -ge 4 -and -not $foreignExe) {
+if ($Presenter) { Write-Host '  NOT STAMPED (-Presenter: the guard asks about the default path)' }
+if ($script:fail -eq 0 -and $script:skipped -eq 0 -and $Cycles -ge 4 -and -not $Presenter -and -not $foreignExe) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard hidden-window-memory -Repo $repo 2>&1 | ForEach-Object { "  $_" }
 }

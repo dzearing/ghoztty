@@ -317,6 +317,12 @@ pub const PaneLink = struct {
     /// false and skipped its own request has published before that compose,
     /// which then takes the frame.
     composed: std.atomic.Value(bool) = .init(true),
+    /// T3092: the renderer's hidden release asked to give up a spare slot
+    /// while this pane was still composed - the release runs as the pane is
+    /// hidden, usually before the layout pass syncs the presenter. `sync`
+    /// wakes the renderer once it marks the pane uncomposed, and the woken
+    /// hidden renderer asks again (`OpenGL.hiddenWake`).
+    drop_owed: std.atomic.Value(bool) = .init(false),
     slots: core.SlotPair = .{},
     /// The two slot textures, names in the window's share group. The renderer
     /// creates and sizes them; the presenter only samples the one it took.
@@ -425,6 +431,39 @@ pub const PaneLink = struct {
     /// Every fence and texture name the link still carries, for the
     /// renderer to delete as it exits, with its context current.
     pub const Leftovers = struct { fences: [4]usize, tex: [2]u32 };
+
+    /// Renderer thread, after a hidden release (T3092): give up the slot a
+    /// reveal would not show (`SlotPair.dropSpare`), with its texture name and
+    /// both fences that named it, for the renderer to delete. Null, and
+    /// nothing touched, while the presenter composes this pane (a minimized
+    /// window's panes stay in its layout) or once it is gone. Under the
+    /// presenter's lock, which `sync` stores `composed` under and `compose`
+    /// holds throughout, so no compose is reading a slot this frees, and a
+    /// reveal's compose sees the link after it.
+    pub fn dropSpareSlots(self: *PaneLink) ?Leftovers {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        const p = self.presenter orelse return null;
+        p.mutex.lock();
+        defer p.mutex.unlock();
+        if (self.composed.load(.seq_cst)) {
+            self.drop_owed.store(true, .release);
+            return null;
+        }
+        self.drop_owed.store(false, .release);
+        const d = self.slots.dropSpare();
+        var out: Leftovers = .{ .fences = .{ 0, 0, d.fences[0], d.fences[1] }, .tex = .{ 0, 0 } };
+        self.rel_mutex.lock();
+        defer self.rel_mutex.unlock();
+        for (0..2) |i| {
+            if (!d.slots[i]) continue;
+            out.fences[i] = self.release[i];
+            self.release[i] = 0;
+            out.tex[i] = self.tex[i];
+            self.tex[i] = 0;
+        }
+        return out;
+    }
 
     /// Renderer thread, as it exits: stop the presenter from composing this
     /// pane, and hand back what is left to delete. Once this returns the
@@ -680,6 +719,14 @@ pub fn sync(self: *WindowPresenter) void {
             if (h == l.hwnd) break true;
         } else false;
         l.composed.store(in, .seq_cst);
+        // T3092: a hidden release that found this pane still composed is
+        // owed its spare slot now. Under this lock, like a rebuild's kick,
+        // so the pane cannot unlink (and its surface go) under the wake.
+        if (in) {
+            l.drop_owed.store(false, .release);
+        } else if (l.drop_owed.load(.acquire) and l.armed.load(.acquire)) {
+            l.surface.wakeRenderer();
+        }
     }
     self.mutex.unlock();
     self.requestCompose();

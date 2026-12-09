@@ -1972,6 +1972,13 @@ pub fn kickRenderer(self: *Surface) void {
     self.core_surface.renderer_thread.wakeup.notify() catch {};
 }
 
+/// Wake the renderer thread without forcing a frame (T3092): a hidden pane's
+/// renderer draws nothing, but runs `OpenGL.hiddenWake` for work its hidden
+/// release still owes.
+pub fn wakeRenderer(self: *Surface) void {
+    self.core_surface.renderer_thread.wakeup.notify() catch {};
+}
+
 /// Undo `initPresenterContext`'s window and link (the context is the
 /// caller's, like any other). Safe when it never ran.
 fn dropPresenterContext(self: *Surface) void {

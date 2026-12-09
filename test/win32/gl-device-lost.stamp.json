@@ -1,16 +1,18 @@
 {
     "guard":  "gl-device-lost",
     "script":  "test/win32/gl-device-lost.ps1",
-    "generated":  "2026-12-08T17:14:11-08:00",
-    "commit":  "bddf441a7c",
+    "generated":  "2026-12-08T18:35:14-08:00",
+    "commit":  "4831e436af",
     "uncommitted":  [
-                        "src/renderer/OpenGL.zig"
+                        "src/apprt/win32/WindowPresenter.zig",
+                        "src/renderer/OpenGL.zig",
+                        "src/renderer/Thread.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/WindowPresenter.zig":  "a7fd0653e70858c6a5d6d31825660e55a4c2b58dba04cc49ae21366e66e8cf45",
+                  "src/apprt/win32/WindowPresenter.zig":  "3c231398eb0516a44fcdd4399f55875597136833efe51a1280ca2ca03fd0b76a",
                   "src/renderer/gl_robust.zig":  "901dfecf6a198a8953111ace2e335371e2b78a5d5cf1e4cde9adc4413bebb1f3",
-                  "src/renderer/OpenGL.zig":  "68c1fe7f38cacd701b8e0bf32d3fb580d4238a412de685b7344808897d8c8353",
-                  "src/renderer/Thread.zig":  "2ee0ecde5729b9e6bd5f1cb7bbfd166ff964bf27382be7abed9e2e98e6389cea",
+                  "src/renderer/OpenGL.zig":  "28aad1d37888db04488b41e5dd63569229882162c0e7066c12ff2d19bcb3c523",
+                  "src/renderer/Thread.zig":  "dc781cbd0c20683e7bca49565da278eb7e6e259f31984e84173bbdb7430d5f5d",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787"
               },
     "code":  {
