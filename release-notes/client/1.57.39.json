@@ -1,0 +1,22 @@
+{
+  "version": "1.57.39",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A settled pane's GPU storage trim no longer gives up while synchronized output holds the screen." },
+        { "text": "A pane's cell buffers shrink back a second after its window stops changing size." },
+        { "text": "A right-edge window grow now keeps a web page in step with the window's edge." },
+        { "text": "Dragging any window edge now keeps the window's contents in step with its frame." },
+        { "text": "A window's right-edge grow now times its first drag step for what that step really costs." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A bare Shift, Ctrl, Alt or Win press no longer redraws the whole screen unless it can change a link." },
+        { "text": "Ctrl-hovering a link no longer re-searches the whole screen for links on every frame." },
+        { "text": "A banner, tab or split change no longer waits on the disk to save the session layout." },
+        { "text": "A pane that never draws an emoji no longer sends a megabyte of blank emoji atlas to the graphics card." },
+        { "text": "A pane that has given back its graphics memory no longer redraws in full every half second just in case." },
+        { "text": "A click on a file in a git diff pane no longer waits behind a refreshing file list." }
+      ] }
+  ]
+}
