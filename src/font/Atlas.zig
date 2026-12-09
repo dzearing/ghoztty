@@ -491,6 +491,18 @@ pub fn clear(self: *Atlas) void {
     self.nodes.appendAssumeCapacity(.{ .x = 1, .y = 1, .width = self.size - 2 });
 }
 
+/// True while nothing has been reserved since the last `clear` (T3110): the
+/// node list is still the single free rectangle `clear` leaves. The color
+/// atlas sits like this in every session that never draws an emoji, and a
+/// renderer uses it to keep no GPU copy of the empty texture - 1 MB of zeros
+/// per frame of every pane at the initial 512x512 BGRA. Call under the same
+/// lock that guards `nodes`.
+pub fn isEmpty(self: *const Atlas) bool {
+    if (self.nodes.items.len != 1) return false;
+    const n = self.nodes.items[0];
+    return n.x == 1 and n.y == 1 and n.width == self.size - 2;
+}
+
 /// Dump the atlas as a PPM to a writer, for debug purposes.
 /// Only supports grayscale and bgr atlases.
 ///
@@ -703,6 +715,32 @@ test "exact fit" {
     _ = try atlas.reserve(alloc, 32, 32);
     try testing.expectEqual(modified, atlas.modified.load(.monotonic));
     try testing.expectError(Error.AtlasFull, atlas.reserve(alloc, 1, 1));
+}
+
+test "isEmpty: until the first reservation, and again after clear (T3110)" {
+    const alloc = testing.allocator;
+    var atlas = try init(alloc, 32, .bgra);
+    defer atlas.deinit(alloc);
+
+    try testing.expect(atlas.isEmpty());
+    // A zero-size reservation takes no space.
+    _ = try atlas.reserve(alloc, 0, 0);
+    try testing.expect(atlas.isEmpty());
+
+    _ = try atlas.reserve(alloc, 2, 2);
+    try testing.expect(!atlas.isEmpty());
+
+    // A full-width band still takes space.
+    atlas.clear();
+    try testing.expect(atlas.isEmpty());
+    _ = try atlas.reserve(alloc, 30, 1);
+    try testing.expect(!atlas.isEmpty());
+
+    // Growing keeps what was reserved; clearing a grown atlas empties it.
+    try atlas.grow(alloc, 64);
+    try testing.expect(!atlas.isEmpty());
+    atlas.clear();
+    try testing.expect(atlas.isEmpty());
 }
 
 test "doesn't fit" {

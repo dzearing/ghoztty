@@ -2525,6 +2525,24 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 if (self.font_grid.generation.load(.monotonic) != self.font_grid_generation) break :texture;
                 const since = frame.color_modified;
                 frame.color_modified = self.font_grid.atlas_color.modified.load(.monotonic);
+                // T3110: no color glyph has been drawn (no emoji yet, or a
+                // trim emptied it), so no cell samples this texture. Keep a
+                // 1x1 placeholder instead of uploading 1 MB of zeros into
+                // every frame of every pane. The first color glyph bumps
+                // `modified`, and the size mismatch then allocates the real
+                // texture and uploads the whole atlas.
+                if (self.font_grid.atlas_color.isEmpty()) {
+                    if (frame.color.width > 1) {
+                        const tex = try self.api.initAtlasTexture(&.{
+                            .data = undefined,
+                            .size = 1,
+                            .format = .bgra,
+                        });
+                        frame.color.deinit();
+                        frame.color = tex;
+                    }
+                    break :texture;
+                }
                 try self.syncAtlasTexture(&self.font_grid.atlas_color, &frame.color, since);
             }
 

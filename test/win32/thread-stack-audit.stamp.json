@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-08T22:46:38-08:00",
-    "commit":  "41e7662883",
+    "generated":  "2026-12-09T00:23:29-08:00",
+    "commit":  "f67a74a1ec",
     "uncommitted":  [
 
                     ],
@@ -853,7 +853,7 @@
                   "src/extra/zsh.zig":  "bb9d4372c2dba71a3a53e1334cb688a25f01dd702c510cd5f1a6d0c0dae343aa",
                   "src/fastmem.zig":  "6212c7a868f7f0c3fe00609f9459dfc6a06068d947966ee05fcc468513208314",
                   "src/file_type.zig":  "5727e37d04cbddf48e7ea19e027cf97f728de60a16579eec42b6f37da808c3cb",
-                  "src/font/Atlas.zig":  "d8953d33518163a59fc95ecc37510691f4ba93dc474de9805d1cfcdffd1d9f8e",
+                  "src/font/Atlas.zig":  "605106d620cfb89b3623264c4d6ce06f905edcda7b673503b27c5504fd69c394",
                   "src/font/backend.zig":  "7b41cce3cd4e422abf13b2480fd062f3f9aa1accb5cb075d69de6af4af32aa21",
                   "src/font/CodepointMap.zig":  "282a2fa6f350ac60570e40b59cc0809efbba830f8986c196c69b89cd11c8dbf3",
                   "src/font/CodepointResolver.zig":  "e48bbb3cf4af22e6fd19e0a91d0349c6ba56990f2549994ee4fc43b325eaa628",
@@ -1095,7 +1095,7 @@
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
-                  "src/renderer/generic.zig":  "14083be5f29a964e2652615be1a634e0e849bf7640b48bd91b76ba9db3a90c63",
+                  "src/renderer/generic.zig":  "834c7447fb6556f4e9ff6b87632f288170b0da71c717b01f593bdcf3092b091a",
                   "src/renderer/gl_comp_present.zig":  "8e89bf209a222ea189d6bb4a0558fad1f382771c562f61a2a432c8ccf1ef1f1d",
                   "src/renderer/gl_loader.zig":  "b7e23554db5e107e2874ef3ea7fa09a17ca5edf30cac049ae7b62a053df7257d",
                   "src/renderer/gl_report.zig":  "760b8add816c08d92ed20265bfe9940a2bd19f2f46ed78c035fc44763c8a2a23",
