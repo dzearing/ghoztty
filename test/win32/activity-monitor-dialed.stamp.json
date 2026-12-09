@@ -1,14 +1,15 @@
 {
     "guard":  "activity-monitor-dialed",
     "script":  "test/win32/activity-monitor-dialed.ps1",
-    "generated":  "2026-12-08T11:36:43-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-09T13:11:38-08:00",
+    "commit":  "fb5d044cdf",
     "uncommitted":  [
-                        "src/apprt/win32/activity_dial.zig"
+                        "src/apprt/win32/activity_dial.zig",
+                        "src/apprt/win32/ActivityMonitor.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/activity_dial.zig":  "518370cdf0efcd8172a6d9aaa94a00453647e63ca7357b806be7a929540f9d03",
-                  "src/apprt/win32/ActivityMonitor.zig":  "10679ebe3e520dfcec9567d45c104bddc2eebc4db94b82a5f1ec425e673283fa",
+                  "src/apprt/win32/activity_dial.zig":  "ea48bc8f06c8bb538414e128705b23c0b0348430fd9dec53c95ca8f8c029fd6a",
+                  "src/apprt/win32/ActivityMonitor.zig":  "5fe3a3078793965451efe40012ce89d5d8b1c1021144b3351b8a05608912433b",
                   "src/remote/relay_dial.zig":  "4427ea9f8bef837116c73264ed6c76f67ac0f99e624dc393322989ba2328e786",
                   "test/win32/activity-monitor-dialed.ps1":  "e8d248a8d5507c68b3a67fd0f15692a98868d2542cbc6f0cdb714c9ee98ade99",
                   "test/win32/lib/FakeRelay.ps1":  "9018b27712975e4abc86181bbdc49684fef032036c50ae3d4596fbb7b502f489"

@@ -118,6 +118,7 @@ const procs_mod = @import("activity_procs.zig");
 const input_mod = @import("activity_input.zig");
 const paint_mod = @import("activity_paint.zig");
 const sample_mod = @import("activity_sample.zig");
+const activity_pool = @import("activity_pool.zig");
 const view_mod = @import("activity_view.zig");
 const probe_conn = @import("activity_probe_conn.zig");
 const dial_mod = @import("activity_dial.zig");
@@ -1006,10 +1007,12 @@ pub fn close(self: *ActivityMonitor) void {
     if (self.snap) |s| s.destroy(alloc);
     if (self.proc_sampler) |*p| p.deinit();
 
-    log.info("activity monitor: closed source={s} samples={d} sampler_threads={d}", .{
+    log.info("activity monitor: closed source={s} samples={d} sampler_threads={d} net_jobs={d} net_threads={d}", .{
         self.source.label(),
         self.samples_started,
         sample_mod.samplerThreadsCreated(),
+        activity_pool.jobsStarted(),
+        activity_pool.threadsCreated(),
     });
     alloc.destroy(self);
 }

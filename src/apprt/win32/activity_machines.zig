@@ -50,7 +50,7 @@
 //! shell.
 
 const std = @import("std");
-const thread_stack = @import("../../os/thread_stack.zig");
+const activity_pool = @import("activity_pool.zig");
 const Allocator = std.mem.Allocator;
 
 const ActivityMonitor = @import("ActivityMonitor.zig");
@@ -217,12 +217,13 @@ pub fn startMachineList(self: *ActivityMonitor) void {
         return;
     };
 
-    const thread = std.Thread.spawn(thread_stack.config, machineListWorker, .{req}) catch |err| {
+    // On a parked thread, not a fresh one (T3122): every OS thread made while
+    // a GL context is alive strands ~64 KB in the NVIDIA driver (T2644).
+    activity_pool.spawnDetached(machineListWorker, .{req}) catch |err| {
         log.warn("activity monitor: machine-list thread spawn failed err={}", .{err});
         req.destroy();
         return;
     };
-    thread.detach();
 }
 
 /// The detached fetch. Owns `req`; copies every device out of the parsed arena

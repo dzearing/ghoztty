@@ -47,7 +47,7 @@
 //! confident flat zero.
 
 const std = @import("std");
-const thread_stack = @import("../../os/thread_stack.zig");
+const activity_pool = @import("activity_pool.zig");
 const Allocator = std.mem.Allocator;
 
 const ActivityMonitor = @import("ActivityMonitor.zig");
@@ -187,14 +187,15 @@ pub fn startDial(self: *ActivityMonitor) void {
         return;
     };
 
-    const thread = std.Thread.spawn(thread_stack.config, dialWorker, .{req}) catch |err| {
+    // On a parked thread, not a fresh one (T3122): every OS thread made while
+    // a GL context is alive strands ~64 KB in the NVIDIA driver (T2644).
+    activity_pool.spawnDetached(dialWorker, .{req}) catch |err| {
         log.warn("activity monitor: dial thread spawn failed err={}", .{err});
         req.destroy();
         self.refresh_failed = true;
         self.loading = false;
         return;
     };
-    thread.detach();
 
     self.dialing = true;
     log.info("activity monitor: dialing source={s} slot={d}", .{ self.source.label(), self.slot });

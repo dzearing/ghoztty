@@ -30,7 +30,11 @@
 #      ~13 dials a minute per dead machine, forever, for as long as the panel
 #      is open;
 #   D. and the panel stays alive and keeps sampling its own source throughout -
-#      an unreachable card must not take the panel down with it.
+#      an unreachable card must not take the panel down with it;
+#   E. (T3122) the directory fetch and the probe dials run on parked threads:
+#      after two reopens the close line's `net_threads` is below `net_jobs`,
+#      where a fresh thread per request (each stranding ~64 KB in the NVIDIA
+#      driver, T2644) would make them equal.
 #
 # ORACLE. Cards are GDI-painted strings with no control to query, so the oracle
 # is the panel's own `carousel ... states=` line (T298), which reports each
@@ -294,6 +298,39 @@ try {
     Start-Sleep -Seconds 2
     Assert ((@(Get-Panels)).Count -eq 0) 'D the panel closed cleanly with a failed probe in it'
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'D the app survives that close'
+
+    # --- E. The panel's network requests run on PARKED threads (T3122) -------
+    # The machine-list fetch and every probe dial used to spawn a fresh OS
+    # thread each, and each one strands ~64 KB in the NVIDIA driver (T2644).
+    # Reopen the panel twice (each open fetches the directory and probes the
+    # card again) and read the census from the last close line: with fresh
+    # threads net_threads == net_jobs; parked threads keep it below.
+    foreach ($round in 1..2) {
+        if (-not (Invoke-Palette $top $pane 'ACTIVITY MONITOR' "E$round")) {
+            Write-Host "SETUP FAIL: palette dispatch not delivered (E$round)"; exit 1
+        }
+        $p2 = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyActivityMonitor' -TimeoutMs 8000
+        Assert ($p2 -ne [IntPtr]::Zero) "E$round the panel reopened"
+        if ($p2 -eq [IntPtr]::Zero) { break }
+        $probesBefore = @(Select-String -Path $errlog -Pattern $probePat).Count
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        while ($sw.ElapsedMilliseconds -lt 15000 -and @(Select-String -Path $errlog -Pattern $probePat).Count -le $probesBefore) {
+            Start-Sleep -Milliseconds 250
+        }
+        Start-Sleep -Seconds 2
+        Send-TestWindowClose -Window $p2 | Out-Null
+        Start-Sleep -Seconds 2
+    }
+    $census = @(Select-String -Path $errlog -Pattern 'activity monitor: closed source=\S+ samples=\d+ sampler_threads=\d+ net_jobs=(\d+) net_threads=(\d+)') |
+        Select-Object -Last 1
+    Assert ($null -ne $census) 'E the close line carries the network-thread census'
+    if ($null -ne $census) {
+        $nJobs = [int]$census.Matches[0].Groups[1].Value
+        $nThreads = [int]$census.Matches[0].Groups[2].Value
+        Assert ($nJobs -ge 3) "E the panel ran several network requests (net_jobs=$nJobs)"
+        Assert ($nThreads -ge 1 -and $nThreads -lt $nJobs) `
+            "E ...on parked threads, not one fresh thread each (net_threads=$nThreads over net_jobs=$nJobs)"
+    }
 } catch {
     # T1511: the leak checks below run after this try, so the try cannot END in
     # `Complete-TestBody`. It SCORES its own throw instead.

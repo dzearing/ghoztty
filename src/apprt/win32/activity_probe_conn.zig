@@ -54,7 +54,7 @@
 //! before this — a state we do not have is a state we do not paint.
 
 const std = @import("std");
-const thread_stack = @import("../../os/thread_stack.zig");
+const activity_pool = @import("activity_pool.zig");
 const Allocator = std.mem.Allocator;
 
 const ActivityMonitor = @import("ActivityMonitor.zig");
@@ -413,12 +413,13 @@ pub fn startProbeDial(self: *ActivityMonitor, p: *Probe) void {
         return deferProbe(p);
     };
 
-    const thread = std.Thread.spawn(thread_stack.config, probeWorker, .{req}) catch |err| {
+    // On a parked thread, not a fresh one (T3122): every OS thread made while
+    // a GL context is alive strands ~64 KB in the NVIDIA driver (T2644).
+    activity_pool.spawnDetached(probeWorker, .{req}) catch |err| {
         log.warn("activity monitor: probe thread spawn failed err={}", .{err});
         req.destroy();
         return deferProbe(p);
     };
-    thread.detach();
 
     p.dialing = true;
     if (p.state == .idle) p.state = .connecting;
