@@ -25,6 +25,7 @@ const Overlay = @import("Overlay.zig");
 const imagepkg = @import("image.zig");
 const ImageState = imagepkg.State;
 const shadertoy = @import("shadertoy.zig");
+const storage_trim = @import("storage_trim.zig");
 const assert = @import("../quirks.zig").inlineAssert;
 const Allocator = std.mem.Allocator;
 const ArenaAllocator = std.heap.ArenaAllocator;
@@ -2419,10 +2420,44 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             // Update per-frame custom shader uniforms.
             try self.updateCustomShaderUniformsForFrame();
 
+            // T3098: the cell buffers keep twice the largest need they ever
+            // met. On a trim frame, one holding more than its slack's worth
+            // of this grid's need is reallocated at a fresh pane's size
+            // before the sync below fills it.
+            const cell_grid = self.cells.bg_cells.len;
+            const bg_need = storage_trim.bufferNeed(cell_grid, cell_grid);
+            const fg_need = if (comptime @hasDecl(GraphicsAPI, "noteCellStorage")) need: {
+                var queued: usize = 0;
+                for (self.cells.fg_rows.lists) |l| queued += l.items.len;
+                break :need storage_trim.bufferNeed(queued, cell_grid);
+            } else 0;
+            if (comptime @hasDecl(GraphicsAPI, "storageTrimNow")) {
+                if (self.api.storageTrimNow()) {
+                    const bg_was = frame.cells_bg.len;
+                    const fg_was = frame.cells.len;
+                    if (storage_trim.bufferOversized(bg_was, bg_need))
+                        try frame.cells_bg.trimTo(storage_trim.bufferTrimLen(bg_need));
+                    if (storage_trim.bufferOversized(fg_was, fg_need))
+                        try frame.cells.trimTo(storage_trim.bufferTrimLen(fg_need));
+                    if (bg_was != frame.cells_bg.len or fg_was != frame.cells.len) {
+                        // The harness line (storage-trim-memory.ps1 A4).
+                        log.info("cell buffers trimmed bg={d}->{d} fg={d}->{d}", .{
+                            bg_was, frame.cells_bg.len, fg_was, frame.cells.len,
+                        });
+                    }
+                }
+            }
+
             // Setup our frame data
             try frame.uniforms.sync(&.{self.uniforms});
             try frame.cells_bg.sync(self.cells.bg_cells);
             const fg_count = try frame.cells.syncFromArrayLists(self.cells.fg_rows.lists);
+            if (comptime @hasDecl(GraphicsAPI, "noteCellStorage")) {
+                self.api.noteCellStorage(
+                    storage_trim.bufferOversized(frame.cells_bg.len, bg_need) or
+                        storage_trim.bufferOversized(frame.cells.len, fg_need),
+                );
+            }
 
             // If our background image buffer has changed, sync it.
             if (frame.bg_image_buffer_modified != self.bg_image_buffer_modified) {

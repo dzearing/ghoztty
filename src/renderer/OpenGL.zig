@@ -195,6 +195,10 @@ storage_trim_now: bool = false,
 /// `surfaceSize` found a trim due; `storageTrimResolve` takes it only if the
 /// frame redraws (T3096).
 storage_trim_due: bool = false,
+/// The last frame left a cell buffer holding more than `buffer_slack` times
+/// what it needs (T3098), which counts toward `storage.oversized` so the
+/// settle trim comes back for it. Set by `noteCellStorage`.
+cells_oversized: bool = false,
 
 const DeviceState = struct {
     /// The context stopped answering: a driver reset or swap. Every GPU
@@ -1570,6 +1574,19 @@ pub fn storageTrimResolve(self: *OpenGL, redraws: bool) void {
     self.storage_trim_now = self.storage.resolve(due, redraws);
 }
 
+/// The frame in progress is a trim frame (T2974/T3098): the generic renderer
+/// reallocates oversized cell buffers before it syncs them.
+pub fn storageTrimNow(self: *const OpenGL) bool {
+    return self.storage_trim_now;
+}
+
+/// Whether the frame in progress left a cell buffer oversized (T3098); read
+/// by `noteStorage` when the frame presents.
+pub fn noteCellStorage(self: *OpenGL, oversized: bool) void {
+    if (comptime apprt.runtime != apprt.win32) return;
+    self.cells_oversized = oversized;
+}
+
 /// Milliseconds until this pane should draw once more to give back storage a
 /// larger size left behind, or null when nothing is owed (T2974). The
 /// renderer thread arms a timer on it after every frame.
@@ -1585,7 +1602,7 @@ fn noteStorage(self: *OpenGL, target: Target) void {
     self.storage_trim_now = false;
     const w: u32 = @intCast(target.width);
     const h: u32 = @intCast(target.height);
-    var over = target.oversized();
+    var over = target.oversized() or self.cells_oversized;
     if (self.comp) |p| over = over or p.oversized(w, h);
     for (self.pres_cap) |cap| {
         if (cap[0] == 0) continue;

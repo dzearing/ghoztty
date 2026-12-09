@@ -6,8 +6,9 @@ const OpenGL = @import("../OpenGL.zig");
 const upload_diff = @import("../upload_diff.zig");
 
 /// Shadow copies live as long as their GL buffer and are only resized when
-/// the buffer itself doubles, so a plain page-backed allocator is enough
-/// and needs no allocator threaded through every `Buffer.init` call site.
+/// the buffer itself is (a grow, or a settle trim - T3098), so a plain
+/// page-backed allocator is enough and needs no allocator threaded through
+/// every `Buffer.init` call site.
 const shadow_alloc = std.heap.page_allocator;
 
 const log = std.log.scoped(.opengl);
@@ -78,6 +79,19 @@ pub fn Buffer(comptime T: type) type {
             var shadow = self.shadow;
             shadow.deinit(shadow_alloc);
             self.buffer.destroy();
+        }
+
+        /// Reallocate the data store at `len` items, giving back what a
+        /// larger need grew it to (T3098). The contents are discarded, and
+        /// so is the shadow's memory: the next sync re-sizes it to the new
+        /// capacity and uploads everything. Call before this frame's sync.
+        pub fn trimTo(self: *Self, len: usize) !void {
+            if (len == self.len) return;
+            const binding = try self.buffer.bind(self.opts.target);
+            defer binding.unbind();
+            try binding.setDataNullManual(len * @sizeOf(T), self.opts.usage);
+            self.len = len;
+            self.shadow.deinit(shadow_alloc);
         }
 
         /// Make sure the shadow mirrors a data store of `self.len` items,

@@ -21,9 +21,13 @@
 #       the restore gave the maximized storage back.
 #   A3  the restored window still draws: both panes are listed and the app
 #       survived.
+#   A4  the panes' CELL buffers were trimmed too (T3098): the app logged
+#       `cell buffers trimmed bg=X->Y` with Y below X. Those buffers are a
+#       few MB at most, inside A2's slack, so the meter cannot see them; the
+#       renderer's own line is the evidence.
 #
 # -NegativeControl launches with GHOZTTY_STORAGE_TRIM=0 (the high-water
-# behavior from before T2974). A2 MUST go red: it is the proof that this
+# behavior from before T2974). A2 and A4 MUST go red: the proof that this
 # meter can see storage that was never given back.
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
@@ -154,6 +158,13 @@ try {
     }
 
     Assert (@(Get-LeafIds).Count -eq 2) 'A3 both panes are still listed after the restores'
+    $trimLines = @()
+    if (Test-Path $errlog) {
+        $trimLines = @(Select-String -Path $errlog -Pattern 'cell buffers trimmed bg=(\d+)->(\d+)' | Where-Object {
+            [int64]$_.Matches[0].Groups[2].Value -lt [int64]$_.Matches[0].Groups[1].Value })
+    }
+    if ($trimLines.Count -gt 0) { Write-Host "  $($trimLines[-1].Line.Trim())" }
+    Assert ($trimLines.Count -gt 0) "A4 the restore trimmed the panes' cell buffers (T3098; $($trimLines.Count) trim line(s))"
     Assert ($null -ne (Get-Process -Id $appPid -ErrorAction SilentlyContinue)) 'A3 the app survived every cycle'
     Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) 'B1 GUI never became visible on the interactive desktop'
     Complete-TestBody  # T1039: the run reached the end of its body
@@ -174,4 +185,4 @@ if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl) {
         update -Guard storage-trim-memory -Repo $repo 2>&1 | ForEach-Object { "  $_" }
 }
 
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -MinPass 8
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Skipped $script:skipped -MinPass 9

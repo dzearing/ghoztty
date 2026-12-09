@@ -66,6 +66,35 @@ pub fn oversized2(have_w: usize, have_h: usize, need_w: usize, need_h: usize, bu
     return oversized(have_w, need_w, bucket) or oversized(have_h, need_h, bucket);
 }
 
+/// The cell buffers (T3098): a GPU buffer of cells grows to twice what a
+/// frame needed whenever a frame needs more than it holds, and its CPU shadow
+/// (T2972) is sized to match, so one 4K maximize left both at the 4K grid's
+/// double for the pane's life. They give it back on the same settle-trim
+/// frame as the rest of the grow-only storage, once they hold more than
+/// `buffer_slack` times what the frame needs.
+pub const buffer_slack: usize = 4;
+
+/// What a cell buffer must hold for a `grid_cells` grid whose frame holds
+/// `count` items. Floored at the grid: a foreground buffer is not oversized
+/// because the screen was just cleared, only because the GRID shrank, so
+/// emptying and refilling the screen never reallocates.
+pub fn bufferNeed(count: usize, grid_cells: usize) usize {
+    return @max(@max(count, grid_cells), 1);
+}
+
+/// The buffer holds more than `buffer_slack` times its need.
+pub fn bufferOversized(have: usize, need: usize) bool {
+    return have > need * buffer_slack;
+}
+
+/// The length a trimmed buffer is reallocated at: the same doubling a grow
+/// gives, so a trim lands exactly where a fresh pane of this size would
+/// have grown to, and a trimmed buffer is neither grown nor trimmed again
+/// until the need moves by 2x.
+pub fn bufferTrimLen(need: usize) usize {
+    return @max(need, 1) * 2;
+}
+
 /// Nanoseconds left before a size last changed `elapsed_ns` ago counts as
 /// settled; 0 once it has. A null elapsed (no change seen yet, or no clock)
 /// counts as settled: nothing is moving.
@@ -187,6 +216,28 @@ test "bucketed and oversized follow the 256 px grow bucket" {
     try t.expect(!oversized(512, 512, 256));
     try t.expect(oversized2(512, 1024, 500, 700, 256));
     try t.expect(!oversized2(512, 768, 500, 700, 256));
+}
+
+test "cell buffers trim past 4x their need, floored at the grid (T3098)" {
+    const t = std.testing;
+    // A 4K maximize (400x120) doubled the bg buffer to 96000; back at
+    // 170x45 the grid needs 7650, so it trims, to the same 2x a grow gives.
+    try t.expect(bufferOversized(96000, bufferNeed(7650, 7650)));
+    try t.expectEqual(@as(usize, 15300), bufferTrimLen(bufferNeed(7650, 7650)));
+    // A trimmed buffer is not oversized: no trim on the next settle.
+    try t.expect(!bufferOversized(bufferTrimLen(7650), 7650));
+    // A cleared screen holds a handful of glyphs; the grid floor keeps its
+    // foreground buffer, so clear-then-refill never reallocates.
+    try t.expect(!bufferOversized(15300, bufferNeed(3, 7650)));
+    try t.expectEqual(@as(usize, 7650), bufferNeed(3, 7650));
+    // A decorated screen needs more than one glyph per cell.
+    try t.expectEqual(@as(usize, 9000), bufferNeed(9000, 7650));
+    // Exactly 4x is still inside the slack.
+    try t.expect(!bufferOversized(4 * 7650, 7650));
+    try t.expect(bufferOversized(4 * 7650 + 1, 7650));
+    // Degenerate sizes never trim to nothing.
+    try t.expectEqual(@as(usize, 1), bufferNeed(0, 0));
+    try t.expectEqual(@as(usize, 2), bufferTrimLen(0));
 }
 
 test "remainingNs and waitMs: settled after one quiet second" {
