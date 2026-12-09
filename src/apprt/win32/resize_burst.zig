@@ -113,7 +113,34 @@ pub fn latchWait(now: i64, clock: ?Clock, lead: i64, span: i64, margin: i64) i64
 /// `WM_WINDOWPOSCHANGING` and the end of that release, so the frame and the
 /// content it was drawn for reach the same compose. The span it guards is
 /// measured on every step (`foldSpan`); this is the guess before the first.
-pub const frame_span_default_us: u64 = 1500;
+/// T4229: the 2026-12-09 films measured 2.4-2.9 ms on every step after a
+/// drag's first, so the guess sits there; it was 1.5 ms.
+pub const frame_span_default_us: u64 = 3000;
+
+/// T4229: a drag's FIRST step costs more than the rest - its viewer sync and
+/// its desk run cold - and the 2026-12-09 films measured 3.7, 4.3 and 4.5 ms
+/// for it against a 1.5 ms guess, so its release landed 0.7 ms ahead of the
+/// compose instead of the 3.5 ms aimed for, and the drag's first frame showed
+/// bare background. The first step guards this much, or the estimate when
+/// that is longer.
+pub const frame_span_first_us: u64 = 4500;
+
+/// The span a step's guard covers (T4229), in ticks: on a drag's first step
+/// the longer of `first` and the estimate, after it the estimate, or
+/// `default` until there is one.
+pub fn guardSpan(est: i64, first_step: bool, first: i64, default: i64) i64 {
+    if (first_step) return @max(est, first);
+    return if (est > 0) est else default;
+}
+
+/// Fold a step's measured span (T4229): a drag's first step is left out,
+/// since what makes it slow is paid once, and taking its sample at once (a
+/// longer step raises the estimate at once) pushed the next four releases
+/// 1-1.3 ms earlier than aimed on every 2026-12-09 film.
+pub fn foldStep(prev: i64, sample: i64, first_step: bool, lo: i64, hi: i64) i64 {
+    if (first_step) return prev;
+    return foldSpan(prev, sample, lo, hi);
+}
 
 /// The measured span is kept inside these bounds, in microseconds: under the
 /// floor a guard would be no guard at all, and over the ceiling the wait it
@@ -336,6 +363,40 @@ test "T4154: release-band constants are ordered and fit a 120 Hz period" {
     try testing.expect(release_ahead_min_us < release_ahead_aim_us);
     try testing.expect(release_ahead_aim_us < release_ahead_max_us);
     try testing.expect(release_ahead_max_us < 8333);
+}
+
+test "T4229: a drag's first step guards the first-step span, later ones the estimate" {
+    const first: i64 = 45_000;
+    const default: i64 = 30_000;
+    // No estimate yet: the first step guards `first`, a later one `default`.
+    try testing.expectEqual(first, guardSpan(0, true, first, default));
+    try testing.expectEqual(default, guardSpan(0, false, first, default));
+    // An estimate carried from an earlier drag: the first step still guards
+    // at least `first`, and more when the estimate is longer.
+    try testing.expectEqual(first, guardSpan(27_000, true, first, default));
+    try testing.expectEqual(@as(i64, 52_000), guardSpan(52_000, true, first, default));
+    try testing.expectEqual(@as(i64, 27_000), guardSpan(27_000, false, first, default));
+}
+
+test "T4229: the first step's sample never moves the estimate" {
+    const lo: i64 = 3_000;
+    const hi: i64 = 60_000;
+    // The banda film: a 42_790-tick first step, then 25_300, 30_580, 24_860.
+    // Taken as it is, the first step held the estimate over 33_000 for four
+    // steps; left out, the estimate is the later steps' own.
+    try testing.expectEqual(@as(i64, 0), foldStep(0, 42_790, true, lo, hi));
+    try testing.expectEqual(@as(i64, 27_000), foldStep(27_000, 42_790, true, lo, hi));
+    var e = foldStep(0, 42_790, true, lo, hi);
+    for ([_]i64{ 25_300, 30_580, 24_860 }) |s| e = foldStep(e, s, false, lo, hi);
+    try testing.expect(e < 31_000);
+    // Every later step folds exactly as `foldSpan` does.
+    try testing.expectEqual(foldSpan(20_000, 8_000, lo, hi), foldStep(20_000, 8_000, false, lo, hi));
+}
+
+test "T4229: the span guesses sit inside the fold's bounds, the first step's above the rest" {
+    try testing.expect(frame_span_min_us <= frame_span_default_us);
+    try testing.expect(frame_span_default_us < frame_span_first_us);
+    try testing.expect(frame_span_first_us <= frame_span_max_us);
 }
 
 test "T4154: a grow's guard waits out a latch inside the measured span" {

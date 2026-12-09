@@ -1,8 +1,8 @@
 {
     "guard":  "session-blades",
     "script":  "test/win32/session-blades.ps1",
-    "generated":  "2026-12-09T03:18:05-08:00",
-    "commit":  "2f3f30f4ee",
+    "generated":  "2026-12-09T05:02:51-08:00",
+    "commit":  "c542944d20",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/App.zig":  "b0e8d6fa7913ebaad5116092ba8f2b6881db5a8dd1f32066f6982315923339cd",
                   "src/apprt/win32/pane_stack_state.zig":  "e3087d45b99e3a09eb31c6022d285f91114895b601b0d60ab24b48a9a3bcff51",
                   "src/apprt/win32/session_layout.zig":  "36234d8d4fffc5a944011faae881d2079a4655ee30308ba38aa70e81d935c175",
-                  "src/apprt/win32/Window.zig":  "d950c235f6a9e0a935aa9e26a9a465a52806225fccf9f3df7c5164d8601e1c72",
+                  "src/apprt/win32/Window.zig":  "54f512377afe7af95e1ef1f3ee5ecb9f6b4217ba2080f4050b013e44983347c1",
                   "test/win32/session-blades.ps1":  "621d8785c63f028ceb9b9465ee6720e2725a3f26b6a9fe067e20acff617e6ce3"
               },
     "code":  {

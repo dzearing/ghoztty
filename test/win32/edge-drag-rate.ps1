@@ -74,7 +74,7 @@
 # off the input desktop:
 #   J. the guard ran on growing steps (`grow-latch-go`) and measured each one
 #      (`grow-latch-span`, one per go), the measured span stays in its
-#      bounds, the grow's chrome commit went up at the frame change
+#      bounds, each drag's first step stays out of it (T4229), the grow's chrome commit went up at the frame change
 #      (`frame-commit`), no held frame ran out the renderer's hold timeout, a
 #      viewer host's move was held too (viewer scene), a shrink is laid out
 #      ahead and guarded too (the T3968 shrink latch; the arm pins the
@@ -624,6 +624,15 @@ try {
             Rep ("  {0,-7} grow-latch trace: go={1} waits={2} spans={3} frame-commit={4} timeouts={5} frame-moves={6} last-est={7}us" -f $scene, $go, $waits, $spans, $fc, $tout, $fmv, $lastEst)
             Assert ($go -gt 0 -and $spans -eq $go) "J. $scene the guard ran on growing and shrinking steps and measured each one (go=$go, spans=$spans)"
             Assert ($lastEst -ge 300 -and $lastEst -le 6000) "J. $scene the measured span stays inside its bounds (last estimate ${lastEst}us)"
+            # T4229: a drag's first step is left out of the estimate - the
+            # estimate after it is the one before it (0 on the first drag).
+            $prevEst = 0; $firsts = 0; $moved = 0
+            foreach ($m in @($text | Select-String -Pattern 'grow-latch-span sample_us=(\d+) est_us=(\d+) step=(\d+)')) {
+                $e = [int]$m.Matches[0].Groups[2].Value
+                if ([int]$m.Matches[0].Groups[3].Value -eq 0) { $firsts++; if ($e -ne $prevEst) { $moved++ } }
+                $prevEst = $e
+            }
+            Assert ($firsts -gt 0 -and $moved -eq 0) "J. $scene each drag's first step stays out of the span estimate ($firsts first steps, $moved moved it) (T4229)"
             Assert ($fc -ge $go) "J. $scene every guarded grow's chrome was committed at the frame change ($fc commits, $go guarded)"
             Assert ($tout -eq 0) "J. $scene no held frame ran out the renderer's hold timeout ($tout did)"
             if ($scene -eq 'viewer') {

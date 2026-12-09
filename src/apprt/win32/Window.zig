@@ -954,6 +954,9 @@ grow_latch_mark: i64 = 0,
 /// T4154: the measured span from the end of `WM_WINDOWPOSCHANGING` to the end
 /// of the held release (`resize_burst.foldSpan`), in QPC ticks; 0 = not yet.
 grow_latch_span: i64 = 0,
+/// T4229: held steps released since `WM_ENTERSIZEMOVE`. The first one guards
+/// `resize_burst.frame_span_first_us` and stays out of `grow_latch_span`.
+grow_latch_steps: u32 = 0,
 /// T4083: the commit-at-frame pre-layout is running, so `placeLeaf` records a
 /// shown viewer host's move in `frame_moves` instead of making it.
 frame_defer_moves: bool = false,
@@ -23185,10 +23188,13 @@ fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
     const f: u64 = @intCast(freq);
     var now: i64 = 0;
     _ = w32.QueryPerformanceCounter(&now);
-    const span: i64 = if (self.grow_latch_span > 0)
-        self.grow_latch_span
-    else
-        @intCast(resize_burst.ticks(resize_burst.frame_span_default_us, f));
+    // T4229: a drag's first step is slower than the rest, so it guards its own.
+    const span = resize_burst.guardSpan(
+        self.grow_latch_span,
+        self.grow_latch_steps == 0,
+        @intCast(resize_burst.ticks(resize_burst.frame_span_first_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.frame_span_default_us, f)),
+    );
     // Second film (2026-12-09): the frame and the page share a compose when
     // the release lands inside a band ahead of it, so aim the release there
     // (`resize_burst.releaseWait`) rather than only keeping a latch out of
@@ -23236,15 +23242,20 @@ fn noteGrowLatchSpan(self: *Window, hwnd: w32.HWND) void {
     var now: i64 = 0;
     _ = w32.QueryPerformanceCounter(&now);
     resizeTrace("grow-latch-released", hwnd);
-    self.grow_latch_span = resize_burst.foldSpan(
+    self.grow_latch_span = resize_burst.foldStep(
         self.grow_latch_span,
         now - mark,
+        self.grow_latch_steps == 0,
         @intCast(resize_burst.ticks(resize_burst.frame_span_min_us, f)),
         @intCast(resize_burst.ticks(resize_burst.frame_span_max_us, f)),
     );
-    if (resizeTraceOn()) resize_trace.line("resize trace grow-latch-span sample_us={d} est_us={d}", .{
+    // The step just measured, counted from 0, so the trace's `step=0` is the
+    // drag's first.
+    defer self.grow_latch_steps +|= 1;
+    if (resizeTraceOn()) resize_trace.line("resize trace grow-latch-span sample_us={d} est_us={d} step={d}", .{
         @divTrunc((now - mark) * std.time.us_per_s, freq),
         @divTrunc(self.grow_latch_span * std.time.us_per_s, freq),
+        self.grow_latch_steps,
     });
 }
 
@@ -26127,6 +26138,7 @@ pub fn windowWndProc(
         },
         w32.WM_ENTERSIZEMOVE => {
             window.in_size_loop = true;
+            window.grow_latch_steps = 0;
             if (window.tab_count > 0) {
                 var it = window.tab_trees[window.active_tab].iterator();
                 while (it.next()) |entry| {
