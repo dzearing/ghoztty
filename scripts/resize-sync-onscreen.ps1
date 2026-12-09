@@ -28,10 +28,17 @@
 #   left   the terminal starts where it did at rest (frame-relative).
 #   top    the page starts the same distance below the frame's top - the
 #          address bar band has not been painted over or opened up.
+#   bottom (T4230, a column probe for the vertical drags) the page's and the
+#          terminal card's bottom edges sit the same distance above the
+#          frame's bottom as at rest - a pane still at its old height is
+#          clipped by the frame (shrink) or leaves desk (grow) - and no pixel
+#          down either column, below the bar, is the flat window background.
 #
 # Drags (each a stream of SetWindowPos steps, ~one per frame, inside a
 # WM_ENTERSIZEMOVE/WM_EXITSIZEMOVE pair like a real edge drag):
-#   right-shrink, right-grow, left-shrink, left-grow
+#   right-shrink, right-grow, left-shrink, left-grow,
+#   top-shrink, top-grow, bottom-shrink, bottom-grow (T4230: since T3968 the
+#   shrink latch holds a bottom shrink and the moved latch holds top steps)
 # Each step is posted to the window's own thread (SWP_ASYNCWINDOWPOS), where a
 # real drag's modal size loop runs; -CrossThread keeps the old shape.
 #
@@ -54,7 +61,8 @@
 param(
     [string]$Exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe',
     [string]$Spike = 'D:\git\ghoztty\zig-out\bin\ghoztty-comp-spike.exe',
-    [string[]]$Drags = @('right-shrink', 'right-grow', 'left-shrink', 'left-grow'),
+    [string[]]$Drags = @('right-shrink', 'right-grow', 'left-shrink', 'left-grow',
+        'top-shrink', 'top-grow', 'bottom-shrink', 'bottom-grow'),
     [int]$Width = 1400,
     [int]$Height = 800,
     # Pixels per step and steps per drag.
@@ -66,6 +74,10 @@ param(
     # Re-score films already in -OutDir without running anything.
     [switch]$ScoreOnly,
     [switch]$NegativeControl,
+    # T4230: lift the page's bottom edge 40 px in every frame before it is
+    # scored - a page still at its old height after a bottom drag. The
+    # column probe's bottom check must fail.
+    [switch]$NegativeControlBottom,
     # Resize from THIS thread (a plain cross-process SetWindowPos) instead of
     # posting each step to the window's own thread. Cross-process, Windows
     # shows the new frame before the app is even sent WM_WINDOWPOSCHANGED
@@ -77,6 +89,13 @@ param(
 
 $ErrorActionPreference = 'Continue'
 Set-StrictMode -Off
+
+# `powershell -File ... -Drags a,b` binds ONE string 'a,b'; split it so the
+# documented shape works from a command line too.
+$Drags = @($Drags | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$knownDrags = 'right-shrink', 'right-grow', 'left-shrink', 'left-grow', 'top-shrink', 'top-grow', 'bottom-shrink', 'bottom-grow'
+$unknown = @($Drags | Where-Object { $knownDrags -notcontains $_ })
+if ($unknown.Count -gt 0) { "SETUP FAIL: unknown drag(s) $($unknown -join ', ') - known: $($knownDrags -join ', ')"; exit 2 }
 
 $testLib = Join-Path $PSScriptRoot '..\test\win32\lib'
 . (Join-Path $testLib 'CleanSlate.ps1')
@@ -150,8 +169,8 @@ public static class RsWin {
         return list.ToArray();
     }
     // One edge drag: `steps` SetWindowPos calls `stepMs` apart, inside the
-    // size-loop bracket a real drag raises. dx/dw are per-step deltas.
-    public static void Drag(IntPtr h, int steps, int dx, int dw, int stepMs, bool crossThread) {
+    // size-loop bracket a real drag raises. dx/dw/dy/dh are per-step deltas.
+    public static void Drag(IntPtr h, int steps, int dx, int dw, int dy, int dh, int stepMs, bool crossThread) {
         const uint NOZ = 0x0004, NOACT = 0x0010;
         // SWP_ASYNCWINDOWPOS: the move runs on the window's own thread, which
         // is where a real edge drag's modal size loop calls SetWindowPos.
@@ -161,7 +180,7 @@ public static class RsWin {
         SendMessage(h, 0x0231, IntPtr.Zero, IntPtr.Zero); // WM_ENTERSIZEMOVE
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 1; i <= steps; i++) {
-            SetWindowPos(h, IntPtr.Zero, x + dx * i, y, w + dw * i, hh, NOZ | NOACT | ASYNC);
+            SetWindowPos(h, IntPtr.Zero, x + dx * i, y + dy * i, w + dw * i, hh + dh * i, NOZ | NOACT | ASYNC);
             long due = (long)i * stepMs;
             while (sw.ElapsedMilliseconds < due) System.Threading.Thread.Sleep(1);
         }
@@ -169,7 +188,8 @@ public static class RsWin {
         var settle = System.Diagnostics.Stopwatch.StartNew();
         while (!crossThread && settle.ElapsedMilliseconds < 3000) {
             RECT n; GetWindowRect(h, out n);
-            if (n.L == x + dx * steps && n.R - n.L == w + dw * steps) break;
+            if (n.L == x + dx * steps && n.R - n.L == w + dw * steps &&
+                n.T == y + dy * steps && n.B - n.T == hh + dh * steps) break;
             System.Threading.Thread.Sleep(2);
         }
         SendMessage(h, 0x0232, IntPtr.Zero, IntPtr.Zero); // WM_EXITSIZEMOVE
@@ -209,6 +229,25 @@ public static class RsScore {
         for (int x = 0; x < w; x++) if (Near(b, y * stride + x * 4, r, g, bl, 6)) n++;
         return n;
     }
+    // Last row, scanning UP column x from the frame's bottom, of colour
+    // (r,g,bl); -1 if none. The page's bottom edge (T4230).
+    public static int Bottom(byte[] b, int stride, int h, int x, int r, int g, int bl, int tol) {
+        for (int y = h - 1; y >= 0; y--) if (Near(b, y * stride + x * 4, r, g, bl, tol)) return y;
+        return -1;
+    }
+    // Last greenish row scanning UP column x: the terminal card's bottom edge
+    // seen from below, across the desk margin (T4230).
+    public static int GreenBottom(byte[] b, int stride, int h, int x) {
+        for (int y = h - 1; y >= 0; y--) if (Greenish(b, y * stride + x * 4)) return y;
+        return -1;
+    }
+    // Pixels down column x, rows y0..h-1, that are the flat window background:
+    // the vertical twin of Flat, for a strip an erase leaves under a pane.
+    public static int FlatCol(byte[] b, int stride, int h, int x, int y0, int r, int g, int bl) {
+        int n = 0;
+        for (int y = Math.Max(0, y0); y < h; y++) if (Near(b, y * stride + x * 4, r, g, bl, 6)) n++;
+        return n;
+    }
     public static int GreenLeftOf(byte[] b, int stride, int y, int x0) {
         for (int x = x0 - 1; x >= 0; x--) if (Greenish(b, y * stride + x * 4)) return x;
         return -1;
@@ -231,7 +270,7 @@ function Read-Text($path) {
 }
 
 # Score one frame: the four distances, or $null when a pane is missing.
-function Measure-Frame($path) {
+function Measure-Frame($path, [switch]$Reference) {
     $bmp = New-Object System.Drawing.Bitmap $path
     try {
         $rect = New-Object System.Drawing.Rectangle(0, 0, $bmp.Width, $bmp.Height)
@@ -252,14 +291,27 @@ function Measure-Frame($path) {
     $nav = [RsScore]::GreenSpan($bytes, $stride, $w, [Math]::Max(0, $top - 3), $mid, 3)
     if ($termR -lt 0 -or $nav[0] -lt 0) { return [pscustomobject]@{ W = $w; H = $h; Ok = $false; Why = "no terminal/bar (termR=$termR nav=$($nav[0]))" } }
     $shift = if ($NegativeControl) { 40 } else { 0 }
+    # The column probe (T4230): one column down the page, one down the
+    # terminal card clear of its right edge, both read from below the bar.
+    $termX = [Math]::Max(0, $termR - 30)
+    $pageB = [RsScore]::Bottom($bytes, $stride, $h, $mid, 0xff, 0x00, 0xff, 24)
+    # The settled reference is spared: the bottom distances are scored
+    # against it, so lifting it too would cancel out.
+    if ($NegativeControlBottom -and -not $Reference -and $pageB -ge 0) { $pageB -= 40 }
+    $termB = [RsScore]::GreenBottom($bytes, $stride, $h, $termX)
+    $flatCol = [RsScore]::FlatCol($bytes, $stride, $h, $mid, $top + 3, 0x20, 0xa0, 0x20) +
+        [RsScore]::FlatCol($bytes, $stride, $h, $termX, $top + 3, 0x20, 0xa0, 0x20)
     return [pscustomobject]@{
         W = $w; H = $h; Ok = $true; Why = ''
         PageL = $m[0] - $shift; PageR = $m[1] - $shift
         Flat = [RsScore]::Flat($bytes, $stride, $w, $y, 0x20, 0xa0, 0x20)
+        FlatCol = $flatCol
         NavL = $nav[0]; NavR = $nav[1]
         Gap = ($m[0] - $shift) - $termR
         Right = $w - 1 - $nav[1]
         Top = $top
+        PageBottom = $h - 1 - $pageB
+        TermBottom = $h - 1 - $termB
     }
 }
 
@@ -267,16 +319,17 @@ function Measure-Frame($path) {
 # at its final size - and it is held to the page-under-its-bar rule too, so a
 # layout that is simply wrong at rest cannot become the yardstick.
 function Score-Film($drag, $frames) {
-    $ref = Measure-Frame $frames[-1].FullName
+    $ref = Measure-Frame $frames[-1].FullName -Reference
     Assert "$drag.2 terminal, bar and page are in the settled frame$(if (-not $ref.Ok) { ': ' + $ref.Why })" $ref.Ok
     if (-not $ref.Ok) { $script:lastBad = 1; return }
-    "  settled $($ref.W)x$($ref.H): page=$($ref.PageL)..$($ref.PageR) bar=$($ref.NavL)..$($ref.NavR) gap=$($ref.Gap) right=$($ref.Right) top=$($ref.Top)"
+    "  settled $($ref.W)x$($ref.H): page=$($ref.PageL)..$($ref.PageR) bar=$($ref.NavL)..$($ref.NavR) gap=$($ref.Gap) right=$($ref.Right) top=$($ref.Top) bottom=$($ref.PageBottom)/$($ref.TermBottom) flatcol=$($ref.FlatCol)"
     $badFrames = @()
     $flatFrames = 0
     $sizes = @{}
     foreach ($f in $frames) {
         $m = Measure-Frame $f.FullName
-        $sizes["$($m.W)"] = 1
+        # Keyed on both axes, so a top/bottom drag (one width) counts too.
+        $sizes["$($m.W)x$($m.H)"] = 1
         $why = @()
         if (-not $m.Ok) { $why += $m.Why }
         else {
@@ -285,13 +338,18 @@ function Score-Film($drag, $frames) {
             if ([Math]::Abs($m.Gap - $ref.Gap) -gt 2) { $why += "gap=$($m.Gap)" }
             if ([Math]::Abs($m.Right - $ref.Right) -gt 2) { $why += "right=$($m.Right)" }
             if ([Math]::Abs($m.Top - $ref.Top) -gt 2) { $why += "top=$($m.Top)" }
-            if ($m.Flat -gt 4) { $why += "flat=$($m.Flat)"; $flatFrames++ }
+            if ([Math]::Abs($m.PageBottom - $ref.PageBottom) -gt 2) { $why += "pageBottom=$($m.PageBottom)" }
+            if ([Math]::Abs($m.TermBottom - $ref.TermBottom) -gt 2) { $why += "termBottom=$($m.TermBottom)" }
+            $isFlat = $false
+            if ($m.Flat -gt 4) { $why += "flat=$($m.Flat)"; $isFlat = $true }
+            if ($m.FlatCol -gt $ref.FlatCol + 4) { $why += "flatcol=$($m.FlatCol)"; $isFlat = $true }
+            if ($isFlat) { $flatFrames++ }
         }
-        if ($why.Count -gt 0) { $badFrames += "$($f.BaseName) w=$($m.W) $($why -join ' ')" }
+        if ($why.Count -gt 0) { $badFrames += "$($f.BaseName) $($m.W)x$($m.H) $($why -join ' ')" }
     }
-    "  frames=$($frames.Count) widths=$($sizes.Count) bad=$($badFrames.Count) flat_background=$flatFrames"
+    "  frames=$($frames.Count) sizes=$($sizes.Count) bad=$($badFrames.Count) flat_background=$flatFrames"
     $badFrames | Select-Object -First 15 | ForEach-Object { "    $_" }
-    Assert "$drag.3 the window really resized on film ($($sizes.Count) widths)" ($sizes.Count -ge 5)
+    Assert "$drag.3 the window really resized on film ($($sizes.Count) sizes)" ($sizes.Count -ge 5)
     Assert "$drag.4 no frame shows the flat background where the desk belongs ($flatFrames)" ($flatFrames -eq 0)
     Assert "$drag.5 every frame shows terminal, bar and page at one geometry" ($badFrames.Count -eq 0)
     $script:lastBad = $badFrames.Count
@@ -355,17 +413,22 @@ try {
         # Every drag starts from the same frame.
         [void][RsWin]::SetWindowPos($hw, [IntPtr]::Zero, 40, 40, $Width, $Height, 0x0014)
         Start-Sleep -Milliseconds 1200
-        $dx = 0; $dw = 0
+        $dx = 0; $dw = 0; $dy = 0; $dh = 0
         switch ($drag) {
             'right-shrink' { $dw = -$Step }
             'right-grow' { $dw = $Step }
             'left-shrink' { $dx = $Step; $dw = -$Step }
             'left-grow' { $dx = -$Step; $dw = $Step }
+            'bottom-shrink' { $dh = -$Step }
+            'bottom-grow' { $dh = $Step }
+            'top-shrink' { $dy = $Step; $dh = -$Step }
+            'top-grow' { $dy = -$Step; $dh = $Step }
         }
-        if ($dw -gt 0) {
+        if ($dw -gt 0 -or $dh -gt 0) {
             # Grow from a frame shrunk by the drag's length, so the window
             # ends where the others start.
-            [void][RsWin]::SetWindowPos($hw, [IntPtr]::Zero, 40 - $dx * $Steps, 40, $Width - $dw * $Steps, $Height, 0x0014)
+            [void][RsWin]::SetWindowPos($hw, [IntPtr]::Zero, 40 - $dx * $Steps, 40 - $dy * $Steps,
+                $Width - $dw * $Steps, $Height - $dh * $Steps, 0x0014)
             Start-Sleep -Milliseconds 1200
         }
         $dir = Join-Path $OutDir $drag
@@ -378,7 +441,7 @@ try {
         for ($t = 0; $t -lt 100 -and -not $ready; $t++) { $ready = Test-Path (Join-Path $dir 'ready'); if (-not $ready) { Start-Sleep -Milliseconds 50 } }
         Assert "$drag.0 the film started" $ready
         Start-Sleep -Milliseconds 400
-        [RsWin]::Drag($hw, $Steps, $dx, $dw, $StepMs, [bool]$CrossThread)
+        [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread)
         [void]$fp.WaitForExit(60000)
         $filmOut = (Read-Text $filmErr).Trim()
         "  $filmOut"

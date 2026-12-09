@@ -27,7 +27,8 @@ foreach ($l in [IO.File]::ReadLines((Join-Path $Dir 'stderr.txt'))) {
 }
 $score = & powershell -NoProfile -File (Join-Path $PSScriptRoot 'resize-sync-onscreen.ps1') -ScoreOnly -OutDir $Dir -Drags $Drag 2>$null
 $bad = @{}
-foreach ($s in $score) { if ($s -match '^\s+f(\d{4}) w=\d+ (.*)$') { $bad[[int]$Matches[1]] = $Matches[2] } }
+# A bad-frame line is `f0003 1048x792 <why>` since T4230 (`f0003 w=1048 <why>` before).
+foreach ($s in $score) { if ($s -match '^\s+f(\d{4}) (?:w=\d+|\d+x\d+) (.*)$') { $bad[[int]$Matches[1]] = $Matches[2] } }
 $prevW = -1
 foreach ($f in $frames) {
     if ($f.W -ne $prevW) {
