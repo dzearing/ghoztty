@@ -516,8 +516,8 @@ pub const Overlay = struct {
         self.stale = false;
         if (w != self.w or h != self.h) {
             const n: usize = @intCast(w * h);
-            try fit(&self.desk, n);
-            try fit(&self.px, n);
+            try fitList(&self.desk, n);
+            try fitList(&self.px, n);
             @memset(self.px.items, 0);
             self.clean = true;
             self.w = w;
@@ -531,28 +531,6 @@ pub const Overlay = struct {
             self.copyDesk(src, r);
             if (clears) self.erase(r, keep);
         }
-    }
-
-    /// `list` at `n`, its slack given back once it holds more than twice
-    /// that (T3002): a new size is a window that was resized, and a maximize
-    /// used to pin both buffers at the maximized size until the window
-    /// closed. The desk visual holds still under an edge drag (T2577), so
-    /// this does not run on its steps.
-    fn fit(list: *std.ArrayListUnmanaged(u32), n: usize) error{OutOfMemory}!void {
-        try list.resize(alloc, n);
-        if (list.capacity <= 2 * n or list.capacity - n < 64 * 1024) return;
-        // `GHOZTTY_DESK_KEEP_BUFFERS`, as `PaneDesk.keepBuffers`: the harness's
-        // negative control keeps them at their largest.
-        if (std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DESK_KEEP_BUFFERS")) return;
-        // A fresh allocation and the old region released, never
-        // `shrinkAndFree`: zig 0.15's page allocator shrinks in place with
-        // MEM_RESET, which leaves every page committed, and the commit is
-        // what the window is charged.
-        if (n == 0) return list.clearAndFree(alloc);
-        const fresh = alloc.alloc(u32, n) catch return;
-        @memcpy(fresh, list.items[0..n]);
-        list.deinit(alloc);
-        list.* = .{ .items = fresh, .capacity = n };
     }
 
     fn copyDesk(self: *Overlay, src: []const u32, r: Rect) void {
@@ -652,6 +630,31 @@ pub const Overlay = struct {
     }
 };
 
+/// `list` at `n`, its slack given back once it holds more than twice that
+/// and at least 64K pixels besides (T3002): a new size is a window that was
+/// resized, and a maximize used to pin a desk-sized buffer at the maximized
+/// size until the window closed. The `Overlay`'s two buffers and the
+/// `FlatDesk`'s shadow (T3124) all go through here. The desk visual holds
+/// still under an edge drag (T2577), so this does not run on its steps.
+/// Moves `list.items`, so take slices of it only after.
+fn fitList(list: *std.ArrayListUnmanaged(u32), n: usize) error{OutOfMemory}!void {
+    const alloc = std.heap.page_allocator;
+    try list.resize(alloc, n);
+    if (list.capacity <= 2 * n or list.capacity - n < 64 * 1024) return;
+    // `GHOZTTY_DESK_KEEP_BUFFERS`, as `PaneDesk.keepBuffers`: the harness's
+    // negative control keeps them at their largest.
+    if (std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DESK_KEEP_BUFFERS")) return;
+    // A fresh allocation and the old region released, never
+    // `shrinkAndFree`: zig 0.15's page allocator shrinks in place with
+    // MEM_RESET, which leaves every page committed, and the commit is what
+    // the window is charged (T3124).
+    if (n == 0) return list.clearAndFree(alloc);
+    const fresh = alloc.alloc(u32, n) catch return;
+    @memcpy(fresh, list.items[0..n]);
+    list.deinit(alloc);
+    list.* = .{ .items = fresh, .capacity = n };
+}
+
 /// The flat pane style's bottom layer (T2545). The flat style has no
 /// `PaneDesk` to compose a buffer: what the window owns between the panes is
 /// GDI - the gutters' background, the divider lines, the gutter bar, the
@@ -683,7 +686,10 @@ pub const FlatDesk = struct {
     pub fn ensure(self: *FlatDesk, ref: w32.HDC, x: i32, y: i32, w: i32, h: i32) ?w32.HDC {
         if (w != self.mirror.w or h != self.mirror.h or x != self.x or y != self.y) self.valid = false;
         const dc = self.mirror.ensure(ref, w, h) orelse return null;
-        self.shadow.resize(alloc, self.mirror.px.len) catch return null;
+        // A restore after a maximize gives the shadow's slack back (T3124),
+        // as the `Overlay` does its buffers: the mirror is rebuilt per size,
+        // but this list used to keep the largest size for the window's life.
+        fitList(&self.shadow, self.mirror.px.len) catch return null;
         self.x = x;
         self.y = y;
         return dc;
@@ -3876,4 +3882,20 @@ test "T3002: the overlay's buffers fit a window that shrank" {
     try std.testing.expect(o.desk.capacity < 2 * 1400 * 900);
     try std.testing.expect(o.px.capacity < 2 * 1400 * 900);
     try std.testing.expectEqual(@as(u32, 0xFF20_3040), o.desk.items[1400 * 900 - 1]);
+}
+
+test "T3124: the flat desk's shadow fits a window that shrank" {
+    // A memory DC needs no window: the mirror is a real DIB section here.
+    const ref = w32.CreateCompatibleDC(null) orelse return error.SkipZigTest;
+    defer _ = w32.DeleteDC(ref);
+    var f: FlatDesk = .{};
+    defer f.deinit();
+    _ = f.ensure(ref, 0, 0, 1920, 1080) orelse return error.SkipZigTest;
+    try std.testing.expect(f.shadow.capacity >= 1920 * 1080);
+    _ = f.ensure(ref, 0, 0, 1400, 700) orelse return error.SkipZigTest;
+    try std.testing.expectEqual(@as(usize, 1400 * 700), f.shadow.items.len);
+    try std.testing.expect(f.shadow.capacity < 2 * 1400 * 700);
+    // A small step down keeps its room: no reallocation per drag step.
+    _ = f.ensure(ref, 0, 0, 1300, 650) orelse return error.SkipZigTest;
+    try std.testing.expectEqual(@as(usize, 1400 * 700), f.shadow.capacity);
 }

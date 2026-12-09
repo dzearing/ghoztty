@@ -28,9 +28,20 @@
 # keep-the-largest behaviour: A1 MUST go red, which proves this meter sees
 # the release rather than a coincidence of the heap.
 #
+# -PaneStyle flat (T3124) runs the same cycles in the flat pane style, whose
+# desk is chrome_comp's `FlatDesk`: a mirror DIB rebuilt per size, plus the
+# `shadow` list of what the desk visual holds, which kept the maximized size
+# for the window's life until T3124. Measured 2026-12-09 on the 3840x2100 test
+# desktop (one buffer of the difference 28.1 MB): a maximize takes ~81 MB in
+# that style; a restore gave back 77.7-90.4 MB with the shadow fitted and
+# 49.0-51.8 MB with it kept (-NegativeControl), ~31 MB a window. So A1's bar
+# there is 2.3 buffers, midway between the two.
+#
 # Only touches ghoztty processes running from this repo's zig-out*.
 #   powershell -NoProfile -File test\win32\maximize-restore-memory.ps1
-param([string]$ExePath, [int]$Cycles = 3, [switch]$NegativeControl, [switch]$Interactive)
+#   powershell -NoProfile -File test\win32\maximize-restore-memory.ps1 -PaneStyle flat
+param([string]$ExePath, [int]$Cycles = 3, [switch]$NegativeControl, [switch]$Interactive,
+    [ValidateSet('elevated', 'flat')][string]$PaneStyle = 'elevated')
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
 $ErrorActionPreference = 'Stop'
@@ -76,7 +87,7 @@ Start-TestForegroundWatch
 [void](New-TestDesktop -Interactive:$Interactive)
 
 try {
-    $launchArgs = @('--config-default-files=false', '--session-persistence=false', '--confirm-close-surface=false')
+    $launchArgs = @('--config-default-files=false', '--session-persistence=false', '--confirm-close-surface=false', "--macos-pane-style=$PaneStyle")
     $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments $launchArgs
     $appPid = $app.Pid
     $top = Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow' -TimeoutMs 20000
@@ -93,8 +104,11 @@ try {
     # One desk-sized buffer of the difference, in MB: the bar every restore
     # must give back. The window's frame makes both areas a little smaller
     # than these, by about the same amount.
-    $barMB = [math]::Round((([double]$wa.Width * $wa.Height) - ([double]$rw * $rh)) * 4 / 1MB, 1)
-    Write-Host ("work area {0}x{1}, restored {2}x{3}: one buffer of the difference is {4} MB" -f $wa.Width, $wa.Height, $rw, $rh, $barMB)
+    $bufMB = [math]::Round((([double]$wa.Width * $wa.Height) - ([double]$rw * $rh)) * 4 / 1MB, 1)
+    # The flat desk's restore must give back its shadow as well (header).
+    $barBuffers = if ($PaneStyle -eq 'flat') { 2.3 } else { 1 }
+    $barMB = $bufMB * $barBuffers
+    Write-Host ("pane style {5}; work area {0}x{1}, restored {2}x{3}: one buffer of the difference is {4} MB, the restore bar {6} buffer(s)" -f $wa.Width, $wa.Height, $rw, $rh, $bufMB, $PaneStyle, $barBuffers)
 
     $rows = @()
     $rows += Get-QuietSample $appPid 'restored 0'
@@ -109,18 +123,18 @@ try {
     $rows | Format-Table Label, PrivMB, Handles, Gdi, Threads -AutoSize | Out-String | Write-Host
 
     $took = [double]$rows[1].PrivMB - [double]$rows[0].PrivMB
-    Assert ($took -ge $barMB) "A0 maximizing takes at least one buffer of the difference (took $([math]::Round($took,1)) MB, bar $barMB)"
+    Assert ($took -ge $bufMB) "A0 maximizing takes at least one buffer of the difference (took $([math]::Round($took,1)) MB, bar $bufMB)"
     $drops = @()
     for ($k = 1; $k -lt $rows.Count; $k += 2) { $drops += [double]$rows[$k].PrivMB - [double]$rows[$k + 1].PrivMB }
     $minDrop = ($drops | Measure-Object -Minimum).Minimum
-    Assert ($minDrop -ge $barMB) "A1 every restore gives back at least one buffer of the difference (smallest drop $([math]::Round($minDrop,1)) MB, bar $barMB)"
+    Assert ($minDrop -ge $barMB) "A1 every restore gives back at least $barBuffers buffer(s) of the difference (smallest drop $([math]::Round($minDrop,1)) MB, bar $barMB)"
     # From the SECOND restore: the first maximize-restore warms caches outside
     # the desk by a one-time ~7 MB, which the negative control shows as well
     # (2026-11-15, 4K test desktop: 337.5 -> 344.9 -> 344.9 kept, 306.6 ->
     # 314.1 -> 314.2 fitted). What A2 asks is that the cycles after it are flat.
     $first = [double]$rows[4].PrivMB
     $last = [double]$rows[-1].PrivMB
-    Assert (($last - $first) -le [math]::Max(2.0, $barMB / 4)) "A2 no growth after the first cycle (second restored $first MB, last $last MB)"
+    Assert (($last - $first) -le [math]::Max(2.0, $bufMB / 4)) "A2 no growth after the first cycle (second restored $first MB, last $last MB)"
 
     $crashed = (Test-Path $errlog) -and (Select-String -Path $errlog -Pattern 'Segmentation fault|panic' -Quiet)
     Assert (-not $crashed) 'B1 no segfault or panic in the app log'

@@ -1,3 +1,6 @@
+# @timing-sensitive - the T2285 section double-clicks a divider; beside other
+# workers the second click missed the double-click window (2026-12-09, T3124:
+# widths unchanged 621/682/943), and the same run passed alone.
 # T73 acceptance: split divider lines honor `split-divider-color`.
 # T2285 acceptance (T495 section): double-clicking either divider of a three-pane
 # row gives all three panes the same width (Mac 6362115c8), not 50/25/25.

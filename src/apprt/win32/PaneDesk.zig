@@ -335,9 +335,10 @@ const light_alloc = std.heap.page_allocator;
 
 /// `list` resized to `len`, and its slack given back when it holds more than
 /// twice that and at least a quarter MB besides (T3002): one maximize used to
-/// pin every buffer at the maximized size until the window closed. The page
-/// allocator decommits a shrink's tail in place. Moves `list.items`, so take
-/// slices of it only after.
+/// pin every buffer at the maximized size until the window closed. The slack
+/// goes back by reallocating, because the page allocator's in-place shrink
+/// keeps it committed (see below; T3124). Moves `list.items`, so take slices
+/// of it only after.
 fn fitList(list: *std.ArrayListUnmanaged(u32), len: usize) error{OutOfMemory}!void {
     try list.resize(light_alloc, len);
     if (list.capacity <= 2 * len or list.capacity - len < slack_floor) return;
