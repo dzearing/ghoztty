@@ -78,7 +78,7 @@ function Assert($name, $cond, $detail = '') {
 . (Join-Path $PSScriptRoot 'lib\FrameCapture.ps1')
 
 # -Live reads the user's real screen: nobody may be at the box (T1795/T2730).
-if ($Live) { Assert-UserAbsent }
+if ($Live) { Assert-UserAbsent -CarryOwnInput }
 
 $runDir = Join-Path $env:TEMP ("gfc-accept-{0}" -f $PID)
 

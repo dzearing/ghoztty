@@ -467,7 +467,7 @@ try {
         $script:liveOptOut = 2
     } else {
         # Everything below moves the user's pointer or reads their screen.
-        Assert-UserAbsent
+        Assert-UserAbsent -CarryOwnInput
         # From here the lab's own SendInput is in GetLastInputInfo too; the
         # clock is how D's per-cell presence tells it from a person (T2395).
         Start-FrameLabPresenceClock

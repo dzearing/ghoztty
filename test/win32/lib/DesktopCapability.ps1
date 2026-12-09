@@ -280,7 +280,7 @@ function Assert-TestDesktopCapability {
     # T1794: a script that runs on the INPUT desktop must first know nobody is
     # using it. Asked BEFORE the capability probes, because the real-input
     # probe is itself an injected event and would read back as recent input.
-    if ($Interactive) { Assert-UserAbsent }
+    if ($Interactive) { Assert-UserAbsent -CarryOwnInput }
     foreach ($n in $Name) {
         $cap = Get-TestDesktopCapability -Name $n -Interactive:$Interactive
         if (-not $cap.Available) { Exit-TestSkip -Capability $cap.Name -Reason $cap.Reason }

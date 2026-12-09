@@ -1,18 +1,17 @@
 {
     "guard":  "frame-capture",
     "script":  "test/win32/frame-capture.ps1",
-    "generated":  "2026-11-28T20:43:11-08:00",
-    "commit":  "0f57f0ca66",
+    "generated":  "2026-12-09T01:04:10-08:00",
+    "commit":  "d96b8cdd61",
     "uncommitted":  [
-                        "test/win32/frame-capture.ps1",
-                        "test/win32/lib/FrameCapture.ps1"
+                        "test/win32/frame-capture.ps1"
                     ],
     "files":  {
-                  "test/win32/frame-capture.ps1":  "1dbbbeb2994df6bc3b0e85195eb499b1e1eb9c49c068eef9c41482e809e9874a",
+                  "test/win32/frame-capture.ps1":  "4054614c3c30c046e6eea812b4e1c9588c4f72088d149f72522efd49b6f002d7",
                   "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28"
               },
     "code":  {
-                 "test/win32/frame-capture.ps1":  "code1:fde5b9b19d959b57ec490aee638209246f578dedb81a6fb80b0278b339613327",
+                 "test/win32/frame-capture.ps1":  "code1:6faab1c36958664646ab4d219ecba1f6c9f22eb4bae496dddee779970957c462",
                  "test/win32/lib/FrameCapture.ps1":  "code1:dfb232802301a82c2524ddd5958e7de157fe3f93cba2fc89fe55e707f65d97b2"
              }
 }

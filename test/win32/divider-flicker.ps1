@@ -376,7 +376,7 @@ try {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.
         . (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
-        Assert-UserAbsent
+        Assert-UserAbsent -CarryOwnInput
         . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
         . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
         . (Join-Path $PSScriptRoot 'lib\ChromeGeometry.ps1')
