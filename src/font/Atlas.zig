@@ -440,7 +440,46 @@ pub fn grow(self: *Atlas, alloc: Allocator, size_new: u32) Allocator.Error!void 
     _ = self.resized.fetchAdd(1, .monotonic);
 }
 
-// Empty the atlas. This doesn't reclaim any previously allocated memory.
+pub const shrinkTo_tw = tripwire.module(enum {
+    alloc_data,
+}, shrinkTo);
+
+/// Empty the atlas AND give its memory back (T3090): the texture is
+/// reallocated at `size_new`, which is at most the current size. `grow` only
+/// ever doubles and `clear` keeps the allocation, so without this one burst
+/// of CJK or emoji output held the peak atlas for the life of the grid.
+///
+/// Every region reserved before the call is invalid after it, so the caller
+/// must drop anything that points into the atlas. `modified` and `resized`
+/// keep counting up, so a consumer sees both the new size and the new data.
+/// On an allocation failure nothing has changed.
+pub fn shrinkTo(self: *Atlas, alloc: Allocator, size_new: u32) Allocator.Error!void {
+    const tw = shrinkTo_tw;
+
+    assert(size_new <= self.size);
+    // `clear` keeps a 1px border on every side.
+    assert(size_new > 2);
+
+    try tw.check(.alloc_data);
+    const data_new = try alloc.alloc(
+        u8,
+        size_new * size_new * self.format.depth(),
+    );
+
+    // Function is infallible from this point.
+    errdefer comptime unreachable;
+
+    alloc.free(self.data);
+    self.data = data_new;
+    self.size = size_new;
+
+    // `clear` marks the whole (new) texture modified.
+    self.clear();
+    _ = self.resized.fetchAdd(1, .monotonic);
+}
+
+// Empty the atlas. This doesn't reclaim any previously allocated memory; see
+// `shrinkTo` for the version that does.
 pub fn clear(self: *Atlas) void {
     self.markModified(0, self.size);
     @memset(self.data, 0);
@@ -849,6 +888,61 @@ test "grow" {
     try testing.expectEqual(@as(u8, 2), atlas.data[atlas.size + 2]);
     try testing.expectEqual(@as(u8, 3), atlas.data[atlas.size * 2 + 1]);
     try testing.expectEqual(@as(u8, 4), atlas.data[atlas.size * 2 + 2]);
+}
+
+test "shrinkTo gives a grown atlas's memory back (T3090)" {
+    const alloc = testing.allocator;
+    var atlas = try init(alloc, 8, .grayscale);
+    defer atlas.deinit(alloc);
+
+    try atlas.grow(alloc, 32);
+    const reg = try atlas.reserve(alloc, 20, 20);
+    atlas.set(reg, &([_]u8{7} ** 400));
+
+    const old_modified = atlas.modified.load(.monotonic);
+    const old_resized = atlas.resized.load(.monotonic);
+    try atlas.shrinkTo(alloc, 8);
+
+    // Smaller, and the allocation itself is smaller (not just `size`).
+    try testing.expectEqual(@as(u32, 8), atlas.size);
+    try testing.expectEqual(@as(usize, 64), atlas.data.len);
+    try testing.expect(std.mem.allEqual(u8, atlas.data, 0));
+
+    // Both counters move forward, so a consumer re-sizes and re-uploads,
+    // and the whole new texture is the dirty band.
+    try testing.expect(atlas.modified.load(.monotonic) > old_modified);
+    try testing.expect(atlas.resized.load(.monotonic) > old_resized);
+    try testing.expectEqual(
+        DirtyRows{ .y = 0, .height = 8 },
+        atlas.dirtyRowsSince(old_modified).?,
+    );
+
+    // It is usable again from the start, and grows again from the new size.
+    const again = try atlas.reserve(alloc, 2, 2);
+    try testing.expectEqual(@as(u32, 1), again.x);
+    try testing.expectEqual(@as(u32, 1), again.y);
+    try testing.expectError(Error.AtlasFull, atlas.reserve(alloc, 20, 20));
+    try atlas.grow(alloc, 32);
+    _ = try atlas.reserve(alloc, 20, 20);
+}
+
+test "shrinkTo error leaves the atlas as it was (T3090)" {
+    const alloc = testing.allocator;
+    var atlas = try init(alloc, 8, .grayscale);
+    defer atlas.deinit(alloc);
+    try atlas.grow(alloc, 16);
+    const reg = try atlas.reserve(alloc, 2, 2);
+    atlas.set(reg, &[_]u8{ 1, 2, 3, 4 });
+    const old_modified = atlas.modified.load(.monotonic);
+
+    const tw = shrinkTo_tw;
+    defer tw.end(.reset) catch {};
+    tw.errorAlways(.alloc_data, error.OutOfMemory);
+    try testing.expectError(error.OutOfMemory, atlas.shrinkTo(alloc, 8));
+
+    try testing.expectEqual(@as(u32, 16), atlas.size);
+    try testing.expectEqual(old_modified, atlas.modified.load(.monotonic));
+    try testing.expectEqual(@as(u8, 1), atlas.data[reg.y * atlas.size + reg.x]);
 }
 
 test "writing BGR data" {

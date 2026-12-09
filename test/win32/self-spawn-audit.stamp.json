@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-08T11:41:59-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-08T16:07:58-08:00",
+    "commit":  "38d21d6f8b",
     "uncommitted":  [
 
                     ],
@@ -852,7 +852,7 @@
                   "src/extra/zsh.zig":  "bb9d4372c2dba71a3a53e1334cb688a25f01dd702c510cd5f1a6d0c0dae343aa",
                   "src/fastmem.zig":  "6212c7a868f7f0c3fe00609f9459dfc6a06068d947966ee05fcc468513208314",
                   "src/file_type.zig":  "5727e37d04cbddf48e7ea19e027cf97f728de60a16579eec42b6f37da808c3cb",
-                  "src/font/Atlas.zig":  "eee49459e18e80d17873c7e2bbe02c9d2d7544d30023f09709c448fd8fdf6557",
+                  "src/font/Atlas.zig":  "d8953d33518163a59fc95ecc37510691f4ba93dc474de9805d1cfcdffd1d9f8e",
                   "src/font/backend.zig":  "7b41cce3cd4e422abf13b2480fd062f3f9aa1accb5cb075d69de6af4af32aa21",
                   "src/font/CodepointMap.zig":  "282a2fa6f350ac60570e40b59cc0809efbba830f8986c196c69b89cd11c8dbf3",
                   "src/font/CodepointResolver.zig":  "e48bbb3cf4af22e6fd19e0a91d0349c6ba56990f2549994ee4fc43b325eaa628",
@@ -885,7 +885,7 @@
                   "src/font/shaper/noop.zig":  "4c27bc644a7e3259836234abbfccd503718385def495b15c471f79a82857ae75",
                   "src/font/shaper/run.zig":  "e00c774dd4f41d7b1d056946f148b52ba193a633a604409efbeb7c69535bf6f2",
                   "src/font/shaper/web_canvas.zig":  "c9c59d0583eebe70f0ebf965e9b835f57f72f58f329b4780c2ac19155e8bf9ae",
-                  "src/font/SharedGrid.zig":  "2942dad3035912b47c62d7ba1c75d7961489b8a39d229af066d03a45cfca4e31",
+                  "src/font/SharedGrid.zig":  "6d4db92d0dd6d7592b63ebccfeaeea4c1db0b76fde797ea0db02c85e17ca8bb2",
                   "src/font/SharedGridSet.zig":  "4c1f34590b6443c387d1851137e8c2b6c3f6eee142b1e9cea2def227836bb4ca",
                   "src/font/sprite.zig":  "14876b4b92965dc342da974d7c02350d7ed9341d009436fe88256edad376eb15",
                   "src/font/sprite/canvas.zig":  "1aad483c6de9ec8a0bf5ddad69e70af7685c960fccb950371db69d135f3b8f4e",
@@ -1094,7 +1094,7 @@
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
-                  "src/renderer/generic.zig":  "249b4ad2a00ac2f762cf21d31a23a4d39b1d9ad88627ddadf6b03c29fafc81fe",
+                  "src/renderer/generic.zig":  "33687905f4404cf194df673536f72dacf14dd8b9decf373f6c5205d869893768",
                   "src/renderer/gl_comp_present.zig":  "b8a3754abf58ddf6ca1c3c0f050a5683d569355f563be69755300ba12a4fca15",
                   "src/renderer/gl_loader.zig":  "b7e23554db5e107e2874ef3ea7fa09a17ca5edf30cac049ae7b62a053df7257d",
                   "src/renderer/gl_report.zig":  "760b8add816c08d92ed20265bfe9940a2bd19f2f46ed78c035fc44763c8a2a23",

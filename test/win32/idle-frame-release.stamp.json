@@ -1,13 +1,13 @@
 {
     "guard":  "idle-frame-release",
     "script":  "test/win32/idle-frame-release.ps1",
-    "generated":  "2026-12-07T17:12:01-08:00",
-    "commit":  "c8b6007d5d",
+    "generated":  "2026-12-08T16:15:33-08:00",
+    "commit":  "38d21d6f8b",
     "uncommitted":  [
-                        "src/renderer/Thread.zig"
+                        "src/renderer/generic.zig"
                     ],
     "files":  {
-                  "src/renderer/generic.zig":  "249b4ad2a00ac2f762cf21d31a23a4d39b1d9ad88627ddadf6b03c29fafc81fe",
+                  "src/renderer/generic.zig":  "33687905f4404cf194df673536f72dacf14dd8b9decf373f6c5205d869893768",
                   "src/renderer/OpenGL.zig":  "dac849d46d76963400864d492ff7e6a42824fbde50c04cca0f99baa9dfb30dd9",
                   "src/renderer/Thread.zig":  "2ee0ecde5729b9e6bd5f1cb7bbfd166ff964bf27382be7abed9e2e98e6389cea",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",

@@ -48,6 +48,16 @@ glyphs: std.HashMapUnmanaged(GlyphKey, Render, GlyphKey.Context, 80) = .{},
 atlas_grayscale: Atlas,
 atlas_color: Atlas,
 
+/// When each atlas may give its grown memory back (T3090); see `trimAtlases`.
+trim_grayscale: AtlasTrim = .{},
+trim_color: AtlasTrim = .{},
+
+/// Bumped every time `trimAtlases` empties an atlas. Atlas coordinates
+/// obtained before a bump point at glyphs that are gone, so a renderer that
+/// built cells under an older generation must rebuild them all before it
+/// draws with the atlas again.
+generation: std.atomic.Value(u64) = .init(0),
+
 /// The underlying resolver for font data, fallbacks, etc. The shared
 /// grid takes ownership of the resolver and will free it.
 resolver: CodepointResolver,
@@ -61,6 +71,69 @@ metrics: Metrics,
 /// callers can use this lock directly, maintainers need to be extra careful
 /// to review call sites to ensure they are using the lock correctly.
 lock: std.Thread.RwLock,
+
+/// The size both atlases start at, and the size a trimmed atlas returns to.
+pub const atlas_initial_size: u32 = 512;
+
+/// The policy deciding when a grown atlas is shrunk back (T3090).
+///
+/// An atlas only ever grows by doubling, and before this nothing made it
+/// smaller again: one burst of CJK or emoji output left every grid - and the
+/// GPU texture each frame of each pane keeps of it - at its peak for the
+/// session. Once an atlas has gone `quiet_ms` without growing, the burst is
+/// over: it is emptied back to `atlas_initial_size`, and the glyphs still on
+/// screen are rendered into it again on the next frame, so it regrows only to
+/// what is actually in use.
+///
+/// A trim that buys nothing - the atlas grows straight back to the size it was
+/// trimmed from, because the working set really is that big - doubles the
+/// quiet period (up to `quiet_ms_max`), so a heavy CJK user does not pay a
+/// re-render every minute for nothing.
+pub const AtlasTrim = struct {
+    pub const quiet_ms_min: i64 = 60 * std.time.ms_per_s;
+    pub const quiet_ms_max: i64 = 32 * std.time.ms_per_min;
+
+    /// When the atlas last grew (ms), or 0 when there is nothing to give back.
+    /// Read without the grid lock on every frame, so it is atomic.
+    grown_at: std.atomic.Value(i64) = .init(0),
+
+    /// How long the atlas must go without growing before it is trimmed.
+    quiet_ms: std.atomic.Value(i64) = .init(quiet_ms_min),
+
+    /// The size the last trim shrank from; 0 once a grow has judged it.
+    /// Guarded by the grid's exclusive lock.
+    trimmed_from: u32 = 0,
+
+    /// The atlas grew to `size_new`. Call under the grid's exclusive lock.
+    pub fn noteGrow(self: *AtlasTrim, now_ms: i64, size_new: u32) void {
+        if (self.trimmed_from != 0 and size_new >= self.trimmed_from) {
+            // Back to where it was: that trim freed nothing for long.
+            const q = self.quiet_ms.load(.monotonic);
+            self.quiet_ms.store(@min(q * 2, quiet_ms_max), .monotonic);
+            self.trimmed_from = 0;
+        }
+        self.grown_at.store(@max(now_ms, 1), .monotonic);
+    }
+
+    /// Whether the atlas has been quiet long enough to trim. Lock-free.
+    pub fn due(self: *const AtlasTrim, now_ms: i64) bool {
+        const t = self.grown_at.load(.monotonic);
+        if (t == 0) return false;
+        return now_ms - t >= self.quiet_ms.load(.monotonic);
+    }
+
+    /// The atlas was trimmed from `size_old`. Call under the exclusive lock.
+    pub fn noteTrim(self: *AtlasTrim, size_old: u32) void {
+        self.trimmed_from = size_old;
+        self.grown_at.store(0, .monotonic);
+    }
+
+    /// The trim could not happen (allocation failure): try again after
+    /// another quiet period rather than on every frame.
+    pub fn noteRetry(self: *AtlasTrim, now_ms: i64) void {
+        self.grown_at.store(@max(now_ms, 1), .monotonic);
+    }
+};
 
 pub const init_tw = tripwire.module(enum {
     codepoints_capacity,
@@ -86,9 +159,9 @@ pub fn init(
     // We need to support loading options since we use the size data
     assert(resolver.collection.load_options != null);
 
-    var atlas_grayscale = try Atlas.init(alloc, 512, .grayscale);
+    var atlas_grayscale = try Atlas.init(alloc, atlas_initial_size, .grayscale);
     errdefer atlas_grayscale.deinit(alloc);
-    var atlas_color = try Atlas.init(alloc, 512, .bgra);
+    var atlas_color = try Atlas.init(alloc, atlas_initial_size, .bgra);
     errdefer atlas_color.deinit(alloc);
 
     var result: SharedGrid = .{
@@ -318,6 +391,7 @@ pub fn renderGlyph(
         // If the atlas is full, we resize it
         error.AtlasFull => blk: {
             try atlas.grow(alloc, atlas.size * 2);
+            self.trimFor(p).noteGrow(std.time.milliTimestamp(), atlas.size);
             break :blk try self.resolver.renderGlyph(
                 alloc,
                 atlas,
@@ -337,6 +411,74 @@ pub fn renderGlyph(
     };
 
     return gop.value_ptr.*;
+}
+
+fn trimFor(self: *SharedGrid, p: Presentation) *AtlasTrim {
+    return switch (p) {
+        .text => &self.trim_grayscale,
+        .emoji => &self.trim_color,
+    };
+}
+
+/// Give a grown atlas's memory back once it has stopped growing (T3090; the
+/// policy is `AtlasTrim`). Cheap and lock-free when nothing is due, so a
+/// renderer calls it every frame. Returns true when an atlas was emptied, in
+/// which case `generation` has moved and every cached glyph of that atlas is
+/// gone; the glyphs are rendered again as they are asked for.
+///
+/// An allocation failure is not an error to the caller: the atlas simply
+/// stays as it is and the trim is retried after another quiet period.
+pub fn trimAtlases(self: *SharedGrid, alloc: Allocator, now_ms: i64) bool {
+    if (!self.trim_grayscale.due(now_ms) and
+        !self.trim_color.due(now_ms)) return false;
+
+    self.lock.lock();
+    defer self.lock.unlock();
+
+    var trimmed = false;
+    inline for (.{ Presentation.text, Presentation.emoji }) |p| {
+        const trim = self.trimFor(p);
+        const atlas: *Atlas = switch (p) {
+            .text => &self.atlas_grayscale,
+            .emoji => &self.atlas_color,
+        };
+        // Re-checked under the lock: another renderer may have just done it.
+        if (trim.due(now_ms)) {
+            if (atlas.size <= atlas_initial_size) {
+                trim.noteTrim(0);
+            } else {
+                const size_old = atlas.size;
+                if (atlas.shrinkTo(alloc, atlas_initial_size)) {
+                    self.dropGlyphs(p);
+                    trim.noteTrim(size_old);
+                    trimmed = true;
+                    log.info("trimmed {s} atlas {}->{} after {}s without growth", .{
+                        @tagName(p),
+                        size_old,
+                        atlas.size,
+                        @divTrunc(trim.quiet_ms.load(.monotonic), std.time.ms_per_s),
+                    });
+                } else |err| {
+                    log.warn("trimming the {s} atlas failed err={}", .{ @tagName(p), err });
+                    trim.noteRetry(now_ms);
+                }
+            }
+        }
+    }
+
+    if (trimmed) _ = self.generation.fetchAdd(1, .monotonic);
+    return trimmed;
+}
+
+/// Forget every cached render that lives in the atlas for `p`. Call under
+/// the exclusive lock.
+fn dropGlyphs(self: *SharedGrid, p: Presentation) void {
+    var it = self.glyphs.iterator();
+    while (it.next()) |entry| {
+        // Removing marks a tombstone and never rehashes, so the iterator
+        // stays valid.
+        if (entry.value_ptr.presentation == p) self.glyphs.removeByPtr(entry.key_ptr);
+    }
 }
 
 const CodepointKey = struct {
@@ -447,6 +589,114 @@ test getIndex {
         try testing.expectEqual(Style.regular, idx.style);
         try testing.expectEqual(@as(Collection.Index.IndexInt, 0), idx.idx);
     }
+}
+
+fn testRender(grid: *SharedGrid, alloc: Allocator, cp: u32) !Render {
+    const idx = (try grid.getIndex(alloc, cp, .regular, null)).?;
+    const glyph_index = glyph_index: {
+        grid.lock.lockShared();
+        defer grid.lock.unlockShared();
+        const face = try grid.resolver.collection.getFace(idx);
+        break :glyph_index face.glyphIndex(cp).?;
+    };
+    return try grid.renderGlyph(alloc, idx, glyph_index, .{ .grid_metrics = grid.metrics });
+}
+
+test "trimAtlases shrinks a grown atlas that went quiet and re-renders live glyphs (T3090)" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var lib = try Library.init(alloc);
+    defer lib.deinit();
+
+    var grid = try testGrid(.normal, alloc, lib);
+    defer grid.deinit(alloc);
+
+    // Nothing has grown: nothing to give back, at any time.
+    try testing.expect(!grid.trimAtlases(alloc, std.math.maxInt(i32)));
+    try testing.expectEqual(@as(u64, 0), grid.generation.load(.monotonic));
+
+    for ('A'..'Z' + 1) |cp| _ = try testRender(&grid, alloc, @intCast(cp));
+    try testing.expect(grid.glyphs.count() > 0);
+
+    // A burst grew the grayscale atlas twice (the AtlasFull path does exactly
+    // this pair of calls).
+    const t0: i64 = 1_000_000;
+    try grid.atlas_grayscale.grow(alloc, 1024);
+    grid.trim_grayscale.noteGrow(t0, 1024);
+    try grid.atlas_grayscale.grow(alloc, 2048);
+    grid.trim_grayscale.noteGrow(t0, 2048);
+    const resized = grid.atlas_grayscale.resized.load(.monotonic);
+
+    // Still inside the quiet period: kept.
+    const quiet = AtlasTrim.quiet_ms_min;
+    try testing.expect(!grid.trimAtlases(alloc, t0 + quiet - 1));
+    try testing.expectEqual(@as(u32, 2048), grid.atlas_grayscale.size);
+
+    // Quiet long enough: back to the initial size, and the memory with it.
+    try testing.expect(grid.trimAtlases(alloc, t0 + quiet));
+    try testing.expectEqual(atlas_initial_size, grid.atlas_grayscale.size);
+    try testing.expectEqual(
+        @as(usize, atlas_initial_size) * atlas_initial_size,
+        grid.atlas_grayscale.data.len,
+    );
+    try testing.expect(grid.atlas_grayscale.resized.load(.monotonic) > resized);
+    try testing.expectEqual(@as(u64, 1), grid.generation.load(.monotonic));
+    // Every cached grayscale render pointed into the old atlas: all dropped.
+    try testing.expectEqual(@as(u32, 0), grid.glyphs.count());
+    // The color atlas never grew and is untouched.
+    try testing.expectEqual(atlas_initial_size, grid.atlas_color.size);
+
+    // Done once: the next frame does not trim again.
+    try testing.expect(!grid.trimAtlases(alloc, t0 + quiet * 10));
+
+    // Every glyph still on screen renders again, into the small atlas, with
+    // real pixels where its region says.
+    for ('A'..'Z' + 1) |cp| {
+        const r = try testRender(&grid, alloc, @intCast(cp));
+        const g = r.glyph;
+        try testing.expect(g.width > 0 and g.height > 0);
+        try testing.expect(g.atlas_x + g.width < atlas_initial_size);
+        try testing.expect(g.atlas_y + g.height < atlas_initial_size);
+        var ink: usize = 0;
+        for (0..g.height) |row| {
+            const start = (g.atlas_y + row) * atlas_initial_size + g.atlas_x;
+            for (grid.atlas_grayscale.data[start..][0..g.width]) |b| ink += b;
+        }
+        try testing.expect(ink > 0);
+    }
+}
+
+test "AtlasTrim backs off when a trim buys nothing (T3090)" {
+    const testing = std.testing;
+    var trim: AtlasTrim = .{};
+    const q = AtlasTrim.quiet_ms_min;
+
+    try testing.expect(!trim.due(std.math.maxInt(i32)));
+    trim.noteGrow(100, 2048);
+    try testing.expect(!trim.due(100 + q - 1));
+    try testing.expect(trim.due(100 + q));
+
+    // Trimmed from 2048, and it only grows back to 1024: the trim saved
+    // memory, so the quiet period stays.
+    trim.noteTrim(2048);
+    try testing.expect(!trim.due(std.math.maxInt(i32)));
+    trim.noteGrow(200, 1024);
+    try testing.expectEqual(q, trim.quiet_ms.load(.monotonic));
+
+    // Trimmed from 1024 and straight back to 1024: wasted, so it doubles.
+    trim.noteTrim(1024);
+    trim.noteGrow(300, 1024);
+    try testing.expectEqual(q * 2, trim.quiet_ms.load(.monotonic));
+    try testing.expect(!trim.due(300 + q));
+    try testing.expect(trim.due(300 + q * 2));
+
+    // ...and never past the ceiling.
+    for (0..20) |_| {
+        trim.noteTrim(1024);
+        trim.noteGrow(400, 1024);
+    }
+    try testing.expectEqual(AtlasTrim.quiet_ms_max, trim.quiet_ms.load(.monotonic));
 }
 
 test "renderGlyph error after cache insert rolls back cache entry" {

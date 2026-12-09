@@ -1,0 +1,23 @@
+{
+    "guard":  "atlas-trim",
+    "script":  "test/win32/atlas-trim.ps1",
+    "generated":  "2026-12-08T16:26:49-08:00",
+    "commit":  "38d21d6f8b",
+    "uncommitted":  [
+                        "src/font/Atlas.zig",
+                        "src/font/SharedGrid.zig",
+                        "src/renderer/generic.zig",
+                        "test/win32/atlas-trim.ps1"
+                    ],
+    "files":  {
+                  "src/font/Atlas.zig":  "d8953d33518163a59fc95ecc37510691f4ba93dc474de9805d1cfcdffd1d9f8e",
+                  "src/font/SharedGrid.zig":  "6d4db92d0dd6d7592b63ebccfeaeea4c1db0b76fde797ea0db02c85e17ca8bb2",
+                  "src/renderer/generic.zig":  "33687905f4404cf194df673536f72dacf14dd8b9decf373f6c5205d869893768",
+                  "test/win32/atlas-trim.ps1":  "c0f5bc6de9a5b8061bb31d83c00b9b01e76465dcc5c012a43c3296620c380c30",
+                  "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012"
+              },
+    "code":  {
+                 "test/win32/atlas-trim.ps1":  "code1:625417f05911da7f9c0269a9b92d23b3403fb747be8e942e2807ba41e0c668ff",
+                 "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f"
+             }
+}

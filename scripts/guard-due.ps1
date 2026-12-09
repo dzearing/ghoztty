@@ -2942,6 +2942,20 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig'
         )
     },
+    # T3090: a font atlas grown by a CJK burst is trimmed back to 512x512 once
+    # it goes quiet, and the GPU and CPU memory come back with it.
+    [pscustomobject]@{
+        Name   = 'atlas-trim'
+        Script = 'test\win32\atlas-trim.ps1'
+        Stamp  = 'test\win32\atlas-trim.stamp.json'
+        Covers = @(
+            'test\win32\atlas-trim.ps1',
+            'test\win32\lib\ProcessMemory.ps1',
+            'src\font\Atlas.zig',
+            'src\font\SharedGrid.zig',
+            'src\renderer\generic.zig'
+        )
+    },
     # T3103 (Mac 8b0de569b): a pane on screen that stops drawing gives back its
     # target and atlas copies after 3 s and redraws in full on the next frame.
     [pscustomobject]@{

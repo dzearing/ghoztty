@@ -294,6 +294,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
         /// The font structures.
         font_grid: *font.SharedGrid,
+        /// The grid `generation` the cells were last built under (T3090). A
+        /// grid that trimmed an atlas since has moved past it, and the cells'
+        /// atlas coordinates point at glyphs that are gone.
+        font_grid_generation: u64 = 0,
         font_shaper: font.Shaper,
         font_shaper_cache: font.ShaperCache,
 
@@ -979,6 +983,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
                 // Fonts
                 .font_grid = options.font_grid,
+                .font_grid_generation = options.font_grid.generation.load(.monotonic),
                 .font_shaper = font_shaper,
                 .font_shaper_cache = font.ShaperCache.init(),
 
@@ -1631,6 +1636,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             // Update our grid
             self.font_grid = grid;
+            self.font_grid_generation = grid.generation.load(.monotonic);
 
             // Update all our textures so that they sync on the next frame.
             // We can modify this without a lock because the GPU does not
@@ -1986,6 +1992,15 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 }
             }
 
+            // T3090: give a grown font atlas back once it has gone quiet, and
+            // notice when any renderer sharing the grid did: the cells hold
+            // coordinates into the atlas that was just emptied, so they are
+            // all rebuilt (and the frame counts as changed).
+            _ = self.font_grid.trimAtlases(self.alloc, std.time.milliTimestamp());
+            if (self.font_grid.generation.load(.monotonic) != self.font_grid_generation) {
+                self.terminal_state.dirty = .full;
+            }
+
             // Decide whether this frame differs from the last one (T1935),
             // before the dirty state is reset below and the scrollbar is
             // adopted. A title change, a bell or any other output that touches
@@ -2062,22 +2077,38 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 defer self.draw_mutex.unlock();
                 defer if (comptime @hasDecl(GraphicsAPI, "traceStage")) self.api.traceStage("cells-rebuilt");
 
-                // Build our GPU cells
-                self.rebuildCells(
-                    critical.preedit,
-                    renderer.cursorStyle(&self.terminal_state, .{
-                        .preedit = critical.preedit != null,
-                        .focused = self.focused,
-                        .blink_visible = cursor_blink_visible,
-                    }),
-                    &critical.links,
-                ) catch |err| {
-                    // This means we weren't able to allocate our buffer
-                    // to update the cells. In this case, we continue with
-                    // our old buffer (frozen contents) and log it.
-                    comptime assert(@TypeOf(err) == error{OutOfMemory});
-                    log.warn("error rebuilding GPU cells err={}", .{err});
-                };
+                // Build our GPU cells. Another renderer sharing the font grid
+                // can trim an atlas while this one is mid-build (T3090), which
+                // leaves cells pointing into both the old and the new atlas;
+                // a build that straddled a generation bump is redone in full.
+                // A trim is minutes apart at the least, so one retry is all
+                // it ever takes; the bound is only a guarantee.
+                var attempts: u8 = 0;
+                while (true) : (attempts += 1) {
+                    const generation = self.font_grid.generation.load(.monotonic);
+                    self.rebuildCells(
+                        critical.preedit,
+                        renderer.cursorStyle(&self.terminal_state, .{
+                            .preedit = critical.preedit != null,
+                            .focused = self.focused,
+                            .blink_visible = cursor_blink_visible,
+                        }),
+                        &critical.links,
+                    ) catch |err| {
+                        // This means we weren't able to allocate our buffer
+                        // to update the cells. In this case, we continue with
+                        // our old buffer (frozen contents) and log it.
+                        comptime assert(@TypeOf(err) == error{OutOfMemory});
+                        log.warn("error rebuilding GPU cells err={}", .{err});
+                        break;
+                    };
+                    if (self.font_grid.generation.load(.monotonic) == generation) {
+                        self.font_grid_generation = generation;
+                        break;
+                    }
+                    if (attempts >= 2) break;
+                    self.terminal_state.dirty = .full;
+                }
 
                 // The scrollbar is only emitted during draws so we also
                 // check the scrollbar cache here and update if needed.
@@ -2395,12 +2426,18 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 frame.bg_image_buffer_modified = self.bg_image_buffer_modified;
             }
 
-            // If our font atlas changed, sync the texture data
+            // If our font atlas changed, sync the texture data. Not while the
+            // cells were built under an older grid generation (T3090): another
+            // renderer trimmed the atlas since, and until this renderer's next
+            // frame update rebuilds them, the cells only make sense against
+            // the texture as it stands. The check sits under the same shared
+            // lock as the upload, which a trim (exclusive) cannot cross.
             texture: {
                 const modified = self.font_grid.atlas_grayscale.modified.load(.monotonic);
                 if (modified <= frame.grayscale_modified) break :texture;
                 self.font_grid.lock.lockShared();
                 defer self.font_grid.lock.unlockShared();
+                if (self.font_grid.generation.load(.monotonic) != self.font_grid_generation) break :texture;
                 const since = frame.grayscale_modified;
                 frame.grayscale_modified = self.font_grid.atlas_grayscale.modified.load(.monotonic);
                 try self.syncAtlasTexture(&self.font_grid.atlas_grayscale, &frame.grayscale, since);
@@ -2410,6 +2447,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 if (modified <= frame.color_modified) break :texture;
                 self.font_grid.lock.lockShared();
                 defer self.font_grid.lock.unlockShared();
+                if (self.font_grid.generation.load(.monotonic) != self.font_grid_generation) break :texture;
                 const since = frame.color_modified;
                 frame.color_modified = self.font_grid.atlas_color.modified.load(.monotonic);
                 try self.syncAtlasTexture(&self.font_grid.atlas_color, &frame.color, since);
@@ -4425,7 +4463,10 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             since: usize,
         ) !void {
             const rows: font.Atlas.DirtyRows = rows: {
-                if (atlas.size > texture.width) {
+                // A trimmed atlas (T3090) is smaller than its texture, and
+                // the texture is reallocated down to it so the memory goes
+                // back too.
+                if (atlas.size != texture.width) {
                     // Free our old texture
                     texture.*.deinit();
 
