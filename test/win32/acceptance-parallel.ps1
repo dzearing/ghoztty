@@ -135,10 +135,18 @@ $tag = [guid]::NewGuid().ToString('N').Substring(0, 8)
 $fake = Join-Path $env:TEMP "ap-repo-$tag"
 $wbase = Get-AcceptanceWorkerBase -Repo $fake
 $fixLog = Join-Path $env:TEMP "ap-log-$tag"
+$fakeHeld = Join-Path $env:TEMP "ap-held-$tag"
+$heldBase = Get-AcceptanceWorkerBase -Repo $fakeHeld
 $planted = @()
 
 function Remove-FakeTree {
-    foreach ($p in $script:planted) { try { if (-not $p.HasExited) { $p.Kill() } } catch {} }
+    foreach ($p in $script:planted) { try { if (-not $p.HasExited) { $p.Kill(); [void]$p.WaitForExit(5000) } } catch {} }
+    if (Test-Path -LiteralPath $heldBase) {
+        $hwRoot = Join-Path $heldBase 'w1'
+        if (Test-Path -LiteralPath $hwRoot) { Remove-AcceptanceWorkerRoot -Root $hwRoot }
+        [IO.Directory]::Delete($heldBase, $true)
+    }
+    if (Test-Path -LiteralPath $fakeHeld) { Remove-ApLinkTree $fakeHeld }
     if (Test-Path -LiteralPath $wbase) {
         foreach ($w in (Get-ChildItem -LiteralPath $wbase -Directory -Force)) {
             if ($w.Name -like '*-local') { [IO.Directory]::Delete($w.FullName, $true) }
@@ -260,6 +268,44 @@ try {
     Check 'B7 the link-tree delete refuses a tree holding a junction (it would follow it)' `
         ($refused -and (Test-Path (Join-Path $fake 'src\a.txt'))) ''
     Remove-ApJunction (Join-Path $trap 'link'); [IO.Directory]::Delete($trap, $true)
+
+    # T3121: a test process leaked from an earlier run is still running the
+    # repo's exe, and the repo was rebuilt since - so the worker mirror's hard
+    # link is the LAST name of a mapped image, which Windows will not delete.
+    # The sync used to die there with a raw "Access denied" and no verdict.
+    # Its own throwaway repo: worker 1/2 above also link the fixture exe, and
+    # the planted shape needs the probe's link to be the only one left.
+    New-Item -ItemType Directory -Force (Join-Path $fakeHeld 'zig-out\bin') | Out-Null
+    Write-Fixture (Join-Path $fakeHeld 'build.zig') 'build'
+    $heldRepoExe = Join-Path $fakeHeld 'zig-out\bin\ghoztty.exe'
+    Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $heldRepoExe
+    $hw = Join-Path $heldBase 'w1'
+    [void](Sync-AcceptanceWorkerRoot -Repo $fakeHeld -Root $hw)
+    $psiH = New-Object System.Diagnostics.ProcessStartInfo -ArgumentList $heldRepoExe, '-n 120 127.0.0.1'
+    $psiH.UseShellExecute = $false; $psiH.CreateNoWindow = $true; $psiH.RedirectStandardOutput = $true
+    # The image is mapped by CreateProcess itself, before Start returns.
+    $held = [System.Diagnostics.Process]::Start($psiH); $planted += $held
+    # The "rebuild": the repo's name is deletable while the mirror's survives.
+    [IO.File]::Delete($heldRepoExe)
+    Copy-Item (Join-Path $env:SystemRoot 'System32\PING.EXE') $heldRepoExe
+    $rawDenied = $false
+    try { [IO.File]::Delete((Join-Path $hw 'zig-out\bin\ghoztty.exe')) } catch { $rawDenied = $true }
+    Check 'B8 planted: the mirror''s link is the last name of a running image and cannot be deleted (negative control)' `
+        ($rawDenied -and -not $held.HasExited) "denied=$rawDenied running=$(-not $held.HasExited)"
+    $noTrashMsg = ''
+    try { Remove-ApLinkTree -Path (Join-Path $hw 'zig-out') -HolderRoots @((Join-Path $fakeHeld 'zig-out')) } catch { $noTrashMsg = $_.Exception.Message }
+    Check 'B9 without a trash dir the delete refuses naming the holding process (pid and image), not a raw Access denied' `
+        ($noTrashMsg -match "pid $($held.Id) " -and $noTrashMsg -match [regex]::Escape($heldRepoExe)) $noTrashMsg
+    $syncOut = @(Sync-AcceptanceWorkerRoot -Repo $fakeHeld -Root $hw 6>&1 | ForEach-Object { "$_" })
+    $heldTrash = Join-Path $heldBase '.trash'
+    $trashed = @(Get-ChildItem -LiteralPath $heldTrash -File -Force -ErrorAction SilentlyContinue)
+    $warn = @($syncOut | Where-Object { $_ -match 'WARNING' }) -join ' '
+    Check 'B10 the sync moves the held link aside, relinks the new build, and warns naming the holder' `
+        ($trashed.Count -eq 1 -and $trashed[0].Name -like '*-ghoztty.exe' -and (Test-Path (Join-Path $hw 'zig-out\bin\ghoztty.exe')) -and
+        ($syncOut -contains '1') -and $warn -match "pid $($held.Id) ") "trash=$($trashed.Count) out=$($syncOut -join ' | ')"
+    $held.Kill(); [void]$held.WaitForExit(5000)
+    [void](Sync-AcceptanceWorkerRoot -Repo $fakeHeld -Root $hw)
+    Check 'B11 once the holder exits, the next sync empties the trash' (-not (Test-Path -LiteralPath $heldTrash)) ''
 
     # ---- C: the planted overlap -----------------------------------------------------
     $exe1 = Join-Path $w1 'zig-out\bin\ghoztty.exe'

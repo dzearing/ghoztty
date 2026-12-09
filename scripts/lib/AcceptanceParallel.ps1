@@ -342,12 +342,106 @@ function Remove-ApLinkTree {
     symlink is fine - deleting it removes the link, never its target - and the
     real zig-out has two (lib\libghostty-vt*.dylib).
     #>
-    param([Parameter(Mandatory = $true)][string]$Path)
+    param(
+        [Parameter(Mandatory = $true)][string]$Path,
+        # T3121: where a file that cannot be deleted is moved instead. Without
+        # it, such a file throws a message naming the processes that hold it.
+        [string]$TrashDir,
+        # Where the holders are looked for: image paths under these directories.
+        [string[]]$HolderRoots = @()
+    )
     if (-not (Test-Path -LiteralPath $Path)) { return }
     if (Test-ApReparsePoint $Path) { throw "Remove-ApLinkTree refuses '$Path': it is a reparse point" }
     $rp = @(Get-ChildItem -LiteralPath $Path -Recurse -Directory -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue)
     if ($rp.Count -gt 0) { throw "Remove-ApLinkTree refuses '$Path': it contains reparse point $($rp[0].FullName)" }
-    [IO.Directory]::Delete($Path, $true)
+    try {
+        [IO.Directory]::Delete($Path, $true)
+        return
+    } catch {
+        $first = $_.Exception.Message
+    }
+    # T3121. One file would not go. The shape that does this: a test process
+    # leaked from an earlier run (an agent reparented away from its script) is
+    # still running the image this tree links to, and the real zig-out has been
+    # rebuilt since - so the mirror's link is now the LAST name of a mapped
+    # image, which Windows refuses to delete ("Access denied") while it is
+    # mapped. Renaming that last name is allowed, so the file is moved aside
+    # and the tree is deleted around it; the trash is emptied by a later run
+    # once the holder has exited. Nothing is killed: a process running out of
+    # the real zig-out may be somebody's dev window, and only its owner knows.
+    $stuck = @()
+    foreach ($f in @(Get-ChildItem -LiteralPath $Path -Recurse -File -Force -ErrorAction SilentlyContinue)) {
+        try { [IO.File]::Delete($f.FullName) } catch { $stuck += $f }
+    }
+    $moved = @()
+    foreach ($f in $stuck) {
+        $holders = @(Get-ApImageHolders -Leaf $f.Name -Roots (@($HolderRoots) + @($Path)))
+        $who = if ($holders.Count -gt 0) {
+            ($holders | ForEach-Object { "pid $($_.Id) $($_.Path) (started $($_.Started))" }) -join '; '
+        } else { 'no process found running an image of that name under the repo or worker zig-out' }
+        if (-not $TrashDir) {
+            throw "Remove-ApLinkTree: '$($f.FullName)' cannot be deleted - it is held by a running process: $who. Stop that process (by its ExecutablePath) and run again."
+        }
+        New-Item -ItemType Directory -Force $TrashDir | Out-Null
+        $to = Join-Path $TrashDir ("{0}-{1}" -f ([guid]::NewGuid().ToString('N').Substring(0, 8)), $f.Name)
+        try {
+            [IO.File]::Move($f.FullName, $to)
+        } catch {
+            throw "Remove-ApLinkTree: '$($f.FullName)' can be neither deleted nor moved aside ($($_.Exception.Message)) - it is held by a running process: $who. Stop that process (by its ExecutablePath) and run again."
+        }
+        $moved += [pscustomobject]@{ File = $f.FullName; To = $to; Holders = $who }
+        Write-Host "  WARNING: $($f.FullName) is held by a running process - $who. Moved aside to $to; a later run deletes it once that process exits. A test process outliving its script is a leak: find which script started it (T3121)." -ForegroundColor Yellow
+    }
+    try {
+        [IO.Directory]::Delete($Path, $true)
+    } catch {
+        throw "Remove-ApLinkTree: '$Path' still cannot be deleted after moving aside $($moved.Count) held file(s): $($_.Exception.Message) (first error: $first)"
+    }
+}
+
+function Get-ApImageHolders {
+    <#
+    .SYNOPSIS
+    Running processes whose image is named -Leaf and lives under one of -Roots,
+    as { Id; Path; Started }. The holders of a file Remove-ApLinkTree cannot
+    delete (T3121). No WMI (T2010), so no command line: the pid, the image
+    path and the start time are what identify the leaked process.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Leaf,
+        [string[]]$Roots = @()
+    )
+    $prefixes = @($Roots | Where-Object { $_ } | ForEach-Object { $_.TrimEnd('\') + '\' })
+    foreach ($p in [System.Diagnostics.Process]::GetProcesses()) {
+        try {
+            $path = [ApProc]::ImagePath($p.Id)
+            if (-not $path) { continue }
+            if (-not ((Split-Path -Leaf $path) -ieq $Leaf)) { continue }
+            $under = $false
+            foreach ($pre in $prefixes) { if ($path.StartsWith($pre, [StringComparison]::OrdinalIgnoreCase)) { $under = $true; break } }
+            if (-not $under) { continue }
+            $started = ''
+            try { $started = $p.StartTime.ToString('yyyy-MM-dd HH:mm:ss') } catch {}
+            [pscustomobject]@{ Id = $p.Id; Path = $path; Started = $started }
+        } finally { $p.Dispose() }
+    }
+}
+
+function Clear-ApTrash {
+    <#
+    .SYNOPSIS
+    Delete what Remove-ApLinkTree moved aside, best-effort: a file whose holder
+    is still running stays for the next run. Returns the number still held.
+    #>
+    param([Parameter(Mandatory = $true)][string]$TrashDir)
+    if (-not (Test-Path -LiteralPath $TrashDir)) { return 0 }
+    if (Test-ApReparsePoint $TrashDir) { throw "Clear-ApTrash refuses '$TrashDir': it is a reparse point" }
+    $left = 0
+    foreach ($f in @(Get-ChildItem -LiteralPath $TrashDir -File -Force -ErrorAction SilentlyContinue)) {
+        try { [IO.File]::Delete($f.FullName) } catch { $left++ }
+    }
+    if ($left -eq 0) { try { [IO.Directory]::Delete($TrashDir, $false) } catch {} }
+    return $left
 }
 
 function New-ApLinkTree {
@@ -421,9 +515,13 @@ function Sync-AcceptanceWorkerRoot {
         elseif (-not $e.PSIsContainer) { Remove-Item -LiteralPath $e.FullName -Force }
     }
     $zo = Join-Path $Root 'zig-out'
-    Remove-ApLinkTree $zo
-    $linked = 0
     $srcZo = Join-Path $Repo 'zig-out'
+    # T3121: held files go to a trash beside the worker roots (same volume, so
+    # the move is a rename), emptied here on every later sync.
+    $trash = Join-Path (Split-Path -Parent $Root) '.trash'
+    [void](Clear-ApTrash -TrashDir $trash)
+    Remove-ApLinkTree -Path $zo -TrashDir $trash -HolderRoots @($srcZo)
+    $linked = 0
     if (Test-Path -LiteralPath $srcZo) { $linked = New-ApLinkTree -Source $srcZo -Dest $zo }
     return $linked
 }

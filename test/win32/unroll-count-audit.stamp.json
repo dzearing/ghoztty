@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-09T12:28:07-08:00",
-    "commit":  "c36d8903e7",
+    "generated":  "2026-12-09T12:44:20-08:00",
+    "commit":  "326d388acd",
     "uncommitted":  [
-                        "scripts/perf-baseline.ps1"
+                        "scripts/lib/AcceptanceParallel.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -67,7 +67,7 @@
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
                   "scripts/ledger-dupes.ps1":  "925bdaab83d54c0917554c09d98a48f3fb90e26c6e1c89be2d2570d6dbb224e2",
                   "scripts/lib/AcceptanceFresh.ps1":  "6cca87511a61fdad80d2a407552895a85edd2134a0e0426cd6fa0f37ad055f8b",
-                  "scripts/lib/AcceptanceParallel.ps1":  "d92236aa748b8ce95aa5f80ff1d7d2555c66fbade2df466e167d1d8a56cdfa0c",
+                  "scripts/lib/AcceptanceParallel.ps1":  "45de96a2413bb3f1799a5287a73e38045d4e9b1ebb57d600089b4ddb68d7e638",
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/ArpVersion.ps1":  "dbeb04f3e14abfdef93e62eb5863b58f6f57bbba814b80607cd2e0194922e9e6",
                   "scripts/lib/BuildCache.ps1":  "14dd97677fbcf5fdc56626b738642e1760a404a04bc2f66dbdc6468d7e0810ff",
