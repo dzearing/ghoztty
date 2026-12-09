@@ -268,6 +268,7 @@ const tab_color = @import("tab_color.zig");
 const utf16_text = @import("utf16_text.zig");
 const title_font = @import("title_font.zig");
 const title_spinner = @import("title_spinner.zig");
+const tab_title_width = @import("tab_title_width.zig");
 const window_memory = @import("window_memory.zig");
 const window_placement = @import("window_placement.zig");
 const pane_id = @import("../ipc/pane_id.zig");
@@ -718,6 +719,11 @@ tab_title_pinned: [MAX_TABS]bool = [_]bool{false} ** MAX_TABS,
 /// A tab widens the instant its title needs the room and narrows only when
 /// `tab_sticky_key` below says the strip was re-fitted; see that field.
 tab_sticky_w: [MAX_TABS]i32 = [_]i32{0} ** MAX_TABS,
+
+/// Each tab's last measured title width and the key it was measured under
+/// (T3117), so a strip paint only calls `GetTextExtentPoint32W` for the tabs
+/// whose title, bell prefix, font or scale actually moved.
+tab_title_widths: tab_title_width.Cache(MAX_TABS) = .{},
 
 /// The strip geometry `tab_sticky_w` was fitted to. `null` — or any
 /// disagreement with the strip being painted — re-fits every tab to its
@@ -22174,14 +22180,32 @@ fn paintTabBar(self: *Window, hdc_screen: w32.HDC) void {
     // it (T60). Measuring the raw string here would keep the chiclet — and
     // the "+" and every tab right of it — re-sizing on every spinner frame
     // even though the text itself no longer moved.
+    //
+    // T3117: and only for the tabs whose measured string, font or scale moved
+    // since the last paint. A spinner title repaints the strip ten times a
+    // second; before the cache every tab was re-measured on each of them.
     const em = self.titleFontEm();
+    const TitleMeasure = struct {
+        win: *const Window,
+        dc: w32.HDC,
+        em: i32,
+        pub fn measure(c: @This(), i: usize) i32 {
+            return textWidth(c.dc, c.win.tabBellPrefix(i)) +
+                measureTitleText(c.dc, c.win.tab_titles[i][0..c.win.tab_title_lens[i]], c.em);
+        }
+    };
+    const measure_ctx: TitleMeasure = .{ .win = self, .dc = mem_dc, .em = em };
+    const font_key: usize = if (self.tab_font) |f| @intFromPtr(f) else 0;
     var prefer: [MAX_TABS]i32 = undefined;
     for (0..self.tab_count) |i| {
-        const title_len = self.tab_title_lens[i];
-        prefer[i] = m.preferredWidth(
-            textWidth(mem_dc, self.tabBellPrefix(i)) +
-                measureTitleText(mem_dc, self.tab_titles[i][0..title_len], em),
+        const key = tab_title_width.keyFor(
+            self.tabBellPrefix(i),
+            self.tab_titles[i][0..self.tab_title_lens[i]],
+            font_key,
+            em,
+            self.scale,
         );
+        prefer[i] = m.preferredWidth(self.tab_title_widths.width(i, key, measure_ctx));
     }
     // NOT `client_w` when the caption shares this row (T205): the run has to
     // stop at the seam, and `stripClientWidth` is the one place that width is

@@ -549,6 +549,10 @@ test {
     // Pure win32 tab-strip geometry (T202), same no-OS-imports deal.
     _ = @import("win32/tab_strip_layout.zig");
 
+    // Pure win32 per-tab title-width cache — which strip paints re-measure a
+    // title (T3117), same no-OS-imports deal.
+    _ = @import("win32/tab_title_width.zig");
+
     // Pure win32 tab-tooltip text derivation — home→~ and middle-component
     // elision (T447), same no-OS-imports deal.
     _ = @import("win32/tab_tooltip.zig");
