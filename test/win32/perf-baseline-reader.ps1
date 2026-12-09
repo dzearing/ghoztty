@@ -24,6 +24,8 @@
   scripts\lib\PerfRunSummary.ps1, a compare that widens busy CPU to the
   measured run spread (and a negative control without one), the single-run
   note, and the missing-metric count that once printed "191 of 11".
+  Section H (T3116) is the display gate: a forced-dark display refuses the
+  run with exit 3 before anything launches.
 
   Pure logic: no exe, no window, no agent. ASCII-only by design.
 
@@ -266,6 +268,39 @@ public static class T3111Spi {
     $last = @($b15.Lines | Where-Object { $_ -like 'COMPARE *' }) | Select-Object -Last 1
     $m = [regex]::Match("$last", '(\d+) of (\d+) metrics out')
     Assert 'G13 on real baselines the OUT count never exceeds the total' (-not $m.Success -or [int]$m.Groups[1].Value -le [int]$m.Groups[2].Value) "got: $last"
+
+    # --- H. the display gate (T3116) ------------------------------------
+    # With the monitor asleep the GL driver spin-waits on occluded presents:
+    # 54.6% resize CPU lit vs 343% dark, same binary. A dark display must
+    # refuse the run before anything launches (exit 3), for one build and for
+    # Both; -PrintExe stays open so section E works on a dark box.
+    ''
+    '-- H. the display gate'
+    $saved = $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE
+    try {
+        foreach ($state in @('off', 'dimmed')) {
+            $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $state
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            $h = Invoke-Pb @('-Build', 'Release', '-Phase', 'idle', '-Out', (Join-Path $work "h-$state.json"))
+            $sw.Stop()
+            Assert "H1 a $state display refuses a one-build run with exit 3" ($h.Exit -eq 3) "exit $($h.Exit): $(($h.Lines | Select-Object -Last 2) -join ' | ')"
+            Assert "H2 and says why, naming the state" (@($h.Lines | Where-Object { $_ -like "PERF BASELINE REFUSED: the display is $state*" }).Count -eq 1) ''
+            Assert "H3 and launched nothing (no result file, under 30 s)" (-not (Test-Path (Join-Path $work "h-$state.json")) -and $sw.Elapsed.TotalSeconds -lt 30) "$([int]$sw.Elapsed.TotalSeconds)s"
+        }
+        $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'off'
+        $hb = Invoke-Pb @('-Build', 'Both', '-Phase', 'idle', '-Out', (Join-Path $work 'h-both.json'))
+        Assert 'H4 -Build Both is refused at the parent too' ($hb.Exit -eq 3 -and -not (Test-Path (Join-Path $work 'h-both.json'))) "exit $($hb.Exit)"
+        $hp = Invoke-Pb @('-Build', 'Release', '-PrintExe')
+        Assert 'H5 -PrintExe still answers on a dark display' ($hp.Exit -eq 0 -and @($hp.Lines | Where-Object { $_ -like 'PERF BASELINE EXE: *' }).Count -eq 1) "exit $($hp.Exit)"
+        # Control: a lit display passes the gate (-PrintExe is the only way
+        # past it that launches nothing, so prove the gate's 'on' arm by
+        # source: the refusal set is exactly off + dimmed).
+        $src = Get-Content -Raw $pb
+        Assert 'H6 control: only off and dimmed are dark' ($src -match "\`$script:DisplayDark = @\('off', 'dimmed'\)") ''
+        Assert 'H7 a run that went dark mid-way is flagged in its result' ($src -match '\$result\.display\.error = ') ''
+    } finally {
+        if ($null -eq $saved) { Remove-Item env:GHOZTTY_TEST_FORCE_DISPLAY_STATE -ErrorAction SilentlyContinue } else { $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $saved }
+    }
 
     Complete-TestBody
 }

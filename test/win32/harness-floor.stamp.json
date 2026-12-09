@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-09T05:26:24-08:00",
-    "commit":  "c542944d20",
+    "generated":  "2026-12-09T08:46:40-08:00",
+    "commit":  "f646505387",
     "uncommitted":  [
-                        "test/win32/edge-drag-rate.ps1"
+                        "test/win32/perf-baseline-reader.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -477,7 +477,7 @@
                   "test/win32/parity-tasks-seat.ps1":  "0c0db7bc1fd5cf4fb6497dd92b6147a25d1654393424250b87cd63f3c3c67600",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2",
-                  "test/win32/perf-baseline-reader.ps1":  "9622bb80aa025d3a7bb4cc71f615e41cc6c2e097e42fb60eb6893bc5116d6cd4",
+                  "test/win32/perf-baseline-reader.ps1":  "02f9c62e6a42d1a6fd37c0d07e504e8ef770bf917f8d036fea8ca91041574f45",
                   "test/win32/persistence-flag.ps1":  "5546742819ff4ac654a77cdeda8413c2490ae73292f969adeaa2278f49f8d90f",
                   "test/win32/persistence-restore.ps1":  "2e137e80ddda5e1e6a07cc2eaa33fee12db3bb237b423c531013fb07c8e93dd4",
                   "test/win32/persistent-state.ps1":  "f5e97ca7b058c447addf8a4a3b475ec5ecdd29ffcbc3286792e340fe7b6cd22c",

@@ -136,7 +136,13 @@ param(
     [switch]$SelfTest,
     # T3880: print the ghoztty.exe this run would measure and exit, launching
     # nothing - how test\win32\perf-baseline-reader.ps1 proves -Exe is honoured.
-    [switch]$PrintExe
+    [switch]$PrintExe,
+    # T3116: measure even with the display off or dimmed. With the monitor
+    # asleep every present is OCCLUDED and the GL driver spin-waits in its
+    # swap: on 2026-12-09 the same release binary read 54.6% resize CPU with
+    # the display lit and 343% asleep. A run without this switch refuses to
+    # start on a dark display and flags one that went dark under it.
+    [switch]$AllowDisplayOff
 )
 
 $ErrorActionPreference = 'Stop'
@@ -301,6 +307,18 @@ $Out = [IO.Path]::GetFullPath($Out)
 New-Item -ItemType Directory -Force (Split-Path $Out -Parent) | Out-Null
 $commit = (& git -C $repo rev-parse --short HEAD 2>$null)
 
+# T3116: the display gate. Every CPU, wakeup and GPU number this script takes
+# is a measurement of the box, not the app, while the display is dark (see
+# -AllowDisplayOff). 'unknown' (no reading, e.g. a remote session) is recorded
+# rather than refused, so a box that cannot answer still measures.
+. (Join-Path $repo 'test\win32\lib\UserPresence.ps1')
+$script:DisplayDark = @('off', 'dimmed')
+$displayStart = Get-DisplayState
+if (-not $SelfTest -and -not $PrintExe -and -not $AllowDisplayOff -and $script:DisplayDark -contains $displayStart) {
+    Write-Host "PERF BASELINE REFUSED: the display is $displayStart - with the monitor asleep every present is occluded and the GL driver spin-waits, so CPU reads several times high (T3116: 54.6% lit vs 343% asleep, same binary). Measure with the display lit, or pass -AllowDisplayOff to record the dark-display cost on purpose."
+    exit 3
+}
+
 # ---------------------------------------------------------------- both
 # Each build runs in its own child process: isolation is process-wide env
 # (pipe suffix, agent lineage, LOCALAPPDATA), so one process per build is the
@@ -319,6 +337,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
         if ($BusyPersistence) { $childArgs += '-BusyPersistence' }
+        if ($AllowDisplayOff) { $childArgs += '-AllowDisplayOff' }
         if ($SampleAgent) { $childArgs += @('-SampleAgent', ([IO.Path]::ChangeExtension([IO.Path]::GetFullPath($SampleAgent), ".$($b.ToLower()).json"))) }
         Write-Host "== $b build"
         & powershell @childArgs
@@ -2278,6 +2297,15 @@ try {
 $fgSeen = @(Stop-TestForegroundWatch)
 $leaked = @(Get-TestLaunchedPids | Where-Object { $fgSeen -contains $_ })
 if ($leaked.Count) { $failed = $true; $result.foreground_leak = "test-desktop pids reached the interactive foreground: $($leaked -join ',')" }
+
+# T3116: a display that went dark DURING the run (the monitor's sleep timer
+# fires minutes in) invalidates it as surely as one dark at the start.
+$displayEnd = Get-DisplayState
+$result.display = [ordered]@{ start = $displayStart; end = $displayEnd; allowed_dark = [bool]$AllowDisplayOff }
+if (-not $AllowDisplayOff -and $script:DisplayDark -contains $displayEnd) {
+    $failed = $true
+    $result.display.error = "the display was $displayEnd at the end of the run: CPU and GPU numbers taken while it was dark measure the GL driver's occluded spin, not the app (T3116)"
+}
 
 $doc = [ordered]@{
     schema = 'ghoztty-perf-baseline/1'
