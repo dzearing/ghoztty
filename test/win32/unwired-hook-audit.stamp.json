@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-08T16:07:45-08:00",
-    "commit":  "38d21d6f8b",
+    "generated":  "2026-12-08T16:29:57-08:00",
+    "commit":  "c7beb047fe",
     "uncommitted":  [
 
                     ],
@@ -1350,7 +1350,7 @@
                   "test/win32/arp-sweep.ps1":  "97c08fac944b2ce622e5817dc673c0f22b7ecea06d9485c2628fb24c9985c1eb",
                   "test/win32/arp-version.ps1":  "3f483140196d74ac80c620bbde5f25e6bdb07cfa0e7891c50a5bd6e0dea73d51",
                   "test/win32/asserted-nothing.ps1":  "be40d2243ea5c88112defb0db0f1c3dd784ff6d3c204ba8cecb85eade51a370a",
-                  "test/win32/atlas-trim.ps1":  "4c848266bf9ac4d86372915f83ed14459a6f5a6fe59332cc06b67996dbe4c965",
+                  "test/win32/atlas-trim.ps1":  "c0f5bc6de9a5b8061bb31d83c00b9b01e76465dcc5c012a43c3296620c380c30",
                   "test/win32/auto-launch-cwd.ps1":  "002e496da7dca52636d1c20a319e19963bf5f7f6621d9d517b71aa7ea748d11a",
                   "test/win32/background-blur.ps1":  "c4a411f5ca266d92e4a2878a47879d3219e481e9408210538698a5c37eaf236b",
                   "test/win32/background-window-frame.ps1":  "558f33f7cd12663f4fba03479038e7cc924b5fb119da50efc006958b278f7791",
