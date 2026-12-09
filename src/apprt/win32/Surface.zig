@@ -3096,6 +3096,16 @@ pub fn windowHidden(self: *const Surface) bool {
     return self.window_hidden.load(.acquire);
 }
 
+/// Renderer thread: is the pane's top-level window minimized? A hidden
+/// release then keeps the swap chain whole (T3091): the taskbar and Alt+Tab
+/// previews of a minimized window are what still show its picture, so only
+/// a pane hidden inside a window - a background tab, a parked workspace -
+/// shrinks it.
+pub fn windowMinimized(self: *const Surface) bool {
+    const top = self.parent_window.hwnd orelse return false;
+    return w32.IsIconic(top) != 0;
+}
+
 pub fn heroSnapWanted(self: *Surface) ?SnapReq {
     if (!self.snap_requested.load(.acquire)) return null;
     self.snap_mutex.lock();

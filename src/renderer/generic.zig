@@ -1614,7 +1614,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                         self.shaders.pipelines.bg_color,
                     );
                 }
-                self.api.hiddenTargetsReleased();
+                self.api.hiddenTargetsReleased(reason == .hidden);
                 self.redraw_after_release = true;
                 self.release_reason = reason;
                 log.info("released {s} render targets ({}x{}) targets={}KB atlases={}KB", .{

@@ -44,6 +44,8 @@
 #   S2  restored, it redraws in full
 #   S3  and every pane captures with text
 #   T1  a tab sent behind another releases every one of its panes (T2975)
+#   T2  and each shrinks its swap chain (T3091; none under
+#       GHOZTTY_HIDDEN_SWAP_SHRINK=0, the baseline run)
 #   T3  brought back, every pane redraws in full
 #   T4  and captures with text at its width (the tab strip shortens it)
 #
@@ -351,12 +353,21 @@ try {
         if ($visible.Count -lt 1) { throw 'T: no visible pane to send the tab keys to' }
         $relT = Get-LogCount 'released hidden render targets'
         $drwT = Get-LogCount 'redrawing after a hidden release'
+        $shrT = Get-LogCount "hidden pane's swap chain shrunk"
         $front = Wait-Settled $appPid 'tab 1 in front'
         [void](Send-TestKeys -Window ([IntPtr]$top) -Target ([IntPtr]$visible[0].Hwnd) -Key F9)
         Start-Sleep -Seconds 4
         $behind = Wait-Settled $appPid 'tab 1 behind'
         $relT2 = Get-LogCount 'released hidden render targets'
         Assert (($relT2 - $relT) -ge $panes.Count) "T1 opening a second tab releases every pane of the first ($($relT2 - $relT) of $($panes.Count) log lines)"
+        # T3091: and each of them shrinks its swap chain too, unless the run
+        # opted out (GHOZTTY_HIDDEN_SWAP_SHRINK=0, the A/B baseline).
+        $shrT2 = Get-LogCount "hidden pane's swap chain shrunk"
+        if ($env:GHOZTTY_HIDDEN_SWAP_SHRINK -eq '0') {
+            Assert (($shrT2 - $shrT) -eq 0) "T2 opted out: no swap chain shrinks ($($shrT2 - $shrT) log lines)"
+        } else {
+            Assert (($shrT2 - $shrT) -ge $panes.Count) "T2 every pane sent behind shrinks its swap chain ($($shrT2 - $shrT) of $($panes.Count) log lines)"
+        }
         # Reported, not scored: the new tab's own pane takes a full-window
         # target, staging texture and swap chain in the same step, so the
         # delta mixes what was given back with what was taken. The release

@@ -1,14 +1,14 @@
 {
     "guard":  "cursor-blink-redraw",
     "script":  "test/win32/cursor-blink-redraw.ps1",
-    "generated":  "2026-12-08T16:14:10-08:00",
-    "commit":  "38d21d6f8b",
+    "generated":  "2026-12-08T17:19:14-08:00",
+    "commit":  "bddf441a7c",
     "uncommitted":  [
                         "src/renderer/generic.zig"
                     ],
     "files":  {
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
-                  "src/renderer/generic.zig":  "33687905f4404cf194df673536f72dacf14dd8b9decf373f6c5205d869893768",
+                  "src/renderer/generic.zig":  "ea69bddb4fb081636333f83c7947bcf99e4b14c8117ac36358cd3d3686b5318e",
                   "src/renderer/Thread.zig":  "2ee0ecde5729b9e6bd5f1cb7bbfd166ff964bf27382be7abed9e2e98e6389cea",
                   "test/win32/cursor-blink-redraw.ps1":  "5c7725e905ad660031583cb9a2058be442b6df96c4c7b18f24f4a0be372f4e34"
               },

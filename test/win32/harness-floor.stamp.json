@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-08T16:27:30-08:00",
-    "commit":  "38d21d6f8b",
+    "generated":  "2026-12-08T17:39:46-08:00",
+    "commit":  "bddf441a7c",
     "uncommitted":  [
-                        "test/win32/atlas-trim.ps1"
+                        "test/win32/hidden-window-memory.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -230,7 +230,7 @@
                   "test/win32/hidden-new-pane.ps1":  "1192e0662e8a0cbf535aef417599a508c08da55ae617584bad11fe95c49c1034",
                   "test/win32/hidden-title.ps1":  "ba19c0ded6b798a6fe069c2e9ce5ce9845a94f0c994bd29356d56977955cabcb",
                   "test/win32/hidden-viewer.ps1":  "dcf34bc6615367d9f76b7a5635a8738fc77cb2a6dc377d80424d366aba94ba70",
-                  "test/win32/hidden-window-memory.ps1":  "03bd8cd23d538c22f00944ffc334d289a006f7bfa62c85ecbb6fb5dc493b94bd",
+                  "test/win32/hidden-window-memory.ps1":  "e2abd94b3306126e83077462fbf959a9f990c28d4ea369e87950e4765719e7fe",
                   "test/win32/history-guard-flavor.ps1":  "0411d42ec5a55b477b15fa43913be4af394a38941e274cff9ecdfe0610ac5dd1",
                   "test/win32/holder-adopt.ps1":  "15d0d36604b9c380935b1737292bf96ab3a986b058db3550114556a780cd5032",
                   "test/win32/holder-durable.ps1":  "97592f6b6d4919077d068098a1f0a16fa6ce8995628f53d202a62ec61000b3bd",

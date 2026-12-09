@@ -1,21 +1,23 @@
 {
     "guard":  "hidden-window-memory",
     "script":  "test/win32/hidden-window-memory.ps1",
-    "generated":  "2026-12-02T06:30:58-08:00",
-    "commit":  "3f27ba25ad",
+    "generated":  "2026-12-08T16:57:06-08:00",
+    "commit":  "bddf441a7c",
     "uncommitted":  [
-                        "src/renderer/generic.zig"
+                        "src/renderer/generic.zig",
+                        "src/renderer/OpenGL.zig",
+                        "test/win32/hidden-window-memory.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/occlusion.zig":  "6f49e880e753900a0ef7cc46d71a50237bb9159af49bb2ddf3f66a426c7caa24",
-                  "src/renderer/generic.zig":  "0dfb2d38d711e73121821468326181656a0e044c7734c41d42d187ed4cfc6be3",
-                  "src/renderer/OpenGL.zig":  "a4ec27197e65720be0b08bd641e516273d28797314489c623302a4709f3e27ed",
-                  "test/win32/hidden-window-memory.ps1":  "03bd8cd23d538c22f00944ffc334d289a006f7bfa62c85ecbb6fb5dc493b94bd",
+                  "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
+                  "src/renderer/generic.zig":  "ea69bddb4fb081636333f83c7947bcf99e4b14c8117ac36358cd3d3686b5318e",
+                  "src/renderer/OpenGL.zig":  "68c1fe7f38cacd701b8e0bf32d3fb580d4238a412de685b7344808897d8c8353",
+                  "test/win32/hidden-window-memory.ps1":  "e2abd94b3306126e83077462fbf959a9f990c28d4ea369e87950e4765719e7fe",
                   "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012"
               },
     "code":  {
-                 "test/win32/hidden-window-memory.ps1":  "code1:e444f7ec65a9f402d4a3ef176429c3139d83010e8f3355224cdef87b5a278275",
+                 "test/win32/hidden-window-memory.ps1":  "code1:bed6d36ac6fd2844d977ef2e37aca75375f56cfdfda2af356a085038cfc9cb50",
                  "test/win32/lib/MemoryVerdictShape.ps1":  "code1:a466d84d70e51b0221a84df86d30c2de7ab03e971aefbf01aa1274ee17d604db",
                  "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f"
              }

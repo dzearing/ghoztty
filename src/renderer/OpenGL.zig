@@ -1847,6 +1847,23 @@ pub fn queueAppThreadRelease(self: *const OpenGL) bool {
 }
 
 pub const idle_release_knob = "GHOZTTY_IDLE_FRAME_RELEASE";
+pub const hidden_swap_shrink_knob = "GHOZTTY_HIDDEN_SWAP_SHRINK";
+
+/// Read once per process: a hidden pane's swap chain shrinks (T3091) unless
+/// the knob says off - the same off values as the idle release's.
+fn hiddenSwapShrinkEnabled() bool {
+    const S = struct {
+        var once = std.once(read);
+        var on: bool = true;
+        fn read() void {
+            const raw = std.process.getEnvVarOwned(std.heap.page_allocator, hidden_swap_shrink_knob) catch return;
+            defer std.heap.page_allocator.free(raw);
+            on = idleReleaseKnobOn(raw);
+        }
+    };
+    S.once.call();
+    return S.on;
+}
 
 /// Read once per process: on unless the knob says off.
 fn idleReleaseEnabled() bool {
@@ -1923,14 +1940,24 @@ pub fn dropReleasedFrameRefs(self: *const OpenGL, target: Target, pipeline: Pipe
 /// The renderer freed the targets (`releaseFrameResources`): the one recorded
 /// here is gone, so nothing may present or capture it again. The next frame
 /// draws in full and records a new one.
-pub fn hiddenTargetsReleased(self: *OpenGL) void {
+pub fn hiddenTargetsReleased(self: *OpenGL, hidden: bool) void {
     self.last_target = null;
     // T2975: the composition path's GL->D3D staging texture is window-sized
-    // too, and nothing reads it between frames. The swap chain stays: it
-    // holds the picture the visual (and a DWM thumbnail) still shows, so a
-    // reveal shows the old frame until the redraw lands rather than nothing.
-    // `begin` rebuilds the texture on the first frame back.
-    if (self.comp) |p| p.releaseShared();
+    // too, and nothing reads it between frames. `begin` rebuilds the texture
+    // on the first frame back.
+    if (self.comp) |p| {
+        p.releaseShared();
+        // T3091: and the swap chain's own window-sized buffers. DWM keeps the
+        // last Present on screen across the shrink, so a reveal still shows
+        // the old frame until the redraw lands; `begin` grows the chain back.
+        // Hidden only: an idle pane is on screen. And not a minimized
+        // window's panes, whose picture the taskbar preview still shows.
+        // `GHOZTTY_HIDDEN_SWAP_SHRINK=0` keeps them (the A/B of
+        // test\win32\hidden-window-memory.ps1 section T).
+        if (comptime apprt.runtime == apprt.win32) {
+            if (hidden and hiddenSwapShrinkEnabled() and !self.rt_surface.windowMinimized()) p.shrinkSwap();
+        }
+    }
     // The deletes sit in the command stream until something submits it, and
     // a hidden pane draws nothing that would: without this the driver keeps
     // the storage until the window is shown again.

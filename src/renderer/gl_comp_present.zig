@@ -1081,6 +1081,29 @@ pub const Presenter = struct {
         self.tex_h = 0;
     }
 
+    /// The pane is hidden and gave back its render targets (T3091): shrink
+    /// the swap chain's buffers to a single pixel as well. Call after
+    /// `releaseShared`, so `begin` sees `texture == null` and resizes the
+    /// chain back to the frame's size on the first frame back. What a reveal
+    /// shows until then is the frame DWM already holds: a flip-model chain's
+    /// last Present stays on screen across ResizeBuffers until the next one,
+    /// and the transform the next resize sets applies only from that Present.
+    /// A refused resize leaves the chain as it was. GL context current.
+    pub fn shrinkSwap(self: *Presenter) void {
+        if (self.texture != null or self.locked) return;
+        if (self.swap_w <= 1 and self.swap_h <= 1) return;
+        const resize = slot(*const fn (Obj, u32, u32, u32, u32, u32) callconv(.winapi) HRESULT, self.swap, slot_swapchain_resize_buffers);
+        const hr = resize(self.swap, 0, 1, 1, 0, self.swap_flags);
+        if (hr < 0) {
+            log.warn("hidden pane's swap chain refused a shrink (0x{x}); it keeps {}x{}", .{ @as(u32, @bitCast(hr)), self.swap_w, self.swap_h });
+            return;
+        }
+        log.debug("hidden pane's swap chain shrunk from {}x{}", .{ self.swap_w, self.swap_h });
+        self.swap_w = 1;
+        self.swap_h = 1;
+        self.shows_last_target = false;
+    }
+
     fn destroyShared(self: *Presenter) void {
         if (self.locked) {
             var objs = [_]HANDLE{self.registered};
