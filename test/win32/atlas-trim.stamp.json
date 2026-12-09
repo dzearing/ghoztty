@@ -1,15 +1,15 @@
 {
     "guard":  "atlas-trim",
     "script":  "test/win32/atlas-trim.ps1",
-    "generated":  "2026-12-08T17:14:59-08:00",
-    "commit":  "bddf441a7c",
+    "generated":  "2026-12-08T20:15:43-08:00",
+    "commit":  "0028511e3a",
     "uncommitted":  [
                         "src/renderer/generic.zig"
                     ],
     "files":  {
                   "src/font/Atlas.zig":  "d8953d33518163a59fc95ecc37510691f4ba93dc474de9805d1cfcdffd1d9f8e",
                   "src/font/SharedGrid.zig":  "6d4db92d0dd6d7592b63ebccfeaeea4c1db0b76fde797ea0db02c85e17ca8bb2",
-                  "src/renderer/generic.zig":  "ea69bddb4fb081636333f83c7947bcf99e4b14c8117ac36358cd3d3686b5318e",
+                  "src/renderer/generic.zig":  "fd2be3815749ad15c5cf8cafed0cbb12941d8e63f8557b6cecf8f1bd57a4447a",
                   "test/win32/atlas-trim.ps1":  "c0f5bc6de9a5b8061bb31d83c00b9b01e76465dcc5c012a43c3296620c380c30",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012"
               },

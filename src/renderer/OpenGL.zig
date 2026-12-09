@@ -188,9 +188,13 @@ pres_drops: u64 = 0,
 /// Renderer thread only.
 storage: storage_trim.Settle = .{},
 /// The frame in progress trims: `surfaceSize` found the size settled and
-/// storage oversized, so every grow-only surface this frame touches is
-/// rebuilt at a fresh allocation's size.
+/// storage oversized, and the frame redraws (`storageTrimResolve`), so every
+/// grow-only surface this frame touches is rebuilt at a fresh allocation's
+/// size.
 storage_trim_now: bool = false,
+/// `surfaceSize` found a trim due; `storageTrimResolve` takes it only if the
+/// frame redraws (T3096).
+storage_trim_due: bool = false,
 
 const DeviceState = struct {
     /// The context stopped answering: a driver reset or swap. Every GPU
@@ -1503,7 +1507,10 @@ pub fn surfaceSize(self: *OpenGL) !struct { width: u32, height: u32 } {
                 // T2974: grow-only storage trims once the size holds still.
                 const now = std.time.Instant.now() catch null;
                 self.storage.note(w, h, now);
-                self.storage_trim_now = storage_trim.enabled() and self.storage.takeTrim(now);
+                // T3096: only noted here; the frame spends a try once it
+                // knows it redraws (`storageTrimResolve`).
+                self.storage_trim_now = false;
+                self.storage_trim_due = storage_trim.enabled() and self.storage.due(now);
                 self.resize_first_frame = self.resize_prev_client != 0 and
                     self.resize_prev_client != self.drawn_client;
                 self.resize_prev_client = self.drawn_client;
@@ -1549,6 +1556,18 @@ pub fn initTarget(self: *const OpenGL, width: usize, height: usize) !Target {
 /// larger size grew it to. `generic.zig` asks before `resizeInPlace`.
 pub fn storageTrimDue(self: *const OpenGL, target: *const Target) bool {
     return self.storage_trim_now and target.oversized();
+}
+
+/// The frame in progress decided whether it redraws (T3096). A trim
+/// `surfaceSize` found due is taken only by a frame that redraws; a frame that
+/// only re-presents the last target (synchronized output, a held prompt
+/// redraw) rebuilds nothing, so it spends no try and leaves the trim for the
+/// next redraw. `generic.zig` calls this before its redraw-or-repeat branch.
+pub fn storageTrimResolve(self: *OpenGL, redraws: bool) void {
+    if (comptime apprt.runtime != apprt.win32) return;
+    const due = self.storage_trim_due;
+    self.storage_trim_due = false;
+    self.storage_trim_now = self.storage.resolve(due, redraws);
 }
 
 /// Milliseconds until this pane should draw once more to give back storage a

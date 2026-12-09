@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-08T18:36:42-08:00",
-    "commit":  "4831e436af",
+    "generated":  "2026-12-08T20:15:16-08:00",
+    "commit":  "0028511e3a",
     "uncommitted":  [
 
                     ],
@@ -1094,7 +1094,7 @@
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
-                  "src/renderer/generic.zig":  "ea69bddb4fb081636333f83c7947bcf99e4b14c8117ac36358cd3d3686b5318e",
+                  "src/renderer/generic.zig":  "fd2be3815749ad15c5cf8cafed0cbb12941d8e63f8557b6cecf8f1bd57a4447a",
                   "src/renderer/gl_comp_present.zig":  "8e89bf209a222ea189d6bb4a0558fad1f382771c562f61a2a432c8ccf1ef1f1d",
                   "src/renderer/gl_loader.zig":  "b7e23554db5e107e2874ef3ea7fa09a17ca5edf30cac049ae7b62a053df7257d",
                   "src/renderer/gl_report.zig":  "760b8add816c08d92ed20265bfe9940a2bd19f2f46ed78c035fc44763c8a2a23",
@@ -1115,7 +1115,7 @@
                   "src/renderer/metal/shaders.zig":  "0b11b90756a624e6784dad37bc375b423879d381f3b5c48674f28cd4992fee32",
                   "src/renderer/metal/Target.zig":  "85d992ee08cb21c27b84fe7c17456dc8cadd42bdc9aed21f3bec5262a2daacaf",
                   "src/renderer/metal/Texture.zig":  "73a5c2caa4cf00cff88a4136bf14c5f85b9f269a187418794af74feac7eaabbc",
-                  "src/renderer/OpenGL.zig":  "28aad1d37888db04488b41e5dd63569229882162c0e7066c12ff2d19bcb3c523",
+                  "src/renderer/OpenGL.zig":  "5e038efdec0958480134be904b502ed546bae43818c50e4ed3ef2a12c0d9a0cf",
                   "src/renderer/opengl/buffer.zig":  "754f8a7e8b6c758dd729535faef64b36a1685a878339939d81f828c91d2dcf5a",
                   "src/renderer/opengl/Frame.zig":  "e4a5a9af86f9474236f131b342023a6d63f81c6fe1e2b60f487852388d629b1c",
                   "src/renderer/opengl/Pipeline.zig":  "55aef453994afc3d382bd7acc1530b38846f0c1bc9e8830c5064aab08b3bebc3",
@@ -1133,7 +1133,7 @@
                   "src/renderer/shadertoy.zig":  "ae13286ef5418a9484d0f773ce546eac132e6c053a5549244a748d9707e61e12",
                   "src/renderer/size.zig":  "db99bca7a2b82857fc918748a6b8687745e8282ccf675fa4d2a716dad580b465",
                   "src/renderer/State.zig":  "81718b490fbd482acdd8ccc052b635647586b43b7324d7c3a80b3de2fdc4ea14",
-                  "src/renderer/storage_trim.zig":  "5faeb4a54cd520837401dd9f3ff4322f0d36d9bfe4626516d914ce12feba9126",
+                  "src/renderer/storage_trim.zig":  "58135f177a41bbf265e11381b1fd3ab85e85dd39aee560d4b5a31ddc17c86d15",
                   "src/renderer/Thread.zig":  "dc781cbd0c20683e7bca49565da278eb7e6e259f31984e84173bbdb7430d5f5d",
                   "src/renderer/upload_diff.zig":  "8bb6fef63da22a53f707f3b1d0f3cd6aeec8260f21baea53b3d35b6852237a55",
                   "src/renderer/wake_coalesce.zig":  "56c3615b0a70b6f704ac61fda870f83e3f6246b44c10d51ba94ec348b13a0db2",

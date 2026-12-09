@@ -89,6 +89,11 @@ pub const Settle = struct {
     attempts: u8 = 0,
     /// The last frame left some storage oversized (`OpenGL.noteStorage`).
     oversized: bool = false,
+    /// A trim was due on a frame that only re-presented (synchronized output,
+    /// a held prompt redraw), so it waits for the next frame that redraws
+    /// instead of waking the pane again (T3096). Cleared by any redraw or a
+    /// size change.
+    awaiting_redraw: bool = false,
 
     /// Record the size the frame in progress is drawn at.
     pub fn note(self: *Settle, w: u32, h: u32, now: ?std.time.Instant) void {
@@ -97,6 +102,37 @@ pub const Settle = struct {
         self.h = h;
         self.changed_at = now;
         self.attempts = 0;
+        self.awaiting_redraw = false;
+    }
+
+    /// Whether the frame in progress is due to trim: settled, something was
+    /// oversized, and the settle has tries left. Spends nothing; `resolve`
+    /// does, once the frame knows whether it redraws (T3096).
+    pub fn due(self: *const Settle, now: ?std.time.Instant) bool {
+        return self.dueAfter(self.elapsed(now));
+    }
+
+    pub fn dueAfter(self: *const Settle, elapsed_ns: ?u64) bool {
+        if (!self.oversized or self.attempts >= max_attempts) return false;
+        return remainingNs(elapsed_ns) == 0;
+    }
+
+    /// The frame in progress decided whether it redraws. A due trim is taken
+    /// (one try spent) only on a frame that redraws: a frame that just
+    /// re-presents the last target rebuilds no storage, and spending tries on
+    /// it let all three go in a few milliseconds while synchronized output or
+    /// a held prompt kept the pane from redrawing (T3096, audit PA-R18). Such
+    /// a trim waits for the next redraw instead. Returns whether this frame
+    /// trims.
+    pub fn resolve(self: *Settle, due_now: bool, redraws: bool) bool {
+        if (!redraws) {
+            if (due_now) self.awaiting_redraw = true;
+            return false;
+        }
+        self.awaiting_redraw = false;
+        if (!due_now) return false;
+        self.attempts += 1;
+        return true;
     }
 
     fn elapsed(self: *const Settle, now: ?std.time.Instant) ?u64 {
@@ -112,10 +148,7 @@ pub const Settle = struct {
     }
 
     pub fn takeTrimAfter(self: *Settle, elapsed_ns: ?u64) bool {
-        if (!self.oversized or self.attempts >= max_attempts) return false;
-        if (remainingNs(elapsed_ns) != 0) return false;
-        self.attempts += 1;
-        return true;
+        return self.resolve(self.dueAfter(elapsed_ns), true);
     }
 
     /// Milliseconds until a frame should come back to trim, or null when
@@ -126,6 +159,9 @@ pub const Settle = struct {
 
     pub fn dueInMsAfter(self: *const Settle, elapsed_ns: ?u64) ?u64 {
         if (!self.oversized or self.attempts >= max_attempts) return null;
+        // Parked for the next redraw (T3096): a forced frame now would only
+        // re-present again, so no timer.
+        if (self.awaiting_redraw) return null;
         return waitMs(remainingNs(elapsed_ns));
     }
 };
@@ -197,4 +233,39 @@ test "Settle: no trim mid-move, one trim once settled, re-armed by a move" {
     // The same size again is not a move.
     s.note(800, 600, null);
     try t.expectEqual(@as(u8, 1), s.attempts);
+}
+
+test "Settle.resolve: a re-present spends no try and parks the trim for the next redraw (T3096)" {
+    const t = std.testing;
+    var s: Settle = .{ .oversized = true };
+    try t.expect(s.dueAfter(settle_ns));
+
+    // Synchronized output: every forced trim frame only re-presents. None of
+    // them spends a try (before T3096 three such frames spent all three).
+    var i: u8 = 0;
+    while (i < max_attempts + 2) : (i += 1) {
+        try t.expect(!s.resolve(s.dueAfter(settle_ns), false));
+    }
+    try t.expectEqual(@as(u8, 0), s.attempts);
+    // ...and it stops waking the pane: no timer while it waits for a redraw.
+    try t.expect(s.awaiting_redraw);
+    try t.expectEqual(@as(?u64, null), s.dueInMsAfter(settle_ns));
+
+    // The next frame that redraws (output after the sync ends) trims.
+    try t.expect(s.resolve(s.dueAfter(settle_ns), true));
+    try t.expectEqual(@as(u8, 1), s.attempts);
+    try t.expect(!s.awaiting_redraw);
+    // Still oversized after it: the timer is owed again.
+    try t.expectEqual(@as(?u64, 1), s.dueInMsAfter(settle_ns));
+
+    // A re-present with nothing due parks nothing.
+    var q: Settle = .{};
+    try t.expect(!q.resolve(q.dueAfter(settle_ns), false));
+    try t.expect(!q.awaiting_redraw);
+
+    // A size change while parked restores the timer path.
+    s.awaiting_redraw = true;
+    s.note(640, 480, null);
+    try t.expect(!s.awaiting_redraw);
+    try t.expectEqual(@as(u8, 0), s.attempts);
 }

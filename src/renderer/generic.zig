@@ -2308,6 +2308,11 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 });
             }
 
+            // T3096: a storage trim is spent only on a frame that redraws.
+            if (comptime @hasDecl(GraphicsAPI, "storageTrimResolve")) {
+                self.api.storageTrimResolve(needs_redraw);
+            }
+
             if (!needs_redraw) {
                 // We still need to present the last target again, because the
                 // apprt may be swapping buffers and display an outdated frame
