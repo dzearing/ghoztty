@@ -230,6 +230,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         search_selected_match: ?renderer.Message.SearchMatch,
         search_matches_dirty: bool,
 
+        /// The regex link matches of the screen text as of the last frame
+        /// that could highlight a link. Re-collected only when the text
+        /// (or the link config) changed, so Ctrl-hovering across a pane
+        /// costs a cheap filter per frame instead of a viewport string and
+        /// every link regex per frame (T3100).
+        link_matches: link.Matches,
+
         /// The current set of cells to render. This is rebuilt on every frame
         /// but we keep this around so that we don't reallocate. Each set of
         /// cells goes into a separate shader.
@@ -922,6 +929,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 .search_matches = null,
                 .search_selected_match = null,
                 .search_matches_dirty = false,
+                .link_matches = .empty,
 
                 // Render state
                 .cells = .{},
@@ -1013,6 +1021,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             self.terminal_state.deinit(self.alloc);
             if (self.search_selected_match) |*m| m.arena.deinit();
             if (self.search_matches) |*m| m.arena.deinit();
+            self.link_matches.deinit(self.alloc);
             self.swap_chain.deinit();
 
             if (DisplayLink != void) {
@@ -1837,9 +1846,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 try self.terminal_state.update(self.alloc, state.terminal);
 
                 // If our terminal state is dirty at all we need to redo
-                // the viewport search.
+                // the viewport search, and the regex link matches no longer
+                // describe the screen text. Invalidate them on EVERY dirty
+                // frame, not only on frames that can highlight a link: the
+                // dirty flag is reset at the end of this frame, so a change
+                // made while Ctrl was up would otherwise never be seen.
                 if (self.terminal_state.dirty != .false) {
                     state.terminal.flags.search_viewport_dirty = true;
+                    self.link_matches.invalidate();
                 }
 
                 // Get our scrollbar out of the terminal. We synchronize
@@ -1903,11 +1917,14 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 // to happen here, while they match the render state.
                 const seams: ?[]const ?terminal.hard_wrap.Seam = seams: {
                     // Skip the work when no regex link can highlight this
-                    // frame, by the same predicate renderCellMap applies.
+                    // frame, by the same predicate renderCellMap applies,
+                    // and when the matches collected on an earlier frame
+                    // still describe this screen text (T3100).
                     if (!self.config.links.canHighlight(
                         state.mouse.point,
                         state.mouse.mods,
                     )) break :seams null;
+                    if (self.link_matches.valid) break :seams null;
                     const pins = self.terminal_state.row_data.items(.pin);
                     if (pins.len == 0) break :seams null;
                     const out = arena_alloc.alloc(?terminal.hard_wrap.Seam, pins.len) catch break :seams null;
@@ -1934,17 +1951,35 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             };
 
             // Outside the critical area we can update our links to contain
-            // our regex results.
-            self.config.links.renderCellMap(
-                arena_alloc,
-                &critical.links,
-                &self.terminal_state,
-                critical.seams,
+            // our regex results. The regexes run only when the screen text
+            // changed since they last ran; every other frame just filters
+            // the collected matches by the mouse and modifiers (T3100).
+            if (self.config.links.canHighlight(
                 state.mouse.point,
                 state.mouse.mods,
-            ) catch |err| {
-                log.warn("error searching for regex links err={}", .{err});
-            };
+            )) links: {
+                if (!self.link_matches.valid) {
+                    self.config.links.collect(
+                        self.alloc,
+                        arena_alloc,
+                        &self.link_matches,
+                        &self.terminal_state,
+                        critical.seams,
+                    ) catch |err| {
+                        log.warn("error searching for regex links err={}", .{err});
+                        break :links;
+                    };
+                }
+                self.config.links.apply(
+                    arena_alloc,
+                    &self.link_matches,
+                    &critical.links,
+                    state.mouse.point,
+                    state.mouse.mods,
+                ) catch |err| {
+                    log.warn("error applying regex links err={}", .{err});
+                };
+            }
 
             // Clear our highlight state and update.
             if (self.search_matches_dirty or self.terminal_state.dirty != .false) {
@@ -3013,6 +3048,9 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
 
             self.config.deinit();
             self.config = config.*;
+
+            // The collected link matches index the old link set.
+            self.link_matches.invalidate();
 
             // If our background image path changed, prepare the new bg image.
             if (bg_image_changed) try self.prepBackgroundImage();

@@ -1,15 +1,14 @@
 {
     "guard":  "hidden-window-memory",
     "script":  "test/win32/hidden-window-memory.ps1",
-    "generated":  "2026-12-08T20:57:09-08:00",
-    "commit":  "fe710affd9",
+    "generated":  "2026-12-08T21:47:45-08:00",
+    "commit":  "c2534e0fce",
     "uncommitted":  [
-                        "src/renderer/generic.zig",
-                        "src/renderer/OpenGL.zig"
+                        "src/renderer/generic.zig"
                     ],
     "files":  {
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
-                  "src/renderer/generic.zig":  "7211a81920b4edeb6c9528ccade2574dd162d02d7f9bf935122a46d363266d07",
+                  "src/renderer/generic.zig":  "14083be5f29a964e2652615be1a634e0e849bf7640b48bd91b76ba9db3a90c63",
                   "src/renderer/OpenGL.zig":  "460a5721b54ab824e7040e828c0936952c61695af94dc57288daf690232e972e",
                   "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",
                   "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",

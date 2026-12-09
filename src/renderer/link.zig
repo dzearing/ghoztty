@@ -80,6 +80,11 @@ pub const Set = struct {
     /// (see `terminal.RenderState.StringOptions.seams`), so a URL a TUI
     /// broke across rows highlights as one link — the same link a click
     /// on it opens.
+    ///
+    /// This is `collect` + `apply` with a throwaway cache. A renderer
+    /// that draws many frames over the same screen text keeps a
+    /// `Matches` instead, so the regexes run once per text change rather
+    /// than once per frame (T3100).
     pub fn renderCellMap(
         self: *const Set,
         alloc: Allocator,
@@ -95,35 +100,45 @@ pub const Set = struct {
         // allocation per frame, so never build them for nothing (T2971).
         if (!self.canHighlight(mouse_viewport, mouse_mods)) return;
 
+        var matches: Matches = .empty;
+        defer matches.deinit(alloc);
+        try self.collect(alloc, alloc, &matches, render_state, seams);
+        try self.apply(alloc, &matches, result, mouse_viewport, mouse_mods);
+    }
+
+    /// Runs every link's regex over the render state's text and stores
+    /// each match as a run of viewport cells in `matches`, whatever the
+    /// mouse and modifiers are. The result stays true for as long as the
+    /// screen text does, so the caller re-collects only when the render
+    /// state reports a change (or the link set itself changed).
+    ///
+    /// `alloc` owns `matches`' storage; `scratch` holds the viewport
+    /// string and its byte map, which are freed before this returns.
+    pub fn collect(
+        self: *const Set,
+        alloc: Allocator,
+        scratch: Allocator,
+        matches: *Matches,
+        render_state: *const terminal.RenderState,
+        seams: ?[]const ?terminal.hard_wrap.Seam,
+    ) !void {
+        matches.clear();
+        errdefer matches.clear();
+
         // Convert our render state to a string + byte map.
-        var builder: std.Io.Writer.Allocating = .init(alloc);
+        var builder: std.Io.Writer.Allocating = .init(scratch);
         defer builder.deinit();
         var map: terminal.RenderState.StringMap = .empty;
-        defer map.deinit(alloc);
+        defer map.deinit(scratch);
         try render_state.string(&builder.writer, .{
-            .map = .{ .alloc = alloc, .map = &map },
+            .map = .{ .alloc = scratch, .map = &map },
             .seams = seams,
         });
 
         const str = builder.writer.buffered();
 
-        // Go through each link and see if we have any matches.
-        for (self.links) |*link| {
-            // Determine if our highlight conditions are met. We use a
-            // switch here instead of an if so that we can get a compile
-            // error if any other conditions are added.
-            switch (link.highlight) {
-                .always => {},
-                .always_mods => |v| if (!mouse_mods.equal(v)) continue,
-
-                // We check the hover points later.
-                .hover => if (mouse_viewport == null) continue,
-                .hover_mods => |v| {
-                    if (mouse_viewport == null) continue;
-                    if (!mouse_mods.equal(v)) continue;
-                },
-            }
-
+        // Go through each link and record every match.
+        for (self.links, 0..) |*link, link_idx| {
             var offset: usize = 0;
             while (offset < str.len) {
                 var region = link.regex.search(
@@ -146,21 +161,106 @@ pub const Set = struct {
                 // modifying the offset.
                 defer offset = end;
 
-                switch (link.highlight) {
-                    .always, .always_mods => {},
-                    .hover, .hover_mods => if (mouse_viewport) |vp| {
-                        for (map.items[start..end]) |pt| {
-                            if (pt.eql(vp)) break;
-                        } else continue;
-                    } else continue,
-                }
-
-                // Record the match
-                for (map.items[start..end]) |pt| {
-                    try result.put(alloc, pt, {});
-                }
+                // Record the match as a run of cells.
+                const cells_start = matches.cells.items.len;
+                try matches.cells.appendSlice(alloc, map.items[start..end]);
+                try matches.spans.append(alloc, .{
+                    .link = @intCast(link_idx),
+                    .start = @intCast(cells_start),
+                    .end = @intCast(matches.cells.items.len),
+                });
             }
         }
+
+        matches.valid = true;
+    }
+
+    /// Adds to `result` the cells of every collected match whose link's
+    /// highlight conditions hold for this mouse position and these
+    /// modifiers. Cheap: no string building, no regex.
+    pub fn apply(
+        self: *const Set,
+        alloc: Allocator,
+        matches: *const Matches,
+        result: *terminal.RenderState.CellSet,
+        mouse_viewport: ?point.Coordinate,
+        mouse_mods: inputpkg.Mods,
+    ) !void {
+        if (!matches.valid) return;
+        for (matches.spans.items) |span| {
+            // A span from a link set that has since been replaced is
+            // never applied: the caller invalidates on a config change,
+            // and this bound keeps a missed invalidation from indexing
+            // past the new set.
+            if (span.link >= self.links.len) continue;
+            const cells = matches.cells.items[span.start..span.end];
+
+            // Determine if our highlight conditions are met. We use a
+            // switch here instead of an if so that we can get a compile
+            // error if any other conditions are added.
+            switch (self.links[span.link].highlight) {
+                .always => {},
+                .always_mods => |v| if (!mouse_mods.equal(v)) continue,
+                .hover => {
+                    const vp = mouse_viewport orelse continue;
+                    if (!containsPoint(cells, vp)) continue;
+                },
+                .hover_mods => |v| {
+                    const vp = mouse_viewport orelse continue;
+                    if (!mouse_mods.equal(v)) continue;
+                    if (!containsPoint(cells, vp)) continue;
+                },
+            }
+
+            for (cells) |pt| try result.put(alloc, pt, {});
+        }
+    }
+
+    fn containsPoint(cells: []const point.Coordinate, vp: point.Coordinate) bool {
+        for (cells) |pt| if (pt.eql(vp)) return true;
+        return false;
+    }
+};
+
+/// Every regex link match in the current screen text, independent of the
+/// mouse and modifiers. A renderer keeps one across frames and re-collects
+/// it only when the text changes: while a link can highlight (Ctrl held
+/// over the pane, or an always/hover link configured), building the
+/// viewport string and running every regex on every frame was pure waste
+/// on all the frames where only the mouse or the cursor moved (T3100).
+pub const Matches = struct {
+    /// The viewport cells of every match, back to back; `spans` slices it.
+    cells: std.ArrayListUnmanaged(point.Coordinate),
+
+    /// One entry per match: which link, and its run in `cells`.
+    spans: std.ArrayListUnmanaged(Span),
+
+    /// False until `collect` succeeds, and after `invalidate`.
+    valid: bool,
+
+    pub const Span = struct {
+        link: u32,
+        start: u32,
+        end: u32,
+    };
+
+    pub const empty: Matches = .{ .cells = .empty, .spans = .empty, .valid = false };
+
+    pub fn deinit(self: *Matches, alloc: Allocator) void {
+        self.cells.deinit(alloc);
+        self.spans.deinit(alloc);
+    }
+
+    /// The screen text (or the link set) changed: the next frame that
+    /// can highlight a link must re-collect.
+    pub fn invalidate(self: *Matches) void {
+        self.valid = false;
+    }
+
+    fn clear(self: *Matches) void {
+        self.cells.clearRetainingCapacity();
+        self.spans.clearRetainingCapacity();
+        self.valid = false;
     }
 };
 
@@ -496,4 +596,115 @@ test "renderCellMap URL across a TUI hard wrap" {
     try set.renderCellMap(alloc, &plain, &state, null, .{ .x = 39, .y = 0 }, .{});
     try testing.expect(plain.contains(.{ .x = 99, .y = 0 }));
     try testing.expect(!plain.contains(.{ .x = 2, .y = 1 }));
+}
+
+test "collect once, apply per frame (T3100)" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var t: terminal.Terminal = try .init(alloc, .{
+        .cols = 5,
+        .rows = 3,
+    });
+    defer t.deinit(alloc);
+
+    var s = t.vtStream();
+    defer s.deinit();
+    s.nextSlice("1ABCD2EFGH\r\n3IJKL");
+
+    var state: terminal.RenderState = .empty;
+    defer state.deinit(alloc);
+    try state.update(alloc, &t);
+
+    var set = try Set.fromConfig(alloc, &.{
+        .{
+            .regex = "AB",
+            .action = .{ .open = {} },
+            .highlight = .{ .hover_mods = .{ .ctrl = true } },
+        },
+        .{
+            .regex = "EF",
+            .action = .{ .open = {} },
+            .highlight = .{ .always = {} },
+        },
+        .{
+            .regex = "IJ",
+            .action = .{ .open = {} },
+            .highlight = .{ .always_mods = .{ .ctrl = true } },
+        },
+    });
+    defer set.deinit(alloc);
+
+    // One collect, whatever the mouse and mods are.
+    var matches: Matches = .empty;
+    defer matches.deinit(alloc);
+    try set.collect(alloc, alloc, &matches, &state, null);
+    try testing.expect(matches.valid);
+    try testing.expectEqual(@as(usize, 3), matches.spans.items.len);
+
+    // Every (mouse, mods) frame answers exactly what the uncached path
+    // answers for the same text.
+    const ctrl: inputpkg.Mods = .{ .ctrl = true };
+    const frames = [_]struct { ?point.Coordinate, inputpkg.Mods }{
+        .{ null, .{} },
+        .{ null, ctrl },
+        .{ .{ .x = 1, .y = 0 }, .{} },
+        .{ .{ .x = 1, .y = 0 }, ctrl },
+        .{ .{ .x = 2, .y = 0 }, ctrl },
+        .{ .{ .x = 4, .y = 0 }, ctrl },
+        .{ .{ .x = 1, .y = 2 }, ctrl },
+    };
+    for (frames) |f| {
+        var cached: terminal.RenderState.CellSet = .empty;
+        defer cached.deinit(alloc);
+        try set.apply(alloc, &matches, &cached, f[0], f[1]);
+
+        var fresh: terminal.RenderState.CellSet = .empty;
+        defer fresh.deinit(alloc);
+        try set.renderCellMap(alloc, &fresh, &state, null, f[0], f[1]);
+
+        try testing.expectEqual(fresh.count(), cached.count());
+        for (fresh.keys()) |pt| try testing.expect(cached.contains(pt));
+    }
+
+    // Spot checks: Ctrl over "AB" lights AB, EF and IJ; no Ctrl lights EF only.
+    {
+        var r: terminal.RenderState.CellSet = .empty;
+        defer r.deinit(alloc);
+        try set.apply(alloc, &matches, &r, .{ .x = 2, .y = 0 }, ctrl);
+        try testing.expect(r.contains(.{ .x = 1, .y = 0 }));
+        try testing.expect(r.contains(.{ .x = 1, .y = 1 }));
+        try testing.expect(r.contains(.{ .x = 1, .y = 2 }));
+    }
+    {
+        var r: terminal.RenderState.CellSet = .empty;
+        defer r.deinit(alloc);
+        try set.apply(alloc, &matches, &r, .{ .x = 2, .y = 0 }, .{});
+        try testing.expect(!r.contains(.{ .x = 1, .y = 0 }));
+        try testing.expect(r.contains(.{ .x = 1, .y = 1 }));
+        try testing.expect(!r.contains(.{ .x = 1, .y = 2 }));
+    }
+
+    // An invalidated cache applies nothing until it is collected again.
+    matches.invalidate();
+    {
+        var r: terminal.RenderState.CellSet = .empty;
+        defer r.deinit(alloc);
+        try set.apply(alloc, &matches, &r, null, .{});
+        try testing.expectEqual(@as(usize, 0), r.count());
+    }
+
+    // New text, re-collected: the old matches are gone, the new ones found.
+    s.nextSlice("\x1b[2J\x1b[H");
+    s.nextSlice("xxEFx");
+    try state.update(alloc, &t);
+    try set.collect(alloc, alloc, &matches, &state, null);
+    {
+        var r: terminal.RenderState.CellSet = .empty;
+        defer r.deinit(alloc);
+        try set.apply(alloc, &matches, &r, null, .{});
+        try testing.expect(r.contains(.{ .x = 2, .y = 0 }));
+        try testing.expect(r.contains(.{ .x = 3, .y = 0 }));
+        try testing.expect(!r.contains(.{ .x = 1, .y = 1 }));
+    }
 }

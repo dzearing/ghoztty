@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-08T21:23:22-08:00",
-    "commit":  "55048919ec",
+    "generated":  "2026-12-08T21:41:51-08:00",
+    "commit":  "c2534e0fce",
     "uncommitted":  [
 
                     ],
@@ -1095,14 +1095,14 @@
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
-                  "src/renderer/generic.zig":  "7211a81920b4edeb6c9528ccade2574dd162d02d7f9bf935122a46d363266d07",
+                  "src/renderer/generic.zig":  "14083be5f29a964e2652615be1a634e0e849bf7640b48bd91b76ba9db3a90c63",
                   "src/renderer/gl_comp_present.zig":  "8e89bf209a222ea189d6bb4a0558fad1f382771c562f61a2a432c8ccf1ef1f1d",
                   "src/renderer/gl_loader.zig":  "b7e23554db5e107e2874ef3ea7fa09a17ca5edf30cac049ae7b62a053df7257d",
                   "src/renderer/gl_report.zig":  "760b8add816c08d92ed20265bfe9940a2bd19f2f46ed78c035fc44763c8a2a23",
                   "src/renderer/gl_robust.zig":  "901dfecf6a198a8953111ace2e335371e2b78a5d5cf1e4cde9adc4413bebb1f3",
                   "src/renderer/gl_window_presenter.zig":  "f51f8805510be287120c81ddb1fceb5ce73ca56d3fb8b83a35cb52d4a38ae0c5",
                   "src/renderer/image.zig":  "e3c29fda5d2da44e41bb4f92b1a939e6bf9bc2e61100071712e21e7d67199d5f",
-                  "src/renderer/link.zig":  "58643b8d852adb2812b950d10022c748288c171c17baf8bee0f0897b349210cf",
+                  "src/renderer/link.zig":  "de4828f9f462d4125a7bc643db07a13418f374b69334b77efc5678c39d48c7e3",
                   "src/renderer/low_power.zig":  "561c61649c3385011078e4c7646604e1f28b70e3cd6889967b8d997e8788e8cb",
                   "src/renderer/message.zig":  "d48c9c6252695951f0c7808643a0eabe6b0a90a9886d7aa2ad9a9f4f5c340373",
                   "src/renderer/Metal.zig":  "281fbaffd863a3ee8f36f0654796757459620fadde62965f6c896f2151366937",
