@@ -1440,6 +1440,19 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             return result;
         }
 
+        /// Whether the next present draws in full because the frames were
+        /// released (`redraw_after_release`, OpenGL on Win32): a present that
+        /// would otherwise re-show the last target costs a whole draw and
+        /// takes the targets back. The render thread stretches its safety
+        /// bound while this holds (T3112), so a pane whose only output is
+        /// title changes stays released instead of cycling release/redraw
+        /// every few seconds. Safe to call from any thread.
+        pub fn presentRedrawsReleased(self: *Self) bool {
+            self.draw_mutex.lock();
+            defer self.draw_mutex.unlock();
+            return self.redraw_after_release;
+        }
+
         /// How long a surface goes without drawing before its swap-chain
         /// frames give back what they hold (`releaseIdleFrames`). Long
         /// enough that a blinking cursor or a status line that ticks once

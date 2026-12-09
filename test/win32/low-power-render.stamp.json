@@ -1,15 +1,15 @@
 {
     "guard":  "low-power-render",
     "script":  "test/win32/low-power-render.ps1",
-    "generated":  "2026-12-08T18:43:04-08:00",
-    "commit":  "4831e436af",
+    "generated":  "2026-12-09T06:43:42-08:00",
+    "commit":  "034aa639a4",
     "uncommitted":  [
                         "src/renderer/Thread.zig"
                     ],
     "files":  {
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
                   "src/renderer/low_power.zig":  "561c61649c3385011078e4c7646604e1f28b70e3cd6889967b8d997e8788e8cb",
-                  "src/renderer/Thread.zig":  "dc781cbd0c20683e7bca49565da278eb7e6e259f31984e84173bbdb7430d5f5d",
+                  "src/renderer/Thread.zig":  "12bd9976a2bd4f380d96d4df91d610ea320f55cdb9d91ff66849ae25cf6af10e",
                   "test/win32/low-power-render.ps1":  "850047150330ecdf95c651a0db5e5587decf0b05173cf51900935f223b231b94"
               },
     "code":  {

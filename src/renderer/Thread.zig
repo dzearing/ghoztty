@@ -143,7 +143,8 @@ force_frame: std.atomic.Value(bool) = .init(true),
 
 /// When this thread last presented. Bounds how long an unchanged frame can be
 /// skipped, so an input the change test does not know about can leave the
-/// screen stale for at most `max_skip_ns`, never until the next change.
+/// screen stale for at most `max_skip_ns` (`released_max_skip_ns` while the
+/// frames are released, T3112), never until the next change.
 last_present: ?std.time.Instant = null,
 
 /// When this thread last built a frame (`updateFrame`), presented or not. The
@@ -1014,6 +1015,15 @@ fn paceDelayMs(t: *Thread) ?u64 {
 /// How long an unchanged frame may go unpresented (T1935).
 const max_skip_ns: u64 = 500 * std.time.ns_per_ms;
 
+/// The same bound while the renderer's frames are released and the next
+/// present would draw in full (T3112). At 500 ms a pane whose only output is
+/// title changes redrew in full on every bound after an idle release, then
+/// released again 3 s later - a release/redraw cycle every ~3.5 s that bought
+/// nothing, since a title is not in the pane's pixels. The bound still exists
+/// (an input the change test misses is stale for at most this long, not until
+/// the next change); it is just priced for what a present costs here.
+const released_max_skip_ns: u64 = 30 * std.time.ns_per_s;
+
 /// Whether the frame `updateFrame` just built should be presented: it changed,
 /// something forced it, or the last present is old enough that the safety
 /// bound says to present anyway.
@@ -1023,39 +1033,74 @@ fn shouldPresent(t: *Thread, now: ?std.time.Instant) bool {
     // In low-power mode an unfocused pane presents only what changed or was
     // forced: the safety bound is a frame nobody asked for (T1951).
     const bounded = low_power.safetyBound(low_power.active(), t.flags.focused);
-    return presentDecision(t.renderer.frame_changed, forced, t.last_present, now, bounded);
+    const changed = t.renderer.frame_changed;
+    // Only the bound needs to know; a change or a force presents regardless.
+    const released = !changed and !forced and releasedOf(t);
+    const since: ?u64 = since: {
+        const l = t.last_present orelse break :since null;
+        const n = now orelse break :since null;
+        break :since n.since(l);
+    };
+    return presentDecision(changed, forced, since, bounded, released);
 }
 
-/// The pure half of `shouldPresent`.
+/// Whether the renderer's next present is a full draw over released frames
+/// (T3112). A renderer without the accessor never releases that way.
+fn releasedOf(t: *Thread) bool {
+    if (comptime !@hasDecl(rendererpkg.Renderer, "presentRedrawsReleased")) return false;
+    return t.renderer.presentRedrawsReleased();
+}
+
+/// The pure half of `shouldPresent`. `since` is how long ago the last present
+/// was, or null when nothing has presented yet or there is no clock.
 fn presentDecision(
     changed: bool,
     forced: bool,
-    last: ?std.time.Instant,
-    now: ?std.time.Instant,
+    since: ?u64,
     bounded: bool,
+    released: bool,
 ) bool {
     if (changed or forced) return true;
     if (!bounded) return false;
-    const l = last orelse return true;
-    const n = now orelse return true;
-    return n.since(l) >= max_skip_ns;
+    const s = since orelse return true;
+    const bound = if (released) released_max_skip_ns else max_skip_ns;
+    return s >= bound;
 }
 
 test "presentDecision: an unchanged frame is skipped, within the bound" {
     const testing = std.testing;
-    const t0 = try std.time.Instant.now();
-    // The same instant: no time has passed, so only a change or a force
-    // presents. (Waiting out `max_skip_ns` here would make a slow test.)
-    try testing.expect(!presentDecision(false, false, t0, t0, true));
-    try testing.expect(presentDecision(true, false, t0, t0, true));
-    try testing.expect(presentDecision(false, true, t0, t0, true));
+    // No time has passed, so only a change or a force presents.
+    try testing.expect(!presentDecision(false, false, 0, true, false));
+    try testing.expect(presentDecision(true, false, 0, true, false));
+    try testing.expect(presentDecision(false, true, 0, true, false));
+    // The bound passed: present anyway.
+    try testing.expect(!presentDecision(false, false, max_skip_ns - 1, true, false));
+    try testing.expect(presentDecision(false, false, max_skip_ns, true, false));
     // Nothing presented yet, or no clock: always present.
-    try testing.expect(presentDecision(false, false, null, t0, true));
-    try testing.expect(presentDecision(false, false, t0, null, true));
+    try testing.expect(presentDecision(false, false, null, true, false));
     // Unbounded (a low-power unfocused pane, T1951): only change or force.
-    try testing.expect(!presentDecision(false, false, null, t0, false));
-    try testing.expect(presentDecision(true, false, null, t0, false));
-    try testing.expect(presentDecision(false, true, null, t0, false));
+    try testing.expect(!presentDecision(false, false, null, false, false));
+    try testing.expect(presentDecision(true, false, null, false, false));
+    try testing.expect(presentDecision(false, true, null, false, false));
+}
+
+test "presentDecision: released frames stretch the safety bound (T3112)" {
+    const testing = std.testing;
+    // A title-only pane after an idle release: the 500 ms bound no longer
+    // turns into a full draw ...
+    try testing.expect(!presentDecision(false, false, max_skip_ns, true, true));
+    try testing.expect(!presentDecision(false, false, released_max_skip_ns - 1, true, true));
+    // ... but the bound still exists, just priced for a full draw.
+    try testing.expect(presentDecision(false, false, released_max_skip_ns, true, true));
+    // A change or a force still presents at once, and a first frame always.
+    try testing.expect(presentDecision(true, false, 0, true, true));
+    try testing.expect(presentDecision(false, true, 0, true, true));
+    try testing.expect(presentDecision(false, false, null, true, true));
+    // Unbounded stays unbounded.
+    try testing.expect(!presentDecision(false, false, released_max_skip_ns, false, true));
+    // The stretched bound is longer than an idle release cycle, or it would
+    // buy nothing.
+    try testing.expect(released_max_skip_ns > max_skip_ns + rendererpkg.Renderer.idle_release_ns);
 }
 
 /// What the renderer's last frame said about the blink phase showing
