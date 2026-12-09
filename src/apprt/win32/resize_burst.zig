@@ -133,6 +133,43 @@ pub fn foldSpan(prev: i64, sample: i64, lo: i64, hi: i64) i64 {
     return std.math.clamp(prev - @divTrunc(prev - s, 4), lo, hi);
 }
 
+/// T4154, second night film (2026-12-09, 120 Hz, viewer scene): where a held
+/// grow's release lands against the compose decides the frame. Measured from
+/// the release to the compose that first showed the new frame, every bad frame
+/// (the page a step BEHIND the frame) had its release 6.1 to 8.3 ms ahead of
+/// that compose - early enough for the frame, too late for the page, which
+/// needs about 8.7 ms - and every release 0.2 to 5.6 ms ahead put frame and
+/// page on one compose. So the guard aims the release into that band: a
+/// release predicted more than `release_ahead_max_us` ahead of its compose is
+/// pushed back to `release_ahead_aim_us`, and one under `release_ahead_min_us`
+/// (it would miss the frame's compose and straddle the next) likewise.
+pub const release_ahead_max_us: u64 = 5500;
+pub const release_ahead_min_us: u64 = 300;
+/// Mid-band, so a span estimate that is off by a millisecond either way still
+/// lands inside it.
+pub const release_ahead_aim_us: u64 = 3500;
+
+/// How long to wait, in QPC ticks, before a held grow's frame change at `now`
+/// whose release lands `span` ticks later, so the release is between `lo` and
+/// `hi` ticks ahead of the compose that follows it (T4154). A release outside
+/// that band is moved to `aim` ticks ahead of a compose. Zero when the band
+/// already holds it, or when the clock is unknown or the band does not fit in
+/// a period.
+pub fn releaseWait(now: i64, clock: ?Clock, span: i64, lo: i64, hi: i64, aim: i64) i64 {
+    const c = clock orelse return 0;
+    if (c.period <= 0 or span < 0 or lo < 0 or !(lo < aim and aim < hi)) return 0;
+    if (aim >= c.period) return 0;
+    const r = now + span;
+    // The first compose at or after the release.
+    const k = std.math.divCeil(i64, r - c.target, c.period) catch return 0;
+    const ahead = c.target + k * c.period - r;
+    if (ahead >= lo and ahead <= hi) return 0;
+    // Too early (`ahead > hi`): wait until `aim` ahead of this compose. Too
+    // late (`ahead < lo`): aim at the next one instead.
+    const wait = if (ahead > hi) ahead - aim else ahead + c.period - aim;
+    return @max(wait, 0);
+}
+
 const testing = std.testing;
 
 // 120 Hz at a 10 MHz QPC: 83_333 ticks a t_period, t_lead 34_000, t_span 15_000.
@@ -238,6 +275,67 @@ test "T4154: foldSpan rises at once, falls by a quarter, stays in bounds" {
     var i: usize = 0;
     while (i < 64) : (i += 1) e = foldSpan(e, 9_000, lo, hi);
     try testing.expect(e >= 9_000 and e <= 9_010);
+}
+
+test "T4154: a release inside the band is not delayed" {
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    const lo: i64 = 3_000;
+    const hi: i64 = 55_000;
+    const aim: i64 = 35_000;
+    // span 25_000; release at 950_000 is 50_000 ahead of the 1_000_000 compose.
+    try testing.expectEqual(@as(i64, 0), releaseWait(925_000, c, 25_000, lo, hi, aim));
+    // Exactly on either edge still counts as inside.
+    try testing.expectEqual(@as(i64, 0), releaseWait(1_000_000 - hi - 25_000, c, 25_000, lo, hi, aim));
+    try testing.expectEqual(@as(i64, 0), releaseWait(1_000_000 - lo - 25_000, c, 25_000, lo, hi, aim));
+}
+
+test "T4154: a release too far ahead of its compose is pushed to the aim" {
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    // Release 70_000 ahead (the night film's bad zone): wait 35_000 so it
+    // lands 35_000 ahead.
+    const now: i64 = 1_000_000 - 70_000 - 25_000;
+    try testing.expectEqual(@as(i64, 35_000), releaseWait(now, c, 25_000, 3_000, 55_000, 35_000));
+}
+
+test "T4154: a release just before a compose aims at the next one" {
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    // Release 1_000 ahead: wait so it is 35_000 ahead of the compose after.
+    const now: i64 = 1_000_000 - 1_000 - 25_000;
+    try testing.expectEqual(@as(i64, 1_000 + t_period - 35_000), releaseWait(now, c, 25_000, 3_000, 55_000, 35_000));
+    // A release exactly on a compose (0 ahead) is too late as well.
+    try testing.expectEqual(@as(i64, t_period - 35_000), releaseWait(1_000_000 - 25_000, c, 25_000, 3_000, 55_000, 35_000));
+}
+
+test "T4154: after the wait, every release lands inside the band" {
+    const c: Clock = .{ .target = 123_457, .period = t_period };
+    const lo: i64 = 3_000;
+    const hi: i64 = 55_000;
+    const aim: i64 = 35_000;
+    var now: i64 = 0;
+    while (now < 3 * t_period) : (now += 613) {
+        const w = releaseWait(now, c, 25_000, lo, hi, aim);
+        try testing.expect(w >= 0);
+        try testing.expect(w < t_period);
+        // Waiting again from where the wait ends asks for nothing more.
+        try testing.expectEqual(@as(i64, 0), releaseWait(now + w, c, 25_000, lo, hi, aim));
+    }
+}
+
+test "T4154: no clock, a nonsense band, or a band wider than a period never waits" {
+    try testing.expectEqual(@as(i64, 0), releaseWait(5, null, 25_000, 3_000, 55_000, 35_000));
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    // aim outside (lo, hi)
+    try testing.expectEqual(@as(i64, 0), releaseWait(900_000, c, 25_000, 3_000, 55_000, 60_000));
+    // 240 Hz: the aim is past a whole period.
+    const fast: Clock = .{ .target = 1_000_000, .period = 41_666 };
+    try testing.expectEqual(@as(i64, 0), releaseWait(900_000, fast, 25_000, 3_000, 55_000, 45_000));
+    try testing.expect(releaseWait(900_000, fast, 25_000, 3_000, 55_000, 35_000) >= 0);
+}
+
+test "T4154: release-band constants are ordered and fit a 120 Hz period" {
+    try testing.expect(release_ahead_min_us < release_ahead_aim_us);
+    try testing.expect(release_ahead_aim_us < release_ahead_max_us);
+    try testing.expect(release_ahead_max_us < 8333);
 }
 
 test "T4154: a grow's guard waits out a latch inside the measured span" {

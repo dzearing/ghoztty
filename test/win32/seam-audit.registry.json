@@ -423,7 +423,7 @@
         "GHOZTTY_RESIZE_GROW_LATCH": {
             "class": "non-default",
             "unset": "shipped-elsewhere",
-            "note": "T4154. unset = a right/bottom edge grow is presented in WM_WINDOWPOSCHANGING, which is what ships; set only by edge-drag-rate.ps1 -GrowLatch's growlatch arm, whose prelayout arm runs it unset."
+            "note": "T4154: explicit 0 turns the grow latch off (a right/bottom edge grow presented in WM_WINDOWPOSCHANGING, the pre-2026-12-09 path), anything else or unset leaves it on, the build's default since the 2026-12-09 night film, which every harness that does not set it runs. edge-drag-rate.ps1 sets 1 only in -GrowLatch's growlatch arm and 0 in every other arm, so its B/C/H budgets measure the pre-layout's own cost and section J owns the latch's deliberate compose wait; resize-sync-onscreen.ps1 (the night film) runs it unset."
         },
         "GHOZTTY_RESIZE_TRACE": {
             "class": "non-default",

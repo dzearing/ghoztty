@@ -64,10 +64,12 @@
 #      `frame-swaps`, no hold timeout) and, in the viewer scene, the viewer
 #      host's move (`frame-moves`; none in row3).
 #
-# -GrowLatch (T4154) measures GHOZTTY_RESIZE_GROW_LATCH against the shipped
-# pre-layout, both traced: a right/bottom edge GROW is held to the frame
-# change, and the end of WM_WINDOWPOSCHANGING first waits out any DWM latch
-# inside the measured span from there to the end of the release. Whether the
+# -GrowLatch (T4154) measures the grow latch (on by default since the
+# 2026-12-09 film) against the same pre-layout with it turned off
+# (GHOZTTY_RESIZE_GROW_LATCH=0), both traced: a right/bottom edge GROW is held
+# to the frame change, and the end of WM_WINDOWPOSCHANGING first waits until
+# the release will land in the band ahead of a compose where frame and page
+# share it (resize_burst.releaseWait). Whether the
 # frame and the content then share a compose is the night film's question;
 # off the input desktop:
 #   J. the guard ran on growing steps (`grow-latch-go`) and measured each one
@@ -75,9 +77,10 @@
 #      bounds, the grow's chrome commit went up at the frame change
 #      (`frame-commit`), no held frame ran out the renderer's hold timeout, a
 #      viewer host's move was held too (viewer scene), a shrink is left as
-#      shipped (no shrink pre-layout), the shipped arm logs no guard at all,
-#      and a step costs no more than -BurstBudgetPct of the shipped step and
-#      holds -MinFps.
+#      shipped (no shrink pre-layout), the latch-off arm (=0) logs no guard
+#      at all, a grow step costs no more than the latch-off step plus one
+#      120 Hz compose (the guard's wait is bounded by one), a shrink step no
+#      more than -BurstBudgetPct of the latch-off one, and both hold -MinFps.
 #
 # -ContentArms (T2609 step 1) measures instead WHERE a step's time goes: the
 # shipped path in three arms of GHOZTTY_RESIZE_NO_CONTENT (src/apprt/win32/
@@ -409,8 +412,14 @@ function Measure-Scene([string]$scene, [string]$mode) {
     else { Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue }
     if ($mode -eq 'atframe') { $env:GHOZTTY_RESIZE_COMMIT_AT_FRAME = '1' }
     else { Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue }
+    # T4154: the grow latch is on by default since the 2026-12-09 film, and
+    # its grow step includes a deliberate wait (up to one compose) that aims
+    # the release at the compose - synchronisation, not work. Every arm but
+    # -GrowLatch's own turns it off (=0), so B/C/H keep measuring the
+    # pre-layout's own cost; what the latch adds on top, and that the drag
+    # still holds -MinFps with it, is section J's (-GrowLatch).
     if ($mode -eq 'growlatch') { $env:GHOZTTY_RESIZE_GROW_LATCH = '1' }
-    else { Remove-Item env:GHOZTTY_RESIZE_GROW_LATCH -ErrorAction SilentlyContinue }
+    else { $env:GHOZTTY_RESIZE_GROW_LATCH = '0' }
     # Both -Burst (and -AtFrame, -GrowLatch) arms trace, so the rate compares like with like.
     if ($Burst -or $AtFrame -or $GrowLatch -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
     # T2601's negative control: the pre-T2788 shape, context on the pane window.
@@ -595,7 +604,7 @@ try {
             if ($null -eq $g.shrink -or $null -eq $g.grow -or $null -eq $p.grow -or $null -eq $p.shrink) { Assert $false "J. $scene has grow-latch and shipped samples"; continue }
             $text = if (Test-Path $g.log) { Get-Content $g.log } else { @() }
             $go = @($text | Select-String -SimpleMatch 'resize trace grow-latch-go').Count
-            $waits = @($text | Select-String -SimpleMatch 'resize trace grow-latch-wait').Count
+            $waits = @($text | Select-String -SimpleMatch 'resize trace grow-latch-wait qpc').Count
             $spans = @($text | Select-String -SimpleMatch 'resize trace grow-latch-span').Count
             $fc = @($text | Select-String -SimpleMatch 'resize trace frame-commit').Count
             $tout = @($text | Select-String -SimpleMatch 'swap-hold-timeout').Count
@@ -612,11 +621,22 @@ try {
             }
             Assert ($g.shrink.Prelayouts -eq $p.shrink.Prelayouts) "J. $scene a shrink is left as shipped ($($g.shrink.Prelayouts) pre-laid with the switch, $($p.shrink.Prelayouts) shipped)"
             $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
-            Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the shipped path never runs the guard (negative control for the trace)"
+            Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the latch-off arm (GHOZTTY_RESIZE_GROW_LATCH=0) never runs the guard (negative control for the trace and the opt-out)"
             foreach ($dir in 'grow', 'shrink') {
-                $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
+                # A grow step's extra is the guard's deliberate wait for the
+                # compose (resize_burst.releaseWait): at most one compose
+                # period by construction, so that is its budget over the
+                # latch-off step (8333us, one period at 120 Hz). A shrink runs
+                # no guard and keeps the percentage budget.
+                if ($dir -eq 'grow') {
+                    $limit = [int]$p.$dir.MeanUs + 8333
+                    $how = "latch-off $($p.$dir.MeanUs)us + one 120 Hz compose"
+                } else {
+                    $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
+                    $how = "$BurstBudgetPct% of $($p.$dir.MeanUs)us"
+                }
                 Assert-Rate ($g.$dir.MeanUs -le $limit -and $g.$dir.Fps -ge $MinFps) `
-                    "J. $scene a grow-latch $dir step costs $($g.$dir.MeanUs)us at $($g.$dir.Fps) fps, budget ${limit}us ($BurstBudgetPct% of $($p.$dir.MeanUs)us) and $MinFps fps"
+                    "J. $scene a grow-latch $dir step costs $($g.$dir.MeanUs)us at $($g.$dir.Fps) fps, budget ${limit}us ($how) and $MinFps fps"
             }
         }
     }

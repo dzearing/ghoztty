@@ -22900,8 +22900,9 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // compose late (the 2026-12-06 film: bar and page one step short, bare
     // desk in the strip). Presented here instead, a grow's overhang is
     // clipped by the old frame until it lands - T2578's grow, unchanged.
-    // T4154: `GHOZTTY_RESIZE_GROW_LATCH` holds a grow too, on its own, and
-    // `growLatchGuard` then keeps a latch out of the frame change's span.
+    // T4154: the grow latch (on by default, `GHOZTTY_RESIZE_GROW_LATCH=0`
+    // turns it off) holds a grow too, on its own, and `growLatchGuard` then
+    // aims the release into the band where frame and page share a compose.
     const grow_latch = !burst and edge_grow != null and growLatchOn();
     const at_frame = grow_latch or (!burst and commitAtFrame() and (edge_grow == null or growHoldOn()));
     self.frame_hold_grow = grow_latch;
@@ -23111,14 +23112,19 @@ fn commitAtFrame() bool {
 
 var grow_latch_state: ?bool = null;
 
-/// `GHOZTTY_RESIZE_GROW_LATCH` (T4154): a right or bottom edge GROW is held
-/// to the frame change (as `GHOZTTY_RESIZE_GROW_HOLD` does under
-/// commit-at-frame), and the end of `WM_WINDOWPOSCHANGING` first waits out
-/// any latch that would fall between the frame change and that release. Off
-/// until a night film shows it beating the default. Read once.
+/// The grow latch (T4154): a right or bottom edge GROW is held to the frame
+/// change (as `GHOZTTY_RESIZE_GROW_HOLD` does under commit-at-frame), and the
+/// end of `WM_WINDOWPOSCHANGING` first waits until the release will land in
+/// the band ahead of a compose where frame and page share it. On by default
+/// since the 2026-12-09 night film (right-grow 2 and 4 bad of 62, all on the
+/// drag's first steps, against 15 and 17 without it; right-shrink 14 against
+/// 15); `GHOZTTY_RESIZE_GROW_LATCH=0` turns it off for an A/B. Read once.
 fn growLatchOn() bool {
     if (grow_latch_state) |v| return v;
-    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_RESIZE_GROW_LATCH");
+    var buf: [8]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const raw = std.process.getEnvVarOwned(fba.allocator(), "GHOZTTY_RESIZE_GROW_LATCH") catch null;
+    const v = if (raw) |r| !std.mem.eql(u8, r, "0") else true;
     grow_latch_state = v;
     return v;
 }
@@ -23126,10 +23132,11 @@ fn growLatchOn() bool {
 /// The end of a held grow's `WM_WINDOWPOSCHANGING` (T4154). Filmed
 /// 2026-12-06: a grow presented before the frame change showed a step AHEAD
 /// on 11 of 63 frames, and one held to `WM_WINDOWPOSCHANGED` a step BEHIND on
-/// 13 - each time a latch split the content from the frame. So the frame
-/// change waits here until the next latch is clear of the span from now to
-/// the end of the release (measured each step, `noteGrowLatchSpan`): frame
-/// and content then go up on one compose. A no-op unless the step is held.
+/// 13. Filmed 2026-12-09: every BEHIND frame had its release 6.1-8.3 ms ahead
+/// of the compose that showed the new frame (early enough for the frame, too
+/// late for the page), so the frame change waits here until the release -
+/// now plus the span measured each step (`noteGrowLatchSpan`) - lands inside
+/// `resize_burst.releaseWait`'s band. A no-op unless the step is held.
 fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
     self.grow_latch_mark = 0;
     if (!self.frame_hold or !self.frame_hold_grow) return;
@@ -23142,17 +23149,26 @@ fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
         self.grow_latch_span
     else
         @intCast(resize_burst.ticks(resize_burst.frame_span_default_us, f));
-    const wait = resize_burst.latchWait(
+    // Second film (2026-12-09): the frame and the page share a compose when
+    // the release lands inside a band ahead of it, so aim the release there
+    // (`resize_burst.releaseWait`) rather than only keeping a latch out of
+    // the span.
+    const wait = resize_burst.releaseWait(
         now,
         composeClock(),
-        @intCast(resize_burst.ticks(resize_burst.latch_lead_us, f)),
         span,
-        @intCast(resize_burst.ticks(resize_burst.latch_margin_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.release_ahead_min_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.release_ahead_max_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.release_ahead_aim_us, f)),
     );
     if (wait > 0) {
         resizeTrace("grow-latch-wait", hwnd);
-        // Spin: bounded by the span plus the margin (under 6.3 ms), far
-        // finer than the timer tick.
+        if (resizeTraceOn()) resize_trace.line("resize trace grow-latch-wait-us wait_us={d} span_us={d}", .{
+            @divTrunc(wait * std.time.us_per_s, freq),
+            @divTrunc(span * std.time.us_per_s, freq),
+        });
+        // Spin: bounded by one compose period, far finer than the timer
+        // tick.
         const until = now + wait;
         while (true) {
             var t: i64 = 0;
