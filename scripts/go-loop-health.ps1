@@ -75,6 +75,14 @@ param(
     # (T1379). A harness seam: what the line says about a working, idle or
     # wedged pane is only testable if the pane can be a fixture.
     [string]$PaneTailFile = '',
+    # A pane-based stall is CONFIRMED by a second look before it is called
+    # (T3094): this many seconds later the pane is read again and the turn
+    # counter re-read, and a pane that is working by then - or a turn that has
+    # advanced - was a turn boundary in flight, not a stall. 0 skips the wait.
+    [int]$ReprobeSeconds = 15,
+    # The harness seam for that second look: the pane tail to classify on the
+    # re-probe. Without it a fixture run re-reads -PaneTailFile (no wait).
+    [string]$ReprobeTailFile = '',
     # The instant the daily-digest window is judged against. Defaults to now;
     # the harness passes an explicit one so "before 05:00" and "after 05:00"
     # are both reachable without waiting for a particular hour of the day.
@@ -597,6 +605,7 @@ if ($blocker.Blocked -and $blocker.NeedsUser) {
 # than growing a second opinion here. `Resolve-LoopStallVerdict` carries all
 # three arms (180m backstop, suspect+composer, suspect+idle) and is unit
 # tested; only the backstop is re-stated above, with its own richer note.
+$stallReprobe = 'none'
 if (-not $turnStalled -and $paneProbed) {
     # A probe that THROWS must not read as a quiet pass. The first cut called
     # Resolve-GhozttyCliExe with no -Exe; PowerShell wrote two red blocks to
@@ -622,10 +631,67 @@ if (-not $turnStalled -and $paneProbed) {
             'so a wedged composer would be invisible here - check the pane by hand with ' +
             '`ghoztty +read --name=<pane>`')
     }
+    # A TURN BOUNDARY IS NOT A STALL (T3094). Twice on 2026-11-14 the 2h
+    # postmortem tick read `stalled(by=idle)` while the pane tail showed a live
+    # spinner, and a re-run 8-13 s later read HEALTHY at turn+1 - the probe had
+    # caught the composer between a turn's last output and its continuation
+    # landing. The watchdog logged session=working in the same minute. So a
+    # pane-based verdict is asked again after a short gap: the turn counter
+    # first (it moving is proof by itself), then the pane through the same
+    # verdict function. Only a stall that survives both is reported.
+    if ($verdict.Stalled -and $verdict.Clock -ne 'turn') {
+        $firstClock = [string]$verdict.Clock
+        $live = -not $PaneTailFile
+        if ($live -and $ReprobeSeconds -gt 0) { Start-Sleep -Seconds $ReprobeSeconds }
+        $turn2 = $turn
+        if ($live) {
+            try {
+                $lockArgs2 = @('status', '-Json', '-StaleMinutes', $StaleMinutes)
+                if ($LockPath) { $lockArgs2 += @('-LockPath', $LockPath, '-NoPaneProbe') }
+                $raw2 = & powershell -NoProfile -File (Join-Path $PSScriptRoot 'go-loop-lock.ps1') @lockArgs2 2>$null
+                if ($raw2) { $l2 = ($raw2 | Out-String | ConvertFrom-Json); if ($l2 -and $l2.turn) { $turn2 = [int]$l2.turn } }
+            } catch { }
+        }
+        if ($turn2 -gt $turn) {
+            $stallReprobe = "cleared(turn $turn -> $turn2)"
+            $verdict = @{ Stalled = $false; Clock = 'none'; Why = '' }
+        } else {
+            $pane2 = $null
+            try {
+                $pane2 = if ($PaneTailFile) {
+                    $rf = if ($ReprobeTailFile) { $ReprobeTailFile } else { $PaneTailFile }
+                    ConvertTo-PaneState -Tail ([string](Get-Content -LiteralPath $rf -Raw -Encoding UTF8))
+                } else {
+                    Read-PaneState -PaneId $pane -GhozttyExe (Resolve-GhozttyCliExe -Exe $GhozttyExe)
+                }
+            } catch { $pane2 = $null }
+            # A re-probe that cannot read the pane does NOT clear the first
+            # verdict: being unable to look twice is no better than once.
+            if ($pane2 -and $pane2.Working -and [string]$pane2.Working -ne 'unknown') {
+                $v2 = Resolve-LoopStallVerdict -TurnAgeMinutes $turnAgeMin `
+                    -StaleMinutes $TurnStaleMinutes -SuspectMinutes $TurnSuspectMinutes `
+                    -ComposerText ([string]$pane2.Composer) -PaneState ([string]$pane2.Working) `
+                    -BackgroundPending @(Get-LoopPendingBackgroundTasks -TranscriptPath $transcript).Count
+                if (-not $v2.Stalled) {
+                    $stallReprobe = "cleared(pane $([string]$pane2.Working))"
+                    $verdict = $v2
+                    $paneState = $pane2
+                    $paneWorking = [string]$pane2.Working
+                    $paneComposer = [string]$pane2.Composer
+                    $paneLast = [string]$pane2.LastOutput
+                } else {
+                    $stallReprobe = "confirmed($firstClock)"
+                }
+            } else {
+                $stallReprobe = "confirmed($firstClock, re-probe unreadable)"
+            }
+        }
+    }
     if ($verdict.Stalled) {
         $turnStalled = $true
         $notes += ("stalled(by=$($verdict.Clock)): $($verdict.Why)" +
-            $(if ($paneLast) { " (last output: '$paneLast')" } else { '' }) + ' - the watchdog ' +
+            $(if ($paneLast) { " (last output: '$paneLast')" } else { '' }) +
+            $(if ($stallReprobe -like 'confirmed*') { ' - and still so on a second look, so this is not a turn boundary in flight' } else { '' }) + ' - the watchdog ' +
             'sees this too and will nudge; if it keeps recurring, the turn is ending ' +
             'without submitting its own continuation, which is a go.md step 7 failure')
     }
@@ -710,6 +776,7 @@ if ($Json) {
         pane_state       = $paneWorking
         pane_composer    = $paneComposer
         pane_last_output = $paneLast
+        stall_reprobe    = $stallReprobe
         blocked          = [bool]$blocker.Blocked
         blocked_kind     = [string]$blocker.Kind
         blocked_why      = [string]$blocker.Why

@@ -3465,7 +3465,8 @@ function AGPane([string[]]$Body, [string]$Composer = '') {
 $agSpin = '  ' + ([string][char]0x2733) + ' Whirlpooling' + ([string][char]0x2026) +
           ' (3m 1s ' + ([string][char]0x00B7) + ' thought for 25s)'
 $agTail = Join-Path $aaRoot 'pane-tail.txt'
-function AGHealth([string]$Tail, [switch]$AsJson, [switch]$NoProbe, [int]$Suspect = 0) {
+$agTail2 = Join-Path $aaRoot 'pane-tail-reprobe.txt'
+function AGHealth([string]$Tail, [switch]$AsJson, [switch]$NoProbe, [int]$Suspect = 0, $Reprobe = $null) {
     [System.IO.File]::WriteAllText($agTail, $Tail, (New-Object System.Text.UTF8Encoding $false))
     $a = @('-Repo', $aaRepo, '-LockPath', $aaLock, '-DigestAsOf', $aaNow.ToString('o'),
            '-PublishAsOf', $aaNow.ToString('o'), '-PublishWatermark', $aaWatermark,
@@ -3473,6 +3474,10 @@ function AGHealth([string]$Tail, [switch]$AsJson, [switch]$NoProbe, [int]$Suspec
     if ($AsJson) { $a += '-Json' }
     if ($NoProbe) { $a += '-NoPaneProbe' }
     if ($Suspect -gt 0) { $a += @('-TurnSuspectMinutes', "$Suspect") }
+    if ($null -ne $Reprobe) {
+        [System.IO.File]::WriteAllText($agTail2, [string]$Reprobe, (New-Object System.Text.UTF8Encoding $false))
+        $a += @('-ReprobeTailFile', $agTail2)
+    }
     return (& powershell -NoProfile -ExecutionPolicy Bypass -File $aaHealth @a 2>&1 |
         ForEach-Object { $_.ToString() } | Out-String)
 }
@@ -3524,6 +3529,25 @@ AAWriteLock $aaNow.AddHours(-2) $aaNow.AddHours(-2)
 $ag = AGHealth $agIdle529
 Assert 'AJ13 a 2h quiet turn at an idle pane reports idle and quotes the last output' `
     ($ag -match 'pane_state=idle\b' -and $ag -match "last output: 'API Error: 529 Overloaded'")
+# A TURN BOUNDARY IS NOT A STALL (T3094). The idle arm used to fire on ONE
+# read, and twice on 2026-11-14 that read landed between a turn's last output
+# and its continuation: DEGRADED stalled(by=idle) over a pane the watchdog
+# logged working in the same minute, HEALTHY again 8-13 s later. The verdict
+# is now asked twice; the second look is the -ReprobeTailFile fixture here.
+$ag = AGHealth $agIdle529 -Reprobe (AGPane @($agSpin))
+Assert 'AJ14 an idle read that is WORKING on the second look is not a stall' `
+    ($ag -notmatch 'stalled\(by=' -and $ag -notmatch 'IDLE at' -and $ag -match 'pane_state=working\b')
+$agJ = $null; try { $agJ = (AGHealth $agIdle529 -AsJson -Reprobe (AGPane @($agSpin))) | ConvertFrom-Json } catch { }
+Assert 'AJ15 -Json names why it was cleared (stall_reprobe)' `
+    ($null -ne $agJ -and $agJ.stall_reprobe -eq 'cleared(pane working)' -and -not $agJ.turn_stalled)
+# Negative controls: idle twice IS the stall, and says it looked twice...
+$ag = AGHealth $agIdle529 -Reprobe $agIdle529
+Assert 'AJ16 idle on both looks is still reported stalled(by=idle), as confirmed' `
+    ($ag -match 'stalled\(by=idle\)' -and $ag -match 'second look' -and $ag -match 'pane_state=idle\b')
+# ...and a second look that cannot read the pane never clears the first.
+$agJ = $null; try { $agJ = (AGHealth $agIdle529 -AsJson -Reprobe '') | ConvertFrom-Json } catch { }
+Assert 'AJ17 an unreadable re-probe keeps the stall (blind is not working)' `
+    ($null -ne $agJ -and $agJ.turn_stalled -and $agJ.stall_reprobe -eq 'confirmed(idle, re-probe unreadable)')
 
 Remove-Item -LiteralPath $aaRoot -Recurse -Force -ErrorAction SilentlyContinue
 
