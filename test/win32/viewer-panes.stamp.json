@@ -1,16 +1,16 @@
 {
     "guard":  "viewer-panes",
     "script":  "test/win32/viewer-panes.ps1",
-    "generated":  "2026-12-09T05:04:57-08:00",
-    "commit":  "c542944d20",
+    "generated":  "2026-12-09T07:07:36-08:00",
+    "commit":  "5dac689035",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/apprt/win32/viewer_content.zig":  "22ddba545612c9d7dfbbdba5c89d1ac1062873a74549272f1954e05cb32bec21",
-                  "src/apprt/win32/ViewerPane.zig":  "d07200c2000e71dd38be16e7c3fb2c93dadcd9bbac493c00204e669956c0a8ae",
+                  "src/apprt/win32/ViewerPane.zig":  "bb2e71f6ef0bf69153a291a294208c5292138a4e548d99090835e36249a0afc8",
                   "src/apprt/win32/Window.zig":  "54f512377afe7af95e1ef1f3ee5ecb9f6b4217ba2080f4050b013e44983347c1",
                   "src/cli/list.zig":  "d667393b27b28bcf9d0626f085967507756d1ba13765500e42e47fc447a3ac53",
                   "src/cli/reload.zig":  "5755d8fdc574f26b41cf39486b2e31502bc0ee938346c7bd337f40b985095ced",

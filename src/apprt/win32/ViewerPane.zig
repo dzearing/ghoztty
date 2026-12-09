@@ -12081,7 +12081,7 @@ fn logWaitState(p: *const ViewerPane) void {
             "waitFor: state={s} mode={s} page_loaded={} diff_pushed={} controller={} failure={} " ++
                 "callbacks={d} title={?s} location={?s} " ++
                 "diff{{repo={?s} files={d} patch={} busy={} for={d}ms " ++
-                "spawns={d} completions={d} deferred={d} want_listing={} want_patch={?d}}}",
+                "spawns={d} completions={d} deferred={d} want_listing={} want_patch={?s}}}",
             .{
                 @tagName(p.state),    @tagName(p.mode),  p.page_loaded,        p.diff_pushed,
                 p.controller != null, p.failure != null, p.wait_progress,

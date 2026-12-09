@@ -12,18 +12,24 @@
 //! same one the terminal next door draws on — a `git diff` on it is a visible
 //! stall in a pane that has nothing to do with the viewer.
 //!
-//! ## Two requests, one worker
+//! ## Two requests, two workers
 //!
-//! A pane asks for two different things — the FILE LIST (eager, cheap even on a
-//! thousand-file range) and ONE FILE'S PATCH (only when that file is opened) —
-//! and they must not race each other into git. So there is exactly one worker
-//! slot: a request arriving while one is out is remembered and re-issued from
-//! the completion, which is also what keeps a live-refreshing status pane from
-//! stacking spawns behind a slow repository.
+//! A pane asks for two different things — the FILE LIST (eager, but up to six
+//! gits on a large repository) and ONE FILE'S PATCH (only when that file is
+//! opened). Each has its own worker slot (T3114; Mac 6c854957d moved patches
+//! onto their own queue for the same reason): a click on a file must not wait
+//! behind a listing that a large repository takes seconds to produce. Running
+//! the two side by side is safe because every `status` and `diff` this spawns
+//! goes through `git_run.captureAlloc`, which sets `GIT_OPTIONAL_LOCKS=0`, so
+//! neither takes the index lock (the rest are read-only `rev-parse`s).
 //!
-//! The same rule is what makes a stale answer harmless: only the newest request
-//! of each kind survives, so a fast click-through of a file list never renders a
-//! file the reader has already moved past.
+//! Within a slot there is still exactly one worker: a request arriving while
+//! that slot's worker is out is remembered and re-issued from its completion,
+//! which is what keeps a live-refreshing status pane from stacking spawns
+//! behind a slow repository. The same rule is what makes a stale answer
+//! harmless: only the newest request of each kind survives, so a fast
+//! click-through of a file list never renders a file the reader has already
+//! moved past.
 const Probe = @This();
 
 const std = @import("std");
@@ -189,6 +195,11 @@ const Job = struct {
     /// touches, and is freed only after that join.
     cancel: git_run.Cancel = .{},
     out_untracked: std.ArrayList(UntrackedStat) = .empty,
+    /// Set by the worker, last, once every `out_` field above is written
+    /// (T3114). With two slots a completion post no longer says WHICH worker
+    /// landed, so `complete` joins only a slot whose job reads done - joining
+    /// the other would block the GUI thread on a git still running.
+    done: std.atomic.Value(bool) = .init(false),
 
     fn destroy(self: *Job) void {
         const alloc = self.alloc;
@@ -205,6 +216,41 @@ const Job = struct {
         if (self.known_root) |r| alloc.free(r);
         freeUntrackedStats(alloc, &self.out_untracked);
         alloc.destroy(self);
+    }
+};
+
+/// One worker and the job it is answering (T3114).
+const Slot = struct {
+    thread: ?worker_pool.Thread = null,
+    job: ?*Job = null,
+    /// When the current worker was spawned, for "out for how long".
+    spawned_at_ms: i64 = 0,
+
+    fn busy(self: *const Slot) bool {
+        return self.thread != null;
+    }
+
+    /// A job whose answer `complete` may take without blocking: its worker
+    /// has finished writing it, or there never was a worker (unit tests).
+    fn finished(self: *const Slot) bool {
+        const job = self.job orelse return false;
+        return self.thread == null or job.done.load(.acquire);
+    }
+
+    /// Stop the git in flight, wait for the worker, drop the job.
+    fn shutdown(self: *Slot) void {
+        if (self.thread) |t| {
+            // Stop the git in flight first (T3045): a listing is up to six
+            // gits in a row, 15 s deadline each, and this join runs on the GUI
+            // thread.
+            if (self.job) |j| j.cancel.request();
+            t.join();
+            self.thread = null;
+        }
+        if (self.job) |j| {
+            j.destroy();
+            self.job = null;
+        }
     }
 };
 
@@ -251,12 +297,16 @@ untracked_stats: std.ArrayList(UntrackedStat) = .empty,
 
 // --- request bookkeeping --------------------------------------------------
 
-thread: ?worker_pool.Thread = null,
-job: ?*Job = null,
-/// A listing was asked for while a worker was out.
+/// The file list's worker. Polls are dropped only while THIS is out.
+listing_slot: Slot = .{},
+/// One file's patch's worker, so a click never queues behind a listing.
+patch_slot: Slot = .{},
+/// A listing was asked for while the listing worker was out.
 want_listing: bool = false,
-/// A patch was asked for while a worker was out, by index into `files`.
-want_patch: ?usize = null,
+/// A patch was asked for while the patch worker was out: the file's path,
+/// owned. A path rather than an index into `files`, because a listing may
+/// replace `files` before this is re-issued.
+want_patch: ?[]u8 = null,
 want_scroll: ?[]const u8 = null,
 
 // --- activity counters, for the one moment they matter --------------------
@@ -282,8 +332,6 @@ unchanged_polls: u64 = 0,
 /// lists are still in hand, rather than by the pane deep-copying the old list
 /// before every completion (T3048).
 listing_changed: bool = false,
-/// When the current worker was spawned, for "out for how long".
-spawned_at_ms: i64 = 0,
 
 pub fn init(alloc: Allocator) Probe {
     return .{ .alloc = alloc };
@@ -294,17 +342,13 @@ pub fn init(alloc: Allocator) Probe {
 /// The join is not optional: the worker writes into a `Job` this then frees,
 /// and a pane can be closed while git is still starting up.
 pub fn deinit(self: *Probe) void {
-    if (self.thread) |t| {
-        // Stop the git in flight first (T3045): a listing is up to six gits in
-        // a row, 15 s deadline each, and this join runs on the GUI thread.
-        if (self.job) |j| j.cancel.request();
-        t.join();
-        self.thread = null;
-    }
-    if (self.job) |j| {
-        j.destroy();
-        self.job = null;
-    }
+    // Ask both workers to stop before waiting on either, so a closing pane
+    // waits out at most one cancellation, not two in a row.
+    if (self.listing_slot.job) |j| j.cancel.request();
+    if (self.patch_slot.job) |j| j.cancel.request();
+    self.listing_slot.shutdown();
+    self.patch_slot.shutdown();
+    self.clearWantPatch();
     self.clearListing();
     self.clearPatch();
     freeUntrackedStats(self.alloc, &self.untracked_stats);
@@ -359,6 +403,12 @@ fn clearListing(self: *Probe) void {
 pub fn releasePatchBytes(self: *Probe) void {
     if (self.patch) |p| self.alloc.free(p);
     self.patch = null;
+}
+
+fn clearWantPatch(self: *Probe) void {
+    if (self.want_patch) |p| self.alloc.free(p);
+    self.want_patch = null;
+    self.want_scroll = null;
 }
 
 fn clearPatch(self: *Probe) void {
@@ -418,7 +468,7 @@ pub fn disposition(busy_now: bool, reason: Reason) Disposition {
 /// exist yet (a fresh page, a navigation) and dropping the request would leave
 /// the pane showing nothing.
 pub fn requestListing(self: *Probe, location: []const u8, directory: ?[]const u8) void {
-    switch (disposition(self.busy(), .explicit)) {
+    switch (disposition(self.listing_slot.busy(), .explicit)) {
         .start => self.startListing(location, directory, false),
         .queue => {
             self.want_listing = true;
@@ -448,7 +498,7 @@ pub fn requestListing(self: *Probe, location: []const u8, directory: ?[]const u8
 /// with, and the full five-spawn listing only when it moved. An idle pane is
 /// one git process per tick instead of six.
 pub fn pollListing(self: *Probe, location: []const u8, directory: ?[]const u8) void {
-    switch (disposition(self.busy(), .poll)) {
+    switch (disposition(self.listing_slot.busy(), .poll)) {
         .start => self.startListing(location, directory, true),
         .queue, .drop => {},
     }
@@ -456,10 +506,16 @@ pub fn pollListing(self: *Probe, location: []const u8, directory: ?[]const u8) v
 
 /// Fetch one file's patch. `index` is into `files`, which only the GUI thread
 /// mutates, so it cannot move under a caller between these two calls.
+///
+/// A listing in flight does NOT hold this up (T3114): the patch runs on its
+/// own worker against the file list on screen. Only another patch does, and
+/// then the newest ask replaces any older one still waiting.
 pub fn requestPatch(self: *Probe, location: []const u8, index: usize, scroll_to: ?[]const u8) void {
     if (index >= self.files.items.len) return;
-    if (self.thread != null) {
-        self.want_patch = index;
+    if (self.patch_slot.busy()) {
+        const path = self.alloc.dupe(u8, self.files.items[index].path) catch return;
+        self.clearWantPatch();
+        self.want_patch = path;
         self.want_scroll = scroll_to;
         self.deferred += 1;
         return;
@@ -538,29 +594,48 @@ fn startPatch(self: *Probe, location: []const u8, index: usize, scroll_to: ?[]co
     self.spawn(job);
 }
 
+fn slotFor(self: *Probe, kind: Kind) *Slot {
+    return switch (kind) {
+        .listing => &self.listing_slot,
+        .patch => &self.patch_slot,
+    };
+}
+
 fn spawn(self: *Probe, job: *Job) void {
-    self.job = job;
+    const slot = self.slotFor(job.kind);
+    std.debug.assert(!slot.busy());
+    slot.job = job;
     self.spawns += 1;
-    self.spawned_at_ms = std.time.milliTimestamp();
-    self.thread = worker_pool.spawn(work, .{ self, job }) catch |err| {
+    slot.spawned_at_ms = std.time.milliTimestamp();
+    slot.thread = worker_pool.spawn(work, .{ self, job }) catch |err| {
         log.warn("diff worker thread failed err={}; pane will not render", .{err});
         job.destroy();
-        self.job = null;
+        slot.job = null;
         return;
     };
 }
 
 /// The completion post landed on the GUI thread: take the worker's answer and
 /// say what it was about, so the pane knows which page call to make.
+///
+/// Each worker posts once, so each post takes ONE finished job (T3114). When
+/// both have landed, the listing goes first and the second post takes the
+/// patch; a slot whose worker is still running is never joined here.
 pub fn complete(self: *Probe) Completion {
-    if (self.thread) |t| {
+    const slot: *Slot = if (self.listing_slot.finished())
+        &self.listing_slot
+    else if (self.patch_slot.finished())
+        &self.patch_slot
+    else
+        return .none;
+    if (slot.thread) |t| {
         t.join();
-        self.thread = null;
+        slot.thread = null;
         self.completions += 1;
     }
     var what: Completion = .none;
-    if (self.job) |job| {
-        self.job = null;
+    if (slot.job) |job| {
+        slot.job = null;
         self.git_processes += job.out_git;
         switch (job.kind) {
             .listing => if (job.out_unchanged) {
@@ -611,29 +686,41 @@ pub fn complete(self: *Probe) Completion {
 /// pane AFTER it has consumed the completion, so a deferred patch is fetched
 /// against the file list this completion just published.
 pub fn drainDeferred(self: *Probe, location: []const u8, directory: ?[]const u8) void {
-    if (self.thread != null) return;
-    if (self.want_listing) {
+    if (self.want_listing and !self.listing_slot.busy()) {
         self.want_listing = false;
         self.startListing(location, directory, false);
-        return;
     }
-    if (self.want_patch) |index| {
+    if (self.want_patch) |path| if (!self.patch_slot.busy()) {
         const scroll = self.want_scroll;
         self.want_patch = null;
         self.want_scroll = null;
-        if (index < self.files.items.len) self.startPatch(location, index, scroll);
+        defer self.alloc.free(path);
+        // By path: a listing that landed meanwhile may have moved the file, or
+        // dropped it, in which case there is nothing left to fetch.
+        if (self.indexOf(path)) |index| self.startPatch(location, index, scroll);
+    };
+}
+
+fn indexOf(self: *const Probe, path: []const u8) ?usize {
+    for (self.files.items, 0..) |entry, i| {
+        if (std.mem.eql(u8, entry.path, path)) return i;
     }
+    return null;
 }
 
 /// True while the answer to something is still coming.
 pub fn busy(self: *const Probe) bool {
-    return self.thread != null;
+    return self.listing_slot.busy() or self.patch_slot.busy();
 }
 
-/// How long the current worker has been out, in ms; 0 when none is.
+/// How long the longest-running worker has been out, in ms; 0 when none is.
 pub fn busyForMs(self: *const Probe) i64 {
-    if (self.thread == null) return 0;
-    return std.time.milliTimestamp() - self.spawned_at_ms;
+    const now = std.time.milliTimestamp();
+    var longest: i64 = 0;
+    for ([_]*const Slot{ &self.listing_slot, &self.patch_slot }) |slot| {
+        if (slot.busy()) longest = @max(longest, now - slot.spawned_at_ms);
+    }
+    return longest;
 }
 
 /// Same files, same order, same counts: the compare `complete` makes between
@@ -660,6 +747,8 @@ fn work(self: *Probe, job: *Job) void {
     // Pooled thread: the next job on it is somebody else's.
     git_run.cancel_on_thread = null;
     job.out_git = git_run.spawned_on_thread - before;
+    // Last write to the job: from here `complete` may take it (T3114).
+    job.done.store(true, .release);
     // A cancelled job's pane is being torn down; nobody will read this post.
     if (job.cancel.isRequested()) return;
     if (self.notify) |n| return n.func(n.ctx);
@@ -1116,7 +1205,7 @@ test "a finished patch publishes where its request asked to land (T3535)" {
     };
     job.file = .{ .path = try alloc.dupe(u8, "a.txt"), .status = .modified, .origin = .unstaged };
     job.out_patch = try alloc.dupe(u8, "@@ -1 +1 @@\n-a\n+b\n");
-    probe.job = job;
+    probe.patch_slot.job = job;
 
     try testing.expectEqual(Completion.patch, probe.complete());
     try testing.expectEqualStrings("a.txt", probe.patch_path.?);
@@ -1126,7 +1215,7 @@ test "a finished patch publishes where its request asked to land (T3535)" {
     const plain = try alloc.create(Job);
     plain.* = .{ .alloc = alloc, .kind = .patch, .location = try alloc.dupe(u8, "git-status:") };
     plain.file = .{ .path = try alloc.dupe(u8, "b.txt"), .status = .modified, .origin = .unstaged };
-    probe.job = plain;
+    probe.patch_slot.job = plain;
     try testing.expectEqual(Completion.patch, probe.complete());
     try testing.expect(probe.patch_scroll == null);
 }
@@ -1330,4 +1419,154 @@ test "closing a pane mid-listing does not wait out a slow git (T3045)" {
     // Before T3045 this was the stub's seven seconds at least; the user saw it
     // as the whole app frozen. Loose, so a loaded box cannot flake it.
     try testing.expect(elapsed_ms < 2_000);
+}
+
+/// A probe that can spawn without a window: a completion callback that only
+/// counts, which is all `canComplete` needs (T3114 tests).
+const CountingNotify = struct {
+    posts: std.atomic.Value(u32) = .init(0),
+    fn func(ctx: *anyopaque) void {
+        const self: *CountingNotify = @ptrCast(@alignCast(ctx));
+        _ = self.posts.fetchAdd(1, .release);
+    }
+    fn notify(self: *CountingNotify) Notify {
+        return .{ .ctx = self, .func = func };
+    }
+};
+
+/// Put `dir` first on PATH holding a `git.cmd` that takes seven seconds, the
+/// T3045 shape. Returns the old PATH for `restoreSlowGit`.
+fn installSlowGit(tmp: *std.testing.TmpDir) !struct { old: []u8, dir: []u8 } {
+    try tmp.dir.writeFile(.{ .sub_path = "git.cmd", .data = "@ping -n 8 127.0.0.1\r\n" });
+    const stub_dir = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    errdefer testing.allocator.free(stub_dir);
+    const old_path = try std.process.getEnvVarOwned(testing.allocator, "PATH");
+    errdefer testing.allocator.free(old_path);
+    const new_path = try std.fmt.allocPrint(testing.allocator, "{s};{s}", .{ stub_dir, old_path });
+    defer testing.allocator.free(new_path);
+    try setPathVar(new_path);
+    return .{ .old = old_path, .dir = stub_dir };
+}
+
+fn setPathVar(value: []const u8) !void {
+    const name_w = try std.unicode.utf8ToUtf16LeAllocZ(testing.allocator, "PATH");
+    defer testing.allocator.free(name_w);
+    const value_w = try std.unicode.utf8ToUtf16LeAllocZ(testing.allocator, value);
+    defer testing.allocator.free(value_w);
+    _ = w32.SetEnvironmentVariableW(name_w, value_w);
+}
+
+/// A file list of one untracked file, as a finished listing would publish it.
+/// An untracked file's patch is read off disk rather than asked of git, so the
+/// patch side of these tests never touches the slow stub.
+fn seedUntracked(p: *Probe, repo: []const u8, path: []const u8) !void {
+    p.repo = try testing.allocator.dupe(u8, repo);
+    try p.files.append(testing.allocator, .{
+        .path = try testing.allocator.dupe(u8, path),
+        .status = .added,
+        .origin = .untracked,
+        .additions = 1,
+    });
+}
+
+fn waitPatchDone(p: *const Probe, ms: u64) bool {
+    var waited: u64 = 0;
+    while (waited < ms) : (waited += 10) {
+        if (p.patch_slot.finished()) return true;
+        std.Thread.sleep(10 * std.time.ns_per_ms);
+    }
+    return false;
+}
+
+test "a click on a file does not wait behind a running listing (T3114)" {
+    if (comptime @import("builtin").os.tag != .windows) return error.SkipZigTest;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const slow = try installSlowGit(&tmp);
+    defer {
+        setPathVar(slow.old) catch {};
+        testing.allocator.free(slow.old);
+    }
+    defer testing.allocator.free(slow.dir);
+    try tmp.dir.writeFile(.{ .sub_path = "new.txt", .data = "hello\n" });
+
+    var counter: CountingNotify = .{};
+    var p = Probe.init(testing.allocator);
+    defer p.deinit();
+    p.attachNotify(counter.notify());
+    try seedUntracked(&p, slow.dir, "new.txt");
+
+    // A refresh of the list goes out against the seven-second git ...
+    p.requestListing("git-status:", slow.dir);
+    try testing.expect(p.listing_slot.busy());
+
+    // ... and the reader clicks a file while it runs. Before T3114 this was
+    // parked behind the listing (deferred += 1) and fetched seven seconds on.
+    var timer = try std.time.Timer.start();
+    p.requestPatch("git-status:", 0, "first");
+    try testing.expectEqual(@as(u64, 0), p.deferred);
+    try testing.expect(p.patch_slot.busy());
+    try testing.expect(waitPatchDone(&p, 3_000));
+
+    // The patch is taken while the listing is still out, and taking it does
+    // not join the listing's worker (which would block for the stub's seven
+    // seconds on the GUI thread).
+    try testing.expectEqual(Completion.patch, p.complete());
+    const elapsed_ms = timer.read() / std.time.ns_per_ms;
+    try testing.expect(elapsed_ms < 3_000);
+    try testing.expectEqualStrings("new.txt", p.patch_path.?);
+    try testing.expect(std.mem.indexOf(u8, p.patch.?, "+hello") != null);
+    try testing.expectEqualStrings("first", p.patch_scroll.?);
+    try testing.expect(p.listing_slot.busy());
+    try testing.expect(p.busy());
+    // A second post with nothing else landed takes nothing.
+    try testing.expectEqual(Completion.none, p.complete());
+    // Teardown cancels the slow listing rather than waiting it out (T3045).
+}
+
+test "patch asks coalesce to the newest, and a poll is dropped only behind a listing (T3114)" {
+    if (comptime @import("builtin").os.tag != .windows) return error.SkipZigTest;
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(.{ .sub_path = "a.txt", .data = "a\n" });
+    try tmp.dir.writeFile(.{ .sub_path = "b.txt", .data = "b\n" });
+    try tmp.dir.writeFile(.{ .sub_path = "c.txt", .data = "c\n" });
+    const root = try tmp.dir.realpathAlloc(testing.allocator, ".");
+    defer testing.allocator.free(root);
+
+    var counter: CountingNotify = .{};
+    var p = Probe.init(testing.allocator);
+    defer p.deinit();
+    p.attachNotify(counter.notify());
+    try seedUntracked(&p, root, "a.txt");
+    try p.files.append(testing.allocator, .{ .path = try testing.allocator.dupe(u8, "b.txt"), .status = .added, .origin = .untracked });
+    try p.files.append(testing.allocator, .{ .path = try testing.allocator.dupe(u8, "c.txt"), .status = .added, .origin = .untracked });
+
+    // Three clicks in a row: the first runs, the next two coalesce to the last.
+    p.requestPatch("git-status:", 0, null);
+    p.requestPatch("git-status:", 1, null);
+    p.requestPatch("git-status:", 2, "last");
+    try testing.expectEqual(@as(u64, 2), p.deferred);
+    try testing.expectEqualStrings("c.txt", p.want_patch.?);
+
+    // A patch out does not make a poll's listing slot busy: the tick would
+    // start (no git here, so no listing is asked for; only the rule).
+    try testing.expectEqual(Disposition.start, disposition(p.listing_slot.busy(), .poll));
+
+    try testing.expect(waitPatchDone(&p, 3_000));
+    try testing.expectEqual(Completion.patch, p.complete());
+    try testing.expectEqualStrings("a.txt", p.patch_path.?);
+
+    // The deferred ask is re-issued BY PATH: a listing that landed meanwhile
+    // reordered the files, and the patch still follows c.txt.
+    std.mem.swap(Entry, &p.files.items[0], &p.files.items[2]);
+    p.drainDeferred("git-status:", root);
+    try testing.expect(p.want_patch == null);
+    try testing.expect(waitPatchDone(&p, 3_000));
+    try testing.expectEqual(Completion.patch, p.complete());
+    try testing.expectEqualStrings("c.txt", p.patch_path.?);
+    try testing.expectEqualStrings("last", p.patch_scroll.?);
+    try testing.expect(!p.busy());
 }
