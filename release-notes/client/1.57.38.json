@@ -1,0 +1,20 @@
+{
+  "version": "1.57.38",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Scrolling the What's New notes no longer re-reads and re-measures every note on each paint." },
+        { "text": "Bold and italic text on Windows now get the matching face of the configured font family." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Dragging a selection no longer rebuilds the whole screen on every mouse move that leaves the selection unchanged." },
+        { "text": "A key press into a busy pane waits for the renderer lock once instead of three times, always at the front of the queue." },
+        { "text": "Shaping new text no longer locks the font for every other pane, and a cached run skips HarfBuzz setup entirely." },
+        { "text": "A shell re-reporting the same directory at every prompt no longer re-parses it and wakes the window." },
+        { "text": "A font atlas grown by a burst of CJK or emoji output now gives its memory back a minute after the burst ends." },
+        { "text": "A pane on a background tab now gives back its swap chain's picture buffers too, and gets them again when its tab comes back." },
+        { "text": "A pane on a background tab now gives back one of its two presenter picture buffers on the window-presenter path." }
+      ] }
+  ]
+}

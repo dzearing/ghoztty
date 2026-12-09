@@ -1,0 +1,9 @@
+{
+  "version": "1.57.38",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "Background jobs on Windows no longer set aside 16 MB of memory each, and a new audit stops one from coming back." }
+      ] }
+  ]
+}
