@@ -22870,7 +22870,9 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
         .iconic = w32.IsIconic(hwnd) != 0,
         // T2666: the burst is what T2580's shrink lacked - its content landed
         // a compose EARLY because nothing held it to the frame change.
-        .shrink = prelayoutShrink() or burstOn() or commitAtFrame(),
+        .shrink = prelayoutShrink() or burstOn() or commitAtFrame() or shrinkLatchOn(),
+        // T3968: a left or top edge step is held like a right or bottom one.
+        .moved = movedLatchOn() and !burstOn(),
     };
     const pc = resize_prelayout.pendingClient(in) orelse {
         // A left or top edge grow (T4019): only the pages go ahead.
@@ -22903,9 +22905,12 @@ fn prelayoutForPos(self: *Window, wp: *const w32.WINDOWPOS) void {
     // T4154: the grow latch (on by default, `GHOZTTY_RESIZE_GROW_LATCH=0`
     // turns it off) holds a grow too, on its own, and `growLatchGuard` then
     // aims the release into the band where frame and page share a compose.
+    // T3968: the shrink latch does the same for a right or bottom shrink.
     const grow_latch = !burst and edge_grow != null and growLatchOn();
-    const at_frame = grow_latch or (!burst and commitAtFrame() and (edge_grow == null or growHoldOn()));
-    self.frame_hold_grow = grow_latch;
+    const shrink_latch = !burst and edge_grow == null and shrinkLatchOn();
+    const at_frame = grow_latch or shrink_latch or
+        (!burst and commitAtFrame() and (edge_grow == null or growHoldOn()));
+    self.frame_hold_grow = grow_latch or shrink_latch;
     self.burst_len = 0;
     self.burst_active = burst or at_frame;
     self.frame_moves_len = 0;
@@ -23111,6 +23116,41 @@ fn commitAtFrame() bool {
 }
 
 var grow_latch_state: ?bool = null;
+var shrink_latch_state: ?bool = null;
+var moved_latch_state: ?bool = null;
+
+/// The moved latch (T3968): a left or top edge step is laid out ahead and
+/// held to the frame change too (the grow latch holds a grow, the shrink
+/// latch a shrink), so its content reaches the screen with the moved frame
+/// instead of a compose after it. On by default since the 2026-12-09 night
+/// film (left-shrink 0 and 1 bad of 63 against 13-16, left-grow 3 against
+/// 12-15); `GHOZTTY_RESIZE_MOVED_LATCH=0` turns it off for an A/B. Read once.
+fn movedLatchOn() bool {
+    if (moved_latch_state) |v| return v;
+    const v = envSwitchOn("GHOZTTY_RESIZE_MOVED_LATCH");
+    moved_latch_state = v;
+    return v;
+}
+
+/// A default-on switch: on unless the variable is exactly "0".
+fn envSwitchOn(comptime name: []const u8) bool {
+    var buf: [8]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const raw = std.process.getEnvVarOwned(fba.allocator(), name) catch null;
+    return if (raw) |r| !std.mem.eql(u8, r, "0") else true;
+}
+
+/// The shrink latch (T3968): an edge SHRINK is laid out ahead and held to the
+/// frame change the way the grow latch holds a grow, and `growLatchGuard`
+/// aims its release into the same band. On by default since the 2026-12-09
+/// night film (right-shrink 0, 0, 0 and 1 bad of ~63 against 14 without it);
+/// `GHOZTTY_RESIZE_SHRINK_LATCH=0` turns it off for an A/B. Read once.
+fn shrinkLatchOn() bool {
+    if (shrink_latch_state) |v| return v;
+    const v = envSwitchOn("GHOZTTY_RESIZE_SHRINK_LATCH");
+    shrink_latch_state = v;
+    return v;
+}
 
 /// The grow latch (T4154): a right or bottom edge GROW is held to the frame
 /// change (as `GHOZTTY_RESIZE_GROW_HOLD` does under commit-at-frame), and the

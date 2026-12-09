@@ -1,15 +1,15 @@
 {
     "guard":  "split-inherit-cwd",
     "script":  "test/win32/split-inherit-cwd.ps1",
-    "generated":  "2026-12-09T02:00:14-08:00",
-    "commit":  "fe8227bbde",
+    "generated":  "2026-12-09T03:17:16-08:00",
+    "commit":  "2f3f30f4ee",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/surface.zig":  "7a465159bfaeb123ab88dfffdd810ab0b593800ce58df9911264ff3ab0b8d494",
                   "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
-                  "src/apprt/win32/Window.zig":  "d6d084b676cb9a42abd2d974e76560bea217564446a8bd9a0a7bd3d68b1485b8",
+                  "src/apprt/win32/Window.zig":  "d950c235f6a9e0a935aa9e26a9a465a52806225fccf9f3df7c5164d8601e1c72",
                   "test/win32/split-inherit-cwd.ps1":  "adccc98d8251ea9e3ee3cc407fc29daa8e7f56e11c57ed0d50d50527ab04b998"
               },
     "code":  {

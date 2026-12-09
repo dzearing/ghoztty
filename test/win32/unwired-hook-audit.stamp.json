@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-09T02:03:46-08:00",
-    "commit":  "fe8227bbde",
+    "generated":  "2026-12-09T03:23:13-08:00",
+    "commit":  "2f3f30f4ee",
     "uncommitted":  [
 
                     ],
@@ -502,7 +502,7 @@
                   "src/apprt/win32/resize_burst.zig":  "8e67f9be287a934b512b850504cfeacb0b368959cc737ed2872f0cd42262b4db",
                   "src/apprt/win32/resize_content.zig":  "90ff8c05d90384c8d62b79b4b029679be1a658d8439dcfe5cfb210f269cca29c",
                   "src/apprt/win32/resize_paint.zig":  "51499aff7c489a08f091a2ccf887eca1748067f7f26817535d20df08713842fe",
-                  "src/apprt/win32/resize_prelayout.zig":  "2bdee80a4cd51020d2a1d71fab869bf701d817f758dbc4b379526264d8acc7de",
+                  "src/apprt/win32/resize_prelayout.zig":  "b6b101cde5724b89454d644957da0177bb04105133d46ca1d618f64a6298cad5",
                   "src/apprt/win32/resize_trace.zig":  "b29f2e829fd9eb00ecbe4e5d685a6d94b76cee33ee857c22b5c05d5d3d5b8a7d",
                   "src/apprt/win32/resolve_defer.zig":  "267a538d490ece3f25763b40bb3b88b1ea1b9f7e0d026bdb126f510d06f07f80",
                   "src/apprt/win32/restart_manager.zig":  "bff00d42af691800dfa199dd1cda16b807c10d1140be76c9ea06e6637f90bcd4",
@@ -667,7 +667,7 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "ac4a7319f3d3099f8387ae3588eb91df3bdf18303d9808c0fca1c95a317564b9",
-                  "src/apprt/win32/Window.zig":  "d6d084b676cb9a42abd2d974e76560bea217564446a8bd9a0a7bd3d68b1485b8",
+                  "src/apprt/win32/Window.zig":  "d950c235f6a9e0a935aa9e26a9a465a52806225fccf9f3df7c5164d8601e1c72",
                   "src/apprt/win32/window_active.zig":  "9c82c52ed63a12a6670d7d1dd891f8f59c504ce50811e3a65620f647e787f944",
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",
@@ -1465,7 +1465,7 @@
                   "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
                   "test/win32/drag-stall.ps1":  "36b674516b5f2b1f0aadbc410fa98ebd63073fd3e6b0ec8e1f87554f695816cc",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
-                  "test/win32/edge-drag-rate.ps1":  "468c00cd0b048ff9f6d697949627e4410027ac253824e107814122153e8931c5",
+                  "test/win32/edge-drag-rate.ps1":  "fa788c0dbdab36e26077cf814a470b2e253745e2d839d1e46d41576dc489feb4",
                   "test/win32/exec-user-env.ps1":  "2320afd696e761ea6c0c3850cd3df9b0a893aedb1da9e9863df4014d35ee2ea1",
                   "test/win32/exit-reason.ps1":  "0ca75a25399950b555b7ba59118f8dab9a0313d5a4189296e88d4910e66e98ff",
                   "test/win32/fail-transcript.ps1":  "96961e5658923dda19ea6d47e0c671b62c31229a983dfc25f4ff9a0051831fbe",

@@ -56,6 +56,11 @@ pub const Input = struct {
     iconic: bool,
     /// Lay a shrinking change out ahead too (T2580).
     shrink: bool = false,
+    /// Lay a change that moves the origin (a left or top edge) out ahead too
+    /// (T3968). Only for a step whose content is HELD to the frame change:
+    /// nothing laid out here reaches the screen before the frame moves, so
+    /// nothing is drawn at the old origin.
+    moved: bool = false,
 };
 
 /// The client rect to lay the panes out at before the frame changes, or null
@@ -63,7 +68,7 @@ pub const Input = struct {
 pub fn pendingClient(in: Input) ?Rect {
     if (!in.in_size_loop or in.iconic) return null;
     if (in.flags & swp_nosize != 0) return null;
-    if (in.flags & swp_nomove == 0 and
+    if (!in.moved and in.flags & swp_nomove == 0 and
         (in.x != in.window.left or in.y != in.window.top)) return null;
     const dw = in.cx - in.window.width();
     const dh = in.cy - in.window.height();
@@ -177,6 +182,36 @@ pub fn deskPaintNeeded(laid: Rect, under: ?Rect) bool {
 }
 
 const testing = std.testing;
+
+test "T3968: a moved-origin change is laid out ahead only when it is held" {
+    const in: Input = .{
+        .window = .{ .left = 100, .top = 50, .right = 1500, .bottom = 850 },
+        .client = .{ .left = 0, .top = 0, .right = 1384, .bottom = 792 },
+        .x = 88,
+        .y = 50,
+        .cx = 1412,
+        .cy = 800,
+        .flags = 0,
+        .in_size_loop = true,
+        .iconic = false,
+    };
+    // A left-edge grow: refused unless held, then the grown client.
+    try testing.expect(pendingClient(in) == null);
+    var held = in;
+    held.moved = true;
+    const r = pendingClient(held).?;
+    try testing.expectEqual(@as(i32, 1396), r.right);
+    try testing.expectEqual(@as(i32, 792), r.bottom);
+    try testing.expectEqual(@as(i32, 12), edgeGrowStep(held).?.dw);
+    // A left-edge shrink still needs `shrink` as well.
+    var shrink = held;
+    shrink.x = 112;
+    shrink.cx = 1388;
+    try testing.expect(pendingClient(shrink) == null);
+    try testing.expect(edgeGrowStep(shrink) == null);
+    shrink.shrink = true;
+    try testing.expectEqual(@as(i32, 1372), pendingClient(shrink).?.right);
+}
 
 test "deskPaintNeeded: only a rect the old frame clipped is painted again" {
     const under: Rect = .{ .left = 0, .top = 0, .right = 1300, .bottom = 800 };

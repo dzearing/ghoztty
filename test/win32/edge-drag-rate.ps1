@@ -76,11 +76,13 @@
 #      (`grow-latch-span`, one per go), the measured span stays in its
 #      bounds, the grow's chrome commit went up at the frame change
 #      (`frame-commit`), no held frame ran out the renderer's hold timeout, a
-#      viewer host's move was held too (viewer scene), a shrink is left as
-#      shipped (no shrink pre-layout), the latch-off arm (=0) logs no guard
-#      at all, a grow step costs no more than the latch-off step plus one
-#      120 Hz compose (the guard's wait is bounded by one), a shrink step no
-#      more than -BurstBudgetPct of the latch-off one, and both hold -MinFps.
+#      viewer host's move was held too (viewer scene), a shrink is laid out
+#      ahead and guarded too (the T3968 shrink latch; the arm pins the
+#      shrink and moved latches with the grow latch), the latch-off arm
+#      (=0) logs no guard at all, a grow step costs no more than the
+#      latch-off step plus one 120 Hz compose (the guard's wait is bounded
+#      by one), a shrink step no more than -BurstBudgetPct of the latch-off
+#      one plus one compose, and both hold -MinFps.
 #
 # -ContentArms (T2609 step 1) measures instead WHERE a step's time goes: the
 # shipped path in three arms of GHOZTTY_RESIZE_NO_CONTENT (src/apprt/win32/
@@ -418,8 +420,14 @@ function Measure-Scene([string]$scene, [string]$mode) {
     # -GrowLatch's own turns it off (=0), so B/C/H keep measuring the
     # pre-layout's own cost; what the latch adds on top, and that the drag
     # still holds -MinFps with it, is section J's (-GrowLatch).
-    if ($mode -eq 'growlatch') { $env:GHOZTTY_RESIZE_GROW_LATCH = '1' }
-    else { $env:GHOZTTY_RESIZE_GROW_LATCH = '0' }
+    # T3968: the shrink and moved latches (on by default since the same
+    # night's later film) hold a shrink and a left/top edge step the same
+    # way, so they are pinned with it: on in -GrowLatch's arm, off in every
+    # other arm.
+    $latch = if ($mode -eq 'growlatch') { '1' } else { '0' }
+    $env:GHOZTTY_RESIZE_GROW_LATCH = $latch
+    $env:GHOZTTY_RESIZE_SHRINK_LATCH = $latch
+    $env:GHOZTTY_RESIZE_MOVED_LATCH = $latch
     # Both -Burst (and -AtFrame, -GrowLatch) arms trace, so the rate compares like with like.
     if ($Burst -or $AtFrame -or $GrowLatch -or $Trace) { $env:GHOZTTY_RESIZE_TRACE = '1' }
     # T2601's negative control: the pre-T2788 shape, context on the pane window.
@@ -468,6 +476,8 @@ function Measure-Scene([string]$scene, [string]$mode) {
         Remove-Item env:GHOZTTY_RESIZE_BURST -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_COMMIT_AT_FRAME -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_GROW_LATCH -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_RESIZE_SHRINK_LATCH -ErrorAction SilentlyContinue
+        Remove-Item env:GHOZTTY_RESIZE_MOVED_LATCH -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_SIDEBAR_CARD_REALLOC -ErrorAction SilentlyContinue
         Remove-Item env:GHOZTTY_PANE_GL_HELPER -ErrorAction SilentlyContinue
@@ -612,28 +622,32 @@ try {
             $est = @($text | Select-String -Pattern 'grow-latch-span sample_us=(\d+) est_us=(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[2].Value })
             $lastEst = if ($est.Count -gt 0) { $est[$est.Count - 1] } else { -1 }
             Rep ("  {0,-7} grow-latch trace: go={1} waits={2} spans={3} frame-commit={4} timeouts={5} frame-moves={6} last-est={7}us" -f $scene, $go, $waits, $spans, $fc, $tout, $fmv, $lastEst)
-            Assert ($go -gt 0 -and $spans -eq $go) "J. $scene the guard ran on growing steps and measured each one (go=$go, spans=$spans)"
+            Assert ($go -gt 0 -and $spans -eq $go) "J. $scene the guard ran on growing and shrinking steps and measured each one (go=$go, spans=$spans)"
             Assert ($lastEst -ge 300 -and $lastEst -le 6000) "J. $scene the measured span stays inside its bounds (last estimate ${lastEst}us)"
             Assert ($fc -ge $go) "J. $scene every guarded grow's chrome was committed at the frame change ($fc commits, $go guarded)"
             Assert ($tout -eq 0) "J. $scene no held frame ran out the renderer's hold timeout ($tout did)"
             if ($scene -eq 'viewer') {
                 Assert ($fmv -gt 0) "J. viewer the viewer host's move was held to the frame change ($fmv steps)"
             }
-            Assert ($g.shrink.Prelayouts -eq $p.shrink.Prelayouts) "J. $scene a shrink is left as shipped ($($g.shrink.Prelayouts) pre-laid with the switch, $($p.shrink.Prelayouts) shipped)"
+            # T3968: the shrink latch lays a shrink out ahead too; with the
+            # latches off a shrink is not pre-laid.
+            Assert ($g.shrink.Prelayouts -gt 0 -and $p.shrink.Prelayouts -eq 0) "J. $scene the shrink latch lays shrinking steps out ahead ($($g.shrink.Prelayouts) with the latches, $($p.shrink.Prelayouts) with them off) (T3968)"
             $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
-            Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the latch-off arm (GHOZTTY_RESIZE_GROW_LATCH=0) never runs the guard (negative control for the trace and the opt-out)"
+            Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the latch-off arm (GHOZTTY_RESIZE_{GROW,SHRINK,MOVED}_LATCH=0) never runs the guard (negative control for the trace and the opt-outs)"
             foreach ($dir in 'grow', 'shrink') {
-                # A grow step's extra is the guard's deliberate wait for the
+                # A step's extra is the guard's deliberate wait for the
                 # compose (resize_burst.releaseWait): at most one compose
                 # period by construction, so that is its budget over the
-                # latch-off step (8333us, one period at 120 Hz). A shrink runs
-                # no guard and keeps the percentage budget.
+                # latch-off step (8333us, one period at 120 Hz). Since T3968
+                # a shrink is guarded too (the shrink latch); its latch-off
+                # step is not pre-laid, so it also carries the pre-layout,
+                # budgeted at -BurstBudgetPct of that step on top.
                 if ($dir -eq 'grow') {
                     $limit = [int]$p.$dir.MeanUs + 8333
                     $how = "latch-off $($p.$dir.MeanUs)us + one 120 Hz compose"
                 } else {
-                    $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100)
-                    $how = "$BurstBudgetPct% of $($p.$dir.MeanUs)us"
+                    $limit = [int]([Math]::Max($p.$dir.MeanUs, 1) * $BurstBudgetPct / 100) + 8333
+                    $how = "$BurstBudgetPct% of $($p.$dir.MeanUs)us + one 120 Hz compose"
                 }
                 Assert-Rate ($g.$dir.MeanUs -le $limit -and $g.$dir.Fps -ge $MinFps) `
                     "J. $scene a grow-latch $dir step costs $($g.$dir.MeanUs)us at $($g.$dir.Fps) fps, budget ${limit}us ($how) and $MinFps fps"
