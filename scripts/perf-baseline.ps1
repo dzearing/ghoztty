@@ -56,6 +56,15 @@
 #   agent   session persistence on: ghoztty-agent.exe idle CPU and wakeups,
 #           private bytes per hosted session, and its handles/threads across
 #           -AttachCycles app kill (detach) / relaunch (re-attach) cycles.
+#   anim    (T3123) 3 panes side by side at 1400x900; one warm-up round then
+#           -AnimRounds rounds of: hero mode on and off (ctrl+shift+space),
+#           a divider drag past the fold point and back (the stack fold and
+#           unfold glides), and a grab-handle drag of a pane (the drag
+#           ghost). A settled sample after each round: what an animation
+#           keeps once it has LANDED (T3001's snapshot copies) shows as
+#           private_mb growth per round. Each animation's own evidence
+#           (hero showed 1 pane, the fold showed 2, the ghost came up) is
+#           recorded per round, so a round where it never ran is named.
 #
 # A metric the box cannot read is null with a reason, never a guess.
 #
@@ -94,7 +103,11 @@ param(
     # after_close (no hidden span), so a residue is told apart as one-time
     # warm-up (later cycles ~0) or a per-open leak (each cycle adds it again).
     [int]$ViewerRepeatCycles = 2,
-    # all | idle | busy | cycle | viewer | agent, comma-separated or as an array
+    # T3123: the anim phase's measured rounds (after one warm-up round). Each
+    # round toggles hero mode on and off, folds and unfolds a stacked pane by
+    # its divider, and drags a pane by its grab handle.
+    [int]$AnimRounds = 4,
+    # all | idle | busy | cycle | viewer | agent | anim, comma-separated or as an array
     [string[]]$Phase = @('all'),
     # The cycle phase's panes: mixed (3 tabs holding 4+3+3, the baseline
     # shape), tabs (10 tabs of one pane), splits (one tab of 10) or one (a
@@ -147,7 +160,7 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $Phase = @($Phase | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
-$bad = @($Phase | Where-Object { @('all', 'idle', 'busy', 'cycle', 'viewer', 'agent') -notcontains $_ })
+$bad = @($Phase | Where-Object { @('all', 'idle', 'busy', 'cycle', 'viewer', 'agent', 'anim') -notcontains $_ })
 if ($bad.Count) { Write-Host "unknown -Phase: $($bad -join ',')"; exit 2 }
 $AppEnv = @($AppEnv | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
 $appEnvMap = [ordered]@{}
@@ -334,7 +347,8 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-AgentSessions', $AgentSessions, '-AttachCycles', $AttachCycles, '-Phase', ($Phase -join ','),
             '-CycleShape', $CycleShape, '-SettledCycles', $SettledCycles, '-CycleMaxWarmup', $CycleMaxWarmup,
             '-SettleBudgetMB', $SettleBudgetMB, '-CycleIdleSeconds', $CycleIdleSeconds,
-            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles)
+            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles,
+            '-AnimRounds', $AnimRounds)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
         if ($BusyPersistence) { $childArgs += '-BusyPersistence' }
         if ($AllowDisplayOff) { $childArgs += '-AllowDisplayOff' }
@@ -375,6 +389,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
 . (Join-Path $lib 'CleanSlate.ps1')
 . (Join-Path $lib 'Isolation.ps1')
 . (Join-Path $lib 'TestDesktop.ps1')
+. (Join-Path $lib 'ChromeGeometry.ps1')
 # T4240: TestDesktop.ps1 tells every harness's app to draw whatever the
 # monitor is doing; the baseline measures the app as users run it, which stops
 # presenting while the display is asleep (the -AllowDisplayOff cost).
@@ -1451,7 +1466,7 @@ $result = [ordered]@{
     build = $Build
     version = ((& $cli +version 2>$null | ForEach-Object { "$_" }) -join ' ').Trim()
 }
-$want = if ($Phase -contains 'all') { @('idle', 'busy', 'cycle', 'viewer', 'agent') } else { $Phase }
+$want = if ($Phase -contains 'all') { @('idle', 'busy', 'cycle', 'viewer', 'agent', 'anim') } else { $Phase }
 $failed = $false
 
 [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500 -ScopeToLineage)
@@ -1923,6 +1938,220 @@ try {
                 $result.cycle.gpa_leak_report = $gpa
             }
         } catch { $failed = $true; $result.cycle = [ordered]@{ error = "$_" } }
+        finally { Stop-App }
+    }
+
+    # ------------------------------------------------------------ anim
+    # T3123: what an animation keeps after it lands. T3001 found every pane
+    # that ever glided, was dragged or showed in hero mode holding two
+    # full-size pixel copies of itself for life, and its fix could only be
+    # checked by a log line, because nothing here ever animated a pane.
+    if ($want -contains 'anim') {
+        $rounds = [math]::Max(1, $AnimRounds)
+        Write-Host "[$Build] anim: 3 panes, 1 warm-up + $rounds round(s) of hero on/off, stack fold/unfold, grab-handle drag"
+        try {
+            $a = Start-App $false
+            Start-Sleep -Seconds 4
+            $orig = @(Get-PaneLeaves)[0].id
+            # --pane, not --target: a --target pane name splits that window's
+            # ACTIVE pane (docs/claude/cli.md), which built P over pa1 | pa2.
+            foreach ($sp in @(@("--target=$orig", 'pa1'), @('--pane=pa1', 'pa2'))) {
+                $r = Invoke-Verb @('+split', $sp[0], "--name=$($sp[1])", '--direction=right')
+                if ($r.Code -ne 0) { throw "+split $($sp[1]) failed: $($r.Text)" }
+                Start-Sleep -Milliseconds 800
+            }
+            if (-not (Wait-PaneCount 3 20)) { throw "expected 3 panes, +list shows $(@(Get-PaneLeaves).Count)" }
+            $shownOf = { @(Get-TestChildWindows -Window $a.Top -Class 'GhozttyTerminal' | Where-Object { $_.Visible -and $_.Width -gt 0 } | Sort-Object Left) }
+            $waitShown = {
+                param([int]$n, [int]$sec)
+                $deadline = (Get-Date).AddSeconds($sec)
+                do { $v = @(& $shownOf); if ($v.Count -eq $n) { return $v }; Start-Sleep -Milliseconds 200 } while ((Get-Date) -lt $deadline)
+                return @(& $shownOf)
+            }
+            # 3 on show AND the same rects on two reads 300 ms apart: hero mode
+            # ending and an unfold both glide the panes back, and a divider
+            # read mid-glide is somewhere else by the time it is pressed.
+            $waitSettled3 = {
+                $deadline = (Get-Date).AddSeconds(8)
+                $prev = ''
+                do {
+                    $v = @(& $shownOf)
+                    $key = ($v | ForEach-Object { "$($_.Left),$($_.Right)" }) -join ';'
+                    if ($v.Count -eq 3 -and $key -eq $prev) { return $v }
+                    $prev = $key
+                    Start-Sleep -Milliseconds 300
+                } while ((Get-Date) -lt $deadline)
+                return @(& $shownOf)
+            }
+            $cols = @(& $waitShown 3 20)
+            if ($cols.Count -ne 3) { throw "3 panes never came up side by side ($($cols.Count) on show)" }
+            Start-Sleep -Seconds 2
+            $dpi = [int](Get-TestWindowDpi -Window $a.Top); if ($dpi -le 0) { $dpi = 96 }
+            $scale = $dpi / 96.0
+            $logPath = Get-AppLogPath
+            $logFrom = Get-FileLength $logPath
+            $base = Get-FullSample $a.Pid 'anim base' -Settle
+            $regionsBase = Get-RegionCensus $a.Pid
+
+            # One round: each animation once, with its own evidence that it ran.
+            function Invoke-AnimRound([int]$n) {
+                $ev = [ordered]@{ round = $n }
+                $c = @(& $waitSettled3)
+                if ($c.Count -ne 3) { throw "round ${n}: $($c.Count) panes on show at the start, not 3" }
+                $y = [int](($c[0].Top + $c[0].Bottom) / 2)
+
+                # Hero mode: ctrl+shift+space on the first pane shows it alone
+                # (the carousel thumbnails are the hero captures); again ends it.
+                $hw = [IntPtr][int64]$c[0].Hwnd
+                [void](Focus-TestWindow -Window $a.Top -Child $hw)
+                $k1 = Send-TestKeys -Window $a.Top -Target $hw -Modifiers ctrl, shift -Key Space
+                $ev.hero_on = (@(& $waitShown 1 5).Count -eq 1) -and $k1
+                Start-Sleep -Milliseconds 800
+                $heroHw = @(& $shownOf | Select-Object -First 1)
+                $tgt = if ($heroHw.Count) { [IntPtr][int64]$heroHw[0].Hwnd } else { $hw }
+                $k2 = Send-TestKeys -Window $a.Top -Target $tgt -Modifiers ctrl, shift -Key Space
+                $c = @(& $waitShown 3 5)
+                $ev.hero_off = ($c.Count -eq 3) -and $k2
+                if ($c.Count -ne 3) { throw "round ${n}: hero mode did not end ($($c.Count) panes on show)" }
+                $c = @(& $waitSettled3)
+                if ($c.Count -ne 3) { throw "round ${n}: the panes never settled after hero mode ($($c.Count) on show)" }
+
+                # Stack fold and unfold: the root divider (P | pa1) dragged past
+                # the point where pa1 and pa2 stop fitting at their minimum
+                # (225 DIP, as stack-fold-slide.ps1 derives it) folds one into
+                # a strip; dragged back in the same press, it unfolds.
+                $gutter = $c[1].Left - $c[0].Right
+                $foldAt = $c[2].Right - 2 * (Get-TestChromeDip -Dip 225 -Scale $scale) - $gutter
+                $xFold = [int]($foldAt + (Get-TestChromeDip -Dip 100 -Scale $scale))
+                $x0 = [int](($c[0].Right + $c[1].Left) / 2)
+                [void](Send-TestMouse -Window $a.Top -Target $a.Top -X $x0 -Y $y -Action down -HoldMs 0)
+                Start-Sleep -Milliseconds 150
+                foreach ($i in 1..6) { [void](Send-TestMouse -Window $a.Top -Target $a.Top -X ([int]($x0 + ($xFold - $x0) * $i / 6)) -Y $y -Action move -HoldMs 0); Start-Sleep -Milliseconds 30 }
+                $minShown = 3
+                $deadline = (Get-Date).AddSeconds(3)
+                do { $minShown = [math]::Min($minShown, @(& $shownOf).Count); Start-Sleep -Milliseconds 100 } while ((Get-Date) -lt $deadline)
+                $ev.folded = ($minShown -le 2)
+                $ev.fold_min_shown = $minShown
+                $ev.fold_x = @($x0, $xFold, [int]$c[2].Right)
+                $ev.cols = ($c | ForEach-Object { "$($_.Left)-$($_.Right)x$($_.Top)-$($_.Bottom)" }) -join ' '
+                foreach ($i in 1..6) { [void](Send-TestMouse -Window $a.Top -Target $a.Top -X ([int]($xFold + ($x0 - $xFold) * $i / 6)) -Y $y -Action move -HoldMs 0); Start-Sleep -Milliseconds 30 }
+                $c = @(& $waitShown 3 4)
+                [void](Send-TestMouse -Window $a.Top -Target $a.Top -X $x0 -Y $y -Action up -HoldMs 0)
+                $ev.unfolded = ($c.Count -eq 3)
+                $c = @(& $waitSettled3)
+                if ($c.Count -ne 3) { throw "round ${n}: the unfold did not bring 3 panes back ($($c.Count) on show)" }
+
+                # Drag ghost: hover the last pane's top edge so its grab handle
+                # comes up, press it, travel, come back and drop it where it
+                # was (pane-drag-ghost.ps1 Start-HandleDrag).
+                $p = $c[2]
+                $hx0 = $p.Left + 100; $hy0 = $p.Top + (Get-TestChromeDip -Dip 10 -Scale $scale)
+                [void](Send-TestMouse -Window $a.Top -Target ([IntPtr][int64]$p.Hwnd) -X $hx0 -Y $hy0 -Action move)
+                Start-Sleep -Milliseconds 400
+                $h = @(Get-TestWindows -ProcessId $a.Pid -Class 'GhozttyPaneGrabHandle' | Where-Object Visible) | Select-Object -First 1
+                $ev.ghost = $false
+                if ($h) {
+                    $hx = $h.Left + [int]($h.Width / 2); $hy = $h.Top + [int]($h.Height / 2)
+                    [void](Send-TestMouse -Window $a.Top -Target ([IntPtr][int64]$h.Hwnd) -X $hx -Y $hy -Action down)
+                    [void](Send-TestMouse -Window $a.Top -Target $a.Top -X ($hx - 300) -Y ($hy + 200) -Action move)
+                    Start-Sleep -Milliseconds 300
+                    $ev.ghost = [bool](@(Get-TestWindows -ProcessId $a.Pid -Class 'GhozttyPaneDragGhost' | Where-Object Visible).Count)
+                    [void](Send-TestMouse -Window $a.Top -Target $a.Top -X ($hx - 150) -Y ($hy + 100) -Action move)
+                    Start-Sleep -Milliseconds 200
+                    # Escape cancels the drag (T1844, App.zig): any drop, even
+                    # back where it started, can re-arrange the panes, and the
+                    # next round's fold needs P | pa1 | pa2.
+                    [void](Send-TestKeys -Window $a.Top -Target ([IntPtr][int64]$p.Hwnd) -Key Escape)
+                    Start-Sleep -Milliseconds 200
+                    [void](Send-TestMouse -Window $a.Top -Target $a.Top -X $hx -Y $hy -Action up)
+                }
+                Start-Sleep -Milliseconds 800
+                if (@(Get-PaneLeaves).Count -ne 3) { throw "round ${n}: the grab-handle drag changed the pane count to $(@(Get-PaneLeaves).Count)" }
+                $c = @(& $waitSettled3)
+                if ($c.Count -ne 3) { throw "round ${n}: $($c.Count) panes on show after the drag, not 3" }
+                # Still one row: the cancelled drag left the layout alone.
+                $ev.layout_kept = (@($c | Select-Object -ExpandProperty Top -Unique).Count -eq 1)
+                Start-Sleep -Seconds 2
+                $ev.sample = Get-FullSample $a.Pid "anim round $n" -Settle
+                return $ev
+            }
+
+            $warmRound = Invoke-AnimRound 0
+            $regionsWarm = Get-RegionCensus $a.Pid
+            $series = @($warmRound.sample)
+            $roundRows = @()
+            foreach ($n in 0..$rounds) {
+                $ev = if ($n -eq 0) { $warmRound } else { Invoke-AnimRound $n }
+                if ($n -gt 0) { $series += $ev.sample }
+                $row = [ordered]@{}
+                foreach ($k in @('round', 'hero_on', 'hero_off', 'folded', 'fold_min_shown', 'fold_x', 'cols', 'unfolded', 'ghost', 'layout_kept')) { $row[$k] = $ev[$k] }
+                $row.private_mb = $ev.sample.PrivMB
+                $roundRows += $row
+            }
+            $regionsLast = Get-RegionCensus $a.Pid
+            $last = $series[-1]
+            $slopeOf = { param($sel) Get-Slope ([double[]]@($series | ForEach-Object { [double](& $sel $_) })) }
+            # Every animation must have run in every measured round, or the
+            # growth below measures less than it says.
+            $missed = @()
+            foreach ($row in $roundRows) {
+                foreach ($k in @('hero_on', 'hero_off', 'folded', 'unfolded', 'ghost', 'layout_kept')) { if (-not $row[$k]) { $missed += "round $($row.round) $k" } }
+            }
+            # The Debug build logs each pane's snapshot pixels as it gives them
+            # back (T3001's oracle): count them, and the bytes, over the phase.
+            $released = $null
+            $text = if ($isRelease) { '' } else { Read-FileFrom $logPath $logFrom }
+            if ($text -and $Out) { [IO.File]::WriteAllText([IO.Path]::ChangeExtension($Out, '.anim-stderr.txt'), $text) }
+            if ($text) {
+                $rel = @([regex]::Matches($text, 'pane snapshot released hwnd=\S+ buffer=(\d+) dib=(\d+)'))
+                $released = [ordered]@{ lines = $rel.Count; kb = [math]::Round((($rel | ForEach-Object { [double]$_.Groups[1].Value + [double]$_.Groups[2].Value }) | Measure-Object -Sum).Sum / 1KB, 0) }
+            }
+            $baseF = Format-Sample $base
+            $result.anim = [ordered]@{
+                method = "one window 1400x900, persistence off, 3 cmd panes side by side (P | pa1 | pa2). One warm-up round, then $rounds measured rounds; a round is hero mode on and off (ctrl+shift+space via Send-TestKeys), the root divider pressed and dragged 100 DIP past the fold point (pa1 + pa2 at their 225 DIP minimum) and back in one press (the stack fold and unfold glides), and pa2 dragged by its grab handle 300 px away and dropped back where it started (the drag ghost). A settled sample (lib\ProcessMemory.ps1 Get-Sample + working set) at base and after each round. leak.warm_round = base -> warm-up round; leak.measured = warm-up -> last round; leak.*_per_round = least-squares slope over the warm-up and measured samples. ~0 per round = what the animations allocate is given back when they land; a steady climb = something an animation keeps"
+                rounds = $rounds
+                dpi = $dpi
+                base = $baseF
+                after_warmup = Format-Sample $warmRound.sample
+                last = Format-Sample $last
+                round_rows = $roundRows
+                leak = [ordered]@{
+                    warm_round_private_mb = [math]::Round($warmRound.sample.PrivMB - $base.PrivMB, 1)
+                    measured_private_mb = [math]::Round($last.PrivMB - $warmRound.sample.PrivMB, 1)
+                    private_mb_per_round = & $slopeOf { param($s) $s.PrivMB }
+                    working_set_mb_per_round = & $slopeOf { param($s) $s.WsMB }
+                    handles_per_round = & $slopeOf { param($s) $s.Handles }
+                    gdi_per_round = & $slopeOf { param($s) $s.Gdi }
+                    user_per_round = & $slopeOf { param($s) $s.User }
+                    threads_per_round = & $slopeOf { param($s) $s.Threads }
+                    gpu_dedicated_mb_per_round = $(if ($null -ne $last.GpuDedMB) { & $slopeOf { param($s) $s.GpuDedMB } } else { $null })
+                    gpu_shared_mb_per_round = $(if ($null -ne $last.GpuShMB) { & $slopeOf { param($s) $s.GpuShMB } } else { $null })
+                }
+                regions = [ordered]@{
+                    method = 'VirtualQueryEx committed bytes by class (see the cycle phase): warm_round = base -> after the warm-up round; measured = after the warm-up round -> after the last round'
+                    warm_round = Get-RegionDelta $regionsBase $regionsWarm
+                    measured = Get-RegionDelta $regionsWarm $regionsLast
+                }
+            }
+            if ($null -ne $released) { $result.anim.snapshots_released = $released }
+            else { $result.anim.snapshots_released_reason = 'the app log carries no snapshot-release lines (a release build logs at info, and the line is debug)' }
+            # Hero mode captures its thumbnails only while the window is NOT
+            # occluded (Window.heroSnapTick), and with the monitor asleep every
+            # window is (T4240) - then hero mode animates and captures nothing,
+            # and this phase measures the fold and the drag ghost alone.
+            if ($text) {
+                $result.anim.hero_snaps_committed = ([regex]::Matches($text, 'hero snap committed')).Count
+                if ($result.anim.hero_snaps_committed -eq 0 -and $text -match 'hero snap held \(window hidden\)') {
+                    $result.anim.hero_snaps_reason = 'hero mode took no thumbnail: the window read occluded the whole time (display asleep, T4240), so the hero capture cost is NOT in these numbers'
+                    Write-Host '  anim: hero mode captured no thumbnails (window occluded - display asleep?); its cost is not measured'
+                }
+            }
+            if ($missed.Count) {
+                $result.anim.not_run = $missed
+                Write-Host "  anim: NOT every animation ran: $($missed -join '; ')"
+            }
+            Write-Host ("  anim: private {0} MB base, +{1} warm-up, {2} MB/round over {3} round(s)" -f $baseF.private_mb, $result.anim.leak.warm_round_private_mb, $result.anim.leak.private_mb_per_round, $rounds)
+        } catch { $failed = $true; $result.anim = [ordered]@{ error = "$_" } }
         finally { Stop-App }
     }
 

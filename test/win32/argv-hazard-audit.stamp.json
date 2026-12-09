@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-09T12:44:11-08:00",
-    "commit":  "326d388acd",
+    "generated":  "2026-12-09T14:22:35-08:00",
+    "commit":  "ed31a6987d",
     "uncommitted":  [
-                        "scripts/lib/AcceptanceParallel.ps1"
+                        "scripts/perf-baseline.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -122,7 +122,7 @@
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
                   "scripts/parity-tasks.ps1":  "16ce4103669fb32e481ee09958005d82f467eee2d8d7e2e52e5e3307d728cc68",
-                  "scripts/perf-baseline.ps1":  "d2d87c36f9ac7a7289ce363598479cb34528a348e51bcae3f2cb4583cabfac2c",
+                  "scripts/perf-baseline.ps1":  "cb295da1cb9443001eb5c2be43ac745462313bcfa1b41acd6dbd9bfe9096e3c9",
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",
