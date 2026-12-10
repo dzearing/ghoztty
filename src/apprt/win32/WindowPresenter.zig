@@ -360,6 +360,14 @@ pub const PaneLink = struct {
         return self.presenter != null;
     }
 
+    /// Whether this link hands its frames to `p` (T3195: the `workspaces`
+    /// seam asks whether a workspace's panes still reach its presenter).
+    pub fn attachedTo(self: *PaneLink, p: *const WindowPresenter) bool {
+        self.mutex.lock();
+        defer self.mutex.unlock();
+        return self.presenter == p;
+    }
+
     /// The presenter has rebuilt its context since this link's was made
     /// (T2616): the renderer's context and slot textures are in a group the
     /// presenter has left, so it must rebuild too. False once detached.
@@ -606,6 +614,22 @@ pub fn createSharedContext(self: *WindowPresenter, hdc: w32.HDC) ?Shared {
 /// A context made in the presenter's share group, and the generation of
 /// that group.
 pub const Shared = struct { created: gl_robust.Created, gen: u32 };
+
+/// Move the presenter to another top-level (T3195, single-window mode): it
+/// belongs to the WORKSPACE, whose panes share its group, not to the shared
+/// HWND. A surrendering workspace takes it under the park host with its
+/// panes; the adopter brings it into the shared window. Its context and its
+/// links are untouched - nothing rebuilds - and the next `sync` re-places it
+/// against the new parent. UI thread only (`parent` is read by `sync`).
+pub fn reparent(self: *WindowPresenter, parent: w32.HWND) void {
+    if (self.parent == parent) return;
+    if (w32.SetParent(self.hwnd, parent) == null) {
+        log.warn("window presenter: re-parent failed", .{});
+        return;
+    }
+    self.parent = parent;
+    self.sync();
+}
 
 /// Ask the thread for a compose.
 pub fn requestCompose(self: *WindowPresenter) void {

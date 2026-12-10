@@ -75,6 +75,13 @@
 #   every window is closed and the app stays resident; the forwarded launch
 #   (`+new-window --focus`) then opens the one window's first workspace in
 #   the new mode, and a second launch is a second workspace in it.
+# O (T3195): the quit and the presenter. A real quit (the quit action, not
+#   Stop-Process) with two workspaces parked exits 0 with no panic; and under
+#   GHOZTTY_WINDOW_PRESENTER the presenter travels with its workspace - born
+#   parked under the park host, parked with its panes on surrender, back in
+#   the shared window on adopt - so every terminal pane stays linked to its
+#   own presenter (seam `pres_linked` / `pres_orphaned`) and the shared window
+#   holds one presenter, the one on show's.
 #
 # THE ORACLE IS THE LATCH AND THE FILE. The mode the app runs in is a decision
 # invisible in pixels (until T3181 gives it a window to act on), so it is read
@@ -1653,6 +1660,110 @@ try {
         }
         if ($app) { Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue }
         [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500)
+        $app = $null
+    }
+
+    # =====================================================================
+    # O (T3195): the two edges every section above skips. Every launch above
+    # ends in Stop-Process, so a parked workspace's teardown at a REAL quit
+    # (no HWND, its panes under the park host) never ran; and the opt-in
+    # window presenter (GHOZTTY_WINDOW_PRESENTER, T2610) never saw a
+    # hand-off. The presenter belongs to the WORKSPACE - its panes' contexts
+    # are in its share group and their links name it - so it parks with them
+    # and comes back into the shared window with them: on show and parked,
+    # every terminal pane stays linked to its own presenter (seam
+    # `pres_linked`, `pres_orphaned` 0) and the shared window holds exactly
+    # one presenter, the one on show's. Both arms then quit through the quit
+    # action with two workspaces parked: exit 0, no panic.
+    # =====================================================================
+    function Quit-Clean([string]$arm) {
+        $proc = $app.Process
+        $null = $proc.Handle   # cached, or ExitCode reads empty after exit
+        $pane = @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyTerminal' | Where-Object Visible | Select-Object -First 1)
+        $paneH = if ($pane.Count -eq 1) { [IntPtr]$pane[0].Hwnd } else { [IntPtr]::Zero }
+        $sent = Send-TestKeys -Window ([IntPtr]$shared) -Target $paneH -Key F6 -Modifiers ctrl, shift
+        Assert ([bool]$sent) "${arm}: the quit chord was delivered (the positive control)"
+        $exited = $proc.WaitForExit(20000)
+        Assert $exited "${arm}: the app quit on its own with two workspaces parked (no kill)"
+        if (-not $exited) { Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue; return }
+        Assert ($proc.ExitCode -eq 0) "${arm}: ...and exited 0 (exit code $($proc.ExitCode))"
+        $panics = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'panic|Segmentation fault|reached unreachable|integer overflow' })
+        Assert ($panics.Count -eq 0) "${arm}: no panic on the way out ($($panics.Count): $(($panics | Select-Object -First 2) -join ' | '))"
+        $leaks = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'error\(gpa\)' }).Count
+        Write-Host "      ${arm}: debug allocator leak lines at quit: $leaks (informational)"
+    }
+    function Open-TwoParked([string]$tag) {
+        foreach ($n in "swm-$tag-b", "swm-$tag-c") {
+            $r = Invoke-GhozttyIpc -Action 'new-window' -Arguments @("--target=$n")
+            Assert ($r -and $r.success) "${tag}: +new-window --target=$n (parked) succeeds"
+        }
+        return Wait-Ws { param($s) $s -and @($s.data.workspaces | Where-Object { $_.parked }).Count -eq 2 }
+    }
+    $quitArgs = @('--confirm-close-surface=false', '--keybind=ctrl+shift+f6=quit')
+
+    # O1: a plain launch quits cleanly with two workspaces parked.
+    Kill-RepoInstances
+    [System.IO.File]::WriteAllText($cfgFile, "macos-window-mode = single`n")
+    $app = Start-App 'launch O1 (quit)' -Extra $quitArgs
+    if ($app) {
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $shared = [int64](@($ws.data.workspaces)[0].hwnd)
+        $ws = Open-TwoParked 'oq'
+        Assert ($ws -and @($ws.data.workspaces).Count -eq 3 -and [int]$ws.data.windows_with_hwnd -eq 1) "O1: three workspaces, two parked, one HWND ($(@($ws.data.workspaces).Count), windows_with_hwnd=$($ws.data.windows_with_hwnd))"
+        Quit-Clean 'O1'
+        $app = $null
+    }
+
+    # O2: section B's hand-offs under the window presenter.
+    Kill-RepoInstances
+    # The composition present is the default (T2514) and wins over the
+    # presenter, so it is turned off explicitly, as window-presenter.ps1 does.
+    $env:GHOZTTY_WINDOW_PRESENTER = '1'
+    $savedComp = $env:GHOZTTY_COMP_PRESENT
+    $env:GHOZTTY_COMP_PRESENT = '0'
+    try { $app = Start-App 'launch O2 (presenter)' -Extra $quitArgs } finally {
+        Remove-Item Env:GHOZTTY_WINDOW_PRESENTER -ErrorAction SilentlyContinue
+        if ($null -eq $savedComp) { Remove-Item Env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue } else { $env:GHOZTTY_COMP_PRESENT = $savedComp }
+    }
+    if ($app) {
+        function Pres-Ok($row) { return ($row -and $row.presenter -and $row.presenter_home -and [int]$row.pres_linked -eq [int]$row.panes -and [int]$row.pres_orphaned -eq 0) }
+        function Pres-Say($row) { return "presenter=$($row.presenter) home=$($row.presenter_home) linked=$($row.pres_linked)/$($row.panes) orphaned=$($row.pres_orphaned)" }
+        function Shared-Presenters { return @(Get-TestChildWindows -Window ([IntPtr]$shared) -Class 'GhozttyPresenter') }
+        $ws = Wait-Ws { param($s) $s -and @($s.data.workspaces).Count -eq 1 -and [int](@($s.data.workspaces)[0].pres_linked) -ge 1 }
+        $first = [string]$ws.data.active
+        $shared = [int64](@($ws.data.workspaces)[0].hwnd)
+        $one = Ws-Row $ws $first
+        Assert (Pres-Ok $one) "O2: the first workspace presents through its own presenter ($(Pres-Say $one))"
+        # Born parked: its presenter is made under the park host with it.
+        $ws = Open-TwoParked 'op'
+        $b = Ws-Row $ws 'swm-op-b'
+        Assert (Pres-Ok $b) "O2: swm-op-b, born parked, has its presenter beside its panes ($(Pres-Say $b))"
+        cmd /c "`"$exe`" +send-keys --target=swm-op-b `"echo PRES-PARKED-OK`" Enter > nul 2>&1" | Out-Null
+        # A show hands the window over: the one that left parks WITH its presenter.
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-op-b')
+        $ws = Wait-Ws { param($s) $s -and [string]$s.data.active -eq 'swm-op-b' -and (Pres-Ok (Ws-Row $s 'swm-op-b')) }
+        $b = Ws-Row $ws 'swm-op-b'; $one = Ws-Row $ws $first
+        Assert ([string]$ws.data.active -eq 'swm-op-b' -and $b -and [int64]$b.hwnd -eq $shared) "O2: swm-op-b adopted the shared HWND (active='$($ws.data.active)')"
+        Assert (Pres-Ok $b) "O2: the adopter's panes reach its presenter, now in the shared window ($(Pres-Say $b))"
+        Assert (Pres-Ok $one) "O2: $first parked with its presenter, its panes still linked ($(Pres-Say $one))"
+        $pres = @(Shared-Presenters)
+        Assert ($pres.Count -eq 1) "O2: the shared window holds exactly one presenter ($($pres.Count))"
+        # And back: the workspace that surrendered comes back on show still linked -
+        # the defect (T3195): its presenter had been destroyed, its links left naming nobody.
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$first")
+        $ws = Wait-Ws { param($s) $s -and [string]$s.data.active -eq $first -and (Pres-Ok (Ws-Row $s $first)) }
+        $one = Ws-Row $ws $first; $b = Ws-Row $ws 'swm-op-b'
+        Assert ([string]$ws.data.active -eq $first -and (Pres-Ok $one)) "O2: back on show, $first's panes reach its presenter again ($(Pres-Say $one))"
+        Assert (Pres-Ok $b) "O2: swm-op-b parked with its own ($(Pres-Say $b))"
+        $pres = @(Shared-Presenters)
+        Assert ($pres.Count -eq 1) "O2: still one presenter in the shared window ($($pres.Count))"
+        $readOut = Join-Path $work 'read-op-b.txt'
+        cmd /c "`"$exe`" +read --name=swm-op-b --lines=60 > `"$readOut`" 2>&1" | Out-Null
+        $txt = if (Test-Path $readOut) { [string](Get-Content $readOut -Raw) } else { '' }
+        Assert ($txt -match 'PRES-PARKED-OK') 'O2: the parked shell under the presenter path ran what was typed'
+        Assert (-not ($app.Process -and $app.Process.HasExited)) 'O2: no crash across the hand-offs'
+        # O3: quit with two parked workspaces, each holding a presenter under the park host.
+        Quit-Clean 'O3'
         $app = $null
     }
 

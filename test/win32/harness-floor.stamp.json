@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-10T13:46:14-08:00",
-    "commit":  "5fa48ba617",
+    "generated":  "2026-12-10T14:54:03-08:00",
+    "commit":  "4ec7138f14",
     "uncommitted":  [
-                        "test/win32/rearrange-drag.ps1"
+                        "test/win32/single-window-mode.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -593,7 +593,7 @@
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa",
                   "test/win32/side-pane-from-strip.ps1":  "905582220dc8d3f0acce9496331db4c4cf5dcaf3f12c74be698987538b3957b3",
                   "test/win32/single-instance-join.ps1":  "5b182fa1d110e5a2eb1cba34f90e80e4ff8dd811838b6d5c4c69de85c2f648f0",
-                  "test/win32/single-window-mode.ps1":  "7b602d894485e2949b540550b78bea9a2c262ff5a645b811ea98b2bc15d57275",
+                  "test/win32/single-window-mode.ps1":  "dfc20a3b5e620678fd935681344c80c28a68d893b5cfb73d8fe3055446010bc0",
                   "test/win32/size-burst-canvas.ps1":  "c64c1f92290f8d5478d7e2d6a11e928d804f58088c05ed4bcfdf0f28c6e05ba0",
                   "test/win32/skip-visibility.ps1":  "535df534fe2f165041fb21354edc796bd58b97904b66445ac2629aadf4198dfd",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c",

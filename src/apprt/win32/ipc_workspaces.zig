@@ -34,6 +34,11 @@
 //! (the old desk's strength, 255..0) and `desks` (desks rendered with the
 //! fade laid on - the pixels' own count, not the clock's).
 //!
+//! `presenter` / `presenter_home` / `pres_linked` / `pres_orphaned` (T3195):
+//! under `GHOZTTY_WINDOW_PRESENTER` the presenter travels with its workspace,
+//! so on show and parked alike every terminal pane is linked to it and none
+//! is orphaned.
+//!
 //! `cols` / `rows` (T3193) are the grid of the active tab's first terminal
 //! pane (0 when it has none yet): a parked workspace is laid out at the
 //! shared window's size, so it reads the grid it will have on show.
@@ -45,6 +50,7 @@ const App = @import("App.zig");
 const Window = @import("Window.zig");
 const ipc_capture = @import("ipc_capture.zig");
 const window_mode = @import("window_mode.zig");
+const w32 = @import("win32.zig");
 
 const errorResponse = ipc_capture.errorResponse;
 
@@ -109,7 +115,10 @@ fn paneCount(w: *Window) usize {
 /// for a parked one ("Parked counts as hidden").
 /// `popups_misowned` (T3202): pane popups owned by a top-level the pane is
 /// not in - zero unless a re-parent forgot to hand them over.
-const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0 };
+/// `pres_linked` / `pres_orphaned` (T3195): terminal panes handing their
+/// frames to this workspace's own window presenter, and panes with a link to
+/// any OTHER presenter or to none left (their frames go nowhere).
+const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0 };
 
 fn drawing(w: *Window) Drawing {
     var d: Drawing = .{};
@@ -120,6 +129,15 @@ fn drawing(w: *Window) Drawing {
             if (!entry.view.targetsReleased()) d.holding_targets += 1;
             d.overlays_shown += entry.view.overlaysShown();
             d.popups_misowned += entry.view.popupsMisowned();
+            const s = entry.view.surface() orelse continue;
+            const l = s.present_link orelse continue;
+            if (w.presenter) |p| {
+                if (l.attachedTo(p)) {
+                    d.pres_linked += 1;
+                    continue;
+                }
+            }
+            d.pres_orphaned += 1;
         }
     }
     return d;
@@ -201,6 +219,19 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             jws.write(d.overlays_shown) catch break :write;
             jws.objectField("popups_misowned") catch break :write;
             jws.write(d.popups_misowned) catch break :write;
+            // The window presenter (T3195): whether this workspace has one,
+            // whether it sits in the workspace's own top-level (the shared
+            // window on show, the park host parked), and its panes' links.
+            jws.objectField("presenter") catch break :write;
+            jws.write(w.presenter != null) catch break :write;
+            jws.objectField("presenter_home") catch break :write;
+            const home = w.hwnd orelse app.park_host;
+            const at_home = if (w.presenter) |p| (if (home) |h| p.parent == h and w32.GetParent(p.hwnd) == h else false) else false;
+            jws.write(at_home) catch break :write;
+            jws.objectField("pres_linked") catch break :write;
+            jws.write(d.pres_linked) catch break :write;
+            jws.objectField("pres_orphaned") catch break :write;
+            jws.write(d.pres_orphaned) catch break :write;
             const g = firstGrid(w);
             jws.objectField("cols") catch break :write;
             jws.write(g.cols) catch break :write;

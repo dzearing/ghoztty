@@ -8163,9 +8163,16 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     self.eachPane({}, parkPaneHidden);
     self.eachPane(park, reparentPane);
 
+    // The window presenter is the workspace's, not the window's (T3195): its
+    // panes' contexts are in its share group and their links name it, and
+    // nothing re-links a pane to another presenter. Destroyed here, as it
+    // was, the panes came back on show handing their frames to nobody. It
+    // parks with them, its region empty behind their hidden windows.
+    const keep = self.presenter;
+    self.presenter = null;
     self.releaseWindowBound();
-    // The adopter of a later hand-off decides its own presenter.
-    self.presenter_decided = false;
+    self.presenter = keep;
+    if (keep) |p| p.reparent(park);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, 0);
     self.hwnd = null;
     self.is_fullscreen = false;
@@ -8210,6 +8217,9 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.syncTranslucency();
 
     self.eachPane(hwnd, reparentPane);
+    // Its presenter comes in with its panes (T3195); the layout pass below
+    // re-places it over them.
+    if (self.presenter) |p| p.reparent(hwnd);
     // A parked pane kept the DPI of the window it was last in.
     self.eachPane({}, refreshPaneDpi);
 
@@ -8264,6 +8274,8 @@ pub fn promoteToOwnWindow(self: *Window) !void {
     try self.createTopLevel(self.app, .{ .force_opaque = self.toggled_opaque });
     const hwnd = self.hwnd orelse return error.Win32Error;
     self.eachPane(hwnd, reparentPane);
+    // Its presenter, parked with the panes, comes out with them (T3195).
+    if (self.presenter) |p| p.reparent(hwnd);
     self.eachPane(self, layerArrivingPane);
     self.eachPane({}, refreshPaneDpi);
     self.updateTabBarVisibility();
@@ -9370,7 +9382,11 @@ pub fn ensurePresenter(self: *Window) bool {
     if (choice.overridden_by_comp)
         log.info("{s} ignored: GHOZTTY_COMP_PRESENT is on and wins", .{gl_window_presenter.env_knob});
     if (choice.path != .window_presenter) return false;
-    const hwnd = self.hwnd orelse return false;
+    // A workspace born parked (single-window mode, T3195) makes its presenter
+    // under the park host, beside its panes, and carries it into the shared
+    // window when it adopts it. Before, it decided "none" for good here, and
+    // its panes presented themselves for the life of the workspace.
+    const hwnd = self.hwnd orelse self.app.parkHost() orelse return false;
     const bg = self.app.config.background;
     const alpha: f32 = @floatCast(self.app.config.@"background-opacity");
     self.presenter = WindowPresenter.create(self.app.core_app.alloc, self.app.hinstance, hwnd, .{
