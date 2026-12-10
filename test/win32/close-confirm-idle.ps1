@@ -47,6 +47,9 @@
 #   Sections H/I - the same fresh-shell cases with `--command=cmd.exe`, the
 #     value the Settings "Shell" row writes (T3155): a picked bare shell is
 #     still the default shell.
+#   Section J - a RE-ATTACHED agent session (T3156): after an app-only restart
+#     the pane re-attaches a live session, which is not fresh, so an untouched
+#     busy shell confirms again; the same pane idle closes silently.
 #
 # Sections A-C prove a dialog can be ABSENT; D and E prove it is still there
 # where it was never the shell's call. That pairing is the point: until T41
@@ -1010,6 +1013,103 @@ function Invoke-FreshSection([string]$Label, [string[]]$ExtraArgs, [switch]$Send
     }
 }
 
+# Section J: a RE-ATTACHED agent session (T3156).
+#
+# A pane that re-attaches a session the agent kept alive across an app restart
+# is not a fresh shell - it can be mid-work - so `Surface.fresh_default_shell`
+# is false for it (`freshDefaultShell` reads `session_attached`) and the close
+# falls back to the process-table rule. Section G is the discriminator: the
+# IDENTICAL untouched busy state on a fresh agent pane closes with no dialog.
+#
+#   busy  re-attached + busy, nothing typed -> ctrl+w confirms.
+#   idle  the same pane once its staged child is gone -> ctrl+w closes with no
+#         dialog. Proves J's dialog came from the busy process table and not
+#         from re-attachment forcing one, and that the chord reaches the pane.
+#
+# Oracles are independent of the app's verdict: the agent outliving the app
+# kill (process table), the shell pid being the SAME process before and after
+# the restart (so the pane re-attached rather than relaunched), and the staged
+# child read out of Win32_Process.
+function Invoke-ReattachSection([string]$Label) {
+    Write-Host ""
+    Write-Host "== $Label =="
+    $layoutPath = Get-GhozttySessionLayoutPath -Root $env:LOCALAPPDATA
+
+    $g0 = Launch-Gui @('--session-persistence=true')
+    if (-not $g0) { Write-Host "SETUP FAIL: $Label first GUI did not come up"; $script:fail++; return }
+    $shell0 = 0
+    for ($t = 0; $t -lt 20 -and $shell0 -le 0; $t++) {
+        $shell0 = Get-PaneShellPid
+        if ($shell0 -le 0) { Start-Sleep -Milliseconds 300 }
+    }
+    if ($shell0 -le 0) {
+        Write-Host "SETUP FAIL: $Label +list reported no shell pid before the restart"
+        $script:fail++
+        return
+    }
+    # The restart restores from the layout manifest (a 250ms debounced write);
+    # wait for it to land so the relaunch has something to re-attach.
+    $saved = $false
+    for ($t = 0; $t -lt 40 -and -not $saved; $t++) {
+        Start-Sleep -Milliseconds 250
+        $saved = (Test-Path $layoutPath) -and ((Get-Item $layoutPath).Length -gt 0)
+    }
+    Assert $saved "$Label the session layout was written before the restart"
+
+    # Kill the app only: the agent keeps the session (and its shell) alive.
+    [void](Stop-RepoGhoztty -Exe $Exe -AppOnly -SettleMs 1500)
+    $agents = @(Get-CimInstance Win32_Process -Filter "Name='ghoztty-agent.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $repo 'zig-out'), 'OrdinalIgnoreCase') })
+    Assert ($agents.Count -ge 1) "$Label the agent survived the app kill ($($agents.Count))"
+    Assert ($null -ne (Get-Process -Id $shell0 -ErrorAction SilentlyContinue)) "$Label the shell $shell0 survived the app kill"
+
+    $g = Launch-Gui @('--session-persistence=true')
+    if (-not $g) { Write-Host "SETUP FAIL: $Label relaunched GUI did not come up"; $script:fail++; return }
+    $g.Foreign = 0
+    try {
+        Assert (-not (Test-TestDesktopLeak -ProcessId $g.Pid)) "$Label window is NOT on the interactive desktop"
+        $shell = 0
+        for ($t = 0; $t -lt 30 -and $shell -ne $shell0; $t++) {
+            $shell = Get-PaneShellPid
+            if ($shell -ne $shell0) { Start-Sleep -Milliseconds 300 }
+        }
+        Assert ($shell -eq $shell0) "$Label the pane RE-ATTACHED the same shell (before $shell0, after $shell)"
+        if ($shell -ne $shell0) { return }
+
+        $foreign = [T3133ParentSpawn]::Spawn($shell, "$env:SystemRoot\System32\PING.EXE -n 120 127.0.0.1")
+        if ($foreign -le 0) {
+            Write-Host "SETUP FAIL: $Label could not start a child under shell $shell (error $(-$foreign))"
+            $script:fail++
+            return
+        }
+        $g.Foreign = $foreign
+        $busy = @(Wait-Descendants $shell $true 8000)
+        $named = @($busy | Where-Object { [int]$_.ProcessId -eq $foreign })
+        Assert ($named.Count -eq 1) "$Label the staged child $foreign is a descendant of the re-attached shell ($($busy.Count) descendants)"
+
+        # busy: nothing typed, and still it must ask. No settle needed: the
+        # close takes its own process-table snapshot (`closeNeedsConfirmNow`),
+        # and Wait-Descendants above already saw the same table read busy.
+        $r = Invoke-CloseChord $g
+        if ($NegativeControl) {
+            Write-Host "NEGATIVE CONTROL: asserting the re-attached busy close does NOT confirm - this run MUST fail"
+            Assert (-not $r.Dialog) "$Label/busy re-attached untouched busy shell: ctrl+w opens NO dialog (inverted)"
+        } else {
+            Assert $r.Dialog "$Label/busy re-attached untouched busy shell: ctrl+w opens the confirm dialog"
+            if (-not $r.Dialog) { Write-DialogMiss "$Label/busy" $g.Pid $g.Top }
+        }
+        Assert (-not $r.Closed) "$Label/busy the window survives the cancelled close"
+
+        # idle: the same pane with the child gone closes silently.
+        Stop-Process -Id $foreign -Force -ErrorAction SilentlyContinue
+        $left = @(Wait-Descendants $shell $false 8000)
+        Assert ($left.Count -eq 0) "$Label/idle the shell has no descendants once the child is stopped ($($left.Count))"
+        $r = Invoke-CloseChord $g
+        Assert (-not $r.Dialog) "$Label/idle re-attached idle shell: ctrl+w opens NO confirm dialog"
+        Assert ($r.Dialog -or $r.Closed) "$Label/idle the chord acted: the pane closed or asked"
+    } finally { Stop-FreshBusyWindow $g }
+}
+
 Stop-RepoProcesses @('ghoztty', 'ghoztty-agent')
 Reset-AgentState
 Start-TestForegroundWatch
@@ -1044,6 +1144,9 @@ try {
     Stop-RepoProcesses @('ghoztty')
     Reset-AgentState
     Invoke-FreshSection 'I/fresh-agent-picked' @('--session-persistence=true', '--command=cmd.exe')
+    Stop-RepoProcesses @('ghoztty', 'ghoztty-agent')
+    Reset-AgentState
+    Invoke-ReattachSection 'J/reattached-agent'
 
     Complete-TestBody  # T1039: the last statement of the body an unwind can skip
 } finally {

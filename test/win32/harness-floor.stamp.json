@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-10T06:34:07-08:00",
-    "commit":  "0277fe2bcb",
+    "generated":  "2026-12-10T08:29:52-08:00",
+    "commit":  "4a0276dac8",
     "uncommitted":  [
-                        "test/win32/palette-shell-pick.ps1"
+                        "test/win32/close-confirm-idle.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -114,7 +114,7 @@
                   "test/win32/clipboard-wedge-capture.ps1":  "6919215ac0459613d3a5e6e3ae095f636526ccc1a53a62ee63c8a1e9fcebd5db",
                   "test/win32/cli-shim-redirect.ps1":  "6b3c196cf43c06cb19e7fd5592f31a9491a5ff8c87c96ec0a31fedc4f5b8ce50",
                   "test/win32/cli-unknown-flag.ps1":  "113c82da658e4244469714ea10631d50b0f9b08f3c13ec11df628965ff719109",
-                  "test/win32/close-confirm-idle.ps1":  "46490eaa34154585b1a8b7033215524b619802e3fc4f269675197bad9990b60c",
+                  "test/win32/close-confirm-idle.ps1":  "150d67818530d081429b26ea26ef8cea0fb0fd64a18d0336f59bd16cf64e59e2",
                   "test/win32/close-force.ps1":  "0fffe6c87062dbf108451b2f9d97427350c9ca7f4126c3c366b26d697330d88d",
                   "test/win32/close-glyph-white.ps1":  "dcf7912738f8f94364e2d051371757c4d901b6766bb4d093acb6ad079659954f",
                   "test/win32/close-overlays.ps1":  "d58603f63c6237cf24217e4d524f09d0f2a5aa66752f16d75ad6fb2237fd97b2",
