@@ -188,6 +188,10 @@ $script:Tolerance = [ordered]@{
     gpu_pct       = @{ rel = 0.75; abs = 3;    note = 'GPU engine percent' }
     handles       = @{ rel = 0.10; abs = 30;   note = 'kernel handles' }
     objects       = @{ rel = 0.10; abs = 10;   note = 'GDI or USER objects' }
+    # T3123: what the anim phase's rounds leave behind, counted exactly. HEAD
+    # read +9 then +1 on two runs; a build keeping each pane's snapshot DIB
+    # read +12, which the objects floor of 10 would pass.
+    object_delta  = @{ rel = 0.00; abs = 1;    note = 'GDI objects an animation round left behind: exact counts, one per pane that kept its snapshot' }
     threads       = @{ rel = 0.15; abs = 3;    note = 'threads' }
     count         = @{ rel = 0.00; abs = 1;    note = 'process or session counts' }
     perf_rate     = @{ rel = 0.35; abs = 5;    note = 'the app''s GHOZTTY_PERF counters (reads, batches, renders, wakeups, fps per second; bytes per batch): rates set by the scheduler as much as by the code, so the wakeups tolerance' }
@@ -204,6 +208,7 @@ function Get-MetricFamily([string]$Path) {
     if ($Path -match '\.spread\.' -or $leaf -eq 'repeats') { return $null }
     if ($Path -match '\.perf\.') { return 'perf_rate' }
     if ($Path -match '\.leak\.'-and $leaf -match '_mb$' -and $leaf -notmatch 'gpu') { return 'delta_mb' }
+    if ($Path -match '\.anim\.leak\.' -and $leaf -match '^(warm_round|measured)_gdi$') { return 'object_delta' }
     # T3111: idle CPU (the app's idle phase, the agent's idle_cpu_pct) has its
     # own small floor; busy and resize CPU keep the wide one.
     if ($leaf -match '^(idle_)?cpu.*pct$' -and ($Path -match '\.idle\.' -or $leaf -like 'idle_*')) { return 'idle_cpu_pct' }
@@ -2118,6 +2123,15 @@ try {
                 leak = [ordered]@{
                     warm_round_private_mb = [math]::Round($warmRound.sample.PrivMB - $base.PrivMB, 1)
                     measured_private_mb = [math]::Round($last.PrivMB - $warmRound.sample.PrivMB, 1)
+                    # T3123: the GDI objects the animations leave behind, as
+                    # exact counts. Each pane's snapshot is a DIB section, so a
+                    # pane that keeps its picture after landing (T3001's
+                    # shape) is +1 here per pane, while its pixels (~1-3 MB at
+                    # this geometry) drown in the private_mb noise: a
+                    # releaseSnapshot-stubbed build read +12 vs HEAD's +9 on
+                    # 2026-12-09, at +56.6 vs +56.9 MB.
+                    warm_round_gdi = $warmRound.sample.Gdi - $base.Gdi
+                    measured_gdi = $last.Gdi - $warmRound.sample.Gdi
                     private_mb_per_round = & $slopeOf { param($s) $s.PrivMB }
                     working_set_mb_per_round = & $slopeOf { param($s) $s.WsMB }
                     handles_per_round = & $slopeOf { param($s) $s.Handles }
@@ -2150,7 +2164,7 @@ try {
                 $result.anim.not_run = $missed
                 Write-Host "  anim: NOT every animation ran: $($missed -join '; ')"
             }
-            Write-Host ("  anim: private {0} MB base, +{1} warm-up, {2} MB/round over {3} round(s)" -f $baseF.private_mb, $result.anim.leak.warm_round_private_mb, $result.anim.leak.private_mb_per_round, $rounds)
+            Write-Host ("  anim: private {0} MB base, +{1} warm-up, {2} MB/round over {3} round(s); GDI +{4} warm-up, +{5} after" -f $baseF.private_mb, $result.anim.leak.warm_round_private_mb, $result.anim.leak.private_mb_per_round, $rounds, $result.anim.leak.warm_round_gdi, $result.anim.leak.measured_gdi)
         } catch { $failed = $true; $result.anim = [ordered]@{ error = "$_" } }
         finally { Stop-App }
     }
