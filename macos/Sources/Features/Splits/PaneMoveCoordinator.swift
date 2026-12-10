@@ -102,7 +102,82 @@ enum PaneMoveCoordinator {
 
         case .tile(let frame):
             moveToNewWindow(pane: pane, node: sourceNode, from: source, at: nil, frame: frame)
+
+        case .tab(let window, let placeID, let index):
+            guard let destination = controller(for: window),
+                  let place = destination.surfaceTree.first(where: { $0.id == placeID })
+            else { return }
+            tab(pane: pane, node: sourceNode, from: source, onto: place, in: destination, at: index)
         }
+    }
+
+    /// The pane becomes a tab of `place`, at `index` as the strip showed it
+    /// (the dragged tab included when it is one of the place's), and goes on
+    /// show with the caret. Out of its old place — whose neighbours take its
+    /// room when it was the only pane there — or out of another window.
+    private static func tab(
+        pane: PaneView,
+        node: SplitTree<PaneView>.Node,
+        from source: BaseTerminalController,
+        onto place: PaneView,
+        in destination: BaseTerminalController,
+        at index: Int
+    ) {
+        let index = tabIndex(index, moving: pane, in: destination.surfaceTree.tabs(of: place))
+        if source === destination {
+            let before = source.surfaceTree
+            if before.tabGroup(of: pane.id) != nil, before.tabGroup(of: pane.id) == before.tabGroup(of: place.id) {
+                // Along its own strip: nothing but the strip changes.
+                commit(in: source, tree: before.movingTab(pane, to: index).activatingTab(pane), focus: pane)
+                return
+            }
+            guard let tree = try? before.tabbing(pane, onto: place, at: index) else {
+                logger.warning("failed to tab the pane during a same-window drop")
+                return
+            }
+            source.paneStackState.noteGlide(carrying: carriedPlaces(pane, onto: place, before: before, after: tree))
+            commit(in: source, tree: tree, focus: pane)
+            return
+        }
+        guard let tabbed = try? destination.surfaceTree.tabbing(pane, onto: place, at: index) else {
+            logger.warning("failed to tab the pane during a cross-window drop")
+            return
+        }
+        let sourceTree = source.surfaceTree.removing(node)
+        source.paneStackState.noteGlide(
+            carrying: carriedPlaces(pane, onto: nil, before: source.surfaceTree, after: sourceTree))
+        destination.paneStackState.noteGlide(carrying: [pane.id: place.id])
+        crossWindowCommit(
+            pane: pane,
+            source: source, sourceTree: sourceTree,
+            destination: destination, destinationTree: tabbed)
+    }
+
+    /// For the glide after a tab drop: by the pane on show in a place, the
+    /// pane that was — the dropped pane in `place`'s, and in the place it
+    /// left, when it was the tab on show there, the tab that took over.
+    /// So a place grows or stays as a place, and no card flies in from
+    /// where its pane last showed.
+    static func carriedPlaces(
+        _ pane: PaneView, onto place: PaneView?,
+        before: SplitTree<PaneView>, after: SplitTree<PaneView>
+    ) -> [UUID: UUID] {
+        var carried: [UUID: UUID] = [:]
+        if let place { carried[pane.id] = place.id }
+        if let group = before.tabGroup(of: pane.id), group.active == pane.id {
+            let shown = Set(after.visibleLeaves.map(\.id))
+            if let next = group.members.first(where: { $0 != pane.id && shown.contains($0) }) {
+                carried[next] = pane.id
+            }
+        }
+        return carried
+    }
+
+    /// A strip position (`tabs` as shown, `pane` possibly among them) as an
+    /// index into the tabs WITHOUT `pane`, which is what inserting it takes.
+    static func tabIndex(_ index: Int, moving pane: PaneView, in tabs: [PaneView]) -> Int {
+        guard let from = tabs.firstIndex(where: { $0 === pane }) else { return index }
+        return from < index ? index - 1 : index
     }
 
     /// Whether `target` would leave `pane` where it is: dropped there, nothing
@@ -132,6 +207,12 @@ enum PaneMoveCoordinator {
             moved = without.root == nil ? nil : without.insertingAtTopLevel(view: pane, side: side)
         case .insert(_, let before, let after, let direction, _):
             moved = without.inserting(view: pane, between: before, and: after, direction: direction)
+        case .tab(_, let placeID, let index):
+            // Dropped back where it sits in its own strip.
+            guard let place = tree.first(where: { $0.id == placeID }) else { return false }
+            let tabs = tree.tabs(of: place)
+            guard let from = tabs.firstIndex(where: { $0 === pane }) else { return false }
+            return index == from || index == from + 1
         default:
             return false
         }
@@ -177,7 +258,7 @@ enum PaneMoveCoordinator {
             // A new tab beside SOME OTHER window is a real relocation; a new
             // tab beside your own lone-pane window is the churn case.
             return sourcePaneCount > 1 || !targetIsSourceWindow
-        case .split, .swap, .topLevel, .insert, .stash, .sidebarOrder:
+        case .split, .swap, .topLevel, .insert, .stash, .sidebarOrder, .tab:
             return true
         case .joinWindow:
             // Joining your own window is not a move.

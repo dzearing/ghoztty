@@ -301,6 +301,175 @@ struct PaneTabsWindowTests {
                 "list carries tab fields: \(text.prefix(800))")
     }
 
+    // MARK: Drag to tab
+
+    /// The header's own drag source (the 30pt band) of `pane`'s place.
+    static func band(of pane: PaneView, in window: NSWindow) -> PaneDragSourceView? {
+        guard let root = window.contentView?.superview else { return nil }
+        return H.sources(in: root).first {
+            $0.pane === pane && !$0.isHiddenOrHasHiddenAncestor && $0.bounds.height >= PaneHeaderMetrics.height - 1
+        }
+    }
+
+    /// A real drag start from `source` at `point` (window coordinates): the
+    /// press, then a move past the threshold — everything the drag source
+    /// does before AppKit's session takes over, which waits on a physical
+    /// button. The moves after are fed to the session as that session would.
+    static func beginDrag(_ source: PaneDragSourceView, at point: NSPoint, in window: NSWindow) throws {
+        source.mouseDown(with: try #require(H.mouse(.leftMouseDown, point, in: window)))
+        let moved = NSPoint(x: point.x + 8, y: point.y - 8)
+        #expect(source.prepareDrag(with: try #require(H.mouse(.leftMouseDragged, moved, in: window))) != nil)
+    }
+
+    static func drag(to point: NSPoint, in window: NSWindow) {
+        PaneDragSession.shared.update(screenPoint: window.convertPoint(toScreen: point))
+    }
+
+    static func tabIndex() -> Int? {
+        if case .tab(_, _, let index) = PaneDragSession.shared.target { return index }
+        return nil
+    }
+
+    /// A pane dragged by its header onto another's header becomes a tab
+    /// there, where the slot showed it: before the title, or after. Its old
+    /// place goes, and its neighbour grows into the room — gliding, not
+    /// jumping.
+    @Test func aPaneDroppedOnAHeaderBecomesATab() async throws {
+        let a = try Self.printing("AAAA"), b = try Self.printing("BBBB")
+        let controller = try await H.open(try SplitTree(view: a).inserting(view: b, at: a, direction: .right))
+        defer { controller.close() }
+        controller.paneSidebarState.isHidden = true
+        let window = try #require(controller.window)
+        await H.settle(0.8)
+        let cardA = H.card(of: a), cardB = H.card(of: b)
+        let headerY = cardA.maxY - PaneHeaderMetrics.height / 2
+
+        try Self.beginDrag(try #require(Self.band(of: b, in: window)), at: H.headerPoint(of: b), in: window)
+        Self.drag(to: NSPoint(x: cardA.midX, y: headerY), in: window)
+        #expect(PaneDragSession.shared.target == .tab(window: PaneDropWindowRef(controller), place: a.id, index: 1))
+        await H.settle(0.4)
+        let slot = try #require(PaneHeaderMarkerView.slot(in: window), "a slot opens in the header")
+        #expect(slot.place == a.id)
+        #expect(slot.rect.width > 60, "the slot is the size of the tab it will be: \(slot.rect)")
+        #expect(slot.rect.minX > cardA.minX + 40, "after the title")
+
+        Self.drag(to: NSPoint(x: cardA.minX + 10, y: headerY), in: window)
+        #expect(Self.tabIndex() == 0, "before the title")
+        Self.drag(to: NSPoint(x: cardA.midX, y: headerY), in: window)
+        #expect(Self.tabIndex() == 1)
+        // Off the header, onto the body: today's split targets, no slot.
+        Self.drag(to: NSPoint(x: cardA.midX, y: cardA.midY), in: window)
+        #expect(Self.tabIndex() == nil)
+        await H.settle(0.4)
+        #expect(PaneHeaderMarkerView.slot(in: window) == nil, "the slot closes off the header")
+        Self.drag(to: NSPoint(x: cardA.midX, y: headerY), in: window)
+
+        // The glide moves the cards (`PaneCardView`), as drawn.
+        func cards(_ view: NSView) -> [PaneCardView] {
+            ((view as? PaneCardView).map { [$0] } ?? []) + view.subviews.flatMap(cards)
+        }
+        let root = try #require(window.contentView)
+        PaneDragSession.shared.end(commit: true)
+        var widths: [CGFloat] = []
+        for _ in 0..<40 {
+            try await Task.sleep(for: .milliseconds(8))
+            let shown = cards(root).filter { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor && !$0.isContentHidden }
+            widths.append(shown.map { $0.bounds.width - PaneCardView.outset * 2 }.max() ?? 0)
+        }
+        await H.settle(0.6)
+        #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [b.id], "one place, the dropped tab on show")
+        #expect(controller.surfaceTree.tabs(of: a).map(\.id) == [a.id, b.id])
+        let whole = cardA.union(cardB)
+        #expect(abs(H.card(of: b).width - whole.width) < 2, "the place takes the room: \(H.card(of: b)) vs \(whole)")
+        #expect(widths.contains { $0 > cardA.width + 4 && $0 < whole.width - 4 }, "it glides into the room: \(widths)")
+        #expect(await H.poll(timeout: 1) { b.holdsKeyboardFocus }, "the dropped tab has the caret")
+    }
+
+    /// The drop position is read against where the header's tabs rest when
+    /// the pointer comes onto it, so it only ever moves with the pointer:
+    /// swept left to right it steps 0, 1, 2 and never back, the ONE slot
+    /// moving right with it while the tabs slide; and held still at any
+    /// point — even where the slot slid a tab out from under the pointer —
+    /// it stays put.
+    @Test func theDropSlotNeverOscillates() async throws {
+        let (controller, a, b, c) = try await Self.tabbedWindow()
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let tabA = try #require(Self.tabFrame(of: a, in: window))
+        let tabC = try #require(Self.tabFrame(of: c, in: window))
+        let y = tabA.midY
+
+        try Self.beginDrag(try #require(Self.band(of: b, in: window)), at: H.headerPoint(of: b), in: window)
+        var indices: [Int] = []
+        var slots: [CGFloat] = []
+        var x = tabA.minX + 2
+        while x < tabC.maxX + 40 {
+            Self.drag(to: NSPoint(x: x, y: y), in: window)
+            indices.append(try #require(Self.tabIndex(), "over the header at x \(x)"))
+            try await Task.sleep(for: .milliseconds(16))
+            if let slot = PaneHeaderMarkerView.slot(in: window) { slots.append(slot.rect.midX) }
+            x += 3
+        }
+        #expect(indices.first == 0 && indices.last == 2)
+        #expect(zip(indices, indices.dropFirst()).allSatisfy { $0 <= $1 }, "the index went back: \(indices)")
+        #expect(Set(indices) == [0, 1, 2])
+        #expect(zip(slots, slots.dropFirst()).allSatisfy { $0 <= $1 + 0.5 }, "the slot moved back: \(slots)")
+
+        // Held still either side of a tab's middle: the slot opens there and
+        // slides the tabs after it right, under the pointer. The index stays.
+        for point in [NSPoint(x: tabA.midX + 3, y: y), NSPoint(x: tabC.midX - 3, y: y), NSPoint(x: tabC.midX + 3, y: y)] {
+            Self.drag(to: NSPoint(x: tabA.minX - 200, y: tabA.minY - 200), in: window)
+            await H.settle(0.3)
+            var seen: Set<Int> = []
+            for _ in 0..<25 {
+                Self.drag(to: point, in: window)
+                seen.insert(try #require(Self.tabIndex()))
+                try await Task.sleep(for: .milliseconds(16))
+            }
+            #expect(seen.count == 1, "held at \(point.x) the index changed: \(seen)")
+        }
+        PaneDragSession.shared.end(commit: false)
+        await H.settle(0.4)
+        #expect(controller.surfaceTree.tabs(of: c).map(\.id) == [a.id, c.id], "a cancelled drag changes nothing")
+        #expect(PaneHeaderMarkerView.slot(in: window) == nil)
+    }
+
+    /// A tab dragged out of its strip onto another header joins that place,
+    /// and the place it left keeps its last tab, as a title. Dragged along
+    /// its own strip it changes places with its neighbour.
+    @Test func aTabMovesBetweenHeadersAndAlongItsStrip() async throws {
+        let (controller, a, b, c) = try await Self.tabbedWindow()
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let tabA = try #require(Self.tabFrame(of: a, in: window))
+        let tabC = try #require(Self.tabFrame(of: c, in: window))
+        let sourceA = try #require(Self.tabSources(window).first { $0.pane === a })
+
+        // Along its own strip: a after c.
+        try Self.beginDrag(sourceA, at: NSPoint(x: tabA.midX, y: tabA.midY), in: window)
+        Self.drag(to: NSPoint(x: tabA.midX + 2, y: tabA.midY), in: window)
+        #expect(PaneDragSession.shared.target == nil, "dropped where it is, it means nothing")
+        Self.drag(to: NSPoint(x: tabC.maxX - 4, y: tabC.midY), in: window)
+        #expect(Self.tabIndex() == 2)
+        PaneDragSession.shared.end(commit: true)
+        await H.settle(0.8)
+        #expect(controller.surfaceTree.tabs(of: a).map(\.id) == [c.id, a.id])
+        #expect(controller.surfaceTree.visibleLeaves.first === a, "the dragged tab goes on show")
+
+        // Out onto b's header.
+        let tabNowA = try #require(Self.tabFrame(of: a, in: window))
+        let source = try #require(Self.tabSources(window).first { $0.pane === a })
+        try Self.beginDrag(source, at: NSPoint(x: tabNowA.midX, y: tabNowA.midY), in: window)
+        let cardB = H.card(of: b)
+        Self.drag(to: NSPoint(x: cardB.midX, y: cardB.maxY - PaneHeaderMetrics.height / 2), in: window)
+        #expect(PaneDragSession.shared.target == .tab(window: PaneDropWindowRef(controller), place: b.id, index: 1))
+        PaneDragSession.shared.end(commit: true)
+        await H.settle(0.8)
+        #expect(controller.surfaceTree.tabs(of: b).map(\.id) == [b.id, a.id])
+        #expect(controller.surfaceTree.tabGroup(of: c.id) == nil, "c's place has one pane left: no group")
+        #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [c.id, a.id])
+    }
+
     /// The tab strip's widths: content-wide up to 200pt, shrinking in
     /// proportion when the strip is too narrow.
     @Test func tabWidthsAreContentWideUpToTheCap() {

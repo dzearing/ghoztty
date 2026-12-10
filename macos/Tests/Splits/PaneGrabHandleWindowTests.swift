@@ -188,8 +188,14 @@ struct PaneGrabHandleWindowTests {
     // MARK: The ghost
 
     @Test func theCardKeepsThePaneShapeWithinItsLimits() {
-        #expect(PaneDragGhost.cardSize(for: CGSize(width: 1000, height: 500)) == CGSize(width: 220, height: 110))
-        #expect(PaneDragGhost.cardSize(for: CGSize(width: 500, height: 1000)) == CGSize(width: 120, height: 150))
+        // About 180pt wide, cropped to a landscape card: the header and the
+        // top of the content.
+        #expect(PaneDragGhost.cardSize(for: CGSize(width: 1000, height: 500)) == CGSize(width: 180, height: 90))
+        let tall = PaneDragGhost.cardSize(for: CGSize(width: 500, height: 1000))
+        #expect(tall.width == 180)
+        #expect(abs(tall.height - 180 * PaneDragGhost.maxAspect) < 0.01)
+        // A small pane shrinks to no less than half its size.
+        #expect(PaneDragGhost.cardSize(for: CGSize(width: 300, height: 100)) == CGSize(width: 135, height: 56))
         #expect(PaneDragGhost.cardSize(for: CGSize(width: 40, height: 30)) == PaneDragGhost.minSize)
         #expect(PaneDragGhost.cardSize(for: .zero) == PaneDragGhost.minSize)
     }
@@ -204,6 +210,24 @@ struct PaneGrabHandleWindowTests {
         #expect(300 > cardTop - PaneDragGhost.titleHeight)
     }
 
+    /// The card stays under the pointer at the point of the pane that was
+    /// grabbed, scaled: grabbed at the header's right end, it hangs to the
+    /// left of the pointer.
+    @Test func theCardIsHeldWhereThePaneWasGrabbed() {
+        let pane = CGRect(x: 100, y: 100, width: 900, height: 600)
+        let grab = PaneDragGhost.grab(point: CGPoint(x: 820, y: 685), paneRect: pane)
+        #expect(abs(grab.x - 144) < 0.01)
+        #expect(abs(grab.y - 3) < 0.01)
+        let size = CGSize(width: 200, height: 132)
+        let frame = PaneDragGhost.frame(imageSize: size, pointer: CGPoint(x: 820, y: 685), grab: grab)
+        #expect(abs(frame.minX + PaneDragGhost.margin + grab.x - 820) < 0.01)
+        #expect(abs(frame.maxY - PaneDragGhost.margin - grab.y - 685) < 0.01)
+        // Held inside the card, wherever the point was.
+        let outside = PaneDragGhost.grab(point: CGPoint(x: 2000, y: -50), paneRect: pane)
+        let card = PaneDragGhost.cardSize(for: pane.size)
+        #expect(outside == CGPoint(x: card.width, y: card.height))
+    }
+
     /// A fresh terminal has one line of glyphs on nothing: its snapshot alone
     /// is almost entirely transparent. The ghost must still be a solid card.
     @Test func aFreshTerminalGetsASolidCard() async throws {
@@ -213,8 +237,8 @@ struct PaneGrabHandleWindowTests {
         #expect(bare.solid < 0.5, "the premise: a bare snapshot is mostly transparent")
 
         let image = try #require(PaneDragGhost.image(for: tabs.b))
-        #expect(image.size.width <= PaneDragGhost.maxSize.width + PaneDragGhost.margin * 2)
-        #expect(image.size.height <= PaneDragGhost.maxSize.height + PaneDragGhost.margin * 2)
+        #expect(image.size.width <= PaneDragGhost.width + PaneDragGhost.margin * 2)
+        #expect(image.size.height <= PaneDragGhost.width * PaneDragGhost.maxAspect + PaneDragGhost.margin * 2 + 0.01)
         let rep = try raster(image)
         save(rep, "ghost-terminal")
         let card = measure(rep)

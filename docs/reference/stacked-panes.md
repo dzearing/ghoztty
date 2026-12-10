@@ -369,6 +369,12 @@ widest).
 
 ## Glides: a change in what is on show
 
+(A pane dropped into another's tabs glides too, though no strip comes or
+goes: `PaneStackState.noteGlide` asks the next stage whose cards changed to
+glide, and a stage built for the new tree — `PaneGrid` is rebuilt on every
+structural change — starts each card where the stage before drew it,
+`PaneStackState.drawnCards`. See pane-header.md → Drag to a tab.)
+
 **Nothing slides on its own clock.** A strip's pane coming out or going back, a
 pane tucking away — by a drag, a strip click, a split or a close — is a
 **glide** (`PaneStageView.glide`): every card and strip eases from where it is

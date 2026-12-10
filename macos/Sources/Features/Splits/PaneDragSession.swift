@@ -89,6 +89,13 @@ final class PaneDragSession: ObservableObject {
     private var dwellTimer: Timer?
     private var dwellKey: String?
 
+    /// The header the pointer is over, with its tabs where they REST: read
+    /// when the pointer came onto it, before the drop slot opened. The drop
+    /// position is read against these and not against tabs sliding aside
+    /// for the slot, which would move the position, which would move the
+    /// slot, which would move the tabs — an oscillation.
+    private var heldHeader: (window: PaneDropWindowRef, header: PaneDropCandidate.Header)?
+
     /// How long the pointer must rest on a tab before that tab is selected so
     /// the drag can continue into its layout.
     static let tabDwellInterval: TimeInterval = 0.5
@@ -111,6 +118,7 @@ final class PaneDragSession: ObservableObject {
         self.isListDrag = isListDrag
         self.target = nil
         self.lastResolved = nil
+        self.heldHeader = nil
         self.hoveredTab = nil
         // As for a sidebar item drag: the rows and tiles it passes don't
         // light up under the pointer.
@@ -134,11 +142,21 @@ final class PaneDragSession: ObservableObject {
             return
         }
 
+        holdHeaderTabs()
         let target = PaneDropResolver.resolve(
             screenPoint: screenPoint,
             candidates: candidates,
             dragged: pane.id,
             blade: isBlade ? bladeGeometry(of: pane) : nil)
+        if case .tab(let window, let place, _) = target {
+            if heldHeader?.header.place != place,
+               let header = candidates.first(where: { $0.window == window })?
+                   .headers.first(where: { $0.place == place }) {
+                heldHeader = (window, header)
+            }
+        } else {
+            heldHeader = nil
+        }
         self.target = isInPlace(target, pane: pane) ? nil : target
         updateTargetSidebar(screenPoint: screenPoint)
 
@@ -150,6 +168,15 @@ final class PaneDragSession: ObservableObject {
         updateTabCaret()
         // A strip has no tab-bar targets, so nothing to dwell on either.
         if !isBlade { updateDwell(screenPoint: screenPoint) }
+    }
+
+    /// Put the held header's resting tabs in place of where they are now.
+    private func holdHeaderTabs() {
+        guard let heldHeader else { return }
+        candidates = candidates.map { candidate in
+            guard candidate.window == heldHeader.window else { return candidate }
+            return candidate.holding(heldHeader.header)
+        }
     }
 
     /// Finish the drag. `commit` is false when the user cancelled (Escape).
@@ -225,6 +252,7 @@ final class PaneDragSession: ObservableObject {
         candidates = []
         windowOrder = []
         lastResolved = nil
+        heldHeader = nil
         targetSidebar?.dropTarget = nil
         targetSidebar = nil
         for sidebar in armedSidebars { sidebar.draggedPane = nil }
@@ -466,6 +494,10 @@ final class PaneDragSession: ObservableObject {
                 rects: Dictionary(paneRects, uniquingKeysWith: { first, _ in first })),
             tabBarRect: tabBarRect,
             tabButtonRects: tabButtonRects,
-            sidebar: controller.paneSidebarHost?.dropGeometry())
+            sidebar: controller.paneSidebarHost?.dropGeometry(),
+            // A header on a minimized pane's strip is not where it shows.
+            headers: PaneHeaderMarkerView.headers(
+                in: window,
+                places: Set(paneRects.map(\.id)).subtracting(tabs.keys)))
     }
 }

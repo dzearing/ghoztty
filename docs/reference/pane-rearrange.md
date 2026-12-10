@@ -29,15 +29,18 @@ never behavior: the hover-revealed grab handle at the top of a pane and the
 moded header both start the same drag, and every drop goes through one
 resolver. There is no "moded dropping" to drift from "unmoded dropping".
 
-**A drag shows a ghost from its first move** (`PaneDragGhost`): a small card
-of the pane — its background, a title strip, and its content — that hangs
-below the pointer, held by the title, so the target under the pointer stays in
-view. It is at most 220×150, in the pane's shape, for a terminal or a viewer
-from either entry point. It has to be a card: a pane's background is drawn
-behind the surface, so a terminal's snapshot alone is its glyphs on nothing (a
-fresh pane measured 97% transparent). A strip and a list-dragged sidebar row
-draw no ghost, because the real thing moves with the pointer; a stashed pane
-is unmounted, so its sidebar row stands in.
+**A drag shows a ghost from its first move** (`PaneDragGhost`): the pane in
+miniature — its background, a title strip, and the top of its content — about
+180pt wide (at most 0.45 of the pane), cropped to a landscape card (at most
+0.62 as tall as wide), held under the pointer at the point that was grabbed
+(`PaneDragGhost.grab`), for a terminal or a viewer from either entry point. It
+has to be a card: a pane's background is drawn behind the surface, so a
+terminal's snapshot alone is its glyphs on nothing (a fresh pane measured 97%
+transparent). **Over a pane header it fades out** (0.16s, the drag item's image
+redrawn at each alpha, `PaneDragSourceView.fadeGhost`) — the slot opening in
+the header shows where it goes instead — and back in off it. A strip and a
+list-dragged sidebar row draw no ghost, because the real thing moves with the
+pointer; a stashed pane is unmounted, so its sidebar row stands in.
 
 **The grip owns the cursor.** Over the handle or header the pointer is an open
 hand, and a closed hand during a drag. A cursor rect alone can't promise that:
@@ -91,6 +94,7 @@ about 50ms when a sidebar row boundary is crossed. Tests:
 | The **center box** of a pane | **Swap** the two panes in place |
 | A **divider** (10pt either side of the gap's middle) | **Insert** in its gap, spanning its length, with a third of the space its split had; the two sides each give up their share |
 | Within **28pt of the window's edge** | Insert at the **top level** of that window's tree, spanning the full side |
+| A **pane header** (`macos-pane-header`) | Make the pane a **tab** of that place, where the header's dashed slot shows it (pane-header.md → Drag to a tab) |
 | The **tab bar** | Move the pane into a **new tab of its own**, at the index under the pointer |
 | Anywhere else | Move the pane into a **new window** there |
 

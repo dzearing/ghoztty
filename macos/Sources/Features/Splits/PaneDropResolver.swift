@@ -77,13 +77,17 @@ enum PaneDropTarget: Equatable {
     /// A strip dragged to a screen's edge: a new window holding the pane,
     /// covering `frame` — that half of the screen's visible frame.
     case tile(frame: CGRect)
+    /// Make the pane a TAB of the place whose header it is over: `place` is
+    /// the pane on show there, `index` the position among the place's tabs
+    /// as the strip shows them (the dragged one included, when it is one).
+    case tab(window: PaneDropWindowRef, place: UUID, index: Int)
 
     /// The window this target lands in, or nil for a brand new one.
     var window: PaneDropWindowRef? {
         switch self {
         case .split(let w, _, _), .swap(let w, _), .topLevel(let w, _), .newTab(let w, _),
              .stash(let w, _), .sidebarOrder(let w, _), .joinWindow(let w), .reorder(let w, _, _, _),
-             .insert(let w, _, _, _, _): w
+             .insert(let w, _, _, _, _), .tab(let w, _, _): w
         case .newWindow, .tile: nil
         }
     }
@@ -209,6 +213,21 @@ struct PaneDropCandidate {
     /// hidden sidebar is not a drop target.
     let sidebar: Sidebar?
 
+    /// Each place's pane header (`macos-pane-header`): a drop on one makes
+    /// the pane a tab there.
+    let headers: [Header]
+
+    /// A place's header, in screen coordinates.
+    struct Header {
+        /// The pane on show in the place.
+        let place: UUID
+        /// The whole header band.
+        let rect: CGRect
+        /// The place's tabs as the strip lays them out, left to right; a
+        /// place of one pane is one, its title.
+        let tabs: [(id: UUID, rect: CGRect)]
+    }
+
     /// A divider a pane can be dropped on, in screen coordinates.
     struct Divider {
         /// Where the pointer means this divider.
@@ -323,7 +342,8 @@ struct PaneDropCandidate {
         dividers: [Divider] = [],
         tabBarRect: CGRect? = nil,
         tabButtonRects: [CGRect] = [],
-        sidebar: Sidebar? = nil
+        sidebar: Sidebar? = nil,
+        headers: [Header] = []
     ) {
         self.window = window
         self.zOrder = zOrder
@@ -333,6 +353,16 @@ struct PaneDropCandidate {
         self.tabBarRect = tabBarRect
         self.tabButtonRects = tabButtonRects
         self.sidebar = sidebar
+        self.headers = headers
+    }
+
+    /// This window with `header` in place of its place's header as read now.
+    func holding(_ header: Header) -> PaneDropCandidate {
+        PaneDropCandidate(
+            window: window, zOrder: zOrder, contentRect: contentRect, paneRects: paneRects,
+            dividers: dividers, tabBarRect: tabBarRect, tabButtonRects: tabButtonRects,
+            sidebar: sidebar,
+            headers: headers.map { $0.place == header.place ? header : $0 })
     }
 }
 
@@ -407,6 +437,12 @@ enum PaneDropResolver {
             return .newWindow(at: screenPoint)
         }
 
+        // A pane's header means "make it a tab here", and outranks the
+        // window's edge band, which runs across the top row's headers.
+        if let header = candidate.headers.first(where: { $0.rect.contains(screenPoint) }) {
+            return tabTarget(screenPoint: screenPoint, header: header, window: candidate.window, dragged: dragged)
+        }
+
         // The window edge beats the pane under it. Dropping at the very edge
         // of a window reads as "put it down the whole side", which a pane's
         // own half-split cannot express.
@@ -435,6 +471,23 @@ enum PaneDropResolver {
         case .center: .swap(window: candidate.window, pane: pane.id)
         case .edge(let direction): .split(window: candidate.window, pane: pane.id, direction: direction)
         }
+    }
+
+    /// The tab drop a point on `header` means: the position among its tabs
+    /// left of which the pointer is — read against where the tabs REST
+    /// (`header.tabs`, which the drag session holds from when the pointer
+    /// came onto the header), never against tabs sliding aside for the
+    /// slot, so the index cannot oscillate. A place of one pane dropped on
+    /// its own header is nothing.
+    static func tabTarget(
+        screenPoint: CGPoint,
+        header: PaneDropCandidate.Header,
+        window: PaneDropWindowRef,
+        dragged: UUID
+    ) -> PaneDropTarget? {
+        if header.tabs.count <= 1, header.place == dragged { return nil }
+        let index = header.tabs.firstIndex { screenPoint.x < $0.rect.midX } ?? header.tabs.count
+        return .tab(window: window, place: header.place, index: index)
     }
 
     /// What dropping a strip at `screenPoint` means. A strip is a pane put

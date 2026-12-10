@@ -21,6 +21,8 @@ enum PaneHeaderMetrics {
     static let tabMaxWidth: CGFloat = 200
     /// The icon buttons on the right.
     static let buttonSize = CGSize(width: 24, height: 22)
+    /// A drop slot opening and moving, and the tabs sliding aside for it.
+    static let slide = Animation.timingCurve(0.2, 0.8, 0.2, 1, duration: 0.2)
 }
 
 /// The header's colors, for a dark or a light theme.
@@ -132,6 +134,7 @@ struct PaneHeaderBar: View {
         }
         .frame(height: PaneHeaderMetrics.height)
         .frame(maxWidth: .infinity)
+        .background(PaneHeaderMarker(role: .band(place: pane.id)))
         .background(palette.fill(focused: isFocused))
         .overlay(alignment: .bottom) {
             Rectangle().fill(palette.hairline).frame(height: 1).allowsHitTesting(false)
@@ -309,13 +312,48 @@ struct PaneHeaderTabStrip: View {
     let tabs: [PaneView]
     let palette: PaneHeaderPalette
 
+    /// A pane drag over this header opens a slot among the tabs.
+    @ObservedObject private var feedback = PaneDragSession.shared.dropFeedback
+
+    private enum Item: Identifiable {
+        case tab(PaneView)
+        case slot(PaneView)
+
+        var id: String {
+            switch self {
+            case .tab(let pane): pane.id.uuidString
+            // ONE slot per header for the whole drag: it moves among the
+            // tabs rather than a new one opening at each position.
+            case .slot: "slot"
+            }
+        }
+    }
+
+    private func items(_ drop: PaneHeaderDropState?) -> [Item] {
+        var items = tabs.map(Item.tab)
+        if let drop { items.insert(.slot(drop.dragged), at: Swift.min(drop.index, items.count)) }
+        return items
+    }
+
     var body: some View {
-        if tabs.count > 1 {
+        let drop = PaneHeaderDropState.current(place: active.id, feedback: feedback)
+        if tabs.count > 1 || drop != nil {
+            // A place of one pane with a slot open shows its pane as the tab
+            // it will be, beside the slot.
             PaneHeaderTabLayout {
-                ForEach(tabs, id: \.id) { tab in
-                    PaneHeaderTab(pane: tab, isActive: tab === active, tabs: tabs, palette: palette)
+                ForEach(items(drop)) { item in
+                    switch item {
+                    case .tab(let tab):
+                        PaneHeaderTab(pane: tab, isActive: tab === active, tabs: tabs, palette: palette)
+                            .background(PaneHeaderMarker(role: .tab(place: active.id, id: tab.id)))
+                    case .slot(let dragged):
+                        PaneHeaderOpeningSlot(pane: dragged, palette: palette)
+                            .background(PaneHeaderMarker(role: .slot(place: active.id)))
+                    }
                 }
             }
+            // The other tabs slide aside as the slot moves.
+            .animation(PaneHeaderMetrics.slide, value: drop?.index)
         } else {
             // The strings are read HERE, in the observing view's body: a row
             // handed only the pane compares equal after the page retitles,
@@ -327,9 +365,27 @@ struct PaneHeaderTabStrip: View {
                     secondary: PaneHeaderText.secondary(active, title: title),
                     palette: palette)
             }
+            .background(PaneHeaderMarker(role: .tab(place: active.id, id: active.id)))
             // Clicks fall through to the header's drag source.
             .allowsHitTesting(false)
         }
+    }
+}
+
+/// The slot, opening from nothing to its width as it appears.
+private struct PaneHeaderOpeningSlot: View {
+    let pane: PaneView
+    let palette: PaneHeaderPalette
+    @State private var isOpen = false
+
+    var body: some View {
+        PaneHeaderTabSlot(pane: pane, palette: palette)
+            .frame(width: isOpen ? nil : 0)
+            .opacity(isOpen ? 1 : 0)
+            .clipped()
+            .onAppear {
+                withAnimation(PaneHeaderMetrics.slide) { isOpen = true }
+            }
     }
 }
 
@@ -436,6 +492,8 @@ struct PaneHeaderTab: View {
                     .allowsHitTesting(false)
             }
             .padding(.vertical, 4)
+            // Dragged, it stays behind dimmed until the drop.
+            .opacity(isDragging ? 0.35 : 1)
             .help(title)
             .accessibilityElement(children: .combine)
             .accessibilityLabel(title)

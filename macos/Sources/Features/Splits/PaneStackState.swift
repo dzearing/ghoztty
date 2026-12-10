@@ -208,6 +208,31 @@ final class PaneStackState: ObservableObject {
     static let columnShiftLifetime: CFTimeInterval = 0.5
     private var columnShift: (dx: CGFloat, at: CFTimeInterval)?
 
+    /// The next layout change glides (`PaneStageView.apply`) though no
+    /// strip comes or goes: a pane leaving its place for another's tabs,
+    /// whose neighbours grow into the room. `carried` names, by the pane
+    /// now on show in a place, the pane that was: its card starts where
+    /// that one was drawn, so the place itself grows rather than the newly
+    /// shown tab flying in from where it used to be. Taken by the next
+    /// layout; ignored after `columnShiftLifetime`.
+    func noteGlide(carrying carried: [UUID: UUID] = [:]) {
+        glideRequest = (carried, CACurrentMediaTime())
+    }
+
+    /// The pending glide request, taken.
+    func takeGlideRequest() -> [UUID: UUID]? {
+        guard let request = glideRequest else { return nil }
+        glideRequest = nil
+        return CACurrentMediaTime() - request.at < Self.columnShiftLifetime ? request.carried : nil
+    }
+
+    private var glideRequest: (carried: [UUID: UUID], at: CFTimeInterval)?
+
+    /// Where each pane's card was last drawn as a card, in the grid's
+    /// coordinates: a stage built for a new tree glides from here
+    /// (`noteGlide`). Not published.
+    var drawnCards: [UUID: CGRect] = [:]
+
     /// Set how a stacked row's run is divided (a grip between cards dragged).
     func resize(_ row: PaneLayout.Row<UUID>, shares new: [CGFloat]) {
         shares[row.key] = new

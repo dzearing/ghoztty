@@ -140,10 +140,47 @@ Several panes can share ONE place in the layout as tabs, one on show
   room; the active tab pressed, same weight. ⓘ keeps its room in a tabbed
   header with no banner. A tab is its own drag source and click target
   (`PaneHeaderCommands.tabClicked`); its right-click menu is its pane's.
+- **Drag to a tab.** See below.
 - **Elsewhere.** Hero mode shows one tile per place (the tab on show);
   a blade's vertical title is the tab on show's; hidden tabs don't render
   (`updateSeen`). Persistence: `Leaf.paneTab` (manifest) and the
   `SplitTree` coding's `tabs` (AppKit restoration), both additive.
+
+## Drag to a tab
+
+A pane dragged by its header (or a tab by itself) onto another place's header
+becomes a tab there (`PaneDropTarget.tab`, resolved before the window's edge
+band, which runs across the top row's headers; drops on a pane's body keep the
+split, swap and insert targets of pane-rearrange.md).
+
+- **Where.** Headers and their tabs are found by markers that register
+  themselves (`PaneHeaderMarker`: the band, each tab, a lone place's title),
+  read per move like the rest of the drop geometry; only places on show
+  count (no hidden tab's, stashed or minimized pane's header).
+- **The index never oscillates.** It is the first tab whose middle is right
+  of the pointer, read against the tabs where they REST: the drag session
+  holds the header's tabs as read when the pointer came onto it
+  (`PaneDragSession.heldHeader`), before the slot opened, so tabs sliding
+  aside for the slot never move the index. One slot per header for the
+  drag: it moves among the tabs (stable identity in `PaneHeaderTabStrip`),
+  opening from nothing to its width, the other tabs sliding (0.2s,
+  `PaneHeaderMetrics.slide`); off the header it closes.
+- **The slot** (`PaneHeaderTabSlot`) is the size of the tab it will be —
+  glyph, title, and the room the dot and ✕ keep — dashed, in the accent
+  color. A place of one pane shows its title as a tab beside it. The
+  dragged tab stays in its strip, dimmed, until the drop; dropped back
+  where it is (either side of itself), nothing happens and no slot shows.
+- **The drop** (`PaneMoveCoordinator.tab`): the pane joins at the slot's
+  index, goes on show with the caret, one undo ("Move Pane"); across
+  windows it is one undo step too. A pane that was alone in its place
+  leaves it, and its neighbours **glide** into the room: the coordinator
+  asks for one (`PaneStackState.noteGlide`), naming the pane now on show in
+  each place by the one that was (`carriedPlaces`), so the place grows from
+  where it was drawn rather than the dropped tab flying in from its old
+  spot. A tab leaving a strip of two leaves its place with one pane, a
+  title. Along its own strip a tab reorders (`movingTab`).
+- **No text selection while dragging**: the drag source owns the press, so
+  no terminal or page under the pointer sees a mouse-down to select from.
 
 ## Tests
 
@@ -156,5 +193,11 @@ cover viewers (capture in `/tmp/pane-header-viewer.png`);
 `PaneTabsWindowTests` covers tabs: `switchingTabsMovesNoPixel` (recorded
 frames: the neighbour and the header outside the tabs never change, tabs
 keep their frames, no terminal resizes, the place never blanks; frames in
-`/tmp/pane-tabs-switch`), closing, untabbing, focusing a hidden tab.
+`/tmp/pane-tabs-switch`), closing, untabbing, focusing a hidden tab, and drag-to-tab:
+`aPaneDroppedOnAHeaderBecomesATab` (the slot opens after or before the
+title, closes off the header; the neighbour glides into the room),
+`theDropSlotNeverOscillates` (a sweep steps 0, 1, 2 and never back, the slot
+only moving right; held still either side of a tab's middle the index never
+changes), `aTabMovesBetweenHeadersAndAlongItsStrip`. The ghost's size and grab
+point: `PaneGrabHandleWindowTests`.
 `SplitTreeTabsTests` covers the model; `aRelaunchRestoresTabs` persistence.
