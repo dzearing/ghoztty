@@ -19,6 +19,14 @@ else
 
 const log = std.log.scoped(.discovery);
 
+/// Start any work discovery can do before its first query, off the calling
+/// thread. The win32 app calls it at launch so the Windows font index is
+/// built while config loads and the first window is created (T3149). A
+/// no-op for every other backend.
+pub fn prewarm() void {
+    if (comptime options.backend == .freetype_windows) WindowsFontIndex.prewarm();
+}
+
 /// Discover implementation for the compile options.
 pub const Discover = switch (options.backend) {
     .freetype => void, // no discovery
@@ -904,8 +912,8 @@ pub const Windows = struct {
     lib: Library,
 
     pub fn init(lib: Library) Windows {
-        // Build the index off the calling thread so the first missing glyph
-        // does not pay for it while holding the grid lock.
+        // The app already started the index build at launch (T3149); this
+        // covers any other host. Idempotent, and never waits.
         WindowsFontIndex.prewarm();
         return .{ .lib = lib };
     }

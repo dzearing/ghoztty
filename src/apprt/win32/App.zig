@@ -13,6 +13,7 @@ const Config = configpkg.Config;
 const CoreApp = @import("../../App.zig");
 const CoreSurface = @import("../../Surface.zig");
 const internal_os = @import("../../os/main.zig");
+const font_discovery = @import("../../font/main.zig").discovery;
 
 const AgentIntegration = @import("AgentIntegration.zig");
 const WhatsNewWindow = @import("WhatsNewWindow.zig");
@@ -1036,6 +1037,11 @@ pub fn init(
     // The frame lab's planted defects (T2383), read before any pane - and
     // so any renderer thread - exists. Arms nothing unless the env var is set.
     lab_plant.load();
+
+    // Start building the Windows font index now, on its own thread (T3149),
+    // so it overlaps config load and window creation instead of the first
+    // window's font lookup paying for it. Never blocks.
+    font_discovery.prewarm();
 
     // Load the configuration for this application.
     const alloc = core_app.alloc;
