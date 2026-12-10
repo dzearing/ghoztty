@@ -35,6 +35,13 @@ enum PaneHeaderCommands {
         }
     }
 
+    /// ⓘ: show or hide the pane's banner. The card fades and zooms
+    /// (`SurfacePaneBanner.hidden`); the terminal is resized once, at the
+    /// start, and glides (`SurfaceWrapper.bannerTargetChanged`).
+    static func toggleBanner(_ surface: Ghostty.SurfaceView) {
+        surface.paneBannerShown.toggle()
+    }
+
     /// ✕: close the tab on show, or the pane when it has one tab — as Cmd-W
     /// does (confirmed when something is running; a window's last pane
     /// closes the window).
@@ -72,8 +79,17 @@ enum PaneHeaderCommands {
             add("Rename Pane…", symbol: "pencil", action: "prompt_surface_title") {
                 surface.changeTitle(self)
             }
-            add("Set Banner…", symbol: "text.below.photo", action: "prompt_surface_banner") {
-                surface.promptBanner()
+            if surface.paneBanner != nil {
+                add(surface.paneBannerShown ? "Hide Banner" : "Show Banner", symbol: "info.circle") {
+                    toggleBanner(surface)
+                }
+                add("Edit Banner…", symbol: "text.below.photo", action: "prompt_surface_banner") {
+                    surface.promptBanner()
+                }
+            } else {
+                add("Set Banner…", symbol: "text.below.photo", action: "prompt_surface_banner") {
+                    surface.promptBanner()
+                }
             }
             add("Pane Color…", symbol: "paintpalette") {
                 surface.pickBackgroundColor(self)

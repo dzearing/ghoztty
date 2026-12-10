@@ -2425,6 +2425,8 @@ extension Ghostty {
             /// does. Optional/additive.
             case banner
             case tint
+            /// The banner was shown under the pane header. True or absent.
+            case bannerShown
         }
 
         required convenience init(from decoder: Decoder) throws {
@@ -2448,8 +2450,15 @@ extension Ghostty {
             }
             let banner = try container.decodeIfPresent(String.self, forKey: .banner)
 
+            let bannerShown = try container.decodeIfPresent(Bool.self, forKey: .bannerShown) ?? false
+
             self.init(app, baseConfig: config, uuid: uuid)
-            if let banner, !banner.isEmpty { paneBanner = banner }
+            if let banner, !banner.isEmpty {
+                paneBannerShown = bannerShown
+                paneBanner = banner
+                // As it was left: a restored banner is no news.
+                paneBannerUnseen = false
+            }
 
             // Restore the saved title after initialization
             if let title = savedTitle {
@@ -2468,6 +2477,7 @@ extension Ghostty {
             try container.encode(title, forKey: .title)
             try container.encode(titleFromTerminal != nil, forKey: .isUserSetTitle)
             try container.encodeIfPresent(paneBanner, forKey: .banner)
+            if paneBannerShown { try container.encode(true, forKey: .bannerShown) }
             try container.encodeIfPresent(
                 backgroundTintNSColor.map(SessionLayoutManifest.tintHex), forKey: .tint)
         }

@@ -141,7 +141,9 @@ struct PaneHeaderActions: View {
 
     var body: some View {
         HStack(spacing: 1) {
-            if tabs.count > 1 {
+            if let surface = pane.surfaceView, pane.paneBanner != nil {
+                PaneHeaderBannerButton(surfaceView: surface, palette: palette)
+            } else if tabs.count > 1 {
                 // Tabbed: the button's place is kept, so switching to a tab
                 // without a banner moves nothing.
                 Color.clear.frame(width: PaneHeaderMetrics.buttonSize.width,
@@ -157,6 +159,33 @@ struct PaneHeaderActions: View {
             }
             .accessibilityLabel(tabs.count > 1 ? "Close Tab" : "Close Pane")
         }
+    }
+}
+
+/// ⓘ: shows or hides the pane's banner. A dot on it means the banner
+/// changed since it was last shown.
+struct PaneHeaderBannerButton: View {
+    @ObservedObject var surfaceView: Ghostty.SurfaceView
+    let palette: PaneHeaderPalette
+
+    var body: some View {
+        PaneHeaderIconButton(
+            symbol: "info.circle", size: 13, weight: .regular,
+            help: surfaceView.paneBannerShown ? "Hide Banner" : "Show Banner",
+            palette: palette,
+            isOn: surfaceView.paneBannerShown
+        ) {
+            PaneHeaderCommands.toggleBanner(surfaceView)
+        }
+        .overlay(alignment: .topTrailing) {
+            if surfaceView.paneBannerUnseen && !surfaceView.paneBannerShown {
+                Circle().fill(PaneHeaderPalette.dot)
+                    .frame(width: 5, height: 5)
+                    .offset(x: -4, y: 3)
+                    .allowsHitTesting(false)
+            }
+        }
+        .accessibilityLabel(surfaceView.paneBannerShown ? "Hide Banner" : "Show Banner")
     }
 }
 

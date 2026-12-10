@@ -602,7 +602,12 @@ extension AppDelegate {
             // Re-apply the persisted sticky banner: app-side overlay state,
             // not part of the agent's PTY replay, so this is its only way
             // back after a relaunch.
-            if let banner = leaf.banner, !banner.isEmpty { view.paneBanner = banner }
+            if let banner = leaf.banner, !banner.isEmpty {
+                view.paneBannerShown = leaf.bannerShown == true
+                view.paneBanner = banner
+                // As it was left: a restored banner is no news.
+                view.paneBannerUnseen = false
+            }
             return PaneView(surface: view)
         }
     }

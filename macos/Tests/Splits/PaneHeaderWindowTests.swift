@@ -217,6 +217,118 @@ struct PaneHeaderWindowTests {
         await Self.settle(0.3)
     }
 
+    // MARK: Banner
+
+    /// The ⓘ button's center: the first of ⓘ ⋯ ✕ at the header's right end.
+    static func infoPoint(of pane: PaneView) -> NSPoint {
+        let card = card(of: pane)
+        let w = PaneHeaderMetrics.buttonSize.width
+        return NSPoint(x: card.maxX - 4 - w - 1 - w - 1 - w / 2, y: card.maxY - PaneHeaderMetrics.height / 2)
+    }
+
+    /// A banner is hidden by default; a change while hidden lights the dot,
+    /// and showing it clears the dot.
+    @Test func aBannerIsHiddenUntilShownAndDotsWhenItChanges() async throws {
+        let app = try Self.app()
+        let pane = Self.terminalPane(app)
+        let controller = try await Self.open(SplitTree(view: pane))
+        let view = try #require(pane.surfaceView)
+        let before = view.bounds.size
+        view.paneBanner = "## Hidden\nbody"
+        await Self.settle(0.8)
+        #expect(!view.paneBannerShown)
+        #expect(view.paneBannerUnseen, "a change while hidden lights the dot")
+        #expect(view.bounds.size == before, "a hidden banner takes no room")
+        let window = try #require(controller.window)
+        let hit = Self.hit(window, Self.infoPoint(of: pane))
+        #expect(hit != nil && !(hit is PaneDragSourceView), "ⓘ is a button: \(String(describing: hit))")
+        await Self.click(Self.infoPoint(of: pane), in: window)
+        #expect(await Self.poll(timeout: 2) { view.paneBannerShown })
+        #expect(!view.paneBannerUnseen)
+        #expect(await Self.poll(timeout: 2) { view.bounds.height < before.height }, "the shown banner holds the terminal below it")
+        view.paneBanner = "## Hidden\nchanged"
+        #expect(!view.paneBannerUnseen, "a change on show is seen")
+        controller.close()
+        await Self.settle(0.3)
+    }
+
+    /// Showing or hiding the banner resizes the terminal EXACTLY ONCE per
+    /// toggle, at the start: what moves after that is paint (the content
+    /// glides, the card fades and zooms). Claude Code redraws its whole
+    /// screen on every resize. Driven by real clicks on ⓘ and recorded at
+    /// the display's frame rate (frames in /tmp/pane-header-banner); the
+    /// bottom rows — content laid out to the bottom — hold still throughout.
+    @Test func aBannerToggleResizesTheTerminalOnce() async throws {
+        let ghostty = try #require((NSApp.delegate as? AppDelegate)?.ghostty)
+        let app = try #require(ghostty.app)
+        var config = Ghostty.SurfaceConfiguration()
+        config.command = "/bin/sh -c 'i=1; while [ $i -le 60 ]; do echo line $i; i=$((i+1)); done; cat'"
+        let pane = PaneView(surface: Ghostty.SurfaceView(app, baseConfig: config))
+        let controller = TerminalController.newWindow(ghostty, tree: SplitTree<PaneView>(view: pane))
+        defer { controller.close() }
+        controller.paneSidebarState.isHidden = true
+        _ = await Self.poll(timeout: 10) { controller.window?.isVisible == true }
+        let window = try #require(controller.window)
+        WindowInUse.setInUseForTesting(window, true)
+        window.setContentSize(NSSize(width: 900, height: 600))
+        await Self.settle(1.5)
+        let view = try #require(pane.surfaceView)
+        view.paneBanner = "## Show me\n| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |"
+        window.makeFirstResponder(view)
+        await Self.settle(1.5)
+        let surface = try #require(pane.surface)
+        func rows() -> Int { Int(ghostty_surface_size(surface).rows) }
+        let bottom = view.convert(view.bounds, to: nil)
+        let probe = CGRect(x: bottom.minX, y: bottom.minY, width: 160, height: 70)
+        func pixels(_ image: CGImage) -> [Double] {
+            let scale = CGFloat(image.width) / window.frame.width
+            let rep = NSBitmapImageRep(cgImage: image)
+            var out: [Double] = []
+            for y in stride(from: probe.minY + 1, to: probe.maxY, by: 2) {
+                for x in stride(from: probe.minX + 1, to: probe.maxX, by: 2) {
+                    let c = rep.colorAt(x: Int(x * scale), y: Int((window.frame.height - y) * scale))?
+                        .usingColorSpace(.sRGB)
+                    out.append(Double((c?.redComponent ?? 0) + (c?.greenComponent ?? 0) + (c?.blueComponent ?? 0)) / 3 * 255)
+                }
+            }
+            return out
+        }
+        let dir = "/tmp/pane-header-banner"
+        try? FileManager.default.removeItem(atPath: dir)
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        for phase in ["show", "hide"] {
+            let recorder = WindowFrameRecorder()
+            try await recorder.start(window, scale: 2)
+            await Self.settle(0.2)
+            let start = CACurrentMediaTime()
+            var changes: [(CFTimeInterval, Int)] = [(0, rows())]
+            await Self.click(Self.infoPoint(of: pane), in: window)
+            while CACurrentMediaTime() - start < 1.0 {
+                if rows() != changes.last?.1 { changes.append((CACurrentMediaTime() - start, rows())) }
+                try? await Task.sleep(nanoseconds: 4_000_000)
+            }
+            let frames = await recorder.stop()
+            let report = "\(phase): " + changes.map { String(format: "t=%.3f rows=%d", $0.0, $0.1) }.joined(separator: ", ")
+            #expect(view.paneBannerShown == (phase == "show"))
+            #expect(changes.count == 2, "resized other than once: \(report)")
+            if changes.count == 2 {
+                #expect(phase == "show" ? changes[1].1 < changes[0].1 : changes[1].1 > changes[0].1, "\(report)")
+                #expect(changes[1].0 < Ghostty.SurfacePaneBanner.toggleDuration, "resized late: \(report)")
+            }
+            let before = try #require(frames.last { $0.0 < start } ?? frames.first)
+            let reference = pixels(before.1)
+            for (n, f) in frames.enumerated() where f.0 >= before.0 {
+                let ms = Int((f.0 - start) * 1000)
+                let moved = zip(pixels(f.1), reference).reduce(0.0) { $0 + abs($1.0 - $1.1) } / Double(reference.count)
+                #expect(moved < 3, "\(phase) frame \(n) at \(ms)ms: the bottom rows moved (\(moved))")
+                try NSBitmapImageRep(cgImage: f.1).representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: String(format: "%@/%@-f%03d-%+05dms.png", dir, phase, n, ms)))
+            }
+            #expect(frames.count > 20, "\(phase) recorded only \(frames.count) frames")
+            await Self.settle(0.5)
+        }
+    }
+
     // MARK: Pure
 
     @Test func theSecondaryTextIsTheDirectoryOrHost() {

@@ -523,7 +523,8 @@ private struct PaneLeafView: View {
             // fades with it, and is gone on a strip.
             .transformPreference(PaneBannerCardKey.self) { card in
                 card = card.map {
-                    PaneBannerCard(bounds: $0.bounds, cornerRadius: $0.cornerRadius, shown: $0.shown * (1 - collapse))
+                    PaneBannerCard(bounds: $0.bounds, cornerRadius: $0.cornerRadius, shown: $0.shown * (1 - collapse),
+                                   visible: $0.visible)
                 }
             }
         }

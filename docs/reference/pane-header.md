@@ -1,7 +1,8 @@
 # Pane header (`macos-pane-header`)
 
 Every pane wears a header (default `true`): its title on the left and, on the
-right, ⋯ (a menu of pane commands) and ✕. Read before touching
+right, ⓘ (the banner toggle, only on a pane with a banner), ⋯ (a menu of pane
+commands) and ✕. Read before touching
 `PaneHeaderBar` / `PaneHeaderCommands` (`Features/Splits/PaneHeader*.swift`)
 or anything that sits at the top of a pane. Approved mock:
 `temp/mocks/pane-header/index.html` (look AND motion).
@@ -48,11 +49,18 @@ the title. The kind glyph is the sidebar's icon set (`PaneSidebarIcon`).
   menu item is disabled.
 - **Right-click** opens the ⋯ menu.
 
+## ⓘ and the banner
+
+Banners are hidden by default under the header; ⓘ shows and hides one with a
+single terminal resize, and a dot marks a banner changed since last seen. Full
+rules: [banners.md → Shown under the pane header](banners.md#shown-under-the-pane-header-ⓘ).
+
 ## ⋯ menu
 
 Every item runs an existing command on the header's pane
 (`PaneHeaderCommands.menu`), with the keybind the config gives that action
-shown beside it: Rename Pane…, Set Banner…, Pane Color… (terminals); Split
+shown beside it: Rename Pane…, Show/Hide Banner and Edit Banner… (or Set
+Banner… on a pane without one), Pane Color… (terminals); Split
 Right / Split Down; Minimize to Blade; Hero Mode; Move to New Window
 (disabled on a window's last pane, `PaneMoveCoordinator.canPopOut`); Stash
 Pane; Copy Pane ID / Clear Scrollback (terminals) or Open in Browser (a

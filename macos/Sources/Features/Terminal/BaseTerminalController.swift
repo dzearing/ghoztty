@@ -280,6 +280,7 @@ class BaseTerminalController: NSWindowController,
 
     /// Cancellable for the pane-banner manifest sync (session persistence).
     private var paneBannerCancellable: AnyCancellable?
+    private var paneBannerShownCancellable: AnyCancellable?
 
     /// Re-saves the window when a row is collapsed or widened
     /// (`paneStackDidChange`).
@@ -4435,6 +4436,18 @@ extension BaseTerminalController {
             publisherKeyPath: \.$paneBanner
         )
         .removeDuplicates()
+        .receive(on: DispatchQueue.main)
+        .sink { [weak self] _ in
+            guard let self, self.sessionLayoutEntryID != nil else { return }
+            SessionLayoutManifest.shared.scheduleSync(self)
+        }
+        // Showing or hiding a banner (the header's ⓘ) is saved the same way.
+        paneBannerShownCancellable = surfaceValuesPublisher(
+            valueKeyPath: \.paneBannerShown,
+            publisherKeyPath: \.$paneBannerShown
+        )
+        .removeDuplicates()
+        .dropFirst()
         .receive(on: DispatchQueue.main)
         .sink { [weak self] _ in
             guard let self, self.sessionLayoutEntryID != nil else { return }

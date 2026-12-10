@@ -164,6 +164,7 @@ final class SessionLayoutRelaunchTests {
         a.ipcName = "pane-a-\(suffix)"
         a.titleSetByUser = true
         a.banner = "## Release\n**Goal** ship it"
+        a.bannerShown = true
         a.tint = "#336699"
         let b = Self.leaf("~/git")
         var c = Self.leaf("stashed")
@@ -209,6 +210,8 @@ final class SessionLayoutRelaunchTests {
         #expect(ipc.registeredPaneName(forSurface: paneA) == a.ipcName)
         #expect(paneA.title == "Build" && paneA.isTitleUserSet, "the user's pane title is still pinned")
         #expect(paneA.paneBanner == a.banner)
+        #expect(paneA.paneBannerShown, "the banner shown under the header is still shown")
+        #expect(!paneA.paneBannerUnseen, "a restored banner is no news")
         #expect(paneA.backgroundTintNSColor.map(SessionLayoutManifest.tintHex) == "#336699")
         #expect(controller.titleOverride == "tab title")
         #expect(controller.windowTitleOverride == "project" && controller.windowTitleIsUsers)
@@ -324,6 +327,7 @@ final class SessionLayoutRelaunchTests {
             ipc.registerRestoredPane(name: paneName, controller: controller, surface: surface)
             surface.setUserTitle("Build")
             surface.paneBanner = "## Release"
+            surface.paneBannerShown = true
             let tint = try #require(NSColor(hex: "#336699"))
             surface.backgroundTintNSColor = tint
             surface.backgroundTint = Color(tint)
@@ -365,6 +369,7 @@ final class SessionLayoutRelaunchTests {
         #expect(ipc.registeredPaneName(forSurface: surface) == paneName)
         #expect(surface.title == "Build" && surface.isTitleUserSet)
         #expect(surface.paneBanner == "## Release")
+        #expect(surface.paneBannerShown, "shown under the header, still shown")
         #expect(surface.backgroundTintNSColor.map(SessionLayoutManifest.tintHex) == "#336699")
         #expect(restored.deskVariant == PaneDeskVariant(seed: 7))
         #expect(restored.persistedTabColor == .teal)

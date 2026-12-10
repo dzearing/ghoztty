@@ -102,6 +102,11 @@ final class SessionLayoutManifest {
         /// decode with nil. Always nil for viewer leaves (banners are
         /// terminal-only).
         var banner: String?
+        /// The banner was shown under the pane header (`macos-pane-header`'s
+        /// ⓘ; banners are hidden by default). True or absent:
+        /// optional/additive, so older manifests — and a hidden banner —
+        /// decode as nil, and an older app ignores it.
+        var bannerShown: Bool?
         /// The pane's position in its window's pane-sidebar stash, or nil
         /// when it is in the layout. Per-leaf like `banner`, so it is keyed to
         /// the pane through the topology rather than to an id (a viewer's id
@@ -739,6 +744,7 @@ final class SessionLayoutManifest {
                     screenSnapshot: snap?.snapshot,
                     screenSnapshotOffset: snap?.offset,
                     banner: view?.paneBanner,
+                    bannerShown: view?.paneBanner != nil && view?.paneBannerShown == true ? true : nil,
                     stashIndex: controller.surfaceTree.stashed.firstIndex(of: pane.id),
                     titleSetByUser: view?.isTitleUserSet == true ? true : nil,
                     tint: view?.backgroundTintNSColor.map(Self.tintHex))
