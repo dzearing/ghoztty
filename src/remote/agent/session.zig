@@ -675,12 +675,14 @@ pub const Session = struct {
     /// ring exactly, after waiting at most one chunk's parse. Writers of
     /// `rows`/`cols` hold both locks (`setGeometry`); readers hold either.
     ///
-    /// The one other holder without the store lock is an ATTACH serializing its
-    /// grid snapshot (T3165), and it says so with `emu_busy` first.
+    /// The other holders without the store lock are an ATTACH serializing its
+    /// grid snapshot (T3165) and a ring-snapshot pass serializing the reboot
+    /// history (T3166), and each says so with `emu_busy` first.
     emu_mutex: std.Thread.Mutex = .{},
 
     /// Set (under the store lock) while an ATTACH serializes this session's
-    /// grid snapshot with the store lock RELEASED (T3165, PA-I05 part 2). A
+    /// grid snapshot, or a ring-snapshot pass its reboot history (T3166), with
+    /// the store lock RELEASED (T3165, PA-I05 part 2). A
     /// scrollback-bearing snapshot is megabytes of work; under the store lock it
     /// stalled every other session's output for that long.
     ///
@@ -1111,15 +1113,25 @@ pub const Session = struct {
         return emu.snapshotAlloc(gpa, opts) catch null;
     }
 
+    /// A serialized reboot history and the geometry it was drawn at.
+    pub const HistoryOut = struct {
+        bytes: []u8,
+        rows: u16,
+        cols: u16,
+    };
+
     /// The session's reboot history — scrollback + screen as content-only VT
-    /// (`GridEmulator.historyAlloc`), owned by `gpa`. Null when there is no
+    /// (`GridEmulator.historyAlloc`), owned by `gpa`, with the geometry read
+    /// under the same `emu_mutex` hold (a resize may land between a caller's
+    /// store-lock read and this call since T3166). Null when there is no
     /// emulator (no output yet) or on OOM; the ring alone is then all there is.
-    pub fn historyAlloc(self: *Session, gpa: Allocator) ?[]u8 {
+    pub fn historyAlloc(self: *Session, gpa: Allocator) ?HistoryOut {
         self.emu_mutex.lock();
         defer self.emu_mutex.unlock();
         const emu = self.emulator orelse return null;
         emu.ensureSize(self.rows, self.cols);
-        return emu.historyAlloc(gpa) catch null;
+        const bytes = emu.historyAlloc(gpa) catch return null;
+        return .{ .bytes = bytes, .rows = self.rows, .cols = self.cols };
     }
 
     /// True when the emulator shows the child is on the ALTERNATE screen. False
@@ -1589,6 +1601,12 @@ pub const default_idle_ttl_ms: i64 = 24 * 60 * 60 * 1000;
 /// whose sink takes this lock) while holding `mutex`. The store's own teardown
 /// paths (`closeSession`, `reapIdle`, `deinit`) all unlink under the lock and free
 /// outside it.
+/// The `SessionStore.history_unlocked_hook` test seam's shape (T3166).
+pub const HistoryUnlockedHook = struct {
+    ctx: *anyopaque,
+    f: *const fn (ctx: *anyopaque, store: *SessionStore, s: *Session) void,
+};
+
 pub const SessionStore = struct {
     mutex: std.Thread.Mutex = .{},
 
@@ -1666,6 +1684,11 @@ pub const SessionStore = struct {
     /// Never held together with anything but the store `mutex`, which is taken
     /// INSIDE it.
     snapshot_mutex: std.Thread.Mutex = .{},
+
+    /// Test seam (T3166): called by `snapshotRingsWith` right after it has
+    /// serialized a session's history with the store lock released and that
+    /// session's emulator borrowed (`emu_busy`), before it takes the lock back.
+    history_unlocked_hook: ?HistoryUnlockedHook = null,
 
     /// Wall-clock (`nowFn`) of the last snapshot pass the reaper ran, for the
     /// floor above. Touched only from the reaper thread.
@@ -1791,8 +1814,9 @@ pub const SessionStore = struct {
         self.table.freeUnlinked(s);
     }
 
-    /// Mark `s` as having its emulator borrowed by an ATTACH that is about to
-    /// release the store lock to serialize a snapshot (T3165). Caller holds the
+    /// Mark `s` as having its emulator borrowed by an ATTACH (T3165) or a
+    /// history pass (T3166) that is about to release the store lock to
+    /// serialize a snapshot. Caller holds the
     /// store lock and has waited out any earlier borrow (`waitEmuIdleLocked`).
     pub fn beginEmuBorrowLocked(self: *SessionStore, s: *Session) void {
         _ = self;
@@ -3320,8 +3344,8 @@ pub const SessionStore = struct {
     }
 
     /// `snapshotRings`, with the history optional. Serializing a history walks
-    /// the emulator's whole scrollback UNDER the store lock (the output path
-    /// feeds the emulator under that same lock), and writing it is a full-file
+    /// the emulator's whole scrollback (with the store lock released since
+    /// T3166, but parking that session's output meanwhile), and writing it is a full-file
     /// rewrite with fsync — fine at a checkpoint, not every 30 s for every pane
     /// whose screen moved (T3020), and never on a volume-triggered pass (T969),
     /// which a busy pane can fire every second. A pass that skips it still lands
@@ -3353,9 +3377,11 @@ pub const SessionStore = struct {
 
         for (ids.items) |id| {
             // Re-lock and copy just this ring (it may have been closed/reaped in
-            // the meantime — skip if gone or now dead).
+            // the meantime — skip if gone or now dead). An ATTACH still
+            // borrowing its emulator is waited out first (T3166), so this pass
+            // can borrow it in turn for the history below.
             self.mutex.lock();
-            const s = self.table.getById(id) orelse {
+            const s = self.waitEmuIdleLocked(id) orelse {
                 self.mutex.unlock();
                 continue;
             };
@@ -3390,13 +3416,31 @@ pub const SessionStore = struct {
             // same lock as the ring copy, so the pair cannot drift.
             const cap_holder_offset = s.holder_offset;
             // The history the reboot will actually restore, serialized from the
-            // emulator at the SAME instant as the ring copy (both under this lock
-            // hold), so `end_offset` pairs them exactly.
+            // emulator at the SAME stream offset as the ring copy, so
+            // `end_offset` pairs them exactly.
+            //
+            // With the store lock RELEASED (T3166): walking a 4 MB scrollback
+            // is tens of ms, and under the one store lock every session's
+            // output waited for it. The ATTACH borrow (T3165) keeps the pairing:
+            // with `emu_busy` set this session's reader parks instead of
+            // appending, so the ring and `out_offset` stay at `at`; a chunk
+            // already appended is parsed before `emu_mutex` comes free; and a
+            // free of the session waits, so `s` stays valid. Only this
+            // session's own output waits, once per `history_every_ms`.
             const pass_ms = self.now();
-            const hist: ?[]u8 = if (historyDue(mode, s.hist_written_ms, pass_ms)) s.historyAlloc(alloc) else null;
-            defer if (hist) |h| alloc.free(h);
-            var hist_ok = false;
             var id_str_buf: [32]u8 = s.id_str;
+            var hist: ?Session.HistoryOut = null;
+            defer if (hist) |h| alloc.free(h.bytes);
+            if (historyDue(mode, s.hist_written_ms, pass_ms)) {
+                self.beginEmuBorrowLocked(s);
+                self.mutex.unlock();
+                hist = s.historyAlloc(alloc);
+                if (self.history_unlocked_hook) |hk| hk.f(hk.ctx, self, s);
+                self.mutex.lock();
+                std.debug.assert(s.out_offset.value == at);
+                self.endEmuBorrowLocked(s);
+            }
+            var hist_ok = false;
             self.mutex.unlock();
 
             // Write OUTSIDE the lock. History first: a crash between the two
@@ -3405,7 +3449,7 @@ pub const SessionStore = struct {
             if (hist) |h| hist: {
                 const hpath = ring_snapshot.historyPathFor(alloc, dir, id_str_buf[0..]) catch break :hist;
                 defer alloc.free(hpath);
-                ring_snapshot.writeHistoryAtomic(alloc, hpath, at, cap_cols, cap_rows, h) catch |err| {
+                ring_snapshot.writeHistoryAtomic(alloc, hpath, at, h.cols, h.rows, h.bytes) catch |err| {
                     std.log.warn("ring_snapshot: write {s} failed: {s}", .{ hpath, @errorName(err) });
                     break :hist;
                 };
@@ -6501,6 +6545,101 @@ test "snapshotRingsWith: a pane redrawing every second writes its history once p
     redraw(&store, s, &tick);
     store.snapshotRings();
     try testing.expectEqual(s.out_offset.value, try histEnd(alloc, hp));
+}
+
+const T3166Probe = struct {
+    store: *SessionStore,
+    hist_channel: u128,
+    other_channel: u128,
+    /// The store lock was free while the history was in hand.
+    lock_free: bool = false,
+    /// Another session's output went all the way through meanwhile.
+    other_fed: bool = false,
+    /// The history session's own output, fed from a thread of its own the way
+    /// its pty reader would: it must wait for the history pass to finish.
+    feeder: ?std.Thread = null,
+    hist_offset_after_feed_started: u64 = 0,
+
+    fn feed(self: *T3166Probe) void {
+        self.store.onChildOutput(self.hist_channel, "a-after\r\n");
+    }
+
+    fn hook(ctx: *anyopaque, store: *SessionStore, s: *Session) void {
+        const self: *T3166Probe = @ptrCast(@alignCast(ctx));
+        if (s.channel != self.hist_channel) return;
+        // Timing-free: under the old code the history was serialized inside
+        // one store lock hold, so the lock could never be free here.
+        if (store.mutex.tryLock()) {
+            self.lock_free = true;
+            store.mutex.unlock();
+        } else return; // the old shape: feeding from here would deadlock
+        store.onChildOutput(self.other_channel, "b-live\r\n");
+        self.other_fed = true;
+        // The history session's reader must NOT append while its history is
+        // out: start it, give it every chance, and read the offset.
+        self.feeder = std.Thread.spawn(thread_stack.config, feed, .{self}) catch null;
+        for (0..50) |_| std.Thread.yield() catch {};
+        store.mutex.lock();
+        self.hist_offset_after_feed_started = s.out_offset.value;
+        store.mutex.unlock();
+    }
+};
+
+test "T3166: the history pass serializes with the store lock released; only its own session waits" {
+    // Follow-up of T3020. Serializing a session's reboot history walks its
+    // whole scrollback (tens of ms at 4 MB), and it ran under the store lock,
+    // so every session's output stalled once per history interval. Now the
+    // store lock is released for the serialize: another session's output
+    // flows meanwhile, while the history session's own output waits, so the
+    // history still ends exactly at the ring offset it is paired with.
+    const alloc = testing.allocator;
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realpathAlloc(alloc, ".");
+    defer alloc.free(dir_path);
+    const rings = try std.fs.path.join(alloc, &.{ dir_path, "rings" });
+    defer alloc.free(rings);
+
+    var prng = std.Random.DefaultPrng.init(0x3166);
+    var clock: MutClock = .{ .ms = 1000 };
+    var store = SessionStore.init(alloc, prng.random(), &clock, MutClock.nowFn, 100000);
+    store.rings_dir = rings;
+    defer store.deinit();
+
+    var fa: FakeChild = .{ .alloc = alloc };
+    defer fa.deinit();
+    var fb: FakeChild = .{ .alloc = alloc };
+    defer fb.deinit();
+    const a = try store.table.create(fa.child(), 4242, 24, 80, 1 << 16, 1000);
+    const b = try store.table.create(fb.child(), 4243, 24, 80, 1 << 16, 1000);
+    store.onChildOutput(a.channel, "a-before\r\n");
+    store.onChildOutput(b.channel, "b-before\r\n");
+    const a_at = a.out_offset.value;
+    const b_before = b.out_offset.value;
+
+    var probe: T3166Probe = .{ .store = &store, .hist_channel = a.channel, .other_channel = b.channel };
+    store.history_unlocked_hook = .{ .ctx = &probe, .f = T3166Probe.hook };
+    store.snapshotRings();
+    store.history_unlocked_hook = null;
+    if (probe.feeder) |t| t.join();
+
+    try testing.expect(probe.lock_free);
+    try testing.expect(probe.other_fed);
+    try testing.expect(b.out_offset.value > b_before);
+    // A's own output waited for the history pass...
+    try testing.expect(probe.feeder != null);
+    try testing.expectEqual(a_at, probe.hist_offset_after_feed_started);
+    // ...so the history ends exactly where it was anchored and holds none of it,
+    try testing.expectEqual(a_at + "a-after\r\n".len, a.out_offset.value);
+    const hp = try ring_snapshot.historyPathFor(alloc, rings, a.id_str[0..]);
+    defer alloc.free(hp);
+    var h = (try ring_snapshot.loadHistory(alloc, hp)).?;
+    defer h.free(alloc);
+    try testing.expectEqual(a_at, h.end_offset);
+    try testing.expect(std.mem.indexOf(u8, h.bytes, "a-before") != null);
+    try testing.expect(std.mem.indexOf(u8, h.bytes, "a-after") == null);
+    // ...and nothing is left borrowed.
+    try testing.expect(!a.emu_busy);
 }
 
 test "SessionStore reboot preload: an oversized history keeps the newest WHOLE lines" {
