@@ -184,7 +184,12 @@ That is T3236.
   `audit-N.md` carries its `-Compare` against the one before. Baselines 7
   and 8 ran with the display off, so their busy and resize rows compare only
   with each other (T4195).
-- `audit-1.md` to `audit-8.md` are the audit write-ups; `audit-N/` holds each
+- `baseline-9.json` to `baseline-11.json` are the audit-9 (T4202), audit-10
+  (T4218) and audit-11 (T4238, commit d7f785e597) baselines. Baseline-11 is
+  the first that T3116's display check guarantees ran with the display lit,
+  so compare its busy CPU with an earlier one only after re-measuring that one
+  lit (T4260).
+- `audit-1.md` to `audit-11.md` are the audit write-ups; `audit-N/` holds each
   area's detail.
 
 What baseline-1 already shows. These numbers are measured, not explained;
