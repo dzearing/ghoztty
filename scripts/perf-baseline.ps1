@@ -52,7 +52,11 @@
 #           terminal-only CONTROL tab is opened and closed first (warm_base),
 #           so viewer_leak excludes the covering tab's GL driver arena, and an
 #           attribution block splits open/leak by region class, private_rw
-#           allocation, and window/handle/thread kind.
+#           allocation, and window/handle/thread kind. Since T3173 a restored
+#           arm relaunches the three viewers as one window of three tabs (the
+#           middle one active) and counts renderers after the restore and after
+#           revealing one tab: T3036's "renderer count = viewers ever shown"
+#           (1, then 2). A mismatch is an error, so the run exits 1.
 #   agent   session persistence on: ghoztty-agent.exe idle CPU and wakeups,
 #           private bytes per hosted session, and its handles/threads across
 #           -AttachCycles app kill (detach) / relaunch (re-attach) cycles.
@@ -2472,6 +2476,177 @@ try {
             Write-Host ("  viewer: control tab leaves +{0} MB / +{1} GDI / +{2} USER; viewers leave +{3} MB / +{4} GDI / +{5} USER over warm_base" -f `
                 $result.viewer.control.leak.private_mb, $result.viewer.control.leak.gdi, $result.viewer.control.leak.user, `
                 $result.viewer.after_close.viewer_leak.private_mb, $result.viewer.after_close.viewer_leak.gdi, $result.viewer.after_close.viewer_leak.user)
+
+            # --- restored (T3173): the same three viewers restored by a
+            # relaunch into one window, one per tab, the middle tab active.
+            # T3036 defers a background-tab viewer's start() to its first
+            # show, so the tree must carry one renderer per viewer EVER SHOWN:
+            # 1 after the restore, 2 once a background tab is revealed. A
+            # build that starts every restored viewer eagerly reads 3 at once.
+            # Own try: a failed arm is named under viewer.restored and does
+            # not discard the live figures above.
+            Stop-App
+            $mDir = Join-Path $env:LOCALAPPDATA 'ghoztty'
+            $getManifest = {
+                $f = @(Get-ChildItem -Path $mDir -Filter 'session-layout*.json' -File -ErrorAction SilentlyContinue | Sort-Object LastWriteTime -Descending)
+                if ($f.Count -lt 1) { return $null }
+                try { return [pscustomobject]@{ Path = $f[0].FullName; Doc = (Get-Content $f[0].FullName -Raw | ConvertFrom-Json) } } catch { return $null }
+            }
+            $manifestLeaves = {
+                param($w)
+                $o = New-Object System.Collections.ArrayList
+                foreach ($tab in @($w.tabs)) { foreach ($n in @($tab.nodes)) { if ($null -ne $n -and $n.leaf) { [void]$o.Add($n.leaf) } } }
+                return $o.ToArray()
+            }
+            # No agent for the whole arm: restore has two sources (the
+            # manifest and the agent's own copy of every layout, T194/T334),
+            # and with an agent the captured three-split window came back
+            # beside the injected one. A missing agent binary (viewer-restore
+            # section J's knob) leaves the manifest the only source.
+            $savedAgentBin = $env:GHOSTTY_LOCAL_AGENT_BIN
+            try {
+                [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500 -ScopeToLineage)
+                $env:GHOSTTY_LOCAL_AGENT_BIN = Join-Path $work 'no-such-agent.exe'
+                foreach ($f in @(Get-ChildItem -Path $mDir -Filter 'session-layout*.json' -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $f.FullName -Force }
+                # Capture: a persistence-on app records the three viewers the
+                # way the app itself writes them (git-status: included); its
+                # terminal is closed so the window it records is viewers only.
+                $ca = Start-App $true
+                Start-Sleep -Seconds 3
+                $corig = @(Get-PaneLeaves)[0].id
+                $csplits = @(
+                    @('+split', "--target=$corig", '--name=pvmd', '--direction=right', "--view=$doc"),
+                    @('+split', '--target=pvmd', '--name=pvgs', '--direction=down', "--working-directory=$vrepo", '--view=git-status:'),
+                    @('+split', "--target=$corig", '--name=pvweb', '--direction=down', "--view=http://127.0.0.1:$port/")
+                )
+                foreach ($sa in $csplits) {
+                    $r = Invoke-Verb $sa
+                    if ($r.Code -ne 0) { throw "restored capture $($sa[2]): +split --view failed: $($r.Text)" }
+                }
+                if (-not (Wait-PaneCount 4 30)) { throw "restored capture: expected 4 panes, +list shows $(@(Get-PaneLeaves).Count)" }
+                $r = Invoke-Verb @('+close', "--target=$corig", '--force')
+                if ($r.Code -ne 0) { throw "restored capture: +close of the terminal failed: $($r.Text)" }
+                if (-not (Wait-PaneCount 3 30)) { throw "restored capture: the terminal did not close (+list shows $(@(Get-PaneLeaves).Count))" }
+                $cap = $null; $capWin = $null; $capLeaves = @()
+                $deadline = (Get-Date).AddSeconds(30)
+                do {
+                    Start-Sleep -Milliseconds 500
+                    $cap = & $getManifest
+                    if ($null -ne $cap) {
+                        foreach ($w in @($cap.Doc.windows)) {
+                            $lv = @(& $manifestLeaves $w)
+                            if ($lv.Count -eq 3 -and @($lv | Where-Object { $_.kind -eq 'viewer' }).Count -eq 3) { $capWin = $w; $capLeaves = $lv }
+                        }
+                    }
+                } while ($null -eq $capWin -and (Get-Date) -lt $deadline)
+                if ($null -eq $capWin) { throw "restored capture: the manifest never recorded a window of exactly three viewers (dir $mDir)" }
+                Stop-App
+                # The relaunch reads ONE window: tab 0 the markdown, tab 1
+                # git-status: (active), tab 2 the site - a viewer born before
+                # the active tab and one born after it, the two ways T3036
+                # names a restored tab ending up behind.
+                $byName = @{}
+                foreach ($l in $capLeaves) { $byName["$($l.ipc_name)"] = $l }
+                foreach ($n in @('pvmd', 'pvgs', 'pvweb')) { if (-not $byName.ContainsKey($n)) { throw "restored capture: the manifest has no viewer named $n (has: $(@($byName.Keys) -join ','))" } }
+                $rTabs = @('pvmd', 'pvgs', 'pvweb' | ForEach-Object {
+                        [pscustomobject][ordered]@{ nodes = @([pscustomobject]@{ leaf = $byName[$_] }); uuid = [guid]::NewGuid().ToString() } })
+                $rWin = [pscustomobject][ordered]@{
+                    id = [guid]::NewGuid().ToString(); uuid = [guid]::NewGuid().ToString()
+                    frame = $capWin.frame; frame_dpi = $capWin.frame_dpi
+                    ipc_name = 'pvrestored'; active_tab = 1
+                    tabs = $rTabs
+                }
+                $cap.Doc.windows = @($rWin)
+                [IO.File]::WriteAllText($cap.Path, ($cap.Doc | ConvertTo-Json -Depth 50), (New-Object Text.UTF8Encoding $false))
+
+                $ra = Start-App $true
+                if (-not (Wait-PaneCount 3 45)) { throw "restored: expected the 3 restored viewers, +list shows $(@(Get-PaneLeaves).Count) pane(s)" }
+                # Every chance to start what it should not: the tree must hold
+                # for 3 s running (cap 45 s), then 10 s more.
+                $waitTree = {
+                    $stable = 0; $prevN = -1; $dl = (Get-Date).AddSeconds(45)
+                    do {
+                        Start-Sleep -Seconds 1
+                        $n = @(Get-WebViewTree $ra.Pid | Where-Object { $null -ne $_ }).Count
+                        if ($n -eq $prevN) { $stable++ } else { $stable = 0 }
+                        $prevN = $n
+                    } while ($stable -lt 3 -and (Get-Date) -lt $dl)
+                    Start-Sleep -Seconds 10
+                }
+                & $waitTree
+                $rvc0 = Get-ViewerWindowCount $ra.Top
+                $rTree0 = Format-WebViewTree (Get-WebViewTree $ra.Pid)
+                $rApp0 = Get-FullSample $ra.Pid 'viewer restored' -Settle
+                # A dark display parks the window (the app's visibility poll:
+                # nobody can see it), and a parked window shows no pane - so a
+                # revealed tab is never SHOWN and rightly never starts. Then
+                # the active viewer may also be parked before it starts. With
+                # the display dark the arm can only say "no background viewer
+                # started" (at most 1); the reveal is null with the reason.
+                $dispR = Get-DisplayState
+                $dark = $script:DisplayDark -contains $dispR
+                $want0 = 1; $want1 = 2
+                $ok0 = if ($dark) { $rTree0.renderer_procs -le $want0 } else { $rTree0.renderer_procs -eq $want0 }
+                $revealBlock = $null; $ok1 = $true; $rTree1 = $null; $rApp1 = $null
+                if ($dark) {
+                    $revealBlock = [ordered]@{ viewers_shown = $want1; webview = $null; reason = "the display was ${dispR}: a parked window shows no pane, so the revealed tab is not shown and does not start - measure with the display lit" }
+                } else {
+                    # The reveal: focusing the site viewer by name switches to
+                    # its tab (tab 2, born after the active one), and THAT
+                    # starts it.
+                    $r = Invoke-Verb @('+new-window', '--name=pvweb', '--focus')
+                    if ($r.Code -ne 0) { throw "restored: focusing pvweb by name failed: $($r.Text)" }
+                    $deadline = (Get-Date).AddSeconds(30)
+                    do { if (@(Get-WebViewTree $ra.Pid | Where-Object { $null -ne $_ -and $_.Role -eq 'renderer' }).Count -ge 2) { break }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $deadline)
+                    & $waitTree
+                    $rvc1 = Get-ViewerWindowCount $ra.Top
+                    $rTree1 = Format-WebViewTree (Get-WebViewTree $ra.Pid)
+                    $rApp1 = Get-FullSample $ra.Pid 'viewer restored revealed' -Settle
+                    $ok1 = $rTree1.renderer_procs -eq $want1
+                    $revealBlock = [ordered]@{
+                        viewers_shown = $want1
+                        viewer_windows_visible = $rvc1[1]
+                        app = Format-AppSample $rApp1
+                        webview = $rTree1
+                    }
+                    $dispR2 = Get-DisplayState
+                    if ($script:DisplayDark -contains $dispR2) { $ok1 = $true; $revealBlock.reason = "the display went ${dispR2} during the reveal - its figure is not scored" }
+                }
+                $ok = $ok0 -and $ok1
+                $result.viewer.restored = [ordered]@{
+                    method = 'T3173: no agent (GHOSTTY_LOCAL_AGENT_BIN at a missing file, so the manifest is the only restore source); a persistence-on app records the same three viewers (terminal closed, so the window is viewers only); the relaunch reads them as ONE window of three tabs - markdown, git-status: (active), site - so one viewer is born before the active tab and one after it. after_restore: 3 panes listed, the tree held 3 s (cap 45 s) plus 10 s, app settled. after_reveal: +new-window --name=pvweb --focus switches to the site tab, same wait. T3036 criterion: renderer_procs = viewers ever shown (1, then 2); a build that starts every restored viewer eagerly reads 3 at once. With the display dark the window is parked: after_restore is scored as at most 1 and after_reveal is null with the reason. Before T3036 there was no such figure: the live phases above never restore a window'
+                    viewers = 3
+                    display = $dispR
+                    after_restore = [ordered]@{
+                        viewers_shown = $want0
+                        viewer_windows_visible = $rvc0[1]
+                        app = Format-AppSample $rApp0
+                        webview = $rTree0
+                    }
+                    after_reveal = $revealBlock
+                    renderers_match_shown = $ok
+                }
+                $revealTxt = if ($null -ne $rTree1) { "{0} renderer(s) / tree {1} MB / app {2} MB" -f $rTree1.renderer_procs, $rTree1.private_mb, $rApp1.PrivMB } else { "not measured (display $dispR)" }
+                Write-Host ("  viewer: restored 3 viewers in 3 tabs: {0} renderer(s) / tree {1} MB / app {2} MB; after revealing one {3} (want {4} then {5}: {6})" -f `
+                    $rTree0.renderer_procs, $rTree0.private_mb, $rApp0.PrivMB, $revealTxt, $want0, $want1, $(if ($ok) { 'ok' } else { 'MISMATCH' }))
+                if (-not $ok) {
+                    $failed = $true
+                    $got1 = if ($null -ne $rTree1) { "$($rTree1.renderer_procs)" } else { 'n/a' }
+                    $result.viewer.restored.error = "renderer count does not follow the viewers ever shown: $($rTree0.renderer_procs) after the restore (want $(if ($dark) { 'at most ' })$want0), $got1 after revealing one tab (want $want1) - a restored background-tab viewer started before it was shown, or a revealed one did not start (T3036)"
+                }
+            } catch {
+                $failed = $true
+                $result.viewer.restored = [ordered]@{ error = "$_"; partial = $result.viewer.restored }
+            } finally {
+                if ($null -ne $savedAgentBin) { $env:GHOSTTY_LOCAL_AGENT_BIN = $savedAgentBin }
+                else { Remove-Item env:GHOSTTY_LOCAL_AGENT_BIN -ErrorAction SilentlyContinue }
+                Stop-App
+                # The relaunch is persistence-on: put the sandbox back the way
+                # the agent phase expects it - no manifest to restore and no
+                # agent this arm started.
+                [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500 -ScopeToLineage)
+                foreach ($f in @(Get-ChildItem -Path $mDir -Filter 'session-layout*.json' -File -ErrorAction SilentlyContinue)) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue }
+            }
         } catch { $failed = $true; $result.viewer = [ordered]@{ error = "$_"; partial = $result.viewer } }
         finally {
             Stop-App

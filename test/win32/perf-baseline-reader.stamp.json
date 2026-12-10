@@ -1,20 +1,20 @@
 {
     "guard":  "perf-baseline-reader",
     "script":  "test/win32/perf-baseline-reader.ps1",
-    "generated":  "2026-12-10T08:47:24-08:00",
-    "commit":  "4cd4dfe129",
+    "generated":  "2026-12-10T13:02:56-08:00",
+    "commit":  "1acf487aa5",
     "uncommitted":  [
                         "scripts/perf-baseline.ps1"
                     ],
     "files":  {
                   "scripts/lib/PerfRunSummary.ps1":  "047218b37312b3d03a1b67aaffcc9a0fceb534f42cddcb175a2a18202b1a8016",
-                  "scripts/perf-baseline.ps1":  "249f71c2e32fc36757f0d0dc37265acbd04e6128b6cf0b304f12baf0d14735f5",
+                  "scripts/perf-baseline.ps1":  "9d30c8630f7fc5ec2112d70cdebd2c53042636fe085a431d5dadf9533f105a58",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
                   "test/win32/perf-baseline-reader.ps1":  "02f9c62e6a42d1a6fd37c0d07e504e8ef770bf917f8d036fea8ca91041574f45"
               },
     "code":  {
                  "scripts/lib/PerfRunSummary.ps1":  "code1:bea8946a241b8b2e46c521aeb17075117322b6cc6669b7efef3fb2427bda1ae5",
-                 "scripts/perf-baseline.ps1":  "code1:30d45b54e07b17ca25ce3abf91cdea724b61609eed610fa0dafea9dd74a04493",
+                 "scripts/perf-baseline.ps1":  "code1:42fad2f0a0d265ea66f4a73161ba089d1a348d26ae8e1b2dcc9ef40edc51a1d7",
                  "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f",
                  "test/win32/perf-baseline-reader.ps1":  "code1:7adce8b26afe9b2e34eb9f80874b96c7c9e6cc95ab7c817bf9f7b18eab2179be"
              }
