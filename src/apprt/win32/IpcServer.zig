@@ -10,8 +10,11 @@
 //! ResetEvent), because all registry/window operations must run on the GUI
 //! thread — so verbs still EXECUTE serially no matter how many arrive.
 //!
-//! ACCEPTING, however, is pooled across `instance_count` pipe instances, one
-//! listener thread each (T111b). With a single instance the listener could
+//! ACCEPTING, however, is pooled across `instance_count` pipe instances
+//! (T111b). One acceptor thread holds an overlapped accept open on every idle
+//! instance at once and hands each connected client to a short-lived worker
+//! thread (T3152) — an idle app pays one thread for the pool, not one per
+//! instance. With a single instance the listener could
 //! only accept while no request was outstanding, so ANY slow handler stopped
 //! the server from accepting at all — and a client that cannot connect does
 //! not report "busy", it exhausts its PIPE_BUSY retries and prints "No
@@ -43,7 +46,9 @@ const log = std.log.scoped(.win32_ipc);
 /// Same bound the Mac server enforces on request payloads.
 const max_request_len: u32 = 1_048_576;
 
-/// How many pipe instances accept concurrently (one listener thread each).
+/// How many pipe instances accept concurrently. One acceptor thread waits on
+/// all of them; a connected client gets a worker thread only for as long as
+/// its request takes (T3152).
 /// Handlers still run one at a time on the GUI thread, so this buys no
 /// throughput — it buys the ability to ACCEPT a client while another request
 /// is in flight, which is the difference between a slow answer and "No
@@ -54,9 +59,32 @@ const max_request_len: u32 = 1_048_576;
 /// read is bounded now (`ipc_pipe_io`), so a silent client costs one instance
 /// for at most `io_timeout_ms`; 16 is how many of those can sit on the server
 /// while every other pane's status and banner hooks still get straight in.
-/// The listeners are idle threads with reservation-only stacks, so the pool's
-/// cost is the threads, not memory.
+/// T3152: the pool used to be a blocked listener thread per instance, which
+/// put 12 idle threads on every app when this went from 4 to 16. Now it costs
+/// one acceptor however large it is; `WaitForMultipleObjects` caps it at 63.
 const instance_count = 16;
+comptime {
+    std.debug.assert(instance_count + 1 <= 64); // MAXIMUM_WAIT_OBJECTS
+}
+
+/// Where one pipe instance is in its accept/serve cycle. The acceptor moves a
+/// slot `rearm -> accepting -> serving`; the worker that served it moves it
+/// back to `rearm` and wakes the acceptor. `retired` is terminal.
+const SlotState = enum(u8) { rearm, accepting, serving, retired };
+
+const Slot = struct {
+    pipe: windows.HANDLE = windows.INVALID_HANDLE_VALUE,
+    /// Manual-reset event the instance's overlapped accept signals.
+    event: ?windows.HANDLE = null,
+    /// The outstanding accept. Owned by the kernel while `accepting`, so it
+    /// lives here rather than on a stack that could unwind under it.
+    ov: windows.OVERLAPPED = std.mem.zeroes(windows.OVERLAPPED),
+    state: std.atomic.Value(SlotState) = .init(.rearm),
+    /// Consecutive failed accepts; touched by the acceptor only.
+    failures: u8 = 0,
+    /// GHOZTTY_PERF: when this instance started listening for its client.
+    accept_start: ?std.time.Instant = null,
+};
 
 // --- Win32 declarations missing from std / win32.zig -----------------------
 
@@ -105,12 +133,16 @@ extern "advapi32" fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
 app: *App,
 alloc: Allocator,
 
-/// The accepting pipe instances. `pipes[0]` owns the name (first-instance
-/// flag) and is the single-instance lock for the whole app; the rest are
-/// extra instances of the same name. Unavailable slots hold
-/// INVALID_HANDLE_VALUE — a failure to create an EXTRA instance is degraded
-/// service, never a failure to start.
-pipes: [instance_count]windows.HANDLE,
+/// The accepting pipe instances. `slots[0].pipe` owns the name
+/// (first-instance flag) and is the single-instance lock for the whole app;
+/// the rest are extra instances of the same name. Unavailable slots hold
+/// INVALID_HANDLE_VALUE and are `retired` — a failure to create an EXTRA
+/// instance is degraded service, never a failure to start.
+slots: [instance_count]Slot = @splat(.{}),
+
+/// Auto-reset event that wakes the acceptor: a worker finished with its slot,
+/// or shutdown began.
+wake: ?windows.HANDLE = null,
 
 /// UTF-16 pipe path, kept for the shutdown dummy-connect.
 path_w: [:0]u16,
@@ -122,7 +154,7 @@ path_w: [:0]u16,
 /// have guessed.
 path: [:0]u8,
 
-threads: [instance_count]?std.Thread = @splat(null),
+acceptor: ?std.Thread = null,
 shutdown: std.atomic.Value(bool) = .{ .raw = false },
 
 /// Env-gated (`GHOZTTY_PERF`) request timing. T111a proved that this boundary
@@ -136,10 +168,10 @@ perf: bool = false,
 /// the GUI thread sleeps inside each dispatched request. Zero otherwise.
 test_delay_ms: u32 = 0,
 
-/// How many listener threads are still able to post marshal messages.
-/// Each decrements this as its very last statement; deinit spins until it
-/// reaches zero, draining WM_APP_IPC meanwhile so an in-flight request
-/// can't deadlock the join.
+/// How many server threads (the acceptor plus every live worker) are still
+/// able to post marshal messages or touch this server. Each decrements this
+/// as its very last statement; deinit spins until it reaches zero, draining
+/// WM_APP_IPC meanwhile so an in-flight request can't deadlock the join.
 listeners_live: std.atomic.Value(u32) = .{ .raw = 0 },
 
 /// One request in flight from the listener thread to the GUI thread.
@@ -192,7 +224,7 @@ pub const BindError = error{
     BindFailed,
 } || Allocator.Error;
 
-/// Bind the pipe and start the listener thread. On AlreadyRunning the caller
+/// Bind the pipe and start the acceptor thread. On AlreadyRunning the caller
 /// is the second instance (see module docs).
 pub fn init(self: *IpcServer, app: *App) BindError!void {
     const alloc = app.core_app.alloc;
@@ -245,13 +277,12 @@ pub fn init(self: *IpcServer, app: *App) BindError!void {
     self.* = .{
         .app = app,
         .alloc = alloc,
-        .pipes = @splat(windows.INVALID_HANDLE_VALUE),
         .path_w = path_w,
         .path = path,
         .perf = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_PERF"),
         .test_delay_ms = stall_report.testDelayFromEnv(),
     };
-    self.pipes[0] = first;
+    self.slots[0].pipe = first;
 
     // The extra instances. Same name, no first-instance flag. Each failure
     // costs concurrency only, so log and serve with what we got rather than
@@ -262,50 +293,81 @@ pub fn init(self: *IpcServer, app: *App) BindError!void {
             log.warn("extra IPC pipe instance {d} failed err={}", .{ i, windows.GetLastError() });
             break;
         }
-        self.pipes[i] = extra;
+        self.slots[i].pipe = extra;
     }
 
+    // One manual-reset event per instance for its overlapped accept. An
+    // instance without one cannot be waited on, so it retires; the pool
+    // shrinks rather than the app refusing to serve.
     var listening: usize = 0;
-    for (&self.pipes, 0..) |pipe, i| {
-        if (pipe == windows.INVALID_HANDLE_VALUE) continue;
-        _ = self.listeners_live.fetchAdd(1, .acq_rel);
-        self.threads[i] = std.Thread.spawn(thread_stack.config, listen, .{ self, i }) catch |err| {
-            _ = self.listeners_live.fetchSub(1, .acq_rel);
-            log.warn("IPC listener thread {d} spawn failed err={}", .{ i, err });
+    for (&self.slots, 0..) |*slot, i| {
+        if (slot.pipe == windows.INVALID_HANDLE_VALUE) {
+            slot.state.store(.retired, .release);
             continue;
-        };
+        }
+        slot.event = windows.kernel32.CreateEventExW(
+            null,
+            null,
+            windows.CREATE_EVENT_MANUAL_RESET,
+            windows.EVENT_ALL_ACCESS,
+        );
+        if (slot.event == null) {
+            log.warn("IPC pipe instance {d} has no accept event err={}", .{ i, windows.GetLastError() });
+            slot.state.store(.retired, .release);
+            continue;
+        }
         listening += 1;
     }
-    if (listening == 0) {
-        for (&self.pipes) |*p| {
-            if (p.* != windows.INVALID_HANDLE_VALUE and p.* != first) windows.CloseHandle(p.*);
-            p.* = windows.INVALID_HANDLE_VALUE;
+    self.wake = windows.kernel32.CreateEventExW(null, null, 0, windows.EVENT_ALL_ACCESS);
+    if (listening > 0 and self.wake != null) {
+        _ = self.listeners_live.fetchAdd(1, .acq_rel);
+        if (std.Thread.spawn(thread_stack.config, acceptLoop, .{self})) |thread| {
+            self.acceptor = thread;
+        } else |err| {
+            _ = self.listeners_live.fetchSub(1, .acq_rel);
+            log.warn("IPC acceptor thread spawn failed err={}", .{err});
         }
+    }
+    if (self.acceptor == null) {
+        // `first` is closed by the errdefer above.
+        self.closeHandles(first);
         return error.BindFailed;
     }
-    log.info("IPC server listening on {s} ({d} instances)", .{ path, listening });
+    log.info("IPC server listening on {s} ({d} instances, one acceptor)", .{ path, listening });
 }
 
-/// Stop the listener and release the pipe. Runs on the GUI thread, before
-/// the App destroys its message-only window.
+/// Close every pipe instance and event except `keep` (the caller's errdefer
+/// owns it on a failed init; pass INVALID_HANDLE_VALUE to close them all).
+fn closeHandles(self: *IpcServer, keep: windows.HANDLE) void {
+    for (&self.slots) |*slot| {
+        if (slot.pipe != windows.INVALID_HANDLE_VALUE and slot.pipe != keep)
+            windows.CloseHandle(slot.pipe);
+        slot.pipe = windows.INVALID_HANDLE_VALUE;
+        if (slot.event) |e| windows.CloseHandle(e);
+        slot.event = null;
+    }
+    if (self.wake) |w| windows.CloseHandle(w);
+    self.wake = null;
+}
+
+/// Stop the server and release the pipe. Runs on the GUI thread, before the
+/// App destroys its message-only window.
 pub fn deinit(self: *IpcServer) void {
     self.shutdown.store(true, .release);
-    // T3024: a listener holding a reply for a pane's bring-up sleeps on this
+    // T3024: a worker holding a reply for a pane's bring-up sleeps on this
     // signal; wake it so it sees the shutdown instead of riding out its budget.
     bringup_signal.bump();
 
-    // Every listener parked in ConnectNamedPipe needs a throwaway client
-    // connect to wake it, and one connect wakes exactly ONE instance — so
-    // keep connecting until none are live rather than firing a fixed number
-    // (a listener still mid-request refuses with PIPE_BUSY and re-checks the
-    // shutdown flag when it finishes, so the loop must also keep spinning).
-    // Meanwhile a listener may be blocked on `Pending.done` for a request
-    // whose WM_APP_IPC is sitting in our no-longer-pumped queue, so drain
-    // those in the same loop or the join below deadlocks.
+    // Wake the acceptor (T3152: it waits on this event beside every accept,
+    // so no throwaway client connect is needed any more) and abort whatever
+    // each worker is waiting on. Meanwhile a worker may be blocked on
+    // `Pending.done` for a request whose WM_APP_IPC is sitting in our
+    // no-longer-pumped queue, so drain those in the same loop or the join
+    // below deadlocks.
     //
     // T4144: and the wait is BOUNDED. A request that never reached this
     // drain (the run loop used to pull one off the queue and drop it on its
-    // way out) parks its listener on `done` for good, and an unbounded spin
+    // way out) parks its worker on `done` for good, and an unbounded spin
     // here then kept a quitting app alive forever - windows up, IPC dead, the
     // update applier waiting on it until it gave up and installed nothing.
     var timer = std.time.Timer.start() catch null;
@@ -313,32 +375,23 @@ pub fn deinit(self: *IpcServer) void {
         if (timer) |*t| {
             const elapsed_ms = t.read() / std.time.ns_per_ms;
             if (stall_report.shutdownGiveUp(elapsed_ms)) {
-                // The parked listeners still reference this server, so
+                // The parked threads still reference this server, so
                 // nothing they can touch is freed: no join, no close, no
                 // free. The process is on its way out; leaking beats hanging.
-                log.err("IPC shutdown: {d} listener(s) still busy after {d}ms; quitting without them", .{
+                log.err("IPC shutdown: {d} server thread(s) still busy after {d}ms; quitting without them", .{
                     self.listeners_live.load(.acquire), elapsed_ms,
                 });
                 return;
             }
         }
-        // T3105: abort whatever each listener is waiting on — an accept, or a
+        if (self.wake) |w| _ = w32.SetEvent(w);
+        // T3105: abort whatever each thread is waiting on — an accept, or a
         // client that is slow to send, read or hang up — so quit waits on
-        // none of them. Repeated every pass because a listener between two
+        // none of them. Repeated every pass because a worker between two
         // operations is not waiting on anything yet.
-        for (self.pipes) |pipe| {
-            if (pipe != windows.INVALID_HANDLE_VALUE) pipe_io.cancel(pipe);
+        for (&self.slots) |*slot| {
+            if (slot.pipe != windows.INVALID_HANDLE_VALUE) pipe_io.cancel(slot.pipe);
         }
-        const dummy = windows.kernel32.CreateFileW(
-            self.path_w.ptr,
-            windows.GENERIC_READ | windows.GENERIC_WRITE,
-            0,
-            null,
-            windows.OPEN_EXISTING,
-            0,
-            null,
-        );
-        if (dummy != windows.INVALID_HANDLE_VALUE) windows.CloseHandle(dummy);
 
         if (self.app.msg_hwnd) |hwnd| {
             var msg: w32.MSG = undefined;
@@ -352,69 +405,157 @@ pub fn deinit(self: *IpcServer) void {
         std.Thread.sleep(1 * std.time.ns_per_ms);
     }
 
-    for (&self.threads) |*slot| {
-        if (slot.*) |thread| thread.join();
-        slot.* = null;
-    }
-    for (&self.pipes) |*pipe| {
-        if (pipe.* != windows.INVALID_HANDLE_VALUE) windows.CloseHandle(pipe.*);
-        pipe.* = windows.INVALID_HANDLE_VALUE;
-    }
+    if (self.acceptor) |thread| thread.join();
+    self.acceptor = null;
+    self.closeHandles(windows.INVALID_HANDLE_VALUE);
     self.alloc.free(self.path_w);
     self.alloc.free(self.path);
 }
 
-/// Listener thread body for one pipe instance: serve one framed request per
-/// connection. Instances accept in parallel; the requests they marshal are
-/// still executed one at a time by the GUI thread.
-fn listen(self: *IpcServer, idx: usize) void {
-    const pipe = self.pipes[idx];
+/// Give up on an instance after this many consecutive failed accepts (it
+/// would otherwise hot-spin).
+const max_accept_failures = 8;
+
+/// The acceptor thread (T3152): keep an overlapped accept open on every idle
+/// instance and wait on all of them at once, plus `wake`. A connected client
+/// goes to a worker (`dispatch`); the worker hands its instance back by
+/// setting it `rearm` and signalling `wake`. Requests are still executed one
+/// at a time by the GUI thread — this only decides who waits for the wire.
+fn acceptLoop(self: *IpcServer) void {
     defer _ = self.listeners_live.fetchSub(1, .acq_rel);
-    const max_accept_failures = 8;
-    var consecutive_failures: usize = 0;
-    while (true) {
-        if (self.shutdown.load(.acquire)) return;
-        // GHOZTTY_PERF: how long this instance sat LISTENING before a client
-        // arrived. A long idle here means clients were not even trying; a
-        // near-zero idle under load means they were queued at PIPE_BUSY,
-        // which is the difference between "GUI slow" and "server serial".
-        const accept_start: ?std.time.Instant =
-            if (self.perf) (std.time.Instant.now() catch null) else null;
-        switch (pipe_io.accept(pipe)) {
-            .connected => {},
-            .cancelled => {
-                if (self.shutdown.load(.acquire)) return;
-                _ = DisconnectNamedPipe(pipe);
-                continue;
-            },
-            .failed => |err| {
-                if (self.shutdown.load(.acquire)) return;
-                // A failed accept used to END this thread, which meant one
-                // transient error retired the instance for the life of the
-                // app — indistinguishable, from a client, from "Ghoztty is
-                // not running". Reset the instance and keep accepting;
-                // only a stuck-failing instance (which would otherwise hot
-                // spin) gives up.
-                log.warn("ConnectNamedPipe instance {d} failed err={}", .{ idx, err });
-                consecutive_failures += 1;
-                if (consecutive_failures >= max_accept_failures) {
-                    log.err("IPC instance {d} retiring after {d} failed accepts", .{
-                        idx, consecutive_failures,
-                    });
-                    return;
-                }
-                _ = DisconnectNamedPipe(pipe);
-                std.Thread.sleep(10 * std.time.ns_per_ms);
-                continue;
-            },
+    var handles: [instance_count + 1]windows.HANDLE = undefined;
+    var owners: [instance_count + 1]usize = undefined;
+    while (!self.shutdown.load(.acquire)) {
+        for (&self.slots, 0..) |*slot, i| {
+            if (self.shutdown.load(.acquire)) break;
+            if (slot.state.load(.acquire) == .rearm) self.arm(slot, i);
         }
-        consecutive_failures = 0;
-        if (self.shutdown.load(.acquire)) return;
-        const answered = self.serveOne(pipe, accept_start);
-        // Bounded wait for the client to read its answer and hang up, then
-        // free the instance (T3105: replaces an unbounded FlushFileBuffers).
-        pipe_io.finish(pipe, answered and !self.shutdown.load(.acquire));
+        if (self.shutdown.load(.acquire)) break;
+
+        handles[0] = self.wake.?;
+        var n: usize = 1;
+        for (&self.slots, 0..) |*slot, i| {
+            if (slot.state.load(.acquire) != .accepting) continue;
+            handles[n] = slot.event.?;
+            owners[n] = i;
+            n += 1;
+        }
+        const r = w32.WaitForMultipleObjects(@intCast(n), &handles, 0, windows.INFINITE);
+        if (r == w32.WAIT_FAILED) {
+            log.err("IPC acceptor wait failed err={}", .{windows.GetLastError()});
+            std.Thread.sleep(10 * std.time.ns_per_ms);
+            continue;
+        }
+        // The wait names only the lowest signalled handle; collect every
+        // finished accept so a busy low instance cannot starve the others.
+        for (handles[1..n], owners[1..n]) |h, i| {
+            if (windows.kernel32.WaitForSingleObject(h, 0) != w32.WAIT_OBJECT_0) continue;
+            self.completed(&self.slots[i], i);
+        }
     }
+
+    // Shutdown: abort the outstanding accepts and wait for each to complete,
+    // so no OVERLAPPED is still the kernel's when deinit closes the pipes.
+    for (&self.slots) |*slot| {
+        if (slot.state.load(.acquire) != .accepting) continue;
+        pipe_io.cancel(slot.pipe);
+        var transferred: windows.DWORD = 0;
+        _ = windows.kernel32.GetOverlappedResult(slot.pipe, &slot.ov, &transferred, 1);
+        slot.state.store(.retired, .release);
+    }
+}
+
+/// Start listening on one idle instance.
+fn arm(self: *IpcServer, slot: *Slot, idx: usize) void {
+    // GHOZTTY_PERF: how long this instance sat LISTENING before a client
+    // arrived. A long idle here means clients were not even trying; a
+    // near-zero idle under load means they were queued at PIPE_BUSY,
+    // which is the difference between "GUI slow" and "server serial".
+    slot.accept_start = if (self.perf) (std.time.Instant.now() catch null) else null;
+    switch (pipe_io.beginAccept(slot.pipe, &slot.ov, slot.event.?)) {
+        .pending => slot.state.store(.accepting, .release),
+        .connected => self.dispatch(slot, idx),
+        .failed => |err| self.acceptFailed(slot, idx, err),
+    }
+}
+
+/// An instance's accept finished: a client, a cancel, or an error.
+fn completed(self: *IpcServer, slot: *Slot, idx: usize) void {
+    switch (pipe_io.endAccept(slot.pipe, &slot.ov)) {
+        .connected => self.dispatch(slot, idx),
+        .cancelled => {
+            if (self.shutdown.load(.acquire)) {
+                slot.state.store(.retired, .release);
+                return;
+            }
+            _ = DisconnectNamedPipe(slot.pipe);
+            slot.state.store(.rearm, .release);
+        },
+        .failed => |err| self.acceptFailed(slot, idx, err),
+    }
+}
+
+/// A failed accept used to END its listener, which meant one transient error
+/// retired the instance for the life of the app — indistinguishable, from a
+/// client, from "Ghoztty is not running". Reset the instance and keep
+/// accepting; only a stuck-failing instance (which would otherwise hot spin)
+/// gives up.
+fn acceptFailed(self: *IpcServer, slot: *Slot, idx: usize, err: windows.Win32Error) void {
+    if (self.shutdown.load(.acquire)) {
+        slot.state.store(.retired, .release);
+        return;
+    }
+    log.warn("ConnectNamedPipe instance {d} failed err={}", .{ idx, err });
+    slot.failures += 1;
+    if (slot.failures >= max_accept_failures) {
+        log.err("IPC instance {d} retiring after {d} failed accepts", .{ idx, slot.failures });
+        slot.state.store(.retired, .release);
+        return;
+    }
+    _ = DisconnectNamedPipe(slot.pipe);
+    std.Thread.sleep(10 * std.time.ns_per_ms);
+    slot.state.store(.rearm, .release);
+}
+
+/// Hand a connected instance to a worker thread for the length of one
+/// request. If no thread can be had, serve it here: accepting pauses for that
+/// one request, which is degraded service rather than none.
+fn dispatch(self: *IpcServer, slot: *Slot, idx: usize) void {
+    slot.failures = 0;
+    if (self.shutdown.load(.acquire)) {
+        _ = DisconnectNamedPipe(slot.pipe);
+        slot.state.store(.retired, .release);
+        return;
+    }
+    slot.state.store(.serving, .release);
+    // Counted before the spawn, while the acceptor's own count still holds
+    // deinit off, so there is no moment where a live worker is uncounted.
+    _ = self.listeners_live.fetchAdd(1, .acq_rel);
+    if (std.Thread.spawn(thread_stack.config, serveWorker, .{ self, idx })) |thread| {
+        thread.detach();
+    } else |err| {
+        _ = self.listeners_live.fetchSub(1, .acq_rel);
+        log.warn("IPC worker spawn failed err={}; serving on the acceptor", .{err});
+        self.serveConnection(slot);
+    }
+}
+
+/// Worker thread body: serve one connection, then give the instance back to
+/// the acceptor. The live-count decrement is its very last act.
+fn serveWorker(self: *IpcServer, idx: usize) void {
+    defer _ = self.listeners_live.fetchSub(1, .acq_rel);
+    self.serveConnection(&self.slots[idx]);
+    if (self.wake) |w| _ = w32.SetEvent(w);
+}
+
+/// Serve one framed request on a connected instance and free it for the next
+/// client.
+fn serveConnection(self: *IpcServer, slot: *Slot) void {
+    const answered = self.serveOne(slot.pipe, slot.accept_start);
+    // Bounded wait for the client to read its answer and hang up, then
+    // free the instance (T3105: replaces an unbounded FlushFileBuffers).
+    pipe_io.finish(slot.pipe, answered and !self.shutdown.load(.acquire));
+    slot.state.store(if (self.shutdown.load(.acquire)) .retired else .rearm, .release);
 }
 
 /// Hold a verb's reply until the panes it created have bound their agent
@@ -685,7 +826,7 @@ fn writeFramed(self: *IpcServer, conn: ipc_client.Conn, json: []const u8) void {
 // --- GUI-thread side ---------------------------------------------------------
 
 /// Entered from msgWndProc (WM_APP_IPC): parse, dispatch, publish response.
-/// Never leaves `pending.done` unset — the listener thread waits on it.
+/// Never leaves `pending.done` unset — a worker thread waits on it.
 pub fn serveOnGuiThread(pending: *Pending) void {
     const self = pending.server;
     defer pending.done.set();

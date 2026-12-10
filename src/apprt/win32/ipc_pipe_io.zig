@@ -73,6 +73,50 @@ pub const Accept = union(enum) {
     failed: windows.Win32Error,
 };
 
+/// What starting an overlapped accept did.
+pub const Begin = union(enum) {
+    /// A client was already there; no completion will be signalled.
+    connected,
+    /// The accept is outstanding: `ov.hEvent` is signalled when it completes
+    /// (a client connected, or `cancel` aborted it). Read the outcome with
+    /// `endAccept`. `ov` must stay where it is until then.
+    pending,
+    failed: windows.Win32Error,
+};
+
+extern "kernel32" fn ResetEvent(hEvent: windows.HANDLE) callconv(.winapi) windows.BOOL;
+
+/// Start an overlapped accept on `pipe` without waiting for it (T3152). This
+/// is what lets ONE thread wait on every pipe instance's accept at once
+/// instead of parking a thread per instance. `event` is a manual-reset event
+/// the caller owns and waits on; it is reset here and written into `ov`.
+/// Taken as an argument, not read from `ov`, because an OVERLAPPED without an
+/// event completes on the pipe handle instead and the caller's wait on its
+/// event never ends.
+pub fn beginAccept(pipe: windows.HANDLE, ov: *windows.OVERLAPPED, event: windows.HANDLE) Begin {
+    ov.* = std.mem.zeroes(windows.OVERLAPPED);
+    ov.hEvent = event;
+    _ = ResetEvent(event);
+    if (ConnectNamedPipe(pipe, ov) != 0) return .connected;
+    return switch (windows.GetLastError()) {
+        // A client got in between CreateNamedPipe/Disconnect and here.
+        .PIPE_CONNECTED => .connected,
+        .IO_PENDING => .pending,
+        else => |err| .{ .failed = err },
+    };
+}
+
+/// The outcome of a `.pending` accept whose event has been signalled.
+pub fn endAccept(pipe: windows.HANDLE, ov: *windows.OVERLAPPED) Accept {
+    var transferred: windows.DWORD = 0;
+    if (windows.kernel32.GetOverlappedResult(pipe, ov, &transferred, 0) != 0) return .connected;
+    return switch (windows.GetLastError()) {
+        .OPERATION_ABORTED => .cancelled,
+        .PIPE_CONNECTED => .connected,
+        else => |err| .{ .failed = err },
+    };
+}
+
 /// Wait, unbounded, for a client to connect to `pipe`. Unbounded on purpose:
 /// an idle server waiting for its next client is not a stall. `cancel` (or a
 /// connecting client) ends the wait.
@@ -87,21 +131,13 @@ pub fn accept(pipe: windows.HANDLE) Accept {
 
     var ov: windows.OVERLAPPED = std.mem.zeroes(windows.OVERLAPPED);
     ov.hEvent = event;
-    if (ConnectNamedPipe(pipe, &ov) != 0) return .connected;
-    switch (windows.GetLastError()) {
-        // A client got in between CreateNamedPipe/Disconnect and here.
-        .PIPE_CONNECTED => return .connected,
-        .IO_PENDING => {},
-        else => |err| return .{ .failed = err },
+    switch (beginAccept(pipe, &ov, event)) {
+        .connected => return .connected,
+        .failed => |err| return .{ .failed = err },
+        .pending => {},
     }
     _ = windows.kernel32.WaitForSingleObject(event, windows.INFINITE);
-    var transferred: windows.DWORD = 0;
-    if (windows.kernel32.GetOverlappedResult(pipe, &ov, &transferred, 0) != 0) return .connected;
-    return switch (windows.GetLastError()) {
-        .OPERATION_ABORTED => .cancelled,
-        .PIPE_CONNECTED => .connected,
-        else => |err| .{ .failed = err },
-    };
+    return endAccept(pipe, &ov);
 }
 
 /// The connection the server reads the request from and writes the response
@@ -145,6 +181,10 @@ const TestPipe = struct {
     server: windows.HANDLE,
 
     fn init(alloc: std.mem.Allocator) !TestPipe {
+        return initMax(alloc, 1);
+    }
+
+    fn initMax(alloc: std.mem.Allocator, max_instances: windows.DWORD) !TestPipe {
         var buf: [96]u8 = undefined;
         const name8 = try std.fmt.bufPrint(&buf, "\\\\.\\pipe\\ghoztty-pipeio-test-{d}-{d}", .{
             windows.GetCurrentProcessId(),
@@ -152,7 +192,7 @@ const TestPipe = struct {
         });
         const name = try std.unicode.utf8ToUtf16LeAllocZ(alloc, name8);
         errdefer alloc.free(name);
-        const server = createInstance(name.ptr, true, 1, null);
+        const server = createInstance(name.ptr, true, max_instances, null);
         if (server == windows.INVALID_HANDLE_VALUE) return error.CreatePipeFailed;
         return .{ .name = name, .server = server };
     }
@@ -283,4 +323,47 @@ test "cancel ends a pending accept and a pending read promptly" {
         try std.testing.expectError(error.Timeout, got);
         try std.testing.expect(elapsedMs(&timer) < io_timeout_ms / 2);
     }
+}
+
+test "one thread holds an overlapped accept open on several instances and sees which one a client took" {
+    if (builtin.os.tag != .windows) return error.SkipZigTest;
+    const alloc = std.testing.allocator;
+    var p = try TestPipe.initMax(alloc, 2);
+    defer p.deinit(alloc);
+    const second = createInstance(p.name.ptr, false, 2, null);
+    try std.testing.expect(second != windows.INVALID_HANDLE_VALUE);
+    defer windows.CloseHandle(second);
+
+    var events: [2]windows.HANDLE = undefined;
+    var ovs: [2]windows.OVERLAPPED = undefined;
+    const pipes = [_]windows.HANDLE{ p.server, second };
+    for (&events, &ovs, pipes) |*e, *ov, pipe| {
+        e.* = windows.kernel32.CreateEventExW(null, null, windows.CREATE_EVENT_MANUAL_RESET, windows.EVENT_ALL_ACCESS) orelse
+            return error.EventFailed;
+        try std.testing.expect(beginAccept(pipe, ov, e.*) == .pending);
+    }
+    defer for (events) |e| windows.CloseHandle(e);
+
+    // Nobody has dialed: neither accept has completed.
+    for (events) |e| try std.testing.expectEqual(@as(u32, 258), windows.kernel32.WaitForSingleObject(e, 0));
+
+    // One client takes exactly one instance; the other keeps waiting.
+    const client = try p.dial();
+    defer windows.CloseHandle(client);
+    var taken: ?usize = null;
+    for (events, 0..) |e, i| {
+        if (windows.kernel32.WaitForSingleObject(e, 2000) == 0) {
+            taken = i;
+            break;
+        }
+    }
+    const i = taken orelse return error.NoAcceptCompleted;
+    try std.testing.expect(endAccept(pipes[i], &ovs[i]) == .connected);
+    const other = 1 - i;
+    try std.testing.expectEqual(@as(u32, 258), windows.kernel32.WaitForSingleObject(events[other], 0));
+
+    // Cancelling the idle instance completes its accept as cancelled.
+    cancel(pipes[other]);
+    try std.testing.expectEqual(@as(u32, 0), windows.kernel32.WaitForSingleObject(events[other], 2000));
+    try std.testing.expect(endAccept(pipes[other], &ovs[other]) == .cancelled);
 }
