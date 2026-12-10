@@ -356,6 +356,34 @@ fn fitList(list: *std.ArrayListUnmanaged(u32), len: usize) error{OutOfMemory}!vo
 /// Slack below this many pixels is not worth a page-table round trip.
 const slack_floor = 64 * 1024;
 
+/// `list` resized to `len`, its capacity kept (T3150). For the focus glow's
+/// buffers, which are sized by whichever pane is lit: fitting them there
+/// freed the large pane's buffer on every move to a small one and allocated
+/// it again - fresh zero pages faulted in on the GUI thread - on the way
+/// back. They are fitted where the desk's own buffers are, when the window
+/// changes size (`fitGlowBuffers`), so the most they hold is one pane's glow
+/// at the window's size.
+fn growList(list: *std.ArrayListUnmanaged(u32), len: usize) error{OutOfMemory}!void {
+    try list.resize(light_alloc, len);
+}
+
+test "T3150: growList keeps a large pane's buffer through a small pane's build" {
+    var l: std.ArrayListUnmanaged(u32) = .empty;
+    defer l.deinit(light_alloc);
+    try growList(&l, 1700 * 1300);
+    const big = l.items.ptr;
+    // Focus to a small pane and back: no fresh allocation either way.
+    try growList(&l, 400 * 300);
+    try std.testing.expectEqual(@as(usize, 400 * 300), l.items.len);
+    try std.testing.expect(l.capacity >= 1700 * 1300);
+    try std.testing.expectEqual(big, l.items.ptr);
+    try growList(&l, 1700 * 1300);
+    try std.testing.expectEqual(big, l.items.ptr);
+    // The window's own resize gives the slack back.
+    try fitList(&l, 400 * 300);
+    try std.testing.expect(l.capacity < 2 * 400 * 300);
+}
+
 test "T3002: fitList gives back a maximized buffer's slack and keeps a small one's" {
     var l: std.ArrayListUnmanaged(u32) = .empty;
     defer l.deinit(light_alloc);
@@ -2975,7 +3003,7 @@ fn glowLayerOf(
     on.glows = &one;
     if (self.glow_trace) self.glow_parts = .{ .{}, .{}, .{}, .{} };
     if (!frame) {
-        fitList(&self.glow_spare, n) catch return null;
+        growList(&self.glow_spare, n) catch return null;
         const layer = self.glow_spare.items[0..n];
         if (!self.composeGlowRects(layer, r, parts[0..np], desk, cards, strips, on, bar)) return null;
         return .{ .rect = r, .canvas = r, .px = layer };
@@ -3027,7 +3055,7 @@ fn glowLayerOf(
         // Regrown: the old canvas copied into the new one's place.
         cv = growCanvas(cv, r, desk.w, desk.h);
         const cw: usize = @intCast(cv.right - cv.left);
-        fitList(&self.glow_spare, cw * @as(usize, @intCast(cv.bottom - cv.top))) catch return null;
+        growList(&self.glow_spare, cw * @as(usize, @intCast(cv.bottom - cv.top))) catch return null;
         @memset(self.glow_spare.items, 0);
         const o = keep.canvas;
         const ow: usize = @intCast(o.right - o.left);
@@ -3040,7 +3068,7 @@ fn glowLayerOf(
         full_upload = true;
     } else if (!kept) {
         // Fresh: the interior is transparent, and so is anything not laid.
-        fitList(&keep.px, n) catch return null;
+        growList(&keep.px, n) catch return null;
         @memset(keep.px.items, 0);
     }
     const cn: usize = @as(usize, @intCast(cv.right - cv.left)) * @as(usize, @intCast(cv.bottom - cv.top));
@@ -3107,7 +3135,7 @@ fn composeGlowRects(
     const under: ?[]const u32 = self.unlitComp(desk, cards, strips, dark, bar);
     self.glow_unlit_comp = under != null;
     // A lit and an unlit scratch the size of the largest piece.
-    fitList(&self.glow_px, if (under != null) most else 2 * most) catch return false;
+    growList(&self.glow_px, if (under != null) most else 2 * most) catch return false;
     const glass_band = for (strips) |s| {
         if (s.band and s.glass != null) break true;
     } else false;
@@ -3464,6 +3492,15 @@ fn ensureOut(self: *PaneDesk, w: i32, h: i32) ?Dib {
     return self.out;
 }
 
+/// The focus glow's buffers fitted to what they hold now (T3150), once per
+/// window size rather than once per focus change. The scratch and the spare
+/// are rebuilt by every glow build; a kept layer keeps its pixels.
+fn fitGlowBuffers(self: *PaneDesk) void {
+    fitList(&self.glow_px, 0) catch {};
+    fitList(&self.glow_spare, 0) catch {};
+    for (&self.glow_keep) |*k| fitList(&k.px, k.px.items.len) catch {};
+}
+
 fn ensureDesk(self: *PaneDesk, w: i32, h: i32, is_light: bool, variant: ?desk_palette.Variant) ?Desk {
     if (self.desk) |d| {
         if (d.w == w and d.h == h and self.desk_light == is_light and
@@ -3488,6 +3525,7 @@ fn ensureDesk(self: *PaneDesk, w: i32, h: i32, is_light: bool, variant: ?desk_pa
         // afresh each call and grow back to what the next one needs.
         if (self.scratch.capacity >= slack_floor) self.scratch.clearAndFree(light_alloc);
         if (self.scratch_desk.capacity >= slack_floor) self.scratch_desk.clearAndFree(light_alloc);
+        self.fitGlowBuffers();
     } else self.desk_buf.resize(light_alloc, uw * uh) catch return null;
     const full: Desk = .{ .px = self.desk_buf.items, .w = w, .h = h };
     _ = w32.QueryPerformanceCounter(&tq[1]);
