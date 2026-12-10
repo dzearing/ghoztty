@@ -44,6 +44,18 @@ struct PaneHeaderWindowTests {
         return controller
     }
 
+    /// The window as the window server composites it, as a PNG.
+    static func capture(_ window: NSWindow, to path: String) async throws {
+        WindowInUse.setInUseForTesting(window, true)
+        let recorder = WindowFrameRecorder()
+        try await recorder.start(window, scale: 2)
+        await settle(0.4)
+        let frames = await recorder.stop()
+        guard let last = frames.last else { return }
+        try NSBitmapImageRep(cgImage: last.1).representation(using: .png, properties: [:])?
+            .write(to: URL(fileURLWithPath: path))
+    }
+
     static func app() throws -> ghostty_app_t {
         try #require((NSApp.delegate as? AppDelegate)?.ghostty.app)
     }
@@ -327,6 +339,75 @@ struct PaneHeaderWindowTests {
             #expect(frames.count > 20, "\(phase) recorded only \(frames.count) frames")
             await Self.settle(0.5)
         }
+    }
+
+    // MARK: Viewers
+
+    /// A folder holding an HTML page with a title and an icon.
+    static func page(title: String, background: String = "#ffffff") throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pane-header-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let icon = NSImage(size: NSSize(width: 16, height: 16), flipped: false) { rect in
+            NSColor.systemPurple.setFill()
+            rect.fill()
+            return true
+        }
+        let rep = try #require(icon.tiffRepresentation.flatMap(NSBitmapImageRep.init(data:)))
+        try rep.representation(using: .png, properties: [:])?.write(to: dir.appendingPathComponent("icon.png"))
+        let html = """
+            <!doctype html><html><head><meta charset="utf-8"><title>\(title)</title><link rel="icon" href="icon.png"></head>
+            <body style="margin:0;background:\(background)"><h1>Page</h1></body></html>
+            """
+        let file = dir.appendingPathComponent("index.html")
+        try html.write(to: file, atomically: true, encoding: .utf8)
+        return file
+    }
+
+    /// An HTML page's header reads its `<title>`, with the file as the dim
+    /// part, and wears the page's icon; the viewer's nav bar sits under the
+    /// header as a second row. Viewers have no banner, so no ⓘ.
+    @Test func aPageIsNamedByItsTitleAndWearsItsIcon() async throws {
+        let app = try Self.app()
+        let a = Self.terminalPane(app)
+        let file = try Self.page(title: "Orbit — Dashboard")
+        let viewer = ViewerView(location: file.path)
+        let pane = PaneView(viewer: viewer)
+        let controller = try await Self.open(try SplitTree(view: a).inserting(view: pane, at: a, direction: .right))
+        #expect(await Self.poll(timeout: 5) { viewer.pageTitle == "Orbit — Dashboard" })
+        #expect(PaneHeaderText.title(pane) == "Orbit — Dashboard")
+        #expect(PaneHeaderText.secondary(pane, title: PaneHeaderText.title(pane)) == "index.html")
+        #expect(await Self.poll(timeout: 5) { viewer.favicon != nil }, "the page's icon")
+        // The nav bar is the first thing under the header.
+        let card = Self.card(of: pane)
+        let content = pane.contentView.convert(pane.contentView.bounds, to: nil)
+        #expect(abs(card.maxY - PaneHeaderMetrics.height - content.maxY) < 1)
+        let window = try #require(controller.window)
+        // ⋯ sits where ⓘ would on a terminal with a banner: one button left
+        // of ✕, nothing further left.
+        let w = PaneHeaderMetrics.buttonSize.width
+        let info = NSPoint(x: card.maxX - 4 - w - 1 - w - 1 - w / 2, y: card.maxY - PaneHeaderMetrics.height / 2)
+        #expect(Self.hit(window, info) is PaneDragSourceView, "no ⓘ on a viewer")
+        try await Self.capture(window, to: "/tmp/pane-header-viewer.png")
+        controller.close()
+        await Self.settle(0.3)
+    }
+
+    /// A markdown file is named by its file, its folder the dim part.
+    @Test func aDocumentIsNamedByItsFile() async throws {
+        let app = try Self.app()
+        let a = Self.terminalPane(app)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pane-header-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let file = dir.appendingPathComponent("notes.md")
+        try "# Heading\n\ntext".write(to: file, atomically: true, encoding: .utf8)
+        let pane = PaneView(viewer: ViewerView(location: file.path))
+        let controller = try await Self.open(try SplitTree(view: a).inserting(view: pane, at: a, direction: .right))
+        await Self.settle(1)
+        #expect(PaneHeaderText.title(pane) == "notes.md")
+        #expect(PaneHeaderText.secondary(pane, title: "notes.md") == PaneHeaderText.abbreviatingHome(dir.path))
+        #expect(pane.viewerView?.favicon == nil)
+        controller.close()
+        await Self.settle(0.3)
     }
 
     // MARK: Pure

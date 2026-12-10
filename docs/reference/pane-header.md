@@ -30,8 +30,28 @@ and a stacked strip give the pane: the name the user gave it, else its
 banner's title (banners.md → "names its pane"), else the terminal's or page's
 own title. One rule, so the header, the strip and the sidebar never disagree.
 The dim second part (`PaneHeaderText.secondary`) is a terminal's directory
-(`~` for home) or a viewer's host or file name, dropped when it only repeats
-the title. The kind glyph is the sidebar's icon set (`PaneSidebarIcon`).
+(`~` for home), dropped when it only repeats the title. The kind glyph is the
+sidebar's icon set (`PaneSidebarIcon`).
+
+## Viewers
+
+- **Title**: a live page (a website or a local HTML file) is named by its own
+  `<title>` (`ViewerView.pageTitle`, cleared on a commit to a template page);
+  a template page (markdown, code, image, diff) by its file. The sidebar keeps
+  naming a local page by its file (`ViewerView.title`).
+- **Dim part**: a website's host (with any port); an HTML page's file name
+  (its folder when the page has no title); a document's folder; nothing for a
+  diff.
+- **Icon**: a live page wears its favicon (`ViewerView.favicon`): the first
+  `<link rel~=icon>` the loaded page declares, else a website's
+  `/favicon.ico`, fetched outside the web view once per page
+  (`refreshPageIdentity`, on `didFinish`). Otherwise the kind glyph.
+- The viewer's **nav bar is a second row under the header**; a live page
+  keeps its own background, clipped by the card to its bottom corners;
+  template pages stay glass. No ⓘ — viewers have no banner.
+- The strip reads its strings inside an observer of the viewer
+  (`PaneHeaderObserving`): handed only the pane, a row compares equal after
+  the page retitles and SwiftUI skips it.
 
 ## Clicks
 
@@ -77,3 +97,6 @@ window's last pane closes the window (`closeSurface`).
 `PaneHeaderWindowTests` (real windows, real NSEvents through
 `NSWindow.sendEvent`; set `Ghostty.Config.paneHeaderOverride` to pin the
 setting in a suite — the grab-handle suites pin it off).
+`aPageIsNamedByItsTitleAndWearsItsIcon` and `aDocumentIsNamedByItsFile`
+cover viewers (capture in `/tmp/pane-header-viewer.png`);
+`aBannerToggleResizesTheTerminalOnce` the one-resize ⓘ toggle.

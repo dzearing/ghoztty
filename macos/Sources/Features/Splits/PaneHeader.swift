@@ -53,7 +53,10 @@ enum PaneHeaderText {
     /// (`PaneView.displayLabel` — the user's name, else the banner's title,
     /// else the terminal's or page's own title).
     static func title(_ pane: PaneView) -> String {
-        pane.displayLabel
+        if let viewer = pane.viewerView, viewer.isLivePage, let page = viewer.pageTitle {
+            return page
+        }
+        return pane.displayLabel
     }
 
     /// The dim second part: a terminal's directory (`~` for home), a viewer's
@@ -76,8 +79,13 @@ enum PaneHeaderText {
             return url.port.map { "\(host):\($0)" } ?? host
         case .diff:
             return nil
-        case .markdown(let url), .code(let url), .html(let url), .image(let url):
-            return url.lastPathComponent
+        case .html(let url):
+            // A page names itself; its file is the dim part. Untitled, the
+            // file is the title and its folder the dim part.
+            return viewer.pageTitle != nil ? url.lastPathComponent
+                : abbreviatingHome(url.deletingLastPathComponent().path)
+        case .markdown(let url), .code(let url), .image(let url):
+            return abbreviatingHome(url.deletingLastPathComponent().path)
         }
     }
 
@@ -267,7 +275,30 @@ struct PaneHeaderKindIcon: View {
     let color: Color
 
     var body: some View {
-        PaneSidebarIcon(pane: pane, color: color, size: 14)
+        if let viewer = pane.viewerView {
+            PaneHeaderViewerIcon(pane: pane, viewer: viewer, color: color)
+        } else {
+            PaneSidebarIcon(pane: pane, color: color, size: 14)
+        }
+    }
+}
+
+private struct PaneHeaderViewerIcon: View {
+    let pane: PaneView
+    @ObservedObject var viewer: ViewerView
+    let color: Color
+
+    var body: some View {
+        if viewer.isLivePage, let favicon = viewer.favicon {
+            Image(nsImage: favicon)
+                .resizable()
+                .interpolation(.high)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: 14, height: 14)
+                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
+        } else {
+            PaneSidebarIcon(pane: pane, color: color, size: 14)
+        }
     }
 }
 
@@ -279,16 +310,59 @@ struct PaneHeaderTabStrip: View {
     let palette: PaneHeaderPalette
 
     var body: some View {
-        let title = PaneHeaderText.title(active)
+        // The strings are read HERE, in the observing view's body: a row
+        // handed only the pane compares equal after the page retitles, and
+        // SwiftUI would skip redrawing it.
+        PaneHeaderObserving(pane: active) {
+            let title = PaneHeaderText.title(active)
+            PaneHeaderTitleRow(
+                pane: active, title: title,
+                secondary: PaneHeaderText.secondary(active, title: title),
+                palette: palette)
+        }
+        // Clicks fall through to the header's drag source.
+        .allowsHitTesting(false)
+    }
+}
+
+/// Redraws `content` when the pane — or, for a viewer, its page (title,
+/// icon, mode) — changes.
+struct PaneHeaderObserving<Content: View>: View {
+    @ObservedObject var pane: PaneView
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if let viewer = pane.viewerView {
+            ViewerObserving(viewer: viewer, content: content)
+        } else {
+            content()
+        }
+    }
+
+    private struct ViewerObserving: View {
+        @ObservedObject var viewer: ViewerView
+        let content: () -> Content
+        var body: some View { content() }
+    }
+}
+
+/// A single pane's title: glyph, title, dim directory or host.
+struct PaneHeaderTitleRow: View {
+    let pane: PaneView
+    let title: String
+    let secondary: String?
+    let palette: PaneHeaderPalette
+
+    var body: some View {
         HStack(spacing: 6) {
-            PaneHeaderKindIcon(pane: active, color: palette.secondary)
+            PaneHeaderKindIcon(pane: pane, color: palette.secondary)
             Text(title)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(palette.label)
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .layoutPriority(1)
-            if let secondary = PaneHeaderText.secondary(active, title: title) {
+            if let secondary {
                 Text(secondary)
                     .font(.system(size: 11.5))
                     .foregroundStyle(palette.tertiary)
@@ -297,8 +371,6 @@ struct PaneHeaderTabStrip: View {
             }
         }
         .padding(.leading, 4)
-        // Clicks fall through to the header's drag source.
-        .allowsHitTesting(false)
         .help(title)
     }
 }

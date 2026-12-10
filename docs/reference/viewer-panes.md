@@ -12,6 +12,10 @@ markdown file, an HTML file (as a live page), a plain text/code file, an
 — they resize, focus, zoom, close, and persist like any pane. View-only, no
 editing.
 
+Under the pane header (`macos-pane-header`) a viewer is named by its page's
+`<title>` (a live page) or its file, wears a website's favicon, and keeps its
+nav bar as a second row: [pane-header.md → Viewers](pane-header.md#viewers).
+
 ```bash
 ghoztty +new-window --view=README.md                 # viewer window
 ghoztty +split --target=dev --name=doc --view=docs/design.md

@@ -48,6 +48,19 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// Display title: the file's name, or the page title once known (web).
     @Published private(set) var title: String
 
+    /// A live page's own `<title>` (a website or a local HTML file), for the
+    /// pane header — nil for template pages (markdown, code, diffs, images),
+    /// which the header names by their file. Unlike `title` it is not the
+    /// pane's sidebar name: a local page keeps its file name there.
+    @Published private(set) var pageTitle: String?
+
+    /// A live page's icon (`<link rel=icon>`, else a website's
+    /// `/favicon.ico`), which its header tab wears. Nil until loaded, and for
+    /// template pages.
+    @Published private(set) var favicon: NSImage?
+    /// The page whose icon `favicon` is, so a reload does not refetch it.
+    private var faviconPage: URL?
+
     enum Mode {
         /// Markdown file rendered through the bundled markdown-it page.
         case markdown(URL)
@@ -740,8 +753,11 @@ final class ViewerView: NSView, Codable, ObservableObject {
         // navigable the moment the user types an address, and an observation
         // installed only for the starting mode would be dead by then.
         titleObservation = webView.observe(\.title, options: [.new]) { [weak self] webView, _ in
-            guard let self, let pageTitle = webView.title, !pageTitle.isEmpty else { return }
+            let pageTitle = webView.title
             DispatchQueue.main.async {
+                guard let self else { return }
+                self.pageTitle = self.isLivePage ? pageTitle.flatMap { $0.isEmpty ? nil : $0 } : nil
+                guard let pageTitle, !pageTitle.isEmpty else { return }
                 // A file's name is its title; only the web supplies its own.
                 guard self.isWebURL else { return }
                 self.title = pageTitle
@@ -3336,6 +3352,65 @@ extension ViewerView: WKNavigationDelegate {
     /// the file rather than sitting in web mode over a blank template.
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         syncMode(toCommitted: webView.url)
+        if !isLivePage {
+            pageTitle = nil
+            favicon = nil
+            faviconPage = nil
+        }
+    }
+
+    /// A live page finished loading: take its `<title>` for the header and
+    /// fetch its icon — the first `<link rel~=icon>`, else `/favicon.ico` on a
+    /// website. Read from the page (it knows its base URL); fetched outside
+    /// the web view, and only once per page.
+    private func refreshPageIdentity() {
+        guard isLivePage, let page = webView.url else { return }
+        if let title = webView.title, !title.isEmpty { pageTitle = title }
+        guard page != faviconPage else { return }
+        faviconPage = page
+        let script = """
+            (function() {
+              var links = Array.prototype.slice.call(document.querySelectorAll('link[rel~="icon" i], link[rel="shortcut icon" i], link[rel="apple-touch-icon" i]'));
+              return links.length ? links[0].href : null;
+            })()
+            """
+        webView.evaluateJavaScript(script) { [weak self] value, _ in
+            guard let self else { return }
+            var icon = (value as? String).flatMap(URL.init(string:))
+            if icon == nil, let scheme = page.scheme, scheme == "http" || scheme == "https",
+               var parts = URLComponents(url: page, resolvingAgainstBaseURL: false) {
+                parts.path = "/favicon.ico"
+                parts.query = nil
+                parts.fragment = nil
+                icon = parts.url
+            }
+            guard let icon else { self.favicon = nil; return }
+            Self.loadIcon(icon) { [weak self] image in
+                guard let self, self.faviconPage == page else { return }
+                self.favicon = image
+            }
+        }
+    }
+
+    /// Load an icon from a file, `data:`, or http(s) URL off the main thread.
+    private static func loadIcon(_ url: URL, done: @escaping (NSImage?) -> Void) {
+        let finish: (Data?) -> Void = { data in
+            let image = data.flatMap(NSImage.init(data:)).flatMap { $0.isValid ? $0 : nil }
+            DispatchQueue.main.async { done(image) }
+        }
+        switch url.scheme {
+        case "http", "https":
+            var request = URLRequest(url: url, cachePolicy: .returnCacheDataElseLoad, timeoutInterval: 10)
+            request.setValue("image/*", forHTTPHeaderField: "Accept")
+            URLSession.shared.dataTask(with: request) { data, response, _ in
+                let ok = (response as? HTTPURLResponse).map { (200..<300).contains($0.statusCode) } ?? false
+                finish(ok ? data : nil)
+            }.resume()
+        case "file", "data":
+            DispatchQueue.global(qos: .utility).async { finish(try? Data(contentsOf: url)) }
+        default:
+            finish(nil)
+        }
     }
 
     private func syncMode(toCommitted url: URL?) {
@@ -3435,6 +3510,7 @@ extension ViewerView: WKNavigationDelegate {
         // search. (Ahead of `renderFileContent` too — the page's own mutation
         // observer picks the rendered content up 200ms later.)
         refreshFindAfterLoad()
+        refreshPageIdentity()
         if case .web = mode { return }
         pageLoaded = true
         pushGlassToPage()
