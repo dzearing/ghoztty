@@ -46,6 +46,9 @@
 #   P  the stranded threshold (T1588), both sides of it, pure.
 #   Q  the stranded threshold end to end: under it nothing moves; at it the
 #      request is filed and honoured through the ordinary request path.
+#   X  a Mac release with no Windows half (T3170), every arm, pure.
+#   Y  the same end to end over a fixture tag list: a newer Mac release files
+#      the request and publishes that version; level lines file nothing.
 #   U  manual pre-release checks (T1451): an owed check is named in the publish
 #      log and in -Status, never stops a publish, and a recorded pass clears it.
 #
@@ -415,6 +418,20 @@ $tp = (Get-Command -Name (Join-Path $Repo 'scripts\daily-publish.ps1')).Paramete
 Assert 'P9 the threshold is a named parameter of the publish script' ($null -ne $tp)
 AssertMatch 'P9 whose default is written down with its reasoning' '\[int\]\$StrandedThreshold = \d+' ([IO.File]::ReadAllText($publishDecider))
 
+# ---- X. a Mac release with no Windows half (T3170) -----------------------
+"== X. the mac release rule =="
+$x1 = Test-MacReleaseAhead -Tags @('v1.55.0', 'v1.54.0', 'win-v1.54.12') -LastResult 'published'
+Assert 'X1 a Mac release newer than every win-v release files a request' $x1.File
+AssertMatch 'X1 naming the Mac release in the reason' '^mac release v1\.55\.0 has no win-v1\.55\.0 \(newest Windows release: win-v1\.54\.12\)' $x1.Reason
+Assert 'X2 level lines file nothing (the negative control)' (-not (Test-MacReleaseAhead -Tags @('v1.55.0', 'win-v1.55.0') -LastResult 'published').File)
+Assert 'X3 a Windows patch walk past the Mac line files nothing' (-not (Test-MacReleaseAhead -Tags @('v1.55.0', 'win-v1.55.7') -LastResult 'published').File)
+Assert 'X4 a tag still building on CI is not raced' (-not (Test-MacReleaseAhead -Tags @('v1.56.0', 'win-v1.55.7') -LastResult 'tagged').File)
+Assert 'X5 a failed day is the retry rule''s (its cap must hold)' (-not (Test-MacReleaseAhead -Tags @('v1.56.0', 'win-v1.55.7') -LastResult 'failed').File)
+Assert 'X6 a standing request needs no second one' (-not (Test-MacReleaseAhead -Tags @('v1.56.0', 'win-v1.55.7') -LastResult 'published' -RequestPending).File)
+Assert 'X7 no Mac release at all files nothing' (-not (Test-MacReleaseAhead -Tags @('win-v1.55.7', 'tip', 'v1.56') -LastResult 'published').File)
+Assert 'X8 compares numerically, not as text (v1.10.0 > win-v1.9.4)' (Test-MacReleaseAhead -Tags @('v1.10.0', 'win-v1.9.4') -LastResult 'published').File
+Assert 'X9 -Disabled turns it off' (-not (Test-MacReleaseAhead -Tags @('v1.56.0', 'win-v1.55.7') -LastResult 'published' -Disabled).File)
+
 # ---- LG. which log a run writes (T1726) ----------------------------------
 #
 # Every harness that drives the decider points -WatermarkPath or -RequestPath at
@@ -482,6 +499,10 @@ function Invoke-Decider([string[]]$Extra, [int]$DockerCode, [int]$GhCode, [strin
         # The box's checkout may be behind origin (a lane pushed); that SKIP is
         # section R's to prove, so every other arm runs as if up to date.
         if ($Extra -notcontains '-AssumeBehind') { $psArgs += @('-AssumeBehind', '0') }
+        # The Mac-release rule (T3170) reads the LIVE repo's release lines, which
+        # move whenever the Mac seat publishes. Section Y owns it, with a fixture
+        # tag list; every other section must not change verdict on a Mac release.
+        if ($Extra -notcontains '-ReleaseTagsFile') { $psArgs += @('-NoMacReleaseRequest') }
         & powershell @psArgs > $out
         $code = $LASTEXITCODE
     } finally { $env:PATH = $prevPath; $env:GHOZTTY_LOOP_LANE = $prevLane }
@@ -774,6 +795,52 @@ try {
     AssertEq 'Q4 a threshold publish that cannot run is a skip' 0 $q4.Exit
     Assert 'Q4 and the request survives for the next push' (Test-Path -LiteralPath $requestFile)
     Assert 'Q4 and nothing was published' (-not (Test-Path -LiteralPath $ranMarker))
+
+    "== Y. a Mac release with no Windows half, end to end (T3170) =="
+    # 2026-11-15/16: v1.55.0 and then v1.55.1 went out on the Mac seat, and
+    # fork-ci's release-parity job was red until a turn typed -Request by hand.
+    # A fixture tag list stands in for gh + local tags, so the live repo's
+    # release lines cannot move this verdict. Mid-morning and under the
+    # threshold, so nothing but the Mac rule can make it due.
+    Remove-Item -LiteralPath $ranMarker, $requestFile -Force -ErrorAction SilentlyContinue
+    $tagsAhead = Join-Path $sandbox 'tags-ahead.txt'
+    $tagsLevel = Join-Path $sandbox 'tags-level.txt'
+    Set-Content -LiteralPath $tagsAhead -Encoding ASCII -Value @('v1.55.1', 'v1.56.0', 'win-v1.55.7', 'win-v1.55.6')
+    Set-Content -LiteralPath $tagsLevel -Encoding ASCII -Value @('v1.55.1', 'v1.56.0', 'win-v1.56.0', 'win-v1.55.7')
+
+    Set-PublishedAt 'HEAD~1'
+    $y1 = Invoke-Decider -Extra @('-ReleaseTagsFile', $tagsLevel, '-StrandedThreshold', '0') -DockerCode 1 -GhCode 0 -At '2026-09-25T10:00:00'
+    AssertEq 'Y1 level Mac and Windows lines: nothing is due (negative control)' 0 $y1.Exit
+    Assert 'Y1 and no request is written' (-not (Test-Path -LiteralPath $requestFile))
+    Assert 'Y1 and no publish ran' (-not (Test-Path -LiteralPath $ranMarker))
+    Assert 'Y1 and the Mac rule says nothing' ($y1.Text -notmatch 'mac release')
+
+    $y2 = Invoke-Decider -Extra @('-ReleaseTagsFile', $tagsAhead, '-StrandedThreshold', '0', '-Check') -DockerCode 1 -GhCode 0 -At '2026-09-25T10:00:00'
+    AssertEq 'Y2 -Check with a newer Mac release says it would publish' 10 $y2.Exit
+    AssertMatch 'Y2 naming the Mac release as the reason' 'requested: mac release v1\.56\.0 has no win-v1\.56\.0' $y2.Text
+    AssertMatch 'Y2 and the version is the Mac release itself' 'publishing win-v1\.56\.0 ' $y2.Text
+    Assert 'Y2 and writes no request' (-not (Test-Path -LiteralPath $requestFile))
+
+    $y3 = Invoke-Decider -Extra @('-ReleaseTagsFile', $tagsAhead, '-StrandedThreshold', '0') -DockerCode 1 -GhCode 0 -At '2026-09-25T10:00:00'
+    AssertEq 'Y3 a newer Mac release publishes at the boundary' 10 $y3.Exit
+    AssertMatch 'Y3 with the Mac release named as what fired it' 'REQUESTED: mac release v1\.56\.0 has no win-v1\.56\.0' $y3.Text
+    AssertMatch 'Y3 through the ordinary requested path' 'DUE: requested: mac release' $y3.Text
+    Assert 'Y3 and the publisher ran' (Test-Path -LiteralPath $ranMarker)
+    AssertEq 'Y3 for the Mac version' '1.56.0' $(if (Test-Path -LiteralPath $ranMarker) { (Get-Content -LiteralPath $ranMarker -Raw).Trim() } else { '' })
+    Assert 'Y3 and the request was consumed' (-not (Test-Path -LiteralPath $requestFile))
+    Remove-Item -LiteralPath $ranMarker -Force -ErrorAction SilentlyContinue
+
+    # The win-v tag is pushed and CI is building it (`tagged`): the gap is still
+    # visible in the tag list a moment longer, and must not cut a second tag.
+    $y4 = Invoke-Decider -Extra @('-ReleaseTagsFile', $tagsAhead, '-StrandedThreshold', '0', '-NoScanCheck', '-NoAssetCheck') -DockerCode 1 -GhCode 1 -At '2026-09-25T10:05:00'
+    Assert 'Y4 a tag in flight is not raced by a second one' (-not (Test-Path -LiteralPath $ranMarker))
+    Assert 'Y4 and no request is written' (-not (Test-Path -LiteralPath $requestFile))
+
+    # -NoMacReleaseRequest is the hatch, and it is the whole hatch.
+    Set-PublishedAt 'HEAD~1'
+    $y5 = Invoke-Decider -Extra @('-ReleaseTagsFile', $tagsAhead, '-StrandedThreshold', '0', '-NoMacReleaseRequest') -DockerCode 1 -GhCode 0 -At '2026-09-25T10:00:00'
+    AssertEq 'Y5 -NoMacReleaseRequest turns the rule off' 0 $y5.Exit
+    Assert 'Y5 and nothing ran' (-not (Test-Path -LiteralPath $ranMarker))
 
     "== R. a checkout behind its upstream decides nothing (2026-10-29) =="
     # The controller's checkout had not pulled lane B's T2442 push: HEAD equalled

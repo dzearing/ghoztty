@@ -75,6 +75,14 @@
 # like a hand-filed one. Still not publish-per-commit: the threshold is half a
 # working day.
 #
+# AND A PARITY RULE (T3170). When the Mac seat publishes vX.Y.Z and no
+# win-vX.Y.Z exists, fork-ci's release-parity job is red on every push until a
+# Windows release catches up. So that state files the same kind of request,
+# reason `mac release vX.Y.Z has no win-vX.Y.Z`, and the version scheme below
+# publishes vX.Y.Z itself. Only after a release that LANDED: a tag in flight or
+# a failed day belongs to the rules that already own it. -NoMacReleaseRequest
+# turns it off.
+#
 # WHAT IT NEVER DOES: touch the installed app. See scripts\install-ownership.ps1
 # and decision D85. Publishing is the only delivery path this repo has.
 #
@@ -190,6 +198,14 @@ param(
     # an update every couple of hours; higher and it only ever fires on the days
     # the evening publish would have caught anyway. 0 disables it.
     [int]$StrandedThreshold = 30,
+    # T3170. Turns off the rule that files a request when a Mac vX.Y.Z release
+    # has no win-vX.Y.Z. For a harness section whose subject is something else
+    # and must not depend on what the live repo's release lines say today.
+    [switch]$NoMacReleaseRequest,
+    # Test seam (T3170): a file of release tags, one per line, that stands in for
+    # `gh release list` plus the local tags - for both the Mac-release rule and
+    # the version chosen. Empty = ask gh and git.
+    [string]$ReleaseTagsFile = '',
     # Test seam. Empty = now.
     [string]$Now = '',
     # Decide and print, change nothing, publish nothing.
@@ -400,6 +416,49 @@ function Test-StrandedThreshold {
     if ($Count -lt 0) { return Answer $false 'the stranded count could not be measured' }
     if ($Count -lt $Threshold) { return Answer $false "$Count commit(s) stranded, under the threshold of $Threshold" }
     return Answer $true "stranded threshold: $Count commits have landed since $(if ($LastTag) { $LastTag } else { 'the last release' }) (threshold $Threshold)"
+}
+
+# T3170: whether a Mac release with no Windows half is itself a reason to
+# publish. fork-ci's release-parity job (scripts\check-release-parity.ps1) goes
+# red the moment the Mac seat publishes vX.Y.Z before win-vX.Y.Z exists, and
+# every validate on every lane then reads CI RED until a turn notices. It
+# happened twice in a day (v1.55.0 -> T3140, v1.55.1 -> T3162), each cleared by a
+# hand-typed -Request. The version scheme below already answers "publish base
+# itself" in that state; nothing made the publish HAPPEN until the evening. Same
+# shape as the stranded threshold: when this says File, the caller writes an
+# ordinary request and the request path does the rest.
+function Test-MacReleaseAhead {
+    param(
+        # Bare release tags in either family, as Resolve-DailyPublishVersion takes.
+        [string[]]$Tags = @(),
+        # The watermark's outcome: only a release that LANDED may be followed by
+        # another tag. `tagged`/`attempting` are still in flight (a second tag
+        # would race them) and `failed` is the T1369 retry rule's, whose
+        # per-day cap a request would otherwise bypass on a branch that is red.
+        [string]$LastResult = '',
+        [switch]$RequestPending,
+        [switch]$Disabled
+    )
+    function Answer([bool]$file, [string]$why) { return [pscustomobject]@{ File = $file; Reason = $why } }
+    if ($Disabled) { return Answer $false 'mac release rule disabled' }
+    if ($RequestPending) { return Answer $false 'a publish request is already pending' }
+    function ToVer([string]$text) {
+        if ($text -notmatch '^(\d+)\.(\d+)\.(\d+)$') { return $null }
+        return [version]"$($Matches[1]).$($Matches[2]).$($Matches[3])"
+    }
+    $mac = $null; $win = $null
+    foreach ($t in $Tags) {
+        if ($null -eq $t) { continue }
+        $t = "$t".Trim()
+        if ($t -like 'win-v*') { $v = ToVer ($t.Substring(5)); if ($v -and ($null -eq $win -or $v -gt $win)) { $win = $v } }
+        elseif ($t -like 'v*') { $v = ToVer ($t.Substring(1)); if ($v -and ($null -eq $mac -or $v -gt $mac)) { $mac = $v } }
+    }
+    if ($null -eq $mac) { return Answer $false 'no vX.Y.Z Mac release found' }
+    if ($null -ne $win -and $win -ge $mac) { return Answer $false "the Windows line (win-v$win) is level with or ahead of the Mac line (v$mac)" }
+    if ($LastResult -ne 'published') {
+        return Answer $false "mac release v$mac has no win-v$mac, but the last publish is '$(if ($LastResult) { $LastResult } else { 'unknown' })', not published - the other rules own that state"
+    }
+    return Answer $true "mac release v$mac has no win-v$mac (newest Windows release: $(if ($win) { "win-v$win" } else { 'none' }))"
 }
 
 # The version scheme, from the set of release tags that exist. See the header.
@@ -637,6 +696,54 @@ function Clear-Request([string]$why) {
 # list arrived as $null and read as "unknown" - a gap of zero reported as
 # unmeasurable - and a one-line list arrived as a string. Known=$false is the
 # only "unknown"; Lines is always an array.
+# A request the script files for itself (the stranded threshold, a Mac release
+# with no Windows half). Under -Check it is decided out loud and never written.
+function Write-RequestFile([string]$Reason, [string]$Commit, [string]$What) {
+    if ($Check) { return }
+    try {
+        $dir = Split-Path -Parent $RequestPath
+        if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
+        $json = [ordered]@{
+            at     = $nowDt.ToString('yyyy-MM-ddTHH:mm:ssK')
+            reason = $Reason
+            commit = $Commit
+        } | ConvertTo-Json -Compress
+        [IO.File]::WriteAllText($RequestPath, "$json`n", (New-Object Text.UTF8Encoding($false)))
+    } catch {
+        Log "WARNING: could not write the $What request $RequestPath ($($_.Exception.Message))"
+    }
+}
+
+# The release tags that exist, both families. gh is the authority (that is where
+# a collision would live); local tags are unioned in so a missing fetch cannot
+# make the version walk restart at an already-published number, and so a tag
+# this box pushed that CI is still building counts as the Windows half. Asked
+# once per run and reused. -ReleaseTagsFile replaces both sources (T3170).
+$script:releaseTagsCache = $null
+function Get-ReleaseTags {
+    if ($null -ne $script:releaseTagsCache) { return $script:releaseTagsCache }
+    $tags = @()
+    if ($ReleaseTagsFile) {
+        if (Test-Path -LiteralPath $ReleaseTagsFile) {
+            $tags = @(Get-Content -LiteralPath $ReleaseTagsFile | ForEach-Object { "$_".Trim() } | Where-Object { $_ })
+        }
+    } else {
+        $ghOut = & gh release list --repo dzearing/ghoztty --limit 100 2>$null
+        if ($LASTEXITCODE -eq 0) {
+            foreach ($line in @($ghOut)) {
+                foreach ($field in ("$line" -split "`t")) {
+                    $f = $field.Trim()
+                    if ($f -match '^(win-)?v\d+\.\d+\.\d+$') { $tags += $f }
+                }
+            }
+        }
+        $tags += @(git tag --list 'v[0-9]*.[0-9]*.[0-9]*')
+        $tags += @(git tag --list 'win-v[0-9]*.[0-9]*.[0-9]*')
+    }
+    $script:releaseTagsCache = $tags
+    return $tags
+}
+
 function Get-StrandedCommits([string]$SinceCommit) {
     $unknown = [pscustomobject]@{ Known = $false; Lines = @() }
     if (-not $SinceCommit) { return $unknown }
@@ -797,22 +904,25 @@ if (-not $req.Requested) {
     $t = Test-StrandedThreshold -Count $(if (-not $strandedNow.Known) { -1 } else { $strandedNowLines.Count }) `
         -Threshold $StrandedThreshold -LastResult $mark.Result -LastTag $mark.Tag
     if ($t.File) {
-        if (-not $Check) {
-            try {
-                $dir = Split-Path -Parent $RequestPath
-                if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-                $json = [ordered]@{
-                    at     = $nowDt.ToString('yyyy-MM-ddTHH:mm:ssK')
-                    reason = $t.Reason
-                    commit = $headHash
-                } | ConvertTo-Json -Compress
-                [IO.File]::WriteAllText($RequestPath, "$json`n", (New-Object Text.UTF8Encoding($false)))
-            } catch {
-                Log "WARNING: could not write the threshold request $RequestPath ($($_.Exception.Message))"
-            }
-        }
+        Write-RequestFile -Reason $t.Reason -Commit $headHash -What 'threshold'
         Log "REQUESTED: $($t.Reason)"
         $req = [pscustomobject]@{ Requested = $true; At = $nowDt.ToString('yyyy-MM-ddTHH:mm:ssK'); Reason = $t.Reason; Commit = $headHash }
+    }
+}
+
+# T3170: a Mac release with no Windows half files its own request, the same way
+# and in the same place as the threshold above, so fork-ci's release-parity job
+# is red for one task boundary rather than until somebody notices.
+if (-not $req.Requested -and -not $NoMacReleaseRequest) {
+    $m = Test-MacReleaseAhead -Tags (Get-ReleaseTags) -LastResult $mark.Result
+    if ($m.File) {
+        Write-RequestFile -Reason $m.Reason -Commit $headHash -What 'mac-release'
+        Log "REQUESTED: $($m.Reason)"
+        $req = [pscustomobject]@{ Requested = $true; At = $nowDt.ToString('yyyy-MM-ddTHH:mm:ssK'); Reason = $m.Reason; Commit = $headHash }
+    } elseif ($m.Reason -match '^mac release') {
+        # A gap the rule is deliberately leaving to another one is still worth a
+        # line: it is the state fork-ci is red about.
+        Log "NOTE: $($m.Reason)"
     }
 }
 
@@ -873,23 +983,8 @@ if (-not $pre.Ok) {
     exit 0
 }
 
-# The version, from the releases that exist. gh is the authority (that is where
-# a collision would live); local tags are unioned in so a missing fetch cannot
-# make the walk restart at an already-published number.
-$tags = @()
-$ghOut = & gh release list --repo dzearing/ghoztty --limit 100 2>$null
-if ($LASTEXITCODE -eq 0) {
-    foreach ($line in @($ghOut)) {
-        foreach ($field in ($line -split "`t")) {
-            $f = $field.Trim()
-            if ($f -match '^(win-)?v\d+\.\d+\.\d+$') { $tags += $f }
-        }
-    }
-}
-$tags += @(git tag --list 'v[0-9]*.[0-9]*.[0-9]*')
-$tags += @(git tag --list 'win-v[0-9]*.[0-9]*.[0-9]*')
-
-$v = Resolve-DailyPublishVersion -Tags $tags
+# The version, from the releases that exist (Get-ReleaseTags says where from).
+$v =Resolve-DailyPublishVersion -Tags (Get-ReleaseTags)
 if (-not $v.Version) {
     Log "SKIP: due ($($d.Why)) but $($v.Why)"
     exit 0
