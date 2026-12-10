@@ -1,13 +1,13 @@
 {
     "guard":  "ipc-timeout",
     "script":  "test/win32/ipc-timeout.ps1",
-    "generated":  "2026-11-22T02:47:21-08:00",
-    "commit":  "d6b2cf1a3",
+    "generated":  "2026-12-10T07:51:58-08:00",
+    "commit":  "4d4a125cc6",
     "uncommitted":  [
-                        "test/win32/ipc-timeout.ps1"
+                        "src/apprt/win32/ipc_pipe_io.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/ipc_pipe_io.zig":  "413b22076f0481ab03697b2cc0d68a2830f77216fc7f3f7fc3033185c32739ae",
+                  "src/apprt/win32/ipc_pipe_io.zig":  "c3441f2df0127a59cc126bd20f95c953d266664b2136ac21cb3d667ebaf37f6e",
                   "src/os/ipc_client.zig":  "b90cfaf1bb3298b3bb7ff3be1d9f8447e127d7104872f34fa034c77990085348",
                   "src/os/ipc_timeout.zig":  "3404b4731e4ee9bd4f9fae88b03294aaba6dd79fcddd06dba54a729d4a385904",
                   "test/win32/ipc-fake-server.ps1":  "9d8e13d29c266916b1f65168c58d3b9b93b8a172ad32b6d5174fbcfeee78cfeb",

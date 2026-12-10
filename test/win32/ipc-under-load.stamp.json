@@ -1,13 +1,13 @@
 {
     "guard":  "ipc-under-load",
     "script":  "test/win32/ipc-under-load.ps1",
-    "generated":  "2026-12-07T20:50:03-08:00",
-    "commit":  "e525058cc7",
+    "generated":  "2026-12-10T07:38:19-08:00",
+    "commit":  "4d4a125cc6",
     "uncommitted":  [
                         "src/apprt/win32/IpcServer.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/IpcServer.zig":  "e6910533c35de7737405cf8ec0365ac63d814850104db4d81b80a346cfabc50c",
+                  "src/apprt/win32/IpcServer.zig":  "6382a9796e69eb704200b9fc8e30beaa81972d8988844b4f2df924efea3dfa88",
                   "test/win32/ipc-under-load.ps1":  "0c77f7735f14a5e6d472568cb3eda12008712ae03225510232f29b2e987c3d2b"
               },
     "code":  {
