@@ -155,6 +155,37 @@ function Get-PreviewRect([int]$AppPid) {
     }
 }
 
+# T3175: wait for the preview instead of reading it after a fixed sleep. A
+# fixed 400 ms was enough alone and not beside three other scripts loading the
+# box; the deadline keeps "no preview at all" a failure.
+function Wait-PreviewRect([int]$AppPid, [double]$Seconds = 3) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        $p = Get-PreviewRect $AppPid
+        if ($null -ne $p) { return $p }
+        Start-Sleep -Milliseconds 50
+    } while ((Get-Date) -lt $deadline)
+    return $null
+}
+
+# T3175: the layout after a drop, once it has SETTLED into what the claim
+# expects (`$Done` is handed the boxes), or whatever is there when the
+# deadline runs out - so the asserts below still say what went wrong. The
+# fixed 1.5 s this replaces read section E's three-pane relayout mid-flight
+# beside other scripts ("all three panes still visible", got 2) and passed
+# alone. Same shape as section H's wait.
+function Wait-PaneLayout([IntPtr]$top, [scriptblock]$Done, [double]$Seconds = 6) {
+    $t0 = Get-Date
+    $deadline = $t0.AddSeconds($Seconds)
+    do {
+        Start-Sleep -Milliseconds 100
+        $boxes = Get-PaneBoxes $top
+        $ok = [bool](& $Done $boxes)
+    } while ((Get-Date) -lt $deadline -and -not $ok)
+    Write-Host ("      layout {0} after {1} ms" -f $(if ($ok) { 'settled' } else { 'NOT settled' }), [int]((Get-Date) - $t0).TotalMilliseconds)
+    return , $boxes
+}
+
 # T1536: the pointer a live drag asked for, from the property the app
 # publishes on its top window. 0 when there is none - no drag, or a build that
 # predates T1536.
@@ -335,8 +366,7 @@ try {
     # --- Claim D: Escape mid-drag cancels -----------------------------------
     Assert (Send-TestMouse -Window $top -Target $top -X $grabX -Y $grabY -Action down) 'D: press on the header delivered'
     Assert (Send-TestMouse -Window $top -Target $top -X $swapX -Y $swapY -Action move) 'D: move onto the other pane delivered'
-    Start-Sleep -Milliseconds 400
-    Assert ($null -ne (Get-PreviewRect $session.Pid)) 'D: the drop is previewed while the button is down'
+    Assert ($null -ne (Wait-PreviewRect $session.Pid)) 'D: the drop is previewed while the button is down'
     Assert (Send-Escape $session) 'D: Escape delivered'
     Assert ($null -eq (Get-PreviewRect $session.Pid)) 'D: Escape took the preview away'
     Assert ((Get-DragCursorProp $top) -eq 0) 'F: the cancel took the drag pointer away'
@@ -353,8 +383,7 @@ try {
     Assert (Enter-RearrangeMode $session) 'A: back into rearrange mode'
     Assert (Send-TestMouse -Window $top -Target $top -X $grabX -Y $grabY -Action down) 'A: press on the header delivered'
     Assert (Send-TestMouse -Window $top -Target $top -X $swapX -Y $swapY -Action move) 'A: move onto the other pane centre delivered'
-    Start-Sleep -Milliseconds 400
-    $prev = Get-PreviewRect $session.Pid
+    $prev = Wait-PreviewRect $session.Pid
     Assert ($null -ne $prev) 'A: the swap is previewed'
     $cur = Get-DragCursorProp $top
     Assert ($cur -eq $IDC_SIZEALL) "F: the live drag asks for the move pointer (IDC_SIZEALL=$IDC_SIZEALL, got $cur)"
@@ -374,7 +403,9 @@ try {
         Assert (($prev.Width -lt $right.Width) -and ($prev.Height -lt $right.Height)) 'A: the swap box is smaller than the pane - its center, not the whole of it'
     }
     Assert (Send-TestMouse -Window $top -Target $top -X $swapX -Y $swapY -Action up) 'A: release delivered'
-    Start-Sleep -Milliseconds 1500
+    # Until the two have traded slots (or the wait runs out and the claims
+    # below say what is there instead).
+    [void](Wait-PaneLayout $top { param($b) $b.Count -eq 2 -and $b[0].Hwnd -eq $before[1].Hwnd })
     Assert (-not ($session.App.Process -and $session.App.Process.HasExited)) 'A: no crash on the drop'
     Assert ($null -eq (Get-PreviewRect $session.Pid)) 'A: the preview goes away on release'
     Assert ((Get-DragCursorProp $top) -eq 0) 'F: the release took the drag pointer away'
@@ -435,8 +466,7 @@ try {
 
     Assert (Send-TestMouse -Window $top -Target $top -X $grabX -Y $grabY -Action down) 'C: press on the header delivered'
     Assert (Send-TestMouse -Window $top -Target $top -X $dropX -Y $dropY -Action move) 'C: move onto the lower edge delivered'
-    Start-Sleep -Milliseconds 400
-    $prev2 = Get-PreviewRect $session.Pid
+    $prev2 = Wait-PreviewRect $session.Pid
     Assert ($null -ne $prev2) 'C: the split is previewed'
     if ($prev2) {
         Write-Host ("      preview: x={0} y={1} w={2} h={3}" -f $prev2.Left, $prev2.Top, $prev2.Width, $prev2.Height)
@@ -448,10 +478,8 @@ try {
             'C: and it is the BOTTOM half, which is the edge the pointer was nearest'
     }
     Assert (Send-TestMouse -Window $top -Target $top -X $dropX -Y $dropY -Action up) 'C: release delivered'
-    Start-Sleep -Milliseconds 1500
+    $after2 = Wait-PaneLayout $top { param($b) $b.Count -eq 2 -and $b[1].Hwnd -eq $l2.Hwnd }
     Assert (-not ($session.App.Process -and $session.App.Process.HasExited)) 'C: no crash on the drop'
-
-    $after2 = Get-PaneBoxes $top
     Show-Boxes 'after ' $after2
     Assert ($after2.Count -eq 2) "C: both panes still visible (got $($after2.Count))"
     if ($after2.Count -eq 2) {
@@ -494,8 +522,7 @@ try {
 
     Assert (Send-TestMouse -Window $top -Target $top -X $grabX -Y $grabY -Action down) 'E: press on the header delivered'
     Assert (Send-TestMouse -Window $top -Target $top -X $edgeX -Y $edgeY -Action move) 'E: move into the window edge band delivered'
-    Start-Sleep -Milliseconds 400
-    $prev3 = Get-PreviewRect $session.Pid
+    $prev3 = Wait-PreviewRect $session.Pid
     Assert ($null -ne $prev3) 'E: the top-level drop is previewed'
     if ($prev3) {
         Write-Host ("      preview: x={0} y={1} w={2} h={3}" -f $prev3.Left, $prev3.Top, $prev3.Width, $prev3.Height)
@@ -503,10 +530,10 @@ try {
             'E: the preview spans the WHOLE grid width - not one pane of it'
     }
     Assert (Send-TestMouse -Window $top -Target $top -X $edgeX -Y $edgeY -Action up) 'E: release delivered'
-    Start-Sleep -Milliseconds 1500
+    # Until the dragged pane lies across the bottom of three (T3175: a fixed
+    # 1.5 s read this relayout mid-flight beside other scripts).
+    $after3 = Wait-PaneLayout $top { param($b) $b.Count -eq 3 -and $b[2].Hwnd -eq $first.Hwnd -and (Test-Near $b[2].Width $gridW 6) }
     Assert (-not ($session.App.Process -and $session.App.Process.HasExited)) 'E: no crash on the drop'
-
-    $after3 = Get-PaneBoxes $top
     Show-Boxes 'after ' $after3
     Assert ($after3.Count -eq 3) "E: all three panes still visible (got $($after3.Count))"
     if ($after3.Count -eq 3) {
