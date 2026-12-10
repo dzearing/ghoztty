@@ -57,7 +57,12 @@
 #           middle one active) and counts renderers after the restore and after
 #           revealing one tab: T3036's "renderer count = viewers ever shown"
 #           (1, then 2). A mismatch is an error, so the run exits 1.
-#   agent   session persistence on: ghoztty-agent.exe idle CPU and wakeups,
+#           Since T3174 a fourth viewer is a heavy live page (large DOM,
+#           images, timers, an animation), the tree at open/hidden/after_close
+#           also carries working set and private working set (whole tree and
+#           renderers), and hidden.suspended says per viewer whether the app
+#           logged its page suspended during the span (Debug builds).
+#   agent  session persistence on: ghoztty-agent.exe idle CPU and wakeups,
 #           private bytes per hosted session, and its handles/threads across
 #           -AttachCycles app kill (detach) / relaunch (re-attach) cycles.
 #   anim    (T3123) 3 panes side by side at 1400x900; one warm-up round then
@@ -303,6 +308,15 @@ if ($Compare) {
         Write-Host ("{0,-6} {1,-58} {2,12:N2} {3,12:N2}  (+-{4:N2} {5}{6})" -f $(if ($ok) { 'ok' } else { 'OUT' }), $k, $va, $vb, $lim, $fam, $tag)
     }
     Write-Host ''
+    # T3174 added a fourth viewer (the heavy live page): documents with a
+    # different viewer count measure different workloads in every viewer
+    # figure, so say so rather than read the difference as a regression.
+    foreach ($bld in @($la.Keys | Where-Object { $_ -match '^[^.]+\.viewer\.open\.viewers$' } | ForEach-Object { ($_ -split '\.')[0] } | Sort-Object -Unique)) {
+        $va = $la["$bld.viewer.open.viewers"]; $vb = $lb["$bld.viewer.open.viewers"]
+        if ($null -ne $vb -and $va -ne $vb) {
+            Write-Host ("DEFINITION CHANGED {0}.viewer: a opened {1} viewers and b {2} (T3174 added the heavy live page) - the viewer rows compare different workloads" -f $bld, $va, $vb)
+        }
+    }
     foreach ($bld in ($remapped.Keys | Sort-Object)) {
         Write-Host ("DEFINITION CHANGED {0}.viewer.open.growth: a predates the T3169 control tab, so it is scored against b's growth_vs_warm (open minus warm_base); b's own growth includes that tab's driver arena (T3881)" -f $bld)
     }
@@ -1422,21 +1436,81 @@ function Get-PidCpu([int[]]$Pids) {
     foreach ($p in $Pids) { if ($p -le 0) { continue }; $r = [PerfSnap]::Read($p); if ($null -ne $r) { $o[$p] = $r[0] } }
     return $o
 }
+# T3174: working set and private working set for each row of a tree, in MB
+# (WsMB / PrivWsMB). Private bytes alone could not see T3035's hidden-viewer
+# saving: a low memory target and a suspend give back resident pages (trimmed
+# working set, dropped caches), not committed memory. Only at the sample
+# points - the perf class enumerates every process, too slow for the
+# tree-stability poll. A row whose process exited, or a provider that did not
+# answer, keeps no figure (null, never 0).
+function Add-WebViewWorkingSet($Tree) {
+    $tree = @($Tree | Where-Object { $null -ne $_ })
+    if ($tree.Count -eq 0) { return , $tree }
+    $pws = @{}
+    try {
+        $filter = (@($tree | ForEach-Object { "IDProcess=$([int]$_.Pid)" })) -join ' OR '
+        foreach ($r in @(Get-CimInstance Win32_PerfRawData_PerfProc_Process -Filter $filter -Property IDProcess, WorkingSetPrivate -OperationTimeoutSec 20 -ErrorAction Stop)) {
+            $pws[[int]$r.IDProcess] = [double]$r.WorkingSetPrivate / 1MB
+        }
+    } catch { }
+    foreach ($t in $tree) {
+        $ws = $null
+        $p = Get-Process -Id $t.Pid -ErrorAction SilentlyContinue
+        if ($null -ne $p) { $ws = [double]$p.WorkingSet64 / 1MB }
+        $t | Add-Member -NotePropertyName WsMB -NotePropertyValue $ws -Force
+        $t | Add-Member -NotePropertyName PrivWsMB -NotePropertyValue $(if ($pws.ContainsKey($t.Pid)) { $pws[$t.Pid] } else { $null }) -Force
+    }
+    return , $tree
+}
+# Sum of a column over rows; null when no row carries it (never a fake 0).
+function Get-ColumnSum($Rows, [string]$Name) {
+    $have = @($Rows | Where-Object { $null -ne $_.PSObject.Properties[$Name] -and $null -ne $_.$Name })
+    if ($have.Count -eq 0) { return $null }
+    $s = 0.0; foreach ($x in $have) { $s += $x.$Name }
+    return [math]::Round($s, 1)
+}
 # One tree as JSON numbers: process count, renderer count, private MB, and the
-# per-role breakdown (an array, so -Compare does not score it).
+# per-role breakdown (an array, so -Compare does not score it). A tree that
+# went through Add-WebViewWorkingSet also carries working_set_mb and
+# private_ws_mb (whole tree, the renderers alone, and per role).
 function Format-WebViewTree($Tree) {
     # An empty tree arrives as $null (a function's empty array unrolls to
     # nothing), and @($null) is one element - drop it.
     $tree = @($Tree | Where-Object { $null -ne $_ })
     $priv = 0.0; foreach ($t in $tree) { $priv += $t.PrivMB }
-    return [ordered]@{
+    $hasWs = @($tree | Where-Object { $null -ne $_.PSObject.Properties['WsMB'] }).Count -gt 0
+    $o = [ordered]@{
         procs = $tree.Count
         renderer_procs = @($tree | Where-Object { $_.Role -eq 'renderer' }).Count
         private_mb = [math]::Round($priv, 1)
-        roles = @($tree | Group-Object Role | Sort-Object Name | ForEach-Object {
-                $m = 0.0; foreach ($x in $_.Group) { $m += $x.PrivMB }
-                [pscustomobject]@{ role = $_.Name; procs = $_.Count; private_mb = [math]::Round($m, 1) } })
     }
+    if ($hasWs) {
+        $rend = @($tree | Where-Object { $_.Role -eq 'renderer' })
+        $o.working_set_mb = Get-ColumnSum $tree 'WsMB'
+        $o.private_ws_mb = Get-ColumnSum $tree 'PrivWsMB'
+        $o.renderer_private_mb = Get-ColumnSum $rend 'PrivMB'
+        $o.renderer_working_set_mb = Get-ColumnSum $rend 'WsMB'
+        $o.renderer_private_ws_mb = Get-ColumnSum $rend 'PrivWsMB'
+    }
+    $o.roles = @($tree | Group-Object Role | Sort-Object Name | ForEach-Object {
+            $m = 0.0; foreach ($x in $_.Group) { $m += $x.PrivMB }
+            $row = [ordered]@{ role = $_.Name; procs = $_.Count; private_mb = [math]::Round($m, 1) }
+            if ($hasWs) { $row.working_set_mb = Get-ColumnSum $_.Group 'WsMB'; $row.private_ws_mb = Get-ColumnSum $_.Group 'PrivWsMB' }
+            [pscustomobject]$row })
+    return $o
+}
+# T3174: per viewer pane, whether the app logged its page suspended
+# (ViewerPane.zig onTrySuspendCompleted: "viewer pane <id>: TrySuspend
+# suspended", log.debug) in $Text. Debug builds only: a release exe logs no
+# debug lines, so its state is unknown (null), never false.
+function Get-ViewerSuspendState([hashtable]$IdsByName, [string]$Text, [bool]$Known) {
+    $o = [ordered]@{}
+    foreach ($n in @($IdsByName.Keys | Sort-Object)) {
+        if (-not $Known -or -not $IdsByName[$n]) { $o[$n] = $null; continue }
+        $id = [regex]::Escape("$($IdsByName[$n])")
+        $o[$n] = [regex]::IsMatch($Text, "viewer pane ${id}: TrySuspend suspended")
+    }
+    return $o
 }
 # CPU % of one core charged to a WebView2 tree between two Get-PidCpu reads:
 # a process alive at both ends counts its delta, one born inside the span its
@@ -2216,12 +2290,34 @@ try {
             # the measured tree). Pending() polling, not a blocking Accept, and
             # its pid on disk, so teardown is bounded (lib\JobTeardown.ps1).
             $portFile = Join-Path $vdir 'port.txt'
+            # T3174: /heavy is a live page - a large DOM (3000 rows), 48
+            # canvas-drawn images, a ~25 MB script heap, a 50 ms timer
+            # rewriting 200 cells and a requestAnimationFrame canvas - so a
+            # hidden viewer has caches to trim and timers to freeze, as the
+            # audit's 50-150 MB per hidden website assumed. Every other path
+            # is the static page.
             $srvJob = Start-Job -ArgumentList $srvPidFile, $portFile -ScriptBlock {
                 param($pidFile, $portFile)
                 [IO.File]::WriteAllText($pidFile, "$PID")
                 $paras = (1..120 | ForEach-Object { "<p>Paragraph $_ of a static page served for the perf baseline viewer phase.</p>" }) -join ''
                 $html = '<!doctype html><html><head><meta charset="utf-8"><title>perf viewer site</title></head><body style="font-family:sans-serif"><h1>Perf viewer site</h1>' + $paras + '</body></html>'
                 $body = [Text.Encoding]::UTF8.GetBytes($html)
+                $heavyJs = @'
+var keep = [];
+for (var i = 0; i < 250; i++) { var a = new Array(25000); for (var j = 0; j < a.length; j++) a[j] = { i: i, j: j }; keep.push(a); }
+var t = document.getElementById('t'), rows = [];
+for (var r = 0; r < 3000; r++) { var tr = document.createElement('tr'); for (var c = 0; c < 6; c++) { var td = document.createElement('td'); td.textContent = 'r' + r + 'c' + c; tr.appendChild(td); } t.appendChild(tr); rows.push(tr); }
+var imgs = document.getElementById('imgs');
+for (var k = 0; k < 48; k++) { var cv = document.createElement('canvas'); cv.width = 512; cv.height = 512; var g = cv.getContext('2d');
+  for (var s = 0; s < 64; s++) { g.fillStyle = 'hsl(' + ((k * 37 + s * 11) % 360) + ',70%,50%)'; g.fillRect((s % 8) * 64, Math.floor(s / 8) * 64, 64, 64); }
+  var im = new Image(); im.width = 128; im.height = 128; im.src = cv.toDataURL('image/png'); imgs.appendChild(im); }
+var n = 0;
+setInterval(function () { n++; for (var q = 0; q < 200; q++) { rows[(n * 200 + q) % rows.length].firstChild.textContent = 'tick ' + n; } }, 50);
+var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
+(function frame() { f++; ag.fillStyle = 'hsl(' + (f % 360) + ',60%,50%)'; ag.fillRect(0, 0, 400, 200); ag.fillStyle = '#fff'; ag.fillText('frame ' + f, 10, 20); requestAnimationFrame(frame); })();
+'@
+                $heavy = '<!doctype html><html><head><meta charset="utf-8"><title>perf heavy live page</title></head><body style="font-family:sans-serif"><h1>Perf heavy live page</h1><canvas id="an" width="400" height="200"></canvas><div id="imgs"></div><table id="t"></table><script>' + $heavyJs + '</script></body></html>'
+                $heavyBody = [Text.Encoding]::UTF8.GetBytes($heavy)
                 $l = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
                 $l.Start()
                 [IO.File]::WriteAllText($portFile, "$($l.LocalEndpoint.Port)")
@@ -2232,10 +2328,12 @@ try {
                         $s = $c.GetStream()
                         $s.ReadTimeout = 2000
                         $buf = New-Object byte[] 8192
-                        [void]$s.Read($buf, 0, $buf.Length)
-                        $hdr = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($body.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n")
+                        $nr = $s.Read($buf, 0, $buf.Length)
+                        $req = [Text.Encoding]::ASCII.GetString($buf, 0, [math]::Max(0, $nr))
+                        $out = if ($req -match '^GET /heavy[ ?]') { $heavyBody } else { $body }
+                        $hdr = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 200 OK`r`nContent-Type: text/html; charset=utf-8`r`nContent-Length: $($out.Length)`r`nCache-Control: no-store`r`nConnection: close`r`n`r`n")
                         $s.Write($hdr, 0, $hdr.Length)
-                        $s.Write($body, 0, $body.Length)
+                        $s.Write($out, 0, $out.Length)
                         $s.Flush()
                     } catch { } finally { $c.Close() }
                 }
@@ -2269,21 +2367,34 @@ try {
             $vAllocs = [ordered]@{ warm_base = Get-AllocCensus $a.Pid }
             $vObjWarm = Get-ObjectCensus $a.Pid
 
-            # --- open: three viewers beside the one terminal, all in tab 1
+            # --- open: four viewers beside the one terminal, all in tab 1
+            # (T3174 added pvheavy, the live page; three before it)
             $splits = @(
                 @('+split', "--target=$orig", '--name=pvmd', '--direction=right', "--view=$doc"),
                 @('+split', '--target=pvmd', '--name=pvgs', '--direction=down', "--working-directory=$vrepo", '--view=git-status:'),
-                @('+split', "--target=$orig", '--name=pvweb', '--direction=down', "--view=http://127.0.0.1:$port/")
+                @('+split', "--target=$orig", '--name=pvweb', '--direction=down', "--view=http://127.0.0.1:$port/"),
+                @('+split', '--target=pvweb', '--name=pvheavy', '--direction=right', "--view=http://127.0.0.1:$port/heavy")
             )
+            $vNames = @($splits | ForEach-Object { $_[2] -replace '^--name=', '' })
+            $nV = $vNames.Count
             $sw = [Diagnostics.Stopwatch]::StartNew()
             foreach ($sa in $splits) {
                 $r = Invoke-Verb $sa
                 if ($r.Code -ne 0) { throw "$($sa[2]): +split --view failed: $($r.Text)" }
             }
-            if (-not (Wait-PaneCount 4 30)) { throw "expected 4 panes (1 terminal + 3 viewers), +list shows $(@(Get-PaneLeaves).Count)" }
+            if (-not (Wait-PaneCount ($nV + 1) 30)) { throw "expected $($nV + 1) panes (1 terminal + $nV viewers), +list shows $(@(Get-PaneLeaves).Count)" }
             $deadline = (Get-Date).AddSeconds(30)
-            do { $vc = Get-ViewerWindowCount $a.Top; if ($vc[1] -ge 3) { break }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $deadline)
-            if ($vc[1] -lt 3) { throw "only $($vc[1]) of 3 viewer windows became visible ($($vc[0]) exist)" }
+            do { $vc = Get-ViewerWindowCount $a.Top; if ($vc[1] -ge $nV) { break }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $deadline)
+            if ($vc[1] -lt $nV) { throw "only $($vc[1]) of $nV viewer windows became visible ($($vc[0]) exist)" }
+            # Pane id per viewer name: the suspend log names the pane by id.
+            $vIds = @{}
+            foreach ($lf in @(Get-PaneLeaves)) {
+                foreach ($pn in @('name', 'ipc_name')) {
+                    $pv = $lf.PSObject.Properties[$pn]
+                    if ($null -ne $pv -and $vNames -contains "$($pv.Value)") { $vIds["$($pv.Value)"] = "$($lf.id)" }
+                }
+            }
+            foreach ($n in $vNames) { if (-not $vIds.ContainsKey($n)) { $vIds[$n] = $null } }
             # The tree is up when its process count holds for 3 s running
             # (renderers start after the controllers, the site one after its
             # navigation), capped at 45 s.
@@ -2297,13 +2408,14 @@ try {
             $treeUpS = [math]::Round($sw.Elapsed.TotalSeconds, 1)
             Start-Sleep -Seconds 5
             $openApp = Get-FullSample $a.Pid 'viewer open' -Settle
-            $openTree = Get-WebViewTree $a.Pid
+            $openTree = Add-WebViewWorkingSet (Get-WebViewTree $a.Pid)
             $vRegions.open = Get-RegionCensus $a.Pid
             $vAllocs.open = Get-AllocCensus $a.Pid
             $vObjOpen = Get-ObjectCensus $a.Pid
             $wvReason = $null
             if (@($openTree | Where-Object { $null -ne $_ }).Count -eq 0) {
-                $wvReason = 'no msedgewebview2.exe process descends from the app with 3 viewers shown - WebView2 discovery failed on this desktop, so every webview figure in this phase is empty, not zero'
+                $wvReason = "no msedgewebview2.exe process descends from the app with $nV viewers shown - "
+                $wvReason += 'WebView2 discovery failed on this desktop, so every webview figure in this phase is empty, not zero'
             }
             # CPU while shown and idle - after 15 s more, so the span does not
             # catch the pages' first layout and the first git-status: listing
@@ -2320,7 +2432,7 @@ try {
             $openWvBlock.cpu_pct = $openWv.cpu_pct
             $openWvBlock.exited_in_span = $openWv.exited_in_span
             $result.viewer = [ordered]@{
-                method = "one app (persistence off, 1 cmd pane); three viewers +split beside it in tab 1: a 60-section markdown file, git-status: on a scratch repo (1 modified, 1 untracked), and a static 120-paragraph page from a loopback listener. The WebView2 tree is every msedgewebview2.exe descending from the app, role from --type=; app figures are the app process alone"
+                method = "one app (persistence off, 1 cmd pane); $nV viewers +split beside it in tab 1: a 60-section markdown file, git-status: on a scratch repo (1 modified, 1 untracked), a static 120-paragraph page, and (T3174) a heavy live page (3000-row table, 48 canvas images, ~25 MB script heap, a 50 ms DOM timer and a requestAnimationFrame canvas), both from a loopback listener. The WebView2 tree is every msedgewebview2.exe descending from the app, role from --type=; app figures are the app process alone. Tree memory at open/hidden/after_close: private bytes, working set and private working set (T3174), whole tree and renderers alone"
                 base = [ordered]@{
                     method = 'before any viewer: app settled, WebView2 tree (expected empty: the environment is created on the first viewer)'
                     app = Format-AppSample $baseApp
@@ -2334,8 +2446,8 @@ try {
                     leak = [ordered]@{ private_mb = [math]::Round($warmApp.PrivMB - $baseApp.PrivMB, 1); gdi = $warmApp.Gdi - $baseApp.Gdi; user = $warmApp.User - $baseApp.User; handles = $warmApp.Handles - $baseApp.Handles; threads = $warmApp.Threads - $baseApp.Threads }
                 }
                 open = [ordered]@{
-                    method = "3 viewers shown: the tree counted once its process count held for 3 s (cap 45 s) plus 5 s, app settled; then 15 s more and CPU over $ViewerVisibleSeconds s shown and idle (app: user+kernel; webview: per-process user+kernel, a process born in the span counted whole). growth = app minus base"
-                    viewers = 3
+                    method = "$nV viewers shown: the tree counted once its process count held for 3 s (cap 45 s) plus 5 s, app settled; then 15 s more and CPU over $ViewerVisibleSeconds s shown and idle (app: user+kernel; webview: per-process user+kernel, a process born in the span counted whole). growth = app minus base"
+                    viewers = $nV
                     tree_up_s = $treeUpS
                     app = Format-AppSample $openApp
                     growth = [ordered]@{ private_mb = [math]::Round($openApp.PrivMB - $baseApp.PrivMB, 1); gdi = $openApp.Gdi - $baseApp.Gdi; user = $openApp.User - $baseApp.User; handles = $openApp.Handles - $baseApp.Handles; threads = $openApp.Threads - $baseApp.Threads }
@@ -2348,7 +2460,9 @@ try {
             if ($wvReason) { $result.viewer.webview_reason = $wvReason }
 
             # --- hidden: a new tab over them (ctrl+shift+t on the terminal),
-            # so all three viewers sit in a background tab.
+            # so every viewer sits in a background tab.
+            $hLogPath = Get-AppLogPath
+            $hLogFrom = Get-FileLength $hLogPath
             $tabPane = Open-TerminalTab $a @(Get-PaneLeaves | ForEach-Object { $_.id })
             Start-Sleep -Seconds 5
             $vcHidden = Get-ViewerWindowCount $a.Top
@@ -2357,7 +2471,11 @@ try {
             $s0 = Get-Snap $a.Pid
             Start-Sleep -Seconds $ViewerHiddenSeconds
             $s1 = Get-Snap $a.Pid
-            $hTree1 = Get-WebViewTree $a.Pid
+            $hTree1 = Add-WebViewWorkingSet (Get-WebViewTree $a.Pid)
+            # T3174: did each page actually reach suspended (T3035 suspends
+            # after 30 s hidden)? Read from the app's own debug line.
+            $hLogText = if ($isRelease) { '' } else { Read-FileFrom $hLogPath $hLogFrom }
+            $hSusp = Get-ViewerSuspendState $vIds $hLogText (-not $isRelease)
             $c1 = Get-PidCpu @($hTree1 | ForEach-Object { $_.Pid })
             $hiddenApp = Get-FullSample $a.Pid 'viewer hidden'
             $hRate = Get-Rate $s0 $s1
@@ -2366,12 +2484,19 @@ try {
             $hWvBlock.cpu_pct = $hWv.cpu_pct
             $hWvBlock.exited_in_span = $hWv.exited_in_span
             $hWvBlock.private_mb_change = [math]::Round($hWvBlock.private_mb - $openWvBlock.private_mb, 1)
+            foreach ($ck in @('working_set_mb', 'private_ws_mb', 'renderer_private_mb', 'renderer_working_set_mb', 'renderer_private_ws_mb')) {
+                $hv = $hWvBlock[$ck]; $ov = $openWvBlock[$ck]
+                $hWvBlock["${ck}_change"] = if ($null -ne $hv -and $null -ne $ov) { [math]::Round($hv - $ov, 1) } else { $null }
+            }
+            $nSusp = @($hSusp.Values | Where-Object { $_ -eq $true }).Count
             $result.viewer.hidden = [ordered]@{
-                method = "ctrl+shift+t on the terminal opens tab 2 over the viewers' tab; 5 s, then CPU over $ViewerHiddenSeconds s (as in open) and the tree and app sampled at its end. viewer_windows_visible must be 0 (the viewers really are hidden); private_mb_change = tree now minus tree when open"
+                method = "ctrl+shift+t on the terminal opens tab 2 over the viewers' tab; 5 s, then CPU over $ViewerHiddenSeconds s (as in open) and the tree and app sampled at its end. viewer_windows_visible must be 0 (the viewers really are hidden); *_change = tree now minus tree when open (private bytes, working set, private working set; whole tree and renderers). suspended: per viewer, whether the app logged 'TrySuspend suspended' for its pane during the span (T3035 suspends after 30 s hidden; Debug builds only - null on a release exe, which logs no debug lines)"
                 seconds = $ViewerHiddenSeconds
                 viewer_windows_visible = $vcHidden[1]
                 app = Format-AppSample $hiddenApp
                 webview = $hWvBlock
+                suspended = $hSusp
+                suspended_count = $(if ($isRelease) { $null } else { $nSusp })
             }
             $result.viewer.hidden.app.cpu_pct = $hRate.cpu_pct
             $result.viewer.hidden.app.wakeups_per_s = $hRate.wakeups_per_s
@@ -2380,7 +2505,7 @@ try {
             # --- after_close: close every viewer and the covering tab, then
             # watch the tree for the residual (PA-V02: the browser tree is
             # expected to stay up for the app's life).
-            foreach ($t in @("$($tabPane.id)", 'pvweb', 'pvgs', 'pvmd')) {
+            foreach ($t in @(@("$($tabPane.id)") + @($vNames[($nV - 1)..0]))) {
                 $r = Invoke-Verb @('+close', "--target=$t")
                 if ($r.Code -ne 0) { throw "+close $t failed: $($r.Text)" }
             }
@@ -2393,10 +2518,10 @@ try {
                 $tr = Format-WebViewTree (Get-WebViewTree $a.Pid)
                 [void]$series.Add([pscustomobject]@{ t_s = $t; procs = $tr.procs; renderer_procs = $tr.renderer_procs; private_mb = $tr.private_mb })
             }
-            $closeTree = Get-WebViewTree $a.Pid
+            $closeTree = Add-WebViewWorkingSet (Get-WebViewTree $a.Pid)
             $closeApp = Get-FullSample $a.Pid 'viewer closed' -Settle
             $result.viewer.after_close = [ordered]@{
-                method = "+close the covering tab and all three viewers (to 1 pane), then the tree every 10 s for $ViewerCloseSeconds s (series) and the residual tree and settled app at the end. leak = app at the end minus base (before any viewer); it includes what the covering tab's terminal pane left behind"
+                method = "+close the covering tab and all $nV viewers (to 1 pane), then the tree every 10 s for $ViewerCloseSeconds s (series) and the residual tree and settled app at the end. leak = app at the end minus base (before any viewer); it includes what the covering tab's terminal pane left behind"
                 seconds = $ViewerCloseSeconds
                 app = Format-AppSample $closeApp
                 leak = [ordered]@{ private_mb = [math]::Round($closeApp.PrivMB - $baseApp.PrivMB, 1); gdi = $closeApp.Gdi - $baseApp.Gdi; user = $closeApp.User - $baseApp.User; handles = $closeApp.Handles - $baseApp.Handles; threads = $closeApp.Threads - $baseApp.Threads }
@@ -2440,12 +2565,12 @@ try {
                     $r = Invoke-Verb $sa
                     if ($r.Code -ne 0) { throw "repeat $rc $($sa[2]): +split --view failed: $($r.Text)" }
                 }
-                if (-not (Wait-PaneCount 4 30)) { throw "repeat ${rc}: expected 4 panes, +list shows $(@(Get-PaneLeaves).Count)" }
+                if (-not (Wait-PaneCount ($nV + 1) 30)) { throw "repeat ${rc}: expected $($nV + 1) panes, +list shows $(@(Get-PaneLeaves).Count)" }
                 $deadline = (Get-Date).AddSeconds(30)
-                do { $vc = Get-ViewerWindowCount $a.Top; if ($vc[1] -ge 3) { break }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $deadline)
-                if ($vc[1] -lt 3) { throw "repeat ${rc}: only $($vc[1]) of 3 viewer windows became visible" }
+                do { $vc = Get-ViewerWindowCount $a.Top; if ($vc[1] -ge $nV) { break }; Start-Sleep -Milliseconds 250 } while ((Get-Date) -lt $deadline)
+                if ($vc[1] -lt $nV) { throw "repeat ${rc}: only $($vc[1]) of $nV viewer windows became visible" }
                 Start-Sleep -Seconds 10
-                foreach ($t in @('pvweb', 'pvgs', 'pvmd')) {
+                foreach ($t in @($vNames[($nV - 1)..0])) {
                     $r = Invoke-Verb @('+close', "--target=$t")
                     if ($r.Code -ne 0) { throw "repeat ${rc}: +close $t failed: $($r.Text)" }
                 }
@@ -2463,7 +2588,7 @@ try {
             }
             if ($ViewerRepeatCycles -gt 0) {
                 $result.viewer.repeat = [ordered]@{
-                    method = "T3169: the three viewers +split again, 10 s once all 3 are visible, +close, 10 s, settled; $ViewerRepeatCycles round(s). added = this round's closed app minus the previous round's (round 1 against after_close): ~0 means the first round's viewer_leak was warm-up, not a per-open leak"
+                    method = "T3169: the $nV viewers +split again, 10 s once all 3 are visible, +close, 10 s, settled; $ViewerRepeatCycles round(s). added = this round's closed app minus the previous round's (round 1 against after_close): ~0 means the first round's viewer_leak was warm-up, not a per-open leak"
                     rounds = $rounds.ToArray()
                     total_added = [ordered]@{ private_mb = [math]::Round($prev.PrivMB - $closeApp.PrivMB, 1); gdi = $prev.Gdi - $closeApp.Gdi; user = $prev.User - $closeApp.User; threads = $prev.Threads - $closeApp.Threads }
                 }
@@ -2473,6 +2598,9 @@ try {
             Write-Host ("  viewer: open tree {0} procs / {1} MB (app +{2} MB, +{3} GDI, +{4} USER); hidden {5}% CPU tree / {6}% app; after close {7} procs / {8} MB left" -f `
                 $openWvBlock.procs, $openWvBlock.private_mb, $result.viewer.open.growth.private_mb, $result.viewer.open.growth.gdi, $result.viewer.open.growth.user, `
                 $hWvBlock.cpu_pct, $hRate.cpu_pct, $result.viewer.after_close.webview.procs, $result.viewer.after_close.webview.private_mb)
+            Write-Host ("  viewer: hidden vs open - renderers private {0} MB / working set {1} MB / private ws {2} MB; tree working set {3} MB; suspended {4} of {5} ({6})" -f `
+                $hWvBlock.renderer_private_mb_change, $hWvBlock.renderer_working_set_mb_change, $hWvBlock.renderer_private_ws_mb_change, $hWvBlock.working_set_mb_change, `
+                $(if ($isRelease) { '?' } else { $nSusp }), $nV, (@($hSusp.Keys | ForEach-Object { "$_=$($hSusp[$_])" }) -join ' '))
             Write-Host ("  viewer: control tab leaves +{0} MB / +{1} GDI / +{2} USER; viewers leave +{3} MB / +{4} GDI / +{5} USER over warm_base" -f `
                 $result.viewer.control.leak.private_mb, $result.viewer.control.leak.gdi, $result.viewer.control.leak.user, `
                 $result.viewer.after_close.viewer_leak.private_mb, $result.viewer.after_close.viewer_leak.gdi, $result.viewer.after_close.viewer_leak.user)

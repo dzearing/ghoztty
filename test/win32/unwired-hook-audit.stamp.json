@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-10T11:59:08-08:00",
-    "commit":  "d84a7e5ddd",
+    "generated":  "2026-12-10T13:25:58-08:00",
+    "commit":  "36bdf59450",
     "uncommitted":  [
 
                     ],
@@ -1668,7 +1668,7 @@
                   "test/win32/parity-tasks-seat.ps1":  "88db3b32c7b69e8b59daf9a910bc398385593d2c7e3941522c2603632ce11887",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2",
-                  "test/win32/perf-baseline-reader.ps1":  "02f9c62e6a42d1a6fd37c0d07e504e8ef770bf917f8d036fea8ca91041574f45",
+                  "test/win32/perf-baseline-reader.ps1":  "22b55d1229a7f60b9f928f9755d9996df88ef18814235746e3ebf2c31060e148",
                   "test/win32/persistence-flag.ps1":  "5546742819ff4ac654a77cdeda8413c2490ae73292f969adeaa2278f49f8d90f",
                   "test/win32/persistence-restore.ps1":  "2e137e80ddda5e1e6a07cc2eaa33fee12db3bb237b423c531013fb07c8e93dd4",
                   "test/win32/persistent-state.ps1":  "f5e97ca7b058c447addf8a4a3b475ec5ecdd29ffcbc3286792e340fe7b6cd22c",

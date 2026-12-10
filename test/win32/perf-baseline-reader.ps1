@@ -208,6 +208,21 @@ public static class T3111Spi {
     $row = Get-Row $same.Lines 'release.viewer.open.growth.private_mb'
     Assert 'F4 both post-T3169: growth is scored against growth, untagged' ($row -match '^ok\s.*\s52\.00\s.*mb\)$') "row: $row"
     Assert 'F5 and no definition note' (@($same.Lines | Where-Object { $_ -like 'DEFINITION CHANGED*' }).Count -eq 0) ''
+    # T3174: a fourth viewer (the heavy live page) changes every viewer row's
+    # workload; a 3-viewer document against a 4-viewer one says so, and two
+    # documents with the same count do not.
+    $mkn = {
+        param($n)
+        $v = [ordered]@{ open = [ordered]@{ viewers = $n; growth = [ordered]@{ private_mb = 50.0 }; growth_vs_warm = [ordered]@{ private_mb = 10.0 } }; control = [ordered]@{ leak = [ordered]@{ private_mb = 40.0 } } }
+        [ordered]@{ schema = 'ghoztty-perf-baseline/1'; builds = [ordered]@{ release = [ordered]@{ viewer = $v } } } | ConvertTo-Json -Depth 8
+    }
+    (& $mkn 3) | Set-Content -Path $va -Encoding ascii
+    (& $mkn 4) | Set-Content -Path $vb -Encoding ascii
+    $n34 = Invoke-Pb @('-Compare', "$va,$vb")
+    Assert 'F6 3 viewers vs 4: the compare says the viewer workload changed' (@($n34.Lines | Where-Object { $_ -like 'DEFINITION CHANGED release.viewer: a opened 3 viewers and b 4*' }).Count -eq 1) "lines: $(@($n34.Lines | Where-Object { $_ -like 'DEFINITION*' }) -join ' | ')"
+    (& $mkn 4) | Set-Content -Path $va -Encoding ascii
+    $n44 = Invoke-Pb @('-Compare', "$va,$vb")
+    Assert 'F7 control: 4 viewers vs 4 carries no definition note' (@($n44.Lines | Where-Object { $_ -like 'DEFINITION CHANGED*' }).Count -eq 0) ''
 
     # --- G. busy repeats: median, spread, and a compare that uses them (T3080)
     # One release build read 27.9 s then 13.7 s of busy CPU (T2971), and
