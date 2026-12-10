@@ -310,18 +310,159 @@ struct PaneHeaderTabStrip: View {
     let palette: PaneHeaderPalette
 
     var body: some View {
-        // The strings are read HERE, in the observing view's body: a row
-        // handed only the pane compares equal after the page retitles, and
-        // SwiftUI would skip redrawing it.
-        PaneHeaderObserving(pane: active) {
-            let title = PaneHeaderText.title(active)
-            PaneHeaderTitleRow(
-                pane: active, title: title,
-                secondary: PaneHeaderText.secondary(active, title: title),
-                palette: palette)
+        if tabs.count > 1 {
+            PaneHeaderTabLayout {
+                ForEach(tabs, id: \.id) { tab in
+                    PaneHeaderTab(pane: tab, isActive: tab === active, tabs: tabs, palette: palette)
+                }
+            }
+        } else {
+            // The strings are read HERE, in the observing view's body: a row
+            // handed only the pane compares equal after the page retitles,
+            // and SwiftUI would skip redrawing it.
+            PaneHeaderObserving(pane: active) {
+                let title = PaneHeaderText.title(active)
+                PaneHeaderTitleRow(
+                    pane: active, title: title,
+                    secondary: PaneHeaderText.secondary(active, title: title),
+                    palette: palette)
+            }
+            // Clicks fall through to the header's drag source.
+            .allowsHitTesting(false)
         }
-        // Clicks fall through to the header's drag source.
-        .allowsHitTesting(false)
+    }
+}
+
+/// The tabs of a place, left to right: each as wide as its content up to
+/// `PaneHeaderMetrics.tabMaxWidth`, all shrinking in proportion to their
+/// width when the strip is too narrow (as CSS `flex-shrink` does). A tab's
+/// width never depends on which tab is on show, so a switch moves nothing.
+struct PaneHeaderTabLayout: Layout {
+    static let spacing: CGFloat = 2
+
+    /// Each tab's width for tabs that would like `ideal` in `available`.
+    static func widths(ideal: [CGFloat], available: CGFloat?) -> [CGFloat] {
+        let capped = ideal.map { Swift.min($0, PaneHeaderMetrics.tabMaxWidth) }
+        guard let available, !capped.isEmpty else { return capped }
+        let room = Swift.max(0, available - spacing * CGFloat(capped.count - 1))
+        let total = capped.reduce(0, +)
+        guard total > room, total > 0 else { return capped }
+        return capped.map { $0 * room / total }
+    }
+
+    /// Each tab's frame, from the strip's leading edge.
+    static func frames(ideal: [CGFloat], available: CGFloat?) -> [ClosedRange<CGFloat>] {
+        var x: CGFloat = 0
+        return widths(ideal: ideal, available: available).map { w in
+            defer { x += w + spacing }
+            return x...(x + w)
+        }
+    }
+
+    private func ideal(_ subviews: Subviews) -> [CGFloat] {
+        subviews.map { $0.sizeThatFits(.unspecified).width }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = Self.widths(ideal: ideal(subviews), available: proposal.width)
+        let total = widths.reduce(0, +) + Self.spacing * CGFloat(Swift.max(0, widths.count - 1))
+        return CGSize(width: total, height: proposal.height ?? PaneHeaderMetrics.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let frames = Self.frames(ideal: ideal(subviews), available: bounds.width)
+        for (subview, frame) in zip(subviews, frames) {
+            subview.place(
+                at: CGPoint(x: bounds.minX + frame.lowerBound, y: bounds.minY),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: frame.upperBound - frame.lowerBound, height: bounds.height))
+        }
+    }
+}
+
+/// One tab: glyph, title, the banner-changed dot and ✕ — the dot and ✕
+/// always holding their room, so nothing moves when either shows. The
+/// active tab is drawn pressed, in the label color; same weight, same size.
+struct PaneHeaderTab: View {
+    @ObservedObject var pane: PaneView
+    let isActive: Bool
+    let tabs: [PaneView]
+    let palette: PaneHeaderPalette
+
+    @State private var isHovering = false
+    @State private var isDragging = false
+
+    var body: some View {
+        PaneHeaderObserving(pane: pane) {
+            let title = PaneHeaderText.title(pane)
+            HStack(spacing: 6) {
+                PaneHeaderKindIcon(pane: pane, color: isActive ? palette.label : palette.secondary)
+                    .allowsHitTesting(false)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(-1)
+                    .allowsHitTesting(false)
+                Circle()
+                    .fill(PaneHeaderPalette.dot)
+                    .frame(width: 6, height: 6)
+                    .opacity(pane.paneBannerUnseen && !isActive ? 1 : 0)
+                    .help("Banner changed")
+                    .allowsHitTesting(false)
+                PaneHeaderTabClose(palette: palette) { PaneHeaderCommands.close(pane) }
+                    .opacity(isActive || isHovering ? 1 : 0)
+                    .allowsHitTesting(isActive || isHovering)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, 8)
+            .padding(.trailing, 4)
+            .frame(maxHeight: .infinity)
+            .foregroundStyle(isActive ? palette.label : palette.secondary)
+            .background {
+                // The tab is a drag handle of its own (it drags THIS pane)
+                // and its click target: it goes on show, with the caret.
+                PaneDragSource(
+                    pane: pane,
+                    isDragging: $isDragging,
+                    isHovering: $isHovering,
+                    onClick: { event in PaneHeaderCommands.tabClicked(pane, event: event) },
+                    menuProvider: { PaneHeaderCommands.menu(for: pane, tabs: tabs) })
+            }
+            .background {
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isActive ? palette.press : isHovering ? palette.hover : .clear)
+                    .allowsHitTesting(false)
+            }
+            .padding(.vertical, 4)
+            .help(title)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(title)
+            .accessibilityAddTraits(isActive ? [.isButton, .isSelected] : .isButton)
+        }
+    }
+}
+
+/// A tab's ✕ (16pt, at its trailing edge).
+private struct PaneHeaderTabClose: View {
+    let palette: PaneHeaderPalette
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "xmark")
+                .font(.system(size: 8.5, weight: .semibold))
+                .foregroundStyle(isHovering ? palette.label : palette.tertiary)
+                .frame(width: 16, height: 16)
+                .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                    .fill(isHovering ? palette.hover : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help("Close Tab")
     }
 }
 

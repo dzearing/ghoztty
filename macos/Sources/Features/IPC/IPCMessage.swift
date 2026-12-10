@@ -132,6 +132,12 @@ enum IPCData: Encodable {
         /// human label). Terminal panes only; absent for viewers, which have
         /// no activity state.
         var state: String? = nil
+        /// The pane is a TAB sharing a place with other panes (the pane
+        /// header's tabs): which group of its window (an index among the
+        /// window's groups), its position in the group's tab order, and
+        /// whether it is the tab on show. All three absent for an untabbed
+        /// pane — additive, like `stashed`.
+        var tab: SessionLayoutManifest.PaneTab? = nil
 
         private enum CodingKeys: String, CodingKey {
             case id, title, working_directory, pid, tty, name, focused, exit_code
@@ -140,6 +146,7 @@ enum IPCData: Encodable {
             case banner
             case stashed
             case state
+            case tab_group, tab_index, tab_active
         }
 
         func encode(to encoder: Encoder) throws {
@@ -157,6 +164,11 @@ enum IPCData: Encodable {
             try container.encodeIfPresent(banner, forKey: .banner)
             try container.encodeIfPresent(stashed == true ? true : nil, forKey: .stashed)
             try container.encodeIfPresent(state, forKey: .state)
+            if let tab {
+                try container.encode(tab.group, forKey: .tab_group)
+                try container.encode(tab.index, forKey: .tab_index)
+                try container.encode(tab.active == true, forKey: .tab_active)
+            }
         }
     }
 

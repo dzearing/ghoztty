@@ -296,7 +296,11 @@ out and puts the caret in a pane on show.
 ### What a relaunch restores
 
 Each window comes back with: its frame; the split tree with exact directions
-and ratios; stashed panes (`Leaf.stashIndex`); collapsed rows and the focus
+and ratios; stashed panes (`Leaf.stashIndex`); tab groups — which panes
+share a place, their order and the one on show (`Leaf.paneTab`, additive: an
+older manifest has none and an older app lays every member out side by
+side); a banner shown under the pane header (`Leaf.bannerShown`); collapsed
+rows and the focus
 history (`paneStack`), the caret in the pane focused last; its target name
 (`ipcName`) and titles (`titleOverride`, `windowTitleOverride` +
 `windowTitleSetByUser`); per pane its target name, title — pinned when the

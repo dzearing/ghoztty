@@ -387,6 +387,7 @@ extension AppDelegate {
     ) -> TerminalController {
         let restoredTree = SplitTree<PaneView>(root: root, zoomed: nil, stashed: [])
             .withStash(SessionLayoutManifest.stashedIDs(tree: tree, panes: root.leaves()))
+            .withTabs(SessionLayoutManifest.tabGroups(tree: tree, panes: root.leaves()))
         let controller = TerminalController(ghostty, withSurfaceTree: restoredTree)
         controller.windowName = windowName
 
@@ -779,6 +780,7 @@ extension AppDelegate {
         controller.remoteMachine = connection.machine
         controller.surfaceTree = SplitTree(root: root, zoomed: nil, stashed: [])
             .withStash(SessionLayoutManifest.stashedIDs(tree: tree, panes: root.leaves()))
+            .withTabs(SessionLayoutManifest.tabGroups(tree: tree, panes: root.leaves()))
         controller.adoptPersistedPaneStack(stack)
 
         // Re-register pane IPC names against the NEW surfaces (the window name,

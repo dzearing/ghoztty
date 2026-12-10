@@ -286,13 +286,46 @@ final class SessionLayoutRelaunchTests {
             Issue.record("no leaf")
             return
         }
-        #expect(leaf.tint == nil && leaf.titleSetByUser == nil)
+        #expect(leaf.tint == nil && leaf.titleSetByUser == nil && leaf.paneTab == nil)
 
         // What an older build does with them: a key it does not know is
         // skipped. (A leaf from a newer build still decodes here.)
         let newer = ##"{"title":"x","tint":"#112233","titleSetByUser":true,"someFutureField":[1,2]}"##
         let leafFromNewer = try JSONDecoder().decode(SessionLayoutManifest.Leaf.self, from: Data(newer.utf8))
         #expect(leafFromNewer.title == "x" && leafFromNewer.tint == "#112233")
+    }
+
+    /// Panes sharing a place as tabs come back as tabs, the same one on
+    /// show, and are saved again the same.
+    @Test func aRelaunchRestoresTabs() async throws {
+        let a = Self.leaf("left")
+        var b = Self.leaf("tab one"), d = Self.leaf("tab two")
+        b.paneTab = .init(group: 0, index: 0)
+        d.paneTab = .init(group: 0, index: 1, active: true)
+        var entry = SessionLayoutManifest.Entry(id: UUID())
+        entry.frame = .init(NSRect(x: 100, y: 100, width: 1100, height: 700))
+        entry.tree = .split(.init(
+            direction: .horizontal, ratio: 0.5, left: .leaf(a),
+            right: .split(.init(direction: .horizontal, ratio: 0.5, left: .leaf(b), right: .leaf(d)))))
+        let controller = try #require(try restore([entry]).first)
+        _ = try await window(of: controller)
+        await settle(0.6)
+        let ids = [a, b, d].map { UUID(uuidString: $0.surfaceID!)! }
+        let group = try #require(controller.surfaceTree.tabs.first)
+        #expect(group.members == [ids[1], ids[2]])
+        #expect(group.active == ids[2])
+        #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [ids[0], ids[2]])
+
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("relaunch-tabs-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let manifest = SessionLayoutManifest(fileURL: file)
+        manifest.adopt(SessionLayoutManifest.Entry(id: entry.id))
+        manifest.sync(controller)
+        let saved = try #require(manifest.allEntries().first?.tree)
+        let leaves = SessionLayoutManifest.leaves(of: saved)
+        #expect(leaves.map(\.paneTab) == [nil, b.paneTab, d.paneTab])
+        controller.forceCloseWindow()
     }
 
     // MARK: AppKit restoration

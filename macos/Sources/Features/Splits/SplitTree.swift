@@ -24,6 +24,10 @@ struct SplitTree<ViewType: NSView & Codable & Identifiable> {
     /// happens to the stash would quietly un-stash every pane.
     let stashed: [ViewType.ID]
 
+    /// Panes sharing one place in the layout as tabs, one on show. See
+    /// `SplitTree+Tabs.swift`. Carried by every mutation, like the stash.
+    let tabs: [TabGroup]
+
     /// A single node in the tree is either a leaf node (a view) or a split (has a
     /// left/right or top/bottom).
     indirect enum Node: Codable {
@@ -118,6 +122,13 @@ extension SplitTree {
         self.init(root: nil, zoomed: nil, stashed: [])
     }
 
+    /// A tree with no tabs: a fresh one, or one rebuilt from a layout that
+    /// has none. Anything carrying an existing tree's groups goes through
+    /// the four-argument initializer or `rebuilt`.
+    init(root: Node?, zoomed: Node?, stashed: [ViewType.ID]) {
+        self.init(root: root, zoomed: zoomed, stashed: stashed, tabs: [])
+    }
+
     init(view: ViewType) {
         self.init(root: .leaf(view: view), zoomed: nil, stashed: [])
     }
@@ -138,6 +149,18 @@ extension SplitTree {
     /// This will always reset the zoomed state of the tree.
     func inserting(view: ViewType, at: ViewType, direction: NewDirection, ratio: Double = 0.5) throws -> Self {
         guard let root else { throw SplitError.viewNotFound }
+        // A split of a tab splits its whole place: the new pane goes beside
+        // the group, never in among its members.
+        if let group = tabGroup(of: at.id), let span = span(of: group), let path = root.path(to: span) {
+            let leaf = Node.leaf(view: view)
+            let first = direction == .left || direction == .up
+            let split = Node.split(.init(
+                direction: direction == .left || direction == .right ? .horizontal : .vertical,
+                ratio: first ? 1 - ratio : ratio,
+                left: first ? leaf : span,
+                right: first ? span : leaf))
+            return rebuilt(root: try root.replacingNode(at: path, with: split), zoomed: nil)
+        }
         return rebuilt(
             root: try root.inserting(view: view, at: at, direction: direction, ratio: ratio),
             zoomed: nil)
@@ -213,6 +236,12 @@ extension SplitTree {
         // Update zoomed if it was the replaced node
         let newZoomed = (zoomed == node) ? newNode : zoomed
 
+        // A pane put in a tab's place (a swap across windows) takes its
+        // place in the group too.
+        if case .leaf(let old) = node, case .leaf(let new) = newNode, tabGroup(of: old.id) != nil {
+            return Self(root: root, zoomed: zoomed, stashed: stashed, tabs: trading(old.id, new.id))
+                .rebuilt(root: newRoot, zoomed: newZoomed)
+        }
         return rebuilt(root: newRoot, zoomed: newZoomed)
     }
 
@@ -232,7 +261,15 @@ extension SplitTree {
         // The zoomed node is matched structurally, so after an exchange it no
         // longer names a node in the new root; re-find it by path.
         let newZoomed = zoomed.flatMap { root.path(to: $0) }.flatMap { newRoot.node(at: $0) }
-        return rebuilt(root: newRoot, zoomed: newZoomed)
+        // Panes that trade places trade their places in tab groups too.
+        return Self(root: root, zoomed: zoomed, stashed: stashed, tabs: trading(viewA.id, viewB.id))
+            .rebuilt(root: newRoot, zoomed: newZoomed)
+    }
+
+    /// The groups with `a` and `b` trading places.
+    fileprivate func trading(_ a: ViewType.ID, _ b: ViewType.ID) -> [TabGroup] {
+        func traded(_ id: ViewType.ID) -> ViewType.ID { id == a ? b : id == b ? a : id }
+        return tabs.map { TabGroup(members: $0.members.map(traded), active: traded($0.active)) }
     }
 
     /// Find the next view to focus based on the current focused node and direction
@@ -443,6 +480,7 @@ private enum CodingKeys: String, CodingKey {
     case root
     case zoomed
     case stashed
+    case tabs
 
     static let currentVersion: Int = 1
 }
@@ -463,14 +501,15 @@ extension SplitTree: Codable {
         }
 
         // Decode root
-        self.root = try container.decodeIfPresent(Node.self, forKey: .root)
+        let decodedRoot = try container.decodeIfPresent(Node.self, forKey: .root)
 
         // Zoomed is encoded as its path. Get the path and then find it.
+        let zoomed: Node?
         if let zoomedPath = try container.decodeIfPresent(Path.self, forKey: .zoomed),
-           let root = self.root {
-            self.zoomed = root.node(at: zoomedPath)
+           let root = decodedRoot {
+            zoomed = root.node(at: zoomedPath)
         } else {
-            self.zoomed = nil
+            zoomed = nil
         }
 
         // Stashed leaves are encoded as PATHS, like `zoomed`: a viewer pane's
@@ -478,14 +517,42 @@ extension SplitTree: Codable {
         // would name nothing after it. Additive — an older encoding has no
         // key and decodes with nothing stashed, which loses no pane.
         let stashedPaths = try container.decodeIfPresent([Path].self, forKey: .stashed) ?? []
-        if let root = self.root {
-            self.stashed = stashedPaths.compactMap { path in
+        let stashed: [ViewType.ID]
+        if let root = decodedRoot {
+            stashed = stashedPaths.compactMap { path in
                 if case .leaf(let view) = root.node(at: path) { return view.id }
                 return nil
             }
         } else {
-            self.stashed = []
+            stashed = []
         }
+
+        // Tab groups, as paths like the stash (additive: an older encoding
+        // has none), then held to the invariants.
+        let groups = try container.decodeIfPresent([EncodedTabGroup].self, forKey: .tabs) ?? []
+        let tabs: [TabGroup]
+        if let root = decodedRoot {
+            func id(_ path: Path) -> ViewType.ID? {
+                if case .leaf(let view) = root.node(at: path) { return view.id }
+                return nil
+            }
+            tabs = groups.compactMap { group in
+                let members = group.members.compactMap(id)
+                guard members.count > 1 else { return nil }
+                let active = members.indices.contains(group.active) ? members[group.active] : members[0]
+                return TabGroup(members: members, active: active)
+            }
+        } else {
+            tabs = []
+        }
+        self = Self(root: decodedRoot, zoomed: zoomed, stashed: stashed, tabs: tabs)
+            .normalizingTabs(previous: tabs)
+    }
+
+    /// A tab group as encoded: its members' paths and the active one's index.
+    private struct EncodedTabGroup: Codable {
+        let members: [Path]
+        let active: Int
     }
 
     func encode(to encoder: Encoder) throws {
@@ -506,6 +573,15 @@ extension SplitTree: Codable {
         if let root, !stashed.isEmpty {
             let paths = stashed.compactMap { id in root.find(id: id).flatMap { root.path(to: $0) } }
             try container.encode(paths, forKey: .stashed)
+        }
+
+        if let root, !tabs.isEmpty {
+            let groups: [EncodedTabGroup] = tabs.compactMap { group in
+                let paths = group.members.compactMap { id in root.find(id: id).flatMap { root.path(to: $0) } }
+                guard paths.count == group.members.count else { return nil }
+                return EncodedTabGroup(members: paths, active: group.members.firstIndex(of: group.active) ?? 0)
+            }
+            try container.encode(groups, forKey: .tabs)
         }
     }
 }
@@ -1665,17 +1741,20 @@ extension SplitTree {
         private let root: Node?
         private let zoomed: Node?
         private let stashed: [ViewType.ID]
+        private let tabs: [[ViewType.ID]]
 
         init(_ tree: SplitTree) {
             self.root = tree.root
             self.zoomed = tree.zoomed
             self.stashed = tree.stashed
+            self.tabs = tree.tabs.map { [$0.active] + $0.members }
         }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             areNodesStructurallyEqual(lhs.root, rhs.root) &&
             areNodesStructurallyEqual(lhs.zoomed, rhs.zoomed) &&
-            lhs.stashed == rhs.stashed
+            lhs.stashed == rhs.stashed &&
+            lhs.tabs == rhs.tabs
         }
 
         func hash(into hasher: inout Hasher) {
@@ -1689,6 +1768,8 @@ extension SplitTree {
             }
             hasher.combine(2) // Stash marker
             hasher.combine(stashed)
+            hasher.combine(3) // Tabs marker
+            hasher.combine(tabs)
         }
 
         /// Helper to compare optional nodes for structural equality
@@ -1711,7 +1792,7 @@ extension SplitTree {
     /// so every item gets its share. The rest of the tree is untouched.
     func settingRow(_ items: [[ViewType.ID]], along direction: PaneLayout.Direction, shares: [CGFloat]) -> SplitTree {
         guard let root, let row = root.settingRow(items, along: direction, shares: shares) else { return self }
-        return SplitTree(root: row, zoomed: zoomed, stashed: stashed)
+        return SplitTree(root: row, zoomed: zoomed, stashed: stashed, tabs: tabs)
     }
 }
 

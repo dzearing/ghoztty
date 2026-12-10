@@ -45,6 +45,21 @@ enum PaneHeaderCommands {
     /// ✕: close the tab on show, or the pane when it has one tab — as Cmd-W
     /// does (confirmed when something is running; a window's last pane
     /// closes the window).
+    /// A click on a tab: put it on show with the caret. A double-click
+    /// minimizes its place, as on the rest of the header.
+    static func tabClicked(_ pane: PaneView, event: NSEvent) {
+        guard let controller = controller(of: pane) else { return }
+        if event.clickCount >= 2, !controller.surfaceTree.isInactiveTab(pane) {
+            headerClicked(pane, event: event)
+            return
+        }
+        if controller.surfaceTree.isInactiveTab(pane) {
+            controller.activateTab(pane)
+        } else {
+            focus(pane)
+        }
+    }
+
     static func close(_ pane: PaneView) {
         guard let controller = controller(of: pane),
               let node = controller.surfaceTree.root?.node(view: pane) else { return }
@@ -103,6 +118,11 @@ enum PaneHeaderCommands {
         add("Split Down", symbol: "rectangle.bottomhalf.inset.filled", action: "new_split:down") {
             controller?.splitPane(pane, .down)
         }
+        if tabs.count > 1 {
+            add("Move Tab to Own Pane", symbol: "rectangle.split.2x1") {
+                controller?.untabPane(pane)
+            }
+        }
         add("Minimize to Blade", symbol: "sidebar.squares.left",
             enabled: controller?.canMinimizePane(pane) ?? false) {
             controller?.minimizePane(pane)
@@ -117,7 +137,8 @@ enum PaneHeaderCommands {
         }
         if controller?.hasPaneSidebar == true {
             add("Stash Pane", symbol: "tray.and.arrow.down", action: "stash_pane",
-                enabled: (controller?.surfaceTree.visibleLeaves.count ?? 0) > 1) {
+                // A tab can always go: its place keeps the others.
+                enabled: tabs.count > 1 || (controller?.surfaceTree.visibleLeaves.count ?? 0) > 1) {
                 _ = controller?.stashPane(pane)
             }
         }

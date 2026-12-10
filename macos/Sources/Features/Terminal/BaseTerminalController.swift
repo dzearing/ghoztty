@@ -57,6 +57,15 @@ class BaseTerminalController: NSWindowController,
     /// Re-derive `focusedPane` and publish it if it moved.
     func publishFocusedPane() {
         let pane = focusedPane
+        // The caret MOVED to a tab behind another (the CLI, the sidebar, a
+        // link): it comes on show, or the user would type into a pane they
+        // cannot see. Not when the tree changed under the focused pane — a
+        // tab dropped on it hides it, and its caret is on its way to the
+        // new one; bringing it back fought the drop.
+        if let pane, pane !== publishedFocusedPane, pane.holdsKeyboardFocus, surfaceTree.isInactiveTab(pane) {
+            activateTab(pane)
+            return
+        }
         if pane !== publishedFocusedPane {
             publishedFocusedPane?.isFocusedPane = false
             pane?.isFocusedPane = true
@@ -821,6 +830,7 @@ class BaseTerminalController: NSWindowController,
         baseConfig config: Ghostty.SurfaceConfiguration? = nil,
         ratio: Double = 0.5,
         focus: Bool = true,
+        asTab: Bool = false,
         onCreate: ((Ghostty.SurfaceView) -> Void)? = nil,
         onFinish: ((Ghostty.SurfaceView?) -> Void)? = nil
     ) -> Ghostty.SurfaceView? {
@@ -918,7 +928,8 @@ class BaseTerminalController: NSWindowController,
                     direction: direction,
                     ratio: ratio,
                     hasExplicitTint: hasExplicitTint,
-                    focus: focus)
+                    focus: focus,
+                    asTab: asTab)
                 if let newView { onCreate?(newView) }
                 onFinish?(newView)
             }
@@ -931,7 +942,8 @@ class BaseTerminalController: NSWindowController,
             direction: direction,
             ratio: ratio,
             hasExplicitTint: hasExplicitTint,
-            focus: focus)
+            focus: focus,
+            asTab: asTab)
         if let newView { onCreate?(newView) }
         onFinish?(newView)
         return newView
@@ -968,7 +980,8 @@ class BaseTerminalController: NSWindowController,
         atPane oldPane: PaneView,
         direction: SplitTree<PaneView>.NewDirection,
         viewer: ViewerView,
-        ratio: Double = 0.5
+        ratio: Double = 0.5,
+        asTab: Bool = false
     ) -> PaneView? {
         guard surfaceTree.root?.node(view: oldPane) != nil else {
             viewer.setDetached(true)
@@ -979,11 +992,15 @@ class BaseTerminalController: NSWindowController,
         let pane = PaneView(viewer: viewer)
         let newTree: SplitTree<PaneView>
         do {
-            newTree = try surfaceTree.inserting(
-                view: pane,
-                at: backgroundSplitAnchor(oldPane),
-                direction: direction,
-                ratio: ratio)
+            // A side pane never takes the caret: as a tab it joins behind
+            // the one on show.
+            newTree = asTab
+                ? try surfaceTree.tabbing(pane, onto: oldPane, activate: false)
+                : try surfaceTree.inserting(
+                    view: pane,
+                    at: backgroundSplitAnchor(oldPane),
+                    direction: direction,
+                    ratio: ratio)
         } catch {
             Ghostty.logger.warning("failed to insert viewer split: \(error)")
             viewer.setDetached(true)
@@ -1014,7 +1031,8 @@ class BaseTerminalController: NSWindowController,
         direction: SplitTree<PaneView>.NewDirection,
         baseConfig config: Ghostty.SurfaceConfiguration? = nil,
         ratio: Double = 0.5,
-        focus: Bool = true
+        focus: Bool = true,
+        asTab: Bool = false
     ) -> Ghostty.SurfaceView? {
         guard surfaceTree.root?.node(view: oldPane) != nil else { return nil }
         guard let ghostty_app = ghostty.app else { return nil }
@@ -1028,11 +1046,9 @@ class BaseTerminalController: NSWindowController,
         let newView = Ghostty.SurfaceView(ghostty_app, baseConfig: effectiveConfig)
         let newTree: SplitTree<PaneView>
         do {
-            newTree = try surfaceTree.inserting(
-                view: PaneView(surface: newView),
-                at: focus ? oldPane : backgroundSplitAnchor(oldPane),
-                direction: direction,
-                ratio: ratio)
+            newTree = try splitInsertion(
+                PaneView(surface: newView), at: oldPane, direction: direction, ratio: ratio,
+                focus: focus, asTab: asTab)
         } catch {
             Ghostty.logger.warning("failed to insert split: \(error)")
             return nil
@@ -1062,7 +1078,8 @@ class BaseTerminalController: NSWindowController,
         direction: SplitTree<PaneView>.NewDirection,
         ratio: Double,
         hasExplicitTint: Bool,
-        focus: Bool
+        focus: Bool,
+        asTab: Bool = false
     ) -> Ghostty.SurfaceView? {
         // The parent may have been removed from the tree while we were resolving
         // the remote cwd off the main thread.
@@ -1075,11 +1092,9 @@ class BaseTerminalController: NSWindowController,
         // Do the split
         let newTree: SplitTree<PaneView>
         do {
-            newTree = try surfaceTree.inserting(
-                view: PaneView(surface: newView),
-                at: focus ? oldPane : backgroundSplitAnchor(oldPane),
-                direction: direction,
-                ratio: ratio)
+            newTree = try splitInsertion(
+                PaneView(surface: newView), at: oldPane, direction: direction, ratio: ratio,
+                focus: focus, asTab: asTab)
         } catch {
             // If splitting fails for any reason (it should not), then we just log
             // and return. The new view we created will be deinitialized and its
@@ -1308,6 +1323,9 @@ class BaseTerminalController: NSWindowController,
         // A viewer pane leaving the tree (or stashed) changes `focusedPane`
         // without touching the first responder or `focusedSurface`.
         publishFocusedPane()
+
+        // A place whose tab on show changed keeps its row's collapse.
+        carryTabsInStacks(from: from, to: to)
 
         // A collapsed row a pane left (closed, stashed, moved away) stays
         // collapsed: the panes on show take its space.
@@ -1699,6 +1717,12 @@ class BaseTerminalController: NSWindowController,
     /// Find the next surface to focus when a node is being closed.
     /// Goes to previous split unless we're the leftmost leaf, then goes to next.
     func findNextFocusTargetAfterClosing(node: SplitTree<PaneView>.Node) -> PaneView? {
+        // The tab on show closing: the caret stays in its place, on the tab
+        // that comes on show there.
+        if case .leaf(let pane) = node, let group = surfaceTree.tabGroup(of: pane.id), group.active == pane.id {
+            let after = surfaceTree.removing(node)
+            if let next = after.visibleLeaves.first(where: { group.members.contains($0.id) }) { return next }
+        }
         // Focus can only go to a pane on screen.
         let visible = surfaceTree.visibleTree
         guard let root = visible.root,
@@ -3192,7 +3216,8 @@ class BaseTerminalController: NSWindowController,
         }
         guard let window else { return }
         let visible = WindowInUse.isOnScreen(window)
-        let stashed = Set(surfaceTree.stashed)
+        // Stashed panes and the tabs behind their group's active one.
+        let stashed = surfaceTree.hiddenIDs
         let zoomed = surfaceTree.zoomed.map { Set($0.leaves().map(\.id)) }
         for view in surfaceTree {
             let shown = !stashed.contains(view.id) && (zoomed?.contains(view.id) ?? true)

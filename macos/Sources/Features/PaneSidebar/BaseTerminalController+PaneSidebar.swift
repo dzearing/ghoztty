@@ -120,6 +120,9 @@ extension BaseTerminalController {
         if surfaceTree.isStashed(pane) {
             restorePane(pane, focus: false)
         }
+        if surfaceTree.isInactiveTab(pane) {
+            activateTab(pane, focus: false)
+        }
         if let surface = pane.surfaceView {
             focusSurface(surface)
         } else {

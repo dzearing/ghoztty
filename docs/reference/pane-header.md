@@ -85,12 +85,65 @@ Right / Split Down; Minimize to Blade; Hero Mode; Move to New Window
 (disabled on a window's last pane, `PaneMoveCoordinator.canPopOut`); Stash
 Pane; Copy Pane ID / Clear Scrollback (terminals) or Open in Browser (a
 website or HTML file, `ViewerView.browserURL`), Reveal in Finder, Copy
-Address (viewers); Close Pane.
+Address (viewers); Close Pane. A tabbed place adds Move Tab to Own Pane, and
+its last item reads Close Tab; Stash Pane is always enabled on a tab (its
+place keeps the others).
 
 ## ✕
 
-Closes the pane as Cmd-W does: confirmed when something is running, a
-window's last pane closes the window (`closeSurface`).
+Closes the tab on show (the pane, untabbed) as Cmd-W does: confirmed when
+something is running, a window's last pane closes the window
+(`closeSurface`).
+
+## Tabs
+
+Several panes can share ONE place in the layout as tabs, one on show
+(`SplitTree.tabs`, `SplitTree+Tabs.swift`; controller verbs in
+`BaseTerminalController+Tabs.swift`).
+
+- **Model.** A group's members are exactly the leaves of one subtree of
+  `root` (its span) and stay in `root` — like a stashed pane, so IPC
+  targeting, close intent and the manifest see every tab. `visibleTree`
+  prunes the inactive members (`hiddenIDs` = stash ∪ inactive tabs), which
+  leaves the active one exactly where the span was: every tab has the same
+  frame. Invariants (normalized by every mutation, `normalizingTabs`): ≥2
+  members, none stashed, active is a member, members are exactly a span's
+  leaves (else the group dissolves — every member comes on show, none is
+  lost); a zoom on a member zooms the span.
+- **Mutations.** `tabbing(_:onto:at:)` moves a pane (from anywhere, or new)
+  in beside the anchor and puts it on show; `untabbing` ("Move Tab to Own
+  Pane") lays it out beside its group; a split of a tab splits the whole
+  place (`inserting` targets the span); a swap trades places in the group
+  too; stashing a tab untabs it first, so it comes back beside the group.
+  Closing the tab on show shows the one before it (else after), with the
+  caret (`findNextFocusTargetAfterClosing`); one tab left is no group.
+- **Switching** is a focus change, not an edit (no undo): a click on a tab,
+  ⌘⇧[ / ⌘⇧] (`stepTab`, from the pane the key came from — not
+  `focusedPane`, whose `focusedSurface` lags a switch for a moment), or anything that focuses a hidden tab — the CLI,
+  the sidebar, a link: `publishFocusedPane` brings a pane the caret MOVED to
+  on show (not one a tree change hid). `carryTabsInStacks` re-keys a
+  collapsed row's state from the old tab to the new, so a switch never
+  reflows a row.
+- **Moves nothing.** Inactive tabs stay mounted in the hidden layer behind
+  the grid at their place's frame under the header's height (`PaneGrid.slots`
+  with `tabs`), so each is always the size it will be on show — no resize
+  on a switch. The header's focused fill and the card's glow follow the
+  place (any tab focused), so the hand-over draws no unfocused frame. A
+  surface moved between views keeps its wrapper and its caret
+  (`SurfaceView.scrollHosts`, `caretInTransit`): SwiftUI can build a
+  wrapper it never shows after the one it does, which took the terminal and
+  orphaned it when freed.
+- **Strip.** One tab reads as a title. Several: each tab as wide as its
+  content up to 200pt, shrinking in proportion when the strip is narrow
+  (`PaneHeaderTabLayout`); glyph, title, the banner-changed dot (inactive
+  tabs) and a 16pt ✕ (hover or active), the dot and ✕ always holding their
+  room; the active tab pressed, same weight. ⓘ keeps its room in a tabbed
+  header with no banner. A tab is its own drag source and click target
+  (`PaneHeaderCommands.tabClicked`); its right-click menu is its pane's.
+- **Elsewhere.** Hero mode shows one tile per place (the tab on show);
+  a blade's vertical title is the tab on show's; hidden tabs don't render
+  (`updateSeen`). Persistence: `Leaf.paneTab` (manifest) and the
+  `SplitTree` coding's `tabs` (AppKit restoration), both additive.
 
 ## Tests
 
@@ -100,3 +153,8 @@ setting in a suite — the grab-handle suites pin it off).
 `aPageIsNamedByItsTitleAndWearsItsIcon` and `aDocumentIsNamedByItsFile`
 cover viewers (capture in `/tmp/pane-header-viewer.png`);
 `aBannerToggleResizesTheTerminalOnce` the one-resize ⓘ toggle.
+`PaneTabsWindowTests` covers tabs: `switchingTabsMovesNoPixel` (recorded
+frames: the neighbour and the header outside the tabs never change, tabs
+keep their frames, no terminal resizes, the place never blanks; frames in
+`/tmp/pane-tabs-switch`), closing, untabbing, focusing a hidden tab.
+`SplitTreeTabsTests` covers the model; `aRelaunchRestoresTabs` persistence.

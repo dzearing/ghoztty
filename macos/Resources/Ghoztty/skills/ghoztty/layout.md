@@ -39,6 +39,7 @@ ghoztty +split [flags]
 | Flag | Description |
 |------|-------------|
 | `--direction=right\|down\|left\|up` | Split direction. Default: `right`. |
+| `--tab` | Add the new pane as a **tab** in the anchor pane's place instead of splitting it (the pane header shows the tabs; the user switches with a click or ⌘⇧[ / ⌘⇧]). Without `--focus` it joins *behind* the tab on show, so the user's pane stays on screen; the reply says so. `--direction` is ignored. In `+list --json` a tab carries `tab_group`, `tab_index` and `tab_active`. |
 | `--target=<name>` | Window or pane to split in — a name from `--target`/`--name`, or any pane id (e.g. `$GHOZTTY_PANE_ID`, no registration needed). Default: **your own pane** (`$GHOZTTY_PANE_ID`), falling back to the most recently focused window when there is none. |
 | `--pane=<name-or-id>` | Split adjacent to **this exact pane** — where `--target` anchors at whichever pane its window has focused. Your own pane is now the default, so reach for this to name a *different* pane, or to state the anchor out loud (`--pane="$GHOZTTY_PANE_ID"`). Unlike the implicit default, a `--pane` that names nothing is an error, not a fallback. |
 | `--name=<name>` | Register the new pane with a name, **in the window it lands in** — another window may hold a pane of the same name. If this window already has one showing the same thing, it is reused (focused only with `--focus`); if it shows something else, the command fails. Omit it unless you will target the pane later; the reply line gives the pane id either way. |

@@ -126,8 +126,24 @@ final class SessionLayoutManifest {
         /// Optional/additive: nil is the theme's background, and an older app
         /// restores the pane untinted.
         var tint: String?
+        /// The pane is a TAB sharing a place in the layout with other panes
+        /// (`SplitTree.tabs`; not the window's own macOS tab group, which is
+        /// the entry's `tabGroupID`). Per-leaf like `stashIndex`, keyed to
+        /// the pane through the topology. Optional/additive: older manifests
+        /// decode with nil (no tabs) and an older app ignores it, laying
+        /// every member out side by side — no pane is lost either way.
+        var paneTab: PaneTab?
 
         var isViewer: Bool { kind == "viewer" }
+    }
+
+    /// A leaf's place in a tab group: which group of the window (an index
+    /// among the window's groups), its position in the group's tab order,
+    /// and whether it is the tab on show (true or absent).
+    struct PaneTab: Codable, Equatable {
+        var group: Int
+        var index: Int
+        var active: Bool?
     }
 
     /// A parallel codable of `SplitTree.Node` capturing per-leaf session
@@ -574,6 +590,30 @@ final class SessionLayoutManifest {
             .map(\.1)
     }
 
+    /// The tab groups a restored tree should carry (see `stashedIDs`).
+    static func tabGroups(tree: Node, panes: [PaneView]) -> [SplitTree<PaneView>.TabGroup] {
+        let tabbed = zip(leaves(of: tree), panes).compactMap { leaf, pane in leaf.paneTab.map { ($0, pane.id) } }
+        return Dictionary(grouping: tabbed, by: { $0.0.group })
+            .sorted { $0.key < $1.key }
+            .compactMap { _, members in
+                let ordered = members.sorted { $0.0.index < $1.0.index }
+                guard ordered.count > 1 else { return nil }
+                let active = ordered.first { $0.0.active == true }?.1 ?? ordered[0].1
+                return SplitTree<PaneView>.TabGroup(members: ordered.map(\.1), active: active)
+            }
+    }
+
+    /// Each tabbed pane's `PaneTab`, for a sync.
+    static func paneTabs(_ tree: SplitTree<PaneView>) -> [UUID: PaneTab] {
+        var out: [UUID: PaneTab] = [:]
+        for (g, group) in tree.tabs.enumerated() {
+            for (i, id) in group.members.enumerated() {
+                out[id] = PaneTab(group: g, index: i, active: id == group.active ? true : nil)
+            }
+        }
+        return out
+    }
+
     static func leaves(of node: Node) -> [Leaf] {
         switch node {
         case .leaf(let leaf):
@@ -711,10 +751,11 @@ final class SessionLayoutManifest {
         guard let entryID = controller.sessionLayoutEntryID else { return }
         let ipc = (NSApp.delegate as? AppDelegate)?.ipcServer
 
+        let paneTabs = Self.paneTabs(controller.surfaceTree)
         let tree: Node? = controller.surfaceTree.root.map { root in
             Self.encodeNode(root) { pane in
                 if let viewer = pane.viewerView {
-                    return Leaf(
+                    var leaf = Leaf(
                         sessionID: nil,
                         title: pane.title,
                         ipcName: ipc?.registeredPaneName(forViewerPane: pane),
@@ -724,13 +765,15 @@ final class SessionLayoutManifest {
                         viewerOriginDirectory: viewer.originDirectory,
                         surfaceID: nil,
                         stashIndex: controller.surfaceTree.stashed.firstIndex(of: pane.id))
+                    leaf.paneTab = paneTabs[pane.id]
+                    return leaf
                 }
                 let view = pane.surfaceView
                 // WP-D3: capture a fresh structured screen snapshot + byte
                 // offset so restore paints instantly and the agent replays only
                 // the gap. Nil for a fresh/exec pane → full-ring replay.
                 let snap = view.flatMap { Self.liveScreenSnapshot(of: $0) }
-                return Leaf(
+                var leaf = Leaf(
                     // `boundRemoteSessionID` falls back to the id the surface
                     // was CREATED to attach when the live id is unavailable —
                     // surface creation can fail entirely (dark-wake
@@ -748,6 +791,8 @@ final class SessionLayoutManifest {
                     stashIndex: controller.surfaceTree.stashed.firstIndex(of: pane.id),
                     titleSetByUser: view?.isTitleUserSet == true ? true : nil,
                     tint: view?.backgroundTintNSColor.map(Self.tintHex))
+                leaf.paneTab = paneTabs[pane.id]
+                return leaf
             }
         }
 

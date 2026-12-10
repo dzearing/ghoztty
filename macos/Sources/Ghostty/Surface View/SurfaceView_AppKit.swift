@@ -306,6 +306,21 @@ extension Ghostty {
         /// terminal back when hero mode lets go of it.
         weak var scrollHost: SurfaceScrollView?
 
+        /// Every live grid wrapper built for this terminal. SwiftUI can build
+        /// one it never puts in a window (a speculative render as a tab or
+        /// stashed pane changes layers) AFTER the one it does: that one takes
+        /// the terminal, and freed, left it in no view at all. A wrapper in
+        /// a window takes back a terminal whose holder has none, and a
+        /// holder going away hands it to one that does
+        /// (`SurfaceScrollView.reclaimSurface`).
+        let scrollHosts = NSHashTable<SurfaceScrollView>.weakObjects()
+
+        /// The terminal had the caret when a wrapper took it, and moving
+        /// views dropped it: the wrapper holding it puts it back once in a
+        /// window (a tab coming on show moves from the hidden layer to the
+        /// grid, possibly by way of a wrapper never on screen).
+        var caretInTransit = false
+
         func holdForHero() {
             heroHolds += 1
         }
