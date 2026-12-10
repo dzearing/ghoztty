@@ -1,15 +1,15 @@
 {
     "guard":  "session-vanished",
     "script":  "test/win32/session-vanished.ps1",
-    "generated":  "2026-12-10T09:52:32-08:00",
-    "commit":  "0cde7481bb",
+    "generated":  "2026-12-10T10:29:42-08:00",
+    "commit":  "47de9ce1f3",
     "uncommitted":  [
-
+                        "src/remote/agent/session.zig"
                     ],
     "files":  {
                   "src/remote/agent/descendants.zig":  "bbd319ec821cb683fbaddfd9b76f4bc20c32d44b6efb5369aa25e6341142319b",
                   "src/remote/agent/proc.zig":  "510ec29f604b9698739ac39b64f3f4651cc71b44c119a3e1239db3756d2bd709",
-                  "src/remote/agent/session.zig":  "d9d93217f70945e2b86b16b0ade1694bbdf5912d6b6ff69a4d9dae909044e80e",
+                  "src/remote/agent/session.zig":  "bf375d556e3929671571d3def99128792084e81e2c246fb8d9c7726ef3877898",
                   "test/win32/session-vanished.ps1":  "e0019c099845add5401f0faf816a19db34eb148ba1dc8a4b7d8b390ad86ab0a5"
               },
     "code":  {
