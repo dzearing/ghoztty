@@ -349,6 +349,7 @@ extension Ghostty {
         // should suppress the matching mouse-up from being reported.
         private var suppressNextLeftMouseUp: Bool = false
 
+
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
 
@@ -1199,8 +1200,27 @@ extension Ghostty {
             setSurfaceSize(width: UInt32(scaledSize.width), height: UInt32(scaledSize.height))
         }
 
+        /// Report where the pointer is, from a button event itself. A press or
+        /// release used to carry the position of the last mouse MOVE, which is
+        /// stale whenever no move reached this view in between — the pointer
+        /// came back over another app's window, or the window was just brought
+        /// forward. The core then dropped the press (or reported it at the
+        /// wrong cell) and reported the release at the stale cell, so a
+        /// program tracking the mouse (Claude Code's fullscreen UI) saw a drag
+        /// or a click somewhere else: a range selected and copied over the
+        /// clipboard, or a double-click on the wrong word.
+        private func reportPointer(of event: NSEvent) {
+            let pos = self.convert(event.locationInWindow, from: nil)
+            mouseLocationInSurface = pos
+            surfaceModel?.sendMousePos(Ghostty.Input.MousePosEvent(
+                x: pos.x,
+                y: frame.height - pos.y,
+                mods: .init(nsFlags: event.modifierFlags)))
+        }
+
         override func mouseDown(with event: NSEvent) {
             guard let surface = self.surface else { return }
+            reportPointer(of: event)
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
         }
@@ -1218,6 +1238,7 @@ extension Ghostty {
 
             // If we have an active surface, report the event
             guard let surface = self.surface else { return }
+            reportPointer(of: event)
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
 
