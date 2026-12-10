@@ -269,6 +269,9 @@ const diff_timer_id: usize = 4;
 /// The hidden-page suspend timer's id (T3035). One-shot.
 const suspend_timer_id: usize = 6;
 
+/// The unresponsive-page grace timer's id (T3147). One-shot.
+const hang_timer_id: usize = 7;
+
 /// How often a `git-status:` pane re-checks the working tree, matching Mac's
 /// `diffRefreshInterval`.
 ///
@@ -615,6 +618,21 @@ process_restarts: viewer_process.Budget = .{},
 /// How many times a dead renderer was reloaded, for the live test and the
 /// `+list` diagnostics (T3107).
 process_reloads: u32 = 0,
+
+/// How many times WebView2 reported the page unresponsive and the pane left
+/// it alone as slow rather than dead (T3147), for the live test.
+process_hang_reports: u32 = 0,
+
+/// How many times a page that stayed unresponsive past its grace period had
+/// its renderer ended so it could be reloaded (T3147), for the live test.
+hang_kills: u32 = 0,
+
+/// How long an unresponsive page gets to answer before it is reloaded
+/// (T3147). A field only so the live test need not wait half a minute.
+hang_grace_ms: u32 = viewer_process.hang_reload_ms,
+
+/// Whether a page reported unresponsive has answered since (T3147).
+hang_watch: viewer_process.HangWatch = .{},
 
 /// A dead-renderer reload this pane owes because it was hidden when the
 /// renderer died (T3146): paid on show, not on the spot.
@@ -3606,6 +3624,8 @@ fn onNavigationCompleted(
     // Loaded by whatever road: a reload a dead renderer left owed is paid
     // (T3146).
     self.process_reload_gate.loaded();
+    // ...and a page that was hung is not any more (T3147).
+    self.hang_watch.answered();
     // A new page: the hero tile's next capture goes out on the ordinary
     // cadence, whatever the old page settled to (T3050).
     self.snap_unchanged = false;
@@ -7442,7 +7462,19 @@ fn onProcessFailed(
     const raw: ?u32 = if (args) |a| a.kind() else null;
     const action = self.process_restarts.decide(viewer_process.kindFrom(raw), std.time.milliTimestamp());
     log.warn("viewer pane {s}: process failed (kind={?d}) -> {s}", .{ self.paneId(), raw, @tagName(action) });
-    if (action == .ignore) return com.S_OK;
+    switch (action) {
+        .ignore => return com.S_OK,
+        // Only slow (T3147): the page is alive and keeps its content, so it
+        // must not be marked unloaded - that would send the next render
+        // through a full load of a page that never died.
+        .wait => {
+            self.process_hang_reports +|= 1;
+            const hwnd = self.hwnd orelse return com.S_OK;
+            _ = w32.PostMessageW(hwnd, WM_APP_VIEWER_PROCESS_FAILED, @intFromEnum(action), 0);
+            return com.S_OK;
+        },
+        else => {},
+    }
     // Every later render must go through a full load, not into a dead page.
     self.page_loaded = false;
     const hwnd = self.hwnd orelse return com.S_OK;
@@ -7454,6 +7486,7 @@ fn onProcessFailed(
 fn handleProcessFailed(self: *ViewerPane, action: viewer_process.Action) void {
     switch (action) {
         .ignore => {},
+        .wait => self.startHangCheck(),
         .reload => {
             // Hidden (T3146): a new renderer now would re-commit the memory
             // the kill just reclaimed for a page nobody can see. `setVisible`
@@ -7477,6 +7510,68 @@ fn handleProcessFailed(self: *ViewerPane, action: viewer_process.Action) void {
             self.forgetDeadEnvironment();
         },
     }
+}
+
+/// A page was reported unresponsive (T3147): ask it to run a no-op script and
+/// give it `hang_reload_ms` to do so. A slow page answers and is left alone; a
+/// page that never answers is reloaded once, by `hangGraceOver`.
+fn startHangCheck(self: *ViewerPane) void {
+    if (!self.hang_watch.reported()) return;
+    const hwnd = self.hwnd orelse return;
+    log.info("viewer pane {s}: page unresponsive; waiting {d} ms for it to answer (T3147)", .{ self.paneId(), self.hang_grace_ms });
+    _ = w32.SetTimer(hwnd, hang_timer_id, self.hang_grace_ms, null);
+    const c = self.controller orelse return;
+    const p = self.pending orelse return;
+    const web = c.coreWebView() orelse return;
+    defer web.release();
+    const handler = HangPingHandler.create(p.alloc, p) catch return;
+    p.refs += 1;
+    defer handler.release();
+    _ = web.executeScript(std.unicode.utf8ToUtf16LeStringLiteral("0"), @ptrCast(handler));
+}
+
+/// `ExecuteScript("0")` for `startHangCheck`: it completes only once the
+/// page is free to run script again.
+const HangPingHandler = com.CallbackOwning(
+    iface.IID_ExecuteScriptCompletedHandler,
+    onHangPing,
+    releasePendingToken,
+);
+
+fn onHangPing(p: *Pending, result: com.HRESULT, value: ?[*:0]const u16) com.HRESULT {
+    _ = value;
+    const self = p.pane orelse return com.S_OK;
+    // A failure (the page navigated away underneath it) is no answer; the
+    // load that replaced the page clears the watch on its own.
+    if (com.failed(result)) return com.S_OK;
+    if (self.hang_watch.armed) log.info("viewer pane {s}: unresponsive page answered; left alone (T3147)", .{self.paneId()});
+    self.hang_watch.answered();
+    return com.S_OK;
+}
+
+/// The grace timer fired (T3147). A page that has still not answered is not
+/// coming back by itself, and a `Reload` cannot help it: the reload is queued
+/// behind the very thread that is stuck (measured on the box - the page never
+/// returned). So end its renderer, the way Chrome's "Exit page" does; the
+/// `ProcessFailed(render_process_exited)` that follows reloads the page out
+/// of the restart budget like any other dead renderer (T3107), card included
+/// for a page that keeps dying.
+fn hangGraceOver(self: *ViewerPane) void {
+    if (!self.hang_watch.due()) return;
+    log.warn("viewer pane {s}: page still unresponsive after {d} ms; ending its renderer (T3147)", .{ self.paneId(), self.hang_grace_ms });
+    self.hang_kills +|= 1;
+    const c = self.controller orelse return;
+    const web = c.coreWebView() orelse return;
+    defer web.release();
+    if (web.callDevToolsProtocolMethod(
+        std.unicode.utf8ToUtf16LeStringLiteral("Page.crash"),
+        std.unicode.utf8ToUtf16LeStringLiteral("{}"),
+        null,
+    )) return;
+    // The runtime refused: a reload is the only other lever left.
+    log.warn("viewer pane {s}: could not end the stuck renderer; reloading instead", .{self.paneId()});
+    self.page_loaded = false;
+    _ = self.reloadDeadPage();
 }
 
 /// Load the page again after its renderer died (T3107). True when the reload
@@ -8993,6 +9088,11 @@ pub fn wndProc(
                 // is only the net for a tick that raced the hide.
                 if (!self.diff_poll_gate.tick(self.visible)) return 0;
                 self.pollDiff();
+                return 0;
+            }
+            if (wparam == hang_timer_id) {
+                _ = w32.KillTimer(hwnd, hang_timer_id);
+                self.hangGraceOver();
                 return 0;
             }
             if (wparam == suspend_timer_id) {
@@ -14151,6 +14251,174 @@ fn testCrashRenderer(pane: *ViewerPane) !void {
         std.unicode.utf8ToUtf16LeStringLiteral("{}"),
         null,
     )) return error.CrashRefused;
+}
+
+/// Hand the page an input event (T3147). Chromium's hang monitor is driven by
+/// input the renderer has not acknowledged, so a busy page nobody touches is
+/// never reported unresponsive at all; a user scrolling or hovering is what
+/// makes WebView2 say so.
+fn testPokePage(pane: *ViewerPane) void {
+    const c = pane.controller orelse return;
+    const web = c.coreWebView() orelse return;
+    defer web.release();
+    _ = web.callDevToolsProtocolMethod(
+        std.unicode.utf8ToUtf16LeStringLiteral("Input.dispatchMouseEvent"),
+        std.unicode.utf8ToUtf16LeStringLiteral("{\"type\":\"mouseMoved\",\"x\":20,\"y\":20}"),
+        null,
+    );
+}
+
+test "T3147: a viewer page that is only slow is left alone, not reloaded or closed as a crash" {
+    // Live: the claim is about how WebView2 reports a renderer that is busy
+    // rather than dead, which nothing short of the runtime can answer.
+    const alloc = testing.allocator;
+
+    var test_profile = try webview2.TestProfile.begin(alloc);
+    defer test_profile.end();
+    _ = w32.CoInitializeEx(null, w32.COINIT_APARTMENTTHREADED);
+
+    const hinstance = w32.GetModuleHandleW(null);
+    _ = registerClass(hinstance);
+    defer _ = w32.UnregisterClassW(CLASS_NAME, hinstance);
+
+    const parent_class = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyHangTestParent");
+    const pc = w32.WNDCLASSEXW{
+        .cbSize = @sizeOf(w32.WNDCLASSEXW),
+        .style = 0,
+        .lpfnWndProc = &w32.DefWindowProcW,
+        .cbClsExtra = 0,
+        .cbWndExtra = 0,
+        .hInstance = hinstance,
+        .hIcon = null,
+        .hCursor = null,
+        .hbrBackground = null,
+        .lpszMenuName = null,
+        .lpszClassName = parent_class,
+        .hIconSm = null,
+    };
+    _ = w32.RegisterClassExW(&pc);
+    defer _ = w32.UnregisterClassW(parent_class, hinstance);
+    const parent = w32.CreateWindowExW(
+        0,
+        parent_class,
+        std.unicode.utf8ToUtf16LeStringLiteral("hang test"),
+        w32.WS_OVERLAPPEDWINDOW,
+        0,
+        0,
+        800,
+        600,
+        null,
+        null,
+        hinstance,
+        null,
+    ) orelse return error.Win32Error;
+    defer _ = w32.DestroyWindow(parent);
+
+    var host = webview2.Host.init(alloc);
+    defer host.deinit();
+
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const dir_path = try tmp.dir.realpathAlloc(alloc, ".");
+    defer alloc.free(dir_path);
+    try tmp.dir.writeFile(.{ .sub_path = "doc.md", .data = "# One\n\ntext\n\n## Two\n" });
+    const doc_path = try std.fs.path.join(alloc, &.{ dir_path, "doc.md" });
+    defer alloc.free(doc_path);
+
+    var pane: ViewerPane = .{};
+    defer pane.deinit(alloc);
+    {
+        var id_bytes: [16]u8 = undefined;
+        std.crypto.random.bytes(&id_bytes);
+        _ = pane_id_mod.format(&pane.pane_id, id_bytes);
+    }
+    try settleLiveEnvironment(alloc, &host, "T3147");
+    try useSourceViewerAssets(&pane, alloc);
+    try pane.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 640, .bottom = 480 });
+    try pane.navigate(alloc, doc_path);
+    pane.start(alloc, &host);
+
+    var msg: w32.MSG = undefined;
+    try settleLiveController(&pane, "T3147");
+    if (pane.state == .failed) {
+        log.warn("SKIPPED live slow-page test, no usable runtime: {s}", .{@tagName(pane.failure.?)});
+        return;
+    }
+    const Ready = struct {
+        fn rendered(p: *ViewerPane) bool {
+            return p.page_loaded and p.mode == .markdown and p.headings.len == 2;
+        }
+    };
+    try waitFor(&msg, 30, Ready.rendered, &pane);
+
+    // Short grace so the test need not wait the real half minute; what is
+    // under test is WebView2's report and the pane's answer to it.
+    pane.hang_grace_ms = 5 * std.time.ms_per_s;
+
+    // 1. SLOW: a script keeps the page's only thread busy - a big render, a
+    // heavy site - past the moment WebView2 calls it unresponsive (about 15 s
+    // after input it could not take), then finishes inside the grace period.
+    // The renderer is alive the whole time.
+    try testHangPage(&pane, 19 * std.time.ms_per_s);
+    try testPumpWhilePoking(&msg, &pane, 26 * std.time.ms_per_s);
+    // WebView2 did report it - otherwise this proves nothing...
+    try testing.expect(pane.process_hang_reports >= 1);
+    // THE CLAIM: ...and it was never treated as a crash - no reload, no
+    // restart spent, no error card - and the page is still the loaded one.
+    try testing.expectEqual(@as(u32, 0), pane.process_reloads);
+    try testing.expectEqual(@as(u32, 0), pane.hang_kills);
+    try testing.expectEqual(@as(usize, 0), pane.process_restarts.len);
+    try testing.expectEqual(State.ready, pane.state);
+    try testing.expect(pane.controller != null);
+    try testing.expect(!pane.hang_watch.armed);
+    try testing.expect(Ready.rendered(&pane));
+
+    // 2. STUCK: a page that never comes back by itself has its renderer ended,
+    // once, and is reloaded and on screen again.
+    const reports_before = pane.process_hang_reports;
+    try testHangPage(&pane, 600 * std.time.ms_per_s);
+    try testPumpWhilePoking(&msg, &pane, 24 * std.time.ms_per_s);
+    try testing.expect(pane.process_hang_reports > reports_before);
+    try waitFor(&msg, 30, struct {
+        fn back(p: *ViewerPane) bool {
+            return p.process_reloads >= 1 and Ready.rendered(p);
+        }
+    }.back, &pane);
+    try testing.expectEqual(@as(u32, 1), pane.hang_kills);
+    try testing.expectEqual(@as(u32, 1), pane.process_reloads);
+    try testing.expectEqual(@as(usize, 1), pane.process_restarts.len);
+    try testing.expectEqual(State.ready, pane.state);
+}
+
+/// Keep the page's main thread busy for `ms` (T3147).
+fn testHangPage(pane: *ViewerPane, ms: u32) !void {
+    var buf: [160]u8 = undefined;
+    const js = try std.fmt.bufPrint(&buf, "setTimeout(function(){{var e=Date.now()+{d};while(Date.now()<e){{}}}},0);", .{ms});
+    pane.executeScript(testing.allocator, js);
+}
+
+/// Pump the pane's messages for `ms`, handing the page an input event every
+/// two seconds - the input a hung page cannot take is what makes WebView2
+/// call it unresponsive (T3147).
+fn testPumpWhilePoking(msg: *w32.MSG, pane: *ViewerPane, ms: u32) !void {
+    var clock = try std.time.Timer.start();
+    var next_poke: u64 = 0;
+    var seen = pane.process_hang_reports;
+    while (clock.read() < @as(u64, ms) * std.time.ns_per_ms) {
+        while (w32.PeekMessageW(msg, null, 0, 0, w32.PM_REMOVE) != 0) {
+            _ = w32.TranslateMessage(msg);
+            _ = w32.DispatchMessageW(msg);
+        }
+        if (clock.read() >= next_poke) {
+            next_poke += 2 * std.time.ns_per_s;
+            testPokePage(pane);
+        }
+        if (pane.process_hang_reports != seen) {
+            seen = pane.process_hang_reports;
+            log.warn("T3147: unresponsive report {d} at {d} ms", .{ seen, clock.read() / std.time.ns_per_ms });
+        }
+        std.Thread.sleep(20 * std.time.ns_per_ms);
+    }
 }
 
 test "T3107: a pane whose renderer dies loads its page again, and gives up with a card past the cap" {

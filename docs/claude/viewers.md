@@ -575,3 +575,12 @@ its error card ("This page keeps crashing"); the browser process itself exiting
 shows the same card with "The viewer's browser process stopped" (re-creating the
 controller in place is T3115). The policy is `viewer_process.zig`; the live
 test kills the renderer with DevTools `Page.crash`.
+
+A page that is only BUSY is not dead (T3147). WebView2 reports it
+`RenderProcessUnresponsive` once, about 15 s after it failed to take input, and
+never again for that hang; the pane spends nothing on it and leaves the page
+alone. It pings the page (`ExecuteScript("0")`, which completes only once the
+page is free) and, if there is still no answer 30 s later, ends the renderer
+with `Page.crash` so the dead-renderer path above reloads it - a `Reload` alone
+queues behind the stuck thread and never lands. Mac has no counterpart (WebKit
+reports only a terminated process).

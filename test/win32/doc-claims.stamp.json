@@ -1,10 +1,10 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-12-08T02:42:00-08:00",
-    "commit":  "820eb14e6a",
+    "generated":  "2026-12-09T21:56:07-08:00",
+    "commit":  "ef0303a1bc",
     "uncommitted":  [
-                        "go.md"
+                        "docs/claude/viewers.md"
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
@@ -14,7 +14,7 @@
                   "docs/claude/remote.md":  "8fab00e61609bd6a0e94e08c582def1af623cb6287e8fa7cd664162ba4347e50",
                   "docs/claude/sessions.md":  "9be06e891730189d2ed1c56a49836a910d8c65a872f29ac7779f6a42bf6e15bd",
                   "docs/claude/testing.md":  "da4443174bed5b65e12817d28b9ee5854d813a2d92e8f4a2a8bfe870767d0069",
-                  "docs/claude/viewers.md":  "b5f2c72a28be2495e8745baff8f88994f226cf7cf43b34715a326673f146a02a",
+                  "docs/claude/viewers.md":  "9d1e826f0f48667d7c5ec867d2795839482d43339acacb1928ebc585a83e3fcb",
                   "docs/claude/win32-ui.md":  "0d161ccd181de4fdb54cf6a4b434abc75dcc00f65094c681df21dfab7ac05e55",
                   "go.md":  "94f5e1e349da3655cc0399bd61f5f9e627d4b6ff0fcf4543880ad578f6a891db",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",

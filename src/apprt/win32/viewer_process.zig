@@ -7,10 +7,22 @@
 //! the ground, a crash) stayed blank with `page_loaded` still true, and every
 //! later render went to a dead page until the user reloaded by hand.
 //!
-//! - The page's own renderer exited or hung: reload it - at most
-//!   `restart_limit` times in `restart_window_ms`, so a page that kills its
-//!   renderer on every load does not respawn one forever. Past the cap the
-//!   pane says so (its error card) rather than staying blank.
+//! - The page's own renderer exited: reload it - at most `restart_limit`
+//!   times in `restart_window_ms`, so a page that kills its renderer on every
+//!   load does not respawn one forever. Past the cap the pane says so (its
+//!   error card) rather than staying blank.
+//! - The page's renderer is only UNRESPONSIVE (T3147): a long script, a big
+//!   render, a slow site. That is not a death - the page is alive and usually
+//!   comes back by itself - so it spends nothing and the page is left alone.
+//!   Before T3147 each report spent a restart like a crash. Mac never sees
+//!   this (WebKit reports only a process that terminated). Measured on the
+//!   box: WebView2 reports a hang ONCE, about 15 s after the page last failed
+//!   to take input, and never again for that hang, so the report cannot say
+//!   whether the hang is still going. `HangWatch` asks the page instead (a
+//!   one-line script runs only once the page is free again). Only a page that
+//!   has still not answered `hang_reload_ms` after the report is ended - its
+//!   renderer, since a reload queues behind the stuck thread - and the exit
+//!   that follows is an ordinary dead renderer above.
 //! - The browser process exited (T3115): the controller AND the environment
 //!   are gone with it, and a reload has nothing to run in. The pane rebuilds
 //!   its web view on a fresh environment, out of the same budget, so a browser
@@ -42,6 +54,11 @@ pub const Kind = enum(u32) {
 pub const restart_limit = 3;
 pub const restart_window_ms: i64 = 60 * std.time.ms_per_s;
 
+/// How long a page reported unresponsive is left alone before it is
+/// reloaded (T3147), counted from the report - itself about 15 s after the
+/// page stopped taking input.
+pub const hang_reload_ms: u32 = 30 * std.time.ms_per_s;
+
 pub const Action = enum {
     /// Load the page again.
     reload,
@@ -54,6 +71,8 @@ pub const Action = enum {
     browser_gone,
     /// Not the page's process; the runtime handles it.
     ignore,
+    /// The page is slow, not dead (T3147): leave it alone.
+    wait,
 };
 
 /// The restarts spent inside the window, oldest first.
@@ -69,7 +88,8 @@ pub const Budget = struct {
         const k = kind orelse .render_process_exited;
         const browser = switch (k) {
             .browser_process_exited => true,
-            .render_process_exited, .render_process_unresponsive => false,
+            .render_process_exited => false,
+            .render_process_unresponsive => return .wait,
             else => return .ignore,
         };
         self.expire(now_ms);
@@ -93,6 +113,34 @@ pub const Budget = struct {
 pub fn kindFrom(raw: ?u32) ?Kind {
     return @enumFromInt(raw orelse return null);
 }
+
+/// Is a page that was reported unresponsive still hung (T3147)? The report
+/// arms the watch and the pane sends the page a no-op script; the script's
+/// completion is the answer, since it can only run once the page is free.
+/// When the grace timer fires, a watch still armed is a page that never came
+/// back.
+pub const HangWatch = struct {
+    armed: bool = false,
+
+    /// An unresponsive report. True: start the check (ping + timer). False:
+    /// one is already running for this hang.
+    pub fn reported(self: *HangWatch) bool {
+        if (self.armed) return false;
+        self.armed = true;
+        return true;
+    }
+
+    /// The page ran the ping, or loaded again: it is not hung.
+    pub fn answered(self: *HangWatch) void {
+        self.armed = false;
+    }
+
+    /// The grace timer fired. True: the page never answered - end it.
+    pub fn due(self: *HangWatch) bool {
+        defer self.armed = false;
+        return self.armed;
+    }
+};
 
 /// When a `reload` actually runs (T3146, PA-V28). A pane nobody can see - a
 /// background tab, a minimized window - whose renderer was killed (usually by
@@ -155,11 +203,40 @@ test "viewer_process: a page that loads while hidden clears the owed reload (T31
 test "viewer_process: a dead renderer reloads, up to the cap inside the window" {
     var b: Budget = .{};
     try testing.expectEqual(Action.reload, b.decide(.render_process_exited, 0));
-    try testing.expectEqual(Action.reload, b.decide(.render_process_unresponsive, 1_000));
+    try testing.expectEqual(Action.reload, b.decide(.render_process_exited, 1_000));
     try testing.expectEqual(Action.reload, b.decide(.render_process_exited, 2_000));
     try testing.expectEqual(Action.capped, b.decide(.render_process_exited, 3_000));
     // Capped stays capped while the restarts are still inside the window...
     try testing.expectEqual(Action.capped, b.decide(.render_process_exited, 59_000));
+}
+
+test "viewer_process: a page reported unresponsive spends nothing (T3147)" {
+    var b: Budget = .{};
+    for (0..10) |i| {
+        try testing.expectEqual(Action.wait, b.decide(.render_process_unresponsive, @intCast(i * 1_000)));
+    }
+    try testing.expectEqual(@as(usize, 0), b.len);
+    // ...so a crash after it still gets the whole budget.
+    for (0..restart_limit) |_| try testing.expectEqual(Action.reload, b.decide(.render_process_exited, 20_000));
+}
+
+test "viewer_process: a page that answers before the timer is left alone (T3147)" {
+    var w: HangWatch = .{};
+    try testing.expect(w.reported());
+    // A repeat report while the check runs starts no second one.
+    try testing.expect(!w.reported());
+    w.answered();
+    try testing.expect(!w.due());
+    // The next hang gets its own check.
+    try testing.expect(w.reported());
+}
+
+test "viewer_process: a page that never answers is due once (T3147)" {
+    var w: HangWatch = .{};
+    try testing.expect(w.reported());
+    try testing.expect(w.due());
+    // The timer firing again (or late) ends nothing more.
+    try testing.expect(!w.due());
 }
 
 test "viewer_process: restarts older than the window are forgiven" {
