@@ -1015,6 +1015,7 @@ pub fn init(
         .remote = if (rt_surface.remoteBackend()) |rb| .{
             .session_attached = rb.session_id != null,
             .local_agent = rb.local_shell_integration,
+            .apprt_shell = rb.shell != null,
         } else null,
         .has_command = command != null,
         .command_explicit = command_explicit,
@@ -1155,10 +1156,12 @@ pub fn init(
                 defer if (command_shell) |s| alloc.free(s);
 
                 if (command) |c| {
-                    if (command_shell == null and
-                        (config.@"wait-after-command" or
-                            (rb.local_shell_integration and command_explicit)))
-                    {
+                    if (command_shell == null and forwardsCommand(
+                        config.@"wait-after-command",
+                        rb.local_shell_integration,
+                        command_explicit,
+                        rb.shell != null,
+                    )) {
                         // T3396: a POSIX LOCAL agent runs this as
                         // `<shell> -lic <command>`, so an `-e` argv must be
                         // quoted word by word or `-e sh -c "a; b"` arrives as
@@ -2886,6 +2889,10 @@ const FreshShellInputs = struct {
         session_attached: bool,
         /// The local agent (forwards an explicit command), not a remote one.
         local_agent: bool,
+        /// The apprt picked this pane's shell (`--shell`, the palette's
+        /// "... with Shell"), so the configured command is not forwarded
+        /// (`forwardsCommand`, T4251).
+        apprt_shell: bool = false,
     },
     has_command: bool,
     /// Somebody asked for `command` (config key, `-e`, `initial-command`)
@@ -2904,7 +2911,7 @@ const FreshShellInputs = struct {
 fn freshDefaultShell(in: FreshShellInputs) bool {
     const asked = in.command_explicit and !in.command_names_shell;
     if (in.remote) |r| return !r.session_attached and !(in.has_command and
-        (in.wait_after_command or (r.local_agent and asked)));
+        forwardsCommand(in.wait_after_command, r.local_agent, asked, r.apprt_shell));
     return !in.has_command or (!asked and !in.wait_after_command);
 }
 
@@ -2952,6 +2959,11 @@ test freshDefaultShell {
     var far = cmd;
     far.remote = .{ .session_attached = false, .local_agent = false };
     try t.expect(freshDefaultShell(far));
+    // T4251: a shell picked in the palette over a configured command opens
+    // that shell, not the command, so it is fresh.
+    var shell_pick = cmd;
+    shell_pick.remote = .{ .session_attached = false, .local_agent = true, .apprt_shell = true };
+    try t.expect(freshDefaultShell(shell_pick));
 }
 
 /// Whether a child's exit holds the surface open (`wait-after-command`) rather
@@ -3017,6 +3029,46 @@ fn claudeSettingsPath(
         return std.fs.path.join(alloc, &.{ dir, "settings.json" }) catch null;
     const home = env.get(if (windows) "USERPROFILE" else "HOME") orelse return null;
     return std.fs.path.join(alloc, &.{ home, ".claude", "settings.json" }) catch null;
+}
+
+/// Whether an agent-backed pane forwards the surface's `command` to the agent
+/// as `OPEN.command` (see the gate in `init`'s remote backend).
+///
+/// - `wait_after_command`: the apprt built this command itself (`--command`,
+///   an IPC override) - always forwarded, to any agent.
+/// - `local` + `explicit`: a command the user configured or launched with
+///   (`command = ...` in the config, `ghoztty -e ...`, T104) - forwarded to the
+///   LOCAL agent only, because it names a binary on this machine.
+/// - `apprt_shell`: the apprt picked a SHELL for this pane (`--shell=<spec>`,
+///   the command palette's "... with Shell", the + menu). That pick is the
+///   pane's whole launch and beats the configured `command`: forwarding the
+///   default alongside it made the agent run the default instead, so with
+///   `command = wsl.exe -d Ubuntu --cd ~` in the config, "New Tab with Shell >
+///   Command Prompt" opened WSL (T4251). An apprt-built command still rides
+///   with its shell (`--shell=pwsh --command=ls`).
+fn forwardsCommand(
+    wait_after_command: bool,
+    local: bool,
+    explicit: bool,
+    apprt_shell: bool,
+) bool {
+    if (wait_after_command) return true;
+    return local and explicit and !apprt_shell;
+}
+
+test "forwardsCommand: a picked shell beats the configured command (T4251)" {
+    const t = std.testing;
+    // The T4251 shape: config `command = wsl.exe ...`, palette picked cmd.exe.
+    try t.expect(!forwardsCommand(false, true, true, true));
+    // No pick: the configured command is the pane's launch (T104).
+    try t.expect(forwardsCommand(false, true, true, false));
+    // An apprt-built command rides with its shell (`--shell=pwsh --command=ls`).
+    try t.expect(forwardsCommand(true, true, false, true));
+    try t.expect(forwardsCommand(true, false, false, false));
+    // A configured command never reaches a cross-machine agent.
+    try t.expect(!forwardsCommand(false, false, true, false));
+    // The built-in default (not explicit) is never forwarded.
+    try t.expect(!forwardsCommand(false, true, false, false));
 }
 
 test "claudeSettingsPath: Windows reads the profile dir, not HOME" {

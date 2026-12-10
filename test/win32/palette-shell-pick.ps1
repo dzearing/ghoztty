@@ -21,6 +21,15 @@
 #   C  negative controls: a shell filter matching nothing opens nothing and
 #      leaves the step open; Escape goes back to the command list (palette
 #      still open), and a second Escape closes it
+#   D  T4251 (user report: "Command Prompt" opened WSL): with a `command` set
+#      in the config file, the picked shell wins. The config runs
+#      `cmd.exe /K title T4251MARK`; the oracle is that marker in the
+#      command line of the pane's process or any descendant. Positive
+#      control: the first pane carries it. Each of the four rows (and a second
+#      shell) must open a pane whose tree carries NO marker - before the fix
+#      the agent path ran the configured command instead of the pick.
+#      Non-WSL on purpose: the defect is "configured command beats a pick",
+#      whatever the command is, and WSL is never started unasked.
 #
 # WSL (CLAUDE.md: never start WSL unasked): the WSL rows run the same code path
 # with a `wsl:<distro>` spec; `-Wsl` adds a distro arm, otherwise it is SKIPPED
@@ -36,7 +45,10 @@ param(
     # Diagnostics: the app's stderr (debug log) for each arm, to this path + arm.
     [string]$StdErrLog,
     # Which persistence arms to run (diagnostics); both by default.
-    [string[]]$Arms = @('true', 'false')
+    [string[]]$Arms = @('true', 'false'),
+    # Which parts to run (diagnostics): the A-C picks on an empty config, and
+    # the D configured-command arm (T4251). Both by default.
+    [string[]]$Parts = @('base', 'configured')
 )
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
@@ -282,7 +294,78 @@ function Run-Arm($persist) {
     Stop-TestProcs
 }
 
-foreach ($a in $Arms) { Run-Arm $a }
+# Every command line in the process tree under $rootPid (inclusive).
+function Get-TreeCmdLines([int]$rootPid) {
+    $all = @(Get-CimInstance Win32_Process)
+    $out = @()
+    $queue = New-Object System.Collections.Queue
+    $queue.Enqueue($rootPid)
+    $seen = @{}
+    while ($queue.Count -gt 0) {
+        $cur = [int]$queue.Dequeue()
+        if ($seen.ContainsKey($cur)) { continue }
+        $seen[$cur] = $true
+        $me = $all | Where-Object { $_.ProcessId -eq $cur } | Select-Object -First 1
+        if ($null -eq $me) { continue }
+        $out += [string]$me.CommandLine
+        # Children born after their parent (a reused parent pid is older).
+        foreach ($c in @($all | Where-Object { $_.ParentProcessId -eq $cur -and $_.CreationDate -ge $me.CreationDate })) {
+            $queue.Enqueue([int]$c.ProcessId)
+        }
+    }
+    return $out
+}
+function Has-Marker($found) {
+    if ($null -eq $found) { return $false }
+    # The configured command may still be starting: give it a moment to show.
+    $deadline = (Get-Date).AddSeconds(4)
+    do {
+        if (@(Get-TreeCmdLines ([int]$found.Proc.ProcessId) | Where-Object { $_ -match 'T4251MARK' }).Count -gt 0) { return $true }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    return $false
+}
+
+# ---- D: a configured `command` never beats the picked shell (T4251) ----
+function Run-ConfiguredArm($persist) {
+    $tmp = Join-Path $root "d-$persist"
+    $xdg = Join-Path $tmp 'xdg'
+    New-Item -ItemType Directory -Force (Join-Path $xdg 'ghostty') | Out-Null
+    [System.IO.File]::WriteAllText((Join-Path $xdg 'ghostty\config-debug.ghostty'),
+        "font-size = 13`ncommand = cmd.exe /K title T4251MARK`n")
+    New-Item -ItemType Directory -Force (Get-GhozttyAgentStateDir -Root $tmp) | Out-Null
+    $env:LOCALAPPDATA = $tmp
+    $env:GHOSTTY_LOCAL_AGENT_BIN = $AgentExe
+    $env:XDG_CONFIG_HOME = $xdg
+    try {
+        # persistence: both, from $persist, into a throwaway $env:LOCALAPPDATA.
+        $se = if ($StdErrLog) { @{ StdErr = "$StdErrLog.d-$persist.log" } } else { @{} }
+        $script:app = Start-OnTestDesktop -Exe $Exe -Arguments @("--session-persistence=$persist") @se
+    } finally { Remove-Item Env:XDG_CONFIG_HOME -ErrorAction SilentlyContinue }
+    $p = "[persistence=$persist]"
+
+    $first = Wait-NewPane $tmp "dfirst" @{} 60
+    Assert "D0 positive control: the first pane runs the configured command (marker in its tree) $p" (Has-Marker $first)
+    if ($null -eq $first) { Stop-TestProcs; return }
+
+    $picks = @(
+        @('D1', 'Split Right with Shell', 'powershell.exe', 'powershell.exe'),
+        @('D2', 'Split Down with Shell', 'Command Prompt', 'cmd.exe'),
+        @('D3', 'New Tab with Shell', 'Command Prompt', 'cmd.exe'),
+        @('D4', 'New Window with Shell', 'powershell.exe', 'powershell.exe')
+    )
+    foreach ($k in $picks) {
+        $r = Pick $tmp "$($k[0])-$persist" $k[1] $k[2]
+        AssertEq "$($k[0]) $($k[1]) > $($k[2]) over a configured command opens $($k[3]) $p" $k[3] (Proc-Name $r)
+        $marked = Has-Marker $r
+        if ($NegativeControl) { $marked = -not $marked }
+        Assert "$($k[0]) ... and not the configured command (no T4251MARK in its tree) $p" ($null -ne $r -and -not $marked)
+    }
+    Stop-TestProcs
+}
+
+if ($Parts -contains 'base') { foreach ($a in $Arms) { Run-Arm $a } }
+if ($Parts -contains 'configured') { foreach ($a in $Arms) { Run-ConfiguredArm $a } }
 
 # ---- WSL arm (opt-in, or when a distro is already running) ----
 . (Join-Path $repo 'scripts\lib\WslState.ps1')
