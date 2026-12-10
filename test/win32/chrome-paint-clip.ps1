@@ -19,6 +19,13 @@
 #      the merged caption + strip row is on screen).
 #   D. five more chrome paints at one size build no new buffer: `builds` holds
 #      still while the painters' run counts climb by five each.
+#   E. (T3143, PA-W18) a caption-button hover - the app's own WM_NCMOUSEMOVE
+#      path, `invalidateCaption` - runs the caption painter and NOT the strip
+#      painter. Merged, the two share one row, and before T3143 the caption's
+#      full-width invalidation reached the strip's half too.
+#   F. (T3143) the mirror: a tab hover (WM_MOUSEMOVE onto the first tab, then
+#      WM_MOUSELEAVE, the `invalidateTabBar` path) runs the strip painter and
+#      NOT the caption painter.
 #
 # THE ORACLE is `paint_probe.zig`'s stderr lines, under GHOZTTY_PAINT_PROBE:
 #   paint-probe surface=window n=<k>          (one per WM_PAINT)
@@ -61,6 +68,10 @@ public static class T2987Native {
     public struct RECT { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] static extern bool InvalidateRect(IntPtr hWnd, ref RECT r, bool erase);
     [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr hWnd, out RECT r);
+    [DllImport("user32.dll")] static extern bool PostMessageW(IntPtr hWnd, uint msg, IntPtr w, IntPtr l);
+    public static bool Post(IntPtr h, uint msg, long w, long l) {
+        return PostMessageW(h, msg, new IntPtr(w), new IntPtr(l));
+    }
     public static bool Invalidate(IntPtr h, int l, int t, int r, int b) {
         RECT rc; rc.Left = l; rc.Top = t; rc.Right = r; rc.Bottom = b;
         return InvalidateRect(h, ref rc, false);
@@ -233,6 +244,50 @@ try {
     Assert ($after.StripBuilds -eq $before.StripBuilds) `
         "D the strip buffer was not rebuilt (builds $($before.StripBuilds) -> $($after.StripBuilds))"
 
+    # =======================================================================
+    # E. A CAPTION-BUTTON HOVER RUNS ONLY THE CAPTION PAINTER (T3143)
+    # =======================================================================
+    Write-Host ''
+    Write-Host 'E. a caption-button hover runs the caption painter and not the strip painter'
+    $WM_NCMOUSEMOVE = 0x00A0; $WM_NCMOUSELEAVE = 0x02A2
+    $WM_MOUSEMOVE = 0x0200; $WM_MOUSELEAVE = 0x02A3
+    $HTCAPTION = 2; $HTMINBUTTON = 8; $HTCLOSE = 20
+    [void](Wait-ProbeQuiet)
+    $before = Get-ProbeState
+    # Three hover changes: minimize, close, then the bare band (no button).
+    foreach ($ht in @($HTMINBUTTON, $HTCLOSE, $HTCAPTION)) {
+        [void][T2987Native]::Post($top, $WM_NCMOUSEMOVE, $ht, 0)
+        Start-Sleep -Milliseconds 350
+    }
+    [void][T2987Native]::Post($top, $WM_NCMOUSELEAVE, 0, 0)
+    [void](Wait-ProbeQuiet -TimeoutSec 10)
+    $after = Get-ProbeState
+    Assert ($after.Caption -gt $before.Caption) `
+        "E the hover repainted the caption (caption $($before.Caption) -> $($after.Caption)) - the positive control"
+    Assert ($after.Strip -eq $before.Strip) `
+        "E the strip painter did not run for a caption hover (strip $($before.Strip) -> $($after.Strip))"
+
+    # =======================================================================
+    # F. A TAB HOVER RUNS ONLY THE STRIP PAINTER (T3143)
+    # =======================================================================
+    Write-Host ''
+    Write-Host 'F. a tab hover runs the strip painter and not the caption painter'
+    [void](Wait-ProbeQuiet)
+    $before = Get-ProbeState
+    # The first tab sits at the left of the merged row; (60, 18) is inside it
+    # at every scale the test desktop runs (the row is >= 32 px tall).
+    $lp = (18 -shl 16) -bor 60
+    [void][T2987Native]::Post($top, $WM_MOUSEMOVE, 0, $lp)
+    # settle: the hover-on repaint must land before the leave, or the two coalesce into one paint and the hover is never shown
+    Start-Sleep -Milliseconds 500
+    [void][T2987Native]::Post($top, $WM_MOUSELEAVE, 0, 0)
+    [void](Wait-ProbeQuiet -TimeoutSec 10)
+    $after = Get-ProbeState
+    Assert ($after.Strip -gt $before.Strip) `
+        "F the hover repainted the strip (strip $($before.Strip) -> $($after.Strip)) - the positive control"
+    Assert ($after.Caption -eq $before.Caption) `
+        "F the caption painter did not run for a tab hover (caption $($before.Caption) -> $($after.Caption))"
+
     # A resize IS a new size, and the one time a rebuild is owed: the control
     # that shows `builds` can move at all.
     Set-TestWindowSize -Window $top -Width 1000 -Height 650 | Out-Null
@@ -270,4 +325,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'chrome-paint-clip' -MinPass 14
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'chrome-paint-clip' -MinPass 18

@@ -407,6 +407,34 @@ pub fn mergedTitleRect(m: Metrics, l: Layout, plus_paint_right: i32) Rect {
     };
 }
 
+/// The right edge `invalidateCaption` / `invalidateTabBar` use for "to the end
+/// of the row": wider than any client, so neither has to read the client rect.
+pub const row_end: i32 = 10000;
+
+/// The horizontal spans the two band invalidations dirty (T3143).
+///
+/// Each is exactly the span its painter BLITS. Merged (T205) both bands are
+/// the same row, and the reach gate (`chromeBandReach`, T2987) only skips a
+/// painter whose span the paint's clip misses - so a caption-button hover
+/// that dirtied the whole row still ran the strip's painter, and a tab hover
+/// still ran the caption's. Split at the seam, a caption hover reaches only
+/// the caption and a tab hover only the strip. Standalone the two are
+/// separate rows and keep the full width; `band_left` is null when there is
+/// no layout to split by, which also keeps the full width.
+pub const DirtySpans = struct {
+    /// The caption dirties `[caption_left, row_end)`.
+    caption_left: i32,
+    /// The strip dirties `[0, strip_right)`.
+    strip_right: i32,
+};
+
+pub fn dirtySpans(merged: bool, band_left: ?i32) DirtySpans {
+    const seam = if (merged) band_left else null;
+    const s = seam orelse return .{ .caption_left = 0, .strip_right = row_end };
+    const at = std.math.clamp(s, 0, row_end);
+    return .{ .caption_left = at, .strip_right = at };
+}
+
 /// The HIT box for a caption button.
 ///
 /// The three system slabs ARE their hit boxes: they already run the band's
@@ -1055,6 +1083,33 @@ test "band_left is the seam: one group gap left of the button cluster" {
             tab_strip.runWidth(ts, strip_w, false) + ts.group_gap + ts.strip_pad_l + ts.btn_paint,
         );
     }
+}
+
+test "dirtySpans: merged, the two invalidations meet at the seam and never overlap (T3143)" {
+    for (scales) |s| {
+        const m = Metrics.init(s, .with_tabs);
+        const l = layout(m, 1200, .{});
+        const d = dirtySpans(true, l.band_left);
+        // Each band dirties exactly what its painter blits: the strip
+        // `[0, band_left)`, the caption `[band_left, client_w)`.
+        try testing.expectEqual(l.band_left, d.strip_right);
+        try testing.expectEqual(l.band_left, d.caption_left);
+        // Disjoint, so a caption hover cannot reach the strip's painter...
+        try testing.expect(d.strip_right <= d.caption_left);
+        // ...and every caption control is still inside the caption's span.
+        try testing.expect(l.overflow.left >= d.caption_left);
+        try testing.expect(l.close.right <= row_end);
+    }
+}
+
+test "dirtySpans: standalone, or with no layout, both keep the whole row (T3143)" {
+    const full: DirtySpans = .{ .caption_left = 0, .strip_right = row_end };
+    try testing.expectEqual(full, dirtySpans(false, 640));
+    try testing.expectEqual(full, dirtySpans(true, null));
+    try testing.expectEqual(full, dirtySpans(false, null));
+    // A seam off either end of the row is clamped, never inverted.
+    try testing.expectEqual(DirtySpans{ .caption_left = 0, .strip_right = 0 }, dirtySpans(true, -5));
+    try testing.expectEqual(DirtySpans{ .caption_left = row_end, .strip_right = row_end }, dirtySpans(true, row_end + 7));
 }
 
 test "with_tabs: the strip's own controls answer .client, the caption's do not" {

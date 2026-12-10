@@ -1,13 +1,13 @@
 {
     "guard":  "remote-pill-tabs",
     "script":  "test/win32/remote-pill-tabs.ps1",
-    "generated":  "2026-11-24T03:07:45-08:00",
-    "commit":  "696762529",
+    "generated":  "2026-12-09T17:53:34-08:00",
+    "commit":  "89ffe14af0",
     "uncommitted":  [
-                        "test/win32/remote-pill-tabs.ps1"
+                        "src/apprt/win32/caption_layout.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/caption_layout.zig":  "39e4484c2478bd4b72a4053f80aaf39c50510637ab9b63f70a5b21ff67744603",
+                  "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
                   "src/apprt/win32/remote_pill.zig":  "6997259de405ee7fecb4e29c179ba56380c4ce423cf48e09bba95f0a249e6286",
                   "test/win32/remote-pill-tabs.ps1":  "d40040ad40a11eee0a085da29b4b531cd4e2503d05cc3d04c1659f60d5ee7554"
               },

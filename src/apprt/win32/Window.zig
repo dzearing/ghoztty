@@ -20884,8 +20884,9 @@ pub fn setTitleOverrideBy(self: *Window, title: ?[]const u8, setter: window_titl
     // standalone caption's title text, or the merged row's drag-band title.
     // `updateWindowTitle` only dirties the band WHILE pinned, so the clear
     // transition (painted title → bare band) is erased here. The whole band:
-    // merged, the painted title lives in the STRIP's half.
-    self.invalidateCaption();
+    // merged, the painted title lives in the STRIP's half, which
+    // `invalidateCaption` no longer reaches (T3143).
+    self.invalidateChrome();
     self.app.markLayoutDirty(); // T89f: window title pin changed → re-persist
     // T3352: a relay window keeps its pin across a relaunch too (Mac
     // `updateWindowTitleOverride`); the local layout above skips it.
@@ -21057,13 +21058,22 @@ fn updateTabBarVisibility(self: *Window) void {
     }
 }
 
-/// Invalidate the tab bar region so it gets repainted.
+/// The spans `invalidateTabBar` / `invalidateCaption` dirty (T3143): merged,
+/// each stops at the seam so neither reaches the other band's painter.
+fn chromeDirtySpans(self: *const Window) caption_layout.DirtySpans {
+    const merged = self.mergedChrome();
+    const band_left: ?i32 = if (merged) (if (self.captionLayout()) |l| l.band_left else null) else null;
+    return caption_layout.dirtySpans(merged, band_left);
+}
+
+/// Invalidate the tab bar region so it gets repainted. Merged, only the
+/// strip's half of the row (T3143): the caption's half is not this painter's.
 pub fn invalidateTabBar(self: *Window) void {
     const hwnd = self.hwnd orelse return;
     var rect = w32.RECT{
         .left = 0,
         .top = self.tabBarTop(),
-        .right = 10000,
+        .right = self.chromeDirtySpans().strip_right,
         .bottom = self.tabBarTop() + self.tabBarHeight(),
     };
     _ = w32.InvalidateRect(hwnd, &rect, 0);
@@ -21081,11 +21091,16 @@ pub fn invalidateTabBar(self: *Window) void {
 /// therefore has to ask for a repaint; `GetDC` is only for a region nothing
 /// will invalidate (T252, which re-measured T233's claim that such pixels are
 /// invisible to `PrintWindow` — they are not; see `refreshDividerBand`).
+///
+/// Merged, only `[band_left, row end)` (T3143) - what `paintCaption` blits -
+/// so a caption-button hover no longer re-lays out the tab run. Anything that
+/// changes the strip's half too (the pinned title, a resize moving the seam)
+/// uses `invalidateChrome`.
 pub fn invalidateCaption(self: *Window) void {
     const hwnd = self.hwnd orelse return;
     const h = self.captionHeight();
     if (h <= 0) return;
-    var rect = w32.RECT{ .left = 0, .top = 0, .right = 10000, .bottom = h };
+    var rect = w32.RECT{ .left = self.chromeDirtySpans().caption_left, .top = 0, .right = caption_layout.row_end, .bottom = h };
     _ = w32.InvalidateRect(hwnd, &rect, 0);
 }
 
@@ -26088,8 +26103,9 @@ pub fn windowWndProc(
             }
             // The caption spans the full width and its maximize glyph flips
             // to "restore", so both a resize and a maximize/restore change
-            // what it should be showing (T254).
-            window.invalidateCaption();
+            // what it should be showing (T254). The whole chrome row: a resize
+            // moves the merged seam, so the strip's half changes too (T3143).
+            window.invalidateChrome();
             window.noteSizeStep(hwnd);
             resizeTrace("size-begin", hwnd);
             var st = if (window.edge_step != null) std.time.Timer.start() catch null else null;

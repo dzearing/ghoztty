@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-09T16:16:35-08:00",
-    "commit":  "e9605b7819",
+    "generated":  "2026-12-09T18:29:53-08:00",
+    "commit":  "89ffe14af0",
     "uncommitted":  [
-                        "test/win32/go-loop-guard.ps1",
-                        "test/win32/parity-tasks-seat.ps1"
+                        "test/win32/chrome-paint-clip.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -100,7 +99,7 @@
                   "test/win32/chooser-sessions-remote.ps1":  "02711dededed6572ce0e55af74df523c62e5829a74f8c5a381ebe3d6aa72371c",
                   "test/win32/chooser-warm-list.ps1":  "760c374ad098214f765e65ed7d4918c31f76b69dd0e3a9322b4ddcc747582fef",
                   "test/win32/chrome-merged-row.ps1":  "67832e3379665e590af384924b49d528ffd3095bba21a8f30a06e6ca0941f93b",
-                  "test/win32/chrome-paint-clip.ps1":  "0b8249811e6e438749b4bc1606e7cfca9e8a0952cf36991ef5e6405a276116c7",
+                  "test/win32/chrome-paint-clip.ps1":  "3f86e020adca9258ad281e296b530f3ecc74f789f684f935826ee4c1cdad25b2",
                   "test/win32/chrome-pref-vault.ps1":  "a233828d66fb38d7a0b96e9fd2d2d465d18b350779dd310d181aba884a40b894",
                   "test/win32/chrome-theme.ps1":  "83d6fd1e8aed28fed4060b062420e7c7fd68965df76d3eae5209eadca1e68a98",
                   "test/win32/claude-fullscreen-env.ps1":  "af09ed9e96b5d9eda02e54f9cdbcd59e08b0ed9d3bd20143b9813da59059c0ac",
