@@ -359,6 +359,9 @@ pub fn isSignedIn(alloc: Allocator, path: []const u8) bool {
     return location(alloc, path) != .none;
 }
 
+/// Serializes `resolveSessionToken` across threads (T3167).
+var resolve_mutex: std.Thread.Mutex = .{};
+
 /// Resolve a live relay bearer from the stored account: the cached session
 /// token while it has >60s of life left, else a renewed (rotated) one from the
 /// stored relay's `/oauth/renew` — the rotation is persisted before returning
@@ -367,6 +370,16 @@ pub fn isSignedIn(alloc: Allocator, path: []const u8) bool {
 /// `error.SignedOut` / `error.Legacy` when no usable account is stored;
 /// `error.Unauthorized` when the relay refused the renewal (sign in again).
 pub fn resolveSessionToken(alloc: Allocator, path: []const u8) ![]u8 {
+    // One resolution at a time in this process (T3167): the `+new-remote-window`
+    // dial worker resolves off the GUI thread while the GUI's own callers
+    // (machine chooser, reconnect, activity panel) resolve on it. Two renewals
+    // racing would present the same token twice - the second is refused
+    // because the first rotated it - and both would write the store. Serialized,
+    // the second caller loads the token the first just persisted, finds it
+    // fresh and makes no request at all.
+    resolve_mutex.lock();
+    defer resolve_mutex.unlock();
+
     const keyring = systemKeyring();
     var account = try loadIn(alloc, keyring, path);
     defer account.deinit(alloc);

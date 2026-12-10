@@ -22,6 +22,10 @@
 #      says so WITHOUT naming a CLI verb.
 #   6. renew + rotation: a near-expiry stored session is renewed at the STORED
 #      relay (Bearer = old token) and the rotated token is persisted.
+#   6b. T3167: a renewal against a relay that STALLS runs off the GUI thread -
+#      +list keeps answering in under a second while the +new-remote-window is
+#      still waiting on the renew, and when the stalled renew finally fails with
+#      no env token the verb still says "not signed in" without dialing.
 #   7. account tier E2E: with a fresh session, +new-remote-window WITHOUT
 #      --token dials a live relay+agent (needs go + ghoztty-agent).
 #   7b. T713: signing out CLOSES that account-backed window, leaves a local
@@ -161,6 +165,7 @@ function Test-PortFree([int]$port) {
 if ($FakeAPort -eq 0) { $FakeAPort = Get-FreePort }
 if ($FakeBPort -eq 0) { $FakeBPort = Get-FreePort }
 if ($RelayPort -eq 0) { $RelayPort = Get-FreePort }
+$StallPort = Get-FreePort
 
 $AccountStore = "$tmp\account.dat"
 # The device credential and the pending-revocation record (T1424) live side by
@@ -360,6 +365,32 @@ function Start-FakeRelay($port, $tok, $ttl, $renewTok, $hitsFile, $nonce) {
         }
     } -ArgumentList $port, $tok, $ttl, $renewTok, $hitsFile, $nonce, $pidFile
     $null = $script:relayJobs.Add(@{ Job = $job; PidFile = $pidFile; Label = "fake relay on $port" })
+    return $job
+}
+
+# T3167: a relay that accepts and then says NOTHING for $stallSec seconds before
+# hanging up - the shape of a slow or wedged relay mid-renew. Every accept is
+# logged to $hitsFile so the harness can see the renew reached it.
+function Start-StallRelay($port, $stallSec, $hitsFile) {
+    $pidFile = "$hitsFile.pid"
+    Remove-Item $pidFile -ErrorAction SilentlyContinue
+    $job = Start-Job -ScriptBlock {
+        param($port, $stallSec, $hitsFile, $pidFile)
+        Set-Content -Path $pidFile -Value $PID
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
+        $listener.Start()
+        while ($true) {
+            if (-not $listener.Pending()) { Start-Sleep -Milliseconds 25; continue }
+            $client = $listener.AcceptTcpClient()
+            foreach ($try in 1..20) {
+                try { [IO.File]::AppendAllText($hitsFile, "accept $([DateTime]::UtcNow.ToString('o'))`r`n"); break }
+                catch { Start-Sleep -Milliseconds 25 }
+            }
+            Start-Sleep -Seconds $stallSec
+            try { $client.Close() } catch {}
+        }
+    } -ArgumentList $port, $stallSec, $hitsFile, $pidFile
+    $null = $script:relayJobs.Add(@{ Job = $job; PidFile = $pidFile; Label = "stall relay on $port" })
     return $job
 }
 
@@ -778,6 +809,50 @@ try {
                 [Security.Cryptography.ProtectedData]::Unprotect($raw, $null, 'CurrentUser'))
         } catch {}
         Assert "rotated token persisted" ($plain -match [regex]::Escape($RenewedTok))
+    }
+
+    "== 6b: a renew against a STALLED relay does not freeze the GUI (T3167)"
+    $HitsStall = "$tmp\hits-stall.log"
+    Remove-Item $HitsStall -ErrorAction SilentlyContinue
+    $null = Start-StallRelay $StallPort 8 $HitsStall
+    $stallUp = $false
+    foreach ($i in 1..40) {
+        if (-not (Test-PortFree $StallPort)) { $stallUp = $true; break }
+        Start-Sleep -Milliseconds 100
+    }
+    Assert "stall relay listening on $StallPort" $stallUp
+    if ($stallUp) {
+        # Near expiry, stored relay = the staller: the account tier must renew
+        # there. No env token, so a failed renew leaves no fallback.
+        Write-AccountStore $SessTok 30 "http://127.0.0.1:$StallPort"
+        $savedEnvTok = $env:GHOSTTY_RELAY_TOKEN
+        $env:GHOSTTY_RELAY_TOKEN = $null
+        $rw = Start-Process -FilePath cmd.exe -WindowStyle Hidden -PassThru `
+            -ArgumentList "/c `"`"$Exe`" +new-remote-window --relay=$FakeBBase --device=zzz > `"$tmp\stallopen.out`" 2>&1`""
+        $null = $rw.Handle   # before any wait, or ExitCode reads empty
+        # Wait until the renew is actually parked at the relay, so the probe
+        # below measures the GUI DURING the stall (positive control: without
+        # the accept, a fast +list proves nothing).
+        $accepted = $false
+        foreach ($i in 1..50) {
+            if ((Get-Hits $HitsStall) -match 'accept') { $accepted = $true; break }
+            Start-Sleep -Milliseconds 100
+        }
+        Assert "the renew reached the stalled relay (positive control)" $accepted
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        $listCode = Run-Cli '+list' 'stalllist.out' 10
+        $sw.Stop()
+        $stillWaiting = -not $rw.HasExited
+        "  +list during the stalled renew: exit=$listCode in $($sw.ElapsedMilliseconds) ms (verb still waiting: $stillWaiting)"
+        Assert "+list answered during the stalled renew" ($listCode -eq 0)
+        Assert "+list answered in under 1 s while the renew stalls" ($sw.ElapsedMilliseconds -lt 1000)
+        Assert "the +new-remote-window was still waiting on the renew at the probe" $stillWaiting
+        if (-not $rw.WaitForExit(40000)) { Stop-Process -Id $rw.Id -Force -ErrorAction SilentlyContinue }
+        $stallOut = Get-Out 'stallopen.out'
+        Assert "a failed renew with no env token still refuses 'not signed in'" (
+            $rw.ExitCode -ne 0 -and $stallOut -match 'not signed in: sign in from the machine chooser')
+        Assert "...and never dialed (no 'failed to reach')" (-not ($stallOut -match 'failed to reach'))
+        $env:GHOSTTY_RELAY_TOKEN = $savedEnvTok
     }
 
     "== 7: account tier -> +new-remote-window with NO --token (live relay+agent)"

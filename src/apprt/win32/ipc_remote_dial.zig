@@ -8,12 +8,15 @@
 //!
 //! The verb is now three hops, and only the outer two touch the GUI thread:
 //!
-//!   1. GUI thread — the handler validates the flags and resolves the relay
-//!      token exactly as before (every refusal it can make, it still makes
-//!      before any dial), then hands the listener a `Job` instead of a reply.
-//!   2. A worker thread — dials (`dial` below is supplied by the caller) and
-//!      records the outcome. The listener that owns the client's connection
-//!      waits for it; the GUI thread keeps pumping.
+//!   1. GUI thread — the handler validates the flags and picks the relay
+//!      token's tier (every refusal it can make without the network, it still
+//!      makes before any dial), then hands the listener a `Job` instead of a
+//!      reply.
+//!   2. A worker thread — resolves the signed-in account's relay session token
+//!      when that tier applies (a renewal is an HTTP round trip to the relay,
+//!      T3167), dials (`dial` below is supplied by the caller) and records the
+//!      outcome. The listener that owns the client's connection waits for it;
+//!      the GUI thread keeps pumping.
 //!   3. GUI thread — the listener posts the job back, and the window is opened
 //!      through the one shared open tail, or the failure is answered in the
 //!      same words it always was.
@@ -41,8 +44,25 @@ const dial_failure = @import("dial_failure.zig");
 /// Which machine to dial. Strings are owned by the job.
 pub const Target = union(enum) {
     tcp: struct { host: []const u8, port: u16 },
-    relay: struct { base: []const u8, device: []const u8, token: []const u8 },
+    relay: struct {
+        base: []const u8,
+        device: []const u8,
+        /// The bearer. With `resolve_account` set it is only the FALLBACK
+        /// (the env tier, or "" when there is none): the worker replaces it
+        /// with the signed-in account's session token when one resolves
+        /// (`useAccountToken`).
+        token: []const u8,
+        /// Resolve the account tier on the dial worker (T3167): it may renew
+        /// the session token over HTTP, which must not run on the GUI thread.
+        resolve_account: bool = false,
+    },
 };
+
+/// The refusal a relay dial with no credential at all gets — the one the
+/// handler answered on the GUI thread before T3167, byte for byte (it is now
+/// also the answer when the account tier fails on the worker and nothing is
+/// left to fall back to).
+pub const not_signed_in_message = "not signed in: sign in from the machine chooser (ctrl+shift+n), pass --token=, or set GHOSTTY_RELAY_TOKEN to open relay windows";
 
 /// The window options the open tail needs. Strings owned by the job; null is
 /// absent.
@@ -64,9 +84,13 @@ pub const Outcome = enum {
     unreachable_machine,
     /// Answered, and disagrees about the protocol.
     incompatible,
+    /// Never dialed: the account tier resolved nothing on the worker and there
+    /// was no fallback token (T3167). Answered with `not_signed_in_message`.
+    not_signed_in,
 };
 
 pub fn outcomeFor(err: anyerror) Outcome {
+    if (err == error.NotSignedIn) return .not_signed_in;
     return switch (dial_failure.classify(err)) {
         .incompatible => .incompatible,
         .unreachable_machine, .unauthorized => .unreachable_machine,
@@ -109,6 +133,7 @@ pub fn Job(comptime Transport: type) type {
                     .base = try dupeTracked(alloc, &arena, r.base),
                     .device = try dupeTracked(alloc, &arena, r.device),
                     .token = try dupeTracked(alloc, &arena, r.token),
+                    .resolve_account = r.resolve_account,
                 } },
             };
             const owned_options: Options = .{
@@ -121,6 +146,23 @@ pub fn Job(comptime Transport: type) type {
             };
             self.* = .{ .alloc = alloc, .target = owned_target, .options = owned_options };
             return self;
+        }
+
+        /// Worker side, before the dial (T3167): apply the account tier's
+        /// result. `account` is the resolved session token, owned by
+        /// `self.alloc` (null when the account resolved nothing); it replaces
+        /// the fallback token and the job owns it from here on. Returns the
+        /// bearer to dial with, or `error.NotSignedIn` when neither tier
+        /// produced one. Only the worker touches the target until `finish`,
+        /// and the listener reads it only after `done`.
+        pub fn useAccountToken(self: *Self, account: ?[]u8) error{NotSignedIn}![]const u8 {
+            const r = &self.target.relay;
+            if (account) |tok| {
+                self.alloc.free(r.token);
+                r.token = tok;
+            }
+            if (r.token.len == 0) return error.NotSignedIn;
+            return r.token;
         }
 
         /// Worker side: record the dial's result and wake the listener.
@@ -186,6 +228,7 @@ pub fn failureMessage(buf: []u8, target: Target, outcome: Outcome) error{NoSpace
             else => std.fmt.bufPrint(buf, "failed to reach {s}:{d}: the agent is not running or not reachable", .{ t.host, t.port }),
         },
         .relay => |r| switch (outcome) {
+            .not_signed_in => std.fmt.bufPrint(buf, "{s}", .{not_signed_in_message}),
             .incompatible => std.fmt.bufPrint(buf, "incompatible Ghoztty version on {s} (via relay {s}): update one side", .{ r.device, r.base }),
             else => std.fmt.bufPrint(buf, "failed to reach {s} via relay {s}: the agent is not running or not reachable", .{ r.device, r.base }),
         },
@@ -303,5 +346,42 @@ test "failure messages are byte-identical to the pre-T3022 handler's" {
     try testing.expectEqualStrings(
         "incompatible Ghoztty version on box (via relay https://relay.test): update one side",
         try failureMessage(&buf, relay, .incompatible),
+    );
+}
+
+test "the account tier resolved on the worker replaces the fallback token (T3167)" {
+    const J = Job(FakeTransport);
+    const job = try J.create(testing.allocator, .{ .relay = .{ .base = "b", .device = "d", .token = "env-tok", .resolve_account = true } }, .{});
+    defer {
+        job.release();
+        job.release();
+    }
+    try testing.expect(job.target.relay.resolve_account);
+    const tok = try job.useAccountToken(try testing.allocator.dupe(u8, "account-tok"));
+    try testing.expectEqualStrings("account-tok", tok);
+    // The job owns it now: the last release frees it (the leak check proves it).
+    try testing.expectEqualStrings("account-tok", job.target.relay.token);
+}
+
+test "a failed account tier falls back to the env token, and refuses with none (T3167)" {
+    const J = Job(FakeTransport);
+    const with_env = try J.create(testing.allocator, .{ .relay = .{ .base = "b", .device = "d", .token = "env-tok", .resolve_account = true } }, .{});
+    try testing.expectEqualStrings("env-tok", try with_env.useAccountToken(null));
+    with_env.release();
+    with_env.release();
+
+    const none = try J.create(testing.allocator, .{ .relay = .{ .base = "b", .device = "d", .token = "", .resolve_account = true } }, .{});
+    defer {
+        none.release();
+        none.release();
+    }
+    try testing.expectError(error.NotSignedIn, none.useAccountToken(null));
+    none.finish(error.NotSignedIn);
+    try testing.expectEqual(Outcome.not_signed_in, none.outcome);
+    var buf: [512]u8 = undefined;
+    // Byte-identical to the refusal the GUI-thread handler made before T3167.
+    try testing.expectEqualStrings(
+        "not signed in: sign in from the machine chooser (ctrl+shift+n), pass --token=, or set GHOSTTY_RELAY_TOKEN to open relay windows",
+        try failureMessage(&buf, none.target, none.outcome),
     );
 }

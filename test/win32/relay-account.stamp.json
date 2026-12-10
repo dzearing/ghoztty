@@ -1,22 +1,22 @@
 {
     "guard":  "relay-account",
     "script":  "test/win32/relay-account.ps1",
-    "generated":  "2026-12-09T16:39:37-08:00",
-    "commit":  "fcdd11d8e1",
+    "generated":  "2026-12-10T10:43:40-08:00",
+    "commit":  "e054362422",
     "uncommitted":  [
-                        "src/remote/relay_signin.zig",
-                        "src/remote/relay_suspend.zig"
+                        "src/remote/relay_account.zig",
+                        "test/win32/relay-account.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/relay_signout.zig":  "994dc25858584da4db9520c7933cb40ddff6b1b9ed803117bf7a7867689114ed",
                   "src/apprt/win32/RelayAccountRow.zig":  "e7099e06abcbebe70843d10aa90200908ddd471accecb387db477a9d31e30650",
-                  "src/remote/relay_account.zig":  "c678bd4b41c89909a09b36cde331b8fe7cc64d194dda83c8eea988016c52125d",
+                  "src/remote/relay_account.zig":  "350ce4d82a9f511cba58bd3e4a29e8713494006087aeb86c6ea0a7fde79ca9ab",
                   "src/remote/relay_revoke_pending.zig":  "9f411c608f6002f393cf1167038837795c75f22ca4a85a9dbace683cd345cdec",
                   "src/remote/relay_signin.zig":  "dd7599c96a512da29d765a17292fad6aba6f770e1c28ef0bff48c922819f5a63",
                   "src/remote/relay_suspend.zig":  "07680117e26f24a789a79e9d6328969d9c39c3aa8278652958f765c6fe6a63d8",
-                  "test/win32/relay-account.ps1":  "aeda41ced1deeedcf6a9a0c1cbd0d9caafff4b1c341a6bb521eaedd6ca5bbdbf"
+                  "test/win32/relay-account.ps1":  "e43a1894e4d633cfe5d687eb21839f9e3e82e79da68420497157d659d97dbfb4"
               },
     "code":  {
-                 "test/win32/relay-account.ps1":  "code1:097d1b2f014cf1973d51dc9ca3d76994b0121c5f3d03890cdfef9d28c0708df4"
+                 "test/win32/relay-account.ps1":  "code1:e539f99b237edcf652c2f34c1a9baca86a2dcdf3c6bf7406cfa6a4e839d02ac5"
              }
 }

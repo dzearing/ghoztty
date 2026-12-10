@@ -1,11 +1,11 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-12-10T07:52:36-08:00",
-    "commit":  "4d4a125cc6",
+    "generated":  "2026-12-10T11:03:23-08:00",
+    "commit":  "e054362422",
     "uncommitted":  [
-                        "src/apprt/win32/ipc_pipe_io.zig",
-                        "src/apprt/win32/IpcServer.zig"
+                        "src/apprt/win32/ipc_remote_dial.zig",
+                        "src/apprt/win32/ipc_remote_window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -186,8 +186,8 @@
                   "src/apprt/win32/ipc_list.zig":  "8f5177ffa7db53ee5a09df18c64c274a394c324be344f0adbd14407ce00eaea4",
                   "src/apprt/win32/ipc_pipe_io.zig":  "c3441f2df0127a59cc126bd20f95c953d266664b2136ac21cb3d667ebaf37f6e",
                   "src/apprt/win32/ipc_rearrange.zig":  "18c47591814fe4c6cb3d66e29aed1c6cbbc3e83ec66f25b0a2a57c22eae87802",
-                  "src/apprt/win32/ipc_remote_dial.zig":  "87f7119dccf90660a3d9a18c7c8a303005fb5a7af3bec2d67596e92d35f94ebb",
-                  "src/apprt/win32/ipc_remote_window.zig":  "76e29d6164e95daebffdab396f0a2208582a241fd3c783f914f497fc7cd317a1",
+                  "src/apprt/win32/ipc_remote_dial.zig":  "f356cddd97c4a7d61ec648058fa60548e8e984a5d4ab9f1d5466887eb0639008",
+                  "src/apprt/win32/ipc_remote_window.zig":  "775a36b4305cddfd158a91268be894e65d8d99c023f6186de76e0cd310f99189",
                   "src/apprt/win32/ipc_report_problem.zig":  "a348c99d717d93d4d75c0132bcc229df1fa80842bdd0a3602e450e6b9fee9231",
                   "src/apprt/win32/ipc_restart_pane.zig":  "1765c3c5a4c394f854e2624118f54a8086573dd48d5ca983e0df5b80d301d764",
                   "src/apprt/win32/ipc_session_await.zig":  "b5ebabde04e3dde8c9b3a9030b538145c91775bb8eb1eef17e420bff7b7e0b39",

@@ -30,9 +30,12 @@ const log = std.log.scoped(.win32_ipc);
 /// byte-match; the relay path takes precedence when both are present;
 /// `--name` registers the window for later targeting.
 ///
-/// The DIAL does not run here (T3022). This handler validates and resolves the
-/// token — every refusal it can make, it makes before any dial, as before — and
-/// leaves a `RemoteDialJob` in `app.ipc_remote_dial`. The IPC listener dials it
+/// The DIAL does not run here (T3022), and neither does the account tier's
+/// token resolution (T3167): renewing a near-expiry relay session token is an
+/// HTTP round trip to the relay, and against a stalled relay it froze every
+/// window for that request. This handler validates and picks the token's tier —
+/// every refusal it can make without the network, it makes before any dial, as
+/// before — and leaves a `RemoteDialJob` in `app.ipc_remote_dial`. The IPC listener dials it
 /// on a worker while the GUI thread keeps pumping, then hands it back to
 /// `finishRemoteWindow`, which opens the window and writes the reply. A dial to
 /// a black-holed host used to freeze every window for the OS connect timeout
@@ -96,12 +99,26 @@ pub fn handleNewRemoteWindow(ctx: Context, request: Request) Allocator.Error!?[]
         // Token tiers: explicit --token, then the signed-in account (relay
         // session token), then the GUI's env. A tokenless relay dial is a
         // guaranteed 401 — refuse BEFORE dialing (Mac rule).
-        const token = nonEmpty(args.token) orelse resolveAccountToken(arena) orelse resolveEnvToken(arena) orelse {
-            return try errorResponse(
-                ctx.alloc,
-                "not signed in: sign in from the machine chooser (ctrl+shift+n), pass --token=, or set GHOSTTY_RELAY_TOKEN to open relay windows",
-                .{},
-            );
+        //
+        // The account tier is only DECIDED here (`isSignedIn` is a file
+        // check); its token is resolved on the dial worker, because it may
+        // renew over HTTP (T3167). The env token rides along as its fallback,
+        // so a refused renewal still falls through to it, and with neither the
+        // worker answers the same "not signed in" refusal without dialing.
+        if (nonEmpty(args.token)) |explicit| {
+            break :target .{ .relay = .{ .base = relay.?, .device = device.?, .token = explicit } };
+        }
+        const env_token = resolveEnvToken(arena);
+        if (isAccountSignedIn(arena)) {
+            break :target .{ .relay = .{
+                .base = relay.?,
+                .device = device.?,
+                .token = env_token orelse "",
+                .resolve_account = true,
+            } };
+        }
+        const token = env_token orelse {
+            return try errorResponse(ctx.alloc, "{s}", .{ipc_remote_dial.not_signed_in_message});
         };
         break :target .{ .relay = .{ .base = relay.?, .device = device.?, .token = token } };
     } else .{ .tcp = .{ .host = args.host.?, .port = args.port } };
@@ -140,8 +157,14 @@ pub fn runRemoteDial(job: *RemoteDialJob) void {
             }
         },
         .relay => |r| {
+            // The account tier, off the GUI thread (T3167): a near-expiry
+            // session token is renewed at the relay here.
+            const token = if (r.resolve_account)
+                job.useAccountToken(resolveAccountTokenOwned(alloc)) catch |err| return job.finish(err)
+            else
+                r.token;
             const d = alloc.create(relay_dial.Dialed) catch return job.finish(error.OutOfMemory);
-            if (relay_dial.dial(alloc, r.base, r.device, r.token, .raw)) |ok| {
+            if (relay_dial.dial(alloc, r.base, r.device, token, .raw)) |ok| {
                 d.* = ok;
                 job.finish(Window.RemoteDialed{ .relay = d });
             } else |err| {
@@ -217,6 +240,23 @@ pub fn resolveAccountToken(arena: Allocator) ?[]const u8 {
         }
         return null;
     };
+}
+
+/// Whether the account tier applies at all: an account is stored. A file
+/// check, cheap enough for the GUI thread (no decrypt, no network).
+pub fn isAccountSignedIn(arena: Allocator) bool {
+    const path = relay_account.accountPath(arena) catch return false;
+    return relay_account.isSignedIn(arena, path);
+}
+
+/// `resolveAccountToken` for a caller that keeps the token past an arena: the
+/// result is owned by `alloc` (caller frees). Runs on the `+new-remote-window`
+/// dial worker (T3167) — it may renew over HTTP.
+pub fn resolveAccountTokenOwned(alloc: Allocator) ?[]u8 {
+    var arena_state = std.heap.ArenaAllocator.init(alloc);
+    defer arena_state.deinit();
+    const tok = resolveAccountToken(arena_state.allocator()) orelse return null;
+    return alloc.dupe(u8, tok) catch null;
 }
 
 /// The env tier of relay token resolution: `GHOSTTY_RELAY_TOKEN` (empty ⇒
