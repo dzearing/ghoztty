@@ -711,6 +711,11 @@ resize_held: bool = false,
 snap_notify_hwnd: ?w32.HWND = null,
 /// BGRA bottom-up pixels, snap_req_w * snap_req_h * 4 (guarded).
 snap_buffer: []u8 = &.{},
+/// The carousel heartbeat is capturing this pane over and over (T3144), so
+/// `heroSnapPublish` keeps `snap_buffer` between captures instead of freeing
+/// and re-allocating it every 150 ms. Set by `heroSnapTick`, cleared by
+/// `releaseSnapshot` (hero mode ending, a glide landing). GUI thread only.
+snap_repeating: bool = false,
 /// Bumped on every completed capture (guarded). The GUI-side DIB cache
 /// syncs only when this differs from snap_dib_seq.
 snap_seq: u32 = 0,
@@ -3067,6 +3072,9 @@ fn snapRequest(self: *Surface, w: u32, h: u32, exact: bool) void {
                 self.snap_buffer = &.{};
                 return;
             };
+            // hero-mode.ps1's oracle (T3144): a carousel up and quiet
+            // allocates none of these per capture.
+            log.debug("snap buffer alloc hwnd={?} len={d}", .{ self.hwnd, len });
         }
         self.snap_req_w = w;
         self.snap_req_h = h;
@@ -3093,6 +3101,7 @@ pub fn heroSnapTick(
 ) bool {
     if (!sched.shouldCapture(now_ms, .terminal, self.snap_tick_ms, null, false)) return false;
     self.snap_tick_ms = now_ms;
+    self.snap_repeating = true;
     self.heroSnapRequest(w, h);
     return true;
 }
@@ -3262,8 +3271,10 @@ pub fn heroSnapPublish(self: *Surface) bool {
     // The pixels live in the DIB now (T3001): the buffer is only the
     // renderer's landing zone, and a pane-sized one is 4 bytes a pixel kept
     // for nothing. A request already pending keeps it - the renderer is
-    // about to write into it.
-    if (!self.snap_requested.load(.acquire)) self.freeSnapBufferLocked();
+    // about to write into it - and so does hero mode's repeating capture,
+    // which would otherwise allocate and free it every 150 ms (T3144).
+    if (!hero_snap_schedule.keepLandingBuffer(self.snap_requested.load(.acquire), self.snap_repeating))
+        self.freeSnapBufferLocked();
     return true;
 }
 
@@ -3286,6 +3297,7 @@ pub fn releaseSnapshot(self: *Surface) void {
     self.snap_req_w = 0;
     self.snap_req_h = 0;
     self.snap_req_exact = false;
+    self.snap_repeating = false;
     self.freeSnapBufferLocked();
     // A WM_APP_HERO_SNAP still in the queue finds nothing new to publish.
     self.snap_dib_seq = self.snap_seq;

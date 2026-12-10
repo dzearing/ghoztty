@@ -80,6 +80,22 @@ pub fn settledIntervalMs(kind: PaneKind) i64 {
     };
 }
 
+/// Whether a terminal pane keeps its snapshot landing buffer after the GUI
+/// thread has copied a capture out of it into the tile's DIB (T3144).
+///
+/// The buffer is only where the renderer drops the pixels; once they are in
+/// the DIB a one-shot capture (a glide, a drag ghost) has no further use for
+/// it, and at pane size it is 4 bytes a pixel held for nothing (T3001). Hero
+/// mode is different: it re-captures every tile every 150 ms, so freeing
+/// after each publish meant allocating and freeing a tile-sized buffer per
+/// tile seven times a second for as long as the carousel was up. A repeating
+/// capture keeps it, and hero mode ending (`releaseSnapshot`) gives it back.
+/// A request already pending keeps it too: the renderer is about to write
+/// into it.
+pub fn keepLandingBuffer(request_pending: bool, repeating: bool) bool {
+    return request_pending or repeating;
+}
+
 pub const Scheduler = struct {
     /// When the user last did something in this window, or null for never.
     last_interaction_ms: ?i64 = null,
@@ -375,4 +391,14 @@ test "foreign input counts only when it was ours and was not pointer drift" {
     try testing.expect(!foreignInputIsInteraction(false, true, false));
     try testing.expect(!foreignInputIsInteraction(true, false, false));
     try testing.expect(!foreignInputIsInteraction(true, true, true));
+}
+
+test "hero mode keeps the snapshot landing buffer between captures (T3144)" {
+    // One-shot capture, nothing pending: the pixels are in the DIB, give it back.
+    try testing.expect(!keepLandingBuffer(false, false));
+    // A request is already pending: the renderer is about to write into it.
+    try testing.expect(keepLandingBuffer(true, false));
+    // Hero mode's repeating capture: kept between its 150 ms captures.
+    try testing.expect(keepLandingBuffer(false, true));
+    try testing.expect(keepLandingBuffer(true, true));
 }

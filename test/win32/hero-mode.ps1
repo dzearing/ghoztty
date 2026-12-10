@@ -575,6 +575,25 @@ for ($t = 0; $t -lt 5 -and -not $sigChanged; $t++) {
 Write-Host "INFO  hidden-tile refresh: changed=$sigChanged pad-control-moved=$padMoved"
 Assert $sigChanged "the HIDDEN pane's own carousel tile visibly updates while a busy TUI runs in it, with the static side padding unchanged across the same frames (pad moved in $padMoved pairs)"
 
+# --- Phase 1a (T3144): the carousel re-captures without re-allocating --------
+# Hero mode re-captures every tile every 150 ms. Each capture used to free the
+# pane's snapshot landing buffer once its pixels reached the tile's DIB, so the
+# next one allocated it again, for as long as the carousel was up (negative
+# control on this box: 13 allocations in the 2 s window below; 0 with the fix). The buffer is now kept while the capture repeats
+# and given back when hero mode ends. Scored from the debug log: over a quiet
+# 2 s window (no input, so the heartbeat captures at full cadence - the tile
+# change just above proves it is capturing) the `snap buffer alloc` count may
+# move by a size change or two, never by one per capture.
+if ($haveLog) {
+    $allocBefore = @(Select-String -Path $errlog -Pattern 'snap buffer alloc').Count
+    Start-Sleep -Milliseconds 2000   # settle: a fixed measurement window - the count of allocations ACROSS it is the verdict, there is no condition to wait for
+    $allocAfter = @(Select-String -Path $errlog -Pattern 'snap buffer alloc').Count
+    $allocDelta = $allocAfter - $allocBefore
+    Write-Host "INFO  snapshot landing buffer allocations over 2 s of carousel: $allocDelta (before=$allocBefore)"
+    Assert ($allocBefore -ge 1) "the landing-buffer allocation oracle is wired: hero mode's first captures logged 'snap buffer alloc' ($allocBefore)"
+    Assert ($allocDelta -le 2) "hero mode keeps each tile's landing buffer between its 150 ms captures (T3144): $allocDelta allocations in 2 s (the per-capture shape measured 13)"
+}
+
 # --- Phase 1b (T1423): interaction in the HERO pane pauses thumbnail capture --
 # A capture is a synchronous GPU readback on the pane's own renderer thread
 # (and, for a viewer, a full-page paint in the browser process), so one landing
