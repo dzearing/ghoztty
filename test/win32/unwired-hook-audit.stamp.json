@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-09T23:17:14-08:00",
-    "commit":  "357ed94b90",
+    "generated":  "2026-12-10T06:29:12-08:00",
+    "commit":  "0277fe2bcb",
     "uncommitted":  [
 
                     ],
@@ -1151,7 +1151,7 @@
                   "src/simd/main.zig":  "f52a8e47a679baeb9e82dbfd2203f03752694bf2493f72bd16d6f3fa846e983d",
                   "src/simd/vt.zig":  "afc1dc1f039f6cd2f6233154d39ceb32d640101bc48aa01e60d7da4c3c31b500",
                   "src/stb/main.zig":  "c3c85b2c626d27de603c1c13b56802a2ed2d5a5717abbc5fb76bb142f5e470ec",
-                  "src/Surface.zig":  "0b2655627150bc4b9346926218bd52851c82188a45eb562e7ae4e01ca475f7d0",
+                  "src/Surface.zig":  "58025e00c6c419baa7dde3f125c609a68b99725559b07fadc2d0a6075ea74d2d",
                   "src/surface_mouse.zig":  "3e8ca84731b6923de31644d02ac0c82422c45d8c73c89a2c92e44d4612d0a3a1",
                   "src/synthetic/Bytes.zig":  "d6817ffca0b222dc78e9e4048660bdc3882aa544b9f374651ffa892526c99222",
                   "src/synthetic/cli.zig":  "a0e3a4a708c4ffaee0ba3c17d4fa60d3f3b1e5265573cdd9bd89a679f87d33fb",
@@ -1620,7 +1620,7 @@
                   "test/win32/palette-grid-size.ps1":  "503b63cbcb1bc6763c2d2800245923385ce4a4b5bb5a8e1649e5ddfe48f265b1",
                   "test/win32/palette-jump.ps1":  "ee11e403b39036691fbaf1f12aab1820f9a98ca96fc0d9a04f94e50200c1d7a7",
                   "test/win32/palette-order.ps1":  "1e6dad0a6262fdbd9261b64934605647d120c71f6c96c3e74d111a612401f509",
-                  "test/win32/palette-shell-pick.ps1":  "27fb59f9428fa25200a43c27e3f45ad1eb59e728f3be37095a13b5f92a2edd22",
+                  "test/win32/palette-shell-pick.ps1":  "80b70c06558fab7be94b93084b64856ffed1a687f7c52647edab6ed7e92165e5",
                   "test/win32/pane-banner.ps1":  "459c8e4223ccd3137175f4f77478fd597089a6c26a0d1b36617da071f6b49611",
                   "test/win32/pane-busy-light.ps1":  "e9153eef62564b4ee031d02ad2b7c8f989c5884a683c65387d3b606752eb1512",
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
