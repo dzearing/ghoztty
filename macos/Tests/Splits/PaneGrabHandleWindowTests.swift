@@ -16,6 +16,11 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct PaneGrabHandleWindowTests {
+    /// The hover grab handle exists only without the pane header.
+    init() {
+        Ghostty.Config.paneHeaderOverride = false
+    }
+
     private func settle(_ seconds: TimeInterval = 0.4) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }

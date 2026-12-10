@@ -12,6 +12,9 @@ struct ViewerSplitLeaf: View {
     /// Whether the pane is a glass sheet (`macos-pane-glass`). Passed in, not
     /// read from the environment, so the leaf can be hosted on its own.
     var isOnGlass = false
+    /// Whether the hover grab handle shows: not when the pane wears a header
+    /// (`macos-pane-header`), which is its drag handle.
+    var showsGrabHandle = true
 
     var body: some View {
         ViewerRepresentable(viewerView: viewerView)
@@ -22,7 +25,9 @@ struct ViewerSplitLeaf: View {
             // The same hover grab handle a terminal has: drag a viewer onto
             // the pane sidebar, into another split, or out to a new window
             // without entering rearrange mode.
-            .overlay { ViewerGrabHandle(viewerView: viewerView) }
+            .overlay {
+                if showsGrabHandle { ViewerGrabHandle(viewerView: viewerView) }
+            }
     }
 }
 

@@ -410,6 +410,21 @@ extension Ghostty {
             return v
         }
 
+        /// Tests only: `macos-pane-header` as a suite needs it, whatever the
+        /// config file the test host loaded says. Set before opening windows.
+        nonisolated(unsafe) static var paneHeaderOverride: Bool?
+
+        /// `macos-pane-header`: every pane wears a header (title, banner
+        /// toggle, ⋯ menu, ✕) that is also its drag handle and tab strip.
+        var macosPaneHeader: Bool {
+            if let override = Self.paneHeaderOverride { return override }
+            guard let config = self.config else { return true }
+            var v = true
+            let key = "macos-pane-header"
+            _ = ghostty_config_get(config, &v, key, UInt(key.lengthOfBytes(using: .utf8)))
+            return v
+        }
+
         /// Whether panes are glass sheets: `macos-pane-glass`, which only
         /// means anything in the elevated style. The renderer applies the
         /// same rule (it stops drawing the terminal's background).

@@ -467,7 +467,10 @@ extension Ghostty {
                 // top Z-index os it isn't faded by the unfocused overlay.
                 //
                 // This is disabled except on macOS because it uses AppKit drag/drop APIs.
-                SurfaceGrabHandle(surfaceView: surfaceView)
+                // A pane with a header (`macos-pane-header`) is dragged by it.
+                if !ghostty.config.macosPaneHeader {
+                    SurfaceGrabHandle(surfaceView: surfaceView)
+                }
                 #endif
             }
             // A cleared banner: one set again later starts fresh. Keyed to

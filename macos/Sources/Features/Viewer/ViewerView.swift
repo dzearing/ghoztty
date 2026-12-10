@@ -943,6 +943,17 @@ final class ViewerView: NSView, Codable, ObservableObject {
         BannerLinkOpener(anchor: self).revealInFinder(fileURL)
     }
 
+    /// What "Open in Browser" (the pane header's menu) hands the default
+    /// browser: the website on show, or a local HTML file — something a
+    /// browser renders as this pane does. Nil for markdown, code, images and
+    /// diffs, which a browser would show as source or download.
+    var browserURL: URL? {
+        switch mode {
+        case .web(let url), .html(let url): return url
+        case .markdown, .code, .image, .diff: return nil
+        }
+    }
+
     /// A typed address that names a local file rather than a website: an
     /// explicit `file://`, or a path starting at root or at the home dir.
     /// (A bare word like "docs" is treated as a hostname, as in a browser.)

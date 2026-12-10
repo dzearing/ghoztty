@@ -1,0 +1,71 @@
+# Pane header (`macos-pane-header`)
+
+Every pane wears a header (default `true`): its title on the left and, on the
+right, ⋯ (a menu of pane commands) and ✕. Read before touching
+`PaneHeaderBar` / `PaneHeaderCommands` (`Features/Splits/PaneHeader*.swift`)
+or anything that sits at the top of a pane. Approved mock:
+`temp/mocks/pane-header/index.html` (look AND motion).
+
+## Layout
+
+- **30pt** (`PaneHeaderMetrics.height`) at the top of the pane's card, above
+  its content: real layout space, so turning the setting on or off resizes
+  every terminal once. The band is a faint lift over the pane's glass, a
+  little brighter on the focused pane, with a hairline under it
+  (`PaneHeaderPalette`).
+- The **hidden stashed-pane slots reserve the same 30pt** (`PaneGrid.slot`),
+  or a stashed pane would come back a different size. Test:
+  `aStashedPaneComesBackAtItsSize`.
+- A minimized blade fades the header out with the content; the blade keeps
+  its vertical title.
+- `macos-pane-header = false` keeps the look without headers: the hover grab
+  handle, and the rearrange-mode header (`PaneHeaderView`) in rearrange mode.
+  With the header on, rearrange mode needs no header of its own.
+
+## Title
+
+`PaneHeaderText.title` is `PaneView.displayLabel` — the name the pane sidebar
+and a stacked strip give the pane: the name the user gave it, else its
+banner's title (banners.md → "names its pane"), else the terminal's or page's
+own title. One rule, so the header, the strip and the sidebar never disagree.
+The dim second part (`PaneHeaderText.secondary`) is a terminal's directory
+(`~` for home) or a viewer's host or file name, dropped when it only repeats
+the title. The kind glyph is the sidebar's icon set (`PaneSidebarIcon`).
+
+## Clicks
+
+- The header band is the pane's **drag handle** (`PaneDragSource`, the same
+  drag the grab handle started — see pane-rearrange.md); the hover grab handle
+  stands down while headers show (`SurfaceGrabHandle`, `ViewerSplitLeaf`).
+- A **click** focuses the pane, synchronously (`PaneHeaderCommands.focus`):
+  `Ghostty.moveFocus` lands a turn later, after a double-click's minimize,
+  and would bring the blade straight back out.
+- A **double-click** minimizes the pane into a blade
+  (`BaseTerminalController.minimizePane`): its row collapses by one on the
+  pane's side, the same restack a gutter drag makes, and the caret moves to
+  the nearest pane on show. Only a pane at an end of its row's run can be a
+  strip (a run is contiguous); elsewhere the double-click focuses and the
+  menu item is disabled.
+- **Right-click** opens the ⋯ menu.
+
+## ⋯ menu
+
+Every item runs an existing command on the header's pane
+(`PaneHeaderCommands.menu`), with the keybind the config gives that action
+shown beside it: Rename Pane…, Set Banner…, Pane Color… (terminals); Split
+Right / Split Down; Minimize to Blade; Hero Mode; Move to New Window
+(disabled on a window's last pane, `PaneMoveCoordinator.canPopOut`); Stash
+Pane; Copy Pane ID / Clear Scrollback (terminals) or Open in Browser (a
+website or HTML file, `ViewerView.browserURL`), Reveal in Finder, Copy
+Address (viewers); Close Pane.
+
+## ✕
+
+Closes the pane as Cmd-W does: confirmed when something is running, a
+window's last pane closes the window (`closeSurface`).
+
+## Tests
+
+`PaneHeaderWindowTests` (real windows, real NSEvents through
+`NSWindow.sendEvent`; set `Ghostty.Config.paneHeaderOverride` to pin the
+setting in a suite — the grab-handle suites pin it off).

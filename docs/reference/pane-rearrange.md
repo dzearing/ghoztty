@@ -18,6 +18,12 @@ below it and the content below that, so entering and leaving the mode
 **resizes every terminal in the window** (one `SIGWINCH` and redraw each way).
 That is deliberate — a header that occludes nothing costs a reflow.
 
+**With `macos-pane-header` on (the default) every pane always wears a header
+that is its drag handle** ([pane-header.md](pane-header.md)); rearrange mode
+then adds no header of its own and there is no hover grab handle. What
+follows about the moded header and the grab handle is the look with the
+setting off.
+
 **Dragging a pane works with the mode off too.** The mode changes affordances,
 never behavior: the hover-revealed grab handle at the top of a pane and the
 moded header both start the same drag, and every drop goes through one

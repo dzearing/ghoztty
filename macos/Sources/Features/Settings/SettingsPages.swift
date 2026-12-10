@@ -216,6 +216,7 @@ enum SettingsPages {
             SettingsSection([
                 SettingRow("macos-pane-glass", "Glass panes", .toggle,
                            enabledWhen: .equals("macos-pane-style", "elevated", "Elevated style only")),
+                SettingRow("macos-pane-header", "Pane headers and tabs", .toggle),
                 SettingRow("unfocused-split-opacity", "Dim unfocused panes", .slider(min: 0.15, max: 1, step: 0.05, inverted: true)),
                 SettingRow("unfocused-split-fill", "Dimming color", .color(noneLabel: "Background")),
                 SettingRow("split-divider-color", "Divider color", .color(noneLabel: "Automatic"),

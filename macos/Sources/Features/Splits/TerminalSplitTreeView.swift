@@ -289,11 +289,19 @@ private struct PaneGrid: View {
     private func slot(_ pane: PaneView, _ leaf: PaneLayout.Leaf, isStashed: Bool) -> some View {
         Group {
             if isStashed {
-                switch pane.content {
-                case .terminal(let surfaceView):
-                    Ghostty.InspectableSurface(surfaceView: surfaceView, isSplit: true)
-                case .viewer(let viewerView):
-                    ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass)
+                // Under the header's space, as it will be on show: a stashed
+                // pane must come back at exactly its size.
+                VStack(spacing: 0) {
+                    if ghostty.config.macosPaneHeader {
+                        Color.clear.frame(height: PaneHeaderMetrics.height)
+                    }
+                    switch pane.content {
+                    case .terminal(let surfaceView):
+                        Ghostty.InspectableSurface(surfaceView: surfaceView, isSplit: true)
+                    case .viewer(let viewerView):
+                        ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass,
+                                        showsGrabHandle: !ghostty.config.macosPaneHeader)
+                    }
                 }
             } else {
                 Color.clear
@@ -496,7 +504,15 @@ private struct PaneLeafView: View {
         // strip, leaving the card's glass and the strip's title.
         Color.clear.overlay(alignment: anchor) {
             VStack(spacing: 0) {
-                if rearranging {
+                if ghostty.config.macosPaneHeader {
+                    // The pane's header (`macos-pane-header`): its title,
+                    // ⓘ/⋯/✕, its drag handle. It serves rearrange mode too.
+                    PaneHeaderBar(
+                        pane: pane,
+                        tabs: [pane],
+                        isFocused: pane.isFocusedPane,
+                        isLight: OSColor(ghostty.config.backgroundColor).isLightColor)
+                } else if rearranging {
                     PaneHeaderView(pane: pane)
                 }
                 content
@@ -542,7 +558,8 @@ private struct PaneLeafView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Terminal pane")
         case .viewer(let viewerView):
-            ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass)
+            ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass,
+                                    showsGrabHandle: !ghostty.config.macosPaneHeader)
         }
     }
 }

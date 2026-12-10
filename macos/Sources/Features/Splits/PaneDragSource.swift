@@ -18,6 +18,13 @@ struct PaneDragSource: NSViewRepresentable {
     /// Reflects whether the mouse is hovering this region.
     @Binding var isHovering: Bool
 
+    /// A click that never became a drag (the pane header: focus, or a
+    /// double-click minimizing the pane).
+    var onClick: ((NSEvent) -> Void)? = nil
+
+    /// The right-click menu (the pane header's ⋯ menu).
+    var menuProvider: (() -> NSMenu?)? = nil
+
     func makeNSView(context: Context) -> PaneDragSourceView {
         let view = PaneDragSourceView()
         configure(view)
@@ -30,6 +37,8 @@ struct PaneDragSource: NSViewRepresentable {
 
     private func configure(_ view: PaneDragSourceView) {
         view.pane = pane
+        if let onClick { view.onClick = onClick }
+        if let menuProvider { view.menuProvider = menuProvider }
         view.onDragStateChanged = { dragging in
             isDragging = dragging
         }

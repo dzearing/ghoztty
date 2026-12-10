@@ -1,0 +1,275 @@
+import AppKit
+import SwiftUI
+
+/// The header every pane wears with `macos-pane-header` (the default): the
+/// pane's title on the left and, on the right, the banner toggle (ⓘ, only
+/// when the pane has a banner), a ⋯ menu of pane commands and ✕. With two or
+/// more tabs the title becomes a tab strip (`PaneHeaderTabStrip`).
+///
+/// It takes real layout space at the top of the pane, above the content, so
+/// turning the setting on or off resizes every terminal once. It is the
+/// pane's drag handle (the hover grab handle stands down while it shows) and
+/// the double-click target that minimizes the pane into a blade.
+///
+/// Settled in the approved mock (`temp/mocks/pane-header`); see
+/// docs/reference/pane-header.md.
+enum PaneHeaderMetrics {
+    /// The header's height. The hidden stashed-pane slots reserve the same,
+    /// or a restored pane would reflow.
+    static let height: CGFloat = 30
+    /// A tab is as wide as its content up to this.
+    static let tabMaxWidth: CGFloat = 200
+    /// The icon buttons on the right.
+    static let buttonSize = CGSize(width: 24, height: 22)
+}
+
+/// The header's colors, for a dark or a light theme.
+struct PaneHeaderPalette {
+    let isLight: Bool
+
+    private var ink: Color { isLight ? .black : .white }
+
+    /// The band behind the header: a little brighter on the focused pane.
+    func fill(focused: Bool) -> Color {
+        isLight ? ink.opacity(focused ? 0.05 : 0.03) : ink.opacity(focused ? 0.075 : 0.045)
+    }
+    var hairline: Color { ink.opacity(isLight ? 0.07 : 0.08) }
+    var label: Color { isLight ? Color(white: 0.11) : Color(white: 0.925) }
+    var secondary: Color { isLight ? Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.66)
+                                   : Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.6) }
+    var tertiary: Color { isLight ? Color(red: 60 / 255, green: 60 / 255, blue: 67 / 255).opacity(0.38)
+                                  : Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.34) }
+    var hover: Color { ink.opacity(isLight ? 0.06 : 0.08) }
+    var press: Color { ink.opacity(isLight ? 0.10 : 0.14) }
+    /// The changed-since-seen dot.
+    static let dot = Color(red: 230 / 255, green: 195 / 255, blue: 116 / 255)
+    /// The drop slot's accent.
+    static let accent = Color(red: 106 / 255, green: 140 / 255, blue: 1)
+}
+
+/// What a header says about one pane: its title and the dim part after it.
+enum PaneHeaderText {
+    /// The pane's title: the name the strip and sidebar give it
+    /// (`PaneView.displayLabel` — the user's name, else the banner's title,
+    /// else the terminal's or page's own title).
+    static func title(_ pane: PaneView) -> String {
+        pane.displayLabel
+    }
+
+    /// The dim second part: a terminal's directory (`~` for home), a viewer's
+    /// host or file name. Nil when there is none, or it only repeats the title.
+    static func secondary(_ pane: PaneView, title: String) -> String? {
+        let text: String?
+        if let viewer = pane.viewerView {
+            text = viewerSecondary(viewer)
+        } else {
+            text = pane.pwd.map(abbreviatingHome)
+        }
+        guard let text, !text.isEmpty, text != title else { return nil }
+        return text
+    }
+
+    static func viewerSecondary(_ viewer: ViewerView) -> String? {
+        switch viewer.mode {
+        case .web(let url):
+            guard let host = url.host, !host.isEmpty else { return url.absoluteString }
+            return url.port.map { "\(host):\($0)" } ?? host
+        case .diff:
+            return nil
+        case .markdown(let url), .code(let url), .html(let url), .image(let url):
+            return url.lastPathComponent
+        }
+    }
+
+    static func abbreviatingHome(_ path: String) -> String {
+        let home = NSHomeDirectory()
+        if path == home { return "~" }
+        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
+        return path
+    }
+}
+
+/// The header itself. `pane` is the tab on show; `tabs` is every tab of the
+/// pane in order (just `pane` for an untabbed one).
+struct PaneHeaderBar: View {
+    @ObservedObject var pane: PaneView
+    let tabs: [PaneView]
+    let isFocused: Bool
+    let isLight: Bool
+
+    @State private var isDragging = false
+    @State private var isHovering = false
+
+    private var palette: PaneHeaderPalette { .init(isLight: isLight) }
+
+    var body: some View {
+        ZStack {
+            // The whole band is the drag handle and the click/double-click
+            // target; the tabs and buttons sit over it and take their own.
+            PaneDragSource(
+                pane: pane,
+                isDragging: $isDragging,
+                isHovering: $isHovering,
+                onClick: { event in PaneHeaderCommands.headerClicked(pane, event: event) },
+                menuProvider: { PaneHeaderCommands.menu(for: pane, tabs: tabs) })
+                .contentShape(Rectangle())
+
+            HStack(spacing: 2) {
+                PaneHeaderTabStrip(active: pane, tabs: tabs, palette: palette)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                PaneHeaderActions(pane: pane, tabs: tabs, palette: palette)
+            }
+            .padding(.leading, 6)
+            .padding(.trailing, 4)
+        }
+        .frame(height: PaneHeaderMetrics.height)
+        .frame(maxWidth: .infinity)
+        .background(palette.fill(focused: isFocused))
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(palette.hairline).frame(height: 1).allowsHitTesting(false)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Pane header: \(PaneHeaderText.title(pane))")
+    }
+}
+
+/// The right end of the header: ⓘ (when the pane has a banner), ⋯ and ✕.
+struct PaneHeaderActions: View {
+    @ObservedObject var pane: PaneView
+    let tabs: [PaneView]
+    let palette: PaneHeaderPalette
+
+    var body: some View {
+        HStack(spacing: 1) {
+            if tabs.count > 1 {
+                // Tabbed: the button's place is kept, so switching to a tab
+                // without a banner moves nothing.
+                Color.clear.frame(width: PaneHeaderMetrics.buttonSize.width,
+                                  height: PaneHeaderMetrics.buttonSize.height)
+            }
+            PaneHeaderMenuButton(pane: pane, tabs: tabs, palette: palette)
+            PaneHeaderIconButton(
+                symbol: "xmark", size: 11, weight: .semibold,
+                help: tabs.count > 1 ? "Close Tab" : "Close Pane",
+                palette: palette
+            ) {
+                PaneHeaderCommands.close(pane)
+            }
+            .accessibilityLabel(tabs.count > 1 ? "Close Tab" : "Close Pane")
+        }
+    }
+}
+
+/// ⋯: the pane's commands, as a native menu under the button.
+struct PaneHeaderMenuButton: View {
+    let pane: PaneView
+    let tabs: [PaneView]
+    let palette: PaneHeaderPalette
+
+    @State private var anchor = PaneHeaderMenuAnchor.Ref()
+
+    var body: some View {
+        PaneHeaderIconButton(symbol: "ellipsis", size: 13, weight: .semibold, help: "More", palette: palette) {
+            let menu = PaneHeaderCommands.menu(for: pane, tabs: tabs)
+            guard let view = anchor.view else { return }
+            // Its top-left at the button's bottom-left, 4pt under it.
+            menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
+        }
+        .background(PaneHeaderMenuAnchor(ref: anchor))
+        .accessibilityLabel("More")
+    }
+}
+
+/// The AppKit view under the ⋯ button, which the menu pops up from.
+struct PaneHeaderMenuAnchor: NSViewRepresentable {
+    final class Ref {
+        weak var view: NSView?
+    }
+    let ref: Ref
+
+    private final class Anchor: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+
+    func makeNSView(context: Context) -> NSView {
+        let view = Anchor()
+        ref.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        ref.view = view
+    }
+}
+
+/// A header button: a glyph in a 24×22 rounded square that lights on hover.
+struct PaneHeaderIconButton: View {
+    let symbol: String
+    var size: CGFloat = 13
+    var weight: Font.Weight = .regular
+    let help: String
+    let palette: PaneHeaderPalette
+    var isOn: Bool = false
+    let action: () -> Void
+
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: weight))
+                .foregroundStyle(isHovering || isOn ? palette.label : palette.secondary)
+                .frame(width: PaneHeaderMetrics.buttonSize.width, height: PaneHeaderMetrics.buttonSize.height)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isOn ? palette.press : isHovering ? palette.hover : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovering = $0 }
+        .help(help)
+    }
+}
+
+/// The pane's kind, as a 14pt glyph: the sidebar's icon set
+/// (`PaneSidebarIcon`), or a website's own favicon once it has one.
+struct PaneHeaderKindIcon: View {
+    @ObservedObject var pane: PaneView
+    let color: Color
+
+    var body: some View {
+        PaneSidebarIcon(pane: pane, color: color, size: 14)
+    }
+}
+
+/// The left of the header. One tab reads as a title — the kind's glyph, the
+/// title and the dim directory or host — not as a strip of one tab.
+struct PaneHeaderTabStrip: View {
+    @ObservedObject var active: PaneView
+    let tabs: [PaneView]
+    let palette: PaneHeaderPalette
+
+    var body: some View {
+        let title = PaneHeaderText.title(active)
+        HStack(spacing: 6) {
+            PaneHeaderKindIcon(pane: active, color: palette.secondary)
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(palette.label)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            if let secondary = PaneHeaderText.secondary(active, title: title) {
+                Text(secondary)
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(palette.tertiary)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+            }
+        }
+        .padding(.leading, 4)
+        // Clicks fall through to the header's drag source.
+        .allowsHitTesting(false)
+        .help(title)
+    }
+}

@@ -2046,7 +2046,7 @@ class BaseTerminalController: NSWindowController,
     /// two ways: the core keybind action for terminal panes (notification
     /// above), and the menu accelerator (`toggleHeroMode(_:)` IBAction) when
     /// a viewer pane has focus.
-    private func toggleHeroMode(target pane: PaneView) {
+    func toggleHeroMode(target pane: PaneView) {
         // Hero mode replaces the split tree view wholesale, so the rearrange
         // headers would have nothing to sit on. The two modes are exclusive.
         exitRearrangeMode()
