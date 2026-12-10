@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-09T16:57:31-08:00",
-    "commit":  "e67ed0316f",
+    "generated":  "2026-12-09T17:25:30-08:00",
+    "commit":  "9842c25ab3",
     "uncommitted":  [
 
                     ],
@@ -1098,7 +1098,7 @@
                   "src/renderer/comp_tree.zig":  "3677322d31cde7713a0f40fca68473fb3737a6769539d317d72d2ca9d438845b",
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
-                  "src/renderer/generic.zig":  "7af2b4f8117dc2943985e85bef329156cdc10ed0ed1e66750ecae0ce33e15edf",
+                  "src/renderer/generic.zig":  "5acf58a640ed5119f6dc9350e94683e9c6535e8f0bcd13edd14597f3cd798847",
                   "src/renderer/gl_comp_present.zig":  "8e89bf209a222ea189d6bb4a0558fad1f382771c562f61a2a432c8ccf1ef1f1d",
                   "src/renderer/gl_loader.zig":  "b7e23554db5e107e2874ef3ea7fa09a17ca5edf30cac049ae7b62a053df7257d",
                   "src/renderer/gl_report.zig":  "760b8add816c08d92ed20265bfe9940a2bd19f2f46ed78c035fc44763c8a2a23",
@@ -1127,7 +1127,7 @@
                   "src/renderer/opengl/RenderPass.zig":  "c6f8b57c180bce25436320be89b3bb9bdae6bbc9dc94ca04448608e5edbda343",
                   "src/renderer/opengl/Sampler.zig":  "9a637fd1d9aa3150ee65fa7861c69b6658e8c36887badd24873a17a007a2ff20",
                   "src/renderer/opengl/shaders.zig":  "a26bc31a970cf94a633352941b478ee9e6947eb1f052c18099844ac89d7fc45c",
-                  "src/renderer/opengl/Target.zig":  "79d03ac30310b5d56e0c7e763bd2ce12aba8bef98e971ffc019d076c073854ba",
+                  "src/renderer/opengl/Target.zig":  "ce537ed8f9afdb963104420e6ea5204e3557efa512856f9014e5e92509de1027",
                   "src/renderer/opengl/Texture.zig":  "14ffa891d164890764b935a3a7a00f2c829080f58d80caa507ef2ac8ab07c36c",
                   "src/renderer/Options.zig":  "884d0510167fbc720bde36b502c75ff9ed4b5fcce47a07c8c3b74cbc490ed6fd",
                   "src/renderer/Overlay.zig":  "7cbdcee4452a18989936b19ad73484a64182d9660bd25dc95997ec18edec109e",
