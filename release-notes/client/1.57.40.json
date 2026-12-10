@@ -1,0 +1,17 @@
+{
+  "version": "1.57.40",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A viewer pane whose embedded browser process dies now comes back instead of showing an error card." },
+        { "text": "With the monitor asleep, a pane printing output no longer burns three cores: every window stops drawing until the display wakes." },
+        { "text": "The Activity Monitor reuses its network threads instead of starting a new one per machine check." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A spinning tab title no longer makes the strip re-measure every tab's text ten times a second." },
+        { "text": "A window in the flat pane style gives back its maximized desk memory when restored, ~31 MB at 4K." },
+        { "text": "The first frame after a pane's idle release now reports what it cost, and it is about a millisecond." }
+      ] }
+  ]
+}

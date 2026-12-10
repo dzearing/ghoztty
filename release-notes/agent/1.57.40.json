@@ -1,0 +1,9 @@
+{
+  "version": "1.57.40",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The developer build's leak checker reads zero at a clean quit: the relay account path is freed after use." }
+      ] }
+  ]
+}
