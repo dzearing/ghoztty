@@ -1428,6 +1428,13 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             released: bool = false,
         };
 
+        /// Bytes a frame's render target holds: its real storage where the
+        /// API rounds it up (OpenGL's grow bucket, T3142), else its size.
+        fn targetBytes(target: anytype) u64 {
+            if (comptime @hasDecl(@TypeOf(target.*), "storageBytes")) return target.storageBytes();
+            return target.width * target.height * 4;
+        }
+
         /// Safe to call from any thread.
         pub fn frameMemory(self: *Self) FrameMemory {
             self.draw_mutex.lock();
@@ -1436,7 +1443,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             var result: FrameMemory = .{ .released = self.frames_released };
             if (self.swap_chain.defunct) return result;
             for (&self.swap_chain.frames) |*frame| {
-                result.target_bytes += frame.target.width * frame.target.height * 4;
+                result.target_bytes += targetBytes(&frame.target);
                 result.atlas_bytes += frame.grayscale.width * frame.grayscale.height;
                 result.atlas_bytes += frame.color.width * frame.color.height * 4;
             }
@@ -1602,7 +1609,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             // What is given back, for the log (T3103's readout on Win32).
             var held: FrameMemory = .{};
             if (comptime redraws) for (&self.swap_chain.frames) |*frame| {
-                held.target_bytes += frame.target.width * frame.target.height * 4;
+                held.target_bytes += targetBytes(&frame.target);
                 held.atlas_bytes += frame.grayscale.width * frame.grayscale.height;
                 held.atlas_bytes += frame.color.width * frame.color.height * 4;
             };

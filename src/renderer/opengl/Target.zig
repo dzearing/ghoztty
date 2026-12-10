@@ -33,6 +33,11 @@ pub const grow_bucket: usize = 256;
 /// The storage `init` gives a `need` px side.
 pub fn capacityFor(need: usize, grow_only: bool) usize {
     if (!grow_only) return need;
+    // The 1x1 placeholder a released (or brand-new) frame holds stays 1x1
+    // (T3142): rounded up it was 256x256 = 256 KB per released pane, kept
+    // by the very release meant to give it back. No real size grows into
+    // it in place, so the bucket buys nothing there.
+    if (need <= 1) return 1;
     return (std.math.divCeil(usize, @max(need, 1), grow_bucket) catch unreachable) * grow_bucket;
 }
 
@@ -89,6 +94,14 @@ pub fn resizeInPlace(self: *Self, width: usize, height: usize) bool {
     return true;
 }
 
+/// Bytes the renderbuffer really holds (4 per pixel of its storage, which
+/// a `grow_only` target rounds up past `width` x `height`; T3142).
+pub fn storageBytes(self: *const Self) usize {
+    const w = @max(self.alloc_width, self.width);
+    const h = @max(self.alloc_height, self.height);
+    return w * h * 4;
+}
+
 /// The storage is bigger than a fresh `init` at the current size would make
 /// (T2974): what `resizeInPlace` kept from a larger size. Only a `grow_only`
 /// target can be.
@@ -113,9 +126,22 @@ test "a grow-only target takes any size that fits and rounds its storage up" {
     try std.testing.expect(!t.oversized());
     try std.testing.expect(t.resizeInPlace(200, 723));
     try std.testing.expect(t.oversized());
+    try std.testing.expectEqual(@as(usize, 512 * 768 * 4), t.storageBytes());
     t.grow_only = false;
     try std.testing.expect(!t.oversized());
     try std.testing.expect(!t.resizeInPlace(400, 400));
+}
+
+test "a released frame's 1x1 placeholder is not rounded up to a bucket (T3142)" {
+    try std.testing.expectEqual(@as(usize, 1), capacityFor(1, true));
+    try std.testing.expectEqual(@as(usize, 1), capacityFor(0, true));
+    try std.testing.expectEqual(@as(usize, 256), capacityFor(2, true));
+    const p: Self = .{ .framebuffer = undefined, .renderbuffer = undefined, .width = 1, .height = 1, .alloc_width = capacityFor(1, true), .alloc_height = capacityFor(1, true), .grow_only = true };
+    try std.testing.expectEqual(@as(usize, 4), p.storageBytes());
+    // A target grown to 512x768 and shrunk in place to 1x1 is oversized.
+    var t: Self = .{ .framebuffer = undefined, .renderbuffer = undefined, .width = 1, .height = 1, .alloc_width = 512, .alloc_height = 768, .grow_only = true };
+    try std.testing.expect(t.oversized());
+    try std.testing.expect(!t.resizeInPlace(600, 1));
 }
 
 pub fn deinit(self: *Self) void {
