@@ -222,6 +222,7 @@ pub fn signIn(alloc: Allocator, opts: Options) Error!Outcome {
     defer session.deinit();
 
     const path = relay_account.accountPath(alloc) catch return Error.StoreFailed;
+    defer alloc.free(path);
     relay_account.save(alloc, path, .{
         .session_token = session.value.session_token,
         .expiry = session.value.expiry,
@@ -334,6 +335,7 @@ pub const SignOutResult = struct {
 pub fn signOut(alloc: Allocator, mode: SignOutMode) SignOutResult {
     const path = relay_account.accountPath(alloc) catch
         return .{ .was_signed_in = false, .machine = .nothing_to_revoke };
+    defer alloc.free(path);
     const was_signed_in = relay_account.isSignedIn(alloc, path);
 
     // A store that will not load (missing, corrupt, or a pre-T93 legacy one)
@@ -514,6 +516,7 @@ fn revokeThisMachine(alloc: Allocator, account: relay_account.Account) !MachineO
 /// one small local file, no network.
 pub fn signedInEmail(alloc: Allocator) ?[]const u8 {
     const path = relay_account.accountPath(alloc) catch return null;
+    defer alloc.free(path);
     var account = relay_account.load(alloc, path) catch return null;
     defer account.deinit(alloc);
     return alloc.dupe(u8, account.email) catch null;
@@ -639,6 +642,7 @@ test "signOut: signed out already reports false and leaves no store" {
     // this only asserts the no-store branch of the real resolved path when the
     // machine has no account — skip when the box IS signed in.
     const path = relay_account.accountPath(alloc) catch return;
+    defer alloc.free(path);
     if (relay_account.isSignedIn(alloc, path)) return;
     const res = signOut(alloc, .revoke);
     try testing.expect(res.was_signed_in == false);

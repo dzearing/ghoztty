@@ -361,6 +361,7 @@ pub const Outcome = enum {
 /// (`retryOwed`) - and failing that, the next launch.
 pub fn restoreOnce(alloc: Allocator) Outcome {
     const path = relay_account.accountPath(alloc) catch return .idle;
+    defer alloc.free(path);
     var account = relay_account.load(alloc, path) catch return .idle;
     defer account.deinit(alloc);
     if (account.email.len == 0) return .idle;
@@ -637,7 +638,9 @@ fn restoreLoop(first_attempt: u32) void {
 /// very machine the user is signed in on, which is the failure `f3b1e5fb5`
 /// describes as "signed back in and the machine was simply gone".
 pub fn launchAsync(alloc: Allocator) void {
+    // T3129: the path is only read here; the async halves resolve their own.
     const path = relay_account.accountPath(alloc) catch return;
+    defer alloc.free(path);
     if (relay_account.isSignedIn(alloc, path)) {
         restoreAsync(alloc);
         // T2049: is the credential the signed-in account's to serve? Safe to
