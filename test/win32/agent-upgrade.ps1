@@ -521,9 +521,11 @@ $FAKE_NEW = '29991231-t147fake'
 # arranged here from the REPO's own bundled notes rather than from literals, so
 # the arm keeps measuring the accessory rather than a version string that fell
 # out of date the next time a release landed.
-$notesDir = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'release-notes\agent'
-$agentNoteVersions = @(Get-ChildItem -Path $notesDir -Filter '*.json' -ErrorAction SilentlyContinue |
-    ForEach-Object { [System.Version]($_.BaseName) } | Sort-Object)
+$notesRoot = Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'release-notes'
+# T3171: the exe embeds the shared agent notes overlaid by release-notes\windows\agent.
+$agentNoteVersions = @(@('agent', 'windows\agent') | ForEach-Object {
+        Get-ChildItem -Path (Join-Path $notesRoot $_) -Filter '*.json' -ErrorAction SilentlyContinue } |
+    ForEach-Object { $_.BaseName } | Sort-Object -Unique | ForEach-Object { [System.Version]$_ } | Sort-Object)
 $notesCurrent = if ($agentNoteVersions.Count -gt 0) { $agentNoteVersions[-1].ToString() } else { $null }
 $notesAnchor = if ($agentNoteVersions.Count -gt 1) { $agentNoteVersions[-2].ToString() } else { $null }
 $savedNotesVersion = $env:GHOZTTY_WHATS_NEW_VERSION

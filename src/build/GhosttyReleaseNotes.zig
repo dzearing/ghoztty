@@ -14,6 +14,18 @@
 //! `@embedFile` list is a thing to forget on exactly the day it matters. This
 //! enumerates the directories at configure time, so a note file that exists is
 //! a note file that ships, and one that is deleted stops shipping.
+//!
+//! Windows notes live in their own tree, `release-notes/windows/<scope>/`
+//! (T3171). Both seats mint the same version numbers (Mac `v1.55.1`, Windows
+//! `win-v1.55.1`), and when both wrote `release-notes/client/1.55.1.json` the
+//! second writer either stayed silent and shipped the other seat's notes, or
+//! the merge was an add/add conflict. The Mac keeps the shared directories;
+//! the Windows publish (`scripts/release-notes-author.ps1`) writes only under
+//! `windows/`. This module's one consumer is the win32 frontend, so each scope
+//! is the shared directory OVERLAID by the Windows one: a version with a
+//! Windows file embeds that file, and a version with only a shared file (the
+//! notes from before the split, and Mac-only lines) still embeds the shared
+//! one.
 const GhosttyReleaseNotes = @This();
 
 const std = @import("std");
@@ -43,37 +55,41 @@ pub fn init(b: *std.Build) !GhosttyReleaseNotes {
     );
 
     for (scopes) |scope| {
-        var names: std.ArrayList([]const u8) = .empty;
-        defer names.deinit(gpa);
+        // version -> the repo-relative file that wins for it.
+        var picked: std.StringArrayHashMapUnmanaged([]const u8) = .empty;
+        defer picked.deinit(gpa);
 
-        const rel = b.fmt("release-notes/{s}", .{scope});
-        if (b.build_root.handle.openDir(rel, .{ .iterate = true })) |dir_const| {
-            var dir = dir_const;
+        // Shared first, then the platform overlay, so the overlay's
+        // `put` replaces a shared file for the same version.
+        for ([_][]const u8{ "release-notes", "release-notes/windows" }) |root| {
+            const rel = b.fmt("{s}/{s}", .{ root, scope });
+            var dir = b.build_root.handle.openDir(rel, .{ .iterate = true }) catch {
+                // No directory is not a build failure: a source tree without
+                // notes yields an empty list and a "no release notes" window.
+                continue;
+            };
             defer dir.close();
             var it = dir.iterate();
             while (try it.next()) |entry| {
                 if (entry.kind != .file) continue;
                 if (!std.mem.endsWith(u8, entry.name, ".json")) continue;
-                try names.append(gpa, b.dupe(entry.name));
+                const version = b.dupe(entry.name[0 .. entry.name.len - ".json".len]);
+                try picked.put(gpa, version, b.fmt("{s}/{s}", .{ rel, entry.name }));
             }
-        } else |_| {
-            // No directory is not a build failure: a source tree without
-            // notes yields an empty list and a "no release notes" window.
         }
 
         // Directory iteration order is filesystem order, which differs
         // between machines and would make the generated file — and therefore
         // the build cache hash — nondeterministic.
-        std.mem.sort([]const u8, names.items, {}, lessThanAscii);
+        const versions = try gpa.dupe([]const u8, picked.keys());
+        defer gpa.free(versions);
+        std.mem.sort([]const u8, versions, {}, lessThanAscii);
 
         try src.writer(gpa).print("pub const {s} = [_]Entry{{\n", .{scope});
-        for (names.items) |name| {
-            const version = name[0 .. name.len - ".json".len];
-            const embed_path = b.fmt("{s}/{s}", .{ scope, name });
-            _ = wf.addCopyFile(
-                b.path(b.fmt("release-notes/{s}/{s}", .{ scope, name })),
-                embed_path,
-            );
+        for (versions) |version| {
+            const source = picked.get(version).?;
+            const embed_path = b.fmt("{s}/{s}.json", .{ scope, version });
+            _ = wf.addCopyFile(b.path(source), embed_path);
             try src.writer(gpa).print(
                 "    .{{ .version = \"{s}\", .json = @embedFile(\"{s}\") }},\n",
                 .{ version, embed_path },

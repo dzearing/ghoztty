@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-10T11:33:33-08:00",
-    "commit":  "162736e3bc",
+    "generated":  "2026-12-10T11:58:49-08:00",
+    "commit":  "d84a7e5ddd",
     "uncommitted":  [
-                        "scripts/daily-publish.ps1"
+                        "scripts/release-notes-author.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -128,7 +128,7 @@
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",
                   "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",
                   "scripts/rdp-perf-probe.ps1":  "b5e70fb1c4b8eb1ae74033ad8131b48e9aa20a3aacc7b4291d355d81c33b866a",
-                  "scripts/release-notes-author.ps1":  "e97a7aef2100d202ea627fa9244860eb6d3e9e4fe44ae4ca376c2586a10a854c",
+                  "scripts/release-notes-author.ps1":  "4d39b617cd7744849208f416bd0c1ce89fb19cc2a33c82ea03689a17d07de01c",
                   "scripts/report-false-positive.ps1":  "67875bcfc4d235afa9a8810294a7ea9d48fc7cb57f69e74c9617970b65d68534",
                   "scripts/resize-film-align.ps1":  "94f84a3ecbc0aef1473c3f2b514cc6ef3e624301bbb62ef7a6b0c1f9be9af2d0",
                   "scripts/resize-sync-onscreen.ps1":  "af98c41a1c75f6d48b7350c844e273dfa7383133e7250f77220587a9ac3e7848",

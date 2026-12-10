@@ -1,20 +1,21 @@
 {
     "guard":  "whats-new",
     "script":  "test/win32/whats-new.ps1",
-    "generated":  "2026-12-08T08:11:09-08:00",
-    "commit":  "6da091bb41",
+    "generated":  "2026-12-10T11:46:54-08:00",
+    "commit":  "d84a7e5ddd",
     "uncommitted":  [
-                        "src/apprt/win32/whats_new_notes.zig"
+                        "src/apprt/win32/release_notes_bundle.zig",
+                        "src/build/GhosttyReleaseNotes.zig"
                     ],
     "files":  {
                   "src/apprt/win32/ipc_whats_new.zig":  "35f9a55aca347095990a162cba08e95edf95b3ff9440b04c9dd58370a58e1d10",
                   "src/apprt/win32/release_notes.zig":  "54904539dc626e7f1d32c10b2c55177fd2bccb7634bd15789e0e6f2b15536f3d",
-                  "src/apprt/win32/release_notes_bundle.zig":  "726d7ab4b5a19c6fdd840ae9af57452d287f1dce30c9d3737111425b4c2920ce",
+                  "src/apprt/win32/release_notes_bundle.zig":  "fce57e2ae9fa82dbb8dc09ecf69371db11b1fb85d81f5e8bd2f6baf3d3e8ef0a",
                   "src/apprt/win32/whats_new_layout.zig":  "b6b8eb2feb08dabd5e2e5649f5d0212e83e36afd3f12fe0b7bb764aa7cd97c8e",
                   "src/apprt/win32/whats_new_notes.zig":  "6cc9f932d124eede4bfa6b502065efbcdaf5c268cb51a605c062766b9b5d7ceb",
                   "src/apprt/win32/whats_new_seen.zig":  "48ce76465a617e7c7266a927be9af6554e2a94f2c41059077637bc1b3426a2fb",
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
-                  "src/build/GhosttyReleaseNotes.zig":  "2bf24e82595069dd2fa1e29120e406276f2c5a2b1ca0f80ba95e3eb1417d04d6",
+                  "src/build/GhosttyReleaseNotes.zig":  "3d52fbf921ac20086c7c4b7227412e8e154b86a39c816f1834f56d9893bf2632",
                   "test/win32/whats-new.ps1":  "2dd7e75d9014532aa4be67f64269147a6245630877a8b1ff3b4e54660a7609d2"
               },
     "code":  {

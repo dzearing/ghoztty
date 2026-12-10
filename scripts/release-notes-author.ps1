@@ -35,6 +35,13 @@
 # A file that already exists is left alone (NOTES EXIST): notes written by hand
 # for that version win over generated ones.
 #
+# WHERE (T3171). Everything is written under release-notes\windows\<scope>\,
+# never the shared release-notes\<scope>\ the Mac release writes: both seats
+# mint the same version numbers (Mac v1.55.1, Windows win-v1.55.1), and two
+# writers of one file meant either a silent NOTES EXIST that shipped the Mac's
+# notes on Windows, or an add/add conflict at the next merge. The Windows build
+# overlays windows\ on the shared directory (GhosttyReleaseNotes.zig).
+#
 #   scripts\release-notes-author.ps1 -Version 1.54.11              # writes
 #   scripts\release-notes-author.ps1 -Version 1.54.11 -DryRun      # prints only
 #   scripts\release-notes-author.ps1 -Version 1.54.11 -Since win-v1.54.9
@@ -319,8 +326,10 @@ foreach ($scope in @('client', 'agent')) {
     # The agent dialog only appears when the agent changed; an agent file with
     # nothing in it would be noise. The client file is always written.
     if ($scope -eq 'agent' -and -not $mine.Count) { continue }
-    $rel = "release-notes/$scope/$Version.json"
-    $path = Join-Path (Join-Path $OutDir $scope) "$Version.json"
+    # T3171: under windows\, never the shared directory the Mac release writes.
+    # A Mac file for the same version is not ours and does not suppress this one.
+    $rel = "release-notes/windows/$scope/$Version.json"
+    $path = Join-Path (Join-Path (Join-Path $OutDir 'windows') $scope) "$Version.json"
     if (Test-Path -LiteralPath $path) {
         Write-Host "NOTES EXIST: $rel is already there (hand-written notes win); left alone"
         continue

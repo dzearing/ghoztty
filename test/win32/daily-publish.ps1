@@ -977,26 +977,62 @@ try {
     }
     $s7 = Invoke-Author @('-Version', '1.0.1', '-DryRun')
     AssertEq 'S7 a dry run exits 0' 0 $s7.Exit
-    Assert 'S7 and writes nothing' (-not (Test-Path -LiteralPath (Join-Path $nr 'release-notes\client\1.0.1.json')))
+    Assert 'S7 and writes nothing' (-not (Test-Path -LiteralPath (Join-Path $nr 'release-notes\windows\client\1.0.1.json')))
+    # T3171: the Mac's own notes for the SAME version sit in the shared
+    # directory. They are not this seat's and must not suppress its file.
+    New-Item -ItemType Directory -Path (Join-Path $nr 'release-notes\client') -Force | Out-Null
+    $macNotes = '{"version":"1.0.1","sections":[{"title":"New","items":[{"text":"Single-window mode on the Mac."}]}]}'
+    [IO.File]::WriteAllText((Join-Path $nr 'release-notes\client\1.0.1.json'), $macNotes)
     $s8 = Invoke-Author @('-Version', '1.0.1')
     AssertEq 'S8 a run over closed work exits 0' 0 $s8.Exit
     AssertMatch 'S8 measuring from the previous win-v tag' 'NOTES RANGE: win-v1\.0\.0\.\.HEAD - 3 commit' $s8.Text
-    AssertMatch 'S8 and names the file it wrote for the caller to commit' 'NOTES-PATH release-notes/client/1\.0\.1\.json' $s8.Text
-    $n1 = [IO.File]::ReadAllText((Join-Path $nr 'release-notes\client\1.0.1.json')) | ConvertFrom-Json
+    AssertMatch 'S8 and names the file it wrote for the caller to commit' 'NOTES-PATH release-notes/windows/client/1\.0\.1\.json' $s8.Text
+    Assert 'S8 a Mac file for the same version does not read as NOTES EXIST (T3171)' ($s8.Text -notmatch 'NOTES EXIST')
+    AssertEq 'S8 and the Mac file is left exactly as it was' $macNotes ([IO.File]::ReadAllText((Join-Path $nr 'release-notes\client\1.0.1.json')))
+    $n1 = [IO.File]::ReadAllText((Join-Path $nr 'release-notes\windows\client\1.0.1.json')) | ConvertFrom-Json
     AssertEq 'S8 keyed by the version being tagged' '1.0.1' $n1.version
     AssertEq 'S8 carrying the fix and nothing else' 'The tab strip no longer flickers on resize.' (@($n1.sections | ForEach-Object { $_.items } | ForEach-Object { $_.text }) -join '|')
-    Assert 'S8 and no agent file when the agent did not change' (-not (Test-Path -LiteralPath (Join-Path $nr 'release-notes\agent\1.0.1.json')))
+    Assert 'S8 and no agent file when the agent did not change' (-not (Test-Path -LiteralPath (Join-Path $nr 'release-notes\windows\agent\1.0.1.json')))
     $s9 = Invoke-Author @('-Version', '1.0.1')
     AssertMatch 'S9 an existing file is left alone (hand-written notes win)' 'NOTES EXIST' $s9.Text
     Assert 'S9 and names nothing to commit' ($s9.Text -notmatch 'NOTES-PATH')
     NGit tag win-v1.0.1
     [IO.File]::WriteAllText((Join-Path $nr 'd.txt'), 'd'); NGit add -A; NGit commit -q -m 'A harness measures more (T8)'
     $s10 = Invoke-Author @('-Version', '1.0.2')
-    AssertMatch 'S10 a range with nothing user-facing is a stated outcome' 'NOTES NOTHING TO SAY: release-notes/client/1\.0\.2\.json' $s10.Text
-    $n2 = [IO.File]::ReadAllText((Join-Path $nr 'release-notes\client\1.0.2.json')) | ConvertFrom-Json
+    AssertMatch 'S10 a range with nothing user-facing is a stated outcome' 'NOTES NOTHING TO SAY: release-notes/windows/client/1\.0\.2\.json' $s10.Text
+    $n2 = [IO.File]::ReadAllText((Join-Path $nr 'release-notes\windows\client\1.0.2.json')) | ConvertFrom-Json
     AssertMatch 'S10 and the file exists, saying so' 'No user-visible changes' $n2.sections[0].items[0].text
     $s11 = Invoke-Author @('-Version', '1.0')
     AssertEq 'S11 a malformed version is refused' 1 $s11.Exit
+
+    # T3171: a Mac release and a Windows publish of the SAME version, each on
+    # its own branch, merge without a conflict - the shape of every merge of
+    # origin/main into this branch, and of the trunk after the cutover.
+    NGit add -A; NGit commit -q -m 'notes so far'
+    $winBranch = (& git -C $nr rev-parse --abbrev-ref HEAD 2>$null | Out-String).Trim()
+    NGit checkout -q -b mac-release
+    [IO.File]::WriteAllText((Join-Path $nr 'release-notes\client\1.0.3.json'), '{"version":"1.0.3","sections":[{"title":"New","items":[{"text":"Mac notes."}]}]}')
+    NGit add -A; NGit commit -q -m 'Mac release notes 1.0.3'
+    NGit checkout -q $winBranch
+    $s12 = Invoke-Author @('-Version', '1.0.3')
+    AssertMatch 'S12 the Windows publish of the same version writes its own file' 'NOTES-PATH release-notes/windows/client/1\.0\.3\.json' $s12.Text
+    NGit add -A; NGit commit -q -m 'Windows release notes 1.0.3'
+    NGit merge -q --no-edit mac-release
+    $s12Merge = $LASTEXITCODE
+    AssertEq 'S12 and the two seats'' notes merge without a conflict' 0 $s12Merge
+    Assert 'S12 both files survive the merge' ((Test-Path -LiteralPath (Join-Path $nr 'release-notes\client\1.0.3.json')) -and (Test-Path -LiteralPath (Join-Path $nr 'release-notes\windows\client\1.0.3.json')))
+    if ($s12Merge -ne 0) { NGit merge --abort }
+    # Positive control: the pre-T3171 layout, both seats writing the shared
+    # file for one version, is an add/add conflict.
+    NGit checkout -q -b mac-old
+    [IO.File]::WriteAllText((Join-Path $nr 'release-notes\client\1.0.4.json'), '{"version":"1.0.4","by":"mac"}')
+    NGit add -A; NGit commit -q -m 'Mac 1.0.4'
+    NGit checkout -q $winBranch
+    [IO.File]::WriteAllText((Join-Path $nr 'release-notes\client\1.0.4.json'), '{"version":"1.0.4","by":"win"}')
+    NGit add -A; NGit commit -q -m 'Windows 1.0.4, old layout'
+    NGit merge -q --no-edit mac-old
+    AssertEq 'S12 positive control: both seats writing the shared file conflicts' 1 $LASTEXITCODE
+    NGit merge --abort
 
     "== T. a publish without its notes says so in the publish log (T1444) =="
     Remove-Item -LiteralPath $watermark, $ranMarker, $requestFile -Force -ErrorAction SilentlyContinue

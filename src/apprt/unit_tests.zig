@@ -399,6 +399,10 @@ test {
     // deal.
     _ = @import("win32/release_notes.zig");
 
+    // The embedded bundle itself: the Windows notes overlay the shared
+    // (Mac) ones per version (T3171).
+    _ = @import("win32/release_notes_bundle.zig");
+
     // Pure win32 last-seen-version tracking — the snapshot-once-at-launch
     // anchor the What's New split reads (T624), same no-OS-imports deal.
     _ = @import("win32/whats_new_seen.zig");

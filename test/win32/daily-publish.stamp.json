@@ -1,10 +1,10 @@
 {
     "guard":  "daily-publish",
     "script":  "test/win32/daily-publish.ps1",
-    "generated":  "2026-12-10T11:28:50-08:00",
-    "commit":  "162736e3bc",
+    "generated":  "2026-12-10T11:47:07-08:00",
+    "commit":  "d84a7e5ddd",
     "uncommitted":  [
-                        "scripts/daily-publish.ps1",
+                        "scripts/release-notes-author.ps1",
                         "test/win32/daily-publish.ps1"
                     ],
     "files":  {
@@ -13,8 +13,8 @@
                   "scripts/lib/ReleaseNotesCommit.ps1":  "37bef4ded1c2f7cec12f0fb9a3edb491df70c5f44d5e8a3030584235bebb81c9",
                   "scripts/manual-check.ps1":  "9ad7bee0f554618e7ebf1d6c349205ed326315166e4ebfdf280a9e30ed15ca37",
                   "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",
-                  "scripts/release-notes-author.ps1":  "e97a7aef2100d202ea627fa9244860eb6d3e9e4fe44ae4ca376c2586a10a854c",
-                  "test/win32/daily-publish.ps1":  "d5631c8439dd2a2cdbc8d1ddfa3d77dcb142943809f6a96ceb3ed6f9bfcec867"
+                  "scripts/release-notes-author.ps1":  "4d39b617cd7744849208f416bd0c1ce89fb19cc2a33c82ea03689a17d07de01c",
+                  "test/win32/daily-publish.ps1":  "1320780d872031efd022e04e579989ff5be2472b27524ece72af16769212f1f7"
               },
     "code":  {
                  "scripts/daily-publish.ps1":  "code1:2ed38a74174b8cbcdea41a4443978cf2e4ad6ce6155650f06f5ae1d2a6e1b967",
@@ -22,7 +22,7 @@
                  "scripts/lib/ReleaseNotesCommit.ps1":  "code1:615af9318466259501063607529f1de75b603c50f2fa6a02ab91a552d01428de",
                  "scripts/manual-check.ps1":  "code1:5a40bd101316e04a67994d103a4142b7c3992a737c126c79f96471dbbe6de838",
                  "scripts/publish-windows-tag.ps1":  "code1:dac270af3bfbcf88afafd67a90e409a5e3711294621eab9db7cac6811ccc51ab",
-                 "scripts/release-notes-author.ps1":  "code1:2ee544a259bbd19e234f7ac40a98d854353f4901415e4acfa26b8deacf3a9b02",
-                 "test/win32/daily-publish.ps1":  "code1:0dafb0fefd094189557e09b7f7d5cae3b7d181c40fbd11b5a14c51ce48139e23"
+                 "scripts/release-notes-author.ps1":  "code1:c08cc15ad505fb182533513fc039e6b3d03125eb0216218b4e418d0d3f44fb4a",
+                 "test/win32/daily-publish.ps1":  "code1:54ed179e92de5889909197617d8923f4142c46f4df4308335db4d8b4612c0e1a"
              }
 }

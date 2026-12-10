@@ -39,3 +39,34 @@ pub const client: []const Entry = &client_entries;
 /// Session-persistence / background-agent news — Mac's
 /// `agentNotesDirectory`.
 pub const agent: []const Entry = &agent_entries;
+
+const std = @import("std");
+
+test "bundle: one entry per version, in ascending ASCII order" {
+    for ([_][]const Entry{ client, agent }) |scope| {
+        var i: usize = 1;
+        while (i < scope.len) : (i += 1) {
+            try std.testing.expect(std.mem.lessThan(u8, scope[i - 1].version, scope[i].version));
+        }
+    }
+}
+
+test "bundle: the Windows notes win over the Mac's for a shared version (T3171)" {
+    // release-notes/client/1.55.1.json is the Mac's (single-window mode);
+    // release-notes/windows/client/1.55.1.json is what win-v1.55.1 shipped.
+    for (client) |e| {
+        if (!std.mem.eql(u8, e.version, "1.55.1")) continue;
+        try std.testing.expect(std.mem.indexOf(u8, e.json, "Hero mode on Windows") != null);
+        try std.testing.expect(std.mem.indexOf(u8, e.json, "Single-window mode") == null);
+        return;
+    }
+    return error.TestExpectedEqual;
+}
+
+test "bundle: versions with only a shared file still ship (T3171)" {
+    // 1.23.0 is a Mac-line release with no Windows file of its own.
+    for (client) |e| {
+        if (std.mem.eql(u8, e.version, "1.23.0")) return;
+    }
+    return error.TestExpectedEqual;
+}
