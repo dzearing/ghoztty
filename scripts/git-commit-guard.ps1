@@ -842,6 +842,38 @@ function Invoke-PushWithRebase {
 # every dirty file that the incoming commits do not touch exactly as it is, and
 # refuses without touching anything when one of them does - so the turn's own
 # claimed task file, or the other window's edit, never blocks it.
+# T3128: a rebase gives every unpushed commit a new sha, and a sha already
+# written into a card (`set-status -Commit`) then names a commit origin never
+# gets - T3002's fix push failed, and the NEXT commit's push rebased it from
+# df8142975 to 5a7fa1191. So the rebase names each rewrite. Matched on author
+# time + subject, which a rebase keeps; a commit upstream already had is
+# dropped by the rebase and named as such.
+function Get-UnpushedCommits {
+    $r = Git-Run @('log', '--reverse', '--format=%h%x09%at%x09%s', '@{u}..HEAD')
+    if ($r.Code -ne 0) { return @() }
+    foreach ($ln in @("$($r.Out)" -split "`r?`n" | Where-Object { $_ })) {
+        $f = $ln -split "`t", 3
+        if ($f.Count -eq 3) { [pscustomobject]@{ Sha = $f[0]; Key = "$($f[1])`t$($f[2])"; Subject = $f[2] } }
+    }
+}
+
+function Get-RewriteLines($before, $after) {
+    $out = @()
+    foreach ($b in @($before)) {
+        $a = @($after | Where-Object { $_.Key -eq $b.Key }) | Select-Object -First 1
+        $subj = if ($b.Subject.Length -gt 70) { $b.Subject.Substring(0, 67) + '...' } else { $b.Subject }
+        if ($a) {
+            if ($a.Sha -ne $b.Sha) { $out += "  REWROTE $($b.Sha) -> $($a.Sha) $subj" }
+        } else {
+            $out += "  REWROTE $($b.Sha) -> (dropped; upstream already had it) $subj"
+        }
+    }
+    if ($out.Count -gt 0) {
+        $out += '  a card that recorded an old sha above with set-status -Commit names a commit origin never got - record the new one (T3128)'
+    }
+    return $out
+}
+
 function Invoke-ParkedPull([string]$mode) {
     $lines = @()
     $park = @(Get-StampPark)
@@ -865,8 +897,14 @@ function Invoke-ParkedPull([string]$mode) {
     } else {
         $pullArgs = @('-c', 'rebase.autoStash=false', 'pull', '--rebase')
     }
+    # @() outside the if: a one-commit answer unrolls to a bare object whose
+    # .Count is $null in PS 5.1, which silently skipped the report.
+    $before = @(if ($mode -eq 'rebase') { Get-UnpushedCommits })
     $pull = Invoke-RecoveringPull $pullArgs
     foreach ($l in @($pull.Lines)) { $lines += $l }
+    if ($before.Count -gt 0 -and $pull.Code -eq 0) {
+        foreach ($l in @(Get-RewriteLines $before @(Get-UnpushedCommits))) { $lines += $l }
+    }
     if ($park.Count -gt 0) {
         $gd = Get-GitDir
         $midRebase = $gd -and ((Test-Path (Join-Path $gd 'rebase-merge')) -or (Test-Path (Join-Path $gd 'rebase-apply')) -or

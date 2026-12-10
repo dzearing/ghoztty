@@ -2244,6 +2244,55 @@ $r = Task-Run @('set-status', 'T15', '-Status', 'skipped(duplicate of T99)', '-S
 Assert 'AB4 a duplicate close with no acks is untouched by the check, even naming a missing id (negative control)' ($r.Code -eq 0 -and $r.Out -notmatch 'guard-ack')
 if (Test-Path $abRoot) { Remove-Item -Recurse -Force $abRoot }
 
+# --- CR. set-status -Commit records only shas origin has (T3128) ----------------
+# T3002's fix push failed, its local sha was recorded, and the next push-rebase
+# gave the fix a new one - the card named a commit origin never got. The task
+# dir sits inside a sandbox clone, so the check asks THAT clone's origin.
+'CR. set-status -Commit refuses a sha origin does not have (T3128)'
+$crRoot = Join-Path $env:TEMP "ghoztty-t3128-cr-$PID"
+if (Test-Path $crRoot) { Remove-Item -Recurse -Force $crRoot }
+$crBare = Join-Path $crRoot 'remote.git'; $crRepo = Join-Path $crRoot 'mine'
+$crTasks = Join-Path $crRepo 'tasks'
+$eapCr = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+git init -q --bare $crBare 2>&1 | Out-Null
+git clone -q $crBare $crRepo 2>&1 | Out-Null
+git -C $crRepo config user.email 't@t'; git -C $crRepo config user.name 't'
+Set-Content -Path (Join-Path $crRepo 'seed.txt') -Value 'seed'
+git -C $crRepo add seed.txt 2>&1 | Out-Null
+git -C $crRepo -c core.hooksPath= commit -q -m 'seed' 2>&1 | Out-Null
+git -C $crRepo push -q -u origin HEAD 2>&1 | Out-Null
+$crPushed = (& git -C $crRepo rev-parse --short HEAD | Select-Object -First 1)
+Set-Content -Path (Join-Path $crRepo 'fix.txt') -Value 'the fix'
+git -C $crRepo add fix.txt 2>&1 | Out-Null
+git -C $crRepo -c core.hooksPath= commit -q -m 'the fix, push failed' 2>&1 | Out-Null
+$crLocal = (& git -C $crRepo rev-parse --short HEAD | Select-Object -First 1)
+$ErrorActionPreference = $eapCr
+New-Item -ItemType Directory -Force $crTasks | Out-Null
+function CR-Task([string]$Id) {
+    $lines = @('---', "id: $Id", ("title: " + (ConvertTo-Json "fixture $Id" -Compress)), 'deps: []',
+        'status: "in-progress"', 'commits: []', '---', '', "# $Id - fixture", '', '## Progress log', '')
+    [System.IO.File]::WriteAllText((Join-Path $crTasks "$Id.md"), ($lines -join "`n"), (New-Object System.Text.UTF8Encoding $false))
+}
+function CR-Text([string]$Id) { [System.IO.File]::ReadAllText((Join-Path $crTasks "$Id.md")) }
+CR-Task 'T1'; CR-Task 'T2'; CR-Task 'T3'; CR-Task 'T4'
+$r = Task-Run @('set-status', 'T1', '-Status', 'done', '-Commit', $crLocal) -Dir $crTasks
+Assert 'CR1 a local-only sha is refused, exit 2, and named' ($r.Code -eq 2 -and $r.Out -match "T1: refused - commit $crLocal is not on origin" -and $r.Out -match 'git-commit-guard\.ps1 push')
+Assert 'CR1b ...and the card is as it was (status and commits)' ((CR-Text 'T1') -match '(?m)^status: "in-progress"$' -and (CR-Text 'T1') -match '(?m)^commits: \[\]$')
+$r = Task-Run @('set-status', 'T2', '-Status', 'done', '-Commit', "$crPushed,$crLocal") -Dir $crTasks
+Assert 'CR2 one local-only sha in a list refuses the whole record' ($r.Code -eq 2 -and (CR-Text 'T2') -match '(?m)^commits: \[\]$')
+$r = Task-Run @('set-status', 'T3', '-Status', 'done', '-Commit', $crPushed) -Dir $crTasks
+Assert 'CR3 negative control: a sha origin has records as before' ($r.Code -eq 0 -and (CR-Text 'T3') -match ('(?m)^commits: \["' + $crPushed + '"\]$') -and $r.Out -notmatch 'refused')
+$r = Task-Run @('set-status', 'T4', '-Status', 'done', '-Commit', $crLocal, '-NoPushCheck') -Dir $crTasks
+Assert 'CR4 -NoPushCheck records it anyway, and says so' ($r.Code -eq 0 -and (CR-Text 'T4') -match ('(?m)^commits: \["' + $crLocal + '"\]$') -and $r.Out -match 'WARNING: -NoPushCheck recorded')
+$eapCr = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+git -C $crRepo push -q origin HEAD 2>&1 | Out-Null
+$ErrorActionPreference = $eapCr
+$r = Task-Run @('set-status', 'T1', '-Status', 'done', '-Commit', $crLocal) -Dir $crTasks
+Assert 'CR5 once pushed, the same sha records' ($r.Code -eq 0 -and (CR-Text 'T1') -match ('(?m)^commits: \["' + $crLocal + '"\]$'))
+$r = Task-Run @('set-status', 'T2', '-Status', 'done', '-Commit', 'abc1234') -Dir $crTasks
+Assert 'CR6 a sha this clone does not have (another seat''s, unfetched) is not refused' ($r.Code -eq 0)
+if (Test-Path $crRoot) { Remove-Item -Recurse -Force $crRoot }
+
 # --- teardown ---------------------------------------------------------------
 if (Test-Path $fixture) { Remove-Item -Recurse -Force $fixture }
 

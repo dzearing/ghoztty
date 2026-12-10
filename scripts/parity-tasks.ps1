@@ -809,6 +809,40 @@ function Get-DuplicateSurvivor {
     return ('T' + $m.Groups[1].Value.Substring(1))
 }
 
+# T3128. A sha is only a stable name for a commit once origin has it: until
+# then the next push-rebase rewrites it. T3002's fix push failed (a dirty file
+# blocked the rebase), the turn recorded the local sha with `-Commit`, and the
+# next guard commit rebased the fix to a new sha - so the card named a commit
+# that never reached origin. Returns 'remote' (some origin ref contains it),
+# 'local-only' (it exists here and no origin ref does), or 'unknown' (not a
+# commit this clone has, e.g. a Mac-seat sha not fetched yet, or a repo with no
+# origin refs at all) - only 'local-only' is a refusal.
+function Get-CommitRemoteState {
+    # The repo is the one holding the task files (the same tree in real use; a
+    # test's fixture inside a sandbox clone gets that clone). Not a repo at all
+    # - a -TaskDir fixture under %TEMP% - is 'unknown'.
+    param([string]$Sha, [string]$Repo)
+    # PS 5.1 turns a native stderr line into a terminating error under the
+    # script's 'Stop', even redirected to $null ("not a git repository").
+    $ErrorActionPreference = 'Continue'
+    # Output is captured whole, never piped into Select-Object -First: that
+    # stops the native command and leaves $LASTEXITCODE at -1 (go.md).
+    if (-not $Repo) {
+        $top = @(& git -C $TaskDir rev-parse --show-toplevel 2>$null)
+        if ($LASTEXITCODE -ne 0 -or $top.Count -eq 0) { return 'unknown' }
+        $Repo = [string]$top[0]
+    }
+    $full = @(& git -C $Repo rev-parse --verify --quiet "$Sha^{commit}" 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $full.Count -eq 0) { return 'unknown' }
+    $anyRemote = @(& git -C $Repo for-each-ref --count=1 --format='%(refname)' refs/remotes/origin 2>$null)
+    if ($LASTEXITCODE -ne 0 -or $anyRemote.Count -eq 0) { return 'unknown' }
+    $on = @(& git -C $Repo for-each-ref --count=1 --contains ([string]$full[0]) --format='%(refname)' refs/remotes/origin 2>$null)
+    # A failed ask is not evidence of absence: only a clean, empty answer refuses.
+    if ($LASTEXITCODE -ne 0) { return 'unknown' }
+    if ($on.Count -gt 0) { return 'remote' }
+    return 'local-only'
+}
+
 # ------------------------------------------------------ scaffold body ---
 # T1758. `new` writes these two placeholders when it is not given the text,
 # and until this check nothing noticed when they were never replaced: T1745-
@@ -2204,6 +2238,25 @@ switch ($Command) {
                 # from a plain usage error.
                 $msg | ForEach-Object { Write-Host $_ }
                 exit 2
+            }
+        }
+
+        # T3128: record only shas origin already has. Refused before anything
+        # is written; -NoPushCheck is the same hatch validate's push gate takes.
+        if ($Commit) {
+            $localOnly = @(("$Commit" -split '[,\s]+') | Where-Object { $_ } |
+                Where-Object { (Get-CommitRemoteState -Sha $_) -eq 'local-only' })
+            if ($localOnly.Count -gt 0) {
+                if ($NoPushCheck) {
+                    Write-Host ("      WARNING: -NoPushCheck recorded {0} for {1} though origin does not have it; a push-rebase will rewrite that sha (T3128)." -f ($localOnly -join ', '), $tid)
+                }
+                else {
+                    Write-Host ("{0}: refused - commit {1} is not on origin yet, so the next push-rebase would give it a new sha and this card would name a commit that never reached origin (T3128)." -f $tid, ($localOnly -join ', '))
+                    Write-Host '  Push it first, then record the sha the push prints (a rejected push rebases, and PUSHED names the new one):'
+                    Write-Host '    powershell -NoProfile -File scripts\git-commit-guard.ps1 push'
+                    Write-Host '  (-NoPushCheck records it anyway, for a commit deliberately left local, and says so.)'
+                    exit 2
+                }
             }
         }
 

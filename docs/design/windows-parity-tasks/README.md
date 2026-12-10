@@ -173,7 +173,7 @@ scripts\parity-tasks.ps1 next                 # first todo whose deps are all do
 scripts\parity-tasks.ps1 list -Status todo    # filter by status
 scripts\parity-tasks.ps1 list -Phase K
 scripts\parity-tasks.ps1 show T144
-scripts\parity-tasks.ps1 set-status T144 -Status done -Commit abc1234
+scripts\parity-tasks.ps1 set-status T144 -Status done -Commit abc1234   # refused while origin lacks abc1234 (T3128)
 scripts\parity-tasks.ps1 new -Title "Short title" -Phase K -Deps T73,T94
 scripts\parity-tasks.ps1 stale-scan -Top 40   # which todos may already be fixed
 scripts\parity-tasks.ps1 rot-scan             # which cards quote lines/counts that have moved (T1474)

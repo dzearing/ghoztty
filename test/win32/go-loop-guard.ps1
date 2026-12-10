@@ -2181,6 +2181,43 @@ Assert 'W28f a rejected lane b push is rebased onto the trunk and pushed there' 
     ($lCode -eq 0 -and $r -match 'push rejected' -and $r -match 'PUSHED' -and $lRemote -eq $lLocal)
 Assert 'W28f2 control: a linear rejected push still takes the rebase path' `
     ($r -match 'pulling with rebase' -and $r -notmatch 'MERGE')
+$w3Old = if ($r -match 'COMMITTED ([0-9a-f]+)') { $Matches[1] } else { 'none' }
+$w3New = (& git -C $lRepo rev-parse --short HEAD 2>$null | Select-Object -First 1)
+Assert 'W28rw1 the rebase names the commit''s own rewrite, and only that one' `
+    ($r -match ('REWROTE ' + [regex]::Escape($w3Old) + ' -> ' + [regex]::Escape($w3New) + ' ') -and @([regex]::Matches($r, 'REWROTE ')).Count -eq 1)
+
+# T3128: the T3002 shape. A commit's push is rejected and its rebase refused
+# (a dirty tracked file), so it stays local under the sha COMMITTED printed -
+# the one a turn records with set-status -Commit. The NEXT commit's push
+# rebases it to a new sha, and the guard must name that rewrite.
+Set-Content -Path (Join-Path $pOther 'lane-a-again.txt') -Value 'lane a again'
+git -C $pOther pull -q --rebase 2>$null
+git -C $pOther add lane-a-again.txt 2>$null
+git -C $pOther -c core.hooksPath= commit -q -m 'lane a moved the trunk again' 2>$null
+git -C $pOther push -q origin HEAD 2>$null
+Set-Content -Path (Join-Path $lRepo 'lane-b.txt') -Value 'a dirty tracked edit that blocks the rebase'
+Set-Content -Path (Join-Path $lRepo 'fix-a.txt') -Value 'the fix'
+$r = & powershell -NoProfile -ExecutionPolicy Bypass -File $cgScript commit `
+    -Repo $lRepo -Paths 'fix-a.txt' -Message 'the fix whose push fails' 2>&1 |
+    ForEach-Object { $_.ToString() } | Out-String
+$rwCode = $LASTEXITCODE
+$rwOld = if ($r -match 'COMMITTED ([0-9a-f]+)') { $Matches[1] } else { '' }
+Assert 'W28rw2 control: the dirty file blocks the rebase, the push fails, the fix stays local' `
+    ($rwCode -eq 6 -and $rwOld -and $r -notmatch 'PUSHED')
+git -C $lRepo checkout -q -- lane-b.txt 2>$null
+Set-Content -Path (Join-Path $lRepo 'next-b.txt') -Value 'the next commit'
+$r = & powershell -NoProfile -ExecutionPolicy Bypass -File $cgScript commit `
+    -Repo $lRepo -Paths 'next-b.txt' -Message 'the next commit, whose push rebases the fix' 2>&1 |
+    ForEach-Object { $_.ToString() } | Out-String
+$rwCode = $LASTEXITCODE
+$rwNew = (& git -C $lRepo log --format=%h --grep='the fix whose push fails' 2>$null | Select-Object -First 1)
+$lRemote = (& git -C $pBare rev-parse "refs/heads/$lTrunkBranch" 2>$null | Select-Object -First 1)
+$lLocal = (& git -C $lRepo rev-parse HEAD 2>$null | Select-Object -First 1)
+Assert 'W28rw3 the next push rebases the stranded fix and lands both' `
+    ($rwCode -eq 0 -and $r -match 'PUSHED' -and $lRemote -eq $lLocal -and $rwNew -and $rwNew -ne $rwOld)
+Assert 'W28rw4 the rebase names the rewrite old -> new, so a recorded sha can be corrected (T3128)' `
+    ($r -match ('REWROTE ' + [regex]::Escape($rwOld) + ' -> ' + [regex]::Escape($rwNew) + ' the fix whose push fails') -and
+     $r -match 'record the new one \(T3128\)')
 
 # T2256: a main merge raced by the other lane. A plain `pull --rebase` drops the
 # merge and replays what it brought in, so the merge-base never moves. The guard

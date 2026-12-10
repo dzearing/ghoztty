@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-09T14:56:25-08:00",
-    "commit":  "e582b085bc",
+    "generated":  "2026-12-09T16:10:08-08:00",
+    "commit":  "e9605b7819",
     "uncommitted":  [
 
                     ],
@@ -1511,7 +1511,7 @@
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787",
-                  "test/win32/go-loop-guard.ps1":  "9d90124fcd9ef94f1e322108e2c5e907f5211f7e69fc81e8a01d41ba90d58f5f",
+                  "test/win32/go-loop-guard.ps1":  "5b850cf44f64c1debc3aa46c1aed07f6cebe6f79248008a20ca5b41e66ba4b07",
                   "test/win32/go-loop-resume.ps1":  "6295cd2d72a24a6150d414e1c831c6a9581868d66ae6e17fa821a27d08696b78",
                   "test/win32/go-loop-uptime.ps1":  "7c2ceea601e716ffba45f0054228e1925a0932a14a100dd7f0a34f4765e12a20",
                   "test/win32/goto-window.ps1":  "46d315222e373a99e41e10787bf31cbd847e3cd8c383da93e902008f549627a1",
@@ -1665,7 +1665,7 @@
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",
-                  "test/win32/parity-tasks-seat.ps1":  "0c0db7bc1fd5cf4fb6497dd92b6147a25d1654393424250b87cd63f3c3c67600",
+                  "test/win32/parity-tasks-seat.ps1":  "88db3b32c7b69e8b59daf9a910bc398385593d2c7e3941522c2603632ce11887",
                   "test/win32/parity-tasks-split-deps.ps1":  "8c46aad821f38235db6b0e6b8680752e044ecca1886e529ecd61e548d2bbc630",
                   "test/win32/path-selfheal.ps1":  "8021e91362fdc936948a7f30e1aaf1380b1c2e8f0c5404486c30b43c9e74f0f2",
                   "test/win32/perf-baseline-reader.ps1":  "02f9c62e6a42d1a6fd37c0d07e504e8ef770bf917f8d036fea8ca91041574f45",

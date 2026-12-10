@@ -1,10 +1,11 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-09T14:22:44-08:00",
-    "commit":  "ed31a6987d",
+    "generated":  "2026-12-09T16:10:56-08:00",
+    "commit":  "e9605b7819",
     "uncommitted":  [
-                        "scripts/perf-baseline.ps1"
+                        "scripts/git-commit-guard.ps1",
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -48,7 +49,7 @@
                   "scripts/fork-identity.ps1":  "229e1f428c4dcb47e51b54b4786c2850275e09b34126470db2f64c0efe546981",
                   "scripts/ghoztty-agent-watcher.ps1":  "51f93a125f8c81543a365acc9a990175f3b1b599184c19e2a87748b417559db4",
                   "scripts/ghoztty-cleanup.ps1":  "d2307b4c4df220c56944c340fbf60863f23f869fcd52e18acb195627c0aefde9",
-                  "scripts/git-commit-guard.ps1":  "a568ed03637f1a50351013bba4c585896d412ab22756462fdd783187a9661bef",
+                  "scripts/git-commit-guard.ps1":  "840875aa942d3451ae478f3e28a4f85b25703f7aa06fb93b4e06867b30168f97",
                   "scripts/glass-viewer-onscreen.ps1":  "402d6bedef7961f660a9806dd9cb9bea09da4050b8bee78a0755ba8ceb528685",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
@@ -121,7 +122,7 @@
                   "scripts/night-window-hold.ps1":  "7054a05a67c1f83d2da635dd6fadcc69b55786e1930b1b4e7bf2450bbe181123",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "16ce4103669fb32e481ee09958005d82f467eee2d8d7e2e52e5e3307d728cc68",
+                  "scripts/parity-tasks.ps1":  "b8d880b6211d8a5c7f24ef5c5487e27f0ba3d6f8d0a983be1055cec5bd8f1a72",
                   "scripts/perf-baseline.ps1":  "cb295da1cb9443001eb5c2be43ac745462313bcfa1b41acd6dbd9bfe9096e3c9",
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
