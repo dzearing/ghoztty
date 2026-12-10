@@ -1,0 +1,19 @@
+{
+  "version": "1.57.41",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A viewer page that is only busy is left alone instead of being reloaded and closed as a crash." },
+        { "text": "A shell picked from the command palette now opens that shell, even when the config sets a startup command." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "An idle or hidden pane now really gives back its render target, and the log says how much." },
+        { "text": "A hover in the merged title row now repaints only its own half of the row." },
+        { "text": "Hero mode keeps each thumbnail's snapshot buffer instead of re-allocating it every capture." },
+        { "text": "A viewer snapshot that lands after its pane gave its picture back is now dropped instead of held until the pane closes." },
+        { "text": "A hidden viewer whose web renderer was killed now reloads when it is shown, not straight away." },
+        { "text": "The first Windows window no longer waits for the font index to build, and installing a font no longer stalls panes while it rebuilds." }
+      ] }
+  ]
+}

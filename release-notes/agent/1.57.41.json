@@ -1,0 +1,9 @@
+{
+  "version": "1.57.41",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "A window that falls behind a busy pane no longer makes every other pane's output wait while its backlog is copied." }
+      ] }
+  ]
+}
