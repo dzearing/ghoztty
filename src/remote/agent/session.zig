@@ -674,7 +674,23 @@ pub const Session = struct {
     /// a ring snapshot's history, a resize) sees an emulator that matches the
     /// ring exactly, after waiting at most one chunk's parse. Writers of
     /// `rows`/`cols` hold both locks (`setGeometry`); readers hold either.
+    ///
+    /// The one other holder without the store lock is an ATTACH serializing its
+    /// grid snapshot (T3165), and it says so with `emu_busy` first.
     emu_mutex: std.Thread.Mutex = .{},
+
+    /// Set (under the store lock) while an ATTACH serializes this session's
+    /// grid snapshot with the store lock RELEASED (T3165, PA-I05 part 2). A
+    /// scrollback-bearing snapshot is megabytes of work; under the store lock it
+    /// stalled every other session's output for that long.
+    ///
+    /// While it is set, this session's own reader parks in
+    /// `SessionStore.emu_idle` instead of appending (`ingestOutput`), so the ring
+    /// and `out_offset` stand still and the snapshot still describes exactly the
+    /// anchor `S` the ATTACHED reply named. `SessionStore.freeUnlinked` waits it
+    /// out, so the attaching thread's borrowed `*Session` stays valid. Cleared
+    /// (and `emu_idle` broadcast) under the store lock by the attach that set it.
+    emu_busy: bool = false,
 
     /// The per-channel outbound byte offset (§4.2/§7.3). Every child→client DATA
     /// frame's `byte_offset` comes from `out_offset.advance(n)`; the SAME counter
@@ -1575,6 +1591,14 @@ pub const default_idle_ttl_ms: i64 = 24 * 60 * 60 * 1000;
 /// outside it.
 pub const SessionStore = struct {
     mutex: std.Thread.Mutex = .{},
+
+    /// Broadcast (under `mutex`) whenever a session's `emu_busy` clears
+    /// (T3165). Waited on with `mutex`, so a waiter gives the store lock up for
+    /// the whole wait. One store-wide condition rather than one per session: a
+    /// waiter may outlive the session it waited for (it is freed the moment
+    /// `emu_busy` clears), and the condition it sleeps on must not go with it.
+    emu_idle: std.Thread.Condition = .{},
+
     table: SessionTable,
     clock_ctx: *anyopaque,
     nowFn: *const fn (ctx: *anyopaque) i64,
@@ -1755,6 +1779,47 @@ pub const SessionStore = struct {
         return self.nowFn(self.clock_ctx);
     }
 
+    /// Phase 2 of a removal, through the store (T3165): `SessionTable.freeUnlinked`
+    /// after any ATTACH still serializing `s`'s snapshot outside the store lock
+    /// has finished with it. Same contract as the table's: call it WITHOUT the
+    /// store lock held. Every free of a session that was ever in the table goes
+    /// through here.
+    pub fn freeUnlinked(self: *SessionStore, s: *Session) void {
+        self.mutex.lock();
+        while (s.emu_busy) self.emu_idle.wait(&self.mutex);
+        self.mutex.unlock();
+        self.table.freeUnlinked(s);
+    }
+
+    /// Mark `s` as having its emulator borrowed by an ATTACH that is about to
+    /// release the store lock to serialize a snapshot (T3165). Caller holds the
+    /// store lock and has waited out any earlier borrow (`waitEmuIdleLocked`).
+    pub fn beginEmuBorrowLocked(self: *SessionStore, s: *Session) void {
+        _ = self;
+        std.debug.assert(!s.emu_busy);
+        s.emu_busy = true;
+    }
+
+    /// End the borrow `beginEmuBorrowLocked` started and wake whoever waited
+    /// for it (the session's reader, a second ATTACH, a free). Caller holds the
+    /// store lock again. `s` may be freed as soon as the store lock is released.
+    pub fn endEmuBorrowLocked(self: *SessionStore, s: *Session) void {
+        s.emu_busy = false;
+        self.emu_idle.broadcast();
+    }
+
+    /// Wait, giving the store lock up meanwhile, until no ATTACH is borrowing
+    /// the emulator of the session with `id` (T3165), and return that session
+    /// as it stands afterwards (null once it is gone). Caller holds the store
+    /// lock, and must not use a `*Session` it looked up before this call.
+    pub fn waitEmuIdleLocked(self: *SessionStore, id: u128) ?*Session {
+        while (true) {
+            const s = self.table.getById(id) orelse return null;
+            if (!s.emu_busy) return s;
+            self.emu_idle.wait(&self.mutex);
+        }
+    }
+
     /// The child output sink, bound to a session's channel via `child.attach`. This
     /// is store-scoped (NOT per-connection) so it stays valid across reconnects:
     /// the pty reader thread routes output here for the life of the child. It:
@@ -1789,10 +1854,22 @@ pub const SessionStore = struct {
     /// unknown or already dead (nothing to reap-check either).
     fn ingestOutput(self: *SessionStore, channel: u128, bytes: []const u8) bool {
         self.mutex.lock();
-        const s = self.table.getByChannel(channel) orelse {
+        var s = self.table.getByChannel(channel) orelse {
             self.mutex.unlock();
             return false;
         };
+        // An ATTACH is serializing this session's snapshot outside the store
+        // lock (T3165): wait for it WITHOUT the store lock, so every other
+        // session's output keeps flowing, and append nothing until it is done
+        // (the snapshot is anchored at the current offset). Look the session up
+        // again after each wait: it may have been closed meanwhile.
+        while (s.emu_busy) {
+            self.emu_idle.wait(&self.mutex);
+            s = self.table.getByChannel(channel) orelse {
+                self.mutex.unlock();
+                return false;
+            };
+        }
         if (!s.alive) {
             self.mutex.unlock();
             return false;
@@ -2574,7 +2651,7 @@ pub const SessionStore = struct {
             // Delete the reaped session's ring snapshot BEFORE freeing it (id_str
             // is on the session). Best-effort; a stale file is harmless anyway.
             self.deleteRingSnapshot(s.idStr());
-            self.table.freeUnlinked(s);
+            self.freeUnlinked(s);
         }
         // Refresh the on-disk metadata if the alive set actually shrank (§5.4,
         // T12). No-op when persistence is disabled or nothing was reaped.
@@ -2618,7 +2695,7 @@ pub const SessionStore = struct {
         self.mutex.unlock();
         if (unlinked) |u| {
             self.deleteRingSnapshot(u.idStr()); // discard any persisted scrollback
-            self.table.freeUnlinked(u);
+            self.freeUnlinked(u);
             // The alive set shrank — rewrite reboot-floor metadata so the tombstone
             // is gone from `sessions.json` and can't be re-materialized on restart.
             self.persistMeta();
@@ -2641,7 +2718,7 @@ pub const SessionStore = struct {
         self.mutex.unlock();
         if (unlinked) |u| {
             self.deleteRingSnapshot(u.idStr()); // CLOSE discards persisted scrollback
-            self.table.freeUnlinked(u);
+            self.freeUnlinked(u);
         }
     }
 
@@ -3670,7 +3747,7 @@ pub const SessionStore = struct {
         self.table.by_channel.clearRetainingCapacity();
         self.mutex.unlock();
         // Phase 2: terminate + free OUTSIDE the lock.
-        for (unlinked.items) |s| self.table.freeUnlinked(s);
+        for (unlinked.items) |s| self.freeUnlinked(s);
         // The maps are now empty; deinit them (no children left to terminate).
         self.table.by_id.deinit(alloc);
         self.table.by_channel.deinit(alloc);

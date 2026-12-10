@@ -315,6 +315,12 @@ fn coalesceRun(alloc: Allocator, merged: *std.ArrayList(u8), run: []const OutFra
 /// `SessionStore` (the table + lock + children outlive this Server, so sessions
 /// survive a client disconnect — §7.1 close-laptop). One `Server` per accepted
 /// connection. Heap-allocated (`create`) so its address is stable for the threads.
+/// The `Server.attach_unlocked_hook` test seam's shape (T3165).
+pub const AttachUnlockedHook = struct {
+    ctx: *anyopaque,
+    f: *const fn (ctx: *anyopaque, server: *Server, s: *session.Session) void,
+};
+
 pub const Server = struct {
     alloc: Allocator,
     control: Stream,
@@ -360,6 +366,11 @@ pub const Server = struct {
     /// of `out_offset`) and wants catching up from its ring. Guarded by
     /// `write_mutex`; the writer thread acts on it once it has made room.
     backlogged: bool = false,
+
+    /// Test seam (T3165): called on the connection thread in the middle of an
+    /// ATTACH's snapshot, after it has serialized with the store lock released
+    /// and before it takes the lock back. Null in every real agent.
+    attach_unlocked_hook: ?AttachUnlockedHook = null,
 
     /// Handshake completion gate + result.
     handshake_done: std.Thread.ResetEvent = .{},
@@ -1655,15 +1666,28 @@ pub const Server = struct {
         self.store.mutex.lock();
         defer self.store.mutex.unlock();
 
-        const s = self.store.table.getByIdStr(att.session_id) orelse {
-            // Unknown session → not_found. We reply on the control channel; the
-            // client correlates by session_id in its pending-attach table.
+        // Unknown session → not_found. We reply on the control channel; the
+        // client correlates by session_id in its pending-attach table. A session
+        // another ATTACH is still taking a snapshot of (T3165) is waited for
+        // first, with the store lock given up, so the two attaches take turns.
+        const s = if (self.store.table.getByIdStr(att.session_id)) |found|
+            self.store.waitEmuIdleLocked(found.id)
+        else
+            null;
+        if (s == null) {
             self.sendJson(.attached, protocol.control_channel, protocol.Attached{
                 .status = .not_found,
                 .req_id = att.req_id,
             }) catch {};
             return;
-        };
+        }
+        self.attachLocked(s.?, att);
+    }
+
+    /// The body of `handleAttach` for a session that exists and that no other
+    /// ATTACH is borrowing. Caller holds the store lock, and still holds it on
+    /// return; in between, a snapshot is serialized with it RELEASED (T3165).
+    fn attachLocked(self: *Server, s: *session.Session, att: protocol.Attach) void {
 
         if (!s.alive) {
             // Tombstone → dead + exit_code (§7.1/§7.4). `relaunchable` distinguishes
@@ -1787,11 +1811,34 @@ pub const Server = struct {
         // fresh process), and a serialization failure degrades to null too — in
         // either case the ring is once again the only thing that knows anything,
         // and skipping it would have left the pane blank.
-        const snapshot: ?[]u8 = if (want_snapshot)
-            s.gridSnapshotAlloc(self.alloc, .{ .scrollback = snapshot_scrollback })
-        else
-            null;
+        //
+        // Serialized with the store lock RELEASED (T3165, PA-I05 part 2): a
+        // scrollback-bearing snapshot is megabytes of work, and under the one
+        // store lock every other session's output waited for it. `emu_busy`
+        // keeps the parts that must not move still meanwhile: this session's
+        // reader parks instead of appending, so the ring and the offset stay at
+        // the anchor `S` the ATTACHED reply above already named, and a free of
+        // the session waits for us. Only this session's output waits.
+        var snapshot: ?[]u8 = null;
         defer if (snapshot) |b| self.alloc.free(b);
+        var on_alt_screen = false;
+        if (want_snapshot) {
+            const id = s.id;
+            self.store.beginEmuBorrowLocked(s);
+            self.store.mutex.unlock();
+            snapshot = s.gridSnapshotAlloc(self.alloc, .{ .scrollback = snapshot_scrollback });
+            if (snapshot != null) on_alt_screen = s.gridOnAltScreen();
+            if (self.attach_unlocked_hook) |h| h.f(h.ctx, self, s);
+            self.store.mutex.lock();
+            const still_ours = self.store.table.getById(id) == s and
+                s.bridge_ctx == @as(?*anyopaque, self);
+            self.store.endEmuBorrowLocked(s);
+            // Closed, or taken by another connection, while we serialized:
+            // there is nobody left on this connection to send the rest to.
+            // (`s` is still valid here - the store lock is held.)
+            if (!still_ours) return;
+            std.debug.assert(s.snapshotOffset() == snapshot_at);
+        }
         const have_snapshot = if (snapshot) |b| b.len > 0 else false;
 
         // Two reasons to skip the raw replay, both requiring a snapshot in hand:
@@ -1806,7 +1853,7 @@ pub const Server = struct {
         // A DELTA re-attach on the primary screen still gets its raw replay: that
         // is the gap-fill for output produced while the client was gone, and the
         // snapshot deliberately omits scrollback there so the two do not overlap.
-        const skip_replay = have_snapshot and (s.gridOnAltScreen() or snapshot_scrollback);
+        const skip_replay = have_snapshot and (on_alt_screen or snapshot_scrollback);
 
         // Set when the ring replay goes out through the bounded catch-up path
         // instead of as one frame (T3028); `sent_offset` is then that path's.
@@ -2042,7 +2089,7 @@ pub const Server = struct {
         const unlinked = if (s) |sess| self.store.table.unlink(sess.id) else null;
         self.store.mutex.unlock();
         if (unlinked) |u| {
-            self.store.table.freeUnlinked(u);
+            self.store.freeUnlinked(u);
             // The alive set shrank — refresh the reboot-floor metadata (§5.4,
             // T12). No-op when persistence is disabled or the channel was stale.
             self.store.persistMeta();
@@ -2110,7 +2157,7 @@ pub const Server = struct {
         // Phase 2: terminate+free OUTSIDE the lock, then refresh reboot-floor
         // metadata and reap orphaned layout blobs — EXACTLY like handleClose.
         if (unlinked) |u| {
-            self.store.table.freeUnlinked(u);
+            self.store.freeUnlinked(u);
             self.store.persistMeta();
             if (self.store.reapLayouts() > 0) self.store.persistLayouts();
         }
@@ -5985,6 +6032,141 @@ test "T621: a snapshot-less ATTACH gets scrollback in the repaint and no ring re
     // (That the repaint is the FIRST frame is the proof the ring was skipped: a
     // replay would have arrived ahead of it, anchored BELOW S. The harness's
     // reader blocks, so there is no "and nothing else" assertion to make here.)
+}
+
+/// What the T3165 test's hook saw, from inside an ATTACH's unlocked snapshot.
+const T3165Probe = struct {
+    other_channel: u128,
+    attached_channel: u128,
+    /// The store lock was free while the snapshot was in hand.
+    lock_free: bool = false,
+    /// Another session's output went all the way through (ring + DATA frame).
+    other_fed: bool = false,
+    /// The attached session's own output, fed from a thread of its own the
+    /// way its pty reader would: it must wait for the attach to finish.
+    feeder: ?std.Thread = null,
+    feeder_done: std.atomic.Value(bool) = .init(false),
+    attached_offset_after_feed_started: u64 = 0,
+    store: *session.SessionStore,
+
+    fn feed(self: *T3165Probe) void {
+        self.store.onChildOutput(self.attached_channel, "a-after\r\n");
+        self.feeder_done.store(true, .release);
+    }
+
+    fn hook(ctx: *anyopaque, server: *Server, s: *session.Session) void {
+        const self: *T3165Probe = @ptrCast(@alignCast(ctx));
+        // Timing-free: under the old code this ran inside one store lock hold,
+        // so the lock could never be free here.
+        if (server.store.mutex.tryLock()) {
+            self.lock_free = true;
+            server.store.mutex.unlock();
+        } else return; // the old shape: feeding from here would deadlock
+        server.onChildOutput(self.other_channel, "b-live\r\n");
+        self.other_fed = true;
+        // The attached session's reader must NOT append while the snapshot is
+        // out: start it, give it every chance, and read the offset.
+        self.feeder = std.Thread.spawn(.{}, feed, .{self}) catch null;
+        for (0..50) |_| std.Thread.yield() catch {};
+        server.store.mutex.lock();
+        self.attached_offset_after_feed_started = s.out_offset.value;
+        server.store.mutex.unlock();
+    }
+};
+
+test "T3165: an ATTACH serializes its snapshot with the store lock released; only its own session waits" {
+    // PA-I05 part 2. A fresh attach's scrollback-bearing snapshot is megabytes
+    // of serialization, and it ran under the agent-wide store lock, so every
+    // other session's output stalled behind it. Now the store lock is released
+    // for the serialize: another session's output flows meanwhile, while the
+    // attached session's own output waits and lands after the repaint, at S.
+    const alloc = testing.allocator;
+    var clock: TestClock = .{ .ms = 100 };
+    var fc0: FakeChild = .{ .alloc = alloc };
+    defer fc0.deinit();
+    var fc1: FakeChild = .{ .alloc = alloc };
+    defer fc1.deinit();
+    var kids = [_]*FakeChild{ &fc0, &fc1 };
+    var sp: FakeSpawner = .{ .children = &kids };
+    var prng = std.Random.DefaultPrng.init(3165);
+
+    var h = try Harness.init(alloc, .raw, &clock, &sp, 4096, prng.random());
+    defer h.deinit();
+    try h.server.start();
+    try h.client.handshakeCaps(&.{
+        protocol.capability.grid_snapshot,
+        protocol.capability.grid_scrollback,
+    });
+    _ = try h.server.waitHandshake();
+
+    const a = try doOpen(&h, .{ .rows = 5, .cols = 40 });
+    const b = try doOpen(&h, .{ .rows = 5, .cols = 40 });
+    var produced: usize = 0;
+    var i: usize = 1;
+    while (i <= 20) : (i += 1) {
+        var buf: [32]u8 = undefined;
+        const line = std.fmt.bufPrint(&buf, "line-{d}\r\n", .{i}) catch unreachable;
+        h.server.onChildOutput(a.channel, line);
+        produced += line.len;
+    }
+    var live = try drainLiveData(&h.client, alloc, a.channel, 0, produced);
+    live.deinit(alloc);
+
+    var probe: T3165Probe = .{
+        .other_channel = b.channel,
+        .attached_channel = a.channel,
+        .store = h.store,
+    };
+    h.server.attach_unlocked_hook = .{ .ctx = &probe, .f = T3165Probe.hook };
+
+    var id_buf: [32]u8 = a.id;
+    try h.client.sendControlJson(.attach, protocol.control_channel, protocol.Attach{
+        .session_id = id_buf[0..],
+        .rows = 5,
+        .cols = 40,
+        .last_byte_offset = 0,
+    });
+    const af = try h.client.waitControl(.attached);
+    var ap = try protocol.parseJson(protocol.Attached, alloc, af.payload);
+    defer ap.deinit();
+    const at = ap.value.snapshot_at_offset;
+    try testing.expectEqual(@as(u64, produced), at);
+
+    // Three frames follow, in this order: B's output (sent from inside the
+    // snapshot window), A's repaint at S, then A's own output, also at S.
+    var saw_b = false;
+    var saw_repaint = false;
+    var saw_after = false;
+    while (!(saw_b and saw_repaint and saw_after)) {
+        // The hook ran before the repaint went out; if it found the store lock
+        // held it fed nothing, and the asserts below say so.
+        if (saw_repaint and !probe.lock_free) break;
+        const f = (try h.client.nextData()) orelse return error.MissingFrame;
+        const dp = try protocol.DataPayload.decode(f.payload);
+        if (f.channel == b.channel) {
+            try testing.expect(!saw_repaint); // B never waited for A's snapshot
+            try testing.expectEqualStrings("b-live\r\n", dp.bytes);
+            saw_b = true;
+        } else {
+            try testing.expectEqual(a.channel, f.channel);
+            try testing.expectEqual(at, dp.byte_offset);
+            if (!saw_repaint) {
+                try testing.expect(std.mem.indexOf(u8, dp.bytes, "line-1\r\n") != null);
+                saw_repaint = true;
+            } else {
+                try testing.expectEqualStrings("a-after\r\n", dp.bytes);
+                saw_after = true;
+            }
+        }
+    }
+    if (probe.feeder) |t| t.join();
+
+    try testing.expect(probe.lock_free);
+    try testing.expect(probe.other_fed);
+    // A's reader stood still for the whole window: its bytes were not in the
+    // ring yet when the hook looked, so the snapshot really is anchored at S.
+    try testing.expectEqual(at, probe.attached_offset_after_feed_started);
+    try testing.expect(probe.feeder_done.load(.acquire));
 }
 
 test "T621: a DELTA re-attach keeps its gap-fill and gets no duplicate scrollback" {
