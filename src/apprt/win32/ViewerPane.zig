@@ -616,6 +616,10 @@ process_restarts: viewer_process.Budget = .{},
 /// `+list` diagnostics (T3107).
 process_reloads: u32 = 0,
 
+/// A dead-renderer reload this pane owes because it was hidden when the
+/// renderer died (T3146): paid on show, not on the spot.
+process_reload_gate: viewer_process.ReloadGate = .{},
+
 /// How many times this pane rebuilt its web view on a fresh environment
 /// after the browser process exited (T3115), for the live test.
 browser_restarts: u32 = 0,
@@ -1494,6 +1498,11 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     // A pane born into a background tab starts its web view the first time it
     // is shown (T3036); the controller then adopts this visibility.
     const started = visible and self.payDeferredStart();
+    // A renderer that died while hidden is replaced now (T3146). Its reload
+    // re-renders the file as it stands, so it is also the catch-up for a save
+    // that landed meanwhile.
+    const reloaded = visible and self.process_reload_gate.shown() and self.reloadDeadPage();
+    if (reloaded) log.info("viewer pane {s}: dead renderer reloaded on show (T3146)", .{self.paneId()});
     // The `git-status:` poll stops outright while hidden (T3049) - a tick
     // that only decided to skip still woke the app every two seconds - and
     // starts again on show. A poll the hide cost is paid now, once, so a
@@ -1504,7 +1513,7 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     // unless the web view only started just now, whose first load reads the
     // file as it stands and is the catch-up.
     if (visible and self.file_reload_gate.reveal()) {
-        if (started) {
+        if (started or reloaded) {
             self.file_reload_gate.note(self.fileStamp());
         } else {
             log.debug("viewer pane {s}: file reload catch-up on show", .{self.paneId()});
@@ -3594,6 +3603,9 @@ fn onNavigationCompleted(
         return com.S_OK;
     };
     self.page_loaded = true;
+    // Loaded by whatever road: a reload a dead renderer left owed is paid
+    // (T3146).
+    self.process_reload_gate.loaded();
     // A new page: the hero tile's next capture goes out on the ordinary
     // cadence, whatever the old page settled to (T3050).
     self.snap_unchanged = false;
@@ -7443,16 +7455,15 @@ fn handleProcessFailed(self: *ViewerPane, action: viewer_process.Action) void {
     switch (action) {
         .ignore => {},
         .reload => {
-            const c = self.controller orelse return;
-            const web = c.coreWebView() orelse return;
-            defer web.release();
-            self.wakeForWork(web);
-            // `Reload` rather than `applyNavigation`: it reloads the document
-            // the pane is actually on (a website the user navigated to, not
-            // the one it opened with), and a template's `NavigationCompleted`
-            // re-renders the file into it exactly as the reload button does.
-            self.process_reloads +|= 1;
-            if (!web.reload()) log.warn("Reload after a dead renderer failed for this pane", .{});
+            // Hidden (T3146): a new renderer now would re-commit the memory
+            // the kill just reclaimed for a page nobody can see. `setVisible`
+            // pays it on show. A page rendering for an opening card counts as
+            // seen.
+            if (!self.process_reload_gate.failed(self.visible or self.render_hidden)) {
+                log.info("viewer pane {s}: dead renderer reload deferred until shown (T3146)", .{self.paneId()});
+                return;
+            }
+            _ = self.reloadDeadPage();
         },
         // A page past its restart cap, or a controller whose browser is gone:
         // close the controller (its view is dead or a crash loop) so the
@@ -7466,6 +7477,25 @@ fn handleProcessFailed(self: *ViewerPane, action: viewer_process.Action) void {
             self.forgetDeadEnvironment();
         },
     }
+}
+
+/// Load the page again after its renderer died (T3107). True when the reload
+/// was issued.
+fn reloadDeadPage(self: *ViewerPane) bool {
+    const c = self.controller orelse return false;
+    const web = c.coreWebView() orelse return false;
+    defer web.release();
+    self.wakeForWork(web);
+    // `Reload` rather than `applyNavigation`: it reloads the document the pane
+    // is actually on (a website the user navigated to, not the one it opened
+    // with), and a template's `NavigationCompleted` re-renders the file into
+    // it exactly as the reload button does.
+    self.process_reloads +|= 1;
+    if (!web.reload()) {
+        log.warn("Reload after a dead renderer failed for this pane", .{});
+        return false;
+    }
+    return true;
 }
 
 /// Let go of an environment whose browser process exited, and tell the host
@@ -14209,9 +14239,41 @@ test "T3107: a pane whose renderer dies loads its page again, and gives up with 
     };
     try waitFor(&msg, 30, Ready.rendered, &pane);
 
-    // THE CLAIM, three times over: the renderer dies, the pane notices, and the
-    // document is on screen again - its headings re-rendered into a new page.
-    inline for (1..viewer_process.restart_limit + 1) |n| {
+    // Hidden first (T3146): the renderer of a pane nobody can see dies, and no
+    // new one is started until the pane is shown - then exactly one reload.
+    pane.setVisible(false);
+    try testCrashRenderer(&pane);
+    try waitFor(&msg, 30, struct {
+        fn deferred(p: *ViewerPane) bool {
+            return p.process_reload_gate.owed;
+        }
+    }.deferred, &pane);
+    {
+        // Give a wrongly-issued reload every chance to show itself.
+        var settle = try std.time.Timer.start();
+        while (settle.read() < 2 * std.time.ns_per_s) {
+            while (w32.PeekMessageW(&msg, null, 0, 0, w32.PM_REMOVE) != 0) {
+                _ = w32.TranslateMessage(&msg);
+                _ = w32.DispatchMessageW(&msg);
+            }
+            std.Thread.sleep(10 * std.time.ns_per_ms);
+        }
+    }
+    try testing.expectEqual(@as(u32, 0), pane.process_reloads);
+    try testing.expect(!pane.page_loaded);
+    pane.setVisible(true);
+    try waitFor(&msg, 30, struct {
+        fn reloaded(p: *ViewerPane) bool {
+            return p.process_reloads >= 1 and Ready.rendered(p);
+        }
+    }.reloaded, &pane);
+    try testing.expectEqual(@as(u32, 1), pane.process_reloads);
+    try testing.expect(!pane.process_reload_gate.owed);
+
+    // THE CLAIM, for the rest of the budget: the renderer dies, the pane
+    // notices, and the document is on screen again - its headings re-rendered
+    // into a new page.
+    inline for (2..viewer_process.restart_limit + 1) |n| {
         try testCrashRenderer(&pane);
         try waitFor(&msg, 30, struct {
             fn reloaded(p: *ViewerPane) bool {

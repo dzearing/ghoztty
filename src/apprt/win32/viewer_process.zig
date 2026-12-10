@@ -94,7 +94,63 @@ pub fn kindFrom(raw: ?u32) ?Kind {
     return @enumFromInt(raw orelse return null);
 }
 
+/// When a `reload` actually runs (T3146, PA-V28). A pane nobody can see - a
+/// background tab, a minimized window - whose renderer was killed (usually by
+/// memory pressure) has no use for a new one until it is shown; reloading
+/// straight away re-commits the very memory the kill reclaimed. So a hidden
+/// pane OWES the reload and pays it on show, once, however many deaths landed
+/// meanwhile. A page that loads by some other road first (a navigation, a
+/// re-render that went through a full load) has paid the debt already.
+pub const ReloadGate = struct {
+    owed: bool = false,
+
+    /// A `reload` was decided. True: reload now. False: owed until shown.
+    pub fn failed(self: *ReloadGate, visible: bool) bool {
+        if (visible) {
+            self.owed = false;
+            return true;
+        }
+        self.owed = true;
+        return false;
+    }
+
+    /// The pane was shown. True: pay the owed reload now.
+    pub fn shown(self: *ReloadGate) bool {
+        defer self.owed = false;
+        return self.owed;
+    }
+
+    /// A page finished loading: nothing is owed any more.
+    pub fn loaded(self: *ReloadGate) void {
+        self.owed = false;
+    }
+};
+
 const testing = std.testing;
+
+test "viewer_process: a visible pane reloads a dead renderer at once (T3146)" {
+    var g: ReloadGate = .{};
+    try testing.expect(g.failed(true));
+    try testing.expect(!g.owed);
+    try testing.expect(!g.shown());
+}
+
+test "viewer_process: a hidden pane owes the reload and pays it once on show (T3146)" {
+    var g: ReloadGate = .{};
+    try testing.expect(!g.failed(false));
+    // A second death while still hidden is still the one reload.
+    try testing.expect(!g.failed(false));
+    try testing.expect(g.shown());
+    // Shown again later: nothing left to pay.
+    try testing.expect(!g.shown());
+}
+
+test "viewer_process: a page that loads while hidden clears the owed reload (T3146)" {
+    var g: ReloadGate = .{};
+    try testing.expect(!g.failed(false));
+    g.loaded();
+    try testing.expect(!g.shown());
+}
 
 test "viewer_process: a dead renderer reloads, up to the cap inside the window" {
     var b: Budget = .{};

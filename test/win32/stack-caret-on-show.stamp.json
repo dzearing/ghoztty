@@ -1,15 +1,15 @@
 {
     "guard":  "stack-caret-on-show",
     "script":  "test/win32/stack-caret-on-show.ps1",
-    "generated":  "2026-12-09T20:36:31-08:00",
-    "commit":  "58be5a40b3",
+    "generated":  "2026-12-09T21:10:15-08:00",
+    "commit":  "167853817a",
     "uncommitted":  [
                         "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "60c2706f1552e6ec9998fa323be574feb84bc18832046c9efdc2d048021adb78",
                   "src/apprt/win32/pane_stack_state.zig":  "e3087d45b99e3a09eb31c6022d285f91114895b601b0d60ab24b48a9a3bcff51",
-                  "src/apprt/win32/ViewerPane.zig":  "f899f591693cefda0bfa60d69fd7f0f9d39617efccd11af7ec927f5851f6d0cb",
+                  "src/apprt/win32/ViewerPane.zig":  "9b619f66bf303b87710dacbbeba8f53e8fd69884078286f86b73a24d5e003eb9",
                   "src/apprt/win32/Window.zig":  "e72eb370f84d7ce6dfde4bf91907cfd22267812653ac77c15709a0eaccf37dd9",
                   "test/win32/stack-caret-on-show.ps1":  "70db1bcbb5a17f5e0819d05b500a247ed314f385d7ef752d37f7450866d95541"
               },
