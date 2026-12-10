@@ -253,6 +253,9 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
         redraw_after_release: bool = false,
         /// Why the last such release happened, for the redraw's log line.
         release_reason: ReleaseReason = .hidden,
+        /// T3141: the frame drawn right after a release-redraw is timed too,
+        /// as the ordinary frame the release-redraw is compared against.
+        time_next_draw: bool = false,
 
         /// The current GPU uniform values.
         uniforms: shaderpkg.Uniforms,
@@ -2349,6 +2352,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 self.redraw_after_release or
                 sync;
 
+            const after_release = self.redraw_after_release;
             if (self.redraw_after_release) {
                 self.redraw_after_release = false;
                 log.info("redrawing after a{s} {s} release", .{
@@ -2370,6 +2374,26 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
                 return;
             }
             self.cells_rebuilt = false;
+
+            // T3141: what the first frame after a release costs - it
+            // re-creates the render target and uploads both atlases again -
+            // against the ordinary frame drawn after it. `rebuilt_ns` is the
+            // part spent getting the target and atlases ready.
+            const timed_start: ?std.time.Instant = if (after_release or self.time_next_draw)
+                std.time.Instant.now() catch null
+            else
+                null;
+            self.time_next_draw = after_release;
+            var rebuilt_ns: u64 = 0;
+            defer if (timed_start) |start| {
+                if (std.time.Instant.now()) |end| {
+                    log.info("{s} frame drew in {d}us (target+atlases ready in {d}us)", .{
+                        if (after_release) "release-redraw" else "following",
+                        end.since(start) / std.time.ns_per_us,
+                        rebuilt_ns / std.time.ns_per_us,
+                    });
+                } else |_| {}
+            };
 
             // This frame renders, so the frames hold real targets again
             // and the idle clock restarts (`releaseIdleFrames`).
@@ -2566,6 +2590,9 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
             }
 
             if (comptime @hasDecl(GraphicsAPI, "traceStage")) self.api.traceStage("synced");
+            if (timed_start) |start| {
+                if (std.time.Instant.now()) |now| rebuilt_ns = now.since(start) else |_| {}
+            }
             // Get a frame context from the graphics API.
             var frame_ctx = try self.api.beginFrame(self, &frame.target);
             defer frame_ctx.complete(sync);
