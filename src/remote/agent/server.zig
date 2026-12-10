@@ -2747,6 +2747,18 @@ pub const Server = struct {
     /// calls back in (`catchUpBacklog`) when it has written some of the
     /// queue. `sent_offset` advances with each piece, so the next call
     /// carries on where this one stopped.
+    ///
+    /// ONE piece per call (T3148, PA-I21). The caller holds the store lock,
+    /// which every session's output append waits on, and a pass that refilled
+    /// the whole 4 MiB room held it for 64 allocations and block copies. Now a
+    /// call frames at most `catch_up_chunk` bytes and, when more is owed,
+    /// marks the connection backlogged: the writer comes back through
+    /// `catchUpBacklog` (which re-takes the lock per piece) after writing what
+    /// is queued. Order is unchanged - live output is framed only when
+    /// `sent_offset` has reached it (`SessionStore.onChildOutput`), so the
+    /// gaps between lock holds can only nudge the backlog, never jump it.
+    /// Every caller binds the session first (`bindLocked`: bound, streaming,
+    /// in `bound_channels`), which is exactly what `catchUpBacklog` serves.
     fn catchUpLocked(self: *Server, s: *session.Session) void {
         const end = s.out_offset.value;
         if (s.sent_offset >= end) return;
@@ -2763,31 +2775,35 @@ pub const Server = struct {
             s.sent_offset = base;
         }
 
-        while (s.sent_offset < end) {
-            const from = s.sent_offset;
-            const want: usize = @intCast(@min(end - from, catch_up_chunk));
-            if (!self.dataQueueHasRoom(want)) {
-                self.noteBacklog();
-                return;
-            }
-            // Each piece is sliced straight into the frame it goes out in
-            // (T3017). A failed allocation is retried on the next resume or output.
-            const buf = self.allocDataPayload(want) catch return;
-            const n = s.ring.slice(from, from + want, dataPayloadBody(buf)) orelse 0;
-            if (n == 0) {
-                self.alloc.free(buf);
-                return;
-            }
-            self.enqueueDataPayload(.data, s.channel, from, buf, n) catch return;
-            s.sent_offset = from + n;
+        if (s.sent_offset >= end) return;
+        const from = s.sent_offset;
+        const want: usize = @intCast(@min(end - from, catch_up_chunk));
+        if (!self.dataQueueHasRoom(want)) {
+            self.noteBacklog();
+            return;
         }
+        // The piece is sliced straight into the frame it goes out in (T3017).
+        // A failed allocation is retried on the next resume or output.
+        const buf = self.allocDataPayload(want) catch return;
+        const n = s.ring.slice(from, from + want, dataPayloadBody(buf)) orelse 0;
+        if (n == 0) {
+            self.alloc.free(buf);
+            return;
+        }
+        self.enqueueDataPayload(.data, s.channel, from, buf, n) catch return;
+        s.sent_offset = from + n;
+        // More owed: the writer carries on after this lock hold (T3148).
+        if (s.sent_offset < end) self.noteBacklog();
     }
 
     /// Catch up every session bound to this connection that is behind and
     /// streaming. Called by the writer thread after it has written a batch,
     /// when some session was refused room (`bridgeData`) or a catch-up ran
     /// out of it. Takes the store lock, then (in `sendData`) the write lock
-    /// — the same order as the live path.
+    /// — the same order as the live path. One piece per session per call
+    /// (`catchUpLocked`, T3148): a session still behind re-marks the backlog,
+    /// so the writer writes that piece and comes straight back, and the store
+    /// lock is free between pieces for every other session's output.
     fn catchUpBacklog(self: *Server) void {
         self.store.mutex.lock();
         defer self.store.mutex.unlock();
@@ -7494,6 +7510,60 @@ test "FLOW pause halts streaming; resume continues from buffered offset" {
     var got = try drainLiveData(&h.client, alloc, o.channel, 0, "PAUSEDLIVE".len);
     defer got.deinit(alloc);
     try testing.expectEqualSlices(u8, "PAUSEDLIVE", got.items);
+}
+
+test "T3148: a catch-up frames one piece per store-lock hold and the writer delivers the rest in order" {
+    // PA-I21: a resume used to refill the whole 4 MiB room in one store-lock
+    // hold, stalling every session's output appends behind it.
+    const alloc = testing.allocator;
+    var clock: TestClock = .{};
+    var fc: FakeChild = .{ .alloc = alloc };
+    defer fc.deinit();
+    var kids = [_]*FakeChild{&fc};
+    var sp: FakeSpawner = .{ .children = &kids };
+    var prng = std.Random.DefaultPrng.init(3148);
+
+    var h = try Harness.init(alloc, .raw, &clock, &sp, 1024 * 1024, prng.random());
+    defer h.deinit();
+    try h.server.start();
+    try h.client.handshake();
+    _ = try h.server.waitHandshake();
+    const o = try doOpen(&h, .{ .rows = 24, .cols = 80 });
+
+    // Paused: the output is ringed and nothing is framed.
+    {
+        h.server.store.mutex.lock();
+        defer h.server.store.mutex.unlock();
+        h.server.store.table.getByChannel(o.channel).?.streaming = false;
+    }
+    const total = catch_up_chunk * 3 + 1000;
+    const printed = try alloc.alloc(u8, total);
+    defer alloc.free(printed);
+    for (printed, 0..) |*b, i| b.* = @intCast('a' + (i % 26));
+    var fed: usize = 0;
+    while (fed < total) {
+        const n = @min(4096, total - fed);
+        h.server.onChildOutput(o.channel, printed[fed .. fed + n]);
+        fed += n;
+    }
+
+    // Resume and catch up under ONE lock hold: exactly one piece is framed.
+    // (The writer cannot move `sent_offset` while this test holds the lock.)
+    {
+        h.server.store.mutex.lock();
+        defer h.server.store.mutex.unlock();
+        const s = h.server.store.table.getByChannel(o.channel).?;
+        try testing.expectEqual(@as(u64, 0), s.sent_offset);
+        s.streaming = true;
+        h.server.catchUpLocked(s);
+        try testing.expectEqual(@as(u64, catch_up_chunk), s.sent_offset);
+    }
+
+    // The writer carries on with the rest, between lock holds: everything
+    // arrives, in order, with no gap and no repeat.
+    var got = try drainLiveData(&h.client, alloc, o.channel, 0, total);
+    defer got.deinit(alloc);
+    try testing.expectEqualSlices(u8, printed, got.items);
 }
 
 test "a full outbound queue holds output in the ring and delivers it in order when there is room" {
