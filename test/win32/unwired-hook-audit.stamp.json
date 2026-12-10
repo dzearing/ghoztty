@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-09T22:29:27-08:00",
-    "commit":  "17a362e6fa",
+    "generated":  "2026-12-09T23:17:14-08:00",
+    "commit":  "357ed94b90",
     "uncommitted":  [
 
                     ],
@@ -214,7 +214,7 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "b15af6363b0b5e59bdd696203ccda9958b7f79fab4619f2ce484619bb29e1132",
-                  "src/apprt/win32/App.zig":  "60c2706f1552e6ec9998fa323be574feb84bc18832046c9efdc2d048021adb78",
+                  "src/apprt/win32/App.zig":  "250d2dacb4250db31f10473e359e5f8000ccbb84d9dd23107f4cf7f6f851f480",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
                   "src/apprt/win32/ArpOrphanSweep.zig":  "3295d5fca3c5565f34acf4cbaf8a236ee6b3cef78d5042a884b00c9e6a8c9660",
@@ -863,7 +863,7 @@
                   "src/font/CodepointResolver.zig":  "e48bbb3cf4af22e6fd19e0a91d0349c6ba56990f2549994ee4fc43b325eaa628",
                   "src/font/Collection.zig":  "aa6614eca66b634a9a3879780883b185fc5115e558c02acd68a823c088f8c023",
                   "src/font/DeferredFace.zig":  "c81b3503a29e47ba0256450159189bb437978c1c00530f6284d58eaa9c8cf7b7",
-                  "src/font/discovery.zig":  "f2cdcb4c554cc84ff25da763b4bee890ed519827bc64f536ed17152f3f36781d",
+                  "src/font/discovery.zig":  "c3e1e91f661b8ac2ee6fe30430e03c81cd5fdd4085bfe01fc842aa25479391f1",
                   "src/font/embedded.zig":  "9525dea377ddc2b9d4ada72846c046dc86d42eb6ab0580202349f3cc1ac9bc33",
                   "src/font/face.zig":  "5fc5a7a39947e3cdd65844a12f04f9a476a539e71a10121a50ff155240259ed8",
                   "src/font/face/coretext.zig":  "2e26c101c1434db69df6061aafac1652b5677c8edc26edcca3c2003bb67ecc1d",
@@ -905,7 +905,7 @@
                   "src/font/sprite/draw/symbols_for_legacy_computing.zig":  "b5fe209b19ca1f95d46e9d2b1ad45cc121aebea9dabaa30ed90c6d7f860381f1",
                   "src/font/sprite/draw/symbols_for_legacy_computing_supplement.zig":  "0581e69175fb1ed9e9ec611846b6ae07518a87fd2d1b0c7477cfa5c6b12edd17",
                   "src/font/sprite/Face.zig":  "c5a1e3d94f83fe2becb2d1c49fec724365962bf78e201ed3b3ca672ae5b4422c",
-                  "src/font/WindowsFontIndex.zig":  "0b95d42284effda4de6d84193a1e25e358d862c98792429f59525ea00fbc8138",
+                  "src/font/WindowsFontIndex.zig":  "42e6d86bf63a37d221bf1ffb3594b411e86776685af7d5d5212e4aededdee3ef",
                   "src/global.zig":  "8a0f9490ebc2dc44bebd358b9d24195c12da2246d5612b35fa43efc5b50a5694",
                   "src/helpgen.zig":  "222188e275aff76a869e6a3d35f0c4ec01fd960389e2cc524533aa3a493a2cc5",
                   "src/input.zig":  "3d81fcafc44d2d1378983e692392899c621083f90b711582f4adf9d76c0d8860",
