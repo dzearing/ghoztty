@@ -722,6 +722,14 @@ resizes: u32 = 0,
 /// expires after `hero_snap_schedule.stale_capture_timeout_ms`.
 snap_in_flight_since_ms: ?i64 = null,
 
+/// `releaseSnapshot` ran while a capture was in flight (T3145): nothing reads
+/// that capture's picture any more, so when it lands it is dropped rather
+/// than installed in `snap_dib`, where nothing would free it until the next
+/// release or the pane closing (5 MB at 1400x900, 33 MB at 4K). Any new ask
+/// (`heroSnapRequest`, `glideSnapRequest`, `exactSnapRequest`) clears it,
+/// because from then on somebody wants the frame again.
+snap_release_pending: bool = false,
+
 /// Generation of the newest capture started (T1423). Each capture's handler
 /// carries the generation it was started under, so the late answer to one
 /// that went stale and was superseded is recognised and dropped: it must not
@@ -4930,6 +4938,10 @@ pub fn heroSnapRequest(
     // `snap_asked_ms == 0` is "never asked": the field predates the pacing
     // module and zero is its unset value.
     const last: ?i64 = if (self.snap_asked_ms == 0) null else self.snap_asked_ms;
+    // The tile is being asked for again, so a capture a release disowned
+    // (T3145) is wanted after all - even when the schedule declines a new one
+    // below because that capture is still in flight.
+    self.snap_release_pending = false;
     if (!sched.shouldCaptureTile(now, .viewer, last, self.snap_in_flight_since_ms, resized, self.snap_unchanged)) return false;
     if (self.snap_in_flight_since_ms != null) log.warn(
         "viewer thumbnail capture outstanding for {d}ms; presumed lost, asking again",
@@ -4957,6 +4969,9 @@ pub fn heroSnapRequest(
 /// when it lands. True when a frame is on its way.
 pub fn glideSnapRequest(self: *ViewerPane, w: u32, h: u32) bool {
     if (w == 0 or h == 0) return false;
+    // Taking over a capture a release had disowned (T3145): its answer is
+    // this glide's frame now, so it must be kept when it lands.
+    self.snap_release_pending = false;
     self.exact_want = null;
     self.exact_landed = false;
     self.snap_w = @intCast(@min(w, @as(u32, std.math.maxInt(i32))));
@@ -4994,6 +5009,7 @@ pub fn exactSnapRequest(self: *ViewerPane, w: u32, h: u32) bool {
     self.exact_want = .{ .w = pw, .h = ph };
     self.exact_landed = false;
     self.exact_tries = 1;
+    self.snap_release_pending = false;
     const now = std.time.milliTimestamp();
     self.snap_in_flight_since_ms = null;
     self.snap_asked_ms = now;
@@ -5099,6 +5115,12 @@ fn onCapturePreviewCompleted(cap: *SnapCapture, result: com.HRESULT) com.HRESULT
             "CapturePreview hr=0x{X:0>8}; viewer tile keeps its previous picture",
             .{@as(u32, @bitCast(result))},
         );
+        return com.S_OK;
+    }
+    // Released while this capture was on its way (T3145): nothing reads the
+    // picture, so it is not decoded, not installed and not published.
+    if (self.takeReleasedLanding()) {
+        log.debug("hero snap landed after release kind=viewer; dropped", .{});
         return com.S_OK;
     }
     const stream = self.snap_stream orelse return com.S_OK;
@@ -5221,10 +5243,20 @@ fn releaseSnapStream(self: *ViewerPane) void {
     self.snap_stream = null;
 }
 
+/// True, once, when the capture that just landed was disowned by a
+/// `releaseSnapshot` while it was in flight (T3145) and must be dropped.
+fn takeReleasedLanding(self: *ViewerPane) bool {
+    const pending = self.snap_release_pending;
+    self.snap_release_pending = false;
+    return pending;
+}
+
 /// Give back the decoded picture once nothing reads it (T3001): a fold's
 /// pane-sized frame, a drag ghost's, or the hero tile after hero mode ends.
-/// A capture still in flight is left to land; it is one picture, and its
-/// own answer replaces nothing but this.
+/// A capture still in flight cannot be called back, so it is marked
+/// disowned (T3145) and dropped when it lands - unless something asks for a
+/// frame again first. It used to be installed as it landed, and the picture
+/// then sat in `snap_dib` until the next release or the pane closing.
 pub fn releaseSnapshot(self: *ViewerPane) void {
     // The glass sheet's buffer is the same kind of thing: a pane-sized
     // picture nothing needs between paints of a pane nobody is looking at
@@ -5233,7 +5265,7 @@ pub fn releaseSnapshot(self: *ViewerPane) void {
     // An opening card's ask (T2635) ends with the glide that made it.
     self.exact_want = null;
     self.exact_landed = false;
-    if (self.snap_in_flight_since_ms != null) return;
+    if (self.snap_in_flight_since_ms != null) self.snap_release_pending = true;
     if (self.snap_dib) |dib| _ = w32.DeleteObject(dib);
     self.snap_png_hash = null;
     self.snap_unchanged = false;
@@ -5242,6 +5274,51 @@ pub fn releaseSnapshot(self: *ViewerPane) void {
     self.snap_dib_w = 0;
     self.snap_dib_h = 0;
     self.snap_dirty = false;
+}
+
+test "T3145: a capture in flight when the snapshot is released is dropped when it lands, unless asked for again" {
+    // Nothing in flight: a release frees the held picture and disowns nothing.
+    var idle: ViewerPane = .{};
+    idle.releaseSnapshot();
+    try std.testing.expect(!idle.takeReleasedLanding());
+
+    // In flight: the release still frees the picture held NOW, and the
+    // capture on its way is disowned - dropped once, when it lands.
+    var pane: ViewerPane = .{};
+    const screen = w32.GetDC(null) orelse return error.SkipZigTest;
+    const bmp = w32.CreateCompatibleBitmap(screen, 4, 4);
+    _ = w32.ReleaseDC(null, screen);
+    pane.snap_dib = @ptrCast(bmp orelse return error.SkipZigTest);
+    pane.snap_dib_w = 4;
+    pane.snap_dib_h = 4;
+    pane.snap_in_flight_since_ms = std.time.milliTimestamp();
+    pane.releaseSnapshot();
+    try std.testing.expect(pane.snap_dib == null);
+    try std.testing.expectEqual(@as(i32, 0), pane.snap_dib_w);
+    // The bitmap is gone: deleting it again fails.
+    try std.testing.expectEqual(@as(i32, 0), w32.DeleteObject(bmp.?));
+    try std.testing.expect(pane.takeReleasedLanding());
+    try std.testing.expect(!pane.takeReleasedLanding());
+
+    // A glide taking the in-flight capture over wants its frame: kept.
+    pane.releaseSnapshot();
+    try std.testing.expect(pane.glideSnapRequest(800, 600));
+    try std.testing.expect(!pane.takeReleasedLanding());
+
+    // So does an opening card's exact ask (no controller here, so nothing
+    // starts - but the disowning is undone the moment the frame is wanted).
+    pane.releaseSnapshot();
+    pane.page_rect = .{ .left = 0, .top = 0, .right = 800, .bottom = 600 };
+    _ = pane.exactSnapRequest(800, 600);
+    try std.testing.expect(!pane.takeReleasedLanding());
+
+    // And the hero tile asking again - even when the schedule declines a new
+    // capture because the disowned one is still on its way.
+    pane.snap_in_flight_since_ms = std.time.milliTimestamp();
+    pane.releaseSnapshot();
+    const sched: hero_snap_schedule.Scheduler = .{};
+    try std.testing.expect(!pane.heroSnapRequest(320, 200, &sched, std.time.milliTimestamp()));
+    try std.testing.expect(!pane.takeReleasedLanding());
 }
 
 /// Drop this pane's thumbnail state. Called from `deinit`, and the reason the

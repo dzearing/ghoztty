@@ -1,8 +1,8 @@
 {
     "guard":  "pane-banner",
     "script":  "test/win32/pane-banner.ps1",
-    "generated":  "2026-12-09T07:59:22-08:00",
-    "commit":  "2f15751a92",
+    "generated":  "2026-12-09T20:42:01-08:00",
+    "commit":  "58be5a40b3",
     "uncommitted":  [
                         "src/apprt/win32/ViewerPane.zig"
                     ],
@@ -16,7 +16,7 @@
                   "src/apprt/win32/BannerFreeze.zig":  "5e3e319e25bc29776558711cf4b98a034ff49c8b4228c19f8d3189cce76e057b",
                   "src/apprt/win32/BannerOverlay.zig":  "b9e2980e209cc9ad86f807c8d6a53251896443a1d492d6c8e51b130bcca29bef",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
-                  "src/apprt/win32/ViewerPane.zig":  "dc41a4ff1e2f45df4f419ff5dc0579d1686343308e11639535e7885c6d9f3a9f",
+                  "src/apprt/win32/ViewerPane.zig":  "f899f591693cefda0bfa60d69fd7f0f9d39617efccd11af7ec927f5851f6d0cb",
                   "test/win32/pane-banner.ps1":  "459c8e4223ccd3137175f4f77478fd597089a6c26a0d1b36617da071f6b49611"
               },
     "code":  {
