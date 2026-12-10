@@ -128,6 +128,9 @@ param(
     # NAME=VALUE pairs set in the app's environment, for A/B runs
     # (GHOZTTY_COMP_PRESENT=0 and friends). Recorded in the JSON.
     [string[]]$AppEnv = @(),
+    # T3157: extra app command-line arguments (--cursor-style-blink=false and
+    # friends), for config A/B runs. Recorded in the JSON.
+    [string[]]$AppArg = @(),
     # T3016: the busy pane goes through the session agent (persistence on), so
     # its output crosses the app's agent connection - the path whose per-frame
     # cost the data-lane fix removed. Off keeps the classic local-pty number.
@@ -163,6 +166,8 @@ $Phase = @($Phase | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Tri
 $bad = @($Phase | Where-Object { @('all', 'idle', 'busy', 'cycle', 'viewer', 'agent', 'anim') -notcontains $_ })
 if ($bad.Count) { Write-Host "unknown -Phase: $($bad -join ',')"; exit 2 }
 $AppEnv = @($AppEnv | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$AppArg = @($AppArg | ForEach-Object { "$_" -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($x in $AppArg) { if ($x -notmatch '^--[a-z]') { Write-Host "bad -AppArg entry (want --name=value): $x"; exit 2 } }
 $appEnvMap = [ordered]@{}
 foreach ($kv in $AppEnv) {
     if ($kv -notmatch '^([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { Write-Host "bad -AppEnv entry (want NAME=VALUE): $kv"; exit 2 }
@@ -355,6 +360,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles,
             '-AnimRounds', $AnimRounds)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
+        if ($AppArg.Count) { $childArgs += @('-AppArg', ($AppArg -join ',')) }
         if ($BusyPersistence) { $childArgs += '-BusyPersistence' }
         if ($AllowDisplayOff) { $childArgs += '-AllowDisplayOff' }
         if ($SampleAgent) { $childArgs += @('-SampleAgent', ([IO.Path]::ChangeExtension([IO.Path]::GetFullPath($SampleAgent), ".$($b.ToLower()).json"))) }
@@ -380,7 +386,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             gpu   = ((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')
             os    = (Get-CimInstance Win32_OperatingSystem).Version
         }
-        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap }
+        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
         tolerance = $script:Tolerance
         builds    = $parts
     }
@@ -1241,7 +1247,7 @@ function Get-FullSample([int]$ProcessId, [string]$Label, [switch]$Settle) {
     return $s
 }
 
-$launchBase = @('--config-default-files=false', '--confirm-close-surface=false', '--undo-timeout=1s')
+$launchBase = @('--config-default-files=false', '--confirm-close-surface=false', '--undo-timeout=1s') + $AppArg
 $script:app = $null
 function Start-App([bool]$Persist, [string[]]$Extra = @()) {
     $err = Join-Path $work ("app-{0}.err" -f ([guid]::NewGuid().ToString('N').Substring(0, 6)))
@@ -2592,7 +2598,7 @@ $doc = [ordered]@{
     task = 'T2958'
     generated = (Get-Date).ToString('o')
     commit = $commit
-    parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap }
+    parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
     tolerance = $script:Tolerance
     builds = [ordered]@{ ($Build.ToLower()) = $result }
 }
