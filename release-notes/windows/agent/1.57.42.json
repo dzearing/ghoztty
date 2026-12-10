@@ -1,0 +1,12 @@
+{
+  "version": "1.57.42",
+  "sections": [
+    { "title": "Improvements",
+      "items": [
+        { "text": "The session agent gives a big paste's memory back once it is delivered, and a test pins why its input keeps its own thread." },
+        { "text": "Reconnecting a window to a big session no longer freezes every other session's output while its screen is rebuilt." },
+        { "text": "Saving a session's reboot history no longer freezes every other session's output." },
+        { "text": "Opening a relay window no longer freezes every window while a near-expiry sign-in is renewed." }
+      ] }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "version": "1.57.42",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Single-window mode: a workspace keeps its window presenter across a switch, so its terminals still draw when it comes back on show." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Moving focus between a big and a small pane no longer frees and re-allocates the focus-glow buffer each time." },
+        { "text": "An idle Ghoztty no longer keeps sixteen threads waiting for command-line requests; one does that job." }
+      ] }
+  ]
+}
