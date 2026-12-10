@@ -945,3 +945,11 @@ as the digest that showed them.
 - Window edges land on whole cells (window edge drags move in whole character steps, so no empty sliver at the right or bottom)
 - Quick look at a path (hover a printed file path and press Space for a popup of its first lines or picture, without opening a pane)
 - The first window skips the font scan (the installed-font list is kept between launches and refreshed in the background)
+
+## 2026-12-10
+
+- Every new pane says which shell it opened (a "Command Prompt" / "PowerShell 7" / "Ubuntu" chip for the first second, so a misrouted shell is obvious before you type)
+- Alt+Tab shows what each window is doing (a busy window's title leads with the running command and how long, e.g. "npm test · 3m")
+- The palette remembers your shell per folder (a shell picked "with shell" in a folder is listed first there next time)
+- A window keeps its columns when it changes monitor (moving between a 4K and a 1080p screen keeps the same columns x rows)
+- A tab you have not opened for hours costs almost nothing (new angle on low-memory trims: time-based sleeping tabs park graphics memory and move old history to disk)
