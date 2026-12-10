@@ -1,13 +1,13 @@
 {
     "guard":  "session-reattach-zombie",
     "script":  "test/win32/session-reattach-zombie.ps1",
-    "generated":  "2026-12-09T22:29:14-08:00",
-    "commit":  "17a362e6fa",
+    "generated":  "2026-12-10T10:02:08-08:00",
+    "commit":  "0cde7481bb",
     "uncommitted":  [
                         "src/remote/agent/server.zig"
                     ],
     "files":  {
-                  "src/remote/agent/server.zig":  "3c230927c5f651645bafac54b9ec9b5cb0a48b9b2595ccf90b265d662a3a3090",
+                  "src/remote/agent/server.zig":  "523afe9f326aa9e3f3c34c0589f3078fb504a6339227c1c476de122f971f2968",
                   "src/remote/connection.zig":  "678ca0c3c015c40b4b6c6dcd8e8de0cbf67d5ecb59c47142866aa36844d4c8f1",
                   "test/win32/session-reattach-zombie.ps1":  "5c138604f0566d659fe5ce841b372cbf1393c1f1d9dfafcfaf5835f043ef1f7e"
               },

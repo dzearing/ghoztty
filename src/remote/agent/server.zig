@@ -6066,7 +6066,7 @@ const T3165Probe = struct {
         self.other_fed = true;
         // The attached session's reader must NOT append while the snapshot is
         // out: start it, give it every chance, and read the offset.
-        self.feeder = std.Thread.spawn(.{}, feed, .{self}) catch null;
+        self.feeder = std.Thread.spawn(thread_stack.config, feed, .{self}) catch null;
         for (0..50) |_| std.Thread.yield() catch {};
         server.store.mutex.lock();
         self.attached_offset_after_feed_started = s.out_offset.value;
