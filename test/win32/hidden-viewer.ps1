@@ -105,8 +105,14 @@ function Get-GitRuns {
 }
 
 function Get-Log {
+    # Always ONE [string] (T3197): `(Get-Log) -match` is a filter, not a test,
+    # when this hands back more than one object, and Assert's [bool] parameter
+    # then threw "Cannot convert System.Object[] to Boolean" and ended the run.
+    # Join whatever Get-Content produced (a $null, a string, or several objects
+    # while the app is still writing the log) before the whitespace collapse.
     if (-not (Test-Path $errlog)) { return '' }
-    return ((Get-Content $errlog -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ')
+    $raw = @(Get-Content $errlog -Raw -ErrorAction SilentlyContinue) -join "`n"
+    return [string]($raw -replace '\s+', ' ')
 }
 function Get-LogCount([string]$Pattern) {
     return @([regex]::Matches((Get-Log), $Pattern)).Count

@@ -1,10 +1,12 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-10T14:50:19-08:00",
-    "commit":  "4ec7138f14",
+    "generated":  "2026-12-10T15:09:29-08:00",
+    "commit":  "bce4eb5f3d",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/hidden-viewer.ps1",
+                        "test/win32/viewer-diff.ps1",
+                        "test/win32/viewer-diff-tree.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -226,7 +228,7 @@
                   "test/win32/hero-viewer-tile.ps1":  "6cfb9e5855e0b24f786fffd96c9d2b4aecba699e4e8c36334c59eb47b5ba0100",
                   "test/win32/hidden-new-pane.ps1":  "1192e0662e8a0cbf535aef417599a508c08da55ae617584bad11fe95c49c1034",
                   "test/win32/hidden-title.ps1":  "ba19c0ded6b798a6fe069c2e9ce5ce9845a94f0c994bd29356d56977955cabcb",
-                  "test/win32/hidden-viewer.ps1":  "dcf34bc6615367d9f76b7a5635a8738fc77cb2a6dc377d80424d366aba94ba70",
+                  "test/win32/hidden-viewer.ps1":  "78f99354905d8e46003074289675ae96cd8f145c70790c7d440afe660ef35f6d",
                   "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",
                   "test/win32/history-guard-flavor.ps1":  "0411d42ec5a55b477b15fa43913be4af394a38941e274cff9ecdfe0610ac5dd1",
                   "test/win32/holder-adopt.ps1":  "15d0d36604b9c380935b1737292bf96ab3a986b058db3550114556a780cd5032",
@@ -558,8 +560,8 @@
                   "test/win32/verify-release-clean.ps1":  "756fee5cbd0b8a1ad8d3d01987658087b62efb6dd8327de4cb9aef10d5107dd3",
                   "test/win32/viewer-close.ps1":  "d05262185d670bea1f9f54f5e4c9d738ab979b908f57fd6ffac2aabb0623ed0e",
                   "test/win32/viewer-comp.ps1":  "810fe511030ec7714b80982774486453a6c14621869307f94937786f90e904fd",
-                  "test/win32/viewer-diff.ps1":  "52073bc4114f711bdbc1afc35a37c929fa8cee624b03bf28c85bf38702cbfe69",
-                  "test/win32/viewer-diff-tree.ps1":  "88025654dcd8819678596bfcd043f45a0e14dbb3ef2057abb99eed9a09474f82",
+                  "test/win32/viewer-diff.ps1":  "85195b82c3dd9c14a2a19493d74974ff1d9dc1b553fbe74fce221131cad4ceda",
+                  "test/win32/viewer-diff-tree.ps1":  "f5d2bfc78905261433cbf2f3785ee522c31f0b0230ebc2f0b18e5cb6d01f5dc9",
                   "test/win32/viewer-error-card.ps1":  "99dc17a2fbd694afa1b092bc2a69b12d5899f70d358bb3c4c9c84cc8b28b9545",
                   "test/win32/viewer-ext-tables.ps1":  "66267101658e77c90cf1608a271461abeeed66247e72f11a07f88fa49adefbaf",
                   "test/win32/viewer-find.ps1":  "22cf051059ace6e481446012dcfe4142602a69dd6849401b964fa497bef38b45",

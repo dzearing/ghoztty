@@ -121,8 +121,10 @@ function Wait-Win([string]$target) {
 # The GUI's stderr, wrapped by PS 5.1's console width -- so every match below
 # runs against whitespace-collapsed text (the viewer-diff.ps1 convention).
 function Get-Log {
+    # Always ONE [string] (T3197): more than one object turns `-match` into a filter.
     if (-not (Test-Path $script:errlog)) { return '' }
-    return ((Get-Content $script:errlog -Raw -ErrorAction SilentlyContinue) -replace '\s+', ' ')
+    $raw = @(Get-Content $script:errlog -Raw -ErrorAction SilentlyContinue) -join "`n"
+    return [string]($raw -replace '\s+', ' ')
 }
 
 $treeRe = 'viewer tree pane=(\S+) rows=(\d+) files=(\d+) folders=(\d+) sections=(\d+) shut=(\d+) layout=(\S+) selected=(\S+)(?: filtered=(\d+) total=(\d+))?'
