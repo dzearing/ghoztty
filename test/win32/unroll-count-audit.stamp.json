@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-10T08:51:37-08:00",
-    "commit":  "50f4c05a4f",
+    "generated":  "2026-12-10T11:33:46-08:00",
+    "commit":  "162736e3bc",
     "uncommitted":  [
-
+                        "scripts/daily-publish.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -33,7 +33,7 @@
                   "scripts/crash-catch.ps1":  "830f8e5827d8b2eecfa934fece0733f87fc00c736297952450908dd0dab9360c",
                   "scripts/crash-databreak.ps1":  "03e868f010ac75c549778e05aa225c97033a1af23bc86eec268cf5708f0dc3b6",
                   "scripts/crash-intake.ps1":  "1b5cbd47a20d5967bfe8b417a7c34a3e36f15492ea735a52b80ac2383ae88be3",
-                  "scripts/daily-publish.ps1":  "08178386e3525122b9715a9bb5f32e0d28175c7440f15f684764251ab7e50c66",
+                  "scripts/daily-publish.ps1":  "45cbc7d1d1b94e8affdc6c2884db15369bad4744229a61e081c18210f197635e",
                   "scripts/deliver-audit.ps1":  "b6c6cf46f84044da7ea61b28be8fb6ce22c24620b3e2f40e1929d2a3721135f2",
                   "scripts/deliver-windows-build.ps1":  "8871956f8ac46b4e5c163adab71ee284bb218cdcf0b4a43e0801b9db28baaa07",
                   "scripts/delivery-manifest.ps1":  "e1d865b58a35c5d226f2078a8e0d4e274d75fbbb5adc2f5aa2639382ae71de60",
