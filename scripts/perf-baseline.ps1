@@ -62,6 +62,10 @@
 #           also carries working set and private working set (whole tree and
 #           renderers), and hidden.suspended says per viewer whether the app
 #           logged its page suspended during the span (Debug builds).
+#           Since T3198 a hidden_writer span follows hidden: still hidden,
+#           the markdown file rewritten 10x/s for -ViewerWriterSeconds, app +
+#           tree + renderer CPU against the quiet hidden span, and (Debug)
+#           the markdown pane's render/owed log counts.
 #   agent  session persistence on: ghoztty-agent.exe idle CPU and wakeups,
 #           private bytes per hosted session, and its handles/threads across
 #           -AttachCycles app kill (detach) / relaunch (re-attach) cycles.
@@ -108,6 +112,9 @@ param(
     [int]$ViewerVisibleSeconds = 60,
     [int]$ViewerHiddenSeconds = 60,
     [int]$ViewerCloseSeconds = 90,
+    # T3198: the hidden_writer span (0 skips it): the hidden markdown viewer's
+    # file rewritten 10x/s for this long.
+    [int]$ViewerWriterSeconds = 30,
     # T3169: open/close the three viewers this many MORE times after
     # after_close (no hidden span), so a residue is told apart as one-time
     # warm-up (later cycles ~0) or a per-open leak (each cycle adds it again).
@@ -375,7 +382,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-AgentSessions', $AgentSessions, '-AttachCycles', $AttachCycles, '-Phase', ($Phase -join ','),
             '-CycleShape', $CycleShape, '-SettledCycles', $SettledCycles, '-CycleMaxWarmup', $CycleMaxWarmup,
             '-SettleBudgetMB', $SettleBudgetMB, '-CycleIdleSeconds', $CycleIdleSeconds,
-            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles,
+            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerWriterSeconds', $ViewerWriterSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles,
             '-AnimRounds', $AnimRounds)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
         if ($AppArg.Count) { $childArgs += @('-AppArg', ($AppArg -join ',')) }
@@ -404,7 +411,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             gpu   = ((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')
             os    = (Get-CimInstance Win32_OperatingSystem).Version
         }
-        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
+        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
         tolerance = $script:Tolerance
         builds    = $parts
     }
@@ -2502,6 +2509,57 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
             $result.viewer.hidden.app.wakeups_per_s = $hRate.wakeups_per_s
             if ($vcHidden[1] -gt 0) { $result.viewer.hidden.reason = "$($vcHidden[1]) viewer window(s) still visible after the covering tab opened: the hidden figures are not of hidden viewers" }
 
+            # --- hidden_writer (T3198): still hidden, the markdown viewer's
+            # file is rewritten 10x/s. T3037 makes a hidden markdown pane owe
+            # the reload instead of rendering it, so this span should cost
+            # what the quiet hidden span cost; *_change is the difference.
+            if ($ViewerWriterSeconds -gt 0) {
+                $wLogFrom = Get-FileLength $hLogPath
+                $wTree0 = Get-WebViewTree $a.Pid
+                $wRend0 = @($wTree0 | Where-Object { $null -ne $_ -and $_.Role -eq 'renderer' } | ForEach-Object { $_.Pid })
+                $c0 = Get-PidCpu @($wTree0 | ForEach-Object { $_.Pid })
+                $r0 = Get-PidCpu $wRend0
+                $s0 = Get-Snap $a.Pid
+                $wSw = [Diagnostics.Stopwatch]::StartNew()
+                $saves = 0
+                $docBase = [IO.File]::ReadAllText($doc)
+                while ($wSw.Elapsed.TotalSeconds -lt $ViewerWriterSeconds) {
+                    $saves++
+                    # Every save changes the bytes (and the length), so an
+                    # "unchanged" skip can never stand in for the owed reload.
+                    [IO.File]::WriteAllText($doc, "$docBase`n`nsave $saves of the hidden-writer span`n")
+                    $next = $saves * 100
+                    while ($wSw.Elapsed.TotalMilliseconds -lt $next) { Start-Sleep -Milliseconds 10 }
+                }
+                $s1 = Get-Snap $a.Pid
+                $wTree1 = Get-WebViewTree $a.Pid
+                $c1 = Get-PidCpu @($wTree1 | ForEach-Object { $_.Pid })
+                $r1 = Get-PidCpu @($wTree1 | Where-Object { $null -ne $_ -and $_.Role -eq 'renderer' } | ForEach-Object { $_.Pid })
+                $wRate = Get-Rate $s0 $s1
+                $wWv = Get-TreeCpuPct $c0 $c1 $wRate.wall_s
+                $wRend = Get-TreeCpuPct $r0 $r1 $wRate.wall_s
+                $wLogText = if ($isRelease) { '' } else { Read-FileFrom $hLogPath $wLogFrom }
+                $mdId = $vIds['pvmd']
+                $wRenders = $null; $wOwed = $null
+                if (-not $isRelease -and $mdId) {
+                    $mdEsc = [regex]::Escape("$mdId")
+                    $wRenders = [regex]::Matches($wLogText, "viewer pane ${mdEsc}: file rendered bytes=").Count
+                    $wOwed = [regex]::Matches($wLogText, "viewer pane ${mdEsc}: file reload owed \(hidden\)").Count
+                }
+                $result.viewer.hidden_writer = [ordered]@{
+                    method = "T3198: right after hidden, the viewers still under the covering tab, the markdown viewer's file is rewritten every 100 ms (each save a different length) for $ViewerWriterSeconds s; CPU over the span as in hidden (app: user+kernel; webview: the whole tree and the renderers alone). *_change = this span minus the quiet hidden span: what a writer costs a hidden markdown viewer (T3037: ~0, the reload is owed until shown). renders/owed: the markdown pane's 'file rendered' and 'file reload owed (hidden)' log lines in the span (Debug builds only - null on a release exe)"
+                    seconds = [math]::Round($wRate.wall_s, 1)
+                    saves = $saves
+                    app = [ordered]@{ cpu_pct = $wRate.cpu_pct; wakeups_per_s = $wRate.wakeups_per_s; cpu_pct_change = [math]::Round($wRate.cpu_pct - $hRate.cpu_pct, 2) }
+                    webview = [ordered]@{ cpu_pct = $wWv.cpu_pct; cpu_pct_change = [math]::Round($wWv.cpu_pct - $hWv.cpu_pct, 2); exited_in_span = $wWv.exited_in_span; renderer_cpu_pct = $wRend.cpu_pct; renderer_exited_in_span = $wRend.exited_in_span }
+                    renders = $wRenders
+                    owed = $wOwed
+                }
+                if (-not $isRelease -and -not $mdId) { $result.viewer.hidden_writer.reason = 'the markdown viewer''s pane id was never read from +list, so renders/owed could not be counted' }
+                # Put the file back as the open span saw it.
+                [IO.File]::WriteAllText($doc, $docBase)
+            }
+
             # --- after_close: close every viewer and the covering tab, then
             # watch the tree for the residual (PA-V02: the browser tree is
             # expected to stay up for the app's life).
@@ -2601,6 +2659,12 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
             Write-Host ("  viewer: hidden vs open - renderers private {0} MB / working set {1} MB / private ws {2} MB; tree working set {3} MB; suspended {4} of {5} ({6})" -f `
                 $hWvBlock.renderer_private_mb_change, $hWvBlock.renderer_working_set_mb_change, $hWvBlock.renderer_private_ws_mb_change, $hWvBlock.working_set_mb_change, `
                 $(if ($isRelease) { '?' } else { $nSusp }), $nV, (@($hSusp.Keys | ForEach-Object { "$_=$($hSusp[$_])" }) -join ' '))
+            if ($result.viewer.Contains('hidden_writer')) {
+                $hw = $result.viewer.hidden_writer
+                Write-Host ("  viewer: hidden writer - {0} saves in {1} s: app {2}% ({3:+0.##;-0.##;0} vs quiet hidden), tree {4}%, renderers {5}%; markdown renders {6}, owed {7}" -f `
+                    $hw.saves, $hw.seconds, $hw.app.cpu_pct, $hw.app.cpu_pct_change, $hw.webview.cpu_pct, $hw.webview.renderer_cpu_pct, `
+                    $(if ($null -eq $hw.renders) { '?' } else { $hw.renders }), $(if ($null -eq $hw.owed) { '?' } else { $hw.owed }))
+            }
             Write-Host ("  viewer: control tab leaves +{0} MB / +{1} GDI / +{2} USER; viewers leave +{3} MB / +{4} GDI / +{5} USER over warm_base" -f `
                 $result.viewer.control.leak.private_mb, $result.viewer.control.leak.gdi, $result.viewer.control.leak.user, `
                 $result.viewer.after_close.viewer_leak.private_mb, $result.viewer.after_close.viewer_leak.gdi, $result.viewer.after_close.viewer_leak.user)
@@ -2901,7 +2965,7 @@ $doc = [ordered]@{
     task = 'T2958'
     generated = (Get-Date).ToString('o')
     commit = $commit
-    parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
+    parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
     tolerance = $script:Tolerance
     builds = [ordered]@{ ($Build.ToLower()) = $result }
 }
