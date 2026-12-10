@@ -167,7 +167,7 @@ struct BladeDropOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if case .reorder(let window, _, _, let caret) = feedback.target, window == windowRef,
+            if case .reorder(let window, _, _, let caret, _) = feedback.target, window == windowRef,
                let rect = localRect(caret, in: geometry, windowRef: windowRef) {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color.accentColor)

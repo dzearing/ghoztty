@@ -96,9 +96,10 @@ enum PaneMoveCoordinator {
             insertAtTopLevel(pane: pane, node: sourceNode, from: source,
                              in: destination, side: .right)
 
-        case .reorder(let window, let beside, let side, _):
-            guard controller(for: window) === source else { return }
-            reorder(pane: pane, node: sourceNode, in: source, beside: beside, side: side)
+        case .reorder(let window, let beside, let side, _, let collapsed):
+            guard let destination = controller(for: window) else { return }
+            reorder(pane: pane, node: sourceNode, from: source, in: destination,
+                    beside: beside, side: side, collapsed: collapsed)
 
         case .tile(let frame):
             moveToNewWindow(pane: pane, node: sourceNode, from: source, at: nil, frame: frame)
@@ -253,7 +254,8 @@ enum PaneMoveCoordinator {
         case .newWindow, .tile:
             return sourcePaneCount > 1
         case .reorder:
-            return targetIsSourceWindow
+            // Into any window's collapsed row.
+            return true
         case .newTab:
             // A new tab beside SOME OTHER window is a real relocation; a new
             // tab beside your own lone-pane window is the churn case.
@@ -379,16 +381,25 @@ enum PaneMoveCoordinator {
     /// of its items still (`PaneStackState.rowsDidChange`) — so a strip moved
     /// among strips stays one, and one dropped between cards on show comes
     /// on show there. Focus moves to it only if it is on show.
+    /// Put `pane` on `side` of the row item made of the panes `beside` — a
+    /// strip moved along its row, or any pane dropped in a collapsed row's
+    /// slot. `collapsed`: it lands minimized (among strips, or the strip
+    /// side of a strip and a card) and the caret stays where it is —
+    /// focusing it would bring it out, and the row with it; or it lands on
+    /// show with the caret. Nil: as the row's collapse makes it.
     private static func reorder(
         pane: PaneView,
         node: SplitTree<PaneView>.Node,
-        in controller: BaseTerminalController,
+        from source: BaseTerminalController,
+        in destination: BaseTerminalController,
         beside: Set<UUID>,
-        side: SplitTree<PaneView>.NewDirection
+        side: SplitTree<PaneView>.NewDirection,
+        collapsed: Bool?
     ) {
-        let without = controller.surfaceTree.removing(node)
-        guard let root = without.root, let item = root.node(exactly: beside) else {
-            logger.warning("the slot's item is not in the tree; ignoring blade drop")
+        let sourceTree = source.surfaceTree.removing(node)
+        let base = source === destination ? sourceTree : destination.surfaceTree
+        guard let root = base.root, let item = root.node(exactly: beside) else {
+            logger.warning("the slot's item is not in the tree; ignoring the drop")
             return
         }
         let direction: SplitTree<PaneView>.Direction = side == .left || side == .right ? .horizontal : .vertical
@@ -397,17 +408,29 @@ enum PaneMoveCoordinator {
             direction: direction, ratio: 0.5,
             left: side == .left || side == .up ? leaf : item,
             right: side == .left || side == .up ? item : leaf))
-        guard let moved = try? without.replacing(node: item, with: split) else {
-            logger.warning("failed to move pane within its row")
+        guard let moved = try? base.replacing(node: item, with: split) else {
+            logger.warning("failed to put the pane in the row")
             return
         }
-        let minimized = controller.paneStackState.isMinimized(
+        let minimized = collapsed ?? destination.paneStackState.isMinimized(
             pane.id, in: PaneLayout.rows(moved.visibleTree.root))
         if minimized {
-            controller.replaceSurfaceTree(moved, undoAction: undoActionName)
-        } else {
-            commit(in: controller, tree: moved, focus: pane)
+            // The row keeps its collapse with the pane put away in it.
+            destination.paneStackState.arrivesMinimized(pane.id)
         }
+        guard source !== destination else {
+            if minimized {
+                source.replaceSurfaceTree(moved, undoAction: undoActionName)
+            } else {
+                commit(in: source, tree: moved, focus: pane)
+            }
+            return
+        }
+        crossWindowCommit(
+            pane: pane,
+            source: source, sourceTree: sourceTree,
+            destination: destination, destinationTree: moved,
+            focus: !minimized)
     }
 
     private static func insertAtTopLevel(

@@ -321,8 +321,35 @@ final class PaneStackState: ObservableObject {
     /// emptied down to a row of its own merges into the row around it, each
     /// of its pieces keeping the column's place (`origin`); a row nested in
     /// it that was collapsed too keeps what it minimized (`intersecting`).
+    /// `id` is joining a collapsed row minimized (dropped among its
+    /// strips): the next `rowsDidChange` keeps it out of the run, where the
+    /// carried collapse would have taken a pane joining beside the run in.
+    func arrivesMinimized(_ id: UUID) {
+        arrivingMinimized = id
+    }
+
+    private var arrivingMinimized: UUID?
+
     func rowsDidChange(from old: [[[UUID]]], to new: [[[UUID]]]) {
-        let carried = Self.carried(pins, shares, pinnedItems, from: old, to: new)
+        var carried = Self.carried(pins, shares, pinnedItems, from: old, to: new)
+        if let id = arrivingMinimized {
+            arrivingMinimized = nil
+            for (key, row) in carried {
+                guard let pin = row.pin, let index = row.items.firstIndex(where: { $0.contains(id) }),
+                      pin.count > 1 else { continue }
+                let shown = pin.start..<(pin.start + pin.count)
+                guard shown.contains(index) else { continue }
+                // It joined at an end of the run: the run gives that end up.
+                if index == shown.lowerBound {
+                    carried[key]?.pin = PaneLayout.Pin(start: pin.start + 1, count: pin.count - 1)
+                } else if index == shown.upperBound - 1 {
+                    carried[key]?.pin = PaneLayout.Pin(start: pin.start, count: pin.count - 1)
+                } else {
+                    continue
+                }
+                carried[key]?.shares = nil
+            }
+        }
         for (key, row) in carried {
             if pins[key] != row.pin { pins[key] = row.pin }
             if shares[key] != row.shares { shares[key] = row.shares }

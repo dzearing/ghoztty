@@ -357,6 +357,13 @@ final class PaneStageView: NSView {
             // new coordinates, is that far back.
             for (id, rect) in glide.drawn { glide.drawn[id] = rect.offsetBy(dx: seedOffset, dy: 0) }
         }
+        if fromRecord {
+            // The recorded frames are where the cards go in this stage once
+            // it is in place — no move of it is part of them. An origin it
+            // took while SwiftUI was still placing it would turn its arrival
+            // into a move, and sweep every card in from the corner.
+            placedOrigin = nil
+        }
         glide.environment = environment
         glide.style = style
         glide.isGesturing = isGesturing
@@ -554,7 +561,12 @@ final class PaneStageView: NSView {
         }
         CATransaction.commit()
         self.glide = glide
-        placedOrigin = originInWindow
+        // Where the cards were placed — but only once the stage is where its
+        // layout is: a stage SwiftUI just built for a new tree has no frame
+        // yet, and an origin taken then made its arrival read as a move, so
+        // every card was held at the empty frame's place and swept in from
+        // the corner (`absorbStageMove`).
+        if laidOut, window != nil { placedOrigin = originInWindow }
         // Caught up: rest until the layout moves again (the next step
         // restarts the clock) — or, the drag over, end.
         if settled {

@@ -235,6 +235,10 @@ struct PaneTabsWindowTests {
         #expect(await H.poll(timeout: 3) { d.holdsKeyboardFocus })
         await H.settle(0.6)
         func key(_ chars: String, keyCode: UInt16) {
+            // The app sends a key to its KEY window, whatever the event's
+            // window number: another test's window left key took them.
+            window.makeKeyAndOrderFront(nil)
+            #expect(NSApp.keyWindow === window || !NSApp.isActive, "the window is key")
             for type in [NSEvent.EventType.keyDown, .keyUp] {
                 let event = NSEvent.keyEvent(
                     with: type, location: .zero, modifierFlags: [.command, .shift],
@@ -383,6 +387,104 @@ struct PaneTabsWindowTests {
         #expect(abs(H.card(of: b).width - whole.width) < 2, "the place takes the room: \(H.card(of: b)) vs \(whole)")
         #expect(widths.contains { $0 > cardA.width + 4 && $0 < whole.width - 4 }, "it glides into the room: \(widths)")
         #expect(await H.poll(timeout: 1) { b.holdsKeyboardFocus }, "the dropped tab has the caret")
+    }
+
+    /// Every card glides from where it was drawn: none starts away from
+    /// where it was (a fresh stage has no frame yet, and its first steps
+    /// must not place cards from its origin), and the panes the drop did
+    /// not touch never move. With the sidebar on show, three panes.
+    @Test func aTabDropMovesOnlyWhatItChanges() async throws {
+        let a = try Self.printing("AAAA"), b = try Self.printing("BBBB"), c = try Self.printing("CCCC")
+        let tree = try SplitTree(view: a).inserting(view: b, at: a, direction: .right)
+            .inserting(view: c, at: b, direction: .down)
+        let controller = try await H.open(tree)
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        await H.settle(1)
+        func cards(_ view: NSView) -> [PaneCardView] {
+            ((view as? PaneCardView).map { [$0] } ?? []) + view.subviews.flatMap(cards)
+        }
+        let root = try #require(window.contentView)
+        func drawn() -> [UUID: CGRect] {
+            var out: [UUID: CGRect] = [:]
+            for card in cards(root) where card.window != nil && !card.isHiddenOrHasHiddenAncestor {
+                guard let id = card.paneID else { continue }
+                out[id] = card.convert(card.bounds, to: nil)
+            }
+            return out
+        }
+        let before = drawn()
+        let cardA = H.card(of: a)
+        try Self.beginDrag(try #require(Self.band(of: c, in: window)), at: H.headerPoint(of: c), in: window)
+        Self.drag(to: NSPoint(x: cardA.midX, y: cardA.maxY - PaneHeaderMetrics.height / 2), in: window)
+        #expect(Self.tabIndex() == 1)
+        PaneDragSession.shared.end(commit: true)
+        var frames: [[UUID: CGRect]] = []
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(8))
+            frames.append(drawn())
+        }
+        await H.settle(0.5)
+        let after = drawn()
+        let names = [a.id: "a", b.id: "b", c.id: "c"]
+        // Until SwiftUI takes the new tree, the window is as it was.
+        let changed = Array(frames.drop { $0 == before })
+        #expect(!changed.isEmpty)
+        for (n, frame) in changed.enumerated() {
+            for (id, rect) in frame {
+                let name = names[id] ?? "?"
+                // c, on show in a's place, starts there; b grows down from
+                // where it was; neither ever leaves the span between.
+                let start = id == c.id ? before[a.id] : before[id]
+                guard let start, let end = after[id] else { continue }
+                let span = start.union(end).insetBy(dx: -2, dy: -2)
+                #expect(span.contains(rect), "frame \(n): \(name) at \(rect), outside \(start) → \(end)")
+            }
+        }
+        #expect(changed.allSatisfy { $0[c.id].map { abs($0.minX - before[a.id]!.minX) < 2 } ?? true },
+                "the place on the left never moves")
+    }
+
+    /// A tab drags out like any pane: onto another pane's edge it splits
+    /// it, into a divider's gap it is inserted — the tab on show or one
+    /// behind it — and the place it left keeps its other tabs.
+    @Test func aTabDragsOutLikeAnyPane() async throws {
+        let (controller, a, b, c) = try await Self.tabbedWindow()
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        let ref = PaneDropWindowRef(controller)
+
+        // The tab behind (a) onto b's right edge.
+        let tabA = try #require(Self.tabFrame(of: a, in: window))
+        let sourceA = try #require(Self.tabSources(window).first { $0.pane === a })
+        try Self.beginDrag(sourceA, at: NSPoint(x: tabA.midX, y: tabA.midY), in: window)
+        let cardB = H.card(of: b)
+        Self.drag(to: NSPoint(x: cardB.maxX - 40, y: cardB.midY), in: window)
+        #expect(PaneDragSession.shared.target == .split(window: ref, pane: b.id, direction: .right),
+                "\(String(describing: PaneDragSession.shared.target))")
+        PaneDragSession.shared.end(commit: true)
+        await H.settle(0.8)
+        #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [c.id, b.id, a.id],
+                "\(controller.surfaceTree.visibleLeaves.map(\.id)) vs c b a")
+        #expect(controller.surfaceTree.tabGroup(of: c.id) == nil)
+
+        // Tab c onto b again, and drag the tab on show (b) into a divider.
+        #expect(controller.tabPane(b, onto: c))
+        await H.settle(0.8)
+        let tabB = try #require(Self.tabFrame(of: b, in: window))
+        let sourceB = try #require(Self.tabSources(window).first { $0.pane === b })
+        try Self.beginDrag(sourceB, at: NSPoint(x: tabB.midX, y: tabB.midY), in: window)
+        let left = H.card(of: b), right = H.card(of: a)
+        Self.drag(to: NSPoint(x: (left.maxX + right.minX) / 2, y: left.midY), in: window)
+        guard case .insert = PaneDragSession.shared.target else {
+            Issue.record("not an insert: \(String(describing: PaneDragSession.shared.target))")
+            PaneDragSession.shared.end(commit: false)
+            return
+        }
+        PaneDragSession.shared.end(commit: true)
+        await H.settle(0.8)
+        #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [c.id, b.id, a.id],
+                "\(controller.surfaceTree.visibleLeaves.map(\.id))")
     }
 
     /// The drop position is read against where the header's tabs rest when

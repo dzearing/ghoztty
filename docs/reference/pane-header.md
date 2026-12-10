@@ -179,6 +179,19 @@ split, swap and insert targets of pane-rearrange.md).
   where it was drawn rather than the dropped tab flying in from its old
   spot. A tab leaving a strip of two leaves its place with one pane, a
   title. Along its own strip a tab reorders (`movingTab`).
+- **A tab drags out like any pane**: onto another pane's edge, into a
+  divider, into a collapsed row, out to a new window. For the tab on show,
+  every target on its own place is the place's, named by the tab that takes
+  over when it leaves (`PaneDragSession.heir`, `PaneDropCandidate.renaming`)
+  — otherwise its own edges and the divider beside it named the dragged
+  pane and read as "where it is". Dropped on its own place's center it is
+  nothing. Test: `aTabDragsOutLikeAnyPane`.
+- **The glide starts where the cards are.** `PaneGrid` is rebuilt for the
+  new tree, and its stage has no frame until SwiftUI places it; an origin
+  taken then read its arrival as a move and swept every card in from the
+  corner. A glide seeded from the recorded frames takes no origin until the
+  stage is laid out (`aTabDropMovesOnlyWhatItChanges`: three panes, the
+  sidebar on show, no card ever outside its start-to-end span).
 - **No text selection while dragging**: the drag source owns the press, so
   no terminal or page under the pointer sees a mouse-down to select from.
 

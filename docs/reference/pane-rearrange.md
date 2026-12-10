@@ -116,18 +116,29 @@ insert fill that area with seams where the new dividers run; a swap fills the
 center box itself, with a ⇄ glyph. A divider hides between panes overlapping in
 a stack: there's no gap to drop in (`PaneDropCandidate.Divider.all`).
 
-**A strip (a minimized pane) has its own targets** — it is a pane put away
-in its row, so it gets the targets of putting it somewhere else in that row or
-taking it out of the window, never a pane's quadrants or swap
-(`PaneDropResolver.resolveBlade`, in this order):
+**A strip (a minimized pane) goes where any pane goes, and stays a strip
+among strips** (`PaneDropResolver.resolveBlade`, in this order):
 
 | Where a strip is released | Result | Preview |
 |---|---|---|
 | Within **12pt of a screen's edge** | A **new window** holding the pane, **tiled** to that half of the screen's visible frame | A translucent accent panel over that half (`TileDropPreview`) |
 | The **pane sidebar** | Stash it, as any pane | As any pane |
-| A **slot of its own row** — the gutter between two of its cards or strips (reaching 24pt into each), or either end | **Move it there** within the row: on show between cards on show, a strip among strips; the row stays collapsed | An accent insertion bar down the gutter (`BladeDropOverlay`) |
+| A **slot of its own row** — the gutter between two of its cards or strips (reaching 24pt into each), or either end | **Move it there** within the row: a **strip** among strips (or at an end beside one), **on show** between two cards; in the gap between a strip and a card, the half on the strip's side keeps it a strip, the half on the card's side brings it out | An accent insertion bar down the gutter (`BladeDropOverlay`) |
+| A **pane header** | A **tab** there, on show | The header's drop slot |
+| Beside **another collapsed row's strips** | As a slot of its own row, there | As above |
 | Within **28pt of a window's edge** | Insert at the **top level**, as any pane | As any pane |
-| Anywhere else (over a pane, another window, the desktop) | **Nothing** — the card settles back | — |
+| A **divider** between panes | **Insert** in its gap, on show | As any pane |
+| A pane's **edge triangle** | **Split** that pane, on show | As any pane |
+| A pane's center, the desktop | **Nothing** — never a swap: a strip is put away, not traded | — |
+
+**Any pane dropped beside a collapsed row's strips** lands the same way
+(`PaneDropCandidate.rowSlots`, the `nearStrip` slots, before the window's edge
+band that strips at an edge sit in): between two strips, or at the end beside
+one, it is a strip — the row keeps the cards it shows and the caret stays
+where it was (focusing it would bring it out, `PaneStackState.arrivesMinimized`
+keeps it out of the run the carried collapse would have taken it into); on
+the card side of a strip and a card it comes on show with the caret. Tests:
+`PaneBladeDropWindowTests`.
 
 The slots are read off the strips and cards on screen
 (`PaneBladeDrag.slots`, from the row `PaneStackState.stackMinimizing` names);

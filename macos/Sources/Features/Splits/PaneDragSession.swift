@@ -157,7 +157,9 @@ final class PaneDragSession: ObservableObject {
         } else {
             heldHeader = nil
         }
-        self.target = isInPlace(target, pane: pane) ? nil : target
+        let swapsWithItsOwnPlace = if case .swap(_, let other) = target,
+            let source, other == Self.heir(of: pane, in: source.surfaceTree) { true } else { false }
+        self.target = isInPlace(target, pane: pane) || swapsWithItsOwnPlace ? nil : target
         updateTargetSidebar(screenPoint: screenPoint)
 
         if case .tile(let frame) = target {
@@ -402,10 +404,23 @@ final class PaneDragSession: ObservableObject {
     /// minimized in, read off the cards and strips on screen; and the screens.
     private func bladeGeometry(of pane: PaneView) -> PaneBladeDrag? {
         guard let source, let window = source.window,
-              let stack = source.paneStackState.stackMinimizing(pane.id)
+              let stack = source.paneStackState.stackMinimizing(pane.id),
+              let slots = Self.slots(of: stack, in: source, window: window, dragged: pane.id)
         else { return nil }
+        return PaneBladeDrag(
+            window: PaneDropWindowRef(source),
+            slots: slots,
+            screens: NSScreen.screens.map(\.visibleFrame))
+    }
+
+    /// A stacked row's slots for `dragged` (`PaneBladeDrag.slots`), each
+    /// saying whether a pane dropped there lands minimized: read off the
+    /// strips and cards on screen.
+    private static func slots(
+        of stack: PaneLayout.Stack<UUID>, in controller: BaseTerminalController, window: NSWindow, dragged: UUID
+    ) -> [PaneBladeDrag.Slot]? {
         let tabs = PaneStackTabView.all(in: window)
-        let panes = Dictionary(uniqueKeysWithValues: source.surfaceTree.visibleLeaves.map { ($0.id, $0) })
+        let panes = Dictionary(uniqueKeysWithValues: controller.surfaceTree.visibleLeaves.map { ($0.id, $0) })
         var items: [(rect: CGRect, panes: Set<UUID>)] = []
         for item in stack.items {
             let rects = item.compactMap { id -> CGRect? in
@@ -416,10 +431,19 @@ final class PaneDragSession: ObservableObject {
             guard let first = rects.first else { return nil }
             items.append((rects.dropFirst().reduce(first) { $0.union($1) }, Set(item)))
         }
-        return PaneBladeDrag(
-            window: PaneDropWindowRef(source),
-            slots: PaneBladeDrag.slots(items: items, direction: stack.direction, dragged: pane.id),
-            screens: NSScreen.screens.map(\.visibleFrame))
+        return PaneBladeDrag.slots(
+            items: items, direction: stack.direction, dragged: dragged,
+            minimized: stack.items.indices.map { !stack.run.contains($0) })
+    }
+
+    /// The slots beside strips of `controller`'s collapsed rows, for a drag
+    /// of `dragged` (`PaneDropCandidate.rowSlots`).
+    private static func rowSlots(in controller: BaseTerminalController, dragged: UUID) -> [PaneBladeDrag.Slot] {
+        guard let window = controller.window else { return [] }
+        return controller.paneStackState.stacks
+            .filter { $0.run.count < $0.items.count }
+            .flatMap { slots(of: $0, in: controller, window: window, dragged: dragged) ?? [] }
+            .filter(\.nearStrip)
     }
 
     private func readWindowOrder() {
@@ -432,10 +456,30 @@ final class PaneDragSession: ObservableObject {
         var result: [PaneDropCandidate] = []
         for (index, window) in windowOrder.enumerated() {
             guard let controller = window.windowController as? BaseTerminalController else { continue }
-            guard let candidate = Self.candidate(for: controller, zOrder: index) else { continue }
+            guard var candidate = Self.candidate(for: controller, zOrder: index) else { continue }
+            if let pane, !isListDrag {
+                candidate = candidate.with(rowSlots: Self.rowSlots(in: controller, dragged: pane.id))
+            }
+            // The tab on show being dragged out of its place leaves the
+            // place there, shown by the tab that takes over: every target on
+            // the place (its edges, its dividers, its header) is the place's,
+            // not the dragged pane's own — which would mean "where it is".
+            if controller === source, let pane, let heir = Self.heir(of: pane, in: controller.surfaceTree) {
+                candidate = candidate.renaming(pane.id, to: heir)
+            }
             result.append(candidate)
         }
         candidates = result
+    }
+
+    /// The tab that comes on show in `pane`'s place when `pane` leaves it,
+    /// when `pane` is the tab on show in a place of several.
+    static func heir(of pane: PaneView, in tree: SplitTree<PaneView>) -> UUID? {
+        guard let group = tree.tabGroup(of: pane.id), group.active == pane.id,
+              let node = tree.root?.node(view: pane) else { return nil }
+        let rest = group.members.filter { $0 != pane.id }
+        let without = tree.removing(node)
+        return rest.first.flatMap { without.tabGroup(of: $0)?.active } ?? rest.first
     }
 
     /// Read one window's live geometry in screen coordinates.
