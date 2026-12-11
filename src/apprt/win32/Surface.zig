@@ -426,6 +426,14 @@ tree_shadow_d: ?[2]f32 = null,
 /// `+list --json` can report it. Both null while no banner is set.
 banner_overlay: ?*BannerOverlay = null,
 banner_text: ?[:0]u8 = null,
+/// The banner is shown under the pane header (T4274, Mac
+/// `SurfaceView.paneBannerShown`): with `macos-pane-header` on, a banner is
+/// hidden until the header's (i) shows it. Per pane, kept across a cleared
+/// banner and persisted in the session layout (`Leaf.banner_shown`).
+banner_shown: bool = false,
+/// The banner changed while hidden (T4274, Mac `paneBannerUnseen`): the (i)
+/// wears a dot until showing it. A restored banner is no news.
+banner_unseen: bool = false,
 
 /// The last WP-D3 screen snapshot this pane recorded (T412), base64'd exactly
 /// as the manifest carries it, plus the agent-stream offset it reflects. Owned
@@ -2895,6 +2903,11 @@ pub fn setPaneBanner(self: *Surface, text: ?[]const u8) void {
     self.app.markLayoutDirty();
 
     const t = text orelse "";
+    // T4274: news only while the header hides it; a cleared banner has none.
+    const was_unseen = self.banner_unseen;
+    self.banner_unseen = t.len > 0 and self.bannerHidden();
+    if (was_unseen != self.banner_unseen or self.parent_window.paneHeaderOn())
+        self.parent_window.repaintRearrangeHeaders();
     if (t.len == 0) {
         if (self.banner_overlay) |b| {
             b.destroy();
@@ -2942,11 +2955,33 @@ pub fn bannerLayoutInset(self: *Surface, slot_w: i32, slot_h: i32) i32 {
         self.setGridBand(0);
         return 0;
     };
+    // Hidden under the pane header (T4274): no band. Follows the setting and
+    // the pane's shown state on every pass, so a settings flip lands here; a
+    // toggle has already set it, with its animation.
+    overlay.setHidden(self.bannerHidden(), false);
     // On whole grid rows (T2707), so the pane's last row holds still.
     const inset = overlay.reservedInset(self.scale, slot_w, slot_h);
     overlay.inset = inset;
     self.setGridBand(banner_layout.gridBand(inset, self.spans_banner_band));
     return inset;
+}
+
+/// Whether this pane's banner is hidden under its header now (T4274): the
+/// header is on and the (i) has not shown it.
+pub fn bannerHidden(self: *const Surface) bool {
+    return self.parent_window.paneHeaderOn() and !self.banner_shown;
+}
+
+/// The pane header's (i) (T4274, Mac `PaneHeaderCommands.toggleBanner`):
+/// show the banner, or hide it again. The terminal resizes once, behind the
+/// banner's frozen-frame glide; showing clears the dot.
+pub fn toggleBannerShown(self: *Surface) void {
+    self.banner_shown = !self.banner_shown;
+    if (self.banner_shown) self.banner_unseen = false;
+    log.info("pane banner shown={}", .{self.banner_shown});
+    self.app.markLayoutDirty();
+    if (self.banner_overlay) |b| b.setHidden(self.bannerHidden(), true);
+    self.parent_window.repaintRearrangeHeaders();
 }
 
 /// How far the layout moves this pane's window down for a band `inset` px

@@ -201,6 +201,12 @@ pub const Leaf = struct {
     ipc_name: ?[]const u8 = null,
     pane_id: ?[]const u8 = null,
     banner: ?[]const u8 = null,
+    /// The banner is SHOWN under the pane header (T4274, Mac bdcded341a
+    /// `Leaf.bannerShown`): with the header on, a banner stays hidden until
+    /// the header's (i) shows it, and that choice survives a relaunch. True
+    /// or absent: hidden, which is also every older manifest's reading.
+    /// Additive and optional; an older build ignores it.
+    banner_shown: ?bool = null,
     kind: ?[]const u8 = null,
     viewer_location: ?[]const u8 = null,
     viewer_home_location: ?[]const u8 = null,
@@ -1261,6 +1267,25 @@ test "T109: a pre-snapshot manifest still loads, with null snapshot fields" {
     try testing.expectEqualStrings("aaaa", leaf.session_id.?);
     try testing.expect(leaf.screen_snapshot == null);
     try testing.expect(leaf.screen_snapshot_offset == null);
+}
+
+test "T4274: a banner shown under the pane header round-trips; absent reads hidden" {
+    const alloc = testing.allocator;
+    const nodes = [_]Node{
+        .{ .leaf = .{ .session_id = "0123456789abcdef0123456789abcdef", .banner = "hi", .banner_shown = true } },
+        .{ .leaf = .{ .session_id = "fedcba9876543210fedcba9876543210", .banner = "hi" } },
+    };
+    const tabs = [_]Tab{.{ .nodes = &nodes, .active = true }};
+    const windows = [_]Window{.{ .id = "win-0", .tabs = &tabs }};
+    const body = try serialize(alloc, .{ .windows = &windows });
+    defer alloc.free(body);
+    // Additive: written once, for the one leaf that is shown.
+    try testing.expectEqual(@as(usize, 1), std.mem.count(u8, body, "\"banner_shown\""));
+    var parsed = try parse(alloc, body);
+    defer parsed.deinit();
+    const leaves = parsed.value.windows[0].tabs[0].nodes;
+    try testing.expectEqual(@as(?bool, true), leaves[0].leaf.?.banner_shown);
+    try testing.expectEqual(@as(?bool, null), leaves[1].leaf.?.banner_shown);
 }
 
 test "T422: a pane's sticky banner round-trips, markdown source intact" {

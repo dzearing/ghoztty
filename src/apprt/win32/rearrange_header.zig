@@ -157,7 +157,32 @@ pub const Layout = struct {
     button: Rect,
     /// The separator rule along the band's bottom edge.
     rule: Rect,
+    /// The pane header's banner button (T4274, Mac's (i)), just left of the
+    /// close button, or null when the pane has no banner - see `withInfo`.
+    info: ?Rect = null,
 };
+
+/// `l` with the pane header's banner button placed (T4274, Mac
+/// `PaneHeaderBar`'s (i)): a `m.button` square one gap left of the close
+/// button, the title giving up the room. Mac shows it only on a pane that
+/// has a banner, so the caller asks only then.
+pub fn withInfo(l: Layout, m: Metrics) Layout {
+    var out = l;
+    const right = l.button.left - m.gap;
+    const info: Rect = .{ .left = right - m.button, .top = l.button.top, .right = right, .bottom = l.button.bottom };
+    // Too narrow for the title to keep anything: no (i) rather than one
+    // painted over the glyph.
+    if (info.left < l.grip.right + m.gap) return l;
+    out.info = info;
+    out.title.right = @max(out.title.left, info.left - m.gap);
+    return out;
+}
+
+/// Where the (i)'s "changed while hidden" dot sits inside its box (T4274):
+/// a `d`-px disc against the box's top-right corner.
+pub fn infoDot(info: Rect, d: i32) Rect {
+    return .{ .left = info.right - d, .top = info.top, .right = info.right, .bottom = info.top + d };
+}
 
 /// What is under a point inside the header.
 pub const Hit = enum {
@@ -170,6 +195,8 @@ pub const Hit = enum {
     drag,
     /// The pop-out button.
     button,
+    /// The pane header's banner button (T4274): shows or hides the banner.
+    info,
 };
 
 /// The header for a pane occupying `slot`, or null when the pane is too small
@@ -235,6 +262,7 @@ pub fn inset(slot: Rect, m: Metrics) i32 {
 pub fn hitTest(l: Layout, x: i32, y: i32) Hit {
     if (!l.band.contains(x, y)) return .none;
     if (l.button.contains(x, y)) return .button;
+    if (l.info) |i| if (i.contains(x, y)) return .info;
     return .drag;
 }
 
@@ -267,7 +295,7 @@ pub fn cursorFor(dragging: bool, hover: Hit) ?Cursor {
     if (dragging) return .move;
     return switch (hover) {
         .drag => .move,
-        .button, .none => null,
+        .button, .info, .none => null,
     };
 }
 
@@ -359,6 +387,35 @@ test "T1530: grip left, button right, title between them" {
     try testing.expect(l.title.left > l.grip.right);
     try testing.expect(l.title.right < l.button.left);
     try testing.expect(l.title.width() > 0);
+}
+
+test "T4274: the banner button sits left of close, takes the title's room and its own hit" {
+    const m = Metrics.forStyle(.pane, 1.0);
+    const base = layout(slot_1x, m).?;
+    try testing.expect(base.info == null);
+    const l = withInfo(base, m);
+    const i = l.info.?;
+    try testing.expectEqual(base.button.left - m.gap, i.right);
+    try testing.expectEqual(m.button, i.width());
+    try testing.expectEqual(base.button.top, i.top);
+    try testing.expect(l.title.right <= i.left - m.gap);
+    try testing.expectEqual(Hit.info, hitTest(l, i.left + 1, i.top + 1));
+    try testing.expectEqual(Hit.button, hitTest(l, l.button.left + 1, l.button.top + 1));
+    // Without it the same point is band: a drag, as before.
+    try testing.expectEqual(Hit.drag, hitTest(base, i.left + 1, i.top + 1));
+    // A button, not a grab surface.
+    try testing.expect(cursorFor(false, .info) == null);
+    // The dot hugs the box's top-right corner.
+    const d = infoDot(i, 6);
+    try testing.expectEqual(i.right, d.right);
+    try testing.expectEqual(i.top, d.top);
+}
+
+test "T4274: a header too narrow for the title keeps no banner button" {
+    const m = Metrics.forStyle(.pane, 1.0);
+    const narrow: Rect = .{ .left = 0, .top = 0, .right = m.minimumWidth(), .bottom = 400 };
+    const base = layout(narrow, m).?;
+    try testing.expect(withInfo(base, m).info == null);
 }
 
 test "T1530: the controls are centered in the band" {

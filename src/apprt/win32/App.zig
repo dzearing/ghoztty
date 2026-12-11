@@ -3999,6 +3999,9 @@ fn captureLeaf(
             (if (b.len > 0 and !persistence_notice.isNotice(b)) try arena.dupe(u8, b) else null)
         else
             null,
+        // T4274: shown under the pane header. Written only when true, so a
+        // manifest without a shown banner reads exactly as before.
+        .banner_shown = if (surface.banner_shown and surface.banner_text != null) true else null,
         // Recorded unconditionally: it must survive even for a leaf with no
         // session (a fresh OPEN still keeps the id its shell was baked with).
         .pane_id = try arena.dupe(u8, surface.paneId()),
@@ -6967,8 +6970,14 @@ fn restoreLeafPresentation(pane: *PaneView, lf: session_layout.Leaf) void {
         if (color_math.parseHex(hex)) |rgb| surface.applyBackgroundTint(rgb, true);
     }
 
+    // T4274: shown under the pane header, set BEFORE the banner so it comes
+    // up the way it went down - and a restored banner is no news, so no dot.
+    surface.banner_shown = lf.banner_shown orelse false;
     if (lf.banner) |b| {
-        if (b.len > 0) surface.setPaneBanner(b);
+        if (b.len > 0) {
+            surface.setPaneBanner(b);
+            surface.banner_unseen = false;
+        }
     }
 }
 

@@ -27,6 +27,13 @@
 #      focuses that pane - the caret was in the lower one, which the split
 #      created
 #   F) a press on the LOWER pane's close button closes that pane, and only it
+#   G) T4274 (Mac bdcded341a): a banner set on a pane with the header on is
+#      HIDDEN - the pane does not move, and the (i) logs the change as unseen
+#   H) a click on that pane's (i) shows it: the pane moves down by a band,
+#      the dot is cleared, and the toggle resized the terminal through the
+#      collapse path (one glide, logged `banner shown=true`)
+#   I) a second click on (i) hides it again: the pane is back where it was
+#   J) a banner CHANGED while hidden marks the (i) unseen again
 #
 # -NegativeControl launches the "header on" run with `--macos-pane-header=false`
 # too, so claim A must fail; it is how a run proves the oracle discriminates.
@@ -111,7 +118,7 @@ function Start-Run([bool]$HeaderOn) {
     if ($top -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'top window not found' }
     Set-TestWindowSize -Window $top -Width 1400 -Height 900 | Out-Null
     Start-Sleep -Milliseconds 500  # settle: the resize relayout lands on the app loop, unobservable from here before the split
-    & $exe +split --direction=down | Out-Null
+    & $exe +split --direction=down --name=phlower | Out-Null
     $boxes = Wait-PaneCount $top 2
     Start-Sleep -Milliseconds 600  # settle: the second pane exists; its placement pass is what the boxes below read
     $boxes = Get-PaneBoxes $top
@@ -204,8 +211,67 @@ try {
     Assert ($still.Count -eq 2 -and $still[0].Top -eq $upper.Top -and $still[1].Top -eq $lower.Top) `
         'E: a click is not a drag - no pane moved'
 
-    # --- Claim F: the lower pane's close button closes it ------------------
+    # --- Claims G-J (T4274): the banner hides under the header, (i) shows it --
     $scale = $dpi / 96.0
+    function Get-Lower { $b = Get-PaneBoxes $top; return ($b | Where-Object { $_.Hwnd -eq $lower.Hwnd } | Select-Object -First 1) }
+    function Get-LogCount([string]$pattern) {
+        if (-not (Test-Path $errlog)) { return 0 }
+        return @(Select-String -Path $errlog -Pattern $pattern).Count
+    }
+    function Wait-LowerTop([scriptblock]$ok, [double]$Seconds = 4) {
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        do {
+            $l = Get-Lower
+            if ($l -and (& $ok $l)) { return $l }
+            Start-Sleep -Milliseconds 100
+        } while ((Get-Date) -lt $deadline)
+        return (Get-Lower)
+    }
+    $base = Get-Lower
+    & $exe +set-banner --target=phlower "**T4274** hidden under the header" | Out-Null
+    Start-Sleep -Milliseconds 900  # settle: claim G asserts the pane did NOT move, so there is no change to poll for
+    $g = Get-Lower
+    Assert ($g -and $g.Top -eq $base.Top -and $g.Height -eq $base.Height) "G: a banner set under the header reserves no band (top $($base.Top) -> $($g.Top))"
+    Assert ((Get-LogCount 'pane header info shown=false unseen=true') -gt 0) 'G: the (i) is painted, marked unseen (the dot)'
+    # The (i) sits one gap left of the close button: centre at right - 10 - 20 - 6 - 10 DIP.
+    $ix = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero)
+    $iy = $cr.Top + $lower.Top - [int]($d0 / 2)
+    $glides = Get-LogCount 'banner glide begin'
+    $bandsBefore = Get-LogCount 'pane grid band settled band=[1-9]'
+    Assert (Send-TestMouse -Window $top -Target $top -X $ix -Y $iy -Action down) 'H: press on the lower (i) delivered'
+    Assert (Send-TestMouse -Window $top -Target $top -X $ix -Y $iy -Action up) 'H: release delivered'
+    # Where the band goes depends on the present path: the pane window moves
+    # down by it, or (composition, T2566) spans it and its GRID moves down
+    # (`pane grid band settled band=<n>`). Either is real layout space.
+    $deadline = (Get-Date).AddSeconds(4)
+    do {
+        $h = Get-Lower
+        $gridMoved = (Get-LogCount 'pane grid band settled band=[1-9]') -gt $bandsBefore
+        if ($gridMoved -or ($h -and $h.Top -gt $base.Top)) { break }
+        Start-Sleep -Milliseconds 100
+    } while ((Get-Date) -lt $deadline)
+    Assert ($h -and ($h.Top -gt $base.Top -or $gridMoved)) "H: (i) shows the banner - the terminal moved down by its band (window top $($base.Top) -> $($h.Top), grid band moved=$gridMoved)"
+    if ($h) { Assert (($base.Top + $base.Height) -eq ($h.Top + $h.Height)) 'H: and gave up only its top - the bottom edge held' }
+    Assert (((Get-LogCount 'banner glide begin') - $glides) -eq 1) 'H: the terminal was resized ONCE, behind one frozen-frame glide'
+    Assert ((Get-LogCount 'banner shown=true from=0') -gt 0) 'H: the toggle went through the overlay from a hidden card'
+    Assert ((Get-LogCount 'pane banner shown=true') -gt 0) 'H: the pane records it shown'
+    Assert ((Get-LogCount 'pane header info shown=true unseen=false') -gt 0) 'H: showing it cleared the dot'
+    Write-Host "      glides begun by the show: $((Get-LogCount 'banner glide begin') - $glides)"
+    $zeros = Get-LogCount 'pane grid band settled band=0$'
+    Assert (Send-TestMouse -Window $top -Target $top -X $ix -Y $iy -Action down) 'I: second press on (i) delivered'
+    Assert (Send-TestMouse -Window $top -Target $top -X $ix -Y $iy -Action up) 'I: release delivered'
+    $i2 = Wait-LowerTop { param($l) $l.Top -eq $base.Top -and (-not $gridMoved -or (Get-LogCount 'pane grid band settled band=0$') -gt $zeros) }
+    Assert ($i2 -and $i2.Top -eq $base.Top -and $i2.Height -eq $base.Height) "I: a second (i) hides it - the pane is back (top $($i2.Top))"
+    if ($gridMoved) { Assert ((Get-LogCount 'pane grid band settled band=0$') -gt $zeros) 'I: and its grid band is given back (band=0)' }
+    $unseen = Get-LogCount 'pane header info shown=false unseen=true'
+    & $exe +set-banner --target=phlower "**T4274** changed while hidden" | Out-Null
+    $deadline = (Get-Date).AddSeconds(3)
+    while ((Get-LogCount 'pane header info shown=false unseen=true') -le $unseen -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    Assert ((Get-LogCount 'pane header info shown=false unseen=true') -gt $unseen) 'J: a banner changed while hidden marks the (i) unseen again'
+    $j = Get-Lower
+    Assert ($j -and $j.Top -eq $base.Top) 'J: and still reserves no band'
+
+    # --- Claim F: the lower pane's close button closes it ------------------
     $cx = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(20 * $scale, [MidpointRounding]::AwayFromZero)
     $cy = $cr.Top + $lower.Top - [int]($d0 / 2)
     Assert (Send-TestMouse -Window $top -Target $top -X $cx -Y $cy -Action down) 'F: press on the lower close button delivered'

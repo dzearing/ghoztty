@@ -7080,7 +7080,7 @@ fn applyDragCursor(self: *Window, cursor: ?rearrange_header.Cursor) void {
 /// Repaint every pane header now, outside the paint cycle — the same
 /// `GetDC` pass the hover uses, for a treatment that changed without the
 /// layout moving.
-fn repaintRearrangeHeaders(self: *Window) void {
+pub fn repaintRearrangeHeaders(self: *Window) void {
     const h = self.hwnd orelse return;
     const hdc = w32.GetDC(h) orelse return;
     // Elevated (T1851): the card paint draws each band's rounded corners, in
@@ -8575,7 +8575,7 @@ fn rearrangeMetrics(self: *const Window) rearrange_header.Metrics {
 /// `macos-pane-header`, read under the same key as the other `macos-pane-*`
 /// settings (T1831), default on. The quick terminal has one pane and no
 /// rearranging, so it keeps its bare look.
-fn paneHeaderOn(self: *const Window) bool {
+pub fn paneHeaderOn(self: *const Window) bool {
     if (self.is_quick_terminal) return false;
     return self.app.config.@"macos-pane-header";
 }
@@ -8586,6 +8586,17 @@ fn paneHeaderOn(self: *const Window) bool {
 /// header site asks, so layout, paint and hit test cannot disagree.
 fn headerStyle(self: *const Window) ?rearrange_header.Style {
     return rearrange_header.styleFor(self.paneHeaderOn(), self.rearrange_mode);
+}
+
+/// `view`'s header in `slot` with the controls it carries (T4274): the pane
+/// header grows its (i) on a pane with a banner. The one answer paint and hit
+/// test share, so an (i) that is drawn is also the one that is clicked.
+fn paneHeaderLayout(self: *const Window, view: *PaneView, slot: w32.RECT) ?rearrange_header.Layout {
+    const l = self.rearrangeHeaderFor(slot) orelse return null;
+    if (self.headerStyle() != .pane) return l;
+    const s = view.surface() orelse return l;
+    if (s.banner_text == null) return l;
+    return rearrange_header.withInfo(l, self.rearrangeMetrics());
 }
 
 fn toHeaderRect(r: w32.RECT) rearrange_header.Rect {
@@ -17668,7 +17679,7 @@ fn paintRearrangeHeader(
     pal: chrome_theme.Palette,
     ib: icon_button.Metrics,
 ) void {
-    const l = self.rearrangeHeaderFor(slot) orelse return;
+    const l = self.paneHeaderLayout(view, slot) orelse return;
     const hovered: rearrange_header.Hit = if (self.rearrange_hover) |h|
         (if (h.view == view) h.part else .none)
     else
@@ -17857,6 +17868,10 @@ fn paintPaneHeaderContent(
         };
     }
 
+    // The banner's (i) (T4274, Mac `PaneHeaderBar`): a ringed "i", primary
+    // ink while the banner shows, with an accent dot while it changed hidden.
+    if (l.info) |info| self.paintPaneHeaderInfo(hdc, view, info, pal, look, hovered == .info, band_rgb);
+
     // The close button: closes the pane as Ctrl+Shift+W does (T4273).
     const btn_state: icon_button.State = if (hovered == .button) .hover else .normal;
     const btn_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
@@ -17871,6 +17886,80 @@ fn paintPaneHeaderContent(
         band_rgb.b,
         w32.RGB(btn_rgb.r, btn_rgb.g, btn_rgb.b),
     );
+}
+
+/// The pane header's (i) over `box` (T4274). Painted here rather than as an
+/// `icon_button` glyph: the ring and the letter are the chrome font's, so the
+/// "i" reads at every scale the header does.
+fn paintPaneHeaderInfo(
+    self: *Window,
+    hdc: w32.HDC,
+    view: *PaneView,
+    box: rearrange_header.Rect,
+    pal: chrome_theme.Palette,
+    look: rearrange_header.Treatment,
+    hot: bool,
+    band_rgb: color_math.Rgb,
+) void {
+    const s = view.surface() orelse return;
+    const shown = s.banner_shown;
+    var r = toWinRect(box);
+    if (hot) if (w32.CreateSolidBrush(w32.RGB(
+        color_math.mix(band_rgb, pal.text, 0.12).r,
+        color_math.mix(band_rgb, pal.text, 0.12).g,
+        color_math.mix(band_rgb, pal.text, 0.12).b,
+    ))) |hb| {
+        defer _ = w32.DeleteObject(@ptrCast(hb));
+        _ = w32.FillRect(hdc, &r, hb);
+    };
+    const ink = if (look == .carried) pal.on_accent else if (shown or hot) pal.text else pal.text_secondary;
+    const ink_ref = w32.RGB(ink.r, ink.g, ink.b);
+    // The ring: a 14pt circle centred in the box, one stroke wide.
+    const d: i32 = @intFromFloat(@round(14 * self.scale));
+    const cx = @divTrunc(r.left + r.right, 2);
+    const cy = @divTrunc(r.top + r.bottom, 2);
+    const ring: w32.RECT = .{ .left = cx - @divTrunc(d, 2), .top = cy - @divTrunc(d, 2), .right = cx - @divTrunc(d, 2) + d, .bottom = cy - @divTrunc(d, 2) + d };
+    const stroke: i32 = @max(1, @as(i32, @intFromFloat(@round(1.25 * self.scale))));
+    if (w32.CreatePen(w32.PS_SOLID, stroke, ink_ref)) |pen| {
+        defer _ = w32.DeleteObject(@ptrCast(pen));
+        const old_pen = w32.SelectObject(hdc, @ptrCast(pen));
+        const old_brush = w32.SelectObject(hdc, w32.GetStockObject(w32.NULL_BRUSH));
+        _ = w32.Ellipse(hdc, ring.left, ring.top, ring.right, ring.bottom);
+        _ = w32.SelectObject(hdc, old_brush);
+        _ = w32.SelectObject(hdc, old_pen);
+    }
+    {
+        const old_font = if (self.tab_font) |f| w32.SelectObject(hdc, f) else null;
+        defer if (old_font) |f| {
+            _ = w32.SelectObject(hdc, f);
+        };
+        const old_mode = w32.SetBkMode(hdc, w32.TRANSPARENT);
+        defer _ = w32.SetBkMode(hdc, old_mode);
+        const old_color = w32.SetTextColor(hdc, ink_ref);
+        defer _ = w32.SetTextColor(hdc, old_color);
+        var tr = ring;
+        const glyph = [_]u16{'i'};
+        _ = w32.DrawTextW(hdc, &glyph, 1, &tr, w32.DT_CENTER | w32.DT_VCENTER | w32.DT_SINGLELINE | w32.DT_NOPREFIX);
+    }
+    // The dot: the banner changed while hidden (Mac `paneBannerUnseen`).
+    if (s.banner_unseen and !shown) {
+        const dot = toWinRect(rearrange_header.infoDot(box, @max(4, @as(i32, @intFromFloat(@round(6 * self.scale))))));
+        const dot_rgb = if (look == .carried) pal.on_accent else pal.accent;
+        const dref = w32.RGB(dot_rgb.r, dot_rgb.g, dot_rgb.b);
+        if (w32.CreateSolidBrush(dref)) |db| {
+            defer _ = w32.DeleteObject(@ptrCast(db));
+            if (w32.CreatePen(w32.PS_SOLID, 1, dref)) |dp| {
+                defer _ = w32.DeleteObject(@ptrCast(dp));
+                const op = w32.SelectObject(hdc, @ptrCast(dp));
+                const ob = w32.SelectObject(hdc, @ptrCast(db));
+                _ = w32.Ellipse(hdc, dot.left, dot.top, dot.right, dot.bottom);
+                _ = w32.SelectObject(hdc, ob);
+                _ = w32.SelectObject(hdc, op);
+            }
+        }
+    }
+    // pane-header.ps1's oracle (T4274): what the (i) shows, logged on paint.
+    log.debug("pane header info shown={} unseen={} hot={}", .{ shown, s.banner_unseen, hot });
 }
 
 /// A click on a pane header (T4273, Mac `PaneHeaderCommands.focus`): the pane
@@ -17955,7 +18044,7 @@ pub fn hitTestRearrangeHeader(self: *Window, x: i32, y: i32) ?RearrangeHover {
 }
 
 fn hitTestRearrangeLeaf(self: *Window, view: *PaneView, slot: w32.RECT, x: i32, y: i32) ?RearrangeHover {
-    const l = self.rearrangeHeaderFor(slot) orelse return null;
+    const l = self.paneHeaderLayout(view, slot) orelse return null;
     const hit = rearrange_header.hitTest(l, x, y);
     if (hit == .none) return null;
     return .{ .view = view, .part = hit };
@@ -26673,6 +26762,8 @@ pub fn windowWndProc(
                         window.paneHeaderClose(hit.view)
                     else
                         window.popOutPane(hit.view),
+                    // The banner's (i) (T4274): show or hide it.
+                    .info => if (hit.view.surface()) |s| s.toggleBannerShown(),
                     // The whole band is the drag surface (T1531). The press
                     // only ARMS the drag — nothing moves and nothing is
                     // previewed until the pointer passes the threshold, so a

@@ -318,6 +318,12 @@ pub const BannerOverlay = struct {
     /// hover can be dropped when the pointer leaves the overlay.
     mouse_tracked: bool = false,
     collapsed: bool = false,
+    /// Hidden under the pane header until its (i) shows it (T4274, Mac
+    /// `SurfacePaneBanner.hidden`): the card's settled height is 0, so the
+    /// layout reserves no band and the window comes down once a hide has
+    /// finished animating. Written by the owning surface
+    /// (`Surface.bannerLayoutInset`, `setBannerShown`), never by a click here.
+    hidden: bool = false,
     /// The in-flight collapse/expand, if any (T149): the card height the
     /// toggle started from, and when it started. Null when settled.
     ///
@@ -731,6 +737,14 @@ pub const BannerOverlay = struct {
         // A frame rendered ahead (`prepareResize`) lives for this pass only,
         // so a later present can never hand over content it predates.
         defer self.dropPrepared();
+        // Hidden under the pane header (T4274) and done animating there: the
+        // window comes down. A glide still standing in for the terminal is
+        // left to finish on its own clock (`hide` would end it).
+        if (self.hidden and self.collapse_anim == null) {
+            _ = w32.ShowWindow(self.hwnd, w32.SW_HIDE);
+            if (self.on_visual) self.layer.setVisible(false);
+            return;
+        }
         // In the pane's own tree the window clips it and hides it with the
         // pane, so a fold, a hidden split or another tab needs nothing here.
         if (self.syncPath()) return self.placeVisual(scale);
@@ -1455,6 +1469,8 @@ pub const BannerOverlay = struct {
     /// below always starts a breath under the card (Mac parity — its
     /// bottom margin is part of the measured banner height too).
     fn stripHeight(self: *BannerOverlay) i32 {
+        // Hidden under the pane header (T4274): no band at all.
+        if (self.hidden) return 0;
         return banner_layout.bandHeight(
             self.cardHeight(),
             self.px(MARGIN),
@@ -1466,6 +1482,9 @@ pub const BannerOverlay = struct {
     /// running collapse/expand is heading for. `paintedCardHeight` is what
     /// gets drawn.
     fn cardHeight(self: *BannerOverlay) i32 {
+        // Hidden (T4274): a hide animates the card down to nothing and a show
+        // grows it from nothing, on the collapse's clock and curve.
+        if (self.hidden) return 0;
         const content = if (self.collapsed)
             self.px(COLLAPSED_H)
         else
@@ -3071,6 +3090,38 @@ pub const BannerOverlay = struct {
         // The card's own motion goes to the compositor too (T2798), or back
         // to the stepped tick when it cannot.
         if (!(self.collapse_anim != null and self.declareCollapse())) self.dropPieces("stepped");
+        glideDebugStall();
+    }
+
+    /// Show or hide the banner under the pane header (T4274, Mac
+    /// `bannerTargetChanged` with a hidden banner's target height 0). The same
+    /// shape as a collapse toggle: the terminal is resized EXACTLY ONCE, at the
+    /// start, behind a frozen copy of its last frame that glides to where the
+    /// content lands, while the card animates from where it is to its new
+    /// height. `animate` false (a restore, a setting flip) just relays out.
+    pub fn setHidden(self: *BannerOverlay, hidden: bool, animate: bool) void {
+        if (self.hidden == hidden) return;
+        if (!animate) {
+            self.stopCollapseAnim();
+            self.hidden = hidden;
+            self.invalidate();
+            return;
+        }
+        // From where the card IS, so a second click mid-flight reverses out
+        // of the current frame instead of jumping.
+        const from = if (self.hidden and self.collapse_anim == null) 0 else self.paintedCardHeight();
+        const old_inset = self.inset;
+        self.hidden = hidden;
+        // pane-header-banner.ps1's oracle: one toggle, from -> to.
+        log.debug("banner shown={} from={} to={}", .{ !hidden, from, self.cardHeight() });
+        self.startCollapseAnim(from);
+        self.beginGlide(from, old_inset);
+        App.relayoutOwnerWindow(self.owner);
+        if (self.surface) |s| s.flush_next_resize = false;
+        self.invalidate();
+        // Stepped on this thread: the compositor's pieces assume a card that
+        // is still there when they land.
+        self.dropPieces("stepped");
         glideDebugStall();
     }
 

@@ -407,7 +407,10 @@ try {
     # bands run measures that.
     # The paint probe (T4046) is read by section 2c; it only adds lines.
     $env:GHOZTTY_PAINT_PROBE = '1'
-    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--background=#101014', '--session-persistence=false', '--macos-pane-glass=false')
+    # The pane header is pinned OFF (T4274): with it on, a banner hides under
+    # the header until its (i) shows it, and this script's subject is the
+    # banner itself (pane-header.ps1 G-J covers the hidden state).
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @('--background=#101014', '--session-persistence=false', '--macos-pane-glass=false', '--macos-pane-header=false')
     Remove-Item Env:GHOZTTY_PAINT_PROBE -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 3
     if ($app.Process -and $app.Process.HasExited) { Write-Host 'SETUP FAIL: GUI died at launch'; exit 1 }
@@ -2279,7 +2282,7 @@ try {
     $env:GHOZTTY_COMP_PRESENT = '1'
     $vlog = Join-Path $env:TEMP 'ghoztty-pane-banner-visual-stderr.log'
     Remove-Item $vlog -ErrorAction SilentlyContinue
-    $vapp = Start-OnTestDesktop -Exe $exe -StdErr $vlog -Arguments @('--background=#101014', '--session-persistence=false', '--macos-pane-glass=false')
+    $vapp = Start-OnTestDesktop -Exe $exe -StdErr $vlog -Arguments @('--background=#101014', '--session-persistence=false', '--macos-pane-glass=false', '--macos-pane-header=false')
     $env:GHOZTTY_COMP_PRESENT = '0'
     Start-Sleep -Seconds 3
     $vPid = $vapp.Pid
