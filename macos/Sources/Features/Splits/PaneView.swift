@@ -37,6 +37,10 @@ final class PaneView: NSView, Codable, Identifiable, ObservableObject {
     /// light circling its border (`SurfaceBusyBorder`) or its progress bar.
     @Published private(set) var isShowingProgress: Bool = false
     @Published private(set) var paneBanner: String?
+    /// The banner is shown under the header (`SurfaceView.paneBannerShown`).
+    @Published private(set) var paneBannerShown: Bool = false
+    /// The banner changed while hidden: the dot on ⓘ and on the pane's tab.
+    @Published private(set) var paneBannerUnseen: Bool = false
     /// The terminal's working directory (nil for a viewer).
     @Published private(set) var pwd: String?
 
@@ -142,6 +146,8 @@ final class PaneView: NSView, Codable, Identifiable, ObservableObject {
                 .removeDuplicates()
                 .assign(to: &$isShowingProgress)
             view.$paneBanner.assign(to: &$paneBanner)
+            view.$paneBannerShown.assign(to: &$paneBannerShown)
+            view.$paneBannerUnseen.assign(to: &$paneBannerUnseen)
             view.$pwd.assign(to: &$pwd)
         case .viewer(let view):
             view.$title.assign(to: &$title)

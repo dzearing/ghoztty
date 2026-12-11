@@ -18,6 +18,13 @@ struct PaneDragSource: NSViewRepresentable {
     /// Reflects whether the mouse is hovering this region.
     @Binding var isHovering: Bool
 
+    /// A click that never became a drag (the pane header: focus, or a
+    /// double-click minimizing the pane).
+    var onClick: ((NSEvent) -> Void)? = nil
+
+    /// The right-click menu (the pane header's ⋯ menu).
+    var menuProvider: (() -> NSMenu?)? = nil
+
     func makeNSView(context: Context) -> PaneDragSourceView {
         let view = PaneDragSourceView()
         configure(view)
@@ -30,6 +37,8 @@ struct PaneDragSource: NSViewRepresentable {
 
     private func configure(_ view: PaneDragSourceView) {
         view.pane = pane
+        if let onClick { view.onClick = onClick }
+        if let menuProvider { view.menuProvider = menuProvider }
         view.onDragStateChanged = { dragging in
             isDragging = dragging
         }
@@ -105,10 +114,24 @@ final class PaneDragSourceView: HoverTrackingView, NSDraggingSource {
     private var escapeMonitor: Any?
     private var dragCancelledByEscape: Bool = false
 
+    /// The card following the pointer, where it sits from the pointer, and
+    /// how much of it shows: over a pane header it fades out, and the drop
+    /// slot opening there shows where the pane goes instead.
+    private var ghostImage: NSImage?
+    private var ghostOffset: CGPoint = .zero
+    private(set) var ghostAlpha: CGFloat = 1
+    private var ghostFade: Timer?
+    /// The pointer's last place, in screen points.
+    private var lastScreenPoint: NSPoint = .zero
+
+    /// How long the card takes to fade out over a header, or back in.
+    static let ghostFadeDuration: TimeInterval = 0.16
+
     deinit {
         if let escapeMonitor {
             NSEvent.removeMonitor(escapeMonitor)
         }
+        ghostFade?.invalidate()
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
@@ -231,9 +254,20 @@ final class PaneDragSourceView: HoverTrackingView, NSDraggingSource {
 
         let pointer = convert(event.locationInWindow, from: nil)
         if showsPreview, let ghost = MainActor.assumeIsolated({ PaneDragGhost.image(for: pane) }) {
-            draggingItem.setDraggingFrame(
-                PaneDragGhost.frame(imageSize: ghost.size, pointer: pointer),
-                contents: ghost)
+            // Held where it was grabbed, as the pane is drawn now.
+            let footprint = pane.footprintView
+            let grab: CGPoint? = if let paneWindow = footprint.window, let window {
+                PaneDragGhost.grab(
+                    point: window.convertPoint(toScreen: downLocation ?? event.locationInWindow),
+                    paneRect: paneWindow.convertToScreen(footprint.convert(footprint.bounds, to: nil)))
+            } else {
+                nil
+            }
+            let frame = PaneDragGhost.frame(imageSize: ghost.size, pointer: pointer, grab: grab)
+            draggingItem.setDraggingFrame(frame, contents: ghost)
+            ghostImage = ghost
+            ghostOffset = CGPoint(x: frame.minX - pointer.x, y: frame.minY - pointer.y)
+            ghostAlpha = 1
         } else if showsPreview, let row = ownSnapshot {
             // A stashed pane is unmounted and has nothing to show; the row it
             // is being dragged from stands in for it.
@@ -294,8 +328,43 @@ final class PaneDragSourceView: HoverTrackingView, NSDraggingSource {
     func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
         NSCursor.closedHand.set()
         onDragMoved?(screenPoint)
-        MainActor.assumeIsolated {
+        lastScreenPoint = screenPoint
+        let overHeader = MainActor.assumeIsolated {
             PaneDragSession.shared.update(screenPoint: screenPoint)
+            if case .tab = PaneDragSession.shared.target { return true }
+            return false
+        }
+        fadeGhost(to: overHeader ? 0 : 1, in: session)
+    }
+
+    /// Ease the card toward `alpha`, a step a frame. The drag image is an
+    /// image, not a layer, so each step is the card redrawn at that alpha.
+    private func fadeGhost(to alpha: CGFloat, in session: NSDraggingSession) {
+        guard let ghostImage, ghostAlpha != alpha || ghostFade != nil else { return }
+        ghostFade?.invalidate()
+        let step = 1 / (Self.ghostFadeDuration * 60)
+        ghostFade = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { [weak self, weak session] timer in
+            guard let self, let session else { timer.invalidate(); return }
+            MainActor.assumeIsolated {
+                let next = alpha < self.ghostAlpha
+                    ? Swift.max(alpha, self.ghostAlpha - step)
+                    : Swift.min(alpha, self.ghostAlpha + step)
+                self.ghostAlpha = next
+                let contents = next >= 1 ? ghostImage : PaneDragGhost.faded(ghostImage, alpha: next)
+                let frame = CGRect(
+                    x: self.lastScreenPoint.x + self.ghostOffset.x,
+                    y: self.lastScreenPoint.y + self.ghostOffset.y,
+                    width: ghostImage.size.width, height: ghostImage.size.height)
+                session.enumerateDraggingItems(
+                    options: [], for: nil, classes: [NSPasteboardItem.self], searchOptions: [:]
+                ) { item, _, _ in
+                    item.setDraggingFrame(frame, contents: contents)
+                }
+                if next == alpha {
+                    timer.invalidate()
+                    self.ghostFade = nil
+                }
+            }
         }
     }
 
@@ -320,6 +389,9 @@ final class PaneDragSourceView: HoverTrackingView, NSDraggingSource {
         }
 
         Self.logger.notice("drag ended, cancelled=\(cancelled, privacy: .public)")
+        ghostFade?.invalidate()
+        ghostFade = nil
+        ghostImage = nil
         isTracking = false
         downLocation = nil
         window?.invalidateCursorRects(for: self)

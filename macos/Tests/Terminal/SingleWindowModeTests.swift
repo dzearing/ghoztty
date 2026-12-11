@@ -396,8 +396,9 @@ final class SingleWindowModeTests {
         let (a, paneA) = try await workspace(activate: true)
         let view = try #require(paneA.surfaceView)
         view.paneBanner = "**Title**\nGoal: one\nStatus: two"
+        // Under a pane header a banner is shown by ⓘ.
+        view.paneBannerShown = true
         await settle(1)
-        // How far down the pane the terminal starts.
         // How far down its pane the terminal starts: the SwiftUI host of the
         // surface, in the pane's own hosting view.
         func inset() -> CGFloat {

@@ -137,6 +137,11 @@ pub const Options = struct {
 ///   * `--direction=right|down|left|up`: The direction to split. Defaults
 ///     to `right` if not specified.
 ///
+///   * `--tab`: Add the new pane as a TAB in the anchor pane's place (the
+///     pane header's tabs) instead of splitting it; `--direction` and
+///     `--percent` are ignored. With `--focus` the tab goes on show;
+///     otherwise it joins behind the tab on show and the reply says so.
+///
 ///   * `--percent=<1-99>`: The percentage of space allocated to the
 ///     new split pane. Defaults to 50 if not specified. Values outside
 ///     1-99 return an error.

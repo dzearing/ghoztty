@@ -28,6 +28,16 @@ pub const List = struct {
         pid: i64,
     };
 
+    /// A pane's place in a tab group (main 1a796976b1, Mac
+    /// `SessionLayoutManifest.PaneTab`): the group's index among its
+    /// window's groups, the pane's position in the tab order, and whether it
+    /// is the tab on show.
+    pub const PaneTab = struct {
+        group: u32,
+        index: u32,
+        active: bool,
+    };
+
     pub const Terminal = struct {
         id: []const u8,
         title: []const u8,
@@ -76,6 +86,14 @@ pub const List = struct {
         /// `needs_input`), main eb8162e59. Mac writes it for every terminal
         /// pane and never for a viewer; null omits it the same way.
         state: ?[]const u8 = null,
+        /// The pane is a TAB sharing one place with other panes (the pane
+        /// header's tabs, main 1a796976b1): which group of its window, its
+        /// position in the group's tab order, and whether it is the tab on
+        /// show. Written as `tab_group` / `tab_index` / `tab_active`, all
+        /// three or none - absent for an untabbed pane, additive like
+        /// `stashed`. Win32 has no tab groups until T4276, so it never sets
+        /// this yet.
+        tab: ?PaneTab = null,
         /// The session-persistence agent session this pane is bound to
         /// (T332): the join key against `+sessions --json`. Absent for a
         /// plain local ConPTY pane and for viewers; present for local-agent
@@ -460,6 +478,14 @@ pub const List = struct {
             try jws.objectField("state");
             try jws.write(state);
         }
+        if (term.tab) |tab| {
+            try jws.objectField("tab_group");
+            try jws.write(tab.group);
+            try jws.objectField("tab_index");
+            try jws.write(tab.index);
+            try jws.objectField("tab_active");
+            try jws.write(tab.active);
+        }
         if (term.session_id) |sid| {
             try jws.objectField("session_id");
             try jws.write(sid);
@@ -510,6 +536,29 @@ test "List: banner is additive (T35)" {
             "\"banner\":\"**PR #1**\\nline2\"}}}],\"title_set_by_user\":false}]}}",
         json,
     );
+}
+
+test "List: tab fields are written all three or none, after state (T4279)" {
+    const testing = std.testing;
+    const alloc = testing.allocator;
+
+    var term: List.Terminal = List.empty_terminal;
+    term.state = "idle";
+    term.tab = .{ .group = 2, .index = 0, .active = false };
+    const leaf: List.Node = .{ .leaf = term };
+    const tabs = [_]List.Tab{.{ .id = "0", .title = "t", .index = 0, .selected = true, .splits = &leaf }};
+    const windows = [_]List.Window{.{ .id = "1", .title = "t", .target = null, .focused = true, .tabs = &tabs }};
+    const json = try (List{ .windows = &windows }).serializeResponse(alloc);
+    defer alloc.free(json);
+    try testing.expect(std.mem.indexOf(u8, json, "\"state\":\"idle\",\"tab_group\":2,\"tab_index\":0,\"tab_active\":false") != null);
+
+    // An untabbed pane carries none of the three.
+    const bare_leaf: List.Node = .{ .leaf = List.empty_terminal };
+    const bare_tabs = [_]List.Tab{.{ .id = "0", .title = "t", .index = 0, .selected = true, .splits = &bare_leaf }};
+    const bare_windows = [_]List.Window{.{ .id = "1", .title = "t", .target = null, .focused = true, .tabs = &bare_tabs }};
+    const bare = try (List{ .windows = &bare_windows }).serializeResponse(alloc);
+    defer alloc.free(bare);
+    try testing.expect(std.mem.indexOf(u8, bare, "tab_") == null);
 }
 
 test "List: minimized is additive and sits after stashed (T2103)" {
@@ -1245,7 +1294,13 @@ fn swiftEncodedKeys(alloc: Allocator, src: []const u8, decl: []const u8) ![]Swif
         const for_key = "forKey: .";
         var i: usize = 0;
         while (std.mem.indexOfPos(u8, enc, i, marker)) |at| {
-            const conditional = std.mem.startsWith(u8, enc[at..], "container.encodeIfPresent");
+            // An `encode` nested in a block of the body (`if let tab { ... }`,
+            // main 1a796976b1's tab fields) is as conditional as an
+            // `encodeIfPresent`: the key is absent when the guard fails.
+            // `enc` starts just inside the function's brace, so depth 0 is
+            // the body's top level.
+            const nested = std.mem.count(u8, enc[0..at], "{") > std.mem.count(u8, enc[0..at], "}");
+            const conditional = nested or std.mem.startsWith(u8, enc[at..], "container.encodeIfPresent");
             const key_at = std.mem.indexOfPos(u8, enc, at, for_key) orelse {
                 std.debug.print("T370: no 'forKey:' after an encode call in {s}\n", .{decl});
                 return error.SwiftKeyNotFound;
@@ -1369,6 +1424,7 @@ test "List: the JSON shape still matches the Mac Swift encoder (T370)" {
         .stashed = true,
         .minimized = true,
         .state = "busy",
+        .tab = .{ .group = 0, .index = 1, .active = true },
         .session_id = "s1",
     } };
     const leaf_right: List.Node = .{ .leaf = List.empty_terminal };

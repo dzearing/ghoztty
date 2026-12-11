@@ -306,6 +306,21 @@ extension Ghostty {
         /// terminal back when hero mode lets go of it.
         weak var scrollHost: SurfaceScrollView?
 
+        /// Every live grid wrapper built for this terminal. SwiftUI can build
+        /// one it never puts in a window (a speculative render as a tab or
+        /// stashed pane changes layers) AFTER the one it does: that one takes
+        /// the terminal, and freed, left it in no view at all. A wrapper in
+        /// a window takes back a terminal whose holder has none, and a
+        /// holder going away hands it to one that does
+        /// (`SurfaceScrollView.reclaimSurface`).
+        let scrollHosts = NSHashTable<SurfaceScrollView>.weakObjects()
+
+        /// The terminal had the caret when a wrapper took it, and moving
+        /// views dropped it: the wrapper holding it puts it back once in a
+        /// window (a tab coming on show moves from the hidden layer to the
+        /// grid, possibly by way of a wrapper never on screen).
+        var caretInTransit = false
+
         func holdForHero() {
             heroHolds += 1
         }
@@ -348,6 +363,7 @@ extension Ghostty {
         // True when we've consumed a left mouse-down only to move focus and
         // should suppress the matching mouse-up from being reported.
         private var suppressNextLeftMouseUp: Bool = false
+
 
         // A small delay that is introduced before a title change to avoid flickers
         private var titleChangeTimer: Timer?
@@ -1199,8 +1215,27 @@ extension Ghostty {
             setSurfaceSize(width: UInt32(scaledSize.width), height: UInt32(scaledSize.height))
         }
 
+        /// Report where the pointer is, from a button event itself. A press or
+        /// release used to carry the position of the last mouse MOVE, which is
+        /// stale whenever no move reached this view in between — the pointer
+        /// came back over another app's window, or the window was just brought
+        /// forward. The core then dropped the press (or reported it at the
+        /// wrong cell) and reported the release at the stale cell, so a
+        /// program tracking the mouse (Claude Code's fullscreen UI) saw a drag
+        /// or a click somewhere else: a range selected and copied over the
+        /// clipboard, or a double-click on the wrong word.
+        private func reportPointer(of event: NSEvent) {
+            let pos = self.convert(event.locationInWindow, from: nil)
+            mouseLocationInSurface = pos
+            surfaceModel?.sendMousePos(Ghostty.Input.MousePosEvent(
+                x: pos.x,
+                y: frame.height - pos.y,
+                mods: .init(nsFlags: event.modifierFlags)))
+        }
+
         override func mouseDown(with event: NSEvent) {
             guard let surface = self.surface else { return }
+            reportPointer(of: event)
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_PRESS, GHOSTTY_MOUSE_LEFT, mods)
         }
@@ -1218,6 +1253,7 @@ extension Ghostty {
 
             // If we have an active surface, report the event
             guard let surface = self.surface else { return }
+            reportPointer(of: event)
             let mods = Ghostty.ghosttyMods(event.modifierFlags)
             ghostty_surface_mouse_button(surface, GHOSTTY_MOUSE_RELEASE, GHOSTTY_MOUSE_LEFT, mods)
 
@@ -2425,6 +2461,8 @@ extension Ghostty {
             /// does. Optional/additive.
             case banner
             case tint
+            /// The banner was shown under the pane header. True or absent.
+            case bannerShown
         }
 
         required convenience init(from decoder: Decoder) throws {
@@ -2448,8 +2486,15 @@ extension Ghostty {
             }
             let banner = try container.decodeIfPresent(String.self, forKey: .banner)
 
+            let bannerShown = try container.decodeIfPresent(Bool.self, forKey: .bannerShown) ?? false
+
             self.init(app, baseConfig: config, uuid: uuid)
-            if let banner, !banner.isEmpty { paneBanner = banner }
+            if let banner, !banner.isEmpty {
+                paneBannerShown = bannerShown
+                paneBanner = banner
+                // As it was left: a restored banner is no news.
+                paneBannerUnseen = false
+            }
 
             // Restore the saved title after initialization
             if let title = savedTitle {
@@ -2468,6 +2513,7 @@ extension Ghostty {
             try container.encode(title, forKey: .title)
             try container.encode(titleFromTerminal != nil, forKey: .isUserSetTitle)
             try container.encodeIfPresent(paneBanner, forKey: .banner)
+            if paneBannerShown { try container.encode(true, forKey: .bannerShown) }
             try container.encodeIfPresent(
                 backgroundTintNSColor.map(SessionLayoutManifest.tintHex), forKey: .tint)
         }

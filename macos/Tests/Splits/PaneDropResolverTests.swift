@@ -534,7 +534,7 @@ struct PaneDropResolverTests {
         let row = Row()
         let target = PaneDropResolver.resolve(
             screenPoint: CGPoint(x: 497, y: 400), candidates: [rowCandidate(row)], dragged: row.b, blade: blade(row))
-        guard case .reorder(let window, let beside, let side, _) = target else {
+        guard case .reorder(let window, let beside, let side, _, _) = target else {
             Issue.record("expected a reorder, got \(String(describing: target))")
             return
         }

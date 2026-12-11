@@ -1222,6 +1222,17 @@ extension Ghostty {
                     guard let surface = target.target.surface else { return false }
                     guard let surfaceView = self.surfaceView(from: surface) else { return false }
 
+                    // Previous/next tab steps the focused pane's own tabs
+                    // first (`macos-pane-header` tabs); a pane without tabs
+                    // leaves the key to the window's tabs as before.
+                    if tab.rawValue == GHOSTTY_GOTO_TAB_PREVIOUS.rawValue || tab.rawValue == GHOSTTY_GOTO_TAB_NEXT.rawValue,
+                       let controller = surfaceView.window?.windowController as? BaseTerminalController,
+                       controller.stepTab(
+                           by: tab.rawValue == GHOSTTY_GOTO_TAB_NEXT.rawValue ? 1 : -1,
+                           from: controller.surfaceTree.first { $0.surfaceView === surfaceView }) {
+                        return true
+                    }
+
                     // Similar to goto_split (see comment there) about our performability,
                     // we should make this more accurate later.
                     guard (surfaceView.window?.tabGroup?.windows.count ?? 0) > 1 else { return false }

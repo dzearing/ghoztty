@@ -56,12 +56,17 @@ class SurfaceScrollView: NSView {
         // so that our primary Ghostty renderer only needs to render the viewport.
         // Not while hero mode holds it (`SurfaceView.isInHero`): this
         // wrapper takes it when hero mode lets go (`adoptSurface`).
+        // Moving the terminal between views drops the caret; it is put back
+        // once it is in a window again (`SurfaceView.caretInTransit`).
+        let focused = surfaceView.window.map { $0.firstResponder === surfaceView } ?? false
         if !surfaceView.isInHero {
             documentView.addSubview(surfaceView)
         }
 
         super.init(frame: .zero)
+        if focused && !surfaceView.isInHero { surfaceView.caretInTransit = true }
         surfaceView.scrollHost = self
+        surfaceView.scrollHosts.add(self)
 
         // Our scroll view is our only view
         addSubview(scrollView)
@@ -161,6 +166,15 @@ class SurfaceScrollView: NSView {
     }
 
     deinit {
+        // Going away holding the terminal: a wrapper on screen takes it.
+        if surfaceView.superview === documentView, !surfaceView.isInHero {
+            if surfaceView.window.map({ $0.firstResponder === surfaceView }) ?? false {
+                surfaceView.caretInTransit = true
+            }
+            surfaceView.removeFromSuperview()
+            let heir = surfaceView.scrollHosts.allObjects.first { $0 !== self && $0.window != nil }
+            heir?.adoptSurface()
+        }
         observers.forEach { NotificationCenter.default.removeObserver($0) }
     }
 
@@ -177,8 +191,55 @@ class SurfaceScrollView: NSView {
     /// Take the surface back (hero mode let go of it).
     func adoptSurface() {
         guard !ownsSurface else { return }
+        let focused = surfaceView.window.map { $0.firstResponder === surfaceView } ?? false
         documentView.addSubview(surfaceView)
         needsLayout = true
+        if focused { surfaceView.caretInTransit = true }
+        restoreCarriedFocus()
+    }
+
+    /// Give the terminal back the caret a move between views dropped
+    /// (`SurfaceView.caretInTransit`), once it is in a window here.
+    private func restoreCarriedFocus() {
+        guard surfaceView.caretInTransit, ownsSurface, let window else { return }
+        surfaceView.caretInTransit = false
+        // Not from another pane that took it meanwhile: a tab clicked on
+        // show while the one it hides moved into the hidden layer got the
+        // caret, then lost it back to the hidden one, and typing went into
+        // a tab nobody could see.
+        if let other = window.firstResponder as? NSView, other !== surfaceView,
+           other is Ghostty.SurfaceView || Self.isInViewer(other) {
+            return
+        }
+        if window.firstResponder !== surfaceView { window.makeFirstResponder(surfaceView) }
+    }
+
+    private static func isInViewer(_ view: NSView) -> Bool {
+        var at: NSView? = view
+        while let v = at {
+            if v is ViewerView { return true }
+            at = v.superview
+        }
+        return false
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        reclaimSurface()
+        restoreCarriedFocus()
+    }
+
+    /// The terminal belongs on screen: on joining a window, take it from a
+    /// holder that is in none (see `SurfaceView.scrollHosts`); on leaving
+    /// one, hand it to a wrapper still in one.
+    private func reclaimSurface() {
+        guard !surfaceView.isInHero else { return }
+        if window != nil {
+            if !ownsSurface, surfaceView.window == nil { adoptSurface() }
+        } else if ownsSurface,
+                  let heir = surfaceView.scrollHosts.allObjects.first(where: { $0 !== self && $0.window != nil }) {
+            heir.adoptSurface()
+        }
     }
 
     override func layout() {

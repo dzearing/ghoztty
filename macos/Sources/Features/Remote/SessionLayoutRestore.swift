@@ -387,6 +387,7 @@ extension AppDelegate {
     ) -> TerminalController {
         let restoredTree = SplitTree<PaneView>(root: root, zoomed: nil, stashed: [])
             .withStash(SessionLayoutManifest.stashedIDs(tree: tree, panes: root.leaves()))
+            .withTabs(SessionLayoutManifest.tabGroups(tree: tree, panes: root.leaves()))
         let controller = TerminalController(ghostty, withSurfaceTree: restoredTree)
         controller.windowName = windowName
 
@@ -602,7 +603,12 @@ extension AppDelegate {
             // Re-apply the persisted sticky banner: app-side overlay state,
             // not part of the agent's PTY replay, so this is its only way
             // back after a relaunch.
-            if let banner = leaf.banner, !banner.isEmpty { view.paneBanner = banner }
+            if let banner = leaf.banner, !banner.isEmpty {
+                view.paneBannerShown = leaf.bannerShown == true
+                view.paneBanner = banner
+                // As it was left: a restored banner is no news.
+                view.paneBannerUnseen = false
+            }
             return PaneView(surface: view)
         }
     }
@@ -774,6 +780,7 @@ extension AppDelegate {
         controller.remoteMachine = connection.machine
         controller.surfaceTree = SplitTree(root: root, zoomed: nil, stashed: [])
             .withStash(SessionLayoutManifest.stashedIDs(tree: tree, panes: root.leaves()))
+            .withTabs(SessionLayoutManifest.tabGroups(tree: tree, panes: root.leaves()))
         controller.adoptPersistedPaneStack(stack)
 
         // Re-register pane IPC names against the NEW surfaces (the window name,

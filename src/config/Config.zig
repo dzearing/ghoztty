@@ -3416,6 +3416,22 @@ keybind: Keybinds = .{},
 /// Changing this option at runtime applies to every window.
 @"macos-pane-glass": bool = true,
 
+/// Whether every pane wears a header: its title on the left and, on the
+/// right, a banner toggle (shown only when the pane has a banner), a menu of
+/// pane commands and a close button. macOS only.
+///
+/// The header is also the pane's drag handle (it replaces the hover grab
+/// handle) and doubles as a tab strip: drop a pane's header onto another
+/// pane's header to make them tabs of one pane. With the header on, a pane's
+/// banner is hidden until its header's banner button shows it.
+///
+/// `false` keeps the look without headers: banners always shown, the grab
+/// handle revealed on hover. Tabs made earlier stay tabs (their pane shows
+/// the active one) and come back with the header.
+///
+/// Changing this option at runtime applies to every window.
+@"macos-pane-header": bool = true,
+
 /// The gradient a window opened by hand (Cmd-N, the New Window menu item or
 /// command palette entry; Ctrl+Shift+N on Windows) gets in the `elevated`
 /// pane style. On macOS and on Windows, which reads this same key; ignored in

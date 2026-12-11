@@ -1,0 +1,25 @@
+{
+  "version": "1.58.0",
+  "sections": [
+    { "title": "Pane header",
+      "items": [
+        { "title": "A header on every pane", "text": "Each pane now has a slim header with its title, a ⋯ menu and a ✕ to close it. Drag the header to move the pane. Turn it off with macos-pane-header = false." },
+        { "title": "Banners tuck away", "text": "A pane's banner now hides under the header; click ⓘ to show or hide it, and the terminal resizes once, without jumping." },
+        { "title": "Viewers show their page", "text": "Viewer panes show the page's title and favicon in the header, with the navigation bar in its own row." }
+      ] },
+    { "title": "Tabs in panes",
+      "items": [
+        { "title": "Several panes in one place", "text": "A pane can hold tabs. Switch with a click or ⌘⇧[ / ⌘⇧]; open one from the command line with +split --tab." },
+        { "title": "Drag to make a tab", "text": "Drop a pane on another pane's header to make it a tab there; a slot opens to show where it lands. Drag a tab out to split, insert or move it like any pane." }
+      ] },
+    { "title": "Pane layout",
+      "items": [
+        { "title": "Blades stay blades", "text": "A pane dropped among collapsed blades lands collapsed, without expanding the row. Dropped to split a pane, become a tab or sit between two open panes, it opens." },
+        { "title": "Smoother drops", "text": "After a drop, only the panes that changed glide; everything else stays put." }
+      ] },
+    { "title": "Terminal",
+      "items": [
+        { "title": "Clicks land where you click", "text": "Programs that track the mouse, like Claude Code's fullscreen view, no longer see a click at the pointer's previous spot when you come back to the window, so no stray selection or wrong-word double-click." }
+      ] }
+  ]
+}

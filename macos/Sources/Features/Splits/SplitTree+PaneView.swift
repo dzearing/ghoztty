@@ -59,9 +59,18 @@ extension Ghostty {
         case .terminal(let surface):
             moveFocus(to: surface, from: from, delay: delay)
         case .viewer(let viewer):
-            DispatchQueue.main.async {
-                viewer.window?.makeFirstResponder(viewer)
+            // A pane just put in the tree mounts a pass or more later; until
+            // then it has no window to take the caret in. Wait for it — a
+            // short while, so a pane that never mounts (hidden, closed)
+            // can't take the caret long after something else had it.
+            func attempt(_ left: Int) {
+                if let window = viewer.window {
+                    window.makeFirstResponder(viewer)
+                } else if left > 0 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { attempt(left - 1) }
+                }
             }
+            DispatchQueue.main.async { attempt(25) }
         }
     }
 }

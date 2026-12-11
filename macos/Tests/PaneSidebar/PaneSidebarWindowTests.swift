@@ -1233,7 +1233,9 @@ struct PaneSidebarWindowTests {
         let all = sources(in: try #require(window.contentView))
         let viewerSource = try #require(all.first { $0.pane === viewer }, "no drag source for the viewer")
         let sourceFrame = viewerSource.convert(viewerSource.bounds, to: nil)
-        let paneFrame = viewer.contentView.convert(viewer.contentView.bounds, to: nil)
+        // The pane as drawn: with a pane header, the handle is the header,
+        // above the content.
+        let paneFrame = viewer.footprintView.convert(viewer.footprintView.bounds, to: nil)
         #expect(abs(sourceFrame.midX - paneFrame.midX) < 1, "centered on the pane")
         #expect(abs(sourceFrame.maxY - paneFrame.maxY) < 1, "at the pane's top edge")
         #expect(all.contains { $0.pane === terminal }, "the terminal keeps its own")
