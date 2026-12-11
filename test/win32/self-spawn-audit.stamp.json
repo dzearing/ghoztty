@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-10T18:18:27-08:00",
-    "commit":  "a13755ed3b",
+    "generated":  "2026-12-10T21:16:47-08:00",
+    "commit":  "d63b6771eb",
     "uncommitted":  [
 
                     ],
@@ -161,7 +161,7 @@
                   "src/apprt/ipc/args.zig":  "dc9b1c4597e533feb94149f21c47aff6a6ed507355335bd4d71f9db450a93327",
                   "src/apprt/ipc/build_identity.zig":  "23ecfca68307181da963770de9f558f6f6176d3cc36313d053df055ff0608e40",
                   "src/apprt/ipc/core_terminal.zig":  "ee75891f0df59cb779f0589bd189d1d8e06ef577316f98aef40a517b200f2b72",
-                  "src/apprt/ipc/list.zig":  "078850a9a4f0e1456e50df5bd74942976c03d40f4d437f42b5210ae1ed2243ae",
+                  "src/apprt/ipc/list.zig":  "ca15c85a2a239a93ee83e6509ad83daff8482c021d7c28bedfcf2047ad8d78d5",
                   "src/apprt/ipc/pane_id.zig":  "8996c381dfc0045e5ebcce8c021aac1a61d332e50a1c1c9490c5a5b9d4b3a9c2",
                   "src/apprt/ipc/read_tail.zig":  "7404e19b64b099e407743e8b8323a6551e08e61b6a6fca5f01047bb3c86e077e",
                   "src/apprt/ipc/remote_origin.zig":  "46065b756b31281e97784a0bd4fb6a2115bcae772d662e3d6efcf62b4cb4bc79",
@@ -788,7 +788,7 @@
                   "src/cli/set_state.zig":  "0d20fe8ccd6fe87235c260df2997785acd3a972240e8d38eecd345c05bce019a",
                   "src/cli/show_config.zig":  "4b35c3bc443a8f8a5d1946e9fd2392319c5b68908451127e15d6d0f151ae27bc",
                   "src/cli/show_face.zig":  "a381cd98b116998969e36ea89fdad3ca33e90f7d39684690135e24cf637b424c",
-                  "src/cli/split.zig":  "cdbdc0e599bf41fe02cc6046e4ba8dc2e499a747d09a6caf27a4fc16658aea51",
+                  "src/cli/split.zig":  "67ab54466eaee82b1b9a6a8566655fa23620b435b1de45f18cf4e6ed0637635f",
                   "src/cli/ssh_cache.zig":  "331150de56825aaa082a6cbce92e0cde7422be640bf9668498dffb63916bb6d3",
                   "src/cli/ssh-cache/DiskCache.zig":  "0467db4efc1561d5994403cdf50b4631e0eb8a981a4c1d8f550bf8e751ed7c1a",
                   "src/cli/ssh-cache/Entry.zig":  "8ed440feff1cae8e1771174962079512ff08daafa32fb5d9c192f72ecd4543fb",
@@ -808,7 +808,7 @@
                   "src/config/ClipboardCodepointMap.zig":  "fcd1560f302af18ff1f94329b0ade3e025a64e88f8715ef4d73498f3a9173b4e",
                   "src/config/command.zig":  "10e7797ef426108056dbb72afe18823bffd9b1ab3607c1c92c22a0c7f36ea5b8",
                   "src/config/conditional.zig":  "ba7912c4a8bf02a3e39339799febd8dd6c3545f6d6d26641152a4580913c48f8",
-                  "src/config/Config.zig":  "4d2c5c02d8d5bd1e0a62cc8eca6f00e4cbe656a187ff45030ab9243bdd68b8bb",
+                  "src/config/Config.zig":  "76661001a282286a7c1827ca466be868a42b708d3effbb23a307e524d31a983c",
                   "src/config/edit.zig":  "9070a15f8007f187627b240c6f6b8e726a53abd3d87696c32394b59aab9ebf49",
                   "src/config/ErrorList.zig":  "8913d3844831b9d021466f3513f7f2c9a24c3264519b50ec6ef5179b59c32537",
                   "src/config/file_load.zig":  "4eb4e37b6cb6a6d614d2a7b978972c06590d3683f205eef29f5418930f3b7072",
