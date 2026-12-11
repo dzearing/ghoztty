@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-10T21:58:29-08:00",
-    "commit":  "a601b93a3a",
+    "generated":  "2026-12-11T01:43:59-08:00",
+    "commit":  "01238b5b3c",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/resize-sync-onscreen.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -131,7 +131,7 @@
                   "scripts/release-notes-author.ps1":  "4d39b617cd7744849208f416bd0c1ce89fb19cc2a33c82ea03689a17d07de01c",
                   "scripts/report-false-positive.ps1":  "67875bcfc4d235afa9a8810294a7ea9d48fc7cb57f69e74c9617970b65d68534",
                   "scripts/resize-film-align.ps1":  "94f84a3ecbc0aef1473c3f2b514cc6ef3e624301bbb62ef7a6b0c1f9be9af2d0",
-                  "scripts/resize-sync-onscreen.ps1":  "af98c41a1c75f6d48b7350c844e273dfa7383133e7250f77220587a9ac3e7848",
+                  "scripts/resize-sync-onscreen.ps1":  "d8d4bcd86624f7b6b5ada92dfb6f4123b3620ef6a76c2d0bc29d9b692a7e1ff7",
                   "scripts/scrollbar-fade-onscreen.ps1":  "36c30979affd7da2f29934b686a78fa78d1dfdcb15b04ceee8ec0828732bb9fc",
                   "scripts/ship-feature.ps1":  "b53f3d8a44440cf33b6e2ce3c40819ca0695ffa48b1226b7545eddf8cac45915",
                   "scripts/ship-readiness.ps1":  "1fcab42cac628cae5852b0d1bd93b266c0d9809b015ff996362f02c5895c84f7",

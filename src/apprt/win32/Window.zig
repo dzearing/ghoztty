@@ -972,6 +972,9 @@ grow_latch_steps: u32 = 0,
 frame_defer_moves: bool = false,
 frame_moves: [MAX_FRAME_WAITS]FrameMove = undefined,
 frame_moves_len: usize = 0,
+/// T2516: a pass left a held viewer's region uncut (`applyCardRegions`), so
+/// `releaseFrameHold` cuts it once the move has landed.
+frame_region_owed: bool = false,
 /// The flat-style gutters the last divider paint drew (T2418), in client
 /// pixels. A layout that moves a divider hands its old gutter to a pane, and
 /// `WS_CLIPCHILDREN` keeps every later paint off it, so the old line and bar
@@ -12568,6 +12571,40 @@ fn paneClientRect(parent: w32.HWND, view: *PaneView, h: w32.HWND) ?pane_stack_gr
     return childClientRect(parent, h);
 }
 
+/// Where a card region is cut for `view` (T2516): `paneClientRect`, unless
+/// the pass is holding the pane's move for the frame change (T4083) - then
+/// the rect it is about to be moved to. The cut runs before
+/// `releaseFrameHold` makes that move, and read off the window it was a
+/// step stale: after the last step of an edge drag nothing cut it again, so
+/// a grown viewer kept a region that clipped its new right edge (the bar
+/// stopped ~6 px short of the page, filmed 2026-12-11).
+fn regionPlanRect(self: *const Window, parent: w32.HWND, view: *PaneView, h: w32.HWND) ?pane_stack_grid.PxRect {
+    if (heldMoveRect(self.frame_moves[0..self.frame_moves_len], h)) |r| return r;
+    return paneClientRect(parent, view, h);
+}
+
+/// The rect `moves` holds for `h`, in its parent's client pixels, or null.
+/// Pure, so the lookup is testable without a window.
+fn heldMoveRect(moves: []const FrameMove, h: w32.HWND) ?pane_stack_grid.PxRect {
+    for (moves) |m| if (m.hwnd == h) return .{ .left = m.x, .top = m.y, .right = m.x + m.cx, .bottom = m.y + m.cy };
+    return null;
+}
+
+test "T2516: a held viewer move is where its card region is cut" {
+    const a: w32.HWND = @ptrFromInt(0x1000);
+    const b: w32.HWND = @ptrFromInt(0x2000);
+    const moves = [_]FrameMove{
+        .{ .hwnd = a, .x = 10, .y = 20, .cx = 300, .cy = 400, .flags = 0 },
+        .{ .hwnd = b, .x = 738, .y = 92, .cx = 630, .cy = 685, .flags = 0 },
+    };
+    const r = heldMoveRect(&moves, b).?;
+    try std.testing.expectEqual(@as(i32, 738), r.left);
+    try std.testing.expectEqual(@as(i32, 1368), r.right);
+    try std.testing.expectEqual(@as(i32, 777), r.bottom);
+    try std.testing.expect(heldMoveRect(moves[0..1], b) == null);
+    try std.testing.expect(heldMoveRect(&.{}, a) == null);
+}
+
 /// A pane child's window rect in `parent`'s client pixels.
 fn childClientRect(parent: w32.HWND, h: w32.HWND) ?pane_stack_grid.PxRect {
     var wr: w32.RECT = undefined;
@@ -12660,6 +12697,14 @@ fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void {
                 continue;
             };
             if (entry.view.card_region_key == key) continue;
+            // A viewer whose move waits for the frame change (T4083) keeps
+            // its region until then too (T2516): a region takes effect at
+            // once, so cut now it clipped the still-unmoved host to its new
+            // size a frame early - the shrink drags' bar a step short.
+            if (heldMoveRect(self.frame_moves[0..self.frame_moves_len], h) != null) {
+                self.frame_region_owed = true;
+                continue;
+            }
             const hold = self.dragRegionHold(entry.view, cut == null and key != 0);
             if (hold == .own_visual and self.holdOnOwnVisual(entry.view, h, plan, d)) continue;
             if (hold == .tree) {
@@ -12817,7 +12862,7 @@ fn cardRegionPlan(
     for (slots) |slot| {
         if (slot.view != view) continue;
         if (self.rearrangeHeaderInset(slot.rect) == 0) plan.banner_corner = d;
-        const at = paneClientRect(parent, view, h) orelse break;
+        const at = self.regionPlanRect(parent, view, h) orelse break;
         plan.shown = .{ .left = 0, .top = 0, .right = at.width(), .bottom = at.height() };
         if (tab == self.active_tab) if (self.slideClip(view, at)) |c| {
             plan.shown = c;
@@ -12829,7 +12874,7 @@ fn cardRegionPlan(
         break;
     }
     if (!elevated and tab == self.active_tab) {
-        if (paneClientRect(parent, view, h)) |at| {
+        if (self.regionPlanRect(parent, view, h)) |at| {
             plan.cut = self.slideClip(view, at);
             if (plan.cut) |c| plan.key = cardRegionKey(true, c, false);
         }
@@ -23737,6 +23782,13 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
         resizeTrace("frame-moves", hwnd);
         const redraw = self.applyFrameMoves();
         resizeTrace("frame-moves-placed", hwnd);
+        // The regions the pass left for these moves (T2516), cut now that the
+        // hosts are where they were cut for - before the desk paint below,
+        // which clips to them.
+        if (self.frame_region_owed) {
+            self.frame_region_owed = false;
+            self.cutCardRegions();
+        }
         // Only a redrawing move left anything invalid (measured: a whole
         // `RDW_UPDATENOW` desk paint here cost ~2.1 ms of each viewer step).
         // T4093: only the desk's own paint belongs in the held commit. Without
@@ -26640,8 +26692,12 @@ pub fn windowWndProc(
                     if (entry.view.surface()) |s| s.endLiveResize();
                     if (entry.view.viewer()) |v| v.settleMove();
                 }
-                // The tree panes' regions the drag left as they were (T2593).
-                if (window.noredir) window.cutCardRegions();
+                // The tree panes' regions the drag left as they were (T2593),
+                // and a held viewer's that no release cut (T2516).
+                if (window.noredir or window.frame_region_owed) {
+                    window.frame_region_owed = false;
+                    window.cutCardRegions();
+                }
             }
             // The drag's canvas goes, and the desk is laid out for the window
             // again on the next paint (T2577). A move never left the window's

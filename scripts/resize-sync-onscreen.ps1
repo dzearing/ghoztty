@@ -168,6 +168,36 @@ public static class RsWin {
         }, IntPtr.Zero);
         return list.ToArray();
     }
+    public delegate bool ChildProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumChildWindows(IntPtr p, ChildProc cb, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+    [DllImport("user32.dll")] public static extern int GetWindowRgnBox(IntPtr h, out RECT r);
+    [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X, Y; }
+    // Every visible Ghoztty* descendant's rect, window-client relative, one
+    // line each (T2516): the film scores pixels, and a pane whose card fill
+    // matches its page hides a host window that stopped short of its card.
+    public static string[] Rects(IntPtr top) {
+        var list = new List<string>();
+        var o = new POINT(); ClientToScreen(top, ref o);
+        RECT c; GetClientRect(top, out c);
+        list.Add(string.Format("client w={0} h={1}", c.R - c.L, c.B - c.T));
+        EnumChildWindows(top, (h, l) => {
+            if (!IsWindowVisible(h)) return true;
+            var sb = new System.Text.StringBuilder(64);
+            GetClassName(h, sb, 64);
+            var cls = sb.ToString();
+            // Ours, and the browser's top window (its own children follow it).
+            if (!cls.StartsWith("Ghoztty") && !cls.StartsWith("Chrome_WidgetWin")) return true;
+            RECT r; GetWindowRect(h, out r);
+            // A window region clips the window and every child (ERROR=0, NULLREGION=1).
+            RECT g; int k = GetWindowRgnBox(h, out g);
+            string rgn = k == 0 ? "none" : string.Format("{0},{1}..{2},{3}", g.L, g.T, g.R, g.B);
+            list.Add(string.Format("{0} {1},{2}..{3},{4} w={5} rgn={6}", cls, r.L - o.X, r.T - o.Y, r.R - o.X, r.B - o.Y, r.R - r.L, rgn));
+            return true;
+        }, IntPtr.Zero);
+        return list.ToArray();
+    }
     // One edge drag: `steps` SetWindowPos calls `stepMs` apart, inside the
     // size-loop bracket a real drag raises. dx/dw/dy/dh are per-step deltas.
     public static void Drag(IntPtr h, int steps, int dx, int dw, int dy, int dh, int stepMs, bool crossThread) {
@@ -443,6 +473,8 @@ try {
         Start-Sleep -Milliseconds 400
         [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread)
         [void]$fp.WaitForExit(60000)
+        # Where every own window sits once the drag has settled (T2516).
+        foreach ($line in [RsWin]::Rects($hw)) { "  rect $line" }
         $filmOut = (Read-Text $filmErr).Trim()
         "  $filmOut"
         Assert "$drag.1 the film finished" ($filmOut -match '^FILM ok')
