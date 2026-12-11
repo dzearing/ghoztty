@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-10T17:00:21-08:00",
-    "commit":  "609a0c8a4c",
+    "generated":  "2026-12-10T17:16:07-08:00",
+    "commit":  "bd5ecfecb6",
     "uncommitted":  [
-                        "test/win32/chooser-restore-all-remote.ps1"
+                        "test/win32/rearrange-mode-action.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -503,7 +503,7 @@
                   "test/win32/rearrange-divider-drop.ps1":  "f7f24573ad7a883bdc415151fe5b15813df048425eb73081e647d0576d33f547",
                   "test/win32/rearrange-drag.ps1":  "98be62790e41eb5dae2f3525623b5776c5540b2c3c195fcc6559bc6322ac553d",
                   "test/win32/rearrange-header.ps1":  "59752b704d6eedda970f58633695ad0708a0e8e642468674290014dfa854f968",
-                  "test/win32/rearrange-mode-action.ps1":  "6b737090574504451c98fb36261a4d38db4fa30dac1f8ee8fdde33689c6ece07",
+                  "test/win32/rearrange-mode-action.ps1":  "e8b8880f6af2afeb6db5700d47fce9c80886d98dc37a8468ca5b8bf1eb43524a",
                   "test/win32/rearrange-noop-drop.ps1":  "4b5de62e0e8318f64db14bdaf85bdf25024714bcbd33deb55678934cd06d800d",
                   "test/win32/rearrange-restore.ps1":  "236584ba6e7369a959b5fe0f7e6237033df077586c43ad76e3c6e01d7bff68e6",
                   "test/win32/rearrange-session-drop.ps1":  "a1c956873be1e622359375a26f6a68948a47d4ee57a700c47a1ea54f9b9bec0a",

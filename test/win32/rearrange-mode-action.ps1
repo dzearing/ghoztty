@@ -53,7 +53,10 @@ if ($ExePath) { $exe = $ExePath }
 # Isolate the IPC endpoint: the app inherits this through CreateProcessW and so
 # does every `& $exe +...` below, so the user's own instance is never touched.
 $env:GHOZTTY_PIPE_SUFFIX = "-rearrange$PID"
-$errlog = Join-Path $env:TEMP 'ghoztty-rearrange-mode-action-stderr.log'
+# T3215: per-PID scratch names. %TEMP% is shared by every loop lane and every
+# parallel worker, so a fixed name let a concurrent run delete or overwrite the
+# log this run's positive control reads.
+$errlog = Join-Path $env:TEMP "ghoztty-rearrange-mode-action-stderr-$PID.log"
 
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
@@ -103,9 +106,23 @@ function Get-ContentTop([IntPtr]$top) {
     return ([int](($visible | Measure-Object -Property Top -Minimum).Minimum))
 }
 
+# T3215: poll a condition instead of trusting a fixed sleep. Beside other
+# scripts the box is loaded, and a 400 ms / 1.5 s wait that is ample alone
+# expired before the app answered - the run then read "positive control
+# failed" or "split never produced two panes" and asserted nothing. The
+# deadline is generous because it only costs time on a real failure.
+function Wait-Condition([scriptblock]$Test, [int]$TimeoutMs = 8000, [int]$StepMs = 150) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while ($true) {
+        if (& $Test) { return $true }
+        if ($sw.ElapsedMilliseconds -ge $TimeoutMs) { return $false }
+        Start-Sleep -Milliseconds $StepMs
+    }
+}
+
 # The viewed document for claim C. Real markdown so the pane takes the
 # file-mode path with zero network.
-$md = Join-Path $env:TEMP 'ghoztty-rearrange-mode-action.md'
+$md = Join-Path $env:TEMP "ghoztty-rearrange-mode-action-$PID.md"
 
 Stop-RepoInstances
 Remove-Item (Get-GhozttySessionLayoutPath -Root $env:LOCALAPPDATA) -Force -ErrorAction SilentlyContinue
@@ -159,7 +176,7 @@ try {
         'GUI is NOT enumerable on the interactive desktop'
 
     & $exe +split --direction=down | Out-Null
-    Start-Sleep -Milliseconds 1200
+    [void](Wait-Condition { @((Get-Leaves $top) | Where-Object { $_.Kind -eq 'GhozttyTerminal' -and $_.Visible }).Count -eq 2 } -TimeoutMs 10000)
     $terms = @((Get-Leaves $top) | Where-Object { $_.Kind -eq 'GhozttyTerminal' })
     Assert ($terms.Count -eq 2) "setup: two terminal leaves (got $($terms.Count))"
     if ($terms.Count -ne 2) { Write-TestAssertedNothing -Reason 'the split never produced two panes' }
@@ -175,9 +192,9 @@ try {
     $haveLog = (Test-Path $errlog)
     $r = Send-TestKeys -Window $top -Target $focused -Modifiers ctrl -Key K
     if (-not $r) { Write-TestAssertedNothing -Reason 'control chord not sent' }
-    Start-Sleep -Milliseconds 400
     if ($haveLog) {
-        if (-not (Select-String -Path $errlog -Pattern 'clear_screen' -Quiet)) {
+        $sawClear = Wait-Condition { Select-String -Path $errlog -Pattern 'clear_screen' -Quiet } -TimeoutMs 8000
+        if (-not $sawClear) {
             Write-TestAssertedNothing -Reason 'positive control failed (clear_screen never dispatched) - injection broken, not a T1524 verdict'
         }
         Write-Host 'OK    positive control: injection reaches bindings (clear_screen dispatched)'
@@ -188,7 +205,13 @@ try {
     # --- Claim A: the bound action enters the mode --------------------------
     $r = Send-TestKeys -Window $top -Target $focused -Modifiers ctrl, shift -Key F9
     Assert $r 'A: ctrl+shift+f9 (toggle_rearrange_mode) delivered'
-    Start-Sleep -Milliseconds 1500
+    if ($NegativeControl) {
+        # The inverted claim is "nothing happens", which a poll cannot prove
+        # early: give it the full original settle time.
+        Start-Sleep -Milliseconds 1500
+    } else {
+        [void](Wait-Condition { $t = Get-ContentTop $top; $null -ne $t -and $t -gt $baseline })
+    }
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'A: no crash on the rearrange chord'
     $inMode = Get-ContentTop $top
     Assert ($null -ne $inMode) 'A: the panes are still readable after the chord'
@@ -207,20 +230,19 @@ try {
     $focused = [IntPtr](Get-TestFocusedWindow -Window $top)
     $r = Send-TestKeys -Window $top -Target $focused -Modifiers ctrl, shift -Key F9
     Assert $r 'B: second ctrl+shift+f9 delivered'
-    Start-Sleep -Milliseconds 1500
+    [void](Wait-Condition { (Get-ContentTop $top) -eq $baseline })
     $after = Get-ContentTop $top
     Assert ($after -eq $baseline) `
         "B: the strip went back to what the config asked for - content top $after px (baseline $baseline)"
 
     # --- Claim C: the same chord answers from a focused VIEWER --------------
     & $exe +split --direction=right "--view=$md" | Out-Null
-    Start-Sleep -Seconds 3
     # A viewer chord is injected at the viewer's CHROMIUM input child, not at
     # the GhozttyViewer host: that is the window with the keyboard focus, and
     # the accelerator handler the app registers is Chromium's.
     $chrome = [IntPtr]::Zero
     $viewHost = [IntPtr]::Zero
-    for ($t = 0; $t -lt 50 -and $chrome -eq [IntPtr]::Zero; $t++) {
+    for ($t = 0; $t -lt 100 -and $chrome -eq [IntPtr]::Zero; $t++) {
         foreach ($h in @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer')) {
             $widget = @(Get-TestChildWindows -Window ([IntPtr][int64]$h.Hwnd) -Class '*' |
                 Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' })
@@ -243,11 +265,11 @@ try {
         # injection into Chromium rather than a T1524 verdict.
         Assert (Send-TestViewerChord -Window $top -Target $chrome -Modifiers ctrl, shift -Key Space) `
             'C CONTROL: ctrl+shift+space injected at the viewer'
-        Start-Sleep -Milliseconds 1500
+        [void](Wait-Condition { @((Get-Leaves $top) | Where-Object Visible).Count -eq 1 })
         Assert (@((Get-Leaves $top) | Where-Object Visible).Count -eq 1) `
             'C CONTROL: toggle_hero_mode already answers from a focused viewer'
         Send-TestViewerChord -Window $top -Target $chrome -Modifiers ctrl, shift -Key Space | Out-Null
-        Start-Sleep -Milliseconds 1500
+        [void](Wait-Condition { @((Get-Leaves $top) | Where-Object Visible).Count -eq 3 })
         Assert (@((Get-Leaves $top) | Where-Object Visible).Count -eq 3) `
             'C CONTROL: and back out again, so the subject starts from a plain window'
 
@@ -255,7 +277,7 @@ try {
         Start-Sleep -Milliseconds 300
         $r = Send-TestViewerChord -Window $top -Target $chrome -Modifiers ctrl, shift -Key F9
         Assert $r 'C: ctrl+shift+f9 injected at the focused viewer'
-        Start-Sleep -Milliseconds 1800
+        [void](Wait-Condition { $t = Get-ContentTop $top; $null -ne $t -and $null -ne $preC -and $t -gt $preC })
         Assert (-not ($app.Process -and $app.Process.HasExited)) 'C: no crash on the viewer chord'
         $inModeC = Get-ContentTop $top
         Assert ($null -ne $inModeC -and $null -ne $preC -and $inModeC -gt $preC) `
@@ -273,6 +295,7 @@ try {
     if ($td) { Remove-TestDesktop -Desktop $td }
     Stop-RepoInstances
     Remove-Item $md -Force -ErrorAction SilentlyContinue
+    Remove-Item $errlog -Force -ErrorAction SilentlyContinue
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)

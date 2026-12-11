@@ -250,7 +250,7 @@
                   "test\\win32\\rearrange-divider-drop.ps1":  6,
                   "test\\win32\\rearrange-drag.ps1":  8,
                   "test\\win32\\rearrange-header.ps1":  6,
-                  "test\\win32\\rearrange-mode-action.ps1":  12,
+                  "test\\win32\\rearrange-mode-action.ps1":  5,
                   "test\\win32\\rearrange-noop-drop.ps1":  7,
                   "test\\win32\\rearrange-restore.ps1":  8,
                   "test\\win32\\rearrange-session-drop.ps1":  2,
