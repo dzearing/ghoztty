@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-10T18:17:52-08:00",
-    "commit":  "a13755ed3b",
+    "generated":  "2026-12-10T19:35:02-08:00",
+    "commit":  "ddb2021c60",
     "uncommitted":  [
 
                     ],
@@ -1867,7 +1867,7 @@
                   "test/win32/viewer-find.ps1":  "22cf051059ace6e481446012dcfe4142602a69dd6849401b964fa497bef38b45",
                   "test/win32/viewer-fold-carried.ps1":  "5def07799d4133cc584b6cb6b966271a43971f91864d0242834acfb05399edb4",
                   "test/win32/viewer-html.ps1":  "434ee4d6a9a394bd30769ab25593fa127c39d856e3c64703a3f161ac38d37826",
-                  "test/win32/viewer-image.ps1":  "6c1c202de0884b98b8b74f354651c4de10c61c7dc865b475a54e08d691a92cfe",
+                  "test/win32/viewer-image.ps1":  "8d2732183e8a7eb83de67a048c2f7c561ba32b49f938becfaeb6774e0dbce950",
                   "test/win32/viewer-narrow-pane.ps1":  "37d0b43df5d9bc6a58c223abd6d10b36dbcc5d629545e52f10bf63d698217e8c",
                   "test/win32/viewer-nav-buttons.ps1":  "14c7cc97b7fc15ba3417e3fb659660c26dc9992e1e0f7ed8e6d682b10021dbe4",
                   "test/win32/viewer-nav-pin.ps1":  "e3f82318052b3fe5fabbddcacb03404918989df2a2b9a291882116cca02bff4b",
