@@ -4578,6 +4578,8 @@ fn createViewerPane(self: *Window, open: ViewerPane.Open) !*ViewerPane {
     viewer.viewer_chord = &viewerChordFromViewer;
     viewer.open_popup_window = &openPopupWindowFromViewer;
     viewer.close_from_page = &closeViewerPaneFromPage;
+    // Before the host window, whose creation reads the scale (T3218).
+    viewer.parked_scale = &viewerParkedScale;
     // Taken BEFORE the first fallible step below (T163), so every failure from
     // here on unwinds through the `errdefer` above — and `ViewerPane.deinit`
     // releasing the pane's reference is what answers the opening script. A
@@ -4651,6 +4653,17 @@ fn openPopupWindowFromViewer(v: *ViewerPane, open: ViewerPane.PopupOpen) void {
 fn closeViewerPaneFromPage(v: *ViewerPane) void {
     const pv = v.pane_view orelse return;
     _ = v.parent_window.performViewerBindingAction(pv, .{ .close_surface = {} });
+}
+
+/// The scale a viewer's workspace is laid out at while it is parked, or null
+/// while it has a window (T3218): the viewer-side half of what
+/// `window_broadcast.initialScale` / `adoptDpi` answer for terminals (T3203).
+/// Read through `parent_window` at call time, so a pane moved between
+/// workspaces, and a workspace shown or parked, needs nobody to update it.
+fn viewerParkedScale(v: *ViewerPane) ?f32 {
+    const w = v.parent_window;
+    if (w.hwnd != null or w.scale <= 0) return null;
+    return w.scale;
 }
 
 /// The split is a SIDE PANE (T3748; Mac `newViewerSplit`, which never moves
@@ -8027,6 +8040,10 @@ fn adoptPane(view: *PaneView, dest: *Window) void {
     // A parked destination's panes sit under the park host on the primary
     // monitor, so they take the workspace's scale rather than that DPI (T3203).
     if (view.surface()) |surf| surf.handleDpiChange(window_broadcast.adoptDpi(dest.hwnd == null, dest.scale));
+    // A viewer re-reads through the same rule (T3218): `setParentWindow` above
+    // already points it at `dest`, so a parked destination answers with the
+    // workspace's scale and a windowed one with its monitor's DPI.
+    if (view.viewer()) |v| v.readScale();
 }
 
 // ---- Single-window mode: the shared HWND hand-off (T3191) -----------------

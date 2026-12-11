@@ -66,6 +66,7 @@ const byte_range = @import("viewer_range.zig");
 const viewer_watcher = @import("viewer_watcher.zig");
 const viewer_accel = @import("viewer_accel.zig");
 const window_chord = @import("window_chord.zig");
+const window_broadcast = @import("window_broadcast.zig");
 const viewer_popup = @import("viewer_popup.zig");
 // `inputpkg`, not `input`: `navigateFromAddress` has a parameter named
 // `input` and zig refuses the shadow.
@@ -699,6 +700,17 @@ open_popup_window: ?*const fn (v: *ViewerPane, open: PopupOpen) void = null,
 /// `webViewDidClose`. Same indirection and the same pane-keyed signature as
 /// `open_popup_window`, for the same two reasons.
 close_from_page: ?*const fn (v: *ViewerPane) void = null,
+
+/// The scale this pane's workspace is laid out at while that workspace is
+/// PARKED (single-window mode, T3191), or null while it has a window (T3218).
+/// A parked workspace's panes sit under the app's park host, a 1x1 popup on the
+/// primary monitor, so the host HWND's own DPI names the wrong monitor there -
+/// the same trap T3203 closed for terminals. Asked on every scale read rather
+/// than cached, so a workspace that is shown or parked later is answered
+/// correctly without anyone having to tell the pane. A pane-keyed seam, like
+/// `close_from_page`, because a bare test pane leaves `parent_window`
+/// undefined; null (every test pane) reads the host's own DPI.
+parked_scale: ?*const fn (v: *ViewerPane) ?f32 = null,
 
 // --- Hero-mode thumbnail (T397) -------------------------------------------
 // A viewer is a full citizen of the hero carousel, so it owes the carousel a
@@ -4886,12 +4898,21 @@ fn pushGlassToPage(self: *ViewerPane) void {
     self.executeScript(p.alloc, viewer_glass.classToggleJs(self.drawsOnGlass()));
 }
 
-/// Re-read the host window's DPI and push it as the rasterization scale.
-fn readScale(self: *ViewerPane) void {
+/// Re-read the host window's DPI and push it as the rasterization scale. A
+/// pane in a PARKED workspace takes that workspace's scale instead - the one
+/// it will be shown at - because its host sits under the park host on the
+/// primary monitor (T3218; `window_broadcast.initialScale`, as T3203 does for
+/// terminals). Without that, a viewer born or moved into a hidden workspace
+/// rendered at the primary monitor's scale and re-rasterized when first shown.
+pub fn readScale(self: *ViewerPane) void {
     const h = self.hwnd orelse return;
-    const dpi = w32.GetDpiForWindow(h);
-    if (dpi == 0) return;
-    const scale = @as(f32, @floatFromInt(dpi)) / 96.0;
+    const parked: ?f32 = if (self.parked_scale) |f| f(self) else null;
+    const scale = window_broadcast.initialScale(
+        parked != null,
+        parked orelse 0,
+        w32.GetDpiForWindow(h),
+        self.scale,
+    );
     if (scale == self.scale) return;
     self.scale = scale;
     self.pushRasterizationScale();
@@ -13128,6 +13149,84 @@ test "a restored open re-homes the pane; a fresh open homes it where it went" {
     try fresh.navigate(alloc, "https://example.org/");
     try testing.expectEqualStrings("https://example.org/", fresh.location.?);
     try testing.expectEqualStrings("about:blank", fresh.home_location.?);
+}
+
+var t3218_parked: ?f32 = null;
+fn t3218ParkedScale(v: *ViewerPane) ?f32 {
+    _ = v;
+    return t3218_parked;
+}
+
+test "T3218: a viewer in a parked workspace takes the workspace's scale, not its host's DPI" {
+    // The host-window floor alone, no WebView2: the scale is decided before a
+    // controller exists, at host creation and on every bounds sync.
+    const alloc = testing.allocator;
+    const hinstance = w32.GetModuleHandleW(null);
+    _ = registerClass(hinstance);
+    defer _ = w32.UnregisterClassW(CLASS_NAME, hinstance);
+
+    const parent_class = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyT3218TestParent");
+    const pc = w32.WNDCLASSEXW{
+        .cbSize = @sizeOf(w32.WNDCLASSEXW),
+        .style = 0,
+        .lpfnWndProc = &w32.DefWindowProcW,
+        .cbClsExtra = 0,
+        .cbWndExtra = 0,
+        .hInstance = hinstance,
+        .hIcon = null,
+        .hCursor = null,
+        .hbrBackground = null,
+        .lpszMenuName = null,
+        .lpszClassName = parent_class,
+        .hIconSm = null,
+    };
+    _ = w32.RegisterClassExW(&pc);
+    defer _ = w32.UnregisterClassW(parent_class, hinstance);
+
+    // Stands in for the park host: a hidden popup on the primary monitor.
+    const parent = w32.CreateWindowExW(
+        0,
+        parent_class,
+        std.unicode.utf8ToUtf16LeStringLiteral("park host"),
+        w32.WS_POPUP,
+        0,
+        0,
+        1,
+        1,
+        null,
+        null,
+        hinstance,
+        null,
+    ) orelse return error.Win32Error;
+    defer _ = w32.DestroyWindow(parent);
+    const host_dpi = w32.GetDpiForWindow(parent);
+    try testing.expect(host_dpi != 0);
+    const host_scale = @as(f32, @floatFromInt(host_dpi)) / 96.0;
+    // The shared window sits on a monitor of another scale.
+    const workspace_scale = host_scale + 0.5;
+
+    var pane: ViewerPane = .{};
+    defer pane.deinit(alloc);
+    pane.parked_scale = &t3218ParkedScale;
+    t3218_parked = workspace_scale;
+    defer t3218_parked = null;
+
+    // Born parked: the workspace's scale, not the park host's DPI.
+    try pane.createHostWindow(hinstance, parent, .{ .left = 0, .top = 0, .right = 300, .bottom = 200 });
+    try testing.expectEqual(workspace_scale, pane.scale);
+    // A bounds sync while still parked must not snap it back.
+    pane.syncBounds();
+    try testing.expectEqual(workspace_scale, pane.scale);
+
+    // Shown (the workspace has a window again): the host's own DPI rules.
+    t3218_parked = null;
+    pane.readScale();
+    try testing.expectEqual(host_scale, pane.scale);
+
+    // Moved back into a parked workspace (adoptPane's re-read).
+    t3218_parked = workspace_scale;
+    pane.readScale();
+    try testing.expectEqual(workspace_scale, pane.scale);
 }
 
 test "T380: the dim overlay glues to the host window and follows it" {

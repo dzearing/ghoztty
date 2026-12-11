@@ -1,15 +1,15 @@
 {
     "guard":  "viewer-unfold-carried",
     "script":  "test/win32/viewer-unfold-carried.ps1",
-    "generated":  "2026-12-09T21:57:47-08:00",
-    "commit":  "ef0303a1bc",
+    "generated":  "2026-12-10T18:18:46-08:00",
+    "commit":  "a13755ed3b",
     "uncommitted":  [
                         "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "src/apprt/win32/gdiplus_decode.zig":  "06ef5409302f21b9f82bcfd2d0ffe89dcd402a531eb7eefcecb999c7d083ceba",
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
-                  "src/apprt/win32/ViewerPane.zig":  "1a71cab3fa21bfe70b851b1ab2ae3ecc180389b9c246f506a3860966a6eafc16",
+                  "src/apprt/win32/ViewerPane.zig":  "681e891a2aa5b530092072dff2d854768bd7103b4e0d38f225ec60c40cc5d130",
                   "test/win32/viewer-unfold-carried.ps1":  "0883b029a63a8db916e438f9330fb4ad995cdfc1509b50b40d712cf32acd0cca"
               },
     "code":  {
