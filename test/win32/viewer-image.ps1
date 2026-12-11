@@ -990,8 +990,15 @@ try {
         $slackU = 1.5 / 4000; $slackV = 1.5 / 3000
 
         # L1. double-click a point off-centre: fit -> 100%, anchored there.
+        # The point is deliberately 0.8 of a CSS pixel past a whole one (T3222):
+        # a dblclick reports whole CSS pixels, and at fit one of those is ~3
+        # pixels of this 4000px picture, so an anchor taken from the event's
+        # own coordinates lands ~2.4 image px off - past the slack. Only the
+        # page's full-precision pointer position keeps it under; a layout
+        # that happened to put the point on a whole pixel would hide that.
         $geo = Get-GestureGeo
-        $px = $geo.sx + $geo.vw * 0.3; $py = $geo.sy + $geo.vh * 0.35
+        $px = [Math]::Floor($geo.sx + $geo.vw * 0.3) + 0.8
+        $py = [Math]::Floor($geo.sy + $geo.vh * 0.35) + 0.8
         $under = Get-Under $geo $px $py
         $n = Get-EventCount 'toggle'
         Send-DoubleClick $px $py

@@ -1,19 +1,23 @@
 {
     "guard":  "viewer-image",
     "script":  "test/win32/viewer-image.ps1",
-    "generated":  "2026-10-23T05:17:41-07:00",
-    "commit":  "0d2896f58",
+    "generated":  "2026-12-10T19:23:57-08:00",
+    "commit":  "ddb2021c60",
     "uncommitted":  [
-                        "src/apprt/win32/image_copy.zig",
-                        "src/apprt/win32/viewer_image.zig",
+                        "src/viewer/image.js",
                         "test/win32/viewer-image.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/image_clipboard.zig":  "e246e8ec082f089bb8dae081127d10116564680d39359c3a170454259b57fa9f",
-                  "src/apprt/win32/image_copy.zig":  "b4002d421c2c43c2bbbdce38c80113900622bbf48564135e09c3eb7187917c05",
-                  "src/apprt/win32/viewer_image.zig":  "65c2f3c0dccc37e82111e7b0a694169b428e2708debfc58a989e8d31b51001d1",
-                  "src/viewer/image.js":  "b0e62d2845aad4bc331bfe3b97c69c893060caf7fda08ea05b47d58ba9e074b9",
-                  "src/viewer/viewer.js":  "9f31bee745c39495c77dd73ae44e703328b02c60d64c83e6365762a5f0d16151",
-                  "test/win32/viewer-image.ps1":  "438add5f5db9b264f824b63c3efbac0402db703f9b219a6f6e88738ceef42ecf"
-              }
+                  "src/apprt/win32/image_clipboard.zig":  "12271f356715f05e03d4508e615f0e5aa454327f5cb34a5c71cc7e7ccb4aede0",
+                  "src/apprt/win32/image_copy.zig":  "4aa2bea7a9d31e082ec880b4fc1188f8cdc17b1fa83d653dea201615bcb027a7",
+                  "src/apprt/win32/viewer_image.zig":  "87a18ab432898de2acdc82d78e79e24dcb92c104e7c3ce440a7cf8dcff73e6ec",
+                  "src/viewer/image.js":  "f32dedfce08c776086152f3fbff1e2618781164d2a696b77157a3e8411466f64",
+                  "src/viewer/viewer.js":  "f27f81996e04889e18320691825281de21ff462a8461d1511ce0e37a1760a35c",
+                  "test/win32/lib/WebViewCdp.ps1":  "b07d41d7251d164c4dcc1d6d99645b5b39db7ccca6362b2d54d7421074707207",
+                  "test/win32/viewer-image.ps1":  "8d2732183e8a7eb83de67a048c2f7c561ba32b49f938becfaeb6774e0dbce950"
+              },
+    "code":  {
+                 "test/win32/lib/WebViewCdp.ps1":  "code1:ee9440e9a6abb05110c33bc3ce8b5e299bcbfb431d3e1312a75d877df2667ae6",
+                 "test/win32/viewer-image.ps1":  "code1:0f3674932d8ccb2a2b179fd743e0af998860ffb091535dd09108964482e74720"
+             }
 }

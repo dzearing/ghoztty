@@ -66,6 +66,8 @@ window.__viewerImage = (function () {
       stage.appendChild(img);
       root.appendChild(stage);
 
+      stage.addEventListener("pointermove", onPointer, { passive: true });
+      stage.addEventListener("pointerdown", onPointer, { passive: true });
       stage.addEventListener("wheel", onWheel, { passive: false });
       stage.addEventListener("dblclick", onDoubleClick);
       window.addEventListener("resize", onResize);
@@ -209,17 +211,46 @@ window.__viewerImage = (function () {
       stage.scrollTop = 0;
     }
 
+    /* The pointer's last position at full precision. Chromium hands a
+     * `dblclick` or `wheel` (a MouseEvent) whole CSS pixels, while a
+     * PointerEvent keeps the fraction - and on a fitted 4000px screenshot one
+     * CSS pixel is about three pixels of the picture, so anchoring a zoom on
+     * the whole-pixel point lands up to three image pixels off the one the
+     * user pointed at (T3222). On a 150% display the same truncation drops
+     * a real mouse's device pixel, too. Mac's `locationInWindow` is
+     * fractional, which is the precision this restores. */
+    let pointer = null;
+
+    function onPointer(event) {
+      pointer = { x: event.clientX, y: event.clientY };
+    }
+
+    /* The precise point for `event`: the last pointer position when it is
+     * the same point the whole-pixel event names (within the pixel it was
+     * rounded to), else the event's own coordinates. */
+    function pointFrom(event) {
+      if (
+        pointer &&
+        Math.abs(pointer.x - event.clientX) < 1 &&
+        Math.abs(pointer.y - event.clientY) < 1
+      ) {
+        return pointer;
+      }
+      return { x: event.clientX, y: event.clientY };
+    }
+
     /* Where a gesture landed: the client point, and which point of the
      * picture is under it, as a fraction of the picture's box. */
     function anchorFrom(event) {
       if (!img) return null;
       const box = img.getBoundingClientRect();
       if (!(box.width > 0) || !(box.height > 0)) return null;
+      const p = pointFrom(event);
       return {
-        x: event.clientX,
-        y: event.clientY,
-        u: (event.clientX - box.left) / box.width,
-        v: (event.clientY - box.top) / box.height,
+        x: p.x,
+        y: p.y,
+        u: (p.x - box.left) / box.width,
+        v: (p.y - box.top) / box.height,
       };
     }
 
