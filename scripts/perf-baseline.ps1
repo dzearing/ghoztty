@@ -66,6 +66,10 @@
 #           the markdown file rewritten 10x/s for -ViewerWriterSeconds, app +
 #           tree + renderer CPU against the quiet hidden span, and (Debug)
 #           the markdown pane's render/owed log counts.
+#           Since T3217 a large_patch span (after the repeat rounds) opens
+#           git-status: on a repo whose big.txt carries a ~5 MB change
+#           (-LargePatchLines) and records app private bytes before, at the
+#           peak while the patch is pushed, and settled after (retained_mb).
 #   agent  session persistence on: ghoztty-agent.exe idle CPU and wakeups,
 #           private bytes per hosted session, and its handles/threads across
 #           -AttachCycles app kill (detach) / relaunch (re-attach) cycles.
@@ -119,6 +123,9 @@ param(
     # after_close (no hidden span), so a residue is told apart as one-time
     # warm-up (later cycles ~0) or a per-open leak (each cycle adds it again).
     [int]$ViewerRepeatCycles = 2,
+    # T3217: the large_patch span's big.txt rewrite, in 100-char lines (the
+    # default is a ~5 MB patch; the app caps a patch at 8 MB).
+    [int]$LargePatchLines = 50000,
     # T3123: the anim phase's measured rounds (after one warm-up round). Each
     # round toggles hero mode on and off, folds and unfolds a stacked pane by
     # its divider, and drags a pane by its grab handle.
@@ -215,6 +222,9 @@ $script:Tolerance = [ordered]@{
     object_delta  = @{ rel = 0.00; abs = 1;    note = 'GDI objects an animation round left behind: exact counts, one per pane that kept its snapshot' }
     threads       = @{ rel = 0.15; abs = 3;    note = 'threads' }
     count         = @{ rel = 0.00; abs = 1;    note = 'process or session counts' }
+    # T3217: what a diff pane keeps after showing a ~5 MB patch (T3039 drops
+    # every copy once the page has it); its own criterion is 1 MB.
+    patch_retained_mb = @{ rel = 0.00; abs = 1; note = 'megabytes a diff pane kept after showing a multi-megabyte patch (viewer.large_patch.retained_mb): T3039''s criterion is within 1 MB' }
     perf_rate     = @{ rel = 0.35; abs = 5;    note = 'the app''s GHOZTTY_PERF counters (reads, batches, renders, wakeups, fps per second; bytes per batch): rates set by the scheduler as much as by the code, so the wakeups tolerance' }
 }
 
@@ -228,6 +238,7 @@ function Get-MetricFamily([string]$Path) {
     # build; the medians beside them are the metrics.
     if ($Path -match '\.spread\.' -or $leaf -eq 'repeats') { return $null }
     if ($Path -match '\.perf\.') { return 'perf_rate' }
+    if ($Path -match '\.large_patch\.' -and $leaf -eq 'retained_mb') { return 'patch_retained_mb' }
     if ($Path -match '\.leak\.'-and $leaf -match '_mb$' -and $leaf -notmatch 'gpu') { return 'delta_mb' }
     if ($Path -match '\.anim\.leak\.' -and $leaf -match '^(warm_round|measured)_gdi$') { return 'object_delta' }
     # T3111: idle CPU (the app's idle phase, the agent's idle_cpu_pct) has its
@@ -382,7 +393,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-AgentSessions', $AgentSessions, '-AttachCycles', $AttachCycles, '-Phase', ($Phase -join ','),
             '-CycleShape', $CycleShape, '-SettledCycles', $SettledCycles, '-CycleMaxWarmup', $CycleMaxWarmup,
             '-SettleBudgetMB', $SettleBudgetMB, '-CycleIdleSeconds', $CycleIdleSeconds,
-            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerWriterSeconds', $ViewerWriterSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles,
+            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerWriterSeconds', $ViewerWriterSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles, '-LargePatchLines', $LargePatchLines,
             '-AnimRounds', $AnimRounds)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
         if ($AppArg.Count) { $childArgs += @('-AppArg', ($AppArg -join ',')) }
@@ -411,7 +422,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             gpu   = ((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')
             os    = (Get-CimInstance Win32_OperatingSystem).Version
         }
-        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
+        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; large_patch_lines = $LargePatchLines; app_env = $appEnvMap; app_args = @($AppArg) }
         tolerance = $script:Tolerance
         builds    = $parts
     }
@@ -2668,6 +2679,104 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
             Write-Host ("  viewer: control tab leaves +{0} MB / +{1} GDI / +{2} USER; viewers leave +{3} MB / +{4} GDI / +{5} USER over warm_base" -f `
                 $result.viewer.control.leak.private_mb, $result.viewer.control.leak.gdi, $result.viewer.control.leak.user, `
                 $result.viewer.after_close.viewer_leak.private_mb, $result.viewer.after_close.viewer_leak.gdi, $result.viewer.after_close.viewer_leak.user)
+
+            # --- large_patch (T3217): a diff pane showing a multi-megabyte
+            # patch. T3039 dropped the transient copies of a patch (up to
+            # 8 MB each) and the copy the pane used to keep after pushing it;
+            # the other viewers' patches are a few bytes, so nothing above can
+            # see either. One git-status: pane on its own scratch repo whose
+            # only change is big.txt: first a small edit (the pane, its page
+            # and one tiny patch push are the "before"), then big.txt rewritten
+            # to ~5 MB of new lines - the live re-check re-lists and re-opens
+            # the same file, so the only new work is the big patch. Peak is
+            # app private bytes polled every 50 ms until the patch line is
+            # logged and 3 s after; retained = settled after minus before.
+            # Own try: a failed span is named and keeps the figures above.
+            $lp = [ordered]@{ method = "T3217: git-status: +split beside the terminal on a scratch repo whose one change is big.txt; settled (before) with a small edit shown, then big.txt rewritten to $LargePatchLines lines of 100 chars; app private bytes polled every 50 ms until 'viewer diff ... file=big.txt ... patch=N' is logged and 3 s after (peak), then 10 s and settled (after). peak_growth_mb = peak minus before (the transient copies); retained_mb = after minus before (what the pane kept); the pane is closed after" }
+            try {
+                $bigRepo = Join-Path $vdir 'bigrepo'
+                New-Item -ItemType Directory -Force $bigRepo | Out-Null
+                $bigFile = Join-Path $bigRepo 'big.txt'
+                [IO.File]::WriteAllText($bigFile, (1..50 | ForEach-Object { "base line $_" }) -join "`n")
+                $eap = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+                try {
+                    foreach ($g in @(@('init', '-q'), @('config', 'core.autocrlf', 'false'), @('config', 'user.email', 'perf@example.invalid'), @('config', 'user.name', 'perf'), @('add', '-A'), @('commit', '-q', '-m', 'base'))) {
+                        & git.exe -C $bigRepo @g 2>&1 | Out-Null
+                    }
+                } finally { $ErrorActionPreference = $eap }
+                if (-not (& git.exe -C $bigRepo rev-parse --short HEAD 2>$null)) { throw "the large-patch scratch repository could not be created in $bigRepo" }
+                [IO.File]::WriteAllText($bigFile, (1..50 | ForEach-Object { if ($_ -eq 25) { 'small edit' } else { "base line $_" } }) -join "`n")
+                $logPath = Get-AppLogPath
+                $logOff = Get-FileLength $logPath
+                $patchRx = 'viewer diff pane=\S+ file=big\.txt status=\S+ patch=(\d+)'
+                $r = Invoke-Verb @('+split', "--target=$orig", '--name=pvbig', '--direction=right', "--working-directory=$bigRepo", '--view=git-status:')
+                if ($r.Code -ne 0) { throw "pvbig: +split --view failed: $($r.Text)" }
+                if (-not (Wait-PaneCount 2 30)) { throw "expected 2 panes with the large-patch viewer, +list shows $(@(Get-PaneLeaves).Count)" }
+                $first = $null
+                $deadline = (Get-Date).AddSeconds(45)
+                do {
+                    Start-Sleep -Milliseconds 250
+                    $lpText = Read-FileFrom $logPath $logOff
+                    $m = [regex]::Match($lpText, $patchRx)
+                    if ($m.Success) { $first = [long]$m.Groups[1].Value }
+                    # With the display asleep every window is occluded, so the
+                    # pane is born hidden and defers its web view: no listing,
+                    # no patch, nothing to measure (seen 2026-12-10).
+                    $bornHidden = $lpText -match 'hidden at birth, web view deferred'
+                } while ($null -eq $first -and -not $bornHidden -and (Get-Date) -lt $deadline)
+                if ($null -eq $first -and $bornHidden) {
+                    throw "not measured (display $displayStart): the large-patch pane was hidden at birth and deferred its web view, so no patch was ever fetched - run with the display lit"
+                }
+                if ($null -eq $first) {
+                    $seen = @([regex]::Matches((Read-FileFrom $logPath $logOff), '[^\r\n]*viewer (diff|pane)[^\r\n]*') | Select-Object -Last 4 | ForEach-Object { $_.Value.Trim() })
+                    throw "the large-patch pane never logged its first (small) patch for big.txt in 45 s; its last viewer lines: $(if ($seen) { $seen -join ' | ' } else { 'none' })"
+                }
+                Start-Sleep -Seconds 5
+                $lpBefore = Get-FullSample $a.Pid 'viewer large_patch before' -Settle
+
+                $logOff = Get-FileLength $logPath
+                $line = 'x' * 98
+                $sb = New-Object Text.StringBuilder (($LargePatchLines + 1) * 101)
+                for ($i = 1; $i -le $LargePatchLines; $i++) { [void]$sb.Append(('{0:D6}' -f $i)).Append($line, 0, 94).Append("`n") }
+                $p = Get-Process -Id $a.Pid
+                $peak = [long]0; $patchBytes = $null; $tail = $null
+                $sw = [Diagnostics.Stopwatch]::StartNew()
+                [IO.File]::WriteAllText($bigFile, $sb.ToString())
+                $sb = $null
+                $deadline = (Get-Date).AddSeconds(60)
+                do {
+                    $p.Refresh()
+                    if ($p.PrivateMemorySize64 -gt $peak) { $peak = $p.PrivateMemorySize64 }
+                    if ($null -eq $patchBytes -and ($sw.ElapsedMilliseconds % 500) -lt 60) {
+                        foreach ($mm in [regex]::Matches((Read-FileFrom $logPath $logOff), $patchRx)) {
+                            if ([long]$mm.Groups[1].Value -ge 1MB) { $patchBytes = [long]$mm.Groups[1].Value; $tail = (Get-Date).AddSeconds(3) }
+                        }
+                    }
+                    Start-Sleep -Milliseconds 50
+                } while ((Get-Date) -lt $deadline -and ($null -eq $tail -or (Get-Date) -lt $tail))
+                $shownS = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+                if ($null -eq $patchBytes) { throw "big.txt's ~$([math]::Round($LargePatchLines * 101 / 1MB, 1)) MB patch was never logged in 60 s (log $logPath)" }
+                Start-Sleep -Seconds 10
+                $lpAfter = Get-FullSample $a.Pid 'viewer large_patch after' -Settle
+                $lp.patch_bytes = $patchBytes
+                $lp.first_patch_bytes = $first
+                $lp.shown_after_write_s = $shownS
+                $lp.before = Format-AppSample $lpBefore
+                $lp.peak_private_mb = [math]::Round($peak / 1MB, 1)
+                $lp.after = Format-AppSample $lpAfter
+                $lp.peak_growth_mb = [math]::Round($peak / 1MB - $lpBefore.PrivMB, 1)
+                $lp.retained_mb = [math]::Round($lpAfter.PrivMB - $lpBefore.PrivMB, 1)
+                $lp.within_1mb = ([math]::Abs($lp.retained_mb) -le 1.0)
+                $r = Invoke-Verb @('+close', '--target=pvbig')
+                if ($r.Code -ne 0) { throw "+close pvbig failed: $($r.Text)" }
+                if (-not (Wait-PaneCount 1 30)) { throw "the large-patch pane did not close back to 1 pane" }
+                Write-Host ("  viewer: large patch {0:N1} MB - app peak +{1} MB while pushing it, {2:+0.0;-0.0;0.0} MB retained after it settled ({3})" -f `
+                    ($patchBytes / 1MB), $lp.peak_growth_mb, $lp.retained_mb, $(if ($lp.within_1mb) { 'within 1 MB' } else { 'OVER 1 MB' }))
+            } catch {
+                $lp.reason = "$_"
+                Write-Host "  viewer: large_patch span failed: $_"
+            }
+            $result.viewer.large_patch = $lp
 
             # --- restored (T3173): the same three viewers restored by a
             # relaunch into one window, one per tab, the middle tab active.
