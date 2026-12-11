@@ -35,6 +35,10 @@
 #      workspace and back leaves the row exactly as it was - s1 the only pane
 #      on show in every sample of the shared window, the caret on s1, no
 #      stack glide and no blade brought out by focus in the app's log
+#   G) T3210: a `+split --focus` aimed into the PARKED workspace's collapsed
+#      row puts that workspace back on show with the new pane on show and
+#      holding the caret; the split's parked layout already brought it out,
+#      so the adopt turn keeps the caret there (moved_off_strip=false)
 #
 # -NegativeControl leaves the collapse OUT of the manifest: claim A must then
 # fail (every pane on show), proving the harness can tell the difference.
@@ -397,6 +401,56 @@ try {
     Assert ($r -and $r.success) 'F: +close --target=blades-away (parked) succeeds'
     Start-Sleep -Milliseconds 800
     Assert-Blades 'F'
+
+    # ---- G: the adopt turn moves the caret off a blade (T3210) ----------------
+    # F's restore already corrects the history, so its adopt turn logs
+    # moved_off_strip=false. T3210 looked for a path that leaves a blade as a
+    # parked workspace's focused pane at the hand-off, and this is the closest
+    # one: a focused split aimed INTO the parked workspace's collapsed row
+    # makes the new pane the tab's focused pane while it is parked, and
+    # `--focus` then puts the workspace on show (IpcHandlers.focusTarget: the
+    # switch first, the pane after). Measured: the split's own layout of the
+    # parked workspace notes that focus and brings s4 on show, so the adopt
+    # turn finds it on show and keeps it (moved_off_strip=false). Every path
+    # that moves a parked workspace's focused pane lays it out, so the adopt
+    # correction is a guard no live path reaches; its choice is unit-tested
+    # in pane_stack_state.zig ("a caret handed back to a folded strip goes to
+    # the pane on show"). This section holds the outcome: the workspace comes
+    # back with s4 on show holding the caret, and no blade holds it.
+    Say '== G: a focused split into the parked row - the adopt turn moves the caret off the blade'
+    $r = Invoke-GhozttyIpc -Action 'new-window' -Arguments @('--target=blades-away2', '--focus')
+    Assert ($r -and $r.success) 'G setup: +new-window --target=blades-away2 --focus succeeds'
+    $deadline = (Get-Date).AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 300
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    } while ((Get-Date) -lt $deadline -and -not ($ws -and [string]$ws.data.active -eq 'blades-away2'))
+    Assert ($ws -and [string]$ws.data.active -eq 'blades-away2') "G setup: the second workspace is on show, $homeWs parked (active='$(if ($ws) { $ws.data.active })')"
+    $mark = if (Test-Path $appLog) { (Get-Item $appLog).Length } else { 0 }
+    $r = Invoke-GhozttyIpc -Action 'split' -Arguments @('--pane=s2', '--direction=right', '--name=s4', '--focus')
+    Assert ($r -and $r.success) 'G: +split --pane=s2 --name=s4 --focus into the parked row succeeds'
+    $deadline = (Get-Date).AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 300
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $leaves = @(Get-ListLeaves)
+        $s4 = @($leaves | Where-Object { $_.Name -eq 's4' })
+    } while ((Get-Date) -lt $deadline -and -not ($ws -and [string]$ws.data.active -eq $homeWs -and $s4.Count -eq 1 -and $s4[0].Focused))
+    Say ("      +list: {0}" -f (Format-Leaves $leaves))
+    Assert ($ws -and [string]$ws.data.active -eq $homeWs) "G: --focus put $homeWs back on show (active='$(if ($ws) { $ws.data.active })')"
+    $t = ''
+    try {
+        $fs = [System.IO.File]::Open($appLog, 'Open', 'Read', 'ReadWrite')
+        try { [void]$fs.Seek($mark, 'Begin'); $t = (New-Object System.IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+    } catch { }
+    $made = [regex]::Match($t, 'IPC \+split: .* pane=(\S+) name=s4 ')
+    Assert $made.Success "G: the app logged the split that made s4 ($(if ($made.Success) { $made.Groups[1].Value } else { 'no +split line' }))"
+    $caret = [regex]::Match($t, 'workspace adopt caret pane=(\S*) moved_off_strip=(true|false)')
+    $s4Id = if ($made.Success) { $made.Groups[1].Value } else { '?' }
+    Assert ($caret.Success -and $caret.Groups[1].Value -eq $s4Id -and $caret.Groups[2].Value -eq 'false') `
+        "G: the adopt turn kept the caret on s4 - the split's parked layout had already brought it on show ($(if ($caret.Success) { $caret.Value } else { 'no caret line' }))"
+    Assert ($s4.Count -eq 1 -and $s4[0].Focused -and -not $s4[0].Minimized) "G: the deliberate focus that followed brought s4 on show with the caret"
+    Assert (@($leaves | Where-Object { $_.Minimized -and $_.Focused }).Count -eq 0) 'G: no blade holds the caret'
     Stop-App
     Complete-TestBody
 } catch {
