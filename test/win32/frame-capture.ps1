@@ -76,6 +76,8 @@ function Assert($name, $cond, $detail = '') {
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
 . (Join-Path $PSScriptRoot 'lib\FrameCapture.ps1')
+# Show-FrameLabBackdrop: the flickering patch D/E capture over (T2396).
+. (Join-Path $PSScriptRoot 'lib\FrameLabLiveScene.ps1')
 
 # -Live reads the user's real screen: nobody may be at the box (T1795/T2730).
 if ($Live) { Assert-UserAbsent -CarryOwnInput }
@@ -245,7 +247,10 @@ try {
 
     # ---- D/E. live capture -------------------------------------------------
     'D. live capture (the input desktop)'
-    $presence = Get-UserPresence
+    # -CarryOwnInput, like the gate at the top (T2396): the loop's own logged
+    # input (a frame-lab run seconds earlier, night-window.ps1's display
+    # nudge) is not a person, and a bare re-read here SKIPped D/E on it.
+    $presence = Get-UserPresence -CarryOwnInput
     $runLive = $true
     if (-not $Live) {
         # Not a skip: D/E are not part of the default run (T2730).
@@ -262,9 +267,20 @@ try {
     if ($runLive) {
         $dPng = Join-Path $runDir 'd'
         # The measured-run shape: capture only, no duplication beside it.
-        $s = Start-FrameCapture -X 0 -Y 0 -W 640 -H 480 -PngDir $dPng -SampleEvery 100 -KeepFrames 1
-        Start-Sleep -Seconds 3
-        $r = Stop-FrameCapture -Session $s
+        # T2396: WGC delivers a frame only when the screen under it changes.
+        # The first live run, over a still desktop at night, got 11 frames in
+        # 3 s (duplication agreed: DWM composed 11), so every per-refresh
+        # check read the idle desktop, not the capture. A topmost,
+        # never-activated patch flickering under the rect, paced on DwmFlush
+        # (period 0), gives it a present every vblank - the same fix T2395
+        # made to frame-lab C.
+        $flick = Show-FrameLabBackdrop -Rect ([pscustomobject]@{ X = 0; Y = 0; W = 640; H = 480 }) -Below ([IntPtr](-1))
+        $flick.Animate(0x2040C0, 0)
+        try {
+            $s = Start-FrameCapture -X 0 -Y 0 -W 640 -H 480 -PngDir $dPng -SampleEvery 100 -KeepFrames 1
+            Start-Sleep -Seconds 3
+            $r = Stop-FrameCapture -Session $s
+        } finally { $flick.Dispose() }
         $st = $r.Stats
         $span = [math]::Max(1, $st.Captured - $st.SameSlot + $st.SlotGaps)
         "    hz=$($st.RefreshHz) buffers=$($st.Buffers) captured=$($st.Captured) slot_gaps=$($st.SlotGaps) same_slot=$($st.SameSlot) dropped=$($st.QueueDropped) png=$($st.PngWritten)"
@@ -286,7 +302,7 @@ try {
         }
         Assert 'D4 stamps never go backwards, and every step is a whole number of refreshes (they are display slots)' ($bad -eq 0 -and $offGrid -eq 0 -and $tlq.Count -gt 30) "backwards=$bad offgrid=$offGrid of $($tlq.Count)"
         $supN = @($r.Timeline | Where-Object { $_.Superseded }).Count
-        Assert 'D5 a static screen still composes every refresh while captured, and the capture keeps up: <= 5% of refreshes without a frame, none dropped' `
+        Assert 'D5 a screen that changes every refresh is captured every refresh, and the capture keeps up: <= 5% of refreshes without a frame, none dropped' `
             ($st.Captured -ge 2 * $st.RefreshHz -and $st.SlotGaps -le 0.05 * $span -and $st.QueueDropped -eq 0 -and $supN -eq $st.SameSlot) `
             "captured=$($st.Captured) gaps=$($st.SlotGaps) of $span same=$($st.SameSlot) superseded=$supN dropped=$($st.QueueDropped)"
         $gapRateAlone = $st.SlotGaps / $span
@@ -294,9 +310,13 @@ try {
 
     if ($runLive) {
         'E. accounting run: Desktop Duplication beside the capture'
-        $s = Start-FrameCapture -X 0 -Y 0 -W 320 -H 240 -SampleEvery 0 -Duplication
-        Start-Sleep -Seconds 3
-        $r = Stop-FrameCapture -Session $s
+        $flick = Show-FrameLabBackdrop -Rect ([pscustomobject]@{ X = 0; Y = 0; W = 320; H = 240 }) -Below ([IntPtr](-1))
+        $flick.Animate(0x2040C0, 0)
+        try {
+            $s = Start-FrameCapture -X 0 -Y 0 -W 320 -H 240 -SampleEvery 0 -Duplication
+            Start-Sleep -Seconds 3
+            $r = Stop-FrameCapture -Session $s
+        } finally { $flick.Dispose() }
         $st = $r.Stats; $a = $r.Account
         $span = [math]::Max(1, $st.Captured - $st.SameSlot + $st.SlotGaps)
         "    captured=$($st.Captured) dda_composed=$($st.DdaComposed) slot_gaps=$($st.SlotGaps) | $a"

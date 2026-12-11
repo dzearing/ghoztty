@@ -249,8 +249,12 @@ public sealed class GflBackdrop : IDisposable {
     // still desktop (the night window's usual state) gave the control 9
     // frames in 2 s, so the stall planted at frame 60 never ran. Alternates
     // the fill between Color and color2 every periodMs, from a thread of its
-    // own, until Dispose.
+    // own, until Dispose. periodMs <= 0 (T2396) paces on DwmFlush instead -
+    // one change per composition, so a 120 Hz display gets a present every
+    // vblank; Thread.Sleep runs on the ~15.6 ms system tick and topped out
+    // near 64 Hz there, which frame-capture.ps1 D5 read as missed refreshes.
     [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr rc, IntPtr rgn, uint f);
+    [DllImport("dwmapi.dll")] static extern int DwmFlush();
     IntPtr brush2;
     Thread anim;
     volatile bool animating;
@@ -266,7 +270,7 @@ public sealed class GflBackdrop : IDisposable {
                 alt = !alt;
                 lock (brushes) { if (!brushes.ContainsKey(h.ToInt64())) break; brushes[h.ToInt64()] = alt ? b2 : a; }
                 RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x100);   // RDW_INVALIDATE | RDW_UPDATENOW
-                Thread.Sleep(Math.Max(1, periodMs));
+                if (periodMs <= 0) { if (DwmFlush() != 0) Thread.Sleep(1); } else Thread.Sleep(periodMs);
             }
         });
         anim.IsBackground = true;

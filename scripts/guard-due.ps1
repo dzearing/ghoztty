@@ -7343,6 +7343,7 @@ $GuardTable = @(
         Script = 'test\win32\frame-capture.ps1'
         Stamp  = 'test\win32\frame-capture.stamp.json'
         Covers = @(
+            'test\win32\lib\FrameLabLiveScene.ps1',
             'test\win32\lib\FrameCapture.ps1',
             'test\win32\frame-capture.ps1'
         )
@@ -7358,6 +7359,7 @@ $GuardTable = @(
         Stamp   = 'test\win32\frame-capture-live.stamp.json'
         Advisory = $true
         Covers   = @(
+            'test\win32\lib\FrameLabLiveScene.ps1',
             'test\win32\lib\FrameCapture.ps1',
             'test\win32\frame-capture.ps1'
         )
