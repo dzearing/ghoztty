@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-10T16:35:29-08:00",
-    "commit":  "25d4e3f78a",
+    "generated":  "2026-12-10T17:02:12-08:00",
+    "commit":  "609a0c8a4c",
     "uncommitted":  [
 
                     ],
@@ -1387,7 +1387,7 @@
                   "test/win32/chooser-orphan-badge.ps1":  "6b75058414d104a0fbffb308ce930837c37ddabad6321611aac1acffc3fbe088",
                   "test/win32/chooser-restore-all.ps1":  "4d271ac57707057df1cbeedcb66894339d4d3ec1f46601ece13410c996f5dd14",
                   "test/win32/chooser-restore-all-adopt.ps1":  "6ce87708fb3f66b976bd0cc59d3c62d463579d1d3a5b6ba01403bf170b0b5610",
-                  "test/win32/chooser-restore-all-remote.ps1":  "2648f0f9712f467dcbddd500ad1906ad1f79fefa70ac3e5c0101640b93ffef03",
+                  "test/win32/chooser-restore-all-remote.ps1":  "a48b9bc09fb8322044f03778c98018e9856d95033a881b6c75bd31d37539ba92",
                   "test/win32/chooser-resume.ps1":  "0c4c9fa47a90807e5e350703f40dba85d4dbfb2ab51ae0dd430746a9388eb719",
                   "test/win32/chooser-resume-remote.ps1":  "91087285ebb4512e99a335ec8e8bb54e217dd8c1dcc74ac030f45f837a0ef1d2",
                   "test/win32/chooser-roster-refetch.ps1":  "346616b3a5e1845c30994e76edfb842d64e3585863dbe9fd79c6d1c18c6c1525",

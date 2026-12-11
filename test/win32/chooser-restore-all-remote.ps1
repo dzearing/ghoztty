@@ -72,6 +72,13 @@
 #   K  a rebuilt remote pane is LIVE, not a replayed picture
 #   H  pressing it again rebuilds nothing: the machine-scoped double-attach
 #      guard holds across the relay too
+#   S  (T3211) the same press in SINGLE-window mode: app B relaunches with
+#      `macos-window-mode = single`, and the relay arm (`adoptRestoreAll`)
+#      brings every window back as a workspace of B's one window, parked
+#      behind the one on show - the window the far machine had in front -
+#      through exactly ONE `workspace adopted the window` hand-off, still one
+#      dial per workspace, and no crash. single-window-mode.ps1 section M is
+#      the local arm's proof; this is the cross-machine one
 #
 # The keyboard is the trigger under test, not a shortcut around it: Tab walks to
 # the button and the script asserts FOCUS LANDED ON IT before pressing Return
@@ -123,6 +130,8 @@ $env:GHOZTTY_PIPE_SUFFIX = "-t336$PID"
 . (Join-Path $PSScriptRoot 'lib\CountOrZero.ps1')
 . (Join-Path $PSScriptRoot 'lib\FakeRelay.ps1')
 . (Join-Path $PSScriptRoot 'lib\PipeBridge.ps1')
+# T3211: Invoke-GhozttyIpc, for section 8's `workspaces` seam.
+. (Join-Path $PSScriptRoot 'lib\PaneCapture.ps1')
 # T1511: the shared scorer, and the dot-source is also what ARMS the run - a
 # body that unwinds before `Complete-TestBody` may not print a pass, and the
 # guard-stamping child below reads the same state and refuses to write.
@@ -782,6 +791,119 @@ try {
         Assert ($shapesFinal.Count -eq $shapesAfter.Count) `
             "the window count did not change ($($shapesFinal.Count))"
     }
+
+    # --- 8. the same restore in SINGLE-window mode (T3211) ------------------
+    # T3206 made Restore All park what it rebuilds and put the frontmost on
+    # show ONCE, and single-window-mode.ps1 section M proves it for the LOCAL
+    # arm (`adoptRestoreAllLocal`). This is the relay arm (`adoptRestoreAll`),
+    # which builds every window whole on its own dial. App B goes away (its
+    # panes detach; the far agent keeps them), comes back in single mode, and
+    # presses the same button on the same device row.
+    Write-Host ''
+    Write-Host '8. single-window mode: the cross-machine rebuild parks every workspace and hands off once'
+    Stop-RepoProcesses @('ghoztty')
+    # B's relay window record (T3352) would reattach those windows at the
+    # relaunch below, so the press would find them "already open here". A
+    # fresh slate: the record goes, which is this lineage's file only.
+    $relayRecord = Join-Path $env:LOCALAPPDATA ('ghoztty\remote-windows-debug' +
+        $(if ($env:GHOZTTY_AGENT_INSTANCE) { "-$($env:GHOZTTY_AGENT_INSTANCE)" } else { '' }) + '.json')
+    Remove-Item $relayRecord -ErrorAction SilentlyContinue
+    Assert (-not (Test-Path $relayRecord)) 'S setup: app B''s relay window record is cleared, so nothing reattaches at its relaunch'
+    # The bridge holds its pipe connections open after the relay's side went
+    # away, and the agent counts each as a client still attached. Restarting
+    # it closes them; the relay dials the same port again on the next connect.
+    Stop-PipeBridge $script:bridge
+    $script:bridge = Start-PipeBridge -Port $BridgePort -PipeName $pipeName -LogPath $bridgelog
+    Assert ((Test-Path $bridgelog) -and (Select-String -Path $bridgelog -Pattern 'LISTEN' -Quiet)) `
+        "S setup: the restarted pipe bridge fronts the agent on 127.0.0.1:$BridgePort again"
+    # The CLI finds the agent through port.json, which G put back.
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        Start-Sleep -Milliseconds 500
+        $stillAttached = @(Get-Sessions | Where-Object { $multiIds -contains $_.id -and $_.attached }).Count
+    } while ((Get-Date) -lt $deadline -and $stillAttached -ne 0)
+    Assert ($stillAttached -eq 0) "S setup: with app B gone the fixture's sessions are detached again ($stillAttached attached)"
+    # Which window the far machine had in front - the one that must end on show.
+    $frontPanes = -1
+    foreach ($rec in Layouts-Store) {
+        $b = $null
+        try { $b = $rec.blob | ConvertFrom-Json } catch { continue }
+        if ($null -ne $b -and $b.frontmost -eq $true) { $frontPanes = Get-CountOrZero $rec.session_ids }
+    }
+    Remove-Item $portFile -ErrorAction SilentlyContinue
+
+    $errlogS = Join-Path $env:TEMP "ghoztty-t336-stderrS-$PID.log"
+    Remove-Item $errlogS -ErrorAction SilentlyContinue
+    $env:GHOSTTY_RELAY_BASE = "http://127.0.0.1:$RelayPort"
+    $env:GHOSTTY_RELAY_TOKEN = $TOKEN
+    $env:GHOSTTY_ACCOUNT_STORE = (Join-Path $tmp 'account.dat')
+    $g = Launch-Gui $errlogS @('--session-persistence=false', '--macos-window-mode=single')
+    foreach ($k in 'GHOSTTY_RELAY_BASE', 'GHOSTTY_RELAY_TOKEN', 'GHOSTTY_ACCOUNT_STORE') {
+        Remove-Item "env:$k" -ErrorAction SilentlyContinue
+    }
+    if (-not $g) { throw 'S setup: the GUI died on the single-mode relaunch' }
+    $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    $ownWs = if ($ws) { [string]$ws.data.active } else { '' }
+    Assert ($ws -and $ws.data.mode -eq 'single' -and @($ws.data.workspaces).Count -eq 1) `
+        "S setup: B runs in single-window mode with one workspace (mode=$(if ($ws) { $ws.data.mode } else { '<no answer>' }), '$ownWs')"
+
+    $chooser = Open-Chooser $g
+    Assert ($chooser -ne [IntPtr]::Zero) 'S ctrl+shift+n opens the chooser in single mode'
+    if ($chooser -eq [IntPtr]::Zero) { throw 'S setup: no chooser' }
+    $filter = Get-TestChildWindow -Window $chooser -Class 'Edit'
+    Wait-LogLine $errlogS 'chooser roster: (loaded|fetch failed) .*target=local' 10000 | Out-Null
+    Send-TestControlKey -Control $chooser -Key Down | Out-Null
+    $remoteLine = Wait-LogLine $errlogS "chooser roster: loaded (\d+) session.*device=$DEV" 15000
+    Assert ($null -ne $remoteLine) "S the device row loaded the far machine's sessions ($remoteLine)"
+    $deadline = (Get-Date).AddSeconds(8)
+    do {
+        Start-Sleep -Milliseconds 400
+        $btn = Get-RestoreAllButton $chooser
+    } while ((Get-Date) -lt $deadline -and -not ($btn -ne [IntPtr]::Zero -and (Test-TestWindowVisible -Window $btn)))
+    Assert ($btn -ne [IntPtr]::Zero -and (Test-TestWindowVisible -Window $btn)) 'S Restore All is offered on the device row'
+    Assert (Focus-RestoreAll $chooser $filter $btn) 'S Tab reaches the button (the positive control)'
+    $connectsBefore = Count-RelayConnects $relaylog $DEV
+    $mark = @(Get-Content $errlogS -ErrorAction SilentlyContinue).Count
+    Send-TestKeys -Window $chooser -Target $btn -Key Return | Out-Null
+    $rebuiltS = Wait-LogLine $errlogS 'restore all: rebuilt (\d+) window' 30000
+    $rebuiltSN = 0
+    if ($rebuiltS -match 'rebuilt (\d+) window') { $rebuiltSN = [int]$Matches[1] }
+    Assert ($rebuiltSN -eq $rebuiltN) "S the relay arm rebuilt the machine's whole topology ($rebuiltSN of $rebuiltN)"
+
+    # The oracle: every rebuilt workspace in the one window, parked behind the
+    # one on show, which is the window the far machine had in front.
+    $ws = $null
+    $deadline = (Get-Date).AddSeconds(10)
+    do {
+        Start-Sleep -Milliseconds 400
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    } while ((Get-Date) -lt $deadline -and -not ($ws -and @($ws.data.workspaces).Count -ge (1 + $rebuiltN)))
+    $rows = if ($ws) { @($ws.data.workspaces) } else { @() }
+    $rowList = (@($rows | ForEach-Object { "$($_.name)|parked=$($_.parked)|panes=$($_.panes)" }) -join '; ')
+    Assert ($rows.Count -eq (1 + $rebuiltN)) "S every rebuilt workspace is present beside B's own ($rowList)"
+    Assert ($ws -and [int]$ws.data.windows_with_hwnd -eq 1 -and @($rows | Where-Object { $_.parked }).Count -eq $rebuiltN) `
+        "S ONE window, every other workspace parked (windows_with_hwnd=$(if ($ws) { $ws.data.windows_with_hwnd } else { '?' }))"
+    Assert (@($rows | Where-Object { [int]$_.panes -eq 3 }).Count -eq 1) 'S the 3-pane fixture window came back as one workspace with its split'
+    $after = @(Get-Content $errlogS -ErrorAction SilentlyContinue | Select-Object -Skip $mark)
+    $onShow = @($after | Where-Object { $_ -match 'restore all: the frontmost workspace is on show name=(\S+) shown=true' })
+    $onShowName = if ($onShow.Count -ge 1 -and $onShow[-1] -match 'name=(\S+)') { $Matches[1] } else { '' }
+    Assert ($onShow.Count -eq 1) "S the rebuild put the frontmost on show once ($($onShow.Count))"
+    Assert ($onShowName -and $ws -and [string]$ws.data.active -eq $onShowName -and $onShowName -ne $ownWs) `
+        "S ...and that rebuilt workspace is the one on show (active='$(if ($ws) { $ws.data.active })', said '$onShowName')"
+    if ($frontPanes -ge 1) {
+        $activeRow = @($rows | Where-Object { [string]$_.name -eq [string]$ws.data.active }) | Select-Object -First 1
+        Assert ($null -ne $activeRow -and [int]$activeRow.panes -eq $frontPanes) `
+            "S the one on show is the window the far machine had in front ($frontPanes pane(s) expected, $(if ($activeRow) { $activeRow.panes } else { '<none>' }))"
+    }
+    $adopted = @($after | Where-Object { $_ -match 'workspace adopted the window' })
+    Assert ($adopted.Count -eq 1) "S exactly one hand-off, not one per rebuilt workspace ($($adopted.Count))"
+    Assert ($adopted.Count -ge 1 -and $adopted[-1] -match "name=$([regex]::Escape($onShowName))\b") '...and it was to the workspace put on show'
+    Assert (((Count-RelayConnects $relaylog $DEV) - $connectsBefore) -eq $rebuiltN) `
+        "S one dial per rebuilt workspace, as in separate mode ($((Count-RelayConnects $relaylog $DEV) - $connectsBefore) for $rebuiltN)"
+    Assert (-not ($g.App.Process -and $g.App.Process.HasExited)) 'S no crash'
+    $panics = @(Get-Content $errlogS -ErrorAction SilentlyContinue | Where-Object { $_ -match 'panic|reached unreachable|integer overflow' })
+    Assert ($panics.Count -eq 0) "S no panic in the log ($($panics.Count))"
+
     # The last statement of the body, so an unwind cannot reach it: the stamp
     # below is only written for a run that got all the way here.
     Complete-TestBody
