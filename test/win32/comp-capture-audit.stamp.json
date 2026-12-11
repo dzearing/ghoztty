@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-11T03:07:13-08:00",
-    "commit":  "71edf159a8",
+    "generated":  "2026-12-11T03:51:30-08:00",
+    "commit":  "41a2ab0598",
     "uncommitted":  [
-                        "test/win32/frame-capture.ps1"
+                        "test/win32/frame-lab-live-scene.ps1",
+                        "test/win32/frame-lab-report.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -197,8 +198,8 @@
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
                   "test/win32/frame-lab-catalogue.ps1":  "1a16b767b2243eef1d234f53538e958c42bf77fcd2365d7690573ea3228d5703",
                   "test/win32/frame-lab-input.ps1":  "de579a3748a6137b0a2c9a6f6f098825ec89d9c66dff2fb316e9fcfe66a6f3ad",
-                  "test/win32/frame-lab-live-scene.ps1":  "5c3c1df335ad2cd0a034d7ba1f7e2cd12e631f708f7d3406ac0dfd3dd2346660",
-                  "test/win32/frame-lab-report.ps1":  "00354861a681dc69eea52acb01372631d4fd307ed85841421fa56c31e6815d73",
+                  "test/win32/frame-lab-live-scene.ps1":  "ef7662d8a878ba1978303e986e3b1a29a6b836515f96d8549af2e75e3fada51b",
+                  "test/win32/frame-lab-report.ps1":  "9f7ce85fc50f0d79f3f521a26ba353736e3afea07cb1b2c3e983ee12d824edf6",
                   "test/win32/frame-lab-scene.ps1":  "2ed3fdcc10b378d720a4ef23d95bbcc1a58cd9eaddb2f920dc625a163ade0f8a",
                   "test/win32/frame-pacing.ps1":  "ec9c2000e0640d4d87326988c059e018d650a146ae965875ee56179d3e6b5eb5",
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",

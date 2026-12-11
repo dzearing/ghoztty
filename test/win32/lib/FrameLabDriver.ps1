@@ -425,6 +425,8 @@ function New-FrameLabLiveGeometry {
         Panes    = @($Panes)
         Divider  = $null
         Sidebar  = $null
+        # T4287: the window's DPI scale, so the scene can size its rounded corners.
+        Scale    = $Scale
     }
     $p1 = @($Panes | Where-Object { $_.Index -eq 1 })[0]
     if ($p1) {

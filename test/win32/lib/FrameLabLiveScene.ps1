@@ -74,6 +74,12 @@
 # A mid green: 32 from every palette level on every channel (the palette is a
 # 0x20/0x60/0xA0/0xE0 grid), and far from black, white and the dark themes.
 $script:FrameLabBackdropColor = 0x40C080
+# T4287: a restored Windows 11 window - the state every live cell starts in -
+# has rounded corners (8 DIP) and a DWM shadow that darkens the backdrop
+# around it, to about 0.41x at its darkest (measured at 125%, 2026-12-11). A
+# backdrop scan reads down to this fraction as backdrop still.
+$script:FrameLabWindowCornerDip = 8
+$script:FrameLabShadowMinShade = 0.3
 
 # How far apart two rects may be and still be neighbours (a divider, a border).
 $script:FrameLabSceneGap = 16
@@ -512,8 +518,17 @@ function New-FrameLabCellSceneSpec {
         }
     }
 
+    # T4287: a restored Windows 11 window rounds its corners (8 DIP), so a
+    # card whose corner sits in one of the window's shows the arc there - and
+    # the shadow and backdrop outside it. Which corners, and the radius with a
+    # pixel of rounding and one of anti-alias to spare.
+    # (Read directly: a hashtable geometry's keys are not PSObject properties.)
+    $scale = $(if ($Geometry.Scale) { [double]$Geometry.Scale } else { 1.0 })
+    $winRadius = [int][math]::Ceiling($script:FrameLabWindowCornerDip * $scale) + 2
     $cards = @($panes | ForEach-Object {
-        [pscustomobject]@{ Name = $_.Name; Index = $_.Index; Anchor = [string[]]$anchor[$_.Name]; PadProbe = @{ X = $_.X; Y = $_.Y }; Pane = $_ }
+        $l = $_.X - $WX -le $Gap; $t = $_.Y - $WY -le $Gap; $r = $WR - $_.R -le $Gap; $b = $WB - $_.B -le $Gap
+        $wc = $(if ($l -and $t) { 1 } else { 0 }) + $(if ($r -and $t) { 2 } else { 0 }) + $(if ($l -and $b) { 4 } else { 0 }) + $(if ($r -and $b) { 8 } else { 0 })
+        [pscustomobject]@{ Name = $_.Name; Index = $_.Index; Anchor = [string[]]$anchor[$_.Name]; PadProbe = @{ X = $_.X; Y = $_.Y }; Pane = $_; WinCorners = $wc; WinRadius = $(if ($wc) { $winRadius } else { 0 }) }
     })
     [pscustomobject]@{
         Interaction = $Interaction; Edges = @($edges); Cards = $cards; Unsupported = $unsupported; Capture = $CaptureRect
@@ -601,8 +616,10 @@ function New-FrameLabCellScene {
             $clash = @($cardColors | Where-Object { (Get-FrameLabColorDistance $col $_) -le $Tol })
             if ($clash.Count) { $why += ('edge {0}: its colour 0x{1:X6} is a card colour, so a scan cannot tell it from the card' -f $e.Name, $col); continue }
         }
+        # T4287: a backdrop edge reads the window's DWM shadow as backdrop.
+        $shade = $(if ($e.Backdrop) { $script:FrameLabShadowMinShade } else { 0 })
         $edges += New-FrameLabSceneEdge -Name $e.Name -Kind $e.Kind -Lines $e.Lines -From $e.From -To $e.To -Color $col -Backdrop:$e.Backdrop -Until:([bool]$e.Until) -Vertical:$e.Vertical -Tol $Tol `
-            -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2)
+            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2)
     }
     $cards = @()
     foreach ($c in $Spec.Cards) {
@@ -613,7 +630,7 @@ function New-FrameLabCellScene {
             if ((Get-FrameLabColorDistance $pad $k.Bg) -le $Tol -or (Get-FrameLabColorDistance $pad $k.Glyph) -le $Tol) { $why += ('card {0}: its padding 0x{1:X6} is one of its own card colours' -f $c.Name, $pad) }
             $extra = @($pad)
         }
-        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name
+        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners)
     }
     if ($why.Count) { return & $fail $why }
 

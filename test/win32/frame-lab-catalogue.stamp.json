@@ -1,10 +1,10 @@
 {
     "guard":  "frame-lab-catalogue",
     "script":  "test/win32/frame-lab-catalogue.ps1",
-    "generated":  "2026-12-02T14:39:24-08:00",
-    "commit":  "4555761e53",
+    "generated":  "2026-12-11T03:51:30-08:00",
+    "commit":  "41a2ab0598",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar_transition.zig"
+                        "test/win32/lib/FrameScore.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_transition.zig":  "44fdbc9eeac74506d235ddaa37a275b6abe3e99bd160f2ba6a511f10c21fdad9",
@@ -12,13 +12,13 @@
                   "test/win32/lib/FrameLabCatalogue.ps1":  "a7f1cc92b0b7c69993ed3191b3510a44f0bf1f8c4222d15cd67502a79416ee26",
                   "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441",
                   "test/win32/lib/FrameLabTrigger.ps1":  "54c96e6dadb8710ade1d663dffe70085def839d8342aeecebfb865ba7880fcc5",
-                  "test/win32/lib/FrameScore.ps1":  "bbae7d0196076712df01ca2625a8eac5af348c03f31b9589fafc48f0dc43aae7"
+                  "test/win32/lib/FrameScore.ps1":  "a285ed5a35c4a79233fd8289224eaf58dd28d52658e6c722c1472f35217cb511"
               },
     "code":  {
                  "test/win32/frame-lab-catalogue.ps1":  "code1:e627a5b091438e452206d357bac6dcb97cae92c35378ab7bd3c8d506729f4047",
                  "test/win32/lib/FrameLabCatalogue.ps1":  "code1:0a6858f421a09e2eb128f09e06846a39564563154193cfe9cb413670e8364f65",
                  "test/win32/lib/FrameLabInput.ps1":  "code1:f3ea03e2ca6062559c6d51e78fdd97e994aa1699bb65aeec84bcca7dae56300d",
                  "test/win32/lib/FrameLabTrigger.ps1":  "code1:fdb317f33bb5f376007fde9acbc5017fc464252c3359f9be0391ea680eb6dd38",
-                 "test/win32/lib/FrameScore.ps1":  "code1:8e6962bfcd9f4ffcfac618e91fd45b37757152ee50d3a33a7312ff84366568bd"
+                 "test/win32/lib/FrameScore.ps1":  "code1:b32e72b53d32f6ba0548705d7291e020fc576a360ac0035d0772079404b9eeed"
              }
 }

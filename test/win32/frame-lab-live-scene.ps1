@@ -48,6 +48,12 @@
        failing, and the refusals (no state, a state that is the start's, a
        padding-coloured chrome above the banner pane, no target) plus the
        run whose pane set never changed read as a miss.
+    I. a restored Windows 11 window (T4287): rounded corners that clip the
+       last pane's corner and a DWM shadow that darkens the backdrop around
+       the window - every edge located at the frame, not the shadow's end,
+       the clipped corner excused, and a drag over it clean; the negative
+       controls (no shade allowance, no corner mask) refuse the still frame
+       the way the 2026-12-11 live run did.
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
@@ -133,7 +139,63 @@ function Get-WorldGeometry($World, $Mon = $Monitor, [string]$Target = '') {
     if ($World.Panes.Count -gt 1) { $g.Divider = @{ X = $World.DivX; Y0 = $World.Y0; Y1 = $World.Y1 } }
     if ($World.SbW -gt 0) { $g.Sidebar = @{ EdgeX = $World.X0; Y0 = $World.Y0; Y1 = $World.Y1 } }
     if ($Target) { $g.Target = $Target }
+    if ($script:Restored) { $g.Scale = $script:Restored.Scale }
     return $g
+}
+
+# T4287: what a RESTORED Windows 11 window looks like over the backdrop - the
+# state every live cell starts in. Set $script:Restored = @{ Scale; Radius;
+# Shade; Spread = @(L, T, R, B) } and every world frame gets it: the window's
+# corners clipped to an arc (an anti-aliased pixel on it), and a shadow that
+# darkens the backdrop to Shade x at the frame, fading out over Spread px on
+# each side - the shape the live run's still frames show (25-75 px, 0.41x).
+$script:Restored = $null
+function Get-ShadeK([int]$X, [int]$Y, $World) {
+    $r = $script:Restored
+    $x0 = $World.WX; $y0 = $World.WY; $x1 = $World.WX + $World.W; $y1 = $World.WY + $World.H
+    $dark = 1.0 - $r.Shade
+    $ax = 1.0; $ay = 1.0
+    if ($X -lt $x0) { $ax = [math]::Max(0, 1 - ($x0 - $X) / $r.Spread[0]) } elseif ($X -ge $x1) { $ax = [math]::Max(0, 1 - ($X - $x1 + 1) / $r.Spread[2]) }
+    if ($Y -lt $y0) { $ay = [math]::Max(0, 1 - ($y0 - $Y) / $r.Spread[1]) } elseif ($Y -ge $y1) { $ay = [math]::Max(0, 1 - ($Y - $y1 + 1) / $r.Spread[3]) }
+    return 1.0 - $dark * $ax * $ay
+}
+function Get-ShadeColor([double]$K) {
+    $c = 0
+    foreach ($sh in 16, 8, 0) { $c = $c -bor ([int][math]::Round((($Backdrop -shr $sh) -band 255) * $K) -shl $sh) }
+    return $c
+}
+function Add-RestoredChrome($F, $World, $Cap) {
+    $r = $script:Restored
+    $ox = -$Cap.X; $oy = -$Cap.Y
+    $x0 = $World.WX; $y0 = $World.WY; $x1 = $World.WX + $World.W; $y1 = $World.WY + $World.H
+    $s = $r.Spread
+    # The shadow, on every backdrop pixel within its spread of the window.
+    for ($y = [math]::Max(0, $y0 - $s[1] + $oy); $y -lt [math]::Min($F.H, $y1 + $s[3] + $oy); $y++) {
+        for ($x = [math]::Max(0, $x0 - $s[0] + $ox); $x -lt [math]::Min($F.W, $x1 + $s[2] + $ox); $x++) {
+            $sx = $x - $ox; $sy = $y - $oy
+            if ($sx -ge $x0 -and $sx -lt $x1 -and $sy -ge $y0 -and $sy -lt $y1) { continue }
+            $F.Set($x, $y, (Get-ShadeColor (Get-ShadeK $sx $sy $World)))
+        }
+    }
+    # The corners: outside the arc is the shadow, the arc's own pixel a blend.
+    $rad = $r.Radius
+    foreach ($c in @(@($x0, $y0, 1, 1), @(($x1 - 1), $y0, -1, 1), @($x0, ($y1 - 1), 1, -1), @(($x1 - 1), ($y1 - 1), -1, -1))) {
+        $cx = $c[0] + $c[2] * $rad; $cy = $c[1] + $c[3] * $rad
+        for ($i = 0; $i -le $rad; $i++) { for ($j = 0; $j -le $rad; $j++) {
+            $sx = $c[0] + $c[2] * $i; $sy = $c[1] + $c[3] * $j
+            $d = [math]::Sqrt(($sx - $cx) * ($sx - $cx) + ($sy - $cy) * ($sy - $cy))
+            if ($d -le $rad - 1) { continue }
+            $sc = Get-ShadeColor $r.Shade
+            $fx = $sx + $ox; $fy = $sy + $oy
+            if ($fx -lt 0 -or $fy -lt 0 -or $fx -ge $F.W -or $fy -ge $F.H) { continue }
+            if ($d -gt $rad) { $F.Set($fx, $fy, $sc) }
+            else {
+                $o = $F.At($fx, $fy); $m = 0
+                foreach ($sh in 16, 8, 0) { $m = $m -bor ([int]((((($o -shr $sh) -band 255) + (($sc -shr $sh) -band 255)) / 2)) -shl $sh) }
+                $F.Set($fx, $fy, $m)
+            }
+        } }
+    }
 }
 
 # One card into frame $f at the pane's rect (screen) offset by the capture;
@@ -186,6 +248,7 @@ function New-WorldFrame($World, $Cap, [string]$Plant = '', $Prev) {
         $b = $World.Banner
         $f.Fill((New-ScoreBox ($b.X + $ox) ($b.Y + $oy) ($b.X + $b.W + $ox) ($b.Y + $b.H + $oy)), $BannerCol)
     }
+    if ($script:Restored -and $Plant -ne 'NoBackdrop') { Add-RestoredChrome $f $World $Cap }
     return $f
 }
 
@@ -644,6 +707,54 @@ try {
     Assert 'H14 a banner Target that is a pane id finds the pane carrying it; one no pane carries is refused' (
         @($spid.Unsupported).Count -eq 0 -and @($spid.Edges | Where-Object { $_.Name -eq 'pane-top' }).Count -eq 1 -and
         ($spno.Unsupported -join ' ') -match "target 'pane-43' is not one of the geometry's panes") "id: $($spid.Unsupported -join ';') | none: $($spno.Unsupported -join ';')"
+
+    # ---- I. a restored Windows 11 window (T4287) ---------------------------
+    ''
+    'I. a restored window: rounded corners and the DWM shadow'
+    # The live run's numbers (2026-12-11, 125%): an 8 DIP corner is 10 px,
+    # the shadow 0.41x at the frame, ~34 px right, ~75 below, ~22 above.
+    $script:Restored = @{ Scale = 1.25; Radius = 10; Shade = 0.41; Spread = @(34, 22, 34, 75) }
+    # Measured off the live still (cell003): the darkest shadow pixel, one
+    # half way out, the window's border over the shadow, and the backdrop.
+    $shadeHits = @(0x1A4F35, 0x2C8458, 0x3FBC7D | Where-Object { [GfsSceneScorer]::Shaded($_, $Backdrop, $script:FrameLabShadowMinShade, 8) }).Count
+    $shadeMiss = @(0x47765E, 0x3F5E4E, 0x282C34, $Chrome, 0x080808 | Where-Object { [GfsSceneScorer]::Shaded($_, $Backdrop, $script:FrameLabShadowMinShade, 8) }).Count
+    Assert 'I1 a shadow pixel off the live still frame (0.41x, 0.69x, 0.98x of the backdrop) reads as backdrop; the window''s border over the shadow, the pane''s padding, the chrome and near-black do not' (
+        $shadeHits -eq 3 -and $shadeMiss -eq 0) "hits=$shadeHits of 3, false hits=$shadeMiss of 5"
+
+    $wr = Get-World 900 600 1 1 200
+    $tr = New-TestCell 'frame-corner' $wr
+    $cr = $tr.Spec.Cards[0]
+    Assert 'I2 the spec: the one pane''s card sits in the window''s bottom-right corner only (WinCorners 8), at the 125% radius plus two (12)' (
+        $cr.WinCorners -eq 8 -and $cr.WinRadius -eq 12) "corners=$($cr.WinCorners) radius=$($cr.WinRadius)"
+    Assert 'I3 frame-corner, 1 pane + sidebar, restored: calibrates, window-right and window-bottom located AT the frame (delta 0), not where the shadow ends' (
+        $tr.Scene.Ok -and $tr.Scene.Delta['window-right'] -eq 0 -and $tr.Scene.Delta['window-bottom'] -eq 0) "ok=$($tr.Scene.Ok) delta r=$($tr.Scene.Delta['window-right']) b=$($tr.Scene.Delta['window-bottom']) $($tr.Scene.Reasons -join '; ')"
+    $w4r = Get-World 1000 700 2 2
+    $t4r = New-TestCell 'frame-corner' $w4r
+    $corners = ($t4r.Spec.Cards | ForEach-Object { "$($_.Name)=$($_.WinCorners)" }) -join ' '
+    Assert 'I4 2x2, no sidebar: only the bottom row''s outer corners are masked (P3 bottom-left, P4 bottom-right), and it calibrates' (
+        $corners -eq 'P1=0 P2=0 P3=4 P4=8' -and $t4r.Scene.Ok) "corners=$corners $($t4r.Scene.Reasons -join '; ')"
+    if ($tr.Scene.Ok) {
+        $worlds = @(0..12 | ForEach-Object { Get-World (900 + 14 * $_) (600 + 9 * $_) 1 1 200 })
+        $d = Invoke-TestDrag $tr $worlds @{ 6 = 'B2' } { param($w) @{ 'window-right' = $w.W; 'window-bottom' = $w.H } }
+        $on = @(for ($i = 0; $i -lt $d.Records.Count; $i++) { if ($d.Records[$i].Failing) { $i } })
+        Assert 'I5 a frame-corner drag of the restored window: every frame clean but the planted stale one (#6, B2), both window edges where drawn on all 13 - the shadow and the corner ride along' (
+            $d.Dirty.Count -eq 0 -and $d.EdgeBad.Count -eq 0 -and ($on -join ',') -eq '6' -and $d.Records[6].Classes() -match 'B2') "dirty=$($d.Dirty | Select-Object -First 2) edges=$($d.EdgeBad | Select-Object -First 3) failing=$($on -join ',')"
+    }
+    # Negative controls: the two halves of the fix, each taken away, refuse
+    # the still frame the way the live run did.
+    $keep = $script:FrameLabShadowMinShade
+    $script:FrameLabShadowMinShade = 0
+    try { $tn1 = New-TestCell 'frame-corner' $wr } finally { $script:FrameLabShadowMinShade = $keep }
+    Assert 'I6 negative control: with no shade allowance the scan stops in the shadow - window-right and window-bottom located past the frame, and the still frame refused' (
+        -not $tn1.Scene.Ok -and ($tn1.Scene.Reasons -join ' ') -match 'edge window-right located at .* from where the geometry puts it' -and ($tn1.Scene.Reasons -join ' ') -match 'edge window-bottom located at') ($tn1.Scene.Reasons -join '; ')
+    $keep = $script:FrameLabWindowCornerDip
+    $script:FrameLabWindowCornerDip = 0
+    try { $tn2 = New-TestCell 'frame-corner' $wr } finally { $script:FrameLabWindowCornerDip = $keep }
+    $tn2cards = ($tn2.Spec.Cards | ForEach-Object { $_.WinRadius }) -join ','
+    $script:Restored = $null
+    $sp0 = (New-TestCell 'frame-corner' $wr).Spec
+    Assert 'I7 negative control: with no corner mask the clipped corner is garbage (B6 at the bottom-right) and the still frame refused - and an unrestored geometry (no Scale) still masks at 100% (radius 10)' (
+        -not $tn2.Scene.Ok -and ($tn2.Scene.Reasons -join ' ') -match 'B6 P1: colour outside the scene palette' -and $sp0.Cards[0].WinRadius -eq 10) "radius=$tn2cards unrestored=$($sp0.Cards[0].WinRadius) $($tn2.Scene.Reasons -join '; ')"
 
     $tn = New-TriggerCell 'hero' $h0
     $tsame = New-TriggerCell 'hero' $h0 @($h0)

@@ -149,6 +149,18 @@ try {
     $bk = ConvertTo-FrameLabCellRecord $rBlocked
     $sk = ConvertTo-FrameLabCellRecord $rSkip
     Assert 'A9 blocked and skipped cells are records with nothing measured' ($bk.Verdict -eq 'blocked' -and -not $bk.Measured -and $null -eq $bk.Motion -and $bk.Reasons[0] -match 'T2360' -and $sk.Verdict -eq 'skipped' -and -not $sk.Measured -and $sk.Reasons[0] -match 'input 2s ago')
+    # T4287: a measured cell with no motion (a bleed-only gesture, aero-snap on
+    # the first live run that measured one) - its motion metrics are null, not
+    # the empty objects a bare $(if ...) leaves, and the chart still draws.
+    $rBleedOnly = Invoke-FrameLabCell -Cell (Get-Cell aero-snap 1) -Driver (New-FakeDriver @{ Motion = $null; Bleed = 3; Frames = @($b1) })
+    # Through results.json, as the report reads it: an AutomationNull value
+    # serialises as {} and comes back a PSCustomObject the [int] cast refuses.
+    $bo = ConvertTo-FrameLabCellRecord $rBleedOnly | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $pj = $p | ConvertTo-Json -Depth 8 | ConvertFrom-Json
+    $chartErr = $null
+    try { $svg = New-FrameLabInteractionChart -Cells @($pj, $bo) } catch { $chartErr = $_.Exception.Message }
+    Assert 'A9b a measured bleed-only cell carries null motion metrics through results.json (never an empty object) and the interaction chart draws over it' (
+        $bo.Measured -and $null -eq $bo.Motion.LongestStall -and $null -eq $bo.Motion.Slots -and $null -eq $bo.Motion.Unlocated -and -not $chartErr -and $svg -match '<svg') "measured=$($bo.Measured) longest=[$($bo.Motion.LongestStall)] type=$(if ($null -ne $bo.Motion.LongestStall) { $bo.Motion.LongestStall.GetType().Name }) chart=$chartErr"
 
     # ---- B. run verdict ----------------------------------------------------------
     'B. run verdict'

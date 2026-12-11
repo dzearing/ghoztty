@@ -134,6 +134,12 @@ public sealed class FsRegion {
     public int[] Slack = new int[4];
     public int GlyphW, GlyphH;
     public int Radius;
+    // T4287: the WINDOW's rounded corner, where this card sits in one. A
+    // restored Windows 11 window clips its corners (8 DIP), so the card's
+    // corner there shows the arc, the shadow and the backdrop. WinCorners is
+    // which of the card's corners (1 TL, 2 TR, 4 BL, 8 BR); the same rule as
+    // Radius, for those corners only.
+    public int WinRadius, WinCorners;
 }
 
 public sealed class FsElement {
@@ -250,11 +256,17 @@ public static class GhozttyFrameScore {
 
     // Outside a rounded card's corner arc (with a 1px anti-alias band)?
     static bool InCornerMask(FsRegion r, int x, int y) {
-        int rad = r.Radius;
-        if (rad <= 0) return false;
-        int cx, cy;
-        if (x < r.Card.X0 + rad) cx = r.Card.X0 + rad; else if (x >= r.Card.X1 - rad) cx = r.Card.X1 - 1 - rad; else return false;
-        if (y < r.Card.Y0 + rad) cy = r.Card.Y0 + rad; else if (y >= r.Card.Y1 - rad) cy = r.Card.Y1 - 1 - rad; else return false;
+        return OutsideArc(r.Card, r.Radius, 15, x, y) || OutsideArc(r.Card, r.WinRadius, r.WinCorners, x, y);
+    }
+
+    // Outside the arc of radius rad at one of box's corners named in corners
+    // (1 TL, 2 TR, 4 BL, 8 BR)?
+    static bool OutsideArc(FsBox b, int rad, int corners, int x, int y) {
+        if (rad <= 0 || corners == 0) return false;
+        int cx, cy, bit;
+        if (x < b.X0 + rad) { cx = b.X0 + rad; bit = 0; } else if (x >= b.X1 - rad) { cx = b.X1 - 1 - rad; bit = 1; } else return false;
+        if (y < b.Y0 + rad) cy = b.Y0 + rad; else if (y >= b.Y1 - rad) { cy = b.Y1 - 1 - rad; bit += 2; } else return false;
+        if ((corners & (1 << bit)) == 0) return false;
         double dx = x - cx, dy = y - cy, lim = rad - 1;
         return dx * dx + dy * dy > lim * lim;
     }

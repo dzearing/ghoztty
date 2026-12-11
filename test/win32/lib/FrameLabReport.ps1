@@ -145,18 +145,21 @@ function ConvertTo-FrameLabCellRecord($Result) {
         $rec.Bleed = [ordered]@{ Frames = [int]$sc.BleedFrames; FindingsByClass = $byClass }
         $mo = $sc.Motion
         $slotGaps = $(if ($v -and $null -ne $v.SlotGaps) { $v.SlotGaps } elseif ($rec.Capture) { $rec.Capture.SlotGaps } else { $null })
-        # SlotGaps sits beside AdvanceRate on purpose (header).
+        # SlotGaps sits beside AdvanceRate on purpose (header). A measured cell
+        # with no motion (a bleed-only gesture) gets nulls, never the empty
+        # object a bare `$(if ...)` leaves behind (T4287: the chart's [int] cast
+        # of one killed the first live run that measured a bleed-only cell).
         $rec.Motion = [ordered]@{
             AdvanceRate = Get-FrameLabNumber $(if ($mo) { $mo.AdvanceRate })
             SlotGaps = $slotGaps
-            Slots = $(if ($mo) { $mo.Slots }); Due = $(if ($mo) { $mo.Due }); Advanced = $(if ($mo) { $mo.Advanced })
-            Stalls = $(if ($mo) { $mo.Stalls }); LongestStall = $(if ($mo) { $mo.LongestStall })
-            StepMean = Get-FrameLabNumber $(if ($mo) { $mo.StepMean }); StepStd = Get-FrameLabNumber $(if ($mo) { $mo.StepStd })
-            StepMin = Get-FrameLabNumber $(if ($mo) { $mo.StepMin }); StepMax = Get-FrameLabNumber $(if ($mo) { $mo.StepMax })
-            MaxCurveDev = Get-FrameLabNumber $(if ($mo) { $mo.MaxCurveDev })
-            LagP50 = Get-FrameLabNumber $(if ($mo) { $mo.LagP50 }); LagP95 = Get-FrameLabNumber $(if ($mo) { $mo.LagP95 })
-            LagSamples = $(if ($mo) { $mo.LagSamples })
-            Reversals = $(if ($mo) { $mo.Reversals }); Unlocated = $(if ($mo) { $mo.Unlocated })
+            Slots = $(if ($mo) { $mo.Slots } else { $null }); Due = $(if ($mo) { $mo.Due } else { $null }); Advanced = $(if ($mo) { $mo.Advanced } else { $null })
+            Stalls = $(if ($mo) { $mo.Stalls } else { $null }); LongestStall = $(if ($mo) { $mo.LongestStall } else { $null })
+            StepMean = Get-FrameLabNumber $(if ($mo) { $mo.StepMean } else { $null }); StepStd = Get-FrameLabNumber $(if ($mo) { $mo.StepStd } else { $null })
+            StepMin = Get-FrameLabNumber $(if ($mo) { $mo.StepMin } else { $null }); StepMax = Get-FrameLabNumber $(if ($mo) { $mo.StepMax } else { $null })
+            MaxCurveDev = Get-FrameLabNumber $(if ($mo) { $mo.MaxCurveDev } else { $null })
+            LagP50 = Get-FrameLabNumber $(if ($mo) { $mo.LagP50 } else { $null }); LagP95 = Get-FrameLabNumber $(if ($mo) { $mo.LagP95 } else { $null })
+            LagSamples = $(if ($mo) { $mo.LagSamples } else { $null })
+            Reversals = $(if ($mo) { $mo.Reversals } else { $null }); Unlocated = $(if ($mo) { $mo.Unlocated } else { $null })
             Misses = @($sc.MotionMisses | Where-Object { $_ })
         }
     }

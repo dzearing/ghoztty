@@ -79,6 +79,14 @@ public sealed class GfsEdge {
     // started inside a pane of a ratio split is still inside it after the
     // window has been resized as well as moved (a maximize, a snap).
     public string CarryX, CarryY, CarryX2, CarryY2;
+    // T4287: Shade > 0 (a backdrop edge): a pixel that is the backdrop DARKENED -
+    // every channel the same fraction k of Color's, Shade <= k <= 1, within
+    // Tol - is still backdrop. A restored Windows 11 window casts a DWM shadow
+    // over what is behind it (to about 0.4x at its darkest), and a scan that
+    // stopped at the shadow put the window's edge 22-75 px past its frame.
+    // The window's own border is not a darkening of the backdrop, so the scan
+    // still stops on it.
+    public double Shade;
     // Position is a pixel BOUNDARY: scanning upward it is the found pixel's
     // coordinate (where the thing starts); scanning downward it is one past it
     // (an exclusive right/bottom bound). So window-right scanned in from the
@@ -102,6 +110,7 @@ public sealed class GfsCard {
     public int CellW, CellH;
     public int PadL, PadT, PadR = -1, PadB = -1;   // -1: same as the opposite side
     public int Scale = 2, Radius;
+    public int WinRadius, WinCorners;             // T4287: FsRegion's, the window's rounded corners
     public string[] Anchor = new string[4];       // L T R B: an edge name, or null = fixed
     public int[] Offset = new int[4];             // side = edge + Offset (fixed: the coordinate)
     public FsBox Still;                           // the pane as Calibrate measured it
@@ -176,7 +185,7 @@ public sealed class GfsSceneScorer {
             for (int i = from; step > 0 ? i <= to : i >= to; i += step) {
                 if (i < 0 || i >= (e.Vertical ? f.W : f.H)) continue;
                 int px = e.Vertical ? f.At(i, line) : f.At(line, i);
-                bool near = GhozttyFrameScore.Near(px, e.Color, e.Tol);
+                bool near = GhozttyFrameScore.Near(px, e.Color, e.Tol) || (e.Shade > 0 && Shaded(px, e.Color, e.Shade, e.Tol));
                 if (e.Until && !seen) {
                     if (near) seen = true;
                     else {
@@ -193,6 +202,21 @@ public sealed class GfsSceneScorer {
         open = opened * 2 > e.Lines.Length;
         found.Sort();
         return found[found.Count / 2];
+    }
+
+    // Is px the colour c darkened: one k in [minK, 1] with every channel of px
+    // within tol of k times c's?
+    public static bool Shaded(int px, int c, double minK, int tol) {
+        double lo = minK, hi = 1.0;
+        for (int sh = 16; sh >= 0; sh -= 8) {
+            int v = (px >> sh) & 255, b = (c >> sh) & 255;
+            if (b == 0) { if (v > tol) return false; continue; }
+            double k0 = (double)(v - tol) / b, k1 = (double)(v + tol) / b;
+            if (k0 > lo) lo = k0;
+            if (k1 < hi) hi = k1;
+            if (lo > hi) return false;
+        }
+        return true;
     }
 
     public double[] LocateAll(FsFrame f) { bool[] open; return LocateAll(f, out open); }
@@ -275,7 +299,7 @@ public sealed class GfsSceneScorer {
     public FsRegion RegionFor(GfsCard c, FsBox pane) {
         var r = new FsRegion();
         r.Name = c.Name; r.Card = pane; r.Bg = c.Bg; r.Ring = c.Ring; r.Glyph = c.Glyph;
-        r.Extra = c.Extra; r.Radius = c.Radius;
+        r.Extra = c.Extra; r.Radius = c.Radius; r.WinRadius = c.WinRadius; r.WinCorners = c.WinCorners;
         if (c.Ring < 0 || c.CellW <= 0 || c.CellH <= 0) { r.Glyph = -1; return r; }
         int cols = Math.Max(0, (pane.W - c.PadL - PadR(c)) / c.CellW);
         int rows = Math.Max(0, (pane.H - c.PadT - PadB(c)) / c.CellH);
@@ -587,6 +611,9 @@ function New-FrameLabSceneEdge {
         [string]$CarryY,
         [string]$CarryX2,
         [string]$CarryY2,
+        # T4287: a backdrop edge's scan reads the backdrop darkened to this
+        # fraction of itself (a DWM shadow) as backdrop still; 0 = off.
+        [double]$Shade = 0,
         [int]$Tol = 8
     )
     Import-FrameLabScene
@@ -595,6 +622,11 @@ function New-FrameLabSceneEdge {
     $e.Name = $Name; $e.Kind = $Kind; $e.Lines = $Lines; $e.From = $From; $e.To = $To
     $e.Color = $Color; $e.Until = [bool]$Backdrop -or [bool]$Until; $e.Vertical = [bool]$Vertical; $e.Tol = $Tol
     $e.Open = [bool]$Open
+    if ($Shade -gt 0) {
+        if (-not $Backdrop) { throw "New-FrameLabSceneEdge: -Shade is for a backdrop edge ($Name)" }
+        if ($Shade -ge 1) { throw "New-FrameLabSceneEdge: -Shade is a fraction below 1 ($Name)" }
+        $e.Shade = $Shade
+    }
     if ($CarryX) { $e.CarryX = $CarryX }
     if ($CarryY) { $e.CarryY = $CarryY }
     if ($CarryX2) { if (-not $CarryX) { throw "New-FrameLabSceneEdge: -CarryX2 needs -CarryX ($Name)" }; $e.CarryX2 = $CarryX2 }
@@ -617,7 +649,11 @@ function New-FrameLabSceneCard {
         [int]$PadRight = -1,
         [int]$PadBottom = -1,
         [int]$Scale = 2,
-        [string]$Name
+        [string]$Name,
+        # T4287: the window's corner radius (px) and which of this card's
+        # corners sit in a window corner (1 TL, 2 TR, 4 BL, 8 BR).
+        [int]$WinRadius = 0,
+        [int]$WinCorners = 0
     )
     Import-FrameLabScene
     if ($Anchor.Count -ne 4) { throw 'New-FrameLabSceneCard: -Anchor is four edge names (L T R B), empty for a fixed side' }
@@ -627,6 +663,7 @@ function New-FrameLabSceneCard {
     $c.Bg = $colors.Bg; $c.Ring = $colors.Ring; $c.Glyph = $colors.Glyph
     $c.Extra = [int[]]$Extra
     $c.PadR = $PadRight; $c.PadB = $PadBottom; $c.Scale = $Scale
+    $c.WinRadius = $WinRadius; $c.WinCorners = $WinCorners
     $c.Anchor = [string[]]@($Anchor | ForEach-Object { if ($_) { $_ } else { $null } })
     return $c
 }
