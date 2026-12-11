@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-11T00:52:01-08:00",
-    "commit":  "55b3b71b82",
+    "generated":  "2026-12-11T02:51:32-08:00",
+    "commit":  "c2f24d3f69",
     "uncommitted":  [
-                        "test/win32/pane-header.ps1"
+                        "test/win32/frame-lab.ps1",
+                        "test/win32/lib/FrameLabDriver.ps1",
+                        "test/win32/lib/FrameLabLiveScene.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -196,7 +198,7 @@
                   "test/win32/fork-identity.ps1":  "df30a89bb4f346f495f6c7ab761ed0e43bb6345750252150eb6059cf8b2c6c28",
                   "test/win32/frame-capture.ps1":  "4054614c3c30c046e6eea812b4e1c9588c4f72088d149f72522efd49b6f002d7",
                   "test/win32/frame-clock.ps1":  "13ca72073810fb9b5d0eca9ca7972be167c572ed0fdbe749f7fb31dc9bb2da57",
-                  "test/win32/frame-lab.ps1":  "f65c8c8e6f64caf6bd73c7abdc31a395964c62503288f9bd85e3b5eea2d5a26e",
+                  "test/win32/frame-lab.ps1":  "b245d1613acc8a6b716a86b15151cf59f39bdf03739af83bd70108d92cf52621",
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
                   "test/win32/frame-lab-catalogue.ps1":  "1a16b767b2243eef1d234f53538e958c42bf77fcd2365d7690573ea3228d5703",
                   "test/win32/frame-lab-input.ps1":  "de579a3748a6137b0a2c9a6f6f098825ec89d9c66dff2fb316e9fcfe66a6f3ad",
@@ -321,9 +323,9 @@
                   "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
                   "test/win32/lib/FrameLabCatalogue.ps1":  "a7f1cc92b0b7c69993ed3191b3510a44f0bf1f8c4222d15cd67502a79416ee26",
-                  "test/win32/lib/FrameLabDriver.ps1":  "aa6b661ef5e00f84e7fa35b45d3d57657566ec690c06d86fc9e4330c766dcfff",
+                  "test/win32/lib/FrameLabDriver.ps1":  "26d90c21b0c6c93cd4aaecce5489bb0681656de5f5c08751b3afd388e1422344",
                   "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441",
-                  "test/win32/lib/FrameLabLiveScene.ps1":  "a3b7b2d008c0a28113f6658b0b6672810216857e365948d7136deea1266fe0cd",
+                  "test/win32/lib/FrameLabLiveScene.ps1":  "6585b260095ae77075370d989e92efd4b1ff1693b9a666470bc61ea2eea780fc",
                   "test/win32/lib/FrameLabReport.ps1":  "ef71f0b8dfc91278328690dbdac7c9f507fe467a1906bc681dfd9d57bfe4f8ed",
                   "test/win32/lib/FrameLabScene.ps1":  "a3b63160c9c0b1229e7aae3241a49f3d8f51a8ba588735059926b22f1f7670e7",
                   "test/win32/lib/FrameLabTrigger.ps1":  "54c96e6dadb8710ade1d663dffe70085def839d8342aeecebfb865ba7880fcc5",

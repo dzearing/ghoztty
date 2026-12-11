@@ -142,6 +142,19 @@ public static class GflWin {
     // a maximizing cell's maximized still frame; and whether it is maximized.
     public static bool Maximize(IntPtr h, bool on) { ShowWindow(h, on ? 3 : 9); return IsZoomed(h) == on; }
     public static bool Zoomed(IntPtr h) { return IsZoomed(h); }
+    // T2395: un-maximize WITHOUT activating (SW_SHOWNOACTIVATE): SW_RESTORE
+    // made the launched window take the foreground.
+    public static bool Unzoom(IntPtr h) { ShowWindow(h, 4); return !IsZoomed(h); }
+
+    // T2395: park the pointer at x,y (physical) before a still frame, so a
+    // pointer the previous cell's drag left over the new window's right strip
+    // cannot hold its overlay scrollbar lit in the still.
+    [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    public static bool Park(int x, int y) {
+        var old = Aware();
+        try { return SetCursorPos(x, y); }
+        finally { Restore(old); }
+    }
 
     // T2784: who has the keyboard (a key-chord trigger goes there).
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
@@ -650,7 +663,12 @@ function New-FrameLabLiveDriver {
         $null = New-Item -ItemType Directory -Force -Path (Join-Path $prof 'ghoztty')
         [IO.File]::WriteAllText((Join-Path $prof 'ghoztty\pane_sidebar-debug'), (Get-FrameLabSidebarPref $Cell.Sidebar))
         $conf = Join-Path $dir 'config'
-        $lines = (Get-FrameLabThemeConfig $Cell.Theme) + @('confirm-close-surface = false', 'undo-timeout = 0')
+        # T2395: unfocused-split-opacity = 1 - Ghostty dims every pane but the
+        # focused one (0.7 by default), so a 4- or 9-pane cell's other cards
+        # drew their rings in a darker colour than the card's and the scene
+        # could not find them (first live run, 2026-12-11: "card p2: ring
+        # colour not on the still frame"). The lab measures motion, not dimming.
+        $lines = (Get-FrameLabThemeConfig $Cell.Theme) + @('confirm-close-surface = false', 'undo-timeout = 0', 'unfocused-split-opacity = 1')
         $outs = @(1..$Cell.Panes | ForEach-Object { Join-Path $dir "card$_.txt" })
         # T2784: a pane the trigger adds (split-close's split, tab-switch's
         # second tab) runs the config's `command` - every surface after the
@@ -700,8 +718,15 @@ function New-FrameLabLiveDriver {
         $reach = 240 + 48 + 16
         $w = [math]::Min((Get-TestChromeDip $dip[0] $scale), $work[2] - $reach - (Get-TestChromeDip 80 $scale))
         $h = [math]::Min((Get-TestChromeDip $dip[1] $scale), $work[3] - $reach - (Get-TestChromeDip 60 $scale))
+        # T2395: the app can open maximized (every cell of the first live run
+        # logged cause=maximized at launch), and SetWindowPos on a zoomed
+        # window resizes it but leaves it zoomed - so a caption double-click
+        # RESTORED it, to a normal rect the lab never chose, instead of
+        # maximizing it. Restore first; a cell still zoomed after is a problem.
+        if ([GflWin]::Zoomed($top)) { [void][GflWin]::Unzoom($top) }
         [void][GflWin]::Place($top, $work[0] + (Get-TestChromeDip 80 $scale), $work[1] + (Get-TestChromeDip 60 $scale), $w, $h)
         Start-Sleep -Milliseconds 500
+        if ([GflWin]::Zoomed($top)) { $launched.Problems += 'the app window is still maximized after the lab restored and placed it'; return $launched }
 
         $launched.Scale = $scale
         $first = $null
@@ -773,6 +798,16 @@ function New-FrameLabLiveDriver {
         $cap = $Gesture.CaptureRect
         $spec = New-FrameLabCellSceneSpec -Interaction $Cell.Interaction -Geometry $Launched.Geometry -CaptureRect $cap
         if (@($spec.Unsupported).Count) { return & $no @($spec.Unsupported) }
+        # T2395: the pointer is wherever the previous cell's drag left it, and
+        # an overlay scrollbar stays lit for as long as the pointer hovers its
+        # strip (first live run, 2026-12-11: a divider drag ended over the next
+        # cell's right edge and both of its stills read "right ring 10px, expected
+        # 12"). Park it on the caption point, clear of tabs and buttons, and wait
+        # out the scrollbar's 1 s idle and its fade before anything is captured.
+        [void][GflWin]::Park([int]$Launched.Geometry.CaptionX, [int]$Launched.Geometry.Caption)
+        Set-FrameLabOwnInput
+        # settle: the product's own timer is the subject - Scrollbar.zig's IDLE_DELAY_MS (1000) before the fade starts; the 400 ms below covers the 128 ms fade
+        Start-Sleep -Milliseconds 1000
         try { $Launched.Backdrop = Show-FrameLabBackdrop -Rect $cap -Below $Launched.Top }
         catch { return & $no @("backdrop: $($_.Exception.Message)") }
         Start-Sleep -Milliseconds 400

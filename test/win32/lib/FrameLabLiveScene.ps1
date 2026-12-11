@@ -244,7 +244,41 @@ public sealed class GflBackdrop : IDisposable {
         }
     }
 
+    // T2395: a flickering patch for the WGC-drop control (frame-lab.ps1 C).
+    // WGC delivers a frame only when the screen under it changes, and a
+    // still desktop (the night window's usual state) gave the control 9
+    // frames in 2 s, so the stall planted at frame 60 never ran. Alternates
+    // the fill between Color and color2 every periodMs, from a thread of its
+    // own, until Dispose.
+    [DllImport("user32.dll")] static extern bool RedrawWindow(IntPtr h, IntPtr rc, IntPtr rgn, uint f);
+    IntPtr brush2;
+    Thread anim;
+    volatile bool animating;
+    public void Animate(int color2, int periodMs) {
+        if (Hwnd == IntPtr.Zero || anim != null) return;
+        uint bgr = (uint)(((color2 & 0xFF) << 16) | (color2 & 0xFF00) | ((color2 >> 16) & 0xFF));
+        brush2 = CreateSolidBrush(bgr);
+        animating = true;
+        IntPtr h = Hwnd; IntPtr a = brush, b2 = brush2;
+        anim = new Thread(() => {
+            bool alt = false;
+            while (animating) {
+                alt = !alt;
+                lock (brushes) { if (!brushes.ContainsKey(h.ToInt64())) break; brushes[h.ToInt64()] = alt ? b2 : a; }
+                RedrawWindow(h, IntPtr.Zero, IntPtr.Zero, 0x1 | 0x100);   // RDW_INVALIDATE | RDW_UPDATENOW
+                Thread.Sleep(Math.Max(1, periodMs));
+            }
+        });
+        anim.IsBackground = true;
+        anim.Start();
+    }
+
     public void Dispose() {
+        if (anim != null) {
+            animating = false; anim.Join(2000); anim = null;
+            lock (brushes) { if (brushes.ContainsKey(Hwnd.ToInt64())) brushes[Hwnd.ToInt64()] = brush; }
+        }
+        if (brush2 != IntPtr.Zero) { DeleteObject(brush2); brush2 = IntPtr.Zero; }
         if (Hwnd != IntPtr.Zero) {
             PostMessageW(Hwnd, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             if (th != null) th.Join(2000);

@@ -499,9 +499,18 @@ try {
             '  SKIP C: Windows.Graphics.Capture is not supported on this box'
             $script:skipped++
         } else {
-            $s = Start-FrameCapture -X $c.X -Y $c.Y -W 320 -H 240 -SampleEvery 0 -Buffers 1 -Duplication -StallAtFrame 60 -StallMs 100
-            Start-Sleep -Seconds 2
-            $res = Stop-FrameCapture -Session $s
+            # T2395: WGC delivers a frame only when the screen under it
+            # changes; over a still desktop the first live run got 9 frames in
+            # 2 s and the stall planted at frame 60 never ran. A topmost,
+            # never-activated patch flickering under the capture gives it a
+            # present every vblank.
+            $flick = Show-FrameLabBackdrop -Rect ([pscustomobject]@{ X = $c.X; Y = $c.Y; W = 320; H = 240 }) -Below ([IntPtr](-1))
+            $flick.Animate(0x2040C0, 4)
+            try {
+                $s = Start-FrameCapture -X $c.X -Y $c.Y -W 320 -H 240 -SampleEvery 0 -Buffers 1 -Duplication -StallAtFrame 60 -StallMs 100
+                Start-Sleep -Seconds 2
+                $res = Stop-FrameCapture -Session $s
+            } finally { $flick.Dispose() }
             $st = $res.Stats
             "    stats: hz=$($st.RefreshHz) buffers=$($st.Buffers) captured=$($st.Captured) slot_gaps=$($st.SlotGaps) stall_ms={0:F1} dda_note=$($st.DdaNote)" -f (($st.StallQpc1 - $st.StallQpc0) * 1000.0 / [math]::Max(1, $st.QpcFrequency))
             "    account: $($res.Account)"
@@ -538,9 +547,9 @@ try {
             $runDir = Join-Path $repo "temp\frame-lab\$stamp"
             $commit = (& git -C $repo rev-parse --short HEAD 2>$null)
             "    monitor at $mon% ($dpi0 dpi); $($cells.Count) cell(s), $(@($cells | Where-Object { $_.Blocked }).Count) blocked; results in $runDir"
-            $live = Invoke-FrameLabLiveRun -Cells $cells -Exe $exe -RunDir $runDir -Commit $commit -Busy:$Busy `
+            $liveRun = Invoke-FrameLabLiveRun -Cells $cells -Exe $exe -RunDir $runDir -Commit $commit -Busy:$Busy `
                 -Note $(if ($Matrix) { 'matrix' } else { 'one cell per pointer interaction' })
-            $byId = @{}; foreach ($x in $live.Raw) { $byId[$x.Id] = $x }
+            $byId = @{}; foreach ($x in $liveRun.Raw) { $byId[$x.Id] = $x }
 
             $runnable = @($cells | Where-Object { -not $_.Blocked })
             $noVerdict = @($runnable | Where-Object { $byId[$_.Id].Verdict.Verdict -notin 'pass', 'fail', 'incomplete' })
@@ -560,14 +569,14 @@ try {
             $dpi1 = [GflWin]::PrimaryDpi()
             Assert 'D4 a cell at a DPI the monitor is not at reads blocked, and the display scaling was never touched' (
                 $blocked.Count -gt 0 -and @($blocked | Where-Object { $byId[$_.Id].Verdict.Verdict -ne 'blocked' }).Count -eq 0 -and $dpi1 -eq $dpi0) "blocked=$($blocked.Count) dpi $dpi0 -> $dpi1"
-            Assert 'D5 the results JSON passes Test-FrameLabResults' $live.Test.Ok (($live.Test.Problems) -join '; ')
-            $html = $(if (Test-Path $live.Html) { [IO.File]::ReadAllText($live.Html) } else { '' })
-            $worst = Get-FrameLabWorstFrames -Results ([IO.File]::ReadAllText($live.Path) | ConvertFrom-Json)
+            Assert 'D5 the results JSON passes Test-FrameLabResults' $liveRun.Test.Ok (($liveRun.Test.Problems) -join '; ')
+            $html = $(if (Test-Path $liveRun.Html) { [IO.File]::ReadAllText($liveRun.Html) } else { '' })
+            $worst = Get-FrameLabWorstFrames -Results ([IO.File]::ReadAllText($liveRun.Path) | ConvertFrom-Json)
             Assert 'D6 the HTML report renders, with the worst frames outlined when any frame bled' (
                 $html -match 'Frame lab report' -and ($worst.Count -eq 0 -or $html -match 'class="find"')) "worst=$($worst.Count) bytes=$($html.Length)"
-            "    run verdict: $($live.Results.Verdict) $(($live.Results.Counts.GetEnumerator() | Where-Object { $_.Value } | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')"
-            "    results: $($live.Path)"
-            "    report:  $($live.Html)"
+            "    run verdict: $($liveRun.Results.Verdict) $(($liveRun.Results.Counts.GetEnumerator() | Where-Object { $_.Value } | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')"
+            "    results: $($liveRun.Path)"
+            "    report:  $($liveRun.Html)"
         }
     }
 
@@ -581,14 +590,15 @@ finally {
 # T2657: two guards. `frame-lab` is section A and stamps from a sweep's plain
 # run, whose only skip is the by-design live opt-out; any OTHER skip (a real
 # gap in A) still blocks it. `frame-lab-live` (advisory) stamps only from a
-# full green -Live run - B, C and the default D, nothing skipped.
+# full green -Live run - B, C and the default D (never -Matrix, which skips
+# D2/D3), nothing skipped.
 if ($script:failures -eq 0) {
     $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     if (($script:skipped - $script:liveOptOut) -eq 0) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard frame-lab -Repo $repo 2>&1 | ForEach-Object { "  $_" }
     }
-    if ($Live -and -not $PureOnly -and -not $NoMatrix -and $script:skipped -eq 0) {
+    if ($Live -and -not $PureOnly -and -not $NoMatrix -and -not $Matrix -and $script:skipped -eq 0) {
         & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
             update -Guard frame-lab-live -Repo $repo 2>&1 | ForEach-Object { "  $_" }
     }
