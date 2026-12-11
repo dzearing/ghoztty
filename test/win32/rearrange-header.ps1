@@ -111,6 +111,11 @@ try {
             '--config-default-files=false',
             '--session-persistence=false',
             '--window-show-tab-bar=always',
+            # T4273: this oracle is rearrange mode's OWN header, which only
+            # shows without the always-on pane header (Mac pins it off the
+            # same way in its grab-handle suites). pane-header.ps1 covers
+            # the header that is on by default.
+            '--macos-pane-header=false',
             '--keybind=ctrl+shift+f9=toggle_rearrange_mode')
     }
     if (-not $ExePath) { $sp.StdErr = $errlog }

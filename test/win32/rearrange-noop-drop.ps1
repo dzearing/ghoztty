@@ -134,7 +134,7 @@ try {
     $sp = @{
         Exe = $exe
         Arguments = @(
-            '--config-default-files=false',
+            '--config-default-files=false', '--macos-pane-header=false',
             '--macos-pane-style=flat',
             '--session-persistence=false',
             '--window-show-tab-bar=always',

@@ -266,6 +266,8 @@ pub const panes: Page = .{
         } },
         .{ .rows = &.{
             .{ .key = "macos-pane-glass", .label = "Glass panes", .control = .toggle, .enabled_when = .{ .key = "macos-pane-style", .equals = "elevated", .reason = "Elevated style only" } },
+            // T4273, Mac SettingsPages.panes, row for row.
+            .{ .key = "macos-pane-header", .label = "Pane headers and tabs", .control = .toggle },
             .{ .key = "unfocused-split-opacity", .label = "Dim unfocused panes", .control = .{ .slider = .{ .min = 0.15, .max = 1, .step = 0.05, .inverted = true } } },
             .{ .key = "unfocused-split-fill", .label = "Dimming color", .control = .{ .color = .{ .none_label = "Background" } } },
             .{ .key = "split-divider-color", .label = "Divider color", .control = .{ .color = .{ .none_label = "Automatic" } }, .enabled_when = .{ .key = "macos-pane-style", .equals = "flat", .reason = "Flat style only" } },

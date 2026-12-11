@@ -371,7 +371,7 @@ try {
     $script:errlog = Join-Path $tmp 'app-stderr.log'
     if ($ReorderStepped) { $env:GHOZTTY_DEBUG_SIDEBAR_REORDER_STEPPED = '1' }
     try {
-        $app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments @('--session-persistence=false', '--macos-pane-style=flat')
+        $app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments @('--session-persistence=false', '--macos-pane-style=flat', '--macos-pane-header=false')
     } finally {
         Remove-Item Env:GHOZTTY_DEBUG_SIDEBAR_REORDER_STEPPED -ErrorAction SilentlyContinue
     }

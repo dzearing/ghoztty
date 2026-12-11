@@ -77,7 +77,7 @@ function Stop-AppOnly { [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 900
 # The same arguments on every launch: the relaunch has to read the manifest the
 # first launch wrote, and the keybind is how rearrange mode is entered.
 $appArgs = @(
-    '--config-default-files=false',
+    '--config-default-files=false', '--macos-pane-header=false',
     '--window-show-tab-bar=always',
     '--keybind=ctrl+shift+f9=toggle_rearrange_mode')
 

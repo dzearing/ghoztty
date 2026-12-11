@@ -61,13 +61,31 @@ pub const Metrics = struct {
     rule: i32,
 
     pub fn forScale(scale: f32) Metrics {
-        return .{
-            .height = scaled(24, scale),
-            .pad = scaled(8, scale),
-            .gap = scaled(6, scale),
-            .grip = scaled(12, scale),
-            .button = scaled(20, scale),
-            .rule = scaled(1, scale),
+        return forStyle(.rearrange, scale);
+    }
+
+    /// The metrics for one of the two headers this module lays out (T4273).
+    /// The always-on pane header is Mac's `PaneHeaderMetrics`: a 30pt band,
+    /// its leading box holding the pane's kind glyph (14pt, the sidebar
+    /// row's icon) where rearrange mode's grip sits.
+    pub fn forStyle(style: Style, scale: f32) Metrics {
+        return switch (style) {
+            .rearrange => .{
+                .height = scaled(24, scale),
+                .pad = scaled(8, scale),
+                .gap = scaled(6, scale),
+                .grip = scaled(12, scale),
+                .button = scaled(20, scale),
+                .rule = scaled(1, scale),
+            },
+            .pane => .{
+                .height = scaled(30, scale),
+                .pad = scaled(10, scale),
+                .gap = scaled(6, scale),
+                .grip = scaled(14, scale),
+                .button = scaled(20, scale),
+                .rule = scaled(1, scale),
+            },
         };
     }
 
@@ -84,6 +102,42 @@ pub const Metrics = struct {
         return self.height * 2;
     }
 };
+
+/// Which header a pane wears (T4273).
+///
+/// - `rearrange`: the header rearrange mode grows (T1530, Mac
+///   `PaneHeaderView`): grip, title, pop-out button.
+/// - `pane`: the header every pane wears while `macos-pane-header` is on
+///   (Mac `PaneHeaderBar`, e7db2f5264): kind glyph, title with its dim
+///   directory, close button. With it on, rearrange mode needs no header of
+///   its own, so this one wins whenever both apply (`styleFor`).
+pub const Style = enum { rearrange, pane };
+
+/// Which header the panes wear, or null for none: the pane header whenever
+/// the setting is on, else rearrange mode's while that mode is on.
+pub fn styleFor(pane_header: bool, rearrange_mode: bool) ?Style {
+    if (pane_header) return .pane;
+    if (rearrange_mode) return .rearrange;
+    return null;
+}
+
+/// What a click that never travelled does on a header (T4273). On the pane
+/// header it focuses the pane - Mac's `PaneHeaderCommands.focus`; on
+/// rearrange mode's header it does nothing, as before.
+pub fn clickFocuses(style: Style) bool {
+    return style == .pane;
+}
+
+/// The dim second part of a pane header's title (Mac
+/// `PaneHeaderText.secondary`): the directory, dropped when it only repeats
+/// the title (a shell that titles itself by its directory) or is empty.
+pub fn secondary(title: []const u8, dir: ?[]const u8) ?[]const u8 {
+    const d = std.mem.trim(u8, dir orelse return null, " \t");
+    if (d.len == 0) return null;
+    const t = std.mem.trim(u8, title, " \t");
+    if (std.ascii.eqlIgnoreCase(d, t)) return null;
+    return d;
+}
 
 fn scaled(points: i32, scale: f32) i32 {
     const v: f32 = @round(@as(f32, @floatFromInt(points)) * scale);
@@ -382,4 +436,42 @@ test "T1530: two stacked panes each get their own band, at their own top" {
     // A point in the lower pane's band is not in the upper pane's.
     try testing.expectEqual(Hit.none, hitTest(lt, 400, 310));
     try testing.expectEqual(Hit.drag, hitTest(lb, 400, 310));
+}
+
+test "T4273: the pane header is 30pt, taller than rearrange mode's 24pt" {
+    try testing.expectEqual(@as(i32, 30), Metrics.forStyle(.pane, 1.0).height);
+    try testing.expectEqual(@as(i32, 45), Metrics.forStyle(.pane, 1.5).height);
+    try testing.expectEqual(Metrics.forScale(1.0), Metrics.forStyle(.rearrange, 1.0));
+    const slot: Rect = .{ .left = 0, .top = 0, .right = 800, .bottom = 600 };
+    try testing.expectEqual(@as(i32, 30), inset(slot, Metrics.forStyle(.pane, 1.0)));
+}
+
+test "T4273: the pane header wins over rearrange mode's, and neither shows by default" {
+    try testing.expectEqual(@as(?Style, .pane), styleFor(true, false));
+    try testing.expectEqual(@as(?Style, .pane), styleFor(true, true));
+    try testing.expectEqual(@as(?Style, .rearrange), styleFor(false, true));
+    try testing.expectEqual(@as(?Style, null), styleFor(false, false));
+}
+
+test "T4273: a click on the pane header focuses; on rearrange mode's it does not" {
+    try testing.expect(clickFocuses(.pane));
+    try testing.expect(!clickFocuses(.rearrange));
+}
+
+test "T4273: the dim directory is dropped when it only repeats the title" {
+    try testing.expectEqualStrings("~/src", secondary("vim", "~/src").?);
+    try testing.expectEqual(@as(?[]const u8, null), secondary("~/src", "~/src"));
+    try testing.expectEqual(@as(?[]const u8, null), secondary("C:/Work", "c:/work"));
+    try testing.expectEqual(@as(?[]const u8, null), secondary("vim", null));
+    try testing.expectEqual(@as(?[]const u8, null), secondary("vim", "  "));
+}
+
+test "T4273: the pane header's glyph, title and close button keep their order" {
+    const m = Metrics.forStyle(.pane, 1.0);
+    const l = layout(.{ .left = 0, .top = 0, .right = 600, .bottom = 400 }, m).?;
+    try testing.expect(l.grip.right <= l.title.left);
+    try testing.expect(l.title.right <= l.button.left);
+    try testing.expectEqual(@as(i32, 600 - 10), l.button.right);
+    try testing.expectEqual(Hit.button, hitTest(l, l.button.left + 2, l.button.top + 2));
+    try testing.expectEqual(Hit.drag, hitTest(l, l.title.left + 2, 15));
 }

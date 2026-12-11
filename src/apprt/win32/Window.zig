@@ -257,6 +257,7 @@ const caption_layout = @import("caption_layout.zig");
 const frame_size = @import("frame_size.zig");
 const icon_button = @import("icon_button.zig");
 const icon_paint = @import("icon_button_paint.zig");
+const sidebar_symbol_dc = @import("sidebar_symbol_dc.zig");
 const type_ramp = @import("type_ramp.zig");
 const remote_pill = @import("remote_pill.zig");
 const session_disconnect = @import("session_disconnect.zig");
@@ -864,6 +865,9 @@ applied_pane_style: pane_elevation.Style = .elevated,
 /// The pane minimum the current layout was computed for (T2587), so a reload
 /// that changes `macos-pane-min-width` / `-height` relayouts.
 applied_pane_minimum: pane_stack_layout.Metrics.Minimum = .{},
+/// Whether the current layout was computed with the pane header on (T4273),
+/// so a reload that flips `macos-pane-header` resizes every pane once.
+applied_pane_header: bool = false,
 /// The focused-pane glow (T1834): the pane it is moving to, the pane it is
 /// leaving, and when the move started. Compared by address against the
 /// grid's live slots and never dereferenced, so a pane closed mid-fade
@@ -2308,7 +2312,10 @@ pub fn onConfigChange(self: *Window) void {
     // So does `macos-pane-min-width` / `-height` (T2587): a new minimum can
     // stack a row or bring one back out, which is a relayout too.
     if (self.paneStyle() != self.applied_pane_style or
-        !std.meta.eql(self.paneMinimum(), self.applied_pane_minimum))
+        !std.meta.eql(self.paneMinimum(), self.applied_pane_minimum) or
+        // `macos-pane-header` (T4273): the band is real layout space, so a
+        // flip resizes every terminal once, as on Mac.
+        self.paneHeaderOn() != self.applied_pane_header)
     {
         self.layoutSplits();
         self.invalidateContentArea();
@@ -5697,6 +5704,11 @@ pub const RearrangeDrag = struct {
     /// brings the pane forward (T2109).
     blade: bool = false,
 
+    /// The drag started on a pane HEADER's band (T4273): a press that never
+    /// travels is a click on the header, which focuses the pane on the pane
+    /// header (`rearrange_header.clickFocuses`).
+    header: bool = false,
+
     /// The drag started on one of this window's pane sidebar rows (T2303, Mac
     /// 0a547522d `isListDrag`): a LIST drag. The pointer is held to this
     /// window's sidebar (`pane_drop.listTarget`), so the row lands level with
@@ -6081,7 +6093,9 @@ pub fn grabHandleProbe(self: *Window, pt: w32.POINT, handle_hwnd: w32.HWND) Pane
     var probe: PaneGrabHandle.Probe = .{
         .over_window = true,
         .suppressed = pane_grab_handle.suppressed(
-            self.rearrange_mode,
+            // Any header stands the handle down: the band IS the drag
+            // handle (T4273, Mac `SurfaceGrabHandle` under the pane header).
+            self.headerStyle() != null,
             self.tab_hero_active[self.active_tab],
             self.is_fullscreen,
             self.visibleLeafCount(self.active_tab),
@@ -7113,6 +7127,14 @@ fn endRearrangeDrag(self: *Window, commit: bool) void {
     // the pane comes forward.
     if (commit and !d.active and d.blade) {
         if (self.paneInActiveTab(d.view)) self.bringForward(d.view);
+        return;
+    }
+    // A header pressed and released without travelling is a click (T4273):
+    // the pane header focuses its pane, synchronously (Mac
+    // `PaneHeaderCommands.focus`).
+    if (commit and !d.active and d.header) {
+        if (self.headerStyle()) |st| if (rearrange_header.clickFocuses(st) and self.paneInActiveTab(d.view))
+            self.paneHeaderFocus(d.view);
         return;
     }
     if (!commit or !d.active) return;
@@ -8546,7 +8568,24 @@ fn popOutPane(self: *Window, view: *PaneView) void {
 }
 
 fn rearrangeMetrics(self: *const Window) rearrange_header.Metrics {
-    return rearrange_header.Metrics.forScale(self.scale);
+    return rearrange_header.Metrics.forStyle(self.headerStyle() orelse .rearrange, self.scale);
+}
+
+/// Whether every pane wears the pane header (T4273): Mac's
+/// `macos-pane-header`, read under the same key as the other `macos-pane-*`
+/// settings (T1831), default on. The quick terminal has one pane and no
+/// rearranging, so it keeps its bare look.
+fn paneHeaderOn(self: *const Window) bool {
+    if (self.is_quick_terminal) return false;
+    return self.app.config.@"macos-pane-header";
+}
+
+/// Which header the panes wear now, or null for none (T4273): the pane
+/// header while the setting is on - rearrange mode then needs none of its
+/// own - else rearrange mode's while that mode is on. The one question every
+/// header site asks, so layout, paint and hit test cannot disagree.
+fn headerStyle(self: *const Window) ?rearrange_header.Style {
+    return rearrange_header.styleFor(self.paneHeaderOn(), self.rearrange_mode);
 }
 
 fn toHeaderRect(r: w32.RECT) rearrange_header.Rect {
@@ -8559,7 +8598,7 @@ fn toHeaderRect(r: w32.RECT) rearrange_header.Rect {
 /// which is what stops a reserved-but-unpainted band (dead window background
 /// that still eats clicks) from being representable — see the module header.
 fn rearrangeHeaderFor(self: *const Window, slot: w32.RECT) ?rearrange_header.Layout {
-    if (!self.rearrange_mode) return null;
+    if (self.headerStyle() == null) return null;
     if (self.tab_count > 0 and self.tab_hero_active[self.active_tab]) return null;
     // Inside the card's rim in the elevated style (T1831), the same rect the
     // pane's child is placed in - so the header and the terminal under it
@@ -9922,6 +9961,7 @@ pub fn layoutSplits(self: *Window) void {
     }
     self.applied_pane_style = self.paneStyle();
     self.applied_pane_minimum = self.paneMinimum();
+    self.applied_pane_header = self.paneHeaderOn();
     const rect = self.gridRect();
     // Not in hero mode: stop the thumbnail heartbeat (harmless if it was
     // never started) and repaint the area the carousel used to own. A
@@ -17348,7 +17388,7 @@ fn paintOverDesk(self: *Window, hdc: w32.HDC) void {
 /// Every rearrange header's band (client pixels), or null with none showing
 /// - what a pass that repaints the headers outside the paint cycle reaches.
 fn rearrangeHeadersBox(self: *Window) ?chrome_comp.Rect {
-    if (!self.rearrange_mode or self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return null;
+    if (self.headerStyle() == null or self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return null;
     const tree = self.tab_trees[self.active_tab];
     var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
     const n = if (tree.zoomed != null) blk: {
@@ -17545,7 +17585,7 @@ fn bannerGlass(self: *Window) ?BannerOverlay.GlassDesk {
 /// written out at that call site: a pane that just slid left leaves its old
 /// header pixels somewhere nothing will invalidate.
 fn paintRearrangeHeaders(self: *Window, hdc: w32.HDC) void {
-    if (!self.rearrange_mode) return;
+    if (self.headerStyle() == null) return;
     if (self.tab_count == 0) return;
     if (self.tab_hero_active[self.active_tab]) return;
     const tree = self.tab_trees[self.active_tab];
@@ -17589,7 +17629,19 @@ fn rearrangeCarried(self: *const Window, view: *const PaneView) bool {
 /// is carried. One answer for the band's fill and the card paint that draws
 /// its rounded corners (T1851), so the two cannot disagree.
 fn rearrangeBandRgb(self: *const Window, view: *const PaneView, pal: chrome_theme.Palette) color_math.Rgb {
-    return if (self.rearrangeCarried(view)) pal.accent else pal.bar;
+    if (self.rearrangeCarried(view)) return pal.accent;
+    // The pane header is a little brighter on the focused pane (T4273, Mac
+    // `PaneHeaderPalette`): a lift of the band toward the chrome's ink, so it
+    // reads on a light theme and a dark one alike.
+    if (self.headerStyle() == .pane and self.paneHeaderFocused(view)) return color_math.mix(pal.bar, pal.text, 0.07);
+    return pal.bar;
+}
+
+/// Whether `view` is the pane the caret is in (T4273): the focused header's
+/// lift follows the tab's active pane.
+fn paneHeaderFocused(self: *const Window, view: *const PaneView) bool {
+    if (self.tab_count == 0) return false;
+    return self.tab_active_pane[self.active_tab] == view;
 }
 
 /// Whether `view`'s header band is a material over the glass sheet rather
@@ -17666,6 +17718,8 @@ fn paintRearrangeHeader(
         _ = w32.FillRect(hdc, &rule, brush);
     }
 
+    if (self.headerStyle() == .pane) return self.paintPaneHeaderContent(hdc, view, l, pal, ib, look, hovered, band_rgb);
+
     // The grip. Mac fades it from 0.6 to full opacity while the header is
     // hovered; the chrome text ramp is this platform's version of that, so the
     // resting grip is secondary ink and a hovered one is primary.
@@ -17735,6 +17789,135 @@ fn paintRearrangeHeader(
     );
 }
 
+/// The pane header's content over its band (T4273, Mac `PaneHeaderBar`): the
+/// pane's kind glyph, its name (`paneStripLabel` - the sidebar's and the
+/// strip's name for it, so the three never disagree) with the directory dim
+/// beside it, and the close button. The ... menu joins with T4280.
+fn paintPaneHeaderContent(
+    self: *Window,
+    hdc: w32.HDC,
+    view: *PaneView,
+    l: rearrange_header.Layout,
+    pal: chrome_theme.Palette,
+    ib: icon_button.Metrics,
+    look: rearrange_header.Treatment,
+    hovered: rearrange_header.Hit,
+    band_rgb: color_math.Rgb,
+) void {
+    const focused = self.paneHeaderFocused(view);
+    const title_rgb = if (look == .carried) pal.on_accent else if (focused) pal.text else pal.text_secondary;
+    const dim_rgb = if (look == .carried) pal.on_accent else disabledInk(pal);
+    const glyph_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
+
+    sidebar_symbol_dc.paint(
+        hdc,
+        .{ .left = l.grip.left, .top = l.grip.top, .right = l.grip.right, .bottom = l.grip.bottom },
+        PaneSidebar.headerSymbol(view),
+        14,
+        self.scale,
+        w32.RGB(glyph_rgb.r, glyph_rgb.g, glyph_rgb.b),
+    );
+
+    if (l.title.width() > 0) {
+        var label_buf: [512]u8 = undefined;
+        const label = self.paneStripLabel(view, &label_buf);
+        var dir_buf: [512]u8 = undefined;
+        const dir = paneHeaderDirectory(view, &dir_buf);
+        const dim = rearrange_header.secondary(label, dir);
+
+        const old_font = if (self.tab_font) |f| w32.SelectObject(hdc, f) else null;
+        defer if (old_font) |f| {
+            _ = w32.SelectObject(hdc, f);
+        };
+        const old_mode = w32.SetBkMode(hdc, w32.TRANSPARENT);
+        defer _ = w32.SetBkMode(hdc, old_mode);
+        const flags: u32 = w32.DT_LEFT | w32.DT_VCENTER | w32.DT_SINGLELINE | w32.DT_END_ELLIPSIS | w32.DT_NOPREFIX;
+
+        var tr = toWinRect(l.title);
+        var wbuf: [256]u16 = undefined;
+        const wlen = std.unicode.utf8ToUtf16Le(&wbuf, label[0..@min(label.len, 255)]) catch 0;
+        if (wlen > 0) {
+            // Measure first: the dim part starts where the name ends, and the
+            // name keeps the room it needs before the directory gets any.
+            var calc = tr;
+            _ = w32.DrawTextW(hdc, &wbuf, @intCast(wlen), &calc, flags | w32.DT_CALCRECT);
+            const old_color = w32.SetTextColor(hdc, w32.RGB(title_rgb.r, title_rgb.g, title_rgb.b));
+            _ = w32.DrawTextW(hdc, &wbuf, @intCast(wlen), &tr, flags);
+            _ = w32.SetTextColor(hdc, old_color);
+            tr.left = @min(calc.right, tr.right) + @as(i32, @intFromFloat(@round(8 * self.scale)));
+        }
+        if (dim) |d| if (tr.left < tr.right) {
+            var dbuf: [256]u16 = undefined;
+            const dlen = std.unicode.utf8ToUtf16Le(&dbuf, d[0..@min(d.len, 255)]) catch 0;
+            if (dlen > 0) {
+                const old_color = w32.SetTextColor(hdc, w32.RGB(dim_rgb.r, dim_rgb.g, dim_rgb.b));
+                _ = w32.DrawTextW(hdc, &dbuf, @intCast(dlen), &tr, flags);
+                _ = w32.SetTextColor(hdc, old_color);
+            }
+        };
+    }
+
+    // The close button: closes the pane as Ctrl+Shift+W does (T4273).
+    const btn_state: icon_button.State = if (hovered == .button) .hover else .normal;
+    const btn_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
+    paintIconButton(
+        hdc,
+        ib,
+        toIconRect(l.button),
+        .close,
+        btn_state,
+        band_rgb.r,
+        band_rgb.g,
+        band_rgb.b,
+        w32.RGB(btn_rgb.r, btn_rgb.g, btn_rgb.b),
+    );
+}
+
+/// A click on a pane header (T4273, Mac `PaneHeaderCommands.focus`): the pane
+/// becomes the tab's active one NOW - so the focused header's lift and the
+/// caret's pane agree on the very next paint - and the keyboard focus follows
+/// out of the WndProc (T48), as every other pane click's does.
+fn paneHeaderFocus(self: *Window, view: *PaneView) void {
+    if (self.tab_count == 0) return;
+    const tab = self.active_tab;
+    if (self.tab_active_pane[tab] != view) {
+        self.tab_active_pane[tab] = view;
+        self.refreshTabTitle(tab);
+        self.repaintRearrangeHeaders();
+    }
+    if (view.hwnd()) |h| App.deferSetFocus(h);
+}
+
+/// The pane header's close button (T4273, Mac `closeSurface`): closes the
+/// pane exactly as Ctrl+Shift+W does - a terminal asks first when something is
+/// running, and a window's last pane closes the window. A terminal goes
+/// through its core's `close_surface` (which owns the confirm); a viewer has
+/// no core and takes the viewer chord's arm. May free `view` and the window.
+fn paneHeaderClose(self: *Window, view: *PaneView) void {
+    log.info("pane header close", .{});
+    switch (view.kind) {
+        .terminal => |s| {
+            if (!s.core_surface_ready) return self.closeSplitPane(view);
+            _ = s.core_surface.performBindingAction(.{ .close_surface = {} }) catch |err| {
+                log.warn("pane header close failed err={}", .{err});
+            };
+        },
+        .viewer => _ = self.performViewerBindingAction(view, .{ .close_surface = {} }),
+    }
+}
+
+/// A terminal's directory for its pane header's dim part (T4273, Mac
+/// `PaneHeaderText.secondary`): `~` for home, as the sidebar abbreviates it.
+/// A viewer's dim part (host, file, folder) arrives with T4275.
+fn paneHeaderDirectory(view: *PaneView, buf: []u8) ?[]const u8 {
+    const s = view.surface() orelse return null;
+    const pwd = s.pwd orelse return null;
+    var home_buf: [512]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&home_buf);
+    const home: ?[]const u8 = std.process.getEnvVarOwned(fba.allocator(), "USERPROFILE") catch null;
+    return pane_sidebar.abbreviatePath(pwd, home, buf);
+}
+
 /// Ink for a disabled chrome control: secondary text taken halfway back to the
 /// band it sits on. Mac's `.tertiary` in the one place this app needs one.
 fn disabledInk(pal: chrome_theme.Palette) color_math.Rgb {
@@ -17748,7 +17931,7 @@ fn disabledInk(pal: chrome_theme.Palette) color_math.Rgb {
 /// Which pane header (if any) the client point `(x, y)` is inside, and which
 /// part of it — the same `layout` the paint and placement passes used.
 pub fn hitTestRearrangeHeader(self: *Window, x: i32, y: i32) ?RearrangeHover {
-    if (!self.rearrange_mode) return null;
+    if (self.headerStyle() == null) return null;
     if (self.tab_count == 0) return null;
     if (self.tab_hero_active[self.active_tab]) return null;
     const tree = self.tab_trees[self.active_tab];
@@ -26480,15 +26663,24 @@ pub fn windowWndProc(
             // underneath. The drag (T1531) and the pop-out button (T1538) are
             // both arms on this one hit.
             if (window.hitTestRearrangeHeader(x, y)) |hit| {
+                log.debug("pane header press part={s} style={?}", .{ @tagName(hit.part), window.headerStyle() });
                 switch (hit.part) {
                     // T1538 landed the relocation this button asks for, so
                     // the press now does it rather than being swallowed.
-                    .button => window.popOutPane(hit.view),
+                    // On the pane header (T4273) the button is the close.
+                    // It may free the pane and the window: nothing after it.
+                    .button => if (window.headerStyle() == .pane)
+                        window.paneHeaderClose(hit.view)
+                    else
+                        window.popOutPane(hit.view),
                     // The whole band is the drag surface (T1531). The press
                     // only ARMS the drag — nothing moves and nothing is
                     // previewed until the pointer passes the threshold, so a
                     // click on a header stays a click.
-                    .drag => window.beginRearrangeDrag(hit.view, x, y),
+                    .drag => {
+                        window.beginRearrangeDrag(hit.view, x, y);
+                        if (window.rearrange_drag) |*d| d.header = true;
+                    },
                     .none => {},
                 }
                 return 0;

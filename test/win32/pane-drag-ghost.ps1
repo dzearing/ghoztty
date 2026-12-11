@@ -191,7 +191,7 @@ function Start-Session([int]$Splits, [string]$View, [string[]]$ExtraArgs = @()) 
     $sp = @{
         Exe = $exe
         Arguments = @(
-            '--config-default-files=false',
+            '--config-default-files=false', '--macos-pane-header=false',
             '--macos-pane-style=flat',
             '--session-persistence=false',
             ('--background=#{0:x2}{1:x2}{2:x2}' -f $BG[0], $BG[1], $BG[2])) + $ExtraArgs

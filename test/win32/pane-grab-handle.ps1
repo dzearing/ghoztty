@@ -159,7 +159,7 @@ function Start-Session([int]$Splits, [string]$View) {
     $sp = @{
         Exe = $exe
         Arguments = @(
-            '--config-default-files=false',
+            '--config-default-files=false', '--macos-pane-header=false',
             # Flush flat panes: the pane's child window IS its slot.
             '--macos-pane-style=flat',
             '--session-persistence=false',

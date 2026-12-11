@@ -199,7 +199,7 @@ try {
     $errlog = Join-Path $tmp 'app-stderr.log'
     # The default style is elevated; a black terminal makes the desk the only
     # blue thing in the window.
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog -Arguments @('--config-default-files=false',
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog -Arguments @('--config-default-files=false', '--macos-pane-header=false',
         '--session-persistence=false', '--background=#000000', '--unfocused-split-opacity=1')
     Start-Sleep -Seconds 3
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
@@ -303,7 +303,7 @@ try {
 
     "== 7: beside the tab strip the column runs the window's height (T1900)"
     $errlog3 = Join-Path $tmp 'app-stderr-strip.log'
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog3 -Arguments @('--config-default-files=false',
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog3 -Arguments @('--config-default-files=false', '--macos-pane-header=false',
         '--session-persistence=false', '--background=#000000', '--unfocused-split-opacity=1',
         '--window-show-tab-bar=always')
     Start-Sleep -Seconds 3
@@ -368,7 +368,7 @@ try {
 
     "== 6: --macos-pane-glass=false keeps the opaque card"
     $errlog2 = Join-Path $tmp 'app-stderr-solid.log'
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog2 -Arguments @('--config-default-files=false',
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog2 -Arguments @('--config-default-files=false', '--macos-pane-header=false',
         '--session-persistence=false', '--background=#000000', '--unfocused-split-opacity=1', '--macos-pane-glass=false',
         '--window-show-tab-bar=always')
     Start-Sleep -Seconds 3
@@ -410,7 +410,7 @@ try {
 
     "== 8: on a light theme the rail's shadow falls on the grid margin too (T1894)"
     $errlog4 = Join-Path $tmp 'app-stderr-light.log'
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog4 -Arguments @('--config-default-files=false',
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog4 -Arguments @('--config-default-files=false', '--macos-pane-header=false',
         '--session-persistence=false', '--background=#ffffff', '--foreground=#000000', '--unfocused-split-opacity=1')
     Start-Sleep -Seconds 3
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
@@ -433,7 +433,7 @@ try {
     # random desk variant), read translucent, toggled opaque, read again. Solid
     # panes, so the card is coverage 255 and must not move at all.
     $errlog5 = Join-Path $tmp 'app-stderr-translucent.log'
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog5 -Arguments @('--config-default-files=false',
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $errlog5 -Arguments @('--config-default-files=false', '--macos-pane-header=false',
         '--session-persistence=false', '--background=#000000', '--unfocused-split-opacity=1', '--macos-pane-glass=false',
         '--background-opacity=0.5', '--keybind=ctrl+alt+f8=toggle_background_opacity')
     Start-Sleep -Seconds 3

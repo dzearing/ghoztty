@@ -187,7 +187,7 @@ try {
     if ($arm -eq 'popup') { $env:GHOZTTY_COMP_PRESENT = '0' } else { Remove-Item env:GHOZTTY_COMP_PRESENT -ErrorAction SilentlyContinue }
     if ($arm -eq 'visual' -and $SteppedControl) { $env:GHOZTTY_DEBUG_HOVER_TINT_FADE_STEPPED = '1' } else { Remove-Item env:GHOZTTY_DEBUG_HOVER_TINT_FADE_STEPPED -ErrorAction SilentlyContinue }
     $script:errlog = Join-Path $tmp "app-stderr-$arm.log"
-    $app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments @('--session-persistence=false', '--macos-pane-style=elevated', '--background=#1e1e1e')
+    $app = Start-OnTestDesktop -Exe $Exe -StdErr $script:errlog -Arguments @('--session-persistence=false', '--macos-pane-style=elevated', '--macos-pane-header=false', '--background=#1e1e1e')
     Start-Sleep -Seconds 3
     $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
     if ($top -eq [IntPtr]::Zero) { "  SETUP FAIL: top window not found"; $script:failures++; return }

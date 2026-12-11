@@ -2086,6 +2086,16 @@ const Icon = union(enum) {
     glyph: u16,
 };
 
+/// The pane header's kind glyph (T4273, Mac: the sidebar's icon set). A drawn
+/// symbol always: an image pane, whose row icon is a font glyph, wears the
+/// document symbol there.
+pub fn headerSymbol(v: *const PaneView) sidebar_symbol.Symbol {
+    return switch (iconFor(v)) {
+        .symbol => |s| s,
+        .glyph => .document,
+    };
+}
+
 /// Mac `PaneSidebarIcon.symbol(for:)`, case for case.
 fn iconFor(v: *const PaneView) Icon {
     const vp = v.viewer() orelse return .{ .symbol = .terminal };

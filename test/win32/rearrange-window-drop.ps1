@@ -187,7 +187,7 @@ function Start-Session([int]$Splits) {
     $sp = @{
         Exe = $exe
         Arguments = @(
-            '--config-default-files=false',
+            '--config-default-files=false', '--macos-pane-header=false',
             '--session-persistence=false',
             '--window-show-tab-bar=always',
             '--keybind=ctrl+shift+f8=new_tab',

@@ -2071,6 +2071,22 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4273: the always-on pane header (Mac v1.58.0) - the 30 DIP band as real
+    # layout space, rearrange mode growing no second one, a click focusing the
+    # pane and the close button closing it. Covers the harness, the shared
+    # geometry module, the window that places, paints and hits the band, and
+    # the sidebar that lends it the kind glyph.
+    [pscustomobject]@{
+        Name   = 'pane-header'
+        Script = 'test\win32\pane-header.ps1'
+        Stamp  = 'test\win32\pane-header.stamp.json'
+        Covers = @(
+            'test\win32\pane-header.ps1',
+            'src\apprt\win32\rearrange_header.zig',
+            'src\apprt\win32\PaneSidebar.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T1830: the hover grab handle - the band that reveals it on terminal and
     # viewer panes, its published state, and the drag it starts. Covers the
     # handle's pure rules and its window, the run-loop route that feeds it the
