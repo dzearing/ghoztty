@@ -548,7 +548,7 @@ private struct PaneLeafView: View {
         .background { PaneFootprint(pane: pane) }
         .modifier(PaneDragFade(pane: pane))
         .overlay {
-            PaneDropFeedbackView(paneID: pane.id)
+            PaneDropFeedbackView(paneID: pane.id, placeIDs: Set(tabs.map(\.id)))
                 .allowsHitTesting(false)
         }
         // Its sidebar tile or row is under the pointer: the pane takes its hue.

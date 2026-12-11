@@ -135,7 +135,12 @@ struct PaneTabsWindowTests {
             await H.settle(0.6)
             let frames = await recorder.stop()
             #expect(controller.surfaceTree.visibleLeaves.first === target, "switch \(n) put \(target.id) on show")
-            #expect(await H.poll(timeout: 1) { target.holdsKeyboardFocus }, "switch \(n): the tab clicked has the caret")
+            let caret = await H.poll(timeout: 1) { target.holdsKeyboardFocus }
+            #expect(caret, """
+                switch \(n): the tab clicked has the caret — first responder \(String(describing: window.firstResponder)), \
+                a \(a.holdsKeyboardFocus) c \(c.holdsKeyboardFocus) b \(b.holdsKeyboardFocus), \
+                target's window \(String(describing: target.surfaceView?.window)), key \(window.isKeyWindow)
+                """)
             let tabsAfter = try [a, c].map { try #require(Self.tabFrame(of: $0, in: window)) }
             #expect(tabsAfter == tabsBefore, "the tabs moved: \(tabsBefore) → \(tabsAfter)")
             let sizesAfter = [a, b, c].map(Self.cells)
@@ -485,6 +490,50 @@ struct PaneTabsWindowTests {
         await H.settle(0.8)
         #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [c.id, b.id, a.id],
                 "\(controller.surfaceTree.visibleLeaves.map(\.id))")
+    }
+
+    /// A tab dragged over a split shows where it will land, as any pane
+    /// does: the half it would fill lights up — a pane beside its place,
+    /// or its own place (which stays, its next tab on show).
+    @Test func aTabDraggedOutShowsWhereItLands() async throws {
+        let (controller, a, b, c) = try await Self.tabbedWindow()
+        defer { controller.close() }
+        let window = try #require(controller.window)
+        WindowInUse.setInUseForTesting(window, true)
+        let recorder = WindowFrameRecorder()
+        try await recorder.start(window)
+
+        func frame() async throws -> CGImage {
+            await H.settle(0.35)
+            let frames = await recorder.peek()
+            return try #require(frames.last?.1, "no frame")
+        }
+        let cardB = H.card(of: b), place = H.card(of: c)
+        let bRight = NSRect(x: cardB.midX + 20, y: cardB.minY + 20, width: cardB.width / 2 - 40, height: cardB.height - 80)
+        let placeLeft = NSRect(x: place.minX + 20, y: place.minY + 20, width: place.width / 2 - 40, height: place.height - 80)
+        // The stream sends a frame when the window changes: wait for the
+        // first before reading the resting one.
+        for _ in 0..<40 where await recorder.peek().isEmpty { await H.settle(0.05) }
+        let resting = try await frame()
+
+        let cases: [(String, PaneView, NSPoint, NSRect)] = [
+            ("the tab behind onto b's right edge", a, NSPoint(x: cardB.maxX - 30, y: cardB.midY), bRight),
+            ("the tab on show onto b's right edge", c, NSPoint(x: cardB.maxX - 30, y: cardB.midY), bRight),
+            ("the tab on show onto its own place's left edge", c, NSPoint(x: place.minX + 30, y: place.midY), placeLeft),
+        ]
+        for (name, tab, point, lit) in cases {
+            let frameOfTab = try #require(Self.tabFrame(of: tab, in: window))
+            let source = try #require(Self.tabSources(window).first { $0.pane === tab })
+            try Self.beginDrag(source, at: NSPoint(x: frameOfTab.midX, y: frameOfTab.midY), in: window)
+            Self.drag(to: point, in: window)
+            #expect(PaneDragSession.shared.target != nil, "\(name): a target")
+            let shown = try await frame()
+            let change = Self.difference(Self.pixels(resting, lit, in: window), Self.pixels(shown, lit, in: window))
+            #expect(change > 8, "\(name): the landing half lights up (\(change)) — \(String(describing: PaneDragSession.shared.target))")
+            PaneDragSession.shared.end(commit: false)
+            await H.settle(0.3)
+        }
+        _ = await recorder.stop()
     }
 
     /// The drop position is read against where the header's tabs rest when

@@ -130,7 +130,9 @@ Several panes can share ONE place in the layout as tabs, one on show
   on a switch. The header's focused fill and the card's glow follow the
   place (any tab focused), so the hand-over draws no unfocused frame. A
   surface moved between views keeps its wrapper and its caret
-  (`SurfaceView.scrollHosts`, `caretInTransit`): SwiftUI can build a
+  (`SurfaceView.scrollHosts`, `caretInTransit` — taken back unless another
+  pane's terminal or viewer took it meanwhile: a tab clicked on show keeps
+  it, or the tab moving into hiding took it back): SwiftUI can build a
   wrapper it never shows after the one it does, which took the terminal and
   orphaned it when freed.
 - **Strip.** One tab reads as a title. Several: each tab as wide as its
@@ -185,7 +187,10 @@ split, swap and insert targets of pane-rearrange.md).
   over when it leaves (`PaneDragSession.heir`, `PaneDropCandidate.renaming`)
   — otherwise its own edges and the divider beside it named the dragged
   pane and read as "where it is". Dropped on its own place's center it is
-  nothing. Test: `aTabDragsOutLikeAnyPane`.
+  nothing. The place's drop preview answers for any tab of it
+  (`PaneDropFeedbackView.placeIDs`), so a split naming the hidden heir
+  lights the place on show. Tests: `aTabDragsOutLikeAnyPane`,
+  `aTabDraggedOutShowsWhereItLands` (captured frames).
 - **The glide starts where the cards are.** `PaneGrid` is rebuilt for the
   new tree, and its stage has no frame until SwiftUI places it; an origin
   taken then read its arrival as a move and swept every card in from the

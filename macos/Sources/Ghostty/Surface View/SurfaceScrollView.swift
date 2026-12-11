@@ -203,7 +203,24 @@ class SurfaceScrollView: NSView {
     private func restoreCarriedFocus() {
         guard surfaceView.caretInTransit, ownsSurface, let window else { return }
         surfaceView.caretInTransit = false
+        // Not from another pane that took it meanwhile: a tab clicked on
+        // show while the one it hides moved into the hidden layer got the
+        // caret, then lost it back to the hidden one, and typing went into
+        // a tab nobody could see.
+        if let other = window.firstResponder as? NSView, other !== surfaceView,
+           other is Ghostty.SurfaceView || Self.isInViewer(other) {
+            return
+        }
         if window.firstResponder !== surfaceView { window.makeFirstResponder(surfaceView) }
+    }
+
+    private static func isInViewer(_ view: NSView) -> Bool {
+        var at: NSView? = view
+        while let v = at {
+            if v is ViewerView { return true }
+            at = v.superview
+        }
+        return false
     }
 
     override func viewDidMoveToWindow() {

@@ -2815,6 +2815,13 @@ final class WindowFrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         self.stream = stream
     }
 
+    /// The frames so far, recording on.
+    func peek() async -> [(CFTimeInterval, CGImage)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return frames
+    }
+
     func stop() async -> [(CFTimeInterval, CGImage)] {
         try? await stream?.stopCapture()
         lock.lock(); defer { lock.unlock() }
