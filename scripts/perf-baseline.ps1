@@ -70,6 +70,14 @@
 #           git-status: on a repo whose big.txt carries a ~5 MB change
 #           (-LargePatchLines) and records app private bytes before, at the
 #           peak while the patch is pushed, and settled after (retained_mb).
+#           Since T3219 a card_slide span follows the open span: the
+#           markdown viewer (compact, under 720 DIP) has its contents card
+#           slid in and out -ViewerSlideRounds times by posted clicks on its
+#           nav bar's contents button, and app threads, private bytes and
+#           GPU memory are sampled settled before and after (delta). T3040
+#           releases the slide's compositor host when each slide ends, so
+#           the delta is ~0; -AppEnv GHOZTTY_COMP_SHARED_DEVICE=0 is the
+#           negative control.
 #   agent  session persistence on: ghoztty-agent.exe idle CPU and wakeups,
 #           private bytes per hosted session, and its handles/threads across
 #           -AttachCycles app kill (detach) / relaunch (re-attach) cycles.
@@ -126,6 +134,9 @@ param(
     # T3217: the large_patch span's big.txt rewrite, in 100-char lines (the
     # default is a ~5 MB patch; the app caps a patch at 8 MB).
     [int]$LargePatchLines = 50000,
+    # T3219: the card_slide span's rounds (0 skips it): the compact markdown
+    # viewer's contents card slid in and back out this many times.
+    [int]$ViewerSlideRounds = 3,
     # T3123: the anim phase's measured rounds (after one warm-up round). Each
     # round toggles hero mode on and off, folds and unfolds a stacked pane by
     # its divider, and drags a pane by its grab handle.
@@ -393,7 +404,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-AgentSessions', $AgentSessions, '-AttachCycles', $AttachCycles, '-Phase', ($Phase -join ','),
             '-CycleShape', $CycleShape, '-SettledCycles', $SettledCycles, '-CycleMaxWarmup', $CycleMaxWarmup,
             '-SettleBudgetMB', $SettleBudgetMB, '-CycleIdleSeconds', $CycleIdleSeconds,
-            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerWriterSeconds', $ViewerWriterSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles, '-LargePatchLines', $LargePatchLines,
+            '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerWriterSeconds', $ViewerWriterSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles, '-LargePatchLines', $LargePatchLines, '-ViewerSlideRounds', $ViewerSlideRounds,
             '-AnimRounds', $AnimRounds)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
         if ($AppArg.Count) { $childArgs += @('-AppArg', ($AppArg -join ',')) }
@@ -422,7 +433,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             gpu   = ((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')
             os    = (Get-CimInstance Win32_OperatingSystem).Version
         }
-        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; large_patch_lines = $LargePatchLines; app_env = $appEnvMap; app_args = @($AppArg) }
+        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; large_patch_lines = $LargePatchLines; viewer_slide_rounds = $ViewerSlideRounds; app_env = $appEnvMap; app_args = @($AppArg) }
         tolerance = $script:Tolerance
         builds    = $parts
     }
@@ -2476,6 +2487,107 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
             $result.viewer.open.app.cpu_pct = $openRate.cpu_pct
             $result.viewer.open.app.wakeups_per_s = $openRate.wakeups_per_s
             if ($wvReason) { $result.viewer.webview_reason = $wvReason }
+
+            # --- card_slide (T3219): the compact markdown viewer's contents
+            # card slid in and out. T3040 puts the slide on the shared D3D11
+            # device and releases its DirectComposition host when the slide
+            # ends; audit-1's PA-V08 estimated ~50 driver threads and ~12 MB
+            # GPU kept per viewer that slid before that. Clicks are posted to
+            # the nav bar (no real input), at the contents tool's centre as the
+            # app's own Debug 'viewer nav tips' line places it.
+            if ($ViewerSlideRounds -gt 0) {
+                $slide = [ordered]@{
+                    method = "T3219: right after open, the markdown viewer (pvmd, the only viewer in the top row; compact below 720 DIP, so its card is an overlay) has its contents card slid in and back out $ViewerSlideRounds time(s) by a WM_LBUTTONDOWN/UP posted at the centre of its nav bar's contents tool, each slide awaited by the app's 'viewer toc slide done' line. App settled before the first slide (before) and 5 s after the last (after); delta = after minus before. T3040: the slide's compositor host is released when each slide ends, so threads and GPU memory return to before (a few threads, < 1 MB). -AppEnv GHOZTTY_COMP_SHARED_DEVICE=0 is the negative control. Debug builds only (the click target and the slide's end are read from debug log lines)"
+                    rounds = $ViewerSlideRounds
+                }
+                $mdId = $vIds['pvmd']
+                $why = $null
+                if ($isRelease) { $why = 'a release exe logs no nav tips or slide lines, so the contents button cannot be found and the slides cannot be awaited' }
+                elseif (-not $mdId) { $why = 'the markdown viewer''s pane id was never read from +list' }
+                $navHw = [IntPtr]::Zero; $tool = $null
+                $sLogPath = Get-AppLogPath
+                $mdEsc = if ($mdId) { [regex]::Escape("$mdId") } else { '' }
+                if (-not $why) {
+                    # pvmd is the viewer host nearest the top (pvgs sits under
+                    # it, pvweb/pvheavy under the terminal).
+                    $hosts = @(Get-TestChildWindows -Window $a.Top -Class 'GhozttyViewer' | Where-Object { $_.Visible -and $_.Width -gt 0 } | Sort-Object Top, @{ Expression = 'Left'; Descending = $true })
+                    if ($hosts.Count -lt 1) { $why = 'no visible viewer host under the window' }
+                    else {
+                        $nv = Get-TestChildWindow -Window ([IntPtr][int64]$hosts[0].Hwnd) -Class 'GhozttyViewerNav' -AllowHidden
+                        if ($nv -and $nv -ne [IntPtr]::Zero) { $navHw = [IntPtr]$nv } else { $why = 'the markdown viewer host has no nav bar window' }
+                        $slide.pane_width_px = $hosts[0].Width
+                    }
+                }
+                if (-not $why) {
+                    $tipRx = "viewer nav tips pane=${mdEsc}(.*)"
+                    $deadline = (Get-Date).AddSeconds(15)
+                    do {
+                        $tail = $null
+                        foreach ($m in [regex]::Matches((Read-FileFrom $sLogPath 0), $tipRx)) { $tail = $m.Groups[1].Value }
+                        if ($tail -and $tail -match 'contents:paint=-?\d+,-?\d+,-?\d+,-?\d+:tool=(-?\d+),(-?\d+),(-?\d+),(-?\d+)') {
+                            $tool = @([int]$Matches[1], [int]$Matches[2], [int]$Matches[3], [int]$Matches[4])
+                        }
+                        if ($tool) { break }
+                        Start-Sleep -Milliseconds 250
+                    } while ((Get-Date) -lt $deadline)
+                    if (-not $tool) {
+                        # With the display dark every viewer is born hidden and
+                        # defers its web view (as large_patch found, T3217): the
+                        # document never loads, has no headings, and so no card.
+                        $why = if ($script:DisplayDark -contains $displayStart -or $wvReason) {
+                            "not measured (display $displayStart): the viewers deferred their web views, so the markdown document never loaded its headings and has no contents card - run with the display lit"
+                        } else {
+                            "the markdown viewer's nav bar shows no contents button (not compact: the pane is $($slide.pane_width_px) px wide), so there is no card to slide"
+                        }
+                    }
+                }
+                if ($why) {
+                    $slide.reason = $why
+                } else {
+                    $x = [int](($tool[0] + $tool[2]) / 2); $y = [int](($tool[1] + $tool[3]) / 2)
+                    $lp = [IntPtr](($y -shl 16) -bor $x)
+                    $slBefore = Get-FullSample $a.Pid 'viewer before card slide' -Settle
+                    $slides = New-Object System.Collections.ArrayList
+                    $slideErr = $null
+                    :rounds for ($rd = 1; $rd -le $ViewerSlideRounds; $rd++) {
+                        foreach ($to in @(1, 0)) {
+                            $from = Get-FileLength $sLogPath
+                            [void](Invoke-TestMessage -Window $navHw -Message 0x0200 -LParam $lp)
+                            [void](Invoke-TestMessage -Window $navHw -Message 0x0201 -WParam ([IntPtr]1) -LParam $lp)
+                            [void](Invoke-TestMessage -Window $navHw -Message 0x0202 -LParam $lp)
+                            $doneRx = "viewer toc slide done pane=${mdEsc} to=$to ms=(\d+) compositor=(\w+)"
+                            $deadline = (Get-Date).AddSeconds(10); $hit = $null
+                            do {
+                                $hit = [regex]::Match((Read-FileFrom $sLogPath $from), $doneRx)
+                                if ($hit.Success) { break }
+                                Start-Sleep -Milliseconds 100
+                            } while ((Get-Date) -lt $deadline)
+                            if (-not $hit.Success) { $slideErr = "round ${rd}: the slide to=$to never logged its end within 10 s"; break rounds }
+                            [void]$slides.Add([pscustomobject]@{ round = $rd; to = $to; ms = [int]$hit.Groups[1].Value; compositor = ($hit.Groups[2].Value -eq 'true') })
+                            Start-Sleep -Milliseconds 300
+                        }
+                    }
+                    Start-Sleep -Seconds 5
+                    $slAfter = Get-FullSample $a.Pid 'viewer after card slide' -Settle
+                    $slBlock = { param($S) [ordered]@{ private_mb = $S.PrivMB; handles = $S.Handles; threads = $S.Threads; gpu_dedicated_mb = $S.GpuDedMB; gpu_shared_mb = $S.GpuShMB } }
+                    $slide.slides = $slides.Count
+                    $slide.compositor_slides = @($slides | Where-Object { $_.compositor }).Count
+                    $slide.slide_ms_max = if ($slides.Count) { ($slides | Measure-Object -Property ms -Maximum).Maximum } else { $null }
+                    $slide.before = & $slBlock $slBefore
+                    $slide.after = & $slBlock $slAfter
+                    $slide.delta = [ordered]@{
+                        private_mb = [math]::Round($slAfter.PrivMB - $slBefore.PrivMB, 1)
+                        handles = $slAfter.Handles - $slBefore.Handles
+                        threads = $slAfter.Threads - $slBefore.Threads
+                        gpu_dedicated_mb = $(if ($null -ne $slAfter.GpuDedMB -and $null -ne $slBefore.GpuDedMB) { [math]::Round($slAfter.GpuDedMB - $slBefore.GpuDedMB, 1) } else { $null })
+                        gpu_shared_mb = $(if ($null -ne $slAfter.GpuShMB -and $null -ne $slBefore.GpuShMB) { [math]::Round($slAfter.GpuShMB - $slBefore.GpuShMB, 1) } else { $null })
+                    }
+                    if ($slideErr) { $slide.reason = $slideErr }
+                    Write-Host ("[$Build] viewer card_slide: {0} slide(s) ({1} on the compositor); delta threads {2:+0;-0;0}, private {3} MB, GPU dedicated {4} MB, shared {5} MB" -f $slide.slides, $slide.compositor_slides, $slide.delta.threads, $slide.delta.private_mb, $slide.delta.gpu_dedicated_mb, $slide.delta.gpu_shared_mb)
+                }
+                if ($slide.reason) { Write-Host "[$Build] viewer card_slide: NOT MEASURED - $($slide.reason)" }
+                $result.viewer.card_slide = $slide
+            }
 
             # --- hidden: a new tab over them (ctrl+shift+t on the terminal),
             # so every viewer sits in a background tab.
