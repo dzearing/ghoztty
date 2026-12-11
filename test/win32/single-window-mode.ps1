@@ -65,6 +65,8 @@
 #   `closed_for_undo`) while the window goes on to the next, Ctrl+Shift+Z
 #   puts it back ON SHOW in the same window with the same shell, a parked
 #   one's close undoes onto show too, and an undo that runs out closes it.
+#   L5 (T3207): a closed workspace whose shell exits by itself while it
+#   waits has its undo run out at once (expireParkedWindow), not at the timer.
 # M (T3206): Restore All parks what it rebuilds. Two instances on one agent;
 #   A's three workspaces (swm-la on show) are orphaned by killing A, and the
 #   chooser's Restore All in B brings all three back as workspaces of B's one
@@ -1193,6 +1195,63 @@ try {
     $tops = @(Visible-Tops)
     Assert ($tops.Count -eq 1 -and $tops[0].Hwnd -eq $shared) "L4: the shared window never moved ($($tops.Count))"
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'L: no crash'
+
+    # L5 (T3207): a closed workspace whose last shell exits WHILE it waits out
+    # its undo (Window.removeTabSlot -> CloseUndo.expireParkedWindow, T3200).
+    # Its names are off the registry while it waits, so nothing can type
+    # `exit` into it then: the exit is typed BEFORE the close, behind a ~6s
+    # ping, into an interactive cmd (an IPC `--command` pane is kept alive by
+    # design, T468, so a command ending is not a shell exiting). The undo is
+    # stretched to 30s (config reload) so the expiry the shell's exit causes
+    # cannot be mistaken for the timer's: closed_for_undo must drop to 0 soon
+    # after the ping ends, far inside the 30s, with no crash, and an undo
+    # afterwards brings nothing back.
+    $savedCfg = [System.IO.File]::ReadAllText($cfgFile)
+    [System.IO.File]::WriteAllText($cfgFile, $savedCfg + "undo-timeout = 30s`nconfirm-close-surface = false`n")
+    $rl = Invoke-SwmCli '+reload --config'
+    Assert ($rl.Code -eq 0) "L5: setup: +reload --config took undo-timeout = 30s (exit $($rl.Code): $(($rl.Text -replace '\r?\n', ' ').Trim()))"
+    $r = Invoke-GhozttyIpc -Action 'new-window' -Arguments @('--target=swm-k5', '--shell=cmd')
+    Assert ($r -and $r.success) 'L5: setup: +new-window --target=swm-k5 --shell=cmd'
+    $ws = Wait-Ws { param($s) $s -and (Ws-Row $s 'swm-k5') }
+    Assert ((Ws-Row $ws 'swm-k5') -and [string]$ws.data.active -eq $kHome) "L5: setup: swm-k5 is parked beside $kHome (active='$($ws.data.active)')"
+    $deadline = (Get-Date).AddSeconds(8)
+    do { Start-Sleep -Milliseconds 250; $k5Text = L-Read 'swm-k5' } while ((Get-Date) -lt $deadline -and $k5Text -notmatch '>\s*$')
+    Assert ($k5Text -match '>\s*$') 'L5: setup: swm-k5''s cmd is at its prompt'
+    # ~10s of ping, then exit: long enough to outlive the 5s default undo
+    # (so a reload that did not take shows), short of the 30s one.
+    [void](Invoke-SwmCli '+send-keys --target=swm-k5 "echo K5-ARMED & ping -n 11 127.0.0.1 >nul & exit" Enter')
+    $deadline = (Get-Date).AddSeconds(5)
+    do { Start-Sleep -Milliseconds 250; $k5Text = L-Read 'swm-k5' } while ((Get-Date) -lt $deadline -and $k5Text -notmatch 'K5-ARMED')
+    Assert ($k5Text -match 'K5-ARMED') 'L5: setup: swm-k5''s shell is running the ping that ends in exit'
+    $r = Invoke-GhozttyIpc -Action 'close' -Arguments @('--target=swm-k5')
+    $closedAt = Get-Date
+    Assert ($r -and $r.success) 'L5: +close --target=swm-k5 while its shell still runs'
+    $ws = Wait-Ws { param($s) $s -and -not (Ws-Row $s 'swm-k5') } 4
+    Assert ((-not (Ws-Row $ws 'swm-k5')) -and [int]$ws.data.closed_for_undo -eq 1) "L5: swm-k5 is off the list and waits out its undo (closed_for_undo=$($ws.data.closed_for_undo))"
+    # It is still waiting 7s after the close: the 30s undo took (the 5s
+    # default would have run out), so the drop below is the shell's doing.
+    $minWaiting = 1
+    do {
+        Start-Sleep -Milliseconds 400
+        $s = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        if ($s -and [int]$s.data.closed_for_undo -lt $minWaiting) { $minWaiting = [int]$s.data.closed_for_undo }
+    } while (((Get-Date) - $closedAt).TotalSeconds -lt 7)
+    Assert ($minWaiting -eq 1) "L5: still waiting 7s after the close - the 30s undo took, not the 5s default (lowest closed_for_undo seen: $minWaiting)"
+    $ws = Wait-Ws { param($s) $s -and [int]$s.data.closed_for_undo -eq 0 } 20
+    $waited = ((Get-Date) - $closedAt).TotalSeconds
+    Assert ([int]$ws.data.closed_for_undo -eq 0) "L5: the shell's exit ran the undo out (closed_for_undo=$($ws.data.closed_for_undo) after $([math]::Round($waited, 1))s)"
+    Assert ($waited -lt 20) "L5: ... on the shell's exit, not the 30s timer ($([math]::Round($waited, 1))s after the close)"
+    Assert (@($ws.data.workspaces).Count -eq 1 -and [string]$ws.data.active -eq $kHome) "L5: $kHome alone on show ($(@($ws.data.workspaces).Count) workspaces, active='$($ws.data.active)')"
+    Assert (L-Undo) 'L5: Ctrl+Shift+Z delivered after the expiry'
+    # settle: an undo that brings nothing back has no event to wait on - the same 1.2s L4 gives it
+    Start-Sleep -Milliseconds 1200
+    $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    Assert (@($ws.data.workspaces).Count -eq 1 -and [string]$ws.data.active -eq $kHome -and [int]$ws.data.closed_for_undo -eq 0) "L5: the undo brings nothing back ($(@($ws.data.workspaces).Count) workspaces, active='$($ws.data.active)')"
+    $tops = @(Visible-Tops)
+    Assert ($tops.Count -eq 1 -and $tops[0].Hwnd -eq $shared) "L5: the shared window never moved ($($tops.Count))"
+    Assert (-not ($app.Process -and $app.Process.HasExited)) 'L5: no crash'
+    [System.IO.File]::WriteAllText($cfgFile, $savedCfg)
+    [void](Invoke-SwmCli '+reload --config')
 
     # C4: the last workspace's close closes the window.
     [void](Send-TestSysCommand -Window ([IntPtr]$shared) -Command 'close')
