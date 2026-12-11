@@ -1,0 +1,15 @@
+{
+  "version": "1.58.1",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Every pane now wears a header on Windows: kind glyph, name and dim directory, and a close button; the band drags the pane and a click focuses it." },
+        { "text": "Banners now hide under the pane header on Windows until its (i) shows them; showing or hiding resizes the terminal once, and a dot marks a banner that changed while hidden." },
+        { "text": "Viewer panes' headers now name a live page by its own title, show the host or file beside it, and wear the page's favicon." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "After a window-edge resize the viewer's address bar now reaches its page's right edge instead of stopping ~6 px short." }
+      ] }
+  ]
+}
