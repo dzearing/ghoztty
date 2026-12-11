@@ -2047,7 +2047,7 @@ struct PaneStackWindowTests {
         #expect(session.target == nil, "a strip over a card has no target")
 
         session.update(screenPoint: CGPoint(x: (c.maxX + d.minX) / 2, y: c.midY))
-        guard case .reorder(_, let beside, let side, _) = session.target else {
+        guard case .reorder(_, let beside, let side, _, _) = session.target else {
             Issue.record("expected a slot, got \(String(describing: session.target))")
             return
         }
@@ -2073,7 +2073,7 @@ struct PaneStackWindowTests {
         session.begin(pane: panes[1], from: controller, isBlade: true)
         let e = onScreen(try tab(window, panes[4])), f = onScreen(try tab(window, panes[5]))
         session.update(screenPoint: CGPoint(x: (e.maxX + f.minX) / 2, y: e.midY))
-        guard case .reorder(_, let beside, let side, _) = session.target else {
+        guard case .reorder(_, let beside, let side, _, _) = session.target else {
             session.end(commit: false)
             Issue.record("expected a slot, got \(String(describing: session.target))")
             return
@@ -2813,6 +2813,13 @@ final class WindowFrameRecorder: NSObject, SCStreamOutput, @unchecked Sendable {
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: DispatchQueue(label: "recorder"))
         try await stream.startCapture()
         self.stream = stream
+    }
+
+    /// The frames so far, recording on.
+    func peek() async -> [(CFTimeInterval, CGImage)] {
+        lock.lock()
+        defer { lock.unlock() }
+        return frames
     }
 
     func stop() async -> [(CFTimeInterval, CGImage)] {

@@ -1,7 +1,9 @@
 import AppKit
 import SwiftUI
 
-/// The small card that follows the pointer during a pane drag.
+/// The small card that follows the pointer during a pane drag: the pane in
+/// miniature, held where it was grabbed. Over a pane header it fades out —
+/// the drop slot opening in the header shows where it goes instead.
 ///
 /// It is a card rather than a scaled snapshot because a snapshot alone is
 /// nearly nothing. A pane's background is drawn by the card behind it, not by
@@ -11,12 +13,18 @@ import SwiftUI
 /// a rim and a shadow — so it reads as a pane whatever is in it, and a pane
 /// whose content can't be captured (a web view) still gets a card.
 enum PaneDragGhost {
-    /// The card never outgrows this: it marks the drag, and must not hide the
-    /// targets under it.
-    static let maxSize = CGSize(width: 220, height: 150)
+    /// The card is the pane in miniature, about this wide whatever the
+    /// pane's size (and at most `maxScale` of it): it marks the drag, and
+    /// must not hide the targets under it.
+    static let width: CGFloat = 180
+    static let maxScale: CGFloat = 0.45
+
+    /// A snapshot, not the whole pane: the header and the top of the
+    /// content, cropped to a landscape card at most this tall for its width.
+    static let maxAspect: CGFloat = 0.62
 
     /// A sliver of a pane still gets a card big enough to read.
-    static let minSize = CGSize(width: 120, height: 72)
+    static let minSize = CGSize(width: 90, height: 56)
 
     static let titleHeight: CGFloat = 18
     static let cornerRadius: CGFloat = 8
@@ -24,25 +32,47 @@ enum PaneDragGhost {
     /// Room around the card in the image, for its shadow.
     static let margin: CGFloat = 10
 
-    /// The pane's shape, scaled to fit `maxSize` and held to `minSize`.
+    /// The pane scaled to `width` and cropped to `maxAspect`, held to
+    /// `minSize`.
     static func cardSize(for paneSize: CGSize) -> CGSize {
         guard paneSize.width > 0, paneSize.height > 0 else { return minSize }
-        let scale = Swift.min(maxSize.width / paneSize.width, maxSize.height / paneSize.height, 1)
+        let scale = Swift.min(maxScale, width / paneSize.width)
         return CGSize(
             width: Swift.max(minSize.width, paneSize.width * scale),
-            height: Swift.max(minSize.height, paneSize.height * scale))
+            height: Swift.max(minSize.height, Swift.min(paneSize.height, paneSize.width * maxAspect) * scale))
+    }
+
+    /// Where on the card the pane was grabbed: `point` in a pane drawn at
+    /// `paneRect` (both in screen points, y up), as a point from the card's
+    /// top left, held inside the card.
+    static func grab(point: CGPoint, paneRect: CGRect) -> CGPoint {
+        let card = cardSize(for: paneRect.size)
+        guard paneRect.width > 0 else { return CGPoint(x: card.width / 2, y: titleHeight / 2) }
+        let scale = card.width / paneRect.width
+        return CGPoint(
+            x: Swift.min(Swift.max((point.x - paneRect.minX) * scale, 0), card.width),
+            y: Swift.min(Swift.max((paneRect.maxY - point.y) * scale, 0), card.height))
     }
 
     /// Where the image goes for a pointer at `pointer`, in a non-flipped
-    /// view: the pointer holds the card by its title strip, as a window is
-    /// held by its titlebar, so the card hangs below the pointer and the
-    /// target under the pointer stays in view.
-    static func frame(imageSize: CGSize, pointer: CGPoint) -> CGRect {
-        CGRect(
-            x: pointer.x - imageSize.width / 2,
-            y: pointer.y - imageSize.height + margin + titleHeight / 2,
+    /// view: the point that was grabbed (`grab`, from the card's top left)
+    /// stays under the pointer. Without one, the card is held by the middle
+    /// of its title strip, as a window is held by its titlebar.
+    static func frame(imageSize: CGSize, pointer: CGPoint, grab: CGPoint? = nil) -> CGRect {
+        let grab = grab ?? CGPoint(x: imageSize.width / 2 - margin, y: titleHeight / 2)
+        return CGRect(
+            x: pointer.x - margin - grab.x,
+            y: pointer.y - imageSize.height + margin + grab.y,
             width: imageSize.width,
             height: imageSize.height)
+    }
+
+    /// `image` drawn at `alpha`, for the card fading as it goes over a header.
+    static func faded(_ image: NSImage, alpha: CGFloat) -> NSImage {
+        NSImage(size: image.size, flipped: false) { rect in
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: alpha)
+            return true
+        }
     }
 
     /// The card for a pane, or nil when the pane is not mounted and there is

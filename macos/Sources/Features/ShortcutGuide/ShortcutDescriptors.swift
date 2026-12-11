@@ -118,8 +118,8 @@ enum ShortcutDescriptors {
         }, unbound: "close_tab:this")
         d["close_window"] = .init(.windows, "Close Window", "Close this window and all of its tabs.", unbound: "close_window")
         d["close_all_windows"] = .init(.windows, "Close All Windows", "Close every Ghoztty window.", unbound: "close_all_windows")
-        d["previous_tab"] = .init(.windows, "Previous Tab", "Switch to the tab on the left.", runnable: true, unbound: "previous_tab")
-        d["next_tab"] = .init(.windows, "Next Tab", "Switch to the tab on the right.", runnable: true, unbound: "next_tab")
+        d["previous_tab"] = .init(.windows, "Previous Tab", "Switch to the tab on the left — the focused pane's own tabs when it has them, else the window's.", runnable: true, unbound: "previous_tab")
+        d["next_tab"] = .init(.windows, "Next Tab", "Switch to the tab on the right — the focused pane's own tabs when it has them, else the window's.", runnable: true, unbound: "next_tab")
         d["last_tab"] = .init(.windows, "Last Tab", "Switch to the rightmost tab.", runnable: true, unbound: "last_tab")
         d["goto_tab"] = .init(.windows, { "Go to Tab \($0)" }, { "Switch to tab \($0)." }, runnable: true)
         d["move_tab"] = .init(.windows, { (Int($0) ?? 0) < 0 ? "Move Tab Left" : "Move Tab Right" },

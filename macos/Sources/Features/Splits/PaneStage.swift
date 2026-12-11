@@ -188,16 +188,22 @@ final class PaneStageView: NSView {
         let resized = lastSize != nil && size != lastSize
         let shift = resized ? observed?.takeColumnShift() : nil
         let changed = lastRuns != nil && runs != lastRuns && size == lastSize
+        // A glide asked for (a pane leaving its place for another's tabs) is
+        // this stage's when what it shows changed: a stage SwiftUI built for
+        // the new tree, or one whose cards came or went — never one handed
+        // the tree it already shows.
+        let requested = lastRuns == nil || Set(cards.map(\.pane.id)) != Set(self.cards.keys)
+            ? observed?.takeGlideRequest() : nil
         lastRuns = runs
         lastSize = size
-        if changed || shift != nil || glide != nil {
+        if changed || shift != nil || glide != nil || requested != nil {
             // How far the stage has moved since its cards were placed: the
             // whole shift once it has moved, nothing yet if it has not (its
             // move then holds the cards, `holdCardsOnScreen`).
             let moved = placedOrigin.map { $0.x - originInWindow.x } ?? shift.map { -$0 } ?? 0
             startGlide(cards, environment: environment, style: style, isGesturing: isGesturing,
                        seedOffset: shift == nil ? 0 : moved, awaitingMove: shift.map { $0 + moved } ?? 0,
-                       resized: resized)
+                       resized: resized, carried: requested ?? [:], fromRecord: requested != nil)
             return
         }
 
@@ -238,10 +244,15 @@ final class PaneStageView: NSView {
             }()
             view.apply(card, environment: environment, style: style)
             order.append(view)
+            observed?.drawnCards[id] = card.leaf.isTucked ? nil : card.leaf.frame
         }
         for (id, view) in self.cards where !live.contains(id) {
             view.removeFromSuperview()
             self.cards[id] = nil
+        }
+        // Only the panes on show: a closed pane's place is forgotten.
+        if let observed, observed.drawnCards.keys.contains(where: { !live.contains($0) }) {
+            observed.drawnCards = observed.drawnCards.filter { live.contains($0.key) }
         }
         if subviews != order { subviews = order }
         placedOrigin = originInWindow
@@ -325,8 +336,16 @@ final class PaneStageView: NSView {
 
     private func startGlide(
         _ cards: [PaneStage.Card], environment: EnvironmentValues, style: PaneStage.Style, isGesturing: Bool,
-        seedOffset: CGFloat = 0, awaitingMove: CGFloat = 0, resized: Bool = false
+        seedOffset: CGFloat = 0, awaitingMove: CGFloat = 0, resized: Bool = false,
+        carried: [UUID: UUID] = [:], fromRecord: Bool = false
     ) {
+        // Where a card was last drawn: by this stage, or — for a stage built
+        // for a new tree (`PaneGrid` is rebuilt on every structural change)
+        // — by the one before it, as recorded in the stack state.
+        func drawnBefore(_ id: UUID) -> CGRect? {
+            if let view = self.cards[id], let frame = view.placedFrame, !view.isContentHidden { return frame }
+            return fromRecord ? observed?.drawnCards[id] : nil
+        }
         var glide = self.glide ?? Glide(
             environment: environment, style: style, last: CACurrentMediaTime(), holdsSizes: !isGesturing)
         if abs(awaitingMove) >= 0.5 {
@@ -337,6 +356,13 @@ final class PaneStageView: NSView {
             // The stage moved under its cards: where they are drawn, in its
             // new coordinates, is that far back.
             for (id, rect) in glide.drawn { glide.drawn[id] = rect.offsetBy(dx: seedOffset, dy: 0) }
+        }
+        if fromRecord {
+            // The recorded frames are where the cards go in this stage once
+            // it is in place — no move of it is part of them. An origin it
+            // took while SwiftUI was still placing it would turn its arrival
+            // into a move, and sweep every card in from the corner.
+            placedOrigin = nil
         }
         glide.environment = environment
         glide.style = style
@@ -354,10 +380,17 @@ final class PaneStageView: NSView {
             order.append(view)
             glide.targets[id] = card
             let to = Self.target(card.leaf)
-            if glide.drawn[id] == nil {
+            if glide.drawn[id] == nil || carried[id] != nil,
+               let old = carried[id], let frame = drawnBefore(old) {
+                // On show in a place another pane was: from where that was.
+                glide.drawn[id] = frame.offsetBy(dx: seedOffset, dy: 0)
+                glide.asCard[id] = true
+                if let size = view.laidOutSize ?? view.placedFrame?.size { glide.startSize[id] = size }
+            } else if glide.drawn[id] == nil {
                 // As it is drawn now: its strip, or its card.
                 let wasCard = view.placedFrame != nil && !view.isContentHidden
-                glide.drawn[id] = (view.placedTab?.rect ?? view.placedFrame)?.offsetBy(dx: seedOffset, dy: 0) ?? to
+                glide.drawn[id] = (view.placedTab?.rect ?? view.placedFrame)?.offsetBy(dx: seedOffset, dy: 0)
+                    ?? (card.leaf.isTucked ? nil : drawnBefore(id)) ?? to
                 glide.asCard[id] = view.placedFrame == nil ? !card.leaf.isTucked : wasCard
                 if let tab = view.placedTab { glide.stripLength[id] = Self.length(tab.rect, tab.axis) }
                 if wasCard, let size = view.laidOutSize ?? view.placedFrame?.size { glide.startSize[id] = size }
@@ -456,6 +489,7 @@ final class PaneStageView: NSView {
                 x: ease(from.minX, to.minX), y: ease(from.minY, to.minY),
                 width: ease(from.width, to.width), height: ease(from.height, to.height))
             glide.drawn[id] = next
+            observed?.drawnCards[id] = glide.asCard[id] == true ? next : nil
             if next != to { settled = false }
             // A card that reached its strip is the strip.
             if card.leaf.isTucked, next == to {
@@ -527,7 +561,12 @@ final class PaneStageView: NSView {
         }
         CATransaction.commit()
         self.glide = glide
-        placedOrigin = originInWindow
+        // Where the cards were placed — but only once the stage is where its
+        // layout is: a stage SwiftUI just built for a new tree has no frame
+        // yet, and an origin taken then made its arrival read as a move, so
+        // every card was held at the empty frame's place and swept in from
+        // the corner (`absorbStageMove`).
+        if laidOut, window != nil { placedOrigin = originInWindow }
         // Caught up: rest until the layout moves again (the next step
         // restarts the clock) — or, the drag over, end.
         if settled {

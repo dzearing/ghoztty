@@ -97,6 +97,22 @@ extension Ghostty {
         /// previews/tests, where links fall back to the system browser.
         var linkSurface: Ghostty.SurfaceView? = nil
 
+        /// Hidden under the pane header (`macos-pane-header`, the header's
+        /// ⓘ): the card fades and shrinks a little toward the header, takes
+        /// no clicks, and the banner's target height is 0 — so the host lays
+        /// the terminal out at the top of the pane, through the same
+        /// one-resize toggle a collapse uses.
+        var hidden: Bool = false
+
+        /// How the card shows and hides (the mock: in over 0.24s after a
+        /// 30ms beat, out over 0.16s). Paint only; the terminal's one resize
+        /// and glide follow `toggleAnimation`.
+        static func visibilityAnimation(showing: Bool) -> Animation {
+            showing
+                ? .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.24).delay(0.03)
+                : .timingCurve(0.2, 0.8, 0.2, 1, duration: 0.16)
+        }
+
         init(
             text: String,
             background: Color? = nil,
@@ -105,7 +121,8 @@ extension Ghostty {
             isGlass: Bool = false,
             initiallyCollapsed: Bool = false,
             collapsed: Binding<Bool>? = nil,
-            linkSurface: Ghostty.SurfaceView? = nil
+            linkSurface: Ghostty.SurfaceView? = nil,
+            hidden: Bool = false
         ) {
             self.text = text
             self.background = background
@@ -115,6 +132,7 @@ extension Ghostty {
             self._localCollapsed = State(initialValue: initiallyCollapsed)
             self.collapsedBinding = collapsed
             self.linkSurface = linkSurface
+            self.hidden = hidden
         }
 
         var body: some View {
@@ -162,13 +180,20 @@ extension Ghostty {
                 sheen: !isGlass))
             // On glass the pane's sheet thins out under the card (`PaneCard`).
             .anchorPreference(key: PaneBannerCardKey.self, value: .bounds) { bounds in
-                isGlass ? PaneBannerCard(bounds: bounds, cornerRadius: cornerRadius) : nil
+                isGlass ? PaneBannerCard(bounds: bounds, cornerRadius: cornerRadius, visible: !hidden) : nil
             }
             .contentShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
             .onTapGesture {
                 guard collapsible else { return }
                 toggleCollapsed()
             }
+            // Hidden under the header: faded and drawn in toward it. Paint
+            // only — the card keeps its size, so nothing re-lays out.
+            .opacity(hidden ? 0 : 1)
+            .scaleEffect(hidden ? 0.96 : 1, anchor: .top)
+            .offset(y: hidden ? -6 : 0)
+            .animation(Self.visibilityAnimation(showing: !hidden), value: hidden)
+            .allowsHitTesting(!hidden)
             .padding(Self.outerMargin)
             // A hidden, animation-free copy of the same content measures the
             // height the banner is headed for and publishes it as the banner's
@@ -190,7 +215,7 @@ extension Ghostty {
                     GeometryReader { proxy in
                         Color.clear.preference(
                             key: BannerTargetHeightKey.self,
-                            value: proxy.size.height + Self.chromeHeight
+                            value: hidden ? 0 : proxy.size.height + Self.chromeHeight
                         )
                     }
                 )

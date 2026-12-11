@@ -60,6 +60,28 @@ ghoztty +set-banner --target=dev --clear
 
 Processes can also set the banner from inside the pane via OSC escape sequence: `\033]7778;<text>\007` (empty text clears). The interactive equivalent is Cmd+R ("Set Pane Banner…", also in the command palette), which opens a multi-line editor for the focused pane's banner (Return inserts a newline, Cmd+Return saves, Escape cancels). Cmd+R only reaches this while a **terminal** pane is focused — a focused viewer pane takes Cmd+R for reload (see Viewer Panes).
 
+## Shown under the pane header (ⓘ)
+
+With `macos-pane-header` on (the default) a banner is **hidden until its
+pane's header ⓘ shows it** ([pane-header.md](pane-header.md)). ⓘ appears only
+on a pane with a banner; a dot on it (and on the pane's tab, when tabbed)
+means the banner changed while hidden (`SurfaceView.paneBannerUnseen`,
+cleared by showing it). Shown/hidden is per pane (`paneBannerShown`) and
+survives relaunch (the manifest leaf's additive `bannerShown`, and AppKit
+restoration's `bannerShown`); a restored banner is no news, so no dot.
+
+Showing or hiding is a toggle like a collapse — **the terminal is resized
+EXACTLY ONCE, at the start**, behind the frozen frame, and the content glides
+(`SurfaceWrapper.bannerTargetChanged`: a hidden banner's target height is 0,
+`SurfacePaneBanner.hidden`). What animates is paint: the card fades and zooms
+in from just under the header (`visibilityAnimation`), and on glass the
+thinner sheet under it fades with it (`PaneBannerCard.visible` — popped in at
+once it laid a dark slab over the rows). Claude Code redraws its whole screen
+on every resize, so a per-frame resize would be a perf bug. Test:
+`PaneHeaderWindowTests.aBannerToggleResizesTheTerminalOnce` (real clicks on
+ⓘ, recorded at the display's frame rate; frames in `/tmp/pane-header-banner`).
+Without the header every banner shows, as before.
+
 ## Collapse / expand
 
 Clicking the card (or its chevron) collapses it to its title row. **The user

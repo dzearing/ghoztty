@@ -86,6 +86,8 @@ struct TerminalSplitTreeView: View {
         // this tree; the controller lifts their ratios back onto the full one.
         let visible = tree.visibleTree
         let ranks = stackState.ranks
+        // Each place's tabs, by the pane on show there.
+        let tabs = tree.tabsByActive
         Group {
             if heroModeState.isActive {
                 HeroModeView(tree: visible, state: heroModeState)
@@ -99,6 +101,7 @@ struct TerminalSplitTreeView: View {
                     pins: stackState.pins,
                     shares: stackState.shares,
                     stackState: stackState,
+                    tabs: tabs,
                     slots: nil,
                     action: action)
                 // This is necessary because we can't rely on SwiftUI's implicit
@@ -115,10 +118,12 @@ struct TerminalSplitTreeView: View {
             }
         }
         .background {
-            if !tree.stashed.isEmpty, let root = tree.root {
-                // Where stashed panes LIVE: mounted, hidden, behind the grid,
-                // each in the slot it would occupy in the full (unstashed)
-                // layout. See `PaneGrid.slots`.
+            if !tree.hiddenIDs.isEmpty, let root = tree.root?.pruned(hiding: tree.inactiveTabIDs) {
+                // Where hidden panes LIVE: mounted, hidden, behind the grid.
+                // A stashed pane in the slot it would occupy in the layout
+                // with it on show; a tab behind its group's active one in
+                // that one's place, so it is always the size it will be on
+                // show and a switch reflows nothing. See `PaneGrid.slots`.
                 PaneGrid(
                     node: root,
                     isRoot: true,
@@ -127,6 +132,7 @@ struct TerminalSplitTreeView: View {
                     pins: stackState.pins,
                     shares: stackState.shares,
                     stackState: stackState,
+                    tabs: tabs,
                     slots: Set(tree.stashed),
                     action: { _ in })
                     .id(root.structuralIdentity)
@@ -165,6 +171,9 @@ private struct PaneGrid: View {
     let shares: [Set<UUID>: [CGFloat]]
     /// Told the order of each stack's items, which a focus change slides by.
     let stackState: PaneStackState
+
+    /// Each tabbed place's members in tab order, keyed by the one on show.
+    let tabs: [UUID: [PaneView]]
 
     /// Non-nil: this is the hidden layer where stashed panes live, and only
     /// these panes are mounted (each at the size it will come back at).
@@ -228,6 +237,10 @@ private struct PaneGrid: View {
                     ForEach(panes, id: \.id) { pane in
                         if let leaf = layout.leaves[pane.id] {
                             slot(pane, leaf, isStashed: slots.contains(pane.id))
+                            // The tabs behind it, in its place.
+                            ForEach((tabs[pane.id] ?? []).filter { $0 !== pane }, id: \.id) { member in
+                                slot(member, leaf, isStashed: true)
+                            }
                         }
                     }
                 } else {
@@ -242,6 +255,7 @@ private struct PaneGrid: View {
                                 isStacked: isStacked,
                                 content: AnyView(PaneLeafView(
                                     pane: pane,
+                                    tabs: tabs[pane.id] ?? [pane],
                                     isSplit: !(isRoot && panesAreOne),
                                     rearranging: rearranging)))
                         },
@@ -289,11 +303,19 @@ private struct PaneGrid: View {
     private func slot(_ pane: PaneView, _ leaf: PaneLayout.Leaf, isStashed: Bool) -> some View {
         Group {
             if isStashed {
-                switch pane.content {
-                case .terminal(let surfaceView):
-                    Ghostty.InspectableSurface(surfaceView: surfaceView, isSplit: true)
-                case .viewer(let viewerView):
-                    ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass)
+                // Under the header's space, as it will be on show: a stashed
+                // pane must come back at exactly its size.
+                VStack(spacing: 0) {
+                    if ghostty.config.macosPaneHeader {
+                        Color.clear.frame(height: PaneHeaderMetrics.height)
+                    }
+                    switch pane.content {
+                    case .terminal(let surfaceView):
+                        Ghostty.InspectableSurface(surfaceView: surfaceView, isSplit: true)
+                    case .viewer(let viewerView):
+                        ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass,
+                                        showsGrabHandle: !ghostty.config.macosPaneHeader)
+                    }
                 }
             } else {
                 Color.clear
@@ -479,6 +501,8 @@ private struct PaneDragFade: ViewModifier {
 private struct PaneLeafView: View {
     @EnvironmentObject var ghostty: Ghostty.App
     @ObservedObject var pane: PaneView
+    /// The panes sharing its place, in tab order (just it, untabbed).
+    let tabs: [PaneView]
     let isSplit: Bool
     let rearranging: Bool
 
@@ -496,7 +520,15 @@ private struct PaneLeafView: View {
         // strip, leaving the card's glass and the strip's title.
         Color.clear.overlay(alignment: anchor) {
             VStack(spacing: 0) {
-                if rearranging {
+                if ghostty.config.macosPaneHeader {
+                    // The pane's header (`macos-pane-header`): its title,
+                    // ⓘ/⋯/✕, its drag handle. It serves rearrange mode too.
+                    PaneHeaderBar(
+                        pane: pane,
+                        tabs: tabs,
+                        isFocused: placeIsFocused,
+                        isLight: OSColor(ghostty.config.backgroundColor).isLightColor)
+                } else if rearranging {
                     PaneHeaderView(pane: pane)
                 }
                 content
@@ -507,7 +539,8 @@ private struct PaneLeafView: View {
             // fades with it, and is gone on a strip.
             .transformPreference(PaneBannerCardKey.self) { card in
                 card = card.map {
-                    PaneBannerCard(bounds: $0.bounds, cornerRadius: $0.cornerRadius, shown: $0.shown * (1 - collapse))
+                    PaneBannerCard(bounds: $0.bounds, cornerRadius: $0.cornerRadius, shown: $0.shown * (1 - collapse),
+                                   visible: $0.visible)
                 }
             }
         }
@@ -515,7 +548,7 @@ private struct PaneLeafView: View {
         .background { PaneFootprint(pane: pane) }
         .modifier(PaneDragFade(pane: pane))
         .overlay {
-            PaneDropFeedbackView(paneID: pane.id)
+            PaneDropFeedbackView(paneID: pane.id, placeIDs: Set(tabs.map(\.id)))
                 .allowsHitTesting(false)
         }
         // Its sidebar tile or row is under the pointer: the pane takes its hue.
@@ -529,9 +562,16 @@ private struct PaneLeafView: View {
             isElevated: ghostty.config.macosPaneStyle == .elevated,
             isGlass: ghostty.config.paneGlass,
             // Only among siblings: a lone pane has nothing to stand out from.
-            isFocused: isSplit && pane.isFocusedPane,
+            isFocused: isSplit && placeIsFocused,
             background: ghostty.config.backgroundColor,
             isLight: OSColor(ghostty.config.backgroundColor).isLightColor))
+    }
+
+    /// The caret is in this place: on the tab on show, or — for the moment
+    /// a switch takes to hand it over — still on the tab it came from. Read
+    /// per tab so a switch never draws one unfocused frame.
+    private var placeIsFocused: Bool {
+        tabs.contains { $0.isFocusedPane }
     }
 
     @ViewBuilder
@@ -542,7 +582,8 @@ private struct PaneLeafView: View {
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Terminal pane")
         case .viewer(let viewerView):
-            ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass)
+            ViewerSplitLeaf(viewerView: viewerView, isOnGlass: ghostty.config.paneGlass,
+                                    showsGrabHandle: !ghostty.config.macosPaneHeader)
         }
     }
 }

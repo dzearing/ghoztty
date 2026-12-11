@@ -14,16 +14,24 @@ import SwiftUI
 ///   (`InsertDropOverlay`).
 struct PaneDropFeedbackView: View {
     let paneID: UUID
+    /// Every tab of the pane's place: a drop on the place can name one
+    /// behind the pane on show — the tab that takes over when the one on
+    /// show is dragged out of it (`PaneDragSession.heir`).
+    var placeIDs: Set<UUID> = []
 
     @ObservedObject private var feedback = PaneDragSession.shared.dropFeedback
+
+    private func isHere(_ target: UUID) -> Bool {
+        target == paneID || placeIDs.contains(target)
+    }
 
     var body: some View {
         GeometryReader { geometry in
             switch feedback.target {
-            case .split(_, let target, let direction) where target == paneID:
+            case .split(_, let target, let direction) where isHere(target):
                 SplitDropFill(direction: direction, size: geometry.size)
 
-            case .swap(_, let target) where target == paneID:
+            case .swap(_, let target) where isHere(target):
                 SwapDropBox(size: geometry.size)
 
             default:
@@ -167,7 +175,7 @@ struct BladeDropOverlay: View {
 
     var body: some View {
         GeometryReader { geometry in
-            if case .reorder(let window, _, _, let caret) = feedback.target, window == windowRef,
+            if case .reorder(let window, _, _, let caret, _) = feedback.target, window == windowRef,
                let rect = localRect(caret, in: geometry, windowRef: windowRef) {
                 RoundedRectangle(cornerRadius: 1.5)
                     .fill(Color.accentColor)

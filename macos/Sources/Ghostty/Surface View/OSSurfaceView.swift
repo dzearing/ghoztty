@@ -57,12 +57,31 @@ extension Ghostty {
         /// The sticky pane banner (raw markdown-subset source text), set via
         /// IPC (+set-banner) or OSC 7778. Nil when no banner is shown.
         @Published var paneBanner: String? {
-            didSet { if paneBanner == nil { paneBannerCollapsed = false } }
+            didSet {
+                if paneBanner == nil {
+                    paneBannerCollapsed = false
+                    paneBannerUnseen = false
+                } else if paneBanner != oldValue && !paneBannerShown {
+                    paneBannerUnseen = true
+                }
+            }
         }
 
         /// Whether the pane banner is collapsed to its title row. Ephemeral
         /// (never persisted); a cleared banner comes back expanded.
         @Published var paneBannerCollapsed = false
+
+        /// Whether the banner is shown under the pane header
+        /// (`macos-pane-header`): hidden by default, toggled by the header's
+        /// ⓘ. Persisted with the pane (the session manifest's
+        /// `bannerShown`). Without the header every banner shows.
+        @Published var paneBannerShown = false {
+            didSet { if paneBannerShown { paneBannerUnseen = false } }
+        }
+
+        /// The banner changed while hidden: the dot on ⓘ (and on its tab).
+        /// Cleared by showing it, or by the banner going away.
+        @Published var paneBannerUnseen = false
 
         /// The exit code from the child process, or nil if still running.
         @Published private(set) var exitCode: UInt32?

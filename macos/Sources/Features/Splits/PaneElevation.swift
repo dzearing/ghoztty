@@ -319,6 +319,10 @@ struct PaneCard: ViewModifier {
                                         .frame(width: rect.width, height: rect.height)
                                         .offset(x: rect.minX, y: rect.minY)
                                         .opacity((1 - min(1, PaneGlass.bannerTint / strength)) * card.shown)
+                                        .opacity(card.visible ? 1 : 0)
+                                        .animation(
+                                            Ghostty.SurfacePaneBanner.visibilityAnimation(showing: card.visible),
+                                            value: card.visible)
                                         .blendMode(.destinationOut)
                                 }
                             }
@@ -339,6 +343,10 @@ struct PaneBannerCard: Equatable {
     /// sheet under the card — left at full strength, it drew a pale patch on
     /// the strip where the banner had been.
     var shown: Double = 1
+    /// Whether the card is on show at all (hidden under the pane header's ⓘ
+    /// or not): the thinner patch fades in and out WITH the card. Popped in
+    /// at once, it laid a dark slab over the rows before the card was there.
+    var visible: Bool = true
 }
 
 struct PaneBannerCardKey: PreferenceKey {

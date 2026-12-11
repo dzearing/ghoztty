@@ -164,6 +164,7 @@ final class SessionLayoutRelaunchTests {
         a.ipcName = "pane-a-\(suffix)"
         a.titleSetByUser = true
         a.banner = "## Release\n**Goal** ship it"
+        a.bannerShown = true
         a.tint = "#336699"
         let b = Self.leaf("~/git")
         var c = Self.leaf("stashed")
@@ -209,6 +210,8 @@ final class SessionLayoutRelaunchTests {
         #expect(ipc.registeredPaneName(forSurface: paneA) == a.ipcName)
         #expect(paneA.title == "Build" && paneA.isTitleUserSet, "the user's pane title is still pinned")
         #expect(paneA.paneBanner == a.banner)
+        #expect(paneA.paneBannerShown, "the banner shown under the header is still shown")
+        #expect(!paneA.paneBannerUnseen, "a restored banner is no news")
         #expect(paneA.backgroundTintNSColor.map(SessionLayoutManifest.tintHex) == "#336699")
         #expect(controller.titleOverride == "tab title")
         #expect(controller.windowTitleOverride == "project" && controller.windowTitleIsUsers)
@@ -283,13 +286,46 @@ final class SessionLayoutRelaunchTests {
             Issue.record("no leaf")
             return
         }
-        #expect(leaf.tint == nil && leaf.titleSetByUser == nil)
+        #expect(leaf.tint == nil && leaf.titleSetByUser == nil && leaf.paneTab == nil)
 
         // What an older build does with them: a key it does not know is
         // skipped. (A leaf from a newer build still decodes here.)
         let newer = ##"{"title":"x","tint":"#112233","titleSetByUser":true,"someFutureField":[1,2]}"##
         let leafFromNewer = try JSONDecoder().decode(SessionLayoutManifest.Leaf.self, from: Data(newer.utf8))
         #expect(leafFromNewer.title == "x" && leafFromNewer.tint == "#112233")
+    }
+
+    /// Panes sharing a place as tabs come back as tabs, the same one on
+    /// show, and are saved again the same.
+    @Test func aRelaunchRestoresTabs() async throws {
+        let a = Self.leaf("left")
+        var b = Self.leaf("tab one"), d = Self.leaf("tab two")
+        b.paneTab = .init(group: 0, index: 0)
+        d.paneTab = .init(group: 0, index: 1, active: true)
+        var entry = SessionLayoutManifest.Entry(id: UUID())
+        entry.frame = .init(NSRect(x: 100, y: 100, width: 1100, height: 700))
+        entry.tree = .split(.init(
+            direction: .horizontal, ratio: 0.5, left: .leaf(a),
+            right: .split(.init(direction: .horizontal, ratio: 0.5, left: .leaf(b), right: .leaf(d)))))
+        let controller = try #require(try restore([entry]).first)
+        _ = try await window(of: controller)
+        await settle(0.6)
+        let ids = [a, b, d].map { UUID(uuidString: $0.surfaceID!)! }
+        let group = try #require(controller.surfaceTree.tabs.first)
+        #expect(group.members == [ids[1], ids[2]])
+        #expect(group.active == ids[2])
+        #expect(controller.surfaceTree.visibleLeaves.map(\.id) == [ids[0], ids[2]])
+
+        let file = FileManager.default.temporaryDirectory
+            .appendingPathComponent("relaunch-tabs-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let manifest = SessionLayoutManifest(fileURL: file)
+        manifest.adopt(SessionLayoutManifest.Entry(id: entry.id))
+        manifest.sync(controller)
+        let saved = try #require(manifest.allEntries().first?.tree)
+        let leaves = SessionLayoutManifest.leaves(of: saved)
+        #expect(leaves.map(\.paneTab) == [nil, b.paneTab, d.paneTab])
+        controller.forceCloseWindow()
     }
 
     // MARK: AppKit restoration
@@ -324,6 +360,7 @@ final class SessionLayoutRelaunchTests {
             ipc.registerRestoredPane(name: paneName, controller: controller, surface: surface)
             surface.setUserTitle("Build")
             surface.paneBanner = "## Release"
+            surface.paneBannerShown = true
             let tint = try #require(NSColor(hex: "#336699"))
             surface.backgroundTintNSColor = tint
             surface.backgroundTint = Color(tint)
@@ -365,6 +402,7 @@ final class SessionLayoutRelaunchTests {
         #expect(ipc.registeredPaneName(forSurface: surface) == paneName)
         #expect(surface.title == "Build" && surface.isTitleUserSet)
         #expect(surface.paneBanner == "## Release")
+        #expect(surface.paneBannerShown, "shown under the header, still shown")
         #expect(surface.backgroundTintNSColor.map(SessionLayoutManifest.tintHex) == "#336699")
         #expect(restored.deskVariant == PaneDeskVariant(seed: 7))
         #expect(restored.persistedTabColor == .teal)

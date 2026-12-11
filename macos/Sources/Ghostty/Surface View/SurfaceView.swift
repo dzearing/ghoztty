@@ -76,6 +76,7 @@ extension Ghostty {
         @State private var bannerReveal: CGFloat = 0
         @State private var terminalInset: CGFloat = 0
         @State private var bannerCollapsedSeen = false
+        @State private var bannerHiddenSeen: Bool?
         @State private var bannerToggleGeneration = 0
         @State private var bannerGlide = BannerGlide()
         @State private var bannerFrozen: FrozenTerminal?
@@ -138,11 +139,24 @@ extension Ghostty {
             return row > 0 ? (height / row).rounded(.up) * row : height
         }
 
+        /// The banner is hidden under the pane header (`macos-pane-header`
+        /// on and the header's ⓘ off): no card, and the terminal at the top.
+        private var bannerHidden: Bool {
+            ghostty.config.macosPaneHeader && !surfaceView.paneBannerShown
+        }
+
         /// The banner settled on a new height (see `bannerReveal`).
         private func bannerTargetChanged(_ target: CGFloat) {
             let collapsed = surfaceView.paneBannerCollapsed
-            let toggled = collapsed != bannerCollapsedSeen && bannerHeight > 0
+            let hidden = bannerHidden
+            // Showing or hiding it (the header's ⓘ) is a toggle like a
+            // collapse: ONE resize at the start, behind the frozen frame, and
+            // the content glides. The first height a banner reports is not.
+            let shownOrHidden = bannerHiddenSeen.map { $0 != hidden } ?? false
+            let toggled = (collapsed != bannerCollapsedSeen && bannerHeight > 0)
+                || (shownOrHidden && target != bannerHeight)
             bannerCollapsedSeen = collapsed
+            bannerHiddenSeen = hidden
             bannerToggleGeneration += 1
             let generation = bannerToggleGeneration
             let inset = rowAligned(target)
@@ -318,7 +332,8 @@ extension Ghostty {
                                     ? PaneElevation.nestedCardCornerRadius : GlassCard.cornerRadius,
                                 isGlass: ghostty.config.paneGlass,
                                 collapsed: $surfaceView.paneBannerCollapsed,
-                                linkSurface: surfaceView)
+                                linkSurface: surfaceView,
+                                hidden: bannerHidden)
                             #if canImport(AppKit)
                                 // The terminal is inset below the banner, so
                                 // it can't see a pointer here; the grab
@@ -467,7 +482,10 @@ extension Ghostty {
                 // top Z-index os it isn't faded by the unfocused overlay.
                 //
                 // This is disabled except on macOS because it uses AppKit drag/drop APIs.
-                SurfaceGrabHandle(surfaceView: surfaceView)
+                // A pane with a header (`macos-pane-header`) is dragged by it.
+                if !ghostty.config.macosPaneHeader {
+                    SurfaceGrabHandle(surfaceView: surfaceView)
+                }
                 #endif
             }
             // A cleared banner: one set again later starts fresh. Keyed to
@@ -479,6 +497,7 @@ extension Ghostty {
                 bannerReveal = 0
                 terminalInset = 0
                 bannerCollapsedSeen = false
+                bannerHiddenSeen = nil
                 bannerFrozen = nil
             }
         }

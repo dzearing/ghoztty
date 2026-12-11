@@ -168,6 +168,14 @@ enum ViewerKeyFallback {
               let binding = binding(for: event, config: config)
         else { return false }
 
+        // Previous/next tab steps the focused pane's own tabs first, as from
+        // a terminal (`Ghostty.App.gotoTab`): the menu item would step the
+        // window's tabs instead.
+        if let action = binding.action, action == "previous_tab" || action == "next_tab",
+           controller?.stepTab(by: action == "next_tab" ? 1 : -1) == true {
+            return true
+        }
+
         let host = controller.flatMap(hostSurface(in:))
         let hasMenuItem = binding.action.map { delegate.hasGhosttyBindingMenuItem(forAction: $0) } ?? false
         var route = Self.route(

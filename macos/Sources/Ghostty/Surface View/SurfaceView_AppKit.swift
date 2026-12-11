@@ -306,6 +306,21 @@ extension Ghostty {
         /// terminal back when hero mode lets go of it.
         weak var scrollHost: SurfaceScrollView?
 
+        /// Every live grid wrapper built for this terminal. SwiftUI can build
+        /// one it never puts in a window (a speculative render as a tab or
+        /// stashed pane changes layers) AFTER the one it does: that one takes
+        /// the terminal, and freed, left it in no view at all. A wrapper in
+        /// a window takes back a terminal whose holder has none, and a
+        /// holder going away hands it to one that does
+        /// (`SurfaceScrollView.reclaimSurface`).
+        let scrollHosts = NSHashTable<SurfaceScrollView>.weakObjects()
+
+        /// The terminal had the caret when a wrapper took it, and moving
+        /// views dropped it: the wrapper holding it puts it back once in a
+        /// window (a tab coming on show moves from the hidden layer to the
+        /// grid, possibly by way of a wrapper never on screen).
+        var caretInTransit = false
+
         func holdForHero() {
             heroHolds += 1
         }
@@ -2446,6 +2461,8 @@ extension Ghostty {
             /// does. Optional/additive.
             case banner
             case tint
+            /// The banner was shown under the pane header. True or absent.
+            case bannerShown
         }
 
         required convenience init(from decoder: Decoder) throws {
@@ -2469,8 +2486,15 @@ extension Ghostty {
             }
             let banner = try container.decodeIfPresent(String.self, forKey: .banner)
 
+            let bannerShown = try container.decodeIfPresent(Bool.self, forKey: .bannerShown) ?? false
+
             self.init(app, baseConfig: config, uuid: uuid)
-            if let banner, !banner.isEmpty { paneBanner = banner }
+            if let banner, !banner.isEmpty {
+                paneBannerShown = bannerShown
+                paneBanner = banner
+                // As it was left: a restored banner is no news.
+                paneBannerUnseen = false
+            }
 
             // Restore the saved title after initialization
             if let title = savedTitle {
@@ -2489,6 +2513,7 @@ extension Ghostty {
             try container.encode(title, forKey: .title)
             try container.encode(titleFromTerminal != nil, forKey: .isUserSetTitle)
             try container.encodeIfPresent(paneBanner, forKey: .banner)
+            if paneBannerShown { try container.encode(true, forKey: .bannerShown) }
             try container.encodeIfPresent(
                 backgroundTintNSColor.map(SessionLayoutManifest.tintHex), forKey: .tint)
         }

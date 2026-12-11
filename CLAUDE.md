@@ -91,6 +91,7 @@ changed).
 | [terminal-resize.md](docs/reference/terminal-resize.md) | touching resize coalescing/pacing or the prompt-redraw hold |
 | [pane-style.md](docs/reference/pane-style.md) | touching pane looks: elevated/flat, gradients and `--color`, glass tints, focus glow, unfocused dimming |
 | [stacked-panes.md](docs/reference/stacked-panes.md) | touching pane layout (`PaneLayout`), stacking/strips, gutters and divider/grip drags, glides, focus handoff |
+| [pane-header.md](docs/reference/pane-header.md) | touching the pane header (`macos-pane-header`): title, ⓘ/⋯/✕, header clicks and minimize-to-blade, tabs (tab groups in `SplitTree`), drag-to-tab and its drop slot, `+split --tab` |
 | [pane-sidebar.md](docs/reference/pane-sidebar.md) | touching the pane sidebar or stashing |
 | [pane-rearrange.md](docs/reference/pane-rearrange.md) | touching pane drag-and-drop, rearrange mode, or moving panes between windows/tabs |
 | [session-persistence.md](docs/reference/session-persistence.md) | touching the agent, restore/relaunch, scrollback replay, `claude-code-fullscreen`, or the app↔agent protocol |

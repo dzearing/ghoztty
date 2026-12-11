@@ -86,12 +86,19 @@ ghoztty +new-window --target=<name> --working-directory=<path> --command=<cmd> -
 Create a split pane in a running window.
 
 ```
-ghoztty +split --direction=right|down|left|up --target=<name> --name=<name> --command=<cmd> --view=<path-or-url-or-diff> --shell=<path> --working-directory=<path> --focus -e <args...>
+ghoztty +split --direction=right|down|left|up --tab --target=<name> --name=<name> --command=<cmd> --view=<path-or-url-or-diff> --shell=<path> --working-directory=<path> --focus -e <args...>
 ```
 
 - `--focus`: move keyboard focus to the new (or existing `--name`) pane, raise
   its window, activate Ghoztty. Otherwise the caller's pane keeps focus.
 - `--direction`: default `right`.
+- `--tab`: the new pane joins the anchor pane's PLACE as a tab (the pane
+  header's tabs, [pane-header.md → Tabs](pane-header.md#tabs)) instead of
+  splitting it; `--direction`/`--percent` are ignored. With `--focus` it goes
+  on show with the caret; otherwise it joins BEHIND the tab on show (putting
+  it on show would hide the pane the user is in), and the reply says so: `…;
+  it is a tab behind the one on show (pass --focus to show it)`. A viewer tab
+  never takes the caret. An older app ignores the flag and splits.
 - `--target`: named window to split in. Default: **the caller's pane**
   (Caller anchoring), falling back to the most recently focused window.
 - `--view`: a viewer pane instead of a terminal (as `+new-window --view`).
@@ -203,7 +210,9 @@ usable as targets.
 - JSON per pane: leaf `id` (pane id), `state` (terminal; machine token),
   `banner` (absent when none), `"stashed": true` (absent otherwise),
   `"type": "viewer"` + `"url"` for viewers (where the pane currently IS, not
-  where it was opened). The human tree marks viewers `view:`, non-idle panes
+  where it was opened); for a pane that is a tab, `tab_group` (its group's
+  index in the window), `tab_index` (its place in the tab order) and
+  `tab_active` (the tab on show) — all absent for an untabbed pane. The human tree marks viewers `view:`, non-idle panes
   `[busy]` / `[question]`, and stashed panes `[stashed]`.
 
 ## `ghoztty +sessions`

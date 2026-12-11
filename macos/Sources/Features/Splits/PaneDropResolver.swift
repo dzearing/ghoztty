@@ -72,18 +72,26 @@ enum PaneDropTarget: Equatable {
     /// A strip dragged along its own row: move the pane to `side` of the
     /// row's item made of the panes `beside`, within the row. `caret` is
     /// the insertion line to draw, in screen coordinates.
-    case reorder(window: PaneDropWindowRef, beside: Set<UUID>, side: SplitTree<PaneView>.NewDirection, caret: CGRect)
+    /// `collapsed` (`PaneBladeDrag.Slot.collapsed`): the pane lands
+    /// minimized, on show, or — nil — as the row's collapse makes it. Any
+    /// pane can be dropped in a collapsed row's slots, from anywhere.
+    case reorder(window: PaneDropWindowRef, beside: Set<UUID>, side: SplitTree<PaneView>.NewDirection, caret: CGRect,
+                 collapsed: Bool? = nil)
 
     /// A strip dragged to a screen's edge: a new window holding the pane,
     /// covering `frame` — that half of the screen's visible frame.
     case tile(frame: CGRect)
+    /// Make the pane a TAB of the place whose header it is over: `place` is
+    /// the pane on show there, `index` the position among the place's tabs
+    /// as the strip shows them (the dragged one included, when it is one).
+    case tab(window: PaneDropWindowRef, place: UUID, index: Int)
 
     /// The window this target lands in, or nil for a brand new one.
     var window: PaneDropWindowRef? {
         switch self {
         case .split(let w, _, _), .swap(let w, _), .topLevel(let w, _), .newTab(let w, _),
-             .stash(let w, _), .sidebarOrder(let w, _), .joinWindow(let w), .reorder(let w, _, _, _),
-             .insert(let w, _, _, _, _): w
+             .stash(let w, _), .sidebarOrder(let w, _), .joinWindow(let w), .reorder(let w, _, _, _, _),
+             .insert(let w, _, _, _, _), .tab(let w, _, _): w
         case .newWindow, .tile: nil
         }
     }
@@ -103,6 +111,14 @@ struct PaneBladeDrag {
         /// The item the pane goes beside, by its panes, and which side.
         let beside: Set<UUID>
         let side: SplitTree<PaneView>.NewDirection
+        /// The pane lands minimized (a strip among strips, or the strip side
+        /// of a gap between a strip and a card), or on show (between cards,
+        /// or the card side). Nil: as the row's collapse makes it.
+        var collapsed: Bool? = nil
+        /// The slot is beside a strip: what a pane dragged near strips
+        /// lands in (`PaneDropCandidate.rowSlots`). A gap between two cards
+        /// is a divider's, for any pane but a strip of the row.
+        var nearStrip: Bool = false
     }
 
     /// The window the strip lives in.
@@ -126,8 +142,12 @@ struct PaneBladeDrag {
     static func slots(
         items: [(rect: CGRect, panes: Set<UUID>)],
         direction: PaneLayout.Direction,
-        dragged: UUID
+        dragged: UUID,
+        minimized: [Bool]? = nil
     ) -> [Slot] {
+        let flags = minimized.map { flags in
+            zip(items, flags).filter { $0.0.panes != [dragged] }.map(\.1)
+        }
         // The dragged pane leaves wherever it was: its own item, or the
         // column it was one pane of.
         let others = items.filter { $0.panes != [dragged] }
@@ -153,19 +173,39 @@ struct PaneBladeDrag {
         // which is the HIGHER y on screen).
         func lead(_ r: CGRect) -> CGFloat { direction == .horizontal ? r.minX : r.maxY }
         func trail(_ r: CGRect) -> CGFloat { direction == .horizontal ? r.maxX : r.minY }
-        var slots: [Slot] = []
+        // Slot k (between others[k-1] and others[k]) as one or two slots: a
+        // gap between a strip and a card is two halves, the strip's side
+        // landing the pane minimized and the card's side on show.
+        var slots: [[Slot]] = []
         let first = others[0]
         let start = band(lead(first.rect), lead(first.rect))
-        slots.append(Slot(rect: start.rect, caret: start.caret, beside: first.panes, side: before))
-        for (a, b) in zip(others, others.dropFirst()) {
+        slots.append([Slot(rect: start.rect, caret: start.caret, beside: first.panes, side: before,
+                           collapsed: flags?.first, nearStrip: flags?.first ?? false)])
+        for (k, (a, b)) in zip(others, others.dropFirst()).enumerated() {
             // Leaving out the dragged pane's own item leaves its neighbours'
             // gap wider; the slot spans it.
             let gap = direction == .horizontal ? band(trail(a.rect), lead(b.rect)) : band(lead(b.rect), trail(a.rect))
-            slots.append(Slot(rect: gap.rect, caret: gap.caret, beside: a.panes, side: after))
+            guard let flags, flags[k] != flags[k + 1] else {
+                slots.append([Slot(rect: gap.rect, caret: gap.caret, beside: a.panes, side: after,
+                                   collapsed: flags.map { $0[k] && $0[k + 1] }, nearStrip: flags?[k] ?? false)])
+                continue
+            }
+            // Leading half (toward a) and trailing half (toward b).
+            let (leading, trailing): (CGRect, CGRect) = switch direction {
+            case .horizontal: gap.rect.divided(atDistance: gap.rect.width / 2, from: .minXEdge)
+            // A column's leading item is its top, the higher y.
+            case .vertical: gap.rect.divided(atDistance: gap.rect.height / 2, from: .maxYEdge)
+            }
+            slots.append([
+                Slot(rect: leading, caret: gap.caret, beside: a.panes, side: after, collapsed: flags[k], nearStrip: true),
+                Slot(rect: trailing, caret: gap.caret, beside: a.panes, side: after, collapsed: flags[k + 1],
+                     nearStrip: true),
+            ])
         }
         let last = others[others.count - 1]
         let end = band(trail(last.rect), trail(last.rect))
-        slots.append(Slot(rect: end.rect, caret: end.caret, beside: last.panes, side: after))
+        slots.append([Slot(rect: end.rect, caret: end.caret, beside: last.panes, side: after,
+                           collapsed: flags?.last, nearStrip: flags?.last ?? false)])
         // A drop beside the strip's own neighbours, on its own side, is
         // where it already is.
         let index = items.firstIndex { $0.panes == [dragged] }
@@ -174,7 +214,7 @@ struct PaneBladeDrag {
             // Slot k sits between others[k-1] and others[k]: the dragged
             // item's own place is the slot that replaced it.
             return k != index
-        }.map(\.element)
+        }.flatMap(\.element)
     }
 }
 
@@ -208,6 +248,26 @@ struct PaneDropCandidate {
     /// The window's pane sidebar, when it is showing. Nil while hidden — a
     /// hidden sidebar is not a drop target.
     let sidebar: Sidebar?
+
+    /// Each place's pane header (`macos-pane-header`): a drop on one makes
+    /// the pane a tab there.
+    let headers: [Header]
+
+    /// The slots beside the strips of this window's collapsed rows, for the
+    /// pane being dragged (`PaneBladeDrag.slots`, `nearStrip`): a pane
+    /// dropped among strips lands minimized, not bringing the row out.
+    var rowSlots: [PaneBladeDrag.Slot] = []
+
+    /// A place's header, in screen coordinates.
+    struct Header {
+        /// The pane on show in the place.
+        let place: UUID
+        /// The whole header band.
+        let rect: CGRect
+        /// The place's tabs as the strip lays them out, left to right; a
+        /// place of one pane is one, its title.
+        let tabs: [(id: UUID, rect: CGRect)]
+    }
 
     /// A divider a pane can be dropped on, in screen coordinates.
     struct Divider {
@@ -323,7 +383,8 @@ struct PaneDropCandidate {
         dividers: [Divider] = [],
         tabBarRect: CGRect? = nil,
         tabButtonRects: [CGRect] = [],
-        sidebar: Sidebar? = nil
+        sidebar: Sidebar? = nil,
+        headers: [Header] = []
     ) {
         self.window = window
         self.zOrder = zOrder
@@ -333,6 +394,46 @@ struct PaneDropCandidate {
         self.tabBarRect = tabBarRect
         self.tabButtonRects = tabButtonRects
         self.sidebar = sidebar
+        self.headers = headers
+    }
+
+    /// This window with the place shown by `old` named by `new`: what a
+    /// tab being dragged out of its place leaves there (`PaneDragSession`).
+    func renaming(_ old: UUID, to new: UUID) -> PaneDropCandidate {
+        func rename(_ id: UUID) -> UUID { id == old ? new : id }
+        func rename(_ ids: Set<UUID>) -> Set<UUID> { Set(ids.map(rename)) }
+        return PaneDropCandidate(
+            window: window, zOrder: zOrder, contentRect: contentRect,
+            paneRects: paneRects.map { (id: rename($0.id), rect: $0.rect) },
+            dividers: dividers.map {
+                Divider(rect: $0.rect, line: $0.line, landing: $0.landing,
+                        before: rename($0.before), after: rename($0.after), direction: $0.direction)
+            },
+            tabBarRect: tabBarRect, tabButtonRects: tabButtonRects, sidebar: sidebar,
+            headers: headers.map { Header(place: rename($0.place), rect: $0.rect, tabs: $0.tabs) })
+            .with(rowSlots: rowSlots.map {
+                var slot = PaneBladeDrag.Slot(rect: $0.rect, caret: $0.caret, beside: rename($0.beside), side: $0.side)
+                slot.collapsed = $0.collapsed
+                slot.nearStrip = $0.nearStrip
+                return slot
+            })
+    }
+
+    func with(rowSlots: [PaneBladeDrag.Slot]) -> PaneDropCandidate {
+        var candidate = self
+        candidate.rowSlots = rowSlots
+        return candidate
+    }
+
+    /// This window with `header` in place of its place's header as read now.
+    func holding(_ header: Header) -> PaneDropCandidate {
+        var held = PaneDropCandidate(
+            window: window, zOrder: zOrder, contentRect: contentRect, paneRects: paneRects,
+            dividers: dividers, tabBarRect: tabBarRect, tabButtonRects: tabButtonRects,
+            sidebar: sidebar,
+            headers: headers.map { $0.place == header.place ? header : $0 })
+        held.rowSlots = rowSlots
+        return held
     }
 }
 
@@ -407,6 +508,19 @@ enum PaneDropResolver {
             return .newWindow(at: screenPoint)
         }
 
+        // A pane's header means "make it a tab here", and outranks the
+        // window's edge band, which runs across the top row's headers.
+        if let header = candidate.headers.first(where: { $0.rect.contains(screenPoint) }) {
+            return tabTarget(screenPoint: screenPoint, header: header, window: candidate.window, dragged: dragged)
+        }
+
+        // Near a collapsed row's strips: in among them. Before the window's
+        // edge band, which strips at the window's edge sit in.
+        if let slot = rowSlot(at: screenPoint, in: candidate.rowSlots) {
+            return .reorder(window: candidate.window, beside: slot.beside, side: slot.side, caret: slot.caret,
+                            collapsed: slot.collapsed)
+        }
+
         // The window edge beats the pane under it. Dropping at the very edge
         // of a window reads as "put it down the whole side", which a pane's
         // own half-split cannot express.
@@ -435,6 +549,29 @@ enum PaneDropResolver {
         case .center: .swap(window: candidate.window, pane: pane.id)
         case .edge(let direction): .split(window: candidate.window, pane: pane.id, direction: direction)
         }
+    }
+
+    /// The slot of `slots` a point is in, the nearest where two reach it.
+    static func rowSlot(at point: CGPoint, in slots: [PaneBladeDrag.Slot]) -> PaneBladeDrag.Slot? {
+        slots.filter { $0.rect.contains(point) }
+            .min { distance(point, $0.caret) < distance(point, $1.caret) }
+    }
+
+    /// The tab drop a point on `header` means: the position among its tabs
+    /// left of which the pointer is — read against where the tabs REST
+    /// (`header.tabs`, which the drag session holds from when the pointer
+    /// came onto the header), never against tabs sliding aside for the
+    /// slot, so the index cannot oscillate. A place of one pane dropped on
+    /// its own header is nothing.
+    static func tabTarget(
+        screenPoint: CGPoint,
+        header: PaneDropCandidate.Header,
+        window: PaneDropWindowRef,
+        dragged: UUID
+    ) -> PaneDropTarget? {
+        if header.tabs.count <= 1, header.place == dragged { return nil }
+        let index = header.tabs.firstIndex { screenPoint.x < $0.rect.midX } ?? header.tabs.count
+        return .tab(window: window, place: header.place, index: index)
     }
 
     /// What dropping a strip at `screenPoint` means. A strip is a pane put
@@ -469,10 +606,35 @@ enum PaneDropResolver {
         if over == nil || over?.window == blade.window,
            let slot = blade.slots.min(by: { distance(screenPoint, $0.caret) < distance(screenPoint, $1.caret) }),
            slot.rect.contains(screenPoint) {
-            return .reorder(window: blade.window, beside: slot.beside, side: slot.side, caret: slot.caret)
+            return .reorder(window: blade.window, beside: slot.beside, side: slot.side, caret: slot.caret,
+                            collapsed: slot.collapsed)
         }
-        guard let over, let side = edgeBandSide(for: screenPoint, in: over.contentRect) else { return nil }
-        return .topLevel(window: over.window, side: side)
+        guard let over else { return nil }
+        // Out of its row, a strip goes where any pane can — a header, a
+        // collapsed row's strips (minimized), the window's edge, a divider,
+        // a pane's edge — and comes on show unless it lands among strips.
+        // Never a swap: a strip is put away, not traded for what it is
+        // dropped on.
+        if let header = over.headers.first(where: { $0.rect.contains(screenPoint) }) {
+            return tabTarget(screenPoint: screenPoint, header: header, window: over.window, dragged: dragged)
+        }
+        if let slot = rowSlot(at: screenPoint, in: over.rowSlots) {
+            return .reorder(window: over.window, beside: slot.beside, side: slot.side, caret: slot.caret,
+                            collapsed: slot.collapsed)
+        }
+        if let side = edgeBandSide(for: screenPoint, in: over.contentRect) {
+            return .topLevel(window: over.window, side: side)
+        }
+        if let divider = over.dividers
+            .filter({ $0.rect.contains(screenPoint) })
+            .min(by: { distance(screenPoint, $0.line) < distance(screenPoint, $1.line) }) {
+            return .insert(window: over.window, before: divider.before, after: divider.after,
+                           direction: divider.direction, landing: divider.landing)
+        }
+        guard let pane = over.paneRects.first(where: { $0.rect.contains(screenPoint) }), pane.id != dragged,
+              case .edge(let direction) = paneZone(at: screenPoint, in: pane.rect)
+        else { return nil }
+        return .split(window: over.window, pane: pane.id, direction: direction)
     }
 
     /// The half of a screen a point at its edge tiles to, or nil when the

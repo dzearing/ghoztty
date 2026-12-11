@@ -18,20 +18,29 @@ below it and the content below that, so entering and leaving the mode
 **resizes every terminal in the window** (one `SIGWINCH` and redraw each way).
 That is deliberate — a header that occludes nothing costs a reflow.
 
+**With `macos-pane-header` on (the default) every pane always wears a header
+that is its drag handle** ([pane-header.md](pane-header.md)); rearrange mode
+then adds no header of its own and there is no hover grab handle. What
+follows about the moded header and the grab handle is the look with the
+setting off.
+
 **Dragging a pane works with the mode off too.** The mode changes affordances,
 never behavior: the hover-revealed grab handle at the top of a pane and the
 moded header both start the same drag, and every drop goes through one
 resolver. There is no "moded dropping" to drift from "unmoded dropping".
 
-**A drag shows a ghost from its first move** (`PaneDragGhost`): a small card
-of the pane — its background, a title strip, and its content — that hangs
-below the pointer, held by the title, so the target under the pointer stays in
-view. It is at most 220×150, in the pane's shape, for a terminal or a viewer
-from either entry point. It has to be a card: a pane's background is drawn
-behind the surface, so a terminal's snapshot alone is its glyphs on nothing (a
-fresh pane measured 97% transparent). A strip and a list-dragged sidebar row
-draw no ghost, because the real thing moves with the pointer; a stashed pane
-is unmounted, so its sidebar row stands in.
+**A drag shows a ghost from its first move** (`PaneDragGhost`): the pane in
+miniature — its background, a title strip, and the top of its content — about
+180pt wide (at most 0.45 of the pane), cropped to a landscape card (at most
+0.62 as tall as wide), held under the pointer at the point that was grabbed
+(`PaneDragGhost.grab`), for a terminal or a viewer from either entry point. It
+has to be a card: a pane's background is drawn behind the surface, so a
+terminal's snapshot alone is its glyphs on nothing (a fresh pane measured 97%
+transparent). **Over a pane header it fades out** (0.16s, the drag item's image
+redrawn at each alpha, `PaneDragSourceView.fadeGhost`) — the slot opening in
+the header shows where it goes instead — and back in off it. A strip and a
+list-dragged sidebar row draw no ghost, because the real thing moves with the
+pointer; a stashed pane is unmounted, so its sidebar row stands in.
 
 **The grip owns the cursor.** Over the handle or header the pointer is an open
 hand, and a closed hand during a drag. A cursor rect alone can't promise that:
@@ -85,6 +94,7 @@ about 50ms when a sidebar row boundary is crossed. Tests:
 | The **center box** of a pane | **Swap** the two panes in place |
 | A **divider** (10pt either side of the gap's middle) | **Insert** in its gap, spanning its length, with a third of the space its split had; the two sides each give up their share |
 | Within **28pt of the window's edge** | Insert at the **top level** of that window's tree, spanning the full side |
+| A **pane header** (`macos-pane-header`) | Make the pane a **tab** of that place, where the header's dashed slot shows it (pane-header.md → Drag to a tab) |
 | The **tab bar** | Move the pane into a **new tab of its own**, at the index under the pointer |
 | Anywhere else | Move the pane into a **new window** there |
 
@@ -106,18 +116,29 @@ insert fill that area with seams where the new dividers run; a swap fills the
 center box itself, with a ⇄ glyph. A divider hides between panes overlapping in
 a stack: there's no gap to drop in (`PaneDropCandidate.Divider.all`).
 
-**A strip (a minimized pane) has its own targets** — it is a pane put away
-in its row, so it gets the targets of putting it somewhere else in that row or
-taking it out of the window, never a pane's quadrants or swap
-(`PaneDropResolver.resolveBlade`, in this order):
+**A strip (a minimized pane) goes where any pane goes, and stays a strip
+among strips** (`PaneDropResolver.resolveBlade`, in this order):
 
 | Where a strip is released | Result | Preview |
 |---|---|---|
 | Within **12pt of a screen's edge** | A **new window** holding the pane, **tiled** to that half of the screen's visible frame | A translucent accent panel over that half (`TileDropPreview`) |
 | The **pane sidebar** | Stash it, as any pane | As any pane |
-| A **slot of its own row** — the gutter between two of its cards or strips (reaching 24pt into each), or either end | **Move it there** within the row: on show between cards on show, a strip among strips; the row stays collapsed | An accent insertion bar down the gutter (`BladeDropOverlay`) |
+| A **slot of its own row** — the gutter between two of its cards or strips (reaching 24pt into each), or either end | **Move it there** within the row: a **strip** among strips (or at an end beside one), **on show** between two cards; in the gap between a strip and a card, the half on the strip's side keeps it a strip, the half on the card's side brings it out | An accent insertion bar down the gutter (`BladeDropOverlay`) |
+| A **pane header** | A **tab** there, on show | The header's drop slot |
+| Beside **another collapsed row's strips** | As a slot of its own row, there | As above |
 | Within **28pt of a window's edge** | Insert at the **top level**, as any pane | As any pane |
-| Anywhere else (over a pane, another window, the desktop) | **Nothing** — the card settles back | — |
+| A **divider** between panes | **Insert** in its gap, on show | As any pane |
+| A pane's **edge triangle** | **Split** that pane, on show | As any pane |
+| A pane's center, the desktop | **Nothing** — never a swap: a strip is put away, not traded | — |
+
+**Any pane dropped beside a collapsed row's strips** lands the same way
+(`PaneDropCandidate.rowSlots`, the `nearStrip` slots, before the window's edge
+band that strips at an edge sit in): between two strips, or at the end beside
+one, it is a strip — the row keeps the cards it shows and the caret stays
+where it was (focusing it would bring it out, `PaneStackState.arrivesMinimized`
+keeps it out of the run the carried collapse would have taken it into); on
+the card side of a strip and a card it comes on show with the caret. Tests:
+`PaneBladeDropWindowTests`.
 
 The slots are read off the strips and cards on screen
 (`PaneBladeDrag.slots`, from the row `PaneStackState.stackMinimizing` names);

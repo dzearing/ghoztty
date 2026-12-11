@@ -10,6 +10,12 @@ import Testing
 @MainActor
 @Suite(.serialized)
 struct BannerCollapseWindowTests {
+    /// A collapse needs the banner on show: without the pane header every
+    /// banner is (with it, the header's ⓘ shows it — `PaneHeaderWindowTests`).
+    init() {
+        Ghostty.Config.paneHeaderOverride = false
+    }
+
     private func settle(_ seconds: TimeInterval = 0.4) async {
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
     }

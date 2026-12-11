@@ -538,6 +538,9 @@ class IPCServer {
         // REMOTE host + command + cwd (§WP4). Lets the inheriting path be driven
         // headlessly (the normal IPC path has no parent and never inherits).
         var fromFocused: Bool = false
+        /// `+split --tab`: the new pane joins the anchor's place as a tab
+        /// instead of splitting it.
+        var tab: Bool = false
         /// `+close --force`: no confirmation, no undo window.
         var force: Bool = false
     }
@@ -863,7 +866,8 @@ class IPCServer {
                         Self.presentIfAsked(pane, in: anchor.controller, parsed.focus)
                         Self.whenLaidOut(pane, in: anchor.controller, deadline: .now() + 1) { onShow in
                             reply.finish(.success(SplitCreated(
-                                paneID: pane.id, windowName: anchor.controller.windowName, onShow: onShow)))
+                                paneID: pane.id, windowName: anchor.controller.windowName, onShow: onShow,
+                                behindTab: anchor.controller.surfaceTree.isInactiveTab(pane))))
                         }
                     }
                 }
@@ -914,6 +918,8 @@ class IPCServer {
         /// Whether it is on show, as laid out; nil when the window had not
         /// laid it out within the wait (a window that is not on screen).
         let onShow: Bool?
+        /// `--tab`: whether it is behind the tab on show in its place.
+        var behindTab = false
     }
 
     /// The result of a split, handed from the main thread to the IPC thread
@@ -1038,7 +1044,7 @@ class IPCServer {
         if let location = parsed.view {
             let viewer = ViewerView(location: location, originDirectory: parsed.config.workingDirectory)
             guard let pane = controller.newViewerSplit(
-                atPane: anchor.pane, direction: direction, viewer: viewer, ratio: ratio)
+                atPane: anchor.pane, direction: direction, viewer: viewer, ratio: ratio, asTab: parsed.tab)
             else { return finish(.failure(insertFailed)) }
             return finish(.success(pane))
         }
@@ -1064,7 +1070,7 @@ class IPCServer {
         guard let surface = anchor.pane.surfaceView else {
             guard let newView = controller.newTerminalSplit(
                 atPane: anchor.pane, direction: direction, baseConfig: config, ratio: ratio,
-                focus: parsed.focus.movesKeyboardFocus),
+                focus: parsed.focus.movesKeyboardFocus, asTab: parsed.tab),
                   let pane = controller.surfaceTree.pane(for: newView)
             else { return finish(.failure(insertFailed)) }
             Self.applyColorScheme(for: tintColor, to: newView)
@@ -1075,7 +1081,7 @@ class IPCServer {
         // inheritance) and returns nil here; `onFinish` reports either way.
         controller.newSplit(
             at: surface, direction: direction, baseConfig: config, ratio: ratio,
-            focus: parsed.focus.movesKeyboardFocus,
+            focus: parsed.focus.movesKeyboardFocus, asTab: parsed.tab,
             onFinish: { newView in
                 guard let newView, let pane = controller.surfaceTree.pane(for: newView) else {
                     return finish(.failure(insertFailed))
@@ -1140,11 +1146,14 @@ class IPCServer {
     /// The reply to a `+split` that creates a pane: which pane, where, and —
     /// when it did not come on show — that it is a strip.
     static func createdMessage(_ parsed: ParsedArguments, _ created: SplitCreated) -> String {
-        var message = parsed.name.map { "created pane '\($0)' (\(created.paneID.uuidString))" }
-            ?? "created pane \(created.paneID.uuidString)"
+        let noun = parsed.tab ? "tab" : "pane"
+        var message = parsed.name.map { "created \(noun) '\($0)' (\(created.paneID.uuidString))" }
+            ?? "created \(noun) \(created.paneID.uuidString)"
         message += " in window '\(created.windowName)'"
         if let view = parsed.view { message += ", showing \(view)" }
-        if created.onShow == false {
+        if created.behindTab {
+            message += "; it is a tab behind the one on show (pass --focus to show it)"
+        } else if created.onShow == false {
             message += "; it is minimized to a strip, since its row has no room for it on show"
         }
         return message
@@ -2269,7 +2278,8 @@ class IPCServer {
                     exit_code: nil,
                     pane_type: "viewer",
                     url: viewer.location,
-                    stashed: controller.surfaceTree.isStashed(pane)
+                    stashed: controller.surfaceTree.isStashed(pane),
+                    tab: SessionLayoutManifest.paneTabs(controller.surfaceTree)[pane.id]
                 ))
             }
             guard let view = pane.surfaceView else {
@@ -2297,7 +2307,8 @@ class IPCServer {
                 exit_code: view.exitCode.map { Int($0) },
                 banner: view.paneBanner,
                 stashed: controller.surfaceTree.isStashed(pane),
-                state: view.activityState.rawValue
+                state: view.activityState.rawValue,
+                tab: SessionLayoutManifest.paneTabs(controller.surfaceTree)[pane.id]
             ))
         case .split(let split):
             let direction: String = switch split.direction {
@@ -2858,6 +2869,11 @@ class IPCServer {
 
             if arg == "--from-focused" {
                 result.fromFocused = true
+                continue
+            }
+
+            if arg == "--tab" {
+                result.tab = true
                 continue
             }
 

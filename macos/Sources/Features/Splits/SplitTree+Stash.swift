@@ -51,8 +51,8 @@ extension SplitTree {
     /// node), which is why ratio changes made on it are lifted back with
     /// `liftingLayout(from:)` rather than applied to `root` directly.
     var visibleTree: SplitTree {
-        guard !stashed.isEmpty else { return self }
-        let hidden = Set(stashed)
+        let hidden = hiddenIDs
+        guard !hidden.isEmpty else { return self }
         let visibleRoot = root?.pruned(hiding: hidden)
         // Pruning is deterministic, so the pruned zoom is structurally the
         // node inside the pruned root that it corresponds to.
@@ -77,6 +77,11 @@ extension SplitTree {
     /// pane that is already stashed MOVES it within the stash.
     func stashing(_ view: ViewType, at index: Int? = nil) throws -> Self {
         guard let root, root.node(view: view) != nil else { throw StashError.notInTree }
+        // A tab is stashed from beside its group, so it comes back there
+        // rather than in among the group's members.
+        if tabGroup(of: view.id) != nil {
+            return try untabbing(view).stashing(view, at: index)
+        }
 
         let alreadyStashed = isStashed(view)
         if !alreadyStashed && visibleLeaves.count <= 1 {
@@ -92,13 +97,13 @@ extension SplitTree {
         if let zoomed, zoomed.leaves().allSatisfy({ list.contains($0.id) }) {
             newZoomed = nil
         }
-        return .init(root: root, zoomed: newZoomed, stashed: list)
+        return .init(root: root, zoomed: newZoomed, stashed: list, tabs: tabs)
     }
 
     /// Put `view` back in the layout, in the slot it left.
     func restoring(_ view: ViewType) -> Self {
         guard isStashed(view) else { return self }
-        return .init(root: root, zoomed: zoomed, stashed: stashed.filter { $0 != view.id })
+        return .init(root: root, zoomed: zoomed, stashed: stashed.filter { $0 != view.id }, tabs: tabs)
     }
 
     /// Swap a stashed pane with a visible one: `stashed` takes `visible`'s
@@ -112,19 +117,19 @@ extension SplitTree {
         else { throw StashError.notInTree }
         let swapped = try swapping(stashedNode, with: visibleNode)
         let list = stashed.map { $0 == stashedView.id ? visibleView.id : $0 }
-        return .init(root: swapped.root, zoomed: swapped.zoomed, stashed: list)
+        return .init(root: swapped.root, zoomed: swapped.zoomed, stashed: list, tabs: swapped.tabs)
     }
 
     /// Replace the stash wholesale (session restore), keeping only ids that
     /// are leaves of this tree and never stashing every pane.
     func withStash(_ ids: [ViewType.ID]) -> Self {
-        Self(root: root, zoomed: zoomed, stashed: ids).rebuilt(root: root, zoomed: zoomed)
+        Self(root: root, zoomed: zoomed, stashed: ids, tabs: tabs).rebuilt(root: root, zoomed: zoomed)
     }
 
     /// The same tree with a different zoom. The stash is carried — a zoom
     /// toggle must never un-stash anything.
     func settingZoomed(_ node: Node?) -> Self {
-        .init(root: root, zoomed: node, stashed: stashed)
+        Self(root: root, zoomed: node, stashed: stashed, tabs: tabs).normalizingTabs(previous: tabs)
     }
 
     /// Build a tree from new structure, carrying the stash forward.
@@ -141,7 +146,7 @@ extension SplitTree {
         if !list.isEmpty && leaves.allSatisfy({ list.contains($0.id) }) {
             list.removeFirst()
         }
-        return .init(root: newRoot, zoomed: newZoomed, stashed: list)
+        return Self(root: newRoot, zoomed: newZoomed, stashed: list, tabs: tabs).normalizingTabs(previous: tabs)
     }
 
     // MARK: Layout on the visible tree
@@ -155,7 +160,7 @@ extension SplitTree {
     func applyingToVisible(_ transform: (SplitTree) throws -> SplitTree) rethrows -> SplitTree {
         let visible = visibleTree
         let result = try transform(visible)
-        guard stashed.isEmpty == false else { return result }
+        guard hiddenIDs.isEmpty == false else { return result }
         guard let before = visible.root, let after = result.root,
               before.hasSameShape(as: after) else { return self }
         return liftingLayout(from: result)
@@ -182,7 +187,7 @@ extension SplitTree {
             root: newVisibleRoot,
             zoomed: zoomPath.flatMap { newVisibleRoot.node(at: $0) },
             stashed: [])
-        return stashed.isEmpty ? lifted : liftingLayout(from: lifted)
+        return hiddenIDs.isEmpty ? lifted : liftingLayout(from: lifted)
     }
 
     /// Copy every visible split's ratio back to the full-tree split it came
@@ -194,12 +199,12 @@ extension SplitTree {
     /// ratio, which is what restores a pane to the exact size it left.
     func liftingLayout(from visible: SplitTree) -> SplitTree {
         guard let root else { return self }
-        let hidden = Set(stashed)
+        let hidden = hiddenIDs
         let newRoot = root.liftingRatios(from: visible.root, hiding: hidden)
         let newZoomed: Node? = visible.zoomed == nil
             ? nil
             : zoomed.flatMap { root.path(to: $0) }.flatMap { newRoot.node(at: $0) }
-        return .init(root: newRoot, zoomed: newZoomed, stashed: stashed)
+        return .init(root: newRoot, zoomed: newZoomed, stashed: stashed, tabs: tabs)
     }
 }
 
