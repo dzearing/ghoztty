@@ -1,0 +1,10 @@
+{
+  "version": "1.58.0",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A viewer opened in a hidden single-window workspace now renders at the scale of the window it will appear in, not the main monitor's." },
+        { "text": "Double-clicking a fitted picture to 100% now keeps the exact spot you clicked under the pointer." }
+      ] }
+  ]
+}
