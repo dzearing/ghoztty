@@ -1,8 +1,8 @@
 {
     "guard":  "pane-header",
     "script":  "test/win32/pane-header.ps1",
-    "generated":  "2026-12-10T22:52:39-08:00",
-    "commit":  "4462e85109",
+    "generated":  "2026-12-11T00:50:31-08:00",
+    "commit":  "55b3b71b82",
     "uncommitted":  [
                         "src/apprt/win32/rearrange_header.zig",
                         "src/apprt/win32/Window.zig",
@@ -10,11 +10,11 @@
                     ],
     "files":  {
                   "src/apprt/win32/PaneSidebar.zig":  "53f7d265c79557de16464cb695c314a8c8ce1fdc7145360d1f04dfd005c08c22",
-                  "src/apprt/win32/rearrange_header.zig":  "c45ffeb31fda737906043db8b857b4af8f4bec527311067e768c32860073538e",
-                  "src/apprt/win32/Window.zig":  "055ec5360572e255fa6b380fd4eae535f58c5e18ab51d5433aa70f6724bc267b",
-                  "test/win32/pane-header.ps1":  "df4248dc43cf92e1224ce66ffcaf2ce528aee0c6075820bad77cc92d3ab24159"
+                  "src/apprt/win32/rearrange_header.zig":  "739e6b55aeb4fba5c66a5d45984d993f3a688bec618d0532b529732eebe68a65",
+                  "src/apprt/win32/Window.zig":  "5663557e40eecce16ae5b64d376ff0b948e624862d5c38de737f76488afcbf2b",
+                  "test/win32/pane-header.ps1":  "b843985d3d01a29edc9ed8b76c2bd0ca792d41da55b1b5b90b261542c84c5621"
               },
     "code":  {
-                 "test/win32/pane-header.ps1":  "code1:d0ed0bf0b392737f517399949867f86309627b8dc1744eb65c4a9eb3b8639364"
+                 "test/win32/pane-header.ps1":  "code1:c2a342d4e1eae9a61e55c6f25dfd76f1769c64e22a2e7249be2d4b71c6cb63f7"
              }
 }

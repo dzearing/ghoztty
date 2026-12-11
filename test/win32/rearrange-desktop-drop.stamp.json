@@ -1,8 +1,8 @@
 {
     "guard":  "rearrange-desktop-drop",
     "script":  "test/win32/rearrange-desktop-drop.ps1",
-    "generated":  "2026-12-10T23:07:19-08:00",
-    "commit":  "4462e85109",
+    "generated":  "2026-12-11T00:18:48-08:00",
+    "commit":  "55b3b71b82",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/drop_highlight.zig":  "7056bd6cbc735dace5e1ce6dab0b903a4375cc09ccfc98f998bf8709146648e3",
                   "src/apprt/win32/pane_drop.zig":  "39d64882481a626ec63fe66146687be97ef6071de608ee669eb3551e4228e53a",
                   "src/apprt/win32/pane_relocate.zig":  "ffd0b902a1da2b262820288664ee57186b02801673dd0f63908c245a079390c6",
-                  "src/apprt/win32/Window.zig":  "055ec5360572e255fa6b380fd4eae535f58c5e18ab51d5433aa70f6724bc267b",
+                  "src/apprt/win32/Window.zig":  "5663557e40eecce16ae5b64d376ff0b948e624862d5c38de737f76488afcbf2b",
                   "test/win32/rearrange-desktop-drop.ps1":  "738282adf5dd5968cfcebbeab0a3d78b45f964a3d29ed572fdd19ef0a6c96819"
               },
     "code":  {

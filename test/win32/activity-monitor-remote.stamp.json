@@ -1,8 +1,8 @@
 {
     "guard":  "activity-monitor-remote",
     "script":  "test/win32/activity-monitor-remote.ps1",
-    "generated":  "2026-12-10T23:08:55-08:00",
-    "commit":  "4462e85109",
+    "generated":  "2026-12-11T00:20:05-08:00",
+    "commit":  "55b3b71b82",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/activity_borrow.zig":  "8be5e4ba3e61feeaf28f2d7027fbadb5607c7e5541562795e984c9dc4a2e43a7",
                   "src/apprt/win32/activity_machines.zig":  "35588219d025f6ad69f22f6bcbff491254a7df47c01c997667d4f05d700c5437",
                   "src/apprt/win32/activity_probe_conn.zig":  "2ba02a98543d27d72cc66fe75fbd0c5d2d0f17ce3988cbaba16c4a98183050e4",
-                  "src/apprt/win32/Window.zig":  "055ec5360572e255fa6b380fd4eae535f58c5e18ab51d5433aa70f6724bc267b",
+                  "src/apprt/win32/Window.zig":  "5663557e40eecce16ae5b64d376ff0b948e624862d5c38de737f76488afcbf2b",
                   "test/win32/activity-monitor-remote.ps1":  "0441153fdd572659ed05c498128460c7a8ca17da1be6ff954b6df784da46cc01"
               },
     "code":  {

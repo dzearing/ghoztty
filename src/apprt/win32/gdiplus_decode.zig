@@ -25,6 +25,7 @@
 const std = @import("std");
 
 const w32 = @import("win32.zig");
+const rearrange_header = @import("rearrange_header.zig");
 
 const log = std.log.scoped(.win32);
 
@@ -62,6 +63,28 @@ extern "gdiplus" fn GdipCreateHBITMAPFromBitmap(
 ) callconv(.winapi) GpStatus;
 
 extern "gdiplus" fn GdipDisposeImage(image: *anyopaque) callconv(.winapi) GpStatus;
+
+// The icon decode (T4275): draw the source, scaled, into a bitmap that wraps
+// OUR premultiplied DIB's memory, so the alpha survives to `AlphaBlend`.
+extern "gdiplus" fn GdipCreateBitmapFromScan0(
+    width: i32,
+    height: i32,
+    stride: i32,
+    format: u32,
+    scan0: ?[*]u8,
+    bitmap: *?*anyopaque,
+) callconv(.winapi) GpStatus;
+extern "gdiplus" fn GdipGetImageGraphicsContext(image: *anyopaque, graphics: *?*anyopaque) callconv(.winapi) GpStatus;
+extern "gdiplus" fn GdipSetInterpolationMode(graphics: *anyopaque, mode: i32) callconv(.winapi) GpStatus;
+extern "gdiplus" fn GdipSetPixelOffsetMode(graphics: *anyopaque, mode: i32) callconv(.winapi) GpStatus;
+extern "gdiplus" fn GdipDrawImageRectI(graphics: *anyopaque, image: *anyopaque, x: i32, y: i32, w: i32, h: i32) callconv(.winapi) GpStatus;
+extern "gdiplus" fn GdipDeleteGraphics(graphics: *anyopaque) callconv(.winapi) GpStatus;
+
+/// `PixelFormat32bppPARGB` (index 11 | 32bpp | alpha | premultiplied).
+const PixelFormat32bppPARGB: u32 = 0x000E200B;
+/// `InterpolationModeHighQualityBicubic`, `PixelOffsetModeHighQuality`.
+const InterpolationModeHighQualityBicubic: i32 = 7;
+const PixelOffsetModeHighQuality: i32 = 2;
 
 /// Nonzero once `GdiplusStartup` succeeded. Only ever touched on the GUI
 /// thread (every capture completes on the thread that created the WebView2
@@ -195,4 +218,71 @@ fn scaleInto(src: w32.HANDLE, src_w: i32, src_h: i32, dst_w: i32, dst_h: i32) ?T
     const px: [*]u8 = @ptrCast(bits orelse return null);
     ok = true;
     return .{ .dib = dst, .w = dst_w, .h = dst_h, .bits = px };
+}
+
+/// Decode the image in `stream` (a page's favicon, T4275) into a fresh
+/// `size` x `size` 32-bit DIB with PREMULTIPLIED alpha, ready for
+/// `AlphaBlend(AC_SRC_ALPHA)`: fitted with its aspect kept, centred, and its
+/// corners rounded by `radius` pixels (Mac clips the icon to a 3pt rounded
+/// rectangle). The caller owns the DIB and `DeleteObject`s it. Null on any
+/// failure - a page whose icon cannot be read keeps the kind glyph.
+pub fn decodeIcon(stream: *anyopaque, size: i32, radius: f32) ?w32.HANDLE {
+    if (size <= 0) return null;
+    if (!ensureStarted()) return null;
+
+    var src: ?*anyopaque = null;
+    const create = GdipCreateBitmapFromStream(stream, &src);
+    if (create != Ok or src == null) {
+        log.warn("favicon decode: GdipCreateBitmapFromStream failed status={}", .{create});
+        return null;
+    }
+    defer _ = GdipDisposeImage(src.?);
+    var src_w: u32 = 0;
+    var src_h: u32 = 0;
+    if (GdipGetImageWidth(src.?, &src_w) != Ok or GdipGetImageHeight(src.?, &src_h) != Ok) return null;
+    if (src_w == 0 or src_h == 0) return null;
+
+    // Top-down (negative height), so row 0 of the memory is the top row for
+    // both GDI+ and the corner mask below.
+    var bits: ?*anyopaque = null;
+    const bmi: w32.BITMAPINFO = .{ .bmiHeader = .{ .biWidth = size, .biHeight = -size } };
+    const dib = w32.CreateDIBSection(null, &bmi, w32.DIB_RGB_COLORS, &bits, null, 0) orelse return null;
+    var ok = false;
+    defer if (!ok) {
+        _ = w32.DeleteObject(dib);
+    };
+    const px: [*]u8 = @ptrCast(bits orelse return null);
+
+    var dst: ?*anyopaque = null;
+    if (GdipCreateBitmapFromScan0(size, size, size * 4, PixelFormat32bppPARGB, px, &dst) != Ok or dst == null) return null;
+    defer _ = GdipDisposeImage(dst.?);
+    var g: ?*anyopaque = null;
+    if (GdipGetImageGraphicsContext(dst.?, &g) != Ok or g == null) return null;
+    {
+        defer _ = GdipDeleteGraphics(g.?);
+        _ = GdipSetInterpolationMode(g.?, InterpolationModeHighQualityBicubic);
+        _ = GdipSetPixelOffsetMode(g.?, PixelOffsetModeHighQuality);
+        // Fit, aspect kept, centred: a wide icon is letterboxed, not squashed.
+        const sw: f32 = @floatFromInt(src_w);
+        const sh: f32 = @floatFromInt(src_h);
+        const s: f32 = @floatFromInt(size);
+        const k = @min(s / sw, s / sh);
+        const w: i32 = @max(1, @as(i32, @intFromFloat(@round(sw * k))));
+        const h: i32 = @max(1, @as(i32, @intFromFloat(@round(sh * k))));
+        if (GdipDrawImageRectI(g.?, src.?, @divTrunc(size - w, 2), @divTrunc(size - h, 2), w, h) != Ok) return null;
+    }
+
+    // The rounded corners: premultiplied, so every channel scales together.
+    var y: i32 = 0;
+    while (y < size) : (y += 1) {
+        var x: i32 = 0;
+        while (x < size) : (x += 1) {
+            const c = rearrange_header.roundedCoverage(x, y, size, radius);
+            if (c >= 1) continue;
+            const i: usize = @intCast((y * size + x) * 4);
+            for (px[i .. i + 4]) |*b| b.* = @intFromFloat(@round(@as(f32, @floatFromInt(b.*)) * c));
+        }
+    }
+    ok = true;
+    return dib;
 }

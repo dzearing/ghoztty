@@ -1,16 +1,17 @@
 {
     "guard":  "viewer-fold-carried",
     "script":  "test/win32/viewer-fold-carried.ps1",
-    "generated":  "2026-12-10T18:23:15-08:00",
-    "commit":  "a13755ed3b",
+    "generated":  "2026-12-11T00:26:55-08:00",
+    "commit":  "55b3b71b82",
     "uncommitted":  [
+                        "src/apprt/win32/gdiplus_decode.zig",
                         "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/gdiplus_decode.zig":  "06ef5409302f21b9f82bcfd2d0ffe89dcd402a531eb7eefcecb999c7d083ceba",
+                  "src/apprt/win32/gdiplus_decode.zig":  "365668cd99d61ae8469ae072c7fdf49c0ea9eae41720d32f1a7d27d1fd0e7308",
                   "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
                   "src/apprt/win32/strip_face.zig":  "d5a337b36b016160e557e440fb6c279b69d704a2569bbedd47abe29291de0269",
-                  "src/apprt/win32/ViewerPane.zig":  "681e891a2aa5b530092072dff2d854768bd7103b4e0d38f225ec60c40cc5d130",
+                  "src/apprt/win32/ViewerPane.zig":  "852984c46b991e2154f9578625e46eaa0c56041f47c4e6cae5e33fe4da76d5f1",
                   "test/win32/viewer-fold-carried.ps1":  "5def07799d4133cc584b6cb6b966271a43971f91864d0242834acfb05399edb4"
               },
     "code":  {

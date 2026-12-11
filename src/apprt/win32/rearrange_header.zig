@@ -139,6 +139,101 @@ pub fn secondary(title: []const u8, dir: ?[]const u8) ?[]const u8 {
     return d;
 }
 
+/// What a viewer pane is showing, as far as its header cares (T4275, Mac
+/// `PaneHeaderText.viewerSecondary`). Kept apart from `viewer_content.Mode`
+/// so this file stays free of the viewer's imports.
+pub const ViewerKind = enum {
+    /// A website: named by its `<title>`, the host dim beside it.
+    web,
+    /// A local HTML file loaded as a page: named by its `<title>`, its file
+    /// dim beside it - or, untitled, named by its file with the folder dim.
+    html,
+    /// A template page (markdown, code, image): its file, the folder dim.
+    document,
+    /// A git diff: no dim part.
+    diff,
+
+    /// A page that names itself (Mac `isLivePage`).
+    pub fn isLive(self: ViewerKind) bool {
+        return self == .web or self == .html;
+    }
+};
+
+/// The header's title for a viewer (T4273/T4275, Mac `PaneHeaderText.title`):
+/// a live page's own `<title>` when it declared one, else the name the strip
+/// and sidebar give the pane.
+pub fn viewerTitle(kind: ViewerKind, page_title: ?[]const u8, label: []const u8) []const u8 {
+    if (kind.isLive()) if (page_title) |t| if (std.mem.trim(u8, t, " \t\r\n").len > 0) return t;
+    return label;
+}
+
+/// The dim part for a viewer, before the repeat-of-the-title check
+/// `secondary` makes (Mac `viewerSecondary`): a website's host with any port,
+/// an HTML page's file name (its folder when the page has no title), a
+/// document's folder, nothing for a diff. `folder` is the file's folder
+/// already shortened for show (`~` for home) - the caller owns that.
+pub fn viewerSecondary(
+    kind: ViewerKind,
+    location: ?[]const u8,
+    file_path: ?[]const u8,
+    folder: ?[]const u8,
+    has_page_title: bool,
+) ?[]const u8 {
+    return switch (kind) {
+        .web => if (location) |l| hostPort(l) else null,
+        .diff => null,
+        .html => if (has_page_title)
+            (if (file_path) |p| baseName(p) else null)
+        else
+            folder,
+        .document => folder,
+    };
+}
+
+/// `host[:port]` of a URL, the userinfo dropped (Mac `url.host` plus
+/// `url.port`). A URL with no authority (`about:blank`, `data:`) comes back
+/// whole, as Mac's `absoluteString` fallback does.
+pub fn hostPort(url: []const u8) []const u8 {
+    const sep = std.mem.indexOf(u8, url, "://") orelse return url;
+    const rest = url[sep + 3 ..];
+    const end = std.mem.indexOfAny(u8, rest, "/?#") orelse rest.len;
+    var auth = rest[0..end];
+    if (std.mem.lastIndexOfScalar(u8, auth, '@')) |at| auth = auth[at + 1 ..];
+    if (auth.len == 0) return url;
+    return auth;
+}
+
+/// The last component of a path, either separator.
+pub fn baseName(path: []const u8) []const u8 {
+    const trimmed = std.mem.trimRight(u8, path, "/\\");
+    const i = std.mem.lastIndexOfAny(u8, trimmed, "/\\") orelse return trimmed;
+    return trimmed[i + 1 ..];
+}
+
+/// The folder a path sits in, either separator; null for a bare name. A
+/// drive root keeps its separator (`C:\`), as Mac's `/` does.
+pub fn folderOf(path: []const u8) ?[]const u8 {
+    const trimmed = std.mem.trimRight(u8, path, "/\\");
+    const i = std.mem.lastIndexOfAny(u8, trimmed, "/\\") orelse return null;
+    if (i == 0) return trimmed[0..1];
+    if (i == 2 and trimmed[1] == ':') return trimmed[0..3];
+    return trimmed[0..i];
+}
+
+/// Coverage (0..1) of pixel (x, y) in a `size` square whose corners are
+/// rounded by `radius` - the favicon's clip (Mac `RoundedRectangle(cornerRadius:
+/// 3)`). Pixel centres are sampled, with a one-pixel ramp on the arc.
+pub fn roundedCoverage(x: i32, y: i32, size: i32, radius: f32) f32 {
+    if (radius <= 0) return 1;
+    const px: f32 = @as(f32, @floatFromInt(x)) + 0.5;
+    const py: f32 = @as(f32, @floatFromInt(y)) + 0.5;
+    const s: f32 = @floatFromInt(size);
+    const cx: f32 = if (px < radius) radius else if (px > s - radius) s - radius else return 1;
+    const cy: f32 = if (py < radius) radius else if (py > s - radius) s - radius else return 1;
+    const d = @sqrt((px - cx) * (px - cx) + (py - cy) * (py - cy));
+    return std.math.clamp(radius - d + 0.5, 0, 1);
+}
+
 fn scaled(points: i32, scale: f32) i32 {
     const v: f32 = @round(@as(f32, @floatFromInt(points)) * scale);
     return @max(@as(i32, @intFromFloat(v)), 1);
@@ -531,4 +626,52 @@ test "T4273: the pane header's glyph, title and close button keep their order" {
     try testing.expectEqual(@as(i32, 600 - 10), l.button.right);
     try testing.expectEqual(Hit.button, hitTest(l, l.button.left + 2, l.button.top + 2));
     try testing.expectEqual(Hit.drag, hitTest(l, l.title.left + 2, 15));
+}
+
+test "T4275: a live page is named by its own <title>; a template page by its file" {
+    try testing.expectEqualStrings("Example Domain", viewerTitle(.web, "Example Domain", "example.com"));
+    try testing.expectEqualStrings("My Page", viewerTitle(.html, "My Page", "page.html"));
+    // No title yet (or a blank one): the strip's name stands.
+    try testing.expectEqualStrings("page.html", viewerTitle(.html, null, "page.html"));
+    try testing.expectEqualStrings("page.html", viewerTitle(.html, "  ", "page.html"));
+    // A template page's <title> names the renderer, never the document.
+    try testing.expectEqualStrings("README.md", viewerTitle(.document, "viewer", "README.md"));
+    try testing.expectEqualStrings("Changes", viewerTitle(.diff, "viewer", "Changes"));
+}
+
+test "T4275: the dim part is the host, the file, the folder, or nothing" {
+    try testing.expectEqualStrings("localhost:8080", viewerSecondary(.web, "http://localhost:8080/a/b?q=1", null, null, true).?);
+    try testing.expectEqualStrings("example.com", viewerSecondary(.web, "https://example.com", null, null, false).?);
+    // A titled page: its file. Untitled: the file is the title, so the folder.
+    try testing.expectEqualStrings("page.html", viewerSecondary(.html, null, "C:\\Users\\me\\site\\page.html", "~\\site", true).?);
+    try testing.expectEqualStrings("~\\site", viewerSecondary(.html, null, "C:\\Users\\me\\site\\page.html", "~\\site", false).?);
+    try testing.expectEqualStrings("~\\docs", viewerSecondary(.document, null, "C:\\Users\\me\\docs\\a.md", "~\\docs", false).?);
+    try testing.expectEqual(@as(?[]const u8, null), viewerSecondary(.diff, "git-status:", null, null, false));
+}
+
+test "T4275: host and port come out of a URL, userinfo and path left behind" {
+    try testing.expectEqualStrings("127.0.0.1:5173", hostPort("http://127.0.0.1:5173/"));
+    try testing.expectEqualStrings("example.com", hostPort("https://user:pw@example.com/x#y"));
+    try testing.expectEqualStrings("[::1]:80", hostPort("http://[::1]:80/"));
+    try testing.expectEqualStrings("about:blank", hostPort("about:blank"));
+    try testing.expectEqualStrings("file:///C:/x", hostPort("file:///C:/x"));
+}
+
+test "T4275: a path's file and folder, either separator, drive roots kept" {
+    try testing.expectEqualStrings("page.html", baseName("C:\\site\\page.html"));
+    try testing.expectEqualStrings("page.html", baseName("/srv/site/page.html"));
+    try testing.expectEqualStrings("C:\\site", folderOf("C:\\site\\page.html").?);
+    try testing.expectEqualStrings("C:\\", folderOf("C:\\page.html").?);
+    try testing.expectEqualStrings("/", folderOf("/page.html").?);
+    try testing.expectEqual(@as(?[]const u8, null), folderOf("page.html"));
+}
+
+test "T4275: the favicon's corners are rounded and its middle is whole" {
+    try testing.expectEqual(@as(f32, 1), roundedCoverage(10, 10, 21, 4));
+    try testing.expectEqual(@as(f32, 1), roundedCoverage(0, 10, 21, 4));
+    try testing.expectEqual(@as(f32, 0), roundedCoverage(0, 0, 21, 4));
+    try testing.expectEqual(@as(f32, 0), roundedCoverage(20, 20, 21, 4));
+    try testing.expectEqual(@as(f32, 1), roundedCoverage(0, 0, 21, 0));
+    const edge = roundedCoverage(1, 1, 21, 4);
+    try testing.expect(edge > 0 and edge <= 1);
 }

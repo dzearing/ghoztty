@@ -609,6 +609,24 @@ link_menu_kind: banner_link.Kind = .web,
 /// Our reference on the `DocumentTitleChanged` handler (T383), same rule.
 title_handler: ?*DocumentTitleChangedHandler = null,
 
+/// Our reference on the `FaviconChanged` handler (T4275), same rule. Null on
+/// a runtime without `ICoreWebView2_15`, where the header keeps the glyph.
+favicon_handler: ?*FaviconChangedHandler = null,
+
+/// A live page's own `<title>` (a website or a local HTML file), for the pane
+/// header (T4275, Mac `ViewerView.pageTitle`). Unlike `title` it is not the
+/// pane's sidebar name: a local page keeps its file's name there. Empty while
+/// the page has none, and for every template page. A fixed buffer, cut at a
+/// UTF-8 boundary: the header ellipsizes long before 255 bytes.
+page_title_buf: [255]u8 = undefined,
+page_title_len: u8 = 0,
+
+/// A live page's icon for its pane header (T4275, Mac `ViewerView.favicon`):
+/// a `favicon_px`-square 32-bit DIB with premultiplied alpha, ready for
+/// `AlphaBlend`. Null until the page has one, and for template pages.
+favicon: ?w32.HANDLE = null,
+favicon_px: i32 = 0,
+
 /// Our reference on the `ProcessFailed` handler (T3107), same rule.
 process_failed_handler: ?*ProcessFailedHandler = null,
 
@@ -1201,6 +1219,10 @@ fn releaseWebView(self: *ViewerPane, alloc: Allocator) void {
         h.release();
         self.title_handler = null;
     }
+    if (self.favicon_handler) |h| {
+        h.release();
+        self.favicon_handler = null;
+    }
     if (self.process_failed_handler) |h| {
         h.release();
         self.process_failed_handler = null;
@@ -1306,6 +1328,7 @@ fn deinitRest(self: *ViewerPane, alloc: Allocator) void {
         self.hwnd = null;
     }
     if (self.title) |t| alloc.free(t);
+    self.clearFavicon();
     if (self.rehost_url) |u| alloc.free(u);
     self.rehost_url = null;
     self.rehost_scroll = null;
@@ -4863,6 +4886,13 @@ pub fn setGlassBackdrop(self: *ViewerPane, spec: ?pane_elevation.GlassBackdrop) 
 fn setMode(self: *ViewerPane, m: content.Mode) void {
     const was = self.drawsOnGlass();
     self.mode = m;
+    // A template page is named by its file and wears the kind glyph (T4275,
+    // Mac `didCommit`): whatever the live page before it said goes now.
+    if (!m.isLivePage() and (self.page_title_len > 0 or self.favicon != null)) {
+        self.page_title_len = 0;
+        self.clearFavicon();
+        self.notifyHeader();
+    }
     if (self.drawsOnGlass() != was) self.applyGlass();
 }
 
@@ -6832,6 +6862,7 @@ fn adoptController(self: *ViewerPane, c: *iface.ICoreWebView2Controller) void {
     self.subscribeAcceleratorKey();
     self.subscribeGotFocus();
     self.subscribeDocumentTitle();
+    self.subscribeFavicon();
     self.subscribeProcessFailed();
     // Before the navigation below, and that ordering is the contract: a script
     // registered after a page has started loading does not reach that page, so
@@ -7875,23 +7906,157 @@ fn onDocumentTitleChanged(
 ) com.HRESULT {
     _ = args; // the event carries no payload; the title is read off the sender
     const self = p.pane orelse return com.S_OK;
-    // A file's name is its basename, not its page's `<title>` — the bundled
-    // template supplies that, and it names the renderer rather than the
-    // document. Mac guards the identical observer with `isWebURL`.
-    if (self.mode.isFile()) return com.S_OK;
     const web = sender orelse return com.S_OK;
 
     const raw = web.documentTitleRaw() orelse return com.S_OK;
     // The runtime allocated it on the COM heap; we free it on ours.
     defer w32.CoTaskMemFree(@ptrCast(raw));
     const wide = std.mem.span(raw);
+    const utf8: ?[]u8 = if (wide.len == 0) null else std.unicode.utf16LeToUtf8Alloc(p.alloc, wide) catch return com.S_OK;
+    defer if (utf8) |u| p.alloc.free(u);
+
+    // The header's name for a live page, a local one included (T4275);
+    // a template page's `<title>` names the renderer, so it never counts.
+    self.setPageTitle(if (self.mode.isLivePage()) utf8 else null);
+
+    // A file's name is its basename, not its page's `<title>` — the bundled
+    // template supplies that, and it names the renderer rather than the
+    // document. Mac guards the identical observer with `isWebURL`.
+    if (self.mode.isFile()) return com.S_OK;
     // An empty title is what a page has before it declares one. Falling back to
     // the location keeps the pane named rather than blanking a tab mid-load.
-    if (wide.len == 0) return com.S_OK;
+    const u = utf8 orelse return com.S_OK;
+    self.setTitle(p.alloc, u) catch {};
+    return com.S_OK;
+}
 
-    const utf8 = std.unicode.utf16LeToUtf8Alloc(p.alloc, wide) catch return com.S_OK;
-    defer p.alloc.free(utf8);
-    self.setTitle(p.alloc, utf8) catch {};
+/// A live page's own `<title>` for its pane header (T4275), or null - none
+/// declared yet, or a template page.
+pub fn pageTitle(self: *const ViewerPane) ?[]const u8 {
+    if (self.page_title_len == 0) return null;
+    return self.page_title_buf[0..self.page_title_len];
+}
+
+fn setPageTitle(self: *ViewerPane, value: ?[]const u8) void {
+    const v = std.mem.trim(u8, value orelse "", " \t\r\n");
+    // Cut at a code point boundary, never mid-sequence.
+    var n: usize = @min(v.len, self.page_title_buf.len);
+    while (n > 0 and n < v.len and (v[n] & 0xC0) == 0x80) n -= 1;
+    if (n == self.page_title_len and std.mem.eql(u8, self.page_title_buf[0..n], v[0..n])) return;
+    @memcpy(self.page_title_buf[0..n], v[0..n]);
+    self.page_title_len = @intCast(n);
+    self.notifyHeader();
+}
+
+/// The page's icon is gone (a template page, a page without one, teardown).
+fn clearFavicon(self: *ViewerPane) void {
+    if (self.favicon) |b| _ = w32.DeleteObject(b);
+    self.favicon = null;
+    self.favicon_px = 0;
+}
+
+/// Tell the owning window this pane's header reads differently (T4275). A
+/// no-op for a pane not in a split tree yet, as `notifyTitle` is.
+fn notifyHeader(self: *ViewerPane) void {
+    const pv = self.pane_view orelse return;
+    self.parent_window.onPaneHeaderChanged(pv);
+}
+
+/// `ICoreWebView2FaviconChangedEventHandler` (T4275): the page's icon moved.
+const FaviconChangedHandler = com.CallbackOwning(
+    iface.IID_FaviconChangedHandler,
+    onFaviconChanged,
+    releasePendingToken,
+);
+
+/// `ICoreWebView2GetFaviconCompletedHandler` (T4275): one-shot, created per
+/// `GetFavicon`, holding a reference on the pane's token like every hop.
+const GetFaviconCompletedHandler = com.CallbackOwning(
+    iface.IID_GetFaviconCompletedHandler,
+    onGetFaviconCompleted,
+    releasePendingToken,
+);
+
+/// Subscribe to the page's favicon (T4275, Mac `refreshPageIdentity`). The
+/// runtime finds the icon itself - the first `<link rel=icon>`, else a
+/// website's `/favicon.ico` - and fetches it once per page, which is the Mac's
+/// rule; we only ask for its bytes when it changes. Registered for every pane
+/// for `subscribeDocumentTitle`'s reason.
+fn subscribeFavicon(self: *ViewerPane) void {
+    std.debug.assert(self.favicon_handler == null);
+    const c = self.controller orelse return;
+    const p = self.pending orelse return;
+    const web = c.coreWebView() orelse return;
+    defer web.release();
+    const v15 = web.queryV15() orelse {
+        log.info("viewer pane {s}: runtime has no ICoreWebView2_15; the header keeps the kind glyph", .{self.paneId()});
+        return;
+    };
+    defer v15.release();
+
+    const handler = FaviconChangedHandler.create(p.alloc, p) catch return;
+    p.refs += 1;
+    if (!v15.addFaviconChanged(@ptrCast(handler))) {
+        log.warn("add_FaviconChanged failed; the header keeps the kind glyph", .{});
+        handler.release();
+        return;
+    }
+    self.favicon_handler = handler;
+}
+
+fn onFaviconChanged(
+    p: *Pending,
+    sender: ?*iface.ICoreWebView2,
+    args: ?*anyopaque,
+) com.HRESULT {
+    _ = args;
+    const self = p.pane orelse return com.S_OK;
+    const web = sender orelse return com.S_OK;
+    const v15 = web.queryV15() orelse return com.S_OK;
+    defer v15.release();
+
+    var has_icon = false;
+    if (v15.faviconUriRaw()) |raw| {
+        defer w32.CoTaskMemFree(@ptrCast(raw));
+        has_icon = std.mem.span(raw).len > 0;
+    }
+    if (!self.mode.isLivePage() or !has_icon) {
+        if (self.favicon != null) {
+            self.clearFavicon();
+            self.notifyHeader();
+        }
+        return com.S_OK;
+    }
+    const handler = GetFaviconCompletedHandler.create(p.alloc, p) catch return com.S_OK;
+    p.refs += 1;
+    if (!v15.getFavicon(.png, @ptrCast(handler))) {
+        log.warn("viewer pane {s}: GetFavicon refused; the header keeps what it has", .{self.paneId()});
+    }
+    // The runtime holds its own reference until it answers.
+    handler.release();
+    return com.S_OK;
+}
+
+fn onGetFaviconCompleted(p: *Pending, result: com.HRESULT, stream: ?*anyopaque) com.HRESULT {
+    const self = p.pane orelse return com.S_OK;
+    if (com.failed(result)) {
+        log.debug("viewer pane {s}: GetFavicon hr=0x{X:0>8}", .{ self.paneId(), @as(u32, @bitCast(result)) });
+        return com.S_OK;
+    }
+    // Navigated to a template page while the bytes were on their way.
+    if (!self.mode.isLivePage()) return com.S_OK;
+    const st = stream orelse return com.S_OK;
+    const scale = self.parent_window.scale;
+    const px: i32 = @max(8, @as(i32, @intFromFloat(@round(14 * scale))));
+    const dib = gdiplus_decode.decodeIcon(st, px, 3 * scale) orelse {
+        log.info("viewer pane {s}: favicon would not decode; the header keeps the kind glyph", .{self.paneId()});
+        return com.S_OK;
+    };
+    self.clearFavicon();
+    self.favicon = dib;
+    self.favicon_px = px;
+    log.info("viewer pane {s}: favicon {d}px", .{ self.paneId(), px });
+    self.notifyHeader();
     return com.S_OK;
 }
 

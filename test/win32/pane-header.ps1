@@ -34,6 +34,12 @@
 #      collapse path (one glide, logged `banner shown=true`)
 #   I) a second click on (i) hides it again: the pane is back where it was
 #   J) a banner CHANGED while hidden marks the (i) unseen again
+#   K) T4275 (Mac 7c9274449f): a local HTML page's header names it by its
+#      <title>, its file dim beside it, and wears its <link rel=icon>; the
+#      viewer (nav bar on top) sits UNDER the header band
+#   L) an untitled HTML page: its file, the folder dim (home as ~), the glyph
+#   M) a markdown page: its file and folder, never the template's <title>
+#   N) a website: its <title>, host:port dim, and /favicon.ico as its icon
 #
 # -NegativeControl launches the "header on" run with `--macos-pane-header=false`
 # too, so claim A must fail; it is how a run proves the oracle discriminates.
@@ -58,6 +64,7 @@ $errlog = Join-Path $env:TEMP "ghoztty-pane-header-stderr-$PID.log"
 Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
 . (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
+. (Join-Path $PSScriptRoot 'lib\FreePort.ps1')
 
 $script:pass = 0
 $script:fail = 0
@@ -280,6 +287,117 @@ try {
     Assert ($left.Count -eq 1) "F: one pane left (got $($left.Count))"
     if ($left.Count -eq 1) { Assert ($left[0].Hwnd -eq $upper.Hwnd) 'F: the one left is the UPPER pane - the close hit its own pane' }
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'F: the window survives closing one of two panes'
+
+    # --- Claims K-N (T4275, Mac 7c9274449f): what a viewer's header says -----
+    # Oracle: the header logs what it painted, once per change, for viewers -
+    # `pane header viewer pane=<id> title="..." dim="..." icon=favicon|glyph`
+    # (owner-painted chrome on the test desktop cannot be screenshotted).
+    $site = Join-Path $env:TEMP "ghoztty-t4275-$PID"
+    New-Item -ItemType Directory -Force $site | Out-Null
+    Add-Type -AssemblyName System.Drawing
+    $bmp = New-Object System.Drawing.Bitmap 32, 32
+    $gfx = [System.Drawing.Graphics]::FromImage($bmp)
+    $gfx.Clear([System.Drawing.Color]::FromArgb(255, 220, 40, 40))
+    $gfx.Dispose()
+    $iconPath = Join-Path $site 'icon.png'
+    $bmp.Save($iconPath, [System.Drawing.Imaging.ImageFormat]::Png)
+    $bmp.Dispose()
+    $iconBytes = [IO.File]::ReadAllBytes($iconPath)
+    [IO.File]::WriteAllText((Join-Path $site 'page.html'),
+        '<!doctype html><html><head><title>T4275 Titled Page</title><link rel="icon" href="icon.png"></head><body>titled</body></html>')
+    [IO.File]::WriteAllText((Join-Path $site 'bare.html'), '<!doctype html><html><body>no title here</body></html>')
+    [IO.File]::WriteAllText((Join-Path $site 'notes.md'), "# Notes`n`nA template page.`n")
+    $leaf = Split-Path $site -Leaf
+    function Wait-HeaderLine([string]$pattern, [double]$Seconds = 12) {
+        $deadline = (Get-Date).AddSeconds($Seconds)
+        do {
+            if (Test-Path $errlog) {
+                $m = @(Select-String -Path $errlog -Pattern $pattern | Select-Object -Last 1)
+                if ($m.Count -gt 0) { return $m[0].Line }
+            }
+            Start-Sleep -Milliseconds 200
+        } while ((Get-Date) -lt $deadline)
+        return $null
+    }
+    function Show-HeaderLines([string]$tag) {
+        if (Test-Path $errlog) {
+            Select-String -Path $errlog -Pattern 'pane header viewer' | Select-Object -Last 4 | ForEach-Object { Write-Host "      [$tag] $($_.Line.Trim())" }
+        }
+    }
+
+    # K: a local HTML page with a <title> and a <link rel=icon>.
+    & $exe +split --direction=right --name=t4275a "--view=$(Join-Path $site 'page.html')" | Out-Null
+    $k = Wait-HeaderLine 'pane header viewer .*title="T4275 Titled Page" dim="page\.html" icon=favicon'
+    if (-not $k) { Show-HeaderLines 'K' }
+    Assert ([bool]$k) 'K: a titled HTML page is named by its <title>, its file dim beside it, and wears its favicon'
+
+    # L: an HTML page without a title: its file, the folder dim, the glyph.
+    & $exe +split --direction=down --name=t4275b "--view=$(Join-Path $site 'bare.html')" | Out-Null
+    $l = Wait-HeaderLine ('pane header viewer .*title="bare\.html" dim="[^"]*' + [regex]::Escape($leaf) + '" icon=glyph')
+    if (-not $l) { Show-HeaderLines 'L' }
+    Assert ([bool]$l) 'L: an untitled HTML page is named by its file with its folder dim, and keeps the kind glyph'
+    if ($l -and $site.StartsWith($env:USERPROFILE, [StringComparison]::OrdinalIgnoreCase)) {
+        Assert ($l -match 'dim="~') 'L: the folder shows home as ~'
+    }
+
+    # M: a template page (markdown): its file, the folder dim, the glyph.
+    & $exe +split --direction=down --name=t4275c "--view=$(Join-Path $site 'notes.md')" | Out-Null
+    $m = Wait-HeaderLine ('pane header viewer .*title="notes\.md" dim="[^"]*' + [regex]::Escape($leaf) + '" icon=glyph')
+    if (-not $m) { Show-HeaderLines 'M' }
+    Assert ([bool]$m) 'M: a markdown page is named by its file with its folder dim, never by the template''s <title>'
+
+    # N: a website: its <title>, the host:port dim, and /favicon.ico when the
+    # page declares no icon (Mac `refreshPageIdentity`'s fallback).
+    $port = Resolve-TestPort -Name 't4275 page server'
+    $srv = Start-Job -ScriptBlock {
+        param($port, $icon)
+        $page = [Text.Encoding]::UTF8.GetBytes('<!doctype html><html><head><title>T4275 Website</title></head><body>site</body></html>')
+        $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Loopback, $port)
+        $listener.Start()
+        while ($true) {
+            if (-not $listener.Pending()) { Start-Sleep -Milliseconds 25; continue }
+            $client = $listener.AcceptTcpClient()
+            try {
+                $stream = $client.GetStream()
+                Start-Sleep -Milliseconds 50
+                $buf = New-Object byte[] 8192
+                $req = ''
+                while ($stream.DataAvailable) {
+                    $n = $stream.Read($buf, 0, $buf.Length)
+                    if ($n -le 0) { break }
+                    $req += [Text.Encoding]::UTF8.GetString($buf, 0, $n)
+                }
+                $line = ($req -split "`r`n")[0]
+                if ($line -match '^GET /favicon\.ico ') { $body = $icon; $type = 'image/png'; $status = '200 OK' }
+                elseif ($line -match '^GET / ') { $body = $page; $type = 'text/html'; $status = '200 OK' }
+                else { $body = [byte[]]@(); $type = 'text/plain'; $status = '404 Not Found' }
+                $head = [Text.Encoding]::ASCII.GetBytes("HTTP/1.1 $status`r`nContent-Type: $type`r`nContent-Length: $($body.Length)`r`nConnection: close`r`n`r`n")
+                $out = [byte[]]($head + $body)
+                $stream.Write($out, 0, $out.Length)
+                $stream.Flush()
+            } catch {}
+            $client.Close()
+        }
+    } -ArgumentList $port, $iconBytes
+    try {
+        & $exe +split --direction=down --name=t4275d "--view=http://127.0.0.1:$port/" | Out-Null
+        $n = Wait-HeaderLine ('pane header viewer .*title="T4275 Website" dim="127\.0\.0\.1:' + $port + '" icon=favicon') 20
+        if (-not $n) { Show-HeaderLines 'N' }
+        Assert ([bool]$n) "N: a website is named by its <title> with host:port dim, and wears /favicon.ico"
+    } finally {
+        Stop-Job $srv -ErrorAction SilentlyContinue
+        Remove-Job $srv -Force -ErrorAction SilentlyContinue
+    }
+    # The nav bar stays a second row: the viewer's own window starts BELOW the
+    # header band, never under it (Mac: "the nav bar is a second row under the
+    # header").
+    $vb = @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer' | Where-Object Visible)
+    Assert ($vb.Count -gt 0) 'K: setup - the viewer windows are found'
+    if ($vb.Count -gt 0) {
+        $crv = Get-TestWindowRect -Window $top -Client
+        $vTop = ($vb | ForEach-Object { $_.Top - $crv.Top } | Measure-Object -Minimum).Minimum
+        Assert ($vTop -ge $d0) "K: the viewer (its nav bar on top) sits under its header band (top $vTop >= band $d0)"
+    }
 
     Complete-TestBody
 } catch {

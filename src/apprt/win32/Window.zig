@@ -1292,6 +1292,13 @@ strip_labels: strip_label.Cache = .{},
 /// What each strip's name was last painted saying (T2988): a tucked pane's
 /// title change repaints its strip only when the strip would read differently.
 strip_label_painted: strip_label_memo.Memo = .{},
+/// What each pane header last painted (T4275): title, dim part and icon, so a
+/// retitle repaints the headers only when one would read differently.
+header_text_painted: strip_label_memo.Memo = .{},
+/// A header reads differently since it was painted; the next coalesced
+/// sidebar sync repaints the headers (T4275), so a spinner title costs one
+/// header pass per `SIDEBAR_SYNC_MS`, not one per frame.
+pane_header_stale: bool = false,
 strip_label_dc: ?w32.HDC = null,
 strip_label_height: i32 = 0,
 strip_label_across: ?*anyopaque = null,
@@ -3770,6 +3777,10 @@ fn syncPaneSidebarScoped(self: *Window, scopes: ScopeRefresh) void {
         self.sidebar = PaneSidebar.create(self.app.core_app.alloc, self, hwnd);
         // A GDI child with no redirection surface under it (T2548).
         if (self.noredir) if (self.sidebar) |made| composeOpaqueLayer(made.hwnd, "pane sidebar");
+    }
+    if (self.pane_header_stale) {
+        self.pane_header_stale = false;
+        if (self.headerStyle() == .pane) self.repaintRearrangeHeaders();
     }
     const sb = self.sidebar orelse return;
     var rc: w32.RECT = undefined;
@@ -17820,21 +17831,25 @@ fn paintPaneHeaderContent(
     const dim_rgb = if (look == .carried) pal.on_accent else disabledInk(pal);
     const glyph_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
 
-    sidebar_symbol_dc.paint(
-        hdc,
-        .{ .left = l.grip.left, .top = l.grip.top, .right = l.grip.right, .bottom = l.grip.bottom },
-        PaneSidebar.headerSymbol(view),
-        14,
-        self.scale,
-        w32.RGB(glyph_rgb.r, glyph_rgb.g, glyph_rgb.b),
-    );
+    var label_buf: [512]u8 = undefined;
+    var dir_buf: [512]u8 = undefined;
+    const text = self.paneHeaderText(view, &label_buf, &dir_buf);
+
+    // A live page wears its favicon (T4275); everything else its kind glyph.
+    if (!(text.favicon != null and paintPaneHeaderFavicon(hdc, l.grip, text.favicon.?, text.favicon_px)))
+        sidebar_symbol_dc.paint(
+            hdc,
+            .{ .left = l.grip.left, .top = l.grip.top, .right = l.grip.right, .bottom = l.grip.bottom },
+            PaneSidebar.headerSymbol(view),
+            14,
+            self.scale,
+            w32.RGB(glyph_rgb.r, glyph_rgb.g, glyph_rgb.b),
+        );
+    self.recordPaneHeaderText(view, text);
 
     if (l.title.width() > 0) {
-        var label_buf: [512]u8 = undefined;
-        const label = self.paneStripLabel(view, &label_buf);
-        var dir_buf: [512]u8 = undefined;
-        const dir = paneHeaderDirectory(view, &dir_buf);
-        const dim = rearrange_header.secondary(label, dir);
+        const label = text.title;
+        const dim = text.dim;
 
         const old_font = if (self.tab_font) |f| w32.SelectObject(hdc, f) else null;
         defer if (old_font) |f| {
@@ -17997,14 +18012,119 @@ fn paneHeaderClose(self: *Window, view: *PaneView) void {
 
 /// A terminal's directory for its pane header's dim part (T4273, Mac
 /// `PaneHeaderText.secondary`): `~` for home, as the sidebar abbreviates it.
-/// A viewer's dim part (host, file, folder) arrives with T4275.
 fn paneHeaderDirectory(view: *PaneView, buf: []u8) ?[]const u8 {
     const s = view.surface() orelse return null;
     const pwd = s.pwd orelse return null;
+    return abbreviateHome(pwd, buf);
+}
+
+/// `path` with the user's home shown as `~` (Mac `abbreviatingHome`).
+fn abbreviateHome(path: []const u8, buf: []u8) []const u8 {
     var home_buf: [512]u8 = undefined;
     var fba = std.heap.FixedBufferAllocator.init(&home_buf);
     const home: ?[]const u8 = std.process.getEnvVarOwned(fba.allocator(), "USERPROFILE") catch null;
-    return pane_sidebar.abbreviatePath(pwd, home, buf);
+    return pane_sidebar.abbreviatePath(path, home, buf);
+}
+
+/// What a pane header says (T4273/T4275, Mac `PaneHeaderText`).
+const PaneHeaderText = struct {
+    title: []const u8,
+    /// Null when there is none, or it only repeats the title.
+    dim: ?[]const u8,
+    /// A live page's icon (premultiplied DIB), else null for the kind glyph.
+    favicon: ?w32.HANDLE = null,
+    favicon_px: i32 = 0,
+};
+
+/// A pane header's title, dim part and icon. A terminal: its strip name and
+/// directory. A viewer (T4275): a live page's own `<title>` and the host or
+/// file beside it, its favicon; a template page's file and folder.
+fn paneHeaderText(self: *Window, view: *PaneView, label_buf: []u8, dir_buf: []u8) PaneHeaderText {
+    const label = self.paneStripLabel(view, label_buf);
+    const v = view.viewer() orelse return .{
+        .title = label,
+        .dim = rearrange_header.secondary(label, paneHeaderDirectory(view, dir_buf)),
+    };
+    const kind: rearrange_header.ViewerKind = switch (v.mode) {
+        .web => .web,
+        .html => .html,
+        .diff => .diff,
+        .markdown, .code, .image => .document,
+    };
+    const page_title = v.pageTitle();
+    const title = rearrange_header.viewerTitle(kind, page_title, label);
+    const folder: ?[]const u8 = if (v.file_path) |fp|
+        (if (rearrange_header.folderOf(fp)) |f| abbreviateHome(f, dir_buf) else null)
+    else
+        null;
+    const raw = rearrange_header.viewerSecondary(kind, v.location, v.file_path, folder, page_title != null);
+    const live = kind.isLive() and v.favicon != null;
+    return .{
+        .title = title,
+        .dim = rearrange_header.secondary(title, raw),
+        .favicon = if (live) v.favicon else null,
+        .favicon_px = if (live) v.favicon_px else 0,
+    };
+}
+
+/// One key for everything a header shows, for `header_text_painted`.
+fn paneHeaderKey(text: PaneHeaderText, buf: []u8) []const u8 {
+    return std.fmt.bufPrint(buf, "{s}\x1f{s}\x1f{x}", .{
+        text.title[0..@min(text.title.len, 400)],
+        if (text.dim) |d| d[0..@min(d.len, 400)] else "",
+        if (text.favicon) |f| @intFromPtr(f) else 0,
+    }) catch text.title;
+}
+
+/// The header of `view` was just painted saying `text`. A viewer's change is
+/// logged once per change - pane-header.ps1's oracle (T4275), since owner-
+/// painted chrome on the test desktop cannot be screenshotted.
+fn recordPaneHeaderText(self: *Window, view: *PaneView, text: PaneHeaderText) void {
+    var key_buf: [1024]u8 = undefined;
+    const key = paneHeaderKey(text, &key_buf);
+    if (self.header_text_painted.shows(@intFromPtr(view), key)) return;
+    self.header_text_painted.record(@intFromPtr(view), key);
+    if (view.viewer()) |v| log.info("pane header viewer pane={s} title=\"{s}\" dim=\"{s}\" icon={s}", .{
+        v.paneId(),
+        text.title,
+        text.dim orelse "",
+        if (text.favicon != null) "favicon" else "glyph",
+    });
+}
+
+/// A pane's header may read differently now (a retitle, a page's `<title>` or
+/// icon, T4275): repaint the headers on the next coalesced sidebar sync, and
+/// only when this one would actually change.
+fn notePaneHeaderStale(self: *Window, view: *PaneView) void {
+    if (self.headerStyle() != .pane) return;
+    if (view.hwnd()) |h| if (w32.IsWindowVisible(h) == 0) return;
+    var label_buf: [512]u8 = undefined;
+    var dir_buf: [512]u8 = undefined;
+    var key_buf: [1024]u8 = undefined;
+    const key = paneHeaderKey(self.paneHeaderText(view, &label_buf, &dir_buf), &key_buf);
+    if (self.header_text_painted.shows(@intFromPtr(view), key)) return;
+    self.pane_header_stale = true;
+    self.scheduleSidebarSync();
+}
+
+/// A viewer's page retitled itself or changed its icon (T4275).
+pub fn onPaneHeaderChanged(self: *Window, view: *PaneView) void {
+    const tab_idx = self.findTabIndex(view) orelse return;
+    if (tab_idx != self.active_tab) return;
+    self.notePaneHeaderStale(view);
+}
+
+/// The favicon, `px` square, centred in the glyph's box. False when it could
+/// not be drawn, so the caller falls back to the glyph.
+fn paintPaneHeaderFavicon(hdc: w32.HDC, box: rearrange_header.Rect, dib: w32.HANDLE, px: i32) bool {
+    if (px <= 0) return false;
+    const mem = w32.CreateCompatibleDC(hdc) orelse return false;
+    defer _ = w32.DeleteDC(mem);
+    const old = w32.SelectObject(mem, dib);
+    defer _ = w32.SelectObject(mem, old);
+    const x = box.left + @divTrunc(box.width() - px, 2);
+    const y = box.top + @divTrunc((box.bottom - box.top) - px, 2);
+    return w32.AlphaBlend(hdc, x, y, px, px, mem, 0, 0, px, px, .{}) != 0;
 }
 
 /// Ink for a disabled chrome control: secondary text taken halfway back to the
@@ -21215,6 +21335,8 @@ pub fn onPaneTitleChanged(self: *Window, pane: *PaneView, title: [:0]const u8) v
     // Coalesced (T1935): a spinner title changes ten times a second.
     self.scheduleSidebarSync();
     const tab_idx = self.findTabIndex(pane) orelse return;
+    // And on its header (T4275), on the same coalesced beat.
+    if (tab_idx == self.active_tab) self.notePaneHeaderStale(pane);
     // A tucked pane's strip carries its name (T2109). Only a hidden pane of
     // the tab on show can have one, so a spinner in a pane on show costs
     // nothing here - and a hidden one costs its strip alone (T2988).

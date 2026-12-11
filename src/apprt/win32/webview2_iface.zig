@@ -345,6 +345,35 @@ pub const IID_ICoreWebView2_3: GUID = .{
     .Data4 = .{ 0xAA, 0x0C, 0x43, 0x7A, 0x9C, 0x72, 0x78, 0x57 },
 };
 
+// {517B2D1D-7DAE-4A66-A4F4-10352FFB9518}
+// `ICoreWebView2_15` (T4275): the page's favicon - `add_FaviconChanged`,
+// `get_FaviconUri`, `GetFavicon`.
+pub const IID_ICoreWebView2_15: GUID = .{
+    .Data1 = 0x517B2D1D,
+    .Data2 = 0x7DAE,
+    .Data3 = 0x4A66,
+    .Data4 = .{ 0xA4, 0xF4, 0x10, 0x35, 0x2F, 0xFB, 0x95, 0x18 },
+};
+
+// {2913DA94-833D-4DE0-8DCA-900FC524A1A4}
+// `ICoreWebView2FaviconChangedEventHandler` (T4275): `Invoke(sender, args)`,
+// the args a bare `IUnknown`; the icon is asked of the sender.
+pub const IID_FaviconChangedHandler: GUID = .{
+    .Data1 = 0x2913DA94,
+    .Data2 = 0x833D,
+    .Data3 = 0x4DE0,
+    .Data4 = .{ 0x8D, 0xCA, 0x90, 0x0F, 0xC5, 0x24, 0xA1, 0xA4 },
+};
+
+// {A2508329-7DA8-49D7-8C05-FA125E4AEE8D}
+// `ICoreWebView2GetFaviconCompletedHandler` (T4275): `Invoke(HRESULT, IStream*)`.
+pub const IID_GetFaviconCompletedHandler: GUID = .{
+    .Data1 = 0xA2508329,
+    .Data2 = 0x7DA8,
+    .Data3 = 0x49D7,
+    .Data4 = .{ 0x8C, 0x05, 0xFA, 0x12, 0x5E, 0x4A, 0xEE, 0x8D },
+};
+
 // {6921F954-79B0-437F-A997-C85811897C68}
 // `ICoreWebView2_19` (T3035): `MemoryUsageTargetLevel`.
 pub const IID_ICoreWebView2_19: GUID = .{
@@ -1429,6 +1458,14 @@ pub const ICoreWebView2 = extern struct {
         return @ptrCast(@alignCast(out orelse return null));
     }
 
+    /// The `ICoreWebView2_15` view (the page's favicon, T4275), or null on a
+    /// runtime that predates it. Caller owns the reference.
+    pub fn queryV15(self: *ICoreWebView2) ?*ICoreWebView2_15 {
+        var out: ?*anyopaque = null;
+        if (com.failed(self.vtable.QueryInterface(self, &IID_ICoreWebView2_15, &out))) return null;
+        return @ptrCast(@alignCast(out orelse return null));
+    }
+
     /// The `ICoreWebView2_19` view (memory target level), or null on a
     /// runtime that predates it. Caller owns the reference.
     pub fn queryV19(self: *ICoreWebView2) ?*ICoreWebView2_19 {
@@ -1504,6 +1541,56 @@ pub const HostResourceAccessKind = enum(u32) { deny = 0, allow = 1, deny_cors = 
 
 /// `COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL`.
 pub const MemoryUsageTargetLevel = enum(u32) { normal = 0, low = 1 };
+
+/// `COREWEBVIEW2_FAVICON_IMAGE_FORMAT`.
+pub const FaviconImageFormat = enum(u32) { png = 0, jpeg = 1 };
+
+/// `ICoreWebView2_15` — revision 15 (T4275), whose four additions are the
+/// favicon: `add_FaviconChanged` (slot 109), `remove_FaviconChanged`,
+/// `get_FaviconUri`, `GetFavicon` (112). Everything before them - revisions 1
+/// through 14 - is one length-only block, `ICoreWebView2_13`'s rule (slot
+/// numbers counted off `WebView2.h` 1.0.3485.44).
+pub const ICoreWebView2_15 = extern struct {
+    vtable: *const Vtbl,
+
+    /// Slots 3..108: every method from `ICoreWebView2` through
+    /// `ICoreWebView2_14`.
+    pub const inherited_slots = 106;
+
+    pub const Vtbl = extern struct {
+        QueryInterface: *const fn (*ICoreWebView2_15, *const GUID, *?*anyopaque) callconv(.winapi) HRESULT,
+        AddRef: *const fn (*ICoreWebView2_15) callconv(.winapi) u32,
+        Release: *const fn (*ICoreWebView2_15) callconv(.winapi) u32,
+        inherited: [inherited_slots]*const anyopaque,
+        add_FaviconChanged: *const fn (*ICoreWebView2_15, *anyopaque, *EventRegistrationToken) callconv(.winapi) HRESULT,
+        remove_FaviconChanged: *const fn (*ICoreWebView2_15, EventRegistrationToken) callconv(.winapi) HRESULT,
+        get_FaviconUri: *const fn (*ICoreWebView2_15, *?[*:0]u16) callconv(.winapi) HRESULT,
+        GetFavicon: *const fn (*ICoreWebView2_15, FaviconImageFormat, *anyopaque) callconv(.winapi) HRESULT,
+    };
+
+    pub fn release(self: *ICoreWebView2_15) void {
+        _ = self.vtable.Release(self);
+    }
+
+    pub fn addFaviconChanged(self: *ICoreWebView2_15, handler: *anyopaque) bool {
+        var token: EventRegistrationToken = .{};
+        return !com.failed(self.vtable.add_FaviconChanged(self, handler, &token));
+    }
+
+    /// The page's favicon URL, empty when it has none. Caller frees it with
+    /// `CoTaskMemFree`.
+    pub fn faviconUriRaw(self: *ICoreWebView2_15) ?[*:0]u16 {
+        var raw: ?[*:0]u16 = null;
+        if (com.failed(self.vtable.get_FaviconUri(self, &raw))) return null;
+        return raw;
+    }
+
+    /// Ask for the icon's encoded bytes; `handler` is an
+    /// `ICoreWebView2GetFaviconCompletedHandler`.
+    pub fn getFavicon(self: *ICoreWebView2_15, format: FaviconImageFormat, handler: *anyopaque) bool {
+        return !com.failed(self.vtable.GetFavicon(self, format, handler));
+    }
+};
 
 /// `ICoreWebView2_19` — revision 19 (T3035), whose additions are the
 /// memory-target pair at slots 119 and 120, the last two. Same rule as
@@ -2597,6 +2684,12 @@ test "the slots we actually call sit where the header puts them" {
     try testing.expectEqual(119 * ptr, @offsetOf(ICoreWebView2_19.Vtbl, "get_MemoryUsageTargetLevel"));
     try testing.expectEqual(120 * ptr, @offsetOf(ICoreWebView2_19.Vtbl, "put_MemoryUsageTargetLevel"));
     try testing.expectEqual(121 * ptr, @sizeOf(ICoreWebView2_19.Vtbl));
+    // T4275: the favicon quartet is revision 15's whole addition.
+    try testing.expectEqual(109 * ptr, @offsetOf(ICoreWebView2_15.Vtbl, "add_FaviconChanged"));
+    try testing.expectEqual(110 * ptr, @offsetOf(ICoreWebView2_15.Vtbl, "remove_FaviconChanged"));
+    try testing.expectEqual(111 * ptr, @offsetOf(ICoreWebView2_15.Vtbl, "get_FaviconUri"));
+    try testing.expectEqual(112 * ptr, @offsetOf(ICoreWebView2_15.Vtbl, "GetFavicon"));
+    try testing.expectEqual(113 * ptr, @sizeOf(ICoreWebView2_15.Vtbl));
     try testing.expectEqual(@as(usize, 0), @offsetOf(ICoreWebView2_3, "vtable"));
     try testing.expectEqual(@as(usize, 0), @offsetOf(ICoreWebView2_19, "vtable"));
 
