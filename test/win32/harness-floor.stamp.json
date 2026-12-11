@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-10T19:39:13-08:00",
-    "commit":  "ddb2021c60",
+    "generated":  "2026-12-10T20:28:53-08:00",
+    "commit":  "62111d514c",
     "uncommitted":  [
-                        "test/win32/viewer-image.ps1"
+                        "test/win32/link-hover-cost.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -392,6 +392,7 @@
                   "test/win32/lib/WindowComposite.ps1":  "277ccf211a1c93fe170cd41da5d601d3691aad03a00b2cb67d7059c414e66541",
                   "test/win32/lib/WindowRoster.ps1":  "aa6fe8ac31edede0123fb3ae50e12c1ec5d243d0b6c579d76189371f9d92df6e",
                   "test/win32/lib/WmiBoundAudit.ps1":  "8eecc65a7cb350af3fb181694fd49ffc0f6b0b0cfcac99b56b090e45405cab2c",
+                  "test/win32/link-hover-cost.ps1":  "db1db6119de6a629a5654597d17485c4fa6bb34d43172f5eaaa6a30ac307ccc1",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",

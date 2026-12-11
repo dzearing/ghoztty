@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-10T19:35:02-08:00",
-    "commit":  "ddb2021c60",
+    "generated":  "2026-12-10T20:30:36-08:00",
+    "commit":  "62111d514c",
     "uncommitted":  [
 
                     ],
@@ -1583,6 +1583,7 @@
                   "test/win32/layout-capture-cost.ps1":  "223c3d0529a18e550d6fed15de16af8bc7c2ee12d43ca0f4a240784921928ba4",
                   "test/win32/ledger-dupes.ps1":  "f693ddaeeb788720bcec7d91a74af3342bc299cea6746c4fecfc7e3930d65635",
                   "test/win32/lib/UnwiredHookAudit.ps1":  "4a0600ed0088b093dddebaab1adfbbf2fffe4c572a49948a89cd58ec94acc28c",
+                  "test/win32/link-hover-cost.ps1":  "db1db6119de6a629a5654597d17485c4fa6bb34d43172f5eaaa6a30ac307ccc1",
                   "test/win32/list-tree.ps1":  "5c4fb21485592f6d33195c4cf11c49fd25bf23cc2e286b5175e257698486d902",
                   "test/win32/local-split-no-command-rerun.ps1":  "387f0d40afa9df08f2902f0f45c833b483cf93777eadef36fefd2d468cb5728f",
                   "test/win32/log-append.ps1":  "0e27fcba73c36fa065e4ccd091504ee66c83e9d3c12615cab6ff984d95e98010",

@@ -6780,6 +6780,22 @@ $GuardTable = @(
             'test\win32\terminal-link-paths.ps1'
         )
     },
+    # What one mouse move costs the GUI thread over a pane holding a 1 MB
+    # unbroken line (T3226, T3064's criterion 2): the link check on hover
+    # must not scale with the line. Covers the per-link modifier gate T3064
+    # added (input\Link.zig `allowsMods`, which is what makes a no-ctrl move
+    # free) plus the harness. Deliberately NOT core src\Surface.zig or
+    # terminal\Screen.zig (the soft-wrap walk cap): both move for a hundred
+    # reasons a 2-minute GUI harness cannot see, as the row above says.
+    [pscustomobject]@{
+        Name   = 'link-hover-cost'
+        Script = 'test\win32\link-hover-cost.ps1'
+        Stamp  = 'test\win32\link-hover-cost.stamp.json'
+        Covers = @(
+            'src\input\Link.zig',
+            'test\win32\link-hover-cost.ps1'
+        )
+    },
     # The agent-integration first-run + plugin migration (T870) and the
     # Agent Integrations management window (T871): the prompts, the
     # off-thread install/probe marshalling, the migration's uninstall-first
