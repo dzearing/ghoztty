@@ -100,8 +100,9 @@ $script:FrameLabSceneMaximizing = @('caption-dblclick', 'maximize-button')
 # reflows at a 150 ms rest or the release (D105 option o1, T2459): a card may
 # show its held grid - clipped by a pane that shrank, inset in one that grew -
 # and only a grid that is neither the held one nor the pane's is a B2. The
-# sidebar edge joins when the app holds there too (T4298).
-$script:FrameLabSceneHoldGrid = @('divider')
+# sidebar edge holds the same way since T4298 (Window.holdGesturing); its
+# panes' left side rides the edge and the held grid is anchored there.
+$script:FrameLabSceneHoldGrid = @('divider', 'sidebar-edge')
 
 $script:FrameLabBackdropSource = @'
 using System;

@@ -1406,6 +1406,11 @@ drag_hold_quiet: bool = false,
 /// `resize_content.zig`): the terminals hold their grid like a divider
 /// drag's, on the same rest clock, until the size loop ends.
 edge_sizing: bool = false,
+/// The pane sidebar's edge is being dragged and has moved its width (T4298;
+/// Mac `PaneSidebarHost`: "each terminal resized once, after the motion"):
+/// the terminals hold their grid like a divider drag's, on the same rest
+/// clock, until the drag lets go (`paneSidebarDragEnded`).
+sidebar_edge_dragging: bool = false,
 /// The reach of the sidebar edge's gutter bar as last refreshed (T2406): a
 /// glide moves the gutter, so the next refresh repaints where it was too.
 sidebar_edge_shown: ?w32.RECT = null,
@@ -3907,6 +3912,11 @@ pub fn setPaneSidebarWidth(self: *Window, dip: f32) void {
         self.comp_drag_moves +|= 1;
         CompDragThread.debugStall(self.comp_drag_moves);
         lab_plant.onDragMove(self.comp_drag_moves);
+        // T4298: the terminals hold their grid while the edge moves - the
+        // cards follow it and each grid reflows once, at a rest or the
+        // release - instead of every program taking a resize per step.
+        self.sidebar_edge_dragging = true;
+        self.noteDragMotion();
         self.comp_drag_sidebar_pending = true;
         if (self.compDragMove()) return;
         self.comp_drag_sidebar_pending = false;
@@ -3966,6 +3976,12 @@ pub fn paneSidebarDragEnded(self: *Window) void {
     if (self.comp_drag_sidebar_pending) self.drag_layout_pending = false;
     self.comp_drag_sidebar_pending = false;
     self.compDragEnd("sidebar");
+    // The release (T4298): every grid the edge held takes its size now,
+    // once - nothing if the last rest already gave it.
+    if (self.sidebar_edge_dragging) {
+        self.sidebar_edge_dragging = false;
+        self.syncDragHolds(false);
+    }
     self.reportDragCost("sidebar");
 }
 
@@ -14964,10 +14980,10 @@ fn syncDragHolds(self: *Window, comptime acquire_only: bool) void {
     if (held + released > 0) log.debug("drag hold held={d} released={d}", .{ held, released });
 }
 
-/// A hand reshaping the panes: a divider or grip drag (T2459), or the
-/// window's edge in the held arm (T2623).
+/// A hand reshaping the panes: a divider or grip drag (T2459), the
+/// window's edge in the held arm (T2623), or the pane sidebar's edge (T4298).
 fn holdGesturing(self: *const Window) bool {
-    return self.stackGesturing() or self.edge_sizing;
+    return self.stackGesturing() or self.edge_sizing or self.sidebar_edge_dragging;
 }
 
 /// A step of an edge drag that sizes the window (T2623), before its

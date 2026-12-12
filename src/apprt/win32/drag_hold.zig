@@ -25,7 +25,8 @@ const testing = std.testing;
 pub const quiet_ms: u32 = 100;
 
 pub const Live = struct {
-    /// A divider or grip drag is under way (`Window.stackGesturing`).
+    /// A divider, grip, window-edge or sidebar-edge drag is under way
+    /// (`Window.holdGesturing`; the sidebar edge since T4298).
     gesturing: bool,
     /// A glide a drag started is still under way after it (a `resize` slide).
     glide_resizing: bool,

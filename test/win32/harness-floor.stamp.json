@@ -1,10 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-12T10:08:33-08:00",
-    "commit":  "fe3175c1ce",
+    "generated":  "2026-12-12T11:11:57-08:00",
+    "commit":  "1907538972",
     "uncommitted":  [
-                        "test/win32/header-vacated.ps1"
+                        "test/win32/lib/FrameLabLiveScene.ps1",
+                        "test/win32/pane-sidebar-resize.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -324,7 +325,7 @@
                   "test/win32/lib/FrameLabCatalogue.ps1":  "d82386713f3ee340f07263c54edf83537dbe13fb40829ae279f211ffc51a6ecd",
                   "test/win32/lib/FrameLabDriver.ps1":  "c5f556d6fdbec255593b5a2d31483fd17cd57a1a6cfb830f8be200c57e29bb20",
                   "test/win32/lib/FrameLabInput.ps1":  "76a5bda389293d67a6ac5672a4dde663c07b7cfce0706a40b09cafe7001a5441",
-                  "test/win32/lib/FrameLabLiveScene.ps1":  "0b917064f11fd3396c2fd8d6d41e9553160261ec2b092142631b6cc6936f7a9c",
+                  "test/win32/lib/FrameLabLiveScene.ps1":  "e227e32f335d83388af8dab8b5a6c997307eb77432080891bdf2dbdbbe3dd588",
                   "test/win32/lib/FrameLabReport.ps1":  "d3c89bb56907c80ce0a3723404653f776692c06de3daa9f295eb599c4ef1c33a",
                   "test/win32/lib/FrameLabScene.ps1":  "74b3219a281601c9e9dd2445d930d042fcd3a590cbefa8aec74840b0a12d2deb",
                   "test/win32/lib/FrameLabTrigger.ps1":  "54c96e6dadb8710ade1d663dffe70085def839d8342aeecebfb865ba7880fcc5",
@@ -463,7 +464,7 @@
                   "test/win32/pane-sidebar-persist.ps1":  "4c4e5f2fe8c46c138f74dfeea2d70dc56ea002b7708b8ca669b9143e83b848df",
                   "test/win32/pane-sidebar-press-activate.ps1":  "f02873a2853c8d0ec5a32a59b958457373b9a54308de0721a39adc4736bd103a",
                   "test/win32/pane-sidebar-rename.ps1":  "59ae17ddcee0857665100f6091041c1a789e7bb60c23fd5f11a4c81d1fd55bdf",
-                  "test/win32/pane-sidebar-resize.ps1":  "db9b2f61de60b5bcdb2111719d1d58b1b3591ee42380db72495c3c34d298d139",
+                  "test/win32/pane-sidebar-resize.ps1":  "736c43a2c354a2dacccbd81efab765fc6f59fb661619e015a6a726bab5ae245a",
                   "test/win32/pane-sidebar-scroll.ps1":  "05fb2dbd1baefcc0c43df849101bf9d9cd88feb04cde877394ce89e910e936a0",
                   "test/win32/pane-sidebar-scroll-cost.ps1":  "54fe9148b9aa52da0c348fcd563f30f5f90cefa9cdc097988d038f4c9a9c644a",
                   "test/win32/pane-sidebar-shared.ps1":  "54b5749bf565114ee78cef10a7957d4a81780b97fedb9be077c7a49eea95eb95",

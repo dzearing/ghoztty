@@ -35,6 +35,9 @@
 #      path - each resized pane waits for a frame at its new size, as a
 #      divider drag's do (`window resize cause=sidebar ... sync=`) - and the
 #      drag reports its cost (`sidebar drag ticks=`) when it lets go.
+#   2d. T4298 (Mac PaneSidebarHost: each terminal resized once, after the
+#      motion): a drag in motion holds every terminal's grid - most of its
+#      layout passes run held, and the release gives every grid its size.
 #   7. T2265, elevated: the expanded panel resizes from the GUTTER beside it
 #      (the grid's margin, the window's own pixels), not from a band inside
 #      the panel; the gutter lights its bar on hover and while dragged, and
@@ -241,6 +244,52 @@ try {
     $ticks = if ($cost.Count -eq 1 -and $cost[0] -match 'sidebar drag ticks=(\d+) mean_us=(\d+) max_us=(\d+)') { [int]$Matches[1] } else { 0 }
     if ($cost.Count -eq 1) { "  (cost: $(($cost[0] -replace '^.*(sidebar drag ticks=\S+ mean_us=\S+ max_us=\S+ mean_wait_us=\S+).*$', '$1')))" }
     Assert "the drag reported its cost on release ($ticks ticks)" ($ticks -ge 4)
+    $sb = Get-Sidebar $top
+    Assert "and came back to 280 ($($sb.Width) vs $(Px 280))" (Near $sb.Width (FlatColumn 280))
+
+    "== 2d: a drag in motion holds every terminal's grid and reflows once on release (T4298)"
+    # Mac PaneSidebarHost: "each terminal resized once, after the motion".
+    # Moves come every 15 ms or so, under drag_hold.quiet_ms (100), so most
+    # of the drag's layout passes run with both grids held (`held=2` on the
+    # pass line) instead of resizing them; a posted move that the harness
+    # itself delays past 100 ms is a real rest and may hand the grids their
+    # size mid-drag, which is the Mac's rest rule too. What must hold: the
+    # grids were taken, most passes ran held, and the release leaves none
+    # held. Before T4298 no sidebar pass held anything (held=0 throughout).
+    $from = Get-LogCount
+    $x0 = Get-PanelEdgeX $sb
+    [void](Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $x0 -Y $ey -Action down)
+    $fast = if ($NegativeControl) { @(0) } else { @(4, 8, 12, 16, 20, 24, 28, 32, 36, 40) }
+    $x = $x0
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $gaps = New-Object System.Collections.Generic.List[int]
+    foreach ($s in $fast) {
+        $x = $x0 + (Px $s)
+        $t0 = $sw.ElapsedMilliseconds
+        [void](Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $x -Y $ey -Action move)
+        Start-Sleep -Milliseconds 15
+        $gaps.Add([int]($sw.ElapsedMilliseconds - $t0))
+    }
+    [void](Send-TestMouse -Window $top -Target ([IntPtr]$sb.Hwnd) -X $x -Y $ey -Action up)
+    # The drag's cost line (GHOZTTY_PERF) is written after the release has
+    # given the grids back (Window.paneSidebarDragEnded).
+    $until = (Get-Date).AddSeconds(5)
+    do {
+        Start-Sleep -Milliseconds 50
+        $lines = Get-LogSince $from
+    } while ((Get-Date) -lt $until -and -not @($lines | Where-Object { $_ -match 'sidebar drag ticks=' }).Count)
+    $holds = @($lines | Where-Object { $_ -match 'drag hold held=\d+ released=\d+' })
+    $took = @($holds | Where-Object { $_ -match 'held=[1-9]\d* released=0' })
+    $gave = @($holds | Where-Object { $_ -match 'held=0 released=[1-9]' })
+    $passes = @($lines | Where-Object { $_ -match 'window resize cause=sidebar panes=\d+' })
+    $heldPasses = @($passes | Where-Object { $_ -match ' held=2' })
+    "  (move gaps ms: $($gaps -join ','); hold lines: $(($holds | ForEach-Object { $_ -replace '^.*(drag hold held=\d+ released=\d+).*$', '$1' }) -join '; '))"
+    Assert "the drag held the grids once it moved ($($took.Count) take(s))" ($took.Count -ge 1)
+    Assert "most of its layout passes ran with both grids held ($($heldPasses.Count) of $($passes.Count))" ($passes.Count -ge 4 -and $heldPasses.Count * 2 -ge $passes.Count)
+    Assert "every take was given back, the last at the release ($($took.Count) take, $($gave.Count) give)" ($took.Count -eq $gave.Count -and $holds.Count -gt 0 -and $holds[-1] -match 'held=0 released=')
+    # Back to 280 for the sections after this (a slow drag, rests release).
+    $sb = Get-Sidebar $top
+    [void](Invoke-EdgeDrag $top $sb.Hwnd (Get-PanelEdgeX $sb) $ey @(-20, -40))
     $sb = Get-Sidebar $top
     Assert "and came back to 280 ($($sb.Width) vs $(Px 280))" (Near $sb.Width (FlatColumn 280))
 
