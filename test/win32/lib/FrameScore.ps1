@@ -140,6 +140,19 @@ public sealed class FsRegion {
     // which of the card's corners (1 TL, 2 TR, 4 BL, 8 BR); the same rule as
     // Radius, for those corners only.
     public int WinRadius, WinCorners;
+    // T4293: a HELD grid (D105: under a divider drag a pane keeps the grid it
+    // had, so its content is smaller or larger than the pane). RingBox is
+    // where the content's ring is looked for (empty: the Card) - the content
+    // box inside a pane that grew past it, the rest of the Card being
+    // padding. Clipped names the sides (1 L, 2 T, 4 R, 8 B) whose ring MAY run
+    // past the Card because the pane shrank under a grid that did not: a ring
+    // missing there, or running into the Card's edge, is reported in
+    // FsResult.Cut rather than as a B2 - the caller decides whether the grid
+    // it expected really reaches that far.
+    // CutTol: how far short of a Clipped edge a ring may end and still be the
+    // cut one (the Card's edge is only known that well).
+    public FsBox RingBox;
+    public int Clipped, CutTol;
 }
 
 public sealed class FsElement {
@@ -174,6 +187,9 @@ public sealed class FsResult {
     public List<FsFinding> Findings = new List<FsFinding>();
     public Dictionary<string, FsBox> Rings = new Dictionary<string, FsBox>();
     public Dictionary<string, FsBox> Located = new Dictionary<string, FsBox>();
+    // T4293: per region, the Clipped sides (1 L, 2 T, 4 R, 8 B) whose ring the
+    // card's edge really did cut (missing, or running into the edge).
+    public Dictionary<string, int> Cut = new Dictionary<string, int>();
     public int Count(string cls) {
         int n = 0;
         foreach (FsFinding f in Findings) if (f.Cls == cls) n++;
@@ -337,7 +353,14 @@ public static class GhozttyFrameScore {
         if (nFlash > 0) Add(res, "B1", r.Name, "background colour inside the card", nFlash, bFlash);
         if (nJunk > 0) Add(res, "B6", r.Name, "colour outside the scene palette and its blends", nJunk, bJunk);
 
-        if (r.Ring >= 0) ScoreRing(f, s, r, c, res);
+        if (r.Ring >= 0) {
+            FsBox rb = c;
+            if (!r.RingBox.IsEmpty) {
+                rb = new FsBox(Math.Max(c.X0, r.RingBox.X0), Math.Max(c.Y0, r.RingBox.Y0), Math.Min(c.X1, r.RingBox.X1), Math.Min(c.Y1, r.RingBox.Y1));
+                if (rb.IsEmpty) rb = c;
+            }
+            ScoreRing(f, s, r, rb, res);
+        }
 
         if (r.Glyph >= 0 && r.GlyphW > 0) {
             if (!anyGlyph) Add(res, "B3", r.Name, "ID glyph not found", 0, c);
@@ -353,7 +376,9 @@ public static class GhozttyFrameScore {
         string[] side = { "left", "top", "right", "bottom" };
         int[] inset = new int[4];
         bool ringOk = true;
+        int cut = 0;
         for (int sd = 0; sd < 4; sd++) {
+            bool mayCut = (r.Clipped & (1 << sd)) != 0;    // T4293
             bool vertical = sd == 0 || sd == 2;            // left/right sides scan along rows
             int along0 = vertical ? c.Y0 : c.X0, alongLen = vertical ? c.H : c.W;
             int depth = (vertical ? c.W : c.H) / 2;
@@ -376,6 +401,14 @@ public static class GhozttyFrameScore {
                 if (found > worstInset) worstInset = found;
                 if (expectTh > 0 && Math.Abs(th - expectTh) > s.PosTol) { badTh++; thSeen = th; }
             }
+            // A side the card may cut (Clipped) whose ring is missing or runs
+            // into the card's edge IS cut: nothing is required of it, and
+            // FsResult.Cut says so for the caller to check against its grid.
+            if (mayCut && (missing > 0 || inset[sd] <= r.CutTol + s.PosTol)) {
+                cut |= 1 << sd;
+                if (missing > 0) inset[sd] = 0;     // cut off at the card's edge; else where it ends
+                continue;
+            }
             if (missing > 0) {
                 Add(res, "B2", r.Name, string.Format("ring missing on the {0} side at {1} of 3 lines (content cut off or not drawn)", side[sd], missing), 0, c);
                 ringOk = false;
@@ -386,6 +419,7 @@ public static class GhozttyFrameScore {
                 Add(res, "B3", r.Name, string.Format("{0} ring {1}px thick, expected {2}", side[sd], thSeen, expectTh), 0, c);
         }
         if (ringOk) res.Rings[r.Name] = new FsBox(c.X0 + inset[0], c.Y0 + inset[1], c.X1 - inset[2], c.Y1 - inset[3]);
+        if (cut != 0) res.Cut[r.Name] = cut;
     }
 
     static void Probe(FsBox c, int sd, int a, int i, out int x, out int y) {

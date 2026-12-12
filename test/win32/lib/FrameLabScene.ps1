@@ -151,6 +151,11 @@ public sealed class GfsCard {
     // box grown into the gap puts the gap's own paint - a held divider's
     // accent, the fringe where it meets the crossing gap - inside the card.
     public FsBox Limit;
+    // T4293: the grid the card is HELD at under a divider drag (D105) - the
+    // still frame's, then whatever grid it last showed flush with its pane
+    // (a reflow at a rest). -1: none.
+    public int HeldCols = -1, HeldRows = -1;
+    public int ShownCols, ShownRows;    // the grid its ring measured on the frame being scored
 }
 
 public sealed class GfsRecord {
@@ -161,6 +166,7 @@ public sealed class GfsRecord {
     // (the one the run starts on), k its States[k-1]. A failing frame carries
     // the state that came closest (fewest findings).
     public int State;
+    public int Held;                    // T4293: cards that passed on their held grid
     public double[] Edges;              // per GfsSceneScorer.Edges, NaN = not located
     public FsFinding[] Findings;        // failing frames only
     public double Ms;                   // scoring time
@@ -369,6 +375,107 @@ public sealed class GfsSceneScorer {
     static int PadR(GfsCard c) { return c.PadR >= 0 ? c.PadR : c.PadL; }
     static int PadB(GfsCard c) { return c.PadB >= 0 ? c.PadB : c.PadT; }
 
+    // The grid the app derives for a pane rect.
+    public static int ColsFor(GfsCard c, FsBox pane) { return c.CellW <= 0 ? 0 : Math.Max(0, (pane.W - c.PadL - PadR(c)) / c.CellW); }
+    public static int RowsFor(GfsCard c, FsBox pane) { return c.CellH <= 0 ? 0 : Math.Max(0, (pane.H - c.PadT - PadB(c)) / c.CellH); }
+
+    // ---- D105's held grid (T4293) -------------------------------------------
+    // Under a divider drag both sides KEEP the grid they had (D105 option o1,
+    // T2459) and reflow once at a HoldRestMs rest or the release. So a card
+    // whose grid is not its pane's may be its held grid, drawn from the pane's
+    // top-left: inset in a pane that grew, cut off by one that shrank. Only a
+    // grid that is neither is a B2 - and a held grid still on screen
+    // HoldRestMs + HoldGraceMs after every edge stopped is one too (the reflow
+    // never came).
+    public bool HoldGrid;
+    public double HoldRestMs = 150, HoldGraceMs = 100;
+    // How far a held card may sit from where the located divider puts its
+    // pane, px (-1: a cell less 2 on each axis). Mid-drag the app paints the
+    // held divider as a short accent mark at one end of the gutter rather
+    // than filling it (2026-12-11: accent 864-865 in an 858-866 gutter going
+    // left, at the other end coming back; T4294), so the mark's centre runs
+    // 3-8 px from the gutter's and every card riding it is placed that far
+    // off. So a held card is placed loosely and SIZED exactly: its ring must
+    // measure the held grid to PosTol on every side the pane does not cut.
+    public int HoldShiftTol = -1;
+    public long QpcFrequency = Stopwatch.Frequency;
+    public long HeldFrames;
+    double[] lastPos;
+    long lastMoveQpc;
+
+    // The FsRegion a card HELD at cols x rows must match in pane `pane`.
+    public FsRegion HeldRegionFor(GfsCard c, FsBox pane, int cols, int rows) {
+        var r = RegionFor(c, pane);
+        if (c.Ring < 0 || c.CellW <= 0 || c.CellH <= 0) return r;
+        int gw = c.PadL + cols * c.CellW, gh = c.PadT + rows * c.CellH;   // the ring's outer right/bottom
+        int sx = ShiftX(c), sy = ShiftY(c);
+        int clipped = 0, rr, rb;
+        // A side the pane may cut (within the shift) is not required.
+        if (pane.X0 + gw + sx > pane.X1) { clipped |= 4; rr = pane.X1; } else rr = Math.Min(pane.X1, pane.X0 + gw + PadR(c) + sx);
+        if (pane.Y0 + gh + sy > pane.Y1) { clipped |= 8; rb = pane.Y1; } else rb = Math.Min(pane.Y1, pane.Y0 + gh + PadB(c) + sy);
+        r.Clipped = clipped;
+        r.CutTol = Math.Max((clipped & 4) != 0 ? sx : 0, (clipped & 8) != 0 ? sy : 0);
+        r.RingBox = new FsBox(pane.X0, pane.Y0, rr, rb);
+        r.Slack = new int[] { c.PadL + sx, c.PadT + sy, Math.Max(0, rr - pane.X0 - gw) + sx, Math.Max(0, rb - pane.Y0 - gh) + sy };
+        r.Glyph = c.Glyph; r.GlyphW = 0; r.GlyphH = 0;
+        int s = GlyphScale(cols, rows, c.Scale);
+        if (s > 0 && c.Glyph >= 0) {
+            int gx1 = pane.X0 + c.PadL + (GlyphCol + 3 * 2 * s) * c.CellW, gy1 = pane.Y0 + c.PadT + (GlyphRow + 5 * s) * c.CellH;
+            // A glyph the shrinking pane cuts is still the card's colour, but
+            // its size cannot be read.
+            if (gx1 <= pane.X1 && gy1 <= pane.Y1) { r.GlyphW = 3 * 2 * s * c.CellW; r.GlyphH = 5 * s * c.CellH; }
+        } else r.Glyph = -1;
+        return r;
+    }
+
+    int ShiftX(GfsCard c) { return HoldShiftTol >= 0 ? HoldShiftTol : Math.Max(0, c.CellW - 2); }
+    int ShiftY(GfsCard c) { return HoldShiftTol >= 0 ? HoldShiftTol : Math.Max(0, c.CellH - 2); }
+
+    // The held card's ring, measured: it must span the held grid exactly
+    // (PosTol) - or, on a side the pane cut, the held grid must really run
+    // past the pane there. The size, not the place, is what a held grid is.
+    string HeldSizeMiss(GfsCard c, FsRegion hr, FsResult res, int cols, int rows) {
+        FsBox ring;
+        if (!res.Rings.TryGetValue(c.Name, out ring)) return "no ring";
+        int cut; if (!res.Cut.TryGetValue(c.Name, out cut)) cut = 0;
+        int w = cols * c.CellW, h = rows * c.CellH;
+        // Cut: no wider than the held grid, and that grid reaches the cut.
+        bool badW = (cut & 4) == 0 ? Math.Abs(ring.W - w) > PosTol
+            : ring.W > w + PosTol || ring.X0 + w < hr.RingBox.X1 - hr.CutTol - PosTol;
+        if (badW) return string.Format("ring {0}px wide{1}, the held {2} columns are {3}px", ring.W, (cut & 4) != 0 ? " to the cut" : "", cols, w);
+        bool badH = (cut & 8) == 0 ? Math.Abs(ring.H - h) > PosTol
+            : ring.H > h + PosTol || ring.Y0 + h < hr.RingBox.Y1 - hr.CutTol - PosTol;
+        if (badH) return string.Format("ring {0}px tall{1}, the held {2} rows are {3}px", ring.H, (cut & 8) != 0 ? " to the cut" : "", rows, h);
+        return null;
+    }
+
+    // How long every located edge has sat still, as of a frame at qpc with
+    // these positions (0 when one moved since the last frame, or none came
+    // before). Reads the scorer's motion state; ScoreFrame moves it.
+    double RestMsAt(double[] pos, long qpc) {
+        if (lastPos == null) return 0;
+        for (int i = 0; i < pos.Length && i < lastPos.Length; i++) {
+            if (double.IsNaN(pos[i]) || double.IsNaN(lastPos[i])) continue;
+            if (Math.Abs(pos[i] - lastPos[i]) > PosTol) return 0;
+        }
+        return (qpc - lastMoveQpc) * 1000.0 / Math.Max(1, QpcFrequency);
+    }
+
+    void NoteMotion(double[] pos, long qpc) {
+        if (RestMsAt(pos, qpc) == 0) lastMoveQpc = qpc;
+        if (lastPos == null) lastPos = (double[])pos.Clone();
+        for (int i = 0; i < pos.Length; i++) if (!double.IsNaN(pos[i])) lastPos[i] = pos[i];
+    }
+
+    // Start the held grids over from the still frame's.
+    public void ResetHold() {
+        lastPos = null; lastMoveQpc = 0;
+        foreach (var c in Cards) {
+            if (c.Still.IsEmpty || c.CellW <= 0) { c.HeldCols = -1; c.HeldRows = -1; continue; }
+            c.HeldCols = ColsFor(c, c.Still); c.HeldRows = RowsFor(c, c.Still);
+        }
+    }
+
     // The FsRegion a card must match when its pane is `pane`: what
     // New-FrameLabCardRegion builds for the grid the app derives from the rect.
     public FsRegion RegionFor(GfsCard c, FsBox pane) {
@@ -458,6 +565,7 @@ public sealed class GfsSceneScorer {
             FsResult res = GhozttyFrameScore.Score(f, SceneFor(pos, miss));
             foreach (var fd in res.Findings) why.Add("the still frame does not score clean: " + fd);
         }
+        ResetHold();
         return why;
     }
 
@@ -560,7 +668,14 @@ public sealed class GfsSceneScorer {
     public GfsRecord ScoreFrame(FsFrame f, long index, long qpc) {
         var sw = Stopwatch.StartNew();
         int missingCount;
-        var rec = Evaluate(f, out missingCount);
+        List<GfsCard> flush;
+        var rec = Evaluate(f, qpc, out missingCount, out flush);
+        if (HoldGrid) {
+            // What this frame showed moves the hold: a card flush with its
+            // pane shows the grid held from here (measured, not derived).
+            NoteMotion(rec.Edges, qpc);
+            foreach (var c in flush) { c.HeldCols = c.ShownCols; c.HeldRows = c.ShownRows; }
+        }
         if (rec.Failing && States.Count > 0) {
             GfsRecord best = rec; int bestMiss = missingCount;
             for (int k = 0; k < States.Count; k++) {
@@ -583,19 +698,28 @@ public sealed class GfsSceneScorer {
             Scored++;
             if (rec.Failing) FailingCount++;
             if (missingCount > 0) UnlocatedCount++;
+            if (rec.Held > 0) HeldFrames++;
         }
         return rec;
     }
 
     // One frame against this scorer's own scene, recording nothing.
     public GfsRecord Evaluate(FsFrame f, out int missingCount) {
+        List<GfsCard> flush;
+        return Evaluate(f, 0, out missingCount, out flush);
+    }
+
+    // flush: the cards that showed their pane's own grid (HoldGrid only).
+    public GfsRecord Evaluate(FsFrame f, long qpc, out int missingCount, out List<GfsCard> flush) {
         var rec = new GfsRecord();
+        flush = new List<GfsCard>();
         bool[] open;
         rec.Edges = LocateAll(f, out open);
         rec.Maximized = IsMaximized(open);
         var missing = new List<string>();
         FsScene scene = SceneFor(rec.Edges, missing, rec.Maximized && MaxCalibrated);
         FsResult res = GhozttyFrameScore.Score(f, scene);
+        if (HoldGrid && !(rec.Maximized && MaxCalibrated)) rec.Held = ScoreHeld(f, scene, res, RestMsAt(rec.Edges, qpc), flush);
         foreach (string m in missing) {
             var fd = new FsFinding();
             fd.Cls = "LOC"; fd.Target = m; fd.Detail = "an edge this card rides on was not located; the frame cannot be scored";
@@ -611,6 +735,62 @@ public sealed class GfsSceneScorer {
         if (rec.Failing) rec.Findings = res.Findings.ToArray();
         missingCount = missing.Count;
         return rec;
+    }
+
+    static bool IsSizeFinding(FsFinding fd, string card) {
+        return fd.Target == card && (fd.Cls == "B2" || fd.Cls == "B3");
+    }
+
+    // T4293: each card that failed on size against its pane's grid is scored
+    // again against its held grid; when that passes on size, the held
+    // verdict replaces the card's (its B1/B6, if any, stand either way). A
+    // card flush with its pane goes in `flush`. Returns how many cards passed
+    // on their held grid.
+    int ScoreHeld(FsFrame f, FsScene scene, FsResult res, double restMs, List<GfsCard> flush) {
+        int held = 0;
+        foreach (FsRegion reg in scene.Regions) {
+            GfsCard c = null;
+            foreach (var k in Cards) if (k.Name == reg.Name) { c = k; break; }
+            if (c == null) continue;
+            bool sized = false;
+            foreach (var fd in res.Findings) if (IsSizeFinding(fd, c.Name)) { sized = true; break; }
+            if (!sized) {
+                // The grid it SHOWS, from its ring: a grid a column wider can
+                // still sit inside the slack of a pane that just shrank past a
+                // cell (2026-12-12 live run: 47 columns in a 46-column pane
+                // for two frames), and holding the pane's 46 then failed
+                // every held frame after.
+                FsBox ring;
+                if (res.Rings.TryGetValue(c.Name, out ring) && c.CellW > 0 && c.CellH > 0) {
+                    c.ShownCols = (int)Math.Round((double)ring.W / c.CellW); c.ShownRows = (int)Math.Round((double)ring.H / c.CellH);
+                } else { c.ShownCols = ColsFor(c, reg.Card); c.ShownRows = RowsFor(c, reg.Card); }
+                flush.Add(c);
+                continue;
+            }
+            if (c.HeldCols < 0 || c.HeldRows < 0) continue;
+            // The held grid may be the pane's own: placed loosely it can still
+            // pass where the mark put the pane a few px off (HoldShiftTol).
+            FsBox pane = reg.Card;
+            var one = new FsScene();
+            one.Flash = scene.Flash; one.Tol = scene.Tol; one.PosTol = scene.PosTol; one.Blend = scene.Blend;
+            FsRegion hreg = HeldRegionFor(c, pane, c.HeldCols, c.HeldRows);
+            one.Regions.Add(hreg);
+            FsResult hr = GhozttyFrameScore.Score(f, one);
+            bool hsized = false;
+            foreach (var fd in hr.Findings) if (IsSizeFinding(fd, c.Name)) { hsized = true; break; }
+            if (hsized || HeldSizeMiss(c, hreg, hr, c.HeldCols, c.HeldRows) != null) continue;
+            res.Findings.RemoveAll(fd => fd.Target == c.Name);
+            res.Findings.AddRange(hr.Findings);
+            held++;
+            if (restMs > HoldRestMs + HoldGraceMs) {
+                var fd = new FsFinding();
+                fd.Cls = "B2"; fd.Target = c.Name; fd.At = pane;
+                fd.Detail = string.Format("held grid {0}x{1} still shown {2:0} ms after every edge stopped (the reflow is due at a {3:0} ms rest; pane grid {4}x{5})",
+                    c.HeldCols, c.HeldRows, restMs, HoldRestMs, ColsFor(c, pane), RowsFor(c, pane));
+                res.Findings.Add(fd);
+            }
+        }
+        return held;
     }
 
     // The GfcScorer FrameCapture's worker calls: the frame's pixels are

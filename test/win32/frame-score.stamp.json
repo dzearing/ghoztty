@@ -1,17 +1,17 @@
 {
     "guard":  "frame-score",
     "script":  "test/win32/frame-score.ps1",
-    "generated":  "2026-12-11T03:46:46-08:00",
-    "commit":  "41a2ab0598",
+    "generated":  "2026-12-12T01:16:19-08:00",
+    "commit":  "85c3d738d7",
     "uncommitted":  [
                         "test/win32/lib/FrameScore.ps1"
                     ],
     "files":  {
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
-                  "test/win32/lib/FrameScore.ps1":  "a285ed5a35c4a79233fd8289224eaf58dd28d52658e6c722c1472f35217cb511"
+                  "test/win32/lib/FrameScore.ps1":  "23de39e4167b2310a3ef002770d2a98322a2e949c7769f8d94fb2303116bec10"
               },
     "code":  {
                  "test/win32/frame-score.ps1":  "code1:6b264af748b35c95d68007042bdfe944dd55780f308ccc452a904a2e8adbf2cb",
-                 "test/win32/lib/FrameScore.ps1":  "code1:b32e72b53d32f6ba0548705d7291e020fc576a360ac0035d0772079404b9eeed"
+                 "test/win32/lib/FrameScore.ps1":  "code1:8b905e347c4143fe5d382719a0ec613a1850c3cebeaa97eb9290bd3d7331db84"
              }
 }

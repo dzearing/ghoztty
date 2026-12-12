@@ -96,6 +96,13 @@ $script:FrameLabScenePaneSet = @('hero', 'tab-switch', 'split-close')
 $script:FrameLabSceneWindowMoving = @('caption-dblclick', 'aero-snap', 'maximize-button')
 $script:FrameLabSceneMaximizing = @('caption-dblclick', 'maximize-button')
 
+# T4293: the interactions under which the app HOLDS each pane's grid and
+# reflows at a 150 ms rest or the release (D105 option o1, T2459): a card may
+# show its held grid - clipped by a pane that shrank, inset in one that grew -
+# and only a grid that is neither the held one nor the pane's is a B2. The
+# sidebar edge joins when the app holds there too (T4298).
+$script:FrameLabSceneHoldGrid = @('divider')
+
 $script:FrameLabBackdropSource = @'
 using System;
 using System.Runtime.InteropServices;
@@ -626,6 +633,17 @@ function New-FrameLabCellScene {
                 $y = [int]$e.Lines[0]; $f = [int]$e.From
                 while ($f -gt [int]$e.Expect -and (Get-FrameLabColorDistance (& $px $f $y) $col) -le $Tol) { $f-- }
                 $e.From = [math]::Max([int]$e.Expect + 1, $f - 24)
+                # T4293: where the sidebar edge cannot move but the first
+                # column's right can (a divider dragged left), a start near
+                # that right was overtaken - the 2026-12-11 divider drag put
+                # it inside the next pane, which located the "sidebar edge"
+                # at that pane's padding and the first pane off the frame.
+                # Start just inside the first pane's left ring instead.
+                if ($Spec.Interaction -notin 'sidebar-edge', 'blade-glide' -and -not $Spec.Moving) {
+                    $g = [int]$e.Expect
+                    while ($g -lt [int]$e.From -and (Get-FrameLabColorDistance (& $px $g $y) $col) -le $Tol) { $g++ }
+                    if ($g -lt [int]$e.From) { $e.From = $g + 2 }
+                }
             }
             $clash = @($cardColors | Where-Object { (Get-FrameLabColorDistance $col $_) -le $Tol })
             if ($clash.Count) { $why += ('edge {0}: its colour 0x{1:X6} is a card colour, so a scan cannot tell it from the card' -f $e.Name, $col); continue }
@@ -661,6 +679,8 @@ function New-FrameLabCellScene {
     foreach ($c in $cards) { $s.Cards.Add($c) }
     $s.Flash = [int[]]@($Flash + $Backdrop); $s.Tol = $Tol
     $s.GlyphRow = $script:FrameLabGlyphRow; $s.GlyphCol = $script:FrameLabGlyphCol
+    # T4293: D105 - a divider drag holds both sides' grids until a rest.
+    $s.HoldGrid = ($Spec.Interaction -in $script:FrameLabSceneHoldGrid) -and -not $AsState
     $why += @($s.Calibrate($Still))
     $pos = $s.LocateAll($Still)
     $delta = @{}
@@ -736,7 +756,8 @@ function Get-FrameLabSceneScore {
     $frames = @($failing | ForEach-Object { [pscustomobject]@{ Index = $_.Index; Classes = $_.Classes(); Findings = @($_.Findings) } })
     $maxed = @($recs | Where-Object { $_.Maximized }).Count
     $stated = @($recs | Where-Object { $_.State -gt 0 -and -not $_.Failing }).Count
-    $out = [ordered]@{ BleedFrames = $failing.Count; Frames = $frames; Motion = $null; MotionMisses = @(); Scored = $recs.Count; MaximizedFrames = $maxed; StateFrames = $stated }
+    $heldN = @($recs | Where-Object { $_.Held -gt 0 }).Count
+    $out = [ordered]@{ BleedFrames = $failing.Count; Frames = $frames; Motion = $null; MotionMisses = @(); Scored = $recs.Count; MaximizedFrames = $maxed; StateFrames = $stated; HeldFrames = $heldN }
     if ($ExpectMaximized -and $maxed -eq 0) { $out.MotionMisses = @("the window never showed maximized on any of the $($recs.Count) scored frame(s): the interaction did not happen") }
     if ($ExpectStates -and $stated -eq 0) { $out.MotionMisses = @("no scored frame showed another pane set ($($recs.Count) scored): the interaction did not happen") }
     if ($Gesture.Axis -eq 'none' -or -not $Gesture.Track) { return [pscustomobject]$out }

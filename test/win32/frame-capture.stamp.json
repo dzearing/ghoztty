@@ -1,19 +1,19 @@
 {
     "guard":  "frame-capture",
     "script":  "test/win32/frame-capture.ps1",
-    "generated":  "2026-12-12T00:29:32-08:00",
-    "commit":  "263ee51cb2",
+    "generated":  "2026-12-12T01:16:19-08:00",
+    "commit":  "85c3d738d7",
     "uncommitted":  [
                         "test/win32/lib/FrameLabLiveScene.ps1"
                     ],
     "files":  {
                   "test/win32/frame-capture.ps1":  "0f406149133b370c728969e4c9799b1267666cbf2ca14f394cd5e117f0fc5070",
                   "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
-                  "test/win32/lib/FrameLabLiveScene.ps1":  "9ab104189352d51021652ce731238c8cbb54e8d93f49ad16404ed8e2fbb73fa0"
+                  "test/win32/lib/FrameLabLiveScene.ps1":  "0b917064f11fd3396c2fd8d6d41e9553160261ec2b092142631b6cc6936f7a9c"
               },
     "code":  {
                  "test/win32/frame-capture.ps1":  "code1:7c59ae769c273630d3927a8cfd79fbbde6a48d460361c9a35d8acd725733eca0",
                  "test/win32/lib/FrameCapture.ps1":  "code1:dfb232802301a82c2524ddd5958e7de157fe3f93cba2fc89fe55e707f65d97b2",
-                 "test/win32/lib/FrameLabLiveScene.ps1":  "code1:e1959c8067871b5d59881eacb00507715315983b89efcc5ef66bcf1da99c83f9"
+                 "test/win32/lib/FrameLabLiveScene.ps1":  "code1:c0efc8dab1ad1ff9810156b435fe166bff06f161084b60defe1fa41e7fe75ab4"
              }
 }

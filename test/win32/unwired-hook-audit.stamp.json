@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-12T00:29:45-08:00",
-    "commit":  "263ee51cb2",
+    "generated":  "2026-12-12T01:41:30-08:00",
+    "commit":  "85c3d738d7",
     "uncommitted":  [
 
                     ],
@@ -1500,7 +1500,7 @@
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
                   "test/win32/frame-lab-catalogue.ps1":  "805116e223cbabfd2b827d32b602e7575f03308dc11ac07145e51b6e370feb00",
                   "test/win32/frame-lab-input.ps1":  "de579a3748a6137b0a2c9a6f6f098825ec89d9c66dff2fb316e9fcfe66a6f3ad",
-                  "test/win32/frame-lab-live-scene.ps1":  "5d0fd1b846997816f542a7bd9595cc1bed752f5b11a9d2789c7add4fa0df43b0",
+                  "test/win32/frame-lab-live-scene.ps1":  "e94167d6a17e6582e6b9945700bd86d5e2749e6259f239c524223bf81f2d81e1",
                   "test/win32/frame-lab-report.ps1":  "9f7ce85fc50f0d79f3f521a26ba353736e3afea07cb1b2c3e983ee12d824edf6",
                   "test/win32/frame-lab-scene.ps1":  "2ed3fdcc10b378d720a4ef23d95bbcc1a58cd9eaddb2f920dc625a163ade0f8a",
                   "test/win32/frame-pacing.ps1":  "ec9c2000e0640d4d87326988c059e018d650a146ae965875ee56179d3e6b5eb5",

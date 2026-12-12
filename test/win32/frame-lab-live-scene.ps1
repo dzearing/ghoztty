@@ -60,6 +60,14 @@
        centre on every frame, never inside a card, and a blank gutter LOC
        rather than a position past the gap; the negative controls (no mark,
        no pane limit) reproduce the live run's LOC and the B6 it would have.
+    K. content narrower than its pane (T4290): the sidebar edge is still
+       found when a grown pane's content has not caught up.
+    L. D105's held grid (T4293): under a divider drag both cards keep their
+       grid - cut off by a shrinking pane, inset in a growing one - and pass
+       on it; a rest of 300 ms with the grid still held is a B2, the reflow
+       becomes the new held grid, and a grid that is neither (260 px off, or
+       one column off where it shows) is a B2; the hold off reproduces the
+       live run's B2s, and a mark 3 px off its gutter still passes.
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
@@ -878,6 +886,113 @@ try {
             Assert 'K3 negative control: without SkipLead the scan stops in the strip past the content - hundreds of px right of the edge, the 2026-12-11 run''s 730 px steps' ($far -gt 300) "offset=$far"
         }
     } finally { $SbEdge = $keepEdge; $PadPx = $keepPad }
+
+    # ---- L. D105's held grid (T4293) -------------------------------------------
+    ''
+    'L. a divider drag holds both grids until a rest (D105)'
+    # The live run's shape (2026-12-11, cell006): dragged left, P1 keeps its
+    # pre-drag grid cut off by its shrinking pane and P2 keeps its grid inset
+    # in its growing one - drawn from each pane's top-left - until the
+    # divider rests 150 ms or is released, when both reflow once.
+    $DivW = 8
+    try {
+        $wl = @(0..12 | ForEach-Object { Get-World 1000 600 2 1 0 ($wj.DivX - 15 * $_) })
+        $wOther = Get-World 1000 600 2 1 0 ($wj.DivX - 260)
+    } finally { $DivW = $keepDiv }
+    # World $w with each card's grid sized for $g's panes (its own when $null),
+    # the gutter painted held.
+    $gridFrame = {
+        param($w, $g, [string]$Mode = 'left')
+        $f = $(if ($g) { New-WorldFrame $w $capJ 'B2' $g } else { New-WorldFrame $w $capJ })
+        $gx = $w.DivX - $capJ.X; $y0 = $w.Y0 - $capJ.Y; $y1 = $w.Y1 - $capJ.Y
+        $cols = $gut[$Mode]
+        for ($i = 0; $i -lt 8; $i++) { $f.Fill((New-ScoreBox ($gx + $i) $y0 ($gx + $i + 1) $y1), $(if ($cols[$i] -lt 0) { $Pad } else { $cols[$i] })) }
+        return $f
+    }
+    $tl = & $newHeldCell
+    $ls = $tl.Scene.Scorer
+    Assert 'L1 a divider cell holds its grids (HoldGrid), seeded with the still frame''s; a frame-right cell does not' (
+        $tl.Scene.Ok -and $ls.HoldGrid -and $ls.Cards[0].HeldCols -gt 0 -and $ls.Cards[0].HeldCols -eq [GfsSceneScorer]::ColsFor($ls.Cards[0], $ls.Cards[0].Still) -and $t.Scene.Ok -and -not $t.Scene.Scorer.HoldGrid) (
+        "ok=$($tl.Scene.Ok) $($tl.Scene.Reasons -join '; ') hold=$($ls.HoldGrid) held=$(if ($ls) { $ls.Cards[0].HeldCols }) frame-right hold=$($t.Scene.Scorer.HoldGrid)")
+    if ($tl.Scene.Ok) {
+        $q = 0L; $tick = 83333L
+        $score = { param($i, $f, [long]$at) $ls.ScoreFrame($f, $i, $at) }
+        $dirty = @(); $heldN = 0
+        # 0-1 at rest on their own grids, 2-8 dragged with the still's grid held.
+        for ($k = 0; $k -le 8; $k++) {
+            if ($k -lt 2) { $f = & $gridFrame $wl[0] $null 'rest' } else { $f = & $gridFrame $wl[$k] $wl[0] 'left' }
+            $r = & $score $k $f ($k * $tick)
+            if ($r.Failing) { $dirty += "#$k $(($r.Findings | Select-Object -First 2) -join '; ')" }
+            if ($k -ge 2 -and $r.Held -eq 2) { $heldN++ }
+            if ($k -eq 8) { $cut = $wl[8].Panes[0].W -lt $wl[0].Panes[0].W; $inset = $wl[8].Panes[1].W -gt $wl[0].Panes[1].W + 2 * $CellW }
+        }
+        Assert 'L2 dragged left with both grids held - P1''s cut off by its shrinking pane, P2''s inset in its growing one - every frame is clean and both cards pass on the held grid' (
+            $dirty.Count -eq 0 -and $heldN -eq 7 -and $cut -and $inset) "dirty=$($dirty | Select-Object -First 2) held=$heldN of 7 cut=$cut inset=$inset"
+        # The divider rests: still held 100 ms in, a B2 at 300 ms (the reflow
+        # never came), then the reflow - and from there THAT grid is held.
+        $q8 = 8 * $tick
+        $r9 = & $score 9 (& $gridFrame $wl[8] $wl[0]) ($q8 + 1000000)
+        $r10 = & $score 10 (& $gridFrame $wl[8] $wl[0]) ($q8 + 3000000)
+        Assert 'L3 resting: the held grid is clean 100 ms after the divider stopped, and a B2 naming the rest at 300 ms (the reflow is due at 150 ms)' (
+            -not $r9.Failing -and $r10.Failing -and $r10.Classes() -eq 'B2' -and (($r10.Findings | ForEach-Object { $_.Detail }) -join ' ') -match 'after every edge stopped') "r9=$($r9.Classes()) r10=$($r10.Classes()) $(($r10.Findings | Select-Object -First 1) -join '')"
+        $r11 = & $score 11 (& $gridFrame $wl[8] $null) ($q8 + 3100000)
+        $r12 = & $score 12 (& $gridFrame $wl[9] $wl[8]) ($q8 + 3200000)
+        $r13 = & $score 13 (& $gridFrame $wl[9] $wl[0]) ($q8 + 3300000)
+        Assert 'L4 the reflow at the rest is clean and becomes the held grid: dragged on, that grid passes held, and the pre-rest grid it replaced is a B2' (
+            -not $r11.Failing -and $r11.Held -eq 0 -and -not $r12.Failing -and $r12.Held -eq 2 -and $r13.Failing -and $r13.Classes() -match 'B2') "r11=$($r11.Classes())/$($r11.Held) r12=$($r12.Classes())/$($r12.Held) r13=$($r13.Classes())"
+        $r14 = & $score 14 (& $gridFrame $wl[10] $wOther) ($q8 + 3400000)
+        $p14 = @($r14.Findings | Where-Object { $_.Cls -eq 'B2' } | ForEach-Object { $_.Target } | Sort-Object -Unique)
+        Assert 'L5 a grid that is neither the held one nor the pane''s (sized for a pane 260 px off) is a B2 on both cards' (
+            $r14.Failing -and ($p14 -join ',') -eq 'P1,P2' -and $r14.Held -eq 0) "classes=$($r14.Classes()) b2=$($p14 -join ',') held=$($r14.Held)"
+        # One column off the held grid: P1's (cut by its pane either way)
+        # cannot show it, but P2's inset ring is a column short - a B2.
+        $DivW = 8
+        try { $wOne = Get-World 1000 600 2 1 0 ($wl[8].DivX + $CellW) } finally { $DivW = $keepDiv }
+        $r15 = & $score 15 (& $gridFrame $wl[10] $wOne) ($q8 + 3500000)
+        $p15 = @($r15.Findings | Where-Object { $_.Cls -eq 'B2' } | ForEach-Object { $_.Target } | Sort-Object -Unique)
+        Assert 'L5b a grid ONE column off the held one is a B2 where the pane lets it show (P2''s inset ring, a cell short)' (
+            ($p15 -join ',') -eq 'P2') "classes=$($r15.Classes()) b2=$($p15 -join ',') held=$($r15.Held)"
+
+        # Negative control: no hold - the held frames read the 2026-12-11 B2s.
+        $tn = & $newHeldCell
+        $tn.Scene.Scorer.HoldGrid = $false
+        $nb = 0
+        for ($k = 2; $k -le 8; $k++) {
+            $r = $tn.Scene.Scorer.ScoreFrame((& $gridFrame $wl[$k] $wl[0]), $k, $k * $tick)
+            if ($r.Failing -and $r.Classes() -match 'B2') { $nb++ }
+        }
+        Assert 'L6 negative control: with the hold off, every held frame is a B2 - the live run''s 257 of 274' ($nb -eq 7) "b2 frames=$nb of 7"
+        # And the mark a few px off its gutter (T4294's short accent): held
+        # cards placed loosely, sized exactly - still clean, still held.
+        $tm = & $newHeldCell
+        $ms = $tm.Scene.Scorer
+        [void]$ms.ScoreFrame((& $gridFrame $wl[0] $null 'rest'), 0, 0)
+        $fm = & $gridFrame $wl[4] $wl[0] 'blank'
+        $gx = $wl[4].DivX - $capJ.X; $y0 = $wl[4].Y0 - $capJ.Y; $y1 = $wl[4].Y1 - $capJ.Y
+        $fm.Fill((New-ScoreBox ($gx + 6) $y0 ($gx + 8) $y1), 0xA94DC1)
+        $rm = $ms.ScoreFrame($fm, 4, 4 * $tick)
+        $mk = $ms.EdgeIndex('divider')
+        Assert 'L7 the held mark painted at the gutter''s far end (located 3-4 px off its centre): both held cards still pass, sized exactly' (
+            -not $rm.Failing -and $rm.Held -eq 2 -and [math]::Abs($rm.Edges[$mk] - ($wl[4].DivX - $capJ.X + 3)) -ge 3) "classes=$($rm.Classes()) held=$($rm.Held) divider=$($rm.Edges[$mk]) gutter+3=$($wl[4].DivX - $capJ.X + 3) $(($rm.Findings | Select-Object -First 2) -join '; ')"
+
+        # The 2026-12-12 live run: the first px of the drag shrink P1 by a
+        # column's worth of slack while its held grid still FITS - it scores
+        # flush against the pane's one-column-smaller grid. The grid held
+        # from there is the one its ring shows, not the pane's.
+        $tw = & $newHeldCell
+        $ws = $tw.Scene.Scorer
+        $p1W = $wj.Panes[0].W
+        $shrink = (($p1W - 2 * $PadPx) % $CellW) + 2
+        $DivW = 8
+        try { $wa = Get-World 1000 600 2 1 0 ($wj.DivX - $shrink); $wb = Get-World 1000 600 2 1 0 ($wj.DivX - 40) } finally { $DivW = $keepDiv }
+        [void]$ws.ScoreFrame((& $gridFrame $wj $null 'rest'), 0, 0)
+        $ra = $ws.ScoreFrame((& $gridFrame $wa $wj 'left'), 1, $tick)
+        $heldA = $ws.Cards[0].HeldCols
+        $rb = $ws.ScoreFrame((& $gridFrame $wb $wj 'left'), 2, 2 * $tick)
+        $paneA = [GfsSceneScorer]::ColsFor($ws.Cards[0], (New-Object FsBox 0, 0, ($p1W - $shrink), 100))
+        Assert 'L8 a held grid that still fits a pane one column narrower stays held (the grid its ring shows), and the drag on from there is clean' (
+            -not $ra.Failing -and $heldA -eq $ws.Cards[0].HeldCols -and $heldA -ne $paneA -and -not $rb.Failing -and $rb.Held -ge 1) "ra=$($ra.Classes()) held=$heldA paneCols=$paneA rb=$($rb.Classes())/$($rb.Held) $(($rb.Findings | Select-Object -First 2) -join '; ')"
+    }
 
     Complete-TestBody
 }
