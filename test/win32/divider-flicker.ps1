@@ -28,6 +28,14 @@
        0xC01E0006 (STATUS_GRAPHICS_PRESENT_OCCLUDED) clock failure is found,
        even while the app holds the log open, and the line it matches is
        still the one FrameClock.zig writes.
+    H. why Lc's control runs on the popup path (T4301): on the shipped path
+       the banner is a layer UNDER its pane's visual in the window's tree,
+       which panePlace clips to the pane, so a stale banner is cut at the
+       same edge as the terminal beside it in the same commit - it can hide
+       the bar on every row or on none, never on the banner rows alone. A
+       bite is only possible where the banner is a popup of its own, so
+       -Control bite turns the composition present off as well; H pins both
+       halves of that argument to the source.
 
   A live cell whose app logged that line ran on a display that was asleep or
   locked: its terminal never presented, so it photographs black with a strip
@@ -64,7 +72,9 @@
     -Control gutters  GHOZTTY_CLEAR_WHOLE_GUTTERS=1 (pre-T2400 gutter clear)
                       -> BAR-GONE frames
     -Control bite     GHOZTTY_OVERLAYS_AFTER_BANDS=1 (pre-T2414 popup order)
-                      -> BITTEN frames
+                      with GHOZTTY_COMP_PRESENT=0, the path where the banner
+                      is still a popup (T4301; section H says why the
+                      composed banner cannot bite) -> BITTEN frames
     -Control banner   -Exe of a build with BannerOverlay.T2400_NEUTERED=true
                       (SLWA banner resize) -> DARK frames
     -Control gdi      GHOZTTY_COMP_CHROME=0 (the pre-T3954 GDI chrome)
@@ -146,6 +156,21 @@ Import-DividerFlickerScore
 $W = 200; $H = 120
 $Bg = 0x2A3A50; $PaneL = 0x283040; $PaneR = 0x303844; $Banner = 0x405868; $Accent = 0xE05090
 $Nav = 0xD0D0D8; $Page = 0xE8E0C0
+# Each -Control's environment for the live app (T4301): '1' turns a pre-fix
+# path ON, '0' turns a default-on composition path OFF. The bite control's
+# popup order reaches the screen only where the banner IS a popup, which on
+# the shipped composition present it is not (section H), so it turns that
+# present off too.
+function Get-DividerFlickerControlEnv([string]$Control) {
+    switch ($Control) {
+        'gutters' { return @{ GHOZTTY_CLEAR_WHOLE_GUTTERS = '1' } }
+        'bite' { return @{ GHOZTTY_OVERLAYS_AFTER_BANDS = '1'; GHOZTTY_COMP_PRESENT = '0' } }
+        'gdi' { return @{ GHOZTTY_COMP_CHROME = '0' } }
+        'cards' { return @{ GHOZTTY_TEST_NO_CARD_MIRROR = '1' } }
+        default { return @{} }
+    }
+}
+
 function New-SynthFrame([long]$Index) {
     $f = New-Object GfcFrame
     $f.Index = $Index; $f.W = $W; $f.H = $H; $f.Px = New-Object int[] ($W * $H)
@@ -376,6 +401,28 @@ try {
         Assert 'G1 a page-only row reads no card' ($g.Read($fp) -eq 0) "got=$($g.Read($fp))"
         Assert 'G2 a card across 45 of the 60 px reads 45, and is not flagged' ($g.Read($fc) -eq 45 -and -not $g.Score($fc)) "got=$($g.Read($fc))"
         Assert 'G3 the card under the page is flagged' ($g.Score($fp) -and $g.Visible.Count -eq 2 -and $g.Visible[1] -eq 0)
+
+        # ---- H. why the bite control runs on the popup path (T4301) -------------
+        ''
+        'H. a composed banner shares its pane''s clip, so the bite control runs where the banner is a popup'
+        $surf = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\Surface.zig')
+        $host_ = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\chrome_comp.zig')
+        $win = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\Window.zig')
+        # The overlays (the banner among them) hang under the adopted pane
+        # visual: the slot is published with that visual as its root.
+        Assert 'H1 the pane''s overlay slot is published with the adopted pane visual as its root' (
+            $surf -match '(?s)self\.tree_visual = vis;.{0,1200}?self\.comp_overlay_slot\.publish\(\.\{[^}]*\.root = vis \}') ''
+        # ...and that visual is the one panePlace clips to the pane's rect.
+        Assert 'H2 panePlace clips the pane visual itself (its children, the banner, are cut at the same edge)' (
+            $host_ -match '(?s)pub fn panePlace\(self: \*Host, vis: Obj,.{0,1000}?self\.paneClip\(vis, c,') ''
+        $ctl = Get-DividerFlickerControlEnv -Control 'bite'
+        Assert 'H3 -Control bite turns the composition present off, so the banner is a popup the order knob reaches' (
+            $ctl['GHOZTTY_OVERLAYS_AFTER_BANDS'] -eq '1' -and $ctl['GHOZTTY_COMP_PRESENT'] -eq '0' -and $ctl.Count -eq 2) (($ctl.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' ')
+        Assert 'H4 the app still reads both knobs the bite control sets' (
+            $win -match 'hasNonEmptyEnvVarConstant\("GHOZTTY_OVERLAYS_AFTER_BANDS"\)' -and
+            (Get-Content -Raw -LiteralPath (Join-Path $repo 'src\renderer\gl_comp_present.zig')) -match 'env_knob = "GHOZTTY_COMP_PRESENT"') ''
+        $none = Get-DividerFlickerControlEnv -Control 'none'
+        Assert 'H5 a run with no control sets no knob' ($none.Count -eq 0) ''
     } else {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.
@@ -393,11 +440,11 @@ try {
         if ($Control -eq 'banner' -and -not $PSBoundParameters.ContainsKey('Exe')) {
             throw '-Control banner needs -Exe <a build with BannerOverlay.T2400_NEUTERED = true>; the default zig-out build ships it false'
         }
-        $knob = @{ none = $null; gutters = 'GHOZTTY_CLEAR_WHOLE_GUTTERS'; bite = 'GHOZTTY_OVERLAYS_AFTER_BANDS'; banner = $null; gdi = 'GHOZTTY_COMP_CHROME'; cards = 'GHOZTTY_TEST_NO_CARD_MIRROR' }[$Control]
         if ($Control -eq 'cards' -and -not $FindCard) { throw '-Control cards needs -FindCard (it withholds the find card''s mirror)' }
-        # The value the knob is set to: '1' turns a pre-fix path ON, except the
-        # composition chrome, which is on by default and is turned OFF.
-        $knobValue = $(if ($Control -eq 'gdi') { '0' } else { '1' })
+        # Each control's environment: '1' turns a pre-fix path ON, '0' turns a
+        # default-on composition path OFF. The bite control needs both (T4301):
+        # its popup order only reaches the screen where the banner IS a popup.
+        $knobs = Get-DividerFlickerControlEnv -Control $Control
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $outRoot = Join-Path $repo "temp\divider-flicker\$stamp-$Control"
         $null = New-Item -ItemType Directory -Force -Path $outRoot
@@ -422,16 +469,17 @@ try {
                 [IO.File]::WriteAllText($conf, "background = #2a3a50`nconfirm-close-surface = false`nmacos-pane-header = true`n")
                 $prof = Join-Path $out 'profile'; $null = New-Item -ItemType Directory -Force (Join-Path $prof 'ghoztty')
                 $errlog = Join-Path $out 'app-stderr.log'
-                $savedLad = $env:LOCALAPPDATA; $savedKnob = $(if ($knob) { [Environment]::GetEnvironmentVariable($knob) } else { $null })
+                $savedLad = $env:LOCALAPPDATA
+                $savedKnobs = @{}; foreach ($k in $knobs.Keys) { $savedKnobs[$k] = [Environment]::GetEnvironmentVariable($k) }
                 $savedComp = $env:GHOZTTY_VIEWER_COMP
                 $env:LOCALAPPDATA = $prof; $env:GHOZTTY_NO_STARTUP_ESCAPE = '1'
                 if ($FindCard) { $env:GHOZTTY_VIEWER_COMP = '1' }
-                if ($knob) { [Environment]::SetEnvironmentVariable($knob, $knobValue) }
+                foreach ($k in $knobs.Keys) { [Environment]::SetEnvironmentVariable($k, $knobs[$k]) }
                 try { $proc = Start-Process -FilePath $Exe -ArgumentList @('--config-default-files=false', '--session-persistence=false', "--config-file=$conf") -PassThru -RedirectStandardError $errlog }
                 finally {
                     $env:LOCALAPPDATA = $savedLad
                     $env:GHOZTTY_VIEWER_COMP = $savedComp
-                    if ($knob) { [Environment]::SetEnvironmentVariable($knob, $savedKnob) }
+                    foreach ($k in $savedKnobs.Keys) { [Environment]::SetEnvironmentVariable($k, $savedKnobs[$k]) }
                 }
                 # Cache the handle now, or ExitCode reads empty once it is reaped.
                 try { $null = $proc.Handle } catch { }
@@ -717,7 +765,7 @@ try {
             'gutters' { Assert 'Lx the whole-gutter clear (GHOZTTY_CLEAR_WHOLE_GUTTERS) is seen: BAR-GONE frames' ($seen.gone -gt 0) "bar-gone=$($seen.gone)" }
             'bite' {
                 if ($seen.biteCells -eq 0) { "  SKIP Lx: no vertical cell with a banner ran, so the bite cannot appear"; $script:skipped++ }
-                else { Assert 'Lx the popups placed after the bands (GHOZTTY_OVERLAYS_AFTER_BANDS) are seen: BITTEN frames' ($seen.bite -gt 0) "bitten=$($seen.bite) over $($seen.biteCells) cell(s)" }
+                else { Assert 'Lx the banner popups placed after the bands (GHOZTTY_OVERLAYS_AFTER_BANDS, GHOZTTY_COMP_PRESENT=0) are seen: BITTEN frames' ($seen.bite -gt 0) "bitten=$($seen.bite) over $($seen.biteCells) cell(s)" }
             }
             'banner' { Assert 'Lx the SLWA banner resize (T2400_NEUTERED build) is seen: DARK frames' ($seen.dark -gt 0) "dark=$($seen.dark)" }
             'cards' {
