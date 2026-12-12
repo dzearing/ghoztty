@@ -218,6 +218,7 @@ const desk_palette = @import("desk_palette.zig");
 const desk_fade = @import("desk_fade.zig");
 const chrome_glass = @import("chrome_glass.zig");
 const rearrange_header = @import("rearrange_header.zig");
+const pane_header_tabs = @import("pane_header_tabs.zig");
 const pane_header_menu = @import("pane_header_menu.zig");
 const pane_minimize = @import("pane_minimize.zig");
 const pane_drop = @import("pane_drop.zig");
@@ -5737,6 +5738,9 @@ test "T1530: the pure chord table's escape matches the real VK" {
 pub const RearrangeHover = struct {
     view: *PaneView,
     part: rearrange_header.Hit,
+    /// On a tabbed header (T4304), the tab under the pointer - for `.tab`
+    /// and `.tab_close` - which may be a tab behind `view`, the one on show.
+    tab: ?*PaneView = null,
 };
 
 /// A pane drag in flight (T1531).
@@ -18183,8 +18187,14 @@ fn paintPaneHeaderContent(
     var dir_buf: [512]u8 = undefined;
     const text = self.paneHeaderText(view, &label_buf, &dir_buf);
 
-    // A live page wears its favicon (T4275); everything else its kind glyph.
-    if (!(text.favicon != null and paintPaneHeaderFavicon(hdc, l.grip, text.favicon.?, text.favicon_px)))
+    // Several panes in this place (T4304): a tab each, in place of the glyph
+    // and title; the (i), ... and close stay the header's.
+    var ht: HeaderTabs = .{};
+    self.paneHeaderTabs(view, l, &ht);
+    if (ht.n > 0) {
+        self.recordPaneHeaderText(view, text);
+        self.paintPaneHeaderTabs(hdc, view, &ht, pal, ib, look, band_rgb);
+    } else if (!(text.favicon != null and paintPaneHeaderFavicon(hdc, l.grip, text.favicon.?, text.favicon_px)))
         sidebar_symbol_dc.paint(
             hdc,
             .{ .left = l.grip.left, .top = l.grip.top, .right = l.grip.right, .bottom = l.grip.bottom },
@@ -18193,9 +18203,9 @@ fn paintPaneHeaderContent(
             self.scale,
             w32.RGB(glyph_rgb.r, glyph_rgb.g, glyph_rgb.b),
         );
-    self.recordPaneHeaderText(view, text);
+    if (ht.n == 0) self.recordPaneHeaderText(view, text);
 
-    if (l.title.width() > 0) {
+    if (ht.n == 0 and l.title.width() > 0) {
         const label = text.title;
         const dim = text.dim;
 
@@ -18265,6 +18275,105 @@ fn paintPaneHeaderContent(
         band_rgb.b,
         w32.RGB(btn_rgb.r, btn_rgb.g, btn_rgb.b),
     );
+}
+
+/// A tabbed header's strip (T4304, Mac `PaneHeaderTab`): per tab its glyph,
+/// title, the banner-changed dot (a tab behind the one on show whose banner
+/// changed) and its close (the tab on show, and a hovered one). The tab on
+/// show is pressed and in primary ink; a hovered one takes the hover fill.
+/// Same weight throughout: which tab is on show never changes a width.
+fn paintPaneHeaderTabs(
+    self: *Window,
+    hdc: w32.HDC,
+    view: *PaneView,
+    ht: *const HeaderTabs,
+    pal: chrome_theme.Palette,
+    ib: icon_button.Metrics,
+    look: rearrange_header.Treatment,
+    band_rgb: color_math.Rgb,
+) void {
+    const m = pane_header_tabs.Metrics.forScale(self.scale);
+    const hover: ?RearrangeHover = if (self.rearrange_hover) |h| (if (h.view == view) h else null) else null;
+    const carried = look == .carried;
+    const old_font = if (self.tab_font) |f| w32.SelectObject(hdc, f) else null;
+    defer if (old_font) |f| {
+        _ = w32.SelectObject(hdc, f);
+    };
+    const old_mode = w32.SetBkMode(hdc, w32.TRANSPARENT);
+    defer _ = w32.SetBkMode(hdc, old_mode);
+
+    for (ht.views[0..ht.n], ht.tabs[0..ht.n]) |tv, t| {
+        const active = !pane_tabs.isInactive(tv);
+        const hovered = if (hover) |h| h.tab == tv else false;
+        // The pill: pressed on show, a lighter wash on hover.
+        if (!carried and (active or hovered)) {
+            const fill = color_math.mix(band_rgb, pal.text, if (active) 0.14 else 0.08);
+            if (w32.CreateRoundRectRgn(t.pill.left, t.pill.top, t.pill.right + 1, t.pill.bottom + 1, m.radius * 2, m.radius * 2)) |rgn| {
+                defer _ = w32.DeleteObject(rgn);
+                if (brush_cache.solidBrush(w32.RGB(fill.r, fill.g, fill.b))) |brush| _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
+            }
+        }
+        const ink = if (carried) pal.on_accent else if (active) pal.text else pal.text_secondary;
+        const ink_ref = w32.RGB(ink.r, ink.g, ink.b);
+
+        var label_buf: [512]u8 = undefined;
+        var dir_buf: [512]u8 = undefined;
+        const text = self.paneHeaderText(tv, &label_buf, &dir_buf);
+        if (!t.glyph.isEmpty()) {
+            const gbox: rearrange_header.Rect = .{ .left = t.glyph.left, .top = t.glyph.top, .right = t.glyph.right, .bottom = t.glyph.bottom };
+            if (!(text.favicon != null and paintPaneHeaderFavicon(hdc, gbox, text.favicon.?, text.favicon_px)))
+                sidebar_symbol_dc.paint(
+                    hdc,
+                    .{ .left = gbox.left, .top = gbox.top, .right = gbox.right, .bottom = gbox.bottom },
+                    PaneSidebar.headerSymbol(tv),
+                    14,
+                    self.scale,
+                    ink_ref,
+                );
+        }
+        if (t.title.width() > 0) {
+            var wbuf: [256]u16 = undefined;
+            const wlen = std.unicode.utf8ToUtf16Le(&wbuf, text.title[0..@min(text.title.len, 255)]) catch 0;
+            if (wlen > 0) {
+                const old_color = w32.SetTextColor(hdc, ink_ref);
+                defer _ = w32.SetTextColor(hdc, old_color);
+                var tr: w32.RECT = .{ .left = t.title.left, .top = t.title.top, .right = t.title.right, .bottom = t.title.bottom };
+                _ = w32.DrawTextW(hdc, &wbuf, @intCast(wlen), &tr, w32.DT_LEFT | w32.DT_VCENTER | w32.DT_SINGLELINE | w32.DT_END_ELLIPSIS | w32.DT_NOPREFIX);
+            }
+        }
+        const unseen = if (tv.surface()) |ts| ts.banner_unseen else false;
+        if (pane_header_tabs.dotShown(active, unseen)) {
+            const dot_rgb = if (carried) pal.on_accent else pal.accent;
+            const dref = w32.RGB(dot_rgb.r, dot_rgb.g, dot_rgb.b);
+            if (brush_cache.solidBrush(dref)) |db| if (w32.CreatePen(w32.PS_SOLID, 1, dref)) |dp| {
+                defer _ = w32.DeleteObject(@ptrCast(dp));
+                const op = w32.SelectObject(hdc, @ptrCast(dp));
+                const ob = w32.SelectObject(hdc, @ptrCast(db));
+                _ = w32.Ellipse(hdc, t.dot.left, t.dot.top, t.dot.right, t.dot.bottom);
+                _ = w32.SelectObject(hdc, ob);
+                _ = w32.SelectObject(hdc, op);
+            };
+        }
+        if (pane_header_tabs.closeShown(active, hovered)) {
+            const on_close = if (hover) |h| h.tab == tv and h.part == .tab_close else false;
+            const close_rgb = if (carried) pal.on_accent else if (on_close) pal.text else pal.text_secondary;
+            const under = if (!carried and (active or hovered)) color_math.mix(band_rgb, pal.text, if (active) 0.14 else 0.08) else band_rgb;
+            paintIconButton(
+                hdc,
+                ib,
+                .{ .left = t.close.left, .top = t.close.top, .right = t.close.right, .bottom = t.close.bottom },
+                .close,
+                if (on_close) .hover else .normal,
+                under.r,
+                under.g,
+                under.b,
+                w32.RGB(close_rgb.r, close_rgb.g, close_rgb.b),
+            );
+        }
+    }
+    // The header suite's oracle (owner-painted chrome on the test desktop
+    // cannot be screenshotted): what the strip shows, logged on change.
+    log.debug("pane header tabs n={} first_left={} last_right={}", .{ ht.n, ht.tabs[0].box.left, ht.tabs[ht.n - 1].box.right });
 }
 
 /// The pane header's (i) over `box` (T4274). Painted here rather than as an
@@ -18351,6 +18460,8 @@ fn paneHeaderFocus(self: *Window, view: *PaneView) void {
     if (self.tab_active_pane[tab] != view) {
         self.tab_active_pane[tab] = view;
         self.refreshTabTitle(tab);
+        // A tab behind another (T4304): focusing it puts it on show.
+        self.showFocusedPane(tab);
         self.repaintRearrangeHeaders();
     }
     if (view.hwnd()) |h| App.deferSetFocus(h);
@@ -18394,13 +18505,20 @@ fn paneHeaderLayoutOf(self: *Window, view: *PaneView) ?rearrange_header.Layout {
     return null;
 }
 
+/// How many panes share `view`'s place as tabs (T4304): 1 when none do.
+fn paneTabCount(self: *Window, view: *PaneView) usize {
+    const tab = self.findTabIndex(view) orelse return 1;
+    var buf: [pane_tabs.max_tabs]*PaneView = undefined;
+    return pane_tabs.tabsOf(self.tab_trees[tab], view, &buf).len;
+}
+
 /// What the ... menu needs to know about `view` (T4280).
 fn paneHeaderMenuFacts(self: *Window, view: *PaneView) pane_header_menu.Facts {
     var f: pane_header_menu.Facts = .{
         .kind = if (view.viewer() != null) .viewer else .terminal,
-        // Tab groups reach the header with T4304; until then every place
-        // holds one pane.
-        .tabs = 1,
+        // The panes sharing its place (T4304): Move Tab to Own Pane, Close
+        // Tab, and Stash always enabled on a tab.
+        .tabs = self.paneTabCount(view),
         // Only a pane at an end of its row's run can be a blade (T4281);
         // elsewhere the row shows disabled, as Mac's does.
         .can_minimize = self.paneCanMinimize(view),
@@ -18532,9 +18650,7 @@ fn runPaneHeaderCommand(self: *Window, view: *PaneView, c: pane_header_menu.Cmd)
         .reveal => if (view.viewer()) |v| v.revealFileInExplorer(),
         .copy_address => if (view.viewer()) |v| if (v.location) |l| ViewerPane.clipboardWriteText(alloc, l),
         .minimize => _ = self.minimizePane(view),
-        // Tab groups (T4304) wire this; the row is not offered enabled until
-        // then.
-        .untab => {},
+        .untab => self.untabPane(view),
     }
 }
 
@@ -18749,7 +18865,113 @@ fn hitTestRearrangeLeaf(self: *Window, view: *PaneView, slot: w32.RECT, x: i32, 
     const l = self.paneHeaderLayout(view, slot) orelse return null;
     const hit = rearrange_header.hitTest(l, x, y);
     if (hit == .none) return null;
+    // A tabbed header (T4304): the strip sits on the band's drag surface,
+    // and a point on a tab is that tab's.
+    if (hit == .drag) {
+        var ht: HeaderTabs = .{};
+        self.paneHeaderTabs(view, l, &ht);
+        if (pane_header_tabs.hitTest(ht.tabs[0..ht.n], x, y)) |th|
+            return .{ .view = view, .part = if (th.close) .tab_close else .tab, .tab = ht.views[th.index] };
+    }
     return .{ .view = view, .part = hit };
+}
+
+/// A tabbed header's strip (T4304, Mac `PaneHeaderTabStrip`): the panes
+/// sharing a place, in tab order, and where each one's tab lies. Empty when
+/// the place holds one pane - its header reads as a title.
+const HeaderTabs = struct {
+    views: [pane_header_tabs.max_tabs]*PaneView = undefined,
+    tabs: [pane_header_tabs.max_tabs]pane_header_tabs.Tab = undefined,
+    n: usize = 0,
+};
+
+/// Lay out `view`'s place's tabs in its header `l`, into `out`. The ONE
+/// answer the paint and the hit test share, so a tab drawn is the tab hit.
+fn paneHeaderTabs(self: *Window, view: *PaneView, l: rearrange_header.Layout, out: *HeaderTabs) void {
+    out.n = 0;
+    if (self.headerStyle() != .pane or self.tab_count == 0) return;
+    if (!pane_tabs.inGroup(view)) return;
+    var buf: [pane_tabs.max_tabs]*PaneView = undefined;
+    const ms = pane_tabs.tabsOf(self.tab_trees[self.active_tab], view, &buf);
+    if (ms.len < 2) return;
+    const n = @min(ms.len, pane_header_tabs.max_tabs);
+    var title_px: [pane_header_tabs.max_tabs]i32 = undefined;
+    for (ms[0..n], 0..) |m, i| title_px[i] = self.measureHeaderTabTitle(m);
+    const strip = rearrange_header.tabStrip(l, self.rearrangeMetrics());
+    const laid = pane_header_tabs.layout(
+        pane_header_tabs.Metrics.forScale(self.scale),
+        .{ .left = strip.left, .top = strip.top, .right = strip.right, .bottom = strip.bottom },
+        title_px[0..n],
+        &out.tabs,
+    );
+    for (ms[0..laid.len], 0..) |m, i| out.views[i] = m;
+    out.n = laid.len;
+}
+
+/// The width of `view`'s header title in the header's font (T4304): a tab's
+/// content width. 0 when there is no window or font to measure with.
+fn measureHeaderTabTitle(self: *Window, view: *PaneView) i32 {
+    const hwnd = self.hwnd orelse return 0;
+    const font = self.tab_font orelse return 0;
+    var label_buf: [512]u8 = undefined;
+    var dir_buf: [512]u8 = undefined;
+    const title = self.paneHeaderText(view, &label_buf, &dir_buf).title;
+    var wide: [256]u16 = undefined;
+    const n = std.unicode.utf8ToUtf16Le(&wide, title[0..@min(title.len, 255)]) catch return 0;
+    if (n == 0) return 0;
+    const hdc = w32.GetDC(hwnd) orelse return 0;
+    defer _ = w32.ReleaseDC(hwnd, hdc);
+    const old = w32.SelectObject(hdc, font);
+    defer _ = w32.SelectObject(hdc, old);
+    var size: w32.SIZE = undefined;
+    if (w32.GetTextExtentPoint32W(hdc, &wide, @intCast(n), &size) == 0) return 0;
+    return size.cx;
+}
+
+/// A click on a tab (T4304, Mac `PaneHeaderCommands.tabClicked`): it goes
+/// on show with the caret - a focus change, not an edit, so nothing else
+/// moves. A click on the tab already on show only focuses it.
+fn paneHeaderTabClicked(self: *Window, tab_view: *PaneView) void {
+    log.info("pane header tab click pane={s} hidden={}", .{ tab_view.paneId(), pane_tabs.isInactive(tab_view) });
+    self.paneHeaderFocus(tab_view);
+}
+
+/// Step the tabs of `from`'s place by `delta`, wrapping (T4304,
+/// Ctrl+Shift+[ / ], Mac `stepTab`): from the pane the key came from. False
+/// - nothing done, the key left to the window's tabs - when that pane's
+/// place holds one pane.
+pub fn stepPaneTab(self: *Window, from: *PaneView, delta: isize) bool {
+    const tab = self.findTabIndex(from) orelse return false;
+    if (tab != self.active_tab) return false;
+    const next = pane_tabs.step(self.tab_trees[tab], from, delta) orelse return false;
+    log.info("pane tab step delta={} to pane={s}", .{ delta, next.paneId() });
+    self.paneHeaderFocus(next);
+    return true;
+}
+
+/// "Move Tab to Own Pane" (T4304, Mac `untabPane`): `pane` leaves its group
+/// and is laid out beside it, with the caret. The tab before it comes on show
+/// in the group's place if it was the one on show.
+fn untabPane(self: *Window, pane: *PaneView) void {
+    const tab = self.findTabIndex(pane) orelse return;
+    if (!pane_tabs.inGroup(pane)) return;
+    const untabbed = pane_tabs.untab(self.tab_trees[tab], self.app.core_app.alloc, pane, .right) catch |err| {
+        log.err("untab failed: {}", .{err});
+        return;
+    };
+    var old_tree = self.tab_trees[tab];
+    self.tab_trees[tab] = untabbed;
+    old_tree.deinit();
+    self.tab_active_pane[tab] = pane;
+    self.heroOnTreeChanged(tab);
+    log.info("pane untabbed pane={s} tab={} visible={}", .{ pane.paneId(), tab, self.visibleLeafCount(tab) });
+    if (tab == self.active_tab) {
+        self.refreshTabTitle(tab);
+        self.layoutSplits();
+        self.repaintRearrangeHeaders();
+        if (pane.hwnd()) |h| App.deferSetFocus(h); // T48
+    }
+    self.app.markLayoutDirty();
 }
 
 /// Track the pointer over the pane headers, repainting only when the answer
@@ -18759,7 +18981,7 @@ fn updateRearrangeHover(self: *Window, x: i32, y: i32) void {
     const next = self.hitTestRearrangeHeader(x, y);
     const same = blk: {
         if (self.rearrange_hover) |a| {
-            if (next) |b| break :blk a.view == b.view and a.part == b.part;
+            if (next) |b| break :blk a.view == b.view and a.part == b.part and a.tab == b.tab;
             break :blk false;
         }
         break :blk next == null;
@@ -21373,8 +21595,14 @@ pub fn performViewerBindingAction(
             log.err("viewer chord close_all_windows failed err={}", .{err});
         },
 
-        .previous_tab => _ = self.selectTab(.previous),
-        .next_tab => _ = self.selectTab(.next),
+        // A viewer's own tabs first (T4304, Mac `ViewerKeyFallback`): a pane
+        // tab group steps; a pane alone leaves the key to the window's tabs.
+        .previous_tab => if (!self.stepPaneTab(pane, -1)) {
+            _ = self.selectTab(.previous);
+        },
+        .next_tab => if (!self.stepPaneTab(pane, 1)) {
+            _ = self.selectTab(.next);
+        },
         .last_tab => _ = self.selectTab(.last),
         .goto_tab => |n| _ = self.gotoTab(@enumFromInt(n)),
         .move_tab => |amount| self.moveTab(amount),
@@ -27656,6 +27884,21 @@ pub fn windowWndProc(
                         window.beginRearrangeDrag(hit.view, x, y);
                         if (window.rearrange_drag) |*d| d.header = true;
                     },
+                    // A tab (T4304): the one on show is the header's own
+                    // drag surface, so a press arms the drag and a click
+                    // focuses; a tab behind it goes on show at the press
+                    // (dragging one out is T4307's).
+                    .tab => if (hit.tab) |t| {
+                        if (pane_tabs.isInactive(t)) {
+                            window.paneHeaderTabClicked(t);
+                        } else {
+                            window.beginRearrangeDrag(t, x, y);
+                            if (window.rearrange_drag) |*d| d.header = true;
+                        }
+                    },
+                    // A tab's close (T4304): closes that tab's pane as the
+                    // header's close does. May free the pane and window.
+                    .tab_close => if (hit.tab) |t| window.paneHeaderClose(t),
                     .none => {},
                 }
                 return 0;
@@ -27760,7 +28003,10 @@ pub fn windowWndProc(
             // `minimizePane`); elsewhere the first press already focused it.
             // Its buttons keep their own clicks.
             if (window.headerStyle() == .pane) if (window.hitTestRearrangeHeader(x, y)) |hit| {
-                if (hit.part == .drag) {
+                // The tab on show is the band's (T4304, Mac `tabClicked`).
+                const on_band = hit.part == .drag or
+                    (hit.part == .tab and if (hit.tab) |t| !pane_tabs.isInactive(t) else false);
+                if (on_band) {
                     if (!window.minimizePane(hit.view)) log.info("pane header double-click focuses only (not at a run's end)", .{});
                 }
                 return 0;
@@ -27777,7 +28023,8 @@ pub fn windowWndProc(
             // A right-click anywhere on a pane header opens its ... menu
             // (T4280, Mac), at the pointer. May free the pane and window.
             if (window.headerStyle() == .pane) if (window.hitTestRearrangeHeader(x, y)) |hit| {
-                window.openPaneHeaderMenu(hit.view, .{ .x = x, .y = y });
+                // A tab's menu is its own pane's (T4304, Mac).
+                window.openPaneHeaderMenu(hit.tab orelse hit.view, .{ .x = x, .y = y });
                 return 0;
             };
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);

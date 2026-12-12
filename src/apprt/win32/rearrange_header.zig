@@ -295,6 +295,21 @@ pub fn withInfo(l: Layout, m: Metrics) Layout {
     return out;
 }
 
+/// Where a tabbed header's strip goes (T4304, Mac `PaneHeaderBar`): from the
+/// glyph's left edge - each tab carries its own glyph, so the header's one
+/// goes - to a gap short of the (i). The (i) keeps its room in a tabbed
+/// header even when the tab on show has no banner, so switching between a
+/// tab with one and a tab without never moves the strip.
+pub fn tabStrip(l: Layout, m: Metrics) Rect {
+    const r = if (l.info != null) l else withInfo(l, m);
+    return .{
+        .left = l.grip.left,
+        .top = l.band.top,
+        .right = @max(l.grip.left, r.title.right),
+        .bottom = l.rule.top,
+    };
+}
+
 /// Where the (i)'s "changed while hidden" dot sits inside its box (T4274):
 /// a `d`-px disc against the box's top-right corner.
 pub fn infoDot(info: Rect, d: i32) Rect {
@@ -316,6 +331,12 @@ pub const Hit = enum {
     info,
     /// The pane header's ... button (T4280): opens the pane's menu.
     more,
+    /// A tab in a tabbed header's strip (T4304): its own click target and,
+    /// for the tab on show, the drag surface. Which tab rides beside the hit
+    /// (`Window.RearrangeHover.tab`); this module only knows the band.
+    tab,
+    /// A tab's close button (T4304): closes that tab's pane.
+    tab_close,
 };
 
 /// The header for a pane occupying `slot`, or null when the pane is too small
@@ -414,8 +435,8 @@ pub const Cursor = enum {
 pub fn cursorFor(dragging: bool, hover: Hit) ?Cursor {
     if (dragging) return .move;
     return switch (hover) {
-        .drag => .move,
-        .button, .info, .more, .none => null,
+        .drag, .tab => .move,
+        .button, .info, .more, .tab_close, .none => null,
     };
 }
 
@@ -730,4 +751,25 @@ test "T4275: the favicon's corners are rounded and its middle is whole" {
     try testing.expectEqual(@as(f32, 1), roundedCoverage(0, 0, 21, 0));
     const edge = roundedCoverage(1, 1, 21, 4);
     try testing.expect(edge > 0 and edge <= 1);
+}
+
+test "T4304: a tabbed header's strip runs from the glyph to short of the (i), which keeps its room" {
+    for ([_]f32{ 1.0, 1.25, 1.5, 2.0 }) |scale| {
+        const m = Metrics.forStyle(.pane, scale);
+        const base = withMore(layout(.{ .left = 0, .top = 0, .right = 800, .bottom = 600 }, m).?, m);
+        const strip = tabStrip(base, m);
+        const with_info = withInfo(base, m);
+        try testing.expectEqual(base.grip.left, strip.left);
+        // No banner on show: the strip still stops where it would with one.
+        try testing.expectEqual(with_info.title.right, strip.right);
+        try testing.expectEqual(strip, tabStrip(with_info, m));
+        try testing.expect(strip.right + m.gap <= with_info.info.?.left);
+        // Above the rule, inside the band.
+        try testing.expectEqual(base.rule.top, strip.bottom);
+    }
+}
+
+test "T4304: the tab is a drag surface, its close a button" {
+    try testing.expectEqual(Cursor.move, cursorFor(false, .tab).?);
+    try testing.expect(cursorFor(false, .tab_close) == null);
 }

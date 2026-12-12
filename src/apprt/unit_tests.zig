@@ -538,6 +538,11 @@ test {
     // no-OS-imports deal.
     _ = @import("win32/rearrange_header.zig");
 
+    // Pure win32 pane header tab strip (T4304, Mac PaneHeaderTabLayout):
+    // content-wide tabs capped at 200pt, shrinking in proportion, and what a
+    // point on the strip means.
+    _ = @import("win32/pane_header_tabs.zig");
+
     // Pure win32 pane header ... menu (T4280, Mac PaneHeaderCommands.menu):
     // its rows, their order, enablement and the action each advertises.
     _ = @import("win32/pane_header_menu.zig");

@@ -342,7 +342,7 @@ one script that owns the marker.
 |---|---|---|
 | **4 DIP** | Icon-button hover fills, small chips, input fields; the floor a card nested in a rounded pane never rounds below | `settings_window_layout.radius` `shortcut_guide_layout.radius_button` `key_state_pill.CAP_RADIUS` `banner_card.NESTED_RADIUS_FLOOR` |
 | **5 DIP** | Hero carousel preview tiles: a card that small reads too round at a pane's 11 (Mac `CarouselTile.cornerRadius`, d40352d30) | `hero_tile_card.RADIUS_DIP` |
-| **6 DIP** | List-row highlights (the TOC and sidebar rows) | `viewer_toc_layout.row_corner_dip` |
+| **6 DIP** | List-row highlights (the TOC and sidebar rows), and a pane header's tab pill (T4304, Mac `PaneHeaderTab`) | `viewer_toc_layout.row_corner_dip` `pane_header_tabs.tab_radius_dip` |
 | **7 DIP** | Tab chiclet: top corners, and the bottom flare that carries the tab into the strip baseline | `tab_shape.CORNER_TOP` `tab_shape.CORNER_BOTTOM` |
 | **8 DIP** | Small cards: the read-only and key-state badges, the drag ghost, the viewer error card, the region-select hint, the Pane style preview tiles | `readonly_badge.RADIUS` `key_state_pill.RADIUS` `pane_drag_ghost.radius_dip` `viewer_error_card.RADIUS_DIP` `region_select.hint_radius_dip` `settings_window_layout.card_radius` |
 | **10 DIP** | Settings' large preview card and its toast | `settings_preview.card_radius_dip` `settings_advanced_view.toast_radius` |

@@ -10855,6 +10855,13 @@ pub fn performAction(
             switch (target) {
                 .app => {},
                 .surface => |core_surface| {
+                    // Previous/next tab steps the pane's own tabs first
+                    // (T4304, Mac `Ghostty.App.gotoTab`): a place with
+                    // several panes switches among them; a pane alone leaves
+                    // the key to the window's tabs as before.
+                    if (value == .previous or value == .next) if (core_surface.rt_surface.pane_view) |pv| {
+                        if (core_surface.rt_surface.parent_window.stepPaneTab(pv, if (value == .next) 1 else -1)) return true;
+                    };
                     _ = core_surface.rt_surface.parent_window.gotoTab(value);
                 },
             }
