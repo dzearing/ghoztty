@@ -953,3 +953,12 @@ as the digest that showed them.
 - The palette remembers your shell per folder (a shell picked "with shell" in a folder is listed first there next time)
 - A window keeps its columns when it changes monitor (moving between a 4K and a 1080p screen keeps the same columns x rows)
 - A tab you have not opened for hours costs almost nothing (new angle on low-memory trims: time-based sleeping tabs park graphics memory and move old history to disk)
+
+## 2026-12-12
+
+- Tabs inside a pane show which one printed (new angle on the unread-output dot: a dot or spinner on a background pane-header tab)
+- Type to filter the pane's ... menu (the header menu narrows as you type, Enter runs the top match)
+- Close the other tabs here (right-click a pane tab: close others / close to the right, busy tabs still ask)
+- Scroll the header to switch tabs (mouse wheel over a pane header steps through its tabs)
+- The header's folder keeps the useful part (middle-ellipsis keeps the repo name and the last folder)
+- Switching tabs in a pane never flashes blank (a tab going behind keeps its last frame for an instant return)
