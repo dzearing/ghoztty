@@ -113,6 +113,10 @@ test {
     // layout but not the tree. Imports only the shared split tree. Every lane.
     _ = @import("win32/pane_stash.zig");
 
+    // Pure win32 pane tabs model (T4276): several panes sharing one place,
+    // one on show. Imports only the shared split tree. Every lane.
+    _ = @import("win32/pane_tabs.zig");
+
     // Pure win32 close undo (T1825): the expiring per-window stack and where
     // a closed pane goes back in its split tree. Imports only the shared split
     // tree. Every lane.

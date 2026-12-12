@@ -69,6 +69,15 @@ ref_count: RefCount = .{},
 /// the meaning; nothing else should write it.
 stash_seq: u64 = 0,
 
+/// Tab group membership (T4276): several panes sharing one place in the
+/// layout, one on show. `tab_group` is the group id (0 = no group),
+/// `tab_rank` the position in the tab strip, `tab_shown` whether this is the
+/// tab on show. `pane_tabs.zig` owns the meaning; nothing else should write
+/// them.
+tab_group: u32 = 0,
+tab_rank: u32 = 0,
+tab_shown: bool = false,
+
 /// The rounded window region this pane's child was last cut to in the
 /// elevated pane style (T1831): its size and corner shape packed, or 0 for
 /// no region. `Window.applyCardRegions` owns it and skips a pane whose key

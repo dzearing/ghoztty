@@ -1,13 +1,13 @@
 {
     "guard":  "session-close",
     "script":  "test/win32/session-close.ps1",
-    "generated":  "2026-12-07T20:49:47-08:00",
-    "commit":  "e525058cc7",
+    "generated":  "2026-12-12T04:20:02-08:00",
+    "commit":  "eed7a7a059",
     "uncommitted":  [
-                        "src/termio/Remote.zig"
+                        "src/apprt/win32/PaneView.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
+                  "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
                   "src/termio/Remote.zig":  "995c09628630fbed3cc3f328b5a676e3459eab0dbcb71f593c0699d6874ed02c",
                   "test/win32/session-close.ps1":  "cfb0e628f888ef54446b92b79658c32f7da72055f8686bc93ea61de32b3b26e8"
               },

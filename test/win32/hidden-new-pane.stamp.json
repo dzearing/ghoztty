@@ -1,15 +1,15 @@
 {
     "guard":  "hidden-new-pane",
     "script":  "test/win32/hidden-new-pane.ps1",
-    "generated":  "2026-12-07T19:19:53-08:00",
-    "commit":  "231078888e",
+    "generated":  "2026-12-12T04:25:39-08:00",
+    "commit":  "eed7a7a059",
     "uncommitted":  [
-                        "src/apprt/win32/CloseUndo.zig"
+                        "src/apprt/win32/PaneView.zig"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "0e795f5d38f61cfed8c8e3dcbaa62a06e7a7c117a225b2011b319526b43fefdf",
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
-                  "src/apprt/win32/PaneView.zig":  "d30276badcc9015c583cece8c4a00b314df667e9927e32dba06c296e469ee91b",
+                  "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
                   "test/win32/hidden-new-pane.ps1":  "1192e0662e8a0cbf535aef417599a508c08da55ae617584bad11fe95c49c1034"
               },
     "code":  {
