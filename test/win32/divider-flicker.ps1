@@ -415,7 +415,7 @@ try {
                 $out = Join-Path $outRoot "$n-$o"
                 $null = New-Item -ItemType Directory -Force -Path $out
                 $conf = Join-Path $out 'config'
-                [IO.File]::WriteAllText($conf, "background = #2a3a50`nconfirm-close-surface = false`n")
+                [IO.File]::WriteAllText($conf, "background = #2a3a50`nconfirm-close-surface = false`nmacos-pane-header = true`n")
                 $prof = Join-Path $out 'profile'; $null = New-Item -ItemType Directory -Force (Join-Path $prof 'ghoztty')
                 $errlog = Join-Path $out 'app-stderr.log'
                 $savedLad = $env:LOCALAPPDATA; $savedKnob = $(if ($knob) { [Environment]::GetEnvironmentVariable($knob) } else { $null })
@@ -536,7 +536,13 @@ try {
                         $mx = [int]($view.X + $view.W / 2)
                         $nb = @($terms | Where-Object { $_.Y + $_.H -le $vTop + 2 -and $_.X -le $mx -and $_.X + $_.W -ge $mx } | Sort-Object { $_.Y + $_.H } -Descending)[0]
                         if (-not $nb) { Assert "L0 $cell a terminal sits above the viewer" $false; continue }
-                        $px = $mx; $py = [int](($nb.Y + $nb.H + $vTop) / 2)
+                        # The far pane's 30pt header (T4273; pinned on in the
+                        # config above) sits between the gutter and the viewer's
+                        # nav/page: the gutter ends where that header begins.
+                        # Without this the press landed on the header and
+                        # started a pane MOVE (T2672, 2026-12-12 night run).
+                        $hdr = Get-TestChromeDip 30 $scale
+                        $px = $mx; $py = [int](($nb.Y + $nb.H + $vTop - $hdr) / 2)
                         $room = [math]::Min($nb.H, $view.Y + $view.H - $vTop)
                     }
                     # Into the viewer by at most 35% of the smaller neighbour, so no
