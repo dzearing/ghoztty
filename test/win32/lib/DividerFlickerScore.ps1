@@ -67,6 +67,10 @@ public sealed class DfScorer {
     public int EdgeX0, EdgeX1, EdgeTol = 10;
 
     public readonly List<long> Index = new List<long>();
+    // T4302: each frame's compose time on the QPC clock, the clock
+    // GHOZTTY_RESIZE_TRACE stamps the app's passes on, so a mismatched frame
+    // in edges.csv can be lined up with the pass that should have drawn it.
+    public readonly List<long> Qpc = new List<long>();
     public readonly List<int> Dark = new List<int>();
     public readonly List<int> BarRun = new List<int>();
     public readonly List<int> BarAt = new List<int>();
@@ -171,11 +175,11 @@ public sealed class DfScorer {
     public bool Score(GfcFrame f) {
         var r = Read(f);
         var e = EdgesOf(f, Transposed ? -1 : r[2]);
-        lock (Index) { Index.Add(f.Index); Dark.Add(r[0]); BarRun.Add(r[1]); BarAt.Add(r[2]); Bite.Add(r[3]); Kind.Add(r[4]); Edges.Add(e); }
+        lock (Index) { Index.Add(f.Index); Qpc.Add(f.Qpc); Dark.Add(r[0]); BarRun.Add(r[1]); BarAt.Add(r[2]); Bite.Add(r[3]); Kind.Add(r[4]); Edges.Add(e); }
         return r[0] > DarkThreshold || r[1] == 0 || r[3] > BiteBase;
     }
     public GfcScorer AsScorer() { return new GfcScorer(Score); }
-    public void Clear() { lock (Index) { Index.Clear(); Dark.Clear(); BarRun.Clear(); BarAt.Clear(); Bite.Clear(); Kind.Clear(); Edges.Clear(); } }
+    public void Clear() { lock (Index) { Index.Clear(); Qpc.Clear(); Dark.Clear(); BarRun.Clear(); BarAt.Clear(); Bite.Clear(); Kind.Clear(); Edges.Clear(); } }
 }
 // T4084: is the viewer's find card on the screen, over the page? Reads one
 // row through the card, X0..X1 inclusive, and counts the pixels that are NOT

@@ -291,6 +291,7 @@ try {
         $s = New-SynthScorer
         foreach ($k in 0..4) {
             $f = New-SynthFrame (20 + $k)
+            $f.Qpc = 5000 + 167 * $k
             Set-SynthRect $f 98 0 6 $H $PaneL
             Set-SynthRect $f (98 + 6 * $k) 0 6 $H $Accent
             [void]$s.Score($f)
@@ -298,8 +299,11 @@ try {
         $c = Get-DividerFlickerCounts -Scorer $s
         Assert 'D1 a bar stepping 6 px on each of five frames travelled 24 px, and nothing else was counted' (
             $c.Travel -eq 24 -and $c.Frames -eq 5 -and $c.DarkFrames + $c.BarGoneFrames + $c.BittenFrames + $c.TornFrames + $c.GhostFrames -eq 0) ($c | ConvertTo-Json -Compress)
+        # T4302: edges.csv's qpc column is each frame's own compose time, in step with Index.
+        Assert 'D3 each scored frame keeps its compose QPC beside its index' (
+            $s.Qpc.Count -eq 5 -and $s.Qpc[0] -eq 5000 -and $s.Qpc[4] -eq 5668 -and $s.Index[4] -eq 24) "qpc=$($s.Qpc -join ',')"
         $s.Clear()
-        Assert 'D2 Clear empties every reading, so one scorer can arm a second drag' ($s.Index.Count -eq 0 -and $s.Edges.Count -eq 0)
+        Assert 'D2 Clear empties every reading, so one scorer can arm a second drag' ($s.Index.Count -eq 0 -and $s.Edges.Count -eq 0 -and $s.Qpc.Count -eq 0)
 
         # ---- E. the occluded-display gate (T2645) -------------------------------
         ''
@@ -647,8 +651,10 @@ try {
                         # bad first-frame baseline reads apart from a real lead.
                         $hist = @($sc.Edges | Where-Object { $_[0] -ge 0 -and $_[1] -ge 0 } | ForEach-Object { $_[0] - $_[1] } | Group-Object | Sort-Object Count -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Name):$($_.Count)" })
                         "  nav-page offsets (px:frames): $($hist -join ' ')"
-                        $rows = for ($q = 0; $q -lt $sc.Edges.Count; $q++) { "$($sc.Index[$q]),$($sc.Edges[$q][0]),$($sc.Edges[$q][1]),$($sc.BarAt[$q])" }
-                        [IO.File]::WriteAllLines((Join-Path $out 'edges.csv'), [string[]](@('frame,nav,page,bar') + $rows))
+                        # T4302: qpc is the frame's compose time, on the clock a
+                        # GHOZTTY_RESIZE_TRACE=log run stamps the app's passes on.
+                        $rows = for ($q = 0; $q -lt $sc.Edges.Count; $q++) { "$($sc.Index[$q]),$($sc.Edges[$q][0]),$($sc.Edges[$q][1]),$($sc.BarAt[$q]),$($sc.Qpc[$q])" }
+                        [IO.File]::WriteAllLines((Join-Path $out 'edges.csv'), [string[]](@('frame,nav,page,bar,qpc') + $rows))
                     }
                     if (-not $sc.Transposed) {
                         # T2647: shapes the bite reading also sees, reported apart
