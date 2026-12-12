@@ -641,7 +641,7 @@ function New-FrameLabCellScene {
             $markArgs = @{ Ground = $mark.Ground; Skip = [int[]]$ownSet; Stop = [int[]]@($cardColors | Where-Object { $_ -notin $ownSet }) }
         }
         $edges += New-FrameLabSceneEdge -Name $e.Name -Kind $e.Kind -Lines $e.Lines -From $e.From -To $e.To -Color $col -Backdrop:$e.Backdrop -Until:([bool]$e.Until) -Vertical:$e.Vertical -Tol $Tol `
-            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2) @markArgs
+            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2) -SkipLead:([bool]$e.SkipPadding) @markArgs
     }
     $cards = @()
     foreach ($c in $Spec.Cards) {

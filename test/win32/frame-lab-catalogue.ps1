@@ -157,6 +157,29 @@ try {
     $sbg = Get-FrameLabGesture -Name sidebar-edge -Geometry $geo
     Assert 'B12 sidebar-edge grabs on the sidebar edge' ($sbg.Path[0].X -eq 660 -and $sbg.Track -eq 'sidebar-edge')
 
+    # T4290: the panel's width clamps, and a drag past the clamp measures the
+    # clamp. With the travel known the drag turns short of it, the roomier way.
+    $mg = $script:FrameLabSidebarTravelMargin
+    $sbR = @{ EdgeX = 660; Y0 = 260; Y1 = 990; MinEdgeX = 585; MaxEdgeX = 835 }
+    $gR = Get-FrameLabGesture -Name sidebar-edge -Geometry @{ Window = $geo.Window; Monitor = $geo.Monitor; Sidebar = $sbR }
+    $xr = $gR.Path | Measure-Object X -Minimum -Maximum
+    Assert 'B12b sidebar-edge with 175 px of room right of it: the drag goes right and turns short of the max width (Amplitude 169, never past MaxEdgeX - margin)' `
+        ($xr.Maximum -eq 835 - $mg -and $xr.Minimum -eq 660 -and $gR.Amplitude -eq 835 - $mg - 660) "x=$($xr.Minimum)..$($xr.Maximum) amp=$($gR.Amplitude)"
+    $sbL = @{ EdgeX = 660; Y0 = 260; Y1 = 990; MinEdgeX = 400; MaxEdgeX = 700 }
+    $gL = Get-FrameLabGesture -Name sidebar-edge -Geometry @{ Window = $geo.Window; Monitor = $geo.Monitor; Sidebar = $sbL }
+    $xl = $gL.Path | Measure-Object X -Minimum -Maximum
+    Assert 'B12c more room left: the drag goes left, a full 240 px leg, and stays above the min width (where the panel would tuck into the rail)' `
+        ($xl.Minimum -eq 420 -and $xl.Maximum -eq 660 -and $xl.Minimum -ge 400 + $mg) "x=$($xl.Minimum)..$($xl.Maximum)"
+    $e12 = try { $null = Get-FrameLabGesture -Name sidebar-edge -Geometry @{ Window = $geo.Window; Monitor = $geo.Monitor; Sidebar = @{ EdgeX = 660; Y0 = 260; Y1 = 990; MinEdgeX = 655; MaxEdgeX = 670 } }; '' } catch { $_.Exception.Message }
+    Assert 'B12d a panel with no travel to speak of is refused, not dragged into its clamp' ($e12 -match 'travel') $e12
+    $zsb = Get-Content -Raw (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'src\apprt\win32\pane_sidebar.zig')
+    $zmin = [regex]::Match($zsb, 'pub const min_width_dip: f32 = (\d+)').Groups[1].Value
+    $zmax = [regex]::Match($zsb, 'pub const max_width_dip: f32 = (\d+)').Groups[1].Value
+    $zdef = [regex]::Match($zsb, 'pub const default_width_dip: f32 = (\d+)').Groups[1].Value
+    Assert 'B12e the travel is the app''s: min/max width read back from pane_sidebar.zig, and the lab''s start width is inside it' `
+        ([int]$zmin -eq $script:FrameLabSidebarMinDip -and [int]$zmax -eq $script:FrameLabSidebarMaxDip -and
+         $script:FrameLabSidebarWidthDip -gt [int]$zmin -and $script:FrameLabSidebarWidthDip -lt [int]$zmax) "zig min=$zmin max=$zmax default=$zdef lab=$($script:FrameLabSidebarMinDip)/$($script:FrameLabSidebarMaxDip)/$($script:FrameLabSidebarWidthDip)"
+
     $dbl = Get-FrameLabGesture -Name caption-dblclick -Geometry $geo
     Assert 'B13 caption-dblclick: four clicks on the caption, never moving, bleed-only' `
         (@($dbl.Path | Where-Object { $_.Flags -eq [GliFlags]::Down }).Count -eq 4 -and

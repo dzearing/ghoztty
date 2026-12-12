@@ -389,6 +389,10 @@ try {
         $geo.Divider.X -eq 614 -and $geo.Divider.Y0 -eq 40 -and $geo.Divider.Y1 -eq 340 -and $geo.Sidebar.EdgeX -eq 306 -and
         $flat.Sidebar.EdgeX -eq (300 - 8) -and $null -eq $flat.Divider -and $null -eq $hid.Sidebar -and $geo.CaptionX -lt 930 - 3 * 46) (
         "divider=$($geo.Divider.X) sb=$($geo.Sidebar.EdgeX) rail=$($flat.Sidebar.EdgeX) captionX=$($geo.CaptionX)")
+    # T4290: 240 DIP of 180..380 at 125% - 75 px of travel left, 175 right.
+    Assert 'A13c geometry: an expanded sidebar carries its edge''s travel (MinEdgeX/MaxEdgeX from the start width and the panel''s clamp); the rail carries none' (
+        $geo.Sidebar.MinEdgeX -eq 306 - 75 -and $geo.Sidebar.MaxEdgeX -eq 306 + 175 -and $null -eq $flat.Sidebar.MinEdgeX) (
+        "min=$($geo.Sidebar.MinEdgeX) max=$($geo.Sidebar.MaxEdgeX) rail=$($flat.Sidebar.MinEdgeX)")
     $spec = New-FrameLabCellSceneSpec -Interaction divider -Geometry $geo -CaptureRect @{ X = 0; Y = 0; W = 1200; H = 760 }
     Assert 'A13b the live geometry is a scene the lab can build: a divider cell grabs the divider, the sidebar edge rides the first column' (
         @($spec.Unsupported).Count -eq 0 -and @($spec.Edges | Where-Object { $_.Name -eq 'divider' }).Count -eq 1 -and @($spec.Edges | Where-Object { $_.Name -eq 'sidebar-edge' }).Count -eq 1) (

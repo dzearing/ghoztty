@@ -104,6 +104,15 @@ public sealed class GfsEdge {
     public int Ground = -1;
     public int[] Skip = new int[0];
     public int[] Stop = new int[0];
+    // T4290. SkipLead (a stop-at-Color edge): a line that STARTS on Color
+    // crosses that run before it looks for Color. The sidebar edge is scanned
+    // leftward from inside the first pane for the window background, and a
+    // pane's content can be narrower than the pane mid-resize (its program
+    // has not redrawn at the new width yet): the scan then started in the
+    // background strip past the content and "found" the edge where it began,
+    // 730 px from the real one. Crossing the strip finds the content's left
+    // ring and stops at the background beyond it, as on a settled frame.
+    public bool SkipLead;
     // Position is a pixel BOUNDARY: scanning upward it is the found pixel's
     // coordinate (where the thing starts); scanning downward it is one past it
     // (an exclusive right/bottom bound). So window-right scanned in from the
@@ -215,6 +224,10 @@ public sealed class GfsSceneScorer {
                         if (e.Open && first) { found.Add(step > 0 ? i : i + 1); opened++; }
                         break;
                     }
+                }
+                if (e.SkipLead && !e.Until && !seen) {
+                    if (near) { first = false; continue; }
+                    seen = true;
                 }
                 first = false;
                 if (near != e.Until) { found.Add(step > 0 ? i : i + 1); break; }
@@ -690,6 +703,9 @@ function New-FrameLabSceneEdge {
         [int]$Ground = -1,
         [int[]]$Skip = @(),
         [int[]]$Stop = @(),
+        # T4290: cross a leading run of -Color before looking for it (see
+        # GfsEdge.SkipLead); a stop-at-Color edge only.
+        [switch]$SkipLead,
         [int]$Tol = 8
     )
     Import-FrameLabScene
@@ -705,6 +721,10 @@ function New-FrameLabSceneEdge {
         $e.Shade = $Shade
     }
     if ($Ground -ge 0) { $e.Ground = $Ground; $e.Skip = [int[]]$Skip; $e.Stop = [int[]]$Stop }
+    if ($SkipLead) {
+        if ($Backdrop -or $Until -or $Ground -ge 0) { throw "New-FrameLabSceneEdge: -SkipLead is for an edge scanned until it meets -Color ($Name)" }
+        $e.SkipLead = $true
+    }
     if ($CarryX) { $e.CarryX = $CarryX }
     if ($CarryY) { $e.CarryY = $CarryY }
     if ($CarryX2) { if (-not $CarryX) { throw "New-FrameLabSceneEdge: -CarryX2 needs -CarryX ($Name)" }; $e.CarryX2 = $CarryX2 }

@@ -205,9 +205,9 @@ the launch default), so a cell's frames do not change with that default.
 #>
 function Get-FrameLabSidebarPref([string]$Sidebar) {
     switch ($Sidebar) {
-        'expanded' { return '1 0 240 0' }
-        'rail'     { return '0 0 240 0' }
-        'hidden'   { return '0 1 240 0' }
+        'expanded' { return "1 0 $($script:FrameLabSidebarWidthDip) 0" }
+        'rail'     { return "0 0 $($script:FrameLabSidebarWidthDip) 0" }
+        'hidden'   { return "0 1 $($script:FrameLabSidebarWidthDip) 0" }
     }
     throw "Get-FrameLabSidebarPref: unknown sidebar '$Sidebar'"
 }
@@ -405,7 +405,11 @@ The geometry a gesture and a scene need, from what the launcher read back
   Divider   between pane 1 and its right-hand neighbour, when there is one
   Sidebar   its draggable edge: the gutter's middle when there is a gutter
             between it and the first pane, else just inside its trailing
-            edge (2 px expanded, 6 DIP on the rail - the card's margin)
+            edge (2 px expanded, 6 DIP on the rail - the card's margin).
+            Expanded, it also carries MinEdgeX/MaxEdgeX: where the edge sits
+            at the panel's min and max width, from -SidebarWidthDip (the
+            width the cell started at) - the travel a drag must stay inside
+            (T4290)
 #>
 function New-FrameLabLiveGeometry {
     param(
@@ -414,7 +418,8 @@ function New-FrameLabLiveGeometry {
         [Parameter(Mandatory = $true)][object[]]$Panes,
         $Sidebar = $null,
         [double]$Scale = 1.0,
-        [string]$Mode = 'expanded'
+        [string]$Mode = 'expanded',
+        [double]$SidebarWidthDip = $script:FrameLabSidebarWidthDip
     )
     $w = [pscustomobject]@{ X = [int]$Window.X; Y = [int]$Window.Y; W = [int]$Window.W; H = [int]$Window.H }
     $geo = [ordered]@{
@@ -441,6 +446,10 @@ function New-FrameLabLiveGeometry {
         $gap = $firstX - $sr
         $edge = $(if ($gap -ge 4) { $sr + [int]($gap / 2) } elseif ($Mode -eq 'rail') { $sr - (Get-TestChromeDip 6 $Scale) } else { $sr - 2 })
         $geo.Sidebar = [pscustomobject]@{ EdgeX = $edge; Y0 = [int]$Sidebar.Y; Y1 = [int]$Sidebar.Y + [int]$Sidebar.H }
+        if ($Mode -eq 'expanded' -and $SidebarWidthDip -gt 0) {
+            $geo.Sidebar | Add-Member -NotePropertyName MinEdgeX -NotePropertyValue ($edge - (Get-TestChromeDip $SidebarWidthDip $Scale) + (Get-TestChromeDip $script:FrameLabSidebarMinDip $Scale))
+            $geo.Sidebar | Add-Member -NotePropertyName MaxEdgeX -NotePropertyValue ($edge + (Get-TestChromeDip $script:FrameLabSidebarMaxDip $Scale) - (Get-TestChromeDip $SidebarWidthDip $Scale))
+        }
     }
     return [pscustomobject]$geo
 }

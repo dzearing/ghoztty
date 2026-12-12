@@ -77,6 +77,19 @@ $script:FrameLabMatrixAxes = [ordered]@{
 # cell is listed and blocked rather than run as if it had stalled.
 $script:FrameLabStallKnob = $null
 
+# T4290: the expanded panel's width range (src/apprt/win32/pane_sidebar.zig
+# min_width_dip / max_width_dip; frame-lab-catalogue.ps1 reads them back and
+# fails if these drift) and the width every lab cell starts at (the pref the
+# driver writes). A sidebar-edge drag that runs past either end measures the
+# clamp, not the motion: the first live run pinned the edge at the max for 39
+# refreshes of a 240 px leg that had 175 px of room. Past the min the drag
+# tucks the panel into the rail instead.
+$script:FrameLabSidebarMinDip = 180
+$script:FrameLabSidebarMaxDip = 380
+$script:FrameLabSidebarWidthDip = 240
+# How far short of either end the drag turns, so rounding never touches it.
+$script:FrameLabSidebarTravelMargin = 6
+
 <#
 The catalogue. Name, Kind (pointer|trigger), Track (the edge measured: an axis
 plus what it is), Needs (layout conditions) and, for a trigger, Driver - the
@@ -164,8 +177,11 @@ A pointer gesture from the scene's geometry (all physical pixels):
   Caption  y of a caption point clear of the tab strip and the buttons, and
            CaptionX for x (defaults to the window's middle)
   Divider  @{ X; Y0; Y1 }         a vertical divider (a split scene)
-  Sidebar  @{ EdgeX; Y0; Y1 }     the sidebar's draggable edge
-  Inset    how far inside an edge the resize hit zone is grabbed (default 3)
+  Sidebar  @{ EdgeX; Y0; Y1 }     the sidebar's draggable edge; with MinEdgeX
+                                  and MaxEdgeX (where the panel's width
+                                  clamps) the drag goes the roomier way and
+                                  turns short of the clamp (T4290)
+  Inset   how far inside an edge the resize hit zone is grabbed (default 3)
 
 -Amplitude is how far each leg moves (px), -Legs (even) how many, -LegMs how
 long each takes. Returns Path, Axis, Track, GrabOffset (pointer minus edge at
@@ -237,8 +253,17 @@ function Get-FrameLabGesture {
             if (-not $s) { throw 'Get-FrameLabGesture: sidebar-edge needs Geometry.Sidebar (a scene with a sidebar)' }
             $gx = [int]$s.EdgeX; $gy = [int](($s.Y0 + $s.Y1) / 2)
             $axis = 'x'; $track = 'sidebar-edge'; $grab = 0
+            $dir = 1
+            if ($null -ne $s.MinEdgeX -and $null -ne $s.MaxEdgeX) {
+                $roomR = [int]$s.MaxEdgeX - $gx - $script:FrameLabSidebarTravelMargin
+                $roomL = $gx - [int]$s.MinEdgeX - $script:FrameLabSidebarTravelMargin
+                if ($roomL -gt $roomR) { $dir = -1 }
+                $room = [math]::Max($roomL, $roomR)
+                if ($room -lt 16) { throw "Get-FrameLabGesture: sidebar-edge has $room px of travel inside the panel's width range (edge $gx, $($s.MinEdgeX)..$($s.MaxEdgeX))" }
+                $Amplitude = [math]::Min($Amplitude, $room)
+            }
             [void]$b.MoveTo($gx, $gy).Hold($SettleMs).Press().Hold($SettleMs)
-            $shuttleAt = $b.Count; [void]$b.Shuttle($gx + $Amplitude, $gy, $Legs, $LegMs); $shuttleEnd = $b.Count - 1
+            $shuttleAt = $b.Count; [void]$b.Shuttle($gx + $dir * $Amplitude, $gy, $Legs, $LegMs); $shuttleEnd = $b.Count - 1
         }
         'caption-dblclick' {
             # Maximize, settle, restore: two double-clicks. Scored for bleed

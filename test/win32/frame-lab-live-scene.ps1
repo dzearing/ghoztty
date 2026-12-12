@@ -840,6 +840,45 @@ try {
             $cwhy.Count -eq 0 -and $rn.Failing -and $rn.Classes() -match 'B6') "calibrate=$($cwhy -join '; ') classes=$($rn.Classes())"
     }
 
+    # ---- K. content narrower than its pane (T4290) -----------------------------
+    ''
+    'K. the sidebar edge is found when the content has not caught up with a growing pane'
+    # The real app (2026-12-12 live run, cell007): the sidebar's edge colour
+    # is the window background, which is also the pane's padding - and a pane
+    # that grew under a sidebar drag shows its program's old, narrower grid
+    # with background past it. The scan starts inside the still frame's card,
+    # which is now that strip.
+    # Its padding is 3 px, as the real app's is (the still's ring-left is the
+    # edge, within ExpectTol of the pane's left).
+    $keepEdge = $SbEdge; $keepPad = $PadPx
+    $SbEdge = $Pad; $PadPx = 3
+    try {
+        $wk = Get-World 900 600 1 1 200
+        $tk = New-TestCell 'sidebar-edge' $wk
+        $ks = $tk.Scene.Scorer
+        $kk = $(if ($ks) { $ks.EdgeIndex('sidebar-edge') } else { -1 })
+        Assert 'K1 a sidebar edge in the padding colour calibrates, scanned with SkipLead' ($tk.Scene.Ok -and $kk -ge 0 -and $ks.Edges[$kk].SkipLead) "ok=$($tk.Scene.Ok) $($tk.Scene.Reasons -join '; ') k=$kk"
+        if ($tk.Scene.Ok) {
+            # The sidebar narrows 0..60 px, the content keeps the still's grid
+            # (Plant B2 against the still world): a strip of padding colour
+            # up to 60 px wide past the content's right ring.
+            $bad = @(); $far = 0
+            foreach ($k in 0..6) {
+                $w = Get-World 900 600 1 1 (200 - 10 * $k)
+                $f = New-WorldFrame $w $tk.Cap 'B2' $wk
+                $got = $ks.LocateAll($f)[$kk]
+                $want = $w.X0 + $PadPx - $tk.Cap.X
+                if ($got -ne $want) { $bad += "#$k sidebar-edge=$got want $want" }
+                if ($k -eq 6) {
+                    $ks.Edges[$kk].SkipLead = $false
+                    try { $far = $ks.LocateAll($f)[$kk] - $want } finally { $ks.Edges[$kk].SkipLead = $true }
+                }
+            }
+            Assert 'K2 the content 0-60 px narrower than its pane: the edge is the content''s left ring on every frame (the stale size is the card''s B2 to score, not a 730 px jump of the edge)' ($bad.Count -eq 0) ($bad | Select-Object -First 3)
+            Assert 'K3 negative control: without SkipLead the scan stops in the strip past the content - hundreds of px right of the edge, the 2026-12-11 run''s 730 px steps' ($far -gt 300) "offset=$far"
+        }
+    } finally { $SbEdge = $keepEdge; $PadPx = $keepPad }
+
     Complete-TestBody
 }
 finally { }

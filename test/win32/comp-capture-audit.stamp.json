@@ -1,9 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-11T04:28:28-08:00",
-    "commit":  "017f63ff42",
+    "generated":  "2026-12-12T00:29:35-08:00",
+    "commit":  "263ee51cb2",
     "uncommitted":  [
+                        "test/win32/frame-lab.ps1",
+                        "test/win32/frame-lab-catalogue.ps1",
                         "test/win32/frame-lab-live-scene.ps1"
                     ],
     "files":  {
@@ -193,11 +195,11 @@
                   "test/win32/fork-identity.ps1":  "df30a89bb4f346f495f6c7ab761ed0e43bb6345750252150eb6059cf8b2c6c28",
                   "test/win32/frame-capture.ps1":  "0f406149133b370c728969e4c9799b1267666cbf2ca14f394cd5e117f0fc5070",
                   "test/win32/frame-clock.ps1":  "13ca72073810fb9b5d0eca9ca7972be167c572ed0fdbe749f7fb31dc9bb2da57",
-                  "test/win32/frame-lab.ps1":  "b245d1613acc8a6b716a86b15151cf59f39bdf03739af83bd70108d92cf52621",
+                  "test/win32/frame-lab.ps1":  "17c248cb297081386c999ee040baa16b8abafa0f902a85b2f25c6f337daf01bf",
                   "test/win32/frame-lab-card.ps1":  "2a1f0d5494a615a7eef2363b67e330be8c3fbba79f52f59fc76d72a6373ce7cd",
-                  "test/win32/frame-lab-catalogue.ps1":  "1a16b767b2243eef1d234f53538e958c42bf77fcd2365d7690573ea3228d5703",
+                  "test/win32/frame-lab-catalogue.ps1":  "805116e223cbabfd2b827d32b602e7575f03308dc11ac07145e51b6e370feb00",
                   "test/win32/frame-lab-input.ps1":  "de579a3748a6137b0a2c9a6f6f098825ec89d9c66dff2fb316e9fcfe66a6f3ad",
-                  "test/win32/frame-lab-live-scene.ps1":  "3ab7c0029c2237ed0e5db12e7f88c1c3f8ca52ad73463943ac18c25ba1aaa1b7",
+                  "test/win32/frame-lab-live-scene.ps1":  "5d0fd1b846997816f542a7bd9595cc1bed752f5b11a9d2789c7add4fa0df43b0",
                   "test/win32/frame-lab-report.ps1":  "9f7ce85fc50f0d79f3f521a26ba353736e3afea07cb1b2c3e983ee12d824edf6",
                   "test/win32/frame-lab-scene.ps1":  "2ed3fdcc10b378d720a4ef23d95bbcc1a58cd9eaddb2f920dc625a163ade0f8a",
                   "test/win32/frame-pacing.ps1":  "ec9c2000e0640d4d87326988c059e018d650a146ae965875ee56179d3e6b5eb5",
