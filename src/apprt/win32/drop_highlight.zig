@@ -48,6 +48,10 @@ pub const Kind = enum {
     /// promising it as a wash over the content area would say "it lands here"
     /// about an area the drop is about to replace entirely.
     new_tab,
+    /// The dragged pane will become a TAB of the place whose header it is
+    /// over (T4277), at this seam among that header's tabs: an insertion
+    /// caret, like `new_tab`'s in the window's strip.
+    tab_slot,
     /// The dragged pane will become a WINDOW OF ITS OWN, and this rect is
     /// where that window lands (T1538). A footprint, like `split` and
     /// `top_level` — the window is about to exist and the user is entitled to
@@ -210,6 +214,7 @@ pub fn forTarget(target: ?Target, ctx: Context) ?Highlight {
             };
         },
         .reorder => |s| .{ .rect = s.caret, .kind = .reorder },
+        .tab => |s| .{ .rect = s.caret, .kind = .tab_slot },
         .insert => |s| .{ .rect = s.landing, .kind = .insert, .seams = s.layout },
         .sidebar_order => |s| .{
             .rect = listCaret(ctx.list_rows, ctx.dragged, s.index, ctx.scale) orelse return null,

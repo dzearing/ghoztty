@@ -5845,6 +5845,9 @@ pub const RearrangeDrag = struct {
         swap: struct { pane: pane_id.Buf },
         top_level: struct { side: pane_drop.Side },
         new_tab: struct { index: usize },
+        /// Released on a pane header (T4277, Mac `.tab`): a tab of the place
+        /// whose pane on show is `anchor`, at `index` in its tab order.
+        tab: struct { anchor: pane_id.Buf, index: usize },
         /// Released over nothing: the pane becomes a window of its own, with
         /// its frame at this screen rect (T1538).
         new_window: drop_highlight.Rect,
@@ -6026,6 +6029,7 @@ fn ownedDrop(
         .swap => |sp| .{ .swap = .{ .pane = copyPaneId(sp.pane) orelse return null } },
         .top_level => |sp| .{ .top_level = .{ .side = sp.side } },
         .new_tab => |sp| if (honoured) .{ .new_tab = .{ .index = sp.index } } else null,
+        .tab => |sp| .{ .tab = .{ .anchor = copyPaneId(sp.anchor) orelse return null, .index = sp.index } },
         .new_window => null,
         .stash => |sp| if (honoured) .{ .stash = .{ .index = sp.index } } else null,
         .sidebar_order => |sp| .{ .sidebar_order = .{ .index = sp.index } },
@@ -6470,6 +6474,7 @@ fn dropCandidateFor(
         gap.ids,
         gap.dividers,
     );
+    const nh = win.dropHeaders(slots[0..n], origin, gap);
     const strip = win.dropStrip(origin, tabs);
     var frame: ?pane_drop.Rect = null;
     if (win.hwnd) |h| {
@@ -6497,7 +6502,51 @@ fn dropCandidateFor(
         .tray_top = if (sidebar) |g| g.tray_top else null,
         .window_tiles = if (sidebar) |g| g.tiles else &.{},
         .dividers = gap.dividers[0..nd],
+        .headers = gap.headers[0..nh],
     };
+}
+
+/// The pane headers of `slots` as tab drop targets (T4277, Mac
+/// `PaneHeaderMarker`), written into `gap`'s header buffers: one per place
+/// on show - a tab behind another has no header of its own - with its tabs
+/// where they rest, or its title as the one tab of a lone place. Only the
+/// pane-header style has them; a header that does not fit the buffers is not
+/// a target, the failure that costs nothing.
+fn dropHeaders(win: *Window, slots: []const PaneSlot, origin: w32.POINT, gap: GapBuffers) usize {
+    if (win.headerStyle() != .pane or win.tab_count == 0) return 0;
+    var nh: usize = 0;
+    var nt: usize = 0;
+    for (slots) |slot| {
+        if (nh >= gap.headers.len) break;
+        if (pane_tabs.isHidden(slot.view)) continue;
+        if (win.isStackMinimized(win.active_tab, slot.view)) continue;
+        const l = win.rearrangeHeaderFor(slot.rect) orelse continue;
+        var ht: HeaderTabs = .{};
+        win.paneHeaderTabs(slot.view, l, &ht);
+        const first = nt;
+        if (ht.n == 0) {
+            if (nt >= gap.header_tabs.len) break;
+            const st = rearrange_header.tabStrip(l, win.rearrangeMetrics());
+            gap.header_tabs[nt] = toDropRect(.{ .left = st.left, .top = st.top, .right = st.right, .bottom = st.bottom }, origin);
+            gap.header_ids[nt] = slot.view.paneId();
+            nt += 1;
+        } else {
+            if (nt + ht.n > gap.header_tabs.len) break;
+            for (ht.tabs[0..ht.n], ht.views[0..ht.n]) |tb, v| {
+                gap.header_tabs[nt] = toDropRect(.{ .left = tb.box.left, .top = tb.box.top, .right = tb.box.right, .bottom = tb.box.bottom }, origin);
+                gap.header_ids[nt] = v.paneId();
+                nt += 1;
+            }
+        }
+        gap.headers[nh] = .{
+            .band = toDropRect(.{ .left = l.band.left, .top = l.band.top, .right = l.band.right, .bottom = l.band.bottom }, origin),
+            .tabs = gap.header_tabs[first..nt],
+            .ids = gap.header_ids[first..nt],
+            .shown = slot.view.paneId(),
+        };
+        nh += 1;
+    }
+    return nh;
 }
 
 /// The scratch one candidate's dividers live in (T2704): a pane id per leaf
@@ -6505,6 +6554,11 @@ fn dropCandidateFor(
 const GapBuffers = struct {
     ids: [][]const u8,
     dividers: []pane_drop.Divider,
+    /// The pane headers as tab targets (T4277): one per place on show, and
+    /// the flat run of every header's tab rects and pane ids they slice.
+    headers: []pane_drop.Header = &.{},
+    header_tabs: []pane_drop.Rect = &.{},
+    header_ids: [][]const u8 = &.{},
 };
 
 fn paneViewId(view: *PaneView) []const u8 {
@@ -6686,6 +6740,13 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
     var own_dividers: [MAX_DRAG_NODES]pane_drop.Divider = undefined;
     var other_gap_ids: [MAX_DROP_WINDOWS][MAX_DROP_PANES][]const u8 = undefined;
     var other_dividers: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.Divider = undefined;
+    // The pane headers as tab targets (T4277).
+    var own_headers: [MAX_DRAG_NODES]pane_drop.Header = undefined;
+    var own_header_tabs: [MAX_DRAG_NODES]pane_drop.Rect = undefined;
+    var own_header_ids: [MAX_DRAG_NODES][]const u8 = undefined;
+    var other_headers: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.Header = undefined;
+    var other_header_tabs: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.Rect = undefined;
+    var other_header_ids: [MAX_DROP_WINDOWS][MAX_DROP_PANES][]const u8 = undefined;
 
     var cands: [MAX_DROP_WINDOWS + 1]pane_drop.Candidate = undefined;
     var cand_windows: [MAX_DROP_WINDOWS + 1]*Window = undefined;
@@ -6697,6 +6758,9 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
     if (dropCandidateFor(self, d.self_depth, &own_slots, &own_rects, &own_tabs, &own_stash, &own_list, &own_tiles, .{
         .ids = &own_gap_ids,
         .dividers = &own_dividers,
+        .headers = &own_headers,
+        .header_tabs = &own_header_tabs,
+        .header_ids = &own_header_ids,
     })) |c| {
         cands[n] = c;
         cand_windows[n] = self;
@@ -6719,7 +6783,13 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
             &other_stash[i],
             &other_list[i],
             &other_tiles[i],
-            .{ .ids = &other_gap_ids[i], .dividers = &other_dividers[i] },
+            .{
+                .ids = &other_gap_ids[i],
+                .dividers = &other_dividers[i],
+                .headers = &other_headers[i],
+                .header_tabs = &other_header_tabs[i],
+                .header_ids = &other_header_ids[i],
+            },
         )) |c| {
             cands[n] = c;
             cand_windows[n] = win;
@@ -6749,7 +6819,13 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
                         &other_stash[i],
                         &other_list[i],
                         &other_tiles[i],
-                        .{ .ids = &other_gap_ids[i], .dividers = &other_dividers[i] },
+                        .{
+                            .ids = &other_gap_ids[i],
+                            .dividers = &other_dividers[i],
+                            .headers = &other_headers[i],
+                            .header_tabs = &other_header_tabs[i],
+                            .header_ids = &other_header_ids[i],
+                        },
                     )) |c| cands[ci] = c;
                 }
             }
@@ -7290,6 +7366,12 @@ fn commitRearrangeDrop(
         return;
     }
 
+    // A pane header (T4277): a tab of that place, in this tab's tree.
+    if (drop == .tab and source_tab == dest_tab) {
+        self.commitTabDrop(view, source_tab, drop.tab.anchor, drop.tab.index);
+        return;
+    }
+
     if (source_tab != dest_tab) {
         self.commitCrossTabDrop(view, source_tab, at, dest_tab, drop, null);
         return;
@@ -7375,7 +7457,7 @@ fn commitRearrangeDrop(
             break :blk insertIntoGap(alloc, &removed, view, ins) orelse return;
         },
         // All handled above, before the same-tab path is even chosen.
-        .new_tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => unreachable,
+        .new_tab, .tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => unreachable,
     };
 
     // Swap-then-release (T1356), the rule every other tree mutation follows.
@@ -7393,6 +7475,68 @@ fn commitRearrangeDrop(
     if (focus != view) log.info("pane drop swapped into a strip's place; still folded", .{});
     self.tab_active_pane[source_tab] = focus;
     self.finishRearrangeDropFocusing(view, focus);
+}
+
+/// A pane header drop in the tab the pane is in (T4277, Mac
+/// `PaneMoveCoordinator.tab`): `view` becomes a tab of `anchor`'s place at
+/// drop index `index`, on show with the caret. Along its own strip it only
+/// reorders (Mac `movingTab`), which leaves the tree as it is.
+fn commitTabDrop(self: *Window, view: *PaneView, tab: usize, anchor_id: pane_id.Buf, index: usize) void {
+    const alloc = self.app.core_app.alloc;
+    const anchor = self.paneById(tab, &anchor_id) orelse return;
+    if (pane_tabs.inGroup(view) and view.tab_group == anchor.tab_group) {
+        const k = pane_tabs.tabIndex(self.tab_trees[tab], view) orelse return;
+        // `index` counts the dragged tab in its old place.
+        const to = if (index > k) index - 1 else index;
+        pane_tabs.moveTab(self.tab_trees[tab], view, to) catch |err| {
+            log.err("tab reorder failed: {}", .{err});
+            return;
+        };
+        log.info("pane tab reordered pane={s} {d}->{d}", .{ view.paneId(), k, to });
+    } else {
+        const new_tree = pane_tabs.tab(self.tab_trees[tab], alloc, view, anchor, index, true) catch |err| {
+            log.err("tab drop failed: {}", .{err});
+            // Marks may have moved before the failure (`pane_tabs.tab`).
+            pane_tabs.normalize(&self.tab_trees[tab]);
+            return;
+        };
+        // Swap-then-release (T1356).
+        var old_tree = self.tab_trees[tab];
+        self.tab_trees[tab] = new_tree;
+        old_tree.deinit();
+        log.info("pane dropped on a header became a tab pane={s} anchor={s} index={d}", .{ view.paneId(), anchor.paneId(), index });
+    }
+    pane_tabs.activate(self.tab_trees[tab], view);
+    self.tab_active_pane[tab] = view;
+    self.finishRearrangeDropFocusing(view, view);
+}
+
+/// `view` out of `src` (handle `at`) and into `dst` as a tab of `anchor`'s
+/// place at `index`, on show (T4277): the cross-tab and cross-window header
+/// drop. Its old group hands "on show" to its neighbour first, and a group it
+/// leaves with one member dissolves. Null, logged, when either tree could not
+/// be made; both inputs are then untouched.
+fn tabAcross(
+    alloc: Allocator,
+    src: *SplitTree(PaneView),
+    at: SplitTree(PaneView).Node.Handle,
+    dst: *SplitTree(PaneView),
+    view: *PaneView,
+    anchor: *PaneView,
+    index: usize,
+) ?struct { source: SplitTree(PaneView), dest: SplitTree(PaneView) } {
+    pane_tabs.leave(src.*, view);
+    var new_src = src.remove(alloc, at) catch |err| {
+        log.err("tab drop remove failed: {}", .{err});
+        return null;
+    };
+    pane_tabs.normalize(&new_src);
+    const new_dst = pane_tabs.tab(dst.*, alloc, view, anchor, index, true) catch |err| {
+        log.err("tab drop failed: {}", .{err});
+        new_src.deinit();
+        return null;
+    };
+    return .{ .source = new_src, .dest = new_dst };
 }
 
 /// `base` with `view` in the gap of the divider `ins` names (T2704, Mac
@@ -7769,6 +7913,13 @@ fn commitCrossTabDrop(
                 return;
             };
         },
+        // A pane header (T4277): out of its own place, a tab of that one.
+        .tab => |tb| {
+            const anchor = self.paneById(dest_tab, &tb.anchor) orelse return;
+            const r = tabAcross(alloc, src, at, dst, view, anchor, tb.index) orelse return;
+            new_src = r.source;
+            new_dst = r.dest;
+        },
         // All handled by the caller, which never reaches this path with one.
         .new_tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => unreachable,
     }
@@ -7966,6 +8117,13 @@ fn commitCrossWindowDrop(
                 new_dst.deinit();
                 return;
             };
+        },
+        // A pane header (T4277): a tab of that place, in the other window.
+        .tab => |tb| {
+            const anchor = dest.paneById(dest_tab, &tb.anchor) orelse return;
+            const r = tabAcross(alloc, src, at, dst, view, anchor, tb.index) orelse return;
+            new_src = r.source;
+            new_dst = r.dest;
         },
         .new_tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => unreachable,
     }

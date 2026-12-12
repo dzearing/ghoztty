@@ -130,7 +130,9 @@ pub fn apply(
             const item: Tree.Node.Handle = @enumFromInt(index);
             return .{ .moved = try rest.split(alloc, item, direction(Tree, s.side), split_ratio, &leaf) };
         },
-        .new_tab, .new_window, .stash, .sidebar_order, .join_window, .tile => return .not_here,
+        // A header drop (T4277) is win32's until the Linux half lands: no
+        // header is a candidate here, so none resolves to it.
+        .new_tab, .tab, .new_window, .stash, .sidebar_order, .join_window, .tile => return .not_here,
     }
 }
 
@@ -205,7 +207,7 @@ pub fn applyArriving(
             errdefer new_dest.deinit();
             return .{ .moved = .{ .source = try @constCast(source).remove(alloc, at), .dest = new_dest } };
         },
-        .new_tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => return .not_here,
+        .new_tab, .tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => return .not_here,
     }
 }
 

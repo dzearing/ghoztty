@@ -2226,6 +2226,22 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4277: a pane dropped on another pane's HEADER becomes a tab of that
+    # place (Mac `.tab`). The resolver's header target, the tab model that
+    # takes the pane in, and the window that measures the headers and commits.
+    [pscustomobject]@{
+        Name   = 'pane-tab-drop'
+        Script = 'test\win32\pane-tab-drop.ps1'
+        Stamp  = 'test\win32\pane-tab-drop.stamp.json'
+        Covers = @(
+            'test\win32\pane-tab-drop.ps1',
+            'src\apprt\win32\pane_drop.zig',
+            'src\apprt\win32\pane_tabs.zig',
+            'src\apprt\win32\pane_header_tabs.zig',
+            'src\apprt\win32\drop_highlight.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T1538: the drops that leave the WINDOW you are looking at - a pane into
     # another window, and the header button that gives one a window of its own.
     # Two files beyond the set above, because a relocation is the first thing

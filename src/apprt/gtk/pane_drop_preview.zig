@@ -59,7 +59,7 @@ pub fn look(hl: Highlight) ?Look {
             .glyph = false,
         },
         .swap => .{ .kind = swap_class, .seam = null, .glyph = true },
-        .new_tab, .new_window, .stash, .stash_slot, .reorder, .sidebar_order => null,
+        .new_tab, .tab_slot, .new_window, .stash, .stash_slot, .reorder, .sidebar_order => null,
     };
 }
 

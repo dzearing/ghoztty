@@ -131,9 +131,16 @@ pub const Target = union(enum) {
         landing: Rect,
     },
 
+    /// Make the pane a tab of the place whose header is under the pointer
+    /// (T4277, Mac `.tab`): at `index` in that place's tab order, beside
+    /// `anchor`, the pane on show there. `caret` is where the slot draws, in
+    /// screen coordinates.
+    tab: struct { window: WindowRef, anchor: []const u8, index: usize, caret: Rect },
+
     /// The window this target lands in, or null for a brand new one.
     pub fn window(self: Target) ?WindowRef {
         return switch (self) {
+            .tab => |s| s.window,
             .insert => |s| s.window,
             .split => |s| s.window,
             .swap => |s| s.window,
@@ -216,6 +223,26 @@ pub const Candidate = struct {
 
     /// The dividers between its panes (T2704), from `dividerFor`.
     dividers: []const Divider = &.{},
+
+    /// The pane headers of the places on show (T4277), each a drop target
+    /// that makes the dragged pane a tab there. Only places on show: no
+    /// hidden tab's, stashed or minimized pane's header.
+    headers: []const Header = &.{},
+};
+
+/// One place's pane header as a tab drop target (T4277, Mac
+/// `PaneHeaderMarker`), in screen coordinates.
+pub const Header = struct {
+    /// The whole header band: where the pointer means this place's tabs.
+    band: Rect,
+    /// Its tabs where they REST, in tab order - a place of one pane is one
+    /// tab, its title. The drop index is read against these, never against
+    /// tabs sliding aside, so it cannot oscillate.
+    tabs: []const Rect,
+    /// The pane of each tab, in the same order.
+    ids: []const []const u8,
+    /// The pane on show in the place: the one a new tab joins beside.
+    shown: []const u8,
 };
 
 /// A rail tile standing for another window tab (T2449), in screen coordinates.
@@ -456,6 +483,15 @@ pub fn resolve(
     // not a request for a window of its own, it is a miss.
     if (!contentHit(candidate, point)) return null;
 
+    // A pane header makes the pane a tab there (T4277, Mac: `.tab` resolves
+    // before the window's edge band, which runs across the top row's
+    // headers). On a header the answer is the header's, even when it is
+    // "nothing": dropped back where it already is.
+    for (candidate.headers) |hd| {
+        if (!hd.band.contains(point)) continue;
+        return headerTarget(candidate.window, hd, point, dragged, metrics);
+    }
+
     // The window edge beats the pane under it. Dropping at the very edge of a
     // window reads as "put it down the whole side", which a pane's own
     // half-split cannot express.
@@ -501,6 +537,52 @@ pub fn resolve(
             .side = side,
         } },
     };
+}
+
+/// Where in `tabs` a pane dropped at `x` joins (T4277, Mac): before the
+/// first tab whose middle is right of the pointer, else at the end. `tabs`
+/// are where they REST, so the answer depends on the pointer alone.
+pub fn headerIndexAt(tabs: []const Rect, x: i32) usize {
+    for (tabs, 0..) |r, i| {
+        if (x < r.left + @divFloor(r.width(), 2)) return i;
+    }
+    return tabs.len;
+}
+
+/// The tab drop `point` means on header `hd`, or null when it would leave
+/// the pane where it is: its own place's header, either side of its own
+/// tab (Mac: dropped back where it is, nothing happens and no slot shows).
+pub fn headerTarget(
+    window: WindowRef,
+    hd: Header,
+    point: Point,
+    dragged: []const u8,
+    metrics: Metrics,
+) ?Target {
+    if (hd.tabs.len == 0 or hd.tabs.len != hd.ids.len) return null;
+    const index = headerIndexAt(hd.tabs, point.x);
+    for (hd.ids, 0..) |id, k| {
+        if (!pane_id.eql(id, dragged)) continue;
+        // A lone place's own header: there is nothing to be a tab of.
+        if (hd.ids.len == 1) return null;
+        if (index == k or index == k + 1) return null;
+    }
+    return .{ .tab = .{
+        .window = window,
+        .anchor = hd.shown,
+        .index = index,
+        .caret = headerCaret(hd, index, metrics),
+    } };
+}
+
+/// The slot's caret for a drop at `index` of `hd`: a bar the band's height,
+/// centred on the seam before tab `index` (after the last tab when it
+/// appends).
+pub fn headerCaret(hd: Header, index: usize, metrics: Metrics) Rect {
+    const seam = if (index < hd.tabs.len) hd.tabs[index].left else hd.tabs[hd.tabs.len - 1].right;
+    const w = metrics.slot_caret;
+    const left = seam - @divFloor(w, 2);
+    return .{ .left = left, .top = hd.band.top, .right = left + w, .bottom = hd.band.bottom };
 }
 
 /// The tab currently under the pointer, for T1532's long-hover timer that
@@ -2084,4 +2166,110 @@ test "Target.window answers for a reorder and a tile" {
     try testing.expectEqual(@as(?WindowRef, 4), r.window());
     const t: Target = .{ .tile = test_screen };
     try testing.expectEqual(@as(?WindowRef, null), t.window());
+}
+
+// ---------------------------------------------------------------------------
+// Drag to a tab (T4277)
+
+const hdr_ids = [_][]const u8{
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "cccccccccccccccccccccccccccccccccccc",
+};
+const hdr_tabs = [_]Rect{
+    .{ .left = 10, .top = 0, .right = 110, .bottom = 28 },
+    .{ .left = 110, .top = 0, .right = 210, .bottom = 28 },
+};
+
+/// A left pane holding two tabs (a on show, b behind) and a lone right
+/// pane c, each with a 28px header.
+fn tabbedCandidate() Candidate {
+    const S = struct {
+        const panes = [_]PaneRect{
+            .{ .id = hdr_ids[0], .rect = .{ .left = 0, .top = 0, .right = 500, .bottom = 800 } },
+            .{ .id = hdr_ids[2], .rect = .{ .left = 500, .top = 0, .right = 1000, .bottom = 800 } },
+        };
+        const lone_tabs = [_]Rect{.{ .left = 510, .top = 0, .right = 900, .bottom = 28 }};
+        const headers = [_]Header{
+            .{
+                .band = .{ .left = 0, .top = 0, .right = 500, .bottom = 28 },
+                .tabs = &hdr_tabs,
+                .ids = hdr_ids[0..2],
+                .shown = hdr_ids[0],
+            },
+            .{
+                .band = .{ .left = 500, .top = 0, .right = 1000, .bottom = 28 },
+                .tabs = &lone_tabs,
+                .ids = hdr_ids[2..3],
+                .shown = hdr_ids[2],
+            },
+        };
+    };
+    var c = twoPaneCandidate(&S.panes);
+    c.headers = &S.headers;
+    return c;
+}
+
+const elsewhere = "dddddddddddddddddddddddddddddddddddd";
+
+test "headerIndexAt: the first tab whose middle is right of the pointer (T4277)" {
+    try testing.expectEqual(@as(usize, 0), headerIndexAt(&hdr_tabs, 0));
+    try testing.expectEqual(@as(usize, 0), headerIndexAt(&hdr_tabs, 59));
+    try testing.expectEqual(@as(usize, 1), headerIndexAt(&hdr_tabs, 60));
+    try testing.expectEqual(@as(usize, 1), headerIndexAt(&hdr_tabs, 159));
+    try testing.expectEqual(@as(usize, 2), headerIndexAt(&hdr_tabs, 160));
+    try testing.expectEqual(@as(usize, 2), headerIndexAt(&hdr_tabs, 499));
+}
+
+test "a pane dropped on another place's header becomes a tab there, before the edge band (T4277)" {
+    const c = tabbedCandidate();
+    const m = Metrics.forScale(1.0);
+    // y=5 is inside the top edge band: the header outranks it.
+    const t = resolve(.{ .x = 150, .y = 5 }, &.{c}, elsewhere, m).?;
+    try testing.expect(t == .tab);
+    try testing.expectEqualStrings(hdr_ids[0], t.tab.anchor);
+    try testing.expectEqual(@as(usize, 1), t.tab.index);
+    // The caret sits on the seam before tab 1.
+    try testing.expect(t.tab.caret.left <= 110 and t.tab.caret.right > 110);
+    try testing.expectEqual(@as(i32, 0), t.tab.caret.top);
+    try testing.expectEqual(@as(i32, 28), t.tab.caret.bottom);
+    // Past the last tab's middle it appends.
+    try testing.expectEqual(@as(usize, 2), resolve(.{ .x = 400, .y = 10 }, &.{c}, elsewhere, m).?.tab.index);
+    // A lone place's header: its title is one tab.
+    const lone = resolve(.{ .x = 520, .y = 10 }, &.{c}, hdr_ids[0], m).?;
+    try testing.expect(lone == .tab);
+    try testing.expectEqualStrings(hdr_ids[2], lone.tab.anchor);
+    try testing.expectEqual(@as(usize, 0), lone.tab.index);
+    try testing.expectEqual(@as(usize, 1), resolve(.{ .x = 800, .y = 10 }, &.{c}, hdr_ids[0], m).?.tab.index);
+    // Below the header the pane's own zones answer as before.
+    try testing.expect(resolve(.{ .x = 250, .y = 400 }, &.{c}, elsewhere, m).? == .swap);
+}
+
+test "dropped back where it already is, a tab is no drop at all (T4277)" {
+    const c = tabbedCandidate();
+    const m = Metrics.forScale(1.0);
+    // Tab b (index 1) either side of itself: the seams 1 and 2.
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 100, .y = 10 }, &.{c}, hdr_ids[1], m));
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 300, .y = 10 }, &.{c}, hdr_ids[1], m));
+    // ...but before tab a it reorders.
+    const t = resolve(.{ .x = 20, .y = 10 }, &.{c}, hdr_ids[1], m).?;
+    try testing.expectEqual(@as(usize, 0), t.tab.index);
+    // A lone pane on its own header: nothing, wherever on it.
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 520, .y = 10 }, &.{c}, hdr_ids[2], m));
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 990, .y = 10 }, &.{c}, hdr_ids[2], m));
+}
+
+test "the tab index depends on the pointer alone, so it never oscillates (T4277)" {
+    // Sweeping right across a header the index only ever grows: it is read
+    // against resting tabs, never against tabs moved aside for the slot.
+    const c = tabbedCandidate();
+    const m = Metrics.forScale(1.0);
+    var last: usize = 0;
+    var x: i32 = 0;
+    while (x < 500) : (x += 1) {
+        const t = resolve(.{ .x = x, .y = 10 }, &.{c}, elsewhere, m).?;
+        try testing.expect(t.tab.index >= last);
+        last = t.tab.index;
+    }
+    try testing.expectEqual(@as(usize, 2), last);
 }
