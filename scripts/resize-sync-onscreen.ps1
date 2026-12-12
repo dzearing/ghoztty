@@ -42,7 +42,8 @@
 # Each step is posted to the window's own thread (SWP_ASYNCWINDOWPOS), where a
 # real drag's modal size loop runs; -CrossThread keeps the old shape.
 #
-# Timing (T2516): set GHOZTTY_RESIZE_TRACE=1 and the app logs a QPC stamp per
+# Timing (T2516): with GHOZTTY_RESIZE_TRACE=1 (this script's default since
+# T4286; -NoTrace turns it off) the app logs a QPC stamp per
 # top-level message and per phase of the layout pass (`resize trace ...`) and
 # what a fresh desk costs (`desk trace ...`); each film's frames.txt holds the
 # compose's QPC time (100 ns units), so the two line up frame by frame. For
@@ -84,7 +85,12 @@ param(
     # (~20 ms on the 2026-10-30 trace), which no app-side change can close
     # and which a real edge drag - the modal size loop runs on the window's
     # thread - never does.
-    [switch]$CrossThread
+    [switch]$CrossThread,
+    # T4286: the app runs with GHOZTTY_RESIZE_TRACE=1 by default, so every
+    # film can be lined up with resize-film-align.ps1 afterwards. The
+    # 2026-12-11 T2516 film ran without it and its residual bad frames could
+    # not be timed at all. -NoTrace films the untraced app.
+    [switch]$NoTrace
 )
 
 $ErrorActionPreference = 'Continue'
@@ -136,7 +142,7 @@ if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-sp
 if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-resize-sync-$PID" }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
-$knobs = 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION'
+$knobs = 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_RESIZE_TRACE'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -413,6 +419,8 @@ try {
     # A ghost sits under the user's windows, so the app would park its
     # renderer as occluded (T1951) after the first frame.
     $env:GHOZTTY_TEST_NO_OCCLUSION = '1'
+    if ($NoTrace) { Remove-Item env:GHOZTTY_RESIZE_TRACE -ErrorAction SilentlyContinue }
+    else { $env:GHOZTTY_RESIZE_TRACE = '1' }
     $err = Join-Path $OutDir 'stderr.txt'
     $app = Start-OnTestDesktop -Exe $Exe -Arguments @(
         '--config-default-files=false', '--session-persistence=false',
@@ -500,4 +508,5 @@ try {
 }
 
 "  films kept in $OutDir"
+if (-not $NoTrace) { "  align a drag's frames with its trace: powershell -NoProfile -File scripts\resize-film-align.ps1 -Dir $OutDir -Drag <drag>" }
 Exit-Verdict
