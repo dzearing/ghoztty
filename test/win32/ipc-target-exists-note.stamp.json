@@ -1,14 +1,14 @@
 {
     "guard":  "ipc-target-exists-note",
     "script":  "test/win32/ipc-target-exists-note.ps1",
-    "generated":  "2026-12-06T22:01:52-08:00",
-    "commit":  "eda434c8a3",
+    "generated":  "2026-12-12T12:01:38-08:00",
+    "commit":  "f7bf1f0efa",
     "uncommitted":  [
-
+                        "src/apprt/win32/IpcHandlers.zig"
                     ],
     "files":  {
                   "src/apprt/ipc/server.zig":  "b1fd2345bb0978e48b30abba7d11990f03f1f4a0c055c5e4e2bfefe93450d5ae",
-                  "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
+                  "src/apprt/win32/IpcHandlers.zig":  "2384e07cfc35a8fddc4d6efce2d6c8e638c3036111b99b948f8d6b1d9b302b19",
                   "src/cli/new_window.zig":  "ef5747fcde8d95151f26ac4018768725255fc51b0ff3864ab8c27e2a8d24b863",
                   "src/cli/verb_flags.zig":  "c69bc8244c20ef85e5251f960267614d577a1391609ee20bbbcbdc1365703dcc",
                   "src/os/ipc_client.zig":  "b90cfaf1bb3298b3bb7ff3be1d9f8447e127d7104872f34fa034c77990085348",

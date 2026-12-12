@@ -1,14 +1,14 @@
 {
     "guard":  "stash-recovery",
     "script":  "test/win32/stash-recovery.ps1",
-    "generated":  "2026-12-10T23:06:39-08:00",
-    "commit":  "4462e85109",
+    "generated":  "2026-12-12T12:00:06-08:00",
+    "commit":  "f7bf1f0efa",
     "uncommitted":  [
-                        "src/apprt/win32/session_layout.zig"
+                        "src/apprt/win32/pane_stash.zig"
                     ],
     "files":  {
                   "src/apprt/win32/agent_recovery.zig":  "518b0429ac5125fa4dd90df0a7e1b04297dd314bf2f2e5ef43a47c3512fabcfb",
-                  "src/apprt/win32/pane_stash.zig":  "9630f313b9811db3497998a01772b4dce32497326ba99fdef7a2c883f48530cb",
+                  "src/apprt/win32/pane_stash.zig":  "2535bc28d3cd7eec128e9d5367663c917c442e2e901f6d8b8b1f4c41487be408",
                   "src/apprt/win32/session_layout.zig":  "a07b78b16ae2c0745658f827b27db1541ff47a345a67fde0b3e2bba1fe56a587",
                   "test/win32/stash-recovery.ps1":  "e545b45f88561d7228eb9b6aff649c12a9eadb9b76989ce6a2014c5eed9a73b1"
               },

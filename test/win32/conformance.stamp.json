@@ -1,13 +1,13 @@
 {
     "guard":  "conformance",
     "script":  "test/win32/conformance.ps1",
-    "generated":  "2026-12-06T21:54:42-08:00",
-    "commit":  "eda434c8a3",
+    "generated":  "2026-12-12T11:57:39-08:00",
+    "commit":  "f7bf1f0efa",
     "uncommitted":  [
-
+                        "src/apprt/win32/IpcHandlers.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/IpcHandlers.zig":  "0e64e6cb2f12ad970cabd2dc7534a199b5ab75b86080cb9af6d96b7ffcb1bd02",
+                  "src/apprt/win32/IpcHandlers.zig":  "2384e07cfc35a8fddc4d6efce2d6c8e638c3036111b99b948f8d6b1d9b302b19",
                   "test/win32/conformance.ps1":  "967bda84b6004011c79ed51857454d16f3309bec872455509b24c720ed0e52af"
               },
     "code":  {
