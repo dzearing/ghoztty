@@ -2087,6 +2087,19 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4280: the pane header's ... menu - its rows (pure model), the ... slot
+    # in the header layout, and the window that opens it and runs the rows.
+    [pscustomobject]@{
+        Name   = 'pane-header-menu'
+        Script = 'test\win32\pane-header-menu.ps1'
+        Stamp  = 'test\win32\pane-header-menu.stamp.json'
+        Covers = @(
+            'test\win32\pane-header-menu.ps1',
+            'src\apprt\win32\pane_header_menu.zig',
+            'src\apprt\win32\rearrange_header.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T1830: the hover grab handle - the band that reveals it on terminal and
     # viewer panes, its published state, and the drag it starts. Covers the
     # handle's pure rules and its window, the run-loop route that feeds it the

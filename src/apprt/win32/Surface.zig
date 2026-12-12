@@ -7315,7 +7315,7 @@ pub fn setPaneBackdrop(self: *Surface, spec: ?GlassBackdrop, desk: ?PaneDesk.Bac
 /// with the pane's effective background; OK applies the full color scheme
 /// (bg + contrast fg + palette), the Windows-native analog of the Mac's
 /// NSColorPanel picker.
-fn pickBackgroundColor(self: *Surface) void {
+pub fn pickBackgroundColor(self: *Surface) void {
     // Dialog custom-color slots persist for the app session (statics — the
     // common dialog expects caller-owned storage).
     const S = struct {

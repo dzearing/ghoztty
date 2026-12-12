@@ -1,9 +1,10 @@
 {
     "guard":  "remote-disconnect",
     "script":  "test/win32/remote-disconnect.ps1",
-    "generated":  "2026-12-12T02:54:18-08:00",
-    "commit":  "f8b55dae62",
+    "generated":  "2026-12-12T05:16:34-08:00",
+    "commit":  "a55edb6417",
     "uncommitted":  [
+                        "src/apprt/win32/Surface.zig",
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
@@ -11,8 +12,8 @@
                   "src/apprt/win32/confirm_dialog_window.zig":  "d8c2e7ee21bfa93507d2f09ad06f79faa743cdb290444231ad7273dbe140b6c0",
                   "src/apprt/win32/ConfirmDialog.zig":  "2ca1b50613e150804e35bcf9754a120724fbe199b9676f3717abb63f89ff4008",
                   "src/apprt/win32/session_disconnect.zig":  "48e500d2b9b46d62ba035fa218d792e4a6047d35065952cb3428ebc0c40db025",
-                  "src/apprt/win32/Surface.zig":  "a30024db221ebe24bbfe517ba1e09c0112ca6291da81f770f6e5d828101077fb",
-                  "src/apprt/win32/Window.zig":  "252226bdf0f8194f2896280c6b5d611cd36269fbd0372f932423bce4150c7a77",
+                  "src/apprt/win32/Surface.zig":  "a089b8b784cf807e57f2c9c0c797129eee056f10d72a7aa7a384366f488d9595",
+                  "src/apprt/win32/Window.zig":  "48c122a5bddabdca99cd87fac47edd900d3d4e6b253d436afee12dc894af6a32",
                   "test/win32/remote-disconnect.ps1":  "738c0d4f3f3ae9cfda297db9620a47d6428813006c3234862811a4ac32f49176"
               },
     "code":  {

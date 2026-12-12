@@ -536,6 +536,10 @@ test {
     // no-OS-imports deal.
     _ = @import("win32/rearrange_header.zig");
 
+    // Pure win32 pane header ... menu (T4280, Mac PaneHeaderCommands.menu):
+    // its rows, their order, enablement and the action each advertises.
+    _ = @import("win32/pane_header_menu.zig");
+
     // Pure win32 hover grab handle - the band that reveals it, its two
     // states, and its pixels (T1830), same no-OS-imports deal.
     _ = @import("win32/pane_grab_handle.zig");

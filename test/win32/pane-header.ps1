@@ -240,8 +240,9 @@ try {
     $g = Get-Lower
     Assert ($g -and $g.Top -eq $base.Top -and $g.Height -eq $base.Height) "G: a banner set under the header reserves no band (top $($base.Top) -> $($g.Top))"
     Assert ((Get-LogCount 'pane header info shown=false unseen=true') -gt 0) 'G: the (i) is painted, marked unseen (the dot)'
-    # The (i) sits one gap left of the close button: centre at right - 10 - 20 - 6 - 10 DIP.
-    $ix = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero)
+    # The (i) sits one gap left of the ... (T4280), which sits one gap left of
+    # the close button (Mac: (i), ..., x): centre at right - 10 - 20 - 6 - 20 - 6 - 10 DIP.
+    $ix = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(72 * $scale, [MidpointRounding]::AwayFromZero)
     $iy = $cr.Top + $lower.Top - [int]($d0 / 2)
     $glides = Get-LogCount 'banner glide begin'
     $bandsBefore = Get-LogCount 'pane grid band settled band=[1-9]'

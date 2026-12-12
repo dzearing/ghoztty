@@ -216,6 +216,7 @@ const desk_palette = @import("desk_palette.zig");
 const desk_fade = @import("desk_fade.zig");
 const chrome_glass = @import("chrome_glass.zig");
 const rearrange_header = @import("rearrange_header.zig");
+const pane_header_menu = @import("pane_header_menu.zig");
 const pane_drop = @import("pane_drop.zig");
 const pane_gap = @import("pane_gap.zig");
 const pane_layout = @import("pane_layout.zig");
@@ -8606,8 +8607,10 @@ fn headerStyle(self: *const Window) ?rearrange_header.Style {
 /// header grows its (i) on a pane with a banner. The one answer paint and hit
 /// test share, so an (i) that is drawn is also the one that is clicked.
 fn paneHeaderLayout(self: *const Window, view: *PaneView, slot: w32.RECT) ?rearrange_header.Layout {
-    const l = self.rearrangeHeaderFor(slot) orelse return null;
-    if (self.headerStyle() != .pane) return l;
+    const base = self.rearrangeHeaderFor(slot) orelse return null;
+    if (self.headerStyle() != .pane) return base;
+    // Every pane header carries its ... (T4280), left of the close.
+    const l = rearrange_header.withMore(base, self.rearrangeMetrics());
     const s = view.surface() orelse return l;
     if (s.banner_text == null) return l;
     return rearrange_header.withInfo(l, self.rearrangeMetrics());
@@ -17907,7 +17910,7 @@ fn paintRearrangeHeader(
 /// The pane header's content over its band (T4273, Mac `PaneHeaderBar`): the
 /// pane's kind glyph, its name (`paneStripLabel` - the sidebar's and the
 /// strip's name for it, so the three never disagree) with the directory dim
-/// beside it, and the close button. The ... menu joins with T4280.
+/// beside it, the ... menu button (T4280) and the close button.
 fn paintPaneHeaderContent(
     self: *Window,
     hdc: w32.HDC,
@@ -17979,6 +17982,22 @@ fn paintPaneHeaderContent(
     // The banner's (i) (T4274, Mac `PaneHeaderBar`): a ringed "i", primary
     // ink while the banner shows, with an accent dot while it changed hidden.
     if (l.info) |info| self.paintPaneHeaderInfo(hdc, view, info, pal, look, hovered == .info, band_rgb);
+
+    // The ... (T4280, Mac `PaneHeaderBar`): opens the pane's menu.
+    if (l.more) |more| {
+        const more_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
+        paintIconButton(
+            hdc,
+            ib,
+            toIconRect(more),
+            .overflow,
+            if (hovered == .more) .hover else .normal,
+            band_rgb.r,
+            band_rgb.g,
+            band_rgb.b,
+            w32.RGB(more_rgb.r, more_rgb.g, more_rgb.b),
+        );
+    }
 
     // The close button: closes the pane as Ctrl+Shift+W does (T4273).
     const btn_state: icon_button.State = if (hovered == .button) .hover else .normal;
@@ -18100,6 +18119,170 @@ fn paneHeaderClose(self: *Window, view: *PaneView) void {
             };
         },
         .viewer => _ = self.performViewerBindingAction(view, .{ .close_surface = {} }),
+    }
+}
+
+/// `view`'s pane header as laid out now, or null when it wears none (zoomed
+/// out of sight, hero mode, too small). The same slots the hit test walks.
+fn paneHeaderLayoutOf(self: *Window, view: *PaneView) ?rearrange_header.Layout {
+    if (self.headerStyle() == null or self.tab_count == 0) return null;
+    if (self.tab_hero_active[self.active_tab]) return null;
+    const tree = self.tab_trees[self.active_tab];
+    if (tree.zoomed) |zoomed_handle| {
+        var it = tree.iterator();
+        while (it.next()) |entry| {
+            if (entry.handle != zoomed_handle or entry.view != view) continue;
+            return self.paneHeaderLayout(view, self.gridRect());
+        }
+        return null;
+    }
+    var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
+    const n = self.collectPaneSlots(&slots);
+    for (slots[0..n]) |slot| if (slot.view == view) return self.paneHeaderLayout(view, slot.rect);
+    return null;
+}
+
+/// What the ... menu needs to know about `view` (T4280).
+fn paneHeaderMenuFacts(self: *Window, view: *PaneView) pane_header_menu.Facts {
+    var f: pane_header_menu.Facts = .{
+        .kind = if (view.viewer() != null) .viewer else .terminal,
+        // Tab groups reach the header with T4304; until then every place
+        // holds one pane.
+        .tabs = 1,
+        // Minimize to Blade arrives with the header double-click (T4281),
+        // which owns the "end of its row's run" rule; until then the row
+        // shows, disabled, as Mac's does where it cannot apply.
+        .can_minimize = false,
+        .can_pop_out = self.paneSidebarCanPopOut(view),
+        .has_sidebar = !self.is_quick_terminal,
+        .can_stash = self.paneSidebarCanStash(view),
+    };
+    if (view.surface()) |s| {
+        f.has_banner = s.banner_text != null;
+        f.banner_shown = s.banner_shown;
+    }
+    if (view.viewer()) |v| {
+        f.has_page = v.mode.isLivePage() and v.location != null;
+        f.has_file = v.revealFile() != null;
+        f.has_address = if (v.location) |l| l.len > 0 else false;
+    }
+    return f;
+}
+
+/// The pane header's ... menu (T4280, Mac `PaneHeaderCommands.menu`): opened
+/// by the ... button (under it, `at` null) or by a right-click on the band
+/// (at the pointer, client coords). Every row runs an existing command on
+/// `view`, labelled with the chord the live config gives its action.
+///
+/// The menu's modal loop pumps messages, so the pane can close under it: it
+/// is asked about again before the choice runs. A choice may free the pane
+/// and the window; nothing touches `self` after `runPaneHeaderCommand`.
+fn openPaneHeaderMenu(self: *Window, view: *PaneView, at: ?pane_drop.Point) void {
+    if (self.menu_open) return;
+    const hwnd = self.hwnd orelse return;
+    var items_buf: [pane_header_menu.max_items]pane_header_menu.Item = undefined;
+    const items = pane_header_menu.build(self.paneHeaderMenuFacts(view), &items_buf);
+
+    const popup = w32.CreatePopupMenu() orelse return;
+    defer _ = w32.DestroyMenu(popup);
+    for (items) |item| switch (item) {
+        .separator => _ = w32.AppendMenuW(popup, w32.MF_SEPARATOR, 0, null),
+        .cmd => |c| {
+            var accel: [64]u8 = undefined;
+            const accel_len = if (c.action) |a|
+                if (menu_label.accelTrigger(&self.app.config.keybind.set, a)) |t| menu_label.formatTrigger(t, &accel) else 0
+            else
+                0;
+            var text_buf: [128]u8 = undefined;
+            const text = pane_header_menu.label(&text_buf, c.title, accel[0..accel_len]);
+            var wbuf: [128]u16 = undefined;
+            const wn = std.unicode.utf8ToUtf16Le(wbuf[0 .. wbuf.len - 1], text) catch continue;
+            wbuf[wn] = 0;
+            var flags: u32 = w32.MF_STRING;
+            if (!c.enabled) flags |= w32.MF_GRAYED;
+            _ = w32.AppendMenuW(popup, flags, @intFromEnum(c.id), @ptrCast(&wbuf));
+        },
+    };
+
+    // Under the ... (its bottom-left, the way a menu button drops), else at
+    // the pointer.
+    var pt: w32.POINT = if (at) |p| .{ .x = p.x, .y = p.y } else blk: {
+        const l = self.paneHeaderLayoutOf(view) orelse break :blk .{ .x = 0, .y = 0 };
+        const b = l.more orelse l.button;
+        break :blk .{ .x = b.left, .y = b.bottom };
+    };
+    _ = w32.ClientToScreen(hwnd, &pt);
+    log.info("pane header menu open pane={s} via={s} items={d}", .{ view.paneId(), if (at == null) "button" else "right-click", items.len });
+
+    self.menu_open = true;
+    const cmd = w32.TrackPopupMenuEx(
+        popup,
+        w32.TPM_LEFTALIGN | w32.TPM_TOPALIGN | w32.TPM_RETURNCMD | w32.TPM_RIGHTBUTTON,
+        pt.x,
+        pt.y,
+        hwnd,
+        null,
+    );
+    self.menu_open = false;
+
+    const id = std.meta.intToEnum(pane_header_menu.Id, @as(usize, @intCast(@max(cmd, 0)))) catch return; // 0 = dismissed
+    // Still here, and still a row the menu offered enabled?
+    if (self.findTabIndex(view) == null) return;
+    const chosen = pane_header_menu.find(items, id) orelse return;
+    if (!chosen.enabled) return;
+    log.info("pane header menu choice={s} pane={s}", .{ @tagName(id), view.paneId() });
+    self.runPaneHeaderCommand(view, chosen);
+}
+
+/// Run one ... menu row on `view` (T4280). The binding rows go through the
+/// pane exactly as their chord would - a terminal's core, a viewer's chord
+/// arm - so the menu and the keyboard cannot drift. May free the pane and
+/// the window.
+fn runPaneHeaderCommand(self: *Window, view: *PaneView, c: pane_header_menu.Cmd) void {
+    const alloc = self.app.core_app.alloc;
+    switch (c.id) {
+        .rename, .banner, .split_right, .split_down, .clear, .close => {
+            if (c.id == .close) return self.paneHeaderClose(view);
+            const action = c.action orelse return;
+            // A split splits the window's ACTIVE pane (`newSplit`), not the
+            // surface that asked: make this pane the active one first, as
+            // Mac's `splitPane(pane)` splits the header's own pane.
+            if (c.id == .split_right or c.id == .split_down) self.paneHeaderFocus(view);
+            switch (view.kind) {
+                .terminal => |s| {
+                    if (!s.core_surface_ready) return;
+                    _ = s.core_surface.performBindingAction(action) catch |err| {
+                        log.warn("pane header menu {s} failed err={}", .{ @tagName(c.id), err });
+                    };
+                },
+                .viewer => _ = self.performViewerBindingAction(view, action),
+            }
+        },
+        .toggle_banner => if (view.surface()) |s| s.toggleBannerShown(),
+        .color => if (view.surface()) |s| s.pickBackgroundColor(),
+        // Hero mode seeds its selection from the focused pane: focus this one
+        // first, so the tile on show is the pane the menu was opened on (Mac
+        // `toggleHeroMode(target:)`).
+        .hero => {
+            self.paneHeaderFocus(view);
+            self.toggleHeroMode();
+        },
+        .pop_out => self.popOutPane(view),
+        .stash => self.stashPane(view) catch |err| {
+            log.warn("pane header menu stash failed err={}", .{err});
+        },
+        .copy_id => ViewerPane.clipboardWriteText(alloc, view.paneId()),
+        .open_browser => if (view.viewer()) |v| {
+            // A website opens at its address; a local HTML page opens its
+            // file, which the shell hands to the default browser.
+            const target = if (v.mode == .web) v.location else v.revealFile();
+            if (target) |t| v.shellOpen(alloc, t);
+        },
+        .reveal => if (view.viewer()) |v| v.revealFileInExplorer(),
+        .copy_address => if (view.viewer()) |v| if (v.location) |l| ViewerPane.clipboardWriteText(alloc, l),
+        // Tab groups (T4304) and the blade minimize (T4281) wire these; the
+        // rows are not offered enabled until then.
+        .untab, .minimize => {},
     }
 }
 
@@ -26990,6 +27173,10 @@ pub fn windowWndProc(
                         window.popOutPane(hit.view),
                     // The banner's (i) (T4274): show or hide it.
                     .info => if (hit.view.surface()) |s| s.toggleBannerShown(),
+                    // The ... (T4280): the pane's menu, under the button.
+                    // Runs a command that may free the pane and the window:
+                    // nothing after it.
+                    .more => window.openPaneHeaderMenu(hit.view, null),
                     // The whole band is the drag surface (T1531). The press
                     // only ARMS the drag — nothing moves and nothing is
                     // previewed until the pointer passes the threshold, so a
@@ -27106,6 +27293,12 @@ pub fn windowWndProc(
                 window.handleTabBarRightClick(x, @truncate(window.toStripY(y)));
                 return 0;
             }
+            // A right-click anywhere on a pane header opens its ... menu
+            // (T4280, Mac), at the pointer. May free the pane and window.
+            if (window.headerStyle() == .pane) if (window.hitTestRearrangeHeader(x, y)) |hit| {
+                window.openPaneHeaderMenu(hit.view, .{ .x = x, .y = y });
+                return 0;
+            };
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
         },
         w32.WM_MOUSEMOVE => {

@@ -255,7 +255,27 @@ pub const Layout = struct {
     /// The pane header's banner button (T4274, Mac's (i)), just left of the
     /// close button, or null when the pane has no banner - see `withInfo`.
     info: ?Rect = null,
+    /// The pane header's ... button (T4280, Mac `PaneHeaderBar`'s menu), just
+    /// left of the close button, or null on rearrange mode's header - see
+    /// `withMore`.
+    more: ?Rect = null,
 };
+
+/// `l` with the pane header's ... button placed (T4280, Mac `PaneHeaderBar`:
+/// ⓘ, ⋯, ✕ from the left): a `m.button` square one gap left of the close
+/// button, the title giving up the room. Placed before `withInfo`, which then
+/// sits the (i) left of it.
+pub fn withMore(l: Layout, m: Metrics) Layout {
+    var out = l;
+    const right = l.button.left - m.gap;
+    const more: Rect = .{ .left = right - m.button, .top = l.button.top, .right = right, .bottom = l.button.bottom };
+    // Too narrow for the title to keep anything: no ... rather than one
+    // painted over the glyph. The right-click still opens the menu.
+    if (more.left < l.grip.right + m.gap) return l;
+    out.more = more;
+    out.title.right = @max(out.title.left, more.left - m.gap);
+    return out;
+}
 
 /// `l` with the pane header's banner button placed (T4274, Mac
 /// `PaneHeaderBar`'s (i)): a `m.button` square one gap left of the close
@@ -263,7 +283,9 @@ pub const Layout = struct {
 /// has a banner, so the caller asks only then.
 pub fn withInfo(l: Layout, m: Metrics) Layout {
     var out = l;
-    const right = l.button.left - m.gap;
+    // Left of the ... when the header carries one (T4280), else of the close.
+    const anchor = l.more orelse l.button;
+    const right = anchor.left - m.gap;
     const info: Rect = .{ .left = right - m.button, .top = l.button.top, .right = right, .bottom = l.button.bottom };
     // Too narrow for the title to keep anything: no (i) rather than one
     // painted over the glyph.
@@ -292,6 +314,8 @@ pub const Hit = enum {
     button,
     /// The pane header's banner button (T4274): shows or hides the banner.
     info,
+    /// The pane header's ... button (T4280): opens the pane's menu.
+    more,
 };
 
 /// The header for a pane occupying `slot`, or null when the pane is too small
@@ -358,6 +382,7 @@ pub fn hitTest(l: Layout, x: i32, y: i32) Hit {
     if (!l.band.contains(x, y)) return .none;
     if (l.button.contains(x, y)) return .button;
     if (l.info) |i| if (i.contains(x, y)) return .info;
+    if (l.more) |m| if (m.contains(x, y)) return .more;
     return .drag;
 }
 
@@ -390,7 +415,7 @@ pub fn cursorFor(dragging: bool, hover: Hit) ?Cursor {
     if (dragging) return .move;
     return switch (hover) {
         .drag => .move,
-        .button, .info, .none => null,
+        .button, .info, .more, .none => null,
     };
 }
 
@@ -511,6 +536,37 @@ test "T4274: a header too narrow for the title keeps no banner button" {
     const narrow: Rect = .{ .left = 0, .top = 0, .right = m.minimumWidth(), .bottom = 400 };
     const base = layout(narrow, m).?;
     try testing.expect(withInfo(base, m).info == null);
+}
+
+test "T4280: the ... sits one gap left of close, the (i) one gap left of it, and each is its own hit" {
+    const m = Metrics.forStyle(.pane, 1.0);
+    const slot: Rect = .{ .left = 0, .top = 0, .right = 600, .bottom = 400 };
+    const base = layout(slot, m).?;
+    const with_more = withMore(base, m);
+    const more = with_more.more.?;
+    try testing.expectEqual(base.button.left - m.gap, more.right);
+    try testing.expectEqual(m.button, more.width());
+    try testing.expectEqual(base.button.top, more.top);
+    try testing.expectEqual(more.left - m.gap, with_more.title.right);
+    // Mac's order: (i), ..., x.
+    const full = withInfo(with_more, m);
+    const info = full.info.?;
+    try testing.expectEqual(more.left - m.gap, info.right);
+    try testing.expectEqual(info.left - m.gap, full.title.right);
+    const cy = @divTrunc(more.top + more.bottom, 2);
+    try testing.expectEqual(Hit.more, hitTest(full, @divTrunc(more.left + more.right, 2), cy));
+    try testing.expectEqual(Hit.info, hitTest(full, @divTrunc(info.left + info.right, 2), cy));
+    try testing.expectEqual(Hit.button, hitTest(full, @divTrunc(base.button.left + base.button.right, 2), cy));
+    try testing.expectEqual(Hit.drag, hitTest(full, full.title.left + 1, cy));
+    // A button, not a drag surface: it keeps the arrow.
+    try testing.expect(cursorFor(false, .more) == null);
+}
+
+test "T4280: a header too narrow for the title keeps no ... (the right-click still has the menu)" {
+    const m = Metrics.forStyle(.pane, 1.0);
+    const narrow: Rect = .{ .left = 0, .top = 0, .right = m.minimumWidth(), .bottom = 400 };
+    const base = layout(narrow, m).?;
+    try testing.expect(withMore(base, m).more == null);
 }
 
 test "T1530: the controls are centered in the band" {
