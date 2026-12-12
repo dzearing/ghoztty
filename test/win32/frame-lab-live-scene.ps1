@@ -54,6 +54,12 @@
        the clipped corner excused, and a drag over it clean; the negative
        controls (no shade allowance, no corner mask) refuse the still frame
        the way the 2026-12-11 live run did.
+    J. a held divider (T4289): a padded 8 px gutter with a rest line,
+       repainted while held (a fade frame, then the accent and its fringe
+       filling the gutter, the fringe on either side) - located at the same
+       centre on every frame, never inside a card, and a blank gutter LOC
+       rather than a position past the gap; the negative controls (no mark,
+       no pane limit) reproduce the live run's LOC and the B6 it would have.
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
@@ -761,6 +767,78 @@ try {
     Assert 'H12 pane-set refusals: no state still at all, and a "state" that is the pane set the run starts on, both refused saying why' (
         -not $tn.Scene.Ok -and ($tn.Scene.Reasons -join ' ') -match 'no still frame of the other pane set' -and
         -not $tsame.Scene.Ok -and ($tsame.Scene.Reasons -join ' ') -match 'state s1: .*not another pane set') "none: $($tn.Scene.Reasons -join '; ') | same: $($tsame.Scene.Reasons -join '; ')"
+
+    # ---- J. a held divider (T4289) ---------------------------------------------
+    ''
+    'J. a held divider: the real app repaints the gutter it drags'
+    # The live run's shape (2026-12-11, cell006): an 8 px gutter of the pane
+    # padding colour with a 3 px rest line in it; held, the WHOLE gutter is
+    # painted - a 3 px fringe and the 5 px accent, the fringe on either side -
+    # after a fade frame, and twice the app left the gutter blank.
+    $keepDiv = $DivW
+    $DivW = 8
+    try { $wj = Get-World 1000 600 2 1 } finally { $DivW = $keepDiv }
+    $gj = Get-WorldGeometry $wj
+    $capJ = (Get-FrameLabGesture -Name divider -Geometry $gj).CaptureRect
+    $gut = @{
+        rest  = @(-1, -1, $DivCol, $DivCol, $DivCol, -1, -1, -1)
+        fade  = @(0x3F324D, 0x693D7B, 0x9A6EAB, 0x9A6EAB, 0x9A6EAB, 0x693D7B, 0x3F324D, 0x393047)
+        left  = @(0x563866, 0x4A355A, 0x563866, 0xA94DC1, 0xA94DC1, 0xA94DC1, 0xA94DC1, 0xA94DC1)
+        split = @(0x563866, 0xA94DC1, 0xA94DC1, 0xA94DC1, 0xA94DC1, 0xA94DC1, 0x563866, 0x4A355A)
+        blank = @(-1, -1, -1, -1, -1, -1, -1, -1)
+    }
+    # One frame of world $w with its gutter painted as $Mode.
+    $heldFrame = {
+        param($w, [string]$Mode)
+        $f = New-WorldFrame $w $capJ
+        $gx = $w.DivX - $capJ.X; $y0 = $w.Y0 - $capJ.Y; $y1 = $w.Y1 - $capJ.Y
+        $cols = $gut[$Mode]
+        for ($i = 0; $i -lt 8; $i++) { $f.Fill((New-ScoreBox ($gx + $i) $y0 ($gx + $i + 1) $y1), $(if ($cols[$i] -lt 0) { $Pad } else { $cols[$i] })) }
+        return $f
+    }
+    # The cell, calibrated on a rest-line still (New-TestCell's still has no gutter).
+    $newHeldCell = {
+        $spec = New-FrameLabCellSceneSpec -Interaction divider -Geometry $gj -CaptureRect $capJ
+        [pscustomobject]@{ Spec = $spec; Scene = (New-FrameLabCellScene -Spec $spec -Still (& $heldFrame $wj 'rest') -Flash @($Chrome)); Cap = $capJ }
+    }
+    $tj = & $newHeldCell
+    $js = $tj.Scene.Scorer
+    $jk = $(if ($js) { $js.EdgeIndex('divider') } else { -1 })
+    Assert 'J1 a padded gutter with a rest line: the divider is located as a MARK on the gap colour, at the rest line''s centre (gutter + 3), and the cards stop at their panes (P1 right offset -3)' (
+        $tj.Scene.Ok -and $jk -ge 0 -and $js.Edges[$jk].Ground -eq $Pad -and $tj.Scene.Delta['divider'] -eq 0 -and $js.Cards[0].Offset[2] -eq -3) (
+        "ok=$($tj.Scene.Ok) $($tj.Scene.Reasons -join '; ') ground=$(if ($jk -ge 0) { '0x{0:X6}' -f $js.Edges[$jk].Ground }) delta=$($tj.Scene.Delta['divider']) off=$(if ($js) { $js.Cards[0].Offset -join ',' })")
+    if ($tj.Scene.Ok) {
+        $modes = @('rest', 'rest', 'fade', 'left', 'split', 'left', 'split', 'blank', 'left', 'split', 'left', 'split')
+        $recs = @(); $bad = @(); $dirty = @()
+        for ($k = 0; $k -lt $modes.Count; $k++) {
+            $DivW = 8
+            try { $w = Get-World 1000 600 2 1 0 ($wj.DivX + 15 * $k) } finally { $DivW = $keepDiv }
+            $r = $js.ScoreFrame((& $heldFrame $w $modes[$k]), $k, [long]$k * 83333)
+            $recs += $r
+            $want = $w.DivX - $capJ.X + 3
+            if ($modes[$k] -ne 'blank') {
+                if ($r.Edges[$jk] -ne $want) { $bad += "#$k $($modes[$k]) divider=$($r.Edges[$jk]) want $want" }
+                if ($r.Failing) { $dirty += "#$k $($modes[$k]): $(($r.Findings | Select-Object -First 2) -join '; ')" }
+            }
+        }
+        Assert 'J2 a drag rest -> fade -> held (the fringe on either side): the divider at the gutter + 3 on every frame - no jump at the grab - and every frame clean (the held gutter never lands in a card)' (
+            $bad.Count -eq 0 -and $dirty.Count -eq 0) "edges=$($bad | Select-Object -First 3) dirty=$($dirty | Select-Object -First 2)"
+        Assert 'J3 a blank gutter (no divider painted) is LOC - not located - never a position found past the gap in the next pane' (
+            [double]::IsNaN($recs[7].Edges[$jk]) -and $recs[7].Classes() -eq 'LOC') "divider=$($recs[7].Edges[$jk]) classes=$($recs[7].Classes())"
+
+        # Negative controls: each half of the fix taken away.
+        $held = & $heldFrame $wj 'left'
+        $js.Edges[$jk].Ground = -1
+        try { $p = $js.LocateAll($held)[$jk] } finally { $js.Edges[$jk].Ground = $Pad }
+        Assert 'J4 negative control: scanned for the rest colour (no mark), the held divider is not found at all - the 2026-12-11 live run''s 268 of 268 LOC' ([double]::IsNaN($p)) "divider=$p"
+        $tn = & $newHeldCell
+        foreach ($c in $tn.Scene.Scorer.Cards) { $c.Limit = New-Object FsBox }
+        $cwhy = @($tn.Scene.Scorer.Calibrate((& $heldFrame $wj 'rest')))
+        $m = 0
+        $rn = $tn.Scene.Scorer.Evaluate((& $heldFrame $wj 'split'), [ref]$m)
+        Assert 'J5 negative control: with no pane limit the cards grow through the gap''s padding to the rest line, and the held gutter lands in them (B6)' (
+            $cwhy.Count -eq 0 -and $rn.Failing -and $rn.Classes() -match 'B6') "calibrate=$($cwhy -join '; ') classes=$($rn.Classes())"
+    }
 
     Complete-TestBody
 }

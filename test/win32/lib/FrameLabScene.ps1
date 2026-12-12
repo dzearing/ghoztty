@@ -87,6 +87,23 @@ public sealed class GfsEdge {
     // The window's own border is not a darkening of the backdrop, so the scan
     // still stops on it.
     public double Shade;
+    // T4289. Ground >= 0 (a divider in a gap, scanned from inside its pane):
+    // the edge is a MARK - the first run of pixels that are not Ground (the
+    // gap's own colour) and near none of Skip (the cards' colours, which the
+    // scan crosses first) - and its position is that run's CENTRE (rounded
+    // down), not a boundary. The real app paints the divider it is dragging
+    // differently from the one at rest: at rest a 3 px line in the middle of
+    // the gutter, the rest of it gap-coloured; held, the whole 8 px gutter -
+    // the accent, faded in over a few frames, and a soft fringe. A scan for
+    // the rest colour found nothing once the drag started (T4289), and a
+    // scan for any boundary would jump at the grab; both paintings share a
+    // centre. Color is still the rest colour, for reporting.
+    // Skip is the scanned pane's own card; Stop the other cards' colours - a
+    // line that reaches one before any mark crossed a gap with no divider
+    // painted in it (a frame the app left blank) and finds nothing there.
+    public int Ground = -1;
+    public int[] Skip = new int[0];
+    public int[] Stop = new int[0];
     // Position is a pixel BOUNDARY: scanning upward it is the found pixel's
     // coordinate (where the thing starts); scanning downward it is one past it
     // (an exclusive right/bottom bound). So window-right scanned in from the
@@ -120,6 +137,11 @@ public sealed class GfsCard {
     // height, so a maximized frame's panes sit at other offsets from the edges.
     public int[] OffsetMax = new int[4];
     public FsBox StillMax;
+    // T4289: the pane's rect as the geometry measured it (empty: none). The
+    // padding Calibrate grows the card through is the gap's colour too, and a
+    // box grown into the gap puts the gap's own paint - a held divider's
+    // accent, the fringe where it meets the crossing gap - inside the card.
+    public FsBox Limit;
 }
 
 public sealed class GfsRecord {
@@ -169,6 +191,7 @@ public sealed class GfsSceneScorer {
     // edge put the edge on its boundary.
     public static double Locate(FsFrame f, GfsEdge e, GfsMap mx, GfsMap my, out bool open) {
         open = false;
+        if (e.Ground >= 0 && !e.Until) return LocateMark(f, e, mx, my);
         var found = new List<int>();
         GfsMap along = e.Vertical ? mx : my, across = e.Vertical ? my : mx;
         int from = along.Apply(e.From), to = along.Apply(e.To);
@@ -200,6 +223,45 @@ public sealed class GfsSceneScorer {
         // A majority of the lines must agree there is an edge at all.
         if (found.Count * 2 <= e.Lines.Length) return double.NaN;
         open = opened * 2 > e.Lines.Length;
+        found.Sort();
+        return found[found.Count / 2];
+    }
+
+    // T4289: a mark edge (GfsEdge.Ground) - the centre of the first run of
+    // mark pixels along each line, the median over the lines that found one.
+    static bool IsMark(int px, GfsEdge e) {
+        if (GhozttyFrameScore.Near(px, e.Ground, e.Tol)) return false;
+        foreach (int s in e.Skip) if (GhozttyFrameScore.Near(px, s, e.Tol)) return false;
+        return !IsStop(px, e);
+    }
+
+    static bool IsStop(int px, GfsEdge e) {
+        foreach (int s in e.Stop) if (GhozttyFrameScore.Near(px, s, e.Tol)) return true;
+        return false;
+    }
+
+    static double LocateMark(FsFrame f, GfsEdge e, GfsMap mx, GfsMap my) {
+        var found = new List<int>();
+        GfsMap along = e.Vertical ? mx : my, across = e.Vertical ? my : mx;
+        int from = along.Apply(e.From), to = along.Apply(e.To);
+        int step = to >= from ? 1 : -1;
+        int lim = e.Vertical ? f.W : f.H;
+        foreach (int line0 in e.Lines) {
+            int line = across.Apply(line0);
+            if (line < 0 || line >= (e.Vertical ? f.H : f.W)) continue;
+            int start = -1, end = -1;
+            for (int i = from; step > 0 ? i <= to : i >= to; i += step) {
+                if (i < 0 || i >= lim) continue;
+                int px = e.Vertical ? f.At(i, line) : f.At(line, i);
+                if (start < 0 && IsStop(px, e)) break;
+                bool mark = IsMark(px, e);
+                if (start < 0) { if (mark) start = end = i; }
+                else if (mark) end = i;
+                else break;
+            }
+            if (start >= 0) found.Add((start + end) / 2);
+        }
+        if (found.Count * 2 <= e.Lines.Length) return double.NaN;
         found.Sort();
         return found[found.Count / 2];
     }
@@ -365,7 +427,7 @@ public sealed class GfsSceneScorer {
             if (double.IsNaN(pos[i])) why.Add("edge " + Edges[i].Name + " not located on the still frame");
         foreach (var c in Cards) {
             FsBox ring, box; int th, tv;
-            if (!MeasureCard(f, c, "the still frame", why, out ring, out box, out th, out tv)) continue;
+            if (!MeasureCard(f, c, "the still frame", why, out ring, out box, out th, out tv, true)) continue;
             c.CellW = th; c.CellH = tv;
             c.Still = box;
             c.StillRing = ring;
@@ -407,7 +469,7 @@ public sealed class GfsSceneScorer {
         }
         foreach (var c in Cards) {
             FsBox ring, box; int th, tv;
-            if (!MeasureCard(f, c, "the maximized still frame", why, out ring, out box, out th, out tv)) continue;
+            if (!MeasureCard(f, c, "the maximized still frame", why, out ring, out box, out th, out tv, false)) continue;
             if (th != c.CellW || tv != c.CellH)
                 why.Add(string.Format("card {0}: the maximized still frame's cell is {1}x{2}, the restored one's {3}x{4}", c.Name, th, tv, c.CellW, c.CellH));
             if (ring.X0 - box.X0 != c.PadL || ring.Y0 - box.Y0 != c.PadT)
@@ -429,6 +491,12 @@ public sealed class GfsSceneScorer {
     // the ring's left and top thickness, and the pane grown outward from the
     // ring through the card's Extra colours (its padding).
     bool MeasureCard(FsFrame f, GfsCard c, string what, List<string> why, out FsBox ring, out FsBox box, out int th, out int tv) {
+        return MeasureCard(f, c, what, why, out ring, out box, out th, out tv, false);
+    }
+
+    // limit: never grow past the card's Limit (the restored still frame only -
+    // a maximized window's panes are elsewhere).
+    bool MeasureCard(FsFrame f, GfsCard c, string what, List<string> why, out FsBox ring, out FsBox box, out int th, out int tv, bool limit) {
         ring = new FsBox(); box = new FsBox(); th = 0; tv = 0;
         if (c.Ring < 0) { why.Add("card " + c.Name + " has no ring to calibrate from"); return false; }
         bool any = false; int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -445,10 +513,13 @@ public sealed class GfsSceneScorer {
         while (x0 + th < x1 && GhozttyFrameScore.Near(f.At(x0 + th, my), c.Ring, Tol)) th++;
         while (y0 + tv < y1 && GhozttyFrameScore.Near(f.At(mx, y0 + tv), c.Ring, Tol)) tv++;
         int l = x0, t = y0, r = x1, b = y1;
-        while (l > 0 && IsExtra(c, f.At(l - 1, my))) l--;
-        while (t > 0 && IsExtra(c, f.At(mx, t - 1))) t--;
-        while (r < f.W && IsExtra(c, f.At(r, my))) r++;
-        while (b < f.H && IsExtra(c, f.At(mx, b))) b++;
+        bool lim = limit && !c.Limit.IsEmpty;
+        int lx0 = lim ? Math.Min(c.Limit.X0, x0) : 0, ly0 = lim ? Math.Min(c.Limit.Y0, y0) : 0;
+        int lx1 = lim ? Math.Max(c.Limit.X1, x1) : f.W, ly1 = lim ? Math.Max(c.Limit.Y1, y1) : f.H;
+        while (l > lx0 && IsExtra(c, f.At(l - 1, my))) l--;
+        while (t > ly0 && IsExtra(c, f.At(mx, t - 1))) t--;
+        while (r < lx1 && IsExtra(c, f.At(r, my))) r++;
+        while (b < ly1 && IsExtra(c, f.At(mx, b))) b++;
         box = new FsBox(l, t, r, b);
         return true;
     }
@@ -614,10 +685,16 @@ function New-FrameLabSceneEdge {
         # T4287: a backdrop edge's scan reads the backdrop darkened to this
         # fraction of itself (a DWM shadow) as backdrop still; 0 = off.
         [double]$Shade = 0,
+        # T4289: a mark edge (see GfsEdge.Ground) - the gap's colour and the
+        # colours the scan crosses before it (the cards').
+        [int]$Ground = -1,
+        [int[]]$Skip = @(),
+        [int[]]$Stop = @(),
         [int]$Tol = 8
     )
     Import-FrameLabScene
     if ($Open -and -not $Backdrop) { throw "New-FrameLabSceneEdge: -Open is for a backdrop edge ($Name)" }
+    if ($Ground -ge 0 -and ($Backdrop -or $Until)) { throw "New-FrameLabSceneEdge: -Ground is for a divider scanned for its mark, not an -Until/-Backdrop edge ($Name)" }
     $e = New-Object GfsEdge
     $e.Name = $Name; $e.Kind = $Kind; $e.Lines = $Lines; $e.From = $From; $e.To = $To
     $e.Color = $Color; $e.Until = [bool]$Backdrop -or [bool]$Until; $e.Vertical = [bool]$Vertical; $e.Tol = $Tol
@@ -627,6 +704,7 @@ function New-FrameLabSceneEdge {
         if ($Shade -ge 1) { throw "New-FrameLabSceneEdge: -Shade is a fraction below 1 ($Name)" }
         $e.Shade = $Shade
     }
+    if ($Ground -ge 0) { $e.Ground = $Ground; $e.Skip = [int[]]$Skip; $e.Stop = [int[]]$Stop }
     if ($CarryX) { $e.CarryX = $CarryX }
     if ($CarryY) { $e.CarryY = $CarryY }
     if ($CarryX2) { if (-not $CarryX) { throw "New-FrameLabSceneEdge: -CarryX2 needs -CarryX ($Name)" }; $e.CarryX2 = $CarryX2 }
@@ -653,7 +731,10 @@ function New-FrameLabSceneCard {
         # T4287: the window's corner radius (px) and which of this card's
         # corners sit in a window corner (1 TL, 2 TR, 4 BL, 8 BR).
         [int]$WinRadius = 0,
-        [int]$WinCorners = 0
+        [int]$WinCorners = 0,
+        # T4289: the pane's rect (X Y R B, frame px) as the geometry measured
+        # it - Calibrate grows the card through its padding no further.
+        $Limit
     )
     Import-FrameLabScene
     if ($Anchor.Count -ne 4) { throw 'New-FrameLabSceneCard: -Anchor is four edge names (L T R B), empty for a fixed side' }
@@ -665,6 +746,7 @@ function New-FrameLabSceneCard {
     $c.PadR = $PadRight; $c.PadB = $PadBottom; $c.Scale = $Scale
     $c.WinRadius = $WinRadius; $c.WinCorners = $WinCorners
     $c.Anchor = [string[]]@($Anchor | ForEach-Object { if ($_) { $_ } else { $null } })
+    if ($null -ne $Limit) { $c.Limit = New-Object FsBox ([int]$Limit.X), ([int]$Limit.Y), ([int]$Limit.R), ([int]$Limit.B) }
     return $c
 }
 

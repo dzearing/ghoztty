@@ -442,7 +442,7 @@ function New-FrameLabCellSceneSpec {
         $right = @($panes | Where-Object { $_ -ne $a -and $_.X - $a.R -ge 0 -and $_.X - $a.R -le $Gap -and $_.Y -lt $a.B -and $_.B -gt $a.Y })
         if ($right.Count) {
             $n = "v:$($a.Name)"
-            [void]$edges.Add([pscustomobject]@{ Name = $n; Kind = 'divider'; Vertical = $true; Lines = (Get-FrameLabSpanLines $a.Y $a.B); From = $a.X + 1; To = $cw - 1; Backdrop = $false; Expect = $a.R; ProbeTo = [int](($right | Measure-Object -Property X -Minimum).Minimum); Probe = @{ X = $a.R; Y = [int](($a.Y + $a.B) / 2) } })
+            [void]$edges.Add([pscustomobject]@{ Name = $n; Kind = 'divider'; Vertical = $true; Lines = (Get-FrameLabSpanLines $a.Y $a.B); From = $a.X + 1; To = $cw - 1; Backdrop = $false; Expect = $a.R; Index = $a.Index; ProbeTo = [int](($right | Measure-Object -Property X -Minimum).Minimum); Probe = @{ X = $a.R; Y = [int](($a.Y + $a.B) / 2) } })
             $anchor[$a.Name][2] = $n
             foreach ($b in $right) { if (-not $anchor[$b.Name][0]) { $anchor[$b.Name][0] = $n } }
             if ($null -ne $grab -and [math]::Abs($a.R - $grab) -lt $best) { $best = [math]::Abs($a.R - $grab); $grabName = $n }
@@ -450,7 +450,7 @@ function New-FrameLabCellSceneSpec {
         $below = @($panes | Where-Object { $_ -ne $a -and $_.Y - $a.B -ge 0 -and $_.Y - $a.B -le $Gap -and $_.X -lt $a.R -and $_.R -gt $a.X })
         if ($below.Count) {
             $n = "h:$($a.Name)"
-            [void]$edges.Add([pscustomobject]@{ Name = $n; Kind = 'divider'; Vertical = $false; Lines = (Get-FrameLabSpanLines $a.X $a.R); From = $a.Y + 1; To = $ch - 1; Backdrop = $false; Expect = $a.B; ProbeTo = [int](($below | Measure-Object -Property Y -Minimum).Minimum); Probe = @{ X = [int](($a.X + $a.R) / 2); Y = $a.B } })
+            [void]$edges.Add([pscustomobject]@{ Name = $n; Kind = 'divider'; Vertical = $false; Lines = (Get-FrameLabSpanLines $a.X $a.R); From = $a.Y + 1; To = $ch - 1; Backdrop = $false; Expect = $a.B; Index = $a.Index; ProbeTo = [int](($below | Measure-Object -Property Y -Minimum).Minimum); Probe = @{ X = [int](($a.X + $a.R) / 2); Y = $a.B } })
             $anchor[$a.Name][3] = $n
             foreach ($b in $below) { if (-not $anchor[$b.Name][1]) { $anchor[$b.Name][1] = $n } }
         }
@@ -576,6 +576,7 @@ function New-FrameLabCellScene {
 
     $edges = @()
     foreach ($e in $Spec.Edges) {
+        $mark = $null
         if ($e.Backdrop) { $col = $Backdrop }
         else {
             $col = & $px $e.Probe.X $e.Probe.Y
@@ -589,9 +590,22 @@ function New-FrameLabCellScene {
             $v0 = $(if ($e.Vertical) { $e.Probe.X } else { $e.Probe.Y })
             $inside = $(if ($e.Vertical) { & $px ($v0 - 1) $e.Probe.Y } else { & $px $e.Probe.X ($v0 - 1) })
             if ($null -ne $e.ProbeTo -and $e.ProbeTo -gt $v0 -and $inside -ge 0 -and (Get-FrameLabColorDistance $inside $col) -le $Tol) {
+                $at = { param($v) if ($e.Vertical) { & $px $v $e.Probe.Y } else { & $px $e.Probe.X $v } }
                 for ($v = $v0 + 1; $v -lt $e.ProbeTo; $v++) {
-                    $c2 = $(if ($e.Vertical) { & $px $v $e.Probe.Y } else { & $px $e.Probe.X $v })
-                    if ($c2 -ge 0 -and (Get-FrameLabColorDistance $c2 $col) -gt $Tol) { $col = $c2; $e.Expect = $v; break }
+                    $c2 = & $at $v
+                    if ($c2 -ge 0 -and (Get-FrameLabColorDistance $c2 $col) -gt $Tol) {
+                        $col = $c2
+                        # T4289: a held divider fills its whole gutter in
+                        # another colour (the accent, faded in, with a soft
+                        # fringe), so it is located as a MARK on the gap's
+                        # colour - the centre of the run, which the rest line
+                        # and the held gutter share - not by its rest colour.
+                        $end = $v
+                        while ($end + 1 -lt $e.ProbeTo -and (Get-FrameLabColorDistance (& $at ($end + 1)) $inside) -gt $Tol) { $end++ }
+                        $e.Expect = [int][math]::Floor(($v + $end) / 2)
+                        $mark = @{ Ground = $inside }
+                        break
+                    }
                 }
             }
             # The banner's pane top (T2727): the scan runs up the padding
@@ -618,8 +632,16 @@ function New-FrameLabCellScene {
         }
         # T4287: a backdrop edge reads the window's DWM shadow as backdrop.
         $shade = $(if ($e.Backdrop) { $script:FrameLabShadowMinShade } else { 0 })
+        $markArgs = @{}
+        if ($mark) {
+            # Its own pane's card is crossed on the way; any other card's
+            # colour means the scan left the gap without meeting a divider.
+            $own = Get-FrameLabCardColors -Index ([int]$e.Index)
+            $ownSet = @($own.Bg, $own.Ring, $own.Glyph)
+            $markArgs = @{ Ground = $mark.Ground; Skip = [int[]]$ownSet; Stop = [int[]]@($cardColors | Where-Object { $_ -notin $ownSet }) }
+        }
         $edges += New-FrameLabSceneEdge -Name $e.Name -Kind $e.Kind -Lines $e.Lines -From $e.From -To $e.To -Color $col -Backdrop:$e.Backdrop -Until:([bool]$e.Until) -Vertical:$e.Vertical -Tol $Tol `
-            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2)
+            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2) @markArgs
     }
     $cards = @()
     foreach ($c in $Spec.Cards) {
@@ -630,7 +652,7 @@ function New-FrameLabCellScene {
             if ((Get-FrameLabColorDistance $pad $k.Bg) -le $Tol -or (Get-FrameLabColorDistance $pad $k.Glyph) -le $Tol) { $why += ('card {0}: its padding 0x{1:X6} is one of its own card colours' -f $c.Name, $pad) }
             $extra = @($pad)
         }
-        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners)
+        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners) -Limit $c.Pane
     }
     if ($why.Count) { return & $fail $why }
 
