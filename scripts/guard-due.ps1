@@ -2087,6 +2087,20 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4281: a double-click on a pane header folds the pane into a blade - the
+    # pure rule of which pane may fold (pane_minimize), the restack it reuses,
+    # and the window that routes the double-click.
+    [pscustomobject]@{
+        Name   = 'pane-header-minimize'
+        Script = 'test\win32\pane-header-minimize.ps1'
+        Stamp  = 'test\win32\pane-header-minimize.stamp.json'
+        Covers = @(
+            'test\win32\pane-header-minimize.ps1',
+            'src\apprt\win32\pane_minimize.zig',
+            'src\apprt\win32\pane_stack_state.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T4280: the pane header's ... menu - its rows (pure model), the ... slot
     # in the header layout, and the window that opens it and runs the rows.
     [pscustomobject]@{

@@ -13,7 +13,7 @@
 # Claims:
 #   A) a right-click on the LOWER pane's header opens a menu reading, in Mac's
 #      order: Rename Pane... | Set Banner... | Pane Color... | SEP | Split
-#      Right | Split Down | Minimize to Blade (grayed - T4281 wires it) | Hero
+#      Right | Split Down | Minimize to Blade (enabled: the lower pane ends its run - T4281) | Hero
 #      Mode | Move to New Window | Stash Pane | SEP | Copy Pane ID | Clear
 #      Scrollback | SEP | Close Pane
 #   B) rows with an action carry its chord (Close Pane's ends in W), rows with
@@ -145,7 +145,7 @@ function Get-Caption([string]$item) { return ($item -split ' / ')[0] }
 $ell = [string][char]0x2026
 $expected = @(
     "&Rename Pane$ell", "Set &Banner$ell", "Pane &Color$ell", 'SEP',
-    'Split R&ight', 'Split &Down', '~&Minimize to Blade', 'H&ero Mode',
+    'Split R&ight', 'Split &Down', '&Minimize to Blade', 'H&ero Mode',
     'Move to &New Window', '&Stash Pane', 'SEP',
     'Copy &Pane ID', 'C&lear Scrollback', 'SEP', 'Cl&ose Pane')
 # 1-based positions among the commands (separators skipped by the keyboard).
@@ -204,7 +204,7 @@ try {
     Write-Host "      menu: $($items -join ' | ')"
     $captions = @($items | ForEach-Object { Get-Caption $_ })
     Assert ($items.Count -gt 0) 'A: a popup menu opened'
-    Assert (($captions -join '|') -eq ($expected -join '|')) 'A: it reads Mac''s rows in Mac''s order, Minimize to Blade grayed'
+    Assert (($captions -join '|') -eq ($expected -join '|')) 'A: it reads Mac''s rows in Mac''s order, Minimize to Blade enabled at the run''s end'
     Assert ((Get-LogCount 'pane header menu open .*via=right-click items=15') -gt $opens) 'A: the app logged the header menu, not another one'
     $close = @($items | Where-Object { (Get-Caption $_) -eq 'Cl&ose Pane' }) | Select-Object -First 1
     Assert ("$close" -match ' / .*W$') "B: Close Pane carries its chord ($close)"

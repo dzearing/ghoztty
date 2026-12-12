@@ -217,6 +217,7 @@ const desk_fade = @import("desk_fade.zig");
 const chrome_glass = @import("chrome_glass.zig");
 const rearrange_header = @import("rearrange_header.zig");
 const pane_header_menu = @import("pane_header_menu.zig");
+const pane_minimize = @import("pane_minimize.zig");
 const pane_drop = @import("pane_drop.zig");
 const pane_gap = @import("pane_gap.zig");
 const pane_layout = @import("pane_layout.zig");
@@ -18149,10 +18150,9 @@ fn paneHeaderMenuFacts(self: *Window, view: *PaneView) pane_header_menu.Facts {
         // Tab groups reach the header with T4304; until then every place
         // holds one pane.
         .tabs = 1,
-        // Minimize to Blade arrives with the header double-click (T4281),
-        // which owns the "end of its row's run" rule; until then the row
-        // shows, disabled, as Mac's does where it cannot apply.
-        .can_minimize = false,
+        // Only a pane at an end of its row's run can be a blade (T4281);
+        // elsewhere the row shows disabled, as Mac's does.
+        .can_minimize = self.paneCanMinimize(view),
         .can_pop_out = self.paneSidebarCanPopOut(view),
         .has_sidebar = !self.is_quick_terminal,
         .can_stash = self.paneSidebarCanStash(view),
@@ -18280,10 +18280,65 @@ fn runPaneHeaderCommand(self: *Window, view: *PaneView, c: pane_header_menu.Cmd)
         },
         .reveal => if (view.viewer()) |v| v.revealFileInExplorer(),
         .copy_address => if (view.viewer()) |v| if (v.location) |l| ViewerPane.clipboardWriteText(alloc, l),
-        // Tab groups (T4304) and the blade minimize (T4281) wire these; the
-        // rows are not offered enabled until then.
-        .untab, .minimize => {},
+        .minimize => _ = self.minimizePane(view),
+        // Tab groups (T4304) wire this; the row is not offered enabled until
+        // then.
+        .untab => {},
     }
+}
+
+/// Whether `view` can be minimized into a blade from its header (T4281, Mac
+/// `canMinimizePane`): it sits at an end of its row's run on show, with
+/// something else on show beside it.
+fn paneCanMinimize(self: *Window, view: *PaneView) bool {
+    if (self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return false;
+    if (self.tab_trees[self.active_tab].zoomed != null) return false;
+    var grid = self.stackGrid() orelse return false;
+    defer grid.deinit();
+    return pane_minimize.minimizingInGrid(grid.result.dividers.items, grid.result.stack_handles.items, pane_stack_grid.viewId(view)) != null;
+}
+
+/// Minimize `view` into a blade at its row's edge (T4281, Mac
+/// `minimizePane`): the row collapses by one on the pane's side - the same
+/// restack a gutter drag makes, so the fold glides the same way - and the
+/// caret, if it was there, moves to the nearest pane still on show. False
+/// when the pane is not at an end of its run (the double-click then only
+/// focuses).
+fn minimizePane(self: *Window, view: *PaneView) bool {
+    if (!self.paneCanMinimize(view)) return false;
+    var grid = self.stackGrid() orelse return false;
+    defer grid.deinit();
+    const id = pane_stack_grid.viewId(view);
+    const m = pane_minimize.minimizingInGrid(grid.result.dividers.items, grid.result.stack_handles.items, id) orelse return false;
+    const state = self.stackState();
+    state.restack(m.row, m.change, 1) catch |err| {
+        log.warn("pane minimize failed err={}", .{err});
+        return false;
+    };
+    const tab = self.active_tab;
+    // The caret leaves the blade BEFORE the layout notes focus: a focused
+    // pane is brought on show (`noteFocus`), which would undo the fold.
+    if (self.tab_active_pane[tab] == view) {
+        if (pane_minimize.focusAfter(state, m, id)) |next_id| {
+            var it = self.tab_trees[tab].iterator();
+            while (it.next()) |entry| {
+                if (pane_stack_grid.viewId(entry.view) != next_id) continue;
+                self.tab_active_pane[tab] = entry.view;
+                self.refreshTabTitle(tab);
+                // Unconditionally: a double-click's first press queued the
+                // blade's own SetFocus (`paneHeaderFocus`), not yet performed,
+                // and this one lands after it. The deferred focus only ever
+                // forwards within a foreground window (T48).
+                if (entry.view.hwnd()) |h| App.deferSetFocus(h);
+                break;
+            }
+        }
+    }
+    log.info("pane header minimize pane={s} side={s}", .{ view.paneId(), @tagName(m.change.collapse) });
+    self.layoutSplits();
+    self.repaintRearrangeHeaders();
+    self.app.markLayoutDirty();
+    return true;
 }
 
 /// A terminal's directory for its pane header's dim part (T4273, Mac
@@ -27284,6 +27339,16 @@ pub fn windowWndProc(
                 window.evenStackRun(hit);
                 return 0;
             }
+            // Double-click a pane header's band: the pane minimizes into a
+            // blade when it is at an end of its row's run (T4281, Mac
+            // `minimizePane`); elsewhere the first press already focused it.
+            // Its buttons keep their own clicks.
+            if (window.headerStyle() == .pane) if (window.hitTestRearrangeHeader(x, y)) |hit| {
+                if (hit.part == .drag) {
+                    if (!window.minimizePane(hit.view)) log.info("pane header double-click focuses only (not at a run's end)", .{});
+                }
+                return 0;
+            };
             return 0;
         },
         w32.WM_RBUTTONUP => {
