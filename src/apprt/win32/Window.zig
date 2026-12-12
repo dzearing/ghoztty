@@ -202,6 +202,7 @@ const strip_face = @import("strip_face.zig");
 const trace_ring = @import("trace_ring.zig");
 const resize_trace = @import("resize_trace.zig");
 const drag_hold = @import("drag_hold.zig");
+const vacated_headers = @import("vacated_headers.zig");
 const StripFace = @import("StripFace.zig").StripFace;
 const strip_face_popup = @import("StripFace.zig");
 const pane_stack_state = @import("pane_stack_state.zig");
@@ -985,6 +986,13 @@ frame_region_owed: bool = false,
 /// fills them with the background before the next band paint.
 painted_gutters: [MAX_DRAG_NODES * 2]w32.RECT = undefined,
 painted_gutters_len: usize = 0,
+/// The pane header bands painted into the window's surface since the last
+/// layout cleared them (T4295, `vacated_headers.zig`): the gutters' defect
+/// one level in. A header a layout moved left its old band under a pane, and
+/// a divider drag showed it in the sliver beside the divider while the pane's
+/// picture ran a frame ahead of the band paint. `clearVacatedGutters` fills
+/// what is no longer a band, in the flat style.
+painted_headers: vacated_headers.Record(MAX_DRAG_NODES * 2) = .{},
 /// The active tab's stacked grid, built once per chrome paint and lent to
 /// every reader inside it (T2994, `paint_memo.zig`): the gutters, the desk's
 /// slots, the tucked strips and the lit bar used to lay it out once each.
@@ -15527,6 +15535,8 @@ fn recordPaintedGutters(self: *Window, grid: *const pane_stack_grid.Grid) void {
 /// pane moves; until it does, the window's own pixels are what show in the
 /// strip it grew into, and those were the trail of bars the user reported.
 fn clearVacatedGutters(self: *Window, hwnd: w32.HWND) void {
+    // The header bands first (T4295): the same pass, the same reason.
+    self.clearVacatedHeaders(hwnd);
     const n = self.painted_gutters_len;
     if (n == 0 or self.keep_vacated_gutters) return;
     const grid_rect = self.gridRect();
@@ -15616,6 +15626,101 @@ fn excludeGutterAsShown(self: *const Window, dc: w32.HDC, laid: w32.RECT, dir: p
         @max(tol, 1),
     ) orelse return;
     _ = w32.ExcludeClipRect(dc, at.left, at.top, at.right, at.bottom);
+}
+
+/// Fill the header bands the window painted that are no longer bands with
+/// the terminal background, under the panes as well as around them (T4295).
+/// The flat style's half of T2418 for headers: a layout that moves a header
+/// (a pane closed or split, a divider moved, the window resized) leaves its
+/// old band in the window's surface, and where a pane now stands over it
+/// `WS_CLIPCHILDREN` keeps every later paint off it. It showed on a divider
+/// drag: the pane's picture narrows a frame ahead of the band paint, and the
+/// sliver beside the divider showed an old header's close x at the height
+/// it had before the window was last laid out.
+///
+/// The elevated style's desk owns those pixels and repaints them itself.
+/// A band that is still a band is kept out of the clear - the band paint
+/// covers it at once, and clearing it first is T2400's one-frame flash - and
+/// so is a viewer pane, whose pixels are its own GDI paint.
+fn clearVacatedHeaders(self: *Window, hwnd: w32.HWND) void {
+    defer self.reseedPaintedHeaders();
+    if (self.keep_vacated_gutters) return;
+    if (self.paneStyle() == .elevated) return;
+    const b = self.painted_headers.box() orelse return;
+    const grid_rect = self.gridRect();
+    const box: w32.RECT = .{
+        .left = @max(b.left, grid_rect.left),
+        .top = @max(b.top, grid_rect.top),
+        .right = @min(b.right, grid_rect.right),
+        .bottom = @min(b.bottom, grid_rect.bottom),
+    };
+    if (box.right <= box.left or box.bottom <= box.top) return;
+    const dc = w32.GetDCEx(hwnd, null, w32.DCX_CACHE | w32.DCX_CLIPSIBLINGS) orelse return;
+    defer _ = w32.ReleaseDC(hwnd, dc);
+    _ = w32.IntersectClipRect(dc, box.left, box.top, box.right, box.bottom);
+    self.excludeShownHeaders(dc);
+    var it = self.tab_trees[self.active_tab].iterator();
+    while (it.next()) |entry| {
+        if (entry.view.viewer() == null) continue;
+        const h = entry.view.hwnd() orelse continue;
+        if (w32.IsWindowVisible(h) == 0) continue;
+        const r = childClientRect(hwnd, h) orelse continue;
+        _ = w32.ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
+    }
+    var clip: w32.RECT = undefined;
+    // 1 is NULLREGION: every band in the box is still a band.
+    if (w32.GetClipBox(dc, &clip) == 1) return;
+    log.debug("vacated header bands cleared: {d} band(s) in {d},{d} {d}x{d}", .{
+        self.painted_headers.items().len, box.left, box.top, box.right - box.left, box.bottom - box.top,
+    });
+    if (self.flatPass(dc, paintVacatedHeaders, false)) return;
+    self.paintAlphaCorrect(dc, paintVacatedHeaders);
+}
+
+/// Keep a clear off every header band the layout shows now (T4295).
+fn excludeShownHeaders(self: *Window, dc: w32.HDC) void {
+    var bands: [MAX_DRAG_NODES]vacated_headers.Rect = undefined;
+    for (bands[0..self.shownHeaderFootprints(&bands)]) |f| {
+        _ = w32.ExcludeClipRect(dc, f.left, f.top, f.right, f.bottom);
+    }
+}
+
+/// The record starts over from the bands the layout shows now (T4295): they
+/// are on screen, or about to be, whether or not this pass repaints them, and
+/// the next layout that moves one has to know it was there.
+fn reseedPaintedHeaders(self: *Window) void {
+    self.painted_headers.clear();
+    var bands: [MAX_DRAG_NODES]vacated_headers.Rect = undefined;
+    for (bands[0..self.shownHeaderFootprints(&bands)]) |f| self.painted_headers.add(f);
+}
+
+/// Every header band the active tab's layout shows, as `headerFootprint`s.
+fn shownHeaderFootprints(self: *Window, out: []vacated_headers.Rect) usize {
+    if (self.headerStyle() == null or self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return 0;
+    const tree = self.tab_trees[self.active_tab];
+    var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
+    const n = if (tree.zoomed != null) blk: {
+        slots[0] = .{ .view = undefined, .rect = self.gridRect() };
+        break :blk @as(usize, 1);
+    } else self.collectPaneSlots(&slots);
+    var k: usize = 0;
+    for (slots[0..n]) |slot| {
+        if (k >= out.len) break;
+        const l = self.rearrangeHeaderFor(slot.rect) orelse continue;
+        out[k] = headerFootprint(l);
+        k += 1;
+    }
+    return k;
+}
+
+fn paintVacatedHeaders(self: *Window, hdc: w32.HDC) void {
+    const bg = self.app.config.background;
+    const brush = w32.CreateSolidBrush(w32.RGB(bg.r, bg.g, bg.b)) orelse return;
+    defer _ = w32.DeleteObject(brush);
+    for (self.painted_headers.items()) |b| {
+        var r: w32.RECT = .{ .left = b.left, .top = b.top, .right = b.right, .bottom = b.bottom };
+        _ = w32.FillRect(hdc, &r, brush);
+    }
 }
 
 fn paintVacatedGutters(self: *Window, hdc: w32.HDC) void {
@@ -17752,6 +17857,17 @@ fn toWinRect(r: rearrange_header.Rect) w32.RECT {
     return .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
 }
 
+/// The pixels a header paint lays down (T4295): its band and the rule along
+/// its bottom, as one rectangle.
+fn headerFootprint(l: rearrange_header.Layout) vacated_headers.Rect {
+    return .{
+        .left = @min(l.band.left, l.rule.left),
+        .top = @min(l.band.top, l.rule.top),
+        .right = @max(l.band.right, l.rule.right),
+        .bottom = @max(l.band.bottom, l.rule.bottom),
+    };
+}
+
 /// Whether `view` is the pane in the user's hand (T1536). Only an ACTIVE drag:
 /// an armed press that has not travelled is still a click, and lighting the
 /// header on every click would be a flash.
@@ -17803,6 +17919,9 @@ fn paintRearrangeHeader(
     ib: icon_button.Metrics,
 ) void {
     const l = self.paneHeaderLayout(view, slot) orelse return;
+    // Where this band lies in the window's surface, for the layout that moves
+    // it to clear (T4295): band and rule, the two fills below.
+    self.painted_headers.add(headerFootprint(l));
     const hovered: rearrange_header.Hit = if (self.rearrange_hover) |h|
         (if (h.view == view) h.part else .none)
     else

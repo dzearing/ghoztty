@@ -488,6 +488,8 @@ test {
     _ = @import("win32/pane_move_trace.zig");
     // Terminals hold their size under a drag, one resize per settle (T2459).
     _ = @import("win32/drag_hold.zig");
+    // The header bands a flat window painted, for the next layout to clear (T4295).
+    _ = @import("win32/vacated_headers.zig");
     // The strip face a card fades to as it narrows into its strip (T2288).
     _ = @import("win32/strip_face.zig");
     _ = @import("win32/backdrop_pool.zig");

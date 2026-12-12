@@ -2087,6 +2087,19 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4295: a header band a layout moved is cleared from under the pane now
+    # standing there - the record (vacated_headers) and the window that paints
+    # the bands and clears the old ones.
+    [pscustomobject]@{
+        Name   = 'header-vacated'
+        Script = 'test\win32\header-vacated.ps1'
+        Stamp  = 'test\win32\header-vacated.stamp.json'
+        Covers = @(
+            'test\win32\header-vacated.ps1',
+            'src\apprt\win32\vacated_headers.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T4281: a double-click on a pane header folds the pane into a blade - the
     # pure rule of which pane may fold (pane_minimize), the restack it reuses,
     # and the window that routes the double-click.
