@@ -1,6 +1,6 @@
 {
     "note":  "Per-file counts of bare Start-Sleep sites in test\\win32 (outside any loop or wait-helper block, with no \"# settle: \u003creason\u003e\"): fixed sleeps standing in for a handshake, which pass on an idle box and go red on a busy one (T1164, T1228). Recorded 2026-11-24 by T2179; worked down by T2180/T2181, converting each to a wait on the condition it stands for. May only go DOWN. See docs/design/windows-parity-tasks/T2179.md.",
-    "generated":  "2026-12-10",
+    "generated":  "2026-12-12",
     "files":  {
                   "test\\win32\\about-links.ps1":  2,
                   "test\\win32\\acceptance-parallel.ps1":  2,
@@ -327,7 +327,7 @@
                   "test\\win32\\startup-failure.ps1":  4,
                   "test\\win32\\stash-divider-drag.ps1":  8,
                   "test\\win32\\stash-recovery.ps1":  4,
-                  "test\\win32\\stash-restore.ps1":  5,
+                  "test\\win32\\stash-restore.ps1":  4,
                   "test\\win32\\storage-trim-memory.ps1":  1,
                   "test\\win32\\suite-run.ps1":  5,
                   "test\\win32\\tab-color.ps1":  4,

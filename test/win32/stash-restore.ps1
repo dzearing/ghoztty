@@ -22,6 +22,10 @@
 #      session - a stash round trip never ends one
 #   E) the stashed pane is LIVE after the restart, and +restore puts s1 back
 #      on screen in its slot
+#   F) a stashed pane keeps its size (T4282, Mac e7db2f5264
+#      aStashedPaneComesBackAtItsSize): its hidden window is exactly the size
+#      it had on screen - the hidden slot reserves the pane header's band too -
+#      and +restore brings each pane back at exactly the size it was held at
 #
 # -NegativeControl inverts claim B to "s1 is on screen after the restart" -
 # the answer a manifest without the stash gives - and MUST fail.
@@ -64,7 +68,9 @@ function Say($m) { Write-Host $m }
 function Stop-RepoInstances { [void](Stop-RepoGhoztty -Exe $exe -SettleMs 700) }
 function Stop-AppOnly { [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 900) }
 
-$appArgs = @('--config-default-files=false')
+# The pane header is pinned on (T4282): claim C's arithmetic and claim F's
+# exact sizes both read the header's reserved band.
+$appArgs = @('--config-default-files=false', '--macos-pane-header=true')
 
 function Start-App {
     # persistence: on (default) - the first launch records the manifest in a
@@ -116,6 +122,16 @@ function Wait-Leaves([scriptblock]$pred, [int]$timeoutSec = 30) {
 }
 
 function Get-Panes([IntPtr]$top) { @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal') }
+# Polls the pane windows until `$pred` holds (T4282), returning the last read.
+function Wait-PaneWindows([IntPtr]$top, [scriptblock]$pred, [int]$timeoutSec = 10) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    do {
+        $ps = @(Get-Panes $top)
+        if (& $pred $ps) { return , $ps }
+        Start-Sleep -Milliseconds 200
+    } while ((Get-Date) -lt $deadline)
+    return , @(Get-Panes $top)
+}
 
 # ---- manifest ----------------------------------------------------------------
 
@@ -204,10 +220,29 @@ try {
     $m0 = Wait-ManifestStash @{ $idP = -1; $idS1 = -1; $idS2 = -1 } 40
     if ($null -eq $m0) { Write-TestAssertedNothing -Reason 'the manifest never recorded the three panes with sessions' }
 
+    # Each pane's window on screen before any stash (T4282): the right column
+    # holds s1 over s2. A stashed pane must keep exactly this size.
+    $top0 = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow'
+    $pre = Wait-PaneWindows $top0 { param($ps) @($ps | Where-Object Visible).Count -eq 3 } 10
+    $pre = @($pre | Where-Object Visible | Sort-Object Left, Top)
+    Assert ($pre.Count -eq 3) "setup: three pane windows on screen before the stash (got $($pre.Count))"
+
     # ---- stash s2, then s1: s1 is the top ------------------------------------
     Say '== stash s2, then s1'
     & $exe +stash --target=s2 | Out-Null
-    Start-Sleep -Milliseconds 500
+    # T4282 (Mac aStashedPaneComesBackAtItsSize): the hidden slot reserves the
+    # pane header's room as the pane on show does, so the stashed window keeps
+    # its size - no terminal resize going out, none coming back.
+    $hid = Wait-PaneWindows $top0 { param($ps) @($ps | Where-Object { -not $_.Visible }).Count -eq 1 } 10
+    $hid = @($hid | Where-Object { -not $_.Visible })
+    if ($pre.Count -eq 3 -and $hid.Count -eq 1) {
+        $was = $pre[2]
+        Say ("      s2 on screen {0}x{1}; stashed {2}x{3}" -f $was.Width, $was.Height, $hid[0].Width, $hid[0].Height)
+        Assert ($hid[0].Width -eq $was.Width -and $hid[0].Height -eq $was.Height) `
+            "F: stashing s2 keeps its window at the size it had on screen ($($hid[0].Width)x$($hid[0].Height) vs $($was.Width)x$($was.Height))"
+    } else {
+        Assert $false "F: one hidden pane window after stashing s2 (got $($hid.Count))"
+    }
     & $exe +stash --target=s1 | Out-Null
     $ls = Wait-Leaves { param($ls) (Test-LeafStashed (Get-LeafById $ls $idS1)) -and (Test-LeafStashed (Get-LeafById $ls $idS2)) } 10
     Assert ((Test-LeafStashed (Get-LeafById $ls $idS1)) -and (Test-LeafStashed (Get-LeafById $ls $idS2))) `
@@ -253,13 +288,18 @@ try {
             $h[0].Width, $h[0].Height, $h[0].Top, $h[1].Width, $h[1].Height, $h[1].Top)
         # The full layout gives the right column half the window and splits it
         # top/bottom: the two stashed panes stack in it, as wide as each other,
-        # with heights that add up to the column (P's height) less one band.
+        # with heights that add up to the column less one band. P's window
+        # sits under one pane header and the column's two under one each
+        # (T4282: a stashed slot reserves its header), so the sum is P's
+        # height less one header and the band.
         Assert ([math]::Abs($h[0].Width - $h[1].Width) -le 2 -and $h[0].Width -gt 40) `
             'C: the stashed panes share their column''s width'
         Assert ($h[1].Top -gt $h[0].Top + 20) 'C: the stashed panes stack top / bottom, as their split lays them out'
         $sum = $h[0].Height + $h[1].Height
-        Assert ($sum -le $pv.Height -and $sum -ge $pv.Height - 24) `
-            "C: their heights add up to the column ($sum vs P $($pv.Height)), not a placeholder size"
+        $hdr = Get-TestChromeDip -Dip 30 -Scale ((Get-TestWindowDpi -Window $top) / 96.0)
+        $gap = $pv.Height - $hdr - $sum
+        Assert ($gap -ge -2 -and $gap -le 24) `
+            "C: their heights add up to the column ($sum + header $hdr vs P $($pv.Height)), not a placeholder size"
     } else {
         Assert $false "C: two hidden + one visible pane HWNDs to measure (got $($hidden.Count) hidden)"
     }
@@ -285,6 +325,24 @@ try {
         $v = @($vis | Sort-Object Left)
         Assert ($v[1].Left -gt $v[0].Left + 40 -and [math]::Abs($v[0].Height - $v[1].Height) -le 4) `
             'E: s1 came back into the right column beside P'
+    }
+
+    # T4282: with both back, each comes back at exactly the size its hidden
+    # slot held it at - the restore draws no resize.
+    if ($vis.Count -eq 2 -and $hidden.Count -eq 2) {
+        & $exe +restore --target=s2 | Out-Null
+        $back = Wait-PaneWindows $top { param($ps) @($ps | Where-Object Visible).Count -eq 3 } 10
+        $back = @($back | Where-Object Visible | Sort-Object Left, Top)
+        if ($back.Count -eq 3) {
+            $hs = @($hidden | Sort-Object Top)
+            foreach ($k in 0, 1) {
+                $b = $back[1 + $k]; $w = $hs[$k]
+                Assert ($b.Width -eq $w.Width -and $b.Height -eq $w.Height) `
+                    ("F: restored pane s{0} comes back at the size it was stashed at ({1}x{2} vs {3}x{4})" -f ($k + 1), $b.Width, $b.Height, $w.Width, $w.Height)
+            }
+        } else {
+            Assert $false "F: three panes on screen after restoring s2 too (got $($back.Count))"
+        }
     }
 
     Complete-TestBody
