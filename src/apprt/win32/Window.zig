@@ -9500,7 +9500,55 @@ pub fn layoutSplitsLive(self: *Window) void {
     // mouse move, which is where the fan-out's placement time was going.
     chrome_fanout.state.beginSuppress();
     defer chrome_fanout.state.endSuppress();
+    const held = self.holdDividerFrame();
     self.layoutSplits();
+    if (held) {
+        self.frame_defer_moves = false;
+        // Not aimed like an edge step's release (`growLatchGuard`): filmed
+        // 2026-12-12, aiming read 3/21/20 against 3/2/21-34 without it.
+        if (self.hwnd) |h| self.releaseFrameHold(h);
+    }
+}
+
+var divider_frame_hold_state: ?bool = null;
+
+/// T4300's divider-drag frame hold: on unless `GHOZTTY_DIVIDER_FRAME_HOLD=0`,
+/// so a night film can score a divider drag both ways on one build. Read once.
+fn dividerFrameHoldOn() bool {
+    if (divider_frame_hold_state) |v| return v;
+    const v = envSwitchOn("GHOZTTY_DIVIDER_FRAME_HOLD");
+    divider_frame_hold_state = v;
+    return v;
+}
+
+/// A divider drag step with a viewer on show (T4300): hold the viewer hosts'
+/// moves and the chrome's commits to the end of the pass, and release them
+/// together (`releaseFrameHold`, T4083's edge-drag shape). With pane headers
+/// on, a host moved at the batch reached the screen a compose before the
+/// desk under it - header band, card and divider bar - so the address bar
+/// stood a step ahead of the page's card on ~50 frames of every drag
+/// (filmed 2026-12-12). True when this pass holds.
+fn holdDividerFrame(self: *Window) bool {
+    if (!self.dragging_split or self.frame_hold or self.frame_defer_moves) return false;
+    if (!dividerFrameHoldOn() or self.tab_count == 0) return false;
+    if (self.tab_hero_active[self.active_tab]) return false;
+    const host = if (self.chrome_host) |*h| h else return false;
+    var any = false;
+    var it = self.tab_trees[self.active_tab].iterator();
+    while (it.next()) |entry| {
+        if (entry.view.viewer() == null) continue;
+        const h = entry.view.hwnd() orelse continue;
+        if (w32.IsWindowVisible(h) != 0) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) return false;
+    self.frame_moves_len = 0;
+    self.frame_defer_moves = true;
+    host.holdCommits();
+    self.frame_hold = true;
+    return true;
 }
 
 /// What the drag that just ended cost, in one line a harness can parse and a
