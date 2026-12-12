@@ -1097,6 +1097,14 @@ comp_drag_sidebar_pending: bool = false,
 comp_drag_thread: ?*CompDragThread = null,
 /// The thread follows a sidebar-edge drag (T2815), not a divider's.
 comp_drag_thread_sidebar: bool = false,
+/// The divider whose gutter is up as its own visual (T4294,
+/// `GHOZTTY_DIVIDER_GUTTER_VISUAL`): the drag thread moves that picture with
+/// the panes beside it, and the desk leaves the gutter plain meanwhile, so a
+/// late desk paint can show neither a blank gutter nor an old bar. Null when
+/// the desk draws every gutter.
+drag_gutter_handle: ?SplitTree(PaneView).Node.Handle = null,
+/// Set while `paintDividers` draws the gutter visual's own picture.
+drag_gutter_rendering: bool = false,
 /// The most composition-hosted viewer pages one publish of this drag gave
 /// the thread, and the most of them with an edge on the gutter (T4085): the
 /// `drag thread viewers` perf line.
@@ -15422,6 +15430,11 @@ fn paintDividers(self: *Window, hdc: w32.HDC) void {
 
     var grid = self.stackGrid() orelse return;
     defer grid.deinit();
+    // A gutter up as its own visual (T4294) is left plain here: the visual
+    // draws its line and bar where the panes beside it are, and a line or bar
+    // the desk drew would show at the desk's older place wherever a grown
+    // pane's frame has not reached yet.
+    const plain: ?SplitTree(PaneView).Node.Handle = if (self.drag_gutter_rendering) null else self.drag_gutter_handle;
     // T2125 (Mac 2811a3043): the flat style's gutter is 6 DIP with the line
     // down its middle - a real gutter, because every resizer takes the mouse
     // there and nowhere else. The window never erases, so the rest of every
@@ -15435,6 +15448,7 @@ fn paintDividers(self: *Window, hdc: w32.HDC) void {
     var nl: usize = 0;
     for (grid.result.dividers.items, 0..) |d, i| {
         if (nl >= lines.len) break;
+        if (plain) |p| if (p.idx() == d.node) continue;
         lines[nl] = .{
             .rect = self.flatLine(winRect(grid.dividerGutter(i)), d.direction),
             .hot = if (hot_handle) |h| h.idx() == d.node else false,
@@ -15472,8 +15486,9 @@ fn paintDividers(self: *Window, hdc: w32.HDC) void {
     }
     if (saved != 0) _ = w32.RestoreDC(hdc, saved);
     for (lines[0..nl]) |*l| _ = w32.FillRect(hdc, &l.rect, if (l.hot) hot_brush orelse brush else brush);
-    // The hovered or dragged gutter's accent bar over its line (T2253).
-    if (self.litGutterBar(&grid)) |lit| {
+    // The hovered or dragged gutter's accent bar over its line (T2253) -
+    // the visual's to draw while one is up (T4294).
+    if (self.litGutterBar(&grid)) |lit| if (plain == null) {
         var line_rects: [MAX_DRAG_NODES * 2]w32.RECT = undefined;
         var line_hot: [MAX_DRAG_NODES * 2]bool = undefined;
         for (lines[0..nl], 0..) |l, i| {
@@ -15481,7 +15496,7 @@ fn paintDividers(self: *Window, hdc: w32.HDC) void {
             line_hot[i] = l.hot;
         }
         self.paintFlatGutterBar(hdc, lit, .{ .r = cfg_bg.r, .g = cfg_bg.g, .b = cfg_bg.b }, rest, hot_rgb, line_rects[0..nl], line_hot[0..nl]);
-    }
+    };
 }
 
 /// Remember every gutter this paint draws into (T2418): the dividers' and the
@@ -19742,6 +19757,8 @@ fn compDragThreadStop(self: *Window) void {
             if (sf.tree_visual != null) sf.syncTreeVisual();
         }
     }
+    // And the gutter back to the desk (T4294).
+    self.dropDragGutter();
     if (!self.drag_perf_on) return;
     log.info(
         "{s} drag thread ticks={d} writes={d} ticks_in_stall={d} writes_in_stall={d} clamped={d} lag_p95_us={d} lag_max_us={d}",
@@ -19767,6 +19784,10 @@ fn compDragThreadStop(self: *Window) void {
 /// no tree, a glide owns the visuals, the move shows or hides a pane (a fold,
 /// an unfold: the window pass carries those), or the serial A/B is on.
 fn preplaceDragVisuals(self: *Window) bool {
+    // A move that does not put the dragged gutter up as its own visual hands
+    // it back to the desk (T4294), after the batch below has gone up.
+    var gutter_up = false;
+    defer if (!gutter_up) self.dropDragGutter();
     if (compDragSerial()) return false;
     if (self.stack_slide != null or self.hwnd == null or self.chrome_host == null) return false;
     if (self.tab_count == 0) return false;
@@ -19894,6 +19915,15 @@ fn preplaceDragVisuals(self: *Window) bool {
         });
         nm += 1;
     }
+    // The gutter between the panes goes up in the same commit, and rides the
+    // thread with them (T4294).
+    if (cdt != null and self.dragging_split and nm < models.len) if (gutter) |g| {
+        if (self.placeDragGutter(host, g, axis)) |gp| {
+            models[nm] = gp;
+            nm += 1;
+            gutter_up = true;
+        }
+    };
     host.flush() catch self.deskVisualFailed();
     // A sidebar-edge drag (T2815): every pane moves, each edge by its share
     // of the width the panel takes, measured from the layout itself.
@@ -19924,6 +19954,117 @@ fn preplaceDragVisuals(self: *Window) bool {
         self.comp_drag_move_t0 = null;
     } else self.comp_drag_stats.recordCommit(0);
     return true;
+}
+
+var divider_gutter_visual_state: ?bool = null;
+
+/// `GHOZTTY_DIVIDER_GUTTER_VISUAL=1` (T4294): a divider drag puts its gutter up
+/// as its own visual that the drag thread moves with the panes. Off until a
+/// night film scores it against the desk-drawn gutter. Read once.
+fn dividerGutterVisualOn() bool {
+    if (divider_gutter_visual_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DIVIDER_GUTTER_VISUAL");
+    divider_gutter_visual_state = v;
+    return v;
+}
+
+/// The dragged gutter `g` up as its own visual (T4294), drawn as the desk
+/// draws it, in the batch `preplaceDragVisuals` commits with the pane visuals,
+/// and its model for the drag thread: both edges ride the pointer, so the
+/// thread slides it whole with the panes it divides. Null - and the desk
+/// draws the gutter, as before - with the knob off, in the elevated style
+/// (whose gap is the desk itself), with a viewer on show (a host window still
+/// moves at the pass, T4300), or when the visual cannot go up.
+///
+/// Before this the panes rode the thread and the window pass's preplace
+/// commit while the gutter's line and bar waited for the desk paint after the
+/// layout pass: filmed 2026-12-11, two frames with the gutter blank between
+/// panes already at their new place, and a frame with the old bar's fringe
+/// showing through a grown pane's not-yet-presented strip.
+fn placeDragGutter(self: *Window, host: *chrome_comp.Host, g: pane_stack_grid.PxRect, axis: comp_drag.Axis) ?CompDragThread.Pane {
+    if (!dividerGutterVisualOn() or !host.gutterAvailable()) return null;
+    if (self.paneStyle() != .flat or self.anyViewerShown()) return null;
+    const r = winRect(g);
+    const w = r.right - r.left;
+    const h = r.bottom - r.top;
+    if (w <= 0 or h <= 0) return null;
+    const px = self.renderDragGutter(r) orelse return null;
+    defer self.app.core_app.alloc.free(px);
+    const vis = host.gutterUpload(px, r.left, r.top, w, h) catch return null;
+    if (self.drag_gutter_handle == null) log.debug("divider gutter visual up at {d},{d} {d}x{d}", .{ r.left, r.top, w, h });
+    self.drag_gutter_handle = self.drag_split_handle;
+    return CompDragThread.pane(vis, null, null, 0, 0, .{
+        .pose = .{
+            .x = @floatFromInt(r.left),
+            .y = @floatFromInt(r.top),
+            .clip = .{ .right = @floatFromInt(w), .bottom = @floatFromInt(h) },
+        },
+        .size = @floatFromInt(if (axis == .x) w else h),
+        .lo_moves = true,
+        .hi_moves = true,
+    });
+}
+
+/// Whether a viewer pane of the active tab is on show.
+fn anyViewerShown(self: *Window) bool {
+    if (self.tab_count == 0) return false;
+    var it = self.tab_trees[self.active_tab].iterator();
+    while (it.next()) |entry| {
+        if (entry.view.viewer() == null) continue;
+        const h = entry.view.hwnd() orelse continue;
+        if (w32.IsWindowVisible(h) != 0) return true;
+    }
+    return false;
+}
+
+/// The gutter `r` (client px) as `paintDividers` draws it, into an opaque
+/// buffer the caller frees (T4294). Null when it could not be drawn.
+fn renderDragGutter(self: *Window, r: w32.RECT) ?[]u32 {
+    const w: usize = @intCast(r.right - r.left);
+    const h: usize = @intCast(r.bottom - r.top);
+    const out = self.app.core_app.alloc.alloc(u32, w * h) catch return null;
+    var ok = false;
+    defer if (!ok) self.app.core_app.alloc.free(out);
+    const dc = w32.CreateCompatibleDC(null) orelse return null;
+    defer _ = w32.DeleteDC(dc);
+    var bits: ?*anyopaque = null;
+    const bmi = w32.BITMAPINFO{ .bmiHeader = .{
+        .biWidth = @intCast(w),
+        .biHeight = -@as(i32, @intCast(h)),
+        .biPlanes = 1,
+        .biBitCount = 32,
+        .biCompression = w32.BI_RGB,
+    } };
+    const bmp = w32.CreateDIBSection(dc, &bmi, w32.DIB_RGB_COLORS, &bits, null, 0) orelse return null;
+    defer _ = w32.DeleteObject(bmp);
+    const src = @as([*]const u32, @ptrCast(@alignCast(bits orelse return null)))[0 .. w * h];
+    const old = w32.SelectObject(dc, bmp);
+    defer _ = w32.SelectObject(dc, old);
+    _ = w32.SetViewportOrgEx(dc, -r.left, -r.top, null);
+    // The desk's own record of what it painted is not this picture's.
+    const gutters = self.painted_gutters;
+    const gutters_len = self.painted_gutters_len;
+    self.drag_gutter_rendering = true;
+    self.paintDividers(dc);
+    self.drag_gutter_rendering = false;
+    self.painted_gutters = gutters;
+    self.painted_gutters_len = gutters_len;
+    _ = w32.GdiFlush();
+    // GDI leaves the alpha byte zero; the picture is opaque.
+    for (out, src) |*d, s| d.* = s | 0xFF00_0000;
+    ok = true;
+    return out;
+}
+
+/// Hand the dragged gutter back to the desk (T4294): the desk paints it with
+/// its line again first, under the visual, and only then does the visual go,
+/// so no frame shows the gutter plain. A no-op when none is up.
+fn dropDragGutter(self: *Window) void {
+    const handle = self.drag_gutter_handle orelse return;
+    self.drag_gutter_handle = null;
+    self.refreshDividerBand(handle);
+    if (self.chrome_host) |*h| h.gutterHide();
+    log.debug("divider gutter visual down", .{});
 }
 
 /// Which of a placement's edges sit on the dragged gutter `g`, along `axis`

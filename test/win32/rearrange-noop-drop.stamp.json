@@ -1,8 +1,8 @@
 {
     "guard":  "rearrange-noop-drop",
     "script":  "test/win32/rearrange-noop-drop.ps1",
-    "generated":  "2026-12-12T06:41:54-08:00",
-    "commit":  "a78811be45",
+    "generated":  "2026-12-12T08:25:29-08:00",
+    "commit":  "2d97e50608",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/DropHighlight.zig":  "b8fc223144b4c3aae404684db9f27d12839ff11451dcca6a19aaf8b88687f9d8",
                   "src/apprt/win32/pane_drop.zig":  "39d64882481a626ec63fe66146687be97ef6071de608ee669eb3551e4228e53a",
                   "src/apprt/win32/pane_layout.zig":  "26c669b1304588a43beb02c5eeff7bec66092c41f8e569e733fcc50551ff222d",
-                  "src/apprt/win32/Window.zig":  "f197e3bcd2d28b56a1bc95d415ffda4cb91e8838cf41e2401e1be6df1fdf7018",
+                  "src/apprt/win32/Window.zig":  "eb6cc983e8d496e9438088b89e500f56b21f7b5433485b387dfe63dfb470b166",
                   "test/win32/rearrange-noop-drop.ps1":  "53bbbd9eec0e4f404b76a263c8d43603f999f7bfd7e632cb9f15808415877888"
               },
     "code":  {

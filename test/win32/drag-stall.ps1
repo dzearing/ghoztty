@@ -124,7 +124,7 @@ $dark = ($display -eq 'off' -or $display -eq 'dimmed')
 function ClockIdle($t, [int]$min) { $dark -and ($null -eq $t -or $t.TicksInStall -lt $min) }
 
 $knobs = 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_PERF', 'GHOZTTY_COMP_DRAG_THREAD',
-'GHOZTTY_DEBUG_DRAG_STALL_MS', 'GHOZTTY_DEBUG_DRAG_CURSOR_FILE', 'GHOZTTY_VIEWER_COMP'
+'GHOZTTY_DEBUG_DRAG_STALL_MS', 'GHOZTTY_DEBUG_DRAG_CURSOR_FILE', 'GHOZTTY_VIEWER_COMP', 'GHOZTTY_DIVIDER_GUTTER_VISUAL'
 # The pointer the composition thread reads (GHOZTTY_DEBUG_DRAG_CURSOR_FILE),
 # written on its own .NET thread every 2 ms along the drag's path.
 Add-Type -TypeDefinition @"
@@ -292,10 +292,15 @@ function Invoke-Arm([string]$arm) {
     $viewerArm = ($arm -like 'viewer*' -or $arm -like 'sidebar-viewer*')
     $viewerComp = ($arm -eq 'viewer' -or $arm -eq 'sidebar-viewer')
     if ($viewerComp) { $env:GHOZTTY_VIEWER_COMP = '1' }
+    # T4294: the gutter arms drag in the flat style, whose gutter carries a
+    # line and bar; 'gutter' puts the dragged gutter up as its own visual.
+    $gutterArm = ($arm -like 'gutter*')
+    if ($arm -eq 'gutter') { $env:GHOZTTY_DIVIDER_GUTTER_VISUAL = '1' }
     $page = Join-Path $outDir "$arm-page.html"
     if ($viewerArm) { Set-Content -LiteralPath $page -Value '<!doctype html><html><body style="background:#2a6"><h1>T4085</h1></body></html>' -Encoding ascii }
     $launch = @('--config-default-files=false', '--background=#101014', '--session-persistence=false')
     if ($kind -eq 'sidebar') { $launch += '--macos-pane-sidebar=expanded' }
+    if ($gutterArm) { $launch += '--macos-pane-style=flat' }
     $app = Start-OnTestDesktop -Exe $exe -StdErr $log -Arguments $launch
     try {
         $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 20000
@@ -398,9 +403,15 @@ function Invoke-Arm([string]$arm) {
         $skips = @(Select-String -LiteralPath $log -Pattern "$kind drag thread stall skips (.*)$" -ErrorAction SilentlyContinue |
             ForEach-Object { $_.Matches[0].Groups[1].Value }) | Select-Object -Last 1
         $hosted = @(Select-String -LiteralPath $log -Pattern 'page hosted in the window.s composition tree' -ErrorAction SilentlyContinue).Count
+        # T4294: the dragged gutter's own visual, up and down, and any failure.
+        $gutter = @{
+            Up     = (Get-Count $log 'divider gutter visual up at')
+            Down   = (Get-Count $log 'divider gutter visual down')
+            Failed = (Get-Count $log 'chrome gutter visual failed')
+        }
         return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log $kind); Started = $started; Stalls = $stalls
             Lines = @(Get-ThreadLines $log $kind).Count; Skips = $skips; Land = (Get-LandLine $log $kind)
-            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted }
+            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted; Gutter = $gutter }
     } finally {
         [T2770CursorWriter]::Join()
         Kill-RepoInstances
@@ -629,7 +640,7 @@ try {
     Rep "T2770 drag through a UI-thread stall, $stamp"
     Rep "  exe: $exe   stall: $StallMs ms   path: $speed px/s out and back, $halfMs ms each way   display: $display"
     $r = @{}
-    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off', 'viewer', 'viewer-hwnd', 'sidebar-viewer', 'sidebar-viewer-hwnd') {
+    foreach ($arm in 'thread', 'off', 'frozen', 'nostall', 'sidebar', 'sidebar-off', 'viewer', 'viewer-hwnd', 'sidebar-viewer', 'sidebar-viewer-hwnd', 'gutter', 'gutter-off') {
         $r[$arm] = Invoke-Arm $arm
         $t = $r[$arm].Thread; $c = $r[$arm].Comp
         Rep ("  {0,-11} thread: {1}   comp: {2}   started={3} stalls={4}" -f $arm,
@@ -754,6 +765,27 @@ try {
     Assert ($r['sidebar-viewer-hwnd'].Hosted -eq 0 -and $null -ne $svh -and $svh.Pages -eq 0) `
     ("sidebar edge + viewer, knob off (the control): a child-window page gives the thread nothing to move " +
         "($(if ($svh) { "pages=$($svh.Pages)" } else { 'no viewers line' }), hosted lines $($r['sidebar-viewer-hwnd'].Hosted))")
+
+    # T4294: the dragged gutter as its own visual, riding the thread with the
+    # panes beside it (flat style, knob on), and handed back at button-up.
+    $gw = $r['gutter']; $gg = $gw.Gutter; $gt = $gw.Thread
+    Rep ("  gutter visual: up={0} down={1} failed={2} (knob off: up={3} down={4})" -f $gg.Up, $gg.Down, $gg.Failed, $r['gutter-off'].Gutter.Up, $r['gutter-off'].Gutter.Down)
+    $gOk = ($gg.Up -ge 1 -and $gg.Down -ge 1 -and $gg.Failed -eq 0 -and $null -ne $gt -and $gt.Writes -gt 0)
+    if ($NegativeControl) { $gOk = -not $gOk }
+    Assert $gOk ("gutter, knob on: the dragged gutter went up as its own visual (up lines $($gg.Up)), the thread wrote " +
+        "$(if ($gt) { "$($gt.Writes) times" } else { 'never (no thread line)' }), and at button-up it went back to the desk " +
+        "(down lines $($gg.Down)) with no failure ($($gg.Failed) failed lines)")
+    if ($stalled) {
+        $gadv = ($null -ne $gt -and $gt.TicksInStall -ge $minTicks -and $gt.WritesInStall -ge ($gt.TicksInStall - 2) -and $gt.WritesInStall -gt 0)
+        $gadvLabel = ("gutter, knob on: the divider kept advancing through the stall with the gutter in the model - " +
+            "$(if ($gt) { "$($gt.WritesInStall) writes in $($gt.TicksInStall) frames inside it" } else { 'no thread line' }) (want >= $minTicks frames, all but 2 writing)")
+        if (ClockIdle $gt $minTicks) { Skip "$gadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
+        else { Assert $gadv $gadvLabel }
+    }
+    $go = $r['gutter-off']
+    Assert ($go.Gutter.Up -eq 0 -and $go.Gutter.Down -eq 0 -and $go.Started -eq 1) `
+    ("gutter, knob off (the control): the same flat drag ran its thread (started=$($go.Started)) and the desk kept the gutter " +
+        "(up lines $($go.Gutter.Up), down lines $($go.Gutter.Down))")
 
     # T2816: the endings without a button-up, and the drag+glide stress run.
     Rep ''

@@ -1394,6 +1394,14 @@ pub const Host = struct {
     face_failed: bool = false,
     /// Face frames uploaded since the host was built, for the log.
     face_uploads: u32 = 0,
+    /// The dragged divider's gutter (T4294): its line and bar as a picture
+    /// at the bottom of the pane layer, so the drag's composition thread can
+    /// move it in the same commit as the pane visuals beside it. Live only
+    /// while a divider drag holds it.
+    gutter_vis: GlowVis = .{},
+    /// A step of the gutter visual failed on this host; the dragged gutter
+    /// stays in the desk until the host is rebuilt.
+    gutter_failed: bool = false,
 
     /// Device commits this host has made (T4078): a caller that reads it
     /// before and after a pass can say how many commits the pass took.
@@ -2507,6 +2515,73 @@ pub const Host = struct {
         return vis;
     }
 
+    /// Whether a dragged gutter can go up as its own visual (T4294): the pane
+    /// layer is up and no gutter step has failed here.
+    pub fn gutterAvailable(self: *const Host) bool {
+        return self.pane_root != null and !self.gutter_failed;
+    }
+
+    /// The dragged gutter's `w` x `h` opaque pixels at `(x, y)` in client
+    /// pixels (T4294), at the bottom of the pane layer: over the window's own
+    /// pixels and the desk, under every pane visual, so only the gutter
+    /// between them shows it. Built the first time; a new size takes a new
+    /// surface. Returns the visual for the drag thread's model (no reference
+    /// taken). Commits, which a batch defers to its flush.
+    pub fn gutterUpload(self: *Host, px: []const u32, x: i32, y: i32, w: i32, h: i32) Error!Obj {
+        const root = self.pane_root orelse return error.Unavailable;
+        if (w <= 0 or h <= 0 or px.len < @as(usize, @intCast(w)) * @as(usize, @intCast(h))) return error.ComFailed;
+        const g = &self.gutter_vis;
+        errdefer {
+            self.gutter_failed = true;
+            log.warn("chrome gutter visual failed at {s}: hr=0x{x:0>8}; the dragged gutter stays in the desk", .{ stage, hex(last_hr) });
+        }
+        if (g.visual == null) {
+            stage = "gutter-visual";
+            const vis = try self.newVisual();
+            errdefer release(vis);
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, at_back, null));
+            g.visual = vis;
+            g.x = std.math.minInt(i32);
+            log.debug("chrome gutter visual attached", .{});
+        }
+        const vis = g.visual.?;
+        if (g.surface == null or w != g.w or h != g.h) {
+            stage = "gutter-surface";
+            if (g.surface) |old| release(old);
+            g.surface = null;
+            var surface: ?Obj = null;
+            try check(slot(*const fn (Obj, u32, u32, u32, u32, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_surface)(self.dcomp, @intCast(w), @intCast(h), DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_ALPHA_MODE_PREMULTIPLIED, &surface));
+            const surf = surface orelse return error.ComFailed;
+            errdefer release(surf);
+            try check(slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_content)(vis, surf));
+            g.surface = surf;
+            g.w = w;
+            g.h = h;
+            const r: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = @floatFromInt(w), .bottom = @floatFromInt(h) };
+            try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_clip_rect)(vis, &r));
+        }
+        if (x != g.x or y != g.y) {
+            try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
+            try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(y)));
+            g.x = x;
+            g.y = y;
+        }
+        stage = "gutter-upload";
+        try self.drawRect(g.surface.?, px, w, .{ .left = 0, .top = 0, .right = w, .bottom = h });
+        stage = "";
+        try self.commit();
+        return vis;
+    }
+
+    /// Take the dragged gutter's visual off the pane layer (T4294). Commits.
+    pub fn gutterHide(self: *Host) void {
+        const vis = self.gutter_vis.visual orelse return;
+        if (self.pane_root) |root| _ = slot(*const fn (Obj, Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_remove_visual)(root, vis);
+        self.commit() catch {};
+        releaseGlow(&self.gutter_vis);
+        log.debug("chrome gutter visual detached", .{});
+    }
+
     /// An empty container in the pane layer for a composition-hosted viewer
     /// page (T4077): the web view adds its own visual under it
     /// (`put_RootVisualTarget`), and `panePlace` moves and clips it in the
@@ -3381,6 +3456,7 @@ pub const Host = struct {
             _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
         }
         if (self.face_root) |r| release(r);
+        releaseGlow(&self.gutter_vis);
         if (self.pane_root) |r| release(r);
         if (self.pane_target) |t| release(t);
         if (self.fill_visual) |v| release(v);
