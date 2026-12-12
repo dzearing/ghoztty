@@ -31,6 +31,15 @@
 //! is unit-tested in every lane without a window.
 
 const std = @import("std");
+const pane_tabs = @import("pane_tabs.zig");
+
+/// Whether `view` is left out of the LAYOUT: stashed, or a pane tab behind
+/// the one on show in its place (T4303). Every spatial walk below asks this
+/// rather than `isStashed`, so an inactive tab costs the grid, the dividers,
+/// directional focus and hero mode exactly what a stashed pane does.
+pub fn isHidden(view: anytype) bool {
+    return pane_tabs.isHidden(view);
+}
 
 /// Monotonic stash clock. Main (UI) thread only, like every tree mutation.
 var next_seq: u64 = 1;
@@ -139,6 +148,9 @@ pub fn contains(tree: anytype, view: anytype) bool {
 pub fn checkStash(tree: anytype, view: anytype) StashError!void {
     if (!contains(tree, view)) return error.NotInTree;
     if (isStashed(view)) return;
+    // A tab is untabbed before it is stashed (T4303, Mac), and its group has
+    // another member to take its place on show.
+    if (pane_tabs.inGroup(view)) return;
     if (visibleLeafCount(tree) <= 1) return error.LastVisiblePane;
 }
 
@@ -152,12 +164,13 @@ pub fn stashedCount(tree: anytype) usize {
     return n;
 }
 
-/// How many leaves of `tree` are on screen (zoom aside).
+/// How many leaves of `tree` are on screen (zoom aside):
+/// neither stashed nor a tab behind another (T4303).
 pub fn visibleLeafCount(tree: anytype) usize {
     var n: usize = 0;
     var it = tree.iterator();
     while (it.next()) |entry| {
-        if (!isStashed(entry.view)) n += 1;
+        if (!isHidden(entry.view)) n += 1;
     }
     return n;
 }
@@ -172,7 +185,7 @@ pub fn keepOrFirstVisible(tree: anytype, current: ?*@TypeOf(tree).View) ?*@TypeO
     var first: ?*@TypeOf(tree).View = null;
     var it = tree.leafIterator();
     while (it.next()) |entry| {
-        if (isStashed(entry.view)) continue;
+        if (isHidden(entry.view)) continue;
         if (current != null and entry.view == current.?) return entry.view;
         if (first == null) first = entry.view;
     }
@@ -256,7 +269,7 @@ pub fn applyRecorded(
 pub fn subtreeVisible(tree: anytype, handle: anytype) bool {
     if (handle.idx() >= tree.nodes.len) return false;
     return switch (tree.nodes[handle.idx()]) {
-        .leaf => |view| !isStashed(view),
+        .leaf => |view| !isHidden(view),
         .split => |s| subtreeVisible(tree, s.left) or subtreeVisible(tree, s.right),
     };
 }
@@ -313,7 +326,7 @@ pub fn visibleClone(tree: anytype, gpa: std.mem.Allocator) std.mem.Allocator.Err
         var victim: ?@TypeOf(tree).Node.Handle = null;
         var it = cur.iterator();
         while (it.next()) |entry| {
-            if (isStashed(entry.view)) {
+            if (isHidden(entry.view)) {
                 victim = entry.handle;
                 break;
             }

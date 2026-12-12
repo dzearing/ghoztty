@@ -56,11 +56,18 @@ pub const TabError = error{
 
 /// Whether `view` belongs to a tab group.
 pub fn inGroup(view: anytype) bool {
+    const V = @typeInfo(@TypeOf(view)).pointer.child;
+    if (!@hasField(V, "tab_group")) return false;
     return view.tab_group != 0;
 }
 
-/// Whether `view` is a tab behind its group's shown one.
+/// Whether `view` is a tab behind its group's shown one. False for a view
+/// type with no tab marks at all (the stash-only test views of
+/// `pane_stash` and `pane_stack_grid`), so the layout walks that ask
+/// `isHidden` stay generic over both.
 pub fn isInactive(view: anytype) bool {
+    const V = @typeInfo(@TypeOf(view)).pointer.child;
+    if (!@hasField(V, "tab_group")) return false;
     return view.tab_group != 0 and !view.tab_shown;
 }
 
@@ -182,8 +189,49 @@ pub fn placeOf(tree: anytype, view: *@TypeOf(tree).View) ?@TypeOf(tree).Node.Han
     return span(tree, members(tree, view.tab_group, &buf)) orelse handleOf(tree, view);
 }
 
+/// The pane a zoom on node `h` shows (T4303): the zoomed leaf, or - a zoom
+/// that follows a tab group's span (invariant 3) - the member on show under
+/// it. Null for a handle out of range.
+pub fn zoomShown(tree: anytype, h: @TypeOf(tree).Node.Handle) ?*@TypeOf(tree).View {
+    if (h.idx() >= tree.nodes.len) return null;
+    return switch (tree.nodes[h.idx()]) {
+        .leaf => |v| v,
+        .split => firstShown(tree, h),
+    };
+}
+
+fn firstShown(tree: anytype, h: @TypeOf(tree).Node.Handle) ?*@TypeOf(tree).View {
+    return switch (tree.nodes[h.idx()]) {
+        .leaf => |v| if (!isHidden(v)) v else null,
+        .split => |s| firstShown(tree, s.left) orelse firstShown(tree, s.right),
+    };
+}
+
+/// Whether `view` is a leaf of the subtree at `h`.
+pub fn under(tree: anytype, h: @TypeOf(tree).Node.Handle, view: *@TypeOf(tree).View) bool {
+    if (h.idx() >= tree.nodes.len) return false;
+    return switch (tree.nodes[h.idx()]) {
+        .leaf => |v| v == view,
+        .split => |s| under(tree, s.left, view) or under(tree, s.right, view),
+    };
+}
+
 // ---------------------------------------------------------------------------
 // Mutations that change only the marks
+
+/// After a swap of `a`'s and `b`'s leaves, hand each the other's tab marks
+/// (T4303, Mac: "swap trades places in the group"): the pane that moved INTO
+/// a group's span takes the member's place in it - its tab, its rank, on
+/// show if that one was - and the member that moved out leaves the group
+/// with the other's marks (none, or its own group's). Two members of one
+/// group keep their own: their frames are the same, so the swap moved
+/// nothing on screen.
+pub fn tradeMarks(a: anytype, b: @TypeOf(a)) void {
+    if (a.tab_group == b.tab_group) return;
+    std.mem.swap(u32, &a.tab_group, &b.tab_group);
+    std.mem.swap(u32, &a.tab_rank, &b.tab_rank);
+    std.mem.swap(bool, &a.tab_shown, &b.tab_shown);
+}
 
 /// Put `view` on show in its group. A switch is a focus change, not an edit:
 /// it never touches the tree.
@@ -804,4 +852,61 @@ test "pane_tabs: a stashed pane tabbed in is unstashed and on show" {
     try std.testing.expectEqual(@as(u64, 0), c.stash_seq);
     try std.testing.expect(c.tab_shown and !isHidden(&c));
     try std.testing.expect(isHidden(&a));
+}
+
+test "pane_tabs: a zoom that follows a span shows the member on show; under finds the span's leaves" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var t = try threePane(alloc, &a, &b, &c);
+    defer t.deinit();
+    // C becomes a tab of A's place, behind A.
+    var t2 = try tab(t, alloc, &c, &a, null, false);
+    defer t2.deinit();
+    const place = placeOf(t2, &a).?;
+    try std.testing.expect(t2.nodes[place.idx()] == .split);
+    try std.testing.expectEqual(&a, zoomShown(t2, place).?);
+    activate(t2, &c);
+    try std.testing.expectEqual(&c, zoomShown(t2, place).?);
+    // A leaf's zoom shows the leaf, hidden or not.
+    try std.testing.expectEqual(&b, zoomShown(t2, handleOf(t2, &b).?).?);
+    try std.testing.expect(under(t2, place, &a) and under(t2, place, &c));
+    try std.testing.expect(!under(t2, place, &b));
+}
+
+test "pane_tabs: tradeMarks hands a group's place to the pane swapped into it" {
+    var a: TestView = .{ .label = "A", .tab_group = 7, .tab_rank = 1, .tab_shown = true };
+    var x: TestView = .{ .label = "X" };
+    tradeMarks(&a, &x);
+    try std.testing.expect(!inGroup(&a) and !isHidden(&a));
+    try std.testing.expectEqual(@as(u32, 7), x.tab_group);
+    try std.testing.expectEqual(@as(u32, 1), x.tab_rank);
+    try std.testing.expect(x.tab_shown);
+    // Two members of one group keep their own marks.
+    var b: TestView = .{ .label = "B", .tab_group = 7, .tab_rank = 0, .tab_shown = false };
+    tradeMarks(&x, &b);
+    try std.testing.expect(x.tab_shown and !b.tab_shown);
+    try std.testing.expectEqual(@as(u32, 0), b.tab_rank);
+}
+
+test "pane_tabs: an inactive tab is hidden from the stash's layout walks, and a tab may be stashed" {
+    const pane_stash = @import("pane_stash.zig");
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var t = try TestTree.init(alloc, &a);
+    defer t.deinit();
+    var t2 = try tab(t, alloc, &b, &a, null, false); // A on show, B behind
+    defer t2.deinit();
+    try std.testing.expectEqual(@as(usize, 1), pane_stash.visibleLeafCount(t2));
+    try std.testing.expect(!pane_stash.isVisiblySplit(t2));
+    try std.testing.expect(!pane_stash.subtreeVisible(t2, handleOf(t2, &b).?));
+    try std.testing.expectEqual(&a, pane_stash.keepOrFirstVisible(t2, &b).?);
+    var vis = try pane_stash.visibleClone(t2, alloc);
+    defer vis.deinit();
+    try std.testing.expectEqual(@as(usize, 1), leafCount(vis));
+    // The only pane on show is a tab: stashing it is allowed, its group has
+    // another member to take its place.
+    try pane_stash.checkStash(t2, &a);
 }

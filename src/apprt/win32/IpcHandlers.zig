@@ -520,6 +520,10 @@ pub fn focusTarget(entry: App.IpcTarget) void {
             if (window.tabIndexOfPane(p)) |tab| {
                 if (tab != window.active_tab) {
                     window.tab_active_pane[tab] = p;
+                    // A pane tab behind another comes on show in its place
+                    // (T4303, Mac): focusing a tab is switching to it. The
+                    // tab switch below lays it out.
+                    _ = window.showPaneTab(p);
                     window.selectTabIndex(tab);
                     return;
                 }

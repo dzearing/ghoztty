@@ -28,6 +28,7 @@ const testing = std.testing;
 const Allocator = std.mem.Allocator;
 const layout = @import("pane_stack_layout.zig");
 const pane_stash = @import("pane_stash.zig");
+const pane_tabs = @import("pane_tabs.zig");
 const split_ratio_shadow = @import("split_ratio_shadow.zig");
 
 pub const Id = layout.Id;
@@ -96,7 +97,11 @@ fn resolve(tree: anytype, i: usize, nodes: []Node, comptime idOf: anytype, compt
     if (i >= tree.nodes.len) return null;
     switch (tree.nodes[i]) {
         .leaf => |view| {
-            if (panes == .visible and pane_stash.isStashed(view)) return null;
+            // On screen: neither stashed nor a tab behind another (T4303).
+            // The full layout a stashed pane is sized to still gives a tab
+            // group ONE slot, its place, never one per member.
+            if (panes == .visible and pane_stash.isHidden(view)) return null;
+            if (panes == .all and pane_tabs.isInactive(view)) return null;
             nodes[i] = .{ .leaf = idOf(view) };
             return @intCast(i);
         },

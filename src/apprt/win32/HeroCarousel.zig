@@ -22,6 +22,7 @@ const color_math = @import("color_math.zig");
 const split_geometry = @import("split_geometry.zig");
 const system_colors = @import("system_colors.zig");
 const hero_tile_card = @import("hero_tile_card.zig");
+const pane_stash = @import("pane_stash.zig");
 
 const log = std.log.scoped(.win32);
 
@@ -235,7 +236,7 @@ pub fn paint(win: *Window, hdc_screen: w32.HDC) void {
     var i: usize = 0;
     while (it.next()) |entry| {
         // A stashed pane has no tile (T1827); `i` counts tiles, not leaves.
-        if (entry.view.stash_seq != 0) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         defer i += 1;
         const tr = hero_math.tileRect(geo.split.carousel, geo.layout, geo.top0, i);
         // Skip tiles fully outside the painted region.

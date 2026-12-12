@@ -49,6 +49,7 @@ const viewer_content = @import("viewer_content.zig");
 const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree;
 const pane_pool_rules = @import("pane_pool.zig");
 const pane_stash = @import("pane_stash.zig");
+const pane_tabs = @import("pane_tabs.zig");
 const pane_sidebar = @import("pane_sidebar.zig");
 const pane_sidebar_add = @import("pane_sidebar_add.zig");
 const sidebar_order = @import("pane_sidebar_order.zig");
@@ -4108,7 +4109,9 @@ pub fn paneSidebarExchange(self: *Window, pane: *PaneView) void {
     if (!self.paneInActiveTab(pane)) return;
     const tab = self.active_tab;
     const focused = self.tab_active_pane[tab];
-    if (!pane_stash.isStashed(pane) or focused == pane or pane_stash.isStashed(focused)) {
+    // A focused pane tab has no slot of its own to trade (T4303): its place
+    // is its group's, so the stashed pane is restored the ordinary way.
+    if (!pane_stash.isStashed(pane) or focused == pane or pane_stash.isStashed(focused) or pane_tabs.inGroup(focused)) {
         return self.paneSidebarActivate(pane);
     }
     const new_tree = pane_stash.exchange(self.tab_trees[tab], self.app.core_app.alloc, pane, focused) catch |err| {
@@ -4178,6 +4181,8 @@ pub fn paneSidebarCanStash(self: *Window, pane: *PaneView) bool {
     if (self.is_quick_terminal) return false;
     const tab = self.findTabIndex(pane) orelse return false;
     if (pane_stash.isStashed(pane)) return false;
+    // A pane tab always has a member to take its place on show (T4303).
+    if (pane_tabs.inGroup(pane)) return true;
     return self.visibleLeafCount(tab) > 1;
 }
 
@@ -5316,11 +5321,25 @@ fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) void
     // Find next focus target BEFORE removing, over the panes ON SCREEN
     // (T1827): focus handed to a stashed pane is focus in a hidden window.
     // Closing a STASHED pane moves nothing - the focused pane is still there.
-    const closing_stashed = pane_stash.isStashed(pane);
+    // A pane tab behind another is hidden the same way (T4303).
+    const closing_stashed = pane_stash.isHidden(pane);
     // A pane that is not the focused one closing (T2298, the sidebar's x):
     // the focus stays put, like a stashed pane's close.
     const keeps_focus = closing_stashed or (opts.keep_focus and self.tab_active_pane[tab] != pane);
-    var next_pane: ?*PaneView = if (keeps_focus) self.tab_active_pane[tab] else blk: {
+    // Closing the tab on show (T4303, Mac): the tab before it (else after)
+    // comes on show in its place, and takes the caret if the closed one had
+    // it - nothing else in the window moves.
+    const tab_heir: ?*PaneView = heir: {
+        if (!pane_tabs.inGroup(pane)) break :heir null;
+        const was_shown = pane.tab_shown;
+        const group = pane.tab_group;
+        pane_tabs.leave(tree.*, pane);
+        if (!was_shown) break :heir null;
+        var buf: [pane_tabs.max_tabs]*PaneView = undefined;
+        for (pane_tabs.members(tree.*, group, &buf)) |m| if (m.tab_shown) break :heir m;
+        break :heir null;
+    };
+    var next_pane: ?*PaneView = if (keeps_focus) self.tab_active_pane[tab] else if (tab_heir) |h| h else blk: {
         const n = self.gotoVisible(tab, pane, .next) orelse self.gotoVisible(tab, pane, .previous);
         break :blk if (n == pane) null else n;
     };
@@ -5367,6 +5386,8 @@ fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) void
     var old_tree = self.tab_trees[tab];
     self.tab_trees[tab] = new_tree;
     old_tree.deinit();
+    // A group left one member is a plain pane again (T4303).
+    pane_tabs.normalize(&self.tab_trees[tab]);
 
     // The last pane on screen closed with others stashed (T1827, invariant
     // 1): the top of the stash comes back rather than leaving an empty tab.
@@ -5583,7 +5604,7 @@ fn leafIndexOf(self: *Window, tab: usize, pane: *PaneView) ?usize {
     var i: usize = 0;
     var it = self.tab_trees[tab].leafIterator();
     while (it.next()) |entry| {
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         if (entry.view == pane) return i;
         i += 1;
     }
@@ -5612,7 +5633,7 @@ pub fn leafAt(self: *Window, tab: usize, index: usize) ?*PaneView {
     var i: usize = 0;
     var it = self.tab_trees[tab].leafIterator();
     while (it.next()) |entry| {
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         if (i == index) return entry.view;
         i += 1;
     }
@@ -5948,7 +5969,7 @@ fn collectSlots(self: *Window, out: []PaneSlot, strips: bool) usize {
     var it = tree.iterator();
     while (it.next()) |entry| {
         if (n >= out.len) break;
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         const id = pane_stack_grid.viewId(entry.view);
         const p = grid.placement(id) orelse continue;
         // A sliding card's desk card goes with it (T2102), at the size it
@@ -5964,7 +5985,7 @@ fn collectSlots(self: *Window, out: []PaneSlot, strips: bool) usize {
     var tucked = tree.iterator();
     while (tucked.next()) |entry| {
         if (n >= out.len) break;
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         const id = pane_stack_grid.viewId(entry.view);
         const p = grid.placement(id) orelse continue;
         if (!p.is_tucked) continue;
@@ -6337,6 +6358,7 @@ fn canStashDrop(self: *Window, view: *PaneView, source_tab: usize, dest: *Window
     if (dest != self) return true;
     if (source_tab != self.active_tab) return true;
     if (pane_stash.isStashed(view)) return true;
+    if (pane_tabs.inGroup(view)) return true; // T4303
     return self.visibleLeafCount(source_tab) > 1;
 }
 
@@ -6503,7 +6525,7 @@ fn dropLeavesInPlace(self: *Window, view: *PaneView, target: pane_drop.Target) b
 }
 
 fn paneViewStashed(view: *PaneView) bool {
-    return pane_stash.isStashed(view);
+    return pane_stash.isHidden(view);
 }
 
 /// The work area of the monitor under `point`.
@@ -7275,8 +7297,15 @@ fn commitRearrangeDrop(
     const new_tree: SplitTree(PaneView) = switch (drop) {
         .split => |sp| blk: {
             const other = self.paneById(source_tab, &sp.pane) orelse return;
-            const target = self.findHandle(source_tab, other) orelse return;
+            var target = self.findHandle(source_tab, other) orelse return;
             if (target == at) return;
+            // A pane tab dragged out leaves its group, the tab before it
+            // coming on show; dropped beside a tab of ANOTHER group, it goes
+            // beside that group's whole place (T4303, Mac).
+            if (pane_tabs.inGroup(other) and other.tab_group != view.tab_group) {
+                target = pane_tabs.placeOf(tree.*, other) orelse target;
+            }
+            pane_tabs.leave(tree.*, view);
             break :blk tree.move(
                 alloc,
                 at,
@@ -7297,6 +7326,8 @@ fn commitRearrangeDrop(
                 return;
             };
             self.noteStackSwap(view, other);
+            // A swap trades places in a pane-tab group (T4303, Mac).
+            pane_tabs.tradeMarks(view, other);
             swapped_with = other;
             break :blk swapped;
         },
@@ -8463,7 +8494,7 @@ fn settleLeftTab(self: *Window, tab: usize, fallback: *PaneView) void {
     _ = pane_stash.normalize(&self.tab_trees[tab]);
     var it = self.tab_trees[tab].leafIterator();
     while (it.next()) |entry| {
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         self.tab_active_pane[tab] = entry.view;
         return;
     }
@@ -9441,12 +9472,15 @@ fn layoutHero(self: *Window, rect: w32.RECT) void {
     var it = self.tab_trees[tab].leafIterator();
     var leaf_i: usize = 0;
     while (it.next()) |entry| {
-        if (pane_stash.isStashed(entry.view)) {
+        if (pane_stash.isHidden(entry.view)) {
             // Stashed (T1827): no tile, never shown, but kept at the size
             // it would take on screen so its program never re-renders at a
             // placeholder size (main c6826b79a). Nothing reads its frame
             // (no tile, no hero slot), so it gives back its targets (T3104).
-            entry.view.hideReleasing();
+            // A tab behind another (T4303) is the same, minus the release:
+            // hero mode shows one tile per place, and the tab stays mounted
+            // so a switch to it shows a frame at once.
+            if (pane_tabs.isInactive(entry.view)) entry.view.setVisible(false) else entry.view.hideReleasing();
             if (entry.view.hwnd()) |h| {
                 const off = entry.view.bannerWindowOffset(entry.view.bannerLayoutInset(@intCast(hero_w), hero_h));
                 placePane(&hdwp, h, hero.left, hero.top + off, @intCast(hero_w), @intCast(@max(hero_h - off, 1)), false);
@@ -10035,6 +10069,11 @@ pub fn layoutSplits(self: *Window) void {
     // collects nothing and the close is a no-op.
     self.beginFrameWaitBatch();
     defer self.endFrameWaitBatch();
+    // A tab's tree is replaced in a dozen places, and every one is followed
+    // by a layout: here a move that broke a pane-tab group's span dissolves
+    // it with nothing lost, a group left one member is a plain pane again,
+    // and a zoom inside a group follows its place (T4303, invariants 1-3).
+    pane_tabs.normalize(&self.tab_trees[self.active_tab]);
     const tree = self.tab_trees[self.active_tab];
     if (self.tab_hero_active[self.active_tab]) {
         if (self.visibleLeafCount(self.active_tab) > 0) {
@@ -10079,9 +10118,17 @@ pub fn layoutSplits(self: *Window) void {
     if (self.hwnd) |h| if (w32.KillTimer(h, HERO_SNAP_TIMER_ID) != 0) self.releaseIdleSnapshots(self.active_tab);
     if (tree.zoomed) |zoomed_handle| {
         var hdwp = beginPaneBatch(self.leafCount(self.active_tab));
+        // A zoom on a pane-tab group zooms its place (T4303): the tab on show
+        // fills the window, the others are mounted behind it at that size.
+        const zoom_shown = pane_tabs.zoomShown(tree, zoomed_handle);
         var it = tree.iterator();
         while (it.next()) |entry| {
-            if (entry.handle == zoomed_handle) {
+            if (zoom_shown != null and entry.view != zoom_shown.? and
+                pane_tabs.isInactive(entry.view) and pane_tabs.under(tree, zoomed_handle, entry.view))
+            {
+                entry.view.setVisible(false);
+                if (entry.view.hwnd()) |h| self.placeLeaf(&hdwp, entry.view, h, rect, false);
+            } else if (zoom_shown != null and entry.view == zoom_shown.?) {
                 entry.view.setVisible(true);
                 if (entry.view.hwnd()) |h| {
                     // Rearrange header band, then the banner strip under it
@@ -10167,6 +10214,7 @@ pub fn layoutSplits(self: *Window) void {
         if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&plan_t1);
         stall_probe.placeLap(.plan);
         self.placeGrid(tree, &grid, &hdwp);
+        self.placeTabs(tree, &grid, &hdwp);
         // The runs on show stick to the next layout (`stickyRun`).
         self.stackState().noteStacks(grid.result.stacks.items) catch {};
     }
@@ -13567,6 +13615,17 @@ pub fn adoptsFocus(self: *Window, tab: usize, pane: *PaneView) bool {
         if (tab == self.active_tab) if (self.tab_active_pane[tab].hwnd()) |h| App.deferSetFocus(h); // T48
         return false;
     }
+    // A pane tab behind another (T4303): a stray focus is refused like a
+    // folded strip's; one a focus path asked for (the tab's focused pane is
+    // already it) puts the tab on show, so keys never land in a hidden pane.
+    if (pane_tabs.isInactive(pane)) {
+        if (self.tab_active_pane[tab] != pane) {
+            log.info("stale focus on a hidden pane tab: caret goes back to the pane on show", .{});
+            if (tab == self.active_tab) if (self.tab_active_pane[tab].hwnd()) |h| App.deferSetFocus(h); // T48
+            return false;
+        }
+        self.showFocusedPane(tab);
+    }
     // A change of focus ends a side pane's featuring (T2257) when it happens,
     // not at the next layout. Also for a pane the tab already made its focused
     // one: every deliberate focus path sets that before the window's focus
@@ -14030,7 +14089,7 @@ fn placeGrid(self: *Window, tree: SplitTree(PaneView), grid: *const pane_stack_g
     var it = tree.iterator();
     while (it.next()) |entry| {
         const view = entry.view;
-        if (pane_stash.isStashed(view)) continue;
+        if (pane_stash.isHidden(view)) continue;
         const id = pane_stack_grid.viewId(view);
         const p = grid.placement(id) orelse continue;
         // Mid-slide a card is where the slide has it (T2102), at the size it
@@ -14250,7 +14309,7 @@ fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pane_st
     var it = tree.iterator();
     while (it.next()) |entry| {
         if (n == now.len) break;
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         const id = pane_stack_grid.viewId(entry.view);
         const p = grid.placement(id) orelse continue;
         // A tucked card is held at its last size on show (T2105), and slides
@@ -14418,7 +14477,7 @@ fn orderStackCards(self: *Window, tree: SplitTree(PaneView), grid: *const pane_s
     var it = tree.iterator();
     while (it.next()) |entry| {
         if (n == ids.len) break;
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         const id = pane_stack_grid.viewId(entry.view);
         if (grid.placement(id) == null) continue;
         ids[n] = id;
@@ -15319,6 +15378,26 @@ fn stackSlideTick(self: *Window) void {
     }
 }
 
+/// Mount every pane tab behind another (T4303, Mac `PaneGrid.slots` with
+/// tabs): hidden, at its place's frame - the frame the tab on show there
+/// has, under the same header - so it always holds the size it will be shown
+/// at, and a switch moves no pixel and resizes no terminal. Unlike a stashed
+/// pane it keeps its renderer, so the switch shows a frame at once.
+fn placeTabs(self: *Window, tree: SplitTree(PaneView), grid: *const pane_stack_grid.Grid, hdwp: *?w32.HDWP) void {
+    var it = tree.iterator();
+    while (it.next()) |entry| {
+        const view = entry.view;
+        if (!pane_tabs.isInactive(view)) continue;
+        const shown = pane_tabs.activeTab(tree, view);
+        const p = grid.placement(pane_stack_grid.viewId(shown)) orelse continue;
+        const rect = if (!p.is_tucked)
+            p.rect
+        else if (shown.stack_held) |s| pane_stack_slide.heldRect(p.rect, s) else p.rect;
+        view.setVisible(false);
+        if (view.hwnd()) |h| self.placeLeaf(hdwp, view, h, winRect(rect), false);
+    }
+}
+
 /// Size every STASHED pane to the slot the full layout would give it, and
 /// keep it hidden (T1827, main c6826b79a). A stashed terminal is still
 /// running; told it was some placeholder size it would re-render its program
@@ -16130,7 +16209,7 @@ fn logShownStrips(self: *Window, when: []const u8) void {
     defer grid.deinit();
     var it = tree.iterator();
     while (it.next()) |entry| {
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         const id = pane_stack_grid.viewId(entry.view);
         const p = grid.placement(id) orelse continue;
         const laid = p.tab orelse continue;
@@ -16165,7 +16244,7 @@ fn tuckedStrips(self: *Window, out: []TuckedStrip) usize {
     var it = tree.iterator();
     while (it.next()) |entry| {
         if (n >= ids.len or n >= out.len) break;
-        if (pane_stash.isStashed(entry.view)) continue;
+        if (pane_stash.isHidden(entry.view)) continue;
         const id = pane_stack_grid.viewId(entry.view);
         const p = grid.placement(id) orelse continue;
         // Still narrowing into its strip, or widening out of it (T2287): it
@@ -16524,7 +16603,7 @@ fn paneStripLabel(_: *Window, view: *PaneView, buf: []u8) []const u8 {
 /// tab (`tuckedStrips`).
 fn invalidateTuckedStripName(self: *Window, pane: *PaneView) void {
     const wh = self.hwnd orelse return;
-    if (pane_stash.isStashed(pane)) return;
+    if (pane_stash.isHidden(pane)) return;
     var label_buf: [512]u8 = undefined;
     const label = self.paneStripLabel(pane, &label_buf);
     if (self.strip_label_painted.shows(@intFromPtr(pane), label)) return;
@@ -16646,7 +16725,19 @@ fn invokeStripFromUia(self: *Window, view_addr: usize) void {
 /// on show - and is a no-op otherwise, so a focus move between panes already
 /// on show costs nothing.
 pub fn showFocusedPane(self: *Window, tab: usize) void {
-    if (tab >= self.tab_count or tab != self.active_tab) return;
+    if (tab >= self.tab_count) return;
+    // A pane tab behind another (T4303, Mac): any focus of it - the CLI, a
+    // sidebar row, a link, directional focus - puts it on show in its place.
+    // A switch is a focus change, never a tree edit: nothing else moves.
+    if (self.showPaneTab(self.tab_active_pane[tab])) {
+        if (tab != self.active_tab) return;
+        log.info("pane tab brought on show by focus", .{});
+        self.layoutSplits();
+        self.syncPaneSidebar();
+        if (self.hwnd) |top| _ = w32.InvalidateRect(top, null, 0);
+        return;
+    }
+    if (tab != self.active_tab) return;
     if (self.tab_hero_active[tab] or self.tab_trees[tab].zoomed != null) return;
     const view = self.tab_active_pane[tab];
     if (pane_stash.isStashed(view)) return;
@@ -16656,6 +16747,16 @@ pub fn showFocusedPane(self: *Window, tab: usize) void {
     log.info("stacked pane brought on show by focus", .{});
     self.layoutSplits();
     _ = w32.InvalidateRect(top, null, 0);
+}
+
+/// Put `pane` on show in its pane-tab group if it is a tab behind another
+/// (T4303). Marks only - the caller lays out. True when it changed anything.
+pub fn showPaneTab(self: *Window, pane: *PaneView) bool {
+    if (!pane_tabs.isInactive(pane)) return false;
+    const tab = self.findTabIndex(pane) orelse return false;
+    pane_tabs.activate(self.tab_trees[tab], pane);
+    self.app.markLayoutDirty();
+    return true;
 }
 
 /// Light the hovered strip's label (Mac's hover ink), repainting the strips
@@ -19947,7 +20048,7 @@ fn preplaceDragVisuals(self: *Window) bool {
     var it = tree.iterator();
     while (it.next()) |entry| {
         const view = entry.view;
-        if (pane_stash.isStashed(view)) continue;
+        if (pane_stash.isHidden(view)) continue;
         const h = view.hwnd() orelse continue;
         const shown = w32.GetWindowLongW(h, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0;
         const p = grid.placement(pane_stack_grid.viewId(view)) orelse continue;
@@ -19986,7 +20087,7 @@ fn preplaceDragVisuals(self: *Window) bool {
     it = tree.iterator();
     while (it.next()) |entry| {
         const view = entry.view;
-        if (pane_stash.isStashed(view)) continue;
+        if (pane_stash.isHidden(view)) continue;
         const h = view.hwnd() orelse continue;
         if (w32.GetWindowLongW(h, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) continue;
         // A composition-hosted viewer page (T4085) is preplaced and modelled
@@ -20256,7 +20357,7 @@ fn sidebarDragModel(
         var it = tree.iterator();
         while (it.next()) |entry| {
             const view = entry.view;
-            if (pane_stash.isStashed(view)) continue;
+            if (pane_stash.isHidden(view)) continue;
             const sv: ?*const SidebarViewer = if (view.viewer() != null) found: {
                 const vid = pane_stack_grid.viewId(view);
                 for (viewers) |*v| if (v.id == vid) break :found v;
@@ -20590,6 +20691,17 @@ pub fn newViewerSplitAt(
     return new_pane;
 }
 
+/// The node a split beside `handle` splits (T4303): its pane-tab group's
+/// span when the leaf there is a tab, so the group stays one place.
+fn tabPlace(self: *Window, tab: usize, handle: SplitTree(PaneView).Node.Handle) SplitTree(PaneView).Node.Handle {
+    const tree = self.tab_trees[tab];
+    if (handle.idx() >= tree.nodes.len) return handle;
+    return switch (tree.nodes[handle.idx()]) {
+        .leaf => |v| if (pane_tabs.inGroup(v)) pane_tabs.placeOf(tree, v) orelse handle else handle,
+        .split => handle,
+    };
+}
+
 /// Shared tail of `newSplitAt`/`newViewerSplitAt`: insert `new_pane` into
 /// `tab`'s tree beside `handle`, then focus or hide it depending on whether its
 /// tab is the active one. Takes ownership of `new_pane` on success AND on
@@ -20616,9 +20728,12 @@ fn insertPaneAsSplit(
 
     // Split the current tree at the target pane - or, for a split that leaves
     // the caret where it is, beside the pane on show nearest it (T2925).
+    // A split of a pane tab splits its PLACE (T4303, Mac): the new pane goes
+    // beside the whole group, never into the middle of its tabs.
+    const anchor = if (self.split_background) self.backgroundSplitAnchor(tab, handle) else handle;
     const new_tree = try self.tab_trees[tab].split(
         alloc,
-        if (self.split_background) self.backgroundSplitAnchor(tab, handle) else handle,
+        self.tabPlace(tab, anchor),
         direction,
         ratio,
         &insert_tree,
@@ -20828,6 +20943,8 @@ pub fn swapSplit(self: *Window, goto_target: apprt.action.GotoSplit) void {
     var old_tree = self.tab_trees[tab];
     self.tab_trees[tab] = new_tree;
     old_tree.deinit();
+    // A swap trades places in a pane-tab group (T4303, Mac).
+    pane_tabs.tradeMarks(active_pane, dest_view);
 
     self.layoutSplits();
     if (active_pane.hwnd()) |h| App.deferSetFocus(h); // T48: defer out of WndProc
@@ -21000,9 +21117,31 @@ pub fn stashPane(self: *Window, pane: *PaneView) StashError!void {
     if (pane_stash.isStashed(pane)) return;
     try pane_stash.checkStash(self.tab_trees[tab], pane);
 
+    // A pane tab is untabbed first (T4303, Mac): it leaves its group for a
+    // place of its own beside it, so it comes back from the stash as a pane
+    // and the group's span stays its tabs alone. The tab before it comes on
+    // show in the group's place, and takes the caret if it had it.
+    var tab_heir: ?*PaneView = null;
+    if (pane_tabs.inGroup(pane)) {
+        // The heir by `leave`'s rule, read before the group can dissolve.
+        var buf: [pane_tabs.max_tabs]*PaneView = undefined;
+        const ms = pane_tabs.members(self.tab_trees[tab], pane.tab_group, &buf);
+        if (pane.tab_shown) if (std.mem.indexOfScalar(*PaneView, ms, pane)) |at| {
+            tab_heir = if (at > 0) ms[at - 1] else if (at + 1 < ms.len) ms[at + 1] else null;
+        };
+        const untabbed = pane_tabs.untab(self.tab_trees[tab], self.app.core_app.alloc, pane, .right) catch |err| {
+            log.err("stash: untab failed: {}", .{err});
+            return error.NotInTree;
+        };
+        var old_tree = self.tab_trees[tab];
+        self.tab_trees[tab] = untabbed;
+        old_tree.deinit();
+    }
+
     // Decide focus against the CURRENT layout, before the pane leaves it.
     const was_active = self.tab_active_pane[tab] == pane;
     var next: ?*PaneView = if (was_active) blk: {
+        if (tab_heir) |h| break :blk h;
         const n = self.gotoVisible(tab, pane, .previous) orelse self.gotoVisible(tab, pane, .next);
         break :blk if (n == pane) null else n;
     } else null;
@@ -21047,6 +21186,7 @@ pub fn restorePane(self: *Window, pane: *PaneView, focus: bool) void {
     if (focus) {
         self.tab_active_pane[tab] = pane;
         if (tab != self.active_tab) {
+            _ = self.showPaneTab(pane); // T4303: a hidden pane tab comes on show
             self.selectTabIndex(tab);
         } else {
             self.showFocusedPane(tab); // T2110: a sidebar row's tucked pane
@@ -21066,7 +21206,7 @@ pub fn restorePane(self: *Window, pane: *PaneView, focus: bool) void {
 pub fn applyRecordedStash(self: *Window, tab: usize, recorded: []pane_stash.Recorded(PaneView)) void {
     if (recorded.len == 0 or tab >= self.tab_count) return;
     _ = pane_stash.applyRecorded(&self.tab_trees[tab], recorded);
-    if (pane_stash.isStashed(self.tab_active_pane[tab])) {
+    if (pane_stash.isHidden(self.tab_active_pane[tab])) {
         var it = self.tab_trees[tab].iterator();
         while (it.next()) |entry| {
             if (pane_stash.isStashed(entry.view)) continue;
@@ -24072,7 +24212,7 @@ fn preSizeViewerPages(self: *Window, hwnd: w32.HWND, client: resize_prelayout.Re
     while (it.next()) |entry| {
         const view = entry.view;
         const v = view.viewer() orelse continue;
-        if (pane_stash.isStashed(view)) continue;
+        if (pane_stash.isHidden(view)) continue;
         const id = pane_stack_grid.viewId(view);
         const p = grid.placement(id) orelse continue;
         if (p.is_tucked or self.stackSlideRect(id) != null) continue;
