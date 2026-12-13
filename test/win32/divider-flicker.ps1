@@ -43,10 +43,19 @@
        GHOZTTY_RESIZE_TRACE=log prints that join per vertical cell and writes
        join.csv beside edges.csv.
 
+    J. a drag path another process's window covers (T4328): the skip line
+       names the point, pid, process, class and title; the lab's own window
+       and popups are no skip; the live loop probes before it presses.
+
   A live cell whose app logged that line ran on a display that was asleep or
   locked: its terminal never presented, so it photographs black with a strip
   wherever it grows. Such a cell is SKIPPED by name, never scored - on
   2026-11-02 that state read as a ~250-dark-frame regression in every cell.
+  So is a cell whose drag path (press point, middle, far end) lies under
+  another process's window (T4328): the film photographs the screen, and on
+  2026-12-13 a Windows Security firewall prompt over the 9-pane horizontal
+  path read as "the bar travelled 0 px" three times while the app's own log
+  had the panes resizing all through the drag.
 
   -Live photographs the REAL app with WGC (lib\FrameCapture.ps1) during a
   POSTED drag - no injected input, the window never activated - for every cell
@@ -466,6 +475,28 @@ try {
         $jnE = $null; $jeErr = ''
         try { $jnE = Get-DividerFrameTraceJoin -Frames $fr_ -TraceLines (@($tr) + @('', '')) -Frequency 10000000 } catch { $jeErr = $_.Exception.Message }
         Assert 'I5 blank trace lines (a log''s trailing newline) are skipped, not refused' ($null -ne $jnE -and $jnE.Stamps -eq 10) "err=$jeErr"
+
+        # ---- J. a press point another window covers (T4328) ---------------------
+        ''
+        'J. a press point another process''s window covers is a named SKIP, not a drag that never moved'
+        $own = Get-FrameLabForeignPressSkip -OwnPid 4242 -Owner '4242|GhozttyWindow|C:\Users\x [DEBUG]' -X 10 -Y 20 -What 'Ld 9h'
+        Assert 'J1 the lab''s own window at the press point is no skip' ($null -eq $own) "got=$own"
+        $pop = Get-FrameLabForeignPressSkip -OwnPid 4242 -Owner '4242|GhozttyBannerOverlay|' -X 10 -Y 20 -What 'Ld 9h'
+        Assert 'J2 one of the lab''s own popups there is no skip either (same process)' ($null -eq $pop) "got=$pop"
+        # The 2026-12-13 shape: a firewall consent prompt over the press point.
+        $fw = Get-FrameLabForeignPressSkip -OwnPid 4242 -Owner '777|Windows.UI.Core.CoreWindow|Windows Security' -X 1555 -Y 748 -What 'La/Lb/Lc/Ld 9-pane horizontal' -ProcessName 'ShellExperienceHost'
+        Assert 'J3 another process''s window there is a SKIP naming the cell, the point, the pid, process, class and title' (
+            $fw -match '^  SKIP La/Lb/Lc/Ld 9-pane horizontal: ' -and $fw -match '\(1555,748\)' -and $fw -match 'pid 777 ShellExperienceHost' -and
+            $fw -match "class 'Windows\.UI\.Core\.CoreWindow'" -and $fw -match "title 'Windows Security'") "got=$fw"
+        $nil = Get-FrameLabForeignPressSkip -OwnPid 4242 -Owner '0||' -X 1 -Y 2 -What 'Ld x'
+        Assert 'J4 no window at all there is a SKIP too' ($nil -match 'covered by no window at all') "got=$nil"
+        $real = @([GflWin]::OwnerAt(0, 0) -split '\|', 3)
+        Assert 'J5 the live probe answers pid|class|title for a real screen point' ($real.Count -eq 3 -and $real[0] -match '^\d+$') "got=$($real -join '|')"
+        # The probe has to run BEFORE the press, and its skip has to leave the cell.
+        $liveSrc = Get-Content -Raw -LiteralPath $PSCommandPath
+        # LastIndexOf: this assertion's own literals come earlier in the file.
+        $iProbe = $liveSrc.LastIndexOf('[GflWin]::OwnerAt($qx, $qy)'); $iPress = $liveSrc.LastIndexOf('-X $px -Y $py -Action down')
+        Assert 'J6 the live loop asks who owns the drag path before it presses' ($iProbe -gt 0 -and $iPress -gt $iProbe) "probe=$iProbe press=$iPress"
     } else {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.
@@ -497,7 +528,7 @@ try {
         $pad = $(if ($FindCard) { 'padding-top:220px;' } else { '' })
         [IO.File]::WriteAllText($html, "<!doctype html><html><body style=`"background:#e8e0c0;color:#806020;font:20px sans-serif;$pad`"><h1>viewer</h1><p>T2476 divider-flicker page</p></body></html>")
         "L. live: control=$Control exe=$Exe out=$outRoot"
-        $seen = @{ dark = 0; gone = 0; bite = 0; biteCells = 0; edge = 0; edgeCells = 0; occluded = 0; lit = 0; hidden = 0; cardCells = 0 }
+        $seen = @{ dark = 0; gone = 0; bite = 0; biteCells = 0; edge = 0; edgeCells = 0; occluded = 0; covered = 0; lit = 0; hidden = 0; cardCells = 0 }
         # The input desktop's handle, for the POSTED mouse messages only.
         [void](New-TestDesktop -Interactive)
 
@@ -646,6 +677,28 @@ try {
                     $step = [math]::Max(1, [int]($amp / ($Ticks / 2)))
                     $amp = $step * [int]($Ticks / 2)
 
+                    # T4328: the scorer reads the bar along the press point's
+                    # line, from a photograph of the SCREEN, so a newer topmost
+                    # window (a firewall prompt) over that line is what the
+                    # film sees instead of the bar. On 2026-12-13 the app's log
+                    # had the panes resizing all through the drag while the
+                    # film read "travelled 0 px" - a verdict about the box.
+                    # Probe the press point, the middle and the far end.
+                    $foreign = $null
+                    foreach ($f in 0, [int]($amp / 2), $amp) {
+                        $qx = $px; $qy = $py
+                        if ($o -eq 'vertical') { $qx += $f } else { $qy += $f }
+                        $owner = [GflWin]::OwnerAt($qx, $qy)
+                        $opid = 0; [void][int]::TryParse(("$owner" -split '\|')[0], [ref]$opid)
+                        $oname = $(if ($opid -and $opid -ne $proc.Id) { (Get-Process -Id $opid -ErrorAction SilentlyContinue).ProcessName } else { '' })
+                        $foreign = Get-FrameLabForeignPressSkip -OwnPid $proc.Id -Owner $owner -X $qx -Y $qy -What "La/Lb/Lc/Ld $cell" -ProcessName $oname
+                        if ($foreign) { break }
+                    }
+                    if ($foreign) {
+                        $foreign
+                        $script:skipped++; $seen.covered++
+                        continue
+                    }
                     # click-coord: $px/$py are midpoints of GflWin child rects (GetWindowRect, screen space) via ConvertFrom-FrameLabChildRect
                     [void](Send-TestMouse -Window $top -Target $top -X $px -Y $py -Action down -HoldMs 0)
                     Start-Sleep -Milliseconds 300
@@ -815,7 +868,7 @@ try {
         # The negative control: its defect must be seen somewhere it can appear.
         ''
         if ($Control -ne 'none' -and $seen.lit -eq 0) {
-            "  SKIP Lx: every cell ran on an occluded display, so the control's defect could not be photographed"
+            "  SKIP Lx: no cell was photographed (occluded display: $($seen.occluded), press point covered by another window: $($seen.covered)), so the control's defect could not be"
             $script:skipped++
         } else { switch ($Control) {
             'gutters' { Assert 'Lx the whole-gutter clear (GHOZTTY_CLEAR_WHOLE_GUTTERS) is seen: BAR-GONE frames' ($seen.gone -gt 0) "bar-gone=$($seen.gone)" }

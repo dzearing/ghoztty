@@ -177,12 +177,57 @@ public static class GflWin {
         } finally { Restore(old); }
         return list.ToArray();
     }
+
+    // T4328: who is visibly on top at a SCREEN point (physical px), for a
+    // press that must land on the lab's own window: "pid|class|title" of the
+    // root window there ("0||" for none). The lab window is topmost, but a
+    // newer topmost window - a Windows Security consent prompt, a game's
+    // overlay - still sits above it and takes the press.
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(POINT p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowTextW(IntPtr h, StringBuilder b, int n);
+    public static string OwnerAt(int x, int y) {
+        var old = Aware();
+        try {
+            var p = new POINT(); p.X = x; p.Y = y;
+            IntPtr h = WindowFromPoint(p);
+            if (h == IntPtr.Zero) return "0||";
+            IntPtr root = GetAncestor(h, 2); // GA_ROOT
+            if (root == IntPtr.Zero) root = h;
+            uint pid; GetWindowThreadProcessId(root, out pid);
+            var t = new StringBuilder(256); GetWindowTextW(root, t, 256);
+            return pid + "|" + Cls(root) + "|" + t.ToString().Replace("|", "/");
+        } finally { Restore(old); }
+    }
 }
 '@
 
 function Import-FrameLabDriver {
     if ('GflWin' -as [type]) { return }
     Add-Type -TypeDefinition $script:FrameLabDriverSource
+}
+
+<# T4328: the SKIP line for a press point another process's window covers, or
+   $null when the lab's own process (its window or one of its popups) is what
+   a press there would hit. $Owner is GflWin.OwnerAt's "pid|class|title".
+   Pure, so the offline sections can prove both answers. On 2026-12-13 a
+   Windows Security firewall prompt sat over the 9-pane horizontal press point
+   for three night runs: the app's log had the panes resizing all through the
+   drag, but the film read the prompt where the bar should be and each run
+   said "the bar travelled 0 px" - a verdict about the box, reported as one
+   about the app. #>
+function Get-FrameLabForeignPressSkip {
+    param([int]$OwnPid, [string]$Owner, [int]$X, [int]$Y, [string]$What, [string]$ProcessName = '')
+    $parts = "$Owner" -split '\|', 3
+    $hitPid = 0; [void][int]::TryParse($parts[0], [ref]$hitPid)
+    if ($hitPid -eq $OwnPid -and $OwnPid -ne 0) { return $null }
+    $cls = $(if ($parts.Count -gt 1) { $parts[1] } else { '' })
+    $title = $(if ($parts.Count -gt 2) { $parts[2] } else { '' })
+    $who = $(if ($hitPid -eq 0) { 'no window at all' } else {
+        "a window of another process (pid $hitPid$(if ($ProcessName) { " $ProcessName" }), class '$cls', title '$title')" })
+    # skip-audit: the wording RETURNED to callers, who print it and count the
+    # skip in their own verdict; nothing here is skipped.
+    return "  SKIP ${What}: the drag point ($X,$Y) is covered by $who, so the film would photograph that window instead of the bar - close it and re-run"
 }
 
 # ---- pure: what a cell's launch is ------------------------------------------
