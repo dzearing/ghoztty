@@ -75,6 +75,13 @@
        the edge is tracked through the padding beside it (still, drag,
        content narrower than its pane), and the scan for the probed border
        colour reproduces the live run's "not located".
+    N. elevated and glass pane cards (T4325): each pane a card with a 1 px
+       border outside its rect and rounded bottom corners over a gradient,
+       and glass padding tinted by position - both calibrate (each card
+       masking its own two bottom corners, the glass padding read as many
+       tints), a divider drag over each scores clean, a torn patch beside the
+       mask is still B6, and the negative controls (no corner mask; the
+       padding as the one probed colour) reproduce the live run's B6.
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
@@ -226,7 +233,8 @@ function Draw-Card($f, $cap, $pane, [int]$Index, $Grid) {
     if (-not $Grid) { $Grid = $pane }
     $c = Get-FrameLabCardColors -Index $Index
     $px = $pane.X - $cap.X; $py = $pane.Y - $cap.Y
-    $f.Fill((New-ScoreBox $px $py ($px + $pane.W) ($py + $pane.H)), $Pad)
+    if ($script:PaneTheme -eq 'glass') { Fill-GlassPadding $f $cap $pane }
+    else { $f.Fill((New-ScoreBox $px $py ($px + $pane.W) ($py + $pane.H)), $Pad) }
     $cols = [math]::Floor(($Grid.W - 2 * $PadPx) / $CellW)
     $rows = [math]::Floor(($Grid.H - 2 * $PadPx) / $CellH)
     $gx = $px + $PadPx; $gy = $py + $PadPx
@@ -241,6 +249,56 @@ function Draw-Card($f, $cap, $pane, [int]$Index, $Grid) {
             $x = $gx + ($script:FrameLabGlyphCol + $mc * 2 * $s) * $CellW
             $y = $gy + ($script:FrameLabGlyphRow + $mr * $s) * $CellH
             $f.Fill((New-ScoreBox $x $y ($x + 2 * $s * $CellW) ($y + $s * $CellH)), $c.Glyph)
+        } }
+    }
+    if ($script:PaneTheme) { Add-PaneCardChrome $f $cap $pane }
+}
+
+# T4325: the elevated and glass pane cards (section N). Each pane is a card
+# with a 1 px border just outside its rect (left, right, bottom; the chrome is
+# above it) and rounded bottom corners: outside the arc the window background
+# behind the card - a gradient - shows inside the pane rect, and the arc's
+# edge is the border blended into it (the 2026-12-12 still: 0x3D4148 over
+# 0x1F3748..0x152D40). Glass also tints the padding by screen position
+# (Fill-GlassPadding; 0x1D2731..0x20364A on the still).
+$script:PaneTheme = ''
+$CardBorder = 0x3D4148
+$CardRadius = 10
+function Get-CardBehind([int]$X, [int]$Y) { 0x152F42 + 0x010101 * ((($X + $Y) % 24 + 24) % 24) }
+function Get-GlassTint([int]$X, [int]$Y) {
+    $k = [math]::Min(30, [math]::Max(0, [math]::Floor(($X - $WinX) / 64) + [math]::Floor(($Y - $WinY) / 32)))
+    ((0x1D + [math]::Floor($k / 8)) -shl 16) -bor ((0x26 + $k) -shl 8) -bor (0x31 + [math]::Floor(3 * $k / 4))
+}
+function Fill-GlassPadding($f, $cap, $pane) {
+    for ($by = [math]::Floor(($pane.Y - $WinY) / 32) * 32 + $WinY; $by -lt $pane.Y + $pane.H; $by += 32) {
+        for ($bx = [math]::Floor(($pane.X - $WinX) / 64) * 64 + $WinX; $bx -lt $pane.X + $pane.W; $bx += 64) {
+            $x0 = [math]::Max($bx, $pane.X); $y0 = [math]::Max($by, $pane.Y)
+            $x1 = [math]::Min($bx + 64, $pane.X + $pane.W); $y1 = [math]::Min($by + 32, $pane.Y + $pane.H)
+            $f.Fill((New-ScoreBox ($x0 - $cap.X) ($y0 - $cap.Y) ($x1 - $cap.X) ($y1 - $cap.Y)), (Get-GlassTint $x0 $y0))
+        }
+    }
+}
+function Get-Mix([int]$A, [int]$B) {
+    $m = 0
+    foreach ($sh in 16, 8, 0) { $m = $m -bor ([int][math]::Floor(((($A -shr $sh) -band 255) + (($B -shr $sh) -band 255)) / 2) -shl $sh) }
+    return $m
+}
+function Add-PaneCardChrome($f, $cap, $pane) {
+    $ox = -$cap.X; $oy = -$cap.Y
+    $l = $pane.X - 1; $r = $pane.X + $pane.W; $b = $pane.Y + $pane.H
+    $f.Fill((New-ScoreBox ($l + $ox) ($pane.Y + $oy) ($l + 1 + $ox) ($b + 1 + $oy)), $CardBorder)
+    $f.Fill((New-ScoreBox ($r + $ox) ($pane.Y + $oy) ($r + 1 + $ox) ($b + 1 + $oy)), $CardBorder)
+    $f.Fill((New-ScoreBox ($l + $ox) ($b + $oy) ($r + 1 + $ox) ($b + 1 + $oy)), $CardBorder)
+    $rad = $CardRadius
+    foreach ($cn in @(@(($l + $rad), 1), @(($r - $rad), -1))) {
+        $cx = $cn[0]; $sx = $cn[1]; $cy = $b - $rad
+        for ($i = 0; $i -le $rad; $i++) { for ($j = 0; $j -le $rad; $j++) {
+            $x = $cx - $sx * $i; $y = $cy + $j
+            $d = [math]::Sqrt($i * $i + $j * $j)
+            $behind = Get-CardBehind $x $y
+            if ($d -gt $rad + 0.5) { $f.Set($x + $ox, $y + $oy, $behind) }
+            elseif ($d -gt $rad - 0.5) { $f.Set($x + $ox, $y + $oy, (Get-Mix $CardBorder $behind)) }
+            elseif ($d -gt $rad - 1.5) { $f.Set($x + $ox, $y + $oy, $CardBorder) }
         } }
     }
 }
@@ -1106,6 +1164,76 @@ try {
         }
         Assert 'M5 negative control: scanned for the border colour probed left of the pane, the edge is not located - the live run''s refusal' ($neg -is [double] -and [double]::IsNaN($neg)) "located=$neg"
     } finally { $script:SbFramed = $false }
+
+    # ---- N. elevated and glass pane cards (T4325) ------------------------------
+    ''
+    'N. the elevated and glass themes: each pane is a card with rounded bottom corners, and glass tints the padding'
+    # The 2026-12-12 live run, one layer past T4299: calibration stopped on B6
+    # - 25-50 px per pane at the elevated cards' bottom corners, and up to
+    # 1071 px of glass padding whose tint is not the one colour probed at the
+    # pane's top-left.
+    $script:PaneTheme = 'elevated'
+    try {
+        $wn = Get-World 1000 600 2 1
+        $tn = New-TestCell 'divider' $wn
+        $ns = $tn.Scene.Scorer
+        $rads = $(if ($ns) { @($ns.Cards | ForEach-Object { "$($_.Name)=$($_.Radius)/$($_.RadiusCorners)+win$($_.WinCorners)" }) -join ' ' })
+        # A card's corner in one of the window's is the window mask's (T4287),
+        # so the card's own mask takes the inner bottom corner and the two
+        # together cover both - and never a top corner.
+        $badCorners = { param($cs) @($cs | Where-Object { $_.Radius -lt $CardRadius -or $_.Radius -gt $CardRadius + 4 -or ($_.RadiusCorners -band 3) -ne 0 -or (($_.RadiusCorners -bor $_.WinCorners) -band 12) -ne 12 -or ($_.RadiusCorners -band $_.WinCorners) -ne 0 }).Count }
+        Assert 'N1 elevated: a divider cell calibrates, each card masking its own bottom corners (radius 10-14; the window''s corner left to the window mask) and no top one' (
+            $tn.Scene.Ok -and (& $badCorners $ns.Cards) -eq 0) (
+            "ok=$($tn.Scene.Ok) $($tn.Scene.Reasons -join '; ') cards=$rads")
+        if ($tn.Scene.Ok) {
+            $x0 = $wn.DivX
+            $worlds = @(0..12 | ForEach-Object { Get-World 1000 600 2 1 0 ($x0 + 20 * $_) })
+            $d = Invoke-TestDrag $tn $worlds @{} { param($w) @{ 'divider' = $w.DivX - $tn.Cap.X } }
+            Assert 'N2 elevated divider drag: the rounded corners ride their cards and every frame scores clean, the divider where drawn' ($d.Dirty.Count -eq 0 -and $d.EdgeBad.Count -eq 0) "dirty=$($d.Dirty | Select-Object -First 2) edges=$($d.EdgeBad | Select-Object -First 3)"
+            # Positive control: the mask excuses the arc and nothing else - a
+            # torn patch in the padding beside it is still garbage.
+            $fg = New-WorldFrame $wn $tn.Cap
+            $p1 = $wn.Panes[0]
+            $fg.Fill((New-ScoreBox ($p1.X + 1 - $tn.Cap.X) ($p1.Y + 200 - $tn.Cap.Y) ($p1.X + 3 - $tn.Cap.X) ($p1.Y + 203 - $tn.Cap.Y)), 0x000000)
+            $rg = $ns.ScoreFrame($fg, 900, 900 * 83333)
+            Assert 'N3 positive control: a torn patch in the padding beside the masked corners is still B6' ($rg.Failing -and $rg.Classes() -match 'B6') "classes=$($rg.Classes())"
+            # Negative control: without the corner mask the still frame reads
+            # B6 at every card's bottom corners - the live run's refusal.
+            $keep = @($ns.Cards | ForEach-Object { $_.Radius })
+            try {
+                foreach ($c in $ns.Cards) { $c.Radius = 0 }
+                $ns.ResetHold()
+                $rn = $ns.ScoreFrame((New-WorldFrame $wn $tn.Cap), 901, 901 * 83333)
+            } finally { for ($i = 0; $i -lt $ns.Cards.Count; $i++) { $ns.Cards[$i].Radius = $keep[$i] }; $ns.ResetHold() }
+            $b6 = @($rn.Findings | Where-Object { $_.Cls -eq 'B6' })
+            Assert 'N4 negative control: with no corner mask, every card reads B6 at its bottom corners' (
+                $b6.Count -eq $ns.Cards.Count -and @($b6 | Where-Object { $_.At.Y1 -lt $wn.Panes[0].Y + $wn.Panes[0].H - $tn.Cap.Y - $CardRadius - 2 }).Count -eq 0) (
+                "B6=$($b6.Count) of $($ns.Cards.Count): $(($b6 | Select-Object -First 2) -join '; ')")
+        }
+
+        $script:PaneTheme = 'glass'
+        $tg = New-TestCell 'divider' $wn
+        $gs = $tg.Scene.Scorer
+        Assert 'N5 glass: a divider cell calibrates, the padding read as many tints rather than one' (
+            $tg.Scene.Ok -and @($gs.Cards | Where-Object { $_.Extra.Count -lt 4 }).Count -eq 0 -and (& $badCorners $gs.Cards) -eq 0) (
+            "ok=$($tg.Scene.Ok) $($tg.Scene.Reasons -join '; ') extra=$(if ($gs) { @($gs.Cards | ForEach-Object { $_.Extra.Count }) -join ',' })")
+        if ($tg.Scene.Ok) {
+            $x0 = $wn.DivX
+            $worlds = @(0..12 | ForEach-Object { Get-World 1000 600 2 1 0 ($x0 + 20 * $_) })
+            $d = Invoke-TestDrag $tg $worlds @{} { param($w) @{ 'divider' = $w.DivX - $tg.Cap.X } }
+            Assert 'N6 glass divider drag: each pane shows the tint of where it moved to, and every frame scores clean' ($d.Dirty.Count -eq 0 -and $d.EdgeBad.Count -eq 0) "dirty=$($d.Dirty | Select-Object -First 2) edges=$($d.EdgeBad | Select-Object -First 3)"
+            # Negative control: the padding as the one colour probed at each
+            # pane's top-left - the scene the live run had.
+            $keep = @($gs.Cards | ForEach-Object { , $_.Extra })
+            try {
+                foreach ($c in $gs.Cards) { $c.Extra = [int[]]@($c.Extra[0]) }
+                $gs.ResetHold()
+                $rn = $gs.ScoreFrame((New-WorldFrame $wn $tg.Cap), 902, 902 * 83333)
+            } finally { for ($i = 0; $i -lt $gs.Cards.Count; $i++) { $gs.Cards[$i].Extra = $keep[$i] }; $gs.ResetHold() }
+            $b6 = @($rn.Findings | Where-Object { $_.Cls -eq 'B6' })
+            Assert 'N7 negative control: the padding read as one probed colour, the tinted padding is B6 - the live run''s refusal' ($b6.Count -ge 1) "B6=$($b6.Count): $(($rn.Findings | Select-Object -First 2) -join '; ')"
+        }
+    } finally { $script:PaneTheme = '' }
 
     Complete-TestBody
 }

@@ -146,6 +146,7 @@ public sealed class GfsCard {
     public int CellW, CellH;
     public int PadL, PadT, PadR = -1, PadB = -1;   // -1: same as the opposite side
     public int Scale = 2, Radius;
+    public int RadiusCorners = 15;                // T4325: the corners Radius rounds (the pane card's own)
     public int WinRadius, WinCorners;             // T4287: FsRegion's, the window's rounded corners
     public string[] Anchor = new string[4];       // L T R B: an edge name, or null = fixed
     public int[] Offset = new int[4];             // side = edge + Offset (fixed: the coordinate)
@@ -507,7 +508,7 @@ public sealed class GfsSceneScorer {
     public FsRegion RegionFor(GfsCard c, FsBox pane) {
         var r = new FsRegion();
         r.Name = c.Name; r.Card = pane; r.Bg = c.Bg; r.Ring = c.Ring; r.Glyph = c.Glyph;
-        r.Extra = c.Extra; r.Radius = c.Radius; r.WinRadius = c.WinRadius; r.WinCorners = c.WinCorners;
+        r.Extra = c.Extra; r.Radius = c.Radius; r.RadiusCorners = c.RadiusCorners; r.WinRadius = c.WinRadius; r.WinCorners = c.WinCorners;
         if (c.Ring < 0 || c.CellW <= 0 || c.CellH <= 0) { r.Glyph = -1; return r; }
         int cols = Math.Max(0, (pane.W - c.PadL - PadR(c)) / c.CellW);
         int rows = Math.Max(0, (pane.H - c.PadT - PadB(c)) / c.CellH);
@@ -970,6 +971,10 @@ function New-FrameLabSceneCard {
         # corners sit in a window corner (1 TL, 2 TR, 4 BL, 8 BR).
         [int]$WinRadius = 0,
         [int]$WinCorners = 0,
+        # T4325: the pane card's own rounded corners (px), and which of them
+        # (1 TL, 2 TR, 4 BL, 8 BR) - the elevated and glass themes.
+        [int]$Radius = 0,
+        [int]$RadiusCorners = 15,
         # T4289: the pane's rect (X Y R B, frame px) as the geometry measured
         # it - Calibrate grows the card through its padding no further.
         $Limit,
@@ -985,6 +990,7 @@ function New-FrameLabSceneCard {
     $c.Extra = [int[]]$Extra
     $c.PadR = $PadRight; $c.PadB = $PadBottom; $c.Scale = $Scale
     $c.WinRadius = $WinRadius; $c.WinCorners = $WinCorners
+    $c.Radius = $Radius; $c.RadiusCorners = $RadiusCorners
     $c.Anchor = [string[]]@($Anchor | ForEach-Object { if ($_) { $_ } else { $null } })
     if ($null -ne $Limit) { $c.Limit = New-Object FsBox ([int]$Limit.X), ([int]$Limit.Y), ([int]$Limit.R), ([int]$Limit.B) }
     if ($null -ne $LimitMax) { $c.LimitMax = New-Object FsBox ([int]$LimitMax.X), ([int]$LimitMax.Y), ([int]$LimitMax.R), ([int]$LimitMax.B) }

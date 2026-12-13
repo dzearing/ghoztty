@@ -546,6 +546,130 @@ function New-FrameLabCellSceneSpec {
 }
 
 <#
+T4325: the padding colours around one pane's card on the still frame. The
+flat theme paints the padding one colour, so one probe at the pane's top-left
+said it all; the glass theme's padding is translucent and tinted by position
+(0x1D2731..0x20364A across one pane on the 2026-12-12 still), so the colour at
+one point misses most of the rest. Sampled every -Step px along the rect's four
+edge lines (outermost row and column - padding wherever the grid leaves any),
+-Zone px clear of each corner (a rounded card's arc is there). A pixel within
+-Tol of a card colour or an -Exclude colour is not padding; one within Tol/2
+of a colour already kept adds nothing. At most -Max colours, spread evenly.
+-Pane is the spec's (frame px X Y R B).
+#>
+function Get-FrameLabPaneSamples {
+    param(
+        [Parameter(Mandatory = $true)]$Still,
+        [Parameter(Mandatory = $true)]$Pane,
+        [int[]]$Exclude = @(),
+        [int]$Tol = 8,
+        [int]$Zone = 24,
+        [int]$Step = 4,
+        [int]$Max = 24
+    )
+    $x0 = [math]::Max(0, [int]$Pane.X); $y0 = [math]::Max(0, [int]$Pane.Y)
+    $x1 = [math]::Min($Still.W, [int]$Pane.R) - 1; $y1 = [math]::Min($Still.H, [int]$Pane.B) - 1
+    $pts = New-Object System.Collections.ArrayList
+    for ($x = $x0 + $Zone; $x -le $x1 - $Zone; $x += $Step) { [void]$pts.Add(@($x, $y0)); [void]$pts.Add(@($x, $y1)) }
+    for ($y = $y0 + $Zone; $y -le $y1 - $Zone; $y += $Step) { [void]$pts.Add(@($x0, $y)); [void]$pts.Add(@($x1, $y)) }
+    $kept = New-Object System.Collections.ArrayList
+    foreach ($p in $pts) {
+        $c = $Still.At([int]$p[0], [int]$p[1])
+        if (@($Exclude | Where-Object { (Get-FrameLabColorDistance $c $_) -le $Tol }).Count) { continue }
+        if (@($kept | Where-Object { (Get-FrameLabColorDistance $c $_) -le [int]($Tol / 2) }).Count) { continue }
+        [void]$kept.Add($c)
+    }
+    if ($kept.Count -le $Max) { return , [int[]]@($kept) }
+    return , [int[]]@(0..($Max - 1) | ForEach-Object { $kept[[int][math]::Floor($_ * $kept.Count / $Max)] })
+}
+
+<#
+T4325: the pane card's own rounded corners on the still frame. The elevated
+and glass themes draw each pane as a card - a 1 px border just outside the
+pane rect and its bottom corners rounded - so at a rounded corner the arc, the
+border's anti-aliasing and the window background behind the card reach about
+a dozen px into the rect (25-50 px of B6 per pane on the 2026-12-12 still).
+Per corner, the run of pixels from the corner along its edge row and along its
+edge column that are neither padding (-Pad) nor a card colour, up to -Zone
+(a lone known pixel inside it does not end it; three in a row do), or as far
+as the card's border colour reaches along them, whichever is longer.
+Radius is the longest run plus 2 (the arc's rounding and its anti-alias band);
+Corners names the corners with a run (1 TL, 2 TR, 4 BL, 8 BR). A flat pane's
+corners are padding, so it has none.
+#>
+function Measure-FrameLabPaneCorners {
+    param(
+        [Parameter(Mandatory = $true)]$Still,
+        [Parameter(Mandatory = $true)]$Pane,
+        [int[]]$Pad = @(),
+        [int[]]$CardColors = @(),
+        # Colours that are never the card's border (the backdrop).
+        [int[]]$Exclude = @(),
+        # Corners not measured (1 TL, 2 TR, 4 BL, 8 BR): those in one of the
+        # WINDOW's corners, which T4287's mask owns - measured here they would
+        # mask whatever the window's corner shows, right or wrong.
+        [int]$Skip = 0,
+        [int]$Tol = 8,
+        [int]$BorderTol = 16,
+        [int]$Zone = 24
+    )
+    $known = @($Pad) + @($CardColors)
+    $isKnown = { param($x, $y) $c = $Still.At([int]$x, [int]$y); @($known | Where-Object { (Get-FrameLabColorDistance $c $_) -le $Tol }).Count -gt 0 }
+    $x0 = [int]$Pane.X; $y0 = [int]$Pane.Y; $x1 = [int]$Pane.R - 1; $y1 = [int]$Pane.B - 1
+    # The card's border: what sits just outside the rect at the middle of its
+    # left, right and bottom sides, unless that is within -BorderTol of the
+    # padding (the flat theme's gutter is the padding's colour) or a card
+    # colour, or is an -Exclude colour.
+    $border = @()
+    $mx = [int](($x0 + $x1) / 2); $my = [int](($y0 + $y1) / 2)
+    foreach ($q in @(@(($x0 - 1), $my), @(($x1 + 1), $my), @($mx, ($y1 + 1)))) {
+        if ($q[0] -lt 0 -or $q[1] -lt 0 -or $q[0] -ge $Still.W -or $q[1] -ge $Still.H) { continue }
+        $bc = $Still.At([int]$q[0], [int]$q[1])
+        if (@($Exclude | Where-Object { (Get-FrameLabColorDistance $bc $_) -le $Tol }).Count) { continue }
+        if (-not @($known | Where-Object { (Get-FrameLabColorDistance $bc $_) -le $BorderTol }).Count) { $border += $bc }
+    }
+    $runs = @(0, 0, 0, 0)
+    $corner = @(@($x0, $y0, 1, 1), @($x1, $y0, -1, 1), @($x0, $y1, 1, -1), @($x1, $y1, -1, -1))
+    for ($i = 0; $i -lt 4; $i++) {
+        $cx = $corner[$i][0]; $cy = $corner[$i][1]; $dx = $corner[$i][2]; $dy = $corner[$i][3]
+        if ($Skip -band (1 -shl $i)) { continue }
+        if ($cx -lt 0 -or $cy -lt 0 -or $cx -ge $Still.W -or $cy -ge $Still.H) { continue }
+        # The window background behind the card is a gradient, and a pixel of
+        # it can sit within Tol of the padding by chance (0x203137 against
+        # 0x282C34 at p1's bottom-right on the elevated still): the run ends
+        # at the last unknown pixel before three known ones in a row.
+        $along = { param($sx, $sy)
+            $last = -1; $streak = 0
+            for ($k = 0; $k -lt $Zone; $k++) {
+                $qx = $cx + $sx * $k; $qy = $cy + $sy * $k
+                if ($qx -lt 0 -or $qy -lt 0 -or $qx -ge $Still.W -or $qy -ge $Still.H) { break }
+                if (& $isKnown $qx $qy) { $streak++; if ($streak -ge 3) { break } } else { $last = $k; $streak = 0 }
+            }
+            $last + 1
+        }
+        # And how far the card's border reaches: behind glass the gradient is
+        # close enough to the tinted padding that runs of it read as padding,
+        # but the arc's border pixels (0x4D5B67 against 0x1F2E3E) do not.
+        $reach = { param($sx, $sy)
+            $far = 0
+            if (-not $border.Count) { return 0 }
+            for ($k = 0; $k -lt $Zone; $k++) {
+                $qx = $cx + $sx * $k; $qy = $cy + $sy * $k
+                if ($qx -lt 0 -or $qy -lt 0 -or $qx -ge $Still.W -or $qy -ge $Still.H) { break }
+                if (& $isKnown $qx $qy) { continue }
+                $q = $Still.At([int]$qx, [int]$qy)
+                if (@($border | Where-Object { (Get-FrameLabColorDistance $q $_) -le $BorderTol }).Count) { $far = $k + 1 }
+            }
+            $far
+        }
+        $runs[$i] = [math]::Max([math]::Max((& $along $dx 0), (& $along 0 $dy)), [math]::Max((& $reach $dx 0), (& $reach 0 $dy)))
+    }
+    $mask = 0; for ($i = 0; $i -lt 4; $i++) { if ($runs[$i] -gt 0) { $mask = $mask -bor (1 -shl $i) } }
+    $max = ($runs | Measure-Object -Maximum).Maximum
+    [pscustomobject]@{ Radius = $(if ($mask) { [int]$max + 2 } else { 0 }); Corners = $mask; Runs = $runs }
+}
+
+<#
 Build and calibrate the cell's scorer on -Still (an FsFrame of the capture
 rect, the scene settled). Reads the divider, sidebar-edge and padding colours
 off the still frame, refuses a colour a card also uses, calibrates, and
@@ -675,6 +799,16 @@ function New-FrameLabCellScene {
         $edges += New-FrameLabSceneEdge -Name $e.Name -Kind $e.Kind -Lines $e.Lines -From $e.From -To $e.To -Color $col -Backdrop:$e.Backdrop -Until:([bool]$e.Until) -Vertical:$e.Vertical -Tol $Tol `
             -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2) -SkipLead:([bool]$e.SkipPadding -and -not $through) -Through:$through @markArgs
     }
+    # T4325: the padding as sampled along every pane's edges, shared by every
+    # card - a tinted padding (glass) shows a pane the tint of wherever it
+    # moved to, which another pane's edge already showed on the still.
+    $padAll = @()
+    foreach ($c in $Spec.Cards) {
+        if ($null -eq $c.Pane) { continue }
+        foreach ($s in (Get-FrameLabPaneSamples -Still $Still -Pane $c.Pane -Exclude (@($cardColors) + @($Flash) + $Backdrop) -Tol $Tol)) {
+            if (-not @($padAll | Where-Object { (Get-FrameLabColorDistance $s $_) -le [int]($Tol / 2) }).Count) { $padAll += $s }
+        }
+    }
     $cards = @()
     foreach ($c in $Spec.Cards) {
         $k = Get-FrameLabCardColors -Index $c.Index
@@ -683,6 +817,13 @@ function New-FrameLabCellScene {
         if ($pad -ge 0 -and (Get-FrameLabColorDistance $pad $k.Ring) -gt $Tol) {
             if ((Get-FrameLabColorDistance $pad $k.Bg) -le $Tol -or (Get-FrameLabColorDistance $pad $k.Glyph) -le $Tol) { $why += ('card {0}: its padding 0x{1:X6} is one of its own card colours' -f $c.Name, $pad) }
             $extra = @($pad)
+        }
+        $extra = @($extra) + @($padAll | Where-Object { $_ -notin $extra })
+        # T4325: the pane card's own rounded corners (elevated, glass).
+        $rad = 0; $radCorners = 15
+        if ($null -ne $c.Pane) {
+            $pc = Measure-FrameLabPaneCorners -Still $Still -Pane $c.Pane -Pad $extra -CardColors $cardColors -Exclude (@($Flash) + $Backdrop) -Skip ([int]$c.WinCorners) -Tol $Tol
+            $rad = $pc.Radius; $radCorners = $(if ($pc.Corners) { $pc.Corners } else { 15 })
         }
         $limMax = $null
         if ($maxes -and @($MaximizedPanes).Count) {
@@ -693,7 +834,7 @@ function New-FrameLabCellScene {
                 $limMax = @{ X = [int]$mp.X - $mcx; Y = [int]$mp.Y - $mcy; R = [int]$mp.X + [int]$mp.W - $mcx; B = [int]$mp.Y + [int]$mp.H - $mcy }
             }
         }
-        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners) -Limit $c.Pane -LimitMax $limMax
+        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners) -Radius $rad -RadiusCorners $radCorners -Limit $c.Pane -LimitMax $limMax
     }
     if ($why.Count) { return & $fail $why }
 

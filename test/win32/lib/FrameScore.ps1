@@ -26,7 +26,9 @@
 #            not divide the card leaves up to a cell of padding right/bottom)
 #   GlyphW/GlyphH   the ID glyph's expected size (0 = do not check)
 #   Radius   rounded card corners; only the pixels OUTSIDE the arc (plus a 1px
-#            anti-alias band) are excused, never a blanket edge exclusion
+#            anti-alias band) are excused, never a blanket edge exclusion.
+#            RadiusCorners names which (1 TL, 2 TR, 4 BL, 8 BR; default all;
+#            T4325: the elevated/glass pane card rounds only its bottom two)
 #
 # plus scene-wide Flash colours (the desk, the window's background brush, the
 # magenta of the positive-control erase) and Elements (a divider, a scrollbar,
@@ -134,6 +136,7 @@ public sealed class FsRegion {
     public int[] Slack = new int[4];
     public int GlyphW, GlyphH;
     public int Radius;
+    public int RadiusCorners = 15;      // T4325: which corners Radius rounds (1 TL, 2 TR, 4 BL, 8 BR)
     // T4287: the WINDOW's rounded corner, where this card sits in one. A
     // restored Windows 11 window clips its corners (8 DIP), so the card's
     // corner there shows the arc, the shadow and the backdrop. WinCorners is
@@ -272,7 +275,7 @@ public static class GhozttyFrameScore {
 
     // Outside a rounded card's corner arc (with a 1px anti-alias band)?
     static bool InCornerMask(FsRegion r, int x, int y) {
-        return OutsideArc(r.Card, r.Radius, 15, x, y) || OutsideArc(r.Card, r.WinRadius, r.WinCorners, x, y);
+        return OutsideArc(r.Card, r.Radius, r.RadiusCorners, x, y) || OutsideArc(r.Card, r.WinRadius, r.WinCorners, x, y);
     }
 
     // Outside the arc of radius rad at one of box's corners named in corners

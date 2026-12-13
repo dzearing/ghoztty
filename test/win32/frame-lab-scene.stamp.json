@@ -1,23 +1,24 @@
 {
     "guard":  "frame-lab-scene",
     "script":  "test/win32/frame-lab-scene.ps1",
-    "generated":  "2026-12-13T00:02:59-08:00",
-    "commit":  "90e5a459f8",
+    "generated":  "2026-12-13T09:56:59-08:00",
+    "commit":  "ec7ab380ad",
     "uncommitted":  [
-                        "test/win32/lib/FrameLabScene.ps1"
+                        "test/win32/lib/FrameLabScene.ps1",
+                        "test/win32/lib/FrameScore.ps1"
                     ],
     "files":  {
                   "test/win32/frame-lab-scene.ps1":  "2ed3fdcc10b378d720a4ef23d95bbcc1a58cd9eaddb2f920dc625a163ade0f8a",
                   "test/win32/lib/FrameCapture.ps1":  "041d565588cd0053c1d050ebf6e1f74ce0a2d5c542ed39ca669569ed880e6e28",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
-                  "test/win32/lib/FrameLabScene.ps1":  "deddd006a717120d0749a0d0d4f32963cf8500e7d6a81d151f98b09e892041d4",
-                  "test/win32/lib/FrameScore.ps1":  "23de39e4167b2310a3ef002770d2a98322a2e949c7769f8d94fb2303116bec10"
+                  "test/win32/lib/FrameLabScene.ps1":  "607d2898969b90075721a390a1cde41589f8b9f67e684b2bc84605ee9e9e9d60",
+                  "test/win32/lib/FrameScore.ps1":  "07e9a86e76af856144508814aff90b7c7f57a0d4753517756bf58c2313c58846"
               },
     "code":  {
                  "test/win32/frame-lab-scene.ps1":  "code1:c6842c45c1b8acfc9e20f52bd873bb22cf2a352d3e88e94ca5dd06ecb708215b",
                  "test/win32/lib/FrameCapture.ps1":  "code1:dfb232802301a82c2524ddd5958e7de157fe3f93cba2fc89fe55e707f65d97b2",
                  "test/win32/lib/FrameLabCard.ps1":  "code1:7c5e7afb8a98dfa854f14e2efd9a936efb7de01d84bd8700056de6ffeb594da1",
-                 "test/win32/lib/FrameLabScene.ps1":  "code1:e68599740d6e742b1de5cf4924c83d3fde83a0d9076c49bacaf2f53965152b3c",
-                 "test/win32/lib/FrameScore.ps1":  "code1:8b905e347c4143fe5d382719a0ec613a1850c3cebeaa97eb9290bd3d7331db84"
+                 "test/win32/lib/FrameLabScene.ps1":  "code1:d38c0a514a20cd8d85e8ac8736fa09c945d1a4835bb20b768431a548f036eadd",
+                 "test/win32/lib/FrameScore.ps1":  "code1:2ca2e949ddfa9d285004d6907d38a844e0dddf77c6276319ad31ba6ded86ede1"
              }
 }
