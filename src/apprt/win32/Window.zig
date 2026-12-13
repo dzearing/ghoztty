@@ -1444,6 +1444,12 @@ stack_placed_grid: w32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 },
 /// were rather than snapping. Taken by that layout; stale after
 /// `column_shift_ms`.
 column_shift_at: ?u64 = null,
+/// A tab drop just changed which panes are on show (T4320; Mac
+/// `PaneStackState.noteGlide(carrying:)`): the next layout glides though no
+/// fold changed - the neighbours of a place the pane left grow into its room
+/// - and each carried pane starts where its place was drawn. Taken by the
+/// next layout; stale after `column_shift_ms`.
+glide_request: ?GlideRequest = null,
 
 /// True after the last tab has been closed and WM_CLOSE has been posted.
 /// Input handlers must bail when this is set — between PostMessage(WM_CLOSE)
@@ -3880,6 +3886,56 @@ fn takeColumnShift(self: *Window) bool {
     const at = self.column_shift_at orelse return false;
     self.column_shift_at = null;
     return w32.GetTickCount64() -| at < column_shift_ms;
+}
+
+/// See `glide_request`. At most one carry per place a tab drop touches: the
+/// anchor's, and the one the dropped pane left.
+const GlideRequest = struct {
+    at: u64,
+    carried: [2]pane_stack_slide.Carry = undefined,
+    len: usize = 0,
+
+    fn carries(self: *const GlideRequest) []const pane_stack_slide.Carry {
+        return self.carried[0..self.len];
+    }
+};
+
+/// One carry for `noteGlide`: `shown` on show where `was` was.
+const GlidePair = struct { shown: ?*PaneView, was: *PaneView };
+
+/// Ask the next layout to glide (T4320), carrying `shown` from `was` for
+/// each pair given (`shown` null skips one).
+fn noteGlide(self: *Window, pairs: []const GlidePair) void {
+    var req: GlideRequest = .{ .at = w32.GetTickCount64() };
+    for (pairs) |p| {
+        const shown = p.shown orelse continue;
+        if (req.len == req.carried.len) break;
+        req.carried[req.len] = .{ .shown = pane_stack_grid.viewId(shown), .was = pane_stack_grid.viewId(p.was) };
+        req.len += 1;
+    }
+    self.glide_request = req;
+}
+
+/// The pending glide request, taken: null when there is none or it is stale.
+fn takeGlideRequest(self: *Window) ?GlideRequest {
+    const req = self.glide_request orelse return null;
+    self.glide_request = null;
+    return if (w32.GetTickCount64() -| req.at < column_shift_ms) req else null;
+}
+
+/// The tab of `view`'s group that takes over its place when `view` leaves it
+/// (T4320; Mac `carriedPlaces`): read `mates` before the drop (`groupMates`)
+/// and ask after it, when `view` was the tab on show there. Null otherwise.
+fn tabTakingOver(mates: []const *PaneView, view: *PaneView) ?*PaneView {
+    for (mates) |m| if (m != view and !pane_stash.isHidden(m)) return m;
+    return null;
+}
+
+/// The other tabs of `view`'s place while `view` is the one on show, before a
+/// drop moves it (`tabTakingOver`); empty otherwise.
+fn groupMates(tree: SplitTree(PaneView), view: *PaneView, buf: []*PaneView) []*PaneView {
+    if (!pane_tabs.inGroup(view) or pane_tabs.isInactive(view)) return buf[0..0];
+    return pane_tabs.members(tree, view.tab_group, buf);
 }
 
 /// Collapse or expand the sidebar (T2289, Mac `setPaneSidebarExpanded`):
@@ -7632,6 +7688,8 @@ fn commitTabDrop(self: *Window, view: *PaneView, tab: usize, anchor_id: pane_id.
         };
         log.info("pane tab reordered pane={s} {d}->{d}", .{ view.paneId(), k, to });
     } else {
+        var mates_buf: [MAX_DRAG_NODES]*PaneView = undefined;
+        const mates = groupMates(self.tab_trees[tab], view, &mates_buf);
         const new_tree = pane_tabs.tab(self.tab_trees[tab], alloc, view, anchor, index, true) catch |err| {
             log.err("tab drop failed: {}", .{err});
             // Marks may have moved before the failure (`pane_tabs.tab`).
@@ -7643,6 +7701,12 @@ fn commitTabDrop(self: *Window, view: *PaneView, tab: usize, anchor_id: pane_id.
         self.tab_trees[tab] = new_tree;
         old_tree.deinit();
         log.info("pane dropped on a header became a tab pane={s} anchor={s} index={d}", .{ view.paneId(), anchor.paneId(), index });
+        // Its neighbours glide into the room it left, and the anchor's place
+        // (and its old one, when a tab took over) from where it was drawn.
+        self.noteGlide(&.{
+            .{ .shown = view, .was = anchor },
+            .{ .shown = tabTakingOver(mates, view), .was = view },
+        });
     }
     pane_tabs.activate(self.tab_trees[tab], view);
     self.tab_active_pane[tab] = view;
@@ -8086,6 +8150,9 @@ fn commitCrossTabDrop(
             const r = tabAcross(alloc, src, at, dst, view, anchor, tb.index) orelse return;
             new_src = r.source;
             new_dst = r.dest;
+            // The tab the drop lands in glides (T4320); the one it left is
+            // not on show.
+            self.noteGlide(&.{.{ .shown = view, .was = anchor }});
         },
         // All handled by the caller, which never reaches this path with one.
         .new_tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => unreachable,
@@ -8288,9 +8355,15 @@ fn commitCrossWindowDrop(
         // A pane header (T4277): a tab of that place, in the other window.
         .tab => |tb| {
             const anchor = dest.paneById(dest_tab, &tb.anchor) orelse return;
+            var mates_buf: [MAX_DRAG_NODES]*PaneView = undefined;
+            const mates = groupMates(src.*, view, &mates_buf);
             const r = tabAcross(alloc, src, at, dst, view, anchor, tb.index) orelse return;
             new_src = r.source;
             new_dst = r.dest;
+            // Both windows glide (T4320, Mac's two `noteGlide`s): the place it
+            // left here, and the anchor's place there.
+            self.noteGlide(&.{.{ .shown = tabTakingOver(mates, view), .was = view }});
+            dest.noteGlide(&.{.{ .shown = view, .was = anchor }});
         },
         .new_tab, .new_window, .stash, .sidebar_order, .join_window, .reorder, .tile => unreachable,
     }
@@ -14671,6 +14744,9 @@ fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pane_st
     const rect = self.gridRect();
     const before = self.stack_placed[0..self.stack_placed_len];
     const same_tab = self.stack_placed_tab == self.active_tab and before.len > 0;
+    // A tab drop's request (T4320) is this layout's, whatever it turns out to
+    // be: one that cannot glide drops it rather than leaving it for later.
+    const request = self.takeGlideRequest();
     const same_view = same_tab and std.meta.eql(self.stack_placed_grid, rect);
     // The pane sidebar collapsing or expanding moved the grid (T2291; Mac
     // `PaneStageView.apply`'s column shift): every card glides over from where
@@ -14705,13 +14781,16 @@ fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pane_st
             _ = self.stack_slide.?.retarget(now[0..n]);
             self.runStackSlide();
         } else self.endStackSlide();
-    } else if (pane_stack_slide.runsChanged(before, now[0..n])) {
+    } else if (request != null or pane_stack_slide.runsChanged(before, now[0..n])) {
         if (App.clientAreaAnimationsEnabled()) {
             const current: ?*const pane_stack_slide.Slide = if (self.stack_slide) |*s| s else null;
             if (stackTraceOn()) if (current) |cur| self.traceStackPlan("was", cur);
             // A drag's fold or unfold resizes on the way, as the drag does
-            // on every move (T2186).
-            var next = pane_stack_slide.plan(before, now[0..n], current, stackGlideMs(), self.stackGesturing());
+            // on every move (T2186). A tab drop's glide (T4320) carries each
+            // place's new pane from where the place was drawn.
+            const carries: []const pane_stack_slide.Carry = if (request) |*q| q.carries() else &.{};
+            var next = pane_stack_slide.planCarried(before, now[0..n], current, carries, stackGlideMs(), self.stackGesturing());
+            if (request != null) log.info("tab drop glide: cards={d} carried={d}", .{ next.len, carries.len });
             // pane-stack-strip-hold.ps1's negative control (T2328): no strip
             // is held short of its reach - the answer before T2312.
             if (comptime builtin.mode == .Debug) {

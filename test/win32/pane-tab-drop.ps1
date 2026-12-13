@@ -47,6 +47,16 @@
 #      place keeps showing the other tab while it is carried, and released
 #      it lands on the left with the other tab on show beside it
 #
+# T4320 (Mac 165beb1d47 `noteGlide`/`carriedPlaces`): the drop in A GLIDES.
+#   G) the app plans a tab-drop glide carrying one place, and L's card - read
+#      frame by frame from the debug build's `stack trace place` lines
+#      (GHOZTTY_STACK_TRACE), so the oracle does not depend on whether the
+#      compositor or the window moves it - starts in R's place (the place L
+#      now shows in, carried from where it was drawn), is placed by the
+#      glide on two or more frames, and only ever closes on its slot. Before
+#      T4320 the drop re-laid the window out at once: no glide was planned
+#      and L never left its own spot.
+#
 # -NegativeControl inverts claim A to "R is still on show beside L" - the
 # pre-T4277 behaviour - and MUST fail.
 #
@@ -65,6 +75,9 @@ if (-not (Test-Path $exe)) { $exe = 'D:\git\ghoztty\zig-out\bin\ghoztty.exe' }
 if ($ExePath) { $exe = $ExePath }
 $env:GHOZTTY_PIPE_SUFFIX = "-ptd$PID"
 $errlog = Join-Path $env:TEMP "ghoztty-pane-tab-drop-stderr-$PID.log"
+# Claim G reads each frame's card placements from the stack trace (T4320).
+$savedTrace = $env:GHOZTTY_STACK_TRACE
+$env:GHOZTTY_STACK_TRACE = '1'
 
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
@@ -166,6 +179,28 @@ function Get-SlotSettled {
         Top = [int]$g[5].Value + $c.Top; Bottom = [int]$g[6].Value + $c.Top
         TabLeft = [int]$g[7].Value + $c.Left; TabRight = [int]$g[8].Value + $c.Left
     }
+}
+
+# Every `stack trace place` line for pane window $Hwnd from log line $From on:
+# where the layout put it (src=grid|slide|held) and its card, client pixels.
+function Get-Placements([int64]$Hwnd, [int]$From = 0) {
+    if (-not (Test-Path $errlog)) { return , @() }
+    $hex = '{0:x}' -f $Hwnd
+    $pat = "stack trace place hwnd=$hex grid=\S+ tucked=\w+ src=(\w+) rect=(-?\d+),(-?\d+)\+(\d+)x(\d+) card=(-?\d+|-)"
+    return , @(Select-String -Path $errlog -Pattern $pat -ErrorAction SilentlyContinue |
+            Where-Object { $_.LineNumber -gt $From } | ForEach-Object {
+                $g = $_.Matches[0].Groups
+                [pscustomobject]@{
+                    Src = $g[1].Value
+                    Left = [int]$g[2].Value; Width = [int]$g[4].Value
+                    CardLeft = if ($g[6].Value -eq '-') { $null } else { [int]$g[6].Value }
+                }
+            })
+}
+
+function Get-LogLines {
+    if (-not (Test-Path $errlog)) { return 0 }
+    return @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
 }
 
 function Get-SlotSettledCount {
@@ -292,9 +327,14 @@ try {
         [void](Send-TestMouse -Window $top -Target $top -X $tx -Y $hy -Action move)
         [void](Wait-Cond { (Get-SlotSettledCount) -gt $settledAt } 3000)
     }
+    # Where R was laid out before the drop, in client pixels (claim G).
+    $rGrid = @((Get-Placements $R.Hwnd) | Where-Object { $_.Src -eq 'grid' })
+    $lGrid = @((Get-Placements $L.Hwnd) | Where-Object { $_.Src -eq 'grid' })
+    $glidesAt = Get-LogCount 'tab drop glide: cards=\d+ carried=1'
+    $dropLine = Get-LogLines
     [void](Send-TestMouse -Window $top -Target $top -X $tx -Y $hy -Action up)
     [void](Wait-Cond { (Get-Shown $top).Count -eq 1 } 4000)
-    Start-Sleep -Milliseconds 500  # settle: the place's glide ends before the box is read
+    Start-Sleep -Milliseconds 800  # settle: the place's glide (T4320, about 0.3 s) ends before the box is read
     $all = Get-Terms $top
     $shown = Get-Shown $top
     Write-Host ("      after: {0} terminals, {1} on show" -f $all.Count, $shown.Count)
@@ -310,6 +350,35 @@ try {
         Assert ($all.Count -eq 2 -and $rNow.Count -eq 1) 'A: R is still alive - both terminals exist'
         Assert ($rNow.Count -eq 1 -and -not $rNow[0].Visible) 'A: R is hidden behind L, a tab, not closed'
         Assert ((Get-LogCount 'pane dropped on a header became a tab') -gt $dropsAt) 'A: the app logged the tab drop'
+
+        # -----------------------------------------------------------
+        # G) the drop glides, L's card carried from R's place (T4320)
+        # -----------------------------------------------------------
+        Assert ((Get-LogCount 'tab drop glide: cards=\d+ carried=1') -gt $glidesAt) 'G: the drop planned a glide carrying one place'
+        $lAfter = Get-Placements $L.Hwnd $dropLine  # an array already (`return ,`): @() would nest it
+        $slid = @($lAfter | Where-Object { $_.Src -eq 'slide' -and $null -ne $_.CardLeft })
+        $rLeft = if ($rGrid.Count) { $rGrid[-1].Left } else { $null }
+        $lLeft = if ($lGrid.Count) { $lGrid[-1].Left } else { $null }
+        $endLeft = if ($lAfter.Count) { $lAfter[-1].Left } else { $null }
+        Write-Host ("      G: R was at x={0}, L at x={1}; L's card on the way: {2}; settled at x={3}" -f `
+                $rLeft, $lLeft, (($slid | ForEach-Object { $_.CardLeft }) -join ','), $endLeft)
+        Assert ($slid.Count -ge 2) "G: the glide placed L's card on $($slid.Count) frames (need 2+): it glides, it does not jump"
+        # Frames the compositor stepped are not laid out, so not in the trace:
+        # the glide's landing report counts both kinds.
+        $land = @(Select-String -Path $errlog -Pattern 'stack glide landing timer laid=(\d+) quiet=(\d+)' -ErrorAction SilentlyContinue |
+                Where-Object { $_.LineNumber -gt $dropLine })
+        $ticks = if ($land.Count) { [int]$land[0].Matches[0].Groups[1].Value + [int]$land[0].Matches[0].Groups[2].Value } else { 0 }
+        Assert ($ticks -ge 3) "G: and the glide landed after $ticks ticks (need 3+), not in one step"
+        if ($slid.Count -ge 1 -and $null -ne $rLeft -and $null -ne $lLeft) {
+            $mid = [int](($rLeft + $lLeft) / 2)
+            Assert ($slid[0].CardLeft -gt $mid) "G: L's card starts in R's place, where the place was drawn (x=$($slid[0].CardLeft), past the midpoint $mid) - not at its own old spot"
+        } else {
+            Assert $false 'G: R''s and L''s laid-out places before the drop were read from the trace'
+        }
+        $mono = $true
+        for ($i = 1; $i -lt $slid.Count; $i++) { if ($slid[$i].CardLeft -gt $slid[$i - 1].CardLeft) { $mono = $false } }
+        Assert ($slid.Count -ge 2 -and $mono) 'G: every frame the card closes on its slot, never back'
+        Assert ($null -ne $endLeft -and $null -ne $lLeft -and [math]::Abs($endLeft - $lLeft) -le 2) "G: and it lands at the place's left edge (x=$endLeft)"
 
         $place = $shown[0]
         $py = $place.Top - $inBand
@@ -426,6 +495,8 @@ try {
 } finally {
     if ($td) { Remove-TestDesktop -Desktop $td }
     Stop-RepoInstances
+    if ($null -ne $savedTrace) { $env:GHOZTTY_STACK_TRACE = $savedTrace }
+    else { Remove-Item env:GHOZTTY_STACK_TRACE -ErrorAction SilentlyContinue }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)

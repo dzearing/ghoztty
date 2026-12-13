@@ -421,6 +421,17 @@ pub const Slide = struct {
         return null;
     }
 
+    /// Card `id` out of the glide, the rest in their order (T4320).
+    fn dropCard(self: *Slide, id: Id) void {
+        var i: usize = 0;
+        while (i < self.len) {
+            if (self.cards[i].id == id) {
+                std.mem.copyForwards(Card, self.cards[i .. self.len - 1], self.cards[i + 1 .. self.len]);
+                self.len -= 1;
+            } else i += 1;
+        }
+    }
+
     /// Where card `id`'s pane is drawn now, or null when it is not sliding -
     /// not in this glide, or caught up with its slot, where it sits like any
     /// other card. A card going behind the run that has caught up is its strip
@@ -830,6 +841,48 @@ pub fn plan(
     return out;
 }
 
+/// A place whose pane on show changed under a tab drop (T4320; Mac
+/// `PaneMoveCoordinator.carriedPlaces`): `shown` is on show now where `was`
+/// was - the dropped pane in its anchor's place, or the tab that took over a
+/// place the dropped pane left.
+pub const Carry = struct { shown: Id, was: Id };
+
+/// `plan` for the layout after a tab drop (T4320; Mac `PaneStackState
+/// .noteGlide(carrying:)`): the neighbours of a place the pane left glide into
+/// its room, as any layout change's would, and each `carried` pane starts
+/// where its place was drawn - so the place itself grows or moves, rather
+/// than the newly shown tab flying in from where its pane used to be. A
+/// carried place that was not on show (or is not now) is planned as `plan`
+/// would.
+pub fn planCarried(
+    before: []const Placed,
+    after: []const Placed,
+    current: ?*const Slide,
+    carried: []const Carry,
+    tau_ms: f64,
+    resize: bool,
+) Slide {
+    var out = plan(before, after, current, tau_ms, resize);
+    for (carried) |cy| {
+        const a: Placed = for (after) |p| {
+            if (p.id == cy.shown) break p;
+        } else continue;
+        if (a.tucked) continue;
+        const from: PxRect = blk: {
+            if (current) |cur| if (cur.find(cy.was)) |c| break :blk shownAt(c, cur.resize);
+            for (before) |b| if (b.id == cy.was and !b.tucked) break :blk b.rect;
+            continue;
+        };
+        // Whatever `plan` gave the shown pane started where IT was.
+        out.dropCard(cy.shown);
+        const to = a.target();
+        if (std.meta.eql(from, to) or out.len == max_cards) continue;
+        out.cards[out.len] = .{ .id = cy.shown, .from = from, .to = to, .drawn = Edges.of(from) };
+        out.len += 1;
+    }
+    return out;
+}
+
 /// Hold strip `a` (a strip before, `b`, and after) at the length it shows now
 /// - its last strip's, or less if the glide under way holds it shorter - when
 /// its strip grew: it takes the reach once the glide is over (T2312).
@@ -1002,6 +1055,74 @@ test "plan: a strip click slides the cards on show to their new slots" {
     // up is no longer sliding: it sits at its slot.
     try testing.expectEqual(@as(?PxRect, null), s.rect(1));
     try testing.expectEqual(@as(?PxRect, null), s.rect(4));
+}
+
+test "planCarried: a pane tabbed onto another's place - the neighbour glides into its room, the place moves from where it was drawn (T4320)" {
+    // 1 | 2 | 3, and 1 dropped on 3's header: 3 goes behind its new tab (out
+    // of the layout), 2 takes the room 1 left, 1 is on show in 3's place.
+    const before = [_]Placed{
+        .{ .id = 1, .rect = r(0, 0, 400, 600), .tucked = false },
+        .{ .id = 2, .rect = r(400, 0, 400, 600), .tucked = false },
+        .{ .id = 3, .rect = r(800, 0, 400, 600), .tucked = false },
+    };
+    const after = [_]Placed{
+        .{ .id = 1, .rect = r(600, 0, 600, 600), .tucked = false },
+        .{ .id = 2, .rect = r(0, 0, 600, 600), .tucked = false },
+    };
+    // No fold changed: nothing but the request starts this glide.
+    try testing.expect(!runsChanged(&before, &after));
+    // Uncarried, 1 would fly in from where it used to be, at the far left.
+    const plain = plan(&before, &after, null, glide_ms, false);
+    try testing.expectEqual(r(0, 0, 400, 600), plain.find(1).?.from);
+
+    const carried = [_]Carry{.{ .shown = 1, .was = 3 }};
+    var s = planCarried(&before, &after, null, &carried, glide_ms, false);
+    try testing.expectEqual(@as(usize, 2), s.len);
+    try testing.expectEqual(r(800, 0, 400, 600), s.find(1).?.from);
+    try testing.expectEqual(r(400, 0, 400, 600), s.find(2).?.from);
+    // Every frame each card's leading edge closes on its slot, never back.
+    var last1: i32 = 800;
+    var last2: i32 = 400;
+    var frames: usize = 0;
+    while (true) : (frames += 1) {
+        const done = s.step(16);
+        const c1 = cardOf(s.find(1).?, false);
+        const c2 = cardOf(s.find(2).?, false);
+        try testing.expect(c1.left <= last1 and c1.left >= 600);
+        try testing.expect(c2.left <= last2 and c2.left >= 0);
+        last1 = c1.left;
+        last2 = c2.left;
+        if (done or frames > 1000) break;
+    }
+    try testing.expectEqual(r(600, 0, 600, 600), s.placed(1).?);
+    try testing.expectEqual(r(0, 0, 600, 600), s.placed(2).?);
+}
+
+test "planCarried: mid-glide the carried place starts where it is drawn; an unknown place plans as plan does (T4320)" {
+    const before = [_]Placed{
+        .{ .id = 1, .rect = r(0, 0, 400, 600), .tucked = false },
+        .{ .id = 3, .rect = r(400, 0, 400, 600), .tucked = false },
+    };
+    const after = [_]Placed{.{ .id = 1, .rect = r(0, 0, 800, 600), .tucked = false }};
+    // 3 still on its way in from the right.
+    var cur = plan(
+        &[_]Placed{.{ .id = 3, .rect = r(700, 0, 400, 600), .tucked = false }},
+        &[_]Placed{.{ .id = 3, .rect = r(400, 0, 400, 600), .tucked = false }},
+        null,
+        glide_ms,
+        false,
+    );
+    _ = cur.step(16);
+    const drawn3 = cur.placed(3).?;
+    try testing.expect(drawn3.left > 400 and drawn3.left < 700);
+    const s = planCarried(&before, &after, &cur, &[_]Carry{.{ .shown = 1, .was = 3 }}, glide_ms, false);
+    try testing.expectEqual(drawn3, s.find(1).?.from);
+
+    // A place nobody drew: what plan says, unchanged.
+    const u = planCarried(&before, &after, null, &[_]Carry{.{ .shown = 1, .was = 99 }}, glide_ms, false);
+    const p = plan(&before, &after, null, glide_ms, false);
+    try testing.expectEqual(p.len, u.len);
+    try testing.expectEqual(p.find(1).?.from, u.find(1).?.from);
 }
 
 test "landing: where the glide's path ends, at the size the pane is drawn on the way (T2572)" {
