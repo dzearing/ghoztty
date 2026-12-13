@@ -1,20 +1,23 @@
 {
     "guard":  "pane-drag-undo",
     "script":  "test/win32/pane-drag-undo.ps1",
-    "generated":  "2026-12-12T20:45:32-08:00",
-    "commit":  "b45c5749a4",
+    "generated":  "2026-12-12T22:17:44-08:00",
+    "commit":  "67954645bf",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/CloseUndo.zig",
+                        "src/apprt/win32/MoveUndo.zig",
+                        "src/apprt/win32/Window.zig",
+                        "test/win32/pane-drag-undo.ps1"
                     ],
     "files":  {
                   "src/apprt/gtk/move_undo_rules.zig":  "62ddbf94e1df0034652d85bc0471f6120691325686ef39fa4031eff27ac7317a",
-                  "src/apprt/win32/CloseUndo.zig":  "6c8a9187a3d313cbbadc9bbc701fa8f0c0d45e8ccfb118858bd2298be02a4bff",
+                  "src/apprt/win32/CloseUndo.zig":  "6d6f0f930cbf1c545269c9834ac2613f65ab8dcc29ebfc86eff59e99a44337ac",
                   "src/apprt/win32/layout_undo.zig":  "90ccd1d0128d037202bd73495b7c1b576d42965c9787d852d4017b6cf1e20c5c",
-                  "src/apprt/win32/MoveUndo.zig":  "01ba3c95fe83d3b3c3bc37a50c5b0ce655a697bb75294a97c0e16671f782d2f3",
-                  "src/apprt/win32/Window.zig":  "8ac87dfa79492432ace9a3886dc00aa0e21f1141917ce55e3739d744622ea493",
-                  "test/win32/pane-drag-undo.ps1":  "33ccbabe1fafdbf9b9ad9fed569e165376664d90a62c6cedead7fe6cb2fd4e6c"
+                  "src/apprt/win32/MoveUndo.zig":  "34e1f087160f7bfeaec0a82de257d8c42fe567251d59b03fccc8e07d8a8f726d",
+                  "src/apprt/win32/Window.zig":  "d2cba199b0451e980db4ecfdd414596401131aa717c4a44e5d7705094fde2e6d",
+                  "test/win32/pane-drag-undo.ps1":  "83d0045925ee918662f1b25f30f2781abb53ad47ba157e352e17ab09b9152574"
               },
     "code":  {
-                 "test/win32/pane-drag-undo.ps1":  "code1:a72fc8ae06c4939d359b45cd6025c595240625e29335973c1988ca54c306fedd"
+                 "test/win32/pane-drag-undo.ps1":  "code1:c2123352e6af0801adea00ccc9168c317dc0792738802c996fab09ecc0c10d0a"
              }
 }

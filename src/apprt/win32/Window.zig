@@ -5262,7 +5262,7 @@ fn closeTabByIndex(self: *Window, idx: usize) void {
 /// empty, and that slot has to go — but the close path marks every session in
 /// the tree it removes as ENDING, and the pane that emptied this tab is still
 /// running in the tab next door.
-fn removeTabSlot(self: *Window, idx: usize) void {
+pub fn removeTabSlot(self: *Window, idx: usize) void {
     if (idx >= self.tab_count) return;
     var i: usize = idx;
     while (i + 1 < self.tab_count) : (i += 1) {
@@ -7437,20 +7437,41 @@ fn endRearrangeDrag(self: *Window, commit: bool) void {
     }
     if (!commit or !d.active) return;
     const drop = d.drop orelse return;
-    // One undoable step (T4317, Mac "Move Pane"): the tabs the drop touches,
-    // recorded before it touches them. A drop that makes or empties a tab or
-    // a window is not recorded yet (T4321); `MoveUndo.commit` also finds the
-    // tab set changed and records nothing.
-    const undoable = d.dest == null and d.source_tab < self.tab_count and switch (drop) {
-        .new_tab, .new_window, .tile, .join_window => false,
-        else => true,
-    };
-    const before: ?MoveUndo.Record = if (undoable)
-        MoveUndo.capture(self.app.core_app.alloc, self, &.{ d.source_tab, self.active_tab }) catch null
+    // One undoable step (T4317, T4321; Mac "Move Pane"): the tabs the drop
+    // touches, recorded before it touches them - the tab the pane leaves, the
+    // tab on show where it lands, and a collapsed rail tile's tab (T2449). A
+    // tab the drop MAKES (a new tab, a pop-out's window) is found where the
+    // pane lands, by `MoveUndo.commit`.
+    const before: ?MoveUndo.Pending = self.moveUndoBegin(d.source_tab, drop, d.dest);
+    self.commitRearrangeDrop(d.view, d.source_tab, drop, d.dest);
+    if (before) |p| MoveUndo.commit(self.app, p, d.view);
+}
+
+/// The record a drop's undo starts from (`endRearrangeDrag`), or null when
+/// there is none to take.
+fn moveUndoBegin(self: *Window, source_tab: usize, drop: RearrangeDrag.Drop, dest_window: ?*Window) ?MoveUndo.Pending {
+    if (source_tab >= self.tab_count) return null;
+    var places: [MoveUndo.max_sides]MoveUndo.Place = undefined;
+    var n: usize = 0;
+    places[n] = .{ .window = self, .tab = source_tab };
+    n += 1;
+    const dest: ?*Window = if (dest_window) |w|
+        (if (w != self and self.app.hasWindow(w) and !w.closing and w.tab_count > 0) w else null)
     else
         null;
-    self.commitRearrangeDrop(d.view, d.source_tab, drop, d.dest);
-    if (before) |rec| MoveUndo.commit(self.app, rec);
+    const into = dest orelse self;
+    if (into.active_tab < into.tab_count) {
+        places[n] = .{ .window = into, .tab = into.active_tab };
+        n += 1;
+    }
+    if (drop == .join_window) {
+        const host = dest_window orelse self;
+        if (host == self or dest != null) if (host.tabIndexByKey(drop.join_window.tab)) |t| {
+            places[n] = .{ .window = host, .tab = t };
+            n += 1;
+        };
+    }
+    return MoveUndo.begin(self.app.core_app.alloc, places[0..n]) catch null;
 }
 
 /// Apply a resolved drop (T1529's mutations).
@@ -8526,7 +8547,7 @@ fn commitPopOutDrop(
 /// window their owner, not the pane (T3202): `SetParent` does not move them,
 /// so they are handed to the destination explicitly, or they would die with
 /// the window the pane left.
-fn adoptPane(view: *PaneView, dest: *Window) void {
+pub fn adoptPane(view: *PaneView, dest: *Window) void {
     // A parked workspace's panes live under the park host (T3191).
     const dest_hwnd = dest.hwnd orelse dest.app.parkHost() orelse return;
     if (view.hwnd()) |h| {

@@ -24,9 +24,21 @@
 #      undo puts L | R back, both on show, in place; redo makes the tab again
 #   C) a release that moves nothing records nothing: a drop of L back on its
 #      own header leaves no undo entry (the next undo is B's, not a no-op)
+#   D) (T4321) L released over open desktop pops out into a window of its
+#      own; undo puts L | R back and the popped-out window is gone; redo pops
+#      it out again; undo once more
+#   E) (T4321) L popped out, then dragged from ITS window into R's: the
+#      window it left is emptied and closes. Undo - pressed in the window
+#      that stays - opens that window again holding L, and R's window is back
+#      to R alone; redo carries L back and the window closes again; undo
+#      reopens it
+# And over a second app run, with the tab strip always on show:
+#   F) (T4321) L dropped on the tab strip becomes a tab of its own; undo puts
+#      L | R back in one tab; redo makes the tab again; undo once more
 #
-# Not covered here: a drop into ANOTHER tab of the window (needs a tab-dwell
-# switch mid-drag); its undo runs the same code path over two trees.
+# Not covered here: a drop into ANOTHER tab of the window that empties the
+# tab it left (needs a tab-dwell switch mid-drag); its undo puts the tab back
+# through the same insert path as E's reopened window.
 #
 # -NegativeControl launches with --undo-timeout=0 (undo off): claim A's undo
 # must then fail.
@@ -39,6 +51,7 @@
 param([string]$ExePath, [switch]$NegativeControl, [switch]$Interactive)
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+. (Join-Path $PSScriptRoot 'lib\NativeTolerant.ps1')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
@@ -102,6 +115,69 @@ function Send-Chord($top, $hwnd, [string]$Key) {
     return (Send-TestKeys -Window $top -Target ([IntPtr]$hwnd) -Modifiers ctrl, shift -Key $Key)
 }
 
+# The same drag, every point in SCREEN coordinates posted to the SOURCE
+# window as client messages (-Client): the press takes the capture, and a
+# captured pointer over the open desktop or another window arrives exactly so
+# (the rearrange-window-drop.ps1 rule).
+function Send-DragClient($src, [int]$x0, [int]$y0, [int]$x1, [int]$y1) {
+    $ok = Send-TestMouse -Window $src -Target $src -X $x0 -Y $y0 -Action down -Client
+    $ok = $ok -and (Send-TestMouse -Window $src -Target $src -X ($x0 + (Get-TestChromeDip -Dip 40 -Scale $script:scale)) -Y $y0 -Action move -Client)
+    Start-Sleep -Milliseconds 250  # settle: the travelled move starts the drag before the jump, as a hand would
+    $ok = $ok -and (Send-TestMouse -Window $src -Target $src -X $x1 -Y $y1 -Action move -Client)
+    Start-Sleep -Milliseconds 300  # settle: the target resolves on the move before the release reads it
+    $ok = $ok -and (Send-TestMouse -Window $src -Target $src -X $x1 -Y $y1 -Action up -Client)
+    return $ok
+}
+
+# Visible top-level windows of the app.
+function Get-AppWindows([int]$AppPid) {
+    return , @(Get-TestWindows -ProcessId $AppPid -Class 'GhozttyWindow' | Where-Object Visible)
+}
+
+# The app's one visible window that is not $top, or $null.
+function Get-OtherWindow([int]$AppPid, [IntPtr]$top) {
+    $o = @((Get-AppWindows $AppPid) | Where-Object { [int64]$_.Hwnd -ne [int64]$top })
+    if ($o.Count -ne 1) { return $null }
+    return [IntPtr][int64]$o[0].Hwnd
+}
+
+function Test-HasPane([IntPtr]$top, [int64]$hwnd) {
+    return [bool](@(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object { [int64]$_.Hwnd -eq $hwnd }).Count)
+}
+
+# A chord in one of several windows: the keyboard moves between top-level
+# windows of one thread only by activation (rearrange-window-drop.ps1).
+function Send-ChordIn([IntPtr]$top, $hwnd, [string]$Key) {
+    [void](Set-TestActiveWindow -Window $top)
+    Start-Sleep -Milliseconds 300  # settle: activation reaches the thread before the chord
+    return (Send-Chord $top $hwnd $Key)
+}
+
+# The window's tab strip in SCREEN coordinates, from `+list --json` (T231).
+function Get-Strip([IntPtr]$top) {
+    $json = Invoke-Tolerant { & $exe +list --json 2>$null } | Out-String
+    if (-not $json.Trim()) { return $null }
+    $data = $json | ConvertFrom-Json
+    if (-not $data.data) { return $null }
+    $w = @($data.data.windows)[0]
+    if (-not $w -or -not $w.chrome -or -not $w.chrome.tab_strip) { return $null }
+    $client = Get-TestWindowRect -Window $top -Client
+    $b = $w.chrome.tab_strip.band
+    [pscustomobject]@{
+        Left = $client.Left + $b.left; Top = $client.Top + $b.top
+        Right = $client.Left + $b.right; Bottom = $client.Top + $b.bottom
+        TabCount = @($w.tabs).Count
+    }
+}
+
+function Get-TabCount {
+    $json = Invoke-Tolerant { & $exe +list --json 2>$null } | Out-String
+    if (-not $json.Trim()) { return -1 }
+    $data = $json | ConvertFrom-Json
+    if (-not $data.data) { return -1 }
+    return @((@($data.data.windows)[0]).tabs).Count
+}
+
 # Drag from ($x0,$y0) past the threshold, then to ($x1,$y1), and release.
 function Send-Drag($top, [int]$x0, [int]$y0, [int]$x1, [int]$y1) {
     $ok = Send-TestMouse -Window $top -Target $top -X $x0 -Y $y0 -Action down
@@ -134,7 +210,9 @@ try {
     if ($app.Process -and $app.Process.HasExited) { Write-TestAssertedNothing -Reason 'GUI died at launch' }
     $top = Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow'
     if ($top -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'top window not found' }
-    Set-TestWindowSize -Window $top -Width 1400 -Height 900 | Out-Null
+    # Placed, not only sized: D and E release over the open desktop to the
+    # right of it.
+    Set-TestWindowPos -Window $top -X 40 -Y 40 -Width 1100 -Height 800 | Out-Null
     Start-Sleep -Milliseconds 500  # settle: the resize relays the window before the split lands in it
     & $exe +split --direction=right | Out-Null
     [void](Wait-Cond { (Get-Shown $top).Count -eq 2 } 6000)
@@ -223,6 +301,128 @@ try {
     Assert ((Get-Order $top) -eq $order0) "C: nothing moved ($(Get-Order $top))"
     Assert ((Get-LogCount 'pane move recorded for undo') -eq $recAt) 'C: and nothing was recorded for undo'
 
+    # ---------------------------------------------------------------
+    # D) a pop-out, undone, redone, undone (T4321)
+    # ---------------------------------------------------------------
+    $topRect = Get-TestWindowRect -Window $top
+    $deskX = $topRect.Right + 260
+    $deskY = $topRect.Top + 300
+    $p = Get-Points
+    Assert (Send-DragClient $top $p.LeftHeaderX $hy $deskX $deskY) 'D: drag of L off the window delivered'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 2 } 5000)
+    $w2 = Get-OtherWindow $appPid $top
+    Assert ($null -ne $w2 -and (Test-HasPane $w2 $L.Hwnd)) 'D: L popped out into a window of its own (same HWND)'
+    Assert ((Get-Shown $top).Count -eq 1) "D: R's window keeps R alone (on show: $(Get-Order $top))"
+
+    $putAt = Get-LogCount 'undo: pane move put back'
+    Assert (Send-ChordIn $top $R.Hwnd 'Z') 'D: ctrl+shift+z delivered'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 1 -and (Get-Order $top) -eq $order0 } 5000)
+    Assert ((Get-AppWindows $appPid).Count -eq 1) 'D: undo closed the popped-out window'
+    Assert ((Get-Order $top) -eq $order0) "D: undo put L | R back ($(Get-Order $top))"
+    Assert ((Get-LogCount 'undo: pane move put back') -gt $putAt) 'D: the app logged the move put back'
+
+    Assert (Send-ChordIn $top $R.Hwnd 'Y') 'D: ctrl+shift+y delivered'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 2 } 5000)
+    $w2 = Get-OtherWindow $appPid $top
+    Assert ($null -ne $w2 -and (Test-HasPane $w2 $L.Hwnd)) 'D: redo popped L out again'
+
+    Assert (Send-ChordIn $top $R.Hwnd 'Z') 'D: ctrl+shift+z delivered (after redo)'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 1 -and (Get-Order $top) -eq $order0 } 5000)
+    Assert ((Get-AppWindows $appPid).Count -eq 1 -and (Get-Order $top) -eq $order0) "D: undo after redo put L | R back in one window ($(Get-Order $top))"
+    Start-Sleep -Milliseconds 500  # settle: the relayout ends before the next drag reads the boxes
+
+    # ---------------------------------------------------------------
+    # E) a drop that empties its window, undone, redone, undone (T4321)
+    # ---------------------------------------------------------------
+    $p = Get-Points
+    Assert (Send-DragClient $top $p.LeftHeaderX $hy $deskX $deskY) 'E: drag of L off the window delivered'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 2 } 5000)
+    $w2 = Get-OtherWindow $appPid $top
+    if ($null -eq $w2) { Write-TestAssertedNothing -Reason 'E: the pop-out that sets E up never opened a window' }
+    Start-Sleep -Milliseconds 700  # settle: the new window lays L out before its header is read
+    $w2Rect = Get-TestWindowRect -Window $w2
+    $L2 = (Get-Shown $w2)[0]
+    $R1 = (Get-Shown $top)[0]
+    $gx = $L2.Left + (Get-TestChromeDip -Dip 60 -Scale $script:scale)
+    $gy = $L2.Top - (Get-TestChromeDip -Dip 8 -Scale $script:scale)
+    $tx = $R1.Left + [int]($R1.Width * 0.88)
+    $ty = $R1.Top + [int]($R1.Height / 2)
+    Assert (Send-DragClient $w2 $gx $gy $tx $ty) "E: drag of L from its own window into R's delivered"
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 1 -and (Get-Shown $top).Count -eq 2 } 5000)
+    Assert ((Get-AppWindows $appPid).Count -eq 1) 'E: the window L left was emptied and closed'
+    Assert ((Get-Shown $top).Count -eq 2 -and (Test-HasPane $top $L.Hwnd)) "E: L is in R's window now (on show: $(Get-Order $top))"
+
+    $putAt = Get-LogCount 'undo: pane move put back'
+    Assert (Send-ChordIn $top $R.Hwnd 'Z') 'E: ctrl+shift+z delivered in the window that stayed'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 2 } 5000)
+    $w3 = Get-OtherWindow $appPid $top
+    Assert ($null -ne $w3 -and (Test-HasPane $w3 $L.Hwnd)) 'E: undo opened the emptied window again, holding L (same HWND)'
+    Assert ((Get-Shown $top).Count -eq 1 -and -not (Test-HasPane $top $L.Hwnd)) "E: and R's window is back to R alone (on show: $(Get-Order $top))"
+    Assert ((Get-LogCount 'undo: pane move put back') -gt $putAt) 'E: the app logged the move put back'
+    if ($w3) {
+        $r3 = Get-TestWindowRect -Window $w3
+        $r2 = $w2Rect
+        Assert ($null -ne $r2 -and [math]::Abs($r3.Left - $r2.Left) -le 2 -and [math]::Abs($r3.Top - $r2.Top) -le 2) `
+            ("E: at the frame it had ({0},{1} was {2},{3})" -f $r3.Left, $r3.Top, $r2.Left, $r2.Top)
+    }
+
+    Assert (Send-ChordIn $top $R.Hwnd 'Y') 'E: ctrl+shift+y delivered'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 1 -and (Get-Shown $top).Count -eq 2 } 5000)
+    Assert ((Get-AppWindows $appPid).Count -eq 1 -and (Test-HasPane $top $L.Hwnd)) 'E: redo carried L back and its window closed again'
+
+    Assert (Send-ChordIn $top $R.Hwnd 'Z') 'E: ctrl+shift+z delivered (after redo)'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 2 } 5000)
+    $w4 = Get-OtherWindow $appPid $top
+    Assert ($null -ne $w4 -and (Test-HasPane $w4 $L.Hwnd)) 'E: undo after redo opened it again, holding L'
+
+    # ---------------------------------------------------------------
+    # F) a new-tab drop, undone, redone, undone (T4321) - a second run
+    # ---------------------------------------------------------------
+    foreach ($r in $script:GhozttyTestDesktopLaunches) { if ($r.Pid -eq $appPid) { $r.Killed = $true } }
+    Stop-RepoInstances
+    $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @(
+        '--config-default-files=false', '--macos-pane-style=flat',
+        '--session-persistence=false', "--undo-timeout=$timeout",
+        '--window-show-tab-bar=always')
+    $appPid = [int]$app.Pid
+    Start-Sleep -Seconds 3  # settle: a launch that dies does so in its first seconds; checked just below
+    if ($app.Process -and $app.Process.HasExited) { Write-TestAssertedNothing -Reason 'F: GUI died at launch' }
+    $top = Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow'
+    if ($top -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'F: top window not found' }
+    Set-TestWindowPos -Window $top -X 40 -Y 40 -Width 1100 -Height 800 | Out-Null
+    Start-Sleep -Milliseconds 500  # settle: the resize relays the window before the split lands in it
+    & $exe +split --direction=right | Out-Null
+    [void](Wait-Cond { (Get-Shown $top).Count -eq 2 } 6000)
+    Start-Sleep -Milliseconds 800  # settle: the split's glide ends before the boxes are read
+    $fs = Get-Shown $top
+    if ($fs.Count -ne 2) { Write-TestAssertedNothing -Reason "F: the split put $($fs.Count) terminals on show, not two" }
+    $fOrder = "$($fs[0].Hwnd),$($fs[1].Hwnd)"
+    $fy = $fs[0].Top - (Get-TestChromeDip -Dip 8 -Scale $script:scale)
+    $fx = $fs[0].Left + (Get-TestChromeDip -Dip 60 -Scale $script:scale)
+    $strip = Get-Strip $top
+    if (-not $strip) { Write-TestAssertedNothing -Reason 'F: the window published no tab strip geometry' }
+    Assert ($strip.TabCount -eq 1) "F: one tab to start (got $($strip.TabCount))"
+    $sx = $strip.Right - (Get-TestChromeDip -Dip 60 -Scale $script:scale)
+    $sy = [int](($strip.Top + $strip.Bottom) / 2)
+    Assert (Send-DragClient $top $fx $fy $sx $sy) 'F: drag of L onto the tab strip delivered'
+    [void](Wait-Cond { (Get-TabCount) -eq 2 } 5000)
+    Assert ((Get-TabCount) -eq 2) "F: L became a tab of its own (tabs: $(Get-TabCount))"
+
+    $putAt = Get-LogCount 'undo: pane move put back'
+    Assert (Send-ChordIn $top (Get-Shown $top)[0].Hwnd 'Z') 'F: ctrl+shift+z delivered'
+    [void](Wait-Cond { (Get-TabCount) -eq 1 -and (Get-Order $top) -eq $fOrder } 5000)
+    Assert ((Get-TabCount) -eq 1) "F: undo took the new tab away (tabs: $(Get-TabCount))"
+    Assert ((Get-Order $top) -eq $fOrder) "F: and put L | R back in one tab ($(Get-Order $top))"
+    Assert ((Get-LogCount 'undo: pane move put back') -gt $putAt) 'F: the app logged the move put back'
+
+    Assert (Send-ChordIn $top (Get-Shown $top)[0].Hwnd 'Y') 'F: ctrl+shift+y delivered'
+    [void](Wait-Cond { (Get-TabCount) -eq 2 } 5000)
+    Assert ((Get-TabCount) -eq 2) "F: redo made the tab again (tabs: $(Get-TabCount))"
+
+    Assert (Send-ChordIn $top (Get-Shown $top)[0].Hwnd 'Z') 'F: ctrl+shift+z delivered (after redo)'
+    [void](Wait-Cond { (Get-TabCount) -eq 1 -and (Get-Order $top) -eq $fOrder } 5000)
+    Assert ((Get-TabCount) -eq 1 -and (Get-Order $top) -eq $fOrder) "F: undo after redo put L | R back ($(Get-Order $top))"
+
     Complete-TestBody
 } finally {
     if ($td) { Remove-TestDesktop -Desktop $td }
@@ -242,4 +442,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Label 'T4317 PANE DRAG UNDO' -Pass $script:pass -Fail $script:fail
+Write-TestVerdict -Label 'T4317/T4321 PANE DRAG UNDO' -Pass $script:pass -Fail $script:fail

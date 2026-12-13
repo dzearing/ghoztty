@@ -488,9 +488,16 @@ pub fn parkLayout(self: *CloseUndo, window: *Window, parked: LayoutUndo.Parked) 
 }
 
 /// Hold a pane drag's previous trees for its undo (`MoveUndo.commit`, which
-/// checked `parkable`). On failure nothing was taken over.
-pub fn parkMove(self: *CloseUndo, window: *Window, rec: MoveUndo.Record) Allocator.Error!void {
-    return self.push(window, .{ .move = rec });
+/// checked `parkable`), under `key` (`MoveUndo.Record.ownerKey`: the window
+/// it happened in, or the shared key for one across windows - T4321). On
+/// failure nothing was taken over.
+pub fn parkMove(self: *CloseUndo, key: usize, rec: MoveUndo.Record) Allocator.Error!void {
+    return self.pushOwned(key, .{ .move = rec });
+}
+
+/// The key no window owns, which every window's undo reaches.
+pub fn sharedOwner(_: *const CloseUndo) usize {
+    return shared_owner;
 }
 
 fn push(self: *CloseUndo, window: *Window, payload: Parked) Allocator.Error!void {
@@ -605,6 +612,18 @@ fn findWindow(self: *CloseUndo, key: usize) ?*Window {
 }
 
 fn closeAgain(self: *CloseUndo, key: usize, what: Reclose) void {
+    // A redo moves the pane again: what it replaces is the next undo. It
+    // names its own windows, so it needs none from `key` (T4321: the shared
+    // key names no window).
+    if (what == .move) {
+        if (MoveUndo.apply(self.app, what.move)) |again| {
+            self.parkMove(again.ownerKey(shared_owner), again) catch {
+                var a = again;
+                a.deinit(self.app.core_app.alloc);
+            };
+        }
+        return;
+    }
     if (what == .window) {
         const w = self.findWindow(what.window.ptr) orelse return;
         if (w.tab_count == 0 or !pane_id.eql(w.tabUuid(0), &what.window.tab0)) return;
@@ -637,13 +656,7 @@ fn closeAgain(self: *CloseUndo, key: usize, what: Reclose) void {
             }
         },
         .layout => |r| LayoutUndo.reapply(self.app, window, r),
-        // A redo moves the pane again: what it replaces is the next undo.
-        .move => |r| if (MoveUndo.apply(self.app, r)) |again|
-            self.push(window, .{ .move = again }) catch {
-                var a = again;
-                a.deinit(self.app.core_app.alloc);
-            },
-        .window => unreachable, // handled above
+        .move, .window => unreachable, // handled above
     }
 }
 
@@ -947,6 +960,20 @@ pub fn finalizeWindow(self: *CloseUndo, window: *Window) void {
     const key = owner(window);
     while (self.undo_stack.takeOwnedBy(key)) |item| self.finalize(item.payload);
     while (self.redo_stack.takeOwnedBy(key)) |item| self.dropRedo(item.payload);
+    // A move across windows (T4321) is shared, and names this one: with the
+    // window gone it could put nothing back where it was.
+    const undo_pred = struct {
+        fn f(w: *Window, p: *const Parked) bool {
+            return p.* == .move and p.move.references(w);
+        }
+    }.f;
+    const redo_pred = struct {
+        fn f(w: *Window, p: *const Reclose) bool {
+            return p.* == .move and p.move.references(w);
+        }
+    }.f;
+    while (self.undo_stack.takeMatching(window, undo_pred)) |item| self.finalize(item.payload);
+    while (self.redo_stack.takeMatching(window, redo_pred)) |item| self.dropRedo(item.payload);
     self.arm();
 }
 
