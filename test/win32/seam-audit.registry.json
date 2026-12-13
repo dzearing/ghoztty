@@ -411,6 +411,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = the shipped frame pacing during a drag."
         },
+        "GHOZTTY_COMMIT_COHERENCE": {
+            "class": "enable",
+            "unset": "shipped-elsewhere",
+            "note": "T4074/T4330/T4332: =1 turns on the commit-coherence oracle (src/apprt/win32/commit_coherence.zig), which logs every device commit that carries a viewer page apart from its riders or from the divider bar that drives its edge. Debug-only scoring, never a behaviour change; drag-stall.ps1's divider viewer arm sets it to assert gutter_splits=0, and every other arm runs with whatever the caller set (unset = the shipped build)."
+        },
         "GHOZTTY_DIVIDER_GUTTER_VISUAL": {
             "class": "enable",
             "unset": "armed",

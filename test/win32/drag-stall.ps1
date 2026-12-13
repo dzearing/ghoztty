@@ -50,11 +50,16 @@
 #               sidebar-edge drag).
 #   viewer    : T4085. A viewer split in on the right, its page hosted in
 #               the window's composition tree (GHOZTTY_VIEWER_COMP=1), stall
-#               -StallMs, thread on. The thread's model carries the page's
-#               container (and the address band and card mirror riding its
-#               offset) with its leading edge on the gutter - the `divider
-#               drag thread viewers pages=N moving=N` line - and the divider
-#               keeps advancing through the stall.
+#               -StallMs, thread on, commit-coherence oracle on
+#               (GHOZTTY_COMMIT_COHERENCE=1). T4332: the page's leading edge is
+#               on the gutter, which the desk draws, so the page (and the
+#               address band and card mirror riding its offset) waits for the
+#               window pass instead of riding the thread - `divider drag thread
+#               viewers pages=N moving=N held=N` reads held>=1 - and no commit
+#               carries the page apart from the bar (`drag commit coherence
+#               ... gutter_splits=0`). The divider keeps advancing through the
+#               stall with the terminal on the thread. Under T4085 the thread
+#               carried the page, a tick ahead of the bar on 95-125 commits.
 #   viewer-hwnd : the same with the knob off (the control): the page is a
 #               child window, so the thread is given no viewer page at all.
 #   sidebar-viewer : T4097. The viewer arm's scene, but the pane SIDEBAR's
@@ -166,6 +171,8 @@ public static class T2770CursorWriter {
     }
 }
 "@
+# The caller's own oracle switch, put back on every arm but 'viewer' (T4332).
+$callerCoherence = $env:GHOZTTY_COMMIT_COHERENCE
 function Clear-Knobs { foreach ($k in $knobs) { Remove-Item "env:$k" -ErrorAction SilentlyContinue } }
 
 function Kill-RepoInstances { [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 500) }
@@ -229,13 +236,30 @@ function Get-CompLine([string]$log, [string]$kind = 'divider') {
 }
 
 # T4085: the composition-hosted viewer pages the thread moved with the
-# panes (`<kind> drag thread viewers pages=N moving=N`), the last drag's.
+# panes (`<kind> drag thread viewers pages=N moving=N held=N`), the last
+# drag's. Held (T4332): pages on the desk-drawn gutter left to the pass; -1
+# from a build that predates the field.
 function Get-ViewerLine([string]$log, [string]$kind = 'divider') {
     if (-not (Test-Path $log)) { return $null }
     $last = $null
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match ($kind + ' drag thread viewers pages=(\d+) moving=(\d+)')) {
-            $last = [pscustomobject]@{ Pages = [int]$Matches[1]; Moving = [int]$Matches[2] }
+        if ($l -match ($kind + ' drag thread viewers pages=(\d+) moving=(\d+)(?: held=(\d+))?')) {
+            $held = if ($Matches[3]) { [int]$Matches[3] } else { -1 }
+            $last = [pscustomobject]@{ Pages = [int]$Matches[1]; Moving = [int]$Matches[2]; Held = $held }
+        }
+    }
+    return $last
+}
+
+# T4330/T4332: the commit-coherence oracle's summary for the last drag
+# (`<kind> drag commit coherence commits=N splits=N gutter_splits=N
+# gutter_pairs=N`), when GHOZTTY_COMMIT_COHERENCE was on.
+function Get-CoherenceLine([string]$log, [string]$kind = 'divider') {
+    if (-not (Test-Path $log)) { return $null }
+    $last = $null
+    foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
+        if ($l -match ($kind + ' drag commit coherence commits=(\d+) splits=(\d+) gutter_splits=(\d+) gutter_pairs=(\d+)')) {
+            $last = [pscustomobject]@{ Commits = [int]$Matches[1]; Splits = [int]$Matches[2]; GutterSplits = [int]$Matches[3]; GutterPairs = [int]$Matches[4] }
         }
     }
     return $last
@@ -293,6 +317,11 @@ function Invoke-Arm([string]$arm) {
     $viewerComp = ($arm -eq 'viewer' -or $arm -eq 'sidebar-viewer')
     # T4081: composition is the default, so the child-window controls opt out.
     if ($viewerComp) { $env:GHOZTTY_VIEWER_COMP = '1' } elseif ($viewerArm) { $env:GHOZTTY_VIEWER_COMP = '0' }
+    # T4332: the divider viewer arm scores its commits with the oracle; every
+    # other arm runs with whatever the caller set.
+    if ($arm -eq 'viewer') { $env:GHOZTTY_COMMIT_COHERENCE = '1' }
+    elseif ($null -ne $callerCoherence) { $env:GHOZTTY_COMMIT_COHERENCE = $callerCoherence }
+    else { Remove-Item env:GHOZTTY_COMMIT_COHERENCE -ErrorAction SilentlyContinue }
     # T4294: the gutter arms drag in the flat style, whose gutter carries a
     # line and bar; 'gutter' puts the dragged gutter up as its own visual.
     $gutterArm = ($arm -like 'gutter*')
@@ -412,7 +441,7 @@ function Invoke-Arm([string]$arm) {
         }
         return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log $kind); Started = $started; Stalls = $stalls
             Lines = @(Get-ThreadLines $log $kind).Count; Skips = $skips; Land = (Get-LandLine $log $kind)
-            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted; Gutter = $gutter }
+            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted; Gutter = $gutter; Coherence = (Get-CoherenceLine $log $kind) }
     } finally {
         [T2770CursorWriter]::Join()
         Kill-RepoInstances
@@ -727,17 +756,23 @@ try {
     Assert ($r['sidebar'].Started -eq 1 -and $r['sidebar'].Lines -eq 1) `
     ("sidebar edge: one thread for the drag, stopped at button-up (started/lines $($r['sidebar'].Started)/$($r['sidebar'].Lines))")
 
-    # T4085: a composition-hosted viewer page beside the divider rides the
-    # thread with its terminal neighbour instead of the window pass behind it.
-    $vw = $r['viewer']; $vl = $vw.Viewers; $vt = $vw.Thread
+    # T4332: a composition-hosted viewer page whose edge is on the dragged
+    # gutter waits for the window pass that draws the gutter, instead of
+    # riding the thread a tick ahead of it (T4085's shape, which T4330's
+    # oracle caught apart from the bar on 95-125 commits of a drag).
+    $vw = $r['viewer']; $vl = $vw.Viewers; $vt = $vw.Thread; $vc = $vw.Coherence
     Assert ($vw.Hosted -ge 1) "viewer, knob on: the page was hosted in the window's composition tree (hosted lines: $($vw.Hosted))"
-    $vOk = ($null -ne $vl -and $vl.Pages -ge 1 -and $vl.Moving -ge 1)
+    $vOk = ($null -ne $vl -and $vl.Held -ge 1 -and $vl.Pages -eq 0)
     if ($NegativeControl) { $vOk = -not $vOk }
-    Assert $vOk ("viewer, knob on: the thread's model carried the viewer page with an edge on the gutter " +
-        "($(if ($vl) { "pages=$($vl.Pages) moving=$($vl.Moving)" } else { 'no viewers line' }))")
+    Assert $vOk ("viewer, knob on: the page on the desk-drawn gutter was held to the window pass, not handed to the thread " +
+        "($(if ($vl) { "pages=$($vl.Pages) moving=$($vl.Moving) held=$($vl.Held)" } else { 'no viewers line' }))")
+    $vcOk = ($null -ne $vc -and $vc.Commits -gt 0 -and $vc.GutterPairs -ge 1 -and $vc.GutterSplits -eq 0)
+    if ($NegativeControl) { $vcOk = -not $vcOk }
+    Assert $vcOk ("viewer, knob on: no commit carried the page apart from the divider bar " +
+        "($(if ($vc) { "commits=$($vc.Commits) splits=$($vc.Splits) gutter_splits=$($vc.GutterSplits) gutter_pairs=$($vc.GutterPairs)" } else { 'no commit coherence line' }))")
     if ($stalled) {
         $vadv = ($null -ne $vt -and $vt.TicksInStall -ge $minTicks -and $vt.WritesInStall -ge ($vt.TicksInStall - 2) -and $vt.WritesInStall -gt 0)
-        $vadvLabel = ("viewer, knob on: the divider kept advancing through the stall with the page in the model - " +
+        $vadvLabel = ("viewer, knob on: the divider kept advancing through the stall beside the held page - " +
             "$(if ($vt) { "$($vt.WritesInStall) writes in $($vt.TicksInStall) frames inside it" } else { 'no thread line' }) (want >= $minTicks frames, all but 2 writing)")
         if (ClockIdle $vt $minTicks) { Skip "$vadvLabel - NOT JUDGED: the display is $display, so the compositor clock is not ticking" }
         else { Assert $vadv $vadvLabel }

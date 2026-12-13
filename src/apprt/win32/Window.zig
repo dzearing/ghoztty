@@ -975,6 +975,11 @@ prelayout_under: ?resize_prelayout.Rect = null,
 /// wait and repaint) and the viewer hosts' moves (`frame_moves`) are held
 /// with them since T4083, and released at the same point.
 frame_hold: bool = false,
+/// The divider drag's composition thread, locked out for the length of a held
+/// divider pass (T4332): its tick commits the shared device, so it would put
+/// up the pass's half-done writes - a page placed, a desk with its new bar -
+/// ahead of the held commit. Released with the hold.
+frame_hold_thread: ?*CompDragThread = null,
 /// T4154: the held step is a right or bottom edge GROW under
 /// `GHOZTTY_RESIZE_GROW_LATCH`, so `growLatchGuard` waits out a latch before
 /// the frame changes.
@@ -1136,6 +1141,9 @@ drag_gutter_rendering: bool = false,
 /// `drag thread viewers` perf line.
 comp_drag_viewer_pages: u32 = 0,
 comp_drag_viewer_moving: u32 = 0,
+/// Viewer pages on the dragged gutter held to the window pass, because the
+/// desk draws that gutter (T4332): the `drag thread viewers` line's `held=`.
+comp_drag_viewer_held: u32 = 0,
 /// This drag's moves (a divider's or a sidebar edge's), for the debug stall
 /// seam's trigger.
 comp_drag_moves: u32 = 0,
@@ -10042,6 +10050,10 @@ fn holdDividerFrame(self: *Window) bool {
     self.frame_defer_moves = true;
     host.holdCommits();
     self.frame_hold = true;
+    if (self.comp_drag_thread) |t| if (!t.lockedByMe()) {
+        t.acquire();
+        self.frame_hold_thread = t;
+    };
     return true;
 }
 
@@ -20703,6 +20715,21 @@ fn viewerPreplaceOn() bool {
     return v;
 }
 
+var viewer_drag_ahead_state: ?bool = null;
+
+/// `GHOZTTY_VIEWER_DRAG_AHEAD=1` (T4332): a divider drag hands a
+/// composition-hosted page on the dragged gutter to the drag thread as T4149
+/// did (outward steps ahead, inward ones to the pass), for the night film's
+/// A/B. By default such a page waits for the window pass, which draws the
+/// gutter it rides. Read once.
+fn viewerDragAheadOn() bool {
+    if (viewer_drag_ahead_state) |v| return v;
+    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_VIEWER_DRAG_AHEAD");
+    viewer_drag_ahead_state = v;
+    if (v) log.info("divider drag: viewer pages on the gutter ride the drag thread (GHOZTTY_VIEWER_DRAG_AHEAD, T4332)", .{});
+    return v;
+}
+
 var viewer_still_ahead_state: ?bool = null;
 
 /// `GHOZTTY_VIEWER_STILL_AHEAD=1` (T4153): a still divider-drag step hands a
@@ -20877,8 +20904,9 @@ fn compDragThreadEnsure(self: *Window, host: *chrome_comp.Host) void {
 /// the glide over the same visuals.
 fn compDragThreadIdle(self: *Window) void {
     const t = self.comp_drag_thread orelse return;
-    t.acquire();
-    defer t.release();
+    const take = !t.lockedByMe();
+    if (take) t.acquire();
+    defer if (take) t.release();
     t.publish(.{ .axis = .x, .base = 0, .min = 0 }, &.{});
 }
 
@@ -20897,10 +20925,18 @@ fn compDragThreadStop(self: *Window) void {
     const t = self.comp_drag_thread orelse return;
     const kind = self.compDragKind();
     self.comp_drag_thread = null;
+    // A held divider pass still locking the thread out (T4332) lets go first:
+    // the join below waits on a tick that waits on that lock.
+    if (self.frame_hold_thread == t) {
+        self.frame_hold_thread = null;
+        t.release();
+    }
     const viewer_pages = self.comp_drag_viewer_pages;
     const viewer_moving = self.comp_drag_viewer_moving;
+    const viewer_held = self.comp_drag_viewer_held;
     self.comp_drag_viewer_pages = 0;
     self.comp_drag_viewer_moving = 0;
+    self.comp_drag_viewer_held = 0;
     var st = t.stop();
     // Whatever the thread extrapolated, the window lays out the truth once
     // more before the drag is over.
@@ -20933,8 +20969,9 @@ fn compDragThreadStop(self: *Window) void {
         "{s} drag thread stall skips same={d} empty={d} dead={d} nocursor={d} commit_retries={d}",
         .{ kind, st.stall_same, st.stall_empty, st.stall_dead, st.stall_nocursor, st.commit_retries },
     );
-    // T4085: composition-hosted viewer pages the thread moved with the panes.
-    log.info("{s} drag thread viewers pages={d} moving={d}", .{ kind, viewer_pages, viewer_moving });
+    // T4085: composition-hosted viewer pages the thread moved with the panes;
+    // T4332: and those held to the window pass with the desk-drawn gutter.
+    log.info("{s} drag thread viewers pages={d} moving={d} held={d}", .{ kind, viewer_pages, viewer_moving, viewer_held });
     // T4074: commits that carried a viewer page and its riders apart.
     // T4330: and the gutter drawn apart from the viewer pages it drives.
     if (commit_coherence.enabled()) {
@@ -21000,8 +21037,9 @@ fn preplaceDragVisuals(self: *Window) bool {
     // writes below and their commit hold its device lock.
     self.compDragThreadEnsure(host);
     const cdt = self.comp_drag_thread;
-    if (cdt) |t| t.acquire();
-    defer if (cdt) |t| t.release();
+    const take = if (cdt) |t| !t.lockedByMe() else false;
+    if (take) cdt.?.acquire();
+    defer if (take) cdt.?.release();
     const gutter: ?pane_stack_grid.PxRect = if (cdt != null and self.dragging_split) blk: {
         const gi = gridDivider(&grid, self.drag_split_handle) orelse break :blk null;
         break :blk grid.dividerGutter(gi);
@@ -21011,6 +21049,7 @@ fn preplaceDragVisuals(self: *Window) bool {
     var nm: usize = 0;
     var viewer_pages: u32 = 0;
     var viewer_moving: u32 = 0;
+    var viewer_held: u32 = 0;
     // A sidebar-edge drag's viewer pages, as preplaced here: their model is
     // measured below, from the two layouts (T4097).
     var sb_viewers: [CompDragThread.max_panes]SidebarViewer = undefined;
@@ -21018,6 +21057,7 @@ fn preplaceDragVisuals(self: *Window) bool {
     defer {
         self.comp_drag_viewer_pages = @max(self.comp_drag_viewer_pages, viewer_pages);
         self.comp_drag_viewer_moving = @max(self.comp_drag_viewer_moving, viewer_moving);
+        self.comp_drag_viewer_held = @max(self.comp_drag_viewer_held, viewer_held);
     }
     it = tree.iterator();
     while (it.next()) |entry| {
@@ -21036,6 +21076,20 @@ fn preplaceDragVisuals(self: *Window) bool {
             // edge it drives, at the gap this layout puts between them -
             // whichever pass, thread or paint then writes either one.
             if (gutter) |g| if (commit_coherence.enabled()) self.pairGutterOracle(vp, axis, p.rect, g, to);
+            // T4332: a page whose edge the dragged gutter drives waits for the
+            // window pass whenever the desk draws that gutter - which, with a
+            // viewer on show, is always (`placeDragGutter`). The pass moves
+            // the page, its riders, its header and the bar in one held commit
+            // (T4300's `holdDividerFrame`); handed to the thread, the page and
+            // its address bar ran a tick ahead of the bar on 116 of ~300
+            // commits (T4330's oracle), the T4074 frame.
+            if (self.dragging_split and !viewerDragAheadOn()) if (gutter) |g| {
+                const e = gutterEdges(axis, p.rect, g);
+                if (e.lo or e.hi) {
+                    viewer_held += 1;
+                    continue;
+                }
+            };
             // T4149: a step that moves the page's origin in leaves it to the
             // pass that moves its window and the divider bar - written ahead,
             // it led both by a frame (`comp_drag.viewerGoesAhead`). A
@@ -25507,6 +25561,11 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     if (!self.frame_hold) return;
     self.frame_hold = false;
     defer self.noteGrowLatchSpan(hwnd);
+    // T4332: the drag thread `holdDividerFrame` locked out goes on after the
+    // held commit below, never before it.
+    const ht = self.frame_hold_thread;
+    self.frame_hold_thread = null;
+    defer if (ht) |t| t.release();
     // T4083: the viewer hosts move first, and the desk they uncover is
     // painted into the still-held chrome, so all of it commits below at once.
     if (self.frame_moves_len > 0) {
