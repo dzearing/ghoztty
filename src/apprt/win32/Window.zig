@@ -1473,6 +1473,11 @@ closing: bool = false,
 /// `CloseUndo` raises or lowers it.
 parked_for_undo: bool = false,
 
+/// Non-zero once a pane move emptied this window (T4322): the token the undo
+/// records naming it carry after it closes, so the window an undo opens in
+/// its place inherits them. Only `CloseUndo.goneToken` sets it.
+move_undo_gone: u64 = 0,
+
 /// Single-window mode (T3200): this workspace was closed and waits out its
 /// undo with NO window - its panes are hidden under the park host, it has
 /// left the workspaces and `App.windows`. Up only alongside `parked_for_undo`

@@ -183,6 +183,32 @@ pub fn Stack(comptime P: type) type {
     };
 }
 
+/// Where a pane-move record's side lives (T4322): a live window (`gone` 0),
+/// or - window null - the window a move emptied, by the token it was given
+/// when it closed. `S` is anything with `window` and `gone` fields.
+pub fn Where(comptime S: type) type {
+    return struct { window: @FieldType(S, "window"), gone: u64 };
+}
+
+/// Point every side at `from` at `to` instead. True when one moved.
+///
+/// The two directions of T4322: a window a move emptied is closing, so the
+/// records naming it are told it is gone (`from` the window, `to` its token);
+/// an undo opened it again, so the records naming its token are told where it
+/// is now (`from` the token, `to` the new window). Without the second, the
+/// next undo could not reach the moves made in the window before it closed.
+pub fn retarget(comptime S: type, sides: []S, from: Where(S), to: Where(S)) bool {
+    var moved = false;
+    for (sides) |*s| {
+        if (s.window == from.window and s.gone == from.gone) {
+            s.window = to.window;
+            s.gone = to.gone;
+            moved = true;
+        }
+    }
+    return moved;
+}
+
 /// Where a closed leaf sat, in terms that survive the removal. See the file
 /// header for why it names the SIBLING rather than the leaf's own slot.
 pub fn Anchor(comptime V: type) type {
@@ -472,6 +498,35 @@ test "close_undo: takeMatching removes the entry a predicate names" {
     try testing.expectEqual(@as(u8, 'b'), s.takeMatching(@as(u8, 'b'), pred).?.payload);
     try testing.expectEqual(@as(?Stack(u8).Item, null), s.takeMatching(@as(u8, 'z'), pred));
     try testing.expectEqual(@as(usize, 1), s.len());
+}
+
+test "close_undo: retarget hands a closed window's sides to the one that reopened it (T4322)" {
+    const W = struct { id: u8 };
+    const S = struct { window: ?*const W, gone: u64 };
+    const a: W = .{ .id = 1 };
+    const b: W = .{ .id = 2 };
+    const c: W = .{ .id = 3 };
+    // A pop-out record (a -> b) and a later record naming b and a.
+    var pop = [_]S{ .{ .window = &a, .gone = 0 }, .{ .window = &b, .gone = 0 } };
+    var later = [_]S{ .{ .window = &b, .gone = 0 }, .{ .window = &a, .gone = 0 } };
+
+    // b closes, emptied by a move: token 7.
+    const gone: Where(S) = .{ .window = null, .gone = 7 };
+    try testing.expect(retarget(S, &pop, .{ .window = &b, .gone = 0 }, gone));
+    try testing.expect(retarget(S, &later, .{ .window = &b, .gone = 0 }, gone));
+    try testing.expectEqual(@as(?*const W, null), pop[1].window);
+    try testing.expectEqual(@as(u64, 7), pop[1].gone);
+    try testing.expectEqual(@as(?*const W, &a), pop[0].window); // untouched
+
+    // A different gone window's token moves nothing.
+    try testing.expect(!retarget(S, &pop, .{ .window = null, .gone = 8 }, .{ .window = &c, .gone = 0 }));
+    // An undo reopened it as c: every side with its token names c now.
+    try testing.expect(retarget(S, &pop, gone, .{ .window = &c, .gone = 0 }));
+    try testing.expectEqual(@as(?*const W, &c), pop[1].window);
+    try testing.expectEqual(@as(u64, 0), pop[1].gone);
+    try testing.expectEqual(@as(?*const W, &a), pop[0].window);
+    // A live window's side never matches a token (gone 0 vs 7).
+    try testing.expect(!retarget(S, &pop, gone, .{ .window = &c, .gone = 0 }));
 }
 
 test "close_undo: a tab's only pane has no anchor" {

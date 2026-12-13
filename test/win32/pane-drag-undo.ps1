@@ -31,7 +31,9 @@
 #      window it left is emptied and closes. Undo - pressed in the window
 #      that stays - opens that window again holding L, and R's window is back
 #      to R alone; redo carries L back and the window closes again; undo
-#      reopens it
+#      reopens it; and (T4322) one more undo reaches the POP-OUT that made
+#      that window - its record named the window that closed, and the one
+#      the undo opened inherits it - so L | R is back in one window
 # And over a second app run, with the tab strip always on show:
 #   F) (T4321) L dropped on the tab strip becomes a tab of its own; undo puts
 #      L | R back in one tab; redo makes the tab again; undo once more
@@ -374,6 +376,17 @@ try {
     [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 2 } 5000)
     $w4 = Get-OtherWindow $appPid $top
     Assert ($null -ne $w4 -and (Test-HasPane $w4 $L.Hwnd)) 'E: undo after redo opened it again, holding L'
+
+    # T4322: the pop-out that made that window is the next undo. It named the
+    # window that closed; the window the undo opened in its place inherits it,
+    # so one more ctrl+shift+z takes L home and closes the window again.
+    $putAt = Get-LogCount 'undo: pane move put back'
+    Assert (Send-ChordIn $top $R.Hwnd 'Z') 'E: second ctrl+shift+z delivered'
+    [void](Wait-Cond { (Get-AppWindows $appPid).Count -eq 1 -and (Get-Order $top) -eq $order0 } 5000)
+    Assert ((Get-AppWindows $appPid).Count -eq 1) 'E: the second undo reached the pop-out and closed its window (T4322)'
+    Assert ((Get-Order $top) -eq $order0) "E: and put L | R back as before the pop-out ($(Get-Order $top))"
+    Assert ((Get-LogCount 'undo: pane move put back') -gt $putAt) 'E: the app logged the pop-out put back'
+    Assert ((Get-LogCount 'move undo\(s\) kept for its return') -gt 0) 'E: the app logged the emptied window''s records kept'
 
     # ---------------------------------------------------------------
     # F) a new-tab drop, undone, redone, undone (T4321) - a second run

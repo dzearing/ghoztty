@@ -1,15 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-13T12:08:32-08:00",
-    "commit":  "6c83cbf2aa",
+    "generated":  "2026-12-13T13:03:25-08:00",
+    "commit":  "2574d1a2e7",
     "uncommitted":  [
-                        "test/win32/background-blur.ps1",
-                        "test/win32/build-fresh-guard.ps1",
-                        "test/win32/divider-flicker.ps1",
-                        "test/win32/divider-ghost.ps1",
-                        "test/win32/frame-lab.ps1",
-                        "test/win32/translucent-window.ps1"
+                        "test/win32/pane-drag-undo.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -331,7 +326,7 @@
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "7013fe7a7dc7a51b80510eeac69bc38fcd1039a63d989910879eed579e0dcde1",
-                  "test/win32/pane-drag-undo.ps1":  "83d0045925ee918662f1b25f30f2781abb53ad47ba157e352e17ab09b9152574",
+                  "test/win32/pane-drag-undo.ps1":  "ab3974c4f33b9ab8ecdbedeeb2dec478fc1a35ccd74eb414b960959b919cf54a",
                   "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0",
                   "test/win32/pane-grab-handle.ps1":  "5b17f460d9c9b31f1e263e87228eb6f27e4eb37f89cb1547119af1c7045c79b4",
                   "test/win32/pane-header.ps1":  "94f44e08af6e4e68da8bac523de6c1101e8b2a800850e7ce6dbe8f7461004a65",

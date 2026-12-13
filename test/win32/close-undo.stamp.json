@@ -1,14 +1,15 @@
 {
     "guard":  "close-undo",
     "script":  "test/win32/close-undo.ps1",
-    "generated":  "2026-12-12T21:46:43-08:00",
-    "commit":  "67954645bf",
+    "generated":  "2026-12-13T12:58:34-08:00",
+    "commit":  "2574d1a2e7",
     "uncommitted":  [
+                        "src/apprt/win32/close_undo.zig",
                         "src/apprt/win32/CloseUndo.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/close_undo.zig":  "8316a81b0aeb43382d0f196c37933a101b1503bbe022c9a25b3e62937e221910",
-                  "src/apprt/win32/CloseUndo.zig":  "6d6f0f930cbf1c545269c9834ac2613f65ab8dcc29ebfc86eff59e99a44337ac",
+                  "src/apprt/win32/close_undo.zig":  "177d340a66e98bfd7bfedd9506c004e1ffbba67076e2ebfd788e1bb84c6d5824",
+                  "src/apprt/win32/CloseUndo.zig":  "afb1938fa7a7448924e50d579bcdaabf12c7266aeff801dde7c9d5c874076ca1",
                   "test/win32/close-undo.ps1":  "9d2050336f2439ea919da3cd10a491d0908060714c2864028a91e9ea81b82bed"
               },
     "code":  {

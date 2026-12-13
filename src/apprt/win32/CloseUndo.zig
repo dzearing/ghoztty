@@ -142,6 +142,9 @@ redo_stack: close_undo.Stack(Reclose) = .{},
 group: u64 = 0,
 next_group: u64 = 1,
 
+/// The next `goneToken` (T4322). Never 0: 0 means "a live window".
+next_gone: u64 = 1,
+
 /// True while an undo or redo is itself closing or restoring: those must not
 /// throw away the redo history the way a fresh close does.
 replaying: bool = false,
@@ -498,6 +501,35 @@ pub fn parkMove(self: *CloseUndo, key: usize, rec: MoveUndo.Record) Allocator.Er
 /// The key no window owns, which every window's undo reaches.
 pub fn sharedOwner(_: *const CloseUndo) usize {
     return shared_owner;
+}
+
+/// The token `window` goes by once a pane move has emptied it (T4322): the
+/// same one every time it is asked, so the record that emptied it and every
+/// record `finalizeWindow` rewrites when it closes agree on which window
+/// they mean. Asking is what marks the window as emptied by a move.
+pub fn goneToken(self: *CloseUndo, window: *Window) u64 {
+    if (window.move_undo_gone == 0) {
+        window.move_undo_gone = self.next_gone;
+        self.next_gone +%= 1;
+        if (self.next_gone == 0) self.next_gone = 1;
+    }
+    return window.move_undo_gone;
+}
+
+/// An undo opened `window` in place of the gone window `gone` (T4322): every
+/// pane-move record still naming the token names the window now, so the next
+/// undo reaches the moves made in it before it closed.
+pub fn windowBack(self: *CloseUndo, gone: u64, window: *Window) void {
+    const from: close_undo.Where(MoveUndo.Side) = .{ .window = null, .gone = gone };
+    const to: close_undo.Where(MoveUndo.Side) = .{ .window = window, .gone = 0 };
+    for (self.undo_stack.items.items) |*it| switch (it.payload) {
+        .move => |*m| _ = close_undo.retarget(MoveUndo.Side, m.sides[0..m.n], from, to),
+        else => {},
+    };
+    for (self.redo_stack.items.items) |*it| switch (it.payload) {
+        .move => |*m| _ = close_undo.retarget(MoveUndo.Side, m.sides[0..m.n], from, to),
+        else => {},
+    };
 }
 
 fn push(self: *CloseUndo, window: *Window, payload: Parked) Allocator.Error!void {
@@ -958,6 +990,31 @@ pub fn onTimer(self: *CloseUndo) void {
 /// the GL contexts under it are destroyed.
 pub fn finalizeWindow(self: *CloseUndo, window: *Window) void {
     const key = owner(window);
+    // A window a pane move emptied (T4322): its pane-move records are not
+    // ended with it. The undo of that move opens a window in its place, and
+    // `windowBack` hands them to it - so they name its token for now, and
+    // belong to no window (the key `owner(window)` dies with it, and a later
+    // window could be given the same address).
+    if (window.move_undo_gone != 0) {
+        const from: close_undo.Where(MoveUndo.Side) = .{ .window = window, .gone = 0 };
+        const to: close_undo.Where(MoveUndo.Side) = .{ .window = null, .gone = window.move_undo_gone };
+        var kept: usize = 0;
+        for (self.undo_stack.items.items) |*it| switch (it.payload) {
+            .move => |*m| {
+                if (close_undo.retarget(MoveUndo.Side, m.sides[0..m.n], from, to)) kept += 1;
+                if (it.owner == key) it.owner = shared_owner;
+            },
+            else => {},
+        };
+        for (self.redo_stack.items.items) |*it| switch (it.payload) {
+            .move => |*m| {
+                _ = close_undo.retarget(MoveUndo.Side, m.sides[0..m.n], from, to);
+                if (it.owner == key) it.owner = shared_owner;
+            },
+            else => {},
+        };
+        if (kept > 0) log.info("window emptied by a pane move closed: {} move undo(s) kept for its return", .{kept});
+    }
     while (self.undo_stack.takeOwnedBy(key)) |item| self.finalize(item.payload);
     while (self.redo_stack.takeOwnedBy(key)) |item| self.dropRedo(item.payload);
     // A move across windows (T4321) is shared, and names this one: with the

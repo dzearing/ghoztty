@@ -34,7 +34,12 @@
 //! A record that spans two windows, or names one that is gone, belongs to no
 //! single window: `ownerKey` gives it the shared key, so either window's
 //! Ctrl+Shift+Z reaches it (`move_undo_rules.ownerFor`, the Linux rule). A
-//! window that closes takes every record naming it along (`references`).
+//! window that closes takes every record naming it along (`references`) -
+//! unless a move emptied it (T4322): then every record naming it is told the
+//! window is gone, by a token (`Side.gone`), and the window an undo opens in
+//! its place takes the token's records over (`CloseUndo.windowBack`). So the
+//! chain stays one: pop a pane out, drag it home, undo, undo - it is back
+//! where it started, as on the Mac.
 
 const std = @import("std");
 const Allocator = std.mem.Allocator;
@@ -43,6 +48,7 @@ const App = @import("App.zig");
 const Window = @import("Window.zig");
 const PaneView = @import("PaneView.zig");
 const LayoutUndo = @import("LayoutUndo.zig");
+const close_undo = @import("close_undo.zig");
 const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree;
 const move_undo_rules = @import("../gtk/move_undo_rules.zig");
 const pane_id = @import("../ipc/pane_id.zig");
@@ -96,9 +102,13 @@ pub const WindowMeta = struct {
 
 /// One tab a move touched, by identity.
 pub const Side = struct {
-    /// The window it is in. Null: the window is gone - the move this record
-    /// undoes emptied it - and applying the record opens one at `win.frame`.
+    /// The window it is in. Null: the window is gone - a move emptied it -
+    /// and applying the record opens one at `win.frame`.
     window: ?*Window,
+    /// With `window` null, which gone window (T4322, `CloseUndo.goneToken`):
+    /// every record naming it carries the same token, so the window one undo
+    /// opens is the window the next one puts its panes back into. 0 otherwise.
+    gone: u64 = 0,
     win: WindowMeta,
     tab_uuid: pane_id.Buf,
     /// Its place in the strip, for putting it back there.
@@ -301,6 +311,11 @@ fn snapshot(gpa: Allocator, app: *App, rec: *const Record) Allocator.Error!Recor
             try appendMarks(gpa, &marks, &w.?.tab_trees[tab]);
         } else {
             out.sides[out.n] = s.absentLike(gpa, w);
+            // A window that stopped being live under this record is closing:
+            // the move just made emptied it (T4322).
+            if (w == null) if (s.window) |win| {
+                out.sides[out.n].gone = app.close_undo.goneToken(win);
+            };
             out.n += 1;
         }
     }
@@ -347,7 +362,10 @@ pub fn commit(app: *App, pending_in: Pending, view: *PaneView) void {
 
     // A window the drop emptied is closing: the undo opens it again.
     for (rec.sides[0..rec.n], after.sides[0..after.n]) |*s, *a| {
-        if (a.window == null) s.window = null;
+        if (a.window == null) {
+            s.window = null;
+            s.gone = a.gone;
+        }
     }
     const key = rec.ownerKey(app.close_undo.sharedOwner());
     app.close_undo.parkMove(key, pending.rec) catch return;
@@ -408,6 +426,16 @@ pub fn apply(app: *App, rec_in: Record) ?Record {
     var opened: [max_sides]?*Window = .{null} ** max_sides;
     for (rec.sides[0..n], 0..) |*s, i| {
         if (windows[i] != null or rebuilt[i].isEmpty()) continue;
+        // Two tabs of one gone window come back in one window (T4322).
+        const twin: ?*Window = if (s.gone != 0) for (0..i) |j| {
+            if (opened[j] != null and rec.sides[j].gone == s.gone) break opened[j];
+        } else null else null;
+        if (twin) |w| {
+            windows[i] = w;
+            inverse.sides[i].window = w;
+            inverse.sides[i].gone = 0;
+            continue;
+        }
         const win = app.createEmptyWindow(.{
             .force_opaque = s.win.force_opaque,
             .ipc_name = s.win.name,
@@ -423,6 +451,23 @@ pub fn apply(app: *App, rec_in: Record) ?Record {
         opened[i] = win;
         windows[i] = win;
         inverse.sides[i].window = win;
+        inverse.sides[i].gone = 0;
+    }
+    // A side of a reopened window that the record has no tab for (absent)
+    // is in that window too: the inverse must name it, not the token.
+    for (rec.sides[0..n], 0..) |*s, i| {
+        if (windows[i] != null or s.gone == 0) continue;
+        for (0..n) |j| if (opened[j] != null and rec.sides[j].gone == s.gone) {
+            windows[i] = opened[j];
+            inverse.sides[i].window = opened[j];
+            inverse.sides[i].gone = 0;
+            break;
+        };
+    }
+    // Every other record that names a reopened window by its token now names
+    // the window (T4322): the next undo puts its panes back in there.
+    for (rec.sides[0..n], 0..) |*s, i| {
+        if (opened[i]) |w| if (s.gone != 0) app.close_undo.windowBack(s.gone, w);
     }
 
     // Nothing below fails. Swap every tree that has a tab; each rebuilt tree
@@ -526,7 +571,12 @@ pub fn apply(app: *App, rec_in: Record) ?Record {
         const w = windows[i] orelse continue;
         const t = findTab(w, &s.tab_uuid) orelse continue;
         if (!w.tab_trees[t].isEmpty()) continue;
-        if (w.tab_count == 1) inverse.sides[i].window = null;
+        if (w.tab_count == 1) {
+            // The window closes with it: every side of the redo that names
+            // it names its token instead (T4322).
+            const gone = app.close_undo.goneToken(w);
+            _ = close_undo.retarget(Side, inverse.sides[0..n], .{ .window = w, .gone = 0 }, .{ .window = null, .gone = gone });
+        }
         w.removeTabSlot(t);
     }
 
