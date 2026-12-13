@@ -247,8 +247,11 @@ Kill-RepoInstances
 Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
 $launched = @()
+# T4313: pane headers are on by default since T4273; this script measures the
+# card corners, rims and spacing from the terminal windows' rects, which a
+# header band now sits above, so it pins the header off (as pane-grab-handle.ps1).
 $common = @('--config-default-files=false', '--background=#000000',
-    '--unfocused-split-opacity=1', '--session-persistence=false')
+    '--unfocused-split-opacity=1', '--session-persistence=false', '--macos-pane-header=false')
 
 try {
 

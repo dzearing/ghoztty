@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-13T00:52:28-08:00",
-    "commit":  "d7d7317667",
+    "generated":  "2026-12-13T01:12:52-08:00",
+    "commit":  "6d86ea37d2",
     "uncommitted":  [
 
                     ],
@@ -1636,7 +1636,7 @@
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "7013fe7a7dc7a51b80510eeac69bc38fcd1039a63d989910879eed579e0dcde1",
                   "test/win32/pane-drag-undo.ps1":  "83d0045925ee918662f1b25f30f2781abb53ad47ba157e352e17ab09b9152574",
-                  "test/win32/pane-elevation.ps1":  "8953b1697455b74633368d0c0b62081682896fba7ff995b826e1eafe1736ad78",
+                  "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0",
                   "test/win32/pane-grab-handle.ps1":  "5b17f460d9c9b31f1e263e87228eb6f27e4eb37f89cb1547119af1c7045c79b4",
                   "test/win32/pane-header.ps1":  "94f44e08af6e4e68da8bac523de6c1101e8b2a800850e7ce6dbe8f7461004a65",
                   "test/win32/pane-header-menu.ps1":  "fa183aa3acad7c76cd215fde49e4947c27640f5b7fd77ea919535431c97e25d0",
@@ -1808,7 +1808,7 @@
                   "test/win32/soak-daemon.ps1":  "7c34969f977bc70c1b4348444ab5288937e1f3a711a5d457bb0238c7b16f81c3",
                   "test/win32/split-dim.ps1":  "f7fddb7e47fe4b82b735103e1f4abcea05e9ec40be893c9bb35590098f611a30",
                   "test/win32/split-dim-viewer.ps1":  "c499244428b1c2bd391ece8bee8d306226046836508ef9e23cd04f281e5377f3",
-                  "test/win32/split-divider.ps1":  "f41f0b9102dd834bc2fce11aa51cffa0fe8bb00deec582199577ff42737b2e55",
+                  "test/win32/split-divider.ps1":  "709cc6b9e386ba1e9e568b32bbf625cf34bc37693fbe1915deb2afc1284929c7",
                   "test/win32/split-inherit-cwd.ps1":  "adccc98d8251ea9e3ee3cc407fc29daa8e7f56e11c57ed0d50d50527ab04b998",
                   "test/win32/split-name-collision.ps1":  "5064c7b9a869a94f8023ec1afc83d5a5ea9ff17291e1e922f7840910c46299d2",
                   "test/win32/split-zoom-nav.ps1":  "8e1ad86aa8265a425b5cba060c5e51e2d27bc32b0ae877a8319abf9db75a9095",
@@ -1906,7 +1906,7 @@
                   "test/win32/window-close-dialogs.ps1":  "9a7ef9c5fdd795da8d3745a64b1e338b63863bd05562a8ab0cbe7be55205f7f6",
                   "test/win32/window-close-memory.ps1":  "d4218327620c8e6ee5fd2f539b49ac84464733eccc21f30c9533d1f5ae4d7205",
                   "test/win32/window-color.ps1":  "a084fa33aa2a295229fa83447b572402bf66a2b4b53ba9208f5caf4a21eee975",
-                  "test/win32/window-composite.ps1":  "b560117e0d5a26d259027b38591fa1bbe159ba42acf1687300b6b4434a45c200",
+                  "test/win32/window-composite.ps1":  "2195d62357fdd8033ac51b43660ae83ef3ad4911690dc7817989f4bf57309c78",
                   "test/win32/window-count-scale.ps1":  "eaaf377dc04d8fb75de69f88c357cc69932c8d85f84f25058260dd0e59f7006f",
                   "test/win32/window-in-use.ps1":  "c79a51ec377224dfcdd808af977d1cfee3b5e07863b88339caa653a5180d28ff",
                   "test/win32/window-modal-block.ps1":  "1a04561620dcffdb0d85e4232153871348693b4a5612ebed4585bcb5e95bfbb6",

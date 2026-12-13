@@ -1,21 +1,21 @@
 {
     "guard":  "pane-elevation",
     "script":  "test/win32/pane-elevation.ps1",
-    "generated":  "2026-12-10T07:02:52-08:00",
-    "commit":  "63a9e1c46c",
+    "generated":  "2026-12-13T01:03:59-08:00",
+    "commit":  "6d86ea37d2",
     "uncommitted":  [
-                        "src/apprt/win32/PaneDesk.zig"
+                        "test/win32/pane-elevation.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "8af0d4ac24ba6eee20ba46f9c73d6139c8430cfde2135f64cd4d56442472dbde",
+                  "src/apprt/win32/chrome_comp.zig":  "71cda135f1a97558a9544841f8634608e4f53a7533516c3703baec04c64bff97",
                   "src/apprt/win32/desk_palette.zig":  "44e761dbe99e39602e4edef53490dad72c205482068bf44a0d29ebaae9b175f0",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
                   "src/apprt/win32/pane_elevation.zig":  "9af0019bdcaac1dd31def64f3fa7e633aaf03ba472ecbcd08aa659372798e0c5",
                   "src/apprt/win32/PaneDesk.zig":  "37d6dd5cf16cc73d3710d435ed9fd403803afa4fa8545c9c3c5081bf2bda7374",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
-                  "test/win32/pane-elevation.ps1":  "8953b1697455b74633368d0c0b62081682896fba7ff995b826e1eafe1736ad78"
+                  "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0"
               },
     "code":  {
-                 "test/win32/pane-elevation.ps1":  "code1:c101d5e15e4d282cfd46a5883a888a95615502d7e2c192524db58a17e0c6faa1"
+                 "test/win32/pane-elevation.ps1":  "code1:1375b901ccd1f960025b643232ad90e424c7eb987111db69f93ab8e7af5692e2"
              }
 }

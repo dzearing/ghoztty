@@ -137,7 +137,10 @@ try {
 $app = Start-OnTestDesktop -Exe $exe -Arguments @(
     '--config-default-files=false', '--session-persistence=false', '--macos-pane-style=flat',
     '--background=#101014', '--unfocused-split-opacity=1',
-    '--split-divider-color=00ff00')
+    '--split-divider-color=00ff00',
+    # T4313: headers on (the T4273 default) put a header band in the scanned
+    # gap; this script scores the divider line, so it pins them off.
+    '--macos-pane-header=false')
 $appPid = [int]$app.Pid
 Start-Sleep -Seconds 3
 if ($app.Process -and $app.Process.HasExited) {

@@ -371,8 +371,12 @@ function Start-Gui([string]$label, [string[]]$extraArgs, [bool]$control) {
 # and no session manifest to restore into the next launch (T131).
 # T1831: this script's subject is the FLAT style's divider line; the default
 # is now elevated (a real gap, no line), which pane-elevation.ps1 covers.
+# T4313: pane headers are on by default since T4273, and a header sits between
+# the gutter and the lower pane's terminal - this script measures the gutter
+# from the terminal windows' rects, so it pins the header off (as
+# pane-grab-handle.ps1 does). The header-on default is its own T4313 section.
 $common = @('--config-default-files=false', '--background=#000000', '--macos-pane-style=flat',
-    '--unfocused-split-opacity=1', '--session-persistence=false')
+    '--unfocused-split-opacity=1', '--session-persistence=false', '--macos-pane-header=false')
 
 Kill-RepoInstances
 
@@ -863,6 +867,41 @@ function Get-BandContrast([IntPtr]$top) {
     }
     return [pscustomobject]@{ Ratio = $best; Pixel = $bestPx }
 }
+
+# ---------------------------------------------------------------------------
+# T4313: the SHIPPING default wears pane headers (T4273), and every run above
+# pins them off because it measures the gutter from the terminal windows'
+# rects - with a header on, the lower pane's 30 DIP header sits between the
+# gutter and its terminal, so A.Bottom..B.Top is gutter + header (46 px at
+# 120 dpi read as a 46 px "gutter" in the 2026-12-12 sweep). This run keeps the
+# default and asserts what the user gets with it: the gap is exactly one gutter
+# plus one header band, and a drag from either end of the REAL gutter (the
+# rows above the header) still resizes. The divider's position is read from
+# the upper pane's bottom edge, which only a resize moves.
+# ---------------------------------------------------------------------------
+$hdrArgs = @($common | Where-Object { $_ -ne '--macos-pane-header=false' })
+Assert ($hdrArgs.Count -eq $common.Count - 1) 'T4313 setup: the header-on run drops exactly the header pin'
+$gh = Start-Gui 'header-on' $hdrArgs $false
+$launched += $script:GhozttyTestDesktopPids
+$topH = $gh.Top
+$dpiH = Get-TestWindowDpi -Window $topH
+$expGH = Get-ExpectedGutterPx $dpiH
+$bandH = [int][math]::Round(30.0 * ($dpiH / 96.0), [MidpointRounding]::AwayFromZero)
+$dh = Get-DividerLine $topH
+$gapH = $dh.B.Top - $dh.A.Bottom
+Assert ([math]::Abs($gapH - ($expGH + $bandH)) -le 1) `
+    "T4313 header on: the terminals are one gutter ($expGH px) plus one 30 DIP header ($bandH px) apart at $dpiH dpi (got $gapH px)"
+# The gutter's last pixel is the row just above the lower pane's header.
+$beforeH = $dh.A.Bottom
+$hLast = $dh.B.Top - $bandH - 1
+Invoke-DividerDrag -Top $topH -X0 $dh.X -Y0 $hLast -X1 $dh.X -Y1 ($hLast + 80)
+$dh = Get-DividerLine $topH
+Assert ($dh.A.Bottom -gt $beforeH + 40) "T4313 header on: a drag from the gutter's last pixel resized (upper pane bottom $beforeH -> $($dh.A.Bottom))"
+$beforeH = $dh.A.Bottom
+Invoke-DividerDrag -Top $topH -X0 $dh.X -Y0 $dh.A.Bottom -X1 $dh.X -Y1 ($dh.A.Bottom - 80)
+$dh = Get-DividerLine $topH
+Assert ($dh.A.Bottom -lt $beforeH - 40) "T4313 header on: a drag from the gutter's first pixel resized (upper pane bottom $beforeH -> $($dh.A.Bottom))"
+Stop-Process -Id $gh.App.Pid -Force -ErrorAction SilentlyContinue
 
 Kill-RepoInstances
 $g251 = Start-Gui 'floor' ($common + @('--split-divider-color=0a0a0a')) $false
