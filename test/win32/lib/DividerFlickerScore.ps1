@@ -273,5 +273,53 @@ function Get-DividerFlickerCounts {
     }
 }
 
+<#
+T4302: line a film's frames up with the app's divider-drag passes. -Frames
+are edges.csv rows (frame, nav, page, qpc - the qpc is DWM's compose time);
+-TraceLines are a GHOZTTY_RESIZE_TRACE=log run's stderr lines, stamped on the
+same QPC clock. Each frame with both edges found gets the LAST pass stamp at
+or before its compose time, so a frame composed while a release was between
+moving the viewer hosts and committing the chrome names that phase:
+
+  pass    batch-begin .. frame-moves (the layout itself; nothing held moved yet)
+  place   frame-moves .. frame-moves-placed (the hosts being moved)
+  paint   frame-moves-placed .. frame-moves-painted (the desk paint)
+  commit  frame-moves-painted .. frame-commit
+  after   frame-commit .. the next batch-begin (the pass is all committed)
+
+A frame is mismatched by Get-DividerFlickerCounts' rule (nav-page offset more
+than 2 px off the first frame's). Summary is one row per phase with the
+mismatched and clean frame counts, so a phase that holds the mismatched frames
+and few clean ones is the one to shorten. AfterMs is how long after the
+pass's commit each 'after' frame composed.
+#>
+function Get-DividerFrameTraceJoin {
+    param([Parameter(Mandatory = $true)][object[]]$Frames, [Parameter(Mandatory = $true)][string[]]$TraceLines, [long]$Frequency = 10000000)
+    $phaseOf = @{ 'batch-begin' = 'pass'; 'frame-moves' = 'place'; 'frame-moves-placed' = 'paint'; 'frame-moves-painted' = 'commit'; 'frame-commit' = 'after' }
+    $stamps = New-Object System.Collections.Generic.List[object]
+    foreach ($l in $TraceLines) {
+        if ($l -match 'resize trace (batch-begin|frame-moves-placed|frame-moves-painted|frame-moves|frame-commit) qpc=(\d+)') {
+            $stamps.Add([pscustomobject]@{ Qpc = [long]$matches[2]; Phase = $phaseOf[$matches[1]] })
+        }
+    }
+    $st = @($stamps | Sort-Object Qpc)
+    $rows = New-Object System.Collections.Generic.List[object]
+    $off0 = $null; $j = -1
+    foreach ($f in @($Frames | Sort-Object { [long]$_.qpc })) {
+        $nav = [int]$f.nav; $page = [int]$f.page; $q = [long]$f.qpc
+        if ($nav -lt 0 -or $page -lt 0 -or $q -le 0) { continue }
+        if ($null -eq $off0) { $off0 = $nav - $page }
+        while ($j + 1 -lt $st.Count -and $st[$j + 1].Qpc -le $q) { $j++ }
+        $phase = $(if ($j -ge 0) { $st[$j].Phase } else { 'before' })
+        $after = $(if ($phase -eq 'after') { [math]::Round(($q - $st[$j].Qpc) * 1000.0 / $Frequency, 2) } else { $null })
+        $rows.Add([pscustomobject]@{ Frame = [int]$f.frame; Qpc = $q; Mismatch = ([math]::Abs(($nav - $page) - $off0) -gt 2); Phase = $phase; AfterMs = $after })
+    }
+    $summary = foreach ($p in @('before', 'pass', 'place', 'paint', 'commit', 'after')) {
+        $in = @($rows | Where-Object { $_.Phase -eq $p })
+        if ($in.Count) { [pscustomobject]@{ Phase = $p; Mismatched = @($in | Where-Object { $_.Mismatch }).Count; Clean = @($in | Where-Object { -not $_.Mismatch }).Count } }
+    }
+    [pscustomobject]@{ Rows = $rows.ToArray(); Summary = @($summary); Stamps = $st.Count }
+}
+
 # T2645's occluded-display reading moved to lib\OccludedDisplay.ps1 (T2650),
 # shared by every harness that photographs the real app.

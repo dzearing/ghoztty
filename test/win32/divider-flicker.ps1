@@ -36,6 +36,12 @@
        bite is only possible where the banner is a popup of its own, so
        -Control bite turns the composition present off as well; H pins both
        halves of that argument to the source.
+    I. the film-to-trace join (T4302): a frame's compose QPC is named by the
+       last divider-drag pass stamp before it (pass / place / paint / commit
+       / after), and the per-phase mismatched/clean counts add up; the stamps
+       it reads are still the ones Window.zig writes. A -Live run under
+       GHOZTTY_RESIZE_TRACE=log prints that join per vertical cell and writes
+       join.csv beside edges.csv.
 
   A live cell whose app logged that line ran on a display that was asleep or
   locked: its terminal never presented, so it photographs black with a strip
@@ -423,6 +429,38 @@ try {
             (Get-Content -Raw -LiteralPath (Join-Path $repo 'src\renderer\gl_comp_present.zig')) -match 'env_knob = "GHOZTTY_COMP_PRESENT"') ''
         $none = Get-DividerFlickerControlEnv -Control 'none'
         Assert 'H5 a run with no control sets no knob' ($none.Count -eq 0) ''
+
+        # ---- I. the film-to-trace join (T4302) ----------------------------------
+        ''
+        'I. each frame is named by the release phase it composed in'
+        # Two passes on a 10 MHz clock: batch 1000, moves 2000, placed 2500,
+        # painted 3000, commit 3500; the second 10000 later.
+        $tr = foreach ($b in 0, 10000) {
+            foreach ($p in @(@('batch-begin', 1000), @('frame-moves', 2000), @('frame-moves-placed', 2500), @('frame-moves-painted', 3000), @('frame-commit', 3500))) {
+                "info(win32): resize trace $($p[0]) qpc=$($b + $p[1]) w=1500"
+            }
+        }
+        $tr = @('info(win32): resize trace msg=0x200 qpc=1500 w=1500') + $tr
+        $fr_ = @(
+            [pscustomobject]@{ frame = 1; nav = 100; page = 100; qpc = 500 }     # before any pass
+            [pscustomobject]@{ frame = 2; nav = 106; page = 100; qpc = 2200 }    # place, mismatched
+            [pscustomobject]@{ frame = 3; nav = 106; page = 106; qpc = 2700 }    # paint, clean
+            [pscustomobject]@{ frame = 4; nav = 112; page = 106; qpc = 3200 }    # commit, mismatched
+            [pscustomobject]@{ frame = 5; nav = 112; page = 112; qpc = 5500 }    # after, 0.2 ms past commit
+            [pscustomobject]@{ frame = 6; nav = -1; page = 112; qpc = 12100 }    # lost edge: not joined
+            [pscustomobject]@{ frame = 7; nav = 118; page = 118; qpc = 11500 })  # pass, clean
+        $jn = Get-DividerFrameTraceJoin -Frames $fr_ -TraceLines $tr -Frequency 10000000
+        $ph = ($jn.Rows | Sort-Object Frame | ForEach-Object { "$($_.Frame):$($_.Phase):$([int]$_.Mismatch)" }) -join ' '
+        Assert 'I1 every frame with both edges gets the phase of the last pass stamp before it (a lost edge is left out)' (
+            $ph -eq '1:before:0 2:place:1 3:paint:0 4:commit:1 5:after:0 7:pass:0' -and $jn.Stamps -eq 10) "got=$ph stamps=$($jn.Stamps)"
+        $sm = ($jn.Summary | ForEach-Object { "$($_.Phase)=$($_.Mismatched)/$($_.Clean)" }) -join ' '
+        Assert 'I2 the summary counts mismatched and clean frames per phase' ($sm -eq 'before=0/1 pass=0/1 place=1/0 paint=0/1 commit=1/0 after=0/1') "got=$sm"
+        Assert 'I3 an after frame says how long past its commit it composed' ((@($jn.Rows | Where-Object { $_.Frame -eq 5 })[0].AfterMs) -eq 0.2) ''
+        # The join reads the stamps the app writes: renamed stamps would leave
+        # every frame in 'before'.
+        $winSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\Window.zig')
+        $miss = @('batch-begin', 'frame-moves', 'frame-moves-placed', 'frame-moves-painted', 'frame-commit' | Where-Object { $winSrc -notmatch ('resizeTrace\("' + [regex]::Escape($_) + '"') })
+        Assert 'I4 Window.zig still stamps every phase the join reads' ($miss.Count -eq 0) "missing: $($miss -join ', ')"
     } else {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.
@@ -703,6 +741,19 @@ try {
                         # GHOZTTY_RESIZE_TRACE=log run stamps the app's passes on.
                         $rows = for ($q = 0; $q -lt $sc.Edges.Count; $q++) { "$($sc.Index[$q]),$($sc.Edges[$q][0]),$($sc.Edges[$q][1]),$($sc.BarAt[$q]),$($sc.Qpc[$q])" }
                         [IO.File]::WriteAllLines((Join-Path $out 'edges.csv'), [string[]](@('frame,nav,page,bar,qpc') + $rows))
+                        # T4302: under GHOZTTY_RESIZE_TRACE=log the app has
+                        # already written this drag's pass stamps; say which
+                        # release phase each mismatched frame composed in.
+                        if ($env:GHOZTTY_RESIZE_TRACE -eq 'log') {
+                            $tl = @()
+                            try {
+                                $fs = [IO.File]::Open($errlog, 'Open', 'Read', 'ReadWrite')
+                                try { $tl = (New-Object IO.StreamReader($fs)).ReadToEnd() -split "`r?`n" } finally { $fs.Dispose() }
+                            } catch { }
+                            $jn = Get-DividerFrameTraceJoin -Frames @(Import-Csv (Join-Path $out 'edges.csv')) -TraceLines $tl -Frequency ([Diagnostics.Stopwatch]::Frequency)
+                            "  release join (T4302, $($jn.Stamps) stamps): " + (@($jn.Summary | ForEach-Object { "$($_.Phase) $($_.Mismatched)/$($_.Clean)" }) -join ', ') + ' (mismatched/clean frames by the phase they composed in)'
+                            $jn.Rows | Export-Csv -NoTypeInformation -LiteralPath (Join-Path $out 'join.csv')
+                        }
                     }
                     if (-not $sc.Transposed) {
                         # T2647: shapes the bite reading also sees, reported apart
