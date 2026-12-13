@@ -1,13 +1,13 @@
 {
     "guard":  "build-cache",
     "script":  "test/win32/build-cache.ps1",
-    "generated":  "2026-12-03T12:04:01-08:00",
-    "commit":  "1cd71db59c",
+    "generated":  "2026-12-13T10:23:34-08:00",
+    "commit":  "4d664a4eb6",
     "uncommitted":  [
-                        "scripts/floor-lane.ps1"
+                        "scripts/build-cache.ps1"
                     ],
     "files":  {
-                  "scripts/build-cache.ps1":  "d94c8308363992f42d7ef2c3b729dbce0a7cad28b41f415a7bad39cfab16013a",
+                  "scripts/build-cache.ps1":  "9535658e28f275b0c72565e784e3228b15a3d719789f0ddd1b0c068731823acc",
                   "scripts/crash-databreak.ps1":  "03e868f010ac75c549778e05aa225c97033a1af23bc86eec268cf5708f0dc3b6",
                   "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
@@ -17,7 +17,7 @@
                   "test/win32/lib/BuildFresh.ps1":  "8ef3d35b374882e3e7538823ec18773a0a84ddf63de421bf7d291a7f8a08f23a"
               },
     "code":  {
-                 "scripts/build-cache.ps1":  "code1:a881a2551b853c41020487d2e38b7e1c2abf97aebba4d8ce002511c6d6e92bb5",
+                 "scripts/build-cache.ps1":  "code1:217728800507e4a77b3d6c1f42943ebf7850fba7a4688b7ad1decc8b6bed6726",
                  "scripts/crash-databreak.ps1":  "code1:a096e107f45f8fcf3586dc2dda9c85f5e2457b13915a21ef8a1db8e1dfece383",
                  "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",

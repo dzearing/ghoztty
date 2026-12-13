@@ -156,7 +156,8 @@ function Assert($name, $cond) {
 if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit 2 }
 if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-spike -Doptimize=Debug"; exit 2 }
 
-if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-comp-onscreen-$PID" }
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+$OutDir = Resolve-ProbeOutDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'comp-onscreen' -OutDir $OutDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_PANE_TREE', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_STACK_SLIDE_MS', 'GHOZTTY_COMP_SIMULATE_NO_SOURCE_TRANSFORM', 'GHOZTTY_COMP_PRESENT_FAIL_AFTER'

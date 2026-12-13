@@ -91,7 +91,7 @@ if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-sp
 
 # T3937: films go on the repo drive, never %TEMP% on C:.
 . (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
-if (-not $OutDir) { $OutDir = Resolve-RepoScratchDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'comp-present-glide' }
+$OutDir = Resolve-ProbeOutDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'comp-present-glide' -OutDir $OutDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_COMP_PRESENT', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION'

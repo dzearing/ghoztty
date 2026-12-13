@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-13T09:57:13-08:00",
-    "commit":  "ec7ab380ad",
+    "generated":  "2026-12-13T11:09:02-08:00",
+    "commit":  "4d664a4eb6",
     "uncommitted":  [
 
                     ],
@@ -1755,7 +1755,7 @@
                   "test/win32/sbs-launcher.ps1":  "d966869ee4736c582348dcce08fb14eabca2f8bd071d376bb52a0b32a0858c28",
                   "test/win32/sbs-registrations.ps1":  "033fbde0b425fb64909f5790f64fc29b52989a04dc8f3c0377d1e681117dfb76",
                   "test/win32/sbs-update.ps1":  "a76f8c2f11617c38a5e4654eeaae3aa49c7ae216100c0c591efbf5b71570a286",
-                  "test/win32/scratch-dir.ps1":  "81f77d2c9034122c64971c1155c83c1157d12ce97d52a145cf23a652bc5612e0",
+                  "test/win32/scratch-dir.ps1":  "cb85d54bb628c7d2dc467be54a5eb6e0e2083d94cc166470f82074cd129dbe9f",
                   "test/win32/scrollback-clear-memory.ps1":  "0f59364844f35fb40cf91f4c3015eb274e7c35b6f26ef7d8aaa58616c9375082",
                   "test/win32/scrollback-narrow.ps1":  "67ef6dceb10f8a735bed4c59fdfccd2b23f67102fd7bf0b0bc07e7e25754689d",
                   "test/win32/seam-audit.ps1":  "e7ef6b8614ad022f48f0cfa94c7183270545ba2d3f29fc2e0b14669429e6c586",

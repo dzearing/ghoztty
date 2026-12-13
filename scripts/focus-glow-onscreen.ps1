@@ -82,7 +82,8 @@ $Spike = [System.IO.Path]::GetFullPath($Spike)
 if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit 2 }
 if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-spike -Dapp-runtime=win32 -Doptimize=Debug"; exit 2 }
 
-if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-glow-film-$PID" }
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+$OutDir = Resolve-ProbeOutDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'glow-film' -OutDir $OutDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_COMP_CHROME', 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_DEBUG_GLOW_FADE_STALL_MS', 'GHOZTTY_DEBUG_GLOW_STEPPED'

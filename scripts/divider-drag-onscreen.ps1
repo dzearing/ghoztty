@@ -76,7 +76,8 @@ function Assert($name, $cond) {
     else { Write-Host "  FAIL $name"; $script:failures++ }
 }
 
-if (-not $OutDir) { $OutDir = Join-Path $env:TEMP ("ghoztty-divider-onscreen\" + (Get-Date -Format 'yyyyMMdd-HHmmss')) }
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+$OutDir = Resolve-ProbeOutDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'divider-onscreen' -OutDir $OutDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_PERF'

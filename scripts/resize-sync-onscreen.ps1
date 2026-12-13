@@ -139,7 +139,8 @@ function Exit-Verdict {
 if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit 2 }
 if (-not (Test-Path $Spike)) { "SETUP FAIL: $Spike not found - zig build comp-spike -Doptimize=Debug"; exit 2 }
 
-if (-not $OutDir) { $OutDir = Join-Path $env:TEMP "ghoztty-resize-sync-$PID" }
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+$OutDir = Resolve-ProbeOutDir -RepoPath (Join-Path $PSScriptRoot '..') -Name 'resize-sync' -OutDir $OutDir
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_DEBUG_GHOST', 'GHOZTTY_TEST_NO_OCCLUSION', 'GHOZTTY_RESIZE_TRACE'

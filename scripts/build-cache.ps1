@@ -20,6 +20,11 @@
               test binaries), because the other window or the other loop lane
               may be mid-build (T1061); `-IgnoreBusy` overrides.
       clear   Clear now, whatever the numbers say.
+      temp-archive
+              MOVE film/probe output dirs older than a day (t<id>-*, the
+              old ghoztty-*-onscreen defaults) out of %TEMP% to
+              <repo drive>:\ghoztty-temp-archive\<date> (T4327). sweep does
+              this itself when the %TEMP% drive is critically full.
       scratch List every stale scratch directory (leftover `zig-out-*` copies
               and our own dirs under a cache) with its size, when it was first
               seen, and which tracked scripts still name it. Unreferenced ones
@@ -63,7 +68,7 @@
 #>
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('check', 'sweep', 'clear', 'scratch')]
+    [ValidateSet('check', 'sweep', 'clear', 'scratch', 'temp-archive')]
     [string]$Action = 'check',
 
     [string]$Repo,
@@ -92,7 +97,12 @@ param(
     [string[]]$ZigName = @('zig.exe'),
     [switch]$Json,
     # How long `sweep` keeps announcing a scratch dir after first seeing it.
-    [double]$ScratchNewHours = 24
+    [double]$ScratchNewHours = 24,
+    # The %TEMP% whose film/probe output is named and archived (T4327). Only a
+    # harness changes it.
+    [string]$TempPath = $env:TEMP,
+    # Where temp-archive moves that output. Default <repo drive>:\ghoztty-temp-archive.
+    [string]$ArchiveRoot
 )
 
 $ErrorActionPreference = 'Stop'
@@ -101,6 +111,20 @@ if (-not $Repo) { $Repo = Split-Path -Parent $PSScriptRoot }
 . (Join-Path $PSScriptRoot 'lib\BuildCache.ps1')
 # Get-TornPackage: the integrity half of the cache question (T1436).
 . (Join-Path $PSScriptRoot 'lib\CacheHeal.ps1')
+# Get-/Move-TempProbeOutput: film output a turn left in %TEMP% (T4327).
+. (Join-Path $PSScriptRoot 'lib\ScratchDir.ps1')
+if (-not $ArchiveRoot) { $ArchiveRoot = Get-TempArchiveRoot -RepoPath $Repo }
+
+# T4327: MOVE (never delete) film/probe output older than a day out of %TEMP%
+# onto the repo drive. Reversible, so the claim's sweep runs it on its own when
+# the system drive is critically full, and offers it when merely low.
+if ($Action -eq 'temp-archive') {
+    $items = @(Get-TempProbeOutput -TempPath $TempPath)
+    if ($items.Count -eq 0) { Write-Host 'temp-archive: no film/probe output older than a day in %TEMP%'; exit 0 }
+    $r = Move-TempProbeOutput -Items $items -ArchiveRoot $ArchiveRoot
+    Write-Host ("temp-archive: moved {0} dir(s), {1:N1} GB, to {2}; {3} failed" -f $r.Moved, ($r.Bytes / 1GB), $r.Dest, $r.Failed)
+    exit 0
+}
 
 if (-not $CacheDir -or $CacheDir.Count -eq 0) {
     $CacheDir = @(
@@ -293,6 +317,25 @@ if (-not $didClear -and $tornGen.Count -gt 0) {
 # heads-up rather than an outage.
 if ($tempState.Low -or -not $tempState.Redirected) {
     Write-Host "  $($tempState.Summary)"
+}
+
+# T4327: when the system drive is low, name what OUR runs left in %TEMP% and
+# the command that moves it; when it is critical, the claim's sweep moves it
+# itself (a move is reversible, unlike the deletes this script never does
+# outside a cache).
+if ($tempState.Low -and $Action -ne 'clear' -and -not $Json) {
+    $probeOut = @(Get-TempProbeOutput -TempPath $TempPath)
+    if ($probeOut.Count -gt 0) {
+        $gb = ($probeOut | Measure-Object Bytes -Sum).Sum / 1GB
+        $names = ($probeOut | Sort-Object Bytes -Descending | Select-Object -First 4 | ForEach-Object { $_.Name }) -join ', '
+        Write-Host ("  TEMP FILM OUTPUT: {0} dir(s), {1:N1} GB of film/probe output older than a day in %TEMP% ({2}{3})" -f $probeOut.Count, $gb, $names, $(if ($probeOut.Count -gt 4) { ', ...' } else { '' }))
+        if ($tempState.Critical -and $Action -eq 'sweep') {
+            $r = Move-TempProbeOutput -Items $probeOut -ArchiveRoot $ArchiveRoot
+            Write-Host ("    moved {0} of them ({1:N1} GB) to {2}; {3} failed" -f $r.Moved, ($r.Bytes / 1GB), $r.Dest, $r.Failed)
+        } else {
+            Write-Host "    move them to $ArchiveRoot (reversible): powershell -NoProfile -File scripts\build-cache.ps1 temp-archive"
+        }
+    }
 }
 
 if ($Action -ne 'clear') {

@@ -15,7 +15,11 @@
        scratch root, both survive. NEGATIVE control: a large -Keep prunes
        nothing, so B's deletions are the pruning and not some other cause.
     C. An unsafe name or tag (a path separator, '..') is refused.
-    D. Both probe scripts take their default from it, not from %TEMP%.
+    D. Every film probe resolves -OutDir through Resolve-ProbeOutDir (T4327).
+    E. A turn-chosen -OutDir under %TEMP% on the system drive is redirected to
+       the repo drive; an existing dir of films (a re-score) is not.
+    F. Get-/Move-TempProbeOutput name and MOVE only old film output.
+    G. build-cache.ps1 names it on a low drive and temp-archive moves it.
 
   Works in a throwaway fake repo under this repo's temp\, never in %TEMP%.
   No exe, no window. ASCII-only by design.
@@ -29,6 +33,7 @@ $ErrorActionPreference = 'Stop'
 
 $script:passes = 0
 $script:failures = 0
+$script:skipped = 0
 function Assert($name, $cond, $detail = '') {
     if ($cond) {
         "  PASS $name"
@@ -94,12 +99,81 @@ try {
     Assert 'C2 a tag with a path separator is refused' $threw ''
 
     ''
-    '-- D. the probes use it'
-    foreach ($s in 'scripts\comp-glide-hold-onscreen.ps1', 'scripts\comp-present-glide.ps1') {
-        $text = [System.IO.File]::ReadAllText((Join-Path $repo $s))
-        Assert "D1 $s takes its default -OutDir from Resolve-RepoScratchDir" ($text -match 'OutDir\s*=\s*Resolve-RepoScratchDir') ''
-        Assert "D2 $s no longer defaults -OutDir into %TEMP%" ($text -notmatch 'OutDir\s*=\s*Join-Path\s+\$env:TEMP') ''
+    '-- D. every film probe resolves -OutDir through Resolve-ProbeOutDir (T4327)'
+    $probes = @(Get-ChildItem -LiteralPath (Join-Path $repo 'scripts') -Filter '*-onscreen.ps1' |
+        Where-Object { [System.IO.File]::ReadAllText($_.FullName) -match '\[string\]\$OutDir' })
+    $probes += Get-Item -LiteralPath (Join-Path $repo 'scripts\comp-present-glide.ps1')
+    Assert 'D0 the probe set is the one T4327 measured (17 onscreen + present-glide)' ($probes.Count -ge 18) "found $($probes.Count)"
+    $bad = @()
+    foreach ($s in $probes) {
+        $text = [System.IO.File]::ReadAllText($s.FullName)
+        if ($text -notmatch 'OutDir\s*=\s*Resolve-ProbeOutDir\b') { $bad += "$($s.Name): no Resolve-ProbeOutDir" }
+        if ($text -match 'OutDir\s*=\s*Join-Path\s+\$env:TEMP') { $bad += "$($s.Name): defaults into %TEMP%" }
     }
+    Assert 'D1 each takes -OutDir from Resolve-ProbeOutDir and none defaults into %TEMP%' ($bad.Count -eq 0) ($bad -join '; ')
+
+    ''
+    '-- E. Resolve-ProbeOutDir: a turn-chosen dir under %TEMP% is redirected'
+    # A fake %TEMP% on the system drive (tiny), the fake repo on the repo drive.
+    $sysTemp = Join-Path ([System.IO.Path]::GetTempPath()) "scratch-dir-faketemp-$PID"
+    New-Item -ItemType Directory -Path $sysTemp -Force | Out-Null
+    $sameDrive = (Split-Path -Qualifier $sysTemp) -eq (Split-Path -Qualifier $fake)
+    if ($sameDrive) {
+        '  SKIP E1-E4: %TEMP% and the repo share a drive here, so there is nothing to redirect'
+        $script:skipped += 4
+    } else {
+        $asked = Join-Path $sysTemp 't9999-film-123'
+        $got = Resolve-ProbeOutDir -RepoPath $fake -Name 'film' -OutDir $asked -TempPath $sysTemp -Quiet
+        Assert 'E1 a new dir under %TEMP% lands under <repo>\temp\scratch with its own leaf' ($got -eq (Join-Path $root 't9999-film-123')) "got $got"
+        Assert 'E2 and nothing was created under %TEMP%' (-not (Test-Path -LiteralPath $asked)) ''
+        $existing = Join-Path $sysTemp 't9999-old-films'
+        New-Item -ItemType Directory -Path $existing -Force | Out-Null
+        Set-Content -LiteralPath (Join-Path $existing 'f0001.bmp') -Value 'x' -Encoding ascii
+        $got = Resolve-ProbeOutDir -RepoPath $fake -Name 'film' -OutDir $existing -TempPath $sysTemp -Quiet
+        Assert 'E3 NEGATIVE control: an existing dir holding films (a re-score) is used as given' ($got -eq $existing) "got $got"
+        $elsewhere = Join-Path $repo "temp\scratch-dir-elsewhere-$PID"
+        $got = Resolve-ProbeOutDir -RepoPath $fake -Name 'film' -OutDir $elsewhere -TempPath $sysTemp -Quiet
+        Assert 'E4 a dir outside %TEMP% is used as given' ($got -eq $elsewhere) "got $got"
+        Remove-Item -LiteralPath $elsewhere -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    $got = Resolve-ProbeOutDir -RepoPath $fake -Name 'film' -TempPath $sysTemp
+    Assert 'E5 no -OutDir still means Resolve-RepoScratchDir' ($got -eq (Join-Path $root "film-$PID")) "got $got"
+
+    ''
+    '-- F. Get-/Move-TempProbeOutput: name and MOVE what runs left in %TEMP%'
+    Get-ChildItem -LiteralPath $sysTemp -Force | Remove-Item -Recurse -Force
+    New-Aged (Join-Path $sysTemp 't1234-film-1') (60 * 30)
+    New-Aged (Join-Path $sysTemp 'ghoztty-hero-glide-77') (60 * 30)
+    New-Aged (Join-Path $sysTemp 't1234-fresh-2') 10
+    New-Aged (Join-Path $sysTemp 'someone-elses-dir') (60 * 30)
+    New-Aged (Join-Path $sysTemp 'ghoztty-upgrade-state') (60 * 30)
+    $found = @(Get-TempProbeOutput -TempPath $sysTemp)
+    $names = @($found | ForEach-Object { $_.Name } | Sort-Object)
+    Assert 'F1 the old t<id>-* and old probe-default dirs are named' (($names -join ',') -eq 'ghoztty-hero-glide-77,t1234-film-1') "got $($names -join ',')"
+    Assert 'F2 sizes are measured' (@($found | Where-Object { $_.Bytes -gt 0 }).Count -eq 2) ''
+    $arch = Join-Path $fake 'archive'
+    $r = Move-TempProbeOutput -Items $found -ArchiveRoot $arch
+    Assert 'F3 both were moved, none failed' ($r.Moved -eq 2 -and $r.Failed -eq 0) "moved $($r.Moved) failed $($r.Failed)"
+    Assert 'F4 the frames arrived intact under <archive>\<date>\<name>' ((Test-Path -LiteralPath (Join-Path $r.Dest 't1234-film-1\f0001.bmp')) -and (Test-Path -LiteralPath (Join-Path $r.Dest 'ghoztty-hero-glide-77\f0001.bmp'))) ''
+    Assert 'F5 and are gone from %TEMP%' (-not (Test-Path -LiteralPath (Join-Path $sysTemp 't1234-film-1')) -and -not (Test-Path -LiteralPath (Join-Path $sysTemp 'ghoztty-hero-glide-77'))) ''
+    Assert 'F6 NEGATIVE controls: a fresh run, a stranger''s dir and a non-film ghoztty dir stay' ((Test-Path -LiteralPath (Join-Path $sysTemp 't1234-fresh-2')) -and (Test-Path -LiteralPath (Join-Path $sysTemp 'someone-elses-dir')) -and (Test-Path -LiteralPath (Join-Path $sysTemp 'ghoztty-upgrade-state'))) ''
+    $r2 = Move-TempProbeOutput -Items @([pscustomobject]@{ Name = 'someone-elses-dir'; Path = (Join-Path $sysTemp 'someone-elses-dir'); Bytes = 1 }) -ArchiveRoot $arch
+    Assert 'F7 a name outside the pattern is refused even when passed in' ($r2.Moved -eq 0 -and (Test-Path -LiteralPath (Join-Path $sysTemp 'someone-elses-dir'))) ''
+
+    ''
+    '-- G. the claim names them and offers the move'
+    New-Aged (Join-Path $sysTemp 't1234-film-3') (60 * 30)
+    $bc = & powershell -NoProfile -File (Join-Path $repo 'scripts\build-cache.ps1') check -Repo $repo -TempPath $sysTemp -ArchiveRoot $arch 2>&1 | ForEach-Object { "$_" } | Out-String
+    $sysFree = (Get-PSDrive -Name ((Split-Path -Qualifier $sysTemp).TrimEnd(':'))).Free / 1GB
+    if ($sysFree -gt 10) {
+        '  SKIP G1-G2: the system drive is not low here, so the claim stays quiet by design'
+        $script:skipped += 2
+    } else {
+        Assert 'G1 a low system drive names the film output' ($bc -match 'TEMP FILM OUTPUT: 1 dir\(s\).*t1234-film-3') $bc
+        Assert 'G2 and offers the temp-archive move, without running it on check' (($bc -match 'build-cache\.ps1 temp-archive') -and (Test-Path -LiteralPath (Join-Path $sysTemp 't1234-film-3'))) ''
+    }
+    $ta = & powershell -NoProfile -File (Join-Path $repo 'scripts\build-cache.ps1') temp-archive -Repo $repo -TempPath $sysTemp -ArchiveRoot $arch 2>&1 | ForEach-Object { "$_" } | Out-String
+    Assert 'G3 temp-archive moves it' (($ta -match 'moved 1 dir') -and -not (Test-Path -LiteralPath (Join-Path $sysTemp 't1234-film-3'))) $ta
 
     Complete-TestBody
 }
@@ -107,7 +181,7 @@ finally {
     foreach ($p in (Join-Path $fake 'temp\scratch\film-junction')) {
         if (Test-Path -LiteralPath $p) { & cmd.exe /d /c rmdir $p | Out-Null }
     }
-    foreach ($p in $fake, $outside) {
+    foreach ($p in $fake, $outside, $sysTemp) {
         if (Test-Path -LiteralPath $p) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
     }
 }
@@ -118,4 +192,4 @@ if ($script:failures -eq 0) {
 }
 
 ''
-Write-TestVerdict -Label 'T3937 SCRATCH-DIR' -Pass $script:passes -Fail $script:failures
+Write-TestVerdict -Label 'T3937 SCRATCH-DIR' -Pass $script:passes -Fail $script:failures -Skipped $script:skipped

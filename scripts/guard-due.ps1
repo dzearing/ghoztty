@@ -7220,12 +7220,14 @@ $GuardTable = @(
     # state; its coverage math is the part that can silently lie.
     # The probes' film directories (T3937): pruning is a delete, so the rule
     # that decides what it may delete is the part that can silently lie.
+    # T4327 adds the %TEMP% redirect and the claim's temp-archive move.
     [pscustomobject]@{
         Name   = 'scratch-dir'
         Script = 'test\win32\scratch-dir.ps1'
         Stamp  = 'test\win32\scratch-dir.stamp.json'
         Covers = @(
             'scripts\lib\ScratchDir.ps1',
+            'scripts\build-cache.ps1',
             'scripts\comp-glide-hold-onscreen.ps1',
             'scripts\comp-present-glide.ps1',
             'test\win32\scratch-dir.ps1'
