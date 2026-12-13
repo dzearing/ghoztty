@@ -1,19 +1,19 @@
 {
     "guard":  "frame-lab-report",
     "script":  "test/win32/frame-lab-report.ps1",
-    "generated":  "2026-12-12T00:29:32-08:00",
-    "commit":  "263ee51cb2",
+    "generated":  "2026-12-12T22:40:47-08:00",
+    "commit":  "4347687638",
     "uncommitted":  [
                         "test/win32/lib/FrameLabCatalogue.ps1"
                     ],
     "files":  {
                   "test/win32/frame-lab-report.ps1":  "9f7ce85fc50f0d79f3f521a26ba353736e3afea07cb1b2c3e983ee12d824edf6",
-                  "test/win32/lib/FrameLabCatalogue.ps1":  "d82386713f3ee340f07263c54edf83537dbe13fb40829ae279f211ffc51a6ecd",
+                  "test/win32/lib/FrameLabCatalogue.ps1":  "44d20a445230024b65900d274f960648ef8311ec33db01e2f80dae0ba9d83168",
                   "test/win32/lib/FrameLabReport.ps1":  "d3c89bb56907c80ce0a3723404653f776692c06de3daa9f295eb599c4ef1c33a"
               },
     "code":  {
                  "test/win32/frame-lab-report.ps1":  "code1:19772cfa1a48d74911b1d71503a1d5001c757f6a801130eb664f69bed1769fb4",
-                 "test/win32/lib/FrameLabCatalogue.ps1":  "code1:b49699fb06df05aef203dd222b70d29281189368ef99db799ca1a7249a3801f8",
+                 "test/win32/lib/FrameLabCatalogue.ps1":  "code1:353ed266de91888262bbd5b257cde9e49a038e7093a0b7f584082fb92724232e",
                  "test/win32/lib/FrameLabReport.ps1":  "code1:665cde31874d35c4bc5089bc6f3a6f6844cebfa0d24fda60ef6b299633e691e2"
              }
 }
