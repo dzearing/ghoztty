@@ -129,6 +129,12 @@ pub fn isColorSettingChange(lparam: isize) bool {
 /// blits of one row (T205), and re-entering their painters from a notification
 /// handler would run them outside the `WM_PAINT` ordering they were written
 /// for.
+///
+/// And every LAYERED descendant again, on its own (T4331): a parent's
+/// `RDW_ALLCHILDREN` does not cross into a child that has its own layer -
+/// measured on the composition viewer, whose host takes an opaque layer for
+/// the card mirror (T4084): the top-level redraw repainted nothing under the
+/// host, the same redraw aimed at the host repainted its contents card.
 pub fn repaintForColorChange(hwnd: w32.HWND) void {
     invalidate();
     _ = w32.RedrawWindow(
@@ -137,6 +143,33 @@ pub fn repaintForColorChange(hwnd: w32.HWND) void {
         null,
         w32.RDW_INVALIDATE | w32.RDW_ERASE | w32.RDW_ALLCHILDREN,
     );
+    _ = w32.EnumChildWindows(hwnd, &redrawIfLayered, 0);
+}
+
+/// `EnumChildWindows` visitor for `repaintForColorChange` (T4331): visits
+/// every descendant, so a layered window nested under another is reached too.
+fn redrawIfLayered(child: w32.HWND, _: isize) callconv(.winapi) i32 {
+    const ex: u32 = @bitCast(w32.GetWindowLongW(child, w32.GWL_EXSTYLE));
+    if (needsOwnRedraw(ex)) _ = w32.RedrawWindow(
+        child,
+        null,
+        null,
+        w32.RDW_INVALIDATE | w32.RDW_ERASE | w32.RDW_ALLCHILDREN,
+    );
+    return 1;
+}
+
+/// Whether a descendant with extended style `ex` is out of its parent's
+/// `RDW_ALLCHILDREN` reach and needs a redraw of its own (T4331).
+pub fn needsOwnRedraw(ex: u32) bool {
+    return ex & w32.WS_EX_LAYERED != 0;
+}
+
+test "needsOwnRedraw: only a layered descendant is redrawn on its own (T4331)" {
+    try std.testing.expect(needsOwnRedraw(w32.WS_EX_LAYERED));
+    try std.testing.expect(needsOwnRedraw(w32.WS_EX_LAYERED | 0x100));
+    try std.testing.expect(!needsOwnRedraw(0));
+    try std.testing.expect(!needsOwnRedraw(0x100));
 }
 
 /// Read `HKCU\...\Themes\Personalize\AppsUseLightTheme`. True when the system

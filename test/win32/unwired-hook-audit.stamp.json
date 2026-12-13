@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-13T08:50:30-08:00",
-    "commit":  "2fc6618e22",
+    "generated":  "2026-12-13T09:25:09-08:00",
+    "commit":  "a4d22a1bd7",
     "uncommitted":  [
 
                     ],
@@ -591,7 +591,7 @@
                   "src/apprt/win32/surface_reap.zig":  "ba55e7ecb6cec9383f704064427889dc276ac8dff7e46844f8a4a790e6b586e9",
                   "src/apprt/win32/surface_sticky.zig":  "c25eb6dd3f469d6fac4435d71781c9d82c5bcb8c096b43d46297264319da17df",
                   "src/apprt/win32/surface_window_role.zig":  "5af08d4834c92f03c30c4a642d598f21e7961c8bf976b63c55d91f90bf652528",
-                  "src/apprt/win32/system_colors.zig":  "4c564817c7cd416415153953d0cfe7183adba2003631ad1848f02205cf003402",
+                  "src/apprt/win32/system_colors.zig":  "d43e824dee4369af6cae06d5332dcfca07dc5dd3fdfc197dcf01b817babd6df8",
                   "src/apprt/win32/tab_color.zig":  "ee99fbcd94d862893aa21d4bcd3c3f7f393bcb56efd94d9061a4697971973063",
                   "src/apprt/win32/tab_shape.zig":  "e464dc2c2802550de94229051e1576e343b175039010ba8ae6ea537a9643a837",
                   "src/apprt/win32/tab_strip_layout.zig":  "5e15e2736dbf855f372a3e76b101140f502031816e4019b233f2282b297e7894",
