@@ -1,15 +1,15 @@
 {
     "guard":  "pane-stack-slide",
     "script":  "test/win32/pane-stack-slide.ps1",
-    "generated":  "2026-12-12T17:38:21-08:00",
-    "commit":  "122e17270b",
+    "generated":  "2026-12-12T18:46:14-08:00",
+    "commit":  "8b4245a7f3",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_grid.zig":  "ef6e21fedc08bb415d3115d51cefbed1512c741fbd74bd0dcd0d2b37bf2599f1",
                   "src/apprt/win32/pane_stack_slide.zig":  "061e6f83b104b70a57f0deafd11015adf7cd002f6f0e2227563500b1f5371870",
-                  "src/apprt/win32/Window.zig":  "13224e07b6657a57b5b4affe715a49b9998f657cd151e428ef9cf000fd13fc0c",
+                  "src/apprt/win32/Window.zig":  "2fa7483ec9793bc526fc63aa4f79f3d7aa772234fa2a57424192b2717d1621c0",
                   "test/win32/pane-stack-slide.ps1":  "66301ec5e15c5858966d5fb8b9f9bf3eeaf6fadbd2d64b56345ab0f934332680"
               },
     "code":  {

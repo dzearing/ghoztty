@@ -1,3 +1,4 @@
+# @timing-sensitive - claim B waits a bounded time for the strip's drop preview to appear, and box load from scripts beside it missed that bound on 2026-12-12 (T4315's due run; green alone, 81 assertions), so it runs with nothing beside it (scripts/acceptance-parallel.ps1, T1960).
 # T1537 acceptance: a pane dragged onto the TAB STRIP becomes a tab of its
 # own, and resting on a tab button carries the drag into that tab.
 #

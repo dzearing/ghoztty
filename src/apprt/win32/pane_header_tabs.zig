@@ -174,7 +174,9 @@ pub fn layout(m: Metrics, strip: Rect, title_px: []const i32, out: []Tab) []Tab 
     return out[0..n];
 }
 
-fn tabParts(m: Metrics, box: Rect) Tab {
+/// A tab's parts laid out in `box` - a laid-out tab's, or one a drop slot
+/// slides aside (T4315).
+pub fn tabParts(m: Metrics, box: Rect) Tab {
     const close_right = box.right - m.trail;
     const close = centered(box, close_right - m.close, m.close);
     const dot_right = close.left - m.gap;

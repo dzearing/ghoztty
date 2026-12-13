@@ -1,11 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-12T17:45:34-08:00",
-    "commit":  "122e17270b",
+    "generated":  "2026-12-12T18:54:01-08:00",
+    "commit":  "8b4245a7f3",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-drag.ps1",
-                        "test/win32/pane-tab-drop.ps1"
+                        "test/win32/pane-tab-drop.ps1",
+                        "test/win32/rearrange-tab-drop.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -366,7 +366,7 @@
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
                   "test/win32/pane-stack-unfold.ps1":  "6b1da9d375040a1c6d650eb3eacdcb4e7cf15573bc7185495457a8ae7548e80d",
-                  "test/win32/pane-tab-drop.ps1":  "5d6d4ebef30019924efc5bcede7974b8a6ae8bd547622ef2e86bd2830275d212",
+                  "test/win32/pane-tab-drop.ps1":  "48872a7c2ecc9e2a3de7cd304ba33c539fc99f7d668f6e771551fbc4cd183842",
                   "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af",
                   "test/win32/pane-tab-split.ps1":  "f2a7177333e78c8ceac440767902187a023cc737d084b2233ee7b2dd98fea4e4",
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
@@ -405,7 +405,7 @@
                   "test/win32/rearrange-noop-drop.ps1":  "53bbbd9eec0e4f404b76a263c8d43603f999f7bfd7e632cb9f15808415877888",
                   "test/win32/rearrange-restore.ps1":  "d792ebb60ea50180a6d07c20eacd6f8142615769a9e5c2c4184a3a7387e41200",
                   "test/win32/rearrange-session-drop.ps1":  "a1c956873be1e622359375a26f6a68948a47d4ee57a700c47a1ea54f9b9bec0a",
-                  "test/win32/rearrange-tab-drop.ps1":  "3481066c2100ef71731368fe8ca02bf77846594541992995295334d0612b55fc",
+                  "test/win32/rearrange-tab-drop.ps1":  "12485ca849959fab1087d6dfc72b8de3ef5bd7220fddfdd1675ed9f118ff9fff",
                   "test/win32/rearrange-undo.ps1":  "3d0b8471916a4521adc0041c34b000819593aa5edf3d9b7ab533fee40b577559",
                   "test/win32/rearrange-viewer.ps1":  "ee522f1930125af3207f34809aaf274f7d85e981e312a7cf575e1580d4c6a9ff",
                   "test/win32/rearrange-window-drop.ps1":  "31a055d1be52f86c2392f3375920d2c55e2b3f99a05f7bd78155f88b3853e964",

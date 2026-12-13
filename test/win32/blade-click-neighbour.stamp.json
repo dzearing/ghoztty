@@ -1,15 +1,15 @@
 {
     "guard":  "blade-click-neighbour",
     "script":  "test/win32/blade-click-neighbour.ps1",
-    "generated":  "2026-12-12T17:39:00-08:00",
-    "commit":  "122e17270b",
+    "generated":  "2026-12-12T18:46:54-08:00",
+    "commit":  "8b4245a7f3",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_state.zig":  "e3087d45b99e3a09eb31c6022d285f91114895b601b0d60ab24b48a9a3bcff51",
                   "src/apprt/win32/ViewerPane.zig":  "852984c46b991e2154f9578625e46eaa0c56041f47c4e6cae5e33fe4da76d5f1",
-                  "src/apprt/win32/Window.zig":  "13224e07b6657a57b5b4affe715a49b9998f657cd151e428ef9cf000fd13fc0c",
+                  "src/apprt/win32/Window.zig":  "2fa7483ec9793bc526fc63aa4f79f3d7aa772234fa2a57424192b2717d1621c0",
                   "test/win32/blade-click-neighbour.ps1":  "c08e9f99aeab1b37a262d84d85e6730a5c33c77eab34c6f0b7f8f4ca18d312c0"
               },
     "code":  {

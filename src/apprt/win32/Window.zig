@@ -219,6 +219,8 @@ const desk_fade = @import("desk_fade.zig");
 const chrome_glass = @import("chrome_glass.zig");
 const rearrange_header = @import("rearrange_header.zig");
 const pane_header_tabs = @import("pane_header_tabs.zig");
+const header_drop_slot = @import("header_drop_slot.zig");
+const dashed_well_dc = @import("dashed_well_dc.zig");
 const pane_header_menu = @import("pane_header_menu.zig");
 const pane_minimize = @import("pane_minimize.zig");
 const pane_drop = @import("pane_drop.zig");
@@ -453,6 +455,11 @@ const PARKED_RELAYOUT_TIMER_ID: usize = 0x5052; // 'PR'
 /// window from one with another gradient. In `window_timer_ids`: the fade is
 /// the workspace on show's, and a switch mid-fade ends it.
 const DESK_FADE_TIMER_ID: usize = 0x4446; // 'DF'
+/// A pane header's drop slot opening, moving or closing (T4315,
+/// `header_drop_slot.slide_ms`): steps every `header_drop_slot.frame_ms`
+/// while a slot moves. In `window_timer_ids`: the slots are the workspace on
+/// show's.
+const HEADER_SLOT_TIMER_ID: usize = 0x4844; // 'HD'
 
 pub const SIDEBAR_SYNC_MS: u32 = 250;
 pub const HERO_SLIDE_MS: f32 = 350.0;
@@ -557,6 +564,13 @@ rearrange_hover: ?RearrangeHover = null,
 /// pane header until the button comes back up (or the capture is taken away),
 /// and `active` only once the pointer has travelled past the click threshold.
 rearrange_drag: ?RearrangeDrag = null,
+
+/// The drop slots open in this window's pane headers (T4315, Mac
+/// `PaneHeaderTabSlot`): the one a pane dragged over a header opens, and one
+/// still closing in the header the pointer just left. Set by the drag's
+/// window (which may be another window) on every move, cleared when any drag
+/// ends.
+header_slots: [2]?HeaderSlot = .{ null, null },
 
 /// The layered popup that previews where a dragged pane would land (T1531).
 /// Created on the first drag this window sees and destroyed with the window,
@@ -6544,7 +6558,11 @@ fn dropHeaders(win: *Window, slots: []const PaneSlot, origin: w32.POINT, gap: Ga
         const first = nt;
         if (ht.n == 0) {
             if (nt >= gap.header_tabs.len) break;
-            const st = rearrange_header.tabStrip(l, win.rearrangeMetrics());
+            // Its title, as the tab it shows while a slot is open beside it
+            // (T4315): the drop index is read against the tab the user sees.
+            var one: [1]header_drop_slot.Rect = undefined;
+            _ = win.headerRestTabsIn(slot.view, l, &one) orelse continue;
+            const st = one[0];
             gap.header_tabs[nt] = toDropRect(.{ .left = st.left, .top = st.top, .right = st.right, .bottom = st.bottom }, origin);
             gap.header_ids[nt] = slot.view.paneId();
             nt += 1;
@@ -7016,6 +7034,27 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
         d.highlight = null;
     };
     self.noteSidebarsDrag(d, point.y);
+    // A header drop shows where it lands by the header opening a slot the
+    // size of the tab the pane will be, the tabs sliding aside (T4315, Mac
+    // `PaneHeaderTabSlot`), not a caret. One slot per header: every other
+    // window the drag can reach closes any it shows.
+    {
+        var slot_win: ?*Window = null;
+        var slot_place: ?*PaneView = null;
+        var slot_index: usize = 0;
+        if (d.drop != null) if (target) |t| if (t == .tab) {
+            const dest = d.dest orelse self;
+            if (dest.tab_count > 0) if (dest.paneById(dest.active_tab, t.tab.anchor)) |pv| {
+                slot_win = dest;
+                slot_place = pv;
+                slot_index = t.tab.index;
+            };
+        };
+        for (cand_windows[0..n]) |win| win.noteHeaderSlot(if (win == slot_win) slot_place else null, slot_index, d.view);
+        if (slot_place != null) if (d.highlight) |hl| if (hl.kind == .tab_slot) {
+            d.highlight = null;
+        };
+    }
     if (d.highlight) |hl| self.showDropPreview(hl, over_other_window) else self.hideDropPreview();
 
     // The dwell (T1537): resting on a tab button opens that tab so the drag
@@ -7297,6 +7336,11 @@ fn endRearrangeDrag(self: *Window, commit: bool) void {
     // this.
     self.rearrange_drag = null;
     self.hideDropPreview();
+    // Every header slot the drag opened goes with it (T4315), in whichever
+    // window it was: the drop lays its place out anew, a cancel leaves the
+    // tabs where they rest. The slots name the dragged pane, so none may
+    // outlive the drag.
+    for (self.app.windows.items) |win| win.clearHeaderSlots();
     // The tab the drag was dwelling on goes dark with the drag (T1541).
     self.unlightDwell(&d);
     if (self.drag_ghost) |g| g.hide();
@@ -8436,7 +8480,7 @@ const window_timer_ids = [_]usize{
     SIDEBAR_SYNC_TIMER_ID,   FULLSCREEN_POLL_TIMER_ID,   STACK_SLIDE_TIMER_ID,
     DRAG_QUIET_TIMER_ID,     COMP_DRAG_TIMER_ID,         RESIZE_TRACE_FLUSH_TIMER_ID,
     SIZE_BURST_TIMER_ID,     HELD_TITLE_TIMER_ID,        RESIZE_OVERLAY_TIMER_ID,
-    DESK_FADE_TIMER_ID,      chrome_comp.IdleTrim.timer_id,
+    DESK_FADE_TIMER_ID,      chrome_comp.IdleTrim.timer_id, HEADER_SLOT_TIMER_ID,
 };
 
 /// The state that belongs to the top-level HWND, not to the workspace on it:
@@ -18470,9 +18514,14 @@ fn paintPaneHeaderContent(
     // and title; the (i), ... and close stay the header's.
     var ht: HeaderTabs = .{};
     self.paneHeaderTabs(view, l, &ht);
+    // A pane dragged over this header (T4315): its tabs where the drop slot
+    // has slid them - a lone place's title as a tab - and the slot among them.
+    var slot_strip: header_drop_slot.Strip = undefined;
+    const slot = self.headerSlotTabs(view, &ht, &slot_strip);
     if (ht.n > 0) {
         self.recordPaneHeaderText(view, text);
         self.paintPaneHeaderTabs(hdc, view, &ht, pal, ib, look, band_rgb);
+        if (slot) |s| self.paintHeaderSlot(hdc, s.dragged, slot_strip.slot, pal, band_rgb);
     } else if (!(text.favicon != null and paintPaneHeaderFavicon(hdc, l.grip, text.favicon.?, text.favicon_px)))
         sidebar_symbol_dc.paint(
             hdc,
@@ -19214,6 +19263,250 @@ fn measureHeaderTabTitle(self: *Window, view: *PaneView) i32 {
     var size: w32.SIZE = undefined;
     if (w32.GetTextExtentPoint32W(hdc, &wide, @intCast(n), &size) == 0) return 0;
     return size.cx;
+}
+
+/// A drop slot in one pane header (T4315, Mac `PaneHeaderTabSlot`): where a
+/// dragged pane would become a tab, the tabs sliding aside for it.
+const HeaderSlot = struct {
+    /// The pane the header is painted for. Compared, never dereferenced
+    /// before it is found again among the panes on show, so a pane closed
+    /// since costs nothing.
+    place: *PaneView,
+    /// The pane being dragged: the slot's glyph and title are its. Alive for
+    /// as long as the slot is - every drag's end clears every window's slots.
+    dragged: *PaneView,
+    /// The index among the place's tabs it is open (or closing) at.
+    index: usize,
+    anim: header_drop_slot.Anim,
+    /// Going back to nothing; dropped when it gets there.
+    closing: bool = false,
+    /// Its arrival at the current index has been logged (the acceptance
+    /// script's oracle: where the slot and the first tab came to rest).
+    settled: bool = false,
+};
+
+fn slotNowMs() u64 {
+    return @intCast(@max(std.time.milliTimestamp(), 0));
+}
+
+/// The tabs of the place `view` is on show in, where they REST, into `out`
+/// (client coordinates), and the strip they run in: what a slot in its header
+/// slides. A lone place's title is its one tab (`header_drop_slot.loneTab`).
+/// Null when `view` wears no header on screen now.
+fn headerRestTabs(self: *Window, view: *PaneView, out: []header_drop_slot.Rect) ?HeaderRest {
+    const l = self.paneHeaderLayoutOf(view) orelse return null;
+    return self.headerRestTabsIn(view, l, out);
+}
+
+const HeaderRest = struct { strip: header_drop_slot.Rect, n: usize };
+
+/// `headerRestTabs` for a header already laid out as `l`.
+fn headerRestTabsIn(self: *Window, view: *PaneView, l: rearrange_header.Layout, out: []header_drop_slot.Rect) ?HeaderRest {
+    const st = rearrange_header.tabStrip(l, self.rearrangeMetrics());
+    const strip: header_drop_slot.Rect = .{ .left = st.left, .top = st.top, .right = st.right, .bottom = st.bottom };
+    var ht: HeaderTabs = .{};
+    self.paneHeaderTabs(view, l, &ht);
+    if (ht.n == 0) {
+        if (out.len == 0) return null;
+        out[0] = header_drop_slot.loneTab(pane_header_tabs.Metrics.forScale(self.scale), strip, self.measureHeaderTabTitle(view));
+        return .{ .strip = strip, .n = 1 };
+    }
+    const n = @min(ht.n, out.len);
+    for (ht.tabs[0..n], 0..) |t, i| out[i] = t.box;
+    return .{ .strip = strip, .n = n };
+}
+
+/// The pane on show whose header stands for `pane`'s place: `pane` itself,
+/// or the tab of its group the header is painted for.
+fn headerShownFor(self: *Window, pane: *PaneView) ?*PaneView {
+    if (self.tab_count == 0) return null;
+    var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
+    const n = self.collectPaneSlots(&slots);
+    for (slots[0..n]) |slot| if (slot.view == pane) return pane;
+    for (slots[0..n]) |slot| if (pane_tabs.sameGroup(slot.view, pane)) return slot.view;
+    return null;
+}
+
+/// Open, move or close this window's header drop slot (T4315): open in the
+/// header of `place`'s place, at `index` among its tabs, for `dragged`; null
+/// closes whatever is open. Called on every drag move, so a slot already
+/// going where it is sent is left alone.
+fn noteHeaderSlot(self: *Window, place: ?*PaneView, index: usize, dragged: *PaneView) void {
+    const now = slotNowMs();
+    const m = pane_header_tabs.Metrics.forScale(self.scale);
+    const shown: ?*PaneView = if (place) |p| self.headerShownFor(p) else null;
+    var rest: [header_drop_slot.max_tabs]header_drop_slot.Rect = undefined;
+    var changed = false;
+    // Every slot not in that header closes: one slot per header, and the
+    // pointer is in one header at a time.
+    for (&self.header_slots) |*e| {
+        const s = if (e.*) |*s| s else continue;
+        if (shown != null and s.place == shown.?) continue;
+        if (s.closing) continue;
+        const r = self.headerRestTabs(s.place, &rest) orelse {
+            e.* = null;
+            changed = true;
+            continue;
+        };
+        s.anim.retarget(header_drop_slot.closedLayout(rest[0..r.n], s.index), now);
+        s.closing = true;
+        changed = true;
+    }
+    if (shown) |sv| open: {
+        const r = self.headerRestTabs(sv, &rest) orelse break :open;
+        const title_px = self.measureHeaderTabTitle(dragged);
+        const open = header_drop_slot.openLayout(m, r.strip, rest[0..r.n], index, header_drop_slot.slotWidth(m, title_px));
+        for (&self.header_slots) |*e| {
+            const s = if (e.*) |*s| s else continue;
+            if (s.place != sv) continue;
+            if (s.index != index or s.closing) {
+                changed = true;
+                s.settled = false;
+            }
+            s.anim.retarget(open, now);
+            s.index = index;
+            s.closing = false;
+            s.dragged = dragged;
+            break :open;
+        }
+        // A new slot: in a free entry, else in place of the other one, which
+        // was only closing.
+        const at: usize = if (self.header_slots[0] == null) 0 else if (self.header_slots[1] == null) 1 else (if (self.header_slots[0].?.closing) 0 else 1);
+        self.header_slots[at] = .{
+            .place = sv,
+            .dragged = dragged,
+            .index = index,
+            .anim = header_drop_slot.Anim.opening(header_drop_slot.closedLayout(rest[0..r.n], index), open, now),
+        };
+        log.info("pane header slot opens pane={s} index={} tabs={} width={}", .{ sv.paneId(), index, r.n, open.slot.width() });
+        changed = true;
+    }
+    if (changed) self.armHeaderSlotClock();
+}
+
+fn armHeaderSlotClock(self: *Window) void {
+    const h = self.hwnd orelse return;
+    _ = w32.SetTimer(h, HEADER_SLOT_TIMER_ID, header_drop_slot.frame_ms, null);
+    self.repaintRearrangeHeaders();
+}
+
+/// One frame of the header slots' motion: repaint, drop a slot that has
+/// closed, and stop the clock once nothing moves.
+fn headerSlotTick(self: *Window) void {
+    const now = slotNowMs();
+    var moving = false;
+    for (&self.header_slots) |*e| {
+        const s = if (e.*) |*s| s else continue;
+        if (!s.anim.done(now)) {
+            moving = true;
+        } else if (s.closing) {
+            log.info("pane header slot closed index={}", .{s.index});
+            e.* = null;
+        } else if (!s.settled) {
+            s.settled = true;
+            const st = s.anim.to;
+            const t0 = if (st.n > 0) st.tabs[0] else st.slot;
+            log.info("pane header slot settled index={} tabs={} slot_left={} slot_right={} slot_top={} slot_bottom={} first_tab_left={} first_tab_right={}", .{
+                s.index,                st.n,
+                st.slot.left,           st.slot.right,
+                st.slot.top,            st.slot.bottom,
+                t0.left,                t0.right,
+            });
+        }
+    }
+    if (!moving) if (self.hwnd) |h| {
+        _ = w32.KillTimer(h, HEADER_SLOT_TIMER_ID);
+    };
+    self.repaintRearrangeHeaders();
+}
+
+/// Every slot gone at once: the drag that opened them ended (the drop lays
+/// the place out anew; a cancel leaves the tabs where they rest).
+fn clearHeaderSlots(self: *Window) void {
+    if (self.header_slots[0] == null and self.header_slots[1] == null) return;
+    self.header_slots = .{ null, null };
+    if (self.hwnd) |h| _ = w32.KillTimer(h, HEADER_SLOT_TIMER_ID);
+    self.repaintRearrangeHeaders();
+}
+
+/// The slot open (or closing) in `view`'s header, drawn where it is now:
+/// `ht` becomes the place's tabs where the slot has slid them - a lone
+/// place's title as a tab - and `out` the whole strip. Null, and `ht`
+/// untouched, when there is none.
+fn headerSlotTabs(self: *Window, view: *PaneView, ht: *HeaderTabs, out: *header_drop_slot.Strip) ?*const HeaderSlot {
+    for (&self.header_slots) |*e| {
+        const s = if (e.*) |*s| s else continue;
+        if (s.place != view) continue;
+        out.* = s.anim.at(slotNowMs());
+        const want: usize = if (ht.n == 0) 1 else ht.n;
+        if (out.n != want) return null;
+        if (ht.n == 0) ht.views[0] = view;
+        const m = pane_header_tabs.Metrics.forScale(self.scale);
+        for (out.tabs[0..out.n], 0..) |box, i| ht.tabs[i] = pane_header_tabs.tabParts(m, box);
+        ht.n = out.n;
+        return s;
+    }
+    return null;
+}
+
+/// The dashed slot itself (T4315, Mac `PaneHeaderTabSlot`): an accent wash
+/// at 12% under a dashed accent outline, the tab's pill shape, with the
+/// dragged pane's glyph and title in secondary ink at 75% - the tab the
+/// pane will be, laid out as one, so the drop moves nothing else.
+fn paintHeaderSlot(
+    self: *Window,
+    hdc: w32.HDC,
+    dragged: *PaneView,
+    box: header_drop_slot.Rect,
+    pal: chrome_theme.Palette,
+    band_rgb: color_math.Rgb,
+) void {
+    if (box.width() <= 0) return;
+    const m = pane_header_tabs.Metrics.forScale(self.scale);
+    const t = pane_header_tabs.tabParts(m, box);
+    const stroke = color_math.mix(band_rgb, pal.accent, header_drop_slot.stroke_mix);
+    dashed_well_dc.paint(self.app.core_app.alloc, hdc, .{ .left = t.pill.left, .top = t.pill.top, .right = t.pill.right, .bottom = t.pill.bottom }, .{
+        .w = 0,
+        .h = 0,
+        .radius = @floatFromInt(m.radius),
+        .line = header_drop_slot.line_dip * self.scale,
+        .on = header_drop_slot.dash_on_dip * self.scale,
+        .off = header_drop_slot.dash_off_dip * self.scale,
+    }, w32.RGB(stroke.r, stroke.g, stroke.b), w32.RGB(pal.accent.r, pal.accent.g, pal.accent.b), header_drop_slot.fill_alpha);
+
+    const ink = color_math.mix(band_rgb, pal.text_secondary, header_drop_slot.content_opacity);
+    const ink_ref = w32.RGB(ink.r, ink.g, ink.b);
+    var label_buf: [512]u8 = undefined;
+    var dir_buf: [512]u8 = undefined;
+    const text = self.paneHeaderText(dragged, &label_buf, &dir_buf);
+    if (!t.glyph.isEmpty()) {
+        const gbox: rearrange_header.Rect = .{ .left = t.glyph.left, .top = t.glyph.top, .right = t.glyph.right, .bottom = t.glyph.bottom };
+        if (!(text.favicon != null and paintPaneHeaderFavicon(hdc, gbox, text.favicon.?, text.favicon_px)))
+            sidebar_symbol_dc.paint(
+                hdc,
+                .{ .left = gbox.left, .top = gbox.top, .right = gbox.right, .bottom = gbox.bottom },
+                PaneSidebar.headerSymbol(dragged),
+                14,
+                self.scale,
+                ink_ref,
+            );
+    }
+    if (t.title.width() > 0) {
+        var wbuf: [256]u16 = undefined;
+        const wlen = std.unicode.utf8ToUtf16Le(&wbuf, text.title[0..@min(text.title.len, 255)]) catch 0;
+        if (wlen > 0) {
+            const old_font = if (self.tab_font) |f| w32.SelectObject(hdc, f) else null;
+            defer if (old_font) |f| {
+                _ = w32.SelectObject(hdc, f);
+            };
+            const old_mode = w32.SetBkMode(hdc, w32.TRANSPARENT);
+            defer _ = w32.SetBkMode(hdc, old_mode);
+            const old_color = w32.SetTextColor(hdc, ink_ref);
+            defer _ = w32.SetTextColor(hdc, old_color);
+            var tr: w32.RECT = .{ .left = t.title.left, .top = t.title.top, .right = t.title.right, .bottom = t.title.bottom };
+            _ = w32.DrawTextW(hdc, &wbuf, @intCast(wlen), &tr, w32.DT_LEFT | w32.DT_VCENTER | w32.DT_SINGLELINE | w32.DT_END_ELLIPSIS | w32.DT_NOPREFIX);
+        }
+    }
 }
 
 /// A click on a tab (T4304, Mac `PaneHeaderCommands.tabClicked`): it goes
@@ -27730,6 +28023,10 @@ pub fn windowWndProc(
             }
             if (wparam == FOCUS_GLOW_TIMER_ID) {
                 window.focusGlowTick();
+                return 0;
+            }
+            if (wparam == HEADER_SLOT_TIMER_ID) {
+                window.headerSlotTick();
                 return 0;
             }
             if (wparam == DESK_FADE_TIMER_ID) {

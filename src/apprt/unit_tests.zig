@@ -542,6 +542,7 @@ test {
     // content-wide tabs capped at 200pt, shrinking in proportion, and what a
     // point on the strip means.
     _ = @import("win32/pane_header_tabs.zig");
+    _ = @import("win32/header_drop_slot.zig");
 
     // Pure win32 pane header ... menu (T4280, Mac PaneHeaderCommands.menu):
     // its rows, their order, enablement and the action each advertises.

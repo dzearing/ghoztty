@@ -12,8 +12,10 @@
 # hidden (T4303), so "it became a tab" is: ONE terminal on show, spanning
 # both panes' old room, and it is the SAME HWND as the dragged pane - and the
 # other pane's HWND still exists, hidden (a tab, not a closed pane). The slot
-# is the drop preview window (`GhozttyDropHighlight`): a narrow caret inside
-# the target header's band, not a wash over the pane.
+# (T4315, Mac `PaneHeaderTabSlot`) is painted by the header itself, so it is
+# read from the app's `pane header slot settled` line: where the slot and the
+# strip's first tab came to rest, in client coordinates - a tab-sized slot in
+# the target header's band, and no `GhozttyDropHighlight` caret popup.
 #
 # The drag is driven by POSTED mouse messages (down / move / up), as every
 # GUI script here is: the app runs on a background desktop where injected
@@ -23,8 +25,10 @@
 # Claims, over one app run (two terminals side by side, L | R):
 #   B) dragged over its OWN header, a lone pane shows no slot, and a release
 #      there changes nothing (Mac: dropped back where it is, nothing happens)
-#   A) dragged over R's header it shows a slot - a caret inside R's header
-#      band - and released there, L becomes a tab of R's place: one terminal
+#   A) dragged over R's header it opens a slot the size of L's tab beside R's
+#      title (shown as a tab); left of the title the slot moves before it and
+#      the title slides right; off the header the slot closes (T4315). Back on
+#      the header and released, L becomes a tab of R's place: one terminal
 #      on show (L's own HWND) across the whole row, R alive and hidden behind
 #      it, and the app logs the tab drop
 #
@@ -146,6 +150,28 @@ function Get-TabCenters {
     return , @([int]($l + ($r - $l) / 4), [int]($l + 3 * ($r - $l) / 4))
 }
 
+# Where the last header drop slot came to rest (T4315's oracle line), on
+# screen: the slot, and the first tab of the strip it slid aside. Null before
+# any slot settled.
+function Get-SlotSettled {
+    if (-not (Test-Path $errlog)) { return $null }
+    $m = @(Select-String -Path $errlog -Pattern 'pane header slot settled index=(\d+) tabs=(\d+) slot_left=(-?\d+) slot_right=(-?\d+) slot_top=(-?\d+) slot_bottom=(-?\d+) first_tab_left=(-?\d+) first_tab_right=(-?\d+)' -ErrorAction SilentlyContinue)
+    if ($m.Count -eq 0) { return $null }
+    $g = $m[$m.Count - 1].Matches[0].Groups
+    $c = Get-TestWindowRect -Window $top -Client
+    return [pscustomobject]@{
+        Count = $m.Count
+        Index = [int]$g[1].Value; Tabs = [int]$g[2].Value
+        Left = [int]$g[3].Value + $c.Left; Right = [int]$g[4].Value + $c.Left
+        Top = [int]$g[5].Value + $c.Top; Bottom = [int]$g[6].Value + $c.Top
+        TabLeft = [int]$g[7].Value + $c.Left; TabRight = [int]$g[8].Value + $c.Left
+    }
+}
+
+function Get-SlotSettledCount {
+    return Get-LogCount 'pane header slot settled index='
+}
+
 # Click the strip at $x on the header band $y: down and up in place, which
 # the app reads as a click on that tab.
 function Send-TabClick([int]$x, [int]$y) {
@@ -215,6 +241,7 @@ try {
     Assert ((Get-DragCursorProp $top) -ne 0) 'B: the header drag is live'
     Start-Sleep -Milliseconds 400  # settle: an ABSENCE is the claim, so this waits out the time a preview takes to appear
     Assert ($null -eq (Get-PreviewRect $appPid)) 'B: a lone pane over its own header shows no slot'
+    Assert ((Get-LogCount 'pane header slot opens') -eq 0) 'B: and its header opens no slot either (T4315)'
     [void](Send-TestMouse -Window $top -Target $top -X $ownX -Y $hy -Action up)
     Start-Sleep -Milliseconds 800  # settle: a no-op release must still be given time to move something, or "nothing moved" proves nothing
     $afterB = Get-Shown $top
@@ -228,15 +255,42 @@ try {
     Assert (Send-TestMouse -Window $top -Target $top -X $gx -Y $hy -Action down) 'A: press on L''s header delivered'
     Assert (Send-TestMouse -Window $top -Target $top -X ($gx + (Get-TestChromeDip -Dip 40 -Scale $scale)) -Y $hy -Action move) 'A: travel past the threshold delivered'
     Start-Sleep -Milliseconds 250  # settle: the travelled move starts the drag before the jump to the other header, as a hand would
+    $settledAt = Get-SlotSettledCount
     Assert (Send-TestMouse -Window $top -Target $top -X $tx -Y $hy -Action move) 'A: move onto R''s header delivered'
-    [void](Wait-Cond { $null -ne (Get-PreviewRect $appPid) } 3000)
-    $pv = Get-PreviewRect $appPid
-    Assert ($null -ne $pv) 'A: over another pane''s header a slot is previewed'
-    if ($pv) {
-        Write-Host ("      slot at {0},{1} {2}x{3}" -f $pv.Left, $pv.Top, $pv.Width, $pv.Height)
-        Assert ($pv.Left -ge $R.Left -and ($pv.Left + $pv.Width) -le ($R.Left + $R.Width)) 'A: the slot is in R''s header, not L''s'
-        Assert ($pv.Top -ge ($R.Top - (Get-TestChromeDip -Dip 48 -Scale $scale)) -and ($pv.Top + $pv.Height) -le ($R.Top + (Get-TestChromeDip -Dip 4 -Scale $scale))) 'A: the slot lies in the header band, not over the pane''s body'
-        Assert ($pv.Width -le (Get-TestChromeDip -Dip 16 -Scale $scale)) "A: the slot is a caret at a seam, not a wash (width $($pv.Width))"
+    # T4315 (Mac `PaneHeaderTabSlot`): the header ITSELF opens a slot the size
+    # of the tab L will be, beside R's title shown as a tab - no caret popup.
+    [void](Wait-Cond { (Get-SlotSettledCount) -gt $settledAt } 3000)
+    $sl = Get-SlotSettled
+    Assert ((Get-SlotSettledCount) -gt $settledAt) 'A: over another pane''s header a slot opens in it and comes to rest'
+    Assert ($null -eq (Get-PreviewRect $appPid)) 'A: no caret popup - the header shows the slot'
+    if ($sl) {
+        Write-Host ("      slot index={0} at {1}..{2} x {3}..{4}; R's title tab {5}..{6}" -f $sl.Index, $sl.Left, $sl.Right, $sl.Top, $sl.Bottom, $sl.TabLeft, $sl.TabRight)
+        Assert ($sl.Left -ge $R.Left -and $sl.Right -le ($R.Left + $R.Width)) 'A: the slot is in R''s header, not L''s'
+        Assert ($sl.Top -ge ($R.Top - (Get-TestChromeDip -Dip 48 -Scale $scale)) -and $sl.Bottom -le ($R.Top + (Get-TestChromeDip -Dip 4 -Scale $scale))) 'A: the slot lies in the header band, not over the pane''s body'
+        $slotW = $sl.Right - $sl.Left
+        Assert ($slotW -gt (Get-TestChromeDip -Dip 40 -Scale $scale) -and $slotW -le (Get-TestChromeDip -Dip 201 -Scale $scale)) "A: the slot is a tab's size - glyph, title, dot and close room - not a caret (width $slotW)"
+        Assert ($sl.Tabs -eq 1 -and $sl.Index -eq 1 -and $sl.Left -ge $sl.TabRight) 'A: right of R''s title the slot opens AFTER it, R''s title shown as a tab'
+
+        # Left of the title's middle: the slot moves before it, and the title
+        # slides right to make the room (0.2s).
+        $settledAt = Get-SlotSettledCount
+        $lx = $sl.TabLeft + (Get-TestChromeDip -Dip 6 -Scale $scale)
+        [void](Send-TestMouse -Window $top -Target $top -X $lx -Y $hy -Action move)
+        [void](Wait-Cond { (Get-SlotSettledCount) -gt $settledAt } 3000)
+        $s0 = Get-SlotSettled
+        Assert ($s0.Count -gt $sl.Count -and $s0.Index -eq 0) 'A: left of the title the slot moves to index 0'
+        Assert ($s0.Index -eq 0 -and $s0.TabLeft -ge $s0.Right -and $s0.TabLeft -gt $sl.TabLeft) "A: and R's title slid right to make room ($($sl.TabLeft) -> $($s0.TabLeft))"
+
+        # Off the header into R's body: the slot closes.
+        $closedAt = Get-LogCount 'pane header slot closed'
+        [void](Send-TestMouse -Window $top -Target $top -X ($R.Left + [int]($R.Width / 2)) -Y ($R.Top + [int]($R.Height / 2)) -Action move)
+        [void](Wait-Cond { (Get-LogCount 'pane header slot closed') -gt $closedAt } 3000)
+        Assert ((Get-LogCount 'pane header slot closed') -gt $closedAt) 'A: off the header, the slot closes'
+
+        # Back onto the header, right of the title, for the drop.
+        $settledAt = Get-SlotSettledCount
+        [void](Send-TestMouse -Window $top -Target $top -X $tx -Y $hy -Action move)
+        [void](Wait-Cond { (Get-SlotSettledCount) -gt $settledAt } 3000)
     }
     [void](Send-TestMouse -Window $top -Target $top -X $tx -Y $hy -Action up)
     [void](Wait-Cond { (Get-Shown $top).Count -eq 1 } 4000)
