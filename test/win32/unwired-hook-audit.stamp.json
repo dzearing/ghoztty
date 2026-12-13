@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-13T07:44:37-08:00",
-    "commit":  "114aedfcce",
+    "generated":  "2026-12-13T08:50:30-08:00",
+    "commit":  "2fc6618e22",
     "uncommitted":  [
 
                     ],
@@ -1876,7 +1876,7 @@
                   "test/win32/verify-release-assets.ps1":  "b5a798c36076a6ccb82cf39576a7fdedb5d1f34310755dc973f9f425996e5327",
                   "test/win32/verify-release-clean.ps1":  "756fee5cbd0b8a1ad8d3d01987658087b62efb6dd8327de4cb9aef10d5107dd3",
                   "test/win32/viewer-close.ps1":  "d05262185d670bea1f9f54f5e4c9d738ab979b908f57fd6ffac2aabb0623ed0e",
-                  "test/win32/viewer-comp.ps1":  "ec9f6a604af06c837c3acc1e50cb7d6a00727198f79a207e13c36e1e1ec19f59",
+                  "test/win32/viewer-comp.ps1":  "5f4bc595143757c7c38494840f95fc79bdc604b94d394fbcac959481674d666d",
                   "test/win32/viewer-diff.ps1":  "85195b82c3dd9c14a2a19493d74974ff1d9dc1b553fbe74fce221131cad4ceda",
                   "test/win32/viewer-diff-tree.ps1":  "f5d2bfc78905261433cbf2f3785ee522c31f0b0230ebc2f0b18e5cb6d01f5dc9",
                   "test/win32/viewer-error-card.ps1":  "2b42421389b2f9e916cc6505ca336b648243f160185d6921ab5f7a11093b7f67",
