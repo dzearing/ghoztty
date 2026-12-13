@@ -1,13 +1,13 @@
 {
     "guard":  "session-layout-preserve",
     "script":  "test/win32/session-layout-preserve.ps1",
-    "generated":  "2026-12-10T23:03:48-08:00",
-    "commit":  "4462e85109",
+    "generated":  "2026-12-12T16:23:43-08:00",
+    "commit":  "7515564a31",
     "uncommitted":  [
                         "src/apprt/win32/session_layout.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/session_layout.zig":  "a07b78b16ae2c0745658f827b27db1541ff47a345a67fde0b3e2bba1fe56a587",
+                  "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
                   "test/win32/session-layout-preserve.ps1":  "3ea74234321fd0a2f5bcb47483c976aaa7b7d53dcc1281dd3e37412bb404dc0f"
               },
     "code":  {

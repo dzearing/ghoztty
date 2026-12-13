@@ -13715,7 +13715,9 @@ pub fn focusRestoredPane(self: *Window, tab: usize) void {
         var it = self.tab_trees[tab].iterator();
         while (it.next()) |entry| {
             if (pane_stack_grid.viewId(entry.view) != id) continue;
-            if (!pane_stash.isStashed(entry.view)) preferred = entry.view;
+            // A tab behind another is no more on show than a stashed pane
+            // (T4306): the focus goes to a pane the user can see.
+            if (!pane_tabs.isHidden(entry.view)) preferred = entry.view;
             break;
         }
         if (preferred != null) break;
@@ -21625,6 +21627,32 @@ pub fn applyRecordedStash(self: *Window, tab: usize, recorded: []pane_stash.Reco
     log.info("restored stash in tab={} stashed={} visible={}", .{
         tab,
         pane_stash.stashedCount(self.tab_trees[tab]),
+        self.visibleLeafCount(tab),
+    });
+}
+
+/// Re-group a just-restored tab's pane tabs the way the session manifest
+/// recorded them (T4306, Mac `withTabs`). Call it after `applyRecordedStash`.
+/// The tab's focused pane must be on show, so a pane that came back as a tab
+/// behind another hands the focus to its group's shown one. Like the stash,
+/// this is layout, so session close intent is never touched.
+pub fn applyRecordedTabs(self: *Window, tab: usize, recorded: []const pane_tabs.Recorded(PaneView)) void {
+    if (recorded.len == 0 or tab >= self.tab_count) return;
+    pane_tabs.applyRecorded(&self.tab_trees[tab], recorded);
+    const active = self.tab_active_pane[tab];
+    if (pane_tabs.isInactive(active))
+        self.tab_active_pane[tab] = pane_tabs.activeTab(self.tab_trees[tab], active);
+    self.heroOnTreeChanged(tab);
+    if (tab == self.active_tab) self.layoutSplits();
+    var grouped: usize = 0;
+    var it = self.tab_trees[tab].iterator();
+    while (it.next()) |entry| {
+        if (pane_tabs.inGroup(entry.view)) grouped += 1;
+    }
+    log.info("restored pane tabs in tab={} recorded={} grouped={} visible={}", .{
+        tab,
+        recorded.len,
+        grouped,
         self.visibleLeafCount(tab),
     });
 }

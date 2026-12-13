@@ -1,15 +1,15 @@
 {
     "guard":  "desk-variant",
     "script":  "test/win32/desk-variant.ps1",
-    "generated":  "2026-12-12T08:25:11-08:00",
-    "commit":  "2d97e50608",
+    "generated":  "2026-12-12T16:29:08-08:00",
+    "commit":  "7515564a31",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig"
+                        "src/apprt/win32/mac_layout_blob.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "71cda135f1a97558a9544841f8634608e4f53a7533516c3703baec04c64bff97",
                   "src/apprt/win32/desk_palette.zig":  "44e761dbe99e39602e4edef53490dad72c205482068bf44a0d29ebaae9b175f0",
-                  "src/apprt/win32/mac_layout_blob.zig":  "9db7a00f7ba7c6ed5324f11730370dffc825edcb20601f5e8169b8706065e431",
+                  "src/apprt/win32/mac_layout_blob.zig":  "b823cd6610c26ed47b3a6fba8d48f35704a88607f7566dba6c14dc1ac3797044",
                   "src/apprt/win32/PaneDesk.zig":  "37d6dd5cf16cc73d3710d435ed9fd403803afa4fa8545c9c3c5081bf2bda7374",
                   "test/win32/desk-variant.ps1":  "321a8e458d4681fedae48c20a2c0e6e818e58b61729dace06e3fcb9f94c2334e"
               },

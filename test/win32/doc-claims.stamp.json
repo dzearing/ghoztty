@@ -1,15 +1,15 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-12-12T15:21:34-08:00",
-    "commit":  "0ed9289d03",
+    "generated":  "2026-12-12T16:31:58-08:00",
+    "commit":  "7515564a31",
     "uncommitted":  [
                         "docs/claude/cli.md"
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
                   "docs/claude/build.md":  "4030dcb825def93b623b9450485ef04f54bd4ea018a2ee44df6424f41cd1d112",
-                  "docs/claude/cli.md":  "707848938c332e3aa4db41afd8385521adc6d22c5216a9ad40ecca433f6962d5",
+                  "docs/claude/cli.md":  "a8c02ae7e8216d07789825e1728e5e64152fc427d809663aca462d6f305df3f3",
                   "docs/claude/linux.md":  "15fb460d0e53332ad0c4f0e68538577d11ee9704dd2e1ede182a6e7c1729383c",
                   "docs/claude/remote.md":  "8fab00e61609bd6a0e94e08c582def1af623cb6287e8fa7cd664162ba4347e50",
                   "docs/claude/sessions.md":  "9be06e891730189d2ed1c56a49836a910d8c65a872f29ac7779f6a42bf6e15bd",

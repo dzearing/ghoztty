@@ -2347,6 +2347,22 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4306: pane TABS survive a restart - groups, tab order and the tab on
+    # show. Written per leaf (`pane_tab`) by the capture in App.zig, carried
+    # by the manifest schema, re-applied by `Window.applyRecordedTabs`, and
+    # settled by `pane_tabs.applyRecorded`.
+    [pscustomobject]@{
+        Name   = 'pane-tab-restore'
+        Script = 'test\win32\pane-tab-restore.ps1'
+        Stamp  = 'test\win32\pane-tab-restore.stamp.json'
+        Covers = @(
+            'test\win32\pane-tab-restore.ps1',
+            'src\apprt\win32\pane_tabs.zig',
+            'src\apprt\win32\session_layout.zig',
+            'src\apprt\win32\App.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T1839: a divider drag beside a STASHED pane holds the other visible
     # dividers and leaves the stashed slot alone. The solver is
     # `split_resize.zig` (the `.pass` node), the snapshot that feeds it is

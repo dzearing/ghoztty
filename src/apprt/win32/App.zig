@@ -123,6 +123,7 @@ const crash = @import("../../crash/main.zig");
 const palette_order = @import("palette_order.zig");
 const session_layout = @import("session_layout.zig");
 const pane_stash = @import("pane_stash.zig");
+const pane_tabs = @import("pane_tabs.zig");
 const layout_refresh = @import("layout_refresh.zig");
 const layout_cost = @import("layout_cost.zig");
 const layout_blobs = @import("layout_blobs.zig");
@@ -4337,7 +4338,15 @@ fn captureWindow(
             // T1838: the stash is layout, and lives nowhere but here. Both
             // leaf kinds can be stashed, so it is recorded after the switch.
             if (nodes[ni].leaf) |*lf| switch (node) {
-                .leaf => |pane| lf.stash_index = pane_stash.recordedIndex(tree.*, pane),
+                .leaf => |pane| {
+                    lf.stash_index = pane_stash.recordedIndex(tree.*, pane);
+                    // T4306: a pane tab's group, place and on-show mark.
+                    if (pane_tabs.recordedMark(tree.*, pane)) |m| lf.pane_tab = .{
+                        .group = m.group,
+                        .index = m.index,
+                        .active = m.active,
+                    };
+                },
                 .split => {},
             };
         }
@@ -6825,6 +6834,7 @@ fn restoreTab(
     defer stash.deinit(self.core_app.alloc);
     try self.restoreBuildSubtree(window, tab.nodes, 0, first_pane, tr, attach, &stash, 0);
     window.applyRecordedStash(tab_index, stash.entries.items);
+    window.applyRecordedTabs(tab_index, stash.tabs.items);
 
     if (tab.color) |c| {
         if (std.meta.stringToEnum(tab_color.TabColor, c)) |tc| window.tab_colors[tab_index] = tc;
@@ -6909,10 +6919,20 @@ fn restoreBuildSubtree(
 /// stash order is not tree order and a half-built tree cannot be normalized.
 /// A failed append drops that one pane's stash and nothing else: it comes back
 /// on screen, which is what every pane did before the field existed.
+///
+/// The same walk collects the pane-tab groups (T4306, Mac `withTabs`), applied
+/// right after the stash for the same reason; a failed append drops that pane
+/// from its group, and the group's other members still regroup or dissolve.
 const RestoredStash = struct {
     entries: std.ArrayList(pane_stash.Recorded(PaneView)) = .empty,
+    tabs: std.ArrayList(pane_tabs.Recorded(PaneView)) = .empty,
 
     fn note(self: *RestoredStash, gpa: Allocator, pane: *PaneView, lf: session_layout.Leaf) void {
+        if (lf.pane_tab) |pt| self.tabs.append(gpa, .{ .view = pane, .mark = .{
+            .group = pt.group,
+            .index = pt.index,
+            .active = pt.active,
+        } }) catch |err| log.warn("session-restore: pane tab entry dropped err={}", .{err});
         const index = lf.stash_index orelse return;
         self.entries.append(gpa, .{ .view = pane, .index = index }) catch |err|
             log.warn("session-restore: stash entry dropped err={}", .{err});
@@ -6920,6 +6940,7 @@ const RestoredStash = struct {
 
     fn deinit(self: *RestoredStash, gpa: Allocator) void {
         self.entries.deinit(gpa);
+        self.tabs.deinit(gpa);
     }
 };
 
@@ -8294,6 +8315,7 @@ fn rebuildTabRootInPlace(
     defer stash.deinit(self.core_app.alloc);
     if (self.restoreBuildSubtree(window, tab.nodes, 0, root, tr, attach, &stash, 0)) {
         window.applyRecordedStash(tab_index, stash.entries.items);
+        window.applyRecordedTabs(tab_index, stash.tabs.items);
     } else |err| log.warn("in-place recovery: tab {d} subtree replay failed err={}", .{ tab_index, err });
 
     var n: usize = 0;

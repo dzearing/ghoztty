@@ -26,7 +26,9 @@
 //!                        {"leaf":{"session_id":"<32hex>","pane_id":"<uuid>",
 //!                                 "title":..?,"banner":..?,
 //!                                 "working_directory":..?,
-//!                                 "stash_index":0?}},
+//!                                 "stash_index":0?,
+//!                                 "pane_tab":{"group":0,"index":1,
+//!                                             "active":true?}?}},
 //!                        {"leaf":{"session_id":"<32hex>"}}],
 //!               "color":"blue"?,"hero_ratio":..?,"title":..?,"active":true,
 //!               "pane_stack":{"rows":[{"leaves":[0,1,2],"start":1,"count":1,
@@ -235,6 +237,16 @@ pub const Leaf = struct {
     /// shell, as before. Windows-local: always null for a viewer leaf and for a
     /// pane in a window on another machine.
     shell: ?[]const u8 = null,
+    /// The pane is a TAB sharing its place with other panes (T4306, Mac
+    /// 1a796976b1 `Leaf.paneTab`; not the window's own tab strip): its
+    /// group among the tab's groups, its place in the group's tab order, and
+    /// whether it is the tab on show. Restore re-groups the leaves after the
+    /// stash and then re-establishes the tab invariants
+    /// (`pane_tabs.applyRecorded`), so a group that is no longer a span, or
+    /// has one member left, dissolves with every pane on show. Additive and
+    /// optional: an older manifest decodes with none and an older build
+    /// ignores it, laying every member out side by side - no pane is lost.
+    pane_tab: ?PaneTab = null,
 
     /// Whether this leaf describes a VIEWER pane. Absent `kind` ⇒ terminal, so
     /// this is also the compatibility rule for a pre-viewer manifest. One
@@ -244,6 +256,16 @@ pub const Leaf = struct {
         const k = self.kind orelse return false;
         return std.mem.eql(u8, k, kind_viewer);
     }
+};
+
+/// A leaf's place in a pane-tab group (`Leaf.pane_tab`). Mac's `PaneTab`:
+/// `group` is an index among the tab's groups, oldest first; `index` is the
+/// place in the group's tab order; `active` is true for the tab on show and
+/// absent otherwise.
+pub const PaneTab = struct {
+    group: u32,
+    index: u32,
+    active: ?bool = null,
 };
 
 /// The `Leaf.kind` value for a viewer pane. Written by capture, matched by
@@ -1784,6 +1806,37 @@ test "T1838: stash_index round-trips, and an on-screen leaf writes none" {
     const back = parsed.value.windows[0].tabs[0].nodes;
     try testing.expect(back[1].leaf.?.stash_index == null);
     try testing.expectEqual(@as(?u32, 0), back[2].leaf.?.stash_index);
+}
+
+test "T4306: pane_tab round-trips, a plain leaf writes none, and an old manifest loads" {
+    const alloc = testing.allocator;
+    var nodes = [_]Node{
+        .{ .split = .{ .layout = "horizontal", .ratio = 0.5, .left = 1, .right = 2 } },
+        .{ .leaf = .{ .session_id = "a", .pane_tab = .{ .group = 0, .index = 0, .active = true } } },
+        .{ .leaf = .{ .session_id = "b", .pane_tab = .{ .group = 0, .index = 1 } } },
+    };
+    var tabs = [_]Tab{.{ .nodes = &nodes, .active = true }};
+    var wins = [_]Window{.{ .id = "w", .tabs = &tabs }};
+    const bytes = try serialize(alloc, .{ .windows = &wins });
+    defer alloc.free(bytes);
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, bytes, "\"pane_tab\""));
+    // `active` is written only for the tab on show, like Mac's: once for the
+    // window tab's own `active` and once for leaf a, never for leaf b.
+    try testing.expectEqual(@as(usize, 2), std.mem.count(u8, bytes, "\"active\""));
+
+    var parsed = try parse(alloc, bytes);
+    defer parsed.deinit();
+    const back = parsed.value.windows[0].tabs[0].nodes;
+    try testing.expectEqual(PaneTab{ .group = 0, .index = 0, .active = true }, back[1].leaf.?.pane_tab.?);
+    try testing.expectEqual(PaneTab{ .group = 0, .index = 1, .active = null }, back[2].leaf.?.pane_tab.?);
+
+    // A manifest from before the field: every leaf decodes with none.
+    const old =
+        \\{"version":1,"windows":[{"id":"w","tabs":[{"nodes":[{"leaf":{"session_id":"a"}}],"active":true}]}]}
+    ;
+    var p_old = try parse(alloc, old);
+    defer p_old.deinit();
+    try testing.expect(p_old.value.windows[0].tabs[0].nodes[0].leaf.?.pane_tab == null);
 }
 
 test "T3176: a pane's tint and user-set title round-trip, and a plain pane writes neither" {

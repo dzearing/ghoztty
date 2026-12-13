@@ -499,6 +499,70 @@ pub fn normalize(tree: anytype) void {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Session manifest (T4306, Mac `SessionLayoutManifest.PaneTab`)
+
+/// A leaf's place in a tab group as the session manifest records it: the
+/// group's index among the tab's groups (oldest first), the leaf's index in
+/// the group's tab order, and whether it is the tab on show (true or null).
+/// Mac's `PaneTab { group, index, active }`, the same three numbers.
+pub const Mark = struct {
+    group: u32,
+    index: u32,
+    active: ?bool = null,
+};
+
+/// `view`'s `Mark` for the manifest, or null when it is not a tab.
+pub fn recordedMark(tree: anytype, view: *@TypeOf(tree).View) ?Mark {
+    const g = groupIndex(tree, view) orelse return null;
+    const i = tabIndex(tree, view) orelse return null;
+    return .{
+        .group = std.math.cast(u32, g) orelse return null,
+        .index = std.math.cast(u32, i) orelse return null,
+        .active = if (view.tab_shown) true else null,
+    };
+}
+
+/// One leaf a restore found tabbed in the manifest, and its recorded mark.
+pub fn Recorded(comptime View: type) type {
+    return struct { view: *View, mark: Mark };
+}
+
+/// Re-group a freshly restored tree the way the manifest recorded it (Mac
+/// `withTabs(tabGroups(...))`). Each recorded group number gets a fresh id
+/// from the clock, members are ranked by their recorded index, and the one
+/// recorded active goes on show. Then `normalize`, which settles every case a
+/// manifest can get wrong without losing a pane: a group of one, a group that
+/// is no longer a span (the tree changed under it), a stashed member, two
+/// shown or none. Entries naming a view not in `tree` are ignored. Apply the
+/// stash FIRST (`pane_stash.applyRecorded`), as Mac does, so a stashed member
+/// leaves its group rather than the other way round.
+pub fn applyRecorded(
+    tree: anytype,
+    recorded: []const Recorded(@TypeOf(tree.*).View),
+) void {
+    if (recorded.len == 0) return;
+    // Recorded group number -> fresh id, in first-seen order.
+    var from: [max_tabs]u32 = undefined;
+    var to: [max_tabs]u32 = undefined;
+    var n: usize = 0;
+    for (recorded) |entry| {
+        if (handleOf(tree.*, entry.view) == null) continue;
+        const id = if (std.mem.indexOfScalar(u32, from[0..n], entry.mark.group)) |k| to[k] else id: {
+            if (n == from.len) continue;
+            from[n] = entry.mark.group;
+            to[n] = next_group;
+            next_group += 1;
+            n += 1;
+            break :id to[n - 1];
+        };
+        entry.view.tab_group = id;
+        entry.view.tab_rank = entry.mark.index;
+        entry.view.tab_shown = entry.mark.active orelse false;
+    }
+    normalize(tree);
+}
+
 fn zoomGroup(tree: anytype, h: @TypeOf(tree).Node.Handle, g: *u32, all_one: *bool, any: *bool) void {
     switch (tree.nodes[h.idx()]) {
         .leaf => |v| {
@@ -952,4 +1016,103 @@ test "pane_tabs: an inactive tab is hidden from the stash's layout walks, and a 
     // The only pane on show is a tab: stashing it is allowed, its group has
     // another member to take its place.
     try pane_stash.checkStash(t2, &a);
+}
+
+test "T4306: a recorded group comes back with its members, order and shown tab" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var t = try TestTree.init(alloc, &a);
+    defer t.deinit();
+    var t2 = try tab(t, alloc, &b, &a, null, true); // A, [B]
+    defer t2.deinit();
+    var t3 = try tab(t2, alloc, &c, &b, null, false); // A, [B], C
+    defer t3.deinit();
+    activate(t3, &a); // [A], B, C
+
+    const ma = recordedMark(t3, &a).?;
+    const mb = recordedMark(t3, &b).?;
+    const mc = recordedMark(t3, &c).?;
+    try std.testing.expectEqual(Mark{ .group = 0, .index = 0, .active = true }, ma);
+    try std.testing.expectEqual(Mark{ .group = 0, .index = 1, .active = null }, mb);
+    try std.testing.expectEqual(Mark{ .group = 0, .index = 2, .active = null }, mc);
+
+    // A fresh restore: the same tree shape, no marks, then the manifest's.
+    for ([_]*TestView{ &a, &b, &c }) |v| clear(v);
+    const rec = [_]Recorded(TestView){
+        .{ .view = &c, .mark = mc },
+        .{ .view = &a, .mark = ma },
+        .{ .view = &b, .mark = mb },
+    };
+    applyRecorded(&t3, &rec);
+    var out: [8][]const u8 = undefined;
+    const ls = labels(t3, &b, &out);
+    try std.testing.expectEqual(@as(usize, 3), ls.len);
+    try std.testing.expectEqualStrings("A", ls[0]);
+    try std.testing.expectEqualStrings("B", ls[1]);
+    try std.testing.expectEqualStrings("C", ls[2]);
+    try std.testing.expect(activeTab(t3, &c) == &a);
+    try std.testing.expect(isInactive(&b) and isInactive(&c));
+}
+
+test "T4306: a recorded group that is no longer a span dissolves with every pane on show" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var t = try threePane(alloc, &a, &b, &c); // A | (B / C)
+    defer t.deinit();
+    // A and C are not exactly the leaves of one subtree: B sits among them.
+    const rec = [_]Recorded(TestView){
+        .{ .view = &a, .mark = .{ .group = 0, .index = 0, .active = true } },
+        .{ .view = &c, .mark = .{ .group = 0, .index = 1 } },
+    };
+    applyRecorded(&t, &rec);
+    for ([_]*TestView{ &a, &b, &c }) |v| {
+        try std.testing.expect(!inGroup(v));
+        try std.testing.expect(!isHidden(v));
+    }
+}
+
+test "T4306: a group of one dissolves, no active puts the first on show, strangers are ignored" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var stranger: TestView = .{ .label = "X" };
+    var t = try threePane(alloc, &a, &b, &c); // A | (B / C)
+    defer t.deinit();
+    const rec = [_]Recorded(TestView){
+        // Group 7: B and C, the span (B / C), neither recorded active.
+        .{ .view = &c, .mark = .{ .group = 7, .index = 1 } },
+        .{ .view = &b, .mark = .{ .group = 7, .index = 0 } },
+        // Group 3: A alone (its partner was lost) - dissolves.
+        .{ .view = &a, .mark = .{ .group = 3, .index = 0, .active = true } },
+        // Not in the tree: ignored, and never marked.
+        .{ .view = &stranger, .mark = .{ .group = 7, .index = 2, .active = true } },
+    };
+    applyRecorded(&t, &rec);
+    try std.testing.expect(!inGroup(&a) and !isHidden(&a));
+    try std.testing.expect(!inGroup(&stranger));
+    try std.testing.expect(b.tab_group != 0 and b.tab_group == c.tab_group);
+    try std.testing.expect(activeTab(t, &c) == &b);
+    try std.testing.expect(isInactive(&c));
+}
+
+test "T4306: a stashed member leaves its recorded group" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var t = try threePane(alloc, &a, &b, &c); // A | (B / C)
+    defer t.deinit();
+    c.stash_seq = 1; // the stash was applied first
+    const rec = [_]Recorded(TestView){
+        .{ .view = &b, .mark = .{ .group = 0, .index = 0, .active = true } },
+        .{ .view = &c, .mark = .{ .group = 0, .index = 1 } },
+    };
+    applyRecorded(&t, &rec);
+    try std.testing.expect(!inGroup(&b) and !inGroup(&c));
+    try std.testing.expect(!isHidden(&b));
 }

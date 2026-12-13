@@ -1,14 +1,14 @@
 {
     "guard":  "window-name-restore",
     "script":  "test/win32/window-name-restore.ps1",
-    "generated":  "2026-12-10T23:04:16-08:00",
-    "commit":  "4462e85109",
+    "generated":  "2026-12-12T16:23:58-08:00",
+    "commit":  "7515564a31",
     "uncommitted":  [
                         "src/apprt/win32/session_layout.zig"
                     ],
     "files":  {
                   "src/apprt/win32/IpcRegistry.zig":  "4337c643db3bcd081f639932420132e3b87f44213f8199f16de1b76e58d40e50",
-                  "src/apprt/win32/session_layout.zig":  "a07b78b16ae2c0745658f827b27db1541ff47a345a67fde0b3e2bba1fe56a587",
+                  "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
                   "test/win32/window-name-restore.ps1":  "127404766c05165a9f9a57cf1bbaa9cf876eff77d8547ef70fbff538cd2cd0f0"
               },
     "code":  {

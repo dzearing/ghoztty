@@ -415,6 +415,27 @@ fn leafFrom(v: std.json.Value) session_layout.Leaf {
         // restore parses case-blind; `true` is the only value of the flag.
         .title_set_by_user = if (boolean(obj.get("titleSetByUser")) orelse false) true else null,
         .tint = str(obj.get("tint")),
+        // T4306 (Mac 1a796976b1 `Leaf.paneTab`): the pane's tab group in its
+        // place. A Mac entry is one win32 tab, and Mac's group numbers are
+        // per entry, so they carry across as they are.
+        .pane_tab = paneTabFrom(obj.get("paneTab")),
+    };
+}
+
+/// Mac's `PaneTab {group, index, active?}`. Anything malformed - not an
+/// object, a missing or negative number - is no tab: the pane comes back on
+/// show, side by side, which is what an older app does with the field.
+fn paneTabFrom(v: ?std.json.Value) ?session_layout.PaneTab {
+    const obj = switch (v orelse return null) {
+        .object => |o| o,
+        else => return null,
+    };
+    const g = std.math.cast(u32, int(obj.get("group")) orelse return null) orelse return null;
+    const i = std.math.cast(u32, int(obj.get("index")) orelse return null) orelse return null;
+    return .{
+        .group = g,
+        .index = i,
+        .active = if (boolean(obj.get("active")) orelse false) true else null,
     };
 }
 
@@ -904,6 +925,31 @@ test "T1838: a Mac leaf's stashIndex is carried, and absent means on screen" {
         \\{"id":"e","tree":{"leaf":{"_0":{"sessionID":"a","stashIndex":-1}}}}
     );
     try testing.expect(bad.nodes[0].leaf.?.stash_index == null);
+}
+
+test "T4306: a Mac leaf's paneTab is carried, absent and malformed mean no tab" {
+    var arena_state = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    // The shape Mac's Codable `PaneTab` writes: `active` only when true.
+    const entry = try translate(arena,
+        \\{"id":"e","tree":{"split":{"_0":{"direction":"horizontal","ratio":0.5,
+        \\ "left":{"leaf":{"_0":{"sessionID":"a","paneTab":{"group":0,"index":0,"active":true}}}},
+        \\ "right":{"leaf":{"_0":{"sessionID":"b","paneTab":{"group":0,"index":1}}}}}}}}
+    );
+    try testing.expectEqual(session_layout.PaneTab{ .group = 0, .index = 0, .active = true }, entry.nodes[1].leaf.?.pane_tab.?);
+    try testing.expectEqual(session_layout.PaneTab{ .group = 0, .index = 1, .active = null }, entry.nodes[2].leaf.?.pane_tab.?);
+
+    const old = try translate(arena,
+        \\{"id":"e","tree":{"leaf":{"_0":{"sessionID":"a"}}}}
+    );
+    try testing.expect(old.nodes[0].leaf.?.pane_tab == null);
+
+    const bad = try translate(arena,
+        \\{"id":"e","tree":{"leaf":{"_0":{"sessionID":"a","paneTab":{"group":-1,"index":0}}}}}
+    );
+    try testing.expect(bad.nodes[0].leaf.?.pane_tab == null);
 }
 
 test "T337: a malformed tree fails the entry rather than half-building it" {

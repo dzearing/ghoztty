@@ -1,0 +1,23 @@
+{
+    "guard":  "pane-tab-restore",
+    "script":  "test/win32/pane-tab-restore.ps1",
+    "generated":  "2026-12-12T17:05:13-08:00",
+    "commit":  "7515564a31",
+    "uncommitted":  [
+                        "src/apprt/win32/App.zig",
+                        "src/apprt/win32/pane_tabs.zig",
+                        "src/apprt/win32/session_layout.zig",
+                        "src/apprt/win32/Window.zig",
+                        "test/win32/pane-tab-restore.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/App.zig":  "5f2ee66f337fb643a50be4551db21c8450e7c009051d1555d8f562cad720b127",
+                  "src/apprt/win32/pane_tabs.zig":  "25446ce178e98950a17adc34c559717245c03429dfc7be2e949b4f79c42f46d9",
+                  "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
+                  "src/apprt/win32/Window.zig":  "6e3cabc8df758c794952f863a527627e26022af3eeffd521ef33cd0bacf4ddbe",
+                  "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af"
+              },
+    "code":  {
+                 "test/win32/pane-tab-restore.ps1":  "code1:0049dcada94bf28c30287a349283b0eee6ea74764e8992deba0a2ce3e58d01e2"
+             }
+}

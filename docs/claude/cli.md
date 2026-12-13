@@ -124,7 +124,11 @@ ghoztty +split --direction=right|down|left|up --tab --target=<name> --name=<name
   tab carries `tab_group` (its group's index among its tab's groups),
   `tab_index` (its place in the tab order) and `tab_active` (the one on show) -
   all three absent for an untabbed pane. An older app ignores the flag and
-  splits. Acceptance: `test\win32\pane-tab-split.ps1`.
+  splits. Tab groups survive a restart (T4306): the session manifest records
+  a per-leaf `pane_tab` (`{group, index, active?}`, Mac's `Leaf.paneTab`) and
+  the restore re-groups after the stash, a group that no longer fits the
+  layout dissolving with every pane on show. Acceptance:
+  `test\win32\pane-tab-split.ps1`, `test\win32\pane-tab-restore.ps1`.
 - `--target`: Named window to split in. Default: **the pane the command was
   invoked from** (see Caller anchoring), falling back to the most recently
   focused window. A **pane** name here resolves to that pane's window and splits
