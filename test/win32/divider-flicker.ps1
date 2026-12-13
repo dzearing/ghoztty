@@ -461,6 +461,11 @@ try {
         $winSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\Window.zig')
         $miss = @('batch-begin', 'frame-moves', 'frame-moves-placed', 'frame-moves-painted', 'frame-commit' | Where-Object { $winSrc -notmatch ('resizeTrace\("' + [regex]::Escape($_) + '"') })
         Assert 'I4 Window.zig still stamps every phase the join reads' ($miss.Count -eq 0) "missing: $($miss -join ', ')"
+        # A log read with -split ends in an empty line; the live join crashed on
+        # exactly that on 2026-12-13 (T4302).
+        $jnE = $null; $jeErr = ''
+        try { $jnE = Get-DividerFrameTraceJoin -Frames $fr_ -TraceLines (@($tr) + @('', '')) -Frequency 10000000 } catch { $jeErr = $_.Exception.Message }
+        Assert 'I5 blank trace lines (a log''s trailing newline) are skipped, not refused' ($null -ne $jnE -and $jnE.Stamps -eq 10) "err=$jeErr"
     } else {
         # ---- L. the real app, photographed --------------------------------------
         # Captures the input desktop: nobody may be at the box.

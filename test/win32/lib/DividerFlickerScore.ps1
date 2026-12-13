@@ -294,7 +294,7 @@ and few clean ones is the one to shorten. AfterMs is how long after the
 pass's commit each 'after' frame composed.
 #>
 function Get-DividerFrameTraceJoin {
-    param([Parameter(Mandatory = $true)][object[]]$Frames, [Parameter(Mandatory = $true)][string[]]$TraceLines, [long]$Frequency = 10000000)
+    param([Parameter(Mandatory = $true)][object[]]$Frames, [Parameter(Mandatory = $true)][AllowNull()][AllowEmptyString()][AllowEmptyCollection()][string[]]$TraceLines, [long]$Frequency = 10000000)
     $phaseOf = @{ 'batch-begin' = 'pass'; 'frame-moves' = 'place'; 'frame-moves-placed' = 'paint'; 'frame-moves-painted' = 'commit'; 'frame-commit' = 'after' }
     $stamps = New-Object System.Collections.Generic.List[object]
     foreach ($l in $TraceLines) {
