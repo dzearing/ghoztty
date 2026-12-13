@@ -470,7 +470,7 @@ try {
                 # host never contains, so the live state is the pane's own word
                 # that the page went up there.
                 $cErr = Join-Path $env:TEMP 'ghoztty-viewer-error-card-C-control.log'
-                if ($env:GHOZTTY_VIEWER_COMP -eq '1') {
+                if ($env:GHOZTTY_VIEWER_COMP -notmatch '^\s*(0|false|off)\s*$') {
                     Assert ([bool](Get-Content $cErr -ErrorAction SilentlyContinue | Where-Object { $_ -match "page hosted in the window's composition tree" } | Select-Object -First 1)) `
                         'C/control a live web view is up (knob on: hosted in the window''s composition tree, which a host capture cannot see)'
                 } else {

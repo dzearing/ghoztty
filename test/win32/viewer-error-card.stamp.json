@@ -1,18 +1,18 @@
 {
     "guard":  "viewer-error-card",
     "script":  "test/win32/viewer-error-card.ps1",
-    "generated":  "2026-12-04T08:18:53-08:00",
-    "commit":  "0a814f08d4",
+    "generated":  "2026-12-13T02:33:56-08:00",
+    "commit":  "9a54fc6d85",
     "uncommitted":  [
                         "test/win32/viewer-error-card.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_error_card.zig":  "ad6f9ccddb002f4cd7cda4c185370ae0d2b41102a528dccd327135383a2bad0e",
                   "test/win32/lib/ColorMath.ps1":  "e0b7cb256aa2322eed4d2d75d88c3557598eacf8ffcc825f659a071f36b3c0f7",
-                  "test/win32/viewer-error-card.ps1":  "99dc17a2fbd694afa1b092bc2a69b12d5899f70d358bb3c4c9c84cc8b28b9545"
+                  "test/win32/viewer-error-card.ps1":  "2b42421389b2f9e916cc6505ca336b648243f160185d6921ab5f7a11093b7f67"
               },
     "code":  {
                  "test/win32/lib/ColorMath.ps1":  "code1:e55afc57e72e9e911d06c02b57ad98512fc9a02ef035379736ca44ced8e223e9",
-                 "test/win32/viewer-error-card.ps1":  "code1:fd55d336cdbb7b24b30086673822c9055b9ec45860a243934eadf9d17228eccc"
+                 "test/win32/viewer-error-card.ps1":  "code1:cbbac90d77497ab351f5255441f7ae4d9d9e14e3b4b73771bbeb4606f6364d8b"
              }
 }

@@ -1,7 +1,7 @@
 //! A composition-hosted viewer's own cards over its page (T4084, a step of
 //! T4074), on the window thread.
 //!
-//! With `GHOZTTY_VIEWER_COMP=1` the page is a visual in the window's pane
+//! With the page composition-hosted (the default since T4081) it is a visual in the window's pane
 //! layer (T4077), and that layer composes over every child window - so the
 //! find card, the contents card and whatever else the viewer host parents
 //! over the page would sit under it. The host is a layered window whose

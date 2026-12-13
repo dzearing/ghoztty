@@ -1,7 +1,7 @@
 //! A composition-hosted viewer's address band as a visual over its page
 //! (T4078, a step of T4074), on the window thread.
 //!
-//! With `GHOZTTY_VIEWER_COMP=1` the page is a visual in the window's pane
+//! With the page composition-hosted (the default since T4081) it is a visual in the window's pane
 //! layer (T4077) and moves in the window's DirectComposition commit, but the
 //! nav band is still GDI paint in the viewer host - an SLWA-layered child
 //! window DWM composes on its own schedule - so page and bar could split the

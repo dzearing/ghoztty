@@ -1,10 +1,9 @@
 {
     "guard":  "viewer-image",
     "script":  "test/win32/viewer-image.ps1",
-    "generated":  "2026-12-10T19:23:57-08:00",
-    "commit":  "ddb2021c60",
+    "generated":  "2026-12-13T02:36:40-08:00",
+    "commit":  "9a54fc6d85",
     "uncommitted":  [
-                        "src/viewer/image.js",
                         "test/win32/viewer-image.ps1"
                     ],
     "files":  {
@@ -14,10 +13,10 @@
                   "src/viewer/image.js":  "f32dedfce08c776086152f3fbff1e2618781164d2a696b77157a3e8411466f64",
                   "src/viewer/viewer.js":  "f27f81996e04889e18320691825281de21ff462a8461d1511ce0e37a1760a35c",
                   "test/win32/lib/WebViewCdp.ps1":  "b07d41d7251d164c4dcc1d6d99645b5b39db7ccca6362b2d54d7421074707207",
-                  "test/win32/viewer-image.ps1":  "8d2732183e8a7eb83de67a048c2f7c561ba32b49f938becfaeb6774e0dbce950"
+                  "test/win32/viewer-image.ps1":  "6ae747b59db7c218ed2a0b5756ded978b5bfb057fe051fdc10f8323e14da0931"
               },
     "code":  {
                  "test/win32/lib/WebViewCdp.ps1":  "code1:ee9440e9a6abb05110c33bc3ce8b5e299bcbfb431d3e1312a75d877df2667ae6",
-                 "test/win32/viewer-image.ps1":  "code1:0f3674932d8ccb2a2b179fd743e0af998860ffb091535dd09108964482e74720"
+                 "test/win32/viewer-image.ps1":  "code1:658337be4b812557a52ec9181c3b85cd73eaa4c5acdeb316c6200f6b662ac2fc"
              }
 }

@@ -5819,6 +5819,7 @@ fn startCompController(self: *ViewerPane, p: *Pending, env: *iface.ICoreWebView2
     const knob = viewer_comp.enabled();
     if (!knob) {
         self.hosting = .window_knob_off;
+        log.info("viewer pane {s}: {s} opts this viewer out; the page is a child window (T4081)", .{ self.paneId(), viewer_comp.env_knob });
         return false;
     }
     // T4092 (D112): a screen reader reads nothing of a composition-hosted

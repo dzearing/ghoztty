@@ -1,6 +1,9 @@
-# T4077 acceptance: with GHOZTTY_VIEWER_COMP=1 a viewer's page is created as a
-# composition-hosted web view whose visual hangs in the window's pane layer,
-# and the host window forwards the mouse to it.
+# T4077 acceptance: a viewer's page is created as a composition-hosted web
+# view whose visual hangs in the window's pane layer, and the host window
+# forwards the mouse to it. Since T4081 that is the DEFAULT: the "knob on"
+# arms (A, M on) run with GHOZTTY_VIEWER_COMP unset, the screen-reader and
+# re-host arms set it to 1, and the "knob off" controls (C, M off) set it to
+# 0, the opt-out.
 #
 # What is asserted:
 #
@@ -720,8 +723,8 @@ Start-TestForegroundWatch
 $td = New-TestDesktop -Interactive:$Interactive
 
 try {
-    # --- A + B: the knob on --------------------------------------------------
-    $on = Invoke-Arm -Knob '1' -Tag 'on' -Split
+    # --- A + B: the default (knob unset, T4081) -------------------------------
+    $on = Invoke-Arm -Knob '' -Tag 'on' -Split
     Assert ($null -ne $on.Pane) 'knob on: the viewer window has one pane'
     Assert (Test-LogLine $on.Errlog 'web view creating in the window''s composition tree') `
         'knob on: the web view was asked for as a composition controller'
@@ -873,12 +876,14 @@ try {
     Assert $rh.Alive 're-host: the app survived both rebuilds'
     Assert (-not $rh.Leak) 're-host: the app never became visible on the interactive desktop'
 
-    # --- C: the control, knob off --------------------------------------------
-    $off = Invoke-Arm -Knob '' -Tag 'off'
+    # --- C: the control, GHOZTTY_VIEWER_COMP=0 (the opt-out) -------------------
+    $off = Invoke-Arm -Knob '0' -Tag 'off'
     Assert ($off.Doc -ge 1) "knob off: the same page loads ($($off.Doc))"
     Assert ($off.Ready -ge 1) "knob off: the page's script ran, so silence below is not a dead page (ready.txt x$($off.Ready))"
     Assert ($off.Host -ne [IntPtr]::Zero) 'knob off: the viewer host window was found'
-    Assert (-not (Test-LogLine $off.Errlog 'composition tree')) 'knob off: no composition line (the default is the child-window page)'
+    Assert (-not (Test-LogLine $off.Errlog 'composition tree')) 'knob off: no composition line (=0 opts out to the child-window page)'
+    Assert (Test-LogLine $off.Errlog 'GHOZTTY_VIEWER_COMP opts this viewer out') 'knob off: the pane says the knob opted it out (T4081)'
+    Assert (-not (Test-LogLine $on.Errlog 'opts this viewer out')) 'default: no opt-out line with the knob unset (T4081: composition is the default)'
     Assert ($off.Click -eq 0) "knob off: the same click to the host never reaches the page (clicked.txt x$($off.Click))"
     Assert ($off.Wheel -eq 0) "knob off: ...nor the wheel (wheeled.txt x$($off.Wheel))"
     Assert ($off.HWheel -eq 0) "knob off: ...nor the horizontal wheel (hwheeled.txt x$($off.HWheel))"
@@ -899,14 +904,14 @@ try {
     Assert $off.Alive 'knob off: the app survived'
 
     # --- M (T4095): the contents card slides in front of the page -----------
-    foreach ($arm in @(@{ Knob = '1'; Tag = 'on'; Name = 'knob on' }, @{ Knob = ''; Tag = 'off'; Name = 'knob off' })) {
+    foreach ($arm in @(@{ Knob = ''; Tag = 'on'; Name = 'knob on' }, @{ Knob = '0'; Tag = 'off'; Name = 'knob off' })) {
         $m = Invoke-TocSlideArm -Knob $arm.Knob -Tag $arm.Tag
         $nm = $arm.Name
         Assert ($null -ne $m.Pane -and $m.Host -ne [IntPtr]::Zero) "contents slide, ${nm}: the markdown viewer window and its host were found"
         Assert ($null -ne $m.Contents) "contents slide, ${nm}: the narrow window shows the compact contents toggle on the nav bar$(if ($m.Contents) { " (tool $($m.Contents.Tool -join ','))" })"
         Assert ($m.Nav -ne [IntPtr]::Zero) "contents slide, ${nm}: the nav bar window was found"
         Assert ($null -ne $m.Slide) "contents slide, ${nm}: clicking the toggle slid the card open on the compositor (to=1; slide lines: $((@($m.SlideLines | ForEach-Object { "to=$($_.To) layer=$($_.Layer)" })) -join ' / '))"
-        if ($arm.Knob) {
+        if ($arm.Knob -ne '0') {
             Assert ($m.Slide -and $m.Slide.Layer -eq 'pane') "contents slide, ${nm}: the slide hangs in the window's pane layer, in front of the page (layer=$(if ($m.Slide) { $m.Slide.Layer }))"
             Assert $m.VisualUp "contents slide, ${nm}: the contents slide visual went up in front of the page's container"
             Assert (-not $m.VisualFailed) "contents slide, ${nm}: ...and no slide-visual step failed"

@@ -1,19 +1,20 @@
 {
     "guard":  "viewer-window-chords",
     "script":  "test/win32/viewer-window-chords.ps1",
-    "generated":  "2026-12-12T21:49:55-08:00",
-    "commit":  "67954645bf",
+    "generated":  "2026-12-13T02:34:12-08:00",
+    "commit":  "9a54fc6d85",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/ViewerPane.zig",
+                        "test/win32/viewer-window-chords.ps1"
                     ],
     "files":  {
                   "src/App.zig":  "f37fc79030cbe520bca8c44853c6c4fc4e95ecf9a7bc2f5b626b6dd44e24afe4",
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
-                  "src/apprt/win32/ViewerPane.zig":  "852984c46b991e2154f9578625e46eaa0c56041f47c4e6cae5e33fe4da76d5f1",
+                  "src/apprt/win32/ViewerPane.zig":  "49cfc290cadf8eec2cf700db55ae459b1a651438d7dca9fbdc58ef60e837d13a",
                   "src/apprt/win32/Window.zig":  "d2cba199b0451e980db4ecfdd414596401131aa717c4a44e5d7705094fde2e6d",
-                  "test/win32/viewer-window-chords.ps1":  "c7432da84b669223f96e62973a2a622dc76141607914ac0cb334b348808e9a94"
+                  "test/win32/viewer-window-chords.ps1":  "81c79de7d2022c9a098fe310a8e27080095256356ebab87dbcf39264eafbc3a1"
               },
     "code":  {
-                 "test/win32/viewer-window-chords.ps1":  "code1:a8e8fa56fb9a6171254a3360ecec2d1cef4f8ba7c0260660d9564f6b245b8da9"
+                 "test/win32/viewer-window-chords.ps1":  "code1:97fadbfbfce917545b174b3cfb7468aac1d86a2e4e6fc22c91d543dcb0577217"
              }
 }

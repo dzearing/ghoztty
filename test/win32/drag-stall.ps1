@@ -291,7 +291,8 @@ function Invoke-Arm([string]$arm) {
     # T4097: the sidebar-viewer arms are the same scene under a sidebar drag.
     $viewerArm = ($arm -like 'viewer*' -or $arm -like 'sidebar-viewer*')
     $viewerComp = ($arm -eq 'viewer' -or $arm -eq 'sidebar-viewer')
-    if ($viewerComp) { $env:GHOZTTY_VIEWER_COMP = '1' }
+    # T4081: composition is the default, so the child-window controls opt out.
+    if ($viewerComp) { $env:GHOZTTY_VIEWER_COMP = '1' } elseif ($viewerArm) { $env:GHOZTTY_VIEWER_COMP = '0' }
     # T4294: the gutter arms drag in the flat style, whose gutter carries a
     # line and bar; 'gutter' puts the dragged gutter up as its own visual.
     $gutterArm = ($arm -like 'gutter*')

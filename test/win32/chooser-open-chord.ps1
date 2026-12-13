@@ -161,7 +161,7 @@ try {
         foreach ($h in @(Get-TestChildWindows -Window $g.Top -Class 'GhozttyViewer')) {
             if (-not $h.Visible) { continue }
             $widget = @(Get-TestChildWindows -Window ([IntPtr][int64]$h.Hwnd) -Class '*' |
-                Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' })
+                Where-Object { ($_.Class -eq 'Chrome_WidgetWin_1' -or ($env:GHOZTTY_VIEWER_COMP -notmatch '^\s*(0|false|off)\s*$' -and $_.Class -eq 'Chrome_WidgetWin_0' -and $_.Width -eq 0)) })
             if ($widget.Count -ge 1) {
                 $chromeHwnd = [IntPtr][int64]$widget[0].Hwnd
                 $viewHost = [IntPtr][int64]$h.Hwnd

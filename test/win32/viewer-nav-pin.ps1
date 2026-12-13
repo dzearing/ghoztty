@@ -108,7 +108,7 @@ function Measure-Bar([IntPtr]$topHwnd) {
     }
     # GHOZTTY_VIEWER_COMP=1 (T4079): the page is a visual with no window to
     # measure, so its top is the one the pane logs when it places it.
-    if ($null -eq $pageTop -and $env:GHOZTTY_VIEWER_COMP -eq '1' -and (Test-Path $errlog)) {
+    if ($null -eq $pageTop -and $env:GHOZTTY_VIEWER_COMP -notmatch '^\s*(0|false|off)\s*$' -and (Test-Path $errlog)) {
         $pat = "viewer comp page host=$([int64]$h.Hwnd) top=(-?\d+) "
         $last = @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match $pat }) | Select-Object -Last 1
         if ($last -and $last -match $pat) { $pageTop = $h.Top + [int]$Matches[1] }

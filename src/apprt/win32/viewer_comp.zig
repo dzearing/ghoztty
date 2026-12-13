@@ -12,15 +12,20 @@
 //! address bar above it (T4074's Summary). A page in the window's own tree
 //! has no schedule of its own.
 //!
-//! Off by default until T4081: `GHOZTTY_VIEWER_COMP=1` turns it on.
+//! On by default since T4081: `GHOZTTY_VIEWER_COMP=0` (or "false"/"off")
+//! opts a viewer out, back to the child-window page. Every step that cannot
+//! build the composition page (no composition host on the window, a runtime
+//! without `ICoreWebView2Environment3`, a failed creation, a container the
+//! tree will not take) falls back to the child-window page and logs which
+//! step it was (`ViewerPane.startCompController`/`onCompControllerCompleted`).
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// The environment knob that opts a viewer IN. Read once per pane, at the
+/// The environment knob that opts a viewer OUT. Read once per pane, at the
 /// moment its web view is created.
 pub const env_knob = "GHOZTTY_VIEWER_COMP";
 
-/// Whether the knob's value asks for it: "1", "true" or "on".
+/// Whether a test hook's value asks for it: "1", "true" or "on".
 pub fn knobOn(value: ?[]const u8) bool {
     const v = std.mem.trim(u8, value orelse return false, " \t\r\n");
     return std.mem.eql(u8, v, "1") or
@@ -28,11 +33,20 @@ pub fn knobOn(value: ?[]const u8) bool {
         std.ascii.eqlIgnoreCase(v, "on");
 }
 
+/// Whether `env_knob`'s value leaves the composition page on (T4081): unset,
+/// or anything but "0"/"false"/"off" - the `pane_layer.knobAllows` shape.
+pub fn knobAllows(value: ?[]const u8) bool {
+    const v = std.mem.trim(u8, value orelse return true, " \t\r\n");
+    return !(std.mem.eql(u8, v, "0") or
+        std.ascii.eqlIgnoreCase(v, "false") or
+        std.ascii.eqlIgnoreCase(v, "off"));
+}
+
 pub fn enabled() bool {
     if (comptime builtin.os.tag != .windows) return false;
-    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, env_knob) catch return false;
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, env_knob) catch return knobAllows(null);
     defer std.heap.page_allocator.free(raw);
-    return knobOn(raw);
+    return knobAllows(raw);
 }
 
 // ---------------------------------------------------------------------------
@@ -63,7 +77,8 @@ pub const screen_reader_test_knob = "GHOZTTY_TEST_SCREEN_READER";
 pub const Hosting = enum {
     /// A visual in the window's composition tree.
     composition,
-    /// WebView2's own child window, because the knob is off.
+    /// WebView2's own child window, because `GHOZTTY_VIEWER_COMP=0` opted
+    /// the viewer out.
     window_knob_off,
     /// WebView2's own child window, because a screen reader is running and
     /// a composition-hosted page would be silent to it.
@@ -665,6 +680,21 @@ test "T4084: the page hides under the error card" {
     try std.testing.expect(pageShows(true, false));
     try std.testing.expect(!pageShows(true, true));
     try std.testing.expect(!pageShows(false, false));
+}
+
+test "T4081: the composition page is the default; only 0, false or off opts out" {
+    try std.testing.expect(knobAllows(null));
+    try std.testing.expect(knobAllows(""));
+    try std.testing.expect(knobAllows("1"));
+    try std.testing.expect(knobAllows(" on\r\n"));
+    try std.testing.expect(!knobAllows("0"));
+    try std.testing.expect(!knobAllows(" FALSE\r\n"));
+    try std.testing.expect(!knobAllows("off"));
+    // The default reaches `choose` as a composed page, and the screen reader
+    // still outranks it (T4092).
+    try std.testing.expectEqual(Hosting.composition, choose(knobAllows(null), false));
+    try std.testing.expectEqual(Hosting.window_screen_reader, choose(knobAllows(null), true));
+    try std.testing.expectEqual(Hosting.window_knob_off, choose(knobAllows("0"), false));
 }
 
 test "knobOn is off unless the knob says on" {

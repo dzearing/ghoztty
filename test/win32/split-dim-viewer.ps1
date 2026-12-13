@@ -209,6 +209,11 @@ function Find-ChromeInput([IntPtr]$viewHwnd) {
         $widget = @($kids | Where-Object { $_.Class -eq 'Chrome_RenderWidgetHostHWND' })
         if ($widget.Count -lt 1) { $widget = @($kids | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' }) }
         if ($widget.Count -ge 1) { return [IntPtr][int64]$widget[0].Hwnd }
+        # T4081: a composition-hosted page (the default) has no window of its
+        # own; its zero-width input child says it is up, and the host is what
+        # a real click lands on (it forwards the mouse to the page).
+        if ($env:GHOZTTY_VIEWER_COMP -notmatch '^\s*(0|false|off)\s*$' -and
+            @($kids | Where-Object { $_.Class -eq 'Chrome_WidgetWin_0' -and $_.Width -eq 0 }).Count -ge 1) { return $viewHwnd }
         Start-Sleep -Milliseconds 200
     }
     return [IntPtr]::Zero
@@ -345,6 +350,8 @@ try {
         $widget = @($kids | Where-Object { $_.Class -eq 'Chrome_RenderWidgetHostHWND' })
         if ($widget.Count -lt 1) { $widget = @($kids | Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' }) }
         if ($widget.Count -ge 1) { $chrome = [IntPtr][int64]$widget[0].Hwnd }
+        elseif ($env:GHOZTTY_VIEWER_COMP -notmatch '^\s*(0|false|off)\s*$' -and
+            @($kids | Where-Object { $_.Class -eq 'Chrome_WidgetWin_0' -and $_.Width -eq 0 }).Count -ge 1) { $chrome = $viewH }  # T4081: see Find-ChromeInput
         else { Start-Sleep -Milliseconds 200 }
     }
     Assert ($chrome -ne [IntPtr]::Zero) 'the viewer Chromium input window is up'

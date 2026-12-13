@@ -245,7 +245,7 @@ try {
     for ($t = 0; $t -lt 100 -and $chrome -eq [IntPtr]::Zero; $t++) {
         foreach ($h in @(Get-TestChildWindows -Window $top -Class 'GhozttyViewer')) {
             $widget = @(Get-TestChildWindows -Window ([IntPtr][int64]$h.Hwnd) -Class '*' |
-                Where-Object { $_.Class -eq 'Chrome_WidgetWin_1' })
+                Where-Object { ($_.Class -eq 'Chrome_WidgetWin_1' -or ($env:GHOZTTY_VIEWER_COMP -notmatch '^\s*(0|false|off)\s*$' -and $_.Class -eq 'Chrome_WidgetWin_0' -and $_.Width -eq 0)) })
             if ($widget.Count -ge 1) {
                 $chrome = [IntPtr][int64]$widget[0].Hwnd
                 $viewHost = [IntPtr][int64]$h.Hwnd
