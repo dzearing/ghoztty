@@ -36,7 +36,9 @@
        painting exactly its colour. Nothing reaches the user's desktop;
     G. window-moving cells (T2398): caption-dblclick and maximize-button
        calibrated on a restored AND a maximized still (no border, a shorter
-       caption), a maximize/restore scored frame by frame with a stale
+       caption; T4296: its padding bounded by the maximized pane rects, so
+       a padding-coloured window background is not read as padding), a
+       maximize/restore scored frame by frame with a stale
        maximized frame planted; aero-snap dragged onto the work area's edge,
        snapped and dragged off with every divider carried; the refusals (no
        maximized still, a "maximized" still that is not, a window that starts
@@ -601,6 +603,28 @@ try {
     Assert 'G9 refusals: a maximizing cell with no maximized still, and one whose "maximized" still shows the restored window, are both refused, saying why' (
         -not $tn.Scene.Ok -and ($tn.Scene.Reasons -join ' ') -match 'no maximized still frame was given' -and
         -not $tr.Scene.Ok -and ($tr.Scene.Reasons -join ' ') -match 'does not show a maximized window') "none: $($tn.Scene.Reasons -join '; ') | restored: $($tr.Scene.Reasons -join '; ')"
+    # T4296: the 2026-12-12 live run - the maximized window's own background
+    # is the padding's colour (the sidebar gutter there), so the padding grown
+    # unbounded ran into it and read 18 px against the restored 3. The
+    # maximized pane rects bound it, as the restored still's Limit does.
+    $geoP = Get-WorldGeometry $r2 $MonG
+    $gP = Get-FrameLabGesture -Name 'caption-dblclick' -Geometry $geoP
+    $specP = New-FrameLabCellSceneSpec -Interaction 'caption-dblclick' -Geometry $geoP -CaptureRect $gP.CaptureRect
+    $aP = @{ Spec = $specP; Still = (New-WorldFrame $r2 $gP.CaptureRect); Flash = @($Chrome); MaximizedStill = (New-WorldFrame $m2 $gP.CaptureRect 'PadChrome') }
+    $mPanes = @($m2.Panes | ForEach-Object { [pscustomobject]@{ Index = $_.Index; X = $_.X; Y = $_.Y; W = $_.W; H = $_.H } })
+    $mWide = @($m2.Panes | ForEach-Object { [pscustomobject]@{ Index = $_.Index; X = $_.X; Y = $_.Y - 6; W = $_.W; H = $_.H + 6 } })
+    $pUn = New-FrameLabCellScene @aP
+    $pOk = New-FrameLabCellScene @aP -MaximizedPanes $mPanes
+    $pWide = New-FrameLabCellScene @aP -MaximizedPanes $mWide
+    Assert 'G11 the maximized still drawn on a padding-coloured window: unbounded, the padding reads into the window (refused, the live run''s reason); bounded by the maximized panes it calibrates' (
+        -not $pUn.Ok -and ($pUn.Reasons -join ' ') -match 'maximized still frame''s padding is' -and $pOk.Ok -and $pOk.Scorer.MaxCalibrated) (
+        "unbounded: ok=$($pUn.Ok) $($pUn.Reasons -join '; ') | bounded: ok=$($pOk.Ok) $($pOk.Reasons -join '; ')")
+    Assert 'G12 negative control: maximized pane rects 6 px taller than drawn (a real padding change) still refuse on the padding' (
+        -not $pWide.Ok -and ($pWide.Reasons -join ' ') -match 'maximized still frame''s padding is') "ok=$($pWide.Ok) $($pWide.Reasons -join '; ')"
+    $pMiss = New-FrameLabCellScene @aP -MaximizedPanes @($mPanes[0])
+    Assert 'G13 a card with no maximized pane among those given is refused by name' (
+        -not $pMiss.Ok -and ($pMiss.Reasons -join ' ') -match 'card P2: no pane with its index among the maximized panes') ($pMiss.Reasons -join '; ')
+
     $edge = Get-World 800 500 1 1 -WX 0
     $geo = Get-WorldGeometry $edge $MonG
     $g = Get-FrameLabGesture -Name 'caption-dblclick' -Geometry $geo

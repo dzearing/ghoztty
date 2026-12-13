@@ -841,6 +841,10 @@ function New-FrameLabLiveDriver {
             if (-not [GflWin]::Maximize($Launched.Top, $true)) { return & $no @('the window would not maximize for its maximized still frame') }
             Start-Sleep -Milliseconds $script:FrameLabLive.SettleMs
             $sceneArgs.MaximizedStill = & $still 'still-max.png'
+            # T4296: where each pane sits maximized, by its card index (Known:
+            # hwnd -> index) - the scene bounds the maximized padding by it.
+            $sceneArgs.MaximizedPanes = @((Get-FrameLabPaneRects $Launched.Top) | Where-Object { $Launched.Known.ContainsKey([long]$_.Hwnd) } |
+                ForEach-Object { [pscustomobject]@{ X = $_.X; Y = $_.Y; W = $_.W; H = $_.H; Index = $Launched.Known[[long]$_.Hwnd] } })
             $back = [GflWin]::Maximize($Launched.Top, $false)
             Start-Sleep -Milliseconds $script:FrameLabLive.SettleMs
             if (-not $back) { return & $no @('the window would not restore after its maximized still frame') }

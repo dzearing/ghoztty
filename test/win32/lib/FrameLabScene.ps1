@@ -151,6 +151,11 @@ public sealed class GfsCard {
     // box grown into the gap puts the gap's own paint - a held divider's
     // accent, the fringe where it meets the crossing gap - inside the card.
     public FsBox Limit;
+    // T4296: the same for the MAXIMIZED still frame - the pane's rect while
+    // maximized. Without it the maximized padding grew through the window's
+    // own background (the sidebar gutter is the padding's colour) and read
+    // 18 px where the restored still, held by Limit, read 3.
+    public FsBox LimitMax;
     // T4293: the grid the card is HELD at under a divider drag (D105) - the
     // still frame's, then whatever grid it last showed flush with its pane
     // (a reflow at a rest). -1: none.
@@ -590,7 +595,7 @@ public sealed class GfsSceneScorer {
         }
         foreach (var c in Cards) {
             FsBox ring, box; int th, tv;
-            if (!MeasureCard(f, c, "the maximized still frame", why, out ring, out box, out th, out tv, false)) continue;
+            if (!MeasureCard(f, c, "the maximized still frame", why, out ring, out box, out th, out tv, c.LimitMax)) continue;
             if (th != c.CellW || tv != c.CellH)
                 why.Add(string.Format("card {0}: the maximized still frame's cell is {1}x{2}, the restored one's {3}x{4}", c.Name, th, tv, c.CellW, c.CellH));
             if (ring.X0 - box.X0 != c.PadL || ring.Y0 - box.Y0 != c.PadT)
@@ -616,8 +621,13 @@ public sealed class GfsSceneScorer {
     }
 
     // limit: never grow past the card's Limit (the restored still frame only -
-    // a maximized window's panes are elsewhere).
+    // a maximized window's panes are elsewhere, and bounded by LimitMax).
     bool MeasureCard(FsFrame f, GfsCard c, string what, List<string> why, out FsBox ring, out FsBox box, out int th, out int tv, bool limit) {
+        return MeasureCard(f, c, what, why, out ring, out box, out th, out tv, limit ? c.Limit : new FsBox());
+    }
+
+    // lim: the pane rect the padding may not grow past (empty: unbounded).
+    bool MeasureCard(FsFrame f, GfsCard c, string what, List<string> why, out FsBox ring, out FsBox box, out int th, out int tv, FsBox limBox) {
         ring = new FsBox(); box = new FsBox(); th = 0; tv = 0;
         if (c.Ring < 0) { why.Add("card " + c.Name + " has no ring to calibrate from"); return false; }
         bool any = false; int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
@@ -634,9 +644,9 @@ public sealed class GfsSceneScorer {
         while (x0 + th < x1 && GhozttyFrameScore.Near(f.At(x0 + th, my), c.Ring, Tol)) th++;
         while (y0 + tv < y1 && GhozttyFrameScore.Near(f.At(mx, y0 + tv), c.Ring, Tol)) tv++;
         int l = x0, t = y0, r = x1, b = y1;
-        bool lim = limit && !c.Limit.IsEmpty;
-        int lx0 = lim ? Math.Min(c.Limit.X0, x0) : 0, ly0 = lim ? Math.Min(c.Limit.Y0, y0) : 0;
-        int lx1 = lim ? Math.Max(c.Limit.X1, x1) : f.W, ly1 = lim ? Math.Max(c.Limit.Y1, y1) : f.H;
+        bool lim = !limBox.IsEmpty;
+        int lx0 = lim ? Math.Min(limBox.X0, x0) : 0, ly0 = lim ? Math.Min(limBox.Y0, y0) : 0;
+        int lx1 = lim ? Math.Max(limBox.X1, x1) : f.W, ly1 = lim ? Math.Max(limBox.Y1, y1) : f.H;
         while (l > lx0 && IsExtra(c, f.At(l - 1, my))) l--;
         while (t > ly0 && IsExtra(c, f.At(mx, t - 1))) t--;
         while (r < lx1 && IsExtra(c, f.At(r, my))) r++;
@@ -934,7 +944,9 @@ function New-FrameLabSceneCard {
         [int]$WinCorners = 0,
         # T4289: the pane's rect (X Y R B, frame px) as the geometry measured
         # it - Calibrate grows the card through its padding no further.
-        $Limit
+        $Limit,
+        # T4296: the same pane's rect on the MAXIMIZED still frame.
+        $LimitMax
     )
     Import-FrameLabScene
     if ($Anchor.Count -ne 4) { throw 'New-FrameLabSceneCard: -Anchor is four edge names (L T R B), empty for a fixed side' }
@@ -947,6 +959,7 @@ function New-FrameLabSceneCard {
     $c.WinRadius = $WinRadius; $c.WinCorners = $WinCorners
     $c.Anchor = [string[]]@($Anchor | ForEach-Object { if ($_) { $_ } else { $null } })
     if ($null -ne $Limit) { $c.Limit = New-Object FsBox ([int]$Limit.X), ([int]$Limit.Y), ([int]$Limit.R), ([int]$Limit.B) }
+    if ($null -ne $LimitMax) { $c.LimitMax = New-Object FsBox ([int]$LimitMax.X), ([int]$LimitMax.Y), ([int]$LimitMax.R), ([int]$LimitMax.B) }
     return $c
 }
 

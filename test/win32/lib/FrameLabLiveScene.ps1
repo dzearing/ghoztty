@@ -565,6 +565,11 @@ function New-FrameLabCellScene {
         # T2398: an FsFrame of the same capture rect with the window maximized
         # (and settled). A maximizing cell is refused without one.
         $MaximizedStill,
+        # T4296: the panes as measured while maximized (screen px X Y W H,
+        # with the card Index) - each card's padding is grown no further than
+        # its pane on the maximized still. Without them it is unbounded, and
+        # a gutter in the padding's colour reads as padding.
+        [object[]]$MaximizedPanes = @(),
         # T2727: a pane-set cell's other pane sets, each @{ Name; Geometry;
         # Still } - the geometry the launcher measured in that state and a
         # settled FsFrame of the same capture rect. Refused without one.
@@ -671,7 +676,16 @@ function New-FrameLabCellScene {
             if ((Get-FrameLabColorDistance $pad $k.Bg) -le $Tol -or (Get-FrameLabColorDistance $pad $k.Glyph) -le $Tol) { $why += ('card {0}: its padding 0x{1:X6} is one of its own card colours' -f $c.Name, $pad) }
             $extra = @($pad)
         }
-        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners) -Limit $c.Pane
+        $limMax = $null
+        if ($maxes -and @($MaximizedPanes).Count) {
+            $mp = @($MaximizedPanes | Where-Object { [int]$_.Index -eq [int]$c.Index })[0]
+            if ($null -eq $mp) { $why += ('card {0}: no pane with its index among the maximized panes' -f $c.Name) }
+            else {
+                $mcx = [int]$Spec.Capture.X; $mcy = [int]$Spec.Capture.Y
+                $limMax = @{ X = [int]$mp.X - $mcx; Y = [int]$mp.Y - $mcy; R = [int]$mp.X + [int]$mp.W - $mcx; B = [int]$mp.Y + [int]$mp.H - $mcy }
+            }
+        }
+        $cards += New-FrameLabSceneCard -Index $c.Index -Anchor $c.Anchor -Extra $extra -Name $c.Name -WinRadius ([int]$c.WinRadius) -WinCorners ([int]$c.WinCorners) -Limit $c.Pane -LimitMax $limMax
     }
     if ($why.Count) { return & $fail $why }
 
