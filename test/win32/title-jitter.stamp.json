@@ -1,13 +1,13 @@
 {
     "guard":  "title-jitter",
     "script":  "test/win32/title-jitter.ps1",
-    "generated":  "2026-12-13T04:20:25-08:00",
-    "commit":  "f4cd2f4700",
+    "generated":  "2026-12-13T06:10:14-08:00",
+    "commit":  "44c4925f6c",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "4394531f28bef6506943a39b3f3c6a1975c855dcd8fa1635298099187adecb61",
+                  "src/apprt/win32/chrome_comp.zig":  "030be6e0cf6728cd3595a412b16521e89151e8655af872d52ddb585be13108a9",
                   "src/apprt/win32/title_spinner.zig":  "97fefca59d4ec61b52c5788b50850ba288dbc3bcc255b07f130641fe8ba03e14",
                   "test/win32/title-jitter.ps1":  "fff86d6618915e9baccffc1fc3f8de5083fba7fe6f5cad9540ba70029ee82fe5"
               },

@@ -868,7 +868,7 @@ pub fn writePose(vis: Obj, rounded: ?Obj, pose: comp_tree.Pose, shadow: ?Obj, sd
     }
     if (slot(Set, vis, slot_dcomp_visual_set_offset_x)(vis, pose.x) < 0) return false;
     if (slot(Set, vis, slot_dcomp_visual_set_offset_y)(vis, pose.y) < 0) return false;
-    commit_coherence.wrote(@intFromPtr(vis), pose.x, pose.y, "pose");
+    commit_coherence.wroteClipped(@intFromPtr(vis), pose.x, pose.y, pose.x + pose.clip.right, pose.y + pose.clip.bottom, "pose");
     const c = pose.clip;
     if (c.rounded()) {
         const rc = rounded orelse return true;
@@ -1775,6 +1775,9 @@ pub const Host = struct {
             self.desk_partial +|= 1;
             self.desk_partial_px +|= @intCast(@as(i64, c.right - c.left) * (c.bottom - c.top));
         }
+        // A dragged divider the paint drew is on the surface now (T4330):
+        // the oracle scores the commit below with it.
+        commit_coherence.landDesk(Rect, if (whole) null else rects);
         try self.commit();
     }
 
@@ -2954,7 +2957,7 @@ pub const Host = struct {
         stage = "pane-place";
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(y)));
-        commit_coherence.wrote(@intFromPtr(vis), @floatFromInt(x), @floatFromInt(y), "pane");
+        commit_coherence.wroteClipped(@intFromPtr(vis), @floatFromInt(x), @floatFromInt(y), @as(f32, @floatFromInt(x)) + c.right, @as(f32, @floatFromInt(y)) + c.bottom, "pane");
         try self.paneClip(vis, c, rounded);
         stage = "";
         try self.commit();

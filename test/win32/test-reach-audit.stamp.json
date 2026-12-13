@@ -1,8 +1,8 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-12-13T05:33:22-08:00",
-    "commit":  "d4305525b7",
+    "generated":  "2026-12-13T06:42:31-08:00",
+    "commit":  "44c4925f6c",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig",
                         "src/apprt/win32/commit_coherence.zig",
@@ -105,7 +105,7 @@
                   "src/apprt/win32/color_math.zig":  "c876c6551fd55dc02606b05d65665ef55e8d2bd4197d28a4c86ba32eaedb8b7f",
                   "src/apprt/win32/com.zig":  "5bdb6803e4056d79ba1a1390ff939e62c4fca87688ff1516cffb19cf9ecc3f54",
                   "src/apprt/win32/commands.zig":  "7cf60b7001a7ef67944256111b3d3d00bee40c3eda01907ee0027367c697e2d2",
-                  "src/apprt/win32/commit_coherence.zig":  "a7494ebe9f3d346a256dc2c7013da0ecc0dcf8eda49ab6237167cb3130484f6d",
+                  "src/apprt/win32/commit_coherence.zig":  "eb616d8941c9beae988c803dc66badf37f9e48e8f27f7a5f36f717588d97f335",
                   "src/apprt/win32/comp_drag.zig":  "6b69364fbfe20ed176d0f4fad38ece5403e54a22b630d977075e5ff3ee4cedef",
                   "src/apprt/win32/comp_spike_stats.zig":  "d3e57fabcbf58a7866dee9310b12289095d5805d64b50a991fcd299035c04430",
                   "src/apprt/win32/comp_surface.zig":  "7a70e26915d4ba245093c1b6df5796977220ab7d4c20b87ce02c4294cc20ea3a",

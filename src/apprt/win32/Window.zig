@@ -15984,6 +15984,11 @@ fn paintDividers(self: *Window, hdc: w32.HDC) void {
     for (grid.result.dividers.items, 0..) |d, i| {
         if (nl >= lines.len) break;
         if (plain) |p| if (p.idx() == d.node) continue;
+        // The dragged gutter drawn by the desk (T4330): the commit-coherence
+        // oracle scores it against the viewer pages whose edges it drives,
+        // from the upload that carries this paint.
+        if (self.dragging_split and !self.drag_gutter_rendering and self.drag_split_handle.idx() == d.node)
+            self.stageDeskGutterOracle(winRect(grid.dividerGutter(i)));
         lines[nl] = .{
             .rect = self.flatLine(winRect(grid.dividerGutter(i)), d.direction),
             .hot = if (hot_handle) |h| h.idx() == d.node else false,
@@ -17473,6 +17478,10 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
         var grid = self.stackGrid();
         defer if (grid) |*g| g.deinit();
         const lit = self.litGutterBar(if (grid) |*g| g else null) orelse break :blk null;
+        // The dragged gutter's bar drawn into the desk (T4330), for the
+        // commit-coherence oracle.
+        if (self.dragging_split and commit_coherence.enabled()) if (grid) |*g| if (gridDivider(g, self.drag_split_handle)) |gi|
+            self.stageDeskGutterOracle(winRect(g.dividerGutter(gi)));
         break :blk .{
             .core = .{
                 .left = lit.core.left - area.left,
@@ -20913,6 +20922,8 @@ fn compDragThreadStop(self: *Window) void {
     }
     // And the gutter back to the desk (T4294).
     self.dropDragGutter();
+    // The drag's gutter pairs end with it, after its summary (T4330).
+    defer commit_coherence.forget(commit_coherence.desk_gutter);
     if (!self.drag_perf_on) return;
     log.info(
         "{s} drag thread ticks={d} writes={d} ticks_in_stall={d} writes_in_stall={d} clamped={d} lag_p95_us={d} lag_max_us={d}",
@@ -20925,9 +20936,10 @@ fn compDragThreadStop(self: *Window) void {
     // T4085: composition-hosted viewer pages the thread moved with the panes.
     log.info("{s} drag thread viewers pages={d} moving={d}", .{ kind, viewer_pages, viewer_moving });
     // T4074: commits that carried a viewer page and its riders apart.
+    // T4330: and the gutter drawn apart from the viewer pages it drives.
     if (commit_coherence.enabled()) {
         const cc = commit_coherence.totals();
-        log.info("{s} drag commit coherence commits={d} splits={d}", .{ kind, cc.commits, cc.splits });
+        log.info("{s} drag commit coherence commits={d} splits={d} gutter_splits={d} gutter_pairs={d}", .{ kind, cc.commits, cc.splits, cc.gutter_splits, cc.gutter_pairs });
     }
     // T2814: where the cursor-to-commit lag goes.
     log.info(
@@ -21020,6 +21032,10 @@ fn preplaceDragVisuals(self: *Window) bool {
             if (vp.comp_visual == null) continue;
             const p = grid.placement(pane_stack_grid.viewId(view)) orelse continue;
             const to = self.leafRect(view, winRect(p.rect));
+            // T4330: the oracle scores the dragged gutter against this page's
+            // edge it drives, at the gap this layout puts between them -
+            // whichever pass, thread or paint then writes either one.
+            if (gutter) |g| if (commit_coherence.enabled()) self.pairGutterOracle(vp, axis, p.rect, g, to);
             // T4149: a step that moves the page's origin in leaves it to the
             // pass that moves its window and the divider bar - written ahead,
             // it led both by a frame (`comp_drag.viewerGoesAhead`). A
@@ -21113,6 +21129,45 @@ fn preplaceDragVisuals(self: *Window) bool {
         self.comp_drag_move_t0 = null;
     } else self.comp_drag_stats.recordCommit(0);
     return true;
+}
+
+/// Pair the dragged gutter `g` with viewer `vp`'s page for the
+/// commit-coherence oracle (T4330), when the gutter drives one of the page's
+/// edges: the near one (the page lies past the gutter) or the far one. The
+/// gutter is the desk's paint - with a viewer on show it has no visual of its
+/// own (`placeDragGutter`) - recorded at its leading edge, and the delta is
+/// this layout's own gap from that edge to the page's, which every coherent
+/// frame of the drag keeps.
+fn pairGutterOracle(self: *Window, vp: *ViewerPane, axis: comp_drag.Axis, r: pane_stack_grid.PxRect, g: pane_stack_grid.PxRect, to: w32.RECT) void {
+    _ = self;
+    const page = vp.comp_visual orelse return;
+    const e = gutterEdges(axis, r, g);
+    if (!e.lo and !e.hi) return;
+    const pose = vp.compPoseAt(to) orelse return;
+    const gr = winRect(g);
+    const g_at: f32 = @floatFromInt(if (axis == .x) gr.left else gr.top);
+    const near = if (axis == .x) pose.x else pose.y;
+    const far = near + if (axis == .x) pose.clip.right else pose.clip.bottom;
+    const oaxis: commit_coherence.Axis = if (axis == .x) .x else .y;
+    // The page past the gutter is scored on its near edge, the page before
+    // it on its far one.
+    if (e.lo) commit_coherence.pairEdge(@intFromPtr(page), commit_coherence.desk_gutter, oaxis, false, g_at - near);
+    if (e.hi) commit_coherence.pairEdge(@intFromPtr(page), commit_coherence.desk_gutter, oaxis, true, g_at - far);
+}
+
+/// A desk paint drew the dragged gutter at client rect `gr` (T4330): stage
+/// it for the commit-coherence oracle, which writes it when the desk upload
+/// that carries this paint reaches it. Upload rects are the desk surface's
+/// own pixels, so the reach test gets `gr` in those.
+fn stageDeskGutterOracle(self: *Window, gr: w32.RECT) void {
+    if (!commit_coherence.enabled()) return;
+    const area = self.deskRect();
+    commit_coherence.stageDesk(gr.left, gr.top, .{
+        .left = gr.left - area.left,
+        .top = gr.top - area.top,
+        .right = gr.right - area.left,
+        .bottom = gr.bottom - area.top,
+    });
 }
 
 var divider_gutter_visual_state: ?bool = null;

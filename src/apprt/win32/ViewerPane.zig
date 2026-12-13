@@ -6539,18 +6539,9 @@ pub const CompDragVisuals = struct {
 /// (the pass's `placeCompPage` re-attaches it).
 pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
     const vis = self.comp_visual orelse return null;
-    const hwnd = self.hwnd orelse return null;
     const h = if (self.parent_window.chrome_host) |*host| host else return null;
     if (h.rebuilds != self.comp_epoch) return null;
-    const shown = w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0;
-    // The card shape carried to the slot's size, as a terminal pane's is
-    // (`Surface.preplaceTreeAt`); the pass's region cut sets the true one.
-    var rc: w32.RECT = undefined;
-    const shape = if (w32.GetClientRect(hwnd, &rc) != 0)
-        comp_drag.reshape(self.comp_shape, rc.right - rc.left, rc.bottom - rc.top, at.right - at.left, at.bottom - at.top)
-    else
-        self.comp_shape;
-    const pose = comp_drag.viewerPose(at.left, at.top, at.right, at.bottom, viewer_comp.pageShows(shown, self.state == .failed), shape);
+    const pose = self.compPoseAt(at) orelse return null;
     self.clipRiders(h, pose);
     self.placeCompPageVis();
     h.panePlace(vis, at.left, at.top, pose.clip, &self.comp_round, null) catch {
@@ -6559,6 +6550,22 @@ pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
         return null;
     };
     return .{ .page = vis, .rounded = self.comp_round, .riders = self.riders(h), .pose = pose, .w = at.right - at.left, .h = at.bottom - at.top };
+}
+
+/// The pose the page container takes in the slot `at` (top-level client
+/// px), as `preplaceCompAt` writes it: null with no host window. Also what
+/// the commit-coherence oracle reads a page's edges from (T4330).
+pub fn compPoseAt(self: *ViewerPane, at: w32.RECT) ?comp_tree.Pose {
+    const hwnd = self.hwnd orelse return null;
+    const shown = w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0;
+    // The card shape carried to the slot's size, as a terminal pane's is
+    // (`Surface.preplaceTreeAt`); the pass's region cut sets the true one.
+    var rc: w32.RECT = undefined;
+    const shape = if (w32.GetClientRect(hwnd, &rc) != 0)
+        comp_drag.reshape(self.comp_shape, rc.right - rc.left, rc.bottom - rc.top, at.right - at.left, at.bottom - at.top)
+    else
+        self.comp_shape;
+    return comp_drag.viewerPose(at.left, at.top, at.right, at.bottom, viewer_comp.pageShows(shown, self.state == .failed), shape);
 }
 
 /// The viewer's own cards that are open over the page right now (T4084), in
