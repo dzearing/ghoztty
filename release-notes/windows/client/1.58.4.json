@@ -1,0 +1,20 @@
+{
+  "version": "1.58.4",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Pane tabs survive a restart on Windows: the same groups, tab order and tab on show come back." },
+        { "text": "A pane tab drags out of its header by itself, the tab behind included, and stays dimmed in its strip until the drop." },
+        { "text": "A pane dragged over a header opens a tab-sized dashed slot there, and the tabs slide aside for it." },
+        { "text": "A pane drag can be undone on Windows: ctrl+shift+z puts the layout back, ctrl+shift+y moves it again." },
+        { "text": "A pane dropped onto another place's header glides into it on Windows: its neighbours slide into the room it left." },
+        { "text": "Undo puts back a pane drag that opens or empties a tab or window on Windows." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A web page in a viewer pane is now drawn as part of the main window by default, so it moves with its address bar and the divider." },
+        { "text": "The divider-drag address-bar split is not in our commits: a new oracle finds 0 of 677 commits carry a viewer page and its bar apart." },
+        { "text": "The divider-drag oracle now sees the divider bar, and finds a web page and its address bar running ahead of it in 116 of 300 commits." }
+      ] }
+  ]
+}
