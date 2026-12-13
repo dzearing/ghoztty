@@ -397,11 +397,25 @@ function Invoke-Arm([string]$Knob, [string]$Tag, [switch]$Split, [switch]$Screen
         $res.CtxMenu = Wait-Served $errlog $res.Pane 'ctxmenu.txt' 6
         # Onto the crosshair strip at the page's left edge: the page's cursor
         # changes, and the host hears it.
-        $mark = Get-LogCount $errlog
-        $clp = [IntPtr](($y -shl 16) -bor 20)
-        [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam $clp)
-        [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam ([IntPtr](($y -shl 16) -bor 24)))
-        $res.CursorChanged = Wait-LogLine $errlog $mark "viewer pane $([regex]::Escape($res.Pane)): page cursor changed" 6
+        # T4326: on the background desktop the real cursor is never over the
+        # host, so TrackMouseEvent posts WM_MOUSELEAVE straight after every
+        # move and the host forwards it. When the page takes that leave before
+        # it has resolved the crosshair, its cursor never changes and no event
+        # fires - a race only synthetic input can lose, measured green and red
+        # on the same build. So the move is offered up to four times, each
+        # starting from the page's middle; a page that never raises the event
+        # is red on every attempt.
+        $cursorPat = "viewer pane $([regex]::Escape($res.Pane)): page cursor changed"
+        $res.CursorAttempts = 0
+        for ($a = 0; $a -lt 4 -and -not $res.CursorChanged; $a++) {
+            $res.CursorAttempts = $a + 1
+            if ($a -gt 0) { [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam $lp); Start-Sleep -Milliseconds 300 }
+            $mark = Get-LogCount $errlog
+            $clp = [IntPtr](($y -shl 16) -bor 20)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam $clp)
+            [void](Invoke-TestMessage -Window $res.Host -Message $WM_MOUSEMOVE -LParam ([IntPtr](($y -shl 16) -bor 24)))
+            $res.CursorChanged = Wait-LogLine $errlog $mark $cursorPat 3
+        }
         $res.DropTarget = Test-LogLine $errlog "viewer pane $([regex]::Escape($res.Pane)): drop target registered for the composition-hosted page"
 
         # --- T4080: the page reachable by UI Automation through the host -----
