@@ -1,10 +1,11 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-12-12T16:31:58-08:00",
-    "commit":  "7515564a31",
+    "generated":  "2026-12-13T12:08:40-08:00",
+    "commit":  "6c83cbf2aa",
     "uncommitted":  [
-                        "docs/claude/cli.md"
+                        "docs/claude/testing.md",
+                        "test/win32/lib/BuildMode.ps1"
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
@@ -13,12 +14,12 @@
                   "docs/claude/linux.md":  "15fb460d0e53332ad0c4f0e68538577d11ee9704dd2e1ede182a6e7c1729383c",
                   "docs/claude/remote.md":  "8fab00e61609bd6a0e94e08c582def1af623cb6287e8fa7cd664162ba4347e50",
                   "docs/claude/sessions.md":  "9be06e891730189d2ed1c56a49836a910d8c65a872f29ac7779f6a42bf6e15bd",
-                  "docs/claude/testing.md":  "da4443174bed5b65e12817d28b9ee5854d813a2d92e8f4a2a8bfe870767d0069",
+                  "docs/claude/testing.md":  "146a46c9769e9e0b329a1dececcdfacf218c16b1ecbd6c11044f76aff41e95bd",
                   "docs/claude/viewers.md":  "9d1e826f0f48667d7c5ec867d2795839482d43339acacb1928ebc585a83e3fcb",
                   "docs/claude/win32-ui.md":  "0d161ccd181de4fdb54cf6a4b434abc75dcc00f65094c681df21dfab7ac05e55",
                   "go.md":  "94f5e1e349da3655cc0399bd61f5f9e627d4b6ff0fcf4543880ad578f6a891db",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
-                  "test/win32/lib/BuildMode.ps1":  "cc8a5e8d13f911edb486cc4948a499ca5b87411bf2defd65499d0cf0a47ccd48",
+                  "test/win32/lib/BuildMode.ps1":  "2b7b8c0a3932d0c74daec49c94d03fac934568bdf5da38e582400f2f9fde5ca8",
                   "test/win32/lib/Isolation.ps1":  "eee67ba3782e551404b498bbc97457777d93a5cf48728cd2ab056f30cdbdb8f7",
                   "test/win32/lib/RetiredClaims.ps1":  "3fbaacd49f9341d0c4cf7c4a03ed0487a1d371cf6b395e9984cf2ea12f5876bb"
               }

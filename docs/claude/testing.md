@@ -1438,6 +1438,13 @@ question ask the second one too, with no per-script edit:
   module graph relinks nothing, so the mtime would never move and the refusal
   would never clear), and `GHOZTTY_TEST_ALLOW_STALE=1` accepts a result about
   the old bytes and says so on the way past.
+- **A live script names the exe it films** (T4329). `Assert-GhozttyIsolatedBuild
+  -Announce` prints one line once the gates pass: baked commit, HEAD, build time,
+  the newest source, and FRESH or STALE. Every `-Live`/input-desktop script that
+  films the app passes it. **Do not read `+version`'s hash as a staleness
+  verdict.** A turn builds before it commits, so a fresh exe routinely bakes
+  HEAD's parent. On 2026-12-13 a night film was thrown away as stale for exactly
+  that reason, and its log showed the new code had run.
 
 Acceptance: `test\win32\build-fresh-guard.ps1`, which plays both sides in a
 throwaway fixture repo under `$TEMP` and keeps a positive control on the real

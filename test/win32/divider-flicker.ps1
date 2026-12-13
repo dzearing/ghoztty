@@ -510,7 +510,7 @@ try {
         if (-not (Test-Path $Exe)) { throw "no app at $Exe" }
         # T350: a release-lineage exe would drive the user's own endpoints.
         . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
-        Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null
+        Assert-GhozttyIsolatedBuild -Exe $Exe -Announce | Out-Null  # T4329
         if ($Control -eq 'banner' -and -not $PSBoundParameters.ContainsKey('Exe')) {
             throw '-Control banner needs -Exe <a build with BannerOverlay.T2400_NEUTERED = true>; the default zig-out build ships it false'
         }

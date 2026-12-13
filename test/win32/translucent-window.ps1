@@ -50,7 +50,7 @@ $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
 if ($ExePath) { $exe = $ExePath }
 . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
 [void](Set-GhozttyTestIsolation -Tag 'translucent')
-Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
+Assert-GhozttyIsolatedBuild -Exe $exe -Announce | Out-Null  # T4329: provenance on the run's first lines
 
 $script:pass = 0
 $script:fail = 0

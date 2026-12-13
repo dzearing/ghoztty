@@ -160,7 +160,99 @@ function Get-GhozttyBuildMode {
     }
 
     $script:GhozttyBuildModeCache[$Exe] = $mode
+    if ($raw) { $script:GhozttyVersionRawCache[$Exe] = $raw }
     return $mode
+}
+
+# T4329: the raw `+version` text, kept beside the mode so the provenance line
+# below reads the baked commit without a second launch of the exe.
+if (-not (Get-Variable -Name GhozttyVersionRawCache -Scope Script -ErrorAction SilentlyContinue)) {
+    Set-Variable -Name GhozttyVersionRawCache -Scope Script -Value @{}
+}
+
+function Get-GhozttyBakedCommit {
+    <#
+    .SYNOPSIS
+    The commit hash baked into $Exe (`+version`'s `- commit:` line), or $null.
+
+    .DESCRIPTION
+    T4329. This is the commit that was HEAD when the exe was BUILT, not proof of
+    which sources it holds: a turn builds and tests its uncommitted edits and
+    commits afterwards, so a fresh exe routinely bakes HEAD's parent. Read it
+    beside Test-GhozttyFreshBuild, never instead of it.
+    #>
+    param([Parameter(Mandatory = $true)][string]$Exe)
+    if (-not $script:GhozttyVersionRawCache.ContainsKey($Exe)) {
+        $script:GhozttyBuildModeCache.Remove($Exe)
+        [void](Get-GhozttyBuildMode -Exe $Exe)
+    }
+    $raw = $script:GhozttyVersionRawCache[$Exe]
+    if (-not $raw) { return $null }
+    if ($raw -match '(?m)^\s*-\s*commit\s*:\s*([0-9a-fA-F]{7,40})') { return $matches[1].ToLowerInvariant() }
+    if ($raw -match '(?m)^\s*-\s*version\s*:\s*\S*\+([0-9a-fA-F]{7,40})') { return $matches[1].ToLowerInvariant() }
+    return $null
+}
+
+function Format-GhozttyExeProvenance {
+    <#
+    .SYNOPSIS
+    Pure: the one line a live run prints about the exe it is about to film.
+
+    .DESCRIPTION
+    T4329. On 2026-12-13 a night-window film was thrown away as "stale" because
+    `+version` said +9a54fc6d85 while HEAD was two commits on. Its own log showed
+    the new code path running: the exe had been built from the uncommitted tree
+    those commits later recorded, and the mtime gate (T1028) had judged it
+    correctly. One of the night's few runs was spent on a misreading. So the run
+    says both facts, and which one decides, on its first line.
+    #>
+    param(
+        [string]$Exe,
+        [string]$Baked,
+        [string]$Head,
+        [object]$ExeTime,
+        [object]$HighWater,
+        [string]$HighWaterPath,
+        [bool]$Fresh = $true,
+        [string]$Repo
+    )
+    $fmt = { param($t) if ($t) { ([datetime]$t).ToLocalTime().ToString('yyyy-MM-dd HH:mm:ss') } else { '?' } }
+    $rel = $HighWaterPath
+    if ($rel -and $Repo -and $rel.StartsWith($Repo.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        $rel = $rel.Substring($Repo.TrimEnd('\').Length + 1)
+    }
+    $b = if ($Baked) { "+$Baked" } else { '+?' }
+    $h = if ($Head) { "+$Head" } else { '+?' }
+    $line = "exe: $Exe baked $b, HEAD $h, built $(& $fmt $ExeTime)"
+    if (-not $Fresh) {
+        return "$line - STALE: older than $rel ($(& $fmt $HighWater))"
+    }
+    $line += "; newest source $rel ($(& $fmt $HighWater)) - FRESH"
+    $sameCommit = $Baked -and $Head -and ($Head.StartsWith($Baked) -or $Baked.StartsWith($Head))
+    if (-not $sameCommit) {
+        $line += " (a baked commit behind HEAD is a build of the uncommitted tree that commit recorded, not a stale exe: freshness is judged by mtime, T1028/T4329)"
+    }
+    return $line
+}
+
+function Write-GhozttyExeProvenance {
+    <#
+    .SYNOPSIS
+    Print Format-GhozttyExeProvenance for $Exe against the repo's tree.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][string]$Exe,
+        [string]$Repo
+    )
+    $root = Get-GhozttyRepoRootForFresh -Repo $Repo
+    $state = Test-GhozttyFreshBuild -Exe $Exe -Repo $root
+    $head = $null
+    try { $head = (& git -C $root rev-parse --short=10 HEAD 2>$null | Select-Object -Last 1) } catch { $head = $null }
+    $line = Format-GhozttyExeProvenance -Exe $Exe -Baked (Get-GhozttyBakedCommit -Exe $Exe) -Head "$head".Trim() `
+        -ExeTime $state.ExeTime -HighWater $state.HighWater -HighWaterPath $state.HighWaterPath `
+        -Fresh ([bool]$state.Fresh) -Repo $root
+    Write-Host "  $line"
+    return $line
 }
 
 # @log-sink-literal - Get-GhozttyAppLogName IS the one place a harness spells the sink, mirroring log_rotate.live_name
@@ -280,7 +372,12 @@ function Assert-GhozttyIsolatedBuild {
         [Parameter(Mandatory = $true)][string]$Exe,
         [switch]$Allow,
         [switch]$UserEndpoints,
-        [string]$Reason
+        [string]$Reason,
+        # T4329: print the exe's provenance line (baked commit, HEAD, build
+        # time vs the newest source) once the gates pass. For the hand-run
+        # -Live scripts, whose log is read the next morning by someone deciding
+        # whether the film measured the code under test.
+        [switch]$Announce
     )
 
     if ($Allow -or $env:GHOZTTY_TEST_ALLOW_RELEASE -eq '1') {
@@ -343,6 +440,7 @@ refresh restarted the user's terminal into the accumulated pile.
         # they are the bytes under test. Only the repo's own zig-out build is in
         # scope, so a stub or an installed exe passes straight through.
         Assert-GhozttyFreshBuild -Exe $Exe
+        if ($Announce) { [void](Write-GhozttyExeProvenance -Exe $Exe) }
         return $mode
     }
 

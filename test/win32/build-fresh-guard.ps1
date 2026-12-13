@@ -374,6 +374,56 @@ $hMsg = Get-Throw { Assert-GhozttyFreshBuild -Exe $fxH.Exe -Repo $fxH.Root }
 Assert "H13 the refusal says a plain build clears a build-graph source" `
     (($null -ne $hMsg) -and ($hMsg -match 'build runner'))
 
+# ============================================================================
+"== I: a live run names the exe it films, and a baked commit behind HEAD is not 'stale' (T4329)"
+# ============================================================================
+# 2026-12-13: a night-window film was discarded because +version read
+# +9a54fc6d85 two commits behind HEAD - but the exe had been built from the
+# uncommitted tree those commits recorded, and its own log showed the new code.
+$fxI = New-FixtureRepo 'i'
+$iExe = Join-Path $fxI.Root 'zig-out\bin\ghoztty-i.cmd'
+Set-Content -LiteralPath $iExe -Encoding ascii -Value @(
+    '@echo off',
+    'echo Ghostty 1.4.0-users-x-+9a54fc6d85',
+    'echo Version (this binary)',
+    'echo   - version: 1.4.0-users-x-+9a54fc6d85',
+    'echo   - commit: 9a54fc6d85 (this binary)',
+    'echo Build Config',
+    'echo   - build mode    : .Debug'
+)
+Set-Age (Join-Path $fxI.Root 'src\main.zig') 120
+Set-Age $iExe 30
+Reset-FreshCache
+Assert "I1 the baked commit is read off +version" ((Get-GhozttyBakedCommit -Exe $iExe) -eq '9a54fc6d85')
+
+$iState = Test-GhozttyFreshBuild -Exe $iExe -Repo $fxI.Root
+$iFresh = Format-GhozttyExeProvenance -Exe $iExe -Baked '9a54fc6d85' -Head '94d7e0508e' `
+    -ExeTime $iState.ExeTime -HighWater $iState.HighWater -HighWaterPath $iState.HighWaterPath -Fresh $true -Repo $fxI.Root
+$iCond = ($iFresh -cmatch 'FRESH') -and ($iFresh -cnotmatch 'STALE') -and ($iFresh -match 'not a stale exe')
+if ($NegativeControl) { $script:negReached = $true; $iCond = -not $iCond }
+Assert "I2 fresh bytes behind HEAD read FRESH, and say why the hash trails" $iCond
+Assert "I3 the line names both commits and the newest source, repo-relative" `
+    (($iFresh -match '\+9a54fc6d85') -and ($iFresh -match 'HEAD \+94d7e0508e') -and ($iFresh -match 'newest source src\\main\.zig'))
+$iSame = Format-GhozttyExeProvenance -Exe $iExe -Baked '9a54fc6d85' -Head '9a54fc6d85' `
+    -ExeTime $iState.ExeTime -HighWater $iState.HighWater -HighWaterPath $iState.HighWaterPath -Fresh $true
+Assert "I4 a build of HEAD itself carries no explanation" (($iSame -cmatch 'FRESH') -and ($iSame -notmatch 'not a stale exe'))
+$iStale = Format-GhozttyExeProvenance -Exe $iExe -Baked '9a54fc6d85' -Head '9a54fc6d85' `
+    -ExeTime $iState.ExeTime -HighWater ([datetime]::UtcNow) -HighWaterPath 'src\x.zig' -Fresh $false
+Assert "I5 a stale exe says STALE even when its hash IS HEAD" (($iStale -cmatch 'STALE') -and ($iStale -cnotmatch 'FRESH'))
+
+$iLine = Write-GhozttyExeProvenance -Exe $iExe -Repo $fxI.Root 6>$null
+Assert "I6 the writer measures the tree it is given" (($iLine -match 'baked \+9a54fc6d85') -and ($iLine -cmatch 'FRESH'))
+
+$modeSrcI = Get-Content -LiteralPath (Join-Path $Repo 'test\win32\lib\BuildMode.ps1') -Raw
+Assert "I7 Assert-GhozttyIsolatedBuild prints it on -Announce, after the freshness gate" `
+    ($modeSrcI -match '(?s)Assert-GhozttyFreshBuild -Exe \$Exe\s*\r?\n\s*if \(\$Announce\) \{ \[void\]\(Write-GhozttyExeProvenance -Exe \$Exe\) \}')
+$iMissing = @()
+foreach ($s in @('divider-flicker', 'divider-ghost', 'frame-lab', 'translucent-window', 'background-blur')) {
+    $src = Get-Content -LiteralPath (Join-Path $Repo "test\win32\$s.ps1") -Raw
+    if ($src -notmatch 'Assert-GhozttyIsolatedBuild -Exe \$\w+ -Announce') { $iMissing += $s }
+}
+Assert "I8 every live script that films the app announces its exe (missing: $($iMissing -join ', '))" ($iMissing.Count -eq 0)
+
 ""
 if ($NegativeControl -and -not $script:negReached) {
     Assert "NEGATIVE CONTROL never reached its inverted assertion" $false

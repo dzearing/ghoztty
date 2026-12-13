@@ -537,7 +537,7 @@ try {
             $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
             $exe = Join-Path $repo 'zig-out\bin\ghoztty.exe'
             [void](Set-GhozttyTestIsolation -Tag 'framelab' -Quiet)
-            Assert-GhozttyIsolatedBuild -Exe $exe | Out-Null
+            Assert-GhozttyIsolatedBuild -Exe $exe -Announce | Out-Null  # T4329
             $dpi0 = [GflWin]::PrimaryDpi()
             $mon = Get-TestChromeDip 100 ($dpi0 / 96)
             if ($Matrix) {

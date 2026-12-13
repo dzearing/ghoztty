@@ -313,7 +313,7 @@ if (-not $Live) {
     if (-not (Test-Path $Exe)) { throw "no app at $Exe" }
     # T350: a release-lineage exe would drive the user's own endpoints.
     . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
-    Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null
+    Assert-GhozttyIsolatedBuild -Exe $Exe -Announce | Out-Null  # T4329
     $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
     $out = Join-Path $repo "temp\divider-ghost\$stamp-$Control"
     $null = New-Item -ItemType Directory -Force -Path $out
