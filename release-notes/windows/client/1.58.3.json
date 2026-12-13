@@ -1,0 +1,22 @@
+{
+  "version": "1.58.3",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Panes can now be grouped as tabs sharing one place in the model, ready for the header and CLI to use." },
+        { "text": "Pane headers gain Mac's ... menu: the button or a right-click on the header opens the pane's commands with their shortcuts." },
+        { "text": "Double-clicking a pane header folds the pane into a blade, as on the Mac." },
+        { "text": "Panes that share a place as tabs are laid out as one: the tabs behind the one on show stay hidden at its exact frame, so a switch moves nothing." },
+        { "text": "Panes that share a place as tabs show a tab strip in their header: click or Ctrl+Shift+[ / ] switches, each tab closes from its x, and its menu can move it to its own pane." },
+        { "text": "A pane dropped on another pane's header becomes a tab there, at an index that never jumps, and dropping it back where it already is does nothing." },
+        { "text": "ghoztty +split --tab on Windows adds a pane tab to the anchor's place, behind the tab on show unless --focus, and +list --json reports tab_group / tab_index / tab_active." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "A divider drag beside the HTML viewer keeps its address bar on its page on most steps again." },
+        { "text": "A divider drag can carry its gutter's line and bar with the panes on the compositor, so the gap never shows blank." },
+        { "text": "An old pane header no longer shows through beside a divider while it is dragged." },
+        { "text": "Dragging the pane sidebar's edge holds every terminal's text still and reflows it once, like the Mac." }
+      ] }
+  ]
+}
