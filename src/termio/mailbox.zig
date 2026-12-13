@@ -280,6 +280,19 @@ pub const Mailbox = union(enum) {
         };
     }
 
+    /// Messages waiting in the queue right now (not counting the consumer's
+    /// overflow list, which `underPressure` already reports on its own). The
+    /// remote drain reads it before and after a parse slice to see how many
+    /// messages that slice posted, and sizes the next slice from it (T3228).
+    pub fn queued(self: *Mailbox) usize {
+        return switch (self.*) {
+            .spsc => |*v| v.queue.count(),
+        };
+    }
+
+    /// How many messages the queue holds before a send has to overflow.
+    pub const capacity: usize = Queue.max_len;
+
     pub fn notify(self: *Mailbox) void {
         switch (self.*) {
             .spsc => |*v| v.wakeup.notify() catch |err| {

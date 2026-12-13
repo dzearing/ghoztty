@@ -1,15 +1,15 @@
 {
     "guard":  "session-persistence",
     "script":  "test/win32/session-persistence.ps1",
-    "generated":  "2026-12-12T16:36:35-08:00",
-    "commit":  "7515564a31",
+    "generated":  "2026-12-13T15:27:04-08:00",
+    "commit":  "f64ecb0e08",
     "uncommitted":  [
-                        "src/apprt/win32/session_layout.zig"
+                        "src/termio/Remote.zig"
                     ],
     "files":  {
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
                   "src/remote/agent/session.zig":  "bf375d556e3929671571d3def99128792084e81e2c246fb8d9c7726ef3877898",
-                  "src/termio/Remote.zig":  "995c09628630fbed3cc3f328b5a676e3459eab0dbcb71f593c0699d6874ed02c",
+                  "src/termio/Remote.zig":  "3ea7db6e9f0075c2b9b8eae45ccf6c6a77da76d516ce044b159736161d210909",
                   "test/win32/session-persistence.ps1":  "51a7c24d49223245e258d954a5095445d320c668c9977d80430312346405fbb5"
               },
     "code":  {

@@ -2329,7 +2329,7 @@ fn feedSliced(rd: *ThreadData, bytes: []const u8) void {
 ///
 /// `ctx.afterSlice()` runs after EVERY slice, the last one included. It used to
 /// run only while `it.rest.len > 0`, i.e. between two slices of the SAME call —
-/// and `drainRing` hands this at most `slice_bytes` (1 KiB) per call, under
+/// and `drainRing` hands this at most `slice_bytes_max` per call, never over
 /// `max_parse_slice`, so there never was a second slice and the handoff never
 /// ran on any agent-backed pane: every `lockPriority` site was a plain lock
 /// (PA-C15). The next lock after the last slice is the next ring pop's parse, a
@@ -2703,11 +2703,38 @@ test "logCorrection: first, then powers of two only" {
     try std.testing.expect(!logCorrection(std.math.maxInt(u32)));
 }
 
-/// How much `drainRing` parses between mailbox-pressure checks. Small enough
-/// that one slice of real program output cannot fill half the 64-slot mailbox
-/// (Claude Code emits at most a handful of messages per KiB); the per-slice cost
-/// is one uncontended lock.
+/// How much `drainRing` parses between mailbox-pressure checks at the start of
+/// every wake. Small enough that one slice of real program output cannot fill
+/// half the 64-slot mailbox (Claude Code emits at most a handful of messages per
+/// KiB); the per-slice cost is one renderer-mutex lock cycle.
 const slice_bytes = 1024;
+
+/// The largest slice `drainRing` grows to (T3228). One slice is one lock cycle,
+/// so at a fixed 1 KiB a 2 MB re-attach replay was ~2,048 cycles; at this cap it
+/// is ~512. It is `max_parse_slice` on purpose: `feedSliced` would cut anything
+/// bigger into pieces of that size anyway, so a larger pop would not lengthen
+/// any hold, and keeping them equal keeps one pop = one lock cycle = one
+/// pressure check.
+const slice_bytes_max = max_parse_slice;
+
+/// The byte budget of one wake. It used to be implied by the chunk count
+/// (512 chunks of 1 KiB); with the slice growing, the chunk count alone would
+/// let a wake run to 2 MB before the loop got its mailbox drain back.
+const max_bytes_per_wake = 512 * 1024;
+
+/// The next drain slice size, from the mailbox occupancy before and after the
+/// slice just parsed (T3228). Grow (double, up to `slice_bytes_max`) only when
+/// the slice posted so few messages that a slice twice its size, posting twice
+/// as many, would still leave the queue under half full - the line
+/// `underPressure` yields at. Otherwise drop straight back to `slice_bytes`, so
+/// a burst of queries or `?2026h` is met at the size that was already proven
+/// safe for it. The queue only grows during a drain (this thread is its only
+/// consumer), so `after - before` is at least what the slice itself posted.
+fn nextDrainSlice(cur: usize, before: usize, after: usize, capacity: usize) usize {
+    const added = after -| before;
+    if (after + 2 * added < capacity / 2) return @min(cur * 2, slice_bytes_max);
+    return slice_bytes;
+}
 
 /// Drain the pane's inbound ring fully into the terminal. Called on the pane's IO
 /// thread (from `ringReady` or once eagerly in `threadEnter`). For each chunk:
@@ -2737,10 +2764,17 @@ fn drainRing(td: *termio.Termio.ThreadData) void {
     // every overflowing message costs `Mailbox.send` a 50 ms wait and then a
     // drop — minutes of a frozen, unresponsive pane. So the drain also works in
     // small slices and yields as soon as the mailbox is half full.
-    var buf: [slice_bytes]u8 = undefined;
+    //
+    // T3228: "small" starts at `slice_bytes` every wake and grows toward
+    // `slice_bytes_max` only while the slices are posting almost nothing to the
+    // mailbox (`nextDrainSlice`), so plain text replays at a quarter of the lock
+    // cycles and a query-dense stream stays at 1 KiB.
+    var buf: [slice_bytes_max]u8 = undefined;
+    var slice_len: usize = slice_bytes;
+    var drained: usize = 0;
     var chunks: usize = 0;
-    const max_chunks_per_wake = (512 * 1024) / slice_bytes;
-    while (chunks < max_chunks_per_wake) : (chunks += 1) {
+    const max_chunks_per_wake = max_bytes_per_wake / slice_bytes;
+    while (chunks < max_chunks_per_wake and drained < max_bytes_per_wake) : (chunks += 1) {
         // T115: the surface is being torn down and the GUI thread is already
         // blocked in `io_thr.join()` waiting for us to return to the loop and
         // see the stop. Parsing the rest of a flooded ring into a terminal
@@ -2771,7 +2805,7 @@ fn drainRing(td: *termio.Termio.ThreadData) void {
         // parsed (the +16/-16 correction pairs). Unsettled, ask for a wake on the
         // publish instead, or retry at once if it has already happened.
         const snap = rd.pane.streamSnapshot();
-        const res = ch.pop(&buf);
+        const res = ch.pop(buf[0..slice_len]);
         if (res.read == 0) {
             if (snap.settled) {
                 adoptStreamPos(rd, snap.pos);
@@ -2799,6 +2833,8 @@ fn drainRing(td: *termio.Termio.ThreadData) void {
         // the live grid — so a chunk that straddles the boundary is split and
         // the reflow-back runs exactly at the boundary.
         var chunk: []const u8 = buf[0..res.read];
+        drained += res.read;
+        const queued_before = rd.io.mailbox.queued();
 
         // The post-attach boundary: the absolute offset where our replay of the
         // stream the pane ALREADY had ends and the agent's repaint of the
@@ -2821,6 +2857,12 @@ fn drainRing(td: *termio.Termio.ThreadData) void {
             }
         }
         if (chunk.len > 0) feedSliced(rd, chunk);
+        slice_len = nextDrainSlice(
+            slice_len,
+            queued_before,
+            rd.io.mailbox.queued(),
+            termio.Mailbox.capacity,
+        );
 
         if (res.send_resume) rd.conn.sendFlowResume(ch.id) catch |err|
             log.warn("error sending FLOW resume err={}", .{err});
@@ -3072,11 +3114,12 @@ const FeedRecorder = struct {
 };
 
 test "T3068 feedSlices: the priority handoff point is reached for a drainRing-sized chunk" {
-    // PA-C15: drainRing hands feedSliced at most `slice_bytes` per call, under
-    // one parse slice. The handoff used to run only BETWEEN two slices of one
-    // call, so it never ran at all. It must be reached for exactly this shape.
+    // PA-C15: drainRing hands feedSliced at most `slice_bytes_max` per call
+    // (T3228), never more than one parse slice. The handoff used to run only
+    // BETWEEN two slices of one call, so it never ran at all. It must be
+    // reached for exactly this shape.
     const testing = std.testing;
-    try testing.expect(slice_bytes <= max_parse_slice);
+    try testing.expect(slice_bytes_max <= max_parse_slice);
 
     var calls: std.ArrayListUnmanaged(u8) = .empty;
     defer calls.deinit(testing.allocator);
@@ -3086,6 +3129,43 @@ test "T3068 feedSlices: the priority handoff point is reached for a drainRing-si
     feedSlices(&chunk, FeedRecorder{ .log = &calls, .fed = &fed });
     try testing.expectEqualStrings("fy", calls.items);
     try testing.expectEqual(chunk.len, fed);
+}
+
+test "T3228 nextDrainSlice: grows to the parse slice on quiet output, never past it" {
+    const testing = std.testing;
+    const cap = termio.Mailbox.capacity;
+    // A grown slice is still one parse slice, so one pop stays one lock cycle.
+    try testing.expect(slice_bytes_max <= max_parse_slice);
+    try testing.expect(slice_bytes < slice_bytes_max);
+    try testing.expect(max_bytes_per_wake >= slice_bytes_max);
+
+    // Plain text posts nothing: 1 -> 2 -> 4 KiB, then it holds there.
+    var cur: usize = slice_bytes;
+    cur = nextDrainSlice(cur, 0, 0, cap);
+    try testing.expectEqual(@as(usize, 2 * 1024), cur);
+    cur = nextDrainSlice(cur, 0, 0, cap);
+    try testing.expectEqual(@as(usize, 4 * 1024), cur);
+    cur = nextDrainSlice(cur, 0, 0, cap);
+    try testing.expectEqual(slice_bytes_max, cur);
+
+    // A few messages per slice, still far from half: keeps growing.
+    try testing.expectEqual(@as(usize, 2 * 1024), nextDrainSlice(slice_bytes, 2, 5, cap));
+}
+
+test "T3228 nextDrainSlice: a query-dense slice drops straight back to 1 KiB" {
+    const testing = std.testing;
+    const cap = termio.Mailbox.capacity; // 64: half is 32
+    // 10 messages from one slice: a doubled slice could post 20 more on top
+    // of the 10 queued, 30 < 32 - allowed, but only just.
+    try testing.expectEqual(@as(usize, 2 * 1024), nextDrainSlice(slice_bytes, 0, 10, cap));
+    // 11 from one slice: 11 + 22 = 33 would cross half. Back to 1 KiB.
+    try testing.expectEqual(slice_bytes, nextDrainSlice(slice_bytes_max, 0, 11, cap));
+    // Already near half from earlier slices, even a quiet one does not grow.
+    try testing.expectEqual(slice_bytes, nextDrainSlice(2 * 1024, 31, 32, cap));
+    try testing.expectEqual(slice_bytes, nextDrainSlice(2 * 1024, 40, 40, cap));
+    // The occupancy cannot shrink mid-drain, but if it reads lower it is not
+    // a negative growth.
+    try testing.expectEqual(@as(usize, 2 * 1024), nextDrainSlice(slice_bytes, 5, 3, cap));
 }
 
 test "T3068 feedSlices: a handoff point follows every slice, the last included" {
