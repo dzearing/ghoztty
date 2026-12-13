@@ -1,8 +1,8 @@
 {
     "guard":  "rearrange-restore",
     "script":  "test/win32/rearrange-restore.ps1",
-    "generated":  "2026-12-12T13:45:22-08:00",
-    "commit":  "d56ec7e682",
+    "generated":  "2026-12-12T15:18:56-08:00",
+    "commit":  "0ed9289d03",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/App.zig":  "c1125246060bc9c64aceb479f58319d60303eb5bea0acf692f6b42b3e23cfae6",
                   "src/apprt/win32/pane_relocate.zig":  "ffd0b902a1da2b262820288664ee57186b02801673dd0f63908c245a079390c6",
                   "src/apprt/win32/session_layout.zig":  "a07b78b16ae2c0745658f827b27db1541ff47a345a67fde0b3e2bba1fe56a587",
-                  "src/apprt/win32/Window.zig":  "64e268a53b1edb6612019a03c7412c97638ee5a6bdd30e09359e14c84394c02b",
+                  "src/apprt/win32/Window.zig":  "e02ee48da03e997b2985e805aa44c1758dc31941bc2173a9e5edf17da78731f8",
                   "test/win32/rearrange-restore.ps1":  "d792ebb60ea50180a6d07c20eacd6f8142615769a9e5c2c4184a3a7387e41200"
               },
     "code":  {

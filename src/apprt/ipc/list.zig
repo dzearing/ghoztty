@@ -91,8 +91,7 @@ pub const List = struct {
         /// position in the group's tab order, and whether it is the tab on
         /// show. Written as `tab_group` / `tab_index` / `tab_active`, all
         /// three or none - absent for an untabbed pane, additive like
-        /// `stashed`. Win32 has no tab groups until T4276, so it never sets
-        /// this yet.
+        /// `stashed`. Win32 reports it since T4305.
         tab: ?PaneTab = null,
         /// The session-persistence agent session this pane is bound to
         /// (T332): the join key against `+sessions --json`. Absent for a

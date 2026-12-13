@@ -290,6 +290,8 @@ pub const split: Spec = .{
         "split-percent=",
         "from-focused",
         "focus",
+        // T4305 (Mac 1a796976b1): join the anchor's place as a pane tab.
+        "tab",
         "view=",
         "command=",
         "split-command=",
@@ -596,7 +598,7 @@ test "specs: flag entries are well formed and fit the suggestion buffer" {
 test "specs: the switches are exactly the server's whole-argument flags" {
     // `focus` is the one switch the server also reads with `=true|false`
     // (see `bool_switches`); its bare spelling is still a whole-argument match.
-    const switches = [_][]const u8{ "no-activate", "focus", "from-focused", "cwd-implicit", "config", "clear", "force" };
+    const switches = [_][]const u8{ "no-activate", "focus", "from-focused", "cwd-implicit", "config", "clear", "force", "tab" };
     for (all_specs) |spec| {
         for (spec.flags) |entry| {
             const is_switch = !std.mem.endsWith(u8, entry, "=");

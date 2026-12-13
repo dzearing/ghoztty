@@ -138,6 +138,28 @@ pub fn tabIndex(tree: anytype, view: *@TypeOf(tree).View) ?usize {
     return null;
 }
 
+/// `view`'s group's index among the tree's groups, oldest group first, or
+/// null when it is not a tab (T4305, `+list --json`'s `tab_group`). Mac's is
+/// the group's place in `SplitTree.tabs`, which appends a new group at the
+/// end; the ids here come from a monotonic clock, so counting the distinct
+/// smaller ids is the same order.
+pub fn groupIndex(tree: anytype, view: *@TypeOf(tree).View) ?usize {
+    const g = view.tab_group;
+    if (g == 0) return null;
+    var seen: [max_tabs]u32 = undefined;
+    var n: usize = 0;
+    var it = tree.iterator();
+    while (it.next()) |entry| {
+        const other = entry.view.tab_group;
+        if (other == 0 or other >= g) continue;
+        if (std.mem.indexOfScalar(u32, seen[0..n], other) != null) continue;
+        if (n == seen.len) break;
+        seen[n] = other;
+        n += 1;
+    }
+    return n;
+}
+
 /// The handle of `view`'s leaf, if it is in `tree`.
 pub fn handleOf(tree: anytype, view: *@TypeOf(tree).View) ?@TypeOf(tree).Node.Handle {
     var it = tree.iterator();
@@ -598,6 +620,27 @@ test "pane_tabs: +split --tab without focus keeps the shown tab and lands right 
     try std.testing.expectEqualStrings("C", ls[3]);
     try std.testing.expect(a.tab_shown and !d.tab_shown);
     try std.testing.expectEqual(@as(?usize, 1), tabIndex(t4, &d));
+}
+
+test "pane_tabs: groupIndex numbers a tree's groups oldest first, null for an untabbed pane (T4305)" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var d: TestView = .{ .label = "D" };
+    var e: TestView = .{ .label = "E" };
+    var t = try threePane(alloc, &a, &b, &c);
+    defer t.deinit();
+    try std.testing.expectEqual(@as(?usize, null), groupIndex(t, &a));
+    var t2 = try tab(t, alloc, &d, &a, null, false); // group 1: [A], D
+    defer t2.deinit();
+    var t3 = try tab(t2, alloc, &e, &c, null, false); // group 2: [C], E
+    defer t3.deinit();
+    try std.testing.expectEqual(@as(?usize, 0), groupIndex(t3, &a));
+    try std.testing.expectEqual(@as(?usize, 0), groupIndex(t3, &d));
+    try std.testing.expectEqual(@as(?usize, 1), groupIndex(t3, &c));
+    try std.testing.expectEqual(@as(?usize, 1), groupIndex(t3, &e));
+    try std.testing.expectEqual(@as(?usize, null), groupIndex(t3, &b));
 }
 
 test "pane_tabs: an explicit index places the tab, clamped to the end" {

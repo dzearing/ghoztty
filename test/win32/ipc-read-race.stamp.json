@@ -1,16 +1,14 @@
 {
     "guard":  "ipc-read-race",
     "script":  "test/win32/ipc-read-race.ps1",
-    "generated":  "2026-12-07T15:50:00-08:00",
-    "commit":  "e24179776b",
+    "generated":  "2026-12-12T15:18:37-08:00",
+    "commit":  "0ed9289d03",
     "uncommitted":  [
-                        "src/apprt/ipc/read_tail.zig",
-                        "src/apprt/ipc/verbs.zig",
-                        "test/win32/ipc-read-race.ps1"
+                        "src/apprt/ipc/verbs.zig"
                     ],
     "files":  {
                   "src/apprt/ipc/read_tail.zig":  "7404e19b64b099e407743e8b8323a6551e08e61b6a6fca5f01047bb3c86e077e",
-                  "src/apprt/ipc/verbs.zig":  "991f369df9204d8e7ef1551231d3cbe6d71ba0c1a68207c65a6060ac73962632",
+                  "src/apprt/ipc/verbs.zig":  "4b0b2f9700e34afd24adf7d6d404480011bd07c283d39f19abb1fdbc8828adfd",
                   "src/apprt/win32/ipc_capture.zig":  "4d6c1c356c844d38fde23941fbe670ea16680d4d4d2ee5db08934434a217d26e",
                   "src/cli/read.zig":  "7c9f61c0d7891295d0f38e97db4c6c79db2853ed8945cc9aca9005c49a318e96",
                   "test/win32/ipc-read-race.ps1":  "3e621aaf14e64469d168cc2f4510de91e97546307624e253e82df260ff51a748"

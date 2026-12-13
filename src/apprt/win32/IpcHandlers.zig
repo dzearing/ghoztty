@@ -30,6 +30,7 @@ const Window = @import("Window.zig");
 const ConfirmDialog = @import("ConfirmDialog.zig");
 const pane_stash = @import("pane_stash.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
+const pane_tabs = @import("pane_tabs.zig");
 const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree(PaneView);
 const w32 = @import("win32.zig");
 const window_active = @import("window_active.zig");
@@ -956,6 +957,10 @@ pub fn createSplit(
     const direction = treeDirection(spec.direction);
     window.split_background = !args.focus;
     defer window.split_background = false;
+    // `--tab` (T4305): the new pane joins `at`'s place as a tab instead of
+    // splitting it - on show with `--focus`, else behind the tab on show.
+    window.split_as_tab = spec.tab;
+    defer window.split_as_tab = false;
 
     // `--from-focused` (T68): the keyboard split, passing NO overrides so
     // remote inheritance (same connection + parent command/cwd) is never
@@ -1132,6 +1137,12 @@ pub fn paneOnShow(window: *Window, pane: *PaneView) ?bool {
         }
     }
     return null;
+}
+
+/// Whether `pane` is a pane tab behind the one on show in its place (T4305):
+/// `+split --tab` without `--focus`, which the reply names.
+pub fn paneBehindTab(_: *Window, pane: *PaneView) bool {
+    return pane_tabs.isInactive(pane);
 }
 
 /// T1612: whether every pane in `list` lets the reply go out — gone, a viewer,

@@ -2242,6 +2242,26 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4305: `+split --tab` and `+list --json`'s tab fields - the CLI route to a
+    # pane tab, and the on-box half of T4303's layout (hidden at the same frame,
+    # focus shows, close hands on show back, stash leaves one) and T4304's
+    # header strip. The shared split verb and its reply, the flag allowlist,
+    # the win32 list model and the tab model the split joins.
+    [pscustomobject]@{
+        Name   = 'pane-tab-split'
+        Script = 'test\win32\pane-tab-split.ps1'
+        Stamp  = 'test\win32\pane-tab-split.stamp.json'
+        Covers = @(
+            'test\win32\pane-tab-split.ps1',
+            'src\apprt\win32\pane_tabs.zig',
+            'src\apprt\win32\ipc_list.zig',
+            'src\apprt\win32\IpcHandlers.zig',
+            'src\apprt\ipc\verbs.zig',
+            'src\apprt\ipc\args.zig',
+            'src\cli\verb_flags.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T1538: the drops that leave the WINDOW you are looking at - a pane into
     # another window, and the header button that gives one a window of its own.
     # Two files beyond the set above, because a relocation is the first thing

@@ -627,6 +627,11 @@ pub const SplitSpec = struct {
     /// `--from-focused`: mirror the keyboard split - inherit the parent's
     /// command, cwd and machine, name nothing, tint nothing.
     inherit: bool,
+    /// `--tab` (T4305, Mac 1a796976b1): the new pane joins the anchor's
+    /// place as a tab - on show with `--focus`, else behind the tab on show -
+    /// and `direction`/`ratio` are ignored. A frontend with no pane tabs
+    /// ignores it and splits, as an older Mac app does.
+    tab: bool = false,
 };
 
 /// What holds a name where a `+split --name=` would put it.
@@ -873,6 +878,7 @@ pub fn split(comptime F: type, ctx: F.Context, request: Request) Allocator.Error
         .direction = direction,
         .ratio = ratio,
         .inherit = args.from_focused,
+        .tab = args.tab and !args.from_focused,
     }) orelse {
         // A surface with no pane is not a pane anybody can see or target:
         // say so rather than reply "created" (T2250).
@@ -888,12 +894,19 @@ pub fn split(comptime F: type, ctx: F.Context, request: Request) Allocator.Error
     // The reply names the pane, its window, and - when it did not come on
     // show - that it is a strip (T2250; Mac `createdMessage`).
     const on_show: ?bool = if (@hasDecl(F, "paneOnShow")) F.paneOnShow(window, pane) else null;
+    // `--tab` without `--focus` joins BEHIND the tab on show (T4305); the
+    // reply says so, as Mac's does. Optional model: `paneBehindTab(Window,
+    // Pane) bool`.
+    const as_tab = args.tab and !args.from_focused and @hasDecl(F, "paneBehindTab");
+    const behind_tab = if (comptime @hasDecl(F, "paneBehindTab")) as_tab and F.paneBehindTab(window, pane) else false;
     const message = try verb_args.splitCreatedMessage(arena, .{
         .name = args.name,
         .pane_id = F.paneId(pane),
         .window_name = F.windowName(ctx, window) orelse "",
         .view = server.nonEmpty(args.view),
         .on_show = on_show,
+        .tab = as_tab,
+        .behind_tab = behind_tab,
     });
     logSplit(F, ctx, request, args, window, pane, "created", on_show);
     return try server.messageResponse(alloc, message);

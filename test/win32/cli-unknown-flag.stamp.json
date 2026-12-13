@@ -1,15 +1,18 @@
 {
     "guard":  "cli-unknown-flag",
     "script":  "test/win32/cli-unknown-flag.ps1",
-    "generated":  "2026-11-12T22:23:43-08:00",
-    "commit":  "048ef8f36",
+    "generated":  "2026-12-12T15:02:14-08:00",
+    "commit":  "0ed9289d03",
     "uncommitted":  [
                         "src/cli/verb_flags.zig"
                     ],
     "files":  {
                   "src/cli/args.zig":  "76cc8b648aa605674b588665c9a45b2b1f489027e5945ab41aa411f88b13cb8c",
                   "src/cli/stdio.zig":  "8069587b67bc632e80b562c741c9b426de224b3e135c965a22546077a482e7e3",
-                  "src/cli/verb_flags.zig":  "c69bc8244c20ef85e5251f960267614d577a1391609ee20bbbcbdc1365703dcc",
+                  "src/cli/verb_flags.zig":  "cb4b337ff9d7edaf0637d64c20397afaa3d352dea1b9848c8b45f8840054275d",
                   "test/win32/cli-unknown-flag.ps1":  "113c82da658e4244469714ea10631d50b0f9b08f3c13ec11df628965ff719109"
-              }
+              },
+    "code":  {
+                 "test/win32/cli-unknown-flag.ps1":  "code1:967ddb35519208575986ef3dc2d28b8d2f2986e54f4296d54645107fd2508dce"
+             }
 }

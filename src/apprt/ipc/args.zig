@@ -78,6 +78,11 @@ pub const VerbArgs = struct {
     /// window is dismissed, every pane's session ENDS and its core is freed
     /// at once. An older server ignores it (a plain close).
     force: bool = false,
+    /// `+split --tab` (T4305, Mac 1a796976b1): the new pane joins the anchor
+    /// pane's PLACE as a tab instead of splitting it; `--direction` and
+    /// `--percent` are ignored. Without `--focus` it joins behind the tab on
+    /// show. An older server ignores it and splits.
+    tab: bool = false,
     /// `--caller-pane=<id>` (T1079): the pane the command was invoked FROM,
     /// forwarded from `$GHOZTTY_PANE_ID` by `apprt.ipc.seedCallerPane`. A
     /// DEFAULT anchor only — see `callerAnchorPane` below for the whole rule.
@@ -118,6 +123,8 @@ pub fn parseVerbArgs(
             result.config = true;
         } else if (std.mem.eql(u8, arg, "--force")) {
             result.force = true;
+        } else if (std.mem.eql(u8, arg, "--tab")) {
+            result.tab = true;
         } else if (dropPrefix(arg, "--working-directory=")) |v| {
             result.working_directory = v;
         } else if (dropPrefix(arg, "--command=")) |v| {
@@ -1702,26 +1709,60 @@ pub const SplitCreated = struct {
     /// Whether it is on show as laid out; null when the window had not laid
     /// it out.
     on_show: ?bool = null,
+    /// `+split --tab` (T4305): the pane is a tab, so the reply calls it one.
+    tab: bool = false,
+    /// `--tab` without `--focus`: it joined behind the tab on show.
+    behind_tab: bool = false,
 };
 
 /// The reply to a `+split` that creates a pane: which pane, where, and - when
-/// it did not come on show - that it is a strip. The Mac's `createdMessage`
-/// (main 71da9a680), character for character: the reply used to say
-/// "created" without naming the pane, so a caller could not tell a pane that
-/// opened from one that never did.
+/// it did not come on show - that it is a strip, or a tab behind the one on
+/// show. The Mac's `createdMessage` (main 71da9a680, 1a796976b1), character
+/// for character: the reply used to say "created" without naming the pane,
+/// so a caller could not tell a pane that opened from one that never did.
 pub fn splitCreatedMessage(alloc: Allocator, created: SplitCreated) Allocator.Error![]u8 {
     var out: std.ArrayListUnmanaged(u8) = .empty;
     errdefer out.deinit(alloc);
     const w = out.writer(alloc);
+    const noun: []const u8 = if (created.tab) "tab" else "pane";
     if (created.name) |n|
-        try w.print("created pane '{s}' ({s})", .{ n, created.pane_id })
+        try w.print("created {s} '{s}' ({s})", .{ noun, n, created.pane_id })
     else
-        try w.print("created pane {s}", .{created.pane_id});
+        try w.print("created {s} {s}", .{ noun, created.pane_id });
     try w.print(" in window '{s}'", .{created.window_name});
     if (created.view) |v| try w.print(", showing {s}", .{v});
-    if (created.on_show == false)
+    if (created.behind_tab)
+        try w.writeAll("; it is a tab behind the one on show (pass --focus to show it)")
+    else if (created.on_show == false)
         try w.writeAll("; it is minimized to a strip, since its row has no room for it on show");
     return out.toOwnedSlice(alloc);
+}
+
+test "splitCreatedMessage calls a --tab pane a tab and says when it is behind the one on show (T4305)" {
+    const id = "11111111-2222-3333-4444-555555555555";
+    const behind = try splitCreatedMessage(testing.allocator, .{
+        .name = "logs",
+        .pane_id = id,
+        .window_name = "dev",
+        .on_show = false,
+        .tab = true,
+        .behind_tab = true,
+    });
+    defer testing.allocator.free(behind);
+    try testing.expectEqualStrings("created tab 'logs' (" ++ id ++ ") in window 'dev'; it is a tab behind the one on show (pass --focus to show it)", behind);
+
+    const shown = try splitCreatedMessage(testing.allocator, .{ .pane_id = id, .window_name = "dev", .on_show = true, .tab = true });
+    defer testing.allocator.free(shown);
+    try testing.expectEqualStrings("created tab " ++ id ++ " in window 'dev'", shown);
+}
+
+test "parseVerbArgs: --tab is a switch (T4305)" {
+    var arena = std.heap.ArenaAllocator.init(testing.allocator);
+    defer arena.deinit();
+    const on = try parseVerbArgs(arena.allocator(), &.{ "--tab", "--focus" });
+    try testing.expect(on.tab and on.focus);
+    const off = try parseVerbArgs(arena.allocator(), &.{"--focus"});
+    try testing.expect(!off.tab);
 }
 
 test "splitCreatedMessage names the pane, its window, its view and whether it is on show" {

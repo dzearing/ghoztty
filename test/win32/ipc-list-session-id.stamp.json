@@ -1,13 +1,13 @@
 {
     "guard":  "ipc-list-session-id",
     "script":  "test/win32/ipc-list-session-id.ps1",
-    "generated":  "2026-12-10T21:15:54-08:00",
-    "commit":  "d63b6771eb",
+    "generated":  "2026-12-12T15:02:09-08:00",
+    "commit":  "0ed9289d03",
     "uncommitted":  [
-
+                        "src/apprt/ipc/list.zig"
                     ],
     "files":  {
-                  "src/apprt/ipc/list.zig":  "ca15c85a2a239a93ee83e6509ad83daff8482c021d7c28bedfcf2047ad8d78d5",
+                  "src/apprt/ipc/list.zig":  "8d6f72466b35d5cd5dc49e76b89efd555e17e11ca46736e602cc16ba3630e86d",
                   "src/apprt/win32/ipc_session_await.zig":  "b5ebabde04e3dde8c9b3a9030b538145c91775bb8eb1eef17e420bff7b7e0b39",
                   "test/win32/ipc-list-session-id.ps1":  "1d3d94e3a308c4c32fa07dd8454f4aa5c655345482cf5adce3475d7c62f34c67"
               },

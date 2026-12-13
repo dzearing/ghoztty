@@ -1593,6 +1593,13 @@ flat_live: bool = false,
 /// splits never set it, so they focus the new pane as they always have.
 split_background: bool = false,
 
+/// The NEXT split inserted into this window joins its anchor pane's PLACE as
+/// a pane tab instead of splitting it (T4305, `+split --tab`, Mac
+/// 1a796976b1): on show with the caret unless `split_background` says the
+/// caret stays, in which case it goes in behind the tab on show. The same
+/// kind of baton as `split_background`, set and cleared around one call.
+split_as_tab: bool = false,
+
 /// When this window was last brought to the front (ms since the epoch; 0 =
 /// never). Recorded into the session layout so a launch restores the
 /// last-focused window first and the rest behind it (T1163, D102). A restored
@@ -21110,14 +21117,30 @@ fn insertPaneAsSplit(
     // the caret where it is, beside the pane on show nearest it (T2925).
     // A split of a pane tab splits its PLACE (T4303, Mac): the new pane goes
     // beside the whole group, never into the middle of its tabs.
-    const anchor = if (self.split_background) self.backgroundSplitAnchor(tab, handle) else handle;
-    const new_tree = try self.tab_trees[tab].split(
-        alloc,
-        self.tabPlace(tab, anchor),
-        direction,
-        ratio,
-        &insert_tree,
-    );
+    // `+split --tab` (T4305) joins the anchor's own place as a tab instead:
+    // right after the tab on show, and on show itself only when the caret
+    // goes with it (Mac `tabbing(_:onto:at:activate:)`).
+    const as_tab = self.split_as_tab;
+    const new_tree = if (as_tab) tabbed: {
+        const anchor_view = switch (self.tab_trees[tab].nodes[handle.idx()]) {
+            .leaf => |v| v,
+            .split => return error.NotInTree,
+        };
+        break :tabbed pane_tabs.tab(self.tab_trees[tab], alloc, new_pane, anchor_view, null, !self.split_background) catch |err| {
+            // Marks may have moved before the failure (`pane_tabs.tab`).
+            pane_tabs.normalize(&self.tab_trees[tab]);
+            return err;
+        };
+    } else split: {
+        const anchor = if (self.split_background) self.backgroundSplitAnchor(tab, handle) else handle;
+        break :split try self.tab_trees[tab].split(
+            alloc,
+            self.tabPlace(tab, anchor),
+            direction,
+            ratio,
+            &insert_tree,
+        );
+    };
 
     // Replace old tree, swap-then-release (T1356): the window must never be
     // observable holding a freed tree, and `old_tree.deinit()` frees the arena
@@ -21137,7 +21160,10 @@ fn insertPaneAsSplit(
     // The history is brought up to the caret first: it is noted at layout, so
     // it can lag a focus move, and the caller's own focus coming back must not
     // read as a change that ends the featuring (`noteFocusMoved`).
-    if (background) {
+    // A tab behind the one on show is not on show at all, so there is nothing
+    // to feature (T4305): the place it joined keeps its frame.
+    if (as_tab) log.info("pane tabbed by split pane={s} shown={}", .{ new_pane.paneId(), !background });
+    if (background and !as_tab) {
         const state = self.stackState();
         if (tab == self.active_tab) {
             const focus = pane_stack_grid.viewId(self.tab_active_pane[tab]);

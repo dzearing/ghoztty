@@ -109,10 +109,22 @@ ghoztty +new-window --target=<name> --name=<pane-name> --working-directory=<path
 Create a split pane in a running window.
 
 ```
-ghoztty +split --direction=right|down|left|up --target=<name> --name=<name> --command=<cmd> --view=<path-or-url-or-diff> --shell=<path> --working-directory=<path> -e <args...>
+ghoztty +split --direction=right|down|left|up --tab --target=<name> --name=<name> --command=<cmd> --view=<path-or-url-or-diff> --shell=<path> --working-directory=<path> -e <args...>
 ```
 
 - `--direction`: Split direction. Default: `right`.
+- `--tab` (Mac 1a796976b1, Windows T4305): the new pane joins the anchor
+  pane's PLACE as a pane tab (the pane header's tabs) instead of splitting it;
+  `--direction`/`--percent` are ignored. With `--focus` it goes on show with
+  the caret; otherwise it joins right after the tab on show, BEHIND it, and the
+  reply says so: `created tab '<n>' (<id>) in window '<w>'; it is a tab behind
+  the one on show (pass --focus to show it)`. A focus on a hidden tab (`+split
+  --name=<tab> --focus`, a `--target` hit) puts it on show; nothing moves or
+  resizes, since every tab is mounted at the place's frame. In `+list --json` a
+  tab carries `tab_group` (its group's index among its tab's groups),
+  `tab_index` (its place in the tab order) and `tab_active` (the one on show) -
+  all three absent for an untabbed pane. An older app ignores the flag and
+  splits. Acceptance: `test\win32\pane-tab-split.ps1`.
 - `--target`: Named window to split in. Default: **the pane the command was
   invoked from** (see Caller anchoring), falling back to the most recently
   focused window. A **pane** name here resolves to that pane's window and splits

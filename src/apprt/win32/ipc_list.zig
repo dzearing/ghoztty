@@ -25,6 +25,7 @@ const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree(PaneView)
 const color_math = @import("color_math.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
 const pane_stash = @import("pane_stash.zig");
+const pane_tabs = @import("pane_tabs.zig");
 const provenance = @import("provenance.zig");
 const tab_strip = @import("tab_strip_layout.zig");
 const w32 = @import("win32.zig");
@@ -121,6 +122,7 @@ pub fn handleList(ctx: Context, request: Request) Allocator.Error!?[]u8 {
             const node = try verbs.listSplitNode(SplitTree, arena, &window.tab_trees[i], .root, ListLeaves{
                 .ctx = ctx,
                 .active_pane = window.tab_active_pane[i],
+                .tree = &window.tab_trees[i],
                 .grid = if (grid) |*g| g else null,
             });
             try tabs.append(arena, .{
@@ -263,6 +265,8 @@ fn windowChrome(arena: Allocator, window: *Window) Allocator.Error!apprt.ipc.Lis
 const ListLeaves = struct {
     ctx: Context,
     active_pane: *PaneView,
+    /// The tab's tree, for a pane tab's group and place in it (T4305).
+    tree: *const SplitTree,
     /// The tab's stacked layout, for `minimized` (T2103); null reports none.
     grid: ?*const pane_stack_grid.Grid,
 
@@ -294,6 +298,7 @@ const ListLeaves = struct {
                 .url = if (viewer.location) |loc| try arena.dupe(u8, loc) else null,
                 .stashed = pane_stash.isStashed(pane),
                 .minimized = isMinimized(grid, pane),
+                .tab = paneTab(self.tree, pane),
             };
         };
         // T113: the leaf `id` is the pane's stable ghoztty-owned id, the
@@ -387,6 +392,8 @@ const ListLeaves = struct {
                 // main eb8162e59: the activity state's machine token,
                 // written for every terminal pane as Mac does.
                 .state = surface.activity_state.token(),
+                // T4305: a pane tab's group, place and whether it is on show.
+                .tab = paneTab(self.tree, pane),
                 // T332: the agent session this pane is bound to — the join
                 // key against `+sessions --json`. Lock-free read (the
                 // backend publishes the id atomically), duped because the
@@ -407,6 +414,16 @@ const ListLeaves = struct {
 /// pane — so `+list --pid` could not find a pane it was run from inside.
 /// Whether `pane` is a strip in its tab's stacked layout (T2103). A stashed
 /// pane has no place in the grid, and so is never also minimized.
+/// pane's place in a pane-tab group for +list --json (T4305, Mac
+/// 1a796976b1 `SessionLayoutManifest.paneTabs`): its group's index among the
+/// tab's groups, its position in the tab order and whether it is on show; null
+/// for an untabbed pane, so the three fields are absent.
+fn paneTab(tree: *const SplitTree, pane: *PaneView) ?apprt.ipc.List.PaneTab {
+    const group = pane_tabs.groupIndex(tree.*, pane) orelse return null;
+    const index = pane_tabs.tabIndex(tree.*, pane) orelse return null;
+    return .{ .group = @intCast(group), .index = @intCast(index), .active = pane.tab_shown };
+}
+
 fn isMinimized(grid: ?*const pane_stack_grid.Grid, pane: *PaneView) bool {
     const g = grid orelse return false;
     const p = g.placement(pane_stack_grid.viewId(pane)) orelse return false;
