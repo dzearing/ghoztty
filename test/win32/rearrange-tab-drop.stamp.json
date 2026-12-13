@@ -1,16 +1,17 @@
 {
     "guard":  "rearrange-tab-drop",
     "script":  "test/win32/rearrange-tab-drop.ps1",
-    "generated":  "2026-12-12T16:30:33-08:00",
-    "commit":  "7515564a31",
+    "generated":  "2026-12-12T17:44:36-08:00",
+    "commit":  "122e17270b",
     "uncommitted":  [
+                        "src/apprt/win32/pane_drop.zig",
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/drop_highlight.zig":  "cb2a39f79ed585737900e97f30006f536fdd571edc981da833a9c925be9556c5",
                   "src/apprt/win32/DropHighlight.zig":  "b2566fc95bf6b14e03ab7b931aa2d63517723565522f23fdf5030a47e7015880",
-                  "src/apprt/win32/pane_drop.zig":  "01875131f19377da515a52d00d13b7342366930656b5e180a9eaf793e06af416",
-                  "src/apprt/win32/Window.zig":  "6e3cabc8df758c794952f863a527627e26022af3eeffd521ef33cd0bacf4ddbe",
+                  "src/apprt/win32/pane_drop.zig":  "06ad9b0603519604aa4502806710d23f56ecc40c171fb3ff5a0744f35ae1bdee",
+                  "src/apprt/win32/Window.zig":  "13224e07b6657a57b5b4affe715a49b9998f657cd151e428ef9cf000fd13fc0c",
                   "src/datastruct/split_tree.zig":  "bbed4dd3ce63b9a6a44be59064691beac8a779697338b95049b4cc8239aded71",
                   "test/win32/rearrange-tab-drop.ps1":  "3481066c2100ef71731368fe8ca02bf77846594541992995295334d0612b55fc"
               },

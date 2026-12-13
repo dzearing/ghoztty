@@ -1,3 +1,6 @@
+# @parallel-unsafe - section K carries a stashed pane into a SECOND window and
+# reads its handle there; beside other workers that window's relayout lags the
+# read (red in the T4314 sweep, green alone: 136 assertions).
 # T1844 acceptance: panes drag INTO and OUT OF the pane sidebar on Windows
 # (Mac 597a193cc, docs/design/pane-sidebar.md "Drop resolution"). The sidebar
 # is a new drop target (`.stash`) and its rows a new drag source on the one

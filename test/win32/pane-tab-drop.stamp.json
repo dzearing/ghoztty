@@ -1,21 +1,24 @@
 {
     "guard":  "pane-tab-drop",
     "script":  "test/win32/pane-tab-drop.ps1",
-    "generated":  "2026-12-12T16:30:06-08:00",
-    "commit":  "7515564a31",
+    "generated":  "2026-12-12T17:26:31-08:00",
+    "commit":  "122e17270b",
     "uncommitted":  [
+                        "src/apprt/win32/pane_drop.zig",
+                        "src/apprt/win32/pane_header_tabs.zig",
                         "src/apprt/win32/pane_tabs.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/Window.zig",
+                        "test/win32/pane-tab-drop.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/drop_highlight.zig":  "cb2a39f79ed585737900e97f30006f536fdd571edc981da833a9c925be9556c5",
-                  "src/apprt/win32/pane_drop.zig":  "01875131f19377da515a52d00d13b7342366930656b5e180a9eaf793e06af416",
-                  "src/apprt/win32/pane_header_tabs.zig":  "25ae29b25e95ea41b34b76a5947c37b16e558f295203cd88181d0b64072f34bc",
-                  "src/apprt/win32/pane_tabs.zig":  "25446ce178e98950a17adc34c559717245c03429dfc7be2e949b4f79c42f46d9",
-                  "src/apprt/win32/Window.zig":  "6e3cabc8df758c794952f863a527627e26022af3eeffd521ef33cd0bacf4ddbe",
-                  "test/win32/pane-tab-drop.ps1":  "967c443f936570995353c9b3f26a61efd0a73e744e68b996638c130938357441"
+                  "src/apprt/win32/pane_drop.zig":  "06ad9b0603519604aa4502806710d23f56ecc40c171fb3ff5a0744f35ae1bdee",
+                  "src/apprt/win32/pane_header_tabs.zig":  "5822976171936158c959368f10002814a8dac4c4f9a1cffce74f945706075db5",
+                  "src/apprt/win32/pane_tabs.zig":  "d4ef2f86f7c13b85dcfcbaa86b2d1fefdf609d7273058cf64d356a578042f392",
+                  "src/apprt/win32/Window.zig":  "13224e07b6657a57b5b4affe715a49b9998f657cd151e428ef9cf000fd13fc0c",
+                  "test/win32/pane-tab-drop.ps1":  "5d6d4ebef30019924efc5bcede7974b8a6ae8bd547622ef2e86bd2830275d212"
               },
     "code":  {
-                 "test/win32/pane-tab-drop.ps1":  "code1:60b6f5f19682f13fdc68263c8ace1252d097ad87e3056492c7663f39883aaeb0"
+                 "test/win32/pane-tab-drop.ps1":  "code1:5e01889d9c1467819293d17b8f840c281fd4e3143e02f418dd0749e01337d5c1"
              }
 }

@@ -56,6 +56,12 @@ pub const tab_radius_dip: f32 = 6;
 /// stays free of the model's imports.
 pub const max_tabs: usize = 64;
 
+/// How much of a tab shows while it is dragged out of its strip (T4314,
+/// Mac `PaneHeaderTab` `.opacity(isDragging ? 0.35 : 1)`): it stays behind,
+/// dimmed, until the drop. Applied as a mix toward the band, the one way GDI
+/// paints a tab at less than full ink.
+pub const dragged_opacity: f64 = 0.35;
+
 /// The strip's sizes in physical pixels.
 pub const Metrics = struct {
     /// A tab's widest (Mac `PaneHeaderMetrics.tabMaxWidth`, 200pt).

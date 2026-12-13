@@ -28,6 +28,21 @@
 #      on show (L's own HWND) across the whole row, R alive and hidden behind
 #      it, and the app logs the tab drop
 #
+# T4314 then takes the tabs back out, each by ITSELF (Mac 5110ac99e6,
+# 673cf8a39f: a tab is a drag source of its own and drags out like any pane):
+#   C) a click on either tab of the place puts THAT tab on show - the hidden
+#      one included, so a press on it is a click and not only a drag - which
+#      also maps each tab's position in the strip to its terminal
+#   D) the tab on show, dragged by its tab: over its own place's center no
+#      preview (that is where it already is), over its own place's right edge
+#      a preview (the place is named by the tab that takes over, Mac
+#      `PaneDragSession.heir`), the dragged tab logged dimmed in its strip,
+#      and released there it lands beside the place on the right, the other
+#      tab on show on the left - a tab of the place it just left
+#   E) the tab BEHIND, dragged by its tab out to the place's left edge: the
+#      place keeps showing the other tab while it is carried, and released
+#      it lands on the left with the other tab on show beside it
+#
 # -NegativeControl inverts claim A to "R is still on show beside L" - the
 # pre-T4277 behaviour - and MUST fail.
 #
@@ -113,6 +128,45 @@ public static class PaneTabDropProp {
 }
 function Get-DragCursorProp([IntPtr]$top) {
     return [int64][PaneTabDropProp]::GetPropW($top, 'GhozttyDragCursor')
+}
+
+# The tab strip of the one tabbed header on show, as the app last painted it
+# (T4304's oracle line), on screen: the strip's two ends, split into two equal tabs -
+# both terminals run the same shell in the same folder, so their titles and
+# therefore their tabs are the same width. Null before any strip of two.
+function Get-TabCenters {
+    if (-not (Test-Path $errlog)) { return $null }
+    $m = @(Select-String -Path $errlog -Pattern 'pane header tabs n=2 first_left=(-?\d+) last_right=(-?\d+)' -ErrorAction SilentlyContinue)
+    if ($m.Count -eq 0) { return $null }
+    $g = $m[$m.Count - 1].Matches[0].Groups
+    # The log is in client coordinates; every point here is a screen one.
+    $ox = (Get-TestWindowRect -Window $top -Client).Left
+    $l = [int]$g[1].Value + $ox
+    $r = [int]$g[2].Value + $ox
+    return , @([int]($l + ($r - $l) / 4), [int]($l + 3 * ($r - $l) / 4))
+}
+
+# Click the strip at $x on the header band $y: down and up in place, which
+# the app reads as a click on that tab.
+function Send-TabClick([int]$x, [int]$y) {
+    $ok = Send-TestMouse -Window $top -Target $top -X $x -Y $y -Action down
+    $ok = (Send-TestMouse -Window $top -Target $top -X $x -Y $y -Action up) -and $ok
+    return $ok
+}
+
+# Which terminal each tab of the strip is: click each and read which one is
+# on show. A hash of tab index (0, 1) -> HWND, plus the centers it used.
+function Get-TabMap([int]$hy) {
+    $c = Get-TabCenters
+    if ($null -eq $c) { return $null }
+    $map = @{ Centers = $c }
+    foreach ($k in 0, 1) {
+        [void](Send-TabClick $c[$k] $hy)
+        Start-Sleep -Milliseconds 400  # settle: a tab switch is a show/hide, read once it has landed
+        $s = Get-Shown $top
+        $map[$k] = if ($s.Count -eq 1) { $s[0].Hwnd } else { 0 }
+    }
+    return $map
 }
 
 Stop-RepoInstances
@@ -202,6 +256,116 @@ try {
         Assert ($all.Count -eq 2 -and $rNow.Count -eq 1) 'A: R is still alive - both terminals exist'
         Assert ($rNow.Count -eq 1 -and -not $rNow[0].Visible) 'A: R is hidden behind L, a tab, not closed'
         Assert ((Get-LogCount 'pane dropped on a header became a tab') -gt $dropsAt) 'A: the app logged the tab drop'
+
+        $place = $shown[0]
+        $py = $place.Top - $inBand
+        $midY = $place.Top + [int]($place.Height / 2)
+
+        # -----------------------------------------------------------
+        # C) a click on a tab puts it on show, the hidden one too
+        # -----------------------------------------------------------
+        [void](Wait-Cond { $null -ne (Get-TabCenters) } 3000)
+        $map = Get-TabMap $py
+        Assert ($null -ne $map) 'C: the header painted a strip of two tabs'
+        if ($map) {
+            Write-Host ("      tabs at x={0},{1}: tab0 hwnd={2} tab1 hwnd={3}" -f $map.Centers[0], $map.Centers[1], $map[0], $map[1])
+            Assert ($map[0] -ne 0 -and $map[1] -ne 0 -and $map[0] -ne $map[1]) 'C: each tab, clicked, puts a different terminal on show - a click on the tab behind shows it'
+            Assert ((@($map[0], $map[1]) -contains $L.Hwnd) -and (@($map[0], $map[1]) -contains $R.Hwnd)) 'C: the two tabs are L and R'
+        }
+
+        # -----------------------------------------------------------
+        # D) the tab on show drags out of its own place
+        # -----------------------------------------------------------
+        if ($map -and $map[0] -ne $map[1]) {
+            # tab1 was clicked last, so it is on show and tab0 is its heir.
+            $S = $map[1]; $H = $map[0]
+            $sx = $map.Centers[1]
+            $dimAt = Get-LogCount 'dimmed=[0-9A-Fa-f]{8}-'
+            $outAt = Get-LogCount 'pane tab drop did not move'
+            Assert (Send-TestMouse -Window $top -Target $top -X $sx -Y $py -Action down) 'D: press on the shown tab delivered'
+            Assert (Send-TestMouse -Window $top -Target $top -X $sx -Y ($py + (Get-TestChromeDip -Dip 40 -Scale $scale)) -Action move) 'D: travel past the threshold delivered'
+            Start-Sleep -Milliseconds 250  # settle: the travelled move starts the drag, as a hand would
+            [void](Wait-Cond { (Get-DragCursorProp $top) -ne 0 })
+            Assert ((Get-DragCursorProp $top) -ne 0) 'D: the tab drag is live'
+            $cx = $place.Left + [int]($place.Width / 2)
+            Assert (Send-TestMouse -Window $top -Target $top -X $cx -Y $midY -Action move) 'D: move over its own place''s center delivered'
+            Start-Sleep -Milliseconds 400  # settle: an ABSENCE is the claim, so this waits out the time a preview takes to appear
+            Assert ($null -eq (Get-PreviewRect $appPid)) 'D: over its own place''s center nothing is previewed'
+            [void](Wait-Cond { (Get-LogCount 'dimmed=[0-9A-Fa-f]{8}-') -gt $dimAt } 2000)
+            Assert ((Get-LogCount 'dimmed=[0-9A-Fa-f]{8}-') -gt $dimAt) 'D: the dragged tab stays in its strip, painted dimmed'
+            $ex = $place.Left + $place.Width - (Get-TestChromeDip -Dip 70 -Scale $scale)
+            Assert (Send-TestMouse -Window $top -Target $top -X $ex -Y $midY -Action move) 'D: move to its own place''s right edge delivered'
+            [void](Wait-Cond { $null -ne (Get-PreviewRect $appPid) } 3000)
+            $pv = Get-PreviewRect $appPid
+            Assert ($null -ne $pv) 'D: at its own place''s edge a split is previewed (the place is the other tab''s now)'
+            if ($pv) {
+                Write-Host ("      preview at {0},{1} {2}x{3}" -f $pv.Left, $pv.Top, $pv.Width, $pv.Height)
+                Assert ($pv.Left -ge ($place.Left + [int]($place.Width / 3))) 'D: the preview is on the place''s right side'
+            }
+            [void](Send-TestMouse -Window $top -Target $top -X $ex -Y $midY -Action up)
+            [void](Wait-Cond { (Get-Shown $top).Count -eq 2 } 4000)
+            Start-Sleep -Milliseconds 500  # settle: the split's glide ends before the boxes are read
+            $d = Get-Shown $top
+            Write-Host ("      after D: {0} on show: {1}" -f $d.Count, (($d | ForEach-Object { "$($_.Hwnd)@$($_.Left)" }) -join ' '))
+            Assert ($d.Count -eq 2) 'D: two terminals on show'
+            Assert ($d.Count -eq 2 -and $d[1].Hwnd -eq $S -and $d[0].Hwnd -eq $H) 'D: the dragged tab is on the right, the tab it left on show on the left'
+            Assert ((Get-Terms $top).Count -eq 2) 'D: nothing closed'
+            Assert ((Get-LogCount 'pane tab drop did not move') -eq $outAt) 'D: the drop moved (no tab marks restored)'
+
+            # -------------------------------------------------------
+            # E) the tab behind drags out by itself
+            # -------------------------------------------------------
+            # Make the two a place again: the right pane's header onto the
+            # left pane's, as A did. The dropped pane is on show.
+            if ($d.Count -eq 2) {
+                $LL = $d[0]; $RR = $d[1]
+                $ry = $RR.Top - $inBand
+                $rgx = $RR.Left + (Get-TestChromeDip -Dip 60 -Scale $scale)
+                [void](Send-TestMouse -Window $top -Target $top -X $rgx -Y $ry -Action down)
+                [void](Send-TestMouse -Window $top -Target $top -X ($rgx + (Get-TestChromeDip -Dip 40 -Scale $scale)) -Y $ry -Action move)
+                Start-Sleep -Milliseconds 250  # settle: the travelled move starts the drag
+                [void](Send-TestMouse -Window $top -Target $top -X ($LL.Left + [int]($LL.Width * 0.6)) -Y ($LL.Top - $inBand) -Action move)
+                Start-Sleep -Milliseconds 300  # settle: the header target resolves before the release
+                [void](Send-TestMouse -Window $top -Target $top -X ($LL.Left + [int]($LL.Width * 0.6)) -Y ($LL.Top - $inBand) -Action up)
+                [void](Wait-Cond { (Get-Shown $top).Count -eq 1 } 4000)
+                Start-Sleep -Milliseconds 600  # settle: the place's glide ends and the strip repaints
+                $again = Get-Shown $top
+                Assert ($again.Count -eq 1) 'E: the two are one place again'
+                if ($again.Count -eq 1) {
+                    $place = $again[0]
+                    $py = $place.Top - $inBand
+                    $midY = $place.Top + [int]($place.Height / 2)
+                    $map2 = Get-TabMap $py
+                    if ($map2 -and $map2[0] -ne $map2[1] -and $map2[0] -ne 0 -and $map2[1] -ne 0) {
+                        # tab1 is on show; drag tab0, the hidden one.
+                        $vis = $map2[1]; $hid = $map2[0]
+                        $hx = $map2.Centers[0]
+                        $dimAt = Get-LogCount 'dimmed=[0-9A-Fa-f]{8}-'
+                        Assert (Send-TestMouse -Window $top -Target $top -X $hx -Y $py -Action down) 'E: press on the hidden tab delivered'
+                        Assert (Send-TestMouse -Window $top -Target $top -X $hx -Y ($py + (Get-TestChromeDip -Dip 40 -Scale $scale)) -Action move) 'E: travel past the threshold delivered'
+                        Start-Sleep -Milliseconds 250  # settle: the travelled move starts the drag
+                        [void](Wait-Cond { (Get-DragCursorProp $top) -ne 0 })
+                        Assert ((Get-DragCursorProp $top) -ne 0) 'E: a press on the hidden tab starts a drag'
+                        $s2 = Get-Shown $top
+                        Assert ($s2.Count -eq 1 -and $s2[0].Hwnd -eq $vis) 'E: while it is carried, the place still shows the other tab'
+                        [void](Wait-Cond { (Get-LogCount 'dimmed=[0-9A-Fa-f]{8}-') -gt $dimAt } 2000)
+                        Assert ((Get-LogCount 'dimmed=[0-9A-Fa-f]{8}-') -gt $dimAt) 'E: the hidden tab, carried, is painted dimmed in its strip'
+                        $lx = $place.Left + (Get-TestChromeDip -Dip 70 -Scale $scale)
+                        [void](Send-TestMouse -Window $top -Target $top -X $lx -Y $midY -Action move)
+                        [void](Wait-Cond { $null -ne (Get-PreviewRect $appPid) } 3000)
+                        Assert ($null -ne (Get-PreviewRect $appPid)) 'E: at the place''s left edge a split is previewed'
+                        [void](Send-TestMouse -Window $top -Target $top -X $lx -Y $midY -Action up)
+                        [void](Wait-Cond { (Get-Shown $top).Count -eq 2 } 4000)
+                        Start-Sleep -Milliseconds 500  # settle: the split's glide ends before the boxes are read
+                        $e = Get-Shown $top
+                        Write-Host ("      after E: {0} on show: {1}" -f $e.Count, (($e | ForEach-Object { "$($_.Hwnd)@$($_.Left)" }) -join ' '))
+                        Assert ($e.Count -eq 2 -and $e[0].Hwnd -eq $hid -and $e[1].Hwnd -eq $vis) 'E: the hidden tab lands on the left, the other on show beside it'
+                    } else {
+                        Assert $false 'E: the re-made place has a strip of two tabs, each a different terminal'
+                    }
+                }
+            }
+        }
     }
 
     Complete-TestBody
@@ -223,4 +387,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Label 'T4277 PANE TAB DROP' -Pass $script:pass -Fail $script:fail
+Write-TestVerdict -Label 'T4277/T4314 PANE TAB DROP' -Pass $script:pass -Fail $script:fail

@@ -575,6 +575,23 @@ pub fn headerTarget(
     } };
 }
 
+/// A place named by another of its tabs (T4314, Mac
+/// `PaneDropCandidate.renaming`): the tab on show being dragged out of its
+/// place leaves the place there, shown by the tab that takes over (`heir`).
+/// Every target on it - its edges, the dividers beside it, its header - is
+/// then the place's, so `old` (the dragged tab) is renamed `new` in the
+/// window's pane rects, BEFORE the dividers are read off them, and as the
+/// header's pane on show. The header's own tab ids keep the dragged one, so
+/// a drop either side of its own tab is still nothing.
+pub fn renamePlace(rects: []PaneRect, headers: []Header, old: []const u8, new: []const u8) void {
+    for (rects) |*r| {
+        if (pane_id.eql(r.id, old)) r.id = new;
+    }
+    for (headers) |*h| {
+        if (pane_id.eql(h.shown, old)) h.shown = new;
+    }
+}
+
 /// The slot's caret for a drop at `index` of `hd`: a bar the band's height,
 /// centred on the seam before tab `index` (after the last tab when it
 /// appends).
@@ -2272,4 +2289,50 @@ test "the tab index depends on the pointer alone, so it never oscillates (T4277)
         last = t.tab.index;
     }
     try testing.expectEqual(@as(usize, 2), last);
+}
+
+test "a dragged tab on show reads its own place as its heir's: its edge splits the heir, its strip still knows it (T4314)" {
+    // tabbedCandidate: a on show with b behind it on the left, c alone on
+    // the right. Dragging a, its place is renamed b.
+    const m = Metrics.forScale(1.0);
+    var rects = [_]PaneRect{
+        .{ .id = hdr_ids[0], .rect = .{ .left = 0, .top = 0, .right = 500, .bottom = 800 } },
+        .{ .id = hdr_ids[2], .rect = .{ .left = 500, .top = 0, .right = 1000, .bottom = 800 } },
+    };
+    const lone_tabs = [_]Rect{.{ .left = 510, .top = 0, .right = 900, .bottom = 28 }};
+    var headers = [_]Header{
+        .{ .band = .{ .left = 0, .top = 0, .right = 500, .bottom = 28 }, .tabs = &hdr_tabs, .ids = hdr_ids[0..2], .shown = hdr_ids[0] },
+        .{ .band = .{ .left = 500, .top = 0, .right = 1000, .bottom = 28 }, .tabs = &lone_tabs, .ids = hdr_ids[2..3], .shown = hdr_ids[2] },
+    };
+    // Before the rename its own place is the dragged pane's own rect, where
+    // every zone is a drop onto itself: nothing at its edge or its center.
+    var c = twoPaneCandidate(&rects);
+    c.headers = &headers;
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 60, .y = 400 }, &.{c}, hdr_ids[0], m));
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 250, .y = 400 }, &.{c}, hdr_ids[0], m));
+
+    renamePlace(&rects, &headers, hdr_ids[0], hdr_ids[1]);
+    try testing.expectEqualStrings(hdr_ids[1], rects[0].id);
+    try testing.expectEqualStrings(hdr_ids[2], rects[1].id);
+    try testing.expectEqualStrings(hdr_ids[1], headers[0].shown);
+    // The header's tabs keep the dragged tab: either side of it is nothing.
+    try testing.expectEqualStrings(hdr_ids[0], headers[0].ids[0]);
+
+    // A drop near its own place's left edge (inside the pane, off the
+    // window's edge band) splits the heir's place.
+    const t = resolve(.{ .x = 60, .y = 400 }, &.{c}, hdr_ids[0], m).?;
+    try testing.expect(t == .split);
+    try testing.expectEqualStrings(hdr_ids[1], t.split.pane);
+    // The center names the heir; the window refuses a swap with its own
+    // place (`pane_tabs.sameGroup`).
+    const mid = resolve(.{ .x = 250, .y = 400 }, &.{c}, hdr_ids[0], m).?;
+    try testing.expect(mid == .swap and pane_id.eql(mid.swap.pane, hdr_ids[1]));
+    // Its own strip: before tab 0 and after tab 0 (seams 0 and 1) nothing,
+    // past b it reorders, anchored on the heir.
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 20, .y = 10 }, &.{c}, hdr_ids[0], m));
+    try testing.expectEqual(@as(?Target, null), resolve(.{ .x = 100, .y = 10 }, &.{c}, hdr_ids[0], m));
+    const re = resolve(.{ .x = 300, .y = 10 }, &.{c}, hdr_ids[0], m).?;
+    try testing.expect(re == .tab);
+    try testing.expectEqual(@as(usize, 2), re.tab.index);
+    try testing.expectEqualStrings(hdr_ids[1], re.tab.anchor);
 }

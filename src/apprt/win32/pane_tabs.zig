@@ -311,11 +311,76 @@ pub fn leave(tree: anytype, view: *@TypeOf(tree).View) void {
     const ms = members(tree, view.tab_group, &buf);
     if (view.tab_shown) {
         if (std.mem.indexOfScalar(*@TypeOf(tree).View, ms, view)) |at| {
-            const heir: ?*@TypeOf(tree).View = if (at > 0) ms[at - 1] else if (at + 1 < ms.len) ms[at + 1] else null;
-            if (heir) |h| h.tab_shown = true;
+            const next: ?*@TypeOf(tree).View = if (at > 0) ms[at - 1] else if (at + 1 < ms.len) ms[at + 1] else null;
+            if (next) |h| h.tab_shown = true;
         }
     }
     clear(view);
+}
+
+/// The tab that comes on show in `view`'s place when `view` leaves it - the
+/// one `leave` would put on show - or null when `view` is not the tab on show
+/// in a place of several (T4314, Mac `PaneDragSession.heir`). A drag of the
+/// tab on show reads its own place as this tab's: its edges and the divider
+/// beside it are then somewhere to go, not "where it already is".
+pub fn heir(tree: anytype, view: *@TypeOf(tree).View) ?*@TypeOf(tree).View {
+    if (view.tab_group == 0 or !view.tab_shown) return null;
+    var buf: [max_tabs]*@TypeOf(tree).View = undefined;
+    const ms = members(tree, view.tab_group, &buf);
+    const at = std.mem.indexOfScalar(*@TypeOf(tree).View, ms, view) orelse return null;
+    if (at > 0) return ms[at - 1];
+    if (at + 1 < ms.len) return ms[at + 1];
+    return null;
+}
+
+/// Whether `a` and `b` are tabs of one place (T4314).
+pub fn sameGroup(a: anytype, b: anytype) bool {
+    return a.tab_group != 0 and a.tab_group == b.tab_group;
+}
+
+/// The tab marks of a group, saved so a move that took a tab out of it with
+/// `leave` can put them back when the move did not happen (T4314): `leave`
+/// edits marks, not the tree, and a tab left in its place without its marks
+/// would dissolve its whole group at the next `normalize`.
+pub fn Saved(comptime View: type) type {
+    return struct {
+        const Self = @This();
+        views: [max_tabs]*View = undefined,
+        group: [max_tabs]u32 = undefined,
+        rank: [max_tabs]u32 = undefined,
+        shown: [max_tabs]bool = undefined,
+        n: usize = 0,
+
+        /// The marks of `view`'s group in `tree` (nothing for an untabbed
+        /// pane).
+        pub fn take(tree: anytype, view: *View) Self {
+            var s: Self = .{};
+            if (view.tab_group == 0) return s;
+            var buf: [max_tabs]*View = undefined;
+            for (members(tree, view.tab_group, &buf)) |m| {
+                s.views[s.n] = m;
+                s.group[s.n] = m.tab_group;
+                s.rank[s.n] = m.tab_rank;
+                s.shown[s.n] = m.tab_shown;
+                s.n += 1;
+            }
+            return s;
+        }
+
+        /// Put every saved mark back.
+        pub fn restore(self: *const Self) void {
+            for (0..self.n) |i| {
+                self.views[i].tab_group = self.group[i];
+                self.views[i].tab_rank = self.rank[i];
+                self.views[i].tab_shown = self.shown[i];
+            }
+        }
+
+        /// The group `view` was in when the marks were taken (0: none).
+        pub fn groupOf(self: *const Self) u32 {
+            return if (self.n > 0) self.group[0] else 0;
+        }
+    };
 }
 
 // ---------------------------------------------------------------------------
@@ -777,6 +842,39 @@ test "pane_tabs: closing the shown tab shows the one before it, else after; one 
     normalize(&t5);
     try std.testing.expect(!inGroup(&c));
     try std.testing.expect(!isHidden(&c));
+}
+
+test "T4314: the heir of the tab on show is the one before it, else after; none for a hidden tab or a lone pane" {
+    const alloc = std.testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var d: TestView = .{ .label = "D" };
+    var t = try TestTree.init(alloc, &a);
+    defer t.deinit();
+    var t2 = try tab(t, alloc, &b, &a, null, true);
+    defer t2.deinit();
+    var t3 = try tab(t2, alloc, &c, &b, null, false); // A, [B], C
+    defer t3.deinit();
+    try std.testing.expectEqual(@as(?*TestView, &a), heir(t3, &b));
+    // Hidden tabs have no heir: the place stays shown by B.
+    try std.testing.expectEqual(@as(?*TestView, null), heir(t3, &a));
+    try std.testing.expectEqual(@as(?*TestView, null), heir(t3, &c));
+    activate(t3, &a); // [A], B, C: the first tab's heir is the one after.
+    try std.testing.expectEqual(@as(?*TestView, &b), heir(t3, &a));
+    // The heir is exactly who `leave` puts on show.
+    const h = heir(t3, &a).?;
+    const saved = Saved(TestView).take(t3, &a);
+    leave(t3, &a);
+    try std.testing.expect(h.tab_shown);
+    saved.restore();
+    try std.testing.expect(a.tab_shown and !b.tab_shown and inGroup(&a));
+    try std.testing.expectEqual(@as(u32, 0), a.tab_rank);
+    try std.testing.expect(sameGroup(&a, &c));
+    // A pane in no group has no heir, and no group to share.
+    try std.testing.expectEqual(@as(?*TestView, null), heir(t3, &d));
+    try std.testing.expect(!sameGroup(&d, &d));
+    try std.testing.expectEqual(@as(u32, 0), Saved(TestView).take(t3, &d).groupOf());
 }
 
 test "pane_tabs: untab lays the pane out beside the group and keeps the rest together" {

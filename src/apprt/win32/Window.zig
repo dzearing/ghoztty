@@ -5789,6 +5789,12 @@ pub const RearrangeDrag = struct {
     /// header (`rearrange_header.clickFocuses`).
     header: bool = false,
 
+    /// The drag started on a tab of a tabbed header (T4314, Mac
+    /// `PaneHeaderTab`'s `PaneDragSource`): it carries THAT pane, which may
+    /// be a tab behind the one on show, and a press that never travels is a
+    /// click on the tab - it goes on show with the caret.
+    tab_press: bool = false,
+
     /// The drag started on one of this window's pane sidebar rows (T2303, Mac
     /// 0a547522d `isListDrag`): a LIST drag. The pointer is held to this
     /// window's sidebar (`pane_drop.listTarget`), so the row lands level with
@@ -6471,6 +6477,10 @@ fn dropCandidateFor(
     for (slots[0..n], 0..) |slot, i| {
         rects[i] = .{ .id = slot.view.paneId(), .rect = toDropRect(slot.rect, origin) };
     }
+    // A tab on show dragged out of its place leaves the place to its heir
+    // (T4314): renamed before the dividers are read off these rects, so the
+    // divider beside the place is the heir's too.
+    if (gap.dragged) |old| if (gap.heir) |new| pane_drop.renamePlace(rects[0..n], &.{}, old, new);
     // The dividers between the panes as drawn (T2704, Mac `Divider.all`).
     const nd: usize = if (win.tab_count == 0) 0 else pane_gap.dividers(
         SplitTree(PaneView),
@@ -6482,6 +6492,7 @@ fn dropCandidateFor(
         gap.dividers,
     );
     const nh = win.dropHeaders(slots[0..n], origin, gap);
+    if (gap.dragged) |old| if (gap.heir) |new| pane_drop.renamePlace(&.{}, gap.headers[0..nh], old, new);
     const strip = win.dropStrip(origin, tabs);
     var frame: ?pane_drop.Rect = null;
     if (win.hwnd) |h| {
@@ -6566,6 +6577,11 @@ const GapBuffers = struct {
     headers: []pane_drop.Header = &.{},
     header_tabs: []pane_drop.Rect = &.{},
     header_ids: [][]const u8 = &.{},
+    /// The tab on show being dragged out of its place, and the tab that
+    /// takes the place over (T4314): every target on the place is named by
+    /// `heir`, not `dragged` (`pane_drop.renamePlace`).
+    dragged: ?[]const u8 = null,
+    heir: ?[]const u8 = null,
 };
 
 fn paneViewId(view: *PaneView) []const u8 {
@@ -6579,6 +6595,10 @@ fn paneViewId(view: *PaneView) []const u8 {
 fn dropLeavesInPlace(self: *Window, view: *PaneView, target: pane_drop.Target) bool {
     const move = pane_layout.Move.of(target) orelse return false;
     if (self.tab_count == 0) return false;
+    // The tab on show leaving its place (T4314): the place stays, shown by
+    // its heir, and the tab goes somewhere new - never where it already is.
+    // The visible shape cannot say so: the heir is behind it, not in it.
+    if (pane_tabs.heir(self.tab_trees[self.active_tab], view) != null) return false;
     var shape: pane_layout.Shape = .{};
     const root = shape.fromTree(
         SplitTree(PaneView),
@@ -6762,12 +6782,20 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
     var cand_other: [MAX_DROP_WINDOWS + 1]?usize = undefined;
     var n: usize = 0;
 
+    // The tab on show being dragged out (T4314, Mac `PaneDragSession.heir`):
+    // its place reads as the tab that takes over, in the tab it left.
+    const heir: ?*PaneView = if (self.tab_count > 0 and d.source_tab == self.active_tab)
+        pane_tabs.heir(self.tab_trees[d.source_tab], d.view)
+    else
+        null;
     if (dropCandidateFor(self, d.self_depth, &own_slots, &own_rects, &own_tabs, &own_stash, &own_list, &own_tiles, .{
         .ids = &own_gap_ids,
         .dividers = &own_dividers,
         .headers = &own_headers,
         .header_tabs = &own_header_tabs,
         .header_ids = &own_header_ids,
+        .dragged = if (heir != null) d.view.paneId() else null,
+        .heir = if (heir) |h| h.paneId() else null,
     })) |c| {
         cands[n] = c;
         cand_windows[n] = self;
@@ -6903,6 +6931,12 @@ fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
             // it already is - a dwell switch can show another one.
             if (dest == self and self.active_tab == d.source_tab and
                 self.dropLeavesInPlace(d.view, t)) break :resolved;
+            // A tab dropped on its own place's center is nothing (T4314, Mac
+            // `swapsWithItsOwnPlace`): that place is where it already is.
+            if (dest == self and self.active_tab == d.source_tab and t == .swap) {
+                if (self.paneById(d.source_tab, t.swap.pane)) |other|
+                    if (pane_tabs.sameGroup(other, d.view)) break :resolved;
+            }
             const honoured = switch (t) {
                 .new_tab => |sp| if (dest == self)
                     self.canNewTabDrop(d.source_tab, sp.index)
@@ -7289,6 +7323,12 @@ fn endRearrangeDrag(self: *Window, commit: bool) void {
     // A header pressed and released without travelling is a click (T4273):
     // the pane header focuses its pane, synchronously (Mac
     // `PaneHeaderCommands.focus`).
+    // A tab pressed and released without travelling (T4314): it goes on
+    // show with the caret (Mac `PaneHeaderCommands.tabClicked`).
+    if (commit and !d.active and d.tab_press) {
+        if (self.paneInActiveTab(d.view)) self.paneHeaderTabClicked(d.view);
+        return;
+    }
     if (commit and !d.active and d.header) {
         if (self.headerStyle()) |st| if (rearrange_header.clickFocuses(st) and self.paneInActiveTab(d.view))
             self.paneHeaderFocus(d.view);
@@ -7318,6 +7358,34 @@ fn commitRearrangeDrop(
     const dest_tab = self.active_tab;
     const alloc = self.app.core_app.alloc;
     const at = self.findHandle(source_tab, view) orelse return;
+
+    // A pane tab leaving its place (T4314, Mac: a tab drags out like any
+    // pane): out of its group's marks FIRST, the tab before it coming on
+    // show, so every move below sees the place as its heir shows it - the
+    // divider beside it is found by its panes on show. A swap trades places
+    // in the group instead (`tradeMarks`), a strip's reorder stays in its
+    // row, and a header drop in this tab is `commitTabDrop`'s. A move that
+    // did not happen gets the marks back: a tab left in its place without
+    // them would dissolve its whole group at the next layout.
+    const saved = pane_tabs.Saved(PaneView).take(self.tab_trees[source_tab], view);
+    const leaves_group = saved.n > 0 and switch (drop) {
+        .swap, .reorder => false,
+        .tab => dest_window != null or source_tab != dest_tab,
+        else => true,
+    };
+    const before_nodes = self.tab_trees[source_tab].nodes.ptr;
+    if (leaves_group) pane_tabs.leave(self.tab_trees[source_tab], view);
+    // Only a tab can be here, and a tab's window has another pane, so the
+    // window outlives every commit below.
+    defer if (leaves_group and source_tab < self.tab_count and
+        self.tab_trees[source_tab].nodes.ptr == before_nodes and
+        pane_tabs.handleOf(self.tab_trees[source_tab], view) != null and
+        // A stash is marks, not a new tree: stashed, it moved.
+        !pane_stash.isStashed(view))
+    {
+        log.info("pane tab drop did not move pane={s}; its tab marks restored", .{view.paneId()});
+        saved.restore();
+    };
 
     // A window of its own (T1538). Not a destination at all, so it is answered
     // before anything below reads one.
@@ -7392,6 +7460,11 @@ fn commitRearrangeDrop(
             const other = self.paneById(source_tab, &sp.pane) orelse return;
             var target = self.findHandle(source_tab, other) orelse return;
             if (target == at) return;
+            // An edge of its own place (T4314): the place is the rest of its
+            // group now, and the tab goes beside all of it.
+            if (leaves_group and other.tab_group == saved.groupOf()) {
+                break :blk splitPlaceWithout(alloc, tree, at, view, other, dropDirection(sp.side)) orelse return;
+            }
             // A pane tab dragged out leaves its group, the tab before it
             // coming on show; dropped beside a tab of ANOTHER group, it goes
             // beside that group's whole place (T4303, Mac).
@@ -7544,6 +7617,35 @@ fn tabAcross(
         return null;
     };
     return .{ .source = new_src, .dest = new_dst };
+}
+
+/// `tree` with `view` (handle `at`) out of it and beside the whole place of
+/// `other` on `dir` (T4314): a tab dropped on an edge of the place it left,
+/// whose span is only readable once the tab is out of the tree - so it comes
+/// out first, unlike `move`. Null, logged, when the tree could not be made.
+fn splitPlaceWithout(
+    alloc: Allocator,
+    tree: *SplitTree(PaneView),
+    at: SplitTree(PaneView).Node.Handle,
+    view: *PaneView,
+    other: *PaneView,
+    dir: SplitTree(PaneView).Split.Direction,
+) ?SplitTree(PaneView) {
+    var removed = tree.remove(alloc, at) catch |err| {
+        log.err("tab drag-out remove failed: {}", .{err});
+        return null;
+    };
+    defer removed.deinit();
+    const place = pane_tabs.placeOf(removed, other) orelse return null;
+    var leaf = SplitTree(PaneView).init(alloc, view) catch |err| {
+        log.err("tab drag-out leaf failed: {}", .{err});
+        return null;
+    };
+    defer leaf.deinit();
+    return removed.split(alloc, place, dir, drop_highlight.insert_ratio, &leaf) catch |err| {
+        log.err("tab drag-out split failed: {}", .{err});
+        return null;
+    };
 }
 
 /// `base` with `view` in the gap of the divider `ins` names (T2704, Mac
@@ -18160,7 +18262,17 @@ fn headerFootprint(l: rearrange_header.Layout) vacated_headers.Rect {
 /// an armed press that has not travelled is still a click, and lighting the
 /// header on every click would be a flash.
 fn rearrangeCarried(self: *const Window, view: *const PaneView) bool {
-    return if (self.rearrange_drag) |d| d.active and d.view == view else false;
+    // A tab is carried out of its strip, not with its header (T4314): the
+    // header stays the place's, and the tab dims in it (`draggedTab`).
+    return if (self.rearrange_drag) |d| d.active and d.view == view and !pane_tabs.inGroup(view) else false;
+}
+
+/// The tab being dragged out of a tabbed header, which stays in its strip
+/// dimmed until the drop (T4314, Mac `PaneHeaderTab` `isDragging`).
+fn draggedTab(self: *const Window) ?*PaneView {
+    const d = self.rearrange_drag orelse return null;
+    if (!d.active or !pane_tabs.inGroup(d.view)) return null;
+    return d.view;
 }
 
 /// The colour of `view`'s header band: the chrome bar, or the accent while it
@@ -18469,18 +18581,22 @@ fn paintPaneHeaderTabs(
     const old_mode = w32.SetBkMode(hdc, w32.TRANSPARENT);
     defer _ = w32.SetBkMode(hdc, old_mode);
 
+    const dragged = self.draggedTab();
     for (ht.views[0..ht.n], ht.tabs[0..ht.n]) |tv, t| {
         const active = !pane_tabs.isInactive(tv);
         const hovered = if (hover) |h| h.tab == tv else false;
+        // Dragged out of the strip, the tab stays behind dimmed until the
+        // drop (T4314): everything it draws, at a third of its ink.
+        const fade: f64 = if (dragged != null and dragged.? == tv) pane_header_tabs.dragged_opacity else 1.0;
         // The pill: pressed on show, a lighter wash on hover.
         if (!carried and (active or hovered)) {
-            const fill = color_math.mix(band_rgb, pal.text, if (active) 0.14 else 0.08);
+            const fill = color_math.mix(band_rgb, pal.text, fade * @as(f64, if (active) 0.14 else 0.08));
             if (w32.CreateRoundRectRgn(t.pill.left, t.pill.top, t.pill.right + 1, t.pill.bottom + 1, m.radius * 2, m.radius * 2)) |rgn| {
                 defer _ = w32.DeleteObject(rgn);
                 if (brush_cache.solidBrush(w32.RGB(fill.r, fill.g, fill.b))) |brush| _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
             }
         }
-        const ink = if (carried) pal.on_accent else if (active) pal.text else pal.text_secondary;
+        const ink = color_math.mix(band_rgb, if (carried) pal.on_accent else if (active) pal.text else pal.text_secondary, fade);
         const ink_ref = w32.RGB(ink.r, ink.g, ink.b);
 
         var label_buf: [512]u8 = undefined;
@@ -18510,7 +18626,7 @@ fn paintPaneHeaderTabs(
         }
         const unseen = if (tv.surface()) |ts| ts.banner_unseen else false;
         if (pane_header_tabs.dotShown(active, unseen)) {
-            const dot_rgb = if (carried) pal.on_accent else pal.accent;
+            const dot_rgb = color_math.mix(band_rgb, if (carried) pal.on_accent else pal.accent, fade);
             const dref = w32.RGB(dot_rgb.r, dot_rgb.g, dot_rgb.b);
             if (brush_cache.solidBrush(dref)) |db| if (w32.CreatePen(w32.PS_SOLID, 1, dref)) |dp| {
                 defer _ = w32.DeleteObject(@ptrCast(dp));
@@ -18523,8 +18639,8 @@ fn paintPaneHeaderTabs(
         }
         if (pane_header_tabs.closeShown(active, hovered)) {
             const on_close = if (hover) |h| h.tab == tv and h.part == .tab_close else false;
-            const close_rgb = if (carried) pal.on_accent else if (on_close) pal.text else pal.text_secondary;
-            const under = if (!carried and (active or hovered)) color_math.mix(band_rgb, pal.text, if (active) 0.14 else 0.08) else band_rgb;
+            const close_rgb = color_math.mix(band_rgb, if (carried) pal.on_accent else if (on_close) pal.text else pal.text_secondary, fade);
+            const under = if (!carried and (active or hovered)) color_math.mix(band_rgb, pal.text, fade * @as(f64, if (active) 0.14 else 0.08)) else band_rgb;
             paintIconButton(
                 hdc,
                 ib,
@@ -18540,7 +18656,12 @@ fn paintPaneHeaderTabs(
     }
     // The header suite's oracle (owner-painted chrome on the test desktop
     // cannot be screenshotted): what the strip shows, logged on change.
-    log.debug("pane header tabs n={} first_left={} last_right={}", .{ ht.n, ht.tabs[0].box.left, ht.tabs[ht.n - 1].box.right });
+    log.debug("pane header tabs n={} first_left={} last_right={} dimmed={s}", .{
+        ht.n,
+        ht.tabs[0].box.left,
+        ht.tabs[ht.n - 1].box.right,
+        if (dragged) |dv| (if (std.mem.indexOfScalar(*PaneView, ht.views[0..ht.n], dv) != null) dv.paneId() else "-") else "-",
+    });
 }
 
 /// The pane header's (i) over `box` (T4274). Painted here rather than as an
@@ -28096,16 +28217,15 @@ pub fn windowWndProc(
                         window.beginRearrangeDrag(hit.view, x, y);
                         if (window.rearrange_drag) |*d| d.header = true;
                     },
-                    // A tab (T4304): the one on show is the header's own
-                    // drag surface, so a press arms the drag and a click
-                    // focuses; a tab behind it goes on show at the press
-                    // (dragging one out is T4307's).
+                    // A tab (T4304, T4314): a drag source of its own - the
+                    // press arms a drag of THAT pane, on show or behind it,
+                    // and a press that never travels is a click on the tab,
+                    // which brings it on show with the caret.
                     .tab => if (hit.tab) |t| {
-                        if (pane_tabs.isInactive(t)) {
-                            window.paneHeaderTabClicked(t);
-                        } else {
-                            window.beginRearrangeDrag(t, x, y);
-                            if (window.rearrange_drag) |*d| d.header = true;
+                        window.beginRearrangeDrag(t, x, y);
+                        if (window.rearrange_drag) |*d| {
+                            d.header = true;
+                            d.tab_press = true;
                         }
                     },
                     // A tab's close (T4304): closes that tab's pane as the
