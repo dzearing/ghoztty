@@ -2513,8 +2513,11 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
                     $hosts = @(Get-TestChildWindows -Window $a.Top -Class 'GhozttyViewer' | Where-Object { $_.Visible -and $_.Width -gt 0 } | Sort-Object Top, @{ Expression = 'Left'; Descending = $true })
                     if ($hosts.Count -lt 1) { $why = 'no visible viewer host under the window' }
                     else {
-                        $nv = Get-TestChildWindow -Window ([IntPtr][int64]$hosts[0].Hwnd) -Class 'GhozttyViewerNav' -AllowHidden
-                        if ($nv -and $nv -ne [IntPtr]::Zero) { $navHw = [IntPtr]$nv } else { $why = 'the markdown viewer host has no nav bar window' }
+                        # Not $nv: PowerShell names ignore case, so that is
+                        # $nV (the viewer count) and the repeat rounds below
+                        # then waited for <hwnd>+1 panes (T3217).
+                        $navFound = Get-TestChildWindow -Window ([IntPtr][int64]$hosts[0].Hwnd) -Class 'GhozttyViewerNav' -AllowHidden
+                        if ($navFound -and $navFound -ne [IntPtr]::Zero) { $navHw = [IntPtr]$navFound } else { $why = 'the markdown viewer host has no nav bar window' }
                         $slide.pane_width_px = $hosts[0].Width
                     }
                 }
