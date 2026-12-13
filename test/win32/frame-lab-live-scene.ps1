@@ -70,6 +70,11 @@
        becomes the new held grid, and a grid that is neither (260 px off, or
        one column off where it shows) is a B2; the hold off reproduces the
        live run's B2s, and a mark 3 px off its gutter still passes.
+    M. a framed sidebar (T4299): the elevated/glass sidebar card, a
+       gradient with a border of a different colour on every scan row -
+       the edge is tracked through the padding beside it (still, drag,
+       content narrower than its pane), and the scan for the probed border
+       colour reproduces the live run's "not located".
 
   ASCII-only by design (PS 5.1 on this box mangles non-ASCII on rewrite).
 
@@ -166,6 +171,7 @@ function Get-WorldGeometry($World, $Mon = $Monitor, [string]$Target = '') {
 # darkens the backdrop to Shade x at the frame, fading out over Spread px on
 # each side - the shape the live run's still frames show (25-75 px, 0.41x).
 $script:Restored = $null
+$script:SbFramed = $false   # T4299: section M's elevated/glass sidebar
 function Get-ShadeK([int]$X, [int]$Y, $World) {
     $r = $script:Restored
     $x0 = $World.WX; $y0 = $World.WY; $x1 = $World.WX + $World.W; $y1 = $World.WY + $World.H
@@ -253,6 +259,22 @@ function New-WorldFrame($World, $Cap, [string]$Plant = '', $Prev) {
     if ($World.SbW -gt 0) {
         $f.Fill((New-ScoreBox ($World.WX + $ox) ($World.Y0 + $oy) ($World.X0 - 2 + $ox) ($World.Y1 + $oy)), $SbBg)
         $f.Fill((New-ScoreBox ($World.X0 - 2 + $ox) ($World.Y0 + $oy) ($World.X0 + $ox) ($World.Y1 + $oy)), $SbEdge)
+        # T4299: the elevated/glass sidebar - a card of its own, a gradient
+        # across its width, its 1 px right border a different colour in each
+        # third of its height (the live still: 0x3D4148, 0x725E2F, 0x31353D
+        # on the three scan rows), right against the pane.
+        if ($script:SbFramed) {
+            for ($x = $World.WX; $x -lt $World.X0 - 1; $x++) {
+                $k = ($x - $World.WX) % 24
+                $f.Fill((New-ScoreBox ($x + $ox) ($World.Y0 + $oy) ($x + 1 + $ox) ($World.Y1 + $oy)), (0x152F42 + 0x010101 * $k))
+            }
+            $third = [math]::Floor(($World.Y1 - $World.Y0) / 3)
+            $bc = @(0x3D4148, 0x725E2F, 0x31353D)
+            for ($j = 0; $j -lt 3; $j++) {
+                $ya = $World.Y0 + $j * $third; $yb = $(if ($j -eq 2) { $World.Y1 } else { $ya + $third })
+                $f.Fill((New-ScoreBox ($World.X0 - 1 + $ox) ($ya + $oy) ($World.X0 + $ox) ($yb + $oy)), $bc[$j])
+            }
+        }
     }
     $drawn = $(if ($Plant -eq 'BannerOver' -and $Prev) { $Prev } else { $World })
     for ($i = 0; $i -lt $drawn.Panes.Count; $i++) {
@@ -1037,6 +1059,53 @@ try {
         Assert 'L8 a held grid that still fits a pane one column narrower stays held (the grid its ring shows), and the drag on from there is clean' (
             -not $ra.Failing -and $heldA -eq $ws.Cards[0].HeldCols -and $heldA -ne $paneA -and -not $rb.Failing -and $rb.Held -ge 1) "ra=$($ra.Classes()) held=$heldA paneCols=$paneA rb=$($rb.Classes())/$($rb.Held) $(($rb.Findings | Select-Object -First 2) -join '; ')"
     }
+
+    # ---- M. a framed sidebar (T4299) ----------------------------------------
+    ''
+    'M. the elevated and glass themes: the sidebar is a card with a border of many colours'
+    # The 2026-12-12 live run (cell002/cell003): left of the first pane is the
+    # sidebar card's 1 px border, a different colour on each scan row, over a
+    # gradient - and the window background (the padding) between it and the
+    # card. A scan for the colour probed left of the pane found it on one row
+    # of three: 'edge sidebar-edge not located on the still frame'.
+    $script:SbFramed = $true
+    try {
+        $wm = Get-World 900 600 2 1 160
+        $tmc = New-TestCell 'divider' $wm
+        $mcs = $tmc.Scene.Scorer
+        $mk = $(if ($mcs) { $mcs.EdgeIndex('sidebar-edge') } else { -1 })
+        Assert 'M1 a divider cell beside a framed sidebar calibrates, its sidebar edge scanned Through the padding (the padding colour, not the border)' (
+            $tmc.Scene.Ok -and $mk -ge 0 -and $mcs.Edges[$mk].Through -and $mcs.Edges[$mk].Color -eq $Pad -and $tmc.Scene.Delta['sidebar-edge'] -eq 0) (
+            "ok=$($tmc.Scene.Ok) $($tmc.Scene.Reasons -join '; ') k=$mk through=$(if ($mk -ge 0) { $mcs.Edges[$mk].Through }) delta=$($tmc.Scene.Delta['sidebar-edge'])")
+        $tms = New-TestCell 'sidebar-edge' (Get-World 900 600 1 1 160)
+        Assert 'M2 a sidebar-edge cell beside a framed sidebar calibrates too' ($tms.Scene.Ok) ($tms.Scene.Reasons -join '; ')
+        if ($tms.Scene.Ok) {
+            $worlds = @(0..12 | ForEach-Object { Get-World 900 600 1 1 (160 + 20 * $_) })
+            $d = Invoke-TestDrag $tms $worlds @{} { param($w) @{ 'sidebar-edge' = $w.X0 - $tms.Cap.X } }
+            Assert 'M3 sidebar-edge drag beside a framed sidebar: the edge is where it was drawn on every frame, and every frame scores clean' ($d.Dirty.Count -eq 0 -and $d.EdgeBad.Count -eq 0) "dirty=$($d.Dirty | Select-Object -First 2) edges=$($d.EdgeBad | Select-Object -First 3)"
+            # The content narrower than its pane mid-drag (T4290's strip): the
+            # scan crosses the strip first, then the card, then the padding.
+            $ks = $tms.Scene.Scorer; $kk = $ks.EdgeIndex('sidebar-edge')
+            $w0 = $worlds[0]; $bad = @()
+            foreach ($k in 1..6) {
+                $w = Get-World 900 600 1 1 (160 - 10 * $k)
+                $got = $ks.LocateAll((New-WorldFrame $w $tms.Cap 'B2' $w0))[$kk]
+                if ($got -ne $w.X0 - $tms.Cap.X) { $bad += "#$k sidebar-edge=$got want $($w.X0 - $tms.Cap.X)" }
+            }
+            Assert 'M4 the content 10-60 px narrower than its growing pane: the edge is still the pane''s left on every frame' ($bad.Count -eq 0) ($bad | Select-Object -First 3)
+        }
+        # Negative control: the scan the live run had - stop at the colour
+        # probed left of the pane - finds the border on one row of three.
+        $neg = 'no scorer'
+        if ($mcs -and $mk -ge 0) {
+            $e = $mcs.Edges[$mk]; $keepC = $e.Color
+            $e.Through = $false; $e.SkipLead = $true
+            $e.Color = (New-WorldFrame $wm $tmc.Cap).At($wm.X0 - 1 - $tmc.Cap.X, [int](($wm.Y0 + $wm.Y1) / 2) - $tmc.Cap.Y)
+            try { $neg = $mcs.LocateAll((New-WorldFrame $wm $tmc.Cap))[$mk] }
+            finally { $e.Through = $true; $e.SkipLead = $false; $e.Color = $keepC }
+        }
+        Assert 'M5 negative control: scanned for the border colour probed left of the pane, the edge is not located - the live run''s refusal' ($neg -is [double] -and [double]::IsNaN($neg)) "located=$neg"
+    } finally { $script:SbFramed = $false }
 
     Complete-TestBody
 }

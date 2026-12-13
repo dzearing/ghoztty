@@ -113,6 +113,16 @@ public sealed class GfsEdge {
     // 730 px from the real one. Crossing the strip finds the content's left
     // ring and stops at the background beyond it, as on a settled frame.
     public bool SkipLead;
+    // T4299. Through (the sidebar edge in a theme that frames the sidebar):
+    // Color is the window background between the sidebar and the first pane,
+    // and the sidebar is NOT that colour - the elevated and glass themes draw
+    // it as a card of its own, a gradient with a 1 px border that is a
+    // different colour on every row. So the scan, from inside the first
+    // pane, crosses a leading Color run (T4290's strip past narrower
+    // content), then the pane (anything that is not Color), then the Color
+    // run between the pane and the sidebar, and the edge is where that run
+    // ends: the first pixel past it that is not Color, whatever it is.
+    public bool Through;
     // Position is a pixel BOUNDARY: scanning upward it is the found pixel's
     // coordinate (where the thing starts); scanning downward it is one past it
     // (an exclusive right/bottom bound). So window-right scanned in from the
@@ -220,6 +230,17 @@ public sealed class GfsSceneScorer {
         foreach (int line0 in e.Lines) {
             int line = across.Apply(line0);
             if (line < 0 || line >= (e.Vertical ? f.H : f.W)) continue;
+            if (e.Through) {
+                int phase = 0;   // 0: a leading Color run, 1: the pane, 2: the Color run past it
+                for (int i = from; step > 0 ? i <= to : i >= to; i += step) {
+                    if (i < 0 || i >= (e.Vertical ? f.W : f.H)) continue;
+                    bool nearT = GhozttyFrameScore.Near(e.Vertical ? f.At(i, line) : f.At(line, i), e.Color, e.Tol);
+                    if (phase == 0) { if (!nearT) phase = 1; continue; }
+                    if (phase == 1) { if (nearT) phase = 2; continue; }
+                    if (!nearT) { found.Add(step > 0 ? i : i + 1); break; }
+                }
+                continue;
+            }
             // A backdrop scan must cross some backdrop first: a window that has
             // grown past the capture rect has no edge in it to find - unless
             // the edge is Open, when the window starting on the very first
@@ -896,6 +917,9 @@ function New-FrameLabSceneEdge {
         # T4290: cross a leading run of -Color before looking for it (see
         # GfsEdge.SkipLead); a stop-at-Color edge only.
         [switch]$SkipLead,
+        # T4299: -Color is the background between a framed sidebar and the
+        # pane; the edge is where that run ends (see GfsEdge.Through).
+        [switch]$Through,
         [int]$Tol = 8
     )
     Import-FrameLabScene
@@ -914,6 +938,10 @@ function New-FrameLabSceneEdge {
     if ($SkipLead) {
         if ($Backdrop -or $Until -or $Ground -ge 0) { throw "New-FrameLabSceneEdge: -SkipLead is for an edge scanned until it meets -Color ($Name)" }
         $e.SkipLead = $true
+    }
+    if ($Through) {
+        if ($Backdrop -or $Until -or $Ground -ge 0 -or $SkipLead) { throw "New-FrameLabSceneEdge: -Through is its own scan, not with -Backdrop, -Until, -Ground or -SkipLead ($Name)" }
+        $e.Through = $true
     }
     if ($CarryX) { $e.CarryX = $CarryX }
     if ($CarryY) { $e.CarryY = $CarryY }

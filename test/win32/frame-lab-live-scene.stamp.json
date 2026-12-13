@@ -1,25 +1,25 @@
 {
     "guard":  "frame-lab-live-scene",
     "script":  "test/win32/frame-lab-live-scene.ps1",
-    "generated":  "2026-12-12T23:09:34-08:00",
-    "commit":  "4a35480d74",
+    "generated":  "2026-12-12T23:59:02-08:00",
+    "commit":  "90e5a459f8",
     "uncommitted":  [
                         "test/win32/frame-lab-live-scene.ps1",
                         "test/win32/lib/FrameLabLiveScene.ps1",
                         "test/win32/lib/FrameLabScene.ps1"
                     ],
     "files":  {
-                  "test/win32/frame-lab-live-scene.ps1":  "69aac4db2aba8710597f284c612fff788fae71bf4430117b393b9b4803704284",
+                  "test/win32/frame-lab-live-scene.ps1":  "687eabd24d93ed592a9587ff10f7feedf7eac31288886fac6964c6bddfe17357",
                   "test/win32/lib/FrameLabCard.ps1":  "ab2e320bcc7db90e43429596eca1732f5dc924004a295659376eb401d49b8430",
                   "test/win32/lib/FrameLabCatalogue.ps1":  "44d20a445230024b65900d274f960648ef8311ec33db01e2f80dae0ba9d83168",
-                  "test/win32/lib/FrameLabLiveScene.ps1":  "cf33fd791d211efae9bea3ec7d93f073605800a7bf9b1be5ccfb75ad61b99f1f",
-                  "test/win32/lib/FrameLabScene.ps1":  "a31f4757914adca1bfc310c4f3a9b3f2dc756de947c39f520102466a5f2c15de"
+                  "test/win32/lib/FrameLabLiveScene.ps1":  "3de5cc8c4127a64ff87d393aaaa990718b918af66f56332212b4c144c8501b76",
+                  "test/win32/lib/FrameLabScene.ps1":  "deddd006a717120d0749a0d0d4f32963cf8500e7d6a81d151f98b09e892041d4"
               },
     "code":  {
-                 "test/win32/frame-lab-live-scene.ps1":  "code1:fcd06135f08c9f901f0c9f713f61c00e3ddfff679562442d2044bfcf15eae48f",
+                 "test/win32/frame-lab-live-scene.ps1":  "code1:b46feac2c9e1f7dfd4b035c48e73b8a0c9f1ae1d6163feb1511789d64867623e",
                  "test/win32/lib/FrameLabCard.ps1":  "code1:7c5e7afb8a98dfa854f14e2efd9a936efb7de01d84bd8700056de6ffeb594da1",
                  "test/win32/lib/FrameLabCatalogue.ps1":  "code1:353ed266de91888262bbd5b257cde9e49a038e7093a0b7f584082fb92724232e",
-                 "test/win32/lib/FrameLabLiveScene.ps1":  "code1:642e132b23b01844c4176771a9fb9141e41225713cd22c87e1bc980eac4dc6bf",
-                 "test/win32/lib/FrameLabScene.ps1":  "code1:2c32f831d315d8d69c5851c4540b574b626c11d240229d6ca3f36f187350fc45"
+                 "test/win32/lib/FrameLabLiveScene.ps1":  "code1:53e6138994a429bc50bcadc15771cf6eb6a8fc2848bfb6b2d327269cb4733d32",
+                 "test/win32/lib/FrameLabScene.ps1":  "code1:e68599740d6e742b1de5cf4924c83d3fde83a0d9076c49bacaf2f53965152b3c"
              }
 }

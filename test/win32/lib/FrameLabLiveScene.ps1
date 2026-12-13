@@ -589,7 +589,7 @@ function New-FrameLabCellScene {
 
     $edges = @()
     foreach ($e in $Spec.Edges) {
-        $mark = $null
+        $mark = $null; $through = $false
         if ($e.Backdrop) { $col = $Backdrop }
         else {
             $col = & $px $e.Probe.X $e.Probe.Y
@@ -636,6 +636,14 @@ function New-FrameLabCellScene {
             # also the padding strip at the first pane's right: start the
             # leftward scan inside the card, past that strip and a cell's slack.
             if ($e.SkipPadding) {
+                # T4299: the elevated and glass themes frame the sidebar as a
+                # card of its own (a gradient, its 1 px border a different
+                # colour on every row), with the window background between it
+                # and the pane. There the colour left of the pane is the
+                # sidebar's border, not the padding at the pane's left: track
+                # the padding instead, and put the edge where it ends.
+                $padL = & $px ([int]$e.Expect) $e.Probe.Y
+                if ($padL -ge 0 -and (Get-FrameLabColorDistance $padL $col) -gt $Tol) { $col = $padL; $through = $true }
                 $y = [int]$e.Lines[0]; $f = [int]$e.From
                 while ($f -gt [int]$e.Expect -and (Get-FrameLabColorDistance (& $px $f $y) $col) -le $Tol) { $f-- }
                 $e.From = [math]::Max([int]$e.Expect + 1, $f - 24)
@@ -665,7 +673,7 @@ function New-FrameLabCellScene {
             $markArgs = @{ Ground = $mark.Ground; Skip = [int[]]$ownSet; Stop = [int[]]@($cardColors | Where-Object { $_ -notin $ownSet }) }
         }
         $edges += New-FrameLabSceneEdge -Name $e.Name -Kind $e.Kind -Lines $e.Lines -From $e.From -To $e.To -Color $col -Backdrop:$e.Backdrop -Until:([bool]$e.Until) -Vertical:$e.Vertical -Tol $Tol `
-            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2) -SkipLead:([bool]$e.SkipPadding) @markArgs
+            -Shade $shade -Open:([bool]$e.Open) -CarryX ([string]$e.CarryX) -CarryY ([string]$e.CarryY) -CarryX2 ([string]$e.CarryX2) -CarryY2 ([string]$e.CarryY2) -SkipLead:([bool]$e.SkipPadding -and -not $through) -Through:$through @markArgs
     }
     $cards = @()
     foreach ($c in $Spec.Cards) {
