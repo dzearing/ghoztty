@@ -962,3 +962,12 @@ as the digest that showed them.
 - Scroll the header to switch tabs (mouse wheel over a pane header steps through its tabs)
 - The header's folder keeps the useful part (middle-ellipsis keeps the repo name and the last folder)
 - Switching tabs in a pane never flashes blank (a tab going behind keeps its last frame for an instant return)
+
+## 2026-12-13
+
+- A crowded tab strip still reaches every tab (a narrow pane's tabs shrink to icons, then a "+3" chevron lists the rest)
+- Undo says what it will put back (new angle on layout undo: a short note naming the move Ctrl+Shift+Z just reversed)
+- Stack these panes as tabs, or spread them out again (one header-menu command each way)
+- Drop a link onto a header to open it there (drag a URL or path from output onto a pane header, it opens as a viewer tab in that place)
+- A warning before the disk fills (banner when the sessions/history drive runs low, naming what uses the space)
+- Undo history survives a restart (new angle on layout undo: the last few layout moves are saved with the session)
