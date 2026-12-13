@@ -111,6 +111,7 @@ const chrome_comp = @import("chrome_comp.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const viewer_comp = @import("viewer_comp.zig");
 const viewer_band_comp = @import("viewer_band_comp.zig");
+const commit_coherence = @import("commit_coherence.zig");
 const viewer_cards_comp = @import("viewer_cards_comp.zig");
 const comp_drag = @import("comp_drag.zig");
 const Window = @import("Window.zig");
@@ -6335,6 +6336,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const h = if (win.chrome_host) |*h| h else return;
     if (h.rebuilds != self.comp_epoch) {
         self.comp_visual = null;
+        commit_coherence.forget(@intFromPtr(old));
         chrome_comp.Host.releaseRef(old);
         self.dropCompPageVis();
         self.dropCompRound();
@@ -6431,6 +6433,9 @@ fn riders(self: *ViewerPane, h: *const chrome_comp.Host) [3]?chrome_comp.Obj {
 /// with the page's and the drag thread's one edge write moves all three.
 fn clipRiders(self: *ViewerPane, h: *chrome_comp.Host, pose: comp_tree.Pose) void {
     for (self.riders(h)) |r| if (r) |v| {
+        // The oracle scores every commit for this page and its riders apart
+        // (T4074, `GHOZTTY_COMMIT_COHERENCE=1`).
+        if (self.comp_visual) |page| commit_coherence.pair(@intFromPtr(page), @intFromPtr(v));
         h.paneClip(v, pose.clip, &self.comp_round) catch {
             log.warn("viewer pane {s}: a rider's clip failed (T4086)", .{self.paneId()});
             continue;
@@ -6754,6 +6759,7 @@ fn dropCompPage(self: *ViewerPane) void {
     self.comp_tracking = false;
     const vis = self.comp_visual orelse return;
     self.comp_visual = null;
+    commit_coherence.forget(@intFromPtr(vis));
     self.dropCompPageVis();
     self.dropCompRound();
     if (self.parent_window.chrome_host) |*h| {

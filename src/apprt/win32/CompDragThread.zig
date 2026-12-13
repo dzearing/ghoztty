@@ -53,6 +53,7 @@ const comp_drag = @import("comp_drag.zig");
 const chrome_comp = @import("chrome_comp.zig");
 const FrameClock = @import("FrameClock.zig");
 const lab_plant = @import("lab_plant.zig");
+const commit_coherence = @import("commit_coherence.zig");
 
 const log = std.log.scoped(.comp_drag_thread);
 
@@ -346,6 +347,7 @@ fn tick(self: *CompDragThread) void {
         return;
     }
     self.commit_refusals = 0;
+    commit_coherence.committed("thread");
     self.written_gen = self.gen;
     self.written_d = d;
     const t1 = std.time.Instant.now() catch t_write;

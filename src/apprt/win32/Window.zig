@@ -244,6 +244,7 @@ const drag_perf = @import("drag_perf.zig");
 const stall_probe = @import("stall_probe.zig");
 const comp_drag = @import("comp_drag.zig");
 const CompDragThread = @import("CompDragThread.zig");
+const commit_coherence = @import("commit_coherence.zig");
 const lab_plant = @import("lab_plant.zig");
 
 /// How large a tab's split tree may be for a divider drag to compensate the
@@ -20923,6 +20924,11 @@ fn compDragThreadStop(self: *Window) void {
     );
     // T4085: composition-hosted viewer pages the thread moved with the panes.
     log.info("{s} drag thread viewers pages={d} moving={d}", .{ kind, viewer_pages, viewer_moving });
+    // T4074: commits that carried a viewer page and its riders apart.
+    if (commit_coherence.enabled()) {
+        const cc = commit_coherence.totals();
+        log.info("{s} drag commit coherence commits={d} splits={d}", .{ kind, cc.commits, cc.splits });
+    }
     // T2814: where the cursor-to-commit lag goes.
     log.info(
         "{s} drag thread lag split lock_p95_us={d} lock_max_us={d} write_p95_us={d} write_max_us={d} commit_p95_us={d} commit_max_us={d} read_p95_us={d} read_max_us={d}",

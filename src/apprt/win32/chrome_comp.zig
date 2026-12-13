@@ -57,6 +57,7 @@ const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
+const commit_coherence = @import("commit_coherence.zig");
 const gl_comp_present = @import("../../renderer/gl_comp_present.zig");
 const viewer_comp = @import("viewer_comp.zig");
 
@@ -867,6 +868,7 @@ pub fn writePose(vis: Obj, rounded: ?Obj, pose: comp_tree.Pose, shadow: ?Obj, sd
     }
     if (slot(Set, vis, slot_dcomp_visual_set_offset_x)(vis, pose.x) < 0) return false;
     if (slot(Set, vis, slot_dcomp_visual_set_offset_y)(vis, pose.y) < 0) return false;
+    commit_coherence.wrote(@intFromPtr(vis), pose.x, pose.y, "pose");
     const c = pose.clip;
     if (c.rounded()) {
         const rc = rounded orelse return true;
@@ -1797,6 +1799,7 @@ pub const Host = struct {
             return;
         }
         try check(slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp));
+        commit_coherence.committed("window");
         self.commits +%= 1;
         self.draw_ledger.committed();
         self.armIdleTrim();
@@ -1823,7 +1826,7 @@ pub const Host = struct {
         const busy = other_committer or self.hold or self.defer_commit or self.commit_pending;
         const step = self.idle_trim.tick(busy);
         if (step == .wait) return false;
-        _ = commitDevice(self.dcomp);
+        if (commitDevice(self.dcomp) >= 0) commit_coherence.committed("idle-trim");
         if (step == .commit) return false;
         self.trimDevice();
         if (step == .last) {
@@ -2760,6 +2763,7 @@ pub const Host = struct {
         if (at) |xy| {
             try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(xy[0])));
             try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(xy[1])));
+            commit_coherence.wrote(@intFromPtr(vis), @floatFromInt(xy[0]), @floatFromInt(xy[1]), "band");
         }
         for (bv.pieces, pieces) |p, c| {
             const kid = p orelse return error.ComFailed;
@@ -2950,6 +2954,7 @@ pub const Host = struct {
         stage = "pane-place";
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_x)(vis, @floatFromInt(x)));
         try check(slot(*const fn (Obj, f32) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_offset_y)(vis, @floatFromInt(y)));
+        commit_coherence.wrote(@intFromPtr(vis), @floatFromInt(x), @floatFromInt(y), "pane");
         try self.paneClip(vis, c, rounded);
         stage = "";
         try self.commit();

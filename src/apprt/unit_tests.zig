@@ -920,6 +920,8 @@ test {
     _ = @import("win32/pane_layer.zig");
     // Pure win32 composition-hosted viewer page rules (T4077).
     _ = @import("win32/viewer_comp.zig");
+    // The commit-coherence oracle's ledger (T4074), std only.
+    _ = @import("win32/commit_coherence.zig");
     _ = @import("win32/pane_pool.zig");
     _ = @import("win32/trace_ring.zig");
 
