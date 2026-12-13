@@ -94,6 +94,15 @@ pub fn Shape(comptime V: type, comptime Id: type) type {
             return .{ .nodes = nodes, .zoomed = zoomed };
         }
 
+        /// Whether `other` records the same tree: the same nodes in the same
+        /// order, the same identities, stash marks and zoom.
+        pub fn eql(self: *const Self, other: *const Self) bool {
+            if (!std.meta.eql(self.zoomed, other.zoomed)) return false;
+            if (self.nodes.len != other.nodes.len) return false;
+            for (self.nodes, other.nodes) |a, b| if (!std.meta.eql(a, b)) return false;
+            return true;
+        }
+
         pub fn deinit(self: *Self, alloc: Allocator) void {
             alloc.free(self.nodes);
             self.* = undefined;
@@ -453,4 +462,31 @@ test "layout_undo: a view with no stash mark round-trips (T3384)" {
         },
         .leaf => return error.TestUnexpectedResult,
     }
+}
+
+test "layout_undo: eql tells a moved layout from the same one (T4317)" {
+    const alloc = testing.allocator;
+    var a: TestView = .{ .label = "A" };
+    var b: TestView = .{ .label = "B" };
+    var c: TestView = .{ .label = "C" };
+    var tree = try threePane(alloc, &a, &b, &c);
+    defer tree.deinit();
+    var one = try TShape.capture(alloc, &tree, labelOf);
+    defer one.deinit(alloc);
+    var two = try TShape.capture(alloc, &tree, labelOf);
+    defer two.deinit(alloc);
+    try testing.expect(one.eql(&two));
+
+    // The same panes swapped: a different shape.
+    var swapped = try threePane(alloc, &b, &a, &c);
+    defer swapped.deinit();
+    var three = try TShape.capture(alloc, &swapped, labelOf);
+    defer three.deinit(alloc);
+    try testing.expect(!one.eql(&three));
+
+    // A stash mark alone makes it different.
+    b.stash_seq = 7;
+    var four = try TShape.capture(alloc, &tree, labelOf);
+    defer four.deinit(alloc);
+    try testing.expect(!one.eql(&four));
 }

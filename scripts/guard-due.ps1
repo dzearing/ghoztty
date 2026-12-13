@@ -8874,6 +8874,23 @@ $GuardTable = @(
             'test\win32\rearrange-undo.ps1'
         )
     },
+    # A pane DRAG is one undoable step (T4317, Mac "Move Pane"): the tabs a
+    # drop touches are recorded by identity before it, and undo/redo rebuild
+    # them together. Covers the record and its replay, the stack it rides on,
+    # the shared rebuild rule, the drop site, and the harness.
+    [pscustomobject]@{
+        Name   = 'pane-drag-undo'
+        Script = 'test\win32\pane-drag-undo.ps1'
+        Stamp  = 'test\win32\pane-drag-undo.stamp.json'
+        Covers = @(
+            'src\apprt\win32\MoveUndo.zig',
+            'src\apprt\win32\CloseUndo.zig',
+            'src\apprt\win32\layout_undo.zig',
+            'src\apprt\gtk\move_undo_rules.zig',
+            'src\apprt\win32\Window.zig',
+            'test\win32\pane-drag-undo.ps1'
+        )
+    },
     # A pane's overlay popups leave the screen with the pane (T2012): a close
     # parked for undo hid the pane's window and left its banner, dim wash and
     # scrollbar standing over the neighbour for the whole undo window. Covers

@@ -40,6 +40,7 @@ const window_chord = @import("window_chord.zig");
 const paint_probe = @import("paint_probe.zig");
 const PaneView = @import("PaneView.zig");
 const CloseUndo = @import("CloseUndo.zig");
+const MoveUndo = @import("MoveUndo.zig");
 const ViewerPane = @import("ViewerPane.zig");
 const ViewerNavBar = @import("ViewerNavBar.zig");
 const viewer_accel = @import("viewer_accel.zig");
@@ -7380,7 +7381,20 @@ fn endRearrangeDrag(self: *Window, commit: bool) void {
     }
     if (!commit or !d.active) return;
     const drop = d.drop orelse return;
+    // One undoable step (T4317, Mac "Move Pane"): the tabs the drop touches,
+    // recorded before it touches them. A drop that makes or empties a tab or
+    // a window is not recorded yet (T4321); `MoveUndo.commit` also finds the
+    // tab set changed and records nothing.
+    const undoable = d.dest == null and d.source_tab < self.tab_count and switch (drop) {
+        .new_tab, .new_window, .tile, .join_window => false,
+        else => true,
+    };
+    const before: ?MoveUndo.Record = if (undoable)
+        MoveUndo.capture(self.app.core_app.alloc, self, &.{ d.source_tab, self.active_tab }) catch null
+    else
+        null;
     self.commitRearrangeDrop(d.view, d.source_tab, drop, d.dest);
+    if (before) |rec| MoveUndo.commit(self.app, rec);
 }
 
 /// Apply a resolved drop (T1529's mutations).

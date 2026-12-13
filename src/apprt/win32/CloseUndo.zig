@@ -45,6 +45,7 @@ const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree;
 const close_undo = @import("close_undo.zig");
 const IpcRegistry = @import("IpcRegistry.zig");
 const LayoutUndo = @import("LayoutUndo.zig");
+const MoveUndo = @import("MoveUndo.zig");
 const PaneSidebar = @import("PaneSidebar.zig");
 const msg_timer = @import("msg_timer.zig");
 const pane_id = @import("../ipc/pane_id.zig");
@@ -67,6 +68,8 @@ pub const Parked = union(enum) {
     tab: ParkedTab,
     window: ParkedWindow,
     layout: LayoutUndo.Parked,
+    /// A pane drag's trees as they were before it (T4317). Holds no pane.
+    move: MoveUndo.Record,
 };
 
 const ParkedWindow = struct {
@@ -126,6 +129,8 @@ pub const Reclose = union(enum) {
     /// The rearranged layout, by identity (T2234). Owns its shape: dropped
     /// through `dropRedo`, never just forgotten.
     layout: LayoutUndo.Redo,
+    /// The trees the drag made, by identity (T4317). Owned.
+    move: MoveUndo.Record,
 };
 
 app: *App,
@@ -482,6 +487,12 @@ pub fn parkLayout(self: *CloseUndo, window: *Window, parked: LayoutUndo.Parked) 
     return self.push(window, .{ .layout = parked });
 }
 
+/// Hold a pane drag's previous trees for its undo (`MoveUndo.commit`, which
+/// checked `parkable`). On failure nothing was taken over.
+pub fn parkMove(self: *CloseUndo, window: *Window, rec: MoveUndo.Record) Allocator.Error!void {
+    return self.push(window, .{ .move = rec });
+}
+
 fn push(self: *CloseUndo, window: *Window, payload: Parked) Allocator.Error!void {
     return self.pushOwned(owner(window), payload);
 }
@@ -626,6 +637,12 @@ fn closeAgain(self: *CloseUndo, key: usize, what: Reclose) void {
             }
         },
         .layout => |r| LayoutUndo.reapply(self.app, window, r),
+        // A redo moves the pane again: what it replaces is the next undo.
+        .move => |r| if (MoveUndo.apply(self.app, r)) |again|
+            self.push(window, .{ .move = again }) catch {
+                var a = again;
+                a.deinit(self.app.core_app.alloc);
+            },
         .window => unreachable, // handled above
     }
 }
@@ -636,6 +653,10 @@ fn dropRedo(self: *CloseUndo, what: Reclose) void {
         .layout => |r| {
             var shape = r.after;
             shape.deinit(self.app.core_app.alloc);
+        },
+        .move => |r| {
+            var rec = r;
+            rec.deinit(self.app.core_app.alloc);
         },
         .pane, .tab, .window => {},
     }
@@ -650,6 +671,7 @@ fn restore(self: *CloseUndo, parked: Parked) ?Reclose {
         .tab => |t| return self.restoreTab(t),
         .window => |w| return self.restoreWindow(w),
         .layout => |l| return if (LayoutUndo.restore(self.app, l)) |r| .{ .layout = r } else null,
+        .move => |m| return if (MoveUndo.apply(self.app, m)) |r| .{ .move = r } else null,
     }
 }
 
@@ -867,6 +889,10 @@ fn finalize(self: *CloseUndo, parked: Parked) void {
             w.window.closeNow();
         },
         .layout => |l| LayoutUndo.finalize(self.app, l),
+        .move => |m| {
+            var rec = m;
+            rec.deinit(alloc);
+        },
     }
 }
 
@@ -931,7 +957,7 @@ pub fn cancelPark(self: *CloseUndo, pane: *PaneView) void {
         fn f(target: *PaneView, p: *const Parked) bool {
             return switch (p.*) {
                 .pane => |pp| pp.pane == target,
-                .tab, .window, .layout => false,
+                .tab, .window, .layout, .move => false,
             };
         }
     }.f;
@@ -953,7 +979,7 @@ pub fn paneGone(self: *CloseUndo, pane: *PaneView) bool {
         fn f(target: *PaneView, p: *const Parked) bool {
             return switch (p.*) {
                 .pane => |pp| pp.pane == target,
-                .tab, .window, .layout => false,
+                .tab, .window, .layout, .move => false,
             };
         }
     }.f;
@@ -968,7 +994,7 @@ pub fn paneGone(self: *CloseUndo, pane: *PaneView) bool {
     const alloc = self.app.core_app.alloc;
     for (self.undo_stack.items.items, 0..) |*item, i| {
         switch (item.payload) {
-            .pane, .window => {},
+            .pane, .window, .move => {},
             .layout => |*l| if (LayoutUndo.paneGone(self.app, l, pane)) return true,
             .tab => |*t| {
                 var it = t.tree.iterator();
