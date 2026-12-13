@@ -187,6 +187,18 @@ try {
     $snap = Get-FrameLabGesture -Name aero-snap -Geometry $geo
     Assert 'B14 aero-snap drags the caption to the work area left edge and back' `
         (($snap.Path | Measure-Object X -Minimum).Minimum -eq 0 -and $snap.Path[-1].X -eq $snap.Path[0].X)
+    # T4291: the snap is committed on the button-up AT the edge, and the
+    # unsnap is a second press on the snapped window's caption; the grab is
+    # beside the sidebar, so the window overhangs the capture by 24 DIP only.
+    $downs = @($snap.Path | Where-Object { $_.Flags -eq [GliFlags]::Down })
+    $ups = @($snap.Path | Where-Object { $_.Flags -eq [GliFlags]::Up })
+    $lead = $snap.Path[0].X - $geo.Window.X
+    Assert 'B14b aero-snap releases ON the edge (the snap), then presses the snapped caption at the same offset and drags it off (the unsnap); it grabs beside the sidebar, so its edge stays on the capture' (
+        $downs.Count -eq 2 -and $ups.Count -eq 2 -and $ups[0].X -eq 0 -and $ups[0].Y -eq 215 -and
+        $downs[1].X -eq $lead -and $downs[1].Y -eq (215 - $geo.Window.Y) -and $lead -eq 24 -and
+        $lead -lt $geo.Sidebar.EdgeX - $geo.Window.X) "downs=$(($downs | ForEach-Object { "$($_.X),$($_.Y)" }) -join ' ') ups=$(($ups | ForEach-Object { "$($_.X),$($_.Y)" }) -join ' ') lead=$lead"
+    $snapNoSb = Get-FrameLabGesture -Name aero-snap -Geometry @{ Window = $geo.Window; Monitor = $geo.Monitor; Caption = 215; CaptionX = 1300 }
+    Assert 'B14c with no sidebar (no caption band beside it) aero-snap keeps the clear caption point' ($snapNoSb.Path[0].X -eq 1300) "x0=$($snapNoSb.Path[0].X)"
 
     $all = @()
     foreach ($n in @($cat | Where-Object { $_.Kind -eq 'pointer' }).Name) { $all += (Get-FrameLabGesture -Name $n -Geometry $geo).Path }

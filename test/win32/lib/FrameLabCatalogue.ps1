@@ -89,6 +89,13 @@ $script:FrameLabSidebarMaxDip = 380
 $script:FrameLabSidebarWidthDip = 240
 # How far short of either end the drag turns, so rounding never touches it.
 $script:FrameLabSidebarTravelMargin = 6
+# T4291 aero-snap: where in the caption the drag grabs (DIP from the window's
+# left, over the sidebar panel - clear of the top-left resize corner), and how
+# long it holds after the button-up while the snap lands (Windows animates the
+# window into the snapped rect over about 250 ms; Snap Assist then offers the
+# other half, dismissed by the next press on the caption).
+$script:FrameLabSnapGrabDip = 24
+$script:FrameLabSnapLandMs = 900
 
 <#
 The catalogue. Name, Kind (pointer|trigger), Track (the edge measured: an axis
@@ -277,12 +284,30 @@ function Get-FrameLabGesture {
             $reach = @{ X = $m.X; Y = $m.Y; R = $m.X + $m.W; B = $m.Y + $m.H }
         }
         'aero-snap' {
-            # Drag the caption to the work area's left edge (snap left), hold
-            # for the snap, and drag back off it (unsnap). Bleed only.
+            # Drag the caption to the work area's left edge, RELEASE there (the
+            # snap), hold while it lands, then press the snapped window's
+            # caption and drag it back off (unsnap). Bleed only.
+            # T4291: Windows commits a snap on the button-UP. The old path
+            # dragged back still holding, so the window never snapped - the
+            # run filmed the snap PREVIEW and a restored window, never a
+            # snapped one. And it grabbed the caption's right third, so with
+            # the pointer on the left edge 860 px of the window - the sidebar
+            # edge with it - sat off the capture (LOC on 23 frames). It grabs
+            # the caption beside the sidebar now (the band over the panel is
+            # caption, T1900), past the top-left resize corner: on the edge,
+            # the window overhangs the capture by that offset alone.
             $cx = $(if ($Geometry.CaptionX) { [int]$Geometry.CaptionX } else { $w.X + [int]($w.W / 2) })
+            $scale = $(if ($Geometry.Scale) { [double]$Geometry.Scale } else { 1.0 })
+            $lead = [int][math]::Ceiling($script:FrameLabSnapGrabDip * $scale)
+            if ($Geometry.Sidebar -and [int]$Geometry.Sidebar.EdgeX - $w.X -gt 2 * $lead) { $cx = $w.X + $lead }
             $cy = [int]$Geometry.Caption
+            # Where that caption point is once the window is snapped against
+            # the work area's left: the same offset from its top-left.
+            $sx = $m.X + ($cx - $w.X); $sy = $m.Y + ($cy - $w.Y)
             [void]$b.MoveTo($cx, $cy).Hold($SettleMs).Press().Hold($SettleMs)
-            [void]$b.Line($m.X, $cy, $LegMs).Hold(700).Line($cx, $cy, $LegMs).Hold($SettleMs)
+            [void]$b.Line($m.X, $cy, $LegMs).Hold($SettleMs).Release().Hold($script:FrameLabSnapLandMs)
+            [void]$b.Line($sx, $sy, $SettleMs).Hold($SettleMs).Press().Hold($SettleMs)
+            [void]$b.Line($cx, $cy, $LegMs).Hold($SettleMs)
             $reach = @{ X = $m.X; Y = $m.Y; R = $m.X + $m.W; B = $m.Y + $m.H }
         }
         default {

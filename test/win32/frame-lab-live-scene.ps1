@@ -571,6 +571,26 @@ try {
         $mx = @($d.Records | Where-Object { $_.Maximized }).Count
         Assert 'G7 aero-snap: dragged left onto the work area''s edge, snapped (left half, full height, border kept) and dragged off - every frame clean, every edge where drawn, none maximized' (
             $d.Dirty.Count -eq 0 -and $d.EdgeBad.Count -eq 0 -and $mx -eq 0) "dirty=$($d.Dirty | Select-Object -First 2) edges=$($d.EdgeBad | Select-Object -First 3) maximized=$mx"
+        # T4291: what the gesture films now - a window WITH a sidebar, grabbed
+        # beside it (24 px in), pulled until the pointer is on the edge, so
+        # the window overhangs the capture by the grab offset; then snapped
+        # (released there) and dragged back off. The sidebar edge never
+        # leaves the capture, so it is located on every frame - the old grab
+        # (the caption's right third) put it 860 px off and LOC'd 23 frames.
+        $rs = Get-World 800 500 1 1 -SbW 200
+        $ts = New-MovingCell 'aero-snap' $rs $null
+        if ($ts.Scene.Ok) {
+            $sw = @(250, 120, 0, -24 | ForEach-Object { Get-World 800 500 1 1 -SbW 200 -WX $_ })
+            $sw += Get-World 700 900 1 1 -SbW 200 -WX 0 -WY 0
+            $sw += Get-World 800 500 1 1 -SbW 200 -WX 300
+            $wantSb = { param($w) @{ 'window-left' = [math]::Max(0, $w.WX); 'window-top' = $w.WY; 'window-right' = $w.WX + $w.W; 'window-bottom' = $w.WY + $w.H; 'sidebar-edge' = $w.X0 } }
+            $d = Invoke-TestDrag $ts $sw @{} $wantSb
+            Assert 'G7b aero-snap with a sidebar: the window overhanging the left edge by the grab offset, then snapped and dragged off - every frame clean, the sidebar edge located where drawn on every frame (window-left on the boundary while it overhangs)' (
+                $d.Dirty.Count -eq 0 -and $d.EdgeBad.Count -eq 0) "dirty=$($d.Dirty | Select-Object -First 2) edges=$($d.EdgeBad | Select-Object -First 3)"
+            $old = $ts.Scene.Scorer.ScoreFrame((New-WorldFrame (Get-World 800 500 1 1 -SbW 200 -WX -700) $ts.Cap), 98, 0)
+            Assert 'G7c negative control: the old grab''s overhang (the window 700 px off the edge, its sidebar edge with it) fails as LOC on the sidebar edge - the 2026-12-11 run''s 23 frames' (
+                $old.Failing -and @($old.Findings | Where-Object { $_.Cls -eq 'LOC' -and $_.Target -match 'sidebar-edge' }).Count -ge 1) "failing=$($old.Failing) $($old.Classes())"
+        } else { Assert 'G7b the sidebar aero-snap cell calibrates' $false ($ts.Scene.Reasons -join '; ') }
         $fr = $ta.Scene.Scorer.ScoreFrame((New-WorldFrame $m2 $ta.Cap), 99, 0)
         Assert 'G8 a maximized frame in a scene with no maximized calibration fails as LOC naming why, never scored against the restored offsets as if clean' (
             $fr.Failing -and $fr.Maximized -and (@($fr.Findings | Where-Object { $_.Cls -eq 'LOC' -and $_.Detail -match 'no maximized still' }).Count -eq 1)) "failing=$($fr.Failing) max=$($fr.Maximized) $($fr.Classes())"
