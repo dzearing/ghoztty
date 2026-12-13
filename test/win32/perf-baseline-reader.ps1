@@ -11,7 +11,8 @@
      cpu_pct was user time only. Section A proves the old offset really is
      CreateTime on this box (negative control: the bug was real), then runs
      the script's own -SelfTest, which checks the fixed reader against
-     Get-Process.
+     Get-Process. A4 (T3231) checks the -AppEnv reader that proves each
+     A/B knob reached the launched app.
   2. -Compare judged idle CPU with the busy floor (+-0.5 points), so
      0.03% -> 0.21% passed as "within tolerance". Section B feeds it
      baseline-1 against baseline-3 and requires release idle CPU to come out
@@ -101,6 +102,12 @@ public static class T3111Spi {
     Assert 'A2 perf-baseline -SelfTest exits 0' ($st.Exit -eq 0) "exit $($st.Exit)"
     Assert 'A3 its user, kernel, total and cycle lines all read ok' `
         (@($st.Lines | Where-Object { $_ -match '^SELFTEST (user|kernel|total|cycles) .* ok$' }).Count -eq 4) ''
+    # T3231: the -AppEnv reader reads a child's own environment block - a
+    # knob set before the spawn is seen, and a name never set reads absent
+    # (the negative control: a reader that echoed the parent would pass the
+    # first half and fail nothing).
+    Assert 'A4 the -AppEnv reader sees an inherited knob and no phantom one' `
+        (@($st.Lines | Where-Object { $_ -match '^SELFTEST appenv set=t3231-\d+ unset=<absent> ok$' }).Count -eq 1) ''
 
     # --- B. compare: baseline-1 vs baseline-3 -----------------------------
     ''

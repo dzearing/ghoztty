@@ -39,7 +39,9 @@
 #           closed-and-idle sample, a committed-memory split by owner
 #           (heap / GPU write-combined pool / other, VirtualQueryEx), and on
 #           Debug the DebugAllocator's leak report at a clean quit.
-#           -AppEnv NAME=VALUE sets app env for A/B runs.
+#           -AppEnv NAME=VALUE sets app env for A/B runs. Every launch's
+#           own environment block is read back (T3231) into app_env_reached,
+#           and a knob that did not reach the app fails the run.
 #   viewer  (T3033) one terminal plus three viewers split beside it - a
 #           markdown file, git-status: on a scratch repo, a static page from a
 #           loopback listener. open: the WebView2 tree (every msedgewebview2.exe
@@ -617,6 +619,73 @@ public static class PerfSnap {
 '@
 }
 
+# T3231: an -AppEnv A/B is only an A/B if the knob reached the app. A run
+# once read 87 threads on both legs of a chrome A/B and nothing in the JSON
+# could say whether the knob had been seen (it was T3880's -Exe bug: both
+# legs ran the same build). This reads the environment block a launched
+# process actually holds - the PEB's ProcessParameters, the same block the
+# app's own getenv reads - so every launch is checked against $appEnvMap.
+if (-not ('PerfProcEnv' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class PerfProcEnv {
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern bool ReadProcessMemory(IntPtr h, IntPtr addr, byte[] buf, IntPtr size, out IntPtr read);
+    [DllImport("ntdll.dll")] static extern int NtQueryInformationProcess(IntPtr h, int cls, byte[] buf, int len, out int ret);
+    public static string LastError = "";
+    static byte[] Read(IntPtr h, long addr, int len) {
+        byte[] b = new byte[len]; IntPtr got;
+        if (!ReadProcessMemory(h, new IntPtr(addr), b, new IntPtr(len), out got) || got.ToInt64() != len)
+            throw new Exception("ReadProcessMemory at 0x" + addr.ToString("x") + " failed: " + Marshal.GetLastWin32Error());
+        return b;
+    }
+    // x64 only: PROCESS_BASIC_INFORMATION.PebBaseAddress at 0x08, PEB.
+    // ProcessParameters at 0x20, RTL_USER_PROCESS_PARAMETERS.Environment at
+    // 0x80 and EnvironmentSize at 0x3F0. NAME=VALUE entries, or null with
+    // LastError set.
+    public static string[] Entries(int pid) {
+        LastError = "";
+        if (IntPtr.Size != 8) { LastError = "32-bit reader"; return null; }
+        IntPtr h = OpenProcess(0x0400 | 0x0010, false, pid); // QUERY_INFORMATION | VM_READ
+        if (h == IntPtr.Zero) { LastError = "OpenProcess failed: " + Marshal.GetLastWin32Error(); return null; }
+        try {
+            byte[] pbi = new byte[48]; int ret;
+            int st = NtQueryInformationProcess(h, 0, pbi, pbi.Length, out ret);
+            if (st != 0) { LastError = "NtQueryInformationProcess: 0x" + st.ToString("x8"); return null; }
+            long peb = BitConverter.ToInt64(pbi, 0x08);
+            long pp = BitConverter.ToInt64(Read(h, peb + 0x20, 8), 0);
+            long env = BitConverter.ToInt64(Read(h, pp + 0x80, 8), 0);
+            long size = BitConverter.ToInt64(Read(h, pp + 0x3F0, 8), 0);
+            if (env == 0 || size <= 0 || size > 16 * 1024 * 1024) { LastError = "no environment block (size " + size + ")"; return null; }
+            string block = System.Text.Encoding.Unicode.GetString(Read(h, env, (int)size));
+            int end = block.IndexOf("\0\0");
+            if (end >= 0) block = block.Substring(0, end);
+            return block.Split(new[] { '\0' }, StringSplitOptions.RemoveEmptyEntries);
+        } catch (Exception e) { LastError = e.Message; return null; }
+        finally { CloseHandle(h); }
+    }
+}
+'@
+}
+# Name -> value as the process holds it ($null when absent); throws when the
+# block cannot be read. Windows env names are case-insensitive, and a leading
+# '=' entry (=C:=C:\...) is a drive cwd, never a knob.
+function Get-ProcessEnvValues([int]$ProcessId, [string[]]$Names) {
+    $entries = [PerfProcEnv]::Entries($ProcessId)
+    if ($null -eq $entries) { throw "environment of pid ${ProcessId} unreadable: $([PerfProcEnv]::LastError)" }
+    $out = [ordered]@{}
+    foreach ($n in $Names) { $out[$n] = $null }
+    foreach ($e in $entries) {
+        $i = $e.IndexOf('=', 1)
+        if ($i -lt 1) { continue }
+        $k = $e.Substring(0, $i)
+        foreach ($n in $Names) { if ($k -ieq $n) { $out[$n] = $e.Substring($i + 1) } }
+    }
+    return $out
+}
+
 # T3111: -SelfTest checks the SystemProcessInformation reader against
 # Get-Process for THIS process - the offsets once read CreateTime as kernel
 # time and nothing noticed for three baselines. No app, no desktop.
@@ -640,7 +709,25 @@ if ($SelfTest) {
     Write-Host ("SELFTEST cycles reader={0} {1}" -f $r[5], $(if ($okCy) { 'ok' } else { 'MISSING' }))
     $tr = [PerfSnap]::TimerResolution100ns()
     Write-Host ("SELFTEST timer  {0} ms" -f $(if ($tr -gt 0) { $tr / 1e4 } else { 'unread' }))
-    if ($okU -and $okK -and $okSum -and $okCy -and $k -gt 0) { Write-Host 'SELFTEST PASS'; exit 0 }
+    # T3231: the -AppEnv reader, on a child that inherits a knob set here
+    # (positive) and one never set (negative), read out of the child's own
+    # environment block.
+    $okEnv = $false
+    $envVal = "t3231-$PID"
+    $env:GHOZTTY_PERFB_SELFTEST = $envVal
+    $child = $null
+    try {
+        $child = Start-Process -FilePath "$env:SystemRoot\System32\ping.exe" -ArgumentList '-n', '30', '127.0.0.1' -WindowStyle Hidden -PassThru
+        Start-Sleep -Milliseconds 500
+        $seen = Get-ProcessEnvValues -ProcessId $child.Id -Names @('GHOZTTY_PERFB_SELFTEST', 'GHOZTTY_PERFB_SELFTEST_UNSET')
+        $okEnv = ($seen['GHOZTTY_PERFB_SELFTEST'] -ceq $envVal) -and ($null -eq $seen['GHOZTTY_PERFB_SELFTEST_UNSET'])
+        Write-Host ("SELFTEST appenv set={0} unset={1} {2}" -f $seen['GHOZTTY_PERFB_SELFTEST'], $(if ($null -eq $seen['GHOZTTY_PERFB_SELFTEST_UNSET']) { '<absent>' } else { $seen['GHOZTTY_PERFB_SELFTEST_UNSET'] }), $(if ($okEnv) { 'ok' } else { 'MISMATCH' }))
+    } catch { Write-Host "SELFTEST appenv FAILED: $_" }
+    finally {
+        Remove-Item Env:GHOZTTY_PERFB_SELFTEST -ErrorAction SilentlyContinue
+        if ($child) { try { $child.Kill() } catch { } }
+    }
+    if ($okU -and $okK -and $okSum -and $okCy -and $okEnv -and $k -gt 0) { Write-Host 'SELFTEST PASS'; exit 0 }
     Write-Host 'SELFTEST FAIL'; exit 1
 }
 
@@ -1296,11 +1383,19 @@ function Get-FullSample([int]$ProcessId, [string]$Label, [switch]$Settle) {
 
 $launchBase = @('--config-default-files=false', '--confirm-close-surface=false', '--undo-timeout=1s') + $AppArg
 $script:app = $null
+$script:appEnvChecks = @()
 function Start-App([bool]$Persist, [string[]]$Extra = @()) {
     $err = Join-Path $work ("app-{0}.err" -f ([guid]::NewGuid().ToString('N').Substring(0, 6)))
     $a = $launchBase + @("--session-persistence=$($Persist.ToString().ToLower())") + $Extra
     $script:app = Start-OnTestDesktop -Exe $exe -StdErr $err -Arguments $a -AllowReleaseBuild:$isRelease
     $script:appErr = $err
+    # T3231: what this launch actually holds of every -AppEnv knob.
+    if ($appEnvMap.Count) {
+        $names = @($appEnvMap.Keys)
+        try { $seen = Get-ProcessEnvValues -ProcessId $script:app.Pid -Names $names; $why = $null }
+        catch { $seen = $null; $why = "$_" }
+        $script:appEnvChecks += [pscustomobject]@{ Pid = $script:app.Pid; Seen = $seen; Error = $why }
+    }
     $top = Wait-TestWindow -ProcessId $script:app.Pid -Class 'GhozttyWindow' -TimeoutMs 30000
     if ($top -eq [IntPtr]::Zero) { throw "the app window never appeared (stderr: $err)" }
     [void](Set-TestWindowPos -Window ([IntPtr]$top) -X 20 -Y 20 -Width 1400 -Height 900)
@@ -3170,6 +3265,37 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
     [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500 -ScopeToLineage)
     Remove-TestDesktop
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+}
+# T3231: did every -AppEnv knob reach every app this run measured? A knob
+# that did not makes the run an A/B of nothing, so it fails the run.
+if ($appEnvMap.Count) {
+    $knobs = [ordered]@{}
+    $bad = @()
+    foreach ($k in $appEnvMap.Keys) {
+        $want = "$($appEnvMap[$k])"
+        $vals = @($script:appEnvChecks | Where-Object { $_.Seen } | ForEach-Object { $_.Seen[$k] })
+        $miss = @($vals | Where-Object { $_ -cne $want }).Count
+        $knobs[$k] = [ordered]@{ want = $want; seen = @($vals | ForEach-Object { if ($null -eq $_) { '<absent>' } else { $_ } } | Select-Object -Unique); launches_missing = $miss }
+        if ($miss) { $bad += "$k=$want missing or different in $miss of $($vals.Count) launch(es)" }
+    }
+    $unread = @($script:appEnvChecks | Where-Object { -not $_.Seen })
+    $result.app_env_reached = [ordered]@{
+        method = 'T3231: each app launch''s environment block read from its PEB (ProcessParameters.Environment) right after start, compared with -AppEnv'
+        launches_checked = @($script:appEnvChecks).Count
+        launches_unread = $unread.Count
+        unread_errors = @($unread | ForEach-Object { $_.Error } | Select-Object -Unique)
+        knobs = $knobs
+        reached = (-not $bad.Count -and -not $unread.Count -and @($script:appEnvChecks).Count -gt 0)
+    }
+    if (-not $result.app_env_reached.reached) {
+        $failed = $true
+        $why = @($bad) + @($unread | ForEach-Object { "pid $($_.Pid): $($_.Error)" })
+        if (-not @($script:appEnvChecks).Count) { $why += 'no app launch was checked' }
+        $result.app_env_reached.error = "-AppEnv did not reach the measured app: $($why -join '; ')"
+        Write-Host "APP ENV NOT REACHED: $($result.app_env_reached.error)"
+    } else {
+        Write-Host "APP ENV REACHED: $(@($appEnvMap.Keys | ForEach-Object { "$_=$($appEnvMap[$_])" }) -join ', ') in all $(@($script:appEnvChecks).Count) launch(es)"
+    }
 }
 $fgSeen = @(Stop-TestForegroundWatch)
 $leaked = @(Get-TestLaunchedPids | Where-Object { $fgSeen -contains $_ })
