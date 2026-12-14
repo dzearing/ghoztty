@@ -150,6 +150,10 @@ param(
     # single split, 2 panes). An A/B knob for a residue that may follow tabs,
     # panes, or only the first pane ever opened (T2976).
     [ValidateSet('mixed', 'tabs', 'splits', 'one')][string]$CycleShape = 'mixed',
+    # T3232: how many panes the 'splits' shape opens in its one tab (the
+    # original pane plus N-1 splits), for a per-pane cost curve: run it at
+    # 2, 5 and 10 and divide the open1 growth by N-1.
+    [ValidateRange(2, 16)][int]$CyclePanes = 10,
     # T3005: after the two classic cycles, keep cycling until two in a row
     # each grow private bytes and GPU memory by <= -SettleBudgetMB (cap
     # -CycleMaxWarmup), then measure -SettledCycles more and report the
@@ -404,7 +408,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
         $childArgs = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $PSCommandPath, '-Build', $b, '-Out', $part,
             '-IdleSeconds', $IdleSeconds, '-BusyMB', $BusyMB, '-BusyText', $BusyText, '-BusyRepeats', $BusyRepeats, '-ResizeSeconds', $ResizeSeconds,
             '-AgentSessions', $AgentSessions, '-AttachCycles', $AttachCycles, '-Phase', ($Phase -join ','),
-            '-CycleShape', $CycleShape, '-SettledCycles', $SettledCycles, '-CycleMaxWarmup', $CycleMaxWarmup,
+            '-CycleShape', $CycleShape, '-CyclePanes', $CyclePanes, '-SettledCycles', $SettledCycles, '-CycleMaxWarmup', $CycleMaxWarmup,
             '-SettleBudgetMB', $SettleBudgetMB, '-CycleIdleSeconds', $CycleIdleSeconds,
             '-ViewerVisibleSeconds', $ViewerVisibleSeconds, '-ViewerHiddenSeconds', $ViewerHiddenSeconds, '-ViewerCloseSeconds', $ViewerCloseSeconds, '-ViewerWriterSeconds', $ViewerWriterSeconds, '-ViewerRepeatCycles', $ViewerRepeatCycles, '-LargePatchLines', $LargePatchLines, '-ViewerSlideRounds', $ViewerSlideRounds,
             '-AnimRounds', $AnimRounds)
@@ -435,7 +439,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             gpu   = ((Get-CimInstance Win32_VideoController | ForEach-Object { $_.Name }) -join '; ')
             os    = (Get-CimInstance Win32_OperatingSystem).Version
         }
-        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; large_patch_lines = $LargePatchLines; viewer_slide_rounds = $ViewerSlideRounds; app_env = $appEnvMap; app_args = @($AppArg) }
+        parameters = [ordered]@{ idle_seconds = $IdleSeconds; busy_mb = $BusyMB; busy_text = $BusyText; busy_repeats = $BusyRepeats; resize_seconds = $ResizeSeconds; agent_sessions = $AgentSessions; attach_cycles = $AttachCycles; cycle_shape = $CycleShape; cycle_panes = $CyclePanes; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; large_patch_lines = $LargePatchLines; viewer_slide_rounds = $ViewerSlideRounds; app_env = $appEnvMap; app_args = @($AppArg) }
         tolerance = $script:Tolerance
         builds    = $parts
     }
@@ -1938,7 +1942,7 @@ try {
 
     # ------------------------------------------------------------ cycle
     if ($want -contains 'cycle') {
-        $shape = @(switch ($CycleShape) { 'tabs' { @(0) * 10 } 'splits' { @(9) } 'one' { @(1) } default { @(3, 2, 2) } })
+        $shape = @(switch ($CycleShape) { 'tabs' { @(0) * 10 } 'splits' { @($CyclePanes - 1) } 'one' { @(1) } default { @(3, 2, 2) } })
         $paneTotal = $shape.Count + ($shape | Measure-Object -Sum).Sum
         Write-Host "[$Build] cycle: $paneTotal panes over $($shape.Count) tab(s) ($CycleShape), closed, twice"
         try {
@@ -3315,7 +3319,7 @@ $doc = [ordered]@{
     task = 'T2958'
     generated = (Get-Date).ToString('o')
     commit = $commit
-    parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
+    parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; cycle_panes = $CyclePanes; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
     tolerance = $script:Tolerance
     builds = [ordered]@{ ($Build.ToLower()) = $result }
 }
