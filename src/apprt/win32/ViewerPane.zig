@@ -521,6 +521,9 @@ comp_uia_warned: bool = false,
 /// placed and committed with it (`viewer_band_comp.zig`). Idle on the HWND
 /// path, where `comp_visual` is null.
 band: viewer_band_comp.Band = .{},
+/// The host is faded for a divider drag (T4074, `setDragFade`): its
+/// extended style before, and whether the fade made it layered.
+drag_fade: ?struct { ex_style: u32, added_layered: bool } = null,
 /// T4084: a mirror of the host's surface in front of the page, showing the
 /// viewer's own cards (find, contents) the pane layer would otherwise cover
 /// (`viewer_cards_comp.zig`). Idle on the HWND path.
@@ -6721,6 +6724,50 @@ pub fn navBandPainted(self: *ViewerPane, px: ?[]const u32, stride: i32, w: i32, 
     // GDI may still be writing the section the band was painted into.
     _ = w32.GdiFlush();
     self.band.upload(h, page, self.paneId(), pixels, stride, w, hgt, self.navHole());
+}
+
+/// Fade the host to alpha 1 for a divider drag, or put it back (T4074,
+/// `viewer_comp.dragFadeRefusal` says why and when). Alpha 1 rather than 0
+/// keeps the host hit-tested. A host that was not layered is made so for the
+/// drag and goes back to a plain child after it, so nothing outside a drag
+/// changes how it composes.
+pub fn setDragFade(self: *ViewerPane, on: bool) void {
+    const hwnd = self.hwnd orelse return;
+    if (!on) {
+        const f = self.drag_fade orelse return;
+        self.drag_fade = null;
+        if (f.added_layered) {
+            _ = w32.SetWindowLongW(hwnd, w32.GWL_EXSTYLE, f.ex_style);
+            _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_INVALIDATE | w32.RDW_ALLCHILDREN | w32.RDW_FRAME);
+        } else _ = w32.SetLayeredWindowAttributes(hwnd, 0, 255, w32.LWA_ALPHA);
+        log.info("viewer pane {s}: host shown again after the drag (T4074)", .{self.paneId()});
+        return;
+    }
+    if (self.drag_fade != null) return;
+    const win = self.parent_window;
+    const h_opt: ?*chrome_comp.Host = if (win.chrome_host) |*h| h else null;
+    const current = if (h_opt) |h| h.rebuilds == self.comp_epoch else false;
+    const refusal = viewer_comp.dragFadeRefusal(.{
+        .comp_page = self.comp_visual != null,
+        .host_current = current,
+        .band_live = if (h_opt) |h| current and self.band.live(h) else false,
+        .edit_hole = self.band.holed or self.navHole() != null,
+    });
+    if (refusal) |why| {
+        log.info("viewer pane {s}: host stays shown for the drag: {s} (T4074)", .{ self.paneId(), why });
+        return;
+    }
+    const ex: u32 = w32.GetWindowLongW(hwnd, w32.GWL_EXSTYLE);
+    const layered: u32 = @bitCast(w32.WS_EX_LAYERED);
+    const added = ex & layered == 0;
+    if (added) _ = w32.SetWindowLongW(hwnd, w32.GWL_EXSTYLE, ex | layered);
+    if (w32.SetLayeredWindowAttributes(hwnd, 0, 1, w32.LWA_ALPHA) == 0) {
+        if (added) _ = w32.SetWindowLongW(hwnd, w32.GWL_EXSTYLE, ex);
+        log.warn("viewer pane {s}: host could not be faded for the drag; it stays shown (T4074)", .{self.paneId()});
+        return;
+    }
+    self.drag_fade = .{ .ex_style = ex, .added_layered = added };
+    log.info("viewer pane {s}: host faded for the drag (T4074) added_layered={}", .{ self.paneId(), added });
 }
 
 /// The address field went into or out of editing (T4078): the band visual

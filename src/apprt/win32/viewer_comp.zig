@@ -50,6 +50,74 @@ pub fn enabled() bool {
 }
 
 // ---------------------------------------------------------------------------
+// The host faded across a divider drag (T4074)
+// ---------------------------------------------------------------------------
+//
+// With the page and its address band both composition visuals, the viewer's
+// host window still paints the same band with GDI underneath them, into the
+// window tree. A divider drag moves that window with the window tree and the
+// visuals with a composition commit, and DWM sometimes shows the window-tree
+// move one compose before the commit: on the leg where the viewer grows, the
+// host's band shows in the gutter a step ahead of the page and its bar
+// (night-window films 2026-12-14: 18/1/0 such frames in the 1/4/9-pane
+// vertical cells). Faded to alpha 1 for the drag, the host is still there
+// for hit testing and focus but has nothing to show; it goes back to how it
+// was when the drag ends.
+
+/// Opt-out for the drag fade: "0"/"false"/"off" keeps the host opaque.
+pub const drag_fade_knob = "GHOZTTY_VIEWER_DRAG_FADE";
+
+pub fn dragFadeEnabled() bool {
+    if (comptime builtin.os.tag != .windows) return false;
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, drag_fade_knob) catch return knobAllows(null);
+    defer std.heap.page_allocator.free(raw);
+    return knobAllows(raw);
+}
+
+/// What a viewer looks like when a divider drag starts.
+pub const DragFadeState = struct {
+    /// The page is a visual in the window's composition tree.
+    comp_page: bool,
+    /// The window has a composition host, and it is the one the page hangs in.
+    host_current: bool,
+    /// The address band visual is up over the page.
+    band_live: bool,
+    /// The address field is being edited, so its real EDIT must show.
+    edit_hole: bool,
+};
+
+/// Why the host must stay as it is for this drag, or null when it may be
+/// faded: only while every pixel it would show is drawn by a visual over it.
+pub fn dragFadeRefusal(s: DragFadeState) ?[]const u8 {
+    if (!s.comp_page) return "the page is a child window";
+    if (!s.host_current) return "no current composition host";
+    if (!s.band_live) return "the address band is GDI";
+    if (s.edit_hole) return "the address field is being edited";
+    return null;
+}
+
+test "T4074: the host fades for a drag only while visuals draw all of it" {
+    const all: DragFadeState = .{ .comp_page = true, .host_current = true, .band_live = true, .edit_hole = false };
+    try std.testing.expect(dragFadeRefusal(all) == null);
+    var s = all;
+    s.comp_page = false;
+    try std.testing.expect(dragFadeRefusal(s) != null);
+    s = all;
+    s.host_current = false;
+    try std.testing.expect(dragFadeRefusal(s) != null);
+    s = all;
+    s.band_live = false;
+    try std.testing.expect(dragFadeRefusal(s) != null);
+    s = all;
+    s.edit_hole = true;
+    try std.testing.expect(dragFadeRefusal(s) != null);
+    // The opt-out reads like the composition page's own.
+    try std.testing.expect(knobAllows(null));
+    try std.testing.expect(!knobAllows("0"));
+    try std.testing.expect(!knobAllows("off"));
+}
+
+// ---------------------------------------------------------------------------
 // The screen-reader fallback (T4092, decision D112)
 // ---------------------------------------------------------------------------
 //

@@ -1,21 +1,21 @@
 {
     "guard":  "divider-flicker-live",
     "script":  "test/win32/divider-flicker.ps1",
-    "generated":  "2026-12-08T03:36:59-08:00",
-    "commit":  "5917dce891",
+    "generated":  "2026-12-14T01:15:15-08:00",
+    "commit":  "e4edf6253e",
     "uncommitted":  [
-
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/BannerOverlay.zig":  "b9e2980e209cc9ad86f807c8d6a53251896443a1d492d6c8e51b130bcca29bef",
-                  "src/apprt/win32/Window.zig":  "b4f3870ccf0cf04f86e99d989c946255bb7a6ccbaee3d5f6361ecf46c9f7c261",
-                  "test/win32/divider-flicker.ps1":  "eca9c53f8003a4ba576db7cba0f5f4a0131de5817694fc33c9d01aa1da28ab19",
-                  "test/win32/lib/DividerFlickerScore.ps1":  "c669f2c87c4e5a0d690f236d217b509abd1b544ce5349e927c6836add7bd7784",
+                  "src/apprt/win32/BannerOverlay.zig":  "922423df350328a69399e4169f1f55e6c9a8dd7ebbd2387b11b90ca7569ff23f",
+                  "src/apprt/win32/Window.zig":  "fac6b52fe9cc9001ca32c8bc6549c7a7bb55fe8c8706c429e3e365c148918a0c",
+                  "test/win32/divider-flicker.ps1":  "204c23b5458dbf5b45a6dda85f5ba154ad3303c3ff570564afe2a4fe3f9da088",
+                  "test/win32/lib/DividerFlickerScore.ps1":  "eeb58878ffdb83893b13f2e27bfa5e3852a9995f87b4a90bfce8b0733c8c5ac6",
                   "test/win32/lib/OccludedDisplay.ps1":  "8dd39834f961bd5884304a53447ecaf2ea1984920d42e6082e5afe992d5f5087"
               },
     "code":  {
-                 "test/win32/divider-flicker.ps1":  "code1:faa83d414815d7542ca90b62e703cd6ef197e40b7494f3de07a1f92ec415b348",
-                 "test/win32/lib/DividerFlickerScore.ps1":  "code1:e89ff77a8981e9a671e20b12aa133879174d1b413b16bb410814508e64f93f3f",
+                 "test/win32/divider-flicker.ps1":  "code1:ec5b6bdcb87cf3218a80a8dc3a09887615a087188418f009a79d95c1b867efff",
+                 "test/win32/lib/DividerFlickerScore.ps1":  "code1:ac481cd798453f932e8c4634b79728e78b324b121f513a3080baf2aeb44d338a",
                  "test/win32/lib/OccludedDisplay.ps1":  "code1:6f7ae6694ff70a337e9e3de2e50cdcbdf1f6526d5cf9f1129c90becc43ba1bd6"
              }
 }

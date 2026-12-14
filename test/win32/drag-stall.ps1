@@ -441,7 +441,9 @@ function Invoke-Arm([string]$arm) {
         }
         return @{ Thread = $th; Comp = $comp; Split = (Get-SplitLine $log $kind); Started = $started; Stalls = $stalls
             Lines = @(Get-ThreadLines $log $kind).Count; Skips = $skips; Land = (Get-LandLine $log $kind)
-            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted; Gutter = $gutter; Coherence = (Get-CoherenceLine $log $kind) }
+            Viewers = (Get-ViewerLine $log $kind); Hosted = $hosted; Gutter = $gutter; Coherence = (Get-CoherenceLine $log $kind)
+            # T4074: the viewer host faded across a divider drag, and put back.
+            Fade = @{ Faded = (Get-Count $log 'host faded for the drag'); Shown = (Get-Count $log 'host shown again after the drag') } }
     } finally {
         [T2770CursorWriter]::Join()
         Kill-RepoInstances
@@ -781,6 +783,15 @@ try {
     Assert ($r['viewer-hwnd'].Hosted -eq 0 -and $null -ne $hv -and $hv.Pages -eq 0) `
     ("viewer, knob off (the control): a child-window page gives the thread nothing to move " +
         "($(if ($hv) { "pages=$($hv.Pages)" } else { 'no viewers line' }), hosted lines $($r['viewer-hwnd'].Hosted))")
+    # T4074: the host's own GDI band would show a compose ahead of the page
+    # when its window-tree move beats the commit, so a composition viewer's
+    # host is faded for the drag - and shown again once per fade after it.
+    $vf = $vw.Fade
+    $vfOk = ($vf.Faded -ge 1 -and $vf.Shown -eq $vf.Faded)
+    if ($NegativeControl) { $vfOk = -not $vfOk }
+    Assert $vfOk "viewer, knob on: the viewer host was faded for the divider drag and shown again after it (faded=$($vf.Faded) shown=$($vf.Shown))"
+    $hf = $r['viewer-hwnd'].Fade
+    Assert ($hf.Faded -eq 0) "viewer, knob off (the control): a child-window page's host is never faded, since nothing draws over it (faded=$($hf.Faded))"
 
     # T4097: the same page under a pane-sidebar edge drag, which moves every
     # pane - the page included, on the sidebar model's measured share.
