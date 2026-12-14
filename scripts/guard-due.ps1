@@ -3446,6 +3446,23 @@ $GuardTable = @(
     # it is touched most turns, and a row on it would report DUE every turn
     # regardless of whether restore was the thing that changed. The claim set's
     # own half is unit-tested in the win32 lane (`SessionClaims`).
+    # The other side of that rule (T1506, T3265): when a second viewer DOES take
+    # a session, the pane that lost it says "Session opened elsewhere" and its
+    # typing never reaches the shell. The agent's re-bind and input fence live in
+    # server.zig, the pane's notice and input stop in Remote.zig; the taker is
+    # remote-test-client's --attach.
+    [pscustomobject]@{
+        Name   = 'session-taken'
+        Script = 'test\win32\session-taken.ps1'
+        Stamp  = 'test\win32\session-taken.stamp.json'
+        Covers = @(
+            'test\win32\session-taken.ps1',
+            'src\remote\agent\server.zig',
+            'src\termio\Remote.zig',
+            'src\termio\session_notice.zig',
+            'src\remote\test_client.zig'
+        )
+    },
     [pscustomobject]@{
         Name   = 'restore-session-dup'
         Script = 'test\win32\restore-session-dup.ps1'

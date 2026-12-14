@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-13T15:23:50-08:00",
-    "commit":  "f64ecb0e08",
+    "generated":  "2026-12-14T00:41:31-08:00",
+    "commit":  "f67cef21a1",
     "uncommitted":  [
 
                     ],
@@ -1092,7 +1092,7 @@
                   "src/remote/socket_stream.zig":  "83d8e9457f303c6109e4c03297de57aa700411c9ad69449791cc9baccb5bc01e",
                   "src/remote/ssh_transport.zig":  "6f2b11bf08db456b794c96185f62cd431e195124c9cfe2c1e742584d2a091407",
                   "src/remote/tcp_dial.zig":  "8d0edaf20ddb977e501c02e84d283fabba4e7e30121ff6b9a510ca50e8410bd0",
-                  "src/remote/test_client.zig":  "86af49b35e0f8e5e78a9ed49c53b3eacc81a188d531d221b99b8b36902e74b02",
+                  "src/remote/test_client.zig":  "4ba746f69deea56b4d11cc01daa4c75b35960453163ac1e65b7e7b2310c39282",
                   "src/remote/test_util.zig":  "a645a6fe87547061970dfa2ddeefcbc0c6e36b008e1333d992f31cb8b50d07db",
                   "src/remote/win_acl.zig":  "f2f54e307556a1229a30c511e83c5cb88dd919e2e3100e84e66051a03b470ede",
                   "src/remote/wp4_e2e.zig":  "eb52011230d6f8eacc10fb5152c5f3fac54b935ecf7e7a8ea71287e029cc0a74",

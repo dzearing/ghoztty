@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-13T20:57:46-08:00",
-    "commit":  "2b0657da4f",
+    "generated":  "2026-12-14T00:25:48-08:00",
+    "commit":  "f67cef21a1",
     "uncommitted":  [
-                        "test/win32/agent-open-refused.ps1"
+                        "test/win32/session-taken.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -471,6 +471,7 @@
                   "test/win32/session-shell-exit.ps1":  "ad09ae7c0b72871899999eb7aece39a06be433b681d96750b82d83c080b43ec7",
                   "test/win32/session-snapshot-reattach.ps1":  "4684a936d30408e2047de3dcf1705478e1331b1e781d7741ca78f3a22821a389",
                   "test/win32/sessions-running-cmd.ps1":  "1f2a6e41d0c9e58ff61c1d06a43918404ca339b4dcf7815971be08f7c2243cbb",
+                  "test/win32/session-taken.ps1":  "f0868a23b191d6902a3ce6baf0fb0025d92a04732f9efe4a9f4f02241e844674",
                   "test/win32/session-vanished.ps1":  "e0019c099845add5401f0faf816a19db34eb148ba1dc8a4b7d8b390ad86ab0a5",
                   "test/win32/set-state-attention.ps1":  "01020c4f6ba69601bccf89de8576541028072066b5c0445a44772166ecf9c732",
                   "test/win32/settings-advanced.ps1":  "163e889110586bcab9f17f189fc06e6e0c16bb733e35a734c65f157a4e81ab1f",

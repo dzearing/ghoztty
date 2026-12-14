@@ -245,6 +245,15 @@ A window left alone is CARRIED rather than forgotten, and says so in the log
 `test/win32/chooser-restore-all-adopt.ps1` (0 skipped) plus
 `session-crash-recover.ps1` for the race.
 
+**And when a session IS taken, the pane that lost it says so** (T1506). With
+capability `session_taken` the agent sends the losing viewer `DETACHED{taken}`
+on the session's channel; the pane prints "Session opened elsewhere" and stops
+sending input, and the agent drops input, signals and resizes from any
+connection that no longer holds the session (which also covers older apps that
+are never told). Acceptance: `test/win32/session-taken.ps1` (T3265), where
+window B is `remote-test-client --attach=<id>`; `-NegativeControl` hides the
+capability and shows the notice go missing.
+
 **A restored screen is PARKED into scrollback before anything repaints over
 it** (T666). A re-attaching pane paints the app's own persisted VT repaint of
 the screen it had when it was last saved (WP-D3, `Remote.restore_snapshot`) —

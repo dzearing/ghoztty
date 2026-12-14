@@ -64,6 +64,7 @@ pub fn main() !void {
 
     defer if (opts.pipe) |p| alloc.free(p);
     defer if (opts.close_session) |c| alloc.free(c);
+    defer if (opts.attach_session) |c| alloc.free(c);
 
     const encoding = encodingFromEnv(alloc);
 
@@ -132,6 +133,16 @@ pub fn main() !void {
         };
         diag("close-session {s}: ok={}\n", .{ sid, ok });
         if (!ok) std.process.exit(1);
+        return;
+    }
+
+    // `--attach=<id>` (T3265): ATTACH an EXISTING session as a second viewer -
+    // the "another window took it" half of T1506's session_taken. The agent
+    // re-binds the session to this newest ATTACH (T703), so whichever pane held
+    // it is told DETACHED{taken} and fenced. Then optionally type `--exec`, drain
+    // the output to stdout, and DETACH (never CLOSE: the session is not ours).
+    if (opts.attach_session) |sid| {
+        try runAttach(alloc, dialed.conn, sid, opts.exec, opts.timeout_secs);
         return;
     }
 
@@ -741,6 +752,45 @@ fn runExec(
     try drainOutput(conn, sess, timeout_secs);
 }
 
+/// `--attach=<id>` (T3265): take an existing session as the newest viewer, print
+/// `attached: id=<id> status=<tier> pid=<pid>` to stderr, optionally type
+/// `exec` + CR, drain the output to stdout until `timeout_secs` idle, then
+/// DETACH so the session survives. Exits 1 when the session is not alive.
+fn runAttach(
+    alloc: Allocator,
+    conn: *connection.Connection,
+    session_id: []const u8,
+    exec: ?[]const u8,
+    timeout_secs: u64,
+) !void {
+    const dims = ttyDims();
+    var out = conn.attachChannel(session_id, dims.rows, dims.cols, 0, false) catch |err| {
+        diag("attach failed: {s}\n", .{@errorName(err)});
+        std.process.exit(1);
+    };
+    defer out.deinit();
+    diag("attached: id={s} status={s} pid={d}\n", .{
+        session_id,
+        @tagName(out.status),
+        if (out.pane) |p| p.pid else 0,
+    });
+    const pane = out.pane orelse std.process.exit(1);
+    var sess: Session = .{
+        .alloc = alloc,
+        .channel = pane.id,
+        .session_id = &.{},
+        .pid = pane.pid,
+        .ch = pane.ring,
+        .pane = pane,
+    };
+    defer conn.detachChannel(pane);
+    if (exec) |cmd| {
+        try runExec(conn, &sess, cmd, timeout_secs);
+    } else {
+        try drainOutput(conn, &sess, timeout_secs);
+    }
+}
+
 /// Drain the session's output ring to stdout until `timeout_secs` of idle (or a
 /// hard cap). Shared by `--exec` (post-input) and `--open-command` (post-OPEN).
 fn drainOutput(
@@ -927,6 +977,10 @@ const Opts = struct {
     /// `--close-session=<id>` (T89c): send a session-scoped CLOSE for <id> and
     /// exit (no OPEN). Owned (duped from argv).
     close_session: ?[]u8 = null,
+    /// `--attach=<id>` (T3265): ATTACH an existing session as a second viewer
+    /// (taking it from whoever holds it), optionally `--exec` into it, drain,
+    /// then DETACH. Owned (duped from argv).
+    attach_session: ?[]u8 = null,
 };
 
 fn parseArgs(alloc: Allocator) !Opts {
@@ -959,6 +1013,8 @@ fn parseArgs(alloc: Allocator) !Opts {
             opts.hold_secs = std.fmt.parseInt(u64, a["--hold=".len..], 10) catch return error.Usage;
         } else if (std.mem.startsWith(u8, a, "--close-session=")) {
             opts.close_session = try alloc.dupe(u8, a["--close-session=".len..]);
+        } else if (std.mem.startsWith(u8, a, "--attach=")) {
+            opts.attach_session = try alloc.dupe(u8, a["--attach=".len..]);
         } else if (std.mem.eql(u8, a, "--exec")) {
             i += 1;
             if (i >= args.len) return error.Usage;
@@ -1010,6 +1066,8 @@ fn usage() void {
         \\  remote-test-client --pipe=\\.\pipe\<name> [opts]      dial a Windows named-pipe agent (T89c; host/port omitted)
         \\  remote-test-client --pipe=<name> --hold=<secs>        OPEN a session, print its id, hold <secs>, then DETACH (survives)
         \\  remote-test-client --pipe=<name> --close-session=<id> session-scoped CLOSE of <id>, then exit
+        \\  remote-test-client --pipe=<name> --attach=<id> [--exec "<cmd>"] [--timeout <secs>]
+        \\                                                        take <id> as the newest viewer, drain, DETACH
         \\
     , .{});
 }

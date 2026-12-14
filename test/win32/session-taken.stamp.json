@@ -1,0 +1,20 @@
+{
+    "guard":  "session-taken",
+    "script":  "test/win32/session-taken.ps1",
+    "generated":  "2026-12-14T00:25:15-08:00",
+    "commit":  "f67cef21a1",
+    "uncommitted":  [
+                        "src/remote/test_client.zig",
+                        "test/win32/session-taken.ps1"
+                    ],
+    "files":  {
+                  "src/remote/agent/server.zig":  "523afe9f326aa9e3f3c34c0589f3078fb504a6339227c1c476de122f971f2968",
+                  "src/remote/test_client.zig":  "4ba746f69deea56b4d11cc01daa4c75b35960453163ac1e65b7e7b2310c39282",
+                  "src/termio/Remote.zig":  "3ea7db6e9f0075c2b9b8eae45ccf6c6a77da76d516ce044b159736161d210909",
+                  "src/termio/session_notice.zig":  "1aa4830a68bd520fa8f3114d44499bec8442be4fa8309afa3fe17fe5bc211728",
+                  "test/win32/session-taken.ps1":  "f0868a23b191d6902a3ce6baf0fb0025d92a04732f9efe4a9f4f02241e844674"
+              },
+    "code":  {
+                 "test/win32/session-taken.ps1":  "code1:6f637d69e9b0cf346905ec102f07e835d433d8ed2c6fd8d69d0527c68c6c0976"
+             }
+}
