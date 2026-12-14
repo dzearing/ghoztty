@@ -4607,6 +4607,24 @@ $GuardTable = @(
             'test\win32\about-links.ps1'
         )
     },
+    # T3288: the About box's labelled rows PAINT right in both themes - each
+    # read-only value EDIT on the dialog surface in the panel secondary color,
+    # each label in the body color - scored off a -Sync capture of a light and
+    # a dark leg. ipc-version.ps1 asserts the rows' geometry and text only. The
+    # colors come from ConfirmDialog's WM_CTLCOLORSTATIC and the panel palette
+    # system_colors derives, and the expected values from lib\ColorMath.ps1.
+    [pscustomobject]@{
+        Name   = 'about-rows-theme'
+        Script = 'test\win32\about-rows-theme.ps1'
+        Stamp  = 'test\win32\about-rows-theme.stamp.json'
+        Covers = @(
+            'src\apprt\win32\ConfirmDialog.zig',
+            'src\apprt\win32\confirm_dialog_layout.zig',
+            'src\apprt\win32\system_colors.zig',
+            'test\win32\lib\ColorMath.ps1',
+            'test\win32\about-rows-theme.ps1'
+        )
+    },
     # The stale-build notification itself (T1211): the timer's decision, its
     # once-per-file dedupe, the About box's Restart/Later offer, and a restart
     # that cannot be set up leaving the window alive. ipc-version.ps1 covers
