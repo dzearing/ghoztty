@@ -1544,6 +1544,18 @@ $GuardTable = @(
             'src\apprt\win32\title_font.zig'
         )
     },
+    # The tab strip's leading slot holds still and dark while a window comes up (T3293).
+    [pscustomobject]@{
+        Name   = 'tab-lead-slot'
+        Script = 'test\win32\tab-lead-slot.ps1'
+        Stamp  = 'test\win32\tab-lead-slot.stamp.json'
+        Covers = @(
+            'test\win32\tab-lead-slot.ps1',
+            'src\apprt\win32\chrome_comp.zig',
+            'src\apprt\win32\caption_layout.zig',
+            'src\apprt\win32\tab_strip_layout.zig'
+        )
+    },
     # An animated leading glyph never moves the title, the tab or the "+" (T60).
     [pscustomobject]@{
         Name   = 'title-jitter'

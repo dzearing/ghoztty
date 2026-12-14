@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-14T11:58:44-08:00",
-    "commit":  "5b2e7d7904",
+    "generated":  "2026-12-14T12:33:36-08:00",
+    "commit":  "314946d02c",
     "uncommitted":  [
-                        "test/win32/build-fresh-guard.ps1",
-                        "test/win32/guard-due.ps1"
+                        "test/win32/tab-lead-slot.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -633,6 +632,7 @@
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
+                  "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",
                   "test/win32/tab-overview-action.ps1":  "9a71b7b9d7143020b74b002d289226c3475b2d062c50cea5102e859e4c452733",
                   "test/win32/tab-strip.ps1":  "aad856844c4791a0dc6c79d72c513eec46e2d74e61aa302b29b9455421e306c9",
                   "test/win32/tab-strip-autohide.ps1":  "0cf86103c3e6cad7fc179939568b35edfddb16dd400b50116d6f602c92478353",
