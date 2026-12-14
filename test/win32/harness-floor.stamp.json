@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-14T07:01:38-08:00",
-    "commit":  "b665f86a22",
+    "generated":  "2026-12-14T08:58:04-08:00",
+    "commit":  "4b676a249e",
     "uncommitted":  [
-
+                        "test/win32/hover-activation.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "cfa23792d110d499fa4086697daa516d218d0d110e594a7452167a81220ee15e",
@@ -239,6 +239,7 @@
                   "test/win32/holder-volume.ps1":  "0c729d36c52e914b79f5427f3c3f294d49cde3cd56b6a00bd9430c342845582e",
                   "test/win32/hook-json.ps1":  "7121cef6ea9052027d7436d23eb64b5e9f7e14b3449db2e999c2cda60d7a2a1f",
                   "test/win32/host-settings.ps1":  "ff923d3102d797b78bdc9ce1ec3b99730696f9fac462c806b8a30f389794d6d3",
+                  "test/win32/hover-activation.ps1":  "bb05aede45eac954fb2a52a056aca5ae63ef6cbb99af5c7080dbde0db3986545",
                   "test/win32/hover-capture.ps1":  "d88518a778be86a0b9f45503c36279658002cd27f4c92d0fabdf2ddfd8a5d658",
                   "test/win32/idle-frame-release.ps1":  "94842e0a82e2b05b34e93a8011484044506ef1133db76b84898343d1055155bb",
                   "test/win32/install-console-twin.ps1":  "9563eff29a318ac8c3e21556cc5ce0353efa2a197b331abe9fca6bcfd02cd735",

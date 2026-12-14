@@ -1674,6 +1674,26 @@ $GuardTable = @(
             'test\win32\focus-follows-mouse.ps1'
         )
     },
+    # Hovering any surface of a background window activates nothing (T3275,
+    # the acceptance half of the T3272 hover focus-steal report). Covers the
+    # surfaces that own their own hover WndProc plus the activation log the
+    # oracle reads; Window.zig's shared hover arms are deliberately left out
+    # (it changes on nearly every turn, and the row would never be current).
+    [pscustomobject]@{
+        Name   = 'hover-activation'
+        Script = 'test\win32\hover-activation.ps1'
+        Stamp  = 'test\win32\hover-activation.stamp.json'
+        Covers = @(
+            'test\win32\hover-activation.ps1',
+            'src\apprt\win32\BannerOverlay.zig',
+            'src\apprt\win32\PaneGrabHandle.zig',
+            'src\apprt\win32\PaneSidebar.zig',
+            'src\apprt\win32\Scrollbar.zig',
+            'src\apprt\win32\ViewerNavBar.zig',
+            'src\apprt\win32\window_active.zig',
+            'src\apprt\win32\activation_trace.zig'
+        )
+    },
     # reset_window_size returns to the configured default (cells x cell size),
     # 800x600 DIP without one; a font zoom re-stores but never resizes (T66).
     [pscustomobject]@{
