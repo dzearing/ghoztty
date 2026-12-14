@@ -1,0 +1,10 @@
+{
+  "version": "1.58.8",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The address bar stays on its web page during a sidebar-edge drag and a fold or unfold glide." },
+        { "text": "The app re-checks whether it is on the user's screen instead of trusting its first answer forever." }
+      ] }
+  ]
+}
