@@ -570,6 +570,28 @@ try {
     $pOut = (& powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Repo $Repo -Scoped -PlanOnly `
             -VerifiedPath $verPath -RecordPath $noRec 2>&1 | ForEach-Object { "$_" } | Out-String)
     Assert 'H12 and with the tree exactly as verified, plans nothing (CURRENT)' ($pOut -match 'scope: CURRENT') $pOut
+
+    # T3278: the same CURRENT state run for real (stamp dry-run) ends on the
+    # standard verdict line, so a runner that scores by that line - suite-run and
+    # acceptance-parallel share scripts\lib\RunVerdict.ps1 - reads PASS, not
+    # ERROR. Before the fix it printed only `HARNESS FLOOR CURRENT: ...` and a
+    # green sweep ended ACCEPTANCE RED. The negative control keeps the scorer
+    # honest: a red floor's verdict line still scores FAIL.
+    . (Join-Path $Repo 'scripts\lib\RunVerdict.ps1')
+    $curLog = Join-Path $work 'current-run.log'
+    $curText = (& powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Repo $Repo -Scoped -DryRunStamp `
+            -VerifiedPath $verPath -RecordPath $noRec 2>&1 | ForEach-Object { "$_" } | Out-String)
+    $curExit = $LASTEXITCODE
+    Set-Content -LiteralPath $curLog -Encoding ascii -Value $curText
+    $curV = Get-RunVerdict -ExitCode $curExit -LogPath $curLog -TimedOut $false
+    Assert 'H12b a CURRENT run exits 0 on a HARNESS FLOOR: ALL PASS line and scores PASS (T3278)' (
+        $curExit -eq 0 -and $curText -match 'HARNESS FLOOR CURRENT' -and
+        $curV.Kind -eq 'pass' -and $curV.Line -match '^HARNESS FLOOR: ALL PASS') "exit=$curExit kind=$($curV.Kind) line=$($curV.Line)`n$curText"
+    $redLog = Join-Path $work 'red-run.log'
+    Set-Content -LiteralPath $redLog -Encoding ascii -Value @('harness floor: 2 audit(s)', '', 'HARNESS FLOOR: 1 FAILURE(S) of 2 audits')
+    $redV = Get-RunVerdict -ExitCode 1 -LogPath $redLog -TimedOut $false
+    Assert 'H12c negative control: a red floor still scores FAIL (T3278)' (
+        $redV.Kind -eq 'fail' -and $redV.Line -match 'FAILURE\(S\)') "kind=$($redV.Kind) line=$($redV.Line)"
     $fpOld = @{}; foreach ($k in $fp.Keys) { $fpOld[$k] = $fp[$k] }; $fpOld['test\win32\ipc-p1.ps1'] = 'OLD'
     Write-HarnessFloorRecord -Path $verPath -Record (New-HarnessFloorVerified -FullAt (Get-Date).AddHours(-1) -Fingerprint $fpOld)
     $pOut = (& powershell -NoProfile -ExecutionPolicy Bypass -File $runner -Repo $Repo -Scoped -PlanOnly `

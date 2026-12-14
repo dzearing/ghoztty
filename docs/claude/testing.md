@@ -1152,7 +1152,8 @@ powershell -NoProfile -File scripts\floor-lane.ps1 -Lane harness -HarnessFull   
   (`test\win32\lib\`, the runner, the set, `suite-run.ps1`), or when the last
   green full sweep is over 26 h old — so a missed daily sweep is paid by the
   next turn, never skipped. Nothing changed since the last green sweep: no run,
-  and the floor stamps `CURRENT`. The daily full sweep runs from the digest step
+  the floor stamps `CURRENT` and still ends on `HARNESS FLOOR: ALL PASS`, so a
+  runner scoring the row reads it as green (T3278). The daily full sweep runs from the digest step
   (go.md 0.6); a green full sweep restarts that clock, a green scoped one only
   advances the fingerprint.
 - **And the heavy members of a scoped sweep read only the changed scripts**

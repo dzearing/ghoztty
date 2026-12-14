@@ -228,6 +228,12 @@ if ($Scoped -and -not $Include -and -not $ScoreSummary) {
     if ($scope.Mode -eq 'current') {
         Write-Host "HARNESS FLOOR CURRENT: verified green at $($verified.verifiedAt) (full sweep $($verified.fullAt)); nothing to run"
         Stamp-Floor
+        # T3278: end on the standard verdict line, like every other green exit.
+        # Runners score a run by its last ALL PASS / FAILURE(S) line
+        # (scripts\lib\RunVerdict.ps1), so an exit 0 that printed only the
+        # CURRENT note scored ERROR and turned a green sweep red.
+        Write-Host ''
+        Write-Host "HARNESS FLOOR: ALL PASS (current - verified green at $($verified.verifiedAt); nothing changed, nothing to run)"
         exit 0
     }
     if ($scope.Mode -eq 'scoped') {
