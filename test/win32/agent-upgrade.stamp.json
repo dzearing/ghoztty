@@ -1,8 +1,8 @@
 {
     "guard":  "agent-upgrade",
     "script":  "test/win32/agent-upgrade.ps1",
-    "generated":  "2026-12-13T19:41:16-08:00",
-    "commit":  "7ad61a22bd",
+    "generated":  "2026-12-14T05:00:38-08:00",
+    "commit":  "9d20c665a2",
     "uncommitted":  [
                         "test/win32/agent-upgrade.ps1"
                     ],
@@ -14,9 +14,9 @@
                   "src/apprt/win32/LocalAgent.zig":  "d845851d65717a694349c3e1a0de5bce20ffdec20ea52a0d224c67d929eb60d7",
                   "src/apprt/win32/tray_notify.zig":  "438ad677381ef9f53b06473e00de87530b524a401fc78cad5414a5e26cc4480f",
                   "src/apprt/win32/WhatsNewNotesView.zig":  "99362cb87a42faf9328a2e737227a04a41a00060897804264d803c2cfc92a1da",
-                  "test/win32/agent-upgrade.ps1":  "efaf289681e61841dc0a2beaff0cee791b712bc59f41bddb5542ad826a97dd79"
+                  "test/win32/agent-upgrade.ps1":  "cbf2138d3332a4507733efc0ef7b880c9bbf579af4756618231ba87ba89514c9"
               },
     "code":  {
-                 "test/win32/agent-upgrade.ps1":  "code1:2459327b6d119f5ab91bfa7e15bc7c7a1eb8bdeeab115e5c466659f45d840ffe"
+                 "test/win32/agent-upgrade.ps1":  "code1:d2a806f6e54992cbd3c8e3113dc1a6dcbdf8a93f379691cf07f95e724dcd1ccd"
              }
 }

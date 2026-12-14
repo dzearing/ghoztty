@@ -348,7 +348,7 @@ function Agent-Pid($tmp) {
     if ($a.Count -eq 0) { return 0 }
     return [int]$a[0].ProcessId
 }
-function Wait-AgentPid($tmp, $timeoutSec = 25, $notPid = 0) {
+function Wait-AgentPid($tmp, $timeoutSec = $script:AgentSpawnBudgetSec, $notPid = 0) {
     $deadline = (Get-Date).AddSeconds($timeoutSec)
     while ((Get-Date) -lt $deadline) {
         $p = Agent-Pid $tmp
@@ -507,6 +507,27 @@ function Wait-LogMatch($path, $pattern, $timeoutSec = 25) {
     return $false
 }
 
+# T3269 (T1518's shape, for every arm): the launch and the agent spawn are the
+# slow stages on a loaded box, and neither is what any arm here tests. Under 16
+# CPU burners on 2026-11-19 a 40s window wait and a 25s agent wait both ran out
+# (H5, O2) and cascaded into 32 reds that were all one slow launch. Both waits
+# return the moment their answer arrives, so the budgets cost a healthy box
+# nothing; the asserts name the miss so a red says launch vs behaviour.
+$LaunchBudgetSec = 120
+$AgentSpawnBudgetSec = 90
+function Launch-Miss($appPid) {
+    if ($appPid -ne 0) { return '' }
+    return " [MISS: $script:AppMiss]"
+}
+function Agent-Miss($appPid, $agentPid) {
+    if ($agentPid -ne 0) { return '' }
+    if ($appPid -eq 0) { return ' [MISS: the GUI never came up, so nothing spawned an agent - the launch miss above, not this one]' }
+    if (@(Get-Process -Id $appPid -ErrorAction SilentlyContinue).Count -eq 0) {
+        return " [MISS: the app (pid $appPid) exited before an agent for this run appeared]"
+    }
+    return " [MISS: the app (pid $appPid) is up and no agent for this run appeared in ${AgentSpawnBudgetSec}s - the spawn failed, not a slow launch]"
+}
+
 # Launch the GUI ON THE TEST DESKTOP and wait for its window. Sets
 # $script:AppLog (this launch's captured stderr, which is also its stdout - the
 # harness points both handles at one file) and $script:AppTop (the owner hwnd,
@@ -524,9 +545,21 @@ function Start-App($tmp, $title, $extraArgs = @()) {
     # above, and the bystander pair at the end is the proof they held.
     $app = Start-OnTestDesktop -Exe $Exe -Arguments $argv -StdErr $script:AppLog `
         -AllowReleaseBuild:$Release
-    $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 40000
+    $script:AppMiss = ''
+    $top = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs ($LaunchBudgetSec * 1000)
     $script:AppTop = $top
-    if ($top -eq [IntPtr]::Zero) { return 0 }
+    if ($top -eq [IntPtr]::Zero) {
+        # T3269: say WHICH miss - a process that died is a crash at launch, one
+        # still running with no window after the loaded-box budget is a launch
+        # that never finished. Neither is the behaviour the arm is about.
+        $tail = ((Read-AppLog $script:AppLog) -split "`n" | Where-Object { $_.Trim() } | Select-Object -Last 1)
+        $script:AppMiss = if (@(Get-Process -Id $app.Pid -ErrorAction SilentlyContinue).Count -eq 0) {
+            "the launch failed: '$title' (pid $($app.Pid)) exited before its window appeared; last log line: $tail"
+        } else {
+            "a slow launch, not the defect: '$title' (pid $($app.Pid)) is running but had no window after ${LaunchBudgetSec}s; last log line: $tail"
+        }
+        return 0
+    }
     Assert "leak: '$title' has no window on the interactive desktop" `
         (-not (Test-TestDesktopLeak -ProcessId $app.Pid))
     return [int]$app.Pid
@@ -904,11 +937,11 @@ $currentB = Set-CurrentWorld 'b'
 Assert-StaleWorld "B0 a current agent is already running for the app to find" $currentB
 $appPidB = Start-App $tmp 't147-current'
 $logB = $script:AppLog
-Assert "B1 the GUI came up" ($appPidB -ne 0)
+Assert "B1 the GUI came up$(Launch-Miss $appPidB)" ($appPidB -ne 0)
 $treeB = Wait-Panes $tmp 'b0' 1
 Assert "B2 it has a pane" ((Leaf-Count $treeB) -ge 1)
-$agentB = Wait-AgentPid $tmp 25
-Assert "B3 an agent is running for this run" ($agentB -ne 0)
+$agentB = Wait-AgentPid $tmp
+Assert "B3 an agent is running for this run$(Agent-Miss $appPidB $agentB)" ($agentB -ne 0)
 # The launch check has already run by the time +list answers; give it room
 # anyway, then assert nothing happened.
 Start-Sleep -Seconds 6
@@ -955,9 +988,9 @@ Assert-StaleWorld "C0 a genuinely older agent is already running for the app to 
 $appPidC = Start-App $tmp 't147-stale-decline'
 $logC = $script:AppLog
 $topC = $script:AppTop
-Assert "C1 the GUI came up" ($appPidC -ne 0)
-$agentC = Wait-AgentPid $tmp 25
-Assert "C2 an agent is running for this run" ($agentC -ne 0)
+Assert "C1 the GUI came up$(Launch-Miss $appPidC)" ($appPidC -ne 0)
+$agentC = Wait-AgentPid $tmp
+Assert "C2 an agent is running for this run$(Agent-Miss $appPidC $agentC)" ($agentC -ne 0)
 
 # The decision has to be logged even though nothing happens - in fact
 # ESPECIALLY because nothing happens. This arm's whole outcome is an absence, and
@@ -1013,9 +1046,9 @@ $staleE = Set-StaleWorld 'e'
 Assert-StaleWorld "E0 a genuinely older agent is already running for the app to find" $staleE
 $appPidE = Start-App $tmp 't147-idle'
 $logE = $script:AppLog
-Assert "E1 the GUI came up" ($appPidE -ne 0)
-$agentE = Wait-AgentPid $tmp 25
-Assert "E2 an agent is running for this run" ($agentE -ne 0)
+Assert "E1 the GUI came up$(Launch-Miss $appPidE)" ($appPidE -ne 0)
+$agentE = Wait-AgentPid $tmp
+Assert "E2 an agent is running for this run$(Agent-Miss $appPidE $agentE)" ($agentE -ne 0)
 Assert "E3 the stale agent was left alone while its session was live" `
     (Wait-LogMatch $logE 'agent upgrade check: stale with live sessions, but protocol-compatible' 25)
 Assert "E4 the live agent was not restarted (same pid)" ((Agent-Pid $tmp) -eq $agentE)
@@ -1033,7 +1066,7 @@ while ((Get-Date) -lt $deadline) {
     Start-Sleep -Milliseconds 500
 }
 Assert "E5 the window actually closed (the agent is now idle)" $closed
-$agentE2 = Wait-AgentPid $tmp 40 $agentE
+$agentE2 = Wait-AgentPid $tmp ([Math]::Max(40, $AgentSpawnBudgetSec)) $agentE
 Assert "E6 the idle agent was refreshed without ever asking (new pid)" ($agentE2 -ne 0 -and $agentE2 -ne $agentE)
 Assert "E7 no dialog was shown anywhere in this arm" ((Find-Dialog $appPidE) -eq [IntPtr]::Zero)
 # The silent arm is the one most in need of a log line: it restarts the agent
@@ -1053,7 +1086,7 @@ Say "== F: negative control - session-persistence=off never runs the check"
 # ============================================================================
 $appPidF = Start-App $tmp 't147-nopersist' @('--session-persistence=false')
 $logF = $script:AppLog
-Assert "F1 the GUI came up" ($appPidF -ne 0)
+Assert "F1 the GUI came up$(Launch-Miss $appPidF)" ($appPidF -ne 0)
 Wait-Panes $tmp 'f0' 1 | Out-Null
 Start-Sleep -Seconds 6
 Assert "F2 no dialog with persistence off" ((Find-Dialog $appPidF) -eq [IntPtr]::Zero)
@@ -1096,7 +1129,7 @@ if ($Release -and $script:StaleAgent) {
     Set-CurrentWorld | Out-Null
 }
 $appPidH1 = Start-App $tmp 't229-build'
-Assert "H1 the layout GUI came up" ($appPidH1 -ne 0)
+Assert "H1 the layout GUI came up$(Launch-Miss $appPidH1)" ($appPidH1 -ne 0)
 Wait-Panes $tmp 'h0' 1 | Out-Null
 Run-CliArgs @('+new-window', '--target=t229w2') "$tmp\h-nw.txt" 20 | Out-Null
 Wait-Panes $tmp 'h1' 2 | Out-Null
@@ -1109,8 +1142,8 @@ foreach ($lf in (All-Leaves $treeH)) {
         "$tmp\h-busy-$($lf.id).txt" 15 | Out-Null
 }
 Start-Sleep -Seconds 5
-$agentH = Wait-AgentPid $tmp 25
-Assert "H3 an agent is running for this run" ($agentH -ne 0)
+$agentH = Wait-AgentPid $tmp
+Assert "H3 an agent is running for this run$(Agent-Miss $appPidH1 $agentH)" ($agentH -ne 0)
 # Let the debounced session-layout manifest settle, then kill ONLY the app: the
 # agent keeps every session, which is what makes the relaunch a RESTORE.
 Start-Sleep -Seconds 4
@@ -1131,7 +1164,7 @@ if ($Release) {
 }
 $appPidH2 = Start-App $tmp 't229-restore'
 $logH = $script:AppLog
-Assert "H5 the restoring GUI came up" ($appPidH2 -ne 0)
+Assert "H5 the restoring GUI came up$(Launch-Miss $appPidH2)" ($appPidH2 -ne 0)
 Assert "H6 the restored layout came back" ((Leaf-Count (Wait-Panes $tmp 'h3' 3 60)) -ge 3)
 Assert "H7 the restoring app found the stale agent and said so" `
     (Wait-LogMatch $logH 'agent upgrade check: stale with live sessions, but protocol-compatible' 40)
@@ -1213,9 +1246,9 @@ $env:GHOZTTY_AGENT_BUNDLED_VERSION = $null
 $env:GHOZTTY_AGENT_PROTO_VERSION = '0'
 $appPidI = Start-App $tmp 't229-nodial'
 $logI = $script:AppLog
-Assert "I1 the GUI came up" ($appPidI -ne 0)
-$agentI = Wait-AgentPid $tmp 25
-Assert "I2 an agent is running for this run" ($agentI -ne 0)
+Assert "I1 the GUI came up$(Launch-Miss $appPidI)" ($appPidI -ne 0)
+$agentI = Wait-AgentPid $tmp
+Assert "I2 an agent is running for this run$(Agent-Miss $appPidI $agentI)" ($agentI -ne 0)
 $dlgI = Wait-Dialog $appPidI 60
 Assert "I3 the skew confirmation appeared" ($dlgI -ne [IntPtr]::Zero)
 # Break the spawn between the ask and the answer. Rename, not delete: the copy
@@ -1270,9 +1303,9 @@ $env:GHOZTTY_WHATS_NEW_VERSION = $notesCurrent
 $appPidJ = Start-App $tmp 't125-skew-old'
 $logJ = $script:AppLog
 $topJ = $script:AppTop
-Assert "J1 the GUI came up" ($appPidJ -ne 0)
-$agentJ = Wait-AgentPid $tmp 30
-Assert "J2 the skewed agent is running" ($agentJ -ne 0)
+Assert "J1 the GUI came up$(Launch-Miss $appPidJ)" ($appPidJ -ne 0)
+$agentJ = Wait-AgentPid $tmp
+Assert "J2 the skewed agent is running$(Agent-Miss $appPidJ $agentJ)" ($agentJ -ne 0)
 $dlgJ = Wait-Dialog $appPidJ 60
 Assert "J3 the skew raised the mandatory confirmation (it used to raise nothing)" `
     ($dlgJ -ne [IntPtr]::Zero)
@@ -1325,7 +1358,7 @@ $env:GHOZTTY_AGENT_PROTO_VERSION = $null
 if ($dlgJ -ne [IntPtr]::Zero) { Say "    Update Now => $(Confirm-Update $dlgJ)" }
 Assert "J9 the confirmation was answered with 'Update Now'" `
     (Wait-LogMatch $logJ 'user confirmed destructive agent restart to clear a protocol skew' 25)
-$agentJ2 = Wait-AgentPid $tmp 40 $agentJ
+$agentJ2 = Wait-AgentPid $tmp ([Math]::Max(40, $AgentSpawnBudgetSec)) $agentJ
 Assert "J10 the skewed agent was REPLACED (new pid)" ($agentJ2 -ne 0 -and $agentJ2 -ne $agentJ)
 Assert "J11 the app survived the restart it promised to survive" `
     (@(Get-Process -Id $appPidJ -ErrorAction SilentlyContinue).Count -eq 1)
@@ -1453,9 +1486,9 @@ Say "== K: T125 negative control - a NEWER agent is never downgraded"
 $env:GHOZTTY_AGENT_PROTO_VERSION = '9999'
 $appPidK = Start-App $tmp 't125-skew-new'
 $logK = $script:AppLog
-Assert "K1 the GUI came up" ($appPidK -ne 0)
-$agentK = Wait-AgentPid $tmp 30
-Assert "K2 the newer-protocol agent is running" ($agentK -ne 0)
+Assert "K1 the GUI came up$(Launch-Miss $appPidK)" ($appPidK -ne 0)
+$agentK = Wait-AgentPid $tmp
+Assert "K2 the newer-protocol agent is running$(Agent-Miss $appPidK $agentK)" ($agentK -ne 0)
 Assert "K3 the app noticed the skew and named its direction" `
     (Wait-LogMatch $logK 'running agent speaks a NEWER protocol' 40)
 Start-Sleep -Seconds 6
@@ -1544,9 +1577,9 @@ $env:GHOZTTY_AGENT_BUNDLED_VERSION = $null
 $env:GHOZTTY_AGENT_PROTO_VERSION = '0'
 $appPidN = Start-App $tmp 't625-noneW'
 $logN = $script:AppLog
-Assert "N1 the GUI came up" ($appPidN -ne 0)
-$agentN = Wait-AgentPid $tmp 30
-Assert "N2 the skewed agent is running" ($agentN -ne 0)
+Assert "N1 the GUI came up$(Launch-Miss $appPidN)" ($appPidN -ne 0)
+$agentN = Wait-AgentPid $tmp
+Assert "N2 the skewed agent is running$(Agent-Miss $appPidN $agentN)" ($agentN -ne 0)
 # T1518: wait in two stages so a miss says WHICH miss it was. This is the last
 # arm of a long run and its setup starts a fresh app and agent, so on a loaded
 # box the app can take more than a minute to reach the skew decision at all -
@@ -1618,9 +1651,9 @@ $staleL = Set-StaleWorld 'l'
 Assert-StaleWorld "L0 a genuinely older agent is already running for the app to find" $staleL
 $appPidL = Start-App $tmp 't907-draining'
 $logL = $script:AppLog
-Assert "L1 the GUI came up" ($appPidL -ne 0)
-$agentL = Wait-AgentPid $tmp 25
-Assert "L2 an agent is running for this run" ($agentL -ne 0)
+Assert "L1 the GUI came up$(Launch-Miss $appPidL)" ($appPidL -ne 0)
+$agentL = Wait-AgentPid $tmp
+Assert "L2 an agent is running for this run$(Agent-Miss $appPidL $agentL)" ($agentL -ne 0)
 $dlgL = Wait-Dialog $appPidL 40
 if ($NegativeControl) {
     Say 'NEGATIVE CONTROL: asserting the draining agent DID raise a confirmation - this run MUST fail'
@@ -1701,9 +1734,9 @@ if ($Release) {
 }
 $appPidM = Start-App $tmp 't907-standdown'
 $logM = $script:AppLog
-Assert "M1 the GUI came up" ($appPidM -ne 0)
-$agentM = Wait-AgentPid $tmp 25
-Assert "M2 an agent is running for this run" ($agentM -ne 0)
+Assert "M1 the GUI came up$(Launch-Miss $appPidM)" ($appPidM -ne 0)
+$agentM = Wait-AgentPid $tmp
+Assert "M2 an agent is running for this run$(Agent-Miss $appPidM $agentM)" ($agentM -ne 0)
 $treeM = Wait-Panes $tmp 'm0' 1
 Assert "M3 it has a live session to lose" ((Leaf-Count $treeM) -ge 1)
 $leafM = (All-Leaves $treeM)[0]
@@ -1732,7 +1765,7 @@ Assert "M7 the app attempted no destructive restart of its own" `
 # ... and the stand-down was a stand-down from something REAL: the agent did
 # replace itself. Without this, an agent whose supervisor never ran would pass
 # every assert above.
-$agentM2 = Wait-AgentPid $tmp 60 $agentM
+$agentM2 = Wait-AgentPid $tmp ([Math]::Max(60, $AgentSpawnBudgetSec)) $agentM
 Assert "M8 the agent replaced ITSELF (new pid, nobody asked)" `
     ($agentM2 -ne 0 -and $agentM2 -ne $agentM)
 Assert "M9 the old agent is gone" `
@@ -1789,9 +1822,9 @@ if ($Release) {
 }
 $appPidO = Start-App $tmp 't1038-killswitch'
 $logO = $script:AppLog
-Assert "O1 the GUI came up" ($appPidO -ne 0)
-$agentO = Wait-AgentPid $tmp 25
-Assert "O2 an agent is running for this run" ($agentO -ne 0)
+Assert "O1 the GUI came up$(Launch-Miss $appPidO)" ($appPidO -ne 0)
+$agentO = Wait-AgentPid $tmp
+Assert "O2 an agent is running for this run$(Agent-Miss $appPidO $agentO)" ($agentO -ne 0)
 $treeO = Wait-Panes $tmp 'o0' 1
 Assert "O3 it has a live session" ((Leaf-Count $treeO) -ge 1)
 $leafO = (All-Leaves $treeO)[0]
@@ -1848,9 +1881,9 @@ if ($Release) {
     $env:GHOSTTY_AGENT_SUPPRESS_CAPS = 'agent_handoff_rename'
     $appPidQ = Start-App $tmp 't3253-oldgen'
     $logQ = $script:AppLog
-    Assert "Q1 the GUI came up" ($appPidQ -ne 0)
-    $agentQ = Wait-AgentPid $tmp 25
-    Assert "Q2 an agent is running for this run" ($agentQ -ne 0)
+    Assert "Q1 the GUI came up$(Launch-Miss $appPidQ)" ($appPidQ -ne 0)
+    $agentQ = Wait-AgentPid $tmp
+    Assert "Q2 an agent is running for this run$(Agent-Miss $appPidQ $agentQ)" ($agentQ -ne 0)
     $treeQ = Wait-Panes $tmp 'q0' 1
     Assert "Q3 it has a live session" ((Leaf-Count $treeQ) -ge 1)
     $leafQ = (All-Leaves $treeQ)[0]
@@ -1899,9 +1932,9 @@ if ($Release) {
     $env:GHOZTTY_AGENT_HANDOFF_OVERDUE_MS = '8000'
     $appPidR = Start-App $tmp 't3253-overdue'
     $logR = $script:AppLog
-    Assert "R1 the GUI came up" ($appPidR -ne 0)
-    $agentR = Wait-AgentPid $tmp 25
-    Assert "R2 an agent is running for this run" ($agentR -ne 0)
+    Assert "R1 the GUI came up$(Launch-Miss $appPidR)" ($appPidR -ne 0)
+    $agentR = Wait-AgentPid $tmp
+    Assert "R2 an agent is running for this run$(Agent-Miss $appPidR $agentR)" ($agentR -ne 0)
     $treeR = Wait-Panes $tmp 'r0' 1
     Assert "R3 it has a live session" ((Leaf-Count $treeR) -ge 1)
     $leafR = (All-Leaves $treeR)[0]

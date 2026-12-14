@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-14T04:28:01-08:00",
-    "commit":  "9b86fa92e2",
+    "generated":  "2026-12-14T05:07:54-08:00",
+    "commit":  "9d20c665a2",
     "uncommitted":  [
 
                     ],
@@ -1355,7 +1355,7 @@
                   "test/win32/agent-shell-integration.ps1":  "6548cc27513354ad43ae96e0db22350b6898d169b4edca044bffdb6972d7720f",
                   "test/win32/agent-sibling-resolve.ps1":  "61d228e7d2b71b1da443e797360533153c6e0982afbdbc5cf68dc1219d3b0f23",
                   "test/win32/agent-stamp-inputs.ps1":  "5ffc240653e41bb86e540c6fd647e9225614ee0c9f6288b353209d88b6bcbc6b",
-                  "test/win32/agent-upgrade.ps1":  "efaf289681e61841dc0a2beaff0cee791b712bc59f41bddb5542ad826a97dd79",
+                  "test/win32/agent-upgrade.ps1":  "cbf2138d3332a4507733efc0ef7b880c9bbf579af4756618231ba87ba89514c9",
                   "test/win32/agent-user-env.ps1":  "948d1a74cc58ef58e92750f6df1fd3db2bb5fec08b942f85e9f11115626a0dc5",
                   "test/win32/app-restart.ps1":  "220c45d3793ad8ef5cbe62ede8d8fd207722e9d09656907f84bab3b7edac8723",
                   "test/win32/argv-hazard-audit.ps1":  "5e6d8382b90b67ac3acb5ef30dba27c926ea6d90087212da2202b482b5155fdb",
