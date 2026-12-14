@@ -227,7 +227,14 @@ Assert "E1 a stale exe under the repo's zig-out is refused by the ordinary pre-f
     ($null -ne $msgWire)
 Assert "E2 and it is the freshness gate that speaks, not the build-mode one" `
     ($msgWire -match 'Assert-GhozttyFreshBuild')
-Assert "E3 naming the source that outran it" ($msgWire -match '\\src\\')
+# T3292 turn: named by the high-water file itself, not by `\src\`. The newest
+# input is not always under src\ - a release-notes JSON committed after the
+# last src edit is the high-water mark too (2026-12-14, 1.58.8.json), and the
+# old `\src\` match went red on a tree whose gate was working perfectly.
+$hwE3 = Get-GhozttySourceHighWater -Repo $Repo
+$hwE3Leaf = if ($hwE3 -and $hwE3.Path) { Split-Path $hwE3.Path -Leaf } else { '<no high-water>' }
+Assert "E3 naming the source that outran it" `
+    ($null -ne $msgWire -and $msgWire.Contains($hwE3Leaf))
 
 Set-Age $fxExe 0
 Reset-FreshCache

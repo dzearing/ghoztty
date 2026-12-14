@@ -10445,11 +10445,25 @@ function Get-RepoRelative([string]$full) {
     return $rel.Replace('\', '/')
 }
 
+# T3292: an audit proving its own teeth plants a violator named `zz-...` (or
+# `zzz-...`) into the shared tree for the length of its run and removes it in
+# its `finally` (argv-hazard, body-complete, command-resolve, desktop-launch,
+# foreground, fixed-ports, ... - T3638 tracks moving them to private mirrors).
+# Under acceptance-parallel another worker's green run could stamp that
+# transient file into ITS map, and the guard then read DUE (`removed ...`) the
+# moment the planter cleaned up. No real file in the repo carries the prefix
+# (the harness asserts that), so the walk simply never sees one: a planted
+# fixture is neither stamped nor reported as `new`.
+function Test-TransientFixture([string]$leaf) {
+    return ($leaf -match '^zz+-')
+}
+
 function Get-CoveredFiles($row) {
     $found = New-Object System.Collections.Generic.List[string]
     foreach ($pattern in $row.Covers) {
         $full = Join-Path $Repo $pattern
         foreach ($f in @(Get-ChildItem -Path $full -File -ErrorAction SilentlyContinue)) {
+            if (Test-TransientFixture $f.Name) { continue }
             $rel = Get-RepoRelative $f.FullName
             if (-not $found.Contains($rel)) { $found.Add($rel) | Out-Null }
         }

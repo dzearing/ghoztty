@@ -1,19 +1,18 @@
 {
     "guard":  "build-fresh",
     "script":  "test/win32/build-fresh-guard.ps1",
-    "generated":  "2026-12-14T04:24:17-08:00",
-    "commit":  "9b86fa92e2",
+    "generated":  "2026-12-14T11:58:25-08:00",
+    "commit":  "5b2e7d7904",
     "uncommitted":  [
-                        "test/win32/build-fresh-guard.ps1",
-                        "test/win32/lib/BuildFresh.ps1"
+                        "test/win32/build-fresh-guard.ps1"
                     ],
     "files":  {
-                  "test/win32/build-fresh-guard.ps1":  "bab8b1f2ae915f87ce43dd4cc2e536a37e1cfd65f2f68194fd4e6ab9d4b5db29",
+                  "test/win32/build-fresh-guard.ps1":  "d31d436e599cf8a0e7439d874fc40ac2c82092c07ae1b68b6cab37507aff9051",
                   "test/win32/lib/BuildFresh.ps1":  "269dde099792524f368ff553a02d5c9cafa7ad55c94f7cfe6f37b8725d387d5a",
                   "test/win32/lib/BuildMode.ps1":  "2b7b8c0a3932d0c74daec49c94d03fac934568bdf5da38e582400f2f9fde5ca8"
               },
     "code":  {
-                 "test/win32/build-fresh-guard.ps1":  "code1:0d0b7729768fffe4aea8bd13c48fdb21a8bbbd78943ee7445b3e06ce0169d197",
+                 "test/win32/build-fresh-guard.ps1":  "code1:485233f0de8f6dfebccac3cf85f92274717854ced4415e5af6a07b7596ca572d",
                  "test/win32/lib/BuildFresh.ps1":  "code1:906535e7cb14b4da7dec0c95677e6d95a0f05056d2e5bfa1f493ff20d8c2c034",
                  "test/win32/lib/BuildMode.ps1":  "code1:aea42d57bc39055d127ce55051150a9dd4e697cbd41918f5ce0e9d2b03461dd7"
              }

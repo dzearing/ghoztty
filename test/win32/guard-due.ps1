@@ -220,6 +220,38 @@ try {
     Check 'C11 and N/A is not silent (a typo''d row still says so)' `
         ($r.Text -notmatch 'GUARD CURRENT crash-first-chance') $r.Text
 
+    # T3292: a teeth fixture another audit plants for the length of its run
+    # (`zz-...`, `zzz-...`) is never part of a row's map. scripts\githooks\* is
+    # a bare wildcard in the go-loop row, so the planted name DOES match a glob
+    # here - exactly the acceptance-parallel shape that stamped one and then
+    # read DUE (`removed`) once the planter cleaned up.
+    New-Item -ItemType Directory -Force -Path (Join-Path $Fixture 'scripts\githooks') | Out-Null
+    Set-FixtureFile 'scripts\githooks\zz-t3292-teeth-fixture.ps1' "# planted by another audit`n"
+    Set-FixtureFile 'scripts\githooks\zzz-t3292-teeth.ps1' "# planted by another audit`n"
+    $r = Invoke-Due check -Guard 'go-loop'
+    Check 'C12 a planted zz-/zzz- fixture matching a glob is not reported as new' `
+        ($r.Exit -eq 0 -and $r.Text -notmatch 'zz-t3292' -and $r.Text -notmatch 'zzz-t3292') "exit=$($r.Exit): $($r.Text)"
+    $r = Invoke-Due update -Guard 'go-loop'
+    $stampText = [System.IO.File]::ReadAllText((Join-Path $Fixture 'test\win32\go-loop-guard.stamp.json'))
+    Check 'C13 a green run beside a planted fixture does not stamp it' `
+        ($stampText -notmatch 'zz-t3292' -and $stampText -notmatch 'zzz-t3292') $stampText
+    Remove-Item -LiteralPath (Join-Path $Fixture 'scripts\githooks') -Recurse -Force
+    $r = Invoke-Due check -Guard 'go-loop'
+    Check 'C14 so the planter cleaning up leaves the row CURRENT, not DUE (removed)' `
+        ($r.Exit -eq 0 -and $r.Text -notmatch 'removed') "exit=$($r.Exit): $($r.Text)"
+    # Negative control: the exclusion is the prefix, not the directory - an
+    # ordinary file in the same wildcard is still new.
+    New-Item -ItemType Directory -Force -Path (Join-Path $Fixture 'scripts\githooks') | Out-Null
+    Set-FixtureFile 'scripts\githooks\pre-commit' "# a real hook`n"
+    $r = Invoke-Due check -Guard 'go-loop'
+    Check 'C15 an ordinary file in the same glob is still DUE as new' `
+        ($r.Exit -eq 1 -and $r.Text -match 'new\s+scripts/githooks/pre-commit') "exit=$($r.Exit): $($r.Text)"
+    Remove-Item -LiteralPath (Join-Path $Fixture 'scripts\githooks') -Recurse -Force
+    # And the prefix is free in the real repo: nothing tracked starts with it.
+    $trackedZz = @(& git -C $Repo ls-files 2>$null | Where-Object { (Split-Path $_ -Leaf) -match '^zz+-' })
+    Check 'C16 no tracked file in the repo carries the transient-fixture prefix' `
+        ($trackedZz.Count -eq 0) ($trackedZz -join ', ')
+
     $r = Invoke-Due check -Guard 'no-such-harness'
     Check 'C9 an unknown guard name is an error, not a pass' `
         ($r.Exit -eq 2 -and $r.Text -match 'unknown guard') "exit=$($r.Exit): $($r.Text)"
