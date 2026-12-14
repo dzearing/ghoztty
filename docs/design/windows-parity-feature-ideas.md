@@ -971,3 +971,12 @@ as the digest that showed them.
 - Drop a link onto a header to open it there (drag a URL or path from output onto a pane header, it opens as a viewer tab in that place)
 - A warning before the disk fills (banner when the sessions/history drive runs low, naming what uses the space)
 - Undo history survives a restart (new angle on layout undo: the last few layout moves are saved with the session)
+
+## 2026-12-14
+
+- Hover a pane tab to peek at it (a small live picture of a background pane-header tab on hover)
+- A background tab wears its banner's colour (new angle on banner dots: a pane-header tab takes its pane's status colour)
+- Pick several tabs and move them together (Ctrl+click pane tabs, then drag the group or close them at once)
+- Middle-click a pane tab to close it (new angle on middle-click close: pane-header tabs, busy tabs still ask)
+- An update checks for room first (space for the new and old copy before downloading, says how much it needs)
+- A web page keeps up when its window changes monitor (a viewer page re-lays out in the same frame on a scale change)
