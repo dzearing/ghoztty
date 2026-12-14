@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-14T01:43:55-08:00",
-    "commit":  "e4edf6253e",
+    "generated":  "2026-12-14T04:27:53-08:00",
+    "commit":  "9b86fa92e2",
     "uncommitted":  [
-                        "test/win32/drag-stall.ps1"
+                        "test/win32/build-fresh-guard.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -63,7 +63,7 @@
                   "test/win32/blade-shadow.ps1":  "24aec3a03835aba41b00fddd5cf0857f8e2506d6743b763d9ca5a5ef1b0aea79",
                   "test/win32/body-complete-audit.ps1":  "9593707492fd8afd721955b88aa112993a86c31d27a00d812cc922050cbe1200",
                   "test/win32/build-cache.ps1":  "dc93ce018868197f8b28d9ae4bbe6f9441c8e13048104ebb32377589bede4875",
-                  "test/win32/build-fresh-guard.ps1":  "f6a0b90ce18aa9b4c5c87ea5cbb43a8e587974cf508808000840cc3e76dc5a24",
+                  "test/win32/build-fresh-guard.ps1":  "bab8b1f2ae915f87ce43dd4cc2e536a37e1cfd65f2f68194fd4e6ab9d4b5db29",
                   "test/win32/build-locked-artifact.ps1":  "92e89275b3d3344394334033f8690665a9cfea67cf52b54ae00823ef5d17e71e",
                   "test/win32/build-mode-guard.ps1":  "6225bc63303cdb33b02587a5f9f0311c59ae1f427e01687bce7412818a952377",
                   "test/win32/caller-anchor.ps1":  "6c5ce12b4624feb742eba828395db41c9959e3875db60a481e5ce4c92584a299",

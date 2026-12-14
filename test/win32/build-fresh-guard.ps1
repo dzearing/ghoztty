@@ -424,6 +424,49 @@ foreach ($s in @('divider-flicker', 'divider-ghost', 'frame-lab', 'translucent-w
 }
 Assert "I8 every live script that films the app announces its exe (missing: $($iMissing -join ', '))" ($iMissing.Count -eq 0)
 
+# ============================================================================
+"== J: release notes are embedded in the exe, so they hold the code mark (T3268)"
+# ============================================================================
+# src\build\GhosttyReleaseNotes.zig @embedFile's every release-notes JSON. On
+# 2026-11-19 a notes commit landed after the build, the runner said BUILD
+# FRESH, and agent-upgrade J5a failed on an exe with no notes for the version.
+$fxJ = New-FixtureRepo 'j'
+foreach ($d in @('release-notes\client', 'release-notes\agent', 'release-notes\windows\client')) {
+    New-Item -ItemType Directory -Force (Join-Path $fxJ.Root $d) | Out-Null
+}
+$jAgent = Join-Path $fxJ.Root 'release-notes\agent\1.55.10.json'
+$jWin = Join-Path $fxJ.Root 'release-notes\windows\client\1.55.11.json'
+$jReadme = Join-Path $fxJ.Root 'release-notes\README.md'
+Set-Content -LiteralPath $jAgent -Value '{}' -Encoding ascii
+Set-Content -LiteralPath $jWin -Value '{}' -Encoding ascii
+Set-Content -LiteralPath $jReadme -Value '# docs' -Encoding ascii
+foreach ($f in @($jAgent, $jWin, $jReadme)) { Set-Age $f 240 }
+Set-Age (Join-Path $fxJ.Root 'src\main.zig') 120
+Set-Age $fxJ.Exe 60
+Reset-FreshCache
+Assert "J1 notes older than the exe leave it fresh" `
+    ((Test-GhozttyFreshBuild -Exe $fxJ.Exe -Repo $fxJ.Root).Fresh)
+
+Set-Age $jAgent 5
+Reset-FreshCache
+$jStale = Test-GhozttyFreshBuild -Exe $fxJ.Exe -Repo $fxJ.Root
+$jCond = (-not $jStale.Fresh)
+if ($NegativeControl) { $script:negReached = $true; $jCond = -not $jCond }
+Assert "J2 a release-notes JSON landed after the build reads as stale" $jCond
+Assert "J3 naming the notes file that holds the mark" ($jStale.HighWaterPath -like '*1.55.10.json')
+
+Set-Age $jAgent 240
+Set-Age $jWin 5
+Reset-FreshCache
+Assert "J4 the Windows notes overlay counts too (T3171's tree)" `
+    ((Get-GhozttySourceHighWater -Repo $fxJ.Root).Path -like '*windows\client\1.55.11.json')
+
+Set-Age $jWin 240
+Set-Age $jReadme 1
+Reset-FreshCache
+Assert "J5 the notes README is docs, not embedded, and does not raise the mark" `
+    ((Test-GhozttyFreshBuild -Exe $fxJ.Exe -Repo $fxJ.Root).Fresh)
+
 ""
 if ($NegativeControl -and -not $script:negReached) {
     Assert "NEGATIVE CONTROL never reached its inverted assertion" $false

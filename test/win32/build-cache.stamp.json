@@ -1,10 +1,10 @@
 {
     "guard":  "build-cache",
     "script":  "test/win32/build-cache.ps1",
-    "generated":  "2026-12-13T10:23:34-08:00",
-    "commit":  "4d664a4eb6",
+    "generated":  "2026-12-14T04:28:19-08:00",
+    "commit":  "9b86fa92e2",
     "uncommitted":  [
-                        "scripts/build-cache.ps1"
+                        "test/win32/lib/BuildFresh.ps1"
                     ],
     "files":  {
                   "scripts/build-cache.ps1":  "9535658e28f275b0c72565e784e3228b15a3d719789f0ddd1b0c068731823acc",
@@ -14,7 +14,7 @@
                   "scripts/lib/BuildCache.ps1":  "14dd97677fbcf5fdc56626b738642e1760a404a04bc2f66dbdc6468d7e0810ff",
                   "scripts/lib/HardDelete.ps1":  "78ca1c0b521f9ae991e6b8f5304eb2a4e30a7a8ef1e3ba93839de8b740ea88b2",
                   "test/win32/build-cache.ps1":  "dc93ce018868197f8b28d9ae4bbe6f9441c8e13048104ebb32377589bede4875",
-                  "test/win32/lib/BuildFresh.ps1":  "8ef3d35b374882e3e7538823ec18773a0a84ddf63de421bf7d291a7f8a08f23a"
+                  "test/win32/lib/BuildFresh.ps1":  "269dde099792524f368ff553a02d5c9cafa7ad55c94f7cfe6f37b8725d387d5a"
               },
     "code":  {
                  "scripts/build-cache.ps1":  "code1:217728800507e4a77b3d6c1f42943ebf7850fba7a4688b7ad1decc8b6bed6726",
@@ -24,6 +24,6 @@
                  "scripts/lib/BuildCache.ps1":  "code1:9d73f1cec1e6b3b94fb3626b7382c1a6faea67313233e0435faee897a3a8f988",
                  "scripts/lib/HardDelete.ps1":  "code1:f77048e94c5dd08f39759e800c0335b025498a07dc245a28775db20c79801a61",
                  "test/win32/build-cache.ps1":  "code1:48df8b67ffe1595eef043f60496214aa194a219f0e14020fe126a48bd1291a56",
-                 "test/win32/lib/BuildFresh.ps1":  "code1:5bff1e27e4835bcf0b2a4a95d4d9c3e7d253770831ae5b60240db35a7d41e35e"
+                 "test/win32/lib/BuildFresh.ps1":  "code1:906535e7cb14b4da7dec0c95677e6d95a0f05056d2e5bfa1f493ff20d8c2c034"
              }
 }

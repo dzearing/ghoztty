@@ -48,6 +48,8 @@
 # `build.zig`, `build.zig.zon`, and everything under `src\` EXCEPT `*.md` (a
 # docs-only edit builds the same bytes) and `src\apprt\gtk\` (Linux's frontend,
 # which this exe cannot contain). 1258 files, ~17ms, cached per process.
+# Plus every `release-notes\**\*.json` (T3268): the build embeds them as the
+# "What's new" data, so a notes commit changes the exe's bytes.
 #
 # BUILD-GRAPH SOURCES ARE COVERED BY A BUILD HAVING RUN (T1564)
 #
@@ -179,6 +181,20 @@ function Get-GhozttySourceHighWater {
             if (Test-GhozttyBuildGraphSource -Relative $f.Substring($prefixLen)) {
                 if ($t -gt $graphTime) { $graphTime = $t; $graphPath = $f }
             } elseif ($t -gt $newestTime) { $newestTime = $t; $newestPath = $f }
+        }
+        # T3268: the release notes are compiled into the exe too -
+        # src\build\GhosttyReleaseNotes.zig @embedFile's every
+        # release-notes\{client,agent}\*.json and release-notes\windows\... -
+        # so a notes commit changes the exe's bytes and holds the CODE mark.
+        # Every Windows release lands one, and before this the runner said
+        # BUILD FRESH over an exe without the new version's "What's new".
+        $notesDir = Join-Path $root 'release-notes'
+        if ([System.IO.Directory]::Exists($notesDir)) {
+            foreach ($f in [System.IO.Directory]::EnumerateFiles($notesDir, '*.json', 'AllDirectories')) {
+                $count++
+                $t = [System.IO.File]::GetLastWriteTimeUtc($f)
+                if ($t -gt $newestTime) { $newestTime = $t; $newestPath = $f }
+            }
         }
         foreach ($name in @('build.zig', 'build.zig.zon')) {
             $p = Join-Path $root $name
