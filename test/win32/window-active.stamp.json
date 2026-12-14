@@ -1,13 +1,13 @@
 {
     "guard":  "window-active",
     "script":  "test/win32/window-active.ps1",
-    "generated":  "2026-11-22T04:40:08-08:00",
-    "commit":  "a50885b21",
+    "generated":  "2026-12-14T07:51:21-08:00",
+    "commit":  "186b7f50a6",
     "uncommitted":  [
-                        "test/win32/window-active.ps1"
+                        "src/apprt/win32/window_active.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/window_active.zig":  "9c82c52ed63a12a6670d7d1dd891f8f59c504ce50811e3a65620f647e787f944",
+                  "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "test/win32/window-active.ps1":  "1e8da7c61ec9ca7ddc6019092ab0187d4c2b069cd3e780e1afbac64edad27f43"
               },
     "code":  {
