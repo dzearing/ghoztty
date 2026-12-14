@@ -17,7 +17,8 @@
 #
 #   A1  filling the scrollback grew private bytes by >= 8 MB (the meter sees
 #       the scrollback at all - the precondition for A2 meaning anything)
-#   A2  the clear gave back >= 8 MB of it (FULL - CLEARED)
+#   A2  the clear gave back >= 4 MB of it (FULL - CLEARED; ~8 when it
+#       works, ~0 when the pool keeps the pages - T3271 sets the bar between)
 #   A3  the pane still works afterwards: a fresh marker echoes and reads back
 #   B1  the app survived; B2 the GUI never showed on the interactive desktop
 #
@@ -143,12 +144,35 @@ try {
     Start-Sleep -Seconds 2
     $cleared = Get-SettledPriv $appPid 'cleared'
 
+    # T3271: the A2 bar is the MIDPOINT between the two outcomes, not the
+    # top of the good one. Measured 2026-12-14 (7 runs): a clear gives back
+    # 8.1-8.4 MB alone and beside CPU burners, and a kept scrollback (the
+    # negative control) gives back 0.0. The old 8 MB bar sat 0.1-0.4 MB
+    # under every good reading, so any unrelated allocation landing between
+    # FULL and CLEARED flipped it (one parallel run read 4.3). 4 MB still
+    # fails a pool that keeps half the scrollback.
+    #
+    # And a short reading is re-read before it is judged: if the decommit
+    # has not shown in private bytes yet (a loaded box), the lowest settled
+    # reading over the next ~20 s counts. A kept scrollback never drops, so
+    # the negative control stays red. Every reading is printed.
+    $gaveBar = 4
+    $readings = @($cleared)
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((($full - $cleared) -lt $gaveBar) -and ((Get-Date) -lt $deadline)) {
+        Start-Sleep -Seconds 2
+        $again = Get-SettledPriv $appPid 'cleared-reread'
+        $readings += $again
+        if ($again -lt $cleared) { $cleared = $again }
+    }
+
     $grew = [math]::Round($full - $base, 1)
     $gave = [math]::Round($full - $cleared, 1)
     Write-Host ''
     Write-Host ("private MB: base {0}  full {1}  cleared {2}  (fill +{3}, clear -{4})" -f $base, $full, $cleared, $grew, $gave)
+    if ($readings.Count -gt 1) { Write-Host ("cleared readings (MB, in order): {0}" -f ($readings -join ', ')) }
     Assert ($grew -ge 8) "A1 filling the scrollback grew private bytes by >= 8 MB (+$grew MB)"
-    Assert ($gave -ge 8) "A2 clearing the scrollback gave back >= 8 MB (-$gave MB)"
+    Assert ($gave -ge $gaveBar) "A2 clearing the scrollback gave back >= $gaveBar MB (-$gave MB; a kept scrollback gives back ~0, a cleared one ~8)"
 
     # The marker lives only in the file, never on the typed command line, so
     # the shell's echo of the command cannot satisfy the wait (T1143).

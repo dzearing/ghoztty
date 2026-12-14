@@ -1,19 +1,19 @@
 {
     "guard":  "scrollback-clear-memory",
     "script":  "test/win32/scrollback-clear-memory.ps1",
-    "generated":  "2026-11-26T18:23:10-08:00",
-    "commit":  "bf91cdf74d",
+    "generated":  "2026-12-14T06:46:32-08:00",
+    "commit":  "df1ec11306",
     "uncommitted":  [
-                        "test/win32/lib/ProcessMemory.ps1"
+                        "test/win32/scrollback-clear-memory.ps1"
                     ],
     "files":  {
                   "src/terminal/page_pool.zig":  "af51da0cb5a255915a0af68d5ae0cc75b176c045e05b77106df4d7e0cc66f555",
                   "src/terminal/PageList.zig":  "e42a0f3067b95b70e3a0f622c0e32014f24aa09029a3154882dff34b05d7a282",
-                  "test/win32/lib/ProcessMemory.ps1":  "ac3b89e8511ead1936ce2fefb03a093aff5c43956cdddd202cc03eadc4e76863",
-                  "test/win32/scrollback-clear-memory.ps1":  "0f59364844f35fb40cf91f4c3015eb274e7c35b6f26ef7d8aaa58616c9375082"
+                  "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
+                  "test/win32/scrollback-clear-memory.ps1":  "6a16a164eb3e43ed14cec034cb78f63b252465524305168b54ea58c33ee2d325"
               },
     "code":  {
-                 "test/win32/lib/ProcessMemory.ps1":  "code1:8b914efb9df95d05273bb39dcba0682d099a37feaf9f4df29035232955e55ff9",
-                 "test/win32/scrollback-clear-memory.ps1":  "code1:f0b4dd940e6fcb88623abdb681184f2a3c4809c54363e73c46fe3663958e7d5d"
+                 "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f",
+                 "test/win32/scrollback-clear-memory.ps1":  "code1:09d53dc42b0c1440994d04ae88ad42293b8c62f9e440597cf7e926a17a18a899"
              }
 }
