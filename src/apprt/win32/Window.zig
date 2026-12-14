@@ -4017,7 +4017,10 @@ pub fn setPaneSidebarWidth(self: *Window, dip: f32) void {
         // T4298: the terminals hold their grid while the edge moves - the
         // cards follow it and each grid reflows once, at a rest or the
         // release - instead of every program taking a resize per step.
-        self.sidebar_edge_dragging = true;
+        if (!self.sidebar_edge_dragging) {
+            self.sidebar_edge_dragging = true;
+            self.syncViewerDragFade();
+        }
         self.noteDragMotion();
         self.comp_drag_sidebar_pending = true;
         if (self.compDragMove()) return;
@@ -4083,6 +4086,7 @@ pub fn paneSidebarDragEnded(self: *Window) void {
     if (self.sidebar_edge_dragging) {
         self.sidebar_edge_dragging = false;
         self.syncDragHolds(false);
+        self.syncViewerDragFade();
     }
     self.reportDragCost("sidebar");
 }
@@ -14855,6 +14859,7 @@ fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pane_st
             log.info("pane grid glides for the sidebar column: cards={d} strips={d}", .{ next.len, next.strips_len });
             self.markGlideDesk();
             self.stack_slide = next;
+            self.syncViewerDragFade();
             self.stack_slide_column = true;
             self.stack_slide_column_t0 = null;
             self.orderStackCards(tree, grid);
@@ -14891,6 +14896,7 @@ fn planStackSlide(self: *Window, tree: SplitTree(PaneView), grid: *const pane_st
             if (next.active()) {
                 self.markGlideDesk();
                 self.stack_slide = next;
+                self.syncViewerDragFade();
                 self.orderStackCards(tree, grid);
                 self.armGlideSnaps(tree);
                 // A fold that interrupts a glide under way starts a glide too
@@ -15281,12 +15287,46 @@ fn releaseIdleSnapshots(self: *Window, tab: usize) void {
     }
 }
 
+/// While a motion carries panes through the window tree, a viewer whose page
+/// and address band are both composition visuals has its host window faded
+/// to alpha 1 (T4074): DWM sometimes shows the host's window-tree move a
+/// compose before the commit that moves the visuals, and the host's own band
+/// then shows a step ahead of the page. Put back when the motion ends.
+/// `GHOZTTY_VIEWER_DRAG_FADE=0` opts out. Every tab, so a pane is never left
+/// faded behind a tab switch. Callers go through `syncViewerDragFade`.
+fn fadeViewerHosts(self: *Window, on: bool) void {
+    if (on and !viewer_comp.dragFadeEnabled()) return;
+    for (0..self.tab_count) |tab| {
+        var it = self.tab_trees[tab].iterator();
+        while (it.next()) |entry| {
+            const v = entry.view.viewer() orelse continue;
+            if (on and tab != self.active_tab) continue;
+            v.setDragFade(on);
+        }
+    }
+}
+
+/// The motions that move a viewer's host through the window tree (T4345):
+/// a divider drag (T4074), the pane sidebar's edge drag, and a stack glide
+/// (a fold, an unfold, the grid gliding for the sidebar column). The host
+/// stays faded while ANY of them runs - a glide that outlives the divider
+/// drag that started it keeps it faded until it lands - and is shown again
+/// once none does. Each begin and end asks; a repeat is a no-op per viewer.
+fn viewerDragFadeWanted(self: *const Window) bool {
+    return self.dragging_split or self.sidebar_edge_dragging or self.stack_slide != null;
+}
+
+fn syncViewerDragFade(self: *Window) void {
+    self.fadeViewerHosts(self.viewerDragFadeWanted());
+}
+
 fn endStackSlide(self: *Window) void {
     self.restStackSlide();
     // The pass that lands it reports what the glide moved (T2571).
     const was_sliding = self.stack_slide != null;
     if (was_sliding) self.glide_moves_report = true;
     self.stack_slide = null;
+    if (was_sliding) self.syncViewerDragFade();
     self.stack_slide_column_t0 = null;
     self.releaseColumnCommitHold();
     // Ended from inside a tick, the tick reports once its own cost is in.
@@ -15511,24 +15551,6 @@ pub fn dropSidebarColumn(self: *Window) void {
 /// a pane lands while still held and the pass's end releases it - the
 /// motion's last size is applied once, not once before the pass and again
 /// after it.
-/// Across a divider drag, a viewer whose page and address band are both
-/// composition visuals has its host window faded to alpha 1 (T4074): DWM
-/// sometimes shows the host's window-tree move a compose before the commit
-/// that moves the visuals, and the host's own band then shows a step ahead
-/// of the page. Put back when the drag ends. `GHOZTTY_VIEWER_DRAG_FADE=0`
-/// opts out. Every tab, so a pane is never left faded behind a tab switch.
-fn fadeViewerHosts(self: *Window, on: bool) void {
-    if (on and !viewer_comp.dragFadeEnabled()) return;
-    for (0..self.tab_count) |tab| {
-        var it = self.tab_trees[tab].iterator();
-        while (it.next()) |entry| {
-            const v = entry.view.viewer() orelse continue;
-            if (on and tab != self.active_tab) continue;
-            v.setDragFade(on);
-        }
-    }
-}
-
 fn syncDragHolds(self: *Window, comptime acquire_only: bool) void {
     const gesturing = self.holdGesturing();
     const glide_resizing = if (self.stack_slide) |*s| s.resize else false;
@@ -20536,7 +20558,7 @@ fn startDividerDrag(self: *Window, handle: SplitTree(PaneView).Node.Handle, layo
     // boundaries to positions the layout never puts them at.
     self.drag_node_len = if (region != null) self.snapshotDragNodes() else 0;
     self.beginDividerRowDrag(handle);
-    self.fadeViewerHosts(true);
+    self.syncViewerDragFade();
     // Held hover: the band must not drop back to rest the instant it is
     // grabbed, and mid-drag the pointer routinely leaves the band.
     self.hover_split = handle;
@@ -21557,7 +21579,7 @@ fn endDividerDrag(self: *Window) void {
     self.divider_drag_ending = false;
     if (self.stack_slide == null) self.releaseDragRegions();
     self.compDragEnd("divider");
-    self.fadeViewerHosts(false);
+    self.syncViewerDragFade();
     // Nothing left moving: the terminals take their size (T2459).
     self.syncDragHolds(false);
     self.reportDragCost("divider");

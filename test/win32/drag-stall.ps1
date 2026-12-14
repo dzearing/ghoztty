@@ -801,6 +801,14 @@ try {
     if ($NegativeControl) { $svOk = -not $svOk }
     Assert $svOk ("sidebar edge + viewer, knob on: the sidebar model carried the viewer page with a moving edge " +
         "($(if ($svl) { "pages=$($svl.Pages) moving=$($svl.Moving)" } else { 'no viewers line' }))")
+    # T4345: the edge drag moves the same host through the window tree as a
+    # divider drag does, so the host is faded across it too - and shown again.
+    $svf = $sv.Fade
+    $svfOk = ($svf.Faded -ge 1 -and $svf.Shown -eq $svf.Faded)
+    if ($NegativeControl) { $svfOk = -not $svfOk }
+    Assert $svfOk "sidebar edge + viewer, knob on: the viewer host was faded for the edge drag and shown again after it (faded=$($svf.Faded) shown=$($svf.Shown))"
+    $shf = $r['sidebar-viewer-hwnd'].Fade
+    Assert ($shf.Faded -eq 0) "sidebar edge + viewer, knob off (the control): a child-window page's host is never faded (faded=$($shf.Faded))"
     if ($stalled) {
         $svadv = ($null -ne $svt -and $svt.TicksInStall -ge $minTicks -and $svt.WritesInStall -ge ($svt.TicksInStall - 2) -and $svt.WritesInStall -gt 0)
         $svadvLabel = ("sidebar edge + viewer, knob on: the panes and the page kept following the edge through the stall - " +
