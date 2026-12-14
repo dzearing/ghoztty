@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-13T18:46:41-08:00",
-    "commit":  "8daa5bba6f",
+    "generated":  "2026-12-13T18:55:23-08:00",
+    "commit":  "20643190fb",
     "uncommitted":  [
-                        "test/win32/relaunch-attach.ps1"
+
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -410,7 +410,7 @@
                   "test/win32/rearrange-viewer.ps1":  "ee522f1930125af3207f34809aaf274f7d85e981e312a7cf575e1580d4c6a9ff",
                   "test/win32/rearrange-window-drop.ps1":  "31a055d1be52f86c2392f3375920d2c55e2b3f99a05f7bd78155f88b3853e964",
                   "test/win32/registration-sites.ps1":  "316819d2f57f2eb51849bc1f87d1e5a347d654da1692a55591a4e8e270bc5fa3",
-                  "test/win32/relaunch-attach.ps1":  "ab57194944d0aa5a915d14d12b774e961487b7dec492a6f9e07d2b9848157c61",
+                  "test/win32/relaunch-attach.ps1":  "196cb65a024fefa0fbface2fef6cbbd478ae67628ace9eef69c6046871e4fc79",
                   "test/win32/relaunch-guard.ps1":  "36646dcf48c6956acfe72cf6fd61f22d097789692135fcf10845f81cb0b52299",
                   "test/win32/relay-account.ps1":  "e43a1894e4d633cfe5d687eb21839f9e3e82e79da68420497157d659d97dbfb4",
                   "test/win32/relay-signin-live.ps1":  "94bad10f442e2ce59e55993c5b9b0691bdeb86f58f41dccb4b1b62f3fe4c6d61",
