@@ -21,7 +21,7 @@
 #      timeout.
 #   B: the skew. The SAME binary made to advertise an older HELLO
 #      (GHOSTTY_AGENT_SUPPRESS_CAPS=open_failed) must degrade to exactly the
-#      pre-T469 behavior - the generic message after the timeout - with no hang
+#      pre-T469 behavior - the timeout message after the 10 s wait - with no hang
 #      and no garbling. This is the "old agent + new app" half of the contract,
 #      reproduced on box instead of only in a unit test.
 #
@@ -274,15 +274,26 @@ Assert "B the GUI came up" ($appPid -ne 0)
 if ($appPid -ne 0) {
     $null = Wait-Leaves 'b0' 1 60
     # The old path: silence, then the client's own 10 s timeout, then the
-    # generic paint. Allowed 30 s so a slow box reads as slow, not as a hang.
-    $r = Measure-PaneMessage 't469skew' 'b' 'non-functional' 30
-    Assert "B the pane still comes up with the pre-T469 message (no hang)" $r.hit
+    # timeout paint. Allowed 30 s so a slow box reads as slow, not as a hang.
+    # Since T3252 (d5f1e5e930) that paint is the open-timeout notice ("did not
+    # answer within 10 seconds", open_failed_notice.zig) rather than the generic
+    # "non-functional" text; either one is the timeout road (T3264).
+    $r = Measure-PaneMessage 't469skew' 'b' 'did not answer within|non-functional' 30
+    Assert "B the pane still comes up with the timeout message (no hang)" $r.hit
+    if (-not $r.hit) {
+        # T3264: a miss is only diagnosable from what the pane DID say.
+        Say "   pane text after $($r.ms) ms:"
+        foreach ($l in (($r.text -split "`r?`n") | Where-Object { $_.Trim() } | Select-Object -Last 15)) { Say "     | $l" }
+    }
     if ($r.hit) {
         Say "   (fallback message appeared after $($r.ms) ms)"
         # Proof it really took the OLD road rather than the new one: this arm is
-        # the timeout path, so it must be slow AND must not carry the new text.
+        # the timeout path, so it must be slow, must blame the timeout, and must
+        # NOT carry what only an OPEN_FAILED refusal can say (arm A's text).
         Assert "B it took the timeout road (>= 5 s, got $($r.ms) ms)" ($r.ms -ge 5000)
-        Assert "B it is the generic message, not the T469 one" ($r.text -notmatch 'could not start a shell')
+        Assert "B it blames the timeout" ($r.text -match 'Timeout|did not answer within')
+        Assert "B it is not the T469 refusal (no cap reason, no agent counts)" `
+            (($r.text -notmatch 'maximum number') -and ($r.text -notmatch 'live=\d+/\d+'))
     }
     # Nothing garbled the link: the app is still answering IPC about its windows.
     $tree = Get-List 'b-final'

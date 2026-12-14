@@ -1,0 +1,16 @@
+{
+    "guard":  "agent-open-refused",
+    "script":  "test/win32/agent-open-refused.ps1",
+    "generated":  "2026-12-13T20:54:28-08:00",
+    "commit":  "2b0657da4f",
+    "uncommitted":  [
+                        "test/win32/agent-open-refused.ps1"
+                    ],
+    "files":  {
+                  "src/termio/open_failed_notice.zig":  "709aba3d06eb0a956a167b00dde2231439d7f7dd43535bad8d2eb36811019d8e",
+                  "test/win32/agent-open-refused.ps1":  "72bc932a08aa4d74493c0dcc105db6b0d66919ac00c533035557a1b1f71f5cac"
+              },
+    "code":  {
+                 "test/win32/agent-open-refused.ps1":  "code1:a4b1f6743e44f488d2fca2db448a4d306820e9903891e5410c43f96d9c741a77"
+             }
+}
