@@ -34,6 +34,19 @@
 #      maximized layout has settled (a late layout or a focus landing on a
 #      blade would bring it back out)
 #
+# T3240 adds the two fold shapes that arm left out, both in `wc` - the lead
+# window of the relaunch, so it is restored first and the others are paced in
+# behind it:
+#   - a DOWN (column) stack Q / d1 / d2, folded by a real drag of the Q|d1
+#     divider almost to the column's foot: d1 and d2 are blades, Q on show
+#   - a SECOND tab R | t1, t1 folded by a real drag, then left behind the
+#     first tab (`previous_tab`), so the app quits with a blade in a tab that
+#     is not the one on show
+# D/E (and F under -AgentHandoff) judge both shapes beside wb's row, and
+#   G) opening the background tab after the relaunch shows R alone with t1
+#      still a blade - the tab nobody looked at during the restore kept its
+#      fold too
+#
 # -NegativeControl skips the drag: claim D must then fail (every pane on
 # show), proving the harness can tell a restored blade from no blade.
 #
@@ -121,8 +134,14 @@ function Stop-RepoInstances {
 # bound to the `quit` action, the updater's own exit path; no confirmation, so
 # the quit is never held by a dialog nobody on the test desktop can answer.
 $quitKey = 'F9'
+# No CLI verb opens or switches a window tab; posted chords do, on the test
+# desktop (the hidden-window-memory.ps1 way).
+$newTabKey = 'F7'
+$prevTabKey = 'F8'
+$nextTabKey = 'F11'
 $appArgs = @('--config-default-files=false', '--session-persistence=true', '--macos-pane-style=flat',
-    '--confirm-close-surface=false', "--keybind=ctrl+shift+f9=quit")
+    '--confirm-close-surface=false', "--keybind=ctrl+shift+f9=quit",
+    "--keybind=ctrl+shift+f7=new_tab", "--keybind=ctrl+shift+f8=previous_tab", "--keybind=ctrl+shift+f11=next_tab")
 
 function Start-App([string]$StdErr, [string]$With = $exe) {
     $app = Start-OnTestDesktop -Exe $With -Arguments $appArgs -KeepWindowPlacement -StdErr $StdErr
@@ -143,17 +162,108 @@ function Get-VisiblePanes([IntPtr]$top) {
     return @(Get-TermPanes $top | Where-Object Visible | Sort-Object Left)
 }
 
-# The window holding the P | s1 | v row: the only one with two terminals.
-function Find-BladeWindow([int]$timeoutSec = 30) {
+# The window holding the P | s1 | v row. In setup, before wc exists, it is the
+# only one with two terminals; once wc holds its column and second tab, wb is
+# the MAXIMIZED one (-Zoomed), which only wb ever is.
+function Find-BladeWindow([int]$timeoutSec = 30, [switch]$Zoomed) {
     $deadline = (Get-Date).AddSeconds($timeoutSec)
     do {
         foreach ($w in @(Get-AppWindows)) {
             $h = [IntPtr]$w.Hwnd
+            if ($Zoomed -and -not (Test-TestWindowZoomed -Window $h)) { continue }
             if (@(Get-TermPanes $h).Count -ge 2) { return $h }
         }
         Start-Sleep -Milliseconds 400
     } while ((Get-Date) -lt $deadline)
     return [IntPtr]::Zero
+}
+
+# wc after the relaunch, by the window title it was opened with: a folded
+# pane and a tab behind may have no terminal HWND at all, so no count of
+# them tells wc from the startup window. The pinned title is saved with the
+# window and comes back with it.
+$wcTitle = 'T3240-wc'
+function Find-ColumnWindow([int]$timeoutSec = 30) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    do {
+        foreach ($w in @(Get-AppWindows)) {
+            $h = [IntPtr]$w.Hwnd
+            if ([string](Get-TestWindowText -Window $h) -match [regex]::Escape($wcTitle)) { return $h }
+        }
+        Start-Sleep -Milliseconds 400
+    } while ((Get-Date) -lt $deadline)
+    return [IntPtr]::Zero
+}
+
+# The visible terminals of a column, top to bottom.
+function Get-VisibleRows([IntPtr]$top) {
+    return @(Get-TermPanes $top | Where-Object Visible | Sort-Object Top)
+}
+
+# A real divider drag (pointer down / ten moves / up) on the test desktop.
+function Invoke-DividerDrag([IntPtr]$top, [int]$x0, [int]$y0, [int]$x1, [int]$y1) {
+    [void](Send-TestMouse -Window $top -Target $top -X $x0 -Y $y0 -Action down -HoldMs 0)
+    Start-Sleep -Milliseconds 150 # settle: gesture pacing - a hand pauses after the press, the drag is not waiting on anything
+    $steps = 10
+    for ($i = 1; $i -le $steps; $i++) {
+        $x = [int]($x0 + ($x1 - $x0) * $i / $steps)
+        $y = [int]($y0 + ($y1 - $y0) * $i / $steps)
+        [void](Send-TestMouse -Window $top -Target $top -X $x -Y $y -Action move -HoldMs 0)
+        Start-Sleep -Milliseconds 60
+    }
+    Start-Sleep -Milliseconds 300 # settle: gesture pacing - the pointer rests at the drop point before the release
+    [void](Send-TestMouse -Window $top -Target $top -X $x1 -Y $y1 -Action up -HoldMs 0)
+    # Every caller then waits on the fold itself (Wait-Shown / Wait-Until).
+}
+
+# Poll a condition until it holds or the time runs out; returns whether it held.
+function Wait-Until([scriptblock]$Condition, [int]$timeoutSec = 10) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    do {
+        if (& $Condition) { return $true }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+    return [bool](& $Condition)
+}
+
+# One tab's leaves from `+list --json`, as Name / Viewer / Focused /
+# Minimized / Stashed, plus whether that tab is the one on show.
+function Get-TabLeaves([string]$Target, [int]$Tab) {
+    $raw = (& $exe +list --json 2>$null) -join "`n"
+    $out = New-Object System.Collections.ArrayList
+    try { $doc = $raw | ConvertFrom-Json } catch { return [pscustomobject]@{ Selected = $false; Leaves = @() } }
+    $walk = {
+        param($node)
+        if ($null -eq $node) { return }
+        if ($node.type -eq 'leaf') {
+            $t = $node.terminal
+            [void]$out.Add([pscustomobject]@{
+                    Name = [string]$t.name; Viewer = ($t.type -eq 'viewer')
+                    Focused = [bool]$t.focused; Minimized = ($t.minimized -eq $true); Stashed = ($t.stashed -eq $true)
+                })
+        } else {
+            & $walk $node.left
+            & $walk $node.right
+        }
+    }
+    $selected = $false
+    $win = @($doc.data.windows | Where-Object { $_.target -eq $Target })
+    if ($win.Count -eq 1) {
+        $tabs = @($win[0].tabs | ForEach-Object { $_ })
+        $t = @($tabs | Where-Object { [int]$_.index -eq $Tab })
+        if ($t.Count -eq 1) { $selected = [bool]$t[0].selected; & $walk $t[0].splits }
+    }
+    return [pscustomobject]@{ Selected = $selected; Leaves = $out.ToArray(); Tabs = $(if ($win.Count -eq 1) { @($win[0].tabs).Count } else { 0 }) }
+}
+
+function Wait-TabLeaves([string]$Target, [int]$Tab, [int]$n, [int]$timeoutSec = 30) {
+    $deadline = (Get-Date).AddSeconds($timeoutSec)
+    do {
+        $r = Get-TabLeaves $Target $Tab
+        if (@($r.Leaves).Count -eq $n) { return $r }
+        Start-Sleep -Milliseconds 400
+    } while ((Get-Date) -lt $deadline)
+    return (Get-TabLeaves $Target $Tab)
 }
 
 function Wait-Shown([IntPtr]$top, [int]$n, [int]$timeoutSec = 20) {
@@ -225,6 +335,29 @@ function Assert-Blades([string]$claim, [IntPtr]$top) {
     Assert ($p.Count -eq 1 -and $p[0].Focused) "${claim}: P holds the caret"
     Assert (@($leaves | Where-Object { $_.Minimized -and $_.Focused }).Count -eq 0) "${claim}: no blade holds the caret"
     Assert ($shown.Count -eq 1) "${claim}: exactly one terminal HWND is on show in wb (got $($shown.Count))"
+}
+
+# T3240, wc: tab 0 the column q / d1 / d2 with d1 and d2 blades and q on show
+# with the caret; tab 1 (behind it) R | t1 with t1 a blade.
+function Assert-WcFolds([string]$claim, [IntPtr]$top) {
+    $col = Wait-TabLeaves 'wc' 0 3
+    $bg = Wait-TabLeaves 'wc' 1 2
+    $shown = @(Wait-Shown $top 1 8)
+    Say ("      wc tab 0{0}: {1}; tab 1{2}: {3}; {4} terminal HWND(s) visible" -f $(if ($col.Selected) { '*' } else { '' }), (Format-Leaves $col.Leaves),
+        $(if ($bg.Selected) { '*' } else { '' }), (Format-Leaves $bg.Leaves), $shown.Count)
+    $cl = @($col.Leaves)
+    Assert ($col.Tabs -eq 2 -and $cl.Count -eq 3 -and @($bg.Leaves).Count -eq 2) "${claim}: wc came back with both tabs, three panes in the column and two behind (tabs $($col.Tabs), $($cl.Count) + $(@($bg.Leaves).Count))"
+    Assert ($col.Selected -and -not $bg.Selected) "${claim}: the column's tab is the one on show, the other still behind it"
+    $q = @($cl | Where-Object { $_.Name -eq 'q' })
+    $d = @($cl | Where-Object { $_.Name -eq 'd1' -or $_.Name -eq 'd2' })
+    Assert ($d.Count -eq 2 -and @($d | Where-Object Minimized).Count -eq 2) "${claim}: d1 and d2 are still blades - the DOWN stack's fold survived"
+    Assert ($q.Count -eq 1 -and -not $q[0].Minimized -and $q[0].Focused) "${claim}: q is the column's pane on show and holds the caret"
+    $t1 = @($bg.Leaves | Where-Object { $_.Name -eq 't1' })
+    $r = @($bg.Leaves | Where-Object { $_.Name -ne 't1' })
+    Assert ($t1.Count -eq 1 -and $t1[0].Minimized) "${claim}: t1 is still a blade in the tab behind - the background tab's fold survived"
+    Assert ($r.Count -eq 1 -and -not $r[0].Minimized) "${claim}: R is the background tab's pane on show"
+    Assert (@(@($cl) + @($bg.Leaves) | Where-Object { $_.Minimized -and $_.Focused }).Count -eq 0) "${claim}: no blade in wc holds the caret"
+    Assert ($shown.Count -eq 1) "${claim}: exactly one terminal HWND is on show in wc (got $($shown.Count))"
 }
 
 function Read-Manifest { if (Test-Path $script:manifest) { [System.IO.File]::ReadAllText($script:manifest) } else { '' } }
@@ -307,13 +440,77 @@ try {
     if ($before.Count -ne 4) { Write-TestAssertedNothing -Reason "wb never reported four panes (got $($before.Count))" }
     Assert (@($before | Where-Object { $_.Name -eq 'x' -and $_.Stashed }).Count -eq 1) 'setup: x is stashed'
     Assert (@($before | Where-Object Minimized).Count -eq 0) 'setup: all three fit side by side in the maximized wb - nothing minimized by want of room'
-    & $exe +new-window --target=wc | Out-Null
+    & $exe +new-window --target=wc --name=q "--title=$wcTitle" | Out-Null
     Start-Sleep -Milliseconds 1200
-    & $exe +new-window --target=wc --focus | Out-Null
-    Start-Sleep -Milliseconds 800
     $wins = @(Get-AppWindows)
     Assert ($wins.Count -eq 3) "setup: three windows on show (got $($wins.Count))"
     $wc = @($wins | Where-Object { [IntPtr]$_.Hwnd -ne $main -and [IntPtr]$_.Hwnd -ne $wb } | ForEach-Object { [IntPtr]$_.Hwnd })[0]
+    if ($null -eq $wc) { Write-TestAssertedNothing -Reason 'the wc window never opened' }
+    $wcDpi = [int](Get-TestWindowDpi -Window $wc); if ($wcDpi -le 0) { $wcDpi = 96 }
+    $wcScale = $wcDpi / 96.0
+    Assert ((Find-ColumnWindow 5) -eq $wc) "setup: wc is found by its pinned title ('$wcTitle'), the way D finds it after the relaunch"
+
+    # ---- A2 (T3240): wc's second tab R | t1, t1 folded, then left behind ------
+    Say '== A2: wc tab 2 (R | t1): fold t1 with a real drag, then go back to tab 1'
+    $q0 = @(Get-VisiblePanes $wc)[0]
+    [void](Send-TestKeys -Window $wc -Target ([IntPtr]$q0.Hwnd) -Key $newTabKey -Modifiers ctrl, shift)
+    [void](Wait-Until { $r = Get-TabLeaves 'wc' 1; $r.Selected -and @($r.Leaves).Count -eq 1 })
+    & $exe +split --target=wc --direction=right --name=t1 | Out-Null
+    $t2 = @(Wait-Shown $wc 2)
+    $tabSetup = Get-TabLeaves 'wc' 1
+    Say ("      wc tab 1{0}: {1}" -f $(if ($tabSetup.Selected) { '*' } else { '' }), (Format-Leaves $tabSetup.Leaves))
+    if ($t2.Count -ne 2 -or -not $tabSetup.Selected -or @($tabSetup.Leaves).Count -ne 2) {
+        Write-TestAssertedNothing -Reason "wc's second tab never came up as R | t1 on show (visible $($t2.Count), selected $($tabSetup.Selected), leaves $(@($tabSetup.Leaves).Count))"
+    }
+    $wcr = Get-TestWindowRect -Window $wc
+    $gr = $wcr.Right - ($t2[0].Left - $wcr.Left)
+    $tx0 = [int](($t2[0].Right + $t2[1].Left) / 2)
+    $ty = [int](($t2[0].Top + $t2[0].Bottom) / 2)
+    $tx1 = [int]($gr - (Get-TestChromeDip -Dip 40 -Scale $wcScale))
+    Say ("      R|t1 divider at x={0}, dragged to x={1} (grid right {2})" -f $tx0, $tx1, $gr)
+    if (-not $NegativeControl) {
+        Invoke-DividerDrag $wc $tx0 $ty $tx1 $ty
+        [void](Wait-Until { @((Get-TabLeaves 'wc' 1).Leaves | Where-Object Minimized).Count -ge 1 } 5)
+    }
+    $tAfter = Get-TabLeaves 'wc' 1
+    Say ("      after release: +list {0}" -f (Format-Leaves $tAfter.Leaves))
+    if (-not $NegativeControl) {
+        Assert (@($tAfter.Leaves | Where-Object { $_.Name -eq 't1' -and $_.Minimized }).Count -eq 1) 'A2: the drag folded t1 into a blade in wc''s second tab'
+    }
+    $shownT = @(Get-VisiblePanes $wc)[0]
+    [void](Send-TestKeys -Window $wc -Target ([IntPtr]$shownT.Hwnd) -Key $prevTabKey -Modifiers ctrl, shift)
+    [void](Wait-Until { (Get-TabLeaves 'wc' 0).Selected })
+    $back = Get-TabLeaves 'wc' 0
+    Assert ($back.Selected) 'A2: wc is back on its first tab - the folded one is now BEHIND it'
+
+    # ---- A3 (T3240): wc's first tab becomes the column q / d1 / d2, folded down --
+    Say '== A3: wc tab 1 (q / d1 / d2): fold d1 and d2 with a real drag down'
+    & $exe +split --pane=q --direction=down --name=d1 | Out-Null
+    & $exe +split --pane=d1 --direction=down --name=d2 | Out-Null
+    [void](Wait-Until { @(Get-VisibleRows $wc).Count -eq 3 })
+    $c3 = @(Get-VisibleRows $wc)
+    if ($c3.Count -ne 3) { Write-TestAssertedNothing -Reason "wc's column never came up three high (got $($c3.Count))" }
+    $wcr = Get-TestWindowRect -Window $wc
+    # The grid's foot is inset from the frame by the same margin as its sides.
+    $gb = $wcr.Bottom - ($c3[0].Left - $wcr.Left)
+    $cx = [int](($c3[0].Left + $c3[0].Right) / 2)
+    # The gutter is the 6 DIP right under the upper pane: the space between it
+    # and the lower terminal is mostly the lower pane's HEADER, and a press
+    # there drags the pane, not the divider.
+    $cy0 = [int]($c3[0].Bottom + (Get-TestChromeDip -Dip 3 -Scale $wcScale))
+    $cy1 = [int]($gb - (Get-TestChromeDip -Dip 40 -Scale $wcScale))
+    Say ("      q|d1 divider at y={0}, dragged to y={1} (grid foot {2})" -f $cy0, $cy1, $gb)
+    if (-not $NegativeControl) { Invoke-DividerDrag $wc $cx $cy0 $cx $cy1 }
+    $cShown = @(Wait-Shown $wc 1 5)
+    $cAfter = Get-TabLeaves 'wc' 0
+    Say ("      after release: {0} terminal(s) on show; +list {1}" -f $cShown.Count, (Format-Leaves $cAfter.Leaves))
+    if (-not $NegativeControl) {
+        Assert (@($cAfter.Leaves | Where-Object { ($_.Name -eq 'd1' -or $_.Name -eq 'd2') -and $_.Minimized }).Count -eq 2) 'A3: the drag down folded d1 and d2 into blades'
+        Assert ($cShown.Count -eq 1) "A3: one terminal on show in wc (got $($cShown.Count))"
+    }
+
+    & $exe +new-window --target=wc --focus | Out-Null
+    Start-Sleep -Milliseconds 800
 
     # ---- A: a real divider drag folds s1 and v --------------------------------
     Say '== A: drag the P|s1 divider almost to the row''s end'
@@ -328,19 +525,7 @@ try {
     $y = [int](($c2[0].Top + $c2[0].Bottom) / 2)
     $xEnd = [int]($gridRight - (Get-TestChromeDip -Dip 100 -Scale $scale))
     Say ("      divider at x={0}, dragged to x={1} (grid right {2})" -f $x0, $xEnd, $gridRight)
-    if (-not $NegativeControl) {
-        [void](Send-TestMouse -Window $wb -Target $wb -X $x0 -Y $y -Action down -HoldMs 0)
-        Start-Sleep -Milliseconds 150
-        $steps = 10
-        for ($i = 1; $i -le $steps; $i++) {
-            $x = [int]($x0 + ($xEnd - $x0) * $i / $steps)
-            [void](Send-TestMouse -Window $wb -Target $wb -X $x -Y $y -Action move -HoldMs 0)
-            Start-Sleep -Milliseconds 60
-        }
-        Start-Sleep -Milliseconds 300
-        [void](Send-TestMouse -Window $wb -Target $wb -X $xEnd -Y $y -Action up -HoldMs 0)
-        Start-Sleep -Milliseconds 800
-    }
+    if (-not $NegativeControl) { Invoke-DividerDrag $wb $x0 $y $xEnd $y }
     $a = @(Wait-Shown $wb 1 5)
     $aLeaves = @(Get-BladeLeaves)
     Say ("      after release: {0} terminal(s) on show; +list {1}" -f $a.Count, (Format-Leaves $aLeaves))
@@ -358,13 +543,17 @@ try {
     } while ($text -notmatch $rowsRe -and (Get-Date) -lt $deadline)
     if (-not $NegativeControl) {
         Assert ($text -match $rowsRe) 'B: the manifest gained a collapsed row (pane_stack.rows) within the save debounce'
+        # T3240: wb's row, wc's column and wc's background tab - three tabs carry one.
+        $deadline = (Get-Date).AddSeconds(8)
+        while (([regex]::Matches($text, $rowsRe)).Count -lt 3 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300; $text = Read-Manifest }
+        Assert (([regex]::Matches($text, $rowsRe)).Count -eq 3) "B: three tabs carry a collapse - wb's row, wc's column and wc's background tab (got $(([regex]::Matches($text, $rowsRe)).Count))"
     }
     Assert (([regex]::Matches($text, '"maximized"\s*:\s*true')).Count -ge 1) 'B: the manifest records wb maximized'
 
     # ---- C: the updater's quit ------------------------------------------------
     Say '== C: quit through the quit action (the updater''s exit path)'
     $proc = Get-Process -Id $script:app.Pid -ErrorAction SilentlyContinue
-    $wcPane = @(Get-TermPanes $wc)[0]
+    $wcPane = @(Get-VisiblePanes $wc)[0]
     [void](Send-TestKeys -Window $wc -Target ([IntPtr]$wcPane.Hwnd) -Key $quitKey -Modifiers ctrl, shift)
     $exited = $false
     if ($proc) { $exited = $proc.WaitForExit(20000) }
@@ -374,6 +563,7 @@ try {
     Assert (([regex]::Matches($text, '"tabs"')).Count -eq 3) "C: the manifest the quit left holds three windows (got $(([regex]::Matches($text, '"tabs"')).Count))"
     if (-not $NegativeControl) {
         Assert ($text -match $rowsRe) 'C: ...and still carries the collapsed row'
+        Assert (([regex]::Matches($text, $rowsRe)).Count -eq 3) "C: ...all three of them, the background tab's included (got $(([regex]::Matches($text, $rowsRe)).Count))"
     }
     Copy-Item $script:manifest (Join-Path $root 'manifest-after-quit.json') -ErrorAction SilentlyContinue
 
@@ -402,18 +592,22 @@ try {
     $deadline = (Get-Date).AddSeconds(30)
     while ((Get-WindowCount) -lt 3 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 400 }
     Assert ((Get-WindowCount) -eq 3) "D: all three windows came back (got $(Get-WindowCount))"
-    $wb2 = Find-BladeWindow
+    $wb2 = Find-BladeWindow -Zoomed
     if ($wb2 -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'the relaunch never rebuilt wb' }
+    $wc2 = Find-ColumnWindow
+    if ($wc2 -eq [IntPtr]::Zero) { Write-TestAssertedNothing -Reason 'the relaunch never rebuilt wc' }
     Start-Sleep -Milliseconds 1500
     $paced = @(Select-String -Path $err2 -Pattern "paced window '" -ErrorAction SilentlyContinue)
     Assert ($paced.Count -eq 2) "D: the log names two paced windows - wb came in behind the first (got $($paced.Count))"
     Assert (Test-TestWindowZoomed -Window $wb2) 'D: wb came back maximized'
     Assert-Blades 'D' $wb2
+    Assert-WcFolds 'D' $wc2
 
     # ---- E: after the pacer and the maximized layout settle ----------------------
     Say '== E: a few seconds later'
     Start-Sleep -Seconds 4
     Assert-Blades 'E' $wb2
+    Assert-WcFolds 'E' $wc2
 
     if ($AgentHandoff) {
         # ---- F: the handoff really happened under that restore ---------------
@@ -445,7 +639,21 @@ try {
         Start-Sleep -Seconds 3
         Assert ((Get-WindowCount) -eq 3) "F3 all three windows are still there after the handoff (got $(Get-WindowCount))"
         Assert-Blades 'F' $wb2
+        Assert-WcFolds 'F' $wc2
     }
+
+    # ---- G (T3240): the tab nobody looked at during the restore ---------------
+    Say '== G: open wc''s background tab'
+    $gPane = @(Get-VisiblePanes $wc2)[0]
+    if ($gPane) { [void](Send-TestKeys -Window $wc2 -Target ([IntPtr]$gPane.Hwnd) -Key $nextTabKey -Modifiers ctrl, shift) }
+    [void](Wait-Until { (Get-TabLeaves 'wc' 1).Selected })
+    $g = Get-TabLeaves 'wc' 1
+    $gShown = @(Wait-Shown $wc2 1 6)
+    Say ("      wc tab 1{0}: {1}; {2} terminal HWND(s) visible" -f $(if ($g.Selected) { '*' } else { '' }), (Format-Leaves $g.Leaves), $gShown.Count)
+    Assert ($g.Selected) 'G: the second tab is now the one on show'
+    Assert (@($g.Leaves | Where-Object { $_.Name -eq 't1' -and $_.Minimized }).Count -eq 1) 'G: t1 is still a blade once its tab is on show'
+    Assert (@($g.Leaves | Where-Object { $_.Name -ne 't1' -and -not $_.Minimized -and $_.Focused }).Count -eq 1) 'G: R is on show and holds the caret'
+    Assert ($gShown.Count -eq 1) "G: exactly one terminal HWND is on show in wc (got $($gShown.Count))"
     Complete-TestBody
 } catch {
     $script:fail++
@@ -485,5 +693,7 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 
 Say ''
 # The handoff arm adds F0-F5 and a third Assert-Blades (8 claims): 14 more.
-$minPass = if ($AgentHandoff) { 48 } else { 34 }
+# T3240 adds setup (1), A2 (2), A3 (2), B/C (2), wc's 8 claims in D and E,
+# and G (4): 27 more, plus another 8 for the handoff arm's F.
+$minPass = if ($AgentHandoff) { 83 } else { 61 }
 Write-TestVerdict -Label 'T3213 SESSION BLADES UPDATE' -Pass $script:pass -Fail $script:fail -MinPass $minPass

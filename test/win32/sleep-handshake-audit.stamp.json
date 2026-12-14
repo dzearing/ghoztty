@@ -1,14 +1,14 @@
 {
     "guard":  "sleep-handshake",
     "script":  "test/win32/sleep-handshake-audit.ps1",
-    "generated":  "2026-12-12T07:23:12-08:00",
-    "commit":  "c29749227f",
+    "generated":  "2026-12-13T16:54:18-08:00",
+    "commit":  "3121c5a293",
     "uncommitted":  [
                         "test/win32/sleep-handshake-audit.baseline.json"
                     ],
     "files":  {
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
-                  "test/win32/sleep-handshake-audit.baseline.json":  "68ec9a09c3a9aef733f0638742c9a3282a46920ca2da70dbd4260f3156989b6c",
+                  "test/win32/sleep-handshake-audit.baseline.json":  "c23b80d0e4c907ecf66ea30001cb08d83c295604e52fd49838ad4eff0baf068a",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c"
               },
     "code":  {
