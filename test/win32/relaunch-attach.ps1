@@ -23,8 +23,23 @@
 #      pane comes back attached to its own session (same ids), shows no error,
 #      answers input, and the log carries no transport failure. A retry the app
 #      makes on its own is allowed; a pane left showing the error is not.
+#   C. (T3256) A and B quit by KILLING the app. C quits the way a person does:
+#      the app's own `quit` action (the tray's Quit / a quit keybinding, and
+#      the updater's exit path), which runs the app's shutdown - the final
+#      layout write and the detach of every session - and exits on its own.
+#      Same layout, same oracles as A: the process exits without a kill, the
+#      agent kept all six sessions, and the relaunch brings every one back,
+#      attached, clean, live, with no transport line in the log.
+#   D. (T3256) The OTHER "close it completely": the title-bar close on every
+#      window (WM_SYSCOMMAND SC_CLOSE). On Windows that is not a quit: closing
+#      a window ENDS its panes' sessions (T89e, the documented contract) and
+#      the app stays resident with no window (`quit-after-last-window-closed`
+#      is off here). So the oracles are the contract's: every window closes,
+#      the app stays up, the six sessions end, and opening Ghoztty again (a
+#      second launch, which hands over to the resident app) gives a window
+#      whose pane is a NEW session, clean and live - never a restored error.
 #
-# `-NegativeControl` inverts the "no error text" arms (A6, B8) so a run that
+# `-NegativeControl` inverts the "no error text" arms (A6, B8, C8, D7) so a run that
 # scores this build as SHOWING the error is available on demand; those arms -
 # and nothing else - go red.
 #
@@ -233,9 +248,9 @@ function Test-PaneLiveRetry([string]$target, [string]$tag, [int]$attempts = 4, [
 # Launch with a state dir of its own; wait for IPC + the first pane. Returns the
 # app pid (0 on failure).
 # persistence: on (default) - a relaunch re-attaching every pane is the subject.
-function Start-App([string]$state, [string]$title, [string]$stderr, [int]$timeoutSec = 60) {
+function Start-App([string]$state, [string]$title, [string]$stderr, [int]$timeoutSec = 60, [string[]]$extraArgs = @()) {
     $env:LOCALAPPDATA = $state
-    $launchArgs = @('--window-width=100', '--window-height=30')
+    $launchArgs = @('--window-width=100', '--window-height=30') + @($extraArgs)
     if ($title) { $launchArgs = @("--title=$title") + $launchArgs }
     # persistence: on (default) - the relaunch has to RESTORE what the first launch left.
     if ($stderr) { [void](Start-OnTestDesktop -Exe $Exe -Arguments $launchArgs -StdErr $stderr) }
@@ -281,6 +296,38 @@ function Wait-ManifestSids([string]$state, [int]$want, [int]$timeoutSec = 15) {
     }
     return 0
 }
+
+# The app's visible top-level terminal windows on the test desktop.
+function Get-AppWindows([int]$appPid) {
+    if ($appPid -le 0) { return , @() }
+    return , @(Get-TestWindows -ProcessId $appPid -Class 'GhozttyWindow' | Where-Object Visible)
+}
+
+# Liveness for a pane with no name (Test-PaneLive reads by name): type an echo
+# into it by pane id and require the token back twice - the typed command line
+# and its output.
+function Test-PaneLiveById([string]$id, [string]$tag, [int]$attempts = 4) {
+    for ($i = 1; $i -le $attempts; $i++) {
+        $tok = "rlat$tag$i" + (Get-Random -Minimum 10000 -Maximum 99999)
+        $sendRc = Run-Cli "+send-keys --target=$id echo Space $tok Enter" "$tmp\live-$tag$i.txt" 15
+        $deadline = (Get-Date).AddSeconds(15)
+        while ((Get-Date) -lt $deadline) {
+            $text = Read-Pane ([pscustomobject]@{ name = $null; id = $id }) "live-$tag$i"
+            if ($null -ne $text -and ([regex]::Matches($text, [regex]::Escape($tok))).Count -ge 2) { return $true }
+            Start-Sleep -Milliseconds 700
+        }
+        $sent = ([string](Out-Text "$tmp\live-$tag$i.txt")).Trim()
+        $tail = [string]$text
+        if ($tail.Length -gt 120) { $tail = $tail.Substring($tail.Length - 120) }
+        Say "    (liveness ${tag}${i}: send rc=$sendRc said '$sent'; pane ends '$tail')"
+    }
+    return $false
+}
+
+# C quits through the `quit` binding action, bound to a chord nothing else
+# uses (the session-blades-update.ps1 way): no CLI verb quits the app.
+$quitKey = 'F9'
+$quitArgs = @('--keybind=ctrl+shift+f9=quit')
 
 try {
     New-Item -ItemType Directory -Force $tmp | Out-Null
@@ -422,6 +469,135 @@ try {
     }
     $logB = Find-TransportLogLines $stateB @($errB)
     Assert "B10 the app logged no transport failure on bring-up ($($logB.Count): $(($logB | Select-Object -First 2) -join ' | '))" ($logB.Count -eq 0)
+
+    Stop-Everything
+    Remove-Item env:GHOZTTY_AGENT_HANDOFF_FORCE -ErrorAction SilentlyContinue
+    Remove-Item env:GHOZTTY_AGENT_HANDOFF_INTERVAL_MS -ErrorAction SilentlyContinue
+
+    # ========================================================================
+    Say "== C: six panes, two windows - GRACEFUL quit (the app's own quit action), relaunch"
+    # ========================================================================
+    $agentC = Join-Path $agentDir 'c\ghoztty-agent.exe'
+    New-Item -ItemType Directory -Force (Split-Path $agentC) | Out-Null
+    Copy-Item -LiteralPath $AgentExe -Destination $agentC -Force
+    $env:GHOSTTY_LOCAL_AGENT_BIN = $agentC
+    $stateC = Join-Path $root 'state-c'
+    New-Item -ItemType Directory -Force (Get-GhozttyAgentStateDir -Root $stateC) | Out-Null
+
+    $appC = Start-App $stateC 't3256c' "$tmp\c-launch-err.txt" 60 $quitArgs
+    Assert 'C1 premise: the app is up and answering IPC' ($appC -gt 0)
+    if ($appC -le 0) { Write-TestVerdict -Label 'RELAUNCH-ATTACH' -Pass $script:passes -Fail $script:failures -Skipped $script:skipped }
+    Build-Layout 'rc' 'c'
+    $leavesC = Wait-Layout 'c-pre' 2 6 60
+    $sidsC = @($leavesC | ForEach-Object { [string]$_.session_id } | Sort-Object -Unique)
+    Assert "C2 premise: two windows / six DISTINCT agent-backed panes before the quit (got $($leavesC.Count))" ($leavesC.Count -eq 6 -and $sidsC.Count -eq 6)
+    Assert 'C3 premise: the manifest holds all six before the quit' ((Wait-ManifestSids $stateC 6 15) -ge 6)
+
+    $winsC = Get-AppWindows $appC
+    Assert "C4 premise: the app shows its windows on the test desktop (got $($winsC.Count))" ($winsC.Count -ge 1)
+    $procC = Get-Process -Id $appC -ErrorAction SilentlyContinue
+    if ($winsC.Count -ge 1) {
+        $hC = [IntPtr]$winsC[0].Hwnd
+        $paneC = @(Get-TestChildWindows -Window $hC -Class 'GhozttyTerminal' | Where-Object Visible) | Select-Object -First 1
+        $tgtC = if ($null -ne $paneC) { [IntPtr]$paneC.Hwnd } else { [IntPtr]::Zero }
+        [void](Send-TestKeys -Window $hC -Target $tgtC -Key $quitKey -Modifiers ctrl, shift)
+    }
+    $exitedC = $false
+    if ($procC) { $exitedC = $procC.WaitForExit(30000) }
+    Assert 'C5 the app exited ON ITS OWN after the quit action (no kill)' $exitedC
+    if (-not $exitedC) { Stop-AppOnly }
+    $aliveC = Alive-Ids (Get-Sessions 'c-down')
+    Assert 'C6 the graceful quit KEPT all six sessions (detached, not closed)' (
+        @($sidsC | Where-Object { $aliveC -contains $_ }).Count -eq 6)
+    Assert 'C6b the layout the quit wrote still holds all six' ((Wait-ManifestSids $stateC 6 5) -ge 6)
+
+    $errC = "$tmp\c-relaunch-err.txt"
+    $appC2 = Start-App $stateC $null $errC 60
+    Assert 'C7 the relaunched app answers IPC' ($appC2 -gt 0)
+    $leavesC2 = Wait-Layout 'c-post' 2 6 60
+    $sidsC2 = @($leavesC2 | ForEach-Object { [string]$_.session_id } | Sort-Object -Unique)
+    Assert "C7b both windows and all six panes came back (got $($leavesC2.Count))" ($leavesC2.Count -eq 6)
+    Assert 'C7c each pane is attached to the SAME session it had (ATTACH, not a fresh OPEN)' (
+        $sidsC2.Count -eq 6 -and @($sidsC | Where-Object { $sidsC2 -contains $_ }).Count -eq 6)
+    $dirtyC = Get-DirtyPanes $leavesC2 'c'
+    $dirtyText = ($dirtyC.GetEnumerator() | ForEach-Object { "$($_.Key)=[$($_.Value)]" }) -join ' '
+    if ($NegativeControl) {
+        Assert "C8 a restored pane shows the IO-thread error (inverted) $dirtyText" ($dirtyC.Count -gt 0)
+    } else {
+        Assert "C8 no restored pane shows an IO-thread error or bring-up failure notice $dirtyText" ($dirtyC.Count -eq 0)
+    }
+    foreach ($n in 1..5) {
+        Assert "C9.$n restored pane rc$n is LIVE after the graceful quit" (Test-PaneLiveRetry "rc$n" "C$n")
+    }
+    $logC = Find-TransportLogLines $stateC @($errC)
+    Assert "C10 the app logged no transport failure on bring-up ($($logC.Count): $(($logC | Select-Object -First 2) -join ' | '))" ($logC.Count -eq 0)
+
+    Stop-Everything
+
+    # ========================================================================
+    Say "== D: close EVERY window from its title bar, then open Ghoztty again"
+    # ========================================================================
+    $agentD = Join-Path $agentDir 'd\ghoztty-agent.exe'
+    New-Item -ItemType Directory -Force (Split-Path $agentD) | Out-Null
+    Copy-Item -LiteralPath $AgentExe -Destination $agentD -Force
+    $env:GHOSTTY_LOCAL_AGENT_BIN = $agentD
+    $stateD = Join-Path $root 'state-d'
+    New-Item -ItemType Directory -Force (Get-GhozttyAgentStateDir -Root $stateD) | Out-Null
+
+    $appD = Start-App $stateD 't3256d' "$tmp\d-launch-err.txt"
+    Assert 'D1 premise: the app is up and answering IPC' ($appD -gt 0)
+    if ($appD -le 0) { Write-TestVerdict -Label 'RELAUNCH-ATTACH' -Pass $script:passes -Fail $script:failures -Skipped $script:skipped }
+    Build-Layout 'rd' 'd'
+    $leavesD = Wait-Layout 'd-pre' 2 6 60
+    $sidsD = @($leavesD | ForEach-Object { [string]$_.session_id } | Sort-Object -Unique)
+    Assert "D2 premise: two windows / six DISTINCT agent-backed panes before the close (got $($leavesD.Count))" ($leavesD.Count -eq 6 -and $sidsD.Count -eq 6)
+
+    $winsD = Get-AppWindows $appD
+    Assert "D2b premise: both windows are on the test desktop (got $($winsD.Count))" ($winsD.Count -eq 2)
+    foreach ($w in $winsD) { [void](Send-TestSysCommand -Window ([IntPtr]$w.Hwnd) -Command 'close') }
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline -and (Get-AppWindows $appD).Count -gt 0) { Start-Sleep -Milliseconds 300 }
+    $leftD = (Get-AppWindows $appD).Count
+    Assert "D3 every window closed from its title bar (no confirmation held one open; $leftD left)" ($leftD -eq 0)
+    Assert 'D4 the app stays resident with no window (quit-after-last-window-closed is off on Windows)' (Test-Alive $appD)
+
+    # A non-last window's close is undoable for `undo-timeout` (5 s) before its
+    # sessions end; poll past it.
+    $stillD = @()
+    $deadline = (Get-Date).AddSeconds(30)
+    do {
+        $aliveD = Alive-Ids (Get-Sessions 'd-closed')
+        $stillD = @($sidsD | Where-Object { $aliveD -contains $_ })
+        if ($stillD.Count -eq 0) { break }
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+    Assert "D5 closing the windows ENDED their six sessions (T89e contract; $($stillD.Count) still alive)" ($stillD.Count -eq 0)
+
+    # Opening Ghoztty again: a second launch, which the resident app takes.
+    $errD = "$tmp\d-reopen-err.txt"
+    # persistence: on (default) - the reopen is handed to the resident app, whose persistence is the subject.
+    [void](Start-OnTestDesktop -Exe $Exe -Arguments @('--window-width=100', '--window-height=30') -StdErr $errD)
+    $leavesD2 = Wait-Layout 'd-post' 1 1 60
+    Assert "D6 opening Ghoztty again shows one window with one agent-backed pane (got $($leavesD2.Count))" ($leavesD2.Count -eq 1)
+    $deadline = (Get-Date).AddSeconds(10)
+    while ((Get-Date) -lt $deadline -and (Get-TestApps).Count -gt 1) { Start-Sleep -Milliseconds 300 }
+    Assert 'D6b the resident app took the reopen (one app process, the same one)' (
+        (Get-TestApps).Count -eq 1 -and (Test-Alive $appD))
+    $sidD2 = if ($leavesD2.Count -ge 1) { [string]$leavesD2[0].session_id } else { '' }
+    Assert 'D6c the new pane is a NEW session, not one of the six that were closed' (
+        $sidD2 -ne '' -and $sidsD -notcontains $sidD2)
+    $dirtyD = Get-DirtyPanes $leavesD2 'd'
+    $dirtyText = ($dirtyD.GetEnumerator() | ForEach-Object { "$($_.Key)=[$($_.Value)]" }) -join ' '
+    if ($NegativeControl) {
+        Assert "D7 the reopened pane shows the IO-thread error (inverted) $dirtyText" ($dirtyD.Count -gt 0)
+    } else {
+        Assert "D7 the reopened pane shows no IO-thread error or bring-up failure notice $dirtyText" ($dirtyD.Count -eq 0)
+    }
+    $idD2 = if ($leavesD2.Count -ge 1) { [string]$leavesD2[0].id } else { '' }
+    Assert 'D8 the reopened pane is LIVE: input reaches the shell and output returns' (
+        $idD2 -ne '' -and (Test-PaneLiveById $idD2 'D'))
+    $logD = Find-TransportLogLines $stateD @($errD)
+    Assert "D9 the app logged no transport failure ($($logD.Count): $(($logD | Select-Object -First 2) -join ' | '))" ($logD.Count -eq 0)
 
     Complete-TestBody
 } finally {
