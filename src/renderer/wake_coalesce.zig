@@ -11,12 +11,19 @@
 //!
 //! - a producer (`request`) sets the flag and notifies only when it was CLEAR,
 //!   so N requests with no wakeup in between cost one notify;
-//! - the renderer (`consume`) clears the flag at the top of its wakeup
-//!   callback, BEFORE it drains the mailbox or reads the terminal. Any output
-//!   parsed after that point finds the flag clear and notifies again, so the
-//!   frame for it is never lost. Clearing after the read would open exactly
-//!   the window a frozen pane needs (T40: a lost wakeup is a pane that stops
-//!   repainting until something else wakes it).
+//! - the renderer (`consume`) clears the flag when it starts BUILDING a
+//!   frame, BEFORE that frame reads the terminal. Any output parsed after
+//!   that point finds the flag clear and notifies again, so the frame for it
+//!   is never lost. Clearing after the read would open exactly the window a
+//!   frozen pane needs (T40: a lost wakeup is a pane that stops repainting
+//!   until something else wakes it).
+//! - a renderer that is woken but builds nothing - its pane is hidden, or the
+//!   pace cap holds the frame for a timer - leaves the flag SET (T3298).
+//!   Clearing it at the top of every wakeup, as T3061 first did, let a
+//!   background-tab flood wake the thread once per output batch for nothing.
+//!   The flag is a promise that a frame is still coming, and both of those
+//!   keep it: the pace timer builds one, and becoming visible arrives by its
+//!   own wakeup and builds one.
 //!
 //! Both sides use an acq_rel swap: the renderer's clear reads the producer's
 //! set and so synchronizes with it, which orders the producer's terminal

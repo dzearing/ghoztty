@@ -1,16 +1,16 @@
 {
     "guard":  "gl-device-lost",
     "script":  "test/win32/gl-device-lost.ps1",
-    "generated":  "2026-12-10T14:21:27-08:00",
-    "commit":  "4ec7138f14",
+    "generated":  "2026-12-14T13:59:34-08:00",
+    "commit":  "1939a1e860",
     "uncommitted":  [
-                        "src/apprt/win32/WindowPresenter.zig"
+                        "src/renderer/Thread.zig"
                     ],
     "files":  {
                   "src/apprt/win32/WindowPresenter.zig":  "fa487f2d0dbfedffef0d59b6e1bf034371380950e01a8f034234e2a72b293872",
                   "src/renderer/gl_robust.zig":  "901dfecf6a198a8953111ace2e335371e2b78a5d5cf1e4cde9adc4413bebb1f3",
                   "src/renderer/OpenGL.zig":  "460a5721b54ab824e7040e828c0936952c61695af94dc57288daf690232e972e",
-                  "src/renderer/Thread.zig":  "12bd9976a2bd4f380d96d4df91d610ea320f55cdb9d91ff66849ae25cf6af10e",
+                  "src/renderer/Thread.zig":  "01bfe5c33443cdb6936e98cdd66919787b720cd5fce5005a2123f3991e121186",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787"
               },
     "code":  {

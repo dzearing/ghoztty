@@ -52,8 +52,9 @@ pub const StreamHandler = struct {
     /// (IOCP xev.Async copies lose notifications).
     renderer_wakeup: *xev.Async,
 
-    /// Coalesces `queueRender` (T3061): set while a wakeup is on its way and
-    /// cleared by the renderer when it wakes. See renderer/wake_coalesce.zig.
+    /// Coalesces `queueRender` (T3061): set while a wakeup or a frame is on its
+    /// way and cleared by the renderer when it builds a frame (T3298). See
+    /// renderer/wake_coalesce.zig.
     renderer_wakeup_pending: ?*wake_coalesce.Pending = null,
 
     /// The default cursor state. This is used with CSI q. This is

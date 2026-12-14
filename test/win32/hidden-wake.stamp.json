@@ -1,0 +1,19 @@
+{
+    "guard":  "hidden-wake",
+    "script":  "test/win32/hidden-wake.ps1",
+    "generated":  "2026-12-14T14:22:22-08:00",
+    "commit":  "1939a1e860",
+    "uncommitted":  [
+                        "src/renderer/Thread.zig",
+                        "src/renderer/wake_coalesce.zig",
+                        "test/win32/hidden-wake.ps1"
+                    ],
+    "files":  {
+                  "src/renderer/Thread.zig":  "01bfe5c33443cdb6936e98cdd66919787b720cd5fce5005a2123f3991e121186",
+                  "src/renderer/wake_coalesce.zig":  "d99208d76324a7782ca6f9d6c6c9cb2bcefaeb224fc63c4cdc89838d00fd8e53",
+                  "test/win32/hidden-wake.ps1":  "5058a51cdc4f5d06fcf957b578287b1e67cbd41b8639202d101e37d132c6b2f4"
+              },
+    "code":  {
+                 "test/win32/hidden-wake.ps1":  "code1:7328bb36fbdc255e37be1df7f2fdf56b2e5787052916976474daec8c17e12090"
+             }
+}

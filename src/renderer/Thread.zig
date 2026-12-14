@@ -831,10 +831,12 @@ fn wakeupCallback(
     };
 
     const t = self_.?;
-    // Clear the coalescing flag BEFORE reading anything the request was
-    // about (T3061): output parsed from here on must notify again, or its
-    // frame waits for some unrelated wakeup.
-    wake_coalesce.consume(&t.wakeup_pending);
+    // The coalescing flag (T3061) is NOT cleared here: `renderCallback`
+    // clears it when a frame is actually built (T3298). A pane that is not
+    // drawing - hidden, or holding output for its pace cap - leaves it set,
+    // so the output it keeps parsing stops waking this thread once per batch
+    // only to return without a frame. Every wakeup that is not output-driven
+    // (visibility, resize, focus, the pace timer) still reaches us directly.
     wakeup_telemetry.hit();
     // T2788: when a woken frame starts, on the Win32 resize trace.
     if (comptime @hasField(rendererpkg.Renderer, "api")) {
@@ -957,6 +959,14 @@ fn renderCallback(
         return .disarm;
     }
     t.flags.frame_stale = false;
+
+    // A frame is being built: clear the output-wakeup flag BEFORE the frame
+    // reads the terminal (T3061's contract, moved here by T3298). Output
+    // parsed from here on notifies again, so its frame is never lost. Left
+    // set while hidden (above) and while a paced wakeup waits for its timer:
+    // `.visible` and the timer each arrive by their own wakeup and come
+    // through here, so the flag cannot outlive the pane's next frame.
+    wake_coalesce.consume(&t.wakeup_pending);
 
     t.last_build = std.time.Instant.now() catch null;
 

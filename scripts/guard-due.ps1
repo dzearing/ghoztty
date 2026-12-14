@@ -6627,6 +6627,19 @@ $GuardTable = @(
             'test\win32\hidden-title.ps1'
         )
     },
+    # T3298: output to a pane that is not drawing (minimized, or paced behind
+    # another window) does not wake its renderer once per output batch; the
+    # coalescing flag is cleared only when a frame is built.
+    [pscustomobject]@{
+        Name   = 'hidden-wake'
+        Script = 'test\win32\hidden-wake.ps1'
+        Stamp  = 'test\win32\hidden-wake.stamp.json'
+        Covers = @(
+            'src\renderer\Thread.zig',
+            'src\renderer\wake_coalesce.zig',
+            'test\win32\hidden-wake.ps1'
+        )
+    },
     # T2913: a git-status viewer in a minimized or covered window runs no git
     # and catches up once on show; a hidden page draws no frames (GIFs hold).
     [pscustomobject]@{

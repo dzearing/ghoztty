@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-14T07:53:47-08:00",
-    "commit":  "186b7f50a6",
+    "generated":  "2026-12-14T14:00:00-08:00",
+    "commit":  "1939a1e860",
     "uncommitted":  [
 
                     ],
@@ -1147,9 +1147,9 @@
                   "src/renderer/size.zig":  "db99bca7a2b82857fc918748a6b8687745e8282ccf675fa4d2a716dad580b465",
                   "src/renderer/State.zig":  "81718b490fbd482acdd8ccc052b635647586b43b7324d7c3a80b3de2fdc4ea14",
                   "src/renderer/storage_trim.zig":  "5fa31808b72e2b5f46c82f8c0ba772dec14558d2df9219246576afc35ad72254",
-                  "src/renderer/Thread.zig":  "12bd9976a2bd4f380d96d4df91d610ea320f55cdb9d91ff66849ae25cf6af10e",
+                  "src/renderer/Thread.zig":  "01bfe5c33443cdb6936e98cdd66919787b720cd5fce5005a2123f3991e121186",
                   "src/renderer/upload_diff.zig":  "8bb6fef63da22a53f707f3b1d0f3cd6aeec8260f21baea53b3d35b6852237a55",
-                  "src/renderer/wake_coalesce.zig":  "56c3615b0a70b6f704ac61fda870f83e3f6246b44c10d51ba94ec348b13a0db2",
+                  "src/renderer/wake_coalesce.zig":  "d99208d76324a7782ca6f9d6c6c9cb2bcefaeb224fc63c4cdc89838d00fd8e53",
                   "src/renderer/WebGL.zig":  "963023a42188b6d00f8a1a645653d82cf8204e7aed3a7c94946a6b004cae07fd",
                   "src/setup_main.zig":  "0390c3c4a321456898573dd241e780e653274bb8a603be7318352f3f898e9b0c",
                   "src/simd/base64.zig":  "72b444f30b59cf05fc4ce8c80e7980043b4018e04909624fa24da40ef39ee611",
@@ -1305,7 +1305,7 @@
                   "src/termio/session_notice.zig":  "1aa4830a68bd520fa8f3114d44499bec8442be4fa8309afa3fe17fe5bc211728",
                   "src/termio/session_snapshot.zig":  "72d2abd34fd2df726b6ae44aa88ed1b22c84cdb1b17253f9136597e278052ada",
                   "src/termio/shell_integration.zig":  "77b1ca5e9aa49d6af14806ed8810e83150e5f50cff7a565c4b6db62bfc1ff15b",
-                  "src/termio/stream_handler.zig":  "7ac5cd6d1a90748bf7a493c53c0658a8acfe96eb5cfd73d829b3e9647ea428a9",
+                  "src/termio/stream_handler.zig":  "3b1e307e87bd01fdb0c7b67dd6715f8f37558c1b65971591ab392f4c2fbfe969",
                   "src/termio/Termio.zig":  "554f09163ae13c1cbfa5173076197af9fdbba6f0cb40e23aefdaf7db2b7bfd0a",
                   "src/termio/Thread.zig":  "07011ad4b9ee0103050ef59022a97e3ab73f2edcec1dabed5c74331f64e927ac",
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",

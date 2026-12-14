@@ -1,15 +1,15 @@
 {
     "guard":  "tab-tooltip",
     "script":  "test/win32/tab-tooltip.ps1",
-    "generated":  "2026-12-08T10:45:30-08:00",
-    "commit":  "5b599145be",
+    "generated":  "2026-12-14T13:59:22-08:00",
+    "commit":  "1939a1e860",
     "uncommitted":  [
                         "src/termio/stream_handler.zig"
                     ],
     "files":  {
                   "src/apprt/win32/tab_strip_layout.zig":  "5e15e2736dbf855f372a3e76b101140f502031816e4019b233f2282b297e7894",
                   "src/apprt/win32/tab_tooltip.zig":  "42c5ad6f6afc6942b1d4a1cff933df09ffe80f58732287428202d6e82c19b347",
-                  "src/termio/stream_handler.zig":  "7ac5cd6d1a90748bf7a493c53c0658a8acfe96eb5cfd73d829b3e9647ea428a9",
+                  "src/termio/stream_handler.zig":  "3b1e307e87bd01fdb0c7b67dd6715f8f37558c1b65971591ab392f4c2fbfe969",
                   "test/win32/tab-tooltip.ps1":  "61873b9c1ca1769ea119310f65bba170f01a8fc85a4958faa53dfce40adef56e"
               },
     "code":  {
