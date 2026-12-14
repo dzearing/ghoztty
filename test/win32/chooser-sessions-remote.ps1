@@ -60,6 +60,12 @@ param(
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
 # test never wants the caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3261 (T691 tranche 4): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3261: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'sessionsremote')
 . (Join-Path $PSScriptRoot 'lib\FreePort.ps1')
 # T694: the port the OS just handed out, asserted free and printed, instead of a
 # number this script and some other one both guessed.
@@ -73,7 +79,7 @@ $agentExe = Join-Path (Split-Path $Exe -Parent) 'ghoztty-agent.exe'
 
 $env:GHOZTTY_PIPE_SUFFIX = "-t319$PID"
 
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# (lib\TestDesktop.ps1 is dot-sourced at the top since T3261.)
 . (Join-Path $PSScriptRoot 'lib\FakeRelay.ps1')
 # T1759: the shared scorer arms the run, so a body that unwinds can neither
 # print a green verdict nor stamp this harness's guard (T1510).
@@ -90,7 +96,7 @@ function Stop-RepoProcesses {
     # T351: one shared, path-exact kill (lib\CleanSlate.ps1) instead of a private
     # copy - the filter this replaced also matched a detached instance running from
     # zig-out-release (T53b), and every copy answered "does the agent go too" alone.
-    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 500)
+    [void](Stop-RepoGhoztty -Exe $Exe -ScopeToLineage -SettleMs 500)
 }
 
 # The debug agent's state dir. Dropping it is what makes the session COUNT

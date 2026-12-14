@@ -43,6 +43,12 @@ param(
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
 # test never wants the caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3261 (T691 tranche 4): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3261: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'orphannotify')
 
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -53,8 +59,9 @@ if (-not (Test-Path $Exe)) { $Exe = Join-Path $repo 'zig-out\bin\ghoztty.exe' }
 . (Join-Path $PSScriptRoot 'lib\TestClient.ps1')
 $ClientExe = Resolve-RemoteTestClient -ClientExe $ClientExe -Repo $repo
 
-# Isolate the app's IPC endpoint; the debug agent is per-user (setup kills the
-# repo's agent, so the app starts a fresh one this run owns).
+# Isolate the app's IPC endpoint. The agent half has its own lineage since T3261
+# (minted at the top), so setup kills only this run's agent and the app starts a
+# fresh one this run owns.
 $env:GHOZTTY_PIPE_SUFFIX = "-t534$PID"
 # The debug-only policy seams: notify after 4s continuously unattached, check
 # every 2s, and (never reached here) re-notify the same episode after 1h.
@@ -62,7 +69,7 @@ $env:GHOZTTY_ORPHAN_NOTIFY_AFTER_MS = '4000'
 $env:GHOZTTY_ORPHAN_CHECK_MS = '2000'
 $env:GHOZTTY_ORPHAN_RENOTIFY_MS = '3600000'
 
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# (lib\TestDesktop.ps1 is dot-sourced at the top since T3261.)
 . (Join-Path $PSScriptRoot 'lib\PipeBridge.ps1')  # Get-LocalAgentPipeName
 . (Join-Path $PSScriptRoot 'lib\ChooserCursor.ps1')  # Walk-ChooserCursorToId (T602/T620)
 
@@ -82,13 +89,18 @@ function Assert($cond, $name) {
 function Stop-RepoProcesses([string[]]$Names) {
     # T351: the ghoztty halves go through the one shared, path-exact kill
     # (lib\CleanSlate.ps1) - every private copy answered "does the agent go too"
-    # alone. Anything else in $Names is this script's own litter, so it stays local.
+    # alone. Anything else in $Names is this script's own litter, so it stays local
+    # - and since T3261 it is narrowed to THIS run's: a remote-test-client names the
+    # agent pipe it dials on its command line, and that pipe carries our lineage, so
+    # a concurrent run's client (on its own lineage's pipe) is never matched.
+    $ownPipe = Get-LocalAgentPipeName
     if ($Names -contains 'ghoztty') {
-        [void](Stop-RepoGhoztty -Exe $Exe -AppOnly:(-not ($Names -contains 'ghoztty-agent')) -SettleMs 0)
+        [void](Stop-RepoGhoztty -Exe $Exe -ScopeToLineage -AppOnly:(-not ($Names -contains 'ghoztty-agent')) -SettleMs 0)
     }
     foreach ($name in ($Names | Where-Object { $_ -notin @('ghoztty', 'ghoztty-agent') })) {
         Get-CimInstance Win32_Process -Filter "Name='$name.exe'" | ForEach-Object {
-            if ($_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $repo 'zig-out'), 'OrdinalIgnoreCase')) {
+            if ($_.ExecutablePath -and $_.ExecutablePath.StartsWith((Join-Path $repo 'zig-out'), 'OrdinalIgnoreCase') -and
+                $_.CommandLine -and $_.CommandLine.IndexOf($ownPipe, [StringComparison]::OrdinalIgnoreCase) -ge 0) {
                 try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop } catch {}
             }
         }

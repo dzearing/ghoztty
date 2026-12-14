@@ -52,6 +52,12 @@ param(
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
 # test never wants the caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3261 (T691 tranche 4): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3261: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'sessions')
 
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -61,7 +67,7 @@ $agentExe = Join-Path (Split-Path $Exe -Parent) 'ghoztty-agent.exe'
 # Isolate the IPC endpoint (inherited through CreateProcessW).
 $env:GHOZTTY_PIPE_SUFFIX = "-t318$PID"
 
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# (lib\TestDesktop.ps1 is dot-sourced at the top since T3261.)
 # T271/T1768: the shared scorer arms the run, so the guard stamp below is
 # refused when the body unwound or asserted nothing.
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
@@ -80,7 +86,7 @@ function Stop-RepoProcesses {
     # T351: one shared, path-exact kill (lib\CleanSlate.ps1) instead of a private
     # copy - the filter this replaced also matched a detached instance running from
     # zig-out-release (T53b), and every copy answered "does the agent go too" alone.
-    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 500)
+    [void](Stop-RepoGhoztty -Exe $Exe -ScopeToLineage -SettleMs 500)
 }
 
 # The DEBUG agent's own state dir (never the installed release's): dropping
