@@ -117,6 +117,36 @@ system clock interval at both ends of the span: another process's
 is CreateTime), so their `cpu_pct` and `cpu_s` leave kernel time out. Compare
 CPU against a T3111-or-later JSON only.
 
+### Idle CPU across sessions: the reference arm (T3242)
+
+Exact cycles fixed the tick problem, not the box. The same 11-15 ReleaseFast
+binary read 0.50-0.55% `cpu_cycle_pct` that day and 0.69-0.74% on 11-18
+(`t3234/old-*.json`), and a baseline-to-baseline compare filed that drift as
+a P1 regression (T3234). So **absolute idle CPU is only compared inside one
+session**:
+
+- `-Compare` treats two documents as one session when they were generated
+  within 2 hours of each other on the same boot (`boot_time`, recorded since
+  T3242). Across sessions every `idle_cpu_pct` row (the app's idle phase and
+  the agent's idle) prints as `XSESS` with the verdict it would have had, is
+  not scored, and a `CROSS-SESSION` line says how many and what to do.
+- To judge idle across sessions, measure with a **reference arm**:
+  `-Build Release -Phase idle -ReferenceExe <repo>\zig-out-<name>\bin\ghoztty.exe`,
+  a pinned build of a known commit inside this repo (the test-desktop
+  cleanup stops nothing outside it, T3880). The idle phase then runs head,
+  ref, head, ref, ... (`-ReferenceRounds`, default 3 per arm), each a fresh
+  app with the same settle and span, and records `idle.vs_reference`: both
+  medians, each arm's round-to-round spread, and `cycle_ratio` /
+  `wakeups_ratio` (head / ref). The box's drift divides out of the ratio, so
+  `-Compare` scores the ratios across sessions (`ref_ratio`, floor ±0.15,
+  widened to both arms' measured spread). Two documents that pinned
+  different reference exes (`reference_sha256`) are `XREF`, not scored.
+- The arm is noisy at idle: on 2026-12-13 a 2 x 30 s arm read 1.06 then 1.52
+  for the SAME two binaries back to back, one ref round reading 0.09% beside
+  0.69%. That is why the default is 3 rounds (a median of 3 resists one bad
+  round) and why `-Compare` names any arm whose rounds disagree by more than
+  half their median (`NOISY ARM`).
+
 ### Where the CPU goes: sampled stacks (T3159)
 
 `wpr -start CPU` needs an elevated shell, and the loop never has one.

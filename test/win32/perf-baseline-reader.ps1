@@ -27,6 +27,12 @@
   note, and the missing-metric count that once printed "191 of 11".
   Section H (T3116) is the display gate: a forced-dark display refuses the
   run with exit 3 before anything launches.
+  Section I (T3242) is the cross-session rule: absolute idle CPU from two
+  sessions prints XSESS and is not scored (the same 11-15 bytes read 0.50%
+  then and 0.69-0.74% on 11-18), same-session documents still are, and the
+  idle reference arm's head/ref ratios are scored across sessions unless the
+  two documents pinned different reference exes. Plus -ReferenceExe's
+  refusals and -PrintExe naming it.
 
   Pure logic: no exe, no window, no agent. ASCII-only by design.
 
@@ -56,6 +62,11 @@ function Invoke-Pb([string[]]$PbArgs) {
 }
 function Get-Row($Lines, [string]$Metric) {
     return @($Lines | Where-Object { $_ -match ('^(ok|OUT)\s+' + [regex]::Escape($Metric) + '\s') }) | Select-Object -First 1
+}
+# T3242: a row printed but not scored (XSESS: cross-session absolute idle
+# CPU; XREF: ratios against different reference exes).
+function Get-XRow($Lines, [string]$Metric) {
+    return @($Lines | Where-Object { $_ -match ('^(XSESS|XREF)\s+' + [regex]::Escape($Metric) + '\s') }) | Select-Object -First 1
 }
 
 try {
@@ -112,13 +123,17 @@ public static class T3111Spi {
     # --- B. compare: baseline-1 vs baseline-3 -----------------------------
     ''
     '-- B. -Compare judges idle CPU on its own floor'
+    # The baselines were measured on different days, so since T3242 their
+    # absolute idle rows are XSESS (not scored) - but the verdict they WOULD
+    # get is still printed, on the idle family's own floor, which is what
+    # this section proves.
     $b13 = Invoke-Pb @('-Compare', "$audit\baseline-1.json,$audit\baseline-3.json")
-    $row = Get-Row $b13.Lines 'release.idle.cpu_pct'
-    Assert 'B1 baseline-1 vs baseline-3: release idle CPU 0.03 -> 0.21 is OUT' ($row -match '^OUT\s.*idle_cpu_pct\)$') "row: $row"
+    $row = Get-XRow $b13.Lines 'release.idle.cpu_pct'
+    Assert 'B1 baseline-1 vs baseline-3: release idle CPU 0.03 -> 0.21 would be OUT on the idle floor' ($row -match '^XSESS\s.*idle_cpu_pct; not scored across sessions, would be OUT\)$') "row: $row"
     Assert 'B2 and the compare exits 1' ($b13.Exit -eq 1) "exit $($b13.Exit)"
     $b23 = Invoke-Pb @('-Compare', "$audit\baseline-2.json,$audit\baseline-3.json")
-    $row = Get-Row $b23.Lines 'release.idle.cpu_pct'
-    Assert 'B3 control: baseline-2 vs baseline-3 (0.21 both) stays ok' ($row -match '^ok\s.*idle_cpu_pct\)$') "row: $row"
+    $row = Get-XRow $b23.Lines 'release.idle.cpu_pct'
+    Assert 'B3 control: baseline-2 vs baseline-3 (0.21 both) would be ok' ($row -match '^XSESS\s.*idle_cpu_pct; not scored across sessions, would be ok\)$') "row: $row"
     $row = Get-Row $b23.Lines 'release.busy.cpu_pct'
     Assert 'B4 busy CPU keeps the wide cpu_pct family' ($row -match '\(\+-\S+ cpu_pct\)$') "row: $row"
 
@@ -323,6 +338,91 @@ public static class T3111Spi {
     } finally {
         if ($null -eq $saved) { Remove-Item env:GHOZTTY_TEST_FORCE_DISPLAY_STATE -ErrorAction SilentlyContinue } else { $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $saved }
     }
+
+    # --- I. cross-session idle and the reference arm (T3242) ------------
+    ''
+    '-- I. cross-session idle CPU and the reference arm'
+    $mki = {
+        param($gen, $boot, $cyc, $ratio, $sha, $wr = 1.0, $hs = $null, $rs = $null)
+        $idle = [ordered]@{ cpu_pct = 0.6; cpu_cycle_pct = $cyc; wakeups_per_s = 40.0 }
+        if ($null -ne $ratio) {
+            $idle.vs_reference = [ordered]@{ reference_sha256 = $sha; head_cycle_pct = $cyc; ref_cycle_pct = 0.5; head_wakeups_per_s = 40.0; ref_wakeups_per_s = 40.0; cycle_ratio = $ratio; wakeups_ratio = $wr }
+            if ($null -ne $hs) { $idle.vs_reference.spread = [ordered]@{ head_cycle_spread_pct = $hs; ref_cycle_spread_pct = $rs } }
+        }
+        $d = [ordered]@{ schema = 'ghoztty-perf-baseline/1'; generated = $gen }
+        if ($boot) { $d.boot_time = $boot }
+        $d.builds = [ordered]@{ release = [ordered]@{ idle = $idle; busy = [ordered]@{ cpu_pct = 20.0 } } }
+        $d | ConvertTo-Json -Depth 8
+    }
+    $ia = Join-Path $work 'ia.json'; $ib = Join-Path $work 'ib.json'
+    $d0 = '2026-11-15T22:00:00-08:00'
+    # Same session (30 min apart, same boot): absolute idle is scored as before.
+    (& $mki $d0 'B1' 0.50 $null $null) | Set-Content -Path $ia -Encoding ascii
+    (& $mki '2026-11-15T22:30:00-08:00' 'B1' 0.80 $null $null) | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    Assert 'I1 control: same session, idle cycle 0.50 -> 0.80 is scored OUT' ((Get-Row $i.Lines 'release.idle.cpu_cycle_pct') -match '^OUT\s.*idle_cpu_pct\)$') ''
+    Assert 'I2 and exits 1 with no CROSS-SESSION line' ($i.Exit -eq 1 -and @($i.Lines | Where-Object { $_ -like 'CROSS-SESSION*' }).Count -eq 0) "exit $($i.Exit)"
+    # Three days apart, no reference arm: the same rise is XSESS, not OUT.
+    (& $mki '2026-11-18T22:00:00-08:00' 'B1' 0.80 $null $null) | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    $i.Lines | Where-Object { $_ -match '^(ok|OUT|XSESS|XREF|CROSS|REFERENCE|COMPARE)' } | ForEach-Object { "     $_" }
+    Assert 'I3 three days apart: idle cycle 0.50 -> 0.80 is XSESS (would be OUT), not scored' ((Get-XRow $i.Lines 'release.idle.cpu_cycle_pct') -match 'would be OUT\)$' -and -not (Get-Row $i.Lines 'release.idle.cpu_cycle_pct')) ''
+    Assert 'I4 busy CPU on the same pair is still scored' ((Get-Row $i.Lines 'release.busy.cpu_pct') -match '^ok\s') ''
+    Assert 'I5 the CROSS-SESSION line counts the rows and asks for -ReferenceExe' (@($i.Lines | Where-Object { $_ -match '^CROSS-SESSION .*\(generated 72\.0 h apart\): 2 absolute idle CPU row\(s\) not scored.*-ReferenceExe' }).Count -eq 1) ''
+    Assert 'I6 nothing else out: the compare exits 0' ($i.Exit -eq 0) "exit $($i.Exit)"
+    # Within the hours but a different boot: still another session.
+    (& $mki '2026-11-15T22:30:00-08:00' 'B2' 0.80 $null $null) | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    Assert 'I7 30 min apart on a different boot is XSESS too' ((Get-XRow $i.Lines 'release.idle.cpu_cycle_pct') -and @($i.Lines | Where-Object { $_ -like 'CROSS-SESSION*(different boots)*' }).Count -eq 1) ''
+    # Both carry the reference arm (same pinned exe): the ratios are scored.
+    (& $mki $d0 'B1' 0.50 1.02 'aaaa') | Set-Content -Path $ia -Encoding ascii
+    (& $mki '2026-11-18T22:00:00-08:00' 'B2' 0.74 1.05 'aaaa') | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    $i.Lines | Where-Object { $_ -match '^(ok|OUT|XSESS|XREF|CROSS|REFERENCE|COMPARE)' } | ForEach-Object { "     $_" }
+    Assert 'I8 the T3234 shape: drift 0.50 -> 0.74 but ratio 1.02 -> 1.05 is ok on ref_ratio' ((Get-Row $i.Lines 'release.idle.vs_reference.cycle_ratio') -match '^ok\s.*ref_ratio\)$' -and $i.Exit -eq 0) "exit $($i.Exit)"
+    Assert 'I9 the reference medians are not rows of their own' (-not @($i.Lines | Where-Object { $_ -match 'vs_reference\.(head|ref)_' }).Count) ''
+    Assert 'I10 the CROSS-SESSION line says the ratios are scored instead' (@($i.Lines | Where-Object { $_ -match '^CROSS-SESSION .*reference-arm ratio row\(s\) above are scored instead' }).Count -eq 1) ''
+    # Negative control: a real regression shows in the ratio across sessions.
+    (& $mki '2026-11-18T22:00:00-08:00' 'B2' 0.74 1.40 'aaaa') | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    Assert 'I11 negative control: ratio 1.02 -> 1.40 is OUT across sessions' ((Get-Row $i.Lines 'release.idle.vs_reference.cycle_ratio') -match '^OUT\s' -and $i.Exit -eq 1) "exit $($i.Exit)"
+    # Different reference exes: ratios on different scales are not scored.
+    (& $mki '2026-11-18T22:00:00-08:00' 'B2' 0.74 1.40 'bbbb') | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    Assert 'I12 a different reference exe makes the ratio XREF and says so' ((Get-XRow $i.Lines 'release.idle.vs_reference.cycle_ratio') -match '^XREF\s' -and @($i.Lines | Where-Object { $_ -like 'REFERENCE DIFFERS release.idle.vs_reference*aaaa vs bbbb*' }).Count -eq 1) ''
+    # The arms' own spread widens the ratio tolerance (the T3080 rule): the
+    # live 2026-12-13 pair read 1.06 then 1.52 for the SAME two binaries, with
+    # one ref round at 0.09% beside 0.69%.
+    (& $mki $d0 'B1' 0.50 1.06 'aaaa' 1.0 26.0 10.0) | Set-Content -Path $ia -Encoding ascii
+    (& $mki '2026-11-18T22:00:00-08:00' 'B2' 0.59 1.52 'aaaa' 1.0 33.0 154.0) | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    $row = Get-Row $i.Lines 'release.idle.vs_reference.cycle_ratio'
+    Assert 'I20 measured arm spread (33+154%) widens the ratio tolerance: 1.06 -> 1.52 is ok, tagged' ($row -match '^ok\s.*ref_ratio arm spread 187%\)$') "row: $row"
+    Assert 'I21 and the noisy arm is named' (@($i.Lines | Where-Object { $_ -like 'NOISY ARM b: release.idle.vs_reference.spread.ref_cycle_spread_pct = 154%*' }).Count -eq 1) ''
+    Assert 'I22 a quiet arm is not named' (@($i.Lines | Where-Object { $_ -like 'NOISY ARM a:*' }).Count -eq 0) ''
+    # Negative control: tight arms keep the 0.15 floor, so the same move is OUT.
+    (& $mki $d0 'B1' 0.50 1.06 'aaaa' 1.0 5.0 5.0) | Set-Content -Path $ia -Encoding ascii
+    (& $mki '2026-11-18T22:00:00-08:00' 'B2' 0.59 1.52 'aaaa' 1.0 6.0 4.0) | Set-Content -Path $ib -Encoding ascii
+    $i = Invoke-Pb @('-Compare', "$ia,$ib")
+    Assert 'I23 negative control: quiet arms (<=10%) leave 1.06 -> 1.52 OUT on the floor' ((Get-Row $i.Lines 'release.idle.vs_reference.cycle_ratio') -match '^OUT\s.*\(\+-0\.15 ref_ratio\)$') "row: $(Get-Row $i.Lines 'release.idle.vs_reference.cycle_ratio')"
+    # Real documents: the same 11-15 binary on 11-15 and on 11-18 is two
+    # sessions; T3234's own interleaved pair is one.
+    $r = Invoke-Pb @('-Compare', "$audit\t3111\base-1.json,$audit\t3234\old-base-1.json")
+    Assert 'I13 real: the same bytes on 11-15 vs 11-18 are XSESS' (@($r.Lines | Where-Object { $_ -match '^XSESS\s+release\.idle\.cpu_cycle_pct\s' }).Count -eq 1) ''
+    $r = Invoke-Pb @('-Compare', "$audit\t3234\old-base-1.json,$audit\t3234\old-head-1.json")
+    Assert 'I14 real control: T3234''s interleaved pair (1 min apart) is scored' ((Get-Row $r.Lines 'release.idle.cpu_cycle_pct') -and -not @($r.Lines | Where-Object { $_ -like 'XSESS*' -or $_ -like 'CROSS-SESSION*' }).Count) ''
+    # -ReferenceExe's refusals, and -PrintExe naming it (nothing launches).
+    $refIn = Join-Path $repo 'zig-out-t3242ref\bin\ghoztty.exe'
+    $p = Invoke-Pb @('-Build', 'Release', '-ReferenceExe', $refIn, '-PrintExe')
+    Assert 'I15 -PrintExe names the reference exe' ($p.Exit -eq 0 -and @($p.Lines | Where-Object { $_ -eq "PERF BASELINE REFERENCE EXE: $refIn" }).Count -eq 1) "exit $($p.Exit): $($p.Lines -join ' | ')"
+    $p = Invoke-Pb @('-Build', 'Both', '-ReferenceExe', $refIn, '-PrintExe')
+    Assert 'I16 -ReferenceExe with -Build Both is refused' ($p.Exit -eq 2 -and ($p.Lines -join ' ') -match '-ReferenceExe needs -Build Debug or -Build Release') "exit $($p.Exit)"
+    $p = Invoke-Pb @('-Build', 'Release', '-ReferenceExe', 'C:\Users\x\ghoztty.exe', '-PrintExe')
+    Assert 'I17 a reference outside a zig-out tree is refused' ($p.Exit -eq 2 -and ($p.Lines -join ' ') -match 'must be a zig-out') "exit $($p.Exit)"
+    $p = Invoke-Pb @('-Build', 'Release', '-ReferenceExe', (Join-Path $work 'zig-out-x\bin\ghoztty.exe'), '-PrintExe')
+    Assert 'I18 a zig-out tree outside this repo is refused (T3880 cleanup scope)' ($p.Exit -eq 2 -and ($p.Lines -join ' ') -match 'must sit inside this repo') "exit $($p.Exit)"
+    $p = Invoke-Pb @('-Build', 'Release', '-ReferenceExe', (Join-Path $repo 'zig-out-release\bin\ghoztty.exe'), '-PrintExe')
+    Assert 'I19 the measured exe as its own reference is refused' ($p.Exit -eq 2 -and ($p.Lines -join ' ') -match 'is the measured exe itself') "exit $($p.Exit)"
 
     Complete-TestBody
 }

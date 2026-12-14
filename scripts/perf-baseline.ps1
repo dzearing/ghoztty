@@ -99,6 +99,8 @@
 #   powershell -NoProfile -File scripts\perf-baseline.ps1                       # both builds -> temp\perf-baseline-<stamp>.json
 #   powershell -NoProfile -File scripts\perf-baseline.ps1 -Build Debug -Out x.json
 #   powershell -NoProfile -File scripts\perf-baseline.ps1 -Compare a.json,b.json  # repeatability / regression diff
+#   powershell -NoProfile -File scripts\perf-baseline.ps1 -Build Release -Phase idle -ReferenceExe zig-out-<name>\bin\ghoztty.exe
+#       # idle against a pinned exe interleaved in this session (T3242): the only idle CPU -Compare scores across sessions
 #
 # -Compare exits 0 when every metric of b is within the stated tolerance of a,
 # 1 otherwise, and prints one row per metric. The tolerances are in
@@ -188,6 +190,20 @@ param(
     # INSIDE this repo (copy a worktree's prefix to zig-out-<name>\): the
     # test-desktop cleanup refuses to stop any exe outside it (T3880).
     [string]$Exe,
+    # T3242: the idle phase's REFERENCE ARM. Idle CPU drifts with the box
+    # (P/E-core placement, background load): the same 11-15 binary read 0.50%
+    # cycle CPU that day and 0.69-0.74% on 11-18, which T3234 filed as a P1
+    # regression. With this set the idle phase measures this pinned exe (a
+    # zig-out*\bin\ghoztty.exe build tree of a known commit, same rule as
+    # -Exe) interleaved with the measured one in the same session - head,
+    # ref, head, ref, head, ref for -ReferenceRounds 3 - and records
+    # idle.vs_reference: both medians, each arm's spread, and head/ref
+    # ratios, which -Compare scores across sessions where it refuses to score
+    # the absolute numbers. 3 rounds, not 2: one ref round of the same
+    # binary read 0.09% beside 0.69% (2026-12-13), and a median of two is a
+    # mean that one such round drags 50%.
+    [string]$ReferenceExe,
+    [ValidateRange(1, 7)][int]$ReferenceRounds = 3,
     # T3111: check the CPU-time reader against Get-Process and exit.
     [switch]$SelfTest,
     # T3880: print the ghoztty.exe this run would measure and exit, launching
@@ -243,7 +259,16 @@ $script:Tolerance = [ordered]@{
     # every copy once the page has it); its own criterion is 1 MB.
     patch_retained_mb = @{ rel = 0.00; abs = 1; note = 'megabytes a diff pane kept after showing a multi-megabyte patch (viewer.large_patch.retained_mb): T3039''s criterion is within 1 MB' }
     perf_rate     = @{ rel = 0.35; abs = 5;    note = 'the app''s GHOZTTY_PERF counters (reads, batches, renders, wakeups, fps per second; bytes per batch): rates set by the scheduler as much as by the code, so the wakeups tolerance' }
+    # T3242: head/reference ratios from the idle phase's reference arm. The
+    # box's drift divides out, so these are what crosses sessions. T3234's
+    # same-bytes interleave read 1.02-1.04 head/ref (0.716/0.686, 0.748/0.736).
+    ref_ratio     = @{ rel = 0.00; abs = 0.15; note = 'head / reference ratio from the idle reference arm (T3242): run interleaved in one session, so box drift divides out' }
 }
+
+# T3242: absolute idle CPU is only comparable inside one session. Two
+# documents are the same session when both were generated within this many
+# hours of each other and on the same boot (when both record it).
+$script:SessionHours = 2.0
 
 # ---------------------------------------------------------------- compare
 function Get-MetricFamily([string]$Path) {
@@ -254,6 +279,10 @@ function Get-MetricFamily([string]$Path) {
     # T3080: a run set's spread and bookkeeping describe the noise, not the
     # build; the medians beside them are the metrics.
     if ($Path -match '\.spread\.' -or $leaf -eq 'repeats') { return $null }
+    # T3242: the reference arm's medians are absolute numbers taken in the
+    # same session as idle.cpu_cycle_pct (scored there); only the ratios are
+    # metrics of their own.
+    if ($Path -match '\.vs_reference\.') { if ($leaf -match '_ratio$') { return 'ref_ratio' } else { return $null } }
     if ($Path -match '\.perf\.') { return 'perf_rate' }
     if ($Path -match '\.large_patch\.' -and $leaf -eq 'retained_mb') { return 'patch_retained_mb' }
     if ($Path -match '\.leak\.'-and $leaf -match '_mb$' -and $leaf -notmatch 'gpu') { return 'delta_mb' }
@@ -313,6 +342,28 @@ if ($Compare) {
         $bHasWarm = @($lb.Keys | Where-Object { $_.StartsWith("$bld.viewer.open.growth_vs_warm.") }).Count -gt 0
         if (-not $aHasControl -and $bHasWarm) { $remapped[$bld] = $true }
     }
+    # T3242: absolute idle CPU across sessions measures the box as much as
+    # the build (same 11-15 bytes: 0.50% then, 0.69-0.74% on 11-18). Such
+    # rows print as XSESS with what the verdict would have been, and are not
+    # scored; the reference arm's ratios are. A document without a
+    # generated stamp (a synthetic fixture) cannot be placed and is scored.
+    $crossSession = $false; $sessionWhy = ''
+    $genA = $null; $genB = $null
+    try { if ($a.generated) { $genA = [datetime]$a.generated } } catch {}
+    try { if ($b.generated) { $genB = [datetime]$b.generated } } catch {}
+    if ($genA -and $genB) {
+        $hrs = [math]::Abs(($genB - $genA).TotalHours)
+        if ($hrs -gt $script:SessionHours) { $crossSession = $true; $sessionWhy = ('generated {0:N1} h apart' -f $hrs) }
+        elseif ($a.boot_time -and $b.boot_time -and "$($a.boot_time)" -ne "$($b.boot_time)") { $crossSession = $true; $sessionWhy = 'different boots' }
+    }
+    # Ratios against different reference exes are not one scale.
+    $refDiffers = @{}
+    foreach ($bld in @($la.Keys | Where-Object { $_ -match '^[^.]+\.idle\.vs_reference\.cycle_ratio$' } | ForEach-Object { ($_ -split '\.')[0] } | Sort-Object -Unique)) {
+        $ra = $a.builds.$bld.idle.vs_reference.reference_sha256; $rb = $null
+        if ($b.builds.$bld.idle.vs_reference) { $rb = $b.builds.$bld.idle.vs_reference.reference_sha256 }
+        if ($rb -and $ra -ne $rb) { $refDiffers[$bld] = "$ra vs $rb" }
+    }
+    $xsess = 0; $xref = 0; $ratioRows = 0
     foreach ($k in ($la.Keys | Sort-Object)) {
         $fam = Get-MetricFamily $k
         if (-not $fam) { continue }
@@ -337,12 +388,57 @@ if ($Compare) {
                 $tag += (' run spread {0:N0}%' -f $spr)
             }
         }
+        # T3242: a ratio's own noise is both arms' round-to-round spread (a
+        # ratio of two medians moves by up to the sum). Where either document
+        # measured more than the family's floor, that is the tolerance - a
+        # 2 x 30 s arm read 1.06 then 1.52 for the same two binaries.
+        if ($fam -eq 'ref_ratio' -and $k -match '^([^.]+)\.idle\.vs_reference\.(cycle|wakeups)_ratio$') {
+            $kind = $Matches[2]; $bldR = $Matches[1]
+            $sums = @(foreach ($lv in @($la, $lb)) {
+                $h = $lv["$bldR.idle.vs_reference.spread.head_${kind}_spread_pct"]; $r = $lv["$bldR.idle.vs_reference.spread.ref_${kind}_spread_pct"]
+                if ($null -ne $h -and $null -ne $r) { $h + $r }
+            })
+            $spr = @($sums | Measure-Object -Maximum).Maximum
+            if ($null -ne $spr -and ($spr / 100.0) * [math]::Abs($va) -gt $lim) {
+                $lim = ($spr / 100.0) * [math]::Abs($va)
+                $tag += (' arm spread {0:N0}%' -f $spr)
+            }
+        }
         $ok = [math]::Abs($vb - $va) -le $lim
+        $bld0 = ($k -split '\.')[0]
+        if ($fam -eq 'idle_cpu_pct' -and $crossSession) {
+            $xsess++
+            Write-Host ("{0,-6} {1,-58} {2,12:N2} {3,12:N2}  (+-{4:N2} {5}; not scored across sessions, would be {6})" -f 'XSESS', $k, $va, $vb, $lim, $fam, $(if ($ok) { 'ok' } else { 'OUT' }))
+            continue
+        }
+        if ($fam -eq 'ref_ratio' -and $refDiffers.ContainsKey($bld0)) {
+            $xref++
+            Write-Host ("{0,-6} {1,-58} {2,12:N2} {3,12:N2}  (+-{4:N2} {5}; not scored: a and b used different reference exes, would be {6})" -f 'XREF', $k, $va, $vb, $lim, $fam, $(if ($ok) { 'ok' } else { 'OUT' }))
+            continue
+        }
+        if ($fam -eq 'ref_ratio') { $ratioRows++ }
         $rows++
         if (-not $ok) { $bad++ }
         Write-Host ("{0,-6} {1,-58} {2,12:N2} {3,12:N2}  (+-{4:N2} {5}{6})" -f $(if ($ok) { 'ok' } else { 'OUT' }), $k, $va, $vb, $lim, $fam, $tag)
     }
     Write-Host ''
+    if ($xsess) {
+        $next = if ($ratioRows) { "the $ratioRows reference-arm ratio row(s) above are scored instead" } else { 'neither document has a shared reference arm, so idle CPU is not judged here - re-measure both with -ReferenceExe <a pinned zig-out*\bin\ghoztty.exe> (or interleave them in one session)' }
+        Write-Host ("CROSS-SESSION a={0} b={1} ({2}): {3} absolute idle CPU row(s) not scored - box drift reads as a code change across sessions (T3242: the same binary read 0.50% then 0.69-0.74%); {4}" -f $a.generated, $b.generated, $sessionWhy, $xsess, $next)
+    }
+    foreach ($bld in ($refDiffers.Keys | Sort-Object)) {
+        Write-Host ("REFERENCE DIFFERS {0}.idle.vs_reference: a and b pinned different reference exes ({1}) - their ratios are on different scales and were not scored" -f $bld, $refDiffers[$bld])
+    }
+    # T3242: an arm whose rounds disagree by more than half its median cannot
+    # resolve a regression smaller than that; say so instead of a quiet ok.
+    foreach ($side in @(@('a', $la), @('b', $lb))) {
+        $lv = $side[1]
+        foreach ($key in @($lv.Keys | Where-Object { $_ -match '^[^.]+\.idle\.vs_reference\.spread\.(head|ref)_cycle_spread_pct$' } | Sort-Object)) {
+            if ($lv[$key] -gt 50) {
+                Write-Host ("NOISY ARM {0}: {1} = {2:N0}% - its idle rounds disagree by more than half their median, so the cycle ratio cannot resolve a change smaller than that; re-measure with more -ReferenceRounds or a longer -IdleSeconds" -f $side[0], $key, $lv[$key])
+            }
+        }
+    }
     # T3174 added a fourth viewer (the heavy live page): documents with a
     # different viewer count measure different workloads in every viewer
     # figure, so say so rather than read the difference as a regression.
@@ -400,6 +496,11 @@ if (-not $SelfTest -and -not $PrintExe -and -not $AllowDisplayOff -and $script:D
 # (pipe suffix, agent lineage, LOCALAPPDATA), so one process per build is the
 # only way the two cannot share anything.
 if ($Build -eq 'Both' -and $Exe) { Write-Host 'PERF BASELINE: -Exe needs -Build Debug or -Build Release'; exit 2 }
+if ($Build -eq 'Both' -and $ReferenceExe) { Write-Host 'PERF BASELINE: -ReferenceExe needs -Build Debug or -Build Release (one pinned exe is one build mode)'; exit 2 }
+# T3242: the boot a document was measured on - -Compare reads two documents
+# from different boots as different sessions for absolute idle CPU.
+$bootTime = $null
+try { $bootTime = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToString('o') } catch {}
 if ($Build -eq 'Both' -and -not $SelfTest) {
     $parts = [ordered]@{}
     $exit = 0
@@ -432,6 +533,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
         task      = 'T2958'
         generated = (Get-Date).ToString('o')
         commit    = $commit
+        boot_time = $bootTime
         machine   = [ordered]@{
             cpu   = (Get-CimInstance Win32_Processor | Select-Object -First 1).Name
             cores = [Environment]::ProcessorCount
@@ -749,11 +851,32 @@ if ($Exe) {
 } else {
     $exe = Join-Path $repo $(if ($isRelease) { 'zig-out-release\bin\ghoztty.exe' } else { 'zig-out\bin\ghoztty.exe' })
 }
-if ($PrintExe) { Write-Host "PERF BASELINE EXE: $exe"; exit 0 }
+# T3242: the idle reference arm's pinned exe. Named $refBin, not
+# $referenceExe: PowerShell names are case-insensitive (the T3880 trap).
+$refBin = $null
+if ($ReferenceExe) {
+    $refBin = [IO.Path]::GetFullPath($ReferenceExe)
+    if ($refBin -notmatch '\\zig-out[^\\]*\\bin\\ghoztty\.exe$') {
+        Write-Host "PERF BASELINE: -ReferenceExe must be a zig-out*\bin\ghoztty.exe build tree, not $refBin"
+        exit 2
+    }
+    # Inside this repo: the test-desktop cleanup refuses to stop an exe
+    # outside it (T3880), which would strand every reference app.
+    if (-not $refBin.StartsWith($repo.TrimEnd('\') + '\', [StringComparison]::OrdinalIgnoreCase)) {
+        Write-Host "PERF BASELINE: -ReferenceExe must sit inside this repo (copy the pinned build's prefix to $repo\zig-out-<name>\), not $refBin"
+        exit 2
+    }
+    if ($refBin -eq $exe) { Write-Host "PERF BASELINE: -ReferenceExe is the measured exe itself ($exe) - a reference arm needs a different, pinned build"; exit 2 }
+}
+if ($PrintExe) { Write-Host "PERF BASELINE EXE: $exe"; if ($refBin) { Write-Host "PERF BASELINE REFERENCE EXE: $refBin" }; exit 0 }
 if (-not (Test-Path $exe)) {
     Write-Host "PERF BASELINE: $exe is missing. Build it with:"
     if ($isRelease) { Write-Host '  zig build -Dapp-runtime=win32 -Doptimize=ReleaseFast -Dtarget=x86_64-windows-gnu -Dstrip=false --prefix zig-out-release' }
     else { Write-Host '  zig build -Dapp-runtime=win32 -Doptimize=Debug' }
+    exit 2
+}
+if ($refBin -and -not (Test-Path $refBin)) {
+    Write-Host "PERF BASELINE: -ReferenceExe $refBin is missing. Build the pinned commit in its own worktree and copy its prefix to zig-out-<name>\ inside this repo (T3880)"
     exit 2
 }
 [void](Set-GhozttyTestIsolation -Tag 'perfb' -ReleaseSandbox -Quiet)
@@ -1388,10 +1511,10 @@ function Get-FullSample([int]$ProcessId, [string]$Label, [switch]$Settle) {
 $launchBase = @('--config-default-files=false', '--confirm-close-surface=false', '--undo-timeout=1s') + $AppArg
 $script:app = $null
 $script:appEnvChecks = @()
-function Start-App([bool]$Persist, [string[]]$Extra = @()) {
+function Start-App([bool]$Persist, [string[]]$Extra = @(), [string]$Bin = $exe) {
     $err = Join-Path $work ("app-{0}.err" -f ([guid]::NewGuid().ToString('N').Substring(0, 6)))
     $a = $launchBase + @("--session-persistence=$($Persist.ToString().ToLower())") + $Extra
-    $script:app = Start-OnTestDesktop -Exe $exe -StdErr $err -Arguments $a -AllowReleaseBuild:$isRelease
+    $script:app = Start-OnTestDesktop -Exe $Bin -StdErr $err -Arguments $a -AllowReleaseBuild:($isRelease -or $Bin -ne $exe)
     $script:appErr = $err
     # T3231: what this launch actually holds of every -AppEnv knob.
     if ($appEnvMap.Count) {
@@ -1407,7 +1530,27 @@ function Start-App([bool]$Persist, [string[]]$Extra = @()) {
     do { if (@(Get-PaneLeaves).Count -ge 1) { break }; Start-Sleep -Milliseconds 300 } while ((Get-Date) -lt $deadline)
     return [pscustomobject]@{ Pid = $script:app.Pid; Top = [IntPtr]$top }
 }
-function Stop-App { [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 500) }
+function Stop-App([string]$Bin = $exe) { [void](Stop-RepoGhoztty -Exe $Bin -AppOnly -SettleMs 500) }
+
+# T3242: one idle span of one exe in a fresh app - the reference arm's unit.
+# The same settle and span as the idle phase; CPU (tick and exact cycles) and
+# context switches only, no attribution.
+function Measure-IdleArm([string]$Bin) {
+    try {
+        $a = Start-App $false @() $Bin
+        Start-Sleep -Seconds 10
+        $s0 = Get-Snap $a.Pid
+        Start-Sleep -Seconds $IdleSeconds
+        $s1 = Get-Snap $a.Pid
+        return Get-Rate $s0 $s1
+    } finally { Stop-App $Bin }
+}
+function Get-Median([double[]]$V) {
+    $v = @($V | Sort-Object)
+    if (-not $v.Count) { return $null }
+    if ($v.Count % 2) { return $v[[int][math]::Floor($v.Count / 2)] }
+    return ($v[$v.Count / 2 - 1] + $v[$v.Count / 2]) / 2.0
+}
 
 # T3059 (PA-C02): where the app's GHOZTTY_PERF lines land. A Debug exe is a
 # console app and logs to the stderr Start-App redirects; a release exe is
@@ -1732,6 +1875,58 @@ try {
             $result.idle.objects = Format-CensusTotals (Get-ObjectCensus $a.Pid)
         } catch { $failed = $true; $result.idle = [ordered]@{ error = "$_" } }
         finally { Stop-App }
+        # T3242: the reference arm. The span above is head round 1; then
+        # ref, head, ref, ... so each arm sees the same box at the same time.
+        if ($refBin -and -not $result.idle.error) {
+            Write-Host "[$Build] idle reference arm: $ReferenceRounds round(s) of $refBin interleaved with this build"
+            try {
+                $rounds = @([pscustomobject]@{ arm = 'head'; cpu_cycle_pct = $r.cpu_cycle_pct; cpu_pct = $r.cpu_pct; wakeups_per_s = $r.wakeups_per_s })
+                for ($i = 0; $i -lt $ReferenceRounds; $i++) {
+                    $rr = Measure-IdleArm $refBin
+                    $rounds += [pscustomobject]@{ arm = 'ref'; cpu_cycle_pct = $rr.cpu_cycle_pct; cpu_pct = $rr.cpu_pct; wakeups_per_s = $rr.wakeups_per_s }
+                    if ($i -lt $ReferenceRounds - 1) {
+                        $hr = Measure-IdleArm $exe
+                        $rounds += [pscustomobject]@{ arm = 'head'; cpu_cycle_pct = $hr.cpu_cycle_pct; cpu_pct = $hr.cpu_pct; wakeups_per_s = $hr.wakeups_per_s }
+                    }
+                }
+                $head = @($rounds | Where-Object { $_.arm -eq 'head' }); $ref = @($rounds | Where-Object { $_.arm -eq 'ref' })
+                $hc = Get-Median @($head | ForEach-Object { $_.cpu_cycle_pct } | Where-Object { $null -ne $_ })
+                $rc = Get-Median @($ref | ForEach-Object { $_.cpu_cycle_pct } | Where-Object { $null -ne $_ })
+                $hw = Get-Median @($head | ForEach-Object { $_.wakeups_per_s })
+                $rw = Get-Median @($ref | ForEach-Object { $_.wakeups_per_s })
+                # Each arm's own round-to-round spread, (max - min) / median:
+                # -Compare widens the ratio's tolerance to it (the T3080 rule).
+                $spr = {
+                    param($V, $M)
+                    $v = @($V | Where-Object { $null -ne $_ })
+                    if ($v.Count -lt 2 -or -not $M) { return $null }
+                    $mm = $v | Measure-Object -Minimum -Maximum
+                    return [math]::Round(100.0 * ($mm.Maximum - $mm.Minimum) / $M, 1)
+                }
+                $refVer = (@(& $refBin +version 2>$null | ForEach-Object { "$_".Trim() } | Where-Object { $_ }) | Select-Object -First 1)
+                $result.idle.vs_reference = [ordered]@{
+                    method = "the reference arm (T3242): $(@($rounds | ForEach-Object { $_.arm }) -join ', ') - each a fresh app, 10 s settle, $IdleSeconds s span, in this one session; ratios are head median / reference median, so the box's drift (core placement, background load) divides out. -Compare scores the ratios across sessions, where it refuses absolute idle CPU"
+                    reference_exe = $refBin
+                    reference_version = $refVer
+                    reference_sha256 = (Get-FileHash -Algorithm SHA256 -LiteralPath $refBin).Hash.Substring(0, 16).ToLower()
+                    rounds = $rounds
+                    head_cycle_pct = $(if ($null -ne $hc) { [math]::Round($hc, 3) } else { $null })
+                    ref_cycle_pct = $(if ($null -ne $rc) { [math]::Round($rc, 3) } else { $null })
+                    head_wakeups_per_s = [math]::Round($hw, 1)
+                    ref_wakeups_per_s = [math]::Round($rw, 1)
+                    cycle_ratio = $(if ($hc -and $rc -gt 0) { [math]::Round($hc / $rc, 3) } else { $null })
+                    wakeups_ratio = $(if ($rw -gt 0) { [math]::Round($hw / $rw, 3) } else { $null })
+                    spread = [ordered]@{
+                        head_cycle_spread_pct = (& $spr @($head | ForEach-Object { $_.cpu_cycle_pct }) $hc)
+                        ref_cycle_spread_pct = (& $spr @($ref | ForEach-Object { $_.cpu_cycle_pct }) $rc)
+                        head_wakeups_spread_pct = (& $spr @($head | ForEach-Object { $_.wakeups_per_s }) $hw)
+                        ref_wakeups_spread_pct = (& $spr @($ref | ForEach-Object { $_.wakeups_per_s }) $rw)
+                    }
+                }
+                if ($null -eq $result.idle.vs_reference.cycle_ratio) { $result.idle.vs_reference.reason = 'no exact cycle count on this box (cpu_cycle_pct null), so no cycle ratio' }
+                Write-Host ("[$Build] idle vs reference: head {0}% ref {1}% cycle_ratio {2}; wakeups {3}/{4} ratio {5}" -f $result.idle.vs_reference.head_cycle_pct, $result.idle.vs_reference.ref_cycle_pct, $result.idle.vs_reference.cycle_ratio, $result.idle.vs_reference.head_wakeups_per_s, $result.idle.vs_reference.ref_wakeups_per_s, $result.idle.vs_reference.wakeups_ratio)
+            } catch { $failed = $true; $result.idle.vs_reference = [ordered]@{ error = "$_" } }
+        }
     }
 
     # ------------------------------------------------------------ busy
@@ -3319,6 +3514,7 @@ $doc = [ordered]@{
     task = 'T2958'
     generated = (Get-Date).ToString('o')
     commit = $commit
+    boot_time = $bootTime
     parameters = [ordered]@{ busy_repeats = $BusyRepeats; cycle_shape = $CycleShape; cycle_panes = $CyclePanes; settled_cycles = $SettledCycles; cycle_max_warmup = $CycleMaxWarmup; settle_budget_mb = $SettleBudgetMB; cycle_idle_seconds = $CycleIdleSeconds; viewer_visible_seconds = $ViewerVisibleSeconds; viewer_hidden_seconds = $ViewerHiddenSeconds; viewer_close_seconds = $ViewerCloseSeconds; viewer_writer_seconds = $ViewerWriterSeconds; viewer_repeat_cycles = $ViewerRepeatCycles; app_env = $appEnvMap; app_args = @($AppArg) }
     tolerance = $script:Tolerance
     builds = [ordered]@{ ($Build.ToLower()) = $result }
