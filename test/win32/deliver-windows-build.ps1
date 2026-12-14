@@ -740,6 +740,9 @@ if (-not $ghOk) {
 } else {
     $r = Invoke-Deliver @{ FromRelease = 'latest' }
     AssertEq "I14 -FromRelease latest delivers" 0 $r.Code
+    # T3297: a red I14 used to say only "got '2'" - the ABORT line naming why
+    # was swallowed with the rest of the delivery's output. Show its tail.
+    if ($r.Code -ne 0) { @($r.Text -split "`n" | Select-Object -Last 12) | ForEach-Object { "      | $_" } }
     Assert "I15 publishing the release's own zip verbatim" ($r.Text -match 'published the release asset verbatim')
     $zn = @(Get-ZipNames $zipPath)
     Assert "I16 so the share's download carries no repo-only file" (-not ($zn | Where-Object { $_ -like '*ghostty-vt.dll' -or $_ -like '*.pdb' }))
