@@ -1,8 +1,8 @@
 {
     "guard":  "pane-tab-drop",
     "script":  "test/win32/pane-tab-drop.ps1",
-    "generated":  "2026-12-14T03:56:49-08:00",
-    "commit":  "96321e6e8a",
+    "generated":  "2026-12-14T06:03:56-08:00",
+    "commit":  "c2e26d4828",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/pane_drop.zig":  "06ad9b0603519604aa4502806710d23f56ecc40c171fb3ff5a0744f35ae1bdee",
                   "src/apprt/win32/pane_header_tabs.zig":  "d8b781f9920ecd3b5cbc9f44b280ecb3bf3e96ea61f55e01b25fad0f4bb4a665",
                   "src/apprt/win32/pane_tabs.zig":  "d4ef2f86f7c13b85dcfcbaa86b2d1fefdf609d7273058cf64d356a578042f392",
-                  "src/apprt/win32/Window.zig":  "fe48450212edcb62a8f581d81a925e9603783efff54d5c09409c2d8620363d14",
+                  "src/apprt/win32/Window.zig":  "35fdf884204e1b847d543f51a3c260ea36d2e99d5569acfa868b709942ebccf4",
                   "test/win32/pane-tab-drop.ps1":  "ffdf555b35227298fbceab81becd8a9ac1bfa546c9c03ccf26fba24c0c0d6ccf"
               },
     "code":  {
