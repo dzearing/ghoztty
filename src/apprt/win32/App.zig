@@ -1649,6 +1649,8 @@ fn effectsReducedWanted() bool {
 /// unlocked. Nobody can see a locked or disconnected session, so every window
 /// stops presenting until it comes back; then re-check low-power mode.
 pub fn onSessionChange(self: *App, code: usize) void {
+    // Lock, unlock and connect switch the input desktop (T3274).
+    w32.invalidateInputDesktop();
     if (remote_session.sessionHiddenAfter(code)) |hidden| {
         if (hidden != self.session_hidden) {
             log.info("session {s}: windows {s}", .{

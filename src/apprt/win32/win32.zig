@@ -2874,16 +2874,26 @@ pub extern "user32" fn GetUserObjectInformationW(
 ) callconv(.winapi) i32;
 
 /// Whether this process's GUI thread runs on the INPUT desktop (the one the
-/// user sees). Cached: a thread's desktop is bound at startup and never
-/// changes for the app. Failure to determine it is reported as `true`, so
-/// the interactive path keeps its exact behavior when the query is denied.
-var on_input_desktop_cache: ?bool = null;
+/// user sees). The thread's desktop is fixed, but the input desktop switches
+/// (lock screen, UAC, RDP), so the answer is held for a second rather than
+/// for the app's life (T3274; the rule and its tests are
+/// `window_active.InputDesktopCache`). Failure to determine it is reported as
+/// `true`, so the interactive path keeps its exact behavior when the query is
+/// denied. GUI thread only, like every caller of `activation()`.
+var on_input_desktop_cache: window_active.InputDesktopCache = .{};
 
 pub fn onInputDesktop() bool {
-    if (on_input_desktop_cache) |v| return v;
+    const now = GetTickCount64();
+    if (on_input_desktop_cache.get(now)) |v| return v;
     const v = queryOnInputDesktop();
-    on_input_desktop_cache = v;
+    on_input_desktop_cache.store(v, now);
     return v;
+}
+
+/// The input desktop may just have switched (`WM_WTSSESSION_CHANGE`): the
+/// next `onInputDesktop()` asks the OS again instead of waiting out the hold.
+pub fn invalidateInputDesktop() void {
+    on_input_desktop_cache.invalidate();
 }
 
 fn queryOnInputDesktop() bool {

@@ -91,6 +91,72 @@ pub fn shouldForwardFocus(a: Activation, window: usize) bool {
     return a.active == window;
 }
 
+/// The remembered answer to "is the GUI thread on the input desktop?" (T3274).
+///
+/// The THREAD's desktop is fixed for the app's life, but the INPUT desktop is
+/// not: the lock screen, a UAC prompt and an RDP reconnect all switch it. A
+/// cache that kept its first answer forever kept a wrong one whenever that
+/// first query landed mid-switch - and an interactive app stuck on `false`
+/// reads activation from `GetActiveWindow`, so `shouldForwardFocus` waves a
+/// deferred focus assert through while another app holds the foreground.
+///
+/// So the answer is held for `ttl_ms` and then asked again, and a session
+/// change (lock, unlock, connect) drops it at once. The query is a handful of
+/// syscalls; once a second is nothing next to the paints that ask.
+pub const InputDesktopCache = struct {
+    value: ?bool = null,
+    at_ms: u64 = 0,
+
+    pub const ttl_ms: u64 = 1000;
+
+    /// The remembered answer if it is still fresh at `now_ms`, else null
+    /// (ask the OS and `store` what it said). A clock that went backwards
+    /// counts as stale.
+    pub fn get(self: InputDesktopCache, now_ms: u64) ?bool {
+        const v = self.value orelse return null;
+        if (now_ms < self.at_ms) return null;
+        if (now_ms - self.at_ms >= ttl_ms) return null;
+        return v;
+    }
+
+    pub fn store(self: *InputDesktopCache, v: bool, now_ms: u64) void {
+        self.value = v;
+        self.at_ms = now_ms;
+    }
+
+    /// The input desktop may have switched (a session change): forget.
+    pub fn invalidate(self: *InputDesktopCache) void {
+        self.value = null;
+    }
+};
+
+test "T3274: a first answer taken mid-switch does not outlive the switch" {
+    var c: InputDesktopCache = .{};
+    // Nothing known yet: the caller must ask.
+    try testing.expectEqual(@as(?bool, null), c.get(5_000));
+    // The first query landed while the lock screen was up.
+    c.store(false, 5_000);
+    try testing.expectEqual(@as(?bool, false), c.get(5_000));
+    try testing.expectEqual(@as(?bool, false), c.get(5_000 + InputDesktopCache.ttl_ms - 1));
+    // A second later it is asked again, and the fresh answer replaces it.
+    try testing.expectEqual(@as(?bool, null), c.get(5_000 + InputDesktopCache.ttl_ms));
+    c.store(true, 6_000);
+    try testing.expectEqual(@as(?bool, true), c.get(6_500));
+}
+
+test "T3274: a session change forgets the answer at once" {
+    var c: InputDesktopCache = .{};
+    c.store(true, 1_000);
+    c.invalidate();
+    try testing.expectEqual(@as(?bool, null), c.get(1_001));
+}
+
+test "T3274: a clock that went backwards reads as stale, never as fresh forever" {
+    var c: InputDesktopCache = .{};
+    c.store(false, 10_000);
+    try testing.expectEqual(@as(?bool, null), c.get(9_000));
+}
+
 /// Whether a window is the one IN USE (T2909, Mac `WindowInUse.animates`,
 /// main 68a8344f0): the window activation sits on, and one that can be seen.
 /// Work that only matters to the eye - the busy light circling a working
