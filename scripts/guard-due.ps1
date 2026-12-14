@@ -7272,7 +7272,9 @@ $GuardTable = @(
             # Section D tests its descendant walk (T3235).
             'test\win32\lib\ProcessMemory.ps1',
             # Section G: the busy repeats' median and spread (T3080).
-            'scripts\lib\PerfRunSummary.ps1'
+            'scripts\lib\PerfRunSummary.ps1',
+            # Section J: the GHOZTTY_PERF counter parser (T3302).
+            'scripts\lib\PerfCounters.ps1'
         )
     },
     # The no-elevation sampling CPU profiler (T3159).

@@ -27,6 +27,10 @@
 #           span (T3059: pty reads and batches per second, bytes per batch,
 #           queue_render, renderer wakeups, fps), with busy CPU and context
 #           switches split by thread as for idle.
+#           T3302: -BusyPath both (the default) runs all of it twice - once
+#           persistence off (busy, resize) and once through the session
+#           agent (busy_agent, resize_agent), the default pane type, whose
+#           busy_agent.perf.agent_feed carries the Remote.zig feed counters.
 #   cycle   private bytes, working set, kernel/GDI/USER handles, threads, GPU
 #           dedicated+shared memory and descendant processes: at start, after
 #           10 panes over 3 tabs, after closing them all - twice, so the
@@ -173,11 +177,17 @@ param(
     # T3157: extra app command-line arguments (--cursor-style-blink=false and
     # friends), for config A/B runs. Recorded in the JSON.
     [string[]]$AppArg = @(),
-    # T3016: the busy pane goes through the session agent (persistence on), so
-    # its output crosses the app's agent connection - the path whose per-frame
-    # cost the data-lane fix removed. Off keeps the classic local-pty number.
+    # T3302 (PA-C22): which output paths the busy phase measures. 'both'
+    # (the default) runs it twice - persistence off (busy, resize: the
+    # termio/Exec.zig reader) and persistence on (busy_agent, resize_agent:
+    # the session agent and termio/Remote.zig, which is the DEFAULT pane
+    # type, config session-persistence = true). Before T3302 a baseline
+    # measured the Exec path only, so the path most panes take had no busy
+    # row and a regression there could not trip -Compare.
+    [ValidateSet('both', 'exec', 'agent')][string]$BusyPath = 'both',
+    # T3016: the old opt-in for the agent path. Kept as -BusyPath agent.
     [switch]$BusyPersistence,
-    # T3159: with -BusyPersistence, run scripts\cpu-sample.ps1 over every
+    # T3159: with -BusyPath agent (or -BusyPersistence), run scripts\cpu-sample.ps1 over every
     # ghoztty-agent.exe of this build (daemon + the busy pane's holder) for
     # the busy span and write its report here. Sampling suspends the agent's
     # threads ~500 times a second, so a sampled run's wall time is not a
@@ -324,6 +334,26 @@ if ($Compare) {
     if ($Compare.Count -ne 2) { Write-Host 'usage: -Compare <a.json>,<b.json>'; exit 2 }
     $a = Get-Content -Raw $Compare[0] | ConvertFrom-Json
     $b = Get-Content -Raw $Compare[1] | ConvertFrom-Json
+    # T3302: before T3302 a -BusyPersistence document wrote its agent-path
+    # run under busy/resize (busy.persistence true), where a default document
+    # now keeps the persistence-off run. Score it as busy_agent/resize_agent:
+    # like against like, never the agent path against the local pty.
+    $legacyAgent = @()
+    foreach ($doc in @(@('a', $a), @('b', $b))) {
+        if (-not $doc[1].builds) { continue }
+        foreach ($bp in @($doc[1].builds.PSObject.Properties)) {
+            $bn = $bp.Value
+            if ($bn -and $bn.busy -and $bn.busy.persistence -eq $true -and -not $bn.busy_agent) {
+                $bn | Add-Member -NotePropertyName busy_agent -NotePropertyValue $bn.busy
+                [void]$bn.PSObject.Properties.Remove('busy')
+                if ($bn.resize -and -not $bn.resize_agent) {
+                    $bn | Add-Member -NotePropertyName resize_agent -NotePropertyValue $bn.resize
+                    [void]$bn.PSObject.Properties.Remove('resize')
+                }
+                $legacyAgent += "$($doc[0]) $($bp.Name)"
+            }
+        }
+    }
     $la = @{}; $lb = @{}
     Get-Leaves $a.builds '' $la
     Get-Leaves $b.builds '' $lb
@@ -380,7 +410,7 @@ if ($Compare) {
         # Where either document measured one wider than the family's rel, the
         # spread is the honest tolerance: a difference inside one build's own
         # run-to-run range is not a regression.
-        if ($k -match '^([^.]+)\.(busy|resize)\.([^.]+)$') {
+        if ($k -match '^([^.]+)\.(busy|resize|busy_agent|resize_agent)\.([^.]+)$') {
             $sk = "$($Matches[1]).$($Matches[2]).spread.$($Matches[3])_spread_pct"
             $spr = @(@($la[$sk], $lb[$sk]) | Where-Object { $null -ne $_ } | Measure-Object -Maximum).Maximum
             if ($null -ne $spr -and ($spr / 100.0) * [math]::Abs($va) -gt $lim) {
@@ -448,16 +478,30 @@ if ($Compare) {
             Write-Host ("DEFINITION CHANGED {0}.viewer: a opened {1} viewers and b {2} (T3174 added the heavy live page) - the viewer rows compare different workloads" -f $bld, $va, $vb)
         }
     }
+    foreach ($la1 in $legacyAgent) {
+        $sd, $bn1 = $la1 -split ' ', 2
+        Write-Host ("DEFINITION CHANGED {0} {1}.busy: measured with the pre-T3302 -BusyPersistence (persistence on), so it is scored as {1}.busy_agent/resize_agent - the agent path - not against the persistence-off busy row (T3302)" -f $sd, $bn1)
+    }
+    # T3302: one document measured a busy path the other never did - say
+    # which, so the MISSING rows read as a phase not run, not a regression.
+    foreach ($bld in @(@($la.Keys) + @($lb.Keys) | ForEach-Object { ($_ -split '\.')[0] } | Sort-Object -Unique)) {
+        foreach ($bk in @('busy', 'busy_agent')) {
+            $ha = $la.ContainsKey("$bld.$bk.cpu_s"); $hb = $lb.ContainsKey("$bld.$bk.cpu_s")
+            if ($ha -ne $hb) {
+                Write-Host ("BUSY PATH {0}.{1}: only {2} measured it ({3}) - run both documents with -BusyPath both to compare the two output paths (T3302)" -f $bld, $bk, $(if ($ha) { 'a' } else { 'b' }), $(if ($bk -eq 'busy') { 'persistence off, the local pty path' } else { 'persistence on, the session agent path' }))
+            }
+        }
+    }
     foreach ($bld in ($remapped.Keys | Sort-Object)) {
         Write-Host ("DEFINITION CHANGED {0}.viewer.open.growth: a predates the T3169 control tab, so it is scored against b's growth_vs_warm (open minus warm_base); b's own growth includes that tab's driver arena (T3881)" -f $bld)
     }
     # T3080: a busy span measured once is one draw from a 1.5-2x spread.
     foreach ($side in @(@('a', $la), @('b', $lb))) {
         $lv = $side[1]
-        foreach ($bld in @($lv.Keys | Where-Object { $_ -match '^[^.]+\.busy\.cpu_s$' } | ForEach-Object { ($_ -split '\.')[0] } | Sort-Object -Unique)) {
-            $n = $lv["$bld.busy.repeats"]
+        foreach ($bk in @($lv.Keys | Where-Object { $_ -match '^[^.]+\.busy(_agent)?\.cpu_s$' } | ForEach-Object { $_ -replace '\.cpu_s$', '' } | Sort-Object -Unique)) {
+            $n = $lv["$bk.repeats"]
             if ($null -eq $n -or $n -lt 3) {
-                Write-Host ("SINGLE-RUN BUSY {0}: {1}.busy is {2} run(s), not a median of 3 or more (T3080) - its busy CPU is one draw and cannot carry the tolerance; re-measure with -BusyRepeats 3" -f $side[0], $bld, $(if ($null -eq $n) { 1 } else { $n }))
+                Write-Host ("SINGLE-RUN BUSY {0}: {1} is {2} run(s), not a median of 3 or more (T3080) - its busy CPU is one draw and cannot carry the tolerance; re-measure with -BusyRepeats 3" -f $side[0], $bk, $(if ($null -eq $n) { 1 } else { $n }))
             }
         }
     }
@@ -495,6 +539,12 @@ if (-not $SelfTest -and -not $PrintExe -and -not $AllowDisplayOff -and $script:D
 # Each build runs in its own child process: isolation is process-wide env
 # (pipe suffix, agent lineage, LOCALAPPDATA), so one process per build is the
 # only way the two cannot share anything.
+if ($BusyPersistence) { $BusyPath = 'agent' }   # T3302: the pre-T3302 switch
+# -SampleAgent samples the busy span only when the agent path alone is
+# measured (the pre-T3302 -BusyPersistence shape); otherwise it profiles the
+# agent phase's idle span (T3235), so the default both-path busy numbers are
+# never perturbed by sampling.
+$sampleBusy = [bool]($SampleAgent -and $BusyPath -eq 'agent')
 if ($Build -eq 'Both' -and $Exe) { Write-Host 'PERF BASELINE: -Exe needs -Build Debug or -Build Release'; exit 2 }
 if ($Build -eq 'Both' -and $ReferenceExe) { Write-Host 'PERF BASELINE: -ReferenceExe needs -Build Debug or -Build Release (one pinned exe is one build mode)'; exit 2 }
 # T3242: the boot a document was measured on - -Compare reads two documents
@@ -515,7 +565,7 @@ if ($Build -eq 'Both' -and -not $SelfTest) {
             '-AnimRounds', $AnimRounds)
         if ($AppEnv.Count) { $childArgs += @('-AppEnv', ($AppEnv -join ',')) }
         if ($AppArg.Count) { $childArgs += @('-AppArg', ($AppArg -join ',')) }
-        if ($BusyPersistence) { $childArgs += '-BusyPersistence' }
+        $childArgs += @('-BusyPath', $BusyPath)
         if ($AllowDisplayOff) { $childArgs += '-AllowDisplayOff' }
         if ($SampleAgent) { $childArgs += @('-SampleAgent', ([IO.Path]::ChangeExtension([IO.Path]::GetFullPath($SampleAgent), ".$($b.ToLower()).json"))) }
         Write-Host "== $b build"
@@ -563,6 +613,9 @@ Remove-Item Env:GHOZTTY_IGNORE_DISPLAY_STATE -ErrorAction SilentlyContinue
 . (Join-Path $lib 'ProcessMemory.ps1')
 . (Join-Path $lib 'JobTeardown.ps1')
 . (Join-Path $PSScriptRoot 'lib\PerfRunSummary.ps1')
+# T3302: the GHOZTTY_PERF counter parser (busy.perf) lives in a lib so
+# test\win32\perf-baseline-reader.ps1 can feed it log text directly.
+. (Join-Path $PSScriptRoot 'lib\PerfCounters.ps1')
 
 # T3080: whole-box CPU over a span (GetSystemTimes), so a busy run that shared
 # the box with another lane's build says so. Kernel time includes idle.
@@ -1577,77 +1630,6 @@ function Read-FileFrom([string]$Path, [long]$Offset) {
     } finally { $fs.Close() }
 }
 
-# T3059 (PA-C02): the app's own GHOZTTY_PERF counters over a span, parsed from
-# the log text it wrote during that span. Every counter line is a rate over a
-# window of >= 1 s, emitted only while its thread is doing work, so:
-#   pty / agent_feed - only the busy pane produces output; mean over windows
-#   queue_render     - per stream handler (target=); the busiest target's mean;
-#                      notifies_per_s on the same line (T3061) is the wakeups
-#                      actually posted after coalescing (null before T3061)
-#   fps              - per pane (pane=); the pane with the most windows
-#   wakeups          - per renderer thread, unlabelled; the MEDIAN, so the
-#                      idle anchor pane's occasional window does not drag it
-# bytes_per_batch is total bytes over total batches across the pty windows.
-function Get-PerfCounters([string]$Text) {
-    $lines = @(($Text -split "`r?`n") | Where-Object { $_ -match '\bperf ' })
-    $mean = { param($xs) if (@($xs).Count) { [math]::Round((@($xs) | Measure-Object -Average).Average, 1) } else { $null } }
-    $median = {
-        param($xs)
-        $s = @(@($xs) | Sort-Object)
-        if (-not $s.Count) { return $null }
-        if ($s.Count % 2) { return [double]$s[[int][math]::Floor($s.Count / 2)] }
-        return [math]::Round(([double]$s[$s.Count / 2 - 1] + [double]$s[$s.Count / 2]) / 2, 1)
-    }
-    $pty = @(foreach ($l in $lines) {
-            if ($l -match 'perf pty reads_per_s=(\d+) batches_per_s=(\d+) kb_per_s=(\d+)') {
-                [pscustomobject]@{ reads = [double]$Matches[1]; batches = [double]$Matches[2]; kb = [double]$Matches[3] }
-            }
-        })
-    $feed = @(foreach ($l in $lines) {
-            if ($l -match 'perf agent_feed kb_per_s=(\d+) slices_per_s=(\d+) feeds_per_s=(\d+) parse_ms_per_s=(\d+) lock_ms_per_s=(\d+) work_ms_per_s=(\d+) yield_ms_per_s=(\d+)') {
-                [pscustomobject]@{ kb = [double]$Matches[1]; slices = [double]$Matches[2]; feeds = [double]$Matches[3]; parse = [double]$Matches[4]; lock = [double]$Matches[5]; work = [double]$Matches[6]; yield = [double]$Matches[7] }
-            }
-        })
-    $qr = @(foreach ($l in $lines) {
-            # notifies_per_s (T3061): the wakeups actually posted after coalescing;
-            # absent from a pre-T3061 build, which posted one per request.
-            if ($l -match 'perf queue_render_per_s=(\d+) target=(\S+)(?: notifies_per_s=(\d+))?') { [pscustomobject]@{ v = [double]$Matches[1]; k = $Matches[2]; n = $(if ($Matches[3]) { [double]$Matches[3] } else { $null }) } }
-        })
-    $fps = @(foreach ($l in $lines) {
-            if ($l -match 'perf pane=(\S+) fps=(\d+) max_gap_ms=(\d+)') { [pscustomobject]@{ k = $Matches[1]; v = [double]$Matches[2]; gap = [double]$Matches[3] } }
-        })
-    $wk = @(foreach ($l in $lines) { if ($l -match 'perf wakeups_per_s=(\d+)') { [double]$Matches[1] } })
-
-    $qrTop = @($qr | Group-Object k | Sort-Object { ($_.Group | Measure-Object v -Sum).Sum } -Descending | Select-Object -First 1)
-    $fpsTop = @($fps | Group-Object k | Sort-Object Count -Descending | Select-Object -First 1)
-    $batchSum = ($pty | Measure-Object batches -Sum).Sum
-    $o = [ordered]@{
-        method = 'GHOZTTY_PERF=1 in the app''s environment; the app''s own 1 s counter lines written over the busy span (Debug: stderr; release: the sandbox ghoztty.log) - pty reader (termio/Exec.zig), agent_feed (termio/Remote.zig, persistence on), queue_render (termio/stream_handler.zig), renderer wakeups (renderer/Thread.zig), fps (renderer/OpenGL.zig). Rates are the mean over the windows the busy pane produced; wakeups is the median over all renderer threads'' windows; bytes_per_batch is total bytes / total batches'
-        windows = [ordered]@{ pty = $pty.Count; agent_feed = $feed.Count; queue_render = $qr.Count; fps = $fps.Count; wakeups = $wk.Count }
-        reads_per_s = & $mean ($pty | ForEach-Object { $_.reads })
-        batches_per_s = & $mean ($pty | ForEach-Object { $_.batches })
-        pty_kb_per_s = & $mean ($pty | ForEach-Object { $_.kb })
-        bytes_per_batch = $(if ($batchSum -gt 0) { [math]::Round((($pty | Measure-Object kb -Sum).Sum * 1024) / $batchSum, 0) } else { $null })
-        queue_render_per_s = $(if ($qrTop.Count) { & $mean ($qrTop[0].Group | ForEach-Object { $_.v }) } else { $null })
-        render_notifies_per_s = $(if ($qrTop.Count -and @($qrTop[0].Group | Where-Object { $null -ne $_.n }).Count) { & $mean ($qrTop[0].Group | Where-Object { $null -ne $_.n } | ForEach-Object { $_.n }) } else { $null })
-        renderer_wakeups_per_s = & $median $wk
-        fps = $(if ($fpsTop.Count) { & $mean ($fpsTop[0].Group | ForEach-Object { $_.v }) } else { $null })
-        fps_max_gap_ms = $(if ($fpsTop.Count) { ($fpsTop[0].Group | Measure-Object gap -Maximum).Maximum } else { $null })
-    }
-    if ($feed.Count) {
-        $o.agent_feed = [ordered]@{
-            kb_per_s = & $mean ($feed | ForEach-Object { $_.kb })
-            slices_per_s = & $mean ($feed | ForEach-Object { $_.slices })
-            feeds_per_s = & $mean ($feed | ForEach-Object { $_.feeds })
-            parse_ms_per_s = & $mean ($feed | ForEach-Object { $_.parse })
-            lock_ms_per_s = & $mean ($feed | ForEach-Object { $_.lock })
-            work_ms_per_s = & $mean ($feed | ForEach-Object { $_.work })
-            yield_ms_per_s = & $mean ($feed | ForEach-Object { $_.yield })
-        }
-    }
-    if (-not $lines.Count) { $o.reason = 'no GHOZTTY_PERF line was logged over the span' }
-    return $o
-}
 function Get-AgentInfo {
     $r = Invoke-Verb @('+sessions', '--agent', '--json')
     try { return ($r.Text | ConvertFrom-Json) } catch { return $null }
@@ -1930,15 +1912,25 @@ try {
     }
 
     # ------------------------------------------------------------ busy
-    if ($want -contains 'busy') {
+    # T3302 (PA-C22): one pass per output path. Exec (persistence off) keeps
+    # the historical keys busy/resize; the agent path (the default pane type)
+    # writes busy_agent/resize_agent, so -Compare scores each against itself.
+    $busyPasses = @(switch ($BusyPath) {
+            'exec' { @{ Persist = $false; Key = 'busy'; ResizeKey = 'resize' } }
+            'agent' { @{ Persist = $true; Key = 'busy_agent'; ResizeKey = 'resize_agent' } }
+            default { @{ Persist = $false; Key = 'busy'; ResizeKey = 'resize' }; @{ Persist = $true; Key = 'busy_agent'; ResizeKey = 'resize_agent' } }
+        })
+    if ($want -contains 'busy') { foreach ($busyPass in $busyPasses) {
+        $busyPersist = [bool]$busyPass.Persist
+        $busyKey = $busyPass.Key; $resizeKey = $busyPass.ResizeKey
         # T3080: the span runs -BusyRepeats times, each in a fresh app, and
         # the record holds the MEDIAN with the spread beside it.
         $reps = [math]::Max(1, $BusyRepeats)
-        if ($SampleAgent -and $BusyPersistence -and $reps -gt 1) {
+        if ($sampleBusy -and $busyPersist -and $reps -gt 1) {
             Write-Host '  -SampleAgent perturbs the span it samples, so busy runs once'
             $reps = 1
         }
-        Write-Host "[$Build] busy: type a $BusyMB MB file, then $ResizeSeconds s of resizes, $reps time(s)"
+        Write-Host "[$Build] $busyKey ($(if ($busyPersist) { 'persistence on: the session agent path' } else { 'persistence off: the local pty path' })): type a $BusyMB MB file, then $ResizeSeconds s of resizes, $reps time(s)"
         $busyRuns = @(); $resizeRuns = @()
         try {
             $big = Join-Path $work "big-$BusyText.txt"
@@ -1977,7 +1969,7 @@ try {
                 }
                 return $m
             }
-            if ($BusyPersistence) { [void](Start-SandboxAgent) }
+            if ($busyPersist) { [void](Start-SandboxAgent) }
             for ($rep = 1; $rep -le $reps; $rep++) {
             try {
             Remove-Item $marker -ErrorAction SilentlyContinue
@@ -1985,11 +1977,11 @@ try {
             # value wins), so the other phases measure the build as shipped.
             $perfWas = $env:GHOZTTY_PERF
             if (-not $perfWas) { $env:GHOZTTY_PERF = '1' }
-            try { $a = Start-App ([bool]$BusyPersistence) } finally { $env:GHOZTTY_PERF = $perfWas }
+            try { $a = Start-App $busyPersist } finally { $env:GHOZTTY_PERF = $perfWas }
             Start-Sleep -Seconds 6
             $anchor = @(Get-PaneLeaves)[0].id
             $job = Start-GpuSampler $a.Pid 120
-            $f0 = if ($BusyPersistence) { Get-AgentFamilySnaps } else { @{} }
+            $f0 = if ($busyPersist) { Get-AgentFamilySnaps } else { @{} }
             $perfLog = Get-AppLogPath
             $perfOff = Get-FileLength $perfLog
             $t0 = Get-ThreadCtx $a.Pid
@@ -1997,7 +1989,7 @@ try {
             $bx0 = Get-BoxTimes
             $s0 = Get-Snap $a.Pid
             $sampler = $null
-            if ($SampleAgent -and $BusyPersistence) {
+            if ($sampleBusy -and $busyPersist) {
                 $sampleOut = [IO.Path]::GetFullPath($SampleAgent)
                 $sampleLog = [IO.Path]::ChangeExtension($sampleOut, '.txt')
                 $sampler = Start-Process powershell -WindowStyle Hidden -PassThru -RedirectStandardOutput $sampleLog -ArgumentList @(
@@ -2015,7 +2007,7 @@ try {
             $bx1 = Get-BoxTimes
             $t1 = Get-ThreadCtx $a.Pid
             $c1 = Get-ThreadCycles $t1
-            $f1 = if ($BusyPersistence) { Get-AgentFamilySnaps } else { @{} }
+            $f1 = if ($busyPersist) { Get-AgentFamilySnaps } else { @{} }
             if ($sampler) {
                 if (-not $sampler.WaitForExit(60000)) { try { $sampler.Kill() } catch { } }
                 $result.agent_sample = [ordered]@{ report = $sampleOut; log = $sampleLog; note = 'cpu-sample.ps1 ran over the busy span: this run''s busy wall/cpu are perturbed by the sampling' }
@@ -2029,7 +2021,7 @@ try {
             if (-not (Test-Path $marker)) { throw 'the busy pane never finished its output within 600 s' }
             $rb = Get-Rate $s0 $s1
             $agentBusy = $null
-            if ($BusyPersistence) {
+            if ($busyPersist) {
                 # A process alive at both ends counts its delta; one born during
                 # the span (the busy pane's holder) counts its whole lifetime,
                 # all of which fell inside the span.
@@ -2094,7 +2086,7 @@ try {
                 gpu_engine_peak_pct = $gpu.gpu_engine_peak_pct
                 gpu_reason = $gpu.reason
             }
-            } catch { throw "busy run $rep of ${reps}: $_" }
+            } catch { throw "$busyKey run $rep of ${reps}: $_" }
             finally { Stop-App }
             Write-Host ("  run {0}/{1}: cpu_s {2} wall_s {3} cycle_s {4} box_other {5}%" -f $rep, $reps, $run.cpu_s, $run.wall_s, $run.cpu_cycle_s, $run.box_other_cpu_pct)
             }
@@ -2103,37 +2095,39 @@ try {
             $busyKeys = @('wall_s', 'cpu_s', 'cpu_pct', 'cpu_cycle_s', 'wakeups_per_s', 'gpu_engine_pct', 'gpu_engine_peak_pct')
             $sum = Get-PerfRunSummary $busyRuns $busyKeys 'cpu_s'
             $mid = $busyRuns[$sum.MedianRun]
-            $result.busy = [ordered]@{
+            $busyRec = [ordered]@{
                 method = "+split a cmd pane running ``type`` of a $BusyMB MB file ($(if ($BusyText -eq 'cjk') { '40-ideograph UTF-8 lines walking U+4E00..U+9FFF' } else { '108-char ASCII lines' })) then writing a marker; wall time from the split to the marker, app CPU over the same span; GPU Engine(pid_*) summed, 1 s samples. Run $reps time(s), each in a fresh app (T3080): every scalar is the MEDIAN over the runs; agent, perf and wakeup_attribution are the median-cpu_s run's; spread is the run-to-run range"
                 output_mb = $BusyMB
-                persistence = [bool]$BusyPersistence
+                persistence = $busyPersist
                 repeats = $reps
             }
-            foreach ($k in $busyKeys) { $result.busy[$k] = $sum.Medians[$k] }
-            if ($mid.gpu_reason) { $result.busy.gpu_reason = $mid.gpu_reason }
-            if ($mid.agent) { $result.busy.agent = $mid.agent }
-            $result.busy.perf = $mid.perf
-            $result.busy.wakeup_attribution = $mid.wakeup_attribution
+            foreach ($k in $busyKeys) { $busyRec[$k] = $sum.Medians[$k] }
+            if ($mid.gpu_reason) { $busyRec.gpu_reason = $mid.gpu_reason }
+            if ($mid.agent) { $busyRec.agent = $mid.agent }
+            $busyRec.perf = $mid.perf
+            $busyRec.wakeup_attribution = $mid.wakeup_attribution
             $sp = $sum.Spread
             $sp.box_other_cpu_pct_max = (@($busyRuns | ForEach-Object { $_.box_other_cpu_pct } | Where-Object { $null -ne $_ }) | Measure-Object -Maximum).Maximum
             $sp.median_run = $mid.run
             $sp.note = 'cpu_s_spread_pct is (max - min) / median over this build''s own runs: a change in median busy CPU smaller than it cannot be told from run-to-run noise on this box. box_other_cpu_pct is what other processes burned over each span, percent of all cores'
-            $result.busy.spread = $sp
-            $result.busy.runs = @($busyRuns | ForEach-Object { [ordered]@{ run = $_.run; wall_s = $_.wall_s; cpu_s = $_.cpu_s; cpu_pct = $_.cpu_pct; cpu_cycle_s = $_.cpu_cycle_s; wakeups_per_s = $_.wakeups_per_s; box_other_cpu_pct = $_.box_other_cpu_pct } })
+            $busyRec.spread = $sp
+            $busyRec.runs = @($busyRuns | ForEach-Object { [ordered]@{ run = $_.run; wall_s = $_.wall_s; cpu_s = $_.cpu_s; cpu_pct = $_.cpu_pct; cpu_cycle_s = $_.cpu_cycle_s; wakeups_per_s = $_.wakeups_per_s; box_other_cpu_pct = $_.box_other_cpu_pct } })
             $resizeKeys = @('resizes', 'cpu_pct', 'wakeups_per_s', 'gpu_engine_pct', 'gpu_engine_peak_pct')
             $rsum = Get-PerfRunSummary $resizeRuns $resizeKeys 'cpu_pct'
-            $result.resize = [ordered]@{
+            $resizeRec = [ordered]@{
                 method = "SetWindowPos to a new size every 50 ms for $ResizeSeconds s (2 panes open, one holding the busy output); app CPU and GPU Engine over the span. After each busy run (T3080): every scalar is the MEDIAN over the runs"
                 repeats = $reps
             }
-            foreach ($k in $resizeKeys) { $result.resize[$k] = $rsum.Medians[$k] }
+            foreach ($k in $resizeKeys) { $resizeRec[$k] = $rsum.Medians[$k] }
             $rmid = $resizeRuns[$rsum.MedianRun]
-            if ($rmid.gpu_reason) { $result.resize.gpu_reason = $rmid.gpu_reason }
-            $result.resize.spread = $rsum.Spread
-            Write-Host ("  busy median cpu_s {0} (runs {1}..{2}, spread {3}%) - a change smaller than the spread is noise" -f $result.busy.cpu_s, $sp.cpu_s_min, $sp.cpu_s_max, $sp.cpu_s_spread_pct)
-        } catch { $failed = $true; $result.busy = [ordered]@{ error = "$_" } }
+            if ($rmid.gpu_reason) { $resizeRec.gpu_reason = $rmid.gpu_reason }
+            $resizeRec.spread = $rsum.Spread
+            $result[$busyKey] = $busyRec
+            $result[$resizeKey] = $resizeRec
+            Write-Host ("  {0} median cpu_s {1} (runs {2}..{3}, spread {4}%) - a change smaller than the spread is noise" -f $busyKey, $busyRec.cpu_s, $sp.cpu_s_min, $sp.cpu_s_max, $sp.cpu_s_spread_pct)
+        } catch { $failed = $true; $result[$busyKey] = [ordered]@{ error = "$_" } }
         finally { Stop-App }
-    }
+    } }
 
     # ------------------------------------------------------------ cycle
     if ($want -contains 'cycle') {
@@ -3388,12 +3382,12 @@ var an = document.getElementById('an'), ag = an.getContext('2d'), f = 0;
             $ic1 = Get-ThreadCycles $it1
             $idle = Get-Rate $s0 $s1
             $idleAttr = Get-WakeupAttribution $agentPid $it0 $it1 $idle.wall_s -CyBefore $ic0 -CyAfter $ic1
-            # T3235: with -SampleAgent and no -BusyPersistence, a SECOND 30 s
+            # T3235: with -SampleAgent and no -BusyPath agent, a SECOND 30 s
             # idle span (after the measured one, so the numbers above are not
             # perturbed) is profiled in cycles mode, which charges each wake to
             # the stack it woke into - the wait that keeps firing.
             $idleSample = $null
-            if ($SampleAgent -and -not $BusyPersistence) {
+            if ($SampleAgent -and -not $sampleBusy) {
                 $idleOut = [IO.Path]::ChangeExtension([IO.Path]::GetFullPath($SampleAgent), '.agent-idle.json')
                 $idleLog = [IO.Path]::ChangeExtension($idleOut, '.txt')
                 $sp = Start-Process powershell -WindowStyle Hidden -PassThru -RedirectStandardOutput $idleLog -ArgumentList @(

@@ -1,10 +1,12 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-14T14:00:37-08:00",
-    "commit":  "1939a1e860",
+    "generated":  "2026-12-14T14:43:35-08:00",
+    "commit":  "60bbeeda3a",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/guard-due.ps1",
+                        "scripts/lib/PerfCounters.ps1",
+                        "scripts/perf-baseline.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -56,7 +58,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "4f7059aa3c15d8ae0afa3c8766268127232a01c179988697625dafb62d1704ce",
+                  "scripts/guard-due.ps1":  "8cea43086fe5d224ba072dc52b28fa80f878fc7ddcf46431fae37dec4b75688e",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -99,6 +101,7 @@
                   "scripts/lib/ManualChecks.ps1":  "c13b824504fd874e258e5042e3eb33ed0ebdcdfb56e2671aa911160d2aeabfd4",
                   "scripts/lib/NativeArgv.ps1":  "49faad6cbe0907079281ac45a3e96f140fd6162f4c1729e82b145105137933b5",
                   "scripts/lib/NightWindow.ps1":  "b476b89e0847295d82dba7ba4ae2ca0e5f91ce973216631557e97710b8c364be",
+                  "scripts/lib/PerfCounters.ps1":  "776bdcfcec720e1ce874081222d787397e91aad8b494656317a0a8adf80063e9",
                   "scripts/lib/PerfRunSummary.ps1":  "047218b37312b3d03a1b67aaffcc9a0fceb534f42cddcb175a2a18202b1a8016",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",
                   "scripts/lib/ReleaseNotesCommit.ps1":  "37bef4ded1c2f7cec12f0fb9a3edb491df70c5f44d5e8a3030584235bebb81c9",
@@ -122,7 +125,7 @@
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
                   "scripts/parity-tasks.ps1":  "b8d880b6211d8a5c7f24ef5c5487e27f0ba3d6f8d0a983be1055cec5bd8f1a72",
-                  "scripts/perf-baseline.ps1":  "0e125b2ad4e50632d53e03c21e3ac5c74971ea34226a25fb59955718685d7830",
+                  "scripts/perf-baseline.ps1":  "8031706b2a4d93f4a45cda395c46829331de1c160cb3cc71739a360275f271fa",
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/perf-gl-thread-cost.ps1":  "9fb00058eeae4644f7c202cc742d58ff66970bf82d7d24cc41f28ad58d202528",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",

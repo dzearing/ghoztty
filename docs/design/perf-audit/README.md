@@ -13,6 +13,7 @@ against an installed Ghoztty:
 | `idle` | app CPU (% of one core), context switches/s, GPU engine %, memory | 1 window 1400x900, 1 cmd pane at its prompt, 10 s settle, then 60 s |
 | `busy` | wall time, app CPU, GPU engine % while a pane prints 64 MB; `busy.perf` (the app's own counters) and `busy.wakeup_attribution` (CPU and context switches by thread) | a `+split` pane running `type` of a generated file, timed to a marker file; the busy app runs under `GHOZTTY_PERF=1` (T3059) |
 | `resize` | app CPU and GPU engine % during resizes | `SetWindowPos` to a new size every 50 ms for 8 s |
+| `busy_agent`, `resize_agent` | the same two spans through the session agent, the default pane type (`session-persistence` defaults to true); `busy_agent.agent` is the agent processes' CPU and `busy_agent.perf.agent_feed` the `termio/Remote.zig` feed counters | `-BusyPath both` (the default, T3302) runs the busy phase twice: persistence off into `busy`/`resize`, then on into these keys. `-BusyPath exec` or `agent` runs one. Before T3302 a baseline measured the local pty path only (PA-C22) |
 | `cycle` | private bytes, working set, handles, GDI/USER objects, threads, GPU memory, child processes | at start, with 10 panes over 3 tabs, after closing them all; twice |
 | `viewer` | the WebView2 tree (every `msedgewebview2.exe` under the app, by `--type=` role): process count, private bytes, CPU; app private bytes and GDI/USER growth; the residual tree and app leak after closing | 1 terminal plus 3 viewers split beside it (a 60-section markdown file, `git-status:` on a scratch repo, a static page from a loopback listener); `open` = 60 s shown; `hidden` = a new tab over them for 60 s; `after_close` = every viewer closed, the tree every 10 s for 90 s (T3033) |
 | `agent` | `ghoztty-agent.exe` idle CPU, memory per session, handles across detach/attach | persistence on, 4 extra sessions, 3 app kill/relaunch cycles |
@@ -80,16 +81,20 @@ sandbox `ghoztty.log`). Each line is a rate over a window of at least 1 s.
 | Field | Source | Meaning |
 |---|---|---|
 | `reads_per_s`, `batches_per_s`, `pty_kb_per_s` | `perf pty` (`termio/Exec.zig`) | the pty reader's `ReadFile` calls, parse batches and bytes per second; mean over the busy pane's windows |
+| `coalesce_waits_per_s` | `coalesce_waits_per_s=` on the same line (T3060) | the reader's coalescing waits per second; null on a build that predates them (parsed since T3302) |
 | `bytes_per_batch` | the same lines | total bytes / total batches: how much output each terminal-lock round parses |
 | `queue_render_per_s` | `perf queue_render_per_s` (`termio/stream_handler.zig`) | render requests per second from the busiest stream handler |
 | `render_notifies_per_s` | `notifies_per_s=` on the same line (T3061) | the wakeups those requests actually posted after coalescing (`renderer/wake_coalesce.zig`); before T3061 every request posted one, and the field is null on such a build. Under a flood it should sit near `renderer_wakeups_per_s`, not near `queue_render_per_s` |
 | `renderer_wakeups_per_s` | `perf wakeups_per_s` (`renderer/Thread.zig`) | renderer thread wakeups per second; the MEDIAN over all renderer threads' windows, so the idle anchor pane does not drag it |
 | `fps`, `fps_max_gap_ms` | `perf pane= fps=` (`renderer/OpenGL.zig`) | frames per second and the longest gap between frames, from the pane with the most windows |
-| `agent_feed.*` | `perf agent_feed` (`termio/Remote.zig`) | only with `-BusyPersistence`: the agent data lane's kB, slices, feeds per second and its parse/lock/work/yield ms per second |
+| `agent_feed.*` | `perf agent_feed` (`termio/Remote.zig`) | in `busy_agent.perf` (persistence on; T3302): the agent data lane's kB, slices, feeds per second and its parse/lock/work/yield ms per second |
 | `windows.*` | | how many counter windows each figure is built from (not compared) |
 
-`-Compare` checks every `busy.perf` rate against the `perf_rate` tolerance
+`-Compare` checks every `busy.perf` and `busy_agent.perf` rate against the `perf_rate` tolerance
 (±35%, floor 5); `fps_max_gap_ms` and the window counts are not compared.
+A pre-T3302 document measured with `-BusyPersistence` kept its agent-path run
+under `busy`; `-Compare` scores it as `busy_agent` and prints `DEFINITION
+CHANGED`, and a busy path only one document measured prints `BUSY PATH`.
 `busy.wakeup_attribution` has the same shape as the idle one: per-thread
 context switches and cycles over the busy span, grouped by thread name
 (`io-reader`, `renderer`, `main`) or start module.

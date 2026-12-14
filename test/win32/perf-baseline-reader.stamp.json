@@ -1,22 +1,25 @@
 {
     "guard":  "perf-baseline-reader",
     "script":  "test/win32/perf-baseline-reader.ps1",
-    "generated":  "2026-12-13T17:21:11-08:00",
-    "commit":  "389d54359f",
+    "generated":  "2026-12-14T14:38:25-08:00",
+    "commit":  "60bbeeda3a",
     "uncommitted":  [
+                        "scripts/lib/PerfCounters.ps1",
                         "scripts/perf-baseline.ps1",
                         "test/win32/perf-baseline-reader.ps1"
                     ],
     "files":  {
+                  "scripts/lib/PerfCounters.ps1":  "776bdcfcec720e1ce874081222d787397e91aad8b494656317a0a8adf80063e9",
                   "scripts/lib/PerfRunSummary.ps1":  "047218b37312b3d03a1b67aaffcc9a0fceb534f42cddcb175a2a18202b1a8016",
-                  "scripts/perf-baseline.ps1":  "6df9bc44e1cabaf9d8f5fc969d150776d37b07e34ebc909cde6b748e38e697c4",
+                  "scripts/perf-baseline.ps1":  "8031706b2a4d93f4a45cda395c46829331de1c160cb3cc71739a360275f271fa",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012",
-                  "test/win32/perf-baseline-reader.ps1":  "d92d235c5f0952a48117c22628d85cafbedc9c75b2fe034bbf08e3b7924b5f64"
+                  "test/win32/perf-baseline-reader.ps1":  "72b40531a4934772c4b7133d32bee2c4832d50c77585e153f9df0f177dc2d5bd"
               },
     "code":  {
+                 "scripts/lib/PerfCounters.ps1":  "code1:8fd895cf9b15159d5237f51837b45327df590c0ece84a224f3b5f83575ee77e7",
                  "scripts/lib/PerfRunSummary.ps1":  "code1:bea8946a241b8b2e46c521aeb17075117322b6cc6669b7efef3fb2427bda1ae5",
-                 "scripts/perf-baseline.ps1":  "code1:3697d59ddd62b105b6637e5f941690e6f6065114555f6c2c0ef7c4eda0ff5112",
+                 "scripts/perf-baseline.ps1":  "code1:5ff4b3bfc05468a48771bdef611a18b511308f42ac2f7ca08a52d42bd2fad5cf",
                  "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f",
-                 "test/win32/perf-baseline-reader.ps1":  "code1:776029148fdc57689a9138169ea29172e07ddc32da3e155700bc8c2e9ba846df"
+                 "test/win32/perf-baseline-reader.ps1":  "code1:1eb506ec70f789a157dda93c661a20694e0c890ae89d6f77c3afd10c765f8b69"
              }
 }

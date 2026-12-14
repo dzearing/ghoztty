@@ -25,6 +25,11 @@
   scripts\lib\PerfRunSummary.ps1, a compare that widens busy CPU to the
   measured run spread (and a negative control without one), the single-run
   note, and the missing-metric count that once printed "191 of 11".
+  Section J (T3302) covers both busy paths: the counter parser in
+  scripts\lib\PerfCounters.ps1 (coalesce_waits_per_s, agent_feed), busy_agent
+  scored against itself, a pre-T3302 -BusyPersistence document re-keyed to
+  busy_agent (negative control: the same number as a persistence-off row is
+  OUT), and a path only one document measured named as BUSY PATH.
   Section H (T3116) is the display gate: a forced-dark display refuses the
   run with exit 3 before anything launches.
   Section I (T3242) is the cross-session rule: absolute idle CPU from two
@@ -305,6 +310,75 @@ public static class T3111Spi {
     $last = @($b15.Lines | Where-Object { $_ -like 'COMPARE *' }) | Select-Object -Last 1
     $m = [regex]::Match("$last", '(\d+) of (\d+) metrics out')
     Assert 'G13 on real baselines the OUT count never exceeds the total' (-not $m.Success -or [int]$m.Groups[1].Value -le [int]$m.Groups[2].Value) "got: $last"
+
+    # --- J. both busy paths (T3302, PA-C22) ----------------------------
+    # The busy phase used to measure the persistence-off (Exec) path only,
+    # while the default pane takes output through the session agent. It now
+    # writes busy/resize AND busy_agent/resize_agent; -Compare must score
+    # each path against itself, and an old -BusyPersistence document (agent
+    # run under busy) must not be scored against a persistence-off row.
+    ''
+    '-- J. both busy paths (T3302)'
+    . (Join-Path $repo 'scripts\lib\PerfCounters.ps1')
+    $pc = Get-PerfCounters (@(
+            'info(io_exec): perf pty reads_per_s=600 batches_per_s=640 kb_per_s=2800 coalesce_waits_per_s=300',
+            'info(io_exec): perf pty reads_per_s=700 batches_per_s=660 kb_per_s=3000 coalesce_waits_per_s=500',
+            'info(remote): perf agent_feed kb_per_s=2900 slices_per_s=2900 feeds_per_s=6 parse_ms_per_s=500 lock_ms_per_s=620 work_ms_per_s=700 yield_ms_per_s=3'
+        ) -join "`n")
+    Assert 'J1 coalesce_waits_per_s is parsed (mean of 300 and 500)' ($pc.coalesce_waits_per_s -eq 400) "got $($pc.coalesce_waits_per_s)"
+    Assert 'J2 agent_feed slices and lock ms are parsed' ($pc.agent_feed.slices_per_s -eq 2900 -and $pc.agent_feed.lock_ms_per_s -eq 620) "got $($pc.agent_feed.slices_per_s)/$($pc.agent_feed.lock_ms_per_s)"
+    $pcOld = Get-PerfCounters 'info(io_exec): perf pty reads_per_s=600 batches_per_s=640 kb_per_s=2800'
+    Assert 'J3 a pre-T3060 pty line still parses, coalesce_waits null' ($pcOld.reads_per_s -eq 600 -and $null -eq $pcOld.coalesce_waits_per_s) "reads $($pcOld.reads_per_s) waits '$($pcOld.coalesce_waits_per_s)'"
+    $pbText = Get-Content -Raw $pb
+    Assert 'J4 -BusyPath defaults to both' ($pbText -match "\[ValidateSet\('both', 'exec', 'agent'\)\]\[string\]\`$BusyPath = 'both'") ''
+
+    # Synthetic documents: busy = persistence off, busy_agent = on.
+    $mkj = {
+        param($busy, $busyAgent, [bool]$legacy)
+        $r = [ordered]@{}
+        if ($null -ne $busy) { $r.busy = [ordered]@{ cpu_s = $busy; repeats = 3; persistence = $legacy; perf = [ordered]@{ batches_per_s = 600 } } }
+        if ($null -ne $busyAgent) { $r.busy_agent = [ordered]@{ cpu_s = $busyAgent; repeats = 3; persistence = $true; perf = [ordered]@{ agent_feed = [ordered]@{ slices_per_s = 2900; lock_ms_per_s = 620 } } } }
+        [ordered]@{ schema = 'ghoztty-perf-baseline/1'; builds = [ordered]@{ release = $r } } | ConvertTo-Json -Depth 8
+    }
+    $ja = Join-Path $work 'ja.json'; $jb = Join-Path $work 'jb.json'
+    # Each path scored against itself: exec 4.0 -> 4.1, agent 12.0 -> 12.5.
+    (& $mkj 4.0 12.0 $false) | Set-Content -Path $ja -Encoding ascii
+    (& $mkj 4.1 12.5 $false) | Set-Content -Path $jb -Encoding ascii
+    $j = Invoke-Pb @('-Compare', "$ja,$jb")
+    Assert 'J5 busy_agent.cpu_s is scored as seconds' ((Get-Row $j.Lines 'release.busy_agent.cpu_s') -match '^ok\s.*seconds\)$') "row: $(Get-Row $j.Lines 'release.busy_agent.cpu_s')"
+    Assert 'J6 busy_agent.perf.agent_feed.lock_ms_per_s is scored as a perf rate' ((Get-Row $j.Lines 'release.busy_agent.perf.agent_feed.lock_ms_per_s') -match 'perf_rate\)$') ''
+    Assert 'J7 both paths present: within tolerance, exit 0' ($j.Exit -eq 0) "exit $($j.Exit)"
+    # A legacy -BusyPersistence document (agent run under busy, persistence
+    # true, 12.0) against a new both-path document: its busy is the agent
+    # path and must be scored against busy_agent (12.5), not busy (4.1).
+    (& $mkj 12.0 $null $true) | Set-Content -Path $ja -Encoding ascii
+    $j = Invoke-Pb @('-Compare', "$ja,$jb")
+    Assert 'J8 a legacy persistence-on busy is scored as busy_agent' ((Get-Row $j.Lines 'release.busy_agent.cpu_s') -match '^ok\s+release\.busy_agent\.cpu_s\s+12\.00\s+12\.50') "row: $(Get-Row $j.Lines 'release.busy_agent.cpu_s')"
+    Assert 'J9 and not against the persistence-off busy row' (-not (Get-Row $j.Lines 'release.busy.cpu_s')) "row: $(Get-Row $j.Lines 'release.busy.cpu_s')"
+    Assert 'J10 the re-keying is named' (@($j.Lines | Where-Object { $_ -like 'DEFINITION CHANGED a release.busy: measured with the pre-T3302 -BusyPersistence*' }).Count -eq 1) (($j.Lines | Where-Object { $_ -like 'DEFINITION*' }) -join ' | ')
+    Assert 'J11 b''s persistence-off busy, which a never measured, is named' (@($j.Lines | Where-Object { $_ -like 'BUSY PATH release.busy: only b measured it*' }).Count -eq 1) (($j.Lines | Where-Object { $_ -like 'BUSY PATH*' }) -join ' | ')
+    # Negative control: the same 12.0 marked persistence-off is the Exec row,
+    # and 12.0 -> 4.1 is OUT - the re-keying is what kept J8 ok.
+    (& $mkj 12.0 $null $false) | Set-Content -Path $ja -Encoding ascii
+    $j = Invoke-Pb @('-Compare', "$ja,$jb")
+    Assert 'J12 negative control: a persistence-off 12.0 against 4.1 is OUT' ((Get-Row $j.Lines 'release.busy.cpu_s') -match '^OUT\s') "row: $(Get-Row $j.Lines 'release.busy.cpu_s')"
+    Assert 'J13 negative control: no re-keying is claimed' (@($j.Lines | Where-Object { $_ -like 'DEFINITION CHANGED*busy*' }).Count -eq 0) ''
+    # A new both-path a against an exec-only b: busy_agent rows are MISSING.
+    (& $mkj 4.0 12.0 $false) | Set-Content -Path $ja -Encoding ascii
+    (& $mkj 4.1 $null $false) | Set-Content -Path $jb -Encoding ascii
+    $j = Invoke-Pb @('-Compare', "$ja,$jb")
+    Assert 'J14 an agent path b never measured is MISSING and named' ((@($j.Lines | Where-Object { $_ -match '^MISSING\s+release\.busy_agent\.cpu_s' }).Count -eq 1) -and (@($j.Lines | Where-Object { $_ -like 'BUSY PATH release.busy_agent: only a measured it*' }).Count -eq 1) -and $j.Exit -eq 1) "exit $($j.Exit)"
+    # The run-spread widening (T3080) reaches busy_agent too.
+    $sa = [ordered]@{ schema = 'ghoztty-perf-baseline/1'; builds = [ordered]@{ release = [ordered]@{ busy_agent = [ordered]@{ cpu_s = 10.0; repeats = 3; spread = [ordered]@{ cpu_s_spread_pct = 44.0 } } } } }
+    $sa | ConvertTo-Json -Depth 8 | Set-Content -Path $ja -Encoding ascii
+    $sa.builds.release.busy_agent.cpu_s = 13.5
+    $sa | ConvertTo-Json -Depth 8 | Set-Content -Path $jb -Encoding ascii
+    $j = Invoke-Pb @('-Compare', "$ja,$jb")
+    Assert 'J15 busy_agent carries its run spread as the tolerance' ((Get-Row $j.Lines 'release.busy_agent.cpu_s') -match '^ok\s.*run spread 44%\)$') "row: $(Get-Row $j.Lines 'release.busy_agent.cpu_s')"
+    $sa.builds.release.busy_agent.repeats = 1
+    $sa | ConvertTo-Json -Depth 8 | Set-Content -Path $jb -Encoding ascii
+    $j = Invoke-Pb @('-Compare', "$ja,$jb")
+    Assert 'J16 a single-run busy_agent is named' (@($j.Lines | Where-Object { $_ -like 'SINGLE-RUN BUSY b: release.busy_agent is 1 run(s)*' }).Count -eq 1) (($j.Lines | Where-Object { $_ -like 'SINGLE-RUN*' }) -join ' | ')
 
     # --- H. the display gate (T3116) ------------------------------------
     # With the monitor asleep the GL driver spin-waits on occluded presents:
