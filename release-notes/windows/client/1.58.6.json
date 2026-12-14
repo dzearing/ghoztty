@@ -1,0 +1,9 @@
+{
+  "version": "1.58.6",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The address bar no longer jumps ahead of its web page during a divider drag." }
+      ] }
+  ]
+}
