@@ -57,6 +57,20 @@ if (-not (Test-Path $AgentExe)) {
     Write-TestAssertedNothing -Label 'PTY-HOST' -Reason "agent exe not found: $AgentExe (build with: zig build agent -Doptimize=Debug)"
 }
 
+# T3247: run every holder this script starts in a lineage of its own. Every
+# worktree's Debug build shares the one `debug` lineage, and a debug agent's
+# startup orphan sweep (holder_adopt.reapOrphans) SHUTs DOWN any holder pipe in
+# that lineage its roster does not name - which is every bare holder below. On
+# 2026-11-19 an agent running out of D:\git\ghoztty-t3239 did exactly that: the
+# C0/C1 idle holder read SHUTDOWN ~3 s after start and the section went red for
+# a reason that had nothing to do with this code. A GHOZTTY_AGENT_INSTANCE puts
+# the holder pipes under `~<lineage>~` (T1594), a prefix no other agent's sweep
+# enumerates. Process-local, inherited by the smoke and every holder; bare
+# holders and the smoke write no autostart value, so there is nothing to tear
+# down. B0 below checks it took.
+$env:GHOZTTY_AGENT_INSTANCE = "ptyh-$PID"
+"  [isolation] GHOZTTY_AGENT_INSTANCE=$($env:GHOZTTY_AGENT_INSTANCE) (holders outside the shared debug lineage, T3247)"
+
 # --- Section A: the end-to-end smoke ----------------------------------------
 
 $outLog = Join-Path $env:TEMP "pty-host-smoke-out-$PID.log"
@@ -129,6 +143,10 @@ foreach ($line in $smokeErr) {
     }
 }
 Assert 'B1 smoke log names the holder pipe (prefix derivable)' ($null -ne $pipePrefix)
+# T3247: the holders sit in this run's private lineage, where no other
+# worktree's debug agent sweep can reach them.
+Assert "B0 the smoke's holder pipes carry this run's lineage (~$($env:GHOZTTY_AGENT_INSTANCE)~)" (
+    $null -ne $pipePrefix -and $pipeSep -eq '~' -and $pipePrefix.EndsWith("~$($env:GHOZTTY_AGENT_INSTANCE)"))
 
 if ($null -ne $pipePrefix) {
     $sid = "acc-$PID"
