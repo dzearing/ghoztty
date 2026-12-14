@@ -41,6 +41,12 @@ $ErrorActionPreference = 'Continue'
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')  # T1036: Assert-GhozttyIsolatedAgent
 . (Join-Path $PSScriptRoot 'lib\AgentLineage.ps1')
+# T3259 (T691 tranche 3): this run's OWN agent lineage, minted before any agent
+# starts. The agents below launch with `--force-replace`, which KILLS whatever
+# holds their single-instance guard: without a lineage that guard is the shared
+# `local-debug` one, so every run here took down the repo debug agent of any
+# concurrent run (and its live panes). Under a lineage the guard is this run's.
+[void](Set-GhozttyTestAgentLineage -Tag 'userenv')
 
 # T359: remote-test-client is an on-demand build target, so a tree that only
 # ever ran the normal build does not have it. Resolve (and build it if needed)

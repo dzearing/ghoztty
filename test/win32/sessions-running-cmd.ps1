@@ -53,13 +53,18 @@ param(
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
 # test never wants the caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3259 (T691 tranche 3): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3259: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'runcmd')
 
 $ErrorActionPreference = 'Continue'
 $script:failures = 0
 $script:passes = 0
 $root = Join-Path $env:TEMP "ghoztty-running-cmd-$PID"
 
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
 # T1511: the shared scorer, and the dot-source is also what ARMS the run - a
 # body that unwinds before `Complete-TestBody` may not print a pass, and the
 # guard-stamping child below reads the same state and refuses to write.
@@ -76,7 +81,7 @@ function Assert($name, $cond) {
 function Say($m) { Write-Host $m }
 
 function Stop-TestProcs {
-    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 700)
+    [void](Stop-RepoGhoztty -Exe $Exe -ScopeToLineage -SettleMs 700)
 }
 
 # persistence: n/a - a `ghoztty +...` CLI invocation that opens no window, so

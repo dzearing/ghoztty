@@ -78,6 +78,12 @@ param(
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
 # test never wants the caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3259 (T691 tranche 3): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3259: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'agentrec')
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
 
 $ErrorActionPreference = 'Continue'
@@ -95,7 +101,7 @@ function Stop-TestProcs {
     # T351: one shared, path-exact kill (lib\CleanSlate.ps1) instead of a private
     # copy - the filter this replaced also matched a detached instance running from
     # zig-out-release (T53b), and every copy answered "does the agent go too" alone.
-    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 700)
+    [void](Stop-RepoGhoztty -Exe $Exe -ScopeToLineage -SettleMs 700)
 }
 
 # The agent processes belonging to THIS run (their command line names this
@@ -451,7 +457,7 @@ Assert-GhozttyPrivateEndpoint -Exe $Exe
 
 # T1238: the GUI and every CLI call below start on a background test desktop,
 # so this script no longer throws a window across whatever the user is reading.
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# (lib\TestDesktop.ps1 is dot-sourced at the top since T3259.)
 $td = New-TestDesktop
 
 # ============================================================================

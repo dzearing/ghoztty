@@ -1,16 +1,16 @@
 {
     "guard":  "agent-recovery-tabs",
     "script":  "test/win32/agent-recovery-tabs.ps1",
-    "generated":  "2026-12-12T16:23:42-08:00",
-    "commit":  "7515564a31",
+    "generated":  "2026-12-13T19:03:30-08:00",
+    "commit":  "7ad61a22bd",
     "uncommitted":  [
-                        "src/apprt/win32/session_layout.zig"
+                        "test/win32/agent-recovery-tabs.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
-                  "test/win32/agent-recovery-tabs.ps1":  "ca7c7093ad03a5bec83c10cb76a477b25a97133700075fb0d402c1b106bad176"
+                  "test/win32/agent-recovery-tabs.ps1":  "0647bde42a0812f1bdd2826c9486c1cc959b4e07988e5051ed08cf20b5ad0a43"
               },
     "code":  {
-                 "test/win32/agent-recovery-tabs.ps1":  "code1:b7e079b59073d544744ac9fad18f11d6e4709f8457da09399a4431817504547c"
+                 "test/win32/agent-recovery-tabs.ps1":  "code1:dbd95ceff09c0253515f5be9daf10f7fa5023840e930b8e9f0ea7c8f6462fac5"
              }
 }

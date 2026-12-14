@@ -187,6 +187,12 @@ $root = Join-Path $env:TEMP "ghoztty-agent-upgrade-$PID"
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 . (Join-Path $PSScriptRoot 'lib\Isolation.ps1')
 . (Join-Path $PSScriptRoot 'lib\AgentLineage.ps1')
+# T3259 (T691 tranche 3): this run's OWN agent lineage, minted before the first
+# teardown and before anything launches, in BOTH lineages. The debug run used to
+# have none, so its app spawned the shared `local-debug` agent and its teardown
+# could only be "every zig-out process". -Release's Set-GhozttyTestIsolation
+# below derives the same `agentupg-<pid>` name, so the two agree.
+[void](Set-GhozttyTestAgentLineage -Tag 'agentupg')
 
 # -Release retargets the two DEFAULT paths only; an explicit -Exe/-AgentExe is
 # always obeyed. The staging tree is not built here - the delivery scripts own
@@ -267,7 +273,7 @@ function Stop-TestProcs {
     foreach ($n in @('ghoztty.exe', 'ghoztty-agent%')) {
         # cleanslate-exempt: LIKE, because the image under test is ghoztty-agent.exe.bak
         Get-CimInstance Win32_Process -Filter "Name LIKE '$n'" |
-            Where-Object { Test-OwnTestProc $_.ExecutablePath } |
+            Where-Object { Test-OwnRunProc $_ } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
     Start-Sleep -Milliseconds 700
@@ -297,6 +303,30 @@ function Test-OwnTestProc([string]$ImagePath) {
         return ($null -eq (Get-Process -Id ([int]$Matches[1]) -ErrorAction SilentlyContinue))
     }
     return $false
+}
+# T3259 (T691 tranche 3): Test-OwnTestProc answers "could this run have launched
+# that image?", and for the zig-out trees the answer is yes for EVERY concurrent
+# run of this checkout too - so the teardown killed their apps and agents. A
+# process from a temp root is decided by the path alone (this run's root, or a
+# dead run's). One from a shared tree is ours only when it says so: an agent or
+# ConPTY holder whose command line names THIS run's lineage, or an app pid the
+# test-desktop helpers recorded launching.
+function Test-OwnRunProc($proc) {
+    $img = [string]$proc.ExecutablePath
+    if (-not (Test-OwnTestProc $img)) { return $false }
+    if ($img.StartsWith($script:TestProcRoot, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    if ([string]$proc.Name -like 'ghoztty-agent*') {
+        $lineage = Get-GhozttyAgentLineage
+        if (-not $lineage) { return $false }
+        return (Test-GhozttyAgentLineageOwned -CommandLine ([string]$proc.CommandLine) -Instance $lineage)
+    }
+    # ASSIGN first: the helper returns `, @(...)`, and wrapping the CALL in @()
+    # nests that array one level deeper, so -contains never matched and arm B's
+    # app outlived its teardown (C1 onward: 'the GUI came up' red). Same trap
+    # Stop-RepoGhoztty's kill loop documents.
+    $ownPids = Get-GhozttyHarnessLaunchedPid
+    if ($null -eq $ownPids) { return $false }
+    return ($ownPids -contains [int]$proc.ProcessId)
 }
 
 # The agents belonging to THIS run (their command line names this run's state

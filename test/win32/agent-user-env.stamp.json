@@ -1,16 +1,16 @@
 {
     "guard":  "agent-user-env",
     "script":  "test/win32/agent-user-env.ps1",
-    "generated":  "2026-11-23T13:12:54-08:00",
-    "commit":  "9465671aa",
+    "generated":  "2026-12-13T19:03:23-08:00",
+    "commit":  "7ad61a22bd",
     "uncommitted":  [
-                        "src/os/user_env.zig"
+                        "test/win32/agent-user-env.ps1"
                     ],
     "files":  {
                   "src/os/user_env.zig":  "3872a2f7e6c7447ae783df052eac0c104e7cd225ad8cf89f58c5023a5c0a5d02",
-                  "test/win32/agent-user-env.ps1":  "bfeb37fd8f252900b37aafe4fed65466093d23788984077b14c1f50616b9a22a"
+                  "test/win32/agent-user-env.ps1":  "948d1a74cc58ef58e92750f6df1fd3db2bb5fec08b942f85e9f11115626a0dc5"
               },
     "code":  {
-                 "test/win32/agent-user-env.ps1":  "code1:a9c0941b85308320e83be9068f42c4c82a0ea920f38f435df1832282fd3cfeb0"
+                 "test/win32/agent-user-env.ps1":  "code1:bdcf009d5c175a41d76e9c362910fce3f98f07a702c528fcfe23de829125cd5d"
              }
 }
