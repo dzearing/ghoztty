@@ -1,11 +1,10 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-14T01:44:02-08:00",
-    "commit":  "e4edf6253e",
+    "generated":  "2026-12-14T03:58:26-08:00",
+    "commit":  "96321e6e8a",
     "uncommitted":  [
-                        "src/apprt/win32/viewer_comp.zig",
-                        "src/apprt/win32/ViewerPane.zig",
+                        "src/apprt/win32/grip_frame_hold.zig",
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
@@ -152,6 +151,7 @@
                   "src/apprt/win32/git_run.zig":  "795c9c8ea94a82f25ec06227ce96fd435be1925c3699326a2849fab9862c1698",
                   "src/apprt/win32/gl_pixel_format.zig":  "fc2f5e579b1f90ec4849d76b005210090b65a2e5646f3e537de71d86ce7d2761",
                   "src/apprt/win32/glide_landing_timer.zig":  "8dd94d28ea4c81cda3c488f27d5e0c6110f7b2bfd75c5e0b52feb8fb1e659310",
+                  "src/apprt/win32/grip_frame_hold.zig":  "e107073fcaba2412c80c79423c8d443cb1ab42284044b800a24ba7477ac5bb0c",
                   "src/apprt/win32/gui_pump.zig":  "ac66102200ebf3a08b1992846ff7189d4ff80226cfdb6dc750db74501be02782",
                   "src/apprt/win32/gutter_bar.zig":  "7d95778c85621df1f0e278b9c0edfeed54813f6a079957bd03e2fa9200f0495a",
                   "src/apprt/win32/gutter_bar_dc.zig":  "01173ddfd1b088710c95a3ac53ef549e3d944b0fb35df79c7760174c8b87ec4d",
@@ -505,7 +505,7 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "ac4a7319f3d3099f8387ae3588eb91df3bdf18303d9808c0fca1c95a317564b9",
-                  "src/apprt/win32/Window.zig":  "fac6b52fe9cc9001ca32c8bc6549c7a7bb55fe8c8706c429e3e365c148918a0c",
+                  "src/apprt/win32/Window.zig":  "fe48450212edcb62a8f581d81a925e9603783efff54d5c09409c2d8620363d14",
                   "src/apprt/win32/window_active.zig":  "9c82c52ed63a12a6670d7d1dd891f8f59c504ce50811e3a65620f647e787f944",
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",

@@ -27,6 +27,7 @@ const BannerDialog = @import("BannerDialog.zig");
 const BannerOverlay = @import("BannerOverlay.zig").BannerOverlay;
 const resize_paint = @import("resize_paint.zig");
 const resize_prelayout = @import("resize_prelayout.zig");
+const grip_frame_hold = @import("grip_frame_hold.zig");
 const size_burst = @import("size_burst.zig");
 const resize_burst = @import("resize_burst.zig");
 const resize_content = @import("resize_content.zig");
@@ -997,6 +998,12 @@ grow_latch_steps: u32 = 0,
 /// T4083: the commit-at-frame pre-layout is running, so `placeLeaf` records a
 /// shown viewer host's move in `frame_moves` instead of making it.
 frame_defer_moves: bool = false,
+/// T3973: a grip drag's held pass (`holdDividerFrame`, `GHOZTTY_GRIP_FRAME_HOLD`)
+/// defers the terminal cards' moves too, not only the viewer hosts'.
+frame_defer_cards: bool = false,
+/// T3973: `releaseFrameHold` commits the desk and waits for it before it
+/// moves the cards (`grip_frame_hold.Mode.desk`), instead of after.
+frame_hold_desk_first: bool = false,
 frame_moves: [MAX_FRAME_WAITS]FrameMove = undefined,
 frame_moves_len: usize = 0,
 /// T2516: a pass left a held viewer's region uncut (`applyCardRegions`), so
@@ -10015,6 +10022,9 @@ pub fn layoutSplitsLive(self: *Window) void {
         // Not aimed like an edge step's release (`growLatchGuard`): filmed
         // 2026-12-12, aiming read 3/21/20 against 3/2/21-34 without it.
         if (self.hwnd) |h| self.releaseFrameHold(h);
+        // Read by the release (T3973), so cleared after it.
+        self.frame_defer_cards = false;
+        self.frame_hold_desk_first = false;
     }
 }
 
@@ -10037,6 +10047,7 @@ fn dividerFrameHoldOn() bool {
 /// stood a step ahead of the page's card on ~50 frames of every drag
 /// (filmed 2026-12-12). True when this pass holds.
 fn holdDividerFrame(self: *Window) bool {
+    if (self.grip_drag != null) return self.holdGripFrame();
     if (!self.dragging_split or self.frame_hold or self.frame_defer_moves) return false;
     if (!dividerFrameHoldOn() or self.tab_count == 0) return false;
     if (self.tab_hero_active[self.active_tab]) return false;
@@ -10060,6 +10071,43 @@ fn holdDividerFrame(self: *Window) bool {
         t.acquire();
         self.frame_hold_thread = t;
     };
+    return true;
+}
+
+var grip_frame_hold_state: ?grip_frame_hold.Mode = null;
+
+/// T3973's grip-drag frame hold mode (`GHOZTTY_GRIP_FRAME_HOLD`). Read once.
+fn gripFrameHoldMode() grip_frame_hold.Mode {
+    if (grip_frame_hold_state) |v| return v;
+    var buf: [16]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const raw = std.process.getEnvVarOwned(fba.allocator(), grip_frame_hold.env_knob) catch null;
+    const v = grip_frame_hold.parse(raw);
+    grip_frame_hold_state = v;
+    if (v.holds()) log.info("{s}={s}: grip drags hold the cards' moves to the desk commit", .{ grip_frame_hold.env_knob, @tagName(v) });
+    return v;
+}
+
+/// A grip-drag step (a blade fold or unfold) under `GHOZTTY_GRIP_FRAME_HOLD`
+/// (T3973): every shown card's move - terminals as well as viewer hosts -
+/// and the chrome's commits are held to the end of the pass and released
+/// together by `releaseFrameHold`, in the order the knob names. The
+/// 2026-12-14 night film showed the desk commit reaching the screen one
+/// compose after the cards' `EndDeferWindowPos`: the old bar under the moved
+/// cards for a frame. True when this pass holds.
+fn holdGripFrame(self: *Window) bool {
+    if (self.frame_hold or self.frame_defer_moves) return false;
+    const mode = gripFrameHoldMode();
+    if (!mode.holds() or self.tab_count == 0) return false;
+    if (self.tab_hero_active[self.active_tab]) return false;
+    if (self.tab_trees[self.active_tab].zoomed != null) return false;
+    const host = if (self.chrome_host) |*h| h else return false;
+    self.frame_moves_len = 0;
+    self.frame_defer_moves = true;
+    self.frame_defer_cards = true;
+    self.frame_hold_desk_first = mode == .desk;
+    host.holdCommits();
+    self.frame_hold = true;
     return true;
 }
 
@@ -13008,7 +13056,8 @@ fn placeLeaf(self: *Window, hdwp: *?w32.HDWP, view: *PaneView, h: w32.HWND, slot
     // its place until the frame change, so its page is never a step ahead of
     // the frame it sits in. Its `WM_SIZE` (and the bounds sync in it) follows
     // the move, at `WM_WINDOWPOSCHANGED`.
-    if (self.frame_defer_moves and show and view.viewer() != null and w32.IsWindowVisible(h) != 0) {
+    // T3973: a grip drag's held pass defers the terminal cards too.
+    if (self.frame_defer_moves and show and (view.viewer() != null or self.frame_defer_cards) and w32.IsWindowVisible(h) != 0) {
         if (self.deferFrameMove(h, r)) return;
     }
     placePane(hdwp, h, r.left, r.top, @intCast(r.right - r.left), @intCast(r.bottom - r.top), show);
@@ -25592,6 +25641,26 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     const ht = self.frame_hold_thread;
     self.frame_hold_thread = null;
     defer if (ht) |t| t.release();
+    // T3973's `desk` order: the desk the pass painted commits, and DWM has
+    // taken it, before any card moves - so no compose can show the moved
+    // cards over the old desk. The moves below then land on the new desk.
+    if (self.frame_hold_desk_first) {
+        self.frame_hold_desk_first = false;
+        if (self.chrome_host) |*host| {
+            resizeTrace("frame-commit-first", hwnd);
+            host.releaseHold() catch self.deskVisualFailed();
+            host.waitCommit();
+            resizeTrace("frame-commit-taken", hwnd);
+        }
+    }
+    // T3973: the terminal cards this hold moved resize at `applyFrameMoves`,
+    // outside the pass's frame-wait batch. One is opened for them here and
+    // closed after the chrome commit, so their wait for a frame at the new
+    // size never stands between the moves and the desk commit (and never
+    // waits pane by pane).
+    const cards = self.frame_defer_cards and self.frame_moves_len > 0;
+    if (cards) self.beginFrameWaitBatch();
+    defer if (cards) self.endFrameWaitBatch();
     // T4083: the viewer hosts move first, and the desk they uncover is
     // painted into the still-held chrome, so all of it commits below at once.
     if (self.frame_moves_len > 0) {

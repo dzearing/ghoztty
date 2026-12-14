@@ -922,6 +922,8 @@ test {
     _ = @import("win32/viewer_comp.zig");
     // The commit-coherence oracle's ledger (T4074), std only.
     _ = @import("win32/commit_coherence.zig");
+    // The grip-drag frame hold's knob (T3973), std only.
+    _ = @import("win32/grip_frame_hold.zig");
     _ = @import("win32/pane_pool.zig");
     _ = @import("win32/trace_ring.zig");
 
