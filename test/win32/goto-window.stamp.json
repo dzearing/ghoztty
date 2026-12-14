@@ -1,10 +1,10 @@
 {
     "guard":  "goto-window",
     "script":  "test/win32/goto-window.ps1",
-    "generated":  "2026-12-14T07:52:38-08:00",
-    "commit":  "186b7f50a6",
+    "generated":  "2026-12-14T10:05:02-08:00",
+    "commit":  "293074a6ac",
     "uncommitted":  [
-                        "src/apprt/win32/App.zig"
+                        "test/win32/goto-window.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "b0c41ebe0421028a49f01b63174eeaa4d3fc639239ceba362727c43591c51a25",
@@ -13,9 +13,9 @@
                   "src/apprt/win32/PaneSidebar.zig":  "53f7d265c79557de16464cb695c314a8c8ce1fdc7145360d1f04dfd005c08c22",
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/config/Config.zig":  "76661001a282286a7c1827ca466be868a42b708d3effbb23a307e524d31a983c",
-                  "test/win32/goto-window.ps1":  "46d315222e373a99e41e10787bf31cbd847e3cd8c383da93e902008f549627a1"
+                  "test/win32/goto-window.ps1":  "f9a78c99fb0572f176b73ac461110d9a9c51b4c0a88eb6327e082b1a7dd67a0c"
               },
     "code":  {
-                 "test/win32/goto-window.ps1":  "code1:851a9ec1877f7d028f65e9d3379d20a1e9e43e9b16693b4b149a9bb33946ab82"
+                 "test/win32/goto-window.ps1":  "code1:627e48229d12e56b412f202dc2c023cebcdc86f606f651793fc6c1f5e89ddd31"
              }
 }

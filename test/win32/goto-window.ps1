@@ -28,6 +28,10 @@
 #   C  a second tab is one more stop: the list grows to 4.
 #   D  hero mode: the chord steps the carousel (a heroSelect line), logs no
 #      goto_window, and leaves the active window where it was.
+#   D2 T3281 (Mac 4f5fdd266): hero never wraps - next past the last pane and
+#      previous past the first CLAMP, and none of those presses switch window.
+#   D3 T3281 (Mac 77bdfb680): hero over a single pane still swallows the
+#      chord - a no-op heroSelect, no goto_window, the active window unchanged.
 #   E  T3134 (Mac 5558742c6): tabs that share a name list in the order they
 #      OPENED. A window titled `~` gets two more tabs (three namesakes); the
 #      newest's place in the list is read from the log, then move_tab drags
@@ -269,6 +273,77 @@ try {
     Assert ((Get-LogCount $hsPattern) -eq ($h0 + 1)) 'D: the chord stepped the hero carousel (one heroSelect line)'
     Assert ((Get-LogCount $gwPattern) -eq $d0) 'D: and logged no goto_window step'
     Assert ((Get-Active $anyTop) -eq $heroWin) 'D: the active window did not change'
+
+    # --- D2: no wrap at either end of the carousel (T3281, Mac 4f5fdd266) ----
+    # Past the last pane next CLAMPS (the selection stays on the last pane, it
+    # does not wrap to the first), past the first previous clamps the same way,
+    # and neither press ever falls through to the window walk.
+    function Get-HeroVisible([int64]$win) {
+        $v = @(Get-TestChildWindows -Window ([IntPtr]$win) -Class 'GhozttyTerminal' | Where-Object Visible)
+        if ($v.Count -ne 1) { return [int64]0 }
+        return [int64]$v[0].Hwnd
+    }
+    # One press at a time, each waited on until its heroSelect line lands, then
+    # until exactly one pane is showing again (the slide animation is over).
+    function Send-HeroChords([int64]$win, [string]$key, [int]$count) {
+        for ($i = 0; $i -lt $count; $i++) {
+            $k0 = Get-LogCount $hsPattern
+            [void](Send-TestKeys -Window ([IntPtr]$win) -Target (Get-FocusLeaf $win) -Modifiers ctrl, alt -Key $key)
+            $deadline = [Environment]::TickCount + 4000
+            while ((Get-LogCount $hsPattern) -le $k0 -and [Environment]::TickCount -lt $deadline) { Start-Sleep -Milliseconds 100 }
+            while ((Get-HeroVisible $win) -eq 0 -and [Environment]::TickCount -lt $deadline) { Start-Sleep -Milliseconds 100 }
+        }
+    }
+    $d2gw = Get-LogCount $gwPattern
+    $d2hs = Get-LogCount $hsPattern
+    Send-HeroChords $heroWin 'PageDown' 3
+    $lastPane = Get-HeroVisible $heroWin
+    $dn = @(Get-LogMatches $hsPattern | Select-Object -Skip $d2hs)
+    Assert ($dn.Count -eq 3) "D2: three presses of next at the end log three heroSelect lines (got $($dn.Count))"
+    if ($dn.Count -ge 1) {
+        $m = $dn[$dn.Count - 1]
+        $n = [int]$m.Groups[4].Value
+        Assert ($n -eq 2 -and [int]$m.Groups[2].Value -eq ($n - 1) -and [int]$m.Groups[3].Value -eq ($n - 1)) `
+            "D2: next past the last pane clamps to the last pane, no wrap to the first ($($m.Value))"
+    }
+    $d2hs2 = Get-LogCount $hsPattern
+    Send-HeroChords $heroWin 'PageUp' 3
+    $firstPane = Get-HeroVisible $heroWin
+    $up = @(Get-LogMatches $hsPattern | Select-Object -Skip $d2hs2)
+    Assert ($up.Count -eq 3) "D2: three presses of previous log three heroSelect lines (got $($up.Count))"
+    if ($up.Count -ge 1) {
+        $m = $up[$up.Count - 1]
+        Assert ([int]$m.Groups[1].Value -eq -1 -and [int]$m.Groups[2].Value -eq 0 -and [int]$m.Groups[3].Value -eq 0) `
+            "D2: previous past the first pane clamps to the first pane, no wrap to the last ($($m.Value))"
+    }
+    Assert ($lastPane -ne 0 -and $firstPane -ne 0 -and $lastPane -ne $firstPane) `
+        "D2: the carousel really moved - the shown pane at the end differs from the one at the start ($lastPane vs $firstPane)"
+    Assert ((Get-LogCount $gwPattern) -eq $d2gw) 'D2: none of the six presses fell through to a goto_window step'
+    Assert ((Get-Active $anyTop) -eq $heroWin) 'D2: the active window never changed'
+
+    # --- D3: hero over a single pane swallows the chord (T3281, Mac 77bdfb680)
+    # Hero off here, the window chord moves to another window (one pane), hero
+    # on there: next and previous are hero's no-op, never a window switch.
+    [void](Send-TestKeys -Window ([IntPtr]$heroWin) -Target (Get-FocusLeaf $heroWin) -Modifiers ctrl, shift -Key Space)
+    $deadline = [Environment]::TickCount + 4000
+    while (@(Get-TestChildWindows -Window ([IntPtr]$heroWin) -Class 'GhozttyTerminal' | Where-Object Visible).Count -lt 2 -and
+        [Environment]::TickCount -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    $oneWin = Send-WindowChord $anyTop 'PageDown'
+    Assert ($oneWin -ne $heroWin -and $oneWin -ne 0) "D3: setup - with hero off the chord walks to another window ($heroWin > $oneWin)"
+    $onePanes = @(Get-TestChildWindows -Window ([IntPtr]$oneWin) -Class 'GhozttyTerminal' | Where-Object Visible).Count
+    Assert ($onePanes -eq 1) "D3: setup - that window shows a single pane (got $onePanes)"
+    $h3 = Get-LogCount $hsPattern
+    [void](Send-TestKeys -Window ([IntPtr]$oneWin) -Target (Get-FocusLeaf $oneWin) -Modifiers ctrl, shift -Key Space)
+    Start-Sleep -Milliseconds 1200  # settle: hero on over ONE pane changes no geometry this script can read and logs no heroSelect, so there is no condition to wait on
+    $d3gw = Get-LogCount $gwPattern
+    Send-HeroChords $oneWin 'PageDown' 1
+    Send-HeroChords $oneWin 'PageUp' 1
+    $one = @(Get-LogMatches $hsPattern | Select-Object -Skip $h3)
+    $allOne = ($one.Count -eq 2)
+    foreach ($m in $one) { if ([int]$m.Groups[4].Value -ne 1 -or [int]$m.Groups[2].Value -ne 0) { $allOne = $false } }
+    Assert $allOne "D3: next and previous over one pane are hero's (two heroSelect lines, n=1, clamped=0; got $($one.Count): $(($one | ForEach-Object Value) -join ' | '))"
+    Assert ((Get-LogCount $gwPattern) -eq $d3gw) 'D3: and neither press logged a goto_window step'
+    Assert ((Get-Active $anyTop) -eq $oneWin) 'D3: the active window did not change'
 
     Assert (-not ($appA.Process -and $appA.Process.HasExited)) 'no crash across the walk'
 }
