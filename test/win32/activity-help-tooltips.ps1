@@ -201,6 +201,21 @@ function Click-Posted([IntPtr]$panel, [int]$x, [int]$y, [int]$mods) {
     Start-Sleep -Milliseconds 500
 }
 
+# The PID of the row under client y, read from the T1548 cell oracle: hover
+# off the table (the control bar at $offY), then onto the Name cell at
+# ($x, $y), so the hover is fresh and logs `target=name pid=<n>`. $null when
+# the point answers nothing (between rows, or off the end of the table).
+function Get-NamePidAt([IntPtr]$panel, [int]$x, [int]$y, [int]$offY) {
+    Move-Pointer $panel $x $offY 30
+    $b = Get-LastLineNo 'activity help tooltip target=name pid='
+    Move-Pointer $panel $x $y 80
+    $no = Get-LastLineNo 'activity help tooltip target=name pid='
+    if ($no -le $b) { return $null }
+    $line = (Get-Content $errlog -Encoding UTF8 -TotalCount $no)[-1]
+    if ($line -match 'target=name pid=(\d+)') { return $Matches[1] }
+    return $null
+}
+
 function Get-PanelState {
     if (-not (Test-Path $errlog)) { return $null }
     $pat = 'activity monitor: source=(\S+) total=(\d+) shown=(\d+) needle="([^"]*)" show_all=(\w+) sort=(\w+)/(\w+) selected=(\d+)'
@@ -552,10 +567,14 @@ try {
     Write-Host ''
     Write-Host '5. Kill names what it would terminate'
     Move-Pointer $panel ([int]($client.Width / 2)) ([int]($client.Height * 3 / 4))
-    $rowAX = [int]($client.Width / 2)
+    # Clicks land on the Name column, so the cell oracle can name the PID
+    # under each point (T3286): with Show all on the table is the whole box
+    # sorted by %CPU, and a refresh can move rows between two clicks.
+    $rowAX = $nameX
     $rowAY = [int]($client.Height * 3 / 4)
+    $pidA = Get-NamePidAt $panel $rowAX $rowAY $rowY
     Click-Posted $panel $rowAX $rowAY 0
-    Assert (Wait-Selected 1) 'C a posted click selects one row'
+    Assert (Wait-Selected 1) "C a posted click selects one row (pid $pidA at y=$rowAY)"
     $before = Get-LastLineNo 'activity help tooltip target='
     Enter-Control $kill
     $got = Wait-HelpText 'kill' $before
@@ -563,9 +582,35 @@ try {
         "C Kill names the one selected process (got '$got')"
     Leave-ToPanel $panel
 
-    # A second row, ctrl-clicked a few rows lower.
-    Click-Posted $panel $rowAX ($rowAY + [int]($client.Height / 12)) $MK_CONTROL
-    Assert (Wait-Selected 2) 'C a ctrl-click adds a second row'
+    # A second row, ctrl-clicked a few rows lower. A ctrl-click on the row
+    # already selected toggles it OFF, so the target is a point whose PID the
+    # oracle names as a different one, read just before the click. A %CPU
+    # re-sort can still slip the selected process under it inside that gap;
+    # the selection then reads 0 (or stays 1), every attempt's PIDs are
+    # logged, and the pair is set up again from a plain click (T3286).
+    $step = [int]($client.Height / 12)
+    $added = $false
+    $attempts = New-Object System.Collections.ArrayList
+    foreach ($attempt in 1..3) {
+        $st = Get-PanelState
+        if (-not $st -or $st.Selected -ne 1) {
+            $pidA = Get-NamePidAt $panel $rowAX $rowAY $rowY
+            Click-Posted $panel $rowAX $rowAY 0
+            if (-not (Wait-Selected 1 3000)) { [void]$attempts.Add("#$attempt reselect of pid $pidA failed"); continue }
+        }
+        $yB = -1; $pidB = $null
+        for ($y = $rowAY + $step; $y -lt $client.Height - 4; $y += [Math]::Max(4, [int]($step / 2))) {
+            $p = Get-NamePidAt $panel $rowAX $y $rowY
+            if ($p -and $p -ne $pidA) { $yB = $y; $pidB = $p; break }
+        }
+        if ($yB -lt 0) { [void]$attempts.Add("#$attempt no row below y=$rowAY names a pid other than $pidA"); continue }
+        Click-Posted $panel $rowAX $yB $MK_CONTROL
+        if (Wait-Selected 2 3000) { $added = $true; [void]$attempts.Add("#$attempt A=$pidA@$rowAY B=$pidB@$yB ok"); break }
+        $st = Get-PanelState
+        [void]$attempts.Add("#$attempt A=$pidA@$rowAY B=$pidB@$yB selected=$(if ($st) { $st.Selected } else { '?' })")
+    }
+    Write-Host "    ctrl-click attempts: $($attempts -join '; ')"
+    Assert $added "C a ctrl-click adds a second row ($($attempts -join '; '))"
     $before = Get-LastLineNo 'activity help tooltip target='
     Enter-Control $kill
     $got = Wait-HelpText 'kill' $before
