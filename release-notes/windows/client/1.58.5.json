@@ -1,0 +1,15 @@
+{
+  "version": "1.58.5",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A divider drag beside a web page keeps the page and its address bar with the divider bar." },
+        { "text": "An accent colour change repaints a viewer's contents card again with the composition viewer on." },
+        { "text": "Undo keeps walking back past a window a pane drag closed: the window it reopens inherits that window's move history." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "An agent-held pane drains a backed-up output ring in up to 4 KiB bites, not a fixed 1 KiB." }
+      ] }
+  ]
+}
