@@ -60,6 +60,12 @@ param(
 # because it drops an inherited $GHOZTTY_IPC_SOCKET - a test never wants the
 # caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3260 (T691 tranche 3): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3260: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'killhover')
 
 $ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Drawing
@@ -69,7 +75,7 @@ if (-not (Test-Path $Exe)) { $Exe = Join-Path $repo 'zig-out\bin\ghoztty.exe' }
 # answering the shared pipe would answer for somebody else's windows.
 $env:GHOZTTY_PIPE_SUFFIX = "-killhover$PID"
 
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# (lib\TestDesktop.ps1 is dot-sourced at the top since T3260.)
 # T271/T1768: the shared scorer arms the run, so the guard stamp below is
 # refused when the body unwound or asserted nothing.
 . (Join-Path $PSScriptRoot 'lib\TestScore.ps1')
@@ -95,7 +101,7 @@ New-Item -ItemType Directory -Force $tmp | Out-Null
 $errlog = Join-Path $tmp 'stderr.log'
 
 function Stop-DebugGhoztty {
-    Reset-GhozttyTestState -Exe $Exe -SettleMs 800 | Out-Null
+    Reset-GhozttyTestState -Exe $Exe -ScopeToLineage -SettleMs 800 | Out-Null
 }
 
 function Reset-AgentState {

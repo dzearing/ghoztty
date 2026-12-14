@@ -1,17 +1,17 @@
 {
     "guard":  "chooser-restore-all",
     "script":  "test/win32/chooser-restore-all.ps1",
-    "generated":  "2026-12-08T11:26:17-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-13T19:59:00-08:00",
+    "commit":  "6ebfb4d003",
     "uncommitted":  [
-                        "src/apprt/win32/RestoreAllLocal.zig"
+                        "test/win32/chooser-restore-all.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/layout_blobs.zig":  "0aa66783a8d060eade2dbdac90586ab5bddc866c40346fec85af32b6f1ceb7be",
                   "src/apprt/win32/RestoreAllLocal.zig":  "40aa8684f3c72a2a066d3825e5246d060a1d4497d77f788e02fcd0e8f5d7e555",
-                  "test/win32/chooser-restore-all.ps1":  "4d271ac57707057df1cbeedcb66894339d4d3ec1f46601ece13410c996f5dd14"
+                  "test/win32/chooser-restore-all.ps1":  "9d8e7fdc3752174ef51d9a26cad8cd9a73ce575d04d2029fb2a709fbbc838fb7"
               },
     "code":  {
-                 "test/win32/chooser-restore-all.ps1":  "code1:b074a99474894466ce19c83c3c583233926e7eeeca3966aaae904f706057de70"
+                 "test/win32/chooser-restore-all.ps1":  "code1:5d132840810c380ec6502aa4da69a44183f9d1ab090d93e4dd490265880aa40f"
              }
 }

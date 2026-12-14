@@ -1,10 +1,10 @@
 {
     "guard":  "chooser-kill-hover",
     "script":  "test/win32/chooser-kill-hover.ps1",
-    "generated":  "2026-12-08T11:36:26-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-13T19:58:07-08:00",
+    "commit":  "6ebfb4d003",
     "uncommitted":  [
-                        "src/apprt/win32/SessionRoster.zig"
+                        "test/win32/chooser-kill-hover.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/MachineChooser.zig":  "2fdd8f9f51547de75155cb23c4a89a6f0c92b3e8f265073ee55c6a1b5eecbfcc",
@@ -12,9 +12,9 @@
                   "src/apprt/win32/session_roster_paint.zig":  "dff7f62acb9f8d079371247854d2cc5078e6a0cafea0814e8dc243ee9ff36e04",
                   "src/apprt/win32/session_roster_rows.zig":  "d3a7948e536cd20c83dce0063bada8f8d853416f90cb5d47ede0d33bb0948b18",
                   "src/apprt/win32/SessionRoster.zig":  "abb16b1cda99b41c55576aa5608eb29b51d92d30665c32e07754e40675d56d14",
-                  "test/win32/chooser-kill-hover.ps1":  "9cd2585d6dcdc9d28c06f26a3b7b1beff92cf81047eda1939e59a072221fbb93"
+                  "test/win32/chooser-kill-hover.ps1":  "f5ccf0c1c45ffcb97347474a0963dbd3750980ae6197e52740628b2028b1d851"
               },
     "code":  {
-                 "test/win32/chooser-kill-hover.ps1":  "code1:737686c9cde80103c065562e4d2e25bd1948e5a3071f05f73ba2ecf1d7e0ec51"
+                 "test/win32/chooser-kill-hover.ps1":  "code1:cab68c58ee079b6a7f4a0de0ccf31fb883e9b68c907d21f4029962b3ac53adb5"
              }
 }

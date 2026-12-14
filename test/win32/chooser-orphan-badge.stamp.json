@@ -1,10 +1,10 @@
 {
     "guard":  "chooser-orphan-badge",
     "script":  "test/win32/chooser-orphan-badge.ps1",
-    "generated":  "2026-12-08T11:38:06-08:00",
-    "commit":  "eb0731d219",
+    "generated":  "2026-12-13T19:58:31-08:00",
+    "commit":  "6ebfb4d003",
     "uncommitted":  [
-                        "src/apprt/win32/SessionRoster.zig"
+                        "test/win32/chooser-orphan-badge.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chooser_sessions.zig":  "bd16fe31296c83fb3927688984e20cdf083430e0fb4107b85b34f682485646e7",
@@ -12,11 +12,11 @@
                   "src/apprt/win32/session_roster_paint.zig":  "dff7f62acb9f8d079371247854d2cc5078e6a0cafea0814e8dc243ee9ff36e04",
                   "src/apprt/win32/session_roster_rows.zig":  "d3a7948e536cd20c83dce0063bada8f8d853416f90cb5d47ede0d33bb0948b18",
                   "src/apprt/win32/SessionRoster.zig":  "abb16b1cda99b41c55576aa5608eb29b51d92d30665c32e07754e40675d56d14",
-                  "test/win32/chooser-orphan-badge.ps1":  "6b75058414d104a0fbffb308ce930837c37ddabad6321611aac1acffc3fbe088",
+                  "test/win32/chooser-orphan-badge.ps1":  "3f32cbe21e16023135ec79b265a112918bda90f811a36af22c0c0d8a2990c93f",
                   "test/win32/lib/ChooserCursor.ps1":  "899edb2b38d63abcb8af6734687abf41a0f9e5906e1cd3d9508cc2b1e7cb1023"
               },
     "code":  {
-                 "test/win32/chooser-orphan-badge.ps1":  "code1:1d6abee9387b20cf62f2c2245373657bc2710e4773be486927a22e9bc39a9ee8",
+                 "test/win32/chooser-orphan-badge.ps1":  "code1:2cd2134fa3633f114b60bd012719e3a99a0a8d7b669fd0206401e221fb4d709a",
                  "test/win32/lib/ChooserCursor.ps1":  "code1:8650b760643db7e026bef8926ff2d92b3639380c171e97e78fea487fa62f13a9"
              }
 }

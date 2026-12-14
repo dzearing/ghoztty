@@ -19,8 +19,9 @@
 #
 #   - `GHOZTTY_PIPE_SUFFIX` isolates only the app's CLI IPC endpoint, so two
 #     suffixes (-t486a / -t486b) give two independently targetable instances.
-#   - The agent lineage is `GHOZTTY_AGENT_INSTANCE` (left unset here), so both
-#     instances resolve THE SAME debug agent - the premise of the whole test.
+#   - The agent lineage is `GHOZTTY_AGENT_INSTANCE`: minted ONCE for this run
+#     (T3260) and inherited by both instances, so both resolve THE SAME agent -
+#     the premise of the whole test - and it is this run's, not the box's.
 #
 # What this drives, end to end, against a real local agent:
 #
@@ -84,12 +85,18 @@ param(
 # of any isolation setup, because it drops an inherited $GHOZTTY_IPC_SOCKET - a
 # test never wants the caller pane's endpoint.
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
+# T3260 (T691 tranche 3): the test-desktop helpers sit beside the kill because the
+# lineage-scoped kill asks them which ghoztty.exe pids this run launched.
+. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# T3260: this run's OWN agent lineage (pipe, guard, state dir), minted before
+# anything launches, so every reset below kills only what this run started.
+[void](Set-GhozttyTestAgentLineage -Tag 'rsadopt')
 
 $ErrorActionPreference = 'Continue'
 $repo = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if (-not (Test-Path $Exe)) { $Exe = Join-Path $repo 'zig-out\bin\ghoztty.exe' }
 
-. (Join-Path $PSScriptRoot 'lib\TestDesktop.ps1')
+# (lib\TestDesktop.ps1 is dot-sourced at the top since T3260.)
 . (Join-Path $PSScriptRoot 'lib\PaneLiveness.ps1')
 . (Join-Path $PSScriptRoot 'lib\BuildMode.ps1')
 # T271/T1768: the shared scorer arms the run, so the guard stamp below is
@@ -100,7 +107,8 @@ if (-not (Test-Path $Exe)) { $Exe = Join-Path $repo 'zig-out\bin\ghoztty.exe' }
 Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null
 
 # The two app-instance endpoints. The AGENT lineage is deliberately shared:
-# GHOZTTY_AGENT_INSTANCE stays unset, so A and B resolve one debug agent.
+# both inherit the one GHOZTTY_AGENT_INSTANCE minted above, so A and B resolve
+# one agent (this run's own).
 $SuffixA = '-t486a'
 $SuffixB = '-t486b'
 
@@ -117,7 +125,7 @@ function Stop-RepoProcesses([string[]]$Names) {
     # (lib\CleanSlate.ps1) - every private copy answered "does the agent go too"
     # alone. Anything else in $Names is this script's own litter, so it stays local.
     if ($Names -contains 'ghoztty') {
-        [void](Stop-RepoGhoztty -Exe $Exe -AppOnly:(-not ($Names -contains 'ghoztty-agent')) -SettleMs 0)
+        [void](Stop-RepoGhoztty -Exe $Exe -AppOnly:(-not ($Names -contains 'ghoztty-agent')) -ScopeToLineage -SettleMs 0)
     }
     foreach ($name in ($Names | Where-Object { $_ -notin @('ghoztty', 'ghoztty-agent') })) {
         Get-CimInstance Win32_Process -Filter "Name='$name.exe'" | ForEach-Object {
