@@ -23,6 +23,11 @@
 #   B1  minimized (the renderer is told it is hidden): requests continue and
 #       the wakeups posted drop to ~0 (mean <= 1/s). Before T3298, one per
 #       batch.
+#   B2  (T4349) the window stays minimized past 40 s while the pane floods:
+#       long enough that the renderer mailbox, which nothing drained while
+#       hidden, used to fill and freeze the window on restore.
+#   C2  restored: the window answers a bounded +list (<= 15 s) naming the
+#       pane - the GUI thread did not park on a full renderer mailbox.
 #   C1  restored: wakeups resume (mean >= 1/s) - the flag left set while
 #       hidden was cleared by the frame the reveal built. A flag that never
 #       cleared would be a pane that stopped repainting (T40).
@@ -181,8 +186,27 @@ try {
     Assert ($b.Count -ge 3 -and $b.Q -ge 200) "B setup: the pane still floods while minimized ($($b.Q) requests/s >= 200 over $($b.Count) samples)"
     Assert ($b.N -le 1) "B1 minimized, wakeups posted drop to ~0 ($($b.N)/s <= 1, against $($b.Q) requests/s)"
 
+    # T4349: stay hidden past 40 s in all. The flooding pane's cursor-blink
+    # reset (one per 500 ms of output) used to fill the 64-slot renderer
+    # mailbox in ~32 s once nothing woke the hidden renderer to drain it, and
+    # the restore's `.visible` push then parked the GUI thread for good.
+    # settle: the hidden span IS the condition under test - the mailbox fills with wall time, not with an event
+    Start-Sleep -Seconds 36
+    Assert ((Get-FloodN) -gt 0) "B2 setup: the pane flooded through 40+ s hidden (counter $(Get-FloodN))"
+
     Write-Host '== C: restored - wakeups resume, the pane catches up'
     if (-not $NegativeControl) { [void](Send-TestSysCommand -Window $top -Command restore) }
+    # The window must still answer after the long hide (T4349): a CLI call
+    # into it, bounded, rather than one that would hang the harness with it.
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    # persistence: a CLI invocation - it opens no window, so there is nothing to restore.
+    $p = Start-Process -FilePath $cli -ArgumentList '+list' -NoNewWindow -PassThru `
+        -RedirectStandardOutput "$tmp\c2out.txt" -RedirectStandardError "$tmp\c2err.txt"
+    [void]$p.Handle
+    $answered = $p.WaitForExit(15000)
+    if (-not $answered) { try { $p.Kill() } catch { } }
+    $listOut = "$(Get-Content "$tmp\c2out.txt" -Raw -ErrorAction SilentlyContinue)"
+    Assert ($answered -and $listOut -match 'hwp') "C2 restored after 40+ s hidden, the window still answers +list in $($sw.ElapsedMilliseconds) ms (<= 15000) and lists the pane"
     # settle: the per-second perf sample in flight straddles the restore; let it close before the shown window opens
     Start-Sleep -Milliseconds 1000
     $c =Measure-Phase -Target $target -Ms 4000

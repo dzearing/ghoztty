@@ -31,7 +31,18 @@
 //!
 //! Wakeups that do not go through `request` (resize, focus, config, mailbox
 //! producers) still notify the Async directly. That is safe: they only ever
-//! ADD wakeups, and a wakeup always clears the flag.
+//! ADD wakeups. A wakeup does NOT always clear the flag (T3298): it is cleared
+//! only when a frame is built, so a hidden or paced pane keeps it set.
+//!
+//! The mailbox is the other half of that bargain (T4349). Before T3298 every
+//! output batch's wakeup drained the renderer mailbox too, so a producer that
+//! pushed without notifying - Termio's cursor-blink reset, every 500 ms of
+//! output - was drained for free. A hidden pane gets no such wakeups now, so
+//! that producer filled the 64-slot mailbox in about 32 s, and the next
+//! `.forever` push (the GUI thread's `.visible` when the pane is shown) parked
+//! forever. Such producers use `pushBestEffort`, which notifies once the
+//! mailbox is half full, and the GUI-side pushes use `pushNotified`, which
+//! wakes the renderer before it ever blocks.
 
 const std = @import("std");
 
@@ -58,10 +69,37 @@ pub fn request(pending: ?*Pending, notifier: anytype) !bool {
     return true;
 }
 
-/// Called by the renderer at the top of its wakeup callback, before it reads
-/// any state the request was about.
+/// Called by the renderer when it starts BUILDING a frame, before that frame
+/// reads any state the request was about (T3298 moved it there from the top of
+/// the wakeup callback; a wakeup that builds nothing leaves the flag set).
 pub fn consume(pending: *Pending) void {
     _ = pending.swap(false, .acq_rel);
+}
+
+/// Push a message that may be dropped (T4349), for a producer that does not
+/// otherwise wake the renderer. `mailbox` is a `*BlockingQueue`; `notifier`
+/// is anything with `notify() !void`. Notifies the renderer directly - not
+/// through the coalescing flag, which a hidden pane keeps set - once the
+/// mailbox is half full or the push failed, so this producer can never fill
+/// the mailbox and starve a `.forever` push behind it. Returns whether it
+/// notified.
+pub fn pushBestEffort(mailbox: anytype, msg: anytype, notifier: anytype) bool {
+    const Q = @TypeOf(mailbox.*);
+    const len = mailbox.push(msg, .{ .instant = {} });
+    if (len != 0 and len < Q.max_len / 2) return false;
+    notifier.notify() catch {};
+    return true;
+}
+
+/// Push a message that must arrive (T4349): try instantly, and if the mailbox
+/// is full, wake the renderer to drain it BEFORE blocking on it. A bare
+/// `.forever` push with no notify parks the caller until somebody else wakes
+/// the renderer, which for a hidden pane may be never. The same shape as
+/// `StreamHandler.rendererMessageWriter`.
+pub fn pushNotified(mailbox: anytype, msg: anytype, notifier: anytype) void {
+    if (mailbox.push(msg, .{ .instant = {} }) > 0) return;
+    notifier.notify() catch {};
+    _ = mailbox.push(msg, .{ .forever = {} });
 }
 
 const CountingNotifier = struct {
@@ -73,6 +111,72 @@ const CountingNotifier = struct {
         self.count += 1;
     }
 };
+
+const TestQueue = @import("../datastruct/blocking_queue.zig").BlockingQueue(u8, 64);
+
+/// A renderer that drains the whole mailbox on every wakeup (drainMailbox).
+const DrainingNotifier = struct {
+    queue: *TestQueue,
+    count: u32 = 0,
+
+    pub fn notify(self: *DrainingNotifier) !void {
+        self.count += 1;
+        while (self.queue.pop()) |_| {}
+    }
+};
+
+test "a hidden pane's best-effort producer never fills the mailbox (T4349)" {
+    // The renderer is never woken by output (hidden, flag held set), so the
+    // only wakeups are the ones pushBestEffort posts itself.
+    const alloc = std.testing.allocator;
+    const q = try TestQueue.create(alloc);
+    defer q.destroy(alloc);
+    var n: DrainingNotifier = .{ .queue = q };
+    var max_len: u32 = 0;
+    for (0..10_000) |_| {
+        _ = pushBestEffort(q, 1, &n);
+        q.mutex.lock();
+        const len = q.len;
+        q.mutex.unlock();
+        max_len = @max(max_len, len);
+    }
+    try std.testing.expect(max_len < TestQueue.max_len / 2);
+    try std.testing.expect(n.count > 0);
+    // Room is always left for a message that must arrive.
+    try std.testing.expect(q.push(2, .{ .instant = {} }) > 0);
+}
+
+test "a best-effort push that finds the mailbox full notifies instead of dropping silently" {
+    const alloc = std.testing.allocator;
+    const q = try TestQueue.create(alloc);
+    defer q.destroy(alloc);
+    for (0..TestQueue.max_len) |_| _ = q.push(0, .{ .instant = {} });
+    var n: CountingNotifier = .{};
+    try std.testing.expect(pushBestEffort(q, 1, &n));
+    try std.testing.expectEqual(@as(u32, 1), n.count);
+}
+
+test "a must-arrive push into a full mailbox wakes the renderer before it blocks" {
+    // Before T4349 this was a bare .forever push: with nobody to drain the
+    // mailbox it parked forever (the GUI thread, showing a hidden pane).
+    const alloc = std.testing.allocator;
+    const q = try TestQueue.create(alloc);
+    defer q.destroy(alloc);
+    for (0..TestQueue.max_len) |_| _ = q.push(0, .{ .instant = {} });
+    var n: DrainingNotifier = .{ .queue = q };
+    pushNotified(q, 7, &n);
+    try std.testing.expectEqual(@as(u32, 1), n.count);
+    try std.testing.expectEqual(@as(?u8, 7), q.pop());
+}
+
+test "a must-arrive push with room does not wake the renderer" {
+    const alloc = std.testing.allocator;
+    const q = try TestQueue.create(alloc);
+    defer q.destroy(alloc);
+    var n: CountingNotifier = .{};
+    pushNotified(q, 7, &n);
+    try std.testing.expectEqual(@as(u32, 0), n.count);
+}
 
 test "requests with no wakeup in between notify once" {
     var pending: Pending = .init(false);

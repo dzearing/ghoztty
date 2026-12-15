@@ -25,6 +25,7 @@ const oni = @import("oniguruma");
 const crash = @import("crash/main.zig");
 const unicode = @import("unicode/main.zig");
 const rendererpkg = @import("renderer.zig");
+const wake_coalesce = @import("renderer/wake_coalesce.zig");
 const termio = @import("termio.zig");
 const remote_connection = @import("remote/connection.zig");
 const font = @import("font/main.zig");
@@ -4879,9 +4880,11 @@ pub fn occlusionCallback(self: *Surface, visible: bool) !void {
     crash.sentry.thread_state = self.crashThreadState();
     defer crash.sentry.thread_state = null;
 
-    _ = self.renderer_thread.mailbox.push(.{
+    // Wake the renderer before blocking on a full mailbox (T4349): a hidden
+    // pane's renderer is not woken by output, so nobody else may drain it.
+    wake_coalesce.pushNotified(self.renderer_thread.mailbox, rendererpkg.Message{
         .visible = visible,
-    }, .{ .forever = {} });
+    }, &self.renderer_thread.wakeup);
     try self.queueRender();
 }
 
@@ -4892,9 +4895,11 @@ pub fn paceCallback(self: *Surface, pace: rendererpkg.pace.Pace) !void {
     crash.sentry.thread_state = self.crashThreadState();
     defer crash.sentry.thread_state = null;
 
-    _ = self.renderer_thread.mailbox.push(.{
+    // Wake the renderer before blocking on a full mailbox (T4349): a hidden
+    // pane's renderer is not woken by output, so nobody else may drain it.
+    wake_coalesce.pushNotified(self.renderer_thread.mailbox, rendererpkg.Message{
         .pace = pace,
-    }, .{ .forever = {} });
+    }, &self.renderer_thread.wakeup);
     try self.queueRender();
 }
 

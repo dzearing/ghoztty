@@ -24,6 +24,7 @@ const session_notice = @import("session_notice.zig");
 const history_guard = @import("history_guard.zig");
 const conpty_sync_hold = @import("conpty_sync_hold.zig");
 const FocusSlot = @import("FocusSlot.zig");
+const wake_coalesce = @import("../renderer/wake_coalesce.zig");
 
 const log = std.log.scoped(.io_exec);
 
@@ -681,7 +682,7 @@ pub fn resize(
     }
 
     // Mail the renderer so that it can update the GPU and re-render
-    _ = self.renderer_mailbox.push(.{ .resize = size }, .{ .forever = {} });
+    wake_coalesce.pushNotified(self.renderer_mailbox, renderer.Message{ .resize = size }, self.renderer_wakeup);
     self.renderer_wakeup.notify() catch {};
 }
 
@@ -706,7 +707,7 @@ pub fn adoptSizeLocal(self: *Termio, size: renderer.Size) void {
         self.terminal.width_px = grid_size.columns * self.size.cell.width;
         self.terminal.height_px = grid_size.rows * self.size.cell.height;
     }
-    _ = self.renderer_mailbox.push(.{ .resize = size }, .{ .forever = {} });
+    wake_coalesce.pushNotified(self.renderer_mailbox, renderer.Message{ .resize = size }, self.renderer_wakeup);
     self.renderer_wakeup.notify() catch {};
 }
 
@@ -731,7 +732,7 @@ pub fn reflowLocalGrid(self: *Termio, cols: u16, rows: u16) void {
         self.terminal.modes.set(.synchronized_output, false);
         self.holdNoticeAboveLocked();
     }
-    _ = self.renderer_mailbox.push(.{ .resize = self.size }, .{ .forever = {} });
+    wake_coalesce.pushNotified(self.renderer_mailbox, renderer.Message{ .resize = self.size }, self.renderer_wakeup);
     self.renderer_wakeup.notify() catch {};
 }
 
@@ -1227,9 +1228,15 @@ fn processOutputLocked(self: *Termio, buf: []const u8) void {
         }
 
         self.last_cursor_reset = now;
-        _ = self.renderer_mailbox.push(.{
-            .reset_cursor_blink = {},
-        }, .{ .instant = {} });
+        // Nothing else drains the mailbox for a hidden pane (T3298), so this
+        // push wakes the renderer itself once the mailbox is half full;
+        // otherwise ~32 s of hidden output filled it and froze the next
+        // `.forever` push (T4349).
+        _ = wake_coalesce.pushBestEffort(
+            self.renderer_mailbox,
+            renderer.Message{ .reset_cursor_blink = {} },
+            self.renderer_wakeup,
+        );
     } else |err| {
         log.warn("failed to get current time err={}", .{err});
     }

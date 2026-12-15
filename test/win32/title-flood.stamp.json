@@ -1,14 +1,14 @@
 {
     "guard":  "title-flood",
     "script":  "test/win32/title-flood.ps1",
-    "generated":  "2026-12-14T13:59:37-08:00",
-    "commit":  "1939a1e860",
+    "generated":  "2026-12-14T17:38:20-08:00",
+    "commit":  "c479303fe0",
     "uncommitted":  [
-                        "src/termio/stream_handler.zig"
+                        "src/termio/Termio.zig"
                     ],
     "files":  {
                   "src/termio/stream_handler.zig":  "3b1e307e87bd01fdb0c7b67dd6715f8f37558c1b65971591ab392f4c2fbfe969",
-                  "src/termio/Termio.zig":  "554f09163ae13c1cbfa5173076197af9fdbba6f0cb40e23aefdaf7db2b7bfd0a",
+                  "src/termio/Termio.zig":  "48011ec2bcdd5710e3023a39a43d110b043674fed2ebc80d662294fad34fd590",
                   "src/termio/Thread.zig":  "07011ad4b9ee0103050ef59022a97e3ab73f2edcec1dabed5c74331f64e927ac",
                   "src/termio/title_pace.zig":  "914afed249d211b9f119a1f551b1012008c75c2d4f9f1373639d40435eddf32d",
                   "test/win32/title-flood.ps1":  "eaf112fc93d1a24927339dbd75e75e4fd38a67e5b1bacdef0c546afb555999f0"

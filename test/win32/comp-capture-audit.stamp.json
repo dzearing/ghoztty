@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-14T14:42:53-08:00",
-    "commit":  "60bbeeda3a",
+    "generated":  "2026-12-14T17:47:38-08:00",
+    "commit":  "c479303fe0",
     "uncommitted":  [
-                        "test/win32/perf-baseline-reader.ps1"
+                        "test/win32/hidden-wake.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -229,7 +229,7 @@
                   "test/win32/hidden-new-pane.ps1":  "1192e0662e8a0cbf535aef417599a508c08da55ae617584bad11fe95c49c1034",
                   "test/win32/hidden-title.ps1":  "ba19c0ded6b798a6fe069c2e9ce5ce9845a94f0c994bd29356d56977955cabcb",
                   "test/win32/hidden-viewer.ps1":  "78f99354905d8e46003074289675ae96cd8f145c70790c7d440afe660ef35f6d",
-                  "test/win32/hidden-wake.ps1":  "5058a51cdc4f5d06fcf957b578287b1e67cbd41b8639202d101e37d132c6b2f4",
+                  "test/win32/hidden-wake.ps1":  "28cc04ed5bc20ba613a7f3008f6495f54e7ff701d348f4b02bf25806beb5f19e",
                   "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",
                   "test/win32/history-guard-flavor.ps1":  "0411d42ec5a55b477b15fa43913be4af394a38941e274cff9ecdfe0610ac5dd1",
                   "test/win32/holder-adopt.ps1":  "15d0d36604b9c380935b1737292bf96ab3a986b058db3550114556a780cd5032",
