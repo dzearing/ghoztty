@@ -1999,8 +1999,18 @@ try {
                 $null = $sampler.Handle
                 Start-Sleep -Seconds 3   # Add-Type compile + first scan, before the flood starts
             }
+            # T4358: on the agent path the app only quits between runs, so the
+            # agent keeps the previous run's sessions and this app RESTORES
+            # them - and +split --name=perfbusy then reuses the restored pane
+            # ("already exists ... reused it, no split created"), runs no
+            # command, and the run read as a 600 s output stall. Each run now
+            # closes its busy pane before the app stops (below); this is the
+            # refusal if that ever stops holding.
+            $startLeaves = @(Get-PaneLeaves).Count
+            if ($startLeaves -gt 1) { throw "the app came up with $startLeaves panes, not 1 - an earlier run's sessions were restored, so this run would measure a reused pane (T4358)" }
             $r = Invoke-Verb @('+split', "--target=$anchor", '--name=perfbusy', '--direction=right', "--command=$typeCmd & echo done> `"$marker`"")
             if ($r.Code -ne 0) { throw "+split for the busy pane failed: $($r.Text)" }
+            if ("$($r.Text)" -match 'reused it') { throw "+split reused an existing perfbusy pane instead of starting the busy command: $($r.Text) (T4358)" }
             $deadline = (Get-Date).AddSeconds(600)
             while (-not (Test-Path $marker) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 100 }
             $s1 = Get-Snap $a.Pid
@@ -2087,7 +2097,15 @@ try {
                 gpu_reason = $gpu.reason
             }
             } catch { throw "$busyKey run $rep of ${reps}: $_" }
-            finally { Stop-App }
+            finally {
+                # T4358: end the busy pane's agent session, so the next run's
+                # fresh app does not restore it (see the refusal above).
+                if ($busyPersist) {
+                    [void](Invoke-Verb @('+close', '--target=perfbusy', '--force'))
+                    Start-Sleep -Milliseconds 800
+                }
+                Stop-App
+            }
             Write-Host ("  run {0}/{1}: cpu_s {2} wall_s {3} cycle_s {4} box_other {5}%" -f $rep, $reps, $run.cpu_s, $run.wall_s, $run.cpu_cycle_s, $run.box_other_cpu_pct)
             }
 

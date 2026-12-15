@@ -1,11 +1,9 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-14T14:43:44-08:00",
-    "commit":  "60bbeeda3a",
+    "generated":  "2026-12-14T18:37:04-08:00",
+    "commit":  "1f32524cc0",
     "uncommitted":  [
-                        "scripts/guard-due.ps1",
-                        "scripts/lib/PerfCounters.ps1",
                         "scripts/perf-baseline.ps1"
                     ],
     "files":  {
@@ -125,7 +123,7 @@
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
                   "scripts/parity-tasks.ps1":  "b8d880b6211d8a5c7f24ef5c5487e27f0ba3d6f8d0a983be1055cec5bd8f1a72",
-                  "scripts/perf-baseline.ps1":  "8031706b2a4d93f4a45cda395c46829331de1c160cb3cc71739a360275f271fa",
+                  "scripts/perf-baseline.ps1":  "1f41e5ac231c0694073dc794129defd4c87ace3c81009d5b0e4209ac6d0d92f5",
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/perf-gl-thread-cost.ps1":  "9fb00058eeae4644f7c202cc742d58ff66970bf82d7d24cc41f28ad58d202528",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
