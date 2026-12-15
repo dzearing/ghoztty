@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-15T12:56:01-08:00",
-    "commit":  "d68b412308",
+    "generated":  "2026-12-15T13:29:05-08:00",
+    "commit":  "a6bd52a1f6",
     "uncommitted":  [
-                        "scripts/lib/HarnessFloor.ps1",
-                        "test/win32/viewer-slow-path.ps1"
+                        "test/win32/floor-lane-cache-heal.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -178,7 +177,7 @@
                   "test/win32/fixed-ports.ps1":  "d5a5cfd37acfdbed0168b4fa5d1041f37fb1e0d751db451d15bd004ad3d0377e",
                   "test/win32/fixture-name-audit.ps1":  "932bb38451b7e7ca61751b49ef42b6c16cddfd0b4e5647cc67e9eef6b572df3c",
                   "test/win32/float-on-top.ps1":  "b4f9825a9e63f8400b54c33ab6f85ae3866af58e9306305c63c033c818b9239d",
-                  "test/win32/floor-lane-cache-heal.ps1":  "ec4e1b084b5ad032fa032d9cb6a6b8498122c0d75a59cdaaede7d390c49a450f",
+                  "test/win32/floor-lane-cache-heal.ps1":  "66760f93d6883036d26c2106ea96960eb36ce6027913ad7a73aab53d475056e1",
                   "test/win32/floor-lane-commit-headroom.ps1":  "081cc99dbb34e21565193d9e242af531ce49fd6e9343106b017cb4a754e96bac",
                   "test/win32/floor-lane-compiler-crash.ps1":  "34827f1ed2d63df665d72275f13211f6a3f8273c44561b09396ffdc3f7505470",
                   "test/win32/floor-lane-desktop.ps1":  "98ad27a978e7689f77af81c616bb81634f405d9a6cf27f30ce02d80e5e96d2fc",

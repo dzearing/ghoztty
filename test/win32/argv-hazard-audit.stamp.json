@@ -1,10 +1,12 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-15T12:39:46-08:00",
-    "commit":  "d68b412308",
+    "generated":  "2026-12-15T13:17:09-08:00",
+    "commit":  "a6bd52a1f6",
     "uncommitted":  [
-                        "scripts/lib/HarnessFloor.ps1"
+                        "scripts/guard-due.ps1",
+                        "scripts/lib/CacheHeal.ps1",
+                        "scripts/lib/RunnerQuarantine.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -56,7 +58,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "3d6b812f80849a7c52c0dea0ea57f4aa87b49ae35e690e6603b2cdbb44125b36",
+                  "scripts/guard-due.ps1":  "a9b9bead52314c8b5556f542522cc8e9a5ffede501a9c9ddb2855f490545b3a7",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -71,7 +73,7 @@
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/ArpVersion.ps1":  "dbeb04f3e14abfdef93e62eb5863b58f6f57bbba814b80607cd2e0194922e9e6",
                   "scripts/lib/BuildCache.ps1":  "14dd97677fbcf5fdc56626b738642e1760a404a04bc2f66dbdc6468d7e0810ff",
-                  "scripts/lib/CacheHeal.ps1":  "bb92061df13f3bb78fa31d29189c9f73df17491bba56c145ddbb8a793e3e8404",
+                  "scripts/lib/CacheHeal.ps1":  "4cb68483b81e5ae45654dd06f00294fdf13d91b87c17c7337fa0c9035d2127e8",
                   "scripts/lib/CardRot.ps1":  "c0ee5e1d432d4ad22f7a5020db60edae29b5cc3f4271f1ce9c8627490b6f3a74",
                   "scripts/lib/CommitHeadroom.ps1":  "3c16f8cb0a673b12c868410786971d9f6f7a838b2eecd5bd5fea2b7e84a93e4b",
                   "scripts/lib/CompBoxState.ps1":  "243ed647a2cd48194b0e8d7cb854b2839f07f97af3d89ef794c30007d6a0d773",
@@ -103,6 +105,7 @@
                   "scripts/lib/PerfRunSummary.ps1":  "047218b37312b3d03a1b67aaffcc9a0fceb534f42cddcb175a2a18202b1a8016",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",
                   "scripts/lib/ReleaseNotesCommit.ps1":  "37bef4ded1c2f7cec12f0fb9a3edb491df70c5f44d5e8a3030584235bebb81c9",
+                  "scripts/lib/RunnerQuarantine.ps1":  "eb3e8656daddf1066ef6860f0781482c3f862c1105f45f4c71a4b4dd08fae59f",
                   "scripts/lib/RunVerdict.ps1":  "ed6bb40ba6413b29c93c3dfffddd61dbe0fd36068ae92429442ae07dd4a7cb4e",
                   "scripts/lib/ScratchDir.ps1":  "284abce7bc0301ff24c0149504e249b171452f1384cd2fd95b36f599baa2ae45",
                   "scripts/lib/StampMerge.ps1":  "c1397eeccbf3039c88b7d576b1c1948db4370987ebf053e8b9b6f50a6bf76926",

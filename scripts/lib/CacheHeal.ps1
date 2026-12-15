@@ -94,6 +94,9 @@
 . (Join-Path $PSScriptRoot 'HardDelete.ps1')
 # T2944: every build run here takes a build slot, so a timing run waits for it.
 . (Join-Path $PSScriptRoot 'MachineLock.ps1')
+# T4370: a build runner Defender quarantined (or a prune deleted) under a
+# manifest that still claims it - the fourth shape Invoke-TornCacheRepair heals.
+. (Join-Path $PSScriptRoot 'RunnerQuarantine.ps1')
 
 # Dropped inside a cache entry whose delete could not finish, so the
 # half-removed state has a tell of its own (T1499). Without it a partial
@@ -590,7 +593,13 @@ function Invoke-TornCacheRepair {
         [string]$Label = 'build'
     )
     $torn = @(Get-TornCacheEntry -LogPath $LogPath -RepoPath $RepoPath -GlobalCacheDir $GlobalCacheDir)
-    if ($torn.Count -eq 0) { return 0 }
+    if ($torn.Count -eq 0) {
+        # T4370: no torn entry, but the build runner itself may be gone
+        # (Defender quarantined it, or o\ was pruned under its manifest). That
+        # repair is all-or-nothing and says so in one line of its own.
+        return (Invoke-RunnerSpawnRepair -LogPath $LogPath -RepoPath $RepoPath `
+                -GlobalCacheDir $GlobalCacheDir -Label $Label)
+    }
     $warn = @(Get-CacheCorruptionWarning -LogPath $LogPath)
     if ($warn.Count -gt 0) {
         Write-Host "CACHE HEAL corroboration: $($warn.Count) invalid-timestamp warning(s) in the same log"

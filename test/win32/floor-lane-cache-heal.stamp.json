@@ -1,21 +1,25 @@
 {
     "guard":  "cache-heal",
     "script":  "test/win32/floor-lane-cache-heal.ps1",
-    "generated":  "2026-12-03T11:24:39-08:00",
-    "commit":  "1cd71db59c",
+    "generated":  "2026-12-15T13:12:29-08:00",
+    "commit":  "a6bd52a1f6",
     "uncommitted":  [
-                        "scripts/lib/CacheHeal.ps1"
+                        "scripts/lib/CacheHeal.ps1",
+                        "scripts/lib/RunnerQuarantine.ps1",
+                        "test/win32/floor-lane-cache-heal.ps1"
                     ],
     "files":  {
-                  "scripts/lib/CacheHeal.ps1":  "bb92061df13f3bb78fa31d29189c9f73df17491bba56c145ddbb8a793e3e8404",
+                  "scripts/lib/CacheHeal.ps1":  "4cb68483b81e5ae45654dd06f00294fdf13d91b87c17c7337fa0c9035d2127e8",
                   "scripts/lib/HardDelete.ps1":  "78ca1c0b521f9ae991e6b8f5304eb2a4e30a7a8ef1e3ba93839de8b740ea88b2",
+                  "scripts/lib/RunnerQuarantine.ps1":  "eb3e8656daddf1066ef6860f0781482c3f862c1105f45f4c71a4b4dd08fae59f",
                   "scripts/zig-build.ps1":  "152bcf709588b50e61222d4efdb1ea114ea20ba87ba6d75c2710531121e95912",
-                  "test/win32/floor-lane-cache-heal.ps1":  "ec4e1b084b5ad032fa032d9cb6a6b8498122c0d75a59cdaaede7d390c49a450f"
+                  "test/win32/floor-lane-cache-heal.ps1":  "66760f93d6883036d26c2106ea96960eb36ce6027913ad7a73aab53d475056e1"
               },
     "code":  {
-                 "scripts/lib/CacheHeal.ps1":  "code1:05beec524d72b152725229b8b2d2e0a3f91cd76c496ec9f83e9482f09bf028da",
+                 "scripts/lib/CacheHeal.ps1":  "code1:566839207188ff60f9130a0950f77bbd69ffd167c4c9cc155ba9125bb670c449",
                  "scripts/lib/HardDelete.ps1":  "code1:f77048e94c5dd08f39759e800c0335b025498a07dc245a28775db20c79801a61",
+                 "scripts/lib/RunnerQuarantine.ps1":  "code1:c1f85e2b82e541cf78a0b8cb6f10e4f1cd73bb57dd1893030cc659ccac2fc07d",
                  "scripts/zig-build.ps1":  "code1:2602cdc1b928c7d7b6245d4061d406c006762f4b838b655c12f02311ef55233d",
-                 "test/win32/floor-lane-cache-heal.ps1":  "code1:d973858560693d8596ef58f6e4259a5246550a6dea50ad09ddac510abd226368"
+                 "test/win32/floor-lane-cache-heal.ps1":  "code1:c4b60373a46c0c27f12c6047bb5fd27a0ceb7092f3f483da894d67d14e4347fb"
              }
 }

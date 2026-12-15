@@ -5718,6 +5718,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\floor-lane-cache-heal.stamp.json'
         Covers = @(
             'scripts\lib\CacheHeal.ps1',
+            # T4370: the build-runner repair Invoke-TornCacheRepair routes to;
+            # arms 32-38 plant the quarantined-runner tree and drive it.
+            'scripts\lib\RunnerQuarantine.ps1',
             # T1499: the heal's delete lives here, and the arms proving a
             # package holding `._.` can be removed at all are in this harness.
             # An edit to the hard delete with nothing re-run is exactly how the

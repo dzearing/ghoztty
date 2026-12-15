@@ -573,6 +573,114 @@ try {
             "parse errors=$($werr.Count)"
     }
 
+    # -- 32-38: T4370. Defender quarantined the build runner zig had just
+    # compiled; zig's h\ manifest kept claiming it, so every build died with
+    # `failed to spawn build runner ...: FileNotFound` until the manifests
+    # naming compiler\build_runner.zig were removed. Planted tree, planted
+    # detections - the box's real Defender history is never a fixture.
+    $rqRepo = Join-Path $Sandbox 'rq-repo'
+    $rqCache = Join-Path $rqRepo '.zig-cache'
+    $rqHash = '364944d7ee0b2228a332919f372863aa'
+    $rqEntry = Join-Path $rqCache "o\$rqHash"
+    $rqExe = Join-Path $rqEntry 'build.exe'
+    $rqH = Join-Path $rqCache 'h'
+    $rqRunnerMan = Join-Path $rqH '023b1ef3e3b24716b31b4c2b9bc0e007.txt'
+    $rqOtherMan = Join-Path $rqH 'aaaa1ef3e3b24716b31b4c2b9bc0e007.txt'
+    $rqAside = Join-Path $rqH 'ffebd5b11dcabf160610fff079d6ed1a.txt.t3319-aside'
+    function Reset-T4370 {
+        param([switch]$RunnerPresent)
+        if (Test-Path $rqRepo) { Remove-TreeHard -Path $rqRepo | Out-Null }
+        New-Item -ItemType Directory -Path $rqEntry, $rqH -Force | Out-Null
+        Set-Content -Path (Join-Path $rqEntry 'build.pdb') -Value 'pdb' -Encoding Ascii
+        if ($RunnerPresent) { Set-Content -Path $rqExe -Value 'exe' -Encoding Ascii }
+        # The real manifest shape: header, then the root source first.
+        Set-Content -Path $rqRunnerMan -Encoding Ascii -Value @('0',
+            '66312 9851624187430689 1760180002000000000 14fae37210c02c5e37e12220a8d796e3 1 compiler\build_runner.zig',
+            '33161 25332747905186771 1796618694195737000 dddfc9bb7118b530ce3d01bd15324f80 0 build.zig')
+        Set-Content -Path $rqOtherMan -Encoding Ascii -Value @('0',
+            '1200 1 1 14fae37210c02c5e37e12220a8d796e3 0 src\main_ghostty.zig',
+            '1201 1 1 14fae37210c02c5e37e12220a8d796e3 1 compiler\build_runner.zig')
+        Set-Content -Path $rqAside -Encoding Ascii -Value @('0',
+            '1 1 1 14fae37210c02c5e37e12220a8d796e3 1 compiler\build_runner.zig')
+    }
+    $rqLine = "error: failed to spawn build runner .zig-cache\o\$rqHash\build.exe: FileNotFound"
+    $rqDet = @([pscustomobject]@{
+            ThreatID = 2147731849; ThreatName = 'Trojan:Win32/Bearfoos.B!ml'
+            InitialDetectionTime = (Get-Date).AddMinutes(-5); ActionSuccess = $true
+            Resources = @("file:_$rqExe") })
+
+    # -- 32: the observed line is parsed, resolved into the cache, and the
+    # runner is known to be absent.
+    Reset-T4370
+    $log = New-Log @('some build noise', $rqLine)
+    $sf = Get-SpawnFailedRunner -LogPath $log -RepoPath $rqRepo
+    Check 'T4370 spawn failure names the runner and its o\ entry' `
+        ($sf -and $sf.Entry -ieq $rqEntry -and $sf.Runner -ieq $rqExe -and $sf.Error -eq 'FileNotFound' -and $sf.Missing) `
+        "$($sf | Out-String)"
+    $sfOut = Get-SpawnFailedRunner -LogPath (New-Log @('error: failed to spawn build runner C:\tools\build.exe: FileNotFound')) -RepoPath $rqRepo
+    Check 'T4370 NEGATIVE CONTROL: a runner path outside any cache is never named' (-not $sfOut) "$($sfOut | Out-String)"
+
+    # -- 33: the manifests are recognised by their ROOT source (line 2), so
+    # a manifest that merely imports build_runner.zig later, and a set-aside
+    # copy, are left alone.
+    $man = @(Get-BuildRunnerManifest -CacheRoot $rqCache)
+    Check 'T4370 exactly the build-runner manifest is found' `
+        ($man.Count -eq 1 -and $man[0] -ieq $rqRunnerMan) "found: $($man -join '; ')"
+
+    # -- 34: Defender named it -> one QUARANTINED line, manifest + output dir
+    # gone, everything else kept, retry asked for.
+    $rqOut = @(Invoke-RunnerSpawnRepair -LogPath $log -RepoPath $rqRepo -Label 'LANE win32' -Detections $rqDet 6>&1)
+    $rqN = @($rqOut | Where-Object { $_ -is [int] })
+    $rqText = ($rqOut | ForEach-Object { $_.ToString() }) -join "`n"
+    Check 'T4370 quarantine asks for one retry' ($rqN.Count -eq 1 -and $rqN[0] -eq 1) "$($rqN -join ',')`n$rqText"
+    Check 'T4370 quarantine headline names the threat, the file and the user''s call' `
+        ($rqText -match 'BUILD RUNNER QUARANTINED: Defender flagged Trojan:Win32/Bearfoos\.B!ml' -and
+        $rqText -match [regex]::Escape($rqExe) -and $rqText -match 'user''s call') $rqText
+    Check 'T4370 quarantine removes the runner manifest and output dir' `
+        (-not (Test-Path $rqRunnerMan) -and -not (Test-Path $rqEntry)) $rqText
+    Check 'T4370 quarantine leaves other manifests and set-aside copies alone' `
+        ((Test-Path $rqOtherMan) -and (Test-Path $rqAside)) $rqText
+
+    # -- 35: NEGATIVE CONTROL. Runner present, no detection: the spawn failed
+    # for some other reason. Named, not retried, nothing touched.
+    Reset-T4370 -RunnerPresent
+    $rqOut = @(Invoke-RunnerSpawnRepair -LogPath (New-Log @(($rqLine -replace 'FileNotFound', 'SystemResources'))) `
+            -RepoPath $rqRepo -Detections @() 6>&1)
+    $rqN = @($rqOut | Where-Object { $_ -is [int] })
+    $rqText = ($rqOut | ForEach-Object { $_.ToString() }) -join "`n"
+    Check 'T4370 NEGATIVE CONTROL: a present runner with no detection is not retried' `
+        ($rqN.Count -eq 1 -and $rqN[0] -eq 0 -and $rqText -match 'not a cache fault') "$($rqN -join ',')`n$rqText"
+    Check 'T4370 NEGATIVE CONTROL: and nothing is removed' ((Test-Path $rqRunnerMan) -and (Test-Path $rqExe)) $rqText
+
+    # -- 36: runner present but Defender flagged it (the `Unexpected` step,
+    # while the scan still holds the file) - that is the runner's fault too.
+    $rqOut = @(Invoke-RunnerSpawnRepair -LogPath (New-Log @(($rqLine -replace 'FileNotFound', 'Unexpected'))) `
+            -RepoPath $rqRepo -Detections $rqDet 6>&1)
+    $rqN = @($rqOut | Where-Object { $_ -is [int] })
+    Check 'T4370 a flagged runner still on disk is repaired too' `
+        ($rqN.Count -eq 1 -and $rqN[0] -eq 1 -and -not (Test-Path $rqRunnerMan)) "$($rqN -join ',')"
+
+    # -- 37: gone with no detection (the T1054 partial-prune shape): MISSING.
+    Reset-T4370
+    $rqOut = @(Invoke-RunnerSpawnRepair -LogPath $log -RepoPath $rqRepo -Detections @() 6>&1)
+    $rqN = @($rqOut | Where-Object { $_ -is [int] })
+    $rqText = ($rqOut | ForEach-Object { $_.ToString() }) -join "`n"
+    Check 'T4370 a runner gone without a detection reads MISSING and retries' `
+        ($rqN.Count -eq 1 -and $rqN[0] -eq 1 -and $rqText -match 'BUILD RUNNER MISSING \(FileNotFound\)' -and -not (Test-Path $rqRunnerMan)) `
+        "$($rqN -join ',')`n$rqText"
+
+    # -- 38: the wiring. Invoke-TornCacheRepair - the one call every build
+    # path makes - routes a spawn failure here and asks for the retry. Real
+    # Defender is asked (read-only); it names nothing in this sandbox, so the
+    # verdict is MISSING, or "could not be asked" on a box without it.
+    Reset-T4370
+    $rqOut = @(Invoke-TornCacheRepair -LogPath $log -RepoPath $rqRepo -Label 'LANE win32' 6>&1)
+    $rqN = @($rqOut | Where-Object { $_ -is [int] })
+    $rqText = ($rqOut | ForEach-Object { $_.ToString() }) -join "`n"
+    Check 'T4370 Invoke-TornCacheRepair heals a vanished build runner' `
+        ($rqN.Count -eq 1 -and $rqN[0] -eq 1 -and $rqText -match 'BUILD RUNNER MISSING' -and -not (Test-Path $rqRunnerMan)) `
+        "$($rqN -join ',')`n$rqText"
+
     Complete-TestBody  # T1039: the run reached the end of its body
 }
 finally {
