@@ -1,0 +1,9 @@
+{
+  "version": "1.58.11",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A pane no longer goes blank after switching windows in \"All in one window\" mode." }
+      ] }
+  ]
+}
