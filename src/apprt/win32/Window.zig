@@ -1004,6 +1004,10 @@ frame_defer_cards: bool = false,
 /// T3973: `releaseFrameHold` commits the desk and waits for it before it
 /// moves the cards (`grip_frame_hold.Mode.desk`), instead of after.
 frame_hold_desk_first: bool = false,
+/// T3973's `split` order (`grip_frame_hold.Mode.split`): `releaseFrameHold`
+/// moves the shrinking cards, commits the desk with the growing cards'
+/// visuals already at their new rects, and only then grows their windows.
+frame_hold_split: bool = false,
 frame_moves: [MAX_FRAME_WAITS]FrameMove = undefined,
 frame_moves_len: usize = 0,
 /// T2516: a pass left a held viewer's region uncut (`applyCardRegions`), so
@@ -10108,6 +10112,7 @@ pub fn layoutSplitsLive(self: *Window) void {
         // Read by the release (T3973), so cleared after it.
         self.frame_defer_cards = false;
         self.frame_hold_desk_first = false;
+        self.frame_hold_split = false;
     }
 }
 
@@ -10190,6 +10195,7 @@ fn holdGripFrame(self: *Window) bool {
     self.frame_defer_moves = true;
     self.frame_defer_cards = true;
     self.frame_hold_desk_first = mode == .desk;
+    self.frame_hold_split = mode == .split;
     host.holdCommits();
     self.frame_hold = true;
     return true;
@@ -13171,10 +13177,16 @@ fn deferFrameMove(self: *Window, h: w32.HWND, r: w32.RECT) bool {
 fn applyFrameMoves(self: *Window) bool {
     const n = self.frame_moves_len;
     self.frame_moves_len = 0;
+    return moveBatch(self.frame_moves[0..n]);
+}
+
+/// Make `moves` as one batch. True when any of them redraws.
+fn moveBatch(moves: []const FrameMove) bool {
+    const n = moves.len;
     if (n == 0) return false;
     var redraw = false;
     var batch: ?w32.HDWP = w32.BeginDeferWindowPos(@intCast(n));
-    for (self.frame_moves[0..n]) |m| {
+    for (moves) |m| {
         if (w32.IsWindow(m.hwnd) == 0) continue;
         if (m.flags & w32.SWP_NOREDRAW == 0) redraw = true;
         placePaneFlags(&batch, m.hwnd, m.x, m.y, m.cx, m.cy, m.flags);
@@ -25771,6 +25783,11 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     const cards = self.frame_defer_cards and self.frame_moves_len > 0;
     if (cards) self.beginFrameWaitBatch();
     defer if (cards) self.endFrameWaitBatch();
+    // T3973's `split` order: no card window is ever outside its visual.
+    if (self.frame_hold_split) {
+        self.frame_hold_split = false;
+        if (cards and self.releaseSplitMoves(hwnd)) return;
+    }
     // T4083: the viewer hosts move first, and the desk they uncover is
     // painted into the still-held chrome, so all of it commits below at once.
     if (self.frame_moves_len > 0) {
@@ -25811,6 +25828,84 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     gripStamp("commit");
     h.releaseHold() catch self.deskVisualFailed();
     gripStamp("committed");
+}
+
+/// `releaseFrameHold` in T3973's `split` order (`grip_frame_hold.zig` says
+/// why). The desk target composes under the pane child windows and the card
+/// target over them, so a card window outside its visual shows its own GDI
+/// erase there, and a window move reaches the screen a compose before the
+/// composition commit (t3973l frame 279: the growing card's erase strip over
+/// the old bar, its text unmoved). So: (1) the moves that only shrink a
+/// window, each still under its old visual; (2) the growing cards' visuals
+/// placed at their new rects, in the held commit with the desk; (3) that
+/// commit, waited until DWM has it; (4) the growing windows moved into
+/// visuals that already cover them. False, with nothing done, when no held
+/// move grows a card on the tree path - the `moves` order then runs.
+fn releaseSplitMoves(self: *Window, hwnd: w32.HWND) bool {
+    const host = if (self.chrome_host) |*h| h else return false;
+    const n = self.frame_moves_len;
+    var shrink: [MAX_FRAME_WAITS]FrameMove = undefined;
+    var grow: [MAX_FRAME_WAITS]FrameMove = undefined;
+    var grow_s: [MAX_FRAME_WAITS]*Surface = undefined;
+    var sn: usize = 0;
+    var gn: usize = 0;
+    for (self.frame_moves[0..n]) |m| {
+        if (self.splitGrowingCard(hwnd, m)) |s| {
+            grow[gn] = m;
+            grow_s[gn] = s;
+            gn += 1;
+        } else {
+            shrink[sn] = m;
+            sn += 1;
+        }
+    }
+    if (gn == 0) return false;
+    gripStamp("split-shrinks");
+    const redraw = moveBatch(shrink[0..sn]);
+    // Only the growing moves stay held, so the region cut plans them at the
+    // rects they are about to take.
+    @memcpy(self.frame_moves[0..gn], grow[0..gn]);
+    self.frame_moves_len = gn;
+    if (self.frame_region_owed) {
+        self.frame_region_owed = false;
+        self.cutCardRegions();
+    }
+    for (grow[0..gn], grow_s[0..gn]) |m, s| s.setTreeGlideAt(.{ .left = m.x, .top = m.y, .right = m.x + m.cx, .bottom = m.y + m.cy });
+    if (redraw) _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW | w32.RDW_NOCHILDREN);
+    const bn = self.burst_len;
+    self.burst_len = 0;
+    for (self.burst_panes[0..bn]) |s| s.releaseSwapHold();
+    resizeTrace("frame-commit", hwnd);
+    gripStamp("split-commit");
+    host.releaseHold() catch self.deskVisualFailed();
+    host.waitCommit();
+    gripStamp("split-taken");
+    // The visuals are where the windows are going: the windows follow, and
+    // each visual is placed over its window again (the same rect).
+    for (grow_s[0..gn]) |s| s.tree_glide_at = null;
+    self.frame_moves_len = 0;
+    _ = moveBatch(grow[0..gn]);
+    for (grow_s[0..gn]) |s| if (s.tree_visual != null) s.syncTreeVisual();
+    gripStamp("split-grown");
+    return true;
+}
+
+/// The terminal card a held move grows out of its window's current rect,
+/// when the card presents on the window's tree (`split` can only cover a
+/// window with its own visual); null for everything else.
+fn splitGrowingCard(self: *Window, parent: w32.HWND, m: FrameMove) ?*Surface {
+    if (self.tab_count == 0) return null;
+    var it = self.tab_trees[self.active_tab].iterator();
+    const s = while (it.next()) |entry| {
+        const sf = entry.view.surface() orelse continue;
+        if (sf.hwnd == m.hwnd) break sf;
+    } else return null;
+    if (s.tree_visual == null or s.tree_glide_decl != null or s.tree_glide_at != null) return null;
+    const cur = childClientRect(parent, m.hwnd) orelse return null;
+    return if (grip_frame_hold.growsOutOf(
+        .{ .left = cur.left, .top = cur.top, .right = cur.right, .bottom = cur.bottom },
+        .{ .left = m.x, .top = m.y, .right = m.x + m.cx, .bottom = m.y + m.cy },
+    )) s else null;
 }
 
 /// One QPC stamp of `releaseFrameHold`'s steps in the stack trace (T3973).

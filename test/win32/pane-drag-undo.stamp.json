@@ -1,8 +1,8 @@
 {
     "guard":  "pane-drag-undo",
     "script":  "test/win32/pane-drag-undo.ps1",
-    "generated":  "2026-12-15T03:47:22-08:00",
-    "commit":  "2cabdec586",
+    "generated":  "2026-12-15T04:44:11-08:00",
+    "commit":  "5784ca88c2",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/CloseUndo.zig":  "afb1938fa7a7448924e50d579bcdaabf12c7266aeff801dde7c9d5c874076ca1",
                   "src/apprt/win32/layout_undo.zig":  "90ccd1d0128d037202bd73495b7c1b576d42965c9787d852d4017b6cf1e20c5c",
                   "src/apprt/win32/MoveUndo.zig":  "453b797337e1167ed0935e1ccb6202eef5e29b923dbe0bedd98ae7c2a926d1e9",
-                  "src/apprt/win32/Window.zig":  "8e68540cd4062debb2e41bf4c824c97e0c9a3d716a358f9b83cb4c85b177e597",
+                  "src/apprt/win32/Window.zig":  "9592ee7736b669d6a2e07bc88347fe838aae748e5a3f3f21d5f24fc0913ccaa3",
                   "test/win32/pane-drag-undo.ps1":  "ab3974c4f33b9ab8ecdbedeeb2dec478fc1a35ccd74eb414b960959b919cf54a"
               },
     "code":  {
