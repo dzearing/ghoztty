@@ -419,10 +419,49 @@ function Measure-Pane([string]$tag, [bool]$persistence, [bool]$warmAgent) {
     # here rather than making the next run guess.
     $tail = ''
     if ($null -eq $r) { $tail = (Invoke-Ghoztty "+read --name=$paneId --lines=12") }
+    $verdict = Resolve-AgentVerdict "ab$tag" $pane $errFile $persistence
     return [pscustomobject]@{
         Pane = $paneId; Primed = $true; Result = $r; App = $app; Tail = $tail; Err = $errFile
-        Agent = (Test-AgentBacked $pane)
+        Agent = $verdict.Agent; Why = $verdict.Why
     }
+}
+
+<#
+T3321: was this pane agent-held, and if a persistent pane reads LOCAL, why?
+B2 went red twice in a ten-run streak with nothing kept to say which of two very
+different things happened: the ORACLE read the pane before its session id was
+published (the pane was on the agent path all along, and the ratio is sound), or
+the pane really OPENED LOCAL (the app's shared agent connection answered none, so
+that sample's "agent" timing measured termio.Exec and C1's ratio is wrong).
+
+A pane's path is fixed when its surface is created - a local pane never becomes
+agent-held later - so a persistent pane that reads agent-held on a re-poll AFTER
+its workload ran was agent-held while it ran: that is an oracle miss, counted as
+agent-held and named `late-read`. One that still reads local is a real fallback,
+and the app's own local-agent log lines (the "answering none" / "without the
+agent" family) are carried out as the reason, so the next red diagnoses itself.
+#>
+function Resolve-AgentVerdict([string]$target, $pane, [string]$errFile, [bool]$persistence) {
+    if (Test-AgentBacked $pane) { return [pscustomobject]@{ Agent = $true; Why = '' } }
+    if (-not $persistence) { return [pscustomobject]@{ Agent = $false; Why = '' } }
+    $seen = 0
+    for ($t = 0; $t -lt 10; $t++) {
+        $again = Get-Pane $target
+        if ($null -ne $again) { $seen++ }
+        if (Test-AgentBacked $again) {
+            return [pscustomobject]@{
+                Agent = $true; Why = "late-read: +list named the session only on re-poll $($t + 1)"
+            }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    $lines = @((Read-LogSafe $errFile) -split "`r?`n" |
+        Where-Object { $_ -match '(?i)local[- ]agent|without the agent|WITHOUT session persistence|answering none' } |
+        Select-Object -Last 6)
+    $why = "opened-local: +list answered $seen of 10 re-polls, none naming a session"
+    if ($lines.Count -gt 0) { $why += '; app log: ' + (($lines | ForEach-Object { $_.Trim() }) -join ' || ') }
+    else { $why += '; the app log names no local-agent line' }
+    return [pscustomobject]@{ Agent = $false; Why = $why }
 }
 
 <#
@@ -517,6 +556,8 @@ function Show-Run([string]$tag, $r) {
         return
     }
     "  ${tag}: {0} ms, {1:N0} bytes, {2} KB/s (writer clock)" -f $r.Result.Ms, $r.Result.Bytes, $r.Result.KbPerSec
+    # T3321: a persistent pane's path verdict, when it needed more than one read.
+    if ($r.Why) { "  ${tag} path: $($r.Why)" }
 }
 
 <#
