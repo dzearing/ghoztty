@@ -1,10 +1,10 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-14T23:24:58-08:00",
-    "commit":  "c77babba6b",
+    "generated":  "2026-12-15T00:19:53-08:00",
+    "commit":  "8596a16d44",
     "uncommitted":  [
-                        "src/apprt/win32/viewer_toc_comp.zig"
+                        "src/apprt/win32/ViewerPane.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "0f9c556009deed9b2b34b69868fa7ae1f1d858f7105f119cfb75778e7733725b",
@@ -490,7 +490,7 @@
                   "src/apprt/win32/ViewerFindBar.zig":  "d3fb9450f3e8510f1dbec38021d99971fc1fa484a7dcc0a2b851534073fca77e",
                   "src/apprt/win32/ViewerImageDecode.zig":  "33c49dc1ba55cc190ef59b0b60dea214753a179c9e38c9551595f40222002134",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
-                  "src/apprt/win32/ViewerPane.zig":  "969ca59e50615a53de63a50bd656bc6ba296542b9dd701577385490a22428eb6",
+                  "src/apprt/win32/ViewerPane.zig":  "b5d76086469c337aabf7f2eb4e3344489b8c3af15c33f3ed5e8179c4a7ccf361",
                   "src/apprt/win32/ViewerResourceServe.zig":  "bd121e0ff837e006c5be318b0908551de2987af86c7312da37e0143a0fbcb2f8",
                   "src/apprt/win32/ViewerTOCPanel.zig":  "160fa272e6672181258057611315f24d99c6a5b19b69fa84a9880079fbf565b3",
                   "src/apprt/win32/webview2.zig":  "504c56dc61c66057badf0a2df76ec6e7a0e74f5fda99884ff4c5081f77075079",

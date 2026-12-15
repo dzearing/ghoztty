@@ -900,7 +900,9 @@ glass_desk: ?*const PaneDesk = null,
 /// The glass sheet's pixels, kept between paints and grown only when a paint
 /// needs more (T3041) - before it, every `WM_PAINT` on glass made and freed a
 /// whole-client DIB (5 MB at 1400x900, 33 MB at 4K) on every resize step.
-/// Given back when the pane leaves glass, in `releaseSnapshot`, and in `deinit`.
+/// Given back when the pane leaves glass, when it is hidden (T3310), in
+/// `releaseSnapshot`, and in `deinit`; shrunk when the pane gets much smaller
+/// (`glassBufLen`).
 glass_buf: []u32 = &.{},
 
 /// The web view's rect in host coordinates, as `syncBounds` last placed it
@@ -1541,6 +1543,9 @@ pub fn setVisible(self: *ViewerPane, visible: bool) void {
     self.render_hidden = false;
     if (self.visible == visible and !(was_rendering and !visible)) return;
     self.visible = visible;
+    // A hidden pane paints no sheet, so its pane-sized pixels go (T3310);
+    // the first paint after the show grows them back.
+    if (!visible) self.releaseGlassBuf();
     if (self.controller) |c| _ = c.setVisible(visible);
     if (self.hwnd) |h| {
         _ = w32.ShowWindow(h, if (visible) w32.SW_SHOW else w32.SW_HIDE);
@@ -8753,7 +8758,7 @@ fn paintGlass(self: *ViewerPane, hdc: w32.HDC, width: i32, height: i32, sheet: w
     }
     const n: usize = @intCast(rw * rh);
     const had = self.glass_buf.len;
-    const px = self.glassPixels(n) orelse return false;
+    const px = self.glassPixels(n, @as(usize, @intCast(@max(width, 0))) * @as(usize, @intCast(@max(height, 0)))) orelse return false;
     if (self.glass_buf.len != had) glass_cost.allocs +|= 1;
     // Shared among the sheet workers (T2702), from the region's own origin
     // in the desk, so a part of the client gets the same pixels a whole
@@ -8779,17 +8784,33 @@ fn paintGlass(self: *ViewerPane, hdc: w32.HDC, width: i32, height: i32, sheet: w
     return true;
 }
 
-/// At least `n` pixels of the kept glass buffer (T3041), grown with a
-/// quarter's headroom so a widening drag reallocates a handful of times
-/// rather than on every step. Null when the memory is not there; the caller
-/// then fills `bg` as it does off glass.
-fn glassPixels(self: *ViewerPane, n: usize) ?[]u32 {
-    if (self.glass_buf.len < n) {
-        const grown = std.heap.page_allocator.alloc(u32, n + n / 4) catch return null;
+/// At least `n` pixels of the kept glass buffer (T3041), for a paint of a
+/// `client`-pixel pane. Sized by `glassBufLen`. Null when the memory is not
+/// there; the caller then fills `bg` as it does off glass.
+fn glassPixels(self: *ViewerPane, n: usize, client: usize) ?[]u32 {
+    if (glassBufLen(self.glass_buf.len, n, client)) |want| {
+        const next = std.heap.page_allocator.alloc(u32, want) catch return null;
         self.releaseGlassBuf();
-        self.glass_buf = grown;
+        self.glass_buf = next;
     }
     return self.glass_buf[0..n];
+}
+
+/// The length the glass buffer should become, or null to keep the `have` it
+/// is. It grows to `n` plus a quarter's headroom so a widening drag
+/// reallocates a handful of times rather than on every step (T3041), and it
+/// SHRINKS (T3310) once the pane is so much smaller that the buffer is more
+/// than half again its whole client - a pane that was maximised at 4K once
+/// held 41 MB for the rest of its life. Shrinking is keyed on the CLIENT, not
+/// on `n`: a partial repaint is small whatever the pane is, and must not cost
+/// an allocation. Grow-at-1.25x and shrink-past-1.5x leave a band between
+/// them, so a drag that wavers around one size does not reallocate on every
+/// step.
+fn glassBufLen(have: usize, n: usize, client: usize) ?usize {
+    const whole = @max(n, client);
+    if (have < n) return whole + whole / 4;
+    if (have > whole + whole / 2) return whole + whole / 4;
+    return null;
 }
 
 fn releaseGlassBuf(self: *ViewerPane) void {
@@ -9475,6 +9496,26 @@ test "T3041: the glass sheet is laid over the dirty rect, less an opaque page" {
     // Clipping to the client.
     try eq(.{ .left = 0, .top = 0, .right = 800, .bottom = 600 }, clipToClient(.{ .left = -5, .top = -5, .right = 900, .bottom = 700 }, 800, 600).?);
     try testing.expect(clipToClient(.{ .left = 800, .top = 0, .right = 900, .bottom = 10 }, 800, 600) == null);
+}
+
+test "T3310: the glass buffer grows with headroom and shrinks when the pane gets much smaller" {
+    const n1080 = 1400 * 900;
+    // Empty: grows to the whole client plus a quarter, even for a partial paint.
+    try testing.expectEqual(@as(?usize, n1080 + n1080 / 4), glassBufLen(0, 100, n1080));
+    // Big enough, same pane: kept, for whole and partial paints alike.
+    try testing.expectEqual(@as(?usize, null), glassBufLen(n1080 + n1080 / 4, n1080, n1080));
+    try testing.expectEqual(@as(?usize, null), glassBufLen(n1080 + n1080 / 4, 10 * 10, n1080));
+    // A 4K buffer under a 1400x900 pane comes down to that pane's size.
+    const n4k = 3840 * 2160;
+    try testing.expectEqual(@as(?usize, n1080 + n1080 / 4), glassBufLen(n4k + n4k / 4, 50, n1080));
+    // Within the band (up to 1.5x the client) nothing moves: a drag that
+    // wavers around one size does not reallocate on every step.
+    try testing.expectEqual(@as(?usize, null), glassBufLen(n1080 + n1080 / 2, n1080, n1080));
+    try testing.expectEqual(@as(?usize, n1080 + n1080 / 4), glassBufLen(n1080 + n1080 / 2 + 1, n1080, n1080));
+    // Growing past it reallocates with headroom again.
+    try testing.expectEqual(@as(?usize, 2 * n1080 + n1080 / 2), glassBufLen(n1080 + n1080 / 4, 2 * n1080, 2 * n1080));
+    // A rect bigger than the client (never expected) is still served.
+    try testing.expectEqual(@as(?usize, 250), glassBufLen(0, 200, 0));
 }
 
 test "T2635: an opening card takes the page at its new size, never the old layout's capture" {
@@ -10319,6 +10360,27 @@ test "host floor: a real controller on a real window, on this box" {
                 const i: usize = @intCast(xy[1] * sw + xy[0]);
                 try testing.expectEqual(@as(u32, 0x00123456), dib.pixels[i] & 0x00FFFFFF);
             }
+            // T3310: a pane painted much smaller than its buffer gives the
+            // excess back, and a partial paint of it does not reallocate.
+            const big = pane.glass_buf.len;
+            try testing.expect(big >= @as(usize, @intCast(sw * sh)));
+            const half_w = @divTrunc(sw, 2);
+            const half_h = @divTrunc(sh, 2);
+            pane.paint(dib.dc, half_w, half_h);
+            const small = pane.glass_buf.len;
+            try testing.expect(small < big);
+            try testing.expect(small >= @as(usize, @intCast(half_w * half_h)));
+            const shrunk_allocs = glass_cost.allocs;
+            pane.paintRect(dib.dc, half_w, half_h, .{ .left = 2, .top = 2, .right = 12, .bottom = 12 });
+            try testing.expectEqual(shrunk_allocs, glass_cost.allocs);
+            try testing.expectEqual(small, pane.glass_buf.len);
+            // Hidden, nothing paints the sheet, so its pixels go; shown, the
+            // next paint grows them back.
+            pane.setVisible(false);
+            try testing.expectEqual(@as(usize, 0), pane.glass_buf.len);
+            pane.setVisible(true);
+            pane.paint(dib.dc, sw, sh);
+            try testing.expect(pane.glass_buf.len >= @as(usize, @intCast(sw * sh)));
             // Off glass the sheet's pixels go.
             pane.setGlassBackdrop(null);
             try testing.expectEqual(@as(usize, 0), pane.glass_buf.len);
