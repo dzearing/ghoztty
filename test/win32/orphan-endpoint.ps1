@@ -22,8 +22,26 @@
 #   O3. HEALTHY owner (a real app): a second launch forwards and exits exactly
 #       as before - ledger reason=forwarded, and no takeover was attempted.
 #
+# T4372 - the launch is never silent. O1/O2 above run with
+# GHOZTTY_HUNG_PROMPT=wait (the T2892 path, which unattended relaunches keep);
+# the arms below run the default, which ASKS, and with the 30 s default IPC
+# bound so the timing claim is the real one:
+#   O4. HUNG owner: a "Ghoztty is not responding" prompt is on screen within a
+#       few seconds of the launch (not after 30 + 30 + 120 s), names the owner's
+#       pid, and Cancel ends the launch (ledger hung-owner-cancelled) with the
+#       owner untouched.
+#   O5. HUNG owner that is NOT Ghoztty (powershell.exe holding the pipe): End is
+#       refused - the owner survives, the launch says why ("is not Ghoztty") and
+#       exits with ledger hung-owner-refused.
+#   O6. HUNG owner whose image IS ghoztty.exe (a renamed copy of powershell):
+#       End ends it and the launch becomes the app - its own window, and +list
+#       answered by it.
+#   O7. DYING owner: the prompt goes away by itself when the owner exits, and
+#       the launch becomes the app without anybody answering it.
+#
 # -NegativeControl runs O1 with a zero wait, which is the pre-fix behavior
-# (give up at once): O1 must then score red, proving the arm can fail.
+# (give up at once), and O4 in `wait` mode (the pre-T4372 silence): both must
+# then score red, proving the arms can fail.
 #
 # House rules (T218): background desktop only, never the user's foreground,
 # path-exact process handling (only this repo's zig-out ghoztty), private pipe
@@ -61,6 +79,7 @@ $savedLocalAppData = $env:LOCALAPPDATA
 $savedTimeout = $env:GHOZTTY_IPC_TIMEOUT_MS
 $savedWait = $env:GHOZTTY_ORPHAN_WAIT_MS
 $savedPrompt = $env:GHOZTTY_HANDOFF_PROMPT
+$savedHung = $env:GHOZTTY_HUNG_PROMPT
 $psExe = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 function Stop-TestProcs { [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 700) }
@@ -122,6 +141,48 @@ function Start-FakeOwner([int]$holdMs, [string]$tag) {
     return [int]$o.Pid
 }
 
+# A fake owner whose IMAGE is ghoztty.exe (T4372 O6): the end path only ever
+# touches a Ghoztty app image, so the only way to drive it against a fake is to
+# give the fake that name. A copy of powershell.exe runs fine from anywhere.
+function Start-FakeGhozttyOwner([string]$tag) {
+    $dir = Join-Path $root "fake-$tag"
+    New-Item -ItemType Directory -Force $dir | Out-Null
+    $img = Join-Path $dir 'ghoztty.exe'
+    Copy-Item -LiteralPath $psExe -Destination $img -Force
+    $ready = Join-Path $root "owner-$tag.ready"
+    Remove-Item -LiteralPath $ready -ErrorAction SilentlyContinue
+    # Started THROUGH a stock powershell parent: the harness refuses to launch
+    # any ghoztty.exe that is not an isolated debug build (BuildMode.ps1), and
+    # this one is not a Ghoztty at all. The child inherits the test desktop.
+    # The ready file carries the CHILD's pid (the owner script writes $PID).
+    $cmd = "& '$img' -NoProfile -ExecutionPolicy Bypass -File '$ownerScript' -Name '$pipeName' -HoldMs -1 -Ready '$ready'"
+    [void](Start-OnTestDesktop -Exe $psExe -Arguments @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', $cmd) `
+        -StdErr (Join-Path $root "owner-$tag.err.txt"))
+    $deadline = (Get-Date).AddSeconds(15)
+    while ((Get-Date) -lt $deadline -and -not (Test-Path $ready)) { Start-Sleep -Milliseconds 100 }
+    if (-not (Test-Path $ready)) { throw "fake ghoztty owner $tag never created the pipe" }
+    $childPid = [int]((Get-Content -LiteralPath $ready -Raw).Trim())
+    $path = (Get-CimInstance Win32_Process -Filter "ProcessId=$childPid" -ErrorAction SilentlyContinue).ExecutablePath
+    if ($path -ne $img) { throw "fake ghoztty owner $tag is not running from $img (got '$path')" }
+    return $childPid
+}
+
+# The "not responding" prompt (a GhozttyConfirmDialog) and what it says.
+function Wait-HungPrompt([int]$procId, [int]$timeoutMs) {
+    return (Wait-TestWindow -ProcessId $procId -Class 'GhozttyConfirmDialog' -TimeoutMs $timeoutMs)
+}
+function Get-DialogText([IntPtr]$dlg) {
+    $parts = @(Get-TestChildWindows -Window $dlg -Class '*' | ForEach-Object { Get-TestControlText -Control ([IntPtr]$_.Hwnd) })
+    return (($parts | Where-Object { $_ }) -join ' | ')
+}
+function Click-DialogButton([IntPtr]$dlg, [string]$label) {
+    $btn = @(Get-TestChildWindows -Window $dlg -Class 'Button') |
+        Where-Object { (Get-TestControlText -Control ([IntPtr]$_.Hwnd)) -eq $label } | Select-Object -First 1
+    if (-not $btn) { return $false }
+    Send-TestControlClick -Control ([IntPtr]$btn.Hwnd) | Out-Null
+    return $true
+}
+
 function Launch-App([string]$tag) {
     $err = Join-Path $root "app-$tag.err.txt"
     $a = Start-OnTestDesktop -Exe $Exe -Arguments @('--session-persistence=false', "--title=t2892$tag") -StdErr $err
@@ -139,6 +200,8 @@ try {
     # each one short so the arms measure the takeover, not the 30s default.
     $env:GHOZTTY_IPC_TIMEOUT_MS = '1500'
     Remove-Item Env:\GHOZTTY_HANDOFF_PROMPT -ErrorAction SilentlyContinue
+    # O1/O2 measure the T2892 silent wait, which unattended relaunches keep.
+    $env:GHOZTTY_HUNG_PROMPT = 'wait'
 
     # ---- O1: a dying owner -------------------------------------------------
     Write-Host '== O1: owner holds the pipe without answering, then exits'
@@ -188,6 +251,92 @@ try {
     Assert ((Ledger-Reason $second.Pid) -eq 'forwarded') "O3 the exit ledger says forwarded (got '$(Ledger-Reason $second.Pid)')"
     Assert (-not ((Out-Text $second.Err) -match 'forward unanswered')) 'O3 no takeover was attempted against a healthy owner'
     Assert ($null -ne (Get-Process -Id $first.Pid -ErrorAction SilentlyContinue)) 'O3 the first app is untouched'
+    Stop-TestProcs
+
+    # ---- T4372: the launch is never silent ---------------------------------
+    # The real bound (30 s per exchange), so "within a few seconds" is measured
+    # against the wait a user actually got.
+    Remove-Item Env:\GHOZTTY_IPC_TIMEOUT_MS -ErrorAction SilentlyContinue
+    Remove-Item Env:\GHOZTTY_HANDOFF_PROMPT -ErrorAction SilentlyContinue
+    Remove-Item Env:\GHOZTTY_ORPHAN_WAIT_MS -ErrorAction SilentlyContinue
+    if ($NegativeControl) { $env:GHOZTTY_HUNG_PROMPT = 'wait' } else { Remove-Item Env:\GHOZTTY_HUNG_PROMPT -ErrorAction SilentlyContinue }
+
+    Write-Host '== O4: hung owner - the launch says so within seconds; Cancel leaves it alone'
+    $owner4 = Start-FakeOwner -1 'o4'
+    [void]$ownerPids.Add($owner4)
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $c = Launch-App 'o4'
+    $dlg = Wait-HungPrompt $c.Pid 10000
+    $sw.Stop()
+    $shown = ($dlg -ne [IntPtr]::Zero -and $null -ne $dlg)
+    Assert $shown "O4 a prompt is on screen within 10 s of the launch (took $([int]$sw.ElapsedMilliseconds) ms; the pre-fix launch showed nothing for 3 min)"
+    if ($shown) {
+        $title = Get-TestWindowText -Window $dlg
+        $text = Get-DialogText $dlg
+        Assert ($title -eq 'Ghoztty is not responding') "O4 the prompt says Ghoztty is not responding (title '$title')"
+        Assert ($text -match "process $owner4\b") "O4 the prompt names the stuck process (pid $owner4) - got: $text"
+        Assert ($text -match 'End It and Start Fresh') 'O4 the prompt offers to end it and start fresh'
+        Assert (Click-DialogButton $dlg 'Cancel') 'O4 (setup) Cancel was clicked'
+        Assert (Wait-PidGone $c.Pid 15) 'O4 Cancel ends the launch'
+        Assert ((Ledger-Reason $c.Pid) -eq 'hung-owner-cancelled') "O4 the exit ledger says hung-owner-cancelled (got '$(Ledger-Reason $c.Pid)')"
+    }
+    Assert ($null -ne (Get-Process -Id $owner4 -ErrorAction SilentlyContinue)) 'O4 the stuck owner was left alone'
+
+    Write-Host '== O5: End is refused when the process holding the pipe is not Ghoztty'
+    $d = Launch-App 'o5'
+    $dlg = Wait-HungPrompt $d.Pid 10000
+    if ($dlg -ne [IntPtr]::Zero -and $null -ne $dlg) {
+        Assert (Click-DialogButton $dlg 'End It and Start Fresh') 'O5 (setup) End was clicked'
+        $deadline = (Get-Date).AddSeconds(10); $notice = [IntPtr]::Zero
+        while ((Get-Date) -lt $deadline) {
+            $w = Get-TestWindow -ProcessId $d.Pid -Class 'GhozttyConfirmDialog'
+            if ($w -and $w -ne [IntPtr]::Zero -and $w -ne $dlg -and (Get-TestWindowText -Window $w) -eq 'Ghoztty could not start') { $notice = $w; break }
+            Start-Sleep -Milliseconds 200
+        }
+        Assert ($notice -ne [IntPtr]::Zero) 'O5 the launch says it could not start'
+        if ($notice -ne [IntPtr]::Zero) {
+            $nt = Get-DialogText $notice
+            Assert ($nt -match 'is not Ghoztty') "O5 ...and why: the holder is not Ghoztty - got: $nt"
+            [void](Click-DialogButton $notice 'OK')
+        }
+        Assert (Wait-PidGone $d.Pid 15) 'O5 the launch exits after the notice'
+        Assert ((Ledger-Reason $d.Pid) -eq 'hung-owner-refused') "O5 the exit ledger says hung-owner-refused (got '$(Ledger-Reason $d.Pid)')"
+    } else {
+        Assert $false 'O5 (setup) the prompt appeared'
+    }
+    Assert ($null -ne (Get-Process -Id $owner4 -ErrorAction SilentlyContinue)) 'O5 the non-Ghoztty holder survived the End'
+    Stop-Process -Id $owner4 -Force -ErrorAction SilentlyContinue
+    [void](Wait-PidGone $owner4 10)
+
+    Write-Host '== O6: End ends a stuck Ghoztty and the launch becomes the app'
+    $owner6 = Start-FakeGhozttyOwner 'o6'
+    [void]$ownerPids.Add($owner6)
+    $e = Launch-App 'o6'
+    $dlg = Wait-HungPrompt $e.Pid 10000
+    if ($dlg -ne [IntPtr]::Zero -and $null -ne $dlg) {
+        Assert (Click-DialogButton $dlg 'End It and Start Fresh') 'O6 (setup) End was clicked'
+        Assert (Wait-PidGone $owner6 15) 'O6 the stuck Ghoztty was ended'
+        Assert ($null -ne (Wait-LogLine $e.Err 'this launch is now the app' 15)) 'O6 the launch took the endpoint over'
+        $win = Wait-TestWindow -ProcessId $e.Pid -TimeoutMs 15000
+        Assert ($null -ne $win -and [int64]$win -ne 0) 'O6 the launch has a window of its own'
+        $list = (& $Exe +list --json 2>$null | Out-String)
+        Assert ($list -match 't2892o6') 'O6 +list on the endpoint is answered by the launch'
+    } else {
+        Assert $false 'O6 (setup) the prompt appeared'
+    }
+    Stop-TestProcs
+
+    Write-Host '== O7: the prompt goes away by itself when the owner exits'
+    $owner7 = Start-FakeOwner 9000 'o7'
+    [void]$ownerPids.Add($owner7)
+    $f = Launch-App 'o7'
+    $dlg = Wait-HungPrompt $f.Pid 10000
+    Assert ($dlg -ne [IntPtr]::Zero -and $null -ne $dlg) 'O7 the prompt appeared while the owner held on'
+    Assert (Wait-PidGone $owner7 20) 'O7 (setup) the owner exited'
+    $win = Wait-TestWindow -ProcessId $f.Pid -TimeoutMs 15000
+    Assert ($null -ne $win -and [int64]$win -ne 0) 'O7 the launch became the app with nobody answering the prompt'
+    $left = Get-TestWindow -ProcessId $f.Pid -Class 'GhozttyConfirmDialog'
+    Assert (-not $left -or $left -eq [IntPtr]::Zero) 'O7 the prompt is gone'
 } catch {
     $script:fail++
     Write-Host "FAIL  script terminated: $($_.Exception.Message)" -ForegroundColor Red
@@ -200,6 +349,7 @@ try {
     if ($null -ne $savedTimeout) { $env:GHOZTTY_IPC_TIMEOUT_MS = $savedTimeout } else { Remove-Item Env:\GHOZTTY_IPC_TIMEOUT_MS -ErrorAction SilentlyContinue }
     if ($null -ne $savedWait) { $env:GHOZTTY_ORPHAN_WAIT_MS = $savedWait } else { Remove-Item Env:\GHOZTTY_ORPHAN_WAIT_MS -ErrorAction SilentlyContinue }
     if ($null -ne $savedPrompt) { $env:GHOZTTY_HANDOFF_PROMPT = $savedPrompt } else { Remove-Item Env:\GHOZTTY_HANDOFF_PROMPT -ErrorAction SilentlyContinue }
+    if ($null -ne $savedHung) { $env:GHOZTTY_HUNG_PROMPT = $savedHung } else { Remove-Item Env:\GHOZTTY_HUNG_PROMPT -ErrorAction SilentlyContinue }
 }
 
 $fgSeen = @(Stop-TestForegroundWatch)
@@ -215,7 +365,7 @@ Complete-TestBody
 
 Write-Host ''
 if ($NegativeControl) {
-    Write-Host "NEGATIVE CONTROL: O1 ran with a zero wait (the pre-fix give-up); it must score red."
+    Write-Host "NEGATIVE CONTROL: O1 ran with a zero wait (the pre-fix give-up) and O4 in wait mode (the pre-T4372 silence); both must score red."
     Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'ORPHAN ENDPOINT (negative control)'
     exit
 }

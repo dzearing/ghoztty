@@ -1,11 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-15T07:03:18-08:00",
-    "commit":  "eee65df561",
+    "generated":  "2026-12-15T10:38:11-08:00",
+    "commit":  "c79ecfd706",
     "uncommitted":  [
-                        "scripts/git-commit-guard.ps1",
-                        "scripts/lib/HarnessFloor.ps1"
+                        "scripts/guard-due.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -57,7 +56,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "8cea43086fe5d224ba072dc52b28fa80f878fc7ddcf46431fae37dec4b75688e",
+                  "scripts/guard-due.ps1":  "3d6b812f80849a7c52c0dea0ea57f4aa87b49ae35e690e6603b2cdbb44125b36",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",

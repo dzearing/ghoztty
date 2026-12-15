@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-15T09:56:58-08:00",
-    "commit":  "96ba742687",
+    "generated":  "2026-12-15T11:16:53-08:00",
+    "commit":  "c79ecfd706",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/orphan-endpoint.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -427,7 +427,7 @@
                   "test/win32/notification-click-real.ps1":  "b33fa702fc8e68c5e1a266258fc56e5a0b97a25dbe529d2f0720b3b119394655",
                   "test/win32/one-installer.ps1":  "20b16f954121b2913f599bceb36d9e8e3f89b737bb42cf76c6c2bb54cc1b6ae4",
                   "test/win32/opacity-reload.ps1":  "b79367eddf623fd7c5907d0eafccc471acae34b4d0bd1eede04277cdb400eeef",
-                  "test/win32/orphan-endpoint.ps1":  "e9a11e77194463cb49f7a34ee7fdcc52f81c26f37728aa23003be8565c8a760b",
+                  "test/win32/orphan-endpoint.ps1":  "2cb01ae3ee344a1f1c2debc5e99b846498a1d4dc34a86c455f9a5ab38ef98702",
                   "test/win32/orphan-notify.ps1":  "a7471c0f4dfc7a2544acef3c3048b334c9f9f5b000350c8aabfcff7d3d390850",
                   "test/win32/overlay-zorder.ps1":  "837f71e3a5bc07e9ec8ed29afbcf8dd7f8ad31a2db1d7a87572b70da346238bc",
                   "test/win32/palette-close-crash.ps1":  "c4da5e073557f044caeb352dea0605783436f0eddd82039ecdcaa3bbe1a1c639",

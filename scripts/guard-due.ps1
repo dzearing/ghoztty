@@ -7686,7 +7686,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\orphan-endpoint.stamp.json'
         Covers = @(
             'test\win32\orphan-endpoint.ps1',
-            'src\apprt\win32\orphan_endpoint.zig'
+            'src\apprt\win32\orphan_endpoint.zig',
+            # T4372: the "not responding" prompt and the identity-gated end.
+            'src\apprt\win32\hung_owner.zig'
         )
     },
     # The palette's "Restart Ghoztty" / "...and Background Sessions" (T1804).

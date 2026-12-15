@@ -164,6 +164,22 @@ pub const Options = struct {
     /// locked against every later update. Not honoured by `fallback`, which
     /// is reached only when the class could not even register.
     timeout_ms: ?u32 = null,
+    /// When non-null, the dialog asks `watch.done` every `watch.interval_ms`
+    /// and dismisses ITSELF with `.cancel` the first time it answers true
+    /// (T4372). For a question whose reason can go away while it is on screen
+    /// - "Ghoztty is not responding" stops being true the moment the stuck
+    /// instance exits - so the caller keeps its own record of WHY the dialog
+    /// closed and reads that, never the result alone. Not honoured by
+    /// `fallback`.
+    watch: ?Watch = null,
+};
+
+/// `Options.watch` (T4372). `done` runs on the dialog's own thread, inside
+/// its modal loop, so it must be quick and must not pump messages.
+pub const Watch = struct {
+    ctx: *anyopaque,
+    done: *const fn (ctx: *anyopaque) bool,
+    interval_ms: u32 = 250,
 };
 
 pub const Notes = struct {
@@ -222,6 +238,9 @@ pub const ID_ALT: u16 = 200;
 
 /// Timer id for `Options.timeout_ms`.
 pub const TIMEOUT_TIMER_ID: usize = 1;
+
+/// Timer id for `Options.watch`.
+pub const WATCH_TIMER_ID: usize = 2;
 
 /// The dialog's palette (T563), derived from the surface `window-theme` puts
 /// the app on and the accent the user picked — the derivation the panels got
@@ -314,6 +333,8 @@ default_cancel: bool,
 default_alt: bool = false,
 result: Result = .cancel,
 done: bool = false,
+/// `Options.watch`, asked on `WATCH_TIMER_ID` (T4372).
+watch: ?Watch = null,
 
 
 /// Show the dialog modally and return the user's choice. `owner` is
@@ -733,6 +754,17 @@ fn dialogWndProc(hwnd: w32.HWND, msg: u32, wparam: usize, lparam: isize) callcon
             }
         },
         w32.WM_TIMER => {
+            if (wparam == WATCH_TIMER_ID) {
+                const w = self.watch orelse {
+                    _ = w32.KillTimer(hwnd, WATCH_TIMER_ID);
+                    return 0;
+                };
+                if (w.done(w.ctx)) {
+                    _ = w32.KillTimer(hwnd, WATCH_TIMER_ID);
+                    self.finish(.cancel);
+                }
+                return 0;
+            }
             if (wparam != TIMEOUT_TIMER_ID) return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
             _ = w32.KillTimer(hwnd, TIMEOUT_TIMER_ID);
             self.finish(.cancel);

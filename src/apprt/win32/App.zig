@@ -146,6 +146,8 @@ const relaunch_guard = @import("relaunch_guard.zig");
 const job_spawn = @import("job_spawn.zig");
 const restart_manager = @import("restart_manager.zig");
 const orphan_endpoint = @import("orphan_endpoint.zig");
+const hung_owner = @import("hung_owner.zig");
+const L = std.unicode.utf8ToUtf16LeStringLiteral;
 const url_scheme = @import("url_scheme.zig");
 const provenance = @import("provenance.zig");
 const about_links = @import("about_links.zig");
@@ -2206,6 +2208,23 @@ fn handOffOrTakeOver(self: *App, app_alloc: Allocator) void {
     // local agent and the saved layout are shared on purpose, so they survive
     // an upgrade), so what the mitigation buys the user is the CHOICE — take
     // the window from the build already running, back out, or (T1070) switch.
+    // T4372: give the owner a moment to answer BEFORE the handoff's own
+    // exchanges, each of which waits out the 30 s IPC bound against a hung
+    // owner. A launch that waited those out and then the T2892 120 s on top
+    // showed the user nothing for three minutes and exited.
+    const mode = self.hungMode(alloc);
+    if (mode != .wait) {
+        if (OwnerProbe.start()) |probe| {
+            if (!probe.wait(hung_owner.grace_ms)) {
+                switch (self.resolveHungOwner(alloc, mode, probe)) {
+                    .became_app => return,
+                    // It was slow, not hung: hand off exactly as before.
+                    .owner_answered => {},
+                }
+            }
+        }
+    }
+
     var id = launchIdentity(alloc);
     switch (self.handoffChoice(alloc, &id)) {
         .cancel => {
@@ -2248,11 +2267,197 @@ fn handOffOrTakeOver(self: *App, app_alloc: Allocator) void {
         // minutes on 2026-11-10. Wait for that endpoint to come free and start
         // as the app instead.
         .unanswered => {
-            if (self.takeOverOrphanedEndpoint(alloc)) return;
+            if (mode == .wait) {
+                if (self.takeOverOrphanedEndpoint(alloc)) return;
+                exit_reason.recordExit("forward-unanswered");
+                std.process.exit(1);
+            }
+            // T4372: say so instead of waiting silently.
+            switch (self.resolveHungOwner(alloc, mode, null)) {
+                .became_app => return,
+                .owner_answered => {
+                    // Only a probe reports an answer, and there is none here.
+                    exit_reason.recordExit("forward-unanswered");
+                    std.process.exit(1);
+                },
+            }
+        },
+    }
+}
+
+/// T4372: how this launch treats an owner that does not answer.
+fn hungMode(self: *App, alloc: Allocator) hung_owner.Mode {
+    const raw = std.process.getEnvVarOwned(alloc, hung_owner.mode_env) catch null;
+    const mode = hung_owner.parseMode(raw);
+    if (raw != null) return mode;
+    // An unattended relaunch (the delivery's) has nobody to ask: it keeps the
+    // T2892 behavior, which never ends anything.
+    if (self.unattendedRefreshActive()) return .wait;
+    return mode;
+}
+
+/// The identity query, asked on a worker thread so the launch can tell the
+/// user what is happening while it is outstanding (T4372). Heap-allocated and
+/// never freed: the worker may still be blocked on a hung pipe when the launch
+/// moves on (it unblocks when that owner exits, or dies with this process), and
+/// it is one small allocation per launch.
+const OwnerProbe = struct {
+    finished: std.atomic.Value(bool) = .init(false),
+    answered: std.atomic.Value(bool) = .init(false),
+    event: std.Thread.ResetEvent = .{},
+
+    fn start() ?*OwnerProbe {
+        const p = std.heap.page_allocator.create(OwnerProbe) catch return null;
+        p.* = .{};
+        const t = std.Thread.spawn(.{ .stack_size = 256 * 1024 }, work, .{p}) catch {
+            std.heap.page_allocator.destroy(p);
+            return null;
+        };
+        t.detach();
+        return p;
+    }
+
+    fn work(p: *OwnerProbe) void {
+        var arena = std.heap.ArenaAllocator.init(std.heap.page_allocator);
+        defer arena.deinit();
+        const got = internal_os.ipc_client.queryIdentity(arena.allocator()) != null;
+        p.answered.store(got, .release);
+        p.finished.store(true, .release);
+        p.event.set();
+    }
+
+    /// True when the query finished (answered or failed) within `ms`.
+    fn wait(p: *OwnerProbe, ms: u64) bool {
+        p.event.timedWait(ms * std.time.ns_per_ms) catch return false;
+        return true;
+    }
+
+    fn hasAnswered(p: *OwnerProbe) bool {
+        return p.finished.load(.acquire) and p.answered.load(.acquire);
+    }
+};
+
+const HungOutcome = enum {
+    /// This process now owns the endpoint; `init` carries on as the app.
+    became_app,
+    /// The owner answered after all; hand off as usual.
+    owner_answered,
+};
+
+/// What the "not responding" prompt watches while it is up (T4372).
+const HungWatch = struct {
+    probe: ?*OwnerProbe,
+    exit_handle: ?std.os.windows.HANDLE,
+    why: enum { none, answered, exited } = .none,
+
+    fn done(ctx: *anyopaque) bool {
+        const w: *HungWatch = @ptrCast(@alignCast(ctx));
+        if (w.probe) |p| if (p.hasAnswered()) {
+            w.why = .answered;
+            return true;
+        };
+        if (w.exit_handle) |h| if (hung_owner.exited(h)) {
+            w.why = .exited;
+            return true;
+        };
+        return false;
+    }
+};
+
+/// The endpoint's owner is not answering (T4372). Tell the user, offer to end
+/// it, and keep waiting meanwhile. Returns only when this launch should carry
+/// on; every other outcome records its exit and ends the process here.
+fn resolveHungOwner(
+    self: *App,
+    alloc: Allocator,
+    mode: hung_owner.Mode,
+    probe: ?*OwnerProbe,
+) HungOutcome {
+    const owner_pid = internal_os.ipc_client.endpointServerPid(alloc) orelse 0;
+    log.warn("hung owner: the endpoint's owner (pid={d}) is not answering; mode={s}", .{ owner_pid, @tagName(mode) });
+
+    var answer: ConfirmDialog.Result = .ok;
+    if (mode == .ask) {
+        var watch: HungWatch = .{
+            .probe = probe,
+            .exit_handle = hung_owner.openExitWatch(owner_pid),
+        };
+        defer if (watch.exit_handle) |h| hung_owner.closeHandle(h);
+
+        var text_buf: [1024]u8 = undefined;
+        const text = hung_owner.promptText(&text_buf, owner_pid);
+        const text_w = std.unicode.utf8ToUtf16LeAllocZ(alloc, text) catch L("Another Ghoztty is running but has stopped responding.");
+        const dpi: f32 = @floatFromInt(if (self.msg_hwnd) |h| w32.GetDpiForWindow(h) else 96);
+        log.warn("hung owner: asking whether to end pid={d}", .{owner_pid});
+        answer = ConfirmDialog.show(self, null, @max(1.0, dpi / 96.0), null, .{
+            .title = L(hung_owner.prompt_title),
+            .text = text_w,
+            .icon = .warning,
+            .ok_label = L(hung_owner.end_label),
+            // Ending a process is the destructive answer: Enter backs out.
+            .default_cancel = true,
+            .watch = .{ .ctx = &watch, .done = HungWatch.done },
+        });
+        switch (watch.why) {
+            .answered => {
+                log.info("hung owner: pid={d} answered while the prompt was up; handing off", .{owner_pid});
+                return .owner_answered;
+            },
+            .exited => {
+                log.warn("hung owner: pid={d} exited while the prompt was up; starting as the app", .{owner_pid});
+                if (self.bindBefore(std.time.milliTimestamp() + hung_owner.rebind_ms)) {
+                    log.warn("forward unanswered: the endpoint came free; this launch is now the app", .{});
+                    return .became_app;
+                }
+                log.warn("hung owner: the endpoint never came free after pid={d} exited", .{owner_pid});
+                exit_reason.recordExit("forward-unanswered");
+                std.process.exit(1);
+            },
+            .none => {},
+        }
+        if (answer != .ok) {
+            log.info("hung owner: the user chose not to end pid={d}", .{owner_pid});
+            exit_reason.recordExit("hung-owner-cancelled");
+            std.process.exit(0);
+        }
+    }
+
+    var image_buf: [1024]u8 = undefined;
+    switch (hung_owner.endOwner(owner_pid, &image_buf)) {
+        .ended => |image| {
+            log.warn("hung owner: ended pid={d} ({s}); starting as the app", .{ owner_pid, image });
+            if (self.bindBefore(std.time.milliTimestamp() + hung_owner.rebind_ms)) {
+                log.warn("forward unanswered: the endpoint came free; this launch is now the app", .{});
+                return .became_app;
+            }
+            log.warn("hung owner: the endpoint never came free after ending pid={d}", .{owner_pid});
+            self.hungNotice(hung_owner.EndRefusal.terminate_failed.describe(), mode);
             exit_reason.recordExit("forward-unanswered");
             std.process.exit(1);
         },
+        .refused => |why| {
+            log.warn("hung owner: refused to end pid={d}: {s}", .{ owner_pid, @tagName(why) });
+            self.hungNotice(why.describe(), mode);
+            exit_reason.recordExit("hung-owner-refused");
+            std.process.exit(1);
+        },
     }
+}
+
+/// Tell the user why the launch is ending without a window (T4372). Only when
+/// somebody was asked; a scripted `end` logs and exits.
+fn hungNotice(self: *App, sentence: []const u8, mode: hung_owner.Mode) void {
+    if (mode != .ask) return;
+    var buf: [512]u8 = undefined;
+    const text = std.fmt.bufPrint(&buf, "{s}\n\nRestart Windows or end Ghoztty in Task Manager, then start it again.", .{sentence}) catch sentence;
+    const text_w = std.unicode.utf8ToUtf16LeAllocZ(std.heap.page_allocator, text) catch return;
+    const dpi: f32 = @floatFromInt(if (self.msg_hwnd) |h| w32.GetDpiForWindow(h) else 96);
+    _ = ConfirmDialog.show(self, null, @max(1.0, dpi / 96.0), null, .{
+        .title = L("Ghoztty could not start"),
+        .text = text_w,
+        .style = .ok_only,
+        .icon = .warning,
+    });
 }
 
 /// DEBUG-ONLY test seam: `GHOZTTY_ORPHAN_WAIT_MS` shortens the T2892 wait, so

@@ -1,14 +1,18 @@
 {
     "guard":  "orphan-endpoint",
     "script":  "test/win32/orphan-endpoint.ps1",
-    "generated":  "2026-11-10T09:36:50-08:00",
-    "commit":  "9fcacde9e",
+    "generated":  "2026-12-15T10:13:18-08:00",
+    "commit":  "c79ecfd706",
     "uncommitted":  [
-                        "src/apprt/win32/orphan_endpoint.zig",
+                        "src/apprt/win32/hung_owner.zig",
                         "test/win32/orphan-endpoint.ps1"
                     ],
     "files":  {
+                  "src/apprt/win32/hung_owner.zig":  "f3cb664acdaebd9a2f242566664987b5c04e4fa3095aee272ef653b32d12aefa",
                   "src/apprt/win32/orphan_endpoint.zig":  "6bf7a8ca0fc24d9b2ab1b23b7bdeb0bacfd3b424870877a52ff15d1a2ce926fa",
-                  "test/win32/orphan-endpoint.ps1":  "e9a11e77194463cb49f7a34ee7fdcc52f81c26f37728aa23003be8565c8a760b"
-              }
+                  "test/win32/orphan-endpoint.ps1":  "2cb01ae3ee344a1f1c2debc5e99b846498a1d4dc34a86c455f9a5ab38ef98702"
+              },
+    "code":  {
+                 "test/win32/orphan-endpoint.ps1":  "code1:2490a3ce4ed1e185efecb0daca88a53f4ea187a578073c126de9f76f3cb3a08c"
+             }
 }

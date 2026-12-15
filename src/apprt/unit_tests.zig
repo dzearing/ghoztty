@@ -1123,6 +1123,10 @@ test {
     // drain bound and the applier's wait, and the Debug stall seam's parse.
     _ = @import("win32/quit_deadline.zig");
 
+    // A launch blocked by a Ghoztty that does not answer (T4372): the prompt
+    // mode, the app-image identity gate on ending it, and the prompt's text.
+    _ = @import("win32/hung_owner.zig");
+
     // The dial behind `+new-remote-window`, carried off the GUI thread
     // (T3022): job lifetime across listener and worker, and the CLI sentences.
     _ = @import("win32/ipc_remote_dial.zig");

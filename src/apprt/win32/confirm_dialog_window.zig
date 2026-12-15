@@ -318,6 +318,7 @@ pub fn run(
         .default_cancel = has_cancel and opts.default_cancel and !has_input and
             !(has_alt and opts.default_alt),
         .default_alt = has_alt and opts.default_alt and !has_input,
+        .watch = opts.watch,
     };
 
     const hwnd = w32.CreateWindowExW(
@@ -637,6 +638,7 @@ pub fn run(
     _ = w32.ShowWindow(hwnd, w32.SW_SHOW);
     _ = w32.SetForegroundWindow(hwnd);
     if (opts.timeout_ms) |ms| _ = w32.SetTimer(hwnd, TIMEOUT_TIMER_ID, ms, null);
+    if (opts.watch) |w| _ = w32.SetTimer(hwnd, ConfirmDialog.WATCH_TIMER_ID, @max(w.interval_ms, 50), null);
     if (self.edit) |e| {
         // The field takes focus with its seed text selected, so typing
         // replaces the old name (RenameDialog's behavior).

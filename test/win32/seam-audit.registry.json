@@ -610,6 +610,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = the shipped prompt gating for a handoff."
         },
+        "GHOZTTY_HUNG_PROMPT": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T4372: unset = the shipped 'Ghoztty is not responding' prompt; orphan-endpoint.ps1 O4-O7 run with it unset, only O1/O2 set 'wait' (the T2892 path unattended relaunches keep)."
+        },
         "GHOZTTY_HANDOFF_VERSION": {
             "class": "isolation",
             "unset": "shipped-elsewhere",
