@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-15T06:29:52-08:00",
-    "commit":  "0b155eb7cc",
+    "generated":  "2026-12-15T06:42:12-08:00",
+    "commit":  "eee65df561",
     "uncommitted":  [
 
                     ],
@@ -1463,7 +1463,7 @@
                   "test/win32/dashboard-keepalive.ps1":  "907915acd38d52b16755167f2df7e4383bc5d1cb53a3f8cbd84e419a559c7429",
                   "test/win32/deliver-windows-build.ps1":  "223e990c93e7dbca65f63d66547953ff250ecd38bbdd3f36268eb2c455134858",
                   "test/win32/deny-escape-damage.ps1":  "2fc4374ce0468d7f7274c10218e38a1ec1c5ec2634fdb231bf2b8b290e9a7e29",
-                  "test/win32/deny-git-autostash.ps1":  "2570636ee4c7ccf0172ff96956afe18f7720d07b90f92b41b4cff6ed788e2c34",
+                  "test/win32/deny-git-autostash.ps1":  "58fca87aa3d6097868601790cdefe60092765ef5e46b55e4f1a31a8ac2388c96",
                   "test/win32/deny-sh-from-powershell.ps1":  "345a909a59c95edc61dc97247f3d94784431cae1203ca76951f5dbe755e25a8e",
                   "test/win32/desktop-escape.ps1":  "c2662313c86d76344c2b0966f421bd4008ae5bfe243f37bbf2a67a63fd50bbd0",
                   "test/win32/desktop-launch-audit.ps1":  "27a7920824c910c7b9178ade1ac01216bcaad2b15f68354212abee2d60b9b840",

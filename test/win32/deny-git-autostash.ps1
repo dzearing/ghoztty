@@ -15,7 +15,9 @@
 #      (an autostash pull over a conflicting dirty stamp leaves an entry on the
 #      stash), then sync fast-forwarding past a dirty task file, parking a dirty
 #      stamp, refusing (untouched) on an overlapping real edit, rebasing a local
-#      commit - and never adding a stash entry.
+#      commit - and never adding a stash entry. Then (T3319) a dead git's
+#      empty index.lock is cleared before the stamp park and the pull lands,
+#      while a non-empty lock is left alone and named in the failure.
 #
 #   -NegativeControl adds one inverted assertion a healthy tree MUST fail, so
 #   the run ends with exactly one failure.
@@ -55,8 +57,8 @@ function G([string]$dir, [string[]]$a) {
     $o = & git -C $dir @a 2>&1 | ForEach-Object { $_.ToString() } | Out-String
     return @{ Code = $LASTEXITCODE; Out = $o.Trim() }
 }
-function Sync([string]$dir) {
-    $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $cgScript sync -Repo $dir 2>&1 |
+function Sync([string]$dir, [int]$lockWait = 30) {
+    $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $cgScript sync -Repo $dir -PullLockWaitSeconds $lockWait 2>&1 |
         ForEach-Object { $_.ToString() } | Out-String
     return @{ Code = $LASTEXITCODE; Out = $o.Trim() }
 }
@@ -217,6 +219,33 @@ Write-Utf8 (Join-Path $la 'mine.txt') "dirty`n"
 G $la @('stash', 'push', '-q', '-m', 'autostash') | Out-Null
 $r = Sync $la
 Assert ($r.Code -eq 0 -and $r.Out -match '1 autostash entry on the shared stash' -and (StashCount $la) -eq 1) 'an autostash entry already on the stash is named and left alone'
+
+# 6. T3319: a dead git's lock (empty, minutes old, no git running) beside a
+#    dirty stamp the trunk also rewrote. The lock has to go BEFORE the stamp
+#    park, whose checkout is an index write: left in place, the park failed
+#    silently and the fast-forward refused over the still-dirty stamp.
+G $la @('push', '-q') | Out-Null
+G $lb @('pull', '-q', '--ff-only') | Out-Null   # the trunk writer takes la's push first
+Move-Trunk '2026-11-05T19:00:00-08:00' 'v4'
+Stamp $la '2026-11-05T20:00:00-08:00'
+$laLock = Join-Path $la '.git\index.lock'
+[IO.File]::WriteAllBytes($laLock, [byte[]]@())
+(Get-Item -LiteralPath $laLock).LastWriteTime = (Get-Date).AddMinutes(-5)
+$r = Sync $la
+Assert ($r.Code -eq 0 -and $r.Out -match 'cleared a stale index\.lock' -and $r.Out -match 'SYNCED .*fast-forward') "sync clears a dead git's index.lock and fast-forwards ($($r.Code))"
+Assert (-not (Test-Path -LiteralPath $laLock)) 'and the lock is gone'
+Assert ((([IO.File]::ReadAllText((Join-Path $la 'code.txt'))).Trim() -eq 'v4') -and
+    (([IO.File]::ReadAllText((Join-Path $la 'test\win32\shared.stamp.json'))) -match '20:00:00')) 'the trunk arrived and the parked (newer) stamp came back'
+
+# 7. A NON-empty lock may be a git mid-write: left alone, and the failure says
+#    so through the guard's own diagnosis rather than git's bare advice.
+Move-Trunk '2026-11-05T21:00:00-08:00' 'v5'
+[IO.File]::WriteAllText($laLock, 'x')
+(Get-Item -LiteralPath $laLock).LastWriteTime = (Get-Date).AddMinutes(-5)
+$r = Sync $la 1
+Assert ($r.Code -eq 6 -and $r.Out -match 'index\.lock: 1 bytes, written .* - not empty') "a non-empty lock is left alone and named ($($r.Code))"
+Assert ((Test-Path -LiteralPath $laLock) -and ([IO.File]::ReadAllText((Join-Path $la 'code.txt'))).Trim() -eq 'v4') 'and the lock and the tree are as they were'
+Remove-Item -LiteralPath $laLock -Force -ErrorAction SilentlyContinue
 
 if ($NegativeControl) {
     Assert ((Get-Verdict 'git pull --rebase --autostash') -eq 'ALLOW') 'NEGATIVE CONTROL: an autostash pull must be denied (this must FAIL)'

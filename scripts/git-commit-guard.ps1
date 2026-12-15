@@ -1454,11 +1454,17 @@ switch ($Action) {
         $before = (Git-Run @('rev-parse', '--short', 'HEAD')).Out
         $merges = Get-UnpushedMergeCount
         $mode = if ($st.Count -eq 0) { 'ff' } elseif ($merges -gt 0) { 'merge' } else { 'rebase' }
+        # T3319: clear a dead git's lock BEFORE the stamp park, whose
+        # `checkout HEAD -- <stamp>` is a git index write too - with the lock
+        # still there it failed silently, the stamp stayed dirty, and the pull
+        # then refused over it with nothing naming the lock.
+        Clear-StaleIndexLock
         $pr = Invoke-ParkedPull $mode
         $pr.Lines
         if (-not $pr.Ok) {
             "ERROR sync failed - the pull did not complete:"
             $pr.Out
+            Show-IndexLockDiagnosis
             if ($pr.Out -match 'unstaged changes|uncommitted changes|Please commit or stash|would be overwritten') {
                 "  a tracked file other than a guard stamp is dirty. Commit it, or set it aside yourself -"
                 "  never with --autostash: refs/stash is shared with every lane's worktree (T2393)."

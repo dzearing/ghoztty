@@ -1,10 +1,11 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-14T18:36:55-08:00",
-    "commit":  "1f32524cc0",
+    "generated":  "2026-12-15T06:59:46-08:00",
+    "commit":  "eee65df561",
     "uncommitted":  [
-                        "scripts/perf-baseline.ps1"
+                        "scripts/git-commit-guard.ps1",
+                        "scripts/lib/HarnessFloor.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -48,7 +49,7 @@
                   "scripts/fork-identity.ps1":  "229e1f428c4dcb47e51b54b4786c2850275e09b34126470db2f64c0efe546981",
                   "scripts/ghoztty-agent-watcher.ps1":  "51f93a125f8c81543a365acc9a990175f3b1b599184c19e2a87748b417559db4",
                   "scripts/ghoztty-cleanup.ps1":  "d2307b4c4df220c56944c340fbf60863f23f869fcd52e18acb195627c0aefde9",
-                  "scripts/git-commit-guard.ps1":  "840875aa942d3451ae478f3e28a4f85b25703f7aa06fb93b4e06867b30168f97",
+                  "scripts/git-commit-guard.ps1":  "016240738a6eea962c1b633c4494175171cd34cdecef5de219245c9670fc0c80",
                   "scripts/glass-viewer-onscreen.ps1":  "18b233c59d10a9db779dd8685f38088c94ee86ad5e4df31c65ef4e232a4d9995",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
                   "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
@@ -85,7 +86,7 @@
                   "scripts/lib/EscapeDamage.ps1":  "87c096ced08379d50c3dbabbd65bcf6596c2812039dde1e4d00d66943a0baa84",
                   "scripts/lib/FloorSource.ps1":  "eeb267775ca4dee7dc562cfb195c008937fee9ab0de4ee469083da3f45bba14e",
                   "scripts/lib/HardDelete.ps1":  "78ca1c0b521f9ae991e6b8f5304eb2a4e30a7a8ef1e3ba93839de8b740ea88b2",
-                  "scripts/lib/HarnessFloor.ps1":  "7374c0864ceca8eddff596e460c0c1b957f346b61d28fce46dafaa28ecb89137",
+                  "scripts/lib/HarnessFloor.ps1":  "16c0026b357a73879d103be1868a2b7e8f48ebc369ba1db9a4fa5b1ee5c32f35",
                   "scripts/lib/InputDesktopExceptions.ps1":  "212affd5e01acbcc2e81fd1b0ea9c3d97e6d8cdb81c0c8d927a0615c7c205a03",
                   "scripts/lib/LaneDesktop.ps1":  "eba72a217797149f3d24226023a839ec9beb8ebccfbc25a94f10bfd248594353",
                   "scripts/lib/LaneLeak.ps1":  "bbd1e065a3919afb0504fb6e78126f94ebab90a5485578d499858882a9c4a2e4",

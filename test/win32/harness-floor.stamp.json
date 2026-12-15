@@ -1,14 +1,15 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-15T06:24:36-08:00",
-    "commit":  "ac83cada60",
+    "generated":  "2026-12-15T07:26:49-08:00",
+    "commit":  "eee65df561",
     "uncommitted":  [
-                        "test/win32/viewer-slow-path.ps1"
+                        "scripts/lib/HarnessFloor.ps1",
+                        "test/win32/deny-git-autostash.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
-                  "scripts/lib/HarnessFloor.ps1":  "7374c0864ceca8eddff596e460c0c1b957f346b61d28fce46dafaa28ecb89137",
+                  "scripts/lib/HarnessFloor.ps1":  "16c0026b357a73879d103be1868a2b7e8f48ebc369ba1db9a4fa5b1ee5c32f35",
                   "scripts/vt-escape-scan.ps1":  "a23758e33821d194e040b24ac5e9811b705f53c5fc0313633aa1478f11567ced",
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
                   "test/win32/about-rows-theme.ps1":  "6d484773f69819943d98bad1332ebc1fecf3a4d646081d5bc509b4de0be62f29",
@@ -153,7 +154,7 @@
                   "test/win32/dashboard-keepalive.ps1":  "907915acd38d52b16755167f2df7e4383bc5d1cb53a3f8cbd84e419a559c7429",
                   "test/win32/deliver-windows-build.ps1":  "223e990c93e7dbca65f63d66547953ff250ecd38bbdd3f36268eb2c455134858",
                   "test/win32/deny-escape-damage.ps1":  "2fc4374ce0468d7f7274c10218e38a1ec1c5ec2634fdb231bf2b8b290e9a7e29",
-                  "test/win32/deny-git-autostash.ps1":  "2570636ee4c7ccf0172ff96956afe18f7720d07b90f92b41b4cff6ed788e2c34",
+                  "test/win32/deny-git-autostash.ps1":  "58fca87aa3d6097868601790cdefe60092765ef5e46b55e4f1a31a8ac2388c96",
                   "test/win32/deny-sh-from-powershell.ps1":  "345a909a59c95edc61dc97247f3d94784431cae1203ca76951f5dbe755e25a8e",
                   "test/win32/desktop-escape.ps1":  "c2662313c86d76344c2b0966f421bd4008ae5bfe243f37bbf2a67a63fd50bbd0",
                   "test/win32/desktop-launch-audit.ps1":  "27a7920824c910c7b9178ade1ac01216bcaad2b15f68354212abee2d60b9b840",
