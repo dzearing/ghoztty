@@ -113,11 +113,50 @@ and T4264.
 
 ## The baseline
 
-BASELINE_SECTION
+`perf-baseline.ps1 -Out baseline-12.json` finished at 16:14, both builds at
+b48f1993f2, with the display on. It **exited 1**: in both builds the second
+of three busy runs on the session-agent path never finished its output
+within 600 s (below). A second run started at 16:10 by mistake, overlapping
+this one's last four minutes (the Release viewer and agent phases). The
+system then killed it for low memory in its Release cycle phase, so it
+recorded nothing. `-Compare` against baseline-11: **73 of 784 metrics out
+of tolerance**. Most of them come from changes to the measurement, not to
+the app.
+
+| Metric | baseline-11 | baseline-12 | Reading |
+|---|---|---|---|
+| release.busy.cpu_s (median) | 12.77 | 9.09 | back to baseline-10's level (runs 8.48, 9.42, 9.09; spread 10%). See T4260 |
+| release.idle.mcycles_per_s | 23.4 | 14.5 | better. Idle CPU % is not judged across sessions (T3242) |
+| idle / cycle / viewer threads | 90-102 | 75-86 | 15 fewer threads in both builds |
+| cycle USER objects, stack MB | 104-107 / 59-63 | 87-94 / 44-48 | fewer in both builds |
+| viewer.open.webview private / CPU | 236-245 MB / 0.5-0.8% | 1147-1157 MB / 47-59% | **measurement change**: 5fa48ba617 (T3174, 13:33 the day baseline-11 ran) added a heavy live page to the viewer phase |
+| viewer.hidden.webview private / CPU | 211-216 MB / 0.4-0.7% | 482-491 MB / 2.1-2.7% | the same heavy page, hidden |
+| release.viewer...viewer_leak.private_mb | 19.3 | 28.8 | worse by 9.5 MB. The viewer phase gained the writer, restore, large-patch and card-slide steps since baseline-11 (T3198, T3173, T3217, T3219). Not comparable until baseline-13 |
+| agent.base.child_procs / child_private_mb | 3 / 14.3-19.7 | 6 / 26.7-40.8 | fits the stalled busy-agent run leaving its sessions behind (T4358) |
+| anim.regions.warm_round.private_total_mb | 55-56 | 31-34 | **not a gain**: the grab-handle drag never ran (below) |
+
+**Busy output on the agent path stalled.** `busy_agent` is new since T3302
+(c7898d0324), so it has no earlier reading. Run 2 of 3 hung for the full
+600 s in Debug and in Release. Runs 1 and 3 finished (Release run 1: 6.2 s
+of CPU over 26.3 s). The resize half of the run sends renderer messages that
+wait for space, which is the shape of PA-C35 (T4349, P0). **T4358 (P1)**
+re-runs it after T4349 lands and finds the real cause if it still stalls.
+
+**The animation phase's drag no longer runs.** Every round of both builds
+reads `ghost=false` and `anim.not_run` lists all five rounds. In
+baseline-11, every round read `ghost=true`. Hero mode and stack fold and
+unfold still ran. The likely cause is the pane header band added by
+842fe0eb92 (T4273), which now sits where the harness grabs. **T4357 (P2)**
+fixes the harness, or files a product fix if the drag itself broke.
+
+The two drops in viewer and anim memory are measurement artifacts, so none
+of the "better" memory rows above is counted as a win this round. The
+thread and USER-object drops are real: they are the same in both builds and
+in every phase that counts them.
 
 ## Open PA tasks (audit-13's requeue list)
 
 T2984, T3244, T3250, T3299-T3301, T3303-T3308, T3310-T3315, T3862-T3875,
 T4064-T4066, T4123-T4136, T4186-T4193, T4199-T4201, T4203, T4207,
-T4211-T4217, T4221, T4231-T4237, T4252-T4258, T4263, T4264, T4349-T4355
-(93 tasks). T4356 re-queues itself when 10 of them close, or on 2026-12-21.
+T4211-T4217, T4221, T4231-T4237, T4252-T4258, T4263, T4264, T4349-T4355,
+T4357, T4358 (95 tasks). T4356 re-queues itself when 10 of them close, or on 2026-12-21.
