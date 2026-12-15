@@ -980,3 +980,11 @@ as the digest that showed them.
 - Middle-click a pane tab to close it (new angle on middle-click close: pane-header tabs, busy tabs still ask)
 - An update checks for room first (space for the new and old copy before downloading, says how much it needs)
 - A web page keeps up when its window changes monitor (a viewer page re-lays out in the same frame on a scale change)
+
+## 2026-12-15
+
+- A dev server's address becomes an Open button (a printed localhost address shows an Open chip on the pane header that opens the page in a viewer beside it)
+- Ctrl+Tab goes back to the pane you used last (most-recently-used pane switching, with a short list while Ctrl is held and waiting panes marked)
+- Bring back what you just cleared (one key restores output that Ctrl+L or cls wiped, for a minute)
+- Old history is kept compressed (scrollback beyond the last few screens held compressed in memory)
+- A new tab's shell is already waiting (one spare shell of the default kind kept started, handed over on Ctrl+T)
