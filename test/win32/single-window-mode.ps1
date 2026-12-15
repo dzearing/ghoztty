@@ -180,7 +180,10 @@ function Start-App([string]$label, [switch]$Persist, [string[]]$Extra = @()) {
         $sp = @{
             Exe       = $exe
             # Rearrange mode on a chord for section F's pop-out (T3194).
-            Arguments = @($persistArg, '--background=#101014',
+            # The pane header is pinned OFF (T4359): with it on, a banner hides
+            # under the header until its (i) shows it (T4274), so E2's "the
+            # banner is back on screen" had nothing to bring back.
+            Arguments = @($persistArg, '--background=#101014', '--macos-pane-header=false',
                 '--keybind=ctrl+shift+f9=toggle_rearrange_mode',
                 # Section H's tab walk (T3182) on chords the test can type.
                 '--keybind=ctrl+shift+f7=next_tab', '--keybind=ctrl+shift+f8=previous_tab') + $Extra
