@@ -1,10 +1,9 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-15T13:45:25-08:00",
-    "commit":  "6e122975f9",
+    "generated":  "2026-12-15T14:21:46-08:00",
+    "commit":  "18f1610744",
     "uncommitted":  [
-                        "scripts/guard-due.ps1",
                         "scripts/process-census.ps1"
                     ],
     "files":  {
@@ -129,7 +128,7 @@
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/perf-gl-thread-cost.ps1":  "9fb00058eeae4644f7c202cc742d58ff66970bf82d7d24cc41f28ad58d202528",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
-                  "scripts/process-census.ps1":  "80317dc189ef7b1af799d6a5619e295cc6d613f61b586641eb554d1f8c724c3b",
+                  "scripts/process-census.ps1":  "81a646749864f1bb54df872d8a26a2c05ba6a03f99362066877e5e1c4c4349da",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",
                   "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",
                   "scripts/rdp-perf-probe.ps1":  "b5e70fb1c4b8eb1ae74033ad8131b48e9aa20a3aacc7b4291d355d81c33b866a",

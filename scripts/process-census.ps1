@@ -17,7 +17,10 @@
 #   STRAY HOLDER     a pty host whose shell is not a session the agent knows
 #   LINGERING HOLDER a pty host whose shell is gone, older than its 10 min linger
 #   DETACHED         a live session nobody has viewed for -DetachedHours: it is
-#                    pinned, so the agent's idle reaper never ends it (T4376)
+#                    pinned, so the agent's idle reaper never ends it. That is
+#                    by design (D18: never age a live session out; tell the
+#                    user instead - the T534 reminder), so the remedy is the
+#                    machine chooser's Resume or Kill, not a reaper (T4376)
 #
 # Read-only: it never stops anything. Exit 0 = nothing out of shape, 3 = at
 # least one finding, 1 = the census itself could not run.
@@ -230,7 +233,7 @@ foreach ($h in ($ours | Where-Object { (Get-Family $_.Name) -eq 'holder' })) {
     if (-not $attached -and $null -ne $since -and ($nowMs - [long]$since) -gt $detachedCut) {
         $hours = [Math]::Floor(($nowMs - [long]$since) / 3600000)
         $pinned = [bool](Get-Field $match 'pinned')
-        Add-Finding 'DETACHED' $h ("session {0} unviewed for {1} h{2}; running: {3}" -f (Get-Field $match 'id'), $hours,
+        Add-Finding 'DETACHED' $h ("session {0} unviewed for {1} h{2}; running: {3}; resume or kill it in the machine chooser" -f (Get-Field $match 'id'), $hours,
             $(if ($pinned) { ', pinned so never reaped' } else { '' }), (Get-Field $match 'fg_cmd'))
     }
 }

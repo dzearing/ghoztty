@@ -103,7 +103,7 @@ Assert ((Invoke-Census $reused).Out -match 'LINGERING HOLDER\s+pid 330') 'a "chi
 $since = [DateTimeOffset]::new([datetime]::Parse('2026-12-13 12:00:00')).ToUnixTimeMilliseconds()
 $det = '[{"id":"aa","alive":true,"attached":false,"pid":301,"pinned":true,"unattached_since":' + $since + ',"fg_cmd":"claude"}]'
 $r = Invoke-Census (Healthy) $det
-Assert ($r.Out -match 'DETACHED\s+pid 300.*session aa unviewed for 48 h, pinned so never reaped; running: claude') `
+Assert ($r.Out -match 'DETACHED\s+pid 300.*session aa unviewed for 48 h, pinned so never reaped; running: claude; resume or kill it in the machine chooser') `
     'a pinned session unviewed for two days is DETACHED, with what it is running'
 $recent = '[{"id":"aa","alive":true,"attached":false,"pid":301,"pinned":true,"unattached_since":' + ($since + 40 * 3600000) + ',"fg_cmd":"claude"}]'
 Assert ((Invoke-Census (Healthy) $recent).Out -match 'CENSUS CLEAN') 'a session detached for eight hours is persistence doing its job'

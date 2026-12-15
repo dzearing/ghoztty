@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-15T14:05:47-08:00",
-    "commit":  "6e122975f9",
+    "generated":  "2026-12-15T14:25:19-08:00",
+    "commit":  "18f1610744",
     "uncommitted":  [
 
                     ],
@@ -1701,7 +1701,7 @@
                   "test/win32/pr-health.ps1":  "90d12cddbdc5252db6def47f05eb54527c74c9da86af4528a6f687af5db1997f",
                   "test/win32/printclient-audit.ps1":  "3d19126472553843aff29a82b254fca49acb0acc969880291acd996ab055f935",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a",
-                  "test/win32/process-census.ps1":  "9579cc5dc474e8daff27c4b052ba97cf17e14cb2605bca9237ddad7a6bc7f407",
+                  "test/win32/process-census.ps1":  "f1dde707571bd86c0e870323c9da987896b419d6ebbdc5fe5779bd5364053e51",
                   "test/win32/process-family.ps1":  "793bb204dbd02d9837ff4b5efeb42f794c24954d80241ec77c270c45d25dc90b",
                   "test/win32/profile-latency.ps1":  "9318c45579dfb0fdfb21d15e691ac1b474548312a7eb7473d4b53bc71940a155",
                   "test/win32/prompt-reflow.ps1":  "4e28d72635f8f67a55b94ba988dfc77f33524fe9fad2fa917beb11d062f94f6d",
