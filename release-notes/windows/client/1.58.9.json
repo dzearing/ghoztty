@@ -1,0 +1,18 @@
+{
+  "version": "1.58.9",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A pane hidden while its program prints no longer freezes the window when it is shown again." },
+        { "text": "A blade fold or unfold now holds its card moves to the desk update by default, so the divider bar blinks out on 2 frames of a drag instead of 20." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A pane that is not drawing no longer wakes its renderer once per output batch." },
+        { "text": "Switching workspaces in single-window mode no longer throws away and rebuilds the window's drawing buffers." },
+        { "text": "A workspace switch never waits on its panes' frames; the switch log now says so." },
+        { "text": "The viewer contents card's compositor teardown now commits after it releases its layers, and was measured not to leak." },
+        { "text": "A glass viewer gives its sheet buffer back when it is hidden or made much smaller." }
+      ] }
+  ]
+}
