@@ -1,14 +1,15 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-15T11:16:53-08:00",
-    "commit":  "c79ecfd706",
+    "generated":  "2026-12-15T12:56:01-08:00",
+    "commit":  "d68b412308",
     "uncommitted":  [
-                        "test/win32/orphan-endpoint.ps1"
+                        "scripts/lib/HarnessFloor.ps1",
+                        "test/win32/viewer-slow-path.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
-                  "scripts/lib/HarnessFloor.ps1":  "16c0026b357a73879d103be1868a2b7e8f48ebc369ba1db9a4fa5b1ee5c32f35",
+                  "scripts/lib/HarnessFloor.ps1":  "c839980ca157986555663ce21f91bd212f5046842038e8b2bb97acb05800410d",
                   "scripts/vt-escape-scan.ps1":  "a23758e33821d194e040b24ac5e9811b705f53c5fc0313633aa1478f11567ced",
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
                   "test/win32/about-rows-theme.ps1":  "6d484773f69819943d98bad1332ebc1fecf3a4d646081d5bc509b4de0be62f29",
@@ -697,7 +698,7 @@
                   "test/win32/viewer-panes.ps1":  "c002abf3c1811e5e3388217cd1ee15a18b87ac347670a53baaa3daff133388f8",
                   "test/win32/viewer-popup.ps1":  "4867273527d449f30886a14f5b571e8a77174f1af2e5788feb2aa96b760bddf8",
                   "test/win32/viewer-restore.ps1":  "37bea5f3a4350fd5fb7c3aa2380e938dbe81608edc6fff679d80c6c037af3313",
-                  "test/win32/viewer-slow-path.ps1":  "7efad1a913660c9bd06fd08823c5d7b9dab626c148fcc919658a155cdfdddf55",
+                  "test/win32/viewer-slow-path.ps1":  "b87a0f2e16307ff97f1752b0e79ef959ae60f69a1c8b198cde1be47a6b20a798",
                   "test/win32/viewer-toc-emphasis.ps1":  "474a094cf2f125c992a2c90553f30740e4ce5ee3faf72409b7b7b0926ceaa3f0",
                   "test/win32/viewer-toc-handle.ps1":  "ba5738efc1211cbaf0408c8c13de8d4732d67cd54154f499acd929c1d1ef08a3",
                   "test/win32/viewer-unfold-carried.ps1":  "0883b029a63a8db916e438f9330fb4ad995cdfc1509b50b40d712cf32acd0cca",

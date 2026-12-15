@@ -1,6 +1,6 @@
 {
     "note":  "Per-file counts of bare Start-Sleep sites in test\\win32 (outside any loop or wait-helper block, with no \"# settle: \u003creason\u003e\"): fixed sleeps standing in for a handshake, which pass on an idle box and go red on a busy one (T1164, T1228). Recorded 2026-11-24 by T2179; worked down by T2180/T2181, converting each to a wait on the condition it stands for. May only go DOWN. See docs/design/windows-parity-tasks/T2179.md.",
-    "generated":  "2026-12-13",
+    "generated":  "2026-12-15",
     "files":  {
                   "test\\win32\\about-links.ps1":  2,
                   "test\\win32\\acceptance-parallel.ps1":  2,
@@ -369,7 +369,7 @@
                   "test\\win32\\viewer-nav-pin.ps1":  5,
                   "test\\win32\\viewer-panes.ps1":  13,
                   "test\\win32\\viewer-restore.ps1":  1,
-                  "test\\win32\\viewer-slow-path.ps1":  4,
+                  "test\\win32\\viewer-slow-path.ps1":  2,
                   "test\\win32\\viewer-toc-emphasis.ps1":  7,
                   "test\\win32\\viewer-toc-handle.ps1":  8,
                   "test\\win32\\viewer-window-chords.ps1":  7,

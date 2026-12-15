@@ -1,18 +1,18 @@
 {
     "guard":  "viewer-slow-path",
     "script":  "test/win32/viewer-slow-path.ps1",
-    "generated":  "2026-12-15T11:58:58-08:00",
-    "commit":  "d98fcda76b",
+    "generated":  "2026-12-15T12:38:14-08:00",
+    "commit":  "d68b412308",
     "uncommitted":  [
-                        "src/apprt/win32/ViewerResourceServe.zig"
+                        "test/win32/viewer-slow-path.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/viewer_slow_path.zig":  "c3a5a2d9a5e54282521b213f3e815e30f82722c2b5fe0b5cac22752278845734",
                   "src/apprt/win32/ViewerDocumentRead.zig":  "ffde0e5578654de5aeea0cbd8907ba8ef902adb02249c75022c15d1e9ad0da1b",
                   "src/apprt/win32/ViewerResourceServe.zig":  "47a69d4820ef19fc4507fa8d6b9d0613605a9880d5600dbf784900302ca103d6",
-                  "test/win32/viewer-slow-path.ps1":  "7efad1a913660c9bd06fd08823c5d7b9dab626c148fcc919658a155cdfdddf55"
+                  "test/win32/viewer-slow-path.ps1":  "b87a0f2e16307ff97f1752b0e79ef959ae60f69a1c8b198cde1be47a6b20a798"
               },
     "code":  {
-                 "test/win32/viewer-slow-path.ps1":  "code1:8ae65bd24cf8c3933f0bb3dafd968a83ac66f6f0e5b3d2c92c5bac23f6250987"
+                 "test/win32/viewer-slow-path.ps1":  "code1:f63e4da9abe727b44be29dcb897b97710672889635f9f8706e974ff6d73fe46e"
              }
 }

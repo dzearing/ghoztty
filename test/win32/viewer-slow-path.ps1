@@ -181,6 +181,7 @@ public class T3245Probe {
     public string Error = "";
     readonly Stopwatch clock = Stopwatch.StartNew();
     public double Now { get { return clock.Elapsed.TotalMilliseconds; } }
+    public int Samples { get { lock (gate) { return rt.Count; } } }
 
     public static T3245Probe Start(string desktop, long hwnd) {
         var p = new T3245Probe();
@@ -237,6 +238,17 @@ function Start-LoopProbe([int64]$Hwnd) {
     return [T3245Probe]::Start($name, $Hwnd)
 }
 
+# Wait until the probe has round-tripped the window a few times, so the arm
+# measures a sampler that is already running rather than one still starting
+# (T4367: this replaced a fixed 800 ms sleep). A probe that cannot join the
+# desktop never samples; its Error is asserted by the caller.
+function Wait-ProbeWarm($Probe, [int]$Want = 5, [int]$Seconds = 10) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    while ($Probe.Error -eq '' -and $Probe.Samples -lt $Want -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 50
+    }
+}
+
 # Served lines for one pane: template tier (`viewer resource`) or page tier.
 function Get-Served([string]$Log, [string]$PaneId, [string]$Tier, [string]$RelPattern) {
     $id = [regex]::Escape($PaneId)
@@ -260,7 +272,7 @@ function Get-Served([string]$Log, [string]$PaneId, [string]$Tier, [string]$RelPa
 function Measure-ViewerLoad([string]$ErrLog, [int64]$Hwnd, [string]$Beside, [string]$Name, [string]$View,
     [string]$Tier, [string]$RelPattern, [int]$Want, [int]$Seconds = 60) {
     $probe = Start-LoopProbe $Hwnd
-    Start-Sleep -Milliseconds 800
+    Wait-ProbeWarm $probe
     $from = $probe.Now
     $code = Invoke-Cli "+split --target=$Beside --direction=right --name=$Name `"--view=$View`""
     $leaf = Wait-LeafByName $Name
@@ -272,6 +284,7 @@ function Measure-ViewerLoad([string]$ErrLog, [int64]$Hwnd, [string]$Beside, [str
         if ($served.Count -ge $Want) { break }
         Start-Sleep -Milliseconds 250
     }
+    # settle: a fixed observation tail - the probe keeps sampling half a second past the last serve, so a stall the load causes late is still measured
     Start-Sleep -Milliseconds 500
     $rts = @($probe.Finish($from))
     $max = if ($rts.Count) { ($rts | Measure-Object -Maximum).Maximum } else { -1 }
@@ -346,7 +359,7 @@ try {
 
     # D: close a pane while its reads are out (T3311).
     $probe = Start-LoopProbe $run.Hwnd
-    Start-Sleep -Milliseconds 800
+    Wait-ProbeWarm $probe
     $before = @([regex]::Matches((Get-Log $errA), 'pane closed mid-(read|decode); freed on the worker')).Count
     $dOpen = Invoke-Cli "+split --target=spt --direction=right --name=spd `"--view=$md`""
     $dLeaf = Wait-LeafByName 'spd'
@@ -359,6 +372,7 @@ try {
         if ($freed -gt 0) { break }
         Start-Sleep -Milliseconds 200
     }
+    # settle: a fixed observation tail - the probe keeps sampling half a second past the free, so a stall the close causes late is still measured
     Start-Sleep -Milliseconds 500
     $dRts = @($probe.Finish($from))
     $dMax = if ($dRts.Count) { ($dRts | Measure-Object -Maximum).Maximum } else { -1 }

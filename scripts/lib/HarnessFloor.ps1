@@ -112,10 +112,10 @@ $script:HARNESS_FLOOR_PENDING = @{
     # (asserted-nothing.ps1 left this list on 2026-11-20, T1568: T1511's
     # batches 11-16 took C5's unarmed stampers from 38 back to its ceiling of
     # six, so the audit is green and a new unarmed stamper fails the floor.)
-    # T3311's commit (425e1efb46) landed a counted wait under src and two bare
-    # sleeps in viewer-slow-path.ps1; T4367 converts them and drops these.
-    'test-wait-oracle.ps1'     = 'T4367'
-    'sleep-handshake-audit.ps1' = 'T4367'
+    # (test-wait-oracle.ps1 and sleep-handshake-audit.ps1 left this list on
+    # 2026-12-15, T4367: T3311's counted wait under src went to the Deadline
+    # helper in 335b6b1c95, and viewer-slow-path.ps1's two new bare sleeps
+    # became a probe-warm wait and a reasoned settle.)
 }
 
 function Get-HarnessFloorAudits { return @($script:HARNESS_FLOOR_AUDITS) }
