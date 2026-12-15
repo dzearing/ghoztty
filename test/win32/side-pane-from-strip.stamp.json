@@ -1,14 +1,14 @@
 {
     "guard":  "side-pane-from-strip",
     "script":  "test/win32/side-pane-from-strip.ps1",
-    "generated":  "2026-12-15T01:21:56-08:00",
-    "commit":  "97b0817bb7",
+    "generated":  "2026-12-15T02:25:12-08:00",
+    "commit":  "983732e956",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_state.zig":  "e3087d45b99e3a09eb31c6022d285f91114895b601b0d60ab24b48a9a3bcff51",
-                  "src/apprt/win32/Window.zig":  "b8f2ca493ed950f6747e537ff2fc93184fced1bd252e23679a3400678d81c04c",
+                  "src/apprt/win32/Window.zig":  "adfa22b23d46c75a7c53da2843b1e58d0cc3cd1fd1f051d741e2de03e97fa4af",
                   "test/win32/side-pane-from-strip.ps1":  "905582220dc8d3f0acce9496331db4c4cf5dcaf3f12c74be698987538b3957b3"
               },
     "code":  {

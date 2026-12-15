@@ -1,14 +1,14 @@
 {
     "guard":  "header-vacated",
     "script":  "test/win32/header-vacated.ps1",
-    "generated":  "2026-12-15T01:21:40-08:00",
-    "commit":  "97b0817bb7",
+    "generated":  "2026-12-15T02:24:56-08:00",
+    "commit":  "983732e956",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/vacated_headers.zig":  "2bdcc2b65b9af82ccd359d591b17a93515d62dc0c8bccecd461a0a91fc705b9a",
-                  "src/apprt/win32/Window.zig":  "b8f2ca493ed950f6747e537ff2fc93184fced1bd252e23679a3400678d81c04c",
+                  "src/apprt/win32/Window.zig":  "adfa22b23d46c75a7c53da2843b1e58d0cc3cd1fd1f051d741e2de03e97fa4af",
                   "test/win32/header-vacated.ps1":  "0351548f5b23e54d6c3b19cbc71a40d38ce20eb7ea99e7bf8b954bc6a98e88b6"
               },
     "code":  {

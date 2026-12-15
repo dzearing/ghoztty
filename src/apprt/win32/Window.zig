@@ -14781,6 +14781,13 @@ fn glideTreePane(self: *Window, view: *PaneView, h: w32.HWND, slot: w32.RECT, sh
     const sf = view.surface() orelse return false;
     if (sf.tree_visual == null) return false;
     if (!glideTreeOn()) return false;
+    // T3973: a held grip-drag step moves every card through its window, in
+    // the hold's batch with the desk commit (`holdGripFrame`). On the tree
+    // path a card the step only moved (same width) left its window behind,
+    // and its terminal body stood at the old place under a header that had
+    // moved on - covering the divider bar for up to 9 frames of a fold
+    // (night film t3973f frames 119-127; gone with the tree path off, t3973g).
+    if (self.frame_defer_cards) return false;
     if ((w32.GetWindowLongW(h, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE != 0) != show) return false;
     const parent = self.hwnd orelse return false;
     const r = self.leafRect(view, slot);
