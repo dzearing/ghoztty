@@ -10,7 +10,10 @@
 //! of them hanging left the same half-quit: windows up, IPC dead, the update
 //! never installed and nothing reopened. So a quit that somebody is waiting on
 //! gets ONE deadline for all of it, and past it the process logs the stage it
-//! is stuck in and ends itself. The session handoff is not at risk: the layout
+//! is stuck in and ends itself. Since T4371 EVERY quit arms it: an ordinary
+//! quit's waiter is the next launch, which cannot start while a half-quit
+//! process holds the IPC endpoint (each one forwarded into it, waited, and
+//! exited with no window until the user rebooted). The session handoff is not at risk: the layout
 //! manifest is written synchronously at the top of teardown, and the agent
 //! reads a dead pipe as a detach, exactly like a clean quit.
 
@@ -94,6 +97,14 @@ test "the deadline sits between the IPC drain bound and the applier's wait" {
     try std.testing.expect(budget_ms >= ipc_stall_report.shutdown_budget_ms + 5_000);
     // And the process is gone with most of the applier's wait still to run.
     try std.testing.expect(budget_ms * 2 <= @as(u64, @intCast(update_apply.max_app_wait_ms)));
+}
+
+test "an ordinary quit's deadline ends it while the next launch is still waiting" {
+    // T4371: every quit arms the deadline, and the waiter on an ordinary quit
+    // is the next launch, which gives a silent owner the orphan wait to free
+    // the endpoint before it gives up. The process must be gone well inside it.
+    const orphan_endpoint = @import("orphan_endpoint.zig");
+    try std.testing.expect(budget_ms * 2 <= @as(u64, @intCast(orphan_endpoint.default_wait_ms)));
 }
 
 test "the stall seam names a stage, and garbage is none" {

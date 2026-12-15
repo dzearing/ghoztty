@@ -1,14 +1,14 @@
 {
     "guard":  "cli-focus-policy",
     "script":  "test/win32/cli-focus-policy.ps1",
-    "generated":  "2026-12-15T04:44:00-08:00",
-    "commit":  "5784ca88c2",
+    "generated":  "2026-12-15T08:03:26-08:00",
+    "commit":  "b4f08953c9",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/App.zig"
                     ],
     "files":  {
                   "src/apprt/ipc/args.zig":  "9ef4bc98b065d2398b3fb3fc0b6242945b07b98190faf0986cc64cb5ced4e9d5",
-                  "src/apprt/win32/App.zig":  "ef4fa38870e8facc016c02fdcbca924fe9906db2faea36dff6b06ec93c124a21",
+                  "src/apprt/win32/App.zig":  "6d7cc6f3d60cd148764cf6d89c5c7fe774feef1ab4211308ae3504a6fdf71b9e",
                   "src/apprt/win32/background_zorder.zig":  "f365d4f6606a4f32c237ae49721ba46b6a7239e253fb205598df7a668e75d823",
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/Window.zig":  "9592ee7736b669d6a2e07bc88347fe838aae748e5a3f3f21d5f24fc0913ccaa3",

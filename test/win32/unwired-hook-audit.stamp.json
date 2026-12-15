@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-15T06:42:12-08:00",
-    "commit":  "eee65df561",
+    "generated":  "2026-12-15T08:04:37-08:00",
+    "commit":  "b4f08953c9",
     "uncommitted":  [
 
                     ],
@@ -214,7 +214,7 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "b15af6363b0b5e59bdd696203ccda9958b7f79fab4619f2ce484619bb29e1132",
-                  "src/apprt/win32/App.zig":  "ef4fa38870e8facc016c02fdcbca924fe9906db2faea36dff6b06ec93c124a21",
+                  "src/apprt/win32/App.zig":  "6d7cc6f3d60cd148764cf6d89c5c7fe774feef1ab4211308ae3504a6fdf71b9e",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
                   "src/apprt/win32/ArpOrphanSweep.zig":  "3295d5fca3c5565f34acf4cbaf8a236ee6b3cef78d5042a884b00c9e6a8c9660",
@@ -490,7 +490,7 @@
                   "src/apprt/win32/quick_terminal_slide.zig":  "3a760da32f8b7c4705c10f8ee33a4d08cd7ad251e176289ebaf50187e8f97aa9",
                   "src/apprt/win32/QuickTerminal.zig":  "a3ccde78efb633abc7b6b3841babadadab1baf6fc0ef9d9684f691774b4cc847",
                   "src/apprt/win32/QuickTerminalSlider.zig":  "0c9ff3688d3b7f0a27859623842df9d029bc69caef1458e0f86d276c47a34081",
-                  "src/apprt/win32/quit_deadline.zig":  "4e5bceff28fb8d7df45abe598ac94a1a94f58b856e3cc59f3e2b710edb3bc983",
+                  "src/apprt/win32/quit_deadline.zig":  "5b570cfbba3caa75e66a783d9d90e7584b1c5c02d5bb0a38ca29eaa0e1699fb8",
                   "src/apprt/win32/readonly_badge.zig":  "60b39c53a3bc336fc8fbe7c709db0edeb97f14566c926f34aa4550b0f3cec433",
                   "src/apprt/win32/ReadonlyBadge.zig":  "e34ad7ac5d350f09c3abaef8b3a4b605dad7313a18c69a6a58554c39c9c88061",
                   "src/apprt/win32/rearrange_header.zig":  "4b0d80b9b33390ab19de4afb94d32b8edadf4063bcfa874a5eee720a9c37bb60",
@@ -1706,7 +1706,7 @@
                   "test/win32/pty-holder.ps1":  "ac9811305a50f2a86dca0af16b2725c8414ed78ebe26c84572ca6599326af88e",
                   "test/win32/pty-host.ps1":  "88795c3e52f1c0d76242529aac9fbc68b42f7bba0bc11ef0fe8589c32907c906",
                   "test/win32/quick-terminal-slide.ps1":  "86e609fdd30fe537e48d5ef68c3be7c6e8432c3c0f7513985f56604757233deb",
-                  "test/win32/quit-deadline.ps1":  "9fd23eb2a79d08af0feea1b2d9318d1f02b4f442ede9686700d5efa359371c86",
+                  "test/win32/quit-deadline.ps1":  "f68cf58da0b01196c82ea8feeea70c4bdfc05dd3394ca22bd5160d953b34bb41",
                   "test/win32/quit-queued-ipc.ps1":  "b0aee09b5ae6cad3a42357d304f9573b42d8eacbda5afea56a895c8df177e000",
                   "test/win32/radius-table-audit.ps1":  "0813582a3dc8636ffef2f12b0e85e78be1db342eb23e90af04fb46328ba3ca66",
                   "test/win32/rdp-perf-probe.ps1":  "f1cea5346be5a4954a28f5544c4349444383b9b1ccf2ced09189b8df36fc356d",

@@ -3056,6 +3056,12 @@ pub fn terminate(self: *App) void {
     exit_reason.recordExit("user-quit");
     // T4147: the stage a quit deadline names if teardown hangs from here.
     markTeardown(.flush);
+    // T4371: and EVERY quit gets the deadline, not only the ones an update is
+    // waiting on. A hung ordinary quit is the same half-quit - it keeps the
+    // IPC endpoint, so each later launch forwards into it, waits out the
+    // orphan wait and exits with no window - and the user's only way out was
+    // a reboot. A quit-to-install armed it already; arming is idempotent.
+    armQuitDeadline("quit");
 
     self.stopQuitTimer();
 
@@ -14045,7 +14051,9 @@ var teardown_test_stall: ?quit_deadline.Stage = null;
 /// windows up, IPC dead, and the update never installed. Past
 /// `quit_deadline.budget_ms` the watchdog logs the stage teardown is stuck in
 /// and ends the process. Call it AFTER the quit is committed (the applier is
-/// armed), never for an ordinary quit, which nobody outside is waiting on.
+/// armed). `terminate` arms it for every quit as well (T4371): an ordinary
+/// quit has a waiter too - the next launch, which cannot start while this
+/// process holds the IPC endpoint.
 fn armQuitDeadline(why: []const u8) void {
     if (quit_deadline_armed.swap(true, .acq_rel)) return;
     if (comptime build_config.is_debug) {
@@ -14081,7 +14089,7 @@ fn quitDeadlineThread(started_ms: i64) void {
     }
     const stage: quit_deadline.Stage = @enumFromInt(teardown_stage.load(.acquire));
     log.err(
-        "quit deadline: teardown still in stage={s} after {d} ms (layout flushed={}); ending the process so the waiting update/relaunch can run",
+        "quit deadline: teardown still in stage={s} after {d} ms (layout flushed={}); ending the process so the waiting update/relaunch/next launch can run",
         .{ stage.text(), quit_deadline.budget_ms, stage.flushed() },
     );
     exit_reason.recordExit("quit-deadline");

@@ -31,6 +31,9 @@
 #      the deadline never fires on it
 #   D  stalled in `agent_link` (after every window is gone): the same rescue,
 #      and the log names that stage instead
+#   E  T4371: an ORDINARY quit (last window closed, no update) stalled in
+#      `config_watch` is ended by the deadline too; E2 the deadline-off
+#      control is still half-quit; E3 a healthy plain quit never meets it
 # persistence: on throughout - a running app only installs itself silently
 # with persistence on (update_auto_apply.decide), which is the user's shape.
 param([string]$ExePath)
@@ -213,6 +216,57 @@ Assert ($d.Log -match 'TEST SEAM - stalling teardown in stage=agent_link') 'D: s
 Assert ($d.Exited -and $d.QuitMs -ge ($budgetMs - 2000)) "D: the deadline ended it ($($d.QuitMs) ms)"
 Assert ($d.Log -match "${fired}agent_link after $budgetMs ms") 'D: and the log names agent_link'
 Assert ($d.Left -ge 1) "D: the applier reopened the app ($($d.Left) sandbox process(es) found)"
+
+# -- E. an ORDINARY quit (T4371): the last window closed, no update -------
+# The field shape behind T4369: a plain quit hung in teardown kept the IPC
+# endpoint forever, and every later launch forwarded into it and exited with
+# no window until a reboot. Every quit now arms the deadline. E2 is the
+# negative control: the same stall with the deadline off is still alive.
+function Invoke-PlainQuit {
+    param([string]$Label, [hashtable]$Env, [int]$WatchSecs)
+    $errFile = Join-Path $work "$Label.err.txt"
+    Remove-Item $errFile -ErrorAction SilentlyContinue
+    $saved = @{}
+    foreach ($k in $Env.Keys) {
+        $saved[$k] = [Environment]::GetEnvironmentVariable($k, 'Process')
+        [Environment]::SetEnvironmentVariable($k, [string]$Env[$k], 'Process')
+    }
+    $exited = $false; $quitMs = -1; $closed = $false
+    try {
+        $app = Start-OnTestDesktop -Exe $appExe -Arguments @('--session-persistence=false', '--confirm-close-surface=false', '--quit-after-last-window-closed=true') -StdErr $errFile
+        $win = Wait-TestWindow -ProcessId $app.Pid -TimeoutMs 30000
+        if ($win -and $win -ne [IntPtr]::Zero) {
+            [void][System.Threading.Thread]::CurrentThread.Join(1500)
+            $closed = [bool](Send-TestWindowClose -Window $win)
+            $t0 = Get-Date
+            if ($app.Process.WaitForExit($WatchSecs * 1000)) { $exited = $true; $quitMs = [int]((Get-Date) - $t0).TotalMilliseconds }
+        }
+        if (-not $exited) { try { $app.Process.Kill() } catch {} }
+    } finally {
+        foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k], 'Process') }
+    }
+    [void](Stop-ApplierSandbox -Sandbox $sandbox)
+    $log = if (Test-Path $errFile) { [IO.File]::ReadAllText($errFile) } else { '' }
+    return [pscustomobject]@{ Log = $log; Exited = $exited; QuitMs = $quitMs; Closed = $closed }
+}
+
+Reset-UpdateState
+$e = Invoke-PlainQuit -Label 'plain-stall' -Env @{ GHOZTTY_TEST_TEARDOWN_STALL = 'config_watch' } -WatchSecs 60
+Assert $e.Closed 'E: setup - the last window was sent WM_CLOSE'
+Assert ($e.Log -match 'quit deadline: armed for quit;') 'E: a plain quit armed the deadline'
+Assert ($e.Log -match 'TEST SEAM - stalling teardown in stage=config_watch') 'E: setup - teardown really parked in config_watch'
+Assert (($e.QuitMs -ge ($budgetMs - 2000)) -and ($e.QuitMs -le ($budgetMs + 15000))) "E: the deadline ended the hung plain quit ($($e.QuitMs) ms, budget $budgetMs ms)"
+Assert ($e.Log -match "${fired}config_watch after $budgetMs ms") 'E: and the log names the stuck stage'
+
+Reset-UpdateState
+$e2 = Invoke-PlainQuit -Label 'plain-nodeadline' -Env @{ GHOZTTY_TEST_TEARDOWN_STALL = 'config_watch'; GHOZTTY_TEST_QUIT_DEADLINE_OFF = '1' } -WatchSecs 45
+Assert ($e2.Log -match 'TEST SEAM - no deadline armed for quit') 'E2: setup - the plain quit ran with the deadline off'
+Assert (-not $e2.Exited) 'E2: NEGATIVE CONTROL - without the deadline the plain quit is still half-quit at 45 s (the T4369 wedge)'
+
+Reset-UpdateState
+$e3 = Invoke-PlainQuit -Label 'plain-healthy' -Env @{} -WatchSecs 30
+Assert ($e3.Exited -and $e3.QuitMs -ge 0 -and $e3.QuitMs -lt 15000) "E3: a healthy plain quit exits long before the deadline ($($e3.QuitMs) ms)"
+Assert ($e3.Log -notmatch [regex]::Escape($fired)) 'E3: and the deadline never fires on it'
 
 Reset-UpdateState
 [void](Stop-ApplierSandbox -Sandbox $sandbox)
