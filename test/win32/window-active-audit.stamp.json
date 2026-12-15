@@ -1,8 +1,8 @@
 {
     "guard":  "window-active-audit",
     "script":  "test/win32/window-active-audit.ps1",
-    "generated":  "2026-12-15T02:29:05-08:00",
-    "commit":  "983732e956",
+    "generated":  "2026-12-15T03:47:32-08:00",
+    "commit":  "2cabdec586",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -504,7 +504,7 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "bf8267d4513ad230f0cdb32574a394635ba09c609830c3c1b103ce322a07912e",
-                  "src/apprt/win32/Window.zig":  "adfa22b23d46c75a7c53da2843b1e58d0cc3cd1fd1f051d741e2de03e97fa4af",
+                  "src/apprt/win32/Window.zig":  "8e68540cd4062debb2e41bf4c824c97e0c9a3d716a358f9b83cb4c85b177e597",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",

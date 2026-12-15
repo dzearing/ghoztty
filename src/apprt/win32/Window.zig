@@ -25744,6 +25744,7 @@ fn noteGrowLatchSpan(self: *Window, hwnd: w32.HWND) void {
 fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     if (!self.frame_hold) return;
     self.frame_hold = false;
+    gripStamp("release");
     defer self.noteGrowLatchSpan(hwnd);
     // T4332: the drag thread `holdDividerFrame` locked out goes on after the
     // held commit below, never before it.
@@ -25774,7 +25775,9 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     // painted into the still-held chrome, so all of it commits below at once.
     if (self.frame_moves_len > 0) {
         resizeTrace("frame-moves", hwnd);
+        gripStamp("moves");
         const redraw = self.applyFrameMoves();
+        gripStamp("moved");
         resizeTrace("frame-moves-placed", hwnd);
         // The regions the pass left for these moves (T2516), cut now that the
         // hosts are where they were cut for - before the desk paint below,
@@ -25793,6 +25796,7 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
         if (redraw) {
             _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW | w32.RDW_NOCHILDREN);
             resizeTrace("frame-moves-painted", hwnd);
+            gripStamp("painted");
         }
     }
     // Then the panes' held frames swap, in step with the chrome commit.
@@ -25804,7 +25808,17 @@ fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     }
     const h = if (self.chrome_host) |*host| host else return;
     resizeTrace("frame-commit", hwnd);
+    gripStamp("commit");
     h.releaseHold() catch self.deskVisualFailed();
+    gripStamp("committed");
+}
+
+/// One QPC stamp of `releaseFrameHold`'s steps in the stack trace (T3973).
+fn gripStamp(comptime what: []const u8) void {
+    if (!stackTraceOn()) return;
+    var qpc: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&qpc);
+    stackTrace("stack trace hold " ++ what ++ " qpc={d}", .{qpc});
 }
 
 /// Commit what the burst pre-layout held back on the chrome host (T3968).
