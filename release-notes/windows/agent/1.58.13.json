@@ -1,0 +1,9 @@
+{
+  "version": "1.58.13",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A new pane can no longer silently take over a session another pane of the same app is showing." }
+      ] }
+  ]
+}
