@@ -1,0 +1,9 @@
+{
+  "version": "1.58.12",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Starting Ghoztty while another copy is frozen now says so within seconds and offers to end it." }
+      ] }
+  ]
+}
