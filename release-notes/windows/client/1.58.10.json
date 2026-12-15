@@ -1,0 +1,14 @@
+{
+  "version": "1.58.10",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A card that only slides during a blade fold now moves with its window, so its terminal no longer covers the divider bar for up to nine frames." },
+        { "text": "A Ghoztty that hangs while quitting now ends itself after 30 s, so the next launch opens a window instead of doing nothing until a reboot." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Closing a viewer no longer waits for a slow file read to finish." }
+      ] }
+  ]
+}
