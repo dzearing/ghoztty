@@ -1,8 +1,8 @@
 {
     "guard":  "viewer-html",
     "script":  "test/win32/viewer-html.ps1",
-    "generated":  "2026-12-15T06:28:39-08:00",
-    "commit":  "0b155eb7cc",
+    "generated":  "2026-12-15T11:58:19-08:00",
+    "commit":  "d98fcda76b",
     "uncommitted":  [
                         "src/apprt/win32/ViewerResourceServe.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/viewer_content.zig":  "22ddba545612c9d7dfbbdba5c89d1ac1062873a74549272f1954e05cb32bec21",
                   "src/apprt/win32/viewer_range.zig":  "c26b64ea6a500fa28e778ec0220a3f5b4484b27e18b1fbff13cc08849f8faec8",
                   "src/apprt/win32/viewer_watcher.zig":  "83c16feb387f38f51f21f2888a6f990e58b498cac1f5ca1bdeb6bfa87cfe2d88",
-                  "src/apprt/win32/ViewerResourceServe.zig":  "df15a10f8895c60b72f6ab732f1fc5542ded46c90ceed4eb4f8df4bd58dd71ba",
+                  "src/apprt/win32/ViewerResourceServe.zig":  "47a69d4820ef19fc4507fa8d6b9d0613605a9880d5600dbf784900302ca103d6",
                   "test/win32/viewer-html.ps1":  "434ee4d6a9a394bd30769ab25593fa127c39d856e3c64703a3f161ac38d37826"
               },
     "code":  {

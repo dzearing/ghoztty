@@ -1,15 +1,15 @@
 {
     "guard":  "pane-reopen-fresh-session",
     "script":  "test/win32/pane-reopen-fresh-session.ps1",
-    "generated":  "2026-12-13T15:22:40-08:00",
-    "commit":  "f64ecb0e08",
+    "generated":  "2026-12-15T11:47:37-08:00",
+    "commit":  "d98fcda76b",
     "uncommitted":  [
                         "src/termio/Remote.zig"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "afb1938fa7a7448924e50d579bcdaabf12c7266aeff801dde7c9d5c874076ca1",
                   "src/apprt/win32/session_disconnect.zig":  "48e500d2b9b46d62ba035fa218d792e4a6047d35065952cb3428ebc0c40db025",
-                  "src/termio/Remote.zig":  "3ea7db6e9f0075c2b9b8eae45ccf6c6a77da76d516ce044b159736161d210909",
+                  "src/termio/Remote.zig":  "15220d67875b324d38981bca4136a31ab0edee4860d685a095a01d2b8ee5760a",
                   "test/win32/pane-reopen-fresh-session.ps1":  "f1381ecc1b956cf720d1dcf7468f281fa81ce1cea840da83ee050768c30b8eb9"
               },
     "code":  {

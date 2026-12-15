@@ -650,10 +650,22 @@ pub const ChannelTable = struct {
     /// in before registration (see `pending`), it is flushed into the channel's
     /// ring here — under the same lock `pushTo` takes, so buffered (pre-register)
     /// bytes always precede live (post-register) bytes and none are lost.
-    pub fn register(self: *ChannelTable, ch: *Channel) Allocator.Error!void {
+    ///
+    /// A channel id that is already registered is refused with
+    /// `error.ChannelInUse`, and the channel that holds it keeps it (T4373).
+    /// The agent replies to an ATTACH on the session's OWN channel, so a second
+    /// ATTACH of a session this connection already shows comes back on a live
+    /// channel id. A plain `put` replaced the live pane's ring with the new one:
+    /// the old pane stopped getting output with no word said, and the new pane
+    /// showed a shell that was already running. That is the user's "a new pane
+    /// attached to an existing process". Every legitimate re-register
+    /// (a relaunch on a dead ATTACH's channel) deregisters first.
+    pub fn register(self: *ChannelTable, ch: *Channel) (Allocator.Error || error{ChannelInUse})!void {
         self.mutex.lock();
         defer self.mutex.unlock();
-        try self.map.put(self.alloc, ch.id, ch);
+        const gop = try self.map.getOrPut(self.alloc, ch.id);
+        if (gop.found_existing) return error.ChannelInUse;
+        gop.value_ptr.* = ch;
         if (self.pending.fetchRemove(ch.id)) |kv| {
             var buf = kv.value;
             // Flush the raced-in prefix (whatever does not fit in the ring goes
@@ -965,6 +977,33 @@ test "ChannelTable: register / route / deregister; unregistered id is buffered t
     // frees `ch` only after its consumer thread has joined (teardown order §3.4);
     // an un-claimed buffer is freed by table.deinit.
     try testing.expect(table.pushTo(0xABCD, "x") == .buffered);
+}
+
+test "T4373: registering a live channel id again is refused, and the live pane keeps its output" {
+    const alloc = testing.allocator;
+    var table = ChannelTable.init(alloc);
+    defer table.deinit();
+
+    var live = try Channel.init(alloc, 0x5E55, .{ .capacity = 64 });
+    defer live.deinit(alloc);
+    try table.register(&live);
+
+    // A second pane bound to the same session comes back on the same channel id.
+    var second = try Channel.init(alloc, 0x5E55, .{ .capacity = 64 });
+    defer second.deinit(alloc);
+    try testing.expectError(error.ChannelInUse, table.register(&second));
+    try testing.expectEqual(@as(usize, 1), table.count());
+
+    // The session's output still reaches the pane that had it, never the newcomer.
+    try testing.expect(table.pushTo(0x5E55, "prompt>") == .routed);
+    try testing.expectEqual(@as(usize, 7), live.ring.len());
+    try testing.expectEqual(@as(usize, 0), second.ring.len());
+
+    // Once the live one is gone the id is free again (relaunch on a dead
+    // ATTACH's channel deregisters first, then registers).
+    table.deregister(0x5E55);
+    try table.register(&second);
+    try testing.expectEqual(@as(usize, 1), table.count());
 }
 
 test "ChannelTable: pre-register buffer flushes raced-in DATA in order (T06c)" {

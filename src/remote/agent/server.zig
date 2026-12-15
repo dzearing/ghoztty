@@ -1573,6 +1573,14 @@ pub const Server = struct {
             .tty = tty_copy,
             .req_id = open.req_id,
         }) catch {};
+        // T4373: every OPEN names the session and shell it created. The agent
+        // logged ATTACHes but never OPENs, so a report of "a new pane came up
+        // on a running process" had no record of which sessions were ever new.
+        std.log.info("OPEN session={s} pid={d} pane={s}", .{
+            id_copy[0..],
+            pid,
+            protocol.Open.paneIdOf(open.env) orelse "-",
+        });
 
         // A new session entered the alive set — durably record the reboot-floor
         // metadata (§5.4, T12). Runs after our unlock; no-op when persistence is

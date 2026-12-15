@@ -3435,6 +3435,25 @@ pub const Connection = struct {
         }
     }
 
+    /// Does a live pane on THIS connection already show `session_id` (T4373)?
+    ///
+    /// Asked before an ATTACH. The agent hands a re-bound session back on its
+    /// own channel and tells the previous holder only when that holder is a
+    /// DIFFERENT connection (T1506), so a second ATTACH of a session this
+    /// connection already shows would take it from a pane of our own with
+    /// nothing said on either side. The caller decides what to do instead;
+    /// this module only answers.
+    pub fn hasLivePaneFor(self: *Connection, session_id: []const u8) bool {
+        if (session_id.len == 0) return false;
+        self.panes_mutex.lock();
+        defer self.panes_mutex.unlock();
+        var it = self.panes.valueIterator();
+        while (it.next()) |p| {
+            if (std.mem.eql(u8, p.*.session_id, session_id)) return true;
+        }
+        return false;
+    }
+
     /// Drop a channel's pre-pane stream position (an attach that never produced
     /// a tracked pane). Caller must NOT hold `panes_mutex`.
     fn dropEarlyStreamPos(self: *Connection, id: u128) void {
@@ -9019,6 +9038,42 @@ test "T3254: an old agent that drops a request does not cost the NEXT request it
     try testing.expectEqual(LateReplyAgent.attachChannelFor("sess-B"), outcome.channel);
     try testing.expectEqual(@as(u32, 0), h.conn.stray_replies.load(.monotonic));
     h.conn.detachChannel(pane);
+}
+
+test "T4373: a second ATTACH of a session this connection already shows never takes it from the live pane" {
+    // The real agent answers an ATTACH on the session's OWN channel, so the
+    // second ATTACH of a session we already show comes back on a channel a
+    // live pane owns. Before T4373 the channel table replaced that pane's ring
+    // with the newcomer's: the old pane went silent and the new pane showed a
+    // shell that was already running. Now the newcomer is refused and the
+    // live pane keeps its stream; `hasLivePaneFor` is how a caller asks first.
+    const alloc = testing.allocator;
+    const h = try LateReplyHarness.create(alloc, &caps_correlated);
+    defer h.destroy();
+    h.agent.drop_first = true; // the fake holds its first request; spend it
+    try h.start();
+    try testing.expectError(error.Timeout, h.conn.attachChannel("warm-up", 24, 80, 0, false));
+
+    try testing.expect(!h.conn.hasLivePaneFor("sess-A"));
+    var first = try h.conn.attachChannel("sess-A", 24, 80, 0, false);
+    defer first.deinit();
+    const pane = first.pane orelse return error.NoPane;
+    try testing.expect(h.conn.hasLivePaneFor("sess-A"));
+    try testing.expect(!h.conn.hasLivePaneFor("sess-B"));
+    try testing.expect(!h.conn.hasLivePaneFor(""));
+    const channels_before = h.conn.channels.count();
+
+    try testing.expectError(error.ChannelInUse, h.conn.attachChannel("sess-A", 24, 80, 0, false));
+    // The live pane still owns the channel and is still the one tracked.
+    try testing.expectEqual(channels_before, h.conn.channels.count());
+    try testing.expect(h.conn.hasLivePaneFor("sess-A"));
+    try testing.expect(h.conn.channels.withChannel(pane.id, {}, struct {
+        fn f(_: void, _: *ring.Channel) void {}
+    }.f));
+
+    h.conn.detachChannel(pane);
+    try testing.expect(!h.conn.hasLivePaneFor("sess-A"));
+    try testing.expect(h.agent.err == null);
 }
 
 test "acceptsReply: each negative reply answers its own request, and nothing else" {

@@ -927,8 +927,28 @@ pub fn threadEnter(
     // seeded value stands (degrade, don't fail). Arena-owned.
     var attach_cwd: ?[]const u8 = null;
 
+    // T4373: never ATTACH a session that a live pane on this same connection
+    // already shows. The agent re-binds it on its own channel and warns the
+    // previous holder only when that holder is another connection (T1506), so
+    // taking it from a pane of our own was silent on both sides: the old pane
+    // froze and this "new" pane showed a shell that was already running. This
+    // pane gets a fresh shell instead, under the same "open in another pane"
+    // notice a restore gives a session another pane took (T1687).
+    const attach_sid: ?[]const u8 = if (self.session_id) |sid| sid: {
+        if (self.conn.hasLivePaneFor(sid)) {
+            log.warn(
+                "attach: session={s} is already live in another pane on this connection; " ++
+                    "opening a fresh shell instead of taking it (T4373)",
+                .{sid},
+            );
+            self.session_restored_elsewhere = true;
+            break :sid null;
+        }
+        break :sid sid;
+    } else null;
+
     // Open a new session or attach to an existing one to obtain our pane.
-    const pane: *connection.Pane = if (self.session_id) |sid| pane: {
+    const pane: *connection.Pane = if (attach_sid) |sid| pane: {
         // ATTACH: re-attach to an existing agent session (§3.3 / §7.3).
         //
         // ATTACH resizes the session's pty to the geometry it carries, so it must
@@ -1261,6 +1281,11 @@ pub fn threadEnter(
             self.recordTransportFailure(.open, null, err, open_started_ms);
             return err;
         };
+        // T4373: a fresh pane says which session and shell it got, so a field
+        // log can tell "a new shell" from "re-attached to a running one" (the
+        // ATTACH path logs `attach: session=`); before this a fresh OPEN left
+        // only the ambiguous `attach: applying agent-reported cwd` line.
+        log.info("open: fresh session={s} pid={d}", .{ p.session_id, p.pid });
         // T1687: the restore gave this pane's session to another pane (T1684)
         // and this OPEN is the fresh shell it got instead. Every other reason a
         // restored pane comes up on a shell it did not have says so; this one

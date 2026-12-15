@@ -1,14 +1,15 @@
 {
     "guard":  "session-reboot-tui",
     "script":  "test/win32/session-reboot-tui.ps1",
-    "generated":  "2026-12-13T15:24:24-08:00",
-    "commit":  "f64ecb0e08",
+    "generated":  "2026-12-15T11:54:23-08:00",
+    "commit":  "d98fcda76b",
     "uncommitted":  [
+                        "src/remote/inbound_ring.zig",
                         "src/termio/Remote.zig"
                     ],
     "files":  {
-                  "src/remote/inbound_ring.zig":  "a9c5f6f2de857b51aee8f335ca2a5c6afcd3f7d2268462a71f1c18f7cc64bc3a",
-                  "src/termio/Remote.zig":  "3ea7db6e9f0075c2b9b8eae45ccf6c6a77da76d516ce044b159736161d210909",
+                  "src/remote/inbound_ring.zig":  "078a1e0b565aebb49d5f8d39c074103a1fb78d259543415fe1b15b0c6fc910b5",
+                  "src/termio/Remote.zig":  "15220d67875b324d38981bca4136a31ab0edee4860d685a095a01d2b8ee5760a",
                   "src/termio/restore_history.zig":  "544cdf75e6182afec8cccf7e6fa1fa6205680841a98b92754dbdca7d3bcdc083",
                   "src/termio/session_notice.zig":  "1aa4830a68bd520fa8f3114d44499bec8442be4fa8309afa3fe17fe5bc211728",
                   "src/termio/session_snapshot.zig":  "72d2abd34fd2df726b6ae44aa88ed1b22c84cdb1b17253f9136597e278052ada",

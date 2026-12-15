@@ -1,16 +1,17 @@
 {
     "guard":  "pane-ingest-lag",
     "script":  "test/win32/pane-ingest-lag.ps1",
-    "generated":  "2026-12-13T15:27:20-08:00",
-    "commit":  "f64ecb0e08",
+    "generated":  "2026-12-15T12:02:41-08:00",
+    "commit":  "d98fcda76b",
     "uncommitted":  [
+                        "src/remote/inbound_ring.zig",
                         "src/termio/Remote.zig"
                     ],
     "files":  {
-                  "src/remote/inbound_ring.zig":  "a9c5f6f2de857b51aee8f335ca2a5c6afcd3f7d2268462a71f1c18f7cc64bc3a",
+                  "src/remote/inbound_ring.zig":  "078a1e0b565aebb49d5f8d39c074103a1fb78d259543415fe1b15b0c6fc910b5",
                   "src/renderer/State.zig":  "81718b490fbd482acdd8ccc052b635647586b43b7324d7c3a80b3de2fdc4ea14",
                   "src/termio/Exec.zig":  "689d77eae6e218e86bed3010266d679f82bd9ba6f78d8db2ed156fe7584f91e7",
-                  "src/termio/Remote.zig":  "3ea7db6e9f0075c2b9b8eae45ccf6c6a77da76d516ce044b159736161d210909",
+                  "src/termio/Remote.zig":  "15220d67875b324d38981bca4136a31ab0edee4860d685a095a01d2b8ee5760a",
                   "test/win32/pane-ingest-lag.ps1":  "1edc18cdbb6b7cf3450ee030f4a674d3a94e77b7d96a63a70e4a3d9197616dcf"
               },
     "code":  {

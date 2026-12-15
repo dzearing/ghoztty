@@ -35,6 +35,7 @@ const byte_range = @import("viewer_range.zig");
 const slow_path = @import("viewer_slow_path.zig");
 const worker_pool = @import("worker_pool.zig");
 const worker_handoff = @import("worker_handoff.zig");
+const test_util = @import("../../remote/test_util.zig");
 
 const log = std.log.scoped(.viewer);
 
@@ -627,12 +628,13 @@ test "ViewerResourceServe: deinit drops what is queued and does not wait for wha
     c.running = true;
     s.thread = try worker_pool.spawn(work, .{c});
     // Let the worker take the first job, so one read is out at the close.
-    var waited: u32 = 0;
-    while (waited < 2000) : (waited += 5) {
+    var deadline = test_util.Deadline.start("the viewer serve worker to take its first read");
+    while (true) {
         c.mutex.lock();
         const out = c.current != null;
         c.mutex.unlock();
         if (out) break;
+        if (deadline.expired()) return error.Timeout;
         std.Thread.sleep(5 * std.time.ns_per_ms);
     }
     const started = std.time.milliTimestamp();
