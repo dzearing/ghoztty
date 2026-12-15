@@ -667,7 +667,19 @@ function Get-NavTips($errlog, $paneId) {
     return $tips
 }
 
-function Invoke-TocSlideArm([string]$Knob, [string]$Tag) {
+# T3308: the viewer host's own contents-card host logs what its final
+# Release() of the DComp device left, once per slide (T3040 builds and drops
+# it around every slide).
+$tocTeardownLine = 'viewer toc composition host torn down: dcomp_refs_left=\d+'
+$tocTeardownLeak = 'viewer toc composition host torn down: dcomp_refs_left=[1-9]'
+
+function Get-ProcGpuMb([int]$ProcId) {
+    $paths = @("\GPU Process Memory(pid_$($ProcId)_*)\Dedicated Usage", "\GPU Process Memory(pid_$($ProcId)_*)\Shared Usage")
+    try { $s = (Get-Counter -Counter $paths -ErrorAction Stop).CounterSamples } catch { return -1 }
+    return [math]::Round((($s | Measure-Object -Property CookedValue -Sum).Sum) / 1MB, 1)
+}
+
+function Invoke-TocSlideArm([string]$Knob, [string]$Tag, [int]$RoundTrips = 0) {
     Stop-RepoInstances
     if ($Knob) { $env:GHOZTTY_VIEWER_COMP = $Knob } else { Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue }
     $errlog = Join-Path $env:TEMP "ghoztty-viewer-comp-toc$Tag-$PID.log"
@@ -676,7 +688,7 @@ function Invoke-TocSlideArm([string]$Knob, [string]$Tag) {
     Remove-Item Env:GHOZTTY_VIEWER_COMP -ErrorAction SilentlyContinue
     $res = [ordered]@{ Errlog = $errlog; Pane = $null; Host = [IntPtr]::Zero; Nav = [IntPtr]::Zero; Contents = $null
         Mark = 0; Slide = $null; SlideLines = @(); VisualUp = $false; VisualAny = $false; VisualFailed = $false; Done = $false
-        Alive = $false; Leak = $false }
+        Alive = $false; Leak = $false; Trips = 0; Teardowns = 0; TeardownLeaks = 0; GpuBefore = -1; GpuAfter = -1 }
     $appPid = $app.Pid
     try {
         if ((Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow') -eq [IntPtr]::Zero) {
@@ -724,6 +736,27 @@ function Invoke-TocSlideArm([string]$Knob, [string]$Tag) {
         $res.VisualUp = [bool](@($after | Where-Object { $_ -match "viewer pane ${paneRx}: contents slide visual up in front of the page's container \(T4095\) \d+x\d+" }).Count)
         $res.VisualAny = [bool](@(Get-LogLines $errlog 0 | Where-Object { $_ -match 'contents slide visual' }).Count)
         $res.VisualFailed = [bool](@(Get-LogLines $errlog 0 | Where-Object { $_ -match 'contents slide visual failed' }).Count)
+        # T3308: slide the card shut and open again, each slide building and
+        # tearing down the host's own compositor host, and read what every
+        # teardown left on the device, and the process's GPU memory across.
+        if ($RoundTrips -gt 0 -and $res.Done) {
+            $res.GpuBefore = Get-ProcGpuMb $appPid
+            for ($i = 0; $i -lt $RoundTrips; $i++) {
+                $ok = $true
+                foreach ($to in @(0, 1)) {
+                    $mk = Get-LogCount $errlog
+                    [void](Invoke-TestMessage -Window $res.Nav -Message $WM_MOUSEMOVE -LParam $lp)
+                    [void](Invoke-TestMessage -Window $res.Nav -Message $WM_LBUTTONDOWN -WParam ([IntPtr]1) -LParam $lp)
+                    [void](Invoke-TestMessage -Window $res.Nav -Message $WM_LBUTTONUP -LParam $lp)
+                    if (-not (Wait-LogLine $errlog $mk "viewer toc slide done pane=$paneRx to=$to ms=\d+ compositor=true" 8)) { $ok = $false; break }
+                }
+                if (-not $ok) { break }
+                $res.Trips++
+            }
+            $res.GpuAfter = Get-ProcGpuMb $appPid
+        }
+        $res.Teardowns = @(Get-LogLines $errlog 0 | Where-Object { $_ -match $tocTeardownLine }).Count
+        $res.TeardownLeaks = @(Get-LogLines $errlog 0 | Where-Object { $_ -match $tocTeardownLeak }).Count
     } finally {
         $res.Alive = -not ($app.Process -and $app.Process.HasExited)
         $res.Leak = Test-TestDesktopLeak -ProcessId $appPid
@@ -919,7 +952,7 @@ try {
 
     # --- M (T4095): the contents card slides in front of the page -----------
     foreach ($arm in @(@{ Knob = ''; Tag = 'on'; Name = 'knob on' }, @{ Knob = '0'; Tag = 'off'; Name = 'knob off' })) {
-        $m = Invoke-TocSlideArm -Knob $arm.Knob -Tag $arm.Tag
+        $m = Invoke-TocSlideArm -Knob $arm.Knob -Tag $arm.Tag -RoundTrips $(if ($arm.Knob -eq '0') { 10 } else { 0 })
         $nm = $arm.Name
         Assert ($null -ne $m.Pane -and $m.Host -ne [IntPtr]::Zero) "contents slide, ${nm}: the markdown viewer window and its host were found"
         Assert ($null -ne $m.Contents) "contents slide, ${nm}: the narrow window shows the compact contents toggle on the nav bar$(if ($m.Contents) { " (tool $($m.Contents.Tool -join ','))" })"
@@ -933,6 +966,14 @@ try {
         } else {
             Assert ($m.Slide -and $m.Slide.Layer -eq 'host') "contents slide, ${nm}: the slide hangs on the viewer host's own target (layer=$(if ($m.Slide) { $m.Slide.Layer }))"
             Assert (-not $m.VisualAny) "contents slide, ${nm}: no contents slide visual in the pane layer (no page there to be in front of)"
+            # T3308: every slide builds the host's own compositor host and
+            # drops it at the end (T3040). A teardown that left its released
+            # visuals pending would hold the device (refs > 0) and pile up
+            # surfaces; 21 slides at ~1 MB a card would read 20+ MB.
+            Assert ($m.Trips -eq 10) "contents slide, ${nm}: the card slid shut and open again 10 times on the compositor ($($m.Trips) round trips)"
+            Assert ($m.Teardowns -ge 21 -and $m.TeardownLeaks -eq 0) "contents slide, ${nm}: every slide's compositor host teardown left the DComp device with no references ($($m.Teardowns) teardowns, $($m.TeardownLeaks) with refs left)"
+            Write-Host "  contents slide, ${nm}: gpu before=$($m.GpuBefore) MB after=$($m.GpuAfter) MB over $($m.Teardowns) teardowns"
+            Assert ($m.GpuBefore -ge 0 -and $m.GpuAfter -ge 0 -and ($m.GpuAfter - $m.GpuBefore) -lt 15) "contents slide, ${nm}: the process's GPU memory did not pile up over the slides (before=$($m.GpuBefore) MB after=$($m.GpuAfter) MB)"
         }
         Assert $m.Alive "contents slide, ${nm}: the app survived"
         Assert (-not $m.Leak) "contents slide, ${nm}: the app never became visible on the interactive desktop"

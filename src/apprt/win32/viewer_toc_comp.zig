@@ -88,7 +88,14 @@ fn check(hr: HRESULT) Error!void {
 }
 
 fn release(obj: Obj) void {
-    _ = slot(*const fn (Obj) callconv(.winapi) u32, obj, 2)(obj);
+    _ = releaseCount(obj);
+}
+
+/// `Release()`, returning the count it leaves. COM documents the value as a
+/// diagnostic only; the teardown logs it for the device, where 0 is what
+/// proves nothing released before it is still pending (T3308).
+fn releaseCount(obj: Obj) u32 {
+    return slot(*const fn (Obj) callconv(.winapi) u32, obj, 2)(obj);
 }
 
 fn query(obj: Obj, iid: *const GUID) Error!Obj {
@@ -173,12 +180,18 @@ pub const Host = struct {
             self.shown = false;
         }
         _ = slot(*const fn (Obj, ?Obj) callconv(.winapi) HRESULT, self.target, slot_dcomp_target_set_root)(self.target, null);
-        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
         if (self.surface) |s| release(s);
         release(self.card);
         release(self.root);
         release(self.target);
-        release(self.dcomp);
+        // DComp destroys a released object only at its device's next Commit
+        // (T2606/T2772), so commit once AFTER the releases, then let the
+        // device go - the order every sibling host uses (T3309). Since T3040
+        // this runs after every contents slide, so the device's leftover
+        // reference count is logged for viewer-comp.ps1 to read (T3308).
+        _ = slot(*const fn (Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_commit)(self.dcomp);
+        const left = releaseCount(self.dcomp);
+        log.info("viewer toc composition host torn down: dcomp_refs_left={d}", .{left});
         release(self.context);
         release(self.device);
         self.* = undefined;
