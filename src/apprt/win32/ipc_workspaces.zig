@@ -39,6 +39,16 @@
 //! so on show and parked alike every terminal pane is linked to it and none
 //! is orphaned.
 //!
+//! `buffer_builds` (T3304) is how many times this workspace's controller
+//! has built a window-sized paint buffer (caption mirror, caption and strip
+//! double buffers, overlay scratch). The buffers travel with the shared
+//! window on a hand-off, so at a fixed window size the sum over every
+//! workspace stays flat across switches instead of growing by one per
+//! buffer per switch. `buffer_dc` is the caption mirror's DC (0: none
+//! yet): the very handle the surrendering workspace held is the adopter's
+//! after a switch, which says the buffer moved whether or not anything
+//! painted in between.
+//!
 //! `cols` / `rows` (T3193) are the grid of the active tab's first terminal
 //! pane (0 when it has none yet): a parked workspace is laid out at the
 //! shared window's size, so it reads the grid it will have on show.
@@ -241,6 +251,10 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             // ocean), whether a fade is running and from what, how many it
             // has started, its frames, the old desk's strength on the last
             // one, and the desks rendered with a fade laid on.
+            jws.objectField("buffer_builds") catch break :write;
+            jws.write(w.paintBufferBuilds()) catch break :write;
+            jws.objectField("buffer_dc") catch break :write;
+            jws.write(if (w.caption_mirror.dc) |dc| @intFromPtr(dc) else 0) catch break :write;
             jws.objectField("desk_seed") catch break :write;
             jws.write(if (w.desk_variant) |v| v.seed else 0) catch break :write;
             jws.objectField("desk_fade") catch break :write;

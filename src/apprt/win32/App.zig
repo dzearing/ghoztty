@@ -8734,14 +8734,25 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             const park = self.parkHost() orelse return false;
             // Mac `leavingShade`: the adopter fades from it (T3183).
             const leaving = ho.from.desk_variant;
+            // What a switch costs (T3304, PA-W20): the two halves timed
+            // apart, so a regression names the side that grew.
+            const t0 = std.time.Instant.now() catch null;
             const given = ho.from.surrenderWindow(park) orelse {
                 log.warn("workspace hand-off: the one on show had no window", .{});
                 return false;
             };
+            const t1 = std.time.Instant.now() catch null;
             ho.to.adoptWindow(given.hwnd, given.bound, leaving);
             PaneSidebar.refreshScopes(self.windows.items, null);
             self.refreshWindowActivity();
             self.markLayoutDirty();
+            if (t0) |a| if (t1) |b| if (std.time.Instant.now() catch null) |c| {
+                log.info("workspace hand-off surrender_us={d} adopt_us={d} total_us={d}", .{
+                    b.since(a) / std.time.ns_per_us,
+                    c.since(b) / std.time.ns_per_us,
+                    c.since(a) / std.time.ns_per_us,
+                });
+            };
             return true;
         },
     }

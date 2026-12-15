@@ -416,6 +416,37 @@ try {
     $tops = @(Visible-Tops)
     Assert ($tops.Count -eq 1 -and $tops[0].Hwnd -eq $shared) "B4: one window on screen throughout ($($tops.Count))"
 
+    # B4b (T3304): the window-sized paint buffers travel with the shared
+    # window. Each adopter holds the very caption-mirror DC the workspace it
+    # replaced held (seam buffer_dc) - which reads the move itself, painted
+    # or not - and at one window size no switch builds one: buffer_builds,
+    # summed over every workspace, stays flat across four hand-offs. Before,
+    # the surrenderer freed its buffers and the adopter built its own again
+    # at its first paint.
+    function Builds-Sum($state) { $n = 0; foreach ($r in @($state.data.workspaces)) { $n += [int]$r.buffer_builds }; return $n }
+    # settle: B4's last adopter paints its buffers before the baseline count; a late paint only raises the baseline, never fakes the flat count
+    Start-Sleep -Milliseconds 600
+    $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    $buildsBefore = Builds-Sum $ws
+    $handoffs = 0
+    $dcMoved = 0
+    $dcSeen = @()
+    foreach ($t in @('swm-b', $first, 'swm-b', $first)) {
+        # A DC is a sign-extended 32-bit handle, past Int64 as JSON: compared as text.
+        $held = [string](@($ws.data.workspaces | Where-Object { -not $_.parked } | ForEach-Object { $_.buffer_dc }) | Select-Object -First 1)
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$t")
+        if ($ws -and [string]$ws.data.active -eq $t) { $handoffs++ }
+        $now = [string](Ws-Row $ws $t).buffer_dc
+        if ($held -and $held -ne '0' -and $now -eq $held) { $dcMoved++ }
+        $dcSeen += "$held->$now"
+        Start-Sleep -Milliseconds 600   # each adopter paints at least once
+    }
+    Assert ($dcMoved -eq 4) "B4b: every adopter took the caption buffer the one before it held ($dcMoved of 4: $($dcSeen -join ' '))"
+    $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+    $buildsAfter = Builds-Sum $ws
+    Assert ($handoffs -eq 4 -and $buildsBefore -gt 0) "B4b: four hand-offs ran over painted buffers ($handoffs hand-offs, buffer_builds=$buildsBefore)"
+    Assert ($buildsAfter -eq $buildsBefore) "B4b: no paint buffer was built again across the hand-offs (buffer_builds $buildsBefore -> $buildsAfter)"
+
     # B5 (T3184): closing the window with the workspace on show hands the
     # SAME window to the most recently shown other one - it never blinks and
     # no new top-level appears; the rest stay parked.

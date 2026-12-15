@@ -8630,6 +8630,23 @@ pub const WindowBound = struct {
     /// minimized or cloaked belongs to the window, so the adopter's panes
     /// start held exactly when the surrendering one's were.
     occluded: bool,
+    /// The window-sized paint buffers (T3304, PA-W20): a function of the
+    /// HWND's size and nothing the workspace owns, so they move to the
+    /// adopter instead of being freed and built again at its first paint.
+    buffers: HandedBuffers = .{},
+};
+
+/// What `WindowBound` carries of the window's paint buffers (T3304). Measured
+/// on a ReleaseSafe build, freeing the desk overlay alone cost ~5.8 ms of a
+/// switch, and every one of these was then re-allocated and faulted in by
+/// the adopter's first paint. Their pixels are the surrendering workspace's,
+/// so `takeBuffers` marks each one as holding nothing worth reading.
+pub const HandedBuffers = struct {
+    caption_mirror: chrome_comp.Mirror = .{},
+    caption_buf: chrome_comp.Mirror = .{},
+    strip_buf: chrome_comp.Mirror = .{},
+    desk_overlay: chrome_comp.Overlay = .{},
+    overlay_scratch: chrome_comp.Mirror = .{},
 };
 
 /// Is this workspace parked - a controller with no window (single-window
@@ -8682,6 +8699,54 @@ fn refreshPaneDpi(_: void, view: *PaneView) void {
     if (view.surface()) |surf| surf.handleDpiChange(null);
 }
 
+/// Hand the window-sized paint buffers out of this controller (T3304): its
+/// own fields are left empty, so the `releaseWindowBound` that follows frees
+/// nothing the adopter is about to use.
+fn giveBuffers(self: *Window) HandedBuffers {
+    const out: HandedBuffers = .{
+        .caption_mirror = self.caption_mirror,
+        .caption_buf = self.caption_buf,
+        .strip_buf = self.strip_buf,
+        .desk_overlay = self.desk_overlay,
+        .overlay_scratch = self.overlay_scratch,
+    };
+    self.caption_mirror = .{};
+    self.caption_buf = .{};
+    self.strip_buf = .{};
+    self.desk_overlay = .{};
+    self.overlay_scratch = .{};
+    return out;
+}
+
+/// Take the buffers the surrendering workspace handed over (T3304). They
+/// hold ITS pixels: the caption mirror may not be skipped to until this
+/// workspace's painters fill it, and the desk overlay follows a desk visual
+/// on a chrome host this workspace does not have - so it starts over at the
+/// next upload, which re-copies the whole desk and clears what lay over it.
+/// The double buffers and the overlay scratch are painted whole before every
+/// read, so they need nothing.
+fn takeBuffers(self: *Window, b: HandedBuffers) void {
+    self.caption_mirror.deinit();
+    self.caption_buf.deinit();
+    self.strip_buf.deinit();
+    self.desk_overlay.deinit();
+    self.overlay_scratch.deinit();
+    self.caption_mirror = b.caption_mirror;
+    self.caption_mirror.valid = false;
+    self.caption_buf = b.caption_buf;
+    self.strip_buf = b.strip_buf;
+    self.desk_overlay = b.desk_overlay;
+    self.desk_overlay.reset();
+    self.overlay_scratch = b.overlay_scratch;
+}
+
+/// Window-sized paint buffers this controller has built (T3304): the seam's
+/// `buffer_builds`, which stays flat across hand-offs at one window size.
+pub fn paintBufferBuilds(self: *const Window) u32 {
+    return self.caption_mirror.builds +| self.caption_buf.builds +|
+        self.strip_buf.builds +| self.overlay_scratch.builds;
+}
+
 /// Give the shared window up (Mac `surrenderWindow`): this workspace parks.
 /// Its panes go hidden under `park`, everything it built against the HWND
 /// (chrome, sidebar, timers, fonts) is released, and `hwnd` becomes null.
@@ -8702,7 +8767,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     FrameClock.disarm(hwnd, DESK_FADE_TIMER_ID);
     self.endDeskFade();
 
-    const bound: WindowBound = .{
+    var bound: WindowBound = .{
         .is_fullscreen = self.is_fullscreen,
         .saved_placement = self.saved_placement,
         .translucent = self.translucent,
@@ -8737,6 +8802,7 @@ pub fn surrenderWindow(self: *Window, park: w32.HWND) ?struct { hwnd: w32.HWND, 
     // parks with them, its region empty behind their hidden windows.
     const keep = self.presenter;
     self.presenter = null;
+    bound.buffers = self.giveBuffers();
     self.releaseWindowBound();
     self.presenter = keep;
     if (keep) |p| p.reparent(park);
@@ -8769,6 +8835,7 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.noredir = bound.noredir;
     self.start_maximized = bound.start_maximized;
     self.occluded = bound.occluded;
+    self.takeBuffers(bound.buffers);
     _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
 
     if (chrome_comp.enabled()) {
