@@ -984,8 +984,8 @@ pub const FaceVis = struct {
     /// The surface's size: the largest frame this glide has needed.
     sw: i32 = 0,
     sh: i32 = 0,
-    /// The host it was made on (`Host.rebuilds`): a rebuilt host's tree no
-    /// longer holds it.
+    /// The host it was made on (`Host.epoch`): a newer host's tree does not
+    /// hold it.
     epoch: u32 = 0,
     opacity: f32 = -1,
     /// A declared glide (T2778): the face is three pictures under `visual`
@@ -1072,7 +1072,7 @@ pub const BandVis = struct {
     /// The surface's size: the upload buffer's row stride by the band height.
     sw: i32 = 0,
     sh: i32 = 0,
-    /// The host it was made on (`Host.rebuilds`).
+    /// The host it was made on (`Host.epoch`).
     epoch: u32 = 0,
 
     pub fn live(self: *const BandVis) bool {
@@ -1416,6 +1416,13 @@ pub const Host = struct {
 
     /// How many times this window's host was rebuilt after a device loss.
     rebuilds: u32 = 0,
+    /// Which host this is, unique for the process (T4368): what a visual made
+    /// on a host records, so it can tell the host it hangs in from a newer
+    /// one. `rebuilds` cannot say that: a single-window workspace switch tears
+    /// the window's host down and the adopter builds a fresh one at
+    /// `rebuilds=0`, the very count the pane visuals of the host before it
+    /// carried, so they stayed in a dead tree and the pane drew nothing.
+    epoch: u32 = 0,
     /// `GHOZTTY_COMP_CHROME_FORCE_LOSS`: report the device lost once.
     force_loss: bool = false,
 
@@ -2699,7 +2706,7 @@ pub const Host = struct {
 
     /// Whether `bv` hangs in this host's tree (T4078).
     pub fn bandCurrent(self: *const Host, bv: *const BandVis) bool {
-        return bv.visual != null and bv.epoch == self.rebuilds and self.pane_root != null;
+        return bv.visual != null and bv.epoch == self.epoch and self.pane_root != null;
     }
 
     /// Put a viewer's address band paint into `bv` (T4078): `px` holds `h`
@@ -2718,7 +2725,7 @@ pub const Host = struct {
             const root = try self.ensurePaneRoot();
             stage = "band-visual";
             const vis = try self.newVisual();
-            bv.* = .{ .visual = vis, .epoch = self.rebuilds };
+            bv.* = .{ .visual = vis, .epoch = self.epoch };
             const none: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
             for (&bv.pieces) |*p| {
                 const kid = try self.newVisual();
@@ -2809,7 +2816,7 @@ pub const Host = struct {
         stage = "cards-surface";
         var surface: ?Obj = null;
         try check(slot(*const fn (Obj, HWND, *?Obj) callconv(.winapi) HRESULT, self.dcomp, slot_dcomp_device_create_surface_from_hwnd)(self.dcomp, src, &surface));
-        bv.* = .{ .surface = surface orelse return error.ComFailed, .epoch = self.rebuilds };
+        bv.* = .{ .surface = surface orelse return error.ComFailed, .epoch = self.epoch };
         stage = "cards-visual";
         const vis = try self.newVisual();
         bv.visual = vis;
@@ -2884,7 +2891,7 @@ pub const Host = struct {
             const root = try self.ensurePaneRoot();
             stage = "slide-visual";
             const vis = try self.newVisual();
-            bv.* = .{ .visual = vis, .epoch = self.rebuilds };
+            bv.* = .{ .visual = vis, .epoch = self.epoch };
             const kid = try self.newVisual();
             bv.pieces[0] = kid;
             try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_add_visual)(vis, kid, at_front, null));
@@ -3119,7 +3126,7 @@ pub const Host = struct {
 
     /// Whether `fv` hangs in this host's tree.
     pub fn faceCurrent(self: *const Host, fv: *const FaceVis) bool {
-        return fv.visual != null and fv.epoch == self.rebuilds and self.face_root != null;
+        return fv.visual != null and fv.epoch == self.epoch and self.face_root != null;
     }
 
     /// Put a face frame up as `fv`'s picture (T2777): `px` is the face's
@@ -3213,7 +3220,7 @@ pub const Host = struct {
         // Under the faces made before it - the order this has always had.
         // Whether two faces that overlap want the reverse is T3999's question.
         try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, faces, slot_dcomp_visual_add_visual)(faces, vis, at_back, null));
-        fv.* = .{ .visual = vis, .effect = effect, .epoch = self.rebuilds };
+        fv.* = .{ .visual = vis, .effect = effect, .epoch = self.epoch };
         return vis;
     }
 
@@ -3500,6 +3507,10 @@ pub const Host = struct {
 /// (0xRRGGBB) is for a window with no redirection surface (T2548): a host
 /// that cannot put it up is no host, since that window would show whatever
 /// is behind it wherever no visual reaches.
+/// The next `Host.epoch` (T4368). Starts at 1, so the 0 a visual's epoch
+/// field defaults to never names a host.
+var next_epoch: std.atomic.Value(u32) = .init(1);
+
 pub fn create(hwnd: HWND, rebuilds: u32, backstop: ?u32) ?Host {
     var host = Host.init(hwnd) catch {
         const f = Host.lastFailure();
@@ -3512,11 +3523,12 @@ pub fn create(hwnd: HWND, rebuilds: u32, backstop: ?u32) ?Host {
         return null;
     };
     host.rebuilds = rebuilds;
+    host.epoch = next_epoch.fetchAdd(1, .monotonic);
     // The loss seam fires on the first build only; a rebuilt host that read
     // it again would be lost again on every paint.
     if (rebuilds > 0) host.force_loss = false;
-    log.info("chrome composition host ready: target_hr=0x{x:0>8} d2d_hr=0x{x:0>8} adapter={s} rebuilds={d}", .{
-        hex(host.target_hr), hex(host.d2d_hr), host.adapter(), rebuilds,
+    log.info("chrome composition host ready: target_hr=0x{x:0>8} d2d_hr=0x{x:0>8} adapter={s} rebuilds={d} epoch={d}", .{
+        hex(host.target_hr), hex(host.d2d_hr), host.adapter(), rebuilds, host.epoch,
     });
     return host;
 }

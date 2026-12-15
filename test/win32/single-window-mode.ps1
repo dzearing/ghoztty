@@ -460,6 +460,28 @@ try {
         $hoLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off surrender_us=' })
         $hoWaited = @($hoLines | Where-Object { $_ -notmatch 'adopt_resized=0 adopt_frame_waits=0 adopt_frame_timeouts=0' })
         Assert ($hoLines.Count -eq 4 -and $hoWaited.Count -eq 0) "B4c: four hand-offs, none resizing a pane or waiting on a frame ($($hoLines.Count) lines, $($hoWaited.Count) waited: $(@($hoWaited | ForEach-Object { $_ -replace '^.*hand-off ', '' }) -join ' | '))"
+        # B4d (T4368): every adopter's terminal picture goes into the NEW
+        # compositor host. Each hand-off tears the window's host down and the
+        # adopter builds its own; a pane whose picture still hangs in the old
+        # host's tree draws into nothing - the blank pane of win-v1.58.9,
+        # whose glides then failed E_INVALIDARG. The seam counts, per
+        # workspace, terminal panes in the current host's tree and in a dead
+        # one; read after each of four more hand-offs.
+        $treeRows = @()
+        $treeBad = 0
+        $treeCur = 0
+        foreach ($t in @('swm-b', $first, 'swm-b', $first)) {
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$t")
+            Start-Sleep -Milliseconds 400
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+            $r = Ws-Row $ws $t
+            if (-not $r -or $null -eq $r.tree_stale -or [int]$r.tree_stale -ne 0 -or [int]$r.tree_current -ne [int]$r.tree_published) { $treeBad++ }
+            if ($r) { $treeCur += [int]$r.tree_current; $treeRows += "$t pub=$($r.tree_published) cur=$($r.tree_current) stale=$($r.tree_stale)" }
+        }
+        Assert ($treeBad -eq 0 -and $treeCur -ge 1) "B4d: after every hand-off the shown workspace's terminals are all in its own host's tree, none in a dead one ($($treeRows -join '; '))"
+        $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
+        $glideBad = @($since | Where-Object { $_ -match 'pane visual glide failed' }).Count
+        Assert ($glideBad -eq 0) "B4d: no pane glide failed on a visual from a torn-down host ($glideBad failures)"
     }
 
     # B5 (T3184): closing the window with the workspace on show hands the

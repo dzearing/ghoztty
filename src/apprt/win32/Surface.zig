@@ -389,7 +389,7 @@ drag_card_clip: comp_overlay.RootClip = .{},
 /// window thread when it presents into the WINDOW's tree (T2553,
 /// `comp_tree.zig`), and the visual the window wrapped it in. The visual is
 /// window-thread state: adopted on the generation in `tree_gen`, into the
-/// host built `tree_epoch` rebuilds in.
+/// host whose `Host.epoch` is `tree_epoch` (T4368).
 comp_tree_slot: comp_tree.Slot = .{},
 tree_visual: ?*anyopaque = null,
 tree_gen: u64 = 0,
@@ -413,7 +413,7 @@ tree_glide_decl: ?TreeGlide = null,
 /// This pane's card shadow as a visual of its own under the desk's glow and
 /// overlay (T2741), while the window composes the desk without it: the
 /// layer `shadow_layer` rendered for `tree_shadow_key`, on the host built
-/// `tree_shadow_epoch` rebuilds in, and its offset from the pane visual's
+/// `Host.epoch` `tree_shadow_epoch`, and its offset from the pane visual's
 /// (`tree_shadow_d`, the desk's origin taken out) - which `panePlace` and
 /// `paneGlide` carry, so the shadow moves in the pane's own commit.
 tree_shadow: chrome_comp.ShadowVis = .{},
@@ -2415,7 +2415,7 @@ pub fn syncTreeVisual(self: *Surface) void {
     const gen = self.comp_tree_slot.currentGeneration();
     const host: ?*chrome_comp.Host = if (win.chrome_host) |*h| h else null;
     if (self.tree_visual != null) {
-        const stale_host = host == null or host.?.rebuilds != self.tree_epoch;
+        const stale_host = host == null or host.?.epoch != self.tree_epoch;
         if (stale_host or self.tree_gen != gen) self.dropTreeVisual();
     }
     const h = host orelse {
@@ -2433,7 +2433,7 @@ pub fn syncTreeVisual(self: *Surface) void {
         };
         self.tree_visual = vis;
         self.tree_gen = got.gen;
-        self.tree_epoch = h.rebuilds;
+        self.tree_epoch = h.epoch;
         // The overlays hang under this visual, on the window's device
         // (T2562), so a compositor move of the pane carries them with it.
         // The presenter publishes no tree of its own in this mode. The
@@ -2480,7 +2480,7 @@ pub fn syncTreeVisual(self: *Surface) void {
 /// `h`'s current desk and placed once.
 fn treeShadowRide(self: *Surface, h: *chrome_comp.Host) ?chrome_comp.ShadowRide {
     const d = self.tree_shadow_d orelse return null;
-    if (self.tree_shadow_epoch != h.rebuilds or !h.shadowCurrent(&self.tree_shadow)) return null;
+    if (self.tree_shadow_epoch != h.epoch or !h.shadowCurrent(&self.tree_shadow)) return null;
     return .{ .sv = &self.tree_shadow, .dx = d[0], .dy = d[1] };
 }
 
@@ -2530,7 +2530,7 @@ pub fn syncTreeShadow(
         return .off;
     }
     // A rebuilt host's tree no longer holds it: only the references go.
-    if (self.tree_shadow.live() and self.tree_shadow_epoch != h.rebuilds) {
+    if (self.tree_shadow.live() and self.tree_shadow_epoch != h.epoch) {
         chrome_comp.Host.releaseShadow(&self.tree_shadow);
         self.tree_shadow_key = null;
         self.tree_shadow_d = null;
@@ -2565,7 +2565,7 @@ pub fn syncTreeShadow(
             return .off;
         };
         self.tree_shadow_key = key;
-        self.tree_shadow_epoch = h.rebuilds;
+        self.tree_shadow_epoch = h.epoch;
         log.debug("pane shadow visual rendered {d}x{d} share={d:.2} mask={d} body={}", .{ layer.w, layer.h, share, key.mask.n, key.body != null });
     }
     const reach: f32 = @floatFromInt(pane_elevation.shadowReachPx(style.scale));
@@ -2599,7 +2599,7 @@ pub fn dropTreeShadow(self: *Surface) void {
     self.tree_shadow_d = null;
     if (!self.tree_shadow.live()) return;
     if (self.parent_window.chrome_host) |*h| {
-        if (h.rebuilds == self.tree_shadow_epoch) return h.shadowDrop(&self.tree_shadow);
+        if (h.epoch == self.tree_shadow_epoch) return h.shadowDrop(&self.tree_shadow);
     }
     chrome_comp.Host.releaseShadow(&self.tree_shadow);
 }
@@ -2673,7 +2673,7 @@ fn declareTreeGlide(self: *Surface, now: w32.RECT, now_shape: comp_tree.Shape, l
     const hwnd = self.hwnd orelse return false;
     if (w32.GetWindowLongW(hwnd, w32.GWL_STYLE) & w32.WS_VISIBLE_STYLE == 0) return false;
     const h = if (self.parent_window.chrome_host) |*host| host else return false;
-    if (h.rebuilds != self.tree_epoch or self.tree_gen != self.comp_tree_slot.currentGeneration()) return false;
+    if (h.epoch != self.tree_epoch or self.tree_gen != self.comp_tree_slot.currentGeneration()) return false;
     const to = self.treePose(land, land_shape);
     const t = std.time.Instant.now() catch return false;
     const retarget = self.tree_glide_decl != null;
@@ -2825,7 +2825,7 @@ fn dropTreeVisual(self: *Surface) void {
         if (self.hwnd) |hwnd| comp_overlay.notify(hwnd);
     }
     if (self.parent_window.chrome_host) |*h| {
-        if (h.rebuilds == self.tree_epoch) return h.paneDrop(vis);
+        if (h.epoch == self.tree_epoch) return h.paneDrop(vis);
     }
     const F = *const fn (*anyopaque) callconv(.winapi) u32;
     const vtbl: *const [*]const *const anyopaque = @ptrCast(@alignCast(vis));

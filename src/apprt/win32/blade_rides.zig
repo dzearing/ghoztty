@@ -31,7 +31,7 @@ const Slot = struct {
     id: usize = 0,
     sv: chrome_comp.ShadowVis = .{},
     key: ?blade_layer.Key = null,
-    /// The host build (`Host.rebuilds`) it was uploaded under.
+    /// The host build (`Host.epoch`) it was uploaded under.
     epoch: u32 = 0,
 };
 
@@ -116,7 +116,7 @@ pub const Set = struct {
     fn ride(self: *Set, alloc: std.mem.Allocator, host: *chrome_comp.Host, sl: *Slot, id: usize, key: blade_layer.Key, tab: pane_stack_strip.Rect) bool {
         _ = self;
         // A rebuilt host's tree no longer holds it: only the references go.
-        if (sl.sv.live() and sl.epoch != host.rebuilds) {
+        if (sl.sv.live() and sl.epoch != host.epoch) {
             chrome_comp.Host.releaseShadow(&sl.sv);
             sl.key = null;
         }
@@ -135,7 +135,7 @@ pub const Set = struct {
                 return false;
             };
             sl.key = key;
-            sl.epoch = host.rebuilds;
+            sl.epoch = host.epoch;
         }
         const reach: f32 = @floatFromInt(key.reach());
         const at = [2]f32{ @as(f32, @floatFromInt(tab.left)) - reach, @as(f32, @floatFromInt(tab.top)) - reach };
@@ -163,7 +163,7 @@ pub const Set = struct {
 
 fn drop(host: *chrome_comp.Host, sl: *Slot) void {
     if (sl.sv.live()) {
-        if (host.rebuilds == sl.epoch) host.shadowDrop(&sl.sv) else chrome_comp.Host.releaseShadow(&sl.sv);
+        if (host.epoch == sl.epoch) host.shadowDrop(&sl.sv) else chrome_comp.Host.releaseShadow(&sl.sv);
     }
     sl.* = .{};
 }

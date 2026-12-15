@@ -8901,6 +8901,11 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.pane_sidebar_width_dip = want.width_dip;
     log.info("workspace adopt sidebar expanded={} hidden={} width={d:.0}", .{ want.expanded, want.hidden, want.width_dip });
     self.showTabIndex(self.active_tab, w32.windowIsActive(hwnd));
+    // Every pane picture goes into the host built above (T4368). Each one
+    // still hangs in the surrendered host's tree, which is gone; only a pane
+    // the layout happened to move re-synced, and the rest drew into nothing
+    // (win-v1.58.9's blank pane). The same sweep a device-loss rebuild runs.
+    self.resyncPaneTree();
     // Read before anything below lays the window out again (T4363).
     self.adopt_frame = .{
         .resized = self.frame_wait_resizes,
@@ -24236,10 +24241,10 @@ fn paintWindow(self: *Window) void {
     // repainting itself. See `paint_probe.zig`.
     paint_probe.record(.window);
     // T2508: a lost device is noticed here and the host rebuilt.
-    const rebuilds_before: ?u32 = if (self.chrome_host) |h| h.rebuilds else null;
+    const rebuilds_before: ?u32 = if (self.chrome_host) |h| h.epoch else null;
     chrome_comp.poll(&self.chrome_host);
     // T2553: a rebuilt host lost every pane visual; re-adopt them.
-    const rebuilds_after: ?u32 = if (self.chrome_host) |h| h.rebuilds else null;
+    const rebuilds_after: ?u32 = if (self.chrome_host) |h| h.epoch else null;
     if (rebuilds_before != null and !std.meta.eql(rebuilds_before, rebuilds_after)) self.resyncPaneTree();
 
     var ps: w32.PAINTSTRUCT = undefined;

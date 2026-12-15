@@ -128,7 +128,11 @@ fn paneCount(w: *Window) usize {
 /// `pres_linked` / `pres_orphaned` (T3195): terminal panes handing their
 /// frames to this workspace's own window presenter, and panes with a link to
 /// any OTHER presenter or to none left (their frames go nowhere).
-const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0 };
+/// `tree_published` / `tree_current` / `tree_stale` (T4368): terminal panes
+/// whose renderer offers its picture to the window's composition tree, those
+/// whose picture hangs in THIS workspace's current host, and those whose
+/// picture hangs in a host that is gone (a pane drawing into nothing).
+const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0, tree_published: usize = 0, tree_current: usize = 0, tree_stale: usize = 0 };
 
 fn drawing(w: *Window) Drawing {
     var d: Drawing = .{};
@@ -140,6 +144,11 @@ fn drawing(w: *Window) Drawing {
             d.overlays_shown += entry.view.overlaysShown();
             d.popups_misowned += entry.view.popupsMisowned();
             const s = entry.view.surface() orelse continue;
+            if (s.comp_tree_slot.published()) d.tree_published += 1;
+            if (s.tree_visual != null) {
+                const current = if (w.chrome_host) |*h| h.epoch == s.tree_epoch else false;
+                if (current) d.tree_current += 1 else d.tree_stale += 1;
+            }
             const l = s.present_link orelse continue;
             if (w.presenter) |p| {
                 if (l.attachedTo(p)) {
@@ -242,6 +251,12 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             jws.write(d.pres_linked) catch break :write;
             jws.objectField("pres_orphaned") catch break :write;
             jws.write(d.pres_orphaned) catch break :write;
+            jws.objectField("tree_published") catch break :write;
+            jws.write(d.tree_published) catch break :write;
+            jws.objectField("tree_current") catch break :write;
+            jws.write(d.tree_current) catch break :write;
+            jws.objectField("tree_stale") catch break :write;
+            jws.write(d.tree_stale) catch break :write;
             const g = firstGrid(w);
             jws.objectField("cols") catch break :write;
             jws.write(g.cols) catch break :write;

@@ -6320,11 +6320,11 @@ fn attachCompPage(self: *ViewerPane) bool {
     self.comp_visual = vis;
     self.comp_page_vis = page_vis;
     self.comp_page_at = null;
-    self.comp_epoch = h.rebuilds;
+    self.comp_epoch = h.epoch;
     // The band was painted before there was a page to hang over (T4078):
     // its next paint puts it up as a visual in front of this container.
     if (self.nav) |n| _ = w32.InvalidateRect(n.hwnd, null, 0);
-    log.info("viewer pane {s}: page hosted in the window's composition tree (T4077, host rebuilds={d})", .{ self.paneId(), h.rebuilds });
+    log.info("viewer pane {s}: page hosted in the window's composition tree (T4077, host rebuilds={d} epoch={d})", .{ self.paneId(), h.rebuilds, h.epoch });
     return true;
 }
 
@@ -6352,7 +6352,7 @@ pub fn placeCompPage(self: *ViewerPane) void {
     const hwnd = self.hwnd orelse return;
     const win = self.parent_window;
     const h = if (win.chrome_host) |*h| h else return;
-    if (h.rebuilds != self.comp_epoch) {
+    if (h.epoch != self.comp_epoch) {
         self.comp_visual = null;
         commit_coherence.forget(@intFromPtr(old));
         chrome_comp.Host.releaseRef(old);
@@ -6558,7 +6558,7 @@ pub const CompDragVisuals = struct {
 pub fn preplaceCompAt(self: *ViewerPane, at: w32.RECT) ?CompDragVisuals {
     const vis = self.comp_visual orelse return null;
     const h = if (self.parent_window.chrome_host) |*host| host else return null;
-    if (h.rebuilds != self.comp_epoch) return null;
+    if (h.epoch != self.comp_epoch) return null;
     const pose = self.compPoseAt(at) orelse return null;
     self.clipRiders(h, pose);
     self.placeCompPageVis();
@@ -6654,7 +6654,7 @@ pub fn compCardsChanged(self: *ViewerPane) void {
 pub fn compSlideInPane(self: *const ViewerPane) bool {
     if (self.comp_visual == null) return false;
     const h = if (self.parent_window.chrome_host) |*h| h else return false;
-    return viewer_comp.slideLayer(true, h.rebuilds == self.comp_epoch) == .pane;
+    return viewer_comp.slideLayer(true, h.epoch == self.comp_epoch) == .pane;
 }
 
 /// The contents card's slide over a composition-hosted page (T4095): `px`
@@ -6667,7 +6667,7 @@ pub fn compSlidePlay(self: *ViewerPane, px: []const u32, w: i32, hgt: i32, y: i3
     const page = self.comp_visual orelse return false;
     const win = self.parent_window;
     const h = if (win.chrome_host) |*h| h else return false;
-    if (h.rebuilds != self.comp_epoch) return false;
+    if (h.epoch != self.comp_epoch) return false;
     // The divider drag's composition thread shares the device (T2770).
     const cdt = win.comp_drag_thread;
     const take = if (cdt) |t| !t.lockedByMe() else false;
@@ -6723,7 +6723,7 @@ pub fn navBandPainted(self: *ViewerPane, px: ?[]const u32, stride: i32, w: i32, 
     const win = self.parent_window;
     const h = if (win.chrome_host) |*h| h else return;
     // A rebuilt host: `placeCompPage` re-attaches the page, then asks again.
-    if (h.rebuilds != self.comp_epoch) return;
+    if (h.epoch != self.comp_epoch) return;
     const cdt = win.comp_drag_thread;
     const take = if (cdt) |t| !t.lockedByMe() else false;
     if (take) cdt.?.acquire();
@@ -6761,7 +6761,7 @@ pub fn setDragFade(self: *ViewerPane, on: bool) void {
     if (self.drag_fade != null) return;
     const win = self.parent_window;
     const h_opt: ?*chrome_comp.Host = if (win.chrome_host) |*h| h else null;
-    const current = if (h_opt) |h| h.rebuilds == self.comp_epoch else false;
+    const current = if (h_opt) |h| h.epoch == self.comp_epoch else false;
     const refusal = viewer_comp.dragFadeRefusal(.{
         .comp_page = self.comp_visual != null,
         .host_current = current,
@@ -6832,7 +6832,7 @@ fn dropCompPage(self: *ViewerPane) void {
     self.dropCompPageVis();
     self.dropCompRound();
     if (self.parent_window.chrome_host) |*h| {
-        if (h.rebuilds == self.comp_epoch) {
+        if (h.epoch == self.comp_epoch) {
             self.band.drop(h);
             self.cards.drop(h);
             h.bandDrop(&self.toc_slide);
