@@ -1,0 +1,18 @@
+{
+    "guard":  "process-census",
+    "script":  "test/win32/process-census.ps1",
+    "generated":  "2026-12-15T14:02:59-08:00",
+    "commit":  "6e122975f9",
+    "uncommitted":  [
+                        "scripts/process-census.ps1",
+                        "test/win32/process-census.ps1"
+                    ],
+    "files":  {
+                  "scripts/process-census.ps1":  "80317dc189ef7b1af799d6a5619e295cc6d613f61b586641eb554d1f8c724c3b",
+                  "test/win32/process-census.ps1":  "9579cc5dc474e8daff27c4b052ba97cf17e14cb2605bca9237ddad7a6bc7f407"
+              },
+    "code":  {
+                 "scripts/process-census.ps1":  "code1:799949fad0299151d3f79927513b72bd5525353724a437cd26cab0ae37f96bf8",
+                 "test/win32/process-census.ps1":  "code1:14c8e5ef07ed6f3844b1f8a23d06b71dbd969d1f456a5ed5969c4c158100e114"
+             }
+}

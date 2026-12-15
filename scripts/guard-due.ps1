@@ -5396,6 +5396,18 @@ $GuardTable = @(
             'test\win32\focus-pull-scan.ps1'
         )
     },
+    # T4374: the process census that tells a healthy set of Ghoztty processes
+    # from a pile-up. It reports and never stops anything, so a regression in
+    # its rules reads as CLEAN on a leaking box.
+    [pscustomobject]@{
+        Name   = 'process-census'
+        Script = 'test\win32\process-census.ps1'
+        Stamp  = 'test\win32\process-census.stamp.json'
+        Covers = @(
+            'scripts\process-census.ps1',
+            'test\win32\process-census.ps1'
+        )
+    },
     # T1561: the shared reader of pane ids out of +list --json. The shape it
     # walks (a `splits` tree, not a `panes` array) is what float-on-top.ps1 got
     # wrong for months without a single red row, so the reader is pinned by
