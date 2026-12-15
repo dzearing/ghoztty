@@ -15,7 +15,13 @@
 //!   (`WaitForCommitCompletion`), then the cards move. A compose between the
 //!   two shows the new desk under the old cards instead.
 //!
-//! Unset, empty or `0`: off - the pass places the cards as it always did.
+//! `0` or `off`: off - the pass places the cards with no hold.
+//!
+//! Unset or empty is `moves` (2026-12-15 night A/B on one ReleaseFast
+//! build, bars2.py bar-less frames: no hold 20 of 323, `moves` 4 of 316,
+//! `desk` 25 of 377). `desk` loses because the new desk under the old cards
+//! is the same blink mirrored; `moves` keeps the cards and the desk in one
+//! compose on all but the odd step.
 
 const std = @import("std");
 
@@ -31,21 +37,33 @@ pub const Mode = enum {
     }
 };
 
-/// The mode a knob value names. Anything unrecognised is `off`, so a typo
-/// films today's behaviour rather than a guess.
+/// The order every grip drag uses unless the knob says otherwise.
+pub const default_mode: Mode = .moves;
+
+/// The mode a knob value names. Unset, empty or unrecognised is the
+/// default (`moves`), so a typo keeps the shipped behaviour; only `0` or
+/// `off` turns the hold off.
 pub fn parse(raw: ?[]const u8) Mode {
-    const v = std.mem.trim(u8, raw orelse return .off, " \t\r\n");
-    if (v.len == 0) return .off;
+    const v = std.mem.trim(u8, raw orelse return default_mode, " \t\r\n");
+    if (v.len == 0) return default_mode;
+    if (std.ascii.eqlIgnoreCase(v, "0") or std.ascii.eqlIgnoreCase(v, "off")) return .off;
     if (std.ascii.eqlIgnoreCase(v, "1") or std.ascii.eqlIgnoreCase(v, "moves")) return .moves;
     if (std.ascii.eqlIgnoreCase(v, "desk")) return .desk;
-    return .off;
+    return default_mode;
 }
 
-test "grip frame hold: unset, empty and 0 are off" {
-    try std.testing.expectEqual(Mode.off, parse(null));
-    try std.testing.expectEqual(Mode.off, parse(""));
-    try std.testing.expectEqual(Mode.off, parse("  "));
+test "grip frame hold: unset and empty are the default, moves" {
+    try std.testing.expectEqual(Mode.moves, default_mode);
+    try std.testing.expectEqual(Mode.moves, parse(null));
+    try std.testing.expectEqual(Mode.moves, parse(""));
+    try std.testing.expectEqual(Mode.moves, parse("  "));
+    try std.testing.expect(parse(null).holds());
+}
+
+test "grip frame hold: 0 and off turn the hold off" {
     try std.testing.expectEqual(Mode.off, parse("0"));
+    try std.testing.expectEqual(Mode.off, parse("off"));
+    try std.testing.expectEqual(Mode.off, parse(" OFF\r\n"));
     try std.testing.expect(!parse("0").holds());
 }
 
@@ -62,8 +80,8 @@ test "grip frame hold: desk names the desk-first order" {
     try std.testing.expect(parse("desk").holds());
 }
 
-test "grip frame hold: an unknown value is off, never a guess" {
-    try std.testing.expectEqual(Mode.off, parse("2"));
-    try std.testing.expectEqual(Mode.off, parse("yes"));
-    try std.testing.expectEqual(Mode.off, parse("desk-first"));
+test "grip frame hold: an unknown value is the default, never a guess" {
+    try std.testing.expectEqual(default_mode, parse("2"));
+    try std.testing.expectEqual(default_mode, parse("yes"));
+    try std.testing.expectEqual(default_mode, parse("desk-first"));
 }

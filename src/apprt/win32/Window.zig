@@ -10167,12 +10167,13 @@ fn gripFrameHoldMode() grip_frame_hold.Mode {
     const raw = std.process.getEnvVarOwned(fba.allocator(), grip_frame_hold.env_knob) catch null;
     const v = grip_frame_hold.parse(raw);
     grip_frame_hold_state = v;
-    if (v.holds()) log.info("{s}={s}: grip drags hold the cards' moves to the desk commit", .{ grip_frame_hold.env_knob, @tagName(v) });
+    log.info("{s}: grip drag frame hold mode={s} (default {s}; 0 turns it off)", .{ grip_frame_hold.env_knob, @tagName(v), @tagName(grip_frame_hold.default_mode) });
     return v;
 }
 
-/// A grip-drag step (a blade fold or unfold) under `GHOZTTY_GRIP_FRAME_HOLD`
-/// (T3973): every shown card's move - terminals as well as viewer hosts -
+/// A grip-drag step (a blade fold or unfold), on by default since the
+/// 2026-12-15 night A/B (`GHOZTTY_GRIP_FRAME_HOLD=0` turns it off; T3973):
+/// every shown card's move - terminals as well as viewer hosts -
 /// and the chrome's commits are held to the end of the pass and released
 /// together by `releaseFrameHold`, in the order the knob names. The
 /// 2026-12-14 night film showed the desk commit reaching the screen one
