@@ -87,6 +87,7 @@ const ViewerDiffProbe = @import("ViewerDiffProbe.zig");
 const ViewerImageDecode = @import("ViewerImageDecode.zig");
 const ViewerDocumentRead = @import("ViewerDocumentRead.zig");
 const ViewerResourceServe = @import("ViewerResourceServe.zig");
+const worker_handoff = @import("worker_handoff.zig");
 const viewer_document = @import("viewer_document.zig");
 const viewer_scratch = @import("viewer_scratch.zig");
 const viewer_diff = @import("viewer_diff.zig");
@@ -1291,26 +1292,35 @@ fn deinitRest(self: *ViewerPane, alloc: Allocator) void {
         probe.deinit();
         self.diff_probe = null;
     }
-    // Same again (T3043): joins an in-flight decode and answers any parked
-    // picture request with nothing, since the page asking is going away.
+    // The three file workers below never hold the close (T3311): a decode or
+    // read still out is answered with nothing here and left to its worker,
+    // which frees it when the disk answers - a slow share no longer freezes
+    // the window on the way out.
+    //
+    // T3043: answers any parked picture request with nothing, since the page
+    // asking is going away.
     if (self.image_decode) |*decoder| {
         decoder.deinit();
         self.image_decode = null;
     }
-    // Same again (T3224): joins an in-flight document read; its script dies
-    // with the page it was for.
+    // T3224: an in-flight document read's script dies with the page it was
+    // for.
     if (self.document_read) |*reader| {
         reader.deinit();
         self.document_read = null;
     }
-    // Same again (T3245): joins the resource read in flight and answers every
-    // parked request with nothing, since the page asking is going away.
+    // T3245: answers every parked resource request with nothing, since the
+    // page asking is going away.
     if (self.resource_serve) |*serve| {
         serve.deinit();
         self.resource_serve = null;
     }
-    // The staged pictures go with the pane (T3241). The worker is joined
-    // above, so nothing is still writing into the folder.
+    // A test build waits for any read it just let go of, so a test's
+    // leak-checked allocator never ends with a job still out on a worker.
+    if (comptime builtin.is_test) _ = worker_handoff.waitIdle(10_000);
+    // The staged pictures go with the pane (T3241). A stage copy still out
+    // (T3311) removes its own file, and the folder when that empties it; a
+    // folder left behind is swept as abandoned once its owner lock closes.
     if (self.image_scratch) |*c| {
         c.release(alloc);
         self.image_scratch = null;

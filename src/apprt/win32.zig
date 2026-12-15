@@ -114,6 +114,11 @@ test {
     // resolution's stat probes and the range reads run real pooled workers
     // against a real file system.
     _ = @import("win32/ViewerResourceServe.zig");
+    // The image decode worker (T3043) and the close hand-off all three
+    // viewer file workers share (T3311): a pane that closes mid-read lets go
+    // of the job instead of joining, and the worker frees it.
+    _ = @import("win32/ViewerImageDecode.zig");
+    _ = @import("win32/worker_handoff.zig");
     // The COM callback object every WebView2 handler is an instance of
     // (T376). Listed in its own right, not just as webview2.zig's import:
     // its refcount and interface matching are the part a fifth handler would

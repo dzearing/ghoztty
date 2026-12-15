@@ -36,6 +36,13 @@
 #       90% of one read (max round trip < 0.9 x delay)
 #   B1  html page: its stylesheet and 6 pictures are served, every one parked
 #   B2  ...and the message loop never stalled while they loaded
+#   D1  CLOSE MID-READ (T3311): a markdown pane closed the moment it opens,
+#       while its document and pictures are still being read: the pane goes
+#   D2  ...a read really was out at the close - the worker logs that it freed
+#       a job its pane had let go of (without D2, D3 could pass on a close that
+#       simply had nothing to wait for)
+#   D3  ...and the close never stalled the message loop for 90% of one read:
+#       before T3311 the close JOINED the read in flight on the GUI thread
 #   C1  CONTROL - the same markdown load with the worker refused
 #       (GHOZTTY_TEST_VIEWER_INLINE=1): the pictures are answered inline
 #       (parked=false) - the old behavior
@@ -336,7 +343,30 @@ try {
     $bParked = @($b.Served | Where-Object { $_.Parked -eq 'true' })
     Assert ($b.Served.Count -eq ($pageImages + 1) -and $bParked.Count -eq $b.Served.Count) "B1 the page's stylesheet and $pageImages pictures served, every one parked (served=$($b.Served.Count) parked=$($bParked.Count))"
     Assert ($b.Samples -ge 10 -and $b.Max -ge 0 -and $b.Max -lt $threshold) "B2 ...and the message loop never stalled: max round trip $([math]::Round($b.Max, 1)) ms over $($b.Samples) samples (must be < $threshold)"
-    Assert (-not (Test-Crashed $errA)) 'A/B no segfault or panic in the app log'
+
+    # D: close a pane while its reads are out (T3311).
+    $probe = Start-LoopProbe $run.Hwnd
+    Start-Sleep -Milliseconds 800
+    $before = @([regex]::Matches((Get-Log $errA), 'pane closed mid-(read|decode); freed on the worker')).Count
+    $dOpen = Invoke-Cli "+split --target=spt --direction=right --name=spd `"--view=$md`""
+    $dLeaf = Wait-LeafByName 'spd'
+    $from = $probe.Now
+    $dClose = if ($dLeaf) { Invoke-Cli '+close --target=spd' } else { -1 }
+    $deadline = (Get-Date).AddSeconds(15)
+    $freed = 0
+    while ((Get-Date) -lt $deadline) {
+        $freed = @([regex]::Matches((Get-Log $errA), 'pane closed mid-(read|decode); freed on the worker')).Count - $before
+        if ($freed -gt 0) { break }
+        Start-Sleep -Milliseconds 200
+    }
+    Start-Sleep -Milliseconds 500
+    $dRts = @($probe.Finish($from))
+    $dMax = if ($dRts.Count) { ($dRts | Measure-Object -Maximum).Maximum } else { -1 }
+    $gone = -not (Wait-LeafByName 'spd' 1)
+    Assert ($dOpen -eq 0 -and $dLeaf -and $dClose -eq 0 -and $gone) "D1 a markdown pane closed while it was still loading (open=$dOpen close=$dClose gone=$gone)"
+    Assert ($freed -gt 0) "D2 ...a read was out at the close, and its worker freed it after the pane let go (freed=$freed)"
+    Assert ($probe.Failed -eq 0 -and $dRts.Count -ge 5 -and $dMax -ge 0 -and $dMax -lt $threshold) "D3 ...and the close never stalled the message loop: max round trip $([math]::Round($dMax, 1)) ms over $($dRts.Count) samples (must be < $threshold)"
+    Assert (-not (Test-Crashed $errA)) 'A/B/D no segfault or panic in the app log'
     [void](Stop-RepoGhoztty -Exe $exe -AppOnly -SettleMs 500)
 
     Write-Host '== C: CONTROL - the same load with the worker refused'

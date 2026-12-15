@@ -41,6 +41,8 @@ const iface = @import("webview2_iface.zig");
 const image_copy = @import("image_copy.zig");
 const viewer_image = @import("viewer_image.zig");
 const worker_pool = @import("worker_pool.zig");
+const worker_handoff = @import("worker_handoff.zig");
+const slow_path = @import("viewer_slow_path.zig");
 
 const log = std.log.scoped(.viewer);
 
@@ -82,14 +84,19 @@ pub const Job = struct {
     /// or the write failed, which leaves no file behind.
     spilled: bool = false,
 
+    /// Where the worker posts its completion: copied from the decoder when
+    /// the job starts, so the worker never reads the pane (T3311).
+    hwnd: ?w32.HWND = null,
+    message: u32 = 0,
+    /// Who frees this job if the pane closes while it runs (T3311).
+    handoff: worker_handoff.Handoff = .{},
+    /// The simulated slow disk (Debug builds only, `viewer_slow_path`).
+    slow: slow_path.Config = .{},
+
     /// Answer the page (whatever is already set on `args` is the answer; none
     /// means the request falls through and fails) and free everything.
     pub fn finish(self: *Job) void {
-        if (self.deferral) |d| {
-            if (!d.complete()) log.warn("image decode: deferral Complete failed; the picture may never arrive", .{});
-            d.release();
-        }
-        if (self.args) |a| a.release();
+        self.answerNothing();
         if (self.body) |b| _ = w32.GlobalFree(b);
         const alloc = self.alloc;
         if (self.spill) |p| alloc.free(p);
@@ -102,6 +109,7 @@ pub const Job = struct {
     pub fn run(self: *Job) void {
         const started = std.time.milliTimestamp();
         defer self.decode_ms = @intCast(@max(0, std.time.milliTimestamp() - started));
+        self.slow.pause();
         if (self.stage == .copy) return self.copy();
         var src = image_copy.open(self.alloc, self.path, &self.why) orelse {
             if (self.why == .no_codec) self.readSniff();
@@ -183,6 +191,34 @@ pub const Job = struct {
         return false;
     }
 
+    /// The worker's end of a job whose pane closed mid-decode (T3311): the
+    /// pane answered and released the WebView2 objects before letting go, so
+    /// what is left is memory and, for a staged picture, the file nobody will
+    /// show. The pane's folder removal may have raced this write, so the
+    /// folder is removed too when that leaves it empty; one it cannot remove
+    /// is swept as abandoned by the next pane (`viewer_scratch`).
+    fn discard(self: *Job) void {
+        std.debug.assert(self.deferral == null and self.args == null);
+        if (self.spill) |p| if (self.spilled) {
+            const cwd = std.fs.cwd();
+            cwd.deleteFile(p) catch {};
+            if (std.fs.path.dirname(p)) |dir| cwd.deleteDir(dir) catch {};
+        };
+        self.finish();
+    }
+
+    /// Complete and release the parked request, if any, with whatever is set
+    /// on `args`. GUI thread only. Leaves both fields null.
+    pub fn answerNothing(self: *Job) void {
+        if (self.deferral) |d| {
+            if (!d.complete()) log.warn("image decode: deferral Complete failed; the picture may never arrive", .{});
+            d.release();
+        }
+        if (self.args) |a| a.release();
+        self.deferral = null;
+        self.args = null;
+    }
+
     fn readSniff(self: *Job) void {
         const file = std.fs.cwd().openFile(self.path, .{}) catch return;
         defer file.close();
@@ -211,13 +247,16 @@ alloc: Allocator,
 /// request made before then is decoded inline by the caller.
 hwnd: ?w32.HWND = null,
 message: u32 = 0,
+/// The slow-disk test seam (T3311): a delay added to every decode, so a test
+/// can close a pane while one is out. Defaults outside Debug builds.
+slow: slow_path.Config = .{},
 
 thread: ?worker_pool.Thread = null,
 job: ?*Job = null,
 queued: ?*Job = null,
 
 pub fn init(alloc: Allocator) Decode {
-    return .{ .alloc = alloc };
+    return .{ .alloc = alloc, .slow = slow_path.fromEnv() };
 }
 
 pub fn attach(self: *Decode, hwnd: w32.HWND, message: u32) void {
@@ -331,21 +370,33 @@ pub fn request(
 
 fn start(self: *Decode, job: *Job) bool {
     self.job = job;
-    self.thread = worker_pool.spawn(work, .{ self, job }) catch {
+    job.hwnd = self.hwnd;
+    job.message = self.message;
+    job.slow = self.slow;
+    self.thread = worker_pool.spawn(work, .{job}) catch {
         self.job = null;
         return false;
     };
     return true;
 }
 
-fn work(self: *Decode, job: *Job) void {
+/// Runs on the worker and touches only the job: the pane may be gone by the
+/// time the decode returns (T3311).
+fn work(job: *Job) void {
     // WIC is free-threaded; the worker joins the process MTA for the decode
     // and leaves it again, so a parked pool thread carries no apartment.
     const hr = w32.CoInitializeEx(null, w32.COINIT_MULTITHREADED);
     defer if (!com.failed(hr)) w32.CoUninitialize();
     job.run();
-    if (self.hwnd) |h| {
-        if (w32.PostMessageW(h, self.message, 0, 0) == 0) {
+    if (job.handoff.workerDone()) {
+        // The pane closed while this decode was out: nobody will collect it.
+        log.info("image decode: pane closed mid-decode; freed on the worker decode_ms={d}", .{job.decode_ms});
+        job.discard();
+        worker_handoff.noteAbandonedFreed();
+        return;
+    }
+    if (job.hwnd) |h| {
+        if (w32.PostMessageW(h, job.message, 0, 0) == 0) {
             log.warn("image decode: completion could not be posted", .{});
         }
     }
@@ -372,11 +423,57 @@ pub fn complete(self: *Decode) ?*Job {
 /// frees — and bounds a pane close by one decode at worst.
 pub fn deinit(self: *Decode) void {
     if (self.thread) |t| {
-        t.join();
         self.thread = null;
+        if (self.job) |j| {
+            // Answer the page here, on the GUI thread, whoever frees the job:
+            // the worker never touches these two (T3311).
+            j.answerNothing();
+            worker_handoff.noteAbandoned();
+            if (j.handoff.abandon()) {
+                t.detach();
+                self.job = null;
+            } else {
+                worker_handoff.cancelAbandoned();
+                t.join();
+            }
+        } else t.join();
     }
     if (self.job) |j| j.finish();
     if (self.queued) |j| j.finish();
     self.job = null;
     self.queued = null;
+}
+
+// -------------------------------------------------------------------------
+// Tests (win32 lane: they run real pooled workers)
+// -------------------------------------------------------------------------
+
+const testing = std.testing;
+
+test "closing with a slow stage copy out does not wait for it, and the worker removes its file (T3311)" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(.{ .sub_path = "pic.png", .data = "not really a png" });
+    try tmp.dir.makeDir("scratch");
+    const src = try tmp.dir.realpathAlloc(testing.allocator, "pic.png");
+    defer testing.allocator.free(src);
+    const dir = try tmp.dir.realpathAlloc(testing.allocator, "scratch");
+    defer testing.allocator.free(dir);
+    const spill = try std.fs.path.join(testing.allocator, &.{ dir, "1.png" });
+    defer testing.allocator.free(spill);
+
+    const before = worker_handoff.abandoned_freed.load(.acquire);
+    var d = Decode.init(testing.allocator);
+    d.attach(@ptrFromInt(0x10), 0);
+    d.slow = .{ .delay_ms = 600 };
+    try testing.expect(d.stageJob(src, 1, .copy, spill));
+    const started = std.time.milliTimestamp();
+    d.deinit();
+    try testing.expect(std.time.milliTimestamp() - started < 300);
+    try testing.expect(worker_handoff.waitFreed(before + 1, 5000));
+    try testing.expect(worker_handoff.waitIdle(5000));
+    // The copy landed after the pane let go, so the worker removed it and the
+    // folder it left empty.
+    try testing.expectError(error.FileNotFound, std.fs.cwd().access(spill, .{}));
+    try testing.expectError(error.FileNotFound, std.fs.cwd().access(dir, .{}));
 }

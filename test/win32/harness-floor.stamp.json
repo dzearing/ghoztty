@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-14T23:51:10-08:00",
-    "commit":  "c77babba6b",
+    "generated":  "2026-12-15T06:24:36-08:00",
+    "commit":  "ac83cada60",
     "uncommitted":  [
-                        "test/win32/viewer-comp.ps1"
+                        "test/win32/viewer-slow-path.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -697,7 +697,7 @@
                   "test/win32/viewer-panes.ps1":  "c002abf3c1811e5e3388217cd1ee15a18b87ac347670a53baaa3daff133388f8",
                   "test/win32/viewer-popup.ps1":  "4867273527d449f30886a14f5b571e8a77174f1af2e5788feb2aa96b760bddf8",
                   "test/win32/viewer-restore.ps1":  "37bea5f3a4350fd5fb7c3aa2380e938dbe81608edc6fff679d80c6c037af3313",
-                  "test/win32/viewer-slow-path.ps1":  "4a5a0ac38b934693518a0b2d023cbf6b4440442c2e2d7fadfea66ea48d1aa552",
+                  "test/win32/viewer-slow-path.ps1":  "7efad1a913660c9bd06fd08823c5d7b9dab626c148fcc919658a155cdfdddf55",
                   "test/win32/viewer-toc-emphasis.ps1":  "474a094cf2f125c992a2c90553f30740e4ce5ee3faf72409b7b7b0926ceaa3f0",
                   "test/win32/viewer-toc-handle.ps1":  "ba5738efc1211cbaf0408c8c13de8d4732d67cd54154f499acd929c1d1ef08a3",
                   "test/win32/viewer-unfold-carried.ps1":  "0883b029a63a8db916e438f9330fb4ad995cdfc1509b50b40d712cf32acd0cca",

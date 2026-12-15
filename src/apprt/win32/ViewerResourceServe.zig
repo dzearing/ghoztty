@@ -34,6 +34,7 @@ const content = @import("viewer_content.zig");
 const byte_range = @import("viewer_range.zig");
 const slow_path = @import("viewer_slow_path.zig");
 const worker_pool = @import("worker_pool.zig");
+const worker_handoff = @import("worker_handoff.zig");
 
 const log = std.log.scoped(.viewer);
 
@@ -242,34 +243,72 @@ pub fn makeJob(alloc: Allocator, kind: Kind, rel: []const u8, range: ?[]const u8
 }
 
 alloc: Allocator,
-
-/// Where a completion is posted. Null until the pane has a host window; a
-/// request made before then is answered inline.
-hwnd: ?w32.HWND = null,
-message: u32 = 0,
+/// The slow-path test seam: a delay added to every read, or the worker
+/// refused so every request is answered inline. Defaults outside Debug builds.
 slow: slow_path.Config = .{},
 
-/// Guards everything below it except `thread`, which only the GUI thread
-/// touches.
-mutex: std.Thread.Mutex = .{},
-pending_head: ?*Job = null,
-pending_tail: ?*Job = null,
-done_head: ?*Job = null,
-done_tail: ?*Job = null,
-/// A worker is draining `pending`. Cleared by the worker, under the mutex, on
-/// its way out - so a request that finds it false owns starting the next one.
-running: bool = false,
-closing: bool = false,
+/// Everything the worker shares with the pane, on the heap so the worker can
+/// outlive a pane that closes while a read is out (T3311). Null only when it
+/// could not be allocated, which answers every request inline.
+core: ?*Core = null,
 
+/// Only the GUI thread touches it.
 thread: ?worker_pool.Thread = null,
 
+/// The worker's half. Every field but `alloc` is guarded by `mutex`; `hwnd`
+/// and `message` are written once, by `attach`, before any worker starts.
+const Core = struct {
+    alloc: Allocator,
+    /// Where a completion is posted. Null until the pane has a host window; a
+    /// request made before then is answered inline.
+    hwnd: ?w32.HWND = null,
+    message: u32 = 0,
+
+    mutex: std.Thread.Mutex = .{},
+    pending_head: ?*Job = null,
+    pending_tail: ?*Job = null,
+    done_head: ?*Job = null,
+    done_tail: ?*Job = null,
+    /// A worker is draining `pending`. Cleared by the worker, under the
+    /// mutex, on its way out - so a request that finds it false owns starting
+    /// the next one.
+    running: bool = false,
+    /// The pane is closing: the worker takes nothing more from `pending` and
+    /// posts nothing.
+    closing: bool = false,
+    /// The job the worker is reading right now, out of both lists.
+    current: ?*Job = null,
+    /// The pane let go while the worker was running (T3311): the worker frees
+    /// what it finished, then this core, on its way out.
+    orphaned: bool = false,
+
+    /// The orphaned worker's last act. The pane answered every parked request
+    /// before letting go, so what is left is memory.
+    fn destroyOrphan(self: *Core) void {
+        var freed: u32 = 0;
+        while (pop(&self.done_head, &self.done_tail)) |j| {
+            log.info("resource serve: pane closed mid-read; freed on the worker rel={s} serve_ms={d}", .{ j.rel, j.serve_ms });
+            j.finish();
+            freed += 1;
+        }
+        self.alloc.destroy(self);
+        // Counted after the core is gone, so a test that waits on the count
+        // has nothing left to leak.
+        worker_handoff.noteFreedBatch(freed);
+    }
+};
+
 pub fn init(alloc: Allocator) Serve {
-    return .{ .alloc = alloc, .slow = slow_path.fromEnv() };
+    var s: Serve = .{ .alloc = alloc, .slow = slow_path.fromEnv() };
+    s.core = alloc.create(Core) catch null;
+    if (s.core) |c| c.* = .{ .alloc = alloc };
+    return s;
 }
 
 pub fn attach(self: *Serve, hwnd: w32.HWND, message: u32) void {
-    self.hwnd = hwnd;
-    self.message = message;
+    const c = self.core orelse return;
+    c.hwnd = hwnd;
+    c.message = message;
 }
 
 /// Park `args` on its deferral and answer `job` off the GUI thread. False
@@ -277,29 +316,29 @@ pub fn attach(self: *Serve, hwnd: w32.HWND, message: u32) void {
 /// or the slow-path seam forces inline - and the caller still owns `job`, to
 /// run inline and answer through `args`.
 pub fn request(self: *Serve, job: *Job, args: *iface.ICoreWebView2WebResourceRequestedEventArgs) bool {
-    if (self.hwnd == null or self.slow.force_inline) return false;
+    const c = self.core orelse return false;
+    if (c.hwnd == null or self.slow.force_inline) return false;
     const deferral = args.getDeferral() orelse return false;
     args.addRef();
     job.args = args;
     job.deferral = deferral;
+    job.slow = self.slow;
 
-    self.mutex.lock();
-    push(&self.pending_head, &self.pending_tail, job);
-    const start = !self.running;
-    if (start) self.running = true;
-    self.mutex.unlock();
+    c.mutex.lock();
+    push(&c.pending_head, &c.pending_tail, job);
+    const start = !c.running;
+    if (start) c.running = true;
+    c.mutex.unlock();
 
     if (start) {
-        // A worker that found the queue empty has already returned (it clears
-        // `running` as its last act), so this join does not wait on a read.
+        // The last worker cleared `running` on its way out, so it is
+        // returning: the join is immediate.
         if (self.thread) |t| t.join();
         self.thread = null;
-        self.thread = worker_pool.spawn(work, .{self}) catch null;
+        self.thread = worker_pool.spawn(work, .{c}) catch null;
         if (self.thread == null) {
-            // No thread: answer everything queued from here instead, through
-            // the same completion, so every parked request still gets one.
             log.warn("resource serve: worker could not start; answering inline", .{});
-            self.drainInline();
+            drainInline(c);
         }
     }
     return true;
@@ -307,47 +346,51 @@ pub fn request(self: *Serve, job: *Job, args: *iface.ICoreWebView2WebResourceReq
 
 /// Run every queued job on this thread and post the completion. The
 /// no-thread fallback; GUI thread.
-fn drainInline(self: *Serve) void {
+fn drainInline(c: *Core) void {
     while (true) {
-        self.mutex.lock();
-        const job = pop(&self.pending_head, &self.pending_tail) orelse {
-            self.running = false;
-            self.mutex.unlock();
+        c.mutex.lock();
+        const job = pop(&c.pending_head, &c.pending_tail) orelse {
+            c.running = false;
+            c.mutex.unlock();
             break;
         };
-        self.mutex.unlock();
-        job.slow = self.slow;
+        c.mutex.unlock();
         job.run();
-        self.mutex.lock();
-        push(&self.done_head, &self.done_tail, job);
-        self.mutex.unlock();
+        c.mutex.lock();
+        push(&c.done_head, &c.done_tail, job);
+        c.mutex.unlock();
     }
-    self.post();
+    post(c);
 }
 
-fn work(self: *Serve) void {
+/// Runs on the worker and touches only the core and the jobs: the pane may be
+/// gone by the time a read returns (T3311).
+fn work(c: *Core) void {
     while (true) {
-        self.mutex.lock();
-        const job = if (self.closing) null else pop(&self.pending_head, &self.pending_tail);
+        c.mutex.lock();
+        const job = if (c.closing) null else pop(&c.pending_head, &c.pending_tail);
         if (job == null) {
-            self.running = false;
-            self.mutex.unlock();
+            c.running = false;
+            const orphaned = c.orphaned;
+            c.mutex.unlock();
+            if (orphaned) c.destroyOrphan();
             return;
         }
-        self.mutex.unlock();
-        job.?.slow = self.slow;
+        c.current = job;
+        c.mutex.unlock();
         job.?.run();
-        self.mutex.lock();
-        push(&self.done_head, &self.done_tail, job.?);
-        const closing = self.closing;
-        self.mutex.unlock();
-        if (!closing) self.post();
+        c.mutex.lock();
+        c.current = null;
+        push(&c.done_head, &c.done_tail, job.?);
+        const closing = c.closing;
+        c.mutex.unlock();
+        if (!closing) post(c);
     }
 }
 
-fn post(self: *Serve) void {
-    const h = self.hwnd orelse return;
-    if (w32.PostMessageW(h, self.message, 0, 0) == 0) {
+fn post(c: *Core) void {
+    const h = c.hwnd orelse return;
+    if (w32.PostMessageW(h, c.message, 0, 0) == 0) {
         log.warn("resource serve: completion could not be posted", .{});
     }
 }
@@ -356,36 +399,71 @@ fn post(self: *Serve) void {
 /// is waiting. GUI thread, from the completion post - which may find several,
 /// or none (an earlier post already collected them).
 pub fn takeDone(self: *Serve) ?*Job {
-    self.mutex.lock();
-    defer self.mutex.unlock();
-    return pop(&self.done_head, &self.done_tail);
+    const c = self.core orelse return null;
+    c.mutex.lock();
+    defer c.mutex.unlock();
+    return pop(&c.done_head, &c.done_tail);
 }
 
 /// Whether anything is queued, being read, or waiting to be answered. Tests
 /// read it.
 pub fn busy(self: *Serve) bool {
-    self.mutex.lock();
-    defer self.mutex.unlock();
-    return self.running or self.pending_head != null or self.done_head != null;
+    const c = self.core orelse return false;
+    c.mutex.lock();
+    defer c.mutex.unlock();
+    return c.running or c.pending_head != null or c.done_head != null;
 }
 
-/// Answer every parked request with nothing and join the worker. Safe from any
-/// state. The join bounds a pane close by one read at worst - the one in
-/// flight; everything still queued is dropped without being read.
+/// Answer every parked request with nothing. Safe from any state, and never
+/// waits for the disk (T3311): what is queued is dropped unread, and a read
+/// still out is answered now and left to its worker, which frees it - and the
+/// core - when the file system answers.
 pub fn deinit(self: *Serve) void {
-    self.mutex.lock();
-    self.closing = true;
-    var pending = self.pending_head;
-    self.pending_head = null;
-    self.pending_tail = null;
-    self.mutex.unlock();
+    const c = self.core orelse return;
+    self.core = null;
+    c.mutex.lock();
+    c.closing = true;
+    var pending = c.pending_head;
+    c.pending_head = null;
+    c.pending_tail = null;
+    var done = c.done_head;
+    c.done_head = null;
+    c.done_tail = null;
+    // The worker never reads these two, so the page is answered here, on the
+    // GUI thread, while the read itself carries on.
+    var out_deferral: ?*iface.ICoreWebView2Deferral = null;
+    var out_args: ?*iface.ICoreWebView2WebResourceRequestedEventArgs = null;
+    if (c.current) |j| {
+        out_deferral = j.deferral;
+        out_args = j.args;
+        j.deferral = null;
+        j.args = null;
+    }
+    const orphaned = c.running;
+    c.orphaned = orphaned;
+    if (orphaned) worker_handoff.noteAbandoned();
+    c.mutex.unlock();
+
     while (pending) |j| {
         pending = j.next;
         j.finish();
     }
-    if (self.thread) |t| t.join();
+    while (done) |j| {
+        done = j.next;
+        j.finish();
+    }
+    if (out_deferral) |d| {
+        if (!d.complete()) log.warn("resource serve: deferral Complete failed at close", .{});
+        d.release();
+    }
+    if (out_args) |a| a.release();
+
+    if (self.thread) |t| {
+        if (orphaned) t.detach() else t.join();
+    }
     self.thread = null;
-    while (self.takeDone()) |j| j.finish();
+    // An orphaned core is the worker's to free.
+    if (!orphaned) self.alloc.destroy(c);
 }
 
 fn push(head: *?*Job, tail: *?*Job, job: *Job) void {
@@ -511,15 +589,16 @@ test "ViewerResourceServe: the worker drains every queued job in order" {
     // No window and no deferral here, so drive the queue the way `request`
     // does once it has parked: push, then start the worker.
     var s = Serve.init(alloc);
-    s.slow = .{ .delay_ms = 5 };
+    const c = s.core.?;
     var jobs: [4]*Job = undefined;
     for (&jobs) |*j| {
         j.* = makeJob(alloc, .template, "a.txt", null).?;
+        j.*.slow = .{ .delay_ms = 5 };
         j.*.addCandidate(try std.fs.path.join(alloc, &.{ root, "a.txt" }));
-        push(&s.pending_head, &s.pending_tail, j.*);
+        push(&c.pending_head, &c.pending_tail, j.*);
     }
-    s.running = true;
-    s.thread = try worker_pool.spawn(work, .{&s});
+    c.running = true;
+    s.thread = try worker_pool.spawn(work, .{c});
     s.thread.?.join();
     s.thread = null;
     var n: usize = 0;
@@ -535,18 +614,39 @@ test "ViewerResourceServe: the worker drains every queued job in order" {
     s.deinit();
 }
 
-test "ViewerResourceServe: deinit drops what is queued and joins what is out" {
+test "ViewerResourceServe: deinit drops what is queued and does not wait for what is out (T3311)" {
     const alloc = testing.allocator;
+    const before = worker_handoff.abandoned_freed.load(.acquire);
     var s = Serve.init(alloc);
-    s.slow = .{ .delay_ms = 20 };
+    const c = s.core.?;
     for (0..3) |_| {
         const j = makeJob(alloc, .template, "x", null).?;
-        push(&s.pending_head, &s.pending_tail, j);
+        j.slow = .{ .delay_ms = 600 };
+        push(&c.pending_head, &c.pending_tail, j);
     }
-    s.running = true;
-    s.thread = try worker_pool.spawn(work, .{&s});
-    // The leak checker is the assertion: every job is finished exactly once.
+    c.running = true;
+    s.thread = try worker_pool.spawn(work, .{c});
+    // Let the worker take the first job, so one read is out at the close.
+    var waited: u32 = 0;
+    while (waited < 2000) : (waited += 5) {
+        c.mutex.lock();
+        const out = c.current != null;
+        c.mutex.unlock();
+        if (out) break;
+        std.Thread.sleep(5 * std.time.ns_per_ms);
+    }
+    const started = std.time.milliTimestamp();
     s.deinit();
-    try testing.expect(s.thread == null);
-    try testing.expect(s.pending_head == null and s.done_head == null);
+    try testing.expect(std.time.milliTimestamp() - started < 300);
+    try testing.expect(s.thread == null and s.core == null);
+    // The read out is freed on its worker, with the core; the leak checker
+    // catches either one left behind.
+    try testing.expect(worker_handoff.waitFreed(before + 1, 5000));
+    try testing.expect(worker_handoff.waitIdle(5000));
+}
+
+test "ViewerResourceServe: deinit with nothing out frees the core itself" {
+    var s = Serve.init(testing.allocator);
+    s.deinit();
+    try testing.expect(s.core == null);
 }

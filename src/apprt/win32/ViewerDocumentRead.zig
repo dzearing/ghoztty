@@ -27,12 +27,14 @@ const content = @import("viewer_content.zig");
 const viewer_document = @import("viewer_document.zig");
 const slow_path = @import("viewer_slow_path.zig");
 const worker_pool = @import("worker_pool.zig");
+const worker_handoff = @import("worker_handoff.zig");
 
 const log = std.log.scoped(.viewer);
 
 /// One read. The requester fills the inputs, the worker fills `outcome`, and
 /// the GUI thread reads it only after `join` - no field is ever touched by two
-/// threads at once.
+/// threads at once. A pane that closes mid-read lets go of it instead of
+/// joining (`handoff`, T3311), and the worker frees it.
 pub const Job = struct {
     alloc: Allocator,
     /// The document. Owned.
@@ -48,6 +50,12 @@ pub const Job = struct {
     bytes: usize = 0,
     /// How long the read and build took on the worker, for the log line.
     read_ms: u64 = 0,
+    /// Where the worker posts its completion: copied from the reader when the
+    /// job starts, so the worker never reads the pane (T3311).
+    hwnd: ?w32.HWND = null,
+    message: u32 = 0,
+    /// Who frees this job if the pane closes while it runs (T3311).
+    handoff: worker_handoff.Handoff = .{},
 
     pub fn run(self: *Job) void {
         const started = std.time.milliTimestamp();
@@ -123,17 +131,28 @@ pub fn busy(self: *const Read) bool {
 
 fn start(self: *Read, job: *Job) bool {
     self.job = job;
-    self.thread = worker_pool.spawn(work, .{ self, job }) catch {
+    job.hwnd = self.hwnd;
+    job.message = self.message;
+    self.thread = worker_pool.spawn(work, .{job}) catch {
         self.job = null;
         return false;
     };
     return true;
 }
 
-fn work(self: *Read, job: *Job) void {
+/// Runs on the worker and touches only the job: the pane may be gone by the
+/// time the read returns (T3311).
+fn work(job: *Job) void {
     job.run();
-    if (self.hwnd) |h| {
-        if (w32.PostMessageW(h, self.message, 0, 0) == 0) {
+    if (job.handoff.workerDone()) {
+        // The pane closed while this read was out: nobody will collect it.
+        log.info("document read: pane closed mid-read; freed on the worker read_ms={d}", .{job.read_ms});
+        job.finish();
+        worker_handoff.noteAbandonedFreed();
+        return;
+    }
+    if (job.hwnd) |h| {
+        if (w32.PostMessageW(h, job.message, 0, 0) == 0) {
             log.warn("document read: completion could not be posted", .{});
         }
     }
@@ -156,13 +175,23 @@ pub fn complete(self: *Read) ?*Job {
     return done;
 }
 
-/// Join any worker and drop every read. Safe from any state. The join is not
-/// optional - the worker writes into a job this frees - and bounds a pane close
-/// by one read at worst.
+/// Drop every read. Safe from any state, and never waits for the disk
+/// (T3311): a read still out is handed to its worker, which frees it when the
+/// file system answers. A read that already returned is joined (at once) and
+/// freed here.
 pub fn deinit(self: *Read) void {
     if (self.thread) |t| {
-        t.join();
         self.thread = null;
+        if (self.job) |j| {
+            worker_handoff.noteAbandoned();
+            if (j.handoff.abandon()) {
+                t.detach();
+                self.job = null;
+            } else {
+                worker_handoff.cancelAbandoned();
+                t.join();
+            }
+        } else t.join();
     }
     if (self.job) |j| j.finish();
     if (self.queued) |j| j.finish();
@@ -231,6 +260,33 @@ test "deinit with a read out and one waiting frees both" {
     r.attach(fakeHwnd(), 0);
     try testing.expect(r.request("Z:\\missing\\one.md", .markdown, 1));
     try testing.expect(r.request("Z:\\missing\\two.md", .code, 2));
-    r.deinit(); // testing.allocator reports any leak
+    r.deinit();
     try testing.expect(!r.busy());
+    // A read still out at the close is freed on its worker; wait for it, so
+    // testing.allocator's leak check sees the end state (T3311).
+    try testing.expect(worker_handoff.waitIdle(5000));
+}
+
+test "closing with a slow read out does not wait for it, and the worker frees it (T3311)" {
+    var tmp = testing.tmpDir(.{});
+    defer tmp.cleanup();
+    try tmp.dir.writeFile(.{ .sub_path = "doc.md", .data = "# Slow" });
+    const path = try tmp.dir.realpathAlloc(testing.allocator, "doc.md");
+    defer testing.allocator.free(path);
+
+    const before = worker_handoff.abandoned_freed.load(.acquire);
+    var r = Read.init(testing.allocator);
+    r.attach(fakeHwnd(), 0);
+    r.slow = .{ .delay_ms = 600 };
+    try testing.expect(r.request(path, .markdown, 1));
+    try testing.expect(r.request(path, .code, 2)); // queued behind it
+    const started = std.time.milliTimestamp();
+    r.deinit();
+    const took = std.time.milliTimestamp() - started;
+    try testing.expect(took < 300);
+    try testing.expect(!r.busy());
+    // The abandoned read is freed on its worker; testing.allocator reports a
+    // leak if it never is.
+    try testing.expect(worker_handoff.waitFreed(before + 1, 5000));
+    try testing.expect(worker_handoff.waitIdle(5000));
 }
