@@ -1,12 +1,11 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-15T13:17:09-08:00",
-    "commit":  "a6bd52a1f6",
+    "generated":  "2026-12-15T13:45:25-08:00",
+    "commit":  "6e122975f9",
     "uncommitted":  [
                         "scripts/guard-due.ps1",
-                        "scripts/lib/CacheHeal.ps1",
-                        "scripts/lib/RunnerQuarantine.ps1"
+                        "scripts/process-census.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -58,7 +57,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "a9b9bead52314c8b5556f542522cc8e9a5ffede501a9c9ddb2855f490545b3a7",
+                  "scripts/guard-due.ps1":  "728260c126bc4fc19e4d69a7f577f10e22d984e146f4c84e4d5af5eb1aea1044",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -130,6 +129,7 @@
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/perf-gl-thread-cost.ps1":  "9fb00058eeae4644f7c202cc742d58ff66970bf82d7d24cc41f28ad58d202528",
                   "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
+                  "scripts/process-census.ps1":  "80317dc189ef7b1af799d6a5619e295cc6d613f61b586641eb554d1f8c724c3b",
                   "scripts/pr-review.ps1":  "8c817f2422323eb57ba9a7bb52a9fc72fd2a731fa4388f2f3d8116985003078c",
                   "scripts/publish-windows-tag.ps1":  "c9ed47ff1516e67fc9cbbfe92f8e470d2b8be642be7ea4cc5f389f0818edf6d2",
                   "scripts/rdp-perf-probe.ps1":  "b5e70fb1c4b8eb1ae74033ad8131b48e9aa20a3aacc7b4291d355d81c33b866a",
