@@ -431,6 +431,7 @@ try {
     Start-Sleep -Milliseconds 600
     $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
     $buildsBefore = Builds-Sum $ws
+    $hoMark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
     $handoffs = 0
     $dcMoved = 0
     $dcSeen = @()
@@ -449,6 +450,17 @@ try {
     $buildsAfter = Builds-Sum $ws
     Assert ($handoffs -eq 4 -and $buildsBefore -gt 0) "B4b: four hand-offs ran over painted buffers ($handoffs hand-offs, buffer_builds=$buildsBefore)"
     Assert ($buildsAfter -eq $buildsBefore) "B4b: no paint buffer was built again across the hand-offs (buffer_builds $buildsBefore -> $buildsAfter)"
+    # B4c (T4363): the adopter's layout resizes no pane and waits on no frame -
+    # a parked workspace is laid out at the window's size (T3193). The switch's
+    # time was once put down to a frame wait that these counts show never ran.
+    if ($ExePath) {
+        Write-Host 'SKIP  B4c: needs the app log (-ExePath runs leave stderr unredirected)'
+        $script:skipped++
+    } else {
+        $hoLines = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark | Where-Object { $_ -match 'workspace hand-off surrender_us=' })
+        $hoWaited = @($hoLines | Where-Object { $_ -notmatch 'adopt_resized=0 adopt_frame_waits=0 adopt_frame_timeouts=0' })
+        Assert ($hoLines.Count -eq 4 -and $hoWaited.Count -eq 0) "B4c: four hand-offs, none resizing a pane or waiting on a frame ($($hoLines.Count) lines, $($hoWaited.Count) waited: $(@($hoWaited | ForEach-Object { $_ -replace '^.*hand-off ', '' }) -join ' | '))"
+    }
 
     # B5 (T3184): closing the window with the workspace on show hands the
     # SAME window to the most recently shown other one - it never blinks and

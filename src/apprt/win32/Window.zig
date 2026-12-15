@@ -1239,6 +1239,12 @@ frame_wait_last_us: u64 = 0,
 /// property of the code and nothing else.
 frame_wait_count: usize = 0,
 frame_wait_timeouts: usize = 0,
+/// What the layout pass of this workspace's last `adoptWindow` did about
+/// frames (T4363): panes it resized, frame waits, and waits that ran out.
+/// The single-window hand-off line reports them, because the switch's time
+/// was once put down to the frame wait without anyone reading these counts,
+/// and they were zero.
+adopt_frame: struct { resized: usize = 0, waits: usize = 0, timeouts: usize = 0 } = .{},
 /// Of those waits, how many a renderer's present actually woke (T1035) — see
 /// `drag_perf.WaitOutcome` for why this is not `count - timeouts`.
 frame_wait_woken: usize = 0,
@@ -8891,6 +8897,12 @@ pub fn adoptWindow(self: *Window, hwnd: w32.HWND, bound: WindowBound, leaving_sh
     self.pane_sidebar_width_dip = want.width_dip;
     log.info("workspace adopt sidebar expanded={} hidden={} width={d:.0}", .{ want.expanded, want.hidden, want.width_dip });
     self.showTabIndex(self.active_tab, w32.windowIsActive(hwnd));
+    // Read before anything below lays the window out again (T4363).
+    self.adopt_frame = .{
+        .resized = self.frame_wait_resizes,
+        .waits = self.frame_wait_count,
+        .timeouts = self.frame_wait_timeouts,
+    };
     self.refreshRemotePill();
     self.syncPaneSidebar();
     if (self.sidebar) |sb| sb.catchUp();

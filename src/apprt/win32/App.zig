@@ -8747,10 +8747,18 @@ pub fn showWorkspace(self: *App, target: *Window) bool {
             self.refreshWindowActivity();
             self.markLayoutDirty();
             if (t0) |a| if (t1) |b| if (std.time.Instant.now() catch null) |c| {
-                log.info("workspace hand-off surrender_us={d} adopt_us={d} total_us={d}", .{
+                // And whether the adopter's layout waited on its panes'
+                // frames (T4363): it does not, since a parked workspace is
+                // laid out at the window's size (T3193); a wait here would be
+                // a regression worth a whole frame budget.
+                const af = ho.to.adopt_frame;
+                log.info("workspace hand-off surrender_us={d} adopt_us={d} total_us={d} adopt_resized={d} adopt_frame_waits={d} adopt_frame_timeouts={d}", .{
                     b.since(a) / std.time.ns_per_us,
                     c.since(b) / std.time.ns_per_us,
                     c.since(a) / std.time.ns_per_us,
+                    af.resized,
+                    af.waits,
+                    af.timeouts,
                 });
             };
             return true;

@@ -1,8 +1,8 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-14T20:59:58-08:00",
-    "commit":  "0d7660763d",
+    "generated":  "2026-12-14T22:23:38-08:00",
+    "commit":  "37809b76dc",
     "uncommitted":  [
                         "test/win32/single-window-mode.ps1"
                     ],
@@ -495,7 +495,7 @@
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa",
                   "test/win32/side-pane-from-strip.ps1":  "905582220dc8d3f0acce9496331db4c4cf5dcaf3f12c74be698987538b3957b3",
                   "test/win32/single-instance-join.ps1":  "5b182fa1d110e5a2eb1cba34f90e80e4ff8dd811838b6d5c4c69de85c2f648f0",
-                  "test/win32/single-window-mode.ps1":  "096f6d22f3f6e3087baf78bbbee0535c8804206bc37a42e03681535b92880f88",
+                  "test/win32/single-window-mode.ps1":  "03cb1cf3d9784f5c6e50015a2f46120803a81aa53c52139788ae506a20bf345a",
                   "test/win32/size-burst-canvas.ps1":  "c64c1f92290f8d5478d7e2d6a11e928d804f58088c05ed4bcfdf0f28c6e05ba0",
                   "test/win32/skip-visibility.ps1":  "535df534fe2f165041fb21354edc796bd58b97904b66445ac2629aadf4198dfd",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c",
