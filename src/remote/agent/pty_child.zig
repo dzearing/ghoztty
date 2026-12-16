@@ -1570,7 +1570,20 @@ pub const PtySpawner = struct {
             // argv[0] is the shell path (a fresh dupe so freeing the list frees it).
             try args_list.append(self.alloc, try self.alloc.dupeZ(u8, shell_path));
             if (is_windows) {
-                if (open.command) |cmd| if (cmd.len > 0) {
+                if (open.command) |cmd| if (cmd.len > 0) bare: {
+                    // T3356: a command that is nothing but a bare shell
+                    // (`--command=cmd.exe` on a dialed pane) is run as that
+                    // shell, not as `<shell> /c <it>`. Nested, the user types
+                    // into the INNER shell while the session's pid - the one
+                    // the cwd query and `+list` read - is the wrapper, which
+                    // never changes directory. The lifetime is the same either
+                    // way: the wrapper exits when its only command does.
+                    if (bareWindowsShell(cmd)) |prog| {
+                        const owned = try self.alloc.dupeZ(u8, prog);
+                        self.alloc.free(args_list.items[0]);
+                        args_list.items[0] = owned;
+                        break :bare;
+                    }
                     for (windowsCommandArgs(shell_path)) |a|
                         try args_list.append(self.alloc, try self.alloc.dupeZ(u8, a));
                     try args_list.append(self.alloc, try self.alloc.dupeZ(u8, cmd));
@@ -1703,6 +1716,64 @@ fn windowsCommandArgs(shell_path: []const u8) []const []const u8 {
         std.ascii.eqlIgnoreCase(base, "pwsh")) return &.{"-Command"};
     if (std.ascii.eqlIgnoreCase(base, "wsl")) return &.{ "-e", wsl_inner_shell, "-c" };
     return &.{"/c"};
+}
+
+/// The program an `OPEN.command` names when it is nothing but a BARE Windows
+/// shell - one token, no arguments, whose basename is a row of
+/// `windowsCommandArgs` (cmd, powershell, pwsh, wsl) - else null. A
+/// double-quoted token (`"C:\Program Files\PowerShell\7\pwsh.exe"`) comes back
+/// unquoted. Arguments, or any other program, keep command semantics: `htop`
+/// is a command, and so is `pwsh -NoProfile`.
+///
+/// The agent-side twin of `shell_integration.bareShellCommand` (T514/T864),
+/// which unwraps the same spelling on the LOCAL path before it ever becomes an
+/// `OPEN.command`. A dialed pane cannot do that - the command names a program
+/// on the other machine - so the agent that owns that machine does it (T3356).
+fn bareWindowsShell(command: []const u8) ?[]const u8 {
+    var tok = std.mem.trim(u8, command, " \t");
+    if (tok.len >= 2 and tok[0] == '"' and tok[tok.len - 1] == '"') {
+        tok = tok[1 .. tok.len - 1];
+        if (std.mem.indexOfScalar(u8, tok, '"') != null) return null;
+    } else if (std.mem.indexOfAny(u8, tok, " \t\"") != null) return null;
+    if (tok.len == 0) return null;
+
+    var base = tok;
+    if (std.mem.lastIndexOfAny(u8, base, "\\/")) |i| base = base[i + 1 ..];
+    if (base.len >= 4 and std.ascii.eqlIgnoreCase(base[base.len - 4 ..], ".exe"))
+        base = base[0 .. base.len - 4];
+    for ([_][]const u8{ "cmd", "powershell", "pwsh", "wsl" }) |s| {
+        if (std.ascii.eqlIgnoreCase(base, s)) return tok;
+    }
+    return null;
+}
+
+test "bareWindowsShell: only a bare known shell unwraps (T3356)" {
+    const t = std.testing;
+    try t.expectEqualStrings("cmd.exe", bareWindowsShell("cmd.exe").?);
+    try t.expectEqualStrings("CMD", bareWindowsShell("  CMD ").?);
+    try t.expectEqualStrings("pwsh", bareWindowsShell("pwsh").?);
+    try t.expectEqualStrings("powershell.exe", bareWindowsShell("powershell.exe").?);
+    try t.expectEqualStrings("wsl", bareWindowsShell("wsl").?);
+    try t.expectEqualStrings(
+        "C:\\Windows\\System32\\cmd.exe",
+        bareWindowsShell("C:\\Windows\\System32\\cmd.exe").?,
+    );
+    try t.expectEqualStrings(
+        "C:\\Program Files\\PowerShell\\7\\pwsh.exe",
+        bareWindowsShell("\"C:\\Program Files\\PowerShell\\7\\pwsh.exe\"").?,
+    );
+    // Arguments mean a command line, never a shell choice.
+    try t.expect(bareWindowsShell("pwsh -NoProfile") == null);
+    try t.expect(bareWindowsShell("cmd /k echo hi") == null);
+    try t.expect(bareWindowsShell("wsl -d Ubuntu") == null);
+    try t.expect(bareWindowsShell("\"C:\\x\\cmd.exe\" /k") == null);
+    // Anything that is not a shell keeps command semantics.
+    try t.expect(bareWindowsShell("htop") == null);
+    try t.expect(bareWindowsShell("cmdx") == null);
+    try t.expect(bareWindowsShell("mycmd.exe") == null);
+    try t.expect(bareWindowsShell("") == null);
+    try t.expect(bareWindowsShell("\"\"") == null);
+    try t.expect(bareWindowsShell("exit 7") == null);
 }
 
 test "windowsCommandArgs: per-shell command argv" {

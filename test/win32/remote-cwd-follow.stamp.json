@@ -1,19 +1,18 @@
 {
     "guard":  "remote-cwd-follow",
     "script":  "test/win32/remote-cwd-follow.ps1",
-    "generated":  "2026-12-15T11:52:29-08:00",
-    "commit":  "d98fcda76b",
+    "generated":  "2026-12-15T21:24:00-08:00",
+    "commit":  "f1a7cdfd44",
     "uncommitted":  [
-                        "src/remote/inbound_ring.zig",
-                        "src/termio/Remote.zig"
+                        "test/win32/remote-cwd-follow.ps1"
                     ],
     "files":  {
                   "src/os/process_cwd.zig":  "af02cad98d3e4028e6d97128c3cf20d9d7cdd83d0b6013ee647c4fdac8f6bc98",
                   "src/remote/inbound_ring.zig":  "078a1e0b565aebb49d5f8d39c074103a1fb78d259543415fe1b15b0c6fc910b5",
                   "src/termio/Remote.zig":  "15220d67875b324d38981bca4136a31ab0edee4860d685a095a01d2b8ee5760a",
-                  "test/win32/remote-cwd-follow.ps1":  "321a7f5001288ccde0fdb0f3045e43e50a0818d4cdb2cdd56c1a2285502bc100"
+                  "test/win32/remote-cwd-follow.ps1":  "e5ecd6ea914de7e5cc4339d4e1c51e0207b71e6fd27c1f172cbc5a6e0e781165"
               },
     "code":  {
-                 "test/win32/remote-cwd-follow.ps1":  "code1:dbe4d5bdedd891b74143487e3ec6a6317991aa9afe8d4db3158cc49b2f413e25"
+                 "test/win32/remote-cwd-follow.ps1":  "code1:4b7efca954d20e4f46006fc6a732d0fd9926a0ff079a66fd864a1d67e2889aa0"
              }
 }

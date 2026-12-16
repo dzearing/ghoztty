@@ -29,6 +29,9 @@
 #      agent's ~10 s cwd cadence (budget 30 s).
 #   C  a SECOND `cd` (back to the root) is pushed too: the agent pushes on
 #      CHANGE, not once, and the client does not latch the first value.
+#   D  T3356: a pane opened with `--command=cmd.exe` follows the cd as well -
+#      the agent runs a bare shell command AS the shell, not nested under
+#      `cmd /c`, so the pid whose directory it reads is the one typed into.
 #
 # NEGATIVE CONTROL. `-NegativeControl` inverts B's `+list` assertion (asserts
 # the directory did NOT follow); that run MUST fail. Turning the push off in
@@ -221,9 +224,36 @@ try {
     "  +list working_directory after cd ..: '$($c.cwd)' (after $($c.sec)s)"
     Assert "C1 +list follows the second cd" $c.ok
 
-    "== cleanup"
     & $Exe +close --target=rcwd 2>&1 | Out-Null
     Start-Sleep -Seconds 1
+
+    # T3356: the same pane opened with `--command=cmd.exe`. The agent used to
+    # run that as `cmd /c cmd.exe`, so the session's pid was a wrapper that
+    # never moved and only the T1583 push of the OPEN directory ever arrived.
+    "== D: a dialed --command=cmd.exe pane follows the cd too (T3356)"
+    $panesBeforeD = @(Get-PaneNames)
+    cmd /c "`"$Exe`" +new-remote-window --host=127.0.0.1 --port=$Port --name=rcwdcmd --command=cmd.exe `"--working-directory=$root`" >`"$tmp\open-d.txt`" 2>&1"
+    Assert "D0 open with --command=cmd.exe exit 0" ($LASTEXITCODE -eq 0)
+    $paneD = $null
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline -and -not $paneD) {
+        $new = @(Get-PaneNames | Where-Object { $panesBeforeD -notcontains $_ })
+        if ($new.Count -eq 1) { $paneD = $new[0] } else { Start-Sleep -Milliseconds 500 }
+    }
+    Assert "D0 the --command pane is listed" ($null -ne $paneD)
+    if ($paneD) {
+        $d0 = Wait-ListCwd $paneD { param($x) EndsWithDir $x 't1741-root' } 20
+        Assert "D1 +list names the marker root at open" $d0.ok
+        & $Exe +send-keys --target=rcwdcmd "cd t1741-sub" Enter 2>&1 | Out-Null
+        $d = Wait-ListCwd $paneD { param($x) EndsWithDir $x 't1741-sub' } $FollowTimeoutSec
+        "  +list working_directory after cd: '$($d.cwd)' (after $($d.sec)s)"
+        Assert "D2 +list follows the cd in a --command=cmd.exe pane within ${FollowTimeoutSec}s" $d.ok
+        & $Exe +close --target=rcwdcmd 2>&1 | Out-Null
+        $deadline = (Get-Date).AddSeconds(10)
+        while ((Get-Date) -lt $deadline -and (@(Get-PaneNames) -contains $paneD)) { Start-Sleep -Milliseconds 250 }
+    }
+
+    "== cleanup"
     Complete-TestBody
 } finally {
     Remove-TestDesktop
