@@ -8628,6 +8628,22 @@ $GuardTable = @(
             'test\win32\ledger-dupes.ps1'
         )
     },
+    # The file-size ratchet (T4393): no source file grows past its line ceiling.
+    # Narrow on purpose, like the two rows above - the ratchet, its budget, its
+    # two callers and the harness. The source tree it measures is NOT in the
+    # list: the pre-commit hook already answers that per commit, and every
+    # commit would make the guard due. A few seconds.
+    [pscustomobject]@{
+        Name   = 'file-size-ratchet'
+        Script = 'test\win32\file-size-ratchet.ps1'
+        Stamp  = 'test\win32\file-size-ratchet.stamp.json'
+        Covers = @(
+            'scripts\file-size-ratchet.ps1',
+            'scripts\file-size-budget.tsv',
+            'scripts\githooks\pre-commit',
+            'test\win32\file-size-ratchet.ps1'
+        )
+    },
     # The agent's BUILD STAMP vs what the agent is actually built from (T784).
     # The stamp is the binary's self-update identity, so a path list narrower
     # than the compiler's input set makes two different agents read as the same

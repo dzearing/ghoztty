@@ -327,6 +327,12 @@ $Registry = @(
     [pscustomobject]@{ Label = 'DUPLICATED LEDGER ENTRY'; Kind = 'gate'
         Demo = 'test\win32\ledger-dupes.ps1'; Marker = 'DUPLICATED LEDGER ENTRY'
     }
+    # T4393. A source file past its line ceiling. Same shape again: validate's
+    # own headline over the ratchet's report, demonstrated where the ratchet AND
+    # this relay are driven red against a fixture tree.
+    [pscustomobject]@{ Label = 'OVERSIZED SOURCE FILE'; Kind = 'gate'
+        Demo = 'test\win32\file-size-ratchet.ps1'; Marker = 'OVERSIZED SOURCE FILE'
+    }
     # T566. A malformed decision file, relayed from parity-decisions.ps1 under
     # validate's own headline (same shape as CONTROL CHARACTERS above). Its
     # demonstration is the decisions harness, whose section E drives THIS relay

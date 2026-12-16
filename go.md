@@ -1595,6 +1595,13 @@ the fix is the message.
   instead of `--tty`).
 - **No mega files.** Split modules as they grow (see `src/apprt/win32/`
   IpcServer/IpcHandlers/IpcRegistry and `src/apprt/ipc/args.zig`).
+  **This is measured (T4393):** `scripts\file-size-ratchet.ps1` refuses a
+  commit that grows a listed source file past its ceiling in
+  `scripts\file-size-budget.tsv`, or adds an unlisted one over 1,500 lines.
+  When it refuses, put the new code in a new or smaller file (a plane file for
+  a file-as-struct owner - T1013 has the method) or land one of that file's
+  split tasks first. Never `raise` a ceiling to land a feature; run `tighten`
+  after a split and commit the budget with it.
 - **Everything gets tests.** Pure logic → unit tests in the none-runtime
   lane; behavior → an on-box validation script. Both test lanes
   (`-Dapp-runtime=none` and `-Dapp-runtime=win32`) must be green, `zig build

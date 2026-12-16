@@ -3516,6 +3516,28 @@ switch ($Command) {
             }
         }
 
+        # T4393: a source file past its line ceiling. The pre-commit hook asks
+        # this about staged files; this is the whole-tree answer, and the only
+        # one that sees growth a merge from main or an upstream pull brought in
+        # (a merge commit is exempt from the hook - it cannot be re-cut). Only
+        # exit 1 is a finding: 2 means the check could not run, and a check that
+        # cannot answer must not be what stops a turn. Same fixture arrangement
+        # as the two checks above: GHOZTTY_FILE_SIZE_REPO points it at a fixture
+        # tree; unset in every real run.
+        if (-not $TaskDirGiven -or $env:GHOZTTY_FILE_SIZE_REPO) {
+            $fsScript = Join-Path $PSScriptRoot 'file-size-ratchet.ps1'
+            $fsRepo = $RepoRoot
+            if ($env:GHOZTTY_FILE_SIZE_REPO) { $fsRepo = $env:GHOZTTY_FILE_SIZE_REPO }
+            if (Test-Path -LiteralPath $fsScript) {
+                $fsOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $fsScript check -Repo $fsRepo -Quiet 2>&1 | Out-String
+                if ($LASTEXITCODE -eq 1) {
+                    Write-Host "OVERSIZED SOURCE FILE: a source file grew past its line ceiling (T4393)"
+                    foreach ($line in ($fsOut -split "`r?`n")) { if ($line.Trim()) { Write-Host ("  " + $line.TrimEnd()) } }
+                    $problems++
+                }
+            }
+        }
+
         # T566: the decisions filed beside these tasks. They had no gate of
         # their own, so a decision with no task link, a status outside
         # open/resolved, or an option list with no Pros/Cons was found only when

@@ -115,6 +115,13 @@ sweeps or go-loop may boot it.
   **upstream pull**: ghostty-org → this fork, per the rule above. (3)
   **Upstreaming**: this fork → ghostty-org, which never happens. Say which one
   you mean; the bare phrase has already caused two wrong turns (T1097).
+- **No source file grows past its line ceiling.** `scripts/file-size-ratchet.ps1`
+  runs in the pre-commit hook and in `parity-tasks.ps1 validate`: a `.zig` or
+  `.swift` file listed in `scripts/file-size-budget.tsv` may not exceed its
+  ceiling, and an unlisted one may not exceed 1,500 lines. When it refuses,
+  put the new code in a new or smaller file, or land one of that file's split
+  tasks first - never raise a ceiling to land a feature. After a split, run
+  `tighten` and commit the budget with it (T4393).
 - **Everything gets tests**: pure logic → unit tests in the `none` lane;
   behavior → an on-box acceptance script in `test/win32/`. The harness rules in
   `docs/claude/testing.md` are enforced by sweeps and are not optional.

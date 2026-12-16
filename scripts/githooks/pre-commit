@@ -49,6 +49,26 @@ if [ -n "$top" ] && [ -f "$top/scripts/control-char-scan.ps1" ] && command -v po
     fi
 fi
 
+# T4393: refuse a commit that grows a source file past its line ceiling, or adds
+# a new one over the limit. Window.zig went from 7,884 lines to 29,849 in three
+# and a half months with "no mega files" as a standing rule and its split tasks
+# filed: the rule lost to every feature because nothing measured it at the one
+# moment a line count changes. Staged files only. A commit that concludes a
+# merge is exempt - what main or an upstream pull brings in cannot be re-cut
+# here, and `parity-tasks.ps1 validate` reports it afterwards with the remedy.
+# Same contract as the scan above: only exit 1 refuses.
+if [ -n "$top" ] && [ -f "$top/scripts/file-size-ratchet.ps1" ] && [ ! -f "$git_dir/MERGE_HEAD" ] &&
+    command -v powershell >/dev/null 2>&1; then
+    powershell -NoProfile -ExecutionPolicy Bypass \
+        -File "$top/scripts/file-size-ratchet.ps1" check -Staged -Repo "$top" -Quiet >&2
+    if [ "$?" -eq 1 ]; then
+        echo "" >&2
+        echo "COMMIT REFUSED - a staged source file is past its line ceiling (T4393)." >&2
+        echo "Move the new code into another file (or tighten the budget), then commit again." >&2
+        exit 1
+    fi
+fi
+
 lock="$git_dir/ghoztty-commit.lock"
 
 field() { sed -n "s/^$1=//p" "$lock" | head -n 1 | tr -d '\r'; }

@@ -1,10 +1,12 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-16T07:06:35-08:00",
-    "commit":  "10ac152f98",
+    "generated":  "2026-12-16T12:57:08-08:00",
+    "commit":  "708042927b",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/file-size-ratchet.ps1",
+                        "scripts/guard-due.ps1",
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -42,6 +44,7 @@
                   "scripts/divergence-inventory.ps1":  "f299f907df872214375bd6f88b868bbbaf5db7125301d6481c6a39d44222ff61",
                   "scripts/divider-drag-onscreen.ps1":  "60135ec0c79dbd53ef61dce34b367b3ac0d0b6c081dd11ecadd91a906f059553",
                   "scripts/fetch-symbols.ps1":  "33ea1e1fcef7c475b9aa9757da23487b01ee54257ab03f1601e03bc242128a6e",
+                  "scripts/file-size-ratchet.ps1":  "7290c156033c8b5fce43860bc04415f14d72a1e69804275bb88b83f2be89c6b6",
                   "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
                   "scripts/focus-glow-onscreen.ps1":  "b9c74ce8243ac3c3880ed47f02b2104692fd0cb3afe6fa669f087b92ef83ab56",
                   "scripts/focus-pull-scan.ps1":  "ce1ebfa8aac19eed0eb7cc7578fb0a1df8b39974204777a9991ac2fea1eec8e8",
@@ -56,7 +59,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "8162716ef3f8b2a5b5c12e93720c2fa05d6f76c18c3b3d5abe4a0e8b1b02231c",
+                  "scripts/guard-due.ps1":  "ecd4025dd50207388e94a09430f07c697e6a86a90c6cc30eaef0e8670d89cdb1",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -124,7 +127,7 @@
                   "scripts/night-window-hold.ps1":  "7054a05a67c1f83d2da635dd6fadcc69b55786e1930b1b4e7bf2450bbe181123",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "e5ec8f9b7a417675ba0c38aa9c33d1368c2e9c412923f754ada2708170b6ce77",
+                  "scripts/parity-tasks.ps1":  "302672aef5c05e2eac0612a0fc93c746cd1c64ce4f6e8d0a904292a986fba4b9",
                   "scripts/perf-baseline.ps1":  "1f41e5ac231c0694073dc794129defd4c87ace3c81009d5b0e4209ac6d0d92f5",
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/perf-gl-thread-cost.ps1":  "9fb00058eeae4644f7c202cc742d58ff66970bf82d7d24cc41f28ad58d202528",

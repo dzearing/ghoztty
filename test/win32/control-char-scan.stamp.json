@@ -1,14 +1,14 @@
 {
     "guard":  "control-char-scan",
     "script":  "test/win32/control-char-scan.ps1",
-    "generated":  "2026-11-20T07:28:16-08:00",
-    "commit":  "7c28e92b1",
+    "generated":  "2026-12-16T13:03:28-08:00",
+    "commit":  "65d5189ea6",
     "uncommitted":  [
-
+                        "scripts/githooks/pre-commit"
                     ],
     "files":  {
                   "scripts/control-char-scan.ps1":  "a05f37ebf02bb8fb5bfdf123e54ee2a25488a7c25a6d46be7f29730ac8c2753f",
-                  "scripts/githooks/pre-commit":  "e02c6918ce8e6ae30f3e627de81fc74fe7e1990f9e18b9919ca819d50bd0b2c2",
+                  "scripts/githooks/pre-commit":  "0295847edd156df6d22b0cae4847cfb4cdd49c0c5654db2cac6e5218210aac71",
                   "scripts/lib/EscapeDamage.ps1":  "87c096ced08379d50c3dbabbd65bcf6596c2812039dde1e4d00d66943a0baa84",
                   "test/win32/control-char-scan.ps1":  "70a206b8794ccbf250ac349adbb5a2303e850c9370117b31afbad1541c9692a9"
               },
