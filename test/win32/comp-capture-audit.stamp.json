@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-15T20:43:38-08:00",
-    "commit":  "53a32f062c",
+    "generated":  "2026-12-15T21:27:15-08:00",
+    "commit":  "f1a7cdfd44",
     "uncommitted":  [
-                        "test/win32/acceptance-parallel.ps1"
+                        "test/win32/remote-cwd-follow.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -423,7 +423,7 @@
                   "test/win32/release-artifacts.ps1":  "b689007fe0ca5c2f86177bdd76bee872b6feb14ad631f4c36e9c7f4385362114",
                   "test/win32/release-parity.ps1":  "92babe2c0e154c766dd02f9578073f6a04ec281ee706aa8a8dc83c505d579f9f",
                   "test/win32/release-symbols.ps1":  "6b0c36edb27781bd1d45c70efd5d7a751505e37f1ba17f959756dfa97dc8c383",
-                  "test/win32/remote-cwd-follow.ps1":  "321a7f5001288ccde0fdb0f3045e43e50a0818d4cdb2cdd56c1a2285502bc100",
+                  "test/win32/remote-cwd-follow.ps1":  "e5ecd6ea914de7e5cc4339d4e1c51e0207b71e6fd27c1f172cbc5a6e0e781165",
                   "test/win32/remote-disconnect.ps1":  "738c0d4f3f3ae9cfda297db9620a47d6428813006c3234862811a4ac32f49176",
                   "test/win32/remote-effects.ps1":  "8d7891b2f3cc9c874d19063cdb28864ebb6139db5e98d26ab1c2597e673f33bc",
                   "test/win32/remote-inherit.ps1":  "cb02f4bc600faae64261ef347d2a4d640c68a4021a92d5345a028540b1682b1f",
