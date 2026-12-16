@@ -247,6 +247,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pr-health.stamp.json'
         Covers = @(
             'scripts\pr-health.ps1',
+            # T3373: the timeout path's tree kill.
+            'scripts\lib\ProcessTree.ps1',
             'test\win32\pr-health.ps1'
         )
     },
@@ -3914,6 +3916,8 @@ $GuardTable = @(
             'scripts\upgrade-ghoztty-windows.ps1',
             'scripts\launch-upgrade.ps1',
             'scripts\delivery-version.ps1',
+            # T3373: the version probe's timeout kill (B24/B25).
+            'scripts\lib\ProcessTree.ps1',
             'test\win32\upgrade-staleness.ps1',
             # T1098: section E is what raised a system-modal dialog for as long
             # as it existed, and E23 is the arm that would now catch it.
@@ -5895,6 +5899,8 @@ $GuardTable = @(
         Covers = @(
             'scripts\acceptance-parallel.ps1',
             'scripts\lib\AcceptanceParallel.ps1',
+            # T3373: Stop-ApProcessTree moved here; section J proves it.
+            'scripts\lib\ProcessTree.ps1',
             'scripts\lib\InputDesktopExceptions.ps1',
             'test\win32\lib\ForegroundAudit.ps1',
             'scripts\lib\AcceptanceFresh.ps1',

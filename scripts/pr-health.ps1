@@ -88,6 +88,11 @@ param(
 
     [int]$TimeoutSeconds = 20,
 
+    # The tree killer the timeout path runs. Defaults to taskkill.exe; the
+    # acceptance harness plants one that fails the way taskkill does (C8 of
+    # test\win32\pr-health.ps1, T3373).
+    [string]$TreeKillExe,
+
     # A PR with no activity for this many days is STALLED.
     [int]$StaleDays = 3,
 
@@ -101,6 +106,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+
+# The timeout path's tree kill, which reports a failed kill instead of throwing
+# under the Stop above (T3373).
+. (Join-Path $PSScriptRoot 'lib\ProcessTree.ps1')
+if ($TreeKillExe) { $script:ApTreeKillExe = $TreeKillExe }
 
 $nowUtc = if ($Now) { ([datetime]::Parse($Now, [Globalization.CultureInfo]::InvariantCulture)).ToUniversalTime() } else { (Get-Date).ToUniversalTime() }
 
@@ -153,10 +163,14 @@ function Invoke-GhBounded([string[]]$argList) {
         # inherited output handles open, and whoever is reading THIS script's
         # output then waits for the child anyway - which is the overrun the
         # deadline exists to cut off (C7 of test\win32\pr-health.ps1).
-        # Process.Kill(true) is .NET Core only; PS 5.1 has taskkill.
-        & taskkill.exe /T /F /PID $p.Id *> $null
-        try { if (-not $p.HasExited) { $p.Kill() } } catch { }
-        return @{ Ok = $false; Why = "GitHub did not answer within ${TimeoutSeconds}s"; Out = '' }
+        # Process.Kill(true) is .NET Core only; PS 5.1 has taskkill, and a bare
+        # `& taskkill` THROWS under this script's Stop when the kill fails or
+        # the child exits in the gap (T3373) - so it goes through the shared
+        # killer, which reports instead and still stops what it can.
+        $kill = Stop-ApProcessTree -Process $p
+        $why = "GitHub did not answer within ${TimeoutSeconds}s"
+        if (-not $kill.Ok) { $why += " (tree kill: $($kill.Message))" }
+        return @{ Ok = $false; Why = $why; Out = '' }
     }
     # The exit is in; give the readers a moment to drain what the process wrote.
     [void]$outTask.Wait(5000)

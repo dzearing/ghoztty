@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-15T23:23:35-08:00",
-    "commit":  "2664017784",
+    "generated":  "2026-12-15T23:39:55-08:00",
+    "commit":  "48a0005650",
     "uncommitted":  [
 
                     ],
@@ -1699,7 +1699,7 @@
                   "test/win32/pixel-oracle-audit.ps1":  "1af4585a75c0eba82c2b7dcb88ab4a8c4f1cd1e75db5624afd0bbb2bb51ab163",
                   "test/win32/pixel-scan.ps1":  "ed2e640f16766b9a4cd8048505c14c050e5d9bbb8e0bb8b908e53783ab411846",
                   "test/win32/plain-child-strip-fill.ps1":  "7ef3ca5059da955cb1a0f6fdb4e54c32c32901c3fd643a5832061bea60ed646d",
-                  "test/win32/pr-health.ps1":  "90d12cddbdc5252db6def47f05eb54527c74c9da86af4528a6f687af5db1997f",
+                  "test/win32/pr-health.ps1":  "0479c3eb62b0c0ef8cd92eaef3c3e4ab5d5352bfcfb74384ab2b35cff414e5fe",
                   "test/win32/printclient-audit.ps1":  "3d19126472553843aff29a82b254fca49acb0acc969880291acd996ab055f935",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a",
                   "test/win32/process-census.ps1":  "f1dde707571bd86c0e870323c9da987896b419d6ebbdc5fe5779bd5364053e51",
@@ -1877,7 +1877,7 @@
                   "test/win32/update-target-guard.ps1":  "974f769665137f3b098d25bde89298dc26146f6077d0f1427420ff490fbcbd1e",
                   "test/win32/upgrade-no-fork.ps1":  "9812b7ca0c2b022741c18885aaa8a110578379341fe8e895453394be4b0581ac",
                   "test/win32/upgrade-resume-readiness.ps1":  "e5957b091de230bdc31d0899be7e58f5d258658c578513d707d121c696ab01a0",
-                  "test/win32/upgrade-staleness.ps1":  "1c1285e7ad8c4e5f8e4c54a4f2f07fdf601cffc4f7951f93867e7707f440edec",
+                  "test/win32/upgrade-staleness.ps1":  "15865bc5780aba16b7b051b93075fbf060aa8c146bdd1d20a7056565174e332c",
                   "test/win32/upstream-remote.ps1":  "483ebecd3ff0e427c13addaa2c1afe0e2229e27778ad080d365e3868e7f6c2c4",
                   "test/win32/upstream-stage.ps1":  "18d15337939a38f04528f533b73e5e578d73bfab95254d3a31e133030b8a485e",
                   "test/win32/url-scheme.ps1":  "fc20d88140ed451b9a739a08d03c92be313a3b4076781691d46944fc4bed2355",

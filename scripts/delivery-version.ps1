@@ -31,6 +31,10 @@
 #     the same 12-hours-old sha because both had dialed the same installed
 #     release. The bake was correct the whole time. See `Get-CommitFromVersionText`.
 
+# The probe's timeout path kills the cmd.exe -> binary tree through the shared
+# killer, which reports a failed kill instead of throwing (T3373).
+. (Join-Path $PSScriptRoot 'lib\ProcessTree.ps1')
+
 # The short hash out of a `+version` payload. Pure: no process, no filesystem.
 #
 # Anchors on the `- version:` line rather than scanning the whole document,
@@ -332,10 +336,15 @@ function Invoke-GhozttyVersionText {
         $null = $p.Handle
         if (-not $p.WaitForExit($TimeoutSec * 1000)) {
             # /T: the answer is written by a GRANDCHILD (cmd.exe -> the binary),
-            # so killing cmd alone leaves whatever wedged still wedged.
-            & taskkill.exe /T /F /PID $p.Id *> $null
-            Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-            return @{ Text = ''; Why = "$VersionArg hung past ${TimeoutSec}s"; NotExecutable = $false }
+            # so killing cmd alone leaves whatever wedged still wedged. Through
+            # Stop-ApProcessTree, never a bare taskkill (T3373): taskkill's
+            # "could not be terminated" / "not found" stderr becomes an
+            # ErrorRecord that throws under a caller's Stop, and the catch below
+            # would then answer "probe threw" instead of the timeout.
+            $kill = Stop-ApProcessTree -Process $p
+            $why = "$VersionArg hung past ${TimeoutSec}s"
+            if (-not $kill.Ok) { $why += " (tree kill: $($kill.Message))" }
+            return @{ Text = ''; Why = $why; NotExecutable = $false }
         }
         $t = if (Test-Path -LiteralPath $out) { Get-Content -LiteralPath $out -Raw } else { '' }
         if ($t) { return @{ Text = $t; Why = ''; NotExecutable = $false } }

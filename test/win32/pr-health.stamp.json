@@ -1,14 +1,21 @@
 {
     "guard":  "pr-health",
     "script":  "test/win32/pr-health.ps1",
-    "generated":  "2026-10-22T14:37:49-07:00",
-    "commit":  "1bd691480",
+    "generated":  "2026-12-15T23:33:32-08:00",
+    "commit":  "48a0005650",
     "uncommitted":  [
+                        "scripts/lib/ProcessTree.ps1",
                         "scripts/pr-health.ps1",
                         "test/win32/pr-health.ps1"
                     ],
     "files":  {
-                  "scripts/pr-health.ps1":  "a37d7a44dda98ec8650d3c0f65015f255956c3c2e5c1f1535a767aaa7a65184a",
-                  "test/win32/pr-health.ps1":  "90d12cddbdc5252db6def47f05eb54527c74c9da86af4528a6f687af5db1997f"
-              }
+                  "scripts/lib/ProcessTree.ps1":  "ac3f2ad59dc86b6bd1f26ea09eeecb7aade7d0b8d247af3fed29e2f727f1b97e",
+                  "scripts/pr-health.ps1":  "a6cb934b7e0bdc601fbcea40467fc5c80c76793a89f222634f44e90b378c6d6d",
+                  "test/win32/pr-health.ps1":  "0479c3eb62b0c0ef8cd92eaef3c3e4ab5d5352bfcfb74384ab2b35cff414e5fe"
+              },
+    "code":  {
+                 "scripts/lib/ProcessTree.ps1":  "code1:78d470dfbf44f88da42ee0814651fe57215edb711eca5d515e2a01cb8421a55b",
+                 "scripts/pr-health.ps1":  "code1:4eda59c654ec3ea3715f53a1ff888132d92b0d59939455d5a59c225cea00d4c1",
+                 "test/win32/pr-health.ps1":  "code1:3876916f36d235c59b07f093eb0be86c18a8ab5f4ca8cd272b269048ad54e456"
+             }
 }

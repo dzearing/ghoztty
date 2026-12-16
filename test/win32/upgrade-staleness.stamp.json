@@ -1,23 +1,27 @@
 {
     "guard":  "upgrade-staleness",
     "script":  "test/win32/upgrade-staleness.ps1",
-    "generated":  "2026-11-23T18:16:46-08:00",
-    "commit":  "d7c3c6cea",
+    "generated":  "2026-12-15T23:33:54-08:00",
+    "commit":  "48a0005650",
     "uncommitted":  [
-                        "test/win32/lib/ModalSweep.ps1"
+                        "scripts/delivery-version.ps1",
+                        "scripts/lib/ProcessTree.ps1",
+                        "test/win32/upgrade-staleness.ps1"
                     ],
     "files":  {
-                  "scripts/delivery-version.ps1":  "0e13b53aff9be9cf6c7c4c35cbe4fc3293dccf5fef434bef769806b966eb62ce",
+                  "scripts/delivery-version.ps1":  "24e7fdb74af0bc49947fd1ee97497e9a280a916864353a627a2a524a13f59ad1",
                   "scripts/launch-upgrade.ps1":  "cdac13e044f5b31ec2346cbd23556ea45ddf937972e033f56f7a6451ffbaaaa1",
+                  "scripts/lib/ProcessTree.ps1":  "ac3f2ad59dc86b6bd1f26ea09eeecb7aade7d0b8d247af3fed29e2f727f1b97e",
                   "scripts/upgrade-ghoztty-windows.ps1":  "83fc5645440aeb390dc05c1cb432420dcd136a1833af441aa0cbb2ad2fe6c40c",
                   "test/win32/lib/ModalSweep.ps1":  "184e9a43cb648802d31d9915603162177988b9a525ce16c2b06166e600e3955b",
-                  "test/win32/upgrade-staleness.ps1":  "1c1285e7ad8c4e5f8e4c54a4f2f07fdf601cffc4f7951f93867e7707f440edec"
+                  "test/win32/upgrade-staleness.ps1":  "15865bc5780aba16b7b051b93075fbf060aa8c146bdd1d20a7056565174e332c"
               },
     "code":  {
-                 "scripts/delivery-version.ps1":  "code1:88e7bb5a78fb3d5e61cd5a9f8d2b23b30c2c173c6d53b940682293fe4b9340b2",
+                 "scripts/delivery-version.ps1":  "code1:8586f1b810d663ecedaa4ad402c93207536b7f2179aef75a6d12c7e6e7c422ef",
                  "scripts/launch-upgrade.ps1":  "code1:bafd3732a4b148f497466a6a7215616df33652dfe4755e2aae4a986da0f32f9d",
+                 "scripts/lib/ProcessTree.ps1":  "code1:78d470dfbf44f88da42ee0814651fe57215edb711eca5d515e2a01cb8421a55b",
                  "scripts/upgrade-ghoztty-windows.ps1":  "code1:c15cf4ced2767c9f61f0972cf45c723af9dc3c2ce708d75e9d02018f8e1d30f6",
                  "test/win32/lib/ModalSweep.ps1":  "code1:71df8ff1afe46fc40580757464ad29c474fdf4cf7a4d9428cb32a096e2b29d6d",
-                 "test/win32/upgrade-staleness.ps1":  "code1:ef6a0f85dc38389813e4e593801786cdc4217ed20919cab327dfa75ffa4bfdeb"
+                 "test/win32/upgrade-staleness.ps1":  "code1:399ab1a03a28a11511831a705da1c61b03b383057928d3225997a8c1b2d9a20a"
              }
 }

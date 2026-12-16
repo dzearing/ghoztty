@@ -579,6 +579,26 @@ $muteAgain = Invoke-GhozttyVersionText -Exe $mute
 Assert "B23 a .cmd is still probed rather than rejected as not-a-PE" `
     (-not [bool]$muteAgain.NotExecutable)
 
+# T3373: the probe's timeout path used to run a bare taskkill, whose stderr
+# ("could not be terminated", or "not found" when the child exits in the gap)
+# THROWS under a caller's Stop - and the probe's catch then answered "probe
+# threw" instead of the timeout. The planted killer fails the way taskkill
+# does and kills nothing, so the fallback is what stops the hung child.
+$hangCmd = Join-Path $root 'hang.cmd'
+[IO.File]::WriteAllText($hangCmd, "@ping -n 31 127.0.0.1 >nul`r`n")
+$killStub = Join-Path $root 'kill-fails.cmd'
+[IO.File]::WriteAllText($killStub, "@echo off`r`necho ERROR: The process with PID 4242 (child process of PID 4141) could not be terminated. 1>&2`r`nexit /b 1`r`n")
+$prevKiller = $script:ApTreeKillExe
+$script:ApTreeKillExe = $killStub
+$hangSw = [Diagnostics.Stopwatch]::StartNew()
+try { $hung = & { $ErrorActionPreference = 'Stop'; Invoke-GhozttyVersionText -Exe $hangCmd -TimeoutSec 2 } }
+finally { $script:ApTreeKillExe = $prevKiller }
+$hangSw.Stop()
+Assert "B24 a hung probe whose tree kill fails answers the timeout, naming the kill failure (why=$($hung.Why))" `
+    ($hung.Why -match 'hung past 2s \(tree kill: ERROR: .*could not be terminated' -and $hung.Why -notmatch 'probe threw')
+Assert "B25 and the fallback still stops the hung child inside the budget (took $([int]$hangSw.Elapsed.TotalSeconds)s)" `
+    ($hangSw.Elapsed.TotalSeconds -lt 15)
+
 # ============================================================================
 "== C: launch-upgrade.ps1 refuses a stale staging prefix"
 # ============================================================================

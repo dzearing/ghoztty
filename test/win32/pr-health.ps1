@@ -215,6 +215,18 @@ try {
     Assert 'C6 a GitHub slower than the budget is UNKNOWN' ($r.Lines[-1] -match '^PR HEALTH UNKNOWN .*did not answer within 2s') "last=$($r.Lines[-1])"
     Assert 'C7 and the call comes back inside the budget, not after the stub' ($r.Seconds -lt 15) ("took {0:N1}s" -f $r.Seconds)
 
+    # T3373: a tree kill that FAILS (taskkill's "could not be terminated", or
+    # "not found" when gh exits in the gap) used to throw under the script's
+    # Stop, so the timeout answer became a crash. The planted killer kills
+    # nothing and says so on stderr, the way taskkill does.
+    $killMark = Join-Path $sandbox 'kill.ran'
+    $badKill = Write-Fixture 'kill-fails.cmd' ("@echo off`r`necho ran>`"$killMark`"`r`necho ERROR: The process with PID 4242 (child process of PID 4141) could not be terminated. 1>&2`r`nexit /b 1`r`n")
+    $r = Invoke-Subject @('-GhExe', $slowStub, '-TimeoutSeconds', '2', '-TreeKillExe', $badKill)
+    Assert 'C8 a tree kill that fails still answers UNKNOWN, did not answer, naming the kill failure' `
+        ((Test-Path -LiteralPath $killMark) -and $r.Lines[-1] -match '^PR HEALTH UNKNOWN .*did not answer within 2s.*tree kill: ERROR: .*could not be terminated' -and $r.Code -eq 0) `
+        "ran=$(Test-Path -LiteralPath $killMark) code=$($r.Code) last=$($r.Lines[-1])"
+    Assert 'C9 and the fallback still stops the stub, so the call returns inside the budget' ($r.Seconds -lt 15) ("took {0:N1}s" -f $r.Seconds)
+
     # =====================================================================
     Say ''
     Say 'D - wiring'
