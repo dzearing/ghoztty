@@ -58,6 +58,7 @@ const relay_perf = @import("relay_perf.zig");
 const agent_lineage = @import("../agent_lineage.zig");
 const pty_job_name = @import("../pty_job_name.zig");
 const read_coalesce = @import("../../termio/read_coalesce.zig");
+const conpty_exit_gate = @import("../../termio/conpty_exit_gate.zig");
 
 /// On Windows the OS-specific arms reach `ReadFile`/`WriteFile`/`TerminateProcess`
 /// straight from `std.os.windows` — the same kernel32 surface the smoke uses.
@@ -406,6 +407,18 @@ pub const PtyChild = struct {
     mutex: std.Thread.Mutex = .{},
     reaped: bool = false,
     exit_code: ?i64 = null,
+    /// Windows exit gate (T3360; the T3383 rule, `termio/conpty_exit_gate.zig`).
+    /// conhost paints a fast child's last screen ~50-100 ms AFTER the process
+    /// handle signals, so reporting the exit at once let the holder frame EXIT
+    /// ahead of that paint: a `-e` pane lost its final output (`[split word`
+    /// with no `s]`, or nothing at all) above the "Process exited" line.
+    /// `read_activity` / `read_painted` are written by the reader thread;
+    /// `exit_seen_ms` / `exit_quiet_*` belong to `tryWait` under `mutex`.
+    read_activity: std.atomic.Value(u64) = .init(0),
+    read_painted: std.atomic.Value(bool) = .init(false),
+    exit_seen_ms: ?i64 = null,
+    exit_quiet_snapshot: u64 = 0,
+    exit_quiet_since_ms: i64 = 0,
     /// Set once `terminate` has run; makes it idempotent and tells the reader to
     /// stop (it also unblocks on master EOF when the slave side is gone).
     closed: bool = false,
@@ -541,6 +554,14 @@ pub const PtyChild = struct {
             };
             read_meter.stop(read_t);
             if (n == 0) break; // EOF: child gone
+            // Feed the exit gate BEFORE the sink runs (T3360): a batch counted
+            // here restarts the gate's quiet tick, so the exit cannot be
+            // reported while these bytes are still on their way to the ring.
+            if (is_windows) {
+                if (!self.read_painted.load(.monotonic) and conpty_exit_gate.isPaint(buf[0..n]))
+                    self.read_painted.store(true, .release);
+                _ = self.read_activity.fetchAdd(n, .release);
+            }
             read_meter.wake();
             self.mutex.lock();
             const sink = self.sink;
@@ -814,6 +835,26 @@ pub const PtyChild = struct {
             // signalled (exited); WAIT_TIMEOUT means still running.
             const status = windows.kernel32.WaitForSingleObject(self.pid, 0);
             if (status != windows.WAIT_OBJECT_0) return null; // still running
+            // Exited - but hold the answer until conhost has painted the last
+            // screen and gone quiet, bounded at 1 s (T3360, the agent side of
+            // T3383). "Still running" a little longer is the whole cost: every
+            // caller polls, and terminating an exited process is a no-op.
+            const now = std.time.milliTimestamp();
+            const activity = self.read_activity.load(.acquire);
+            if (self.exit_seen_ms == null) {
+                self.exit_seen_ms = now;
+                self.exit_quiet_snapshot = activity;
+                self.exit_quiet_since_ms = now;
+            } else if (activity != self.exit_quiet_snapshot) {
+                self.exit_quiet_snapshot = activity;
+                self.exit_quiet_since_ms = now;
+            }
+            if (!conpty_exit_gate.shouldFireAt(
+                now,
+                self.exit_seen_ms.?,
+                self.exit_quiet_since_ms,
+                self.read_painted.load(.acquire),
+            )) return null;
             var exit_code: windows.DWORD = 0;
             if (windows.kernel32.GetExitCodeProcess(self.pid, &exit_code) == 0)
                 return null;

@@ -29,6 +29,19 @@ pub fn shouldFire(snapshot: u64, activity: u64, ticks: u32, painted: bool) bool 
     return painted and activity == snapshot;
 }
 
+/// The same rule for a caller that polls at its own cadence rather than on
+/// this module's tick (T3360: the session agent's `PtyChild.tryWait`, asked
+/// by a holder's exit poller and by the store's sweep). Times are
+/// milliseconds on one clock: `exit_seen_ms` is when the process was first
+/// seen exited, `quiet_since_ms` is when pty output last moved (or the exit,
+/// if it has not moved since). Fires once conhost has painted and output
+/// has been quiet for a full `poll_ms`, or `max_ticks * poll_ms` after the
+/// exit was seen.
+pub fn shouldFireAt(now_ms: i64, exit_seen_ms: i64, quiet_since_ms: i64, painted: bool) bool {
+    if (now_ms - exit_seen_ms >= max_ticks * poll_ms) return true;
+    return painted and now_ms - quiet_since_ms >= poll_ms;
+}
+
 /// True when a batch read from the pty counts as conhost having painted:
 /// anything but an empty read or the mode preamble below.
 pub fn isPaint(bytes: []const u8) bool {
@@ -65,6 +78,19 @@ test "shouldFire waits for a paint, then for quiet" {
     // Out of patience fires whatever the state.
     try testing.expect(shouldFire(5, 9, max_ticks, false));
     try testing.expect(shouldFire(5, 5, max_ticks, false));
+}
+
+test "shouldFireAt: a fast exit waits for the late paint, then for quiet (T3360)" {
+    const testing = std.testing;
+    // Exit seen at 1000, nothing painted yet, long past one tick: hold.
+    try testing.expect(!shouldFireAt(1200, 1000, 1000, false));
+    // The paint landed at 1180; at 1200 it is not yet a tick old: hold.
+    try testing.expect(!shouldFireAt(1200, 1000, 1180, true));
+    // A full tick of quiet after the paint: fire.
+    try testing.expect(shouldFireAt(1230, 1000, 1180, true));
+    // Out of patience fires whatever the state.
+    try testing.expect(shouldFireAt(1000 + max_ticks * poll_ms, 1000, 1999, false));
+    try testing.expect(!shouldFireAt(1000 + max_ticks * poll_ms - 1, 1000, 1000, false));
 }
 
 test "isModePreambleOnly recognises conhost's startup preamble" {

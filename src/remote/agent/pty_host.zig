@@ -401,7 +401,12 @@ const win = struct {
                 log.info("shell exited with code {d}", .{code});
                 break;
             }
-            if (shell == null) std.Thread.sleep(200 * std.time.ns_per_ms);
+            // With a handle, reaching here means the shell HAS exited and
+            // `tryWait` is holding the answer until conhost's last paint has
+            // landed (T3360; at most 1 s). The handle stays signalled, so the
+            // wait above returns at once: poll on the gate's own scale instead
+            // of spinning.
+            std.Thread.sleep(if (shell == null) 200 * std.time.ns_per_ms else 10 * std.time.ns_per_ms);
         }
         // Linger: give a (re)connecting owner time to collect the exit; an
         // abandoned holder must not idle forever. Delivered exits are ended
