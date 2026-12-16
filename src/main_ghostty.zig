@@ -13,6 +13,7 @@ const cli = @import("cli.zig");
 const log_stamp = @import("os/log_stamp.zig");
 const log_rotate = @import("os/log_rotate.zig");
 const log_gate = @import("os/log_gate.zig");
+const stderr_sink = @import("os/stderr_sink.zig");
 const renderer = @import("renderer.zig");
 const apprt = @import("apprt.zig");
 
@@ -62,6 +63,9 @@ extern "kernel32" fn SetStdHandle(nStdHandle: std.os.windows.DWORD, hHandle: std
 
 pub fn main() !MainReturn {
     redirectStderrForTest();
+    // T3378: a Debug process whose stderr cannot take a write retires it to
+    // NUL now, before a direct stderr writer recurses through std.
+    stderr_sink.probe();
 
     // We first start by initializing our global state. This will setup
     // process-level state we need to run the terminal. The reason we use
@@ -497,8 +501,20 @@ fn logFn(
         // skip if we are not logging to stderr
         if (!state.logging.stderr) break :stderr;
 
-        if (comptime builtin.os.tag == .windows and builtin.mode == .Debug) {
-            if (test_stderr) |h| _ = SetStdHandle(std.os.windows.STD_ERROR_HANDLE, h);
+        // T3378: on Windows the leg writes through `stderr_sink`, never
+        // std's file writer. std's WriteFile sends an error it does not map
+        // to `unexpectedError`, which in Debug prints to stderr - the handle
+        // that just failed - and recurses until the stack is gone. The sink
+        // fails as a value, and the first failure retires stderr (pointed at
+        // NUL) for the rest of the process.
+        if (comptime builtin.os.tag == .windows) {
+            if (comptime builtin.mode == .Debug) {
+                if (test_stderr) |h| {
+                    if (!stderr_sink.isRetired()) _ = SetStdHandle(std.os.windows.STD_ERROR_HANDLE, h);
+                }
+            }
+            stderr_sink.logLine(level, scope, format, args);
+            break :stderr;
         }
 
         // Lock so we are thread-safe
@@ -605,6 +621,9 @@ test {
     _ = @import("os/log_stamp.zig");
     _ = @import("os/log_rotate.zig");
     _ = @import("os/log_gate.zig");
+    // T3378: the Windows stderr leg that retires a broken stderr instead of
+    // recursing through std's Debug-mode unexpectedError.
+    _ = @import("os/stderr_sink.zig");
 
     // The exit ledger's line format and dangling-run audit (T1686): pure text
     // handling, reached only through the win32 apprt, so pull it in explicitly

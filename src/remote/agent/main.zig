@@ -113,6 +113,7 @@
 
 const std = @import("std");
 const thread_stack = @import("../../os/thread_stack.zig");
+const stderr_sink = @import("../../os/stderr_sink.zig");
 const builtin = @import("builtin");
 const Allocator = std.mem.Allocator;
 const posix = std.posix;
@@ -197,6 +198,10 @@ pub fn main() !void {
     // removes the "ignore" entry without disturbing the graceful-stop handler
     // registered later (`startConsoleCtrlWatcher`).
     if (builtin.os.tag == .windows) _ = SetConsoleCtrlHandler(null, std.os.windows.FALSE);
+
+    // T3378: a Debug agent whose stderr cannot take a write (a harness's pipe
+    // whose reader left) retires it to NUL before std's WriteFile recurses.
+    stderr_sink.probe();
 
     // The agent is windowless and long-lived, which is the shape Windows 11
     // puts in efficiency mode of its own accord - E-cores at a reduced clock.

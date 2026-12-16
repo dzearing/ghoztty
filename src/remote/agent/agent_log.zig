@@ -26,6 +26,7 @@ const std = @import("std");
 const builtin = @import("builtin");
 const log_rotate = @import("../../os/log_rotate.zig");
 const log_stamp = @import("../../os/log_stamp.zig");
+const stderr_sink = @import("../../os/stderr_sink.zig");
 const agent_lineage = @import("../agent_lineage.zig");
 
 pub const file_name = "agent.log";
@@ -90,6 +91,12 @@ pub fn logFn(
         // Debug lines stay on stderr: they are the expensive, chatty ones,
         // and the file is the durable record of what went wrong, not a trace.
         if (level != .debug) writeFile(level, scope, format, args);
+        // T3378: stderr through the sink, not `std.log.defaultLog` - std's
+        // WriteFile hands an unmapped error to `unexpectedError`, which in
+        // Debug prints to the stderr that just failed until the stack is
+        // gone. Same line format; a dead stderr is retired to NUL instead.
+        stderr_sink.logLine(level, scope, format, args);
+        return;
     }
     std.log.defaultLog(level, scope, format, args);
 }
