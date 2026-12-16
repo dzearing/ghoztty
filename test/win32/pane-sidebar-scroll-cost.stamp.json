@@ -1,15 +1,15 @@
 {
     "guard":  "pane-sidebar-scroll-cost",
     "script":  "test/win32/pane-sidebar-scroll-cost.ps1",
-    "generated":  "2026-12-10T21:50:55-08:00",
-    "commit":  "a601b93a3a",
+    "generated":  "2026-12-15T16:56:21-08:00",
+    "commit":  "84d72894c5",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_outline.zig":  "152599d90d6e3043f489feb406d36848f4b671a692bcdfd6dbb52e09254d345d",
                   "src/apprt/win32/pane_sidebar_scroll.zig":  "5c22042b3aad04f7bd318563a8daff052eb7b99eabbc62b4cd50663af9fd0527",
-                  "src/apprt/win32/PaneSidebar.zig":  "53f7d265c79557de16464cb695c314a8c8ce1fdc7145360d1f04dfd005c08c22",
+                  "src/apprt/win32/PaneSidebar.zig":  "d30d122611065e7d8005f8df0c5a04c24c19667a3471d2f6d7695c7693a2e7a3",
                   "test/win32/pane-sidebar-scroll-cost.ps1":  "54fe9148b9aa52da0c348fcd563f30f5f90cefa9cdc097988d038f4c9a9c644a"
               },
     "code":  {

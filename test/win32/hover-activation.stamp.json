@@ -1,16 +1,16 @@
 {
     "guard":  "hover-activation",
     "script":  "test/win32/hover-activation.ps1",
-    "generated":  "2026-12-14T08:51:36-08:00",
-    "commit":  "4b676a249e",
+    "generated":  "2026-12-15T16:59:38-08:00",
+    "commit":  "84d72894c5",
     "uncommitted":  [
-                        "test/win32/hover-activation.ps1"
+                        "src/apprt/win32/PaneSidebar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/activation_trace.zig":  "2750276265c391ccf3df1a785ba07e9b65c23a406290ea332179054e0c260aa1",
                   "src/apprt/win32/BannerOverlay.zig":  "922423df350328a69399e4169f1f55e6c9a8dd7ebbd2387b11b90ca7569ff23f",
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
-                  "src/apprt/win32/PaneSidebar.zig":  "53f7d265c79557de16464cb695c314a8c8ce1fdc7145360d1f04dfd005c08c22",
+                  "src/apprt/win32/PaneSidebar.zig":  "d30d122611065e7d8005f8df0c5a04c24c19667a3471d2f6d7695c7693a2e7a3",
                   "src/apprt/win32/Scrollbar.zig":  "192197a0530e29b3c7981263b35b194000a3bee8b87e9a35302242921386b513",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",

@@ -9150,6 +9150,19 @@ $GuardTable = @(
             'test\win32\pane-sidebar-hue.ps1'
         )
     },
+    # A sidebar row's text lifted onto its icon's middle (T4378): the
+    # letters' middle within 1 px of the icon's, at rest, busy, after
+    # switches, a resize and a hover, in single-window mode.
+    [pscustomobject]@{
+        Name   = 'pane-sidebar-icon-align'
+        Script = 'test\win32\pane-sidebar-icon-align.ps1'
+        Stamp  = 'test\win32\pane-sidebar-icon-align.stamp.json'
+        Covers = @(
+            'src\apprt\win32\PaneSidebar.zig',
+            'src\apprt\win32\pane_sidebar.zig',
+            'test\win32\pane-sidebar-icon-align.ps1'
+        )
+    },
     # The quick terminal's slide on DWM (T2766): a slider thread carries it
     # through a stalled UI thread, lands it uncloaked with the host down, and
     # drops a stale answer after a reversal; the stepped arm is the control.

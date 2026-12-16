@@ -629,7 +629,53 @@ pub const outline_step_dip: f32 = chevron_dip + chevron_gap_dip;
 pub const TextMetrics = struct {
     title_h: i32,
     caption_h: i32,
+    /// How far a line's capitals sit below the middle of its line box, in px
+    /// (`opticalDrop`), for the title and the caption fonts (T4378). A row's
+    /// icon is centred on its line; its text is lifted by this much so the
+    /// letters' middle lands there too.
+    title_drop: i32 = 0,
+    caption_drop: i32 = 0,
 };
+
+/// How many px a line's letters sit below the middle of its line box (T4378).
+/// `DrawText`'s `DT_VCENTER` centres the whole line box, ascent plus descent,
+/// and Segoe UI keeps a deep descent, so the letters read lower than an icon
+/// centred on the same line - most of all a title with no tall letters
+/// ("gamma"), which is why the user saw the icon "sometimes" sit above its
+/// title. The letters' middle is taken halfway between the capitals' middle
+/// and the lower case's (`cap` and `x` are their ink heights above the
+/// baseline), since a title is mixed case. `ascent` and `height` are the
+/// font's `tmAscent` / `tmHeight`. Zero when the metrics are unusable or the
+/// face needs no lift; never more than a quarter of the line.
+pub fn opticalDrop(ascent: i32, height: i32, cap: i32, x: i32) i32 {
+    if (height <= 0 or ascent <= 0 or ascent > height) return 0;
+    if (cap <= 0 or cap > ascent or x <= 0 or x > cap) return 0;
+    // Four times over, to stay in integers:
+    // 4 * (ascent - (cap + x) / 4) - 2 * height.
+    const quad = 4 * ascent - cap - x - 2 * height;
+    if (quad <= 0) return 0;
+    return @min(@divTrunc(quad + 2, 4), @divTrunc(height, 4));
+}
+
+test "pane_sidebar: a Segoe UI line's letters sit below its box's middle by the drop (T4378)" {
+    // Segoe UI at 16 px (2048 units/em: ascent 2210, descent 514, cap 1434,
+    // x 1024): ascent 17, height 21, cap 11, x 8 -> the letters' middle
+    // 12.25 from the top, the box's 10.5: 1.75 rounds to 2.
+    try testing.expectEqual(@as(i32, 2), opticalDrop(17, 21, 11, 8));
+    // 150%: ascent 26, height 32, cap 17, x 12 -> 18.75 vs 16: 3.
+    try testing.expectEqual(@as(i32, 3), opticalDrop(26, 32, 17, 12));
+    // A face whose letters already sit mid-box needs none, and one whose
+    // letters sit high is never pushed down.
+    try testing.expectEqual(@as(i32, 0), opticalDrop(15, 20, 10, 10));
+    try testing.expectEqual(@as(i32, 0), opticalDrop(12, 20, 10, 8));
+    // Garbage in (a failed measurement): no drop, and never past a quarter line.
+    try testing.expectEqual(@as(i32, 0), opticalDrop(0, 20, 10, 8));
+    try testing.expectEqual(@as(i32, 0), opticalDrop(17, 21, 0, 8));
+    try testing.expectEqual(@as(i32, 0), opticalDrop(17, 21, 11, 0));
+    try testing.expectEqual(@as(i32, 0), opticalDrop(17, 21, 8, 11));
+    try testing.expectEqual(@as(i32, 0), opticalDrop(25, 21, 11, 8));
+    try testing.expectEqual(@as(i32, 10), opticalDrop(40, 40, 2, 1));
+}
 
 pub const Layout = struct {
     mode: Mode = .hidden,

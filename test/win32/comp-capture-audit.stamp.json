@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-15T16:12:22-08:00",
-    "commit":  "bd29667961",
+    "generated":  "2026-12-15T17:23:38-08:00",
+    "commit":  "84d72894c5",
     "uncommitted":  [
-                        "test/win32/single-window-mode.ps1"
+                        "test/win32/pane-sidebar-icon-align.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -352,6 +352,7 @@
                   "test/win32/pane-sidebar-glide.ps1":  "595621a67a38a2da7d7afead2f42ac584a6df75ea2d72c9d9c7787b745a79404",
                   "test/win32/pane-sidebar-hover-resync.ps1":  "a05c2b4894385ba80ac8343db8817baf84fb27cabef9dd769164ebc54e27e551",
                   "test/win32/pane-sidebar-hue.ps1":  "e16752438e73a0fba3b18501d6d4938a239099517bdf9c02dd4d87e0a8e9ff69",
+                  "test/win32/pane-sidebar-icon-align.ps1":  "23827c46683eed9aa93182078f95c2bb72437c67e1053fc5efa18e220e45cf35",
                   "test/win32/pane-sidebar-motion-cost.ps1":  "39ed18d7a1201e444fee8a1b9e6d454ca72d9fb7bacfb6c2d8c22283f65e1277",
                   "test/win32/pane-sidebar-persist.ps1":  "4c4e5f2fe8c46c138f74dfeea2d70dc56ea002b7708b8ca669b9143e83b848df",
                   "test/win32/pane-sidebar-press-activate.ps1":  "f02873a2853c8d0ec5a32a59b958457373b9a54308de0721a39adc4736bd103a",

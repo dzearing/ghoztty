@@ -2498,7 +2498,39 @@ fn ensureFonts(self: *PaneSidebar) void {
     self.metrics = .{
         .title_h = lineHeight(hdc, self.title_font),
         .caption_h = lineHeight(hdc, self.caption_font),
+        .title_drop = letterDrop(hdc, self.title_font),
+        .caption_drop = letterDrop(hdc, self.caption_font),
     };
+    log.debug("pane sidebar text metrics title_h={d} caption_h={d} title_drop={d} caption_drop={d} scale={d:.2}", .{
+        self.metrics.title_h, self.metrics.caption_h, self.metrics.title_drop, self.metrics.caption_drop, self.scale,
+    });
+}
+
+/// `font`'s `pane_sidebar.opticalDrop` (T4378), from its own metrics: how
+/// far its letters sit below the middle of the box `DT_VCENTER` centres.
+fn letterDrop(hdc: w32.HDC, font: ?*anyopaque) i32 {
+    const f = font orelse return 0;
+    // The acceptance's negative control (pane-sidebar-icon-align.ps1): the
+    // pre-T4378 paint, text centred on its whole line box.
+    if (debugNoTextLift()) return 0;
+    const prev = w32.SelectObject(hdc, @ptrCast(f));
+    defer if (prev) |p| {
+        _ = w32.SelectObject(hdc, p);
+    };
+    var tm: w32.TEXTMETRICW = undefined;
+    if (w32.GetTextMetricsW(hdc, &tm) == 0) return 0;
+    return pane_sidebar.opticalDrop(tm.tmAscent, tm.tmHeight, inkTop(hdc, 'H'), inkTop(hdc, 'x'));
+}
+
+/// How far `ch`'s ink rises above the baseline in the DC's font, in px; 0
+/// when GDI cannot say.
+fn inkTop(hdc: w32.HDC, ch: u16) i32 {
+    const one: w32.FIXED = .{ .fract = 0, .value = 1 };
+    const zero: w32.FIXED = .{ .fract = 0, .value = 0 };
+    const identity: w32.MAT2 = .{ .eM11 = one, .eM12 = zero, .eM21 = zero, .eM22 = one };
+    var gm: w32.GLYPHMETRICS = undefined;
+    if (w32.GetGlyphOutlineW(hdc, ch, w32.GGO_METRICS, &gm, 0, null, &identity) == w32.GDI_ERROR) return 0;
+    return gm.gmptGlyphOrigin.y;
 }
 
 fn lineHeight(hdc: w32.HDC, font: ?*anyopaque) i32 {
@@ -3987,6 +4019,13 @@ fn beginSheenComp(self: *PaneSidebar, l: *const pane_sidebar.Layout) void {
     self.paint_sticky = if (l.sticky) |k| l.heads[k].rect else null;
 }
 
+/// `GHOZTTY_DEBUG_SIDEBAR_NO_TEXT_LIFT`: a row's text centred on its whole
+/// line box, as before T4378 - the icon-alignment oracle's negative control.
+fn debugNoTextLift() bool {
+    if (comptime !(builtin.mode == .Debug or builtin.mode == .ReleaseSafe)) return false;
+    return std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DEBUG_SIDEBAR_NO_TEXT_LIFT");
+}
+
 /// `GHOZTTY_DEBUG_SIDEBAR_SHEEN_STEPPED`: the sheen stays on the frame clock
 /// the way it was before T2801 - the oracle's control arm.
 fn sheenStepSeam() bool {
@@ -5414,15 +5453,16 @@ fn paintRowBody(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout,
     const title_r: pane_sidebar.Rect = .{ .left = text_left, .top = text_top, .right = text_right, .bottom = title_bottom };
     if (editing) {
         self.paintRenameField(hdc, title_r, self.title_font, pill.under, t);
-    } else drawText(hdc, e.title, title_r, ink, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
+    } else drawText(hdc, e.title, liftedText(title_r, self.metrics.title_drop), ink, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
     if (e.subtitle.len > 0) {
         if (self.caption_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-        drawText(hdc, e.subtitle, .{
+        // Lifted with its title (T4378): the two lines move as one block.
+        drawText(hdc, e.subtitle, liftedText(.{
             .left = text_left,
             .top = title_bottom,
             .right = text_right,
             .bottom = title_bottom + self.metrics.caption_h,
-        }, t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
+        }, self.metrics.title_drop), t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
     }
 }
 
@@ -5757,7 +5797,7 @@ fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usi
             self.paintRowButton(hdc, .{ .head_rename = k }, pencil, glyph_rename, under, t);
             self.paintRowButton(hdc, .{ .head_add = k }, plus, glyph_add, under, t);
             self.paintRowButton(hdc, .{ .head_close = k }, x, glyph_close, under, t);
-        } else drawText(hdc, cw[0..cn], .{ .left = right - w, .top = text_r.top, .right = right, .bottom = text_r.bottom }, t.secondary, w32.DT_VCENTER | w32.DT_RIGHT);
+        } else drawText(hdc, cw[0..cn], liftedText(.{ .left = right - w, .top = text_r.top, .right = right, .bottom = text_r.bottom }, self.metrics.caption_drop), t.secondary, w32.DT_VCENTER | w32.DT_RIGHT);
         right = @min(right - w, if (buttons) pencil.left else x.left) - sm;
     }
 
@@ -5776,7 +5816,7 @@ fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usi
         // The Ungrouped header (T2524) is captioned: a blank band read as a
         // group with no name, Mac found.
         const caption = if (g.project.len == 0) ungrouped_caption else g.project;
-        drawText(hdc, caption, .{ .left = hd.label_x, .top = text_r.top, .right = right, .bottom = text_r.bottom }, t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
+        drawText(hdc, caption, liftedText(.{ .left = hd.label_x, .top = text_r.top, .right = right, .bottom = text_r.bottom }, self.metrics.caption_drop), t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
         return;
     }
     // The PARENT row: the window's name at a group's weight, then - on
@@ -5799,12 +5839,18 @@ fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usi
         name_right = @min(right, hd.label_x + name_w);
         if (name_right + gap + tag_w > right) name_right = @max(hd.label_x, right - gap - tag_w);
     }
-    drawText(hdc, g.label, .{ .left = hd.label_x, .top = text_r.top, .right = name_right, .bottom = text_r.bottom }, t.text, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
+    drawText(hdc, g.label, liftedText(.{ .left = hd.label_x, .top = text_r.top, .right = name_right, .bottom = text_r.bottom }, self.metrics.title_drop), t.text, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
     if (tagged) {
         if (self.caption_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
         const left = name_right + pane_sidebar.px(5, self.scale);
-        drawText(hdc, tag, .{ .left = left, .top = text_r.top, .right = right, .bottom = text_r.bottom }, t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
+        drawText(hdc, tag, liftedText(.{ .left = left, .top = text_r.top, .right = right, .bottom = text_r.bottom }, self.metrics.caption_drop), t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
     }
+}
+
+/// `r` raised by `drop` px (T4378): a line of text whose letters then sit on
+/// the middle of the box an icon beside it is centred in (`opticalDrop`).
+fn liftedText(r: pane_sidebar.Rect, drop: i32) pane_sidebar.Rect {
+    return .{ .left = r.left, .top = r.top - drop, .right = r.right, .bottom = r.bottom - drop };
 }
 
 fn textWidth(hdc: w32.HDC, text: []const u16) i32 {

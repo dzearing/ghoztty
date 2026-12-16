@@ -2330,6 +2330,20 @@ pub const TEXTMETRICW = extern struct {
     tmCharSet: u8,
 };
 pub extern "gdi32" fn GetTextMetricsW(hdc: HDC, lptm: *TEXTMETRICW) callconv(.winapi) i32;
+/// `GetGlyphOutlineW`'s 16.16 fixed-point transform and the metrics it
+/// returns for `GGO_METRICS` (T4378: a capital's ink top above the baseline).
+pub const FIXED = extern struct { fract: u16, value: i16 };
+pub const MAT2 = extern struct { eM11: FIXED, eM12: FIXED, eM21: FIXED, eM22: FIXED };
+pub const GLYPHMETRICS = extern struct {
+    gmBlackBoxX: u32,
+    gmBlackBoxY: u32,
+    gmptGlyphOrigin: POINT,
+    gmCellIncX: i16,
+    gmCellIncY: i16,
+};
+pub const GGO_METRICS: u32 = 0;
+pub const GDI_ERROR: u32 = 0xFFFFFFFF;
+pub extern "gdi32" fn GetGlyphOutlineW(hdc: HDC, uChar: u32, fuFormat: u32, lpgm: *GLYPHMETRICS, cjBuffer: u32, pvBuffer: ?*anyopaque, lpmat2: *const MAT2) callconv(.winapi) u32;
 pub extern "gdi32" fn ExtSelectClipRgn(hdc: HDC, hrgn: ?*anyopaque, mode: i32) callconv(.winapi) i32;
 /// 1 with the DC's application clip region copied into `hrgn` (device
 /// pixels), 0 when it has none, -1 on error.

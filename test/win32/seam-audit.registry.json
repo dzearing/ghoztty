@@ -379,6 +379,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2765: the first device check after the sidebar tree's build reports a (simulated) loss so the rebuild can be watched; unset is the real device check every paint runs (sidebar-comp.ps1 fill arm)."
         },
+        "GHOZTTY_DEBUG_SIDEBAR_NO_TEXT_LIFT": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "T4378: pane-sidebar-icon-align.ps1 -NegativeControl draws sidebar row text centred on its whole line box (the pre-T4378 paint), the oracle's red arm; unset is the lifted text the same script's default run measures."
+        },
         "GHOZTTY_DEBUG_SIDEBAR_SHEEN_STEPPED": {
             "class": "non-default",
             "unset": "armed",

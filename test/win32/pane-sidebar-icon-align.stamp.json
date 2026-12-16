@@ -1,0 +1,19 @@
+{
+    "guard":  "pane-sidebar-icon-align",
+    "script":  "test/win32/pane-sidebar-icon-align.ps1",
+    "generated":  "2026-12-15T17:22:49-08:00",
+    "commit":  "84d72894c5",
+    "uncommitted":  [
+                        "src/apprt/win32/pane_sidebar.zig",
+                        "src/apprt/win32/PaneSidebar.zig",
+                        "test/win32/pane-sidebar-icon-align.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/pane_sidebar.zig":  "59fa4fb055b4174a1c795b6802426f3a1592bbddef4e1942cd71c06f3fdd5450",
+                  "src/apprt/win32/PaneSidebar.zig":  "d30d122611065e7d8005f8df0c5a04c24c19667a3471d2f6d7695c7693a2e7a3",
+                  "test/win32/pane-sidebar-icon-align.ps1":  "23827c46683eed9aa93182078f95c2bb72437c67e1053fc5efa18e220e45cf35"
+              },
+    "code":  {
+                 "test/win32/pane-sidebar-icon-align.ps1":  "code1:c3dcadcbbfd12ea352b801c825ab703b01f20be1e8d4bd7401752d0b3d56b752"
+             }
+}
