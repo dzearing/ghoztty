@@ -299,6 +299,151 @@ pub fn dirtyBounds(rects: []const Rect, w: i32, h: i32) ?Rect {
     return acc;
 }
 
+/// Lanes per step of the overlay's row loops (T4388): a resize step runs them
+/// over a header row on every pass, and a pixel at a time they cost a Debug
+/// build a few hundred microseconds a pass.
+const row_lanes = 8;
+const RowVec = @Vector(row_lanes, u32);
+
+/// One row of `Overlay.prefill`: the overlay where it is opaque, else the desk.
+fn prefillRow(out: []u32, px: []const u32, desk: []const u32) void {
+    var i: usize = 0;
+    while (i + row_lanes <= out.len) : (i += row_lanes) {
+        const p: RowVec = px[i..][0..row_lanes].*;
+        const d: RowVec = desk[i..][0..row_lanes].*;
+        out[i..][0..row_lanes].* = @select(u32, (p >> @splat(24)) != @as(RowVec, @splat(0)), p, d);
+    }
+    while (i < out.len) : (i += 1) out[i] = if (px[i] >> 24 != 0) px[i] else desk[i];
+}
+
+/// One row of `Overlay.merge`: clear where the paint left the desk's colour,
+/// opaque paint elsewhere.
+fn mergeRow(px: []u32, painted: []const u32, desk: []const u32) void {
+    var i: usize = 0;
+    while (i + row_lanes <= px.len) : (i += row_lanes) {
+        const s: RowVec = painted[i..][0..row_lanes].*;
+        const d: RowVec = desk[i..][0..row_lanes].*;
+        const same = ((s ^ d) & @as(RowVec, @splat(0x00FF_FFFF))) == @as(RowVec, @splat(0));
+        px[i..][0..row_lanes].* = @select(u32, same, @as(RowVec, @splat(0)), s | @as(RowVec, @splat(0xFF00_0000)));
+    }
+    while (i < px.len) : (i += 1) {
+        const s = painted[i];
+        px[i] = if ((s ^ desk[i]) & 0x00FF_FFFF == 0) 0 else s | 0xFF00_0000;
+    }
+}
+
+test "T4388: the overlay's row loops match a pixel at a time, tails included" {
+    var prng = std.Random.DefaultPrng.init(4388);
+    const rnd = prng.random();
+    for ([_]usize{ 0, 1, 7, 8, 9, 23, 64, 101 }) |n| {
+        var px: [101]u32 = undefined;
+        var desk: [101]u32 = undefined;
+        var painted: [101]u32 = undefined;
+        for (0..n) |i| {
+            desk[i] = rnd.int(u32);
+            // Half opaque overlay pixels, half clear.
+            px[i] = if (rnd.boolean()) rnd.int(u32) | 0xFF00_0000 else 0;
+            // Half the paint left the desk's colour (any alpha byte).
+            painted[i] = if (rnd.boolean()) (desk[i] & 0x00FF_FFFF) | (rnd.int(u32) & 0xFF00_0000) else rnd.int(u32);
+        }
+        var out: [101]u32 = undefined;
+        prefillRow(out[0..n], px[0..n], desk[0..n]);
+        for (0..n) |i| try std.testing.expectEqual(if (px[i] >> 24 != 0) px[i] else desk[i], out[i]);
+        var merged: [101]u32 = undefined;
+        mergeRow(merged[0..n], painted[0..n], desk[0..n]);
+        for (0..n) |i| try std.testing.expectEqual(if ((painted[i] ^ desk[i]) & 0x00FF_FFFF == 0) 0 else painted[i] | 0xFF00_0000, merged[i]);
+    }
+}
+
+/// What one overlay pass touches (T4388): `paint` is where the painters run
+/// and the overlay is re-merged, `upload` what goes up to the visual after.
+pub const OverlayPassRects = struct { paint: ?Rect, upload: Rect };
+
+/// The rectangles of an overlay pass over a `w` x `h` overlay, given what a
+/// desk upload erased since the last pass (`dirty`) and the pass's own `clip`.
+/// A pass whose `clip` is known to hold every pixel its painters lay down
+/// (`clip_bounds_painter`: the moved-bands pass, whose clip is the bounds of
+/// every pane header) paints over the clip alone. Elsewhere in `dirty` its
+/// prefill and merge give back what is there already - the painters draw
+/// nothing there - so only the upload still owes it. Without this a desk
+/// repaint under a resize step marks the whole desk dirty, and every step
+/// prefilled and merged ~800K pixels to repaint a 38-pixel header row:
+/// ~3 ms of a grow step in Debug (T4388, since the pane header of T4273).
+/// Any other pass (a paint's clip box, which a hero carousel may overrun),
+/// and a new overlay, still paints over everything it uploads.
+pub fn overlayPassRects(dirty: ?Rect, clip: ?Rect, clip_bounds_painter: bool, live: bool, w: i32, h: i32) ?OverlayPassRects {
+    const whole: Rect = .{ .left = 0, .top = 0, .right = w, .bottom = h };
+    if (!live) {
+        const r = bandDirty(whole, w, h) orelse return null;
+        return .{ .paint = r, .upload = r };
+    }
+    const upload = bandDirty(unite(dirty, clip) orelse return null, w, h) orelse return null;
+    if (clip_bounds_painter) if (clip) |c| return .{ .paint = bandDirty(c, w, h), .upload = upload };
+    return .{ .paint = upload, .upload = upload };
+}
+
+test "T4388: an overlay erase reaches only its ink, and sends up only what it cleared" {
+    const w = 64;
+    const h = 32;
+    var src = [_]u32{0x00102030} ** (w * h);
+    var o: Overlay = .{};
+    defer o.deinit();
+    try o.deskUploaded(&src, w, h, null, false, &.{});
+    // Nothing inked yet: a whole-desk erase changes nothing and sends nothing.
+    o.erase(.{ .left = 0, .top = 0, .right = w, .bottom = h }, &.{});
+    try std.testing.expect(o.dirty == null);
+    // A header row of ink.
+    var painted = src;
+    painted[2 * w + 5] = 0x00AABBCC;
+    o.merge(&painted, .{ .left = 0, .top = 2, .right = w, .bottom = 6 });
+    _ = o.takeDirty();
+    try std.testing.expectEqual(Rect{ .left = 0, .top = 2, .right = w, .bottom = 6 }, o.inked.?);
+    // An erase below the ink: nothing to clear, nothing to send.
+    o.erase(.{ .left = 0, .top = 10, .right = w, .bottom = h }, &.{});
+    try std.testing.expect(o.dirty == null);
+    try std.testing.expectEqual(@as(u32, 0xFFAABBCC), o.px.items[2 * w + 5]);
+    // A whole-desk erase clears the ink, sends up only the inked row, and
+    // leaves no ink to track.
+    o.erase(.{ .left = 0, .top = 0, .right = w, .bottom = h }, &.{});
+    try std.testing.expectEqual(Rect{ .left = 0, .top = 2, .right = w, .bottom = 6 }, o.dirty.?);
+    try std.testing.expectEqual(@as(u32, 0), o.px.items[2 * w + 5]);
+    try std.testing.expect(o.inked == null);
+    // A keep rectangle holds its ink, so the bounds stay.
+    o.merge(&painted, .{ .left = 0, .top = 2, .right = w, .bottom = 6 });
+    o.erase(.{ .left = 0, .top = 0, .right = w, .bottom = h }, &.{.{ .left = 0, .top = 2, .right = 10, .bottom = 6 }});
+    try std.testing.expectEqual(@as(u32, 0xFFAABBCC), o.px.items[2 * w + 5]);
+    try std.testing.expect(o.inked != null);
+    // A clear forgets the ink.
+    o.clear();
+    try std.testing.expect(o.inked == null);
+}
+
+test "T4388: overlayPassRects paints only a painter-bounding clip, and uploads the erased desk too" {
+    const desk: Rect = .{ .left = 78, .top = 20, .right = 1132, .bottom = 791 };
+    const headers: Rect = .{ .left = 92, .top = 54, .right = 1098, .bottom = 92 };
+    // The moved-bands pass: painted over the header row, uploaded over both.
+    const a = overlayPassRects(desk, headers, true, true, 1228, 791).?;
+    try std.testing.expectEqual(headers, a.paint.?);
+    try std.testing.expectEqual(Rect{ .left = 78, .top = 20, .right = 1132, .bottom = 791 }, a.upload);
+    // A paint's clip box may not hold the painters' ink: dirty and clip both.
+    const b = overlayPassRects(desk, headers, false, true, 1228, 791).?;
+    try std.testing.expectEqual(b.upload, b.paint.?);
+    try std.testing.expectEqual(a.upload, b.upload);
+    // A new overlay paints and uploads whole, whatever the clip.
+    const c = overlayPassRects(null, headers, true, false, 1228, 791).?;
+    try std.testing.expectEqual(Rect{ .left = 0, .top = 0, .right = 1228, .bottom = 791 }, c.paint.?);
+    try std.testing.expectEqual(c.paint.?, c.upload);
+    // Nothing erased and no clip: no pass at all.
+    try std.testing.expect(overlayPassRects(null, null, true, true, 1228, 791) == null);
+    // A clip off the overlay still uploads what was erased, and paints nothing.
+    const d = overlayPassRects(desk, .{ .left = 2000, .top = 0, .right = 2100, .bottom = 40 }, true, true, 1228, 791).?;
+    try std.testing.expect(d.paint == null);
+    try std.testing.expectEqual(Rect{ .left = 78, .top = 0, .right = 1228, .bottom = 791 }, d.upload);
+    // Only erased, no clip: the old shape.
+    const e = overlayPassRects(desk, null, true, true, 1228, 791).?;
+    try std.testing.expectEqual(e.upload, e.paint.?);
+}
+
 test "dirtyBounds covers every rect on the surface and drops the ones off it" {
     const rs = [_]Rect{
         .{ .left = 10, .top = 20, .right = 30, .bottom = 40 },
@@ -438,6 +583,18 @@ pub fn reaches(clip: ?Rect, band: Rect) bool {
 }
 
 /// The smallest rectangle holding both, either of which may be absent.
+/// The overlap of `a` and `b`, or null when they do not meet.
+pub fn intersect(a: Rect, b: Rect) ?Rect {
+    const r: Rect = .{
+        .left = @max(a.left, b.left),
+        .top = @max(a.top, b.top),
+        .right = @min(a.right, b.right),
+        .bottom = @min(a.bottom, b.bottom),
+    };
+    if (r.right <= r.left or r.bottom <= r.top) return null;
+    return r;
+}
+
 pub fn unite(a: ?Rect, b: ?Rect) ?Rect {
     const x = a orelse return b;
     const y = b orelse return x;
@@ -474,6 +631,13 @@ pub const Overlay = struct {
     /// overlay on every desk paint, and clearing a desk-sized buffer cost a
     /// glide tick ~0.2 ms a paint.
     clean: bool = true,
+    /// Bounds of every pixel of `px` that may be opaque (T4388): `merge` is
+    /// the one writer of ink, so outside this `px` is all clear and an erase
+    /// there changes nothing - nothing to clear and nothing to send up. Under
+    /// a resize step the desk erases its whole area, and with the pane header
+    /// (T4273) on every pane that used to send the whole desk-sized overlay
+    /// up each step to clear a header row.
+    inked: ?Rect = null,
     /// `desk` no longer mirrors the desk visual (T2843): uploads went up
     /// while nothing painted over the desk, and copying each one here cost a
     /// glide tick ~0.1 ms for a mirror nobody read. The next `deskUploaded`
@@ -505,6 +669,7 @@ pub const Overlay = struct {
     pub fn clear(self: *Overlay) void {
         if (!self.clean) @memset(self.px.items, 0);
         self.clean = true;
+        self.inked = null;
         self.dirty = null;
     }
 
@@ -521,6 +686,7 @@ pub const Overlay = struct {
             try fitList(&self.px, n);
             @memset(self.px.items, 0);
             self.clean = true;
+            self.inked = null;
             self.w = w;
             self.h = h;
             self.dirty = null;
@@ -550,7 +716,7 @@ pub const Overlay = struct {
     /// under a painter, and a per-pixel test against `keep` cost a glide tick
     /// ~0.2 ms each time.
     pub fn erase(self: *Overlay, raw: Rect, keep: []const Rect) void {
-        const r = bandDirty(raw, self.w, self.h) orelse return;
+        const r = self.inkedPart(raw) orelse return;
         const cw: usize = @intCast(self.w);
         var spans: [8][2]i32 = undefined;
         if (keep.len > spans.len) return self.erasePixels(r, keep);
@@ -575,7 +741,23 @@ pub const Overlay = struct {
             }
             if (x < r.right) @memset(row[@intCast(x)..@intCast(r.right)], 0);
         }
+        self.erased(r, keep);
+    }
+
+    /// The part of `raw` that may hold ink (T4388), or null when an erase
+    /// there would change nothing.
+    fn inkedPart(self: *const Overlay, raw: Rect) ?Rect {
+        const r = bandDirty(raw, self.w, self.h) orelse return null;
+        return intersect(r, self.inked orelse return null);
+    }
+
+    /// `r` was cleared outside `keep`: it goes up, and an erase that took all
+    /// the ink leaves none to track.
+    fn erased(self: *Overlay, r: Rect, keep: []const Rect) void {
         self.dirty = unite(self.dirty, r);
+        if (keep.len == 0) if (self.inked) |k| if (std.meta.eql(intersect(k, r), k)) {
+            self.inked = null;
+        };
     }
 
     /// `erase` a pixel at a time: the reference, and the way for more keep
@@ -591,7 +773,7 @@ pub const Overlay = struct {
                 } else self.px.items[@as(usize, @intCast(y)) * cw + @as(usize, @intCast(x))] = 0;
             }
         }
-        self.dirty = unite(self.dirty, r);
+        self.erased(r, keep);
     }
 
     /// What is on screen over `r`, into `out` (a buffer the overlay's size):
@@ -602,7 +784,7 @@ pub const Overlay = struct {
         while (y < r.bottom) : (y += 1) {
             const a = @as(usize, @intCast(y)) * cw + @as(usize, @intCast(r.left));
             const b = a + @as(usize, @intCast(r.right - r.left));
-            for (out[a..b], self.px.items[a..b], self.desk.items[a..b]) |*o, p, d| o.* = if (p >> 24 != 0) p else d;
+            prefillRow(out[a..b], self.px.items[a..b], self.desk.items[a..b]);
         }
     }
 
@@ -617,11 +799,10 @@ pub const Overlay = struct {
         while (y < r.bottom) : (y += 1) {
             const a = @as(usize, @intCast(y)) * cw + @as(usize, @intCast(r.left));
             const b = a + @as(usize, @intCast(r.right - r.left));
-            for (self.px.items[a..b], painted[a..b], self.desk.items[a..b]) |*o, s, d| {
-                o.* = if ((s ^ d) & 0x00FF_FFFF == 0) 0 else s | 0xFF00_0000;
-            }
+            mergeRow(self.px.items[a..b], painted[a..b], self.desk.items[a..b]);
         }
         self.clean = false;
+        self.inked = unite(self.inked, r);
         self.dirty = unite(self.dirty, r);
     }
 
@@ -3755,7 +3936,9 @@ test "T2544: an erase leaves the regions the desk's blit is clipped away from" {
     defer o.deinit();
     var src = [_]u32{0} ** 16;
     try o.deskUploaded(&src, 4, 4, null, true, &.{});
+    // Ink written by hand is declared, as `merge` would (T4388).
     @memset(o.px.items, 0xFF112233);
+    o.inked = .{ .left = 0, .top = 0, .right = 4, .bottom = 4 };
     // A carousel in the right half: a whole-desk upload clears only the left.
     const keep = [_]Rect{.{ .left = 2, .top = 0, .right = 4, .bottom = 4 }};
     try o.deskUploaded(&src, 4, 4, null, true, &keep);
@@ -3936,6 +4119,8 @@ test "T2843: the overlay's erase by spans clears exactly what the per-pixel eras
     for (keeps) |keep| for (rects) |r| {
         @memset(fast.px.items, 0xFF112233);
         @memset(slow.px.items, 0xFF112233);
+        // Ink written by hand is declared, as `merge` would (T4388).
+        fast.inked = .{ .left = 0, .top = 0, .right = w, .bottom = h };
         fast.erase(r, keep);
         slow.erasePixels(bandDirty(r, w, h).?, keep);
         try testing.expectEqualSlices(u32, slow.px.items, fast.px.items);

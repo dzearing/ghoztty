@@ -225,6 +225,8 @@ test {
     _ = @import("win32/wgc_capture.zig");
     _ = @import("win32/comp_surface.zig");
     _ = @import("win32/chrome_comp.zig");
+    // The pane header glyph's mask cache (T4388).
+    _ = @import("win32/sidebar_symbol_dc.zig");
     // The tucked strips' blade layers on the compositor (T2796).
     _ = @import("win32/blade_rides.zig");
     _ = @import("win32/child_comp.zig");

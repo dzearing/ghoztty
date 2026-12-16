@@ -726,7 +726,12 @@ finally {
     Remove-Item env:GHOZTTY_PERF -ErrorAction SilentlyContinue
 }
 
-if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and -not $ContentArms -and -not $Burst -and -not $Trace -and -not $ReleaseSandbox -and (Test-TestBodyComplete)) {
+# T4388: a run against another build (-ExePath, e.g. a bisect worktree's) says
+# nothing about THIS checkout's code, so its green must not stamp the guard -
+# on 2026-12-16 a pre-regression bisect build stamped it green over a red HEAD.
+$ownExe = [string]::Equals([IO.Path]::GetFullPath($exe), [IO.Path]::GetFullPath((Join-Path $repo 'zig-out\bin\ghoztty.exe')), [StringComparison]::OrdinalIgnoreCase)
+if (-not $ownExe) { Write-Host "  NOT STAMPED (diagnostic run: -ExePath $exe is not this checkout's zig-out build)" }
+if ($script:fail -eq 0 -and $script:skipped -eq 0 -and -not $NegativeControl -and -not $ContentArms -and -not $Burst -and -not $Trace -and -not $ReleaseSandbox -and $ownExe -and (Test-TestBodyComplete)) {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard edge-drag-rate -Repo $repo 2>&1 | ForEach-Object { "  $_" }
 }

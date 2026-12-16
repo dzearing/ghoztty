@@ -16147,7 +16147,8 @@ fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
     // takes its header band with it (T1530). On the compositor they paint
     // the desk's overlay, and the rest of it stays (T2544).
     if (self.overlayRoute())
-        self.overlayPass(hdc, self.rearrangeHeadersBox(), paintRearrangeHeaders)
+        // The box is the bounds of every header the painter draws (T4388).
+        self.overlayPass(hdc, self.rearrangeHeadersBox(), true, paintRearrangeHeaders)
     else
         self.paintRearrangeHeaders(hdc);
     if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&moved_band_stamps.headers);
@@ -18395,18 +18396,23 @@ fn overlayRoute(self: *const Window) bool {
 /// Run `painter` over the desk's overlay (T2544): into a copy of what is on
 /// screen over `clip` (client pixels) and everything a desk upload erased
 /// since the last pass, then what it left different from the desk goes up.
-/// A new overlay paints whole.
-fn overlayPass(self: *Window, ref: w32.HDC, clip: ?chrome_comp.Rect, comptime painter: fn (*Window, w32.HDC) void) void {
+/// A new overlay paints whole. `clip_bounds_painter` says `clip` holds every
+/// pixel `painter` lays down, so the painting stays inside it and the rest of
+/// what was erased is only uploaded (T4388, `chrome_comp.overlayPassRects`).
+fn overlayPass(self: *Window, ref: w32.HDC, clip: ?chrome_comp.Rect, clip_bounds_painter: bool, comptime painter: fn (*Window, w32.HDC) void) void {
     const host = &self.chrome_host.?;
     const o = &self.desk_overlay;
     if (o.w <= 0 or o.h <= 0) return;
     const ox = self.overlay_origin[0];
     const oy = self.overlay_origin[1];
-    const whole: chrome_comp.Rect = .{ .left = 0, .top = 0, .right = o.w, .bottom = o.h };
-    var want = o.dirty;
-    if (clip) |c| want = chrome_comp.unite(want, .{ .left = c.left - ox, .top = c.top - oy, .right = c.right - ox, .bottom = c.bottom - oy });
-    if (!host.ovlLive()) want = whole;
-    const r = chrome_comp.bandDirty(want orelse return, o.w, o.h) orelse return;
+    const local: ?chrome_comp.Rect = if (clip) |c| .{ .left = c.left - ox, .top = c.top - oy, .right = c.right - ox, .bottom = c.bottom - oy } else null;
+    const rects = chrome_comp.overlayPassRects(o.dirty, local, clip_bounds_painter, host.ovlLive(), o.w, o.h) orelse return;
+    // Nothing of the painters' on the overlay: only the erased desk goes up.
+    const r = rects.paint orelse {
+        const dirty = o.takeDirty();
+        host.ovlUpload(o.px.items, o.w, o.h, dirty) catch self.overlayFailed();
+        return;
+    };
     const dc = self.overlay_scratch.ensure(ref, o.w, o.h) orelse return self.overlayFailed();
     o.prefill(self.overlay_scratch.px, r);
     {
@@ -24440,7 +24446,7 @@ fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
             .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.bottom }
         else
             null;
-        self.overlayPass(hdc_screen, clip, paintOverDesk);
+        self.overlayPass(hdc_screen, clip, false, paintOverDesk);
     }
     // Pane headers ride the same cycle as the dividers (T1530): both are
     // window-owned pixels in the band between children.
