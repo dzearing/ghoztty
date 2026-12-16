@@ -1,10 +1,10 @@
 {
     "guard":  "doc-claims",
     "script":  "test/win32/doc-claims.ps1",
-    "generated":  "2026-12-14T09:14:04-08:00",
-    "commit":  "c8480a7222",
+    "generated":  "2026-12-15T23:02:40-08:00",
+    "commit":  "20c73803a9",
     "uncommitted":  [
-                        "docs/claude/testing.md"
+                        "go.md"
                     ],
     "files":  {
                   "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
@@ -16,7 +16,7 @@
                   "docs/claude/testing.md":  "df313e0a9e8db13bb5d1c2adcb081c23f77cc72f45a7be7e526b3370ad6bcf89",
                   "docs/claude/viewers.md":  "9d1e826f0f48667d7c5ec867d2795839482d43339acacb1928ebc585a83e3fcb",
                   "docs/claude/win32-ui.md":  "0d161ccd181de4fdb54cf6a4b434abc75dcc00f65094c681df21dfab7ac05e55",
-                  "go.md":  "94f5e1e349da3655cc0399bd61f5f9e627d4b6ff0fcf4543880ad578f6a891db",
+                  "go.md":  "3aefc708064c8b144faa35bf8e4650756c62ffd38de84b33fc5c65e307a0eca3",
                   "test/win32/doc-claims.ps1":  "89225631de66b3d1dc4c196c2dbea93fd7c416774c464c32fdc3e6f3198d3ece",
                   "test/win32/lib/BuildMode.ps1":  "2b7b8c0a3932d0c74daec49c94d03fac934568bdf5da38e582400f2f9fde5ca8",
                   "test/win32/lib/Isolation.ps1":  "eee67ba3782e551404b498bbc97457777d93a5cf48728cd2ab056f30cdbdb8f7",

@@ -1,10 +1,10 @@
 {
     "guard":  "unroll-count",
     "script":  "test/win32/unroll-count-audit.ps1",
-    "generated":  "2026-12-15T20:26:50-08:00",
-    "commit":  "8a1527cfe0",
+    "generated":  "2026-12-15T23:04:00-08:00",
+    "commit":  "20c73803a9",
     "uncommitted":  [
-                        "scripts/git-commit-guard.ps1"
+                        "scripts/parity-tasks.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -123,7 +123,7 @@
                   "scripts/night-window-hold.ps1":  "7054a05a67c1f83d2da635dd6fadcc69b55786e1930b1b4e7bf2450bbe181123",
                   "scripts/parity-decisions.ps1":  "b015b8a70ced5c02206665da242777565107d12832421122bc800ce59d516e70",
                   "scripts/parity-sweep.ps1":  "5a38a6b97bf9b4964a27a73bcc63fa727b151162daad66a67d2ce91aa0c6fb4a",
-                  "scripts/parity-tasks.ps1":  "b8d880b6211d8a5c7f24ef5c5487e27f0ba3d6f8d0a983be1055cec5bd8f1a72",
+                  "scripts/parity-tasks.ps1":  "e5ec8f9b7a417675ba0c38aa9c33d1368c2e9c412923f754ada2708170b6ce77",
                   "scripts/perf-baseline.ps1":  "1f41e5ac231c0694073dc794129defd4c87ace3c81009d5b0e4209ac6d0d92f5",
                   "scripts/perf-driver-floor.ps1":  "252b0b5b927ef704076f61ed59e1d82bb0b4f7b1fc6b37430d3c9433737fcb2f",
                   "scripts/perf-gl-thread-cost.ps1":  "9fb00058eeae4644f7c202cc742d58ff66970bf82d7d24cc41f28ad58d202528",
