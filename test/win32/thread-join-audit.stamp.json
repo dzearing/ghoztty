@@ -1,11 +1,11 @@
 {
     "guard":  "thread-join",
     "script":  "test/win32/thread-join-audit.ps1",
-    "generated":  "2026-12-15T22:30:35-08:00",
-    "commit":  "3b9a08eb98",
+    "generated":  "2026-12-16T00:39:39-08:00",
+    "commit":  "a5f734a896",
     "uncommitted":  [
-                        "src/remote/agent/pty_child.zig",
-                        "src/remote/agent/pty_host.zig"
+                        "src/remote/agent/agent_log.zig",
+                        "src/remote/agent/main.zig"
                     ],
     "files":  {
                   "src/datastruct/array_list_collection.zig":  "f14f6cc26a11eabdd35a36976dce1b3702a2c7f4771b60e339afd1015d4e58dd",
@@ -20,7 +20,7 @@
                   "src/datastruct/segmented_pool.zig":  "1acefe4cc755f7268e6116b76eb7fb82085a95db9115efca70efbcb14bfdb968",
                   "src/datastruct/split_tree.zig":  "bbed4dd3ce63b9a6a44be59064691beac8a779697338b95049b4cc8239aded71",
                   "src/remote/agent/adopt.zig":  "efc346d4f5364955451e661cb83356fae8bd091827a33d87bc08fb7e0af1e960",
-                  "src/remote/agent/agent_log.zig":  "b6edc2cd75d2e4ab02d09877efdfda4ac8a4595d2800a9a2d64d4dc0f9e84538",
+                  "src/remote/agent/agent_log.zig":  "2e38ddf50f2e303b7336aba90cb63ee63d1352ea6d3eab46fc11f802aff5b219",
                   "src/remote/agent/atomic_write.zig":  "74bfecbb79a06425c8e32bb7b0381d23605355a90983191cbaf2758f0b002222",
                   "src/remote/agent/conpty_smoke.zig":  "ad8dae4c3f2acb794b03916636dd19bf01e5797aef7294a241f24928029af70f",
                   "src/remote/agent/descendants.zig":  "bbd319ec821cb683fbaddfd9b76f4bc20c32d44b6efb5369aa25e6341142319b",
@@ -35,7 +35,7 @@
                   "src/remote/agent/keepalive.zig":  "a7b0b80657a0496ed7d4a6129a0f1c791db1f86372f2729dfac4594bc7fe2f19",
                   "src/remote/agent/layout_meta.zig":  "7541949239eed45aec6cd00297fa95e56239239e8aab33600439f258f81a00be",
                   "src/remote/agent/link_control.zig":  "18055d537d2f1cfbd7386224c19d34d083aaef1a439ec85b36076fae6a359f9b",
-                  "src/remote/agent/main.zig":  "07f7bba2117afbe397c32283d5bb84e8a4244a41b4dde372d8c728e0566b473b",
+                  "src/remote/agent/main.zig":  "24f32948aee32df27598d7fcb6a0f1ccf93c29bf46d1c4edee8f35dfe1abe941",
                   "src/remote/agent/metrics.zig":  "c4f0863d8706b9b7d24057cff5b388f72cc606a30df05105b19a19f97a68a4d6",
                   "src/remote/agent/msi_ca.zig":  "fa0ef30b29983b3edf5995afbe9ac5d4c5909361ac76b33e0c43651787eb17fb",
                   "src/remote/agent/mux.zig":  "8c1294d76e86a5c5351092cca121c82b31df680d728ae7d991c45c278529d53e",
