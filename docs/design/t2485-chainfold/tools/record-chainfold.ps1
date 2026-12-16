@@ -85,6 +85,59 @@ try {
     if ($o -match '(?i)error|invalid') { throw "+rearrange: $o" }
     Start-Sleep -Milliseconds 2500
 
+    # T4026 (2026-12-16): the one topmost Place above can silently not hold
+    # (a SetWindowPos band change reports success it did not make - the app's
+    # own setTopmost documents it, T277/T3609). On win-v1.58.17 at 4K the
+    # window sat under the user's maximized window through the whole fold
+    # prelude, so the drag went to that window. Re-seat it now, and read the
+    # topmost bit back before any input is played.
+    if (-not ('T4026Band' -as [type])) {
+        Add-Type -TypeDefinition @'
+using System; using System.Runtime.InteropServices;
+public static class T4026Band {
+    [DllImport("user32.dll")] static extern int GetWindowLong(IntPtr h, int i);
+    public static bool Topmost(IntPtr h) { return (GetWindowLong(h, -20) & 0x8) != 0; }
+    [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPhysicalPoint(P p);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr h, uint f);
+    [DllImport("user32.dll")] static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+    // Per-monitor aware, as T2485Hit below (T2462): physical in, root out.
+    public static long RootAt(int x, int y) {
+        var old = SetThreadDpiAwarenessContext(new IntPtr(-4));
+        try { var p = new P(); p.X = x; p.Y = y; return GetAncestor(WindowFromPhysicalPoint(p), 2).ToInt64(); }
+        finally { if (old != IntPtr.Zero) SetThreadDpiAwarenessContext(old); }
+    }
+    // What the app's own setTopmost names as the blocker (T3609): an owned
+    // window carrying WS_EX_TOPMOST while its owner does not.
+    delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc f, IntPtr l);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    public static string TopmostOwned(IntPtr owner) {
+        var found = new System.Collections.Generic.List<string>();
+        EnumWindows((h, l) => {
+            if (GetWindow(h, 4) != owner) return true;
+            int ex = GetWindowLong(h, -20);
+            if ((ex & 0x8) == 0) return true;
+            var c = new System.Text.StringBuilder(128); GetClassName(h, c, 128);
+            found.Add(c.ToString() + "/0x" + h.ToInt64().ToString("x") + "/ex=0x" + ex.ToString("x") + (IsWindowVisible(h) ? "/visible" : "/hidden"));
+            return true;
+        }, IntPtr.Zero);
+        return found.Count == 0 ? "none" : string.Join(", ", found);
+    }
+}
+'@
+    }
+    $seated = $false
+    for ($i = 0; $i -lt 10 -and -not $seated; $i++) {
+        [void][GflWin]::Place($top, $work[0] + 20, $work[1] + 20, $w, $h)
+        Start-Sleep -Milliseconds 100
+        $seated = [T4026Band]::Topmost($top)
+    }
+    if (-not $seated) { "SKIP the test window would not stay topmost after 10 tries; any press would land on whatever is over it (owned windows already topmost: $([T4026Band]::TopmostOwned($top)))"; exit 3 }
+    Start-Sleep -Milliseconds 400
+
     $fr = [GflWin]::Frame($top)
     $rects = @([GflWin]::Children($top, 'GhozttyTerminal') | ForEach-Object { ConvertFrom-FrameLabChildRect $_ } | Sort-Object X)
     if ($rects.Count -ne $Panes) { throw "$($rects.Count) panes on show, want $Panes" }
@@ -103,7 +156,16 @@ try {
     # blade opened". A click has no pointer motion, so criterion d is vacuous
     # here; a, b and c score the glide open.
     if ($Expand) {
+        # The prelude presses too: only on our own window (T4026).
+        $preRoot = [T4026Band]::RootAt($gx, $gy)
+        if ($preRoot -ne ([IntPtr]$top).ToInt64()) { "SKIP covered before the fold prelude: window $preRoot, not the test window $(([IntPtr]$top).ToInt64()), is at the grip $gx,$gy"; exit 3 }
         $pre = New-FrameLabPath 1000
+        # T4026 (2026-12-16): a test window that never got the foreground at
+        # launch (another app held it) saw no divider drag at all at 4K, so
+        # the fold never happened and the blade point fell off the window.
+        # One click on pane 1's body first makes it the active window.
+        $p1x = [int]($rects[0].X + $rects[0].W / 2)
+        [void]$pre.MoveTo($p1x, $gy); [void]$pre.Hold(150); [void]$pre.Press(); [void]$pre.Hold(60); [void]$pre.Release(); [void]$pre.Hold(400)
         [void]$pre.MoveTo($gx, $gy); [void]$pre.Hold(200); [void]$pre.Press(); [void]$pre.Hold(150)
         [void]$pre.Line($tx, $gy, $DragMs); [void]$pre.Hold(400); [void]$pre.Release(); [void]$pre.Hold(200)
         $preRun = Invoke-FrameLabInput -Path ($pre.Build()) -Presence (Get-UserPresence -CarryOwnInput)
@@ -122,6 +184,13 @@ try {
         $geo.folded = $folded; $geo.blade = @($bx, $gy); $geo.expand = $true
         $geo.grip = @($bx, $gy); $geo.target = @($bx, $gy)
         [IO.File]::WriteAllText((Join-Path $Out 'geometry.json'), ($geo | ConvertTo-Json -Depth 6))
+        # T4026: a prelude that folded nothing used to surface as "covered"
+        # (the blade point lands past the window's right edge); say what
+        # happened instead.
+        if ($open.Count -ge $Panes) {
+            "SKIP fold prelude folded nothing: $($open.Count) of $Panes panes still open after the drag $gx,$gy -> $tx,$gy (sent=$($preRun.Sent)/$($preRun.Planned) aborted=$($preRun.Aborted) released-by-player=$($preRun.ButtonReleased) achievedHz=$([math]::Round($preRun.AchievedHz)) lagSends=$($preRun.LagSends))"
+            exit 3
+        }
         $gx = $bx; $tx = $bx
     }
 
