@@ -923,9 +923,9 @@ Concretely, in order, with no stops in between:
 
    **Give it a Summary** (`new -Summary "…"`, or write the section before the
    commit). Since T1758 `validate` FAILS on `SCAFFOLD SUMMARY`: an open card
-   whose Summary is still the TODO placeholder, for every card filed from
-   T3360 on and for the card being worked. The older ones are the
-   `SCAFFOLD BACKLOG` line, worked down at triage (T3363).
+   whose Summary is still the TODO placeholder - every open card, since T3363
+   wrote the last pre-gate ones and removed the cutoff. Placeholder validation
+   criteria are only counted (`SCAFFOLD CRITERIA BACKLOG`).
 
    **Read the `SIMILAR:` block when it prints** (T651). `new` names existing
    tasks whose titles look like the one you are filing, before it writes the

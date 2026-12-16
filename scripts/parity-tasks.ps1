@@ -850,12 +850,11 @@ function Get-CommitRemoteState {
 # each string, so the writer and the checker cannot drift apart.
 $ScaffoldSummary = 'TODO: describe the defect or gap, the evidence, the fix, and the validation.'
 $ScaffoldCriteria = '- [ ] TODO: the observable checks that prove this is done, ticked with evidence of how each was validated.'
-# The gate is enforced for every card filed from this id on, and for any card
-# being WORKED (in-progress) whatever its id. The cards older than this that
-# still carry the scaffold are the backlog the SCAFFOLD BACKLOG line counts -
-# failing on them would have wedged every lane's commit the moment this landed,
-# and the triage works them down by id instead.
-$ScaffoldGateFromId = 3360
+# The Summary gate covers every open card. Until T3363 it started at T3360,
+# because failing the 50 older scaffold cards at once would have wedged every
+# lane's commit; T3363 wrote the last of them on 2026-12-15 and removed the
+# cutoff. Placeholder validation CRITERIA are still only counted (the
+# SCAFFOLD CRITERIA BACKLOG line): a claimed card gets them written in step 1.
 
 # The text of one `## <Heading>` section, trimmed; $null when there is none.
 function Get-TaskSection {
@@ -3208,7 +3207,6 @@ switch ($Command) {
         $tasks = Get-AllTasks
         $byId = @{}
         $problems = 0
-        $scaffoldBacklog = New-Object System.Collections.Generic.List[string]
         $criteriaBacklogCount = 0
 
         foreach ($f in Get-ChildItem -Path $TaskDir -Filter 'T*.md') {
@@ -3370,31 +3368,24 @@ switch ($Command) {
             }
             # T1758: an open card whose body is still the `new` placeholder is
             # a title and nothing else, and the turn that claims it has to
-            # rediscover what it is about. Enforced for cards filed from
-            # $ScaffoldGateFromId on (the turn that filed it is the one that
-            # knows) and for the card being worked, whatever its age; older
-            # cards are counted below instead of failing every lane at once.
+            # rediscover what it is about. Every open card, whatever its id,
+            # since T3363 cleared the pre-gate backlog.
             if (-not (Test-Done $t.Status)) {
                 $bodyText = [System.IO.File]::ReadAllText($t.Path, [System.Text.Encoding]::UTF8)
                 $sc = Get-ScaffoldState -Text $bodyText
-                $idNum = 0
-                if ($t.Id -match '^T(\d+)') { $idNum = [int]$Matches[1] }
-                $gated = ($idNum -ge $ScaffoldGateFromId -or $t.Status -match '^in-progress')
-                if ($sc.Summary -and $gated) {
+                if ($sc.Summary) {
                     Write-Host ("SCAFFOLD SUMMARY: {0} is {1} and its Summary is still the TODO placeholder - write what the defect is, the evidence, the fix and how it will be validated" -f $t.Id, ($t.Status -replace '\(.*$', ''))
                     $problems++
                 }
-                elseif ($sc.Summary) { $scaffoldBacklog.Add([string]$t.Id) }
                 if ($sc.Criteria) { $criteriaBacklogCount++ }
             }
         }
 
-        # T1758: the pre-gate backlog, said out loud so the triage can work it
-        # down. Informational: these cards predate the gate.
-        if ($scaffoldBacklog.Count -gt 0) {
-            $shownIds = @($scaffoldBacklog | Select-Object -First 12) -join ', '
-            $more = if ($scaffoldBacklog.Count -gt 12) { (' and {0} more' -f ($scaffoldBacklog.Count - 12)) } else { '' }
-            Write-Host ("SCAFFOLD BACKLOG: {0} open card(s) filed before T{1} still have the placeholder Summary: {2}{3} (write them at triage; {4} open card(s) still have placeholder validation criteria)" -f $scaffoldBacklog.Count, $ScaffoldGateFromId, $shownIds, $more, $criteriaBacklogCount)
+        # T1758/T3363: placeholder validation criteria, said out loud so the
+        # triage can see the number move. Informational: step 1 writes them
+        # for the card it claims.
+        if ($criteriaBacklogCount -gt 0) {
+            Write-Host ("SCAFFOLD CRITERIA BACKLOG: {0} open card(s) still have placeholder validation criteria (write them when you claim one)" -f $criteriaBacklogCount)
         }
 
         # T3721: the turn is about to end with the WSL VM it kept up still

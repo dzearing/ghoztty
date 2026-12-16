@@ -300,14 +300,14 @@ Remove-Item (Join-Path $fixture 'T4.md') -Force
 # --- H. new writes the field ------------------------------------------------
 ""
 "H. new -Seat writes the field"
-$r = Task-Run @('new', '-Title', 'a mac thing', '-Seat', 'mac')
+$r = Task-Run @('new', '-Title', 'a mac thing', '-Seat', 'mac', '-Summary', 'fixture summary')
 Assert 'new -Seat mac exits 0' ($r.Code -eq 0)
 $macFile = Join-Path $fixture 'T4.md'
 Assert 'new allocated T4' (Test-Path $macFile)
 $txt = [System.IO.File]::ReadAllText($macFile)
 Assert 'the created file carries seat: "mac"' ($txt -match '(?m)^seat: "mac"$')
 
-$r = Task-Run @('new', '-Title', 'a win thing')
+$r = Task-Run @('new', '-Title', 'a win thing', '-Summary', 'fixture summary')
 $winFile = Join-Path $fixture 'T5.md'
 Assert 'new without -Seat defaults to win' (Test-Path $winFile)
 $txt = [System.IO.File]::ReadAllText($winFile)
@@ -380,7 +380,7 @@ Assert 'a fixture with priorities still validates' ($r.Code -eq 0)
 # and the assertion pass against the wrong file.
 function New-AndRead {
     param([string[]]$ExtraArgs)
-    $res = Task-Run (@('new', '-Title', 'a fixture thing') + $ExtraArgs)
+    $res = Task-Run (@('new', '-Title', 'a fixture thing', '-Summary', 'fixture summary') + $ExtraArgs)
     if ($res.Out -notmatch 'created (T\d+[a-z]?\d*):') { return @{ Code = $res.Code; Text = '' } }
     return @{ Code = $res.Code; Text = [System.IO.File]::ReadAllText((Join-Path $fixture ($Matches[1] + '.md'))) }
 }
@@ -1795,7 +1795,7 @@ $jobs = 1..4 | ForEach-Object {
     $i = $_
     Start-Job -ScriptBlock {
         param($s, $d, $i)
-        & powershell -NoProfile -File $s new -Title "concurrent $i" -NoSimilarCheck -TaskDir $d 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+        & powershell -NoProfile -File $s new -Title "concurrent $i" -Summary "fixture summary" -NoSimilarCheck -TaskDir $d 2>&1 | ForEach-Object { $_.ToString() } | Out-String
     } -ArgumentList $taskScript, $fixture, $i
 }
 $outs = @($jobs | Wait-Job -Timeout 120 | Receive-Job)
@@ -2131,11 +2131,11 @@ Z-Task -Id 'T9003' -Summary 'Now it says something.'
 $r = Task-Run @('validate') -Dir $zdir
 Assert 'Z2 writing the Summary clears it, whatever the criteria still say' ($r.Code -eq 0 -and $r.Out -notmatch 'SCAFFOLD SUMMARY')
 
-# A pre-gate card: counted, not failed - unless it is being worked.
+# A low-id card: since T3363 there is no pre-gate cutoff, so it fails too.
 Z-Task -Id 'T12'
 $r = Task-Run @('validate') -Dir $zdir
-Assert 'Z3 a pre-gate scaffold card is reported as SCAFFOLD BACKLOG and does not fail' ($r.Code -eq 0 -and $r.Out -match 'SCAFFOLD BACKLOG: 1 open card\(s\) filed before T\d+ still have the placeholder Summary: T12 ' -and $r.Out -notmatch 'SCAFFOLD SUMMARY')
-Assert 'Z3b ...and the backlog line counts placeholder criteria too' ($r.Out -match '2 open card\(s\) still have placeholder validation criteria')
+Assert 'Z3 a low-id scaffold card FAILS like any other (T3363 removed the pre-gate cutoff)' ($r.Code -eq 1 -and $r.Out -match 'SCAFFOLD SUMMARY: T12 is todo' -and $r.Out -notmatch 'SCAFFOLD BACKLOG:')
+Assert 'Z3b ...and placeholder criteria are counted on their own informational line' ($r.Out -match 'SCAFFOLD CRITERIA BACKLOG: 2 open card\(s\) still have placeholder validation criteria')
 Z-Task -Id 'T12' -Status 'in-progress'
 Add-Content -LiteralPath (Join-Path $zdir 'T12.md') -Value "`n## Progress log`n`n- 2026-11-21 20:00: claimed."
 $r = Task-Run @('validate') -Dir $zdir
