@@ -1,0 +1,9 @@
+{
+  "version": "1.58.17",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A test now proves a viewer's header keeps up with a resize after switching windows in \"All in one window\" mode." }
+      ] }
+  ]
+}
