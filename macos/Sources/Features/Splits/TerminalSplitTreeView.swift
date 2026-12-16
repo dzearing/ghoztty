@@ -518,18 +518,17 @@ private struct PaneLeafView: View {
         // size up (a frame would, and be centered); the same structure frozen
         // or not, so nothing remounts. It fades out as its card goes into its
         // strip, leaving the card's glass and the strip's title.
+        //
+        // The header is the card's, not the content's: it spans the card as
+        // it is drawn, every step of a glide (but one into or out of a strip). Held at the content's size, it
+        // kept its old width until the glide was over — the pane sidebar
+        // collapsing left every header short of its growing card, and
+        // expanding cut its buttons off. Its place in the stack is kept by a
+        // clear slot of its height, so the content is where it always was.
         Color.clear.overlay(alignment: anchor) {
             VStack(spacing: 0) {
-                if ghostty.config.macosPaneHeader {
-                    // The pane's header (`macos-pane-header`): its title,
-                    // ⓘ/⋯/✕, its drag handle. It serves rearrange mode too.
-                    PaneHeaderBar(
-                        pane: pane,
-                        tabs: tabs,
-                        isFocused: placeIsFocused,
-                        isLight: OSColor(ghostty.config.backgroundColor).isLightColor)
-                } else if rearranging {
-                    PaneHeaderView(pane: pane)
+                if let headerHeight {
+                    Color.clear.frame(height: headerHeight)
                 }
                 content
             }
@@ -543,6 +542,14 @@ private struct PaneLeafView: View {
                                    visible: $0.visible)
                 }
             }
+        }
+        .overlay(alignment: Alignment(horizontal: anchor.horizontal, vertical: .top)) {
+            // Going into or out of its strip, it fades with the content and
+            // is held with it, pinned to the same edge: re-laid out on every
+            // step as its card narrowed, it slowed the fade's frames.
+            header
+                .frame(width: collapse > 0 ? freeze?.width : nil)
+                .opacity(1 - collapse)
         }
         .clipped()
         .background { PaneFootprint(pane: pane) }
@@ -572,6 +579,28 @@ private struct PaneLeafView: View {
     /// per tab so a switch never draws one unfocused frame.
     private var placeIsFocused: Bool {
         tabs.contains { $0.isFocusedPane }
+    }
+
+    /// The pane's header (`macos-pane-header`): its title, ⓘ/⋯/✕, its drag
+    /// handle. It serves rearrange mode too.
+    @ViewBuilder
+    private var header: some View {
+        if ghostty.config.macosPaneHeader {
+            PaneHeaderBar(
+                pane: pane,
+                tabs: tabs,
+                isFocused: placeIsFocused,
+                isLight: OSColor(ghostty.config.backgroundColor).isLightColor)
+        } else if rearranging {
+            PaneHeaderView(pane: pane)
+        }
+    }
+
+    /// The height of `header`, nil when there is none.
+    private var headerHeight: CGFloat? {
+        if ghostty.config.macosPaneHeader { return PaneHeaderMetrics.height }
+        if rearranging { return PaneHeaderView.height }
+        return nil
     }
 
     @ViewBuilder
