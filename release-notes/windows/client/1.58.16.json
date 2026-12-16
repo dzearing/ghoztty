@@ -1,0 +1,9 @@
+{
+  "version": "1.58.16",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A sidebar row's name sits on its icon's middle line instead of below it." }
+      ] }
+  ]
+}
