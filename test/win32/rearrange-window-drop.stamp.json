@@ -1,8 +1,8 @@
 {
     "guard":  "rearrange-window-drop",
     "script":  "test/win32/rearrange-window-drop.ps1",
-    "generated":  "2026-12-15T15:40:54-08:00",
-    "commit":  "bd29667961",
+    "generated":  "2026-12-16T01:25:24-08:00",
+    "commit":  "2da28b50dd",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -13,7 +13,7 @@
                   "src/apprt/win32/pane_drop.zig":  "06ad9b0603519604aa4502806710d23f56ecc40c171fb3ff5a0744f35ae1bdee",
                   "src/apprt/win32/pane_relocate.zig":  "ffd0b902a1da2b262820288664ee57186b02801673dd0f63908c245a079390c6",
                   "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
-                  "src/apprt/win32/Window.zig":  "0b6f02d3cac349d62a3786f690c39a8a91193de2e697ffdb4563d4c707dbdaf7",
+                  "src/apprt/win32/Window.zig":  "9f5c15d35d81ba348f861de5e129bc9407e9dd45ef0c533d3e89f9d73b68cd4d",
                   "test/win32/rearrange-window-drop.ps1":  "31a055d1be52f86c2392f3375920d2c55e2b3f99a05f7bd78155f88b3853e964"
               },
     "code":  {
