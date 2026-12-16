@@ -30,11 +30,15 @@
 //!
 //! `0` or `off`: off - the pass places the cards with no hold.
 //!
-//! Unset or empty is `moves` (2026-12-15 night A/B on one ReleaseFast
-//! build, bars2.py bar-less frames: no hold 20 of 323, `moves` 4 of 316,
-//! `desk` 25 of 377). `desk` loses because the new desk under the old cards
-//! is the same blink mirrored; `moves` keeps the cards and the desk in one
-//! compose on all but the odd step.
+//! Unset or empty is `split` (2026-12-16 night film t3973m, ReleaseFast of
+//! ac83cada60, bars2.py bar-less frames: `split` 1 of 328, and that one is
+//! the fold release's drag-bar to hover-bar frame with nothing moving, a
+//! separate defect; `moves` read 4-5 on the same build's earlier nights,
+//! t3973h 4 of 323 and t3973l 5 of 322, every miss an unfold step). Before
+//! that it was `moves` (2026-12-15 night A/B: no hold 20 of 323, `moves` 4
+//! of 316, `desk` 25 of 377). `desk` loses because the new desk under the
+//! old cards is the same blink mirrored. `moves` and `desk` stay reachable
+//! through the knob, and `0` turns the hold off.
 
 const std = @import("std");
 
@@ -65,10 +69,10 @@ pub fn growsOutOf(old: Rect, new: Rect) bool {
 }
 
 /// The order every grip drag uses unless the knob says otherwise.
-pub const default_mode: Mode = .moves;
+pub const default_mode: Mode = .split;
 
 /// The mode a knob value names. Unset, empty or unrecognised is the
-/// default (`moves`), so a typo keeps the shipped behaviour; only `0` or
+/// default (`split`), so a typo keeps the shipped behaviour; only `0` or
 /// `off` turns the hold off.
 pub fn parse(raw: ?[]const u8) Mode {
     const v = std.mem.trim(u8, raw orelse return default_mode, " \t\r\n");
@@ -107,11 +111,11 @@ test "grip frame hold: a shrinking or unmoved card stays inside its old rect" {
     try std.testing.expect(!growsOutOf(old, .{ .left = 2000, .top = 0, .right = 2000, .bottom = 10 }));
 }
 
-test "grip frame hold: unset and empty are the default, moves" {
-    try std.testing.expectEqual(Mode.moves, default_mode);
-    try std.testing.expectEqual(Mode.moves, parse(null));
-    try std.testing.expectEqual(Mode.moves, parse(""));
-    try std.testing.expectEqual(Mode.moves, parse("  "));
+test "grip frame hold: unset and empty are the default, split" {
+    try std.testing.expectEqual(Mode.split, default_mode);
+    try std.testing.expectEqual(Mode.split, parse(null));
+    try std.testing.expectEqual(Mode.split, parse(""));
+    try std.testing.expectEqual(Mode.split, parse("  "));
     try std.testing.expect(parse(null).holds());
 }
 

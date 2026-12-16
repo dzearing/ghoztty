@@ -10182,7 +10182,8 @@ fn gripFrameHoldMode() grip_frame_hold.Mode {
 }
 
 /// A grip-drag step (a blade fold or unfold), on by default since the
-/// 2026-12-15 night A/B (`GHOZTTY_GRIP_FRAME_HOLD=0` turns it off; T3973):
+/// 2026-12-15 night A/B, in the `split` order since the 2026-12-16 film
+/// (`GHOZTTY_GRIP_FRAME_HOLD=0` turns it off; T3973):
 /// every shown card's move - terminals as well as viewer hosts -
 /// and the chrome's commits are held to the end of the pass and released
 /// together by `releaseFrameHold`, in the order the knob names. The
