@@ -25628,6 +25628,7 @@ fn commitAtFrame() bool {
 var grow_latch_state: ?bool = null;
 var shrink_latch_state: ?bool = null;
 var moved_latch_state: ?bool = null;
+var opening_hold_state: ?bool = null;
 
 /// The moved latch (T3968): a left or top edge step is laid out ahead and
 /// held to the frame change too (the grow latch holds a grow, the shrink
@@ -25734,6 +25735,55 @@ fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
     var mark: i64 = 0;
     _ = w32.QueryPerformanceCounter(&mark);
     self.grow_latch_mark = mark;
+}
+
+/// The opening hold (T4229): on a held grow's first `opening_steps` steps
+/// the window frame reaches the screen one compose after the content
+/// released with it (2026-12-16 night films: the terminal grown under the old
+/// frame on f0000-f0005, with every release in the band), so this waits out
+/// that compose and releases ahead of the one the frame takes. On by default;
+/// `GHOZTTY_RESIZE_OPENING_HOLD=0` turns it off for an A/B. Read once.
+fn openingHoldOn() bool {
+    if (opening_hold_state) |v| return v;
+    const v = envSwitchOn("GHOZTTY_RESIZE_OPENING_HOLD");
+    opening_hold_state = v;
+    return v;
+}
+
+/// `WM_WINDOWPOSCHANGED` on one of a held grow's opening steps (T4229): the
+/// frame change has been issued and will miss the next compose, so hold the
+/// release until it lands `release_ahead_aim_us` ahead of the compose after
+/// it. The wait is moved out of the step's measured span (the mark moves with
+/// it), so the guard's estimate stays the frame change's own.
+fn openingHold(self: *Window, hwnd: w32.HWND) void {
+    if (!self.frame_hold or !self.frame_hold_grow) return;
+    if (self.grow_latch_steps >= resize_burst.opening_steps) return;
+    if (!openingHoldOn()) return;
+    var freq: i64 = 0;
+    if (w32.QueryPerformanceFrequency(&freq) == 0 or freq <= 0) return;
+    const f: u64 = @intCast(freq);
+    var now: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&now);
+    const wait = resize_burst.openingWait(
+        now,
+        composeClock(),
+        @intCast(resize_burst.ticks(resize_burst.release_ahead_aim_us, f)),
+    );
+    if (wait <= 0) return;
+    resizeTrace("opening-hold", hwnd);
+    if (resizeTraceOn()) resize_trace.line("resize trace opening-hold-us wait_us={d} step={d}", .{
+        @divTrunc(wait * std.time.us_per_s, freq),
+        self.grow_latch_steps,
+    });
+    // Spin: at most two compose periods, on three steps of a drag.
+    const until = now + wait;
+    while (true) {
+        var t: i64 = 0;
+        _ = w32.QueryPerformanceCounter(&t);
+        if (t >= until) break;
+        std.atomic.spinLoopHint();
+    }
+    if (self.grow_latch_mark != 0) self.grow_latch_mark += wait;
 }
 
 /// After a held grow's release (T4154): fold the span from `growLatchGuard`'s
@@ -28773,7 +28823,9 @@ pub fn windowWndProc(
         },
         w32.WM_WINDOWPOSCHANGED => {
             // The frame change has just happened (T3968): what the pre-layout
-            // held goes up now, before DefWindowProc sends the `WM_SIZE`.
+            // held goes up now, before DefWindowProc sends the `WM_SIZE` -
+            // on a grow's opening steps, one compose later (T4229).
+            window.openingHold(hwnd);
             window.releaseFrameHold(hwnd);
             return w32.DefWindowProcW(hwnd, msg, wparam, lparam);
         },

@@ -614,6 +614,11 @@ try {
             if ($null -eq $g.shrink -or $null -eq $g.grow -or $null -eq $p.grow -or $null -eq $p.shrink) { Assert $false "J. $scene has grow-latch and shipped samples"; continue }
             $text = if (Test-Path $g.log) { Get-Content $g.log } else { @() }
             $go = @($text | Select-String -SimpleMatch 'resize trace grow-latch-go').Count
+            # A log that ends on a guard with no span after it ends mid-step:
+            # the app was stopped with that step in flight (T4229, seen on
+            # 2026-12-16), so that one step was never going to release.
+            $lastLatch = @($text | Select-String -Pattern 'resize trace grow-latch-(go|span)') | Select-Object -Last 1
+            if ($null -ne $lastLatch -and $lastLatch.Line -match 'grow-latch-go') { $go-- }
             $waits = @($text | Select-String -SimpleMatch 'resize trace grow-latch-wait qpc').Count
             $spans = @($text | Select-String -SimpleMatch 'resize trace grow-latch-span').Count
             $fc = @($text | Select-String -SimpleMatch 'resize trace frame-commit').Count
@@ -633,6 +638,14 @@ try {
                 $prevEst = $e
             }
             Assert ($firsts -gt 0 -and $moved -eq 0) "J. $scene each drag's first step stays out of the span estimate ($firsts first steps, $moved moved it) (T4229)"
+            # T4229: the opening hold acts on a drag's first three steps only
+            # (resize_burst.opening_steps), and wherever the guard had a
+            # compose clock to wait on, it had one for the opening steps too.
+            $opens = @($text | Select-String -Pattern 'opening-hold-us wait_us=(\d+) step=(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[2].Value })
+            $lateOpens = @($opens | Where-Object { $_ -ge 3 }).Count
+            Rep ("  {0,-7} opening holds: {1} (steps {2})" -f $scene, $opens.Count, (($opens | Sort-Object -Unique) -join ','))
+            Assert ($lateOpens -eq 0) "J. $scene the opening hold runs on a drag's first 3 steps only ($($opens.Count) holds, $lateOpens past step 2) (T4229)"
+            Assert ($waits -eq 0 -or $opens.Count -gt 0) "J. $scene the opening hold ran where the guard had a compose clock ($($opens.Count) holds, $waits guard waits) (T4229)"
             Assert ($fc -ge $go) "J. $scene every guarded grow's chrome was committed at the frame change ($fc commits, $go guarded)"
             Assert ($tout -eq 0) "J. $scene no held frame ran out the renderer's hold timeout ($tout did)"
             if ($scene -eq 'viewer') {
@@ -642,7 +655,7 @@ try {
             # latches off a shrink is not pre-laid.
             Assert ($g.shrink.Prelayouts -gt 0 -and $p.shrink.Prelayouts -eq 0) "J. $scene the shrink latch lays shrinking steps out ahead ($($g.shrink.Prelayouts) with the latches, $($p.shrink.Prelayouts) with them off) (T3968)"
             $ptext = if (Test-Path $p.log) { Get-Content $p.log } else { @() }
-            Assert (@($ptext | Select-String -SimpleMatch 'grow-latch-').Count -eq 0) "J. $scene the latch-off arm (GHOZTTY_RESIZE_{GROW,SHRINK,MOVED}_LATCH=0) never runs the guard (negative control for the trace and the opt-outs)"
+            Assert (@($ptext | Select-String -Pattern 'grow-latch-|opening-hold').Count -eq 0) "J. $scene the latch-off arm (GHOZTTY_RESIZE_{GROW,SHRINK,MOVED}_LATCH=0) never runs the guard (negative control for the trace and the opt-outs)"
             foreach ($dir in 'grow', 'shrink') {
                 # A step's extra is the guard's deliberate wait for the
                 # compose (resize_burst.releaseWait): at most one compose

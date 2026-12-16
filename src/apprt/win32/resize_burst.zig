@@ -208,7 +208,59 @@ pub fn releaseWait(now: i64, clock: ?Clock, span: i64, lo: i64, hi: i64, aim: i6
     return @max(wait, 0);
 }
 
+/// T4229: how many of a drag's first steps take the opening hold. The
+/// 2026-12-16 night films: on steps 0-2 the window frame reached the screen
+/// one compose after the content released with it, even with the release in
+/// the band; from step 3 the frame made the next compose with 1.4 ms to spare.
+pub const opening_steps: u32 = 3;
+
+/// How long to wait, in QPC ticks, before releasing an opening step's held
+/// content at `now` (T4229), so it lands `aim` ticks ahead of the compose
+/// AFTER the next one - the compose the frame change, issued just before,
+/// actually reaches on a drag's first steps. Zero when the clock is unknown
+/// or `aim` does not fit in a period: without a clock the release goes as it
+/// always did.
+pub fn openingWait(now: i64, clock: ?Clock, aim: i64) i64 {
+    const c = clock orelse return 0;
+    if (c.period <= 0 or aim < 0 or aim >= c.period) return 0;
+    // The first compose at or after `now`, then the one after it.
+    const k = std.math.divCeil(i64, now - c.target, c.period) catch return 0;
+    const skip = c.target + (k + 1) * c.period;
+    return @max(skip - aim - now, 0);
+}
+
 const testing = std.testing;
+
+test "T4229: an opening step's release skips the next compose and aims ahead of the one after" {
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    const aim: i64 = 24_000;
+    // Released at the guard's aim ahead of the 1_000_000 compose: the wait
+    // carries it to the same aim ahead of 1_083_333 - one whole period.
+    try testing.expectEqual(t_period, openingWait(1_000_000 - aim, c, aim));
+    // Released just after a compose: the next one is a period out, so the
+    // release lands aim ahead of the one after that.
+    const w = openingWait(1_000_100, c, aim);
+    try testing.expectEqual(@as(i64, 1_000_000 + 2 * t_period - aim - 1_000_100), w);
+    // Whatever `now`, the wait ends exactly `aim` ahead of a compose, never
+    // more than two periods out, and never inside the next compose's band.
+    var now: i64 = 900_000;
+    while (now < 900_000 + 2 * t_period) : (now += 7_919) {
+        const wait = openingWait(now, c, aim);
+        try testing.expect(wait >= t_period - aim);
+        try testing.expect(wait < 2 * t_period);
+        try testing.expectEqual(@as(i64, 0), @mod(now + wait + aim - c.target, t_period));
+    }
+}
+
+test "T4229: no clock, or an aim that does not fit a period, never waits" {
+    try testing.expectEqual(@as(i64, 0), openingWait(1_000_000, null, 24_000));
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    try testing.expectEqual(@as(i64, 0), openingWait(1_000_000, c, t_period));
+    try testing.expectEqual(@as(i64, 0), openingWait(1_000_000, .{ .target = 1_000_000, .period = 0 }, 24_000));
+    // The shipped aim fits a 120 Hz period, so the hold has room to act.
+    try testing.expect(release_ahead_aim_us < 8333);
+    try testing.expect(opening_steps >= 1);
+}
 
 // 120 Hz at a 10 MHz QPC: 83_333 ticks a t_period, t_lead 34_000, t_span 15_000.
 const t_period: i64 = 83_333;
