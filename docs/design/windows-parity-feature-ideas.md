@@ -988,3 +988,12 @@ as the digest that showed them.
 - Bring back what you just cleared (one key restores output that Ctrl+L or cls wiped, for a minute)
 - Old history is kept compressed (scrollback beyond the last few screens held compressed in memory)
 - A new tab's shell is already waiting (one spare shell of the default kind kept started, handed over on Ctrl+T)
+
+## 2026-12-16
+
+- A closed pane names what it left running (programs a pane started that outlive it are named in the close note with End it / Keep)
+- Long lines wrap at a space, not mid-word (word-boundary soft wrap for prose output on screen; copy keeps the original line)
+- Redraw this pane (a header-menu command rebuilds a pane's picture from terminal state without touching the program)
+- A web page pane stays signed in for its project (per-project cookie and sign-in storage for viewer panes)
+- About says what Ghoztty is running right now (a census line of windows, panes, sessions and helpers, flagging old-version leftovers with End)
+- Switching windows in "All in one window" mode is instant (new angle on tabs never flashing blank: each single-window workspace keeps its last picture)
