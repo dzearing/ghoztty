@@ -520,6 +520,38 @@ try {
             Assert ($vBad -eq 0 -and $vRows.Count -eq 2) "B4e: after each return to swm-b its viewer page is in the new host, none in a dead one ($($vRows -join '; '))"
             $lost = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'page lost its container' }).Count
             Assert ($lost -eq 0) "B4e: no viewer page failed to re-attach ($lost)"
+            # B4f (T4379): the same report's second symptom - after the
+            # switch, the pane's header repainted about once every 3 s while
+            # the window was resized. The header's address band is a visual
+            # in the host that takes a new picture on every paint of the
+            # band; the seam counts those pictures. Switch away and back,
+            # then resize in 14 steps over ~2 s: a band that keeps up takes a
+            # picture per width step, a 3 s tick takes at most one.
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$first")
+            # settle: the hand-off before the resize; B4e reads the same pause as enough
+            Start-Sleep -Milliseconds 400
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-b')
+            # settle: as above, the adopter's first layout pass re-hangs the page
+            Start-Sleep -Milliseconds 400
+            $b0 = Ws-Row (Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')) 'swm-b'
+            $u0 = if ($b0 -and $null -ne $b0.viewer_band_uploads) { [int]$b0.viewer_band_uploads } else { -1 }
+            $wr = Get-TestWindowRect -Window ([IntPtr]$shared)
+            $w0 = $wr.Width; $h0 = $wr.Height
+            $sw = [Diagnostics.Stopwatch]::StartNew()
+            for ($i = 1; $i -le 14; $i++) {
+                $dw = if ($i -le 7) { -24 * $i } else { -24 * (14 - $i) }
+                [void](Set-TestWindowSize -Window ([IntPtr]$shared) -Width ($w0 + $dw) -Height $h0)
+                # pace: a user's resize drag delivers a size step every frame or two
+                Start-Sleep -Milliseconds 140
+            }
+            $sw.Stop()
+            [void](Set-TestWindowSize -Window ([IntPtr]$shared) -Width $w0 -Height $h0)
+            $b1 = Ws-Row (Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')) 'swm-b'
+            $u1 = if ($b1 -and $null -ne $b1.viewer_band_uploads) { [int]$b1.viewer_band_uploads } else { -1 }
+            $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+            $n = $u1 - $u0
+            Assert ($u0 -ge 0 -and $b1 -and [int]$b1.viewer_band_live -eq 1) "B4f: after the switch the viewer's header band hangs in swm-b's own host (live=$($b1.viewer_band_live))"
+            Assert ($u0 -ge 0 -and $n -ge 7) "B4f: the header repainted on the resize steps after the switch, not on a slow tick ($n pictures over 14 width steps in ${secs}s; a 3 s tick gives at most 1)"
         }
         cmd /c "`"$exe`" +close --target=t4377v > nul 2>&1" | Out-Null
         $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$first")

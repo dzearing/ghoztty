@@ -134,8 +134,11 @@ fn paneCount(w: *Window) usize {
 /// picture hangs in a host that is gone (a pane drawing into nothing).
 /// `viewer_tree_current` / `viewer_tree_stale` (T4377): the same question
 /// of composition-hosted viewer pages - a stale one is the page that paints
-/// nothing, Refresh included.
-const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0, tree_published: usize = 0, tree_current: usize = 0, tree_stale: usize = 0, viewer_tree_current: usize = 0, viewer_tree_stale: usize = 0 };
+/// nothing, Refresh included. `viewer_band_live` / `viewer_band_uploads`
+/// (T4379): those pages whose address band (the header's nav strip) hangs
+/// as a visual in this workspace's current host, and how many pictures the
+/// bands have taken - the count a resize must keep moving.
+const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0, tree_published: usize = 0, tree_current: usize = 0, tree_stale: usize = 0, viewer_tree_current: usize = 0, viewer_tree_stale: usize = 0, viewer_band_live: usize = 0, viewer_band_uploads: usize = 0 };
 
 fn drawing(w: *Window) Drawing {
     var d: Drawing = .{};
@@ -150,6 +153,10 @@ fn drawing(w: *Window) Drawing {
                 if (vp.comp_visual != null) {
                     const current = if (w.chrome_host) |*h| h.epoch == vp.comp_epoch else false;
                     if (current) d.viewer_tree_current += 1 else d.viewer_tree_stale += 1;
+                    if (w.chrome_host) |*h| {
+                        if (current and vp.band.live(h)) d.viewer_band_live += 1;
+                    }
+                    d.viewer_band_uploads += vp.band.uploads;
                 }
             }
             const s = entry.view.surface() orelse continue;
@@ -270,6 +277,10 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             jws.write(d.viewer_tree_current) catch break :write;
             jws.objectField("viewer_tree_stale") catch break :write;
             jws.write(d.viewer_tree_stale) catch break :write;
+            jws.objectField("viewer_band_live") catch break :write;
+            jws.write(d.viewer_band_live) catch break :write;
+            jws.objectField("viewer_band_uploads") catch break :write;
+            jws.write(d.viewer_band_uploads) catch break :write;
             const g = firstGrid(w);
             jws.objectField("cols") catch break :write;
             jws.write(g.cols) catch break :write;

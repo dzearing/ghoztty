@@ -1,19 +1,19 @@
 {
     "guard":  "single-window-mode",
     "script":  "test/win32/single-window-mode.ps1",
-    "generated":  "2026-12-15T16:10:02-08:00",
-    "commit":  "bd29667961",
+    "generated":  "2026-12-15T17:42:45-08:00",
+    "commit":  "7656088a5f",
     "uncommitted":  [
                         "src/apprt/win32/ipc_workspaces.zig",
                         "test/win32/single-window-mode.ps1"
                     ],
     "files":  {
-                  "src/apprt/win32/ipc_workspaces.zig":  "941dc0034c37cc466988d62142f8792423ee170f2fabf910ab1a963eece3d810",
+                  "src/apprt/win32/ipc_workspaces.zig":  "ceba20c363c84c08483ae1d272de877d08db6f2eba228b1b6e1b5a189f569e55",
                   "src/apprt/win32/window_mode.zig":  "00649db1d8e0a4eb9f1f0dee317e7fb4bf8370526eff8c695a59265f00613308",
                   "src/apprt/win32/workspace_host.zig":  "ce994101bfbe3de9d9119d4ceab94dc5614a536d3c377eea32065c81288cca46",
-                  "test/win32/single-window-mode.ps1":  "d3bcf38083a8baef2fa2f98c7054cefd5ab60a6270ba1f96f4efab03c8da6e5a"
+                  "test/win32/single-window-mode.ps1":  "83c936db505cb00c352f36cbc55f78338ccae3adb8310930c1dc56649d65b65e"
               },
     "code":  {
-                 "test/win32/single-window-mode.ps1":  "code1:2e5d4b362600ad30a121794c18803af2732e7ab5ec94615be5427cc46dd82235"
+                 "test/win32/single-window-mode.ps1":  "code1:146a3da1f975d62a89dcdc1cb7f98e8c5097073770ab73bfb5e11d45ffd53967"
              }
 }

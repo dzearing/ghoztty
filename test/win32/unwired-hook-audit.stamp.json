@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-15T17:31:59-08:00",
-    "commit":  "fd61255cae",
+    "generated":  "2026-12-15T18:10:14-08:00",
+    "commit":  "7656088a5f",
     "uncommitted":  [
 
                     ],
@@ -375,7 +375,7 @@
                   "src/apprt/win32/ipc_stash.zig":  "4bf8450bd00569112a11a8e24ccbbe94c4275922d2aaf948c2b85d25aa422706",
                   "src/apprt/win32/ipc_version.zig":  "75ab33638664ca831e4189bd34059d5153002f8f0acb23d81fab4f8219f0b065",
                   "src/apprt/win32/ipc_whats_new.zig":  "35f9a55aca347095990a162cba08e95edf95b3ff9440b04c9dd58370a58e1d10",
-                  "src/apprt/win32/ipc_workspaces.zig":  "941dc0034c37cc466988d62142f8792423ee170f2fabf910ab1a963eece3d810",
+                  "src/apprt/win32/ipc_workspaces.zig":  "ceba20c363c84c08483ae1d272de877d08db6f2eba228b1b6e1b5a189f569e55",
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/IpcRegistry.zig":  "4337c643db3bcd081f639932420132e3b87f44213f8199f16de1b76e58d40e50",
                   "src/apprt/win32/IpcServer.zig":  "6382a9796e69eb704200b9fc8e30beaa81972d8988844b4f2df924efea3dfa88",
@@ -1810,7 +1810,7 @@
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa",
                   "test/win32/side-pane-from-strip.ps1":  "905582220dc8d3f0acce9496331db4c4cf5dcaf3f12c74be698987538b3957b3",
                   "test/win32/single-instance-join.ps1":  "5b182fa1d110e5a2eb1cba34f90e80e4ff8dd811838b6d5c4c69de85c2f648f0",
-                  "test/win32/single-window-mode.ps1":  "d3bcf38083a8baef2fa2f98c7054cefd5ab60a6270ba1f96f4efab03c8da6e5a",
+                  "test/win32/single-window-mode.ps1":  "83c936db505cb00c352f36cbc55f78338ccae3adb8310930c1dc56649d65b65e",
                   "test/win32/size-burst-canvas.ps1":  "c64c1f92290f8d5478d7e2d6a11e928d804f58088c05ed4bcfdf0f28c6e05ba0",
                   "test/win32/skip-visibility.ps1":  "535df534fe2f165041fb21354edc796bd58b97904b66445ac2629aadf4198dfd",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c",

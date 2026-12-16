@@ -1,12 +1,10 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-15T17:00:55-08:00",
-    "commit":  "84d72894c5",
+    "generated":  "2026-12-15T18:09:50-08:00",
+    "commit":  "7656088a5f",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar.zig",
-                        "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/win32.zig"
+                        "src/apprt/win32/ipc_workspaces.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "0f9c556009deed9b2b34b69868fa7ae1f1d858f7105f119cfb75778e7733725b",
@@ -203,7 +201,7 @@
                   "src/apprt/win32/ipc_stash.zig":  "4bf8450bd00569112a11a8e24ccbbe94c4275922d2aaf948c2b85d25aa422706",
                   "src/apprt/win32/ipc_version.zig":  "75ab33638664ca831e4189bd34059d5153002f8f0acb23d81fab4f8219f0b065",
                   "src/apprt/win32/ipc_whats_new.zig":  "35f9a55aca347095990a162cba08e95edf95b3ff9440b04c9dd58370a58e1d10",
-                  "src/apprt/win32/ipc_workspaces.zig":  "941dc0034c37cc466988d62142f8792423ee170f2fabf910ab1a963eece3d810",
+                  "src/apprt/win32/ipc_workspaces.zig":  "ceba20c363c84c08483ae1d272de877d08db6f2eba228b1b6e1b5a189f569e55",
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/IpcRegistry.zig":  "4337c643db3bcd081f639932420132e3b87f44213f8199f16de1b76e58d40e50",
                   "src/apprt/win32/IpcServer.zig":  "6382a9796e69eb704200b9fc8e30beaa81972d8988844b4f2df924efea3dfa88",
