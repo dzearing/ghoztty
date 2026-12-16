@@ -20192,9 +20192,17 @@ fn endGripDrag(self: *Window) void {
     self.endRowDrag();
     _ = w32.ReleaseCapture();
     self.stackDragEnded();
+    // The hover the pointer let go over is decided BEFORE the layout pass
+    // paints (T4383): that pass draws the desk once, so the drag bar gives
+    // way to the hover bar in the same commit. Asked after it, the pass drew
+    // the desk with neither bar (the drag gone, the hover still the stale
+    // grip of the drag's start) and the hover bar landed a compose later -
+    // one bar-less frame on every fold release (night film t3973m f215).
+    self.primeGutterHover();
     self.layoutSplits();
     // The bar goes out with the drag, and whichever gutter the pointer let
     // go over is asked again (T2253): Mac 5e4f30144's release-then-leave.
+    // After the priming above this only repaints what still differs.
     self.recheckGutterHover();
     self.app.markLayoutDirty();
     // The ring's lines go out with the drag, as a divider drag's do
@@ -20324,9 +20332,36 @@ fn recheckGutterHover(self: *Window) void {
     const over = w32.WindowFromPoint(pt) == hwnd;
     _ = w32.ScreenToClient(hwnd, &pt);
     self.setSidebarEdgeHover(over and self.onSidebarEdge(pt.x, pt.y));
-    const div = self.hitTestDivider(pt.x, pt.y);
-    self.setDividerHover(if (div) |hit| hit.handle else null);
-    self.setGripHover(if (div == null) if (self.hitTestStackGrip(pt.x, pt.y)) |g| g.index else null else null);
+    const h = self.gutterHoverAt(pt.x, pt.y);
+    self.setDividerHover(h.split);
+    self.setGripHover(h.grip);
+}
+
+/// The divider or grip under client point (`x`, `y`), the divider first, as
+/// `recheckGutterHover` lights them.
+fn gutterHoverAt(self: *Window, x: i32, y: i32) struct { split: ?SplitTree(PaneView).Node.Handle, grip: ?usize } {
+    const div = self.hitTestDivider(x, y);
+    return .{
+        .split = if (div) |hit| hit.handle else null,
+        .grip = if (div == null) if (self.hitTestStackGrip(x, y)) |g| g.index else null else null,
+    };
+}
+
+/// Set the divider and grip hover from where the pointer is, WITHOUT
+/// repainting (T4383): for a caller about to lay out and paint the whole
+/// desk anyway, so the hover bar goes out in that one paint rather than in a
+/// band refresh a compose after it. The sidebar edge is left to
+/// `recheckGutterHover`: its bar is outside the grid's desk. No readable
+/// cursor leaves the state alone, for `recheckGutterHover` to clear.
+fn primeGutterHover(self: *Window) void {
+    var pt: w32.POINT = undefined;
+    const hwnd = self.hwnd orelse return;
+    if (w32.GetCursorPos_(&pt) == 0) return;
+    _ = w32.ScreenToClient(hwnd, &pt);
+    const h = self.gutterHoverAt(pt.x, pt.y);
+    self.hover_split = h.split;
+    if (self.hover_grip != h.grip) log.debug("grip hover={?d}", .{h.grip});
+    self.hover_grip = h.grip;
 }
 
 /// The gutter beside the pane sidebar that resizes it, in client pixels

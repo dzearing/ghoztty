@@ -1,8 +1,8 @@
 {
     "guard":  "rearrange-divider-drop",
     "script":  "test/win32/rearrange-divider-drop.ps1",
-    "generated":  "2026-12-16T04:38:11-08:00",
-    "commit":  "9447fb76e0",
+    "generated":  "2026-12-16T06:05:52-08:00",
+    "commit":  "0a02209a0e",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/DropHighlight.zig":  "b2566fc95bf6b14e03ab7b931aa2d63517723565522f23fdf5030a47e7015880",
                   "src/apprt/win32/pane_drop.zig":  "06ad9b0603519604aa4502806710d23f56ecc40c171fb3ff5a0744f35ae1bdee",
                   "src/apprt/win32/pane_gap.zig":  "c0aa81a73ab491b73a64567f06a6aac468ec5a134c258eb2df078c408d48f555",
-                  "src/apprt/win32/Window.zig":  "8d66677e21bb4148cb8e815ea242278b79de5e26652d42362fa0b2ff8bc9dcd7",
+                  "src/apprt/win32/Window.zig":  "b14270bd973194e309306ee22c2c0485829b38a824a429aba3668b13c78fef77",
                   "src/datastruct/split_tree.zig":  "bbed4dd3ce63b9a6a44be59064691beac8a779697338b95049b4cc8239aded71",
                   "test/win32/rearrange-divider-drop.ps1":  "ad2e069261bd3000bdb0ee1e346bed2ccd0222fb9590748fe02ab0246c6a4403"
               },
