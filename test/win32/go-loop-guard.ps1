@@ -2189,10 +2189,13 @@ Assert 'W28rw1 the rebase names the commit''s own rewrite, and only that one' `
 # T3128: the T3002 shape. A commit's push is rejected and its rebase refused
 # (a dirty tracked file), so it stays local under the sha COMMITTED printed -
 # the one a turn records with set-status -Commit. The NEXT commit's push
-# rebases it to a new sha, and the guard must name that rewrite.
+# rebases it to a new sha, and the guard must name that rewrite. Since T3349 a
+# dirty file blocks only when the pulled range changes it too, so lane a's
+# commit touches lane-b.txt as well.
 Set-Content -Path (Join-Path $pOther 'lane-a-again.txt') -Value 'lane a again'
 git -C $pOther pull -q --rebase 2>$null
-git -C $pOther add lane-a-again.txt 2>$null
+Set-Content -Path (Join-Path $pOther 'lane-b.txt') -Value 'lane a rewrote lane b''s file'
+git -C $pOther add lane-a-again.txt lane-b.txt 2>$null
 git -C $pOther -c core.hooksPath= commit -q -m 'lane a moved the trunk again' 2>$null
 git -C $pOther push -q origin HEAD 2>$null
 Set-Content -Path (Join-Path $lRepo 'lane-b.txt') -Value 'a dirty tracked edit that blocks the rebase'
@@ -2204,6 +2207,10 @@ $rwCode = $LASTEXITCODE
 $rwOld = if ($r -match 'COMMITTED ([0-9a-f]+)') { $Matches[1] } else { '' }
 Assert 'W28rw2 control: the dirty file blocks the rebase, the push fails, the fix stays local' `
     ($rwCode -eq 6 -and $rwOld -and $r -notmatch 'PUSHED')
+Assert 'W28rw2b a dirty file the pulled range changes still refuses, and the edit is untouched (T3349)' `
+    ($r -match 'replaying the commits in memory' -and $r -match 'branch was not moved' -and
+     ([System.IO.File]::ReadAllText((Join-Path $lRepo 'lane-b.txt'))).Trim() -eq 'a dirty tracked edit that blocks the rebase' -and
+     (& git -C $lRepo log -1 --format=%s 2>$null | Select-Object -First 1) -eq 'the fix whose push fails')
 git -C $lRepo checkout -q -- lane-b.txt 2>$null
 Set-Content -Path (Join-Path $lRepo 'next-b.txt') -Value 'the next commit'
 $r = & powershell -NoProfile -ExecutionPolicy Bypass -File $cgScript commit `
@@ -2218,6 +2225,52 @@ Assert 'W28rw3 the next push rebases the stranded fix and lands both' `
 Assert 'W28rw4 the rebase names the rewrite old -> new, so a recorded sha can be corrected (T3128)' `
     ($r -match ('REWROTE ' + [regex]::Escape($rwOld) + ' -> ' + [regex]::Escape($rwNew) + ' the fix whose push fails') -and
      $r -match 'record the new one \(T3128\)')
+
+# T3349: the go.md step 6 shape. The work is committed while the claimed task
+# card is dirty (set-status has edited it) and the other window has an edit
+# staged; the branch moved. `pull --rebase` refuses any dirty tree, so before
+# the fix the work commit stayed local and the card recorded a sha the next
+# push's rebase discarded. Now the commits are replayed in memory and the
+# branch moved by a two-way read-tree: the push lands, and neither dirty file is
+# touched. The subject carries an em dash, which a text round trip would mangle.
+Set-Content -Path (Join-Path $pOther 'lane-a-third.txt') -Value 'lane a a third time'
+git -C $pOther pull -q --rebase 2>$null
+git -C $pOther add lane-a-third.txt 2>$null
+git -C $pOther -c core.hooksPath= commit -q -m 'lane a moves the trunk a third time' 2>$null
+git -C $pOther push -q origin HEAD 2>$null
+$t3349Card = 'the task card set-status just edited'
+Set-Content -Path (Join-Path $lRepo 'bare-push.txt') -Value $t3349Card
+Set-Content -Path (Join-Path $lRepo 'lane-b-2.txt') -Value 'staged by the other window'
+git -C $lRepo add lane-b-2.txt 2>$null
+Set-Content -Path (Join-Path $lRepo 'work-3349.txt') -Value 'the work'
+$t3349Subject = 'the work ' + [char]0x2014 + ' beside a dirty task card'
+$t3349Msg = Join-Path $root 't3349-msg.txt'
+[System.IO.File]::WriteAllText($t3349Msg, $t3349Subject + "`n", (New-Object System.Text.UTF8Encoding($false)))
+$r = & powershell -NoProfile -ExecutionPolicy Bypass -File $cgScript commit `
+    -Repo $lRepo -Paths 'work-3349.txt' -MessageFile $t3349Msg 2>&1 |
+    ForEach-Object { $_.ToString() } | Out-String
+$t3349Code = $LASTEXITCODE
+$t3349Old = if ($r -match 'COMMITTED ([0-9a-f]+)') { $Matches[1] } else { 'none' }
+$lRemote = (& git -C $pBare rev-parse "refs/heads/$lTrunkBranch" 2>$null | Select-Object -First 1)
+$lLocal = (& git -C $lRepo rev-parse HEAD 2>$null | Select-Object -First 1)
+$t3349New = (& git -C $lRepo rev-parse --short HEAD 2>$null | Select-Object -First 1)
+Assert 'W28rw5 a dirty task card no longer strands the work commit: it is rebased in memory and pushed (T3349)' `
+    ($t3349Code -eq 0 -and $r -match 'PUSHED' -and $r -match 'without touching the dirty tree' -and $lRemote -eq $lLocal -and
+     (Test-Path (Join-Path $lRepo 'lane-a-third.txt')))
+$t3349Status = (& git -C $lRepo status --porcelain 2>$null | Out-String)
+Assert 'W28rw6 the dirty card is left exactly as it was, and the staged edit is still staged' `
+    (([System.IO.File]::ReadAllText((Join-Path $lRepo 'bare-push.txt'))).Trim() -eq $t3349Card -and
+     $t3349Status -match '(?m)^ M bare-push\.txt' -and $t3349Status -match '(?m)^M  lane-b-2\.txt')
+Assert 'W28rw7 the rewrite is named, so the card can record the sha origin got' `
+    ($r -match ('REWROTE ' + [regex]::Escape($t3349Old) + ' -> ' + [regex]::Escape($t3349New) + ' '))
+$t3349Raw = Join-Path $root 't3349-commit.txt'
+& cmd /c "git -C `"$lRepo`" cat-file commit HEAD > `"$t3349Raw`""
+$t3349Text = [System.IO.File]::ReadAllText($t3349Raw, [System.Text.Encoding]::UTF8)
+Assert 'W28rw8 the replayed commit keeps its message byte for byte (em dash intact) and its author' `
+    ($t3349Text.Contains($t3349Subject) -and $t3349Text -match '(?m)^author t <t@t> ')
+git -C $lRepo checkout -q -- bare-push.txt 2>$null
+git -C $lRepo reset -q -- lane-b-2.txt 2>$null
+git -C $lRepo checkout -q -- lane-b-2.txt 2>$null
 
 # T2256: a main merge raced by the other lane. A plain `pull --rebase` drops the
 # merge and replays what it brought in, so the merge-base never moves. The guard
@@ -2578,16 +2631,18 @@ $aDisk = [System.IO.File]::ReadAllText((Join-Path $sp.A 'test\win32\shared.stamp
 Assert 'W28p an older parked stamp is dropped for the newer pulled one' `
     ($r.Code -eq 0 -and $r.Out -match 'stamp dropped' -and
      (SGenerated $aDisk) -eq (SGenerated "{`"generated`":`"2026-10-16T16:00:00-07:00`"}"))
-# Anything that is not a stamp is still nobody's to move: the pull refuses as
-# before and the edit is untouched.
+# Anything that is not a stamp is still nobody's to move: it is never parked
+# and never written. Since T3349 it no longer blocks a pull that does not touch
+# it - the commits are replayed in memory around it - and the edit is untouched.
 SStamp $sp.B 'shared' '2026-10-16T17:00:00-07:00'
 SGuard $sp.B @('commit', '-Paths', 'test/win32/shared.stamp.json', '-Message', 'lane b once more') | Out-Null
 Set-Content -Path (Join-Path $sp.A '.gitattributes') -Value 'a half-written edit' -NoNewline
 Set-Content -Path (Join-Path $sp.A 'lane-a-work-3.txt') -Value 'more'
 $r = SGuard $sp.A @('commit', '-Paths', 'lane-a-work-3.txt', '-Message', 'lane a beside a real edit')
-Assert 'W28q a dirty non-stamp file still blocks the rebase and is left exactly as it was' `
-    ($r.Code -ne 0 -and $r.Out -notmatch 'parking' -and
+Assert 'W28q a dirty non-stamp file is never parked or written, and no longer strands the commit (T3349)' `
+    ($r.Code -eq 0 -and $r.Out -match 'PUSHED' -and $r.Out -match 'without touching the dirty tree' -and
      ([System.IO.File]::ReadAllText((Join-Path $sp.A '.gitattributes'))) -eq 'a half-written edit')
+& git -C $sp.A checkout -q -- .gitattributes 2>$null
 Assert 'W28r an unreadable stamp is never decided, so git keeps the conflict' `
     ($null -eq (Select-NewerStamp '<<<<<<< ours' "{`"generated`":`"2026-10-16T12:00:00-07:00`"}") -and
      (Select-NewerStamp "{`"generated`":`"2026-10-16T12:00:00-07:00`"}" "{`"generated`":`"2026-10-16T12:00:00-07:00`"}") -eq 'ours')

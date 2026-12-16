@@ -874,6 +874,138 @@ function Get-RewriteLines($before, $after) {
     return $out
 }
 
+# Run git with raw bytes in and out (T3349). A commit object is rebuilt from the
+# bytes git printed, and a round trip through PowerShell's text pipeline
+# re-encodes a non-ASCII subject (this repo's messages are full of em dashes).
+function Invoke-GitBytes([string[]]$argList, [byte[]]$stdin) {
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'git'
+    $q = @('-C', $Repo) + $argList | ForEach-Object {
+        if ($_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ }
+    }
+    $psi.Arguments = ($q -join ' ')
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $psi.RedirectStandardInput = ($null -ne $stdin)
+    $p = [System.Diagnostics.Process]::Start($psi)
+    $errTask = $p.StandardError.ReadToEndAsync()
+    if ($null -ne $stdin) {
+        $p.StandardInput.BaseStream.Write($stdin, 0, $stdin.Length)
+        $p.StandardInput.Close()
+    }
+    $ms = New-Object System.IO.MemoryStream
+    $p.StandardOutput.BaseStream.CopyTo($ms)
+    $p.WaitForExit()
+    return @{ Code = $p.ExitCode; Bytes = $ms.ToArray(); Err = $errTask.Result }
+}
+
+# The rebase a dirty tree refuses, done without touching the tree (T3349).
+# go.md step 6 commits the work, then set-status edits the task file, then the
+# tracker is committed - so when the first push is rejected the claimed task
+# file is dirty, `pull --rebase` refuses ("You have unstaged changes"), the work
+# commit stays local, and the next push's rebase rewrites the sha the card
+# already recorded (lane l, 2026-11-21: 97b0abc52 became a8aa4f0d0). An
+# autostash is still not the answer (header). Instead each unpushed commit is
+# replayed in memory - `merge-tree --write-tree` against its own parent, the
+# three-way merge a rebase pick is - and the branch is moved by a two-way
+# `read-tree -m -u` (what checkout does) plus update-ref. That writes only the
+# files the pulled range changed, keeps staged edits staged, and refuses,
+# changing nothing, when one of those is dirty. A dirty file the pull
+# does not touch - the task file, the other window's edit - is never written,
+# never parked, never stashed. A conflicting pick also changes nothing: the
+# commits stay local and git's own refusal is reported, as before.
+function Invoke-TreeKeepingRebase {
+    $lines = @()
+    $f = Git-Run @('fetch')
+    if ($f.Code -ne 0) { return @{ Ok = $false; Out = "fetch failed:`n$($f.Out)"; Lines = $lines } }
+    $up = (Git-Run @('rev-parse', '@{u}')).Out
+    $head = (Git-Run @('rev-parse', 'HEAD')).Out
+    $base = Git-Run @('merge-base', 'HEAD', '@{u}')
+    if ($base.Code -ne 0 -or -not $up -or -not $head) {
+        return @{ Ok = $false; Out = 'could not read HEAD, its upstream and their merge-base'; Lines = $lines }
+    }
+    if ($base.Out -eq $up) { return @{ Ok = $true; Out = 'upstream has nothing new'; Lines = $lines } }
+    # --cherry-pick drops what upstream already carries as the same patch,
+    # exactly the commits `pull --rebase` would skip.
+    $rl = Git-Run @('rev-list', '--reverse', '--no-merges', '--cherry-pick', '--right-only', '@{u}...HEAD')
+    if ($rl.Code -ne 0) { return @{ Ok = $false; Out = "rev-list failed:`n$($rl.Out)"; Lines = $lines } }
+    $picks = @("$($rl.Out)" -split "`r?`n" | Where-Object { $_ })
+    $committer = (Git-Run @('var', 'GIT_COMMITTER_IDENT')).Out
+    $enc = New-Object System.Text.UTF8Encoding($false)
+    $tip = $up
+    foreach ($c in $picks) {
+        $mt = Git-Run @('merge-tree', '--write-tree', "--merge-base=$c^", $tip, $c)
+        if ($mt.Code -ne 0) {
+            return @{ Ok = $false; Lines = $lines
+                Out = "replaying $($c.Substring(0, 10)) onto the moved branch conflicts - nothing was changed, the commits stay local:`n$($mt.Out)" }
+        }
+        $tree = ("$($mt.Out)" -split "`r?`n")[0].Trim()
+        if ($tree -eq (Git-Run @('rev-parse', "$tip^{tree}")).Out) { continue }   # emptied by upstream: a rebase drops it
+        $raw = Invoke-GitBytes @('cat-file', 'commit', $c) $null
+        if ($raw.Code -ne 0) { return @{ Ok = $false; Out = "cat-file $c failed: $($raw.Err)"; Lines = $lines } }
+        $b = $raw.Bytes
+        $split = -1
+        for ($i = 0; $i -lt $b.Length - 1; $i++) { if ($b[$i] -eq 10 -and $b[$i + 1] -eq 10) { $split = $i; break } }
+        if ($split -lt 0) { return @{ Ok = $false; Out = "could not read commit $c"; Lines = $lines } }
+        $hdr = @($enc.GetString($b, 0, $split) -split "`n")
+        $keep = @()
+        $inSig = $false
+        foreach ($h in $hdr) {
+            if ($inSig -and $h.StartsWith(' ')) { continue }
+            $inSig = $false
+            if ($h -match '^(tree|parent|committer) ') { continue }
+            if ($h -match '^gpgsig(-sha256)? ') { $inSig = $true; continue }
+            $keep += $h
+        }
+        $newHdr = @("tree $tree", "parent $tip") + $keep + @("committer $committer")
+        $hb = $enc.GetBytes(($newHdr -join "`n") + "`n")
+        $body = New-Object byte[] ($b.Length - $split - 1)
+        [Array]::Copy($b, $split + 1, $body, 0, $body.Length)
+        $obj = New-Object byte[] ($hb.Length + $body.Length)
+        [Array]::Copy($hb, 0, $obj, 0, $hb.Length)
+        [Array]::Copy($body, 0, $obj, $hb.Length, $body.Length)
+        $w = Invoke-GitBytes @('hash-object', '-t', 'commit', '-w', '--stdin') $obj
+        if ($w.Code -ne 0) { return @{ Ok = $false; Out = "hash-object failed: $($w.Err)"; Lines = $lines } }
+        $tip = $enc.GetString($w.Bytes).Trim()
+    }
+    # Stamps the pulled range rewrites would make read-tree refuse; park
+    # them the way the ordinary rebase does, under the keep-the-newer rule.
+    $park = @(Get-StampPark -AnyDirty)
+    foreach ($p in $park) {
+        if ($p.Untracked) { Remove-Item -LiteralPath $p.Full -Force -ErrorAction SilentlyContinue }
+        else { Git-Run @('checkout', 'HEAD', '--', $p.Path) | Out-Null }
+    }
+    # The two-way merge checkout uses: only paths that differ between HEAD and
+    # the new tip are written, a dirty one among them refuses with nothing
+    # changed, and the index keeps the other window's staged edits (reset
+    # --keep would quietly unstage them).
+    $rk = Git-Run @('read-tree', '-m', '-u', 'HEAD', $tip)
+    if ($rk.Code -eq 0) {
+        $ur = Git-Run @('update-ref', '-m', "rebase onto $($up.Substring(0, 10)) without touching the tree (git-commit-guard T3349)", 'HEAD', $tip, $head)
+        if ($ur.Code -ne 0) {
+            # The tree is the new tip's and HEAD is not: put the tree back.
+            Git-Run @('read-tree', '-m', '-u', $tip, 'HEAD') | Out-Null
+            $rk = $ur
+        }
+    }
+    if ($park.Count -gt 0) {
+        $lines += "parking $($park.Count) dirty guard stamp(s) across the rebase (T2027)"
+        foreach ($l in @(Restore-StampPark $park)) { $lines += $l }
+    }
+    if ($rk.Code -ne 0) {
+        return @{ Ok = $false; Lines = $lines
+            Out = "the pulled range changes a file that is dirty here, so the branch was not moved - nothing was changed, the commits stay local:`n$($rk.Out)" }
+    }
+    $lines += "rebased $($picks.Count) commit(s) onto $($up.Substring(0, 10)) without touching the dirty tree (T3349)"
+    return @{ Ok = $true; Out = $rk.Out; Lines = $lines }
+}
+
+function Test-DirtyTreeRefusal([string]$out) {
+    return ($out -match 'unstaged changes|uncommitted changes|Please commit or stash')
+}
+
 function Invoke-ParkedPull([string]$mode) {
     $lines = @()
     $park = @(Get-StampPark)
@@ -902,6 +1034,13 @@ function Invoke-ParkedPull([string]$mode) {
     $before = @(if ($mode -eq 'rebase') { Get-UnpushedCommits })
     $pull = Invoke-RecoveringPull $pullArgs
     foreach ($l in @($pull.Lines)) { $lines += $l }
+    if ($mode -eq 'rebase' -and $pull.Code -ne 0 -and $park.Count -eq 0 -and (Test-DirtyTreeRefusal $pull.Out) -and
+        -not (Get-InterruptedOp)) {
+        $lines += 'the rebase refused a dirty tree - replaying the commits in memory instead, leaving every dirty file where it is (T3349)'
+        $ir = Invoke-TreeKeepingRebase
+        foreach ($l in @($ir.Lines)) { $lines += $l }
+        $pull = @{ Code = $(if ($ir.Ok) { 0 } else { 1 }); Out = $ir.Out }
+    }
     if ($before.Count -gt 0 -and $pull.Code -eq 0) {
         foreach ($l in @(Get-RewriteLines $before @(Get-UnpushedCommits))) { $lines += $l }
     }
