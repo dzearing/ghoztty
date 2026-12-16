@@ -103,15 +103,40 @@ exit 0
 [IO.File]::WriteAllText($dier, ". '$(Join-Path $Repo 'scripts\lib\MachineLock.ps1')'`r`n`$l = Enter-MachineLock -Kind timing -Label dier.ps1`r`nWrite-Host 'DIER HOLDS'`r`nexit 0")
 
 # Run a fixture to completion; returns @{ Code; Out; Seconds }.
+# T3371: every fixture child is BOUNDED. Unbounded, one child that never
+# returned (the T3409 recursion) left this harness silent until the sweep's
+# 30-minute STALL; bounded, it is a named red row in seconds-to-minutes. A
+# child past the bound is killed with its tree and reads Code -99 with
+# 'FIXTURE TIMEOUT' in Out, so whichever assertion reads it fails and says why.
+$script:FixtureTimeoutSec = 300
+if ($env:GHOZTTY_MACHINE_LOCK_FIXTURE_TIMEOUT_SEC) { $script:FixtureTimeoutSec = [int]$env:GHOZTTY_MACHINE_LOCK_FIXTURE_TIMEOUT_SEC }
+$script:fixtureSeq = 0
 function Run-Fixture {
-    param([string]$Path, [hashtable]$Vars = @{})
+    param([string]$Path, [hashtable]$Vars = @{}, [int]$TimeoutSec = $script:FixtureTimeoutSec)
     $saved = @{}
     foreach ($k in $Vars.Keys) { $saved[$k] = [Environment]::GetEnvironmentVariable($k); [Environment]::SetEnvironmentVariable($k, $Vars[$k]) }
     try {
         $t0 = Get-Date
-        $o = & powershell -NoProfile -ExecutionPolicy Bypass -File $Path 2>&1 | ForEach-Object { $_.ToString() } | Out-String
-        $code = $LASTEXITCODE
-        return [pscustomobject]@{ Code = $code; Out = $o; Seconds = ((Get-Date) - $t0).TotalSeconds }
+        $script:fixtureSeq++
+        $outF = Join-Path $work ("fixture-{0}-{1}.out" -f $PID, $script:fixtureSeq)
+        $errF = Join-Path $work ("fixture-{0}-{1}.err" -f $PID, $script:fixtureSeq)
+        $p = Start-Process -FilePath 'powershell' -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$Path`"") `
+            -NoNewWindow -PassThru -RedirectStandardOutput $outF -RedirectStandardError $errF
+        $null = $p.Handle   # cache it, or ExitCode reads empty after the child exits
+        if ($p.WaitForExit($TimeoutSec * 1000)) {
+            $p.WaitForExit()
+            $code = $p.ExitCode
+            $timedOut = $false
+        } else {
+            & taskkill.exe /T /F /PID $p.Id 2>&1 | Out-Null
+            [void]$p.WaitForExit(10000)
+            $code = -99
+            $timedOut = $true
+        }
+        $o = ''
+        foreach ($f in @($outF, $errF)) { if (Test-Path -LiteralPath $f) { $o += [IO.File]::ReadAllText($f) } }
+        if ($timedOut) { $o += "`r`nFIXTURE TIMEOUT: $(Split-Path -Leaf $Path) did not return within ${TimeoutSec}s; killed with its tree (T3371)`r`n" }
+        return [pscustomobject]@{ Code = $code; Out = $o; Seconds = ((Get-Date) - $t0).TotalSeconds; TimedOut = $timedOut }
     }
     finally { foreach ($k in $saved.Keys) { [Environment]::SetEnvironmentVariable($k, $saved[$k]) } }
 }
@@ -458,6 +483,24 @@ exit 0
         $t = [IO.File]::ReadAllText((Join-Path $Repo $w.F))
         Assert ("J8 {0} wraps its zig run in a build slot" -f $w.F) ($t -match $w.Rx)
     }
+
+    # ---- K. fixture children are bounded (T3371)
+    # A child that never returns must come back as a named red row, not hold
+    # the harness silent until the sweep's 30-minute STALL.
+    "K. bounded fixtures"
+    $hang = Join-Path $work 'hang.ps1'
+    [IO.File]::WriteAllText($hang, "Write-Host 'HANG STARTED'`r`nStart-Sleep -Seconds 600`r`nWrite-Host 'HANG FINISHED'`r`nexit 0")
+    $r = Run-Fixture $hang -TimeoutSec 3
+    Assert 'K1 a fixture child past its bound is killed and reads as a timeout (Code -99, FIXTURE TIMEOUT named)' (
+        $r.TimedOut -and $r.Code -eq -99 -and $r.Out -match 'FIXTURE TIMEOUT: hang\.ps1' -and $r.Out -match 'HANG STARTED' -and
+        $r.Out -notmatch 'HANG FINISHED' -and $r.Seconds -lt 60) ("{0:N1}s code={1} out={2}" -f $r.Seconds, $r.Code, $r.Out)
+    # Negative control for K1: a child inside its bound returns its own code and output.
+    $quick = Join-Path $work 'quick.ps1'
+    [IO.File]::WriteAllText($quick, "Write-Host 'QUICK OUT'`r`n[Console]::Error.WriteLine('QUICK ERR')`r`nexit 7")
+    $r = Run-Fixture $quick -TimeoutSec 60
+    Assert 'K2 negative control: a child inside its bound keeps its exit code and both streams, no timeout' (
+        -not $r.TimedOut -and $r.Code -eq 7 -and $r.Out -match 'QUICK OUT' -and $r.Out -match 'QUICK ERR' -and
+        $r.Out -notmatch 'FIXTURE TIMEOUT') ("code={0} out={1}" -f $r.Code, $r.Out)
 
     Complete-TestBody
 }
