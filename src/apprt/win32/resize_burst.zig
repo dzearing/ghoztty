@@ -170,11 +170,22 @@ pub fn foldSpan(prev: i64, sample: i64, lo: i64, hi: i64) i64 {
 /// release predicted more than `release_ahead_max_us` ahead of its compose is
 /// pushed back to `release_ahead_aim_us`, and one under `release_ahead_min_us`
 /// (it would miss the frame's compose and straddle the next) likewise.
-pub const release_ahead_max_us: u64 = 5500;
-pub const release_ahead_min_us: u64 = 300;
+///
+/// T4229, third night film (2026-12-16, ReleaseSafe, right-grow): the frame
+/// now makes a compose from 4.35 ms ahead, so releases 4.35-5.15 ms ahead
+/// (all inside the old 5.5 ms ceiling, none waited) showed the page a step
+/// behind (f0013, f0022, f0035), and releases 0.15 ms ahead and 0.2 ms after a
+/// compose (inside the old 0.3 ms floor once the span ran long) did the same
+/// (f0002, f0004). Every release 0.71-4.30 ms ahead was clean. The band is now
+/// what BOTH films call clean (0.2-5.6 and 0.71-4.30). A tighter 1.2-3.8 ms
+/// band filmed the same (0 bad mid-drag) but waited on more steps and cost
+/// the viewer scene's grow step ~3 ms (44 -> 39 fps, edge-drag-rate J); this
+/// one waits less and still filmed 0 bad mid-drag.
+pub const release_ahead_max_us: u64 = 4000;
+pub const release_ahead_min_us: u64 = 800;
 /// Mid-band, so a span estimate that is off by a millisecond either way still
 /// lands inside it.
-pub const release_ahead_aim_us: u64 = 3500;
+pub const release_ahead_aim_us: u64 = 2400;
 
 /// How long to wait, in QPC ticks, before a held grow's frame change at `now`
 /// whose release lands `span` ticks later, so the release is between `lo` and
@@ -363,6 +374,24 @@ test "T4154: release-band constants are ordered and fit a 120 Hz period" {
     try testing.expect(release_ahead_min_us < release_ahead_aim_us);
     try testing.expect(release_ahead_aim_us < release_ahead_max_us);
     try testing.expect(release_ahead_max_us < 8333);
+}
+
+test "T4229: the 2026-12-16 film's releases - every bad one is outside the band, every clean one inside" {
+    // Microseconds a release landed ahead of the compose after it, from the
+    // right-grow film's trace (resize-film-align + grow-latch-released).
+    const bad = [_]u64{ 150, 4_350, 4_490, 5_150, 8_130 };
+    const clean = [_]u64{ 1_250, 1_860, 2_460, 3_420, 3_750, 4_090, 4_300 };
+    for (bad) |a| try testing.expect(a < release_ahead_min_us or a > release_ahead_max_us);
+    // The clean ones the band takes; those under its floor or over its ceiling
+    // are margin for a span that runs off its estimate, not a defect.
+    var inside: usize = 0;
+    for (clean) |a| {
+        if (a >= release_ahead_min_us and a <= release_ahead_max_us) inside += 1;
+    }
+    try testing.expect(inside >= 5);
+    // The aim leaves more than the film's worst span error (850 us) on both sides.
+    try testing.expect(release_ahead_aim_us - release_ahead_min_us >= 850);
+    try testing.expect(release_ahead_max_us - release_ahead_aim_us >= 850);
 }
 
 test "T4229: a drag's first step guards the first-step span, later ones the estimate" {

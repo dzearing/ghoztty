@@ -1,11 +1,10 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-12-16T01:26:03-08:00",
-    "commit":  "2da28b50dd",
+    "generated":  "2026-12-16T03:21:47-08:00",
+    "commit":  "faac92f74f",
     "uncommitted":  [
-                        "src/apprt/win32/grip_frame_hold.zig",
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/resize_burst.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -336,7 +335,7 @@
                   "src/apprt/win32/remote_session.zig":  "34cf6df561dc39b93a12438c9b25130243332bb67e3ebeadf45814010449607c",
                   "src/apprt/win32/RemoteReconnect.zig":  "707e87e45cd2a9578c5a3bfe9747ac97a74d5ee6b1e97caf728d9a7d406860c5",
                   "src/apprt/win32/RenameDialog.zig":  "37da3656410677bccc37a273e54b2742a4e5d3034551599a7432ab5bffa0b665",
-                  "src/apprt/win32/resize_burst.zig":  "299db1ff8e49636dc4bf103a506e56a091eb69e8e4235d3d3a304e1484a8b863",
+                  "src/apprt/win32/resize_burst.zig":  "d5734bcd942194468af1dcd679baf40988c69b013e77c7bb4f3a63baa4a05d9c",
                   "src/apprt/win32/resize_content.zig":  "90ff8c05d90384c8d62b79b4b029679be1a658d8439dcfe5cfb210f269cca29c",
                   "src/apprt/win32/resize_paint.zig":  "51499aff7c489a08f091a2ccf887eca1748067f7f26817535d20df08713842fe",
                   "src/apprt/win32/resize_prelayout.zig":  "b6b101cde5724b89454d644957da0177bb04105133d46ca1d618f64a6298cad5",
