@@ -1,0 +1,9 @@
+{
+  "version": "1.58.18",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A blade unfold no longer blinks the divider bar: the split hold is now the default." }
+      ] }
+  ]
+}

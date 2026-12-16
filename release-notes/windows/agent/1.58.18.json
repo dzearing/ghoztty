@@ -1,0 +1,11 @@
+{
+  "version": "1.58.18",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A dialed pane opened with --command=cmd.exe now follows the user's cd." },
+        { "text": "A pane whose command exits at once now keeps its last output above \"Process exited\"." },
+        { "text": "Debug builds no longer crash when their stderr stops accepting writes." }
+      ] }
+  ]
+}
