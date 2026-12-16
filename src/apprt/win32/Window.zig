@@ -11100,6 +11100,15 @@ fn resyncPaneTree(self: *Window) void {
         var it = self.tab_trees[tab].iterator();
         while (it.next()) |entry| {
             if (entry.view.surface()) |sf| sf.syncTreeVisual();
+            // A composition-hosted viewer page too (T4377): its container
+            // hangs in the host this window had before. `placeCompPage`
+            // re-attaches it to the current one; nothing else on a
+            // workspace switch is sure to call it (a pane already shown and
+            // not resized never does), so the page drew into a dead tree and
+            // Refresh reloaded it into the same one.
+            if (entry.view.viewer()) |vp| {
+                if (vp.comp_visual != null) vp.placeCompPage();
+            }
         }
     }
 }

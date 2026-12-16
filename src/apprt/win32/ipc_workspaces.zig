@@ -132,7 +132,10 @@ fn paneCount(w: *Window) usize {
 /// whose renderer offers its picture to the window's composition tree, those
 /// whose picture hangs in THIS workspace's current host, and those whose
 /// picture hangs in a host that is gone (a pane drawing into nothing).
-const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0, tree_published: usize = 0, tree_current: usize = 0, tree_stale: usize = 0 };
+/// `viewer_tree_current` / `viewer_tree_stale` (T4377): the same question
+/// of composition-hosted viewer pages - a stale one is the page that paints
+/// nothing, Refresh included.
+const Drawing = struct { presenting: usize = 0, holding_targets: usize = 0, overlays_shown: usize = 0, popups_misowned: usize = 0, pres_linked: usize = 0, pres_orphaned: usize = 0, tree_published: usize = 0, tree_current: usize = 0, tree_stale: usize = 0, viewer_tree_current: usize = 0, viewer_tree_stale: usize = 0 };
 
 fn drawing(w: *Window) Drawing {
     var d: Drawing = .{};
@@ -143,6 +146,12 @@ fn drawing(w: *Window) Drawing {
             if (!entry.view.targetsReleased()) d.holding_targets += 1;
             d.overlays_shown += entry.view.overlaysShown();
             d.popups_misowned += entry.view.popupsMisowned();
+            if (entry.view.viewer()) |vp| {
+                if (vp.comp_visual != null) {
+                    const current = if (w.chrome_host) |*h| h.epoch == vp.comp_epoch else false;
+                    if (current) d.viewer_tree_current += 1 else d.viewer_tree_stale += 1;
+                }
+            }
             const s = entry.view.surface() orelse continue;
             if (s.comp_tree_slot.published()) d.tree_published += 1;
             if (s.tree_visual != null) {
@@ -257,6 +266,10 @@ fn stateResponse(app: *App, alloc: Allocator, shown: ?bool) Allocator.Error![]u8
             jws.write(d.tree_current) catch break :write;
             jws.objectField("tree_stale") catch break :write;
             jws.write(d.tree_stale) catch break :write;
+            jws.objectField("viewer_tree_current") catch break :write;
+            jws.write(d.viewer_tree_current) catch break :write;
+            jws.objectField("viewer_tree_stale") catch break :write;
+            jws.write(d.viewer_tree_stale) catch break :write;
             const g = firstGrid(w);
             jws.objectField("cols") catch break :write;
             jws.write(g.cols) catch break :write;

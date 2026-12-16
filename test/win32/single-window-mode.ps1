@@ -482,6 +482,49 @@ try {
         $since = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $hoMark)
         $glideBad = @($since | Where-Object { $_ -match 'pane visual glide failed' }).Count
         Assert ($glideBad -eq 0) "B4d: no pane glide failed on a visual from a torn-down host ($glideBad failures)"
+        # B4e (T4377): a composition-hosted viewer page goes into the new host
+        # too. win-v1.58.9's website pane painted, the user switched windows
+        # and back, and the page area stayed dark through Refresh: its page
+        # container still hung in the torn-down host. The seam counts viewer
+        # pages in the shown workspace's current host and in a dead one.
+        $mdPath = Join-Path $work 't4377-viewer.md'
+        Set-Content -LiteralPath $mdPath -Value "# T4377`n`nA viewer page that must survive a workspace switch." -Encoding ascii
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-b')
+        $vMark = @(Get-Content $errlog -ErrorAction SilentlyContinue).Count
+        cmd /c "`"$exe`" +split --target=swm-b --direction=right --name=t4377v `"--view=$mdPath`" > nul 2>&1" | Out-Null
+        $deadline = (Get-Date).AddSeconds(20)
+        $hosted = $false
+        do {
+            Start-Sleep -Milliseconds 400
+            $hosted = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'page hosted in the window.s composition tree' }).Count -ge 1
+        } while (-not $hosted -and (Get-Date) -lt $deadline)
+        if (-not $hosted) {
+            Write-Host 'SKIP  B4e: the viewer page was not composition-hosted on this box (no WebView2 composition route)'
+            $script:skipped++
+        } else {
+            $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+            $r0 = Ws-Row $ws 'swm-b'
+            Assert ($r0 -and [int]$r0.viewer_tree_current -eq 1 -and [int]$r0.viewer_tree_stale -eq 0) "B4e: the viewer page starts in swm-b's own host (cur=$($r0.viewer_tree_current) stale=$($r0.viewer_tree_stale))"
+            $vRows = @()
+            $vBad = 0
+            foreach ($t in @($first, 'swm-b', $first, 'swm-b')) {
+                $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$t")
+                # settle: the adopter re-hangs its panes on its first layout pass; a slow pass only reads stale, never fakes a current count
+                Start-Sleep -Milliseconds 400
+                if ($t -ne 'swm-b') { continue }
+                $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+                $r = Ws-Row $ws 'swm-b'
+                if (-not $r -or $null -eq $r.viewer_tree_stale -or [int]$r.viewer_tree_stale -ne 0 -or [int]$r.viewer_tree_current -ne 1) { $vBad++ }
+                if ($r) { $vRows += "cur=$($r.viewer_tree_current) stale=$($r.viewer_tree_stale)" }
+            }
+            Assert ($vBad -eq 0 -and $vRows.Count -eq 2) "B4e: after each return to swm-b its viewer page is in the new host, none in a dead one ($($vRows -join '; '))"
+            $lost = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $vMark | Where-Object { $_ -match 'page lost its container' }).Count
+            Assert ($lost -eq 0) "B4e: no viewer page failed to re-attach ($lost)"
+        }
+        cmd /c "`"$exe`" +close --target=t4377v > nul 2>&1" | Out-Null
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', "--target=$first")
+        # settle: B5 closes the window next; it reads the hand-off order, not a paint
+        Start-Sleep -Milliseconds 600
     }
 
     # B5 (T3184): closing the window with the workspace on show hands the
