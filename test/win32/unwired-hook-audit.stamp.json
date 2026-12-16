@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-16T14:40:22-08:00",
-    "commit":  "a769ecdb61",
+    "generated":  "2026-12-16T15:27:10-08:00",
+    "commit":  "e004e7ec2b",
     "uncommitted":  [
 
                     ],
@@ -214,7 +214,8 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "b15af6363b0b5e59bdd696203ccda9958b7f79fab4619f2ce484619bb29e1132",
-                  "src/apprt/win32/App.zig":  "bf7ee4d9c49d9bff43c849dd7e893f23bb38095307b52f08eeae5e4c6ece05c3",
+                  "src/apprt/win32/App.zig":  "7e4a37d84e64a12dc00ebd747641803e1793e639bfae50e7186950734620ea8b",
+                  "src/apprt/win32/app_launch.zig":  "aae0f67c0ee8a58b1ea4da74b0ae3f9acd7a0a5a66e67b26f056710e37527ce7",
                   "src/apprt/win32/app_lifecycle.zig":  "addcd43f92519731121ceaab594fb1b267e7fbcaebee5b58b1a6f116647f1afb",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",

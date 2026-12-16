@@ -1,13 +1,13 @@
 {
     "guard":  "file-size-ratchet",
     "script":  "test/win32/file-size-ratchet.ps1",
-    "generated":  "2026-12-16T14:38:12-08:00",
-    "commit":  "a769ecdb61",
+    "generated":  "2026-12-16T15:25:00-08:00",
+    "commit":  "e004e7ec2b",
     "uncommitted":  [
                         "scripts/file-size-budget.tsv"
                     ],
     "files":  {
-                  "scripts/file-size-budget.tsv":  "6e18f3ca2c6c4f2c074b28bd9e66484ab75d19f1348a618030653be263b535cd",
+                  "scripts/file-size-budget.tsv":  "572da967abddf26c81287fe9de616ad4a42ab409a60f26c5f4375879919b5022",
                   "scripts/file-size-ratchet.ps1":  "7290c156033c8b5fce43860bc04415f14d72a1e69804275bb88b83f2be89c6b6",
                   "scripts/githooks/pre-commit":  "0295847edd156df6d22b0cae4847cfb4cdd49c0c5654db2cac6e5218210aac71",
                   "test/win32/file-size-ratchet.ps1":  "c40d580515faf27755edd5d088b282220c840aa282437c839086a24985c22ae7"
