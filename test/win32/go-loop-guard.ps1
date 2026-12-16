@@ -3978,6 +3978,11 @@ $hOrph = @(Get-LoopOrphanJobWorkers -Procs $hProcs -MinAgeSeconds 120 -Now $hT0.
 $hYoung = @(Get-LoopOrphanJobWorkers -Procs $hProcs -MinAgeSeconds 120 -Now $hT0.AddMinutes(31))
 Assert "AI18d the reaper picks the orphaned worker only, and never one younger than its age bar (got $($hOrph.Count)/$($hYoung.Count))" `
     ($hOrph.Count -eq 1 -and $hOrph[0].Pid -eq 400 -and $hYoung.Count -eq 0)
+$hSel = @(Select-LoopPendingBackgroundTaskIds -States @(
+    @{ Id = 'l1'; State = 'live' }, @{ Id = 'u1'; State = 'unknown' },
+    @{ Id = 'd1'; State = 'dead' }, @{ Id = 'h1'; State = 'hung' }, $null))
+Assert "AI18e the waiver selector keeps live and unknown, drops dead and hung (got $($hSel -join ','))" `
+    (($hSel -join ',') -eq 'l1,u1')
 
 # The real shape, end to end. Host A (our child, so never an orphan) writes to
 # the task's output file and captures native child B's output through a pipe;
@@ -4011,12 +4016,33 @@ try {
     Assert "AI19b teeth: while B runs the task is live, not hung (got '$($hLive[0].State)')" `
         ($hLive.Count -eq 1 -and $hLive[0].State -eq 'live')
     Stop-Process -Id $hB.ProcessId -Force -ErrorAction SilentlyContinue
-    Start-Sleep -Seconds 2
-    $hHung = @(Get-LoopBackgroundTaskStates -TranscriptPath $aiFile -TasksRoot $aiRoot)
-    $hPend = @(Get-LoopPendingBackgroundTasks -TranscriptPath $aiFile -TasksRoot $aiRoot)
-    Assert "AI20 with B gone the host is held open only by the orphaned worker: hung (got '$($hHung[0].State)': $($hHung[0].Why))" `
+    # Poll until the judgement settles (T3346). One read is a 1s CPU sample plus
+    # a Restart Manager query, and on a loaded box (a parallel sweep) either can
+    # read 'live' once - a stray CPU tick, an unread holder list. That is the
+    # safe direction the watchdog re-asks next tick, so the fixture re-asks too,
+    # and every unsettled read's reason goes into the message.
+    $hHung = @(); $hSeen = @()
+    $hDeadline = (Get-Date).AddSeconds(20)
+    do {
+        Start-Sleep -Seconds 1
+        $hHung = @(Get-LoopBackgroundTaskStates -TranscriptPath $aiFile -TasksRoot $aiRoot)
+        if ($hHung.Count -eq 1 -and $hHung[0].State -eq 'hung') { break }
+        $hSeen += "'$($hHung[0].State)'$(if ($hHung[0].Why) { ": $($hHung[0].Why)" })"
+    } while ((Get-Date) -lt $hDeadline)
+    $hNote = if ($hSeen.Count) { "; unsettled reads first: $($hSeen -join ' | ')" } else { '' }
+    Assert "AI20 with B gone the host is held open only by the orphaned worker: hung (got '$($hHung[0].State)': $($hHung[0].Why)$hNote)" `
         ($hHung.Count -eq 1 -and $hHung[0].State -eq 'hung' -and @($hHung[0].Orphans) -contains [int]$hJ.ProcessId)
+    # From the SAME snapshot AI20 judged - a second snapshot is a second sample
+    # and was the whole flake (got 1 twice, 2026-11-21 and 11-25).
+    $hPend = @(Select-LoopPendingBackgroundTaskIds -States $hHung)
     Assert "AI20b and a hung task no longer holds the waiver (got $($hPend.Count))" ($hPend.Count -eq 0)
+    # The wrapper the supervisors call composes the same two halves; asked once
+    # more here so its wiring stays scored end to end, re-asked like AI20.
+    $hPend2 = @('x')
+    for ($hTry = 0; $hTry -lt 5 -and $hPend2.Count -ne 0; $hTry++) {
+        $hPend2 = @(Get-LoopPendingBackgroundTasks -TranscriptPath $aiFile -TasksRoot $aiRoot)
+    }
+    Assert "AI20b2 Get-LoopPendingBackgroundTasks agrees: nothing pending (got $($hPend2.Count) after $hTry read(s))" ($hPend2.Count -eq 0)
     Assert 'AI20c the host really is stuck - it has not exited' (-not $hA.HasExited)
     $hKilled = @(Stop-LoopOrphanJobWorkers -MinAgeSeconds 0)
     Assert "AI21 the reaper kills the orphaned worker (killed: $($hKilled -join ','))" ($hKilled -contains [int]$hJ.ProcessId)

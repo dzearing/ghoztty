@@ -964,8 +964,18 @@ function Get-LoopUnnotifiedBackgroundTasks {
 # 1.5-2h stall this exists to close.
 function Get-LoopPendingBackgroundTasks {
     param([string]$TranscriptPath = '', [string]$TasksRoot = '')
+    return (Select-LoopPendingBackgroundTaskIds -States @(Get-LoopBackgroundTaskStates -TranscriptPath $TranscriptPath -TasksRoot $TasksRoot))
+}
+
+# The selection half, pure, so a caller holding one Get-LoopBackgroundTaskStates
+# snapshot can ask "which of these still hold the waiver?" without taking a
+# second one (T3346: the guard's AI20b took its own snapshot a second after
+# AI20's, and on a loaded box the two can judge the same host differently - a
+# single CPU tick or an unread holder list reads 'live', the safe direction).
+function Select-LoopPendingBackgroundTaskIds {
+    param([AllowEmptyCollection()][object[]]$States = @())
     $live = @()
-    foreach ($t in @(Get-LoopBackgroundTaskStates -TranscriptPath $TranscriptPath -TasksRoot $TasksRoot)) {
+    foreach ($t in $States) {
         if ($t -and $t.State -ne 'dead' -and $t.State -ne 'hung') { $live += $t.Id }
     }
     return $live

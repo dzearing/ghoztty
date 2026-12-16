@@ -120,7 +120,7 @@
                   "test\\win32\\fullscreen-exit.ps1":  7,
                   "test\\win32\\glass-frame-origin.ps1":  1,
                   "test\\win32\\gl-device-lost.ps1":  3,
-                  "test\\win32\\go-loop-guard.ps1":  10,
+                  "test\\win32\\go-loop-guard.ps1":  9,
                   "test\\win32\\go-loop-resume.ps1":  1,
                   "test\\win32\\goto-window.ps1":  10,
                   "test\\win32\\guard-due.ps1":  1,

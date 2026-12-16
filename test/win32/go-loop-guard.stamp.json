@@ -1,10 +1,11 @@
 {
     "guard":  "go-loop",
     "script":  "test/win32/go-loop-guard.ps1",
-    "generated":  "2026-12-15T06:52:12-08:00",
-    "commit":  "eee65df561",
+    "generated":  "2026-12-15T19:17:27-08:00",
+    "commit":  "1c32e6e653",
     "uncommitted":  [
-                        "scripts/git-commit-guard.ps1"
+                        "scripts/loop-session.ps1",
+                        "test/win32/go-loop-guard.ps1"
                     ],
     "files":  {
                   "scripts/git-commit-guard.ps1":  "016240738a6eea962c1b633c4494175171cd34cdecef5de219245c9670fc0c80",
@@ -21,8 +22,8 @@
                   "scripts/lib/LoopMark.ps1":  "c43ed69bcfaec131c5f59aa0f570f9ecdf7cecc7b21027686ae86ff68843d71e",
                   "scripts/lib/StampMerge.ps1":  "c1397eeccbf3039c88b7d576b1c1948db4370987ebf053e8b9b6f50a6bf76926",
                   "scripts/lib/UserAlert.ps1":  "785ec9f42291ab67113193989a0a59f2f576c2cc2801fb26cbf7217edd346563",
-                  "scripts/loop-session.ps1":  "40bf602b8d9867a42b98e872161298c6403507ff93c12bc0d321fe2f1aee5e94",
+                  "scripts/loop-session.ps1":  "fb89a1d7ce57a81967785fe184bcc55cce10991ee55a307a46d6c5f29dac1290",
                   "scripts/stamp-merge.ps1":  "9cac1de32cf4554fbc4070e374cbe163e5b34cf164564499b002c0b3b6a67f3a",
-                  "test/win32/go-loop-guard.ps1":  "5b850cf44f64c1debc3aa46c1aed07f6cebe6f79248008a20ca5b41e66ba4b07"
+                  "test/win32/go-loop-guard.ps1":  "9f7ea8cd4c42e2f8ac9be8c8e84bb36eac801c7eac35ab9c167b1a78bc24fa72"
               }
 }
