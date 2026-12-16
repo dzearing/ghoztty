@@ -231,7 +231,10 @@ function Get-ResizePasses([string]$log) {
                 # T2506: how many of its waits blocked at all; -1 on a build
                 # that predates the field.
                 Blocked  = $(if ($l -match ' blocked=(\d+)') { [int]$Matches[1] } else { -1 })
-            }
+                # T4392: what a stale pass spent against what it was allowed,
+                # so a red names its pass instead of only counting it.
+                WaitUs   = $(if ($l -match ' wait_us=(\d+)') { [int64]$Matches[1] } else { -1 })
+                BudgetMs = $(if ($l -match ' budget_ms=(\d+)') { [int]$Matches[1] } else { -1 })            }
         }
     }
     return @($out)
@@ -748,6 +751,15 @@ try {
     $staleOk = ($staleSum -eq 0)
     if ($NegativeControl) { $staleOk = -not $staleOk }
     Assert $staleOk "every whole-window frame wait came back on a frame drawn at the new size (stale=$staleSum)"
+    # Name the passes that went stale (T4392): a bare count cannot say whether a
+    # maximize, a DPI flip or a tab-strip relayout ran out its budget.
+    foreach ($p in @($waited | Where-Object { $_.Stale -gt 0 })) {
+        Write-Host ("  stale pass: cause=$($p.Cause) panes=$($p.Panes) waits=$($p.Waits) " +
+            "timeouts=$($p.Timeouts) stale=$($p.Stale) wait_us=$($p.WaitUs) budget_ms=$($p.BudgetMs)")
+    }
+    foreach ($l in @(Get-Content $errlog -ErrorAction SilentlyContinue | Where-Object { $_ -match 'frame wait stale pane' })) {
+        Write-Host "  $($l.Trim())"
+    }
 
     # THE TAB SWITCH ENDS ON A FRAME AT THE NEW SIZE (T2046). The guarantee
     # above says every pane WAITED; it does not say the wait was answered by the

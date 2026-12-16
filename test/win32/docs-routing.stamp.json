@@ -1,13 +1,13 @@
 {
     "guard":  "docs-routing",
     "script":  "test/win32/docs-routing.ps1",
-    "generated":  "2026-12-14T09:13:51-08:00",
-    "commit":  "c8480a7222",
+    "generated":  "2026-12-16T13:56:58-08:00",
+    "commit":  "95aa1db3f4",
     "uncommitted":  [
-                        "docs/claude/testing.md"
+
                     ],
     "files":  {
-                  "CLAUDE.md":  "d36c55011e0aaa79791f102a88c900fe847edb05aa35518e44aa0dcf5e5e39af",
+                  "CLAUDE.md":  "6058d57cb4f0b78e88f6e9a5c52e02c2ea4478af8986309bf5b2e46e516cdf4b",
                   "docs/claude/build.md":  "4030dcb825def93b623b9450485ef04f54bd4ea018a2ee44df6424f41cd1d112",
                   "docs/claude/cli.md":  "a8c02ae7e8216d07789825e1728e5e64152fc427d809663aca462d6f305df3f3",
                   "docs/claude/linux.md":  "15fb460d0e53332ad0c4f0e68538577d11ee9704dd2e1ede182a6e7c1729383c",

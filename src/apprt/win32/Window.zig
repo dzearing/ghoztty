@@ -1305,7 +1305,8 @@ drag_hold_off: bool = false,
 frame_wait_any: bool = false,
 /// How long the current layout pass's batched frame wait may hold the UI
 /// thread (T2738). One frame for a motion tick; `drag_perf.discrete_wait_ms`
-/// for a pass the user triggers once and watches (`showTabIndex`).
+/// for a pass the user triggers once and watches (`showTabIndex`,
+/// `handleDpiChanged`, a maximize or the restore out of one - T4392).
 frame_wait_budget_ms: u64 = drag_perf.frame_wait_ms,
 
 /// The keyboard's equivalent of that snapshot (T1129). `resize_split` has no
@@ -23196,6 +23197,15 @@ fn handleDpiChanged(self: *Window, hwnd: w32.HWND, dpi: u32, suggested: ?*const 
     // Panes first, so the relayout the resize below causes sizes every grid
     // with the new font rather than the old one.
     const panes = self.forwardToPanes(.dpi_changed, dpi);
+    // DISCRETE (T4392), as the tab switch is (T2738): a DPI flip happens once
+    // and every pane's next frame is a cold one - a font rasterized at a new
+    // scale, at a new size. One motion tick's budget ran out on it under box
+    // load (25-29 ms spent of 16, 3 of 3 runs) and showed panes at the old
+    // size. Covers the WM_SIZE the suggested rect raises as well as the
+    // relayout below.
+    const budget_was = self.frame_wait_budget_ms;
+    self.frame_wait_budget_ms = drag_perf.discrete_wait_ms;
+    defer self.frame_wait_budget_ms = budget_was;
     if (self.placing_exact_frame) {
         log.debug("window dpi changed during an exact placement; keeping the placed rect", .{});
     } else if (self.is_fullscreen) {
@@ -28877,6 +28887,20 @@ pub fn windowWndProc(
                 // (T2912), unless the poll still has the window covered.
                 if (!window.occluded) window.landHeldTitle();
             }
+            // DISCRETE (T4392), as the tab switch (T2738) and a DPI flip are:
+            // a maximize, and the restore out of one, happen once on a click,
+            // and every pane's next frame is a cold draw at a size it has not
+            // had - on the far monitor, a far larger one. A motion tick's one
+            // frame ran out on it with nothing else loading the box (27 ms of
+            // 16, all four panes shown at their old size). Read before the
+            // transition below clears `was_maximized`. A frame drag's steps
+            // are SIZE_RESTORED of a window that was not maximized, so they
+            // keep the motion budget.
+            const discrete = wparam == w32.SIZE_MAXIMIZED or
+                (wparam == w32.SIZE_RESTORED and window.was_maximized);
+            const budget_was = window.frame_wait_budget_ms;
+            if (discrete) window.frame_wait_budget_ms = drag_perf.discrete_wait_ms;
+            defer window.frame_wait_budget_ms = budget_was;
             // T85: persist maximize/restore TRANSITIONS only —
             // SIZE_RESTORED also fires for every programmatic resize
             // (initial_size, reset_window_size), which must not write
