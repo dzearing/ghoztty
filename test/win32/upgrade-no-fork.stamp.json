@@ -1,19 +1,19 @@
 {
     "guard":  "upgrade-no-fork",
     "script":  "test/win32/upgrade-no-fork.ps1",
-    "generated":  "2026-11-24T17:59:45-08:00",
-    "commit":  "f17b0d76f",
+    "generated":  "2026-12-15T19:33:27-08:00",
+    "commit":  "836b387ebb",
     "uncommitted":  [
-                        "test/win32/upgrade-no-fork.ps1"
+
                     ],
     "files":  {
-                  "scripts/loop-session.ps1":  "40bf602b8d9867a42b98e872161298c6403507ff93c12bc0d321fe2f1aee5e94",
+                  "scripts/loop-session.ps1":  "fb89a1d7ce57a81967785fe184bcc55cce10991ee55a307a46d6c5f29dac1290",
                   "scripts/upgrade-ghoztty-windows.ps1":  "83fc5645440aeb390dc05c1cb432420dcd136a1833af441aa0cbb2ad2fe6c40c",
                   "test/win32/upgrade-no-fork.ps1":  "9812b7ca0c2b022741c18885aaa8a110578379341fe8e895453394be4b0581ac"
               },
     "code":  {
-                 "scripts/loop-session.ps1":  "code1:3be2e5ba6184b654644d2dd295123e5438009bea11aaa1ff111068c4d840a2bd",
+                 "scripts/loop-session.ps1":  "code1:7b1d2fb04824091c1d16e7bf9cd2b145d6ea4b10ba209d180b0ae889faf13825",
                  "scripts/upgrade-ghoztty-windows.ps1":  "code1:c15cf4ced2767c9f61f0972cf45c723af9dc3c2ce708d75e9d02018f8e1d30f6",
-                 "test/win32/upgrade-no-fork.ps1":  "code1:9c3c23284e5f8d259d369d7f50bb133688f82cda239092b21fef45177d0c7ce4"
+                 "test/win32/upgrade-no-fork.ps1":  "code1:c4efc511ede2e987cd3e6a4a3486e48d6931d29493cc1e761d5e1c3bb707da70"
              }
 }

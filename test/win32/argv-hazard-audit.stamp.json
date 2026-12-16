@@ -1,10 +1,10 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-15T17:00:19-08:00",
-    "commit":  "84d72894c5",
+    "generated":  "2026-12-15T19:27:13-08:00",
+    "commit":  "836b387ebb",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -114,7 +114,7 @@
                   "scripts/lib/WslLease.ps1":  "b47dbd4fe727e1e6810fa70b2cba977b88b0505f948ea344a8ba68a96d38a780",
                   "scripts/lib/WslState.ps1":  "87a37c6012e79751831edede2c30097bb4ba458ed720c8aebfe9cd12760d72e0",
                   "scripts/loop-blocked-time.ps1":  "5a01117352e273d0a320d46220506762f11f735ba9acf68632440f7a9b320b2a",
-                  "scripts/loop-session.ps1":  "40bf602b8d9867a42b98e872161298c6403507ff93c12bc0d321fe2f1aee5e94",
+                  "scripts/loop-session.ps1":  "fb89a1d7ce57a81967785fe184bcc55cce10991ee55a307a46d6c5f29dac1290",
                   "scripts/main-intake.ps1":  "16e52bcca79577cdfaf9eb2ca8485d3969001c6e2225ed33cc9140fe9ef2c00d",
                   "scripts/manual-check.ps1":  "9ad7bee0f554618e7ebf1d6c349205ed326315166e4ebfdf280a9e30ed15ca37",
                   "scripts/morning-owner.ps1":  "a50bd193e397f660dae13fa7e73006a615fd8fc931c464d49d1a061869c22d70",
