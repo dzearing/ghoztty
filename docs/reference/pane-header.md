@@ -19,6 +19,12 @@ or anything that sits at the top of a pane. Approved mock:
   `aStashedPaneComesBackAtItsSize`.
 - A minimized blade fades the header out with the content; the blade keeps
   its vertical title.
+- **The header is the card's, not the content's** (`PaneLeafView`): it
+  spans the card as drawn at every step of a glide, while the content is held
+  at one size (`PaneStage`) under a clear 30pt slot. Held with the content, it
+  kept its old width until a glide was over — short of its card while the
+  pane sidebar collapsed, its buttons cut off while it expanded. Test:
+  `theHeaderSpansItsCardThroughASidebarGlide`.
 - `macos-pane-header = false` keeps the look without headers: the hover grab
   handle, and the rearrange-mode header (`PaneHeaderView`) in rearrange mode.
   With the header on, rearrange mode needs no header of its own.

@@ -525,12 +525,16 @@ extension PaneLayout {
     }
 
     /// Which items of a stack are on show, given the run it showed when last
-    /// laid out (`before`): that run again while it is the same size and
-    /// shows the most recently focused item, else slid just far enough to
-    /// show it — so focusing a pane on show never moves a card (it used to
-    /// re-centre the run on it, bringing a strip out), and focusing a strip
-    /// moves the fewest. With no run before, or one of another size (the
-    /// window grew or shrank past a card), `visibleRun`.
+    /// laid out (`before`): that run again while it is the same size, unless
+    /// the FOCUSED pane (rank 0) or a featured one (below 0) is in the row
+    /// and not on show — then slid just far enough to show it. So focusing a
+    /// pane on show never moves a card (it used to re-centre the run on it,
+    /// bringing a strip out), focusing a strip moves the fewest, and focusing
+    /// a pane in ANOTHER row moves nothing here. (A row slid to show its own
+    /// most recently focused item: where a side pane had made that one a
+    /// strip, putting the caret anywhere else brought it back out and sent
+    /// the side pane into a strip.) With no run before, or one of another
+    /// size (the window grew or shrank past a card), `visibleRun`.
     static func stickyRun(_ before: ClosedRange<Int>?, ranks: [Int?], count: Int) -> ClosedRange<Int> {
         let n = ranks.count
         let count = Swift.min(Swift.max(count, 1), n)
@@ -538,7 +542,7 @@ extension PaneLayout {
             return visibleRun(ranks: ranks, count: count)
         }
         let key = ranks.map { $0 ?? Int.max }
-        guard let front = key.indices.min(by: { key[$0] < key[$1] }), key[front] != Int.max,
+        guard let front = key.indices.min(by: { key[$0] < key[$1] }), key[front] <= 0,
               !before.contains(front)
         else { return before }
         return front < before.lowerBound ? front...(front + count - 1) : (front - count + 1)...front

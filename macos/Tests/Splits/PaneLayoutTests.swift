@@ -325,6 +325,22 @@ struct PaneLayoutTests {
         #expect(PaneLayout.visibleRun(ranks: [nil, 0, nil, nil], count: 2) == 1...2)
     }
 
+    /// A row keeps its run unless the focused (or a featured) pane is in it
+    /// and not on show: its own most recently focused pane being a strip
+    /// (a side pane made it one) moves nothing when the caret is elsewhere.
+    @Test func stickyRunSlidesOnlyForTheFocusedPane() {
+        // The caret in another row: the row's last focused item is a strip.
+        #expect(PaneLayout.stickyRun(1...2, ranks: [1, nil, nil], count: 2) == 1...2)
+        #expect(PaneLayout.stickyRun(0...1, ranks: [nil, 3, nil, 2], count: 2) == 0...1)
+        // The focused pane is a strip here: slide just far enough.
+        #expect(PaneLayout.stickyRun(1...2, ranks: [0, nil, nil], count: 2) == 0...1)
+        #expect(PaneLayout.stickyRun(0...1, ranks: [nil, 1, nil, 0], count: 2) == 2...3)
+        // A featured side pane (below 0) comes on show too.
+        #expect(PaneLayout.stickyRun(0...0, ranks: [0, -1], count: 1) == 1...1)
+        // On show already: nothing moves.
+        #expect(PaneLayout.stickyRun(1...2, ranks: [nil, 0, 1], count: 2) == 1...2)
+    }
+
     @Test func visibleRunStopsAtTheEnds() {
         #expect(PaneLayout.visibleRun(ranks: [nil, nil, nil, 0], count: 3) == 1...3)
         #expect(PaneLayout.visibleRun(ranks: [0, nil, nil], count: 5) == 0...2)
