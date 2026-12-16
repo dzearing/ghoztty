@@ -873,6 +873,16 @@ onexistent\ghoztty-agent.exe') } finally { $rk.Close() }
     $lSplit = Split-AcceptanceAckedJobs -Jobs @(Get-AcceptanceDueJobs -GuardJson $lTwo)
     Check 'L7 a script acked to two tasks runs when either owning task is in-progress' `
         ($lSplit.Run.Count -eq 1 -and $lSplit.Skipped.Count -eq 0 -and $lSplit.Run[0].AckedBy -eq 'T9002') ("run=$($lSplit.Run.Count) skipped=$($lSplit.Skipped.Count)")
+    # T3351: the shape the loop actually hit - `due -FailFast` with an acked red
+    # listed FIRST and an owed green behind it. Before T3326 the acked red ran,
+    # tripped -FailFast and left the owed row NOT RUN; now the owed row runs and
+    # the sweep exits on ITS verdict.
+    foreach ($n in 'lown', 'lfree') { Remove-Item -LiteralPath (& $lMk $n) -Force -ErrorAction SilentlyContinue }
+    Set-Content -LiteralPath $lJson -Value (ConvertTo-Json -Depth 4 -InputObject @((New-LRow 'lown' 'T9001' 'todo'), (New-LRow 'lfree' '' ''))) -Encoding ASCII
+    $r = Invoke-Runner "due -GuardJsonFile '$lJson' -Width 1 -NoRebuild -NoStateCheck -FailFast"
+    Check 'L8 (T3351) due -FailFast: an acked red ahead of an owed green neither runs nor stops the sweep; the owed row runs and decides' `
+        ($r.Code -eq 0 -and (Test-Path (& $lMk 'lfree')) -and -not (Test-Path (& $lMk 'lown')) -and $r.Text -match 'ACCEPTANCE GREEN' -and
+        $r.Text -notmatch 'NOT RUN \(-FailFast') ("exit=$($r.Code) free=$(Test-Path (& $lMk 'lfree')) lownRan=$(Test-Path (& $lMk 'lown')) :: $($r.Text)")
     Remove-Item -LiteralPath $lJson -Force -ErrorAction SilentlyContinue
     foreach ($n in 'lown', 'lmine', 'lfree', 'lshare') {
         Remove-Item -LiteralPath (Join-Path $fake "test\win32\$n.ps1"), (& $lMk $n) -Force -ErrorAction SilentlyContinue
