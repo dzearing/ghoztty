@@ -1,0 +1,18 @@
+{
+  "version": "1.58.19",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A right-edge window grow no longer shows the web page a step behind the window mid-drag." },
+        { "text": "Releasing a blade fold no longer leaves one frame with no divider bar." },
+        { "text": "A blade gliding open no longer smears the moving panes' header titles." },
+        { "text": "Panes pushed wider by an opening blade now glide already wrapped at their final width." },
+        { "text": "A pane's edge no longer flashes a flat grey strip while it grows on the glass look." },
+        { "text": "Maximizing, restoring or changing a window's scale now waits long enough for every pane to redraw at its new size." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "Growing a window by its edge is back to full speed with pane headers on." }
+      ] }
+  ]
+}
