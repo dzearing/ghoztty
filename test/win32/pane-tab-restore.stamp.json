@@ -1,13 +1,13 @@
 {
     "guard":  "pane-tab-restore",
     "script":  "test/win32/pane-tab-restore.ps1",
-    "generated":  "2026-12-16T13:52:01-08:00",
-    "commit":  "95aa1db3f4",
+    "generated":  "2026-12-16T14:38:25-08:00",
+    "commit":  "a769ecdb61",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/App.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/App.zig":  "56fa66f6401e2ca9d86815491a875be139123283c2de8862dbafb1d1bc63318b",
+                  "src/apprt/win32/App.zig":  "bf7ee4d9c49d9bff43c849dd7e893f23bb38095307b52f08eeae5e4c6ece05c3",
                   "src/apprt/win32/pane_tabs.zig":  "d4ef2f86f7c13b85dcfcbaa86b2d1fefdf609d7273058cf64d356a578042f392",
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
                   "src/apprt/win32/Window.zig":  "4f055b4c78c0a4cd2f2f41355717edc9ee787de10163a8bc4f8290b49cdf5427",

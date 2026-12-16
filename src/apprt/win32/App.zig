@@ -6,10 +6,10 @@ const App = @This();
 
 const std = @import("std");
 const thread_stack = @import("../../os/thread_stack.zig");
-const Allocator = std.mem.Allocator;
+pub const Allocator = std.mem.Allocator;
 const apprt = @import("../../apprt.zig");
 const configpkg = @import("../../config.zig");
-const Config = configpkg.Config;
+pub const Config = configpkg.Config;
 const CoreApp = @import("../../App.zig");
 const CoreSurface = @import("../../Surface.zig");
 const internal_os = @import("../../os/main.zig");
@@ -111,7 +111,7 @@ const display_state = @import("display_state.zig");
 const occlusion = @import("occlusion.zig");
 const low_power = @import("../../renderer/low_power.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
-const remote_effects = configpkg.remote_effects;
+pub const remote_effects = configpkg.remote_effects;
 const msg_timer = @import("msg_timer.zig");
 const orphan_notify = @import("orphan_notify.zig");
 const exit_reason = @import("exit_reason.zig");
@@ -172,7 +172,56 @@ const terminal = @import("../../terminal/main.zig");
 /// action to perform when WM_HOTKEY delivers that id.
 const GlobalHotkey = struct { id: i32, action: input.Binding.Action };
 
-const log = std.log.scoped(.win32);
+pub const log = std.log.scoped(.win32);
+
+// -------------------------------------------------------------------------
+// Split modules (T1776)
+// -------------------------------------------------------------------------
+//
+// This file is the app: its state, startup, message loop and dispatch.
+// The planes below used to live inline here (T1776); each is imported back
+// as method-call aliases so every `self.f(x)` call site reads as it always
+// did. The aliases are the planes' public surface: a function the app
+// calls is a function a plane promised, listed here in one place.
+//
+// - app_lifecycle.zig (T3448): deferred focus, quiet/force close, surface
+//   reap, visibility + low-power, config push, startup warnings, pumpIpc.
+
+const app_lifecycle = @import("app_lifecycle.zig");
+pub const warmMachineCache = app_lifecycle.warmMachineCache;
+pub const deferSetFocus = app_lifecycle.deferSetFocus;
+pub const performDeferredFocus = app_lifecycle.performDeferredFocus;
+pub const QuietClose = app_lifecycle.QuietClose;
+pub const closeTabsQuietly = app_lifecycle.closeTabsQuietly;
+pub const ForceClose = app_lifecycle.ForceClose;
+pub const forceCloseDeferred = app_lifecycle.forceCloseDeferred;
+pub const performForceCloses = app_lifecycle.performForceCloses;
+pub const performQuietCloses = app_lifecycle.performQuietCloses;
+pub const reapSurfaceHwnd = app_lifecycle.reapSurfaceHwnd;
+pub const performSurfaceReap = app_lifecycle.performSurfaceReap;
+pub const applyRemoteEffects = app_lifecycle.applyRemoteEffects;
+pub const effectsReducedWanted = app_lifecycle.effectsReducedWanted;
+pub const onSessionChange = app_lifecycle.onSessionChange;
+pub const onDisplayState = app_lifecycle.onDisplayState;
+pub const nothingSeen = app_lifecycle.nothingSeen;
+pub const pollVisibility = app_lifecycle.pollVisibility;
+pub const visibilityPollParks = app_lifecycle.visibilityPollParks;
+pub const armVisibilityPoll = app_lifecycle.armVisibilityPoll;
+pub const parkVisibilityPoll = app_lifecycle.parkVisibilityPoll;
+pub const refreshLowPower = app_lifecycle.refreshLowPower;
+pub const pushConfigToSurfaces = app_lifecycle.pushConfigToSurfaces;
+pub const pushConfigToSurface = app_lifecycle.pushConfigToSurface;
+pub const clientAreaAnimationsEnabled = app_lifecycle.clientAreaAnimationsEnabled;
+pub const relayoutOwnerWindow = app_lifecycle.relayoutOwnerWindow;
+pub const openConfigFile = app_lifecycle.openConfigFile;
+pub const startupFailSeam = app_lifecycle.startupFailSeam;
+pub const reportStartupFailure = app_lifecycle.reportStartupFailure;
+pub const showStartupWarningsIfAny = app_lifecycle.showStartupWarningsIfAny;
+pub const showConfigErrorsIfAny = app_lifecycle.showConfigErrorsIfAny;
+pub const pumpIpcHook = app_lifecycle.pumpIpcHook;
+pub const pumpIpc = app_lifecycle.pumpIpc;
+
+// (end of split modules)
 
 /// OpenGL draws happen on the renderer thread, not the app thread.
 pub const must_draw_from_app_thread = false;
@@ -216,7 +265,7 @@ const WM_APP_AGENT_UPGRADE_CHECK: u32 = w32.WM_APP + 12;
 /// message loop, with the renderer thread joined and the WGL context already
 /// deleted — see `surface_reap.zig` for the whole rationale and for the
 /// two-factor check that keeps a recycled handle safe.
-const WM_APP_REAP_SURFACE: u32 = w32.WM_APP + 26;
+pub const WM_APP_REAP_SURFACE: u32 = w32.WM_APP + 26;
 
 /// Posted by the long-unattached session check's worker thread (T534):
 /// wparam = *OrphanRosterResult (heap; ownership transfers to the handler).
@@ -229,12 +278,12 @@ const WM_APP_ORPHAN_ROSTER: u32 = w32.WM_APP + 33;
 /// a sidebar header's x named, from the top of the loop rather than inside
 /// the click - so a window can close itself from its own sidebar, as Mac's
 /// next-runloop-turn close does. (+34..+41 are taken, see above and Window.)
-const WM_APP_QUIET_CLOSE: u32 = w32.WM_APP + 42;
+pub const WM_APP_QUIET_CLOSE: u32 = w32.WM_APP + 42;
 
 /// Posted to `msg_hwnd` by `forceCloseDeferred` (T2938): run the `+close
 /// --force` closes that had to wait for the dialogs they dismissed to unwind.
 /// (+43 is FrameClock's, +44 QuickTerminalSlider's.)
-const WM_APP_FORCE_CLOSE: u32 = w32.WM_APP + 45;
+pub const WM_APP_FORCE_CLOSE: u32 = w32.WM_APP + 45;
 
 /// Posted to `msg_hwnd` by `showWorkspaceLater` (T3182): put the workspace a
 /// pane-sidebar click asked for on show, once that click's handler returned.
@@ -382,10 +431,10 @@ const UPDATE_RECHECK_TIMER_ID: usize = msg_timer.update_recheck;
 
 /// The coalesced all-windows sidebar refresh (T1935). See `schedulePaneScopes`.
 const PANE_SCOPES_TIMER_ID: usize = msg_timer.pane_scopes;
-const VISIBILITY_TIMER_ID: usize = msg_timer.visibility;
+pub const VISIBILITY_TIMER_ID: usize = msg_timer.visibility;
 /// How often the visibility poll runs (T1951). Revealing a window that was
 /// covered shows its last frame for at most this long before it redraws.
-const VISIBILITY_POLL_MS: u32 = 250;
+pub const VISIBILITY_POLL_MS: u32 = 250;
 
 /// One-shot manual check armed by GHOZTTY_UPDATE_MANUAL_MS (Debug only,
 /// T1563). See where it is armed for why the acceptance script needs it.
@@ -1433,667 +1482,12 @@ pub fn init(
     self.warmMachineCache();
 }
 
-/// Refresh the machine-chooser device cache in the background (T711). Nothing
-/// renders the result: it lands as `WM_APP_CHOOSER_DEVICES` with the
-/// `warm_only` id, matches no chooser, and updates `machine_cache` on its way
-/// past.
-fn warmMachineCache(self: *App) void {
-    const msg_hwnd = self.msg_hwnd orelse return;
-    const alloc = self.core_app.alloc;
-    var arena = std.heap.ArenaAllocator.init(alloc);
-    defer arena.deinit();
-    const a = arena.allocator();
-    const token = IpcHandlers.resolveToken(a) orelse return;
-    const base = relay_directory.resolveBase(a) catch relay_directory.default_base;
-    const account = relay_signin.signedInEmail(a) orelse "";
-    _ = DirectoryProbe.start(alloc, msg_hwnd, DirectoryProbe.warm_only, base, token, account, true);
-}
-
-/// Defer a focus change to a terminal surface out of the current WndProc.
-///
-/// Calling `SetFocus` synchronously from inside a WndProc (mouse-button
-/// handlers, WM_SETFOCUS forwarding, focus-after-popup, or performAction)
-/// runs the IME/CTF activation cascade inline; that cascade does a
-/// synchronous SendMessage (WM_IME_SETCONTEXT) which re-enters our
-/// WindowProc, and on that nested, non-pumping stack the GUI thread can
-/// `std.Thread.Condition.wait()` forever — the T48 release deadlock
-/// (docs/design/t48-deadlock-dump-analysis.md). Posting WM_APP_SETFOCUS
-/// makes the run loop perform the SetFocus at the top of the loop, outside
-/// any nested SendMessage/hook/CTF callback, so the cascade runs where the
-/// thread can pump. Use this for terminal-surface targets; plain EDIT
-/// controls and dialog windows don't drive the OpenGL surface's IME/CTF
-/// hook path and keep synchronous focus (immediate typing/Tab routing).
-pub fn deferSetFocus(hwnd: w32.HWND) void {
-    _ = w32.PostMessageW(hwnd, WM_APP_SETFOCUS, 0, 0);
-}
-
-/// Perform a queued WM_APP_SETFOCUS: SetFocus the target surface, but only
-/// while its top-level window still holds foreground. A deferred assert is a
-/// *forward* of focus the window already received — never a grab. Without this
-/// guard, two windows created back-to-back (session restore, T89f2) each queue
-/// an assert whose execution steals activation from the other window; every
-/// steal re-fires the loser's top-level WM_SETFOCUS forwarding, queueing the
-/// next assert — a perpetual foreground ping-pong that makes the app
-/// uncontrollable. Stale asserts are dropped; the surface gets focus on the
-/// next genuine activation of its window.
-pub fn performDeferredFocus(hwnd: w32.HWND) void {
-    const root = w32.GetAncestor(hwnd, w32.GA_ROOT) orelse return;
-    if (!window_active.shouldForwardFocus(
-        w32.activation(),
-        @intFromPtr(root),
-    )) return;
-    _ = w32.SetFocus(hwnd);
-}
-
-/// Hand a closed pane's child HWND over to be destroyed from the top of the
-/// message loop (T681).
-///
-/// `Surface.deinit` cannot call `DestroyWindow` on its own stack — the first
-/// win32 commit recorded a segfault inside OPENGL32.dll's window-destruction
-/// hook when it did — and leaving the handle for the parent window's teardown
-/// leaks one USER object per closed pane for the life of the app. USER objects
-/// are a per-process quota (10k) and this box's sessions run for days, so the
-/// leak matters even though each close leaks only one.
-///
-/// The caller has already cleared `GWLP_USERDATA`, which is both what stops
-/// `surfaceWndProc` touching the freed `*Surface` and the second factor
-/// `performSurfaceReap` checks before it destroys anything.
-///
-/// With no `msg_hwnd` there is nowhere to defer TO — that is only true after
-/// `terminate` has torn the app down, at which point every window is going
-/// away anyway, so the handle is simply left to Win32.
-/// One window tab a sidebar header's x closes (T2298): the window, and the
-/// tab by its identity.
-pub const QuietClose = struct {
-    window: *Window,
-    tab: @import("../ipc/pane_id.zig").Buf,
-};
-
-/// Close `targets` on the next loop turn (T2298, Mac
-/// `closeWindowsFromSidebar`): no confirmation, no window raised, every
-/// session in them ended - undoable as one close. A request while one is
-/// pending joins it.
-pub fn closeTabsQuietly(self: *App, targets: []const QuietClose) void {
-    const room = self.quiet_closes.len - self.quiet_close_count;
-    const n = @min(targets.len, room);
-    @memcpy(self.quiet_closes[self.quiet_close_count..][0..n], targets[0..n]);
-    const was_empty = self.quiet_close_count == 0;
-    self.quiet_close_count += n;
-    if (!was_empty or n == 0) return;
-    const msg = self.msg_hwnd orelse return self.performQuietCloses();
-    _ = w32.PostMessageW(msg, WM_APP_QUIET_CLOSE, 0, 0);
-}
-
-pub const ForceClose = struct {
-    window: *Window,
-    /// Null for a window target.
-    pane: ?*PaneView,
-};
-
-/// Run `target`'s `+close --force` on the next loop turn (T2938). Used only
-/// when the force had to dismiss a dialog over the window: that dialog's modal
-/// loop is still on the stack below this IPC dispatch, and tearing the window
-/// down from inside it would free what its caller is about to return to. The
-/// posted message is handled only after that loop has seen its answer and
-/// unwound. False when the queue is full (the caller then fails the request).
-pub fn forceCloseDeferred(self: *App, target: ForceClose) bool {
-    if (self.force_close_count == self.force_closes.len) return false;
-    self.force_closes[self.force_close_count] = target;
-    self.force_close_count += 1;
-    if (self.force_close_count > 1) return true; // already posted
-    const msg = self.msg_hwnd orelse {
-        self.performForceCloses();
-        return true;
-    };
-    _ = w32.PostMessageW(msg, WM_APP_FORCE_CLOSE, 0, 0);
-    return true;
-}
-
-fn performForceCloses(self: *App) void {
-    const n = self.force_close_count;
-    var batch: [8]ForceClose = undefined;
-    @memcpy(batch[0..n], self.force_closes[0..n]);
-    self.force_close_count = 0;
-    var waiting = false;
-    for (batch[0..n]) |c| {
-        // Asked again: an earlier close may have taken the window, or the
-        // pane, already.
-        if (!self.hasWindow(c.window) or c.window.closing) continue;
-        // The dismissed dialog is still unwinding: the message was dispatched
-        // by ANOTHER window's dialog nested inside it. Try again shortly.
-        if (c.window.hwnd) |h| if (ConfirmDialog.openOver(h) > 0) {
-            self.force_closes[self.force_close_count] = c;
-            self.force_close_count += 1;
-            waiting = true;
-            continue;
-        };
-        if (c.pane) |pane| {
-            if (c.window.findTabIndex(pane) == null) continue;
-            log.info("IPC: +close --force (deferred past a dismissed dialog): pane", .{});
-            c.window.forceCloseSplitPane(pane);
-        } else {
-            log.info("IPC: +close --force (deferred past a dismissed dialog): window", .{});
-            c.window.forceClose();
-        }
-    }
-    if (waiting) if (self.msg_hwnd) |msg| {
-        _ = w32.SetTimer(msg, msg_timer.force_close_retry, 50, null);
-    };
-}
-
-fn performQuietCloses(self: *App) void {
-    const n = self.quiet_close_count;
-    var batch: [@import("pane_sidebar.zig").max_heads]QuietClose = undefined;
-    @memcpy(batch[0..n], self.quiet_closes[0..n]);
-    self.quiet_close_count = 0;
-    log.info("sidebar quiet close tabs={d}", .{n});
-    self.close_undo.beginGroup();
-    defer self.close_undo.endGroup();
-    for (batch[0..n]) |c| {
-        // Asked again: each close may have closed the window already.
-        if (!self.hasWindow(c.window) or c.window.closing) continue;
-        c.window.paneSidebarCloseTab(c.tab);
-    }
-}
-
-pub fn reapSurfaceHwnd(self: *App, hwnd: w32.HWND) void {
-    const msg = self.msg_hwnd orelse return;
-    _ = w32.PostMessageW(msg, WM_APP_REAP_SURFACE, @intFromPtr(hwnd), 0);
-}
-
-/// Perform a queued `WM_APP_REAP_SURFACE`: destroy the pane window, but only
-/// once the two facts `surface_reap.reapable` asks for still hold. By the time
-/// this runs the handle may have been freed with its parent window and even
-/// recycled onto something else — see `surface_reap.zig`.
-fn performSurfaceReap(hwnd: w32.HWND) void {
-    var cls: [40]u16 = undefined;
-    const n = w32.GetClassNameW(hwnd, &cls, cls.len);
-    const class_matches = n > 0 and
-        std.mem.eql(u16, cls[0..@intCast(n)], TERMINAL_CLASS_NAME);
-    const userdata = w32.GetWindowLongPtrW(hwnd, w32.GWLP_USERDATA);
-    if (!surface_reap.reapable(.{
-        .class_matches = class_matches,
-        .userdata = @bitCast(userdata),
-    })) return;
-
-    _ = w32.DestroyWindow(hwnd);
-}
-
-/// Re-run the split layout of the window owning the given terminal-surface
-/// HWND — used when a pane's banner strip height changed (T101 collapse/
-/// expand) so the terminal band under the strip grows/shrinks to match.
-/// Resolves the Surface via GWLP_USERDATA with the same guard as
-/// surfaceWndProc; silently no-ops for anything else.
-/// Swap in the remote-session defaults when `remote` (T1951; see
-/// `config/remote_effects.zig`) and remember which state the config now
-/// reflects. Every config this app loads from disk goes through here, so the
-/// effects follow the session and a value the user set by name is left alone.
-fn applyRemoteEffects(alloc: Allocator, config: *Config, reduce: bool) void {
-    remote_session.setReduced(reduce);
-    const applied = remote_effects.apply(alloc, config, reduce) catch |err| {
-        log.warn("low-power: could not turn the effects off err={}", .{err});
-        return;
-    };
-    if (!reduce) return;
-    var buf: [256]u8 = undefined;
-    var w: std.Io.Writer = .fixed(&buf);
-    remote_effects.formatApplied(applied, &w) catch {};
-    log.info("low-power: visual effects off (swapped: {s})", .{w.buffered()});
-}
-
-/// Should the expensive effects be off? Over Remote Desktop, or when the GL
-/// the panes draw with is rasterized on the CPU (T1951).
-fn effectsReducedWanted() bool {
-    return remote_session.isRemote() or low_power.isSoftware();
-}
-
-/// `WM_WTSSESSION_CHANGE`: the session connected, disconnected, locked or
-/// unlocked. Nobody can see a locked or disconnected session, so every window
-/// stops presenting until it comes back; then re-check low-power mode.
-pub fn onSessionChange(self: *App, code: usize) void {
-    // Lock, unlock and connect switch the input desktop (T3274).
-    w32.invalidateInputDesktop();
-    if (remote_session.sessionHiddenAfter(code)) |hidden| {
-        if (hidden != self.session_hidden) {
-            log.info("session {s}: windows {s}", .{
-                remote_session.eventName(code),
-                if (hidden) "stop presenting" else "present again",
-            });
-        }
-        self.session_hidden = hidden;
-    }
-    self.refreshLowPower();
-    self.pollVisibility();
-}
-
-/// The monitor went to sleep, woke, or dimmed (T4240). Asleep, nobody can see
-/// any window, and presenting into the dark display costs whole cores (the GL
-/// driver spin-waits on occluded presents), so every window stops presenting
-/// the way a locked session does; on waking each draws one catch-up frame.
-pub fn onDisplayState(self: *App, state: display_state.State) void {
-    const off = display_state.hides(state);
-    if (off != self.display_off) {
-        log.info("display {s}: windows {s}", .{
-            @tagName(state),
-            if (off) "stop presenting" else "present again",
-        });
-    }
-    self.display_off = off;
-    self.pollVisibility();
-}
-
-/// Nobody can see any window: the session is locked or disconnected, or the
-/// monitor is asleep.
-pub fn nothingSeen(self: *const App) bool {
-    return self.session_hidden or self.display_off;
-}
-
-/// The visibility poll (every `VISIBILITY_POLL_MS`, and on session changes):
-/// low-power mode follows the session and the renderer, and each window's
-/// panes present only while somebody can see it.
-pub fn pollVisibility(self: *App) void {
-    self.refreshLowPower();
-    if (occlusion.disabled()) return;
-    // Counted over windows that own an HWND: a single-window-mode workspace
-    // off show has none, and nothing it does can be seen.
-    var with_hwnd: usize = 0;
-    var iconic: usize = 0;
-    for (self.windows.items) |w| {
-        const h = w.hwnd orelse continue;
-        with_hwnd += 1;
-        if (w32.IsIconic(h) != 0) iconic += 1;
-        const view = occlusion.windowView(h);
-        const hidden = self.nothingSeen() or view.state != .visible;
-        w.applyView(hidden, if (hidden) 0 else view.seen_permille);
-    }
-    // T2991: with nothing anybody could see, the next tick can only give the
-    // same answer, so stop ticking - four wakeups a second for the life of a
-    // minimized or locked process. Every way out of that state re-arms it
-    // (`armVisibilityPoll`). This tick has already hidden every window.
-    // A display asleep parks it the same way: waking is a WM_POWERBROADCAST.
-    if (visibilityPollParks(self.nothingSeen(), with_hwnd, iconic)) {
-        self.parkVisibilityPoll(if (self.session_hidden) "session hidden" else if (self.display_off) "display off" else "every window minimized");
-    } else self.armVisibilityPoll();
-}
-
-/// The visibility poll may stop (T2991) when its answer cannot change until
-/// an event this app is told about: the session is locked or disconnected
-/// (`WM_WTSSESSION_CHANGE` ends that), or every window is minimized (a restore
-/// is a `WM_SIZE`). No windows at all counts too - a new one re-arms it. A
-/// covered window is NOT one of these: nothing says "uncovered", so only the
-/// poll can see it come back.
-pub fn visibilityPollParks(session_hidden: bool, windows: usize, iconic: usize) bool {
-    return session_hidden or iconic >= windows;
-}
-
-/// Start the visibility poll if it is parked. The caller answers its own
-/// window at once where that matters (a restore runs `refreshOcclusion`); the
-/// poll takes over from the next tick. A no-op while it runs, so callers on
-/// hot paths (every `WM_SIZE`) cost a branch.
-pub fn armVisibilityPoll(self: *App) void {
-    if (self.visibility_armed) return;
-    const hwnd = self.msg_hwnd orelse return;
-    if (w32.SetTimer(hwnd, VISIBILITY_TIMER_ID, VISIBILITY_POLL_MS, null) == 0) return;
-    self.visibility_armed = true;
-    if (self.visibility_parked_ms != 0) {
-        log.debug("visibility poll resumed after {d} ms ticks={d}", .{
-            std.time.milliTimestamp() - self.visibility_parked_ms, self.visibility_ticks,
-        });
-        self.visibility_parked_ms = 0;
-    }
-}
-
-fn parkVisibilityPoll(self: *App, why: []const u8) void {
-    if (!self.visibility_armed) return;
-    const hwnd = self.msg_hwnd orelse return;
-    _ = w32.KillTimer(hwnd, VISIBILITY_TIMER_ID);
-    self.visibility_armed = false;
-    self.visibility_parked_ms = std.time.milliTimestamp();
-    log.debug("visibility poll parked ({s}) ticks={d}", .{ why, self.visibility_ticks });
-}
-
-test "visibility poll parks only when nothing can be seen (T2991)" {
-    const t = std.testing;
-    try t.expect(visibilityPollParks(true, 3, 0)); // locked
-    try t.expect(visibilityPollParks(false, 2, 2)); // all minimized
-    try t.expect(visibilityPollParks(false, 0, 0)); // no windows
-    try t.expect(!visibilityPollParks(false, 2, 1)); // one on screen
-    try t.expect(!visibilityPollParks(false, 1, 0)); // covered or shown: only the poll can tell
-}
-
-/// Bring the remote input of low-power mode, and the effects-off config, in
-/// line with what the session and the renderer say now. Re-reads the config
-/// and pushes it to every window and pane - live, no restart - only when the
-/// effects decision changes, and says so once.
-pub fn refreshLowPower(self: *App) void {
-    const remote = remote_session.isRemote();
-    const remote_changed = remote != low_power.isRemote();
-    low_power.setRemote(remote);
-    const want = remote or low_power.isSoftware();
-    if (want == remote_session.reduced()) return;
-    log.info("low-power: visual effects {s} ({s})", .{
-        if (want) "off" else "back on",
-        if (remote) "remote session" else if (low_power.isSoftware()) "software renderer" else "console",
-    });
-    const reduce = want;
-
-    const alloc = self.core_app.alloc;
-    const fp_before = self.configDiskFingerprint(&self.config);
-    var new_config = Config.load(alloc) catch |err| {
-        log.err("low-power: failed to reload config err={}", .{err});
-        return;
-    };
-    defer new_config.deinit();
-    applyRemoteEffects(alloc, &new_config, reduce);
-    self.pushConfigToSurfaces(&new_config) catch |err| {
-        log.err("low-power: config update error err={}", .{err});
-    };
-    // This read the files too (T4071): it is the load the watch compares to.
-    self.rearmConfigWatch(&new_config, fp_before);
-    // config_change re-laid every window out; the sidebar's shimmer reads the
-    // motion switch at paint, so ask it for one.
-    for (self.windows.items) |w| if (w.sidebar) |sb| sb.repaint();
-
-    // Say so on a live session switch only: a machine with no GPU is found
-    // to be one on every launch, and a balloon each time is noise.
-    if (remote_changed) {
-        const notice = remote_session.noticeText(reduce, remote);
-        self.showDesktopNotificationText(notice.title, notice.body);
-    }
-}
-
-/// Push an app-wide config to every pane, keeping what each pane was opened
-/// with (T1957). `core.App.updateConfig` re-derives every pane from the APP
-/// config, which clears a value only one pane carries - a `--command` pane's
-/// `wait-after-command` - so its window closed under the user when the command
-/// ended, after any low-power switch or reload. Each such pane is then
-/// re-derived once more from the same config with its own values laid on top
-/// (`surface_sticky`); a pane that carries none is derived exactly once.
-fn pushConfigToSurfaces(self: *App, config: *const Config) !void {
-    try self.core_app.updateConfig(self, config);
-    for (self.core_app.surfaces.items) |s| {
-        if (!s.sticky.any()) continue;
-        self.pushConfigToSurface(s.core(), config);
-    }
-}
-
-/// The one-pane form of `pushConfigToSurfaces`: re-derive `core_surface` from
-/// `config` with the pane's own values (`Surface.sticky`) laid on top.
-fn pushConfigToSurface(self: *App, core_surface: *CoreSurface, config: *const Config) void {
-    const sticky = core_surface.rt_surface.sticky;
-    if (!sticky.any()) {
-        core_surface.updateConfig(config) catch |err| {
-            log.err("surface config update error err={}", .{err});
-        };
-        return;
-    }
-    // A shallow copy: the scalar is ours, everything else still points into
-    // `config`'s arena, which outlives this call.
-    var own = config.shallowClone(self.core_app.alloc);
-    defer own.deinit();
-    sticky.apply(&own);
-    core_surface.updateConfig(&own) catch |err| {
-        log.err("surface config update error (sticky) err={}", .{err});
-    };
-}
-
-/// Does the user want in-window motion at all? `SPI_GETCLIENTAREAANIMATION`
-/// is the OS switch behind Settings ▸ Accessibility ▸ Visual effects ▸
-/// "Animation effects" ("animate controls and elements inside windows"), and
-/// turning it off means every chrome animation degrades to the instant state
-/// swap it animates between (T58 decision 5, T149).
-///
-/// ONE resolution site on purpose: an accessibility preference honored by
-/// some of the chrome and not the rest is worse than one honored by none of
-/// it, because the half that keeps moving is the half the setting exists for.
-/// Fails OPEN — an SPI call that errors leaves animations on, which is the
-/// default every Windows install ships with.
-pub fn clientAreaAnimationsEnabled() bool {
-    // Over Remote Desktop every animated frame is a frame sent over the wire
-    // (T1951): motion stops there, the same as with the setting off.
-    if (remote_session.reduced()) return false;
-    var enabled: i32 = 1;
-    if (w32.SystemParametersInfoW(
-        w32.SPI_GETCLIENTAREAANIMATION,
-        0,
-        @ptrCast(&enabled),
-        0,
-    ) == 0) return true;
-    return enabled != 0;
-}
-
-pub fn relayoutOwnerWindow(hwnd: w32.HWND) void {
-    const userdata = w32.GetWindowLongPtrW(hwnd, w32.GWLP_USERDATA);
-    if (userdata == 0) return;
-    const surface: *Surface = @ptrFromInt(@as(usize, @bitCast(userdata)));
-    if (surface.hwnd == null or surface.hwnd.? != hwnd) return;
-    // Live: this is the banner expanding or collapsing under the user's
-    // click, so the pane below it resizes while they watch (T1031).
-    surface.parent_window.layoutSplitsLive();
-}
-
-/// Open the config file in the default editor.
-pub fn openConfigFile(self: *App) void {
-    const config_path = configpkg.preferredDefaultFilePath(
-        self.core_app.alloc,
-    ) catch |err| {
-        log.err("failed to get config path: {}", .{err});
-        return;
-    };
-    defer self.core_app.alloc.free(config_path);
-
-    // Convert to wide string for ShellExecuteW.
-    var wbuf: [512]u16 = undefined;
-    const wlen = std.unicode.utf8ToUtf16Le(&wbuf, config_path) catch return;
-    if (wlen < wbuf.len) {
-        wbuf[wlen] = 0;
-        _ = w32.ShellExecuteW(
-            null,
-            std.unicode.utf8ToUtf16LeStringLiteral("open"),
-            @ptrCast(&wbuf),
-            null,
-            null,
-            w32.SW_SHOW,
-        );
-    }
-}
-
-/// True when the `GHOZTTY_STARTUP_FAIL` test seam names `which` (T1177).
-///
-/// Debug builds only, like every other seam in this file: a stray environment
-/// variable must never be able to stop a user's terminal from opening. It
-/// forces a startup state that is real in the field (a half-laid-down install,
-/// a window class that would not register) and that an acceptance script has no
-/// other way to build — there is no supported way to make window creation fail
-/// from outside the process.
-fn startupFailSeam(self: *App, which: []const u8) bool {
-    if (comptime !build_config.is_debug) return false;
-    const alloc = self.core_app.alloc;
-    const value = std.process.getEnvVarOwned(alloc, "GHOZTTY_STARTUP_FAIL") catch return false;
-    defer alloc.free(value);
-    if (!std.mem.eql(u8, value, which)) return false;
-    log.warn("startup failure seam active: {s} (debug test hook)", .{which});
-    return true;
-}
-
-/// Present a fatal startup failure to the user (T1177), called by
-/// `main_ghostty.zig` when any step of startup returns an error.
-///
-/// A free function with no `self`, because most of the failures it reports
-/// happen BEFORE an App exists — `App.create` running out of memory is one of
-/// them. `main_ghostty` discovers it with `@hasDecl`, which is how the win32
-/// apprt gets a dialog while the apprts with a console keep stderr.
-pub fn reportStartupFailure(stage: []const u8, err: anyerror) void {
-    // A startup that ends in the dialog is still an ending, and the ledger
-    // records it as one (T1686) - otherwise the next launch would read this
-    // run's open entry and accuse it of having vanished, when in fact it
-    // said exactly what went wrong.
-    exit_reason.recordExit("startup-failed");
-    startup_error.reportFatal(stage, err);
-}
-
-/// Tell the user, once, when the app came up but a startup precondition did
-/// NOT (T1177). Today that is exactly one condition: the session agent is not
-/// in the installation, which is what a half-laid-down install looks like from
-/// in here (T1175). The terminal works without it, so this is a notice rather
-/// than a refusal — but silence was the defect, and "session persistence
-/// silently stopped existing" is precisely the kind of thing the user has to
-/// discover the hard way otherwise.
-fn showStartupWarningsIfAny(self: *App, owner: ?*Window) void {
-    const failure = self.local_agent.resolveFailure() orelse return;
-    if (failure != .agent_binary_missing) return;
-
-    var buf: [startup_error.max_message]u8 = undefined;
-    const text = startup_error.describeDegraded(
-        &buf,
-        "Ghoztty's session agent is missing from this installation.",
-        "Terminals will still open, but they will not survive quitting or " ++
-            "restarting Ghoztty, and the session chooser will be empty.",
-        "Reinstall Ghoztty to restore it.",
-    );
-    startup_error.reportDegraded(
-        self,
-        if (owner) |w| w.hwnd else null,
-        if (owner) |w| w.scale else 1.0,
-        std.unicode.utf8ToUtf16LeStringLiteral("Session persistence unavailable"),
-        text,
-    );
-}
-
-/// Show the given config's load diagnostics in a dialog, if it has any
-/// (T69). Without this the diagnostics only reach `log.err`, which is
-/// invisible in a GUI-subsystem release build — the user just silently
-/// gets defaults (Mac shows ConfigurationErrorsController, GTK the
-/// config-errors dialog). "Open Config" launches the editor, "Ignore"
-/// carries on with the settings that did parse.
-fn showConfigErrorsIfAny(
-    self: *App,
-    config: *const Config,
-    owner: ?*Window,
-) void {
-    const diags = &config._diagnostics;
-    if (diags.empty()) return;
-
-    const alloc = self.core_app.alloc;
-    var buf: std.Io.Writer.Allocating = .init(alloc);
-    defer buf.deinit();
-    const items = diags.items();
-    // Cap the list so a wildly broken file can't build a dialog taller
-    // than the screen.
-    const shown = @min(items.len, 8);
-    buf.writer.print(
-        "{d} issue{s} found while loading the configuration:\n\n",
-        .{ items.len, if (items.len == 1) "" else "s" },
-    ) catch return;
-    for (items[0..shown]) |*diag| {
-        diag.format(&buf.writer) catch return;
-        buf.writer.writeByte('\n') catch return;
-    }
-    if (items.len > shown) {
-        buf.writer.print(
-            "\u{2026}and {d} more.\n",
-            .{items.len - shown},
-        ) catch return;
-    }
-    buf.writer.writeAll(
-        "\nGhoztty is running with the remaining settings.",
-    ) catch return;
-
-    const text = buf.toOwnedSliceSentinel(0) catch return;
-    defer alloc.free(text);
-    const text_w = std.unicode.utf8ToUtf16LeAllocZ(alloc, text) catch return;
-    defer alloc.free(text_w);
-
-    const refocus: ?w32.HWND = if (owner) |win|
-        (if (win.getActiveSurface()) |s| s.hwnd else null)
-    else
-        null;
-    const result = ConfirmDialog.show(
-        self,
-        if (owner) |win| win.hwnd else null,
-        if (owner) |win| win.scale else 1.0,
-        refocus,
-        .{
-            .title = std.unicode.utf8ToUtf16LeStringLiteral("Configuration Errors"),
-            .text = text_w,
-            .icon = .warning,
-            .ok_label = std.unicode.utf8ToUtf16LeStringLiteral("Open Config"),
-            .cancel_label = std.unicode.utf8ToUtf16LeStringLiteral("Ignore"),
-        },
-    );
-    if (result == .ok) self.openConfigFile();
-}
-
-/// True while `pumpIpc` is draining, so a handler that reaches a pump point of
-/// its own (an IPC-created window that resolves the agent, say) does not recurse
-/// into the drain it is already inside.
-var ipc_pumping: bool = false;
-
-/// The `gui_pump` hook (T188). `ctx` is the `*App`.
-fn pumpIpcHook(ctx: ?*anyopaque) void {
-    const self: *App = @ptrCast(@alignCast(ctx orelse return));
-    self.pumpIpc();
-}
-
-/// Serve every IPC request already marshalled to the GUI thread, then return.
-///
-/// Deliberately narrow: `PeekMessageW` is filtered to `WM_APP_IPC` on the
-/// message-only window, so this never dispatches paint, focus, timer or input
-/// messages and therefore cannot re-enter a WndProc the way a general nested
-/// pump would (which is the T48 deadlock's shape). `IpcServer.deinit` runs the
-/// identical drain for the same reason.
-///
-/// Called from the blocking stretches of startup — see `gui_pump` — where the
-/// alternative is a listener thread parked on `Pending.done` for the whole
-/// restore while its client waits.
-pub fn pumpIpc(self: *App) void {
-    const hwnd = self.msg_hwnd orelse return;
-    if (ipc_pumping) return;
-    ipc_pumping = true;
-    defer ipc_pumping = false;
-
-    // T1688: a request that would resolve the local agent is not served from
-    // inside the resolve that is already doing it — it would get "none" and
-    // open a window that is never persisted. Hold those back and put them on
-    // the queue again AFTER the drain (re-posting inside the loop would hand
-    // them straight back to it), so the main loop serves them once the resolve
-    // returns. Bounded: past eight held at once the rest are served as before,
-    // which is the old race and never a stuck caller.
-    var deferred: [8]*IpcServer.Pending = undefined;
-    var n_deferred: usize = 0;
-    const resolving = self.local_agent.resolving;
-    const persistence = self.config.@"session-persistence" and !resolveDeferDisabled();
-
-    var msg: w32.MSG = undefined;
-    while (w32.PeekMessageW(&msg, hwnd, WM_APP_IPC, WM_APP_IPC, w32.PM_REMOVE) != 0) {
-        if (msg.wParam != 0) {
-            const pending: *IpcServer.Pending = @ptrFromInt(msg.wParam);
-            if (n_deferred < deferred.len and
-                resolve_defer.shouldDefer(pending.request_json, resolving, persistence))
-            {
-                deferred[n_deferred] = pending;
-                n_deferred += 1;
-                continue;
-            }
-            IpcServer.serveOnGuiThread(pending);
-        }
-    }
-
-    for (deferred[0..n_deferred]) |pending| {
-        log.info("IPC: new-window held until the local-agent resolve finishes", .{});
-        if (w32.PostMessageW(hwnd, WM_APP_IPC, @intFromPtr(pending), 0) == 0) {
-            // The queue refused it: serving it now, without persistence, beats
-            // leaving its listener thread waiting forever.
-            IpcServer.serveOnGuiThread(pending);
-        }
-    }
-}
 
 /// Test hook (DEBUG BUILDS ONLY): `GHOZTTY_IPC_NO_RESOLVE_DEFER=1` turns the
 /// T1688 hold off, so `test\win32\resolve-window-persist.ps1 -NegativeControl`
 /// can show the pre-fix race scoring red. Read once per process; never honored
 /// in a release build.
-fn resolveDeferDisabled() bool {
+pub fn resolveDeferDisabled() bool {
     if (!build_config.is_debug) return false;
     const S = struct {
         var cached: ?bool = null;
@@ -12460,7 +11854,7 @@ fn configDiskState(self: *const App, cfg: *const Config) struct { fp: ?u64, key:
     return .{ .fp = config_watch.fingerprint(alloc, paths), .key = key.final() };
 }
 
-fn configDiskFingerprint(self: *const App, cfg: *const Config) ?u64 {
+pub fn configDiskFingerprint(self: *const App, cfg: *const Config) ?u64 {
     return self.configDiskState(cfg).fp;
 }
 
@@ -12468,7 +11862,7 @@ fn configDiskFingerprint(self: *const App, cfg: *const Config) ?u64 {
 /// the fingerprint taken before the load started: when the load read the same
 /// files, that earlier value is the one kept, so an edit made DURING the load
 /// still reads as a change afterwards rather than being folded into it.
-fn rearmConfigWatch(self: *App, cfg: *const Config, fp_before: ?u64) void {
+pub fn rearmConfigWatch(self: *App, cfg: *const Config, fp_before: ?u64) void {
     const alloc = self.core_app.alloc;
     const now = self.configDiskState(cfg);
     self.config_disk_fp = if (fp_before != null and now.key == self.config_watch_paths_key)
@@ -14996,7 +14390,7 @@ pub fn showLaunchHandoffNotice(self: *App, title: []const u8, body: []const u8) 
 /// balloon click is delivered as WM_APP_TRAY (NIF_MESSAGE) and focuses the
 /// surface stored in notif_desktop_surface_id, mirroring macOS/GTK where
 /// clicking a notification presents the originating surface.
-fn showDesktopNotificationText(self: *App, title: []const u8, body: []const u8) void {
+pub fn showDesktopNotificationText(self: *App, title: []const u8, body: []const u8) void {
     const hwnd = self.msg_hwnd orelse return;
 
     var nid: w32.NOTIFYICONDATAW = std.mem.zeroes(w32.NOTIFYICONDATAW);
