@@ -14701,8 +14701,10 @@ fn placeGrid(self: *Window, tree: SplitTree(PaneView), grid: *const pane_stack_g
         if (pane_stash.isHidden(view)) continue;
         const id = pane_stack_grid.viewId(view);
         const p = grid.placement(id) orelse continue;
-        // Mid-slide a card is where the slide has it (T2102), at the size it
-        // slid from: a move, so its terminal is not resized until the end. A
+        // Mid-slide a card is where the slide has it (T2102), at the larger of
+        // the size it slid from and its slot's (T4385): a move, so its
+        // terminal is resized at most once on each end - a growing one as the
+        // glide starts, a shrinking one when it lands. A
         // card going behind the run stays on show until its slide is over
         // (T2186), and is hidden at its tucked place then.
         const sliding = self.stackSlideRect(id);
@@ -14779,6 +14781,19 @@ fn placeGrid(self: *Window, tree: SplitTree(PaneView), grid: *const pane_stack_g
             if (view.strip_face) |f| f.shown else false,
         });
         const h = view.hwnd() orelse continue;
+        // A click's glide resizes a pane on show at most once, as it starts:
+        // one that grows takes its final size before it moves (T4385;
+        // `pane_stack_slide.heldSize`). Reflow that one resize at once rather
+        // than on the IO thread's debounce (100 ms while a program runs), so
+        // the pane glides wrapped at the width it lands at. A drag's glide
+        // resizes on every frame and keeps the debounce.
+        if (shown and sliding != null) if (self.stack_slide) |*sl| if (!sl.resize) if (view.surface()) |s| {
+            if (self.hwnd) |parent| if (childClientRect(parent, h)) |real| {
+                const want = self.leafRect(view, winRect(rect));
+                if (real.width() != want.right - want.left or real.height() != want.bottom - want.top)
+                    s.flush_next_resize = true;
+            };
+        };
         // Hidden or not: a fold's face reads where the glide has its pane
         // from the same place the visual is drawn (`paneClientRect`).
         if (sliding != null and self.glideTreePane(view, h, winRect(rect), shown)) continue;
@@ -15069,6 +15084,11 @@ fn traceStackPlan(self: *Window, why: []const u8, s: *const pane_stack_slide.Sli
 /// (T2268). `GHOZTTY_STACK_SLIDE_MS` stretches it so an acceptance script can
 /// watch a card mid-slide (`pane_stack_slide.stretchedGlideMs`; 0 is no glide).
 fn stackGlideMs() f64 {
+    // pane-stack-unfold.ps1 -HoldControl's knob (T4385), debug builds only:
+    // every card held at the size it slid from, the shape before T4385.
+    if (comptime builtin.mode == .Debug) {
+        pane_stack_slide.hold_from_control = std.process.hasEnvVarConstant("GHOZTTY_TEST_GLIDE_HOLD_FROM");
+    }
     if (std.process.parseEnvVarInt("GHOZTTY_STACK_SLIDE_MS", u32, 10)) |ms| {
         return pane_stack_slide.stretchedGlideMs(@floatFromInt(ms));
     } else |_| {}

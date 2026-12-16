@@ -1,10 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-16T07:42:42-08:00",
-    "commit":  "10ac152f98",
+    "generated":  "2026-12-16T08:57:36-08:00",
+    "commit":  "3b99329576",
     "uncommitted":  [
-                        "test/win32/header-overlay-smear.ps1"
+                        "test/win32/pane-drag-undo.ps1",
+                        "test/win32/pane-stack-unfold.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -441,7 +442,7 @@
                   "test/win32/pane-capture.ps1":  "f188520b24d4750ac5db6bd12731747f73563e1c34f50227e715ac236ee3f570",
                   "test/win32/pane-close-memory.ps1":  "4597aaedf793c6be1c48dd89c575379d18a6b9e4ed79693031e80ed08485252a",
                   "test/win32/pane-drag-ghost.ps1":  "7013fe7a7dc7a51b80510eeac69bc38fcd1039a63d989910879eed579e0dcde1",
-                  "test/win32/pane-drag-undo.ps1":  "ab3974c4f33b9ab8ecdbedeeb2dec478fc1a35ccd74eb414b960959b919cf54a",
+                  "test/win32/pane-drag-undo.ps1":  "d77f628d6b48aa55a56b180f24e7b91c620fc1b2e5498c6d6c8eed8d68e97397",
                   "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0",
                   "test/win32/pane-grab-handle.ps1":  "5b17f460d9c9b31f1e263e87228eb6f27e4eb37f89cb1547119af1c7045c79b4",
                   "test/win32/pane-header.ps1":  "94f44e08af6e4e68da8bac523de6c1101e8b2a800850e7ce6dbe8f7461004a65",
@@ -481,7 +482,7 @@
                   "test/win32/pane-stack-strip.ps1":  "8d93c403c9289e78513721e74ff484244c3d28bcf6affa0c463dd2fa03fb6292",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b",
                   "test/win32/pane-stack-strip-uia.ps1":  "5dba024e7f3181863632e9aaa5ab1ff287d8a0ae469f04c7cd8d25ea5be77ba5",
-                  "test/win32/pane-stack-unfold.ps1":  "6b1da9d375040a1c6d650eb3eacdcb4e7cf15573bc7185495457a8ae7548e80d",
+                  "test/win32/pane-stack-unfold.ps1":  "97a01c4bc8e4e3ed0596f7478c858852b07d0026084a292aabdc0ebe121d616b",
                   "test/win32/pane-tab-drop.ps1":  "ffdf555b35227298fbceab81becd8a9ac1bfa546c9c03ccf26fba24c0c0d6ccf",
                   "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af",
                   "test/win32/pane-tab-split.ps1":  "f2a7177333e78c8ceac440767902187a023cc737d084b2233ee7b2dd98fea4e4",

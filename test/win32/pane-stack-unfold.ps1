@@ -41,6 +41,12 @@
 #       snapshot landed drawn=CxR want=CxR` line) - so the text does not
 #       re-wrap after the glide lands. -GridControl puts the pre-T4017 shape
 #       back (debug knob GHOZTTY_TEST_EXACT_ANY_GRID) and MUST fail U5.
+#   U6) (T4385) a neighbour that WIDENS on the unfold glides at the width it
+#       lands at: no sample shows it on its way at its old width, so its text
+#       never re-wraps after the glide lands (Mac holds a gliding card's
+#       content at the larger of its two sizes). -HoldControl puts the
+#       pre-T4385 shape back (debug knob GHOZTTY_TEST_GLIDE_HOLD_FROM: every
+#       card held at the size it slid from) and MUST fail U6.
 #
 # -NegativeControl judges U2 by the pane WINDOWS alone, ignoring their
 # regions - the pre-T2187 answer, where a held pane showed all of itself - and
@@ -64,6 +70,7 @@ param(
     [switch]$NegativeControl,
     [switch]$Tree,
     [switch]$GridControl,
+    [switch]$HoldControl,
     [ValidateSet('flat', 'elevated')][string]$PaneStyle = 'flat',
     [switch]$Interactive
 )
@@ -203,6 +210,10 @@ $savedSlide = $env:GHOZTTY_STACK_SLIDE_MS
 # opening size whatever grid it holds, as before T4017. U5 MUST fail.
 $savedGrid = $env:GHOZTTY_TEST_EXACT_ANY_GRID
 if ($GridControl) { $env:GHOZTTY_TEST_EXACT_ANY_GRID = '1' }
+# -HoldControl (T4385): every gliding card held at the size it slid from, as
+# before T4385. U6 MUST fail.
+$savedHold = $env:GHOZTTY_TEST_GLIDE_HOLD_FROM
+if ($HoldControl) { $env:GHOZTTY_TEST_GLIDE_HOLD_FROM = '1' }
 $env:GHOZTTY_PIPE_SUFFIX = "-stackunfold$PID"
 $env:GHOZTTY_STACK_SLIDE_MS = "$slideMs"
 # -Tree (T2777): the composition pane tree, restored on the way out.
@@ -226,6 +237,9 @@ try {
     Assert (Test-Path $exe) 'ghoztty exe exists in zig-out'
     Assert (Test-Path $agent) 'ghoztty-agent exe exists in zig-out'
     [void](Assert-GhozttyIsolatedBuild -Exe $exe)
+    if ($HoldControl) {
+        Say 'HOLD CONTROL: every gliding card is held at the size it slid from - U6 MUST fail'
+    }
     if ($GridControl) {
         Say 'GRID CONTROL: an opening card carries the first frame at its size, reflowed or not - U5 MUST fail'
     }
@@ -389,6 +403,43 @@ try {
     $stale = @($exactLines | Where-Object { $_.DC -ne $_.WC -or $_.DR -ne $_.WR })
     Assert ($exactLines.Count -ge 1 -and $stale.Count -eq 0) "U5: every carried frame that landed shows its grid reflowed to its size ($($stale.Count) of $($exactLines.Count) stale: $exactSays)"
 
+    # ---- U6: a neighbour that grows glides at its final size (T4385) -------
+    # Mac holds a gliding card's content at the larger of its start and end
+    # sizes, so a pane that widens takes its new width as the glide STARTS
+    # and lands with nothing left to re-wrap. Held at its old width, it was
+    # resized only when the glide landed - the same moment s2 goes live - and
+    # its text re-wrapped after the motion (the 4K film's 100-200 ms). Judged
+    # on time, since a neighbour may widen in place: the first sample at its
+    # final width comes at least a quarter of the slide before s2 lands live.
+    $grew = @()
+    foreach ($q0 in @($folded | Where-Object { $_.Visible -and $_.Hwnd -ne $p.Hwnd })) {
+        $q1 = @($after | Where-Object { $_.Hwnd -eq $q0.Hwnd -and $_.Visible })
+        if ($q1.Count -ne 1) { continue }
+        $w0 = $q0.Right - $q0.Left
+        $w1 = $q1[0].Right - $q1[0].Left
+        if ($w1 -gt $w0 + 2) { $grew += [pscustomobject]@{ Hwnd = $q0.Hwnd; W0 = $w0; W1 = $w1 } }
+    }
+    $liveAt = $null
+    foreach ($s in $samples) {
+        if (@($s.Panes | Where-Object { $_.Hwnd -eq $p.Hwnd -and $_.Visible }).Count -eq 1) { $liveAt = $s.Ms; break }
+    }
+    $margin = [int]($slideMs / 4)
+    $late = @()
+    $growSays = @()
+    foreach ($g in $grew) {
+        $at = $null
+        foreach ($s in $samples) {
+            $q = @($s.Panes | Where-Object { $_.Hwnd -eq $g.Hwnd -and $_.Visible })
+            if ($q.Count -eq 1 -and ($q[0].Right - $q[0].Left) -ge $g.W1 - 2) { $at = $s.Ms; break }
+        }
+        $growSays += ('{0}->{1} at {2}ms' -f $g.W0, $g.W1, $(if ($null -ne $at) { $at } else { 'never' }))
+        if ($null -eq $at -or $null -eq $liveAt -or $at -gt $liveAt - $margin) { $late += $g }
+    }
+    Say ("      growing neighbours: {0}; s2 live at {1}ms; margin {2}ms" -f ($growSays -join ', '), $(if ($null -ne $liveAt) { $liveAt } else { 'never' }), $margin)
+    Assert ($grew.Count -ge 1) "U6: precondition - a neighbour widens on the unfold ($($grew.Count))"
+    Assert ($null -ne $liveAt) "U6: precondition - s2 is seen landing live"
+    Assert ($grew.Count -ge 1 -and $late.Count -eq 0) "U6: every growing neighbour takes its final width as the glide starts, $margin ms+ before s2 lands - nothing re-wraps after the motion ($($late.Count) of $($grew.Count) late: $($growSays -join ', '))"
+
     # ---- U3: settled --------------------------------------------------------
     $shown = @($after | Where-Object Visible)
     Assert ($shown.Count -eq 3) "U3: three on show after the unfold ($($shown.Count))"
@@ -413,6 +464,8 @@ try {
     else { Remove-Item env:GHOZTTY_STACK_SLIDE_MS -ErrorAction SilentlyContinue }
     if ($null -ne $savedGrid) { $env:GHOZTTY_TEST_EXACT_ANY_GRID = $savedGrid }
     else { Remove-Item env:GHOZTTY_TEST_EXACT_ANY_GRID -ErrorAction SilentlyContinue }
+    if ($null -ne $savedHold) { $env:GHOZTTY_TEST_GLIDE_HOLD_FROM = $savedHold }
+    else { Remove-Item env:GHOZTTY_TEST_GLIDE_HOLD_FROM -ErrorAction SilentlyContinue }
     if ($script:fail -eq 0) { Remove-Item -Recurse -Force $root -ErrorAction SilentlyContinue }
     else { Say "artifacts preserved at $root" }
 }
@@ -425,7 +478,7 @@ if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
     Assert ($leaked.Count -eq 0) 'Z2 no test-desktop app ever became foreground on the interactive desktop'
 }
 
-if ($script:fail -eq 0 -and -not $NegativeControl -and -not $GridControl -and $PaneStyle -eq 'flat') {
+if ($script:fail -eq 0 -and -not $NegativeControl -and -not $GridControl -and -not $HoldControl -and $PaneStyle -eq 'flat') {
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $repo 'scripts\guard-due.ps1') `
         update -Guard pane-stack-unfold -Repo $repo 2>&1 | ForEach-Object { Say "  $_" }
 }

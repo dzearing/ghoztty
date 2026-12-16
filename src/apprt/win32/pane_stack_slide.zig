@@ -222,6 +222,10 @@ pub const Card = struct {
     /// card is drawn at `drawn` (every edge moving, so it narrows or widens)
     /// and its pane is held, pinned to `anchor`. See `StripCard`.
     strip: ?StripCard = null,
+    /// Tucked behind its stack's run at the end of the glide: its pane keeps
+    /// the size it slid from (T2105 - a program nobody will see is never
+    /// resized), never grown to its target (`heldSize`).
+    tucks: bool = false,
 };
 
 /// How a card on its way into or out of its strip holds its pane (T2287).
@@ -690,11 +694,34 @@ pub fn rectOf(c: Card, resize: bool) PxRect {
     // (T2946); one that really resizes rounds edge by edge, so its shared
     // edges stay flush with its neighbours' and no gutter wobbles a pixel.
     if (resize) return if (c.from.width() == c.to.width() and c.from.height() == c.to.height()) c.drawn.roundSized() else d;
+    const held = heldSize(c);
     return .{
         .left = d.left,
         .top = d.top,
-        .right = d.left + c.from.width(),
-        .bottom = d.top + c.from.height(),
+        .right = d.left + held.w,
+        .bottom = d.top + held.h,
+    };
+}
+
+/// pane-stack-unfold.ps1 -HoldControl (T4385): every card held at the size it
+/// slid from, as before T4385. Set only by a debug build's window, from
+/// `GHOZTTY_TEST_GLIDE_HOLD_FROM`.
+pub var hold_from_control: bool = false;
+
+/// The size a card's pane is held at across a glide that only moves it
+/// (T4385; Mac `PaneStageView.Glide.startSize`): the larger of where it
+/// started and where it is going, on each axis, cut by its card. A pane that
+/// grows takes its final size as the glide starts, so it glides already
+/// wrapped at the width it lands at; before this it was held at its start
+/// size and re-wrapped 100-200 ms after landing (worst at 4K). One that
+/// shrinks keeps its size, so nothing of it goes blank mid-glide, and takes
+/// the new one on landing, as before. A card going behind the run (`tucks`)
+/// keeps the size it slid from.
+pub fn heldSize(c: Card) Size {
+    if (c.tucks or hold_from_control) return .{ .w = c.from.width(), .h = c.from.height() };
+    return .{
+        .w = @max(c.from.width(), c.to.width()),
+        .h = @max(c.from.height(), c.to.height()),
     };
 }
 
@@ -835,6 +862,7 @@ pub fn plan(
             .to = to,
             .drawn = Edges.of(from),
             .strip = if (last) |b| stripCard(b, a, from, resize) else null,
+            .tucks = a.tucked,
         };
         out.len += 1;
     }
@@ -1186,6 +1214,53 @@ test "plan: a card that changes size holds its old size until it has caught up" 
     try testing.expectEqual(r(100, 0, 500, 600), s.placed(1).?);
 }
 
+test "plan: a card on show at both ends is held at the larger of its sizes, so a growing one glides at its final size (T4385)" {
+    // The 4K blade-open film: an opening blade pushes its neighbours over,
+    // and each widens from 281 / 520 to 871 px. They used to glide at their
+    // old widths and re-wrap 100-200 ms after landing. Mac
+    // (`PaneStageView.Glide.startSize`) holds content at the larger of the
+    // start and target size: grow now, shrink at the end.
+    const before = [_]Placed{
+        .{ .id = 1, .rect = r(0, 0, 2653, 600), .tucked = false },
+        .{ .id = 2, .rect = r(2664, 0, 281, 600), .tucked = false },
+        .{ .id = 3, .rect = r(2958, 0, 520, 600), .tucked = false },
+    };
+    const after = [_]Placed{
+        .{ .id = 1, .rect = r(0, 0, 871, 600), .tucked = false },
+        .{ .id = 2, .rect = r(884, 0, 871, 600), .tucked = false },
+        .{ .id = 3, .rect = r(1768, 0, 871, 600), .tucked = false },
+    };
+    var s = plan(&before, &after, null, glide_ms, false);
+    // The first frame already has the growing panes at their final size: the
+    // one resize they get happens before they move, not after they land.
+    try testing.expectEqual(@as(i32, 871), s.placed(2).?.width());
+    try testing.expectEqual(@as(i32, 871), s.placed(3).?.width());
+    // The shrinking one keeps its size, cut to its card.
+    try testing.expectEqual(@as(i32, 2653), s.placed(1).?.width());
+    _ = s.step(30);
+    const mid2 = s.placed(2).?;
+    try testing.expectEqual(@as(i32, 871), mid2.width());
+    try testing.expect(mid2.left > 884 and mid2.left < 2664);
+    // Pane and card agree for a growing card: nothing of it to cut.
+    try testing.expectEqual(s.rect(2).?, s.cardRect(2).?);
+    try testing.expectEqual(@as(?PxRect, null), clip(s.rect(2).?, s.cardRect(2).?));
+    try testing.expectEqual(@as(i32, 2653), s.placed(1).?.width());
+    try testing.expectEqual(@as(i32, 871), s.cardRect(1).?.width());
+    // Its landing is its slot, so landing resizes nothing.
+    try testing.expectEqual(r(884, 0, 871, 600), s.landing(2).?.pane);
+    // Mixed: wider and shorter is held at the wider width and the taller
+    // height, cut by its card.
+    const mb = [_]Placed{.{ .id = 1, .rect = r(0, 0, 300, 600), .tucked = false }};
+    const ma = [_]Placed{.{ .id = 1, .rect = r(50, 0, 500, 400), .tucked = false }};
+    var m = plan(&mb, &ma, null, glide_ms, false);
+    _ = m.step(16);
+    try testing.expectEqual(@as(i32, 500), m.placed(1).?.width());
+    try testing.expectEqual(@as(i32, 600), m.placed(1).?.height());
+    try testing.expectEqual(@as(i32, 400), m.cardRect(1).?.height());
+    _ = runOut(&m);
+    try testing.expectEqual(r(50, 0, 500, 400), m.placed(1).?);
+}
+
 test "caughtUp: counts the cards and strips at their targets, and moves only when one lands (T2828)" {
     // A short move (1) and a long one (2): the short one lands first.
     const before = [_]Placed{
@@ -1367,7 +1442,7 @@ test "hold: a tucked card keeps the size it last had on show" {
     try testing.expectEqual(Size{ .w = 380, .h = 520 }, hold(null, null, r(700, 0, 380, 520)));
 }
 
-test "plan: a held card comes forward at its held size and resizes at the end" {
+test "plan: a held card comes forward at its slot's size, taken as it starts (T4385)" {
     const before = [_]Placed{
         .{ .id = 1, .rect = r(0, 0, 450, 600), .tucked = false },
         .{ .id = 2, .rect = heldRect(r(440, 0, 450, 600), .{ .w = 375, .h = 600 }), .tucked = true },
@@ -1380,8 +1455,12 @@ test "plan: a held card comes forward at its held size and resizes at the end" {
     // Card 2 comes forward; card 1 goes behind the run but is already at its
     // tucked place.
     try testing.expectEqual(@as(usize, 1), s.len);
+    // Held at 375 behind the run, it grows to its 450 slot before it moves
+    // (Mac holds a card's content at the larger of its sizes), so it never
+    // re-wraps after landing.
+    try testing.expectEqual(@as(i32, 450), s.placed(2).?.width());
     _ = s.step(30);
-    try testing.expectEqual(@as(i32, 375), s.placed(2).?.width());
+    try testing.expectEqual(@as(i32, 450), s.placed(2).?.width());
     _ = runOut(&s);
     try testing.expectEqual(r(10, 0, 450, 600), s.placed(2).?);
 }
@@ -1418,10 +1497,14 @@ test "plan: a fold under a drag - the folding card tucks away, the others pass t
     try testing.expect(mid.?.left > 1000 and mid.?.left < 1480);
     try testing.expectEqual(@as(i32, 490), mid.?.width());
     try testing.expectEqual(r(1480, 0, 490, 600), s.placed(3).?);
-    // A click's glide (no resize) still holds sizes, as T2102 has it.
+    // A click's glide (no resize) changes no size on the way (T2102): P,
+    // which grows, takes its 1000 as the glide starts (T4385); s1, which
+    // narrows, and s2, which tucks, keep 490 until the end.
     var click = plan(&before, &after, null, glide_ms, false);
     _ = click.step(30);
-    try testing.expectEqual(@as(i32, 490), click.placed(1).?.width());
+    try testing.expectEqual(@as(i32, 1000), click.placed(1).?.width());
+    try testing.expectEqual(@as(i32, 490), click.placed(2).?.width());
+    try testing.expectEqual(@as(i32, 490), click.placed(3).?.width());
 }
 
 test "retarget: the glide eases toward the hand's latest layout, from where it is drawn" {

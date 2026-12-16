@@ -281,8 +281,13 @@ try {
     Assert (Send-Chord $top (Get-Shown $top)[0].Hwnd 'Z') 'B: ctrl+shift+z delivered'
     [void](Wait-Cond { (Get-Order $top) -eq $order0 } 4000)
     Assert ((Get-Order $top) -eq $order0) "B: undo put L | R back, both on show ($(Get-Order $top))"
+    # The put-back glides (T4385: a pane coming back grows to its place as the
+    # glide starts, then moves), so read the place once it has settled.
+    $settleSw = [Diagnostics.Stopwatch]::StartNew()
+    [void](Wait-Cond { $s = Get-Shown $top; $s.Count -eq 2 -and [math]::Abs($s[0].Left - $L.Left) -le 2 -and [math]::Abs($s[1].Left - $R.Left) -le 2 } 4000)
+    Write-Host "      B: put-back place settled after $($settleSw.ElapsedMilliseconds) ms"
     $afterUndo = Get-Shown $top
-    Assert ($afterUndo.Count -eq 2 -and [math]::Abs($afterUndo[0].Left - $L.Left) -le 2 -and [math]::Abs($afterUndo[1].Left - $R.Left) -le 2) 'B: each pane back in the place it had'
+    Assert ($afterUndo.Count -eq 2 -and [math]::Abs($afterUndo[0].Left - $L.Left) -le 2 -and [math]::Abs($afterUndo[1].Left - $R.Left) -le 2) "B: each pane back in the place it had (lefts now $(($afterUndo | ForEach-Object { $_.Left }) -join ' | '), had $($L.Left) | $($R.Left))"
 
     Assert (Send-Chord $top $L.Hwnd 'Y') 'B: ctrl+shift+y delivered'
     [void](Wait-Cond { (Get-Shown $top).Count -eq 1 } 4000)

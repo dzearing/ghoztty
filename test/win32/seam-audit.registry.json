@@ -835,6 +835,11 @@
             "unset": "shipped-elsewhere",
             "note": "unset = a terminal opening out of its strip flushes its hidden resize at once and its card carries only a frame drawn with the grid reflowed to its size, which pane-stack-unfold.ps1's default run and every other stack harness run under; set, the card takes the first frame drawn at the size whatever grid it holds and the resize waits on the IO thread's debounce (the pre-T4017 shape) so -GridControl can prove U5 goes red. Debug builds only (T4017)."
         },
+        "GHOZTTY_TEST_GLIDE_HOLD_FROM": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "unset = a card in a click's glide holds its pane at the larger of its start and target size (Mac's rule), so a neighbour that widens takes its final size as the glide starts, which pane-stack-unfold.ps1's default run and every other stack harness run under; set, every gliding card is held at the size it slid from and resized only on landing (the pre-T4385 shape) so -HoldControl can prove U6 goes red. Debug builds only (T4385)."
+        },
         "GHOZTTY_TEST_SCREEN_READER": {
             "class": "non-default",
             "unset": "shipped-elsewhere",
