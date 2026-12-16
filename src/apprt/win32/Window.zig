@@ -18600,6 +18600,7 @@ fn syncGlassBackdrops(self: *Window, slots: []const PaneSlot, area: w32.RECT, gl
                 break :blk g;
             } else null);
             if (!glass) {
+                if (s) |sf| sf.glass_fill = null;
                 if (entry.view.glass_backdrop_key != 0) {
                     if (s) |sf| {
                         if (sf.setPaneBackdrop(null, null)) entry.view.glass_backdrop_key = 0;
@@ -18635,8 +18636,6 @@ fn syncGlassBackdrops(self: *Window, slots: []const PaneSlot, area: w32.RECT, gl
                 // drag's end paints is a new slice at the same rect.
                 if (desk) |d| @as(u64, @as(u32, @bitCast(d.w))) << 32 | @as(u32, @bitCast(d.h)) else 0,
             };
-            const key = std.hash.Wyhash.hash(0x1833, std.mem.sliceAsBytes(&words)) | 1;
-            if (entry.view.glass_backdrop_key == key) continue;
             const spec: Surface.GlassBackdrop = .{
                 .rect = r,
                 .full_w = fw,
@@ -18644,6 +18643,12 @@ fn syncGlassBackdrops(self: *Window, slots: []const PaneSlot, area: w32.RECT, gl
                 .palette = desk_palette.Palette.forWindow(self.desk_variant, is_light),
                 .sheet = sheet,
             };
+            // The pane's own background fills lay the same sheet (T4366).
+            // Before the key check: the area's origin is not in the key, and
+            // a pane whose renderer is not up yet still erases.
+            if (s) |sf| sf.glass_fill = .{ .spec = spec, .area_origin = .{ area.left, area.top } };
+            const key = std.hash.Wyhash.hash(0x1833, std.mem.sliceAsBytes(&words)) | 1;
+            if (entry.view.glass_backdrop_key == key) continue;
             var t0: i64 = 0;
             if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&t0);
             if (s) |sf| {

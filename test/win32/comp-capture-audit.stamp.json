@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-16T10:30:19-08:00",
-    "commit":  "7c5164cda5",
+    "generated":  "2026-12-16T11:45:01-08:00",
+    "commit":  "0c4dd5aced",
     "uncommitted":  [
-                        "test/win32/edge-drag-rate.ps1"
+                        "test/win32/plain-child-strip-fill.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -386,7 +386,7 @@
                   "test/win32/persistent-state.ps1":  "f5e97ca7b058c447addf8a4a3b475ec5ecdd29ffcbc3286792e340fe7b6cd22c",
                   "test/win32/pixel-oracle-audit.ps1":  "1af4585a75c0eba82c2b7dcb88ab4a8c4f1cd1e75db5624afd0bbb2bb51ab163",
                   "test/win32/pixel-scan.ps1":  "ed2e640f16766b9a4cd8048505c14c050e5d9bbb8e0bb8b908e53783ab411846",
-                  "test/win32/plain-child-strip-fill.ps1":  "7ef3ca5059da955cb1a0f6fdb4e54c32c32901c3fd643a5832061bea60ed646d",
+                  "test/win32/plain-child-strip-fill.ps1":  "2428e66469e4cd1266d7c3b8ab70390016ba19de87f1d0686902eaea6c79e435",
                   "test/win32/pr-health.ps1":  "0479c3eb62b0c0ef8cd92eaef3c3e4ab5d5352bfcfb74384ab2b35cff414e5fe",
                   "test/win32/printclient-audit.ps1":  "3d19126472553843aff29a82b254fca49acb0acc969880291acd996ab055f935",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a",

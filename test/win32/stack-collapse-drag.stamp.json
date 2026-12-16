@@ -1,8 +1,8 @@
 {
     "guard":  "stack-collapse-drag",
     "script":  "test/win32/stack-collapse-drag.ps1",
-    "generated":  "2026-12-16T10:27:48-08:00",
-    "commit":  "7c5164cda5",
+    "generated":  "2026-12-16T11:42:32-08:00",
+    "commit":  "0c4dd5aced",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/pane_stack_layout.zig":  "e35dd1daa83dcc3a692c106acea8d793c2602dd24ede85ab907b5b5423562470",
                   "src/apprt/win32/pane_stack_state.zig":  "e3087d45b99e3a09eb31c6022d285f91114895b601b0d60ab24b48a9a3bcff51",
                   "src/apprt/win32/stack_drag.zig":  "11184594f13f671148007dd1f454382d7ce449b0affaad37effcdbbe70e330b2",
-                  "src/apprt/win32/Window.zig":  "d37fb9b9e30c22e0730e94efba351cfb3369cc27aae989c5c747d02b610920d8",
+                  "src/apprt/win32/Window.zig":  "1759d5f311f5aca79e49365e4caddc3aa335e044e58c4a3145238d6941a08326",
                   "test/win32/stack-collapse-drag.ps1":  "3920e3507becefdfffe664522336401ed45fe9c6b0006b85494d199f0cad090f"
               },
     "code":  {

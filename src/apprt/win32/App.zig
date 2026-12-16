@@ -15649,10 +15649,14 @@ fn surfaceWndProcImpl(
                 fill,
             });
             if (fill) {
-                if (surface.app.bg_brush) |brush| {
-                    const hdc_erase: w32.HDC = @ptrFromInt(wparam);
-                    var rect: w32.RECT = undefined;
-                    if (w32.GetClientRect(hwnd, &rect) != 0) {
+                const hdc_erase: w32.HDC = @ptrFromInt(wparam);
+                var rect: w32.RECT = undefined;
+                if (w32.GetClientRect(hwnd, &rect) != 0) {
+                    if (is_surface_window) {
+                        // What the pane's renderer will draw there (T4366):
+                        // its glass sheet or its tint, not the config colour.
+                        _ = surface.paintBackgroundRect(hdc_erase, rect);
+                    } else if (surface.app.bg_brush) |brush| {
                         _ = w32.FillRect(hdc_erase, &rect, brush);
                     }
                 }

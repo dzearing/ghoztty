@@ -227,6 +227,52 @@ pub fn uncoveredStrips(presented: u64, width: u32, height: u32) Uncovered {
     return out;
 }
 
+/// What a pane's background fills (the uncovered strips above, and the
+/// erase of a surface with no frame yet) paint, so they match what its
+/// renderer draws behind the text (T4366). Before this both were the config
+/// background brush, whatever the pane rendered: on a glass window the
+/// renderer draws `GLASS_TINT` of the pane's background over its slice of
+/// the desk (rgb 29,43,51 over a teal desk where the fill was #282c34), and a
+/// tinted pane draws its tint.
+pub const FillPaint = enum {
+    /// The glass sheet over the pane's slice of the desk.
+    sheet,
+    /// The pane's effective background, flat: its tint, else the config's.
+    solid,
+};
+
+/// `sheet` when the pane wears a glass sheet the fill can reproduce (it is
+/// on glass and knows where it sits on the desk), else `solid`.
+pub fn fillPaint(on_glass: bool) FillPaint {
+    return if (on_glass) .sheet else .solid;
+}
+
+/// Where a pane-client rectangle starting at (`x`, `y`) lies on the desk: the
+/// pane child's origin in its top-level's client, less the desk area's
+/// origin there, plus the rectangle's own offset. Read at fill time from
+/// where the child IS, not from the last slice sent to its renderer: a
+/// strip fill runs inside the layout batch that moved the child, before the
+/// desk paint that would send the new slice.
+pub fn deskPoint(child_in_parent: [2]i32, area_origin: [2]i32, x: i32, y: i32) [2]i32 {
+    return .{
+        child_in_parent[0] - area_origin[0] + x,
+        child_in_parent[1] - area_origin[1] + y,
+    };
+}
+
+test "T4366: a glass pane's fills paint the sheet, any other pane's its own background" {
+    try std.testing.expectEqual(FillPaint.sheet, fillPaint(true));
+    try std.testing.expectEqual(FillPaint.solid, fillPaint(false));
+}
+
+test "T4366: a strip's desk point follows where the child is now, not its old slice" {
+    // Desk area at (8, 40) in the top-level's client; the child moved to
+    // (500, 72); its grown strip starts 600 px in and below a 30 px band.
+    try std.testing.expectEqual([2]i32{ 1092, 62 }, deskPoint(.{ 500, 72 }, .{ 8, 40 }, 600, 30));
+    // A child at the area's origin maps its own pixels 1:1.
+    try std.testing.expectEqual([2]i32{ 3, 4 }, deskPoint(.{ 8, 40 }, .{ 8, 40 }, 3, 4));
+}
+
 /// A window-client rectangle in signed pixels, `right`/`bottom` exclusive.
 pub const DeskRect = struct { left: i32, top: i32, right: i32, bottom: i32 };
 

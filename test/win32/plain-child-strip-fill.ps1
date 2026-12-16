@@ -28,8 +28,15 @@
 #      frame itself"; it does not - the visual shows the presented size only,
 #      and the grown columns showed the old divider bar for a frame on 3-5
 #      steps of every drag (T2647's ghost reading).
+#      T4366: on the glass window (the default look) those fills lay the
+#      glass sheet - the pane's background over its slice of the desk, what
+#      its renderer draws - and say `paint=sheet`; before T4366 they were the
+#      flat config colour, a visible seam beside the card.
+#   D. T4366 control, `--macos-pane-glass=false`: the same drag's fills say
+#      `paint=solid`, so the `paint=` field answers the glass question rather
+#      than printing one word whatever the look.
 #
-# -NegativeControl inverts A's and C's fill assertions and MUST fail.
+# -NegativeControl inverts A's, C's and C's sheet assertions and MUST fail.
 #
 # Runs on the BACKGROUND test desktop (lib\TestDesktop.ps1); never takes the
 # user's foreground. Only touches ghoztty processes running from this repo's
@@ -71,13 +78,13 @@ function Get-VisiblePanes([IntPtr]$top) {
     return @(Get-TestChildWindows -Window $top -Class 'GhozttyTerminal' | Where-Object Visible)
 }
 
-# Every `pane strip fill` line in the log, as @{ Layered; Strips }.
+# Every `pane strip fill` line in the log, as @{ Layered; Strips; Comp; Paint }.
 function Get-StripFills([string]$log) {
     $out = @()
     if (-not (Test-Path $log)) { return $out }
     foreach ($l in @(Get-Content $log -ErrorAction SilentlyContinue)) {
-        if ($l -match 'pane strip fill layered=(\w+) strips=(\d+)(?: comp=(\w+))?') {
-            $out += [pscustomobject]@{ Layered = ($Matches[1] -eq 'true'); Strips = [int]$Matches[2]; Comp = ($Matches[3] -eq 'true') }
+        if ($l -match 'pane strip fill layered=(\w+) strips=(\d+)(?: comp=(\w+))?(?: paint=(\w+))?') {
+            $out += [pscustomobject]@{ Layered = ($Matches[1] -eq 'true'); Strips = [int]$Matches[2]; Comp = ($Matches[3] -eq 'true'); Paint = [string]$Matches[4] }
         }
     }
     # Not `return , $out`: wrapped in @() at the call site that counts as one
@@ -87,11 +94,11 @@ function Get-StripFills([string]$log) {
 
 # Launch, split, drag the divider right by 120px in 10 posted steps. Returns
 # @{ Moved; Panes; Layered; Fills } with Fills being the lines logged by the drag.
-function Invoke-DragRun([string]$label, [string]$errlog) {
+function Invoke-DragRun([string]$label, [string]$errlog, [string[]]$ExtraArgs = @()) {
     Kill-RepoInstances
     Remove-Item $errlog -ErrorAction SilentlyContinue
     $app = Start-OnTestDesktop -Exe $exe -StdErr $errlog -Arguments @(
-        '--config-default-files=false', '--background=#101014', '--session-persistence=false')
+        @('--config-default-files=false', '--background=#101014', '--session-persistence=false') + $ExtraArgs)
     $appPid = $app.Pid
     Assert (-not (Test-TestDesktopLeak -ProcessId $appPid)) "${label}: GUI is NOT enumerable on the interactive desktop"
     $top = Wait-TestWindow -ProcessId $appPid -Class 'GhozttyWindow' -TimeoutMs 20000
@@ -179,6 +186,20 @@ try {
     if ($NegativeControl) { $ok = -not $ok }
     Assert $ok ("comp: the drag filled the grown pane's uncovered strips on the composition path " +
         "($($compFills.Count) fill(s) comp=true of $($c.Fills.Count) logged)")
+    # T4366: on the default glass look every one of them laid the sheet.
+    $sheetFills = @($compFills | Where-Object { $_.Paint -eq 'sheet' })
+    $ok = ($compFills.Count -gt 0 -and $sheetFills.Count -eq $compFills.Count)
+    if ($NegativeControl) { $ok = -not $ok }
+    Assert $ok ("comp: on glass the grown strips are the glass sheet, not the flat config colour " +
+        "($($sheetFills.Count) of $($compFills.Count) fill(s) paint=sheet)")
+
+    # ---- D. T4366 control: glass off -------------------------------------
+    $d = Invoke-DragRun 'noglass' "$errBase-noglass.log" -ExtraArgs @('--macos-pane-glass=false')
+    Assert $d.Moved 'noglass: the posted drag grabbed the divider (the left pane resized)'
+    $dFills = @($d.Fills | Where-Object { $_.Strips -gt 0 })
+    $solid = @($dFills | Where-Object { $_.Paint -eq 'solid' })
+    Assert ($dFills.Count -gt 0 -and $solid.Count -eq $dFills.Count) ("noglass: off glass the fills are the pane's flat background " +
+        "($($solid.Count) of $($dFills.Count) fill(s) paint=solid)")
     Complete-TestBody
 }
 finally {

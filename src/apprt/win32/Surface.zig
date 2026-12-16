@@ -20,6 +20,7 @@ const kitty_key_bridge = @import("kitty_key_bridge.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const shadow_layer = @import("shadow_layer.zig");
 const PaneDesk = @import("PaneDesk.zig");
+const sheet_workers = @import("sheet_workers.zig");
 const internal_os = @import("../../os/main.zig");
 const remote_connection = @import("../../remote/connection.zig");
 const agent_setup = @import("../../cli/agent_setup.zig");
@@ -481,6 +482,16 @@ key_state_indicator: ?*KeyStateIndicator = null,
 /// The Mac stores this as backgroundTintNSColor; `+list --json` reports it
 /// additively as the pane's `background_tint`.
 background_tint: ?color_math.Rgb = null,
+
+/// The glass sheet this pane's renderer draws behind its text, and where the
+/// desk area sits in the top-level's client (T4366), so the background fills
+/// paint the sheet rather than the flat config colour. Null off glass. Set by
+/// `Window.syncGlassBackdrops` on every desk paint.
+glass_fill: ?GlassFill = null,
+
+/// Reused pixels for a glass background fill (T4366): grow-only, freed in
+/// `deinit`, so a drag's strip fills do not allocate on every tick.
+fill_sheet_buf: []u32 = &.{},
 
 /// The current mouse cursor. Cached so WM_SETCURSOR can restore it
 /// (DefWindowProc resets the cursor to the class cursor on every
@@ -1602,6 +1613,11 @@ pub fn deinit(self: *Surface) void {
     // a surface that never made it into a tree — an init that failed before
     // `PaneView.createTerminal` — has no names to drop.
     if (self.pane_view) |pv| self.app.ipcForget(.{ .pane = pv });
+
+    if (self.fill_sheet_buf.len != 0) {
+        std.heap.page_allocator.free(self.fill_sheet_buf);
+        self.fill_sheet_buf = &.{};
+    }
 
     if (self.title) |t| {
         self.app.core_app.alloc.free(t);
@@ -6056,9 +6072,9 @@ fn fillUncoveredStrips(self: *Surface, width: u32, height: u32) void {
     const r = resize_paint.uncoveredStrips(self.presented_size.load(.acquire), width, banner_layout.gridHeight(height, band));
     if (r.len == 0) return;
     const hwnd = self.hwnd orelse return;
-    const brush = self.app.bg_brush orelse return;
     const dc = w32.GetDCEx(hwnd, null, w32.DCX_CACHE | w32.DCX_CLIPCHILDREN) orelse return;
     defer _ = w32.ReleaseDC(hwnd, dc);
+    var paint: resize_paint.FillPaint = .solid;
     for (r.strips[0..r.len]) |s| {
         const rect: w32.RECT = .{
             .left = @intCast(s.left),
@@ -6066,12 +6082,79 @@ fn fillUncoveredStrips(self: *Surface, width: u32, height: u32) void {
             .right = @intCast(s.right),
             .bottom = @as(i32, @intCast(s.bottom)) + @as(i32, @intCast(band)),
         };
-        _ = w32.FillRect(dc, &rect, brush);
+        paint = self.paintBackgroundRect(dc, rect);
     }
     // Oracle for plain-child-strip-fill.ps1 (T2630): which panes got the
     // fill, and on which layer. The strips are sub-frame on screen, so the
-    // decision is stated rather than photographed (the T1031 shape).
-    log.debug("pane strip fill layered={} strips={d} comp={}", .{ self.own_layer, r.len, self.spans_banner_band });
+    // decision is stated rather than photographed (the T1031 shape). `paint`
+    // (T4366) says whether it was the glass sheet or a flat colour.
+    log.debug("pane strip fill layered={} strips={d} comp={} paint={s}", .{ self.own_layer, r.len, self.spans_banner_band, @tagName(paint) });
+}
+
+/// Where a glass pane sits on its window's desk, for its background fills
+/// (T4366): the slice its renderer was last handed, and the desk area's
+/// origin in the top-level's client, which turns the child's position at
+/// fill time back into desk coordinates.
+pub const GlassFill = struct {
+    spec: GlassBackdrop,
+    area_origin: [2]i32,
+};
+
+/// Paint `rect` (pane-client pixels) with what this pane's renderer draws
+/// behind its text (T4366): on glass, the sheet - `GLASS_TINT` of the pane's
+/// background over its slice of the desk, the same pixels a glass viewer
+/// paints (T1885) - else the pane's effective background, its tint included.
+/// Both used to be the config background brush, a visible seam wherever the
+/// fill showed beside the rendered card. Returns what it painted.
+pub fn paintBackgroundRect(self: *Surface, dc: w32.HDC, rect: w32.RECT) resize_paint.FillPaint {
+    const bg = self.effectiveBackground();
+    if (resize_paint.fillPaint(self.glass_fill != null) == .sheet) {
+        if (self.paintGlassRect(dc, rect, self.glass_fill.?, bg)) return .sheet;
+    }
+    const brush = fill_brush.get(w32.RGB(bg.r, bg.g, bg.b)) orelse self.app.bg_brush orelse return .solid;
+    _ = w32.FillRect(dc, &rect, brush);
+    return .solid;
+}
+
+var fill_brush: brush_cache.CachedBrush = .{};
+
+/// The glass half of `paintBackgroundRect`. False when it could not (no
+/// window, no memory, a child off its parent); the caller fills flat.
+fn paintGlassRect(self: *Surface, dc: w32.HDC, rect: w32.RECT, g: GlassFill, bg: color_math.Rgb) bool {
+    const rw = rect.right - rect.left;
+    const rh = rect.bottom - rect.top;
+    if (rw <= 0 or rh <= 0) return true;
+    const hwnd = self.hwnd orelse return false;
+    const parent = self.parent_window.hwnd orelse return false;
+    // Where the child is NOW: a strip fill runs inside the batch that moved
+    // it, before the desk paint that sends its renderer the new slice.
+    var wr: w32.RECT = undefined;
+    if (w32.GetWindowRect(hwnd, &wr) == 0) return false;
+    var pt = w32.POINT{ .x = wr.left, .y = wr.top };
+    if (w32.ScreenToClient(parent, &pt) == 0) return false;
+    const at = resize_paint.deskPoint(.{ pt.x, pt.y }, g.area_origin, rect.left, rect.top);
+    const n: usize = @intCast(rw * rh);
+    if (self.fill_sheet_buf.len < n) {
+        const next = std.heap.page_allocator.alloc(u32, n + n / 4) catch return false;
+        if (self.fill_sheet_buf.len != 0) std.heap.page_allocator.free(self.fill_sheet_buf);
+        self.fill_sheet_buf = next;
+    }
+    const px = self.fill_sheet_buf[0..n];
+    // Out of the desk the window painted when it holds the region, else the
+    // gradient evaluated - the viewer's order (T1923).
+    const from_desk = if (self.parent_window.pane_desk.cached()) |d|
+        sheet_workers.glassSheetFromDesk(px, @intCast(rw), @intCast(rh), at[0], at[1], d.pixels, @intCast(d.w), @intCast(d.h), bg, g.spec.sheet)
+    else
+        false;
+    if (!from_desk) sheet_workers.glassSheetRegion(px, @intCast(rw), @intCast(rh), at[0], at[1], g.spec.full_w, g.spec.full_h, g.spec.palette, bg, g.spec.sheet);
+    var bmi = std.mem.zeroes(w32.BITMAPINFO);
+    bmi.bmiHeader.biSize = @sizeOf(w32.BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = rw;
+    bmi.bmiHeader.biHeight = -rh; // top-down
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    _ = w32.StretchDIBits(dc, rect.left, rect.top, rw, rh, 0, 0, rw, rh, px.ptr, &bmi, w32.DIB_RGB_COLORS, w32.SRCCOPY);
+    return true;
 }
 
 /// Handle WM_SIZE.
