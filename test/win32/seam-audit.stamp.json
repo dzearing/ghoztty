@@ -1,10 +1,12 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-15T21:16:11-08:00",
-    "commit":  "f1a7cdfd44",
+    "generated":  "2026-12-15T22:30:41-08:00",
+    "commit":  "3b9a08eb98",
     "uncommitted":  [
-                        "src/remote/agent/pty_child.zig"
+                        "src/remote/agent/pty_child.zig",
+                        "src/remote/agent/pty_host.zig",
+                        "src/termio/conpty_exit_gate.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -636,9 +638,9 @@
                   "src/remote/agent/proc.zig":  "510ec29f604b9698739ac39b64f3f4651cc71b44c119a3e1239db3756d2bd709",
                   "src/remote/agent/proc_control.zig":  "2d4d6f313adf91a24201f8d66441aa8dede7208c0d0f5d63d6cf3dd2af14d20e",
                   "src/remote/agent/proc_spawn.zig":  "b1e25c9238ad59049062f8d5f99048b791243e09578919730a8b272beefcabb5",
-                  "src/remote/agent/pty_child.zig":  "01a628dc31213f0c0e9750e4c60a0f4277e6007ed32005d28d7ab942727ac5fa",
+                  "src/remote/agent/pty_child.zig":  "43a36ef027caeb148857e655227ca754ca040aef4430dae90db7b61949bbf4cd",
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
-                  "src/remote/agent/pty_host.zig":  "eb7ba9a88d3eed1c4d7004dc0d701fa1d71b423ca284bcf820d4a6a1fbffc7f5",
+                  "src/remote/agent/pty_host.zig":  "a708411b0dd0418d63ab15707e798e673cbcdae3d58e7bd79ed35570685a06f6",
                   "src/remote/agent/pty_host_proto.zig":  "8c89f7b5b300eeb8070ac6b2f9c6df1ecf7ed14b936c92cf68af6e2bdbfad6ba",
                   "src/remote/agent/pty_host_smoke.zig":  "2d76b0b9fcf98b4f7912f2165103a0ac9b11f61b6129d3e1af2dedf993f86e31",
                   "src/remote/agent/pty_host_spec.zig":  "8f7154a95aeb18b04a70a979080c4fa37deaf304b0156ff86c746206cda10c67",
@@ -723,7 +725,7 @@
                   "src/termio/attach_failed_notice.zig":  "b55be52efe949b44482b1354eae9395d6ebb5dcc046f8a1c95e0f639ebc0c199",
                   "src/termio/backend.zig":  "96c7db442eb93e1a2c8156f73b5a91a447a72f66a75cea3d0b030e448a9f0a6d",
                   "src/termio/bringup_signal.zig":  "996da608c5d932dd0be8507f26042d0e482dea2bba952202593cc27b7638c7b0",
-                  "src/termio/conpty_exit_gate.zig":  "9da63b0adffcb6f5ef265ddad93b30f4b6894e15d79fdd21cc22c5e4de7f30d2",
+                  "src/termio/conpty_exit_gate.zig":  "21fe64617a19da7e2dc7f53f47742506ec1c6032164e3634e5e51b23c25ca252",
                   "src/termio/conpty_sync_hold.zig":  "3674f41c08c9257d82578e47c2761d03dcd72a59613d137bf61484fc1b35a0f1",
                   "src/termio/Exec.zig":  "689d77eae6e218e86bed3010266d679f82bd9ba6f78d8db2ed156fe7584f91e7",
                   "src/termio/FocusSlot.zig":  "fa57daf929f1bd525fef6b49136f9d3dd6afb1d13c462a41fecc4ce6c6724011",

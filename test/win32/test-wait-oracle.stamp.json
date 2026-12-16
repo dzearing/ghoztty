@@ -1,8 +1,8 @@
 {
     "guard":  "test-wait-oracle",
     "script":  "test/win32/test-wait-oracle.ps1",
-    "generated":  "2026-12-15T21:15:52-08:00",
-    "commit":  "f1a7cdfd44",
+    "generated":  "2026-12-15T22:30:27-08:00",
+    "commit":  "3b9a08eb98",
     "uncommitted":  [
                         "src/remote/agent/pty_child.zig"
                     ],
@@ -50,7 +50,7 @@
                   "src/cli/verb_flags.zig":  "cb4b337ff9d7edaf0637d64c20397afaa3d352dea1b9848c8b45f8840054275d",
                   "src/cli/version.zig":  "6b2bc632a3f4096373189da3b0ca71103dac63ceaeb15d24cb3b9eafe2693303",
                   "src/cli/view_arg.zig":  "e743f118fc97e7c676b7fc40e2448b0285439e956a8131bdb03bc5faa0697cbf",
-                  "src/remote/agent/pty_child.zig":  "01a628dc31213f0c0e9750e4c60a0f4277e6007ed32005d28d7ab942727ac5fa",
+                  "src/remote/agent/pty_child.zig":  "43a36ef027caeb148857e655227ca754ca040aef4430dae90db7b61949bbf4cd",
                   "src/remote/agent/test_util.zig":  "93a64a05d6f8bb7aee6b54e60564c856e64bc2215fb4397c4544faf58f347d83",
                   "src/remote/connection.zig":  "7f0201fa252cf45d637cacf6ed43feafbe876676b95ae44ce8dd86048d55c0ef",
                   "src/remote/test_util.zig":  "a645a6fe87547061970dfa2ddeefcbc0c6e36b008e1333d992f31cb8b50d07db",

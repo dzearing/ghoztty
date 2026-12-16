@@ -1,13 +1,13 @@
 {
     "guard":  "pty-host",
     "script":  "test/win32/pty-host.ps1",
-    "generated":  "2026-12-13T17:53:02-08:00",
-    "commit":  "9a30430035",
+    "generated":  "2026-12-15T22:33:28-08:00",
+    "commit":  "3b9a08eb98",
     "uncommitted":  [
-                        "test/win32/pty-host.ps1"
+                        "src/remote/agent/pty_host.zig"
                     ],
     "files":  {
-                  "src/remote/agent/pty_host.zig":  "eb7ba9a88d3eed1c4d7004dc0d701fa1d71b423ca284bcf820d4a6a1fbffc7f5",
+                  "src/remote/agent/pty_host.zig":  "a708411b0dd0418d63ab15707e798e673cbcdae3d58e7bd79ed35570685a06f6",
                   "src/remote/agent/pty_host_proto.zig":  "8c89f7b5b300eeb8070ac6b2f9c6df1ecf7ed14b936c92cf68af6e2bdbfad6ba",
                   "src/remote/agent/pty_host_smoke.zig":  "2d76b0b9fcf98b4f7912f2165103a0ac9b11f61b6129d3e1af2dedf993f86e31",
                   "test/win32/pty-host.ps1":  "88795c3e52f1c0d76242529aac9fbc68b42f7bba0bc11ef0fe8589c32907c906"
