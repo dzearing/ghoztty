@@ -22,6 +22,8 @@
 # C: the shared helper does what the copies were doing, on real processes.
 # D: the kill WAITS for the processes to go, and says so when they do not.
 # E: no script arms the real update applier at the repo build (T1272).
+# F: loading the clean slate drops the inherited cmd PROMPT and IPC socket, in a
+#    child process that starts with both set (T3357).
 #
 # `-TeethCheck` proves section B can go red at all: it synthesizes a violator no
 # exemption covers and PASSES only if the assertion turns over. A green sweep
@@ -462,6 +464,42 @@ if ($TeethCheck) {
     Assert 'E13 (teeth) a synthesized repo-build arming is caught through the file-read path' `
         ($teeth.Count -eq 1 -and $teeth[0].Kind -eq 'repo-build-target')
 }
+
+# ============================================================================
+"== F: loading the clean slate drops what a Ghoztty pane hands every script (T3357)"
+# ============================================================================
+# A script inherits its pane's environment. $GHOZTTY_IPC_SOCKET names the user's
+# app (T118), and a cmd pane's PROMPT carries the T512 integration - OSC 7 - into
+# every cmd.exe the script starts outside the app, so a "bare cmd.exe" fixture is
+# not bare. Measured in a child process that starts with both set, exactly as a
+# script launched from the loop's own cmd pane does. F1 is the control: without
+# the dot-source the probe reads both back, so F2/F3 cannot pass on a probe that
+# simply cannot see the variables.
+$fProbe = Join-Path $env:TEMP "t3357-cleanslate-probe-$PID.ps1"
+@'
+param([switch]$Load, [string]$Lib)
+if ($Load) { . $Lib }
+"PROMPT=[$env:PROMPT]"
+"SOCK=[$env:GHOZTTY_IPC_SOCKET]"
+'@ | Set-Content -Path $fProbe -Encoding ASCII
+$fSaved = @{ prompt = $env:PROMPT; sock = $env:GHOZTTY_IPC_SOCKET }
+$fLib = Join-Path $PSScriptRoot 'lib\CleanSlate.ps1'
+try {
+    $env:PROMPT = '$E]133;A$E\$E]7;kitty-shell-cwd://localhost/$P$E\$P$G$E]133;I$E\'
+    $env:GHOZTTY_IPC_SOCKET = '\\.\pipe\t3357-not-the-app-under-test'
+    $fBare = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $fProbe 2>&1 | ForEach-Object { "$_" })
+    $fLoad = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $fProbe -Load -Lib $fLib 2>&1 | ForEach-Object { "$_" })
+} finally {
+    $env:PROMPT = $fSaved.prompt
+    $env:GHOZTTY_IPC_SOCKET = $fSaved.sock
+    Remove-Item $fProbe -Force -ErrorAction SilentlyContinue
+}
+"  without the clean slate: $($fBare -join ' | ')"
+"  with the clean slate:    $($fLoad -join ' | ')"
+Assert 'F1 (control) a child that skips the clean slate inherits PROMPT and the socket' `
+    ((($fBare -match '^PROMPT=\[.*kitty-shell-cwd.*\]$').Count -eq 1) -and (($fBare -match '^SOCK=\[\\\\\.\\pipe\\t3357').Count -eq 1))
+Assert 'F2 the clean slate drops the inherited cmd integration PROMPT' (($fLoad -contains 'PROMPT=[]'))
+Assert 'F3 the clean slate drops the inherited IPC socket' (($fLoad -contains 'SOCK=[]'))
 
 # A clean green run stamps the covered files (T783) so scripts\guard-due.ps1 can
 # answer "has this sweep been run against the suite as it now stands?" - which is

@@ -56,6 +56,18 @@ Set-StrictMode -Off
 # it at the source: a test never wants to inherit an endpoint.
 Remove-Item Env:GHOZTTY_IPC_SOCKET -ErrorAction SilentlyContinue
 
+# T3357: the same inheritance, for the shell. Run from a Ghoztty cmd pane (the
+# go-loop's own shell is one), a script inherits the T512 integration PROMPT -
+# OSC 7 and OSC 133 included - and every cmd.exe it starts outside the app
+# inherits it too: a loopback agent's "other machine", a bare fixture shell.
+# Those then report their directory by OSC 7, so a fixture that claims a bare
+# cmd.exe tests the OSC 7 path instead (remote-cwd-follow measured it: the
+# agent's cwd push was never exercised), and an assert that the app or agent
+# INJECTED the PROMPT passes on the inherited copy. Panes the app opens are
+# unaffected: the app writes its own PROMPT into every cmd pane, wrapping cmd's
+# default `$P$G` when none is set, which is what the inherited copy wraps too.
+Remove-Item Env:PROMPT -ErrorAction SilentlyContinue
+
 # T1982: a script that declares `# @timing-sensitive` takes the box-wide timing
 # lock here, before it builds anything, and holds it for the rest of its run -
 # so a second loop lane's compile cannot skew what it measures. Every timing

@@ -1,23 +1,23 @@
 {
     "guard":  "machine-lock",
     "script":  "test/win32/machine-lock.ps1",
-    "generated":  "2026-12-14T09:24:33-08:00",
-    "commit":  "c8480a7222",
+    "generated":  "2026-12-15T21:40:35-08:00",
+    "commit":  "4f8ead9e85",
     "uncommitted":  [
-                        "scripts/harness-floor.ps1"
+                        "test/win32/lib/CleanSlate.ps1"
                     ],
     "files":  {
                   "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/lib/MachineLock.ps1":  "d93564f42dc6473c661ffceffba4f0165c2468b4fca64e9f78a082d2d8307c51",
-                  "test/win32/lib/CleanSlate.ps1":  "f7bfe9a4e3d0fb4f8e1c66b980a38230f18357cb0672a602b5cfd10de53b0aa4",
+                  "test/win32/lib/CleanSlate.ps1":  "2f90c3c0b60a993d558b69e3e0540bb7a79d784c2a255b493066660a1a889660",
                   "test/win32/machine-lock.ps1":  "e610876644c00dbe340004a8644916eb7fe0e12c747e32dd6687f4b7a35ecadb"
               },
     "code":  {
                  "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
                  "scripts/harness-floor.ps1":  "code1:a825e574ad740c8bb66db4b0ecdfc0f998238906823ec4988aaadffff110133c",
                  "scripts/lib/MachineLock.ps1":  "code1:7ccd840e997ac3505c3ca9ed8944a3e0d220733b3abb91b0bab3b2533c200a17",
-                 "test/win32/lib/CleanSlate.ps1":  "code1:3da9fc1734e02b8f8a245c44a13cd0d99433a9583feb3b396d12e3e3859af61f",
+                 "test/win32/lib/CleanSlate.ps1":  "code1:6ba0b65ad55edc825833f015dbecd8e2cc90d155ea3c1f7d9fd560c0fa8ce482",
                  "test/win32/machine-lock.ps1":  "code1:00e56d817812f984432aadaa5c8b516fe4640a4974990ebf8f130443335a0b23"
              }
 }

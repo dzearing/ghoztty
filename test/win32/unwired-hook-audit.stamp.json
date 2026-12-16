@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-15T21:27:23-08:00",
-    "commit":  "f1a7cdfd44",
+    "generated":  "2026-12-15T21:37:58-08:00",
+    "commit":  "4f8ead9e85",
     "uncommitted":  [
 
                     ],
@@ -1416,7 +1416,7 @@
                   "test/win32/chrome-theme.ps1":  "83d6fd1e8aed28fed4060b062420e7c7fd68965df76d3eae5209eadca1e68a98",
                   "test/win32/claude-fullscreen-env.ps1":  "af09ed9e96b5d9eda02e54f9cdbcd59e08b0ed9d3bd20143b9813da59059c0ac",
                   "test/win32/claude-integration.ps1":  "862b53be422730722391d03e1b7fc939ceccaf072da3be75dccd98afcb1d23bd",
-                  "test/win32/cleanslate-audit.ps1":  "01e7264ab5d70430fa22228bdbd093de7423da5dfae1be1046ccbe954f7f4934",
+                  "test/win32/cleanslate-audit.ps1":  "f9d2126075107fb347e1ffbdf1082e3cace2f9f86a9dea6907507b5cbd939f06",
                   "test/win32/cli-argv-fidelity.ps1":  "477c8ec73f32fcf34676b6aed44c9d968d85d1561e9465366dd0720b6e7062df",
                   "test/win32/click-coord-audit.ps1":  "5bd8df9e3884083beac4eabaddd7359abb8992eca8b92e0f8b65f40afe329712",
                   "test/win32/cli-focus-policy.ps1":  "ac2c6e83a76aa74ef843c2f01cc66ff58d1a4f2197eb5231697bc37912bdd5f2",
