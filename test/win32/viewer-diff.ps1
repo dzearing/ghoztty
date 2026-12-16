@@ -242,8 +242,16 @@ function Invoke-Git([string[]]$GitArgs) {
 # command under test: one committed file, one tracked file modified but not
 # staged, one file staged, and one untracked.
 $work = Join-Path $env:TEMP ("ghoztty-t463-" + [guid]::NewGuid().ToString('N').Substring(0, 8))
-$script:errlog = Join-Path $env:TEMP 'ghoztty-viewer-diff-stderr.log'
-Remove-Item $script:errlog -ErrorAction SilentlyContinue
+# T3324: a log of this RUN's own, never a fixed name in %TEMP%. The old
+# `ghoztty-viewer-diff-stderr.log` was shared by every run on the box, and the
+# spawn opens it CREATE_ALWAYS with read+write sharing: a second run (another
+# lane, a sweep worker) truncates it under the first run's live app, and the
+# two apps then write over each other's offsets - so listings logged after
+# that can vanish from the file this run polls (the suspected shape of three
+# listings "never arriving" together, 1 run in 10). The per-run path
+# is also KEPT (the helper trims to the newest few), so a red run's evidence
+# survives it.
+$script:errlog = New-TestStdErrPath -Exe $exe
 
 New-Item -ItemType Directory -Path $work -Force | Out-Null
 Set-Content -Path (Join-Path $work 'kept.txt') -Value "one`ntwo`nthree" -Encoding utf8
@@ -641,5 +649,8 @@ if ($script:fail -eq 0) {
     $gdRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
     & powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $gdRepo 'scripts\guard-due.ps1') `
         update -Guard viewer-diff -Repo $gdRepo 2>&1 | ForEach-Object { "  $_" }
+} else {
+    # T3324: name the kept log, so a red run's listings can be read afterwards.
+    Write-Host "  app stderr kept: $script:errlog"
 }
 Write-TestVerdict -Label 'T463 ACCEPTANCE' -Pass $script:pass -Fail $script:fail

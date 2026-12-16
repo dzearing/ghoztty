@@ -1,8 +1,8 @@
 {
     "guard":  "viewer-diff",
     "script":  "test/win32/viewer-diff.ps1",
-    "generated":  "2026-12-10T15:07:43-08:00",
-    "commit":  "bce4eb5f3d",
+    "generated":  "2026-12-15T18:39:16-08:00",
+    "commit":  "20ea271cb0",
     "uncommitted":  [
                         "test/win32/viewer-diff.ps1"
                     ],
@@ -14,9 +14,9 @@
                   "src/apprt/win32/ViewerDiffProbe.zig":  "fa7ac3c7235b99c2c4cf357d226c66d9ed4a225b27b9acbd653c7ce25249ef67",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
                   "src/viewer/diff.js":  "1ae0f3ae5fe6915c10880fd7846d750751a6253b17c0626c2e4c8529169e7e58",
-                  "test/win32/viewer-diff.ps1":  "85195b82c3dd9c14a2a19493d74974ff1d9dc1b553fbe74fce221131cad4ceda"
+                  "test/win32/viewer-diff.ps1":  "155c3158f589d8333a57ea6b6b73818bfdda7d0024e7516f5bbb7b296ec55fa6"
               },
     "code":  {
-                 "test/win32/viewer-diff.ps1":  "code1:5849b25f2356d6ed9f8f597739e54fe5fc3efa7b7a20d79c025a8d3d331a39b1"
+                 "test/win32/viewer-diff.ps1":  "code1:8a9c68e4a571e4f1f4a28b141db3eec0c4421f33ab7d6bd435bb4247839cb993"
              }
 }
