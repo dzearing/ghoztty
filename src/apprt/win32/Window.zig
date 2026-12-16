@@ -1610,6 +1610,9 @@ strip_buf: chrome_comp.Mirror = .{},
 /// screen) and the difference goes up as the desk's child visual.
 desk_overlay: chrome_comp.Overlay = .{},
 overlay_scratch: chrome_comp.Mirror = .{},
+/// The overlay oracle's second canvas (T4384, `GHOZTTY_TEST_OVERLAY_CHECK`):
+/// the same painters over the bare desk, to compare against.
+overlay_check_scratch: chrome_comp.Mirror = .{},
 /// The desk's origin in the client area, and the parts of it the desk's own
 /// blit is clipped away from (a hero tab's carousel, a running slide), in
 /// desk pixels - kept by an erase, as the GDI blit leaves them.
@@ -3085,6 +3088,7 @@ fn releaseWindowBound(self: *Window) void {
     self.strip_buf.deinit();
     self.desk_overlay.deinit();
     self.overlay_scratch.deinit();
+    self.overlay_check_scratch.deinit();
     self.flat_desk.deinit();
     self.pane_desk.deinit();
     self.dropStripLabelFonts();
@@ -8741,6 +8745,7 @@ fn takeBuffers(self: *Window, b: HandedBuffers) void {
     self.strip_buf.deinit();
     self.desk_overlay.deinit();
     self.overlay_scratch.deinit();
+    self.overlay_check_scratch.deinit();
     self.caption_mirror = b.caption_mirror;
     self.caption_mirror.valid = false;
     self.caption_buf = b.caption_buf;
@@ -17769,9 +17774,14 @@ fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     self.over_desk = on_visual and over;
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[4]);
     if (on_visual) self.overlayPrepare(desk_dc, area, hero_split, over);
-    // The overlay's version (T2835): a changed-only paint erases nothing of
-    // it but what the desk sends, so the bands go back to the desk there too.
-    if (on_visual and over and self.pane_desk.blit_changed_only and !headerResendOff()) for (header_dirty[0..nhd]) |r|
+    // The overlay's version (T2835): every header band, where it is and where
+    // it was, goes back to the desk before the headers are laid again. A
+    // changed-only paint erases nothing of the overlay but what the desk
+    // sends, and a whole paint erases only its clip - which under a divider
+    // drag or a blade glide starts below the header row (T4384). Either way
+    // the glass header, which lays no fill, drew its title over its own last
+    // one: a smeared, double-struck title through the whole glide.
+    if (on_visual and over and !headerResendOff()) for (header_dirty[0..nhd]) |r|
         self.desk_overlay.erase(.{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom }, self.overlay_keep[0..self.overlay_keep_n]);
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[5]);
     self.pane_desk.sink = if (on_visual) .{ .ctx = self, .upload = deskSinkUpload, .lights = lightsSinkUpload } else null;
@@ -18388,9 +18398,69 @@ fn overlayPass(self: *Window, ref: w32.HDC, clip: ?chrome_comp.Rect, comptime pa
         painter(self, dc);
     }
     _ = w32.GdiFlush();
+    if (overlayCheckOn()) self.overlayCheck(ref, r, painter);
     o.merge(self.overlay_scratch.px, r);
     const dirty = o.takeDirty();
     host.ovlUpload(o.px.items, o.w, o.h, if (host.ovlLive()) dirty else null) catch self.overlayFailed();
+}
+
+var overlay_check_state: ?bool = null;
+
+/// `GHOZTTY_TEST_OVERLAY_CHECK=1` (T4384): every overlay pass is checked
+/// against the same painters over the bare desk.
+fn overlayCheckOn() bool {
+    if (overlay_check_state == null)
+        overlay_check_state = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_TEST_OVERLAY_CHECK");
+    return overlay_check_state.?;
+}
+
+/// The overlay oracle (T4384): paint `r` again over nothing but the desk and
+/// count the pixels the real pass left different. The real pass paints over
+/// what is on screen, so a difference is ink an earlier pass left that this
+/// one did not lay - a header's old title under its new one, the smear of a
+/// blade glide - or text drawn over its own copy. Logged as
+/// `overlay check stale=<n>`, with the bounding box of the difference.
+fn overlayCheck(self: *Window, ref: w32.HDC, r: chrome_comp.Rect, comptime painter: fn (*Window, w32.HDC) void) void {
+    const o = &self.desk_overlay;
+    const dc = self.overlay_check_scratch.ensure(ref, o.w, o.h) orelse return;
+    const fresh = self.overlay_check_scratch.px;
+    const real = self.overlay_scratch.px;
+    const cw: usize = @intCast(o.w);
+    var y = r.top;
+    while (y < r.bottom) : (y += 1) {
+        const a = @as(usize, @intCast(y)) * cw + @as(usize, @intCast(r.left));
+        const b = a + @as(usize, @intCast(r.right - r.left));
+        @memcpy(fresh[a..b], o.desk.items[a..b]);
+    }
+    {
+        const saved = w32.SaveDC(dc);
+        defer _ = w32.RestoreDC(dc, saved);
+        const ox = self.overlay_origin[0];
+        const oy = self.overlay_origin[1];
+        _ = w32.SetViewportOrgEx(dc, -ox, -oy, null);
+        _ = w32.IntersectClipRect(dc, r.left + ox, r.top + oy, r.right + ox, r.bottom + oy);
+        painter(self, dc);
+    }
+    _ = w32.GdiFlush();
+    var stale: usize = 0;
+    var box: ?chrome_comp.Rect = null;
+    y = r.top;
+    while (y < r.bottom) : (y += 1) {
+        const row = @as(usize, @intCast(y)) * cw;
+        var x = r.left;
+        while (x < r.right) : (x += 1) {
+            const i = row + @as(usize, @intCast(x));
+            if ((real[i] ^ fresh[i]) & 0x00FF_FFFF == 0) continue;
+            stale += 1;
+            box = chrome_comp.unite(box, .{ .left = x, .top = y, .right = x + 1, .bottom = y + 1 });
+        }
+    }
+    if (box) |bx| {
+        log.info("overlay check stale={d} box={d},{d} {d}x{d} pass={d},{d} {d}x{d}", .{
+            stale,          bx.left,           bx.top,  bx.right - bx.left, bx.bottom - bx.top,
+            r.left,         r.top,             r.right - r.left, r.bottom - r.top,
+        });
+    } else log.info("overlay check stale=0 pass={d},{d} {d}x{d}", .{ r.left, r.top, r.right - r.left, r.bottom - r.top });
 }
 
 /// The paint cycle's painters over the desk: the headers, and a hero tab's

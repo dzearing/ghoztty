@@ -1,8 +1,8 @@
 {
     "guard":  "pane-stack-strip",
     "script":  "test/win32/pane-stack-strip.ps1",
-    "generated":  "2026-12-16T06:12:02-08:00",
-    "commit":  "0a02209a0e",
+    "generated":  "2026-12-16T07:13:00-08:00",
+    "commit":  "10ac152f98",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/pane_sidebar.zig":  "59fa4fb055b4174a1c795b6802426f3a1592bbddef4e1942cd71c06f3fdd5450",
                   "src/apprt/win32/pane_stack_grid.zig":  "ef6e21fedc08bb415d3115d51cefbed1512c741fbd74bd0dcd0d2b37bf2599f1",
                   "src/apprt/win32/pane_stack_strip.zig":  "d4d76fcdb46a413bcc7d9778ee00ea40d223f206f7c8acb2718d89806722f74b",
-                  "src/apprt/win32/Window.zig":  "b14270bd973194e309306ee22c2c0485829b38a824a429aba3668b13c78fef77",
+                  "src/apprt/win32/Window.zig":  "d4818ba942c4d11e3931b153061dd0ea3502c4fdc2925cd87c06959d8685837f",
                   "test/win32/pane-stack-strip.ps1":  "8d93c403c9289e78513721e74ff484244c3d28bcf6affa0c463dd2fa03fb6292"
               },
     "code":  {

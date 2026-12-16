@@ -411,6 +411,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2418: unset = the shipped vacated-gutter fill; split-divider.ps1 T155/T734 drag the product with it unset and assert one run un-composited."
         },
+        "GHOZTTY_HEADER_RESEND_OFF": {
+            "class": "non-default",
+            "unset": "shipped-elsewhere",
+            "note": "T2835/T4384: =1 takes away the header bands' erase from the desk overlay, so header-overlay-smear.ps1 -NegativeControl can prove its oracle sees titles drawn over their last copy; unset is the shipped erase, which the default header-overlay-smear.ps1 run asserts."
+        },
         "GHOZTTY_DRAG_SERIAL_WAIT": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

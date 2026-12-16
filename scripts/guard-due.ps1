@@ -2134,6 +2134,19 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig'
         )
     },
+    # T4384: a header that moves over the desk's overlay - a divider drag, a
+    # blade gliding open - lays its title once per pass, never over its last
+    # one: the overlay's erase (chrome_comp) and the window that paints it.
+    [pscustomobject]@{
+        Name   = 'header-overlay-smear'
+        Script = 'test\win32\header-overlay-smear.ps1'
+        Stamp  = 'test\win32\header-overlay-smear.stamp.json'
+        Covers = @(
+            'test\win32\header-overlay-smear.ps1',
+            'src\apprt\win32\chrome_comp.zig',
+            'src\apprt\win32\Window.zig'
+        )
+    },
     # T4281: a double-click on a pane header folds the pane into a blade - the
     # pure rule of which pane may fold (pane_minimize), the restack it reuses,
     # and the window that routes the double-click.

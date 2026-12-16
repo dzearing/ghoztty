@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-16T05:04:25-08:00",
-    "commit":  "9447fb76e0",
+    "generated":  "2026-12-16T07:42:42-08:00",
+    "commit":  "10ac152f98",
     "uncommitted":  [
-                        "test/win32/edge-drag-rate.ps1"
+                        "test/win32/header-overlay-smear.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -224,6 +224,7 @@
                   "test/win32/harness-floor.ps1":  "21be9880b96dd589bd38ba42453418a1d3d92225cdbce23d5bd5ca18e5b2f194",
                   "test/win32/harness-process-leak.ps1":  "ad32ee47966c8b6e7467d6ca16442c6927b3f59b9c64a3ecd95115b6ec999bb9",
                   "test/win32/harness-scope.ps1":  "47e7a59a24119049c22c6b222d7d609242a710e8142ba8053123694b378ebf24",
+                  "test/win32/header-overlay-smear.ps1":  "92ae36b740dddad656e8300127549e1866e9ab1c484ab827e64bae6efb734dd2",
                   "test/win32/header-vacated.ps1":  "0351548f5b23e54d6c3b19cbc71a40d38ce20eb7ea99e7bf8b954bc6a98e88b6",
                   "test/win32/hero-carousel-ratio.ps1":  "518320e6011f5e4afa18118d9b72ad889ad9f0338447e02221418dde0ee29c9b",
                   "test/win32/hero-mode.ps1":  "f6ab7dc5c4088426c5fbab24c752de838bcbdf6e7410f40495f1f1b1a891a5c2",
