@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-17T04:09:27-08:00",
-    "commit":  "c7ac2ef558",
+    "generated":  "2026-12-17T05:50:17-08:00",
+    "commit":  "6e643906fb",
     "uncommitted":  [
 
                     ],
@@ -523,7 +523,7 @@
                   "src/apprt/win32/remote_session.zig":  "34cf6df561dc39b93a12438c9b25130243332bb67e3ebeadf45814010449607c",
                   "src/apprt/win32/RemoteReconnect.zig":  "707e87e45cd2a9578c5a3bfe9747ac97a74d5ee6b1e97caf728d9a7d406860c5",
                   "src/apprt/win32/RenameDialog.zig":  "37da3656410677bccc37a273e54b2742a4e5d3034551599a7432ab5bffa0b665",
-                  "src/apprt/win32/resize_burst.zig":  "dd1589262cfb5ab2392f5763e32a7f38d63b7ae8d6c5ffbc3edd8c03d290d1da",
+                  "src/apprt/win32/resize_burst.zig":  "a33a0352a2095495549e9952df72f3af92ab6d3e932f5b2b3745841326c554db",
                   "src/apprt/win32/resize_content.zig":  "90ff8c05d90384c8d62b79b4b029679be1a658d8439dcfe5cfb210f269cca29c",
                   "src/apprt/win32/resize_paint.zig":  "46fd6dd78449d78c1c9a2246ff24eaf869a9a76a3fec250eb1a9dbf360cfbc80",
                   "src/apprt/win32/resize_prelayout.zig":  "b6b101cde5724b89454d644957da0177bb04105133d46ca1d618f64a6298cad5",
