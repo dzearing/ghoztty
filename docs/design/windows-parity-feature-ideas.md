@@ -997,3 +997,12 @@ as the digest that showed them.
 - A web page pane stays signed in for its project (per-project cookie and sign-in storage for viewer panes)
 - About says what Ghoztty is running right now (a census line of windows, panes, sessions and helpers, flagging old-version leftovers with End)
 - Switching windows in "All in one window" mode is instant (new angle on tabs never flashing blank: each single-window workspace keeps its last picture)
+
+## 2026-12-17
+
+- A link's real address shows when its text says something else (new angle on hovering a link: a printed hyperlink whose text differs from its target shows the real address and flags the mismatch)
+- One update prompt for a busy day (new angle on updating quietly: several same-day releases are offered once, at a quiet moment, with merged headlines; only a fix for your own report comes sooner)
+- Search Settings (a search box finds any option by what it does and jumps to it, highlighted)
+- A program's progress shows on its pane (new angle on taskbar build progress: program-reported progress runs as a thin bar along that pane's header)
+- The theme follows the time of day (light by day, dark in the evening at chosen hours, with a fade, independent of the Windows setting)
+- Steps aside when another app needs the graphics card (new angle on staying out of a fullscreen game's way: heavy GPU load from any app slows background-pane redraws, the typed-in pane stays full speed)
