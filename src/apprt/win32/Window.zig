@@ -25887,11 +25887,17 @@ fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
 /// the window frame reaches the screen one compose after the content
 /// released with it (2026-12-16 night films: the terminal grown under the old
 /// frame on f0000-f0005, with every release in the band), so this waits out
-/// that compose and releases ahead of the one the frame takes. On by default;
-/// `GHOZTTY_RESIZE_OPENING_HOLD=0` turns it off for an A/B. Read once.
+/// that compose and releases ahead of the one the frame takes. OFF by default
+/// since the 2026-12-17 night films on an idle GPU: with it, right-grow and
+/// right-shrink scored 8-9 bad of ~62 (f0000-f0010); without it, 1-2 (f0000,
+/// the pre-drag frame). `GHOZTTY_RESIZE_OPENING_HOLD=1` turns it on for an
+/// A/B. Read once.
 fn openingHoldOn() bool {
     if (opening_hold_state) |v| return v;
-    const v = envSwitchOn("GHOZTTY_RESIZE_OPENING_HOLD");
+    var buf: [8]u8 = undefined;
+    var fba = std.heap.FixedBufferAllocator.init(&buf);
+    const raw = std.process.getEnvVarOwned(fba.allocator(), "GHOZTTY_RESIZE_OPENING_HOLD") catch null;
+    const v = if (raw) |r| std.mem.eql(u8, r, "1") else false;
     opening_hold_state = v;
     return v;
 }

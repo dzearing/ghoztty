@@ -67,8 +67,8 @@ $script:ChromePrefVaultTable = @(
     # --- exempt: not chrome preferences ----------------------------------------
     [pscustomobject]@{ File = 'ShortcutGuideWindow.zig'; Literal = 'ghoztty-shortcuts-debug.html'; Class = 'exempt'; Names = @(); Why = 'a %TEMP% render of the guide, rewritten every open' }
     [pscustomobject]@{ File = 'app_agent_upgrade.zig'; Literal = '-debug'; Class = 'exempt'; Names = @(); Why = 'the agent-upgrade defer marker suffix, relaunch state' }
-    [pscustomobject]@{ File = 'App.zig'; Literal = 'update-offer-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update offer state; update harnesses own it' }
-    [pscustomobject]@{ File = 'App.zig'; Literal = 'update-auto-apply-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update auto-apply state; update harnesses own it' }
+    [pscustomobject]@{ File = 'app_update_check.zig'; Literal = 'update-offer-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update offer state; update harnesses own it' }
+    [pscustomobject]@{ File = 'app_update_apply.zig'; Literal = 'update-auto-apply-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update auto-apply state; update harnesses own it' }
     [pscustomobject]@{ File = 'App.zig'; Literal = 'orphan-notify-debug.json'; Class = 'exempt'; Names = @(); Why = 'session orphan notice state; persistence harnesses own it' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = 'GhozttyAgent-debug'; Class = 'exempt'; Names = @(); Why = 'agent Run-key value name (HarnessLeak.ps1)' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = 'local-agent-debug'; Class = 'exempt'; Names = @(); Why = 'agent state dir; CleanSlate and the agent lineage own it' }

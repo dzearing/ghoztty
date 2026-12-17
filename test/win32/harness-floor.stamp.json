@@ -1,14 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-17T01:35:31-08:00",
-    "commit":  "023492a2bb",
+    "generated":  "2026-12-17T04:55:20-08:00",
+    "commit":  "c7ac2ef558",
     "uncommitted":  [
-                        "test/win32/chainfold.ps1",
-                        "test/win32/divider-ghost.ps1",
-                        "test/win32/frame-lab.ps1",
-                        "test/win32/lib/ChromePrefVault.ps1",
-                        "test/win32/parity-tasks-seat.ps1"
+                        "test/win32/edge-drag-rate.ps1",
+                        "test/win32/lib/ChromePrefVault.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -173,7 +170,7 @@
                   "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
                   "test/win32/drag-stall.ps1":  "f5ae917e1b67d2907ade0728622e20ff11b18a17a4eeaba99eafab5d09ca6d54",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
-                  "test/win32/edge-drag-rate.ps1":  "19f10642615068fe364b8d460af8c681ffef6725c80cfe43e5a5045b8b967efe",
+                  "test/win32/edge-drag-rate.ps1":  "f4fa035deefd0349ea56fd22751ce8fd749581a89d94d5231aba49bef92625a0",
                   "test/win32/exec-user-env.ps1":  "2320afd696e761ea6c0c3850cd3df9b0a893aedb1da9e9863df4014d35ee2ea1",
                   "test/win32/exit-reason.ps1":  "0ca75a25399950b555b7ba59118f8dab9a0313d5a4189296e88d4910e66e98ff",
                   "test/win32/fail-transcript.ps1":  "96961e5658923dda19ea6d47e0c671b62c31229a983dfc25f4ff9a0051831fbe",
@@ -306,7 +303,7 @@
                   "test/win32/lib/ChooserControls.ps1":  "a89ca8550ef8143250eb27df76bfa9e11b5c1af46f086ea23e07defd5d8eaec0",
                   "test/win32/lib/ChooserCursor.ps1":  "899edb2b38d63abcb8af6734687abf41a0f9e5906e1cd3d9508cc2b1e7cb1023",
                   "test/win32/lib/ChromeGeometry.ps1":  "8a9ba411f39a85c00c56b49c3ecff982545f43f2524bb20f06fbde2e8b85c7ae",
-                  "test/win32/lib/ChromePrefVault.ps1":  "7cc279d1a33209a5ed6f6718d024067fee9f476761fbaa5f895590ffda56a2dc",
+                  "test/win32/lib/ChromePrefVault.ps1":  "89f910de4ade7d5a364e9b9e903a9fe3af8f637ac3624e986f6d501206e6280a",
                   "test/win32/lib/CleanSlate.ps1":  "2f90c3c0b60a993d558b69e3e0540bb7a79d784c2a255b493066660a1a889660",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445",
                   "test/win32/lib/ClickCoordAudit.ps1":  "a4f10183b8b35e20233dd742eeaab468bdf8eb2a6cd61380c3ff5604240cf8ad",

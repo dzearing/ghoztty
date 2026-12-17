@@ -638,14 +638,13 @@ try {
                 $prevEst = $e
             }
             Assert ($firsts -gt 0 -and $moved -eq 0) "J. $scene each drag's first step stays out of the span estimate ($firsts first steps, $moved moved it) (T4229)"
-            # T4229: the opening hold acts on a drag's first three steps only
-            # (resize_burst.opening_steps), and wherever the guard had a
-            # compose clock to wait on, it had one for the opening steps too.
+            # T4229: the opening hold is OFF by default since the 2026-12-17
+            # night films (8-9 bad frames per drag with it, 1-2 without), so
+            # the shipped latch path takes none; GHOZTTY_RESIZE_OPENING_HOLD=1
+            # opts in, and then only on a drag's first three steps.
             $opens = @($text | Select-String -Pattern 'opening-hold-us wait_us=(\d+) step=(\d+)' | ForEach-Object { [int]$_.Matches[0].Groups[2].Value })
-            $lateOpens = @($opens | Where-Object { $_ -ge 3 }).Count
             Rep ("  {0,-7} opening holds: {1} (steps {2})" -f $scene, $opens.Count, (($opens | Sort-Object -Unique) -join ','))
-            Assert ($lateOpens -eq 0) "J. $scene the opening hold runs on a drag's first 3 steps only ($($opens.Count) holds, $lateOpens past step 2) (T4229)"
-            Assert ($waits -eq 0 -or $opens.Count -gt 0) "J. $scene the opening hold ran where the guard had a compose clock ($($opens.Count) holds, $waits guard waits) (T4229)"
+            Assert ($opens.Count -eq 0) "J. $scene the shipped latch path takes no opening hold ($($opens.Count) holds; off by default since the 2026-12-17 films) (T4229)"
             Assert ($fc -ge $go) "J. $scene every guarded grow's chrome was committed at the frame change ($fc commits, $go guarded)"
             Assert ($tout -eq 0) "J. $scene no held frame ran out the renderer's hold timeout ($tout did)"
             if ($scene -eq 'viewer') {
