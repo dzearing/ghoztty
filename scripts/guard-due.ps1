@@ -1494,7 +1494,10 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\caption-bar.ps1',
-            'src\apprt\win32\caption_layout.zig'
+            'src\apprt\win32\caption_layout.zig',
+            # T3466: captionMetrics/captionHeight/captionLayout - the window's
+            # side of the caption geometry - left Window.zig for this plane.
+            'src\apprt\win32\window_geometry.zig'
         )
     },
     # The tab strip lives inside the caption bar: one chrome row, not two (T205).
@@ -1506,7 +1509,10 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\chrome-merged-row.ps1',
             'src\apprt\win32\caption_layout.zig',
-            'src\apprt\win32\tab_strip_layout.zig'
+            'src\apprt\win32\tab_strip_layout.zig',
+            # T3466: mergedChrome, tabBarTop and stripRegions moved out of
+            # Window.zig into this plane.
+            'src\apprt\win32\window_geometry.zig'
         )
     },
     # The close button's glyph is white on its red hover fill (T528):
@@ -1775,7 +1781,10 @@ $GuardTable = @(
         Covers = @(
             'test\win32\remote-pill-relay-name.ps1',
             'src\apprt\win32\machine_cache.zig',
-            'src\apprt\win32\remote_pill.zig'
+            'src\apprt\win32\remote_pill.zig',
+            # T3466: machineDisplayName and refreshRemotePill moved out of
+            # Window.zig into this plane.
+            'src\apprt\win32\window_geometry.zig'
         )
     },
     # Reconnect on a machine whose sessions are gone gives back the same split
@@ -6458,6 +6467,9 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\remote_pill.zig',
             'src\apprt\win32\caption_layout.zig',
+            # T3466: remotePillMode, captionPill, measurePillLabel and
+            # refreshRemotePill moved out of Window.zig into this plane.
+            'src\apprt\win32\window_geometry.zig',
             'test\win32\remote-pill.ps1'
         )
     },
@@ -6473,6 +6485,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\remote_pill.zig',
             'src\apprt\win32\caption_layout.zig',
+            # T3466: stripButtonsRight/stripRegions - the band's seam at the
+            # pill - moved out of Window.zig into this plane.
+            'src\apprt\win32\window_geometry.zig',
             'test\win32\remote-pill-tabs.ps1'
         )
     },
@@ -6576,6 +6591,9 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             # T2897: the glow's move is proven by its tick's own count.
             'src\apprt\win32\paint_probe.zig',
+            # T3466: paneStyle, cardInner, deskRect and glassDesk moved out of
+            # Window.zig into this plane.
+            'src\apprt\win32\window_geometry.zig',
             'test\win32\pane-elevation.ps1'
         )
     },
@@ -8780,6 +8798,9 @@ $GuardTable = @(
             'src\apprt\win32\activity_machines.zig',
             'src\apprt\win32\activity_probe_conn.zig',
             'src\apprt\win32\Window.zig',
+            # T3466: openActivityMonitor and activityPanelSource moved out of
+            # Window.zig into this plane.
+            'src\apprt\win32\window_geometry.zig',
             'test\win32\activity-monitor-remote.ps1'
         )
     },

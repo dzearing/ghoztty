@@ -268,4 +268,7 @@ test {
     // chromePaletteFor memo test. Named here so
     // `-Dtest-filter=window_chrome_theme` reaches the plane.
     _ = @import("win32/window_chrome_theme.zig");
+    // Window.zig's geometry plane (T3466), and with it the T1419/T1420
+    // Activity panel naming tests. `-Dtest-filter=window_geometry`.
+    _ = @import("win32/window_geometry.zig");
 }
