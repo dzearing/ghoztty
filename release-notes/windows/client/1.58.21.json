@@ -1,0 +1,10 @@
+{
+  "version": "1.58.21",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A window drag's first step now waits for the time it really takes, so its first frame can line up with the window edge." },
+        { "text": "Clicking Update with several windows open now always shows the install question, on screen." }
+      ] }
+  ]
+}
