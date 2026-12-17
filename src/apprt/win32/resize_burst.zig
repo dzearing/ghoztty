@@ -123,7 +123,15 @@ pub const frame_span_default_us: u64 = 3000;
 /// compose instead of the 3.5 ms aimed for, and the drag's first frame showed
 /// bare background. The first step guards this much, or the estimate when
 /// that is longer.
-pub const frame_span_first_us: u64 = 4500;
+///
+/// It was 4.5 ms until the 2026-12-17 idle-GPU night films, where the first
+/// step measured 5.95-6.63 ms on seven drags of eight (one 9.37 ms): each
+/// first release landed about 1.3 ms later than aimed, at ~1.1-1.3 ms ahead of
+/// its compose, and every film's f0000 showed bare background. It now guards
+/// the measured median, which is also the span ceiling, so the first release
+/// lands at the aim and the next film says whether f0000 is this timing or
+/// the opening steps' longer frame latency (T4229).
+pub const frame_span_first_us: u64 = 6000;
 
 /// The span a step's guard covers (T4229), in ticks: on a drag's first step
 /// the longer of `first` and the estimate, after it the estimate, or
@@ -478,6 +486,19 @@ test "T4229: the span guesses sit inside the fold's bounds, the first step's abo
     try testing.expect(frame_span_min_us <= frame_span_default_us);
     try testing.expect(frame_span_default_us < frame_span_first_us);
     try testing.expect(frame_span_first_us <= frame_span_max_us);
+}
+
+test "T4229: the first-step guess covers what the 2026-12-17 films' first steps measured" {
+    // sample_us of every step=0 in the six idle-GPU films (grow, then shrink).
+    const samples = [_]u64{ 5958, 6364, 9366, 6067, 6626, 5954, 6271, 6031 };
+    var sorted = samples;
+    std.mem.sort(u64, &sorted, {}, std.sort.asc(u64));
+    const median = (sorted[3] + sorted[4]) / 2;
+    // Within half a millisecond of the median: a release planned on the guess
+    // lands within half a millisecond of the aim, inside the band either way.
+    try testing.expect(frame_span_first_us + 500 >= median);
+    try testing.expect(frame_span_first_us <= median + 500);
+    try testing.expect(release_ahead_aim_us - 500 > release_ahead_min_us);
 }
 
 test "T4154: a grow's guard waits out a latch inside the measured span" {
