@@ -1274,6 +1274,114 @@ try {
     foreach ($f in @($nwLog, $nwHold, [System.IO.Path]::ChangeExtension($nwHold, '.log'))) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
 }
 
+""
+"P0l. the night window stays shut while another program holds the GPU (T4412)"
+# 2026-12-17 00:20-00:50: the window read OPEN while ComfyUI held the 3D engine
+# at ~90%, and five resize films of three builds all scored 44-54 bad. The
+# counter is stood in for by GHOZTTY_TEST_GPU_LOAD, so nothing here samples the
+# real GPU, wakes the display or starts a holder.
+$prevPresence = $env:GHOZTTY_TEST_FORCE_USER_PRESENCE
+$prevDisplay = $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE
+$prevNow = $env:GHOZTTY_NIGHT_WINDOW_NOW
+$prevLane = $env:GHOZTTY_LOOP_LANE
+$prevLog = $env:GHOZTTY_NIGHT_WINDOW_LOG
+$prevTaskDir = $env:GHOZTTY_TASK_DIR
+$prevWake = $env:GHOZTTY_TEST_NIGHT_WAKE
+$prevHold = $env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE
+$prevGpu = $env:GHOZTTY_TEST_GPU_LOAD
+$nwLog = Join-Path $env:TEMP "ghoztty-night-window-l-$PID.jsonl"
+$nwHold = Join-Path $env:TEMP "ghoztty-night-window-hold-l-$PID.json"
+$nwScript = Join-Path $Repo 'scripts\night-window.ps1'
+$rsDir = Join-Path $env:TEMP "ghoztty-t4412-film-$PID"
+function NWl-Run([string[]]$A) {
+    $o = & powershell -NoProfile -File $nwScript @A 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    return @{ Code = $LASTEXITCODE; Out = $o }
+}
+function NWl-Last { if (Test-Path -LiteralPath $nwLog) { @(Get-Content -LiteralPath $nwLog | Where-Object { $_.Trim() } | ForEach-Object { $_ | ConvertFrom-Json })[-1] } }
+try {
+    foreach ($f in @($nwLog, $nwHold)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = $nwLog
+    $env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE = $nwHold
+    $env:GHOZTTY_LOOP_LANE = 'a'
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = 'absent'
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    $env:GHOZTTY_TEST_NIGHT_WAKE = ''
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-17T00:30:00'
+    # The pure rule.
+    . (Join-Path $Repo 'scripts\lib\GpuBusy.ps1')
+    $g = Resolve-GpuBusy -Load @([pscustomobject]@{ Name = 'python'; Pid = 44948; Pct = 91.2 })
+    Assert 'P0l1 a foreign process at 91% is busy, named with pid and load' ($g.Busy -and $g.Reason -match 'gpu busy: python\.exe \(pid 44948\) holds the 3D engine at 91%')
+    $g = Resolve-GpuBusy -Load @([pscustomobject]@{ Name = 'dwm'; Pid = 1; Pct = 95 }, [pscustomobject]@{ Name = 'ghoztty'; Pid = 2; Pct = 80 }, [pscustomobject]@{ Name = 'ghoztty-comp-spike'; Pid = 3; Pct = 60 })
+    Assert 'P0l2 the compositor and our own processes never count' (-not $g.Busy)
+    $g = Resolve-GpuBusy -Load @([pscustomobject]@{ Name = 'chrome'; Pid = 7; Pct = 15 })
+    Assert 'P0l3 a light load under the threshold is not busy' (-not $g.Busy)
+    $g = Resolve-GpuBusy -Load @([pscustomobject]@{ Name = 'a'; Pid = 7; Pct = 30 }, [pscustomobject]@{ Name = 'b'; Pid = 8; Pct = 70 })
+    Assert 'P0l4 the heaviest offender is the one named' ($g.Busy -and $g.Name -eq 'b.exe' -and $g.Pct -eq 70)
+    # Negative control: the same check with only our own load reads OPEN, so
+    # the gate is not simply closed.
+    $env:GHOZTTY_TEST_GPU_LOAD = 'dwm.exe:95,ghoztty.exe:80'
+    $r = NWl-Run @('check')
+    Assert 'P0l5 negative control: dwm + ghoztty on the engine, the window is OPEN' ($r.Code -eq 0 -and $r.Out -match 'NIGHT WINDOW OPEN')
+    foreach ($f in @($nwLog, $nwHold)) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    # The 2026-12-17 night: absent, lit, ComfyUI at 91%.
+    $env:GHOZTTY_TEST_GPU_LOAD = 'python.exe@44948:91'
+    $r = NWl-Run @('check')
+    Assert 'P0l6 another program holds the GPU: CLOSED, exit 3, naming it' ($r.Code -eq 3 -and $r.Out -match 'NIGHT WINDOW CLOSED: [^\r\n]*gpu busy: python\.exe \(pid 44948\)[^\r\n]*91%')
+    Assert 'P0l7 recorded as kind gpu, and no display lease taken' ((NWl-Last).kind -eq 'gpu' -and -not (Test-Path -LiteralPath $nwHold))
+    # A sleeping display is never woken for a busy night.
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'off'
+    $env:GHOZTTY_TEST_NIGHT_WAKE = 'on'
+    $r = NWl-Run @('check')
+    Assert 'P0l8 display off and GPU busy: closed as gpu, never woken' ($r.Code -eq 3 -and (NWl-Last).kind -eq 'gpu' -and $r.Out -notmatch 'woke' -and -not (Test-Path -LiteralPath $nwHold))
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = 'on'
+    $env:GHOZTTY_TEST_NIGHT_WAKE = ''
+    # next: the park is held, and -Claim does not claim it.
+    Reset-Fixture
+    New-FixtureTask -Id 'T1' -Status 'blocked(night window: resize-sync-onscreen film)' -PriorityLine 'priority: "P0"'
+    New-FixtureTask -Id 'T2' -Status 'todo' -PriorityLine 'priority: "P1"'
+    $env:GHOZTTY_TASK_DIR = $fixture
+    $r = Task-Run @('next', '-Claim')
+    $t1 = Get-Content -Raw (Join-Path $fixture 'T1.md')
+    Assert 'P0l9 next -Claim holds the park on the busy GPU and claims the next card' ($r.Out -match 'parked for the night window: T1 [^\r\n]*gpu busy' -and $r.Out -match 'NEXT: T2' -and $t1 -match '(?m)^status: "blocked\(night window')
+    # The morning line: a night lost only to the user's own GPU work is not flagged.
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = '2026-12-17T08:00:00'
+    $r = NWl-Run @('night')
+    Assert 'P0l10 night: NEVER OPENED with gpu in the tally, not flagged (exit 0)' ($r.Code -eq 0 -and $r.Out -match 'NEVER OPENED' -and $r.Out -match 'gpu x')
+    # The film gate itself, in a child: busy -> SKIP ALL before anything else.
+    $gpuLib = Join-Path $Repo 'scripts\lib\GpuBusy.ps1'
+    $probe = ". '$gpuLib'; Assert-GpuIdle; 'AFTER-GATE'"
+    $o = & powershell -NoProfile -Command $probe 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0l11 Assert-GpuIdle: busy prints SKIP ALL with the reason and stops (exit 0)' ($LASTEXITCODE -eq 0 -and $o -match 'SKIP ALL: gpu busy: python\.exe' -and $o -notmatch 'AFTER-GATE')
+    $env:GHOZTTY_TEST_GPU_LOAD = 'none'
+    $o = & powershell -NoProfile -Command $probe 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0l12 Assert-GpuIdle: a free engine passes silently' ($o -match 'AFTER-GATE' -and $o -notmatch 'SKIP ALL')
+    # resize-sync-onscreen refuses before it launches anything (stand-in exe
+    # paths: it must never reach them).
+    $env:GHOZTTY_TEST_GPU_LOAD = 'python.exe@44948:91'
+    $stand = (Get-Command powershell.exe).Source
+    $o = & powershell -NoProfile -File (Join-Path $Repo 'scripts\resize-sync-onscreen.ps1') -Exe $stand -Spike $stand -OutDir $rsDir 2>&1 | ForEach-Object { $_.ToString() } | Out-String
+    Assert 'P0l13 resize-sync-onscreen: SKIP ALL on a busy GPU, nothing launched' ($LASTEXITCODE -eq 0 -and $o -match 'SKIP ALL: gpu busy' -and -not (Test-Path -LiteralPath (Join-Path $rsDir 'stderr.txt')))
+    foreach ($s in @('test\win32\frame-lab.ps1', 'test\win32\divider-ghost.ps1', 'test\win32\chainfold.ps1')) {
+        $txt = [System.IO.File]::ReadAllText((Join-Path $Repo $s))
+        Assert "P0l14 $s gates its live film on Assert-GpuIdle" ($txt -match '(?m)^\s+Assert-GpuIdle\s*$')
+    }
+} catch {
+    "  FAIL P0l the night-window GPU section threw: $_"
+    $script:failures++
+} finally {
+    $env:GHOZTTY_TEST_FORCE_USER_PRESENCE = $prevPresence
+    $env:GHOZTTY_TEST_FORCE_DISPLAY_STATE = $prevDisplay
+    $env:GHOZTTY_NIGHT_WINDOW_NOW = $prevNow
+    $env:GHOZTTY_LOOP_LANE = $prevLane
+    $env:GHOZTTY_NIGHT_WINDOW_LOG = $prevLog
+    $env:GHOZTTY_TASK_DIR = $prevTaskDir
+    $env:GHOZTTY_TEST_NIGHT_WAKE = $prevWake
+    $env:GHOZTTY_NIGHT_WINDOW_HOLD_FILE = $prevHold
+    $env:GHOZTTY_TEST_GPU_LOAD = $prevGpu
+    foreach ($f in @($nwLog, $nwHold, [System.IO.Path]::ChangeExtension($nwHold, '.log'))) { if (Test-Path -LiteralPath $f) { Remove-Item -LiteralPath $f -Force } }
+    if (Test-Path -LiteralPath $rsDir) { Remove-Item -LiteralPath $rsDir -Recurse -Force }
+}
+
 "P. set-status gates the way OUT of blocked(...)"
 Reset-Fixture
 $unblockText = 'powercfg PROCTHROTTLEMAX must read 99 (boost off) before this comes back.'

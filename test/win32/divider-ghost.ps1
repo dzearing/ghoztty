@@ -303,6 +303,9 @@ if (-not $Live) {
     # Injects and photographs on the input desktop: nobody may be at the box.
     . (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
     Assert-UserAbsent -CarryOwnInput
+    # T4412: another program on the 3D engine voids every timing film.
+    . (Join-Path $PSScriptRoot '..\..\scripts\lib\GpuBusy.ps1')
+    Assert-GpuIdle
     . (Join-Path $PSScriptRoot 'lib\FrameLabInput.ps1')
     Import-FrameLabInput
     Start-FrameLabPresenceClock

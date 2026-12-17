@@ -472,6 +472,9 @@ try {
     } else {
         # Everything below moves the user's pointer or reads their screen.
         Assert-UserAbsent -CarryOwnInput
+        # T4412: another program on the 3D engine voids every timing film.
+        . (Join-Path $PSScriptRoot '..\..\scripts\lib\GpuBusy.ps1')
+        Assert-GpuIdle
         # From here the lab's own SendInput is in GetLastInputInfo too; the
         # clock is how D's per-cell presence tells it from a person (T2395).
         Start-FrameLabPresenceClock

@@ -21,6 +21,10 @@
 #                 photograph black and prove nothing (T2645). At night it is
 #                 always asleep, so Get-NightWindow -Wake wakes it (T4204).
 #   unlocked      the lock screen composes none of our windows (T4204).
+#   gpu free      no other program holds the 3D engine (lib\GpuBusy.ps1,
+#                 T4412): on 2026-12-17 ComfyUI at ~90% made every resize film
+#                 of the night score bad whatever build it ran. Ahead of the
+#                 display rule, so a busy night is never woken for nothing.
 #
 # A park that waits on this window is written `blocked(night window: <the live
 # step>)`. `parity-tasks.ps1 next -Claim` re-queues it while the window is
@@ -48,6 +52,8 @@ The pure decision. Returns { Open, Reason, MinutesLeft, OpensAt }.
   -Display        'on' | 'off' | 'dimmed' | 'unknown' ('unknown' passes, as in T2645)
   -MinutesNeeded  refuse to open with less than this left before 04:00
   -Locked         the session is locked (T4204): closed, and never woken
+  -GpuBusy        lib\GpuBusy.ps1's reason when another program holds the 3D
+                  engine (T4412): closed as 'gpu', and never woken
 #>
 function Resolve-NightWindow {
     param(
@@ -57,14 +63,15 @@ function Resolve-NightWindow {
         [string]$PresenceReason = '',
         [string]$Display = 'unknown',
         [int]$MinutesNeeded = 15,
-        [bool]$Locked = $false
+        [bool]$Locked = $false,
+        [string]$GpuBusy = ''
     )
     $start = $Now.Date.AddHours($script:NightWindowStartHour)
     $end = $Now.Date.AddHours($script:NightWindowEndHour)
     $opensAt = if ($Now -lt $start) { $start } elseif ($Now -lt $end) { $start } else { $start.AddDays(1) }
     $left = [math]::Floor(($end - $Now).TotalMinutes)
     # Kind (T4178) is the reason in one word, so a night's record can be
-    # tallied: open | lane | hours | too-late | present | locked | display;
+    # tallied: open | lane | hours | too-late | present | locked | gpu | display;
     # Get-NightWindow -Wake adds woke (open) and wake-failed (T4204).
     $mk = {
         param($o, $k, $r)
@@ -86,6 +93,9 @@ function Resolve-NightWindow {
     }
     if ($Locked) {
         return & $mk $false 'locked' "inside D104's window and the box is idle, but the session is locked - the lock screen composes none of our windows, and the loop never unlocks it"
+    }
+    if ($GpuBusy) {
+        return & $mk $false 'gpu' ("inside D104's window and the box is idle, but {0}" -f $GpuBusy)
     }
     if ($Display -in @('off', 'dimmed')) {
         return & $mk $false 'display' ("inside D104's window and the box is idle, but the display is {0} - a capture would photograph black" -f $Display)
@@ -126,7 +136,17 @@ function Get-NightWindow {
         try { $display = Get-DisplayState } catch { }
         $locked = $false
         if (-not $p.Present) { $locked = Test-NightWindowSessionLocked }
-        $w = Resolve-NightWindow -Now $now -Lane $Lane -Present ([bool]$p.Present) -PresenceReason $p.Reason -Display $display -MinutesNeeded $MinutesNeeded -Locked $locked
+        # T4412: another program on the 3D engine voids every film. Probed only
+        # when nothing ahead of it already closes the window (it costs ~2 s);
+        # under the other test hooks with no GPU hook it reads free, so those
+        # sections never sample the real counter.
+        $gpu = ''
+        if (-not $p.Present -and -not $locked -and ([string]$env:GHOZTTY_TEST_GPU_LOAD -or -not (Test-NightWindowTestHooks))) {
+            . (Join-Path $PSScriptRoot 'GpuBusy.ps1')
+            $g = Get-GpuBusy
+            if ($g.Busy) { $gpu = $g.Reason }
+        }
+        $w = Resolve-NightWindow -Now $now -Lane $Lane -Present ([bool]$p.Present) -PresenceReason $p.Reason -Display $display -MinutesNeeded $MinutesNeeded -Locked $locked -GpuBusy $gpu
         # T4204: at night the monitor is asleep, so `display` closed every
         # check of 2026-12-07 and -08. D104 already lets the loop open windows
         # and move the pointer in this slot, which wakes a monitor anyway, so
@@ -210,7 +230,7 @@ public static class GhozttyNightWake {
 }
 
 function Test-NightWindowTestHooks {
-    return [bool]([string]$env:GHOZTTY_TEST_NIGHT_WAKE -or [string]$env:GHOZTTY_TEST_FORCE_DISPLAY_STATE -or [string]$env:GHOZTTY_NIGHT_WINDOW_NOW)
+    return [bool]([string]$env:GHOZTTY_TEST_NIGHT_WAKE -or [string]$env:GHOZTTY_TEST_FORCE_DISPLAY_STATE -or [string]$env:GHOZTTY_NIGHT_WINDOW_NOW -or [string]$env:GHOZTTY_TEST_GPU_LOAD)
 }
 
 # Is the session locked? (T4204) A locked box composes none of our windows,
@@ -478,9 +498,10 @@ function Get-NightWindowSummary {
         Kinds       = $kinds
         Dominant    = $dominant
         Example     = $example
-        # Only 'present' is the window working as designed; any other closed
-        # night with parks waiting is a loop-side or box-side cause to look at.
-        Flag        = ($parked.Count -gt 0 -and $state -in @('lost', 'no-checks') -and -not ($state -eq 'lost' -and $kinds.Count -eq 1 -and $kinds.Contains('present')))
+        # Only 'present' and 'gpu' (T4412: the user's own program on the GPU)
+        # are the window working as designed; any other closed night with
+        # parks waiting is a loop-side or box-side cause to look at.
+        Flag        = ($parked.Count -gt 0 -and $state -in @('lost', 'no-checks') -and -not ($state -eq 'lost' -and @($kinds.Keys | Where-Object { $_ -notin @('present', 'gpu') }).Count -eq 0))
     }
 }
 

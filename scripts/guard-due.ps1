@@ -7106,6 +7106,8 @@ $GuardTable = @(
             'scripts\night-window.ps1',
             # T4204: the display wake and its holder (section P0k).
             'scripts\night-window-hold.ps1',
+            # T4412: the GPU-busy gate and the film refusal (section P0l).
+            'scripts\lib\GpuBusy.ps1',
             'test\win32\parity-tasks-seat.ps1'
         )
     },

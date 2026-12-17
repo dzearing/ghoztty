@@ -321,6 +321,9 @@ try {
         . (Join-Path $PSScriptRoot 'lib\UserPresence.ps1')
         # T2633: the previous -Live run's own drag is not a person.
         Assert-UserAbsent -CarryOwnInput
+        # T4412: another program on the 3D engine voids every timing film.
+        . (Join-Path $PSScriptRoot '..\..\scripts\lib\GpuBusy.ps1')
+        Assert-GpuIdle
         if (-not $Exe -or -not (Test-Path $Exe)) { throw "-Live needs -Exe <a ReleaseFast ghoztty.exe outside the install>, got '$Exe'" }
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
         $out = Join-Path $repo "temp\chainfold-live\$stamp"

@@ -404,6 +404,11 @@ if ($ScoreOnly) {
     Exit-Verdict
 }
 
+# T4412: another program on the 3D engine voids the film (2026-12-17: ComfyUI
+# at ~90% made five films of three builds score 44-54 bad of ~50 frames).
+. (Join-Path $PSScriptRoot 'lib\GpuBusy.ps1')
+Assert-GpuIdle
+
 [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
 [void](Set-GhozttyTestIsolation -Tag 'resizesync')
 Assert-GhozttyIsolatedBuild -Exe $Exe | Out-Null

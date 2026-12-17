@@ -1,10 +1,13 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-16T17:35:26-08:00",
-    "commit":  "fee8f706c4",
+    "generated":  "2026-12-17T00:55:01-08:00",
+    "commit":  "023492a2bb",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/guard-due.ps1",
+                        "scripts/lib/GpuBusy.ps1",
+                        "scripts/lib/NightWindow.ps1",
+                        "scripts/resize-sync-onscreen.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -57,7 +60,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "0cb17b4fcbf6119c2b0ac8b7b38e3823f00c20ec8cb0498efda155effcdd2cbc",
+                  "scripts/guard-due.ps1":  "66621c04f99365420da9b7c18dd7fef3b52248c40821789f32d65717fbc302a3",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -85,6 +88,7 @@
                   "scripts/lib/Duration.ps1":  "b9889f194a1af5fee4177fd4c87ea6f7d74be5bffac0828532b55ebaa1f4787c",
                   "scripts/lib/EscapeDamage.ps1":  "87c096ced08379d50c3dbabbd65bcf6596c2812039dde1e4d00d66943a0baa84",
                   "scripts/lib/FloorSource.ps1":  "eeb267775ca4dee7dc562cfb195c008937fee9ab0de4ee469083da3f45bba14e",
+                  "scripts/lib/GpuBusy.ps1":  "51757160b73e61d92dd81d23c7ebb9864a4c7269953551532a402146a287f0dc",
                   "scripts/lib/HardDelete.ps1":  "78ca1c0b521f9ae991e6b8f5304eb2a4e30a7a8ef1e3ba93839de8b740ea88b2",
                   "scripts/lib/HarnessFloor.ps1":  "c839980ca157986555663ce21f91bd212f5046842038e8b2bb97acb05800410d",
                   "scripts/lib/InputDesktopExceptions.ps1":  "212affd5e01acbcc2e81fd1b0ea9c3d97e6d8cdb81c0c8d927a0615c7c205a03",
@@ -99,7 +103,7 @@
                   "scripts/lib/MachineLock.ps1":  "d93564f42dc6473c661ffceffba4f0165c2468b4fca64e9f78a082d2d8307c51",
                   "scripts/lib/ManualChecks.ps1":  "c13b824504fd874e258e5042e3eb33ed0ebdcdfb56e2671aa911160d2aeabfd4",
                   "scripts/lib/NativeArgv.ps1":  "49faad6cbe0907079281ac45a3e96f140fd6162f4c1729e82b145105137933b5",
-                  "scripts/lib/NightWindow.ps1":  "b476b89e0847295d82dba7ba4ae2ca0e5f91ce973216631557e97710b8c364be",
+                  "scripts/lib/NightWindow.ps1":  "09d8cf0d64d983f5fef8f73bae78541ff94c4f672f16f23b298443bbd4887828",
                   "scripts/lib/PerfCounters.ps1":  "776bdcfcec720e1ce874081222d787397e91aad8b494656317a0a8adf80063e9",
                   "scripts/lib/PerfRunSummary.ps1":  "047218b37312b3d03a1b67aaffcc9a0fceb534f42cddcb175a2a18202b1a8016",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",
@@ -137,7 +141,7 @@
                   "scripts/release-notes-author.ps1":  "4d39b617cd7744849208f416bd0c1ce89fb19cc2a33c82ea03689a17d07de01c",
                   "scripts/report-false-positive.ps1":  "67875bcfc4d235afa9a8810294a7ea9d48fc7cb57f69e74c9617970b65d68534",
                   "scripts/resize-film-align.ps1":  "94f84a3ecbc0aef1473c3f2b514cc6ef3e624301bbb62ef7a6b0c1f9be9af2d0",
-                  "scripts/resize-sync-onscreen.ps1":  "dbad2daaaf675aba603ac71932bbd5d83890754c65ee9a081c82837a90375d50",
+                  "scripts/resize-sync-onscreen.ps1":  "447196389f005780c20da537d42d482ccabf7430c5daf4510db29d42e21f5b51",
                   "scripts/scrollbar-fade-onscreen.ps1":  "1fec06ec6abb3f27c576852363c840f06b286c9fa3eead6c001743845da6829e",
                   "scripts/ship-feature.ps1":  "b53f3d8a44440cf33b6e2ce3c40819ca0695ffa48b1226b7545eddf8cac45915",
                   "scripts/ship-readiness.ps1":  "1fcab42cac628cae5852b0d1bd93b266c0d9809b015ff996362f02c5895c84f7",

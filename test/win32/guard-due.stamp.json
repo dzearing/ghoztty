@@ -1,18 +1,18 @@
 {
     "guard":  "guard-due",
     "script":  "test/win32/guard-due.ps1",
-    "generated":  "2026-12-16T17:40:14-08:00",
-    "commit":  "fee8f706c4",
+    "generated":  "2026-12-17T01:01:50-08:00",
+    "commit":  "023492a2bb",
     "uncommitted":  [
                         "scripts/guard-due.ps1"
                     ],
     "files":  {
-                  "scripts/guard-due.ps1":  "0cb17b4fcbf6119c2b0ac8b7b38e3823f00c20ec8cb0498efda155effcdd2cbc",
+                  "scripts/guard-due.ps1":  "66621c04f99365420da9b7c18dd7fef3b52248c40821789f32d65717fbc302a3",
                   "scripts/lib/InputDesktopExceptions.ps1":  "212affd5e01acbcc2e81fd1b0ea9c3d97e6d8cdb81c0c8d927a0615c7c205a03",
                   "test/win32/guard-due.ps1":  "981eb601736671218f1544e758e42fc30cb9bc149b213608f0b3915067cf3068"
               },
     "code":  {
-                 "scripts/guard-due.ps1":  "code1:e4433dc4a15c17f2b1ea99910644b915995b989ff0ce4857b22a7fd2c671b69c",
+                 "scripts/guard-due.ps1":  "code1:6957a51fe8a37e629ca1285dff9b9f21924f75ab0c059b789512b298e3354204",
                  "scripts/lib/InputDesktopExceptions.ps1":  "code1:5ca32e995c6ab9783fa3a1f1ed5906c60942a3dc6d05c971642fb2fb15fe7163",
                  "test/win32/guard-due.ps1":  "code1:9106b87549db536b5464d284fe6764c1c7871867c5ed8ce6c86dfb834d932e9f"
              }

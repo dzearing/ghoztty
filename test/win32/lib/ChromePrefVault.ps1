@@ -66,7 +66,7 @@ $script:ChromePrefVaultTable = @(
     [pscustomobject]@{ File = 'whats_new_seen.zig'; Literal = 'whats-new-seen-debug'; Class = 'preserve'; Names = @('whats-new-seen-debug'); Why = 'absent reads as "every note is new", which would change what a launch shows' }
     # --- exempt: not chrome preferences ----------------------------------------
     [pscustomobject]@{ File = 'ShortcutGuideWindow.zig'; Literal = 'ghoztty-shortcuts-debug.html'; Class = 'exempt'; Names = @(); Why = 'a %TEMP% render of the guide, rewritten every open' }
-    [pscustomobject]@{ File = 'App.zig'; Literal = '-debug'; Class = 'exempt'; Names = @(); Why = 'the agent-upgrade defer marker suffix, relaunch state' }
+    [pscustomobject]@{ File = 'app_agent_upgrade.zig'; Literal = '-debug'; Class = 'exempt'; Names = @(); Why = 'the agent-upgrade defer marker suffix, relaunch state' }
     [pscustomobject]@{ File = 'App.zig'; Literal = 'update-offer-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update offer state; update harnesses own it' }
     [pscustomobject]@{ File = 'App.zig'; Literal = 'update-auto-apply-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update auto-apply state; update harnesses own it' }
     [pscustomobject]@{ File = 'App.zig'; Literal = 'orphan-notify-debug.json'; Class = 'exempt'; Names = @(); Why = 'session orphan notice state; persistence harnesses own it' }
