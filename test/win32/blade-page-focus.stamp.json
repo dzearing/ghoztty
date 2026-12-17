@@ -1,15 +1,15 @@
 {
     "guard":  "blade-page-focus",
     "script":  "test/win32/blade-page-focus.ps1",
-    "generated":  "2026-12-17T04:05:35-08:00",
-    "commit":  "c7ac2ef558",
+    "generated":  "2026-12-17T09:38:47-08:00",
+    "commit":  "6d65597244",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
                   "src/apprt/win32/ViewerPane.zig":  "536e26aa429cbda2795fc8bda9d9c7ade5a5e41db4f7a2cff4f00f509bf6ee9a",
-                  "src/apprt/win32/Window.zig":  "e1c1c3df83f4cb5624c6395751e3dc97a7086fe9028b5fb853115189a5999e4f",
+                  "src/apprt/win32/Window.zig":  "17ea60c3e2d15d2c0380a28c7e17ce2b4f5f64a44ab70f0007bf912a95d81b23",
                   "test/win32/blade-page-focus.ps1":  "db01734cc1b4032201a44d03854df3b52b3a913199d5ef32f6bfbda7e37e4a29"
               },
     "code":  {

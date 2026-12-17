@@ -1543,7 +1543,11 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\title-font.ps1',
-            'src\apprt\win32\title_font.zig'
+            'src\apprt\win32\title_font.zig',
+            # T3465: createTabFont and the reload path (onConfigChange, with
+            # its T1591 repaint-count oracle) moved out of Window.zig into
+            # this small plane, so an edit to them makes the row due.
+            'src\apprt\win32\window_chrome_theme.zig'
         )
     },
     # The tab strip's leading slot holds still and dark while a window comes up (T3293).
@@ -6787,7 +6791,10 @@ $GuardTable = @(
         Stamp  = 'test\win32\opacity-reload.stamp.json'
         Covers = @(
             'src\apprt\win32\opacity_mode.zig',
-            'test\win32\opacity-reload.ps1'
+            'test\win32\opacity-reload.ps1',
+            # T3465: syncTranslucency/setTranslucent - the app actually
+            # re-applying the rule on reload - left Window.zig for this plane.
+            'src\apprt\win32\window_chrome_theme.zig'
         )
     },
     # background-blur (T1788): the acrylic system backdrop behind a translucent
@@ -10138,7 +10145,12 @@ $GuardTable = @(
             # stops printing that line the section silently measures nothing.
             'src\apprt\win32\paint_probe.zig',
             'test\win32\lib\ColorMath.ps1',
-            'test\win32\chrome-theme.ps1'
+            'test\win32\chrome-theme.ps1',
+            # T3465: chromePalette, its T43 debug tint and the
+            # GHOZTTY_DEBUG_MARKER switch this harness owns moved out of
+            # Window.zig into a small, nearly static plane - in scope now
+            # without making the row always-due.
+            'src\apprt\win32\window_chrome_theme.zig'
         )
     }
 

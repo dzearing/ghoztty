@@ -1,14 +1,17 @@
 {
     "guard":  "opacity-reload",
     "script":  "test/win32/opacity-reload.ps1",
-    "generated":  "2026-10-11T03:07:23-07:00",
-    "commit":  "d847fd5c7",
+    "generated":  "2026-12-17T09:36:43-08:00",
+    "commit":  "6d65597244",
     "uncommitted":  [
-                        "src/apprt/win32/opacity_mode.zig",
-                        "test/win32/opacity-reload.ps1"
+                        "src/apprt/win32/window_chrome_theme.zig"
                     ],
     "files":  {
                   "src/apprt/win32/opacity_mode.zig":  "15862807a7578171d1b1c2b45c81f0de2951af89133c4d40cd1a5fd03d3ac07f",
+                  "src/apprt/win32/window_chrome_theme.zig":  "5048ca8eee6f9221be4047519d55dce8745dccb4ffb0835673166d7cd0539224",
                   "test/win32/opacity-reload.ps1":  "b79367eddf623fd7c5907d0eafccc471acae34b4d0bd1eede04277cdb400eeef"
-              }
+              },
+    "code":  {
+                 "test/win32/opacity-reload.ps1":  "code1:7508e8b7348e27625d3d8237c96e4eafd351eaa318e3b06474cda175d8536f53"
+             }
 }

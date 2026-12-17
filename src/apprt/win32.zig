@@ -264,4 +264,8 @@ test {
     // App.zig's run loop and teardown (T3464). Named here so
     // `-Dtest-filter=app_run` reaches the plane.
     _ = @import("win32/app_run.zig");
+    // Window.zig's chrome theme plane (T3465), and with it the T2993
+    // chromePaletteFor memo test. Named here so
+    // `-Dtest-filter=window_chrome_theme` reaches the plane.
+    _ = @import("win32/window_chrome_theme.zig");
 }
