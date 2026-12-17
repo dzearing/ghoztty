@@ -1,11 +1,11 @@
 {
     "guard":  "type-ramp",
     "script":  "test/win32/type-ramp-audit.ps1",
-    "generated":  "2026-12-16T22:34:22-08:00",
-    "commit":  "19eee8b20e",
+    "generated":  "2026-12-16T23:14:28-08:00",
+    "commit":  "a105dd7b70",
     "uncommitted":  [
                         "src/apprt/win32/App.zig",
-                        "src/apprt/win32/app_workspace.zig"
+                        "src/apprt/win32/app_remote.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -40,13 +40,14 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "b15af6363b0b5e59bdd696203ccda9958b7f79fab4619f2ce484619bb29e1132",
-                  "src/apprt/win32/App.zig":  "f86cb4f6f369a419828332c00a49197098fd950bee47a42b3456233e7b85490e",
+                  "src/apprt/win32/App.zig":  "f94873f15ed04fae07a38e05ec5b0eeaedc2bcebde7fb2a6fb587430bfc84315",
                   "src/apprt/win32/app_agent_recovery.zig":  "32421ed485283c2fe2f138072c682a1f758bff7b535c4447d214f7cf61f8405c",
                   "src/apprt/win32/app_agent_upgrade.zig":  "418975ff868adad073333286d024e242fe9cd804d96f757327a2b56cdec131f5",
                   "src/apprt/win32/app_launch.zig":  "aae0f67c0ee8a58b1ea4da74b0ae3f9acd7a0a5a66e67b26f056710e37527ce7",
                   "src/apprt/win32/app_layout_capture.zig":  "34e65557c50ea18aa2db45af84216b549aea0f9646468038548846a94a28b028",
                   "src/apprt/win32/app_layout_sync.zig":  "7599fe9be7a8f2f376b70c8e4a18fb1cc792493f34aff4bc43f7baf9dd0579a1",
                   "src/apprt/win32/app_lifecycle.zig":  "addcd43f92519731121ceaab594fb1b267e7fbcaebee5b58b1a6f116647f1afb",
+                  "src/apprt/win32/app_remote.zig":  "332e2ec8e00eab6d3960a63658057b82b245a4fedd76b217eb1f0ab4bb1e9819",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
                   "src/apprt/win32/app_restore.zig":  "91780712b632182fbd8c175612cf77c8b5684db2945e0dd126a5eebf21f82ec4",
                   "src/apprt/win32/app_restore_build.zig":  "8781dc889222d55cda9457569ee3c9e1d50f1ab23021fbc81f121af5eb7be277",
