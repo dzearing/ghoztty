@@ -1,13 +1,13 @@
 {
     "guard":  "goto-window",
     "script":  "test/win32/goto-window.ps1",
-    "generated":  "2026-12-16T23:54:39-08:00",
-    "commit":  "2e4287afb6",
+    "generated":  "2026-12-17T02:17:00-08:00",
+    "commit":  "c1cbe08323",
     "uncommitted":  [
                         "src/apprt/win32/App.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/App.zig":  "4d1e10a1b027dc7a00205a924efc500a659545931b08aa3192aa16371aeffc18",
+                  "src/apprt/win32/App.zig":  "09aac19bbb763121fe98799ffeefda4743d32308e4d530e491b8306bf9e541b4",
                   "src/apprt/win32/pane_sidebar_outline.zig":  "152599d90d6e3043f489feb406d36848f4b671a692bcdfd6dbb52e09254d345d",
                   "src/apprt/win32/pane_sidebar_window_order.zig":  "f9f98fafbb0aba45202da9e5ef1d53270eaa7c17d57f078fa93adbc4cec8132f",
                   "src/apprt/win32/PaneSidebar.zig":  "d30d122611065e7d8005f8df0c5a04c24c19667a3471d2f6d7695c7693a2e7a3",
