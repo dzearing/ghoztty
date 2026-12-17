@@ -317,6 +317,9 @@ pub const log = std.log.scoped(.win32);
 //   translucency and blur, config-reload re-apply, tab and pill fonts.
 // - window_geometry.zig (T3466): strip, caption, layout and desk rects,
 //   card insets, pane style, the remote pill and the Activity opener.
+// - window_pane_sidebar.zig (T3467): pane sidebar mode, sync, expand,
+//   width and order, its stash/pop-out/close verbs, the glide and column
+//   shift notes, and the active-pane accessors.
 
 const window_chrome_theme = @import("window_chrome_theme.zig");
 pub const debug_build = window_chrome_theme.debug_build;
@@ -388,6 +391,51 @@ pub const paneGlass = window_geometry.paneGlass;
 pub const gridRect = window_geometry.gridRect;
 pub const heroRect = window_geometry.heroRect;
 pub const cardInner = window_geometry.cardInner;
+
+const window_pane_sidebar = @import("window_pane_sidebar.zig");
+pub const paneSidebarMode = window_pane_sidebar.paneSidebarMode;
+pub const paneSidebarColumnPx = window_pane_sidebar.paneSidebarColumnPx;
+pub const paneSidebarInsets = window_pane_sidebar.paneSidebarInsets;
+pub const paneSidebarTop = window_pane_sidebar.paneSidebarTop;
+pub const syncPaneSidebar = window_pane_sidebar.syncPaneSidebar;
+pub const scheduleSidebarSync = window_pane_sidebar.scheduleSidebarSync;
+pub const sidebarSyncTimerFire = window_pane_sidebar.sidebarSyncTimerFire;
+pub const ScopeRefresh = window_pane_sidebar.ScopeRefresh;
+pub const syncPaneSidebarScoped = window_pane_sidebar.syncPaneSidebarScoped;
+pub const togglePaneSidebar = window_pane_sidebar.togglePaneSidebar;
+pub const column_shift_ms = window_pane_sidebar.column_shift_ms;
+pub const noteColumnShift = window_pane_sidebar.noteColumnShift;
+pub const takeColumnShift = window_pane_sidebar.takeColumnShift;
+pub const GlideRequest = window_pane_sidebar.GlideRequest;
+pub const GlidePair = window_pane_sidebar.GlidePair;
+pub const noteGlide = window_pane_sidebar.noteGlide;
+pub const takeGlideRequest = window_pane_sidebar.takeGlideRequest;
+pub const tabTakingOver = window_pane_sidebar.tabTakingOver;
+pub const groupMates = window_pane_sidebar.groupMates;
+pub const setPaneSidebarExpanded = window_pane_sidebar.setPaneSidebarExpanded;
+pub const paneSidebarCanExpand = window_pane_sidebar.paneSidebarCanExpand;
+pub const setPaneSidebarWidth = window_pane_sidebar.setPaneSidebarWidth;
+pub const sidebarTickTail = window_pane_sidebar.sidebarTickTail;
+pub const paintSidebarTick = window_pane_sidebar.paintSidebarTick;
+pub const paneSidebarDragEnded = window_pane_sidebar.paneSidebarDragEnded;
+pub const paneSidebarCatchUp = window_pane_sidebar.paneSidebarCatchUp;
+pub const paneSidebarOrder = window_pane_sidebar.paneSidebarOrder;
+pub const setPaneSidebarOrder = window_pane_sidebar.setPaneSidebarOrder;
+pub const paneSidebarOrderLive = window_pane_sidebar.paneSidebarOrderLive;
+pub const paneSidebarLayoutChanged = window_pane_sidebar.paneSidebarLayoutChanged;
+pub const paneInActiveTab = window_pane_sidebar.paneInActiveTab;
+pub const paneSidebarActivate = window_pane_sidebar.paneSidebarActivate;
+pub const paneSidebarToggleStash = window_pane_sidebar.paneSidebarToggleStash;
+pub const paneSidebarExchange = window_pane_sidebar.paneSidebarExchange;
+pub const paneSidebarCloseNow = window_pane_sidebar.paneSidebarCloseNow;
+pub const paneSidebarCloseTab = window_pane_sidebar.paneSidebarCloseTab;
+pub const paneSidebarPopOut = window_pane_sidebar.paneSidebarPopOut;
+pub const paneSidebarCanPopOut = window_pane_sidebar.paneSidebarCanPopOut;
+pub const paneSidebarCanStash = window_pane_sidebar.paneSidebarCanStash;
+pub const getActivePane = window_pane_sidebar.getActivePane;
+pub const getActiveSurface = window_pane_sidebar.getActiveSurface;
+pub const findTabIndex = window_pane_sidebar.findTabIndex;
+pub const findHandle = window_pane_sidebar.findHandle;
 
 // (end of split modules)
 const window_broadcast = @import("window_broadcast.zig");
@@ -506,7 +554,7 @@ const BUSY_LIGHT_TIMER_ID: usize = 0x424C; // 'BL'
 /// Code animates its title several times a second in every pane, and each
 /// change used to rebuild this window's sidebar and every all-windows list at
 /// once; now they land together at most every `SIDEBAR_SYNC_MS`.
-const SIDEBAR_SYNC_TIMER_ID: usize = 0x5353; // 'SS'
+pub const SIDEBAR_SYNC_TIMER_ID: usize = 0x5353; // 'SS'
 
 /// The full-screen reveal poll (T2011): `fullscreen_exit.POLL_MS`, alive only
 /// while this window is full screen.
@@ -2606,552 +2654,6 @@ fn releaseWindowBound(self: *Window) void {
     }
 }
 
-/// The sidebar's mode for this window as it is sized right now.
-pub fn paneSidebarMode(self: *const Window) pane_sidebar.Mode {
-    if (self.is_quick_terminal or self.tab_count == 0) return .hidden;
-    // Parked (T3193): the column it will have on show, at the shared
-    // window's width, so its grid is the one it will be shown with.
-    var rc: w32.RECT = undefined;
-    if (!self.contentClientRect(&rc)) return .hidden;
-    const w_dip = @as(f32, @floatFromInt(rc.right - rc.left)) / self.scale;
-    // Hero mode has the tab to itself (T3131, Mac 997b26535
-    // `PaneSidebarState.isSuppressed`): the sidebar steps aside while it is
-    // on, per tab, and the shared hide/show flag is never touched.
-    const suppressed = self.tab_hero_active[self.active_tab];
-    return pane_sidebar.mode(self.pane_sidebar_expanded, self.pane_sidebar_hidden or suppressed, w_dip);
-}
-
-/// The width the sidebar's column takes from the grid, in pixels.
-pub fn paneSidebarColumnPx(self: *const Window) i32 {
-    return pane_sidebar.columnPxFor(self.paneSidebarMode(), self.pane_sidebar_width_dip, self.scale, self.paneStyle() == .elevated);
-}
-
-/// The space around the sidebar's raised card in this window's pane style
-/// (T1850), and how far it reaches up beside the tab strip (T1900).
-pub fn paneSidebarInsets(self: *const Window) pane_sidebar.RailInsets {
-    var in = pane_sidebar.railInsets(self.paneStyle() == .elevated);
-    in.reach_px = self.paneSidebarReachPx();
-    return in;
-}
-
-/// Client y where the sidebar's column starts: under the chrome, or up
-/// beside the tab strip (T1900).
-pub fn paneSidebarTop(self: *const Window) i32 {
-    return self.chromeHeight() - self.paneSidebarReachPx();
-}
-
-/// Bring the sidebar up to date with the window: create it on first use,
-/// place its column, and refresh its roster. Cheap when nothing changed, so
-/// every layout, focus and title event can call it.
-pub fn syncPaneSidebar(self: *Window) void {
-    self.syncPaneSidebarScoped(.now);
-}
-
-/// Ask for a sidebar refresh soon rather than now (T1935): the title-change
-/// path. A direct `syncPaneSidebar` before the timer fires takes its place.
-pub fn scheduleSidebarSync(self: *Window) void {
-    if (self.sidebar_sync_armed) return;
-    const hwnd = self.hwnd orelse return;
-    if (w32.SetTimer(hwnd, SIDEBAR_SYNC_TIMER_ID, SIDEBAR_SYNC_MS, null) == 0) {
-        self.syncPaneSidebar();
-        return;
-    }
-    self.sidebar_sync_armed = true;
-}
-
-fn sidebarSyncTimerFire(self: *Window) void {
-    // The other windows' lists are refreshed once for every window that asked
-    // in this interval, not once per window (T1935).
-    self.syncPaneSidebarScoped(.coalesced);
-}
-
-const ScopeRefresh = enum { now, coalesced };
-
-fn syncPaneSidebarScoped(self: *Window, scopes: ScopeRefresh) void {
-    if (self.sidebar_sync_armed) {
-        if (self.hwnd) |h| _ = w32.KillTimer(h, SIDEBAR_SYNC_TIMER_ID);
-        self.sidebar_sync_armed = false;
-    }
-    if (self.closing or self.is_quick_terminal) return;
-    const hwnd = self.hwnd orelse return;
-    if (self.sidebar == null) {
-        if (self.tab_count == 0) return;
-        self.sidebar = PaneSidebar.create(self.app.core_app.alloc, self, hwnd);
-        // A GDI child with no redirection surface under it (T2548).
-        if (self.noredir) if (self.sidebar) |made| composeOpaqueLayer(made.hwnd, "pane sidebar");
-    }
-    if (self.pane_header_stale) {
-        self.pane_header_stale = false;
-        if (self.headerStyle() == .pane) self.repaintRearrangeHeaders();
-    }
-    const sb = self.sidebar orelse return;
-    var rc: w32.RECT = undefined;
-    if (!self.layoutClientRect(hwnd, &rc)) return;
-    rc.top += self.paneSidebarTop();
-    rc.right = rc.left + self.paneSidebarColumnPx();
-    sb.refresh();
-    sb.place(rc, self.paneSidebarMode(), self.scale);
-    const strip_left = self.tabBarLeft();
-    if (strip_left != self.pane_sidebar_strip_left) {
-        self.pane_sidebar_strip_left = strip_left;
-        self.invalidateChrome();
-    }
-    // Whatever changed here may be on another window's all-windows list
-    // (T1829): every caller of this - layout, focus, titles, activity - is
-    // exactly the set of things those lists show.
-    switch (scopes) {
-        .now => PaneSidebar.refreshScopes(self.app.windows.items, self),
-        .coalesced => self.app.schedulePaneScopes(),
-    }
-}
-
-/// `toggle_pane_sidebar` (Mac Ctrl+Cmd+S, here Ctrl+Shift+S): hide or show
-/// the sidebar entirely. The grid takes the column back, or gives it up.
-pub fn togglePaneSidebar(self: *Window) void {
-    const before = self.paneSidebarColumnPx();
-    self.pane_sidebar_hidden = !self.pane_sidebar_hidden;
-    self.noteColumnShift(before);
-    self.paneSidebarLayoutChanged();
-}
-
-/// How long a noted column shift waits for the layout that takes it (Mac
-/// `PaneStackState.columnShiftLifetime`, 0.5 s).
-const column_shift_ms: u64 = 500;
-
-/// The sidebar's column just changed from `before` pixels wide (T2291; Mac
-/// `changingPaneSidebarColumn`): tell the grid, so the layout that follows
-/// glides its cards over rather than snapping. A change that leaves the
-/// column as wide as it was is no shift.
-fn noteColumnShift(self: *Window, before: i32) void {
-    if (self.paneSidebarColumnPx() == before) return;
-    self.column_shift_at = w32.GetTickCount64();
-}
-
-/// The pending column shift, taken: whether one was noted recently enough.
-fn takeColumnShift(self: *Window) bool {
-    const at = self.column_shift_at orelse return false;
-    self.column_shift_at = null;
-    return w32.GetTickCount64() -| at < column_shift_ms;
-}
-
-/// See `glide_request`. At most one carry per place a tab drop touches: the
-/// anchor's, and the one the dropped pane left.
-const GlideRequest = struct {
-    at: u64,
-    carried: [2]pane_stack_slide.Carry = undefined,
-    len: usize = 0,
-
-    fn carries(self: *const GlideRequest) []const pane_stack_slide.Carry {
-        return self.carried[0..self.len];
-    }
-};
-
-/// One carry for `noteGlide`: `shown` on show where `was` was.
-const GlidePair = struct { shown: ?*PaneView, was: *PaneView };
-
-/// Ask the next layout to glide (T4320), carrying `shown` from `was` for
-/// each pair given (`shown` null skips one).
-fn noteGlide(self: *Window, pairs: []const GlidePair) void {
-    var req: GlideRequest = .{ .at = w32.GetTickCount64() };
-    for (pairs) |p| {
-        const shown = p.shown orelse continue;
-        if (req.len == req.carried.len) break;
-        req.carried[req.len] = .{ .shown = pane_stack_grid.viewId(shown), .was = pane_stack_grid.viewId(p.was) };
-        req.len += 1;
-    }
-    self.glide_request = req;
-}
-
-/// The pending glide request, taken: null when there is none or it is stale.
-fn takeGlideRequest(self: *Window) ?GlideRequest {
-    const req = self.glide_request orelse return null;
-    self.glide_request = null;
-    return if (w32.GetTickCount64() -| req.at < column_shift_ms) req else null;
-}
-
-/// The tab of `view`'s group that takes over its place when `view` leaves it
-/// (T4320; Mac `carriedPlaces`): read `mates` before the drop (`groupMates`)
-/// and ask after it, when `view` was the tab on show there. Null otherwise.
-fn tabTakingOver(mates: []const *PaneView, view: *PaneView) ?*PaneView {
-    for (mates) |m| if (m != view and !pane_stash.isHidden(m)) return m;
-    return null;
-}
-
-/// The other tabs of `view`'s place while `view` is the one on show, before a
-/// drop moves it (`tabTakingOver`); empty otherwise.
-fn groupMates(tree: SplitTree(PaneView), view: *PaneView, buf: []*PaneView) []*PaneView {
-    if (!pane_tabs.inGroup(view) or pane_tabs.isInactive(view)) return buf[0..0];
-    return pane_tabs.members(tree, view.tab_group, buf);
-}
-
-/// Collapse or expand the sidebar (T2289, Mac `setPaneSidebarExpanded`):
-/// flat panel <-> mini rail, from the one header toggle or a rail pulled out
-/// by its edge. Refused while the window is too narrow for the panel - the
-/// rail is forced there and its toggle is off - so a click on a disabled
-/// toggle cannot quietly flip a choice the user cannot see.
-pub fn setPaneSidebarExpanded(self: *Window, expanded: bool, cause: []const u8) void {
-    if (expanded == self.pane_sidebar_expanded) return;
-    if (expanded and !self.paneSidebarCanExpand()) {
-        log.info("pane sidebar expand refused: window too narrow cause={s}", .{cause});
-        return;
-    }
-    const before = self.paneSidebarColumnPx();
-    self.pane_sidebar_expanded = expanded;
-    log.info("pane sidebar expanded={} cause={s}", .{ expanded, cause });
-    // Mid edge-drag the grid now glides to the new column: whatever the
-    // drag's composition thread was extrapolating is not the screen (T2815).
-    self.compDragThreadIdle();
-    self.noteColumnShift(before);
-    self.paneSidebarLayoutChanged();
-}
-
-/// Whether this window is wide enough for the expanded panel
-/// (`pane_sidebar.canExpand`).
-pub fn paneSidebarCanExpand(self: *const Window) bool {
-    const hwnd = self.hwnd orelse return false;
-    var rc: w32.RECT = undefined;
-    if (!self.layoutClientRect(hwnd, &rc)) return false;
-    return pane_sidebar.canExpand(@as(f32, @floatFromInt(rc.right - rc.left)) / self.scale);
-}
-
-/// The panel's edge was dragged (T1846): set the panel width. It is ONE
-/// preference for every window (Mac `PaneSidebarSharedState.width`): this
-/// window takes it as it moves, new windows start from it, and every other
-/// window takes it when it is next activated (`paneSidebarCatchUp`, T2336) -
-/// a drag never relays out every window per mouse move.
-pub fn setPaneSidebarWidth(self: *Window, dip: f32) void {
-    const w = pane_sidebar.clampWidth(dip);
-    PaneSidebar.remembered.width_dip = w;
-    if (self.closing or self.pane_sidebar_width_dip == w) return;
-    self.pane_sidebar_width_dip = w;
-    if (self.paneSidebarMode() == .expanded) {
-        // T2359: every call is a tick of a drag the user is watching, so each
-        // pane waits for a frame at its new size the way a divider drag's do
-        // (T1031/T1393). The plain pass resized every terminal and walked
-        // away, and the grid read as lagging behind the pointer and snapping.
-        var timer = if (self.drag_perf_on) std.time.Timer.start() catch null else null;
-        defer if (timer) |*t| self.recordDragTick(t.read() / std.time.ns_per_us);
-        // In the composition tree the cards follow the edge first and the
-        // pass - with the panel's sync and paint behind it - coalesces (T2769).
-        self.comp_drag_move_t0 = if (self.drag_perf_on) std.time.Instant.now() catch null else null;
-        // T2815: the same window-thread stall seam a divider drag has.
-        self.comp_drag_moves +|= 1;
-        CompDragThread.debugStall(self.comp_drag_moves);
-        lab_plant.onDragMove(self.comp_drag_moves);
-        // T4298: the terminals hold their grid while the edge moves - the
-        // cards follow it and each grid reflows once, at a rest or the
-        // release - instead of every program taking a resize per step.
-        if (!self.sidebar_edge_dragging) {
-            self.sidebar_edge_dragging = true;
-            self.syncViewerDragFade();
-        }
-        self.noteDragMotion();
-        self.comp_drag_sidebar_pending = true;
-        if (self.compDragMove()) return;
-        self.comp_drag_sidebar_pending = false;
-        self.layoutSplitsLive();
-        if (timer) |*t| self.frame_layout_us = t.read() / std.time.ns_per_us;
-        self.sidebarTickTail();
-    }
-}
-
-/// What a sidebar-edge tick does after its layout pass: the pass's line, the
-/// panel at its new width, and what the tick uncovered painted (T2359/T2418).
-fn sidebarTickTail(self: *Window) void {
-    self.reportResizePass("sidebar");
-    self.syncPaneSidebar();
-    self.paintSidebarTick();
-}
-
-/// Paint what a sidebar edge-drag tick just uncovered, before the next tick
-/// (T2418). The panel is resized after the grid's band paint, and a widened
-/// panel's new strip - or the window pixels a narrowed one gives back - is
-/// only marked invalid. During the drag the next mouse move is always queued
-/// by the time a tick ends, so WM_PAINT never ran: the strip kept the window
-/// pixels it was grown over, the accent bar the gutter had painted there on
-/// each earlier tick. The user's screenshot (1.50.9) was a panel still drawn
-/// at its drag-start width with fifteen copies of the bar beside it.
-/// `GHOZTTY_KEEP_VACATED_GUTTERS` leaves it to WM_PAINT, the control the
-/// `sidebar tick unpainted=` line is measured against.
-fn paintSidebarTick(self: *Window) void {
-    const hwnd = self.hwnd orelse return;
-    const sb = self.sidebar orelse return;
-    if (!self.keep_vacated_gutters) {
-        _ = w32.UpdateWindow(sb.hwnd);
-        _ = w32.UpdateWindow(hwnd);
-    }
-    if (self.drag_perf_on) {
-        const panel = w32.GetUpdateRect(sb.hwnd, null, 0) != 0;
-        const window = w32.GetUpdateRect(hwnd, null, 0) != 0;
-        log.info("sidebar tick unpainted={d} panel={} window={}", .{ @intFromBool(panel or window), panel, window });
-    }
-}
-
-/// The panel's edge drag let go (T2359): what it cost, in the same line a
-/// divider drag reports.
-pub fn paneSidebarDragEnded(self: *Window) void {
-    self.comp_drag_moves = 0;
-    // The composition thread lets go first (T2815): the last pass below must
-    // not be overwritten by a tick behind it. Stopping marks a pass owed when
-    // the thread wrote anything, so the pane visuals land on the truth.
-    if (self.comp_drag_thread_sidebar) {
-        self.compDragThreadStop();
-        self.comp_drag_thread_sidebar = false;
-        if (self.drag_layout_pending) self.comp_drag_sidebar_pending = true;
-    }
-    // A tick the compositor coalescer left behind lands now (T2769).
-    if (self.comp_drag_sidebar_pending and self.drag_layout_pending and self.stack_slide_last == null)
-        self.compDragPass(self.compDragNow(), FrameClock.periodNs());
-    if (self.comp_drag_sidebar_pending) self.drag_layout_pending = false;
-    self.comp_drag_sidebar_pending = false;
-    self.compDragEnd("sidebar");
-    // The release (T4298): every grid the edge held takes its size now,
-    // once - nothing if the last rest already gave it.
-    if (self.sidebar_edge_dragging) {
-        self.sidebar_edge_dragging = false;
-        self.syncDragHolds(false);
-        self.syncViewerDragFade();
-    }
-    self.reportDragCost("sidebar");
-}
-
-/// This window was just activated (T2336, Mac `PaneSidebarState.catchUp`
-/// from `windowDidBecomeKey`): the sidebar is one sidebar for every window,
-/// so take whatever another window changed meanwhile - a collapse or expand,
-/// a hide or show, the panel's width (relaying the grid out once, gliding
-/// as the change would have here), and the list's scope, search, folds and
-/// scroll. The narrow-window rail stays this window's own: `paneSidebarMode`
-/// still takes its width.
-pub fn paneSidebarCatchUp(self: *Window) void {
-    if (self.closing or self.is_quick_terminal) return;
-    const want = PaneSidebar.remembered;
-    const behind = sidebar_shared.flagsBehind(
-        .{ .expanded = self.pane_sidebar_expanded, .hidden = self.pane_sidebar_hidden },
-        .{ .expanded = want.expanded, .hidden = want.hidden },
-    ) or self.pane_sidebar_width_dip != want.width_dip;
-    if (behind) {
-        const before = self.paneSidebarColumnPx();
-        self.pane_sidebar_expanded = want.expanded;
-        self.pane_sidebar_hidden = want.hidden;
-        self.pane_sidebar_width_dip = want.width_dip;
-        log.info("pane sidebar catch up window={d} expanded={} hidden={} width={d:.0}", .{ if (self.hwnd) |h| @intFromPtr(h) else 0, want.expanded, want.hidden, want.width_dip });
-        self.noteColumnShift(before);
-        self.layoutSplits();
-        self.syncPaneSidebar();
-        self.app.markLayoutDirty();
-    }
-    if (self.sidebar) |sb| sb.catchUp();
-}
-
-/// The sidebar's own order (T2302) as slices into `out`, borrowed from this
-/// window. Empty until the first reorder.
-pub fn paneSidebarOrder(self: *const Window, out: [][]const u8) []const []const u8 {
-    const n = @min(self.pane_sidebar_order_len, out.len);
-    for (0..n) |i| out[i] = &self.pane_sidebar_order[i];
-    return out[0..n];
-}
-
-/// Replace the sidebar's order: a restore, or a reorder's result. Anything
-/// that is not a pane id is dropped, and `ids` may borrow the current order.
-pub fn setPaneSidebarOrder(self: *Window, ids: []const []const u8) void {
-    var next: [sidebar_order.max_ids]pane_id.Buf = undefined;
-    var n: usize = 0;
-    for (ids) |id| {
-        if (id.len != pane_id.len or n == next.len) continue;
-        @memcpy(&next[n], id);
-        n += 1;
-    }
-    if (n == self.pane_sidebar_order_len and std.mem.eql(
-        u8,
-        std.mem.sliceAsBytes(next[0..n]),
-        std.mem.sliceAsBytes(self.pane_sidebar_order[0..n]),
-    )) return;
-    @memcpy(self.pane_sidebar_order[0..n], next[0..n]);
-    self.pane_sidebar_order_len = n;
-    if (self.sidebar) |sb| sb.refresh();
-    self.app.markLayoutDirty();
-}
-
-/// The order as it persists: only panes some tab of this window still holds
-/// (Mac: closed panes are never persisted). Null when that leaves nothing.
-pub fn paneSidebarOrderLive(self: *Window, out: [][]const u8) ?[]const []const u8 {
-    var n: usize = 0;
-    for (0..self.pane_sidebar_order_len) |i| {
-        const id: []const u8 = &self.pane_sidebar_order[i];
-        const held = for (0..self.tab_count) |ti| {
-            if (self.paneById(ti, id) != null) break true;
-        } else false;
-        if (!held or n == out.len) continue;
-        out[n] = id;
-        n += 1;
-    }
-    return if (n == 0) null else out[0..n];
-}
-
-fn paneSidebarLayoutChanged(self: *Window) void {
-    PaneSidebar.userSetFlags(self.app.core_app.alloc, self.pane_sidebar_expanded, self.pane_sidebar_hidden);
-    // Watched: a toggle, a hide or show, or an edge drag crossing the rail's
-    // threshold (T2359).
-    self.layoutSplitsLive();
-    self.syncPaneSidebar();
-    self.app.markLayoutDirty();
-}
-
-/// Whether `pane` is still a leaf of this window's ACTIVE tab. Pointer
-/// comparison only: the sidebar can hold a pane pointer across a close, and
-/// must ask before it uses one.
-fn paneInActiveTab(self: *Window, pane: *PaneView) bool {
-    if (self.tab_count == 0) return false;
-    var it = self.tab_trees[self.active_tab].iterator();
-    while (it.next()) |entry| if (entry.view == pane) return true;
-    return false;
-}
-
-/// A click on a sidebar row: focus a grid pane, or restore a stashed one and
-/// focus it (Mac's click on a stashed row restores it to its own slot).
-pub fn paneSidebarActivate(self: *Window, pane: *PaneView) void {
-    if (!self.paneInActiveTab(pane)) return;
-    self.restorePane(pane, true);
-    self.syncPaneSidebar();
-}
-
-/// A row's hover button: stash a grid pane, restore a stashed one. A refused
-/// stash (the last pane on screen) beeps, as Mac's does.
-pub fn paneSidebarToggleStash(self: *Window, pane: *PaneView) void {
-    if (!self.paneInActiveTab(pane)) return;
-    if (pane_stash.isStashed(pane)) {
-        self.restorePane(pane, true);
-    } else {
-        self.stashPane(pane) catch {
-            _ = w32.MessageBeep(0xFFFFFFFF);
-            return;
-        };
-    }
-    self.syncPaneSidebar();
-}
-
-/// Alt-click on a stashed row (T1845, Mac `exchangeStashedPane`): `pane`
-/// takes the focused pane's slot, and the focused pane takes `pane`'s place
-/// in the stash. With nothing to swap with - the focused pane is `pane`, or a
-/// stashed one - it is an ordinary restore, as Mac's guard falls back to.
-pub fn paneSidebarExchange(self: *Window, pane: *PaneView) void {
-    if (!self.paneInActiveTab(pane)) return;
-    const tab = self.active_tab;
-    const focused = self.tab_active_pane[tab];
-    // A focused pane tab has no slot of its own to trade (T4303): its place
-    // is its group's, so the stashed pane is restored the ordinary way.
-    if (!pane_stash.isStashed(pane) or focused == pane or pane_stash.isStashed(focused) or pane_tabs.inGroup(focused)) {
-        return self.paneSidebarActivate(pane);
-    }
-    const new_tree = pane_stash.exchange(self.tab_trees[tab], self.app.core_app.alloc, pane, focused) catch |err| {
-        log.err("pane sidebar swap failed: {}", .{err});
-        return self.paneSidebarActivate(pane);
-    };
-    // Swap-then-release, as `swapSplit` (T1356).
-    var old_tree = self.tab_trees[tab];
-    self.tab_trees[tab] = new_tree;
-    old_tree.deinit();
-    self.tab_active_pane[tab] = pane;
-    self.heroOnTreeChanged(tab);
-    self.layoutSplits();
-    // Focus moves to the pane swapped in, as Mac's `moveFocusTo` does.
-    if (pane.hwnd()) |h| App.deferSetFocus(h); // T48
-    self.app.markLayoutDirty();
-    log.info("pane sidebar swapped stashed pane in tab={} visible={}", .{ tab, self.visibleLeafCount(tab) });
-    self.syncPaneSidebar();
-}
-
-/// Every close of a pane from the sidebar (T2280, T2298; Mac 345be6b02
-/// `closePaneFromSidebar`) - a row's x, in this window or another, and the
-/// row menu's Close Pane: close `pane` with no confirmation - nothing running
-/// is asked about, a remote pane is not offered Disconnect - and without
-/// taking focus. Another window is never raised (a deferred focus forwards
-/// only inside the foreground window, `App.performDeferredFocus`), and the
-/// pane that has the caret keeps it unless it is the one closing. It is
-/// undoable like any close: the pane is parked, and its session ends (CLOSE,
-/// never detach) when the undo expires. A window's last pane takes its window
-/// with it, unconfirmed and parked the same way. May free `pane` before
-/// returning. It replaced trash mode's kill, which skipped the undo too.
-pub fn paneSidebarCloseNow(self: *Window, pane: *PaneView) void {
-    if (self.findTabIndex(pane) == null) return;
-    log.info("pane sidebar close pane (x) own_window={}", .{w32.windowIsActive(self.hwnd)});
-    self.closeSplitPaneOpts(pane, .{ .keep_focus = true });
-}
-
-/// A window or project header's x (T2298, Mac `closeWindowFromSidebar`):
-/// close the tab `uuid` names - this whole window when it is the last -
-/// with no confirmation and no focus taken. Its sessions end (CLOSE), parked
-/// for undo first. The tab is found by identity: tabs reorder and close.
-pub fn paneSidebarCloseTab(self: *Window, uuid: pane_id.Buf) void {
-    const idx = for (0..self.tab_count) |t| {
-        if (std.mem.eql(u8, &self.tab_uuid[t], &uuid)) break t;
-    } else return;
-    log.info("pane sidebar close tab={d} tabs={d}", .{ idx, self.tab_count });
-    self.closeTabByIndex(idx);
-}
-
-/// The sidebar menu's Move to New Window (T1845): the header pop-out's verb
-/// (T1538) for a row. A stashed pane arrives on screen in its new window.
-pub fn paneSidebarPopOut(self: *Window, pane: *PaneView) void {
-    if (!self.paneSidebarCanPopOut(pane)) return;
-    log.info("pane sidebar move pane to new window", .{});
-    self.popOutPane(pane);
-}
-
-/// Whether Move to New Window applies to `pane` (Mac `canPopOut`): only for
-/// a pane in its window's active tab, and never a window's only pane.
-pub fn paneSidebarCanPopOut(self: *Window, pane: *PaneView) bool {
-    return self.paneInActiveTab(pane) and self.canPopOutPane();
-}
-
-/// Whether Stash Pane applies to `pane`: on screen, and not the last pane on
-/// screen in its tab (Mac disables the item there).
-pub fn paneSidebarCanStash(self: *Window, pane: *PaneView) bool {
-    if (self.is_quick_terminal) return false;
-    const tab = self.findTabIndex(pane) orelse return false;
-    if (pane_stash.isStashed(pane)) return false;
-    // A pane tab always has a member to take its place on show (T4303).
-    if (pane_tabs.inGroup(pane)) return true;
-    return self.visibleLeafCount(tab) > 1;
-}
-
-/// Returns the currently active pane, or null if there are no tabs.
-pub fn getActivePane(self: *Window) ?*PaneView {
-    if (self.tab_count == 0) return null;
-    return self.tab_active_pane[self.active_tab];
-}
-
-/// Returns the currently active Surface, or null if there are no tabs or
-/// the active pane is a viewer.
-pub fn getActiveSurface(self: *Window) ?*Surface {
-    const pane = self.getActivePane() orelse return null;
-    return pane.surface();
-}
-
-/// Find the tab index containing a given pane.
-/// Checks tab_active_pane first, then scans all trees.
-pub fn findTabIndex(self: *Window, pane: *PaneView) ?usize {
-    for (self.tab_active_pane[0..self.tab_count], 0..) |p, i| {
-        if (p == pane) return i;
-    }
-    for (0..self.tab_count) |i| {
-        var it = self.tab_trees[i].iterator();
-        while (it.next()) |entry| {
-            if (entry.view == pane) return i;
-        }
-    }
-    return null;
-}
-
-/// Find the Node.Handle for a pane in a given tab's tree.
-pub fn findHandle(self: *Window, tab_idx: usize, pane: *PaneView) ?SplitTree(PaneView).Node.Handle {
-    var it = self.tab_trees[tab_idx].iterator();
-    while (it.next()) |entry| {
-        if (entry.view == pane) return entry.handle;
-    }
-    return null;
-}
-
 /// Record the machine identity this window's remote transport was dialed to
 /// (T68). Dupes all strings; call once right after attaching `remote_dialed`.
 pub fn setRemoteMachine(self: *Window, machine: RemoteMachine) Allocator.Error!void {
@@ -4064,7 +3566,7 @@ pub fn closeTab(self: *Window, pane: *PaneView) void {
     self.closeTabByIndex(idx);
 }
 
-fn closeTabByIndex(self: *Window, idx: usize) void {
+pub fn closeTabByIndex(self: *Window, idx: usize) void {
     if (idx >= self.tab_count) return;
     // Cancel any in-progress rename (the edit control may belong to this tab).
     self.cancelTabRename();
@@ -4224,7 +3726,7 @@ pub const CloseSplitOpts = struct {
     keep_focus: bool = false,
 };
 
-fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) void {
+pub fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) void {
     const alloc = self.app.core_app.alloc;
     const tab = self.findTabIndex(pane) orelse {
         // A pane parked for undo (T1825) is in no tree: this is its shell
@@ -4939,7 +4441,7 @@ fn collectSlots(self: *Window, out: []PaneSlot, strips: bool) usize {
     return n;
 }
 
-fn paneById(self: *Window, tab: usize, id: []const u8) ?*PaneView {
+pub fn paneById(self: *Window, tab: usize, id: []const u8) ?*PaneView {
     var it = self.tab_trees[tab].iterator();
     while (it.next()) |entry| {
         if (pane_id.eql(entry.view.paneId(), id)) return entry.view;
@@ -7971,7 +7473,7 @@ const pane_pop_out_supported = true;
 /// (`PaneHeaderView.canPopOut`), stated once in `pane_relocate`: a window's
 /// last pane cannot — the window would close and another open to hold the very
 /// same pane.
-fn canPopOutPane(self: *Window) bool {
+pub fn canPopOutPane(self: *Window) bool {
     if (!pane_pop_out_supported) return false;
     if (self.tab_count == 0) return false;
     return pane_relocate.popOutAllowed(self.leafCount(self.active_tab), self.tab_count);
@@ -7985,7 +7487,7 @@ fn canPopOutPane(self: *Window) bool {
 /// right of this window, the way a duplicated window does everywhere else —
 /// far enough that the two do not look like one window, near enough to read as
 /// having come out of it.
-fn popOutPane(self: *Window, view: *PaneView) void {
+pub fn popOutPane(self: *Window, view: *PaneView) void {
     if (!self.canPopOutPane()) return;
     const source_tab = self.findTabIndex(view) orelse return;
     const at = self.findHandle(source_tab, view) orelse return;
@@ -8015,7 +7517,7 @@ pub fn paneHeaderOn(self: *const Window) bool {
 /// header while the setting is on - rearrange mode then needs none of its
 /// own - else rearrange mode's while that mode is on. The one question every
 /// header site asks, so layout, paint and hit test cannot disagree.
-fn headerStyle(self: *const Window) ?rearrange_header.Style {
+pub fn headerStyle(self: *const Window) ?rearrange_header.Style {
     return rearrange_header.styleFor(self.paneHeaderOn(), self.rearrange_mode);
 }
 
@@ -9027,7 +8529,7 @@ fn holdGripFrame(self: *Window) bool {
 /// owns the thresholds: `steppy` for ticks that missed the frame budget (the
 /// state the user called "janky"), `stale` for panes that showed the previous
 /// size past the stale-present tolerance (T1480).
-fn reportDragCost(self: *Window, comptime what: []const u8) void {
+pub fn reportDragCost(self: *Window, comptime what: []const u8) void {
     const st = self.drag_stats;
     defer self.drag_stats.reset();
     if (!self.drag_perf_on or st.ticks == 0) return;
@@ -9261,7 +8763,7 @@ pub fn noteResize(self: *Window) void {
 /// line a harness can parse. `sync` is how many of the `panes` it resized
 /// blocked for a frame at their new size; `sync` short of `panes` is a
 /// relayout the user watched with no anti-flicker guarantee.
-fn reportResizePass(self: *Window, cause: []const u8) void {
+pub fn reportResizePass(self: *Window, cause: []const u8) void {
     log.debug(
         "window resize cause={s} panes={d} sync={d} fresh={d} waits={d} timeouts={d} stale={d} woken={d} held={d} blocked={d} wait_us={d} budget_ms={d}",
         .{
@@ -14265,7 +13767,7 @@ fn viewerDragFadeWanted(self: *const Window) bool {
     return self.dragging_split or self.sidebar_edge_dragging or self.stack_slide != null;
 }
 
-fn syncViewerDragFade(self: *Window) void {
+pub fn syncViewerDragFade(self: *Window) void {
     self.fadeViewerHosts(self.viewerDragFadeWanted());
 }
 
@@ -14500,7 +14002,7 @@ pub fn dropSidebarColumn(self: *Window) void {
 /// a pane lands while still held and the pass's end releases it - the
 /// motion's last size is applied once, not once before the pass and again
 /// after it.
-fn syncDragHolds(self: *Window, comptime acquire_only: bool) void {
+pub fn syncDragHolds(self: *Window, comptime acquire_only: bool) void {
     const gesturing = self.holdGesturing();
     const glide_resizing = if (self.stack_slide) |*s| s.resize else false;
     if (!gesturing and !glide_resizing) self.drag_hold_quiet = false;
@@ -14545,7 +14047,7 @@ fn noteEdgeMotion(self: *Window, wp: *const w32.WINDOWPOS) void {
 
 /// A divider or grip drag moved (T2459): the terminals hold again, and the
 /// rest clock starts over.
-fn noteDragMotion(self: *Window) void {
+pub fn noteDragMotion(self: *Window) void {
     self.drag_hold_quiet = false;
     if (self.hwnd) |h| _ = w32.SetTimer(h, DRAG_QUIET_TIMER_ID, drag_hold.quiet_ms, null);
 }
@@ -19712,7 +19214,7 @@ fn dragSnapshotMatches(self: *Window) bool {
 
 /// One tick of a drag the user is watching (T1343; the sidebar edge's too
 /// since T2359), costed from the layout pass it just ran.
-fn recordDragTick(self: *Window, tick_us: u64) void {
+pub fn recordDragTick(self: *Window, tick_us: u64) void {
     const panes = if (self.tab_count == 0) 0 else self.leafCount(self.active_tab);
     self.drag_stats.record(.{
         .tick_us = tick_us,
@@ -19902,7 +19404,7 @@ fn viewerStillAheadOn() bool {
 }
 
 /// Nanoseconds since this drag's first move, on the monotonic clock.
-fn compDragNow(self: *Window) u64 {
+pub fn compDragNow(self: *Window) u64 {
     const now = std.time.Instant.now() catch return 0;
     const base = self.comp_drag_base orelse {
         self.comp_drag_base = now;
@@ -19923,7 +19425,7 @@ fn newerMoveQueued() bool {
 /// to the next move or the frame timer (`comp_drag.decide`). True when the
 /// move was handled here, pass or no pass; false when the panes are not in a
 /// tree (or the drag is the serial A/B), and the caller lays out as before.
-fn compDragMove(self: *Window) bool {
+pub fn compDragMove(self: *Window) bool {
     if (!self.preplaceDragVisuals()) {
         self.compDragThreadIdle();
         return false;
@@ -19946,7 +19448,7 @@ fn compDragMove(self: *Window) bool {
 
 /// The coalesced layout pass of a drag in the composition tree (T2769), and
 /// - for a sidebar-edge drag - the panel's own sync and paint behind it.
-fn compDragPass(self: *Window, now: u64, period: u64) void {
+pub fn compDragPass(self: *Window, now: u64, period: u64) void {
     if (self.hwnd) |h| _ = w32.KillTimer(h, COMP_DRAG_TIMER_ID);
     self.comp_drag_stats.recordPass(now, period);
     self.drag_layout_pending = false;
@@ -19979,7 +19481,7 @@ fn compDragTimerTick(self: *Window) void {
 
 /// A drag in the composition tree is over (T2769): whatever pass its last
 /// moves left behind runs now, and the drag's line is written.
-fn compDragEnd(self: *Window, comptime what: []const u8) void {
+pub fn compDragEnd(self: *Window, comptime what: []const u8) void {
     if (self.hwnd) |h| _ = w32.KillTimer(h, COMP_DRAG_TIMER_ID);
     const st = self.comp_drag_stats;
     defer {
@@ -20058,7 +19560,7 @@ fn compDragThreadEnsure(self: *Window, host: *chrome_comp.Host) void {
 /// describes the screen, so it is dropped and the thread writes nothing until
 /// a move publishes a new one (T2815) - extrapolating the old one would fight
 /// the glide over the same visuals.
-fn compDragThreadIdle(self: *Window) void {
+pub fn compDragThreadIdle(self: *Window) void {
     const t = self.comp_drag_thread orelse return;
     const take = !t.lockedByMe();
     if (take) t.acquire();
@@ -20077,7 +19579,7 @@ fn compDragKind(self: *const Window) []const u8 {
 /// close): joined before anything it held can go, its line written, and the
 /// shadows it moved behind the host's back forgotten so the next placement
 /// goes out.
-fn compDragThreadStop(self: *Window) void {
+pub fn compDragThreadStop(self: *Window) void {
     const t = self.comp_drag_thread orelse return;
     const kind = self.compDragKind();
     self.comp_drag_thread = null;

@@ -1,16 +1,16 @@
 {
     "guard":  "pane-sidebar-resize",
     "script":  "test/win32/pane-sidebar-resize.ps1",
-    "generated":  "2026-12-15T16:55:53-08:00",
-    "commit":  "84d72894c5",
+    "generated":  "2026-12-17T13:05:53-08:00",
+    "commit":  "435f19ebb9",
     "uncommitted":  [
-                        "src/apprt/win32/pane_sidebar.zig",
-                        "src/apprt/win32/PaneSidebar.zig"
+                        "src/apprt/win32/window_pane_sidebar.zig"
                     ],
     "files":  {
                   "src/apprt/win32/gutter_bar_dc.zig":  "01173ddfd1b088710c95a3ac53ef549e3d944b0fb35df79c7760174c8b87ec4d",
                   "src/apprt/win32/pane_sidebar.zig":  "59fa4fb055b4174a1c795b6802426f3a1592bbddef4e1942cd71c06f3fdd5450",
                   "src/apprt/win32/PaneSidebar.zig":  "d30d122611065e7d8005f8df0c5a04c24c19667a3471d2f6d7695c7693a2e7a3",
+                  "src/apprt/win32/window_pane_sidebar.zig":  "92b087165927c97a905fdaade1445d96ea4fd042361711ff3334241f820a3daa",
                   "test/win32/pane-sidebar-resize.ps1":  "736c43a2c354a2dacccbd81efab765fc6f59fb661619e015a6a726bab5ae245a"
               },
     "code":  {

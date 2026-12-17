@@ -271,4 +271,7 @@ test {
     // Window.zig's geometry plane (T3466), and with it the T1419/T1420
     // Activity panel naming tests. `-Dtest-filter=window_geometry`.
     _ = @import("win32/window_geometry.zig");
+    // Window.zig's pane sidebar plane (T3467). No test moved with it; named
+    // here so `-Dtest-filter=window_pane_sidebar` reaches the plane.
+    _ = @import("win32/window_pane_sidebar.zig");
 }

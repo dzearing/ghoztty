@@ -9113,6 +9113,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_tips.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: paneSidebarMode, syncPaneSidebar and togglePaneSidebar moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             'test\win32\pane-sidebar.ps1'
         )
     },
@@ -9146,6 +9148,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: setPaneSidebarWidth, the drag tick and paneSidebarDragEnded moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             # T2265: the grip's accent bar, in the panel and in the gutter
             'src\apprt\win32\gutter_bar_dc.zig',
             'test\win32\pane-sidebar-resize.ps1'
@@ -9162,6 +9166,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-glide.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: setPaneSidebarExpanded and the column-shift/glide notes moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_xfade.zig',
             'src\apprt\win32\pane_sidebar_transition.zig',
             'src\apprt\win32\pane_stack_slide.zig',
@@ -9373,6 +9379,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: paneSidebarToggleStash, paneSidebarExchange and paneSidebarPopOut moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             'src\apprt\win32\CloseUndo.zig',
             'test\win32\pane-sidebar-actions.ps1'
         )
@@ -9421,6 +9429,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: paneSidebarActivate moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             'test\win32\pane-sidebar-press-activate.ps1'
         )
     },
@@ -9467,6 +9477,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_cross_drop.zig',
             'src\apprt\win32\pane_sidebar_order.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: paneSidebarOrder, setPaneSidebarOrder and paneSidebarOrderLive moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             'test\win32\pane-sidebar-window-order.ps1'
         )
     },
@@ -9484,6 +9496,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3467: paneSidebarCloseNow and paneSidebarCloseTab moved out of Window.zig into this plane.
+            'src\apprt\win32\window_pane_sidebar.zig',
             'test\win32\pane-sidebar-close.ps1'
         )
     },
