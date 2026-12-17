@@ -202,6 +202,10 @@ pub const log = std.log.scoped(.win32);
 // - app_agent_recovery.zig (T3455): in-place local-agent crash recovery -
 //   the link watch, settle watch and retry timer, the unreachable notice,
 //   rebuild-in-place of windows / tabs / leaves, and restore-frame fitting.
+// - app_workspace.zig (T3456): window creation and the single-window
+//   workspaces - the new-window gradient, park host, present / show / goto /
+//   close / forget a workspace, the deferred show, workspace activity, and
+//   the empty-window create / discard pair.
 
 const app_lifecycle = @import("app_lifecycle.zig");
 pub const warmMachineCache = app_lifecycle.warmMachineCache;
@@ -414,6 +418,33 @@ pub const applyRestoreFrame = app_agent_recovery.applyRestoreFrame;
 pub const fitToLandingMonitor = app_agent_recovery.fitToLandingMonitor;
 pub const reanchorFrame = app_agent_recovery.reanchorFrame;
 
+const app_workspace = @import("app_workspace.zig");
+pub const newWindowDeskVariant = app_workspace.newWindowDeskVariant;
+pub const newWindowFromSidebar = app_workspace.newWindowFromSidebar;
+pub const createWindow = app_workspace.createWindow;
+pub const parkHost = app_workspace.parkHost;
+pub const relatchWindowModeIfIdle = app_workspace.relatchWindowModeIfIdle;
+pub const workspaceStartsParked = app_workspace.workspaceStartsParked;
+pub const presentWorkspace = app_workspace.presentWorkspace;
+pub const showWorkspace = app_workspace.showWorkspace;
+pub const newWindowFrom = app_workspace.newWindowFrom;
+pub const gotoWorkspaceTab = app_workspace.gotoWorkspaceTab;
+pub const showWorkspaceLater = app_workspace.showWorkspaceLater;
+pub const PendingShow = app_workspace.PendingShow;
+pub const performPendingShow = app_workspace.performPendingShow;
+pub const layoutParkedWorkspaces = app_workspace.layoutParkedWorkspaces;
+pub const refreshWindowActivity = app_workspace.refreshWindowActivity;
+pub const workspaceActivity = app_workspace.workspaceActivity;
+pub const WorkspaceClose = app_workspace.WorkspaceClose;
+pub const closeWorkspace = app_workspace.closeWorkspace;
+pub const closeParkedWorkspaceLater = app_workspace.closeParkedWorkspaceLater;
+pub const forgetWorkspace = app_workspace.forgetWorkspace;
+pub const createEmptyWindow = app_workspace.createEmptyWindow;
+pub const hasWindow = app_workspace.hasWindow;
+pub const windowByDropRef = app_workspace.windowByDropRef;
+pub const cancelPaneDrag = app_workspace.cancelPaneDrag;
+pub const discardEmptyWindow = app_workspace.discardEmptyWindow;
+
 // (end of split modules)
 
 /// OpenGL draws happen on the renderer thread, not the app thread.
@@ -481,7 +512,7 @@ pub const WM_APP_FORCE_CLOSE: u32 = w32.WM_APP + 45;
 /// Posted to `msg_hwnd` by `showWorkspaceLater` (T3182): put the workspace a
 /// pane-sidebar click asked for on show, once that click's handler returned.
 /// (+46/+47 are ViewerPane's.)
-const WM_APP_SHOW_WORKSPACE: u32 = w32.WM_APP + 48;
+pub const WM_APP_SHOW_WORKSPACE: u32 = w32.WM_APP + 48;
 
 /// Posted to `msg_hwnd` by `pane_restart.request` (T3752): run the Restart
 /// Pane with Shell a menu asked for, once that menu's handler - which runs
@@ -2554,502 +2585,6 @@ test "the terminal surface class still does NOT carry the redraw style (T819)" {
     try std.testing.expect(!tall.coversWholeClient());
 }
 
-/// The gradient for a window the user opens BY HAND - Ctrl+Shift+N, the New
-/// Window menu item or palette command (T1832; Mac a516200d2
-/// `PaneDeskVariant.forNewWindow`): in the elevated style it gets its own
-/// random one, the same as `+new-window --color=random`, so side-by-side
-/// windows are easy to tell apart - unless `macos-window-gradient = ocean`
-/// (T2589, Mac 92ab0c9f1), which leaves it on the shared ocean desk. Read at
-/// the moment of opening, so a config change applies to new windows only.
-/// Programmatic, moved and restored windows never call this; the flat style
-/// has no desk to vary.
-pub fn newWindowDeskVariant(self: *const App) ?desk_palette.Variant {
-    return desk_palette.Variant.forNewWindow(
-        switch (self.config.@"macos-pane-style") {
-            .elevated => .elevated,
-            .flat => .flat,
-        },
-        switch (self.config.@"macos-window-gradient") {
-            .random => .random,
-            .ocean => .ocean,
-        },
-    );
-}
-
-/// The pane sidebar's header + and a project header's (T2323; Mac
-/// `newWindowFromSidebar`): exactly Ctrl+Shift+N from `parent`'s focused pane
-/// - its working directory (per `window-inherit-working-directory`), a random
-/// gradient, a remote parent's machine, its opacity toggle - whichever window
-/// holds the keyboard. `title` pins the new window's title, as `+new-window
-/// --title` does. Raised and focused: a manual surface, never the CLI's
-/// background default.
-pub fn newWindowFromSidebar(self: *App, parent: *Window, title: ?[]const u8) void {
-    const variant = self.newWindowDeskVariant();
-    const window: *Window = if (parent.remote_machine != null)
-        self.openRemoteWindowFrom(parent, .{ .desk_variant = variant }) catch |err| {
-            log.warn("sidebar new window on remote parent failed err={}", .{err});
-            return self.showRemoteOpenFailed(parent, err);
-        }
-    else local: {
-        // The core inherits from the FOCUSED pane, which for a project's +
-        // is not the group's first window: name the directory instead.
-        const alloc = self.core_app.alloc;
-        var cwd: ?[]u8 = null;
-        defer if (cwd) |c| alloc.free(c);
-        if (apprt.surface.shouldInheritWorkingDirectory(.window, &self.config) and parent.tab_count > 0) {
-            if (parent.tab_active_pane[parent.active_tab].surface()) |s| {
-                cwd = s.livePwd(alloc) orelse if (s.pwd) |p| alloc.dupe(u8, p) catch null else null;
-            }
-        }
-        const overrides: Surface.Overrides = .{ .working_directory = cwd };
-        break :local self.createWindow(.{
-            .force_opaque = parent.isForcedOpaque(),
-            .desk_variant = variant,
-            .surface_overrides = if (cwd != null) &overrides else null,
-        }) catch |err| {
-            log.err("sidebar new window failed err={}", .{err});
-            return;
-        };
-    };
-    if (title) |t| window.setTitleOverride(t);
-    log.info("pane sidebar new window remote={} titled={}", .{ parent.remote_machine != null, title != null });
-}
-
-/// Create, track, and populate a new Window (with its first tab). Shared by
-/// the .new_window action and the IPC server.
-pub fn createWindow(self: *App, opts: Window.InitOptions) !*Window {
-    const window = try self.createEmptyWindow(opts);
-    errdefer {
-        self.forgetWorkspace(window);
-        _ = self.windows.pop();
-        window.deinit();
-        self.core_app.alloc.destroy(window);
-    }
-    // `--view` (T374): the window's one pane is a viewer, not a terminal. It
-    // goes through the same `addTab` bookkeeping — a viewer is a normal tab, so
-    // there is no second tab-creation path to keep in step.
-    if (opts.viewer_open) |open| {
-        _ = try window.addViewerTab(open);
-    } else {
-        _ = try window.addTab();
-    }
-    self.presentWorkspace(window, !opts.background);
-    return window;
-}
-
-// ---- Single-window mode (T3191) ---------------------------------------------
-
-/// The hidden top-level parked workspaces' panes live under. Null only when
-/// it cannot be made, in which case nothing parks (the caller keeps or gets a
-/// window of its own).
-pub fn parkHost(self: *App) ?w32.HWND {
-    if (self.park_host) |h| return h;
-    self.park_host = w32.CreateWindowExW(
-        w32.WS_EX_TOOLWINDOW,
-        std.unicode.utf8ToUtf16LeStringLiteral("STATIC"),
-        std.unicode.utf8ToUtf16LeStringLiteral("ghoztty park host"),
-        w32.WS_POPUP | w32.WS_CLIPCHILDREN,
-        0,
-        0,
-        1,
-        1,
-        null,
-        null,
-        self.hinstance,
-        null,
-    );
-    if (self.park_host == null) log.warn("workspace park host could not be created", .{});
-    return self.park_host;
-}
-
-/// The first terminal window opened while none is open reads
-/// `macos-window-mode` again (T3212, `window_mode.relatchIdle`): the resident
-/// instance with no window looks quit to the user, so this window is their
-/// next launch, and a mode chosen in Settings takes effect here. Never while
-/// any terminal window - shown, parked, or a closed workspace waiting out its
-/// undo - is still built for the old mode, nor inside a destructive agent
-/// refresh, whose empty window list is about to be rebuilt as it was.
-fn relatchWindowModeIfIdle(self: *App) void {
-    if (self.agent_refresh_depth > 0) return;
-    for (self.windows.items) |w| {
-        if (!w.is_quick_terminal) return;
-    }
-    if (self.workspaces.count() != 0) return;
-    if (self.close_undo.closedWorkspaceCount() != 0) return;
-    const now = self.config.@"macos-window-mode";
-    if (window_mode.relatchIdle(now)) |old| {
-        log.info("window mode: {s} -> {s} (re-read with no window open)", .{ @tagName(old), @tagName(now) });
-    }
-}
-
-/// Asked before a window is built (Mac `startsParked`): in single-window mode
-/// every window but the first is a workspace that starts with no HWND. Always
-/// false in `separate` mode and for the quick terminal.
-pub fn workspaceStartsParked(self: *App, opts: Window.InitOptions) bool {
-    if (!window_mode.isSingle() or opts.is_quick_terminal) return false;
-    if (!self.workspaces.startsParked()) return false;
-    return self.parkHost() != null;
-}
-
-/// A new workspace's first presentation (Mac `present`), once its first tab
-/// is in. `activate`: a manual open or `--focus` puts it on show; a
-/// programmatic open leaves it parked behind the one on show.
-pub fn presentWorkspace(self: *App, window: *Window, activate: bool) void {
-    switch (self.workspaces.present(window, activate)) {
-        .not_managed, .own_window_background, .promote_background => {},
-        // Parked from birth: laid out at the shared window's size (T3193,
-        // Mac `prepareParkedContent`), so its terminals have the grid they
-        // will have on show; the pass leaves every pane held (T3192) - its
-        // fresh surfaces start out drawing, and nobody can see them.
-        .stay_parked => window.layoutSplits(),
-        .show => _ = self.showWorkspace(window),
-    }
-}
-
-/// Put a workspace on show (Mac `WorkspaceHost.show`): the one on show
-/// surrenders the shared window and `target` adopts it. In `separate` mode,
-/// or for a window that is not a workspace, it is nothing. Returns whether
-/// `target` now has the window.
-pub fn showWorkspace(self: *App, target: *Window) bool {
-    switch (self.workspaces.show(target)) {
-        .refused => return false,
-        .already, .own_window => return target.hwnd != null,
-        .load_first => return false,
-        .hand_off => |ho| {
-            const park = self.parkHost() orelse return false;
-            // Mac `leavingShade`: the adopter fades from it (T3183).
-            const leaving = ho.from.desk_variant;
-            // What a switch costs (T3304, PA-W20): the two halves timed
-            // apart, so a regression names the side that grew.
-            const t0 = std.time.Instant.now() catch null;
-            const given = ho.from.surrenderWindow(park) orelse {
-                log.warn("workspace hand-off: the one on show had no window", .{});
-                return false;
-            };
-            const t1 = std.time.Instant.now() catch null;
-            ho.to.adoptWindow(given.hwnd, given.bound, leaving);
-            PaneSidebar.refreshScopes(self.windows.items, null);
-            self.refreshWindowActivity();
-            self.markLayoutDirty();
-            if (t0) |a| if (t1) |b| if (std.time.Instant.now() catch null) |c| {
-                // And whether the adopter's layout waited on its panes'
-                // frames (T4363): it does not, since a parked workspace is
-                // laid out at the window's size (T3193); a wait here would be
-                // a regression worth a whole frame budget.
-                const af = ho.to.adopt_frame;
-                log.info("workspace hand-off surrender_us={d} adopt_us={d} total_us={d} adopt_resized={d} adopt_frame_waits={d} adopt_frame_timeouts={d}", .{
-                    b.since(a) / std.time.ns_per_us,
-                    c.since(b) / std.time.ns_per_us,
-                    c.since(a) / std.time.ns_per_us,
-                    af.resized,
-                    af.waits,
-                    af.timeouts,
-                });
-            };
-            return true;
-        },
-    }
-}
-
-/// New Window from `parent` (null: no window asked): the `new_window` action,
-/// and in single-window mode `new_tab` too (T3182, Mac `newTab`: a new tab is
-/// a new workspace). T68: from a REMOTE window it opens on the SAME machine
-/// (fresh dial, inherited command/cwd - Mac `newWindowInheritingRemote`), and
-/// a failed re-dial says so instead of silently opening a local window the
-/// user would mistake for the remote one. A forced-opaque parent's new window
-/// starts opaque too (upstream e5c31e8b3, #11583), and a window opened by
-/// hand gets its own gradient (T1832).
-pub fn newWindowFrom(self: *App, parent: ?*Window) void {
-    if (parent) |pw| if (pw.remote_machine != null) {
-        _ = self.openRemoteWindowFrom(pw, .{
-            .desk_variant = self.newWindowDeskVariant(),
-        }) catch |err| {
-            log.warn("new window on remote parent failed err={}", .{err});
-            self.showRemoteOpenFailed(pw, err);
-        };
-        return;
-    };
-    _ = self.createWindow(.{
-        .force_opaque = if (parent) |pw| pw.isForcedOpaque() else false,
-        .desk_variant = self.newWindowDeskVariant(),
-    }) catch |err| {
-        log.err("failed to create new window err={}", .{err});
-    };
-}
-
-/// `goto_tab` in single-window mode (T3182; Mac `onGotoTab` over
-/// `sidebarOrder`): there are no tabs, so previous/next/last/N walk the
-/// workspaces in the pane sidebar's all-windows order, and going to one puts
-/// it on show. `raw` is `apprt.action.GotoTab`'s value. Returns whether a
-/// workspace other than `window` was put on show.
-pub fn gotoWorkspaceTab(self: *App, window: *Window, raw: c_int) bool {
-    var order: [pane_sidebar.max_heads]PaneSidebar.TabRef = undefined;
-    const n = PaneSidebar.allWindowsOrder(self, &order);
-    const at: ?usize = for (order[0..n], 0..) |r, i| {
-        if (r.window == window) break i;
-    } else null;
-    const to = pane_sidebar_window_order.gotoTab(n, at, raw) orelse {
-        log.info("goto_tab {d} over workspaces: nowhere else to go ({d} listed)", .{ raw, n });
-        return false;
-    };
-    const dest = order[to].window;
-    log.info("goto_tab {d} over workspaces: {d} -> {d} of {d} name={s}", .{ raw, at orelse n, to, n, dest.ipc_name orelse "?" });
-    IpcHandlers.focusTarget(.{ .window = dest });
-    return true;
-}
-
-/// Put a PARKED workspace on show on the next loop turn rather than now
-/// (T3182): a click on its row in the pane sidebar's all-windows list. The
-/// hand-off destroys the sidebar of the workspace that surrenders the window
-/// - the very sidebar whose window procedure is handling the click - so the
-/// switch waits for that procedure to return. The latest request wins.
-/// Pointers are re-checked before use, never trusted.
-pub fn showWorkspaceLater(self: *App, window: *Window, pane: ?*PaneView) void {
-    const first = self.pending_show == null;
-    self.pending_show = .{ .window = window, .pane = pane };
-    if (!first) return;
-    const msg = self.msg_hwnd orelse {
-        self.performPendingShow();
-        return;
-    };
-    if (w32.PostMessageW(msg, WM_APP_SHOW_WORKSPACE, 0, 0) == 0) self.performPendingShow();
-}
-
-pub const PendingShow = struct { window: *Window, pane: ?*PaneView };
-
-fn performPendingShow(self: *App) void {
-    const req = self.pending_show orelse return;
-    self.pending_show = null;
-    // Asked again: the workspace (or the pane) may have closed meanwhile.
-    if (!self.hasWindow(req.window) or req.window.closing) return;
-    log.info("workspace switch from the sidebar name={s}", .{req.window.ipc_name orelse "?"});
-    if (req.pane) |p| {
-        if (req.window.tabIndexOfPane(p) != null) {
-            IpcHandlers.focusTarget(.{ .pane = p });
-            return;
-        }
-    }
-    IpcHandlers.focusTarget(.{ .window = req.window });
-}
-
-/// Lay every PARKED workspace out at the shared window's current size (T3193;
-/// Mac `WorkspaceHost.windowDidResize` -> `layoutParkedContent`): run once a
-/// resize of the shared window has settled, so each is ready when shown. The
-/// pass sizes the panes and leaves them held (`Window.layoutSplits`). Logs
-/// what it did, the oracle for single-window-mode.ps1.
-pub fn layoutParkedWorkspaces(self: *App, why: []const u8) void {
-    var buf: [64]*Window = undefined;
-    const parked = self.workspaces.parkedInto(&buf);
-    for (parked) |w| w.layoutSplits();
-    log.info("parked workspaces laid out why={s} count={d}", .{ why, parked.len });
-}
-
-/// Roll every workspace's activity up into the shared window's (Mac
-/// `WorkspaceHost.refreshWindowActivity`, T3186). Called on every activity
-/// change of a workspace, parked or not, and whenever membership or the one on
-/// show changes. Logs a move, the oracle for single-window-mode.ps1.
-pub fn refreshWindowActivity(self: *App) void {
-    const rolled = self.workspaces.rolledUpActivity(self, workspaceActivity);
-    if (rolled == self.window_activity) return;
-    self.window_activity = rolled;
-    log.info("window activity rolled up state={s} workspaces={d}", .{ @tagName(rolled), self.workspaces.count() });
-}
-
-fn workspaceActivity(_: *App, w: *Window) workspace_host.Activity {
-    return switch (w.activityAggregate()) {
-        .idle => .idle,
-        .busy => .busy,
-        .needs_input => .needs_input,
-    };
-}
-
-/// What closing a workspace does to the shared window (T3184).
-pub const WorkspaceClose = enum {
-    /// Not a single-mode workspace, or the last one: close it as a window
-    /// (its HWND is destroyed; `forgetWorkspace` then drops it).
-    as_window,
-    /// It closes without a window - it was parked, or it was on show and has
-    /// just handed the window to the one shown before it. The caller tears
-    /// the controller down without a DestroyWindow.
-    in_place,
-};
-
-/// Close a workspace (Mac `WorkspaceHost.close`, T3184). The one on show
-/// hands the window to the workspace shown before it, which adopts it at
-/// once - the same HWND, so the window never blinks; a parked one closes in
-/// place. Decided and carried out before the closing controller tears down,
-/// so the adopter is on show by the time its panes go.
-pub fn closeWorkspace(self: *App, window: *Window) WorkspaceClose {
-    if (!self.workspaces.manages(window)) return .as_window;
-    switch (self.workspaces.close(window)) {
-        .not_managed, .close_window => return .as_window,
-        .in_place => {
-            log.info("workspace closed in place name={s}", .{window.ipc_name orelse "?"});
-            self.refreshWindowActivity();
-            return .in_place;
-        },
-        .hand_to => |next| {
-            const park = self.parkHost() orelse return .in_place;
-            if (window.surrenderWindow(park)) |given| {
-                next.adoptWindow(given.hwnd, given.bound, window.desk_variant);
-                PaneSidebar.refreshScopes(self.windows.items, null);
-                log.info("workspace close handed the window to name={s}", .{next.ipc_name orelse "?"});
-            } else if (next.hwnd == null) {
-                // The one on show had no window to give: the next one loads
-                // its own rather than staying parked under nothing.
-                next.promoteToOwnWindow() catch |err| log.warn("workspace promotion failed err={}", .{err});
-            }
-            self.refreshWindowActivity();
-            return .in_place;
-        },
-    }
-}
-
-/// A workspace whose last pane went while it was parked (T3184): nothing can
-/// post it a WM_CLOSE, so it closes on the next loop turn - not from inside
-/// the tree edit that emptied it.
-pub fn closeParkedWorkspaceLater(self: *App, window: *Window) void {
-    if (!self.forceCloseDeferred(.{ .window = window, .pane = null }))
-        log.warn("parked workspace close could not be queued", .{});
-}
-
-/// A window leaving `windows` leaves the workspaces too (T3191). When it
-/// held the shared window and others are still open, the most recently shown
-/// one loads a window of its own (Mac `windowDidClose`), so the app never
-/// sits with workspaces and nothing on screen.
-pub fn forgetWorkspace(self: *App, window: *Window) void {
-    if (!self.workspaces.manages(window)) return;
-    defer self.refreshWindowActivity();
-    const next = self.workspaces.windowDidClose(window, false) orelse return;
-    if (next.hwnd != null) return;
-    next.promoteToOwnWindow() catch |err| {
-        log.warn("workspace promotion failed err={}", .{err});
-        return;
-    };
-    self.workspaces.didLoadWindow(next);
-}
-
-/// The same, STOPPING before the first tab: a tracked, empty window waiting for
-/// a pane to be put in it.
-///
-/// Split out for cross-window pane relocation (T1538), which has the pane
-/// already — it is the live one being carried out of another window, with its
-/// process and its agent session — and must NOT open a shell that would be torn
-/// down a millisecond later. Every caller other than the pop-out is
-/// `createWindow` above, which adds the tab and is the only shape the rest of
-/// the app uses.
-///
-/// The window is SHOWN by `insertPaneAsTabAt` when its first tab arrives, so an
-/// empty one is never on screen; a caller that fails to fill it must take it
-/// back off `self.windows` and tear it down.
-pub fn createEmptyWindow(self: *App, opts: Window.InitOptions) !*Window {
-    const alloc = self.core_app.alloc;
-    const window = try alloc.create(Window);
-    errdefer alloc.destroy(window);
-    if (!opts.is_quick_terminal) self.relatchWindowModeIfIdle();
-    var init_opts = opts;
-    init_opts.parked = self.workspaceStartsParked(opts);
-    try window.init(self, init_opts);
-    errdefer window.deinit();
-    if (window_mode.isSingle() and !opts.is_quick_terminal) {
-        try self.workspaces.admit(alloc, window, init_opts.parked);
-        if (!init_opts.parked) self.workspaces.didLoadWindow(window);
-    }
-    errdefer _ = self.workspaces.windowDidClose(window, true);
-
-    // Session persistence (T89d): route a fresh LOCAL window's surfaces through
-    // the local agent so their processes survive this app (quit/crash/upgrade)
-    // and can be re-attached (T89f). Only for a NON-remote window (a
-    // `+new-remote-window` carries `surface_overrides.remote`, and its
-    // tabs/splits inherit that cross-machine connection instead). Bounded +
-    // non-fatal: a broken/unspawnable agent yields null and the window opens as
-    // plain exec surfaces (`buildRemoteInherit` returns null → local ConPTY).
-    // A CROSS-MACHINE remote window carries a `.remote` override with
-    // `local_agent = false`; its tabs/splits inherit that connection, so it must
-    // NOT also get a local agent. A LOCAL-agent first-pane override (T99, the
-    // IPC `+new-window` path) has `local_agent = true` and does NOT count as
-    // remote here — the window still needs `local_agent_conn` set so its later
-    // tabs/splits inherit the same agent via `buildRemoteInherit`.
-    const is_remote = if (opts.surface_overrides) |ov|
-        (ov.remote != null and !ov.remote.?.local_agent)
-    else
-        false;
-    if (!is_remote and self.config.@"session-persistence") {
-        window.local_agent_conn = self.local_agent.sharedConnection();
-        // T1693: no connection because the agent FAILED to start (this resolve,
-        // or one in the cooldown before it) - the window's shells will not
-        // survive a restart, and its first pane says so instead of passing for
-        // a persisted one. Every other reason for null gets nothing here.
-        if (window.local_agent_conn == null) {
-            if (self.local_agent.failedStartCause()) |f| {
-                window.pending_persistence_notice =
-                    persistence_notice.bannerFor(persistence_notice.causeFromTag(@tagName(f)));
-                if (window.pending_persistence_notice != null) log.warn(
-                    "window opened without session persistence: the session agent {s}",
-                    .{@tagName(f)},
-                );
-            }
-        }
-    }
-
-    try self.windows.append(alloc, window);
-    // A new window may be the first anybody can see (T2991).
-    self.armVisibilityPoll();
-    return window;
-}
-
-/// Is `window` still one of ours?
-///
-/// Asked by anything holding a `*Window` across time it does not control
-/// (T1538: a pane drag records the window under the pointer and commits into
-/// it when the button comes up, and that window can close in between). Pointer
-/// identity is the whole test — a freed Window's slot is gone from this list
-/// before its memory is reused.
-pub fn hasWindow(self: *const App, window: *const Window) bool {
-    for (self.windows.items) |w| {
-        if (w == window) return true;
-    }
-    return false;
-}
-
-/// The live window a pane drop's `WindowRef` (its HWND) names, or null once
-/// it has gone (T2449: a rail tile's window need not be a drop candidate).
-pub fn windowByDropRef(self: *const App, ref: u64) ?*Window {
-    if (ref == 0) return null;
-    for (self.windows.items) |w| {
-        const h = w.hwnd orelse continue;
-        if (@intFromPtr(h) == ref) return w;
-    }
-    return null;
-}
-
-/// Cancel whichever window's pane drag is live (T1844). One drag at a time
-/// exists - it holds the mouse capture - so the first one found is it.
-fn cancelPaneDrag(self: *App) bool {
-    for (self.windows.items) |w| {
-        if (w.cancelPaneDrag()) return true;
-        // A window or group held in a sidebar's all-windows list (T2337).
-        if (w.sidebar) |sb| if (sb.cancelItemDrag()) return true;
-    }
-    return false;
-}
-
-/// Tear down a window from `createEmptyWindow` that never got its pane.
-///
-/// Not `Window.close`: that path marks every session in the window CLOSE, and
-/// this window has no panes at all — the pane it was made for is still in the
-/// window it came from. Nothing was ever shown, either, so there is no close
-/// animation or confirmation to run.
-pub fn discardEmptyWindow(self: *App, window: *Window) void {
-    _ = self.workspaces.windowDidClose(window, true);
-    for (self.windows.items, 0..) |w, i| {
-        if (w != window) continue;
-        _ = self.windows.orderedRemove(i);
-        break;
-    }
-    window.deinit();
-    self.core_app.alloc.destroy(window);
-}
 
 /// Options for opening a remote-machine window (the shared open path below).
 /// All string values are REMOTE-native and forwarded verbatim in the agent
