@@ -182,7 +182,7 @@ const orphanEnvMs = App.orphanEnvMs;
 const updateMode = App.updateMode;
 
 // -----------------------------------------------------------------------
-// Update Checker (first half; the rest is in App.zig)
+// Update Checker (first half; the rest is in app_update_apply.zig)
 // -----------------------------------------------------------------------
 
 /// GitHub releases-list API URL for this fork (newest-first). The update
