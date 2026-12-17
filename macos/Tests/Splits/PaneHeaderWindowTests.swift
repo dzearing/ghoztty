@@ -417,4 +417,59 @@ struct PaneHeaderWindowTests {
         #expect(PaneHeaderText.abbreviatingHome(NSHomeDirectory() + "/git/x") == "~/git/x")
         #expect(PaneHeaderText.abbreviatingHome("/tmp") == "/tmp")
     }
+
+    // MARK: Glides
+
+    static func bands(in view: NSView) -> [PaneHeaderMarkerView] {
+        ((view as? PaneHeaderMarkerView).map { v -> [PaneHeaderMarkerView] in
+            if case .band = v.role { return [v] } else { return [] }
+        } ?? []) + view.subviews.flatMap { bands(in: $0) }
+    }
+
+    /// The header is the card's: it spans the card at every step of a glide.
+    /// It was held at the content's size, so the pane sidebar collapsing
+    /// (the grid widening) left every header short of its growing card until
+    /// the glide was over, and expanding it cut the header's buttons off.
+    @Test(arguments: [false, true])
+    func theHeaderSpansItsCardThroughASidebarGlide(_ expanding: Bool) async throws {
+        let app = try Self.app()
+        let panes = [Self.terminalPane(app), Self.terminalPane(app)]
+        var tree = SplitTree<PaneView>(view: panes[0])
+        tree = try tree.inserting(view: panes[1], at: panes[0], direction: .right)
+        tree = SplitTree(root: tree.root?.equalize(), zoomed: nil, stashed: [])
+        let controller = try await Self.open(tree)
+        let window = try #require(controller.window)
+        WindowInUse.setInUseForTesting(window, true)
+        let state = controller.paneSidebarState
+        let (wasHidden, wasExpanded) = (state.isHidden, state.isExpanded)
+        defer {
+            state.isHidden = wasHidden
+            state.isExpanded = wasExpanded
+            controller.close()
+        }
+        state.isHidden = false
+        controller.setPaneSidebarExpanded(!expanding)
+        await Self.settle(1.0)
+
+        controller.setPaneSidebarExpanded(expanding)
+        var worst: CGFloat = 0, samples = 0, moved = false
+        let start = panes.map { Self.card(of: $0).width }
+        let deadline = Date().addingTimeInterval(0.6)
+        while Date() < deadline {
+            await Self.settle(0.008)
+            for (i, pane) in panes.enumerated() {
+                let card = Self.card(of: pane)
+                if abs(card.width - start[i]) >= 1 { moved = true }
+                guard let band = Self.bands(in: window.contentView!).first(where: {
+                    if case .band(let place) = $0.role { return place == pane.id } else { return false }
+                }) else { continue }
+                let header = band.convert(band.bounds, to: nil)
+                worst = max(worst, abs(header.width - card.width), abs(header.minX - card.minX))
+                samples += 1
+            }
+        }
+        #expect(moved, "the cards glided")
+        #expect(samples > 10)
+        #expect(worst < 1.5, "the header was \(worst)pt off its card mid-glide")
+    }
 }

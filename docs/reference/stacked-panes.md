@@ -116,6 +116,18 @@ pane sidebar, `ghoztty://focus/…` all just focus the pane, and the row follows
   staying in tree order left to right. A strip click restores just that pane,
   sharing the space evenly; a pane on the far edge minimizes only when there
   is no room for one more.
+- **Focus never changes another pane's collapse.** Putting the caret in a
+  pane may bring THAT pane out of its strip, and nothing else: no other pane
+  of any row is minimized or brought out by it. A row slides only for the
+  focused pane (rank 0) or a featured one (below 0) that it holds off show
+  (`PaneLayout.stickyRun`); a row the caret is not in keeps its run. It used
+  to slide to show its own most recently focused pane, so after a side pane
+  had made its caller a strip (below), focusing any pane in another row —
+  a click, `goto_split`, `+… --focus`, the window becoming key, a workspace
+  switch — brought the caller back out and sent the side pane into a strip.
+  Tests: `FocusKeepsCollapsedTests` (a blade above a pane, by restack and by
+  header double-click, and a side pane's row; every focus path, both window
+  modes), `stickyRunSlidesOnlyForTheFocusedPane`.
 - **Focusing a pane already on show never moves anything.** The run sticks
   (`PaneLayout.stickyRun`, from the run last laid out,
   `PaneStackState.shownRun`), and a strip brought forward slides it only as
@@ -155,8 +167,10 @@ row has no room for every pane. Other panes minimize to make room; when even
 that is not enough the CALLER becomes the strip — and **keeps the caret**.
 (Previously, in a window with room for two cards but not three, ~640–950pt, the
 new pane was born a strip nobody saw.) The feature ends with the next focus
-change. Set by `newViewerSplit`, and by `newTerminalSplit` / `newSplit` when
-`focus` is false. Tests: `aSidePaneOpenedWithoutFocusComesOnShow`,
+change, and the row stays as the feature left it: the caller is still a
+strip after the caret goes elsewhere, until the user brings it out (focus
+never changes another pane's collapse, above). Set by `newViewerSplit`, and by
+`newTerminalSplit` / `newSplit` when `focus` is false. Tests: `aSidePaneOpenedWithoutFocusComesOnShow`,
 `aSidePaneInARowWithRoomForOneTakesItAndTheCallerKeepsTheCaret`,
 `aSidePaneOpenedWhileTheWindowIsCoveredIsThereWhenUncovered`.
 
