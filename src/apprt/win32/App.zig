@@ -220,6 +220,10 @@ pub const log = std.log.scoped(.win32);
 //   build check, restart and the hand-off quit, the quit deadline, reopen /
 //   crash / failure announcements, tray balloons, and the latest-release
 //   fetch.
+// - app_notices.zig (T3461): the run* process entry points main reaches as
+//   apprt decls (relaunch guard, update applier, installer steps, hostile-job
+//   escape, URL-scheme activation), the quit timer, desktop notifications,
+//   the long-unattached session notification and the palette history.
 
 const app_lifecycle = @import("app_lifecycle.zig");
 pub const warmMachineCache = app_lifecycle.warmMachineCache;
@@ -604,6 +608,35 @@ pub const fetchLatestWinRelease = app_update_apply.fetchLatestWinRelease;
 pub const queryHeaderUtf8 = app_update_apply.queryHeaderUtf8;
 pub const releaseFromFeed = app_update_apply.releaseFromFeed;
 
+const app_notices = @import("app_notices.zig");
+pub const runRelaunchGuard = app_notices.runRelaunchGuard;
+pub const runUpdateApplier = app_notices.runUpdateApplier;
+pub const runInstallPrepare = app_notices.runInstallPrepare;
+pub const runInstallMaintenance = app_notices.runInstallMaintenance;
+pub const runInstallRestart = app_notices.runInstallRestart;
+pub const escapeHostileJobAtStartup = app_notices.escapeHostileJobAtStartup;
+pub const runUrlSchemeActivation = app_notices.runUrlSchemeActivation;
+pub const handleUrlSchemeLink = app_notices.handleUrlSchemeLink;
+pub const startQuitTimer = app_notices.startQuitTimer;
+pub const stopQuitTimer = app_notices.stopQuitTimer;
+pub const showDesktopNotification = app_notices.showDesktopNotification;
+pub const showLaunchHandoffNotice = app_notices.showLaunchHandoffNotice;
+pub const showDesktopNotificationText = app_notices.showDesktopNotificationText;
+pub const OrphanRosterResult = app_notices.OrphanRosterResult;
+pub const orphan_rpc_timeout_ns = app_notices.orphan_rpc_timeout_ns;
+pub const orphanEnvMs = app_notices.orphanEnvMs;
+pub const orphanCheckIntervalMs = app_notices.orphanCheckIntervalMs;
+pub const startOrphanCheck = app_notices.startOrphanCheck;
+pub const orphanCheckWorker = app_notices.orphanCheckWorker;
+pub const onOrphanRoster = app_notices.onOrphanRoster;
+pub const OrphanStamps = app_notices.OrphanStamps;
+pub const orphanStampsPath = app_notices.orphanStampsPath;
+pub const loadOrphanStamps = app_notices.loadOrphanStamps;
+pub const saveOrphanStamps = app_notices.saveOrphanStamps;
+pub const paletteHistoryPath = app_notices.paletteHistoryPath;
+pub const paletteHistory = app_notices.paletteHistory;
+pub const recordPaletteUse = app_notices.recordPaletteUse;
+
 // (end of split modules)
 
 /// OpenGL draws happen on the renderer thread, not the app thread.
@@ -655,7 +688,7 @@ pub const WM_APP_REAP_SURFACE: u32 = w32.WM_APP + 26;
 /// The GUI thread evaluates the roster and may show the forgotten-session
 /// balloon. (+27..+32 are taken — see MachineConnectionPool / SessionCpuProbe /
 /// AgentIntegration / AgentIntegrationsDialog. +34 is ShareMachineRow's.)
-const WM_APP_ORPHAN_ROSTER: u32 = w32.WM_APP + 33;
+pub const WM_APP_ORPHAN_ROSTER: u32 = w32.WM_APP + 33;
 
 /// Posted to `msg_hwnd` by `closeTabsQuietly` (T2298): close the window tabs
 /// a sidebar header's x named, from the top of the loop rather than inside
@@ -694,7 +727,7 @@ const CONFIG_RELOAD_TIMER_ID: usize = msg_timer.config_reload;
 pub const max_agent_upgrade_attempts: u8 = 2;
 
 /// Timer ID for the quit-after-last-window-closed delay.
-const QUIT_TIMER_ID: usize = msg_timer.quit;
+pub const QUIT_TIMER_ID: usize = msg_timer.quit;
 
 /// Timer ID (on `msg_hwnd`) for the debounced session-layout manifest write
 /// (T89f). `markLayoutDirty` (re)arms it; a mutation storm collapses into one
@@ -3016,543 +3049,8 @@ fn keyToVk(key: @import("../../input/key.zig").Key) ?u32 {
 // app_update_check.zig (T3459); the second half (apply, auto-apply, stale
 // build, restart, reopen announcements, tray balloons, latest-release fetch)
 // in app_update_apply.zig (T3460). The applier and installer entry points
-// below stay here: main reaches them as decls on the apprt.
-
-/// Was this process started as the agent-refresh relaunch guard (T421)? If so,
-/// run it and hand `main` the exit code — a guard never becomes a terminal.
-///
-/// A DECL on the apprt so `main_ghostty.zig` reaches it the same way it reaches
-/// `startQuitTimer`, instead of importing a win32 module directly.
-pub fn runRelaunchGuard(alloc: Allocator) ?u8 {
-    return relaunch_guard.runFromEnv(alloc);
-}
-
-/// Was this process started as the update applier (T1178)? If so, run it and
-/// hand `main` the exit code — an applier never becomes a terminal. It is a
-/// COPY of ghoztty.exe living in the staging directory, precisely so the
-/// installed exe it is about to replace is not open.
-///
-/// A DECL on the apprt for the same reason `runRelaunchGuard` is one.
-pub fn runUpdateApplier(alloc: Allocator) ?u8 {
-    // The side-by-side install step (T4118), debug-only until its app wiring
-    // lands; null on every ordinary start.
-    if (update_sbs.runFromEnv(alloc)) |code| return code;
-    // The MSI-to-side-by-side migration's debug entry (T4164); the update
-    // path calls `msi_migrate.migrate` itself (T4165).
-    if (msi_migrate.runFromEnv(alloc)) |code| return code;
-    return update_install.runFromEnv(alloc);
-}
-
-/// Was this process started as an installer prepare step (T1207)? If so, run
-/// it and hand `main` the exit code — a prepare step never becomes a terminal.
-/// msiexec runs it out of INSTALLDIR immediately before the Restart Manager is
-/// asked who holds the files being replaced, so that the answer does not
-/// include the processes owning the user's live shells.
-///
-/// A DECL on the apprt for the same reason `runRelaunchGuard` is one.
-pub fn runInstallPrepare(alloc: Allocator) ?u8 {
-    return install_prepare.runFromArgs(alloc);
-}
-
-/// Was this process started as the installer's maintenance prompt (T1291)? If
-/// so, ask and hand `main` the exit code — a prompt never becomes a terminal.
-/// msiexec runs it out of INSTALLDIR when the SAME version is already
-/// installed, which is the case that used to end with the installer vanishing
-/// without a word. The Cancel answer never comes back here: it leaves the
-/// process with 1602, which is wider than the `u8` `main` exits with.
-///
-/// A DECL on the apprt for the same reason `runRelaunchGuard` is one.
-pub fn runInstallMaintenance(alloc: Allocator) ?u8 {
-    return install_maintenance.runFromArgs(alloc);
-}
-
-/// Was this process started as the installer's RESTART OFFER (T1352)? If so,
-/// make the offer and hand `main` the exit code — an offer never becomes a
-/// terminal. msiexec runs it out of INSTALLDIR after the files have been
-/// replaced, because the exe it has just written is the only process on the box
-/// guaranteed to contain code new enough to say that the windows on screen are
-/// running the old build.
-///
-/// A DECL on the apprt for the same reason `runRelaunchGuard` is one.
-pub fn runInstallRestart(alloc: Allocator) ?u8 {
-    return install_restart.runFromArgs(alloc);
-}
-
-/// T675: is this process inside a kill-on-close job it does not own — the
-/// agent's PTY job, when the app is launched from inside a pane? If so,
-/// respawn outside it and tell `main` to exit: the escaped twin is THE app,
-/// and this jailed one must not create a single window. Without this, the
-/// destructive agent refresh tears the app down mid-kill (T268's mechanism).
-///
-/// A DECL on the apprt for the same reason as `runRelaunchGuard`:
-/// `main_ghostty` reaches it without importing a win32 module directly.
-pub fn escapeHostileJobAtStartup(alloc: Allocator) bool {
-    return job_escape.escapeAtStartup(alloc);
-}
-
-/// Was this process launched BY a `ghoztty://` link (T695)? If so, focus what
-/// the link names and hand `main` the exit code — an activation never becomes a
-/// terminal, and in particular never forwards a `new-window` to the running
-/// instance the way an ordinary second launch does.
-///
-/// A DECL on the apprt for the same reason as `runRelaunchGuard`: `main_ghostty`
-/// reaches it without importing a win32 module directly.
-pub fn runUrlSchemeActivation(alloc: Allocator) ?u8 {
-    return url_scheme.runActivation(alloc);
-}
-
-/// Focus what a `ghoztty://` link clicked INSIDE Ghoztty names — a banner link,
-/// a viewer page's link or popup. Handled in process so it always means "this
-/// app" rather than "whichever build registered the scheme", which is what lets
-/// a generated document hardcode `ghoztty://` and still work in a debug build.
-pub fn handleUrlSchemeLink(
-    self: *App,
-    owner: ?w32.HWND,
-    scale: f32,
-    url: []const u8,
-) bool {
-    return url_scheme.handleInApp(self, owner, scale, url);
-}
-
-/// Start the quit timer. Called when the last surface closes.
-pub fn startQuitTimer(self: *App) void {
-    // Cancel any existing timer first.
-    self.stopQuitTimer();
-
-    // A destructive agent refresh is in flight (T229): the window list is
-    // empty or half-built ON PURPOSE and is about to be rebuilt, so this is not
-    // "the user closed the last window". `endAgentRefresh` re-asks once the
-    // rebuild has settled.
-    if (self.agent_refresh_depth > 0) {
-        log.info("quit timer suppressed: a destructive agent refresh is in progress", .{});
-        return;
-    }
-
-    // Check if we should quit at all.
-    if (!self.config.@"quit-after-last-window-closed") return;
-
-    // If a delay is configured, start a Win32 timer.
-    if (self.config.@"quit-after-last-window-closed-delay") |v| {
-        const ms = v.asMilliseconds();
-        if (self.msg_hwnd) |hwnd| {
-            _ = w32.SetTimer(hwnd, QUIT_TIMER_ID, ms, null);
-            self.quit_timer_state = .active;
-        }
-    } else {
-        // No delay — quit immediately.
-        self.quit_timer_state = .expired;
-        self.quit_requested = true;
-        w32.PostQuitMessage(0);
-    }
-}
-
-/// Cancel the quit timer. Called when a new surface opens.
-pub fn stopQuitTimer(self: *App) void {
-    switch (self.quit_timer_state) {
-        .off => {},
-        .expired => {
-            self.quit_timer_state = .off;
-            // Reset quit_requested. The WM_QUIT posted by startQuitTimer's
-            // no-delay path can't be removed from the queue (it's a flag,
-            // not a real message). Instead, the message loop checks
-            // quit_requested when GetMessageW returns 0 — if false, it
-            // ignores the spurious WM_QUIT and continues. This handles
-            // the normal startup sequence: main_ghostty calls
-            // startQuitTimer() before any surfaces exist, then run()
-            // creates the first surface which triggers stopQuitTimer().
-            self.quit_requested = false;
-        },
-        .active => {
-            if (self.msg_hwnd) |hwnd| {
-                _ = w32.KillTimer(hwnd, QUIT_TIMER_ID);
-            }
-            self.quit_timer_state = .off;
-        },
-    }
-}
-
-/// Show a Windows balloon notification via Shell_NotifyIconW.
-/// Creates a temporary tray icon, shows the balloon, then removes
-/// the icon after a short delay.
-pub fn showDesktopNotification(
-    self: *App,
-    target: apprt.Target,
-    value: apprt.Action.Value(.desktop_notification),
-) void {
-    // Remember the originating surface so a balloon click can focus it.
-    self.notif_desktop_surface_id = switch (target) {
-        .app => 0,
-        .surface => |core_surface| core_surface.id,
-    };
-    self.showDesktopNotificationText(value.title, value.body);
-}
-
-/// Tell the user that the window they just got belongs to a DIFFERENT build
-/// than the one they started (T1022). A balloon rather than a dialog: the
-/// window is already open and usable, so this is information, not a decision —
-/// and a modal here would block the launch the user is watching for.
-///
-/// Text is bounded by `ipc_handoff.mismatchNotice`, which sizes the body for
-/// `szInfo`; the copies below are the same ones every other notification makes.
-pub fn showLaunchHandoffNotice(self: *App, title: []const u8, body: []const u8) void {
-    self.showDesktopNotificationText(title, body);
-}
-
-/// Show a desktop toast with the given title/body via the tray icon. The
-/// balloon click is delivered as WM_APP_TRAY (NIF_MESSAGE) and focuses the
-/// surface stored in notif_desktop_surface_id, mirroring macOS/GTK where
-/// clicking a notification presents the originating surface.
-pub fn showDesktopNotificationText(self: *App, title: []const u8, body: []const u8) void {
-    const hwnd = self.msg_hwnd orelse return;
-
-    var nid: w32.NOTIFYICONDATAW = std.mem.zeroes(w32.NOTIFYICONDATAW);
-    nid.cbSize = @sizeOf(w32.NOTIFYICONDATAW);
-    nid.hWnd = hwnd;
-    nid.uID = NOTIF_DESKTOP_UID;
-    // NIF_INFO (the balloon itself) is added only after NIM_SETVERSION below.
-    nid.uFlags = w32.NIF_ICON | w32.NIF_TIP | w32.NIF_MESSAGE;
-    nid.uCallbackMessage = WM_APP_TRAY;
-    nid.hIcon = w32.LoadIconW(self.hinstance, w32.IDI_GHOSTTY) orelse w32.LoadIconW(null, w32.IDI_APPLICATION);
-    nid.dwInfoFlags = w32.NIIF_INFO;
-    nid.uVersion_or_uTimeout = 5000; // 5 second timeout
-
-    // Copy title (UTF-8 → UTF-16LE)
-    const title_z = title;
-    var title_len = std.unicode.utf8ToUtf16Le(&nid.szInfoTitle, title_z) catch 0;
-    if (title_len >= nid.szInfoTitle.len) title_len = nid.szInfoTitle.len - 1;
-    nid.szInfoTitle[title_len] = 0;
-
-    // Copy body (UTF-8 → UTF-16LE)
-    const body_z = body;
-    var body_len = std.unicode.utf8ToUtf16Le(&nid.szInfo, body_z) catch 0;
-    if (body_len >= nid.szInfo.len) body_len = nid.szInfo.len - 1;
-    nid.szInfo[body_len] = 0;
-
-    // Tooltip
-    const tip = std.unicode.utf8ToUtf16LeStringLiteral("Ghoztty");
-    @memcpy(nid.szTip[0..tip.len], tip);
-    nid.szTip[tip.len] = 0;
-
-    // Add the icon, register the version, then show the balloon (the icon is
-    // removed by the timer below). The order is the point: the version must be
-    // set before the balloon exists, or the click that dismisses it is handled
-    // under the shell's default (Windows 95) behavior and never reaches
-    // WM_APP_TRAY — which is what made click-to-focus dead code until T448.
-    const added = w32.Shell_NotifyIconW(w32.NIM_ADD, &nid) != 0;
-    setNotifyIconVersion(hwnd, NOTIF_DESKTOP_UID, added);
-    nid.uFlags |= w32.NIF_INFO;
-    _ = w32.Shell_NotifyIconW(w32.NIM_MODIFY, &nid);
-
-    // Schedule icon removal via a timer (distinct from the update
-    // notification's timer so the two don't trample each other).
-    _ = w32.SetTimer(hwnd, NOTIF_DESKTOP_TIMER_ID, 6000, null);
-}
-
-// -----------------------------------------------------------------------
-// Long-unattached session notification (T534)
-// -----------------------------------------------------------------------
-//
-// The agent keeps a pinned live session FOREVER once nothing shows it — that
-// keep-forever default is the contract (D18: never silently reap) — so
-// discovery is the app's job: a periodic check reads the local roster, and a
-// session continuously unattached past a generous threshold earns one tray
-// balloon naming it. Clicking the balloon opens the machine chooser, where the
-// T520 "not in any window" badge marks the session and Resume / Kill already
-// live; ignoring or dismissing it IS "Keep" — a per-episode stamp keeps that
-// episode quiet for a long while, and only an ATTACH (which resets the agent's
-// clock) starts a new episode. Policy is pure in `orphan_notify.zig`.
-
-/// Heap box a finished orphan-check worker posts back to the GUI thread.
-const OrphanRosterResult = struct {
-    alloc: Allocator,
-    roster: ?remote_connection.OwnedSessions,
-
-    fn destroy(self: *OrphanRosterResult) void {
-        if (self.roster) |*r| r.deinit();
-        const alloc = self.alloc;
-        alloc.destroy(self);
-    }
-};
-
-/// Bounded worker-side RPC budget; a wedged agent costs one missed check, not
-/// a parked thread per tick (the inflight flag holds until the reply lands).
-const orphan_rpc_timeout_ns: u64 = 5 * std.time.ns_per_s;
-
-/// Debug-only cadence/threshold override (acceptance seam). Release builds run
-/// the hard-coded policy — D18 ruled out config knobs, and these are not
-/// knobs: they exist so a test can watch a "24 hours later" story in seconds.
-///
-/// Named for the check it was written for; the update re-check (T1171) uses it
-/// too, for exactly the same reason and under the same debug-only rule.
-pub fn orphanEnvMs(alloc: Allocator, name: []const u8, default_val: i64) i64 {
-    if (comptime !build_config.is_debug) return default_val;
-    const v = std.process.getEnvVarOwned(alloc, name) catch return default_val;
-    defer alloc.free(v);
-    const parsed = std.fmt.parseInt(i64, std.mem.trim(u8, v, " \t\r\n"), 10) catch return default_val;
-    return if (parsed > 0) parsed else default_val;
-}
-
-fn orphanCheckIntervalMs(self: *App) u32 {
-    const v = orphanEnvMs(
-        self.core_app.alloc,
-        "GHOZTTY_ORPHAN_CHECK_MS",
-        orphan_notify.default_check_interval_ms,
-    );
-    return @intCast(std.math.clamp(v, 500, std.math.maxInt(u32)));
-}
-
-/// Kick one background read of the local agent's roster for the check. Never
-/// spawns an agent — a notifier must not start a daemon any more than browsing
-/// does (SessionRoster's rule) — and never blocks the GUI thread.
-fn startOrphanCheck(self: *App) void {
-    if (self.orphan_check_inflight) return;
-    const hwnd = self.msg_hwnd orelse return;
-    const alloc = self.core_app.alloc;
-    const res = alloc.create(OrphanRosterResult) catch return;
-    res.* = .{ .alloc = alloc, .roster = null };
-    self.orphan_check_inflight = true;
-    // T1589: LIVE, not warm — the worker's fallback (a probe dial of the
-    // running agent) is strictly better than a link that answers nothing, and
-    // handing it the wedged one means every check interval costs a full timeout
-    // on a background thread for a roster it never gets.
-    const warm = self.local_agent.sharedConnectionIfLive();
-    const thread = std.Thread.spawn(thread_stack.config, orphanCheckWorker, .{ res, hwnd, warm }) catch {
-        self.orphan_check_inflight = false;
-        res.destroy();
-        return;
-    };
-    thread.detach();
-}
-
-fn orphanCheckWorker(
-    res: *OrphanRosterResult,
-    hwnd: w32.HWND,
-    warm: ?*remote_connection.Connection,
-) void {
-    var probe: ?tcp_dial.Dialed = null;
-    const conn: ?*remote_connection.Connection = warm orelse blk: {
-        probe = LocalAgent.dialProbe(res.alloc);
-        break :blk if (probe) |p| p.conn else null;
-    };
-    defer if (probe) |*p| p.deinit();
-
-    if (conn) |c| {
-        res.roster = c.requestSessions(orphan_rpc_timeout_ns) catch |err| r: {
-            log.debug("orphan check: LIST_SESSIONS failed err={}", .{err});
-            break :r null;
-        };
-    }
-    if (w32.PostMessageW(hwnd, WM_APP_ORPHAN_ROSTER, @intFromPtr(res), 0) == 0) {
-        // The app is going away; nothing will ever collect this.
-        res.destroy();
-    }
-}
-
-/// GUI thread: a roster landed — decide whether anything deserves a balloon.
-/// The ORACLE LINE is printed before the shell is asked to show anything: on a
-/// desktop with no notification area (a background test desktop) the decision
-/// still happened and is still observable.
-fn onOrphanRoster(self: *App, res: *OrphanRosterResult) void {
-    self.orphan_check_inflight = false;
-    defer res.destroy();
-    const roster = res.roster orelse return;
-    const alloc = self.core_app.alloc;
-
-    var rows = alloc.alloc(orphan_notify.Row, roster.sessions.len) catch return;
-    defer alloc.free(rows);
-    for (roster.sessions, 0..) |s, i| rows[i] = .{
-        .id = s.id,
-        .alive = s.alive,
-        .attached = s.attached,
-        .unattached_since = s.unattached_since,
-    };
-
-    // The agent is local, so its clock and ours are the same wall clock.
-    const now_ms = std.time.milliTimestamp();
-    const notify_after = orphanEnvMs(
-        alloc,
-        "GHOZTTY_ORPHAN_NOTIFY_AFTER_MS",
-        orphan_notify.default_notify_after_ms,
-    );
-    const renotify_after = orphanEnvMs(
-        alloc,
-        "GHOZTTY_ORPHAN_RENOTIFY_MS",
-        orphan_notify.default_renotify_after_ms,
-    );
-
-    var stamps = loadOrphanStamps(alloc);
-    defer stamps.deinit();
-
-    const d = orphan_notify.decide(rows, stamps.value, now_ms, notify_after, renotify_after);
-    const idx = d.announce orelse return;
-    const s = roster.sessions[idx];
-    const since = s.unattached_since orelse return;
-
-    // The acceptance oracle: the decision, said before any shell call.
-    log.info(
-        "orphan notify: session={s} unattached_for_ms={d} eligible={d} cwd={s}",
-        .{ s.id, now_ms - since, d.eligible, s.cwd orelse "-" },
-    );
-
-    // Stamp FIRST — this is what "Keep" means: once told, this episode stays
-    // quiet for a long while regardless of what the shell did with the
-    // balloon. Existing stamps for sessions the agent no longer lists are
-    // pruned so the file cannot grow without bound.
-    var keep: std.ArrayListUnmanaged(orphan_notify.Stamp) = .empty;
-    defer keep.deinit(alloc);
-    keep.append(alloc, .{
-        .id = s.id,
-        .unattached_since = since,
-        .notified_at = now_ms,
-    }) catch return;
-    for (stamps.value) |st| {
-        if (std.mem.eql(u8, st.id, s.id)) continue;
-        const still = for (roster.sessions) |r2| {
-            if (std.mem.eql(u8, r2.id, st.id)) break true;
-        } else false;
-        if (still) keep.append(alloc, st) catch {};
-    }
-    saveOrphanStamps(alloc, keep.items);
-
-    var body_buf: [256]u8 = undefined;
-    const body = orphan_notify.formatBody(&body_buf, s.cwd, s.argv, now_ms - since, d.eligible - 1);
-    _ = self.showTrayBalloon(
-        NOTIF_ORPHAN_UID,
-        NOTIF_ORPHAN_TIMER_ID,
-        "A terminal session is still running",
-        body,
-    );
-}
-
-/// The loaded stamp file, holding its JSON arena alive as long as the slice is
-/// read. Any failure at all loads as "no stamps" — worst case the user hears
-/// about an episode once more, never an error dialog.
-const OrphanStamps = struct {
-    parsed: ?std.json.Parsed(orphan_notify.StampFile),
-    value: []const orphan_notify.Stamp,
-
-    fn deinit(self: *OrphanStamps) void {
-        if (self.parsed) |*p| p.deinit();
-        self.* = undefined;
-    }
-};
-
-/// `%LOCALAPPDATA%\ghoztty\orphan-notify[-debug].json` — the same debug-build
-/// coexistence pattern as `session_layout.layoutPath`, so a dev build never
-/// suppresses (or burns) the release app's notifications. Caller frees.
-fn orphanStampsPath(alloc: Allocator) ?[]u8 {
-    const dir = std.process.getEnvVarOwned(alloc, "LOCALAPPDATA") catch return null;
-    defer alloc.free(dir);
-    const name = if (comptime build_config.is_debug)
-        "orphan-notify-debug.json"
-    else
-        "orphan-notify.json";
-    return std.fs.path.join(alloc, &.{ dir, "ghoztty", name }) catch null;
-}
-
-fn loadOrphanStamps(alloc: Allocator) OrphanStamps {
-    const none: OrphanStamps = .{ .parsed = null, .value = &.{} };
-    const path = orphanStampsPath(alloc) orelse return none;
-    defer alloc.free(path);
-    const f = std.fs.openFileAbsolute(path, .{}) catch return none;
-    defer f.close();
-    const bytes = f.readToEndAlloc(alloc, 1024 * 1024) catch return none;
-    defer alloc.free(bytes);
-    // `.alloc_always`: the ids must be COPIES — with the default policy an
-    // unescaped string field points into `bytes`, which is freed right here,
-    // and a dangling id silently matches nothing (measured: every stamp read
-    // as "no stamp" and the balloon re-fired on every tick).
-    const parsed = std.json.parseFromSlice(orphan_notify.StampFile, alloc, bytes, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch return none;
-    return .{ .parsed = parsed, .value = parsed.value.stamps };
-}
-
-fn saveOrphanStamps(alloc: Allocator, stamps: []const orphan_notify.Stamp) void {
-    const path = orphanStampsPath(alloc) orelse return;
-    defer alloc.free(path);
-    const json = std.json.Stringify.valueAlloc(
-        alloc,
-        orphan_notify.StampFile{ .stamps = stamps },
-        .{},
-    ) catch return;
-    defer alloc.free(json);
-    if (std.fs.path.dirname(path)) |dir| std.fs.makeDirAbsolute(dir) catch {};
-    const f = std.fs.createFileAbsolute(path, .{}) catch return;
-    defer f.close();
-    f.writeAll(json) catch {};
-}
-
-// ---------------------------------------------------------------------
-// Command palette history (T891)
-// ---------------------------------------------------------------------
-
-/// `%LOCALAPPDATA%\ghoztty\palette-history[-debug].json` — the same
-/// debug-build coexistence pattern as the orphan-notify and layout stores,
-/// so a dev build never rewrites the recents of the release the user is
-/// sitting in. Caller frees.
-fn paletteHistoryPath(alloc: Allocator) ?[]u8 {
-    const dir = std.process.getEnvVarOwned(alloc, "LOCALAPPDATA") catch return null;
-    defer alloc.free(dir);
-    const name = if (comptime build_config.is_debug)
-        "palette-history-debug.json"
-    else
-        "palette-history.json";
-    return std.fs.path.join(alloc, &.{ dir, "ghoztty", name }) catch null;
-}
-
-/// The recent-command history, read from the store on first use. Every
-/// failure — no store, an unreadable one, JSON that will not parse — loads
-/// as "no recents": the palette then shows pure alphabetical order, which is
-/// the right degradation for a convenience.
-pub fn paletteHistory(self: *App) *palette_order.History {
-    if (self.palette_history_loaded) return &self.palette_history;
-    self.palette_history_loaded = true;
-
-    const alloc = self.core_app.alloc;
-    const path = paletteHistoryPath(alloc) orelse return &self.palette_history;
-    defer alloc.free(path);
-    const f = std.fs.openFileAbsolute(path, .{}) catch return &self.palette_history;
-    defer f.close();
-    const bytes = f.readToEndAlloc(alloc, 64 * 1024) catch return &self.palette_history;
-    defer alloc.free(bytes);
-    // `.alloc_always` for the same reason the orphan stamps need it: the ids
-    // are copied INTO the history value below, but the parse must not leave
-    // them pointing at `bytes`, which is freed on the way out of here.
-    const parsed = std.json.parseFromSlice(palette_order.File, alloc, bytes, .{
-        .ignore_unknown_fields = true,
-        .allocate = .alloc_always,
-    }) catch return &self.palette_history;
-    defer parsed.deinit();
-    self.palette_history = palette_order.History.fromFile(parsed.value);
-    return &self.palette_history;
-}
-
-/// Record a command's use and persist the history. Called on every palette
-/// execution, so the write is small and best-effort: a store that cannot be
-/// written costs the next launch its recents and nothing else.
-pub fn recordPaletteUse(self: *App, key: []const u8) void {
-    const history = self.paletteHistory();
-    history.record(key, std.time.timestamp());
-    if (!history.dirty) return;
-    history.clearDirty();
-
-    const alloc = self.core_app.alloc;
-    const path = paletteHistoryPath(alloc) orelse return;
-    defer alloc.free(path);
-    var stamps: [palette_order.capacity]palette_order.Stamp = undefined;
-    const json = std.json.Stringify.valueAlloc(
-        alloc,
-        palette_order.File{ .commands = history.toStamps(&stamps) },
-        .{},
-    ) catch return;
-    defer alloc.free(json);
-    if (std.fs.path.dirname(path)) |dir| std.fs.makeDirAbsolute(dir) catch {};
-    const f = std.fs.createFileAbsolute(path, .{}) catch return;
-    defer f.close();
-    f.writeAll(json) catch {};
-}
+// live in app_notices.zig (T3461) and are aliased above, so main still
+// reaches them as decls on the apprt.
 
 /// Notify the core app of a tick.
 fn tick(self: *App) void {
