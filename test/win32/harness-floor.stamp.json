@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-17T08:31:21-08:00",
-    "commit":  "8be4ddd0a5",
+    "generated":  "2026-12-17T12:28:54-08:00",
+    "commit":  "17700a72fd",
     "uncommitted":  [
-                        "test/win32/install-maintenance.ps1",
-                        "test/win32/install-prepare.ps1"
+                        "test/win32/update-click.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -670,6 +669,7 @@
                   "test/win32/update-arm-failure.ps1":  "f83ee14adcbd496ec449c338f4087397072c710e4bfca200270262c4a8737398",
                   "test/win32/update-auto-apply.ps1":  "3288154c1aae6e0f39bbfa513547dd3b1147c604086662c65d0388de911b4555",
                   "test/win32/update-check.ps1":  "7a2d23f92df22b33da2ba83417f23c006e598c2f0fe733285d6ec7c93057adaf",
+                  "test/win32/update-click.ps1":  "e9a188b2404830b7245a8ded427f7496ada72e6ab261b64080c3a763865cd004",
                   "test/win32/update-consent.ps1":  "517612970c1552db2ab81a772712b7eab145162f65f0d043e2de6df081505bf9",
                   "test/win32/update-failure-visible.ps1":  "d74635ae29d85fa767b62d2eff51f8e798eddfc1a3780a05694c94bb460d5a07",
                   "test/win32/update-graceful.ps1":  "7dc9554f8f1cc26a1f499cca63334bd21c4b08f8fedc564a90e40fc3a857c385",

@@ -82,6 +82,7 @@ const IpcHandlers = @import("IpcHandlers.zig");
 const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree;
 const update_check = @import("update_check.zig");
 const update_badge = @import("update_badge.zig");
+const update_click = @import("update_click.zig");
 const install_location = @import("install_location.zig");
 const update_apply = @import("update_apply.zig");
 const update_auto_apply = @import("update_auto_apply.zig");
@@ -1226,20 +1227,35 @@ pub fn showUpdateAnswer(
     );
 }
 
-/// The window a manual update answer hangs off: the foreground one when it is
-/// ours, the first otherwise, null when the app has no windows open.
+/// The window a manual update answer hangs off: the active one when it is
+/// ours, else the first shown un-minimized one (T4415), null with no windows.
 pub fn updateDialogOwner(self: *App) ?*Window {
     if (self.windows.items.len == 0) return null;
     // T215: the active window, not `GetForegroundWindow() == hwnd` - there is
     // no foreground window at all on a background desktop, so the bare
     // comparison would send every manual update answer to windows.items[0].
+    // T4415: and never a minimized or hidden window when a shown one exists -
+    // the dialog centers on its owner, so a minimized first window put the
+    // update question off screen. `pickOwner` is the rule (unit-tested).
     const act = w32.activation();
-    for (self.windows.items) |win| {
-        if (win.hwnd) |wh| {
-            if (window_active.isActive(act, @intFromPtr(wh))) return win;
-        }
+    var cands: [256]update_click.Candidate = undefined;
+    const n = @min(self.windows.items.len, cands.len);
+    for (self.windows.items[0..n], cands[0..n]) |win, *c| {
+        const wh = win.hwnd orelse {
+            c.* = .{ .active = false, .visible = false, .iconic = false };
+            continue;
+        };
+        c.* = .{
+            .active = window_active.isActive(act, @intFromPtr(wh)),
+            .visible = w32.IsWindowVisible(wh) != 0,
+            .iconic = w32.IsIconic(wh) != 0,
+        };
     }
-    return self.windows.items[0];
+    const win = self.windows.items[update_click.pickOwner(cands[0..n]) orelse 0];
+    if (win.hwnd) |wh| if (w32.IsIconic(wh) != 0) {
+        _ = w32.ShowWindow(wh, w32.SW_RESTORE);
+    };
+    return win;
 }
 
 /// Open the release page for the version a check found, or the releases list
@@ -1287,17 +1303,40 @@ pub fn dismissUpdate(self: *App) void {
 /// that sentence has to be said by the thing that is about to close.
 pub fn offerUpdate(self: *App) bool {
     const alloc = self.core_app.alloc;
-    const ver = self.update_latest_ver orelse return false;
-    if (self.update_staged_msi == null and self.update_asset_url == null) return false;
-
-    if (self.update_download_inflight) {
-        self.showUpdateBalloon("Ghoztty", "The update is still downloading.");
-        return true;
+    // T4415: every click ends in one named, visible outcome and one log line.
+    const outcome = update_click.decide(.{
+        .have_version = self.update_latest_ver != null,
+        .have_package = self.update_staged_msi != null or self.update_asset_url != null,
+        .prompt_open = self.update_prompt_open,
+        .downloading = self.update_download_inflight,
+        .installing = self.update_sbs_applying,
+    });
+    log.warn("update-click: {s} (latest={s} staged={} url={} windows={d})", .{
+        outcome.text(),                    self.update_latest_ver orelse "none",
+        self.update_staged_msi != null,    self.update_asset_url != null,
+        self.windows.items.len,
+    });
+    switch (outcome) {
+        .check_instead => return false,
+        .already_open => {
+            // A second click must not stack a second modal; it raises the one
+            // that is open, wherever it went.
+            if (self.update_prompt_owner) |o| {
+                _ = w32.SetForegroundWindow(w32.GetLastActivePopup(o) orelse o);
+            }
+            return true;
+        },
+        .downloading => {
+            self.showUpdateBalloon("Ghoztty", "The update is still downloading.");
+            return true;
+        },
+        .installing => {
+            self.showUpdateBalloon("Ghoztty", "The update is being installed.");
+            return true;
+        },
+        .confirm_shown, .nothing_staged => {},
     }
-    if (self.update_sbs_applying) {
-        self.showUpdateBalloon("Ghoztty", "The update is being installed.");
-        return true;
-    }
+    const ver = self.update_latest_ver.?;
 
     var text_buf: [512]u8 = undefined;
     const text = std.fmt.bufPrint(
@@ -1310,12 +1349,16 @@ pub fn offerUpdate(self: *App) bool {
     const text_w = std.unicode.utf8ToUtf16LeAllocZ(alloc, text) catch return false;
     defer alloc.free(text_w);
 
-    const owner: ?*Window = if (self.windows.items.len > 0) self.windows.items[0] else null;
+    const owner: ?*Window = self.updateDialogOwner();
     if (owner) |win| {
         if (win.hwnd) |wh| _ = w32.SetForegroundWindow(wh);
     }
     self.update_prompt_open = true;
-    defer self.update_prompt_open = false;
+    self.update_prompt_owner = if (owner) |win| win.hwnd else null;
+    defer {
+        self.update_prompt_open = false;
+        self.update_prompt_owner = null;
+    }
     const result = ConfirmDialog.show(
         self,
         if (owner) |win| win.hwnd else null,

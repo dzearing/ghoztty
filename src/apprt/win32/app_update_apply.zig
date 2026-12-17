@@ -198,7 +198,7 @@ const setNotifyIconVersion = App.setNotifyIconVersion;
 /// A refusal here is loud and NON-destructive: if the applier cannot be armed
 /// the app does not quit, so the user keeps the terminal they have.
 pub fn applyStagedUpdate(self: *App) void {
-    const msi = self.update_staged_msi orelse return;
+    const msi = self.update_staged_msi orelse return self.reportInstallNotStarted(error.NothingStaged);
     if (update_apply.isStagedZip(msi)) {
         self.startSbsUpdate(.manual);
         return;
@@ -369,7 +369,7 @@ pub fn makeSbsJob(self: *App, origin: update_apply.Origin) ?*SbsApplyJob {
 /// the running version on a worker - nothing in `app-<new>` is in use, so the
 /// app keeps running meanwhile - and quit for the relaunch when it lands.
 pub fn startSbsUpdate(self: *App, origin: update_apply.Origin) void {
-    if (self.update_sbs_applying) return;
+    if (self.update_sbs_applying) return log.warn("update-click: side-by-side install already running ({t})", .{origin});
     const job = self.makeSbsJob(origin) orelse {
         self.sbsUpdateFailed(origin, error.NotTheInstalledCopy);
         return;
@@ -505,7 +505,7 @@ pub fn reportInstallNotStarted(self: *App, err: anyerror) void {
     const text_w = std.unicode.utf8ToUtf16LeAllocZ(alloc, text) catch return;
     defer alloc.free(text_w);
 
-    const owner: ?*Window = if (self.windows.items.len > 0) self.windows.items[0] else null;
+    const owner: ?*Window = self.updateDialogOwner();
     log.warn("update: install could not start ({t}); telling the user in a dialog", .{err});
     const result = ConfirmDialog.show(
         self,
@@ -1212,7 +1212,7 @@ pub fn announceUpdateFailure(self: *App) void {
             const text = update_apply.describeFailure(&text_buf, m.code, m.log_path);
             const text_w = std.unicode.utf8ToUtf16LeAllocZ(alloc, text) catch return;
             defer alloc.free(text_w);
-            const owner: ?*Window = if (self.windows.items.len > 0) self.windows.items[0] else null;
+            const owner: ?*Window = self.updateDialogOwner();
             log.warn("update-failure: notice kind=dialog origin={t} code={d} owner={}", .{ m.origin, m.code, owner != null });
             const result = ConfirmDialog.show(
                 self,

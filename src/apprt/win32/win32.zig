@@ -699,6 +699,7 @@ pub extern "user32" fn ClientToScreen(
 ) callconv(.winapi) i32;
 
 pub extern "user32" fn IsIconic(hwnd: HWND) callconv(.winapi) i32;
+pub extern "user32" fn GetLastActivePopup(hwnd: HWND) callconv(.winapi) ?HWND;
 
 pub extern "user32" fn GetParent(
     hWnd: HWND,

@@ -5138,6 +5138,22 @@ $GuardTable = @(
             'test\win32\lib\ApplierSandbox.ps1'
         )
     },
+    # Every Update click ends in a visible outcome (T4415): the confirm opens
+    # on a shown window - never centered on a minimized first window, off
+    # screen - a second click raises no second modal, and each click logs one
+    # `update-click:` line. `update_click.zig` is the owner rule and the
+    # outcome set; `app_update_check.zig` is the click handler.
+    [pscustomobject]@{
+        Name   = 'update-click'
+        Script = 'test\win32\update-click.ps1'
+        Stamp  = 'test\win32\update-click.stamp.json'
+        Covers = @(
+            'src\apprt\win32\update_click.zig',
+            'src\apprt\win32\app_update_check.zig',
+            'src\apprt\win32\confirm_dialog_window.zig',
+            'test\win32\update-click.ps1'
+        )
+    },
     [pscustomobject]@{
         Name   = 'update-arm-failure'
         Script = 'test\win32\update-arm-failure.ps1'

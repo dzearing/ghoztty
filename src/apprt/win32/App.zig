@@ -1300,6 +1300,8 @@ update_download_inflight: bool = false,
 /// and quitting out from under a dialog the user is reading is not "a moment
 /// that interrupts nobody".
 update_prompt_open: bool = false,
+/// The window that dialog hangs off, so a second click raises it (T4415).
+update_prompt_owner: ?w32.HWND = null,
 
 /// True once an attempt to install the current offer failed to start in this
 /// session (T2322), clicked or automatic. The menu row says so: for an

@@ -292,7 +292,11 @@ pub fn run(
         .right = w32.GetSystemMetrics(0), // SM_CXSCREEN
         .bottom = w32.GetSystemMetrics(1), // SM_CYSCREEN
     };
-    if (owner) |o| _ = w32.GetWindowRect(o, &center);
+    // Never a minimized owner's rect (T4415): that is the -32000 parking
+    // spot, and a dialog centered there is a question nobody can see.
+    if (owner) |o| if (w32.IsIconic(o) == 0) {
+        _ = w32.GetWindowRect(o, &center);
+    };
     const x = center.left + @divTrunc((center.right - center.left) - outer_w, 2);
     const y = center.top + @divTrunc((center.bottom - center.top) - outer_h, 2);
 

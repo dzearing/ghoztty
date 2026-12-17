@@ -1,15 +1,14 @@
 {
     "guard":  "confirm-dialogs",
     "script":  "test/win32/confirm-dialogs.ps1",
-    "generated":  "2026-12-15T10:33:25-08:00",
-    "commit":  "c79ecfd706",
+    "generated":  "2026-12-17T11:54:05-08:00",
+    "commit":  "17700a72fd",
     "uncommitted":  [
-                        "src/apprt/win32/confirm_dialog_window.zig",
-                        "src/apprt/win32/ConfirmDialog.zig"
+                        "src/apprt/win32/confirm_dialog_window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/confirm_dialog_layout.zig":  "17e33492e711719692c1628bb6a72d8934eebc8e666b40fdb517e65469874708",
-                  "src/apprt/win32/confirm_dialog_window.zig":  "b6ea243b1ab831fd5ec7e396240c6c115c05dda10ae8df418a4d4a676b7dc53e",
+                  "src/apprt/win32/confirm_dialog_window.zig":  "b261eb7ec595cb1fd75e2335d61cdc2f9841e92e8b67b306085fc1793b383eb6",
                   "src/apprt/win32/ConfirmDialog.zig":  "020a7fffa9b899f90cf5cb5f7d960953fba5b1560d0a0a5f216dc3b3518ec6cd",
                   "test/win32/confirm-dialogs.ps1":  "418be175865abaad2bacd882d7507f158d95ed2fba11689563ea3e5c53290950"
               },

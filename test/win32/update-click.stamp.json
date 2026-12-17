@@ -1,0 +1,21 @@
+{
+    "guard":  "update-click",
+    "script":  "test/win32/update-click.ps1",
+    "generated":  "2026-12-17T12:24:23-08:00",
+    "commit":  "17700a72fd",
+    "uncommitted":  [
+                        "src/apprt/win32/app_update_check.zig",
+                        "src/apprt/win32/confirm_dialog_window.zig",
+                        "src/apprt/win32/update_click.zig",
+                        "test/win32/update-click.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/app_update_check.zig":  "35fbf7075cfd408c0ad53eac39e532a59ddf95b2c0e492548c5f092f785c8fb7",
+                  "src/apprt/win32/confirm_dialog_window.zig":  "b261eb7ec595cb1fd75e2335d61cdc2f9841e92e8b67b306085fc1793b383eb6",
+                  "src/apprt/win32/update_click.zig":  "73c10b5a35cdafcde4f640be66647f6ce9179ff7d9d7c279c8118c65cd8d6c7b",
+                  "test/win32/update-click.ps1":  "e9a188b2404830b7245a8ded427f7496ada72e6ab261b64080c3a763865cd004"
+              },
+    "code":  {
+                 "test/win32/update-click.ps1":  "code1:eb0ef4a1e69c7826bd78b54b6c94c18d3c4a11a040807c750ecfbceeb4283e55"
+             }
+}

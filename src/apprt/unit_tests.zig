@@ -357,6 +357,7 @@ test {
     // about this launch, and what the balloon says. Every lane, same
     // no-OS-imports deal.
     _ = @import("win32/update_reopen.zig");
+    _ = @import("win32/update_click.zig");
 
     // The config re-read when a loaded file changes on disk (T4071): which
     // files a load reads and the content fingerprint that says whether a
