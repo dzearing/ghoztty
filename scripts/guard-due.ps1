@@ -2812,6 +2812,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\split-inherit-cwd.ps1',
             'src\apprt\win32\Window.zig',
+            # T3468: inheritedCwd and buildRemoteInherit moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\IpcHandlers.zig',
             'src\apprt\surface.zig'
         )
@@ -2865,6 +2867,8 @@ $GuardTable = @(
             'src\apprt\win32\IpcHandlers.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3468: showInBackground (the background first show) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\background_zorder.zig'
         )
     },
@@ -2895,6 +2899,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\background-window-frame.ps1',
             'src\apprt\win32\Window.zig',
+            # T3468: showInBackground and maximizeHidden moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\window_placement.zig',
             'src\apprt\win32\window_memory.zig'
         )
@@ -2939,6 +2945,8 @@ $GuardTable = @(
             # layout there tucked T161's viewer for a day with nothing re-running
             # this; viewer_accel.zig is the T161 chord routing itself.
             'src\apprt\win32\Window.zig',
+            # T3468: addViewerTab and createViewerPane moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\viewer_accel.zig',
             'src\apprt\win32\IpcHandlers.zig',
             'src\cli\list.zig',
@@ -2975,6 +2983,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\viewer-close.ps1',
             'src\apprt\win32\Window.zig',
+            # T3468: closeViewerPaneFromPage moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\PaneView.zig',
             'src\apprt\win32\ViewerPane.zig'
         )
@@ -3333,6 +3343,8 @@ $GuardTable = @(
             'src\apprt\win32\viewer_accel.zig',
             'src\apprt\win32\ViewerPane.zig',
             'src\apprt\win32\Window.zig',
+            # T3468: viewerChordFromViewer moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             'src\App.zig'
         )
     },
@@ -8814,6 +8826,8 @@ $GuardTable = @(
             'src\apprt\win32\activity_machines.zig',
             'src\apprt\win32\activity_probe_conn.zig',
             'src\apprt\win32\Window.zig',
+            # T3468: setRemoteMachine and adoptRelayNames moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_open.zig',
             # T3466: openActivityMonitor and activityPanelSource moved out of
             # Window.zig into this plane.
             'src\apprt\win32\window_geometry.zig',

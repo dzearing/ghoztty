@@ -274,4 +274,7 @@ test {
     // Window.zig's pane sidebar plane (T3467). No test moved with it; named
     // here so `-Dtest-filter=window_pane_sidebar` reaches the plane.
     _ = @import("win32/window_pane_sidebar.zig");
+    // Window.zig's tab open plane (T3468), and with it the T1736 relay-name
+    // pin test. `-Dtest-filter=window_tab_open`.
+    _ = @import("win32/window_tab_open.zig");
 }
