@@ -1,13 +1,13 @@
 {
     "guard":  "focus-defer",
     "script":  "test/win32/focus-defer.ps1",
-    "generated":  "2026-12-17T08:14:25-08:00",
-    "commit":  "8be4ddd0a5",
+    "generated":  "2026-12-17T08:56:56-08:00",
+    "commit":  "4ac5fd7296",
     "uncommitted":  [
                         "src/apprt/win32/App.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/App.zig":  "1aad6d9ad2f360ee6f2619c0733ce3dd320e166f35ec5dc5cea274c593b0f1df",
+                  "src/apprt/win32/App.zig":  "c540de13722b9bf9ef0133d5fb6c41c27c11774b86303e0564d61b2c82458d7d",
                   "src/apprt/win32/Surface.zig":  "f6ea4fb556a6bf89f92d7a311274ad63c3cb2568edd03579bf612022922092cd",
                   "test/win32/focus-defer.ps1":  "e1c5d8c081a5d73f04bcff5e085af5c5d1c708f6441f26626a0b9d1618170a5b"
               },

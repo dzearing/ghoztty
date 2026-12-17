@@ -261,4 +261,7 @@ test {
     // App.zig's message-only window procedure (T3463). Named here so
     // `-Dtest-filter=app_msg_wndproc` reaches the plane.
     _ = @import("win32/app_msg_wndproc.zig");
+    // App.zig's run loop and teardown (T3464). Named here so
+    // `-Dtest-filter=app_run` reaches the plane.
+    _ = @import("win32/app_run.zig");
 }
