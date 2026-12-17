@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-16T18:00:37-08:00",
-    "commit":  "fee8f706c4",
+    "generated":  "2026-12-16T19:00:51-08:00",
+    "commit":  "c59711f239",
     "uncommitted":  [
 
                     ],
@@ -214,12 +214,13 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "b15af6363b0b5e59bdd696203ccda9958b7f79fab4619f2ce484619bb29e1132",
-                  "src/apprt/win32/App.zig":  "e83f1f79c7f1371b25fb85da3d252fa088d86181a5a4520623ed6fae80affa81",
+                  "src/apprt/win32/App.zig":  "9dc681130b60a669ad9a220c659c6ceb33c710eca71236c78d881b5a9e3ba57d",
                   "src/apprt/win32/app_launch.zig":  "aae0f67c0ee8a58b1ea4da74b0ae3f9acd7a0a5a66e67b26f056710e37527ce7",
                   "src/apprt/win32/app_layout_capture.zig":  "34e65557c50ea18aa2db45af84216b549aea0f9646468038548846a94a28b028",
                   "src/apprt/win32/app_layout_sync.zig":  "7599fe9be7a8f2f376b70c8e4a18fb1cc792493f34aff4bc43f7baf9dd0579a1",
                   "src/apprt/win32/app_lifecycle.zig":  "addcd43f92519731121ceaab594fb1b267e7fbcaebee5b58b1a6f116647f1afb",
                   "src/apprt/win32/app_restart.zig":  "cb29ce354e630b7509f501fdb56a70b34bb21a06fbbc6b232ca40083f952dd25",
+                  "src/apprt/win32/app_restore.zig":  "91780712b632182fbd8c175612cf77c8b5684db2945e0dd126a5eebf21f82ec4",
                   "src/apprt/win32/arp_orphan.zig":  "fd1ca05529e1196fda78983b639c3cf5d93ad3b0ad1640ccbffba158764626fc",
                   "src/apprt/win32/ArpOrphanSweep.zig":  "3295d5fca3c5565f34acf4cbaf8a236ee6b3cef78d5042a884b00c9e6a8c9660",
                   "src/apprt/win32/backdrop_pool.zig":  "ff650a9b868bd90fedcde062d92dcb9cb9b4e14dc0109267b5f8a06dc7e5bd96",
