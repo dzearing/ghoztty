@@ -258,4 +258,7 @@ test {
     // with them the T819 class-redraw tests, which moved out of App.zig. Named
     // here so `-Dtest-filter=app_surface_wndproc` reaches them.
     _ = @import("win32/app_surface_wndproc.zig");
+    // App.zig's message-only window procedure (T3463). Named here so
+    // `-Dtest-filter=app_msg_wndproc` reaches the plane.
+    _ = @import("win32/app_msg_wndproc.zig");
 }

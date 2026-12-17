@@ -1,18 +1,17 @@
 {
     "guard":  "install-prepare",
     "script":  "test/win32/install-prepare.ps1",
-    "generated":  "2026-12-07T00:54:49-08:00",
-    "commit":  "c37d7e6061",
+    "generated":  "2026-12-17T07:54:20-08:00",
+    "commit":  "8be4ddd0a5",
     "uncommitted":  [
-                        "src/apprt/win32/install_prepare.zig",
                         "test/win32/install-prepare.ps1"
                     ],
     "files":  {
                   "dist/windows-installer/build-msi.sh":  "35dcf00bedc93b6520412c6359831132fb85605d82a7f45d13eb17ca0b4baf5a",
                   "src/apprt/win32/install_prepare.zig":  "fad9db779ea2b7d282c5d16b3312cf97e0bdcbcf277610ecc44725474e5c0a3a",
-                  "test/win32/install-prepare.ps1":  "aada62d7ca55cac729c9f3229b27a09f258e76faeae8864d041ca8dfc894cdea"
+                  "test/win32/install-prepare.ps1":  "7ea665ce38e6860d29dc1d1bc56a490fd49ce1c7e0c6034c3925f37d0124b574"
               },
     "code":  {
-                 "test/win32/install-prepare.ps1":  "code1:8d0bcc481b7dd4ad68099d5fea54831d1a5f317fd3a8e2716fe6f326deefb03e"
+                 "test/win32/install-prepare.ps1":  "code1:73365ef8049cdded4ae37829eb191d78f9ade967f54a86d08751c54f96be4473"
              }
 }

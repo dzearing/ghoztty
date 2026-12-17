@@ -91,6 +91,8 @@ function Skip($name, $why) { "  SKIP $name ($why)"; $script:skipped++ }
 $paths = [ordered]@{
     maint = 'src\apprt\win32\install_maintenance.zig'
     app   = 'src\apprt\win32\App.zig'
+    # T3461 moved the run* entry points into this plane; App.zig aliases them.
+    notices = 'src\apprt\win32\app_notices.zig'
     main  = 'src\main_ghostty.zig'
     agg   = 'src\apprt\win32.zig'
     msi   = 'dist\windows-installer\build-msi.sh'
@@ -146,7 +148,8 @@ $checks = [ordered]@{
     'A7 Enter lands on Cancel, so a reflex does not start rewriting files' =
         { param($t) $t.maint -match '\.default_cancel = true,' }
     'A8 the apprt exposes it the way it exposes the prepare step' =
-        { param($t) $t.app -match 'pub fn runInstallMaintenance\(alloc: Allocator\) \?u8 \{' }
+        { param($t) $t.notices -match 'pub fn runInstallMaintenance\(alloc: Allocator\) \?u8 \{' -and
+                    $t.app -match '(?m)^pub const runInstallMaintenance = app_notices\.runInstallMaintenance;' }
     'A9 main asks before any window or IPC endpoint exists' =
         { param($t) $t.main -match '(?s)@hasDecl\(apprt\.App, "runInstallMaintenance"\) and state\.action == null' }
     'A10 the module tests are wired into the lane (T1191)' =
@@ -258,7 +261,7 @@ $mutations = [ordered]@{
     'A7 Enter lands on Cancel, so a reflex does not start rewriting files' =
         @{ Key = 'maint'; Find = '.default_cancel = true,'; Replace = '.default_cancel = false,' }
     'A8 the apprt exposes it the way it exposes the prepare step' =
-        @{ Key = 'app'; Find = 'pub fn runInstallMaintenance(alloc: Allocator) ?u8 {'
+        @{ Key = 'notices'; Find = 'pub fn runInstallMaintenance(alloc: Allocator) ?u8 {'
            Replace = 'fn unusedMaintenance(alloc: Allocator) ?u8 {' }
     'A9 main asks before any window or IPC endpoint exists' =
         @{ Key = 'main'; Find = '@hasDecl(apprt.App, "runInstallMaintenance")'; Replace = '@hasDecl(apprt.App, "runNothing")' }

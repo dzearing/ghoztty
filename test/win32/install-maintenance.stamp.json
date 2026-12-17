@@ -1,18 +1,17 @@
 {
     "guard":  "install-maintenance",
     "script":  "test/win32/install-maintenance.ps1",
-    "generated":  "2026-11-24T03:54:54-08:00",
-    "commit":  "432c1fb7a",
+    "generated":  "2026-12-17T07:54:25-08:00",
+    "commit":  "8be4ddd0a5",
     "uncommitted":  [
-                        "dist/windows-installer/build-msi.sh",
-                        "src/apprt/win32/install_maintenance.zig"
+                        "test/win32/install-maintenance.ps1"
                     ],
     "files":  {
                   "dist/windows-installer/build-msi.sh":  "35dcf00bedc93b6520412c6359831132fb85605d82a7f45d13eb17ca0b4baf5a",
                   "src/apprt/win32/install_maintenance.zig":  "f32c61e5503f95dbf65c016f73347f007ec86ebe76db9ce5f198d4bfcbc53eed",
-                  "test/win32/install-maintenance.ps1":  "bfd4f065d52cebcac54c03366eecbe1f5749b82aeab9b38d0b6d990b6fbe2839"
+                  "test/win32/install-maintenance.ps1":  "970f5c4215b9ccf60fb000324d66f5197527cdbb72c2bbb7d6815601791afb7b"
               },
     "code":  {
-                 "test/win32/install-maintenance.ps1":  "code1:abb234dcacd53580259e534190f98eb6d931d41f2cb33cba565808220e4458d1"
+                 "test/win32/install-maintenance.ps1":  "code1:f8b9f972b5ac20dd3e49da7ab2d0540730805e1328137b34fb510cd8387ba9b3"
              }
 }

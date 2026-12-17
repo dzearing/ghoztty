@@ -85,6 +85,8 @@ function Skip($name, $why) { "  SKIP $name ($why)"; $script:skipped++ }
 $paths = [ordered]@{
     prep = 'src\apprt\win32\install_prepare.zig'
     app  = 'src\apprt\win32\App.zig'
+    # T3461 moved the run* entry points into this plane; App.zig aliases them.
+    notices = 'src\apprt\win32\app_notices.zig'
     main = 'src\main_ghostty.zig'
     agg  = 'src\apprt\win32.zig'
     msi  = 'dist\windows-installer\build-msi.sh'
@@ -122,7 +124,8 @@ $checks = [ordered]@{
     'A6 nothing here can fail the install' =
         { param($t) $t.prep -match '(?m)^\s*return 0;' -and $t.prep -notmatch 'std\.process\.exit\(1\)' }
     'A7 the apprt exposes it the way it exposes the update applier' =
-        { param($t) $t.app -match 'pub fn runInstallPrepare\(alloc: Allocator\) \?u8 \{' }
+        { param($t) $t.notices -match 'pub fn runInstallPrepare\(alloc: Allocator\) \?u8 \{' -and
+                    $t.app -match '(?m)^pub const runInstallPrepare = app_notices\.runInstallPrepare;' }
     'A8 main asks before any window or IPC endpoint exists' =
         { param($t) $t.main -match '(?s)@hasDecl\(apprt\.App, "runInstallPrepare"\) and state\.action == null' }
     'A9 the module tests are wired into the lane (T1191)' =
@@ -165,7 +168,7 @@ $mutations = [ordered]@{
     'A6 nothing here can fail the install' =
         @{ Key = 'prep'; Find = '    return 0;'; Replace = '    std.process.exit(1);' }
     'A7 the apprt exposes it the way it exposes the update applier' =
-        @{ Key = 'app'; Find = 'pub fn runInstallPrepare(alloc: Allocator) ?u8 {'; Replace = 'fn unusedPrepare(alloc: Allocator) ?u8 {' }
+        @{ Key = 'notices'; Find = 'pub fn runInstallPrepare(alloc: Allocator) ?u8 {'; Replace = 'fn unusedPrepare(alloc: Allocator) ?u8 {' }
     'A8 main asks before any window or IPC endpoint exists' =
         @{ Key = 'main'; Find = '@hasDecl(apprt.App, "runInstallPrepare")'; Replace = '@hasDecl(apprt.App, "runNothing")' }
     'A9 the module tests are wired into the lane (T1191)' =
