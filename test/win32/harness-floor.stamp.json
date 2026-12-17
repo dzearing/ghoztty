@@ -1,12 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-16T13:25:10-08:00",
-    "commit":  "65d5189ea6",
+    "generated":  "2026-12-16T17:58:07-08:00",
+    "commit":  "fee8f706c4",
     "uncommitted":  [
-                        "test/win32/file-size-ratchet.ps1",
-                        "test/win32/gate-negatives.ps1",
-                        "test/win32/resize-flicker.ps1"
+                        "test/win32/focus-keeps-collapsed.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -194,6 +192,7 @@
                   "test/win32/focus-defer.ps1":  "e1c5d8c081a5d73f04bcff5e085af5c5d1c708f6441f26626a0b9d1618170a5b",
                   "test/win32/focus-follows-mouse.ps1":  "360b1c537eac58735ae93da798b80c70f6ac4e7f448c5f224da032ef3a0d3170",
                   "test/win32/focus-glow-comp.ps1":  "18a872db4e810e9c0cdc4ad7299d39a40e03f150ca8f556f61e318fb86dc40b2",
+                  "test/win32/focus-keeps-collapsed.ps1":  "e4957df5486f8a99436dca05eb6966c8028472ad7ff54a681bc0986283fc304e",
                   "test/win32/focus-pull-scan.ps1":  "3976c83da8ce1fd4d88288908cffb66d69a003597d1e8759dc62957280023660",
                   "test/win32/font-inherit.ps1":  "9f902fed34143670ae2c8389aacea423898828b7cc9b760dbd27e05a70783dbf",
                   "test/win32/foreground-audit.ps1":  "c87c30403fef2645ca7c705d9ad115adcd95ee9ace9301c459c453123676be36",

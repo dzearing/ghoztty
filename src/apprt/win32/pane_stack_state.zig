@@ -928,7 +928,16 @@ pub const PaneStackState = struct {
 
     /// The hooks `pane_stack_layout.compute` reads this state through.
     pub fn provider(self: *const PaneStackState) layout.Provider {
-        return .{ .ctx = self, .rank = providerRank, .pin = providerPin, .shares = providerShares, .shown = providerShown };
+        return .{
+            .ctx = self,
+            .rank = providerRank,
+            // `layoutRank` moves the history back one while a pane is
+            // featured, so the focused pane is rank 1 then (T4409).
+            .lead = if (self.featured != null) 1 else 0,
+            .pin = providerPin,
+            .shares = providerShares,
+            .shown = providerShown,
+        };
     }
 
     fn providerRank(ctx: ?*const anyopaque, id: Id) ?u32 {
@@ -1975,6 +1984,48 @@ test "pane_stack_state: a side pane in a row with room for one takes it and the 
     try testing.expect(!r.leaf(2).?.is_tucked);
     try testing.expect(r.leaf(1).?.is_tucked); // the caller made room
     try testing.expectEqual(@as(?Id, 1), state.recency.first()); // and kept the caret
+}
+
+test "pane_stack_state: focus in another row never brings a side pane's caller back out (T4409)" {
+    // (1 | 2) over 3, the top row with room for one. 1 has the caret and opens
+    // 2 beside itself without taking it: 2 is on show, 1 is the strip. Then
+    // the caret goes to 3, in the OTHER row. The top row stays as it was - it
+    // used to slide back to 1 (its own most recent focus) and strip the side
+    // pane (Mac 5d120b9f1d, FocusKeepsCollapsedTests).
+    const nodes = [_]layout.Node{
+        .{ .leaf = 1 },
+        .{ .leaf = 2 },
+        .{ .leaf = 3 },
+        .{ .split = .{ .direction = .horizontal, .ratio = 0.5, .left = 0, .right = 1 } },
+        .{ .split = .{ .direction = .vertical, .ratio = 0.5, .left = 3, .right = 2 } },
+    };
+    const rect: layout.Rect = .{ .w = 300 + 2 * 10 + 40, .h = 600 };
+    var state = PaneStackState.init(testing.allocator);
+    defer state.deinit();
+    state.noteFocus(3);
+    state.noteFocus(1);
+    state.feature(2);
+    var r0 = try layout.compute(testing.allocator, &nodes, 4, rect, side_metrics, state.provider());
+    defer r0.deinit();
+    try state.noteStacks(r0.stacks.items);
+    try testing.expect(!r0.leaf(2).?.is_tucked);
+    try testing.expect(r0.leaf(1).?.is_tucked);
+
+    state.noteFocusMoved(3);
+    state.noteFocus(3);
+    try testing.expectEqual(@as(?Id, null), state.featured);
+    var r1 = try layout.compute(testing.allocator, &nodes, 4, rect, side_metrics, state.provider());
+    defer r1.deinit();
+    try state.noteStacks(r1.stacks.items);
+    try testing.expect(!r1.leaf(2).?.is_tucked); // the side pane stays on show
+    try testing.expect(r1.leaf(1).?.is_tucked); // the caller stays a strip
+
+    // Focusing the caller itself still brings it out.
+    state.noteFocus(1);
+    var r2 = try layout.compute(testing.allocator, &nodes, 4, rect, side_metrics, state.provider());
+    defer r2.deinit();
+    try testing.expect(!r2.leaf(1).?.is_tucked);
+    try testing.expect(r2.leaf(2).?.is_tucked);
 }
 
 test "pane_stack_state: the next change of focus ends the featuring" {

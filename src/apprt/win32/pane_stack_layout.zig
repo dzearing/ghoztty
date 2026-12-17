@@ -762,12 +762,19 @@ pub fn visibleRun(ranks: []const ?u32, count_in: usize) Range {
 }
 
 /// Which items of a stack are on show, given the run it showed when last laid
-/// out (`before`): that run again while it is the same size and shows the most
-/// recently focused item, else slid just far enough to show it — so focusing
-/// a pane on show never moves a card, and focusing a strip moves the fewest.
-/// With no run before, or one of another size (the window grew or shrank past
-/// a card), `visibleRun`.
-pub fn stickyRun(before_in: ?Range, ranks: []const ?u32, count_in: usize) Range {
+/// out (`before`): that run again while it is the same size, unless the
+/// FOCUSED pane or a featured one (a rank at or below `lead`) is in the row
+/// and not on show — then slid just far enough to show it. So focusing a pane
+/// on show never moves a card, focusing a strip moves the fewest, and
+/// focusing a pane in ANOTHER row moves nothing here (T4409, Mac 5d120b9f1d:
+/// a row used to slide to show its own most recently focused item, so where a
+/// side pane had made that one a strip, putting the caret anywhere else
+/// brought it back out and sent the side pane into a strip). `lead` is the
+/// focused pane's rank: 0, or 1 while a pane is featured (Mac gives the
+/// featured pane -1; ranks here are unsigned, see `Provider.lead`). With no
+/// run before, or one of another size (the window grew or shrank past a
+/// card), `visibleRun`.
+pub fn stickyRun(before_in: ?Range, ranks: []const ?u32, count_in: usize, lead: u32) Range {
     const n = ranks.len;
     const count = @min(@max(count_in, 1), n);
     const before = before_in orelse return visibleRun(ranks, count);
@@ -781,7 +788,7 @@ pub fn stickyRun(before_in: ?Range, ranks: []const ?u32, count_in: usize) Range 
         };
     }
     const f = front orelse return before;
-    if (before.contains(f)) return before;
+    if (best > lead or before.contains(f)) return before;
     return if (f < before.lo)
         .{ .lo = f, .hi = f + count - 1 }
     else
@@ -854,6 +861,10 @@ pub const Provider = struct {
     /// How recently a pane had focus, 0 being the focused one (null: never).
     /// A stack's run is built around the most recently focused of its items.
     rank: ?*const fn (ctx: ?*const anyopaque, id: Id) ?u32 = null,
+    /// The focused pane's rank: 0, or 1 while a featured pane takes 0 ahead
+    /// of it. Only a pane ranked at or below it slides a row's run
+    /// (`stickyRun`) - an older focus never does.
+    lead: u32 = 0,
     /// The pin of a row the user collapsed, by the row's key (sorted ids).
     pin: ?*const fn (ctx: ?*const anyopaque, key: []const Id) ?Pin = null,
     /// The run slots' shares, as the user sized them, by the row's key.
@@ -1261,10 +1272,10 @@ const Engine = struct {
                 (if (b.lo >= window.lo and b.hi <= window.hi) Range{ .lo = b.lo - p.start, .hi = b.hi - p.start } else null)
             else
                 null;
-            const part = stickyRun(inner, ranks[window.lo .. window.hi + 1], count);
+            const part = stickyRun(inner, ranks[window.lo .. window.hi + 1], count, e.provider.lead);
             run = .{ .lo = part.lo + p.start, .hi = part.hi + p.start };
         } else {
-            run = stickyRun(before, ranks, count);
+            run = stickyRun(before, ranks, count, e.provider.lead);
         }
 
         // Strips each side of the run, and the gutter between each group and
@@ -1889,14 +1900,30 @@ test "pane_stack_layout: visibleRun prefers the trailing side on a tie and stops
 
 test "pane_stack_layout: stickyRun keeps a run that shows the focused pane, and slides the least" {
     // Focusing a pane already on show never moves anything.
-    try testing.expectEqual(Range{ .lo = 1, .hi = 2 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, null, 0, null }, 2));
+    try testing.expectEqual(Range{ .lo = 1, .hi = 2 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, null, 0, null }, 2, 0));
     // A strip brought forward slides the run only as far as it takes.
-    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, null, null, 0 }, 2));
-    try testing.expectEqual(Range{ .lo = 0, .hi = 1 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ 0, null, null, null }, 2));
+    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, null, null, 0 }, 2, 0));
+    try testing.expectEqual(Range{ .lo = 0, .hi = 1 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ 0, null, null, null }, 2, 0));
     // A run of another size (the window changed): visibleRun.
-    try testing.expectEqual(Range{ .lo = 3, .hi = 3 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, null, null, 0 }, 1));
+    try testing.expectEqual(Range{ .lo = 3, .hi = 3 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, null, null, 0 }, 1, 0));
     // Nobody focused: the run before stays.
-    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(.{ .lo = 2, .hi = 3 }, &.{ null, null, null, null }, 2));
+    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(.{ .lo = 2, .hi = 3 }, &.{ null, null, null, null }, 2, 0));
+}
+
+test "pane_stack_layout: stickyRun slides only for the focused pane (T4409, Mac 5d120b9f1d)" {
+    // The focus is in another row: this row's most recently focused pane (rank
+    // 1) is a strip, and the run stays where it is.
+    try testing.expectEqual(Range{ .lo = 1, .hi = 2 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ 1, null, 2, null }, 2, 0));
+    try testing.expectEqual(Range{ .lo = 0, .hi = 1 }, stickyRun(.{ .lo = 0, .hi = 1 }, &.{ null, 2, null, 1 }, 2, 0));
+    // The focused pane is a strip: slid to show it.
+    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, 2, null, 0 }, 2, 0));
+    // While a pane is featured (rank 0) the focused one is rank 1, and both slide.
+    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ null, 2, null, 1 }, 2, 1));
+    try testing.expectEqual(Range{ .lo = 0, .hi = 1 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ 0, null, 2, null }, 2, 1));
+    // ...but an older focus still does not.
+    try testing.expectEqual(Range{ .lo = 1, .hi = 2 }, stickyRun(.{ .lo = 1, .hi = 2 }, &.{ 2, null, null, null }, 2, 1));
+    // With no run before, the row still opens around its most recent focus.
+    try testing.expectEqual(Range{ .lo = 2, .hi = 3 }, stickyRun(null, &.{ null, null, 2, null }, 2, 0));
 }
 
 test "pane_stack_layout: the divider clamp falls back to stacked minimums when needed" {
