@@ -61,7 +61,7 @@ $script:ChromePrefVaultTable = @(
     [pscustomobject]@{ File = 'panel_frame_memory.zig'; Literal = '-debug'; Class = 'reset'; Names = @('*-frame-debug'); Why = 'remembered panel frames (shortcut guide, ...)' }
     [pscustomobject]@{ File = 'chooser_session_sort.zig'; Literal = 'chooser_session_sort-debug'; Class = 'reset'; Names = @('chooser_session_sort-debug'); Why = 'machine chooser session sort' }
     [pscustomobject]@{ File = 'ShortcutGuideWindow.zig'; Literal = 'shortcut-guide-unbound-debug'; Class = 'reset'; Names = @('shortcut-guide-unbound-debug'); Why = 'shortcut guide "show unbound" toggle' }
-    [pscustomobject]@{ File = 'App.zig'; Literal = 'palette-history-debug.json'; Class = 'reset'; Names = @('palette-history-debug.json'); Why = 'command palette recents, which reorder its rows' }
+    [pscustomobject]@{ File = 'app_notices.zig'; Literal = 'palette-history-debug.json'; Class = 'reset'; Names = @('palette-history-debug.json'); Why = 'command palette recents, which reorder its rows' }
     # --- preserve: snapshot and restore, never reset ---------------------------
     [pscustomobject]@{ File = 'whats_new_seen.zig'; Literal = 'whats-new-seen-debug'; Class = 'preserve'; Names = @('whats-new-seen-debug'); Why = 'absent reads as "every note is new", which would change what a launch shows' }
     # --- exempt: not chrome preferences ----------------------------------------
@@ -69,7 +69,7 @@ $script:ChromePrefVaultTable = @(
     [pscustomobject]@{ File = 'app_agent_upgrade.zig'; Literal = '-debug'; Class = 'exempt'; Names = @(); Why = 'the agent-upgrade defer marker suffix, relaunch state' }
     [pscustomobject]@{ File = 'app_update_check.zig'; Literal = 'update-offer-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update offer state; update harnesses own it' }
     [pscustomobject]@{ File = 'app_update_apply.zig'; Literal = 'update-auto-apply-debug.txt'; Class = 'exempt'; Names = @(); Why = 'update auto-apply state; update harnesses own it' }
-    [pscustomobject]@{ File = 'App.zig'; Literal = 'orphan-notify-debug.json'; Class = 'exempt'; Names = @(); Why = 'session orphan notice state; persistence harnesses own it' }
+    [pscustomobject]@{ File = 'app_notices.zig'; Literal = 'orphan-notify-debug.json'; Class = 'exempt'; Names = @(); Why = 'session orphan notice state; persistence harnesses own it' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = 'GhozttyAgent-debug'; Class = 'exempt'; Names = @(); Why = 'agent Run-key value name (HarnessLeak.ps1)' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = 'local-agent-debug'; Class = 'exempt'; Names = @(); Why = 'agent state dir; CleanSlate and the agent lineage own it' }
     [pscustomobject]@{ File = 'LocalAgent.zig'; Literal = '-debug'; Class = 'exempt'; Names = @(); Why = 'agent lineage suffix' }

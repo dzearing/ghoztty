@@ -1,11 +1,11 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-12-17T06:19:04-08:00",
-    "commit":  "133bdc8f28",
+    "generated":  "2026-12-17T07:07:37-08:00",
+    "commit":  "9f1baf3a26",
     "uncommitted":  [
                         "src/apprt/win32/App.zig",
-                        "src/apprt/win32/app_notices.zig"
+                        "src/apprt/win32/app_surface_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -40,7 +40,7 @@
                   "src/apprt/win32/agent_upgrade.zig":  "696414285596e42359f14598af2fe3f7da7b9b2980c04aab7e697711a5059ea1",
                   "src/apprt/win32/AgentIntegration.zig":  "4bfeca73634e88aa8741863154b8b856414806bfbd21e493ac9eb2cdaa54ceac",
                   "src/apprt/win32/AgentIntegrationsDialog.zig":  "b15af6363b0b5e59bdd696203ccda9958b7f79fab4619f2ce484619bb29e1132",
-                  "src/apprt/win32/App.zig":  "f8b61081adbf66ef317e5b66e38d311d287afde3467be2016140647a438c265b",
+                  "src/apprt/win32/App.zig":  "8f0639fe1fb0b9c2f899e1fb529644640c5e2373f5f23e16a2343690f9c1b62a",
                   "src/apprt/win32/app_actions.zig":  "142d04877b125ef5282bf88f667f39d1095574b9934b891aa86e93f1e1f645c4",
                   "src/apprt/win32/app_agent_recovery.zig":  "32421ed485283c2fe2f138072c682a1f758bff7b535c4447d214f7cf61f8405c",
                   "src/apprt/win32/app_agent_upgrade.zig":  "418975ff868adad073333286d024e242fe9cd804d96f757327a2b56cdec131f5",
@@ -54,6 +54,7 @@
                   "src/apprt/win32/app_restore.zig":  "91780712b632182fbd8c175612cf77c8b5684db2945e0dd126a5eebf21f82ec4",
                   "src/apprt/win32/app_restore_build.zig":  "8781dc889222d55cda9457569ee3c9e1d50f1ab23021fbc81f121af5eb7be277",
                   "src/apprt/win32/app_restore_deferred.zig":  "6f29ddc9f1dbf021ce2b0a2e95aa453f181a7a045a874ec9bb443d89fc1b48f8",
+                  "src/apprt/win32/app_surface_wndproc.zig":  "f9583d1a630d0594b83b5a43af535aac8db8797b3e199dae8740aae24341151e",
                   "src/apprt/win32/app_update_apply.zig":  "cb2cf7ef6294b6ad81eabebd91e15e91164d1e4cca5cf3c2c6633c5c8e841fc9",
                   "src/apprt/win32/app_update_check.zig":  "79d3dc9c5c7c1ac9a056aabe12190da74e2a3d2d5cf3e80f237980fa5c0bbff5",
                   "src/apprt/win32/app_workspace.zig":  "546e83002c0db315365433a2e39a1b09eaa98825b3cafbcfd4ce27aacdea44fc",

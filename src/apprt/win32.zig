@@ -254,4 +254,8 @@ test {
     // it, because a filter drops the calling tests - and stops its coverage
     // hanging on another file's tests.
     _ = @import("win32/chrome_reposition.zig");
+    // App.zig's surface window procedure and class registrations (T3462), and
+    // with them the T819 class-redraw tests, which moved out of App.zig. Named
+    // here so `-Dtest-filter=app_surface_wndproc` reaches them.
+    _ = @import("win32/app_surface_wndproc.zig");
 }

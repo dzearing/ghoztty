@@ -1,11 +1,11 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-17T04:55:20-08:00",
-    "commit":  "c7ac2ef558",
+    "generated":  "2026-12-17T07:45:57-08:00",
+    "commit":  "9f1baf3a26",
     "uncommitted":  [
-                        "test/win32/edge-drag-rate.ps1",
-                        "test/win32/lib/ChromePrefVault.ps1"
+                        "test/win32/lib/ChromePrefVault.ps1",
+                        "test/win32/printclient-audit.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -303,7 +303,7 @@
                   "test/win32/lib/ChooserControls.ps1":  "a89ca8550ef8143250eb27df76bfa9e11b5c1af46f086ea23e07defd5d8eaec0",
                   "test/win32/lib/ChooserCursor.ps1":  "899edb2b38d63abcb8af6734687abf41a0f9e5906e1cd3d9508cc2b1e7cb1023",
                   "test/win32/lib/ChromeGeometry.ps1":  "8a9ba411f39a85c00c56b49c3ecff982545f43f2524bb20f06fbde2e8b85c7ae",
-                  "test/win32/lib/ChromePrefVault.ps1":  "89f910de4ade7d5a364e9b9e903a9fe3af8f637ac3624e986f6d501206e6280a",
+                  "test/win32/lib/ChromePrefVault.ps1":  "45d27a288c40f5dfd2760d1b4097afb8b8477496d2b7734c1a549f1a73f7e767",
                   "test/win32/lib/CleanSlate.ps1":  "2f90c3c0b60a993d558b69e3e0540bb7a79d784c2a255b493066660a1a889660",
                   "test/win32/lib/CleanSlateAudit.ps1":  "e70b73f92c5a1102cdf0ce47a5fade709030b1cb4dda438e0a64155668f5b445",
                   "test/win32/lib/ClickCoordAudit.ps1":  "a4f10183b8b35e20233dd742eeaab468bdf8eb2a6cd61380c3ff5604240cf8ad",
@@ -502,7 +502,7 @@
                   "test/win32/pixel-scan.ps1":  "ed2e640f16766b9a4cd8048505c14c050e5d9bbb8e0bb8b908e53783ab411846",
                   "test/win32/plain-child-strip-fill.ps1":  "2428e66469e4cd1266d7c3b8ab70390016ba19de87f1d0686902eaea6c79e435",
                   "test/win32/pr-health.ps1":  "0479c3eb62b0c0ef8cd92eaef3c3e4ab5d5352bfcfb74384ab2b35cff414e5fe",
-                  "test/win32/printclient-audit.ps1":  "3d19126472553843aff29a82b254fca49acb0acc969880291acd996ab055f935",
+                  "test/win32/printclient-audit.ps1":  "16f9df2515595c31bc952786e9523cdb01415f4fde0623cc028ac42f9362f99d",
                   "test/win32/probe-topmost-restore.ps1":  "0def592e8312af57add7e40935b2be576d2cfc1ff7b2b7070f8a236af7432c5a",
                   "test/win32/process-census.ps1":  "f1dde707571bd86c0e870323c9da987896b419d6ebbdc5fe5779bd5364053e51",
                   "test/win32/process-family.ps1":  "793bb204dbd02d9837ff4b5efeb42f794c24954d80241ec77c270c45d25dc90b",
