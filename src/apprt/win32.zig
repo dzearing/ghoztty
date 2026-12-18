@@ -298,4 +298,7 @@ test {
     // Window.zig's layout plane (T3475), and with it the T3475 desk
     // cost-mean test. `-Dtest-filter=window_layout`.
     _ = @import("win32/window_layout.zig");
+    // Window.zig's overlays plane (T3476), and with it the deskGlows and
+    // T4026 deferOpeningGlow tests. `-Dtest-filter=window_overlays`.
+    _ = @import("win32/window_overlays.zig");
 }

@@ -1010,6 +1010,7 @@ $GuardTable = @(
         Script = 'test\win32\split-dim-viewer.ps1'
         Stamp  = 'test\win32\split-dim-viewer.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'test\win32\split-dim-viewer.ps1',
             'src\apprt\win32\DimOverlay.zig',
             'src\apprt\win32\dim_math.zig'
@@ -1637,6 +1638,7 @@ $GuardTable = @(
         Script = 'test\win32\split-dim.ps1'
         Stamp  = 'test\win32\split-dim.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'test\win32\split-dim.ps1',
             'src\apprt\win32\DimOverlay.zig',
             'src\apprt\win32\dim_math.zig'
@@ -2642,6 +2644,7 @@ $GuardTable = @(
         Script = 'test\win32\blade-shadow.ps1'
         Stamp  = 'test\win32\blade-shadow.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\blade-shadow.ps1',
             'src\apprt\win32\blade_shadow.zig',
@@ -4983,6 +4986,7 @@ $GuardTable = @(
         Script = 'test\win32\focus-glow-comp.ps1'
         Stamp  = 'test\win32\focus-glow-comp.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\PaneDesk.zig',
             'test\win32\focus-glow-comp.ps1'
@@ -6645,6 +6649,7 @@ $GuardTable = @(
         Script = 'test\win32\key-state-pill.ps1'
         Stamp  = 'test\win32\key-state-pill.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\KeyStateIndicator.zig',
             'src\apprt\win32\key_state_pill.zig',
             'src\apprt\win32\key_state.zig',
@@ -6729,6 +6734,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-elevation.ps1'
         Stamp  = 'test\win32\pane-elevation.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\pane_elevation.zig',
             'src\apprt\win32\desk_palette.zig',
             'src\apprt\win32\PaneDesk.zig',
@@ -6816,6 +6822,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-busy-light.ps1'
         Stamp  = 'test\win32\pane-busy-light.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\busy_light.zig',
             'src\apprt\win32\PaneDesk.zig',
@@ -6832,6 +6839,7 @@ $GuardTable = @(
         Script = 'test\win32\window-in-use.ps1'
         Stamp  = 'test\win32\window-in-use.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\window_active.zig',
             'test\win32\window-in-use.ps1'
         )
@@ -6894,6 +6902,7 @@ $GuardTable = @(
         Script = 'test\win32\desk-variant.ps1'
         Stamp  = 'test\win32\desk-variant.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\desk_palette.zig',
             'src\apprt\win32\PaneDesk.zig',
@@ -9493,6 +9502,7 @@ $GuardTable = @(
         Script = 'test\win32\bell-border.ps1'
         Stamp  = 'test\win32\bell-border.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\BellBorder.zig',
             'src\apprt\win32\bell_math.zig',
             'test\win32\bell-border.ps1'
@@ -9623,6 +9633,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-sidebar-hover-resync.ps1'
         Stamp  = 'test\win32\pane-sidebar-hover-resync.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\PaneSidebar.zig',
             'test\win32\pane-sidebar-hover-resync.ps1'
         )

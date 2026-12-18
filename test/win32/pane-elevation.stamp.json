@@ -1,10 +1,10 @@
 {
     "guard":  "pane-elevation",
     "script":  "test/win32/pane-elevation.ps1",
-    "generated":  "2026-12-17T11:07:09-08:00",
-    "commit":  "ab4c907830",
+    "generated":  "2026-12-17T23:11:01-08:00",
+    "commit":  "a1f3bf2c27",
     "uncommitted":  [
-                        "src/apprt/win32/window_geometry.zig"
+                        "src/apprt/win32/window_overlays.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "7fae884d0eca8addbd33610845cb0269be4cd3e43430fb775b560dc1d70730a2",
@@ -14,6 +14,7 @@
                   "src/apprt/win32/PaneDesk.zig":  "37d6dd5cf16cc73d3710d435ed9fd403803afa4fa8545c9c3c5081bf2bda7374",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
+                  "src/apprt/win32/window_overlays.zig":  "9c7dcc5c93519b31d431d22ca25cf948b4947fa57420acb74862ee1efaece77b",
                   "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0"
               },
     "code":  {
