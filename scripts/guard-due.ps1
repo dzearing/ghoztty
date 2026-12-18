@@ -2204,7 +2204,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_grab_handle.zig',
             'src\apprt\win32\PaneGrabHandle.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: grabHandleProbe, grabHandleTarget and beginGrabHandleDrag moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T2703: the card that follows the pointer during a pane drag. Covers the
@@ -2218,7 +2220,9 @@ $GuardTable = @(
             'test\win32\pane-drag-ghost.ps1',
             'src\apprt\win32\pane_drag_ghost.zig',
             'src\apprt\win32\PaneDragGhost.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: beginRearrangeDrag and the drop candidates the ghost previews moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T1531: the drag itself - the gesture, the live preview and the tree
@@ -2235,7 +2239,9 @@ $GuardTable = @(
             'src\apprt\win32\DropHighlight.zig',
             'src\apprt\win32\pane_drop.zig',
             'src\datastruct\split_tree.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: beginRearrangeDrag, collectDropSlots and ownedDrop moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T2704: a pane dropped on a divider goes into its gap with a third of the
@@ -2253,7 +2259,9 @@ $GuardTable = @(
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\DropHighlight.zig',
             'src\datastruct\split_tree.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: dropCandidateFor and the gap slots it builds moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T2705: a drop target that would leave the pane where it is doesn't
@@ -2269,7 +2277,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_layout.zig',
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\DropHighlight.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: dropLeavesInPlace moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T1537: the drops that leave the layout you are looking at - a pane onto
@@ -2287,7 +2297,9 @@ $GuardTable = @(
             'src\apprt\win32\DropHighlight.zig',
             'src\apprt\win32\pane_drop.zig',
             'src\datastruct\split_tree.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: dropStrip and canNewTabDrop moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T4277: a pane dropped on another pane's HEADER becomes a tab of that
@@ -2303,7 +2315,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_tabs.zig',
             'src\apprt\win32\pane_header_tabs.zig',
             'src\apprt\win32\drop_highlight.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: dropHeaders and the header drop slots moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T4305: `+split --tab` and `+list --json`'s tab fields - the CLI route to a
@@ -2344,7 +2358,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_drop.zig',
             'src\apprt\win32\PaneView.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: collectDropWindows, zOrderDepth and dropCandidateFor moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T1539's half of the same machinery: the drop that lands on NO window at
@@ -2362,7 +2378,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_relocate.zig',
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\pane_drop.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3470: workAreaAt and newWindowFrameAt moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig'
         )
     },
     # T3352: a relay window open at quit comes back at the next launch. The
@@ -9115,6 +9133,8 @@ $GuardTable = @(
             'src\apprt\win32\layout_undo.zig',
             'src\apprt\gtk\move_undo_rules.zig',
             'src\apprt\win32\Window.zig',
+            # T3470: ownedDrop and dropDirection moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig',
             'test\win32\pane-drag-undo.ps1'
         )
     },
@@ -9395,6 +9415,8 @@ $GuardTable = @(
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\pane_stash.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3470: beginSidebarDrag (the row drag source) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig',
             'test\win32\pane-sidebar-drag.ps1'
         )
     },
@@ -9446,6 +9468,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_drop.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T3470: beginForeignSidebarDrag (another window's row as a drag source) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_targets.zig',
             'test\win32\pane-sidebar-foreign-drag.ps1'
         )
     },

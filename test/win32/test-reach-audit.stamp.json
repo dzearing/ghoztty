@@ -1,15 +1,15 @@
 {
     "guard":  "test-reach",
     "script":  "test/win32/test-reach-audit.ps1",
-    "generated":  "2026-12-17T16:00:46-08:00",
-    "commit":  "add6f8d63c",
+    "generated":  "2026-12-17T17:07:57-08:00",
+    "commit":  "494064ca5f",
     "uncommitted":  [
                         "src/apprt/win32.zig",
                         "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_tab_close.zig"
+                        "src/apprt/win32/window_drop_targets.zig"
                     ],
     "files":  {
-                  "src/apprt/win32.zig":  "3bbdecb61935b911d3f688bb0efc28f0ebde1f9e397cf1404586c41b9840fa25",
+                  "src/apprt/win32.zig":  "fd66a6bcfc1b371caf5a07091d9aedb9a79bdd51501d449cc6d2db4caeaff8bd",
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
                   "src/apprt/win32/about_rows.zig":  "1de3a206f3363acd1957233f53ff207dad9cb8984b5579f7198c5222ccf91078",
                   "src/apprt/win32/activation_trace.zig":  "2750276265c391ccf3df1a785ba07e9b65c23a406290ea332179054e0c260aa1",
@@ -527,11 +527,12 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "2616ca31333353321f5a13f8c5a190b756291f29b1ad40bd697d848dc55f0861",
-                  "src/apprt/win32/Window.zig":  "a07ccb156ccdad5991daacece67835b725f1790de455df4f8acedf19f53fc559",
+                  "src/apprt/win32/Window.zig":  "242561c01d88c93c8aff5bb4c8a1a534ef528b09760753dcd4f799b2a1e87a43",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",
                   "src/apprt/win32/window_chrome_theme.zig":  "5048ca8eee6f9221be4047519d55dce8745dccb4ffb0835673166d7cd0539224",
+                  "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
                   "src/apprt/win32/window_memory.zig":  "5525d3e747fd7a5e272f8de1c82754c9139652ccefa7a51f71efbe30a9452d3a",
                   "src/apprt/win32/window_mode.zig":  "00649db1d8e0a4eb9f1f0dee317e7fb4bf8370526eff8c695a59265f00613308",

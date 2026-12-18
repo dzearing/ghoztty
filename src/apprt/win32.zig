@@ -280,4 +280,7 @@ test {
     // Window.zig's tab close plane (T3469), and with it the T1530 chord
     // table VK test. `-Dtest-filter=window_tab_close`.
     _ = @import("win32/window_tab_close.zig");
+    // Window.zig's drop targets plane (T3470), and with it the T3470 drop
+    // geometry test. `-Dtest-filter=window_drop_targets`.
+    _ = @import("win32/window_drop_targets.zig");
 }
