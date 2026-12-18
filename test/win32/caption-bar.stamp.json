@@ -1,14 +1,14 @@
 {
     "guard":  "caption-bar",
     "script":  "test/win32/caption-bar.ps1",
-    "generated":  "2026-12-18T06:46:40-08:00",
-    "commit":  "d864701665",
+    "generated":  "2026-12-18T08:56:10-08:00",
+    "commit":  "330299fe53",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
-                  "src/apprt/win32/chrome_comp.zig":  "df9b5d654625b72c055188750128ef885236da745d98c932517a9570a3e19b86",
+                  "src/apprt/win32/chrome_comp.zig":  "80c18ef9a9828493baec9bc506d1a5712f9425ca614396972493010f5e576cc0",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
                   "test/win32/caption-bar.ps1":  "0590f9896b5991dc98e5a26903370b626f243c70632ccc1abcb93b17a5aa6d78"
               },

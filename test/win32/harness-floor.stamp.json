@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-18T07:55:30-08:00",
-    "commit":  "d864701665",
+    "generated":  "2026-12-18T08:47:11-08:00",
+    "commit":  "330299fe53",
     "uncommitted":  [
-                        "test/win32/comp-chrome.ps1",
-                        "test/win32/rearrange-drag.ps1"
+                        "test/win32/comp-chrome.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -126,7 +125,7 @@
                   "test/win32/command-resolve-audit.ps1":  "01120dbe18e6961dbb2a463fdbba0632e52388a374252a20b266a88be81e5125",
                   "test/win32/comp-box-state.ps1":  "f007f61ca91b34758b85ba37fe02d3f1bbf4fc596362f0783a400cb3991a43b6",
                   "test/win32/comp-capture-audit.ps1":  "7721f692572c42a891985cebbbc25b77bae45e65c68711f319614421a95c144c",
-                  "test/win32/comp-chrome.ps1":  "43be3b627a8c250e2ebc5150225470628f3f595596f7d0584fc443b54792dea5",
+                  "test/win32/comp-chrome.ps1":  "697c681ab0e5345f3ebed316e90f392ad6a55794d60844e866425839535c3489",
                   "test/win32/comp-present.ps1":  "f7353c0096f0f68a5f08ea291b88eff67b0ac65584ab3e021ff1fef2c7f7c384",
                   "test/win32/comp-repeat-present.ps1":  "0ff90bc15ec47e6c14400e1a06c0cfe48d616302a4f0994827988c732b855757",
                   "test/win32/config-errors.ps1":  "34a96d354618a7ca54fecc0702d99425742a6587f1a71b0ae8af702ff28b0ca4",

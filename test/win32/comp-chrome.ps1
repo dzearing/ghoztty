@@ -34,6 +34,11 @@
 #   F. The gate: NOREDIR without GHOZTTY_COMP_PRESENT (panes on OpenGL child
 #      windows, which draw into the surface it would remove) leaves the window
 #      redirected and says nothing about it.
+#   J. (T4418) The default: no knob at all, every window is created WITHOUT
+#      a redirection surface (chrome host + composition present are both
+#      defaults), and its panes draw.
+#   K. (T4418) The opt-out: GHOZTTY_COMP_NOREDIR=0 with everything else at its
+#      default keeps the redirection surface, and the chrome host is built.
 #   G. (T2576) Single-window mode: a viewer split into a PARKED workspace is
 #      made under the park host with no layer; putting that workspace on show
 #      hands it the no-redirection window, and the same audit must pass.
@@ -88,7 +93,8 @@ foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) 
 function Set-Knobs($on, $loss, $fill, $present, $noredir) {
     # The composition present is the default since T2514: an arm that does
     # not ask for it gets the explicit opt-out, as it had before the flip.
-    if (-not $present) { $present = '0' }
+    # 'unset' leaves it out entirely, so the arm reads the app's default.
+    if ($present -eq 'unset') { $present = $null } elseif (-not $present) { $present = '0' }
     # The chrome host is the default since T3954: an arm that does not ask
     # for it gets the explicit opt-out; 'unset' leaves the knob out entirely.
     if ($on -eq 'unset') { $on = $null } elseif (-not $on) { $on = '0' }
@@ -365,6 +371,33 @@ try {
     $eTop = if ($e.Win) { [IntPtr][int64]$e.Win.id } else { [IntPtr]::Zero }
     if ($eTop -eq [IntPtr]::Zero -or -not [CcStyle]::NoRedir($eTop)) { $eTop = $e.Top }
     Assert-ChildrenLayered 'E7' $eTop $true
+
+    # ========================================================================
+    "== J: the default (T4418) - no knob at all, no redirection surface"
+    # ========================================================================
+    Set-Knobs 'unset' $null $null 'unset' $null
+    Assert "J0 every knob is really unset for this arm" `
+        ($null -eq $env:GHOZTTY_COMP_CHROME -and $null -eq $env:GHOZTTY_COMP_PRESENT -and $null -eq $env:GHOZTTY_COMP_NOREDIR)
+    $j = Start-Arm 'j'
+    Assert "J1 the arm's windows came up" ($j.Top -ne [IntPtr]::Zero -and $null -ne $j.Win)
+    Assert "J2 both windows were created without one and said so ($(Count-Log $j.Err $noredirLine))" `
+        (Wait-Count $j.Err $noredirLine 2 15000)
+    Assert "J3 the top-level really carries WS_EX_NOREDIRECTIONBITMAP" `
+        ($j.Top -ne [IntPtr]::Zero -and [CcStyle]::NoRedir($j.Top))
+    Assert "J4 nothing failed, was refused or lost" `
+        ((Count-Log $j.Err $unavailLine) -eq 0 -and (Count-Log $j.Err 'backstop failed|no-redirection window refused|device lost') -eq 0)
+    Assert "J5 the pane draws" (Test-DrawsText $j.Target)
+
+    # ========================================================================
+    "== K: the opt-out (T4418) - GHOZTTY_COMP_NOREDIR=0 keeps the surface"
+    # ========================================================================
+    Set-Knobs 'unset' $null $null 'unset' '0'
+    $k = Start-Arm 'k'
+    Assert "K0 the arm's windows came up" ($k.Top -ne [IntPtr]::Zero -and $null -ne $k.Win)
+    Assert "K1 the chrome host is still built" (Wait-Count $k.Err $readyLine 2 15000)
+    Assert "K2 no window dropped its redirection surface" `
+        ((Count-Log $k.Err $noredirLine) -eq 0 -and -not [CcStyle]::NoRedir($k.Top))
+    Assert "K3 the pane draws" (Test-DrawsText $k.Target)
 
     # ========================================================================
     "== F: the gate - without composition present the window stays redirected"

@@ -113,11 +113,15 @@ fn envOn(comptime name: []const u8) bool {
     return knobOn(raw);
 }
 
-pub fn enabled() bool {
+fn envWanted(comptime name: []const u8, default: bool) bool {
     if (comptime builtin.os.tag != .windows) return false;
-    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, env_knob) catch return wanted(null);
+    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, name) catch return default;
     defer std.heap.page_allocator.free(raw);
-    return wanted(raw);
+    return wantedWith(raw, default);
+}
+
+pub fn enabled() bool {
+    return envWanted(env_knob, default_on);
 }
 
 /// The knob that creates the window WITHOUT a redirection surface (T2548,
@@ -126,8 +130,10 @@ pub fn enabled() bool {
 /// whatever the visual tree holds, so the whole client trails the frame by
 /// a compose (T2546's film). Without one, the client is exactly the visual
 /// tree - and every pixel still drawn with GDI, a GDI child window's
-/// included, is not on screen at all. So it is opt-in on its own.
+/// included, is not on screen at all. Default since T4418: the surface puts a
+/// window-edge drag's opening frames a compose behind (T4229). `=0` opts out.
 pub const noredir_knob = "GHOZTTY_COMP_NOREDIR";
+pub const noredir_default_on = true;
 
 /// Whether a window may drop its redirection surface: asked for, with the
 /// chrome on this host (else the caption and desk have nowhere to be) and the
@@ -139,8 +145,7 @@ pub fn noredirWanted(asked: bool, chrome: bool, present: bool, opaque_window: bo
 }
 
 pub fn noredirAsked() bool {
-    if (comptime builtin.os.tag != .windows) return false;
-    return envOn(noredir_knob);
+    return envWanted(noredir_knob, noredir_default_on);
 }
 
 fn seamBuild() bool {
@@ -3750,7 +3755,7 @@ fn rgbColor(rgb: u32) D2D1_COLOR_F {
 
 test "T2548: the window drops its redirection surface only with every piece that replaces it" {
     try std.testing.expect(noredirWanted(true, true, true, true));
-    // Not asked: the default stays the redirected window.
+    // Not asked (the GHOZTTY_COMP_NOREDIR=0 opt-out since T4418): redirected.
     try std.testing.expect(!noredirWanted(false, true, true, true));
     // No chrome host: the caption and desk would be GDI, drawn into nothing.
     try std.testing.expect(!noredirWanted(true, false, true, true));
@@ -3758,6 +3763,9 @@ test "T2548: the window drops its redirection surface only with every piece that
     try std.testing.expect(!noredirWanted(true, true, false, true));
     // A translucent window blends against it.
     try std.testing.expect(!noredirWanted(true, true, true, false));
+    // T4418: asked for by default (unset or on); only an explicit off opts out.
+    try std.testing.expect(wantedWith(null, noredir_default_on) and wantedWith("1", noredir_default_on));
+    try std.testing.expect(!wantedWith("0", noredir_default_on) and !wantedWith("false", noredir_default_on));
 }
 
 test "T2548: the backstop is the window background, opaque" {
