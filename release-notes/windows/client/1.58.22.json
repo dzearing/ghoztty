@@ -1,0 +1,9 @@
+{
+  "version": "1.58.22",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Divider drags carry their gutter with the panes by default." }
+      ] }
+  ]
+}
