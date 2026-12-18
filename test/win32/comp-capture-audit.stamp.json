@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-17T15:34:01-08:00",
-    "commit":  "add6f8d63c",
+    "generated":  "2026-12-18T02:10:27-08:00",
+    "commit":  "62db695278",
     "uncommitted":  [
-                        "test/win32/tree-swap-audit.ps1"
+                        "test/win32/drag-stall.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -164,7 +164,7 @@
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
                   "test/win32/drag-glide.ps1":  "891d2424aa1bda59d7463f96cd76f7b0814405dd27da0cb6a7fa7d6a3d5f15ae",
                   "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
-                  "test/win32/drag-stall.ps1":  "f5ae917e1b67d2907ade0728622e20ff11b18a17a4eeaba99eafab5d09ca6d54",
+                  "test/win32/drag-stall.ps1":  "a29eb30b8d6c0b6ce0a29c00296f0211d336f6f376118f0a579be32b86c02767",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
                   "test/win32/edge-drag-rate.ps1":  "f4fa035deefd0349ea56fd22751ce8fd749581a89d94d5231aba49bef92625a0",
                   "test/win32/exec-user-env.ps1":  "2320afd696e761ea6c0c3850cd3df9b0a893aedb1da9e9863df4014d35ee2ea1",

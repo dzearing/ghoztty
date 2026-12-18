@@ -11737,12 +11737,15 @@ fn stageDeskGutterOracle(self: *Window, gr: w32.RECT) void {
 
 var divider_gutter_visual_state: ?bool = null;
 
-/// `GHOZTTY_DIVIDER_GUTTER_VISUAL=1` (T4294): a divider drag puts its gutter up
-/// as its own visual that the drag thread moves with the panes. Off until a
-/// night film scores it against the desk-drawn gutter. Read once.
+/// T4294: a divider drag puts its gutter up as its own visual that the drag
+/// thread moves with the panes. On by default since the 2026-12-18 night film
+/// (bleed 34 -> 4, unlocated 11 -> 2 over three cells); `=0` opts out. Read once.
 fn dividerGutterVisualOn() bool {
     if (divider_gutter_visual_state) |v| return v;
-    const v = std.process.hasNonEmptyEnvVarConstant("GHOZTTY_DIVIDER_GUTTER_VISUAL");
+    const v = if (std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_DIVIDER_GUTTER_VISUAL")) |s| blk: {
+        defer std.heap.page_allocator.free(s);
+        break :blk !chrome_comp.knobOff(s);
+    } else |_| true;
     divider_gutter_visual_state = v;
     return v;
 }

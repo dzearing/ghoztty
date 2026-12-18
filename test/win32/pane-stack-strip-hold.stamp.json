@@ -1,15 +1,15 @@
 {
     "guard":  "pane-stack-strip-hold",
     "script":  "test/win32/pane-stack-strip-hold.ps1",
-    "generated":  "2026-12-17T23:51:43-08:00",
-    "commit":  "9a28dd982a",
+    "generated":  "2026-12-18T02:05:35-08:00",
+    "commit":  "62db695278",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_layout.zig":  "704329b382b38b510573bc604c4e6c0a3e111f9cbba727171b7d641da2965d69",
                   "src/apprt/win32/pane_stack_slide.zig":  "aa145616c387aaa2786da985860b1b5cc6a6921a0b3a5c8f9c9e79e99edd1143",
-                  "src/apprt/win32/Window.zig":  "d7e5bb01ae08c3a411b0f4c525746349c4358a31951e7bb437ec2ccf2c7d74b2",
+                  "src/apprt/win32/Window.zig":  "1a5c74751b3b717c6376c212b4058fcd1ac97565acedbaf7f279a719413b3557",
                   "test/win32/pane-stack-strip-hold.ps1":  "cae00176ad9e2160778c3caecf98cfd40961a4c263621b1ce1d8141ad644539b"
               },
     "code":  {

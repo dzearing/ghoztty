@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-18T00:30:08-08:00",
-    "commit":  "9a28dd982a",
+    "generated":  "2026-12-18T02:00:54-08:00",
+    "commit":  "62db695278",
     "uncommitted":  [
 
                     ],
@@ -699,7 +699,7 @@
                   "src/apprt/win32/WhatsNewWindow.zig":  "62c2b1bb334001541e5110480978386f1524bb4dcf1852bd3569d9392eacfe8b",
                   "src/apprt/win32/wheel_accum.zig":  "4e383a16f25fdeea42efe5330118a5bb474acf923811e52cc39365824f65d7f7",
                   "src/apprt/win32/win32.zig":  "2616ca31333353321f5a13f8c5a190b756291f29b1ad40bd697d848dc55f0861",
-                  "src/apprt/win32/Window.zig":  "d7e5bb01ae08c3a411b0f4c525746349c4358a31951e7bb437ec2ccf2c7d74b2",
+                  "src/apprt/win32/Window.zig":  "1a5c74751b3b717c6376c212b4058fcd1ac97565acedbaf7f279a719413b3557",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",
@@ -1511,7 +1511,7 @@
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733",
                   "test/win32/drag-glide.ps1":  "891d2424aa1bda59d7463f96cd76f7b0814405dd27da0cb6a7fa7d6a3d5f15ae",
                   "test/win32/drag-perf.ps1":  "97371a66545d470eebe0f5e193f0a729767b53e6230738db1259491db72938d0",
-                  "test/win32/drag-stall.ps1":  "f5ae917e1b67d2907ade0728622e20ff11b18a17a4eeaba99eafab5d09ca6d54",
+                  "test/win32/drag-stall.ps1":  "a29eb30b8d6c0b6ce0a29c00296f0211d336f6f376118f0a579be32b86c02767",
                   "test/win32/echo-marker-audit.ps1":  "d4ba42c116403ba68c75e1962a7943f32f9001d1654cd604d6afa8ea2ea04396",
                   "test/win32/edge-drag-rate.ps1":  "f4fa035deefd0349ea56fd22751ce8fd749581a89d94d5231aba49bef92625a0",
                   "test/win32/exec-user-env.ps1":  "2320afd696e761ea6c0c3850cd3df9b0a893aedb1da9e9863df4014d35ee2ea1",

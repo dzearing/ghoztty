@@ -428,9 +428,8 @@
         },
         "GHOZTTY_DIVIDER_GUTTER_VISUAL": {
             "class": "enable",
-            "unset": "armed",
-            "unsetArm": "test\\win32\\drag-stall.ps1::gutter, knob off (the control)",
-            "note": "T4294: =1 puts a divider drag's gutter up as its own composition visual riding the drag thread (off until the night film scores it); drag-stall.ps1's gutter arm sets it, and its gutter-off arm runs the same flat drag without it and proves no gutter visual goes up."
+            "unset": "shipped-elsewhere",
+            "note": "T4294: a divider drag puts its gutter up as its own composition visual riding the drag thread; on by default since the 2026-12-18 night film, =0 opts out. Unset is the shipped build, which every harness that does not set it runs; drag-stall.ps1's gutter arm sets =1 and its gutter-off arm sets =0 (the control) and proves no gutter visual goes up."
         },
         "GHOZTTY_DRAG_NO_HOLD": {
             "class": "non-default",

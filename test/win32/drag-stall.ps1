@@ -325,7 +325,8 @@ function Invoke-Arm([string]$arm) {
     # T4294: the gutter arms drag in the flat style, whose gutter carries a
     # line and bar; 'gutter' puts the dragged gutter up as its own visual.
     $gutterArm = ($arm -like 'gutter*')
-    if ($arm -eq 'gutter') { $env:GHOZTTY_DIVIDER_GUTTER_VISUAL = '1' }
+    # On by default since 2026-12-18; the control opts out with =0.
+    if ($arm -eq 'gutter') { $env:GHOZTTY_DIVIDER_GUTTER_VISUAL = '1' } elseif ($arm -eq 'gutter-off') { $env:GHOZTTY_DIVIDER_GUTTER_VISUAL = '0' }
     $page = Join-Path $outDir "$arm-page.html"
     if ($viewerArm) { Set-Content -LiteralPath $page -Value '<!doctype html><html><body style="background:#2a6"><h1>T4085</h1></body></html>' -Encoding ascii }
     $launch = @('--config-default-files=false', '--background=#101014', '--session-persistence=false')
