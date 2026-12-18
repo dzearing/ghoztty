@@ -1006,3 +1006,11 @@ as the digest that showed them.
 - A program's progress shows on its pane (new angle on taskbar build progress: program-reported progress runs as a thin bar along that pane's header)
 - The theme follows the time of day (light by day, dark in the evening at chosen hours, with a fade, independent of the Windows setting)
 - Steps aside when another app needs the graphics card (new angle on staying out of a fullscreen game's way: heavy GPU load from any app slows background-pane redraws, the typed-in pane stays full speed)
+
+## 2026-12-18
+
+- Status colours you can tell apart without colour (banner dots, sidebar marks and diff lines also carry a shape; a colour-blind-safe palette in Settings)
+- Hover a number to read it another way (Unix time as a date, bytes as MB/GB, hex and decimal; one click copies the converted value)
+- Copy lined-up output straight into a spreadsheet (new angle on the sortable table: column-shaped output also copies as cells for Excel)
+- Find your text cursor at a glance (a short ring pulses around the text cursor on pane switch or a chord)
+- Typing stays crisp while the PC compiles (new angle on glides keeping pace under load: the typed-in pane draws first when the CPU is saturated)
