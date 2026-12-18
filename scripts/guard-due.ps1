@@ -2098,6 +2098,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\rearrange-mode-action.ps1',
             'src\apprt\win32\Window.zig',
+            # T3469: toggleRearrangeMode, leaveRearrangeMode and chordState moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\viewer_accel.zig'
         )
@@ -2115,7 +2117,9 @@ $GuardTable = @(
             'test\win32\rearrange-header.ps1',
             'src\apprt\win32\rearrange_header.zig',
             'src\apprt\win32\window_chord.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3469: toggleRearrangeMode and leaveRearrangeMode moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig'
         )
     },
     # T4273: the always-on pane header (Mac v1.58.0) - the 30 DIP band as real
@@ -3019,6 +3023,8 @@ $GuardTable = @(
             'src\apprt\win32\occlusion.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3469: applyView, syncPace and applyOcclusion (the hidden-window pace) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig',
             'src\renderer\Thread.zig'
         )
     },
@@ -3038,6 +3044,8 @@ $GuardTable = @(
             'test\win32\lib\ProcessMemory.ps1',
             'test\win32\lib\MemoryVerdictShape.ps1',
             'src\apprt\win32\Window.zig',
+            # T3469: closeSplitPane, removeTabSlot and forceClose moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\PaneDesk.zig',
             'src\apprt\win32\Surface.zig',
             'src\renderer\gl_comp_present.zig'
@@ -3117,7 +3125,9 @@ $GuardTable = @(
             'test\win32\lib\MemoryVerdictShape.ps1',
             'src\renderer\generic.zig',
             'src\renderer\OpenGL.zig',
-            'src\apprt\win32\occlusion.zig'
+            'src\apprt\win32\occlusion.zig',
+            # T3469: applyOcclusion and refreshOcclusion moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig'
         )
     },
     # T3002: a window restored from maximized gives its desk and overlay
@@ -3173,7 +3183,9 @@ $GuardTable = @(
             'test\win32\hidden-new-pane.ps1',
             'src\apprt\win32\PaneView.zig',
             'src\apprt\win32\CloseUndo.zig',
-            'src\apprt\win32\occlusion.zig'
+            'src\apprt\win32\occlusion.zig',
+            # T3469: applyOcclusion and refreshOcclusion moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig'
         )
     },
     # T827: `+rearrange` over a window that holds a VIEWER pane. Main fixed a
@@ -3208,6 +3220,8 @@ $GuardTable = @(
             'test\win32\close-confirm-idle.ps1',
             'src\apprt\win32\Surface.zig',
             'src\apprt\win32\Window.zig',
+            # T3469: closeTab, closeTabMode and closeSplitPane (the confirm-gated close paths) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\ProcessTree.zig'
         )
     },
@@ -6406,6 +6420,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\restart-pane.stamp.json'
         Covers = @(
             'src\apprt\win32\pane_restart.zig',
+            # T3469: replaceTabLeaf (the in-place leaf swap a restart makes) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\restart_shell.zig',
             'src\apprt\win32\ipc_restart_pane.zig',
             'test\win32\restart-pane.ps1'
@@ -6652,6 +6668,8 @@ $GuardTable = @(
             'src\renderer\low_power.zig',
             'src\renderer\Thread.zig',
             'src\apprt\win32\occlusion.zig',
+            # T3469: applyView, syncPace and applyOcclusion moved out of Window.zig into this plane.
+            'src\apprt\win32\window_tab_close.zig',
             'test\win32\low-power-render.ps1'
         )
     },

@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-17T12:28:54-08:00",
-    "commit":  "17700a72fd",
+    "generated":  "2026-12-17T16:05:55-08:00",
+    "commit":  "add6f8d63c",
     "uncommitted":  [
-                        "test/win32/update-click.ps1"
+                        "test/win32/tree-swap-audit.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -660,7 +660,7 @@
                   "test/win32/title-font.ps1":  "863e9c56f7baf8470082b7ab8200d1a9ae061a5211e5dc2ccd2e13087dbb151a",
                   "test/win32/title-jitter.ps1":  "fff86d6618915e9baccffc1fc3f8de5083fba7fe6f5cad9540ba70029ee82fe5",
                   "test/win32/translucent-window.ps1":  "d51aad6052a23b6bd6f0970d101c110dd0548a54f04d3948be51004bae7aecd0",
-                  "test/win32/tree-swap-audit.ps1":  "c03ecc3fc2003732cc2ff532cd53d211f53c9d9545bd760c33092ab833f6a3ab",
+                  "test/win32/tree-swap-audit.ps1":  "5f5465ed9821bfd8b2d0853359339565a2eb9751c465198fbd0cd8c7c4e9eb2a",
                   "test/win32/tui-copy-reflow.ps1":  "27aaf25b87bf115d160981b2a3cb856190ea4891ed0cd5abb2796247249d98ea",
                   "test/win32/type-ramp-audit.ps1":  "978b7447f344d58318492a07c45af979107ec80902f63616ffa8c1ca53dd3256",
                   "test/win32/unroll-count-audit.ps1":  "8f9939d5b911220d4f35eb324fd1e3c2ce6c97b80160f88538c34ebbd07b1cca",

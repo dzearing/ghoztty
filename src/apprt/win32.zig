@@ -277,4 +277,7 @@ test {
     // Window.zig's tab open plane (T3468), and with it the T1736 relay-name
     // pin test. `-Dtest-filter=window_tab_open`.
     _ = @import("win32/window_tab_open.zig");
+    // Window.zig's tab close plane (T3469), and with it the T1530 chord
+    // table VK test. `-Dtest-filter=window_tab_close`.
+    _ = @import("win32/window_tab_close.zig");
 }
