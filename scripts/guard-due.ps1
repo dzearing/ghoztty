@@ -2167,7 +2167,9 @@ $GuardTable = @(
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3481: the vacated header and gutter clears (paintVacatedHeaders, the gutter paint) live here.
-            'src\apprt\win32\window_gutters_strips.zig'
+            'src\apprt\win32\window_gutters_strips.zig',
+            # T3482: the desk overlay a moved header is painted over (overlayPass) lives here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # T4384: a header that moves over the desk's overlay - a divider drag, a
@@ -2182,7 +2184,9 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3482: the overlay passes and the overlay check (overlayPass, overlayCheck) live here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # T4281: a double-click on a pane header folds the pane into a blade - the
@@ -2673,7 +2677,9 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\blade-shadow.ps1',
             'src\apprt\win32\blade_shadow.zig',
-            'src\apprt\win32\PaneDesk.zig'
+            'src\apprt\win32\PaneDesk.zig',
+            # T3482: the desk paint that lays the blade shadows (paintPaneDesk) lives here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # Every focus path brings a tucked pane on show (T2110): a
@@ -3212,7 +3218,9 @@ $GuardTable = @(
             'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\PaneDesk.zig',
             'src\apprt\win32\Surface.zig',
-            'src\renderer\gl_comp_present.zig'
+            'src\renderer\gl_comp_present.zig',
+            # T3482: the desk visual and its sinks a closed window gives back (deskOffVisual) live here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # T2673: which memory-harness runs may stamp. A diagnostic run (release
@@ -5045,7 +5053,9 @@ $GuardTable = @(
             'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\PaneDesk.zig',
-            'test\win32\focus-glow-comp.ps1'
+            'test\win32\focus-glow-comp.ps1',
+            # T3482: the glow layers' sink (lightsSinkUpload, syncLightsApart) lives here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # The in-app update (T1178). This is the one code path that REPLACES the
@@ -6810,7 +6820,9 @@ $GuardTable = @(
             # T3466: paneStyle, cardInner, deskRect and glassDesk moved out of
             # Window.zig into this plane.
             'src\apprt\win32\window_geometry.zig',
-            'test\win32\pane-elevation.ps1'
+            'test\win32\pane-elevation.ps1',
+            # T3482: the desk and card paint (paintPaneDesk) and the glass backdrops live here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # T2670: the two fragment shaders that find their pixel from gl_FragCoord
@@ -6889,7 +6901,9 @@ $GuardTable = @(
             'src\apprt\win32\PaneDesk.zig',
             # T2897: the ring's turn is proven by its tick's own frame count.
             'src\apprt\win32\paint_probe.zig',
-            'test\win32\pane-busy-light.ps1'
+            'test\win32\pane-busy-light.ps1',
+            # T3482: the lights sink the ring is uploaded through (lightsSinkUpload) lives here.
+            'src\apprt\win32\window_desk_paint.zig'
         )
     },
     # T2909: the busy light and the sidebar sheen move only in the window in

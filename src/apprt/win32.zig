@@ -325,4 +325,9 @@ test {
     // bands, labels and UIA strips, with the T3481 switch test.
     // `-Dtest-filter=window_gutters_strips`.
     _ = @import("win32/window_gutters_strips.zig");
+    // Window.zig's desk paint plane (T3482): paintPaneDesk, the desk and
+    // lights sinks, the flat and overlay passes, glass backdrops and
+    // bannerGlass, with the T3482 switch test.
+    // `-Dtest-filter=window_desk_paint`.
+    _ = @import("win32/window_desk_paint.zig");
 }
