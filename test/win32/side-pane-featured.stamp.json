@@ -1,15 +1,15 @@
 {
     "guard":  "side-pane-featured",
     "script":  "test/win32/side-pane-featured.ps1",
-    "generated":  "2026-12-18T11:44:26-08:00",
-    "commit":  "1f7abb9a71",
+    "generated":  "2026-12-18T12:44:58-08:00",
+    "commit":  "6c9cf96b82",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stack_layout.zig":  "704329b382b38b510573bc604c4e6c0a3e111f9cbba727171b7d641da2965d69",
                   "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
-                  "src/apprt/win32/Window.zig":  "a8cc599b80a52a6c8d0727e40149886729d56ecabea50cc7a9ac81664305d98f",
+                  "src/apprt/win32/Window.zig":  "55ba0ad07a38daa9027f7542d433e3999ce0fec88b5f2ebd8beefe77db0851ee",
                   "test/win32/side-pane-featured.ps1":  "5184c74dd94e1001b5f3e6b3636ca64f72f374ee1c932ceb981352ba3e9ffcfa"
               },
     "code":  {

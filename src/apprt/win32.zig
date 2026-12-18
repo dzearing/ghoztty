@@ -315,4 +315,9 @@ test {
     // resize and present traces, with the T3479 winRect/traceRect test.
     // `-Dtest-filter=window_stack_state`.
     _ = @import("win32/window_stack_state.zig");
+    // Window.zig's stack slide plane (T3480): placeGrid, the glide tree and
+    // declare paths, the stack slide plan/run/rest/end, the sidebar column
+    // declare, drag holds and stackSlideTick, with the T3480 switch test.
+    // `-Dtest-filter=window_stack_slide`.
+    _ = @import("win32/window_stack_slide.zig");
 }

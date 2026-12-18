@@ -2553,7 +2553,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: the sidebar column declare and its commit hold live here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # T2108: the grid places panes through the stacked-panes layout - a pane
@@ -2577,7 +2579,9 @@ $GuardTable = @(
             'src\apprt\ipc\list.zig',
             'src\cli\list.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: placeGrid, which places every pane where the grid puts it, lives here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # T3126: a blade is still a blade after a relaunch - each tab's collapses
@@ -2731,7 +2735,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_grid.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: planStackSlide, runStackSlide and stackSlideTick, which run this glide, live here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # A strip holds still while another pane collapses onto the stack (T2328,
@@ -2744,7 +2750,9 @@ $GuardTable = @(
             'test\win32\pane-stack-strip-hold.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\pane_stack_layout.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3480: the stack slide plan/run/end that holds the strip until the glide lands lives here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # An unfold slides into view (T2187): a pane held at its old size mid-slide
@@ -2759,7 +2767,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: planStackSlide and the opening-frame ask an unfold rides on live here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # The collapse gesture (T2124): a divider or stack grip dragged past a
@@ -2776,7 +2786,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: the stack slide and its drag holds and quiet ticks live here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # The collapse gesture's motion (T2186): a fold under a drag slides - the
@@ -2800,7 +2812,9 @@ $GuardTable = @(
             'src\apprt\win32\StripFace.zig',
             'src\apprt\win32\strip_face.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: planStackSlide, the glide tree and stackSlideTick live here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # The same fold at Mac's own glide with every frame forced to 80 ms
@@ -2823,7 +2837,9 @@ $GuardTable = @(
             'src\apprt\win32\StripFace.zig',
             'src\apprt\win32\strip_face.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3480: planStackSlide, the glide tree and stackSlideTick live here.
+            'src\apprt\win32\window_stack_slide.zig'
         )
     },
     # A VIEWER folding into its strip carries its page's last frame (T2460),
