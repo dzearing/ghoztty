@@ -305,4 +305,9 @@ test {
     // unfolding card wears, the moving strip, and the stack-strip handover,
     // and with it the T3477 faceClip test. `-Dtest-filter=window_strip_faces`.
     _ = @import("win32/window_strip_faces.zig");
+    // Window.zig's card regions plane (T3478): badges and banners, pane
+    // placement, leaf rects, and the card region cut/apply/plan, and with it
+    // the T2516 held-move and T2874 region-cut probe tests.
+    // `-Dtest-filter=window_card_regions`.
+    _ = @import("win32/window_card_regions.zig");
 }

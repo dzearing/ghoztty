@@ -2776,6 +2776,7 @@ $GuardTable = @(
         Script = 'test\win32\stack-fold-slide.ps1'
         Stamp  = 'test\win32\stack-fold-slide.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\window_strip_faces.zig',
             'test\win32\stack-fold-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
@@ -2798,6 +2799,7 @@ $GuardTable = @(
         RunArgs = '-SlowFrames'
         Stamp   = 'test\win32\stack-fold-slide-slow.stamp.json'
         Covers  = @(
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\window_strip_faces.zig',
             'test\win32\stack-fold-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
@@ -6367,6 +6369,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\readonly-badge.stamp.json'
         Covers = @(
             'src\apprt\win32\ReadonlyBadge.zig',
+            # T3478: updateReadonlyBadges, which places the badges, lives here.
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\readonly_badge.zig',
             'test\win32\readonly-badge.ps1',
             # The [read-only] tag on plain +list (T1385).
@@ -6668,6 +6672,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-banner.stamp.json'
         Covers = @(
             'src\apprt\win32\BannerOverlay.zig',
+            # T3478: updatePaneBanners, which seats each pane's banner, lives here.
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\banner_layout.zig',
             'src\apprt\win32\banner_card.zig',
             'src\apprt\win32\banner_markdown.zig',
@@ -6740,6 +6746,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-elevation.ps1'
         Stamp  = 'test\win32\pane-elevation.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\pane_elevation.zig',
             'src\apprt\win32\desk_palette.zig',
@@ -9897,6 +9904,7 @@ $GuardTable = @(
         # "got worse with every split" control scores 2 vs 2 and cannot go green.
         KnownBlockedBy = 'T1854'
         Covers = @(
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\drag_perf.zig',
             # The chrome fan-out counters the harness asserts on since T1345 —
             # the drag line's chrome_moves/blits/heals come from here, so an
@@ -9928,6 +9936,7 @@ $GuardTable = @(
         Script = 'test\win32\drag-glide.ps1'
         Stamp  = 'test\win32\drag-glide.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_card_regions.zig',
             'src\apprt\win32\drag_perf.zig',
             'src\apprt\win32\PaneDesk.zig',
             'test\win32\drag-glide.ps1',

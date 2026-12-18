@@ -1,0 +1,6 @@
+{
+    "guard":  "stack-collapse-drag",
+    "task":  "T4430",
+    "reason":  "H2 red at clean HEAD 6ba93508cc (detached worktree), found by T3478\u0027s sweep",
+    "at":  "2026-12-18T10:36:51-08:00"
+}
