@@ -292,4 +292,7 @@ test {
     // Window.zig's pane handoff plane (T3473), and with it the T3473
     // timer-set and header-rect test. `-Dtest-filter=window_pane_handoff`.
     _ = @import("win32/window_pane_handoff.zig");
+    // Window.zig's hero carousel plane (T3474), and with it the T3474
+    // hero-slot and ease test. `-Dtest-filter=window_hero`.
+    _ = @import("win32/window_hero.zig");
 }

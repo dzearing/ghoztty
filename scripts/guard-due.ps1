@@ -1842,7 +1842,8 @@ $GuardTable = @(
     # above: each row names the module where its behavior is decided, and
     # Window.zig / Surface.zig are left out on purpose (hero navigation's step
     # and the wheel handler live there, so those rows hold the pure geometry or
-    # the harness alone, the font-inherit precedent).
+    # the harness alone, the font-inherit precedent). Since T3474 the hero
+    # carousel has its own plane, window_hero.zig, and the hero rows cover it.
     # The dark confirm prompts (T80): close-surface, window close and About
     # open dark, and Enter on the default button never approves.
     [pscustomobject]@{
@@ -1916,7 +1917,9 @@ $GuardTable = @(
             'test\win32\hero-mode.ps1',
             'src\apprt\win32\HeroCarousel.zig',
             'src\apprt\win32\hero_math.zig',
-            'src\apprt\win32\hero_snap_schedule.zig'
+            'src\apprt\win32\hero_snap_schedule.zig',
+            # T3474: the hero carousel (select, animations, wheel, divider drag, snap tick, layoutHero) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_hero.zig'
         )
     },
     # Hero navigation reads the LIVE split tree, moves one tile per press and
@@ -1928,7 +1931,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\hero-nav.ps1',
             'src\apprt\win32\HeroCarousel.zig',
-            'src\apprt\win32\hero_math.zig'
+            'src\apprt\win32\hero_math.zig',
+            # T3474: the hero carousel (select, animations, wheel, divider drag, snap tick, layoutHero) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_hero.zig'
         )
     },
     # Resizing a ConPTY pane never destroys scrollback (T431): the guard that
@@ -2049,7 +2054,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\hero-carousel-ratio.stamp.json'
         Covers = @(
             'test\win32\hero-carousel-ratio.ps1',
-            'src\apprt\win32\hero_math.zig'
+            'src\apprt\win32\hero_math.zig',
+            # T3474: the hero carousel (select, animations, wheel, divider drag, snap tick, layoutHero) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_hero.zig'
         )
     },
     # A terminal pane's frame pacing (T1737): the only run that proves the
@@ -2083,7 +2090,9 @@ $GuardTable = @(
             'test\win32\hero-viewer-tile.ps1',
             'src\apprt\win32\HeroCarousel.zig',
             'src\apprt\win32\hero_math.zig',
-            'src\apprt\win32\hero_snap_schedule.zig'
+            'src\apprt\win32\hero_snap_schedule.zig',
+            # T3474: the hero carousel (select, animations, wheel, divider drag, snap tick, layoutHero) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_hero.zig'
         )
     },
     # The rearrange-mode action (T1524): the only thing that proves a bound
