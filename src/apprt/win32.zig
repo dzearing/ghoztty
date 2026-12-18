@@ -289,4 +289,7 @@ test {
     // Window.zig's drop commit plane (T3472), and with it the T3472 receiver
     // test. `-Dtest-filter=window_drop_commit`.
     _ = @import("win32/window_drop_commit.zig");
+    // Window.zig's pane handoff plane (T3473), and with it the T3473
+    // timer-set and header-rect test. `-Dtest-filter=window_pane_handoff`.
+    _ = @import("win32/window_pane_handoff.zig");
 }
