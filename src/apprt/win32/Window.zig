@@ -187,6 +187,7 @@ const chrome_alpha = @import("chrome_alpha.zig");
 const opacity_mode = @import("opacity_mode.zig");
 const blur_backdrop = @import("blur_backdrop.zig");
 const chrome_comp = @import("chrome_comp.zig");
+const paint_clip = @import("paint_clip.zig");
 const blade_rides_mod = @import("blade_rides.zig");
 const split_geometry = @import("split_geometry.zig");
 const gutter_bar = @import("gutter_bar.zig");
@@ -2064,6 +2065,8 @@ presenter_decided: bool = false,
 /// tree and the panes' own composition, so a resize paints the chrome inside
 /// the size message rather than at a later `WM_PAINT`.
 noredir: bool = false,
+/// The `BeginPaint` in progress on a no-redirection window (T4426).
+noredir_paint: paint_clip.Paint = .{},
 /// Set around a `WM_PRINTCLIENT` paint: the desk blits into the caller's DC
 /// and leaves the chrome host's visual alone (T2509).
 desk_printing: bool = false,
@@ -6613,7 +6616,7 @@ fn clearVacatedHeaders(self: *Window, hwnd: w32.HWND) void {
     }
     var clip: w32.RECT = undefined;
     // 1 is NULLREGION: every band in the box is still a band.
-    if (w32.GetClipBox(dc, &clip) == 1) return;
+    if (self.clipBox(dc, &clip) == 1) return;
     log.debug("vacated header bands cleared: {d} band(s) in {d},{d} {d}x{d}", .{
         self.painted_headers.items().len, box.left, box.top, box.right - box.left, box.bottom - box.top,
     });
@@ -8323,7 +8326,7 @@ fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.HDC)
         if (bands) return true;
     }
     var box: w32.RECT = undefined;
-    if (w32.GetClipBox(ref, &box) == 0) return true;
+    if (self.clipBox(ref, &box) == 0) return true;
     if (box.right <= box.left or box.bottom <= box.top) return true;
     {
         const saved = w32.SaveDC(dc);
@@ -8531,7 +8534,7 @@ fn overlayPrepare(self: *Window, hdc: w32.HDC, area: w32.RECT, hero_split: ?hero
     self.overlay_keep_n = n;
     if (!self.pane_desk.blit_changed_only) {
         var box: w32.RECT = undefined;
-        if (w32.GetClipBox(hdc, &box) != 0) self.desk_overlay.erase(.{
+        if (self.clipBox(hdc, &box) != 0) self.desk_overlay.erase(.{
             .left = box.left - area.left,
             .top = box.top - area.top,
             .right = box.right - area.left,
@@ -14570,9 +14573,15 @@ fn paintWindow(self: *Window) void {
     const rebuilds_after: ?u32 = if (self.chrome_host) |h| h.epoch else null;
     if (rebuilds_before != null and !std.meta.eql(rebuilds_before, rebuilds_after)) self.resyncPaneTree();
 
+    // T4426: with no surface the paint DC's clip box AND rcPaint are empty, so
+    // what this paint means is the update rect, read before BeginPaint takes it.
+    var update: w32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+    if (self.noredir) _ = w32.GetUpdateRect(hwnd, &update, 0);
     var ps: w32.PAINTSTRUCT = undefined;
     const hdc_screen = w32.BeginPaint(hwnd, &ps) orelse return;
     defer _ = w32.EndPaint(hwnd, &ps);
+    if (self.noredir) self.noredir_paint = .{ .dc = @ptrCast(hdc_screen), .box = @bitCast(update) };
+    defer self.noredir_paint = .{};
 
     // T2448: a paint between two glide frames is time the glide waits for.
     var t = if (self.drag_perf_on and self.dragging_split) std.time.Timer.start() catch null else null;
@@ -14586,6 +14595,23 @@ fn paintWindow(self: *Window) void {
 /// Every owner-painted pixel of the window chrome, into whichever DC it is
 /// handed — the paint cycle's own, or a caller's under WM_PRINTCLIENT.
 /// Alpha-correct on a translucent window (T1787).
+/// `GetClipBox` as a chrome paint means it, with or without a surface (T4426).
+pub fn clipBox(self: *const Window, dc: w32.HDC, out: *w32.RECT) i32 {
+    const kind = w32.GetClipBox(dc, out);
+    if (!self.noredir or kind != paint_clip.NULLREGION) return kind;
+    const p = self.noredir_paint;
+    const paint_box: ?paint_clip.Rect = if (p.dc == @as(?*anyopaque, @ptrCast(dc))) p.box else null;
+    var rgn_box: w32.RECT = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
+    var rgn_kind: i32 = paint_clip.ERROR; // a GetDCEx DC's own clip (IntersectClipRect)
+    if (paint_box == null) if (w32.CreateRectRgn(0, 0, 0, 0)) |rgn| {
+        defer _ = w32.DeleteObject(rgn);
+        if (w32.GetClipRgn(dc, rgn) == 1) rgn_kind = w32.GetRgnBox(rgn, &rgn_box);
+    };
+    const r = paint_clip.resolve(true, kind, @bitCast(out.*), paint_box, if (rgn_kind > paint_clip.NULLREGION) .{ .kind = rgn_kind, .box = @bitCast(rgn_box) } else null);
+    out.* = @bitCast(r.box);
+    return r.kind;
+}
+
 fn paintChromeInto(self: *Window, hdc_screen: w32.HDC) void {
     self.paintAlphaCorrect(hdc_screen, paintChromeRaw);
 }
@@ -14624,7 +14650,7 @@ fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
     const overlay = self.overlayRoute();
     if (overlay) {
         var box: w32.RECT = undefined;
-        const clip: ?chrome_comp.Rect = if (w32.GetClipBox(hdc_screen, &box) != 0)
+        const clip: ?chrome_comp.Rect = if (self.clipBox(hdc_screen, &box) != 0)
             .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.bottom }
         else
             null;
@@ -14656,7 +14682,7 @@ fn chromeBandReach(self: *Window, hdc: w32.HDC) struct { caption: bool, strip: b
     const client_w = client.right - client.left;
 
     var box: w32.RECT = undefined;
-    const clip: ?chrome_comp.Rect = if (w32.GetClipBox(hdc, &box) != 0)
+    const clip: ?chrome_comp.Rect = if (self.clipBox(hdc, &box) != 0)
         .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.bottom }
     else
         null;
@@ -14711,7 +14737,7 @@ fn captionBandFinish(self: *Window, hdc: w32.HDC, cap_was_live: bool) void {
     // GDI batches; its writes must be in the bits before they are read.
     _ = w32.GdiFlush();
     var box: w32.RECT = undefined;
-    const clip: chrome_comp.Rect = if (w32.GetClipBox(hdc, &box) != 0)
+    const clip: chrome_comp.Rect = if (self.clipBox(hdc, &box) != 0)
         .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.bottom }
     else
         .{ .left = 0, .top = 0, .right = m.w, .bottom = m.h };

@@ -220,6 +220,8 @@ test {
     // same no-OS-imports deal.
     _ = @import("win32/resize_paint.zig");
     _ = @import("win32/resize_prelayout.zig");
+    // What a chrome paint's clip means with no redirection surface (T4426).
+    _ = @import("win32/paint_clip.zig");
     _ = @import("win32/resize_burst.zig");
     _ = @import("win32/size_burst.zig");
     _ = @import("win32/resize_content.zig");
