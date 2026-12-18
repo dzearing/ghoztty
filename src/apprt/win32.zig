@@ -310,4 +310,9 @@ test {
     // the T2516 held-move and T2874 region-cut probe tests.
     // `-Dtest-filter=window_card_regions`.
     _ = @import("win32/window_card_regions.zig");
+    // Window.zig's stack state plane (T3479): pane batches, viewer sync, the
+    // stack grid, rows and persisted state, focus on show, and the stack,
+    // resize and present traces, with the T3479 winRect/traceRect test.
+    // `-Dtest-filter=window_stack_state`.
+    _ = @import("win32/window_stack_state.zig");
 }

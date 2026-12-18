@@ -2194,7 +2194,9 @@ $GuardTable = @(
             'test\win32\pane-header-minimize.ps1',
             'src\apprt\win32\pane_minimize.zig',
             'src\apprt\win32\pane_stack_state.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3479: isStackMinimized, which the minimize button asks, lives here.
+            'src\apprt\win32\window_stack_state.zig'
         )
     },
     # T4280: the pane header's ... menu - its rows (pure model), the ... slot
@@ -2371,6 +2373,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_header_tabs.zig',
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\Window.zig',
+            # T3479: stackTrace, which this harness reads back, lives here.
+            'src\apprt\win32\window_stack_state.zig',
             # T3470: dropHeaders and the header drop slots moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2567,6 +2571,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_grid.zig',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3479: the stack grid and its rows live here.
+            'src\apprt\win32\window_stack_state.zig',
             # +list's minimized field (T2103).
             'src\apprt\ipc\list.zig',
             'src\cli\list.zig',
@@ -2587,7 +2593,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3479: stackPersisted/adoptStackPersisted, which carry the rows across a restore, live here.
+            'src\apprt\win32\window_stack_state.zig'
         )
     },
     # T3213: blades a real divider drag made, beside a stashed pane, survive
@@ -2602,7 +2610,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3479: stackPersisted/adoptStackPersisted live here.
+            'src\apprt\win32\window_stack_state.zig'
         )
     },
     # A tucked pane's strip as a screen reader finds it (T2122): a UI
@@ -2663,7 +2673,9 @@ $GuardTable = @(
             'test\win32\pane-stack-focus.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\IpcHandlers.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3479: adoptsFocus and focusRestoredPane live here.
+            'src\apprt\win32\window_stack_state.zig'
         )
     },
     # Focus in another row never changes a stacked row's collapse (T4409,
@@ -2782,6 +2794,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\stack_drag.zig',
             'src\apprt\win32\Window.zig',
+            # T3479: stackTrace, which this harness reads back, lives here.
+            'src\apprt\win32\window_stack_state.zig',
             # The strip's face over a card gliding into its strip (T2288, F10-F13).
             'src\apprt\win32\StripFace.zig',
             'src\apprt\win32\strip_face.zig',
@@ -2804,6 +2818,8 @@ $GuardTable = @(
             'test\win32\stack-fold-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
+            # T3479: stackTrace, which this harness reads back, lives here.
+            'src\apprt\win32\window_stack_state.zig',
             'src\apprt\win32\StripFace.zig',
             'src\apprt\win32\strip_face.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
@@ -2867,6 +2883,8 @@ $GuardTable = @(
             'test\win32\stack-caret-on-show.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3479: caretPaneOnShow lives here.
+            'src\apprt\win32\window_stack_state.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\ViewerPane.zig'
         )
