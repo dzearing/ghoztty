@@ -326,6 +326,12 @@ pub const log = std.log.scoped(.win32);
 // - window_tab_close.zig (T3469): replaceTabRoot/replaceTabLeaf, the
 //   close-tab and close-split paths, occlusion and pace, tab selection,
 //   leaf counts and lookups, and the hero and rearrange mode toggles.
+// - window_drop_targets.zig (T3470): drop geometry and slots, sidebar and
+//   grab-handle drag arming, strip/rearrange drag starts, and the other
+//   windows and header/strip regions a drag resolves against.
+// - window_rearrange_drag.zig (T3471): the live pane drag - updateRearrangeDrag,
+//   blade geometry and work areas, tab dwell, the drag cursor, header
+//   repaint, and endRearrangeDrag.
 
 const window_chrome_theme = @import("window_chrome_theme.zig");
 pub const debug_build = window_chrome_theme.debug_build;
@@ -543,6 +549,23 @@ pub const newWindowFrameAt = window_drop_targets.newWindowFrameAt;
 pub const canNewTabDrop = window_drop_targets.canNewTabDrop;
 pub const dropStrip = window_drop_targets.dropStrip;
 
+const window_rearrange_drag = @import("window_rearrange_drag.zig");
+pub const updateRearrangeDrag = window_rearrange_drag.updateRearrangeDrag;
+pub const BladeBuffers = window_rearrange_drag.BladeBuffers;
+pub const MAX_SCREENS = window_rearrange_drag.MAX_SCREENS;
+pub const bladeGeometry = window_rearrange_drag.bladeGeometry;
+pub const workAreas = window_rearrange_drag.workAreas;
+pub const DwellTarget = window_rearrange_drag.DwellTarget;
+pub const armTabDwell = window_rearrange_drag.armTabDwell;
+pub const DWELL_TAB_PROP = window_rearrange_drag.DWELL_TAB_PROP;
+pub const setDwellLit = window_rearrange_drag.setDwellLit;
+pub const unlightDwell = window_rearrange_drag.unlightDwell;
+pub const onTabDwell = window_rearrange_drag.onTabDwell;
+pub const DRAG_CURSOR_PROP = window_rearrange_drag.DRAG_CURSOR_PROP;
+pub const applyDragCursor = window_rearrange_drag.applyDragCursor;
+pub const repaintRearrangeHeaders = window_rearrange_drag.repaintRearrangeHeaders;
+pub const endRearrangeDrag = window_rearrange_drag.endRearrangeDrag;
+
 // (end of split modules)
 const window_broadcast = @import("window_broadcast.zig");
 
@@ -642,8 +665,8 @@ const TipSubject = enum { none, tab, pill, button };
 /// 500ms is Mac's `PaneDragTabHover.dwell`. Shorter and the strip snatches
 /// tabs away while the pointer is merely crossing it on the way to the drop;
 /// longer and the gesture reads as broken.
-const TAB_DWELL_TIMER_ID: usize = 0x5457; // 'TW'
-const TAB_DWELL_MS: u32 = 500;
+pub const TAB_DWELL_TIMER_ID: usize = 0x5457; // 'TW'
+pub const TAB_DWELL_MS: u32 = 500;
 
 /// The focused-pane glow's fade clock (T1834): ~16ms, alive only for the
 /// `pane_elevation.GLOW_FADE_MS` after a focus change.
@@ -2921,660 +2944,9 @@ pub const RearrangeDrag = struct {
     pub const MAX_BESIDE: usize = 16;
 };
 
-/// Track a live pane drag: resolve what the pointer currently means and put
-/// the preview there.
-pub fn updateRearrangeDrag(self: *Window, x: i32, y: i32) void {
-    if (self.rearrange_drag == null) return;
-    const d = &self.rearrange_drag.?;
-    if (!d.active) {
-        if (!drop_highlight.exceedsThreshold(
-            x - d.start_x,
-            y - d.start_y,
-            drop_highlight.thresholdPx(self.scale),
-        )) return;
-        d.active = true;
-        // The press has become a drag: mark the pane being carried (T1536).
-        self.repaintRearrangeHeaders();
-        // Every sidebar is a target now, and shows its empty slot (T1844).
-        self.setSidebarsDragActive(true);
-        // The card under the pointer, from the first move (T2703).
-        if (pane_drag_ghost.wantsGhost(d.blade, d.list)) self.showDragGhost(d, x, y);
-    } else if (self.drag_ghost) |g| {
-        // Every later move only moves it: the pixels are already on screen.
-        g.moveTo(self.screenPoint(x, y));
-    }
-    // Every move, not only the first: the capture means no `WM_SETCURSOR`
-    // arrives while the button is down, so nothing else would keep the
-    // pointer from drifting back to whatever the last window under it set.
-    self.applyDragCursor(rearrange_header.cursorFor(true, .none));
-
-    // Every window the drop could land in, this one first (T1538). The
-    // buffers are the caller's stack and the candidates borrow them, so they
-    // and everything derived from them live and die inside this call.
-    var own_slots: [MAX_DRAG_NODES]PaneSlot = undefined;
-    var own_rects: [MAX_DRAG_NODES]pane_drop.PaneRect = undefined;
-    var own_tabs: [MAX_TABS]pane_drop.Rect = undefined;
-    var own_stash: [pane_sidebar.max_items]pane_drop.Rect = undefined;
-    var own_list: [pane_sidebar.max_items]pane_drop.PaneRect = undefined;
-    var other_slots: [MAX_DROP_WINDOWS][MAX_DROP_PANES]PaneSlot = undefined;
-    var other_rects: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.PaneRect = undefined;
-    var other_tabs: [MAX_DROP_WINDOWS][MAX_DROP_TABS]pane_drop.Rect = undefined;
-    var other_stash: [MAX_DROP_WINDOWS][pane_sidebar.max_items]pane_drop.Rect = undefined;
-    var other_list: [MAX_DROP_WINDOWS][pane_sidebar.max_items]pane_drop.PaneRect = undefined;
-    var own_tiles: [pane_sidebar.max_items]pane_drop.WindowTile = undefined;
-    var other_tiles: [MAX_DROP_WINDOWS][pane_sidebar.max_items]pane_drop.WindowTile = undefined;
-    var own_gap_ids: [MAX_DRAG_NODES][]const u8 = undefined;
-    var own_dividers: [MAX_DRAG_NODES]pane_drop.Divider = undefined;
-    var other_gap_ids: [MAX_DROP_WINDOWS][MAX_DROP_PANES][]const u8 = undefined;
-    var other_dividers: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.Divider = undefined;
-    // The pane headers as tab targets (T4277).
-    var own_headers: [MAX_DRAG_NODES]pane_drop.Header = undefined;
-    var own_header_tabs: [MAX_DRAG_NODES]pane_drop.Rect = undefined;
-    var own_header_ids: [MAX_DRAG_NODES][]const u8 = undefined;
-    var other_headers: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.Header = undefined;
-    var other_header_tabs: [MAX_DROP_WINDOWS][MAX_DROP_PANES]pane_drop.Rect = undefined;
-    var other_header_ids: [MAX_DROP_WINDOWS][MAX_DROP_PANES][]const u8 = undefined;
-
-    var cands: [MAX_DROP_WINDOWS + 1]pane_drop.Candidate = undefined;
-    var cand_windows: [MAX_DROP_WINDOWS + 1]*Window = undefined;
-    // Which `others` slot built each candidate (null: this window's own), so
-    // a sidebar that joins mid-move can have its window re-read (T3178).
-    var cand_other: [MAX_DROP_WINDOWS + 1]?usize = undefined;
-    var n: usize = 0;
-
-    // The tab on show being dragged out (T4314, Mac `PaneDragSession.heir`):
-    // its place reads as the tab that takes over, in the tab it left.
-    const heir: ?*PaneView = if (self.tab_count > 0 and d.source_tab == self.active_tab)
-        pane_tabs.heir(self.tab_trees[d.source_tab], d.view)
-    else
-        null;
-    if (dropCandidateFor(self, d.self_depth, &own_slots, &own_rects, &own_tabs, &own_stash, &own_list, &own_tiles, .{
-        .ids = &own_gap_ids,
-        .dividers = &own_dividers,
-        .headers = &own_headers,
-        .header_tabs = &own_header_tabs,
-        .header_ids = &own_header_ids,
-        .dragged = if (heir != null) d.view.paneId() else null,
-        .heir = if (heir) |h| h.paneId() else null,
-    })) |c| {
-        cands[n] = c;
-        cand_windows[n] = self;
-        cand_other[n] = null;
-        n += 1;
-    }
-    // A list drag has one candidate, its own window (T2303).
-    const others = if (d.list) d.others[0..0] else d.others[0..d.other_count];
-    for (others, 0..) |win, i| {
-        // Re-checked every move, not trusted from the press: a window can
-        // close while the button is down, and a candidate built out of a freed
-        // Window is the one way this feature could take the app with it.
-        if (!self.app.hasWindow(win) or win.closing or win.hwnd == null) continue;
-        if (dropCandidateFor(
-            win,
-            d.other_depth[i],
-            &other_slots[i],
-            &other_rects[i],
-            &other_tabs[i],
-            &other_stash[i],
-            &other_list[i],
-            &other_tiles[i],
-            .{
-                .ids = &other_gap_ids[i],
-                .dividers = &other_dividers[i],
-                .headers = &other_headers[i],
-                .header_tabs = &other_header_tabs[i],
-                .header_ids = &other_header_ids[i],
-            },
-        )) |c| {
-            cands[n] = c;
-            cand_windows[n] = win;
-            cand_other[n] = i;
-            n += 1;
-        }
-    }
-
-    const origin = self.clientOrigin();
-    const point: pane_drop.Point = .{ .x = x + origin.x, .y = y + origin.y };
-
-    // The window under the pointer joins the drag on the first move over it
-    // (T3178, Mac 343b000e8): its sidebar opens its drop well now, a move
-    // before the pointer can reach one of its rows, and its geometry is read
-    // again so this same move resolves against the opened well.
-    if (!d.list) {
-        if (pane_drop.windowUnder(point, cands[0..n])) |ci| {
-            if (cand_other[ci]) |i| {
-                const win = cand_windows[ci];
-                if (armSidebarUnder(win)) {
-                    if (dropCandidateFor(
-                        win,
-                        d.other_depth[i],
-                        &other_slots[i],
-                        &other_rects[i],
-                        &other_tabs[i],
-                        &other_stash[i],
-                        &other_list[i],
-                        &other_tiles[i],
-                        .{
-                            .ids = &other_gap_ids[i],
-                            .dividers = &other_dividers[i],
-                            .headers = &other_headers[i],
-                            .header_tabs = &other_header_tabs[i],
-                            .header_ids = &other_header_ids[i],
-                        },
-                    )) |c| cands[ci] = c;
-                }
-            }
-        }
-    }
-    // A strip has targets of its own (T2120): the slots of the row it is
-    // folded into, and the screens' edges. Mac falls back to a pane's targets
-    // when the row cannot be read, and so does this.
-    var blade_buf: BladeBuffers = undefined;
-    const blade: ?pane_drop.BladeDrag = if (d.blade) self.bladeGeometry(d.view, &blade_buf) else null;
-    const target = if (d.list) list: {
-        if (n == 0 or cand_windows[0] != self) break :list null;
-        break :list pane_drop.listTarget(point, cands[0], d.view.paneId());
-    } else if (blade) |b| pane_drop.resolveBlade(
-        point,
-        cands[0..n],
-        b,
-        self.dropMetrics(),
-    ) else pane_drop.resolve(
-        point,
-        cands[0..n],
-        d.view.paneId(),
-        self.dropMetrics(),
-    );
-
-    d.drop = null;
-    d.dest = null;
-    d.highlight = null;
-    var over_other_window = false;
-    // The empty tray the drop would land in, which lights itself (T2358).
-    var tray_lit = false;
-
-    if (target) |t| resolved: {
-        if (t == .tile) {
-            // A window of its own over that half of the screen - refused, as
-            // a pop-out is, for the tab's last pane.
-            if (!pane_relocate.popOutAllowed(
-                self.leafCount(d.source_tab),
-                self.tab_count,
-            )) break :resolved;
-            d.drop = ownedDrop(t, true);
-            d.highlight = drop_highlight.forTarget(t, .{ .window = 0, .content_rect = t.tile, .scale = self.scale });
-            over_other_window = true;
-        } else if (t == .join_window) {
-            // A collapsed all-windows rail's tile (T2449): into that window
-            // tab's grid. Looked up among every window, not the candidates -
-            // the tile's window may be minimized or off screen. Joining the
-            // tab the pane is already in is no move (Mac `allows`), so it
-            // neither lights nor commits. The tile rings itself.
-            const j = t.join_window;
-            const dest = self.app.windowByDropRef(j.window) orelse break :resolved;
-            if (dest.closing or dest.tab_count == 0) break :resolved;
-            const tab = dest.tabIndexByKey(j.tab) orelse break :resolved;
-            if (dest == self and tab == d.source_tab) break :resolved;
-            d.drop = ownedDrop(t, true);
-            d.dest = if (dest == self) null else dest;
-        } else if (t.window()) |ref| {
-            // A drop into a window — this one or another. Both the commit and
-            // the preview are answered against THAT window's geometry.
-            const i = blk: {
-                for (cands[0..n], 0..) |c, idx| if (c.window == ref) break :blk idx;
-                break :resolved;
-            };
-            const dest = cand_windows[i];
-            // A spot that would leave the pane where it is doesn't react: no
-            // target, no preview, and a release does nothing (T2705, Mac
-            // `wouldLeaveInPlace`). Only the tab the pane is in can be where
-            // it already is - a dwell switch can show another one.
-            if (dest == self and self.active_tab == d.source_tab and
-                self.dropLeavesInPlace(d.view, t)) break :resolved;
-            // A tab dropped on its own place's center is nothing (T4314, Mac
-            // `swapsWithItsOwnPlace`): that place is where it already is.
-            if (dest == self and self.active_tab == d.source_tab and t == .swap) {
-                if (self.paneById(d.source_tab, t.swap.pane)) |other|
-                    if (pane_tabs.sameGroup(other, d.view)) break :resolved;
-            }
-            const honoured = switch (t) {
-                .new_tab => |sp| if (dest == self)
-                    self.canNewTabDrop(d.source_tab, sp.index)
-                else
-                    // The pane is arriving from somewhere else entirely, so
-                    // "make it a tab here" always has something to do — even
-                    // when it is the source window's only pane, which is a
-                    // move that empties that window rather than a no-op.
-                    true,
-                .stash => self.canStashDrop(d.view, d.source_tab, dest),
-                // Only a strip or a sidebar drop reads this answer.
-                else => true,
-            };
-            if (ownedDrop(t, honoured)) |drop| {
-                d.drop = drop;
-                d.dest = if (dest == self) null else dest;
-            }
-            // The sidebar's empty slot is not part of what the resolver
-            // reads, so it is asked for here, for the preview alone.
-            var slot_rows: [pane_sidebar.max_items]pane_drop.Rect = undefined;
-            const slot: ?pane_drop.Rect = if (t == .stash) blk: {
-                const sb = dest.sidebar orelse break :blk null;
-                var slot_list: [pane_sidebar.max_items]pane_drop.PaneRect = undefined;
-                var slot_tiles: [pane_sidebar.max_items]pane_drop.WindowTile = undefined;
-                const g = sb.dropGeometry(&slot_rows, &slot_list, &slot_tiles) orelse break :blk null;
-                break :blk g.slot;
-            } else null;
-            tray_lit = slot != null;
-            d.highlight = drop_highlight.forTarget(t, .{
-                .window = cands[i].window,
-                .content_rect = cands[i].content_rect,
-                .pane_rects = cands[i].pane_rects,
-                .tab_strip = cands[i].tab_bar_rect,
-                .tab_rects = cands[i].tab_button_rects,
-                .can_new_tab = honoured,
-                .sidebar_rect = cands[i].sidebar_rect,
-                .stash_rows = cands[i].stash_row_rects,
-                .stash_slot = slot,
-                .can_stash = honoured,
-                .list_rows = cands[i].pane_row_rects,
-                .dragged = d.view.paneId(),
-                .scale = self.scale,
-            });
-            // A sidebar preview may lie over the sidebar's open card, which is
-            // a popup of its own and would otherwise cover it.
-            over_other_window = dest != self or t == .stash or t == .sidebar_order;
-        } else {
-            // Released over nothing: a window of its own (T1538). Refused for
-            // a window's last pane — that trade closes one window and opens
-            // another around the very same pane — and nothing is previewed for
-            // a release that would do nothing.
-            // Asked of the tab the pane was PICKED UP from, not the one on
-            // screen: a dwell switch can have moved the window on past it,
-            // and the question is what the source tab is left holding.
-            if (!pane_relocate.popOutAllowed(
-                self.leafCount(d.source_tab),
-                self.tab_count,
-            )) break :resolved;
-            const frame = self.newWindowFrameAt(point) orelse break :resolved;
-            d.drop = .{ .new_window = frame };
-            d.highlight = drop_highlight.forTarget(t, .{
-                .window = 0,
-                .content_rect = frame,
-                .new_window_frame = frame,
-                .scale = self.scale,
-            });
-            // Drawn out over the desktop, which this window's owned popup can
-            // never reach from where ownership puts it.
-            over_other_window = true;
-        }
-    }
-    // A drop into a sidebar's list or tray shows where it lands by the rows
-    // opening a gap there (T2304, Mac `PaneSidebarShift`), not a caret; the
-    // empty tray's well lights ITSELF (T2358, Mac `PaneSidebarEmptyStashSlot`
-    // `isHot`: an accent outline and a 10% wash), so no preview covers it.
-    if (d.highlight) |hl| if (hl.kind == .sidebar_order or hl.kind == .stash or (hl.kind == .stash_slot and tray_lit)) {
-        d.highlight = null;
-    };
-    self.noteSidebarsDrag(d, point.y);
-    // A header drop shows where it lands by the header opening a slot the
-    // size of the tab the pane will be, the tabs sliding aside (T4315, Mac
-    // `PaneHeaderTabSlot`), not a caret. One slot per header: every other
-    // window the drag can reach closes any it shows.
-    {
-        var slot_win: ?*Window = null;
-        var slot_place: ?*PaneView = null;
-        var slot_index: usize = 0;
-        if (d.drop != null) if (target) |t| if (t == .tab) {
-            const dest = d.dest orelse self;
-            if (dest.tab_count > 0) if (dest.paneById(dest.active_tab, t.tab.anchor)) |pv| {
-                slot_win = dest;
-                slot_place = pv;
-                slot_index = t.tab.index;
-            };
-        };
-        for (cand_windows[0..n]) |win| win.noteHeaderSlot(if (win == slot_win) slot_place else null, slot_index, d.view);
-        if (slot_place != null) if (d.highlight) |hl| if (hl.kind == .tab_slot) {
-            d.highlight = null;
-        };
-    }
-    if (d.highlight) |hl| self.showDropPreview(hl, over_other_window) else self.hideDropPreview();
-
-    // The dwell (T1537): resting on a tab button opens that tab so the drag
-    // can continue into its layout. Re-armed only when the tab under the
-    // pointer CHANGES, so holding still keeps the one clock running instead of
-    // restarting it on every jitter — a timer restarted by movement never
-    // fires while the hand is moving, which is exactly when the user is
-    // waiting for it.
-    //
-    // Every window's strip arms it (T1543), not only this one's: resting on
-    // another window's tab button brings THAT tab up in that window, so a pane
-    // can be carried into a tab the other window was not showing. The pointer
-    // is over that window, so it is the one the user is looking at; the
-    // resolver hands the point to whichever window is in front there, so a
-    // strip hidden behind another window's panes arms nothing.
-    const hovered: ?DwellTarget = blk: {
-        const hit = pane_drop.hoveredTab(point, cands[0..n]) orelse break :blk null;
-        for (cands[0..n], 0..) |c, i| {
-            if (c.window != hit.window) continue;
-            const win = cand_windows[i];
-            if (hit.index >= win.tab_count) break :blk null;
-            break :blk .{ .window = win, .tab = hit.index };
-        }
-        break :blk null;
-    };
-    // A strip has no tab-strip targets, so nothing to dwell on either; nor
-    // has a list drag, which never leaves its sidebar.
-    self.armTabDwell(d, if (d.blade or d.list) null else hovered);
-}
-
-/// The stack buffers one strip drag's row geometry is built in, on the
-/// mouse-move's stack: the row's items and their panes, the slots between
-/// them, and the monitors' work areas.
-const BladeBuffers = struct {
-    items: [pane_drop.max_row_items]pane_drop.RowItem,
-    item_ids: [MAX_DRAG_NODES][]const u8,
-    slots: [pane_drop.max_row_items + 1]pane_drop.Slot,
-    slot_ids: [MAX_DRAG_NODES][]const u8,
-    screens: [MAX_SCREENS]pane_drop.Rect,
-};
-
-const MAX_SCREENS: usize = 16;
-
-/// Where the strip of `view` can be dragged to (Mac
-/// `PaneDragSession.bladeGeometry`): the slots of the row it is folded into,
-/// read off the cards and strips on screen, and every monitor's work area.
-/// Null when the pane is not folded into a row on screen, or one of the row's
-/// items shows nowhere - the drag then has a pane's targets.
-fn bladeGeometry(self: *Window, view: *PaneView, buf: *BladeBuffers) ?pane_drop.BladeDrag {
-    var grid = self.stackGrid() orelse return null;
-    defer grid.deinit();
-    const stack = self.stackState().stackMinimizing(pane_stack_grid.viewId(view)) orelse return null;
-    const origin = self.clientOrigin();
-    var n_items: usize = 0;
-    var n_ids: usize = 0;
-    for (stack.items) |item| {
-        if (n_items >= buf.items.len) break;
-        var rect: ?pane_drop.Rect = null;
-        const start = n_ids;
-        for (item) |id| {
-            // Only a pane the grid placed, which is what proves the id still
-            // names a live view of this tab: it is the view's address.
-            const p = grid.placement(id) orelse continue;
-            const on_screen: pane_stack_grid.PxRect = p.tab orelse
-                if (p.is_tucked) continue else (self.stackSlideRect(id) orelse p.rect);
-            const r = toDropRect(winRect(on_screen), origin);
-            rect = if (rect) |u| .{
-                .left = @min(u.left, r.left),
-                .top = @min(u.top, r.top),
-                .right = @max(u.right, r.right),
-                .bottom = @max(u.bottom, r.bottom),
-            } else r;
-            if (n_ids >= buf.item_ids.len) return null;
-            const v: *PaneView = @ptrFromInt(id);
-            buf.item_ids[n_ids] = v.paneId();
-            n_ids += 1;
-        }
-        buf.items[n_items] = .{ .rect = rect orelse return null, .panes = buf.item_ids[start..n_ids] };
-        n_items += 1;
-    }
-    const slots = pane_drop.bladeSlots(
-        buf.items[0..n_items],
-        if (stack.direction == .horizontal) .horizontal else .vertical,
-        view.paneId(),
-        self.dropMetrics(),
-        &buf.slots,
-        &buf.slot_ids,
-    );
-    return .{
-        .window = self.dropWindowRef(),
-        .slots = slots,
-        .screens = buf.screens[0..workAreas(&buf.screens)],
-        .dragged = view.paneId(),
-    };
-}
-
-/// Every monitor's work area, in screen coordinates. Returns how many were
-/// written.
-fn workAreas(out: []pane_drop.Rect) usize {
-    const List = struct {
-        out: []pane_drop.Rect,
-        n: usize = 0,
-
-        fn proc(mon: ?w32.HMONITOR, _: ?w32.HDC, _: *w32.RECT, data: isize) callconv(.winapi) i32 {
-            const list: *@This() = @ptrFromInt(@as(usize, @bitCast(data)));
-            if (list.n >= list.out.len) return 0;
-            var mi: w32.MONITORINFO = undefined;
-            mi.cbSize = @sizeOf(w32.MONITORINFO);
-            if (mon == null or w32.GetMonitorInfoW(mon.?, &mi) == 0) return 1;
-            list.out[list.n] = .{
-                .left = mi.rcWork.left,
-                .top = mi.rcWork.top,
-                .right = mi.rcWork.right,
-                .bottom = mi.rcWork.bottom,
-            };
-            list.n += 1;
-            return 1;
-        }
-    };
-    var list: List = .{ .out = out };
-    _ = w32.EnumDisplayMonitors(null, null, &List.proc, @bitCast(@intFromPtr(&list)));
-    return list.n;
-}
-
-/// A tab button a dwell can switch to: which window, and which of its tabs.
-const DwellTarget = struct {
-    window: *Window,
-    tab: usize,
-};
-
-/// Point the dwell clock at `target`, or stop it when there is no tab under
-/// the pointer. Idempotent while the pointer stays on the same tab.
-fn armTabDwell(self: *Window, d: *RearrangeDrag, target: ?DwellTarget) void {
-    const hwnd = self.hwnd orelse return;
-    // The tab a window is already showing is not somewhere to switch TO, so
-    // resting on it arms nothing — and the same applies once the dwell has
-    // fired.
-    const want: ?DwellTarget = if (target) |t|
-        (if (t.tab == t.window.active_tab) null else t)
-    else
-        null;
-    if (want) |t| {
-        const win: ?*Window = if (t.window == self) null else t.window;
-        if (d.dwell_tab) |cur| if (cur == t.tab and d.dwell_window == win) return;
-        // A different tab: the old one goes dark before the new one lights.
-        self.unlightDwell(d);
-        d.dwell_tab = t.tab;
-        d.dwell_window = win;
-        t.window.setDwellLit(@intCast(t.tab));
-        _ = w32.SetTimer(hwnd, TAB_DWELL_TIMER_ID, TAB_DWELL_MS, null);
-        return;
-    }
-    if (d.dwell_tab == null) return;
-    self.unlightDwell(d);
-    d.dwell_tab = null;
-    d.dwell_window = null;
-    _ = w32.KillTimer(hwnd, TAB_DWELL_TIMER_ID);
-}
-
-/// The window property the lit dwell tab is published on (T1541): its index
-/// plus one, removed when nothing is lit. The tab strip's pixels cannot be
-/// read off the background desktop the acceptance suite runs on (T228), so
-/// `rearrange-tab-drop.ps1` asks this - the `GhozttyDragCursor` pattern.
-const DWELL_TAB_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyDwellTab");
-
-/// Light (or, with -1, darken) the tab button a drag is dwelling on in THIS
-/// window's strip. Idempotent; repaints the strip only on a change.
-fn setDwellLit(self: *Window, tab: isize) void {
-    if (self.dwell_lit_tab == tab) return;
-    self.dwell_lit_tab = tab;
-    if (self.hwnd) |h| {
-        if (tab >= 0)
-            _ = w32.SetPropW(h, DWELL_TAB_PROP, @ptrFromInt(@as(usize, @intCast(tab)) + 1))
-        else
-            _ = w32.RemovePropW(h, DWELL_TAB_PROP);
-    }
-    self.invalidateTabBar();
-}
-
-/// Darken whatever tab `d`'s dwell currently lights, in whichever window it
-/// is in. The other window is re-validated rather than trusted - it may have
-/// closed since the clock was armed.
-fn unlightDwell(self: *Window, d: *const RearrangeDrag) void {
-    if (d.dwell_tab == null) return;
-    const win: *Window = d.dwell_window orelse self;
-    if (win != self and (!self.app.hasWindow(win) or win.closing)) return;
-    win.setDwellLit(-1);
-}
-
-/// The dwell fired: show the tab the pointer has been resting on, so the drag
-/// continues against THAT tab's layout (T1537).
-fn onTabDwell(self: *Window) void {
-    const hwnd = self.hwnd orelse return;
-    _ = w32.KillTimer(hwnd, TAB_DWELL_TIMER_ID);
-    var target_win: *Window = self;
-    const tab = tab: {
-        const d = if (self.rearrange_drag) |*p| p else return;
-        const t = d.dwell_tab orelse return;
-        // The clock has run out: the tab stops saying "about to open" whether
-        // or not the switch below goes ahead (T1541).
-        self.unlightDwell(d);
-        d.dwell_tab = null;
-        const other = d.dwell_window;
-        d.dwell_window = null;
-        if (other) |win| {
-            // Another window (T1543), re-validated rather than trusted from
-            // the move that armed the clock: it may have closed since.
-            if (!self.app.hasWindow(win) or win.closing or win.hwnd == null) return;
-            target_win = win;
-        }
-        if (!d.active or t >= target_win.tab_count or t == target_win.active_tab) return;
-        // The switch invalidates everything the last move resolved: the panes
-        // on screen are a different set. Drop the stale answer rather than
-        // leaving a preview pointing at a pane that is no longer visible — the
-        // next `WM_MOUSEMOVE` resolves against the new layout, and a release
-        // before then must not commit against the old one.
-        d.drop = null;
-        d.highlight = null;
-        break :tab t;
-    };
-    self.hideDropPreview();
-    if (target_win == self) {
-        self.selectTabIndex(tab);
-    } else {
-        // Brought up WITHOUT focus: focusing a pane in another top-level
-        // would activate it mid-drag. The source tab here is untouched.
-        target_win.showTabIndex(tab, false);
-        target_win.invalidateTabBar();
-    }
-
-    // Nothing above is allowed to assume the drag survived: a tab switch runs
-    // a lot of window code, and anything in it that releases the capture sends
-    // `WM_CAPTURECHANGED` synchronously, which CANCELS the drag. Re-read the
-    // field rather than holding a pointer across the call.
-    if (self.rearrange_drag == null) return;
-    if (w32.GetCapture() != hwnd) _ = w32.SetCapture(hwnd);
-}
-
-/// The window property a live drag publishes its pointer on (T1536): the
-/// `IDC_*` id it asked for. The real cursor cannot be read off the background
-/// desktop the acceptance suite runs on (T228), so this is how
-/// `rearrange-drag.ps1` asks the question at all; it is removed when the drag
-/// ends, so its absence is the "no drag pointer" answer.
-const DRAG_CURSOR_PROP = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyDragCursor");
-
-/// Put up the drag pointer and publish which one it was.
-fn applyDragCursor(self: *Window, cursor: ?rearrange_header.Cursor) void {
-    const c = cursor orelse return;
-    if (w32.LoadCursorW(null, c.idc())) |hc| _ = w32.SetCursor(hc);
-    if (self.hwnd) |h| _ = w32.SetPropW(h, DRAG_CURSOR_PROP, @ptrFromInt(c.idc()));
-}
-
-/// Repaint every pane header now, outside the paint cycle — the same
-/// `GetDC` pass the hover uses, for a treatment that changed without the
-/// layout moving.
-pub fn repaintRearrangeHeaders(self: *Window) void {
-    const h = self.hwnd orelse return;
-    const hdc = w32.GetDC(h) orelse return;
-    // Elevated (T1851): the card paint draws each band's rounded corners, in
-    // the band's colour - which a carried pane changes - so the desk goes
-    // down first, the way the post-layout pass paints it.
-    if (self.paneStyle() == .elevated) {
-        self.paintAlphaCorrect(hdc, paintMovedBands);
-    } else {
-        // The flat desk's visual would hide them (T2545): headers put it
-        // back on GDI, and the paint that follows draws the rest.
-        if (self.flat_live and !self.flatEligible()) self.deskOffVisual();
-        self.paintAlphaCorrect(hdc, paintRearrangeHeaders);
-    }
-    _ = w32.ReleaseDC(h, hdc);
-}
-
-/// End a pane drag. `commit` is false for a cancel (Escape, a lost capture,
-/// the mode going away underneath it).
-pub fn endRearrangeDrag(self: *Window, commit: bool) void {
-    const d = self.rearrange_drag orelse return;
-    // Cleared FIRST: releasing the capture posts `WM_CAPTURECHANGED`, which
-    // cancels the drag, and a drag still in the field there would re-enter
-    // this.
-    self.rearrange_drag = null;
-    self.hideDropPreview();
-    // Every header slot the drag opened goes with it (T4315), in whichever
-    // window it was: the drop lays its place out anew, a cancel leaves the
-    // tabs where they rest. The slots name the dragged pane, so none may
-    // outlive the drag.
-    for (self.app.windows.items) |win| win.clearHeaderSlots();
-    // The tab the drag was dwelling on goes dark with the drag (T1541).
-    self.unlightDwell(&d);
-    if (self.drag_ghost) |g| g.hide();
-    // The ghost card copied the picture it showed; the pane gives it back
-    // (T3001) unless a glide or the hero carousel is still reading it.
-    if (d.view.glide_snap == .none and !(d.source_tab < self.tab_count and self.tab_hero_active[d.source_tab]))
-        d.view.releaseSnapshot();
-    if (d.active) self.setSidebarsDragActive(false);
-    if (self.hwnd) |h| {
-        _ = w32.KillTimer(h, TAB_DWELL_TIMER_ID);
-        _ = w32.RemovePropW(h, DRAG_CURSOR_PROP);
-        if (w32.GetCapture() == h) _ = w32.ReleaseCapture();
-    }
-    // The carried pane's mark comes off with the drag (T1536). A commit
-    // re-lays the window anyway; a cancel leaves the panes where they were,
-    // so this repaint is the only thing that un-lights the header.
-    if (d.active) self.repaintRearrangeHeaders();
-    // A strip pressed and released without travelling is a click (T2109):
-    // the pane comes forward.
-    if (commit and !d.active and d.blade) {
-        if (self.paneInActiveTab(d.view)) self.bringForward(d.view);
-        return;
-    }
-    // A header pressed and released without travelling is a click (T4273):
-    // the pane header focuses its pane, synchronously (Mac
-    // `PaneHeaderCommands.focus`).
-    // A tab pressed and released without travelling (T4314): it goes on
-    // show with the caret (Mac `PaneHeaderCommands.tabClicked`).
-    if (commit and !d.active and d.tab_press) {
-        if (self.paneInActiveTab(d.view)) self.paneHeaderTabClicked(d.view);
-        return;
-    }
-    if (commit and !d.active and d.header) {
-        if (self.headerStyle()) |st| if (rearrange_header.clickFocuses(st) and self.paneInActiveTab(d.view))
-            self.paneHeaderFocus(d.view);
-        return;
-    }
-    if (!commit or !d.active) return;
-    const drop = d.drop orelse return;
-    // One undoable step (T4317, T4321; Mac "Move Pane"): the tabs the drop
-    // touches, recorded before it touches them - the tab the pane leaves, the
-    // tab on show where it lands, and a collapsed rail tile's tab (T2449). A
-    // tab the drop MAKES (a new tab, a pop-out's window) is found where the
-    // pane lands, by `MoveUndo.commit`.
-    const before: ?MoveUndo.Pending = self.moveUndoBegin(d.source_tab, drop, d.dest);
-    self.commitRearrangeDrop(d.view, d.source_tab, drop, d.dest);
-    if (before) |p| MoveUndo.commit(self.app, p, d.view);
-}
-
 /// The record a drop's undo starts from (`endRearrangeDrag`), or null when
 /// there is none to take.
-fn moveUndoBegin(self: *Window, source_tab: usize, drop: RearrangeDrag.Drop, dest_window: ?*Window) ?MoveUndo.Pending {
+pub fn moveUndoBegin(self: *Window, source_tab: usize, drop: RearrangeDrag.Drop, dest_window: ?*Window) ?MoveUndo.Pending {
     if (source_tab >= self.tab_count) return null;
     var places: [MoveUndo.max_sides]MoveUndo.Place = undefined;
     var n: usize = 0;
@@ -3606,7 +2978,7 @@ fn moveUndoBegin(self: *Window, source_tab: usize, drop: RearrangeDrag.Drop, des
 /// mid-drag (T1537). When the two are the same this is T1531's in-tree move;
 /// when they differ the pane crosses tabs, which is a pair of trees rather
 /// than one and is why `moveTo` / `swapWith` exist.
-fn commitRearrangeDrop(
+pub fn commitRearrangeDrop(
     self: *Window,
     view: *PaneView,
     source_tab: usize,
@@ -4348,7 +3720,7 @@ fn commitCrossTabDrop(
 }
 
 /// The tab whose sidebar key (`PaneSidebar.tabKey`) is `key`, or null.
-fn tabIndexByKey(self: *const Window, key: u64) ?usize {
+pub fn tabIndexByKey(self: *const Window, key: u64) ?usize {
     for (0..self.tab_count) |t| if (PaneSidebar.tabKey(self, t) == key) return t;
     return null;
 }
@@ -5156,7 +4528,7 @@ fn finishRearrangeDropFocusing(self: *Window, view: *PaneView, focus: *PaneView)
 }
 
 /// A client point of this window, on screen.
-fn screenPoint(self: *Window, x: i32, y: i32) pane_drag_ghost.Point {
+pub fn screenPoint(self: *Window, x: i32, y: i32) pane_drag_ghost.Point {
     var p = w32.POINT{ .x = x, .y = y };
     if (self.hwnd) |h| _ = w32.ClientToScreen(h, &p);
     self.drag_pointer = .{ .x = p.x, .y = p.y };
@@ -5167,7 +4539,7 @@ fn screenPoint(self: *Window, x: i32, y: i32) pane_drag_ghost.Point {
 /// (T2703). The card is drawn from the picture the pane already has, if any,
 /// and a fresh one is asked for at the card's own size; when it lands
 /// (`heroOnSnapReady`) the card is drawn once more with it.
-fn showDragGhost(self: *Window, d: *RearrangeDrag, x: i32, y: i32) void {
+pub fn showDragGhost(self: *Window, d: *RearrangeDrag, x: i32, y: i32) void {
     const owner = self.hwnd orelse return;
     if (self.drag_ghost == null) {
         self.drag_ghost = PaneDragGhost.create(self.app.core_app.alloc, owner, self.app.hinstance) catch |err| {
@@ -5207,7 +4579,7 @@ fn dragGhostCard(self: *Window, view: *PaneView, with_content: bool) ?PaneDragGh
     return card;
 }
 
-fn showDropPreview(self: *Window, hl: drop_highlight.Highlight, over_other_window: bool) void {
+pub fn showDropPreview(self: *Window, hl: drop_highlight.Highlight, over_other_window: bool) void {
     const owner = self.hwnd orelse return;
     if (self.drop_preview == null) {
         self.drop_preview = DropHighlight.create(
@@ -5222,7 +4594,7 @@ fn showDropPreview(self: *Window, hl: drop_highlight.Highlight, over_other_windo
     self.drop_preview.?.show(hl, self.chromePalette(), self.scale, over_other_window);
 }
 
-fn hideDropPreview(self: *Window) void {
+pub fn hideDropPreview(self: *Window) void {
     if (self.drop_preview) |p| p.hide();
 }
 
@@ -10375,7 +9747,7 @@ pub fn stackRowsOf(self: *Window, a: Allocator, tab: ?usize) Allocator.Error!pan
     return out.items;
 }
 
-fn stackState(self: *Window) *pane_stack_state.PaneStackState {
+pub fn stackState(self: *Window) *pane_stack_state.PaneStackState {
     if (self.pane_stacks == null) self.pane_stacks = pane_stack_state.PaneStackState.init(self.app.core_app.alloc);
     return &self.pane_stacks.?;
 }
@@ -12209,7 +11581,7 @@ pub fn dividerConfiguredColor(self: *Window) color_math.Rgb {
 
 /// The post-layout `GetDC` pass: the bands a layout can MOVE (see the call
 /// site in `layoutSplits`). One painter so `paintAlphaCorrect` wraps both.
-fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
+pub fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
     // One grid for every band below (T2994).
     self.beginPaintGrid();
     defer self.endPaintGrid();
@@ -14053,7 +13425,7 @@ fn deskOnVisual(self: *Window, area: w32.RECT, eligible: bool) bool {
 
 /// The desk back on GDI: the visual goes, and the next paint composes and
 /// blits the whole picture into a window that never kept it.
-fn deskOffVisual(self: *Window) void {
+pub fn deskOffVisual(self: *Window) void {
     self.flat_live = false;
     const host = if (self.chrome_host) |*h| h else return;
     if (!host.deskLive()) return;
@@ -14181,7 +13553,7 @@ fn paintFlatBands(self: *Window, hdc: w32.HDC) void {
 /// while anything else paints the window's content area: rearrange headers
 /// and a hero tab's carousel stay GDI in the flat style, and so does a
 /// translucent window, whose chrome is alpha-resolved as one.
-fn flatEligible(self: *Window) bool {
+pub fn flatEligible(self: *Window) bool {
     if (self.tab_count == 0 or self.deskOpacity() != null) return false;
     if (self.tab_hero_active[self.active_tab]) return false;
     return self.rearrangeHeadersBox() == null;
@@ -14788,7 +14160,7 @@ fn bannerGlass(self: *Window) ?BannerOverlay.GlassDesk {
 /// exactly the pair of sites a band that MOVES needs, and for the reason
 /// written out at that call site: a pane that just slid left leaves its old
 /// header pixels somewhere nothing will invalidate.
-fn paintRearrangeHeaders(self: *Window, hdc: w32.HDC) void {
+pub fn paintRearrangeHeaders(self: *Window, hdc: w32.HDC) void {
     if (self.headerStyle() == null) return;
     if (self.tab_count == 0) return;
     if (self.tab_hero_active[self.active_tab]) return;
@@ -15322,7 +14694,7 @@ fn paintPaneHeaderInfo(
 /// becomes the tab's active one NOW - so the focused header's lift and the
 /// caret's pane agree on the very next paint - and the keyboard focus follows
 /// out of the WndProc (T48), as every other pane click's does.
-fn paneHeaderFocus(self: *Window, view: *PaneView) void {
+pub fn paneHeaderFocus(self: *Window, view: *PaneView) void {
     if (self.tab_count == 0) return;
     const tab = self.active_tab;
     if (self.tab_active_pane[tab] != view) {
@@ -15862,7 +15234,7 @@ fn headerShownFor(self: *Window, pane: *PaneView) ?*PaneView {
 /// header of `place`'s place, at `index` among its tabs, for `dragged`; null
 /// closes whatever is open. Called on every drag move, so a slot already
 /// going where it is sent is left alone.
-fn noteHeaderSlot(self: *Window, place: ?*PaneView, index: usize, dragged: *PaneView) void {
+pub fn noteHeaderSlot(self: *Window, place: ?*PaneView, index: usize, dragged: *PaneView) void {
     const now = slotNowMs();
     const m = pane_header_tabs.Metrics.forScale(self.scale);
     const shown: ?*PaneView = if (place) |p| self.headerShownFor(p) else null;
@@ -15953,7 +15325,7 @@ fn headerSlotTick(self: *Window) void {
 
 /// Every slot gone at once: the drag that opened them ended (the drop lays
 /// the place out anew; a cancel leaves the tabs where they rest).
-fn clearHeaderSlots(self: *Window) void {
+pub fn clearHeaderSlots(self: *Window) void {
     if (self.header_slots[0] == null and self.header_slots[1] == null) return;
     self.header_slots = .{ null, null };
     if (self.hwnd) |h| _ = w32.KillTimer(h, HEADER_SLOT_TIMER_ID);
@@ -16043,7 +15415,7 @@ fn paintHeaderSlot(
 /// A click on a tab (T4304, Mac `PaneHeaderCommands.tabClicked`): it goes
 /// on show with the caret - a focus change, not an edit, so nothing else
 /// moves. A click on the tab already on show only focuses it.
-fn paneHeaderTabClicked(self: *Window, tab_view: *PaneView) void {
+pub fn paneHeaderTabClicked(self: *Window, tab_view: *PaneView) void {
     log.info("pane header tab click pane={s} hidden={}", .{ tab_view.paneId(), pane_tabs.isInactive(tab_view) });
     self.paneHeaderFocus(tab_view);
 }

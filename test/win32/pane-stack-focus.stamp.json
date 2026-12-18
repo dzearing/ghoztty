@@ -1,15 +1,15 @@
 {
     "guard":  "pane-stack-focus",
     "script":  "test/win32/pane-stack-focus.ps1",
-    "generated":  "2026-12-17T16:38:26-08:00",
-    "commit":  "494064ca5f",
+    "generated":  "2026-12-17T17:41:11-08:00",
+    "commit":  "67ff489fb1",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
-                  "src/apprt/win32/Window.zig":  "242561c01d88c93c8aff5bb4c8a1a534ef528b09760753dcd4f799b2a1e87a43",
+                  "src/apprt/win32/Window.zig":  "5de97548aff3a2d6d812e80f90021927df2842b4dfd9fe40d863b05947adbb83",
                   "test/win32/pane-stack-focus.ps1":  "186fe0cb2691714d5b2d23ec1ef558249464e24e6109a3ce54964892b7bcfa6b"
               },
     "code":  {

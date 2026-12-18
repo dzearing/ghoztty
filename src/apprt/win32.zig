@@ -283,4 +283,7 @@ test {
     // Window.zig's drop targets plane (T3470), and with it the T3470 drop
     // geometry test. `-Dtest-filter=window_drop_targets`.
     _ = @import("win32/window_drop_targets.zig");
+    // Window.zig's rearrange drag plane (T3471), and with it the T3471
+    // published drag-prop names test. `-Dtest-filter=window_rearrange_drag`.
+    _ = @import("win32/window_rearrange_drag.zig");
 }
