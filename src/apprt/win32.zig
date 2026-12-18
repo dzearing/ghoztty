@@ -301,4 +301,8 @@ test {
     // Window.zig's overlays plane (T3476), and with it the deskGlows and
     // T4026 deferOpeningGlow tests. `-Dtest-filter=window_overlays`.
     _ = @import("win32/window_overlays.zig");
+    // Window.zig's strip faces plane (T3477): the faces a folding or
+    // unfolding card wears, the moving strip, and the stack-strip handover,
+    // and with it the T3477 faceClip test. `-Dtest-filter=window_strip_faces`.
+    _ = @import("win32/window_strip_faces.zig");
 }

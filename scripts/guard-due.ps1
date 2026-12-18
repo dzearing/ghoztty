@@ -2628,6 +2628,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-stack-strip.ps1'
         Stamp  = 'test\win32\pane-stack-strip.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_strip_faces.zig',
             'test\win32\pane-stack-strip.ps1',
             'src\apprt\win32\pane_stack_strip.zig',
             'src\apprt\win32\pane_stack_grid.zig',
@@ -2741,6 +2742,7 @@ $GuardTable = @(
         Script = 'test\win32\pane-stack-unfold.ps1'
         Stamp  = 'test\win32\pane-stack-unfold.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_strip_faces.zig',
             'test\win32\pane-stack-unfold.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
@@ -2774,6 +2776,7 @@ $GuardTable = @(
         Script = 'test\win32\stack-fold-slide.ps1'
         Stamp  = 'test\win32\stack-fold-slide.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_strip_faces.zig',
             'test\win32\stack-fold-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\stack_drag.zig',
@@ -2795,6 +2798,7 @@ $GuardTable = @(
         RunArgs = '-SlowFrames'
         Stamp   = 'test\win32\stack-fold-slide-slow.stamp.json'
         Covers  = @(
+            'src\apprt\win32\window_strip_faces.zig',
             'test\win32\stack-fold-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
@@ -2812,6 +2816,7 @@ $GuardTable = @(
         Script = 'test\win32\viewer-fold-carried.ps1'
         Stamp  = 'test\win32\viewer-fold-carried.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_strip_faces.zig',
             'test\win32\viewer-fold-carried.ps1',
             'src\apprt\win32\ViewerPane.zig',
             'src\apprt\win32\PaneView.zig',
@@ -2828,6 +2833,7 @@ $GuardTable = @(
         Script = 'test\win32\viewer-unfold-carried.ps1'
         Stamp  = 'test\win32\viewer-unfold-carried.stamp.json'
         Covers = @(
+            'src\apprt\win32\window_strip_faces.zig',
             'test\win32\viewer-unfold-carried.ps1',
             'src\apprt\win32\ViewerPane.zig',
             'src\apprt\win32\PaneView.zig',
