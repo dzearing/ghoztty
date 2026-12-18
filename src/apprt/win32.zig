@@ -286,4 +286,7 @@ test {
     // Window.zig's rearrange drag plane (T3471), and with it the T3471
     // published drag-prop names test. `-Dtest-filter=window_rearrange_drag`.
     _ = @import("win32/window_rearrange_drag.zig");
+    // Window.zig's drop commit plane (T3472), and with it the T3472 receiver
+    // test. `-Dtest-filter=window_drop_commit`.
+    _ = @import("win32/window_drop_commit.zig");
 }

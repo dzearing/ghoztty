@@ -2208,7 +2208,9 @@ $GuardTable = @(
             # T3470: grabHandleProbe, grabHandleTarget and beginGrabHandleDrag moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T2703: the card that follows the pointer during a pane drag. Covers the
@@ -2226,7 +2228,9 @@ $GuardTable = @(
             # T3470: beginRearrangeDrag and the drop candidates the ghost previews moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T1531: the drag itself - the gesture, the live preview and the tree
@@ -2247,7 +2251,9 @@ $GuardTable = @(
             # T3470: beginRearrangeDrag, collectDropSlots and ownedDrop moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T2704: a pane dropped on a divider goes into its gap with a third of the
@@ -2269,7 +2275,9 @@ $GuardTable = @(
             # T3470: dropCandidateFor and the gap slots it builds moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T2705: a drop target that would leave the pane where it is doesn't
@@ -2289,7 +2297,9 @@ $GuardTable = @(
             # T3470: dropLeavesInPlace moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T1537: the drops that leave the layout you are looking at - a pane onto
@@ -2311,7 +2321,9 @@ $GuardTable = @(
             # T3470: dropStrip and canNewTabDrop moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T4277: a pane dropped on another pane's HEADER becomes a tab of that
@@ -2331,7 +2343,9 @@ $GuardTable = @(
             # T3470: dropHeaders and the header drop slots moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T4305: `+split --tab` and `+list --json`'s tab fields - the CLI route to a
@@ -2376,7 +2390,9 @@ $GuardTable = @(
             # T3470: collectDropWindows, zOrderDepth and dropCandidateFor moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T1539's half of the same machinery: the drop that lands on NO window at
@@ -2398,7 +2414,9 @@ $GuardTable = @(
             # T3470: workAreaAt and newWindowFrameAt moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
-            'src\apprt\win32\window_rearrange_drag.zig'
+            'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig'
         )
     },
     # T3352: a relay window open at quit comes back at the next launch. The
@@ -9155,6 +9173,8 @@ $GuardTable = @(
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
             'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig',
             'test\win32\pane-drag-undo.ps1'
         )
     },
@@ -9439,6 +9459,8 @@ $GuardTable = @(
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
             'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig',
             'test\win32\pane-sidebar-drag.ps1'
         )
     },
@@ -9494,6 +9516,8 @@ $GuardTable = @(
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
             'src\apprt\win32\window_rearrange_drag.zig',
+            # T3472: every commit*Drop path (rearrange, gap, stash, list, sidebar, reorder, new tab, cross-tab, join, cross-window, pop-out) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_drop_commit.zig',
             'test\win32\pane-sidebar-foreign-drag.ps1'
         )
     },
