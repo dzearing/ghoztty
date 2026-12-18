@@ -35,7 +35,9 @@
        the bar on every row or on none, never on the banner rows alone. A
        bite is only possible where the banner is a popup of its own, so
        -Control bite turns the composition present off as well; H pins both
-       halves of that argument to the source.
+       halves of that argument to the source. H6 (2026-12-18) closes the
+       popup path too: a shown banner is a card held banner_card.MARGIN
+       inside its pane, so -Control bite's Lx is a report, not a gate.
     I. the film-to-trace join (T4302): a frame's compose QPC is named by the
        last divider-drag pass stamp before it (pass / place / paint / commit
        / after), and the per-phase mismatched/clean counts add up; the stamps
@@ -62,7 +64,10 @@
   of the matrix: panes 1 (a terminal and a viewer), 4 and 9 (a grid whose
   bottom-right pane is the viewer), times a vertical divider (the viewer's
   left edge) and a horizontal one (its top edge). The pane across the divider
-  and the first pane carry a banner. Per cell, over every composed frame:
+  and the first pane carry a banner; in vertical cells the header's (i) is
+  pressed so the one beside the bar is SHOWN (since T4274 a banner hides
+  under the pinned-on header, and Lc read header rows until T4301). Per
+  cell, over every composed frame:
 
     La no DARK frame (near-black pixels over the pressed frame's count + 300);
     Lb no BAR-GONE frame (the accent bar absent from the mid line);
@@ -89,7 +94,9 @@
     -Control bite     GHOZTTY_OVERLAYS_AFTER_BANDS=1 (pre-T2414 popup order)
                       with GHOZTTY_COMP_PRESENT=0, the path where the banner
                       is still a popup (T4301; section H says why the
-                      composed banner cannot bite) -> BITTEN frames
+                      composed banner cannot bite) -> BITTEN frames,
+                      REPORTED only since 2026-12-18: the shown banner is
+                      an inset card no late popup can push over the bar (H6)
     -Control banner   -Exe of a build with BannerOverlay.T2400_NEUTERED=true
                       (SLWA banner resize) -> DARK frames
     -Control gdi      GHOZTTY_COMP_CHROME=0 (the pre-T3954 GDI chrome)
@@ -438,6 +445,19 @@ try {
             (Get-Content -Raw -LiteralPath (Join-Path $repo 'src\renderer\gl_comp_present.zig')) -match 'env_knob = "GHOZTTY_COMP_PRESENT"') ''
         $none = Get-DividerFlickerControlEnv -Control 'none'
         Assert 'H5 a run with no control sets no knob' ($none.Count -eq 0) ''
+        # T4301, 2026-12-18: even on the popup path the bite cannot be made
+        # any more. A SHOWN banner (T4274: the film presses the header's (i))
+        # is a card held MARGIN DIP inside its band on both sides, so its
+        # visible edge stays MARGIN DIP plus half the gutter from the bar; a
+        # popup placed a drag step late (7-8 px a tick) never reaches it.
+        # Three -Control bite films that night read bitten=0 with the scored
+        # rows inside the card. Lx under bite is therefore a report, not a
+        # gate, while this margin holds; H6 goes red when it stops holding.
+        $cardSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\banner_card.zig')
+        $bo = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\BannerOverlay.zig')
+        $m = [regex]::Match($cardSrc, 'pub const MARGIN: f32 = ([0-9.]+);')
+        Assert 'H6 a shown banner is a card held at least 8 DIP inside its band (banner_card.MARGIN), out of a late step''s reach of the bar' (
+            $m.Success -and [double]$m.Groups[1].Value -ge 8 -and $bo -match 'const MARGIN: f32 = card\.MARGIN;') "MARGIN=$($m.Groups[1].Value)"
 
         # ---- I. the film-to-trace join (T4302) ----------------------------------
         ''
@@ -467,9 +487,11 @@ try {
         Assert 'I3 an after frame says how long past its commit it composed' ((@($jn.Rows | Where-Object { $_.Frame -eq 5 })[0].AfterMs) -eq 0.2) ''
         # The join reads the stamps the app writes: renamed stamps would leave
         # every frame in 'before'.
-        $winSrc = Get-Content -Raw -LiteralPath (Join-Path $repo 'src\apprt\win32\Window.zig')
+        # Window.zig and the window_*.zig files split out of it (T3475 moved
+        # batch-begin to window_layout.zig).
+        $winSrc = (@(Join-Path $repo 'src\apprt\win32\Window.zig') + @(Get-ChildItem -LiteralPath (Join-Path $repo 'src\apprt\win32') -Filter 'window_*.zig' | ForEach-Object { $_.FullName }) | ForEach-Object { Get-Content -Raw -LiteralPath $_ }) -join "`n"
         $miss = @('batch-begin', 'frame-moves', 'frame-moves-placed', 'frame-moves-painted', 'frame-commit' | Where-Object { $winSrc -notmatch ('resizeTrace\("' + [regex]::Escape($_) + '"') })
-        Assert 'I4 Window.zig still stamps every phase the join reads' ($miss.Count -eq 0) "missing: $($miss -join ', ')"
+        Assert 'I4 Window.zig (and its window_*.zig splits) still stamp every phase the join reads' ($miss.Count -eq 0) "missing: $($miss -join ', ')"
         # A log read with -split ends in an empty line; the live join crashed on
         # exactly that on 2026-12-13 (T4302).
         $jnE = $null; $jeErr = ''
@@ -656,6 +678,25 @@ try {
                         $my = [int]($vTop + ($view.Y + $view.H - $vTop) / 2)
                         $nb = @($terms | Where-Object { $_.X + $_.W -le $view.X + 2 -and $_.Y -le $my -and $_.Y + $_.H -ge $my } | Sort-Object { $_.X + $_.W } -Descending)[0]
                         if (-not $nb) { Assert "L0 $cell a terminal sits left of the viewer" $false; continue }
+                        # T4301: since T4274 a banner hides under the pane
+                        # header (pinned on above) until the header's (i)
+                        # shows it, so the rows Lc/Lx read held header and no
+                        # banner at all - bitten=0 whatever the knob. Show the
+                        # banner beside the bar: (i) centre = pane right - 72
+                        # DIP, header middle (pane-header.ps1 claim H).
+                        $shownBefore = @(Select-String -Path $errlog -Pattern 'pane banner shown=true' -ErrorAction SilentlyContinue).Count
+                        $iw = $nb.W - (Get-TestChromeDip 72 $scale); $ih = Get-TestChromeDip 15 $scale
+                        # click-coord: $nb is a GflWin child rect (screen space) via ConvertFrom-FrameLabChildRect
+                        [void](Send-TestMouse -Window $top -Target $top -X ($nb.X + $iw) -Y ($nb.Y - $ih) -Action down -HoldMs 0)
+                        # click-coord: the same (i) point, released
+                        [void](Send-TestMouse -Window $top -Target $top -X ($nb.X + $iw) -Y ($nb.Y - $ih) -Action up -HoldMs 0)
+                        Start-Sleep -Milliseconds 1500
+                        $shownNow = @(Select-String -Path $errlog -Pattern 'pane banner shown=true' -ErrorAction SilentlyContinue).Count
+                        Assert "L0 $cell the banner beside the bar is shown (its header (i) pressed)" ($shownNow -gt $shownBefore) "press at ($ix,$iy); log: $errlog"
+                        $terms = @([GflWin]::Children($top, 'GhozttyTerminal') | ForEach-Object { ConvertFrom-FrameLabChildRect $_ })
+                        if ($NoViewer) { $terms = @($terms | Where-Object { $_.Hwnd -ne $view.Hwnd }) }
+                        $nb = @($terms | Where-Object { $_.X + $_.W -le $view.X + 2 -and $_.Y -le $my -and $_.Y + $_.H -ge $my } | Sort-Object { $_.X + $_.W } -Descending)[0]
+                        if (-not $nb) { Assert "L0 $cell a terminal sits left of the viewer after the banner showed" $false; continue }
                         $px = [int](($nb.X + $nb.W + $view.X) / 2); $py = [int]($nb.Y + $nb.H / 2)
                         $room = [math]::Min($nb.W, $view.W)
                     } else {
@@ -719,6 +760,16 @@ try {
                         # The banner rows of the pane across the divider: just above its terminal.
                         $t0 = $nb.Y - $fr[1]
                         $sc.BannerLines = [int[]]@(($t0 - (Get-TestChromeDip 6 $scale)), ($t0 - (Get-TestChromeDip 16 $scale)))
+                        # T4301: a SHOWN banner is a card inset in the band
+                        # above the terminal, not a strip flush with it, so
+                        # the rows 6/16 DIP above the grid miss it. Where the
+                        # card is its own popup (the -Control bite path), read
+                        # the card's middle rows instead.
+                        $card = @(Get-TestWindows -ProcessId $proc.Id -Class 'GhozttyBannerOverlay' | Where-Object { $_.Bottom -le $nb.Y + 2 -and $_.Right -gt $nb.X -and $_.Left -lt $nb.X + $nb.W } | Sort-Object Bottom -Descending)[0]
+                        if ($card -and $card.Height -gt 4) {
+                            $sc.BannerLines = [int[]]@(($card.Top - $fr[1] + [int]($card.Height / 3)), ($card.Top - $fr[1] + [int](2 * $card.Height / 3)))
+                            "  banner card at ($($card.Left),$($card.Top)) $($card.Width)x$($card.Height); terminal top $($nb.Y); rows $($sc.BannerLines -join ',')"
+                        }
                         if ($nav) {
                             # T2400: the address bar's MIDDLE row. Its top row
                             # (nav.Y + 4 DIP) crosses the neighbour card's
@@ -874,7 +925,10 @@ try {
             'gutters' { Assert 'Lx the whole-gutter clear (GHOZTTY_CLEAR_WHOLE_GUTTERS) is seen: BAR-GONE frames' ($seen.gone -gt 0) "bar-gone=$($seen.gone)" }
             'bite' {
                 if ($seen.biteCells -eq 0) { "  SKIP Lx: no vertical cell with a banner ran, so the bite cannot appear"; $script:skipped++ }
-                else { Assert 'Lx the banner popups placed after the bands (GHOZTTY_OVERLAYS_AFTER_BANDS, GHOZTTY_COMP_PRESENT=0) are seen: BITTEN frames' ($seen.bite -gt 0) "bitten=$($seen.bite) over $($seen.biteCells) cell(s)" }
+                # RETIRED as a gate (T4301): a shown banner is a card held
+                # banner_card.MARGIN inside its pane (H6), so no late popup
+                # reaches the bar; reported so a bite that comes back is seen.
+                else { "  REPORT Lx (retired, T4301 - H6): the banner popups placed after the bands bit the bar in $($seen.bite) frame(s) over $($seen.biteCells) cell(s); a bite here means the card margin no longer protects the bar - file it" }
             }
             'banner' { Assert 'Lx the SLWA banner resize (T2400_NEUTERED build) is seen: DARK frames' ($seen.dark -gt 0) "dark=$($seen.dark)" }
             'cards' {
