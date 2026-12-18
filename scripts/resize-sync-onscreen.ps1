@@ -90,7 +90,16 @@ param(
     # film can be lined up with resize-film-align.ps1 afterwards. The
     # 2026-12-11 T2516 film ran without it and its residual bad frames could
     # not be timed at all. -NoTrace films the untraced app.
-    [switch]$NoTrace
+    [switch]$NoTrace,
+    # T4419: the magenta page reports its own layout viewport through its
+    # title once it has been still for 700 ms (never mid-drag), and each drag
+    # prints that `page readout` before and after it. A frame whose page ends
+    # short of its bar then says which it is: the page LAID OUT narrow
+    # (cw < iw is a scrollbar gutter; iw*dpr short of the host is a stale
+    # width) or laid out whole and COMPOSED short. Off the input desktop the
+    # layout was exact at every width and height tried (2026-12-18), so only
+    # a film can answer it. -NoPageReadout serves the old static page.
+    [switch]$NoPageReadout
 )
 
 $ErrorActionPreference = 'Continue'
@@ -416,7 +425,22 @@ Register-RepoBuildTeardown -Exe $Exe | Out-Null
 $td = New-TestDesktop -Interactive
 
 $html = Join-Path $OutDir 'page.html'
-Set-Content -Path $html -Encoding ascii -Value '<!doctype html><html><head><title>t2516</title></head><body style="margin:0;background:#ff00ff;height:100vh"></body></html>'
+$readoutJs = ''
+if (-not $NoPageReadout) {
+    # Debounced: the title (and so the pane header) changes only once the page
+    # has been still for 700 ms, outside every drag's steps.
+    $readoutJs = '<script>var k;function r(){var d=document.documentElement;document.title="readout iw="+innerWidth+" cw="+d.clientWidth+" ih="+innerHeight+" ch="+d.clientHeight+" sh="+d.scrollHeight+" dpr="+devicePixelRatio+" pxw="+Math.round(innerWidth*devicePixelRatio);}addEventListener("resize",function(){clearTimeout(k);k=setTimeout(r,700);});r();</script>'
+}
+Set-Content -Path $html -Encoding ascii -Value "<!doctype html><html><head><title>t2516</title></head><body style=`"margin:0;background:#ff00ff;height:100vh`">$readoutJs</body></html>"
+
+# T4419: the page's last self-reported layout (see -NoPageReadout), from the
+# `pane header viewer ... title=` line the app logs on every title change.
+function Get-PageReadout([string]$log) {
+    if ($NoPageReadout -or -not (Test-Path $log)) { return $null }
+    $m = Select-String -Path $log -Pattern 'pane header viewer .*title="readout ([^"]*)"' | Select-Object -Last 1
+    if ($m) { return $m.Matches[0].Groups[1].Value }
+    return 'none yet'
+}
 
 
 try {
@@ -484,11 +508,15 @@ try {
         $ready = $false
         for ($t = 0; $t -lt 100 -and -not $ready; $t++) { $ready = Test-Path (Join-Path $dir 'ready'); if (-not $ready) { Start-Sleep -Milliseconds 50 } }
         Assert "$drag.0 the film started" $ready
+        $ro = Get-PageReadout $err
+        if ($ro) { "  page readout before: $ro" }
         Start-Sleep -Milliseconds 400
         [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread)
         [void]$fp.WaitForExit(60000)
         # Where every own window sits once the drag has settled (T2516).
         foreach ($line in [RsWin]::Rects($hw)) { "  rect $line" }
+        $ro = Get-PageReadout $err
+        if ($ro) { "  page readout after: $ro" }
         $filmOut = (Read-Text $filmErr).Trim()
         "  $filmOut"
         Assert "$drag.1 the film finished" ($filmOut -match '^FILM ok')
