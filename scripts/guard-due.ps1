@@ -2161,7 +2161,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\header-vacated.ps1',
             'src\apprt\win32\vacated_headers.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T4384: a header that moves over the desk's overlay - a divider drag, a
@@ -2174,7 +2176,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\header-overlay-smear.ps1',
             'src\apprt\win32\chrome_comp.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T4281: a double-click on a pane header folds the pane into a blade - the
@@ -2524,7 +2528,9 @@ $GuardTable = @(
             'test\win32\stash-divider-drag.ps1',
             'src\apprt\win32\split_resize.zig',
             'src\apprt\win32\pane_stash.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T2277: a divider pushed past the panes it tucked tucks the expanded
@@ -2539,7 +2545,9 @@ $GuardTable = @(
             'test\win32\sidebar-divider-tuck.ps1',
             'src\apprt\win32\stack_drag.zig',
             'src\apprt\win32\pane_sidebar.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T2108: the grid places panes through the stacked-panes layout - a pane
@@ -2559,7 +2567,9 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig',
             # +list's minimized field (T2103).
             'src\apprt\ipc\list.zig',
-            'src\cli\list.zig'
+            'src\cli\list.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T3126: a blade is still a blade after a relaunch - each tab's collapses
@@ -2703,7 +2713,9 @@ $GuardTable = @(
             'test\win32\pane-stack-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\pane_stack_grid.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # A strip holds still while another pane collapses onto the stack (T2328,
@@ -2728,7 +2740,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\pane-stack-unfold.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # The collapse gesture (T2124): a divider or stack grip dragged past a
@@ -2743,7 +2757,9 @@ $GuardTable = @(
             'src\apprt\win32\stack_drag.zig',
             'src\apprt\win32\pane_stack_layout.zig',
             'src\apprt\win32\pane_stack_state.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # The collapse gesture's motion (T2186): a fold under a drag slides - the
@@ -2761,7 +2777,9 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig',
             # The strip's face over a card gliding into its strip (T2288, F10-F13).
             'src\apprt\win32\StripFace.zig',
-            'src\apprt\win32\strip_face.zig'
+            'src\apprt\win32\strip_face.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # The same fold at Mac's own glide with every frame forced to 80 ms
@@ -2778,7 +2796,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
             'src\apprt\win32\StripFace.zig',
-            'src\apprt\win32\strip_face.zig'
+            'src\apprt\win32\strip_face.zig',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # A VIEWER folding into its strip carries its page's last frame (T2460),
@@ -7660,7 +7680,9 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig',
             'test\win32\lib\DividerFlickerScore.ps1',
             'test\win32\lib\OccludedDisplay.ps1',
-            'test\win32\divider-flicker.ps1'
+            'test\win32\divider-flicker.ps1',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # The real-pointer divider-ghost scorer (T2441, the T2418 probe made
@@ -7692,7 +7714,9 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig',
             'test\win32\lib\OccludedDisplay.ps1',
             'test\win32\lib\DividerGhostScore.ps1',
-            'test\win32\divider-ghost.ps1'
+            'test\win32\divider-ghost.ps1',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # The lab's deterministic scene and its planted positive controls (T2383).
@@ -9861,7 +9885,9 @@ $GuardTable = @(
             # the drag line's chrome_moves/blits/heals come from here, so an
             # edit to this module is an edit to what drag-perf.ps1 measures.
             'src\apprt\win32\chrome_fanout.zig',
-            'test\win32\drag-perf.ps1'
+            'test\win32\drag-perf.ps1',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T2770: a divider drag keeps moving through a UI-thread stall - the
@@ -9887,7 +9913,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\drag_perf.zig',
             'src\apprt\win32\PaneDesk.zig',
-            'test\win32\drag-glide.ps1'
+            'test\win32\drag-glide.ps1',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T2986: a burst of size changes outside the modal size loop paints the
@@ -9933,7 +9961,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\resize-flicker.stamp.json'
         Covers = @(
             'src\apprt\win32\resize_paint.zig',
-            'test\win32\resize-flicker.ps1'
+            'test\win32\resize-flicker.ps1',
+            # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_layout.zig'
         )
     },
     # T2630: a plain-child pane (GHOZTTY_PANE_LAYER=0) gets its uncovered

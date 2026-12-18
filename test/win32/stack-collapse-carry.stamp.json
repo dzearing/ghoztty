@@ -1,15 +1,15 @@
 {
     "guard":  "stack-collapse-carry",
     "script":  "test/win32/stack-collapse-carry.ps1",
-    "generated":  "2026-12-17T20:40:45-08:00",
-    "commit":  "a3a526e33a",
+    "generated":  "2026-12-17T21:41:17-08:00",
+    "commit":  "b08d73c6f5",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/CloseUndo.zig":  "afb1938fa7a7448924e50d579bcdaabf12c7266aeff801dde7c9d5c874076ca1",
                   "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
-                  "src/apprt/win32/Window.zig":  "6dc0fa5cbc92d4e42cc86c73db1661afdbf72a8fadac3093d9b3517a38a7616a",
+                  "src/apprt/win32/Window.zig":  "374a248ad47f68c0bd9ca69e8eb8089e3e1d66caa484b0012b81520093f7d46d",
                   "test/win32/stack-collapse-carry.ps1":  "2fb0e9c3403e77a583f2eee95338ea9b0cbd9005eff39ca7dd278e5e202b713c"
               },
     "code":  {

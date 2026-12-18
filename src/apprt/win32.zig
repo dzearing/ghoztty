@@ -295,4 +295,7 @@ test {
     // Window.zig's hero carousel plane (T3474), and with it the T3474
     // hero-slot and ease test. `-Dtest-filter=window_hero`.
     _ = @import("win32/window_hero.zig");
+    // Window.zig's layout plane (T3475), and with it the T3475 desk
+    // cost-mean test. `-Dtest-filter=window_layout`.
+    _ = @import("win32/window_layout.zig");
 }
