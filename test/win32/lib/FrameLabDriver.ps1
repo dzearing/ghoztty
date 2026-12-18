@@ -929,7 +929,14 @@ function New-FrameLabLiveDriver {
         param($Rect, [bool]$Duplication, $Scorer)
         $png = Join-Path $script:FrameLabLive.CellDir $(if ($Duplication) { 'acct' } else { 'frames' })
         $null = New-Item -ItemType Directory -Force -Path $png
-        $a = @{ X = [int]$Rect.X; Y = [int]$Rect.Y; W = [int]$Rect.W; H = [int]$Rect.H; PngDir = $png; SampleEvery = 0; Duplication = $Duplication }
+        # T4295/T4422: GHOZTTY_FRAMELAB_SAMPLE_EVERY=N also writes every Nth
+        # scored frame (1 = the whole drag), so a defect the scorer has no
+        # class for can be looked for, and a cell replayed, offline. The
+        # accounting (duplication) capture never samples. Default 0: failing
+        # frames only, as before.
+        $every = 0
+        if (-not $Duplication -and $env:GHOZTTY_FRAMELAB_SAMPLE_EVERY -match '^\d+$') { $every = [int]$env:GHOZTTY_FRAMELAB_SAMPLE_EVERY }
+        $a = @{ X = [int]$Rect.X; Y = [int]$Rect.Y; W = [int]$Rect.W; H = [int]$Rect.H; PngDir = $png; SampleEvery = $every; Duplication = $Duplication }
         if ($Scorer) { $a.Scorer = $Scorer.AsScorer() }
         return Start-FrameCapture @a
     }
