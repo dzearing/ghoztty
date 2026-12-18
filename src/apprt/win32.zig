@@ -320,4 +320,9 @@ test {
     // declare, drag holds and stackSlideTick, with the T3480 switch test.
     // `-Dtest-filter=window_stack_slide`.
     _ = @import("win32/window_stack_slide.zig");
+    // Window.zig's gutters and strips plane (T3481): placeStashed, the divider
+    // and gutter paint and vacated clears, the flat gutter bar, the stack strip
+    // bands, labels and UIA strips, with the T3481 switch test.
+    // `-Dtest-filter=window_gutters_strips`.
+    _ = @import("win32/window_gutters_strips.zig");
 }

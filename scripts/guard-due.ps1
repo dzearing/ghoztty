@@ -2165,7 +2165,9 @@ $GuardTable = @(
             'src\apprt\win32\vacated_headers.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3481: the vacated header and gutter clears (paintVacatedHeaders, the gutter paint) live here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # T4384: a header that moves over the desk's overlay - a divider drag, a
@@ -2503,7 +2505,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stash.zig',
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3481: placeStashed, which sizes every stashed pane to its full-layout slot, lives here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # T4306: pane TABS survive a restart - groups, tab order and the tab on
@@ -2536,7 +2540,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stash.zig',
             'src\apprt\win32\Window.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3481: placeStashed, which keeps a stashed pane at its full-layout size through a drag, lives here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # T2277: a divider pushed past the panes it tucked tucks the expanded
@@ -2631,7 +2637,9 @@ $GuardTable = @(
             'test\win32\lib\UiaProbe.ps1',
             'src\apprt\win32\strip_uia.zig',
             'src\apprt\win32\strip_uia_provider.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3481: the stack strips' UIA elements (UiaStrip) live here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # A tucked pane's strip (T2109): painted in the strip colour, named by the
@@ -2647,7 +2655,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_strip.zig',
             'src\apprt\win32\pane_stack_grid.zig',
             'src\apprt\win32\pane_sidebar.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3481: the stack strip bands and labels live here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # Each strip casts a blade shadow on the next one out, leaning away from
@@ -2719,7 +2729,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\side-pane-from-strip.ps1',
             'src\apprt\win32\pane_stack_state.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3481: the stack strip bands, hit-test and hover live here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # The carousel slide (T2102): a run change glides the cards on show to
@@ -2752,7 +2764,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_layout.zig',
             'src\apprt\win32\Window.zig',
             # T3480: the stack slide plan/run/end that holds the strip until the glide lands lives here.
-            'src\apprt\win32\window_stack_slide.zig'
+            'src\apprt\win32\window_stack_slide.zig',
+            # T3481: the stack strip bands and their paint live here.
+            'src\apprt\win32\window_gutters_strips.zig'
         )
     },
     # An unfold slides into view (T2187): a pane held at its old size mid-slide
