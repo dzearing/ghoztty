@@ -153,6 +153,16 @@ pub fn debugKnob(comptime name: []const u8) bool {
     return seamBuild() and envOn(name);
 }
 
+var flat_headers_gdi_state: ?bool = null;
+
+/// `GHOZTTY_TEST_FLAT_HEADERS_GDI=1` (T4427, a seam build): the flat style's
+/// pane headers keep the window off the desk visual again, as before T4427 -
+/// comp-chrome's negative control for its flat no-redirection arm.
+pub fn flatHeadersGdi() bool {
+    if (flat_headers_gdi_state == null) flat_headers_gdi_state = debugKnob("GHOZTTY_TEST_FLAT_HEADERS_GDI");
+    return flat_headers_gdi_state.?;
+}
+
 fn guid(comptime s: []const u8) GUID {
     return GUID.parse("{" ++ s ++ "}");
 }

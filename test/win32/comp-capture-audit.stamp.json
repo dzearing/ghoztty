@@ -1,10 +1,11 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-18T03:44:08-08:00",
-    "commit":  "64dc28b0ca",
+    "generated":  "2026-12-18T07:50:58-08:00",
+    "commit":  "d864701665",
     "uncommitted":  [
-                        "test/win32/divider-flicker.ps1"
+                        "test/win32/comp-chrome.ps1",
+                        "test/win32/rearrange-drag.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -122,7 +123,7 @@
                   "test/win32/command-resolve-audit.ps1":  "01120dbe18e6961dbb2a463fdbba0632e52388a374252a20b266a88be81e5125",
                   "test/win32/comp-box-state.ps1":  "f007f61ca91b34758b85ba37fe02d3f1bbf4fc596362f0783a400cb3991a43b6",
                   "test/win32/comp-capture-audit.ps1":  "7721f692572c42a891985cebbbc25b77bae45e65c68711f319614421a95c144c",
-                  "test/win32/comp-chrome.ps1":  "2f9a38e528c7c265ebe52105c18b03a53aba9aca7b5875139dabe49ec6402805",
+                  "test/win32/comp-chrome.ps1":  "43be3b627a8c250e2ebc5150225470628f3f595596f7d0584fc443b54792dea5",
                   "test/win32/comp-present.ps1":  "f7353c0096f0f68a5f08ea291b88eff67b0ac65584ab3e021ff1fef2c7f7c384",
                   "test/win32/comp-repeat-present.ps1":  "0ff90bc15ec47e6c14400e1a06c0cfe48d616302a4f0994827988c732b855757",
                   "test/win32/config-errors.ps1":  "34a96d354618a7ca54fecc0702d99425742a6587f1a71b0ae8af702ff28b0ca4",
@@ -407,7 +408,7 @@
                   "test/win32/readonly-badge.ps1":  "56649e3f6655350f93c1642f0e93ccac1102cd16bd7b7242b0beedcd1b002776",
                   "test/win32/rearrange-desktop-drop.ps1":  "738282adf5dd5968cfcebbeab0a3d78b45f964a3d29ed572fdd19ef0a6c96819",
                   "test/win32/rearrange-divider-drop.ps1":  "ad2e069261bd3000bdb0ee1e346bed2ccd0222fb9590748fe02ab0246c6a4403",
-                  "test/win32/rearrange-drag.ps1":  "1d37b0389347dc49e85b2f85c4472e260cc2961f10df3e877ed1e4231b4443e1",
+                  "test/win32/rearrange-drag.ps1":  "2422e424ed274337f1fc24baac05bd37ae8d1d2dc6ce3e21de4c4afbe75be58f",
                   "test/win32/rearrange-header.ps1":  "bda31a99544a49d79d43888a162ce90cd66cbc5fe149353d325bd422c3f4a323",
                   "test/win32/rearrange-mode-action.ps1":  "d7f52cdef91e885ce935c0ae8bb74e656727dbf4f8bebf708aca905b6001a765",
                   "test/win32/rearrange-noop-drop.ps1":  "53bbbd9eec0e4f404b76a263c8d43603f999f7bfd7e632cb9f15808415877888",

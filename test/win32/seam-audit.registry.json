@@ -295,6 +295,11 @@
             "unset": "shipped-elsewhere",
             "note": "T2977: debug builds present an unchanged frame through the composition chain again even when it already shows it, the pre-T2977 waste, for comp-repeat-present.ps1's negative control; unset = the repeat is skipped, which that script's default run and every other run exercise."
         },
+        "GHOZTTY_TEST_FLAT_HEADERS_GDI": {
+            "class": "fault",
+            "unset": "shipped-elsewhere",
+            "note": "T4427: debug builds keep a flat window with pane headers off its desk visual again, the pre-T4427 state in which a window with no redirection surface shows no caption row, for comp-chrome.ps1 M (the negative control of arm L); unset = the headers ride the flat desk visual, which arm L and every other flat run exercise."
+        },
         "GHOZTTY_CONPTY_SYNC_HOLD": {
             "class": "non-default",
             "unset": "shipped-elsewhere",

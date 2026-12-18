@@ -6317,7 +6317,8 @@ pub fn paintMovedBands(self: *Window, hdc: w32.HDC) void {
     if (self.overlayRoute())
         // The box is the bounds of every header the painter draws (T4388).
         self.overlayPass(hdc, self.rearrangeHeadersBox(), true, paintRearrangeHeaders)
-    else
+    else if (!flat)
+        // The flat desk drew them with its bands (T4427).
         self.paintRearrangeHeaders(hdc);
     if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&moved_band_stamps.headers);
     // A strip moves with its stack, and a banner change re-lays the window
@@ -8254,20 +8255,23 @@ fn isTreePaneWindow(self: *Window, h: w32.HWND) bool {
 }
 
 /// The flat style's window-owned pixels, in paint order (T2545): the
-/// gutters, their lines and bar, then the strips of tucked panes over them.
+/// gutters, their lines and bar, the pane headers (T4427), then the strips of
+/// tucked panes over them - the order the paint cycle lays them in.
 fn paintFlatBands(self: *Window, hdc: w32.HDC) void {
     self.paintDividers(hdc);
+    self.paintRearrangeHeaders(hdc);
     self.paintStackStrips(hdc);
 }
 
-/// Whether the flat style's pixels can ride the desk visual (T2545). Not
-/// while anything else paints the window's content area: rearrange headers
-/// and a hero tab's carousel stay GDI in the flat style, and so does a
-/// translucent window, whose chrome is alpha-resolved as one.
+/// Whether the flat style's pixels can ride the desk visual (T2545). Not under
+/// a hero tab's carousel (GDI) or on a translucent window (alpha-resolved as
+/// one). The pane headers ride it with the bands (T4427): the flat desk mirrors
+/// the window's own pixels, and with no redirection surface the visual is the
+/// only place a header, or the caption band beside it, can be seen at all.
 pub fn flatEligible(self: *Window) bool {
     if (self.tab_count == 0 or self.deskOpacity() != null) return false;
-    if (self.tab_hero_active[self.active_tab]) return false;
-    return self.rearrangeHeadersBox() == null;
+    if (chrome_comp.flatHeadersGdi() and self.rearrangeHeadersBox() != null) return false;
+    return !self.tab_hero_active[self.active_tab];
 }
 
 /// Run a flat painter over the flat desk (T2545) instead of the window, and
@@ -8276,7 +8280,7 @@ pub fn flatEligible(self: *Window) bool {
 /// it has one (the vacated-gutter clear's exclusions), else its clip box.
 /// Only `bands` - the band paint itself - may put the flat desk on the
 /// compositor; the clears in between just follow it there.
-fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.HDC) void, bands: bool) bool {
+pub fn flatPass(self: *Window, ref: w32.HDC, comptime painter: fn (*Window, w32.HDC) void, bands: bool) bool {
     const host = if (self.chrome_host) |*h| h else return false;
     // The caller's DC wants the pixels; the visual is left as it is.
     if (self.desk_printing or self.paneStyle() == .elevated) return false;
@@ -8669,7 +8673,7 @@ fn paintOverDesk(self: *Window, hdc: w32.HDC) void {
 
 /// Every rearrange header's band (client pixels), or null with none showing
 /// - what a pass that repaints the headers outside the paint cycle reaches.
-fn rearrangeHeadersBox(self: *Window) ?chrome_comp.Rect {
+pub fn rearrangeHeadersBox(self: *Window) ?chrome_comp.Rect {
     if (self.headerStyle() == null or self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return null;
     const tree = self.tab_trees[self.active_tab];
     var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
@@ -14657,8 +14661,9 @@ fn paintChromeRaw(self: *Window, hdc_screen: w32.HDC) void {
         self.overlayPass(hdc_screen, clip, false, paintOverDesk);
     }
     // Pane headers ride the same cycle as the dividers (T1530): both are
-    // window-owned pixels in the band between children.
-    if (!overlay) self.paintRearrangeHeaders(hdc_screen);
+    // window-owned pixels in the band between children. The flat desk drew
+    // them with its bands (T4427).
+    if (!overlay and !flat) self.paintRearrangeHeaders(hdc_screen);
     // So are the strips of tucked panes (T2109).
     if (!flat) self.paintStackStrips(hdc_screen);
     if (!overlay and self.tab_count > 0 and self.tab_hero_active[self.active_tab]) {

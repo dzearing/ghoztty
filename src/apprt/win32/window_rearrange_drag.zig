@@ -614,9 +614,21 @@ pub fn repaintRearrangeHeaders(self: *Window) void {
     if (self.paneStyle() == .elevated) {
         self.paintAlphaCorrect(hdc, paintMovedBands);
     } else {
-        // The flat desk's visual would hide them (T2545): headers put it
-        // back on GDI, and the paint that follows draws the rest.
+        // On the flat desk's visual the headers are its pixels (T4427): the
+        // repaint goes into its mirror and up, over the headers' own box -
+        // a plain `GetDC` has no clip to tell it where, and on a window with
+        // no redirection surface it reaches nothing at all.
         if (self.flat_live and !self.flatEligible()) self.deskOffVisual();
+        if (self.flat_live) if (self.rearrangeHeadersBox()) |b| {
+            const saved = w32.SaveDC(hdc);
+            _ = w32.IntersectClipRect(hdc, b.left, b.top, b.right, b.bottom);
+            const done = self.flatPass(hdc, paintRearrangeHeaders, false);
+            if (saved != 0) _ = w32.RestoreDC(hdc, saved);
+            if (done) {
+                _ = w32.ReleaseDC(h, hdc);
+                return;
+            }
+        };
         self.paintAlphaCorrect(hdc, paintRearrangeHeaders);
     }
     _ = w32.ReleaseDC(h, hdc);

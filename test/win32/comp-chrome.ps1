@@ -38,6 +38,15 @@
 #      made under the park host with no layer; putting that workspace on show
 #      hands it the no-redirection window, and the same audit must pass.
 #
+#   L. (T4427) The flat pane style with no redirection surface: the flat desk
+#      goes on the desk visual with the pane headers in it, so the caption
+#      band goes up beside it - a composed capture (Get-TestChromePixels, a
+#      DWM copy) reads the caption buttons' ink. Before T4427 the headers kept
+#      the flat window on GDI and the whole caption row was not on screen.
+#      M is its negative control: GHOZTTY_TEST_FLAT_HEADERS_GDI=1 (a seam
+#      build) restores the old exclusion, and the same read must come back
+#      empty.
+#
 # NOT asserted here: the on-screen ORDER (fill above the GDI chrome, below the
 # panes). This harness runs on a background desktop, which DWM never composes
 # and Windows.Graphics.Capture refuses (T2463). That half is
@@ -72,7 +81,7 @@ if (-not (Test-Path $Exe)) { "SETUP FAIL: $Exe not found - build it first"; exit
 $root = Join-Path $env:TEMP "ghoztty-comp-chrome-$PID"
 $savedLocalAppData = $env:LOCALAPPDATA
 $knobs = 'GHOZTTY_COMP_CHROME', 'GHOZTTY_COMP_CHROME_FORCE_LOSS', 'GHOZTTY_COMP_CHROME_TEST_FILL',
-    'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_NOREDIR'
+    'GHOZTTY_COMP_PRESENT', 'GHOZTTY_COMP_NOREDIR', 'GHOZTTY_TEST_FLAT_HEADERS_GDI'
 $saved = @{}
 foreach ($k in $knobs) { $saved[$k] = [Environment]::GetEnvironmentVariable($k) }
 
@@ -452,6 +461,57 @@ try {
         ((Count-Log $g.Err $teardownLeak) -eq 0)
     Assert "H4 the app is still running and the workspace draws" ((Test-Alive $g) -and (Test-DrawsText 'chromeg'))
 
+    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
+
+    # ========================================================================
+    "== L: the flat pane style with no redirection surface shows its caption row (T4427)"
+    # ========================================================================
+    # The caption buttons' slabs (min, max, close: 3 x 46 DIP at the right
+    # edge, the top 24 DIP of the 40 DIP band) in a composed capture: glyph ink
+    # over the band reads several colours; a band that never reached the
+    # screen reads the backstop's one.
+    function Measure-FlatCaption($arm) {
+        $flatLine = 'chrome flat desk on the desk visual'
+        $hw = if ($arm.Win) { [IntPtr][int64]$arm.Win.id } else { $arm.Top }
+        & $Exe +send-keys "--target=$($arm.Target)" "echo comp-flat-t4427" Enter 2>$null | Out-Null
+        [void](Wait-Count $arm.Err $flatLine 1 8000)
+        $dpi = [int](Get-TestWindowDpi -Window $hw)
+        $px = { param([double]$dip) Get-TestChromeDip -Dip $dip -Scale ($dpi / 96.0) }
+        $colors = -1
+        $s = Get-TestChromePixels -Window $hw -AllowUniform
+        if ($s) {
+            $right = $s.Left + $s.Width - (& $px 2.0)
+            $rect = @(($right - (& $px 138.0)), ($s.Top + (& $px 4.0)), $right, ($s.Top + (& $px 28.0)))
+            $colors = Get-TestDistinctColors -Shot $s -Rect $rect -Inset 0 -Step 1
+            Close-TestWindowPixels -Shot $s
+        }
+        return [pscustomobject]@{
+            NoRedir = ($hw -ne [IntPtr]::Zero -and [CcStyle]::NoRedir($hw))
+            FlatDesk = (Count-Log $arm.Err $flatLine)
+            CapVisual = (Count-Log $arm.Err 'chrome caption visual attached')
+            Colors = $colors
+        }
+    }
+    Set-Knobs '1' $null $null '1' '1'
+    $l = Start-Arm 'l' @('--macos-pane-style=flat')
+    $lm = Measure-FlatCaption $l
+    "  flat noredir: flatdesk=$($lm.FlatDesk) capvisual=$($lm.CapVisual) caption-button colours=$($lm.Colors)"
+    Assert "L0 the flat window really has no redirection surface" $lm.NoRedir
+    Assert "L1 the flat desk went on the desk visual, pane headers and all ($($lm.FlatDesk))" ($lm.FlatDesk -ge 1)
+    Assert "L2 the caption band went up beside it ($($lm.CapVisual))" ($lm.CapVisual -ge 1)
+    Assert "L3 a composed capture reads the caption buttons' ink ($($lm.Colors) colours, want >= 3)" ($lm.Colors -ge 3)
+    Assert "L4 the app is still running" (Test-Alive $l)
+    [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
+
+    "== M: negative control - the pre-T4427 header exclusion leaves the caption row off screen"
+    Set-Knobs '1' $null $null '1' '1'
+    $env:GHOZTTY_TEST_FLAT_HEADERS_GDI = '1'
+    $m = Start-Arm 'm' @('--macos-pane-style=flat')
+    $mm = Measure-FlatCaption $m
+    Remove-Item env:GHOZTTY_TEST_FLAT_HEADERS_GDI -ErrorAction SilentlyContinue
+    "  flat noredir, headers on GDI: flatdesk=$($mm.FlatDesk) capvisual=$($mm.CapVisual) caption-button colours=$($mm.Colors)"
+    Assert "M1 the oracle reads the missing caption row as missing (no flat desk, $($mm.Colors) colours, want 0..2)" `
+        ($mm.NoRedir -and $mm.FlatDesk -eq 0 -and $mm.Colors -ge 0 -and $mm.Colors -le 2)
     [void](Stop-RepoGhoztty -Exe $Exe -SettleMs 600)
 
     # LAST statement of the top-level try (T1039).

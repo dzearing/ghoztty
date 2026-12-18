@@ -207,10 +207,12 @@ $IDC_SIZEALL = 32646
 # T1536: the header band color of each pane, as "r,g,b", sampled two rows
 # below the band's top edge - above the grip, the title and the button, which
 # are all vertically centred, and above the separator rule along the bottom.
-# The capture is WM_PRINTCLIENT (-Sync) of the PARENT, which paints the bands.
+# The capture is the composed window (Get-TestChromePixels): the bands are the flat desk visual's (T4427).
 function Get-HeaderColors([IntPtr]$top, $boxes, [int]$band) {
-    # comp-capture-audit: flat style - the rearrange header paints into the window DC on either chrome (no overlay route outside elevated)
-    $shot = Get-TestWindowPixels -Window $top -Sync
+    # The flat style's headers ride its desk visual since T4427, the way the elevated
+    # style's ride the desk overlay: the window's own surface no longer holds them,
+    # so this reads the composed window (a DWM copy, settled).
+    $shot = Get-TestChromePixels -Window $top
     try {
         return , @($boxes | ForEach-Object {
             $px = Get-TestPixel -Shot $shot -X ($_.Left + [int]($_.Width / 2)) -Y ($_.Top - $band + 2)
