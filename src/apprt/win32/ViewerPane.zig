@@ -483,6 +483,9 @@ comp_controller: ?*iface.ICoreWebView2CompositionController = null,
 /// the web view is pointed at it again.
 comp_visual: ?chrome_comp.Obj = null,
 comp_epoch: u32 = 0,
+/// The page gave its container back while its workspace parked (T4425,
+/// `parkCompPage`); adopting the window hangs it in the new host.
+comp_parked: bool = false,
 /// The page's own visual inside `comp_visual` (T4151,
 /// `Host.viewerPageVisual`), which the web view hangs from, and where it
 /// was last put: at the page's Bounds origin, below the address band.
@@ -6326,6 +6329,35 @@ fn attachCompPage(self: *ViewerPane) bool {
     if (self.nav) |n| _ = w32.InvalidateRect(n.hwnd, null, 0);
     log.info("viewer pane {s}: page hosted in the window's composition tree (T4077, host rebuilds={d} epoch={d})", .{ self.paneId(), h.rebuilds, h.epoch });
     return true;
+}
+
+/// Give the page's visuals back to the host that made them (T4425), as the
+/// workspace parks and before a surrender tears that host down. DComp frees a
+/// released visual only at its device's next commit, and the host's teardown
+/// commit is the last that device gets: a container still held past it - and
+/// `placeCompPage` lets go of it only on the next adopt - kept the old host's
+/// whole device alive, about 12 MB a workspace switch.
+pub fn parkCompPage(self: *ViewerPane) void {
+    const vis = self.comp_visual orelse return;
+    const h = if (self.parent_window.chrome_host) |*h| h else return;
+    if (h.epoch != self.comp_epoch) return;
+    if (self.comp_controller) |c| _ = c.setRootVisualTarget(null);
+    self.comp_visual = null;
+    commit_coherence.forget(@intFromPtr(vis));
+    self.dropCompPageVis();
+    self.dropCompRound();
+    self.band.drop(h);
+    self.cards.drop(h);
+    h.bandDrop(&self.toc_slide);
+    h.paneDrop(vis);
+    self.comp_parked = true;
+}
+
+/// The other half of `parkCompPage`: the page hangs in the adopting host.
+pub fn unparkCompPage(self: *ViewerPane) void {
+    if (!self.comp_parked) return;
+    self.comp_parked = false;
+    if (self.attachCompPage()) self.placeCompPage();
 }
 
 var page_gdiflush_state: ?bool = null;

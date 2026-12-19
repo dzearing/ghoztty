@@ -1077,6 +1077,8 @@ pub fn resyncPaneTree(self: *Window) void {
             // Refresh reloaded it into the same one.
             if (entry.view.viewer()) |vp| {
                 if (vp.comp_visual != null) vp.placeCompPage();
+                // One that parked gave its container back (T4425).
+                vp.unparkCompPage();
             }
         }
     }

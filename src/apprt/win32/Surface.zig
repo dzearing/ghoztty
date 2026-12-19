@@ -2836,7 +2836,7 @@ pub fn clearDragCardClip(self: *Surface) void {
 
 /// Window thread: take this pane's visual out of the window's tree. A host
 /// rebuilt since the adopt no longer holds it, so only the reference goes.
-fn dropTreeVisual(self: *Surface) void {
+pub fn dropTreeVisual(self: *Surface) void {
     self.dropTreeShadow();
     const vis = self.tree_visual orelse return;
     self.tree_visual = null;

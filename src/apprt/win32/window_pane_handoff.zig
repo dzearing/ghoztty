@@ -160,6 +160,12 @@ pub fn parkPaneHidden(_: void, view: *PaneView) void {
     // owned windows, which hiding the pane does not hide: left up, they
     // would float over the workspace that adopts the window (T3192).
     view.hideOverlays();
+    // Its picture leaves the window's composition tree while the host that
+    // made it is still up (T4425): a surrender tears that host down next,
+    // and a visual still held keeps the host's whole device alive - about
+    // 6 MB of GPU memory a workspace switch. Adopting re-syncs a fresh one.
+    if (view.surface()) |sf| sf.dropTreeVisual();
+    if (view.viewer()) |vp| vp.parkCompPage();
 }
 
 /// A parked workspace counts as hidden (T3192; Mac `updateSeen` on
