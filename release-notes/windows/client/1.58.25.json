@@ -1,0 +1,15 @@
+{
+  "version": "1.58.25",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Dragging a folded pane back open shows the background in the gap instead of a black strip." },
+        { "text": "A resize film can now see which composition input leaves a viewer page 6 px short of its pane." },
+        { "text": "Letting go of a blade you dragged closed no longer blinks the divider bar off when the fold had already settled." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "A window grow can spin less per step behind GHOZTTY_RESIZE_HIGH_AIM=1, ready for the night film." }
+      ] }
+  ]
+}
