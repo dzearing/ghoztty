@@ -195,6 +195,18 @@ pub const release_ahead_min_us: u64 = 800;
 /// lands inside it.
 pub const release_ahead_aim_us: u64 = 2400;
 
+/// T4389 candidate (`GHOZTTY_RESIZE_HIGH_AIM=1`, off until a night film
+/// passes it): every waited step spins until its release is `aim` ahead of a
+/// compose, so a higher aim is a shorter spin - by the difference, on each
+/// waited step. The 2026-12-19 off-desktop trace waited on 26 of 41 viewer
+/// grow steps for 5.4 ms on average (latch-off 9.9 ms, latched 13.6 ms), and
+/// its span estimate sat 0.3-0.7 ms ABOVE each step's measured span, so the
+/// release lands that much earlier than aimed - further ahead. This aim keeps
+/// the film's worst span error (850 us) clear of the ceiling, the same rule the
+/// mid-band aim keeps on both sides, and drags' first steps (whose span is a
+/// guess) keep the mid-band aim.
+pub const release_ahead_aim_high_us: u64 = 3100;
+
 /// How long to wait, in QPC ticks, before a held grow's frame change at `now`
 /// whose release lands `span` ticks later, so the release is between `lo` and
 /// `hi` ticks ahead of the compose that follows it (T4154). A release outside
@@ -452,6 +464,35 @@ test "T4229: the 2026-12-16 film's releases - every bad one is outside the band,
     // The aim leaves more than the film's worst span error (850 us) on both sides.
     try testing.expect(release_ahead_aim_us - release_ahead_min_us >= 850);
     try testing.expect(release_ahead_max_us - release_ahead_aim_us >= 850);
+    // T4389: the high aim keeps the same margin under the ceiling, sits above
+    // the mid-band aim (or it would not shorten a wait) and still fits a period.
+    try testing.expect(release_ahead_aim_high_us > release_ahead_aim_us);
+    try testing.expect(release_ahead_max_us - release_ahead_aim_high_us >= 850);
+    try testing.expect(release_ahead_aim_high_us < 8333);
+}
+
+test "T4389: a higher aim shortens every wait by the difference and still lands in the band" {
+    const c: Clock = .{ .target = 1_000_000, .period = t_period };
+    const lo: i64 = @intCast(release_ahead_min_us * 10);
+    const hi: i64 = @intCast(release_ahead_max_us * 10);
+    const mid: i64 = @intCast(release_ahead_aim_us * 10);
+    const high: i64 = @intCast(release_ahead_aim_high_us * 10);
+    var waited: usize = 0;
+    var now: i64 = 900_000;
+    while (now < 900_000 + t_period) : (now += 1_237) {
+        const span: i64 = 30_000;
+        const a = releaseWait(now, c, span, lo, hi, mid);
+        const b = releaseWait(now, c, span, lo, hi, high);
+        if (a == 0) {
+            try testing.expectEqual(@as(i64, 0), b);
+            continue;
+        }
+        waited += 1;
+        try testing.expectEqual(a - (high - mid), b);
+        // The release after the shorter wait is `high` ahead of a compose.
+        try testing.expectEqual(@as(i64, 0), @mod(now + b + span + high - c.target, t_period));
+    }
+    try testing.expect(waited > 0);
 }
 
 test "T4229: a drag's first step guards the first-step span, later ones the estimate" {
