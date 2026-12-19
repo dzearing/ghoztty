@@ -1120,8 +1120,10 @@ pub fn sidebarDragModel(
 }
 
 /// Root (or unroot) every tree terminal's floor (T4436, `pane_floor.zig`)
-/// for the length of a divider drag, in one commit.
-fn showPaneFloors(self: *Window, on: bool) void {
+/// for the length of a divider drag, in one commit. A blade grip drag
+/// (`window_gutter_input.startGripDrag`) moves the same windows and pictures
+/// in the same split composes, so it shows them too (T4441).
+pub fn showPaneFloors(self: *Window, on: bool) void {
     const host = if (self.chrome_host) |*h| h else return;
     var any = false;
     for (0..self.tab_count) |tab| {

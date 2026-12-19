@@ -11,6 +11,7 @@ const gutter_bar = @import("gutter_bar.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
 const pane_stack_layout = @import("pane_stack_layout.zig");
 const stack_drag = @import("stack_drag.zig");
+const window_divider_drag = @import("window_divider_drag.zig");
 const color_math = @import("color_math.zig");
 const chrome_theme = @import("chrome_theme.zig");
 const system_colors = @import("system_colors.zig");
@@ -238,6 +239,10 @@ pub fn startGripDrag(self: *Window, hit: GripHit, x: i32, y: i32) void {
         .start = if (h.direction == .horizontal) x else y,
         .at = if (h.direction == .horizontal) x else y,
     };
+    // T4441: a grip drag (a blade's unfold) moves a growing terminal's window
+    // a compose ahead of its picture, as a divider drag does (T4436), so the
+    // bare strip shows the background floor rather than black.
+    window_divider_drag.showPaneFloors(self, true);
     log.info("stack grip drag started kind={s}", .{@tagName(h.kind)});
     if (self.hwnd) |hwnd| _ = w32.SetCapture(hwnd);
 }
@@ -303,6 +308,8 @@ pub fn endGripDrag(self: *Window) void {
     // one bar-less frame on every fold release (night film t3973m f215).
     self.primeGutterHover();
     self.layoutSplits();
+    // The floors come down after the pass that settles every picture (T4441).
+    window_divider_drag.showPaneFloors(self, false);
     // The bar goes out with the drag, and whichever gutter the pointer let
     // go over is asked again (T2253): Mac 5e4f30144's release-then-leave.
     // After the priming above this only repaints what still differs.

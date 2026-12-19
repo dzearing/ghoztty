@@ -1,15 +1,15 @@
 {
     "guard":  "drag-stall",
     "script":  "test/win32/drag-stall.ps1",
-    "generated":  "2026-12-19T01:33:05-08:00",
-    "commit":  "bdc8201550",
+    "generated":  "2026-12-19T04:24:39-08:00",
+    "commit":  "552fe7afe8",
     "uncommitted":  [
                         "src/apprt/win32/window_divider_drag.zig"
                     ],
     "files":  {
                   "src/apprt/win32/comp_drag.zig":  "6b69364fbfe20ed176d0f4fad38ece5403e54a22b630d977075e5ff3ee4cedef",
                   "src/apprt/win32/CompDragThread.zig":  "7162e535cf6b0a6461fd6695b049dd32d626c13d01dfff874d5b29049552cc80",
-                  "src/apprt/win32/window_divider_drag.zig":  "5b11bf4aa7431e6c560b0ecf7ef4657ccb9394a62ec964b8731e1829307cd8dc",
+                  "src/apprt/win32/window_divider_drag.zig":  "55af70587e6ddb27ee5fb3e8c917940f429753b0e886bf81174824919fbc7647",
                   "test/win32/drag-stall.ps1":  "a29eb30b8d6c0b6ce0a29c00296f0211d336f6f376118f0a579be32b86c02767"
               },
     "code":  {
