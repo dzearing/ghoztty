@@ -6,6 +6,10 @@
 # shown tab shows the one before it; a stash leaves the other on show) and
 # of T4304 (the header draws a strip of tabs).
 #
+# @parallel-unsafe - beside three other workers its frame-identity claims
+# (A/C/D/E "at the place's same frame") read a pane mid-relayout and fail 7
+# of 35; alone it is ALL PASS (acceptance-parallel 2026-12-18, T3485 turn).
+#
 # THE GAP. Before T4305 a Windows CLI answered `+split: unknown flag --tab`
 # while `+split --help` documented it, and `+list --json` never carried the
 # three tab fields, so nothing outside the app could make or see a tab.

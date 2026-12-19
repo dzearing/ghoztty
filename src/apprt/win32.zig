@@ -338,4 +338,8 @@ test {
     // preplaced drag visuals), with the gutter-edge test.
     // `-Dtest-filter=window_divider_drag`.
     _ = @import("win32/window_divider_drag.zig");
+    // T3485: the split actions plane (new/viewer splits, goto/swap/resize/
+    // equalize/zoom, stash/restore, viewer binding actions, pane cwd), with
+    // the viewer_dispatch_tags test. `-Dtest-filter=window_split_actions`.
+    _ = @import("win32/window_split_actions.zig");
 }

@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-18T08:27:03-08:00",
-    "commit":  "330299fe53",
+    "generated":  "2026-12-18T18:19:48-08:00",
+    "commit":  "e21a7ed178",
     "uncommitted":  [
-                        "test/win32/comp-chrome.ps1"
+                        "test/win32/pane-tab-split.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -375,7 +375,7 @@
                   "test/win32/pane-stack-unfold.ps1":  "97a01c4bc8e4e3ed0596f7478c858852b07d0026084a292aabdc0ebe121d616b",
                   "test/win32/pane-tab-drop.ps1":  "ffdf555b35227298fbceab81becd8a9ac1bfa546c9c03ccf26fba24c0c0d6ccf",
                   "test/win32/pane-tab-restore.ps1":  "a9f1834d75cc9fdd6c0eb7180215a555a81624bc43e0c340192aee229135a0af",
-                  "test/win32/pane-tab-split.ps1":  "f2a7177333e78c8ceac440767902187a023cc737d084b2233ee7b2dd98fea4e4",
+                  "test/win32/pane-tab-split.ps1":  "53673ea917ef45f1f169f243c38da3c69706b7798ab11b3eeab147719d18a92a",
                   "test/win32/parity-decisions.ps1":  "6f371c66bd381d734ac8a5408671d8695e48d7a6215004c299a2ccb1a92ace88",
                   "test/win32/parity-sweep.ps1":  "2a22c9f7c35cdc28c7107c0f6940841e70959b60c7a4e1a60d87b22b7bfb969a",
                   "test/win32/parity-tasks-lanes.ps1":  "a459572bffc3391dc3da86425a546825969d17b8c3b38dfaa0fbeb821101c6b4",

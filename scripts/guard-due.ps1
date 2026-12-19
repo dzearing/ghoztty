@@ -1652,7 +1652,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\split-zoom-nav.stamp.json'
         Covers = @(
             'test\win32\split-zoom-nav.ps1',
-            'src\datastruct\split_tree.zig'
+            'src\datastruct\split_tree.zig',
+            # T3485: the goto/zoom/equalize split actions it drives (gotoSplit, toggleSplitZoom, equalizeSplits) live here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # A closed pane's terminal HWND is destroyed off the close path, not leaked
@@ -1937,7 +1939,9 @@ $GuardTable = @(
             'src\apprt\win32\HeroCarousel.zig',
             'src\apprt\win32\hero_math.zig',
             # T3474: the hero carousel (select, animations, wheel, divider drag, snap tick, layoutHero) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_hero.zig'
+            'src\apprt\win32\window_hero.zig',
+            # T3485: the hero step a goto in hero mode takes (heroStep, gotoVisible) lives here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # Resizing a ConPTY pane never destroys scrollback (T431): the guard that
@@ -2410,7 +2414,9 @@ $GuardTable = @(
             'src\apprt\ipc\verbs.zig',
             'src\apprt\ipc\args.zig',
             'src\cli\verb_flags.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3485: the split a pane tab is pulled out into (newSplitAt, insertPaneAsSplit) lives here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # T1538: the drops that leave the WINDOW you are looking at - a pane into
@@ -2513,7 +2519,9 @@ $GuardTable = @(
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
             # T3481: placeStashed, which sizes every stashed pane to its full-layout slot, lives here.
-            'src\apprt\win32\window_gutters_strips.zig'
+            'src\apprt\win32\window_gutters_strips.zig',
+            # T3485: stash and restore themselves (stashPane, restorePane, restoreTopStashedPane) live here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # T4306: pane TABS survive a restart - groups, tab order and the tab on
@@ -2529,7 +2537,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_tabs.zig',
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3485: the recorded-tabs and recorded-stash restore (applyRecordedTabs, applyRecordedStash) lives here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # T1839: a divider drag beside a STASHED pane holds the other visible
@@ -2552,7 +2562,9 @@ $GuardTable = @(
             # T3483: the divider hit-test and row drag a stashed-pane drag starts from (hitTestDivider, beginRowDrag) live here.
             'src\apprt\win32\window_gutter_input.zig',
             # T3484: the divider drag it pins boundaries through (startDividerDrag..endDividerDrag) lives here.
-            'src\apprt\win32\window_divider_drag.zig'
+            'src\apprt\win32\window_divider_drag.zig',
+            # T3485: the stash and restore it drags across (stashPane, restorePane) live here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # T2277: a divider pushed past the panes it tucked tucks the expanded
@@ -3007,7 +3019,9 @@ $GuardTable = @(
             # T3468: inheritedCwd and buildRemoteInherit moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\IpcHandlers.zig',
-            'src\apprt\surface.zig'
+            'src\apprt\surface.zig',
+            # T3485: the cwd a new split inherits (paneCwd, viewerSplitFallbackCwd) lives here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # Every new pane gets its own fresh shell and every closed pane's shell is
@@ -3142,7 +3156,9 @@ $GuardTable = @(
             'src\apprt\win32\viewer_accel.zig',
             'src\apprt\win32\IpcHandlers.zig',
             'src\cli\list.zig',
-            'src\cli\reload.zig'
+            'src\cli\reload.zig',
+            # T3485: the viewer split it opens (newViewerSplitAt) lives here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # The viewer's ERROR CARD (T381): the only thing that photographs the card a
@@ -3178,7 +3194,9 @@ $GuardTable = @(
             # T3468: closeViewerPaneFromPage moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\PaneView.zig',
-            'src\apprt\win32\ViewerPane.zig'
+            'src\apprt\win32\ViewerPane.zig',
+            # T3485: the viewer split and the terminal fallback it closes back to (newViewerSplitAt, anyTerminalSurface) live here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # T3034: the WebView2 browser tree exits on its own a few seconds after the
@@ -3549,7 +3567,9 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig',
             # T3468: viewerChordFromViewer moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
-            'src\App.zig'
+            'src\App.zig',
+            # T3485: the viewer binding actions it fires (viewerChord, performViewerBindingAction) live here.
+            'src\apprt\win32\window_split_actions.zig'
         )
     },
     # The viewer nav bar's PRESENCE (T1131, finished by T1185): every viewer
