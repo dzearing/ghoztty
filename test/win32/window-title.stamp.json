@@ -1,14 +1,15 @@
 {
     "guard":  "window-title",
     "script":  "test/win32/window-title.ps1",
-    "generated":  "2026-12-18T19:38:29-08:00",
-    "commit":  "f7df263d26",
+    "generated":  "2026-12-19T07:16:37-08:00",
+    "commit":  "f43d85ff14",
     "uncommitted":  [
-                        "src/apprt/win32/window_titles.zig"
+                        "src/apprt/win32/window_tips_rename.zig"
                     ],
     "files":  {
                   "src/apprt/win32/held_title.zig":  "4f983eaa6c37d9e93eb33e6e9cfb15ea837b41e7d719a9ba300ff235a1ab7f5c",
                   "src/apprt/win32/RenameDialog.zig":  "37da3656410677bccc37a273e54b2742a4e5d3034551599a7432ab5bffa0b665",
+                  "src/apprt/win32/window_tips_rename.zig":  "ab7c089baed9852a6a671cc8d9c0847105c7db069bec514a7ea6640775a106e7",
                   "src/apprt/win32/window_title_owner.zig":  "fd9297b8fd558f51ec51cbcc65bd764197cd78c03fc5476540026ead6d8a63f7",
                   "src/apprt/win32/window_titles.zig":  "d61ca2969d09331c997dbfa1363cb5b4d28baaf3f081c3b882c989a6e3cdf7c0",
                   "test/win32/window-title.ps1":  "04acd1673ae8c82384fd45b27b72ccf3d082d56f6859dd2810fdf6a9cbc02547"

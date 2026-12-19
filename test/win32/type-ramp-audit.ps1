@@ -207,7 +207,9 @@ $decl = @($sweep | Where-Object { $_.Site -eq 'decl' })
 Assert "E1 at least 34 CreateFontW heights judged ($($cf.Count))" ($cf.Count -ge 34)
 Assert "E2 at least 20 font-size declarations judged ($($decl.Count))" ($decl.Count -ge 20)
 $files = @($cf | ForEach-Object { Split-Path $_.Path -Leaf } | Sort-Object -Unique)
-foreach ($want in @('BannerDialog.zig', 'MachineChooser.zig', 'Window.zig', 'Surface.zig', 'ViewerNavBar.zig', 'UpdateProgress.zig')) {
+# T3491: the window's last CreateFontW (the inline tab rename edit) moved out
+# of Window.zig into window_tips_rename.zig with the rest of the rename plane.
+foreach ($want in @('BannerDialog.zig', 'MachineChooser.zig', 'window_tips_rename.zig', 'Surface.zig', 'ViewerNavBar.zig', 'UpdateProgress.zig')) {
     Assert "E judged CreateFontW in $want" ($files -contains $want)
 }
 Assert 'E the banner''s FONT_H (the T583 site) is judged and clean' (

@@ -1500,7 +1500,9 @@ $GuardTable = @(
             # side of the caption geometry - left Window.zig for this plane.
             'src\apprt\win32\window_geometry.zig',
             # T3487: paintCaption, the caption slab and band, and the caption buttons it paints live here.
-            'src\apprt\win32\window_caption.zig'
+            'src\apprt\win32\window_caption.zig',
+            # T3491: section 3t's caption button tooltips (buttonTipOnHoverChange, buttonTipShow).
+            'src\apprt\win32\window_tips_rename.zig'
         )
     },
     # The tab strip lives inside the caption bar: one chrome row, not two (T205).
@@ -5997,7 +5999,9 @@ $GuardTable = @(
             'src\apprt\win32\Surface.zig',
             'src\apprt\win32\RenameDialog.zig',
             'src\termio\Termio.zig',
-            'test\win32\kb-actions.ps1'
+            'test\win32\kb-actions.ps1',
+            # T3491: T50's ctrl+shift+r reaches the dialog through promptRenameWindow.
+            'src\apprt\win32\window_tips_rename.zig'
         )
     },
     # The Windows ctrl-mirror defaults (T1600, the rest of T1599's gap):
@@ -6035,7 +6039,9 @@ $GuardTable = @(
             'src\apprt\win32\RenameDialog.zig',
             'test\win32\window-title.ps1',
             # T3486: the window and tab titles it reads (updateWindowTitle, setTitleOverrideBy, setTabTitlePin) live here.
-            'src\apprt\win32\window_titles.zig'
+            'src\apprt\win32\window_titles.zig',
+            # T3491: S3's ctrl+shift+r opens the dialog through promptRenameWindow.
+            'src\apprt\win32\window_tips_rename.zig'
         )
     },
     # Crash evidence is the other thing whose failure nothing else catches: a
@@ -6777,7 +6783,9 @@ $GuardTable = @(
             'src\apprt\win32\window_geometry.zig',
             'test\win32\remote-pill.ps1',
             # T3487: paintRemotePill and drawPillText live here.
-            'src\apprt\win32\window_caption.zig'
+            'src\apprt\win32\window_caption.zig',
+            # T3491: the pill's tooltip bubble it counts (pillTipOnHoverChange, pillTipShow).
+            'src\apprt\win32\window_tips_rename.zig'
         )
     },
     # The pill's width IS the tab strip's seam on a merged row (T1435): the
@@ -8204,7 +8212,9 @@ $GuardTable = @(
             'src\termio\stream_handler.zig',
             'test\win32\tab-tooltip.ps1',
             # T3490: handleTabBarMouseMove drives the tab tip hover.
-            'src\apprt\win32\window_tab_bar_input.zig'
+            'src\apprt\win32\window_tab_bar_input.zig',
+            # T3491: the tab tip itself (tabTipOnHoverChange, tabTipTimerFire, tabTipEnsure, tabTipReset).
+            'src\apprt\win32\window_tips_rename.zig'
         )
     },
     # The session-layout carry-forward (T590): the manifest's loss-prevention

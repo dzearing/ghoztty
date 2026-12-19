@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-19T02:23:03-08:00",
-    "commit":  "339bb0d8b3",
+    "generated":  "2026-12-19T07:49:41-08:00",
+    "commit":  "f43d85ff14",
     "uncommitted":  [
-                        "test/win32/divider-flicker.ps1"
+                        "test/win32/type-ramp-audit.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -662,7 +662,7 @@
                   "test/win32/translucent-window.ps1":  "d51aad6052a23b6bd6f0970d101c110dd0548a54f04d3948be51004bae7aecd0",
                   "test/win32/tree-swap-audit.ps1":  "5f5465ed9821bfd8b2d0853359339565a2eb9751c465198fbd0cd8c7c4e9eb2a",
                   "test/win32/tui-copy-reflow.ps1":  "27aaf25b87bf115d160981b2a3cb856190ea4891ed0cd5abb2796247249d98ea",
-                  "test/win32/type-ramp-audit.ps1":  "978b7447f344d58318492a07c45af979107ec80902f63616ffa8c1ca53dd3256",
+                  "test/win32/type-ramp-audit.ps1":  "da5aca013f3f2788b8f495a3caf7e79e10c52ce041feccf9434a301fbafb11a9",
                   "test/win32/unroll-count-audit.ps1":  "8f9939d5b911220d4f35eb324fd1e3c2ce6c97b80160f88538c34ebbd07b1cca",
                   "test/win32/unwired-hook-audit.ps1":  "a487661c2174d465a284ba42129a62996a3f14d84634962601136cc5c8a36c67",
                   "test/win32/update-apply.ps1":  "246ffffc4826ce5ef3cd70d14d66bb507bda06dd420e871b0b862933c3657c6d",
