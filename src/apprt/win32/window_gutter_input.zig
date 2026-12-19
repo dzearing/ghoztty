@@ -299,13 +299,22 @@ pub fn endGripDrag(self: *Window) void {
     self.grip_drag = null;
     self.endRowDrag();
     _ = w32.ReleaseCapture();
+    // The hover the pointer let go over is decided BEFORE anything paints
+    // (T4383): the first paint after the drag draws the desk once, so the
+    // drag bar gives way to the hover bar in the same commit. Asked after it,
+    // that paint drew the desk with neither bar (the drag gone, the hover
+    // still the stale grip of the drag's start) and the hover bar landed a
+    // compose later - one bar-less frame (night film t3973m f215).
+    //
+    // And before `stackDragEnded` too (T4442): a fold's glide that has
+    // settled by the release is ENDED there, and that end paints - it
+    // releases the sidebar column's commit hold and lays out a tree glide
+    // that never landed - so priming only after it left the same empty frame
+    // whenever the release found a settled glide (1.58.24 film f216), and
+    // none when it found no glide or a live one (t4383a). Asked again after
+    // it, because the glide's landing can move the gutter the pointer is on.
+    self.primeGutterHover();
     self.stackDragEnded();
-    // The hover the pointer let go over is decided BEFORE the layout pass
-    // paints (T4383): that pass draws the desk once, so the drag bar gives
-    // way to the hover bar in the same commit. Asked after it, the pass drew
-    // the desk with neither bar (the drag gone, the hover still the stale
-    // grip of the drag's start) and the hover bar landed a compose later -
-    // one bar-less frame on every fold release (night film t3973m f215).
     self.primeGutterHover();
     self.layoutSplits();
     // The floors come down after the pass that settles every picture (T4441).

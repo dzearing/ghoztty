@@ -1,17 +1,16 @@
 {
     "guard":  "split-divider",
     "script":  "test/win32/split-divider.ps1",
-    "generated":  "2026-12-19T03:59:37-08:00",
-    "commit":  "552fe7afe8",
+    "generated":  "2026-12-19T06:12:14-08:00",
+    "commit":  "2e61e1a8e2",
     "uncommitted":  [
-                        "src/apprt/win32/window_divider_drag.zig",
                         "src/apprt/win32/window_gutter_input.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "80c18ef9a9828493baec9bc506d1a5712f9425ca614396972493010f5e576cc0",
                   "src/apprt/win32/split_geometry.zig":  "89ed9cf26dd83d946f1fd48fa73cf2dedde6de7b3e3920ac907e3d509d3d5e17",
                   "src/apprt/win32/window_divider_drag.zig":  "55af70587e6ddb27ee5fb3e8c917940f429753b0e886bf81174824919fbc7647",
-                  "src/apprt/win32/window_gutter_input.zig":  "69c6945a88ab5cec98c27abf8b8a05be9ee781b234824a6ec0def493b6ff3f6a",
+                  "src/apprt/win32/window_gutter_input.zig":  "87c9252335d1831bb550c76faa78defe18cd0ea97a55019f2e8826f276a818bb",
                   "test/win32/split-divider.ps1":  "709cc6b9e386ba1e9e568b32bbf625cf34bc37693fbe1915deb2afc1284929c7"
               },
     "code":  {
