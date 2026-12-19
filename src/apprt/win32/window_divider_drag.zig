@@ -20,6 +20,7 @@ const CompDragThread = @import("CompDragThread.zig");
 const commit_coherence = @import("commit_coherence.zig");
 const lab_plant = @import("lab_plant.zig");
 const chrome_fanout = @import("chrome_fanout.zig");
+const pane_floor = @import("pane_floor.zig");
 
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
 const MAX_DRAG_NODES = Window.MAX_DRAG_NODES;
@@ -78,6 +79,8 @@ pub fn updateDividerHover(self: *Window, x: i32, y: i32) void {
 
 pub fn startDividerDrag(self: *Window, handle: SplitTree(PaneView).Node.Handle, layout: SplitTree(PaneView).Split.Layout) void {
     self.dragging_split = true;
+    // T4436: a terminal's window and picture move in different composes.
+    showPaneFloors(self, true);
     // T2769: this drag's compositor moves, from its first.
     self.comp_drag_stats.reset();
     self.comp_drag_base = null;
@@ -1116,6 +1119,23 @@ pub fn sidebarDragModel(
     return null;
 }
 
+/// Root (or unroot) every tree terminal's floor (T4436, `pane_floor.zig`)
+/// for the length of a divider drag, in one commit.
+fn showPaneFloors(self: *Window, on: bool) void {
+    const host = if (self.chrome_host) |*h| h else return;
+    var any = false;
+    for (0..self.tab_count) |tab| {
+        var it = self.tab_trees[tab].iterator();
+        while (it.next()) |entry| {
+            const s = entry.view.surface() orelse continue;
+            const f = s.tree_floor orelse continue;
+            pane_floor.show(f, on);
+            any = true;
+        }
+    }
+    if (any) pane_floor.commit(host);
+}
+
 pub fn endDividerDrag(self: *Window) void {
     if (!self.dragging_split) return;
     self.dragging_split = false;
@@ -1140,6 +1160,7 @@ pub fn endDividerDrag(self: *Window) void {
     self.syncViewerDragFade();
     // Nothing left moving: the terminals take their size (T2459).
     self.syncDragHolds(false);
+    showPaneFloors(self, false);
     self.reportDragCost("divider");
     // A glide still settling flushes the trace's ring when it ends.
     if (self.stack_slide == null) flushStackTrace();

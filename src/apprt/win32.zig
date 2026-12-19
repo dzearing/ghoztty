@@ -230,6 +230,8 @@ test {
     // The tucked strips' blade layers on the compositor (T2796).
     _ = @import("win32/blade_rides.zig");
     _ = @import("win32/child_comp.zig");
+    // A tree pane's background floor on a window with no redirection surface (T4436).
+    _ = @import("win32/pane_floor.zig");
     _ = @import("win32/provenance.zig");
     _ = @import("win32/restore_retry.zig");
     _ = @import("win32/resolve_defer.zig");

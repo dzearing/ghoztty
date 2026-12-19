@@ -41,6 +41,7 @@ const ViewerPane = @import("ViewerPane.zig");
 const Window = @import("Window.zig");
 const WindowPresenter = @import("WindowPresenter.zig");
 const chrome_comp = @import("chrome_comp.zig");
+const pane_floor = @import("pane_floor.zig");
 const w32 = @import("win32.zig");
 const drag_perf = @import("drag_perf.zig");
 const lab_plant = @import("lab_plant.zig");
@@ -395,6 +396,9 @@ comp_tree_slot: comp_tree.Slot = .{},
 tree_visual: ?*anyopaque = null,
 tree_gen: u64 = 0,
 tree_epoch: u32 = 0,
+/// The background floor under this pane's child window while it is on the
+/// tree of a window with no redirection surface (T4436, `pane_floor.zig`).
+tree_floor: ?pane_floor.Floor = null,
 /// The card shape `Window.applyCardRegions` gives this pane's window
 /// (T2570), carried onto the visual as its clip; and the rounded clip object
 /// that goes with the visual once a shape has corners.
@@ -2450,6 +2454,11 @@ pub fn syncTreeVisual(self: *Surface) void {
         self.tree_visual = vis;
         self.tree_gen = got.gen;
         self.tree_epoch = h.epoch;
+        if (pane_floor.wanted(h, pane_floor.enabled())) self.tree_floor = pane_floor.make(h, hwnd) catch blk: {
+            const f = pane_floor.lastFailure();
+            log.warn("pane floor failed at {s}: hr=0x{x:0>8}; a moving edge may show black", .{ f.stage, f.hr });
+            break :blk null;
+        };
         // The overlays hang under this visual, on the window's device
         // (T2562), so a compositor move of the pane carries them with it.
         // The presenter publishes no tree of its own in this mode. The
@@ -2832,6 +2841,11 @@ fn dropTreeVisual(self: *Surface) void {
     const vis = self.tree_visual orelse return;
     self.tree_visual = null;
     self.tree_glide_decl = null;
+    if (self.tree_floor) |f| {
+        self.tree_floor = null;
+        const live = if (self.parent_window.chrome_host) |*h| (if (h.epoch == self.tree_epoch) h else null) else null;
+        pane_floor.drop(f, live);
+    }
     // The visual holds its own reference to a clip it was given.
     if (self.tree_clip) |c| chrome_comp.Host.releaseRef(c);
     self.tree_clip = null;

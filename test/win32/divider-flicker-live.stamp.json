@@ -1,20 +1,22 @@
 {
     "guard":  "divider-flicker-live",
     "script":  "test/win32/divider-flicker.ps1",
-    "generated":  "2026-12-14T01:15:15-08:00",
-    "commit":  "e4edf6253e",
+    "generated":  "2026-12-19T01:07:18-08:00",
+    "commit":  "bdc8201550",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/window_divider_drag.zig"
                     ],
     "files":  {
                   "src/apprt/win32/BannerOverlay.zig":  "922423df350328a69399e4169f1f55e6c9a8dd7ebbd2387b11b90ca7569ff23f",
-                  "src/apprt/win32/Window.zig":  "fac6b52fe9cc9001ca32c8bc6549c7a7bb55fe8c8706c429e3e365c148918a0c",
-                  "test/win32/divider-flicker.ps1":  "204c23b5458dbf5b45a6dda85f5ba154ad3303c3ff570564afe2a4fe3f9da088",
+                  "src/apprt/win32/Window.zig":  "e0198c11ce993cf9a9bc2e281c604689b55d0e13ab1962ae6abe00179032bef7",
+                  "src/apprt/win32/window_divider_drag.zig":  "5b11bf4aa7431e6c560b0ecf7ef4657ccb9394a62ec964b8731e1829307cd8dc",
+                  "src/apprt/win32/window_layout.zig":  "197e6c4c6abfb25e49d01a748c1022dbe604eddd8844c33e981e9495fd7e0bd0",
+                  "test/win32/divider-flicker.ps1":  "7e914c72e2c91aad4a229e32a6b3eeb23a83d06480de257e394da9d22003be46",
                   "test/win32/lib/DividerFlickerScore.ps1":  "eeb58878ffdb83893b13f2e27bfa5e3852a9995f87b4a90bfce8b0733c8c5ac6",
                   "test/win32/lib/OccludedDisplay.ps1":  "8dd39834f961bd5884304a53447ecaf2ea1984920d42e6082e5afe992d5f5087"
               },
     "code":  {
-                 "test/win32/divider-flicker.ps1":  "code1:ec5b6bdcb87cf3218a80a8dc3a09887615a087188418f009a79d95c1b867efff",
+                 "test/win32/divider-flicker.ps1":  "code1:6a5c14fb1e9e76b8562dfcf49ec115a2f696aa61afd7032db00a448d43f0ceaf",
                  "test/win32/lib/DividerFlickerScore.ps1":  "code1:ac481cd798453f932e8c4634b79728e78b324b121f513a3080baf2aeb44d338a",
                  "test/win32/lib/OccludedDisplay.ps1":  "code1:6f7ae6694ff70a337e9e3de2e50cdcbdf1f6526d5cf9f1129c90becc43ba1bd6"
              }
