@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-19T11:02:27-08:00",
-    "commit":  "2e995f7c9a",
+    "generated":  "2026-12-19T12:26:39-08:00",
+    "commit":  "b9f286b636",
     "uncommitted":  [
 
                     ],
@@ -293,7 +293,7 @@
                   "src/apprt/win32/color_math.zig":  "c876c6551fd55dc02606b05d65665ef55e8d2bd4197d28a4c86ba32eaedb8b7f",
                   "src/apprt/win32/com.zig":  "5bdb6803e4056d79ba1a1390ff939e62c4fca87688ff1516cffb19cf9ecc3f54",
                   "src/apprt/win32/commands.zig":  "7cf60b7001a7ef67944256111b3d3d00bee40c3eda01907ee0027367c697e2d2",
-                  "src/apprt/win32/commit_coherence.zig":  "eb616d8941c9beae988c803dc66badf37f9e48e8f27f7a5f36f717588d97f335",
+                  "src/apprt/win32/commit_coherence.zig":  "4677fc32cf67850309c01c3e518385f242fceead12a8b5ccfc9c053fbace227a",
                   "src/apprt/win32/comp_drag.zig":  "6b69364fbfe20ed176d0f4fad38ece5403e54a22b630d977075e5ff3ee4cedef",
                   "src/apprt/win32/comp_spike_stats.zig":  "d3e57fabcbf58a7866dee9310b12289095d5805d64b50a991fcd299035c04430",
                   "src/apprt/win32/comp_surface.zig":  "7a70e26915d4ba245093c1b6df5796977220ab7d4c20b87ce02c4294cc20ea3a",
@@ -709,7 +709,7 @@
                   "src/apprt/win32/window_chrome_theme.zig":  "5048ca8eee6f9221be4047519d55dce8745dccb4ffb0835673166d7cd0539224",
                   "src/apprt/win32/window_close.zig":  "7f34398ac339c3e20095bcd242a3879c36383860f171b201f172f13016dc7361",
                   "src/apprt/win32/window_desk_paint.zig":  "1543fa91f66df1626018c34c8ee3ac73437d3f7a172e641b813f309c6f02a913",
-                  "src/apprt/win32/window_divider_drag.zig":  "55af70587e6ddb27ee5fb3e8c917940f429753b0e886bf81174824919fbc7647",
+                  "src/apprt/win32/window_divider_drag.zig":  "9e6f9ca92f1318d6e61fec5e60f4708ef6a8b78353d3a681fa82a9e16e5aac36",
                   "src/apprt/win32/window_drop_commit.zig":  "8c96f501574a60611b24cf770c3cb633b321e540cba748b8a8e91b4dbbc0b3fd",
                   "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
