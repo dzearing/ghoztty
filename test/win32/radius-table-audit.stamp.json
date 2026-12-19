@@ -1,13 +1,10 @@
 {
     "guard":  "radius-table",
     "script":  "test/win32/radius-table-audit.ps1",
-    "generated":  "2026-12-19T13:17:38-08:00",
-    "commit":  "bd3fef5093",
+    "generated":  "2026-12-19T14:17:44-08:00",
+    "commit":  "f3b935b9b7",
     "uncommitted":  [
-                        "src/apprt/win32/Surface.zig",
-                        "src/apprt/win32/ViewerPane.zig",
-                        "src/apprt/win32/window_layout.zig",
-                        "src/apprt/win32/window_pane_handoff.zig"
+                        "src/apprt/win32/window_layout.zig"
                     ],
     "files":  {
                   "docs/design/win32-design-system.md":  "0f9c556009deed9b2b34b69868fa7ae1f1d858f7105f119cfb75778e7733725b",
@@ -546,7 +543,7 @@
                   "src/apprt/win32/window_gutter_input.zig":  "87c9252335d1831bb550c76faa78defe18cd0ea97a55019f2e8826f276a818bb",
                   "src/apprt/win32/window_gutters_strips.zig":  "c4172c8721f51c6541605fef43dcf33dece057b69f078f8e5a50e6a5e713b04e",
                   "src/apprt/win32/window_hero.zig":  "99023029dea54c2da2f1e62d77dfa9bc8b3b0c1ff6827d559c7fde09465b11a7",
-                  "src/apprt/win32/window_layout.zig":  "e43f455056ecf6d733fdf8d19ad7f67968abff497065b530dd51102e6697e05f",
+                  "src/apprt/win32/window_layout.zig":  "254243fd9314260d666fe6fa27377f9f95545032b7f9d46b83605b1c1bad5f0d",
                   "src/apprt/win32/window_memory.zig":  "5525d3e747fd7a5e272f8de1c82754c9139652ccefa7a51f71efbe30a9452d3a",
                   "src/apprt/win32/window_mode.zig":  "00649db1d8e0a4eb9f1f0dee317e7fb4bf8370526eff8c695a59265f00613308",
                   "src/apprt/win32/window_overlays.zig":  "9c7dcc5c93519b31d431d22ca25cf948b4947fa57420acb74862ee1efaece77b",

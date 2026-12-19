@@ -42210,3 +42210,7 @@ WebKitGTK's script message carries no frame, and a page-world handler is visible
 ## 2026-12-19 - T4425: workspace switches no longer leak a GPU device each
 
 Root cause: DComp frees a released visual only at its device's next Commit, and the chrome host's teardown commit is the last the device gets. Parked panes (tree visual) and a composition-hosted viewer (page container + riders) released theirs only at the next adopt, so every surrendered host's device lived on. `parkPaneHidden` now drops them while the host is up; `resyncPaneTree` re-hosts the viewer page. comp-chrome G6/H2/H3 green (GPU 86.5 -> 84.7 MB over 40 teardowns, was 98.7 -> 341.6; 41/41 teardowns refs_left=0). Floor all PASS, due 48/48, single-window-mode 353 PASS.
+
+## 2026-12-19 - T4430: a grip drag lights its gutter bar again on no-surface windows
+
+Root cause: on the no-surface default (T4418) the live layout's band paint uses a bare GetDC, whose clip box is empty; `clipBox` (T4426) reads that as reaching nothing, so `flatPass` painted nothing and a grip drag's flat desk (lines + lit bar) never repainted. Confirmed by GHOZTTY_COMP_NOREDIR=0 passing H on the unfixed build. Fix: clip that DC to the client on a no-surface window. stack-collapse-drag ALL PASS (32, was 3 red), floor ALL LANES PASS, due 16/16. Filed T4505 (P1) for the other bare-GetDC paints with the same shape.

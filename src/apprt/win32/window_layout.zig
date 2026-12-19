@@ -887,6 +887,17 @@ pub fn layoutSplits(self: *Window) void {
         resizeTrace("gutters-end", hwnd);
         const hdc = w32.GetDC(hwnd);
         if (hdc) |dc| {
+            // A bare window DC means "the whole client", as it does on a
+            // redirected window - but with no redirection surface its clip box
+            // is empty, and `clipBox` (T4426) reads such a DC as reaching
+            // nothing unless it carries its own clip. Without this the band
+            // paint drew nothing on the no-surface default (T4418), so a grip
+            // drag's desk - its lines and its lit bar - never moved (T4430).
+            if (self.noredir) {
+                var client: w32.RECT = undefined;
+                if (w32.GetClientRect(hwnd, &client) != 0)
+                    _ = w32.IntersectClipRect(dc, client.left, client.top, client.right, client.bottom);
+            }
             // The desk blits only what it composed again, and whatever the
             // window holds invalid by now (T2454), so the validation below
             // still covers nothing it did not paint.
