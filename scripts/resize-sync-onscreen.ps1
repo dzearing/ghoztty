@@ -442,6 +442,18 @@ function Get-PageReadout([string]$log) {
     return 'none yet'
 }
 
+# T4419: the composition inputs of the viewer's last placement - host size,
+# the clip its page and address band took, the card shape the clip was cut
+# to, the band's width and the page's Bounds right - from the app's
+# `resize trace viewer-comp` line (needs the trace, so not under -NoTrace).
+# Beside the readout it says which input sits a step short when the frame does.
+function Get-ViewerComp([string]$log) {
+    if ($NoTrace -or -not (Test-Path $log)) { return $null }
+    $m = Select-String -Path $log -Pattern 'resize trace viewer-comp hwnd=\S+ (.*) qpc=' | Select-Object -Last 1
+    if ($m) { return $m.Matches[0].Groups[1].Value }
+    return 'none yet'
+}
+
 
 try {
     $env:LOCALAPPDATA = $OutDir
@@ -510,6 +522,8 @@ try {
         Assert "$drag.0 the film started" $ready
         $ro = Get-PageReadout $err
         if ($ro) { "  page readout before: $ro" }
+        $vc = Get-ViewerComp $err
+        if ($vc) { "  viewer comp before: $vc" }
         Start-Sleep -Milliseconds 400
         [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread)
         [void]$fp.WaitForExit(60000)
@@ -517,6 +531,8 @@ try {
         foreach ($line in [RsWin]::Rects($hw)) { "  rect $line" }
         $ro = Get-PageReadout $err
         if ($ro) { "  page readout after: $ro" }
+        $vc = Get-ViewerComp $err
+        if ($vc) { "  viewer comp after: $vc" }
         $filmOut = (Read-Text $filmErr).Trim()
         "  $filmOut"
         Assert "$drag.1 the film finished" ($filmOut -match '^FILM ok')

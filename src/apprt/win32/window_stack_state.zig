@@ -735,6 +735,24 @@ pub fn tracePresenterShown(hwnd: ?w32.HWND, width: u32, height: u32) void {
     resize_trace.line("resize trace pres-shown hwnd={x} w={d} h={d} qpc={d}", .{ h, width, height, t });
 }
 
+/// A composition-hosted viewer page was placed (T4419), `GHOZTTY_RESIZE_TRACE`
+/// only: the host's client size, the clip its container and riders took, the
+/// card shape that clip was cut to (`shape_r` -1: no shape), the address
+/// band's uploaded width and the page's Bounds right. Off the input desktop
+/// these all read exact while the on-screen film shows page and band 6 px
+/// short of the host at rest, and a ReleaseSafe film compiles the debug
+/// `viewer comp clip` line out - so this is the line that names which input
+/// was a step stale.
+pub fn traceViewerComp(hwnd: ?w32.HWND, host_w: i32, host_h: i32, clip_r: f32, clip_b: f32, shape_r: i32, band_w: i32, page_r: i32) void {
+    if (!resizeTraceOn()) return;
+    var t: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&t);
+    const h: usize = if (hwnd) |p| @intFromPtr(p) else 0;
+    resize_trace.line("resize trace viewer-comp hwnd={x} host={d}x{d} clip_r={d:.0} clip_b={d:.0} shape_r={d} band_w={d} page_r={d} qpc={d}", .{
+        h, host_w, host_h, clip_r, clip_b, shape_r, band_w, page_r, t,
+    });
+}
+
 /// The renderer thread's last swap began here (T2732), stack trace only.
 threadlocal var swap_began_qpc: i64 = 0;
 

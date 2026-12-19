@@ -915,6 +915,7 @@ pub const stackTraceOn = window_stack_state.stackTraceOn;
 pub const stackTrace = window_stack_state.stackTrace;
 pub const traceRenderStage = window_stack_state.traceRenderStage;
 pub const tracePresenterShown = window_stack_state.tracePresenterShown;
+pub const traceViewerComp = window_stack_state.traceViewerComp;
 pub const traceSwapBegin = window_stack_state.traceSwapBegin;
 pub const tracePresent = window_stack_state.tracePresent;
 pub const traceQpc = window_stack_state.traceQpc;

@@ -6417,6 +6417,8 @@ pub fn placeCompPage(self: *ViewerPane) void {
     log.debug("viewer comp clip pane={s} right={d:.0} bottom={d:.0} top_radius={d:.1} bottom_radius={d:.1} object={}", .{
         self.paneId(), clip.right, clip.bottom, clip.top_radius, clip.bottom_radius, self.comp_round != null,
     });
+    // The same inputs in a ReleaseSafe film (T4419): which one is a step stale.
+    Window.traceViewerComp(hwnd, rc.right - rc.left, rc.bottom - rc.top, clip.right, clip.bottom, if (self.comp_shape.rect) |s| s.right else -1, self.band.w, if (self.page_rect) |p| p.right else -1);
     // Where the page itself starts in its host (T4079): a harness that
     // measured the page's child window has none to measure on this path.
     // `drawn_top` is where the page's visual actually sits in the host
