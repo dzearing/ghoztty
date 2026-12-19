@@ -330,4 +330,8 @@ test {
     // bannerGlass, with the T3482 switch test.
     // `-Dtest-filter=window_desk_paint`.
     _ = @import("win32/window_desk_paint.zig");
+    // Window.zig's gutter input plane (T3483): divider and grip hit-tests,
+    // row and grip drags, divider bands, the sidebar edge and the lit gutter
+    // bar, with the T3483 reach test. `-Dtest-filter=window_gutter_input`.
+    _ = @import("win32/window_gutter_input.zig");
 }

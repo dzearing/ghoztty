@@ -2546,7 +2546,9 @@ $GuardTable = @(
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3481: placeStashed, which keeps a stashed pane at its full-layout size through a drag, lives here.
-            'src\apprt\win32\window_gutters_strips.zig'
+            'src\apprt\win32\window_gutters_strips.zig',
+            # T3483: the divider hit-test and row drag a stashed-pane drag starts from (hitTestDivider, beginRowDrag) live here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # T2277: a divider pushed past the panes it tucked tucks the expanded
@@ -2565,7 +2567,9 @@ $GuardTable = @(
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: the sidebar column declare and its commit hold live here.
-            'src\apprt\win32\window_stack_slide.zig'
+            'src\apprt\win32\window_stack_slide.zig',
+            # T3483: the row drag that tucks the sidebar (rowDragSidebar) lives here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # T2108: the grid places panes through the stacked-panes layout - a pane
@@ -2808,7 +2812,9 @@ $GuardTable = @(
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: the stack slide and its drag holds and quiet ticks live here.
-            'src\apprt\win32\window_stack_slide.zig'
+            'src\apprt\win32\window_stack_slide.zig',
+            # T3483: the stack grip hit-test and drag and the row drag (startGripDrag, applyRowDrag) live here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # The collapse gesture's motion (T2186): a fold under a drag slides - the
@@ -2834,7 +2840,9 @@ $GuardTable = @(
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: planStackSlide, the glide tree and stackSlideTick live here.
-            'src\apprt\win32\window_stack_slide.zig'
+            'src\apprt\win32\window_stack_slide.zig',
+            # T3483: the gutter bar that glides with a fold (litGutterBar) lives here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # The same fold at Mac's own glide with every frame forced to 80 ms
@@ -2859,7 +2867,9 @@ $GuardTable = @(
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: planStackSlide, the glide tree and stackSlideTick live here.
-            'src\apprt\win32\window_stack_slide.zig'
+            'src\apprt\win32\window_stack_slide.zig',
+            # T3483: the gutter bar that glides with a fold (litGutterBar) lives here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # A VIEWER folding into its strip carries its page's last frame (T2460),
@@ -6793,7 +6803,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\split_geometry.zig',
-            'test\win32\split-divider.ps1'
+            'test\win32\split-divider.ps1',
+            # T3483: the divider bands re-color oracle it asserts ("divider bands invalidated", refreshAllDividerBands) and the gutter bar live here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # T1831: the elevated pane style - the desk, the cards, their regions and
@@ -6822,7 +6834,9 @@ $GuardTable = @(
             'src\apprt\win32\window_geometry.zig',
             'test\win32\pane-elevation.ps1',
             # T3482: the desk and card paint (paintPaneDesk) and the glass backdrops live here.
-            'src\apprt\win32\window_desk_paint.zig'
+            'src\apprt\win32\window_desk_paint.zig',
+            # T3483: the lit gutter bar it reads (litGutterBar, logGutterBar) lives here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # T2670: the two fragment shaders that find their pixel from gl_FragCoord
@@ -9385,7 +9399,9 @@ $GuardTable = @(
             'src\apprt\win32\window_pane_sidebar.zig',
             # T2265: the grip's accent bar, in the panel and in the gutter
             'src\apprt\win32\gutter_bar_dc.zig',
-            'test\win32\pane-sidebar-resize.ps1'
+            'test\win32\pane-sidebar-resize.ps1',
+            # T3483: the sidebar edge hover and drag it asserts (setSidebarEdgeHover, refreshSidebarEdge) and the gutter bar live here.
+            'src\apprt\win32\window_gutter_input.zig'
         )
     },
     # The sidebar collapsing and expanding (T2291, Mac 543489bca): the grid's
