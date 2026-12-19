@@ -348,4 +348,10 @@ test {
     // activity aggregate, window/tab titles, tab bar visibility), with the
     // T1524 tab-strip test. `-Dtest-filter=window_titles`.
     _ = @import("win32/window_titles.zig");
+    // T4433: the pane header planes - its paint (band, content, tabs, info)
+    // with the footprint test, and its commands, text, hit-tests, tabs and
+    // drop slots with the header-key test.
+    // `-Dtest-filter=window_pane_header`.
+    _ = @import("win32/window_pane_header.zig");
+    _ = @import("win32/window_pane_header_cmds.zig");
 }
