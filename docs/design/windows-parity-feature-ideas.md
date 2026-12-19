@@ -1014,3 +1014,12 @@ as the digest that showed them.
 - Copy lined-up output straight into a spreadsheet (new angle on the sortable table: column-shaped output also copies as cells for Excel)
 - Find your text cursor at a glance (a short ring pulses around the text cursor on pane switch or a chord)
 - Typing stays crisp while the PC compiles (new angle on glides keeping pace under load: the typed-in pane draws first when the CPU is saturated)
+
+## 2026-12-19
+
+- See what a full-screen program last showed (a chord brings back the last frame of vim, htop or a TUI after it exits)
+- Pretty JSON on hover (a one-line JSON blob in output gets a Format button that opens it indented and foldable in a side pane)
+- Line up two logs by time (click a timestamp in one pane; other timestamped panes scroll to the same moment)
+- Hover a process number to act on it (a printed pid gets a hover card naming the program, with End and Show in Task Manager)
+- Type a character by its name (a chord opens a search box: "degree", "em dash", "arrow right" types the character)
+- Making a pane wider never stalls on old history (new angle on typing never waiting for a resize: visible screen re-wraps first, scrollback in the background)
