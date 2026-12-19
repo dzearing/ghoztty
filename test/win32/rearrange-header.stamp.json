@@ -1,14 +1,14 @@
 {
     "guard":  "rearrange-header",
     "script":  "test/win32/rearrange-header.ps1",
-    "generated":  "2026-12-18T18:09:59-08:00",
-    "commit":  "e21a7ed178",
+    "generated":  "2026-12-18T19:38:43-08:00",
+    "commit":  "f7df263d26",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/rearrange_header.zig":  "4b0d80b9b33390ab19de4afb94d32b8edadf4063bcfa874a5eee720a9c37bb60",
-                  "src/apprt/win32/Window.zig":  "e6563ba9fe1fd8343234c037041fff8a254327902728e96b89dd1af1749f3de0",
+                  "src/apprt/win32/Window.zig":  "24a09d8cbc08e8ea96a36f872f78883aa2f8a0809b51482477aae3fa1860991f",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",
                   "src/apprt/win32/window_pane_handoff.zig":  "27a354e59178e4871d94f9efa86ad485b0a21cc0ac0bad1295f332c29737a108",
                   "src/apprt/win32/window_tab_close.zig":  "a77a0d347b6ae090f671d6bc3ae17282ec83b2e1ad7d0be87657cd19174d9e31",

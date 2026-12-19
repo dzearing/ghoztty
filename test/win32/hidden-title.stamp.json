@@ -1,14 +1,17 @@
 {
     "guard":  "hidden-title",
     "script":  "test/win32/hidden-title.ps1",
-    "generated":  "2026-11-11T03:23:32-08:00",
-    "commit":  "b7f66e2f7",
+    "generated":  "2026-12-18T19:24:17-08:00",
+    "commit":  "f7df263d26",
     "uncommitted":  [
-                        "src/apprt/win32/held_title.zig",
-                        "test/win32/hidden-title.ps1"
+                        "src/apprt/win32/window_titles.zig"
                     ],
     "files":  {
                   "src/apprt/win32/held_title.zig":  "4f983eaa6c37d9e93eb33e6e9cfb15ea837b41e7d719a9ba300ff235a1ab7f5c",
+                  "src/apprt/win32/window_titles.zig":  "d61ca2969d09331c997dbfa1363cb5b4d28baaf3f081c3b882c989a6e3cdf7c0",
                   "test/win32/hidden-title.ps1":  "ba19c0ded6b798a6fe069c2e9ce5ce9845a94f0c994bd29356d56977955cabcb"
-              }
+              },
+    "code":  {
+                 "test/win32/hidden-title.ps1":  "code1:522c9905e8a7832003b1592965d3f436bfe79c820c5e027dd079ca8ac9db6d75"
+             }
 }

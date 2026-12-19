@@ -1,17 +1,16 @@
 {
     "guard":  "stash-restore",
     "script":  "test/win32/stash-restore.ps1",
-    "generated":  "2026-12-18T18:11:27-08:00",
-    "commit":  "e21a7ed178",
+    "generated":  "2026-12-18T19:40:16-08:00",
+    "commit":  "f7df263d26",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_split_actions.zig"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/App.zig":  "a6c5976c07a141759759f1bc397398a2b7e61bbc8427929c49351a8bf0c5da97",
                   "src/apprt/win32/pane_stash.zig":  "2535bc28d3cd7eec128e9d5367663c917c442e2e901f6d8b8b1f4c41487be408",
                   "src/apprt/win32/session_layout.zig":  "4c7dc0a5c50ffe09cd0f950cfcbd8a5b861ced9c2e9c4674a513f006752c4d4f",
-                  "src/apprt/win32/Window.zig":  "e6563ba9fe1fd8343234c037041fff8a254327902728e96b89dd1af1749f3de0",
+                  "src/apprt/win32/Window.zig":  "24a09d8cbc08e8ea96a36f872f78883aa2f8a0809b51482477aae3fa1860991f",
                   "src/apprt/win32/window_gutters_strips.zig":  "c4172c8721f51c6541605fef43dcf33dece057b69f078f8e5a50e6a5e713b04e",
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",
                   "test/win32/stash-restore.ps1":  "96ffe026e9a262f94f85c89e2b49c14b7fd327994fe67103033d0949c6165a72"

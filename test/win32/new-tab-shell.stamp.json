@@ -1,15 +1,16 @@
 {
     "guard":  "new-tab-shell",
     "script":  "test/win32/new-tab-shell.ps1",
-    "generated":  "2026-11-25T20:23:49-08:00",
-    "commit":  "169fd8fa7c",
+    "generated":  "2026-12-18T19:48:35-08:00",
+    "commit":  "f7df263d26",
     "uncommitted":  [
-                        "test/win32/new-tab-shell.ps1"
+                        "src/apprt/win32/window_titles.zig"
                     ],
     "files":  {
                   "src/apprt/win32/new_tab_shell.zig":  "0ce08329e3ce909e9bfbe6519577511a35378e5737e65d42e365510ae80a0637",
                   "src/apprt/win32/pane_restart.zig":  "024a4bc0aca9e59eda1db93576b3f97aeb60735e88d4f956f7b602565b5f6332",
                   "src/apprt/win32/shell_menu.zig":  "d02dda56bb33353ae90be864fd6f30c7feef6a7e28235ea4dc853b37c7ff3e0a",
+                  "src/apprt/win32/window_titles.zig":  "d61ca2969d09331c997dbfa1363cb5b4d28baaf3f081c3b882c989a6e3cdf7c0",
                   "test/win32/new-tab-shell.ps1":  "02abaa5c67a48fc6b47916699336c18cf5f928b39ca717f9b9826999f5affea5"
               },
     "code":  {

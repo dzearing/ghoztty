@@ -1,13 +1,14 @@
 {
     "guard":  "dpi-change",
     "script":  "test/win32/dpi-change.ps1",
-    "generated":  "2026-12-05T04:24:13-08:00",
-    "commit":  "1993e7ca86",
+    "generated":  "2026-12-18T19:24:07-08:00",
+    "commit":  "f7df263d26",
     "uncommitted":  [
-                        "src/apprt/win32/window_broadcast.zig"
+                        "src/apprt/win32/window_titles.zig"
                     ],
     "files":  {
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
+                  "src/apprt/win32/window_titles.zig":  "d61ca2969d09331c997dbfa1363cb5b4d28baaf3f081c3b882c989a6e3cdf7c0",
                   "test/win32/dpi-change.ps1":  "ee556618b3c43764809203b4fa3d7da1cabb4135cdcba0d7e4bd8dabc4d54733"
               },
     "code":  {

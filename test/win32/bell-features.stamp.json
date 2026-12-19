@@ -1,14 +1,18 @@
 {
     "guard":  "bell-features",
     "script":  "test/win32/bell-features.ps1",
-    "generated":  "2026-10-31T10:07:31-07:00",
-    "commit":  "19d18bed5",
+    "generated":  "2026-12-18T19:37:43-08:00",
+    "commit":  "f7df263d26",
     "uncommitted":  [
-                        "src/apprt/win32/bell_math.zig"
+                        "src/apprt/win32/window_titles.zig"
                     ],
     "files":  {
                   "src/apprt/win32/bell_audio.zig":  "62fac1f75e392cebde66811ad0f7824931292e5ea76bac307847a6a854f40512",
                   "src/apprt/win32/bell_math.zig":  "035c306b1101152db30370b806871a5f9b7fa88ccfced31ae900c03192f9de0b",
+                  "src/apprt/win32/window_titles.zig":  "d61ca2969d09331c997dbfa1363cb5b4d28baaf3f081c3b882c989a6e3cdf7c0",
                   "test/win32/bell-features.ps1":  "8e4282148bae932f6cf792520c381559de087a3527901e48111a334e2fae7990"
-              }
+              },
+    "code":  {
+                 "test/win32/bell-features.ps1":  "code1:3e923600bc49f564df464ce232a453deb760b8c15406f12303fc02a061d87b24"
+             }
 }

@@ -342,4 +342,8 @@ test {
     // equalize/zoom, stash/restore, viewer binding actions, pane cwd), with
     // the viewer_dispatch_tags test. `-Dtest-filter=window_split_actions`.
     _ = @import("win32/window_split_actions.zig");
+    // T3486: the titles plane (tabs new/goto/select/move, color scheme, DPI,
+    // activity aggregate, window/tab titles, tab bar visibility), with the
+    // T1524 tab-strip test. `-Dtest-filter=window_titles`.
+    _ = @import("win32/window_titles.zig");
 }

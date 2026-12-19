@@ -1539,7 +1539,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\tab-strip-autohide.ps1',
             'src\apprt\win32\caption_layout.zig',
-            'src\apprt\win32\tab_strip_layout.zig'
+            'src\apprt\win32\tab_strip_layout.zig',
+            # T3486: the tab bar visibility rule and its apply (tabBarShouldShow, updateTabBarVisibility) live here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # window-title-font-family drives the tab bar's font (T78).
@@ -2118,7 +2120,9 @@ $GuardTable = @(
             # T3469: toggleRearrangeMode, leaveRearrangeMode and chordState moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\viewer_accel.zig'
+            'src\apprt\win32\viewer_accel.zig',
+            # T3486: the forced tab strip of rearrange mode (tabBarShouldShow, updateTabBarVisibility) lives here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # T1530: the pane header rearrange mode grows - the band, its geometry, and
@@ -5997,7 +6001,9 @@ $GuardTable = @(
             'src\apprt\win32\window_title_owner.zig',
             'src\apprt\win32\held_title.zig',
             'src\apprt\win32\RenameDialog.zig',
-            'test\win32\window-title.ps1'
+            'test\win32\window-title.ps1',
+            # T3486: the window and tab titles it reads (updateWindowTitle, setTitleOverrideBy, setTabTitlePin) live here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # Crash evidence is the other thing whose failure nothing else catches: a
@@ -6622,7 +6628,9 @@ $GuardTable = @(
             'src\apprt\win32\window_mode.zig',
             'src\apprt\win32\workspace_host.zig',
             'src\apprt\win32\ipc_workspaces.zig',
-            'test\win32\single-window-mode.ps1'
+            'test\win32\single-window-mode.ps1',
+            # T3486: the workspace test and new_tab/goto_tab routing (isWorkspace, newTab, gotoTab) live here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # Restart Pane with Shell (T3752, child of T3735). `restart-pane.ps1` is
@@ -6670,7 +6678,9 @@ $GuardTable = @(
             'src\apprt\win32\new_tab_shell.zig',
             'src\apprt\win32\shell_menu.zig',
             'src\apprt\win32\pane_restart.zig',
-            'test\win32\new-tab-shell.ps1'
+            'test\win32\new-tab-shell.ps1',
+            # T3486: the new_tab action it drives (newTab) lives here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # Settings > Remote Machines (T2686). `settings-remote-machines.ps1` is
@@ -6971,7 +6981,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\hidden-title.stamp.json'
         Covers = @(
             'src\apprt\win32\held_title.zig',
-            'test\win32\hidden-title.ps1'
+            'test\win32\hidden-title.ps1',
+            # T3486: the held-title timer and its landing (armHeldTitleTimer, landHeldTitle) live here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # T3298: output to a pane that is not drawing (minimized, or paced behind
@@ -7039,7 +7051,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\dpi-change.stamp.json'
         Covers = @(
             'src\apprt\win32\window_broadcast.zig',
-            'test\win32\dpi-change.ps1'
+            'test\win32\dpi-change.ps1',
+            # T3486: the WM_DPICHANGED handler and its pane fan-out (handleDpiChanged, forwardToPanes) live here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # The composited capture (T778) is a SEAM, not a feature: `split-divider`'s
@@ -9604,7 +9618,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\bell_math.zig',
             'src\apprt\win32\bell_audio.zig',
-            'test\win32\bell-features.ps1'
+            'test\win32\bell-features.ps1',
+            # T3486: the tab bell prefix and the bell-changed fan-out (tabBellPrefix, onPaneBellChanged) live here.
+            'src\apprt\win32\window_titles.zig'
         )
     },
     # A pane going needs_input flashes its background window's taskbar button
