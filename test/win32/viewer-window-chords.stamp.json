@@ -1,8 +1,8 @@
 {
     "guard":  "viewer-window-chords",
     "script":  "test/win32/viewer-window-chords.ps1",
-    "generated":  "2026-12-19T07:17:39-08:00",
-    "commit":  "f43d85ff14",
+    "generated":  "2026-12-19T08:20:39-08:00",
+    "commit":  "69ee51bd40",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/App.zig":  "f37fc79030cbe520bca8c44853c6c4fc4e95ecf9a7bc2f5b626b6dd44e24afe4",
                   "src/apprt/win32/viewer_accel.zig":  "a27ee1dc64dea76926f259513e4921f3bbe336d918a555106becb01eb4b7feca",
                   "src/apprt/win32/ViewerPane.zig":  "d817378ee6c0d80e75eabf0aa9008d674f29aedb84415c0ea0972eede5b9baed",
-                  "src/apprt/win32/Window.zig":  "1d7ebb54bda2fc192cfd00723e52e4e5de64247840fb0edae3c07135b739d2ba",
+                  "src/apprt/win32/Window.zig":  "3df166567fb72038da58acfd9d8447971ebedd5e1a8487ebcc4db743a33a1ab0",
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",
                   "src/apprt/win32/window_tab_open.zig":  "066bcc9b5b595a4b2ac4ffc100dc7c5505a44ac277c954935e89962bed0638b0",
                   "test/win32/viewer-window-chords.ps1":  "81c79de7d2022c9a098fe310a8e27080095256356ebab87dbcf39264eafbc3a1"

@@ -3288,7 +3288,9 @@ $GuardTable = @(
             'src\apprt\win32\Surface.zig',
             'src\renderer\gl_comp_present.zig',
             # T3482: the desk visual and its sinks a closed window gives back (deskOffVisual) live here.
-            'src\apprt\win32\window_desk_paint.zig'
+            'src\apprt\win32\window_desk_paint.zig',
+            # T3492: closeNow, cleanupAllSurfaces and onDestroy (the frees a closed window owes) live here.
+            'src\apprt\win32\window_close.zig'
         )
     },
     # T2673: which memory-harness runs may stamp. A diagnostic run (release
@@ -3462,7 +3464,9 @@ $GuardTable = @(
             'src\apprt\win32\Window.zig',
             # T3469: closeTab, closeTabMode and closeSplitPane (the confirm-gated close paths) moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
-            'src\apprt\win32\ProcessTree.zig'
+            'src\apprt\win32\ProcessTree.zig',
+            # T3492: WM_CLOSE's confirm (confirmCloseIfNeeded) lives here.
+            'src\apprt\win32\window_close.zig'
         )
     },
     # The T48 deferred-SetFocus regression (T1309): the only thing that clicks
@@ -3498,7 +3502,9 @@ $GuardTable = @(
             'src\apprt\win32\confirm_dialog_layout.zig',
             'src\apprt\win32\confirm_dialog_window.zig',
             'src\apprt\win32\Window.zig',
-            'src\apprt\win32\Surface.zig'
+            'src\apprt\win32\Surface.zig',
+            # T3492: the caption X's disconnect offer (confirmCloseIfNeededOpts) lives here.
+            'src\apprt\win32\window_close.zig'
         )
     },
     # Narrow viewer panes (T1130): the only thing that measures viewer chrome
