@@ -334,4 +334,8 @@ test {
     // row and grip drags, divider bands, the sidebar edge and the lit gutter
     // bar, with the T3483 reach test. `-Dtest-filter=window_gutter_input`.
     _ = @import("win32/window_gutter_input.zig");
+    // T3484: the divider drag plane (hover, drag, comp drag thread,
+    // preplaced drag visuals), with the gutter-edge test.
+    // `-Dtest-filter=window_divider_drag`.
+    _ = @import("win32/window_divider_drag.zig");
 }

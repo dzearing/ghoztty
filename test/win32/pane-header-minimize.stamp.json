@@ -1,15 +1,15 @@
 {
     "guard":  "pane-header-minimize",
     "script":  "test/win32/pane-header-minimize.ps1",
-    "generated":  "2026-12-18T16:00:41-08:00",
-    "commit":  "080f5d59eb",
+    "generated":  "2026-12-18T17:08:19-08:00",
+    "commit":  "d7e3756e0c",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_minimize.zig":  "f99ed7853e9bfd8519249f3eb9fac899ebd48a5810502771e32f06f5cbdb2bc0",
                   "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
-                  "src/apprt/win32/Window.zig":  "3a26be6c84d210a6e6ecc28da70ca645572fed6e079bef226dd6f1932a96df80",
+                  "src/apprt/win32/Window.zig":  "70a63990e70f8c842423ba8557b28cdc79e551b2b6ac364e8314c783398be1a3",
                   "src/apprt/win32/window_stack_state.zig":  "52fce92a591edb5fcdfa57b91f49852bbae583d48b12bddd5599592eadb041b1",
                   "test/win32/pane-header-minimize.ps1":  "0c3094a7f48a969e1e47e6805e54daeeb3d00ec3ec35c57e9ebfcc3a797f7593"
               },

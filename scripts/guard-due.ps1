@@ -1921,7 +1921,9 @@ $GuardTable = @(
             'src\apprt\win32\hero_math.zig',
             'src\apprt\win32\hero_snap_schedule.zig',
             # T3474: the hero carousel (select, animations, wheel, divider drag, snap tick, layoutHero) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_hero.zig'
+            'src\apprt\win32\window_hero.zig',
+            # T3484: the divider hover oracle it reads ("divider hover=") lives here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # Hero navigation reads the LIVE split tree, moves one tile per press and
@@ -2548,7 +2550,9 @@ $GuardTable = @(
             # T3481: placeStashed, which keeps a stashed pane at its full-layout size through a drag, lives here.
             'src\apprt\win32\window_gutters_strips.zig',
             # T3483: the divider hit-test and row drag a stashed-pane drag starts from (hitTestDivider, beginRowDrag) live here.
-            'src\apprt\win32\window_gutter_input.zig'
+            'src\apprt\win32\window_gutter_input.zig',
+            # T3484: the divider drag it pins boundaries through (startDividerDrag..endDividerDrag) lives here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # T2277: a divider pushed past the panes it tucked tucks the expanded
@@ -2569,7 +2573,9 @@ $GuardTable = @(
             # T3480: the sidebar column declare and its commit hold live here.
             'src\apprt\win32\window_stack_slide.zig',
             # T3483: the row drag that tucks the sidebar (rowDragSidebar) lives here.
-            'src\apprt\win32\window_gutter_input.zig'
+            'src\apprt\win32\window_gutter_input.zig',
+            # T3484: the divider drag and its release (updateDividerDrag, endDividerDrag) live here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # T2108: the grid places panes through the stacked-panes layout - a pane
@@ -2814,7 +2820,9 @@ $GuardTable = @(
             # T3480: the stack slide and its drag holds and quiet ticks live here.
             'src\apprt\win32\window_stack_slide.zig',
             # T3483: the stack grip hit-test and drag and the row drag (startGripDrag, applyRowDrag) live here.
-            'src\apprt\win32\window_gutter_input.zig'
+            'src\apprt\win32\window_gutter_input.zig',
+            # T3484: the divider drag that collapses a stack (updateDividerDrag, endDividerDrag) lives here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # The collapse gesture's motion (T2186): a fold under a drag slides - the
@@ -6805,7 +6813,9 @@ $GuardTable = @(
             'src\apprt\win32\split_geometry.zig',
             'test\win32\split-divider.ps1',
             # T3483: the divider bands re-color oracle it asserts ("divider bands invalidated", refreshAllDividerBands) and the gutter bar live here.
-            'src\apprt\win32\window_gutter_input.zig'
+            'src\apprt\win32\window_gutter_input.zig',
+            # T3484: the divider hover and release oracles it asserts ("divider hover=", "divider drag released") and the drag itself live here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # T1831: the elevated pane style - the desk, the cards, their regions and
@@ -7780,7 +7790,9 @@ $GuardTable = @(
             'test\win32\lib\OccludedDisplay.ps1',
             'test\win32\divider-flicker.ps1',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3484: the divider drag and its preplaced drag visuals live here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # The real-pointer divider-ghost scorer (T2441, the T2418 probe made
@@ -7814,7 +7826,9 @@ $GuardTable = @(
             'test\win32\lib\DividerGhostScore.ps1',
             'test\win32\divider-ghost.ps1',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3484: the divider drag and its preplaced drag visuals live here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # The lab's deterministic scene and its planted positive controls (T2383).
@@ -9990,7 +10004,9 @@ $GuardTable = @(
             'src\apprt\win32\chrome_fanout.zig',
             'test\win32\drag-perf.ps1',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3484: the splitter drag it times (updateDividerDrag, layoutDragStep, compDragPass) lives here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # T2770: a divider drag keeps moving through a UI-thread stall - the
@@ -10003,7 +10019,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\CompDragThread.zig',
             'src\apprt\win32\comp_drag.zig',
-            'test\win32\drag-stall.ps1'
+            'test\win32\drag-stall.ps1',
+            # T3484: the drag thread start/stop and the gutter visual oracles it asserts ("divider gutter visual up/down") live here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # T2451: the fold glide under a divider drag, on a row with a viewer pane.
@@ -10019,7 +10037,9 @@ $GuardTable = @(
             'src\apprt\win32\PaneDesk.zig',
             'test\win32\drag-glide.ps1',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3484: the divider drag the fold glides under (updateDividerDrag, endDividerDrag) lives here.
+            'src\apprt\win32\window_divider_drag.zig'
         )
     },
     # T2986: a burst of size changes outside the modal size loop paints the

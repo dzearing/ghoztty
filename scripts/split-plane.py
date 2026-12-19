@@ -9,7 +9,10 @@ T1775 moves code the same way instead of by hand:
 - the ranges (1-based, inclusive) are cut out of the owner and written, in
   order, to the plane after a header that re-imports the owner's import block
   and `const Owner = @import("Owner.zig");`;
-- every top-level `fn`/`const` moved becomes `pub`;
+- every top-level `fn`/`const` moved becomes `pub`; a moved `var` is never
+  aliased back (a comptime alias of a runtime var does not compile, T3484):
+  it stays private unless the owner still uses it, and then those uses are
+  qualified as `<alias>.x` and the var made `pub`;
 - every owner top-level name the moved code uses is aliased in the plane
   (`const X = Owner.X;`) and marked `pub` in the owner; owner `var`s are not
   aliased (a comptime alias of a runtime var does not compile) but qualified
@@ -74,11 +77,20 @@ def main() -> int:
     owner_vars = {n for n in need if 'var' in owner_decls[n][1]}
     need_alias = [n for n in need if n not in owner_vars]
 
+    # Moved vars (T3484): never aliased; qualified in the owner where used.
+    moved_vars = {n for n, d in moved_decls.items() if 'var' in d[1]}
+    owner_var_uses = set()
+    for _, l in kept:
+        code = strip_strings_comments(l)
+        for v in moved_vars:
+            if re.search(r'(?<![A-Za-z0-9_.])' + v + r'\b', code):
+                owner_var_uses.add(v)
+
     # Plane body: pub-ify moved top-level decls, qualify owner vars.
     body = []
     for l in moved:
         m = DECL.match(l)
-        if m and not m.group(1):
+        if m and not m.group(1) and (m.group(3) not in moved_vars or m.group(3) in owner_var_uses):
             l = 'pub ' + l
         if owner_vars:
             code = l
@@ -110,8 +122,10 @@ def main() -> int:
         m = DECL.match(l)
         if m and m.group(3) in pubify and not m.group(1):
             l = 'pub ' + l
+        for v in owner_var_uses:
+            l = re.sub(r'(?<![A-Za-z0-9_.])' + v + r'\b', f'{alias}.{v}', l)
         out.append(l)
-    alias_lines = [f'pub const {n} = {alias}.{n};' for n in moved_decls]
+    alias_lines = [f'pub const {n} = {alias}.{n};' for n in moved_decls if n not in moved_vars]
     import_line = f'const {alias} = @import("{plane_path.name}");'
     END = '// (end of split modules)'
     if END in out:
@@ -141,6 +155,8 @@ def main() -> int:
     print(f'moved {len(moved)} lines, {len(moved_decls)} decls -> {plane_path}')
     print(f'owner names made pub: {", ".join(sorted(pubify)) or "(none)"}')
     print(f'owner vars qualified: {", ".join(sorted(owner_vars)) or "(none)"}')
+    print(f'moved vars (not aliased): {", ".join(sorted(moved_vars)) or "(none)"}'
+          + (f'; owner uses qualified as {alias}.x: {", ".join(sorted(owner_var_uses))}' if owner_var_uses else ''))
     return 0
 
 
