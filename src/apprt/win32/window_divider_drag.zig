@@ -802,6 +802,7 @@ pub fn preplaceDragVisuals(self: *Window) bool {
     // thread with them (T4294).
     if (cdt != null and self.dragging_split and nm < models.len) if (gutter) |g| {
         if (self.placeDragGutter(host, g, axis)) |gp| {
+            if (commit_coherence.enabled()) pairPaneGutterOracle(models[0..nm], gp, axis);
             models[nm] = gp;
             nm += 1;
             gutter_up = true;
@@ -861,6 +862,27 @@ pub fn pairGutterOracle(self: *Window, vp: *ViewerPane, axis: comp_drag.Axis, r:
     // it on its far one.
     if (e.lo) commit_coherence.pairEdge(@intFromPtr(page), commit_coherence.desk_gutter, oaxis, false, g_at - near);
     if (e.hi) commit_coherence.pairEdge(@intFromPtr(page), commit_coherence.desk_gutter, oaxis, true, g_at - far);
+}
+
+/// Pair the dragged gutter's own visual (T4294) with every terminal pane
+/// whose edge it drives, for the commit-coherence oracle (T4420), the way
+/// `pairGutterOracle` pairs the desk-drawn one with viewer pages. Then record
+/// the gutter's write at the place it just went up. The night film of
+/// 2026-12-18 caught the blank-gutter frame as a pane a gutter-width off this
+/// visual and covering it; the split line names which writer put it there.
+pub fn pairPaneGutterOracle(models: []const CompDragThread.Pane, gutter: CompDragThread.Pane, axis: comp_drag.Axis) void {
+    const gv = @intFromPtr(gutter.vis);
+    const gpose = gutter.model.pose;
+    const g_at = if (axis == .x) gpose.x else gpose.y;
+    const oaxis: commit_coherence.Axis = if (axis == .x) .x else .y;
+    for (models) |m| {
+        const pose = m.model.pose;
+        const near = if (axis == .x) pose.x else pose.y;
+        const far = near + if (axis == .x) pose.clip.right else pose.clip.bottom;
+        const e = commit_coherence.gutterEdgePair(m.model.lo_moves, m.model.hi_moves, near, far, g_at) orelse continue;
+        commit_coherence.pairEdge(@intFromPtr(m.vis), gv, oaxis, e.hi, e.delta);
+    }
+    commit_coherence.wrote(gv, gpose.x, gpose.y, "gutter");
 }
 
 /// A desk paint drew the dragged gutter at client rect `gr` (T4330): stage
@@ -988,7 +1010,11 @@ pub fn dropDragGutter(self: *Window) void {
     const handle = self.drag_gutter_handle orelse return;
     self.drag_gutter_handle = null;
     self.refreshDividerBand(handle);
-    if (self.chrome_host) |*h| h.gutterHide();
+    if (self.chrome_host) |*h| {
+        // Its oracle pairs go with it (T4420): the address may be reused.
+        if (h.gutter_vis.visual) |v| commit_coherence.forget(@intFromPtr(v));
+        h.gutterHide();
+    }
     log.debug("divider gutter visual down", .{});
 }
 

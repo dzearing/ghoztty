@@ -334,6 +334,16 @@ pub fn committed(who: []const u8) void {
     });
 }
 
+/// The edge pair a divider gutter whose leading edge sits at `g_at` makes with
+/// a pane spanning `near`..`far` along the drag's axis (T4420): its near edge
+/// when the gutter drives that one (`lo`: the pane lies past the gutter), else
+/// its far one (`hi`). Null when the gutter drives neither.
+pub fn gutterEdgePair(lo: bool, hi: bool, near: f32, far: f32, g_at: f32) ?struct { hi: bool, delta: f32 } {
+    if (lo) return .{ .hi = false, .delta = g_at - near };
+    if (hi) return .{ .hi = true, .delta = g_at - far };
+    return null;
+}
+
 /// The totals so far, for the drag's summary line.
 pub fn totals() struct { commits: u64, splits: u64, gutter_splits: u64, gutter_pairs: usize } {
     mu.lock();
@@ -450,6 +460,35 @@ test "T4330: one gutter pairs with the pages on both sides, and a re-pair only m
     // The drag ends: forgetting the gutter leaves the page and its rider.
     l.forget(desk_gutter);
     try std.testing.expectEqual(@as(usize, 1), l.np);
+}
+
+test "T4420: a pane a gutter-width off the gutter visual it borders is a split, named by its writer" {
+    // The 2026-12-18 film: the gutter visual's leading edge at 938, the pane
+    // past it laid out 10 px further on. Its near edge is the pair.
+    const e = gutterEdgePair(true, false, 948, 1480, 938) orelse return error.TestExpectedPair;
+    try std.testing.expect(!e.hi);
+    try std.testing.expectEqual(@as(f32, -10), e.delta);
+    // A pane before it pairs on its far edge; one that touches neither, never.
+    const f = gutterEdgePair(false, true, 330, 930, 938) orelse return error.TestExpectedPair;
+    try std.testing.expect(f.hi);
+    try std.testing.expectEqual(@as(f32, 8), f.delta);
+    try std.testing.expect(gutterEdgePair(false, false, 0, 10, 938) == null);
+    var l: Ledger = .{};
+    const gutter_vis: usize = 0x40;
+    l.pairEdge(10, gutter_vis, .x, e.hi, e.delta);
+    l.wrote(10, 948, 80, 1480, 500, "pane");
+    l.wrote(gutter_vis, 938, 40, 938, 40, "gutter");
+    try std.testing.expect(l.committed() == null);
+    // The frame the film caught: the pane's offset written onto the gutter.
+    l.wrote(10, 938, 80, 1480, 500, "pane");
+    const s = l.committed() orelse return error.TestExpectedSplit;
+    try std.testing.expect(s.gutter);
+    try std.testing.expectEqualStrings("pane", s.page.by);
+    try std.testing.expectEqualStrings("gutter", s.rider.by);
+    // The thread sliding both by one step keeps them together.
+    l.wrote(10, 955, 80, 1480, 500, "pose");
+    l.wrote(gutter_vis, 945, 40, 945, 40, "pose");
+    try std.testing.expect(l.committed() == null);
 }
 
 test "T4330: a gutter is never scored before the desk has drawn it" {
