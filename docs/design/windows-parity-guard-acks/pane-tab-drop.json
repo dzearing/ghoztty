@@ -1,6 +1,0 @@
-{
-    "guard":  "pane-tab-drop",
-    "task":  "T4431",
-    "reason":  "C red at clean HEAD 6ba93508cc twice (detached worktree), found by T3478\u0027s sweep",
-    "at":  "2026-12-18T10:43:05-08:00"
-}
