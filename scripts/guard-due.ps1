@@ -1608,7 +1608,9 @@ $GuardTable = @(
             # T2894: the pick's repaint is scored by the probe's count
             'src\apprt\win32\paint_probe.zig',
             # T3488: paintTabBar fills the tab accent colors.
-            'src\apprt\win32\window_tab_bar_paint.zig'
+            'src\apprt\win32\window_tab_bar_paint.zig',
+            # T3490: right-clicks a tab and picks from the Tab Color submenu (handleTabBarRightClick, buildTabColorMenu, makeSwatchBitmap).
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # Resizing a pane with a banner never leaves an unpainted band around the
@@ -1629,7 +1631,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\dark-menus.stamp.json'
         Covers = @(
             'test\win32\dark-menus.ps1',
-            'src\apprt\win32\DarkMode.zig'
+            'src\apprt\win32\DarkMode.zig',
+            # T3490: the tab-bar right-click menu it captures (handleTabBarRightClick).
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # A new split or window inherits the live (zoomed) font size, or not, per
@@ -5954,7 +5958,9 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\menu_bar.zig',
             'src\apprt\win32\commands.zig',
-            'test\win32\menu-bar.ps1'
+            'test\win32\menu-bar.ps1',
+            # T3490: openMenuBar, buildMenuNodes, menuBarState and performMenuCommand.
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # Who owns the F10 key (T575): the menu claims it, unless the user has bound
@@ -5968,7 +5974,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\menu-f10-binding.stamp.json'
         Covers = @(
             'src\apprt\win32\menu_activation.zig',
-            'test\win32\menu-f10-binding.ps1'
+            'test\win32\menu-f10-binding.ps1',
+            # T3490: F10 and a lone Alt open the menu through openMenuBar.
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # Real chords into a real surface (T1599): the rename dialog, ctrl+k's
@@ -6706,7 +6714,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_restart.zig',
             'test\win32\new-tab-shell.ps1',
             # T3486: the new_tab action it drives (newTab) lives here.
-            'src\apprt\win32\window_titles.zig'
+            'src\apprt\win32\window_titles.zig',
+            # T3490: right-click on "+" opens openNewTabShellMenu and its shell rows.
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # Settings > Remote Machines (T2686). `settings-remote-machines.ps1` is
@@ -7203,7 +7213,9 @@ $GuardTable = @(
             # T3487: paintIconButton, which paints the strip close and new-tab buttons live here.
             'src\apprt\win32\window_caption.zig',
             # T3488: paintTabBar, the tab strip painter, lives here.
-            'src\apprt\win32\window_tab_bar_paint.zig'
+            'src\apprt\win32\window_tab_bar_paint.zig',
+            # T3490: handleTabBarClick and handleTabBarMouseMove, the strip's clicks and hover.
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints
@@ -8190,7 +8202,9 @@ $GuardTable = @(
             'src\apprt\win32\tab_tooltip.zig',
             'src\apprt\win32\tab_strip_layout.zig',
             'src\termio\stream_handler.zig',
-            'test\win32\tab-tooltip.ps1'
+            'test\win32\tab-tooltip.ps1',
+            # T3490: handleTabBarMouseMove drives the tab tip hover.
+            'src\apprt\win32\window_tab_bar_input.zig'
         )
     },
     # The session-layout carry-forward (T590): the manifest's loss-prevention

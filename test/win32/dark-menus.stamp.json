@@ -1,13 +1,14 @@
 {
     "guard":  "dark-menus",
     "script":  "test/win32/dark-menus.ps1",
-    "generated":  "2026-11-24T23:56:46-08:00",
-    "commit":  "ac1593e8f",
+    "generated":  "2026-12-18T23:38:54-08:00",
+    "commit":  "97f784afca",
     "uncommitted":  [
-                        "test/win32/dark-menus.ps1"
+                        "src/apprt/win32/window_tab_bar_input.zig"
                     ],
     "files":  {
                   "src/apprt/win32/DarkMode.zig":  "10598fdfee82caad14311d5f087eb83064e3bb593e0ea6504486d0ee09cef207",
+                  "src/apprt/win32/window_tab_bar_input.zig":  "349eeb4088b6023182aa6edc336068741648dbf5c3fe484bb7094f901bfa0ef4",
                   "test/win32/dark-menus.ps1":  "ff95db79cd0ac8bc9cd9c7def98d112d129127759b3c084a1f5f5e087e3e9502"
               },
     "code":  {

@@ -1,13 +1,17 @@
 {
     "guard":  "menu-f10-binding",
     "script":  "test/win32/menu-f10-binding.ps1",
-    "generated":  "2026-10-21T07:43:15-07:00",
-    "commit":  "a54ecfb2a",
+    "generated":  "2026-12-18T23:39:12-08:00",
+    "commit":  "97f784afca",
     "uncommitted":  [
-                        "src/apprt/win32/menu_activation.zig"
+                        "src/apprt/win32/window_tab_bar_input.zig"
                     ],
     "files":  {
                   "src/apprt/win32/menu_activation.zig":  "52008ebc1041b2cfbfb504eb954b92979312509ee4c78d8956fbd45043f0a90d",
+                  "src/apprt/win32/window_tab_bar_input.zig":  "349eeb4088b6023182aa6edc336068741648dbf5c3fe484bb7094f901bfa0ef4",
                   "test/win32/menu-f10-binding.ps1":  "2a0f0edd446c99a0ed1ffb5d1b0ce8e3e1a8ae8df140fd70fa5f6b5df37b8e22"
-              }
+              },
+    "code":  {
+                 "test/win32/menu-f10-binding.ps1":  "code1:9b020d0609efd556f086606fd41b90f5f8b188e387f948fe8b8ff208019966a8"
+             }
 }
