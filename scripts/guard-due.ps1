@@ -1498,7 +1498,9 @@ $GuardTable = @(
             'src\apprt\win32\caption_layout.zig',
             # T3466: captionMetrics/captionHeight/captionLayout - the window's
             # side of the caption geometry - left Window.zig for this plane.
-            'src\apprt\win32\window_geometry.zig'
+            'src\apprt\win32\window_geometry.zig',
+            # T3487: paintCaption, the caption slab and band, and the caption buttons it paints live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # The tab strip lives inside the caption bar: one chrome row, not two (T205).
@@ -1513,7 +1515,9 @@ $GuardTable = @(
             'src\apprt\win32\tab_strip_layout.zig',
             # T3466: mergedChrome, tabBarTop and stripRegions moved out of
             # Window.zig into this plane.
-            'src\apprt\win32\window_geometry.zig'
+            'src\apprt\win32\window_geometry.zig',
+            # T3487: paintCaption and paintChromeRaw, which paint the merged caption row live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # The close button's glyph is white on its red hover fill (T528):
@@ -1556,7 +1560,9 @@ $GuardTable = @(
             # T3465: createTabFont and the reload path (onConfigChange, with
             # its T1591 repaint-count oracle) moved out of Window.zig into
             # this small plane, so an edit to them makes the row due.
-            'src\apprt\win32\window_chrome_theme.zig'
+            'src\apprt\win32\window_chrome_theme.zig',
+            # T3487: titleFontEm, measureTitleText and drawTitleText live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # The tab strip's leading slot holds still and dark while a window comes up (T3293).
@@ -1790,7 +1796,9 @@ $GuardTable = @(
             'src\apprt\win32\remote_pill.zig',
             # T3466: machineDisplayName and refreshRemotePill moved out of
             # Window.zig into this plane.
-            'src\apprt\win32\window_geometry.zig'
+            'src\apprt\win32\window_geometry.zig',
+            # T3487: paintRemotePill and drawPillText, which draw the relay name live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # Reconnect on a machine whose sessions are gone gives back the same split
@@ -1899,7 +1907,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\mouse-nc-routing.ps1',
             'test\win32\lib\TestDesktop.ps1',
-            'src\apprt\win32\caption_layout.zig'
+            'src\apprt\win32\caption_layout.zig',
+            # T3487: handleCaptionHitTest and the NC mouse move/leave/down/up handlers live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # One wheel notch scrolls exactly 3 lines (T40). The handler is in
@@ -6739,7 +6749,9 @@ $GuardTable = @(
             # T3466: remotePillMode, captionPill, measurePillLabel and
             # refreshRemotePill moved out of Window.zig into this plane.
             'src\apprt\win32\window_geometry.zig',
-            'test\win32\remote-pill.ps1'
+            'test\win32\remote-pill.ps1',
+            # T3487: paintRemotePill and drawPillText live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # The pill's width IS the tab strip's seam on a merged row (T1435): the
@@ -6757,7 +6769,9 @@ $GuardTable = @(
             # T3466: stripButtonsRight/stripRegions - the band's seam at the
             # pill - moved out of Window.zig into this plane.
             'src\apprt\win32\window_geometry.zig',
-            'test\win32\remote-pill-tabs.ps1'
+            'test\win32\remote-pill-tabs.ps1',
+            # T3487: paintRemotePill, painted in the caption beside the tabs live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     [pscustomobject]@{
@@ -7169,7 +7183,9 @@ $GuardTable = @(
             'src\apprt\win32\tab_shape.zig',
             'src\apprt\win32\icon_button.zig',
             'test\win32\lib\ChromeGeometry.ps1',
-            'test\win32\tab-strip.ps1'
+            'test\win32\tab-strip.ps1',
+            # T3487: paintIconButton, which paints the strip close and new-tab buttons live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints
@@ -9193,7 +9209,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\lib\TestDesktop.ps1',
             'src\apprt\win32\caption_layout.zig',
-            'test\win32\caption-click-modal.ps1'
+            'test\win32\caption-click-modal.ps1',
+            # T3487: the caption hit-test and the NC button down/up handlers live here.
+            'src\apprt\win32\window_caption.zig'
         )
     },
     # The P1-P3 floor's fixture gate (T1285). The floor is what CLAUDE.md names

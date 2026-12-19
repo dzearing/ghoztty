@@ -1,14 +1,15 @@
 {
     "guard":  "remote-pill-relay-name",
     "script":  "test/win32/remote-pill-relay-name.ps1",
-    "generated":  "2026-12-17T10:44:17-08:00",
-    "commit":  "09ece8272d",
+    "generated":  "2026-12-18T20:36:10-08:00",
+    "commit":  "1344f99f66",
     "uncommitted":  [
-                        "src/apprt/win32/window_geometry.zig"
+                        "src/apprt/win32/window_caption.zig"
                     ],
     "files":  {
                   "src/apprt/win32/machine_cache.zig":  "4537e53edeabf8dcd38d4818183f18da381ff14cefcad0a751c9ba8372b0f3c4",
                   "src/apprt/win32/remote_pill.zig":  "6997259de405ee7fecb4e29c179ba56380c4ce423cf48e09bba95f0a249e6286",
+                  "src/apprt/win32/window_caption.zig":  "8fabbe71be0ffacef14248e93bd13ef16c8a7e819b8519b7b025ca03316a93f9",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
                   "test/win32/remote-pill-relay-name.ps1":  "5a9e15d2a5f7dbefb5ba801d3e958e650e59055d891e47f72dc337c2ee315986"
               },
