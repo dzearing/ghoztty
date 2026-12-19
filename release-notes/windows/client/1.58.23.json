@@ -1,0 +1,11 @@
+{
+  "version": "1.58.23",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Windows open without a redirection surface by default, so a window-edge resize starts clean." },
+        { "text": "Hovers and divider changes show on a window with no redirection surface." },
+        { "text": "The flat pane style shows its title row and pane headers on a window with no redirection surface." }
+      ] }
+  ]
+}
