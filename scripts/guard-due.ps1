@@ -1517,7 +1517,9 @@ $GuardTable = @(
             # Window.zig into this plane.
             'src\apprt\win32\window_geometry.zig',
             # T3487: paintCaption and paintChromeRaw, which paint the merged caption row live here.
-            'src\apprt\win32\window_caption.zig'
+            'src\apprt\win32\window_caption.zig',
+            # T3488: paintTabBar paints the tab strip inside the merged caption row.
+            'src\apprt\win32\window_tab_bar_paint.zig'
         )
     },
     # The close button's glyph is white on its red hover fill (T528):
@@ -1562,7 +1564,9 @@ $GuardTable = @(
             # this small plane, so an edit to them makes the row due.
             'src\apprt\win32\window_chrome_theme.zig',
             # T3487: titleFontEm, measureTitleText and drawTitleText live here.
-            'src\apprt\win32\window_caption.zig'
+            'src\apprt\win32\window_caption.zig',
+            # T3488: paintTabBar draws the tab labels in tab_font.
+            'src\apprt\win32\window_tab_bar_paint.zig'
         )
     },
     # The tab strip's leading slot holds still and dark while a window comes up (T3293).
@@ -1574,7 +1578,9 @@ $GuardTable = @(
             'test\win32\tab-lead-slot.ps1',
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\caption_layout.zig',
-            'src\apprt\win32\tab_strip_layout.zig'
+            'src\apprt\win32\tab_strip_layout.zig',
+            # T3488: paintTabBar paints the leading slot.
+            'src\apprt\win32\window_tab_bar_paint.zig'
         )
     },
     # An animated leading glyph never moves the title, the tab or the "+" (T60).
@@ -1585,7 +1591,9 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\chrome_comp.zig',
             'test\win32\title-jitter.ps1',
-            'src\apprt\win32\title_spinner.zig'
+            'src\apprt\win32\title_spinner.zig',
+            # T3488: paintTabBar draws the spinner glyph as a fixed cell before the title.
+            'src\apprt\win32\window_tab_bar_paint.zig'
         )
     },
     # Tab accent colors from the tab context menu (T72, Mac TerminalTabColor).
@@ -1598,7 +1606,9 @@ $GuardTable = @(
             'test\win32\tab-color.ps1',
             'src\apprt\win32\tab_color.zig',
             # T2894: the pick's repaint is scored by the probe's count
-            'src\apprt\win32\paint_probe.zig'
+            'src\apprt\win32\paint_probe.zig',
+            # T3488: paintTabBar fills the tab accent colors.
+            'src\apprt\win32\window_tab_bar_paint.zig'
         )
     },
     # Resizing a pane with a banner never leaves an unpainted band around the
@@ -7185,7 +7195,9 @@ $GuardTable = @(
             'test\win32\lib\ChromeGeometry.ps1',
             'test\win32\tab-strip.ps1',
             # T3487: paintIconButton, which paints the strip close and new-tab buttons live here.
-            'src\apprt\win32\window_caption.zig'
+            'src\apprt\win32\window_caption.zig',
+            # T3488: paintTabBar, the tab strip painter, lives here.
+            'src\apprt\win32\window_tab_bar_paint.zig'
         )
     },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints

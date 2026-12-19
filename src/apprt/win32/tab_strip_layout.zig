@@ -1,6 +1,6 @@
 //! Pure geometry for the win32 tab strip (T202). No OS imports, so these unit
 //! tests run in every app-runtime lane (the `split_geometry.zig` pattern).
-//! The painting half is `paintTabBar` in Window.zig; the hit tests
+//! The painting half is `paintTabBar` in window_tab_bar_paint.zig (T3488); the hit tests
 //! (`handleTabBarClick`, `handleTabBarMouseMove`, `handleTabBarRightClick`)
 //! consume the same rects, which is what keeps what you see and what you can
 //! click from drifting apart.
