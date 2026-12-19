@@ -1,11 +1,10 @@
 {
     "guard":  "pane-stack-grid",
     "script":  "test/win32/pane-stack-grid.ps1",
-    "generated":  "2026-12-19T09:22:25-08:00",
-    "commit":  "2cb5799889",
+    "generated":  "2026-12-19T13:16:44-08:00",
+    "commit":  "bd3fef5093",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_wndproc.zig"
+                        "src/apprt/win32/window_layout.zig"
                     ],
     "files":  {
                   "src/apprt/ipc/list.zig":  "8d6f72466b35d5cd5dc49e76b89efd555e17e11ca46736e602cc16ba3630e86d",
@@ -13,7 +12,7 @@
                   "src/apprt/win32/pane_stack_layout.zig":  "704329b382b38b510573bc604c4e6c0a3e111f9cbba727171b7d641da2965d69",
                   "src/apprt/win32/pane_stack_state.zig":  "4242d2e8d8b721f8ee09555ea4163b565f718d9fc01209705df06da7df2aace4",
                   "src/apprt/win32/Window.zig":  "4f9fa093eb77a72d14413aaecc573b501b2a904d5ae1b50791a73c4c15969d5c",
-                  "src/apprt/win32/window_layout.zig":  "197e6c4c6abfb25e49d01a748c1022dbe604eddd8844c33e981e9495fd7e0bd0",
+                  "src/apprt/win32/window_layout.zig":  "e43f455056ecf6d733fdf8d19ad7f67968abff497065b530dd51102e6697e05f",
                   "src/apprt/win32/window_stack_slide.zig":  "861f82c410490c9671444321ef7172a8ab8f206a8fdd7c5d8dd6b3f03e4b99c2",
                   "src/apprt/win32/window_stack_state.zig":  "6719c9046c0c621aae91d71915f4f18cd89e83c86f0100cb091b94ca7d55bcba",
                   "src/apprt/win32/window_wndproc.zig":  "0c057e3c3fe8d083d6f2cca306512e63abcdf3af75ddd41b86eb6bbc10cd2840",
