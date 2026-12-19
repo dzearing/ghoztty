@@ -1,15 +1,16 @@
 {
     "guard":  "fullscreen-exit",
     "script":  "test/win32/fullscreen-exit.ps1",
-    "generated":  "2026-12-02T17:11:23-08:00",
-    "commit":  "cd17cffa1a",
+    "generated":  "2026-12-18T22:41:35-08:00",
+    "commit":  "a0024cbe5a",
     "uncommitted":  [
-                        "src/apprt/win32/readonly_badge.zig"
+                        "src/apprt/win32/window_sizing.zig"
                     ],
     "files":  {
                   "src/apprt/win32/fullscreen_exit.zig":  "df3be0c7f759b026eceff35fc5f8a7b48a055481191a759ba89464b8766e8a2d",
                   "src/apprt/win32/FullscreenExit.zig":  "bbe98dfa8637d165b314fe1e9ec4143729dfabbb9862e956391f54e198d6718c",
                   "src/apprt/win32/readonly_badge.zig":  "60b39c53a3bc336fc8fbe7c709db0edeb97f14566c926f34aa4550b0f3cec433",
+                  "src/apprt/win32/window_sizing.zig":  "6168e4e03c4df33dd96f1a3a2460aaec9971bde91dabea011e80742d73801867",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854"
               },
     "code":  {

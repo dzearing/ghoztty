@@ -3132,7 +3132,9 @@ $GuardTable = @(
             # T3468: showInBackground and maximizeHidden moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\window_placement.zig',
-            'src\apprt\win32\window_memory.zig'
+            'src\apprt\win32\window_memory.zig',
+            # T3489: savePlacement (the remembered size and maximized state) and creationDpi live here.
+            'src\apprt\win32\window_sizing.zig'
         )
     },
     # New windows open maximized by default (T2342, main a0aaed0f2): the rule
@@ -3861,7 +3863,9 @@ $GuardTable = @(
         Covers = @(
             'test\win32\restore-dpi-frame.ps1',
             'src\apprt\win32\window_placement.zig',
-            'src\apprt\win32\window_memory.zig'
+            'src\apprt\win32\window_memory.zig',
+            # T3489: creationDpi, the DPI a new window opens at, lives here.
+            'src\apprt\win32\window_sizing.zig'
         )
     },
     # A window asked for WHILE the local agent is still being resolved (T1688):
@@ -6511,7 +6515,9 @@ $GuardTable = @(
             'src\apprt\win32\FullscreenExit.zig',
             'src\apprt\win32\fullscreen_exit.zig',
             'src\apprt\win32\readonly_badge.zig',
-            'test\win32\fullscreen-exit.ps1'
+            'test\win32\fullscreen-exit.ps1',
+            # T3489: toggleFullscreen, enterFullscreen and leaveFullscreen live here.
+            'src\apprt\win32\window_sizing.zig'
         )
     },
     # Modified Enter/Tab/Backspace/Escape reach a program that asked for the
@@ -10117,7 +10123,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\size-burst-canvas.stamp.json'
         Covers = @(
             'src\apprt\win32\size_burst.zig',
-            'test\win32\size-burst-canvas.ps1'
+            'test\win32\size-burst-canvas.ps1',
+            # T3489: the size-burst hold and release (burstHold, releaseBurst, settleSizeBurst) live here.
+            'src\apprt\win32\window_resize.zig'
         )
     },
     # T2603: what a window-edge drag step costs, with and without T2578's
@@ -10129,7 +10137,9 @@ $GuardTable = @(
         Stamp  = 'test\win32\edge-drag-rate.stamp.json'
         Covers = @(
             'src\apprt\win32\resize_prelayout.zig',
-            'test\win32\edge-drag-rate.ps1'
+            'test\win32\edge-drag-rate.ps1',
+            # T3489: prelayoutForPos and the edge-step timing it measures live here.
+            'src\apprt\win32\window_resize.zig'
         )
     },
     # T2365: the app's one frame clock. Every animation steps on it, so an edit
@@ -10153,7 +10163,9 @@ $GuardTable = @(
             'src\apprt\win32\resize_paint.zig',
             'test\win32\resize-flicker.ps1',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
-            'src\apprt\win32\window_layout.zig'
+            'src\apprt\win32\window_layout.zig',
+            # T3489: handleResize and the live-resize relayout it drives moved out of Window.zig into this plane.
+            'src\apprt\win32\window_resize.zig'
         )
     },
     # T2630: a plain-child pane (GHOZTTY_PANE_LAYER=0) gets its uncovered
