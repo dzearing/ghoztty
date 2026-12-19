@@ -1,16 +1,18 @@
 {
     "guard":  "header-overlay-smear",
     "script":  "test/win32/header-overlay-smear.ps1",
-    "generated":  "2026-12-19T08:17:46-08:00",
-    "commit":  "69ee51bd40",
+    "generated":  "2026-12-19T09:18:02-08:00",
+    "commit":  "2cb5799889",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/Window.zig",
+                        "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "80c18ef9a9828493baec9bc506d1a5712f9425ca614396972493010f5e576cc0",
-                  "src/apprt/win32/Window.zig":  "3df166567fb72038da58acfd9d8447971ebedd5e1a8487ebcc4db743a33a1ab0",
+                  "src/apprt/win32/Window.zig":  "4f9fa093eb77a72d14413aaecc573b501b2a904d5ae1b50791a73c4c15969d5c",
                   "src/apprt/win32/window_desk_paint.zig":  "1543fa91f66df1626018c34c8ee3ac73437d3f7a172e641b813f309c6f02a913",
                   "src/apprt/win32/window_layout.zig":  "197e6c4c6abfb25e49d01a748c1022dbe604eddd8844c33e981e9495fd7e0bd0",
+                  "src/apprt/win32/window_wndproc.zig":  "0c057e3c3fe8d083d6f2cca306512e63abcdf3af75ddd41b86eb6bbc10cd2840",
                   "test/win32/header-overlay-smear.ps1":  "92ae36b740dddad656e8300127549e1866e9ab1c484ab827e64bae6efb734dd2"
               },
     "code":  {

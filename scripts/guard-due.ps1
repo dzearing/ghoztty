@@ -2143,6 +2143,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\rearrange-mode-action.ps1',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3469: toggleRearrangeMode, leaveRearrangeMode and chordState moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\App.zig',
@@ -2165,6 +2167,8 @@ $GuardTable = @(
             'src\apprt\win32\rearrange_header.zig',
             'src\apprt\win32\window_chord.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3469: toggleRearrangeMode and leaveRearrangeMode moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
             # T3473: rearrangeHeaderFor, paneHeaderOn, headerStyle and the header metrics moved out of Window.zig into this plane.
@@ -2185,6 +2189,8 @@ $GuardTable = @(
             'src\apprt\win32\rearrange_header.zig',
             'src\apprt\win32\PaneSidebar.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3473: rearrangeHeaderFor, paneHeaderOn, headerStyle and the header metrics moved out of Window.zig into this plane.
             'src\apprt\win32\window_pane_handoff.zig'
         )
@@ -2200,6 +2206,8 @@ $GuardTable = @(
             'test\win32\header-vacated.ps1',
             'src\apprt\win32\vacated_headers.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3481: the vacated header and gutter clears (paintVacatedHeaders, the gutter paint) live here.
@@ -2219,6 +2227,8 @@ $GuardTable = @(
             'test\win32\header-overlay-smear.ps1',
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3482: the overlay passes and the overlay check (overlayPass, overlayCheck) live here.
@@ -2237,6 +2247,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_minimize.zig',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: isStackMinimized, which the minimize button asks, lives here.
             'src\apprt\win32\window_stack_state.zig'
         )
@@ -2251,7 +2263,9 @@ $GuardTable = @(
             'test\win32\pane-header-menu.ps1',
             'src\apprt\win32\pane_header_menu.zig',
             'src\apprt\win32\rearrange_header.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig'
         )
     },
     # T1830: the hover grab handle - the band that reveals it on terminal and
@@ -2268,6 +2282,8 @@ $GuardTable = @(
             'src\apprt\win32\PaneGrabHandle.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: grabHandleProbe, grabHandleTarget and beginGrabHandleDrag moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2290,6 +2306,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_drag_ghost.zig',
             'src\apprt\win32\PaneDragGhost.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: beginRearrangeDrag and the drop candidates the ghost previews moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2315,6 +2333,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_drop.zig',
             'src\datastruct\split_tree.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: beginRearrangeDrag, collectDropSlots and ownedDrop moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2341,6 +2361,8 @@ $GuardTable = @(
             'src\apprt\win32\DropHighlight.zig',
             'src\datastruct\split_tree.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: dropCandidateFor and the gap slots it builds moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2365,6 +2387,8 @@ $GuardTable = @(
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\DropHighlight.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: dropLeavesInPlace moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2391,6 +2415,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_drop.zig',
             'src\datastruct\split_tree.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: dropStrip and canNewTabDrop moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2415,6 +2441,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_header_tabs.zig',
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: stackTrace, which this harness reads back, lives here.
             'src\apprt\win32\window_stack_state.zig',
             # T3470: dropHeaders and the header drop slots moved out of Window.zig into this plane.
@@ -2445,6 +2473,8 @@ $GuardTable = @(
             'src\apprt\ipc\args.zig',
             'src\cli\verb_flags.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3485: the split a pane tab is pulled out into (newSplitAt, insertPaneAsSplit) lives here.
             'src\apprt\win32\window_split_actions.zig'
         )
@@ -2468,6 +2498,8 @@ $GuardTable = @(
             'src\apprt\win32\PaneView.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: collectDropWindows, zOrderDepth and dropCandidateFor moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2494,6 +2526,8 @@ $GuardTable = @(
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\pane_drop.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: workAreaAt and newWindowFrameAt moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.
@@ -2531,7 +2565,9 @@ $GuardTable = @(
             'src\apprt\win32\pane_relocate.zig',
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig'
         )
     },
     # T1838: a STASHED pane stays stashed across a restart, in stash order and
@@ -2548,6 +2584,8 @@ $GuardTable = @(
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3481: placeStashed, which sizes every stashed pane to its full-layout slot, lives here.
             'src\apprt\win32\window_gutters_strips.zig',
             # T3485: stash and restore themselves (stashPane, restorePane, restoreTopStashedPane) live here.
@@ -2568,6 +2606,8 @@ $GuardTable = @(
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3485: the recorded-tabs and recorded-stash restore (applyRecordedTabs, applyRecordedStash) lives here.
             'src\apprt\win32\window_split_actions.zig'
         )
@@ -2585,6 +2625,8 @@ $GuardTable = @(
             'src\apprt\win32\split_resize.zig',
             'src\apprt\win32\pane_stash.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3481: placeStashed, which keeps a stashed pane at its full-layout size through a drag, lives here.
@@ -2610,6 +2652,8 @@ $GuardTable = @(
             'src\apprt\win32\stack_drag.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: the sidebar column declare and its commit hold live here.
@@ -2635,6 +2679,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_grid.zig',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: the stack grid and its rows live here.
             'src\apprt\win32\window_stack_state.zig',
             # +list's minimized field (T2103).
@@ -2660,6 +2706,8 @@ $GuardTable = @(
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: stackPersisted/adoptStackPersisted, which carry the rows across a restore, live here.
             'src\apprt\win32\window_stack_state.zig'
         )
@@ -2677,6 +2725,8 @@ $GuardTable = @(
             'src\apprt\win32\session_layout.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: stackPersisted/adoptStackPersisted live here.
             'src\apprt\win32\window_stack_state.zig'
         )
@@ -2694,6 +2744,8 @@ $GuardTable = @(
             'src\apprt\win32\strip_uia.zig',
             'src\apprt\win32\strip_uia_provider.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3481: the stack strips' UIA elements (UiaStrip) live here.
             'src\apprt\win32\window_gutters_strips.zig'
         )
@@ -2712,6 +2764,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_grid.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3481: the stack strip bands and labels live here.
             'src\apprt\win32\window_gutters_strips.zig'
         )
@@ -2746,6 +2800,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\IpcHandlers.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: adoptsFocus and focusRestoredPane live here.
             'src\apprt\win32\window_stack_state.zig'
         )
@@ -2774,7 +2830,9 @@ $GuardTable = @(
             'test\win32\side-pane-featured.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\pane_stack_layout.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig'
         )
     },
     # A side pane split off a strip the user minimized leaves the strips
@@ -2788,6 +2846,8 @@ $GuardTable = @(
             'test\win32\side-pane-from-strip.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3481: the stack strip bands, hit-test and hover live here.
             'src\apprt\win32\window_gutters_strips.zig'
         )
@@ -2804,6 +2864,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\pane_stack_grid.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: planStackSlide, runStackSlide and stackSlideTick, which run this glide, live here.
@@ -2821,6 +2883,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\pane_stack_layout.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3480: the stack slide plan/run/end that holds the strip until the glide lands lives here.
             'src\apprt\win32\window_stack_slide.zig',
             # T3481: the stack strip bands and their paint live here.
@@ -2838,6 +2902,8 @@ $GuardTable = @(
             'test\win32\pane-stack-unfold.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: planStackSlide and the opening-frame ask an unfold rides on live here.
@@ -2857,6 +2923,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_layout.zig',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3475: the layout pass (layoutSplits, vacated bands, overlay placement, drag/glide/resize cost reports, presenter) moved out of Window.zig into this plane.
             'src\apprt\win32\window_layout.zig',
             # T3480: the stack slide and its drag holds and quiet ticks live here.
@@ -2882,6 +2950,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\stack_drag.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: stackTrace, which this harness reads back, lives here.
             'src\apprt\win32\window_stack_state.zig',
             # The strip's face over a card gliding into its strip (T2288, F10-F13).
@@ -2910,6 +2980,8 @@ $GuardTable = @(
             'test\win32\stack-fold-slide.ps1',
             'src\apprt\win32\pane_stack_slide.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: stackTrace, which this harness reads back, lives here.
             'src\apprt\win32\window_stack_state.zig',
             'src\apprt\win32\StripFace.zig',
@@ -2965,7 +3037,9 @@ $GuardTable = @(
             'test\win32\stack-collapse-carry.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\CloseUndo.zig',
-            'src\apprt\win32\Window.zig'
+            'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig'
         )
     },
     # The caret never handed to a strip (T2127): a stash of the focused pane
@@ -2979,6 +3053,8 @@ $GuardTable = @(
             'test\win32\stack-caret-on-show.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3479: caretPaneOnShow lives here.
             'src\apprt\win32\window_stack_state.zig',
             'src\apprt\win32\App.zig',
@@ -3015,6 +3091,8 @@ $GuardTable = @(
             'test\win32\blade-page-focus.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             'src\apprt\win32\ViewerPane.zig'
         )
     },
@@ -3029,6 +3107,8 @@ $GuardTable = @(
             'test\win32\blade-click-neighbour.ps1',
             'src\apprt\win32\pane_stack_state.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             'src\apprt\win32\ViewerPane.zig'
         )
     },
@@ -3046,6 +3126,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\split-inherit-cwd.ps1',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: inheritedCwd and buildRemoteInherit moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\IpcHandlers.zig',
@@ -3103,6 +3185,8 @@ $GuardTable = @(
             'src\apprt\win32\IpcHandlers.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: showInBackground (the background first show) moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\background_zorder.zig'
@@ -3135,6 +3219,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\background-window-frame.ps1',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: showInBackground and maximizeHidden moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\window_placement.zig',
@@ -3183,6 +3269,8 @@ $GuardTable = @(
             # layout there tucked T161's viewer for a day with nothing re-running
             # this; viewer_accel.zig is the T161 chord routing itself.
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: addViewerTab and createViewerPane moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\viewer_accel.zig',
@@ -3223,6 +3311,8 @@ $GuardTable = @(
         Covers = @(
             'test\win32\viewer-close.ps1',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: closeViewerPaneFromPage moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\apprt\win32\PaneView.zig',
@@ -3261,6 +3351,8 @@ $GuardTable = @(
             'src\apprt\win32\occlusion.zig',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3469: applyView, syncPace and applyOcclusion (the hidden-window pace) moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
             'src\renderer\Thread.zig'
@@ -3282,6 +3374,8 @@ $GuardTable = @(
             'test\win32\lib\ProcessMemory.ps1',
             'test\win32\lib\MemoryVerdictShape.ps1',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3469: closeSplitPane, removeTabSlot and forceClose moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\PaneDesk.zig',
@@ -3462,6 +3556,8 @@ $GuardTable = @(
             'test\win32\close-confirm-idle.ps1',
             'src\apprt\win32\Surface.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3469: closeTab, closeTabMode and closeSplitPane (the confirm-gated close paths) moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_close.zig',
             'src\apprt\win32\ProcessTree.zig',
@@ -3502,6 +3598,8 @@ $GuardTable = @(
             'src\apprt\win32\confirm_dialog_layout.zig',
             'src\apprt\win32\confirm_dialog_window.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             'src\apprt\win32\Surface.zig',
             # T3492: the caption X's disconnect offer (confirmCloseIfNeededOpts) lives here.
             'src\apprt\win32\window_close.zig'
@@ -3603,6 +3701,8 @@ $GuardTable = @(
             'src\apprt\win32\viewer_accel.zig',
             'src\apprt\win32\ViewerPane.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: viewerChordFromViewer moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             'src\App.zig',
@@ -4776,7 +4876,10 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\restart_manager.zig',
             'dist\windows-installer\build-msi.sh',
-            'test\win32\install-restart.ps1'
+            'test\win32\install-restart.ps1',
+            # T3493: the A4/A6/A7 source scans read these two; uncovered, A4 rotted for a month after T3464 moved register() into app_run.zig.
+            'src\apprt\win32\app_run.zig',
+            'src\apprt\win32\window_wndproc.zig'
         )
     },
     # An upgrade must not kill the sessions it exists to preserve (T1207). The
@@ -7880,6 +7983,8 @@ $GuardTable = @(
         Covers   = @(
             'src\apprt\win32\BannerOverlay.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             'test\win32\lib\DividerFlickerScore.ps1',
             'test\win32\lib\OccludedDisplay.ps1',
             'test\win32\divider-flicker.ps1',
@@ -7916,6 +8021,8 @@ $GuardTable = @(
         Covers   = @(
             'src\renderer\OpenGL.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             'test\win32\lib\OccludedDisplay.ps1',
             'test\win32\lib\DividerGhostScore.ps1',
             'test\win32\divider-ghost.ps1',
@@ -9163,6 +9270,8 @@ $GuardTable = @(
             'src\apprt\win32\activity_machines.zig',
             'src\apprt\win32\activity_probe_conn.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3468: setRemoteMachine and adoptRelayNames moved out of Window.zig into this plane.
             'src\apprt\win32\window_tab_open.zig',
             # T3466: openActivityMonitor and activityPanelSource moved out of
@@ -9436,6 +9545,8 @@ $GuardTable = @(
             'src\apprt\win32\layout_undo.zig',
             'src\apprt\gtk\move_undo_rules.zig',
             'src\apprt\win32\Window.zig',
+            # T3493: windowWndProc, which every message this row drives passes through, lives here.
+            'src\apprt\win32\window_wndproc.zig',
             # T3470: ownedDrop and dropDirection moved out of Window.zig into this plane.
             'src\apprt\win32\window_drop_targets.zig',
             # T3471: updateRearrangeDrag, endRearrangeDrag, blade geometry, tab dwell and the drag cursor moved out of Window.zig into this plane.

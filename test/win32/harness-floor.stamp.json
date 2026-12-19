@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-19T07:49:41-08:00",
-    "commit":  "f43d85ff14",
+    "generated":  "2026-12-19T10:01:49-08:00",
+    "commit":  "2cb5799889",
     "uncommitted":  [
-                        "test/win32/type-ramp-audit.ps1"
+                        "test/win32/install-restart.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -252,7 +252,7 @@
                   "test/win32/install-maintenance.ps1":  "970f5c4215b9ccf60fb000324d66f5197527cdbb72c2bbb7d6815601791afb7b",
                   "test/win32/install-ownership.ps1":  "d6827b12d6ca61c014375f689c60247ff0e9810c84568c9fd397fb0b420bbc08",
                   "test/win32/install-prepare.ps1":  "7ea665ce38e6860d29dc1d1bc56a490fd49ce1c7e0c6034c3925f37d0124b574",
-                  "test/win32/install-restart.ps1":  "8b5d287e53876170027ce6dba82d31afb89b9a1e7db242f761606d893da7cae7",
+                  "test/win32/install-restart.ps1":  "713e229e1b75a03e552ab15eeed363d84df12887d73410e80624b171272dde02",
                   "test/win32/install-walkthrough.ps1":  "b9bdfcd08be4d593a4c0402a70a9e46ef1e6cd97563b47254ee13f0561752e21",
                   "test/win32/ipc-child-exited.ps1":  "64b4bd336c1f9742aaed474e62f55f124ad53a1a0d745eb40dd7619ae42b0794",
                   "test/win32/ipc-command-keepalive.ps1":  "8ea529b040efe1c68c9e05338cc4891cd127d06668a9316ca093df8c36425d51",

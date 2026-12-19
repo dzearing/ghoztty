@@ -77,10 +77,10 @@ function Skip($name, $why) { "  SKIP $name ($why)"; $script:skipped++ }
 $paths = [ordered]@{
     msi = 'dist\windows-installer\build-msi.sh'
     rm  = 'src\apprt\win32\restart_manager.zig'
-    app = 'src\apprt\win32\App.zig'
+    app = 'src\apprt\win32\app_run.zig'  # T3464 moved restart_manager.register() here with the run loop
     off = 'src\apprt\win32\install_restart.zig'
     mai = 'src\main_ghostty.zig'
-    win = 'src\apprt\win32\Window.zig'
+    win = 'src\apprt\win32\window_wndproc.zig'  # T3493: WM_ENDSESSION's handling moved here with windowWndProc
     agg = 'src\apprt\win32.zig'
 }
 
