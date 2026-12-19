@@ -74,8 +74,9 @@
     Lc no BITTEN frame, vertical cells (a banner row not accent where the
        mid row is, beyond the pressed frame's own count) whose shape is a
        banner over the bar; a TORN bar (banner rows a step behind, T2648)
-       and a GHOST of the old bar (T2651) are counted apart and REPORTED
-       until those tasks close (T2647; B5-B7 prove the split);
+       and a GHOST of the old bar (T2651) are counted apart (T2647; B5-B7
+       prove the split) and failed under Lc since both tasks closed on
+       zero in the 2026-12-19 night films;
     Ld the drag happened: the bar travelled at least half the planned
        amplitude, and at least 20 frames were scored;
     Le no NAV-VS-PAGE frame, vertical cells with the viewer: the address
@@ -865,10 +866,10 @@ try {
                         }
                     }
                     if (-not $sc.Transposed) {
-                        # T2647: shapes the bite reading also sees, reported apart
-                        # (not failed) while T2648 / T2651 own them.
-                        "  torn bar (reported until T2648): $($c.TornFrames); first: $($c.TornWorst -join ' ')"
-                        "  ghost bar (reported until T2651): $($c.GhostFrames); first: $($c.GhostWorst -join ' ')"
+                        # T2647: shapes the bite reading also sees, counted apart;
+                        # failed under Lc since T2648 / T2651 closed.
+                        "  torn bar (T2648): $($c.TornFrames); first: $($c.TornWorst -join ' ')"
+                        "  ghost bar (T2651): $($c.GhostFrames); first: $($c.GhostWorst -join ' ')"
                     }
                     $seen.dark += $c.DarkFrames; $seen.gone += $c.BarGoneFrames
                     if (-not $sc.Transposed -and $sc.BannerLines.Length) { $seen.bite += $c.BittenFrames; $seen.biteCells++ }
@@ -894,6 +895,11 @@ try {
                     }
                     if ($Control -ne 'bite' -and -not $sc.Transposed) {
                         Assert "Lc $cell no BITTEN frame" ($c.BittenFrames -eq 0) ($c.BittenWorst -join ' ')
+                        # T2651: the torn and ghost shapes were reported apart
+                        # while T2648 / T2651 owned them; both closed on zero
+                        # in night films (2026-12-19), so they fail from here.
+                        Assert "Lc $cell no TORN frame (banner rows a step behind the bar, T2648)" ($c.TornFrames -eq 0) ($c.TornWorst -join ' ')
+                        Assert "Lc $cell no GHOST frame (the old bar left in the grown columns, T2651)" ($c.GhostFrames -eq 0) ($c.GhostWorst -join ' ')
                     }
                     if ($cs) {
                         $hid = @(for ($q = 0; $q -lt $cs.Visible.Count; $q++) { if ($cs.Visible[$q] * 10 -lt $cs.Span * 6) { "$($cs.Index[$q]):$($cs.Visible[$q])" } })
