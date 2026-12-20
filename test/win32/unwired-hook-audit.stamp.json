@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-20T06:43:10-08:00",
-    "commit":  "95d52869df",
+    "generated":  "2026-12-20T08:09:30-08:00",
+    "commit":  "e42018cee3",
     "uncommitted":  [
 
                     ],
@@ -1166,7 +1166,7 @@
                   "src/remote/ws_client.zig":  "e5ebe28e8a2e5442c596a12fcaa6468d9646d9aaeaa08c40e5f1dce1e71370c2",
                   "src/remote_backend_e2e_main.zig":  "29314a78b9ebea17d0e23e539fd689d74bb37b31128f31653a40c3fa05727699",
                   "src/remote_test_client_main.zig":  "61984e801459beaec019afd7d56f2c141b8c04165726ba7213e033544c740855",
-                  "src/renderer.zig":  "189a0e20886ac7d0d0be39d8eb464eb8e80cda4cdfc4116ed352447c1e42098a",
+                  "src/renderer.zig":  "eb668c122f84ecf5d7d0e2ee4314c015f7ef3926890027dd69848d0bfa66aa1c",
                   "src/renderer/backend.zig":  "6c17bdd1d4eeb9eda89fc7259147fd4e28b207a684dece941104c6e1e6cf5b79",
                   "src/renderer/cell.zig":  "614f84869215b7f98dc72ec53280632912855c25c4fc4ae512fe53b9b3e4a065",
                   "src/renderer/comp_overlay.zig":  "e6cb8aa18fdbfd9fdddd958184a1351080f330cfe6259c60e8a15ea816a17110",
@@ -1174,7 +1174,8 @@
                   "src/renderer/comp_zstack.zig":  "da44d518b634926173e9f51255d9139eea394c089b1f7920953aac4d19f99d29",
                   "src/renderer/cursor.zig":  "1cec4ef3e7be9cdd649c7e121052ee3e77e645c4f8093b73c97e3d8fe5ed1c3f",
                   "src/renderer/generic.zig":  "5acf58a640ed5119f6dc9350e94683e9c6535e8f0bcd13edd14597f3cd798847",
-                  "src/renderer/gl_comp_present.zig":  "8e89bf209a222ea189d6bb4a0558fad1f382771c562f61a2a432c8ccf1ef1f1d",
+                  "src/renderer/gl_comp_pool.zig":  "810cecc8acbb3066cf8cdfe983a4bc83febd738a44fa81040c49e4518fdac5b4",
+                  "src/renderer/gl_comp_present.zig":  "61cc70286c9a39e092b0aa221c496d46167e117a018c71e2308fd18db0d7cb4b",
                   "src/renderer/gl_loader.zig":  "b7e23554db5e107e2874ef3ea7fa09a17ca5edf30cac049ae7b62a053df7257d",
                   "src/renderer/gl_report.zig":  "760b8add816c08d92ed20265bfe9940a2bd19f2f46ed78c035fc44763c8a2a23",
                   "src/renderer/gl_robust.zig":  "901dfecf6a198a8953111ace2e335371e2b78a5d5cf1e4cde9adc4413bebb1f3",

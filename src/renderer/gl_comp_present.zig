@@ -36,6 +36,7 @@ const gl_loader = @import("gl_loader.zig");
 const gl_robust = @import("gl_robust.zig");
 const comp_overlay = @import("comp_overlay.zig");
 const present_stamps = @import("present_stamps.zig");
+const gl_comp_pool = @import("gl_comp_pool.zig");
 
 const log = std.log.scoped(.comp_present);
 
@@ -124,6 +125,20 @@ fn sharedDeviceEnabled() bool {
     const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_COMP_SHARED_DEVICE") catch return sharedDeviceWanted(null);
     defer std.heap.page_allocator.free(raw);
     return sharedDeviceWanted(raw);
+}
+
+/// Live GL interop opens on each pooled device, under `gl_comp_pool`'s cap
+/// (T4506).
+var pool_opens: [DeviceCache.pool_max]std.atomic.Value(u32) = .{std.atomic.Value(u32).init(0)} ** DeviceCache.pool_max;
+
+/// Open the interop on `got`, taking one of its pool slots first when it is
+/// pooled (T4506). Null when the device is full or the driver refused.
+fn openPooled(interop: Interop, got: Device, cap: ?u32) HANDLE {
+    if (!got.shared) return interop.open(got.device);
+    if (!gl_comp_pool.tryReserve(&pool_opens[got.pool_index], cap)) return null;
+    const h = interop.open(got.device);
+    if (h == null) gl_comp_pool.release(&pool_opens[got.pool_index]);
+    return h;
 }
 
 fn debugFailAfter() ?u64 {
@@ -446,10 +461,10 @@ pub fn cacheReusable(hr: HRESULT) bool {
 /// copies, `UpdateSubresource`, `Present` - which bind nothing a draw in
 /// flight relies on. A renderer-thread draw call would break that rule.
 pub const DeviceCache = struct {
-    /// How many devices the pool may hold (T3746). At the 15 interop opens
-    /// per device measured on NVIDIA that is 120 composition panes; a pane
-    /// past it presents with SwapBuffers, as on a machine with no interop.
-    pub const pool_max = 8;
+    /// How many devices the pool may hold (T3746). At `gl_comp_pool`'s 10
+    /// opens per device (T4506) that is 120 composition panes; a pane past
+    /// it presents with SwapBuffers, as on a machine with no interop.
+    pub const pool_max = 12;
 
     const Entry = struct {
         device: ?Obj = null,
@@ -714,6 +729,8 @@ pub const Presenter = struct {
     latency_token: bool = false,
     /// The device is the process-wide one (`DeviceCache`).
     shared_device: bool = false,
+    /// Which pooled device (`shared_device` only), for `pool_opens`.
+    pool_index: u8 = 0,
     /// The swap chain composes by alpha (`init`'s `premultiplied`, T2515).
     premultiplied: bool = false,
     /// The px the visual sits below its window's top: the banner band the
@@ -771,17 +788,20 @@ pub const Presenter = struct {
         // it. A pooled device whose driver refuses one more GL context (the
         // 16th on NVIDIA) sends this pane to the next device in the pool,
         // instead of out of the composition path.
+        // T4506: a pooled device past `gl_comp_pool`'s cap is skipped without
+        // asking the driver, whose refusals preceded a GPU hang and a crash.
         stage = "wgl-open-device";
-        var opened: HANDLE = interop.open(got.device);
+        const cap = gl_comp_pool.opensCap();
+        var opened: HANDLE = openPooled(interop, got, cap);
         while (opened == null) {
             const next = nextPoolIndex(got) orelse break;
-            log.info("D3D11 device {} refused another GL interop open; this pane tries pooled device {}", .{ got.pool_index, next });
+            log.info("D3D11 device {} is full or refused a GL interop open; this pane tries pooled device {}", .{ got.pool_index, next });
             release(got.context);
             release(got.device);
             stage = "d3d11-device";
             got = try device_cache.acquireAt(d3d11_create, next);
             stage = "wgl-open-device";
-            opened = interop.open(got.device);
+            opened = openPooled(interop, got, cap);
         }
         const dev = got.device;
         errdefer release(dev);
@@ -790,6 +810,7 @@ pub const Presenter = struct {
         const warp = got.warp;
         const interop_device = opened orelse return error.InteropFailed;
         errdefer _ = interop.close(interop_device);
+        errdefer if (got.shared) gl_comp_pool.release(&pool_opens[got.pool_index]);
 
         stage = "dxgi-factory";
         const dxgi_device = try query(dev, &IID_IDXGIDevice);
@@ -877,6 +898,7 @@ pub const Presenter = struct {
                 .swap_flags = desc.flags,
                 .latency_wait = latency_wait,
                 .shared_device = got.shared,
+                .pool_index = got.pool_index,
                 .warp = warp,
                 .premultiplied = premultiplied,
                 .fail_after = debugFailAfter(),
@@ -930,6 +952,7 @@ pub const Presenter = struct {
             .swap_flags = desc.flags,
             .latency_wait = latency_wait,
             .shared_device = got.shared,
+            .pool_index = got.pool_index,
             .warp = warp,
             .premultiplied = premultiplied,
             .fail_after = debugFailAfter(),
@@ -1251,7 +1274,10 @@ pub const Presenter = struct {
     /// current (the GL names and the interop device belong to it).
     pub fn deinit(self: *Presenter) void {
         self.destroyShared();
-        if (self.interop_device != null) _ = self.interop.close(self.interop_device);
+        if (self.interop_device != null) {
+            _ = self.interop.close(self.interop_device);
+            if (self.shared_device) gl_comp_pool.release(&pool_opens[self.pool_index]);
+        }
         self.interop_device = null;
         self.releaseCom();
     }
@@ -1265,6 +1291,7 @@ pub const Presenter = struct {
         self.fbo = null;
         self.rbo = null;
         self.registered = null;
+        if (self.interop_device != null and self.shared_device) gl_comp_pool.release(&pool_opens[self.pool_index]);
         self.interop_device = null;
         self.locked = false;
         self.releaseCom();

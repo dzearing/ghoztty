@@ -71,6 +71,7 @@ test {
     _ = @import("renderer/gl_robust.zig");
     _ = @import("renderer/opengl/pipeline_gl_test.zig");
     _ = @import("renderer/gl_comp_present.zig");
+    _ = @import("renderer/gl_comp_pool.zig");
     _ = @import("renderer/present_stamps.zig");
     _ = @import("renderer/gl_window_presenter.zig");
     _ = @import("renderer/comp_overlay.zig");
