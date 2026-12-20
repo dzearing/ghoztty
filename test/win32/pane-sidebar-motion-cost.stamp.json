@@ -1,17 +1,18 @@
 {
     "guard":  "pane-sidebar-motion-cost",
     "script":  "test/win32/pane-sidebar-motion-cost.ps1",
-    "generated":  "2026-12-19T20:17:24-08:00",
-    "commit":  "fda15c524c",
+    "generated":  "2026-12-19T21:01:01-08:00",
+    "commit":  "80bd8b6cad",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_drop_paint.zig"
+                        "src/apprt/win32/sidebar_reorder_motion.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_motion.zig":  "74d64ead9ab641d95a514224ab015ac9aa6d32b4635b284149ed3fe55e81fe76",
-                  "src/apprt/win32/PaneSidebar.zig":  "569c86d747987319e8ac8e722558e36a0ad6c67c47832fb612adc4628852b6e2",
+                  "src/apprt/win32/PaneSidebar.zig":  "970ecdc32805276b62ac207a6123616c84eb4de43e6d469104401379f0833328",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
                   "src/apprt/win32/sidebar_entries.zig":  "b02eb471a8911ca83c19f81804714f28d3d9feaa08ccc8cb09a5098d22ae063c",
+                  "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "test/win32/pane-sidebar-motion-cost.ps1":  "39ed18d7a1201e444fee8a1b9e6d454ca72d9fb7bacfb6c2d8c22283f65e1277"
               },
     "code":  {

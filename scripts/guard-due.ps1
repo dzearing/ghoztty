@@ -1740,6 +1740,8 @@ $GuardTable = @(
             'src\apprt\win32\BannerOverlay.zig',
             'src\apprt\win32\PaneGrabHandle.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -2198,6 +2200,8 @@ $GuardTable = @(
             'test\win32\pane-header.ps1',
             'src\apprt\win32\rearrange_header.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -3140,6 +3144,8 @@ $GuardTable = @(
             'test\win32\goto-window.ps1',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -5347,6 +5353,8 @@ $GuardTable = @(
             'src\renderer\Thread.zig',
             'src\renderer\generic.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9684,6 +9692,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_tips.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9708,6 +9718,8 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9729,6 +9741,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9755,6 +9769,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-glide.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9780,6 +9796,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_prefs.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9802,6 +9820,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_motion.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9822,6 +9842,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_motion.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9839,6 +9861,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-scroll-cost.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9863,6 +9887,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_hue.zig',
             'src\apprt\win32\HoverTint.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9882,6 +9908,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-icon-align.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -9995,6 +10023,8 @@ $GuardTable = @(
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\pane_stash.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10025,6 +10055,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10052,6 +10084,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_transition.zig',
             'src\apprt\win32\pane_sidebar_xfade.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10072,6 +10106,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_drop.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10101,6 +10137,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10124,6 +10162,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_shared.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10144,6 +10184,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10166,6 +10208,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_cross_drop.zig',
             'src\apprt\win32\pane_sidebar_order.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10191,6 +10235,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10216,6 +10262,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_add.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10241,6 +10289,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_rename.zig',
             'src\apprt\win32\pane_sidebar_search.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10265,6 +10315,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_scroll.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
@@ -10287,6 +10339,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_scroll.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4448: the reorder motion (row drag tween, held-row paint, drag capture, reorder and settle clocks) moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_reorder_motion.zig',
             # T4447: drop geometry, row-drag start, fonts and the paint primitives (theme, fills, text, paint, paintFrame) moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_drop_paint.zig',
             # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
