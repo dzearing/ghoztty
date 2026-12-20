@@ -1,8 +1,8 @@
 {
     "guard":  "self-spawn",
     "script":  "test/win32/self-spawn-audit.ps1",
-    "generated":  "2026-12-20T05:01:52-08:00",
-    "commit":  "7a0593cc6d",
+    "generated":  "2026-12-20T06:43:44-08:00",
+    "commit":  "95d52869df",
     "uncommitted":  [
 
                     ],
@@ -340,7 +340,7 @@
                   "src/apprt/win32/gdiplus_decode.zig":  "365668cd99d61ae8469ae072c7fdf49c0ea9eae41720d32f1a7d27d1fd0e7308",
                   "src/apprt/win32/GhosttyAssets.zig":  "ffc8bc84e6542c9ed2be51364f81b5f6de6f6db4acb40305dd6c4af848a8574b",
                   "src/apprt/win32/git_run.zig":  "795c9c8ea94a82f25ec06227ce96fd435be1925c3699326a2849fab9862c1698",
-                  "src/apprt/win32/gl_pixel_format.zig":  "fc2f5e579b1f90ec4849d76b005210090b65a2e5646f3e537de71d86ce7d2761",
+                  "src/apprt/win32/gl_pixel_format.zig":  "2f635acbdaec8199bcc0ee6cb49b0267731317305a1c1c4756860b267ce660d0",
                   "src/apprt/win32/glide_landing_timer.zig":  "8dd94d28ea4c81cda3c488f27d5e0c6110f7b2bfd75c5e0b52feb8fb1e659310",
                   "src/apprt/win32/grip_frame_hold.zig":  "cf37e151a840a4b9da5c26dc5582068479f1c0eac22d937213ba5631ea854e67",
                   "src/apprt/win32/gui_pump.zig":  "ac66102200ebf3a08b1992846ff7189d4ff80226cfdb6dc750db74501be02782",
@@ -616,7 +616,7 @@
                   "src/apprt/win32/strip_uia.zig":  "b3aa56a2be440c387364d480521c68a6e77ca45eb6a6b2940a8df1208ece2507",
                   "src/apprt/win32/strip_uia_provider.zig":  "e359159e2fa480a4e9d7794c81a3b58d61efacb5981b70f45df9330c48d55fc3",
                   "src/apprt/win32/StripFace.zig":  "cdd93c1e218d6fb66eebdd720bc70dd7d66167e236d46b8fb963aad8e00b4174",
-                  "src/apprt/win32/Surface.zig":  "3ebf076230f10544b799c0b0a87936da707a4afd5643ec8f623f4c89bafd3796",
+                  "src/apprt/win32/Surface.zig":  "ce1f594eecb54e5703bbb06ac1c70d17e4ee05bb6cd793aa0d07737522900497",
                   "src/apprt/win32/surface_reap.zig":  "ba55e7ecb6cec9383f704064427889dc276ac8dff7e46844f8a4a790e6b586e9",
                   "src/apprt/win32/surface_sticky.zig":  "c25eb6dd3f469d6fac4435d71781c9d82c5bcb8c096b43d46297264319da17df",
                   "src/apprt/win32/surface_window_role.zig":  "5af08d4834c92f03c30c4a642d598f21e7961c8bf976b63c55d91f90bf652528",
