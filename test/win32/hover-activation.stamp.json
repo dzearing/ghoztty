@@ -1,23 +1,24 @@
 {
     "guard":  "hover-activation",
     "script":  "test/win32/hover-activation.ps1",
-    "generated":  "2026-12-19T23:19:15-08:00",
-    "commit":  "33a6eacc8c",
+    "generated":  "2026-12-20T00:12:03-08:00",
+    "commit":  "2afecf4adb",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_column.zig"
+                        "src/apprt/win32/sidebar_paint_rows.zig"
                     ],
     "files":  {
                   "src/apprt/win32/activation_trace.zig":  "2750276265c391ccf3df1a785ba07e9b65c23a406290ea332179054e0c260aa1",
                   "src/apprt/win32/BannerOverlay.zig":  "922423df350328a69399e4169f1f55e6c9a8dd7ebbd2387b11b90ca7569ff23f",
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
-                  "src/apprt/win32/PaneSidebar.zig":  "0ee9fd6e5b666942b9d62a7efb7e0c111c26dc12fa9a1f7e9ccb3d68a0891366",
+                  "src/apprt/win32/PaneSidebar.zig":  "56ff7f3f7d6180a6ef697333384047a5c1e8bd28d6c18d02b647bc8d23a8d25e",
                   "src/apprt/win32/Scrollbar.zig":  "192197a0530e29b3c7981263b35b194000a3bee8b87e9a35302242921386b513",
                   "src/apprt/win32/sidebar_column.zig":  "1bf8b41d6d29f89a84bdde59dfa37be32de41de858205ee696440923d8b2eeb3",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
                   "src/apprt/win32/sidebar_entries.zig":  "b02eb471a8911ca83c19f81804714f28d3d9feaa08ccc8cb09a5098d22ae063c",
                   "src/apprt/win32/sidebar_item_drag.zig":  "ee4e39c3baae8836a49791d0ca79c0275be148d8adda06f62eb8d75ec824bde7",
                   "src/apprt/win32/sidebar_list_motion.zig":  "1100d21358e52095a0dd09d795d2c0a739f28158c0c93964ef54a2555823a598",
+                  "src/apprt/win32/sidebar_paint_rows.zig":  "99941569911a6f7190026fbed7e0280233e796f51a12fd60b74ed185a80dc441",
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",

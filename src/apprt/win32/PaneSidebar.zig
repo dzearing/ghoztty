@@ -311,6 +311,40 @@ pub const column_headroom_dip = sidebar_column.column_headroom_dip;
 pub const keepColumnFrames = sidebar_column.keepColumnFrames;
 pub const paintColumn = sidebar_column.paintColumn;
 
+const sidebar_paint_rows = @import("sidebar_paint_rows.zig");
+pub const Placed = sidebar_paint_rows.Placed;
+pub const sheenText = sidebar_paint_rows.sheenText;
+pub const sheenTextOwed = sidebar_paint_rows.sheenTextOwed;
+pub const unrgb = sidebar_paint_rows.unrgb;
+pub const sheenAt = sidebar_paint_rows.sheenAt;
+pub const sheenFor = sidebar_paint_rows.sheenFor;
+pub const tallyUnpainted = sidebar_paint_rows.tallyUnpainted;
+pub const clipOf = sidebar_paint_rows.clipOf;
+pub const sheenLevel = sidebar_paint_rows.sheenLevel;
+pub const paintOverlay = sidebar_paint_rows.paintOverlay;
+pub const fillOverlay = sidebar_paint_rows.fillOverlay;
+pub const blendOverlay = sidebar_paint_rows.blendOverlay;
+pub const logRimCache = sidebar_paint_rows.logRimCache;
+pub const Pill = sidebar_paint_rows.Pill;
+pub const paintPill = sidebar_paint_rows.paintPill;
+pub const paintBellDot = sidebar_paint_rows.paintBellDot;
+pub const hueInk = sidebar_paint_rows.hueInk;
+pub const onMouseLeave = sidebar_paint_rows.onMouseLeave;
+pub const syncHoverTint = sidebar_paint_rows.syncHoverTint;
+pub const isEmphasized = sidebar_paint_rows.isEmphasized;
+pub const hoverIs = sidebar_paint_rows.hoverIs;
+pub const disabled_toward_bg = sidebar_paint_rows.disabled_toward_bg;
+pub const toggleEnabled = sidebar_paint_rows.toggleEnabled;
+pub const paintToggle = sidebar_paint_rows.paintToggle;
+pub const paintExpanded = sidebar_paint_rows.paintExpanded;
+pub const paintCard = sidebar_paint_rows.paintCard;
+pub const deskCard = sidebar_paint_rows.deskCard;
+pub const paintRows = sidebar_paint_rows.paintRows;
+pub const paintRow = sidebar_paint_rows.paintRow;
+pub const paintRowBody = sidebar_paint_rows.paintRowBody;
+pub const paintSticky = sidebar_paint_rows.paintSticky;
+pub const paintThumb = sidebar_paint_rows.paintThumb;
+
 // (end of split modules)
 
 pub const CLASS_NAME = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyPaneSidebar");
@@ -500,11 +534,11 @@ pub const Group = struct {
 /// header's + - are its own paths here too (`sidebar_symbol`, T2357).
 pub const glyph_photo: u16 = 0xE91B; // Photo: an image pane (Mac `photo`)
 const glyph_close_circle: u16 = 0xEB90; // StatusErrorFull: the search's clear (Mac `xmark.circle.fill`)
-const glyph_stash: u16 = 0xE921; // ChromeMinimize: "put this away"
-const glyph_restore: u16 = 0xE7A7; // Undo: "bring it back"
-const glyph_close: u16 = 0xE711; // Cancel: a row's x
+pub const glyph_stash: u16 = 0xE921; // ChromeMinimize: "put this away"
+pub const glyph_restore: u16 = 0xE7A7; // Undo: "bring it back"
+pub const glyph_close: u16 = 0xE711; // Cancel: a row's x
 const glyph_add: u16 = 0xE710; // Add: the header's and a header's + (T2323)
-const glyph_rename: u16 = 0xE70F; // Edit: the rename pencil (T2339)
+pub const glyph_rename: u16 = 0xE70F; // Edit: the rename pencil (T2339)
 const glyph_search: u16 = 0xE721; // Search: the field's magnifier (T1877)
 const glyph_app_window: u16 = 0xECAA; // AppIconDefault: a window head's icon (Mac `macwindow`, T2340)
 const glyph_chevron_down: u16 = 0xE70D;
@@ -514,7 +548,7 @@ const glyph_chevron_right: u16 = 0xE76C;
 const FadeSlot = struct { key: u64, fade: motion.Fade };
 
 /// A pane's sheen's fade key: its address.
-fn paneFade(v: *const PaneView) u64 {
+pub fn paneFade(v: *const PaneView) u64 {
     return @intFromPtr(v);
 }
 
@@ -660,7 +694,7 @@ pub fn anyWorking(views: []const *PaneView, now_ms: i64) bool {
     return false;
 }
 
-const Entry = struct {
+pub const Entry = struct {
     pane: *PaneView,
     /// The window and tab the pane lives in: this sidebar's own, or - in the
     /// all-windows scope (T1829) - any. Pointers to ask about, never to use
@@ -1227,575 +1261,6 @@ fn fromHwnd(hwnd: w32.HWND) ?*PaneSidebar {
 
 
 
-/// A pill on the tree: which sheen, and where (T2844).
-const Placed = struct { key: u64, r: pane_sidebar.Rect };
-
-/// After a painter `body` drew a pill whose sheen went to the compositor:
-/// draw its glyph and text again, on black and on white, and hand the ink
-/// they recover to the tree as the piece over the sheen (T2844; Mac's sheen
-/// is the row's `.background`). Re-rendered on every repaint of the row, so
-/// hover, selection, a rename and the theme all reach it; uploaded only when
-/// it changed.
-fn sheenText(self: *PaneSidebar, hdc: w32.HDC, comptime body: anytype, args: anytype) void {
-    const p = self.paint_placed orelse return;
-    self.paint_placed = null;
-    if (self.paint_text_only) return;
-    const w = p.r.width();
-    const h = p.r.height();
-    if (w <= 0 or h <= 0) return;
-    const n: usize = @intCast(w * h);
-    const black = Dib32.create(hdc, w, h) orelse return;
-    defer black.destroy();
-    const white = Dib32.create(hdc, w, h) orelse return;
-    defer white.destroy();
-    const marks = self.paint_marks;
-    const dirty = self.paint_dirty;
-    const stepped = self.paint_stepped;
-    self.paint_text_only = true;
-    defer {
-        self.paint_text_only = false;
-        self.paint_marks = marks;
-        self.paint_dirty = dirty;
-        self.paint_stepped = stepped;
-        self.paint_placed = null;
-    }
-    inline for (.{ .{ black, @as(u32, 0x000000) }, .{ white, @as(u32, 0xffffff) } }) |pass| {
-        const d: Dib32 = pass[0];
-        @memset(d.pixels, pass[1]);
-        _ = w32.SetBkMode(d.dc, w32.TRANSPARENT);
-        _ = w32.SetViewportOrgEx(d.dc, -p.r.left, -p.r.top, null);
-        @call(.auto, body, .{ self, d.dc } ++ args);
-        _ = w32.GdiFlush();
-    }
-    const px = self.alloc.alloc(u32, n) catch return;
-    defer self.alloc.free(px);
-    sheen_layers.recoverInk(black.pixels[0..n], white.pixels[0..n], px);
-    if (!self.sheens.setText(&self.comp, p.key, px, @intCast(w), @intCast(h), self.paint_ms)) {
-        log.warn("pane sidebar sheen text could not go on the tree key={x}; the sheen lies over the label", .{p.key});
-    }
-}
-
-/// A pill the paint's clip left out went onto the tree without its text
-/// (T2844): repaint it, so its painter hands the text in.
-fn sheenTextOwed(self: *PaneSidebar) void {
-    const p = self.paint_placed orelse return;
-    self.paint_placed = null;
-    if (!self.sheens.wantsText(p.key)) return;
-    var rc: w32.RECT = .{ .left = p.r.left, .top = p.r.top, .right = p.r.right, .bottom = p.r.bottom };
-    _ = w32.InvalidateRect(self.hwnd, &rc, 0);
-}
-
-fn unrgb(c: u32) color_math.Rgb {
-    return .{ .r = @truncate(c), .g = @truncate(c >> 8), .b = @truncate(c >> 16) };
-}
-
-/// `sheenLevel` for the pill drawn at `r`, noting `r` for the next motion
-/// frame while its sheen moves (T1925).
-fn sheenAt(self: *PaneSidebar, e: Entry, r: pane_sidebar.Rect) f64 {
-    return self.sheenFor(paneFade(e.pane), e.busy, r);
-}
-
-/// `sheenAt` for the sheen `key` names, busy or not.
-fn sheenFor(self: *PaneSidebar, key: u64, busy: bool, r: pane_sidebar.Rect) f64 {
-    const before = self.paint_marks;
-    const level = self.sheenLevel(key, busy);
-    const after = self.paint_marks;
-    if (!(self.paint_sheen and (after.busy != before.busy or after.fading != before.fading))) return level;
-    // T2801: a pill wholly on show is the compositor's, and the paint draws
-    // no sheen on it; any other is stepped here, as before.
-    if (self.paint_live) {
-        if (self.paint_comp_ok and self.shownWhole(r)) if (self.fadeOf(key)) |f| {
-            const radius = pane_sidebar.px(toc.row_corner_dip, self.scale);
-            const rim_w = motion.rim_dip * @as(f64, self.scale);
-            if (self.sheens.place(&self.comp, self.alloc, key, r, radius, rim_w, self.theme().dark, f, self.paint_ms)) {
-                self.paint_placed = .{ .key = key, .r = r };
-                return 0;
-            }
-        };
-        _ = self.sheens.forget(key);
-    }
-    self.paint_stepped = true;
-    self.paint_dirty.add(r);
-    return level;
-}
-
-/// A row or tile the paint's clip leaves out (T1925): drawn by nobody this
-/// time, but tallied as if it were, so the motion clock, the next frame's
-/// pills and the marks log see the whole column whatever was repainted.
-/// `bell` is whether the drawing would have shown its bell dot.
-fn tallyUnpainted(self: *PaneSidebar, e: Entry, r: pane_sidebar.Rect, bell: bool) void {
-    self.paint_placed = null;
-    _ = self.sheenAt(e, r);
-    self.sheenTextOwed();
-    if (bell) self.paint_marks.bells += 1;
-}
-
-/// The paint's clip box in `hdc`, or null when it cannot be read (then
-/// everything is drawn).
-fn clipOf(hdc: w32.HDC) ?pane_sidebar.Rect {
-    var cb: w32.RECT = undefined;
-    if (w32.GetClipBox(hdc, &cb) == 0) return null;
-    return .{ .left = cb.left, .top = cb.top, .right = cb.right, .bottom = cb.bottom };
-}
-
-/// How strongly the sheen `key` names - a pane's, or a window's rolled up
-/// (T2447) - shows right now, 0 to 1 (T2279, Mac `busyFade`): it fades in
-/// as work starts and out as it stops, from wherever it had got to. Tallies
-/// a sheen still fading, so the clock runs until it settles.
-fn sheenLevel(self: *PaneSidebar, key: u64, busy: bool) f64 {
-    const now = self.paint_ms;
-    // A busy pane is tallied whatever its sheen's level, so the clock (and its
-    // log) starts with the fade-in rather than a frame after it.
-    if (busy) self.paint_marks.busy += 1;
-    var free: ?usize = null;
-    for (self.fades[0..self.fade_count], 0..) |*s, k| {
-        if (s.key == key) {
-            s.fade = s.fade.retarget(busy, now);
-            if (!s.fade.settled(now)) self.paint_marks.fading += 1;
-            return s.fade.level(now);
-        }
-        if (free == null and !s.fade.on and s.fade.settled(now)) free = k;
-    }
-    if (!busy) return 0;
-    const k = free orelse blk: {
-        // No slot to spare: shown at full strength, without the fade.
-        if (self.fade_count == self.fades.len) return 1;
-        self.fade_count += 1;
-        break :blk self.fade_count - 1;
-    };
-    self.fades[k] = .{ .key = key, .fade = .{ .on = true, .since_ms = now } };
-    self.paint_marks.fading += 1;
-    return 0;
-}
-
-/// What lies over a pill's fill (T2279, T2309; Mac
-/// `PaneSidebarTileSheenLayer` and `PaneSidebarRow.tileBorder`): while its
-/// pane is busy, the sheen - a slow slanted drift, a faint slanted glint
-/// crossing it right to left every 2s, and the hairline rim they sit in - at
-/// `level` of its strength while it fades; and on a rail tile (`tile`) the
-/// glassy rim lit from above, which a full row never has. Built as a
-/// premultiplied-alpha bitmap the pill's size - zero outside its rounded
-/// corners - and blended over whatever the pill sits on (the card's glass
-/// included), under the pill's glyph and text. With motion off the sheen
-/// goes entirely (Mac's Reduce Motion drops it the same way); a tile keeps
-/// its rim, which is not motion. The rim fades with the rail on expand and
-/// collapse because the rail's whole column crossfades
-/// (`transition.composeColumn`), never snapping at the mode switch.
-fn paintOverlay(self: *PaneSidebar, hdc: w32.HDC, r: pane_sidebar.Rect, radius: i32, level: f64, tile: ?motion.TileRim, t: Theme) void {
-    const w = r.width();
-    const h = r.height();
-    if (w <= 0 or h <= 0) return;
-    var o = motion.Overlay.init(
-        @floatFromInt(w),
-        @floatFromInt(h),
-        @floatFromInt(radius),
-        motion.rim_dip * @as(f64, self.scale),
-        t.dark,
-    );
-    if (self.paint_sheen and level > 0) o.busyAt(level, self.paint_ms);
-    o.tile_rim = tile;
-    if (!o.visible()) return;
-    // T2333: a resting tile's rim is the same bitmap every paint, so it is
-    // computed once and blended from the cache; only a pill whose busy sheen
-    // is showing (it moves with the clock) is computed here per paint.
-    if (rim_cache_mod.cacheable(o.busy, o.tile_rim)) {
-        const key = rim_cache_mod.Key.init(w, h, radius, o.rim_w, t.dark, o.tile_rim.?);
-        const dib = self.rim_cache.get(key) orelse made: {
-            const d = Dib32.create(hdc, w, h) orelse return;
-            fillOverlay(d, o, w, h);
-            if (self.rim_cache.put(key, d)) |old| old.destroy();
-            break :made d;
-        };
-        blendOverlay(hdc, r, dib, w, h);
-        self.logRimCache();
-        return;
-    }
-    const dib = Dib32.create(hdc, w, h) orelse return;
-    defer dib.destroy();
-    fillOverlay(dib, o, w, h);
-    blendOverlay(hdc, r, dib, w, h);
-}
-
-/// `o` into `dib`'s pixels, premultiplied.
-fn fillOverlay(dib: Dib32, o: motion.Overlay, w: i32, h: i32) void {
-    const uw: usize = @intCast(w);
-    for (0..@intCast(h)) |y| {
-        for (dib.pixels[y * uw ..][0..uw], 0..) |*p, x| {
-            const px = o.pixel(x, y);
-            const a: u32 = @intFromFloat(@round(std.math.clamp(px.alpha, 0, 1) * 255));
-            const c: u32 = @intFromFloat(@round(std.math.clamp(px.white, 0, px.alpha) * 255));
-            p.* = (a << 24) | (c << 16) | (c << 8) | c;
-        }
-    }
-}
-
-fn blendOverlay(hdc: w32.HDC, r: pane_sidebar.Rect, dib: Dib32, w: i32, h: i32) void {
-    _ = w32.AlphaBlend(hdc, r.left, r.top, w, h, dib.dc, 0, 0, w, h, .{
-        .SourceConstantAlpha = 255,
-        .AlphaFormat = w32.AC_SRC_ALPHA,
-    });
-}
-
-/// The rim cache's tally (T2333), logged when the number of bitmaps it had
-/// to compute moves - so a run reads how many rims it computed against how
-/// many paints reused one, without a line per tile per paint (one every 32
-/// reuses at most).
-fn logRimCache(self: *PaneSidebar) void {
-    const c = &self.rim_cache;
-    if (c.misses == self.rim_logged[1] and c.hits < self.rim_logged[0] + 32) return;
-    self.rim_logged = .{ c.hits, c.misses };
-    log.debug("pane sidebar rim cache hits={d} misses={d} held={d}", .{ c.hits, c.misses, c.len });
-}
-
-/// What a pane's pill drew its glyph on.
-const Pill = struct { icon: pane_sidebar.Rect, under: color_math.Rgb };
-
-/// A pane's pill - a full row's, or a rail tile's, which is the row without
-/// its text (T2279, Mac 75dc046e3): the selection or hover fill and its
-/// indicator, the busy sheen across it, and the pane kind's glyph in its hue
-/// `text_inset` into the pill and centred on it - the same place in both
-/// modes, so toggling the sidebar moves no icon. `indent` moves the content
-/// of an outline row, never its fill. A rail `tile` also wears its glassy
-/// rim (T2309), brighter under the pointer.
-fn paintPill(self: *PaneSidebar, hdc: w32.HDC, r: pane_sidebar.Rect, e: Entry, indent: i32, hovered: bool, emphasized: bool, tile: bool, t: Theme) Pill {
-    const radius = pane_sidebar.px(toc.row_corner_dip, self.scale);
-    const sel = list_selection.rowPaint(t.surface, t.accent, .{
-        .selected = e.selected,
-        .focused = emphasized,
-        .hovered = hovered,
-        .focus_visible = false,
-    });
-    // What lies under the sheen; the text pass (T2844) draws none of it.
-    if (!self.paint_text_only) {
-        if (sel.fill) |f| fillRound(hdc, r, radius, rgb(f));
-        if (sel.indicator) |c| {
-            const bar = toc.selectionIndicator(r.height(), self.scale);
-            fillRound(hdc, .{
-                .left = r.left + bar.left,
-                .top = r.top + bar.top,
-                .right = r.left + bar.left + bar.width,
-                .bottom = r.top + bar.top + bar.height,
-            }, bar.radius, rgb(c));
-        }
-        self.paintOverlay(hdc, r, radius, self.sheenAt(e, r), if (tile) motion.tileRim(t.dark, hovered) else null, t);
-    }
-    const under = sel.fill orelse t.surface;
-    const icon_w = pane_sidebar.px(pane_sidebar.icon_dip, self.scale);
-    const left = r.left + pane_sidebar.px(toc.text_inset_dip, self.scale) + indent;
-    const top = r.top + @divTrunc(r.height() - self.metrics.title_h, 2);
-    const icon_r: pane_sidebar.Rect = .{ .left = left, .top = top, .right = left + icon_w, .bottom = top + self.metrics.title_h };
-    // The pane's own hue (T2278, Mac iconColor): full on the focused row and
-    // a hovered one, a touch quieter elsewhere.
-    const ink = self.hueInk(e, under, hovered, emphasized, t);
-    switch (e.icon) {
-        .symbol => |sym| symbol(hdc, self.scale, icon_r, sym, row_symbol_dip, ink),
-        // Mac's `photo` is drawn 1.5 pt under the row's symbol size.
-        .glyph => |cp| glyph(hdc, self.scale, icon_r, cp, row_symbol_dip - 1.5, ink),
-    }
-    return .{ .icon = icon_r, .under = under };
-}
-
-/// A stashed pane's bell (Mac: a 7 pt accent dot until it is restored).
-fn paintBellDot(self: *PaneSidebar, hdc: w32.HDC, cx: i32, cy: i32, t: Theme) void {
-    self.paint_marks.bells += 1;
-    const d = @max(pane_sidebar.px(7, self.scale), 3);
-    const dot: pane_sidebar.Rect = .{ .left = cx - @divTrunc(d, 2), .top = cy - @divTrunc(d, 2), .right = cx - @divTrunc(d, 2) + d, .bottom = cy - @divTrunc(d, 2) + d };
-    fillRound(hdc, dot, @divTrunc(d, 2), rgb(t.accent));
-}
-
-/// A pane's mark ink (T2278, Mac `iconColor`): its hue, at full strength on
-/// the focused row of a focused window and on a hovered one, quieter
-/// elsewhere, over `under`.
-fn hueInk(self: *const PaneSidebar, e: Entry, under: color_math.Rgb, hovered: bool, emphasized: bool, t: Theme) u32 {
-    _ = self;
-    const strong = (e.selected and emphasized) or hovered;
-    return rgb(pane_hue.iconInk(pane_hue.color(e.hue, t.dark), under, strong));
-}
-
-/// The pointer left the column: nothing on it is hovered or pressed.
-fn onMouseLeave(self: *PaneSidebar, hwnd: w32.HWND) void {
-    if (w32.GetCapture() != hwnd) self.pressed = .none;
-    self.setHover(.none);
-    self.setEdgeHover(false);
-}
-
-/// The pane under the pointer in this sidebar, if any, takes its hue as a
-/// tint (T2278, Mac `PaneSidebarHover`); the one that had it lets go. Called
-/// after every hover change. Only this sidebar's own last target is cleared,
-/// so another window's sidebar that just took the hover keeps it.
-pub fn syncHoverTint(self: *PaneSidebar) void {
-    const app = self.window.app;
-    const want: ?Entry = if (pane_sidebar.tintedItem(self.hover, app.hover_held)) |i|
-        // A window's tile is no pane's (T2445): it tints nothing.
-        if (i < self.entries.items.len and self.tileGroup(i) == null) self.entries.items[i] else null
-    else
-        null;
-    const pane: ?*const PaneView = if (want) |e| e.pane else null;
-    if (pane == self.tint_pane) return;
-    if (pane) |p| {
-        const e = want.?;
-        app.sidebar_hover_pane = p;
-        app.sidebar_hover_color = pane_hue.color(e.hue, self.theme().dark);
-        const c = app.sidebar_hover_color;
-        log.info("pane sidebar hover tint index={d} rgb={d},{d},{d}", .{ e.hue, c.r, c.g, c.b });
-    } else if (app.sidebar_hover_pane == self.tint_pane) {
-        app.sidebar_hover_pane = null;
-    }
-    self.tint_pane = pane;
-    for (app.windows.items) |w| w.updateHoverTints();
-}
-
-pub fn isEmphasized(self: *const PaneSidebar) bool {
-    return w32.windowIsActive(w32.GetAncestor(self.hwnd, w32.GA_ROOT));
-}
-
-fn hoverIs(self: *const PaneSidebar, hit: pane_sidebar.Hit) bool {
-    return std.meta.eql(self.hover, hit);
-}
-
-/// The design system's disabled glyph (§2.2): the foreground 40% of the way
-/// toward the background, with no fill in any state.
-const disabled_toward_bg: f64 = 0.4;
-
-/// Whether a click on the toggle would do anything: the panel's always
-/// collapses; the rail's expands only where the panel fits (Mac
-/// `.disabled(!canExpand)`).
-fn toggleEnabled(self: *const PaneSidebar) bool {
-    return self.mode == .expanded or self.can_expand;
-}
-
-/// The collapse/expand toggle (T2289): the open-pane glyph on the rail, the
-/// close-pane glyph on the panel - the glyph says which way it goes, as
-/// Mac's outline/filled `.sidebar` does - on the same pixels in both.
-fn paintToggle(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    const enabled = self.toggleEnabled();
-    const state: icon_button.State = if (!enabled or !self.hoverIs(.toggle))
-        .normal
-    else if (std.meta.eql(self.pressed, pane_sidebar.Hit.toggle)) .pressed else .hover;
-    if (icon_button.paintsFill(state)) {
-        const inset = pane_sidebar.px(2, self.scale); // design system: fill inset xs
-        const f: pane_sidebar.Rect = .{ .left = l.toggle.left + inset, .top = l.toggle.top + inset, .right = l.toggle.right - inset, .bottom = l.toggle.bottom - inset };
-        fillRound(hdc, f, pane_sidebar.px(4, self.scale), rgb(shade(t.surface, icon_button.fillDelta(state, t.dark))));
-    }
-    const ink = if (enabled) t.text else rgb(color_math.mix(t.surface, unrgb(t.text), 1.0 - disabled_toward_bg));
-    symbol(hdc, self.scale, l.toggle, .{ .sidebar = self.mode == .expanded }, header_symbol_dip, ink);
-}
-
-/// The expanded list (T2290, Mac 0a547522d): the rail's own raised card at
-/// the panel's width - no flat panel down the window's side any more.
-pub fn paintExpanded(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    self.paintCard(hdc, l, t);
-    self.paintRows(hdc, l, t);
-}
-
-/// The sidebar's card, in either mode, and the column round it (T2290; Mac
-/// 351868cb5 `PaneSidebarCard`). Elevated, it is an UNFOCUSED PANE's card -
-/// the pane corner radius, hairline rim, sheet (glass or solid) and shadow
-/// over the desk - so it reads as one more card beside the panes. Flat, whose
-/// panes have no card, it keeps the side panel's (the banner's material).
-fn paintCard(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    const desk = self.window.deskBackdrop();
-    const material: Material = if (desk != null) .{ .pane = self.window.paneGlass() } else .card;
-    ensureMaterial(&self.card, hdc, l.width, l.height, t.bg, self.scale, material, desk, l.card);
-    if (self.card.dc) |mem| {
-        _ = w32.BitBlt(hdc, 0, 0, l.width, l.height, mem, 0, 0, w32.SRCCOPY);
-    } else {
-        fillRect(hdc, .{ .right = l.width, .bottom = l.height }, rgb(t.bg));
-        fillRound(hdc, l.card, pane_sidebar.px(8, self.scale), rgb(t.surface));
-    }
-}
-
-/// The card `paintCard` draws, in the window's client pixels, for the
-/// window's desk paint to cast its shadow (T1894): the card is flush with the
-/// column's trailing edge, and this child cannot paint past its own rect, so
-/// the shadow Mac spills onto the grid margin has to come from the window.
-/// Null when the column is not on screen, in the flat style, or mid-glide -
-/// the gliding column is an overlay, and the card under it settles when the
-/// glide does.
-pub fn deskCard(self: *PaneSidebar) ?w32.RECT {
-    if (!self.elevated() or self.column != null) return null;
-    if (w32.IsWindowVisible(self.hwnd) == 0) return null;
-    const parent = self.window.hwnd orelse return null;
-    const l = self.currentLayout();
-    if (l.card.right <= l.card.left or l.card.bottom <= l.card.top) return null;
-    var wr: w32.RECT = undefined;
-    if (w32.GetWindowRect(self.hwnd, &wr) == 0) return null;
-    var origin: w32.POINT = .{ .x = wr.left, .y = wr.top };
-    if (w32.ScreenToClient(parent, &origin) == 0) return null;
-    return .{
-        .left = origin.x + l.card.left,
-        .top = origin.y + l.card.top,
-        .right = origin.x + l.card.right,
-        .bottom = origin.y + l.card.bottom,
-    };
-}
-
-/// The header (toggle + caption + buttons), the section rule and caption,
-/// and the rows of the expanded panel.
-fn paintRows(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    if (self.paint_bare) return;
-    // Header: the toggle first, "PANES" (or "ALL WINDOWS") after it, the
-    // all-windows button at the trailing edge.
-    if (self.caption_bold_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-    const caption = if (self.all_windows)
-        std.unicode.utf8ToUtf16LeStringLiteral("ALL WINDOWS")
-    else
-        std.unicode.utf8ToUtf16LeStringLiteral("PANES");
-    const caption_right = (if (l.add.width() > 0) l.add.left else l.scope.left) - pane_sidebar.px(pane_sidebar.sm_dip, self.scale);
-    drawText(hdc, caption, .{
-        .left = l.caption_x,
-        .top = l.header.top,
-        .right = caption_right,
-        .bottom = l.header.bottom,
-    }, t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
-    // ALL WINDOWS carries how many windows, styled as a project header's
-    // count (T1924; Mac `PaneSidebarCount` beside the caption, 6pt after it).
-    if (self.all_windows) {
-        var nb: [16]u8 = undefined;
-        const count8 = std.fmt.bufPrint(&nb, "{d}", .{self.window_count}) catch "";
-        var cw: [16]u16 = undefined;
-        const cn = std.unicode.utf8ToUtf16Le(&cw, count8) catch 0;
-        const left = l.caption_x + textWidth(hdc, caption) + pane_sidebar.px(6, self.scale);
-        if (self.caption_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-        if (left + textWidth(hdc, cw[0..cn]) <= caption_right) {
-            drawText(hdc, cw[0..cn], .{ .left = left, .top = l.header.top, .right = caption_right, .bottom = l.header.bottom }, t.secondary, w32.DT_VCENTER);
-        }
-    }
-    self.paintToggle(hdc, l, t);
-    self.paintScope(hdc, l, t);
-    self.paintAdd(hdc, l, t);
-    self.paintSearch(hdc, l, t);
-    // Below the controls, everything scrolls (T1878): clipped to the
-    // viewport, so a row passing under the header is cut there.
-    const saved = w32.SaveDC(hdc);
-    defer _ = w32.RestoreDC(hdc, saved);
-    const vp = l.viewport;
-    if (vp.height() > 0) _ = w32.IntersectClipRect(hdc, vp.left, vp.top, vp.right, vp.bottom);
-    if (l.no_match) |r| {
-        // Mac's tertiary note: information, not an error.
-        if (self.caption_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-        drawText(hdc, std.unicode.utf8ToUtf16LeStringLiteral("No matching panes"), r, t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
-    }
-
-    if (!self.paint_header_comp) self.paintTrayHeader(hdc, l, t);
-    // The outline's hairlines and heads - or, in the single roster, this
-    // window's header (T2324).
-    self.paintOutline(hdc, l, t);
-
-    const emphasized = self.isEmphasized();
-    const clip = clipOf(hdc);
-    for (0..l.count) |i| {
-        if (!l.shown(i) or self.paint_lifted == i or self.lifted_items.isSet(i) or self.paint_comp_rows.isSet(i)) continue;
-        const hovered = self.rowHovered(i);
-        if (clip) |c| if (!motion.overlaps(c, l.items[i])) {
-            const e = self.entries.items[i];
-            self.tallyUnpainted(e, l.items[i], !hovered and e.bell and e.section == .stashed);
-            continue;
-        };
-        self.paintRow(hdc, l, i, l.items[i], hovered, emphasized, t);
-    }
-    self.paintDropSlot(hdc, l, t);
-    self.paintSticky(hdc, l, t);
-    self.paintThumb(hdc, l, t);
-}
-
-/// One expanded row at `r` - where the layout put it, slid (T2304), or held
-/// by the pointer.
-pub fn paintRow(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
-    self.paint_placed = null;
-    self.paintRowBody(hdc, l, i, r, hovered, emphasized, t);
-    self.sheenText(hdc, paintRowBody, .{ l, i, r, hovered, emphasized, t });
-}
-
-fn paintRowBody(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, i: usize, r: pane_sidebar.Rect, hovered: bool, emphasized: bool, t: Theme) void {
-    const e = self.entries.items[i];
-    // The pill, its sheen and its glyph: what a rail tile is too.
-    const pill = self.paintPill(hdc, r, e, l.indent[i], hovered, emphasized, false, t);
-    const icon_r = pill.icon;
-    const ink = if (e.selected) t.text else t.secondary;
-    const text_inset = pane_sidebar.px(toc.text_inset_dip, self.scale);
-
-    // The trailing edge: the hover buttons (T2280, Mac dc2bbab6b -
-    // stash/restore on this window's rows, then the x on every row,
-    // T2298) replace the bell
-    // dot while the pointer is on the row, so the two never crowd each
-    // other. A question has no accessory any more (Mac 2924ea5cc).
-    const text_left = icon_r.right + pane_sidebar.px(pane_sidebar.icon_text_gap_dip, self.scale);
-    var text_right = r.right - text_inset;
-    const sm = pane_sidebar.px(pane_sidebar.sm_dip, self.scale);
-    // Renamed in place (T2339): the field takes the buttons' room too, and
-    // they stay away while it edits (Mac `isHovered && !isEditing`).
-    const editing = self.renamingPane(e.pane);
-    if (hovered and !editing) {
-        // Another window's row offers the x alone (T2298); a terminal's
-        // leads with the pencil (T2339).
-        const x = l.rowClose(i, self.scale);
-        text_right = x.left - sm;
-        if (row_menu.rowOffersStash(e.own)) {
-            const button = l.rowButton(i, self.scale);
-            text_right = button.left - sm;
-            self.paintRowButton(hdc, .{ .item_button = i }, button, if (e.section == .stashed) glyph_restore else glyph_stash, pill.under, t);
-        }
-        const pencil = l.rowRename(i, self.scale);
-        if (pencil.width() > 0) {
-            text_right = pencil.left - sm;
-            self.paintRowButton(hdc, .{ .item_rename = i }, pencil, glyph_rename, pill.under, t);
-        }
-        self.paintRowButton(hdc, .{ .item_close = i }, x, glyph_close, pill.under, t);
-    } else if (e.bell and e.section == .stashed and !editing) {
-        // Mac's accessory: a stashed pane's bell dot.
-        const d = @max(pane_sidebar.px(7, self.scale), 3);
-        self.paintBellDot(hdc, text_right - @divTrunc(d, 2), icon_r.centerY(), t);
-        text_right -= d + sm;
-    }
-
-    // The title, and the subtitle under it, centred as one block on the
-    // pill beside the glyph (Mac's row is one height whatever it holds).
-    const block = self.metrics.title_h + if (e.subtitle.len > 0) self.metrics.caption_h else 0;
-    const text_top = r.top + @divTrunc(r.height() - block, 2);
-    const title_bottom = text_top + self.metrics.title_h;
-    if (self.title_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-    const title_r: pane_sidebar.Rect = .{ .left = text_left, .top = text_top, .right = text_right, .bottom = title_bottom };
-    if (editing) {
-        self.paintRenameField(hdc, title_r, self.title_font, pill.under, t);
-    } else drawText(hdc, e.title, liftedText(title_r, self.metrics.title_drop), ink, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
-    if (e.subtitle.len > 0) {
-        if (self.caption_font) |f| _ = w32.SelectObject(hdc, @ptrCast(f));
-        // Lifted with its title (T4378): the two lines move as one block.
-        drawText(hdc, e.subtitle, liftedText(.{
-            .left = text_left,
-            .top = title_bottom,
-            .right = text_right,
-            .bottom = title_bottom + self.metrics.caption_h,
-        }, self.metrics.title_drop), t.secondary, w32.DT_VCENTER | w32.DT_END_ELLIPSIS);
-    }
-}
-
-/// The stuck project header (T1878, Mac's sticky section header): painted
-/// last, on the panel's own material across the viewport's width, so the
-/// rows passing beneath it never show through its text.
-fn paintSticky(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    const k = l.sticky orelse return;
-    const hd = l.heads[k];
-    if (hd.index >= self.groups.items.len) return;
-    const band: pane_sidebar.Rect = .{ .left = l.viewport.left, .top = hd.rect.top, .right = l.viewport.right, .bottom = hd.rect.bottom };
-    // The card's own material under it (T2290: one card in both styles).
-    if (self.card.dc) |m| {
-        _ = w32.BitBlt(hdc, band.left, band.top, band.width(), band.height(), m, band.left, band.top, w32.SRCCOPY);
-    } else fillRect(hdc, band, rgb(t.surface));
-    self.paintHead(hdc, hd, k, self.groups.items[hd.index], t);
-}
-
-/// The overlay thumb on the scrolled region's trailing edge, while there is
-/// anything to scroll: the app's overlay scrollbar idiom (the Activity
-/// Monitor's), brighter while it is being dragged.
-fn paintThumb(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
-    const r = scroll_mod.thumb(l, self.scale) orelse return;
-    const dragging = self.thumb_drag != null;
-    const ink = if (dragging) shade(t.surface, if (t.dark) 96 else -96) else shade(t.surface, if (t.dark) 56 else -56);
-    fillRound(hdc, r, @divTrunc(r.width(), 2), rgb(ink));
-}
-
 /// The search field's text box: right of the magnifier, left of the clear
 /// button (or the field's own `sm` inset while there is nothing to clear).
 fn searchTextBox(self: *const PaneSidebar, l: *const pane_sidebar.Layout) pane_sidebar.Rect {
@@ -1819,7 +1284,7 @@ fn searchScroll(self: *const PaneSidebar, hdc: w32.HDC, box: pane_sidebar.Rect) 
 /// placeholder or the query, and the clear button once there is one. While
 /// the column holds the keyboard the caret shows and the well carries the
 /// accent underline a Windows text box shows when it is focused.
-fn paintSearch(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
+pub fn paintSearch(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     const r = l.search;
     if (r.width() <= 0) return;
     const s = self.scale;
@@ -1895,7 +1360,7 @@ fn searchCaretAt(self: *PaneSidebar, x: i32) usize {
 /// stacked windows, the front one filled while every window is shown. On/off
 /// is read from the glyph, never from a fill (Mac `PaneSidebarHeaderButton`),
 /// so the button fills only under the pointer, like its neighbours.
-fn paintScope(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
+pub fn paintScope(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     if (l.scope.width() <= 0) return;
     const state: icon_button.State = if (self.hoverIs(.scope))
         (if (std.meta.eql(self.pressed, pane_sidebar.Hit.scope)) .pressed else .hover)
@@ -1911,7 +1376,7 @@ fn paintScope(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t
 
 /// The header's new-window + (T2323, Mac's `.plus` header button): a plain
 /// icon button beside the all-windows toggle, never checked.
-fn paintAdd(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
+pub fn paintAdd(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     if (l.add.width() <= 0) return;
     const state: icon_button.State = if (self.hoverIs(.add))
         (if (std.meta.eql(self.pressed, pane_sidebar.Hit.add)) .pressed else .hover)
@@ -1963,7 +1428,7 @@ pub fn trayHeaderRect(l: *const pane_sidebar.Layout) ?pane_sidebar.Rect {
 /// the project and window headers - no divider or caption before a window's
 /// stash (T2313, Mac 47b39b1cb). Rows are painted by the caller, as in the
 /// single roster.
-fn paintOutline(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
+pub fn paintOutline(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     const rule_color = ruleColor(t);
     for (l.rules[0..l.rule_count]) |r| fillRect(hdc, r, rule_color);
     for (l.heads[0..l.head_count], 0..) |hd, k| {
@@ -2154,11 +1619,11 @@ fn paintHeadBody(self: *PaneSidebar, hdc: w32.HDC, hd: pane_sidebar.Head, k: usi
 
 /// `r` raised by `drop` px (T4378): a line of text whose letters then sit on
 /// the middle of the box an icon beside it is centred in (`opticalDrop`).
-fn liftedText(r: pane_sidebar.Rect, drop: i32) pane_sidebar.Rect {
+pub fn liftedText(r: pane_sidebar.Rect, drop: i32) pane_sidebar.Rect {
     return .{ .left = r.left, .top = r.top - drop, .right = r.right, .bottom = r.bottom - drop };
 }
 
-fn textWidth(hdc: w32.HDC, text: []const u16) i32 {
+pub fn textWidth(hdc: w32.HDC, text: []const u16) i32 {
     if (text.len == 0) return 0;
     var r = w32.RECT{ .left = 0, .top = 0, .right = 100000, .bottom = 0 };
     _ = w32.DrawTextW(hdc, text.ptr, @intCast(text.len), &r, w32.DT_CALCRECT | w32.DT_SINGLELINE | w32.DT_NOPREFIX);
@@ -2174,7 +1639,7 @@ fn textWidth(hdc: w32.HDC, text: []const u16) i32 {
 /// 1 to 1.5 DIP, and an accent wash at 10% fills the well, eased over 0.15 s.
 /// Mac's tertiary ink is the secondary here: the design system's contrast
 /// floor has no fainter text, so the outline carries the rest/drag difference.
-fn paintDropSlot(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
+pub fn paintDropSlot(self: *PaneSidebar, hdc: w32.HDC, l: *const pane_sidebar.Layout, t: Theme) void {
     const r = l.drop_slot orelse return;
     const hot: f32 = @floatCast(self.trayHotAmount(self.paint_ms));
     const rest = color_math.mix(t.surface, t.ink, if (self.drag_active) 0.30 else 0.14);
@@ -2237,7 +1702,7 @@ fn fromRef(c: u32) color_math.Rgb {
 /// clickable before it is hovered. Mac's on-accent variant has no Windows
 /// counterpart: the selected row here is a neutral fill, never an accent
 /// pill (T828).
-fn paintRowButton(self: *PaneSidebar, hdc: w32.HDC, hit: pane_sidebar.Hit, b: pane_sidebar.Rect, g: u16, under: color_math.Rgb, t: Theme) void {
+pub fn paintRowButton(self: *PaneSidebar, hdc: w32.HDC, hit: pane_sidebar.Hit, b: pane_sidebar.Rect, g: u16, under: color_math.Rgb, t: Theme) void {
     const hot = self.hoverIs(hit);
     const pressed = hot and std.meta.eql(self.pressed, hit);
     const wash: f64 = if (pressed) item_button_wash_pressed else if (hot) item_button_wash_hover else item_button_wash_rest;
@@ -2252,7 +1717,7 @@ const item_button_wash_hover: f64 = 0.18;
 const item_button_wash_pressed: f64 = 0.26;
 
 /// The pointer is on row `i` or one of its buttons.
-fn rowHovered(self: *const PaneSidebar, i: usize) bool {
+pub fn rowHovered(self: *const PaneSidebar, i: usize) bool {
     return self.hoverIs(.{ .item = i }) or self.hoverIs(.{ .item_button = i }) or self.hoverIs(.{ .item_close = i }) or
         self.hoverIs(.{ .item_rename = i });
 }
@@ -2441,7 +1906,7 @@ pub const Material = union(enum) {
 /// gradient - this window sits at the desk's left edge, so its pixels are the
 /// desk's first `w` columns - at the layout's own `card` rect; without one it
 /// is the side panel's card on the flat terminal background.
-fn ensureMaterial(
+pub fn ensureMaterial(
     cache: *CardCache,
     hdc: w32.HDC,
     w: i32,
@@ -3586,7 +3051,7 @@ pub fn renameTargetLive(self: *const PaneSidebar) bool {
     return false;
 }
 
-fn renamingPane(self: *const PaneSidebar, p: *const PaneView) bool {
+pub fn renamingPane(self: *const PaneSidebar, p: *const PaneView) bool {
     const r = if (self.rename) |*x| x else return false;
     return switch (r.target) {
         .pane => |q| q == p,
@@ -3627,7 +3092,7 @@ fn renameScroll(r: *const Rename, hdc: w32.HDC) i32 {
 /// The field (T2339): the search field's input shape - a rounded well a step
 /// off what it sits on, the accent underline while it holds the keyboard -
 /// with the text selected as it opens, then a caret.
-fn paintRenameField(self: *PaneSidebar, hdc: w32.HDC, box: pane_sidebar.Rect, font: ?*anyopaque, under: color_math.Rgb, t: Theme) void {
+pub fn paintRenameField(self: *PaneSidebar, hdc: w32.HDC, box: pane_sidebar.Rect, font: ?*anyopaque, under: color_math.Rgb, t: Theme) void {
     const r = if (self.rename) |*x| x else return;
     r.box = box;
     r.font = font;
