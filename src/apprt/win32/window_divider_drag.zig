@@ -1249,7 +1249,18 @@ pub fn endDividerDrag(self: *Window) void {
     self.divider_drag_ending = true;
     self.drag_node_len = 0;
     self.endRowDrag();
+    // The hover the pointer let go over is decided BEFORE anything paints
+    // (T4442), as `endGripDrag` does (T4383): the drag bar is gone the moment
+    // `dragging_split` clears, and `stackDragEnded` (a settled glide's end
+    // paints the desk), the compositor's last pass and `compDragEnd` all draw
+    // the desk before the band refreshes below ran - one frame with neither
+    // bar (night film 2026-12-20 base#2 f208: the blade fold film releases a
+    // DIVIDER drag, which the grip-path fixes never reached). Asked again after
+    // the glide, whose landing can move the gutter the pointer is on.
+    const grip_before = self.hover_grip;
+    self.primeGutterHover();
     self.stackDragEnded();
+    self.primeGutterHover();
     // The composition thread lets go first: the last pass below must not be
     // overwritten by a tick behind it (T2770).
     self.compDragThreadStop();
@@ -1289,12 +1300,22 @@ pub fn endDividerDrag(self: *Window) void {
     // A gutter bar never stays lit after release (T2253): log what the drag
     // left lit, which is the oracle `split-divider.ps1` reads.
     log.debug("divider drag released hover={?d}", .{if (hover) |h| @as(?u16, @intFromEnum(h)) else null});
+    var grip: ?usize = null;
     if (hover == null) {
         if (w32.GetCursorPos_(&pt) != 0) if (self.hwnd) |hwnd| {
             _ = w32.ScreenToClient(hwnd, &pt);
-            self.setGripHover(if (self.hitTestStackGrip(pt.x, pt.y)) |g| g.index else null);
+            grip = if (self.hitTestStackGrip(pt.x, pt.y)) |g| g.index else null;
         };
-    } else self.setGripHover(null);
+    }
+    // Against the grip lit BEFORE the priming, not after it: the priming set
+    // `hover_grip` without a repaint, so `setGripHover`'s own no-change test
+    // would skip the band a paint above may not have covered.
+    self.hover_grip = grip;
+    if (grip_before != grip) {
+        log.debug("grip hover={?d}", .{grip});
+        self.refreshGripBand(grip_before);
+        self.refreshGripBand(grip);
+    }
     // T110: persist the dragged split ratio. Armed at drag END (not on every
     // motion tick) so a drag is one debounced write, the same coalescing
     // `persistPlacement` does for window frames at WM_EXITSIZEMOVE.

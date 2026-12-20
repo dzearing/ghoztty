@@ -1,10 +1,9 @@
 {
     "guard":  "hero-mode",
     "script":  "test/win32/hero-mode.ps1",
-    "generated":  "2026-12-20T02:19:38-08:00",
-    "commit":  "01051a9cbc",
+    "generated":  "2026-12-20T04:57:26-08:00",
+    "commit":  "7a0593cc6d",
     "uncommitted":  [
-                        "src/apprt/win32/chrome_comp.zig",
                         "src/apprt/win32/window_divider_drag.zig"
                     ],
     "files":  {
@@ -12,7 +11,7 @@
                   "src/apprt/win32/hero_math.zig":  "8ad9c3c4d9a953d7ee37c2fdc930eaef3de769209325b18391c15f5b439ed932",
                   "src/apprt/win32/hero_snap_schedule.zig":  "9818ee7cd8fb18cbbb88bf123c5389d18b36234681be6c5dd60b8126cec717b2",
                   "src/apprt/win32/HeroCarousel.zig":  "a28d571005565121d523dec3403a666685b61aee0a8bee8cd43a4b3d9b6fc2ed",
-                  "src/apprt/win32/window_divider_drag.zig":  "de09f82e791fff2b47ba7ba31f86c929b9c8d2234452eb2b72c13b6fd86a530f",
+                  "src/apprt/win32/window_divider_drag.zig":  "d7cca3b92331bf1fe9810972ac4996800929eefe381874211b2e3c20f37ca5b7",
                   "src/apprt/win32/window_hero.zig":  "99023029dea54c2da2f1e62d77dfa9bc8b3b0c1ff6827d559c7fde09465b11a7",
                   "test/win32/hero-mode.ps1":  "f6ab7dc5c4088426c5fbab24c752de838bcbdf6e7410f40495f1f1b1a891a5c2"
               },

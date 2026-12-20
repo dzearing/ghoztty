@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-20T04:11:29-08:00",
-    "commit":  "3aca12b6d6",
+    "generated":  "2026-12-20T05:01:15-08:00",
+    "commit":  "7a0593cc6d",
     "uncommitted":  [
 
                     ],
@@ -718,7 +718,7 @@
                   "src/apprt/win32/window_chrome_theme.zig":  "5048ca8eee6f9221be4047519d55dce8745dccb4ffb0835673166d7cd0539224",
                   "src/apprt/win32/window_close.zig":  "7f34398ac339c3e20095bcd242a3879c36383860f171b201f172f13016dc7361",
                   "src/apprt/win32/window_desk_paint.zig":  "ee99a84aa59c61c1bb22727aa86cf91d401155bbcad191ee596f7fb4f5d034b0",
-                  "src/apprt/win32/window_divider_drag.zig":  "de09f82e791fff2b47ba7ba31f86c929b9c8d2234452eb2b72c13b6fd86a530f",
+                  "src/apprt/win32/window_divider_drag.zig":  "d7cca3b92331bf1fe9810972ac4996800929eefe381874211b2e3c20f37ca5b7",
                   "src/apprt/win32/window_drop_commit.zig":  "8c96f501574a60611b24cf770c3cb633b321e540cba748b8a8e91b4dbbc0b3fd",
                   "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
                   "src/apprt/win32/window_geometry.zig":  "86d48fd6414c81d82eb9e0c5b8a92d10f14ebf8a14fba5b959ecbcbc8ca9980d",
