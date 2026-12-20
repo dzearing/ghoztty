@@ -1,17 +1,18 @@
 {
     "guard":  "tab-strip-autohide",
     "script":  "test/win32/tab-strip-autohide.ps1",
-    "generated":  "2026-12-09T17:53:23-08:00",
-    "commit":  "89ffe14af0",
+    "generated":  "2026-12-19T16:53:14-08:00",
+    "commit":  "835cfb9859",
     "uncommitted":  [
-                        "src/apprt/win32/caption_layout.zig"
+                        "test/win32/tab-strip-autohide.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
-                  "src/apprt/win32/tab_strip_layout.zig":  "5e15e2736dbf855f372a3e76b101140f502031816e4019b233f2282b297e7894",
-                  "test/win32/tab-strip-autohide.ps1":  "0cf86103c3e6cad7fc179939568b35edfddb16dd400b50116d6f602c92478353"
+                  "src/apprt/win32/tab_strip_layout.zig":  "baeb0f41154b05e4ccc430c8a0ef3c44c25db11be4bd6ad4becca001880b424d",
+                  "src/apprt/win32/window_titles.zig":  "d61ca2969d09331c997dbfa1363cb5b4d28baaf3f081c3b882c989a6e3cdf7c0",
+                  "test/win32/tab-strip-autohide.ps1":  "96b46f8c9fe34e3137132215eec6880abdc7293e75d70ebb2ddecbcfa671af2c"
               },
     "code":  {
-                 "test/win32/tab-strip-autohide.ps1":  "code1:d83c34501f34b2c88ed41e1cf577ae5909001a7a291e208a88f9af8579c2109f"
+                 "test/win32/tab-strip-autohide.ps1":  "code1:007a3a9bf4d5ca8101f2956deded763b7b42bb96e1617ae63eddf6fc76f12e10"
              }
 }

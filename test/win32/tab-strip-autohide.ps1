@@ -95,6 +95,11 @@ function Start-Win([string[]]$extra) {
             # (T2014). pane-elevation.ps1 scores that margin; chrome-merged-
             # row.ps1 pins flat for the same reason.
             '--macos-pane-style=flat',
+            # The pane header (on by default since e7db2f5264, 2026-12-10) sits
+            # above the grid inside the pane - 38 px at 1.25x that is not the
+            # strip either, and read as "the strip never hides" (T4434).
+            # pane-header.ps1 owns that row.
+            '--macos-pane-header=false',
             '--background=#000000'
         ) + $extra)
     $h = Wait-TestWindow -ProcessId $app.Pid -Class 'GhozttyWindow' -TimeoutMs 25000
