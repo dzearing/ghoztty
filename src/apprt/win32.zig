@@ -354,4 +354,8 @@ test {
     // `-Dtest-filter=window_pane_header`.
     _ = @import("win32/window_pane_header.zig");
     _ = @import("win32/window_pane_header_cmds.zig");
+    // T3494: the lifecycle plane (init, createTopLevel, the layout/tab
+    // uuids, deinit, releaseWindowBound) with the tab-identity test.
+    // `-Dtest-filter=window_lifecycle`.
+    _ = @import("win32/window_lifecycle.zig");
 }

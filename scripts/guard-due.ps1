@@ -3283,7 +3283,9 @@ $GuardTable = @(
             'src\apprt\win32\window_placement.zig',
             'src\apprt\win32\window_memory.zig',
             # T3489: savePlacement (the remembered size and maximized state) and creationDpi live here.
-            'src\apprt\win32\window_sizing.zig'
+            'src\apprt\win32\window_sizing.zig',
+            # T3494: createTopLevel (the creation size and cascade) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_lifecycle.zig'
         )
     },
     # New windows open maximized by default (T2342, main a0aaed0f2): the rule
@@ -3441,7 +3443,9 @@ $GuardTable = @(
             # T3482: the desk visual and its sinks a closed window gives back (deskOffVisual) live here.
             'src\apprt\win32\window_desk_paint.zig',
             # T3492: closeNow, cleanupAllSurfaces and onDestroy (the frees a closed window owes) live here.
-            'src\apprt\win32\window_close.zig'
+            'src\apprt\win32\window_close.zig',
+            # T3494: deinit, releaseOwnedResources and releaseWindowBound (the rest of a window's teardown) moved out of Window.zig into this plane.
+            'src\apprt\win32\window_lifecycle.zig'
         )
     },
     # T2673: which memory-harness runs may stamp. A diagnostic run (release
