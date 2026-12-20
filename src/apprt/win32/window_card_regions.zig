@@ -348,6 +348,52 @@ test "T2516: a held viewer move is where its card region is cut" {
     try std.testing.expect(heldMoveRect(&.{}, a) == null);
 }
 
+/// Whether a composition-hosted viewer's new card shape waits for its held
+/// move (T4419), as its region already does (T2516). The plan cuts the shape
+/// at the rect the host is ABOUT to take, and placing it now clips the page
+/// to that rect while the host - and the GDI address bar beside the page -
+/// still sit at the old one: on a shrink drag the page then reached the
+/// screen a step short of its own bar (pageR = barR - 6 on every repeat frame,
+/// filmed 2026-12-20). The owed cut after the move places it with the host.
+/// Only a shape that cuts an edge IN waits: the page's clip is the host's
+/// rect cut to the shape, so a shape that only grows changes nothing until
+/// the host grows too, and placing it early is what lets the moved host's
+/// own placement clip to the new size at once. Held on a grow, the first
+/// placement at the new size clipped to the old shape and showed the flat
+/// background beside the page (right-grow 3, left-grow 5 bad frames in the
+/// same film). Pure, so the rule is testable without a window.
+pub fn compShapeWaits(move_held: bool, current: comp_tree.Shape, next: comp_tree.Shape) bool {
+    if (!move_held or std.meta.eql(current, next)) return false;
+    // Null is the whole window: nothing to cut in to it, everything from it.
+    const n = next.rect orelse return false;
+    const c = current.rect orelse return true;
+    return n.left > c.left or n.top > c.top or n.right < c.right or n.bottom < c.bottom;
+}
+
+test "T4419: a held viewer's new card shape waits for its move" {
+    const old: comp_tree.Shape = .{ .rect = .{ .left = 0, .top = 0, .right = 630, .bottom = 685 } };
+    const next: comp_tree.Shape = .{ .rect = .{ .left = 0, .top = 0, .right = 624, .bottom = 685 } };
+    try std.testing.expect(compShapeWaits(true, old, next));
+    // Not held: the shape is the host's own at once, as before.
+    try std.testing.expect(!compShapeWaits(false, old, next));
+    // Held but unchanged: nothing is owed.
+    try std.testing.expect(!compShapeWaits(true, next, next));
+    // A grow is placed at once: the host still clips it.
+    try std.testing.expect(!compShapeWaits(true, next, old));
+    // A left-edge shrink cuts the left edge in.
+    const left_in: comp_tree.Shape = .{ .rect = .{ .left = 6, .top = 0, .right = 630, .bottom = 685 } };
+    try std.testing.expect(compShapeWaits(true, old, left_in));
+    // A corner drag that shrinks one edge and grows another waits.
+    const mixed: comp_tree.Shape = .{ .rect = .{ .left = 0, .top = 0, .right = 624, .bottom = 700 } };
+    try std.testing.expect(compShapeWaits(true, old, mixed));
+    // The whole window contains anything; anything cuts the whole window in.
+    try std.testing.expect(!compShapeWaits(true, old, .{}));
+    try std.testing.expect(compShapeWaits(true, .{}, old));
+    // A corner-radius change alone is placed at once.
+    const rounder: comp_tree.Shape = .{ .rect = old.rect, .radius = 8 };
+    try std.testing.expect(!compShapeWaits(true, old, rounder));
+}
+
 /// A pane child's window rect in `parent`'s client pixels.
 pub fn childClientRect(parent: w32.HWND, h: w32.HWND) ?pane_stack_grid.PxRect {
     var wr: w32.RECT = undefined;
@@ -433,7 +479,20 @@ pub fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void 
             } else if (entry.view.viewer()) |vp| {
                 // A composition-hosted page is a visual too (T4086): the
                 // region clips the host, never the page's container.
-                vp.setCompShape(plan.treeShape(d));
+                const shape = plan.treeShape(d);
+                // Its move held (T4083), the shape waits with the region
+                // (T4419): the owed cut after the move places it.
+                if (compShapeWaits(heldMoveRect(self.frame_moves[0..self.frame_moves_len], h) != null, vp.comp_shape, shape)) {
+                    if (resizeTraceOn()) {
+                        const z: comp_tree.Rect = .{ .left = -1, .top = -1, .right = -1, .bottom = -1 };
+                        const cr = vp.comp_shape.rect orelse z;
+                        const nr = shape.rect orelse z;
+                        resize_trace.line("resize trace viewer-shape-held hwnd={x} from={d},{d},{d},{d} to={d},{d},{d},{d}", .{ @intFromPtr(h), cr.left, cr.top, cr.right, cr.bottom, nr.left, nr.top, nr.right, nr.bottom });
+                    }
+                    self.frame_region_owed = true;
+                    continue;
+                }
+                vp.setCompShape(shape);
             }
             if (entry.view.surface()) |s| if (s.tree_glide_at) |g| {
                 self.cutGlideTreeRegion(parent, entry.view, h, plan, g, d);

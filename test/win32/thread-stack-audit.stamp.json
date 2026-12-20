@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-20T02:24:20-08:00",
-    "commit":  "01051a9cbc",
+    "generated":  "2026-12-20T04:11:15-08:00",
+    "commit":  "3aca12b6d6",
     "uncommitted":  [
 
                     ],
@@ -712,7 +712,7 @@
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "src/apprt/win32/window_broadcast.zig":  "8876f5820ff5f94c7acf4a300b0eb6ae16d5b138cac064df3ae3010bd56b66e7",
                   "src/apprt/win32/window_caption.zig":  "8fabbe71be0ffacef14248e93bd13ef16c8a7e819b8519b7b025ca03316a93f9",
-                  "src/apprt/win32/window_card_regions.zig":  "86fa2a92c47e69a7489f824d453b6072618b99fa026be632a7ac719f9e9486a4",
+                  "src/apprt/win32/window_card_regions.zig":  "9cff1b42efe5cb90f1619616714018bf8e2000e48718087f9fa03a987c1049fd",
                   "src/apprt/win32/window_chord.zig":  "a2431ad0211e3cab9e2e508eab1608421dc92ef97ea3d58135403829f4c81151",
                   "src/apprt/win32/window_chrome_theme.zig":  "5048ca8eee6f9221be4047519d55dce8745dccb4ffb0835673166d7cd0539224",
                   "src/apprt/win32/window_close.zig":  "7f34398ac339c3e20095bcd242a3879c36383860f171b201f172f13016dc7361",
