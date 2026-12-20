@@ -2049,7 +2049,9 @@ pub fn setupGlPixelFormat(hdc: w32.HDC) !void {
     // standalone fallback such as Mesa's `opengl32.dll` owns its own pixel
     // formats, and GDI knows nothing about them.
     const gl = gl_loader.active();
-    const format = gl_pixel_format.choose(gl, hdc, &pfd);
+    // Remembered after the first window (T4506): a full pick enters the
+    // driver ~600 times, and each entry rolls a driver race.
+    const format = gl_pixel_format.chooseCached(gl, hdc, &pfd);
     if (format == 0) return error.Win32Error;
 
     if (gl.setPixelFormat(@ptrCast(hdc), format, &pfd) == 0)

@@ -91,6 +91,78 @@ pub fn choose(api: *const gl_loader.Api, hdc: w32.HDC, pfd: *const w32.PIXELFORM
     return picked;
 }
 
+/// The pick `choose` made, kept for every later window (T4506).
+///
+/// `choose` is not cheap for the driver: `ChoosePixelFormat` describes every
+/// format the driver offers (308 on this box's NVIDIA driver), and the lean
+/// twin search describes them all again, so one pane cost the GUI thread
+/// about 600 entries into `nvoglv64` - each of which runs the driver's own
+/// pass over its worker threads (`GetExitCodeThread`). Both crash dumps of
+/// T4506 catch the GUI thread inside exactly that pass while a driver worker
+/// faults in `DrvPresentBuffers`, so every entry is another roll of a race
+/// that lives in the driver. The pick is the same for every window on the
+/// adapter, so after the first one a window costs one `DescribePixelFormat`
+/// (to check the cached format is still that format on this DC) instead of
+/// ~600. A DC on which it differs - another adapter, a driver swap, a
+/// different implementation - falls back to a full `choose`, and that answer
+/// becomes the cache.
+const Cached = struct {
+    /// Which implementation picked it: `implKey`. Not the `Api` pointer,
+    /// which stays the same when the loader swaps to the Mesa fallback.
+    impl: usize = 0,
+    format: i32 = 0,
+    desc: w32.PIXELFORMATDESCRIPTOR = std.mem.zeroes(w32.PIXELFORMATDESCRIPTOR),
+};
+
+var cache_mutex: std.Thread.Mutex = .{};
+var cache: Cached = .{};
+/// Full picks `chooseCached` has made; read by the tests to tell a hit from a miss.
+var full_picks: u32 = 0;
+
+/// True when `cached` may be reused for `api`, given what describing the
+/// cached format on the new DC returned (`null`: the describe failed). Pure,
+/// so the rule is unit-tested without a driver.
+pub fn reusable(cached: Cached, impl: usize, got: ?w32.PIXELFORMATDESCRIPTOR) bool {
+    if (cached.format == 0 or cached.impl != impl) return false;
+    const g = got orelse return false;
+    return std.mem.eql(u8, std.mem.asBytes(&cached.desc), std.mem.asBytes(&g));
+}
+
+/// `choose`, remembered (T4506): the first call per implementation picks,
+/// later calls check the pick with one describe and reuse it. An
+/// implementation with no `DescribePixelFormat` cannot be checked, so it is
+/// never cached and always takes the full `choose`.
+pub fn chooseCached(api: *const gl_loader.Api, hdc: w32.HDC, pfd: *const w32.PIXELFORMATDESCRIPTOR) i32 {
+    const describe = api.describePixelFormat orelse return choose(api, hdc, pfd);
+    const size: u32 = @sizeOf(w32.PIXELFORMATDESCRIPTOR);
+
+    const impl = implKey(api);
+
+    cache_mutex.lock();
+    defer cache_mutex.unlock();
+
+    if (cache.format != 0 and cache.impl == impl) {
+        var got: w32.PIXELFORMATDESCRIPTOR = undefined;
+        const ok = describe(@ptrCast(hdc), cache.format, size, &got) != 0;
+        if (reusable(cache, impl, if (ok) got else null)) return cache.format;
+    }
+
+    full_picks += 1;
+    const picked = choose(api, hdc, pfd);
+    if (picked == 0) return 0;
+    var desc: w32.PIXELFORMATDESCRIPTOR = undefined;
+    if (describe(@ptrCast(hdc), picked, size, &desc) != 0) {
+        cache = .{ .impl = impl, .format = picked, .desc = desc };
+    }
+    return picked;
+}
+
+/// The implementation an `Api` speaks for: its `ChoosePixelFormat`, which is
+/// gdi32's for the system ICD and the module's own for a standalone fallback.
+fn implKey(api: *const gl_loader.Api) usize {
+    return @intFromPtr(api.choosePixelFormat);
+}
+
 var logged = std.atomic.Value(bool).init(false);
 
 fn logOnce(picked: i32, pick: w32.PIXELFORMATDESCRIPTOR, lean: i32) void {
@@ -163,6 +235,23 @@ test "isLeanTwin takes the same format without depth/stencil and nothing else (T
     try std.testing.expect(!isLeanTwin(accum_pick, testFormat(0, 0)));
 }
 
+test "a cached pixel format is reused only on the same implementation and the same format (T4506)" {
+    const api_a: usize = 0x1000;
+    const api_b: usize = 0x2000;
+    const desc = testFormat(0, 0);
+    const cached: Cached = .{ .impl = api_a, .format = 14, .desc = desc };
+    // Same implementation, the format describes the same on the new DC.
+    try std.testing.expect(reusable(cached, api_a, desc));
+    // The describe failed on the new DC: pick again.
+    try std.testing.expect(!reusable(cached, api_a, null));
+    // The index names a different format there (another adapter or driver).
+    try std.testing.expect(!reusable(cached, api_a, testFormat(24, 8)));
+    // A different implementation (the Mesa fallback) never reuses it.
+    try std.testing.expect(!reusable(cached, api_b, desc));
+    // Nothing cached yet.
+    try std.testing.expect(!reusable(.{}, api_a, desc));
+}
+
 test "the driver's pick for the pane pixel format has no depth or stencil buffer (T2981)" {
     if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
 
@@ -220,3 +309,52 @@ test "the driver's pick for the pane pixel format has no depth or stencil buffer
 
 const PFD_GENERIC_FORMAT: u32 = 0x40;
 const PFD_GENERIC_ACCELERATED: u32 = 0x1000;
+
+fn hiddenTestWindow() ?w32.HWND {
+    // Hidden and never shown, so the test takes no focus.
+    return w32.CreateWindowExW(
+        0,
+        std.unicode.utf8ToUtf16LeStringLiteral("STATIC"),
+        std.unicode.utf8ToUtf16LeStringLiteral(""),
+        w32.WS_POPUP,
+        0,
+        0,
+        16,
+        16,
+        null,
+        null,
+        w32.GetModuleHandleW(null),
+        null,
+    );
+}
+
+test "a second window reuses the first window's pixel format pick (T4506)" {
+    if (comptime builtin.os.tag != .windows) return error.SkipZigTest;
+
+    const api = gl_loader.active();
+    if (api.describePixelFormat == null) return error.SkipZigTest;
+    const pfd = descriptor();
+
+    const first = hiddenTestWindow() orelse return error.SkipZigTest;
+    defer _ = w32.DestroyWindow(first);
+    const first_dc = w32.GetDC(first) orelse return error.SkipZigTest;
+    defer _ = w32.ReleaseDC(first, first_dc);
+    const picked = chooseCached(api, first_dc, &pfd);
+    if (picked == 0) return error.SkipZigTest;
+
+    // The full pick is what got cached.
+    try std.testing.expectEqual(choose(api, first_dc, &pfd), picked);
+    try std.testing.expectEqual(picked, cache.format);
+    try std.testing.expectEqual(implKey(api), cache.impl);
+
+    // Another window on the same adapter answers from the cache, with the
+    // same format the full pick gives it.
+    const second = hiddenTestWindow() orelse return error.SkipZigTest;
+    defer _ = w32.DestroyWindow(second);
+    const second_dc = w32.GetDC(second) orelse return error.SkipZigTest;
+    defer _ = w32.ReleaseDC(second, second_dc);
+    const picks_before = full_picks;
+    try std.testing.expectEqual(choose(api, second_dc, &pfd), chooseCached(api, second_dc, &pfd));
+    try std.testing.expectEqual(picks_before, full_picks);
+    try std.testing.expectEqual(picked, cache.format);
+}
