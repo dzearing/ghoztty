@@ -1,14 +1,16 @@
 {
     "guard":  "pane-sidebar-motion-cost",
     "script":  "test/win32/pane-sidebar-motion-cost.ps1",
-    "generated":  "2026-12-19T18:33:30-08:00",
-    "commit":  "dcb00321d5",
+    "generated":  "2026-12-19T19:30:24-08:00",
+    "commit":  "34d6a95b77",
     "uncommitted":  [
-                        "src/apprt/win32/PaneSidebar.zig"
+                        "src/apprt/win32/PaneSidebar.zig",
+                        "src/apprt/win32/sidebar_entries.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_motion.zig":  "74d64ead9ab641d95a514224ab015ac9aa6d32b4635b284149ed3fe55e81fe76",
-                  "src/apprt/win32/PaneSidebar.zig":  "a23792c3146815a2792d133c2e8fab1435d8a5d243533954020dd898a84f54c4",
+                  "src/apprt/win32/PaneSidebar.zig":  "170b46ff4974d1364be47bc0d584907a66edc29893154891f67aee39e6660936",
+                  "src/apprt/win32/sidebar_entries.zig":  "b02eb471a8911ca83c19f81804714f28d3d9feaa08ccc8cb09a5098d22ae063c",
                   "test/win32/pane-sidebar-motion-cost.ps1":  "39ed18d7a1201e444fee8a1b9e6d454ca72d9fb7bacfb6c2d8c22283f65e1277"
               },
     "code":  {

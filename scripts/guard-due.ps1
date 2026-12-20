@@ -1740,6 +1740,8 @@ $GuardTable = @(
             'src\apprt\win32\BannerOverlay.zig',
             'src\apprt\win32\PaneGrabHandle.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             'src\apprt\win32\Scrollbar.zig',
             'src\apprt\win32\ViewerNavBar.zig',
             'src\apprt\win32\window_active.zig',
@@ -2194,6 +2196,8 @@ $GuardTable = @(
             'test\win32\pane-header.ps1',
             'src\apprt\win32\rearrange_header.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             'src\apprt\win32\Window.zig',
             # T4433: the pane header paint and its commands, hit-tests, tabs and drop slots moved out of Window.zig into these planes.
             'src\apprt\win32\window_pane_header.zig',
@@ -3132,6 +3136,8 @@ $GuardTable = @(
             'test\win32\goto-window.ps1',
             'src\apprt\win32\App.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\pane_sidebar_window_order.zig',
@@ -5335,6 +5341,8 @@ $GuardTable = @(
             'src\renderer\Thread.zig',
             'src\renderer\generic.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\title-churn-redraw.ps1'
@@ -9668,6 +9676,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_tips.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: paneSidebarMode, syncPaneSidebar and togglePaneSidebar moved out of Window.zig into this plane.
@@ -9688,6 +9698,8 @@ $GuardTable = @(
             'src\apprt\win32\chrome_comp.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             'src\apprt\win32\PaneDesk.zig',
             'src\apprt\win32\banner_card.zig',
             'test\win32\pane-sidebar-elevated.ps1'
@@ -9705,6 +9717,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: setPaneSidebarWidth, the drag tick and paneSidebarDragEnded moved out of Window.zig into this plane.
@@ -9727,6 +9741,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-glide.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: setPaneSidebarExpanded and the column-shift/glide notes moved out of Window.zig into this plane.
@@ -9748,6 +9764,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_prefs.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\session_layout.zig',
@@ -9766,6 +9784,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_motion.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\pane-sidebar-activity.ps1'
@@ -9782,6 +9802,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_motion.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             'test\win32\pane-sidebar-motion-cost.ps1'
         )
     },
@@ -9795,6 +9817,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-scroll-cost.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\pane_sidebar_scroll.zig',
@@ -9815,6 +9839,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_hue.zig',
             'src\apprt\win32\HoverTint.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\PaneView.zig',
@@ -9830,6 +9856,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\pane-sidebar-icon-align.stamp.json'
         Covers = @(
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\pane_sidebar.zig',
@@ -9939,6 +9967,8 @@ $GuardTable = @(
             'src\apprt\win32\drop_highlight.zig',
             'src\apprt\win32\pane_stash.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3470: beginSidebarDrag (the row drag source) moved out of Window.zig into this plane.
@@ -9965,6 +9995,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: paneSidebarToggleStash, paneSidebarExchange and paneSidebarPopOut moved out of Window.zig into this plane.
@@ -9988,6 +10020,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_transition.zig',
             'src\apprt\win32\pane_sidebar_xfade.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\pane-sidebar-all-windows.ps1'
@@ -10004,6 +10038,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_drop.zig',
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3470: beginForeignSidebarDrag (another window's row as a drag source) moved out of Window.zig into this plane.
@@ -10029,6 +10065,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: paneSidebarActivate moved out of Window.zig into this plane.
@@ -10048,6 +10086,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\pane_sidebar_shared.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\pane-sidebar-shared.ps1'
@@ -10064,6 +10104,8 @@ $GuardTable = @(
         Covers = @(
             'src\apprt\win32\window_overlays.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             'test\win32\pane-sidebar-hover-resync.ps1'
         )
     },
@@ -10082,6 +10124,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_cross_drop.zig',
             'src\apprt\win32\pane_sidebar_order.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: paneSidebarOrder, setPaneSidebarOrder and paneSidebarOrderLive moved out of Window.zig into this plane.
@@ -10103,6 +10147,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_menu.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             # T3467: paneSidebarCloseNow and paneSidebarCloseTab moved out of Window.zig into this plane.
@@ -10124,6 +10170,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_add.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\pane-sidebar-add.ps1'
@@ -10145,6 +10193,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar_rename.zig',
             'src\apprt\win32\pane_sidebar_search.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'src\apprt\win32\PaneView.zig',
@@ -10165,6 +10215,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_scroll.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\pane-sidebar-this-window.ps1'
@@ -10183,6 +10235,8 @@ $GuardTable = @(
             'src\apprt\win32\pane_sidebar.zig',
             'src\apprt\win32\pane_sidebar_scroll.zig',
             'src\apprt\win32\PaneSidebar.zig',
+            # T4446: the entry and group builders, header icons, layout and scrolling moved out of PaneSidebar.zig into this plane.
+            'src\apprt\win32\sidebar_entries.zig',
             # T4445: place, refresh, the roster hashing and log lines, and the all-windows order moved out of PaneSidebar.zig into this plane.
             'src\apprt\win32\sidebar_refresh.zig',
             'test\win32\pane-sidebar-scroll.ps1'
