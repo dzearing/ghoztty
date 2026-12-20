@@ -502,6 +502,36 @@ pub const yOf = sidebar_menus.yOf;
 const sidebar_wndproc = @import("sidebar_wndproc.zig");
 pub const wndProc = sidebar_wndproc.wndProc;
 
+const sidebar_lifecycle = @import("sidebar_lifecycle.zig");
+pub const debugLeaveDelayMs = sidebar_lifecycle.debugLeaveDelayMs;
+pub const tool_toggle = sidebar_lifecycle.tool_toggle;
+pub const toolItem = sidebar_lifecycle.toolItem;
+pub const toolButton = sidebar_lifecycle.toolButton;
+pub const toolHead = sidebar_lifecycle.toolHead;
+pub const tool_scope = sidebar_lifecycle.tool_scope;
+pub const tool_search = sidebar_lifecycle.tool_search;
+pub const tool_search_clear = sidebar_lifecycle.tool_search_clear;
+pub const toolClose = sidebar_lifecycle.toolClose;
+pub const toolHeadClose = sidebar_lifecycle.toolHeadClose;
+pub const toolHeadAdd = sidebar_lifecycle.toolHeadAdd;
+pub const tool_add = sidebar_lifecycle.tool_add;
+pub const tool_rail_add = sidebar_lifecycle.tool_rail_add;
+pub const toolRowRename = sidebar_lifecycle.toolRowRename;
+pub const toolHeadRename = sidebar_lifecycle.toolHeadRename;
+pub const loadRemembered = sidebar_lifecycle.loadRemembered;
+pub const saveRemembered = sidebar_lifecycle.saveRemembered;
+pub const applyStart = sidebar_lifecycle.applyStart;
+pub const userSetFlags = sidebar_lifecycle.userSetFlags;
+pub const registerOne = sidebar_lifecycle.registerOne;
+pub const registerClass = sidebar_lifecycle.registerClass;
+pub const create = sidebar_lifecycle.create;
+pub const takeShared = sidebar_lifecycle.takeShared;
+pub const catchUp = sidebar_lifecycle.catchUp;
+pub const published = sidebar_lifecycle.published;
+pub const takeScroll = sidebar_lifecycle.takeScroll;
+pub const destroy = sidebar_lifecycle.destroy;
+pub const fromHwnd = sidebar_lifecycle.fromHwnd;
+
 // (end of split modules)
 
 pub const CLASS_NAME = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyPaneSidebar");
@@ -532,56 +562,6 @@ pub const TIMER_SETTLE: usize = 7;
 pub const TIMER_LEAVE: usize = 8;
 
 /// `GHOZTTY_DEBUG_SIDEBAR_LEAVE_DELAY_MS=<n>` (debug builds, T2797): a
-/// sidebar's WM_MOUSELEAVE takes effect n ms late. A posted hover on a window
-/// the real cursor is not over is answered by a leave within a frame, so the
-/// pane tint it gives fades in and straight back out; the on-screen film
-/// (scripts\hover-tint-fade-onscreen.ps1) needs the tint held long enough to
-/// photograph the whole fade in, and then the whole fade out. 0: no knob.
-pub fn debugLeaveDelayMs() u32 {
-    if (comptime builtin.mode != .Debug) return 0;
-    const raw = std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_DEBUG_SIDEBAR_LEAVE_DELAY_MS") catch return 0;
-    defer std.heap.page_allocator.free(raw);
-    const ms = std.fmt.parseInt(u32, std.mem.trim(u8, raw, " \t\r\n"), 10) catch return 0;
-    return @min(ms, 10_000);
-}
-
-/// Tooltip tool ids: the toggle, then one per item, then one per row button.
-pub const tool_toggle: usize = 0;
-pub fn toolItem(i: usize) usize {
-    return 1 + i;
-}
-pub fn toolButton(i: usize) usize {
-    return 1 + pane_sidebar.max_items + i;
-}
-pub fn toolHead(k: usize) usize {
-    return 1 + 2 * pane_sidebar.max_items + k;
-}
-pub const tool_scope: usize = 1 + 2 * pane_sidebar.max_items + pane_sidebar.max_heads;
-pub const tool_search: usize = tool_scope + 1;
-pub const tool_search_clear: usize = tool_scope + 2;
-/// A row's hover x (T2280), after every fixed tool.
-pub fn toolClose(i: usize) usize {
-    return tool_search_clear + 1 + i;
-}
-/// A header's hover x (T2298), after the rows'.
-pub fn toolHeadClose(k: usize) usize {
-    return toolClose(pane_sidebar.max_items) + k;
-}
-/// A header's hover + (T2323), after the x's; then the header's +.
-pub fn toolHeadAdd(k: usize) usize {
-    return toolHeadClose(pane_sidebar.max_heads) + k;
-}
-pub const tool_add: usize = toolHeadAdd(pane_sidebar.max_heads);
-/// The rail's + in this window's header slot (T2324).
-pub const tool_rail_add: usize = tool_add + 1;
-/// A row's hover pencil (T2339), then a header's.
-pub fn toolRowRename(i: usize) usize {
-    return tool_rail_add + 1 + i;
-}
-pub fn toolHeadRename(k: usize) usize {
-    return toolRowRename(pane_sidebar.max_items) + k;
-}
-
 /// What new windows start from: the most recently chosen expanded and hidden
 /// flags, the way a Finder window's sidebar does (Mac `rememberForNewWindows`),
 /// and the panel width - one preference shared by every window (Mac
@@ -589,60 +569,10 @@ pub fn toolHeadRename(k: usize) usize {
 /// first window opens and written back on every user change, so it survives
 /// a restart (T1847).
 pub var remembered: sidebar_prefs.Prefs = .{};
-var remembered_loaded = false;
+pub var remembered_loaded = false;
 /// `macos-pane-sidebar` against the user's own flags (T2588): `remembered`
 /// is what every window draws, this is what the file keeps.
-var start_state: sidebar_prefs.StartState = .{};
-
-/// Read the persisted defaults into `remembered`, once per process, and
-/// start the sidebar as `macos-pane-sidebar` says. Called by `Window.init`
-/// before it seeds a window from them, so a restored window starts as
-/// configured too (Mac `applicationWillFinishLaunching`).
-pub fn loadRemembered(alloc: std.mem.Allocator, start: configpkg.Config.MacPaneSidebar) void {
-    if (remembered_loaded) return;
-    if (sidebar_prefs.load(alloc)) |p| remembered = p;
-    start_state = .init(remembered);
-    remembered_loaded = true;
-    _ = applyStart(start);
-    // The scope (T2564, Mac 8aefd0c91): all windows unless the user last left
-    // it off - every window folded, no search, as turning it on does.
-    shared.launchScope(remembered.all_windows);
-    log.info("pane sidebar scope at launch all_windows={}", .{remembered.all_windows});
-    // The all-windows list's order (T2337), kept with the shared state.
-    if (window_order.load(alloc)) |text| {
-        defer alloc.free(text);
-        var keys: [window_order.max_keys][]const u8 = undefined;
-        const n = window_order.parse(text, &keys);
-        _ = shared.setWindowOrder(alloc, keys[0..n]);
-    }
-}
-
-/// Write `remembered` back - with the user's own flags, never a forced
-/// start's (T2588). Best-effort, like every chrome preference.
-pub fn saveRemembered(alloc: std.mem.Allocator) void {
-    sidebar_prefs.save(alloc, start_state.toSave(remembered));
-}
-
-/// Start the sidebar as `macos-pane-sidebar` says (T2588, Mac
-/// `PaneSidebarSharedState.applyStart`): at launch, and on a config change
-/// only when the value changed, so a reload never undoes the user's toggles.
-/// True when the flags every window draws moved; windows then catch up.
-pub fn applyStart(start: configpkg.Config.MacPaneSidebar) bool {
-    // Before the first window there is nothing to start: `loadRemembered`
-    // applies the config it opens with.
-    if (!remembered_loaded) return false;
-    const s = std.meta.stringToEnum(sidebar_prefs.Start, @tagName(start)) orelse .remember;
-    const moved = start_state.apply(&remembered, s);
-    log.info("pane sidebar start={s} moved={} expanded={} hidden={}", .{ @tagName(s), moved, remembered.expanded, remembered.hidden });
-    return moved;
-}
-
-/// The user set the expanded and hidden flags (a toggle, a hide or show, an
-/// edge drag across the rail): theirs, so the ones that changed are kept.
-pub fn userSetFlags(alloc: std.mem.Allocator, expanded: bool, hidden: bool) void {
-    start_state.userSet(&remembered, expanded, hidden);
-    saveRemembered(alloc);
-}
+pub var start_state: sidebar_prefs.StartState = .{};
 
 /// The rest of the sidebar every window shares (T2336, Mac
 /// `PaneSidebarSharedState`): the all-windows scope, its search, the folds
@@ -1237,181 +1167,6 @@ pub fn cardReallocOn() bool {
     return card_realloc_state.?;
 }
 
-var class_registered: bool = false;
-
-fn registerOne(hinstance: ?w32.HINSTANCE, name: [*:0]const u16) bool {
-    const wc = w32.WNDCLASSEXW{
-        .cbSize = @sizeOf(w32.WNDCLASSEXW),
-        // CS_HREDRAW | CS_VREDRAW (design system §5c): the panel's rule and
-        // the cards are drawn against the window's own bounds.
-        .style = w32.CS_HREDRAW | w32.CS_VREDRAW,
-        .lpfnWndProc = &wndProc,
-        .cbClsExtra = 0,
-        .cbWndExtra = 0,
-        .hInstance = hinstance,
-        .hIcon = null,
-        .hCursor = w32.LoadCursorW(null, w32.IDC_ARROW),
-        .hbrBackground = null, // every pixel painted in WM_PAINT
-        .lpszMenuName = null,
-        .lpszClassName = name,
-        .hIconSm = null,
-    };
-    if (w32.RegisterClassExW(&wc) == 0) {
-        log.warn("pane sidebar class registration failed", .{});
-        return false;
-    }
-    return true;
-}
-
-fn registerClass(hinstance: ?w32.HINSTANCE) void {
-    if (!class_registered) class_registered = registerOne(hinstance, CLASS_NAME);
-}
-
-/// Create the sidebar as a hidden child of `parent`. Null when the window
-/// cannot be created: the window then lays its grid out without a column,
-/// which is the pre-T1828 world rather than a crash.
-pub fn create(alloc: Allocator, window: *Window, parent: w32.HWND) ?*PaneSidebar {
-    const hinstance = w32.GetModuleHandleW(null);
-    registerClass(hinstance);
-    if (!class_registered) return null;
-    const self = alloc.create(PaneSidebar) catch return null;
-    const hwnd = w32.CreateWindowExW(
-        0,
-        CLASS_NAME,
-        std.unicode.utf8ToUtf16LeStringLiteral(""),
-        w32.WS_CHILD | w32.WS_CLIPSIBLINGS,
-        0,
-        0,
-        0,
-        0,
-        parent,
-        null,
-        hinstance,
-        null,
-    ) orelse {
-        alloc.destroy(self);
-        return null;
-    };
-    self.* = .{ .hwnd = hwnd, .window = window, .alloc = alloc, .comp = child_comp.Host.init(hwnd, "pane sidebar") };
-    _ = w32.SetWindowLongPtrW(hwnd, w32.GWLP_USERDATA, @bitCast(@intFromPtr(self)));
-    // A new window's sidebar is the one every window shows (T2336).
-    self.takeShared();
-    return self;
-}
-
-// -------------------------------------------------------------------------
-// The state every window shares (T2336)
-// -------------------------------------------------------------------------
-
-/// Draw the shared state from now on: copy it into this sidebar.
-fn takeShared(self: *PaneSidebar) void {
-    self.all_windows = shared.all_windows;
-    self.search = shared.search;
-    shared_mod.copySet(self.alloc, &self.unfolded, &shared.unfolded);
-    shared_mod.copySet(self.alloc, &self.folded_this, &shared.folded_this);
-    shared_mod.copySet(self.alloc, &self.folded_projects, &shared.folded_projects);
-    self.seen_gen = shared.gen;
-}
-
-/// This sidebar's window was just activated (Mac `catchUp`, from
-/// `windowDidBecomeKey`): take whatever another window changed meanwhile,
-/// show this window's own selection again, and take up the all-windows
-/// list's scroll where the last list scrolled left it. Cheap when nothing
-/// changed.
-pub fn catchUp(self: *PaneSidebar) void {
-    const behind = shared_mod.needsCatchUp(self.seen_gen, &shared);
-    const clicked = self.clicked != null or self.clicked_window != null;
-    self.clicked = null;
-    self.clicked_window = null;
-    if (behind) {
-        const scope_was = self.all_windows;
-        self.takeShared();
-        if (self.search_focus and !self.searchShown()) self.releaseSearchFocus();
-        if (scope_was != self.all_windows) {
-            self.hover = .none;
-            self.syncHoverTint();
-        }
-        log.info("pane sidebar catch up window={d} all_windows={} search={d} unfolded={d} folded_this={d} projects={d} gen={d}", .{
-            if (self.window.hwnd) |h| @intFromPtr(h) else 0,
-            self.all_windows,
-            self.search.len,
-            self.unfolded.count(),
-            self.folded_this.count(),
-            self.folded_projects.count(),
-            self.seen_gen,
-        });
-    }
-    if (self.roster_stale) log.info("pane sidebar roster caught up window={d}", .{
-        if (self.window.hwnd) |h| @intFromPtr(h) else 0,
-    });
-    if (behind or clicked) {
-        self.signature = 0;
-        self.refresh();
-    } else if (self.roster_stale) {
-        // The hash still decides whether anything repaints.
-        self.refresh();
-    }
-    self.takeScroll();
-}
-
-/// A change made here is the shared one: take it back as this sidebar's own
-/// copy so this window does not count itself behind.
-pub fn published(self: *PaneSidebar) void {
-    self.takeShared();
-}
-
-/// The all-windows list appears or its window is activated: scroll to where
-/// the last list scrolled in this layout (Mac `PaneSidebarScrollSync`). Never
-/// called mid-scroll, so nothing moves under the pointer.
-pub fn takeScroll(self: *PaneSidebar) void {
-    if (!self.all_windows or self.mode == .hidden) return;
-    const want = shared.scrollFor(shared_mod.Surface.of(self.mode == .expanded)) orelse return;
-    if (want == self.scroll) return;
-    self.scrollTo(want);
-    log.info("pane sidebar scroll synced window={d} offset={d}", .{ if (self.window.hwnd) |h| @intFromPtr(h) else 0, self.scroll });
-}
-
-pub fn destroy(self: *PaneSidebar) void {
-    // A drag cut short by the window closing still gives the folds back.
-    self.finishItemDrag();
-    // Let go of the tint this sidebar handed out (T2278).
-    self.hover = .none;
-    self.syncHoverTint();
-    // The composition tree goes while its window is still there (T2765):
-    // layers first, then the target and the devices.
-    self.sheens.dropAll();
-    self.reorders.dropAll();
-    self.comp_fill.deinit();
-    self.list_layers.drop();
-    self.comp.deinit();
-    for (self.rim_cache.drain()) |s| s.value.destroy();
-    // Clear the back-pointer FIRST: DestroyWindow delivers messages
-    // synchronously and they must not find a half-dead object.
-    _ = w32.SetWindowLongPtrW(self.hwnd, w32.GWLP_USERDATA, 0);
-    if (self.tip) |t| _ = w32.DestroyWindow(t);
-    _ = w32.DestroyWindow(self.hwnd);
-    self.clearEntries();
-    self.entries.deinit(self.alloc);
-    self.clearGroups();
-    self.groups.deinit(self.alloc);
-    self.lines.deinit(self.alloc);
-    self.unfolded.deinit(self.alloc);
-    self.folded_this.deinit(self.alloc);
-    self.folded_projects.deinit(self.alloc);
-    if (self.xfade) |*v| v.deinit();
-    self.xfade = null;
-    if (self.column) |*v| v.deinit();
-    self.column = null;
-    self.card.release();
-    self.releaseFonts();
-    self.alloc.destroy(self);
-}
-
-pub fn fromHwnd(hwnd: w32.HWND) ?*PaneSidebar {
-    const v = w32.GetWindowLongPtrW(hwnd, w32.GWLP_USERDATA);
-    if (v == 0) return null;
-    return @ptrFromInt(@as(usize, @bitCast(v)));
-}
 
 
 
