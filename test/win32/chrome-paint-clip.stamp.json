@@ -1,13 +1,13 @@
 {
     "guard":  "chrome-paint-clip",
     "script":  "test/win32/chrome-paint-clip.ps1",
-    "generated":  "2026-12-20T02:17:05-08:00",
-    "commit":  "01051a9cbc",
+    "generated":  "2026-12-20T09:52:13-08:00",
+    "commit":  "5111272e27",
     "uncommitted":  [
                         "src/apprt/win32/chrome_comp.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/chrome_comp.zig":  "d0bdeb236539697f50719305f865b48777099edff24ef2a62e25d0d0bc505b9b",
+                  "src/apprt/win32/chrome_comp.zig":  "6ebc0ceb433d36e13833770f19e11a49516403ff93bef595be2977efbbdecda5",
                   "src/apprt/win32/paint_probe.zig":  "df44a0d7d2a1169d4696bbc1c608b22dba96fdad88073f4459f40ec30ad7b870",
                   "test/win32/chrome-paint-clip.ps1":  "3f86e020adca9258ad281e296b530f3ecc74f789f684f935826ee4c1cdad25b2"
               },

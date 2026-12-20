@@ -57,6 +57,7 @@ const builtin = @import("builtin");
 const w32 = @import("win32.zig");
 const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
+const pane_layer_z = @import("pane_layer_z.zig");
 const commit_coherence = @import("commit_coherence.zig");
 const gl_comp_present = @import("../../renderer/gl_comp_present.zig");
 const viewer_comp = @import("viewer_comp.zig");
@@ -1138,6 +1139,7 @@ pub const GlowVis = struct {
     h: i32 = 0,
     x: i32 = 0,
     y: i32 = 0,
+    front: bool = false, // the elevated drag bar, over the pane layer (T4510)
 };
 
 /// One pane card's drop shadow on the compositor (T2741): a child of the
@@ -2713,11 +2715,9 @@ pub const Host = struct {
         // before its first placement.
         const none: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
         try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_clip_rect)(vis, &none));
-        // On top of the panes, under the faces (T2777): a face covers the
-        // card it stands for whichever pane was adopted last.
-        if (self.face_root) |faces| {
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 0, faces));
-        } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, at_front, null)); // T2834: was `at_back`, under the panes before it
+        // On the panes, under the faces (T2777: a face covers its card whichever
+        // was adopted last) or a dragged bar in front (T4510); else on top (T2834).
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 0, pane_layer_z.paneRef(Obj, self.face_root, self.gutter_vis.visual, self.gutter_vis.front)));
         stage = "";
         self.pane_adopts +|= 1;
         log.info("pane visual adopted into the window tree (adopts={d})", .{self.pane_adopts});
@@ -2750,6 +2750,7 @@ pub const Host = struct {
             errdefer release(vis);
             try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, if (front) at_front else at_back, null));
             g.visual = vis;
+            g.front = front;
             g.x = std.math.minInt(i32);
             log.debug("chrome gutter visual attached", .{});
         }
@@ -2803,9 +2804,7 @@ pub const Host = struct {
         errdefer release(vis);
         const none: D2D1_RECT_F = .{ .left = 0, .top = 0, .right = 0, .bottom = 0 };
         try check(slot(*const fn (Obj, *const D2D1_RECT_F) callconv(.winapi) HRESULT, vis, slot_dcomp_visual_set_clip_rect)(vis, &none));
-        if (self.face_root) |faces| {
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 0, faces));
-        } else try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, at_front, null));
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, 0, pane_layer_z.paneRef(Obj, self.face_root, self.gutter_vis.visual, self.gutter_vis.front)));
         stage = "";
         log.info("viewer page container adopted into the window tree", .{});
         return vis;
@@ -3580,7 +3579,8 @@ pub const Host = struct {
         // with no reference is the TOP of the z-order (TRUE is the bottom,
         // which hid a face under a live pane it was blended over - T2822;
         // a fold's or an opening card's pane is hidden, so nothing showed it).
-        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, faces, at_front, null));
+        // Under a divider drag's bar in front, made before them (T4510).
+        try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, faces, 0, pane_layer_z.faceRootRef(Obj, self.gutter_vis.visual, self.gutter_vis.front)));
         self.face_root = faces;
         return faces;
     }
