@@ -1,0 +1,9 @@
+{
+  "version": "1.58.27",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Dragging a blade divider keeps its accent bar on screen in the elevated pane style." }
+      ] }
+  ]
+}
