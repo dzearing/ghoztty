@@ -387,6 +387,67 @@ pub const paintBuffered = sidebar_paint_tiles.paintBuffered;
 pub const translucentOpacity = sidebar_paint_tiles.translucentOpacity;
 pub const paintPremultiplied = sidebar_paint_tiles.paintPremultiplied;
 
+const sidebar_hover_tips = @import("sidebar_hover_tips.zig");
+pub const hitAt = sidebar_hover_tips.hitAt;
+pub const setHover = sidebar_hover_tips.setHover;
+pub const queueHoverResync = sidebar_hover_tips.queueHoverResync;
+pub const resyncHover = sidebar_hover_tips.resyncHover;
+pub const onEdgeAt = sidebar_hover_tips.onEdgeAt;
+pub const screenX = sidebar_hover_tips.screenX;
+pub const setSizeCursor = sidebar_hover_tips.setSizeCursor;
+pub const edgeBegin = sidebar_hover_tips.edgeBegin;
+pub const edgeMove = sidebar_hover_tips.edgeMove;
+pub const edgeEnd = sidebar_hover_tips.edgeEnd;
+pub const recheckEdgeHover = sidebar_hover_tips.recheckEdgeHover;
+pub const pointerOn = sidebar_hover_tips.pointerOn;
+pub const gutterDragBegin = sidebar_hover_tips.gutterDragBegin;
+pub const gutterDragMove = sidebar_hover_tips.gutterDragMove;
+pub const gutterDragEnd = sidebar_hover_tips.gutterDragEnd;
+pub const edgePointerX = sidebar_hover_tips.edgePointerX;
+pub const gutterDragging = sidebar_hover_tips.gutterDragging;
+pub const tipEnsure = sidebar_hover_tips.tipEnsure;
+pub const toolInfo = sidebar_hover_tips.toolInfo;
+pub const addTool = sidebar_hover_tips.addTool;
+pub const delTool = sidebar_hover_tips.delTool;
+pub const W = sidebar_hover_tips.W;
+pub const tip_collapse = sidebar_hover_tips.tip_collapse;
+pub const tip_expand = sidebar_hover_tips.tip_expand;
+pub const tip_too_narrow = sidebar_hover_tips.tip_too_narrow;
+pub const tip_focus = sidebar_hover_tips.tip_focus;
+pub const tip_restore = sidebar_hover_tips.tip_restore;
+pub const tip_stash_btn = sidebar_hover_tips.tip_stash_btn;
+pub const tip_restore_btn = sidebar_hover_tips.tip_restore_btn;
+pub const tip_scope_on = sidebar_hover_tips.tip_scope_on;
+pub const tip_scope_off = sidebar_hover_tips.tip_scope_off;
+pub const tip_head_this = sidebar_hover_tips.tip_head_this;
+pub const tip_head_other = sidebar_hover_tips.tip_head_other;
+pub const tip_head_project = sidebar_hover_tips.tip_head_project;
+pub const tip_head_ungrouped = sidebar_hover_tips.tip_head_ungrouped;
+pub const tip_rename_ungrouped = sidebar_hover_tips.tip_rename_ungrouped;
+pub const ungrouped_caption = sidebar_hover_tips.ungrouped_caption;
+pub const placeholder_group_name = sidebar_hover_tips.placeholder_group_name;
+pub const tip_head_this_drag = sidebar_hover_tips.tip_head_this_drag;
+pub const tip_head_other_drag = sidebar_hover_tips.tip_head_other_drag;
+pub const tip_head_project_drag = sidebar_hover_tips.tip_head_project_drag;
+pub const tip_search = sidebar_hover_tips.tip_search;
+pub const tip_search_clear = sidebar_hover_tips.tip_search_clear;
+pub const tip_close = sidebar_hover_tips.tip_close;
+pub const tip_add = sidebar_hover_tips.tip_add;
+pub const tip_new_pane = sidebar_hover_tips.tip_new_pane;
+pub const tip_rename_window = sidebar_hover_tips.tip_rename_window;
+pub const tip_rename_group = sidebar_hover_tips.tip_rename_group;
+pub const tip_rename_pane = sidebar_hover_tips.tip_rename_pane;
+pub const tip_restore_row = sidebar_hover_tips.tip_restore_row;
+pub const headAddTip = sidebar_hover_tips.headAddTip;
+pub const headCloseTip = sidebar_hover_tips.headCloseTip;
+pub const toggleTipText = sidebar_hover_tips.toggleTipText;
+pub const syncTips = sidebar_hover_tips.syncTips;
+pub const logTips = sidebar_hover_tips.logTips;
+pub const windowTileTip = sidebar_hover_tips.windowTileTip;
+pub const tileTitle = sidebar_hover_tips.tileTitle;
+pub const activate = sidebar_hover_tips.activate;
+pub const toggleScope = sidebar_hover_tips.toggleScope;
+
 // (end of split modules)
 
 pub const CLASS_NAME = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyPaneSidebar");
@@ -394,7 +455,7 @@ pub const CLASS_NAME = std.unicode.utf8ToUtf16LeStringLiteral("GhozttyPaneSideba
 /// Posted to the column when its window is activated or deactivated (T2341):
 /// ask the hover again once the windows have changed places. wParam 1 is an
 /// activation, 0 a deactivation.
-const WM_RESYNC_HOVER: u32 = w32.WM_APP + 0x41;
+pub const WM_RESYNC_HOVER: u32 = w32.WM_APP + 0x41;
 /// Debug builds: ask what a press at a client point does to activation
 /// (T2863; `test\win32\pane-sidebar-press-activate.ps1`).
 const WM_PRESS_PROBE: u32 = w32.WM_APP + 0x42;
@@ -431,39 +492,39 @@ fn debugLeaveDelayMs() u32 {
 }
 
 /// Tooltip tool ids: the toggle, then one per item, then one per row button.
-const tool_toggle: usize = 0;
-fn toolItem(i: usize) usize {
+pub const tool_toggle: usize = 0;
+pub fn toolItem(i: usize) usize {
     return 1 + i;
 }
-fn toolButton(i: usize) usize {
+pub fn toolButton(i: usize) usize {
     return 1 + pane_sidebar.max_items + i;
 }
-fn toolHead(k: usize) usize {
+pub fn toolHead(k: usize) usize {
     return 1 + 2 * pane_sidebar.max_items + k;
 }
-const tool_scope: usize = 1 + 2 * pane_sidebar.max_items + pane_sidebar.max_heads;
-const tool_search: usize = tool_scope + 1;
-const tool_search_clear: usize = tool_scope + 2;
+pub const tool_scope: usize = 1 + 2 * pane_sidebar.max_items + pane_sidebar.max_heads;
+pub const tool_search: usize = tool_scope + 1;
+pub const tool_search_clear: usize = tool_scope + 2;
 /// A row's hover x (T2280), after every fixed tool.
-fn toolClose(i: usize) usize {
+pub fn toolClose(i: usize) usize {
     return tool_search_clear + 1 + i;
 }
 /// A header's hover x (T2298), after the rows'.
-fn toolHeadClose(k: usize) usize {
+pub fn toolHeadClose(k: usize) usize {
     return toolClose(pane_sidebar.max_items) + k;
 }
 /// A header's hover + (T2323), after the x's; then the header's +.
-fn toolHeadAdd(k: usize) usize {
+pub fn toolHeadAdd(k: usize) usize {
     return toolHeadClose(pane_sidebar.max_heads) + k;
 }
-const tool_add: usize = toolHeadAdd(pane_sidebar.max_heads);
+pub const tool_add: usize = toolHeadAdd(pane_sidebar.max_heads);
 /// The rail's + in this window's header slot (T2324).
-const tool_rail_add: usize = tool_add + 1;
+pub const tool_rail_add: usize = tool_add + 1;
 /// A row's hover pencil (T2339), then a header's.
-fn toolRowRename(i: usize) usize {
+pub fn toolRowRename(i: usize) usize {
     return tool_rail_add + 1 + i;
 }
-fn toolHeadRename(k: usize) usize {
+pub fn toolHeadRename(k: usize) usize {
     return toolRowRename(pane_sidebar.max_items) + k;
 }
 
@@ -1313,552 +1374,6 @@ pub const tray_symbol_dip: f32 = 16;
 
 
 // -------------------------------------------------------------------------
-// Input
-// -------------------------------------------------------------------------
-
-pub fn hitAt(self: *PaneSidebar, x: i32, y: i32) pane_sidebar.Hit {
-    const l = self.currentLayout();
-    return pane_sidebar.hitTest(&l, x, y, self.scale);
-}
-
-pub fn setHover(self: *PaneSidebar, hit: pane_sidebar.Hit) void {
-    if (std.meta.eql(self.hover, hit)) return;
-    self.hover = hit;
-    self.syncHoverTint();
-    _ = w32.InvalidateRect(self.hwnd, null, 0);
-}
-
-/// This sidebar's window was activated or deactivated (T2341, Mac
-/// 8faf92148): ask the hover again once the windows have changed places.
-/// Posted rather than run, so the z-order the click or the switch set up has
-/// settled by the time the pointer's window is read.
-pub fn queueHoverResync(self: *PaneSidebar, activated: bool) void {
-    _ = w32.PostMessageW(self.hwnd, WM_RESYNC_HOVER, @intFromBool(activated), 0);
-}
-
-/// Re-read the hover from where the pointer really is. A row clicked through
-/// to another window brings that window forward over this one and sends no
-/// WM_MOUSELEAVE - the press held the capture, so the leave tracking was not
-/// watching - and the row kept its hover look, and its pane its tint, until
-/// the pointer next moved over the column.
-pub fn resyncHover(self: *PaneSidebar, reason: []const u8) void {
-    const held = self.item_drag != null or self.edge != null or self.thumb_drag != null;
-    var pt: w32.POINT = undefined;
-    const under = self.pointerOn() and w32.GetCursorPos_(&pt) != 0 and w32.ScreenToClient(self.hwnd, &pt) != 0;
-    const on_edge = under and self.onEdgeAt(pt.x, pt.y);
-    const there: pane_sidebar.Hit = if (under and !on_edge) self.hitAt(pt.x, pt.y) else .none;
-    const was = self.hover;
-    self.setHover(pane_sidebar.resyncedHover(self.hover, held, under, there));
-    if (!held) self.setEdgeHover(on_edge);
-    // Off the column, the next move over it arms the leave tracking afresh.
-    if (!under) self.tracking = false;
-    log.info("pane sidebar hover resync reason={s} window={d} was={s} hover={s} under={}", .{
-        reason,
-        if (self.window.hwnd) |h| @intFromPtr(h) else 0,
-        @tagName(was),
-        @tagName(self.hover),
-        under,
-    });
-}
-
-// -------------------------------------------------------------------------
-// Edge drag (T1846; Mac `PaneSidebarChrome.resizeHandle`)
-// -------------------------------------------------------------------------
-
-pub fn onEdgeAt(self: *PaneSidebar, x: i32, y: i32) bool {
-    const l = self.currentLayout();
-    return pane_sidebar.onEdgeIn(&l, x, y, self.scale, self.elevated());
-}
-
-fn screenX(hwnd: w32.HWND, x: i32, y: i32) i32 {
-    var pt = w32.POINT{ .x = x, .y = y };
-    _ = w32.ClientToScreen(hwnd, &pt);
-    return pt.x;
-}
-
-fn setSizeCursor() void {
-    _ = w32.SetCursor(w32.LoadCursorW(null, w32.IDC_SIZEWE));
-}
-
-/// The log keeps its `surface=rail` field (see `armMotion`).
-fn edgeBegin(self: *PaneSidebar, hwnd: w32.HWND, x: i32, y: i32) void {
-    self.pressed = .none;
-    const start = pane_sidebar.edgeStartDip(self.mode, self.window.pane_sidebar_width_dip);
-    self.edge = .{ .start_dip = start, .start_x = screenX(hwnd, x, y) };
-    _ = w32.SetCapture(hwnd);
-    _ = w32.InvalidateRect(self.hwnd, null, 0);
-    setSizeCursor();
-    log.info("pane sidebar edge drag start surface=rail mode={s} from={d:.0}", .{ @tagName(self.mode), start });
-}
-
-fn edgeMove(self: *PaneSidebar, hwnd: w32.HWND, x: i32, y: i32) void {
-    const d = self.edge orelse return;
-    setSizeCursor();
-    const dx = @as(f32, @floatFromInt(screenX(hwnd, x, y) - d.start_x)) / self.scale;
-    // The mode as it is NOW: a rail expanded earlier in this drag is the
-    // panel from here on, and a panel tucked earlier is the rail (T2299).
-    const drag = pane_sidebar.edgeDrag(self.mode, d.start_dip, dx) orelse return;
-    if (drag.expanded and !self.window.paneSidebarCanExpand()) return;
-    // The width first, so expanding glides the grid to it (Mac 543489bca).
-    if (drag.width) |w| if (w != self.window.pane_sidebar_width_dip) self.window.setPaneSidebarWidth(w);
-    if (drag.expanded != self.window.pane_sidebar_expanded) {
-        log.info("pane sidebar edge drag expanded={} dx={d:.0}", .{ drag.expanded, dx });
-        self.window.setPaneSidebarExpanded(drag.expanded, "edge drag");
-    }
-}
-
-/// The drag ended - released, or the capture was taken away.
-fn edgeEnd(self: *PaneSidebar) void {
-    const d = self.edge orelse return;
-    self.edge = null;
-    // The bar goes out with the drag, and the edge the pointer let go over
-    // is asked again from where it is (T2265; Mac 5e4f30144).
-    if (!d.gutter) self.recheckEdgeHover();
-    // The drag moved `remembered.width_dip` live; the file is written once,
-    // when it settles (T1847).
-    saveRemembered(self.window.app.core_app.alloc);
-    log.info("pane sidebar edge drag end expanded={} width={d:.0}", .{ self.window.pane_sidebar_expanded, self.window.pane_sidebar_width_dip });
-    self.window.paneSidebarDragEnded();
-}
-
-/// Ask again whether the pointer is on the edge, from where it is. No
-/// readable cursor (a background desktop) reads as "off it".
-fn recheckEdgeHover(self: *PaneSidebar) void {
-    var pt: w32.POINT = undefined;
-    const on = self.pointerOn() and w32.GetCursorPos_(&pt) != 0 and
-        w32.ScreenToClient(self.hwnd, &pt) != 0 and self.onEdgeAt(pt.x, pt.y);
-    self.setEdgeHover(on);
-    _ = w32.InvalidateRect(self.hwnd, null, 0);
-}
-
-/// Whether the real pointer is on the column (window regions honored).
-pub fn pointerOn(self: *PaneSidebar) bool {
-    var pt: w32.POINT = undefined;
-    if (w32.GetCursorPos_(&pt) == 0) return false;
-    return w32.WindowFromPoint(pt) == self.hwnd;
-}
-
-/// An edge drag begun in the WINDOW's gutter beside the expanded panel
-/// (T2265: the elevated style's grip, Mac `pinnedEdgeGrip`). `hwnd` is the
-/// window's, which takes the capture; the drag is the panel's own from there
-/// on.
-pub fn gutterDragBegin(self: *PaneSidebar, hwnd: w32.HWND, x: i32, y: i32) void {
-    self.edgeBegin(hwnd, x, y);
-    if (self.edge) |*d| d.gutter = true;
-}
-
-pub fn gutterDragMove(self: *PaneSidebar, hwnd: w32.HWND, x: i32, y: i32) void {
-    self.edgeMove(hwnd, x, y);
-}
-
-pub fn gutterDragEnd(self: *PaneSidebar) void {
-    self.edgeEnd();
-}
-
-/// Where the pointer is, in screen px along x, for an edge drag that has
-/// the panel at `width_dip` now (T2815): the travel the drag's composition
-/// thread measures from. Null when no edge drag is live.
-pub fn edgePointerX(self: *const PaneSidebar, width_dip: f32) ?i32 {
-    const d = self.edge orelse return null;
-    return d.start_x + @as(i32, @intFromFloat(@round((width_dip - d.start_dip) * self.scale)));
-}
-
-pub fn gutterDragging(self: *const PaneSidebar) bool {
-    return if (self.edge) |d| d.gutter else false;
-}
-
-// -------------------------------------------------------------------------
-// Tooltips (Mac `.help`)
-// -------------------------------------------------------------------------
-
-fn tipEnsure(self: *PaneSidebar) ?w32.HWND {
-    if (self.tip) |h| return h;
-    // Unowned (`tooltip_window.zig`, T1842/T1866): owned by this window, the
-    // topmost tip dragged it up the z-order on the first layout of a window
-    // opened in the background (cli-focus-policy.ps1 arm R: new window at
-    // z=6 over Ghoztty's frontmost at z=9; unowned, 5 under 4).
-    const tip = tooltip_window.create(null) orelse return null;
-    // A tile's tip is two lines (the title, then the hint): a max width is
-    // what makes the control honor the line break at all.
-    _ = w32.SendMessageW(tip, w32.TTM_SETMAXTIPWIDTH, 0, pane_sidebar.px(320, self.scale));
-    system_colors.applyControlThemeDark(tip, self.theme().dark);
-    self.tip = tip;
-    return tip;
-}
-
-fn toolInfo(hwnd: w32.HWND, id: usize, r: pane_sidebar.Rect, text: [*:0]const u16) w32.TOOLINFOW {
-    return .{
-        .cbSize = @sizeOf(w32.TOOLINFOW),
-        .uFlags = w32.TTF_SUBCLASS,
-        .hwnd = hwnd,
-        .uId = id,
-        .rect = .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom },
-        .hinst = null,
-        .lpszText = @ptrCast(@constCast(text)),
-        .lParam = 0,
-        .lpReserved = null,
-    };
-}
-
-fn addTool(tip: w32.HWND, hwnd: w32.HWND, id: usize, r: pane_sidebar.Rect, text: [*:0]const u16) void {
-    var ti = toolInfo(hwnd, id, r, text);
-    // Delete first: re-adding an existing id would leave the old rect live.
-    _ = w32.SendMessageW(tip, w32.TTM_DELTOOLW, 0, @bitCast(@intFromPtr(&ti)));
-    _ = w32.SendMessageW(tip, w32.TTM_ADDTOOLW, 0, @bitCast(@intFromPtr(&ti)));
-}
-
-fn delTool(tip: w32.HWND, hwnd: w32.HWND, id: usize) void {
-    var ti = toolInfo(hwnd, id, .{}, std.unicode.utf8ToUtf16LeStringLiteral(""));
-    _ = w32.SendMessageW(tip, w32.TTM_DELTOOLW, 0, @bitCast(@intFromPtr(&ti)));
-}
-
-const W = std.unicode.utf8ToUtf16LeStringLiteral;
-const tip_collapse = W(tips.toggleTip(true, true));
-const tip_expand = W(tips.toggleTip(false, true));
-const tip_too_narrow = W(tips.toggleTip(false, false));
-const tip_focus = W(tips.rowHint(.grid));
-const tip_restore = W(tips.rowHint(.stashed));
-const tip_stash_btn = W(tips.buttonTip(.grid));
-const tip_restore_btn = W(tips.buttonTip(.stashed));
-// Mac's `.help` strings for the all-windows scope (T1829).
-const tip_scope_on = W("Show panes from all windows");
-const tip_scope_off = W("Show only this window\u{2019}s panes");
-const tip_head_this = W("This window \u{2014} click to hide or show its panes");
-const tip_head_other = W("Raise this window");
-const tip_head_project = W("Hide or show this project\u{2019}s windows");
-// The Ungrouped header (T2524): it folds and never drags.
-const tip_head_ungrouped = W("Hide or show the ungrouped windows");
-const tip_rename_ungrouped = W("Name these windows as a group");
-pub const ungrouped_caption = W("UNGROUPED");
-const placeholder_group_name = W("Group name");
-// In the all-windows list a header also drags (T2337, Mac's help text).
-const tip_head_this_drag = W("This window \u{2014} drag to reorder");
-const tip_head_other_drag = W("Raise this window \u{2014} drag to reorder");
-const tip_head_project_drag = W("Hide or show this project\u{2019}s windows \u{2014} drag to reorder");
-const tip_search = W("Search windows and panes \u{2014} every word must match");
-const tip_search_clear = W("Clear search");
-const tip_close = W(row_menu.close_tip);
-const tip_add = W(add_rules.new_window_tip);
-const tip_new_pane = W(add_rules.new_pane_tip);
-const tip_rename_window = W(rename_rules.tip(.window));
-const tip_rename_group = W(rename_rules.tip(.project));
-const tip_rename_pane = W(rename_rules.tip(.pane));
-const tip_restore_row = W(tips.stashed_row_tip);
-
-/// A header x's tip (Mac's `.help`): "Close window", or a project's "Close
-/// its N windows".
-/// A header +'s tip: a window's "New pane", a project's "New window in
-/// <project>".
-fn headAddTip(self: *PaneSidebar, k: usize, hd: pane_sidebar.Head) [*:0]const u16 {
-    const buf = &self.head_add_tip_text[k];
-    var pb: [name_cap]u8 = undefined;
-    var nb: [name_cap + 16]u8 = undefined;
-    const text8 = if (hd.kind == .window) add_rules.new_pane_tip else if (self.headProject(hd, &pb)) |project|
-        add_rules.projectAddTip(project, &nb)
-    else
-        add_rules.new_window_tip;
-    const n = std.unicode.utf8ToUtf16Le(buf[0 .. buf.len - 1], text8[0..@min(text8.len, buf.len - 1)]) catch 0;
-    buf[n] = 0;
-    return buf[0..n :0];
-}
-
-fn headCloseTip(self: *PaneSidebar, k: usize, hd: pane_sidebar.Head) [*:0]const u16 {
-    const buf = &self.head_tip_text[k];
-    var nb: [40]u8 = undefined;
-    const text8 = if (hd.kind == .window) row_menu.close_window_tip else row_menu.projectCloseTip(if (hd.index < self.groups.items.len) self.groups.items[hd.index].project_size else 0, &nb);
-    const n = std.unicode.utf8ToUtf16Le(buf[0 .. buf.len - 1], text8) catch 0;
-    buf[n] = 0;
-    return buf[0..n :0];
-}
-
-/// The toggle's tip: what a click does, or why it does nothing.
-fn toggleTipText(self: *const PaneSidebar) [*:0]const u16 {
-    if (self.mode == .expanded) return tip_collapse;
-    return if (self.can_expand) tip_expand else tip_too_narrow;
-}
-
-/// Bring the tools in line with the layout. Idempotent; cheap enough for
-/// every place/refresh (a handful of tool messages).
-pub fn syncTips(self: *PaneSidebar) void {
-    const tip = self.tipEnsure() orelse return;
-    const hwnd = self.hwnd;
-    // How many rows and tiles got a tip because they are in view (T1878):
-    // a scrolled-away row has none. Logged ahead of the counts.
-    var in_view: usize = 0;
-    const live = self.mode != .hidden;
-    const l = self.currentLayout();
-    const n = if (live) @min(l.count, self.entries.items.len) else 0;
-    // Drop the tools of rows and heads that are gone.
-    if (self.tip_items > n) for (n..self.tip_items) |i| {
-        delTool(tip, hwnd, toolItem(i));
-        delTool(tip, hwnd, toolButton(i));
-        delTool(tip, hwnd, toolClose(i));
-        delTool(tip, hwnd, toolRowRename(i));
-    };
-    const nh = if (live) l.head_count else 0;
-    if (self.tip_heads > nh) for (nh..self.tip_heads) |k| {
-        delTool(tip, hwnd, toolHead(k));
-        delTool(tip, hwnd, toolHeadClose(k));
-        delTool(tip, hwnd, toolHeadAdd(k));
-        delTool(tip, hwnd, toolHeadRename(k));
-    };
-    self.tip_heads = nh;
-    // The search field (T1877, Mac's `.toolTip` and "Clear search"):
-    // the field's tip stops short of the clear button, so the two
-    // never claim the same point.
-    if (live and l.search.width() > 0) {
-        var field = l.search;
-        if (l.search_text) {
-            field.right = l.search_clear.left;
-            addTool(tip, hwnd, tool_search_clear, l.search_clear, tip_search_clear);
-        } else delTool(tip, hwnd, tool_search_clear);
-        addTool(tip, hwnd, tool_search, field, tip_search);
-    } else {
-        delTool(tip, hwnd, tool_search);
-        delTool(tip, hwnd, tool_search_clear);
-    }
-    // The rail's + (T2324, T2407), while its slot is in view: "New pane" in
-    // Panes, "New window" in all windows.
-    const rail_add = if (live) scroll_mod.visible(&l, l.rail_add) else pane_sidebar.Rect{};
-    const rail_tip = switch (add_rules.railAdd(self.all_windows)) {
-        .new_window => tip_add,
-        .new_pane => tip_new_pane,
-    };
-    if (rail_add.height() > 0) addTool(tip, hwnd, tool_rail_add, rail_add, rail_tip) else delTool(tip, hwnd, tool_rail_add);
-    if (!live) {
-        delTool(tip, hwnd, tool_toggle);
-        delTool(tip, hwnd, tool_scope);
-        delTool(tip, hwnd, tool_add);
-    } else {
-        addTool(tip, hwnd, tool_toggle, l.toggle, self.toggleTipText());
-        const rows = l.mode == .expanded;
-        if (rows) {
-            addTool(tip, hwnd, tool_scope, l.scope, if (self.all_windows) tip_scope_off else tip_scope_on);
-            addTool(tip, hwnd, tool_add, l.add, tip_add);
-        } else {
-            delTool(tip, hwnd, tool_scope);
-            delTool(tip, hwnd, tool_add);
-        }
-        for (l.heads[0..nh], 0..) |hd, k| {
-            const own = hd.index < self.groups.items.len and self.groups.items[hd.index].own;
-            const drags = self.all_windows and rows;
-            const text = if (self.isUngroupedHead(hd))
-                tip_head_ungrouped
-            else if (hd.kind == .project)
-                (if (drags) tip_head_project_drag else tip_head_project)
-            else if (own)
-                (if (drags) tip_head_this_drag else tip_head_this)
-            else if (drags) tip_head_other_drag else tip_head_other;
-            // Only the part of a head in view tips (T1878).
-            const v = scroll_mod.visible(&l, hd.rect);
-            if (v.height() > 0) addTool(tip, hwnd, toolHead(k), v, text) else delTool(tip, hwnd, toolHead(k));
-            const x = if (rows) scroll_mod.visible(&l, l.headClose(k, self.scale)) else pane_sidebar.Rect{};
-            if (x.height() > 0) {
-                addTool(tip, hwnd, toolHeadClose(k), x, self.headCloseTip(k, hd));
-            } else delTool(tip, hwnd, toolHeadClose(k));
-            const a = if (rows) scroll_mod.visible(&l, l.headAdd(k, self.scale)) else pane_sidebar.Rect{};
-            if (a.height() > 0) {
-                addTool(tip, hwnd, toolHeadAdd(k), a, self.headAddTip(k, hd));
-            } else delTool(tip, hwnd, toolHeadAdd(k));
-            const pr = if (rows) scroll_mod.visible(&l, l.headRename(k, self.scale)) else pane_sidebar.Rect{};
-            if (pr.height() > 0) {
-                addTool(tip, hwnd, toolHeadRename(k), pr, if (self.isUngroupedHead(hd)) tip_rename_ungrouped else if (hd.kind == .project) tip_rename_group else tip_rename_window);
-            } else delTool(tip, hwnd, toolHeadRename(k));
-        }
-        for (self.entries.items[0..n], 0..) |e, i| {
-            if (!l.shown(i) or scroll_mod.visible(&l, l.items[i]).height() <= 0) {
-                // Folded away, or scrolled out of view (T1878): no
-                // row on screen, so no tip.
-                delTool(tip, hwnd, toolItem(i));
-                delTool(tip, hwnd, toolButton(i));
-                delTool(tip, hwnd, toolClose(i));
-                delTool(tip, hwnd, toolRowRename(i));
-                continue;
-            }
-            if (rows) {
-                // Only this window's stashed rows can swap (T1845).
-                const row_tip = if (e.section != .stashed) tip_focus else if (e.own) tip_restore_row else tip_restore;
-                addTool(tip, hwnd, toolItem(i), scroll_mod.visible(&l, l.items[i]), row_tip);
-                in_view += 1;
-                const btn_tip = if (e.section == .stashed) tip_restore_btn else tip_stash_btn;
-                const b = scroll_mod.visible(&l, l.rowButton(i, self.scale));
-                if (b.height() > 0) addTool(tip, hwnd, toolButton(i), b, btn_tip) else delTool(tip, hwnd, toolButton(i));
-                const x = scroll_mod.visible(&l, l.rowClose(i, self.scale));
-                if (x.height() > 0) addTool(tip, hwnd, toolClose(i), x, tip_close) else delTool(tip, hwnd, toolClose(i));
-                const pr = scroll_mod.visible(&l, l.rowRename(i, self.scale));
-                if (pr.height() > 0) addTool(tip, hwnd, toolRowRename(i), pr, tip_rename_pane) else delTool(tip, hwnd, toolRowRename(i));
-            } else {
-                // Another window's tile names its window too (Mac: "in
-                // the mini rail ... the hover label names the window").
-                var named: [tips.tip_cap]u16 = undefined;
-                const len = if (self.tileGroup(i)) |g|
-                    self.windowTileTip(g, &self.tip_text[i])
-                else
-                    tips.tileTip(&self.tip_text[i], self.tileTitle(e, &named), e.section);
-                addTool(tip, hwnd, toolItem(i), scroll_mod.visible(&l, l.items[i]), self.tip_text[i][0..len :0]);
-                in_view += 1;
-                delTool(tip, hwnd, toolButton(i));
-                delTool(tip, hwnd, toolClose(i));
-            }
-        }
-    }
-    self.tip_items = n;
-    // The line keeps its two-surface shape (`view=<rail>,<card>`,
-    // `rail=<n>`): the hover-open card was the second surface until
-    // T2289, and the scripts read the line as it was. The toggle's
-    // tip text rides at the end, so a script can tell a disabled
-    // rail button from an enabled one.
-    var full: [300]u8 = undefined;
-    const toggle8 = if (self.mode == .expanded) tips.toggleTip(true, true) else tips.toggleTip(false, self.can_expand);
-    const counts = std.fmt.bufPrint(&full, " view={d},0 rail={d} toggle=\"{s}\"", .{ in_view, if (live) n + 1 else 0, toggle8 }) catch "";
-    self.logTips(counts);
-}
-
-/// The tooltip set, once per CHANGE, for the acceptance script: tools are
-/// windows of comctl32's that a background desktop can never show, so what is
-/// scored is that every tile, row and the toggle got one.
-fn logTips(self: *PaneSidebar, counts: []const u8) void {
-    // The first tile's text, so the script can check it names the pane. Part
-    // of what is compared: the same counts in another mode is another set.
-    var first: [tips.tip_cap * 3]u8 = undefined;
-    var first_len: usize = 0;
-    if (self.mode == .mini and self.tip_items > 0) {
-        const t = std.mem.sliceTo(&self.tip_text[0], 0);
-        first_len = std.unicode.utf16LeToUtf8(&first, t) catch 0;
-        for (first[0..first_len]) |*ch| if (ch.* == 0x0A) {
-            ch.* = '|';
-        };
-    }
-    var buf: [tips.tip_cap * 3 + 256]u8 = undefined;
-    const line = std.fmt.bufPrint(&buf, "{s} mode={s} tile0={s}", .{ counts, @tagName(self.mode), first[0..first_len] }) catch counts;
-    const key = line[0..@min(line.len, self.tip_log.len)];
-    if (key.len == self.tip_log_len and std.mem.eql(u8, self.tip_log[0..self.tip_log_len], key)) return;
-    @memcpy(self.tip_log[0..key.len], key);
-    self.tip_log_len = key.len;
-    log.debug("pane sidebar tips{s}", .{line});
-}
-
-/// A window tile's tip (T2445, Mac `PaneSidebarWindowTile.help`): the
-/// window's full title - `<project>: <name>` too, since the rail has no group
-/// headers to say the project.
-fn windowTileTip(self: *const PaneSidebar, g: Group, out: *[tips.tip_cap]u16) usize {
-    _ = self;
-    var nb: [name_cap]u8 = undefined;
-    const name = groupName(g.window, g.tab, &nb);
-    // Whole, then cut to fit: the last unit is the terminator.
-    var cut = @min(name.len, name_cap);
-    while (cut > 0 and cut < name.len and name[cut] & 0xC0 == 0x80) cut -= 1;
-    var wide: [name_cap]u16 = undefined;
-    const all = std.unicode.utf8ToUtf16Le(&wide, name[0..cut]) catch 0;
-    const n = @min(all, tips.tip_cap - 1);
-    @memcpy(out[0..n], wide[0..n]);
-    out[n] = 0;
-    return n;
-}
-
-/// A rail tile's tip title: the pane's, and for another window's pane also
-/// " \u{2014} <window>".
-fn tileTitle(self: *const PaneSidebar, e: Entry, buf: *[tips.tip_cap]u16) []const u16 {
-    if (e.own or e.group >= self.groups.items.len) return e.title;
-    const label = self.groups.items[e.group].label;
-    const sep = std.unicode.utf8ToUtf16LeStringLiteral(" \u{2014} ");
-    var n: usize = 0;
-    for ([_][]const u16{ e.title, sep, label }) |part| {
-        const take = @min(part.len, buf.len - n);
-        @memcpy(buf[n .. n + take], part[0..take]);
-        n += take;
-    }
-    return buf[0..n];
-}
-
-/// `alt`: Alt was down on the click (Mac's Option-click swap, T1845).
-fn activate(self: *PaneSidebar, hit: pane_sidebar.Hit, alt: bool) void {
-    switch (hit) {
-        .none => {},
-        // A disabled rail toggle (a window too narrow for the panel) takes
-        // the click and does nothing, as Mac's `.disabled` button does.
-        .toggle => if (self.toggleEnabled()) self.window.setPaneSidebarExpanded(self.mode != .expanded, if (self.mode == .expanded) "header button" else "rail button"),
-        .scope => self.toggleScope(),
-        // The header's + (T2323): Ctrl+Shift+N from this window.
-        .add => self.window.app.newWindowFromSidebar(self.window, null),
-        .search => self.focusSearch(),
-        .search_clear => {
-            log.info("pane sidebar search cleared by button", .{});
-            self.searchEdited(self.search.clear());
-        },
-        .item => |i| {
-            if (i >= self.entries.items.len) return;
-            // A window's rail tile raises its window (T2445, Mac
-            // `PaneSidebarWindowTile`), selected here at once while it
-            // comes forward; this window's own does nothing more.
-            if (self.tileGroup(i)) |g| return self.raiseTile(g);
-            const e = self.entries.items[i];
-            switch (row_menu.clickVerb(e.section, e.own, alt)) {
-                .focus, .restore => self.window.paneSidebarActivate(e.pane),
-                .exchange => self.window.paneSidebarExchange(e.pane),
-                .reveal => self.focusForeign(e),
-            }
-        },
-        .item_button => |i| {
-            if (i >= self.entries.items.len) return;
-            const e = self.entries.items[i];
-            // Only this window's rows have one (`rowOffersStash`).
-            if (row_menu.rowOffersStash(e.own)) self.window.paneSidebarToggleStash(e.pane);
-        },
-        // The x (T2280, T2298): close the pane, in this window or another,
-        // asking nothing and taking no focus. That can close this very
-        // window (its last pane), so nothing here is touched after.
-        .item_close => |i| {
-            if (i >= self.entries.items.len) return;
-            const e = self.entries.items[i];
-            const w = self.rowWindow(e) orelse return;
-            return w.paneSidebarCloseNow(e.pane);
-        },
-        .head, .head_fold => |k| self.activateHead(k, std.meta.activeTag(hit) == .head_fold),
-        .head_close => |k| self.closeHead(k),
-        .head_add => |k| self.addFromHead(k),
-        // The pencils (T2339): the name turns into a field.
-        .item_rename => |i| self.beginRenamePane(i),
-        .head_rename => |k| self.beginRenameHead(k),
-        // The rail's + follows the scope (T2324, T2407): this window's
-        // header's own + in Panes, the panel header's in all windows.
-        .rail_add => switch (add_rules.railAdd(self.all_windows)) {
-            .new_window => self.window.app.newWindowFromSidebar(self.window, null),
-            .new_pane => if (self.groups.items.len > 0) self.addPaneIn(self.groups.items[0]),
-        },
-    }
-}
-
-/// The all-windows switch (T1829). The scope itself persists (T2564, Mac
-/// `PaneSidebarShowsAllWindows`); its search and folds do not. Each look
-/// starts from the default folds (T1924): this window open, every other
-/// folded. Project folds survive a round trip, as Mac's do.
-fn toggleScope(self: *PaneSidebar) void {
-    // Started before the switch, so the paint the refresh below brings is
-    // already the transition's first frame rather than the new list.
-    self.startTransition(self.snapshot(.{ .scope = !self.all_windows }));
-    // The list the field sat in is going: what was typed is kept (T2339).
-    if (self.rename != null) self.endRename(true, "scope");
-    // One switch for every window (T2336). On folds every window to its row,
-    // this one included (T2408, Mac 7e2d0a9da); off, the search belongs to the scope (Mac clears
-    // the filter with it): the field is gone, so its query and its caret go
-    // too - and so do the window folds the user flipped.
-    _ = shared.setAllWindows(!self.all_windows);
-    remembered.all_windows = shared.all_windows;
-    saveRemembered(self.alloc);
-    self.published();
-    self.hover = .none;
-    self.syncHoverTint();
-    self.signature = 0;
-    if (!self.all_windows) {
-        if (self.search_focus) self.releaseSearchFocus();
-    }
-    log.info("pane sidebar scope all_windows={}", .{self.all_windows});
-    self.refresh();
-    self.takeScroll();
-}
-
-// -------------------------------------------------------------------------
 // The all-windows search field (T1877)
 // -------------------------------------------------------------------------
 
@@ -1873,7 +1388,7 @@ pub fn searchShown(self: *const PaneSidebar) bool {
 /// SetFocus from inside a click. A click that did not activate the window
 /// (another app in front) brings it forward first, or the keys would go to
 /// that app.
-fn focusSearch(self: *PaneSidebar) void {
+pub fn focusSearch(self: *PaneSidebar) void {
     if (!self.searchShown()) return;
     if (w32.GetAncestor(self.hwnd, w32.GA_ROOT)) |root| {
         if (!w32.windowIsActive(root)) _ = w32.SetForegroundWindow(root);
@@ -1897,7 +1412,7 @@ pub fn releaseSearchFocus(self: *PaneSidebar) void {
 
 /// The query or the caret changed: re-filter when the text did, repaint
 /// either way.
-fn searchEdited(self: *PaneSidebar, text_changed: bool) void {
+pub fn searchEdited(self: *PaneSidebar, text_changed: bool) void {
     // The query is every window's (T2336); the others take it when they
     // are next activated.
     shared.search = self.search;
@@ -1976,7 +1491,7 @@ fn pasteSearch(self: *PaneSidebar) void {
 // -------------------------------------------------------------------------
 
 /// A terminal row's pencil: the field opens on the name the row shows.
-fn beginRenamePane(self: *PaneSidebar, i: usize) void {
+pub fn beginRenamePane(self: *PaneSidebar, i: usize) void {
     if (i >= self.entries.items.len) return;
     const e = self.entries.items[i];
     if (!rename_rules.offersPencil(.pane, e.viewer)) return;
@@ -1988,7 +1503,7 @@ fn beginRenamePane(self: *PaneSidebar, i: usize) void {
 /// A header's pencil: a window's field opens on its own name - a grouped
 /// one's without its `<project>: ` (T2525) - and a project's on the project
 /// as its titles spell it.
-fn beginRenameHead(self: *PaneSidebar, k: usize) void {
+pub fn beginRenameHead(self: *PaneSidebar, k: usize) void {
     const l = self.currentLayout();
     if (k >= l.head_count) return;
     const hd = l.heads[k];
@@ -2439,7 +1954,7 @@ fn fitUtf8(s: []const u8, room: usize) usize {
 
 /// The window an entry's pane lives in, if it is still open: this sidebar's
 /// own, or - for another window's row - that one, asked about first.
-fn rowWindow(self: *PaneSidebar, e: Entry) ?*Window {
+pub fn rowWindow(self: *PaneSidebar, e: Entry) ?*Window {
     if (e.own) return self.window;
     if (!self.window.app.hasWindow(e.window)) return null;
     return e.window;
@@ -2594,7 +2109,7 @@ fn appendMenuText(menu: w32.HMENU, flags: u32, id: usize, text: []const u8) void
 /// A header click: a project header folds its windows; a window header's
 /// chevron - or THIS window's header anywhere - folds its panes; another
 /// window's header raises that window (Mac `PaneSidebarWindowHeader`).
-fn activateHead(self: *PaneSidebar, k: usize, fold: bool) void {
+pub fn activateHead(self: *PaneSidebar, k: usize, fold: bool) void {
     const l = self.currentLayout();
     if (k >= l.head_count) return;
     const hd = l.heads[k];
@@ -2625,7 +2140,7 @@ fn activateHead(self: *PaneSidebar, k: usize, fold: bool) void {
 /// roster, and one of them may be this sidebar's own window. The closes
 /// themselves run on the next loop turn (`App.closeTabsQuietly`), so a window
 /// can close itself from its own sidebar.
-fn closeHead(self: *PaneSidebar, k: usize) void {
+pub fn closeHead(self: *PaneSidebar, k: usize) void {
     const l = self.currentLayout();
     if (k >= l.head_count) return;
     const hd = l.heads[k];
@@ -2666,7 +2181,7 @@ fn closeHead(self: *PaneSidebar, k: usize) void {
 /// quick clicks never share one. A window's raises that window and splits
 /// its focused pane the way the user last split one by hand. Both take focus,
 /// as Ctrl+Shift+N / a split keybind would.
-fn addFromHead(self: *PaneSidebar, k: usize) void {
+pub fn addFromHead(self: *PaneSidebar, k: usize) void {
     const l = self.currentLayout();
     if (k >= l.head_count) return;
     const hd = l.heads[k];
@@ -2702,7 +2217,7 @@ fn addFromHead(self: *PaneSidebar, k: usize) void {
 
 /// A window's + - its header's, or the rail's slot (T2324): raise the window
 /// and split its focused pane the way the user last split one by hand.
-fn addPaneIn(self: *PaneSidebar, g: Group) void {
+pub fn addPaneIn(self: *PaneSidebar, g: Group) void {
     if (!self.window.app.hasWindow(g.window)) return;
     const dir = add_rules.split_memory.last;
     log.info("pane sidebar add pane dir={s}", .{@tagName(dir)});
@@ -2714,7 +2229,7 @@ fn addPaneIn(self: *PaneSidebar, g: Group) void {
 
 /// A project head's project as the window title spells it (the header shows
 /// it upper-cased): read again from its first window's name.
-fn headProject(self: *const PaneSidebar, hd: pane_sidebar.Head, buf: *[name_cap]u8) ?[]const u8 {
+pub fn headProject(self: *const PaneSidebar, hd: pane_sidebar.Head, buf: *[name_cap]u8) ?[]const u8 {
     if (hd.kind != .project or hd.index >= self.groups.items.len) return null;
     const g = self.groups.items[hd.index];
     if (!self.window.app.hasWindow(g.window) or g.tab >= g.window.tab_count) return null;
@@ -2742,7 +2257,7 @@ fn toggleFold(self: *PaneSidebar, kind: enum { project, window }, key: u64) void
 /// Raise another window and show the tab the group is (`ghoztty://focus`'s
 /// own verb, `IpcHandlers.focusTarget`). The tab is found again by its
 /// identity: tabs reorder, and the window may have closed since the refresh.
-fn raiseTile(self: *PaneSidebar, g: Group) void {
+pub fn raiseTile(self: *PaneSidebar, g: Group) void {
     log.info("pane sidebar window tile click own={}", .{g.own});
     if (g.own) return;
     self.clicked_window = g.key;
@@ -2767,7 +2282,7 @@ fn raiseGroup(self: *PaneSidebar, g: Group) void {
 /// Another window's row: raise that window and focus the pane - restoring it
 /// there if it is stashed, selecting its tab if it is in the background - the
 /// same verb as `ghoztty://focus` (Mac `IPCServer.focusTarget`).
-fn focusForeign(self: *PaneSidebar, e: Entry) void {
+pub fn focusForeign(self: *PaneSidebar, e: Entry) void {
     if (!self.window.app.hasWindow(e.window)) return;
     if (e.window.tabIndexOfPane(e.pane) == null) return;
     log.info("pane sidebar focus other window section={s}", .{@tagName(e.section)});
