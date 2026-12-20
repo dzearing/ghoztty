@@ -1,18 +1,19 @@
 {
     "guard":  "pane-sidebar-elevated",
     "script":  "test/win32/pane-sidebar-elevated.ps1",
-    "generated":  "2026-12-19T19:32:20-08:00",
-    "commit":  "34d6a95b77",
+    "generated":  "2026-12-19T20:19:25-08:00",
+    "commit":  "fda15c524c",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_entries.zig"
+                        "src/apprt/win32/sidebar_drop_paint.zig"
                     ],
     "files":  {
                   "src/apprt/win32/banner_card.zig":  "9697c5e10f7cbd77852c8d9318f8f1e65bffb6e934d6c8a673ccefc4ae5cb53f",
                   "src/apprt/win32/chrome_comp.zig":  "80c18ef9a9828493baec9bc506d1a5712f9425ca614396972493010f5e576cc0",
                   "src/apprt/win32/pane_sidebar.zig":  "59fa4fb055b4174a1c795b6802426f3a1592bbddef4e1942cd71c06f3fdd5450",
                   "src/apprt/win32/PaneDesk.zig":  "37d6dd5cf16cc73d3710d435ed9fd403803afa4fa8545c9c3c5081bf2bda7374",
-                  "src/apprt/win32/PaneSidebar.zig":  "170b46ff4974d1364be47bc0d584907a66edc29893154891f67aee39e6660936",
+                  "src/apprt/win32/PaneSidebar.zig":  "569c86d747987319e8ac8e722558e36a0ad6c67c47832fb612adc4628852b6e2",
+                  "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
                   "src/apprt/win32/sidebar_entries.zig":  "b02eb471a8911ca83c19f81804714f28d3d9feaa08ccc8cb09a5098d22ae063c",
                   "test/win32/pane-sidebar-elevated.ps1":  "64bfa46e8237a7b0af928f99ccc24d0e3e0e0164050f179c709c35f8e2930852"
               },
