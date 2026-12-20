@@ -1023,3 +1023,12 @@ as the digest that showed them.
 - Hover a process number to act on it (a printed pid gets a hover card naming the program, with End and Show in Task Manager)
 - Type a character by its name (a chord opens a search box: "degree", "em dash", "arrow right" types the character)
 - Making a pane wider never stalls on old history (new angle on typing never waiting for a resize: visible screen re-wraps first, scrollback in the background)
+
+## 2026-12-20
+
+- Tell me when the output says it (a per-pane watch word; a matching line lights the pane header and flashes the taskbar button)
+- A timer on a pane (remind me in N minutes from the pane header; the header counts down, then the pane flashes)
+- Hold the picture, not the program (new angle on the Ctrl+S notice: a key freezes what the pane shows while the program keeps running; release catches up)
+- File names in a listing act like links (new angle on dragging a path out: names printed by dir or ls get Open, Show in Explorer, Copy full path)
+- Hear the result from across the room (a chord or per-pane setting reads a finished command's last lines aloud through Windows speech)
+- Restored windows show their last picture at once (new angle on a workspace keeping its last picture: restored panes show their last frame while sessions reattach)
