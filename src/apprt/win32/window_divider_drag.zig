@@ -21,6 +21,7 @@ const commit_coherence = @import("commit_coherence.zig");
 const lab_plant = @import("lab_plant.zig");
 const chrome_fanout = @import("chrome_fanout.zig");
 const pane_floor = @import("pane_floor.zig");
+const gutter_bar = @import("gutter_bar.zig");
 
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
 const MAX_DRAG_NODES = Window.MAX_DRAG_NODES;
@@ -915,13 +916,35 @@ pub fn dividerGutterVisualOn() bool {
     return v;
 }
 
+var divider_bar_visual_state: ?bool = null;
+
+/// T4440: in the elevated style the dragged gutter's accent bar goes up as
+/// its own visual over the panes (`placeDragGutter`); `GHOZTTY_DIVIDER_BAR_VISUAL=0`
+/// leaves it to the desk, for a night film to score both ways. Read once.
+pub fn dividerBarVisualOn() bool {
+    if (divider_bar_visual_state) |v| return v;
+    const v = if (std.process.getEnvVarOwned(std.heap.page_allocator, "GHOZTTY_DIVIDER_BAR_VISUAL")) |s| blk: {
+        defer std.heap.page_allocator.free(s);
+        break :blk !chrome_comp.knobOff(s);
+    } else |_| true;
+    divider_bar_visual_state = v;
+    return v;
+}
+
 /// The dragged gutter `g` up as its own visual (T4294), drawn as the desk
 /// draws it, in the batch `preplaceDragVisuals` commits with the pane visuals,
 /// and its model for the drag thread: both edges ride the pointer, so the
 /// thread slides it whole with the panes it divides. Null - and the desk
-/// draws the gutter, as before - with the knob off, in the elevated style
-/// (whose gap is the desk itself), with a viewer on show (a host window still
-/// moves at the pass, T4300), or when the visual cannot go up.
+/// draws the gutter, as before - with the knob off, with a viewer on show (a
+/// host window still moves at the pass, T4300), or when the visual cannot go
+/// up.
+///
+/// The elevated style's gap is the desk itself, so there only the bar goes
+/// up (T4440): premultiplied, transparent round it, at the FRONT of the pane
+/// layer, clipped to the gap. Filmed 2026-12-19/20, a blade fold's divider
+/// drag showed frames with both panes at their new place and no bar in the
+/// body: a pane's new-size present covered the old bar before the desk
+/// commit drew the new one. Over the panes, no early present can cover it.
 ///
 /// Before this the panes rode the thread and the window pass's preplace
 /// commit while the gutter's line and bar waited for the desk paint after the
@@ -930,14 +953,18 @@ pub fn dividerGutterVisualOn() bool {
 /// showing through a grown pane's not-yet-presented strip.
 pub fn placeDragGutter(self: *Window, host: *chrome_comp.Host, g: pane_stack_grid.PxRect, axis: comp_drag.Axis) ?CompDragThread.Pane {
     if (!dividerGutterVisualOn() or !host.gutterAvailable()) return null;
-    if (self.paneStyle() != .flat or self.anyViewerShown()) return null;
+    if (self.anyViewerShown()) return null;
+    const elevated = self.paneStyle() == .elevated;
+    if (elevated and !dividerBarVisualOn()) return null;
     const r = winRect(g);
     const w = r.right - r.left;
     const h = r.bottom - r.top;
     if (w <= 0 or h <= 0) return null;
-    const px = self.renderDragGutter(r) orelse return null;
+    const px = (if (elevated) self.renderDragBar(r) else self.renderDragGutter(r)) orelse return null;
     defer self.app.core_app.alloc.free(px);
-    const vis = host.gutterUpload(px, r.left, r.top, w, h) catch return null;
+    const vis = host.gutterUpload(px, r.left, r.top, w, h, elevated) catch return null;
+    // Up again before the desk took a handed-back bar down: it stays.
+    self.drag_bar_hide_pending = false;
     if (self.drag_gutter_handle == null) log.debug("divider gutter visual up at {d},{d} {d}x{d}", .{ r.left, r.top, w, h });
     self.drag_gutter_handle = self.drag_split_handle;
     return CompDragThread.pane(vis, null, null, 0, 0, .{
@@ -1003,12 +1030,50 @@ pub fn renderDragGutter(self: *Window, r: w32.RECT) ?[]u32 {
     return out;
 }
 
+/// The elevated style's dragged bar (T4440) over gutter `r` (client px), as
+/// the desk lays it: premultiplied, transparent wherever the bar and its glow
+/// are not, into a buffer the caller frees. Null without a bar on show.
+pub fn renderDragBar(self: *Window, r: w32.RECT) ?[]u32 {
+    var grid = self.stackGrid() orelse return null;
+    defer grid.deinit();
+    const lit = self.litGutterBar(&grid) orelse return null;
+    const w: usize = @intCast(r.right - r.left);
+    const h: usize = @intCast(r.bottom - r.top);
+    const out = self.app.core_app.alloc.alloc(u32, w * h) catch return null;
+    gutter_bar.paintPremultiplied(out, w, h, .{
+        .left = lit.core.left - r.left,
+        .top = lit.core.top - r.top,
+        .right = lit.core.right - r.left,
+        .bottom = lit.core.bottom - r.top,
+    }, lit.color, self.scale, lit.strength);
+    return out;
+}
+
 /// Hand the dragged gutter back to the desk (T4294): the desk paints it with
 /// its line again first, under the visual, and only then does the visual go,
 /// so no frame shows the gutter plain. A no-op when none is up.
 pub fn dropDragGutter(self: *Window) void {
     const handle = self.drag_gutter_handle orelse return;
     self.drag_gutter_handle = null;
+    // The elevated bar (T4440) waits for the desk paint that draws it again
+    // (`finishDragBarHide`): taken down here, the hide's commit reached the
+    // screen a frame before the desk's, a frame with no bar at all (filmed
+    // 2026-12-20, f102 of 014425-base_1).
+    if (self.paneStyle() == .elevated) {
+        self.drag_bar_hide_pending = true;
+        // Where the visual stands, so a desk paint comes even when the
+        // divider folded away and `refreshDividerBand` finds no band.
+        if (self.hwnd) |hw| if (self.chrome_host) |*h| {
+            const g = h.gutter_vis;
+            if (g.visual != null) {
+                var r = Window.gutterBarReach(.{ .left = g.x, .top = g.y, .right = g.x + g.w, .bottom = g.y + g.h }, self.scale);
+                _ = w32.InvalidateRect(hw, &r, 0);
+            }
+        };
+        self.refreshDividerBand(handle);
+        log.debug("divider bar visual handed back to the desk", .{});
+        return;
+    }
     self.refreshDividerBand(handle);
     if (self.chrome_host) |*h| {
         // Its oracle pairs go with it (T4420): the address may be reused.
@@ -1016,6 +1081,18 @@ pub fn dropDragGutter(self: *Window) void {
         h.gutterHide();
     }
     log.debug("divider gutter visual down", .{});
+}
+
+/// A desk paint just put out a handed-back elevated bar (T4440): the bar's
+/// own visual comes down after it, so no frame shows neither.
+pub fn finishDragBarHide(self: *Window) void {
+    if (!self.drag_bar_hide_pending or self.drag_gutter_handle != null) return;
+    self.drag_bar_hide_pending = false;
+    if (self.chrome_host) |*h| {
+        if (h.gutter_vis.visual) |v| commit_coherence.forget(@intFromPtr(v));
+        h.gutterHide();
+    }
+    log.debug("divider bar visual down", .{});
 }
 
 /// Which of a placement's edges sit on the dragged gutter `g`, along `axis`

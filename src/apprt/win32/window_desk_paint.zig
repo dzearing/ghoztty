@@ -58,6 +58,8 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     const w = area.right - area.left;
     const h = area.bottom - area.top;
     if (w <= 0 or h <= 0) return;
+    // A handed-back drag bar (T4440) comes down after this paint's upload.
+    defer self.finishDragBarHide();
     var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
     const n = self.deskSlots(&slots);
     // One slot past the panes' for the sidebar's card (T1894).
@@ -208,6 +210,9 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     if (pre_traced) _ = w32.QueryPerformanceCounter(&pre[1]);
     // The hovered or dragged gutter's accent bar (T2253).
     const bar: ?PaneDesk.Bar = blk: {
+        // Up as its own visual over the panes (T4440): the desk leaves it
+        // out, or its older copy would show where no pane covers it yet.
+        if (self.drag_gutter_handle != null) break :blk null;
         var grid = self.stackGrid();
         defer if (grid) |*g| g.deinit();
         const lit = self.litGutterBar(if (grid) |*g| g else null) orelse break :blk null;

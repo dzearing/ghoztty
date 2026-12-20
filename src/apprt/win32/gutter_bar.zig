@@ -214,6 +214,15 @@ pub fn paint(pixels: []u32, w: usize, h: usize, core: Rect, color: Rgb, scale: f
     }
 }
 
+/// The bar alone as premultiplied BGRA over transparency (T4440): `pixels`
+/// is cleared, then `paint` lays the bar on it - which over a zero pixel
+/// gives colour times alpha and that alpha, the compositor's premultiplied
+/// form - so a visual of it shows whatever is under it round the bar.
+pub fn paintPremultiplied(pixels: []u32, w: usize, h: usize, core: Rect, color: Rgb, scale: f32, strength: Strength) void {
+    @memset(pixels, 0);
+    paint(pixels, w, h, core, color, scale, strength);
+}
+
 /// `paint` a pixel at a time, as it was: what it falls back to without the
 /// memory for its column terms.
 fn paintEach(pixels: []u32, w: usize, x0: usize, x1: usize, y0: usize, y1: usize, core: Rect, color: Rgb, scale: f32, strength: Strength) void {
@@ -236,6 +245,28 @@ fn blendAt(p: *u32, color: Rgb, a: f32) void {
     const gg = lerp8((p.* >> 8) & 0xFF, color.g, a);
     const bb = lerp8(p.* & 0xFF, color.b, a);
     p.* = (out_cov << 24) | (rr << 16) | (gg << 8) | bb;
+}
+
+test "paintPremultiplied: the bar over transparency, every channel within its alpha" {
+    const w = 24;
+    const h = 12;
+    var px = [_]u32{0xFFFF_FFFF} ** (w * h);
+    const core: Rect = .{ .left = 10, .top = 0, .right = 14, .bottom = h };
+    const color: Rgb = .{ .r = 90, .g = 140, .b = 250 };
+    paintPremultiplied(&px, w, h, core, color, 1, .drag);
+    // Inside the core: the strength's opacity of the colour.
+    const mid = px[5 * w + 11];
+    const a = mid >> 24;
+    try std.testing.expect(a > 0);
+    try std.testing.expect(((mid >> 16) & 0xFF) <= a and ((mid >> 8) & 0xFF) <= a and (mid & 0xFF) <= a);
+    // Past the glow's reach: fully transparent, the old content cleared.
+    try std.testing.expectEqual(@as(u32, 0), px[5 * w + 0]);
+    try std.testing.expectEqual(@as(u32, 0), px[5 * w + w - 1]);
+    // Every pixel premultiplied: no channel above its alpha.
+    for (px) |p| {
+        const pa = p >> 24;
+        try std.testing.expect(((p >> 16) & 0xFF) <= pa and ((p >> 8) & 0xFF) <= pa and (p & 0xFF) <= pa);
+    }
 }
 
 test "lit: one bar at a time, the drag's outranks the hover" {

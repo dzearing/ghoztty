@@ -2731,12 +2731,12 @@ pub const Host = struct {
     }
 
     /// The dragged gutter's `w` x `h` opaque pixels at `(x, y)` in client
-    /// pixels (T4294), at the bottom of the pane layer: over the window's own
-    /// pixels and the desk, under every pane visual, so only the gutter
-    /// between them shows it. Built the first time; a new size takes a new
-    /// surface. Returns the visual for the drag thread's model (no reference
-    /// taken). Commits, which a batch defers to its flush.
-    pub fn gutterUpload(self: *Host, px: []const u32, x: i32, y: i32, w: i32, h: i32) Error!Obj {
+    /// pixels (T4294), at the bottom of the pane layer - under every pane, so
+    /// only the gutter between them shows it - or, `front`, the elevated
+    /// style's premultiplied bar over them all (T4440). Built the first time;
+    /// a new size takes a new surface. Returns the visual for the drag
+    /// thread's model (no reference taken). Commits, which a batch defers.
+    pub fn gutterUpload(self: *Host, px: []const u32, x: i32, y: i32, w: i32, h: i32, front: bool) Error!Obj {
         const root = self.pane_root orelse return error.Unavailable;
         if (w <= 0 or h <= 0 or px.len < @as(usize, @intCast(w)) * @as(usize, @intCast(h))) return error.ComFailed;
         const g = &self.gutter_vis;
@@ -2748,7 +2748,7 @@ pub const Host = struct {
             stage = "gutter-visual";
             const vis = try self.newVisual();
             errdefer release(vis);
-            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, at_back, null));
+            try check(slot(*const fn (Obj, Obj, i32, ?Obj) callconv(.winapi) HRESULT, root, slot_dcomp_visual_add_visual)(root, vis, if (front) at_front else at_back, null));
             g.visual = vis;
             g.x = std.math.minInt(i32);
             log.debug("chrome gutter visual attached", .{});

@@ -1155,6 +1155,8 @@ pub const dividerGutterVisualOn = window_divider_drag.dividerGutterVisualOn;
 pub const placeDragGutter = window_divider_drag.placeDragGutter;
 pub const anyViewerShown = window_divider_drag.anyViewerShown;
 pub const renderDragGutter = window_divider_drag.renderDragGutter;
+pub const renderDragBar = window_divider_drag.renderDragBar;
+pub const finishDragBarHide = window_divider_drag.finishDragBarHide;
 pub const dropDragGutter = window_divider_drag.dropDragGutter;
 pub const gutterEdges = window_divider_drag.gutterEdges;
 pub const SidebarDragModel = window_divider_drag.SidebarDragModel;
@@ -2303,6 +2305,9 @@ comp_drag_thread_sidebar: bool = false,
 drag_gutter_handle: ?SplitTree(PaneView).Node.Handle = null,
 /// Set while `paintDividers` draws the gutter visual's own picture.
 drag_gutter_rendering: bool = false,
+/// The elevated style's bar visual (T4440) is handed back: the next desk
+/// paint, which draws the bar again, takes it down after its own upload.
+drag_bar_hide_pending: bool = false,
 /// The most composition-hosted viewer pages one publish of this drag gave
 /// the thread, and the most of them with an edge on the gutter (T4085): the
 /// `drag thread viewers` perf line.
