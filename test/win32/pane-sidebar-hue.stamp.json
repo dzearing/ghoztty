@@ -1,16 +1,18 @@
 {
     "guard":  "pane-sidebar-hue",
     "script":  "test/win32/pane-sidebar-hue.ps1",
-    "generated":  "2026-12-15T16:57:34-08:00",
-    "commit":  "84d72894c5",
+    "generated":  "2026-12-19T18:45:16-08:00",
+    "commit":  "dcb00321d5",
     "uncommitted":  [
-                        "src/apprt/win32/PaneSidebar.zig"
+                        "src/apprt/win32/PaneSidebar.zig",
+                        "src/apprt/win32/sidebar_refresh.zig"
                     ],
     "files":  {
                   "src/apprt/win32/HoverTint.zig":  "5041abed18151d580a161dd0b5a535dad4a3aab950ca95f03a5ffaa95e46c189",
                   "src/apprt/win32/pane_hue.zig":  "a9728a736592c2792ef3ccb3e6016b3101113454f68fc527f80568ed0a849e64",
-                  "src/apprt/win32/PaneSidebar.zig":  "d30d122611065e7d8005f8df0c5a04c24c19667a3471d2f6d7695c7693a2e7a3",
+                  "src/apprt/win32/PaneSidebar.zig":  "a23792c3146815a2792d133c2e8fab1435d8a5d243533954020dd898a84f54c4",
                   "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
+                  "src/apprt/win32/sidebar_refresh.zig":  "dfc7fd2d4e76be282519da192fd29ab5800b88c8cc16ae85fced2b785570ec10",
                   "test/win32/pane-sidebar-hue.ps1":  "e16752438e73a0fba3b18501d6d4938a239099517bdf9c02dd4d87e0a8e9ff69"
               },
     "code":  {
