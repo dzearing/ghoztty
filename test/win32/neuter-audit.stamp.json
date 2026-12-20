@@ -1,11 +1,11 @@
 {
     "guard":  "neuter-audit",
     "script":  "test/win32/neuter-audit.ps1",
-    "generated":  "2026-12-20T13:02:20-08:00",
-    "commit":  "f1f40461c5",
+    "generated":  "2026-12-20T13:47:21-08:00",
+    "commit":  "994e9a06b4",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_search_rename.zig"
+                        "src/apprt/win32/sidebar_menus.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -326,7 +326,7 @@
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
                   "src/apprt/win32/panel_frame_memory.zig":  "9e4993359858af2614d7f3ab0d618ca15caf28b32f29dd8fb48579950148d1ea",
                   "src/apprt/win32/panel_theme.zig":  "caf0cd7e30f705d17e3590985e3fa51a7a3a32f90b619fd38e51b932a6c7a134",
-                  "src/apprt/win32/PaneSidebar.zig":  "15e0183f856106900a9a4c0bb87b09693b4ad15858515ad5aeae79fb1c67b7d3",
+                  "src/apprt/win32/PaneSidebar.zig":  "4bed7506919681fac6bc2dc7b91e7356a5d1649d74b7a39313df0c11828f4ba8",
                   "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
                   "src/apprt/win32/path_paste.zig":  "b63c54b9158fabfdb5907dcb9237cf7ee74e1d6f915a0e7ee5747528eb42213f",
                   "src/apprt/win32/PathInstaller.zig":  "bf74128b914dd7d56a0e409f4f7781faae4117157b95691bd64dbf0d32c3c4e5",
@@ -422,6 +422,7 @@
                   "src/apprt/win32/sidebar_hover_tips.zig":  "9f5ff2a3cf797202ee6c26a27c3fe39d27b9367398a735391ed324d6f96cb921",
                   "src/apprt/win32/sidebar_item_drag.zig":  "ee4e39c3baae8836a49791d0ca79c0275be148d8adda06f62eb8d75ec824bde7",
                   "src/apprt/win32/sidebar_list_motion.zig":  "1100d21358e52095a0dd09d795d2c0a739f28158c0c93964ef54a2555823a598",
+                  "src/apprt/win32/sidebar_menus.zig":  "a6c272999abe39dc5085fb8867192962c339ba531a5c24a64d8b4f4ed84ab84a",
                   "src/apprt/win32/sidebar_paint_heads.zig":  "9cb6837dc13517e9cd749f92a6ab91b02193bfaf99df6a84b575da434a2aea54",
                   "src/apprt/win32/sidebar_paint_rows.zig":  "99941569911a6f7190026fbed7e0280233e796f51a12fd60b74ed185a80dc441",
                   "src/apprt/win32/sidebar_paint_tiles.zig":  "cd6a2fb5ed010aebfffdcf51a6ca3a9c815bed44a60631090e3d48116baad3de",
