@@ -1,17 +1,17 @@
 {
     "guard":  "hover-activation",
     "script":  "test/win32/hover-activation.ps1",
-    "generated":  "2026-12-20T13:44:57-08:00",
-    "commit":  "4332c8c4f6",
+    "generated":  "2026-12-20T14:30:54-08:00",
+    "commit":  "abfc42386b",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_menus.zig"
+                        "src/apprt/win32/sidebar_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/activation_trace.zig":  "2750276265c391ccf3df1a785ba07e9b65c23a406290ea332179054e0c260aa1",
                   "src/apprt/win32/BannerOverlay.zig":  "922423df350328a69399e4169f1f55e6c9a8dd7ebbd2387b11b90ca7569ff23f",
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
-                  "src/apprt/win32/PaneSidebar.zig":  "4bed7506919681fac6bc2dc7b91e7356a5d1649d74b7a39313df0c11828f4ba8",
+                  "src/apprt/win32/PaneSidebar.zig":  "a4f3ad7449df04509a7777c6cd66583007ad416af650d99d0dad049d5bf6851f",
                   "src/apprt/win32/Scrollbar.zig":  "192197a0530e29b3c7981263b35b194000a3bee8b87e9a35302242921386b513",
                   "src/apprt/win32/sidebar_column.zig":  "1bf8b41d6d29f89a84bdde59dfa37be32de41de858205ee696440923d8b2eeb3",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
@@ -25,6 +25,7 @@
                   "src/apprt/win32/sidebar_paint_tiles.zig":  "cd6a2fb5ed010aebfffdcf51a6ca3a9c815bed44a60631090e3d48116baad3de",
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
+                  "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
                   "src/apprt/win32/ViewerNavBar.zig":  "6c3e9eab5b0573bb4f43b9231122bafdb5198b2f3cba4f37228fc261dfa9448a",
                   "src/apprt/win32/window_active.zig":  "f7bd79d93bdaec00882b68a1578f9a8172388a0c2559c1f6b675cbcdbf592e4b",
                   "test/win32/hover-activation.ps1":  "bb05aede45eac954fb2a52a056aca5ae63ef6cbb99af5c7080dbde0db3986545"

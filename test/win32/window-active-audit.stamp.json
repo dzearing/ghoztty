@@ -1,11 +1,11 @@
 {
     "guard":  "window-active-audit",
     "script":  "test/win32/window-active-audit.ps1",
-    "generated":  "2026-12-20T13:45:38-08:00",
-    "commit":  "4332c8c4f6",
+    "generated":  "2026-12-20T14:31:34-08:00",
+    "commit":  "abfc42386b",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_menus.zig"
+                        "src/apprt/win32/sidebar_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -326,7 +326,7 @@
                   "src/apprt/win32/PaneGrabHandle.zig":  "9339ce88760ac1aec78ffbfbee7cc42aff580b900c7846581f90d755dafad501",
                   "src/apprt/win32/panel_frame_memory.zig":  "9e4993359858af2614d7f3ab0d618ca15caf28b32f29dd8fb48579950148d1ea",
                   "src/apprt/win32/panel_theme.zig":  "caf0cd7e30f705d17e3590985e3fa51a7a3a32f90b619fd38e51b932a6c7a134",
-                  "src/apprt/win32/PaneSidebar.zig":  "4bed7506919681fac6bc2dc7b91e7356a5d1649d74b7a39313df0c11828f4ba8",
+                  "src/apprt/win32/PaneSidebar.zig":  "a4f3ad7449df04509a7777c6cd66583007ad416af650d99d0dad049d5bf6851f",
                   "src/apprt/win32/PaneView.zig":  "d688a95e6396f0ad25dec94707f0ce3f95db1c4d15f60b2f5f4e2d933d4811b7",
                   "src/apprt/win32/path_paste.zig":  "b63c54b9158fabfdb5907dcb9237cf7ee74e1d6f915a0e7ee5747528eb42213f",
                   "src/apprt/win32/PathInstaller.zig":  "bf74128b914dd7d56a0e409f4f7781faae4117157b95691bd64dbf0d32c3c4e5",
@@ -431,6 +431,7 @@
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/sidebar_symbol.zig":  "f153264518aacc2fdcebe28a85f23c94a5be576cb2784ee094f3a519b1836986",
                   "src/apprt/win32/sidebar_symbol_dc.zig":  "b36f90115fb2d99e5dcec3349966d82ab6386de148f31b78d0290e9d6367ab72",
+                  "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
                   "src/apprt/win32/size_burst.zig":  "e58c0f2ade5e86beb81de8cb3715887c4c8d045253dc46d75415679341267f07",
                   "src/apprt/win32/skill_rewrite.zig":  "69fcb52c27645c2fd580b71bfaeea0be181bd6460c287dc3ec4a560f03c0d061",
                   "src/apprt/win32/SkillComponent.zig":  "45b662d20114d3daaf299d28c4617d7aee2c2d871a49f1ae794f7ac722cd8816",

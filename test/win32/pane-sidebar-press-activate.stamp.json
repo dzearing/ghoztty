@@ -1,15 +1,15 @@
 {
     "guard":  "pane-sidebar-press-activate",
     "script":  "test/win32/pane-sidebar-press-activate.ps1",
-    "generated":  "2026-12-20T13:41:16-08:00",
-    "commit":  "4332c8c4f6",
+    "generated":  "2026-12-20T14:27:13-08:00",
+    "commit":  "abfc42386b",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_menus.zig"
+                        "src/apprt/win32/sidebar_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_sidebar_menu.zig":  "4409d41ec7242463ae72cd22f83f1ca9b60e52ce8aa7c81368b979c2cbfeae3c",
-                  "src/apprt/win32/PaneSidebar.zig":  "4bed7506919681fac6bc2dc7b91e7356a5d1649d74b7a39313df0c11828f4ba8",
+                  "src/apprt/win32/PaneSidebar.zig":  "a4f3ad7449df04509a7777c6cd66583007ad416af650d99d0dad049d5bf6851f",
                   "src/apprt/win32/sidebar_column.zig":  "1bf8b41d6d29f89a84bdde59dfa37be32de41de858205ee696440923d8b2eeb3",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
                   "src/apprt/win32/sidebar_entries.zig":  "b02eb471a8911ca83c19f81804714f28d3d9feaa08ccc8cb09a5098d22ae063c",
@@ -23,6 +23,7 @@
                   "src/apprt/win32/sidebar_refresh.zig":  "dfc7fd2d4e76be282519da192fd29ab5800b88c8cc16ae85fced2b785570ec10",
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
                   "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
+                  "src/apprt/win32/sidebar_wndproc.zig":  "00a780a66b3262037c6313990d97993c7bbd1a6bfaadb475f844542d324bca29",
                   "src/apprt/win32/window_pane_sidebar.zig":  "92b087165927c97a905fdaade1445d96ea4fd042361711ff3334241f820a3daa",
                   "test/win32/pane-sidebar-press-activate.ps1":  "f02873a2853c8d0ec5a32a59b958457373b9a54308de0721a39adc4736bd103a"
               },
