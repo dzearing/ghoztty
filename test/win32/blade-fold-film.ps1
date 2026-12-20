@@ -339,6 +339,8 @@ try {
         $env:GHOZTTY_TEST_ALLOW_RELEASE = '1'
         $env:GHOSTTY_LOCAL_AGENT_BIN = Join-Path (Split-Path $Exe) 'ghoztty-agent.exe'
         $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        # powershell -File hands '-Cells base,floor0' over as ONE string, so split it here (T4440).
+        $Cells = @($Cells | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
         $runs = @(foreach ($c in $Cells) { for ($n = 1; $n -le [Math]::Max(1, $Repeat); $n++) { [pscustomobject]@{ Cell = $c; N = $n } } })
         $stop = $false
         foreach ($run in $runs) {

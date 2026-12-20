@@ -1,18 +1,17 @@
 {
     "guard":  "blade-fold-film",
     "script":  "test/win32/blade-fold-film.ps1",
-    "generated":  "2026-12-19T17:57:51-08:00",
-    "commit":  "98fe1c1cab",
+    "generated":  "2026-12-20T00:55:49-08:00",
+    "commit":  "8eb512e7da",
     "uncommitted":  [
-                        "test/win32/blade-fold-film.ps1",
-                        "test/win32/lib/BladeFoldScore.ps1"
+                        "test/win32/blade-fold-film.ps1"
                     ],
     "files":  {
-                  "test/win32/blade-fold-film.ps1":  "ef3f529ceaa1b63ea5f6f606ef6516f0a94985ee529b361edc7d5c0ee3a52bfd",
+                  "test/win32/blade-fold-film.ps1":  "52cfbc210e24c2b50d1e1e9fe4d6150855bd664ddf566d1dd8b97cb3954d248a",
                   "test/win32/lib/BladeFoldScore.ps1":  "fd9919867e5ef04e3ae3bdd15ba0dcbfef944e908b967485b66f5919ac2be4c2"
               },
     "code":  {
-                 "test/win32/blade-fold-film.ps1":  "code1:3433d36930eeffa557cbf32ae7e2a8c530a0e5d655adad786a93ac11b45bb929",
+                 "test/win32/blade-fold-film.ps1":  "code1:8a29c08fde0014980735e7b28050c6e518134c63444575d728127cd7d2c16209",
                  "test/win32/lib/BladeFoldScore.ps1":  "code1:c567cd7ab86f1d855bb3ecc347ae0f8cc6ade7ce5518a284a496ac76b5d54db9"
              }
 }
