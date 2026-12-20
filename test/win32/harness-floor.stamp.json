@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-19T17:02:50-08:00",
-    "commit":  "835cfb9859",
+    "generated":  "2026-12-19T17:58:44-08:00",
+    "commit":  "98fe1c1cab",
     "uncommitted":  [
-                        "test/win32/tab-strip-autohide.ps1"
+                        "test/win32/blade-fold-film.ps1",
+                        "test/win32/lib/BladeFoldScore.ps1",
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -63,6 +65,7 @@
                   "test/win32/bell-border.ps1":  "9fd6e642cbecf863a82c0488e78c162f4c54f232139c7974920da095d24e765e",
                   "test/win32/bell-features.ps1":  "8e4282148bae932f6cf792520c381559de087a3527901e48111a334e2fae7990",
                   "test/win32/blade-click-neighbour.ps1":  "9dd684b775cefc6faad9406fb53732c75559fe1282eedcc1088385541a3fad6a",
+                  "test/win32/blade-fold-film.ps1":  "ef3f529ceaa1b63ea5f6f606ef6516f0a94985ee529b361edc7d5c0ee3a52bfd",
                   "test/win32/blade-page-focus.ps1":  "db01734cc1b4032201a44d03854df3b52b3a913199d5ef32f6bfbda7e37e4a29",
                   "test/win32/blade-shadow.ps1":  "24aec3a03835aba41b00fddd5cf0857f8e2506d6743b763d9ca5a5ef1b0aea79",
                   "test/win32/body-complete-audit.ps1":  "9593707492fd8afd721955b88aa112993a86c31d27a00d812cc922050cbe1200",
@@ -293,6 +296,7 @@
                   "test/win32/lib/ApplierSandbox.ps1":  "ce597e00f51636bb21da6be95d8058525016e51ff18722125c4bf387cd41333b",
                   "test/win32/lib/ArgvHazardAudit.ps1":  "b5158017c82268ea108deb78d6233f98b9864b3ff31439a93a2c0c10fd4de518",
                   "test/win32/lib/AssertedNothingAudit.ps1":  "ccb43505690a62f348cf59da95356dbada99498c18c917449652395fd53e4a77",
+                  "test/win32/lib/BladeFoldScore.ps1":  "fd9919867e5ef04e3ae3bdd15ba0dcbfef944e908b967485b66f5919ac2be4c2",
                   "test/win32/lib/BodyCompleteAudit.ps1":  "d769e0c53cae44b303b136563e8f5e095da2f94d7f726668eebb0a9ba7fb5e40",
                   "test/win32/lib/BrowserLeak.ps1":  "ae41845c0869dc0a37c9104ff6189f07d1e4ede98445bdecbeb3e222f5224826",
                   "test/win32/lib/BuildFresh.ps1":  "269dde099792524f368ff553a02d5c9cafa7ad55c94f7cfe6f37b8725d387d5a",
@@ -377,7 +381,7 @@
                   "test/win32/lib/SleepAudit.ps1":  "5a7848f1c893744ac3027311e82473b94e340604d4e7483a38bfe70a2275cf66",
                   "test/win32/lib/StderrCaptureAudit.ps1":  "e25ef8505c7dcefaf623638d0214b86d24b489dce6894d64ac8514905f97a7d4",
                   "test/win32/lib/TestClient.ps1":  "2540c6af1c32c497f17c0e4fe04fc49480072ef7b54d464b12d0bd252897a3c5",
-                  "test/win32/lib/TestDesktop.ps1":  "94a2e8432c45dba804dd787a3b1e51ced3cfaee931c6fc1a110bf4dd5384d15a",
+                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7",
                   "test/win32/lib/TestReachAudit.ps1":  "1cea2a2a4dd2d796a8ecc05877b2769421979d9d83b05111748b9044f3a0e452",
                   "test/win32/lib/TestScore.ps1":  "3fb664ca0d24b67641b761935f5956fecc2773a91915507f5d9b03d8934c10ba",
                   "test/win32/lib/TestWaitAudit.ps1":  "632b1d2adad0400247dd7d51c7f9ebad0e2c47ca9a7afe5cbdca2cd09318be3d",

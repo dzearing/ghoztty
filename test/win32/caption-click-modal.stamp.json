@@ -1,19 +1,19 @@
 {
     "guard":  "caption-click-modal",
     "script":  "test/win32/caption-click-modal.ps1",
-    "generated":  "2026-12-18T20:35:52-08:00",
-    "commit":  "1344f99f66",
+    "generated":  "2026-12-19T17:31:43-08:00",
+    "commit":  "98fe1c1cab",
     "uncommitted":  [
-                        "src/apprt/win32/window_caption.zig"
+                        "test/win32/lib/TestDesktop.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/caption_layout.zig":  "a359cfd23078360ea7d0a8a773708ce110bb87aca55feeb6c6dc5fef02f4fee2",
                   "src/apprt/win32/window_caption.zig":  "8fabbe71be0ffacef14248e93bd13ef16c8a7e819b8519b7b025ca03316a93f9",
                   "test/win32/caption-click-modal.ps1":  "e66ad48137be5cf233ca5e8b2087bb47d6a40782556b2d5bbda642e62f70da3c",
-                  "test/win32/lib/TestDesktop.ps1":  "94a2e8432c45dba804dd787a3b1e51ced3cfaee931c6fc1a110bf4dd5384d15a"
+                  "test/win32/lib/TestDesktop.ps1":  "f806ed1bcb6eaf493000698640f4d467a17d12ef2d81ff55687522983d915cf7"
               },
     "code":  {
                  "test/win32/caption-click-modal.ps1":  "code1:bf6285ea7412bf5c4abafccd6cdd60a6f9ad4e3cc3356307d9bd7bb939b36976",
-                 "test/win32/lib/TestDesktop.ps1":  "code1:7b93119aed236f8469a5180130842ddbac5449de5c8e149ebef987d68bd954ce"
+                 "test/win32/lib/TestDesktop.ps1":  "code1:5831a3be28e99cc3ef9adba2de09c1ee1c8a1bcfa16284e08728abce3f4c457b"
              }
 }

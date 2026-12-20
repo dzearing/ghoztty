@@ -8012,6 +8012,21 @@ $GuardTable = @(
             'test\win32\chainfold.ps1'
         )
     },
+    # The blade fold film (T4443): the T2419 family's per-frame scorer (a port
+    # of temp\t2419\bars2.py) and its recorder. A band row or a tint bound
+    # off by a few reads a blinking bar as clean, and the recorder losing its
+    # own-input ledger shuts the night window on its own drag (2026-12-19), so
+    # both make this due. Synthetic frames in temp; a few seconds. Its -Live
+    # mode moves the real pointer and never stamps.
+    [pscustomobject]@{
+        Name   = 'blade-fold-film'
+        Script = 'test\win32\blade-fold-film.ps1'
+        Stamp  = 'test\win32\blade-fold-film.stamp.json'
+        Covers = @(
+            'test\win32\lib\BladeFoldScore.ps1',
+            'test\win32\blade-fold-film.ps1'
+        )
+    },
     # The divider-drag flicker scorer (T2476): dark strips, a bar gone from
     # the mid line, a banner biting the bar, the nav-vs-page edge. Proven on
     # synthetic frames, so it runs anywhere and stamps from a plain run.
