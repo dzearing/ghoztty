@@ -1,0 +1,9 @@
+{
+  "version": "1.58.29",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Shrinking a window beside a web page no longer flashes a strip at the page's right edge." }
+      ] }
+  ]
+}
