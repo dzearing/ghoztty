@@ -1,0 +1,11 @@
+{
+  "version": "1.58.26",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "The divider-drag oracle now scores the gutter against the panes it divides." },
+        { "text": "Switching workspaces in single-window mode no longer leaks GPU memory." },
+        { "text": "Dragging the gap between stacked panes lights its accent bar again." }
+      ] }
+  ]
+}
