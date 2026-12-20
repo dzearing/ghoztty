@@ -235,6 +235,13 @@ if (-not $Interactive -and $env:GHOZTTY_TEST_INTERACTIVE -ne '1') {
     $leaked = @($launched | Where-Object { $fgSeen -contains $_ })
     Assert "no test-desktop app ever became foreground on the interactive desktop" ($leaked.Count -eq 0)
 }
+# A red run keeps the app's log: a setup crash (T4506) is read from the
+# renderer's device-lost lines just before it, which die with $tmp otherwise.
+if ($script:failures -gt 0 -and $script:errlog -and (Test-Path $script:errlog)) {
+    $keep = Join-Path $env:TEMP "t2332-app-stderr-$PID.log"
+    Copy-Item $script:errlog $keep -Force
+    "  (app log kept: $keep)"
+}
 Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 
 } 2>&1 | Tee-Object -FilePath $transcript

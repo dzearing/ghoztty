@@ -13,15 +13,17 @@
 //! Capping each device below the driver's limit, and skipping a full device
 //! without asking the driver, made that stop: pane-sidebar-scroll-cost's
 //! 40-window setup went from 4 of 5 runs crashing (each after a GPU reset) to
-//! 5 of 5 clean with no reset. `GHOZTTY_COMP_POOL_OPENS=<n>` moves the cap;
+//! 5 of 5 clean with no reset. A cap of 10 still met one reset in ten runs;
+//! a cap of 5 met none, so 5 is the default. `GHOZTTY_COMP_POOL_OPENS=<n>` moves the cap;
 //! `0` lifts it (open until the driver refuses, the pre-T4506 shape).
 
 const std = @import("std");
 const builtin = @import("builtin");
 
-/// GL contexts per pooled device by default: under the 15 the NVIDIA driver
-/// accepts, with room to spare for a driver that takes a few fewer.
-pub const default_opens_per_device: u32 = 10;
+/// GL contexts per pooled device by default: a third of the 15 the NVIDIA
+/// driver accepts. At 10 the 40-window setup still met one GPU reset in ten
+/// runs; at 5 it met none in twenty (T4506).
+pub const default_opens_per_device: u32 = 5;
 
 /// The cap `GHOZTTY_COMP_POOL_OPENS` asks for: unset or unparsable is the
 /// default, `0` is no cap (null).

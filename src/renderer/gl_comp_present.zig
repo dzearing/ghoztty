@@ -461,10 +461,10 @@ pub fn cacheReusable(hr: HRESULT) bool {
 /// copies, `UpdateSubresource`, `Present` - which bind nothing a draw in
 /// flight relies on. A renderer-thread draw call would break that rule.
 pub const DeviceCache = struct {
-    /// How many devices the pool may hold (T3746). At `gl_comp_pool`'s 10
+    /// How many devices the pool may hold (T3746). At `gl_comp_pool`'s 5
     /// opens per device (T4506) that is 120 composition panes; a pane past
     /// it presents with SwapBuffers, as on a machine with no interop.
-    pub const pool_max = 12;
+    pub const pool_max = 24;
 
     const Entry = struct {
         device: ?Obj = null,
