@@ -1,14 +1,14 @@
 {
     "guard":  "pane-header",
     "script":  "test/win32/pane-header.ps1",
-    "generated":  "2026-12-20T12:15:02-08:00",
-    "commit":  "3fe1e7bc68",
+    "generated":  "2026-12-20T12:59:44-08:00",
+    "commit":  "f1f40461c5",
     "uncommitted":  [
                         "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_hover_tips.zig"
+                        "src/apprt/win32/sidebar_search_rename.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/PaneSidebar.zig":  "18014b72bdf5f559fb403c448963d990ee77efa5805f2a9b25fea8b58f0480a2",
+                  "src/apprt/win32/PaneSidebar.zig":  "15e0183f856106900a9a4c0bb87b09693b4ad15858515ad5aeae79fb1c67b7d3",
                   "src/apprt/win32/rearrange_header.zig":  "4b0d80b9b33390ab19de4afb94d32b8edadf4063bcfa874a5eee720a9c37bb60",
                   "src/apprt/win32/sidebar_column.zig":  "1bf8b41d6d29f89a84bdde59dfa37be32de41de858205ee696440923d8b2eeb3",
                   "src/apprt/win32/sidebar_drop_paint.zig":  "935e083acd1c04ba79b8849e26c82cb901b3336e5c29de3a4ddaf1b7e14483ab",
@@ -20,6 +20,7 @@
                   "src/apprt/win32/sidebar_paint_rows.zig":  "99941569911a6f7190026fbed7e0280233e796f51a12fd60b74ed185a80dc441",
                   "src/apprt/win32/sidebar_paint_tiles.zig":  "cd6a2fb5ed010aebfffdcf51a6ca3a9c815bed44a60631090e3d48116baad3de",
                   "src/apprt/win32/sidebar_reorder_motion.zig":  "5462f7b6f6f24ce8d186d93180ca15941dafb140d4373a89ffad3efc0ad7bd14",
+                  "src/apprt/win32/sidebar_search_rename.zig":  "90229128171aafe9bfa4b6b9712d39317931b48b793723bdc45ace2e076fad7e",
                   "src/apprt/win32/Window.zig":  "8854c6103754a4cf8dbf0b60005dabef6b55a3923e56457fc19b8088f9c40111",
                   "src/apprt/win32/window_pane_handoff.zig":  "f4e6462e889d73363b433154b17b38318c805a262ce2a0808acbe76e291be3b5",
                   "src/apprt/win32/window_pane_header.zig":  "6c840775385dc6862b86f23628897065dcc2af0c81a741bbe983a32e36cb0e0a",
