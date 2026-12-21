@@ -1,13 +1,15 @@
 {
     "guard":  "session-taken",
     "script":  "test/win32/session-taken.ps1",
-    "generated":  "2026-12-21T09:54:40-08:00",
-    "commit":  "4c4f7d4a73",
+    "generated":  "2026-12-21T10:24:27-08:00",
+    "commit":  "2ba27e12a5",
     "uncommitted":  [
-                        "src/remote/agent/server.zig"
+                        "src/remote/agent/server.zig",
+                        "src/remote/agent/server_io.zig"
                     ],
     "files":  {
-                  "src/remote/agent/server.zig":  "fbad83eddcad58245e24cc22bfe034aad3f971fe67abb5fb65e94769ff49bc6e",
+                  "src/remote/agent/server.zig":  "a537bdec5483657e76b1c5f4ecaf9a657eafc7d271eb624a31a47d0189d3c55a",
+                  "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/test_client.zig":  "4ba746f69deea56b4d11cc01daa4c75b35960453163ac1e65b7e7b2310c39282",
                   "src/termio/Remote.zig":  "15220d67875b324d38981bca4136a31ab0edee4860d685a095a01d2b8ee5760a",
                   "src/termio/session_notice.zig":  "1aa4830a68bd520fa8f3114d44499bec8442be4fa8309afa3fe17fe5bc211728",
