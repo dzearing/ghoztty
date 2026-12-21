@@ -748,6 +748,7 @@ $GuardTable = @(
             'src\remote\connection_types.zig',
             'src\remote\connection_push.zig',
             'src\remote\connection_requests.zig',
+            'src\remote\connection_attach.zig',
             'src\remote\agent\server.zig'
         )
     },
@@ -4256,6 +4257,7 @@ $GuardTable = @(
             'src\remote\connection_types.zig',
             'src\remote\connection_push.zig',
             'src\remote\connection_requests.zig',
+            'src\remote\connection_attach.zig',
             'src\termio\Remote.zig'
         )
     },
@@ -4357,6 +4359,7 @@ $GuardTable = @(
             'src\remote\connection_types.zig',
             'src\remote\connection_push.zig',
             'src\remote\connection_requests.zig',
+            'src\remote\connection_attach.zig',
             'src\termio\Remote.zig',
             'src\termio\attach_failed_notice.zig',
             'src\termio\open_failed_notice.zig'
@@ -5883,6 +5886,7 @@ $GuardTable = @(
             'src\remote\connection_types.zig',
             'src\remote\connection_push.zig',
             'src\remote\connection_requests.zig',
+            'src\remote\connection_attach.zig',
             'src\remote\protocol.zig',
             # Section 7 (T1430): the revocation park in `--relay` daemon mode,
             # where the watcher owns the RESUME as well as the park. That
@@ -6173,6 +6177,7 @@ $GuardTable = @(
             'src\remote\connection_types.zig',
             'src\remote\connection_push.zig',
             'src\remote\connection_requests.zig',
+            'src\remote\connection_attach.zig',
             'test\win32\sessions-running-cmd.ps1'
         )
     },
