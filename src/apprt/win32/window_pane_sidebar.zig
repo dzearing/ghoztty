@@ -28,6 +28,7 @@ const pane_stack_grid = @import("pane_stack_grid.zig");
 const pane_stack_slide = @import("pane_stack_slide.zig");
 const CompDragThread = @import("CompDragThread.zig");
 const lab_plant = @import("lab_plant.zig");
+const workspace_host = @import("workspace_host.zig");
 const pane_id = @import("../ipc/pane_id.zig");
 
 const SIDEBAR_SYNC_MS = Window.SIDEBAR_SYNC_MS;
@@ -253,6 +254,9 @@ pub fn setPaneSidebarWidth(self: *Window, dip: f32) void {
     PaneSidebar.remembered.width_dip = w;
     if (self.closing or self.pane_sidebar_width_dip == w) return;
     self.pane_sidebar_width_dip = w;
+    // Every tick re-arms the settle (T4535): the parked workspaces take the
+    // width once, where the edge comes to rest.
+    sidebarColumnChangedForParked(self);
     if (self.paneSidebarMode() == .expanded) {
         // T2359: every call is a tick of a drag the user is watching, so each
         // pane waits for a frame at its new size the way a divider drag's do
@@ -419,11 +423,43 @@ pub fn paneSidebarOrderLive(self: *Window, out: [][]const u8) ?[]const []const u
 
 pub fn paneSidebarLayoutChanged(self: *Window) void {
     PaneSidebar.userSetFlags(self.app.core_app.alloc, self.pane_sidebar_expanded, self.pane_sidebar_hidden);
+    sidebarColumnChangedForParked(self);
     // Watched: a toggle, a hide or show, or an edge drag crossing the rail's
     // threshold (T2359).
     self.layoutSplitsLive();
     self.syncPaneSidebar();
     self.app.markLayoutDirty();
+}
+
+/// Single-window mode (T4535, Mac c3aa1981c7 `WorkspaceHost.sidebarColumn`
+/// -> `parkedSizeDidChange`): the sidebar's column - expanded, hidden, width -
+/// is every workspace's, so a change made in the one on show reaches the
+/// PARKED ones the way a resize of the shared window does: once, when it has
+/// been quiet for `workspace_host.resize_settle_ms`. Before this a parked
+/// workspace took the column only when it was next shown, and every terminal
+/// in it was resized by the switch itself.
+pub const PARKED_SIDEBAR_TIMER_ID: usize = 0x5053; // 'PS'
+
+pub fn sidebarColumnChangedForParked(self: *Window) void {
+    if (self.app.workspaces.count() <= 1) return;
+    const hwnd = self.hwnd orelse return;
+    _ = w32.SetTimer(hwnd, PARKED_SIDEBAR_TIMER_ID, workspace_host.resize_settle_ms, null);
+}
+
+/// A parked workspace takes the shared sidebar's column before it is laid
+/// out (T4535, Mac `prepareParkedContent` -> `paneSidebarState.catchUp()`),
+/// so its terminals get the grid they will be shown with. Returns whether
+/// anything changed. No glide and no sidebar sync: none of it is on show.
+pub fn takeSharedColumnWhileParked(self: *Window) bool {
+    if (self.hwnd != null or self.is_quick_terminal) return false;
+    const want = PaneSidebar.remembered;
+    const changed = self.pane_sidebar_expanded != want.expanded or
+        self.pane_sidebar_hidden != want.hidden or
+        self.pane_sidebar_width_dip != want.width_dip;
+    self.pane_sidebar_expanded = want.expanded;
+    self.pane_sidebar_hidden = want.hidden;
+    self.pane_sidebar_width_dip = want.width_dip;
+    return changed;
 }
 
 /// Whether `pane` is still a leaf of this window's ACTIVE tab. Pointer

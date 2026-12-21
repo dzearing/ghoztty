@@ -536,6 +536,11 @@ pub fn windowWndProc(
                 window.app.layoutParkedWorkspaces("resize-settled");
                 return 0;
             }
+            if (wparam == window_pane_sidebar.PARKED_SIDEBAR_TIMER_ID) {
+                _ = w32.KillTimer(hwnd, window_pane_sidebar.PARKED_SIDEBAR_TIMER_ID);
+                window.app.layoutParkedWorkspaces("sidebar-column");
+                return 0;
+            }
             if (wparam == RESIZE_OVERLAY_TIMER_ID) {
                 if (window.resize_overlay_hwnd) |h| _ = w32.ShowWindow(h, w32.SW_HIDE);
                 _ = w32.KillTimer(hwnd, RESIZE_OVERLAY_TIMER_ID);

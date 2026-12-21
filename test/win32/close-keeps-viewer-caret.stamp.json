@@ -1,15 +1,13 @@
 {
     "guard":  "close-keeps-viewer-caret",
     "script":  "test/win32/close-keeps-viewer-caret.ps1",
-    "generated":  "2026-12-21T13:55:34-08:00",
-    "commit":  "63039ea000",
+    "generated":  "2026-12-21T14:35:00-08:00",
+    "commit":  "97f66937d4",
     "uncommitted":  [
-                        "src/apprt/win32/window_pane_sidebar.zig",
-                        "src/apprt/win32/window_tab_close.zig",
-                        "test/win32/close-keeps-viewer-caret.ps1"
+                        "src/apprt/win32/window_pane_sidebar.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/window_pane_sidebar.zig":  "cc8f84116aa955d3781ec597c6042d55f1ff73ef071231a74906eaf647884960",
+                  "src/apprt/win32/window_pane_sidebar.zig":  "797c5242b6f0d25adb94472ad2828128c39e83d090be8374ae1aebd448f8034d",
                   "src/apprt/win32/window_tab_close.zig":  "337be84dc67b8dbcb7c57532c0e28d1c025a130522617e677d42397a1fb7399e",
                   "test/win32/close-keeps-viewer-caret.ps1":  "6f11a16db0ebecd00227edfd65df8d9e95051b36a8912d721657c6ea087f38cb"
               },

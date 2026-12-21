@@ -61,6 +61,10 @@
 #   another parked workspace's PANE row (its chevron unfolds it first) does
 #   the same. Every click lands on a point the sidebar's own `pane sidebar
 #   outline` line names (toggle=, scope=, heads, chev=, items).
+#   K5-K7 (T4535, Mac c3aa1981c7): a sidebar collapse on show reaches the
+#   parked workspaces once it settles (`why=sidebar-column`), so the switch
+#   that follows resizes no terminal; and a switch never moves the
+#   all-windows list - the adopter takes up the offset before it paints.
 # L (T3200): undo of a workspace close - the closed one waits (seam
 #   `closed_for_undo`) while the window goes on to the next, Ctrl+Shift+Z
 #   puts it back ON SHOW in the same window with the same shell, a parked
@@ -1717,6 +1721,72 @@ try {
         Assert ($rc -and [string]$ws.data.active -eq 'swm-jc' -and [int64]$rc.hwnd -eq $shared -and [int]$ws.data.windows_with_hwnd -eq 1) "K4: SWM-J-C is on show in the SAME window (active='$($ws.data.active)' windows_with_hwnd=$($ws.data.windows_with_hwnd))"
         $adoptLine = K-Last $mark 'workspace adopt sidebar expanded=' 500
         Assert ($adoptLine -match 'expanded=true') "K4: its sidebar came back expanded too ($adoptLine)"
+
+        # K5 (T4535, Mac c3aa1981c7 `aSidebarChangeReachesParkedTerminalsBeforeTheyAreShown`):
+        # the sidebar's column is every workspace's. Collapsing it on show
+        # reaches the two parked workspaces once it settles (0.3s), the way a
+        # resize of the shared window does - not when each is next shown.
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $pb0 = Ws-Row $ws 'swm-jb'
+        $sb3 = K-Sidebar
+        $line4 = K-Last 0 ($anyRx + 'expanded')
+        $tg = K-Point $line4 'toggle'
+        $mark = Log-Count
+        if ($sb3 -and $tg) { Assert (K-Click $sb3 $tg.X $tg.Y) 'K5: collapse click delivered' } else { Assert $false "K5: setup: a toggle to click ($line4)" }
+        Assert ([bool](K-Last $mark ($anyRx + 'mini'))) 'K5: the sidebar on show collapsed'
+        $laid = K-Last $mark 'parked workspaces laid out why=sidebar-column' 3000
+        Assert ($laid -match 'count=2 sidebar_columns=2 expanded=false') "K5: the collapse reached both parked workspaces once it settled ($laid)"
+        $ws = Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=state')
+        $pb1 = Ws-Row $ws 'swm-jb'
+        Assert ($pb0 -and $pb1 -and $pb1.parked -and [int]$pb1.cols -gt [int]$pb0.cols) "K5: parked SWM-J-B's grid widened while parked ($(if ($pb0) { $pb0.cols }) -> $(if ($pb1) { $pb1.cols }) cols)"
+
+        # K6 (Mac `aSwitchNeverResizesOrScrollsATerminal`): shown, it has the
+        # grid it had parked - the switch resizes no terminal.
+        $mark = Log-Count
+        [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-jb'))
+        [void](K-Last $mark 'workspace adopted the window name=swm-jb')
+        $ws = Wait-Ws { param($s) $s -and [string]$s.data.active -eq 'swm-jb' }
+        $pb2 = Ws-Row $ws 'swm-jb'
+        Assert ($pb2 -and $pb1 -and -not $pb2.parked -and [int]$pb2.cols -eq [int]$pb1.cols -and [int]$pb2.rows -eq [int]$pb1.rows) "K6: on show SWM-J-B has the grid it had parked ($(if ($pb2) { "$($pb2.cols)x$($pb2.rows)" }) vs $(if ($pb1) { "$($pb1.cols)x$($pb1.rows)" }))"
+        $adoptLine = K-Last $mark 'workspace adopt sidebar expanded=' 500
+        Assert ($adoptLine -match 'expanded=false') "K6: and the collapsed column ($adoptLine)"
+
+        # K7 (Mac `aSwitchNeverScrollsTheSidebar`): a switch never moves the
+        # all-windows list. Expanded again, the window made short and four
+        # more workspaces opened so the list scrolls; scrolled, then a switch:
+        # the adopter's list paints first at the offset the list was left at.
+        $sb4 = K-Sidebar
+        $line5 = K-Last 0 ($anyRx + 'mini')
+        $tg = K-Point $line5 'toggle'
+        $mark = Log-Count
+        if ($sb4 -and $tg) { [void](K-Click $sb4 $tg.X $tg.Y) }
+        Assert ([bool](K-Last $mark ($anyRx + 'expanded'))) 'K7: setup: expanded again'
+        foreach ($n in 4..7) { [void](Invoke-GhozttyIpc -Action 'new-window' -Arguments @("--target=swm-j$n", "--title=SWM-J-$n")) }
+        $ws = Wait-Ws { param($s) $s -and @($s.data.workspaces).Count -eq 7 }
+        $mark = Log-Count
+        [void](Set-TestWindowSize -Window ([IntPtr]$shared) -Width (K-Px 1100) -Height (K-Px 420))
+        [void](K-Last $mark 'parked workspaces laid out why=resize-settled' 3000)
+        $sb5 = K-Sidebar
+        $mark = Log-Count
+        if ($sb5) {
+            foreach ($k in 1..3) {
+                [void](Send-TestMouse -Window ([IntPtr]$shared) -Target ([IntPtr]$sb5.Hwnd) -X ($sb5.Left + [int]($sb5.Width / 2)) -Y ($sb5.Top + [int]($sb5.Height / 2)) -Action wheel -Delta -120)
+                Start-Sleep -Milliseconds 150
+            }
+        }
+        $scrolled = K-Last $mark 'pane sidebar scroll surface=rail offset=' 2000
+        $before = if ($scrolled -match 'offset=(\d+)/(\d+)') { [int]$Matches[1] } else { -1 }
+        Assert ($before -gt 0) "K7: setup: the all-windows list scrolled ($scrolled)"
+        $mark = Log-Count
+        [void](Invoke-GhozttyIpc -Action 'workspaces' -Arguments @('--op=show', '--target=swm-jc'))
+        [void](K-Last $mark 'pane sidebar scroll paint .* offset=' 3000)
+        $adoptAt = K-After $mark 'workspace adopted the window name=swm-jc'
+        $synced = if ($adoptAt -ge 0) { K-Last $mark 'pane sidebar scroll synced' 500 } else { '' }
+        $firstPaint = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark | Where-Object { $_ -match 'pane sidebar scroll paint .* offset=' }) | Select-Object -First 1
+        $after = if ($firstPaint -match ' offset=(\d+)/') { [int]$Matches[1] } else { -1 }
+        Assert ($adoptAt -ge 0 -and $synced -match "offset=$before\b") "K7: the adopter's list took up the offset before it was shown ($synced; was $before)"
+        $moved = @(Get-Content $errlog -ErrorAction SilentlyContinue | Select-Object -Skip $mark | Where-Object { $_ -match 'pane sidebar scroll surface=rail offset=(\d+)' -and [int]$Matches[1] -ne $before })
+        Assert ($moved.Count -eq 0 -and ($after -lt 0 -or $after -eq $before)) "K7: and nothing moved it after (first paint offset=$after, other offsets: $($moved.Count))"
         Assert (-not ($app.Process -and $app.Process.HasExited)) 'K: no crash'
         Stop-Process -Id $app.Pid -Force -ErrorAction SilentlyContinue
         [void](Stop-RepoGhoztty -Exe $exe -SettleMs 500)

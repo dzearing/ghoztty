@@ -65,6 +65,7 @@ const pane_sidebar_order = @import("pane_sidebar_order.zig");
 const pane_sidebar = @import("pane_sidebar.zig");
 const pane_sidebar_window_order = @import("pane_sidebar_window_order.zig");
 const pane_sidebar_add = @import("pane_sidebar_add.zig");
+const window_pane_sidebar = @import("window_pane_sidebar.zig");
 const dial_failure = @import("dial_failure.zig");
 const relay_dial = @import("../../remote/relay_dial.zig");
 const relay_signout = @import("relay_signout.zig");
@@ -456,8 +457,21 @@ pub fn performPendingShow(self: *App) void {
 pub fn layoutParkedWorkspaces(self: *App, why: []const u8) void {
     var buf: [64]*Window = undefined;
     const parked = self.workspaces.parkedInto(&buf);
-    for (parked) |w| w.layoutSplits();
-    log.info("parked workspaces laid out why={s} count={d}", .{ why, parked.len });
+    // Each takes the shared sidebar's column first (T4535): a collapse, a
+    // hide or a width drag in the one on show is a size change for them.
+    var columns: usize = 0;
+    for (parked) |w| {
+        if (window_pane_sidebar.takeSharedColumnWhileParked(w)) columns += 1;
+        w.layoutSplits();
+    }
+    log.info("parked workspaces laid out why={s} count={d} sidebar_columns={d} expanded={} hidden={} width={d:.0}", .{
+        why,
+        parked.len,
+        columns,
+        PaneSidebar.remembered.expanded,
+        PaneSidebar.remembered.hidden,
+        PaneSidebar.remembered.width_dip,
+    });
 }
 
 /// Roll every workspace's activity up into the shared window's (Mac
