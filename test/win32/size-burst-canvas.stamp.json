@@ -1,14 +1,14 @@
 {
     "guard":  "size-burst-canvas",
     "script":  "test/win32/size-burst-canvas.ps1",
-    "generated":  "2026-12-19T11:02:51-08:00",
-    "commit":  "2e995f7c9a",
+    "generated":  "2026-12-21T06:42:54-08:00",
+    "commit":  "22bf5bc1b4",
     "uncommitted":  [
                         "src/apprt/win32/window_resize.zig"
                     ],
     "files":  {
                   "src/apprt/win32/size_burst.zig":  "e58c0f2ade5e86beb81de8cb3715887c4c8d045253dc46d75415679341267f07",
-                  "src/apprt/win32/window_resize.zig":  "f7a0079d8f23dc5d8208d13553308c749033d53b066fa813e6048547baa80aca",
+                  "src/apprt/win32/window_resize.zig":  "4b7cf30961373bcce41cc086f1cb8e8eb87b76f80a92ae52cc7952a6e88c323e",
                   "test/win32/size-burst-canvas.ps1":  "c64c1f92290f8d5478d7e2d6a11e928d804f58088c05ed4bcfdf0f28c6e05ba0"
               },
     "code":  {

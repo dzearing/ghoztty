@@ -569,7 +569,6 @@ var grow_latch_state: ?bool = null;
 var shrink_latch_state: ?bool = null;
 var moved_latch_state: ?bool = null;
 var opening_hold_state: ?bool = null;
-var high_aim_state: ?bool = null;
 
 /// The moved latch (T3968): a left or top edge step is laid out ahead and
 /// held to the frame change too (the grow latch holds a grow, the shrink
@@ -644,12 +643,6 @@ pub fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
         @intCast(resize_burst.ticks(resize_burst.frame_span_first_us, f)),
         @intCast(resize_burst.ticks(resize_burst.frame_span_default_us, f)),
     );
-    // T4389 candidate: past a drag's first step, aim higher in the band so
-    // each waited step spins less (`resize_burst.release_ahead_aim_high_us`).
-    const aim_us = if (highAimOn() and self.grow_latch_steps > 0)
-        resize_burst.release_ahead_aim_high_us
-    else
-        resize_burst.release_ahead_aim_us;
     // Second film (2026-12-09): the frame and the page share a compose when
     // the release lands inside a band ahead of it, so aim the release there
     // (`resize_burst.releaseWait`) rather than only keeping a latch out of
@@ -660,7 +653,7 @@ pub fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
         span,
         @intCast(resize_burst.ticks(resize_burst.release_ahead_min_us, f)),
         @intCast(resize_burst.ticks(resize_burst.release_ahead_max_us, f)),
-        @intCast(resize_burst.ticks(aim_us, f)),
+        @intCast(resize_burst.ticks(resize_burst.release_ahead_aim_us, f)),
     );
     if (wait > 0) {
         resizeTrace("grow-latch-wait", hwnd);
@@ -682,21 +675,6 @@ pub fn growLatchGuard(self: *Window, hwnd: w32.HWND) void {
     var mark: i64 = 0;
     _ = w32.QueryPerformanceCounter(&mark);
     self.grow_latch_mark = mark;
-}
-
-/// The high aim (T4389): a candidate behind `GHOZTTY_RESIZE_HIGH_AIM=1`, off
-/// until a night film shows right-grow with no mid-drag bad frame under it.
-/// Past a drag's first step the guard aims its release
-/// `release_ahead_aim_high_us` ahead of the compose instead of mid-band, so
-/// every waited step spins that much less. Read once.
-pub fn highAimOn() bool {
-    if (high_aim_state) |v| return v;
-    var buf: [8]u8 = undefined;
-    var fba = std.heap.FixedBufferAllocator.init(&buf);
-    const raw = std.process.getEnvVarOwned(fba.allocator(), "GHOZTTY_RESIZE_HIGH_AIM") catch null;
-    const v = if (raw) |r| std.mem.eql(u8, r, "1") else false;
-    high_aim_state = v;
-    return v;
 }
 
 /// The opening hold (T4229): on a held grow's first `opening_steps` steps
