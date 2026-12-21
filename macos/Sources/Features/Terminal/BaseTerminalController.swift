@@ -207,7 +207,11 @@ class BaseTerminalController: NSWindowController,
 
     /// A titled terminal window carries the strip in its titlebar instead.
     var showsDebugBuildWarningInContent: Bool {
-        DebugBuildWarningView.isShown && (window as? TerminalWindow)?.hostsDebugBuildWarning != true
+        guard DebugBuildWarningView.isShown else { return false }
+        // A parked workspace: the window it will be shown in, so it is laid
+        // out as it will be there.
+        let window = isParked ? WorkspaceHost.shared.window : self.window
+        return (window as? TerminalWindow)?.hostsDebugBuildWarning != true
     }
 
     /// Live only while rearrange mode is on. See `installRearrangeEscapeMonitor`.

@@ -759,8 +759,12 @@ extension Ghostty {
             contentSize = size
         }
 
+        /// Tests only: every size (in pixels) sent to the core.
+        var onSetSizeForTesting: ((UInt32, UInt32) -> Void)?
+
         private func setSurfaceSize(width: UInt32, height: UInt32) {
             guard let surface = self.surface else { return }
+            onSetSizeForTesting?(width, height)
 
             // Update our core surface
             ghostty_surface_set_size(surface, width, height)

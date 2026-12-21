@@ -256,14 +256,18 @@ struct PaneSidebarView: View {
     private var scrollingWindows: some View {
         if isInteractive {
             ScrollView(.vertical) {
-                // Lazy only for the pinned (sticky) project headers.
-                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
-                    listContent
+                // Not lazy: a lazy stack guesses its height from the rows it
+                // has drawn, so every window's list had a different one, and
+                // the scrollbar (and a position near the end) changed from
+                // one to the next. Hence sticky headers of its own.
+                PaneSidebarStickyHeaders {
+                    VStack(alignment: .leading, spacing: 0) { listContent }
+                        .padding(.vertical, SidePanelRow.fillInset)
                 }
-                .padding(.vertical, SidePanelRow.fillInset)
                 // Every window's all-windows list scrolls as one.
                 .background(PaneSidebarScrollSyncAnchor(isRail: isRail))
             }
+            .coordinateSpace(name: PaneSidebarSticky.viewport)
         } else {
             let content = VStack(alignment: .leading, spacing: 0) { listContent }
                 .padding(.vertical, SidePanelRow.fillInset)
@@ -395,6 +399,9 @@ struct PaneSidebarView: View {
                         leading: 0, trailing: PaneSidebarProjectHeader.trailingControls,
                         help: folded ? "Show the ungrouped windows" : "Hide the ungrouped windows",
                         onClick: onFold)
+                    .modifier(PaneSidebarStickyHeader(
+                        key: PaneSidebarRename.ungroupedKey, height: PaneSidebarProjectHeader.height,
+                        motion: itemDrag.motion, isLifted: { false }))
             }
         }
         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
@@ -467,6 +474,9 @@ struct PaneSidebarView: View {
                             onClick: onFold)
                         .modifier(PaneSidebarJoinHighlight(project: project, motion: itemDrag.motion, isActive: reporting))
                         .modifier(PaneSidebarItemShift(key: section.id, drag: itemDrag, isActive: reporting, showsBacking: false))
+                        .modifier(PaneSidebarStickyHeader(
+                            key: section.id, height: PaneSidebarProjectHeader.height, motion: itemDrag.motion,
+                            isLifted: { reporting && itemDrag.liftOffset(section.id) != nil }))
                 }
             } else if !headsUngrouped {
                 ForEach(section.windows, id: \.id) { entry in

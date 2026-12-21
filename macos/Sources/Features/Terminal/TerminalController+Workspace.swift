@@ -39,6 +39,10 @@ extension TerminalController {
                 focusedSurface = view.surfaceView
             }
         }
+        // The sidebar's column as it is now (it is shared, and a parked
+        // workspace does not follow it live): shown at the old one, every
+        // terminal would be resized a moment later.
+        paneSidebarState.catchUp()
         if let safeArea { container.additionalSafeAreaInsets = safeArea }
         let target = size ?? WorkspaceHost.shared.window?.contentView?.frame.size
             ?? container.initialContentSize
@@ -168,6 +172,10 @@ extension TerminalController {
                 Ghostty.moveFocus(to: target)
             }
         }
+        // Before anything is drawn: the sidebar's list where the last one
+        // was. A turn later is a frame of it somewhere else.
+        contentContainer?.layoutSubtreeIfNeeded()
+        paneSidebarHost?.catchUpScroll()
         DispatchQueue.main.async { [weak self] in
             self?.syncFocusToSurfaceTree()
             self?.publishFocusedPane()
