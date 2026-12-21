@@ -1,8 +1,8 @@
 {
     "guard":  "sessions-running-cmd",
     "script":  "test/win32/sessions-running-cmd.ps1",
-    "generated":  "2026-12-21T08:16:38-08:00",
-    "commit":  "96ce9a34c6",
+    "generated":  "2026-12-21T08:44:54-08:00",
+    "commit":  "c16b9dbc3a",
     "uncommitted":  [
                         "src/remote/connection.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/remote/agent/pty_child.zig":  "43a36ef027caeb148857e655227ca754ca040aef4430dae90db7b61949bbf4cd",
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "src/remote/agent/server.zig":  "867c12d30b4b4d4085aaa11502ae3506fbc709d7ed875f36cd4a0969a6df3db5",
-                  "src/remote/connection.zig":  "42cecc45a13743c4dadfae93e290b6b634c49ca8fecf5082fc7624ff52891314",
+                  "src/remote/connection.zig":  "dee1b75107004eb1fbae393b530633425de9a7c2b3cdee837fbe8c55965efea0",
                   "src/remote/connection_attach.zig":  "384f24d43ce1d9ed282320f1303abd63688901cb66d691e28e99ea298854c4d7",
                   "src/remote/connection_io.zig":  "f197fe50fd437f3c998d3210aaf6cfbb3d9f7c5f18d460b143c0a0dcd9d415f9",
                   "src/remote/connection_link.zig":  "f8e01a804d911744aec443b475e5266c88faf5df0869964ed07c4a446bcd9ebe",
