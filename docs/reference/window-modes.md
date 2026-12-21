@@ -76,8 +76,25 @@ Refused (a beep, `false`) while a sheet is up on the window: it is the
 workspace on show's, and has to be answered there. A close that sheet itself
 confirmed passes `force`.
 
-**Size.** A window resize brings every parked workspace to the new size once it
-settles (`WorkspaceHost.windowDidResize`, 0.3s), so each is ready when shown.
+**A switch never resizes or scrolls anything.** The window does not change
+size, so no terminal's grid, scrollback position or scrollbar may change while
+it is parked or as it is shown, and no new size may reach the core
+(`aSwitchNeverResizesOrScrollsATerminal`, elevated and flat, blades included).
+Nor may the sidebar's all-windows list move: each workspace draws its own copy,
+but to the person it is the one window's one list, so it is put where the last
+one was before the first frame (`windowDidUnpark` → `catchUpScroll`), and its
+height is exact, never a lazy stack's estimate
+([pane-sidebar.md](pane-sidebar.md), Scroll position;
+`aSwitchNeverScrollsTheSidebar`).
+
+**Size.** A window resize, or a change of the sidebar's column (collapse, hide,
+an edge drag: it is shared, `PaneSidebarSharedState`), brings every parked
+workspace to its new size once it settles
+(`WorkspaceHost.parkedSizeDidChange`, 0.3s), so each is ready when shown
+(`aSidebarChangeReachesParkedTerminalsBeforeTheyAreShown`). What a parked
+workspace's layout asks of its window it must ask of the window it will be shown
+in (`WorkspaceHost.window`): with none, a debug build's warning strip was laid
+out in the content and gone when shown, 32pt of every terminal.
 A parked terminal keeps the backing scale of the window it was last in
 (`SurfaceView.backingSize`) — out of a window AppKit would use the main
 screen's, and on a display of another scale the grid would change while
@@ -201,7 +218,9 @@ controller's, the same on show or parked (`ScriptWindow.stableID`).
 `theWindowReportsEveryWorkspacesActivity`,
 `appKitRestorationRoundTripsInBothModes`,
 `aSeparateModeArchiveRestoresAsAWorkspace`,
-`theManifestRemembersTheWorkspaceOnShow`. `WindowModeManifestTests`
+`theManifestRemembersTheWorkspaceOnShow`. `SwitchKeepsScrollTests` (sizes sent
+to the core, scrollbars and the sidebar's position, sampled every frame of a
+switch). `WindowModeManifestTests`
 (frontmost-last ordering, the field is additive). `ConfigTests.macosWindowMode*`.
 
 To try it without touching the config file the release app also reads:

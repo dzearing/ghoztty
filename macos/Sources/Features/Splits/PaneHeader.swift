@@ -3,8 +3,8 @@ import SwiftUI
 
 /// The header every pane wears with `macos-pane-header` (the default): the
 /// pane's title on the left and, on the right, the banner toggle (ⓘ, only
-/// when the pane has a banner), a ⋯ menu of pane commands and ✕. With two or
-/// more tabs the title becomes a tab strip (`PaneHeaderTabStrip`).
+/// when the pane has a banner), a ⋯ menu of pane commands, maximize/restore
+/// (hero mode) and ✕. With two or more tabs the title becomes a tab strip (`PaneHeaderTabStrip`).
 ///
 /// It takes real layout space at the top of the pane, above the content, so
 /// turning the setting on or off resizes every terminal once. It is the
@@ -99,6 +99,19 @@ enum PaneHeaderText {
     }
 }
 
+private struct PaneHeaderInHeroKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// This header is the hero pane's: its maximize button restores, and it
+    /// is no drag handle (there is no layout on screen to drag in).
+    var paneHeaderInHero: Bool {
+        get { self[PaneHeaderInHeroKey.self] }
+        set { self[PaneHeaderInHeroKey.self] = newValue }
+    }
+}
+
 /// The header itself. `pane` is the tab on show; `tabs` is every tab of the
 /// pane in order (just `pane` for an untabbed one).
 struct PaneHeaderBar: View {
@@ -109,6 +122,7 @@ struct PaneHeaderBar: View {
 
     @State private var isDragging = false
     @State private var isHovering = false
+    @Environment(\.paneHeaderInHero) private var inHero
 
     private var palette: PaneHeaderPalette { .init(isLight: isLight) }
 
@@ -121,7 +135,8 @@ struct PaneHeaderBar: View {
                 isDragging: $isDragging,
                 isHovering: $isHovering,
                 onClick: { event in PaneHeaderCommands.headerClicked(pane, event: event) },
-                menuProvider: { PaneHeaderCommands.menu(for: pane, tabs: tabs) })
+                menuProvider: { PaneHeaderCommands.menu(for: pane, tabs: tabs) },
+                canDrag: !inHero)
                 .contentShape(Rectangle())
 
             HStack(spacing: 2) {
@@ -144,11 +159,13 @@ struct PaneHeaderBar: View {
     }
 }
 
-/// The right end of the header: ⓘ (when the pane has a banner), ⋯ and ✕.
+/// The right end of the header: ⓘ (when the pane has a banner), ⋯,
+/// maximize/restore and ✕.
 struct PaneHeaderActions: View {
     @ObservedObject var pane: PaneView
     let tabs: [PaneView]
     let palette: PaneHeaderPalette
+    @Environment(\.paneHeaderInHero) private var inHero
 
     var body: some View {
         HStack(spacing: 1) {
@@ -161,15 +178,38 @@ struct PaneHeaderActions: View {
                                   height: PaneHeaderMetrics.buttonSize.height)
             }
             PaneHeaderMenuButton(pane: pane, tabs: tabs, palette: palette)
+            // Hero mode, by the entry point the ⋯ menu and keybind use.
             PaneHeaderIconButton(
-                symbol: "xmark", size: 11, weight: .semibold,
-                help: tabs.count > 1 ? "Close Tab" : "Close Pane",
-                palette: palette
+                symbol: inHero ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                size: 10.5, weight: .semibold,
+                help: inHero ? "Restore" : "Maximize",
+                palette: palette,
+                isMirrored: true
             ) {
-                PaneHeaderCommands.close(pane)
+                PaneHeaderCommands.toggleMaximized(pane)
             }
-            .accessibilityLabel(tabs.count > 1 ? "Close Tab" : "Close Pane")
+            .accessibilityLabel(inHero ? "Restore Pane" : "Maximize Pane")
+            PaneHeaderCloseButton(pane: pane, isTab: tabs.count > 1, palette: palette)
         }
+    }
+}
+
+/// ✕: closes the pane (the tab on show, with tabs). The header's, and a
+/// minimized pane's strip's (`PaneStackTabClose`).
+struct PaneHeaderCloseButton: View {
+    let pane: PaneView
+    let isTab: Bool
+    let palette: PaneHeaderPalette
+
+    var body: some View {
+        PaneHeaderIconButton(
+            symbol: "xmark", size: 11, weight: .semibold,
+            help: isTab ? "Close Tab" : "Close Pane",
+            palette: palette
+        ) {
+            PaneHeaderCommands.close(pane)
+        }
+        .accessibilityLabel(isTab ? "Close Tab" : "Close Pane")
     }
 }
 
@@ -250,6 +290,8 @@ struct PaneHeaderIconButton: View {
     let help: String
     let palette: PaneHeaderPalette
     var isOn: Bool = false
+    /// Flip the glyph left to right.
+    var isMirrored: Bool = false
     let action: () -> Void
 
     @State private var isHovering = false
@@ -259,6 +301,7 @@ struct PaneHeaderIconButton: View {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: weight))
                 .foregroundStyle(isHovering || isOn ? palette.label : palette.secondary)
+                .scaleEffect(x: isMirrored ? -1 : 1)
                 .frame(width: PaneHeaderMetrics.buttonSize.width, height: PaneHeaderMetrics.buttonSize.height)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -447,6 +490,7 @@ struct PaneHeaderTab: View {
 
     @State private var isHovering = false
     @State private var isDragging = false
+    @Environment(\.paneHeaderInHero) private var inHero
 
     var body: some View {
         PaneHeaderObserving(pane: pane) {
@@ -484,7 +528,8 @@ struct PaneHeaderTab: View {
                     isDragging: $isDragging,
                     isHovering: $isHovering,
                     onClick: { event in PaneHeaderCommands.tabClicked(pane, event: event) },
-                    menuProvider: { PaneHeaderCommands.menu(for: pane, tabs: tabs) })
+                    menuProvider: { PaneHeaderCommands.menu(for: pane, tabs: tabs) },
+                    canDrag: !inHero)
             }
             .background {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)

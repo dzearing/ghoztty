@@ -90,7 +90,7 @@ struct TerminalSplitTreeView: View {
         let tabs = tree.tabsByActive
         Group {
             if heroModeState.isActive {
-                HeroModeView(tree: visible, state: heroModeState)
+                HeroModeView(tree: visible, tabs: tabs, state: heroModeState)
                     .transition(.opacity)
             } else if let node = visible.zoomed ?? visible.root {
                 PaneGrid(

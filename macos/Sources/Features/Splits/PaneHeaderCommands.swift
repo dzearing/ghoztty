@@ -42,6 +42,11 @@ enum PaneHeaderCommands {
         surface.paneBannerShown.toggle()
     }
 
+    /// Maximize/restore: hero mode on `pane`, or back to the layout.
+    static func toggleMaximized(_ pane: PaneView) {
+        controller(of: pane)?.toggleHeroMode(target: pane)
+    }
+
     /// ✕: close the tab on show, or the pane when it has one tab — as Cmd-W
     /// does (confirmed when something is running; a window's last pane
     /// closes the window).
@@ -221,8 +226,9 @@ extension BaseTerminalController {
     }
 
     /// Whether `pane` can be minimized into a blade (`minimizePane`).
+    /// Not in hero mode: the row is not on screen to see it happen in.
     func canMinimizePane(_ pane: PaneView) -> Bool {
-        minimizing(pane) != nil
+        !heroModeState.isActive && minimizing(pane) != nil
     }
 
     /// Minimize `pane` into a blade at its row's edge: the row collapses by

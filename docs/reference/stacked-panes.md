@@ -105,6 +105,40 @@ stands in: a bold label (`**Goal:** …`), a bold run followed by prose
 stripped (bold, code, links → their label). Tests: `PaneSidebarTextTests`,
 `aStripIsLabeledByItsBannerTitleLive` (reads the composited window).
 
+## A strip's ✕
+
+Every strip has a ✕: at the **top** of a vertical blade, at the **right end**
+of a horizontal strip, centered in the square there (`Metrics.peek` a side;
+`PaneStackTabFace.closeFrame`), in both pane styles. It is the pane header's
+own button (`PaneHeaderCloseButton`: glyph, size, hover fill), always showing,
+as the header's is, and there with `macos-pane-header` off too.
+
+- **It closes the pane where it is**, on the header's close path
+  (`PaneHeaderCommands.close` → `closeSurface`): the same "Close Terminal?"
+  for a running process, undo and session teardown. The strip is never brought
+  out first, no other pane's collapse changes, and the caret stays where it is.
+  A minimized place with tabs closes the tab on show, and the strip stays, named
+  by the tab that takes over.
+- **A press on it is the button's**: its view sits above the strip's drag
+  source (`PaneStackTabView.hitTest`), so it neither brings the pane out nor
+  starts a drag. Everywhere else the strip is one target, as before.
+- **The title stops before it** (`PaneStackTabFace.titleFrame`), cut in the
+  middle; a blade's title is centered in the length under the ✕.
+- With the caret in a viewer, the window's `focusedSurface` is only the
+  terminal focused last. Closing that one (by any ✕) used to hand the caret on
+  as if it had been there; `removeSurfaceNode` now asks where the caret is.
+  And a viewer keeps its caret through the grid's rebuild for the new tree
+  (`ViewerView.restoreCarriedCaret`, as a terminal's `caretInTransit`): any
+  pane closing used to drop it.
+
+Tests: `BladeCloseButtonTests` — `theCloseButtonClosesExactlyThatPane` (rows and
+columns, strips at both ends), `aClickElsewhereOnTheStripStillBringsItOut`,
+`aRunningProcessIsConfirmedFirst`, `aDragFromTheCloseButtonStartsNothing`,
+`withTabsItClosesTheTabOnShow`,
+`closingTheTerminalLastFocusedLeavesTheCaretInTheViewer`,
+`aLongTitleStopsBeforeTheCloseButton` (both styles; captures
+`/tmp/pane-stack-snapshots/blade-close-*.png`).
+
 ## Focus brings a pane forward
 
 There is no separate "bring forward" state. A strip click, `goto_split`, the

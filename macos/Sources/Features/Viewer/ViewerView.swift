@@ -117,6 +117,40 @@ final class ViewerView: NSView, Codable, ObservableObject {
     /// The grid leaf that last offered to host this pane (`ViewerLeafHost`).
     weak var leafHost: ViewerLeafHost?
 
+    /// The page had the caret when it was moved between views, which drops
+    /// it: the grid is rebuilt on every change to its tree, so any pane
+    /// closing took the caret from a viewer. Put back once the page is in a
+    /// window again — as a terminal's is (`SurfaceView.caretInTransit`).
+    private var caretInTransit = false
+
+    /// About to be moved between views (`ViewerLeafHost.adopt`). Not when it
+    /// is on its way out of the layout (behind another tab, stashed): the
+    /// caret is going elsewhere, and kept for later it came back the moment
+    /// the tab did, ahead of the switch's own focus, which then landed after
+    /// the next switch and undid it.
+    func noteCaretInTransit() {
+        // A move already under way keeps it: one update can make several
+        // hosts, each taking the pane from the last.
+        guard isInLayout || window == nil else { caretInTransit = false; return }
+        if isViewerContentFocused { caretInTransit = true }
+    }
+
+    /// Take back the caret the move dropped, unless something took it
+    /// meanwhile.
+    func restoreCarriedCaret() {
+        guard caretInTransit, let window else { return }
+        caretInTransit = false
+        guard window.firstResponder === window, isInLayout else { return }
+        focusContent()
+    }
+
+    /// This pane has a place in its window's layout: it is not stashed, nor
+    /// behind another tab.
+    private var isInLayout: Bool {
+        guard let controller = window?.windowController as? BaseTerminalController else { return false }
+        return controller.surfaceTree.visibleLeaves.contains { $0.viewerView === self }
+    }
+
     /// Hero mode has this pane on its strip (`HeroPaneSlot`), and while it
     /// does no grid leaf may take it. SwiftUI can still run an update — even
     /// build a fresh leaf — in the grid that hero mode just replaced, and a

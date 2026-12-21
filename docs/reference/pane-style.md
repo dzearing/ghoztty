@@ -99,7 +99,8 @@ banner card `PaneGlass.bannerTint` 25%.
   leaves the frame and pty size of a terminal it no longer has alone.
   Test: `SingleWindowModeTests.heroModeCyclesTheWorkspacesPanes` (steps,
   draws, switch away and back, hero off).
-- **Hero mode** shows its pane as the same glass card — the hero container
+- **Hero mode** shows its pane as the same glass card, under its pane header
+  ([pane-header.md → In hero mode](pane-header.md#in-hero-mode)) — the hero container
   paints no fill of its own on glass (`HeroPaneContainer.isGlass`). It
   turns on over a single pane too, and the window's pane sidebar is out of
   the window while it is on (`PaneSidebarState.isSuppressed` — that window

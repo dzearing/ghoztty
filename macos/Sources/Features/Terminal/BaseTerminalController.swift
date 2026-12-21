@@ -77,10 +77,16 @@ class BaseTerminalController: NSWindowController,
         // gave it up, the window itself after a re-parent), and that
         // terminal may have been minimized since: reading it as focused
         // again brought its strip back out.
-        if let pane, pane !== stackFocusedPane, pane.holdsKeyboardFocus {
-            stackFocusedPane = pane
-            paneStackState.noteFocus(pane.id)
-        }
+        // Not in hero mode, where no row is on show: stepping past a blade
+        // there brought it out of the layout hero gives back. The pane hero
+        // ends on is noted as it ends (`endHeroMode`).
+        if let pane, pane.holdsKeyboardFocus, !heroModeState.isActive { noteStackFocus(pane) }
+    }
+
+    private func noteStackFocus(_ pane: PaneView) {
+        guard pane !== stackFocusedPane else { return }
+        stackFocusedPane = pane
+        paneStackState.noteFocus(pane.id)
     }
 
     /// The pane last noted as focused to `paneStackState`.
@@ -201,7 +207,11 @@ class BaseTerminalController: NSWindowController,
 
     /// A titled terminal window carries the strip in its titlebar instead.
     var showsDebugBuildWarningInContent: Bool {
-        DebugBuildWarningView.isShown && (window as? TerminalWindow)?.hostsDebugBuildWarning != true
+        guard DebugBuildWarningView.isShown else { return false }
+        // A parked workspace: the window it will be shown in, so it is laid
+        // out as it will be there.
+        let window = isParked ? WorkspaceHost.shared.window : self.window
+        return (window as? TerminalWindow)?.hostsDebugBuildWarning != true
     }
 
     /// Live only while rearrange mode is on. See `installRearrangeEscapeMonitor`.
@@ -1400,6 +1410,10 @@ class BaseTerminalController: NSWindowController,
                 if let addedLeaf = addedLeaves.first,
                    let newIndex = newLeaves.firstIndex(of: addedLeaf) {
                     heroModeState.select(newIndex, leafCount: newLeaves.count)
+                } else if oldLeaves.indices.contains(heroModeState.selectedIndex),
+                          let index = newLeaves.firstIndex(of: oldLeaves[heroModeState.selectedIndex]) {
+                    // Another pane went or moved: the hero is the same pane.
+                    heroModeState.select(index, leafCount: newLeaves.count)
                 } else {
                     heroModeState.clampIndex(newLeaves.count)
                 }
@@ -1751,8 +1765,13 @@ class BaseTerminalController: NSWindowController,
         // focused viewer pane) and we have a next target. The target may be
         // a viewer pane, which replaceSurfaceTree's surface-based focus move
         // can't express — hand it focus explicitly afterwards.
-        let closedHadFocus = node.contains(where: { $0.surfaceView === focusedSurface })
-            || focusedViewerPane.map { pane in node.contains(where: { $0 === pane }) } ?? false
+        // With the caret in a viewer, `focusedSurface` is only the terminal
+        // focused last: closing that one takes the caret from nobody, and
+        // neither does undoing it.
+        let viewer = focusedViewerPane
+        let closedHadFocus = viewer.map { pane in node.contains(where: { $0 === pane }) }
+            ?? node.contains(where: { $0.surfaceView === focusedSurface })
+        let caretStays = viewer != nil && !closedHadFocus
         let newTree = surfaceTree.removing(node)
         // Never into a pane minimized in a collapsed row: focusing it would
         // bring it back out (`PaneStackState.noteFocus`).
@@ -1761,7 +1780,7 @@ class BaseTerminalController: NSWindowController,
         replaceSurfaceTree(
             newTree,
             moveFocusTo: nextFocus?.surfaceView,
-            moveFocusFrom: focusedSurface,
+            moveFocusFrom: caretStays ? nil : focusedSurface,
             undoAction: "Close Terminal"
         )
 
@@ -2030,9 +2049,7 @@ class BaseTerminalController: NSWindowController,
 
     @objc private func ghosttyDidToggleSplitZoom(_ notification: Notification) {
         // Exit hero mode if active (mutually exclusive)
-        if heroModeState.isActive {
-            heroModeState.deactivate()
-        }
+        endHeroMode()
 
         // The target must be within our tree
         guard let target = notification.object as? Ghostty.SurfaceView else { return }
@@ -2077,9 +2094,7 @@ class BaseTerminalController: NSWindowController,
         exitRearrangeMode()
 
         if heroModeState.isActive {
-            let previousPane = heroPaneForCurrentSelection()
-            heroModeState.deactivate()
-            if let previousPane {
+            if let previousPane = endHeroMode() {
                 DispatchQueue.main.async {
                     Ghostty.moveFocus(to: previousPane)
                 }
@@ -2127,7 +2142,7 @@ class BaseTerminalController: NSWindowController,
 
         // Hero mode and zoom both hide panes, and you cannot rearrange what
         // you cannot see.
-        if heroModeState.isActive { heroModeState.deactivate() }
+        endHeroMode()
         if surfaceTree.zoomed != nil {
             surfaceTree = surfaceTree.settingZoomed(nil)
         }
@@ -2197,6 +2212,18 @@ class BaseTerminalController: NSWindowController,
         guard let rearrangeEscapeMonitor else { return }
         NSEvent.removeMonitor(rearrangeEscapeMonitor)
         self.rearrangeEscapeMonitor = nil
+    }
+
+    /// Hero mode off, if it is on: the grid comes back. Returns the pane that
+    /// was the hero. It is noted as focused first, so the grid is laid out
+    /// once: a blade the user ends hero on comes on show with the caret.
+    @discardableResult
+    private func endHeroMode() -> PaneView? {
+        guard heroModeState.isActive else { return nil }
+        let hero = heroPaneForCurrentSelection()
+        if let hero { noteStackFocus(hero) }
+        heroModeState.deactivate()
+        return hero
     }
 
     private func heroPaneForCurrentSelection() -> PaneView? {
