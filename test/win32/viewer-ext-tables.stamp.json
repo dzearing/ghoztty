@@ -1,13 +1,13 @@
 {
     "guard":  "viewer-ext-tables",
     "script":  "test/win32/viewer-ext-tables.ps1",
-    "generated":  "2026-12-10T21:15:31-08:00",
-    "commit":  "d63b6771eb",
+    "generated":  "2026-12-21T15:50:58-08:00",
+    "commit":  "25071a900a",
     "uncommitted":  [
 
                     ],
     "files":  {
-                  "macos/Sources/Features/Viewer/ViewerView.swift":  "b5d84bd386076d98c15678a88efe3d6d74f655d33ef72de6770e2a299dd2d03c",
+                  "macos/Sources/Features/Viewer/ViewerView.swift":  "c8c07ce8cc4615134a52524a21400d696093550440665496015eb462dbfe0514",
                   "src/apprt/win32/viewer_content.zig":  "22ddba545612c9d7dfbbdba5c89d1ac1062873a74549272f1954e05cb32bec21",
                   "test/win32/lib/ViewerExtTableAudit.ps1":  "a3793d62d765dfd146e7b2cf1f3ac3c2607ec7dd719ffac0ee596d1f6d6a76fe",
                   "test/win32/viewer-ext-tables.ps1":  "66267101658e77c90cf1608a271461abeeed66247e72f11a07f88fa49adefbaf"
