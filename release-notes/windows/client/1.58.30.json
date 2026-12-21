@@ -1,0 +1,11 @@
+{
+  "version": "1.58.30",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Letting go of a blade folded by its divider no longer blinks the divider bar off." },
+        { "text": "Opening many windows no longer crashes the app: each shared GPU device now takes at most 5 panes." },
+        { "text": "Folding a pane no longer hides the divider bar behind the folding pane's picture." }
+      ] }
+  ]
+}
