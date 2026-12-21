@@ -2645,9 +2645,31 @@ function signature(d) {
   ]);
 }
 
-function refresh(force) {
-  return fetch('api/data', { cache: 'no-store' })
+/* A poll that never answers must not end polling (T4515). `poll` re-arms only
+   when the previous refresh settles, and a fetch has no timeout of its own, so
+   one request that never answered (a dropped connection, a server wedged
+   mid-request) would leave the page on its last data for good. Past the bound
+   the read - headers and body - is abandoned and the error bar says so; the
+   next poll tries again. Long enough for the server's slowest honest answer,
+   a cold history walk. */
+var POLL_TIMEOUT_MS = 60000;
+
+function fetchJsonBounded(url, opts) {
+  var ctl = typeof AbortController === 'undefined' ? null : new AbortController();
+  var t = ctl && setTimeout(function () { ctl.abort(); }, POLL_TIMEOUT_MS);
+  opts = opts || {};
+  if (ctl) opts.signal = ctl.signal;
+  return fetch(url, opts)
     .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+    .catch(function (e) {
+      if (e && e.name === 'AbortError') throw new Error('no answer in ' + (POLL_TIMEOUT_MS / 1000) + 's');
+      throw e;
+    })
+    .finally(function () { if (t) clearTimeout(t); });
+}
+
+function refresh(force) {
+  return fetchJsonBounded('api/data', { cache: 'no-store' })
     .then(function (d) {
       if (d.error) throw new Error(d.error);
       // The served code changed under us (someone edited the dashboard). A

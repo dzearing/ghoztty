@@ -1,22 +1,22 @@
 {
     "guard":  "dashboard-dom",
     "script":  "test/win32/dashboard-dom.ps1",
-    "generated":  "2026-11-25T01:07:35-08:00",
-    "commit":  "05452d54d",
+    "generated":  "2026-12-21T05:43:39-08:00",
+    "commit":  "1d2dcbbd2e",
     "uncommitted":  [
                         "scripts/task-dashboard.js",
                         "scripts/task-dashboard.page.html",
-                        "test/win32/lib/dashboard-dom-selftest.js",
-                        "test/win32/lib/dashboard-stub-server.js"
+                        "test/win32/dashboard-dom.ps1",
+                        "test/win32/lib/dashboard-dom-selftest.js"
                     ],
     "files":  {
-                  "scripts/task-dashboard.js":  "284a4c16cd63d2c7d22d82113f46a425d65a4d692f0c017b4a4cf899a3f60ada",
-                  "scripts/task-dashboard.page.html":  "4c2c951051fdc34992edb1331ceb380ddc3c608400ee262c1686112657118fd6",
-                  "test/win32/dashboard-dom.ps1":  "588b973da60dc74921f6acd2e47ff5d2ce448fe06359f6551a16e1b5e4d779cf",
-                  "test/win32/lib/dashboard-dom-selftest.js":  "d69b24bcbae417af32f8540c6ea4b56221bf725f153ccc30b377b91f301c2b9f",
+                  "scripts/task-dashboard.js":  "c1c5409ecb6c386bd548ff91761ee9b3fd6ee43843d0615547acdd3a12127a25",
+                  "scripts/task-dashboard.page.html":  "595aa75438bb292dda15f03cdcc5e97ef63b29ac5c24cb86b7c4ef8ad2f938a5",
+                  "test/win32/dashboard-dom.ps1":  "893128662e2a50d3ae6f37228a3a381b79d754e16110c72dc9645ff5759bad46",
+                  "test/win32/lib/dashboard-dom-selftest.js":  "cb22809ee5df9d1c1d816f16a6f2305b261b5acdfcbab5b4d2f78cc885b240bf",
                   "test/win32/lib/dashboard-stub-server.js":  "5d9e1800a7a84a83ea4b335996256639314aa58119c4b10b9a979f92ba77247d"
               },
     "code":  {
-                 "test/win32/dashboard-dom.ps1":  "code1:72c87b53492d2cbf34b8329597aad0305be137bc60784de139bfce8778f5eba8"
+                 "test/win32/dashboard-dom.ps1":  "code1:457d501aead32169f296b7290a5bcf69dc45f0f413d0c43d612e98de8e597b66"
              }
 }

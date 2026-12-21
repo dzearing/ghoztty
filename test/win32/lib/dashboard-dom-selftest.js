@@ -587,6 +587,44 @@
         });
       })
       .then(function () {
+        // T4515: a poll whose request never answers must give up, or `poll`
+        // never re-arms and the page sits on its last data for good. The
+        // stalled request is a fetch that never settles unless aborted - a
+        // real stalled socket would pause the headless run's virtual clock,
+        // so the bound could never fire here. The page's own refresh() runs
+        // against it, then the real fetch comes back and a refresh succeeds.
+        var realFetch = window.fetch;
+        var savedBound = window.POLL_TIMEOUT_MS;
+        var stalled = 0;
+        window.fetch = function (url, opts) {
+          stalled++;
+          return new Promise(function (_resolve, reject) {
+            var sig = opts && opts.signal;
+            if (sig) sig.addEventListener('abort', function () {
+              var e = new Error('aborted'); e.name = 'AbortError'; reject(e);
+            });
+          });
+        };
+        window.POLL_TIMEOUT_MS = 300;
+        var settled = false;
+        var p = refresh(false).then(function () { settled = true; });
+        return waitFor(function () { return settled; }, 'stalled refresh settles', 50).then(function () {
+          var err = (document.querySelector('#err') || {}).textContent || '';
+          check('C70 a poll whose request never answers is abandoned at the bound (the chain can re-arm)',
+            settled && stalled >= 1 && err.indexOf('no answer in') >= 0, 'settled=' + settled + ' err=' + err);
+          window.fetch = realFetch;
+          window.POLL_TIMEOUT_MS = savedBound;
+          return settled ? p : null;
+        }).then(function () { return refresh(false); }).then(function () {
+          var err2 = (document.querySelector('#err') || {}).textContent || '';
+          check('C71 the next poll after an abandoned one succeeds and clears the error', err2 === '', err2);
+        }, function (e) {
+          window.fetch = realFetch;
+          window.POLL_TIMEOUT_MS = savedBound;
+          throw e;
+        });
+      })
+      .then(function () {
         check('C30 nothing threw during the whole run', errors.length === 0, errors.join(' | '));
       })
       .catch(function (e) {

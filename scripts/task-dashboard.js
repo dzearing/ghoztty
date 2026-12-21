@@ -1837,6 +1837,14 @@ function nodeCheck(file, cb) {
     (err, _out, stderr) => cb(err ? new Error((stderr || err.message || '').trim()) : null));
 }
 
+/** The history warm timer's period (T4515): 60s when the env is unset or empty;
+ *  0, a negative or an unparseable value turns it off. */
+function warmInterval(raw) {
+  if (raw == null || raw === '') return 60000;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function serve(port) {
   const server = http.createServer((req, res) => {
     const url = (req.url || '/').split('?')[0];
@@ -1998,6 +2006,25 @@ function serve(port) {
       '[' + new Date().toISOString() + '] http://localhost:' + port + '/' +
       (process.argv.includes('--reload') ? ' (reloaded, pid ' + process.pid + ')' : '') + '\n');
   });
+
+  // Keep the history warm with nobody asking (T4515). The git walk only ever
+  // ran behind a request, so three days without an open page left 159 commits
+  // for the first poll to pay for: 19s on node's one thread, during which
+  // every request hung and the user read the page as "doesn't load". A
+  // minute's worth of tracker commits is a few walks, so the timer costs
+  // almost nothing and the first request after a quiet spell is a cache read.
+  // Only the history: the rest of the payload (and the gh/boot probes behind
+  // it) stays request-driven. GHOZTTY_DASHBOARD_WARM_MS=0 turns it off.
+  const warmMs = warmInterval(process.env.GHOZTTY_DASHBOARD_WARM_MS);
+  if (warmMs > 0) {
+    setInterval(() => {
+      try {
+        buildHistory();
+      } catch (e) {
+        warn('history warm failed: ' + (e && e.message ? e.message : String(e)));
+      }
+    }, warmMs).unref();
+  }
 
   const pollMs = Number(process.env.GHOZTTY_DASHBOARD_CODE_POLL_MS) || 3000;
   let restarting = false;

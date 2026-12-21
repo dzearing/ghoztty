@@ -1,0 +1,16 @@
+{
+    "guard":  "viewer-poll-resume",
+    "script":  "test/win32/viewer-poll-resume.ps1",
+    "generated":  "2026-12-21T06:05:50-08:00",
+    "commit":  "1d2dcbbd2e",
+    "uncommitted":  [
+                        "test/win32/viewer-poll-resume.ps1"
+                    ],
+    "files":  {
+                  "src/apprt/win32/viewer_suspend.zig":  "2afa0b951cbe5ad0023851271fd785e5936c1e6af815c2ddcd9a2fab83e729c9",
+                  "test/win32/viewer-poll-resume.ps1":  "1c27c80e9b6f9a7c9fa53b12aa8df52bd2654d2d545469f6f1b81b0493de1a2f"
+              },
+    "code":  {
+                 "test/win32/viewer-poll-resume.ps1":  "code1:7a4b84a72ead20152c230aeb102cd817e5cdebfd053b6c194d663e623d3a935c"
+             }
+}

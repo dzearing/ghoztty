@@ -7364,6 +7364,18 @@ $GuardTable = @(
             'test\win32\hidden-viewer.ps1'
         )
     },
+    # T4515: a polling web page in a viewer keeps polling after the pane is
+    # suspended and woken - minimized, session locked, and with a request in
+    # flight across the sleep (T3035's sleep gate is the code under test).
+    [pscustomobject]@{
+        Name   = 'viewer-poll-resume'
+        Script = 'test\win32\viewer-poll-resume.ps1'
+        Stamp  = 'test\win32\viewer-poll-resume.stamp.json'
+        Covers = @(
+            'src\apprt\win32\viewer_suspend.zig',
+            'test\win32\viewer-poll-resume.ps1'
+        )
+    },
     # T3245: a viewer loading its document and every resource from a slow
     # path never stalls the window's message loop (the reads run on workers,
     # the requests parked on their deferrals); the inline control must stall.

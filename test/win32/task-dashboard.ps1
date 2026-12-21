@@ -843,6 +843,97 @@ try {
     Remove-Item $fixJ -Recurse -Force -ErrorAction SilentlyContinue
 }
 
+# --- section K: the history stays warm with no page open (T4515) ------------
+# Before T4515 the git walk only ever ran behind a request, so three days with
+# no page open left 159 tracker commits for the next poll: 19s on node's one
+# thread, every request hung, and the user read it as "the status page does
+# not load". A fixture checkout (its own git repo, one task file) gets 200
+# tracker commits through fast-import while its server runs with nobody
+# asking; the first request after that must answer in under 2s (K2). K3 is
+# the teeth: the same 200 commits under a server with the warm timer off
+# (GHOZTTY_DASHBOARD_WARM_MS=0) must still be slow, or K2 measured nothing.
+function New-WarmFixture([string]$root) {
+    # git writes advisories to stderr; under Stop, PS 5.1 makes them fatal.
+    $ErrorActionPreference = 'Continue'
+    $taskDir = Join-Path $root 'docs\design\windows-parity-tasks'
+    New-Item -ItemType Directory -Force (Join-Path $root 'scripts'), $taskDir | Out-Null
+    Copy-Item $dash, $page -Destination (Join-Path $root 'scripts')
+    [IO.File]::WriteAllText((Join-Path $taskDir 'T1.md'), "---`nid: T1`ntitle: `"warm`"`nstatus: `"todo`"`n---`n")
+    & git -C $root init -q 2>&1 | Out-Null
+    & git -C $root config core.autocrlf false 2>&1 | Out-Null
+    & git -C $root -c user.email=t4515@example.com -c user.name=T4515 add -A 2>&1 | Out-Null
+    & git -C $root -c user.email=t4515@example.com -c user.name=T4515 commit -q -m base 2>&1 | Out-Null
+}
+# 200 commits, each moving T1's status, in one fast-import (seconds, not the
+# minutes 200 `git commit` calls cost here).
+function Add-TrackerCommits([string]$root, [int]$count) {
+    $ErrorActionPreference = 'Continue'
+    $branch = (& git -C $root rev-parse --abbrev-ref HEAD).Trim()
+    $sb = New-Object System.Text.StringBuilder
+    $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    for ($i = 1; $i -le $count; $i++) {
+        $st = @('todo', 'in-progress', 'done')[$i % 3]
+        $body = "---`nid: T1`ntitle: `"warm`"`nstatus: `"$st`"`n---`n"
+        $msg = "move $i"
+        [void]$sb.Append("commit refs/heads/$branch`n")
+        [void]$sb.Append("committer T4515 <t4515@example.com> $($ts + $i) +0000`n")
+        [void]$sb.Append("data $($msg.Length)`n$msg`n")
+        if ($i -eq 1) { [void]$sb.Append("from refs/heads/$branch^0`n") }
+        [void]$sb.Append("M 100644 inline docs/design/windows-parity-tasks/T1.md`n")
+        [void]$sb.Append("data $([Text.Encoding]::UTF8.GetByteCount($body))`n$body`n")
+    }
+    $streamFile = Join-Path $root 'fast-import.txt'
+    [IO.File]::WriteAllText($streamFile, $sb.ToString(), (New-Object Text.UTF8Encoding $false))
+    cmd /c "git -C `"$root`" fast-import --quiet < `"$streamFile`"" 2>&1 | Out-Null
+    Remove-Item $streamFile -ErrorAction SilentlyContinue
+    & git -C $root reset -q --hard 2>&1 | Out-Null
+    return [int](& git -C $root rev-list --count HEAD)
+}
+# Start a fixture server, take its first (cold) answer, land the commits, wait
+# a few warm periods, then time the next request.
+function Measure-AfterCommits([string]$root, [string]$port, [string]$warmMs) {
+    $env:GHOZTTY_DASHBOARD_WARM_MS = $warmMs
+    try {
+        # stderr: n/a - this starts node (the dashboard server), not ghoztty.
+        [void](Start-Process -FilePath $node.Source -ArgumentList @("`"$(Join-Path $root 'scripts\task-dashboard.js')`"", '--port', $port) `
+            -WorkingDirectory $root -WindowStyle Hidden -PassThru)
+    } finally { Remove-Item Env:\GHOZTTY_DASHBOARD_WARM_MS -ErrorAction SilentlyContinue }
+    $first = Get-Http "http://127.0.0.1:$port/api/data" 60
+    $commits = Add-TrackerCommits $root 200
+    # Long enough for the warm timer (1s here) to have walked all 200 - the
+    # walk itself is the ~10s a cold request would pay - with margin.
+    # settle: no request may be made meanwhile - asking would itself trigger the walk being measured
+    Start-Sleep -Seconds 25
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $after = Get-Http "http://127.0.0.1:$port/api/data" 120
+    $sw.Stop()
+    return [pscustomobject]@{ First = $first.Status; Commits = $commits; Status = $after.Status; Ms = $sw.ElapsedMilliseconds }
+}
+$fixKw = Join-Path $env:TEMP "t4515-warm-$PID"
+$fixKc = Join-Path $env:TEMP "t4515-cold-$PID"
+try {
+    New-WarmFixture $fixKw
+    New-WarmFixture $fixKc
+    $warm = Measure-AfterCommits $fixKw (Resolve-TestPort -Name 'warm') '1000'
+    Assert 'K1 the warm fixture server answered its first request, and the 200 tracker commits landed' `
+        ($warm.First -eq 200 -and $warm.Commits -ge 201) "first=$($warm.First) commits=$($warm.Commits)"
+    Assert 'K2 with the warm timer on, the first request after 200 tracker commits answers in under 2s' `
+        ($warm.Status -eq 200 -and $warm.Ms -lt 2000) "status=$($warm.Status) ms=$($warm.Ms)"
+    Stop-FixtureServer $fixKw
+    $cold = Measure-AfterCommits $fixKc (Resolve-TestPort -Name 'cold') '0'
+    Assert 'K3 negative control: with the warm timer off, the same request pays the walk (>= 2s)' `
+        ($cold.Status -eq 200 -and $cold.Commits -ge 201 -and $cold.Ms -ge 2000) "status=$($cold.Status) commits=$($cold.Commits) ms=$($cold.Ms)"
+} catch {
+    $script:fail++
+    Write-Host "  FAIL K section aborted: $($_.Exception.Message)"
+} finally {
+    Stop-FixtureServer $fixKw
+    Stop-FixtureServer $fixKc
+    # settle: let the killed node processes release the fixture folders before they are removed
+    Start-Sleep -Milliseconds 500
+    Remove-Item $fixKw, $fixKc -Recurse -Force -ErrorAction SilentlyContinue
+}
+
 # --- stamp (T783) -----------------------------------------------------------
 # A clean green run records the covered files so scripts\guard-due.ps1 can
 # answer "has anyone run this harness against the code as it now stands?".

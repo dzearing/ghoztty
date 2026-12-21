@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-21T03:22:28-08:00",
-    "commit":  "667050cfaf",
+    "generated":  "2026-12-21T06:00:35-08:00",
+    "commit":  "1d2dcbbd2e",
     "uncommitted":  [
-                        "test/win32/resize-film-align.ps1"
+                        "test/win32/dashboard-dom.ps1",
+                        "test/win32/task-dashboard.ps1",
+                        "test/win32/viewer-poll-resume.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -150,7 +152,7 @@
                   "test/win32/cursor-blink-redraw.ps1":  "5c7725e905ad660031583cb9a2058be442b6df96c4c7b18f24f4a0be372f4e34",
                   "test/win32/daily-publish.ps1":  "1320780d872031efd022e04e579989ff5be2472b27524ece72af16769212f1f7",
                   "test/win32/dark-menus.ps1":  "ff95db79cd0ac8bc9cd9c7def98d112d129127759b3c084a1f5f5e087e3e9502",
-                  "test/win32/dashboard-dom.ps1":  "588b973da60dc74921f6acd2e47ff5d2ce448fe06359f6551a16e1b5e4d779cf",
+                  "test/win32/dashboard-dom.ps1":  "893128662e2a50d3ae6f37228a3a381b79d754e16110c72dc9645ff5759bad46",
                   "test/win32/dashboard-keepalive.ps1":  "907915acd38d52b16755167f2df7e4383bc5d1cb53a3f8cbd84e419a559c7429",
                   "test/win32/deliver-windows-build.ps1":  "223e990c93e7dbca65f63d66547953ff250ecd38bbdd3f36268eb2c455134858",
                   "test/win32/deny-escape-damage.ps1":  "2fc4374ce0468d7f7274c10218e38a1ec1c5ec2634fdb231bf2b8b290e9a7e29",
@@ -648,7 +650,7 @@
                   "test/win32/tab-strip-autohide.ps1":  "96b46f8c9fe34e3137132215eec6880abdc7293e75d70ebb2ddecbcfa671af2c",
                   "test/win32/tab-tooltip.ps1":  "61873b9c1ca1769ea119310f65bba170f01a8fc85a4958faa53dfce40adef56e",
                   "test/win32/target-staleness.ps1":  "40ccb7c6dd7adc7f580b7dc8b3c505e75f7d50a6da468ea47a062e7da3f759ec",
-                  "test/win32/task-dashboard.ps1":  "3b628d1faf8f880f2c5ace2f25fa1556a63568b561a3719b14a66306dfefc74b",
+                  "test/win32/task-dashboard.ps1":  "beaed0a7b90dc5e293caf7bea59c57e1ad8713b311b8ffa9d07baa52ca1f10b6",
                   "test/win32/terminal-link-paths.ps1":  "6fd5a42894831216f8371205fb6ab089201ddbdfda7aace1ee4cf2b42eec67f3",
                   "test/win32/test-binary-soak.ps1":  "e9c98bf87a0216e367b8bdde320fc7c01253286b7f6be286914ec378bb016a16",
                   "test/win32/test-client-build.ps1":  "d827e9b68c6124ad3ce866640b212afa5dcd311813cc8bff5f9a1da5c5195ca1",
@@ -705,6 +707,7 @@
                   "test/win32/viewer-nav-buttons.ps1":  "14c7cc97b7fc15ba3417e3fb659660c26dc9992e1e0f7ed8e6d682b10021dbe4",
                   "test/win32/viewer-nav-pin.ps1":  "cb2521d81620d431da79034506951f8bb2aa65b9954b160ea4482285ba062fd8",
                   "test/win32/viewer-panes.ps1":  "c002abf3c1811e5e3388217cd1ee15a18b87ac347670a53baaa3daff133388f8",
+                  "test/win32/viewer-poll-resume.ps1":  "1c27c80e9b6f9a7c9fa53b12aa8df52bd2654d2d545469f6f1b81b0493de1a2f",
                   "test/win32/viewer-popup.ps1":  "4867273527d449f30886a14f5b571e8a77174f1af2e5788feb2aa96b760bddf8",
                   "test/win32/viewer-restore.ps1":  "37bea5f3a4350fd5fb7c3aa2380e938dbe81608edc6fff679d80c6c037af3313",
                   "test/win32/viewer-slow-path.ps1":  "b87a0f2e16307ff97f1752b0e79ef959ae60f69a1c8b198cde1be47a6b20a798",

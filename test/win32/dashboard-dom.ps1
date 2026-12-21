@@ -166,7 +166,22 @@ try {
     # driver's verdict gets back here. A click path is not something an HTTP
     # probe can see; this can.
     & cmd /c "`"$edge`" --headless=new --disable-gpu --hide-scrollbars --no-first-run --user-data-dir=`"$profile`" --virtual-time-budget=30000 --dump-dom `"$Base/`" > `"$domFile`" 2>nul"
-    $dom = if (Test-Path $domFile) { [System.IO.File]::ReadAllText($domFile) } else { '' }
+    # The launcher can return while a browser process it handed the run to is
+    # still writing the redirected dump (seen 2026-12-21, T4515: every run,
+    # HEAD included, died reading a dom.html "used by another process"). Wait
+    # for THIS run's browser processes - the ones on its own profile dir - to
+    # exit, then for the file to open, before reading it.
+    $edgeWait = [Diagnostics.Stopwatch]::StartNew()
+    while ($edgeWait.Elapsed.TotalSeconds -lt 90) {
+        $live = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CommandLine -and $_.CommandLine.Contains($profile) })
+        if ($live.Count -eq 0) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    $dom = ''
+    while ((Test-Path $domFile) -and $edgeWait.Elapsed.TotalSeconds -lt 100) {
+        try { $dom = [System.IO.File]::ReadAllText($domFile); break } catch { Start-Sleep -Milliseconds 500 }
+    }
 
     $verdict = ([regex]::Match($dom, 'T565-DOM-SELFTEST [^<]*')).Value.Trim()
     Assert 'B1 the in-browser driver ran to a verdict' ($verdict -ne '') `
