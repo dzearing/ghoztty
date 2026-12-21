@@ -2,7 +2,7 @@
 
 Every pane wears a header (default `true`): its title on the left and, on the
 right, ⓘ (the banner toggle, only on a pane with a banner), ⋯ (a menu of pane
-commands) and ✕. Read before touching
+commands), maximize/restore (hero mode) and ✕. Read before touching
 `PaneHeaderBar` / `PaneHeaderCommands` (`Features/Splits/PaneHeader*.swift`)
 or anything that sits at the top of a pane. Approved mock:
 `temp/mocks/pane-header/index.html` (look AND motion).
@@ -94,6 +94,41 @@ website or HTML file, `ViewerView.browserURL`), Reveal in Finder, Copy
 Address (viewers); Close Pane. A tabbed place adds Move Tab to Own Pane, and
 its last item reads Close Tab; Stash Pane is always enabled on a tab (its
 place keeps the others).
+
+## Maximize / restore
+
+The button left of ✕ is hero mode: in the grid it maximizes (hero on that
+pane, whichever pane is focused), in hero it restores. It runs
+`BaseTerminalController.toggleHeroMode(target:)`, as the ⋯ menu, the keybind
+and the menu bar do. The glyph (`arrow.up.left.and.arrow.down.right` / its
+inward pair, mirrored so the arrows run ↗↙) and tooltip follow `EnvironmentValues.paneHeaderInHero`, which
+only the hero pane's header has set. Zoom (`toggle_split_zoom`) is separate.
+
+## In hero mode
+
+- The hero pane wears the same `PaneHeaderBar` as in the grid
+  (`HeroPaneHeader`), tabs included, and it follows the hero pane. It is laid
+  out with the pane from the first pass, so entering, leaving and stepping
+  each resize the terminal **once**. Tests: `eachTransitionResizesTheTerminalOnce`
+  (counted by the program's own SIGWINCHes, both window modes, sidebar shown
+  and hidden), `aStepResizesTheNewHeroOnce`.
+- **ⓘ** shows the banner over the hero (`HeroPaneBanner`). Every pane's
+  banner is mounted over its slot, so a pane's room (`HeroPaneSlot.topInset`,
+  whole rows) is known before it is stepped to. A toggle is one resize; the
+  card fades, but the content moves at once (no frozen-frame glide here).
+- **Switching tabs** keeps hero on that place; **✕** closes the pane and the
+  next one becomes the hero, as Cmd-W does. Another pane closing leaves the
+  hero the same pane.
+- **It changes no layout**: no drag from the band or the tabs
+  (`PaneDragSource.canDrag`), and a double-click only focuses
+  (`canMinimizePane` is false) — there is no grid on screen to see it in.
+- **Blades stay blades.** Focus in hero is not noted to the stacked rows
+  (`publishFocusedPane`), so stepping past a blade doesn't bring it out. Only
+  the pane hero ends on is (`endHeroMode`): ending on a blade brings it on
+  show, since it keeps the caret.
+- `macos-pane-header = false`: no header and no banner in hero.
+
+Tests: `HeroHeaderWindowTests`.
 
 ## ✕
 

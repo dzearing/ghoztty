@@ -405,6 +405,8 @@ private class CarouselTile: NSView {
         layer?.shadowOffset = CGSize(width: 0, height: -3)
 
         imageView.imageScaling = .scaleProportionallyUpOrDown
+        // A pane showing its banner is shorter: the room left is the banner's.
+        imageView.imageAlignment = .alignBottom
         imageView.wantsLayer = true
         imageView.layer?.cornerRadius = Self.cornerRadius
         imageView.layer?.masksToBounds = true

@@ -25,6 +25,9 @@ struct PaneDragSource: NSViewRepresentable {
     /// The right-click menu (the pane header's ⋯ menu).
     var menuProvider: (() -> NSMenu?)? = nil
 
+    /// False: clicks and the menu only (`PaneDragSourceView.canDrag`).
+    var canDrag: Bool = true
+
     func makeNSView(context: Context) -> PaneDragSourceView {
         let view = PaneDragSourceView()
         configure(view)
@@ -37,6 +40,8 @@ struct PaneDragSource: NSViewRepresentable {
 
     private func configure(_ view: PaneDragSourceView) {
         view.pane = pane
+        view.canDrag = canDrag
+        view.showsGrabCursor = canDrag
         if let onClick { view.onClick = onClick }
         if let menuProvider { view.menuProvider = menuProvider }
         view.onDragStateChanged = { dragging in
@@ -84,6 +89,10 @@ final class PaneDragSourceView: HoverTrackingView, NSDraggingSource {
     /// The open-hand cursor says "grab me". A grip or header wants it; a
     /// pane-sidebar row is a list row first and keeps the arrow.
     var showsGrabCursor: Bool = true
+
+    /// Whether a drag may start here. The hero pane's header takes clicks but
+    /// does not drag: hero mode has no layout on screen to drop into.
+    var canDrag: Bool = true
 
     /// Draw no drag image: the source moves something real with the pointer
     /// instead (`onDragMoved`) — a stack's strip moves its card.
@@ -216,7 +225,7 @@ final class PaneDragSourceView: HoverTrackingView, NSDraggingSource {
     /// because a real `NSDraggingSession` waits on the physical button, so
     /// tests time this half on its own.
     func prepareDrag(with event: NSEvent) -> NSDraggingItem? {
-        guard !isTracking, let pane else { return nil }
+        guard canDrag, !isTracking, let pane else { return nil }
         if let downLocation {
             let moved = hypot(event.locationInWindow.x - downLocation.x, event.locationInWindow.y - downLocation.y)
             guard moved >= Self.dragThreshold else { return nil }
