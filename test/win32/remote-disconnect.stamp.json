@@ -1,17 +1,17 @@
 {
     "guard":  "remote-disconnect",
     "script":  "test/win32/remote-disconnect.ps1",
-    "generated":  "2026-12-21T01:50:25-08:00",
-    "commit":  "a26eb483b7",
+    "generated":  "2026-12-21T04:02:31-08:00",
+    "commit":  "db7afff0e5",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/Surface.zig"
                     ],
     "files":  {
                   "src/apprt/win32/confirm_dialog_layout.zig":  "17e33492e711719692c1628bb6a72d8934eebc8e666b40fdb517e65469874708",
                   "src/apprt/win32/confirm_dialog_window.zig":  "b261eb7ec595cb1fd75e2335d61cdc2f9841e92e8b67b306085fc1793b383eb6",
                   "src/apprt/win32/ConfirmDialog.zig":  "020a7fffa9b899f90cf5cb5f7d960953fba5b1560d0a0a5f216dc3b3518ec6cd",
                   "src/apprt/win32/session_disconnect.zig":  "48e500d2b9b46d62ba035fa218d792e4a6047d35065952cb3428ebc0c40db025",
-                  "src/apprt/win32/Surface.zig":  "ce1f594eecb54e5703bbb06ac1c70d17e4ee05bb6cd793aa0d07737522900497",
+                  "src/apprt/win32/Surface.zig":  "20930997f1a1dcf1a3233f6bd0da7dc89788809b0af80aa571619af9c998ef87",
                   "src/apprt/win32/Window.zig":  "fd4c81f19404baf226369320184ccf75e0b2b86ddad04c1e6e4cbad2045db633",
                   "src/apprt/win32/window_close.zig":  "7f34398ac339c3e20095bcd242a3879c36383860f171b201f172f13016dc7361",
                   "src/apprt/win32/window_wndproc.zig":  "0c057e3c3fe8d083d6f2cca306512e63abcdf3af75ddd41b86eb6bbc10cd2840",

@@ -61,6 +61,7 @@ const comp_tree = @import("../../renderer/comp_tree.zig");
 const comp_drag = @import("comp_drag.zig");
 const pane_stack_slide = @import("pane_stack_slide.zig");
 const gl_comp_present = @import("../../renderer/gl_comp_present.zig");
+const comp_stale_drop = @import("../../renderer/comp_stale_drop.zig");
 const BannerOverlay = @import("BannerOverlay.zig").BannerOverlay;
 const ReadonlyBadge = @import("ReadonlyBadge.zig").ReadonlyBadge;
 const KeyStateIndicator = @import("KeyStateIndicator.zig").KeyStateIndicator;
@@ -336,6 +337,10 @@ swap_hold_size: std.atomic.Value(u64) = .init(0),
 
 /// Manual-reset; signaled while nothing is held. See `swap_hold_size`.
 swap_release: ?w32.HANDLE = null,
+
+/// T4511 (`renderer/comp_stale_drop.zig`): auto-reset, set by the pane's
+/// `WM_SIZE` so the renderer's wait for its chain wakes on a resize.
+resize_wake: ?w32.HANDLE = null,
 
 /// Bumped by the renderer after every swap (T2666), so the UI thread can see
 /// the burst's released swaps go through.
@@ -1076,6 +1081,8 @@ fn initOnce(
     // re-assigns `self.*` over them, and a caller that frees the Surface
     // never runs `deinit`, so nothing else would.
     errdefer closeSyncEvents(&self.frame_event, &self.swap_release);
+    if (comp_stale_drop.on()) self.resize_wake = w32.CreateEventW(null, 0, 0, null);
+    errdefer closeSyncEvents(&self.resize_wake, &self.resize_wake);
     self.present_lag_ms = @min(
         std.process.parseEnvVarInt("GHOZTTY_PRESENT_LAG_MS", u8, 10) catch 0,
         drag_perf.present_lag_max_ms,
@@ -1665,6 +1672,7 @@ pub fn deinit(self: *Surface) void {
     }
 
     closeSyncEvents(&self.frame_event, &self.swap_release);
+    closeSyncEvents(&self.resize_wake, &self.resize_wake);
     log.debug("surface deinit: frame_event closed", .{});
 
     if (self.hglrc) |hglrc| {
@@ -6219,6 +6227,7 @@ pub fn handleResize(self: *Surface, width: u32, height: u32) void {
     }
 
     Window.traceRenderStage("pane-size", self.hwnd);
+    if (self.resize_wake) |e| _ = w32.SetEvent(e);
 
     // D18b: inside a live batch the rest - grid reflow, renderer wake - waits
     // until every pane the batch moved has had that fill, so no pane's fill
