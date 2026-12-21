@@ -1,0 +1,13 @@
+{
+  "version": "1.59.0",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Every minimized strip now has the pane header's close button, which closes that pane without unfolding anything." }
+      ] },
+    { "title": "Improvements",
+      "items": [
+        { "text": "The rejected high-aim resize switch is gone; the grow spin's cost moves to T4231." }
+      ] }
+  ]
+}
