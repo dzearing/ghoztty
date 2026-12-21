@@ -1032,3 +1032,11 @@ as the digest that showed them.
 - File names in a listing act like links (new angle on dragging a path out: names printed by dir or ls get Open, Show in Explorer, Copy full path)
 - Hear the result from across the room (a chord or per-pane setting reads a finished command's last lines aloud through Windows speech)
 - Restored windows show their last picture at once (new angle on a workspace keeping its last picture: restored panes show their last frame while sessions reattach)
+
+## 2026-12-21
+
+- When did that line appear? (hover an output line's left edge for the time it arrived; a chord shows a time column for the pane)
+- Remote panes notice when the network changes (new angle on visible reconnect: a Wi-Fi switch or VPN coming up reconnects remote panes at once, "network changed")
+- A highlighter for output (mark selected output in a colour; marks persist in scrollback, show in the scrollbar, a key jumps between them)
+- Keep a window on every virtual desktop (title-bar menu item pins a window to all Windows desktops)
+- Nothing draws while the screen is off (new angle on not drawing a covered window: display asleep or PC locked stops frames, one catch-up frame on return)
