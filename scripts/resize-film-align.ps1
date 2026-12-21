@@ -7,10 +7,12 @@
 #   powershell -NoProfile -File scripts\resize-film-align.ps1 -Dir $env:TEMP\t2516-film-comp-33712 -Drag right-shrink
 #
 # -Offset is the window width minus the filmed width (the film crops the
-# frame). Width matching picks the step's events by the `w=` the trace logs, so
-# a grow drag that revisits a shrink drag's widths reads the earlier drag's
-# stamps (large leads) - read shrink drags, or the first drag of a film.
-param([string]$Dir, [string]$Drag = 'right-shrink', [int]$Offset = 16)
+# frame). Width matching picks the step's events by the `w=` the trace logs,
+# among the events stamped inside this drag's own film (from -LeadMs before its
+# first frame to its last frame), so a grow drag that revisits a shrink drag's
+# widths in the same trace no longer reads the earlier drag's stamps (T4511:
+# those read as ~5 s leads).
+param([string]$Dir, [string]$Drag = 'right-shrink', [int]$Offset = 16, [int]$LeadMs = 1500)
 # Line up each film frame's compose QPC with the resize trace of the step that
 # produced its width. Prints, per first-frame-at-a-new-width, how long before the
 # compose each stage of that step finished (ms; negative = after the compose).
@@ -18,10 +20,15 @@ $frames = Get-Content (Join-Path $Dir "$Drag\frames.txt") | Where-Object { $_ -m
     $p = $_ -split ' '; [pscustomobject]@{ I = [int]$p[0]; Q = [int64]$p[1]; W = [int]$p[2] } }
 $ev = New-Object System.Collections.ArrayList
 $curW = 0
+# This drag's span on the shared QPC clock (frames.txt and the trace both stamp
+# QueryPerformanceCounter, 10 MHz here): a drag's steps all land inside it.
+$spanLo = ($frames | Select-Object -First 1).Q - [int64]$LeadMs * 10000
+$spanHi = ($frames | Select-Object -Last 1).Q
 foreach ($l in [IO.File]::ReadLines((Join-Path $Dir 'stderr.txt'))) {
     if ($l -notmatch 'resize trace (\S+).*?qpc=(\d+)(?: w=(\d+))?') { continue }
     $k = $Matches[1]; $q = [int64]$Matches[2]
     if ($Matches[3]) { $curW = [int]$Matches[3] }
+    if ($q -lt $spanLo -or $q -gt $spanHi) { continue }
     if ($k -match '^desk-(pre|glow|glass|under|enter)$') { continue }
     [void]$ev.Add([pscustomobject]@{ K = $k; Q = $q; W = $curW })
 }

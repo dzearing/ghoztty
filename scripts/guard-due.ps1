@@ -6014,6 +6014,18 @@ $GuardTable = @(
             'test\win32\focus-pull-scan.ps1'
         )
     },
+    # T4511: the film aligner that lines a night film's frames up against the
+    # resize trace. A regression reads a drag's steps from an earlier drag in
+    # the same trace and hides the signature the film exists to find.
+    [pscustomobject]@{
+        Name   = 'resize-film-align'
+        Script = 'test\win32\resize-film-align.ps1'
+        Stamp  = 'test\win32\resize-film-align.stamp.json'
+        Covers = @(
+            'scripts\resize-film-align.ps1',
+            'test\win32\resize-film-align.ps1'
+        )
+    },
     # T4374: the process census that tells a healthy set of Ghoztty processes
     # from a pile-up. It reports and never stops anything, so a regression in
     # its rules reads as CLEAN on a leaking box.

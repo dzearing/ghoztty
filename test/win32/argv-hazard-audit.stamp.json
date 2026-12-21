@@ -1,10 +1,11 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-20T22:53:34-08:00",
-    "commit":  "9d78591429",
+    "generated":  "2026-12-21T03:06:19-08:00",
+    "commit":  "667050cfaf",
     "uncommitted":  [
-                        "scripts/guard-due.ps1"
+                        "scripts/guard-due.ps1",
+                        "scripts/resize-film-align.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -57,7 +58,7 @@
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "15f0ef506e0cc535b4e84b66fbe100225152204a38d08110b676dab4d4e92b1f",
+                  "scripts/guard-due.ps1":  "0929e576fda52116c0f53998e4cc7b48ead58fe9b2bc4f1fb5f8907ad70be30a",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -137,7 +138,7 @@
                   "scripts/rdp-perf-probe.ps1":  "b5e70fb1c4b8eb1ae74033ad8131b48e9aa20a3aacc7b4291d355d81c33b866a",
                   "scripts/release-notes-author.ps1":  "4d39b617cd7744849208f416bd0c1ce89fb19cc2a33c82ea03689a17d07de01c",
                   "scripts/report-false-positive.ps1":  "67875bcfc4d235afa9a8810294a7ea9d48fc7cb57f69e74c9617970b65d68534",
-                  "scripts/resize-film-align.ps1":  "94f84a3ecbc0aef1473c3f2b514cc6ef3e624301bbb62ef7a6b0c1f9be9af2d0",
+                  "scripts/resize-film-align.ps1":  "262c4810907594f2daae96c86216e4b2ac56023f5c0c0aca9510390e5d74c341",
                   "scripts/resize-sync-onscreen.ps1":  "6685519cde460bfc3f5665234e8ea36a07ac4a77735ce93094287b584df9d23f",
                   "scripts/scrollbar-fade-onscreen.ps1":  "1fec06ec6abb3f27c576852363c840f06b286c9fa3eead6c001743845da6829e",
                   "scripts/ship-feature.ps1":  "b53f3d8a44440cf33b6e2ce3c40819ca0695ffa48b1226b7545eddf8cac45915",
