@@ -587,7 +587,7 @@ pub const RpcCanceller = struct {
 /// forever: that wedges the surface (blank, never drains) and the app's quit
 /// (the IO thread can't join). We bound the wait so a failed OPEN surfaces as an
 /// error the backend handles (DETACH + give up) instead of a deadlock.
-const rpc_open_timeout_ns: u64 = 10 * std.time.ns_per_s;
+const default_rpc_open_timeout_ns: u64 = 10 * std.time.ns_per_s;
 
 /// A remote pane handle (§3.3): one opened/attached session's client-side state.
 /// Heap-allocated and owned by the `Connection` (created by `openChannel`/
@@ -1081,3661 +1081,3661 @@ pub const ProcSpawnOutcome = struct {
 
 /// The client side of one remote connection's transport. Heap-allocated because
 /// the writer and the two reader threads all reference it for their lifetime.
-pub const Connection = struct {
-    alloc: Allocator,
+pub const Connection = @This();
 
-    /// The two SSH channels (§4.3). `control` carries HELLO/PING/PONG/SIGNAL/
-    /// FLOW/RPC/lifecycle; `data` carries the muxed per-channel DATA.
+alloc: Allocator,
+
+/// The two SSH channels (§4.3). `control` carries HELLO/PING/PONG/SIGNAL/
+/// FLOW/RPC/lifecycle; `data` carries the muxed per-channel DATA.
+control: Stream,
+data: Stream,
+
+/// The local client HELLO; its `transfer_encoding` is the one encoding used
+/// for every frame in both directions (see the module doc).
+local_hello: protocol.Hello,
+/// The encoding pinned at `create` from `local_hello`. Used by the writer and
+/// both readers. Never changes for the life of the connection.
+encoding: protocol.TransferEncoding,
+
+/// The peer's self-reported hostname from its HELLO (null if the peer did not
+/// send one). Written once by the control reader BEFORE the handshake gate is
+/// set; readers must only look after `waitHandshake` returns (the gate's
+/// set/wait pair orders the write). Sentinel-terminated so the C API can hand
+/// it out directly. Owned by the connection, freed in `destroy`.
+peer_hostname: ?[:0]u8 = null,
+
+/// The peer's self-reported build stamp ("YYYYMMDD-<hash>") from its HELLO
+/// (null if the peer — an older agent — did not send one). Same write/read
+/// ordering and ownership as `peer_hostname`. The app compares it to the
+/// build it bundles to detect a stale local agent and lazily refresh it.
+peer_build_version: ?[:0]u8 = null,
+
+/// The `proto_version` the peer advertised in its HELLO, or null when no
+/// HELLO was ever parsed (dropped stream, garbage payload). Same write/read
+/// ordering as `peer_hostname`, with one deliberate difference: this one is
+/// captured so it survives a handshake that FAILED, because that is the only
+/// case it exists for. `negotiate` reports an incompatible pair as a bare
+/// `error.Incompatible`, which cannot say which side is behind — and killing
+/// the local agent to "fix" a skew where the AGENT is the newer side would be
+/// a silent downgrade (T125).
+peer_proto_version: ?u16 = null,
+
+/// The pty flavour the peer said its children run on (T471), or null when it
+/// did not say / named one this build does not know. Same write/read
+/// ordering as `peer_hostname`. A remote pane's terminal reads it to decide
+/// whether its resizes need the ConPTY scrollback guard, which on a cross-OS
+/// pane is not the same question as "am I running on Windows".
+peer_pty_flavor: ?protocol.PtyFlavor = null,
+
+/// Per-connection frame sequence (§4.2). Assigned by the writer thread at send
+/// time so seq order matches wire order, single-writer (no atomics needed).
+frame_seq: protocol.FrameSeq = .{},
+
+/// Inbound DATA routing table (§3.4). The data reader pushes into it under its
+/// lock; the caller registers/deregisters the per-pane channels.
+channels: ring.ChannelTable,
+
+// --- Channel/session lifecycle (increment 3) ------------------------------
+/// `channel id → *Pane` for every pane this connection opened/attached. Guarded
+/// by `panes_mutex`. The data reader consults it (separately from the channel
+/// table) to apply the per-channel resync discard (§7.3) before routing; the
+/// lifecycle methods insert/remove. Never locked while the channel-table lock is
+/// held (and vice-versa) — the two locks are always taken independently, so
+/// there is no lock-ordering inversion with the §3.4 push path.
+panes_mutex: std.Thread.Mutex = .{},
+panes: std.AutoHashMapUnmanaged(u128, *Pane) = .empty,
+/// Stream position for bytes that arrived on a channel BEFORE its pane was
+/// tracked — the same race `ChannelTable.pending` exists for, on the
+/// accounting side (T804). The agent frames ATTACHED on the control lane and
+/// the gap-fill replay + the injected repaint on the data lane, so those
+/// frames routinely land before `trackPane` runs; `register` flushes their
+/// bytes into the ring, the terminal applies them, and until this map existed
+/// the position they imply was simply dropped and then overwritten by
+/// `.stream_pos = .init(resume_at)`.
+///
+/// Measured (T804, a peer that does not repaint after an attach): the
+/// injected repaint's 263 bytes never advanced `stream_pos` whether they were
+/// LABELLED or not, so the 0x15 framing made no difference on that path at
+/// all — the right answer arrived for the wrong reason, and the wrong one
+/// would have too. The same drop applies to the gap-fill replay, which IS
+/// real stream data: its position lost, the next attach asks to resume from
+/// before it and the agent replays it again.
+///
+/// Only written for a `.buffered` push, so it is bounded by the channel
+/// table's own pre-registration caps rather than by whatever channel ids
+/// arrive. Guarded by `panes_mutex`; folded into the pane and removed by
+/// `trackPane`, dropped for an attach that never completes by `teardownPane`
+/// / `deregisterChannel`.
+early_stream_pos: std.AutoHashMapUnmanaged(u128, u64) = .empty,
+
+/// Pending control-channel RPCs awaiting their reply (OPEN→OPENED,
+/// ATTACH→ATTACHED), keyed by request `Frame.channel`. Guarded by `rpc_mutex`.
+/// The control reader fills + wakes the matching slot; `shutdown` fails them all.
+rpc_mutex: std.Thread.Mutex = .{},
+pending: std.AutoHashMapUnmanaged(u128, *PendingRpc) = .empty,
+/// Secondary correlation for the **channel-authoritative** OPEN/ATTACH replies
+/// (§4.2/§7.1). The agent mints its own session channel and sends OPENED/ATTACHED
+/// on it, so the reply's `Frame.channel` does NOT match the channel the client
+/// sent OPEN/ATTACH on — `pending` (keyed by request channel) can't find the
+/// waiter. These two single slots (one per reply type, since a surface has at
+/// most one OPEN and one ATTACH in flight) let `deliverRpcReply` rendezvous by
+/// reply *type* when the channel lookup misses, and hand the caller the
+/// agent-chosen channel via `PendingRpc.reply_channel`. Guarded by `rpc_mutex`.
+pending_opened: ?*PendingRpc = null,
+pending_attached: ?*PendingRpc = null,
+/// Serializes by-type (OPEN→OPENED / ATTACH→ATTACHED) RPCs so the SINGLE
+/// `pending_opened`/`pending_attached` slot is never contended. Each remote
+/// pane runs on its OWN IO thread and opens a session on this SHARED
+/// Connection; rapidly creating splits/tabs/windows fires several OPENs at
+/// once. Without serialization the second concurrent OPEN found the slot
+/// occupied and failed with `error.RpcInFlight`, leaving that pane dead (and,
+/// downstream, crashing the GUI bring-up). A thread takes this lock for the
+/// FULL duration of its by-type `rpcCall` (send → await reply → slot cleanup),
+/// so concurrent OPENs queue and each completes in turn. Lock ordering: this
+/// is acquired OUTSIDE `rpc_mutex` (never the reverse) — `deliverRpcReply`,
+/// the writer, and shutdown only ever take `rpc_mutex`, so there is no
+/// inversion. Same-channel RPCs (GET_CWD etc.) do NOT take this lock; they
+/// already correlate by their own fresh request channel.
+open_rpc_mutex: std.Thread.Mutex = .{},
+/// By-type requests given up on while the agent still owed them an answer,
+/// oldest first (T3254). Guarded by `rpc_mutex`. See `AbandonedRpc`.
+abandoned: [abandoned_cap]AbandonedRpc = undefined,
+abandoned_len: usize = 0,
+/// Abandoned requests past `abandoned_cap`, per type (index 0 = OPEN,
+/// 1 = ATTACH), that carried no `req_id` — kept as a count so the
+/// discard-by-count fallback stays exact. Guarded by `rpc_mutex`.
+abandoned_uncounted: [2]u32 = .{ 0, 0 },
+/// The next `req_id` an OPEN/ATTACH carries (T3254). Unique per connection,
+/// which is the only scope a reply can come back on.
+next_req_id: std.atomic.Value(u64) = .{ .raw = 1 },
+/// Late OPEN/ATTACH replies recognised as answering a request that had
+/// already been given up on (T3254), and how many of those had their
+/// session DETACHed again. Observability for tests and diagnostics.
+stray_replies: std.atomic.Value(u32) = .{ .raw = 0 },
+stray_detaches: std.atomic.Value(u32) = .{ .raw = 0 },
+/// Set by `failPendingRpcs` (shutdown) under `rpc_mutex`. Once set, no new RPC
+/// may park — `rpcCall` fails immediately — closing the register-then-shutdown
+/// race where a slot is inserted just after `failPendingRpcs` already iterated.
+rpc_closed: bool = false,
+
+// --- MPSC writer queue ----------------------------------------------------
+write_mutex: std.Thread.Mutex = .{},
+write_cond: std.Thread.Condition = .{},
+/// FIFO of frames awaiting the writer. Guarded by `write_mutex`.
+write_queue: std.ArrayList(OutFrame) = .empty,
+/// Payload bytes queued or held by the writer's in-flight batch, held to
+/// `queue_limit_bytes` (T3028). Guarded by `write_mutex`.
+queued_bytes: usize = 0,
+/// The bound `queued_bytes` is held to. Always `write_queue_limit` in
+/// production; a field so a test can reach it without queueing 16 MiB.
+queue_limit_bytes: usize = write_queue_limit,
+/// Set while frames are being refused, so the refusal is logged once per
+/// episode rather than once per keystroke. Guarded by `write_mutex`.
+queue_full_logged: bool = false,
+
+// --- Handshake ------------------------------------------------------------
+/// Set by the control reader once the peer HELLO has been read and negotiated.
+handshake_done: std.Thread.ResetEvent = .{},
+/// Negotiation outcome, valid once `handshake_done` is set. Either result.
+negotiated: protocol.ProtocolError!protocol.Negotiated = error.Incompatible,
+
+// --- Control dispatch -----------------------------------------------------
+/// Registered post-handshake control-frame handler (optional). Both fields
+/// are guarded by `write_mutex`: published by `setControlHandler`, read by
+/// the control reader under the lock with `pushEnter(.control)`, and nulled
+/// + drained by `clearControlHandler` (T1638).
+ctrl_handler: ?ControlHandler = null,
+ctrl_handler_ctx: *anyopaque = undefined,
+
+/// Subscribers to the pushed host-metrics stream (§9.3), separate from
+/// `ctrl_handler` so the two never clobber each other. A fan-out rather than
+/// a slot (T1632): a single slot let a second panel on the same link
+/// overwrite the first's handler, and the first to close stopped the stream
+/// under the other. Added by `subscribeMetrics`, read on the control-reader
+/// hot path, removed by `unsubscribeMetrics` — all guarded by `write_mutex`.
+metrics_subs: [max_metrics_subscribers]MetricsSubscriber = undefined,
+metrics_sub_count: usize = 0,
+/// The interval the agent was last asked for (the smallest any subscriber
+/// wants), or 0 when unsubscribed. Guarded by `write_mutex`.
+metrics_sent_interval_ms: u32 = 0,
+session_cpu_handler: ?SessionCpuHandler = null,
+session_cpu_handler_ctx: *anyopaque = undefined,
+sessions_handler: ?SessionsHandler = null,
+sessions_handler_ctx: *anyopaque = undefined,
+
+/// In-flight accounting for the pushed-stream handler slots above (T814).
+///
+/// Clearing a slot is NOT by itself the guarantee its callers rely on:
+/// dispatch reads the handler + ctx under `write_mutex`, RELEASES the lock
+/// and only then calls, so a handler already past the unlock runs while
+/// `unsubscribeX` returns and the ctx it captures is freed. Every caller in
+/// the app treats that return as "no callback can touch me any more"
+/// (ActivityMonitor.close, dropProbeLink, SessionCpuProbe.stop), so the
+/// unsubscribe has to DRAIN rather than merely clear.
+///
+/// `push_inflight[kind]` counts dispatches currently inside a handler;
+/// `pushLeave` broadcasts `push_cond` when the last one leaves, and
+/// `drainPush` (called with `write_mutex` held, after the slot is nulled)
+/// waits for zero. All of it is guarded by `write_mutex` — the same lock
+/// the slots' publish/observe is already ordered by, so no new lock order
+/// is introduced.
+push_cond: std.Thread.Condition = .{},
+push_inflight: [push_kind_count]u32 = @splat(0),
+/// The control-reader thread's id, latched when that loop starts. A handler
+/// that unsubscribes ITSELF runs on this thread, and waiting for its own
+/// return would hang forever — so `drainPush` returns immediately for it
+/// (its ctx is alive by construction for the rest of that call). 0 = the
+/// reader has not started.
+reader_tid: std.atomic.Value(std.Thread.Id) = .{ .raw = 0 },
+
+// --- Health & link state (increment 2) ------------------------------------
+/// Injected millisecond clock (real by default, fake in tests).
+clock: Clock = Clock.real(),
+/// Heartbeat interval (ms). Injectable; default 3000 (§5.1 interactive).
+heartbeat_interval_ms: u64 = 3000,
+/// Timeout (ns) for a session-establishing RPC (OPEN/ATTACH). Injectable so
+/// tests can use a tiny bound; production default is `default_rpc_open_timeout_ns`.
+rpc_open_timeout_ns: u64 = default_rpc_open_timeout_ns,
+
+/// The link-state FSM (§5.1) and the RTT estimator (§6.4). BOTH are guarded by
+/// `state_mutex` — every read/write goes through it so transitions serialize and
+/// the observer fires exactly once per change.
+link: LinkState = undefined,
+rtt: RttEstimator = .{},
+/// Storage for the default-seeded PRNG when the caller doesn't inject one. Lives
+/// inside the `Connection` so the `std.Random` interface stays valid for life.
+default_prng: std.Random.DefaultPrng = undefined,
+/// Cached SRTT (ms) published for the lock-free `latencyMs` read path. Stored
+/// under `state_mutex`; read atomically (monotonic) without the lock. 0 = none.
+latency_ms: std.atomic.Value(u32) = .{ .raw = 0 },
+
+/// Set once a `.detached` (steal/eviction, §5.3) lands; surfaced to callers and
+/// drives the FSM to DEAD. Read atomically.
+evicted: std.atomic.Value(bool) = .{ .raw = false },
+
+/// State-change observer (optional), invoked under `state_mutex` after a change.
+state_handler: ?StateHandler = null,
+state_handler_ctx: *anyopaque = undefined,
+
+// --- Heartbeat driver (increment 2) ---------------------------------------
+/// Heartbeat sequence the driver owns (NOT `frame_seq`; see `Heartbeat`).
+hb_seq: u64 = 0,
+/// The hb_seq of the most recent PING for which we are still awaiting a PONG,
+/// and whether one is outstanding. Guarded by `hb_mutex`.
+hb_mutex: std.Thread.Mutex = .{},
+hb_outstanding: bool = false,
+hb_pending_seq: u64 = 0,
+hb_pending_send_ms: u64 = 0,
+/// Consecutive missed heartbeat intervals (no PONG before the next tick).
+/// Guarded by `hb_mutex`.
+hb_missed: u32 = 0,
+/// Wakes the heartbeat thread out of its interval sleep on shutdown.
+hb_wake: std.Thread.ResetEvent = .{},
+heartbeat_thread: ?std.Thread = null,
+
+// --- Lifecycle ------------------------------------------------------------
+/// Set by `shutdown`; observed by the writer to drain-and-exit. Guarded by
+/// `write_mutex` for the writer's condition wait.
+closed: bool = false,
+/// Guards `started`/the thread handles so `shutdown` is idempotent.
+state_mutex: std.Thread.Mutex = .{},
+started: bool = false,
+writer_thread: ?std.Thread = null,
+control_thread: ?std.Thread = null,
+data_thread: ?std.Thread = null,
+/// True when the data lane is fed by `deliverDataFrame` instead of read off
+/// `data` by a thread of our own (T3016). Fixed at `create`.
+inline_data: bool = false,
+
+/// Tunables for health/heartbeat behavior (increment 2). All have production
+/// defaults; tests inject a fake clock, a tiny interval, and a seeded PRNG to
+/// stay deterministic and fast.
+pub const Options = struct {
+    /// Millisecond clock (default: real monotonic).
+    clock: Clock = Clock.real(),
+    /// Heartbeat interval in ms (default 3000, §5.1).
+    heartbeat_interval_ms: u64 = 3000,
+    /// PRNG for the full-jitter reconnect backoff. Defaults to a seed derived
+    /// from the real clock; tests pass a fixed-seed PRNG for determinism.
+    rand: ?std.Random = null,
+    /// OPEN/ATTACH RPC timeout in ns (default `default_rpc_open_timeout_ns`). Tests
+    /// pass a tiny value to assert the no-deadlock-on-silent-agent path fast.
+    rpc_open_timeout_ns: u64 = default_rpc_open_timeout_ns,
+    /// Do not spawn a data-lane reader thread: whoever already parses the
+    /// inbound stream hands each data-lane frame to `deliverDataFrame` (T3016).
+    /// `ClientMux.createConnection` sets this, since its pump has already
+    /// parsed every frame once; reading the data lane again would mean
+    /// re-encoding each frame into a fifo and parsing it a second time on an
+    /// extra thread. The data `Stream` is still used for writes and `close`.
+    inline_data: bool = false,
+};
+
+/// Allocate and initialize a connection over the two given channel streams.
+/// Does not spawn any thread or touch the wire — call `start` for that.
+pub fn create(
+    alloc: Allocator,
     control: Stream,
     data: Stream,
-
-    /// The local client HELLO; its `transfer_encoding` is the one encoding used
-    /// for every frame in both directions (see the module doc).
     local_hello: protocol.Hello,
-    /// The encoding pinned at `create` from `local_hello`. Used by the writer and
-    /// both readers. Never changes for the life of the connection.
-    encoding: protocol.TransferEncoding,
+) !*Connection {
+    return createOpts(alloc, control, data, local_hello, .{});
+}
 
-    /// The peer's self-reported hostname from its HELLO (null if the peer did not
-    /// send one). Written once by the control reader BEFORE the handshake gate is
-    /// set; readers must only look after `waitHandshake` returns (the gate's
-    /// set/wait pair orders the write). Sentinel-terminated so the C API can hand
-    /// it out directly. Owned by the connection, freed in `destroy`.
-    peer_hostname: ?[:0]u8 = null,
+/// The capabilities this app-side client advertises in its HELLO. Injected in
+/// `createOpts` when the caller left `local_hello.capabilities` empty (every
+/// dial path today), so ALL client connections advertise them regardless of
+/// transport. Additive: the agent negotiates the intersection and an older
+/// agent that doesn't advertise `close_session` simply leaves it disabled.
+/// `grid_snapshot` asks a modern agent to append a visible-screen repaint on
+/// re-attach (FIX 2); an older agent that never advertises it just replays its
+/// ring as before.
+/// `grid_scrollback` says we would rather have that repaint carry the
+/// session's scrollback than receive the raw ring for it — which is what makes
+/// a from-nothing attach (a rebuilt pane, a session this viewer has never had
+/// open) come up immediately, with history reflowed to OUR pane size. An older
+/// agent leaves the flag false and sends today's screen-only repaint plus the
+/// ring replay, so nothing is lost, only slower.
+/// `session_cpu` asks a modern agent for the pushed per-session CPU roll-up
+/// the chooser's meters render; an older agent never advertises it, the
+/// negotiated flag stays false, and we never send the opcode (which that agent
+/// would treat as a fatal framing error) — the meters just don't appear.
+/// `cpu_units` says this client understands (and itself produces) corrected
+/// `cpu_pct` units; the half that matters is the AGENT's matching string,
+/// whose absence tells the Activity Monitor that a remote `% CPU` may be
+/// ~24× low and must not be rendered as fact.
+pub const client_capabilities = [_][]const u8{
+    protocol.capability.close_session,
+    protocol.capability.grid_snapshot,
+    protocol.capability.grid_scrollback,
+    protocol.capability.session_cpu,
+    protocol.capability.sessions_push,
+    protocol.capability.cpu_units,
+    // We hand the agent a short prelude (`RELAUNCH.notice`) to splice into
+    // the replay ahead of the respawned child's first byte, which is the only
+    // slot where undoing the replay's re-armed VT modes cannot race that
+    // child (T824). An older agent ignores it and we inject locally instead.
+    protocol.capability.relaunch_notice,
+    // We consume `META{has_descendants}` for the close confirmation (T356).
+    // Advertising it is what tells the agent the sampling is worth doing.
+    protocol.capability.session_busy,
+    // We understand `OPEN_FAILED` (0x06), so a modern agent can refuse an
+    // OPEN out loud instead of dropping it and leaving us to discover it as
+    // `error.Timeout` ten seconds later (T469). An older agent never
+    // advertises it, the negotiated flag stays false, and we keep the
+    // timeout — the pane just takes the slow road to the same failure.
+    protocol.capability.open_failed,
+    // ...and `ATTACH_FAILED` (0x07), the same courtesy on the resume path
+    // (T657). Same skew story: absent ⇒ the 10 s timeout we always had.
+    protocol.capability.attach_failed,
+    // We understand `DATA_REPAINT` (0x15), so a modern agent can tell us
+    // which of the bytes it sends on ATTACH are its own repaint rather than
+    // the session's stream (T739). An older agent sends them as plain DATA
+    // and we count them, exactly as before — a resume point past the head,
+    // which the T532 clamp then pulls back.
+    protocol.capability.repaint_data,
+    // We know that a handoff-capable agent replaces ITSELF when a newer
+    // build lands beside it, carrying every holder-backed session across
+    // (T907). Advertising it is what lets that agent's peer stand down
+    // instead of restarting it destructively; an older agent never
+    // advertises the other half, the negotiated flag stays false, and the
+    // caller keeps its pre-T907 policy.
+    protocol.capability.agent_handoff,
+    // ...and we know that promise holds on a box updated IN-APP only when
+    // the agent also says it can see the updater's renamed sideline
+    // (T3253). An agent from before T3251 advertises `agent_handoff`
+    // without this, and `peerHandsOffItself` then answers false.
+    protocol.capability.agent_handoff_rename,
+    // We judge the "Share this machine" toggle by whether the agent
+    // RECONCILES `sharing.json` (T546). Advertising it is what lets a modern
+    // agent say it does; an older one never advertises it, the negotiated
+    // flag stays false, and the chooser tells the user sharing starts after
+    // the agent's pending update instead of claiming the machine is served
+    // (T889).
+    protocol.capability.sharing_reconcile,
+    // We respawn a pane whose session's HOST died in place, under a
+    // "Session interrupted" notice, instead of closing it (T1793). An agent
+    // that never advertises the other half keeps sending a plain EXIT, and
+    // the pane closes the way it always did.
+    protocol.capability.holder_lost,
+    // We put a `req_id` on every OPEN/ATTACH and match the reply by it, so a
+    // late answer to a request we gave up on can never be adopted by the
+    // next pane's request (T3254). An agent that never advertises it gets
+    // no ids (`req_id` is elided) and we discard late replies by count.
+    protocol.capability.reply_correlation,
+    // We read a `DETACHED` on a SESSION channel as "this one pane's session
+    // was taken by another viewer" and say so in that pane only (T1506).
+    // An agent that never advertises it never sends one, and an agent that
+    // does sends it only to a client that advertised this.
+    protocol.capability.session_taken,
+};
 
-    /// The peer's self-reported build stamp ("YYYYMMDD-<hash>") from its HELLO
-    /// (null if the peer — an older agent — did not send one). Same write/read
-    /// ordering and ownership as `peer_hostname`. The app compares it to the
-    /// build it bundles to detect a stale local agent and lazily refresh it.
-    peer_build_version: ?[:0]u8 = null,
+/// `client_capabilities` for a connection to THIS machine's own agent (the
+/// session-persistence pipe on Windows, the 0600 unix socket on macOS) —
+/// everything except `session_busy` (T3243).
+///
+/// `META{has_descendants}` exists for a pane whose shell is in no process
+/// table the app can walk. A local-agent pane is not one: its shell is a
+/// real pid on this box, and the close path walks this box's own table at
+/// close time, which is the exact answer and wins (`Surface.shellIsIdle`).
+/// Advertising the capability anyway is what made the agent walk the whole
+/// process table every second, all day, for an answer nobody read — at
+/// idle that was the agent's largest cost (T3235). Withholding it is
+/// skew-safe in both directions: an older agent never sampled without it,
+/// and an older app keeps advertising it and keeps being sampled for.
+///
+/// Derived from `client_capabilities` rather than listed, so a capability
+/// added there reaches the local agent too and the two lists cannot drift.
+pub const local_client_capabilities = blk: {
+    var out: [client_capabilities.len - 1][]const u8 = undefined;
+    var n: usize = 0;
+    for (client_capabilities) |cap| {
+        if (std.mem.eql(u8, cap, protocol.capability.session_busy)) continue;
+        out[n] = cap;
+        n += 1;
+    }
+    if (n != out.len) @compileError("client_capabilities must list session_busy exactly once");
+    const final = out;
+    break :blk final;
+};
 
-    /// The `proto_version` the peer advertised in its HELLO, or null when no
-    /// HELLO was ever parsed (dropped stream, garbage payload). Same write/read
-    /// ordering as `peer_hostname`, with one deliberate difference: this one is
-    /// captured so it survives a handshake that FAILED, because that is the only
-    /// case it exists for. `negotiate` reports an incompatible pair as a bare
-    /// `error.Incompatible`, which cannot say which side is behind — and killing
-    /// the local agent to "fix" a skew where the AGENT is the newer side would be
-    /// a silent downgrade (T125).
-    peer_proto_version: ?u16 = null,
-
-    /// The pty flavour the peer said its children run on (T471), or null when it
-    /// did not say / named one this build does not know. Same write/read
-    /// ordering as `peer_hostname`. A remote pane's terminal reads it to decide
-    /// whether its resizes need the ConPTY scrollback guard, which on a cross-OS
-    /// pane is not the same question as "am I running on Windows".
-    peer_pty_flavor: ?protocol.PtyFlavor = null,
-
-    /// Per-connection frame sequence (§4.2). Assigned by the writer thread at send
-    /// time so seq order matches wire order, single-writer (no atomics needed).
-    frame_seq: protocol.FrameSeq = .{},
-
-    /// Inbound DATA routing table (§3.4). The data reader pushes into it under its
-    /// lock; the caller registers/deregisters the per-pane channels.
-    channels: ring.ChannelTable,
-
-    // --- Channel/session lifecycle (increment 3) ------------------------------
-    /// `channel id → *Pane` for every pane this connection opened/attached. Guarded
-    /// by `panes_mutex`. The data reader consults it (separately from the channel
-    /// table) to apply the per-channel resync discard (§7.3) before routing; the
-    /// lifecycle methods insert/remove. Never locked while the channel-table lock is
-    /// held (and vice-versa) — the two locks are always taken independently, so
-    /// there is no lock-ordering inversion with the §3.4 push path.
-    panes_mutex: std.Thread.Mutex = .{},
-    panes: std.AutoHashMapUnmanaged(u128, *Pane) = .empty,
-    /// Stream position for bytes that arrived on a channel BEFORE its pane was
-    /// tracked — the same race `ChannelTable.pending` exists for, on the
-    /// accounting side (T804). The agent frames ATTACHED on the control lane and
-    /// the gap-fill replay + the injected repaint on the data lane, so those
-    /// frames routinely land before `trackPane` runs; `register` flushes their
-    /// bytes into the ring, the terminal applies them, and until this map existed
-    /// the position they imply was simply dropped and then overwritten by
-    /// `.stream_pos = .init(resume_at)`.
-    ///
-    /// Measured (T804, a peer that does not repaint after an attach): the
-    /// injected repaint's 263 bytes never advanced `stream_pos` whether they were
-    /// LABELLED or not, so the 0x15 framing made no difference on that path at
-    /// all — the right answer arrived for the wrong reason, and the wrong one
-    /// would have too. The same drop applies to the gap-fill replay, which IS
-    /// real stream data: its position lost, the next attach asks to resume from
-    /// before it and the agent replays it again.
-    ///
-    /// Only written for a `.buffered` push, so it is bounded by the channel
-    /// table's own pre-registration caps rather than by whatever channel ids
-    /// arrive. Guarded by `panes_mutex`; folded into the pane and removed by
-    /// `trackPane`, dropped for an attach that never completes by `teardownPane`
-    /// / `deregisterChannel`.
-    early_stream_pos: std.AutoHashMapUnmanaged(u128, u64) = .empty,
-
-    /// Pending control-channel RPCs awaiting their reply (OPEN→OPENED,
-    /// ATTACH→ATTACHED), keyed by request `Frame.channel`. Guarded by `rpc_mutex`.
-    /// The control reader fills + wakes the matching slot; `shutdown` fails them all.
-    rpc_mutex: std.Thread.Mutex = .{},
-    pending: std.AutoHashMapUnmanaged(u128, *PendingRpc) = .empty,
-    /// Secondary correlation for the **channel-authoritative** OPEN/ATTACH replies
-    /// (§4.2/§7.1). The agent mints its own session channel and sends OPENED/ATTACHED
-    /// on it, so the reply's `Frame.channel` does NOT match the channel the client
-    /// sent OPEN/ATTACH on — `pending` (keyed by request channel) can't find the
-    /// waiter. These two single slots (one per reply type, since a surface has at
-    /// most one OPEN and one ATTACH in flight) let `deliverRpcReply` rendezvous by
-    /// reply *type* when the channel lookup misses, and hand the caller the
-    /// agent-chosen channel via `PendingRpc.reply_channel`. Guarded by `rpc_mutex`.
-    pending_opened: ?*PendingRpc = null,
-    pending_attached: ?*PendingRpc = null,
-    /// Serializes by-type (OPEN→OPENED / ATTACH→ATTACHED) RPCs so the SINGLE
-    /// `pending_opened`/`pending_attached` slot is never contended. Each remote
-    /// pane runs on its OWN IO thread and opens a session on this SHARED
-    /// Connection; rapidly creating splits/tabs/windows fires several OPENs at
-    /// once. Without serialization the second concurrent OPEN found the slot
-    /// occupied and failed with `error.RpcInFlight`, leaving that pane dead (and,
-    /// downstream, crashing the GUI bring-up). A thread takes this lock for the
-    /// FULL duration of its by-type `rpcCall` (send → await reply → slot cleanup),
-    /// so concurrent OPENs queue and each completes in turn. Lock ordering: this
-    /// is acquired OUTSIDE `rpc_mutex` (never the reverse) — `deliverRpcReply`,
-    /// the writer, and shutdown only ever take `rpc_mutex`, so there is no
-    /// inversion. Same-channel RPCs (GET_CWD etc.) do NOT take this lock; they
-    /// already correlate by their own fresh request channel.
-    open_rpc_mutex: std.Thread.Mutex = .{},
-    /// By-type requests given up on while the agent still owed them an answer,
-    /// oldest first (T3254). Guarded by `rpc_mutex`. See `AbandonedRpc`.
-    abandoned: [abandoned_cap]AbandonedRpc = undefined,
-    abandoned_len: usize = 0,
-    /// Abandoned requests past `abandoned_cap`, per type (index 0 = OPEN,
-    /// 1 = ATTACH), that carried no `req_id` — kept as a count so the
-    /// discard-by-count fallback stays exact. Guarded by `rpc_mutex`.
-    abandoned_uncounted: [2]u32 = .{ 0, 0 },
-    /// The next `req_id` an OPEN/ATTACH carries (T3254). Unique per connection,
-    /// which is the only scope a reply can come back on.
-    next_req_id: std.atomic.Value(u64) = .{ .raw = 1 },
-    /// Late OPEN/ATTACH replies recognised as answering a request that had
-    /// already been given up on (T3254), and how many of those had their
-    /// session DETACHed again. Observability for tests and diagnostics.
-    stray_replies: std.atomic.Value(u32) = .{ .raw = 0 },
-    stray_detaches: std.atomic.Value(u32) = .{ .raw = 0 },
-    /// Set by `failPendingRpcs` (shutdown) under `rpc_mutex`. Once set, no new RPC
-    /// may park — `rpcCall` fails immediately — closing the register-then-shutdown
-    /// race where a slot is inserted just after `failPendingRpcs` already iterated.
-    rpc_closed: bool = false,
-
-    // --- MPSC writer queue ----------------------------------------------------
-    write_mutex: std.Thread.Mutex = .{},
-    write_cond: std.Thread.Condition = .{},
-    /// FIFO of frames awaiting the writer. Guarded by `write_mutex`.
-    write_queue: std.ArrayList(OutFrame) = .empty,
-    /// Payload bytes queued or held by the writer's in-flight batch, held to
-    /// `queue_limit_bytes` (T3028). Guarded by `write_mutex`.
-    queued_bytes: usize = 0,
-    /// The bound `queued_bytes` is held to. Always `write_queue_limit` in
-    /// production; a field so a test can reach it without queueing 16 MiB.
-    queue_limit_bytes: usize = write_queue_limit,
-    /// Set while frames are being refused, so the refusal is logged once per
-    /// episode rather than once per keystroke. Guarded by `write_mutex`.
-    queue_full_logged: bool = false,
-
-    // --- Handshake ------------------------------------------------------------
-    /// Set by the control reader once the peer HELLO has been read and negotiated.
-    handshake_done: std.Thread.ResetEvent = .{},
-    /// Negotiation outcome, valid once `handshake_done` is set. Either result.
-    negotiated: protocol.ProtocolError!protocol.Negotiated = error.Incompatible,
-
-    // --- Control dispatch -----------------------------------------------------
-    /// Registered post-handshake control-frame handler (optional). Both fields
-    /// are guarded by `write_mutex`: published by `setControlHandler`, read by
-    /// the control reader under the lock with `pushEnter(.control)`, and nulled
-    /// + drained by `clearControlHandler` (T1638).
-    ctrl_handler: ?ControlHandler = null,
-    ctrl_handler_ctx: *anyopaque = undefined,
-
-    /// Subscribers to the pushed host-metrics stream (§9.3), separate from
-    /// `ctrl_handler` so the two never clobber each other. A fan-out rather than
-    /// a slot (T1632): a single slot let a second panel on the same link
-    /// overwrite the first's handler, and the first to close stopped the stream
-    /// under the other. Added by `subscribeMetrics`, read on the control-reader
-    /// hot path, removed by `unsubscribeMetrics` — all guarded by `write_mutex`.
-    metrics_subs: [max_metrics_subscribers]MetricsSubscriber = undefined,
-    metrics_sub_count: usize = 0,
-    /// The interval the agent was last asked for (the smallest any subscriber
-    /// wants), or 0 when unsubscribed. Guarded by `write_mutex`.
-    metrics_sent_interval_ms: u32 = 0,
-    session_cpu_handler: ?SessionCpuHandler = null,
-    session_cpu_handler_ctx: *anyopaque = undefined,
-    sessions_handler: ?SessionsHandler = null,
-    sessions_handler_ctx: *anyopaque = undefined,
-
-    /// In-flight accounting for the pushed-stream handler slots above (T814).
-    ///
-    /// Clearing a slot is NOT by itself the guarantee its callers rely on:
-    /// dispatch reads the handler + ctx under `write_mutex`, RELEASES the lock
-    /// and only then calls, so a handler already past the unlock runs while
-    /// `unsubscribeX` returns and the ctx it captures is freed. Every caller in
-    /// the app treats that return as "no callback can touch me any more"
-    /// (ActivityMonitor.close, dropProbeLink, SessionCpuProbe.stop), so the
-    /// unsubscribe has to DRAIN rather than merely clear.
-    ///
-    /// `push_inflight[kind]` counts dispatches currently inside a handler;
-    /// `pushLeave` broadcasts `push_cond` when the last one leaves, and
-    /// `drainPush` (called with `write_mutex` held, after the slot is nulled)
-    /// waits for zero. All of it is guarded by `write_mutex` — the same lock
-    /// the slots' publish/observe is already ordered by, so no new lock order
-    /// is introduced.
-    push_cond: std.Thread.Condition = .{},
-    push_inflight: [push_kind_count]u32 = @splat(0),
-    /// The control-reader thread's id, latched when that loop starts. A handler
-    /// that unsubscribes ITSELF runs on this thread, and waiting for its own
-    /// return would hang forever — so `drainPush` returns immediately for it
-    /// (its ctx is alive by construction for the rest of that call). 0 = the
-    /// reader has not started.
-    reader_tid: std.atomic.Value(std.Thread.Id) = .{ .raw = 0 },
-
-    // --- Health & link state (increment 2) ------------------------------------
-    /// Injected millisecond clock (real by default, fake in tests).
-    clock: Clock = Clock.real(),
-    /// Heartbeat interval (ms). Injectable; default 3000 (§5.1 interactive).
-    heartbeat_interval_ms: u64 = 3000,
-    /// Timeout (ns) for a session-establishing RPC (OPEN/ATTACH). Injectable so
-    /// tests can use a tiny bound; production default is `rpc_open_timeout_ns`.
-    rpc_open_timeout_ns: u64 = rpc_open_timeout_ns,
-
-    /// The link-state FSM (§5.1) and the RTT estimator (§6.4). BOTH are guarded by
-    /// `state_mutex` — every read/write goes through it so transitions serialize and
-    /// the observer fires exactly once per change.
-    link: LinkState = undefined,
-    rtt: RttEstimator = .{},
-    /// Storage for the default-seeded PRNG when the caller doesn't inject one. Lives
-    /// inside the `Connection` so the `std.Random` interface stays valid for life.
-    default_prng: std.Random.DefaultPrng = undefined,
-    /// Cached SRTT (ms) published for the lock-free `latencyMs` read path. Stored
-    /// under `state_mutex`; read atomically (monotonic) without the lock. 0 = none.
-    latency_ms: std.atomic.Value(u32) = .{ .raw = 0 },
-
-    /// Set once a `.detached` (steal/eviction, §5.3) lands; surfaced to callers and
-    /// drives the FSM to DEAD. Read atomically.
-    evicted: std.atomic.Value(bool) = .{ .raw = false },
-
-    /// State-change observer (optional), invoked under `state_mutex` after a change.
-    state_handler: ?StateHandler = null,
-    state_handler_ctx: *anyopaque = undefined,
-
-    // --- Heartbeat driver (increment 2) ---------------------------------------
-    /// Heartbeat sequence the driver owns (NOT `frame_seq`; see `Heartbeat`).
-    hb_seq: u64 = 0,
-    /// The hb_seq of the most recent PING for which we are still awaiting a PONG,
-    /// and whether one is outstanding. Guarded by `hb_mutex`.
-    hb_mutex: std.Thread.Mutex = .{},
-    hb_outstanding: bool = false,
-    hb_pending_seq: u64 = 0,
-    hb_pending_send_ms: u64 = 0,
-    /// Consecutive missed heartbeat intervals (no PONG before the next tick).
-    /// Guarded by `hb_mutex`.
-    hb_missed: u32 = 0,
-    /// Wakes the heartbeat thread out of its interval sleep on shutdown.
-    hb_wake: std.Thread.ResetEvent = .{},
-    heartbeat_thread: ?std.Thread = null,
-
-    // --- Lifecycle ------------------------------------------------------------
-    /// Set by `shutdown`; observed by the writer to drain-and-exit. Guarded by
-    /// `write_mutex` for the writer's condition wait.
-    closed: bool = false,
-    /// Guards `started`/the thread handles so `shutdown` is idempotent.
-    state_mutex: std.Thread.Mutex = .{},
-    started: bool = false,
-    writer_thread: ?std.Thread = null,
-    control_thread: ?std.Thread = null,
-    data_thread: ?std.Thread = null,
-    /// True when the data lane is fed by `deliverDataFrame` instead of read off
-    /// `data` by a thread of our own (T3016). Fixed at `create`.
-    inline_data: bool = false,
-
-    /// Tunables for health/heartbeat behavior (increment 2). All have production
-    /// defaults; tests inject a fake clock, a tiny interval, and a seeded PRNG to
-    /// stay deterministic and fast.
-    pub const Options = struct {
-        /// Millisecond clock (default: real monotonic).
-        clock: Clock = Clock.real(),
-        /// Heartbeat interval in ms (default 3000, §5.1).
-        heartbeat_interval_ms: u64 = 3000,
-        /// PRNG for the full-jitter reconnect backoff. Defaults to a seed derived
-        /// from the real clock; tests pass a fixed-seed PRNG for determinism.
-        rand: ?std.Random = null,
-        /// OPEN/ATTACH RPC timeout in ns (default `rpc_open_timeout_ns`). Tests
-        /// pass a tiny value to assert the no-deadlock-on-silent-agent path fast.
-        rpc_open_timeout_ns: u64 = rpc_open_timeout_ns,
-        /// Do not spawn a data-lane reader thread: whoever already parses the
-        /// inbound stream hands each data-lane frame to `deliverDataFrame` (T3016).
-        /// `ClientMux.createConnection` sets this, since its pump has already
-        /// parsed every frame once; reading the data lane again would mean
-        /// re-encoding each frame into a fifo and parsing it a second time on an
-        /// extra thread. The data `Stream` is still used for writes and `close`.
-        inline_data: bool = false,
+/// `create` with explicit health/heartbeat tunables (increment 2).
+///
+/// THREAD-SAFETY INVARIANT: `alloc` MUST be thread-safe. `start` spawns the
+/// writer + two reader + heartbeat threads, and all of them (plus the caller's
+/// own RPC calls) allocate/free through this same allocator with no additional
+/// serialization. The GUI passes the app's thread-safe GPA/`c_allocator`. A CLI
+/// dialer must NOT pass a bare `ArenaAllocator`/`FixedBufferAllocator` — wrap it
+/// in a `std.heap.ThreadSafeAllocator` first (see `cli/sessions.zig`), or the
+/// arena's bookkeeping races corrupt the heap and crash in `rpcCall`.
+pub fn createOpts(
+    alloc: Allocator,
+    control: Stream,
+    data: Stream,
+    local_hello: protocol.Hello,
+    opts: Options,
+) !*Connection {
+    const self = try alloc.create(Connection);
+    errdefer alloc.destroy(self);
+    // Advertise the app-side capabilities. Preserve any the caller set
+    // explicitly; otherwise inject the client default so every dial path
+    // (tcp/ssh/relay/mux) negotiates `close_session` with a modern agent.
+    var hello = local_hello;
+    if (hello.capabilities.len == 0) hello.capabilities = &client_capabilities;
+    // Say what kind of pty WE spawn children on (T471). The agent has no use
+    // for it today — the flow that matters is the other direction, an agent
+    // telling us about the child it owns — but the field means one thing in
+    // both directions, and a future agent that wants it should not need a
+    // second wire change to get it. Statically-known string; costs a few
+    // bytes in a frame sent once per connection.
+    if (hello.pty_flavor == null) hello.pty_flavor = protocol.PtyFlavor.local.toString();
+    self.* = .{
+        .alloc = alloc,
+        .control = control,
+        .data = data,
+        .local_hello = hello,
+        .encoding = hello.transfer_encoding,
+        .channels = ring.ChannelTable.init(alloc),
+        .clock = opts.clock,
+        .heartbeat_interval_ms = opts.heartbeat_interval_ms,
+        .rpc_open_timeout_ns = opts.rpc_open_timeout_ns,
+        .inline_data = opts.inline_data,
     };
+    // Seed the embedded PRNG (used only when no PRNG was injected).
+    self.default_prng = std.Random.DefaultPrng.init(blk: {
+        const t = std.time.milliTimestamp();
+        break :blk @bitCast(t);
+    });
+    self.link = LinkState.init(opts.rand orelse self.default_prng.random());
+    return self;
+}
 
-    /// Allocate and initialize a connection over the two given channel streams.
-    /// Does not spawn any thread or touch the wire — call `start` for that.
-    pub fn create(
-        alloc: Allocator,
-        control: Stream,
-        data: Stream,
-        local_hello: protocol.Hello,
-    ) !*Connection {
-        return createOpts(alloc, control, data, local_hello, .{});
+/// Enqueue the client HELLO and spawn the writer + two reader threads. The
+/// control reader's first action is the handshake (read peer HELLO, negotiate,
+/// signal `handshake_done`). Idempotent guard: calling twice is a programmer
+/// error and asserts in debug.
+pub fn start(self: *Connection) !void {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    assert(!self.started);
+
+    // Queue our HELLO before any reader/writer runs so it is the first frame
+    // on the control wire (the §4.2 "HELLO first in each direction" rule).
+    const hello_json = try self.local_hello.encode(self.alloc);
+    defer self.alloc.free(hello_json);
+    try self.enqueue(.control, .hello, protocol.control_channel, hello_json);
+
+    // Spawn the writer first so the HELLO can flush even if a reader races.
+    self.writer_thread = try std.Thread.spawn(thread_stack.config, writerLoop, .{self});
+    errdefer {
+        // If a later spawn fails, tear the writer down cleanly.
+        self.signalClose();
+        if (self.writer_thread) |t| t.join();
+        self.writer_thread = null;
+    }
+    self.control_thread = try std.Thread.spawn(thread_stack.config, controlReaderLoop, .{self});
+    errdefer {
+        self.control.close();
+        if (self.control_thread) |t| t.join();
+        self.control_thread = null;
+    }
+    if (!self.inline_data) self.data_thread = try std.Thread.spawn(thread_stack.config, dataReaderLoop, .{self});
+    errdefer {
+        self.data.close();
+        if (self.data_thread) |t| t.join();
+        self.data_thread = null;
     }
 
-    /// The capabilities this app-side client advertises in its HELLO. Injected in
-    /// `createOpts` when the caller left `local_hello.capabilities` empty (every
-    /// dial path today), so ALL client connections advertise them regardless of
-    /// transport. Additive: the agent negotiates the intersection and an older
-    /// agent that doesn't advertise `close_session` simply leaves it disabled.
-    /// `grid_snapshot` asks a modern agent to append a visible-screen repaint on
-    /// re-attach (FIX 2); an older agent that never advertises it just replays its
-    /// ring as before.
-    /// `grid_scrollback` says we would rather have that repaint carry the
-    /// session's scrollback than receive the raw ring for it — which is what makes
-    /// a from-nothing attach (a rebuilt pane, a session this viewer has never had
-    /// open) come up immediately, with history reflowed to OUR pane size. An older
-    /// agent leaves the flag false and sends today's screen-only repaint plus the
-    /// ring replay, so nothing is lost, only slower.
-    /// `session_cpu` asks a modern agent for the pushed per-session CPU roll-up
-    /// the chooser's meters render; an older agent never advertises it, the
-    /// negotiated flag stays false, and we never send the opcode (which that agent
-    /// would treat as a fatal framing error) — the meters just don't appear.
-    /// `cpu_units` says this client understands (and itself produces) corrected
-    /// `cpu_pct` units; the half that matters is the AGENT's matching string,
-    /// whose absence tells the Activity Monitor that a remote `% CPU` may be
-    /// ~24× low and must not be rendered as fact.
-    pub const client_capabilities = [_][]const u8{
-        protocol.capability.close_session,
-        protocol.capability.grid_snapshot,
-        protocol.capability.grid_scrollback,
-        protocol.capability.session_cpu,
-        protocol.capability.sessions_push,
-        protocol.capability.cpu_units,
-        // We hand the agent a short prelude (`RELAUNCH.notice`) to splice into
-        // the replay ahead of the respawned child's first byte, which is the only
-        // slot where undoing the replay's re-armed VT modes cannot race that
-        // child (T824). An older agent ignores it and we inject locally instead.
-        protocol.capability.relaunch_notice,
-        // We consume `META{has_descendants}` for the close confirmation (T356).
-        // Advertising it is what tells the agent the sampling is worth doing.
-        protocol.capability.session_busy,
-        // We understand `OPEN_FAILED` (0x06), so a modern agent can refuse an
-        // OPEN out loud instead of dropping it and leaving us to discover it as
-        // `error.Timeout` ten seconds later (T469). An older agent never
-        // advertises it, the negotiated flag stays false, and we keep the
-        // timeout — the pane just takes the slow road to the same failure.
-        protocol.capability.open_failed,
-        // ...and `ATTACH_FAILED` (0x07), the same courtesy on the resume path
-        // (T657). Same skew story: absent ⇒ the 10 s timeout we always had.
-        protocol.capability.attach_failed,
-        // We understand `DATA_REPAINT` (0x15), so a modern agent can tell us
-        // which of the bytes it sends on ATTACH are its own repaint rather than
-        // the session's stream (T739). An older agent sends them as plain DATA
-        // and we count them, exactly as before — a resume point past the head,
-        // which the T532 clamp then pulls back.
-        protocol.capability.repaint_data,
-        // We know that a handoff-capable agent replaces ITSELF when a newer
-        // build lands beside it, carrying every holder-backed session across
-        // (T907). Advertising it is what lets that agent's peer stand down
-        // instead of restarting it destructively; an older agent never
-        // advertises the other half, the negotiated flag stays false, and the
-        // caller keeps its pre-T907 policy.
-        protocol.capability.agent_handoff,
-        // ...and we know that promise holds on a box updated IN-APP only when
-        // the agent also says it can see the updater's renamed sideline
-        // (T3253). An agent from before T3251 advertises `agent_handoff`
-        // without this, and `peerHandsOffItself` then answers false.
-        protocol.capability.agent_handoff_rename,
-        // We judge the "Share this machine" toggle by whether the agent
-        // RECONCILES `sharing.json` (T546). Advertising it is what lets a modern
-        // agent say it does; an older one never advertises it, the negotiated
-        // flag stays false, and the chooser tells the user sharing starts after
-        // the agent's pending update instead of claiming the machine is served
-        // (T889).
-        protocol.capability.sharing_reconcile,
-        // We respawn a pane whose session's HOST died in place, under a
-        // "Session interrupted" notice, instead of closing it (T1793). An agent
-        // that never advertises the other half keeps sending a plain EXIT, and
-        // the pane closes the way it always did.
-        protocol.capability.holder_lost,
-        // We put a `req_id` on every OPEN/ATTACH and match the reply by it, so a
-        // late answer to a request we gave up on can never be adopted by the
-        // next pane's request (T3254). An agent that never advertises it gets
-        // no ids (`req_id` is elided) and we discard late replies by count.
-        protocol.capability.reply_correlation,
-        // We read a `DETACHED` on a SESSION channel as "this one pane's session
-        // was taken by another viewer" and say so in that pane only (T1506).
-        // An agent that never advertises it never sends one, and an agent that
-        // does sends it only to a client that advertised this.
-        protocol.capability.session_taken,
-    };
+    // The heartbeat driver (increment 2). It waits for the handshake itself, so
+    // it can be spawned now; it ticks only once the link is up. Shutdown wakes it
+    // via `hb_wake` and joins it in the same safe (claim-then-join-unlocked) path.
+    self.heartbeat_thread = try std.Thread.spawn(thread_stack.config, heartbeatLoop, .{self});
 
-    /// `client_capabilities` for a connection to THIS machine's own agent (the
-    /// session-persistence pipe on Windows, the 0600 unix socket on macOS) —
-    /// everything except `session_busy` (T3243).
-    ///
-    /// `META{has_descendants}` exists for a pane whose shell is in no process
-    /// table the app can walk. A local-agent pane is not one: its shell is a
-    /// real pid on this box, and the close path walks this box's own table at
-    /// close time, which is the exact answer and wins (`Surface.shellIsIdle`).
-    /// Advertising the capability anyway is what made the agent walk the whole
-    /// process table every second, all day, for an answer nobody read — at
-    /// idle that was the agent's largest cost (T3235). Withholding it is
-    /// skew-safe in both directions: an older agent never sampled without it,
-    /// and an older app keeps advertising it and keeps being sampled for.
-    ///
-    /// Derived from `client_capabilities` rather than listed, so a capability
-    /// added there reaches the local agent too and the two lists cannot drift.
-    pub const local_client_capabilities = blk: {
-        var out: [client_capabilities.len - 1][]const u8 = undefined;
-        var n: usize = 0;
-        for (client_capabilities) |cap| {
-            if (std.mem.eql(u8, cap, protocol.capability.session_busy)) continue;
-            out[n] = cap;
-            n += 1;
-        }
-        if (n != out.len) @compileError("client_capabilities must list session_busy exactly once");
-        const final = out;
-        break :blk final;
-    };
+    self.started = true;
+}
 
-    /// `create` with explicit health/heartbeat tunables (increment 2).
-    ///
-    /// THREAD-SAFETY INVARIANT: `alloc` MUST be thread-safe. `start` spawns the
-    /// writer + two reader + heartbeat threads, and all of them (plus the caller's
-    /// own RPC calls) allocate/free through this same allocator with no additional
-    /// serialization. The GUI passes the app's thread-safe GPA/`c_allocator`. A CLI
-    /// dialer must NOT pass a bare `ArenaAllocator`/`FixedBufferAllocator` — wrap it
-    /// in a `std.heap.ThreadSafeAllocator` first (see `cli/sessions.zig`), or the
-    /// arena's bookkeeping races corrupt the heap and crash in `rpcCall`.
-    pub fn createOpts(
-        alloc: Allocator,
-        control: Stream,
-        data: Stream,
-        local_hello: protocol.Hello,
-        opts: Options,
-    ) !*Connection {
-        const self = try alloc.create(Connection);
-        errdefer alloc.destroy(self);
-        // Advertise the app-side capabilities. Preserve any the caller set
-        // explicitly; otherwise inject the client default so every dial path
-        // (tcp/ssh/relay/mux) negotiates `close_session` with a modern agent.
-        var hello = local_hello;
-        if (hello.capabilities.len == 0) hello.capabilities = &client_capabilities;
-        // Say what kind of pty WE spawn children on (T471). The agent has no use
-        // for it today — the flow that matters is the other direction, an agent
-        // telling us about the child it owns — but the field means one thing in
-        // both directions, and a future agent that wants it should not need a
-        // second wire change to get it. Statically-known string; costs a few
-        // bytes in a frame sent once per connection.
-        if (hello.pty_flavor == null) hello.pty_flavor = protocol.PtyFlavor.local.toString();
-        self.* = .{
-            .alloc = alloc,
-            .control = control,
-            .data = data,
-            .local_hello = hello,
-            .encoding = hello.transfer_encoding,
-            .channels = ring.ChannelTable.init(alloc),
-            .clock = opts.clock,
-            .heartbeat_interval_ms = opts.heartbeat_interval_ms,
-            .rpc_open_timeout_ns = opts.rpc_open_timeout_ns,
-            .inline_data = opts.inline_data,
-        };
-        // Seed the embedded PRNG (used only when no PRNG was injected).
-        self.default_prng = std.Random.DefaultPrng.init(blk: {
-            const t = std.time.milliTimestamp();
-            break :blk @bitCast(t);
-        });
-        self.link = LinkState.init(opts.rand orelse self.default_prng.random());
-        return self;
-    }
+/// Block until the handshake completes; return the negotiated parameters or
+/// the negotiation error (version/encoding mismatch, or a malformed peer
+/// HELLO / dropped control stream surfaced as `error.Incompatible`).
+pub fn waitHandshake(self: *Connection) !protocol.Negotiated {
+    self.handshake_done.wait();
+    return self.negotiated;
+}
 
-    /// Enqueue the client HELLO and spawn the writer + two reader threads. The
-    /// control reader's first action is the handshake (read peer HELLO, negotiate,
-    /// signal `handshake_done`). Idempotent guard: calling twice is a programmer
-    /// error and asserts in debug.
-    pub fn start(self: *Connection) !void {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        assert(!self.started);
+/// Bounded `waitHandshake` (WP-D1 reconnect hardening): block at most
+/// `timeout_ns` for the handshake, then fail with `error.HandshakeTimeout`.
+///
+/// Why this exists: a peer that TCP-accepts but never speaks (e.g. a
+/// SIGSTOPped agent whose listener still completes connects from the
+/// kernel backlog) would otherwise park the dialer FOREVER — the GUI's
+/// reconnect attempt never fails, so its backoff/attempt counter freezes.
+/// On timeout the connection is NOT torn down here; the caller owns the
+/// teardown (`shutdown` unblocks the reader that is still waiting for the
+/// HELLO and completes the handshake gate with an error).
+pub fn waitHandshakeTimeout(
+    self: *Connection,
+    timeout_ns: u64,
+) !protocol.Negotiated {
+    self.handshake_done.timedWait(timeout_ns) catch
+        return error.HandshakeTimeout;
+    return self.negotiated;
+}
 
-        // Queue our HELLO before any reader/writer runs so it is the first frame
-        // on the control wire (the §4.2 "HELLO first in each direction" rule).
-        const hello_json = try self.local_hello.encode(self.alloc);
-        defer self.alloc.free(hello_json);
-        try self.enqueue(.control, .hello, protocol.control_channel, hello_json);
+// --- Channel registry (thin wrappers over the table, §3.4) ---------------
 
-        // Spawn the writer first so the HELLO can flush even if a reader races.
-        self.writer_thread = try std.Thread.spawn(thread_stack.config, writerLoop, .{self});
-        errdefer {
-            // If a later spawn fails, tear the writer down cleanly.
-            self.signalClose();
-            if (self.writer_thread) |t| t.join();
-            self.writer_thread = null;
-        }
-        self.control_thread = try std.Thread.spawn(thread_stack.config, controlReaderLoop, .{self});
-        errdefer {
-            self.control.close();
-            if (self.control_thread) |t| t.join();
-            self.control_thread = null;
-        }
-        if (!self.inline_data) self.data_thread = try std.Thread.spawn(thread_stack.config, dataReaderLoop, .{self});
-        errdefer {
-            self.data.close();
-            if (self.data_thread) |t| t.join();
-            self.data_thread = null;
-        }
+/// Register a pane's inbound channel. The caller owns `ch`'s storage and must
+/// keep it alive until `deregisterChannel` returns (the §3.4 teardown order:
+/// stop consumer → join pane IO thread → deregister → free ring).
+pub fn registerChannel(self: *Connection, ch: *ring.Channel) !void {
+    try self.channels.register(ch);
+}
 
-        // The heartbeat driver (increment 2). It waits for the handshake itself, so
-        // it can be spawned now; it ticks only once the link is up. Shutdown wakes it
-        // via `hb_wake` and joins it in the same safe (claim-then-join-unlocked) path.
-        self.heartbeat_thread = try std.Thread.spawn(thread_stack.config, heartbeatLoop, .{self});
+/// Deregister a pane's inbound channel by id. After this returns, no in-flight
+/// `pushTo` can be touching it (both take the table lock), so the caller may
+/// free its `ring.Channel` storage.
+pub fn deregisterChannel(self: *Connection, id: u128) void {
+    self.channels.deregister(id);
+    // The channel's pre-registration buffer is dropped above; the position
+    // those bytes implied goes with it (T804), or an attach that failed
+    // after data raced in would leave an entry nothing ever claims.
+    self.dropEarlyStreamPos(id);
+}
 
-        self.started = true;
-    }
+// --- Outbound -------------------------------------------------------------
 
-    /// Block until the handshake completes; return the negotiated parameters or
-    /// the negotiation error (version/encoding mismatch, or a malformed peer
-    /// HELLO / dropped control stream surfaced as `error.Incompatible`).
-    pub fn waitHandshake(self: *Connection) !protocol.Negotiated {
-        self.handshake_done.wait();
-        return self.negotiated;
-    }
+/// Enqueue a DATA frame for `channel` onto the data stream. The caller (a
+/// future `Termio.Remote` pane) owns its outbound `protocol.ByteOffset` and
+/// passes the offset in; the connection does NOT track outbound offsets.
+pub fn writeData(
+    self: *Connection,
+    channel: u128,
+    byte_offset: u64,
+    bytes: []const u8,
+) !void {
+    // Build the DATA payload (8-byte byte_offset header + bytes) into a temp
+    // buffer; `enqueue` dups it into queue-owned memory, so this is freed here.
+    const payload = try self.alloc.alloc(u8, protocol.DataPayload.encodedLen(bytes.len));
+    defer self.alloc.free(payload);
+    const dp: protocol.DataPayload = .{ .byte_offset = byte_offset, .bytes = bytes };
+    _ = dp.encodeInto(payload);
+    try self.enqueue(.data, .data, channel, payload);
+}
 
-    /// Bounded `waitHandshake` (WP-D1 reconnect hardening): block at most
-    /// `timeout_ns` for the handshake, then fail with `error.HandshakeTimeout`.
-    ///
-    /// Why this exists: a peer that TCP-accepts but never speaks (e.g. a
-    /// SIGSTOPped agent whose listener still completes connects from the
-    /// kernel backlog) would otherwise park the dialer FOREVER — the GUI's
-    /// reconnect attempt never fails, so its backoff/attempt counter freezes.
-    /// On timeout the connection is NOT torn down here; the caller owns the
-    /// teardown (`shutdown` unblocks the reader that is still waiting for the
-    /// HELLO and completes the handshake gate with an error).
-    pub fn waitHandshakeTimeout(
-        self: *Connection,
-        timeout_ns: u64,
-    ) !protocol.Negotiated {
-        self.handshake_done.timedWait(timeout_ns) catch
-            return error.HandshakeTimeout;
-        return self.negotiated;
-    }
+/// Enqueue a control frame (any non-DATA frame type) onto the control stream.
+pub fn writeControl(
+    self: *Connection,
+    ftype: protocol.FrameType,
+    channel: u128,
+    payload: []const u8,
+) !void {
+    try self.enqueue(.control, ftype, channel, payload);
+}
 
-    // --- Channel registry (thin wrappers over the table, §3.4) ---------------
+/// Register the post-handshake control-frame handler. Single-slot; the last
+/// registration wins. `frame.payload` passed to the handler is valid only for
+/// the duration of the call (it borrows the control reader's buffer).
+///
+/// Re-registering does NOT wait for a dispatch of the previous handler that
+/// is already running. A caller that wants to free the ctx it registered
+/// calls `clearControlHandler`, which does.
+pub fn setControlHandler(self: *Connection, ctx: *anyopaque, handler: ControlHandler) void {
+    // Handler and ctx are published together under the lock the reader
+    // reads them under, so the reader never pairs one with the other's
+    // predecessor.
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    self.ctrl_handler_ctx = ctx;
+    self.ctrl_handler = handler;
+}
 
-    /// Register a pane's inbound channel. The caller owns `ch`'s storage and must
-    /// keep it alive until `deregisterChannel` returns (the §3.4 teardown order:
-    /// stop consumer → join pane IO thread → deregister → free ring).
-    pub fn registerChannel(self: *Connection, ch: *ring.Channel) !void {
-        try self.channels.register(ch);
-    }
+/// Clear the control-frame handler and DRAIN any dispatch already inside it
+/// (T1638): no call reaches the old handler, or is still running in it,
+/// after this returns, so its ctx may be freed. A handler that clears
+/// itself (on the control-reader thread) returns without waiting, exactly
+/// like the push unsubscribes. Safe when nothing is registered.
+pub fn clearControlHandler(self: *Connection) void {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    self.ctrl_handler = null;
+    self.drainPush(.control);
+}
 
-    /// Deregister a pane's inbound channel by id. After this returns, no in-flight
-    /// `pushTo` can be touching it (both take the table lock), so the caller may
-    /// free its `ring.Channel` storage.
-    pub fn deregisterChannel(self: *Connection, id: u128) void {
-        self.channels.deregister(id);
-        // The channel's pre-registration buffer is dropped above; the position
-        // those bytes implied goes with it (T804), or an attach that failed
-        // after data raced in would leave an entry nothing ever claims.
-        self.dropEarlyStreamPos(id);
-    }
+// --- Pushed-stream dispatch accounting (T814) ----------------------------
 
-    // --- Outbound -------------------------------------------------------------
+/// Record that a dispatch of `kind` is about to run. MUST be called with
+/// `write_mutex` held, in the same critical section that read the handler
+/// slot — that is what makes "the slot was non-null" and "a dispatch is in
+/// flight" one indivisible fact, so an unsubscribe can never slip between
+/// them and conclude there is nothing to wait for.
+fn pushEnter(self: *Connection, comptime kind: PushKind) void {
+    self.push_inflight[@intFromEnum(kind)] += 1;
+}
 
-    /// Enqueue a DATA frame for `channel` onto the data stream. The caller (a
-    /// future `Termio.Remote` pane) owns its outbound `protocol.ByteOffset` and
-    /// passes the offset in; the connection does NOT track outbound offsets.
-    pub fn writeData(
-        self: *Connection,
-        channel: u128,
-        byte_offset: u64,
-        bytes: []const u8,
-    ) !void {
-        // Build the DATA payload (8-byte byte_offset header + bytes) into a temp
-        // buffer; `enqueue` dups it into queue-owned memory, so this is freed here.
-        const payload = try self.alloc.alloc(u8, protocol.DataPayload.encodedLen(bytes.len));
-        defer self.alloc.free(payload);
-        const dp: protocol.DataPayload = .{ .byte_offset = byte_offset, .bytes = bytes };
-        _ = dp.encodeInto(payload);
-        try self.enqueue(.data, .data, channel, payload);
-    }
+/// Record that the dispatch returned, waking any parked `drainPush`.
+fn pushLeave(self: *Connection, comptime kind: PushKind) void {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    const i = @intFromEnum(kind);
+    self.push_inflight[i] -= 1;
+    if (self.push_inflight[i] == 0) self.push_cond.broadcast();
+}
 
-    /// Enqueue a control frame (any non-DATA frame type) onto the control stream.
-    pub fn writeControl(
-        self: *Connection,
-        ftype: protocol.FrameType,
-        channel: u128,
-        payload: []const u8,
-    ) !void {
-        try self.enqueue(.control, ftype, channel, payload);
-    }
+/// Wait until no handler of `kind` is executing. MUST be called with
+/// `write_mutex` held and AFTER the slot has been nulled — the null is what
+/// stops new dispatches, this is what sees off the one already running.
+///
+/// Two things it deliberately does not do: give up (a bounded wait would
+/// hand the caller back the exact guarantee it came here for, minus the
+/// guarantee), and wait on itself (a handler that unsubscribes its own
+/// stream runs on the control-reader thread, whose frame is on this stack).
+fn drainPush(self: *Connection, comptime kind: PushKind) void {
+    const i = @intFromEnum(kind);
+    if (self.push_inflight[i] == 0) return;
+    if (self.reader_tid.load(.monotonic) == std.Thread.getCurrentId()) return;
 
-    /// Register the post-handshake control-frame handler. Single-slot; the last
-    /// registration wins. `frame.payload` passed to the handler is valid only for
-    /// the duration of the call (it borrows the control reader's buffer).
-    ///
-    /// Re-registering does NOT wait for a dispatch of the previous handler that
-    /// is already running. A caller that wants to free the ctx it registered
-    /// calls `clearControlHandler`, which does.
-    pub fn setControlHandler(self: *Connection, ctx: *anyopaque, handler: ControlHandler) void {
-        // Handler and ctx are published together under the lock the reader
-        // reads them under, so the reader never pairs one with the other's
-        // predecessor.
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        self.ctrl_handler_ctx = ctx;
-        self.ctrl_handler = handler;
-    }
-
-    /// Clear the control-frame handler and DRAIN any dispatch already inside it
-    /// (T1638): no call reaches the old handler, or is still running in it,
-    /// after this returns, so its ctx may be freed. A handler that clears
-    /// itself (on the control-reader thread) returns without waiting, exactly
-    /// like the push unsubscribes. Safe when nothing is registered.
-    pub fn clearControlHandler(self: *Connection) void {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        self.ctrl_handler = null;
-        self.drainPush(.control);
-    }
-
-    // --- Pushed-stream dispatch accounting (T814) ----------------------------
-
-    /// Record that a dispatch of `kind` is about to run. MUST be called with
-    /// `write_mutex` held, in the same critical section that read the handler
-    /// slot — that is what makes "the slot was non-null" and "a dispatch is in
-    /// flight" one indivisible fact, so an unsubscribe can never slip between
-    /// them and conclude there is nothing to wait for.
-    fn pushEnter(self: *Connection, comptime kind: PushKind) void {
-        self.push_inflight[@intFromEnum(kind)] += 1;
-    }
-
-    /// Record that the dispatch returned, waking any parked `drainPush`.
-    fn pushLeave(self: *Connection, comptime kind: PushKind) void {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        const i = @intFromEnum(kind);
-        self.push_inflight[i] -= 1;
-        if (self.push_inflight[i] == 0) self.push_cond.broadcast();
-    }
-
-    /// Wait until no handler of `kind` is executing. MUST be called with
-    /// `write_mutex` held and AFTER the slot has been nulled — the null is what
-    /// stops new dispatches, this is what sees off the one already running.
-    ///
-    /// Two things it deliberately does not do: give up (a bounded wait would
-    /// hand the caller back the exact guarantee it came here for, minus the
-    /// guarantee), and wait on itself (a handler that unsubscribes its own
-    /// stream runs on the control-reader thread, whose frame is on this stack).
-    fn drainPush(self: *Connection, comptime kind: PushKind) void {
-        const i = @intFromEnum(kind);
-        if (self.push_inflight[i] == 0) return;
-        if (self.reader_tid.load(.monotonic) == std.Thread.getCurrentId()) return;
-
-        var warned = false;
-        while (self.push_inflight[i] > 0) {
-            self.push_cond.timedWait(&self.write_mutex, std.time.ns_per_s) catch {
-                if (!warned) {
-                    warned = true;
-                    std.log.scoped(.remote_conn).warn(
-                        "unsubscribe is waiting on a push handler that has not returned kind={s}",
-                        .{@tagName(kind)},
-                    );
-                }
-            };
-        }
-    }
-
-    // --- Host-metrics subscription (§9.3, activity monitor) ------------------
-
-    /// Subscribe `ctx` to the agent's pushed host-metrics stream. The stream is
-    /// shared (T1632): every subscriber receives every pushed frame, and the
-    /// agent is asked for the SMALLEST interval any subscriber wants — the agent
-    /// keeps one pump per connection, and a `METRICS_SUB` while it runs just
-    /// re-arms that pump's interval. Subscribing a `ctx` that is already
-    /// subscribed replaces its handler and interval (a re-subscribe).
-    ///
-    /// The handler fires on the control-reader thread (see `MetricsHandler`). The
-    /// caller MUST call `unsubscribeMetrics(ctx)` before freeing `ctx`.
-    /// `error.TooManySubscribers` past `max_metrics_subscribers`.
-    pub fn subscribeMetrics(
-        self: *Connection,
-        interval_ms: u32,
-        ctx: *anyopaque,
-        handler: MetricsHandler,
-    ) !void {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-
-        // Publish the subscriber BEFORE the subscription is queued so the first
-        // pushed frame is never dropped for lack of a handler. ctx, handler and
-        // interval go in one critical section — the reader observes them
-        // through the same lock, so it can never pair a new handler with an old
-        // ctx.
-        const entry: MetricsSubscriber = .{ .ctx = ctx, .handler = handler, .interval_ms = interval_ms };
-        if (self.metricsSubIndex(ctx)) |i| {
-            self.metrics_subs[i] = entry;
-        } else {
-            if (self.metrics_sub_count == max_metrics_subscribers) return error.TooManySubscribers;
-            self.metrics_subs[self.metrics_sub_count] = entry;
-            self.metrics_sub_count += 1;
-        }
-
-        // Always (re)send, even when the effective interval did not move: a
-        // re-subscribe after the agent restarted its pump must still arm it,
-        // and a duplicate METRICS_SUB is an idempotent interval update.
-        errdefer _ = self.removeMetricsSub(ctx);
-        try self.enqueueMetricsSubLocked(self.metricsEffectiveInterval());
-    }
-
-    /// Unsubscribe `ctx` from the pushed host-metrics stream. Removes it from
-    /// the fan-out under `write_mutex` and then DRAINS: if a dispatch is already
-    /// inside a metrics handler, this waits for it to return (T814). Both halves
-    /// are needed for the guarantee callers rely on — the removal stops new
-    /// calls into `ctx`, the drain sees off the one already running — so on
-    /// return `ctx` may be freed.
-    ///
-    /// The stream itself is only stopped (`METRICS_UNSUB`) when the LAST
-    /// subscriber leaves; while others remain, the agent is re-armed at the
-    /// smallest interval they still want (T1632 — before this, the first panel
-    /// to close stopped the stream under every other one on the link).
-    ///
-    /// Safe to call with a `ctx` that is not subscribed (nothing to remove, no
-    /// frame sent), and safe to call FROM a handler (a self-unsubscribe does not
-    /// wait for itself). Queued frames are best-effort — on a closing connection
-    /// they are simply dropped.
-    pub fn unsubscribeMetrics(self: *Connection, ctx: *anyopaque) void {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-
-        if (self.removeMetricsSub(ctx)) {
-            if (self.metrics_sub_count == 0) {
-                self.metrics_sent_interval_ms = 0;
-                const json = protocol.encodeJson(self.alloc, protocol.MetricsUnsub{}) catch null;
-                if (json) |j| self.enqueueOwnedLocked(.control, .metrics_unsub, protocol.control_channel, j) catch {};
-            } else {
-                const want = self.metricsEffectiveInterval();
-                if (want != self.metrics_sent_interval_ms) self.enqueueMetricsSubLocked(want) catch {};
-            }
-        }
-        self.drainPush(.metrics);
-    }
-
-    /// How many metrics subscribers the connection carries. For tests and
-    /// diagnostics.
-    pub fn metricsSubscriberCount(self: *Connection) usize {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        return self.metrics_sub_count;
-    }
-
-    /// Index of `ctx` in the fan-out. `write_mutex` held.
-    fn metricsSubIndex(self: *Connection, ctx: *anyopaque) ?usize {
-        for (self.metrics_subs[0..self.metrics_sub_count], 0..) |s, i| {
-            if (s.ctx == ctx) return i;
-        }
-        return null;
-    }
-
-    /// Remove `ctx` from the fan-out, preserving the others' order. Returns
-    /// whether it was there. `write_mutex` held.
-    fn removeMetricsSub(self: *Connection, ctx: *anyopaque) bool {
-        const i = self.metricsSubIndex(ctx) orelse return false;
-        const n = self.metrics_sub_count;
-        std.mem.copyForwards(MetricsSubscriber, self.metrics_subs[i .. n - 1], self.metrics_subs[i + 1 .. n]);
-        self.metrics_sub_count = n - 1;
-        return true;
-    }
-
-    /// The interval to ask the agent for: the smallest any subscriber wants.
-    /// `write_mutex` held, at least one subscriber.
-    fn metricsEffectiveInterval(self: *Connection) u32 {
-        var want: u32 = std.math.maxInt(u32);
-        for (self.metrics_subs[0..self.metrics_sub_count]) |s| want = @min(want, s.interval_ms);
-        return want;
-    }
-
-    /// Deliver one pushed sample to every subscriber. Runs on the control reader.
-    ///
-    /// The in-flight mark is held across the WHOLE fan-out, which is what makes
-    /// an `unsubscribeMetrics` from another thread wait for this call instead of
-    /// returning over the top of it (T814). Each subscriber is re-looked-up
-    /// under the lock just before its call, because a handler may unsubscribe a
-    /// DIFFERENT subscriber from this same thread — that unsubscribe cannot wait
-    /// (it would wait on itself), so skipping the removed entry is the only
-    /// thing standing between it and a call into freed memory.
-    fn dispatchMetrics(self: *Connection, host: protocol.HostMetrics) void {
-        var ctxs: [max_metrics_subscribers]*anyopaque = undefined;
-        var n: usize = 0;
-        {
-            self.write_mutex.lock();
-            defer self.write_mutex.unlock();
-            n = self.metrics_sub_count;
-            if (n == 0) return;
-            for (self.metrics_subs[0..n], 0..) |s, i| ctxs[i] = s.ctx;
-            self.pushEnter(.metrics);
-        }
-        defer self.pushLeave(.metrics);
-
-        for (ctxs[0..n]) |ctx| {
-            const handler = blk: {
-                self.write_mutex.lock();
-                defer self.write_mutex.unlock();
-                const i = self.metricsSubIndex(ctx) orelse break :blk null;
-                break :blk self.metrics_subs[i].handler;
-            };
-            if (handler) |h| h(ctx, host);
-        }
-    }
-
-    /// Queue `METRICS_SUB{interval_ms}` and record it as the interval the agent
-    /// was asked for. `write_mutex` held.
-    fn enqueueMetricsSubLocked(self: *Connection, interval_ms: u32) !void {
-        const json = try protocol.encodeJson(self.alloc, protocol.MetricsSub{ .interval_ms = interval_ms });
-        try self.enqueueOwnedLocked(.control, .metrics_sub, protocol.control_channel, json);
-        self.metrics_sent_interval_ms = interval_ms;
-    }
-
-    /// Subscribe to the pushed session ROSTER. The agent sends a `sessions`
-    /// frame immediately and then on every change (create, exit, close, attach,
-    /// detach) — so the client never polls and can never render a session that
-    /// has already exited.
-    ///
-    /// `error.Unsupported` when the peer did not advertise `sessions_push`; the
-    /// caller then keeps its `LIST_SESSIONS` poll. Never sends the opcode to
-    /// such a peer (an unknown opcode is a fatal framing error).
-    pub fn subscribeSessions(
-        self: *Connection,
-        ctx: *anyopaque,
-        handler: SessionsHandler,
-    ) !void {
-        if (self.negotiated) |n| {
-            if (!n.sessions_push) return error.Unsupported;
-        } else |_| return error.Unsupported;
-
-        {
-            self.write_mutex.lock();
-            defer self.write_mutex.unlock();
-            // Both fields under the lock the reader observes them through: the
-            // reader reads ctx AND handler in one critical section, so storing
-            // ctx outside it left a window where a re-subscribe's new handler
-            // could be paired with the old ctx.
-            self.sessions_handler_ctx = ctx;
-            self.sessions_handler = handler;
-        }
-        try self.writeControl(.sessions_sub, protocol.control_channel, "{}");
-    }
-
-    /// Stop the pushed roster, clear the handler and DRAIN any dispatch already
-    /// inside it (T814): no callback fires, or is still running, after this
-    /// returns. Safe when not subscribed and against an older agent.
-    pub fn unsubscribeSessions(self: *Connection) void {
-        const supported = if (self.negotiated) |n| n.sessions_push else |_| false;
-        if (supported) {
-            self.writeControl(.sessions_unsub, protocol.control_channel, "{}") catch {};
-        }
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        self.sessions_handler = null;
-        self.drainPush(.sessions);
-    }
-
-    /// Subscribe to the pushed per-session CPU stream. `interval_ms` is a HINT —
-    /// the agent floors it and stretches it under its own load, reporting what it
-    /// actually used in each callback.
-    ///
-    /// Returns `error.Unsupported` when the peer did not advertise
-    /// `capability.session_cpu`. That check is NOT optional politeness: an
-    /// unknown opcode is a fatal framing error to an older agent, so sending
-    /// `session_cpu_sub` blind would kill a working connection. Callers treat
-    /// `Unsupported` as "show no meter".
-    ///
-    /// The handler fires on the control-reader thread. The caller MUST call
-    /// `unsubscribeSessionCpu` before freeing `ctx`.
-    pub fn subscribeSessionCpu(
-        self: *Connection,
-        interval_ms: u32,
-        ctx: *anyopaque,
-        handler: SessionCpuHandler,
-    ) !void {
-        if (self.negotiated) |n| {
-            if (!n.session_cpu) return error.Unsupported;
-        } else |_| return error.Unsupported;
-
-        // Publish the handler slot BEFORE subscribing so the first pushed frame
-        // is never dropped for lack of a handler.
-        {
-            self.write_mutex.lock();
-            defer self.write_mutex.unlock();
-            // Both fields under the lock the reader observes them through: the
-            // reader reads ctx AND handler in one critical section, so storing
-            // ctx outside it left a window where a re-subscribe's new handler
-            // could be paired with the old ctx.
-            self.session_cpu_handler_ctx = ctx;
-            self.session_cpu_handler = handler;
-        }
-
-        const sub: protocol.SessionCpuSub = .{ .interval_ms = interval_ms };
-        const json = try protocol.encodeJson(self.alloc, sub);
-        defer self.alloc.free(json);
-        try self.writeControl(.session_cpu_sub, protocol.control_channel, json);
-    }
-
-    /// Stop the pushed per-session CPU stream, clear the handler slot and DRAIN
-    /// any dispatch already inside it (T814), so no callback fires — or is still
-    /// running — after this returns. Safe when not subscribed, and safe against
-    /// an older agent (we simply never send the gated opcode).
-    pub fn unsubscribeSessionCpu(self: *Connection) void {
-        const supported = if (self.negotiated) |n| n.session_cpu else |_| false;
-        if (supported) {
-            const json = protocol.encodeJson(self.alloc, protocol.SessionCpuUnsub{}) catch null;
-            if (json) |j| {
-                defer self.alloc.free(j);
-                self.writeControl(.session_cpu_unsub, protocol.control_channel, j) catch {};
-            }
-        }
-
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        self.session_cpu_handler = null;
-        self.drainPush(.session_cpu);
-    }
-
-    // --- Observability (increment 2, §6.4) -----------------------------------
-
-    /// Register the link-state observer, fired on every FSM transition (§5.1). See
-    /// `StateHandler`: it runs under `state_mutex`, so it must not re-enter
-    /// `Connection` methods that take that lock.
-    pub fn setStateHandler(self: *Connection, ctx: *anyopaque, handler: StateHandler) void {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        self.state_handler_ctx = ctx;
-        self.state_handler = handler;
-    }
-
-    /// Clear the link-state observer. Takes `state_mutex`, so on return any
-    /// in-flight handler invocation has completed and no further one can fire —
-    /// the caller may then free whatever `ctx` pointed at (the teardown-safety
-    /// counterpart to `setStateHandler`, used by the C-API handle destroy path).
-    pub fn clearStateHandler(self: *Connection) void {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        self.state_handler = null;
-    }
-
-    /// The current link state (§5.1). Thread-safe (takes `state_mutex`).
-    pub fn state(self: *Connection) LinkState.State {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        return self.link.state;
-    }
-
-    /// The current smoothed RTT in ms (§6.4), or null before the first PONG.
-    /// Lock-free read of the published cache.
-    pub fn latencyMs(self: *Connection) ?u32 {
-        const v = self.latency_ms.load(.monotonic);
-        return if (v == 0) null else v;
-    }
-
-    /// The current RTT health badge bucket (§6.4). Thread-safe.
-    pub fn health(self: *Connection) RttEstimator.Health {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        return self.rtt.health();
-    }
-
-    /// True once the agent evicted us (DETACHED steal, §5.3). Lock-free.
-    pub fn isEvicted(self: *Connection) bool {
-        return self.evicted.load(.monotonic);
-    }
-
-    /// Apply `f` to `self.link` under `state_mutex`, then fire the observer if the
-    /// state changed and republish the cached SRTT. Centralizes the
-    /// "transition + notify" so every state-mutating event path is consistent.
-    /// `f` must take `*LinkState` and is given the lock-held FSM.
-    fn withLink(self: *Connection, comptime f: fn (*LinkState) void) void {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        const old = self.link.state;
-        f(&self.link);
-        const new = self.link.state;
-        if (new != old) {
-            if (self.state_handler) |h| {
-                // Fired UNDER `state_mutex` (see `StateHandler` doc) so notifications
-                // are strictly serialized and ordered. The handler must not re-enter
-                // a `state_mutex`-taking method.
-                h(self.state_handler_ctx, self, old, new);
-            }
-        }
-    }
-
-    /// Copy `payload` into queue-owned memory, append the record, and wake the
-    /// writer. Safe to call from any thread (MPSC). On a closed connection the
-    /// frame is dropped (the writer is gone / draining).
-    fn enqueue(
-        self: *Connection,
-        stream: StreamId,
-        ftype: protocol.FrameType,
-        channel: u128,
-        payload: []const u8,
-    ) !void {
-        const owned = try self.alloc.dupe(u8, payload);
-
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        try self.enqueueOwnedLocked(stream, ftype, channel, owned);
-    }
-
-    /// Queue a frame whose payload the queue now OWNS (freed by the writer, or
-    /// here on drop/failure). `write_mutex` held — for callers that must make a
-    /// state change and its frame one atomic step (the metrics fan-out).
-    fn enqueueOwnedLocked(
-        self: *Connection,
-        stream: StreamId,
-        ftype: protocol.FrameType,
-        channel: u128,
-        owned: []u8,
-    ) !void {
-        if (self.closed) {
-            // Drop: nothing will ever send it. Free here, not in the writer.
-            self.alloc.free(owned);
-            return;
-        }
-        errdefer self.alloc.free(owned);
-        // Bounded (T3028): a peer that stops reading must not let this queue
-        // grow without limit. An empty queue always has room, so one frame
-        // larger than the limit still goes.
-        if (self.queued_bytes > 0 and self.queued_bytes + owned.len > self.queue_limit_bytes) {
-            if (!self.queue_full_logged) {
-                self.queue_full_logged = true;
+    var warned = false;
+    while (self.push_inflight[i] > 0) {
+        self.push_cond.timedWait(&self.write_mutex, std.time.ns_per_s) catch {
+            if (!warned) {
+                warned = true;
                 std.log.scoped(.remote_conn).warn(
-                    "outbound queue full ({d} bytes queued, limit {d}): the agent is not reading; refusing frames until it drains",
-                    .{ self.queued_bytes, self.queue_limit_bytes },
+                    "unsubscribe is waiting on a push handler that has not returned kind={s}",
+                    .{@tagName(kind)},
                 );
             }
-            return error.WriteQueueFull;
-        }
-        try self.write_queue.append(self.alloc, .{
-            .stream = stream,
-            .ftype = ftype,
-            .channel = channel,
-            .payload = owned,
-        });
-        self.queued_bytes += owned.len;
-        self.write_cond.signal();
+        };
+    }
+}
+
+// --- Host-metrics subscription (§9.3, activity monitor) ------------------
+
+/// Subscribe `ctx` to the agent's pushed host-metrics stream. The stream is
+/// shared (T1632): every subscriber receives every pushed frame, and the
+/// agent is asked for the SMALLEST interval any subscriber wants — the agent
+/// keeps one pump per connection, and a `METRICS_SUB` while it runs just
+/// re-arms that pump's interval. Subscribing a `ctx` that is already
+/// subscribed replaces its handler and interval (a re-subscribe).
+///
+/// The handler fires on the control-reader thread (see `MetricsHandler`). The
+/// caller MUST call `unsubscribeMetrics(ctx)` before freeing `ctx`.
+/// `error.TooManySubscribers` past `max_metrics_subscribers`.
+pub fn subscribeMetrics(
+    self: *Connection,
+    interval_ms: u32,
+    ctx: *anyopaque,
+    handler: MetricsHandler,
+) !void {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+
+    // Publish the subscriber BEFORE the subscription is queued so the first
+    // pushed frame is never dropped for lack of a handler. ctx, handler and
+    // interval go in one critical section — the reader observes them
+    // through the same lock, so it can never pair a new handler with an old
+    // ctx.
+    const entry: MetricsSubscriber = .{ .ctx = ctx, .handler = handler, .interval_ms = interval_ms };
+    if (self.metricsSubIndex(ctx)) |i| {
+        self.metrics_subs[i] = entry;
+    } else {
+        if (self.metrics_sub_count == max_metrics_subscribers) return error.TooManySubscribers;
+        self.metrics_subs[self.metrics_sub_count] = entry;
+        self.metrics_sub_count += 1;
     }
 
-    /// Mark the connection closed and wake the writer so it drains and exits.
-    fn signalClose(self: *Connection) void {
+    // Always (re)send, even when the effective interval did not move: a
+    // re-subscribe after the agent restarted its pump must still arm it,
+    // and a duplicate METRICS_SUB is an idempotent interval update.
+    errdefer _ = self.removeMetricsSub(ctx);
+    try self.enqueueMetricsSubLocked(self.metricsEffectiveInterval());
+}
+
+/// Unsubscribe `ctx` from the pushed host-metrics stream. Removes it from
+/// the fan-out under `write_mutex` and then DRAINS: if a dispatch is already
+/// inside a metrics handler, this waits for it to return (T814). Both halves
+/// are needed for the guarantee callers rely on — the removal stops new
+/// calls into `ctx`, the drain sees off the one already running — so on
+/// return `ctx` may be freed.
+///
+/// The stream itself is only stopped (`METRICS_UNSUB`) when the LAST
+/// subscriber leaves; while others remain, the agent is re-armed at the
+/// smallest interval they still want (T1632 — before this, the first panel
+/// to close stopped the stream under every other one on the link).
+///
+/// Safe to call with a `ctx` that is not subscribed (nothing to remove, no
+/// frame sent), and safe to call FROM a handler (a self-unsubscribe does not
+/// wait for itself). Queued frames are best-effort — on a closing connection
+/// they are simply dropped.
+pub fn unsubscribeMetrics(self: *Connection, ctx: *anyopaque) void {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+
+    if (self.removeMetricsSub(ctx)) {
+        if (self.metrics_sub_count == 0) {
+            self.metrics_sent_interval_ms = 0;
+            const json = protocol.encodeJson(self.alloc, protocol.MetricsUnsub{}) catch null;
+            if (json) |j| self.enqueueOwnedLocked(.control, .metrics_unsub, protocol.control_channel, j) catch {};
+        } else {
+            const want = self.metricsEffectiveInterval();
+            if (want != self.metrics_sent_interval_ms) self.enqueueMetricsSubLocked(want) catch {};
+        }
+    }
+    self.drainPush(.metrics);
+}
+
+/// How many metrics subscribers the connection carries. For tests and
+/// diagnostics.
+pub fn metricsSubscriberCount(self: *Connection) usize {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    return self.metrics_sub_count;
+}
+
+/// Index of `ctx` in the fan-out. `write_mutex` held.
+fn metricsSubIndex(self: *Connection, ctx: *anyopaque) ?usize {
+    for (self.metrics_subs[0..self.metrics_sub_count], 0..) |s, i| {
+        if (s.ctx == ctx) return i;
+    }
+    return null;
+}
+
+/// Remove `ctx` from the fan-out, preserving the others' order. Returns
+/// whether it was there. `write_mutex` held.
+fn removeMetricsSub(self: *Connection, ctx: *anyopaque) bool {
+    const i = self.metricsSubIndex(ctx) orelse return false;
+    const n = self.metrics_sub_count;
+    std.mem.copyForwards(MetricsSubscriber, self.metrics_subs[i .. n - 1], self.metrics_subs[i + 1 .. n]);
+    self.metrics_sub_count = n - 1;
+    return true;
+}
+
+/// The interval to ask the agent for: the smallest any subscriber wants.
+/// `write_mutex` held, at least one subscriber.
+fn metricsEffectiveInterval(self: *Connection) u32 {
+    var want: u32 = std.math.maxInt(u32);
+    for (self.metrics_subs[0..self.metrics_sub_count]) |s| want = @min(want, s.interval_ms);
+    return want;
+}
+
+/// Deliver one pushed sample to every subscriber. Runs on the control reader.
+///
+/// The in-flight mark is held across the WHOLE fan-out, which is what makes
+/// an `unsubscribeMetrics` from another thread wait for this call instead of
+/// returning over the top of it (T814). Each subscriber is re-looked-up
+/// under the lock just before its call, because a handler may unsubscribe a
+/// DIFFERENT subscriber from this same thread — that unsubscribe cannot wait
+/// (it would wait on itself), so skipping the removed entry is the only
+/// thing standing between it and a call into freed memory.
+fn dispatchMetrics(self: *Connection, host: protocol.HostMetrics) void {
+    var ctxs: [max_metrics_subscribers]*anyopaque = undefined;
+    var n: usize = 0;
+    {
         self.write_mutex.lock();
         defer self.write_mutex.unlock();
-        self.closed = true;
-        self.write_cond.signal();
+        n = self.metrics_sub_count;
+        if (n == 0) return;
+        for (self.metrics_subs[0..n], 0..) |s, i| ctxs[i] = s.ctx;
+        self.pushEnter(.metrics);
+    }
+    defer self.pushLeave(.metrics);
+
+    for (ctxs[0..n]) |ctx| {
+        const handler = blk: {
+            self.write_mutex.lock();
+            defer self.write_mutex.unlock();
+            const i = self.metricsSubIndex(ctx) orelse break :blk null;
+            break :blk self.metrics_subs[i].handler;
+        };
+        if (handler) |h| h(ctx, host);
+    }
+}
+
+/// Queue `METRICS_SUB{interval_ms}` and record it as the interval the agent
+/// was asked for. `write_mutex` held.
+fn enqueueMetricsSubLocked(self: *Connection, interval_ms: u32) !void {
+    const json = try protocol.encodeJson(self.alloc, protocol.MetricsSub{ .interval_ms = interval_ms });
+    try self.enqueueOwnedLocked(.control, .metrics_sub, protocol.control_channel, json);
+    self.metrics_sent_interval_ms = interval_ms;
+}
+
+/// Subscribe to the pushed session ROSTER. The agent sends a `sessions`
+/// frame immediately and then on every change (create, exit, close, attach,
+/// detach) — so the client never polls and can never render a session that
+/// has already exited.
+///
+/// `error.Unsupported` when the peer did not advertise `sessions_push`; the
+/// caller then keeps its `LIST_SESSIONS` poll. Never sends the opcode to
+/// such a peer (an unknown opcode is a fatal framing error).
+pub fn subscribeSessions(
+    self: *Connection,
+    ctx: *anyopaque,
+    handler: SessionsHandler,
+) !void {
+    if (self.negotiated) |n| {
+        if (!n.sessions_push) return error.Unsupported;
+    } else |_| return error.Unsupported;
+
+    {
+        self.write_mutex.lock();
+        defer self.write_mutex.unlock();
+        // Both fields under the lock the reader observes them through: the
+        // reader reads ctx AND handler in one critical section, so storing
+        // ctx outside it left a window where a re-subscribe's new handler
+        // could be paired with the old ctx.
+        self.sessions_handler_ctx = ctx;
+        self.sessions_handler = handler;
+    }
+    try self.writeControl(.sessions_sub, protocol.control_channel, "{}");
+}
+
+/// Stop the pushed roster, clear the handler and DRAIN any dispatch already
+/// inside it (T814): no callback fires, or is still running, after this
+/// returns. Safe when not subscribed and against an older agent.
+pub fn unsubscribeSessions(self: *Connection) void {
+    const supported = if (self.negotiated) |n| n.sessions_push else |_| false;
+    if (supported) {
+        self.writeControl(.sessions_unsub, protocol.control_channel, "{}") catch {};
+    }
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    self.sessions_handler = null;
+    self.drainPush(.sessions);
+}
+
+/// Subscribe to the pushed per-session CPU stream. `interval_ms` is a HINT —
+/// the agent floors it and stretches it under its own load, reporting what it
+/// actually used in each callback.
+///
+/// Returns `error.Unsupported` when the peer did not advertise
+/// `capability.session_cpu`. That check is NOT optional politeness: an
+/// unknown opcode is a fatal framing error to an older agent, so sending
+/// `session_cpu_sub` blind would kill a working connection. Callers treat
+/// `Unsupported` as "show no meter".
+///
+/// The handler fires on the control-reader thread. The caller MUST call
+/// `unsubscribeSessionCpu` before freeing `ctx`.
+pub fn subscribeSessionCpu(
+    self: *Connection,
+    interval_ms: u32,
+    ctx: *anyopaque,
+    handler: SessionCpuHandler,
+) !void {
+    if (self.negotiated) |n| {
+        if (!n.session_cpu) return error.Unsupported;
+    } else |_| return error.Unsupported;
+
+    // Publish the handler slot BEFORE subscribing so the first pushed frame
+    // is never dropped for lack of a handler.
+    {
+        self.write_mutex.lock();
+        defer self.write_mutex.unlock();
+        // Both fields under the lock the reader observes them through: the
+        // reader reads ctx AND handler in one critical section, so storing
+        // ctx outside it left a window where a re-subscribe's new handler
+        // could be paired with the old ctx.
+        self.session_cpu_handler_ctx = ctx;
+        self.session_cpu_handler = handler;
     }
 
-    /// Idempotent teardown: mark closed, close both streams (unblocking the
-    /// readers' blocking `read`s), wake the writer, and join all three threads.
-    /// Any frames still queued are dropped and freed (by the writer on its way
-    /// out, or here if the writer never started). Safe to call multiple times.
-    ///
-    /// We must NOT hold `state_mutex` while joining: the control reader takes
-    /// `state_mutex` inside `completeHandshake`, so holding it across the join
-    /// would deadlock against a reader still finishing its handshake. Instead we
-    /// claim the threads under a brief lock, release it, then join unlocked.
-    pub fn shutdown(self: *Connection) void {
-        self.state_mutex.lock();
-        const writer = self.writer_thread;
-        const control = self.control_thread;
-        const data = self.data_thread;
-        const heartbeat = self.heartbeat_thread;
-        self.writer_thread = null;
-        self.control_thread = null;
-        self.data_thread = null;
-        self.heartbeat_thread = null;
-        self.state_mutex.unlock();
+    const sub: protocol.SessionCpuSub = .{ .interval_ms = interval_ms };
+    const json = try protocol.encodeJson(self.alloc, sub);
+    defer self.alloc.free(json);
+    try self.writeControl(.session_cpu_sub, protocol.control_channel, json);
+}
 
-        // Wake the writer to drain-and-exit, unblock both reader reads, and wake the
-        // heartbeat thread out of its interval sleep so it exits promptly.
-        self.signalClose();
-        self.control.close();
-        self.data.close();
-        self.hb_wake.set();
-
-        // Unblock the heartbeat thread if it is still parked on the handshake event
-        // (shutdown before the handshake completed): publish a failed handshake here
-        // BEFORE joining, mirroring the post-join unblock below. (The post-join block
-        // remains for the reader-completes-handshake race.)
-        if (heartbeat != null and !self.handshake_done.isSet()) {
-            self.completeHandshake(error.Incompatible);
+/// Stop the pushed per-session CPU stream, clear the handler slot and DRAIN
+/// any dispatch already inside it (T814), so no callback fires — or is still
+/// running — after this returns. Safe when not subscribed, and safe against
+/// an older agent (we simply never send the gated opcode).
+pub fn unsubscribeSessionCpu(self: *Connection) void {
+    const supported = if (self.negotiated) |n| n.session_cpu else |_| false;
+    if (supported) {
+        const json = protocol.encodeJson(self.alloc, protocol.SessionCpuUnsub{}) catch null;
+        if (json) |j| {
+            defer self.alloc.free(j);
+            self.writeControl(.session_cpu_unsub, protocol.control_channel, j) catch {};
         }
+    }
 
-        // Fail every parked RPC caller BEFORE joining so an OPEN/ATTACH blocked on
-        // `done.wait()` wakes promptly (its caller may be the thread joining nothing
-        // here, but in general it is a separate caller thread). After the readers
-        // join, no new slot can be filled, so do it once here; callers remove their
-        // own slot, but mark+set unblocks them regardless. (Filling under the lock,
-        // setting after — same claim-then-act discipline as the handshake unblock.)
-        self.failPendingRpcs();
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    self.session_cpu_handler = null;
+    self.drainPush(.session_cpu);
+}
 
-        if (writer) |t| t.join();
-        if (control) |t| t.join();
-        if (data) |t| t.join();
-        if (heartbeat) |t| t.join();
+// --- Observability (increment 2, §6.4) -----------------------------------
 
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
+/// Register the link-state observer, fired on every FSM transition (§5.1). See
+/// `StateHandler`: it runs under `state_mutex`, so it must not re-enter
+/// `Connection` methods that take that lock.
+pub fn setStateHandler(self: *Connection, ctx: *anyopaque, handler: StateHandler) void {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    self.state_handler_ctx = ctx;
+    self.state_handler = handler;
+}
 
-        // If the writer never ran (start failed before spawning it), free any
-        // payloads it would have freed. After a normal run the queue is empty.
-        for (self.write_queue.items) |f| self.alloc.free(f.payload);
-        self.write_queue.clearRetainingCapacity();
-        self.queued_bytes = 0;
+/// Clear the link-state observer. Takes `state_mutex`, so on return any
+/// in-flight handler invocation has completed and no further one can fire —
+/// the caller may then free whatever `ctx` pointed at (the teardown-safety
+/// counterpart to `setStateHandler`, used by the C-API handle destroy path).
+pub fn clearStateHandler(self: *Connection) void {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    self.state_handler = null;
+}
 
-        // Unblock anyone still waiting on the handshake (e.g. shutdown before the
-        // peer HELLO arrived) so they don't hang. Leaves a prior result intact.
-        if (!self.handshake_done.isSet()) {
-            self.negotiated = error.Incompatible;
-            self.handshake_done.set();
+/// The current link state (§5.1). Thread-safe (takes `state_mutex`).
+pub fn state(self: *Connection) LinkState.State {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    return self.link.state;
+}
+
+/// The current smoothed RTT in ms (§6.4), or null before the first PONG.
+/// Lock-free read of the published cache.
+pub fn latencyMs(self: *Connection) ?u32 {
+    const v = self.latency_ms.load(.monotonic);
+    return if (v == 0) null else v;
+}
+
+/// The current RTT health badge bucket (§6.4). Thread-safe.
+pub fn health(self: *Connection) RttEstimator.Health {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    return self.rtt.health();
+}
+
+/// True once the agent evicted us (DETACHED steal, §5.3). Lock-free.
+pub fn isEvicted(self: *Connection) bool {
+    return self.evicted.load(.monotonic);
+}
+
+/// Apply `f` to `self.link` under `state_mutex`, then fire the observer if the
+/// state changed and republish the cached SRTT. Centralizes the
+/// "transition + notify" so every state-mutating event path is consistent.
+/// `f` must take `*LinkState` and is given the lock-held FSM.
+fn withLink(self: *Connection, comptime f: fn (*LinkState) void) void {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    const old = self.link.state;
+    f(&self.link);
+    const new = self.link.state;
+    if (new != old) {
+        if (self.state_handler) |h| {
+            // Fired UNDER `state_mutex` (see `StateHandler` doc) so notifications
+            // are strictly serialized and ordered. The handler must not re-enter
+            // a `state_mutex`-taking method.
+            h(self.state_handler_ctx, self, old, new);
         }
     }
+}
 
-    /// True while any of this connection's own threads is still unjoined. Read
-    /// under `state_mutex` because `shutdown` claims the handles under it.
-    fn threadsLive(self: *Connection) bool {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        return self.writer_thread != null or
-            self.control_thread != null or
-            self.data_thread != null or
-            self.heartbeat_thread != null;
+/// Copy `payload` into queue-owned memory, append the record, and wake the
+/// writer. Safe to call from any thread (MPSC). On a closed connection the
+/// frame is dropped (the writer is gone / draining).
+fn enqueue(
+    self: *Connection,
+    stream: StreamId,
+    ftype: protocol.FrameType,
+    channel: u128,
+    payload: []const u8,
+) !void {
+    const owned = try self.alloc.dupe(u8, payload);
+
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    try self.enqueueOwnedLocked(stream, ftype, channel, owned);
+}
+
+/// Queue a frame whose payload the queue now OWNS (freed by the writer, or
+/// here on drop/failure). `write_mutex` held — for callers that must make a
+/// state change and its frame one atomic step (the metrics fan-out).
+fn enqueueOwnedLocked(
+    self: *Connection,
+    stream: StreamId,
+    ftype: protocol.FrameType,
+    channel: u128,
+    owned: []u8,
+) !void {
+    if (self.closed) {
+        // Drop: nothing will ever send it. Free here, not in the writer.
+        self.alloc.free(owned);
+        return;
+    }
+    errdefer self.alloc.free(owned);
+    // Bounded (T3028): a peer that stops reading must not let this queue
+    // grow without limit. An empty queue always has room, so one frame
+    // larger than the limit still goes.
+    if (self.queued_bytes > 0 and self.queued_bytes + owned.len > self.queue_limit_bytes) {
+        if (!self.queue_full_logged) {
+            self.queue_full_logged = true;
+            std.log.scoped(.remote_conn).warn(
+                "outbound queue full ({d} bytes queued, limit {d}): the agent is not reading; refusing frames until it drains",
+                .{ self.queued_bytes, self.queue_limit_bytes },
+            );
+        }
+        return error.WriteQueueFull;
+    }
+    try self.write_queue.append(self.alloc, .{
+        .stream = stream,
+        .ftype = ftype,
+        .channel = channel,
+        .payload = owned,
+    });
+    self.queued_bytes += owned.len;
+    self.write_cond.signal();
+}
+
+/// Mark the connection closed and wake the writer so it drains and exits.
+fn signalClose(self: *Connection) void {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    self.closed = true;
+    self.write_cond.signal();
+}
+
+/// Idempotent teardown: mark closed, close both streams (unblocking the
+/// readers' blocking `read`s), wake the writer, and join all three threads.
+/// Any frames still queued are dropped and freed (by the writer on its way
+/// out, or here if the writer never started). Safe to call multiple times.
+///
+/// We must NOT hold `state_mutex` while joining: the control reader takes
+/// `state_mutex` inside `completeHandshake`, so holding it across the join
+/// would deadlock against a reader still finishing its handshake. Instead we
+/// claim the threads under a brief lock, release it, then join unlocked.
+pub fn shutdown(self: *Connection) void {
+    self.state_mutex.lock();
+    const writer = self.writer_thread;
+    const control = self.control_thread;
+    const data = self.data_thread;
+    const heartbeat = self.heartbeat_thread;
+    self.writer_thread = null;
+    self.control_thread = null;
+    self.data_thread = null;
+    self.heartbeat_thread = null;
+    self.state_mutex.unlock();
+
+    // Wake the writer to drain-and-exit, unblock both reader reads, and wake the
+    // heartbeat thread out of its interval sleep so it exits promptly.
+    self.signalClose();
+    self.control.close();
+    self.data.close();
+    self.hb_wake.set();
+
+    // Unblock the heartbeat thread if it is still parked on the handshake event
+    // (shutdown before the handshake completed): publish a failed handshake here
+    // BEFORE joining, mirroring the post-join unblock below. (The post-join block
+    // remains for the reader-completes-handshake race.)
+    if (heartbeat != null and !self.handshake_done.isSet()) {
+        self.completeHandshake(error.Incompatible);
     }
 
-    /// Free the connection. `shutdown` is the caller's job and normally ran
-    /// already; when it did not, `destroy` runs it here rather than asserting.
-    ///
-    /// It used to assert instead, and an assert is the wrong instrument for
-    /// this: it fires only when a thread happens to still be live at teardown,
-    /// which makes it a crash in Debug and silence — a use-after-free, since
-    /// the reader keeps pushing into memory the caller is about to free — in
-    /// ReleaseFast. An error path that returns before `shutdown` is easy to
-    /// write and the failure surfaces far away from it (T693).
-    pub fn destroy(self: *Connection, alloc: Allocator) void {
-        if (self.threadsLive()) self.shutdown();
+    // Fail every parked RPC caller BEFORE joining so an OPEN/ATTACH blocked on
+    // `done.wait()` wakes promptly (its caller may be the thread joining nothing
+    // here, but in general it is a separate caller thread). After the readers
+    // join, no new slot can be filled, so do it once here; callers remove their
+    // own slot, but mark+set unblocks them regardless. (Filling under the lock,
+    // setting after — same claim-then-act discipline as the handshake unblock.)
+    self.failPendingRpcs();
 
-        // Defensive: ensure no thread is still live and the queue is drained.
-        assert(self.writer_thread == null);
-        assert(self.control_thread == null);
-        assert(self.data_thread == null);
-        assert(self.heartbeat_thread == null);
-        self.write_queue.deinit(alloc);
-        self.channels.deinit();
-        if (self.peer_hostname) |h| alloc.free(h);
-        if (self.peer_build_version) |v| alloc.free(v);
-        // Any panes still registered at destroy (the caller didn't close/detach
-        // them) are freed here so the connection owns no leaks. Their channels were
-        // already deregistered-or-irrelevant since all threads have joined.
-        // Through the SAME helper `teardownPane` uses, deliberately: this loop was
-        // a hand-copy of that free list and had already drifted from it — it never
-        // freed `pane.tty`, so a connection dropped while an attached pane carried
-        // an agent-side tty path leaked it (T811).
-        var it = self.panes.iterator();
-        while (it.next()) |entry| self.freePaneOwned(entry.value_ptr.*);
-        self.panes.deinit(alloc);
-        self.early_stream_pos.deinit(alloc);
-        // The pending map must be empty after `shutdown` (it fails+removes all).
-        assert(self.pending.count() == 0);
-        self.pending.deinit(alloc);
-        alloc.destroy(self);
+    if (writer) |t| t.join();
+    if (control) |t| t.join();
+    if (data) |t| t.join();
+    if (heartbeat) |t| t.join();
+
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+
+    // If the writer never ran (start failed before spawning it), free any
+    // payloads it would have freed. After a normal run the queue is empty.
+    for (self.write_queue.items) |f| self.alloc.free(f.payload);
+    self.write_queue.clearRetainingCapacity();
+    self.queued_bytes = 0;
+
+    // Unblock anyone still waiting on the handshake (e.g. shutdown before the
+    // peer HELLO arrived) so they don't hang. Leaves a prior result intact.
+    if (!self.handshake_done.isSet()) {
+        self.negotiated = error.Incompatible;
+        self.handshake_done.set();
     }
+}
 
-    // --- Channel / session lifecycle (increment 3, §3.3/§4.2/§7.3) -----------
+/// True while any of this connection's own threads is still unjoined. Read
+/// under `state_mutex` because `shutdown` claims the handles under it.
+fn threadsLive(self: *Connection) bool {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    return self.writer_thread != null or
+        self.control_thread != null or
+        self.data_thread != null or
+        self.heartbeat_thread != null;
+}
 
-    /// Open a brand-new remote session (§3.3 open-new). Mints a fresh
-    /// cryptographically-random channel id (§7.1 — NEVER reused), registers an
-    /// inbound ring for it, sends `OPEN` (JSON) on that channel, awaits
-    /// `OPENED{session_id, pid}`, and returns the owned `*Pane`. On any failure
-    /// nothing is left registered and the pane is not created (caller owns nothing).
-    ///
-    /// `open` is the §4.2 payload (cwd/command/shell/term/env/rows/cols/...). The
-    /// caller need not set a channel — this method owns channel-id minting.
-    pub fn openChannel(self: *Connection, open: protocol.Open) !*Pane {
-        return self.openChannelCancellable(open, null);
-    }
+/// Free the connection. `shutdown` is the caller's job and normally ran
+/// already; when it did not, `destroy` runs it here rather than asserting.
+///
+/// It used to assert instead, and an assert is the wrong instrument for
+/// this: it fires only when a thread happens to still be live at teardown,
+/// which makes it a crash in Debug and silence — a use-after-free, since
+/// the reader keeps pushing into memory the caller is about to free — in
+/// ReleaseFast. An error path that returns before `shutdown` is easy to
+/// write and the failure surfaces far away from it (T693).
+pub fn destroy(self: *Connection, alloc: Allocator) void {
+    if (self.threadsLive()) self.shutdown();
 
-    /// `openChannel` with an optional cancellation token (see `RpcCanceller`):
-    /// `cancelRpcsFor(canceller)` from another thread aborts the parked OPEN with
-    /// `error.Cancelled`. Used by the remote termio backend so surface teardown
-    /// can wake a pane's IO thread out of a doomed OPEN before joining it.
-    pub fn openChannelCancellable(
-        self: *Connection,
-        open: protocol.Open,
-        canceller: ?*const RpcCanceller,
-    ) !*Pane {
-        return self.openChannelRefusable(open, canceller, null);
-    }
+    // Defensive: ensure no thread is still live and the queue is drained.
+    assert(self.writer_thread == null);
+    assert(self.control_thread == null);
+    assert(self.data_thread == null);
+    assert(self.heartbeat_thread == null);
+    self.write_queue.deinit(alloc);
+    self.channels.deinit();
+    if (self.peer_hostname) |h| alloc.free(h);
+    if (self.peer_build_version) |v| alloc.free(v);
+    // Any panes still registered at destroy (the caller didn't close/detach
+    // them) are freed here so the connection owns no leaks. Their channels were
+    // already deregistered-or-irrelevant since all threads have joined.
+    // Through the SAME helper `teardownPane` uses, deliberately: this loop was
+    // a hand-copy of that free list and had already drifted from it — it never
+    // freed `pane.tty`, so a connection dropped while an attached pane carried
+    // an agent-side tty path leaked it (T811).
+    var it = self.panes.iterator();
+    while (it.next()) |entry| self.freePaneOwned(entry.value_ptr.*);
+    self.panes.deinit(alloc);
+    self.early_stream_pos.deinit(alloc);
+    // The pending map must be empty after `shutdown` (it fails+removes all).
+    assert(self.pending.count() == 0);
+    self.pending.deinit(alloc);
+    alloc.destroy(self);
+}
 
-    /// `openChannelCancellable` that also reports WHY the agent refused.
-    ///
-    /// When the agent answers `OPEN_FAILED` (0x06) this returns
-    /// `error.OpenRefused` and, if `refusal` is non-null, fills it with the
-    /// reason token and detail. A Zig error carries no payload, so the reason
-    /// travels beside the error in a caller-owned struct rather than in a heap
-    /// allocation every error path would have to remember to free.
-    ///
-    /// Every other failure is unchanged, `error.Timeout` included: an agent too
-    /// old to advertise `capability.open_failed` never sends the frame, so a
-    /// refusal there still surfaces as the 10 s timeout it always did, with
-    /// `refusal` untouched. Callers must therefore treat a filled `refusal` as
-    /// "known reason" and its absence as "no more than we knew before".
-    pub fn openChannelRefusable(
-        self: *Connection,
-        open: protocol.Open,
-        canceller: ?*const RpcCanceller,
-        refusal: ?*protocol.RefusalCopy,
-    ) !*Pane {
-        // Mint a fresh channel id for the OUTBOUND OPEN frame (§7.1). The agent is
-        // **channel-authoritative**: it mints its OWN session channel and replies
-        // OPENED on it (see `deliverRpcReply`/`rpcCall`). So we send OPEN on our
-        // minted channel but adopt the channel the OPENED reply arrives on as the
-        // pane's real data channel. (When the peer echoes on our channel — the
-        // loopback mock agents — the adopted channel equals `req_channel`, so this is
-        // a no-op there. The real agent gives us its own channel.)
-        const req_channel = std.crypto.random.int(u128);
+// --- Channel / session lifecycle (increment 3, §3.3/§4.2/§7.3) -----------
 
-        // Send OPEN and await OPENED; learn the agent's data channel from the reply.
-        // We register the inbound ring AFTER OPENED on the agent-chosen channel — the
-        // agent streams DATA only after it has sent OPENED, so nothing is lost (this
-        // matches the proven frame-level path in `test_client.zig`).
-        // Name this request, so its reply can be told from a late answer to an
-        // earlier OPEN that timed out (T3254). Null against an agent that does
-        // not echo, which leaves the frame byte-identical to before.
-        var tagged = open;
-        tagged.req_id = self.mintReqId();
-        const open_json = try protocol.encodeJson(self.alloc, tagged);
-        defer self.alloc.free(open_json);
-        const rpc = try self.rpcCallCorrelated(req_channel, .open, .opened, open_json, self.rpc_open_timeout_ns, canceller, .{
-            .req_id = tagged.req_id,
-        });
-        defer self.alloc.free(rpc.payload);
+/// Open a brand-new remote session (§3.3 open-new). Mints a fresh
+/// cryptographically-random channel id (§7.1 — NEVER reused), registers an
+/// inbound ring for it, sends `OPEN` (JSON) on that channel, awaits
+/// `OPENED{session_id, pid}`, and returns the owned `*Pane`. On any failure
+/// nothing is left registered and the pane is not created (caller owns nothing).
+///
+/// `open` is the §4.2 payload (cwd/command/shell/term/env/rows/cols/...). The
+/// caller need not set a channel — this method owns channel-id minting.
+pub fn openChannel(self: *Connection, open: protocol.Open) !*Pane {
+    return self.openChannelCancellable(open, null);
+}
 
-        // The agent refused, and said so (T469). Nothing was created — no
-        // session, no channel, nothing registered — so there is nothing to undo
-        // here; we only carry the reason out to whoever can show it.
-        //
-        // A payload we cannot parse is still a refusal: a newer agent could add
-        // fields, and degrading a "refused, reason unknown" into a 10 s timeout
-        // would be strictly worse than saying so generically.
-        if (rpc.type == .open_failed) {
-            if (refusal) |out| {
-                if (protocol.parseJson(protocol.OpenFailed, self.alloc, rpc.payload)) |p| {
-                    defer p.deinit();
-                    out.set(p.value.reason, p.value.detail);
-                } else |_| {
-                    out.set("unparseable", null);
-                }
+/// `openChannel` with an optional cancellation token (see `RpcCanceller`):
+/// `cancelRpcsFor(canceller)` from another thread aborts the parked OPEN with
+/// `error.Cancelled`. Used by the remote termio backend so surface teardown
+/// can wake a pane's IO thread out of a doomed OPEN before joining it.
+pub fn openChannelCancellable(
+    self: *Connection,
+    open: protocol.Open,
+    canceller: ?*const RpcCanceller,
+) !*Pane {
+    return self.openChannelRefusable(open, canceller, null);
+}
+
+/// `openChannelCancellable` that also reports WHY the agent refused.
+///
+/// When the agent answers `OPEN_FAILED` (0x06) this returns
+/// `error.OpenRefused` and, if `refusal` is non-null, fills it with the
+/// reason token and detail. A Zig error carries no payload, so the reason
+/// travels beside the error in a caller-owned struct rather than in a heap
+/// allocation every error path would have to remember to free.
+///
+/// Every other failure is unchanged, `error.Timeout` included: an agent too
+/// old to advertise `capability.open_failed` never sends the frame, so a
+/// refusal there still surfaces as the 10 s timeout it always did, with
+/// `refusal` untouched. Callers must therefore treat a filled `refusal` as
+/// "known reason" and its absence as "no more than we knew before".
+pub fn openChannelRefusable(
+    self: *Connection,
+    open: protocol.Open,
+    canceller: ?*const RpcCanceller,
+    refusal: ?*protocol.RefusalCopy,
+) !*Pane {
+    // Mint a fresh channel id for the OUTBOUND OPEN frame (§7.1). The agent is
+    // **channel-authoritative**: it mints its OWN session channel and replies
+    // OPENED on it (see `deliverRpcReply`/`rpcCall`). So we send OPEN on our
+    // minted channel but adopt the channel the OPENED reply arrives on as the
+    // pane's real data channel. (When the peer echoes on our channel — the
+    // loopback mock agents — the adopted channel equals `req_channel`, so this is
+    // a no-op there. The real agent gives us its own channel.)
+    const req_channel = std.crypto.random.int(u128);
+
+    // Send OPEN and await OPENED; learn the agent's data channel from the reply.
+    // We register the inbound ring AFTER OPENED on the agent-chosen channel — the
+    // agent streams DATA only after it has sent OPENED, so nothing is lost (this
+    // matches the proven frame-level path in `test_client.zig`).
+    // Name this request, so its reply can be told from a late answer to an
+    // earlier OPEN that timed out (T3254). Null against an agent that does
+    // not echo, which leaves the frame byte-identical to before.
+    var tagged = open;
+    tagged.req_id = self.mintReqId();
+    const open_json = try protocol.encodeJson(self.alloc, tagged);
+    defer self.alloc.free(open_json);
+    const rpc = try self.rpcCallCorrelated(req_channel, .open, .opened, open_json, self.rpc_open_timeout_ns, canceller, .{
+        .req_id = tagged.req_id,
+    });
+    defer self.alloc.free(rpc.payload);
+
+    // The agent refused, and said so (T469). Nothing was created — no
+    // session, no channel, nothing registered — so there is nothing to undo
+    // here; we only carry the reason out to whoever can show it.
+    //
+    // A payload we cannot parse is still a refusal: a newer agent could add
+    // fields, and degrading a "refused, reason unknown" into a 10 s timeout
+    // would be strictly worse than saying so generically.
+    if (rpc.type == .open_failed) {
+        if (refusal) |out| {
+            if (protocol.parseJson(protocol.OpenFailed, self.alloc, rpc.payload)) |p| {
+                defer p.deinit();
+                out.set(p.value.reason, p.value.detail);
+            } else |_| {
+                out.set("unparseable", null);
             }
-            return error.OpenRefused;
         }
+        return error.OpenRefused;
+    }
 
-        const id = rpc.channel; // agent-authoritative data channel
+    const id = rpc.channel; // agent-authoritative data channel
 
-        var parsed = protocol.parseJson(protocol.Opened, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
+    var parsed = protocol.parseJson(protocol.Opened, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
 
-        // Register the inbound ring on the agent's channel so output DATA lands.
-        const ch = try self.alloc.create(ring.Channel);
-        errdefer self.alloc.destroy(ch);
-        ch.* = try ring.Channel.init(self.alloc, id, .{});
-        errdefer ch.deinit(self.alloc);
-        try self.registerChannel(ch);
-        errdefer self.deregisterChannel(id);
+    // Register the inbound ring on the agent's channel so output DATA lands.
+    const ch = try self.alloc.create(ring.Channel);
+    errdefer self.alloc.destroy(ch);
+    ch.* = try ring.Channel.init(self.alloc, id, .{});
+    errdefer ch.deinit(self.alloc);
+    try self.registerChannel(ch);
+    errdefer self.deregisterChannel(id);
 
-        const session_id = try self.alloc.dupe(u8, parsed.value.session_id);
-        errdefer self.alloc.free(session_id);
-        const tty: ?[]u8 = if (parsed.value.tty) |t| try self.alloc.dupe(u8, t) else null;
-        errdefer if (tty) |t| self.alloc.free(t);
+    const session_id = try self.alloc.dupe(u8, parsed.value.session_id);
+    errdefer self.alloc.free(session_id);
+    const tty: ?[]u8 = if (parsed.value.tty) |t| try self.alloc.dupe(u8, t) else null;
+    errdefer if (tty) |t| self.alloc.free(t);
 
-        const pane = try self.alloc.create(Pane);
-        errdefer self.alloc.destroy(pane);
-        pane.* = .{
-            .id = id,
-            .session_id = session_id,
-            .pid = parsed.value.pid,
+    const pane = try self.alloc.create(Pane);
+    errdefer self.alloc.destroy(pane);
+    pane.* = .{
+        .id = id,
+        .session_id = session_id,
+        .pid = parsed.value.pid,
+        .tty = tty,
+        .ring = ch,
+    };
+    try self.trackPane(pane);
+    return pane;
+}
+
+/// On-demand query for a remote session's child working directory (§WP4).
+/// Sends `GET_CWD{session_id}` and awaits `CWD{session_id, path?, ok}`, then
+/// returns a NEW caller-owned copy of the path (caller frees with `self.alloc`),
+/// or null if the agent reported failure (`ok == false`) or returned an empty
+/// path.
+///
+/// This is a same-channel RPC: we mint a fresh request channel, send GET_CWD on
+/// it, and the agent echoes CWD on that channel — correlated by the `pending`
+/// map (NOT the by-type slot, which is reserved for OPEN/ATTACH). It uses the
+/// same bounded `rpc_open_timeout_ns` + parked-slot mechanism as `openChannel`,
+/// so a missing/late reply returns `error.Timeout` rather than hanging.
+pub fn queryCwd(self: *Connection, session_id: []const u8) ![]u8 {
+    return self.queryCwdTimeout(session_id, self.rpc_open_timeout_ns);
+}
+
+/// `queryCwd` with an explicit RPC timeout (ns). Used by the GUI so a cwd
+/// query for a new split/tab/window can be bounded tightly (it runs off the
+/// main thread but a tight bound keeps a fresh frame from waiting on a slow
+/// or wedged agent). `error.Timeout` on no reply within `timeout_ns`.
+pub fn queryCwdTimeout(self: *Connection, session_id: []const u8, timeout_ns: u64) ![]u8 {
+    const req_channel = std.crypto.random.int(u128);
+    const get: protocol.GetCwd = .{ .session_id = session_id };
+    const json = try protocol.encodeJson(self.alloc, get);
+    defer self.alloc.free(json);
+
+    const rpc = try self.rpcCall(req_channel, .get_cwd, .cwd, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
+
+    var parsed = protocol.parseJson(protocol.Cwd, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+
+    if (!parsed.value.ok) return error.CwdUnavailable;
+    const path = parsed.value.path orelse return error.CwdUnavailable;
+    if (path.len == 0) return error.CwdUnavailable;
+    return self.alloc.dupe(u8, path);
+}
+
+/// Tri-state result of a session liveness probe (T06b). The distinction
+/// matters for session-restore drop policy: only `.dead` (the agent
+/// POSITIVELY reported the id absent from its table) may forget a persisted
+/// layout entry; `.unknown` (RPC failure/timeout, malformed reply, or an
+/// older agent that can't disambiguate) must keep it.
+pub const SessionProbe = enum { alive, dead, unknown };
+
+/// Probe whether the agent still knows `session_id` (T06b). Rides the same
+/// GET_CWD/CWD same-channel RPC as `queryCwdTimeout` but interprets the
+/// reply's existence signal instead of its path:
+///   - `ok == true`  ⇒ `.alive` (session exists; cwd even resolved)
+///   - `found == true`  ⇒ `.alive` (exists/attachable; cwd read failed —
+///     e.g. the child exited but the session ring is retained)
+///   - `found == false` ⇒ `.dead` (positively absent from the table)
+///   - anything else (timeout, transport error, malformed reply, older
+///     agent without `found`) ⇒ `.unknown`
+/// Never returns an error: probe failures are themselves a result.
+pub fn probeSessionTimeout(
+    self: *Connection,
+    session_id: []const u8,
+    timeout_ns: u64,
+) SessionProbe {
+    const req_channel = std.crypto.random.int(u128);
+    const get: protocol.GetCwd = .{ .session_id = session_id };
+    const json = protocol.encodeJson(self.alloc, get) catch return .unknown;
+    defer self.alloc.free(json);
+
+    const rpc = self.rpcCall(req_channel, .get_cwd, .cwd, json, timeout_ns, null) catch
+        return .unknown;
+    defer self.alloc.free(rpc.payload);
+
+    var parsed = protocol.parseJson(protocol.Cwd, self.alloc, rpc.payload) catch
+        return .unknown;
+    defer parsed.deinit();
+
+    if (parsed.value.ok) return .alive;
+    const found = parsed.value.found orelse return .unknown;
+    return if (found) .alive else .dead;
+}
+
+/// Request the remote host's process table (§9.3 process view). Sends
+/// `PROC_LIST{sort, limit}` and awaits `PROC_SNAPSHOT{ok, host, procs,
+/// truncated}`, returning a caller-owned DEEP COPY (`OwnedProcSnapshot`): every
+/// `Proc` + its strings are duped into `self.alloc` so the result outlives the
+/// transient parsed-JSON arena (freed before this returns). Free with
+/// `OwnedProcSnapshot.deinit`.
+///
+/// Same-channel RPC (mirrors `queryCwdTimeout`): a fresh request channel, the
+/// agent echoes `PROC_SNAPSHOT` on it, correlated via the `pending` map. Bounded
+/// by `timeout_ns` — a missing/late reply returns `error.Timeout` rather than
+/// hanging. `error.ProcUnavailable` if the agent reported `ok == false`. `limit`
+/// of 0 asks for the agent's default cap.
+pub fn requestProcSnapshot(
+    self: *Connection,
+    sort: ?[]const u8,
+    limit: u32,
+    timeout_ns: u64,
+) !OwnedProcSnapshot {
+    const req_channel = std.crypto.random.int(u128);
+    const req: protocol.ProcList = .{
+        .sort = sort,
+        .limit = if (limit == 0) null else limit,
+    };
+    const json = try protocol.encodeJson(self.alloc, req);
+    defer self.alloc.free(json);
+
+    const rpc = try self.rpcCall(req_channel, .proc_list, .proc_snapshot, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
+
+    var parsed = protocol.parseJson(protocol.ProcSnapshot, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+
+    if (!parsed.value.ok) return error.ProcUnavailable;
+
+    // Deep-copy the procs out of the parsed arena into caller-owned memory.
+    const src = parsed.value.procs;
+    var procs = try self.alloc.alloc(protocol.Proc, src.len);
+    // On a mid-copy failure, free what we've duped so far (no leak).
+    var filled: usize = 0;
+    errdefer {
+        for (procs[0..filled]) |p| {
+            self.alloc.free(@constCast(p.name));
+            if (p.user) |u| self.alloc.free(@constCast(u));
+            if (p.cmd) |c| self.alloc.free(@constCast(c));
+            if (p.tty) |t| self.alloc.free(@constCast(t));
+        }
+        self.alloc.free(procs);
+    }
+    for (src, 0..) |p, i| {
+        const name = try self.alloc.dupe(u8, p.name);
+        errdefer self.alloc.free(name);
+        const user: ?[]const u8 = if (p.user) |u| try self.alloc.dupe(u8, u) else null;
+        errdefer if (user) |u| self.alloc.free(u);
+        const cmd: ?[]const u8 = if (p.cmd) |c| try self.alloc.dupe(u8, c) else null;
+        errdefer if (cmd) |c| self.alloc.free(c);
+        const tty: ?[]const u8 = if (p.tty) |t| try self.alloc.dupe(u8, t) else null;
+        procs[i] = .{
+            .pid = p.pid,
+            .ppid = p.ppid,
+            .name = name,
+            .cpu_pct = p.cpu_pct,
+            .mem_bytes = p.mem_bytes,
+            .user = user,
+            .cmd = cmd,
             .tty = tty,
-            .ring = ch,
         };
-        try self.trackPane(pane);
-        return pane;
+        filled = i + 1;
     }
 
-    /// On-demand query for a remote session's child working directory (§WP4).
-    /// Sends `GET_CWD{session_id}` and awaits `CWD{session_id, path?, ok}`, then
-    /// returns a NEW caller-owned copy of the path (caller frees with `self.alloc`),
-    /// or null if the agent reported failure (`ok == false`) or returned an empty
-    /// path.
-    ///
-    /// This is a same-channel RPC: we mint a fresh request channel, send GET_CWD on
-    /// it, and the agent echoes CWD on that channel — correlated by the `pending`
-    /// map (NOT the by-type slot, which is reserved for OPEN/ATTACH). It uses the
-    /// same bounded `rpc_open_timeout_ns` + parked-slot mechanism as `openChannel`,
-    /// so a missing/late reply returns `error.Timeout` rather than hanging.
-    pub fn queryCwd(self: *Connection, session_id: []const u8) ![]u8 {
-        return self.queryCwdTimeout(session_id, self.rpc_open_timeout_ns);
-    }
+    return .{
+        .host = parsed.value.host,
+        .procs = procs,
+        .truncated = parsed.value.truncated,
+        .agent_pid = parsed.value.agent_pid,
+        .alloc = self.alloc,
+    };
+}
 
-    /// `queryCwd` with an explicit RPC timeout (ns). Used by the GUI so a cwd
-    /// query for a new split/tab/window can be bounded tightly (it runs off the
-    /// main thread but a tight bound keeps a fresh frame from waiting on a slow
-    /// or wedged agent). `error.Timeout` on no reply within `timeout_ns`.
-    pub fn queryCwdTimeout(self: *Connection, session_id: []const u8, timeout_ns: u64) ![]u8 {
-        const req_channel = std.crypto.random.int(u128);
-        const get: protocol.GetCwd = .{ .session_id = session_id };
-        const json = try protocol.encodeJson(self.alloc, get);
-        defer self.alloc.free(json);
+/// Enumerate the agent's sessions (T10). Sends `LIST_SESSIONS{}` and awaits
+/// `SESSIONS{sessions:[...]}`, returning a caller-owned DEEP COPY
+/// (`OwnedSessions`): every row + its strings are duped into `self.alloc` so the
+/// result outlives the transient parsed-JSON arena (freed before this returns).
+/// Free with `OwnedSessions.deinit`.
+///
+/// Same-channel RPC (mirrors `requestProcSnapshot`): a fresh request channel, the
+/// agent echoes `SESSIONS` on it, correlated via the `pending` map. Bounded by
+/// `timeout_ns` — a missing/late reply returns `error.Timeout` rather than
+/// hanging.
+pub fn requestSessions(self: *Connection, timeout_ns: u64) !OwnedSessions {
+    const req_channel = std.crypto.random.int(u128);
+    const json = try protocol.encodeJson(self.alloc, protocol.ListSessions{});
+    defer self.alloc.free(json);
 
-        const rpc = try self.rpcCall(req_channel, .get_cwd, .cwd, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
+    const rpc = try self.rpcCall(req_channel, .list_sessions, .sessions, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
 
-        var parsed = protocol.parseJson(protocol.Cwd, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
+    return decodeSessions(self.alloc, rpc.payload);
+}
 
-        if (!parsed.value.ok) return error.CwdUnavailable;
-        const path = parsed.value.path orelse return error.CwdUnavailable;
-        if (path.len == 0) return error.CwdUnavailable;
-        return self.alloc.dupe(u8, path);
-    }
+/// Push (or, with `delete`, remove) an OPAQUE per-window layout blob to the
+/// agent (§5.4 cross-machine "Resume all", T18). Sends `SET_LAYOUT{key, blob,
+/// session_ids, delete}` and awaits `SET_LAYOUT_RESULT{ok}`. Same-channel RPC
+/// (mirrors `queryCwdTimeout`), bounded by `timeout_ns`. Returns
+/// `error.SetLayoutFailed` when the agent reports `ok == false`.
+pub fn setLayout(
+    self: *Connection,
+    key: []const u8,
+    blob: ?[]const u8,
+    session_ids: []const []const u8,
+    delete: bool,
+    timeout_ns: u64,
+) !void {
+    const req_channel = std.crypto.random.int(u128);
+    const set: protocol.SetLayout = .{
+        .key = key,
+        .blob = blob,
+        .session_ids = session_ids,
+        .delete = delete,
+    };
+    const json = try protocol.encodeJson(self.alloc, set);
+    defer self.alloc.free(json);
 
-    /// Tri-state result of a session liveness probe (T06b). The distinction
-    /// matters for session-restore drop policy: only `.dead` (the agent
-    /// POSITIVELY reported the id absent from its table) may forget a persisted
-    /// layout entry; `.unknown` (RPC failure/timeout, malformed reply, or an
-    /// older agent that can't disambiguate) must keep it.
-    pub const SessionProbe = enum { alive, dead, unknown };
+    const rpc = try self.rpcCall(req_channel, .set_layout, .set_layout_result, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
 
-    /// Probe whether the agent still knows `session_id` (T06b). Rides the same
-    /// GET_CWD/CWD same-channel RPC as `queryCwdTimeout` but interprets the
-    /// reply's existence signal instead of its path:
-    ///   - `ok == true`  ⇒ `.alive` (session exists; cwd even resolved)
-    ///   - `found == true`  ⇒ `.alive` (exists/attachable; cwd read failed —
-    ///     e.g. the child exited but the session ring is retained)
-    ///   - `found == false` ⇒ `.dead` (positively absent from the table)
-    ///   - anything else (timeout, transport error, malformed reply, older
-    ///     agent without `found`) ⇒ `.unknown`
-    /// Never returns an error: probe failures are themselves a result.
-    pub fn probeSessionTimeout(
-        self: *Connection,
-        session_id: []const u8,
-        timeout_ns: u64,
-    ) SessionProbe {
-        const req_channel = std.crypto.random.int(u128);
-        const get: protocol.GetCwd = .{ .session_id = session_id };
-        const json = protocol.encodeJson(self.alloc, get) catch return .unknown;
-        defer self.alloc.free(json);
+    var parsed = protocol.parseJson(protocol.SetLayoutResult, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+    if (!parsed.value.ok) return error.SetLayoutFailed;
+}
 
-        const rpc = self.rpcCall(req_channel, .get_cwd, .cwd, json, timeout_ns, null) catch
-            return .unknown;
-        defer self.alloc.free(rpc.payload);
+/// Fire-and-forget `SET_LAYOUT`: the same frame as `setLayout`, but it does
+/// NOT register an RPC slot and does not wait for the ack (the agent's
+/// `SET_LAYOUT_RESULT` lands on a channel nobody claimed and is dropped —
+/// see the `.set_layout_result` arm of the control reader). Mirrors
+/// `closeSessionNoWait`, and for the same reason.
+///
+/// The caller is a UI thread mirroring its window topology as housekeeping
+/// (win32's `App.syncSessionLayout`, T334): it pushes one frame per window
+/// on every layout mutation, does nothing with the answer, and must not
+/// stall a repaint on an agent hiccup — a bounded RPC there would cost the
+/// whole timeout, per window, in front of a user who is dragging a split.
+/// `enqueue` only appends to the writer thread's queue, so this never
+/// touches the socket on the calling thread.
+///
+/// Ungated by design: unlike `close_session`, the `SET_LAYOUT`/`GET_LAYOUTS`
+/// opcodes shipped in the same commit as the agent handler that answers them
+/// (43bfb8e4a, 2026-07-16), which predates every `ghoztty-agent` binary that
+/// has ever run on Windows — so there is no skew window in which a peer
+/// could see this opcode as unknown.
+pub fn setLayoutNoWait(
+    self: *Connection,
+    key: []const u8,
+    blob: ?[]const u8,
+    session_ids: []const []const u8,
+    delete: bool,
+) !void {
+    const set: protocol.SetLayout = .{
+        .key = key,
+        .blob = blob,
+        .session_ids = session_ids,
+        .delete = delete,
+    };
+    const json = try protocol.encodeJson(self.alloc, set);
+    defer self.alloc.free(json);
+    try self.writeControl(.set_layout, std.crypto.random.int(u128), json);
+}
 
-        var parsed = protocol.parseJson(protocol.Cwd, self.alloc, rpc.payload) catch
-            return .unknown;
-        defer parsed.deinit();
+/// Fetch every stored layout blob (§5.4 "Resume all", T18). Sends
+/// `GET_LAYOUTS{}` and awaits `LAYOUTS{layouts:[...]}`, returning the RAW reply
+/// payload JSON duped into `self.alloc` (the caller — the Swift resumer —
+/// decodes the `{layouts:[{key,blob}]}` shape and the opaque blobs itself, so
+/// there is no need to deep-copy into an `Owned*` struct here). Caller frees.
+/// Same-channel RPC, bounded by `timeout_ns`.
+pub fn requestLayouts(self: *Connection, timeout_ns: u64) ![]u8 {
+    const req_channel = std.crypto.random.int(u128);
+    const json = try protocol.encodeJson(self.alloc, protocol.GetLayouts{});
+    defer self.alloc.free(json);
 
-        if (parsed.value.ok) return .alive;
-        const found = parsed.value.found orelse return .unknown;
-        return if (found) .alive else .dead;
-    }
+    const rpc = try self.rpcCall(req_channel, .get_layouts, .layouts, json, timeout_ns, null);
+    // Validate it parses (a malformed reply is an error, not a passthrough),
+    // but hand back the raw bytes for the caller to decode.
+    var parsed = protocol.parseJson(protocol.Layouts, self.alloc, rpc.payload) catch {
+        self.alloc.free(rpc.payload);
+        return error.MalformedReply;
+    };
+    parsed.deinit();
+    return rpc.payload;
+}
 
-    /// Request the remote host's process table (§9.3 process view). Sends
-    /// `PROC_LIST{sort, limit}` and awaits `PROC_SNAPSHOT{ok, host, procs,
-    /// truncated}`, returning a caller-owned DEEP COPY (`OwnedProcSnapshot`): every
-    /// `Proc` + its strings are duped into `self.alloc` so the result outlives the
-    /// transient parsed-JSON arena (freed before this returns). Free with
-    /// `OwnedProcSnapshot.deinit`.
-    ///
-    /// Same-channel RPC (mirrors `queryCwdTimeout`): a fresh request channel, the
-    /// agent echoes `PROC_SNAPSHOT` on it, correlated via the `pending` map. Bounded
-    /// by `timeout_ns` — a missing/late reply returns `error.Timeout` rather than
-    /// hanging. `error.ProcUnavailable` if the agent reported `ok == false`. `limit`
-    /// of 0 asks for the agent's default cap.
-    pub fn requestProcSnapshot(
-        self: *Connection,
-        sort: ?[]const u8,
-        limit: u32,
-        timeout_ns: u64,
-    ) !OwnedProcSnapshot {
-        const req_channel = std.crypto.random.int(u128);
-        const req: protocol.ProcList = .{
-            .sort = sort,
-            .limit = if (limit == 0) null else limit,
-        };
-        const json = try protocol.encodeJson(self.alloc, req);
-        defer self.alloc.free(json);
+/// Kill a remote process by pid (§9.3 process control, inc 4). Sends
+/// `PROC_KILL{pid, signal}` and awaits `PROC_KILL_RESULT{pid, ok, error?}`,
+/// returning a caller-owned `ProcKillOutcome` (any error string is duped into
+/// `self.alloc`). `signal` of null ⇒ the agent's default terminate; "TERM" /
+/// "KILL" select the POSIX signal (on Windows both map to TerminateProcess).
+/// Same-channel RPC (mirrors `requestProcSnapshot`), bounded by `timeout_ns`
+/// (`error.Timeout` on no reply). Free the result with `.deinit`.
+pub fn killProc(
+    self: *Connection,
+    pid: i64,
+    signal: ?[]const u8,
+    timeout_ns: u64,
+) !ProcKillOutcome {
+    const req_channel = std.crypto.random.int(u128);
+    const req: protocol.ProcKill = .{ .pid = pid, .signal = signal };
+    const json = try protocol.encodeJson(self.alloc, req);
+    defer self.alloc.free(json);
 
-        const rpc = try self.rpcCall(req_channel, .proc_list, .proc_snapshot, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
+    const rpc = try self.rpcCall(req_channel, .proc_kill, .proc_kill_result, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
 
-        var parsed = protocol.parseJson(protocol.ProcSnapshot, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
+    var parsed = protocol.parseJson(protocol.ProcKillResult, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
 
-        if (!parsed.value.ok) return error.ProcUnavailable;
+    const err_copy: ?[]const u8 = if (parsed.value.@"error") |m|
+        try self.alloc.dupe(u8, m)
+    else
+        null;
+    return .{
+        .pid = parsed.value.pid,
+        .ok = parsed.value.ok,
+        .error_msg = err_copy,
+        .alloc = self.alloc,
+    };
+}
 
-        // Deep-copy the procs out of the parsed arena into caller-owned memory.
-        const src = parsed.value.procs;
-        var procs = try self.alloc.alloc(protocol.Proc, src.len);
-        // On a mid-copy failure, free what we've duped so far (no leak).
-        var filled: usize = 0;
-        errdefer {
-            for (procs[0..filled]) |p| {
-                self.alloc.free(@constCast(p.name));
-                if (p.user) |u| self.alloc.free(@constCast(u));
-                if (p.cmd) |c| self.alloc.free(@constCast(c));
-                if (p.tty) |t| self.alloc.free(@constCast(t));
+/// Spawn a detached process on the remote host (§9.3 process control, inc 5).
+/// Sends `PROC_SPAWN{cmd, cwd}` and awaits `PROC_SPAWN_RESULT{ok, pid?,
+/// error?}`, returning a caller-owned `ProcSpawnOutcome` (any error string is
+/// duped into `self.alloc`). The agent runs `cmd` through its platform shell,
+/// detached, with no pty. Same-channel RPC, bounded by `timeout_ns`. Free with
+/// `.deinit`.
+pub fn spawnProc(
+    self: *Connection,
+    cmd: []const u8,
+    cwd: ?[]const u8,
+    timeout_ns: u64,
+) !ProcSpawnOutcome {
+    const req_channel = std.crypto.random.int(u128);
+    const req: protocol.ProcSpawn = .{ .cmd = cmd, .cwd = cwd };
+    const json = try protocol.encodeJson(self.alloc, req);
+    defer self.alloc.free(json);
+
+    const rpc = try self.rpcCall(req_channel, .proc_spawn, .proc_spawn_result, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
+
+    var parsed = protocol.parseJson(protocol.ProcSpawnResult, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+
+    const err_copy: ?[]const u8 = if (parsed.value.@"error") |m|
+        try self.alloc.dupe(u8, m)
+    else
+        null;
+    return .{
+        .ok = parsed.value.ok,
+        .pid = parsed.value.pid,
+        .error_msg = err_copy,
+        .alloc = self.alloc,
+    };
+}
+
+/// Re-attach to an existing session (§3.3 attach / §7.3 sequence-anchored
+/// resync). Mints a fresh channel id (§7.1), registers an inbound ring, sends
+/// `ATTACH{session_id, rows, cols, last_byte_offset, force}`, and awaits
+/// `ATTACHED`. Returns an `AttachOutcome`:
+///   - `.alive`: a live `*Pane` is returned (registered + tracked) with
+///     `discard_below = snapshot_at_offset` so the data reader drops already-
+///     applied DATA (§7.3).
+///   - `.dead` / `.not_found`: no pane; the channel is deregistered/freed here.
+///
+/// `force` is RESERVED (T703): it still rides the frame for an agent that
+/// might one day read it, but every attach to a live session already wins —
+/// the agent re-binds to the newest ATTACH — so passing `true` changes
+/// nothing today. Attaching to a session another viewer holds TAKES it;
+/// deciding whether that is wanted is the caller's job, not this call's (see
+/// `App.AttachProbe`'s `.skip_live_holders`).
+///
+/// The caller frees the outcome's `cwd`/`title` via `AttachOutcome.deinit`.
+pub fn attachChannel(
+    self: *Connection,
+    session_id: []const u8,
+    rows: u16,
+    cols: u16,
+    last_byte_offset: u64,
+    force: bool,
+) !AttachOutcome {
+    return self.attachChannelCancellable(session_id, rows, cols, last_byte_offset, force, null);
+}
+
+/// The resume point an ATTACH may honor, given what the client believes it
+/// has applied (`last_byte_offset`) and where the agent says its outbound
+/// stream actually is (`ATTACHED.snapshot_at_offset`). T532.
+///
+/// A client can never legitimately have applied MORE bytes than the agent
+/// has ever produced, so `last_byte_offset > agent_head` is not a resume —
+/// it is proof that the two are talking about different streams. That
+/// happens for real: a session id survives an agent restart, and the child
+/// relaunched under it starts a FRESH byte stream at 0, while a manifest
+/// written before the restart still records the old stream's offset.
+///
+/// Honoring such an offset arms the §7.3 discard watermark above every byte
+/// the agent will ever send, so `routeInboundData` drops the agent's grid
+/// snapshot and then all live output, permanently, and `resync_active`
+/// never disarms. The pane still paints (the viewer replays its OWN
+/// persisted snapshot) and input still reaches the child, which is why the
+/// failure reads as "restored correctly, then non-interactive and not
+/// painting, but seemed to still be working" rather than as a blank pane or
+/// an error — the exact report from 2026-08-06.
+///
+/// A head of 0 never clamps. It is ambiguous — a session that has produced
+/// nothing, or a peer too old to report one — and a wrong clamp there would
+/// re-deliver bytes the client already has. This guard exists to fix a
+/// freeze, not to trade it for a double-paint.
+pub fn resumeOffset(last_byte_offset: u64, agent_head: u64) u64 {
+    if (agent_head == 0) return last_byte_offset;
+    return @min(last_byte_offset, agent_head);
+}
+
+/// `attachChannel` with an optional cancellation token (see `RpcCanceller`):
+/// `cancelRpcsFor(canceller)` from another thread aborts the parked ATTACH
+/// with `error.Cancelled`. Used by the remote termio backend so surface
+/// teardown can wake a pane's IO thread out of a doomed ATTACH (e.g. sent
+/// onto a silently-dead link during reconnect churn) before joining it.
+pub fn attachChannelCancellable(
+    self: *Connection,
+    session_id: []const u8,
+    rows: u16,
+    cols: u16,
+    last_byte_offset: u64,
+    force: bool,
+    canceller: ?*const RpcCanceller,
+) !AttachOutcome {
+    return self.attachChannelRefusable(session_id, rows, cols, last_byte_offset, force, canceller, null);
+}
+
+/// `attachChannelCancellable` that also reports WHY the agent could not
+/// answer (T657), the `openChannelRefusable` shape exactly.
+///
+/// When the agent answers `ATTACH_FAILED` (0x07) this returns
+/// `error.AttachRefused` and, if `refusal` is non-null, fills it with the
+/// reason token and detail.
+///
+/// Note what does NOT come back this way: `not_found` and `dead` are
+/// ordinary `AttachOutcome`s carrying that status — they always were, they
+/// arrive at once, and the client renders the user-facing reason from the
+/// status itself. This error is for the refusals no `Attached` payload could
+/// describe.
+///
+/// Every other failure is unchanged, `error.Timeout` included: an agent too
+/// old to advertise `capability.attach_failed` never sends the frame, so
+/// such a refusal still surfaces as the 10 s timeout it always did, with
+/// `refusal` untouched.
+pub fn attachChannelRefusable(
+    self: *Connection,
+    session_id: []const u8,
+    rows: u16,
+    cols: u16,
+    last_byte_offset: u64,
+    force: bool,
+    canceller: ?*const RpcCanceller,
+    refusal: ?*protocol.RefusalCopy,
+) !AttachOutcome {
+    // Mint a fresh channel id for the OUTBOUND ATTACH frame (§7.1). As with
+    // OPEN, the agent is **channel-authoritative**: it replies ATTACHED on the
+    // session's own channel (or on `control_channel` for `not_found`), so we
+    // adopt the channel the ATTACHED reply arrives on and register the inbound
+    // ring on THAT channel only once the session is confirmed alive.
+    //
+    // NOTE (§7.3): the agent emits gap-fill/replay DATA right after ATTACHED. We
+    // register the ring as soon as ATTACHED is parsed; the brief window between
+    // the control-lane ATTACHED and the first data-lane replay frame is covered
+    // because both ride the agent's single writer (ATTACHED enqueued first) — but
+    // since control/data are separate lanes, deep-scrollback resume should prefer
+    // the frame-level path (`test_client.zig`'s `Attach`) which pre-registers on
+    // the known stable channel. For a fresh attach (`last_byte_offset == 0`,
+    // §7.3 snapshot-from-head) there is nothing earlier than the snapshot to miss.
+    const req_channel = std.crypto.random.int(u128);
+
+    const attach: protocol.Attach = .{
+        .session_id = session_id,
+        .rows = rows,
+        .cols = cols,
+        .last_byte_offset = last_byte_offset,
+        .force = force,
+        // See `openChannelRefusable` (T3254).
+        .req_id = self.mintReqId(),
+    };
+    const attach_json = try protocol.encodeJson(self.alloc, attach);
+    defer self.alloc.free(attach_json);
+    const rpc = try self.rpcCallCorrelated(req_channel, .attach, .attached, attach_json, self.rpc_open_timeout_ns, canceller, .{
+        .req_id = attach.req_id,
+        .session_id = session_id,
+    });
+    defer self.alloc.free(rpc.payload);
+
+    // The agent could not answer, and said so (T657). Nothing was attached
+    // — no channel, no ring, nothing registered — so there is nothing to
+    // undo; we only carry the reason out to whoever can show it.
+    //
+    // A payload we cannot parse is still a refusal: a newer agent could add
+    // fields, and degrading a "refused, reason unknown" into a 10 s timeout
+    // would be strictly worse than saying so generically.
+    if (rpc.type == .attach_failed) {
+        if (refusal) |out| {
+            if (protocol.parseJson(protocol.AttachFailed, self.alloc, rpc.payload)) |p| {
+                defer p.deinit();
+                out.set(p.value.reason, p.value.detail);
+            } else |_| {
+                out.set("unparseable", null);
             }
-            self.alloc.free(procs);
         }
-        for (src, 0..) |p, i| {
-            const name = try self.alloc.dupe(u8, p.name);
-            errdefer self.alloc.free(name);
-            const user: ?[]const u8 = if (p.user) |u| try self.alloc.dupe(u8, u) else null;
-            errdefer if (user) |u| self.alloc.free(u);
-            const cmd: ?[]const u8 = if (p.cmd) |c| try self.alloc.dupe(u8, c) else null;
-            errdefer if (cmd) |c| self.alloc.free(c);
-            const tty: ?[]const u8 = if (p.tty) |t| try self.alloc.dupe(u8, t) else null;
-            procs[i] = .{
-                .pid = p.pid,
-                .ppid = p.ppid,
-                .name = name,
-                .cpu_pct = p.cpu_pct,
-                .mem_bytes = p.mem_bytes,
-                .user = user,
-                .cmd = cmd,
-                .tty = tty,
-            };
-            filled = i + 1;
-        }
-
-        return .{
-            .host = parsed.value.host,
-            .procs = procs,
-            .truncated = parsed.value.truncated,
-            .agent_pid = parsed.value.agent_pid,
-            .alloc = self.alloc,
-        };
+        return error.AttachRefused;
     }
 
-    /// Enumerate the agent's sessions (T10). Sends `LIST_SESSIONS{}` and awaits
-    /// `SESSIONS{sessions:[...]}`, returning a caller-owned DEEP COPY
-    /// (`OwnedSessions`): every row + its strings are duped into `self.alloc` so the
-    /// result outlives the transient parsed-JSON arena (freed before this returns).
-    /// Free with `OwnedSessions.deinit`.
-    ///
-    /// Same-channel RPC (mirrors `requestProcSnapshot`): a fresh request channel, the
-    /// agent echoes `SESSIONS` on it, correlated via the `pending` map. Bounded by
-    /// `timeout_ns` — a missing/late reply returns `error.Timeout` rather than
-    /// hanging.
-    pub fn requestSessions(self: *Connection, timeout_ns: u64) !OwnedSessions {
-        const req_channel = std.crypto.random.int(u128);
-        const json = try protocol.encodeJson(self.alloc, protocol.ListSessions{});
-        defer self.alloc.free(json);
+    const id = rpc.channel; // agent-authoritative session channel
 
-        const rpc = try self.rpcCall(req_channel, .list_sessions, .sessions, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
+    var parsed = protocol.parseJson(protocol.Attached, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+    const a = parsed.value;
 
-        return decodeSessions(self.alloc, rpc.payload);
-    }
+    // Register the inbound ring on the agent's channel. On an early return
+    // (dead/not_found) we tear it back down; only a kept pane disarms this by
+    // flipping `keep_channel`.
+    const ch = try self.alloc.create(ring.Channel);
+    errdefer self.alloc.destroy(ch);
+    ch.* = try ring.Channel.init(self.alloc, id, .{});
+    errdefer ch.deinit(self.alloc);
+    try self.registerChannel(ch);
+    var keep_channel = false;
+    errdefer if (!keep_channel) self.deregisterChannel(id);
 
-    /// Push (or, with `delete`, remove) an OPAQUE per-window layout blob to the
-    /// agent (§5.4 cross-machine "Resume all", T18). Sends `SET_LAYOUT{key, blob,
-    /// session_ids, delete}` and awaits `SET_LAYOUT_RESULT{ok}`. Same-channel RPC
-    /// (mirrors `queryCwdTimeout`), bounded by `timeout_ns`. Returns
-    /// `error.SetLayoutFailed` when the agent reports `ok == false`.
-    pub fn setLayout(
-        self: *Connection,
-        key: []const u8,
-        blob: ?[]const u8,
-        session_ids: []const []const u8,
-        delete: bool,
-        timeout_ns: u64,
-    ) !void {
-        const req_channel = std.crypto.random.int(u128);
-        const set: protocol.SetLayout = .{
-            .key = key,
-            .blob = blob,
-            .session_ids = session_ids,
-            .delete = delete,
-        };
-        const json = try protocol.encodeJson(self.alloc, set);
-        defer self.alloc.free(json);
+    const cwd = if (a.cwd) |c| try self.alloc.dupe(u8, c) else null;
+    errdefer if (cwd) |c| self.alloc.free(c);
+    const title = if (a.title) |t| try self.alloc.dupe(u8, t) else null;
+    errdefer if (title) |t| self.alloc.free(t);
+    const argv = if (a.argv) |v| try self.alloc.dupe(u8, v) else null;
+    errdefer if (argv) |v| self.alloc.free(v);
+    const fg_cmd = if (a.foreground_cmd) |v| try self.alloc.dupe(u8, v) else null;
+    errdefer if (fg_cmd) |v| self.alloc.free(v);
 
-        const rpc = try self.rpcCall(req_channel, .set_layout, .set_layout_result, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
+    // T532: what this attach will actually resume from. Equal to
+    // `last_byte_offset` in every healthy case; clamped to the agent's head
+    // when the caller's record belongs to a stream that no longer exists.
+    // This module is the pure transport and does not log; the caller
+    // (`termio.Remote`) compares `resume_offset` against what it passed and
+    // says so out loud.
+    const resume_at = resumeOffset(last_byte_offset, a.snapshot_at_offset);
 
-        var parsed = protocol.parseJson(protocol.SetLayoutResult, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
-        if (!parsed.value.ok) return error.SetLayoutFailed;
-    }
-
-    /// Fire-and-forget `SET_LAYOUT`: the same frame as `setLayout`, but it does
-    /// NOT register an RPC slot and does not wait for the ack (the agent's
-    /// `SET_LAYOUT_RESULT` lands on a channel nobody claimed and is dropped —
-    /// see the `.set_layout_result` arm of the control reader). Mirrors
-    /// `closeSessionNoWait`, and for the same reason.
-    ///
-    /// The caller is a UI thread mirroring its window topology as housekeeping
-    /// (win32's `App.syncSessionLayout`, T334): it pushes one frame per window
-    /// on every layout mutation, does nothing with the answer, and must not
-    /// stall a repaint on an agent hiccup — a bounded RPC there would cost the
-    /// whole timeout, per window, in front of a user who is dragging a split.
-    /// `enqueue` only appends to the writer thread's queue, so this never
-    /// touches the socket on the calling thread.
-    ///
-    /// Ungated by design: unlike `close_session`, the `SET_LAYOUT`/`GET_LAYOUTS`
-    /// opcodes shipped in the same commit as the agent handler that answers them
-    /// (43bfb8e4a, 2026-07-16), which predates every `ghoztty-agent` binary that
-    /// has ever run on Windows — so there is no skew window in which a peer
-    /// could see this opcode as unknown.
-    pub fn setLayoutNoWait(
-        self: *Connection,
-        key: []const u8,
-        blob: ?[]const u8,
-        session_ids: []const []const u8,
-        delete: bool,
-    ) !void {
-        const set: protocol.SetLayout = .{
-            .key = key,
-            .blob = blob,
-            .session_ids = session_ids,
-            .delete = delete,
-        };
-        const json = try protocol.encodeJson(self.alloc, set);
-        defer self.alloc.free(json);
-        try self.writeControl(.set_layout, std.crypto.random.int(u128), json);
-    }
-
-    /// Fetch every stored layout blob (§5.4 "Resume all", T18). Sends
-    /// `GET_LAYOUTS{}` and awaits `LAYOUTS{layouts:[...]}`, returning the RAW reply
-    /// payload JSON duped into `self.alloc` (the caller — the Swift resumer —
-    /// decodes the `{layouts:[{key,blob}]}` shape and the opaque blobs itself, so
-    /// there is no need to deep-copy into an `Owned*` struct here). Caller frees.
-    /// Same-channel RPC, bounded by `timeout_ns`.
-    pub fn requestLayouts(self: *Connection, timeout_ns: u64) ![]u8 {
-        const req_channel = std.crypto.random.int(u128);
-        const json = try protocol.encodeJson(self.alloc, protocol.GetLayouts{});
-        defer self.alloc.free(json);
-
-        const rpc = try self.rpcCall(req_channel, .get_layouts, .layouts, json, timeout_ns, null);
-        // Validate it parses (a malformed reply is an error, not a passthrough),
-        // but hand back the raw bytes for the caller to decode.
-        var parsed = protocol.parseJson(protocol.Layouts, self.alloc, rpc.payload) catch {
-            self.alloc.free(rpc.payload);
-            return error.MalformedReply;
-        };
-        parsed.deinit();
-        return rpc.payload;
-    }
-
-    /// Kill a remote process by pid (§9.3 process control, inc 4). Sends
-    /// `PROC_KILL{pid, signal}` and awaits `PROC_KILL_RESULT{pid, ok, error?}`,
-    /// returning a caller-owned `ProcKillOutcome` (any error string is duped into
-    /// `self.alloc`). `signal` of null ⇒ the agent's default terminate; "TERM" /
-    /// "KILL" select the POSIX signal (on Windows both map to TerminateProcess).
-    /// Same-channel RPC (mirrors `requestProcSnapshot`), bounded by `timeout_ns`
-    /// (`error.Timeout` on no reply). Free the result with `.deinit`.
-    pub fn killProc(
-        self: *Connection,
-        pid: i64,
-        signal: ?[]const u8,
-        timeout_ns: u64,
-    ) !ProcKillOutcome {
-        const req_channel = std.crypto.random.int(u128);
-        const req: protocol.ProcKill = .{ .pid = pid, .signal = signal };
-        const json = try protocol.encodeJson(self.alloc, req);
-        defer self.alloc.free(json);
-
-        const rpc = try self.rpcCall(req_channel, .proc_kill, .proc_kill_result, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
-
-        var parsed = protocol.parseJson(protocol.ProcKillResult, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
-
-        const err_copy: ?[]const u8 = if (parsed.value.@"error") |m|
-            try self.alloc.dupe(u8, m)
-        else
-            null;
-        return .{
-            .pid = parsed.value.pid,
-            .ok = parsed.value.ok,
-            .error_msg = err_copy,
-            .alloc = self.alloc,
-        };
-    }
-
-    /// Spawn a detached process on the remote host (§9.3 process control, inc 5).
-    /// Sends `PROC_SPAWN{cmd, cwd}` and awaits `PROC_SPAWN_RESULT{ok, pid?,
-    /// error?}`, returning a caller-owned `ProcSpawnOutcome` (any error string is
-    /// duped into `self.alloc`). The agent runs `cmd` through its platform shell,
-    /// detached, with no pty. Same-channel RPC, bounded by `timeout_ns`. Free with
-    /// `.deinit`.
-    pub fn spawnProc(
-        self: *Connection,
-        cmd: []const u8,
-        cwd: ?[]const u8,
-        timeout_ns: u64,
-    ) !ProcSpawnOutcome {
-        const req_channel = std.crypto.random.int(u128);
-        const req: protocol.ProcSpawn = .{ .cmd = cmd, .cwd = cwd };
-        const json = try protocol.encodeJson(self.alloc, req);
-        defer self.alloc.free(json);
-
-        const rpc = try self.rpcCall(req_channel, .proc_spawn, .proc_spawn_result, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
-
-        var parsed = protocol.parseJson(protocol.ProcSpawnResult, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
-
-        const err_copy: ?[]const u8 = if (parsed.value.@"error") |m|
-            try self.alloc.dupe(u8, m)
-        else
-            null;
-        return .{
-            .ok = parsed.value.ok,
-            .pid = parsed.value.pid,
-            .error_msg = err_copy,
-            .alloc = self.alloc,
-        };
-    }
-
-    /// Re-attach to an existing session (§3.3 attach / §7.3 sequence-anchored
-    /// resync). Mints a fresh channel id (§7.1), registers an inbound ring, sends
-    /// `ATTACH{session_id, rows, cols, last_byte_offset, force}`, and awaits
-    /// `ATTACHED`. Returns an `AttachOutcome`:
-    ///   - `.alive`: a live `*Pane` is returned (registered + tracked) with
-    ///     `discard_below = snapshot_at_offset` so the data reader drops already-
-    ///     applied DATA (§7.3).
-    ///   - `.dead` / `.not_found`: no pane; the channel is deregistered/freed here.
-    ///
-    /// `force` is RESERVED (T703): it still rides the frame for an agent that
-    /// might one day read it, but every attach to a live session already wins —
-    /// the agent re-binds to the newest ATTACH — so passing `true` changes
-    /// nothing today. Attaching to a session another viewer holds TAKES it;
-    /// deciding whether that is wanted is the caller's job, not this call's (see
-    /// `App.AttachProbe`'s `.skip_live_holders`).
-    ///
-    /// The caller frees the outcome's `cwd`/`title` via `AttachOutcome.deinit`.
-    pub fn attachChannel(
-        self: *Connection,
-        session_id: []const u8,
-        rows: u16,
-        cols: u16,
-        last_byte_offset: u64,
-        force: bool,
-    ) !AttachOutcome {
-        return self.attachChannelCancellable(session_id, rows, cols, last_byte_offset, force, null);
-    }
-
-    /// The resume point an ATTACH may honor, given what the client believes it
-    /// has applied (`last_byte_offset`) and where the agent says its outbound
-    /// stream actually is (`ATTACHED.snapshot_at_offset`). T532.
-    ///
-    /// A client can never legitimately have applied MORE bytes than the agent
-    /// has ever produced, so `last_byte_offset > agent_head` is not a resume —
-    /// it is proof that the two are talking about different streams. That
-    /// happens for real: a session id survives an agent restart, and the child
-    /// relaunched under it starts a FRESH byte stream at 0, while a manifest
-    /// written before the restart still records the old stream's offset.
-    ///
-    /// Honoring such an offset arms the §7.3 discard watermark above every byte
-    /// the agent will ever send, so `routeInboundData` drops the agent's grid
-    /// snapshot and then all live output, permanently, and `resync_active`
-    /// never disarms. The pane still paints (the viewer replays its OWN
-    /// persisted snapshot) and input still reaches the child, which is why the
-    /// failure reads as "restored correctly, then non-interactive and not
-    /// painting, but seemed to still be working" rather than as a blank pane or
-    /// an error — the exact report from 2026-08-06.
-    ///
-    /// A head of 0 never clamps. It is ambiguous — a session that has produced
-    /// nothing, or a peer too old to report one — and a wrong clamp there would
-    /// re-deliver bytes the client already has. This guard exists to fix a
-    /// freeze, not to trade it for a double-paint.
-    pub fn resumeOffset(last_byte_offset: u64, agent_head: u64) u64 {
-        if (agent_head == 0) return last_byte_offset;
-        return @min(last_byte_offset, agent_head);
-    }
-
-    /// `attachChannel` with an optional cancellation token (see `RpcCanceller`):
-    /// `cancelRpcsFor(canceller)` from another thread aborts the parked ATTACH
-    /// with `error.Cancelled`. Used by the remote termio backend so surface
-    /// teardown can wake a pane's IO thread out of a doomed ATTACH (e.g. sent
-    /// onto a silently-dead link during reconnect churn) before joining it.
-    pub fn attachChannelCancellable(
-        self: *Connection,
-        session_id: []const u8,
-        rows: u16,
-        cols: u16,
-        last_byte_offset: u64,
-        force: bool,
-        canceller: ?*const RpcCanceller,
-    ) !AttachOutcome {
-        return self.attachChannelRefusable(session_id, rows, cols, last_byte_offset, force, canceller, null);
-    }
-
-    /// `attachChannelCancellable` that also reports WHY the agent could not
-    /// answer (T657), the `openChannelRefusable` shape exactly.
-    ///
-    /// When the agent answers `ATTACH_FAILED` (0x07) this returns
-    /// `error.AttachRefused` and, if `refusal` is non-null, fills it with the
-    /// reason token and detail.
-    ///
-    /// Note what does NOT come back this way: `not_found` and `dead` are
-    /// ordinary `AttachOutcome`s carrying that status — they always were, they
-    /// arrive at once, and the client renders the user-facing reason from the
-    /// status itself. This error is for the refusals no `Attached` payload could
-    /// describe.
-    ///
-    /// Every other failure is unchanged, `error.Timeout` included: an agent too
-    /// old to advertise `capability.attach_failed` never sends the frame, so
-    /// such a refusal still surfaces as the 10 s timeout it always did, with
-    /// `refusal` untouched.
-    pub fn attachChannelRefusable(
-        self: *Connection,
-        session_id: []const u8,
-        rows: u16,
-        cols: u16,
-        last_byte_offset: u64,
-        force: bool,
-        canceller: ?*const RpcCanceller,
-        refusal: ?*protocol.RefusalCopy,
-    ) !AttachOutcome {
-        // Mint a fresh channel id for the OUTBOUND ATTACH frame (§7.1). As with
-        // OPEN, the agent is **channel-authoritative**: it replies ATTACHED on the
-        // session's own channel (or on `control_channel` for `not_found`), so we
-        // adopt the channel the ATTACHED reply arrives on and register the inbound
-        // ring on THAT channel only once the session is confirmed alive.
-        //
-        // NOTE (§7.3): the agent emits gap-fill/replay DATA right after ATTACHED. We
-        // register the ring as soon as ATTACHED is parsed; the brief window between
-        // the control-lane ATTACHED and the first data-lane replay frame is covered
-        // because both ride the agent's single writer (ATTACHED enqueued first) — but
-        // since control/data are separate lanes, deep-scrollback resume should prefer
-        // the frame-level path (`test_client.zig`'s `Attach`) which pre-registers on
-        // the known stable channel. For a fresh attach (`last_byte_offset == 0`,
-        // §7.3 snapshot-from-head) there is nothing earlier than the snapshot to miss.
-        const req_channel = std.crypto.random.int(u128);
-
-        const attach: protocol.Attach = .{
-            .session_id = session_id,
-            .rows = rows,
-            .cols = cols,
-            .last_byte_offset = last_byte_offset,
-            .force = force,
-            // See `openChannelRefusable` (T3254).
-            .req_id = self.mintReqId(),
-        };
-        const attach_json = try protocol.encodeJson(self.alloc, attach);
-        defer self.alloc.free(attach_json);
-        const rpc = try self.rpcCallCorrelated(req_channel, .attach, .attached, attach_json, self.rpc_open_timeout_ns, canceller, .{
-            .req_id = attach.req_id,
-            .session_id = session_id,
-        });
-        defer self.alloc.free(rpc.payload);
-
-        // The agent could not answer, and said so (T657). Nothing was attached
-        // — no channel, no ring, nothing registered — so there is nothing to
-        // undo; we only carry the reason out to whoever can show it.
-        //
-        // A payload we cannot parse is still a refusal: a newer agent could add
-        // fields, and degrading a "refused, reason unknown" into a 10 s timeout
-        // would be strictly worse than saying so generically.
-        if (rpc.type == .attach_failed) {
-            if (refusal) |out| {
-                if (protocol.parseJson(protocol.AttachFailed, self.alloc, rpc.payload)) |p| {
-                    defer p.deinit();
-                    out.set(p.value.reason, p.value.detail);
-                } else |_| {
-                    out.set("unparseable", null);
-                }
-            }
-            return error.AttachRefused;
-        }
-
-        const id = rpc.channel; // agent-authoritative session channel
-
-        var parsed = protocol.parseJson(protocol.Attached, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
-        const a = parsed.value;
-
-        // Register the inbound ring on the agent's channel. On an early return
-        // (dead/not_found) we tear it back down; only a kept pane disarms this by
-        // flipping `keep_channel`.
-        const ch = try self.alloc.create(ring.Channel);
-        errdefer self.alloc.destroy(ch);
-        ch.* = try ring.Channel.init(self.alloc, id, .{});
-        errdefer ch.deinit(self.alloc);
-        try self.registerChannel(ch);
-        var keep_channel = false;
-        errdefer if (!keep_channel) self.deregisterChannel(id);
-
-        const cwd = if (a.cwd) |c| try self.alloc.dupe(u8, c) else null;
-        errdefer if (cwd) |c| self.alloc.free(c);
-        const title = if (a.title) |t| try self.alloc.dupe(u8, t) else null;
-        errdefer if (title) |t| self.alloc.free(t);
-        const argv = if (a.argv) |v| try self.alloc.dupe(u8, v) else null;
-        errdefer if (argv) |v| self.alloc.free(v);
-        const fg_cmd = if (a.foreground_cmd) |v| try self.alloc.dupe(u8, v) else null;
-        errdefer if (fg_cmd) |v| self.alloc.free(v);
-
-        // T532: what this attach will actually resume from. Equal to
-        // `last_byte_offset` in every healthy case; clamped to the agent's head
-        // when the caller's record belongs to a stream that no longer exists.
-        // This module is the pure transport and does not log; the caller
-        // (`termio.Remote`) compares `resume_offset` against what it passed and
-        // says so out loud.
-        const resume_at = resumeOffset(last_byte_offset, a.snapshot_at_offset);
-
-        var outcome: AttachOutcome = .{
-            .pane = null,
-            .status = a.status,
-            .snapshot_at_offset = a.snapshot_at_offset,
-            .resume_offset = resume_at,
-            .attached_elsewhere = a.attached_elsewhere,
-            .exit_code = a.exit_code,
-            .relaunchable = a.relaunchable,
-            .channel = id,
-            .rows = a.rows,
-            .cols = a.cols,
-            .replay_rows = a.replay_rows,
-            .replay_cols = a.replay_cols,
-            .cwd = cwd,
-            .title = title,
-            .argv = argv,
-            .fg_cmd = fg_cmd,
-            .alloc = self.alloc,
-        };
-
-        // A live attach yields a pane. For .dead/.not_found we keep no pane and
-        // explicitly tear the channel back down here (a value return doesn't fire
-        // `errdefer`).
-        //
-        // `attached_elsewhere` used to withhold the pane here as well, so the
-        // caller could retry with `force = true` and steal (§5.3). No agent has
-        // ever set that field — an ATTACH on a live session always re-binds
-        // (T703) — so the branch answered a question nobody asks, and the retry
-        // it existed for is gone with it. A future refusal arrives as a
-        // capability-gated addition, not as this flag turning up unannounced.
-        const keep = a.status == .alive;
-        if (!keep) {
-            self.deregisterChannel(id);
-            ch.deinit(self.alloc);
-            self.alloc.destroy(ch);
-            return outcome; // value return: no errdefer fires
-        }
-
-        const sid = try self.alloc.dupe(u8, session_id);
-        errdefer self.alloc.free(sid);
-        const pane_tty: ?[]u8 = if (a.tty) |t| try self.alloc.dupe(u8, t) else null;
-        errdefer if (pane_tty) |t| self.alloc.free(t);
-        const pane = try self.alloc.create(Pane);
-        errdefer self.alloc.destroy(pane);
-        pane.* = .{
-            .id = id,
-            .session_id = sid,
-            // pid/tty ride ATTACHED for a live session (wp3); 0/null from an
-            // older agent that pre-dates the fields.
-            .pid = a.pid,
-            .tty = pane_tty,
-            .ring = ch,
-            // §7.3 resync discard, anchored at what THIS CLIENT already applied
-            // (`last_byte_offset` = next byte we expect), NOT at the agent's
-            // snapshot head. The agent's gap-fill replays `[last_byte_offset,
-            // snapshot_at)` — those bytes ARE the missing terminal content (no
-            // grid snapshot is transferred yet, `TODO(snapshot)` agent-side), so
-            // a discard watermark at `snapshot_at_offset` silently erased the
-            // entire replay and every reconnect/restore attach came up BLANK
-            // (the WP-D1 wedged-window bug). A fresh attach (offset 0) keeps
-            // everything; a resumed surface drops only the bytes it already has.
-            //
-            // T532: anchored at `resume_at`, not at the raw `last_byte_offset` —
-            // a resume point above the agent's own head is a different stream,
-            // and arming it discards every byte the agent will ever send.
-            .discard_below = if (resume_at > 0) resume_at - 1 else 0,
-            .resync_active = resume_at > 0,
-            // T739: the position this attach resumes from is the position the
-            // consumer starts at, and it is `resume_at` — the offset the agent
-            // HONORED — for the same reason `discard_below` is: a clamped attach
-            // is talking about a different stream than the one the caller asked
-            // to resume.
-            .stream_pos = .init(resume_at),
-        };
-        try self.trackPane(pane);
-        keep_channel = true; // the pane now owns the registered ring
-        outcome.pane = pane;
-        return outcome;
-    }
-
-    /// Respawn-fidelity payload for a `RELAUNCH` (wp3): the viewer's live copy
-    /// of what the agent's on-disk record lacks — the forwarded env allowlist
-    /// (GHOZTTY_PANE_ID / GHOZTTY_WINDOW_NAME / shell-integration vars), the
-    /// TERM value, and the explicit shell-integration argv rewrite. Borrowed
-    /// for the duration of the call. All optional: `.{}` sends none (an older
-    /// agent ignores them anyway).
-    pub const RelaunchFidelity = struct {
-        env: []const protocol.Open.EnvPair = &.{},
-        term: ?[]const u8 = null,
-        argv: ?[]const []const u8 = null,
-        /// Bytes for the agent to append to the ring ahead of the replay (see
-        /// `protocol.Relaunch.notice`). Only meaningful when
-        /// `supportsRelaunchNotice()`; the caller is responsible for injecting
-        /// them locally instead when that is false.
-        notice: ?[]const u8 = null,
-        /// Spawn the default shell, never the recorded command (see
-        /// `protocol.Relaunch.fresh_shell`). Only sent once
-        /// `supportsHolderLost()`; an older agent would ignore it.
-        fresh_shell: bool = false,
-        /// Replay only from this stream offset (see
-        /// `protocol.Relaunch.replay_from`). Same capability as `fresh_shell`.
-        replay_from: ?u64 = null,
+    var outcome: AttachOutcome = .{
+        .pane = null,
+        .status = a.status,
+        .snapshot_at_offset = a.snapshot_at_offset,
+        .resume_offset = resume_at,
+        .attached_elsewhere = a.attached_elsewhere,
+        .exit_code = a.exit_code,
+        .relaunchable = a.relaunchable,
+        .channel = id,
+        .rows = a.rows,
+        .cols = a.cols,
+        .replay_rows = a.replay_rows,
+        .replay_cols = a.replay_cols,
+        .cwd = cwd,
+        .title = title,
+        .argv = argv,
+        .fg_cmd = fg_cmd,
+        .alloc = self.alloc,
     };
 
-    /// Respawn a dead-but-relaunchable session on its known `channel` (§5.4 reboot
-    /// floor, T12c) and, on success, register the inbound ring + return a live pane.
-    ///
-    /// `channel` MUST be the agent-authoritative session channel a prior dead
-    /// `ATTACHED` reply arrived on (`AttachOutcome.channel`): the agent echoes
-    /// `RELAUNCHED` — and then streams the respawned session's DATA — on that same
-    /// channel. We PRE-REGISTER the ring on it before sending `RELAUNCH` (the note in
-    /// `attachChannelCancellable`) so no early output is dropped in the window
-    /// between the reply and ring registration, then keep it only on `ok`.
-    ///
-    /// A relaunch is a FRESH stream: the pane is created with `discard_below = 0`
-    /// and `resync_active = false` (no gap-fill replay, unlike an attach) so the
-    /// caller applies the respawned session's output from byte 0.
-    pub fn relaunchChannel(
-        self: *Connection,
-        session_id: []const u8,
-        channel: u128,
-        rows: u16,
-        cols: u16,
-        px_w: u16,
-        px_h: u16,
-    ) !RelaunchOutcome {
-        return self.relaunchChannelCancellable(session_id, channel, rows, cols, px_w, px_h, .{}, null);
+    // A live attach yields a pane. For .dead/.not_found we keep no pane and
+    // explicitly tear the channel back down here (a value return doesn't fire
+    // `errdefer`).
+    //
+    // `attached_elsewhere` used to withhold the pane here as well, so the
+    // caller could retry with `force = true` and steal (§5.3). No agent has
+    // ever set that field — an ATTACH on a live session always re-binds
+    // (T703) — so the branch answered a question nobody asks, and the retry
+    // it existed for is gone with it. A future refusal arrives as a
+    // capability-gated addition, not as this flag turning up unannounced.
+    const keep = a.status == .alive;
+    if (!keep) {
+        self.deregisterChannel(id);
+        ch.deinit(self.alloc);
+        self.alloc.destroy(ch);
+        return outcome; // value return: no errdefer fires
     }
 
-    /// `relaunchChannel` with an optional cancellation token (see `RpcCanceller`),
-    /// so surface teardown can wake a pane's IO thread out of a parked `RELAUNCH`.
-    ///
-    /// This is the `.auto` policy's one-shot path: prepare the pane, send `RELAUNCH`,
-    /// and return the live pane (or null + torn-down channel on a non-ok reply). The
-    /// `.prompt` policy (T12c2) instead splits these across a user consent step,
-    /// calling `prepareRelaunchPane` up front and `sendRelaunchOnPane` on a keystroke.
-    pub fn relaunchChannelCancellable(
-        self: *Connection,
-        session_id: []const u8,
-        channel: u128,
-        rows: u16,
-        cols: u16,
-        px_w: u16,
-        px_h: u16,
-        fidelity: RelaunchFidelity,
-        canceller: ?*const RpcCanceller,
-    ) !RelaunchOutcome {
-        const pane = try self.prepareRelaunchPane(session_id, channel);
-        // Any failure below (a transport/RPC error) returns the pre-registered ring
-        // + pane to a clean state so the channel table is not left dangling.
-        errdefer self.teardownPane(pane);
-        const res = try self.sendRelaunchOnPane(pane, rows, cols, px_w, px_h, fidelity, canceller);
-        if (!res.ok) {
-            // Not respawned (reaped, not relaunchable, or spawn failed): keep no pane
-            // and tear the pre-registered channel back down (a value return does not
-            // fire the `errdefer` above).
-            self.teardownPane(pane);
-            return .{ .pane = null, .ok = false, .found = res.found, .pid = res.pid, .replayed = res.replayed, .replay_cols = res.replay_cols, .replay_rows = res.replay_rows, .replay_bytes = res.replay_bytes };
-        }
-        return .{ .pane = pane, .ok = true, .found = true, .pid = res.pid, .replayed = res.replayed, .replay_cols = res.replay_cols, .replay_rows = res.replay_rows, .replay_bytes = res.replay_bytes };
-    }
+    const sid = try self.alloc.dupe(u8, session_id);
+    errdefer self.alloc.free(sid);
+    const pane_tty: ?[]u8 = if (a.tty) |t| try self.alloc.dupe(u8, t) else null;
+    errdefer if (pane_tty) |t| self.alloc.free(t);
+    const pane = try self.alloc.create(Pane);
+    errdefer self.alloc.destroy(pane);
+    pane.* = .{
+        .id = id,
+        .session_id = sid,
+        // pid/tty ride ATTACHED for a live session (wp3); 0/null from an
+        // older agent that pre-dates the fields.
+        .pid = a.pid,
+        .tty = pane_tty,
+        .ring = ch,
+        // §7.3 resync discard, anchored at what THIS CLIENT already applied
+        // (`last_byte_offset` = next byte we expect), NOT at the agent's
+        // snapshot head. The agent's gap-fill replays `[last_byte_offset,
+        // snapshot_at)` — those bytes ARE the missing terminal content (no
+        // grid snapshot is transferred yet, `TODO(snapshot)` agent-side), so
+        // a discard watermark at `snapshot_at_offset` silently erased the
+        // entire replay and every reconnect/restore attach came up BLANK
+        // (the WP-D1 wedged-window bug). A fresh attach (offset 0) keeps
+        // everything; a resumed surface drops only the bytes it already has.
+        //
+        // T532: anchored at `resume_at`, not at the raw `last_byte_offset` —
+        // a resume point above the agent's own head is a different stream,
+        // and arming it discards every byte the agent will ever send.
+        .discard_below = if (resume_at > 0) resume_at - 1 else 0,
+        .resync_active = resume_at > 0,
+        // T739: the position this attach resumes from is the position the
+        // consumer starts at, and it is `resume_at` — the offset the agent
+        // HONORED — for the same reason `discard_below` is: a clamped attach
+        // is talking about a different stream than the one the caller asked
+        // to resume.
+        .stream_pos = .init(resume_at),
+    };
+    try self.trackPane(pane);
+    keep_channel = true; // the pane now owns the registered ring
+    outcome.pane = pane;
+    return outcome;
+}
 
-    /// Register the inbound ring + a `Pane` for a session about to be relaunched,
-    /// WITHOUT sending `RELAUNCH` yet. The pane has no live child (pid 0) until a
-    /// later `sendRelaunchOnPane` succeeds. Used by the `.prompt` relaunch policy
-    /// (T12c2): the client brings up a live-but-childless pane showing an
-    /// "awaiting relaunch" prompt, then respawns the recorded process only once the
-    /// user consents with a keystroke. Pre-registering the ring on the agent's known
-    /// session channel means the respawned session's first DATA frames (the fresh
-    /// shell prompt) are not dropped in the gap between `RELAUNCHED` and ring
-    /// registration. Tear down via `detachChannel`/`closeChannel` (or
-    /// `sendRelaunchOnPane`'s failure handling) like any other pane.
-    pub fn prepareRelaunchPane(
-        self: *Connection,
-        session_id: []const u8,
-        channel: u128,
-    ) !*Pane {
-        const ch = try self.alloc.create(ring.Channel);
-        errdefer self.alloc.destroy(ch);
-        ch.* = try ring.Channel.init(self.alloc, channel, .{});
-        errdefer ch.deinit(self.alloc);
-        try self.registerChannel(ch);
-        errdefer self.deregisterChannel(channel);
+/// Respawn-fidelity payload for a `RELAUNCH` (wp3): the viewer's live copy
+/// of what the agent's on-disk record lacks — the forwarded env allowlist
+/// (GHOZTTY_PANE_ID / GHOZTTY_WINDOW_NAME / shell-integration vars), the
+/// TERM value, and the explicit shell-integration argv rewrite. Borrowed
+/// for the duration of the call. All optional: `.{}` sends none (an older
+/// agent ignores them anyway).
+pub const RelaunchFidelity = struct {
+    env: []const protocol.Open.EnvPair = &.{},
+    term: ?[]const u8 = null,
+    argv: ?[]const []const u8 = null,
+    /// Bytes for the agent to append to the ring ahead of the replay (see
+    /// `protocol.Relaunch.notice`). Only meaningful when
+    /// `supportsRelaunchNotice()`; the caller is responsible for injecting
+    /// them locally instead when that is false.
+    notice: ?[]const u8 = null,
+    /// Spawn the default shell, never the recorded command (see
+    /// `protocol.Relaunch.fresh_shell`). Only sent once
+    /// `supportsHolderLost()`; an older agent would ignore it.
+    fresh_shell: bool = false,
+    /// Replay only from this stream offset (see
+    /// `protocol.Relaunch.replay_from`). Same capability as `fresh_shell`.
+    replay_from: ?u64 = null,
+};
 
-        const sid = try self.alloc.dupe(u8, session_id);
-        errdefer self.alloc.free(sid);
-        const pane = try self.alloc.create(Pane);
-        errdefer self.alloc.destroy(pane);
-        pane.* = .{
-            .id = channel,
-            .session_id = sid,
-            // No child yet; `sendRelaunchOnPane` fills the pid on a successful respawn.
-            .pid = 0,
-            .ring = ch,
-            // A relaunch streams from offset 0 — no resync watermark, keep every byte.
-            .discard_below = 0,
-            .resync_active = false,
-        };
-        try self.trackPane(pane);
-        return pane;
-    }
+/// Respawn a dead-but-relaunchable session on its known `channel` (§5.4 reboot
+/// floor, T12c) and, on success, register the inbound ring + return a live pane.
+///
+/// `channel` MUST be the agent-authoritative session channel a prior dead
+/// `ATTACHED` reply arrived on (`AttachOutcome.channel`): the agent echoes
+/// `RELAUNCHED` — and then streams the respawned session's DATA — on that same
+/// channel. We PRE-REGISTER the ring on it before sending `RELAUNCH` (the note in
+/// `attachChannelCancellable`) so no early output is dropped in the window
+/// between the reply and ring registration, then keep it only on `ok`.
+///
+/// A relaunch is a FRESH stream: the pane is created with `discard_below = 0`
+/// and `resync_active = false` (no gap-fill replay, unlike an attach) so the
+/// caller applies the respawned session's output from byte 0.
+pub fn relaunchChannel(
+    self: *Connection,
+    session_id: []const u8,
+    channel: u128,
+    rows: u16,
+    cols: u16,
+    px_w: u16,
+    px_h: u16,
+) !RelaunchOutcome {
+    return self.relaunchChannelCancellable(session_id, channel, rows, cols, px_w, px_h, .{}, null);
+}
 
-    /// The result of `sendRelaunchOnPane`: whether the respawn succeeded, whether the
-    /// agent still had the session, and the (respawned) child pid. Unlike
-    /// `RelaunchOutcome` this carries no pane — `sendRelaunchOnPane` operates on a pane
-    /// the caller already prepared and still owns.
-    pub const RelaunchResult = struct { ok: bool, found: bool, pid: i64, replayed: bool = false, replay_cols: u16 = 0, replay_rows: u16 = 0, replay_bytes: u64 = 0 };
-
-    /// Send `RELAUNCH` for an already-prepared pane (see `prepareRelaunchPane`) and
-    /// await `RELAUNCHED`. On `ok`, the recorded process is respawned and streaming on
-    /// the pane's channel (the pane's `pid` is updated). On `!ok` the pane is left
-    /// intact (still childless) so the caller can surface a "relaunch failed" note and
-    /// tear it down on threadExit. Correlates on the pane's channel (the agent replies
-    /// RELAUNCHED on the session's own channel, which is the one we send on). Cancellable
-    /// so surface teardown can wake the IO thread out of a parked `RELAUNCH`.
-    pub fn sendRelaunchOnPane(
-        self: *Connection,
-        pane: *Pane,
-        rows: u16,
-        cols: u16,
-        px_w: u16,
-        px_h: u16,
-        fidelity: RelaunchFidelity,
-        canceller: ?*const RpcCanceller,
-    ) !RelaunchResult {
-        const req: protocol.Relaunch = .{
-            .session_id = pane.session_id,
-            .rows = rows,
-            .cols = cols,
-            .px_w = px_w,
-            .px_h = px_h,
-            .env = fidelity.env,
-            .term = fidelity.term,
-            .argv = fidelity.argv,
-            .notice = fidelity.notice,
-            .fresh_shell = fidelity.fresh_shell,
-            .replay_from = fidelity.replay_from,
-        };
-        const json = try protocol.encodeJson(self.alloc, req);
-        defer self.alloc.free(json);
-        const rpc = try self.rpcCall(pane.id, .relaunch, .relaunched, json, self.rpc_open_timeout_ns, canceller);
-        defer self.alloc.free(rpc.payload);
-
-        var parsed = protocol.parseJson(protocol.Relaunched, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
-        const r = parsed.value;
-        if (r.ok) {
-            pane.pid = r.pid;
-            // A relaunch opened a FRESH pty (wp3): replace any stale tty with the
-            // reported one (null from an older agent leaves the field cleared —
-            // the old path is definitely wrong now).
-            const new_tty: ?[]u8 = if (r.tty) |t| self.alloc.dupe(u8, t) catch null else null;
-            if (pane.tty) |t| self.alloc.free(t);
-            pane.tty = new_tty;
-        }
-        return .{ .ok = r.ok, .found = r.found, .pid = r.pid, .replayed = r.replayed, .replay_cols = r.replay_cols, .replay_rows = r.replay_rows, .replay_bytes = r.replay_bytes };
-    }
-
-    /// True iff the negotiated peer advertised the `close_session` capability —
-    /// i.e. `closeSession` is safe to send (the agent understands the opcode). An
-    /// older agent (or a not-yet-completed / failed handshake) reports false, so
-    /// the caller falls back rather than emitting an opcode the peer would treat as
-    /// a fatal framing error.
-    pub fn supportsCloseSession(self: *Connection) bool {
-        if (self.negotiated) |n| return n.close_session else |_| return false;
-    }
-
-    /// True iff the negotiated peer advertised `capability.relaunch_notice` —
-    /// i.e. `RelaunchFidelity.notice` will be appended to the ring ahead of the
-    /// replay, landing between the restored scrollback and the respawned child's
-    /// first output. False for an older agent (or an incomplete/failed
-    /// handshake), in which case the caller must inject those bytes into its own
-    /// terminal instead.
-    pub fn supportsRelaunchNotice(self: *Connection) bool {
-        if (self.negotiated) |n| return n.relaunch_notice else |_| return false;
-    }
-
-    /// True iff the negotiated peer advertised `capability.holder_lost` (T1793)
-    /// — it may report a bound session's lost host as `EXIT{lost}`, and it
-    /// honors `RelaunchFidelity.fresh_shell` / `.replay_from`.
-    pub fn supportsHolderLost(self: *Connection) bool {
-        if (self.negotiated) |n| return n.holder_lost else |_| return false;
-    }
-
-    /// True iff the negotiated peer echoes OPEN/ATTACH `req_id` on its replies
-    /// (`capability.reply_correlation`, T3254).
-    pub fn supportsReplyCorrelation(self: *Connection) bool {
-        if (self.negotiated) |n| return n.reply_correlation else |_| return false;
-    }
-
-    /// True iff both peers advertised `capability.session_taken` (T1506): a
-    /// `DETACHED` on a session channel means that one pane lost its session.
-    fn sessionTakenNegotiated(self: *Connection) bool {
-        if (self.negotiated) |n| return n.session_taken else |_| return false;
-    }
-
-    /// A fresh `req_id` for an OPEN/ATTACH, or null when the agent would not
-    /// echo it (then the request goes out without one, byte-identical to a
-    /// pre-T3254 request).
-    fn mintReqId(self: *Connection) ?u64 {
-        if (!self.supportsReplyCorrelation()) return null;
-        return self.next_req_id.fetchAdd(1, .monotonic);
-    }
-
-    /// True iff the agent answers EVERY request of `want`'s kind, so a request
-    /// given up on is guaranteed a late reply that has to be discarded. Without
-    /// the matching negative reply an old agent may simply stay silent (a spawn
-    /// failure, an unparseable ATTACH), and counting such a request as owed
-    /// would swallow the NEXT request's genuine answer instead.
-    fn agentAnswersEvery(self: *Connection, want: protocol.FrameType) bool {
-        const n = self.negotiated catch return false;
-        return switch (want) {
-            .opened => n.open_failed,
-            .attached => n.attach_failed,
-            else => false,
-        };
-    }
-
-    /// True iff the negotiated peer advertised `capability.grid_snapshot` — i.e.
-    /// every ATTACH is followed by a self-contained repaint of the session's
-    /// CURRENT visible screen (`agent/grid_snapshot.zig`), which homes to row 1
-    /// and erases the display before it draws.
-    ///
-    /// The client needs to know this BEFORE it paints anything of its own: a
-    /// repaint that is certain to arrive is what makes it safe to park a restored
-    /// screen into scrollback rather than leave it on the viewport for that
-    /// repaint to overwrite (T666). False for an older agent and for a handshake
-    /// that has not completed, which is the safe direction — no repaint is
-    /// promised, so nothing is parked.
-    pub fn peerRepaintsOnAttach(self: *Connection) bool {
-        if (self.negotiated) |n| return n.grid_snapshot else |_| return false;
-    }
-
-    /// True iff the negotiated peer advertised `capability.grid_scrollback` —
-    /// i.e. on a SNAPSHOT-LESS attach (`last_byte_offset == 0`) the repaint above
-    /// carries the session's scrollback as well as its visible screen, and the
-    /// agent therefore sends no raw ring replay at all (T621).
-    ///
-    /// Nothing on the client has to act on this: the repaint is plain VT either
-    /// way and the stream position comes from the frames' own anchors, so both
-    /// paths are correct. It is logged on attach because the two are
-    /// indistinguishable from outside the app and cost very differently — a whole
-    /// ring over the relay versus one reflowed repaint — which is exactly the
-    /// question a re-attach investigation starts from.
-    pub fn peerSendsScrollbackOnAttach(self: *Connection) bool {
-        if (self.negotiated) |n| return n.grid_scrollback else |_| return false;
-    }
-
-    /// True iff the peer negotiated `capability.repaint_data` — i.e. it FRAMES
-    /// the repaints it injects (`DATA_REPAINT`, 0x15) instead of letting them
-    /// ride ordinary DATA, so their bytes are known not to advance the stream
-    /// position (T739). False for an older agent and for a handshake that has
-    /// not landed, which is the pre-T739 wire and stays safe.
-    pub fn peerLabelsRepaints(self: *Connection) bool {
-        if (self.negotiated) |n| return n.repaint_data else |_| return false;
-    }
-
-    /// True iff the peer advertised `capability.cpu_units` — i.e. every `cpu_pct`
-    /// it reports is in CORRECTED units and may be shown as fact.
-    ///
-    /// False for a pre-fix agent (whose macOS per-process percentages are ~24×
-    /// low on Apple Silicon) AND for a handshake that hasn't completed or failed,
-    /// which is the safe direction: the caller marks the number unverifiable
-    /// rather than printing it. Never rescale on a false — the app cannot know
-    /// the remote machine's mach timebase.
-    pub fn cpuUnitsCorrected(self: *Connection) bool {
-        if (self.negotiated) |n| return n.cpu_units else |_| return false;
-    }
-
-    /// True iff the peer advertised `capability.agent_handoff` — i.e. this agent
-    /// replaces ITSELF with a newer on-disk build, carrying every holder-backed
-    /// session across, so nothing here should restart it destructively for being
-    /// stale (T907).
-    ///
-    /// False for an older agent AND for a handshake that has not landed, which is
-    /// the safe direction in both cases: the caller keeps its pre-T907 policy
-    /// (refresh at idle, confirm while live) rather than waiting forever for a
-    /// handoff that is never coming.
-    ///
-    /// Since T3253 it takes BOTH `agent_handoff` and `agent_handoff_rename`.
-    /// Every agent built between T907 and T3251 advertised the first and could
-    /// not see an in-app update, so trusting it alone stood the app down at
-    /// every launch over an agent that was never going to move.
-    pub fn peerHandsOffItself(self: *Connection) bool {
-        if (self.negotiated) |n| return n.agent_handoff and n.agent_handoff_rename else |_| return false;
-    }
-
-    /// True iff the peer negotiated `capability.sharing_reconcile` — i.e. the
-    /// RUNNING agent watches `sharing.json` and raises or parks its relay uplink
-    /// to match (T546).
-    ///
-    /// False is the answer that matters: the app may have just written
-    /// `{"enabled":true}` to a file this agent will never read, because the
-    /// lazy-upgrade contract leaves an older build running until it can hand off.
-    /// The chooser turns that into a sentence rather than a checkbox that lies
-    /// (T889).
-    pub fn peerReconcilesSharing(self: *const Connection) bool {
-        if (self.negotiated) |n| return n.sharing_reconcile else |_| return false;
-    }
-
-    /// End a session on the agent BY SESSION ID (the session-scoped equivalent of
-    /// the channel-scoped pane `CLOSE`): terminate + free the remote session even
-    /// when no local pane is attached to it (the chooser's "Kill" of a browsed
-    /// session). Sends `CLOSE_SESSION{session_id}` and awaits
-    /// `CLOSE_SESSION_RESULT{ok, found}` on a fresh request channel (same-channel
-    /// RPC, mirrors `requestSessions`/`relaunch`), bounded by `timeout_ns`. Returns
-    /// the agent's `ok` (true ⇒ the session was closed). Returns `error.Unsupported`
-    /// when the peer never advertised the capability (gate the opcode: never send it
-    /// to a peer that can't decode it).
-    pub fn closeSession(self: *Connection, session_id: []const u8, timeout_ns: u64) !bool {
-        if (!self.supportsCloseSession()) return error.Unsupported;
-
-        const req_channel = std.crypto.random.int(u128);
-        const json = try protocol.encodeJson(self.alloc, protocol.CloseSession{
-            .session_id = session_id,
-        });
-        defer self.alloc.free(json);
-
-        const rpc = try self.rpcCall(req_channel, .close_session, .close_session_result, json, timeout_ns, null);
-        defer self.alloc.free(rpc.payload);
-
-        var parsed = protocol.parseJson(protocol.CloseSessionResult, self.alloc, rpc.payload) catch
-            return error.MalformedReply;
-        defer parsed.deinit();
-        return parsed.value.ok;
-    }
-
-    /// Fire-and-forget `CLOSE_SESSION`: same request as `closeSession`, but it
-    /// does NOT register an RPC slot and does not wait for the reply (the agent's
-    /// `CLOSE_SESSION_RESULT` lands on a channel nobody claimed and is dropped).
-    ///
-    /// For callers whose success does not depend on the answer, and who must not
-    /// pay for it. The T230 `restore` path is exactly that: it retires the dead
-    /// tombstone it is replacing as housekeeping, on the pane's IO thread, in the
-    /// middle of bringing a fresh shell up for a user who is watching. A bounded
-    /// RPC there costs the whole timeout on any hiccup — measured at 1.5 s per
-    /// pane on box — to learn something it would do nothing about.
-    pub fn closeSessionNoWait(self: *Connection, session_id: []const u8) !void {
-        if (!self.supportsCloseSession()) return error.Unsupported;
-
-        const json = try protocol.encodeJson(self.alloc, protocol.CloseSession{
-            .session_id = session_id,
-        });
-        defer self.alloc.free(json);
-        try self.writeControl(.close_session, std.crypto.random.int(u128), json);
-    }
-
-    /// Close a pane's session (§3.3): send `CLOSE` (terminate + free the remote
-    /// session), then deregister and free the pane locally. The caller MUST have
-    /// stopped its consumer from draining `pane.ring` first (teardown order §3.4).
-    /// Closing is best-effort on the wire (a dead link drops the frame); the local
-    /// teardown always completes.
-    pub fn closeChannel(self: *Connection, pane: *Pane) void {
-        self.writeControl(.close, pane.id, "") catch {};
+/// `relaunchChannel` with an optional cancellation token (see `RpcCanceller`),
+/// so surface teardown can wake a pane's IO thread out of a parked `RELAUNCH`.
+///
+/// This is the `.auto` policy's one-shot path: prepare the pane, send `RELAUNCH`,
+/// and return the live pane (or null + torn-down channel on a non-ok reply). The
+/// `.prompt` policy (T12c2) instead splits these across a user consent step,
+/// calling `prepareRelaunchPane` up front and `sendRelaunchOnPane` on a keystroke.
+pub fn relaunchChannelCancellable(
+    self: *Connection,
+    session_id: []const u8,
+    channel: u128,
+    rows: u16,
+    cols: u16,
+    px_w: u16,
+    px_h: u16,
+    fidelity: RelaunchFidelity,
+    canceller: ?*const RpcCanceller,
+) !RelaunchOutcome {
+    const pane = try self.prepareRelaunchPane(session_id, channel);
+    // Any failure below (a transport/RPC error) returns the pre-registered ring
+    // + pane to a clean state so the channel table is not left dangling.
+    errdefer self.teardownPane(pane);
+    const res = try self.sendRelaunchOnPane(pane, rows, cols, px_w, px_h, fidelity, canceller);
+    if (!res.ok) {
+        // Not respawned (reaped, not relaunchable, or spawn failed): keep no pane
+        // and tear the pre-registered channel back down (a value return does not
+        // fire the `errdefer` above).
         self.teardownPane(pane);
+        return .{ .pane = null, .ok = false, .found = res.found, .pid = res.pid, .replayed = res.replayed, .replay_cols = res.replay_cols, .replay_rows = res.replay_rows, .replay_bytes = res.replay_bytes };
     }
+    return .{ .pane = pane, .ok = true, .found = true, .pid = res.pid, .replayed = res.replayed, .replay_cols = res.replay_cols, .replay_rows = res.replay_rows, .replay_bytes = res.replay_bytes };
+}
 
-    /// Detach a pane (§3.3 / `Exec.deinit` analogue): send `DETACH` (stop streaming
-    /// but KEEP the remote session alive for a later re-attach), then deregister and
-    /// free the pane locally. Same teardown-order precondition as `closeChannel`.
-    pub fn detachChannel(self: *Connection, pane: *Pane) void {
-        self.writeControl(.detach, pane.id, "") catch {};
-        self.teardownPane(pane);
-    }
+/// Register the inbound ring + a `Pane` for a session about to be relaunched,
+/// WITHOUT sending `RELAUNCH` yet. The pane has no live child (pid 0) until a
+/// later `sendRelaunchOnPane` succeeds. Used by the `.prompt` relaunch policy
+/// (T12c2): the client brings up a live-but-childless pane showing an
+/// "awaiting relaunch" prompt, then respawns the recorded process only once the
+/// user consents with a keystroke. Pre-registering the ring on the agent's known
+/// session channel means the respawned session's first DATA frames (the fresh
+/// shell prompt) are not dropped in the gap between `RELAUNCHED` and ring
+/// registration. Tear down via `detachChannel`/`closeChannel` (or
+/// `sendRelaunchOnPane`'s failure handling) like any other pane.
+pub fn prepareRelaunchPane(
+    self: *Connection,
+    session_id: []const u8,
+    channel: u128,
+) !*Pane {
+    const ch = try self.alloc.create(ring.Channel);
+    errdefer self.alloc.destroy(ch);
+    ch.* = try ring.Channel.init(self.alloc, channel, .{});
+    errdefer ch.deinit(self.alloc);
+    try self.registerChannel(ch);
+    errdefer self.deregisterChannel(channel);
 
-    /// Frame `bytes` as DATA with the pane's monotonic outbound `byte_offset` (§4.2)
-    /// and enqueue it on the data stream. The offset advances by `bytes.len` so the
-    /// agent can resync the client→agent stream. Safe to call from the pane's IO
-    /// thread (the only writer of `pane.out_offset`).
-    ///
-    /// Fails with `error.WriteQueueFull` when the agent has stopped reading and
-    /// the outbound queue is at its bound (T3028). The offset advances only once
-    /// the frame is queued, so a refused write leaves no hole in the stream.
-    pub fn writeInput(self: *Connection, pane: *Pane, bytes: []const u8) !void {
-        const offset = pane.out_offset.value;
-        try self.writeData(pane.id, offset, bytes);
-        _ = pane.out_offset.advance(bytes.len);
-    }
+    const sid = try self.alloc.dupe(u8, session_id);
+    errdefer self.alloc.free(sid);
+    const pane = try self.alloc.create(Pane);
+    errdefer self.alloc.destroy(pane);
+    pane.* = .{
+        .id = channel,
+        .session_id = sid,
+        // No child yet; `sendRelaunchOnPane` fills the pid on a successful respawn.
+        .pid = 0,
+        .ring = ch,
+        // A relaunch streams from offset 0 — no resync watermark, keep every byte.
+        .discard_below = 0,
+        .resync_active = false,
+    };
+    try self.trackPane(pane);
+    return pane;
+}
 
-    /// Emit `FLOW{resume}` for `channel` (§3.4 consumer-side counterpart to the
-    /// producer-side `FLOW{pause}`). The pane's IO thread calls this once its
-    /// inbound ring drain crosses back under the low-water mark (the
-    /// `inbound_ring.PopResult.send_resume` edge), telling the agent it may resume
-    /// draining that session's PTY. The target channel is carried in the FLOW
-    /// payload; the frame itself rides the control channel (§4.2). Best-effort: a
-    /// dead link silently drops it (the resync re-establishes flow on reconnect).
-    pub fn sendFlowResume(self: *Connection, channel: u128) !void {
-        const flow: protocol.Flow = .{ .channel = channel, .op = .@"resume" };
-        var buf: [protocol.Flow.encoded_len]u8 = undefined;
-        _ = flow.encodeInto(&buf);
-        try self.writeControl(.flow, protocol.control_channel, &buf);
-    }
+/// The result of `sendRelaunchOnPane`: whether the respawn succeeded, whether the
+/// agent still had the session, and the (respawned) child pid. Unlike
+/// `RelaunchOutcome` this carries no pane — `sendRelaunchOnPane` operates on a pane
+/// the caller already prepared and still owns.
+pub const RelaunchResult = struct { ok: bool, found: bool, pid: i64, replayed: bool = false, replay_cols: u16 = 0, replay_rows: u16 = 0, replay_bytes: u64 = 0 };
 
-    /// Emit `RESIZE{rows, cols, px_w, px_h}` for `pane`'s channel (§3.3/§6.5). The
-    /// pane's IO thread calls this on a grid/screen size change; the agent applies
-    /// it to the remote PTY (TIOCSWINSZ / ConPTY). Best-effort on a dead link.
-    pub fn sendResize(
-        self: *Connection,
-        pane: *Pane,
-        rows: u16,
-        cols: u16,
-        px_w: u16,
-        px_h: u16,
-    ) !void {
-        const resize: protocol.Resize = .{
-            .rows = rows,
-            .cols = cols,
-            .px_w = px_w,
-            .px_h = px_h,
-        };
-        const json = try protocol.encodeJson(self.alloc, resize);
-        defer self.alloc.free(json);
-        try self.writeControl(.resize, pane.id, json);
-    }
+/// Send `RELAUNCH` for an already-prepared pane (see `prepareRelaunchPane`) and
+/// await `RELAUNCHED`. On `ok`, the recorded process is respawned and streaming on
+/// the pane's channel (the pane's `pid` is updated). On `!ok` the pane is left
+/// intact (still childless) so the caller can surface a "relaunch failed" note and
+/// tear it down on threadExit. Correlates on the pane's channel (the agent replies
+/// RELAUNCHED on the session's own channel, which is the one we send on). Cancellable
+/// so surface teardown can wake the IO thread out of a parked `RELAUNCH`.
+pub fn sendRelaunchOnPane(
+    self: *Connection,
+    pane: *Pane,
+    rows: u16,
+    cols: u16,
+    px_w: u16,
+    px_h: u16,
+    fidelity: RelaunchFidelity,
+    canceller: ?*const RpcCanceller,
+) !RelaunchResult {
+    const req: protocol.Relaunch = .{
+        .session_id = pane.session_id,
+        .rows = rows,
+        .cols = cols,
+        .px_w = px_w,
+        .px_h = px_h,
+        .env = fidelity.env,
+        .term = fidelity.term,
+        .argv = fidelity.argv,
+        .notice = fidelity.notice,
+        .fresh_shell = fidelity.fresh_shell,
+        .replay_from = fidelity.replay_from,
+    };
+    const json = try protocol.encodeJson(self.alloc, req);
+    defer self.alloc.free(json);
+    const rpc = try self.rpcCall(pane.id, .relaunch, .relaunched, json, self.rpc_open_timeout_ns, canceller);
+    defer self.alloc.free(rpc.payload);
 
-    /// Insert `pane` into the `panes` map under `panes_mutex`, adopting any
-    /// stream position accumulated for its channel before it existed (T804).
-    ///
-    /// The fold happens under the SAME lock the data reader takes, which is what
-    /// makes it airtight: a frame that lands between the pane's construction and
-    /// this call is either recorded in `early_stream_pos` before we read it, or
-    /// finds the pane already tracked. Doing it at the construction site instead
-    /// would leave exactly that window open.
-    fn trackPane(self: *Connection, pane: *Pane) !void {
-        self.panes_mutex.lock();
-        defer self.panes_mutex.unlock();
-        try self.panes.put(self.alloc, pane.id, pane);
-        if (self.early_stream_pos.fetchRemove(pane.id)) |kv| {
-            // `@max`, never a plain store: `resume_at` is the position this
-            // attach was HONORED at, and a raced-in frame from a stream the
-            // clamp rejected must not pull the pane backwards into it.
-            const seeded = pane.stream_pos.load(.monotonic);
-            if (kv.value > seeded) pane.stream_pos.store(kv.value, .release);
-        }
-    }
-
-    /// Does a live pane on THIS connection already show `session_id` (T4373)?
-    ///
-    /// Asked before an ATTACH. The agent hands a re-bound session back on its
-    /// own channel and tells the previous holder only when that holder is a
-    /// DIFFERENT connection (T1506), so a second ATTACH of a session this
-    /// connection already shows would take it from a pane of our own with
-    /// nothing said on either side. The caller decides what to do instead;
-    /// this module only answers.
-    pub fn hasLivePaneFor(self: *Connection, session_id: []const u8) bool {
-        if (session_id.len == 0) return false;
-        self.panes_mutex.lock();
-        defer self.panes_mutex.unlock();
-        var it = self.panes.valueIterator();
-        while (it.next()) |p| {
-            if (std.mem.eql(u8, p.*.session_id, session_id)) return true;
-        }
-        return false;
-    }
-
-    /// Drop a channel's pre-pane stream position (an attach that never produced
-    /// a tracked pane). Caller must NOT hold `panes_mutex`.
-    fn dropEarlyStreamPos(self: *Connection, id: u128) void {
-        self.panes_mutex.lock();
-        defer self.panes_mutex.unlock();
-        _ = self.early_stream_pos.remove(id);
-    }
-
-    /// Common local teardown for `closeChannel`/`detachChannel`: remove the pane
-    /// from the resync map, deregister its channel under the table lock (after which
-    /// no `pushTo` can touch the ring), then free the ring, session id, and pane.
-    fn teardownPane(self: *Connection, pane: *Pane) void {
-        self.panes_mutex.lock();
-        _ = self.panes.remove(pane.id);
-        self.panes_mutex.unlock();
-
-        // Deregister under the table lock: any in-flight `pushTo` has finished and no
-        // new one can find the channel, so the ring is safe to free (§3.4 invariant).
-        self.deregisterChannel(pane.id);
-        self.freePaneOwned(pane);
-    }
-
-    /// Free everything a `Pane` owns — its heap ring storage, session id, tty and
-    /// the pane itself. The caller is responsible for having removed it from
-    /// `panes` and deregistered its channel first; this only frees.
-    ///
-    /// The ONE place that knows a pane's free list, so the two teardown paths
-    /// (`teardownPane` for a closed/detached session, `destroy` for panes still
-    /// tracked when the connection goes away) cannot drift apart — which they had
-    /// (T811). Requires a heap-allocated `ring`, the only kind `trackPane` ever
-    /// sees in production.
-    fn freePaneOwned(self: *Connection, pane: *Pane) void {
-        pane.ring.deinit(self.alloc);
-        self.alloc.destroy(pane.ring);
-        self.alloc.free(pane.session_id);
+    var parsed = protocol.parseJson(protocol.Relaunched, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+    const r = parsed.value;
+    if (r.ok) {
+        pane.pid = r.pid;
+        // A relaunch opened a FRESH pty (wp3): replace any stale tty with the
+        // reported one (null from an older agent leaves the field cleared —
+        // the old path is definitely wrong now).
+        const new_tty: ?[]u8 = if (r.tty) |t| self.alloc.dupe(u8, t) catch null else null;
         if (pane.tty) |t| self.alloc.free(t);
-        self.alloc.destroy(pane);
+        pane.tty = new_tty;
     }
+    return .{ .ok = r.ok, .found = r.found, .pid = r.pid, .replayed = r.replayed, .replay_cols = r.replay_cols, .replay_rows = r.replay_rows, .replay_bytes = r.replay_bytes };
+}
 
-    /// The result of an `rpcCall`: the duped reply payload (caller frees) plus the
-    /// channel the reply actually arrived on (the agent-authoritative session channel
-    /// for OPEN/ATTACH; equal to the request channel otherwise).
-    /// `type` is the frame that satisfied the call — equal to `want` except for
-    /// a refused OPEN, which answers `.open_failed` (T469).
-    const RpcResult = struct { payload: []u8, channel: u128, type: protocol.FrameType };
+/// True iff the negotiated peer advertised the `close_session` capability —
+/// i.e. `closeSession` is safe to send (the agent understands the opcode). An
+/// older agent (or a not-yet-completed / failed handshake) reports false, so
+/// the caller falls back rather than emitting an opcode the peer would treat as
+/// a fatal framing error.
+pub fn supportsCloseSession(self: *Connection) bool {
+    if (self.negotiated) |n| return n.close_session else |_| return false;
+}
 
-    /// Issue a control-channel RPC and block until the matching reply (`want`)
-    /// arrives, or the link closes. Parks a stack-owned `PendingRpc` and waits on its
-    /// event.
-    ///
-    /// Correlation (§4.2): OPEN/ATTACH replies are **channel-authoritative** — the
-    /// agent mints its own session channel and sends OPENED/ATTACHED on it, so the
-    /// reply does NOT come back on `channel`. For those we register a single
-    /// by-reply-type slot (`pending_opened`/`pending_attached`) that
-    /// `deliverRpcReply` matches by reply type and stamps with the agent's channel.
-    /// Every other RPC correlates by the request `channel` via `pending` (the
-    /// same-channel case, used by the loopback mock agents). On return,
-    /// `RpcResult.channel` is the channel the caller should adopt.
-    /// `timeout_ns` bounds how long we park on the reply (null ⇒ wait forever).
-    /// A timeout returns `error.Timeout`; the slot is removed by the trailing
-    /// `defer` exactly as on the success path, so a late reply is safely dropped.
-    /// `canceller` (optional) lets another thread abort this call early via
-    /// `cancelRpcsFor` — `error.Cancelled` — used by surface teardown so a
-    /// parked OPEN/ATTACH never wedges the join of the pane's IO thread.
-    fn rpcCall(
-        self: *Connection,
-        channel: u128,
-        req: protocol.FrameType,
-        want: protocol.FrameType,
-        payload: []const u8,
-        timeout_ns: ?u64,
-        canceller: ?*const RpcCanceller,
-    ) !RpcResult {
-        return self.rpcCallCorrelated(channel, req, want, payload, timeout_ns, canceller, .{});
+/// True iff the negotiated peer advertised `capability.relaunch_notice` —
+/// i.e. `RelaunchFidelity.notice` will be appended to the ring ahead of the
+/// replay, landing between the restored scrollback and the respawned child's
+/// first output. False for an older agent (or an incomplete/failed
+/// handshake), in which case the caller must inject those bytes into its own
+/// terminal instead.
+pub fn supportsRelaunchNotice(self: *Connection) bool {
+    if (self.negotiated) |n| return n.relaunch_notice else |_| return false;
+}
+
+/// True iff the negotiated peer advertised `capability.holder_lost` (T1793)
+/// — it may report a bound session's lost host as `EXIT{lost}`, and it
+/// honors `RelaunchFidelity.fresh_shell` / `.replay_from`.
+pub fn supportsHolderLost(self: *Connection) bool {
+    if (self.negotiated) |n| return n.holder_lost else |_| return false;
+}
+
+/// True iff the negotiated peer echoes OPEN/ATTACH `req_id` on its replies
+/// (`capability.reply_correlation`, T3254).
+pub fn supportsReplyCorrelation(self: *Connection) bool {
+    if (self.negotiated) |n| return n.reply_correlation else |_| return false;
+}
+
+/// True iff both peers advertised `capability.session_taken` (T1506): a
+/// `DETACHED` on a session channel means that one pane lost its session.
+fn sessionTakenNegotiated(self: *Connection) bool {
+    if (self.negotiated) |n| return n.session_taken else |_| return false;
+}
+
+/// A fresh `req_id` for an OPEN/ATTACH, or null when the agent would not
+/// echo it (then the request goes out without one, byte-identical to a
+/// pre-T3254 request).
+fn mintReqId(self: *Connection) ?u64 {
+    if (!self.supportsReplyCorrelation()) return null;
+    return self.next_req_id.fetchAdd(1, .monotonic);
+}
+
+/// True iff the agent answers EVERY request of `want`'s kind, so a request
+/// given up on is guaranteed a late reply that has to be discarded. Without
+/// the matching negative reply an old agent may simply stay silent (a spawn
+/// failure, an unparseable ATTACH), and counting such a request as owed
+/// would swallow the NEXT request's genuine answer instead.
+fn agentAnswersEvery(self: *Connection, want: protocol.FrameType) bool {
+    const n = self.negotiated catch return false;
+    return switch (want) {
+        .opened => n.open_failed,
+        .attached => n.attach_failed,
+        else => false,
+    };
+}
+
+/// True iff the negotiated peer advertised `capability.grid_snapshot` — i.e.
+/// every ATTACH is followed by a self-contained repaint of the session's
+/// CURRENT visible screen (`agent/grid_snapshot.zig`), which homes to row 1
+/// and erases the display before it draws.
+///
+/// The client needs to know this BEFORE it paints anything of its own: a
+/// repaint that is certain to arrive is what makes it safe to park a restored
+/// screen into scrollback rather than leave it on the viewport for that
+/// repaint to overwrite (T666). False for an older agent and for a handshake
+/// that has not completed, which is the safe direction — no repaint is
+/// promised, so nothing is parked.
+pub fn peerRepaintsOnAttach(self: *Connection) bool {
+    if (self.negotiated) |n| return n.grid_snapshot else |_| return false;
+}
+
+/// True iff the negotiated peer advertised `capability.grid_scrollback` —
+/// i.e. on a SNAPSHOT-LESS attach (`last_byte_offset == 0`) the repaint above
+/// carries the session's scrollback as well as its visible screen, and the
+/// agent therefore sends no raw ring replay at all (T621).
+///
+/// Nothing on the client has to act on this: the repaint is plain VT either
+/// way and the stream position comes from the frames' own anchors, so both
+/// paths are correct. It is logged on attach because the two are
+/// indistinguishable from outside the app and cost very differently — a whole
+/// ring over the relay versus one reflowed repaint — which is exactly the
+/// question a re-attach investigation starts from.
+pub fn peerSendsScrollbackOnAttach(self: *Connection) bool {
+    if (self.negotiated) |n| return n.grid_scrollback else |_| return false;
+}
+
+/// True iff the peer negotiated `capability.repaint_data` — i.e. it FRAMES
+/// the repaints it injects (`DATA_REPAINT`, 0x15) instead of letting them
+/// ride ordinary DATA, so their bytes are known not to advance the stream
+/// position (T739). False for an older agent and for a handshake that has
+/// not landed, which is the pre-T739 wire and stays safe.
+pub fn peerLabelsRepaints(self: *Connection) bool {
+    if (self.negotiated) |n| return n.repaint_data else |_| return false;
+}
+
+/// True iff the peer advertised `capability.cpu_units` — i.e. every `cpu_pct`
+/// it reports is in CORRECTED units and may be shown as fact.
+///
+/// False for a pre-fix agent (whose macOS per-process percentages are ~24×
+/// low on Apple Silicon) AND for a handshake that hasn't completed or failed,
+/// which is the safe direction: the caller marks the number unverifiable
+/// rather than printing it. Never rescale on a false — the app cannot know
+/// the remote machine's mach timebase.
+pub fn cpuUnitsCorrected(self: *Connection) bool {
+    if (self.negotiated) |n| return n.cpu_units else |_| return false;
+}
+
+/// True iff the peer advertised `capability.agent_handoff` — i.e. this agent
+/// replaces ITSELF with a newer on-disk build, carrying every holder-backed
+/// session across, so nothing here should restart it destructively for being
+/// stale (T907).
+///
+/// False for an older agent AND for a handshake that has not landed, which is
+/// the safe direction in both cases: the caller keeps its pre-T907 policy
+/// (refresh at idle, confirm while live) rather than waiting forever for a
+/// handoff that is never coming.
+///
+/// Since T3253 it takes BOTH `agent_handoff` and `agent_handoff_rename`.
+/// Every agent built between T907 and T3251 advertised the first and could
+/// not see an in-app update, so trusting it alone stood the app down at
+/// every launch over an agent that was never going to move.
+pub fn peerHandsOffItself(self: *Connection) bool {
+    if (self.negotiated) |n| return n.agent_handoff and n.agent_handoff_rename else |_| return false;
+}
+
+/// True iff the peer negotiated `capability.sharing_reconcile` — i.e. the
+/// RUNNING agent watches `sharing.json` and raises or parks its relay uplink
+/// to match (T546).
+///
+/// False is the answer that matters: the app may have just written
+/// `{"enabled":true}` to a file this agent will never read, because the
+/// lazy-upgrade contract leaves an older build running until it can hand off.
+/// The chooser turns that into a sentence rather than a checkbox that lies
+/// (T889).
+pub fn peerReconcilesSharing(self: *const Connection) bool {
+    if (self.negotiated) |n| return n.sharing_reconcile else |_| return false;
+}
+
+/// End a session on the agent BY SESSION ID (the session-scoped equivalent of
+/// the channel-scoped pane `CLOSE`): terminate + free the remote session even
+/// when no local pane is attached to it (the chooser's "Kill" of a browsed
+/// session). Sends `CLOSE_SESSION{session_id}` and awaits
+/// `CLOSE_SESSION_RESULT{ok, found}` on a fresh request channel (same-channel
+/// RPC, mirrors `requestSessions`/`relaunch`), bounded by `timeout_ns`. Returns
+/// the agent's `ok` (true ⇒ the session was closed). Returns `error.Unsupported`
+/// when the peer never advertised the capability (gate the opcode: never send it
+/// to a peer that can't decode it).
+pub fn closeSession(self: *Connection, session_id: []const u8, timeout_ns: u64) !bool {
+    if (!self.supportsCloseSession()) return error.Unsupported;
+
+    const req_channel = std.crypto.random.int(u128);
+    const json = try protocol.encodeJson(self.alloc, protocol.CloseSession{
+        .session_id = session_id,
+    });
+    defer self.alloc.free(json);
+
+    const rpc = try self.rpcCall(req_channel, .close_session, .close_session_result, json, timeout_ns, null);
+    defer self.alloc.free(rpc.payload);
+
+    var parsed = protocol.parseJson(protocol.CloseSessionResult, self.alloc, rpc.payload) catch
+        return error.MalformedReply;
+    defer parsed.deinit();
+    return parsed.value.ok;
+}
+
+/// Fire-and-forget `CLOSE_SESSION`: same request as `closeSession`, but it
+/// does NOT register an RPC slot and does not wait for the reply (the agent's
+/// `CLOSE_SESSION_RESULT` lands on a channel nobody claimed and is dropped).
+///
+/// For callers whose success does not depend on the answer, and who must not
+/// pay for it. The T230 `restore` path is exactly that: it retires the dead
+/// tombstone it is replacing as housekeeping, on the pane's IO thread, in the
+/// middle of bringing a fresh shell up for a user who is watching. A bounded
+/// RPC there costs the whole timeout on any hiccup — measured at 1.5 s per
+/// pane on box — to learn something it would do nothing about.
+pub fn closeSessionNoWait(self: *Connection, session_id: []const u8) !void {
+    if (!self.supportsCloseSession()) return error.Unsupported;
+
+    const json = try protocol.encodeJson(self.alloc, protocol.CloseSession{
+        .session_id = session_id,
+    });
+    defer self.alloc.free(json);
+    try self.writeControl(.close_session, std.crypto.random.int(u128), json);
+}
+
+/// Close a pane's session (§3.3): send `CLOSE` (terminate + free the remote
+/// session), then deregister and free the pane locally. The caller MUST have
+/// stopped its consumer from draining `pane.ring` first (teardown order §3.4).
+/// Closing is best-effort on the wire (a dead link drops the frame); the local
+/// teardown always completes.
+pub fn closeChannel(self: *Connection, pane: *Pane) void {
+    self.writeControl(.close, pane.id, "") catch {};
+    self.teardownPane(pane);
+}
+
+/// Detach a pane (§3.3 / `Exec.deinit` analogue): send `DETACH` (stop streaming
+/// but KEEP the remote session alive for a later re-attach), then deregister and
+/// free the pane locally. Same teardown-order precondition as `closeChannel`.
+pub fn detachChannel(self: *Connection, pane: *Pane) void {
+    self.writeControl(.detach, pane.id, "") catch {};
+    self.teardownPane(pane);
+}
+
+/// Frame `bytes` as DATA with the pane's monotonic outbound `byte_offset` (§4.2)
+/// and enqueue it on the data stream. The offset advances by `bytes.len` so the
+/// agent can resync the client→agent stream. Safe to call from the pane's IO
+/// thread (the only writer of `pane.out_offset`).
+///
+/// Fails with `error.WriteQueueFull` when the agent has stopped reading and
+/// the outbound queue is at its bound (T3028). The offset advances only once
+/// the frame is queued, so a refused write leaves no hole in the stream.
+pub fn writeInput(self: *Connection, pane: *Pane, bytes: []const u8) !void {
+    const offset = pane.out_offset.value;
+    try self.writeData(pane.id, offset, bytes);
+    _ = pane.out_offset.advance(bytes.len);
+}
+
+/// Emit `FLOW{resume}` for `channel` (§3.4 consumer-side counterpart to the
+/// producer-side `FLOW{pause}`). The pane's IO thread calls this once its
+/// inbound ring drain crosses back under the low-water mark (the
+/// `inbound_ring.PopResult.send_resume` edge), telling the agent it may resume
+/// draining that session's PTY. The target channel is carried in the FLOW
+/// payload; the frame itself rides the control channel (§4.2). Best-effort: a
+/// dead link silently drops it (the resync re-establishes flow on reconnect).
+pub fn sendFlowResume(self: *Connection, channel: u128) !void {
+    const flow: protocol.Flow = .{ .channel = channel, .op = .@"resume" };
+    var buf: [protocol.Flow.encoded_len]u8 = undefined;
+    _ = flow.encodeInto(&buf);
+    try self.writeControl(.flow, protocol.control_channel, &buf);
+}
+
+/// Emit `RESIZE{rows, cols, px_w, px_h}` for `pane`'s channel (§3.3/§6.5). The
+/// pane's IO thread calls this on a grid/screen size change; the agent applies
+/// it to the remote PTY (TIOCSWINSZ / ConPTY). Best-effort on a dead link.
+pub fn sendResize(
+    self: *Connection,
+    pane: *Pane,
+    rows: u16,
+    cols: u16,
+    px_w: u16,
+    px_h: u16,
+) !void {
+    const resize: protocol.Resize = .{
+        .rows = rows,
+        .cols = cols,
+        .px_w = px_w,
+        .px_h = px_h,
+    };
+    const json = try protocol.encodeJson(self.alloc, resize);
+    defer self.alloc.free(json);
+    try self.writeControl(.resize, pane.id, json);
+}
+
+/// Insert `pane` into the `panes` map under `panes_mutex`, adopting any
+/// stream position accumulated for its channel before it existed (T804).
+///
+/// The fold happens under the SAME lock the data reader takes, which is what
+/// makes it airtight: a frame that lands between the pane's construction and
+/// this call is either recorded in `early_stream_pos` before we read it, or
+/// finds the pane already tracked. Doing it at the construction site instead
+/// would leave exactly that window open.
+fn trackPane(self: *Connection, pane: *Pane) !void {
+    self.panes_mutex.lock();
+    defer self.panes_mutex.unlock();
+    try self.panes.put(self.alloc, pane.id, pane);
+    if (self.early_stream_pos.fetchRemove(pane.id)) |kv| {
+        // `@max`, never a plain store: `resume_at` is the position this
+        // attach was HONORED at, and a raced-in frame from a stream the
+        // clamp rejected must not pull the pane backwards into it.
+        const seeded = pane.stream_pos.load(.monotonic);
+        if (kv.value > seeded) pane.stream_pos.store(kv.value, .release);
     }
+}
 
-    /// What a by-type (OPEN/ATTACH) request tells `deliverRpcReply` about
-    /// itself so that a LATE reply to it is recognised (T3254). `req_id` must
-    /// be the id already written into `payload` (null when the agent does not
-    /// echo); `session_id` is the session an ATTACH names.
-    const ByTypeCorrelation = struct {
-        req_id: ?u64 = null,
-        session_id: ?[]const u8 = null,
+/// Does a live pane on THIS connection already show `session_id` (T4373)?
+///
+/// Asked before an ATTACH. The agent hands a re-bound session back on its
+/// own channel and tells the previous holder only when that holder is a
+/// DIFFERENT connection (T1506), so a second ATTACH of a session this
+/// connection already shows would take it from a pane of our own with
+/// nothing said on either side. The caller decides what to do instead;
+/// this module only answers.
+pub fn hasLivePaneFor(self: *Connection, session_id: []const u8) bool {
+    if (session_id.len == 0) return false;
+    self.panes_mutex.lock();
+    defer self.panes_mutex.unlock();
+    var it = self.panes.valueIterator();
+    while (it.next()) |p| {
+        if (std.mem.eql(u8, p.*.session_id, session_id)) return true;
+    }
+    return false;
+}
+
+/// Drop a channel's pre-pane stream position (an attach that never produced
+/// a tracked pane). Caller must NOT hold `panes_mutex`.
+fn dropEarlyStreamPos(self: *Connection, id: u128) void {
+    self.panes_mutex.lock();
+    defer self.panes_mutex.unlock();
+    _ = self.early_stream_pos.remove(id);
+}
+
+/// Common local teardown for `closeChannel`/`detachChannel`: remove the pane
+/// from the resync map, deregister its channel under the table lock (after which
+/// no `pushTo` can touch the ring), then free the ring, session id, and pane.
+fn teardownPane(self: *Connection, pane: *Pane) void {
+    self.panes_mutex.lock();
+    _ = self.panes.remove(pane.id);
+    self.panes_mutex.unlock();
+
+    // Deregister under the table lock: any in-flight `pushTo` has finished and no
+    // new one can find the channel, so the ring is safe to free (§3.4 invariant).
+    self.deregisterChannel(pane.id);
+    self.freePaneOwned(pane);
+}
+
+/// Free everything a `Pane` owns — its heap ring storage, session id, tty and
+/// the pane itself. The caller is responsible for having removed it from
+/// `panes` and deregistered its channel first; this only frees.
+///
+/// The ONE place that knows a pane's free list, so the two teardown paths
+/// (`teardownPane` for a closed/detached session, `destroy` for panes still
+/// tracked when the connection goes away) cannot drift apart — which they had
+/// (T811). Requires a heap-allocated `ring`, the only kind `trackPane` ever
+/// sees in production.
+fn freePaneOwned(self: *Connection, pane: *Pane) void {
+    pane.ring.deinit(self.alloc);
+    self.alloc.destroy(pane.ring);
+    self.alloc.free(pane.session_id);
+    if (pane.tty) |t| self.alloc.free(t);
+    self.alloc.destroy(pane);
+}
+
+/// The result of an `rpcCall`: the duped reply payload (caller frees) plus the
+/// channel the reply actually arrived on (the agent-authoritative session channel
+/// for OPEN/ATTACH; equal to the request channel otherwise).
+/// `type` is the frame that satisfied the call — equal to `want` except for
+/// a refused OPEN, which answers `.open_failed` (T469).
+const RpcResult = struct { payload: []u8, channel: u128, type: protocol.FrameType };
+
+/// Issue a control-channel RPC and block until the matching reply (`want`)
+/// arrives, or the link closes. Parks a stack-owned `PendingRpc` and waits on its
+/// event.
+///
+/// Correlation (§4.2): OPEN/ATTACH replies are **channel-authoritative** — the
+/// agent mints its own session channel and sends OPENED/ATTACHED on it, so the
+/// reply does NOT come back on `channel`. For those we register a single
+/// by-reply-type slot (`pending_opened`/`pending_attached`) that
+/// `deliverRpcReply` matches by reply type and stamps with the agent's channel.
+/// Every other RPC correlates by the request `channel` via `pending` (the
+/// same-channel case, used by the loopback mock agents). On return,
+/// `RpcResult.channel` is the channel the caller should adopt.
+/// `timeout_ns` bounds how long we park on the reply (null ⇒ wait forever).
+/// A timeout returns `error.Timeout`; the slot is removed by the trailing
+/// `defer` exactly as on the success path, so a late reply is safely dropped.
+/// `canceller` (optional) lets another thread abort this call early via
+/// `cancelRpcsFor` — `error.Cancelled` — used by surface teardown so a
+/// parked OPEN/ATTACH never wedges the join of the pane's IO thread.
+fn rpcCall(
+    self: *Connection,
+    channel: u128,
+    req: protocol.FrameType,
+    want: protocol.FrameType,
+    payload: []const u8,
+    timeout_ns: ?u64,
+    canceller: ?*const RpcCanceller,
+) !RpcResult {
+    return self.rpcCallCorrelated(channel, req, want, payload, timeout_ns, canceller, .{});
+}
+
+/// What a by-type (OPEN/ATTACH) request tells `deliverRpcReply` about
+/// itself so that a LATE reply to it is recognised (T3254). `req_id` must
+/// be the id already written into `payload` (null when the agent does not
+/// echo); `session_id` is the session an ATTACH names.
+const ByTypeCorrelation = struct {
+    req_id: ?u64 = null,
+    session_id: ?[]const u8 = null,
+};
+
+fn rpcCallCorrelated(
+    self: *Connection,
+    channel: u128,
+    req: protocol.FrameType,
+    want: protocol.FrameType,
+    payload: []const u8,
+    timeout_ns: ?u64,
+    canceller: ?*const RpcCanceller,
+    corr: ByTypeCorrelation,
+) !RpcResult {
+    // Every RPC's reply type must be DECLARED as one (T403). This is the
+    // half of the guard that bites when somebody adds an RPC and forgets
+    // the reply side: the control reader dispatches from
+    // `protocol.isRpcReply`, so an undeclared reply is silently ignored
+    // there and the caller here waits out its whole timeout — the T96
+    // shape, which read like a hang in the agent and was a missing arm in
+    // the client. Asserting at the REQUEST end turns that into a loud
+    // failure on the first call in any lane, instead of a stall nobody
+    // sees until they time a real round trip on a box.
+    assert(protocol.isRpcReply(want));
+
+    var slot: PendingRpc = .{
+        .want = want,
+        .reply_channel = channel,
+        .canceller = canceller,
+        .req_id = corr.req_id,
+        .session_id = corr.session_id,
     };
 
-    fn rpcCallCorrelated(
-        self: *Connection,
-        channel: u128,
-        req: protocol.FrameType,
-        want: protocol.FrameType,
-        payload: []const u8,
-        timeout_ns: ?u64,
-        canceller: ?*const RpcCanceller,
-        corr: ByTypeCorrelation,
-    ) !RpcResult {
-        // Every RPC's reply type must be DECLARED as one (T403). This is the
-        // half of the guard that bites when somebody adds an RPC and forgets
-        // the reply side: the control reader dispatches from
-        // `protocol.isRpcReply`, so an undeclared reply is silently ignored
-        // there and the caller here waits out its whole timeout — the T96
-        // shape, which read like a hang in the agent and was a missing arm in
-        // the client. Asserting at the REQUEST end turns that into a loud
-        // failure on the first call in any lane, instead of a stall nobody
-        // sees until they time a real round trip on a box.
-        assert(protocol.isRpcReply(want));
+    // Fail fast if our owner was already cancelled (the surface is being
+    // freed) so we don't queue behind another pane's in-flight by-type RPC
+    // on `open_rpc_mutex` below just to be cancelled afterward.
+    if (canceller) |c| if (c.isCancelled()) return error.Cancelled;
 
-        var slot: PendingRpc = .{
-            .want = want,
-            .reply_channel = channel,
-            .canceller = canceller,
-            .req_id = corr.req_id,
-            .session_id = corr.session_id,
-        };
+    // OPEN/ATTACH correlate by reply type (the agent picks the reply channel);
+    // all other RPCs correlate by the request channel.
+    const by_type = want == .opened or want == .attached;
 
-        // Fail fast if our owner was already cancelled (the surface is being
-        // freed) so we don't queue behind another pane's in-flight by-type RPC
-        // on `open_rpc_mutex` below just to be cancelled afterward.
-        if (canceller) |c| if (c.isCancelled()) return error.Cancelled;
+    // Serialize by-type RPCs so the single `pending_opened`/`pending_attached`
+    // slot is never contended. Rapid splits/tabs/windows on a remote machine
+    // fire several OPENs concurrently (each pane on its own IO thread); they
+    // now queue here and each completes in turn instead of the loser failing
+    // with `error.RpcInFlight`. Acquired OUTSIDE `rpc_mutex` (see field doc).
+    if (by_type) self.open_rpc_mutex.lock();
+    defer if (by_type) self.open_rpc_mutex.unlock();
 
-        // OPEN/ATTACH correlate by reply type (the agent picks the reply channel);
-        // all other RPCs correlate by the request channel.
-        const by_type = want == .opened or want == .attached;
-
-        // Serialize by-type RPCs so the single `pending_opened`/`pending_attached`
-        // slot is never contended. Rapid splits/tabs/windows on a remote machine
-        // fire several OPENs concurrently (each pane on its own IO thread); they
-        // now queue here and each completes in turn instead of the loser failing
-        // with `error.RpcInFlight`. Acquired OUTSIDE `rpc_mutex` (see field doc).
-        if (by_type) self.open_rpc_mutex.lock();
-        defer if (by_type) self.open_rpc_mutex.unlock();
-
-        self.rpc_mutex.lock();
-        if (self.rpc_closed) {
-            // Already shutting down: don't park (we'd hang — `failPendingRpcs` has
-            // run). Fail fast under the same lock that gates registration.
+    self.rpc_mutex.lock();
+    if (self.rpc_closed) {
+        // Already shutting down: don't park (we'd hang — `failPendingRpcs` has
+        // run). Fail fast under the same lock that gates registration.
+        self.rpc_mutex.unlock();
+        return error.ConnectionClosed;
+    }
+    if (by_type) {
+        // `open_rpc_mutex` guarantees exclusivity here, so the slot is free.
+        // (Assert rather than fail: a non-null slot would be a serialization
+        // bug, not a recoverable in-flight collision.)
+        assert(if (want == .opened) self.pending_opened == null else self.pending_attached == null);
+        if (want == .opened) self.pending_opened = &slot else self.pending_attached = &slot;
+    } else {
+        if (self.pending.contains(channel)) {
             self.rpc_mutex.unlock();
-            return error.ConnectionClosed;
+            return error.RpcInFlight;
         }
+        self.pending.put(self.alloc, channel, &slot) catch |e| {
+            self.rpc_mutex.unlock();
+            return e;
+        };
+    }
+    self.rpc_mutex.unlock();
+    // From here, always remove our slot before returning. For a by-type
+    // slot that also records, atomically with the removal, whether the
+    // agent still owes this request an answer (T3254).
+    defer {
+        self.rpc_mutex.lock();
         if (by_type) {
-            // `open_rpc_mutex` guarantees exclusivity here, so the slot is free.
-            // (Assert rather than fail: a non-null slot would be a serialization
-            // bug, not a recoverable in-flight collision.)
-            assert(if (want == .opened) self.pending_opened == null else self.pending_attached == null);
-            if (want == .opened) self.pending_opened = &slot else self.pending_attached = &slot;
+            self.releaseByTypeSlotLocked(&slot);
         } else {
-            if (self.pending.contains(channel)) {
-                self.rpc_mutex.unlock();
-                return error.RpcInFlight;
-            }
-            self.pending.put(self.alloc, channel, &slot) catch |e| {
-                self.rpc_mutex.unlock();
-                return e;
-            };
+            _ = self.pending.remove(channel);
         }
         self.rpc_mutex.unlock();
-        // From here, always remove our slot before returning. For a by-type
-        // slot that also records, atomically with the removal, whether the
-        // agent still owes this request an answer (T3254).
-        defer {
+    }
+
+    // Re-check cancellation now that the slot is registered. This closes the
+    // register-vs-cancel race: `cancelRpcsFor` walks the slots under
+    // `rpc_mutex`, so either it ran BEFORE our registration (then the flag —
+    // stored before the walk — is visible here and we bail) or it runs after
+    // (then it finds our slot and sets `done`). Either way we never park
+    // uncancellably. The trailing `defer` removes the slot.
+    if (canceller) |c| if (c.isCancelled()) return error.Cancelled;
+
+    try self.writeControl(req, channel, payload);
+    slot.sent = true;
+    if (timeout_ns) |ns| {
+        slot.done.timedWait(ns) catch {
+            // The agent never replied in time (e.g. the remote command
+            // failed to spawn, so no OPENED is coming). Fail rather than
+            // wedge the caller.
+            //
+            // Decide that under `rpc_mutex`, because the reply can land
+            // between the wait expiring and here. If it did, it is ours:
+            // take it (dropping it would leak the duped payload and, for a
+            // by-type slot, throw away the session the agent just bound).
+            // If it did not, release the slot NOW, in the same critical
+            // section, so a reply arriving next is recognised as the late
+            // answer to THIS request rather than as the next pane's
+            // (T3254).
             self.rpc_mutex.lock();
-            if (by_type) {
-                self.releaseByTypeSlotLocked(&slot);
-            } else {
-                _ = self.pending.remove(channel);
-            }
+            const answered = slot.answered;
+            if (!answered and by_type) self.releaseByTypeSlotLocked(&slot);
             self.rpc_mutex.unlock();
-        }
-
-        // Re-check cancellation now that the slot is registered. This closes the
-        // register-vs-cancel race: `cancelRpcsFor` walks the slots under
-        // `rpc_mutex`, so either it ran BEFORE our registration (then the flag —
-        // stored before the walk — is visible here and we bail) or it runs after
-        // (then it finds our slot and sets `done`). Either way we never park
-        // uncancellably. The trailing `defer` removes the slot.
-        if (canceller) |c| if (c.isCancelled()) return error.Cancelled;
-
-        try self.writeControl(req, channel, payload);
-        slot.sent = true;
-        if (timeout_ns) |ns| {
-            slot.done.timedWait(ns) catch {
-                // The agent never replied in time (e.g. the remote command
-                // failed to spawn, so no OPENED is coming). Fail rather than
-                // wedge the caller.
-                //
-                // Decide that under `rpc_mutex`, because the reply can land
-                // between the wait expiring and here. If it did, it is ours:
-                // take it (dropping it would leak the duped payload and, for a
-                // by-type slot, throw away the session the agent just bound).
-                // If it did not, release the slot NOW, in the same critical
-                // section, so a reply arriving next is recognised as the late
-                // answer to THIS request rather than as the next pane's
-                // (T3254).
-                self.rpc_mutex.lock();
-                const answered = slot.answered;
-                if (!answered and by_type) self.releaseByTypeSlotLocked(&slot);
-                self.rpc_mutex.unlock();
-                if (!answered) return error.Timeout;
-                // `fillSlotLocked` publishes the result under the lock and
-                // sets the event straight after releasing it.
-                slot.done.wait();
-            };
-        } else {
+            if (!answered) return error.Timeout;
+            // `fillSlotLocked` publishes the result under the lock and
+            // sets the event straight after releasing it.
             slot.done.wait();
-        }
-        const owned = try slot.result; // []u8 (caller-owned) or a PendingError
-        return .{ .payload = owned, .channel = slot.reply_channel, .type = slot.reply_type };
-    }
-
-    /// True iff `got` is a legitimate terminal reply for a slot waiting on
-    /// `want`. Normally that is only the same type; the exceptions are the two
-    /// NEGATIVE replies — `open_failed` answers an `.opened` slot (T469) and
-    /// `attach_failed` answers an `.attached` slot (T657).
-    ///
-    /// They are replies, not wrong-type frames, and the distinction is the
-    /// whole point: routed through `WrongReply` the caller would learn the
-    /// request failed but never why, which is the blank pane these tasks exist
-    /// to remove.
-    fn acceptsReply(want: protocol.FrameType, got: protocol.FrameType) bool {
-        if (want == got) return true;
-        if (want == .opened and got == .open_failed) return true;
-        return want == .attached and got == .attach_failed;
-    }
-
-    /// Deliver a reply frame to a parked RPC caller. Called by the control reader's
-    /// internal handler. Correlation order (§4.2):
-    ///   1. By the reply's `Frame.channel` via `pending` (same-channel RPCs — the
-    ///      loopback mock agents echo OPENED/ATTACHED on the request channel).
-    ///   2. If that misses and the frame is OPENED/ATTACHED, by reply *type* via the
-    ///      single by-type slot — this is the **channel-authoritative** real-agent
-    ///      path: the agent minted its own session channel and replied on it. We
-    ///      stamp the agent's channel into `slot.reply_channel` so the caller adopts
-    ///      it as the pane's data channel.
-    /// Dupes the payload into the slot (the caller frees it), or stores `WrongReply`
-    /// on a type mismatch, then sets the slot's event. Returns true if it consumed a
-    /// waiter.
-    fn deliverRpcReply(self: *Connection, frame: protocol.Frame) bool {
-        // Which by-type slot this frame could answer, if it is an OPEN/ATTACH
-        // reply at all. A refusal is the request's answer, so it goes to the
-        // same slot (T469 / T657).
-        const by_type_want: ?protocol.FrameType = switch (frame.type) {
-            .opened, .open_failed => .opened,
-            .attached, .attach_failed => .attached,
-            else => null,
         };
-        // Read the reply's correlation id (and whether it bound a session)
-        // BEFORE taking the lock: it is a JSON parse.
-        const peek: ReplyPeek = if (by_type_want != null) ReplyPeek.of(self.alloc, frame) else .{};
+    } else {
+        slot.done.wait();
+    }
+    const owned = try slot.result; // []u8 (caller-owned) or a PendingError
+    return .{ .payload = owned, .channel = slot.reply_channel, .type = slot.reply_type };
+}
 
-        self.rpc_mutex.lock();
-        // 1. By the reply's `Frame.channel` via `pending` (same-channel RPCs —
-        //    the loopback mock agents echo OPENED/ATTACHED on the request
-        //    channel). Unchanged by T3254: a same-channel reply cannot be late
-        //    for anybody else, because every request mints its own channel.
-        if (self.pending.get(frame.channel)) |slot| {
+/// True iff `got` is a legitimate terminal reply for a slot waiting on
+/// `want`. Normally that is only the same type; the exceptions are the two
+/// NEGATIVE replies — `open_failed` answers an `.opened` slot (T469) and
+/// `attach_failed` answers an `.attached` slot (T657).
+///
+/// They are replies, not wrong-type frames, and the distinction is the
+/// whole point: routed through `WrongReply` the caller would learn the
+/// request failed but never why, which is the blank pane these tasks exist
+/// to remove.
+fn acceptsReply(want: protocol.FrameType, got: protocol.FrameType) bool {
+    if (want == got) return true;
+    if (want == .opened and got == .open_failed) return true;
+    return want == .attached and got == .attach_failed;
+}
+
+/// Deliver a reply frame to a parked RPC caller. Called by the control reader's
+/// internal handler. Correlation order (§4.2):
+///   1. By the reply's `Frame.channel` via `pending` (same-channel RPCs — the
+///      loopback mock agents echo OPENED/ATTACHED on the request channel).
+///   2. If that misses and the frame is OPENED/ATTACHED, by reply *type* via the
+///      single by-type slot — this is the **channel-authoritative** real-agent
+///      path: the agent minted its own session channel and replied on it. We
+///      stamp the agent's channel into `slot.reply_channel` so the caller adopts
+///      it as the pane's data channel.
+/// Dupes the payload into the slot (the caller frees it), or stores `WrongReply`
+/// on a type mismatch, then sets the slot's event. Returns true if it consumed a
+/// waiter.
+fn deliverRpcReply(self: *Connection, frame: protocol.Frame) bool {
+    // Which by-type slot this frame could answer, if it is an OPEN/ATTACH
+    // reply at all. A refusal is the request's answer, so it goes to the
+    // same slot (T469 / T657).
+    const by_type_want: ?protocol.FrameType = switch (frame.type) {
+        .opened, .open_failed => .opened,
+        .attached, .attach_failed => .attached,
+        else => null,
+    };
+    // Read the reply's correlation id (and whether it bound a session)
+    // BEFORE taking the lock: it is a JSON parse.
+    const peek: ReplyPeek = if (by_type_want != null) ReplyPeek.of(self.alloc, frame) else .{};
+
+    self.rpc_mutex.lock();
+    // 1. By the reply's `Frame.channel` via `pending` (same-channel RPCs —
+    //    the loopback mock agents echo OPENED/ATTACHED on the request
+    //    channel). Unchanged by T3254: a same-channel reply cannot be late
+    //    for anybody else, because every request mints its own channel.
+    if (self.pending.get(frame.channel)) |slot| {
+        self.fillSlotLocked(slot, frame);
+        return true;
+    }
+    const want = by_type_want orelse {
+        self.rpc_mutex.unlock();
+        return false;
+    };
+
+    // 2. The channel-authoritative real-agent path. The agent chose
+    //    `frame.channel`, so the reply cannot be matched by channel; match
+    //    it to its REQUEST instead (T3254). Before this it was matched by
+    //    type alone, so a reply that arrived after its request had timed
+    //    out was handed to the next request of that type, which adopted
+    //    the wrong session.
+    const current: ?*PendingRpc = if (want == .opened) self.pending_opened else self.pending_attached;
+    var stray_session: ?[]const u8 = null;
+    var stray_entry: AbandonedRpc = undefined;
+    const owner: ?*PendingRpc = owner: {
+        if (peek.req_id) |id| {
+            // The agent echoed an id: it names exactly one request.
+            if (current) |s| if (optEql(s.req_id, id) and !s.answered) break :owner s;
+            if (self.takeAbandonedLocked(want, id)) |e| {
+                stray_entry = e;
+                stray_session = stray_entry.sessionId();
+            }
+            break :owner null;
+        }
+        // No id (an agent that does not echo): replies come back in
+        // request order, so one owed by a request given up on EARLIER is
+        // this one.
+        if (self.takeAbandonedLocked(want, null)) |e| {
+            stray_entry = e;
+            stray_session = stray_entry.sessionId();
+            break :owner null;
+        }
+        if (self.abandoned_uncounted[abandonedIndex(want)] > 0) {
+            self.abandoned_uncounted[abandonedIndex(want)] -= 1;
+            break :owner null;
+        }
+        if (current) |s| if (!s.answered) break :owner s;
+        break :owner null;
+    };
+
+    if (owner) |slot| {
+        if (!slot.done.isSet()) {
+            // Stamp the agent's channel so the caller adopts it as the
+            // pane's data channel.
+            slot.reply_channel = frame.channel;
             self.fillSlotLocked(slot, frame);
             return true;
         }
-        const want = by_type_want orelse {
-            self.rpc_mutex.unlock();
-            return false;
-        };
-
-        // 2. The channel-authoritative real-agent path. The agent chose
-        //    `frame.channel`, so the reply cannot be matched by channel; match
-        //    it to its REQUEST instead (T3254). Before this it was matched by
-        //    type alone, so a reply that arrived after its request had timed
-        //    out was handed to the next request of that type, which adopted
-        //    the wrong session.
-        const current: ?*PendingRpc = if (want == .opened) self.pending_opened else self.pending_attached;
-        var stray_session: ?[]const u8 = null;
-        var stray_entry: AbandonedRpc = undefined;
-        const owner: ?*PendingRpc = owner: {
-            if (peek.req_id) |id| {
-                // The agent echoed an id: it names exactly one request.
-                if (current) |s| if (optEql(s.req_id, id) and !s.answered) break :owner s;
-                if (self.takeAbandonedLocked(want, id)) |e| {
-                    stray_entry = e;
-                    stray_session = stray_entry.sessionId();
-                }
-                break :owner null;
-            }
-            // No id (an agent that does not echo): replies come back in
-            // request order, so one owed by a request given up on EARLIER is
-            // this one.
-            if (self.takeAbandonedLocked(want, null)) |e| {
-                stray_entry = e;
-                stray_session = stray_entry.sessionId();
-                break :owner null;
-            }
-            if (self.abandoned_uncounted[abandonedIndex(want)] > 0) {
-                self.abandoned_uncounted[abandonedIndex(want)] -= 1;
-                break :owner null;
-            }
-            if (current) |s| if (!s.answered) break :owner s;
-            break :owner null;
-        };
-
-        if (owner) |slot| {
-            if (!slot.done.isSet()) {
-                // Stamp the agent's channel so the caller adopts it as the
-                // pane's data channel.
-                slot.reply_channel = frame.channel;
-                self.fillSlotLocked(slot, frame);
-                return true;
-            }
-            // Its request was cancelled (the pane is being torn down) before
-            // the answer came: this IS that answer, so nothing further is owed,
-            // but nobody will adopt what it bound.
-            slot.answered = true;
-            stray_session = slot.session_id;
-        }
-
-        // A stray: the answer to a request nobody is waiting on any more.
-        _ = self.stray_replies.fetchAdd(1, .monotonic);
-        // Undo what it bound, or the agent keeps streaming a session to a
-        // channel no pane reads and reports it as attached, which a later
-        // restore probe reads as "held by a live window" and skips. Enqueued
-        // under `rpc_mutex`, so no ATTACH can register-and-send in between and
-        // have this DETACH land after it.
-        if (self.strayNeedsDetachLocked(frame, peek, stray_session)) {
-            self.writeControl(.detach, frame.channel, "") catch {};
-            _ = self.stray_detaches.fetchAdd(1, .monotonic);
-        }
-        self.rpc_mutex.unlock();
-        return true;
-    }
-
-    /// The parts of an OPEN/ATTACH reply `deliverRpcReply` needs before it
-    /// knows whose reply it is (T3254). Every field degrades to "unknown": a
-    /// payload that does not parse is a reply with no id that bound nothing.
-    const ReplyPeek = struct {
-        req_id: ?u64 = null,
-        /// The reply bound a live session to this connection (OPENED, or an
-        /// ATTACHED with `status == .alive`).
-        bound: bool = false,
-
-        fn of(alloc: Allocator, frame: protocol.Frame) ReplyPeek {
-            const Shape = struct {
-                req_id: ?u64 = null,
-                status: ?protocol.Attached.AttachStatus = null,
-            };
-            const p = protocol.parseJson(Shape, alloc, frame.payload) catch return .{};
-            defer p.deinit();
-            return .{
-                .req_id = p.value.req_id,
-                .bound = switch (frame.type) {
-                    .opened => true,
-                    .attached => p.value.status == .alive,
-                    else => false,
-                },
-            };
-        }
-    };
-
-    /// Fill `slot` from `frame` and wake its caller. Called with `rpc_mutex`
-    /// held; RELEASES it (the event is set after the unlock, as before).
-    fn fillSlotLocked(self: *Connection, slot: *PendingRpc, frame: protocol.Frame) void {
-        // Fill the result under the lock so it is published before `done.set()`.
-        slot.reply_type = frame.type;
+        // Its request was cancelled (the pane is being torn down) before
+        // the answer came: this IS that answer, so nothing further is owed,
+        // but nobody will adopt what it bound.
         slot.answered = true;
-        if (!acceptsReply(slot.want, frame.type)) {
-            slot.result = error.WrongReply;
-        } else if (self.alloc.dupe(u8, frame.payload)) |owned| {
-            slot.result = owned;
-        } else |_| {
-            slot.result = error.MalformedReply;
+        stray_session = slot.session_id;
+    }
+
+    // A stray: the answer to a request nobody is waiting on any more.
+    _ = self.stray_replies.fetchAdd(1, .monotonic);
+    // Undo what it bound, or the agent keeps streaming a session to a
+    // channel no pane reads and reports it as attached, which a later
+    // restore probe reads as "held by a live window" and skips. Enqueued
+    // under `rpc_mutex`, so no ATTACH can register-and-send in between and
+    // have this DETACH land after it.
+    if (self.strayNeedsDetachLocked(frame, peek, stray_session)) {
+        self.writeControl(.detach, frame.channel, "") catch {};
+        _ = self.stray_detaches.fetchAdd(1, .monotonic);
+    }
+    self.rpc_mutex.unlock();
+    return true;
+}
+
+/// The parts of an OPEN/ATTACH reply `deliverRpcReply` needs before it
+/// knows whose reply it is (T3254). Every field degrades to "unknown": a
+/// payload that does not parse is a reply with no id that bound nothing.
+const ReplyPeek = struct {
+    req_id: ?u64 = null,
+    /// The reply bound a live session to this connection (OPENED, or an
+    /// ATTACHED with `status == .alive`).
+    bound: bool = false,
+
+    fn of(alloc: Allocator, frame: protocol.Frame) ReplyPeek {
+        const Shape = struct {
+            req_id: ?u64 = null,
+            status: ?protocol.Attached.AttachStatus = null,
+        };
+        const p = protocol.parseJson(Shape, alloc, frame.payload) catch return .{};
+        defer p.deinit();
+        return .{
+            .req_id = p.value.req_id,
+            .bound = switch (frame.type) {
+                .opened => true,
+                .attached => p.value.status == .alive,
+                else => false,
+            },
+        };
+    }
+};
+
+/// Fill `slot` from `frame` and wake its caller. Called with `rpc_mutex`
+/// held; RELEASES it (the event is set after the unlock, as before).
+fn fillSlotLocked(self: *Connection, slot: *PendingRpc, frame: protocol.Frame) void {
+    // Fill the result under the lock so it is published before `done.set()`.
+    slot.reply_type = frame.type;
+    slot.answered = true;
+    if (!acceptsReply(slot.want, frame.type)) {
+        slot.result = error.WrongReply;
+    } else if (self.alloc.dupe(u8, frame.payload)) |owned| {
+        slot.result = owned;
+    } else |_| {
+        slot.result = error.MalformedReply;
+    }
+    const done = &slot.done;
+    self.rpc_mutex.unlock();
+    done.set();
+}
+
+/// Whether a stray reply's session must be DETACHed again. `rpc_mutex` held.
+///
+/// Only a reply that BOUND something needs undoing. An OPENED's channel is
+/// one the agent minted for that request alone, so detaching it can touch
+/// nothing else. An ATTACHED re-binds an existing session, so it is undone
+/// only when we know which session it was and nothing else here wants it:
+/// no ATTACH for the same session is in flight (its answer arrives on the
+/// same channel AFTER this one, and the DETACH would land on top of it),
+/// and no pane on this connection is already reading that channel.
+fn strayNeedsDetachLocked(
+    self: *Connection,
+    frame: protocol.Frame,
+    peek: ReplyPeek,
+    session_id: ?[]const u8,
+) bool {
+    if (!peek.bound) return false;
+    if (frame.channel == protocol.control_channel) return false;
+    if (frame.type == .opened) return true;
+    const sid = session_id orelse return false;
+    if (self.pending_attached) |s| {
+        if (!s.answered) if (s.session_id) |other| {
+            if (std.mem.eql(u8, other, sid)) return false;
+        };
+    }
+    const noop = struct {
+        fn f(_: void, _: *ring.Channel) void {}
+    }.f;
+    return !self.channels.withChannel(frame.channel, {}, noop);
+}
+
+fn abandonedIndex(want: protocol.FrameType) usize {
+    return if (want == .opened) 0 else 1;
+}
+
+/// Remove a by-type slot from its rendezvous and, when the agent still owes
+/// it an answer, remember that (T3254). `rpc_mutex` held. Idempotent: it
+/// runs at the timeout and again in `rpcCall`'s trailing defer.
+fn releaseByTypeSlotLocked(self: *Connection, slot: *PendingRpc) void {
+    if (slot.released) return;
+    slot.released = true;
+    if (slot.want == .opened) {
+        if (self.pending_opened == slot) self.pending_opened = null;
+    } else {
+        if (self.pending_attached == slot) self.pending_attached = null;
+    }
+    // Answered, or never sent: nothing is owed.
+    if (slot.answered or !slot.sent) return;
+    // Without an id to match, the answer can only be recognised by count,
+    // which is sound only if the agent answers every request (see
+    // `agentAnswersEvery`). Otherwise leave it as it always was.
+    if (slot.req_id == null and !self.agentAnswersEvery(slot.want)) return;
+    if (self.abandoned_len == abandoned_cap) {
+        // Full. An id-less request is still counted so the fallback stays
+        // exact; one with an id is simply not remembered, and its reply is
+        // dropped as unknown (still never mis-delivered: its id matches
+        // nobody).
+        if (slot.req_id == null) self.abandoned_uncounted[abandonedIndex(slot.want)] += 1;
+        return;
+    }
+    var e: AbandonedRpc = .{ .want = slot.want, .req_id = slot.req_id };
+    if (slot.session_id) |sid| {
+        if (sid.len > 0 and sid.len <= AbandonedRpc.max_session_id_len) {
+            @memcpy(e.session_buf[0..sid.len], sid);
+            e.session_len = @intCast(sid.len);
         }
-        const done = &slot.done;
-        self.rpc_mutex.unlock();
-        done.set();
     }
+    self.abandoned[self.abandoned_len] = e;
+    self.abandoned_len += 1;
+}
 
-    /// Whether a stray reply's session must be DETACHed again. `rpc_mutex` held.
-    ///
-    /// Only a reply that BOUND something needs undoing. An OPENED's channel is
-    /// one the agent minted for that request alone, so detaching it can touch
-    /// nothing else. An ATTACHED re-binds an existing session, so it is undone
-    /// only when we know which session it was and nothing else here wants it:
-    /// no ATTACH for the same session is in flight (its answer arrives on the
-    /// same channel AFTER this one, and the DETACH would land on top of it),
-    /// and no pane on this connection is already reading that channel.
-    fn strayNeedsDetachLocked(
-        self: *Connection,
-        frame: protocol.Frame,
-        peek: ReplyPeek,
-        session_id: ?[]const u8,
-    ) bool {
-        if (!peek.bound) return false;
-        if (frame.channel == protocol.control_channel) return false;
-        if (frame.type == .opened) return true;
-        const sid = session_id orelse return false;
-        if (self.pending_attached) |s| {
-            if (!s.answered) if (s.session_id) |other| {
-                if (std.mem.eql(u8, other, sid)) return false;
-            };
+/// Take the oldest abandoned request of `want`'s kind that a reply with
+/// `req_id` answers: exactly that id, or (null) the oldest id-less one.
+/// `rpc_mutex` held.
+fn takeAbandonedLocked(self: *Connection, want: protocol.FrameType, req_id: ?u64) ?AbandonedRpc {
+    var i: usize = 0;
+    while (i < self.abandoned_len) : (i += 1) {
+        const e = self.abandoned[i];
+        if (e.want != want) continue;
+        if (!optEql(e.req_id, req_id)) continue;
+        std.mem.copyForwards(
+            AbandonedRpc,
+            self.abandoned[i .. self.abandoned_len - 1],
+            self.abandoned[i + 1 .. self.abandoned_len],
+        );
+        self.abandoned_len -= 1;
+        return e;
+    }
+    return null;
+}
+
+fn optEql(a: ?u64, b: ?u64) bool {
+    if (a) |x| return if (b) |y| x == y else false;
+    return b == null;
+}
+
+/// Fail every still-parked RPC caller registered with `canceller` with
+/// `error.Cancelled`, leaving all other panes' in-flight RPCs on this shared
+/// connection untouched. Safe to call from any thread (typically the GUI
+/// thread tearing down one surface). The canceller must call
+/// `canceller.cancel()` FIRST so an RPC racing its registration observes the
+/// flag (see `rpcCall`); we only set the result + event here — the parked
+/// caller removes its own slot.
+pub fn cancelRpcsFor(self: *Connection, canceller: *const RpcCanceller) void {
+    self.rpc_mutex.lock();
+    defer self.rpc_mutex.unlock();
+    var it = self.pending.valueIterator();
+    while (it.next()) |slot_ptr| cancelSlot(slot_ptr.*, canceller);
+    if (self.pending_opened) |slot| cancelSlot(slot, canceller);
+    if (self.pending_attached) |slot| cancelSlot(slot, canceller);
+}
+
+/// Cancel one parked slot if it belongs to `canceller`. Must be called under
+/// `rpc_mutex` (same publish discipline as `failPendingRpcs`).
+fn cancelSlot(slot: *PendingRpc, canceller: *const RpcCanceller) void {
+    if (slot.canceller != canceller) return;
+    if (slot.done.isSet()) return;
+    slot.result = error.Cancelled;
+    slot.done.set();
+}
+
+/// Fail every still-parked RPC caller with `ConnectionClosed` (called by
+/// `shutdown`). We only set the result + event; the caller removes its own slot.
+fn failPendingRpcs(self: *Connection) void {
+    self.rpc_mutex.lock();
+    // Latch closed so any RPC that registers AFTER this iteration fails fast in
+    // `rpcCall` rather than parking forever (the register-vs-shutdown race).
+    self.rpc_closed = true;
+    var it = self.pending.valueIterator();
+    while (it.next()) |slot_ptr| {
+        const slot = slot_ptr.*;
+        if (!slot.done.isSet()) {
+            slot.result = error.ConnectionClosed;
+            slot.done.set();
         }
-        const noop = struct {
-            fn f(_: void, _: *ring.Channel) void {}
-        }.f;
-        return !self.channels.withChannel(frame.channel, {}, noop);
     }
-
-    fn abandonedIndex(want: protocol.FrameType) usize {
-        return if (want == .opened) 0 else 1;
-    }
-
-    /// Remove a by-type slot from its rendezvous and, when the agent still owes
-    /// it an answer, remember that (T3254). `rpc_mutex` held. Idempotent: it
-    /// runs at the timeout and again in `rpcCall`'s trailing defer.
-    fn releaseByTypeSlotLocked(self: *Connection, slot: *PendingRpc) void {
-        if (slot.released) return;
-        slot.released = true;
-        if (slot.want == .opened) {
-            if (self.pending_opened == slot) self.pending_opened = null;
-        } else {
-            if (self.pending_attached == slot) self.pending_attached = null;
-        }
-        // Answered, or never sent: nothing is owed.
-        if (slot.answered or !slot.sent) return;
-        // Without an id to match, the answer can only be recognised by count,
-        // which is sound only if the agent answers every request (see
-        // `agentAnswersEvery`). Otherwise leave it as it always was.
-        if (slot.req_id == null and !self.agentAnswersEvery(slot.want)) return;
-        if (self.abandoned_len == abandoned_cap) {
-            // Full. An id-less request is still counted so the fallback stays
-            // exact; one with an id is simply not remembered, and its reply is
-            // dropped as unknown (still never mis-delivered: its id matches
-            // nobody).
-            if (slot.req_id == null) self.abandoned_uncounted[abandonedIndex(slot.want)] += 1;
-            return;
-        }
-        var e: AbandonedRpc = .{ .want = slot.want, .req_id = slot.req_id };
-        if (slot.session_id) |sid| {
-            if (sid.len > 0 and sid.len <= AbandonedRpc.max_session_id_len) {
-                @memcpy(e.session_buf[0..sid.len], sid);
-                e.session_len = @intCast(sid.len);
-            }
-        }
-        self.abandoned[self.abandoned_len] = e;
-        self.abandoned_len += 1;
-    }
-
-    /// Take the oldest abandoned request of `want`'s kind that a reply with
-    /// `req_id` answers: exactly that id, or (null) the oldest id-less one.
-    /// `rpc_mutex` held.
-    fn takeAbandonedLocked(self: *Connection, want: protocol.FrameType, req_id: ?u64) ?AbandonedRpc {
-        var i: usize = 0;
-        while (i < self.abandoned_len) : (i += 1) {
-            const e = self.abandoned[i];
-            if (e.want != want) continue;
-            if (!optEql(e.req_id, req_id)) continue;
-            std.mem.copyForwards(
-                AbandonedRpc,
-                self.abandoned[i .. self.abandoned_len - 1],
-                self.abandoned[i + 1 .. self.abandoned_len],
-            );
-            self.abandoned_len -= 1;
-            return e;
-        }
-        return null;
-    }
-
-    fn optEql(a: ?u64, b: ?u64) bool {
-        if (a) |x| return if (b) |y| x == y else false;
-        return b == null;
-    }
-
-    /// Fail every still-parked RPC caller registered with `canceller` with
-    /// `error.Cancelled`, leaving all other panes' in-flight RPCs on this shared
-    /// connection untouched. Safe to call from any thread (typically the GUI
-    /// thread tearing down one surface). The canceller must call
-    /// `canceller.cancel()` FIRST so an RPC racing its registration observes the
-    /// flag (see `rpcCall`); we only set the result + event here — the parked
-    /// caller removes its own slot.
-    pub fn cancelRpcsFor(self: *Connection, canceller: *const RpcCanceller) void {
-        self.rpc_mutex.lock();
-        defer self.rpc_mutex.unlock();
-        var it = self.pending.valueIterator();
-        while (it.next()) |slot_ptr| cancelSlot(slot_ptr.*, canceller);
-        if (self.pending_opened) |slot| cancelSlot(slot, canceller);
-        if (self.pending_attached) |slot| cancelSlot(slot, canceller);
-    }
-
-    /// Cancel one parked slot if it belongs to `canceller`. Must be called under
-    /// `rpc_mutex` (same publish discipline as `failPendingRpcs`).
-    fn cancelSlot(slot: *PendingRpc, canceller: *const RpcCanceller) void {
-        if (slot.canceller != canceller) return;
-        if (slot.done.isSet()) return;
-        slot.result = error.Cancelled;
-        slot.done.set();
-    }
-
-    /// Fail every still-parked RPC caller with `ConnectionClosed` (called by
-    /// `shutdown`). We only set the result + event; the caller removes its own slot.
-    fn failPendingRpcs(self: *Connection) void {
-        self.rpc_mutex.lock();
-        // Latch closed so any RPC that registers AFTER this iteration fails fast in
-        // `rpcCall` rather than parking forever (the register-vs-shutdown race).
-        self.rpc_closed = true;
-        var it = self.pending.valueIterator();
-        while (it.next()) |slot_ptr| {
-            const slot = slot_ptr.*;
+    // Also fail any parked OPEN/ATTACH waiter correlated by reply type.
+    for ([_]?*PendingRpc{ self.pending_opened, self.pending_attached }) |maybe| {
+        if (maybe) |slot| {
             if (!slot.done.isSet()) {
                 slot.result = error.ConnectionClosed;
                 slot.done.set();
             }
         }
-        // Also fail any parked OPEN/ATTACH waiter correlated by reply type.
-        for ([_]?*PendingRpc{ self.pending_opened, self.pending_attached }) |maybe| {
-            if (maybe) |slot| {
-                if (!slot.done.isSet()) {
-                    slot.result = error.ConnectionClosed;
-                    slot.done.set();
-                }
-            }
-        }
-        self.rpc_mutex.unlock();
     }
+    self.rpc_mutex.unlock();
+}
 
-    // --- Writer thread (MPSC drain) ------------------------------------------
+// --- Writer thread (MPSC drain) ------------------------------------------
 
-    /// The single writer thread. Waits on the condition, drains the WHOLE queue
-    /// under the lock into a local batch (matching `blocking_queue.zig`'s
-    /// drain-everything pattern), releases the lock, then for each record assigns
-    /// the next frame seq, encodes with the pinned transfer encoding, and writes
-    /// it to its stream. Exits once `closed` and the queue is empty.
-    fn writerLoop(self: *Connection) void {
-        // Reusable encode buffer (cleared, not freed, between frames) and a local
-        // batch we swap the shared queue into so we hold the lock minimally.
-        var wire: std.ArrayList(u8) = .empty;
-        defer wire.deinit(self.alloc);
-        var batch: std.ArrayList(OutFrame) = .empty;
-        defer batch.deinit(self.alloc);
+/// The single writer thread. Waits on the condition, drains the WHOLE queue
+/// under the lock into a local batch (matching `blocking_queue.zig`'s
+/// drain-everything pattern), releases the lock, then for each record assigns
+/// the next frame seq, encodes with the pinned transfer encoding, and writes
+/// it to its stream. Exits once `closed` and the queue is empty.
+fn writerLoop(self: *Connection) void {
+    // Reusable encode buffer (cleared, not freed, between frames) and a local
+    // batch we swap the shared queue into so we hold the lock minimally.
+    var wire: std.ArrayList(u8) = .empty;
+    defer wire.deinit(self.alloc);
+    var batch: std.ArrayList(OutFrame) = .empty;
+    defer batch.deinit(self.alloc);
 
-        while (true) {
-            self.write_mutex.lock();
-            while (self.write_queue.items.len == 0 and !self.closed) {
-                self.write_cond.wait(&self.write_mutex);
-            }
-            // Take the whole pending queue; swap so the shared one keeps capacity.
-            const pending = self.write_queue;
-            self.write_queue = batch;
-            batch = pending;
-            const done = self.closed and batch.items.len == 0;
-            self.write_mutex.unlock();
+    while (true) {
+        self.write_mutex.lock();
+        while (self.write_queue.items.len == 0 and !self.closed) {
+            self.write_cond.wait(&self.write_mutex);
+        }
+        // Take the whole pending queue; swap so the shared one keeps capacity.
+        const pending = self.write_queue;
+        self.write_queue = batch;
+        batch = pending;
+        const done = self.closed and batch.items.len == 0;
+        self.write_mutex.unlock();
 
-            var batch_bytes: usize = 0;
-            for (batch.items) |f| batch_bytes += f.payload.len;
-            for (batch.items) |f| {
-                // Assign seq at send time (single writer ⇒ seq order == wire order).
-                const frame: protocol.Frame = .{
-                    .type = f.ftype,
-                    .channel = f.channel,
-                    .seq = self.frame_seq.next(),
-                    .payload = f.payload,
-                };
-                wire.clearRetainingCapacity();
-                // Encode; on OOM there's nothing useful to do but drop the frame.
-                protocol.writeFrame(self.alloc, self.encoding, frame, &wire) catch {
-                    self.alloc.free(f.payload);
-                    continue;
-                };
-                const stream = switch (f.stream) {
-                    .control => self.control,
-                    .data => self.data,
-                };
-                // A write error means the channel is dead; stop writing it but keep
-                // draining/freeing so we don't leak. The readers will see EOF too.
-                stream.writeAll(wire.items) catch {};
+        var batch_bytes: usize = 0;
+        for (batch.items) |f| batch_bytes += f.payload.len;
+        for (batch.items) |f| {
+            // Assign seq at send time (single writer ⇒ seq order == wire order).
+            const frame: protocol.Frame = .{
+                .type = f.ftype,
+                .channel = f.channel,
+                .seq = self.frame_seq.next(),
+                .payload = f.payload,
+            };
+            wire.clearRetainingCapacity();
+            // Encode; on OOM there's nothing useful to do but drop the frame.
+            protocol.writeFrame(self.alloc, self.encoding, frame, &wire) catch {
                 self.alloc.free(f.payload);
-            }
-            batch.clearRetainingCapacity();
-            if (batch_bytes > 0) {
-                // The batch is on the wire (or dropped with a dead link): give
-                // its room back. Counted until now, so a writer blocked in
-                // `writeAll` on a wedged peer still holds the queue to its bound.
-                self.write_mutex.lock();
-                self.queued_bytes -|= batch_bytes;
-                if (self.queued_bytes == 0) self.queue_full_logged = false;
-                self.write_mutex.unlock();
-            }
-
-            if (done) break;
-        }
-    }
-
-    // --- Reader threads -------------------------------------------------------
-
-    /// The control reader. First does the handshake: read frames until the peer
-    /// HELLO arrives, parse + negotiate it, store the result, and signal
-    /// `handshake_done`. Then loops, dispatching each control frame to the handler.
-    fn controlReaderLoop(self: *Connection) void {
-        // Once this thread exits — for ANY reason (EOF, transport error, protocol
-        // error, shutdown) — no RPC reply can ever be delivered again: replies
-        // only arrive through this loop and it never restarts on a Connection
-        // (reconnect dials a NEW Connection). So on the way out, fail every
-        // parked RPC caller and latch `rpc_closed` so future callers fail fast
-        // instead of waiting out their full timeout on a dead link. Idempotent
-        // with the same call in `shutdown`.
-        defer self.failPendingRpcs();
-
-        // Latch this thread's id: it is the ONLY thread that dispatches pushed
-        // handlers, so it is the one `drainPush` must never park on (a handler
-        // that unsubscribes its own stream would otherwise wait for itself).
-        self.reader_tid.store(std.Thread.getCurrentId(), .monotonic);
-
-        var reader = protocol.Reader.init(self.alloc, self.encoding);
-        defer reader.deinit();
-        var scratch: [read_buf_size]u8 = undefined;
-
-        // --- Handshake phase: consume frames until we get the peer HELLO. ---
-        handshake: while (!self.handshake_done.isSet()) {
-            // Drain any already-buffered frames before reading more.
-            while (reader.next() catch {
-                self.completeHandshake(error.Incompatible);
-                break :handshake;
-            }) |frame| {
-                if (frame.type != .hello) continue; // ignore pre-HELLO noise
-                self.completeHandshake(self.negotiatePeerHello(frame.payload));
-                break :handshake;
-            }
-            const n = self.control.read(&scratch) catch 0;
-            if (n == 0) {
-                // EOF/closed before a HELLO: fail the handshake and stop.
-                self.completeHandshake(error.Incompatible);
-                return;
-            }
-            reader.push(scratch[0..n]) catch {
-                self.completeHandshake(error.Incompatible);
-                break :handshake;
+                continue;
             };
-        }
-        // If the handshake failed, there is nothing more to route.
-        if (std.meta.isError(self.negotiated)) return;
-
-        // --- Routing phase: internally handle health frames, then dispatch. ---
-        while (true) {
-            while (reader.next() catch {
-                // A protocol error on the control lane is a transport failure, not a
-                // clean shutdown: drive the FSM toward reconnecting (§5.2).
-                self.signalTransportError();
-                return;
-            }) |frame| {
-                // Internal handling first (PONG/PING/DETACHED, §6.4/§5.3); the user
-                // handler is then ALWAYS invoked so callers can observe every frame
-                // (the simpler, consistent policy — internal handling is additive).
-                self.handleControlInternal(frame);
-                // Read the slot under the lock and count the dispatch in the
-                // same critical section (T1638), so `clearControlHandler` can
-                // never return while this call is still running.
-                self.write_mutex.lock();
-                const handler = self.ctrl_handler;
-                const ctx = self.ctrl_handler_ctx;
-                if (handler != null) self.pushEnter(.control);
-                self.write_mutex.unlock();
-                if (handler) |h| {
-                    defer self.pushLeave(.control);
-                    h(ctx, self, frame);
-                }
-            }
-            const n = self.control.read(&scratch) catch {
-                self.signalTransportError();
-                return;
+            const stream = switch (f.stream) {
+                .control => self.control,
+                .data => self.data,
             };
-            if (n == 0) {
-                // EOF on the control lane. If this is a deliberate shutdown the FSM
-                // change is irrelevant (we're tearing down); otherwise it signals a
-                // dropped link (§5.2).
-                self.signalTransportError();
-                return; // EOF
-            }
-            reader.push(scratch[0..n]) catch {
-                self.signalTransportError();
-                return;
-            };
+            // A write error means the channel is dead; stop writing it but keep
+            // draining/freeing so we don't leak. The readers will see EOF too.
+            stream.writeAll(wire.items) catch {};
+            self.alloc.free(f.payload);
         }
-    }
-
-    /// Internal control-frame handling done by the control reader BEFORE the user
-    /// handler (increment 2 + 3). Consumes health/lifecycle semantics additively:
-    ///   - every `protocol.isRpcReply` type → wake the parked RPC caller for that
-    ///     channel (§4.2). Dispatched from that declaration rather than from a
-    ///     per-reply arm, so a new reply is wired the moment it is declared (T403).
-    ///   - `.pong`  → match by hb_seq, sample RTT, reset misses, FSM → connected.
-    ///   - `.ping`  → reply with a `.pong` echoing the timestamp (bidirectional).
-    ///   - `.detached` → record eviction (§5.3) and drive the FSM to DEAD.
-    ///   - `.exit`/`.meta` → signalled onto the pane's inbound ring; `.metrics` and
-    ///     `.session_cpu` → handed to their push handlers.
-    /// Other frame types are ignored here (the user handler still sees them).
-    fn handleControlInternal(self: *Connection, frame: protocol.Frame) void {
-        switch (frame.type) {
-            .sessions => {
-                // Two sources share this frame type, distinguished by channel:
-                //
-                //  * a REPLY to a LIST_SESSIONS RPC, echoed on the REQUEST channel
-                //    (same-channel correlation, like CWD/PROC_SNAPSHOT). Dropped
-                //    if no caller is parked (a late reply after a timeout).
-                //  * a PUSH from `sessions_sub`, sent on the CONTROL channel
-                //    whenever the roster changes.
-                //
-                // Reusing one frame type is deliberate: pushed and polled rosters
-                // are byte-identical, so the client has a single decode path and
-                // the two can never drift apart.
-                if (frame.channel == protocol.control_channel) {
-                    self.write_mutex.lock();
-                    const handler = self.sessions_handler;
-                    const ctx = self.sessions_handler_ctx;
-                    if (handler != null) self.pushEnter(.sessions);
-                    self.write_mutex.unlock();
-                    if (handler) |h| {
-                        defer self.pushLeave(.sessions);
-                        h(ctx, frame.payload);
-                    }
-                    return;
-                }
-                _ = self.deliverRpcReply(frame);
-            },
-            .pong => {
-                const hb = Heartbeat.decode(frame.payload) catch return;
-                self.onPong(hb);
-            },
-            .ping => {
-                const hb = Heartbeat.decode(frame.payload) catch return;
-                // Reply echoing the sender's timestamp; stamp our clock as reply_ms.
-                var buf: [Heartbeat.encoded_len]u8 = undefined;
-                const reply: Heartbeat = .{
-                    .hb_seq = hb.hb_seq,
-                    .send_ms = hb.send_ms,
-                    .reply_ms = self.clock.now(),
-                };
-                _ = reply.encodeInto(&buf);
-                // Best-effort; a write failure surfaces via the reader's EOF path.
-                self.writeControl(.pong, protocol.control_channel, &buf) catch {};
-            },
-            .exit => {
-                // The remote child reaped: the agent frames `EXIT{code,runtime_ms}`
-                // on the per-session control channel, ordered AFTER the session's
-                // final DATA (§6.4). Signal it on the pane's inbound ring so the
-                // Remote backend's drain, running on the pane's IO thread, turns it
-                // into the surface `.child_exited` close — the SAME path local Exec
-                // uses (`Exec.zig` → `Surface.childExited`), so remote panes honor
-                // the same close / `wait-after-command` behavior. The signal is
-                // delivered under the channel-table lock (`withChannel`) so the ring
-                // can't be freed mid-call (§3.4 teardown invariant). An unknown
-                // channel (late/duplicate EXIT after teardown, or hostile id) is
-                // dropped silently — never a crash. Additive: the user `ctrl_handler`
-                // still observes the frame afterward in `controlReaderLoop`.
-                var parsed = protocol.parseJson(protocol.Exit, self.alloc, frame.payload) catch return;
-                defer parsed.deinit();
-                // `lost` (T1793): the session's host died and it is waiting to be
-                // respawned in place. Only an agent we negotiated `holder_lost`
-                // with sends it; the flag is honored only then, so a stray one can
-                // never turn an ordinary exit into a respawn.
-                const lost = parsed.value.lost and self.supportsHolderLost();
-                const ExitSig = struct {
-                    code: i64,
-                    runtime_ms: u64,
-                    lost: bool,
-                    command: ?[]const u8,
-                    fn apply(self_sig: @This(), ch: *ring.Channel) void {
-                        if (self_sig.lost)
-                            ch.signalLost(self_sig.runtime_ms, self_sig.command)
-                        else
-                            ch.signalExit(self_sig.code, self_sig.runtime_ms);
-                    }
-                };
-                _ = self.channels.withChannel(
-                    frame.channel,
-                    ExitSig{
-                        .code = parsed.value.code,
-                        .runtime_ms = parsed.value.runtime_ms,
-                        .lost = lost,
-                        .command = parsed.value.command,
-                    },
-                    ExitSig.apply,
-                );
-            },
-            .meta => {
-                // Session metadata push. Three payloads are routed onto the pane's
-                // inbound ring today — the live foreground pid (wp3 `tcgetpgrp`
-                // sampling), whether anything is running under the shell
-                // (T356), and the working directory when it moves (T1583) —
-                // each signalled under the channel-table lock (the same
-                // `withChannel` discipline as `.exit`: the ring can't be freed
-                // mid-call, and an unknown/late channel is dropped silently).
-                // The pane's IO thread republishes both on the stable Remote
-                // backend for GUI reads. They arrive in SEPARATE frames in
-                // practice (different samplers, pushed on change), but each is
-                // handled independently so a frame carrying both loses neither.
-                // Additive: the user `ctrl_handler` still observes the frame
-                // afterward in `controlReaderLoop`.
-                var parsed = protocol.parseJson(protocol.Meta, self.alloc, frame.payload) catch return;
-                defer parsed.deinit();
-                if (parsed.value.foreground_pid) |fg| {
-                    const FgSig = struct {
-                        pid: i64,
-                        fn apply(self_sig: @This(), ch: *ring.Channel) void {
-                            ch.signalForegroundPid(self_sig.pid);
-                        }
-                    };
-                    _ = self.channels.withChannel(frame.channel, FgSig{ .pid = fg }, FgSig.apply);
-                }
-                if (parsed.value.has_descendants) |has| {
-                    const BusySig = struct {
-                        has: bool,
-                        fn apply(self_sig: @This(), ch: *ring.Channel) void {
-                            ch.signalHasDescendants(self_sig.has);
-                        }
-                    };
-                    _ = self.channels.withChannel(frame.channel, BusySig{ .has = has }, BusySig.apply);
-                }
-                // The session's working directory moved (T1583): the only way a
-                // pane whose shell reports no OSC 7 learns about a `cd`.
-                if (parsed.value.cwd) |cwd| {
-                    const CwdSig = struct {
-                        path: []const u8,
-                        fn apply(self_sig: @This(), ch: *ring.Channel) void {
-                            ch.signalCwd(self_sig.path);
-                        }
-                    };
-                    _ = self.channels.withChannel(frame.channel, CwdSig{ .path = cwd }, CwdSig.apply);
-                }
-            },
-            .detached => {
-                // T1506: on a SESSION channel it means one pane's session was
-                // taken by another viewer, and only that pane is told. The
-                // agent sends it there only when we negotiated `session_taken`;
-                // the check is ours as well, so a peer that sends one anyway
-                // cannot make us misread it. Any payload is accepted: `taken`
-                // is the only reason today and a newer one still means "this
-                // pane no longer has its session".
-                if (frame.channel != protocol.control_channel) {
-                    if (!self.sessionTakenNegotiated()) return;
-                    const Taken = struct {
-                        fn apply(_: @This(), ch: *ring.Channel) void {
-                            ch.signalTaken();
-                        }
-                    };
-                    _ = self.channels.withChannel(frame.channel, Taken{}, Taken.apply);
-                    return;
-                }
-                // Server-initiated eviction of the whole connection (§5.3):
-                // terminal DEAD.
-                self.evicted.store(true, .monotonic);
-                self.withLink(LinkState.onSessionGone);
-            },
-            .metrics => {
-                // Pushed host-metrics sample (§9.3). Decode and hand the by-value
-                // snapshot to EVERY metrics subscriber (T1632). Decode failures
-                // are dropped silently (hostile-input discipline, mirroring
-                // `.pong`). This is additive: the user `ctrl_handler` still
-                // observes the frame afterward in `controlReaderLoop`.
-                var parsed = protocol.parseJson(protocol.Metrics, self.alloc, frame.payload) catch return;
-                defer parsed.deinit();
-                self.dispatchMetrics(parsed.value.host);
-            },
-            .session_cpu => {
-                // Pushed per-session CPU roll-up. Same discipline as `.metrics`:
-                // decode failures are dropped silently, and the slot is read under
-                // the lock its publish is ordered by. `rows` borrows the parsed
-                // arena, so the handler must copy anything it keeps — the arena
-                // dies when this scope exits.
-                var parsed = protocol.parseJson(protocol.SessionCpu, self.alloc, frame.payload) catch return;
-                defer parsed.deinit();
-                self.write_mutex.lock();
-                const handler = self.session_cpu_handler;
-                const ctx = self.session_cpu_handler_ctx;
-                if (handler != null) self.pushEnter(.session_cpu);
-                self.write_mutex.unlock();
-                if (handler) |h| {
-                    defer self.pushLeave(.session_cpu);
-                    h(ctx, parsed.value.sessions, parsed.value.interval_ms);
-                }
-            },
-            else => {
-                // Every OTHER reply is dispatched FROM the declared reply set
-                // rather than from an arm somebody had to remember to write
-                // (T403). `protocol.isRpcReply` is exhaustive over `FrameType`,
-                // so a new opcode does not compile until it is classified, and
-                // classifying it as a reply wires it HERE in the same edit —
-                // which is the whole T96 defect class: `close_session_result`
-                // had no arm, so the reply reached this reader and stopped, and
-                // every close-by-id burned its caller's full timeout and then
-                // reported failure over a session the agent had already killed
-                // ~30 ms in.
-                //
-                // The `else` itself stays load-bearing and correct: pushes and
-                // frame types this build does not know must be ignorable here
-                // (the user `ctrl_handler` still observes every frame in
-                // `controlReaderLoop`). What changed is that "ignore it" is now
-                // the answer only for frames the declaration says are not
-                // answers.
-                //
-                // A reply with no parked caller is dropped exactly as before —
-                // a late reply after a timeout, or `closeSessionNoWait`, whose
-                // reply lands on a channel nobody claimed by design.
-                if (protocol.isRpcReply(frame.type)) _ = self.deliverRpcReply(frame);
-            },
+        batch.clearRetainingCapacity();
+        if (batch_bytes > 0) {
+            // The batch is on the wire (or dropped with a dead link): give
+            // its room back. Counted until now, so a writer blocked in
+            // `writeAll` on a wedged peer still holds the queue to its bound.
+            self.write_mutex.lock();
+            self.queued_bytes -|= batch_bytes;
+            if (self.queued_bytes == 0) self.queue_full_logged = false;
+            self.write_mutex.unlock();
         }
-    }
 
-    /// Process a matched PONG: compute RTT, feed the estimator, publish latency, and
-    /// drive the FSM back to connected (§6.4/§5.1). Ignores stale/duplicate PONGs
-    /// (a hb_seq that isn't the outstanding one).
-    fn onPong(self: *Connection, hb: Heartbeat) void {
-        self.hb_mutex.lock();
-        const matched = self.hb_outstanding and hb.hb_seq == self.hb_pending_seq;
-        if (matched) {
-            self.hb_outstanding = false;
-            self.hb_missed = 0;
+        if (done) break;
+    }
+}
+
+// --- Reader threads -------------------------------------------------------
+
+/// The control reader. First does the handshake: read frames until the peer
+/// HELLO arrives, parse + negotiate it, store the result, and signal
+/// `handshake_done`. Then loops, dispatching each control frame to the handler.
+fn controlReaderLoop(self: *Connection) void {
+    // Once this thread exits — for ANY reason (EOF, transport error, protocol
+    // error, shutdown) — no RPC reply can ever be delivered again: replies
+    // only arrive through this loop and it never restarts on a Connection
+    // (reconnect dials a NEW Connection). So on the way out, fail every
+    // parked RPC caller and latch `rpc_closed` so future callers fail fast
+    // instead of waiting out their full timeout on a dead link. Idempotent
+    // with the same call in `shutdown`.
+    defer self.failPendingRpcs();
+
+    // Latch this thread's id: it is the ONLY thread that dispatches pushed
+    // handlers, so it is the one `drainPush` must never park on (a handler
+    // that unsubscribes its own stream would otherwise wait for itself).
+    self.reader_tid.store(std.Thread.getCurrentId(), .monotonic);
+
+    var reader = protocol.Reader.init(self.alloc, self.encoding);
+    defer reader.deinit();
+    var scratch: [read_buf_size]u8 = undefined;
+
+    // --- Handshake phase: consume frames until we get the peer HELLO. ---
+    handshake: while (!self.handshake_done.isSet()) {
+        // Drain any already-buffered frames before reading more.
+        while (reader.next() catch {
+            self.completeHandshake(error.Incompatible);
+            break :handshake;
+        }) |frame| {
+            if (frame.type != .hello) continue; // ignore pre-HELLO noise
+            self.completeHandshake(self.negotiatePeerHello(frame.payload));
+            break :handshake;
         }
-        self.hb_mutex.unlock();
-        if (!matched) return;
-
-        // RTT = now − send_ms (the agent reflected send_ms back verbatim). Guard
-        // against a non-monotonic / clock-skewed sample (now < send_ms → 0).
-        const now = self.clock.now();
-        const rtt_ms: f64 = if (now >= hb.send_ms) @floatFromInt(now - hb.send_ms) else 0;
-
-        self.state_mutex.lock();
-        self.rtt.addSample(rtt_ms);
-        const srtt = self.rtt.srttMs();
-        self.state_mutex.unlock();
-        // Publish for the lock-free `latencyMs` reader (clamp 0→1 so 0 still means
-        // "no sample yet" while a real ~0 ms RTT reports 1 ms).
-        self.latency_ms.store(if (srtt == 0) 1 else srtt, .monotonic);
-
-        // Any authentic packet → CONNECTED (§5.1).
-        self.withLink(LinkState.onHeartbeatAck);
-    }
-
-    /// Drive the FSM on a non-deliberate reader exit / write failure (§5.2). Safe to
-    /// call during shutdown too: the state move is harmless when we're tearing down.
-    fn signalTransportError(self: *Connection) void {
-        self.withLink(LinkState.onTransportError);
-    }
-
-    /// Parse a peer HELLO payload and negotiate it against our local HELLO.
-    fn negotiatePeerHello(self: *Connection, payload: []const u8) protocol.ProtocolError!protocol.Negotiated {
-        var parsed = protocol.Hello.parse(self.alloc, payload) catch return error.Incompatible;
-        defer parsed.deinit();
-        // Capture the peer's display hostname before the parse arena is freed.
-        // Single write by the control reader, published to other threads by the
-        // handshake gate (completeHandshake's set). Best-effort: OOM just leaves
-        // it null, it is display-only.
-        if (parsed.value.hostname) |h| {
-            if (h.len > 0 and self.peer_hostname == null) {
-                self.peer_hostname = self.alloc.dupeZ(u8, h) catch null;
-            }
-        }
-        // Same capture for the peer's build stamp (used by the app to detect a
-        // stale local agent). Best-effort; null when the peer is an older agent.
-        if (parsed.value.build_version) |v| {
-            if (v.len > 0 and self.peer_build_version == null) {
-                self.peer_build_version = self.alloc.dupeZ(u8, v) catch null;
-            }
-        }
-        // And the peer's protocol version, which — unlike the two above — is
-        // captured FOR the failure case: `negotiate` below turns a mismatch into
-        // a bare `error.Incompatible`, and the only way to tell "the agent is
-        // behind us" from "we are behind the agent" afterwards is this number.
-        self.peer_proto_version = parsed.value.proto_version;
-        // And what its children run on (T471) — a value, not a slice, so there
-        // is nothing to dupe out of the parse arena. Null from an agent older
-        // than the field, or from a future spelling we don't know; the reader
-        // (`history_guard.enabledFor`) falls back to this machine's flavour.
-        self.peer_pty_flavor = parsed.value.ptyFlavor();
-        return protocol.negotiate(self.local_hello, parsed.value);
-    }
-
-    /// The `proto_version` the peer advertised, or null when no HELLO was
-    /// parsed. Valid after the handshake resolves EITHER WAY — the incompatible
-    /// case is what it exists for (see the field).
-    pub fn peerProtoVersion(self: *const Connection) ?u16 {
-        return self.peer_proto_version;
-    }
-
-    /// The peer's self-reported hostname (display-only), or null. Only valid
-    /// after `waitHandshake` has returned successfully.
-    pub fn peerHostname(self: *const Connection) ?[:0]const u8 {
-        return self.peer_hostname;
-    }
-
-    /// The peer's self-reported build stamp ("YYYYMMDD-<hash>"), or null (an
-    /// older agent that doesn't advertise it). Only valid after `waitHandshake`
-    /// has returned successfully.
-    pub fn peerBuildVersion(self: *const Connection) ?[:0]const u8 {
-        return self.peer_build_version;
-    }
-
-    /// The pty flavour the peer spawns its children on (T471), or null from an
-    /// agent too old to report one. Only valid after `waitHandshake` has
-    /// returned successfully — a remote pane reads it once its pane is live.
-    pub fn peerPtyFlavor(self: *const Connection) ?protocol.PtyFlavor {
-        return self.peer_pty_flavor;
-    }
-
-    /// Store the handshake outcome and wake `waitHandshake`. First writer wins so
-    /// a racing `shutdown` doesn't clobber a real result.
-    fn completeHandshake(self: *Connection, result: protocol.ProtocolError!protocol.Negotiated) void {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        if (self.handshake_done.isSet()) return;
-        self.negotiated = result;
-        self.handshake_done.set();
-    }
-
-    /// Route one inbound DATA chunk for `channel` into its ring, applying the §7.3
-    /// sequence-anchored resync discard and §4.3 FLOW{pause} emission.
-    ///
-    /// Resync (§7.3): if the channel's pane has `resync_active` with a `discard_below`
-    /// watermark `W`, we push only the bytes whose ABSOLUTE offset is `> W`. The chunk
-    /// spans `[byte_offset, byte_offset + len)`:
-    ///   - ends at/below `W` (`byte_offset + len <= W`) → drop the whole chunk;
-    ///   - straddles `W` → drop the prefix, push the suffix `(W - byte_offset ..]`;
-    ///   - starts above `W` → push whole (and we can disarm resync — watermark passed).
-    /// This is byte-accurate, not whole-frame-approximate. We track no separate
-    /// `applied_offset` beyond `discard_below` because the watermark fully determines
-    /// the cut and the agent guarantees in-order, gap-free DATA after the snapshot.
-    ///
-    /// FLOW (§4.3): when the channel-table push reports `send_pause` (ring crossed
-    /// high-water), emit one `FLOW{channel, pause}` on the control lane. FLOW{resume}
-    /// is emitted by the pane's CONSUMER thread once it drains back under low-water
-    /// (a later increment, in `termio.Remote`) — NOT here.
-    fn routeInboundData(
-        self: *Connection,
-        channel: u128,
-        byte_offset: u64,
-        bytes: []const u8,
-        kind: InboundKind,
-    ) void {
-        var to_push = bytes;
-        // The absolute offset of the first byte we actually push. Moves up with
-        // the resync trim below so the stream position we record names the bytes
-        // that landed, not the ones we dropped.
-        var push_at = byte_offset;
-        // The pane `beginRoute` counted this frame against (T1999), if any.
-        var begun: ?*Pane = null;
-
-        // Consult the per-channel resync watermark (separate lock from the table).
-        self.panes_mutex.lock();
-        if (self.panes.get(channel)) |pane| {
-            // A REPAINT is never a duplicate of anything the client already has —
-            // it is the agent's own paint of the CURRENT screen (or its sentence
-            // about a hole), synthesized for this attach. So it bypasses the
-            // resync trim entirely: there is nothing here to discard, and
-            // nothing that should disarm a watermark the real replay has not
-            // crossed yet.
-            if (pane.resync_active and kind == .data) {
-                // §7.3: discard every byte whose ABSOLUTE offset is <= W; keep offset
-                // > W. The first absolute offset we keep is `keep_from = W + 1`.
-                const keep_from = pane.discard_below + 1;
-                const chunk_end = byte_offset +% bytes.len; // exclusive
-                if (chunk_end <= keep_from) {
-                    // Last byte's offset (chunk_end-1) is still <= W: drop it all,
-                    // stay armed for the next chunk.
-                    self.panes_mutex.unlock();
-                    return;
-                } else if (byte_offset < keep_from) {
-                    // Straddles: drop the prefix below `keep_from`, push the suffix.
-                    const drop: usize = @intCast(keep_from - byte_offset);
-                    to_push = bytes[drop..];
-                    push_at = keep_from;
-                    pane.resync_active = false; // watermark crossed
-                } else {
-                    // Starts at/above `keep_from`: keep whole, disarm.
-                    pane.resync_active = false;
-                }
-            }
-            // Past every early return: from here the frame WILL be pushed, and
-            // its position published by `advanceStreamPos`.
-            pane.beginRoute();
-            begun = pane;
-        }
-        self.panes_mutex.unlock();
-
-        // Route the (possibly trimmed) bytes; `.unknown` (stale/hostile channel) is
-        // dropped. On a high-water crossing, emit a single FLOW{pause}.
-        const res = self.channels.pushTo(channel, to_push);
-        // How many of those bytes the pane will actually see. A `.buffered` push
-        // is held in the pre-registration buffer and flushed by `register`, so
-        // all of it counts; a `.unknown` push went nowhere.
-        const accepted: usize = switch (res) {
-            .unknown => 0,
-            .buffered => to_push.len,
-            .routed => |push| push.written,
-        };
-        // `.buffered` says the bytes are real and the pane simply does not exist
-        // yet, so their position is remembered for it (T804); `.unknown` went
-        // nowhere and is remembered for nobody.
-        self.advanceStreamPos(channel, push_at, accepted, kind, res == .buffered, begun);
-        switch (res) {
-            // `.unknown` (dropped) can no longer occur for a live-but-unregistered
-            // channel: `pushTo` buffers those in the pre-registration buffer
-            // (`.buffered`) and `register` flushes them (T06c). Both need no FLOW.
-            .unknown, .buffered => {},
-            .routed => |push| {
-                if (push.send_pause) {
-                    var buf: [protocol.Flow.encoded_len]u8 = undefined;
-                    const flow: protocol.Flow = .{ .channel = channel, .op = .pause };
-                    _ = flow.encodeInto(&buf);
-                    // Best-effort: a dead link surfaces via the readers' EOF path.
-                    self.writeControl(.flow, protocol.control_channel, &buf) catch {};
-                }
-            },
-        }
-    }
-
-    /// Publish the pane's absolute stream position after a routed frame (T739).
-    /// Separate from the resync lookup above because it must run AFTER the push,
-    /// with the count the ring accepted in hand, and the panes lock must not be
-    /// held across that push.
-    fn advanceStreamPos(
-        self: *Connection,
-        channel: u128,
-        push_at: u64,
-        accepted: usize,
-        kind: InboundKind,
-        buffered: bool,
-        begun: ?*Pane,
-    ) void {
-        // One line per injected repaint — which is at most one per ATTACH, and
-        // the only place the size of the agent's injection is visible at all.
-        if (kind == .repaint) std.log.scoped(.remote_conn).info(
-            "repaint frame: {d} byte(s) at offset {d} (not stream position)",
-            .{ accepted, push_at },
-        );
-        self.panes_mutex.lock();
-        defer self.panes_mutex.unlock();
-        if (self.panes.get(channel)) |pane| {
-            pane.finishRoute(streamPosAfter(
-                pane.stream_pos.load(.monotonic),
-                push_at,
-                accepted,
-                kind == .repaint,
-            ), begun == pane);
+        const n = self.control.read(&scratch) catch 0;
+        if (n == 0) {
+            // EOF/closed before a HELLO: fail the handshake and stop.
+            self.completeHandshake(error.Incompatible);
             return;
         }
-        // No pane yet, but the bytes are held for one (T804). Keep the position
-        // they imply so `trackPane` can adopt it; a failed `getOrPut` simply
-        // degrades to the pre-T804 behavior of forgetting it.
-        if (!buffered) return;
-        const gop = self.early_stream_pos.getOrPut(self.alloc, channel) catch return;
-        if (!gop.found_existing) gop.value_ptr.* = 0;
-        gop.value_ptr.* = streamPosAfter(
-            gop.value_ptr.*,
+        reader.push(scratch[0..n]) catch {
+            self.completeHandshake(error.Incompatible);
+            break :handshake;
+        };
+    }
+    // If the handshake failed, there is nothing more to route.
+    if (std.meta.isError(self.negotiated)) return;
+
+    // --- Routing phase: internally handle health frames, then dispatch. ---
+    while (true) {
+        while (reader.next() catch {
+            // A protocol error on the control lane is a transport failure, not a
+            // clean shutdown: drive the FSM toward reconnecting (§5.2).
+            self.signalTransportError();
+            return;
+        }) |frame| {
+            // Internal handling first (PONG/PING/DETACHED, §6.4/§5.3); the user
+            // handler is then ALWAYS invoked so callers can observe every frame
+            // (the simpler, consistent policy — internal handling is additive).
+            self.handleControlInternal(frame);
+            // Read the slot under the lock and count the dispatch in the
+            // same critical section (T1638), so `clearControlHandler` can
+            // never return while this call is still running.
+            self.write_mutex.lock();
+            const handler = self.ctrl_handler;
+            const ctx = self.ctrl_handler_ctx;
+            if (handler != null) self.pushEnter(.control);
+            self.write_mutex.unlock();
+            if (handler) |h| {
+                defer self.pushLeave(.control);
+                h(ctx, self, frame);
+            }
+        }
+        const n = self.control.read(&scratch) catch {
+            self.signalTransportError();
+            return;
+        };
+        if (n == 0) {
+            // EOF on the control lane. If this is a deliberate shutdown the FSM
+            // change is irrelevant (we're tearing down); otherwise it signals a
+            // dropped link (§5.2).
+            self.signalTransportError();
+            return; // EOF
+        }
+        reader.push(scratch[0..n]) catch {
+            self.signalTransportError();
+            return;
+        };
+    }
+}
+
+/// Internal control-frame handling done by the control reader BEFORE the user
+/// handler (increment 2 + 3). Consumes health/lifecycle semantics additively:
+///   - every `protocol.isRpcReply` type → wake the parked RPC caller for that
+///     channel (§4.2). Dispatched from that declaration rather than from a
+///     per-reply arm, so a new reply is wired the moment it is declared (T403).
+///   - `.pong`  → match by hb_seq, sample RTT, reset misses, FSM → connected.
+///   - `.ping`  → reply with a `.pong` echoing the timestamp (bidirectional).
+///   - `.detached` → record eviction (§5.3) and drive the FSM to DEAD.
+///   - `.exit`/`.meta` → signalled onto the pane's inbound ring; `.metrics` and
+///     `.session_cpu` → handed to their push handlers.
+/// Other frame types are ignored here (the user handler still sees them).
+fn handleControlInternal(self: *Connection, frame: protocol.Frame) void {
+    switch (frame.type) {
+        .sessions => {
+            // Two sources share this frame type, distinguished by channel:
+            //
+            //  * a REPLY to a LIST_SESSIONS RPC, echoed on the REQUEST channel
+            //    (same-channel correlation, like CWD/PROC_SNAPSHOT). Dropped
+            //    if no caller is parked (a late reply after a timeout).
+            //  * a PUSH from `sessions_sub`, sent on the CONTROL channel
+            //    whenever the roster changes.
+            //
+            // Reusing one frame type is deliberate: pushed and polled rosters
+            // are byte-identical, so the client has a single decode path and
+            // the two can never drift apart.
+            if (frame.channel == protocol.control_channel) {
+                self.write_mutex.lock();
+                const handler = self.sessions_handler;
+                const ctx = self.sessions_handler_ctx;
+                if (handler != null) self.pushEnter(.sessions);
+                self.write_mutex.unlock();
+                if (handler) |h| {
+                    defer self.pushLeave(.sessions);
+                    h(ctx, frame.payload);
+                }
+                return;
+            }
+            _ = self.deliverRpcReply(frame);
+        },
+        .pong => {
+            const hb = Heartbeat.decode(frame.payload) catch return;
+            self.onPong(hb);
+        },
+        .ping => {
+            const hb = Heartbeat.decode(frame.payload) catch return;
+            // Reply echoing the sender's timestamp; stamp our clock as reply_ms.
+            var buf: [Heartbeat.encoded_len]u8 = undefined;
+            const reply: Heartbeat = .{
+                .hb_seq = hb.hb_seq,
+                .send_ms = hb.send_ms,
+                .reply_ms = self.clock.now(),
+            };
+            _ = reply.encodeInto(&buf);
+            // Best-effort; a write failure surfaces via the reader's EOF path.
+            self.writeControl(.pong, protocol.control_channel, &buf) catch {};
+        },
+        .exit => {
+            // The remote child reaped: the agent frames `EXIT{code,runtime_ms}`
+            // on the per-session control channel, ordered AFTER the session's
+            // final DATA (§6.4). Signal it on the pane's inbound ring so the
+            // Remote backend's drain, running on the pane's IO thread, turns it
+            // into the surface `.child_exited` close — the SAME path local Exec
+            // uses (`Exec.zig` → `Surface.childExited`), so remote panes honor
+            // the same close / `wait-after-command` behavior. The signal is
+            // delivered under the channel-table lock (`withChannel`) so the ring
+            // can't be freed mid-call (§3.4 teardown invariant). An unknown
+            // channel (late/duplicate EXIT after teardown, or hostile id) is
+            // dropped silently — never a crash. Additive: the user `ctrl_handler`
+            // still observes the frame afterward in `controlReaderLoop`.
+            var parsed = protocol.parseJson(protocol.Exit, self.alloc, frame.payload) catch return;
+            defer parsed.deinit();
+            // `lost` (T1793): the session's host died and it is waiting to be
+            // respawned in place. Only an agent we negotiated `holder_lost`
+            // with sends it; the flag is honored only then, so a stray one can
+            // never turn an ordinary exit into a respawn.
+            const lost = parsed.value.lost and self.supportsHolderLost();
+            const ExitSig = struct {
+                code: i64,
+                runtime_ms: u64,
+                lost: bool,
+                command: ?[]const u8,
+                fn apply(self_sig: @This(), ch: *ring.Channel) void {
+                    if (self_sig.lost)
+                        ch.signalLost(self_sig.runtime_ms, self_sig.command)
+                    else
+                        ch.signalExit(self_sig.code, self_sig.runtime_ms);
+                }
+            };
+            _ = self.channels.withChannel(
+                frame.channel,
+                ExitSig{
+                    .code = parsed.value.code,
+                    .runtime_ms = parsed.value.runtime_ms,
+                    .lost = lost,
+                    .command = parsed.value.command,
+                },
+                ExitSig.apply,
+            );
+        },
+        .meta => {
+            // Session metadata push. Three payloads are routed onto the pane's
+            // inbound ring today — the live foreground pid (wp3 `tcgetpgrp`
+            // sampling), whether anything is running under the shell
+            // (T356), and the working directory when it moves (T1583) —
+            // each signalled under the channel-table lock (the same
+            // `withChannel` discipline as `.exit`: the ring can't be freed
+            // mid-call, and an unknown/late channel is dropped silently).
+            // The pane's IO thread republishes both on the stable Remote
+            // backend for GUI reads. They arrive in SEPARATE frames in
+            // practice (different samplers, pushed on change), but each is
+            // handled independently so a frame carrying both loses neither.
+            // Additive: the user `ctrl_handler` still observes the frame
+            // afterward in `controlReaderLoop`.
+            var parsed = protocol.parseJson(protocol.Meta, self.alloc, frame.payload) catch return;
+            defer parsed.deinit();
+            if (parsed.value.foreground_pid) |fg| {
+                const FgSig = struct {
+                    pid: i64,
+                    fn apply(self_sig: @This(), ch: *ring.Channel) void {
+                        ch.signalForegroundPid(self_sig.pid);
+                    }
+                };
+                _ = self.channels.withChannel(frame.channel, FgSig{ .pid = fg }, FgSig.apply);
+            }
+            if (parsed.value.has_descendants) |has| {
+                const BusySig = struct {
+                    has: bool,
+                    fn apply(self_sig: @This(), ch: *ring.Channel) void {
+                        ch.signalHasDescendants(self_sig.has);
+                    }
+                };
+                _ = self.channels.withChannel(frame.channel, BusySig{ .has = has }, BusySig.apply);
+            }
+            // The session's working directory moved (T1583): the only way a
+            // pane whose shell reports no OSC 7 learns about a `cd`.
+            if (parsed.value.cwd) |cwd| {
+                const CwdSig = struct {
+                    path: []const u8,
+                    fn apply(self_sig: @This(), ch: *ring.Channel) void {
+                        ch.signalCwd(self_sig.path);
+                    }
+                };
+                _ = self.channels.withChannel(frame.channel, CwdSig{ .path = cwd }, CwdSig.apply);
+            }
+        },
+        .detached => {
+            // T1506: on a SESSION channel it means one pane's session was
+            // taken by another viewer, and only that pane is told. The
+            // agent sends it there only when we negotiated `session_taken`;
+            // the check is ours as well, so a peer that sends one anyway
+            // cannot make us misread it. Any payload is accepted: `taken`
+            // is the only reason today and a newer one still means "this
+            // pane no longer has its session".
+            if (frame.channel != protocol.control_channel) {
+                if (!self.sessionTakenNegotiated()) return;
+                const Taken = struct {
+                    fn apply(_: @This(), ch: *ring.Channel) void {
+                        ch.signalTaken();
+                    }
+                };
+                _ = self.channels.withChannel(frame.channel, Taken{}, Taken.apply);
+                return;
+            }
+            // Server-initiated eviction of the whole connection (§5.3):
+            // terminal DEAD.
+            self.evicted.store(true, .monotonic);
+            self.withLink(LinkState.onSessionGone);
+        },
+        .metrics => {
+            // Pushed host-metrics sample (§9.3). Decode and hand the by-value
+            // snapshot to EVERY metrics subscriber (T1632). Decode failures
+            // are dropped silently (hostile-input discipline, mirroring
+            // `.pong`). This is additive: the user `ctrl_handler` still
+            // observes the frame afterward in `controlReaderLoop`.
+            var parsed = protocol.parseJson(protocol.Metrics, self.alloc, frame.payload) catch return;
+            defer parsed.deinit();
+            self.dispatchMetrics(parsed.value.host);
+        },
+        .session_cpu => {
+            // Pushed per-session CPU roll-up. Same discipline as `.metrics`:
+            // decode failures are dropped silently, and the slot is read under
+            // the lock its publish is ordered by. `rows` borrows the parsed
+            // arena, so the handler must copy anything it keeps — the arena
+            // dies when this scope exits.
+            var parsed = protocol.parseJson(protocol.SessionCpu, self.alloc, frame.payload) catch return;
+            defer parsed.deinit();
+            self.write_mutex.lock();
+            const handler = self.session_cpu_handler;
+            const ctx = self.session_cpu_handler_ctx;
+            if (handler != null) self.pushEnter(.session_cpu);
+            self.write_mutex.unlock();
+            if (handler) |h| {
+                defer self.pushLeave(.session_cpu);
+                h(ctx, parsed.value.sessions, parsed.value.interval_ms);
+            }
+        },
+        else => {
+            // Every OTHER reply is dispatched FROM the declared reply set
+            // rather than from an arm somebody had to remember to write
+            // (T403). `protocol.isRpcReply` is exhaustive over `FrameType`,
+            // so a new opcode does not compile until it is classified, and
+            // classifying it as a reply wires it HERE in the same edit —
+            // which is the whole T96 defect class: `close_session_result`
+            // had no arm, so the reply reached this reader and stopped, and
+            // every close-by-id burned its caller's full timeout and then
+            // reported failure over a session the agent had already killed
+            // ~30 ms in.
+            //
+            // The `else` itself stays load-bearing and correct: pushes and
+            // frame types this build does not know must be ignorable here
+            // (the user `ctrl_handler` still observes every frame in
+            // `controlReaderLoop`). What changed is that "ignore it" is now
+            // the answer only for frames the declaration says are not
+            // answers.
+            //
+            // A reply with no parked caller is dropped exactly as before —
+            // a late reply after a timeout, or `closeSessionNoWait`, whose
+            // reply lands on a channel nobody claimed by design.
+            if (protocol.isRpcReply(frame.type)) _ = self.deliverRpcReply(frame);
+        },
+    }
+}
+
+/// Process a matched PONG: compute RTT, feed the estimator, publish latency, and
+/// drive the FSM back to connected (§6.4/§5.1). Ignores stale/duplicate PONGs
+/// (a hb_seq that isn't the outstanding one).
+fn onPong(self: *Connection, hb: Heartbeat) void {
+    self.hb_mutex.lock();
+    const matched = self.hb_outstanding and hb.hb_seq == self.hb_pending_seq;
+    if (matched) {
+        self.hb_outstanding = false;
+        self.hb_missed = 0;
+    }
+    self.hb_mutex.unlock();
+    if (!matched) return;
+
+    // RTT = now − send_ms (the agent reflected send_ms back verbatim). Guard
+    // against a non-monotonic / clock-skewed sample (now < send_ms → 0).
+    const now = self.clock.now();
+    const rtt_ms: f64 = if (now >= hb.send_ms) @floatFromInt(now - hb.send_ms) else 0;
+
+    self.state_mutex.lock();
+    self.rtt.addSample(rtt_ms);
+    const srtt = self.rtt.srttMs();
+    self.state_mutex.unlock();
+    // Publish for the lock-free `latencyMs` reader (clamp 0→1 so 0 still means
+    // "no sample yet" while a real ~0 ms RTT reports 1 ms).
+    self.latency_ms.store(if (srtt == 0) 1 else srtt, .monotonic);
+
+    // Any authentic packet → CONNECTED (§5.1).
+    self.withLink(LinkState.onHeartbeatAck);
+}
+
+/// Drive the FSM on a non-deliberate reader exit / write failure (§5.2). Safe to
+/// call during shutdown too: the state move is harmless when we're tearing down.
+fn signalTransportError(self: *Connection) void {
+    self.withLink(LinkState.onTransportError);
+}
+
+/// Parse a peer HELLO payload and negotiate it against our local HELLO.
+fn negotiatePeerHello(self: *Connection, payload: []const u8) protocol.ProtocolError!protocol.Negotiated {
+    var parsed = protocol.Hello.parse(self.alloc, payload) catch return error.Incompatible;
+    defer parsed.deinit();
+    // Capture the peer's display hostname before the parse arena is freed.
+    // Single write by the control reader, published to other threads by the
+    // handshake gate (completeHandshake's set). Best-effort: OOM just leaves
+    // it null, it is display-only.
+    if (parsed.value.hostname) |h| {
+        if (h.len > 0 and self.peer_hostname == null) {
+            self.peer_hostname = self.alloc.dupeZ(u8, h) catch null;
+        }
+    }
+    // Same capture for the peer's build stamp (used by the app to detect a
+    // stale local agent). Best-effort; null when the peer is an older agent.
+    if (parsed.value.build_version) |v| {
+        if (v.len > 0 and self.peer_build_version == null) {
+            self.peer_build_version = self.alloc.dupeZ(u8, v) catch null;
+        }
+    }
+    // And the peer's protocol version, which — unlike the two above — is
+    // captured FOR the failure case: `negotiate` below turns a mismatch into
+    // a bare `error.Incompatible`, and the only way to tell "the agent is
+    // behind us" from "we are behind the agent" afterwards is this number.
+    self.peer_proto_version = parsed.value.proto_version;
+    // And what its children run on (T471) — a value, not a slice, so there
+    // is nothing to dupe out of the parse arena. Null from an agent older
+    // than the field, or from a future spelling we don't know; the reader
+    // (`history_guard.enabledFor`) falls back to this machine's flavour.
+    self.peer_pty_flavor = parsed.value.ptyFlavor();
+    return protocol.negotiate(self.local_hello, parsed.value);
+}
+
+/// The `proto_version` the peer advertised, or null when no HELLO was
+/// parsed. Valid after the handshake resolves EITHER WAY — the incompatible
+/// case is what it exists for (see the field).
+pub fn peerProtoVersion(self: *const Connection) ?u16 {
+    return self.peer_proto_version;
+}
+
+/// The peer's self-reported hostname (display-only), or null. Only valid
+/// after `waitHandshake` has returned successfully.
+pub fn peerHostname(self: *const Connection) ?[:0]const u8 {
+    return self.peer_hostname;
+}
+
+/// The peer's self-reported build stamp ("YYYYMMDD-<hash>"), or null (an
+/// older agent that doesn't advertise it). Only valid after `waitHandshake`
+/// has returned successfully.
+pub fn peerBuildVersion(self: *const Connection) ?[:0]const u8 {
+    return self.peer_build_version;
+}
+
+/// The pty flavour the peer spawns its children on (T471), or null from an
+/// agent too old to report one. Only valid after `waitHandshake` has
+/// returned successfully — a remote pane reads it once its pane is live.
+pub fn peerPtyFlavor(self: *const Connection) ?protocol.PtyFlavor {
+    return self.peer_pty_flavor;
+}
+
+/// Store the handshake outcome and wake `waitHandshake`. First writer wins so
+/// a racing `shutdown` doesn't clobber a real result.
+fn completeHandshake(self: *Connection, result: protocol.ProtocolError!protocol.Negotiated) void {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    if (self.handshake_done.isSet()) return;
+    self.negotiated = result;
+    self.handshake_done.set();
+}
+
+/// Route one inbound DATA chunk for `channel` into its ring, applying the §7.3
+/// sequence-anchored resync discard and §4.3 FLOW{pause} emission.
+///
+/// Resync (§7.3): if the channel's pane has `resync_active` with a `discard_below`
+/// watermark `W`, we push only the bytes whose ABSOLUTE offset is `> W`. The chunk
+/// spans `[byte_offset, byte_offset + len)`:
+///   - ends at/below `W` (`byte_offset + len <= W`) → drop the whole chunk;
+///   - straddles `W` → drop the prefix, push the suffix `(W - byte_offset ..]`;
+///   - starts above `W` → push whole (and we can disarm resync — watermark passed).
+/// This is byte-accurate, not whole-frame-approximate. We track no separate
+/// `applied_offset` beyond `discard_below` because the watermark fully determines
+/// the cut and the agent guarantees in-order, gap-free DATA after the snapshot.
+///
+/// FLOW (§4.3): when the channel-table push reports `send_pause` (ring crossed
+/// high-water), emit one `FLOW{channel, pause}` on the control lane. FLOW{resume}
+/// is emitted by the pane's CONSUMER thread once it drains back under low-water
+/// (a later increment, in `termio.Remote`) — NOT here.
+fn routeInboundData(
+    self: *Connection,
+    channel: u128,
+    byte_offset: u64,
+    bytes: []const u8,
+    kind: InboundKind,
+) void {
+    var to_push = bytes;
+    // The absolute offset of the first byte we actually push. Moves up with
+    // the resync trim below so the stream position we record names the bytes
+    // that landed, not the ones we dropped.
+    var push_at = byte_offset;
+    // The pane `beginRoute` counted this frame against (T1999), if any.
+    var begun: ?*Pane = null;
+
+    // Consult the per-channel resync watermark (separate lock from the table).
+    self.panes_mutex.lock();
+    if (self.panes.get(channel)) |pane| {
+        // A REPAINT is never a duplicate of anything the client already has —
+        // it is the agent's own paint of the CURRENT screen (or its sentence
+        // about a hole), synthesized for this attach. So it bypasses the
+        // resync trim entirely: there is nothing here to discard, and
+        // nothing that should disarm a watermark the real replay has not
+        // crossed yet.
+        if (pane.resync_active and kind == .data) {
+            // §7.3: discard every byte whose ABSOLUTE offset is <= W; keep offset
+            // > W. The first absolute offset we keep is `keep_from = W + 1`.
+            const keep_from = pane.discard_below + 1;
+            const chunk_end = byte_offset +% bytes.len; // exclusive
+            if (chunk_end <= keep_from) {
+                // Last byte's offset (chunk_end-1) is still <= W: drop it all,
+                // stay armed for the next chunk.
+                self.panes_mutex.unlock();
+                return;
+            } else if (byte_offset < keep_from) {
+                // Straddles: drop the prefix below `keep_from`, push the suffix.
+                const drop: usize = @intCast(keep_from - byte_offset);
+                to_push = bytes[drop..];
+                push_at = keep_from;
+                pane.resync_active = false; // watermark crossed
+            } else {
+                // Starts at/above `keep_from`: keep whole, disarm.
+                pane.resync_active = false;
+            }
+        }
+        // Past every early return: from here the frame WILL be pushed, and
+        // its position published by `advanceStreamPos`.
+        pane.beginRoute();
+        begun = pane;
+    }
+    self.panes_mutex.unlock();
+
+    // Route the (possibly trimmed) bytes; `.unknown` (stale/hostile channel) is
+    // dropped. On a high-water crossing, emit a single FLOW{pause}.
+    const res = self.channels.pushTo(channel, to_push);
+    // How many of those bytes the pane will actually see. A `.buffered` push
+    // is held in the pre-registration buffer and flushed by `register`, so
+    // all of it counts; a `.unknown` push went nowhere.
+    const accepted: usize = switch (res) {
+        .unknown => 0,
+        .buffered => to_push.len,
+        .routed => |push| push.written,
+    };
+    // `.buffered` says the bytes are real and the pane simply does not exist
+    // yet, so their position is remembered for it (T804); `.unknown` went
+    // nowhere and is remembered for nobody.
+    self.advanceStreamPos(channel, push_at, accepted, kind, res == .buffered, begun);
+    switch (res) {
+        // `.unknown` (dropped) can no longer occur for a live-but-unregistered
+        // channel: `pushTo` buffers those in the pre-registration buffer
+        // (`.buffered`) and `register` flushes them (T06c). Both need no FLOW.
+        .unknown, .buffered => {},
+        .routed => |push| {
+            if (push.send_pause) {
+                var buf: [protocol.Flow.encoded_len]u8 = undefined;
+                const flow: protocol.Flow = .{ .channel = channel, .op = .pause };
+                _ = flow.encodeInto(&buf);
+                // Best-effort: a dead link surfaces via the readers' EOF path.
+                self.writeControl(.flow, protocol.control_channel, &buf) catch {};
+            }
+        },
+    }
+}
+
+/// Publish the pane's absolute stream position after a routed frame (T739).
+/// Separate from the resync lookup above because it must run AFTER the push,
+/// with the count the ring accepted in hand, and the panes lock must not be
+/// held across that push.
+fn advanceStreamPos(
+    self: *Connection,
+    channel: u128,
+    push_at: u64,
+    accepted: usize,
+    kind: InboundKind,
+    buffered: bool,
+    begun: ?*Pane,
+) void {
+    // One line per injected repaint — which is at most one per ATTACH, and
+    // the only place the size of the agent's injection is visible at all.
+    if (kind == .repaint) std.log.scoped(.remote_conn).info(
+        "repaint frame: {d} byte(s) at offset {d} (not stream position)",
+        .{ accepted, push_at },
+    );
+    self.panes_mutex.lock();
+    defer self.panes_mutex.unlock();
+    if (self.panes.get(channel)) |pane| {
+        pane.finishRoute(streamPosAfter(
+            pane.stream_pos.load(.monotonic),
             push_at,
             accepted,
             kind == .repaint,
-        );
+        ), begun == pane);
+        return;
     }
+    // No pane yet, but the bytes are held for one (T804). Keep the position
+    // they imply so `trackPane` can adopt it; a failed `getOrPut` simply
+    // degrades to the pre-T804 behavior of forgetting it.
+    if (!buffered) return;
+    const gop = self.early_stream_pos.getOrPut(self.alloc, channel) catch return;
+    if (!gop.found_existing) gop.value_ptr.* = 0;
+    gop.value_ptr.* = streamPosAfter(
+        gop.value_ptr.*,
+        push_at,
+        accepted,
+        kind == .repaint,
+    );
+}
 
-    /// Route one inbound data-lane frame to its pane: decode the DATA payload and
-    /// hand the child bytes to `routeInboundData`. Anything that is not DATA or
-    /// DATA_REPAINT is ignored, as is a malformed payload. Never blocks: the ring
-    /// push and a FLOW{pause} enqueue are both non-blocking, which is what lets a
-    /// demux pump call this on its own thread without stalling the control lane
-    /// behind it (T3016). `frame.payload` is only borrowed for the call.
-    pub fn deliverDataFrame(self: *Connection, frame: protocol.Frame) void {
-        // `data_repaint` (0x15) carries the same payload and is rendered
-        // identically; what differs is that its bytes are the agent's own paint
-        // rather than the session's stream, so they advance no offset (T739).
-        // Only an agent that negotiated `repaint_data` ever sends it.
-        const kind: InboundKind = switch (frame.type) {
-            .data => .data,
-            .data_repaint => .repaint,
-            else => return, // ignore anything else on this lane
-        };
-        const dp = protocol.DataPayload.decode(frame.payload) catch return;
-        self.routeInboundData(frame.channel, dp.byte_offset, dp.bytes, kind);
-    }
+/// Route one inbound data-lane frame to its pane: decode the DATA payload and
+/// hand the child bytes to `routeInboundData`. Anything that is not DATA or
+/// DATA_REPAINT is ignored, as is a malformed payload. Never blocks: the ring
+/// push and a FLOW{pause} enqueue are both non-blocking, which is what lets a
+/// demux pump call this on its own thread without stalling the control lane
+/// behind it (T3016). `frame.payload` is only borrowed for the call.
+pub fn deliverDataFrame(self: *Connection, frame: protocol.Frame) void {
+    // `data_repaint` (0x15) carries the same payload and is rendered
+    // identically; what differs is that its bytes are the agent's own paint
+    // rather than the session's stream, so they advance no offset (T739).
+    // Only an agent that negotiated `repaint_data` ever sends it.
+    const kind: InboundKind = switch (frame.type) {
+        .data => .data,
+        .data_repaint => .repaint,
+        else => return, // ignore anything else on this lane
+    };
+    const dp = protocol.DataPayload.decode(frame.payload) catch return;
+    self.routeInboundData(frame.channel, dp.byte_offset, dp.bytes, kind);
+}
 
-    /// The data reader. Loops read → push → drain. For each DATA frame, decode the
-    /// payload and route the raw child bytes via `routeInboundData` (resync discard
-    /// §7.3 + FLOW{pause} §4.3). An unknown channel id is dropped (§15 M3 — never
-    /// crash). Non-DATA frames on the data stream are ignored. Exits on EOF/error.
-    fn dataReaderLoop(self: *Connection) void {
-        var reader = protocol.Reader.init(self.alloc, self.encoding);
-        defer reader.deinit();
-        var scratch: [read_buf_size]u8 = undefined;
+/// The data reader. Loops read → push → drain. For each DATA frame, decode the
+/// payload and route the raw child bytes via `routeInboundData` (resync discard
+/// §7.3 + FLOW{pause} §4.3). An unknown channel id is dropped (§15 M3 — never
+/// crash). Non-DATA frames on the data stream are ignored. Exits on EOF/error.
+fn dataReaderLoop(self: *Connection) void {
+    var reader = protocol.Reader.init(self.alloc, self.encoding);
+    defer reader.deinit();
+    var scratch: [read_buf_size]u8 = undefined;
 
-        while (true) {
-            while (reader.next() catch {
-                self.signalTransportError();
-                return;
-            }) |frame| self.deliverDataFrame(frame);
-            const n = self.data.read(&scratch) catch {
-                self.signalTransportError();
-                return;
-            };
-            if (n == 0) {
-                self.signalTransportError();
-                return; // EOF
-            }
-            reader.push(scratch[0..n]) catch {
-                self.signalTransportError();
-                return;
-            };
-        }
-    }
-
-    // --- Heartbeat driver (increment 2, §6.4) --------------------------------
-
-    /// The heartbeat thread. Waits for the handshake, then every `interval_ms`:
-    ///   1. If a prior PING is still outstanding (no PONG arrived since), count it as
-    ///      a missed interval and drive `LinkState.onHeartbeatMissed`.
-    ///   2. Stamp and send a fresh PING (new hb_seq + send_ms) on the control lane.
-    ///   3. Sleep on `hb_wake.timedWait(interval)` so `shutdown` wakes it immediately.
-    /// Exits when `closed` (woken via `hb_wake`).
-    fn heartbeatLoop(self: *Connection) void {
-        // Don't heartbeat until the link is actually up. `waitHandshake` is unblocked
-        // by `shutdown` too (with an error), so this also exits cleanly on an early
-        // teardown.
-        _ = self.waitHandshake() catch {
-            return; // handshake failed or we're shutting down: nothing to ping.
-        };
-
-        const interval_ns = self.heartbeat_interval_ms *| std.time.ns_per_ms;
-        while (true) {
-            if (self.isClosed()) return;
-
-            // (1) Account for an unanswered prior PING as a missed interval.
-            self.hb_mutex.lock();
-            if (self.hb_outstanding) {
-                self.hb_missed +|= 1;
-            }
-            const missed = self.hb_missed;
-            self.hb_mutex.unlock();
-            if (missed > 0) {
-                // Drive the FSM with the running missed count (§5.1 thresholds).
-                self.onMissed(missed);
-            }
-
-            // (2) Stamp and send a fresh PING. hb_seq is OWNED here (not frame_seq).
-            const send_ms = self.clock.now();
-            self.hb_mutex.lock();
-            self.hb_seq +%= 1;
-            const seq = self.hb_seq;
-            self.hb_pending_seq = seq;
-            self.hb_pending_send_ms = send_ms;
-            self.hb_outstanding = true;
-            self.hb_mutex.unlock();
-
-            var buf: [Heartbeat.encoded_len]u8 = undefined;
-            const ping: Heartbeat = .{ .hb_seq = seq, .send_ms = send_ms };
-            _ = ping.encodeInto(&buf);
-            // A write failure here is observed by the readers' EOF/error path which
-            // drives the FSM; the heartbeat just keeps its bookkeeping consistent.
-            self.writeControl(.ping, protocol.control_channel, &buf) catch {};
-
-            // (3) Sleep until the next tick or an immediate shutdown wake.
-            self.hb_wake.timedWait(interval_ns) catch {
-                // Timed out → next interval. (A set event means shutdown: loop top
-                // sees `closed` and exits.)
-                continue;
-            };
-            // Event was set (shutdown). Exit promptly.
+    while (true) {
+        while (reader.next() catch {
+            self.signalTransportError();
             return;
+        }) |frame| self.deliverDataFrame(frame);
+        const n = self.data.read(&scratch) catch {
+            self.signalTransportError();
+            return;
+        };
+        if (n == 0) {
+            self.signalTransportError();
+            return; // EOF
         }
+        reader.push(scratch[0..n]) catch {
+            self.signalTransportError();
+            return;
+        };
     }
+}
 
-    /// Apply a running missed-count to the FSM via the serialized transition path.
-    /// Wrapped because `withLink` needs a `fn(*LinkState)` and we must close over the
-    /// count — a tiny per-call closure struct does that.
-    fn onMissed(self: *Connection, missed: u32) void {
-        self.state_mutex.lock();
-        defer self.state_mutex.unlock();
-        const old = self.link.state;
-        self.link.onHeartbeatMissed(missed);
-        const new = self.link.state;
-        if (new != old) {
-            if (self.state_handler) |h| h(self.state_handler_ctx, self, old, new);
+// --- Heartbeat driver (increment 2, §6.4) --------------------------------
+
+/// The heartbeat thread. Waits for the handshake, then every `interval_ms`:
+///   1. If a prior PING is still outstanding (no PONG arrived since), count it as
+///      a missed interval and drive `LinkState.onHeartbeatMissed`.
+///   2. Stamp and send a fresh PING (new hb_seq + send_ms) on the control lane.
+///   3. Sleep on `hb_wake.timedWait(interval)` so `shutdown` wakes it immediately.
+/// Exits when `closed` (woken via `hb_wake`).
+fn heartbeatLoop(self: *Connection) void {
+    // Don't heartbeat until the link is actually up. `waitHandshake` is unblocked
+    // by `shutdown` too (with an error), so this also exits cleanly on an early
+    // teardown.
+    _ = self.waitHandshake() catch {
+        return; // handshake failed or we're shutting down: nothing to ping.
+    };
+
+    const interval_ns = self.heartbeat_interval_ms *| std.time.ns_per_ms;
+    while (true) {
+        if (self.isClosed()) return;
+
+        // (1) Account for an unanswered prior PING as a missed interval.
+        self.hb_mutex.lock();
+        if (self.hb_outstanding) {
+            self.hb_missed +|= 1;
         }
-    }
+        const missed = self.hb_missed;
+        self.hb_mutex.unlock();
+        if (missed > 0) {
+            // Drive the FSM with the running missed count (§5.1 thresholds).
+            self.onMissed(missed);
+        }
 
-    /// Lock-free-ish read of the closed flag (under `write_mutex`, like the writer).
-    fn isClosed(self: *Connection) bool {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        return self.closed;
+        // (2) Stamp and send a fresh PING. hb_seq is OWNED here (not frame_seq).
+        const send_ms = self.clock.now();
+        self.hb_mutex.lock();
+        self.hb_seq +%= 1;
+        const seq = self.hb_seq;
+        self.hb_pending_seq = seq;
+        self.hb_pending_send_ms = send_ms;
+        self.hb_outstanding = true;
+        self.hb_mutex.unlock();
+
+        var buf: [Heartbeat.encoded_len]u8 = undefined;
+        const ping: Heartbeat = .{ .hb_seq = seq, .send_ms = send_ms };
+        _ = ping.encodeInto(&buf);
+        // A write failure here is observed by the readers' EOF/error path which
+        // drives the FSM; the heartbeat just keeps its bookkeeping consistent.
+        self.writeControl(.ping, protocol.control_channel, &buf) catch {};
+
+        // (3) Sleep until the next tick or an immediate shutdown wake.
+        self.hb_wake.timedWait(interval_ns) catch {
+            // Timed out → next interval. (A set event means shutdown: loop top
+            // sees `closed` and exits.)
+            continue;
+        };
+        // Event was set (shutdown). Exit promptly.
+        return;
     }
-};
+}
+
+/// Apply a running missed-count to the FSM via the serialized transition path.
+/// Wrapped because `withLink` needs a `fn(*LinkState)` and we must close over the
+/// count — a tiny per-call closure struct does that.
+fn onMissed(self: *Connection, missed: u32) void {
+    self.state_mutex.lock();
+    defer self.state_mutex.unlock();
+    const old = self.link.state;
+    self.link.onHeartbeatMissed(missed);
+    const new = self.link.state;
+    if (new != old) {
+        if (self.state_handler) |h| h(self.state_handler_ctx, self, old, new);
+    }
+}
+
+/// Lock-free-ish read of the closed flag (under `write_mutex`, like the writer).
+fn isClosed(self: *Connection) bool {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    return self.closed;
+}
 
 // =============================================================================
 // Tests
@@ -6869,7 +6869,7 @@ const LifecycleHarness = struct {
     thread: ?std.Thread = null,
 
     fn create(alloc: Allocator) !*LifecycleHarness {
-        return createWithTimeout(alloc, rpc_open_timeout_ns);
+        return createWithTimeout(alloc, default_rpc_open_timeout_ns);
     }
 
     fn createWithTimeout(alloc: Allocator, rpc_timeout_ns: u64) !*LifecycleHarness {

@@ -1,11 +1,10 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-20T15:17:49-08:00",
-    "commit":  "df56d074cd",
+    "generated":  "2026-12-20T16:36:40-08:00",
+    "commit":  "c92000d73b",
     "uncommitted":  [
-                        "src/apprt/win32/PaneSidebar.zig",
-                        "src/apprt/win32/sidebar_lifecycle.zig"
+                        "src/remote/connection.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -732,7 +731,7 @@
                   "src/remote/agent_lineage.zig":  "277bca4d33eb667f06fc7676e7c933d74b7a50911fadf6266fae5f8cc69f40d7",
                   "src/remote/agent_smoke.zig":  "d3e386356c7201fba0edf48eab76d88205556e8ec8c855bfc23c049affd3a052",
                   "src/remote/client_mux.zig":  "fc07d8ac41e67f364118e2d2dc96746fdcfa1b43a0e91c1e047cc4dac40bcfa6",
-                  "src/remote/connection.zig":  "7f0201fa252cf45d637cacf6ed43feafbe876676b95ae44ce8dd86048d55c0ef",
+                  "src/remote/connection.zig":  "4134827f8735dd2154a26b378d716dae0a0447b7680f04e8205ec1eb8e524335",
                   "src/remote/google_oauth.zig":  "40138a3e0293322de8ee722b7aa0e5688eb4ac68332971c5d624f1d8471c5510",
                   "src/remote/http_client.zig":  "aa3dc49d2baa17240a59b1b51c1fc7d08b81fe8652ab7650bbdbcd59c3dff225",
                   "src/remote/inbound_ring.zig":  "078a1e0b565aebb49d5f8d39c074103a1fb78d259543415fe1b15b0c6fc910b5",
