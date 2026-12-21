@@ -486,6 +486,8 @@ test {
     _ = @import("win32/gutter_bar.zig");
     // Where a visual goes in the pane layer, the drag bar on top (T4510) - same deal.
     _ = @import("win32/pane_layer_z.zig");
+    // The desk laid opaque under the dragged bar (T4438) - same deal.
+    _ = @import("win32/drag_bar_backing.zig");
     // How a card glides when a stack's run changes (T2102) - same deal.
     _ = @import("win32/pane_stack_slide.zig");
     // Which glide ticks can skip the live layout pass (T2828) - same deal.

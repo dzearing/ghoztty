@@ -1,16 +1,17 @@
 {
     "guard":  "stash-divider-drag",
     "script":  "test/win32/stash-divider-drag.ps1",
-    "generated":  "2026-12-20T04:52:22-08:00",
-    "commit":  "7a0593cc6d",
+    "generated":  "2026-12-21T01:49:40-08:00",
+    "commit":  "a26eb483b7",
     "uncommitted":  [
+                        "src/apprt/win32/Window.zig",
                         "src/apprt/win32/window_divider_drag.zig"
                     ],
     "files":  {
                   "src/apprt/win32/pane_stash.zig":  "2535bc28d3cd7eec128e9d5367663c917c442e2e901f6d8b8b1f4c41487be408",
                   "src/apprt/win32/split_resize.zig":  "d3eae03a488e5b2375a45eb9d983cb85adc66553a588892cc0298abff66b3c1d",
-                  "src/apprt/win32/Window.zig":  "8854c6103754a4cf8dbf0b60005dabef6b55a3923e56457fc19b8088f9c40111",
-                  "src/apprt/win32/window_divider_drag.zig":  "d7cca3b92331bf1fe9810972ac4996800929eefe381874211b2e3c20f37ca5b7",
+                  "src/apprt/win32/Window.zig":  "fd4c81f19404baf226369320184ccf75e0b2b86ddad04c1e6e4cbad2045db633",
+                  "src/apprt/win32/window_divider_drag.zig":  "47b09727c34060edf0b16deb3b75d35a86500675f21974713fa43514dd66d53e",
                   "src/apprt/win32/window_gutter_input.zig":  "87c9252335d1831bb550c76faa78defe18cd0ea97a55019f2e8826f276a818bb",
                   "src/apprt/win32/window_gutters_strips.zig":  "c4172c8721f51c6541605fef43dcf33dece057b69f078f8e5a50e6a5e713b04e",
                   "src/apprt/win32/window_layout.zig":  "254243fd9314260d666fe6fa27377f9f95545032b7f9d46b83605b1c1bad5f0d",

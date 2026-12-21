@@ -1156,6 +1156,7 @@ pub const placeDragGutter = window_divider_drag.placeDragGutter;
 pub const anyViewerShown = window_divider_drag.anyViewerShown;
 pub const renderDragGutter = window_divider_drag.renderDragGutter;
 pub const renderDragBar = window_divider_drag.renderDragBar;
+pub const dragBarBacked = window_divider_drag.dragBarBacked;
 pub const finishDragBarHide = window_divider_drag.finishDragBarHide;
 pub const dropDragGutter = window_divider_drag.dropDragGutter;
 pub const gutterEdges = window_divider_drag.gutterEdges;

@@ -22,6 +22,8 @@ const lab_plant = @import("lab_plant.zig");
 const chrome_fanout = @import("chrome_fanout.zig");
 const pane_floor = @import("pane_floor.zig");
 const gutter_bar = @import("gutter_bar.zig");
+const drag_bar_backing = @import("drag_bar_backing.zig");
+const pane_elevation = @import("pane_elevation.zig");
 
 const COMP_DRAG_TIMER_ID = Window.COMP_DRAG_TIMER_ID;
 const MAX_DRAG_NODES = Window.MAX_DRAG_NODES;
@@ -956,11 +958,18 @@ pub fn placeDragGutter(self: *Window, host: *chrome_comp.Host, g: pane_stack_gri
     if (self.anyViewerShown()) return null;
     const elevated = self.paneStyle() == .elevated;
     if (elevated and !dividerBarVisualOn()) return null;
-    const r = winRect(g);
+    const gr = winRect(g);
+    // Backed (T4438), the elevated bar reaches one rim past each side of the
+    // gutter and carries the cards' rims there.
+    const reach: i32 = if (elevated and self.dragBarBacked()) pane_elevation.childInsetPx(.elevated, self.scale) else 0;
+    const r: w32.RECT = if (axis == .x)
+        .{ .left = gr.left - reach, .top = gr.top, .right = gr.right + reach, .bottom = gr.bottom }
+    else
+        .{ .left = gr.left, .top = gr.top - reach, .right = gr.right, .bottom = gr.bottom + reach };
     const w = r.right - r.left;
     const h = r.bottom - r.top;
     if (w <= 0 or h <= 0) return null;
-    const px = (if (elevated) self.renderDragBar(r) else self.renderDragGutter(r)) orelse return null;
+    const px = (if (elevated) self.renderDragBar(r, gr, axis) else self.renderDragGutter(r)) orelse return null;
     defer self.app.core_app.alloc.free(px);
     const vis = host.gutterUpload(px, r.left, r.top, w, h, elevated) catch return null;
     // Up again before the desk took a handed-back bar down: it stays.
@@ -1030,23 +1039,65 @@ pub fn renderDragGutter(self: *Window, r: w32.RECT) ?[]u32 {
     return out;
 }
 
-/// The elevated style's dragged bar (T4440) over gutter `r` (client px), as
-/// the desk lays it: premultiplied, transparent wherever the bar and its glow
-/// are not, into a buffer the caller frees. Null without a bar on show.
-pub fn renderDragBar(self: *Window, r: w32.RECT) ?[]u32 {
+/// Whether the elevated drag bar goes up over the desk and the cards' rims
+/// (T4438): only on an opaque window whose desk has been drawn.
+pub fn dragBarBacked(self: *Window) bool {
+    return drag_bar_backing.on() and self.deskOpacity() == null and self.pane_desk.cached() != null;
+}
+
+/// The elevated style's dragged bar (T4440) over gutter `gr` (client px), as
+/// the desk lays it, into `r` (the gutter, or wider: T4438), in a buffer the
+/// caller frees. Premultiplied, transparent wherever the bar and its glow are
+/// not - or, backed (`dragBarBacked`), opaque: the desk's gradient across the
+/// gutter, and each neighbouring card's rim, copied from where the desk last
+/// composed it to where the card is now. Null without a bar on show.
+pub fn renderDragBar(self: *Window, r: w32.RECT, gr: w32.RECT, axis: comp_drag.Axis) ?[]u32 {
     var grid = self.stackGrid() orelse return null;
     defer grid.deinit();
     const lit = self.litGutterBar(&grid) orelse return null;
     const w: usize = @intCast(r.right - r.left);
     const h: usize = @intCast(r.bottom - r.top);
     const out = self.app.core_app.alloc.alloc(u32, w * h) catch return null;
-    gutter_bar.paintPremultiplied(out, w, h, .{
+    const core: gutter_bar.Rect = .{
         .left = lit.core.left - r.left,
         .top = lit.core.top - r.top,
         .right = lit.core.right - r.left,
         .bottom = lit.core.bottom - r.top,
-    }, lit.color, self.scale, lit.strength);
+    };
+    if (self.dragBarBacked()) if (self.pane_desk.cached()) |d| {
+        const area = self.deskRect();
+        if (drag_bar_backing.fill(out, w, h, d.pixels, d.w, d.h, r.left - area.left, r.top - area.top) > 0) {
+            carryDragRims(self, out, w, h, r, gr, axis);
+            gutter_bar.paint(out, w, h, core, lit.color, self.scale, lit.strength);
+            return out;
+        }
+    };
+    gutter_bar.paintPremultiplied(out, w, h, core, lit.color, self.scale, lit.strength);
     return out;
+}
+
+/// Lay the rims of the cards beside gutter `gr` into `out` (laid at `r`), from
+/// the desk's last composite (T4438). Nothing when there is none to read.
+fn carryDragRims(self: *Window, out: []u32, w: usize, h: usize, r: w32.RECT, gr: w32.RECT, axis: comp_drag.Axis) void {
+    const pd = &self.pane_desk;
+    const comp = pd.comp orelse return;
+    if (!pd.memo.valid or pd.memo.w != comp.w or pd.memo.h != comp.h) return;
+    const inset = pane_elevation.childInsetPx(.elevated, self.scale);
+    const area = self.deskRect();
+    var cards: [64]drag_bar_backing.Card = undefined;
+    var n: usize = 0;
+    for (pd.memo.cards[0..pd.memo.cards_len]) |c| {
+        if (n == cards.len) break;
+        cards[n] = .{ .left = c.left, .top = c.top, .right = c.right, .bottom = c.bottom };
+        n += 1;
+    }
+    const g: drag_bar_backing.Card = .{ .left = gr.left - area.left, .top = gr.top - area.top, .right = gr.right - area.left, .bottom = gr.bottom - area.top };
+    // A step never carries a card further than a fast drag's pass apart.
+    const reach: i32 = @intFromFloat(@ceil(256 * self.scale));
+    const ax: drag_bar_backing.Axis = if (axis == .x) .x else .y;
+    for (drag_bar_backing.rims(cards[0..n], ax, g, inset, reach)) |band| if (band) |b| {
+        _ = drag_bar_backing.copyBand(out, w, h, comp.bits[0..@intCast(comp.w * comp.h)], comp.w, comp.h, r.left - area.left, r.top - area.top, ax, b);
+    };
 }
 
 /// Hand the dragged gutter back to the desk (T4294): the desk paints it with

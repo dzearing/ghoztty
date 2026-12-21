@@ -1,22 +1,24 @@
 {
     "guard":  "divider-flicker-live",
     "script":  "test/win32/divider-flicker.ps1",
-    "generated":  "2026-12-19T01:07:18-08:00",
-    "commit":  "bdc8201550",
+    "generated":  "2026-12-21T01:25:45-08:00",
+    "commit":  "a26eb483b7",
     "uncommitted":  [
+                        "src/apprt/win32/Window.zig",
                         "src/apprt/win32/window_divider_drag.zig"
                     ],
     "files":  {
                   "src/apprt/win32/BannerOverlay.zig":  "922423df350328a69399e4169f1f55e6c9a8dd7ebbd2387b11b90ca7569ff23f",
-                  "src/apprt/win32/Window.zig":  "e0198c11ce993cf9a9bc2e281c604689b55d0e13ab1962ae6abe00179032bef7",
-                  "src/apprt/win32/window_divider_drag.zig":  "5b11bf4aa7431e6c560b0ecf7ef4657ccb9394a62ec964b8731e1829307cd8dc",
-                  "src/apprt/win32/window_layout.zig":  "197e6c4c6abfb25e49d01a748c1022dbe604eddd8844c33e981e9495fd7e0bd0",
-                  "test/win32/divider-flicker.ps1":  "7e914c72e2c91aad4a229e32a6b3eeb23a83d06480de257e394da9d22003be46",
+                  "src/apprt/win32/Window.zig":  "fd4c81f19404baf226369320184ccf75e0b2b86ddad04c1e6e4cbad2045db633",
+                  "src/apprt/win32/window_divider_drag.zig":  "47b09727c34060edf0b16deb3b75d35a86500675f21974713fa43514dd66d53e",
+                  "src/apprt/win32/window_layout.zig":  "254243fd9314260d666fe6fa27377f9f95545032b7f9d46b83605b1c1bad5f0d",
+                  "src/apprt/win32/window_wndproc.zig":  "0c057e3c3fe8d083d6f2cca306512e63abcdf3af75ddd41b86eb6bbc10cd2840",
+                  "test/win32/divider-flicker.ps1":  "269fe246dce54198f2fdbce26e900dc0d53c0ef63f353ae80e0b6be915f1815d",
                   "test/win32/lib/DividerFlickerScore.ps1":  "eeb58878ffdb83893b13f2e27bfa5e3852a9995f87b4a90bfce8b0733c8c5ac6",
                   "test/win32/lib/OccludedDisplay.ps1":  "8dd39834f961bd5884304a53447ecaf2ea1984920d42e6082e5afe992d5f5087"
               },
     "code":  {
-                 "test/win32/divider-flicker.ps1":  "code1:6a5c14fb1e9e76b8562dfcf49ec115a2f696aa61afd7032db00a448d43f0ceaf",
+                 "test/win32/divider-flicker.ps1":  "code1:ae48dc4ae62a72f2c52d1af65f41b4bfa56b9511c105bcd8a42371efa31c6eb1",
                  "test/win32/lib/DividerFlickerScore.ps1":  "code1:ac481cd798453f932e8c4634b79728e78b324b121f513a3080baf2aeb44d338a",
                  "test/win32/lib/OccludedDisplay.ps1":  "code1:6f7ae6694ff70a337e9e3de2e50cdcbdf1f6526d5cf9f1129c90becc43ba1bd6"
              }
