@@ -767,3 +767,12 @@ pub fn drainChannel(ch: *ring.Channel, out: *std.ArrayList(u8), alloc: Allocator
         try out.appendSlice(alloc, dst[0..r.read]);
     }
 }
+
+/// Wait until `cond()` is true or the wall-clock budget is spent (no fixed
+/// sleeps — the agent thread makes progress on its own). The budget is a
+/// deadline rather than a spin count for the reason in `test_util.Deadline`
+/// (T472, hoisted by T831).
+pub fn spinUntil(comptime ctx_t: type, ctx: *ctx_t, cond: *const fn (*ctx_t) bool) !void {
+    var deadline = test_util.Deadline.start("the condition a heartbeat/link-state test is spinning on");
+    while (!cond(ctx)) try deadline.yield();
+}
