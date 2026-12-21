@@ -753,7 +753,8 @@ $GuardTable = @(
             'src\remote\connection_rpc.zig',
             'src\remote\connection_io.zig',
             'src\remote\agent\server.zig',
-            'src\remote\agent\server_io.zig'
+            'src\remote\agent\server_io.zig',
+            'src\remote\agent\server_open_attach.zig'
         )
     },
     # Restore round-trips a window's maximized state and normal rect as one
@@ -4038,6 +4039,7 @@ $GuardTable = @(
             'test\win32\session-taken.ps1',
             'src\remote\agent\server.zig',
             'src\remote\agent\server_io.zig',
+            'src\remote\agent\server_open_attach.zig',
             'src\termio\Remote.zig',
             'src\termio\session_notice.zig',
             'src\remote\test_client.zig'
@@ -4296,6 +4298,7 @@ $GuardTable = @(
             'src\remote\agent\pty_holder_child.zig',
             'src\remote\agent\server.zig',
             'src\remote\agent\server_io.zig',
+            'src\remote\agent\server_open_attach.zig',
             'src\remote\agent\relay_perf.zig',
             'src\remote\pipe_stream.zig',
             # T3239: the agent-held arm's 2-3x was the pane's programs running
@@ -5885,6 +5888,7 @@ $GuardTable = @(
             'src\remote\agent\main.zig',
             'src\remote\agent\server.zig',
             'src\remote\agent\server_io.zig',
+            'src\remote\agent\server_open_attach.zig',
             'src\remote\agent\session.zig',
             'src\remote\agent\link_control.zig',
             'src\remote\ws_client.zig',
@@ -6200,6 +6204,7 @@ $GuardTable = @(
             # answered by two different servers and only this run compares them.
             'src\remote\agent\server.zig',
             'src\remote\agent\server_io.zig',
+            'src\remote\agent\server_open_attach.zig',
             'src\remote\protocol.zig',
             'src\remote\connection.zig',
             'src\remote\connection_link.zig',
