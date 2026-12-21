@@ -1761,8 +1761,13 @@ class BaseTerminalController: NSWindowController,
         // focused viewer pane) and we have a next target. The target may be
         // a viewer pane, which replaceSurfaceTree's surface-based focus move
         // can't express — hand it focus explicitly afterwards.
-        let closedHadFocus = node.contains(where: { $0.surfaceView === focusedSurface })
-            || focusedViewerPane.map { pane in node.contains(where: { $0 === pane }) } ?? false
+        // With the caret in a viewer, `focusedSurface` is only the terminal
+        // focused last: closing that one takes the caret from nobody, and
+        // neither does undoing it.
+        let viewer = focusedViewerPane
+        let closedHadFocus = viewer.map { pane in node.contains(where: { $0 === pane }) }
+            ?? node.contains(where: { $0.surfaceView === focusedSurface })
+        let caretStays = viewer != nil && !closedHadFocus
         let newTree = surfaceTree.removing(node)
         // Never into a pane minimized in a collapsed row: focusing it would
         // bring it back out (`PaneStackState.noteFocus`).
@@ -1771,7 +1776,7 @@ class BaseTerminalController: NSWindowController,
         replaceSurfaceTree(
             newTree,
             moveFocusTo: nextFocus?.surfaceView,
-            moveFocusFrom: focusedSurface,
+            moveFocusFrom: caretStays ? nil : focusedSurface,
             undoAction: "Close Terminal"
         )
 

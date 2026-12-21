@@ -189,15 +189,27 @@ struct PaneHeaderActions: View {
                 PaneHeaderCommands.toggleMaximized(pane)
             }
             .accessibilityLabel(inHero ? "Restore Pane" : "Maximize Pane")
-            PaneHeaderIconButton(
-                symbol: "xmark", size: 11, weight: .semibold,
-                help: tabs.count > 1 ? "Close Tab" : "Close Pane",
-                palette: palette
-            ) {
-                PaneHeaderCommands.close(pane)
-            }
-            .accessibilityLabel(tabs.count > 1 ? "Close Tab" : "Close Pane")
+            PaneHeaderCloseButton(pane: pane, isTab: tabs.count > 1, palette: palette)
         }
+    }
+}
+
+/// ✕: closes the pane (the tab on show, with tabs). The header's, and a
+/// minimized pane's strip's (`PaneStackTabClose`).
+struct PaneHeaderCloseButton: View {
+    let pane: PaneView
+    let isTab: Bool
+    let palette: PaneHeaderPalette
+
+    var body: some View {
+        PaneHeaderIconButton(
+            symbol: "xmark", size: 11, weight: .semibold,
+            help: isTab ? "Close Tab" : "Close Pane",
+            palette: palette
+        ) {
+            PaneHeaderCommands.close(pane)
+        }
+        .accessibilityLabel(isTab ? "Close Tab" : "Close Pane")
     }
 }
 
