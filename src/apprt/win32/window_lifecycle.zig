@@ -806,6 +806,7 @@ pub fn releaseWindowBound(self: *Window) void {
     if (self.strip_label_dc) |dc| _ = w32.DeleteDC(dc);
     self.strip_label_dc = null;
     self.strip_labels.deinit(self.app.core_app.alloc);
+    self.strip_close.deinit(self.app.core_app.alloc);
     if (self.drop_preview) |dp| {
         dp.destroy();
         self.drop_preview = null;

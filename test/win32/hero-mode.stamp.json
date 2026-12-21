@@ -1,8 +1,8 @@
 {
     "guard":  "hero-mode",
     "script":  "test/win32/hero-mode.ps1",
-    "generated":  "2026-12-21T01:47:50-08:00",
-    "commit":  "a26eb483b7",
+    "generated":  "2026-12-21T11:56:30-08:00",
+    "commit":  "fd03cd0940",
     "uncommitted":  [
                         "src/apprt/win32/window_divider_drag.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/apprt/win32/hero_math.zig":  "8ad9c3c4d9a953d7ee37c2fdc930eaef3de769209325b18391c15f5b439ed932",
                   "src/apprt/win32/hero_snap_schedule.zig":  "9818ee7cd8fb18cbbb88bf123c5389d18b36234681be6c5dd60b8126cec717b2",
                   "src/apprt/win32/HeroCarousel.zig":  "a28d571005565121d523dec3403a666685b61aee0a8bee8cd43a4b3d9b6fc2ed",
-                  "src/apprt/win32/window_divider_drag.zig":  "47b09727c34060edf0b16deb3b75d35a86500675f21974713fa43514dd66d53e",
+                  "src/apprt/win32/window_divider_drag.zig":  "1167474633935a8996dba7cfd6441d1f19c6aa6f53cfa3bce6aa2f0c133e9e69",
                   "src/apprt/win32/window_hero.zig":  "99023029dea54c2da2f1e62d77dfa9bc8b3b0c1ff6827d559c7fde09465b11a7",
                   "test/win32/hero-mode.ps1":  "f6ab7dc5c4088426c5fbab24c752de838bcbdf6e7410f40495f1f1b1a891a5c2"
               },

@@ -2926,6 +2926,21 @@ $GuardTable = @(
             'src\apprt\win32\pane_stack_state.zig'
         )
     },
+    # A strip's close button (T4533, Mac f679433763): laid at the top of a
+    # blade (`pane_stack_strip.closeRect`), pressed before the strip itself
+    # (`window_wndproc`), closes the pane where it is and keeps the caret
+    # (`closeSplitPaneOpts`' tucked-pane rule).
+    [pscustomobject]@{
+        Name   = 'strip-close'
+        Script = 'test\win32\strip-close.ps1'
+        Stamp  = 'test\win32\strip-close.stamp.json'
+        Covers = @(
+            'test\win32\strip-close.ps1',
+            'src\apprt\win32\strip_close.zig',
+            'src\apprt\win32\pane_stack_strip.zig',
+            'src\apprt\win32\window_tab_close.zig'
+        )
+    },
     # A side pane opened without focus into a full row comes on show and the
     # caller keeps the caret (T2257): `PaneStackState.featured`, set by
     # `Window.insertPaneAsSplit` for a background split.

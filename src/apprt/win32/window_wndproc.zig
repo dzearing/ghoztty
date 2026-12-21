@@ -106,6 +106,7 @@ const pane_stack_state = @import("pane_stack_state.zig");
 const busy_light = @import("busy_light.zig");
 const strip_label = @import("strip_label.zig");
 const strip_label_memo = @import("strip_label_memo.zig");
+const strip_close = @import("strip_close.zig");
 const window_active = @import("window_active.zig");
 const activation_trace = @import("activation_trace.zig");
 const PaneDesk = @import("PaneDesk.zig");
@@ -1031,6 +1032,13 @@ pub fn windowWndProc(
                 window.startDividerDrag(hit.handle, hit.layout);
                 return 0;
             }
+            // A strip's close button (T4533) is the button's, before the
+            // strip: it closes that pane in place, never brings it out or
+            // starts a drag. May free the pane and the window: nothing after.
+            if (strip_close.closeAt(window, x, y)) |view| {
+                strip_close.press(window, view);
+                return 0;
+            }
             // A tucked pane's strip: a click brings it forward (T2109), a
             // press that travels picks the pane up (T2120).
             if (window.stackStripAt(x, y)) |view| {
@@ -1384,6 +1392,7 @@ pub fn windowWndProc(
             window.setDividerHover(null);
             window.setGripHover(null);
             window.setStripHover(null);
+            strip_close.setHover(window, null);
             window.setSidebarEdgeHover(false);
             return 0;
         },

@@ -1,8 +1,8 @@
 {
     "guard":  "restart-pane",
     "script":  "test/win32/restart-pane.ps1",
-    "generated":  "2026-12-17T15:39:57-08:00",
-    "commit":  "add6f8d63c",
+    "generated":  "2026-12-21T12:07:11-08:00",
+    "commit":  "fd03cd0940",
     "uncommitted":  [
                         "src/apprt/win32/window_tab_close.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/ipc_restart_pane.zig":  "1765c3c5a4c394f854e2624118f54a8086573dd48d5ca983e0df5b80d301d764",
                   "src/apprt/win32/pane_restart.zig":  "024a4bc0aca9e59eda1db93576b3f97aeb60735e88d4f956f7b602565b5f6332",
                   "src/apprt/win32/restart_shell.zig":  "d8a6624f447dd7c5386dc3525e2f278cdb77e5bb79ba1395dcba8203edd053f1",
-                  "src/apprt/win32/window_tab_close.zig":  "a77a0d347b6ae090f671d6bc3ae17282ec83b2e1ad7d0be87657cd19174d9e31",
+                  "src/apprt/win32/window_tab_close.zig":  "461bf1a47a16805b7ef68d03659005bc9ae2fd5de5b5fce3bf398cec34717369",
                   "test/win32/restart-pane.ps1":  "190f6da70f3e7b7d7b097958fa632852bbcbc2240defce082a1e3845a9a79479"
               },
     "code":  {

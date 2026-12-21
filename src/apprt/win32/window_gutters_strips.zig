@@ -20,6 +20,7 @@ const strip_face = @import("strip_face.zig");
 const vacated_headers = @import("vacated_headers.zig");
 const busy_light = @import("busy_light.zig");
 const strip_label = @import("strip_label.zig");
+const strip_close = @import("strip_close.zig");
 const PaneDesk = @import("PaneDesk.zig");
 const type_ramp = @import("type_ramp.zig");
 const color_math = @import("color_math.zig");
@@ -797,6 +798,8 @@ pub fn paintStripBandsAndNames(self: *Window, hdc: w32.HDC, bands: bool) void {
         // Its name rides its face (T2825).
         if (s.faced) continue;
         const ink = pane_stack_strip.inkRgb(if (hovered) hover_rgb else strip_rgb, light, hovered);
+        // Its close button (T4533), shaded from the strip it sits on.
+        strip_close.paintGdi(self, hdc, s, if (hovered) hover_rgb else strip_rgb, ink);
         const font = (if (s.axis == .horizontal) down else across) orelse continue;
         self.paintStripLabel(hdc, s.view, s.label, s.axis, font, ink);
     }
@@ -990,11 +993,13 @@ pub fn paintStripLabel(
     self: *Window,
     hdc: w32.HDC,
     view: *PaneView,
-    tab: pane_stack_strip.Rect,
+    strip: pane_stack_strip.Rect,
     axis: pane_stack_layout.Direction,
     font: *anyopaque,
     ink: color_math.Rgb,
 ) void {
+    // The name stops before the strip's close button (T4533).
+    const tab = pane_stack_strip.labelSpan(strip, axis, self.scale);
     const room = pane_stack_strip.labelRoom(tab, axis, self.scale);
     if (room <= 0) return;
     var label_buf: [512]u8 = undefined;
@@ -1085,6 +1090,7 @@ pub fn layDeskStripNames(
         if (s.glide != null or s.faced) continue;
         const hovered = if (self.strip_hover) |hv| hv == s.view else false;
         const ink = pane_stack_strip.inkRgb(if (hovered) hover_rgb else strip_rgb, light, hovered);
+        strip_close.lay(self, px, w, h, origin_x, origin_y, clip[0..nc], s, if (hovered) hover_rgb else strip_rgb, ink);
         const placed = self.stripLabelPic(dc, s.view, s.label, s.axis) orelse continue;
         var tq0: i64 = 0;
         if (stackTraceOn()) _ = w32.QueryPerformanceCounter(&tq0);
@@ -1106,9 +1112,11 @@ pub fn stripLabelPic(
     self: *Window,
     dc: w32.HDC,
     view: *PaneView,
-    tab: pane_stack_strip.Rect,
+    strip: pane_stack_strip.Rect,
     axis: pane_stack_layout.Direction,
 ) ?struct { pic: *strip_label.Pic, x: i32, y: i32 } {
+    // As `paintStripLabel`: the name stops before the close button (T4533).
+    const tab = pane_stack_strip.labelSpan(strip, axis, self.scale);
     const room = pane_stack_strip.labelRoom(tab, axis, self.scale);
     if (room <= 0) return null;
     var label_buf: [512]u8 = undefined;

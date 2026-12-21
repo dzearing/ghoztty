@@ -338,7 +338,15 @@ pub fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) 
     const closing_stashed = pane_stash.isHidden(pane);
     // A pane that is not the focused one closing (T2298, the sidebar's x):
     // the focus stays put, like a stashed pane's close.
-    const keeps_focus = closing_stashed or (opts.keep_focus and self.tab_active_pane[tab] != pane);
+    // So does one tucked into a strip (T4533, the strip's close button, Mac
+    // f679433763): its window is hidden in a window on show, so it never
+    // had the caret, and the pane that has it keeps it.
+    const closing_tucked = tucked: {
+        const top = self.hwnd orelse break :tucked false;
+        const h = pane.hwnd() orelse break :tucked false;
+        break :tucked w32.IsWindowVisible(top) != 0 and w32.IsWindowVisible(h) == 0;
+    };
+    const keeps_focus = closing_stashed or (self.tab_active_pane[tab] != pane and (opts.keep_focus or closing_tucked));
     // Closing the tab on show (T4303, Mac): the tab before it (else after)
     // comes on show in its place, and takes the caret if the closed one had
     // it - nothing else in the window moves.

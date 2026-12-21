@@ -8,6 +8,7 @@ const ViewerPane = @import("ViewerPane.zig");
 const SplitTree = @import("../../datastruct/split_tree.zig").SplitTree;
 const pane_stash = @import("pane_stash.zig");
 const pane_sidebar = @import("pane_sidebar.zig");
+const strip_close = @import("strip_close.zig");
 const terminal = @import("../../terminal/main.zig");
 const w32 = @import("win32.zig");
 const FrameClock = @import("FrameClock.zig");
@@ -78,6 +79,8 @@ pub fn updateDividerHover(self: *Window, x: i32, y: i32) void {
     // A grip's gutter lights the same way (T2253); never both at once.
     self.setGripHover(if (div == null) if (self.hitTestStackGrip(x, y)) |g| g.index else null else null);
     self.setStripHover(self.stackStripAt(x, y));
+    // A strip's close button lights on its own (T4533).
+    strip_close.setHover(self, strip_close.closeAt(self, x, y));
 }
 
 pub fn startDividerDrag(self: *Window, handle: SplitTree(PaneView).Node.Handle, layout: SplitTree(PaneView).Split.Layout) void {

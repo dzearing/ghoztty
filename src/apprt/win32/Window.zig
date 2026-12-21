@@ -213,6 +213,7 @@ const strip_face_popup = @import("StripFace.zig");
 const pane_stack_state = @import("pane_stack_state.zig");
 const busy_light = @import("busy_light.zig");
 const strip_label = @import("strip_label.zig");
+const strip_close_mod = @import("strip_close.zig");
 const strip_label_memo = @import("strip_label_memo.zig");
 const window_active = @import("window_active.zig");
 const activation_trace = @import("activation_trace.zig");
@@ -2516,6 +2517,8 @@ strip_uia_root: ?*strip_uia_provider.Root = null,
 /// desk's pixels on every paint after, and what draws and measures them: a
 /// memory DC and the two turns of the face at `strip_label_height` pixels.
 strip_labels: strip_label.Cache = .{},
+/// The strips' close buttons (T4533): hover and the button's coverage.
+strip_close: strip_close_mod.State = .{},
 /// What each strip's name was last painted saying (T2988): a tucked pane's
 /// title change repaints its strip only when the strip would read differently.
 strip_label_painted: strip_label_memo.Memo = .{},

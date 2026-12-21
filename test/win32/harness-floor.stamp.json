@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-21T09:23:26-08:00",
-    "commit":  "b9028c5c35",
+    "generated":  "2026-12-21T12:37:25-08:00",
+    "commit":  "fd03cd0940",
     "uncommitted":  [
-                        "test/win32/test-wait-oracle.ps1"
+                        "test/win32/strip-close.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -640,6 +640,7 @@
                   "test/win32/stderr-capture-audit.ps1":  "928dd559d8e1df45f9fce6baa0071a920d997aca8977790161b1c41c34368efe",
                   "test/win32/stderr-launch-capture.ps1":  "7c95a6330bbc5d8e441a55cd8a63ef764d4a6a6fefad6b91f0726db02985746b",
                   "test/win32/storage-trim-memory.ps1":  "d62ee663ffade6880a3bf28c41f5cca4294540159d209592663ce414330d0ab0",
+                  "test/win32/strip-close.ps1":  "c71f417df42111efabb788a8ca2757965dc99f042db06a560b38987c0cb75e67",
                   "test/win32/suite-run.ps1":  "43b193e5e1efac808495bd563014ca8bb4a5d2baf68b7b1d964a09e0ddd37e59",
                   "test/win32/tab-color.ps1":  "6576ba2926f0898817435826f8107fd1ede5773a877349405cdbc1e76225ca7f",
                   "test/win32/tab-lead-slot.ps1":  "b63c23fc4bbdc53d00168939e375dc67e632a0cc029fb05106a935222115b820",

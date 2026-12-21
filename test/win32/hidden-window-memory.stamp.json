@@ -1,14 +1,14 @@
 {
     "guard":  "hidden-window-memory",
     "script":  "test/win32/hidden-window-memory.ps1",
-    "generated":  "2026-12-21T04:08:57-08:00",
-    "commit":  "db7afff0e5",
+    "generated":  "2026-12-21T12:13:32-08:00",
+    "commit":  "fd03cd0940",
     "uncommitted":  [
-                        "src/renderer/OpenGL.zig"
+                        "src/apprt/win32/window_tab_close.zig"
                     ],
     "files":  {
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
-                  "src/apprt/win32/window_tab_close.zig":  "a77a0d347b6ae090f671d6bc3ae17282ec83b2e1ad7d0be87657cd19174d9e31",
+                  "src/apprt/win32/window_tab_close.zig":  "461bf1a47a16805b7ef68d03659005bc9ae2fd5de5b5fce3bf398cec34717369",
                   "src/renderer/generic.zig":  "5acf58a640ed5119f6dc9350e94683e9c6535e8f0bcd13edd14597f3cd798847",
                   "src/renderer/OpenGL.zig":  "27202a19a3ea24fe0321c4ce0cc696218e3d2768308a89f5e0fbc87c6a35dc8c",
                   "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",

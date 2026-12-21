@@ -403,6 +403,53 @@ pub fn labelOrigin(tab: Rect, axis: Direction, text_len: i32, text_h: i32, scale
     };
 }
 
+/// The side of the square at a strip's close end, in DIP: a peek (Mac
+/// `PaneStackTabFace.closeFrame`, `Metrics.peek` a side; T4533).
+pub const close_square_dip: f32 = 36;
+/// The close button's own box, in DIP: the pane header's button
+/// (`rearrange_header` `.button`, Mac `PaneHeaderCloseButton`), centred in the
+/// square.
+pub const close_button_dip: f32 = 20;
+
+/// The square at a strip's close end (T4533, Mac f679433763): at the TOP of a
+/// tall strip (`.horizontal`, a vertical blade), at the RIGHT end of a short
+/// one (`.vertical`, a horizontal strip). `tab` is the part of the strip that
+/// shows (`visiblePart`), so the square sits on what can be seen. A peek a
+/// side along the strip, never longer than the strip; the strip's own
+/// thickness across it.
+pub fn closeSquare(tab: Rect, axis: Direction, scale: f32) Rect {
+    const side: i32 = @intFromFloat(@round(close_square_dip * scale));
+    return switch (axis) {
+        .horizontal => .{ .left = tab.left, .top = tab.top, .right = tab.right, .bottom = tab.top + @min(side, @max(0, tab.height())) },
+        .vertical => .{ .left = tab.right - @min(side, @max(0, tab.width())), .top = tab.top, .right = tab.right, .bottom = tab.bottom },
+    };
+}
+
+/// The close button's box on a strip (T4533): the pane header's button,
+/// centred in `closeSquare`, shrunk to the square when the strip is thinner
+/// than the button. Null when the strip has no room for one at all.
+pub fn closeRect(tab: Rect, axis: Direction, scale: f32) ?Rect {
+    const sq = closeSquare(tab, axis, scale);
+    const fit = @min(@as(i32, @intFromFloat(@round(close_button_dip * scale))), @min(sq.width(), sq.height()));
+    if (fit < @as(i32, @intFromFloat(@round(8 * scale)))) return null;
+    const left = sq.left + @divTrunc(sq.width() - fit, 2);
+    const top = sq.top + @divTrunc(sq.height() - fit, 2);
+    return .{ .left = left, .top = top, .right = left + fit, .bottom = top + fit };
+}
+
+/// The part of a strip its name may use (T4533): the strip less its close
+/// square, so the title stops before the button and a blade's title centres
+/// in the length under it. `labelRoom` and `labelOrigin` take this.
+pub fn labelSpan(tab: Rect, axis: Direction, scale: f32) Rect {
+    const sq = closeSquare(tab, axis, scale);
+    var r = tab;
+    switch (axis) {
+        .horizontal => r.top = sq.bottom,
+        .vertical => r.right = sq.left,
+    }
+    return r;
+}
+
 /// `text` cut in the middle to `keep` UTF-16 units plus an ellipsis between
 /// the halves (the head takes the odd one), written into `out`. The whole
 /// text when it already fits in `keep`. A surrogate pair is never split: a
@@ -710,6 +757,48 @@ test "pane_stack_strip: a tall strip's label runs down its middle; a short one's
     try testing.expectEqual(@as(i32, 28), v.y);
     // A strip shorter than both insets has no room at all.
     try testing.expectEqual(@as(i32, 0), labelRoom(.{ .left = 0, .top = 0, .right = 20, .bottom = 30 }, .vertical, 1.25));
+}
+
+test "pane_stack_strip: a strip's close button sits at a blade's top and a strip's right end (T4533)" {
+    // A blade 36 px across, 400 long, at 1x: a 36 px square at its top, the
+    // 20 px button centred in it.
+    const tall: Rect = .{ .left = 100, .top = 50, .right = 136, .bottom = 450 };
+    const sq = closeSquare(tall, .horizontal, 1);
+    try testing.expectEqual(Rect{ .left = 100, .top = 50, .right = 136, .bottom = 86 }, sq);
+    try testing.expectEqual(Rect{ .left = 108, .top = 58, .right = 128, .bottom = 78 }, closeRect(tall, .horizontal, 1).?);
+    // The name keeps to the length under it.
+    try testing.expectEqual(Rect{ .left = 100, .top = 86, .right = 136, .bottom = 450 }, labelSpan(tall, .horizontal, 1));
+    try testing.expectEqual(@as(i32, 364 - 24), labelRoom(labelSpan(tall, .horizontal, 1), .horizontal, 1));
+
+    // A horizontal strip 36 tall, 400 long: the square at its right end.
+    const short: Rect = .{ .left = 10, .top = 20, .right = 410, .bottom = 56 };
+    try testing.expectEqual(Rect{ .left = 374, .top = 20, .right = 410, .bottom = 56 }, closeSquare(short, .vertical, 1));
+    try testing.expectEqual(Rect{ .left = 382, .top = 28, .right = 402, .bottom = 48 }, closeRect(short, .vertical, 1).?);
+    const span = labelSpan(short, .vertical, 1);
+    try testing.expectEqual(@as(i32, 374), span.right);
+    // The title stops before the button: its room ends an inset short of it.
+    try testing.expectEqual(@as(i32, 364 - 24), labelRoom(span, .vertical, 1));
+
+    // At 1.5x the button scales with the square.
+    const c = closeRect(.{ .left = 0, .top = 0, .right = 54, .bottom = 600 }, .horizontal, 1.5).?;
+    try testing.expectEqual(@as(i32, 30), c.right - c.left);
+    try testing.expectEqual(@as(i32, 12), c.left);
+    try testing.expectEqual(@as(i32, 12), c.top);
+}
+
+test "pane_stack_strip: a strip thinner than the button shrinks it; one too thin has none (T4533)" {
+    // A blade whose visible part is 16 px across (the rest under the strip in
+    // front): the button fits that thickness, centred on it.
+    const thin: Rect = .{ .left = 0, .top = 0, .right = 16, .bottom = 300 };
+    const c = closeRect(thin, .horizontal, 1).?;
+    try testing.expectEqual(@as(i32, 16), c.right - c.left);
+    try testing.expectEqual(@as(i32, 10), c.top);
+    // Under 8 DIP there is nothing to press.
+    try testing.expectEqual(@as(?Rect, null), closeRect(.{ .left = 0, .top = 0, .right = 6, .bottom = 300 }, .horizontal, 1));
+    // A strip shorter than its square: the square is the strip, no name room.
+    const stub: Rect = .{ .left = 0, .top = 0, .right = 30, .bottom = 36 };
+    try testing.expectEqual(@as(i32, 30), closeSquare(stub, .vertical, 1).width());
+    try testing.expectEqual(@as(i32, 0), labelRoom(labelSpan(stub, .vertical, 1), .vertical, 1));
 }
 
 test "pane_stack_strip: a tucked strip's name centres on the part that shows" {
