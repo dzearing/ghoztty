@@ -7,8 +7,8 @@
 //! - A press on it closes that pane where it is, on the header's close path
 //!   (`paneHeaderClose`: the "Close Terminal?" for a running process, undo,
 //!   session teardown). The strip is never brought out first and the caret
-//!   stays where it is (`closeSplitPaneOpts` keeps the focus for a pane that
-//!   is not on show).
+//!   stays where it is (`closeSplitPane` moves the caret only when the
+//!   closed pane had it, T4534).
 //! - The press is the button's: it neither brings the pane out nor starts a
 //!   strip drag (`window_wndproc` asks `closeAt` before the strip).
 //! - The strip's name stops before it (`pane_stack_strip.labelSpan`).

@@ -270,8 +270,10 @@ pub fn closeTabMode(self: *Window, mode: apprt.action.CloseTabMode, pane: *PaneV
 
 /// Close a single surface within a split tree. If it's the last surface
 /// in the tab, close the entire tab instead.
+///
+/// The caret moves only if `pane` had it (T4534).
 pub fn closeSplitPane(self: *Window, pane: *PaneView) void {
-    self.closeSplitPaneOpts(pane, .{});
+    closeSplitPaneNow(self, pane);
 }
 
 /// `+close --force` on a pane (T2938, Mac `forceCloseSurface`): no undo. The
@@ -301,14 +303,7 @@ pub fn forceClose(self: *Window) void {
     self.closeNow();
 }
 
-pub const CloseSplitOpts = struct {
-    /// The sidebar's close (T2298): closing a pane that is not the tab's
-    /// focused one leaves the focus where it is, rather than handing it to
-    /// the closed pane's neighbour.
-    keep_focus: bool = false,
-};
-
-pub fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) void {
+fn closeSplitPaneNow(self: *Window, pane: *PaneView) void {
     const alloc = self.app.core_app.alloc;
     const tab = self.findTabIndex(pane) orelse {
         // A pane parked for undo (T1825) is in no tree: this is its shell
@@ -336,17 +331,13 @@ pub fn closeSplitPaneOpts(self: *Window, pane: *PaneView, opts: CloseSplitOpts) 
     // Closing a STASHED pane moves nothing - the focused pane is still there.
     // A pane tab behind another is hidden the same way (T4303).
     const closing_stashed = pane_stash.isHidden(pane);
-    // A pane that is not the focused one closing (T2298, the sidebar's x):
-    // the focus stays put, like a stashed pane's close.
-    // So does one tucked into a strip (T4533, the strip's close button, Mac
-    // f679433763): its window is hidden in a window on show, so it never
-    // had the caret, and the pane that has it keeps it.
-    const closing_tucked = tucked: {
-        const top = self.hwnd orelse break :tucked false;
-        const h = pane.hwnd() orelse break :tucked false;
-        break :tucked w32.IsWindowVisible(top) != 0 and w32.IsWindowVisible(h) == 0;
-    };
-    const keeps_focus = closing_stashed or (self.tab_active_pane[tab] != pane and (opts.keep_focus or closing_tucked));
+    // The caret moves only if the closed pane had it (T4534, Mac f679433763
+    // `removeSurfaceNode`): closing any other pane - by `+close`, its header,
+    // its shell exiting, the sidebar's x (T2298), a strip's close button
+    // (T4533) - leaves the caret where it is, a viewer's included. Before
+    // this only the sidebar and a strip kept it, and every other close of an
+    // unfocused pane handed the caret to that pane's neighbour.
+    const keeps_focus = closing_stashed or self.tab_active_pane[tab] != pane;
     // Closing the tab on show (T4303, Mac): the tab before it (else after)
     // comes on show in its place, and takes the caret if the closed one had
     // it - nothing else in the window moves.

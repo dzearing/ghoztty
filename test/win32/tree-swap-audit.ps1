@@ -295,12 +295,12 @@ Write-Host '== D: the scan saw the sites it judges'
 
 # Window.zig and its T1777 split planes (window_*.zig): a plane is Window.zig's
 # code moved verbatim into its own file (T3469 took replaceTabRoot,
-# replaceTabLeaf, closeSplitPaneOpts and closeTabByIndex into
+# replaceTabLeaf, closeSplitPaneNow and closeTabByIndex into
 # window_tab_close.zig), so the sites D judges are wherever the window keeps them.
 $win = @($sweep | Where-Object { $_.Path -like '*\Window.zig' -or $_.Path -like '*\window_*.zig' })
 Assert "D1 Window.zig and its planes: at least 15 release sites recognised ($($win.Count))" ($win.Count -ge 15)
 $winFns = @($win | ForEach-Object { $_.Function })
-foreach ($f in @('replaceTabRoot', 'replaceTabLeaf', 'closeSplitPaneOpts', 'insertPaneAsSplit',
+foreach ($f in @('replaceTabRoot', 'replaceTabLeaf', 'closeSplitPaneNow', 'insertPaneAsSplit',
         'swapSplit', 'equalizeSplitsOnly', 'cleanupAllSurfaces', 'closeTabByIndex')) {
     Assert "D the sweep judged $f" ($winFns -contains $f)
 }

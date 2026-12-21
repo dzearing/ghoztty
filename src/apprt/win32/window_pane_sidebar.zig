@@ -504,7 +504,7 @@ pub fn paneSidebarExchange(self: *Window, pane: *PaneView) void {
 pub fn paneSidebarCloseNow(self: *Window, pane: *PaneView) void {
     if (self.findTabIndex(pane) == null) return;
     log.info("pane sidebar close pane (x) own_window={}", .{w32.windowIsActive(self.hwnd)});
-    self.closeSplitPaneOpts(pane, .{ .keep_focus = true });
+    self.closeSplitPane(pane);
 }
 
 /// A window or project header's x (T2298, Mac `closeWindowFromSidebar`):

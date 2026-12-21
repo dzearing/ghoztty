@@ -2929,7 +2929,7 @@ $GuardTable = @(
     # A strip's close button (T4533, Mac f679433763): laid at the top of a
     # blade (`pane_stack_strip.closeRect`), pressed before the strip itself
     # (`window_wndproc`), closes the pane where it is and keeps the caret
-    # (`closeSplitPaneOpts`' tucked-pane rule).
+    # (`closeSplitPane`'s caret rule, T4534).
     [pscustomobject]@{
         Name   = 'strip-close'
         Script = 'test\win32\strip-close.ps1'
@@ -2939,6 +2939,20 @@ $GuardTable = @(
             'src\apprt\win32\strip_close.zig',
             'src\apprt\win32\pane_stack_strip.zig',
             'src\apprt\win32\window_tab_close.zig'
+        )
+    },
+    # A close moves the caret only if the closed pane had it (T4534, Mac
+    # f679433763 `removeSurfaceNode`): +close, the terminal focused last and a
+    # shell exit each leave the caret in a focused viewer
+    # (`window_tab_close.closeSplitPane`).
+    [pscustomobject]@{
+        Name   = 'close-keeps-viewer-caret'
+        Script = 'test\win32\close-keeps-viewer-caret.ps1'
+        Stamp  = 'test\win32\close-keeps-viewer-caret.stamp.json'
+        Covers = @(
+            'test\win32\close-keeps-viewer-caret.ps1',
+            'src\apprt\win32\window_tab_close.zig',
+            'src\apprt\win32\window_pane_sidebar.zig'
         )
     },
     # A side pane opened without focus into a full row comes on show and the
