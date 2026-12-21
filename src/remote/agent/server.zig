@@ -65,8 +65,8 @@ const protocol = @import("../protocol.zig");
 const session = @import("session.zig");
 const metrics = @import("metrics.zig");
 const proc = @import("proc.zig");
-const viewer_grants = @import("viewer_grants.zig");
-const web_tunnel = @import("web_tunnel.zig");
+const viewer_grants_mod = @import("viewer_grants.zig");
+const web_tunnel_mod = @import("web_tunnel.zig");
 const descendants = @import("descendants.zig");
 const proc_control = @import("proc_control.zig");
 const relay_perf = @import("relay_perf.zig");
@@ -321,1733 +321,508 @@ pub const AttachUnlockedHook = struct {
     f: *const fn (ctx: *anyopaque, server: *Server, s: *session.Session) void,
 };
 
-pub const Server = struct {
+pub const Server = @This();
+alloc: Allocator,
+control: Stream,
+data: Stream,
+encoding: protocol.TransferEncoding,
+local_hello: protocol.Hello,
+clock: Clock,
+spawner: Spawner,
+
+/// DAEMON-scoped session registry (§7.1 survival). SHARED across connections —
+/// owned by the daemon (`main.zig`), NOT by this per-connection Server, so
+/// sessions outlive a client disconnect (the close-laptop scenario). All table
+/// access goes through `store.mutex`. The previous design owned a per-connection
+/// `SessionTable`+mutex here; lifting it to the store is what makes reconnect
+/// catch-up possible.
+store: *session.SessionStore,
+/// Channels this connection currently has bound (so disconnect can DETACH just
+/// its own sessions, leaving others — future multi-client — untouched). Guarded
+/// by `store.mutex`.
+bound_channels: std.ArrayList(u128) = .empty,
+
+/// Outbound MPSC queue + the single writer thread (§3.4).
+write_mutex: std.Thread.Mutex = .{},
+write_cond: std.Thread.Condition = .{},
+write_queue: std.ArrayList(OutFrame) = .empty,
+frame_seq: protocol.FrameSeq = .{},
+
+/// Bytes of child output (data-stream frames) queued or being written.
+/// Guarded by `write_mutex`. Live output and catch-up stop adding to the
+/// queue past `data_queue_high_water`: a viewer that is not reading (the
+/// app suspended, at a breakpoint, or behind a slow relay link) used to
+/// have every chunk its panes printed copied into this queue without
+/// limit, until the agent ran out of memory and every session died.
+queued_data_bytes: usize = 0,
+
+/// The limit `queued_data_bytes` is held to. Always
+/// `data_queue_high_water` in production; a field only so a test over a
+/// real transport can engage the bound with a flood its Debug-build
+/// emulator parses in seconds rather than minutes (T3108).
+data_queue_limit: usize = data_queue_high_water,
+
+/// Some session bound to this connection is behind (`sent_offset` short
+/// of `out_offset`) and wants catching up from its ring. Guarded by
+/// `write_mutex`; the writer thread acts on it once it has made room.
+backlogged: bool = false,
+
+/// Test seam (T3165): called on the connection thread in the middle of an
+/// ATTACH's snapshot, after it has serialized with the store lock released
+/// and before it takes the lock back. Null in every real agent.
+attach_unlocked_hook: ?AttachUnlockedHook = null,
+
+/// Handshake completion gate + result.
+handshake_done: std.Thread.ResetEvent = .{},
+negotiated: anyerror!protocol.Negotiated = error.Incompatible,
+
+started: bool = false,
+closed: bool = false,
+
+writer_thread: ?std.Thread = null,
+control_thread: ?std.Thread = null,
+data_thread: ?std.Thread = null,
+
+/// Latched true by `shutdown()` BEFORE it stops the pumps, and read by every
+/// `*_sub` handler while holding that pump's mutex. Without it, a `*_sub`
+/// arriving on the control reader thread can spawn a pump AFTER shutdown has
+/// already taken the handle — the pump then outlives the Server and writes
+/// into freed memory forever (T442: the corruption that made the agent test
+/// binary segfault in whatever ran next, usually an unrelated terminal test).
+/// Atomic rather than mutex-guarded because the three pumps have three
+/// different mutexes and one flag has to be visible under all of them.
+pumps_closed: std.atomic.Value(bool) = .init(false),
+
+/// Host-metrics push pump (§9.3). A per-connection thread, lazily spawned on the
+/// first `metrics_sub` and torn down on `metrics_unsub` or shutdown. It samples
+/// the host every `metrics_interval_ms` and pushes a `metrics` frame on the
+/// control channel. Its own mutex/cond gate a timed wait so a stop request wakes
+/// it promptly (rather than sleeping out the full interval). MUST NOT outlive the
+/// Server — joined in `shutdown()`, asserted null in `destroy()` (UAF discipline).
+metrics_thread: ?std.Thread = null,
+metrics_mutex: std.Thread.Mutex = .{},
+metrics_cond: std.Thread.Condition = .{},
+metrics_interval_ms: u32 = 0, // 0 ⇒ unsubscribed
+metrics_stop: bool = false,
+
+/// Per-session CPU push pump (`session_cpu`). Same shape and same lifetime
+/// discipline as the metrics pump above: a per-connection thread, lazily
+/// spawned on the first `session_cpu_sub`, torn down on unsub or shutdown,
+/// joined before the Server dies. Separate from the metrics pump because the
+/// two run at different cadences and this one throttles itself under load.
+session_cpu_thread: ?std.Thread = null,
+session_cpu_mutex: std.Thread.Mutex = .{},
+session_cpu_cond: std.Thread.Condition = .{},
+session_cpu_interval_ms: u32 = 0, // 0 ⇒ unsubscribed
+session_cpu_stop: bool = false,
+/// Identity of the CURRENT pump. Bumped on every start and every stop, and
+/// checked by the pump each iteration, so a predecessor always terminates
+/// even when a re-subscribe resets `session_cpu_stop` before it woke up.
+/// Guarded by `session_cpu_mutex`, like every field above it.
+session_cpu_generation: u64 = 0,
+
+/// True while this connection has subscribed to the pushed session roster
+/// (`sessions_sub`). Plain bool, no pump: the roster is EVENT-driven — the
+/// agent pushes when it changes, not on a clock — so there is nothing to
+/// time and nothing to tear down but the flag.
+sessions_push: bool = false,
+
+/// Roster push pump. Unlike the metrics/session-cpu pumps this has no
+/// interval — it sleeps until something actually changes the roster.
+roster_thread: ?std.Thread = null,
+roster_mutex: std.Thread.Mutex = .{},
+roster_cond: std.Thread.Condition = .{},
+roster_dirty: bool = false,
+roster_stop: bool = false,
+/// This connection's slot in the store's roster listener list (T1749):
+/// linked while subscribed, so a roster change made over ANY connection —
+/// or by the store itself (an orphan exiting, the reaper) — wakes this
+/// connection's pump. Unlinked before the pump is joined.
+roster_listener: session.SessionStore.RosterListener = .{ .notify = rosterListenerNotify },
+
+/// Process-table sampler for `proc_list` (§9.3 process view). Unlike the metrics
+/// pump it needs no thread: `proc_list` is request/reply, sampled synchronously on
+/// the control reader. It holds per-pid CPU baselines across calls so a repeated
+/// `proc_list` yields real per-process CPU% (the first call on a pid reads 0).
+/// Owned by the Server; init in `create`, freed in `destroy`.
+proc_sampler: proc.ProcSampler = undefined,
+
+/// The directories this connection's tunnelled viewers were granted
+/// (T2219). Touched only from the control reader; freed in `destroy`.
+viewer_grants: viewer_grants_mod.Grants = undefined,
+
+/// This connection's tunnelled web requests (T2221): their workers and the
+/// response bodies a page has not finished reading. Null only when its
+/// allocation failed, which answers nothing (as an older agent would).
+web_tunnel: ?web_tunnel_mod.Tunnel = null,
+
+/// Per-session ring size (from Options), read by `create`'s table inserts.
+ring_bytes: usize = session.default_ring_bytes,
+
+/// Backing storage for `local_hello.capabilities` — `Options.capabilities`
+/// minus the suppression set (see `suppressCapabilities`).
+advertised_caps: [max_advertised_caps][]const u8 = undefined,
+
+/// Capability strings this agent will NOT advertise, however `Options` lists
+/// them — a comma-separated set copied here once at startup.
+///
+/// A TEST SEAM (T469), and the reason it earns its place: the agent contract
+/// says every capability must degrade gracefully in BOTH skew directions,
+/// and until now that could only be checked in unit tests, because a single
+/// tree builds both peers from the same capability list. There was no way to
+/// produce an OLD agent on a box short of keeping an old binary around. This
+/// turns any capability off at the source, so an acceptance script can watch
+/// the real fallback happen against the real app.
+///
+/// Set-once from `GHOSTTY_AGENT_SUPPRESS_CAPS` before any connection exists,
+/// read-only afterwards → no synchronization. An env var rather than a flag
+/// because the agent an acceptance script cares about is the one the APP
+/// auto-spawns, and the script cannot add arguments to that — but the app
+/// spawns it with an inherited environment block, so a var set around the
+/// app reaches it. Empty in every real agent.
+var suppress_buf: [256]u8 = undefined;
+var suppress_len: usize = 0;
+
+/// Record the suppression set (truncating past the buffer, which only a
+/// nonsense value could reach). Idempotent; last call wins.
+pub fn suppressCapabilities(list: []const u8) void {
+    suppress_len = @min(list.len, suppress_buf.len);
+    @memcpy(suppress_buf[0..suppress_len], list[0..suppress_len]);
+}
+
+/// `capability.agent_handoff` withdrawn because the handoff kill switch is
+/// set (T1038). Not a test seam, and deliberately not folded into
+/// `suppress_buf`: that set is last-call-wins, so a skew test setting it
+/// would silently re-advertise a promise the supervisor is not keeping.
+/// Set-once at startup, read-only afterwards → no synchronization.
+var handoff_withdrawn: bool = false;
+
+/// Stop advertising `agent_handoff` — call when the handoff supervisor is
+/// disabled, so the HELLO never promises a self-replacement nothing will
+/// perform. Idempotent.
+pub fn withdrawHandoff(on: bool) void {
+    handoff_withdrawn = on;
+}
+
+/// True iff `name` appears in the suppression set, or is the handoff
+/// capability withdrawn by the kill switch. Whitespace around an entry is
+/// ignored so `"a, b"` behaves like `"a,b"`.
+fn isSuppressed(name: []const u8) bool {
+    if (handoff_withdrawn and (std.mem.eql(u8, name, protocol.capability.agent_handoff) or
+        std.mem.eql(u8, name, protocol.capability.agent_handoff_rename))) return true;
+    if (suppress_len == 0) return false;
+    var it = std.mem.splitScalar(u8, suppress_buf[0..suppress_len], ',');
+    while (it.next()) |raw| {
+        if (std.mem.eql(u8, std.mem.trim(u8, raw, " \t"), name)) return true;
+    }
+    return false;
+}
+
+/// Apply an attaching client's geometry to the child WITHOUT provoking a
+/// repaint — a second test seam, in the same spirit as `suppress_buf` above
+/// and for the same reason: a property of the WINDOWS transport hides the
+/// case the wire framing exists for, and no unit test can put the real app
+/// on the other end of it.
+///
+/// What it emulates (T804). On this seat every attach is followed by a real
+/// repaint the agent did not inject: `child.resize()` is
+/// `ResizePseudoConsole`, and ConPTY re-emits the whole screen even when the
+/// geometry is byte-identical. That paint is stream data anchored at the
+/// head, so it re-states the true position over a miscounted one — which is
+/// why the `repaint_data` framing can be suppressed and the client STILL
+/// records `requested == head` (`test\win32\session-resume-offset.ps1` arm
+/// C). A POSIX peer has no such backstop: `TIOCSWINSZ` on a quiet child
+/// produces nothing, so the injected repaint is the LAST thing on the wire
+/// and a miscount stands. That is the case the 0x15 opcode was added for,
+/// and until this seam existed it could only be asserted in unit tests.
+///
+/// With it set, ATTACH and RESIZE record the geometry on the session and
+/// skip the child-side call and its one-shot `SIGWINCH`, so a quiet session
+/// sends nothing at all after the injection — the POSIX shape, on a box with
+/// no POSIX seat. Set-once from `GHOSTTY_AGENT_QUIET_ATTACH` at startup,
+/// read-only afterwards → no synchronization. False in every real agent.
+var quiet_attach: bool = false;
+
+/// Record the quiet-attach seam (see `quiet_attach`). Idempotent.
+pub fn setQuietAttach(on: bool) void {
+    quiet_attach = on;
+}
+
+/// True iff the quiet-attach seam is armed.
+fn quietAttach() bool {
+    return quiet_attach;
+}
+
+/// Upper bound on advertised capabilities — the `Options` default is the
+/// longest list that exists, and this is comfortably above it.
+const max_advertised_caps = 32;
+
+/// `capability.agent_handoff`, but only on the seat that has the mechanism
+/// (T907). Advertising it is a PROMISE — "a newer build beside me replaces me
+/// without losing your sessions, so do not restart me" — and a peer that
+/// believes it stands down. On a seat where the holder half has not landed
+/// (the Mac increment 5 of the T705 split) that promise would be a lie, and
+/// the cost of the lie is an agent nothing ever upgrades. Comptime, so the
+/// string is simply absent from the list rather than conditionally filtered
+/// at handshake time.
+///
+/// `agent_handoff_rename` rides with it (T3253): this build's supervisor
+/// sees the in-app updater's `.old-<stamp>` sideline (T3251), which is what
+/// makes the promise true on a box that updates in-app.
+const handoff_caps: []const []const u8 = if (builtin.os.tag == .windows)
+    &.{ protocol.capability.agent_handoff, protocol.capability.agent_handoff_rename }
+else
+    &.{};
+
+/// Everything this agent build advertises in its HELLO, in one comptime
+/// list so the seat-conditional tail (`handoff_caps`) is appended in exactly
+/// one place rather than at each `Options` construction site.
+pub const default_capabilities: []const []const u8 = base_capabilities ++ handoff_caps;
+
+const base_capabilities: []const []const u8 = &.{
+    protocol.capability.resync,
+    protocol.capability.flow,
+    protocol.capability.close_session,
+    protocol.capability.grid_snapshot,
+    // ...and that snapshot carries SCROLLBACK, so a client attaching with no
+    // resume point of its own (a rebuilt pane, a session it has never had
+    // open) gets its history from the reflowed snapshot instead of a whole
+    // raw ring over the wire (T621).
+    protocol.capability.grid_scrollback,
+    protocol.capability.session_cpu,
+    protocol.capability.sessions_push,
+    // This build's `proc.zig` converts macOS mach ticks to nanoseconds,
+    // so every `cpu_pct` it reports is in corrected units. Advertising it
+    // is what lets a new app distinguish us from a pre-fix agent whose
+    // numbers are ~24× low on Apple Silicon.
+    protocol.capability.cpu_units,
+    // `handleRelaunch` splices the viewer's `RELAUNCH.notice` into the ring
+    // ahead of the replay, so the mode reset that undoes what the replay
+    // re-armed lands where the respawned child cannot race it (T824).
+    protocol.capability.relaunch_notice,
+    // This build samples each bound session's process subtree and pushes
+    // `META{has_descendants}`, so a viewer can skip the close
+    // confirmation for an idle CROSS-MACHINE pane (T356).
+    protocol.capability.session_busy,
+    // This build ANSWERS a refused OPEN instead of dropping it, so the
+    // pane says why in milliseconds rather than blaming a timeout ten
+    // seconds later (T469).
+    protocol.capability.open_failed,
+    // ...and the same for an ATTACH it cannot answer at all, which is
+    // the resume path a user meets after a reboot (T657).
+    protocol.capability.attach_failed,
+    // This build FRAMES the repaints it injects on ATTACH (the
+    // scrollback-lost marker, the grid snapshot) as `DATA_REPAINT`, so
+    // the client stops recording a resume point past our stream head by
+    // the size of our own repaint (T739).
+    protocol.capability.repaint_data,
+    // This build WATCHES `sharing.json` and raises or parks the relay
+    // uplink to match (T546), so the machine-chooser's share toggle can
+    // trust that flipping the file is enough. An agent without this string
+    // never reads the file, and the chooser says so (T889).
+    protocol.capability.sharing_reconcile,
+    // A bound session whose holder dies is kept as an interrupted session
+    // and its viewer told so (`EXIT{lost}`), and RELAUNCH honors
+    // `fresh_shell` / `replay_from` for the in-place respawn that follows
+    // (T1793).
+    protocol.capability.holder_lost,
+    // Every reply to an OPEN or ATTACH echoes that request's `req_id`, so a
+    // client can tell a late answer to a request it already gave up on from
+    // the answer to the one it is waiting for (T3254).
+    protocol.capability.reply_correlation,
+    // A viewer whose bound session another connection ATTACHes is told so
+    // with a per-channel `DETACHED{taken}` (T1506).
+    protocol.capability.session_taken,
+    // A viewer on the client can show a file on THIS machine, read through
+    // a granted directory and never outside it (T2219).
+    protocol.capability.viewer_fetch,
+    // A page in a viewer on the client makes its network requests from
+    // THIS machine, so a dev server on this box's localhost previews
+    // there (T2221).
+    protocol.capability.web_tunnel,
+};
+
+pub const Options = struct {
+    /// The pinned transfer encoding for this connection (§4.2). The agent
+    /// echoes it in its HELLO; both sides must already agree.
+    encoding: protocol.TransferEncoding,
+    /// Capabilities the agent advertises in its HELLO.
+    capabilities: []const []const u8 = default_capabilities,
+    /// Per-session raw-output ring size (§7.1). Lowered in tests.
+    ring_bytes: usize = session.default_ring_bytes,
+    clock: ?Clock = null,
+    /// This machine's hostname, advertised in the HELLO for client display
+    /// (the window pill). Must outlive `start()` (encoded there). Optional.
+    hostname: ?[]const u8 = null,
+    /// This agent's build stamp ("YYYYMMDD-<hash>"), advertised in the HELLO
+    /// so the app can detect it is running an older build than it bundles and
+    /// lazily refresh it. Must outlive `start()` (encoded there). Optional.
+    build_version: ?[]const u8 = null,
+    /// The pty flavour this agent's children run on, advertised in the HELLO
+    /// so a client can pick a per-pane terminal policy from the CHILD rather
+    /// than from its own OS (T471 — the scrollback guard). Defaults to what
+    /// this build actually spawns; overridden only by the `pty_flavor` test
+    /// seam, which is how an on-box script reaches the cross-OS case with one
+    /// machine.
+    pty_flavor: protocol.PtyFlavor = .local,
+    /// The `proto_version` to advertise, overriding this build's pinned one.
+    /// A TEST SEAM (T125) and nothing else: an incompatible protocol skew is
+    /// otherwise unreproducible from one tree, because both ends are built
+    /// from the same `protocol.proto_version` constant. Null = the pinned
+    /// version, which is what every real agent uses.
+    proto_version: ?u16 = null,
+};
+
+/// Stand up a per-connection Server over a SHARED daemon `store` (the registry
+/// that outlives connections, §7.1 survival). The store owns the session table,
+/// its lock, the id RNG, and the idle-TTL reaper; this Server only bridges
+/// frames to/from it for the life of one connection.
+pub fn create(
     alloc: Allocator,
     control: Stream,
     data: Stream,
-    encoding: protocol.TransferEncoding,
-    local_hello: protocol.Hello,
-    clock: Clock,
     spawner: Spawner,
-
-    /// DAEMON-scoped session registry (§7.1 survival). SHARED across connections —
-    /// owned by the daemon (`main.zig`), NOT by this per-connection Server, so
-    /// sessions outlive a client disconnect (the close-laptop scenario). All table
-    /// access goes through `store.mutex`. The previous design owned a per-connection
-    /// `SessionTable`+mutex here; lifting it to the store is what makes reconnect
-    /// catch-up possible.
     store: *session.SessionStore,
-    /// Channels this connection currently has bound (so disconnect can DETACH just
-    /// its own sessions, leaving others — future multi-client — untouched). Guarded
-    /// by `store.mutex`.
-    bound_channels: std.ArrayList(u128) = .empty,
+    opts: Options,
+) Allocator.Error!*Server {
+    const self = try alloc.create(Server);
+    errdefer alloc.destroy(self);
 
-    /// Outbound MPSC queue + the single writer thread (§3.4).
-    write_mutex: std.Thread.Mutex = .{},
-    write_cond: std.Thread.Condition = .{},
-    write_queue: std.ArrayList(OutFrame) = .empty,
-    frame_seq: protocol.FrameSeq = .{},
-
-    /// Bytes of child output (data-stream frames) queued or being written.
-    /// Guarded by `write_mutex`. Live output and catch-up stop adding to the
-    /// queue past `data_queue_high_water`: a viewer that is not reading (the
-    /// app suspended, at a breakpoint, or behind a slow relay link) used to
-    /// have every chunk its panes printed copied into this queue without
-    /// limit, until the agent ran out of memory and every session died.
-    queued_data_bytes: usize = 0,
-
-    /// The limit `queued_data_bytes` is held to. Always
-    /// `data_queue_high_water` in production; a field only so a test over a
-    /// real transport can engage the bound with a flood its Debug-build
-    /// emulator parses in seconds rather than minutes (T3108).
-    data_queue_limit: usize = data_queue_high_water,
-
-    /// Some session bound to this connection is behind (`sent_offset` short
-    /// of `out_offset`) and wants catching up from its ring. Guarded by
-    /// `write_mutex`; the writer thread acts on it once it has made room.
-    backlogged: bool = false,
-
-    /// Test seam (T3165): called on the connection thread in the middle of an
-    /// ATTACH's snapshot, after it has serialized with the store lock released
-    /// and before it takes the lock back. Null in every real agent.
-    attach_unlocked_hook: ?AttachUnlockedHook = null,
-
-    /// Handshake completion gate + result.
-    handshake_done: std.Thread.ResetEvent = .{},
-    negotiated: anyerror!protocol.Negotiated = error.Incompatible,
-
-    started: bool = false,
-    closed: bool = false,
-
-    writer_thread: ?std.Thread = null,
-    control_thread: ?std.Thread = null,
-    data_thread: ?std.Thread = null,
-
-    /// Latched true by `shutdown()` BEFORE it stops the pumps, and read by every
-    /// `*_sub` handler while holding that pump's mutex. Without it, a `*_sub`
-    /// arriving on the control reader thread can spawn a pump AFTER shutdown has
-    /// already taken the handle — the pump then outlives the Server and writes
-    /// into freed memory forever (T442: the corruption that made the agent test
-    /// binary segfault in whatever ran next, usually an unrelated terminal test).
-    /// Atomic rather than mutex-guarded because the three pumps have three
-    /// different mutexes and one flag has to be visible under all of them.
-    pumps_closed: std.atomic.Value(bool) = .init(false),
-
-    /// Host-metrics push pump (§9.3). A per-connection thread, lazily spawned on the
-    /// first `metrics_sub` and torn down on `metrics_unsub` or shutdown. It samples
-    /// the host every `metrics_interval_ms` and pushes a `metrics` frame on the
-    /// control channel. Its own mutex/cond gate a timed wait so a stop request wakes
-    /// it promptly (rather than sleeping out the full interval). MUST NOT outlive the
-    /// Server — joined in `shutdown()`, asserted null in `destroy()` (UAF discipline).
-    metrics_thread: ?std.Thread = null,
-    metrics_mutex: std.Thread.Mutex = .{},
-    metrics_cond: std.Thread.Condition = .{},
-    metrics_interval_ms: u32 = 0, // 0 ⇒ unsubscribed
-    metrics_stop: bool = false,
-
-    /// Per-session CPU push pump (`session_cpu`). Same shape and same lifetime
-    /// discipline as the metrics pump above: a per-connection thread, lazily
-    /// spawned on the first `session_cpu_sub`, torn down on unsub or shutdown,
-    /// joined before the Server dies. Separate from the metrics pump because the
-    /// two run at different cadences and this one throttles itself under load.
-    session_cpu_thread: ?std.Thread = null,
-    session_cpu_mutex: std.Thread.Mutex = .{},
-    session_cpu_cond: std.Thread.Condition = .{},
-    session_cpu_interval_ms: u32 = 0, // 0 ⇒ unsubscribed
-    session_cpu_stop: bool = false,
-    /// Identity of the CURRENT pump. Bumped on every start and every stop, and
-    /// checked by the pump each iteration, so a predecessor always terminates
-    /// even when a re-subscribe resets `session_cpu_stop` before it woke up.
-    /// Guarded by `session_cpu_mutex`, like every field above it.
-    session_cpu_generation: u64 = 0,
-
-    /// True while this connection has subscribed to the pushed session roster
-    /// (`sessions_sub`). Plain bool, no pump: the roster is EVENT-driven — the
-    /// agent pushes when it changes, not on a clock — so there is nothing to
-    /// time and nothing to tear down but the flag.
-    sessions_push: bool = false,
-
-    /// Roster push pump. Unlike the metrics/session-cpu pumps this has no
-    /// interval — it sleeps until something actually changes the roster.
-    roster_thread: ?std.Thread = null,
-    roster_mutex: std.Thread.Mutex = .{},
-    roster_cond: std.Thread.Condition = .{},
-    roster_dirty: bool = false,
-    roster_stop: bool = false,
-    /// This connection's slot in the store's roster listener list (T1749):
-    /// linked while subscribed, so a roster change made over ANY connection —
-    /// or by the store itself (an orphan exiting, the reaper) — wakes this
-    /// connection's pump. Unlinked before the pump is joined.
-    roster_listener: session.SessionStore.RosterListener = .{ .notify = rosterListenerNotify },
-
-    /// Process-table sampler for `proc_list` (§9.3 process view). Unlike the metrics
-    /// pump it needs no thread: `proc_list` is request/reply, sampled synchronously on
-    /// the control reader. It holds per-pid CPU baselines across calls so a repeated
-    /// `proc_list` yields real per-process CPU% (the first call on a pid reads 0).
-    /// Owned by the Server; init in `create`, freed in `destroy`.
-    proc_sampler: proc.ProcSampler = undefined,
-
-    /// The directories this connection's tunnelled viewers were granted
-    /// (T2219). Touched only from the control reader; freed in `destroy`.
-    viewer_grants: viewer_grants.Grants = undefined,
-
-    /// This connection's tunnelled web requests (T2221): their workers and the
-    /// response bodies a page has not finished reading. Null only when its
-    /// allocation failed, which answers nothing (as an older agent would).
-    web_tunnel: ?web_tunnel.Tunnel = null,
-
-    /// Per-session ring size (from Options), read by `create`'s table inserts.
-    ring_bytes: usize = session.default_ring_bytes,
-
-    /// Backing storage for `local_hello.capabilities` — `Options.capabilities`
-    /// minus the suppression set (see `suppressCapabilities`).
-    advertised_caps: [max_advertised_caps][]const u8 = undefined,
-
-    /// Capability strings this agent will NOT advertise, however `Options` lists
-    /// them — a comma-separated set copied here once at startup.
-    ///
-    /// A TEST SEAM (T469), and the reason it earns its place: the agent contract
-    /// says every capability must degrade gracefully in BOTH skew directions,
-    /// and until now that could only be checked in unit tests, because a single
-    /// tree builds both peers from the same capability list. There was no way to
-    /// produce an OLD agent on a box short of keeping an old binary around. This
-    /// turns any capability off at the source, so an acceptance script can watch
-    /// the real fallback happen against the real app.
-    ///
-    /// Set-once from `GHOSTTY_AGENT_SUPPRESS_CAPS` before any connection exists,
-    /// read-only afterwards → no synchronization. An env var rather than a flag
-    /// because the agent an acceptance script cares about is the one the APP
-    /// auto-spawns, and the script cannot add arguments to that — but the app
-    /// spawns it with an inherited environment block, so a var set around the
-    /// app reaches it. Empty in every real agent.
-    var suppress_buf: [256]u8 = undefined;
-    var suppress_len: usize = 0;
-
-    /// Record the suppression set (truncating past the buffer, which only a
-    /// nonsense value could reach). Idempotent; last call wins.
-    pub fn suppressCapabilities(list: []const u8) void {
-        suppress_len = @min(list.len, suppress_buf.len);
-        @memcpy(suppress_buf[0..suppress_len], list[0..suppress_len]);
-    }
-
-    /// `capability.agent_handoff` withdrawn because the handoff kill switch is
-    /// set (T1038). Not a test seam, and deliberately not folded into
-    /// `suppress_buf`: that set is last-call-wins, so a skew test setting it
-    /// would silently re-advertise a promise the supervisor is not keeping.
-    /// Set-once at startup, read-only afterwards → no synchronization.
-    var handoff_withdrawn: bool = false;
-
-    /// Stop advertising `agent_handoff` — call when the handoff supervisor is
-    /// disabled, so the HELLO never promises a self-replacement nothing will
-    /// perform. Idempotent.
-    pub fn withdrawHandoff(on: bool) void {
-        handoff_withdrawn = on;
-    }
-
-    /// True iff `name` appears in the suppression set, or is the handoff
-    /// capability withdrawn by the kill switch. Whitespace around an entry is
-    /// ignored so `"a, b"` behaves like `"a,b"`.
-    fn isSuppressed(name: []const u8) bool {
-        if (handoff_withdrawn and (std.mem.eql(u8, name, protocol.capability.agent_handoff) or
-            std.mem.eql(u8, name, protocol.capability.agent_handoff_rename))) return true;
-        if (suppress_len == 0) return false;
-        var it = std.mem.splitScalar(u8, suppress_buf[0..suppress_len], ',');
-        while (it.next()) |raw| {
-            if (std.mem.eql(u8, std.mem.trim(u8, raw, " \t"), name)) return true;
-        }
-        return false;
-    }
-
-    /// Apply an attaching client's geometry to the child WITHOUT provoking a
-    /// repaint — a second test seam, in the same spirit as `suppress_buf` above
-    /// and for the same reason: a property of the WINDOWS transport hides the
-    /// case the wire framing exists for, and no unit test can put the real app
-    /// on the other end of it.
-    ///
-    /// What it emulates (T804). On this seat every attach is followed by a real
-    /// repaint the agent did not inject: `child.resize()` is
-    /// `ResizePseudoConsole`, and ConPTY re-emits the whole screen even when the
-    /// geometry is byte-identical. That paint is stream data anchored at the
-    /// head, so it re-states the true position over a miscounted one — which is
-    /// why the `repaint_data` framing can be suppressed and the client STILL
-    /// records `requested == head` (`test\win32\session-resume-offset.ps1` arm
-    /// C). A POSIX peer has no such backstop: `TIOCSWINSZ` on a quiet child
-    /// produces nothing, so the injected repaint is the LAST thing on the wire
-    /// and a miscount stands. That is the case the 0x15 opcode was added for,
-    /// and until this seam existed it could only be asserted in unit tests.
-    ///
-    /// With it set, ATTACH and RESIZE record the geometry on the session and
-    /// skip the child-side call and its one-shot `SIGWINCH`, so a quiet session
-    /// sends nothing at all after the injection — the POSIX shape, on a box with
-    /// no POSIX seat. Set-once from `GHOSTTY_AGENT_QUIET_ATTACH` at startup,
-    /// read-only afterwards → no synchronization. False in every real agent.
-    var quiet_attach: bool = false;
-
-    /// Record the quiet-attach seam (see `quiet_attach`). Idempotent.
-    pub fn setQuietAttach(on: bool) void {
-        quiet_attach = on;
-    }
-
-    /// True iff the quiet-attach seam is armed.
-    fn quietAttach() bool {
-        return quiet_attach;
-    }
-
-    /// Upper bound on advertised capabilities — the `Options` default is the
-    /// longest list that exists, and this is comfortably above it.
-    const max_advertised_caps = 32;
-
-    /// `capability.agent_handoff`, but only on the seat that has the mechanism
-    /// (T907). Advertising it is a PROMISE — "a newer build beside me replaces me
-    /// without losing your sessions, so do not restart me" — and a peer that
-    /// believes it stands down. On a seat where the holder half has not landed
-    /// (the Mac increment 5 of the T705 split) that promise would be a lie, and
-    /// the cost of the lie is an agent nothing ever upgrades. Comptime, so the
-    /// string is simply absent from the list rather than conditionally filtered
-    /// at handshake time.
-    ///
-    /// `agent_handoff_rename` rides with it (T3253): this build's supervisor
-    /// sees the in-app updater's `.old-<stamp>` sideline (T3251), which is what
-    /// makes the promise true on a box that updates in-app.
-    const handoff_caps: []const []const u8 = if (builtin.os.tag == .windows)
-        &.{ protocol.capability.agent_handoff, protocol.capability.agent_handoff_rename }
-    else
-        &.{};
-
-    /// Everything this agent build advertises in its HELLO, in one comptime
-    /// list so the seat-conditional tail (`handoff_caps`) is appended in exactly
-    /// one place rather than at each `Options` construction site.
-    pub const default_capabilities: []const []const u8 = base_capabilities ++ handoff_caps;
-
-    const base_capabilities: []const []const u8 = &.{
-        protocol.capability.resync,
-        protocol.capability.flow,
-        protocol.capability.close_session,
-        protocol.capability.grid_snapshot,
-        // ...and that snapshot carries SCROLLBACK, so a client attaching with no
-        // resume point of its own (a rebuilt pane, a session it has never had
-        // open) gets its history from the reflowed snapshot instead of a whole
-        // raw ring over the wire (T621).
-        protocol.capability.grid_scrollback,
-        protocol.capability.session_cpu,
-        protocol.capability.sessions_push,
-        // This build's `proc.zig` converts macOS mach ticks to nanoseconds,
-        // so every `cpu_pct` it reports is in corrected units. Advertising it
-        // is what lets a new app distinguish us from a pre-fix agent whose
-        // numbers are ~24× low on Apple Silicon.
-        protocol.capability.cpu_units,
-        // `handleRelaunch` splices the viewer's `RELAUNCH.notice` into the ring
-        // ahead of the replay, so the mode reset that undoes what the replay
-        // re-armed lands where the respawned child cannot race it (T824).
-        protocol.capability.relaunch_notice,
-        // This build samples each bound session's process subtree and pushes
-        // `META{has_descendants}`, so a viewer can skip the close
-        // confirmation for an idle CROSS-MACHINE pane (T356).
-        protocol.capability.session_busy,
-        // This build ANSWERS a refused OPEN instead of dropping it, so the
-        // pane says why in milliseconds rather than blaming a timeout ten
-        // seconds later (T469).
-        protocol.capability.open_failed,
-        // ...and the same for an ATTACH it cannot answer at all, which is
-        // the resume path a user meets after a reboot (T657).
-        protocol.capability.attach_failed,
-        // This build FRAMES the repaints it injects on ATTACH (the
-        // scrollback-lost marker, the grid snapshot) as `DATA_REPAINT`, so
-        // the client stops recording a resume point past our stream head by
-        // the size of our own repaint (T739).
-        protocol.capability.repaint_data,
-        // This build WATCHES `sharing.json` and raises or parks the relay
-        // uplink to match (T546), so the machine-chooser's share toggle can
-        // trust that flipping the file is enough. An agent without this string
-        // never reads the file, and the chooser says so (T889).
-        protocol.capability.sharing_reconcile,
-        // A bound session whose holder dies is kept as an interrupted session
-        // and its viewer told so (`EXIT{lost}`), and RELAUNCH honors
-        // `fresh_shell` / `replay_from` for the in-place respawn that follows
-        // (T1793).
-        protocol.capability.holder_lost,
-        // Every reply to an OPEN or ATTACH echoes that request's `req_id`, so a
-        // client can tell a late answer to a request it already gave up on from
-        // the answer to the one it is waiting for (T3254).
-        protocol.capability.reply_correlation,
-        // A viewer whose bound session another connection ATTACHes is told so
-        // with a per-channel `DETACHED{taken}` (T1506).
-        protocol.capability.session_taken,
-        // A viewer on the client can show a file on THIS machine, read through
-        // a granted directory and never outside it (T2219).
-        protocol.capability.viewer_fetch,
-        // A page in a viewer on the client makes its network requests from
-        // THIS machine, so a dev server on this box's localhost previews
-        // there (T2221).
-        protocol.capability.web_tunnel,
+    self.* = .{
+        .alloc = alloc,
+        .control = control,
+        .data = data,
+        .encoding = opts.encoding,
+        .local_hello = .{
+            .proto_version = opts.proto_version orelse protocol.proto_version,
+            .transfer_encoding = opts.encoding,
+            .capabilities = opts.capabilities,
+            .hostname = opts.hostname,
+            .build_version = opts.build_version,
+            .pty_flavor = opts.pty_flavor.toString(),
+        },
+        .clock = opts.clock orelse Clock.real(),
+        .spawner = spawner,
+        .store = store,
+        .ring_bytes = opts.ring_bytes,
     };
-
-    pub const Options = struct {
-        /// The pinned transfer encoding for this connection (§4.2). The agent
-        /// echoes it in its HELLO; both sides must already agree.
-        encoding: protocol.TransferEncoding,
-        /// Capabilities the agent advertises in its HELLO.
-        capabilities: []const []const u8 = default_capabilities,
-        /// Per-session raw-output ring size (§7.1). Lowered in tests.
-        ring_bytes: usize = session.default_ring_bytes,
-        clock: ?Clock = null,
-        /// This machine's hostname, advertised in the HELLO for client display
-        /// (the window pill). Must outlive `start()` (encoded there). Optional.
-        hostname: ?[]const u8 = null,
-        /// This agent's build stamp ("YYYYMMDD-<hash>"), advertised in the HELLO
-        /// so the app can detect it is running an older build than it bundles and
-        /// lazily refresh it. Must outlive `start()` (encoded there). Optional.
-        build_version: ?[]const u8 = null,
-        /// The pty flavour this agent's children run on, advertised in the HELLO
-        /// so a client can pick a per-pane terminal policy from the CHILD rather
-        /// than from its own OS (T471 — the scrollback guard). Defaults to what
-        /// this build actually spawns; overridden only by the `pty_flavor` test
-        /// seam, which is how an on-box script reaches the cross-OS case with one
-        /// machine.
-        pty_flavor: protocol.PtyFlavor = .local,
-        /// The `proto_version` to advertise, overriding this build's pinned one.
-        /// A TEST SEAM (T125) and nothing else: an incompatible protocol skew is
-        /// otherwise unreproducible from one tree, because both ends are built
-        /// from the same `protocol.proto_version` constant. Null = the pinned
-        /// version, which is what every real agent uses.
-        proto_version: ?u16 = null,
-    };
-
-    /// Stand up a per-connection Server over a SHARED daemon `store` (the registry
-    /// that outlives connections, §7.1 survival). The store owns the session table,
-    /// its lock, the id RNG, and the idle-TTL reaper; this Server only bridges
-    /// frames to/from it for the life of one connection.
-    pub fn create(
-        alloc: Allocator,
-        control: Stream,
-        data: Stream,
-        spawner: Spawner,
-        store: *session.SessionStore,
-        opts: Options,
-    ) Allocator.Error!*Server {
-        const self = try alloc.create(Server);
-        errdefer alloc.destroy(self);
-
-        self.* = .{
-            .alloc = alloc,
-            .control = control,
-            .data = data,
-            .encoding = opts.encoding,
-            .local_hello = .{
-                .proto_version = opts.proto_version orelse protocol.proto_version,
-                .transfer_encoding = opts.encoding,
-                .capabilities = opts.capabilities,
-                .hostname = opts.hostname,
-                .build_version = opts.build_version,
-                .pty_flavor = opts.pty_flavor.toString(),
-            },
-            .clock = opts.clock orelse Clock.real(),
-            .spawner = spawner,
-            .store = store,
-            .ring_bytes = opts.ring_bytes,
-        };
-        // Advertise everything `opts` asked for, minus anything suppressed for a
-        // skew test. Points into `self`, which is heap-allocated and stable for
-        // the connection's life, so the HELLO encode below borrows safely.
-        var n: usize = 0;
-        for (opts.capabilities) |c| {
-            if (isSuppressed(c)) continue;
-            if (n == max_advertised_caps) break;
-            self.advertised_caps[n] = c;
-            n += 1;
-        }
-        self.local_hello.capabilities = self.advertised_caps[0..n];
-
-        self.proc_sampler = proc.ProcSampler.init(alloc);
-        self.viewer_grants = viewer_grants.Grants.init(alloc);
-        self.web_tunnel = web_tunnel.Tunnel.init(alloc, self, deliverWeb) catch null;
-        return self;
+    // Advertise everything `opts` asked for, minus anything suppressed for a
+    // skew test. Points into `self`, which is heap-allocated and stable for
+    // the connection's life, so the HELLO encode below borrows safely.
+    var n: usize = 0;
+    for (opts.capabilities) |c| {
+        if (isSuppressed(c)) continue;
+        if (n == max_advertised_caps) break;
+        self.advertised_caps[n] = c;
+        n += 1;
     }
+    self.local_hello.capabilities = self.advertised_caps[0..n];
 
-    /// Start the writer + reader threads. Queues our HELLO first so it is the first
-    /// control frame (the §4.2 "HELLO first in each direction" rule).
-    pub fn start(self: *Server) !void {
-        assert(!self.started);
+    self.proc_sampler = proc.ProcSampler.init(alloc);
+    self.viewer_grants = viewer_grants_mod.Grants.init(alloc);
+    self.web_tunnel = web_tunnel_mod.Tunnel.init(alloc, self, deliverWeb) catch null;
+    return self;
+}
 
-        const hello_json = try self.local_hello.encode(self.alloc);
-        defer self.alloc.free(hello_json);
-        try self.enqueue(.control, .hello, protocol.control_channel, hello_json);
+/// Start the writer + reader threads. Queues our HELLO first so it is the first
+/// control frame (the §4.2 "HELLO first in each direction" rule).
+pub fn start(self: *Server) !void {
+    assert(!self.started);
 
-        self.writer_thread = try std.Thread.spawn(thread_stack.config, writerLoop, .{self});
-        errdefer {
-            self.signalClose();
-            if (self.writer_thread) |t| t.join();
-            self.writer_thread = null;
-        }
-        self.control_thread = try std.Thread.spawn(thread_stack.config, controlReaderLoop, .{self});
-        errdefer {
-            self.control.close();
-            if (self.control_thread) |t| t.join();
-            self.control_thread = null;
-        }
-        self.data_thread = try std.Thread.spawn(thread_stack.config, dataReaderLoop, .{self});
-        errdefer {
-            self.data.close();
-            if (self.data_thread) |t| t.join();
-            self.data_thread = null;
-        }
-        self.started = true;
-    }
+    const hello_json = try self.local_hello.encode(self.alloc);
+    defer self.alloc.free(hello_json);
+    try self.enqueue(.control, .hello, protocol.control_channel, hello_json);
 
-    /// Block until the handshake completes; return the negotiated params or the
-    /// negotiation error.
-    pub fn waitHandshake(self: *Server) !protocol.Negotiated {
-        self.handshake_done.wait();
-        return self.negotiated;
-    }
-
-    /// Stop everything for THIS connection: DETACH every session this connection
-    /// bound (clear its bridge so the store stops framing to our dying writer, but
-    /// KEEP the child running and ringing — the close-laptop survival path, §7.1),
-    /// then close streams (unblocks reader threads at EOF), wake + drain the writer,
-    /// and join all OUR threads. The sessions and their pty children are untouched;
-    /// they live on in the store until reattached or idle-reaped. Safe to call once.
-    ///
-    /// CRITICAL (the wedge fix): we detach by clearing per-session bridge pointers
-    /// under the store lock — we do NOT terminate any child here. Terminating a
-    /// child joins its pty reader thread, whose output sink takes the store lock; if
-    /// we did that while holding the lock (as the old `handleClose` did) the reader
-    /// could never make progress and the join would hang, wedging the accept loop.
-    pub fn shutdown(self: *Server) void {
-        self.detachAll();
-        // Reboot scrollback (T13, §5.4): a viewer disconnecting is the moment its
-        // sessions become vulnerable to a subsequent reboot (the agent could be
-        // killed before the next periodic snapshot). Checkpoint now — dirty rings
-        // + history to disk, live cwds into the metadata — so a restart restores
-        // the sessions as of this instant. Best-effort; no-op when nothing moved.
-        self.store.checkpoint();
-        // Stop + join the metrics pump BEFORE the streams close path completes: it
-        // is a per-connection thread that frames onto our writer, so it must never
-        // outlive the Server (the just-fixed UAF class). Signalling stop wakes its
-        // timed cond wait immediately rather than waiting out the interval.
-        // Latch BEFORE the stops: the control reader is still running here and can
-        // be mid-`*_sub`. Once this is set, no handler will spawn another pump, so
-        // the three stops below are final rather than a snapshot a later subscribe
-        // can undo (T442).
-        self.pumps_closed.store(true, .release);
-        self.stopMetricsPump();
-        self.stopSessionCpuPump();
-        self.stopRosterPump();
+    self.writer_thread = try std.Thread.spawn(thread_stack.config, writerLoop, .{self});
+    errdefer {
         self.signalClose();
-        self.control.close();
-        self.data.close();
-        if (self.control_thread) |t| t.join();
-        self.control_thread = null;
-        if (self.data_thread) |t| t.join();
-        self.data_thread = null;
         if (self.writer_thread) |t| t.join();
         self.writer_thread = null;
-        // In case a handshake never completed, release any waiter.
-        if (!self.handshake_done.isSet()) {
-            self.negotiated = error.Incompatible;
-            self.handshake_done.set();
-        }
     }
-
-    /// DETACH every session this connection bound: under the store lock, clear the
-    /// session's bridge (point output nowhere) + `bound` flag and stop streaming, so
-    /// the orphaned session keeps ringing output but frames nothing to our dead
-    /// writer. Does NOT terminate children (survival, §7.1). Idempotent.
-    fn detachAll(self: *Server) void {
-        // Ids of sessions that just became DEAD + UNBOUND (a tombstone whose last
-        // viewer detached) — reaped AFTER we drop the store lock (reap frees a
-        // child; never under the lock, cf. reapIdle/handleClose two-phase rule).
-        var tombstones: std.ArrayListUnmanaged(u128) = .empty;
-        defer tombstones.deinit(self.alloc);
-        self.store.mutex.lock();
-        for (self.bound_channels.items) |ch| {
-            const s = self.store.table.getByChannel(ch) orelse continue;
-            if (s.bridge_ctx == @as(?*anyopaque, self)) {
-                s.bridge_ctx = null;
-                s.bridge_data = null;
-                s.bridge_exit = null;
-                s.bridge_lost = null;
-                s.bridge_busy = null;
-                s.bridge_cwd = null;
-                s.has_descendants = null;
-                s.bound = false;
-                s.unattached_since_ms = self.clock.now();
-                s.streaming = false;
-                s.last_activity_ms = self.clock.now();
-                // A dead, now-unbound, non-relaunchable session is unreconnectable
-                // garbage — mark it for immediate reaping below so it can't linger
-                // as a dead-end chooser row or be re-materialized after a restart.
-                if (!s.alive and !s.relaunchable) tombstones.append(self.alloc, s.id) catch {};
-            }
-        }
-        const detached = self.bound_channels.items.len > 0;
-        self.bound_channels.clearRetainingCapacity();
-        self.store.mutex.unlock();
-        for (tombstones.items) |id| self.store.reapUnboundTombstone(id);
-        // Every session this connection held just went attached → detached,
-        // which OTHER connections' choosers show (T1749). Our own pump is
-        // already stopped or about to be; the broadcast is for everyone else.
-        if (detached) self.store.notifyRosterChanged();
+    self.control_thread = try std.Thread.spawn(thread_stack.config, controlReaderLoop, .{self});
+    errdefer {
+        self.control.close();
+        if (self.control_thread) |t| t.join();
+        self.control_thread = null;
     }
-
-    /// Free the server (must be shut down first). Frees per-connection state only;
-    /// the SHARED session store (and its children) is owned by the daemon and
-    /// outlives this Server — `destroy` never touches the table.
-    pub fn destroy(self: *Server, alloc: Allocator) void {
-        assert(self.control_thread == null and self.data_thread == null and self.writer_thread == null);
-        assert(self.metrics_thread == null);
-        assert(self.session_cpu_thread == null and self.roster_thread == null);
-        // A still-linked listener would leave the store notifying freed memory.
-        assert(!self.roster_listener.linked);
-        self.proc_sampler.deinit();
-        self.viewer_grants.deinit();
-        // A worker still waiting on a slow server keeps only the tunnel's own
-        // shared state alive, never this Server: its answer is dropped.
-        if (self.web_tunnel) |*t| t.deinit(1000);
-        self.bound_channels.deinit(self.alloc);
-        for (self.write_queue.items) |f| self.alloc.free(f.payload);
-        self.write_queue.deinit(self.alloc);
-        alloc.destroy(self);
+    self.data_thread = try std.Thread.spawn(thread_stack.config, dataReaderLoop, .{self});
+    errdefer {
+        self.data.close();
+        if (self.data_thread) |t| t.join();
+        self.data_thread = null;
     }
+    self.started = true;
+}
 
-    fn signalClose(self: *Server) void {
-        self.write_mutex.lock();
-        self.closed = true;
-        self.write_cond.signal();
-        self.write_mutex.unlock();
-    }
+/// Block until the handshake completes; return the negotiated params or the
+/// negotiation error.
+pub fn waitHandshake(self: *Server) !protocol.Negotiated {
+    self.handshake_done.wait();
+    return self.negotiated;
+}
 
-    // --- Outbound -------------------------------------------------------------
-
-    /// Enqueue a frame for the writer thread. Dups `payload` into queue-owned
-    /// memory. On OOM the frame is dropped (best effort) since the caller (a reader
-    /// thread) has nowhere useful to surface it.
-    fn enqueue(
-        self: *Server,
-        stream: StreamId,
-        ftype: protocol.FrameType,
-        channel: u128,
-        payload: []const u8,
-    ) Allocator.Error!void {
-        try self.enqueueOwned(stream, ftype, channel, try self.alloc.dupe(u8, payload));
-    }
-
-    /// `enqueue` for a payload the caller allocated with `self.alloc` and hands
-    /// over: the queue owns `owned` from this call on, error or not. The DATA
-    /// path builds its payload straight into the buffer the writer will send, so
-    /// each output chunk costs one allocation and one copy rather than an
-    /// encode buffer plus a dupe of it (T3017, PA-I03).
-    fn enqueueOwned(
-        self: *Server,
-        stream: StreamId,
-        ftype: protocol.FrameType,
-        channel: u128,
-        owned: []u8,
-    ) Allocator.Error!void {
-        errdefer self.alloc.free(owned);
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        if (self.closed) {
-            self.alloc.free(owned);
-            return;
-        }
-        try self.write_queue.append(self.alloc, .{
-            .stream = stream,
-            .ftype = ftype,
-            .channel = channel,
-            .payload = owned,
-        });
-        if (stream == .data) self.queued_data_bytes += owned.len;
-        self.write_cond.signal();
-    }
-
-    /// How many more DATA bytes fit in the queue right now. An empty queue
-    /// answers the whole ring's worth, matching `dataQueueHasRoom`'s rule that
-    /// one chunk always goes.
-    fn dataQueueRoom(self: *Server) usize {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        if (self.queued_data_bytes == 0) return std.math.maxInt(usize);
-        return self.data_queue_limit -| self.queued_data_bytes;
-    }
-
-    /// Whether `len` more bytes of child output fit in the queue. An empty
-    /// queue always has room, so one chunk larger than the limit still goes.
-    fn dataQueueHasRoom(self: *Server, len: usize) bool {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        return self.queued_data_bytes == 0 or
-            self.queued_data_bytes + len <= self.data_queue_limit;
-    }
-
-    /// Record that a bound session is behind, and wake the writer to catch
-    /// it up once there is room.
-    fn noteBacklog(self: *Server) void {
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        if (self.closed) return;
-        self.backlogged = true;
-        self.write_cond.signal();
-    }
-
-    /// Enqueue a JSON control frame (OPENED/ATTACHED/EXIT/META/...).
-    fn sendJson(self: *Server, ftype: protocol.FrameType, channel: u128, value: anytype) !void {
-        try self.enqueueOwned(.control, ftype, channel, try protocol.encodeJson(self.alloc, value));
-    }
-
-    /// Enqueue a DATA frame on the data channel (the §4.2 binary payload header).
-    fn sendData(self: *Server, channel: u128, byte_offset: u64, bytes: []const u8) !void {
-        try self.sendDataFramed(.data, channel, byte_offset, bytes);
-    }
-
-    /// Enqueue an INJECTED REPAINT (T739): bytes the client must render but must
-    /// NOT count as stream position, because they are ours rather than the
-    /// child's. Framed as `DATA_REPAINT` (0x15) when the peer negotiated
-    /// `repaint_data`; otherwise it rides plain `DATA`, which is exactly the
-    /// pre-T739 wire and leaves the client over-counting as it always did — an
-    /// unknown opcode would be a fatal framing error for that peer, so the
-    /// degrade is mandatory, not a nicety.
-    fn sendRepaint(self: *Server, channel: u128, byte_offset: u64, bytes: []const u8) !void {
-        const framed: protocol.FrameType = if (self.repaintDataNegotiated()) .data_repaint else .data;
-        try self.sendDataFramed(framed, channel, byte_offset, bytes);
-    }
-
-    /// True iff both peers advertised `capability.repaint_data`. A handshake that
-    /// failed (or has not landed) answers false, i.e. the safe, older wire.
-    fn repaintDataNegotiated(self: *Server) bool {
-        return if (self.negotiated) |n| n.repaint_data else |_| false;
-    }
-
-    fn sendDataFramed(
-        self: *Server,
-        ftype: protocol.FrameType,
-        channel: u128,
-        byte_offset: u64,
-        bytes: []const u8,
-    ) !void {
-        const payload = try self.alloc.alloc(u8, protocol.DataPayload.encodedLen(bytes.len));
-        const dp: protocol.DataPayload = .{ .byte_offset = byte_offset, .bytes = bytes };
-        _ = dp.encodeInto(payload);
-        // Ownership passes to the queue (freed there on every path).
-        try self.enqueueOwned(.data, ftype, channel, payload);
-    }
-
-    /// A DATA payload buffer for `body_len` bytes of output that the caller
-    /// writes into `body(buf)` itself, so ring bytes go straight into the frame
-    /// the writer sends instead of through a scratch buffer and a second copy
-    /// (T3017, PA-I20). Hand it to `enqueueDataPayload`, or free it.
-    fn allocDataPayload(self: *Server, body_len: usize) Allocator.Error![]u8 {
-        return self.alloc.alloc(u8, protocol.DataPayload.encodedLen(body_len));
-    }
-
-    fn dataPayloadBody(buf: []u8) []u8 {
-        return buf[protocol.DataPayload.header..];
-    }
-
-    /// Queue a buffer from `allocDataPayload` whose body holds `body_n` bytes
-    /// starting at stream offset `byte_offset`. Ownership passes on every path.
-    fn enqueueDataPayload(
-        self: *Server,
-        ftype: protocol.FrameType,
-        channel: u128,
-        byte_offset: u64,
-        buf: []u8,
-        body_n: usize,
-    ) Allocator.Error!void {
-        const used = protocol.DataPayload.encodedLen(body_n);
-        assert(used <= buf.len);
-        protocol.DataPayload.encodeHeaderInto(buf, byte_offset);
-        // A short slice (the ring gave fewer bytes than asked) must not send
-        // the unwritten tail; shrinking in place is the normal case.
-        const owned = if (used == buf.len) buf else self.alloc.realloc(buf, used) catch {
-            self.alloc.free(buf);
-            return error.OutOfMemory;
-        };
-        try self.enqueueOwned(.data, ftype, channel, owned);
-    }
-
-    // --- Child output delivery ------------------------------------------------
-    //
-    // The pty reader thread's output sink points at the STORE (stable across
-    // reconnects), not at this per-connection Server — see `store.onChildOutput`.
-    // The store records into the ring + reaps, and (when a connection is bound)
-    // calls back into the bound Server's bridge to actually frame DATA / EXIT onto
-    // the wire. These two trampolines are that bridge.
-
-    /// Bridge: frame a live child-output chunk as DATA on `channel`. Installed on a
-    /// session (`bridge_data`) when this connection binds it; called by
-    /// `store.onChildOutput` under the store lock.
-    ///
-    /// Returns whether the chunk was queued. It is refused when the queue is
-    /// full (the viewer is not reading) or the frame could not be allocated;
-    /// either way the bytes are in the session's ring and are delivered from
-    /// there, in order, once the writer has room (`catchUpBacklog`). A
-    /// zero-length call is the session saying it is behind.
-    fn bridgeData(ctx: *anyopaque, channel: u128, byte_offset: u64, bytes: []const u8) bool {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        if (bytes.len > 0 and self.dataQueueHasRoom(bytes.len)) {
-            if (self.sendData(channel, byte_offset, bytes)) |_| return true else |_| {}
-        }
-        self.noteBacklog();
-        return false;
-    }
-
-    /// Bridge: frame EXIT on `channel` (ordered after the final DATA). Installed as
-    /// `bridge_exit`; called by `store.onChildOutput` when the child reaps.
-    fn bridgeExit(ctx: *anyopaque, channel: u128, code: i64, runtime_ms: u64) void {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        self.sendJson(.exit, channel, protocol.Exit{
-            .code = code,
-            .runtime_ms = runtime_ms,
-        }) catch {};
-        // A child exited on its own -- the case a poll handled worst:
-        // the row stayed 'alive' until the next tick, which is how exited
-        // sessions came to be shown as live "Resume" rows.
-        self.markRosterDirty();
-    }
-
-    /// Bridge: frame `EXIT{lost}` on `channel` — the session's HOLDER died under
-    /// it, and it is now a relaunchable tombstone (T1793). Installed as
-    /// `bridge_lost` only when this connection negotiated
-    /// `capability.holder_lost`; `command` is borrowed for the call.
-    fn bridgeLost(ctx: *anyopaque, channel: u128, runtime_ms: u64, command: ?[]const u8) void {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        self.sendJson(.exit, channel, protocol.Exit{
-            .code = 0,
-            .runtime_ms = runtime_ms,
-            .lost = true,
-            .command = command,
-        }) catch {};
-        self.markRosterDirty();
-    }
-
-    /// T1506: this connection's session on `channel` was just ATTACHed by another
-    /// connection. Frame `DETACHED{taken}` on that channel, but only to a peer
-    /// that negotiated `capability.session_taken`: an older client reads any
-    /// DETACHED as a connection-wide eviction and would drop every pane it
-    /// carries. Caller holds `store.mutex` (it runs inside the new holder's
-    /// `bindLocked`); `sendJson` only enqueues.
-    fn notifyTakenLocked(self: *Server, channel: u128) void {
-        const told = if (self.negotiated) |n| n.session_taken else |_| false;
-        if (!told) {
-            std.log.info("session on ch={x} taken by another viewer; previous viewer predates session_taken, not told", .{channel});
-            return;
-        }
-        std.log.info("session on ch={x} taken by another viewer; telling the previous one", .{channel});
-        self.sendJson(.detached, channel, protocol.Detached{}) catch {};
-    }
-
-    /// Push the session's changed foreground pid as `META{foreground_pid}` on
-    /// its channel (wp3 live-fg sampling; see `SessionStore.sampleForegroundPids`).
-    fn bridgeFgPid(ctx: *anyopaque, channel: u128, fg_pid: i64) void {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        self.sendJson(.meta, channel, protocol.Meta{
-            .foreground_pid = fg_pid,
-        }) catch {};
-    }
-
-    /// Push the session's moved working directory as `META{cwd}` on its channel
-    /// (T1583; see `SessionStore.refreshCwds`). Ungated: `refreshCwds` runs for
-    /// the reboot floor regardless of who is attached, so the push costs one
-    /// frame per actual `cd`, and an older app ignores the field it never read.
-    fn bridgeCwd(ctx: *anyopaque, channel: u128, cwd: []const u8) void {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        self.sendJson(.meta, channel, protocol.Meta{
-            .cwd = cwd,
-        }) catch {};
-    }
-
-    /// Push the session's changed "is anything running under this shell?" answer
-    /// as `META{has_descendants}` on its channel (T356; see
-    /// `SessionStore.sampleDescendants`). Installed only when the peer negotiated
-    /// `capability.session_busy`, which is also what gates the sampling itself.
-    fn bridgeBusy(ctx: *anyopaque, channel: u128, has_descendants: bool) void {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        self.sendJson(.meta, channel, protocol.Meta{
-            .has_descendants = has_descendants,
-        }) catch {};
-    }
-
-    /// Test/back-compat shim: deliver child output through the store (which bridges
-    /// to this Server if bound). Real production output arrives via the store sink
-    /// installed on the pty child; tests still call `server.onChildOutput(...)`.
-    pub fn onChildOutput(self: *Server, channel: u128, bytes: []const u8) void {
-        self.store.onChildOutput(channel, bytes);
-    }
-
-    /// Explicitly poll every live session for exit (tests call it after marking a
-    /// fake child exited). Delegates a zero-length nudge per channel through the
-    /// store so any exited child reaps + emits EXIT via the bridge.
-    pub fn reapAll(self: *Server) void {
-        self.store.mutex.lock();
-        var channels: std.ArrayList(u128) = .empty;
-        defer channels.deinit(self.alloc);
-        var it = self.store.table.by_id.valueIterator();
-        while (it.next()) |sp| channels.append(self.alloc, sp.*.channel) catch {};
-        self.store.mutex.unlock();
-        for (channels.items) |ch| self.store.onChildOutput(ch, &.{});
-    }
-
-    // --- Writer thread (single writer; seq == wire order) ---------------------
-
-    fn writerLoop(self: *Server) void {
-        var wire: std.ArrayList(u8) = .empty;
-        defer wire.deinit(self.alloc);
-        var batch: std.ArrayList(OutFrame) = .empty;
-        defer batch.deinit(self.alloc);
-        var merged: std.ArrayList(u8) = .empty;
-        defer merged.deinit(self.alloc);
-        // The app-facing leg of the relay (T1464): what this connection puts on
-        // the wire, how much of it a single frame carries, and how much of the
-        // second goes into the pipe writes themselves.
-        var meter: relay_perf.Meter = .init("relay_out");
-
-        while (true) {
-            meter.report();
-            self.write_mutex.lock();
-            while (self.write_queue.items.len == 0 and !self.closed and !self.backlogged) {
-                self.write_cond.wait(&self.write_mutex);
-            }
-            // Swap the whole pending queue out so we hold the lock minimally.
-            const pending = self.write_queue;
-            self.write_queue = batch;
-            batch = pending;
-            const done = self.closed and batch.items.len == 0;
-            const backlogged = self.backlogged and !self.closed;
-            self.backlogged = false;
-            self.write_mutex.unlock();
-
-            meter.wake();
-
-            // Emit the batch, coalescing runs of contiguous DATA on one channel
-            // into one frame and writing consecutive same-lane frames with ONE
-            // `writeAll` (T1464). Both are pure backlog effects: a batch of one
-            // — an idle pane's keystroke echo — takes exactly the path it took
-            // before, so nothing here trades latency for throughput. It is only
-            // when the queue is ALREADY deep, i.e. when the writer is behind,
-            // that frames merge, and then merging is what lets it catch up.
-            var lane: ?StreamId = null;
-            var wire_held: usize = 0;
-            wire.clearRetainingCapacity();
-            var i: usize = 0;
-            while (i < batch.items.len) {
-                const f = batch.items[i];
-                if (lane != null and lane.? != f.stream) {
-                    self.flushWire(lane.?, wire.items, &meter);
-                    self.releaseQueued(wire_held);
-                    wire_held = 0;
-                    wire.clearRetainingCapacity();
-                }
-                lane = f.stream;
-
-                const run = coalesceRun(self.alloc, &merged, batch.items[i..]);
-                const frame: protocol.Frame = .{
-                    .type = f.ftype,
-                    .channel = f.channel,
-                    .seq = self.frame_seq.next(), // single writer ⇒ seq == wire order
-                    .payload = run.payload,
-                };
-                // The payload bytes these frames held in the bounded DATA queue
-                // (d5f83c3d4): released only once they are WRITTEN, because a
-                // writer blocked on a viewer that is not reading is exactly
-                // when the queue must stay closed to more.
-                var held: usize = 0;
-                for (batch.items[i..][0..run.count]) |m| {
-                    if (m.stream == .data) held += m.payload.len;
-                }
-                protocol.writeFrame(self.alloc, self.encoding, frame, &wire) catch {
-                    // Not allocated, so not sent and not counted as sent; its
-                    // bytes are still in the session's ring.
-                    for (batch.items[i..][0..run.count]) |m| self.alloc.free(m.payload);
-                    self.releaseQueued(held);
-                    i += run.count;
-                    continue;
-                };
-                meter.frame(run.payload.len);
-                wire_held += held;
-                for (batch.items[i..][0..run.count]) |m| self.alloc.free(m.payload);
-                i += run.count;
-            }
-            if (lane) |l| {
-                if (wire.items.len > 0) self.flushWire(l, wire.items, &meter);
-                self.releaseQueued(wire_held);
-                wire_held = 0;
-            }
-            batch.clearRetainingCapacity();
-
-            if (done) break;
-
-            // What was just written made room: deliver what sessions held
-            // back in their rings while the queue was full.
-            if (backlogged) self.catchUpBacklog();
-        }
-    }
-
-    /// Give back `bytes` of the bounded DATA queue (`queued_data_bytes`) once
-    /// what held them has been written or dropped.
-    fn releaseQueued(self: *Server, bytes: usize) void {
-        if (bytes == 0) return;
-        self.write_mutex.lock();
-        defer self.write_mutex.unlock();
-        self.queued_data_bytes -|= bytes;
-    }
-
-    /// Write one lane's accumulated wire bytes, timed for `perf relay_out`.
-    fn flushWire(self: *Server, lane: StreamId, bytes: []const u8, meter: *relay_perf.Meter) void {
-        const stream = switch (lane) {
-            .control => self.control,
-            .data => self.data,
-        };
-        const io = meter.start();
-        stream.writeAll(bytes) catch {};
-        meter.stop(io);
-    }
-
-    // --- Reader threads -------------------------------------------------------
-
-    fn controlReaderLoop(self: *Server) void {
-        var reader = protocol.Reader.init(self.alloc, self.encoding);
-        defer reader.deinit();
-        var scratch: [read_buf_size]u8 = undefined;
-
-        // Handshake: consume frames until the client HELLO arrives.
-        handshake: while (!self.handshake_done.isSet()) {
-            while (reader.next() catch {
-                self.completeHandshake(error.Incompatible);
-                break :handshake;
-            }) |frame| {
-                if (frame.type != .hello) continue; // ignore pre-HELLO noise
-                self.completeHandshake(self.negotiatePeerHello(frame.payload));
-                break :handshake;
-            }
-            const n = self.control.read(&scratch) catch 0;
-            if (n == 0) {
-                self.completeHandshake(error.Incompatible);
-                return;
-            }
-            reader.push(scratch[0..n]) catch {
-                self.completeHandshake(error.Incompatible);
-                break :handshake;
-            };
-        }
-        if (std.meta.isError(self.negotiated)) return;
-
-        // Routing: dispatch each control frame.
-        while (true) {
-            while (reader.next() catch return) |frame| {
-                self.handleControlFrame(frame);
-            }
-            const n = self.control.read(&scratch) catch return;
-            if (n == 0) return; // EOF
-            reader.push(scratch[0..n]) catch return;
-        }
-    }
-
-    fn dataReaderLoop(self: *Server) void {
-        // The data lane only carries DATA frames (client keystrokes inbound). Wait
-        // for the handshake so we never route before negotiation (the encoding is
-        // fixed at construction, but ordering keeps semantics clean).
-        self.handshake_done.wait();
-        if (std.meta.isError(self.negotiated)) return;
-
-        var reader = protocol.Reader.init(self.alloc, self.encoding);
-        defer reader.deinit();
-        var scratch: [read_buf_size]u8 = undefined;
-        while (true) {
-            while (reader.next() catch return) |frame| {
-                if (frame.type == .data) self.handleInboundData(frame);
-                // Any non-DATA on the data lane is malformed routing → ignore.
-            }
-            const n = self.data.read(&scratch) catch return;
-            if (n == 0) return; // EOF
-            reader.push(scratch[0..n]) catch return;
-        }
-    }
-
-    // --- Handshake ------------------------------------------------------------
-
-    fn completeHandshake(self: *Server, result: anyerror!protocol.Negotiated) void {
-        if (self.handshake_done.isSet()) return;
-        self.negotiated = result;
+/// Stop everything for THIS connection: DETACH every session this connection
+/// bound (clear its bridge so the store stops framing to our dying writer, but
+/// KEEP the child running and ringing — the close-laptop survival path, §7.1),
+/// then close streams (unblocks reader threads at EOF), wake + drain the writer,
+/// and join all OUR threads. The sessions and their pty children are untouched;
+/// they live on in the store until reattached or idle-reaped. Safe to call once.
+///
+/// CRITICAL (the wedge fix): we detach by clearing per-session bridge pointers
+/// under the store lock — we do NOT terminate any child here. Terminating a
+/// child joins its pty reader thread, whose output sink takes the store lock; if
+/// we did that while holding the lock (as the old `handleClose` did) the reader
+/// could never make progress and the join would hang, wedging the accept loop.
+pub fn shutdown(self: *Server) void {
+    self.detachAll();
+    // Reboot scrollback (T13, §5.4): a viewer disconnecting is the moment its
+    // sessions become vulnerable to a subsequent reboot (the agent could be
+    // killed before the next periodic snapshot). Checkpoint now — dirty rings
+    // + history to disk, live cwds into the metadata — so a restart restores
+    // the sessions as of this instant. Best-effort; no-op when nothing moved.
+    self.store.checkpoint();
+    // Stop + join the metrics pump BEFORE the streams close path completes: it
+    // is a per-connection thread that frames onto our writer, so it must never
+    // outlive the Server (the just-fixed UAF class). Signalling stop wakes its
+    // timed cond wait immediately rather than waiting out the interval.
+    // Latch BEFORE the stops: the control reader is still running here and can
+    // be mid-`*_sub`. Once this is set, no handler will spawn another pump, so
+    // the three stops below are final rather than a snapshot a later subscribe
+    // can undo (T442).
+    self.pumps_closed.store(true, .release);
+    self.stopMetricsPump();
+    self.stopSessionCpuPump();
+    self.stopRosterPump();
+    self.signalClose();
+    self.control.close();
+    self.data.close();
+    if (self.control_thread) |t| t.join();
+    self.control_thread = null;
+    if (self.data_thread) |t| t.join();
+    self.data_thread = null;
+    if (self.writer_thread) |t| t.join();
+    self.writer_thread = null;
+    // In case a handshake never completed, release any waiter.
+    if (!self.handshake_done.isSet()) {
+        self.negotiated = error.Incompatible;
         self.handshake_done.set();
     }
+}
 
-    fn negotiatePeerHello(self: *Server, payload: []const u8) anyerror!protocol.Negotiated {
-        var parsed = protocol.Hello.parse(self.alloc, payload) catch return error.Incompatible;
-        defer parsed.deinit();
-        return protocol.negotiate(self.local_hello, parsed.value);
-    }
-
-    // --- Control frame handling ----------------------------------------------
-
-    /// Dispatch one inbound control frame. All payloads are untrusted; a malformed
-    /// payload or unknown id is ignored (never a crash, §15 M3).
-    fn handleControlFrame(self: *Server, frame: protocol.Frame) void {
-        switch (frame.type) {
-            .open => self.handleOpen(frame.channel, frame.payload),
-            .attach => self.handleAttach(frame.payload),
-            .resize => self.handleResize(frame.channel, frame.payload),
-            .signal => self.handleSignal(frame.channel, frame.payload),
-            .detach => self.handleDetach(frame.channel),
-            .close => self.handleClose(frame.channel),
-            .close_session => self.handleCloseSession(frame.channel, frame.payload),
-            .get_cwd => self.handleGetCwd(frame.channel, frame.payload),
-            .list_sessions => self.handleListSessions(frame.channel),
-            .set_layout => self.handleSetLayout(frame.channel, frame.payload),
-            .get_layouts => self.handleGetLayouts(frame.channel),
-            .relaunch => self.handleRelaunch(frame.payload),
-            .ping => self.handlePing(frame.payload),
-            .flow => self.handleFlow(frame.payload),
-            .metrics_sub => self.handleMetricsSub(frame.payload),
-            .metrics_unsub => self.handleMetricsUnsub(),
-            .session_cpu_sub => self.handleSessionCpuSub(frame.payload),
-            .session_cpu_unsub => self.handleSessionCpuUnsub(),
-            .sessions_sub => self.handleSessionsSub(),
-            .sessions_unsub => {
-                self.sessions_push = false;
-                self.store.removeRosterListener(&self.roster_listener);
-            },
-            .proc_list => self.handleProcList(frame.channel, frame.payload),
-            .proc_kill => self.handleProcKill(frame.channel, frame.payload),
-            .proc_spawn => self.handleProcSpawn(frame.channel, frame.payload),
-            .viewer_open => self.handleViewerOpen(frame.channel, frame.payload),
-            .viewer_fetch => self.handleViewerFetch(frame.channel, frame.payload),
-            .viewer_close => self.handleViewerClose(frame.payload),
-            .web_request => if (self.webTunnel()) |t| t.request(frame.channel, frame.payload),
-            .web_read => if (self.webTunnel()) |t| t.read(frame.channel, frame.payload),
-            .web_close => if (self.webTunnel()) |t| t.close(frame.payload),
-            // The remaining types are agent→client replies (the agent produces
-            // them) or out of scope: ignore.
-            else => {},
-        }
-    }
-
-    /// Tell the client we will NOT open a session, and why (T469).
-    ///
-    /// Silent on a peer that did not negotiate `capability.open_failed`: 0x06 is
-    /// a new opcode and an unknown opcode is a FATAL FRAMING ERROR for the
-    /// receiver, so emitting it to an older app would turn a refused pane into a
-    /// dropped connection — every other pane on that link with it. Such a peer
-    /// gets the pre-T469 behavior (silence, then its own 10 s timeout), which is
-    /// the graceful degradation the agent-contract rules require.
-    ///
-    /// Best-effort by design: if the reply cannot be enqueued the client still
-    /// has its timeout, so a failure here costs latency, never correctness.
-    fn sendOpenFailed(
-        self: *Server,
-        channel: u128,
-        reason: []const u8,
-        detail: ?[]const u8,
-        req_id: ?u64,
-    ) void {
-        const ok = if (self.negotiated) |n| n.open_failed else |_| false;
-        if (!ok) return;
-        self.sendJson(.open_failed, channel, protocol.OpenFailed{
-            .reason = reason,
-            .detail = detail,
-            .req_id = req_id,
-        }) catch {};
-    }
-
-    /// Tell the client we cannot answer its ATTACH, and why (T657).
-    ///
-    /// Only for refusals `ATTACHED` has no way to express — `not_found`, `dead`
-    /// and `attached_elsewhere` are answered with an ordinary `ATTACHED`
-    /// carrying that status, and always have been. Same gate, same
-    /// best-effort posture and same reasoning as `sendOpenFailed`: an unknown
-    /// opcode is a fatal framing error, so an older peer gets silence and its
-    /// own timeout rather than a dropped connection.
-    ///
-    /// Sent on the CONTROL channel, like the `not_found` reply: there is no
-    /// session, so there is no session channel to speak on.
-    fn sendAttachFailed(self: *Server, reason: []const u8, detail: ?[]const u8, req_id: ?u64) void {
-        const ok = if (self.negotiated) |n| n.attach_failed else |_| false;
-        if (!ok) return;
-        self.sendJson(.attach_failed, protocol.control_channel, protocol.AttachFailed{
-            .reason = reason,
-            .detail = detail,
-            .req_id = req_id,
-        }) catch {};
-    }
-
-    fn handleOpen(self: *Server, req_channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.Open, self.alloc, payload) catch |err| {
-            self.sendOpenFailed(
-                req_channel,
-                protocol.OpenFailed.Reason.malformed_request,
-                @errorName(err),
-                null, // the request did not parse, so it has no id to echo
-            );
-            return;
-        };
-        defer parsed.deinit();
-        const open = parsed.value;
-
-        // Spawn the child (real pty).
-        const spawned = self.spawner.spawn(open) catch |err| {
-            // SAY SO (T469). A spawn failure is the most common refusal a user
-            // can actually fix — a shell path that does not exist, a command
-            // that is not on PATH — and it used to be the one that looked
-            // identical to every other: a blank pane and, ten seconds later,
-            // "error starting IO thread: error.Timeout".
-            std.log.warn("OPEN refused: spawn failed err={s}", .{@errorName(err)});
-            self.sendOpenFailed(
-                req_channel,
-                protocol.OpenFailed.Reason.spawn_failed,
-                @errorName(err),
-                open.req_id,
-            );
-            return;
-        };
-
-        // Stable copy of the child's tty path (wp3): `Result.tty` borrows storage
-        // the child frees on terminate, so copy it before any window where an
-        // exit/teardown could race the OPENED send below.
-        var tty_buf: [128]u8 = undefined;
-        const tty_copy: ?[]const u8 = if (spawned.tty) |t| blk: {
-            const n = @min(t.len, tty_buf.len);
-            @memcpy(tty_buf[0..n], t[0..n]);
-            break :blk tty_buf[0..n];
-        } else null;
-
-        self.store.mutex.lock();
-        const s = self.store.table.create(
-            spawned.child,
-            spawned.pid,
-            open.rows,
-            open.cols,
-            self.ring_bytes,
-            self.clock.now(),
-        ) catch |err| {
-            // Cap hit or OOM: terminate the orphaned child OUTSIDE the lock (the
-            // terminate→reader-join deadlock rule), then drop.
-            //
-            // SAY SO (T278). The client gets no OPENED and eventually times out
-            // with a pane that has no shell in it; before this, the agent's own
-            // log said nothing either, so the one place that knew WHY kept it to
-            // itself. Counts, not just the error name — "at the live cap" and
-            // "out of memory" are different problems with the same symptom.
-            const live = self.store.table.liveCount();
-            const dead = self.store.table.deadCount();
-            const cap = self.store.table.max_live;
-            self.store.mutex.unlock();
-            std.log.warn(
-                "OPEN refused: {s} (live={d}/{d} dead={d}/{d})",
-                .{ @errorName(err), live, cap, dead, session.max_dead_sessions },
-            );
-            // ...and tell the CLIENT, which is the half T278 left undone: the
-            // log entry above only ever reached whoever went looking for it,
-            // while the person watching the blank pane learned nothing.
-            var detail_buf: [protocol.OpenFailedCopy.detail_max]u8 = undefined;
-            const detail = std.fmt.bufPrint(
-                &detail_buf,
-                "live={d}/{d} dead={d}/{d}",
-                .{ live, cap, dead, session.max_dead_sessions },
-            ) catch null;
-            self.sendOpenFailed(req_channel, switch (err) {
-                error.TooManySessions => protocol.OpenFailed.Reason.session_cap,
-                else => protocol.OpenFailed.Reason.out_of_memory,
-            }, detail, open.req_id);
-            spawned.child.terminate();
-            return;
-        };
-        // Record a human-readable command label for LIST_SESSIONS (T10): the
-        // explicit command if the client asked for one, else the resolved shell.
-        // Best-effort (setArgv swallows OOM) — a missing label just lists as null.
-        if (open.command) |cmd| {
-            s.setArgv(cmd);
-        } else if (open.shell) |sh| {
-            s.setArgv(sh);
-        }
-        // Record the working directory the child was spawned in (T132). Without
-        // this the field stayed null for every session ever opened, so it was
-        // never written to `sessions.json` and `handleRelaunch` passed a null cwd
-        // — a session that outlived the agent (reboot, agent upgrade) respawned in
-        // the AGENT's own inherited cwd. On the win32 auto-launch path that is the
-        // launching process's cwd (`C:\Windows\System32` for a detached script),
-        // which is how a relaunched pane came back in the wrong directory.
-        if (open.cwd) |c| s.setCwd(c);
-        // Record WHICH PANE this session belongs to (T552). The agent keeps no
-        // other part of a session's env — `protocol.Relaunch` explains why
-        // RELAUNCH has to re-send it — but this one key is identity rather than
-        // environment: it is the only answer to "which pane is this session in?"
-        // once the app is closed and `+list --json`'s `session_id` (T332, the
-        // same join in the other direction) cannot be asked at all.
-        if (protocol.Open.paneIdOf(open.env)) |pane| s.setPaneId(pane);
-        // Pin persistent local sessions so the idle-TTL reaper never evicts them
-        // while orphaned (§7.1, T11). Set by the local-agent client for panes the
-        // viewer's session-layout manifest references; false for cross-machine.
-        s.pinned = open.pinned;
-        // Record the pty slave path (wp3) so a later ATTACH can re-report it.
-        s.setTty(tty_copy);
-        // A holder-backed session (T905) records where its ConPTY actually
-        // lives, so `sessions.json` names a survivor an agent restart can find.
-        if (spawned.holder) |h| s.setHolder(h.pipe, h.pid, h.stamp);
-        // Bind the new session to THIS connection: install the outbound bridge so
-        // live output frames to our writer, mark it bound (so the idle reaper leaves
-        // it alone), and track its channel so disconnect detaches just our sessions.
-        self.bindLocked(s);
-        const channel = s.channel;
-        const id_copy = s.id_str; // value copy; safe to use after unlock
-        const pid = s.pid;
-        const child = s.child; // value copy of the vtable handle
-        self.store.mutex.unlock();
-
-        // Arm the durability gate BEFORE the reader thread exists (T911): from
-        // here on a holder-backed child acks what is on disk rather than what it
-        // delivered, so an agent crash cannot take the stretch since the last
-        // ring snapshot with it. Zero releases nothing — `snapshotRings` raises
-        // the watermark from there. Only when this store actually snapshots
-        // rings; with persistence off there is no durability to wait for.
-        if (self.store.rings_dir != null and self.store.durable_ack) child.releaseTo(0);
-
-        // Hand the (real pty) child its channel + output sink so its reader thread
-        // routes master-fd output to the STORE (stable across reconnects). Done
-        // AFTER unlock because the sink itself takes the store lock. The fake child
-        // ignores this (attach == null).
-        child.attach(self.store, session.SessionStore.onChildOutputTrampoline, channel);
-
-        self.sendJson(.opened, channel, protocol.Opened{
-            .session_id = id_copy[0..],
-            .pid = pid,
-            .tty = tty_copy,
-            .req_id = open.req_id,
-        }) catch {};
-        // T4373: every OPEN names the session and shell it created. The agent
-        // logged ATTACHes but never OPENs, so a report of "a new pane came up
-        // on a running process" had no record of which sessions were ever new.
-        std.log.info("OPEN session={s} pid={d} pane={s}", .{
-            id_copy[0..],
-            pid,
-            protocol.Open.paneIdOf(open.env) orelse "-",
-        });
-
-        // A new session entered the alive set — durably record the reboot-floor
-        // metadata (§5.4, T12). Runs after our unlock; no-op when persistence is
-        // disabled (meta_path null, e.g. every test + non-persistent serve path).
-        self.store.persistMeta();
-        // A new session exists.
-        self.markRosterDirty();
-    }
-
-    /// Bind session `s` to this connection: point its outbound bridge at us, mark it
-    /// bound + streaming, and record its channel for detach-on-disconnect. Caller
-    /// holds `store.mutex`. Idempotent-ish: re-binding repoints the bridge.
-    fn bindLocked(self: *Server, s: *session.Session) void {
-        // T1506: another connection is holding this session and is about to
-        // lose it (the newest ATTACH wins, T703). Tell it, on the session's own
-        // channel, so its pane can say so instead of looking alive forever. The
-        // previous holder is still a live Server here: `detachAll` and
-        // `handleDetach` clear `bridge_ctx` under this same store lock before a
-        // connection goes away. Lock order store -> write_mutex, as every
-        // bridge callback already takes it.
-        if (s.bridge_ctx) |prev_ctx| {
-            if (prev_ctx != @as(*anyopaque, self)) {
-                const prev: *Server = @ptrCast(@alignCast(prev_ctx));
-                prev.notifyTakenLocked(s.channel);
-            }
-        }
-        s.bridge_ctx = self;
-        s.bridge_data = bridgeData;
-        s.bridge_exit = bridgeExit;
-        s.bridge_fgpid = bridgeFgPid;
-        s.bridge_cwd = bridgeCwd;
-        // The busy bridge is the capability gate (T356): with it absent the store's
-        // `sampleDescendants` skips its process-table walk entirely, so an agent
-        // whose attached clients are all too old to understand
-        // `META{has_descendants}` does no sampling work at all.
-        s.bridge_busy = if (self.negotiated) |n|
-            (if (n.session_busy) bridgeBusy else null)
-        else |_|
-            null;
-        // T1793: only a viewer that will respawn a lost session in place is told
-        // it was lost. Every other viewer gets the plain EXIT it understands,
-        // and the store then treats the loss as an exit, so no tombstone is left
-        // behind for a pane that closes on it.
-        s.bridge_lost = if (self.negotiated) |n|
-            (if (n.holder_lost) bridgeLost else null)
-        else |_|
-            null;
-        // Reset the sampler baseline so a freshly-(re)bound viewer receives the
-        // CURRENT foreground pid on the next tick even if it hasn't changed —
-        // the previous viewer's pushes died with its connection (wp3). Same
-        // reasoning for the descendants answer: null is the client's UNKNOWN, and
-        // a fresh viewer must be told rather than inherit a dead one's state.
-        s.fg_pid = 0;
-        s.has_descendants = null;
-        // FLOW catch-up watermark (`catchUpLocked`): a fresh bind starts at the
-        // current tail, so a stale value from an earlier viewer can never make a
-        // later resume re-send history. ATTACH/RELAUNCH advance it past their own
-        // replay once that is framed.
-        s.sent_offset = s.out_offset.value;
-        s.bound = true;
-        // A viewer is looking at it again: the long-unattached clock (T534)
-        // restarts from the NEXT detach, not from some earlier one.
-        s.unattached_since_ms = null;
-        // A client attached: the session is in use, so it is not a stale
-        // reboot-floor leftover -- reset its unclaimed-restart allowance.
-        s.unclaimed_restarts = 0;
-        s.streaming = true;
-        // Track the channel once (avoid dupes across re-attach within one conn).
-        for (self.bound_channels.items) |c| if (c == s.channel) return;
-        self.bound_channels.append(self.alloc, s.channel) catch {};
-    }
-
-    fn handleAttach(self: *Server, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.Attach, self.alloc, payload) catch |err| {
-            // SAY SO (T657). This was the one genuinely silent ATTACH path: the
-            // client's parked `.attached` slot had no frame to wake on, so a
-            // request we rejected in microseconds cost it the full 10 s
-            // `rpc_open_timeout_ns` and then surfaced as `error.Timeout` — the
-            // symptom we produced, never the cause we knew.
-            std.log.warn("ATTACH refused: payload did not parse err={s}", .{@errorName(err)});
-            self.sendAttachFailed(
-                protocol.AttachFailed.Reason.malformed_request,
-                @errorName(err),
-                null, // the request did not parse, so it has no id to echo
-            );
-            return;
-        };
-        defer parsed.deinit();
-        const att = parsed.value;
-
-        self.store.mutex.lock();
-        defer self.store.mutex.unlock();
-
-        // Unknown session → not_found. We reply on the control channel; the
-        // client correlates by session_id in its pending-attach table. A session
-        // another ATTACH is still taking a snapshot of (T3165) is waited for
-        // first, with the store lock given up, so the two attaches take turns.
-        const s = if (self.store.table.getByIdStr(att.session_id)) |found|
-            self.store.waitEmuIdleLocked(found.id)
-        else
-            null;
-        if (s == null) {
-            self.sendJson(.attached, protocol.control_channel, protocol.Attached{
-                .status = .not_found,
-                .req_id = att.req_id,
-            }) catch {};
-            return;
-        }
-        self.attachLocked(s.?, att);
-    }
-
-    /// The body of `handleAttach` for a session that exists and that no other
-    /// ATTACH is borrowing. Caller holds the store lock, and still holds it on
-    /// return; in between, a snapshot is serialized with it RELEASED (T3165).
-    fn attachLocked(self: *Server, s: *session.Session, att: protocol.Attach) void {
-
-        if (!s.alive) {
-            // Tombstone → dead + exit_code (§7.1/§7.4). `relaunchable` distinguishes
-            // a session materialized from disk (T12b, no exit_code, RELAUNCH-able)
-            // from a child that genuinely exited this run.
-            // cwd/argv ride the DEAD reply too (T230). The viewer's default
-            // policy no longer respawns the recorded command — it opens a FRESH
-            // shell in the recorded cwd and NAMES the old command in a notice —
-            // so both are display/placement inputs it can only get from here.
-            // Borrowing the session's strings is safe: we hold the store lock
-            // across the encode, exactly like the alive branch below.
-            self.sendJson(.attached, s.channel, protocol.Attached{
-                .status = .dead,
-                .req_id = att.req_id,
-                .exit_code = s.exit_code,
-                .relaunchable = s.relaunchable,
-                .rows = s.rows,
-                .cols = s.cols,
-                .cwd = if (s.cwd) |c| c else null,
-                .argv = if (s.argv) |a| a else null,
-                .foreground_cmd = if (s.fg_cmd) |f| f else null,
-            }) catch {};
-            return;
-        }
-
-        // Alive: (re)BIND the session to THIS connection — this is the close-laptop
-        // reconnect path. The session may have been orphaned (its previous
-        // connection dropped); binding repoints the bridge at our writer so live
-        // output resumes flowing, and clears the orphan/idle-reap eligibility.
-        //
-        // UNCONDITIONALLY, including when another connection still holds the
-        // bridge, and that is the contract rather than an oversight (T703): the
-        // newest ATTACH wins, `Attached.attached_elsewhere` is never set and
-        // `att.force` is never read. §5.3 once specified a polite refusal here,
-        // but the two paths that re-attach most — the reconnect swap and launch
-        // restore, both re-attaching a session their OWN superseded connection
-        // holds — would each have paid a refusal plus a forced retry to reach
-        // the same bind. The loser is not notified — its stream simply stops —
-        // but it cannot take the session down with it either: `detachAll` only
-        // unbinds sessions whose `bridge_ctx` is still that connection, so the
-        // stolen-from viewer's eventual shutdown leaves this bind alone.
-        //
-        // The consequence the app owns, not us: a second viewer attaching to a
-        // session somebody is looking at TAKES it. `App.AttachProbe`'s
-        // `.skip_live_holders` policy is where that is adjudicated (T851), on
-        // the roster's attached flag, because the client is the side that knows
-        // whether the holder is a live window or its own dropped connection.
-        //
-        // A future agent that does want to refuse must gate the refusal on a
-        // negotiated capability — see `protocol.Attach.force`.
-        self.bindLocked(s);
-
-        // Capture the snapshot anchor S (= current outbound offset; a real grid
-        // snapshot is `// TODO(snapshot)`). Resume the session's dims to the
-        // attaching client's geometry — but FIRST record the geometry the ring
-        // tail was drawn at, so the reply can tell the client what size to
-        // replay at (T106; see protocol.Attached.replay_rows).
-        const now = self.clock.now();
-        const replay_rows = s.rows;
-        const replay_cols = s.cols;
-        s.setGeometry(att.rows, att.cols);
-        s.last_activity_ms = now;
-        // ...unless the quiet-attach seam is armed, in which case the geometry is
-        // recorded and the child is left alone, so nothing repaints behind the
-        // injection below (T804).
-        if (!quietAttach()) s.child.resize(att.rows, att.cols, 0, 0) catch {};
-        // Re-attach repaint: the geometry restored here is only the pre-layout
-        // seed; the client sends an authoritative RESIZE once the pane is live
-        // (threadEnter, 106dcdc9c). Latch a one-shot SIGWINCH onto that RESIZE so
-        // alt-screen apps repaint even when the restored size is byte-identical
-        // (else they stay blank until a manual resize). See winch_on_next_resize.
-        s.winch_on_next_resize = !quietAttach();
-        const snapshot_at = s.snapshotOffset();
-
-        self.sendJson(.attached, s.channel, protocol.Attached{
-            .status = .alive,
-            .req_id = att.req_id,
-            .rows = s.rows,
-            .cols = s.cols,
-            .cwd = if (s.cwd) |c| c else null,
-            .title = if (s.title) |t| t else null,
-            .snapshot_at_offset = snapshot_at,
-            // pid/tty (wp3): re-attach is how an app relaunch recovers every
-            // persistence pane, so `getProcessInfo` metadata must ride ATTACHED
-            // too (OPENED went to the previous app process). Sent under the
-            // store lock, so borrowing the session's strings is safe.
-            .pid = s.pid,
-            .tty = if (s.tty) |t| t else null,
-            .replay_rows = replay_rows,
-            .replay_cols = replay_cols,
-        }) catch {};
-
-        // Gap-fill / CATCH-UP (§7.3) + grid snapshot (FIX 2). Replay everything the
-        // client missed while it was gone; then, when the peer negotiated
-        // `grid_snapshot`, append a self-contained VT repaint of the CURRENT
-        // visible screen so the pane is exact and NEVER blank — even when the paint
-        // predates the ring (deep scrollback evicted, or a full-screen app whose
-        // `?1049h` enter-alt scrolled out). Live DATA then resumes from offset > S.
-        const want_snapshot = if (self.negotiated) |n| n.grid_snapshot else |_| false;
-        const want_scrollback = if (self.negotiated) |n| n.grid_scrollback else |_| false;
-
-        // A SNAPSHOT-LESS attach: the client brings no resume point, because it
-        // has never held this session's output at all — a pane rebuilt from an
-        // agent-held layout blob ("Restore All"), or one resumed from the chooser
-        // for a session this viewer has never had open (T621). Its history can
-        // only come from us, and until `grid_scrollback` the only thing that
-        // carried history was the raw ring: up to 2 MB per pane on the wire, over
-        // a relay for the cross-machine case, and a concatenation of segments
-        // drawn at geometries that are no longer this client's.
-        //
-        // With the capability negotiated the snapshot carries that history
-        // instead, reflowed to the size THIS client just asked for, so the ring
-        // replay below has nothing left to contribute.
-        const fresh_attach = att.last_byte_offset == 0;
-        const snapshot_scrollback = want_snapshot and want_scrollback and fresh_attach;
-
-        // Take the snapshot BEFORE deciding what to replay: the decision to skip
-        // the ring is only safe if we actually have a repaint to send instead.
-        // `gridSnapshotAlloc` returns null for a session with no emulator (one
-        // that has produced no output, or whose ring was restored from disk into a
-        // fresh process), and a serialization failure degrades to null too — in
-        // either case the ring is once again the only thing that knows anything,
-        // and skipping it would have left the pane blank.
-        //
-        // Serialized with the store lock RELEASED (T3165, PA-I05 part 2): a
-        // scrollback-bearing snapshot is megabytes of work, and under the one
-        // store lock every other session's output waited for it. `emu_busy`
-        // keeps the parts that must not move still meanwhile: this session's
-        // reader parks instead of appending, so the ring and the offset stay at
-        // the anchor `S` the ATTACHED reply above already named, and a free of
-        // the session waits for us. Only this session's output waits.
-        var snapshot: ?[]u8 = null;
-        defer if (snapshot) |b| self.alloc.free(b);
-        var on_alt_screen = false;
-        if (want_snapshot) {
-            const id = s.id;
-            self.store.beginEmuBorrowLocked(s);
-            self.store.mutex.unlock();
-            snapshot = s.gridSnapshotAlloc(self.alloc, .{ .scrollback = snapshot_scrollback });
-            if (snapshot != null) on_alt_screen = s.gridOnAltScreen();
-            if (self.attach_unlocked_hook) |h| h.f(h.ctx, self, s);
-            self.store.mutex.lock();
-            const still_ours = self.store.table.getById(id) == s and
-                s.bridge_ctx == @as(?*anyopaque, self);
-            self.store.endEmuBorrowLocked(s);
-            // Closed, or taken by another connection, while we serialized:
-            // there is nobody left on this connection to send the rest to.
-            // (`s` is still valid here - the store lock is held.)
-            if (!still_ours) return;
-            std.debug.assert(s.snapshotOffset() == snapshot_at);
-        }
-        const have_snapshot = if (snapshot) |b| b.len > 0 else false;
-
-        // Two reasons to skip the raw replay, both requiring a snapshot in hand:
-        //
-        //   * ALTERNATE screen — the ring tail is alt-screen paint written WITHOUT
-        //     its (evicted) `?1049h` enter, and replaying it onto the client's
-        //     primary screen is exactly what smeared/blanked the pane. The
-        //     snapshot re-enters alt and repaints, so it stands alone.
-        //   * SCROLLBACK-BEARING snapshot on a fresh attach — the replay would be
-        //     a second, worse copy of what the snapshot already carries.
-        //
-        // A DELTA re-attach on the primary screen still gets its raw replay: that
-        // is the gap-fill for output produced while the client was gone, and the
-        // snapshot deliberately omits scrollback there so the two do not overlap.
-        const skip_replay = have_snapshot and (on_alt_screen or snapshot_scrollback);
-
-        // Set when the ring replay goes out through the bounded catch-up path
-        // instead of as one frame (T3028); `sent_offset` is then that path's.
-        var replay_deferred = false;
-        if (att.last_byte_offset < snapshot_at) {
-            const base = s.ring.base_offset;
-            var replay_from = att.last_byte_offset;
-            // Bounded (T3028, PA-I14): the replay counts against the DATA
-            // queue's room like every other output byte. With a snapshot to
-            // follow it must go out first and in one piece, so a queue that
-            // cannot hold all of it gets the NEWEST part that fits, and the
-            // trimmed head is reported below like any other lost gap.
-            if (!skip_replay and have_snapshot) {
-                const room = self.dataQueueRoom();
-                if (snapshot_at - @max(replay_from, base) > room)
-                    replay_from = snapshot_at - room;
-            }
-            // T621: not on a scrollback-bearing fresh attach. The client is not
-            // resuming from a point we lost — it never had one — and the number
-            // this would print is the whole ring base, a "lost during disconnect"
-            // sentence about a disconnect that never happened. What that pane is
-            // getting is the emulator's retained history, whose depth the ring
-            // base does not describe. (It was invisible in practice anyway: the
-            // repaint's own ED2 erases the two lines it writes.)
-            if (@max(replay_from, base) > att.last_byte_offset and !snapshot_scrollback) {
-                // The exact resume point was evicted (or trimmed for room,
-                // T3028). Emit a marker for the genuinely-lost deep scrollback
-                // ABOVE the visible screen, then replay from the oldest byte we
-                // still have.
-                const lost = @max(replay_from, base) - att.last_byte_offset;
-                var marker_buf: [96]u8 = undefined;
-                const marker = std.fmt.bufPrint(
-                    &marker_buf,
-                    "\r\n[ghoztty: {d} bytes of scrollback lost during disconnect]\r\n",
-                    .{lost},
-                ) catch "";
-                // A repaint, not stream bytes (T739): the marker is OUR sentence
-                // about the hole, anchored at the client's resume point. Counted
-                // as stream, it pushes the client's recorded offset past a
-                // position the session never produced.
-                if (marker.len > 0) self.sendRepaint(s.channel, att.last_byte_offset, marker) catch {};
-            }
-            if (replay_from < base) replay_from = base;
-            if (!skip_replay and !have_snapshot) {
-                // Nothing follows the replay, so it can wait for room like a
-                // paused viewer's gap: the catch-up path sends what fits now,
-                // in order, and the writer calls back for the rest (T3028).
-                s.sent_offset = replay_from;
-                self.catchUpLocked(s);
-                replay_deferred = true;
-            } else if (!skip_replay) {
-                const want: usize = @intCast(snapshot_at - replay_from);
-                if (want > 0) {
-                    const buf = self.allocDataPayload(want) catch return;
-                    if (s.ring.slice(replay_from, snapshot_at, dataPayloadBody(buf))) |n| {
-                        self.enqueueDataPayload(.data, s.channel, replay_from, buf, n) catch {};
-                    } else self.alloc.free(buf);
-                }
-            }
-        }
-
-        // Grid snapshot: a clean repaint of the visible screen AT offset S (plain
-        // VT any emulator renders) at the live continuation point, so the client
-        // paints it right before live output resumes. `gridSnapshotAlloc` returns
-        // null for a session that produced no output (no emulator yet), in which
-        // case the ring replay above already stands alone.
-        //
-        // Framed as a REPAINT (T739): its bytes are anchored at S and the stream
-        // continues at S, so a client that counted them would record a resume
-        // point S + snap.len — past our own head, by exactly the size of the
-        // repaint we just injected. That is indistinguishable from live output at
-        // S unless we say which it is, which is what `sendRepaint` does (and
-        // degrades to `sendData` for a peer that cannot be told).
-        if (want_snapshot) {
-            // The size of what we INJECT, which is exactly the error a client
-            // that counts it will carry (T739) — and the only place that number
-            // is visible from, since this frame looks like ordinary output on
-            // the wire. 0 means a session with no emulator yet: nothing to
-            // repaint, the ring replay above stands alone.
-            std.log.info("ATTACH ch={x}: grid snapshot {d} byte(s) at {d} (scrollback={}, ring replay {s})", .{
-                s.channel,
-                if (snapshot) |b| b.len else 0,
-                snapshot_at,
-                snapshot_scrollback,
-                if (skip_replay) "skipped" else "sent",
-            });
-            if (snapshot) |b| {
-                if (b.len > 0) self.sendRepaint(s.channel, snapshot_at, b) catch {};
-            }
-        }
-        // This viewer now has everything up to S; live output continues from there
-        // (and a FLOW resume catches up from here — `catchUpLocked`). A deferred
-        // replay owns `sent_offset` already: it stands at what has been framed.
-        if (!replay_deferred) s.sent_offset = snapshot_at;
-    }
-
-    fn handleResize(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.Resize, self.alloc, payload) catch {
-            std.log.warn("RESIZE parse failed ch={x} payload={s}", .{ channel, payload });
-            return;
-        };
-        defer parsed.deinit();
-        const rz = parsed.value;
-        std.log.debug("RESIZE recv ch={x} rows={} cols={}", .{ channel, rz.rows, rz.cols });
-        // Update dims + snapshot the child under the lock; do the (potentially
-        // blocking) ConPTY resize OUTSIDE it — never hold the global store lock
-        // across child I/O (see handleInboundData).
-        self.store.mutex.lock();
-        var winch_after = false;
-        const child: ?session.Child = blk: {
-            const s = self.store.table.getByChannel(channel) orelse {
-                std.log.warn("RESIZE: no session for ch={x}", .{channel});
-                break :blk null;
-            };
-            if (!s.alive) {
-                std.log.warn("RESIZE: session for ch={x} not alive", .{channel});
-                break :blk null;
-            }
-            // T1506: a viewer that lost the session must not re-size it under
-            // the viewer that now holds it.
-            if (self.takenFromUsLocked(s)) {
-                std.log.info("RESIZE: session for ch={x} is held by another viewer; ignored", .{channel});
-                break :blk null;
-            }
-            s.setGeometry(rz.rows, rz.cols);
-            s.px_w = rz.px_w;
-            s.px_h = rz.px_h;
-            // First authoritative RESIZE after an ATTACH/RELAUNCH: deliver one
-            // SIGWINCH after applying the size so alt-screen apps repaint even
-            // when the geometry is unchanged (TIOCSWINSZ alone raises SIGWINCH
-            // only on a delta). One-shot — cleared here so live resizes don't
-            // pay for a redundant signal.
-            winch_after = s.winch_on_next_resize;
-            s.winch_on_next_resize = false;
-            break :blk s.child;
-        };
-        self.store.mutex.unlock();
-        if (child) |c| {
-            // Quiet-attach seam (T804): the geometry above is recorded, the
-            // child-side call that would make ConPTY repaint is not.
-            if (!quietAttach()) c.resize(rz.rows, rz.cols, rz.px_w, rz.px_h) catch |err| {
-                std.log.warn("RESIZE: child.resize failed err={}", .{err});
-            };
-            // Ordered AFTER the resize: the app re-queries winsize on SIGWINCH,
-            // so the child must already see the final dimensions.
-            if (winch_after) c.signal("WINCH") catch {};
-        }
-    }
-
-    fn handleSignal(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.Signal, self.alloc, payload) catch return;
-        defer parsed.deinit();
-        const sig = parsed.value;
-        // Record the signal + snapshot the child under the lock; DELIVER it outside
-        // the lock. signal() writes to the child's input pipe (Ctrl-C → 0x03), the
-        // SAME blocking-WriteFile hazard as handleInboundData — never hold the global
-        // store lock across it.
-        self.store.mutex.lock();
-        const child: ?session.Child = blk: {
-            const s = self.store.table.getByChannel(channel) orelse break :blk null;
-            if (!s.alive) break :blk null;
-            if (self.takenFromUsLocked(s)) break :blk null; // T1506: not ours any more
-            s.setSignal(sig.name) catch {};
-            break :blk s.child;
-        };
-        self.store.mutex.unlock();
-        if (child) |c| c.signal(sig.name) catch {};
-    }
-
-    fn handleDetach(self: *Server, channel: u128) void {
-        // Explicit DETACH: stop streaming + unbind from this connection, but KEEP
-        // the session alive + ringing (§4.2/§7.1). After this the session is an
-        // orphan (idle-TTL eligible) until a new ATTACH.
-        //
-        // OWNERSHIP GUARD (WP-D1 wedged-window fix): only the connection that
-        // currently OWNS the bridge may detach the session. During a reconnect
-        // swap the NEW connection ATTACHes (rebinding the bridge to itself)
-        // and only then does the old surface's teardown DETACH arrive over the
-        // still-open OLD connection. Unguarded, that stale DETACH stopped
-        // `streaming` out from under the new owner and the freshly re-attached
-        // window went permanently silent.
-        self.store.mutex.lock();
-        const reap_id: ?u128 = blk: {
-            const s = self.store.table.getByChannel(channel) orelse break :blk null;
-            if (s.bridge_ctx != @as(?*anyopaque, self)) break :blk null; // stale: not ours
-            s.streaming = false;
+/// DETACH every session this connection bound: under the store lock, clear the
+/// session's bridge (point output nowhere) + `bound` flag and stop streaming, so
+/// the orphaned session keeps ringing output but frames nothing to our dead
+/// writer. Does NOT terminate children (survival, §7.1). Idempotent.
+fn detachAll(self: *Server) void {
+    // Ids of sessions that just became DEAD + UNBOUND (a tombstone whose last
+    // viewer detached) — reaped AFTER we drop the store lock (reap frees a
+    // child; never under the lock, cf. reapIdle/handleClose two-phase rule).
+    var tombstones: std.ArrayListUnmanaged(u128) = .empty;
+    defer tombstones.deinit(self.alloc);
+    self.store.mutex.lock();
+    for (self.bound_channels.items) |ch| {
+        const s = self.store.table.getByChannel(ch) orelse continue;
+        if (s.bridge_ctx == @as(?*anyopaque, self)) {
             s.bridge_ctx = null;
             s.bridge_data = null;
             s.bridge_exit = null;
@@ -2057,1362 +832,2586 @@ pub const Server = struct {
             s.has_descendants = null;
             s.bound = false;
             s.unattached_since_ms = self.clock.now();
+            s.streaming = false;
             s.last_activity_ms = self.clock.now();
             // A dead, now-unbound, non-relaunchable session is unreconnectable
-            // garbage: reap it immediately (below, off the lock) so it can't linger
+            // garbage — mark it for immediate reaping below so it can't linger
             // as a dead-end chooser row or be re-materialized after a restart.
-            break :blk if (!s.alive and !s.relaunchable) s.id else null;
-        };
-        self.store.mutex.unlock();
-        if (reap_id) |id| self.store.reapUnboundTombstone(id);
-        // The roster changed (a session is now detached, and possibly reaped).
-        self.markRosterDirty();
-    }
-
-    fn handleClose(self: *Server, channel: u128) void {
-        // Terminate the child + free the session (§4.2). Idempotent on a stale
-        // channel (closing a nonexistent target succeeds silently). Two-phase to
-        // avoid the deadlock: UNLINK under the lock, then terminate+free OUTSIDE it
-        // (terminate joins the pty reader, whose sink takes this very lock).
-        self.store.mutex.lock();
-        const s = blk: {
-            const sess = self.store.table.getByChannel(channel) orelse break :blk null;
-            // OWNERSHIP GUARD (same rule as handleDetach/handleFlow, and the one
-            // that matters most: this branch KILLS the child). During a
-            // reconnect/rebuild swap the NEW connection ATTACHes — rebinding the
-            // bridge to itself — and only then does the old surface's teardown
-            // arrive over the still-open OLD connection. Unguarded, that stale
-            // CLOSE terminated the session the new owner had just re-attached,
-            // leaving a live-looking pane with a dead session behind it.
-            //
-            // The test is "bridged to SOMEONE ELSE", not handleDetach's stricter
-            // "bridged to me": an UNBOUND session (bridge_ctx null — orphaned by
-            // a DETACH or a dropped connection) has no owner to protect, and
-            // refusing to close it would only leak it until the idle TTL.
-            if (sess.bridge_ctx) |ctx| {
-                if (ctx != @as(*anyopaque, self)) break :blk null;
-            }
-            break :blk sess;
-        };
-        const unlinked = if (s) |sess| self.store.table.unlink(sess.id) else null;
-        self.store.mutex.unlock();
-        if (unlinked) |u| {
-            self.store.freeUnlinked(u);
-            // The alive set shrank — refresh the reboot-floor metadata (§5.4,
-            // T12). No-op when persistence is disabled or the channel was stale.
-            self.store.persistMeta();
-            // A closed session may have been the last one a stored layout blob
-            // referenced (§5.4 "Resume all", T18) — reap orphaned blobs and
-            // rewrite the layout file so it doesn't accumulate dead topology.
-            if (self.store.reapLayouts() > 0) self.store.persistLayouts();
+            if (!s.alive and !s.relaunchable) tombstones.append(self.alloc, s.id) catch {};
         }
-        // A session was closed and freed.
-        self.markRosterDirty();
     }
+    const detached = self.bound_channels.items.len > 0;
+    self.bound_channels.clearRetainingCapacity();
+    self.store.mutex.unlock();
+    for (tombstones.items) |id| self.store.reapUnboundTombstone(id);
+    // Every session this connection held just went attached → detached,
+    // which OTHER connections' choosers show (T1749). Our own pump is
+    // already stopped or about to be; the broadcast is for everyone else.
+    if (detached) self.store.notifyRosterChanged();
+}
 
-    /// `CLOSE_SESSION` (0x2c): end a session BY SESSION ID — the session-scoped
-    /// equivalent of `handleClose`, for the chooser's "Kill" action on a BROWSED
-    /// session that has no local pane (hence no channel to address `CLOSE` at).
-    /// Resolves the session by id, then reuses the EXACT two-phase lock discipline
-    /// of `handleClose` (UNLINK under the lock, then terminate+free OUTSIDE it, so
-    /// the pty reader's sink — which takes this very lock — can't deadlock). Replies
-    /// `CLOSE_SESSION_RESULT{session_id, ok, found}` on the request `channel`
-    /// (same-channel RPC, like `handleGetCwd`). `found` = a session with that id
-    /// existed; `ok` = it was closed.
-    fn handleCloseSession(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.CloseSession, self.alloc, payload) catch {
-            // Malformed request: we can't extract an id, but still give the client a
-            // definitive answer (found=false, ok=false) rather than a silent hang.
-            self.sendJson(.close_session_result, channel, protocol.CloseSessionResult{
-                .session_id = "",
-                .ok = false,
-                .found = false,
-            }) catch {};
+/// Free the server (must be shut down first). Frees per-connection state only;
+/// the SHARED session store (and its children) is owned by the daemon and
+/// outlives this Server — `destroy` never touches the table.
+pub fn destroy(self: *Server, alloc: Allocator) void {
+    assert(self.control_thread == null and self.data_thread == null and self.writer_thread == null);
+    assert(self.metrics_thread == null);
+    assert(self.session_cpu_thread == null and self.roster_thread == null);
+    // A still-linked listener would leave the store notifying freed memory.
+    assert(!self.roster_listener.linked);
+    self.proc_sampler.deinit();
+    self.viewer_grants.deinit();
+    // A worker still waiting on a slow server keeps only the tunnel's own
+    // shared state alive, never this Server: its answer is dropped.
+    if (self.web_tunnel) |*t| t.deinit(1000);
+    self.bound_channels.deinit(self.alloc);
+    for (self.write_queue.items) |f| self.alloc.free(f.payload);
+    self.write_queue.deinit(self.alloc);
+    alloc.destroy(self);
+}
+
+fn signalClose(self: *Server) void {
+    self.write_mutex.lock();
+    self.closed = true;
+    self.write_cond.signal();
+    self.write_mutex.unlock();
+}
+
+// --- Outbound -------------------------------------------------------------
+
+/// Enqueue a frame for the writer thread. Dups `payload` into queue-owned
+/// memory. On OOM the frame is dropped (best effort) since the caller (a reader
+/// thread) has nowhere useful to surface it.
+fn enqueue(
+    self: *Server,
+    stream: StreamId,
+    ftype: protocol.FrameType,
+    channel: u128,
+    payload: []const u8,
+) Allocator.Error!void {
+    try self.enqueueOwned(stream, ftype, channel, try self.alloc.dupe(u8, payload));
+}
+
+/// `enqueue` for a payload the caller allocated with `self.alloc` and hands
+/// over: the queue owns `owned` from this call on, error or not. The DATA
+/// path builds its payload straight into the buffer the writer will send, so
+/// each output chunk costs one allocation and one copy rather than an
+/// encode buffer plus a dupe of it (T3017, PA-I03).
+fn enqueueOwned(
+    self: *Server,
+    stream: StreamId,
+    ftype: protocol.FrameType,
+    channel: u128,
+    owned: []u8,
+) Allocator.Error!void {
+    errdefer self.alloc.free(owned);
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    if (self.closed) {
+        self.alloc.free(owned);
+        return;
+    }
+    try self.write_queue.append(self.alloc, .{
+        .stream = stream,
+        .ftype = ftype,
+        .channel = channel,
+        .payload = owned,
+    });
+    if (stream == .data) self.queued_data_bytes += owned.len;
+    self.write_cond.signal();
+}
+
+/// How many more DATA bytes fit in the queue right now. An empty queue
+/// answers the whole ring's worth, matching `dataQueueHasRoom`'s rule that
+/// one chunk always goes.
+fn dataQueueRoom(self: *Server) usize {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    if (self.queued_data_bytes == 0) return std.math.maxInt(usize);
+    return self.data_queue_limit -| self.queued_data_bytes;
+}
+
+/// Whether `len` more bytes of child output fit in the queue. An empty
+/// queue always has room, so one chunk larger than the limit still goes.
+fn dataQueueHasRoom(self: *Server, len: usize) bool {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    return self.queued_data_bytes == 0 or
+        self.queued_data_bytes + len <= self.data_queue_limit;
+}
+
+/// Record that a bound session is behind, and wake the writer to catch
+/// it up once there is room.
+fn noteBacklog(self: *Server) void {
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    if (self.closed) return;
+    self.backlogged = true;
+    self.write_cond.signal();
+}
+
+/// Enqueue a JSON control frame (OPENED/ATTACHED/EXIT/META/...).
+fn sendJson(self: *Server, ftype: protocol.FrameType, channel: u128, value: anytype) !void {
+    try self.enqueueOwned(.control, ftype, channel, try protocol.encodeJson(self.alloc, value));
+}
+
+/// Enqueue a DATA frame on the data channel (the §4.2 binary payload header).
+fn sendData(self: *Server, channel: u128, byte_offset: u64, bytes: []const u8) !void {
+    try self.sendDataFramed(.data, channel, byte_offset, bytes);
+}
+
+/// Enqueue an INJECTED REPAINT (T739): bytes the client must render but must
+/// NOT count as stream position, because they are ours rather than the
+/// child's. Framed as `DATA_REPAINT` (0x15) when the peer negotiated
+/// `repaint_data`; otherwise it rides plain `DATA`, which is exactly the
+/// pre-T739 wire and leaves the client over-counting as it always did — an
+/// unknown opcode would be a fatal framing error for that peer, so the
+/// degrade is mandatory, not a nicety.
+fn sendRepaint(self: *Server, channel: u128, byte_offset: u64, bytes: []const u8) !void {
+    const framed: protocol.FrameType = if (self.repaintDataNegotiated()) .data_repaint else .data;
+    try self.sendDataFramed(framed, channel, byte_offset, bytes);
+}
+
+/// True iff both peers advertised `capability.repaint_data`. A handshake that
+/// failed (or has not landed) answers false, i.e. the safe, older wire.
+fn repaintDataNegotiated(self: *Server) bool {
+    return if (self.negotiated) |n| n.repaint_data else |_| false;
+}
+
+fn sendDataFramed(
+    self: *Server,
+    ftype: protocol.FrameType,
+    channel: u128,
+    byte_offset: u64,
+    bytes: []const u8,
+) !void {
+    const payload = try self.alloc.alloc(u8, protocol.DataPayload.encodedLen(bytes.len));
+    const dp: protocol.DataPayload = .{ .byte_offset = byte_offset, .bytes = bytes };
+    _ = dp.encodeInto(payload);
+    // Ownership passes to the queue (freed there on every path).
+    try self.enqueueOwned(.data, ftype, channel, payload);
+}
+
+/// A DATA payload buffer for `body_len` bytes of output that the caller
+/// writes into `body(buf)` itself, so ring bytes go straight into the frame
+/// the writer sends instead of through a scratch buffer and a second copy
+/// (T3017, PA-I20). Hand it to `enqueueDataPayload`, or free it.
+fn allocDataPayload(self: *Server, body_len: usize) Allocator.Error![]u8 {
+    return self.alloc.alloc(u8, protocol.DataPayload.encodedLen(body_len));
+}
+
+fn dataPayloadBody(buf: []u8) []u8 {
+    return buf[protocol.DataPayload.header..];
+}
+
+/// Queue a buffer from `allocDataPayload` whose body holds `body_n` bytes
+/// starting at stream offset `byte_offset`. Ownership passes on every path.
+fn enqueueDataPayload(
+    self: *Server,
+    ftype: protocol.FrameType,
+    channel: u128,
+    byte_offset: u64,
+    buf: []u8,
+    body_n: usize,
+) Allocator.Error!void {
+    const used = protocol.DataPayload.encodedLen(body_n);
+    assert(used <= buf.len);
+    protocol.DataPayload.encodeHeaderInto(buf, byte_offset);
+    // A short slice (the ring gave fewer bytes than asked) must not send
+    // the unwritten tail; shrinking in place is the normal case.
+    const owned = if (used == buf.len) buf else self.alloc.realloc(buf, used) catch {
+        self.alloc.free(buf);
+        return error.OutOfMemory;
+    };
+    try self.enqueueOwned(.data, ftype, channel, owned);
+}
+
+// --- Child output delivery ------------------------------------------------
+//
+// The pty reader thread's output sink points at the STORE (stable across
+// reconnects), not at this per-connection Server — see `store.onChildOutput`.
+// The store records into the ring + reaps, and (when a connection is bound)
+// calls back into the bound Server's bridge to actually frame DATA / EXIT onto
+// the wire. These two trampolines are that bridge.
+
+/// Bridge: frame a live child-output chunk as DATA on `channel`. Installed on a
+/// session (`bridge_data`) when this connection binds it; called by
+/// `store.onChildOutput` under the store lock.
+///
+/// Returns whether the chunk was queued. It is refused when the queue is
+/// full (the viewer is not reading) or the frame could not be allocated;
+/// either way the bytes are in the session's ring and are delivered from
+/// there, in order, once the writer has room (`catchUpBacklog`). A
+/// zero-length call is the session saying it is behind.
+fn bridgeData(ctx: *anyopaque, channel: u128, byte_offset: u64, bytes: []const u8) bool {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    if (bytes.len > 0 and self.dataQueueHasRoom(bytes.len)) {
+        if (self.sendData(channel, byte_offset, bytes)) |_| return true else |_| {}
+    }
+    self.noteBacklog();
+    return false;
+}
+
+/// Bridge: frame EXIT on `channel` (ordered after the final DATA). Installed as
+/// `bridge_exit`; called by `store.onChildOutput` when the child reaps.
+fn bridgeExit(ctx: *anyopaque, channel: u128, code: i64, runtime_ms: u64) void {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    self.sendJson(.exit, channel, protocol.Exit{
+        .code = code,
+        .runtime_ms = runtime_ms,
+    }) catch {};
+    // A child exited on its own -- the case a poll handled worst:
+    // the row stayed 'alive' until the next tick, which is how exited
+    // sessions came to be shown as live "Resume" rows.
+    self.markRosterDirty();
+}
+
+/// Bridge: frame `EXIT{lost}` on `channel` — the session's HOLDER died under
+/// it, and it is now a relaunchable tombstone (T1793). Installed as
+/// `bridge_lost` only when this connection negotiated
+/// `capability.holder_lost`; `command` is borrowed for the call.
+fn bridgeLost(ctx: *anyopaque, channel: u128, runtime_ms: u64, command: ?[]const u8) void {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    self.sendJson(.exit, channel, protocol.Exit{
+        .code = 0,
+        .runtime_ms = runtime_ms,
+        .lost = true,
+        .command = command,
+    }) catch {};
+    self.markRosterDirty();
+}
+
+/// T1506: this connection's session on `channel` was just ATTACHed by another
+/// connection. Frame `DETACHED{taken}` on that channel, but only to a peer
+/// that negotiated `capability.session_taken`: an older client reads any
+/// DETACHED as a connection-wide eviction and would drop every pane it
+/// carries. Caller holds `store.mutex` (it runs inside the new holder's
+/// `bindLocked`); `sendJson` only enqueues.
+fn notifyTakenLocked(self: *Server, channel: u128) void {
+    const told = if (self.negotiated) |n| n.session_taken else |_| false;
+    if (!told) {
+        std.log.info("session on ch={x} taken by another viewer; previous viewer predates session_taken, not told", .{channel});
+        return;
+    }
+    std.log.info("session on ch={x} taken by another viewer; telling the previous one", .{channel});
+    self.sendJson(.detached, channel, protocol.Detached{}) catch {};
+}
+
+/// Push the session's changed foreground pid as `META{foreground_pid}` on
+/// its channel (wp3 live-fg sampling; see `SessionStore.sampleForegroundPids`).
+fn bridgeFgPid(ctx: *anyopaque, channel: u128, fg_pid: i64) void {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    self.sendJson(.meta, channel, protocol.Meta{
+        .foreground_pid = fg_pid,
+    }) catch {};
+}
+
+/// Push the session's moved working directory as `META{cwd}` on its channel
+/// (T1583; see `SessionStore.refreshCwds`). Ungated: `refreshCwds` runs for
+/// the reboot floor regardless of who is attached, so the push costs one
+/// frame per actual `cd`, and an older app ignores the field it never read.
+fn bridgeCwd(ctx: *anyopaque, channel: u128, cwd: []const u8) void {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    self.sendJson(.meta, channel, protocol.Meta{
+        .cwd = cwd,
+    }) catch {};
+}
+
+/// Push the session's changed "is anything running under this shell?" answer
+/// as `META{has_descendants}` on its channel (T356; see
+/// `SessionStore.sampleDescendants`). Installed only when the peer negotiated
+/// `capability.session_busy`, which is also what gates the sampling itself.
+fn bridgeBusy(ctx: *anyopaque, channel: u128, has_descendants: bool) void {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    self.sendJson(.meta, channel, protocol.Meta{
+        .has_descendants = has_descendants,
+    }) catch {};
+}
+
+/// Test/back-compat shim: deliver child output through the store (which bridges
+/// to this Server if bound). Real production output arrives via the store sink
+/// installed on the pty child; tests still call `server.onChildOutput(...)`.
+pub fn onChildOutput(self: *Server, channel: u128, bytes: []const u8) void {
+    self.store.onChildOutput(channel, bytes);
+}
+
+/// Explicitly poll every live session for exit (tests call it after marking a
+/// fake child exited). Delegates a zero-length nudge per channel through the
+/// store so any exited child reaps + emits EXIT via the bridge.
+pub fn reapAll(self: *Server) void {
+    self.store.mutex.lock();
+    var channels: std.ArrayList(u128) = .empty;
+    defer channels.deinit(self.alloc);
+    var it = self.store.table.by_id.valueIterator();
+    while (it.next()) |sp| channels.append(self.alloc, sp.*.channel) catch {};
+    self.store.mutex.unlock();
+    for (channels.items) |ch| self.store.onChildOutput(ch, &.{});
+}
+
+// --- Writer thread (single writer; seq == wire order) ---------------------
+
+fn writerLoop(self: *Server) void {
+    var wire: std.ArrayList(u8) = .empty;
+    defer wire.deinit(self.alloc);
+    var batch: std.ArrayList(OutFrame) = .empty;
+    defer batch.deinit(self.alloc);
+    var merged: std.ArrayList(u8) = .empty;
+    defer merged.deinit(self.alloc);
+    // The app-facing leg of the relay (T1464): what this connection puts on
+    // the wire, how much of it a single frame carries, and how much of the
+    // second goes into the pipe writes themselves.
+    var meter: relay_perf.Meter = .init("relay_out");
+
+    while (true) {
+        meter.report();
+        self.write_mutex.lock();
+        while (self.write_queue.items.len == 0 and !self.closed and !self.backlogged) {
+            self.write_cond.wait(&self.write_mutex);
+        }
+        // Swap the whole pending queue out so we hold the lock minimally.
+        const pending = self.write_queue;
+        self.write_queue = batch;
+        batch = pending;
+        const done = self.closed and batch.items.len == 0;
+        const backlogged = self.backlogged and !self.closed;
+        self.backlogged = false;
+        self.write_mutex.unlock();
+
+        meter.wake();
+
+        // Emit the batch, coalescing runs of contiguous DATA on one channel
+        // into one frame and writing consecutive same-lane frames with ONE
+        // `writeAll` (T1464). Both are pure backlog effects: a batch of one
+        // — an idle pane's keystroke echo — takes exactly the path it took
+        // before, so nothing here trades latency for throughput. It is only
+        // when the queue is ALREADY deep, i.e. when the writer is behind,
+        // that frames merge, and then merging is what lets it catch up.
+        var lane: ?StreamId = null;
+        var wire_held: usize = 0;
+        wire.clearRetainingCapacity();
+        var i: usize = 0;
+        while (i < batch.items.len) {
+            const f = batch.items[i];
+            if (lane != null and lane.? != f.stream) {
+                self.flushWire(lane.?, wire.items, &meter);
+                self.releaseQueued(wire_held);
+                wire_held = 0;
+                wire.clearRetainingCapacity();
+            }
+            lane = f.stream;
+
+            const run = coalesceRun(self.alloc, &merged, batch.items[i..]);
+            const frame: protocol.Frame = .{
+                .type = f.ftype,
+                .channel = f.channel,
+                .seq = self.frame_seq.next(), // single writer ⇒ seq == wire order
+                .payload = run.payload,
+            };
+            // The payload bytes these frames held in the bounded DATA queue
+            // (d5f83c3d4): released only once they are WRITTEN, because a
+            // writer blocked on a viewer that is not reading is exactly
+            // when the queue must stay closed to more.
+            var held: usize = 0;
+            for (batch.items[i..][0..run.count]) |m| {
+                if (m.stream == .data) held += m.payload.len;
+            }
+            protocol.writeFrame(self.alloc, self.encoding, frame, &wire) catch {
+                // Not allocated, so not sent and not counted as sent; its
+                // bytes are still in the session's ring.
+                for (batch.items[i..][0..run.count]) |m| self.alloc.free(m.payload);
+                self.releaseQueued(held);
+                i += run.count;
+                continue;
+            };
+            meter.frame(run.payload.len);
+            wire_held += held;
+            for (batch.items[i..][0..run.count]) |m| self.alloc.free(m.payload);
+            i += run.count;
+        }
+        if (lane) |l| {
+            if (wire.items.len > 0) self.flushWire(l, wire.items, &meter);
+            self.releaseQueued(wire_held);
+            wire_held = 0;
+        }
+        batch.clearRetainingCapacity();
+
+        if (done) break;
+
+        // What was just written made room: deliver what sessions held
+        // back in their rings while the queue was full.
+        if (backlogged) self.catchUpBacklog();
+    }
+}
+
+/// Give back `bytes` of the bounded DATA queue (`queued_data_bytes`) once
+/// what held them has been written or dropped.
+fn releaseQueued(self: *Server, bytes: usize) void {
+    if (bytes == 0) return;
+    self.write_mutex.lock();
+    defer self.write_mutex.unlock();
+    self.queued_data_bytes -|= bytes;
+}
+
+/// Write one lane's accumulated wire bytes, timed for `perf relay_out`.
+fn flushWire(self: *Server, lane: StreamId, bytes: []const u8, meter: *relay_perf.Meter) void {
+    const stream = switch (lane) {
+        .control => self.control,
+        .data => self.data,
+    };
+    const io = meter.start();
+    stream.writeAll(bytes) catch {};
+    meter.stop(io);
+}
+
+// --- Reader threads -------------------------------------------------------
+
+fn controlReaderLoop(self: *Server) void {
+    var reader = protocol.Reader.init(self.alloc, self.encoding);
+    defer reader.deinit();
+    var scratch: [read_buf_size]u8 = undefined;
+
+    // Handshake: consume frames until the client HELLO arrives.
+    handshake: while (!self.handshake_done.isSet()) {
+        while (reader.next() catch {
+            self.completeHandshake(error.Incompatible);
+            break :handshake;
+        }) |frame| {
+            if (frame.type != .hello) continue; // ignore pre-HELLO noise
+            self.completeHandshake(self.negotiatePeerHello(frame.payload));
+            break :handshake;
+        }
+        const n = self.control.read(&scratch) catch 0;
+        if (n == 0) {
+            self.completeHandshake(error.Incompatible);
             return;
+        }
+        reader.push(scratch[0..n]) catch {
+            self.completeHandshake(error.Incompatible);
+            break :handshake;
         };
-        defer parsed.deinit();
-        const req = parsed.value;
+    }
+    if (std.meta.isError(self.negotiated)) return;
 
-        // Stable copy of the session id for the reply (the parsed value is freed by
-        // the trailing defer before sendJson runs through the writer queue).
-        var id_buf: [64]u8 = undefined;
-        const id_len = @min(req.session_id.len, id_buf.len);
-        @memcpy(id_buf[0..id_len], req.session_id[0..id_len]);
-        const id_copy = id_buf[0..id_len];
+    // Routing: dispatch each control frame.
+    while (true) {
+        while (reader.next() catch return) |frame| {
+            self.handleControlFrame(frame);
+        }
+        const n = self.control.read(&scratch) catch return;
+        if (n == 0) return; // EOF
+        reader.push(scratch[0..n]) catch return;
+    }
+}
 
-        // Phase 1: UNLINK under the lock (mirrors handleClose, but resolved by id).
-        self.store.mutex.lock();
-        const s = self.store.table.getByIdStr(req.session_id);
-        const found = s != null;
-        const unlinked = if (s) |sess| self.store.table.unlink(sess.id) else null;
+fn dataReaderLoop(self: *Server) void {
+    // The data lane only carries DATA frames (client keystrokes inbound). Wait
+    // for the handshake so we never route before negotiation (the encoding is
+    // fixed at construction, but ordering keeps semantics clean).
+    self.handshake_done.wait();
+    if (std.meta.isError(self.negotiated)) return;
+
+    var reader = protocol.Reader.init(self.alloc, self.encoding);
+    defer reader.deinit();
+    var scratch: [read_buf_size]u8 = undefined;
+    while (true) {
+        while (reader.next() catch return) |frame| {
+            if (frame.type == .data) self.handleInboundData(frame);
+            // Any non-DATA on the data lane is malformed routing → ignore.
+        }
+        const n = self.data.read(&scratch) catch return;
+        if (n == 0) return; // EOF
+        reader.push(scratch[0..n]) catch return;
+    }
+}
+
+// --- Handshake ------------------------------------------------------------
+
+fn completeHandshake(self: *Server, result: anyerror!protocol.Negotiated) void {
+    if (self.handshake_done.isSet()) return;
+    self.negotiated = result;
+    self.handshake_done.set();
+}
+
+fn negotiatePeerHello(self: *Server, payload: []const u8) anyerror!protocol.Negotiated {
+    var parsed = protocol.Hello.parse(self.alloc, payload) catch return error.Incompatible;
+    defer parsed.deinit();
+    return protocol.negotiate(self.local_hello, parsed.value);
+}
+
+// --- Control frame handling ----------------------------------------------
+
+/// Dispatch one inbound control frame. All payloads are untrusted; a malformed
+/// payload or unknown id is ignored (never a crash, §15 M3).
+fn handleControlFrame(self: *Server, frame: protocol.Frame) void {
+    switch (frame.type) {
+        .open => self.handleOpen(frame.channel, frame.payload),
+        .attach => self.handleAttach(frame.payload),
+        .resize => self.handleResize(frame.channel, frame.payload),
+        .signal => self.handleSignal(frame.channel, frame.payload),
+        .detach => self.handleDetach(frame.channel),
+        .close => self.handleClose(frame.channel),
+        .close_session => self.handleCloseSession(frame.channel, frame.payload),
+        .get_cwd => self.handleGetCwd(frame.channel, frame.payload),
+        .list_sessions => self.handleListSessions(frame.channel),
+        .set_layout => self.handleSetLayout(frame.channel, frame.payload),
+        .get_layouts => self.handleGetLayouts(frame.channel),
+        .relaunch => self.handleRelaunch(frame.payload),
+        .ping => self.handlePing(frame.payload),
+        .flow => self.handleFlow(frame.payload),
+        .metrics_sub => self.handleMetricsSub(frame.payload),
+        .metrics_unsub => self.handleMetricsUnsub(),
+        .session_cpu_sub => self.handleSessionCpuSub(frame.payload),
+        .session_cpu_unsub => self.handleSessionCpuUnsub(),
+        .sessions_sub => self.handleSessionsSub(),
+        .sessions_unsub => {
+            self.sessions_push = false;
+            self.store.removeRosterListener(&self.roster_listener);
+        },
+        .proc_list => self.handleProcList(frame.channel, frame.payload),
+        .proc_kill => self.handleProcKill(frame.channel, frame.payload),
+        .proc_spawn => self.handleProcSpawn(frame.channel, frame.payload),
+        .viewer_open => self.handleViewerOpen(frame.channel, frame.payload),
+        .viewer_fetch => self.handleViewerFetch(frame.channel, frame.payload),
+        .viewer_close => self.handleViewerClose(frame.payload),
+        .web_request => if (self.webTunnel()) |t| t.request(frame.channel, frame.payload),
+        .web_read => if (self.webTunnel()) |t| t.read(frame.channel, frame.payload),
+        .web_close => if (self.webTunnel()) |t| t.close(frame.payload),
+        // The remaining types are agent→client replies (the agent produces
+        // them) or out of scope: ignore.
+        else => {},
+    }
+}
+
+/// Tell the client we will NOT open a session, and why (T469).
+///
+/// Silent on a peer that did not negotiate `capability.open_failed`: 0x06 is
+/// a new opcode and an unknown opcode is a FATAL FRAMING ERROR for the
+/// receiver, so emitting it to an older app would turn a refused pane into a
+/// dropped connection — every other pane on that link with it. Such a peer
+/// gets the pre-T469 behavior (silence, then its own 10 s timeout), which is
+/// the graceful degradation the agent-contract rules require.
+///
+/// Best-effort by design: if the reply cannot be enqueued the client still
+/// has its timeout, so a failure here costs latency, never correctness.
+fn sendOpenFailed(
+    self: *Server,
+    channel: u128,
+    reason: []const u8,
+    detail: ?[]const u8,
+    req_id: ?u64,
+) void {
+    const ok = if (self.negotiated) |n| n.open_failed else |_| false;
+    if (!ok) return;
+    self.sendJson(.open_failed, channel, protocol.OpenFailed{
+        .reason = reason,
+        .detail = detail,
+        .req_id = req_id,
+    }) catch {};
+}
+
+/// Tell the client we cannot answer its ATTACH, and why (T657).
+///
+/// Only for refusals `ATTACHED` has no way to express — `not_found`, `dead`
+/// and `attached_elsewhere` are answered with an ordinary `ATTACHED`
+/// carrying that status, and always have been. Same gate, same
+/// best-effort posture and same reasoning as `sendOpenFailed`: an unknown
+/// opcode is a fatal framing error, so an older peer gets silence and its
+/// own timeout rather than a dropped connection.
+///
+/// Sent on the CONTROL channel, like the `not_found` reply: there is no
+/// session, so there is no session channel to speak on.
+fn sendAttachFailed(self: *Server, reason: []const u8, detail: ?[]const u8, req_id: ?u64) void {
+    const ok = if (self.negotiated) |n| n.attach_failed else |_| false;
+    if (!ok) return;
+    self.sendJson(.attach_failed, protocol.control_channel, protocol.AttachFailed{
+        .reason = reason,
+        .detail = detail,
+        .req_id = req_id,
+    }) catch {};
+}
+
+fn handleOpen(self: *Server, req_channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.Open, self.alloc, payload) catch |err| {
+        self.sendOpenFailed(
+            req_channel,
+            protocol.OpenFailed.Reason.malformed_request,
+            @errorName(err),
+            null, // the request did not parse, so it has no id to echo
+        );
+        return;
+    };
+    defer parsed.deinit();
+    const open = parsed.value;
+
+    // Spawn the child (real pty).
+    const spawned = self.spawner.spawn(open) catch |err| {
+        // SAY SO (T469). A spawn failure is the most common refusal a user
+        // can actually fix — a shell path that does not exist, a command
+        // that is not on PATH — and it used to be the one that looked
+        // identical to every other: a blank pane and, ten seconds later,
+        // "error starting IO thread: error.Timeout".
+        std.log.warn("OPEN refused: spawn failed err={s}", .{@errorName(err)});
+        self.sendOpenFailed(
+            req_channel,
+            protocol.OpenFailed.Reason.spawn_failed,
+            @errorName(err),
+            open.req_id,
+        );
+        return;
+    };
+
+    // Stable copy of the child's tty path (wp3): `Result.tty` borrows storage
+    // the child frees on terminate, so copy it before any window where an
+    // exit/teardown could race the OPENED send below.
+    var tty_buf: [128]u8 = undefined;
+    const tty_copy: ?[]const u8 = if (spawned.tty) |t| blk: {
+        const n = @min(t.len, tty_buf.len);
+        @memcpy(tty_buf[0..n], t[0..n]);
+        break :blk tty_buf[0..n];
+    } else null;
+
+    self.store.mutex.lock();
+    const s = self.store.table.create(
+        spawned.child,
+        spawned.pid,
+        open.rows,
+        open.cols,
+        self.ring_bytes,
+        self.clock.now(),
+    ) catch |err| {
+        // Cap hit or OOM: terminate the orphaned child OUTSIDE the lock (the
+        // terminate→reader-join deadlock rule), then drop.
+        //
+        // SAY SO (T278). The client gets no OPENED and eventually times out
+        // with a pane that has no shell in it; before this, the agent's own
+        // log said nothing either, so the one place that knew WHY kept it to
+        // itself. Counts, not just the error name — "at the live cap" and
+        // "out of memory" are different problems with the same symptom.
+        const live = self.store.table.liveCount();
+        const dead = self.store.table.deadCount();
+        const cap = self.store.table.max_live;
         self.store.mutex.unlock();
+        std.log.warn(
+            "OPEN refused: {s} (live={d}/{d} dead={d}/{d})",
+            .{ @errorName(err), live, cap, dead, session.max_dead_sessions },
+        );
+        // ...and tell the CLIENT, which is the half T278 left undone: the
+        // log entry above only ever reached whoever went looking for it,
+        // while the person watching the blank pane learned nothing.
+        var detail_buf: [protocol.OpenFailedCopy.detail_max]u8 = undefined;
+        const detail = std.fmt.bufPrint(
+            &detail_buf,
+            "live={d}/{d} dead={d}/{d}",
+            .{ live, cap, dead, session.max_dead_sessions },
+        ) catch null;
+        self.sendOpenFailed(req_channel, switch (err) {
+            error.TooManySessions => protocol.OpenFailed.Reason.session_cap,
+            else => protocol.OpenFailed.Reason.out_of_memory,
+        }, detail, open.req_id);
+        spawned.child.terminate();
+        return;
+    };
+    // Record a human-readable command label for LIST_SESSIONS (T10): the
+    // explicit command if the client asked for one, else the resolved shell.
+    // Best-effort (setArgv swallows OOM) — a missing label just lists as null.
+    if (open.command) |cmd| {
+        s.setArgv(cmd);
+    } else if (open.shell) |sh| {
+        s.setArgv(sh);
+    }
+    // Record the working directory the child was spawned in (T132). Without
+    // this the field stayed null for every session ever opened, so it was
+    // never written to `sessions.json` and `handleRelaunch` passed a null cwd
+    // — a session that outlived the agent (reboot, agent upgrade) respawned in
+    // the AGENT's own inherited cwd. On the win32 auto-launch path that is the
+    // launching process's cwd (`C:\Windows\System32` for a detached script),
+    // which is how a relaunched pane came back in the wrong directory.
+    if (open.cwd) |c| s.setCwd(c);
+    // Record WHICH PANE this session belongs to (T552). The agent keeps no
+    // other part of a session's env — `protocol.Relaunch` explains why
+    // RELAUNCH has to re-send it — but this one key is identity rather than
+    // environment: it is the only answer to "which pane is this session in?"
+    // once the app is closed and `+list --json`'s `session_id` (T332, the
+    // same join in the other direction) cannot be asked at all.
+    if (protocol.Open.paneIdOf(open.env)) |pane| s.setPaneId(pane);
+    // Pin persistent local sessions so the idle-TTL reaper never evicts them
+    // while orphaned (§7.1, T11). Set by the local-agent client for panes the
+    // viewer's session-layout manifest references; false for cross-machine.
+    s.pinned = open.pinned;
+    // Record the pty slave path (wp3) so a later ATTACH can re-report it.
+    s.setTty(tty_copy);
+    // A holder-backed session (T905) records where its ConPTY actually
+    // lives, so `sessions.json` names a survivor an agent restart can find.
+    if (spawned.holder) |h| s.setHolder(h.pipe, h.pid, h.stamp);
+    // Bind the new session to THIS connection: install the outbound bridge so
+    // live output frames to our writer, mark it bound (so the idle reaper leaves
+    // it alone), and track its channel so disconnect detaches just our sessions.
+    self.bindLocked(s);
+    const channel = s.channel;
+    const id_copy = s.id_str; // value copy; safe to use after unlock
+    const pid = s.pid;
+    const child = s.child; // value copy of the vtable handle
+    self.store.mutex.unlock();
 
-        // Reply BEFORE the teardown (T326): `found` and `ok` are both decided by
-        // the unlink and cannot change below, while phase 2 terminates a live
-        // child and rewrites two files on disk — work that has exceeded the
-        // client's 5s RPC budget on a loaded box, making a Kill that WORKED
-        // report error.Timeout. The reply's latency must not depend on the
-        // teardown's duration.
-        self.sendJson(.close_session_result, channel, protocol.CloseSessionResult{
-            .session_id = id_copy,
-            .ok = unlinked != null,
-            .found = found,
-        }) catch {};
-        // The roster changed the moment the unlink landed — subscribers that
-        // refetch will no longer see the session, terminated or not.
-        self.markRosterDirty();
+    // Arm the durability gate BEFORE the reader thread exists (T911): from
+    // here on a holder-backed child acks what is on disk rather than what it
+    // delivered, so an agent crash cannot take the stretch since the last
+    // ring snapshot with it. Zero releases nothing — `snapshotRings` raises
+    // the watermark from there. Only when this store actually snapshots
+    // rings; with persistence off there is no durability to wait for.
+    if (self.store.rings_dir != null and self.store.durable_ack) child.releaseTo(0);
 
-        // Phase 2: terminate+free OUTSIDE the lock, then refresh reboot-floor
-        // metadata and reap orphaned layout blobs — EXACTLY like handleClose.
-        if (unlinked) |u| {
-            self.store.freeUnlinked(u);
-            self.store.persistMeta();
-            if (self.store.reapLayouts() > 0) self.store.persistLayouts();
+    // Hand the (real pty) child its channel + output sink so its reader thread
+    // routes master-fd output to the STORE (stable across reconnects). Done
+    // AFTER unlock because the sink itself takes the store lock. The fake child
+    // ignores this (attach == null).
+    child.attach(self.store, session.SessionStore.onChildOutputTrampoline, channel);
+
+    self.sendJson(.opened, channel, protocol.Opened{
+        .session_id = id_copy[0..],
+        .pid = pid,
+        .tty = tty_copy,
+        .req_id = open.req_id,
+    }) catch {};
+    // T4373: every OPEN names the session and shell it created. The agent
+    // logged ATTACHes but never OPENs, so a report of "a new pane came up
+    // on a running process" had no record of which sessions were ever new.
+    std.log.info("OPEN session={s} pid={d} pane={s}", .{
+        id_copy[0..],
+        pid,
+        protocol.Open.paneIdOf(open.env) orelse "-",
+    });
+
+    // A new session entered the alive set — durably record the reboot-floor
+    // metadata (§5.4, T12). Runs after our unlock; no-op when persistence is
+    // disabled (meta_path null, e.g. every test + non-persistent serve path).
+    self.store.persistMeta();
+    // A new session exists.
+    self.markRosterDirty();
+}
+
+/// Bind session `s` to this connection: point its outbound bridge at us, mark it
+/// bound + streaming, and record its channel for detach-on-disconnect. Caller
+/// holds `store.mutex`. Idempotent-ish: re-binding repoints the bridge.
+fn bindLocked(self: *Server, s: *session.Session) void {
+    // T1506: another connection is holding this session and is about to
+    // lose it (the newest ATTACH wins, T703). Tell it, on the session's own
+    // channel, so its pane can say so instead of looking alive forever. The
+    // previous holder is still a live Server here: `detachAll` and
+    // `handleDetach` clear `bridge_ctx` under this same store lock before a
+    // connection goes away. Lock order store -> write_mutex, as every
+    // bridge callback already takes it.
+    if (s.bridge_ctx) |prev_ctx| {
+        if (prev_ctx != @as(*anyopaque, self)) {
+            const prev: *Server = @ptrCast(@alignCast(prev_ctx));
+            prev.notifyTakenLocked(s.channel);
         }
     }
+    s.bridge_ctx = self;
+    s.bridge_data = bridgeData;
+    s.bridge_exit = bridgeExit;
+    s.bridge_fgpid = bridgeFgPid;
+    s.bridge_cwd = bridgeCwd;
+    // The busy bridge is the capability gate (T356): with it absent the store's
+    // `sampleDescendants` skips its process-table walk entirely, so an agent
+    // whose attached clients are all too old to understand
+    // `META{has_descendants}` does no sampling work at all.
+    s.bridge_busy = if (self.negotiated) |n|
+        (if (n.session_busy) bridgeBusy else null)
+    else |_|
+        null;
+    // T1793: only a viewer that will respawn a lost session in place is told
+    // it was lost. Every other viewer gets the plain EXIT it understands,
+    // and the store then treats the loss as an exit, so no tombstone is left
+    // behind for a pane that closes on it.
+    s.bridge_lost = if (self.negotiated) |n|
+        (if (n.holder_lost) bridgeLost else null)
+    else |_|
+        null;
+    // Reset the sampler baseline so a freshly-(re)bound viewer receives the
+    // CURRENT foreground pid on the next tick even if it hasn't changed —
+    // the previous viewer's pushes died with its connection (wp3). Same
+    // reasoning for the descendants answer: null is the client's UNKNOWN, and
+    // a fresh viewer must be told rather than inherit a dead one's state.
+    s.fg_pid = 0;
+    s.has_descendants = null;
+    // FLOW catch-up watermark (`catchUpLocked`): a fresh bind starts at the
+    // current tail, so a stale value from an earlier viewer can never make a
+    // later resume re-send history. ATTACH/RELAUNCH advance it past their own
+    // replay once that is framed.
+    s.sent_offset = s.out_offset.value;
+    s.bound = true;
+    // A viewer is looking at it again: the long-unattached clock (T534)
+    // restarts from the NEXT detach, not from some earlier one.
+    s.unattached_since_ms = null;
+    // A client attached: the session is in use, so it is not a stale
+    // reboot-floor leftover -- reset its unclaimed-restart allowance.
+    s.unclaimed_restarts = 0;
+    s.streaming = true;
+    // Track the channel once (avoid dupes across re-attach within one conn).
+    for (self.bound_channels.items) |c| if (c == s.channel) return;
+    self.bound_channels.append(self.alloc, s.channel) catch {};
+}
 
-    /// `GET_CWD` (§WP4): on-demand "what is this session's child cwd?". Looks the
-    /// session up by `session_id`, queries the OS for its child process's CURRENT
-    /// working directory, and replies `CWD{session_id, path?, ok}` on the SAME
-    /// request channel (the client correlates the reply by request channel).
-    ///
-    /// The OS query (`proc_pidinfo` / PEB read) runs OUTSIDE `store.mutex`: we
-    /// snapshot the `session.Child` handle under the lock, drop the lock, then
-    /// query. A `Child` handle stays valid until the child is `terminate`d, and a
-    /// concurrent CLOSE only terminates after unlinking, so the worst case is the
-    /// query failing gracefully (→ `ok = false`), never a use-after-free of the
-    /// session table entry.
-    fn handleGetCwd(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.GetCwd, self.alloc, payload) catch return;
-        defer parsed.deinit();
-        const req = parsed.value;
+fn handleAttach(self: *Server, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.Attach, self.alloc, payload) catch |err| {
+        // SAY SO (T657). This was the one genuinely silent ATTACH path: the
+        // client's parked `.attached` slot had no frame to wake on, so a
+        // request we rejected in microseconds cost it the full 10 s
+        // `rpc_open_timeout_ns` and then surfaced as `error.Timeout` — the
+        // symptom we produced, never the cause we knew.
+        std.log.warn("ATTACH refused: payload did not parse err={s}", .{@errorName(err)});
+        self.sendAttachFailed(
+            protocol.AttachFailed.Reason.malformed_request,
+            @errorName(err),
+            null, // the request did not parse, so it has no id to echo
+        );
+        return;
+    };
+    defer parsed.deinit();
+    const att = parsed.value;
 
-        // Snapshot the child handle (a value copy of the vtable handle) under the
-        // lock; do the OS query unlocked.
-        self.store.mutex.lock();
-        const s = self.store.table.getByIdStr(req.session_id);
-        const child: ?session.Child = if (s) |sess| (if (sess.alive) sess.child else null) else null;
-        self.store.mutex.unlock();
+    self.store.mutex.lock();
+    defer self.store.mutex.unlock();
 
-        // Stable copy of the session_id for the reply (the parsed value is freed by
-        // the trailing defer before sendJson runs through the writer queue).
-        var id_buf: [64]u8 = undefined;
-        const id_len = @min(req.session_id.len, id_buf.len);
-        @memcpy(id_buf[0..id_len], req.session_id[0..id_len]);
-        const id_copy = id_buf[0..id_len];
-
-        const cwd: ?[]u8 = if (child) |c| c.queryCwd(self.alloc) else null;
-        defer if (cwd) |p| self.alloc.free(p);
-
-        self.sendJson(.cwd, channel, protocol.Cwd{
-            .session_id = id_copy,
-            .path = cwd,
-            .ok = cwd != null,
-            // POSITIVE existence signal (T06b): restore probes must be able to
-            // tell "this session id is gone from the table" (safe to forget the
-            // layout entry) apart from "the session exists but the cwd read
-            // failed / child exited" (keep the entry; it is still attachable).
-            .found = s != null,
+    // Unknown session → not_found. We reply on the control channel; the
+    // client correlates by session_id in its pending-attach table. A session
+    // another ATTACH is still taking a snapshot of (T3165) is waited for
+    // first, with the store lock given up, so the two attaches take turns.
+    const s = if (self.store.table.getByIdStr(att.session_id)) |found|
+        self.store.waitEmuIdleLocked(found.id)
+    else
+        null;
+    if (s == null) {
+        self.sendJson(.attached, protocol.control_channel, protocol.Attached{
+            .status = .not_found,
+            .req_id = att.req_id,
         }) catch {};
+        return;
+    }
+    self.attachLocked(s.?, att);
+}
+
+/// The body of `handleAttach` for a session that exists and that no other
+/// ATTACH is borrowing. Caller holds the store lock, and still holds it on
+/// return; in between, a snapshot is serialized with it RELEASED (T3165).
+fn attachLocked(self: *Server, s: *session.Session, att: protocol.Attach) void {
+
+    if (!s.alive) {
+        // Tombstone → dead + exit_code (§7.1/§7.4). `relaunchable` distinguishes
+        // a session materialized from disk (T12b, no exit_code, RELAUNCH-able)
+        // from a child that genuinely exited this run.
+        // cwd/argv ride the DEAD reply too (T230). The viewer's default
+        // policy no longer respawns the recorded command — it opens a FRESH
+        // shell in the recorded cwd and NAMES the old command in a notice —
+        // so both are display/placement inputs it can only get from here.
+        // Borrowing the session's strings is safe: we hold the store lock
+        // across the encode, exactly like the alive branch below.
+        self.sendJson(.attached, s.channel, protocol.Attached{
+            .status = .dead,
+            .req_id = att.req_id,
+            .exit_code = s.exit_code,
+            .relaunchable = s.relaunchable,
+            .rows = s.rows,
+            .cols = s.cols,
+            .cwd = if (s.cwd) |c| c else null,
+            .argv = if (s.argv) |a| a else null,
+            .foreground_cmd = if (s.fg_cmd) |f| f else null,
+        }) catch {};
+        return;
     }
 
-    /// `LIST_SESSIONS`: snapshot the entire session roster and reply with `SESSIONS`
-    /// on the request channel. We build the reply array AND encode it while holding
-    /// the store lock so the borrowed session strings (id/title/cwd/argv) stay valid
-    /// through JSON encoding; `sendJson` only enqueues (the store→write_mutex lock
-    /// order is the SAME one `bridgeData` already takes under the store lock, so
-    /// there is no new deadlock risk). A pure in-memory snapshot — no OS I/O — so
-    /// holding the lock across it is cheap (unlike `handleGetCwd`, which must query
-    /// the OS and therefore unlocks first).
-    fn handleListSessions(self: *Server, channel: u128) void {
-        self.sendRoster(channel);
-    }
+    // Alive: (re)BIND the session to THIS connection — this is the close-laptop
+    // reconnect path. The session may have been orphaned (its previous
+    // connection dropped); binding repoints the bridge at our writer so live
+    // output resumes flowing, and clears the orphan/idle-reap eligibility.
+    //
+    // UNCONDITIONALLY, including when another connection still holds the
+    // bridge, and that is the contract rather than an oversight (T703): the
+    // newest ATTACH wins, `Attached.attached_elsewhere` is never set and
+    // `att.force` is never read. §5.3 once specified a polite refusal here,
+    // but the two paths that re-attach most — the reconnect swap and launch
+    // restore, both re-attaching a session their OWN superseded connection
+    // holds — would each have paid a refusal plus a forced retry to reach
+    // the same bind. The loser is not notified — its stream simply stops —
+    // but it cannot take the session down with it either: `detachAll` only
+    // unbinds sessions whose `bridge_ctx` is still that connection, so the
+    // stolen-from viewer's eventual shutdown leaves this bind alone.
+    //
+    // The consequence the app owns, not us: a second viewer attaching to a
+    // session somebody is looking at TAKES it. `App.AttachProbe`'s
+    // `.skip_live_holders` policy is where that is adjudicated (T851), on
+    // the roster's attached flag, because the client is the side that knows
+    // whether the holder is a live window or its own dropped connection.
+    //
+    // A future agent that does want to refuse must gate the refusal on a
+    // negotiated capability — see `protocol.Attach.force`.
+    self.bindLocked(s);
 
-    /// `SESSIONS_SUB`: start pushing the roster to this connection, and send one
-    /// immediately so the subscriber starts from truth instead of waiting for the
-    /// next change.
-    fn handleSessionsSub(self: *Server) void {
-        self.sessions_push = true;
-        {
-            // Under the mutex, and never after shutdown — same lifetime
-            // discipline as the metrics pump (see `pumps_closed`).
-            self.roster_mutex.lock();
-            defer self.roster_mutex.unlock();
-            if (self.roster_thread == null and !self.pumps_closed.load(.acquire)) {
-                self.roster_stop = false;
-                self.roster_thread = std.Thread.spawn(thread_stack.config, rosterPumpLoop, .{self}) catch null;
+    // Capture the snapshot anchor S (= current outbound offset; a real grid
+    // snapshot is `// TODO(snapshot)`). Resume the session's dims to the
+    // attaching client's geometry — but FIRST record the geometry the ring
+    // tail was drawn at, so the reply can tell the client what size to
+    // replay at (T106; see protocol.Attached.replay_rows).
+    const now = self.clock.now();
+    const replay_rows = s.rows;
+    const replay_cols = s.cols;
+    s.setGeometry(att.rows, att.cols);
+    s.last_activity_ms = now;
+    // ...unless the quiet-attach seam is armed, in which case the geometry is
+    // recorded and the child is left alone, so nothing repaints behind the
+    // injection below (T804).
+    if (!quietAttach()) s.child.resize(att.rows, att.cols, 0, 0) catch {};
+    // Re-attach repaint: the geometry restored here is only the pre-layout
+    // seed; the client sends an authoritative RESIZE once the pane is live
+    // (threadEnter, 106dcdc9c). Latch a one-shot SIGWINCH onto that RESIZE so
+    // alt-screen apps repaint even when the restored size is byte-identical
+    // (else they stay blank until a manual resize). See winch_on_next_resize.
+    s.winch_on_next_resize = !quietAttach();
+    const snapshot_at = s.snapshotOffset();
+
+    self.sendJson(.attached, s.channel, protocol.Attached{
+        .status = .alive,
+        .req_id = att.req_id,
+        .rows = s.rows,
+        .cols = s.cols,
+        .cwd = if (s.cwd) |c| c else null,
+        .title = if (s.title) |t| t else null,
+        .snapshot_at_offset = snapshot_at,
+        // pid/tty (wp3): re-attach is how an app relaunch recovers every
+        // persistence pane, so `getProcessInfo` metadata must ride ATTACHED
+        // too (OPENED went to the previous app process). Sent under the
+        // store lock, so borrowing the session's strings is safe.
+        .pid = s.pid,
+        .tty = if (s.tty) |t| t else null,
+        .replay_rows = replay_rows,
+        .replay_cols = replay_cols,
+    }) catch {};
+
+    // Gap-fill / CATCH-UP (§7.3) + grid snapshot (FIX 2). Replay everything the
+    // client missed while it was gone; then, when the peer negotiated
+    // `grid_snapshot`, append a self-contained VT repaint of the CURRENT
+    // visible screen so the pane is exact and NEVER blank — even when the paint
+    // predates the ring (deep scrollback evicted, or a full-screen app whose
+    // `?1049h` enter-alt scrolled out). Live DATA then resumes from offset > S.
+    const want_snapshot = if (self.negotiated) |n| n.grid_snapshot else |_| false;
+    const want_scrollback = if (self.negotiated) |n| n.grid_scrollback else |_| false;
+
+    // A SNAPSHOT-LESS attach: the client brings no resume point, because it
+    // has never held this session's output at all — a pane rebuilt from an
+    // agent-held layout blob ("Restore All"), or one resumed from the chooser
+    // for a session this viewer has never had open (T621). Its history can
+    // only come from us, and until `grid_scrollback` the only thing that
+    // carried history was the raw ring: up to 2 MB per pane on the wire, over
+    // a relay for the cross-machine case, and a concatenation of segments
+    // drawn at geometries that are no longer this client's.
+    //
+    // With the capability negotiated the snapshot carries that history
+    // instead, reflowed to the size THIS client just asked for, so the ring
+    // replay below has nothing left to contribute.
+    const fresh_attach = att.last_byte_offset == 0;
+    const snapshot_scrollback = want_snapshot and want_scrollback and fresh_attach;
+
+    // Take the snapshot BEFORE deciding what to replay: the decision to skip
+    // the ring is only safe if we actually have a repaint to send instead.
+    // `gridSnapshotAlloc` returns null for a session with no emulator (one
+    // that has produced no output, or whose ring was restored from disk into a
+    // fresh process), and a serialization failure degrades to null too — in
+    // either case the ring is once again the only thing that knows anything,
+    // and skipping it would have left the pane blank.
+    //
+    // Serialized with the store lock RELEASED (T3165, PA-I05 part 2): a
+    // scrollback-bearing snapshot is megabytes of work, and under the one
+    // store lock every other session's output waited for it. `emu_busy`
+    // keeps the parts that must not move still meanwhile: this session's
+    // reader parks instead of appending, so the ring and the offset stay at
+    // the anchor `S` the ATTACHED reply above already named, and a free of
+    // the session waits for us. Only this session's output waits.
+    var snapshot: ?[]u8 = null;
+    defer if (snapshot) |b| self.alloc.free(b);
+    var on_alt_screen = false;
+    if (want_snapshot) {
+        const id = s.id;
+        self.store.beginEmuBorrowLocked(s);
+        self.store.mutex.unlock();
+        snapshot = s.gridSnapshotAlloc(self.alloc, .{ .scrollback = snapshot_scrollback });
+        if (snapshot != null) on_alt_screen = s.gridOnAltScreen();
+        if (self.attach_unlocked_hook) |h| h.f(h.ctx, self, s);
+        self.store.mutex.lock();
+        const still_ours = self.store.table.getById(id) == s and
+            s.bridge_ctx == @as(?*anyopaque, self);
+        self.store.endEmuBorrowLocked(s);
+        // Closed, or taken by another connection, while we serialized:
+        // there is nobody left on this connection to send the rest to.
+        // (`s` is still valid here - the store lock is held.)
+        if (!still_ours) return;
+        std.debug.assert(s.snapshotOffset() == snapshot_at);
+    }
+    const have_snapshot = if (snapshot) |b| b.len > 0 else false;
+
+    // Two reasons to skip the raw replay, both requiring a snapshot in hand:
+    //
+    //   * ALTERNATE screen — the ring tail is alt-screen paint written WITHOUT
+    //     its (evicted) `?1049h` enter, and replaying it onto the client's
+    //     primary screen is exactly what smeared/blanked the pane. The
+    //     snapshot re-enters alt and repaints, so it stands alone.
+    //   * SCROLLBACK-BEARING snapshot on a fresh attach — the replay would be
+    //     a second, worse copy of what the snapshot already carries.
+    //
+    // A DELTA re-attach on the primary screen still gets its raw replay: that
+    // is the gap-fill for output produced while the client was gone, and the
+    // snapshot deliberately omits scrollback there so the two do not overlap.
+    const skip_replay = have_snapshot and (on_alt_screen or snapshot_scrollback);
+
+    // Set when the ring replay goes out through the bounded catch-up path
+    // instead of as one frame (T3028); `sent_offset` is then that path's.
+    var replay_deferred = false;
+    if (att.last_byte_offset < snapshot_at) {
+        const base = s.ring.base_offset;
+        var replay_from = att.last_byte_offset;
+        // Bounded (T3028, PA-I14): the replay counts against the DATA
+        // queue's room like every other output byte. With a snapshot to
+        // follow it must go out first and in one piece, so a queue that
+        // cannot hold all of it gets the NEWEST part that fits, and the
+        // trimmed head is reported below like any other lost gap.
+        if (!skip_replay and have_snapshot) {
+            const room = self.dataQueueRoom();
+            if (snapshot_at - @max(replay_from, base) > room)
+                replay_from = snapshot_at - room;
+        }
+        // T621: not on a scrollback-bearing fresh attach. The client is not
+        // resuming from a point we lost — it never had one — and the number
+        // this would print is the whole ring base, a "lost during disconnect"
+        // sentence about a disconnect that never happened. What that pane is
+        // getting is the emulator's retained history, whose depth the ring
+        // base does not describe. (It was invisible in practice anyway: the
+        // repaint's own ED2 erases the two lines it writes.)
+        if (@max(replay_from, base) > att.last_byte_offset and !snapshot_scrollback) {
+            // The exact resume point was evicted (or trimmed for room,
+            // T3028). Emit a marker for the genuinely-lost deep scrollback
+            // ABOVE the visible screen, then replay from the oldest byte we
+            // still have.
+            const lost = @max(replay_from, base) - att.last_byte_offset;
+            var marker_buf: [96]u8 = undefined;
+            const marker = std.fmt.bufPrint(
+                &marker_buf,
+                "\r\n[ghoztty: {d} bytes of scrollback lost during disconnect]\r\n",
+                .{lost},
+            ) catch "";
+            // A repaint, not stream bytes (T739): the marker is OUR sentence
+            // about the hole, anchored at the client's resume point. Counted
+            // as stream, it pushes the client's recorded offset past a
+            // position the session never produced.
+            if (marker.len > 0) self.sendRepaint(s.channel, att.last_byte_offset, marker) catch {};
+        }
+        if (replay_from < base) replay_from = base;
+        if (!skip_replay and !have_snapshot) {
+            // Nothing follows the replay, so it can wait for room like a
+            // paused viewer's gap: the catch-up path sends what fits now,
+            // in order, and the writer calls back for the rest (T3028).
+            s.sent_offset = replay_from;
+            self.catchUpLocked(s);
+            replay_deferred = true;
+        } else if (!skip_replay) {
+            const want: usize = @intCast(snapshot_at - replay_from);
+            if (want > 0) {
+                const buf = self.allocDataPayload(want) catch return;
+                if (s.ring.slice(replay_from, snapshot_at, dataPayloadBody(buf))) |n| {
+                    self.enqueueDataPayload(.data, s.channel, replay_from, buf, n) catch {};
+                } else self.alloc.free(buf);
             }
         }
-        // Hear about EVERY roster change, not only the ones this connection
-        // makes (T1749). Outside `roster_mutex`: the store takes its listener
-        // lock before ours, so taking it under ours would invert. Re-checked
-        // against shutdown after linking so a subscribe racing `shutdown` can
-        // never leave a dangling node in the store's list.
-        if (!self.pumps_closed.load(.acquire)) {
-            self.store.addRosterListener(&self.roster_listener);
-            if (self.pumps_closed.load(.acquire)) self.store.removeRosterListener(&self.roster_listener);
+    }
+
+    // Grid snapshot: a clean repaint of the visible screen AT offset S (plain
+    // VT any emulator renders) at the live continuation point, so the client
+    // paints it right before live output resumes. `gridSnapshotAlloc` returns
+    // null for a session that produced no output (no emulator yet), in which
+    // case the ring replay above already stands alone.
+    //
+    // Framed as a REPAINT (T739): its bytes are anchored at S and the stream
+    // continues at S, so a client that counted them would record a resume
+    // point S + snap.len — past our own head, by exactly the size of the
+    // repaint we just injected. That is indistinguishable from live output at
+    // S unless we say which it is, which is what `sendRepaint` does (and
+    // degrades to `sendData` for a peer that cannot be told).
+    if (want_snapshot) {
+        // The size of what we INJECT, which is exactly the error a client
+        // that counts it will carry (T739) — and the only place that number
+        // is visible from, since this frame looks like ordinary output on
+        // the wire. 0 means a session with no emulator yet: nothing to
+        // repaint, the ring replay above stands alone.
+        std.log.info("ATTACH ch={x}: grid snapshot {d} byte(s) at {d} (scrollback={}, ring replay {s})", .{
+            s.channel,
+            if (snapshot) |b| b.len else 0,
+            snapshot_at,
+            snapshot_scrollback,
+            if (skip_replay) "skipped" else "sent",
+        });
+        if (snapshot) |b| {
+            if (b.len > 0) self.sendRepaint(s.channel, snapshot_at, b) catch {};
         }
-        // Send one immediately so the subscriber starts from truth rather than
-        // waiting for the next change.
+    }
+    // This viewer now has everything up to S; live output continues from there
+    // (and a FLOW resume catches up from here — `catchUpLocked`). A deferred
+    // replay owns `sent_offset` already: it stands at what has been framed.
+    if (!replay_deferred) s.sent_offset = snapshot_at;
+}
+
+fn handleResize(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.Resize, self.alloc, payload) catch {
+        std.log.warn("RESIZE parse failed ch={x} payload={s}", .{ channel, payload });
+        return;
+    };
+    defer parsed.deinit();
+    const rz = parsed.value;
+    std.log.debug("RESIZE recv ch={x} rows={} cols={}", .{ channel, rz.rows, rz.cols });
+    // Update dims + snapshot the child under the lock; do the (potentially
+    // blocking) ConPTY resize OUTSIDE it — never hold the global store lock
+    // across child I/O (see handleInboundData).
+    self.store.mutex.lock();
+    var winch_after = false;
+    const child: ?session.Child = blk: {
+        const s = self.store.table.getByChannel(channel) orelse {
+            std.log.warn("RESIZE: no session for ch={x}", .{channel});
+            break :blk null;
+        };
+        if (!s.alive) {
+            std.log.warn("RESIZE: session for ch={x} not alive", .{channel});
+            break :blk null;
+        }
+        // T1506: a viewer that lost the session must not re-size it under
+        // the viewer that now holds it.
+        if (self.takenFromUsLocked(s)) {
+            std.log.info("RESIZE: session for ch={x} is held by another viewer; ignored", .{channel});
+            break :blk null;
+        }
+        s.setGeometry(rz.rows, rz.cols);
+        s.px_w = rz.px_w;
+        s.px_h = rz.px_h;
+        // First authoritative RESIZE after an ATTACH/RELAUNCH: deliver one
+        // SIGWINCH after applying the size so alt-screen apps repaint even
+        // when the geometry is unchanged (TIOCSWINSZ alone raises SIGWINCH
+        // only on a delta). One-shot — cleared here so live resizes don't
+        // pay for a redundant signal.
+        winch_after = s.winch_on_next_resize;
+        s.winch_on_next_resize = false;
+        break :blk s.child;
+    };
+    self.store.mutex.unlock();
+    if (child) |c| {
+        // Quiet-attach seam (T804): the geometry above is recorded, the
+        // child-side call that would make ConPTY repaint is not.
+        if (!quietAttach()) c.resize(rz.rows, rz.cols, rz.px_w, rz.px_h) catch |err| {
+            std.log.warn("RESIZE: child.resize failed err={}", .{err});
+        };
+        // Ordered AFTER the resize: the app re-queries winsize on SIGWINCH,
+        // so the child must already see the final dimensions.
+        if (winch_after) c.signal("WINCH") catch {};
+    }
+}
+
+fn handleSignal(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.Signal, self.alloc, payload) catch return;
+    defer parsed.deinit();
+    const sig = parsed.value;
+    // Record the signal + snapshot the child under the lock; DELIVER it outside
+    // the lock. signal() writes to the child's input pipe (Ctrl-C → 0x03), the
+    // SAME blocking-WriteFile hazard as handleInboundData — never hold the global
+    // store lock across it.
+    self.store.mutex.lock();
+    const child: ?session.Child = blk: {
+        const s = self.store.table.getByChannel(channel) orelse break :blk null;
+        if (!s.alive) break :blk null;
+        if (self.takenFromUsLocked(s)) break :blk null; // T1506: not ours any more
+        s.setSignal(sig.name) catch {};
+        break :blk s.child;
+    };
+    self.store.mutex.unlock();
+    if (child) |c| c.signal(sig.name) catch {};
+}
+
+fn handleDetach(self: *Server, channel: u128) void {
+    // Explicit DETACH: stop streaming + unbind from this connection, but KEEP
+    // the session alive + ringing (§4.2/§7.1). After this the session is an
+    // orphan (idle-TTL eligible) until a new ATTACH.
+    //
+    // OWNERSHIP GUARD (WP-D1 wedged-window fix): only the connection that
+    // currently OWNS the bridge may detach the session. During a reconnect
+    // swap the NEW connection ATTACHes (rebinding the bridge to itself)
+    // and only then does the old surface's teardown DETACH arrive over the
+    // still-open OLD connection. Unguarded, that stale DETACH stopped
+    // `streaming` out from under the new owner and the freshly re-attached
+    // window went permanently silent.
+    self.store.mutex.lock();
+    const reap_id: ?u128 = blk: {
+        const s = self.store.table.getByChannel(channel) orelse break :blk null;
+        if (s.bridge_ctx != @as(?*anyopaque, self)) break :blk null; // stale: not ours
+        s.streaming = false;
+        s.bridge_ctx = null;
+        s.bridge_data = null;
+        s.bridge_exit = null;
+        s.bridge_lost = null;
+        s.bridge_busy = null;
+        s.bridge_cwd = null;
+        s.has_descendants = null;
+        s.bound = false;
+        s.unattached_since_ms = self.clock.now();
+        s.last_activity_ms = self.clock.now();
+        // A dead, now-unbound, non-relaunchable session is unreconnectable
+        // garbage: reap it immediately (below, off the lock) so it can't linger
+        // as a dead-end chooser row or be re-materialized after a restart.
+        break :blk if (!s.alive and !s.relaunchable) s.id else null;
+    };
+    self.store.mutex.unlock();
+    if (reap_id) |id| self.store.reapUnboundTombstone(id);
+    // The roster changed (a session is now detached, and possibly reaped).
+    self.markRosterDirty();
+}
+
+fn handleClose(self: *Server, channel: u128) void {
+    // Terminate the child + free the session (§4.2). Idempotent on a stale
+    // channel (closing a nonexistent target succeeds silently). Two-phase to
+    // avoid the deadlock: UNLINK under the lock, then terminate+free OUTSIDE it
+    // (terminate joins the pty reader, whose sink takes this very lock).
+    self.store.mutex.lock();
+    const s = blk: {
+        const sess = self.store.table.getByChannel(channel) orelse break :blk null;
+        // OWNERSHIP GUARD (same rule as handleDetach/handleFlow, and the one
+        // that matters most: this branch KILLS the child). During a
+        // reconnect/rebuild swap the NEW connection ATTACHes — rebinding the
+        // bridge to itself — and only then does the old surface's teardown
+        // arrive over the still-open OLD connection. Unguarded, that stale
+        // CLOSE terminated the session the new owner had just re-attached,
+        // leaving a live-looking pane with a dead session behind it.
+        //
+        // The test is "bridged to SOMEONE ELSE", not handleDetach's stricter
+        // "bridged to me": an UNBOUND session (bridge_ctx null — orphaned by
+        // a DETACH or a dropped connection) has no owner to protect, and
+        // refusing to close it would only leak it until the idle TTL.
+        if (sess.bridge_ctx) |ctx| {
+            if (ctx != @as(*anyopaque, self)) break :blk null;
+        }
+        break :blk sess;
+    };
+    const unlinked = if (s) |sess| self.store.table.unlink(sess.id) else null;
+    self.store.mutex.unlock();
+    if (unlinked) |u| {
+        self.store.freeUnlinked(u);
+        // The alive set shrank — refresh the reboot-floor metadata (§5.4,
+        // T12). No-op when persistence is disabled or the channel was stale.
+        self.store.persistMeta();
+        // A closed session may have been the last one a stored layout blob
+        // referenced (§5.4 "Resume all", T18) — reap orphaned blobs and
+        // rewrite the layout file so it doesn't accumulate dead topology.
+        if (self.store.reapLayouts() > 0) self.store.persistLayouts();
+    }
+    // A session was closed and freed.
+    self.markRosterDirty();
+}
+
+/// `CLOSE_SESSION` (0x2c): end a session BY SESSION ID — the session-scoped
+/// equivalent of `handleClose`, for the chooser's "Kill" action on a BROWSED
+/// session that has no local pane (hence no channel to address `CLOSE` at).
+/// Resolves the session by id, then reuses the EXACT two-phase lock discipline
+/// of `handleClose` (UNLINK under the lock, then terminate+free OUTSIDE it, so
+/// the pty reader's sink — which takes this very lock — can't deadlock). Replies
+/// `CLOSE_SESSION_RESULT{session_id, ok, found}` on the request `channel`
+/// (same-channel RPC, like `handleGetCwd`). `found` = a session with that id
+/// existed; `ok` = it was closed.
+fn handleCloseSession(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.CloseSession, self.alloc, payload) catch {
+        // Malformed request: we can't extract an id, but still give the client a
+        // definitive answer (found=false, ok=false) rather than a silent hang.
+        self.sendJson(.close_session_result, channel, protocol.CloseSessionResult{
+            .session_id = "",
+            .ok = false,
+            .found = false,
+        }) catch {};
+        return;
+    };
+    defer parsed.deinit();
+    const req = parsed.value;
+
+    // Stable copy of the session id for the reply (the parsed value is freed by
+    // the trailing defer before sendJson runs through the writer queue).
+    var id_buf: [64]u8 = undefined;
+    const id_len = @min(req.session_id.len, id_buf.len);
+    @memcpy(id_buf[0..id_len], req.session_id[0..id_len]);
+    const id_copy = id_buf[0..id_len];
+
+    // Phase 1: UNLINK under the lock (mirrors handleClose, but resolved by id).
+    self.store.mutex.lock();
+    const s = self.store.table.getByIdStr(req.session_id);
+    const found = s != null;
+    const unlinked = if (s) |sess| self.store.table.unlink(sess.id) else null;
+    self.store.mutex.unlock();
+
+    // Reply BEFORE the teardown (T326): `found` and `ok` are both decided by
+    // the unlink and cannot change below, while phase 2 terminates a live
+    // child and rewrites two files on disk — work that has exceeded the
+    // client's 5s RPC budget on a loaded box, making a Kill that WORKED
+    // report error.Timeout. The reply's latency must not depend on the
+    // teardown's duration.
+    self.sendJson(.close_session_result, channel, protocol.CloseSessionResult{
+        .session_id = id_copy,
+        .ok = unlinked != null,
+        .found = found,
+    }) catch {};
+    // The roster changed the moment the unlink landed — subscribers that
+    // refetch will no longer see the session, terminated or not.
+    self.markRosterDirty();
+
+    // Phase 2: terminate+free OUTSIDE the lock, then refresh reboot-floor
+    // metadata and reap orphaned layout blobs — EXACTLY like handleClose.
+    if (unlinked) |u| {
+        self.store.freeUnlinked(u);
+        self.store.persistMeta();
+        if (self.store.reapLayouts() > 0) self.store.persistLayouts();
+    }
+}
+
+/// `GET_CWD` (§WP4): on-demand "what is this session's child cwd?". Looks the
+/// session up by `session_id`, queries the OS for its child process's CURRENT
+/// working directory, and replies `CWD{session_id, path?, ok}` on the SAME
+/// request channel (the client correlates the reply by request channel).
+///
+/// The OS query (`proc_pidinfo` / PEB read) runs OUTSIDE `store.mutex`: we
+/// snapshot the `session.Child` handle under the lock, drop the lock, then
+/// query. A `Child` handle stays valid until the child is `terminate`d, and a
+/// concurrent CLOSE only terminates after unlinking, so the worst case is the
+/// query failing gracefully (→ `ok = false`), never a use-after-free of the
+/// session table entry.
+fn handleGetCwd(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.GetCwd, self.alloc, payload) catch return;
+    defer parsed.deinit();
+    const req = parsed.value;
+
+    // Snapshot the child handle (a value copy of the vtable handle) under the
+    // lock; do the OS query unlocked.
+    self.store.mutex.lock();
+    const s = self.store.table.getByIdStr(req.session_id);
+    const child: ?session.Child = if (s) |sess| (if (sess.alive) sess.child else null) else null;
+    self.store.mutex.unlock();
+
+    // Stable copy of the session_id for the reply (the parsed value is freed by
+    // the trailing defer before sendJson runs through the writer queue).
+    var id_buf: [64]u8 = undefined;
+    const id_len = @min(req.session_id.len, id_buf.len);
+    @memcpy(id_buf[0..id_len], req.session_id[0..id_len]);
+    const id_copy = id_buf[0..id_len];
+
+    const cwd: ?[]u8 = if (child) |c| c.queryCwd(self.alloc) else null;
+    defer if (cwd) |p| self.alloc.free(p);
+
+    self.sendJson(.cwd, channel, protocol.Cwd{
+        .session_id = id_copy,
+        .path = cwd,
+        .ok = cwd != null,
+        // POSITIVE existence signal (T06b): restore probes must be able to
+        // tell "this session id is gone from the table" (safe to forget the
+        // layout entry) apart from "the session exists but the cwd read
+        // failed / child exited" (keep the entry; it is still attachable).
+        .found = s != null,
+    }) catch {};
+}
+
+/// `LIST_SESSIONS`: snapshot the entire session roster and reply with `SESSIONS`
+/// on the request channel. We build the reply array AND encode it while holding
+/// the store lock so the borrowed session strings (id/title/cwd/argv) stay valid
+/// through JSON encoding; `sendJson` only enqueues (the store→write_mutex lock
+/// order is the SAME one `bridgeData` already takes under the store lock, so
+/// there is no new deadlock risk). A pure in-memory snapshot — no OS I/O — so
+/// holding the lock across it is cheap (unlike `handleGetCwd`, which must query
+/// the OS and therefore unlocks first).
+fn handleListSessions(self: *Server, channel: u128) void {
+    self.sendRoster(channel);
+}
+
+/// `SESSIONS_SUB`: start pushing the roster to this connection, and send one
+/// immediately so the subscriber starts from truth instead of waiting for the
+/// next change.
+fn handleSessionsSub(self: *Server) void {
+    self.sessions_push = true;
+    {
+        // Under the mutex, and never after shutdown — same lifetime
+        // discipline as the metrics pump (see `pumps_closed`).
+        self.roster_mutex.lock();
+        defer self.roster_mutex.unlock();
+        if (self.roster_thread == null and !self.pumps_closed.load(.acquire)) {
+            self.roster_stop = false;
+            self.roster_thread = std.Thread.spawn(thread_stack.config, rosterPumpLoop, .{self}) catch null;
+        }
+    }
+    // Hear about EVERY roster change, not only the ones this connection
+    // makes (T1749). Outside `roster_mutex`: the store takes its listener
+    // lock before ours, so taking it under ours would invert. Re-checked
+    // against shutdown after linking so a subscribe racing `shutdown` can
+    // never leave a dangling node in the store's list.
+    if (!self.pumps_closed.load(.acquire)) {
+        self.store.addRosterListener(&self.roster_listener);
+        if (self.pumps_closed.load(.acquire)) self.store.removeRosterListener(&self.roster_listener);
+    }
+    // Send one immediately so the subscriber starts from truth rather than
+    // waiting for the next change.
+    self.sendRoster(protocol.control_channel);
+}
+
+/// Note that the roster CHANGED, so the pump sends a fresh one.
+///
+/// Deliberately does not send inline. Several call sites run with
+/// `store.mutex` HELD — `bridgeExit` most importantly, which the pty reader
+/// invokes from inside the store's locked region (`session.zig`
+/// `onChildOutput`). Sending there would re-enter `store.mutex` via
+/// `sendRoster` and deadlock that thread on a non-recursive mutex, wedging
+/// the agent. So this only touches the roster mutex — never the store's —
+/// and is safe to call from anywhere, holding anything.
+///
+/// Coalescing falls out for free: a burst of changes sets one flag and the
+/// pump sends one roster.
+///
+/// Broadcasts through the STORE (T1749): the roster is shared, so every
+/// subscribed connection must hear a change this one made. Takes only the
+/// store's listener lock and each listener's `roster_mutex` — never
+/// `store.mutex` — so the safety argument above still holds.
+fn markRosterDirty(self: *Server) void {
+    self.store.notifyRosterChanged();
+}
+
+/// `RosterListener.notify` for this connection: flag the pump. Runs under
+/// the store's listener lock (and possibly `store.mutex`), so it only sets
+/// a flag and signals.
+fn rosterListenerNotify(l: *session.SessionStore.RosterListener) void {
+    const self: *Server = @alignCast(@fieldParentPtr("roster_listener", l));
+    if (!self.sessions_push) return;
+    self.roster_mutex.lock();
+    self.roster_dirty = true;
+    self.roster_cond.signal();
+    self.roster_mutex.unlock();
+}
+
+/// Roster pump: wait to be told the roster changed, then send it.
+///
+/// LOCK ORDER: takes `roster_mutex` ONLY to read/clear the flag, and
+/// RELEASES it before `sendRoster` takes `store.mutex`. Never holds both, so
+/// it cannot invert against `markRosterDirty` (called under `store.mutex`).
+fn rosterPumpLoop(self: *Server) void {
+    while (true) {
+        self.roster_mutex.lock();
+        while (!self.roster_dirty and !self.roster_stop and !self.closed) {
+            self.roster_cond.wait(&self.roster_mutex);
+        }
+        const stop = self.roster_stop or self.closed;
+        self.roster_dirty = false;
+        self.roster_mutex.unlock();
+        if (stop) return;
         self.sendRoster(protocol.control_channel);
     }
+}
 
-    /// Note that the roster CHANGED, so the pump sends a fresh one.
-    ///
-    /// Deliberately does not send inline. Several call sites run with
-    /// `store.mutex` HELD — `bridgeExit` most importantly, which the pty reader
-    /// invokes from inside the store's locked region (`session.zig`
-    /// `onChildOutput`). Sending there would re-enter `store.mutex` via
-    /// `sendRoster` and deadlock that thread on a non-recursive mutex, wedging
-    /// the agent. So this only touches the roster mutex — never the store's —
-    /// and is safe to call from anywhere, holding anything.
-    ///
-    /// Coalescing falls out for free: a burst of changes sets one flag and the
-    /// pump sends one roster.
-    ///
-    /// Broadcasts through the STORE (T1749): the roster is shared, so every
-    /// subscribed connection must hear a change this one made. Takes only the
-    /// store's listener lock and each listener's `roster_mutex` — never
-    /// `store.mutex` — so the safety argument above still holds.
-    fn markRosterDirty(self: *Server) void {
-        self.store.notifyRosterChanged();
+/// Stop + join the roster pump. Idempotent; safe with no pump running. MUST
+/// NOT outlive the Server (joined in `shutdown`).
+fn stopRosterPump(self: *Server) void {
+    // Leave the store's list FIRST, so no other connection's change can
+    // notify a Server that is going away (T1749). After this returns no
+    // notify is running on us.
+    self.store.removeRosterListener(&self.roster_listener);
+    self.roster_mutex.lock();
+    self.roster_stop = true;
+    self.roster_cond.signal();
+    const t = self.roster_thread;
+    self.roster_thread = null;
+    self.roster_mutex.unlock();
+    if (t) |th| th.join();
+}
+
+/// Serialize the whole roster and send it on `channel` as a `sessions` frame
+/// — the same payload `LIST_SESSIONS` replies with, so a pushed roster and a
+/// polled one are byte-identical and the client needs one decode path.
+fn sendRoster(self: *Server, channel: u128) void {
+    self.store.mutex.lock();
+    defer self.store.mutex.unlock();
+
+    var infos: std.ArrayListUnmanaged(protocol.SessionInfo) = .empty;
+    defer infos.deinit(self.alloc);
+
+    var it = self.store.table.by_id.valueIterator();
+    while (it.next()) |sp| {
+        const s = sp.*;
+        // On OOM, stop and send what we have rather than dropping the reply.
+        infos.append(self.alloc, .{
+            .id = s.id_str[0..],
+            .alive = s.alive,
+            .exit_code = s.exit_code,
+            .attached = s.bound,
+            .activity = @tagName(s.state),
+            .pid = s.pid,
+            .title = if (s.title) |t| t else null,
+            .cwd = if (s.cwd) |c| c else null,
+            .argv = if (s.argv) |a| a else null,
+            .created_at = s.created_ms,
+            .last_activity = s.last_activity_ms,
+            .pinned = s.pinned,
+            .relaunchable = s.relaunchable,
+            // Only meaningful for a live orphan; an attached or dead row
+            // reports null so no reader ever times an attached session.
+            .unattached_since = if (s.alive and !s.bound) s.unattached_since_ms else null,
+            // T907: whether this session's shell can outlive the agent. A
+            // recorded holder pipe IS the fact — it is what a starting agent
+            // dials to re-adopt the session — so there is no second notion
+            // of "holder-backed" that could disagree with adoption.
+            .holder_backed = s.holder_pipe != null,
+            // T545: what the shell is running right now. Already sampled for
+            // the restart notice (T429); the roster is where a user scanning
+            // their sessions can see "this one is running claude" — the only
+            // answer there is for a plain shell pane, whose `argv` is null.
+            .fg_cmd = if (s.fg_cmd) |f| f else null,
+            // T552: the pane this session is bound to — the reverse of the
+            // join `+list --json` answers, and the only direction that works
+            // with the app closed, which is the state `+sessions` exists for.
+            .pane_id = if (s.pane_id) |p| p else null,
+        }) catch break;
     }
 
-    /// `RosterListener.notify` for this connection: flag the pump. Runs under
-    /// the store's listener lock (and possibly `store.mutex`), so it only sets
-    /// a flag and signals.
-    fn rosterListenerNotify(l: *session.SessionStore.RosterListener) void {
-        const self: *Server = @alignCast(@fieldParentPtr("roster_listener", l));
-        if (!self.sessions_push) return;
-        self.roster_mutex.lock();
-        self.roster_dirty = true;
-        self.roster_cond.signal();
-        self.roster_mutex.unlock();
-    }
+    self.sendJson(.sessions, channel, protocol.Sessions{
+        .sessions = infos.items,
+    }) catch {};
+}
 
-    /// Roster pump: wait to be told the roster changed, then send it.
-    ///
-    /// LOCK ORDER: takes `roster_mutex` ONLY to read/clear the flag, and
-    /// RELEASES it before `sendRoster` takes `store.mutex`. Never holds both, so
-    /// it cannot invert against `markRosterDirty` (called under `store.mutex`).
-    fn rosterPumpLoop(self: *Server) void {
-        while (true) {
-            self.roster_mutex.lock();
-            while (!self.roster_dirty and !self.roster_stop and !self.closed) {
-                self.roster_cond.wait(&self.roster_mutex);
-            }
-            const stop = self.roster_stop or self.closed;
-            self.roster_dirty = false;
-            self.roster_mutex.unlock();
-            if (stop) return;
-            self.sendRoster(protocol.control_channel);
-        }
-    }
+/// `SET_LAYOUT` (§5.4 cross-machine "Resume all", T18): store (or, with
+/// `delete`, remove) an OPAQUE per-window layout blob keyed by the owning
+/// viewer's manifest-entry id. The agent never parses the blob; it persists
+/// it verbatim so a viewer on another machine can pull it and rebuild the
+/// window topology. Reply `SET_LAYOUT_RESULT{ok}` on the request channel.
+fn handleSetLayout(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.SetLayout, self.alloc, payload) catch {
+        self.sendJson(.set_layout_result, channel, protocol.SetLayoutResult{ .ok = false }) catch {};
+        return;
+    };
+    defer parsed.deinit();
+    const req = parsed.value;
 
-    /// Stop + join the roster pump. Idempotent; safe with no pump running. MUST
-    /// NOT outlive the Server (joined in `shutdown`).
-    fn stopRosterPump(self: *Server) void {
-        // Leave the store's list FIRST, so no other connection's change can
-        // notify a Server that is going away (T1749). After this returns no
-        // notify is running on us.
-        self.store.removeRosterListener(&self.roster_listener);
-        self.roster_mutex.lock();
-        self.roster_stop = true;
-        self.roster_cond.signal();
-        const t = self.roster_thread;
-        self.roster_thread = null;
-        self.roster_mutex.unlock();
-        if (t) |th| th.join();
-    }
-
-    /// Serialize the whole roster and send it on `channel` as a `sessions` frame
-    /// — the same payload `LIST_SESSIONS` replies with, so a pushed roster and a
-    /// polled one are byte-identical and the client needs one decode path.
-    fn sendRoster(self: *Server, channel: u128) void {
-        self.store.mutex.lock();
-        defer self.store.mutex.unlock();
-
-        var infos: std.ArrayListUnmanaged(protocol.SessionInfo) = .empty;
-        defer infos.deinit(self.alloc);
-
-        var it = self.store.table.by_id.valueIterator();
-        while (it.next()) |sp| {
-            const s = sp.*;
-            // On OOM, stop and send what we have rather than dropping the reply.
-            infos.append(self.alloc, .{
-                .id = s.id_str[0..],
-                .alive = s.alive,
-                .exit_code = s.exit_code,
-                .attached = s.bound,
-                .activity = @tagName(s.state),
-                .pid = s.pid,
-                .title = if (s.title) |t| t else null,
-                .cwd = if (s.cwd) |c| c else null,
-                .argv = if (s.argv) |a| a else null,
-                .created_at = s.created_ms,
-                .last_activity = s.last_activity_ms,
-                .pinned = s.pinned,
-                .relaunchable = s.relaunchable,
-                // Only meaningful for a live orphan; an attached or dead row
-                // reports null so no reader ever times an attached session.
-                .unattached_since = if (s.alive and !s.bound) s.unattached_since_ms else null,
-                // T907: whether this session's shell can outlive the agent. A
-                // recorded holder pipe IS the fact — it is what a starting agent
-                // dials to re-adopt the session — so there is no second notion
-                // of "holder-backed" that could disagree with adoption.
-                .holder_backed = s.holder_pipe != null,
-                // T545: what the shell is running right now. Already sampled for
-                // the restart notice (T429); the roster is where a user scanning
-                // their sessions can see "this one is running claude" — the only
-                // answer there is for a plain shell pane, whose `argv` is null.
-                .fg_cmd = if (s.fg_cmd) |f| f else null,
-                // T552: the pane this session is bound to — the reverse of the
-                // join `+list --json` answers, and the only direction that works
-                // with the app closed, which is the state `+sessions` exists for.
-                .pane_id = if (s.pane_id) |p| p else null,
-            }) catch break;
-        }
-
-        self.sendJson(.sessions, channel, protocol.Sessions{
-            .sessions = infos.items,
-        }) catch {};
-    }
-
-    /// `SET_LAYOUT` (§5.4 cross-machine "Resume all", T18): store (or, with
-    /// `delete`, remove) an OPAQUE per-window layout blob keyed by the owning
-    /// viewer's manifest-entry id. The agent never parses the blob; it persists
-    /// it verbatim so a viewer on another machine can pull it and rebuild the
-    /// window topology. Reply `SET_LAYOUT_RESULT{ok}` on the request channel.
-    fn handleSetLayout(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.SetLayout, self.alloc, payload) catch {
-            self.sendJson(.set_layout_result, channel, protocol.SetLayoutResult{ .ok = false }) catch {};
-            return;
-        };
-        defer parsed.deinit();
-        const req = parsed.value;
-
-        var ok = true;
-        if (req.delete) {
-            self.store.removeLayout(req.key);
-        } else if (req.blob) |blob| {
-            self.store.setLayout(req.key, blob, req.session_ids) catch {
-                ok = false;
-            };
-        } else {
-            // No blob and not a delete: nothing to store.
+    var ok = true;
+    if (req.delete) {
+        self.store.removeLayout(req.key);
+    } else if (req.blob) |blob| {
+        self.store.setLayout(req.key, blob, req.session_ids) catch {
             ok = false;
-        }
-
-        // Persist the updated set (best-effort; no-op when disabled). Runs after
-        // the in-memory mutation so a subsequent agent restart re-materializes it.
-        if (ok) self.store.persistLayouts();
-
-        self.sendJson(.set_layout_result, channel, protocol.SetLayoutResult{ .ok = ok }) catch {};
-    }
-
-    /// `GET_LAYOUTS` (§5.4, T18): reply with every stored layout blob on the
-    /// request channel. Snapshots owned copies under the store lock, then encodes
-    /// + enqueues OUTSIDE it (the blobs can be large; unlike `handleListSessions`
-    /// we don't hold the lock across encode).
-    fn handleGetLayouts(self: *Server, channel: u128) void {
-        const recs = self.store.snapshotLayouts(self.alloc) catch {
-            // On OOM, still answer (empty) so the client gets a reply, not a timeout.
-            self.sendJson(.layouts, channel, protocol.Layouts{}) catch {};
-            return;
         };
-        defer session.freeLayoutRecords(self.alloc, recs);
-
-        var blobs: std.ArrayListUnmanaged(protocol.LayoutBlob) = .empty;
-        defer blobs.deinit(self.alloc);
-        for (recs) |r| {
-            blobs.append(self.alloc, .{ .key = r.key, .blob = r.blob }) catch break;
-        }
-
-        self.sendJson(.layouts, channel, protocol.Layouts{
-            .layouts = blobs.items,
-        }) catch {};
+    } else {
+        // No blob and not a delete: nothing to store.
+        ok = false;
     }
 
-    /// `RELAUNCH` (§5.4 reboot floor, T12b): respawn a DEAD, relaunchable session
-    /// (materialized from disk at start) — or idempotently rebind an already-alive
-    /// one — under its recorded `argv`/`cwd`, re-keyed into the SAME session id +
-    /// data channel, then stream fresh output and reply `RELAUNCHED` on that channel.
-    ///
-    /// Locking/spawn discipline mirrors `handleOpen`: validate + snapshot the
-    /// relaunch inputs (argv/cwd copies, channel) UNDER the store lock, drop the
-    /// lock, spawn the child OUTSIDE it (fork+exec must never run under the mutex
-    /// that serializes every output chunk), then re-lock, re-find (the reaper could
-    /// have evicted it during the spawn), install the child, and revive.
-    fn handleRelaunch(self: *Server, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.Relaunch, self.alloc, payload) catch return;
-        defer parsed.deinit();
-        const req = parsed.value;
+    // Persist the updated set (best-effort; no-op when disabled). Runs after
+    // the in-memory mutation so a subsequent agent restart re-materializes it.
+    if (ok) self.store.persistLayouts();
 
-        // Stable copy of the session id for the reply/re-lookup (the parsed value is
-        // freed by the trailing defer before the reply runs through the writer queue).
-        var id_buf: [64]u8 = undefined;
-        const id_len = @min(req.session_id.len, id_buf.len);
-        @memcpy(id_buf[0..id_len], req.session_id[0..id_len]);
-        const id_copy = id_buf[0..id_len];
+    self.sendJson(.set_layout_result, channel, protocol.SetLayoutResult{ .ok = ok }) catch {};
+}
 
-        // Phase 1: validate + snapshot under the lock.
-        self.store.mutex.lock();
-        const s0 = self.store.table.getByIdStr(req.session_id);
-        if (s0 == null) {
-            self.store.mutex.unlock();
-            // No such session — the client should fall back to a fresh OPEN.
-            self.sendJson(.relaunched, protocol.control_channel, protocol.Relaunched{
-                .session_id = id_copy,
-                .ok = false,
-                .found = false,
-            }) catch {};
-            return;
-        }
-        const s = s0.?;
-        const channel = s.channel;
+/// `GET_LAYOUTS` (§5.4, T18): reply with every stored layout blob on the
+/// request channel. Snapshots owned copies under the store lock, then encodes
+/// + enqueues OUTSIDE it (the blobs can be large; unlike `handleListSessions`
+/// we don't hold the lock across encode).
+fn handleGetLayouts(self: *Server, channel: u128) void {
+    const recs = self.store.snapshotLayouts(self.alloc) catch {
+        // On OOM, still answer (empty) so the client gets a reply, not a timeout.
+        self.sendJson(.layouts, channel, protocol.Layouts{}) catch {};
+        return;
+    };
+    defer session.freeLayoutRecords(self.alloc, recs);
 
-        if (s.alive) {
-            // Already running (double RELAUNCH / a race): rebind to us + reply ok,
-            // no respawn. The child reader is already attached to the store sink.
-            self.bindLocked(s);
-            const pid = s.pid;
-            // Stable copy of the tty (wp3): the reply is sent after unlock, where
-            // the session's string could be replaced/freed by a racing setTty.
-            var tty_buf: [128]u8 = undefined;
-            const tty_copy: ?[]const u8 = if (s.tty) |t| blk: {
-                const n = @min(t.len, tty_buf.len);
-                @memcpy(tty_buf[0..n], t[0..n]);
-                break :blk tty_buf[0..n];
-            } else null;
-            self.store.mutex.unlock();
-            self.sendJson(.relaunched, channel, protocol.Relaunched{
-                .session_id = id_copy,
-                .ok = true,
-                .pid = pid,
-                .found = true,
-                .tty = tty_copy,
-            }) catch {};
-            return;
-        }
+    var blobs: std.ArrayListUnmanaged(protocol.LayoutBlob) = .empty;
+    defer blobs.deinit(self.alloc);
+    for (recs) |r| {
+        blobs.append(self.alloc, .{ .key = r.key, .blob = r.blob }) catch break;
+    }
 
-        if (!s.relaunchable) {
-            // A genuinely-exited tombstone with no relaunch metadata: found but not
-            // relaunchable. The client shows the exited overlay (no auto-relaunch).
-            self.store.mutex.unlock();
-            self.sendJson(.relaunched, channel, protocol.Relaunched{
-                .session_id = id_copy,
-                .ok = false,
-                .found = true,
-            }) catch {};
-            return;
-        }
+    self.sendJson(.layouts, channel, protocol.Layouts{
+        .layouts = blobs.items,
+    }) catch {};
+}
 
-        // Snapshot the relaunch inputs into owned buffers so the spawn (unlocked)
-        // can't race a concurrent free of the session's strings.
-        const argv_copy: ?[]u8 = if (s.argv) |a| (self.alloc.dupe(u8, a) catch null) else null;
-        defer if (argv_copy) |a| self.alloc.free(a);
-        const cwd_copy: ?[]u8 = if (s.cwd) |c| (self.alloc.dupe(u8, c) catch null) else null;
-        defer if (cwd_copy) |c| self.alloc.free(c);
-        const pinned = s.pinned;
-        // Refresh the recorded pane (T552) from the RELAUNCH's env, which is the
-        // viewer's live answer to "which pane am I respawning this into". It
-        // normally repeats what the OPEN recorded, since a pane id survives
-        // restore by design — but a session materialized from a `sessions.json`
-        // written by an agent too old to persist the field has none until now,
-        // and this is the moment the viewer supplies it.
-        if (protocol.Open.paneIdOf(req.env)) |pane| s.setPaneId(pane);
+/// `RELAUNCH` (§5.4 reboot floor, T12b): respawn a DEAD, relaunchable session
+/// (materialized from disk at start) — or idempotently rebind an already-alive
+/// one — under its recorded `argv`/`cwd`, re-keyed into the SAME session id +
+/// data channel, then stream fresh output and reply `RELAUNCHED` on that channel.
+///
+/// Locking/spawn discipline mirrors `handleOpen`: validate + snapshot the
+/// relaunch inputs (argv/cwd copies, channel) UNDER the store lock, drop the
+/// lock, spawn the child OUTSIDE it (fork+exec must never run under the mutex
+/// that serializes every output chunk), then re-lock, re-find (the reaper could
+/// have evicted it during the spawn), install the child, and revive.
+fn handleRelaunch(self: *Server, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.Relaunch, self.alloc, payload) catch return;
+    defer parsed.deinit();
+    const req = parsed.value;
+
+    // Stable copy of the session id for the reply/re-lookup (the parsed value is
+    // freed by the trailing defer before the reply runs through the writer queue).
+    var id_buf: [64]u8 = undefined;
+    const id_len = @min(req.session_id.len, id_buf.len);
+    @memcpy(id_buf[0..id_len], req.session_id[0..id_len]);
+    const id_copy = id_buf[0..id_len];
+
+    // Phase 1: validate + snapshot under the lock.
+    self.store.mutex.lock();
+    const s0 = self.store.table.getByIdStr(req.session_id);
+    if (s0 == null) {
         self.store.mutex.unlock();
+        // No such session — the client should fall back to a fresh OPEN.
+        self.sendJson(.relaunched, protocol.control_channel, protocol.Relaunched{
+            .session_id = id_copy,
+            .ok = false,
+            .found = false,
+        }) catch {};
+        return;
+    }
+    const s = s0.?;
+    const channel = s.channel;
 
-        // Phase 2: spawn the child OUTSIDE the lock. Synthesize an OPEN from the
-        // recorded metadata (the recorded argv is treated as the command to run;
-        // null → a plain login shell, the agent resolves its own default $SHELL)
-        // PLUS the respawn-fidelity fields the viewer sent on the RELAUNCH (wp3):
-        // env (GHOZTTY_PANE_ID & co.), TERM, and an explicit shell-integration
-        // argv rewrite. When the viewer supplies argv (a plain interactive shell
-        // with an argv-rewrite) it IS the full invocation, so the recorded
-        // command label must not also run (same exclusivity as an original
-        // OPEN). Older clients send none of these — recorded metadata alone,
-        // the pre-wp3 behavior. `req`'s borrowed slices outlive the synchronous
-        // spawn (parsed is freed at function exit).
-        //
-        // `fresh_shell` (T1793) is the `restore` policy applied in place: the
-        // default shell and never the recorded command, even for a pane that was
-        // opened with one.
-        const open: protocol.Open = .{
-            .command = if (req.argv != null or req.fresh_shell) null else argv_copy,
-            .cwd = cwd_copy,
-            .rows = req.rows,
-            .cols = req.cols,
-            .px_w = req.px_w,
-            .px_h = req.px_h,
-            .pinned = pinned,
-            .env = req.env,
-            .term = req.term orelse "xterm-ghostty",
-            .argv = req.argv,
-        };
-        const spawned = self.spawner.spawn(open) catch {
-            // Spawn failed — the session stays a relaunchable tombstone; report
-            // found-but-not-ok so the client can retry or show the overlay.
-            self.sendJson(.relaunched, channel, protocol.Relaunched{
-                .session_id = id_copy,
-                .ok = false,
-                .found = true,
-            }) catch {};
-            return;
-        };
-
-        // Phase 3: re-lock, re-find (the reaper could have evicted the tombstone
-        // during the spawn), install the fresh child, and revive the session.
-        self.store.mutex.lock();
-        const s2 = self.store.table.getByIdStr(id_copy);
-        if (s2 == null or s2.?.channel != channel or s2.?.alive) {
-            // Gone, re-keyed, or already revived by a racing RELAUNCH — drop the
-            // fresh child OUTSIDE the lock (terminate joins its reader).
-            self.store.mutex.unlock();
-            spawned.child.terminate();
-            self.sendJson(.relaunched, channel, protocol.Relaunched{
-                .session_id = id_copy,
-                .ok = false,
-                .found = s2 != null,
-            }) catch {};
-            return;
-        }
-        const rs = s2.?;
-        // Usually the inert deadChild placeholder, which needs no teardown. A
-        // session whose holder died under this agent (T1771) still carries the
-        // lost holder child, whose handles and reader thread are released
-        // after the unlock below (`terminate` joins, so never under the lock).
-        const replaced = rs.child;
-        defer replaced.terminate();
-        rs.child = spawned.child;
-        rs.pid = spawned.pid;
-        rs.alive = true;
-        rs.relaunchable = false;
-        // Claimed: someone actually resumed this session, so it is not a stale
-        // reboot-floor leftover. Reset the unclaimed-restart allowance
-        // (`session_meta.Record.unclaimed_restarts`) or a session in daily use
-        // could still age out of the file after a couple of restarts.
-        rs.unclaimed_restarts = 0;
-        rs.exit_code = null;
-        // The vanish sweep's strike count described the OLD pid (T1162); a
-        // respawned shell starts it over.
-        rs.vanish_strikes = 0;
-        rs.last_activity_ms = self.clock.now();
-        // The sampled foreground command described the OLD child's world; a
-        // respawned session starts at a fresh prompt, and the sampler will
-        // re-record whatever runs next. Keeping it would let a later restart
-        // notice name a command from two lifetimes ago (T429).
-        rs.setFgCmd(null);
-        // A fresh shell no longer runs the recorded command, so the record must
-        // stop naming it: a later reboot's notice (or a `rerun`) would otherwise
-        // offer a command this session has not run since (T1793).
-        if (req.fresh_shell) {
-            if (rs.argv) |a| rs.alloc.free(a);
-            rs.argv = null;
-        }
-        // Fresh pty ⇒ fresh tty path (wp3); stable stack copy for the
-        // after-unlock reply (`Result.tty` borrows child-owned storage).
+    if (s.alive) {
+        // Already running (double RELAUNCH / a race): rebind to us + reply ok,
+        // no respawn. The child reader is already attached to the store sink.
+        self.bindLocked(s);
+        const pid = s.pid;
+        // Stable copy of the tty (wp3): the reply is sent after unlock, where
+        // the session's string could be replaced/freed by a racing setTty.
         var tty_buf: [128]u8 = undefined;
-        const tty_copy: ?[]const u8 = if (spawned.tty) |t| blk: {
+        const tty_copy: ?[]const u8 = if (s.tty) |t| blk: {
             const n = @min(t.len, tty_buf.len);
             @memcpy(tty_buf[0..n], t[0..n]);
             break :blk tty_buf[0..n];
         } else null;
-        rs.setTty(tty_copy);
-        // Bind to THIS connection so live output frames flow to our writer.
-        self.bindLocked(rs);
-        // Same re-attach repaint latch as ATTACH: the client re-asserts geometry
-        // with an authoritative RESIZE right after RELAUNCH; fire one SIGWINCH on
-        // it so a relaunched full-screen program paints against the final size.
-        rs.winch_on_next_resize = true;
-        const pid = rs.pid;
-        // Capture the replayed-scrollback capture geometry under the lock so the
-        // reply (sent after unlock) can tell the viewer what width to replay at.
-        const replay_cols = rs.replay_cols;
-        const replay_rows = rs.replay_rows;
-        const child = rs.child; // value copy of the vtable handle
-
-        // Reboot scrollback (T13, §5.4): a session materialized from disk has its
-        // pre-restart ring snapshot + the restart divider PRELOADED into the ring
-        // (loadPersisted → preloadRingSnapshot), sitting at offsets
-        // `[base, out_offset)`. The fresh child hasn't produced output yet (its
-        // reader is attached below, after the unlock), so `out_offset` still marks
-        // the end of that preloaded content. Copy it now (under the lock, ring
-        // stable) and replay it to the reattaching viewer BEFORE the child's live
-        // output — the client sees pre-restart scrollback → divider → fresh output,
-        // with no offset hole (its relaunch pane keeps every byte from offset 0).
-        //
-        // The viewer's `notice` (if any) is appended to the ring FIRST, so it
-        // rides the replay in the one slot where it is safe: after the restored
-        // scrollback and the divider, before the respawned child's first byte.
-        // The viewer's fallback is to inject the same bytes into its own terminal
-        // the moment bring-up finishes, which RACES the child — for the `rerun`
-        // policy that means it can disable the mouse tracking the re-run TUI has
-        // just enabled, i.e. the opposite of what the reset is for. Ordering
-        // against the child's output can only be done by the producer.
-        //
-        // `replayed` deliberately reports whether there was a real SNAPSHOT,
-        // sampled BEFORE this append, so a notice on an otherwise-empty ring
-        // doesn't make the viewer suppress its own divider.
-        //
-        // `replay_from` (T1793) is a viewer that is still SHOWING this session up
-        // to that offset — an in-place respawn — so only what lies beyond it is
-        // replayed, and it draws its own boundary, so no divider is appended.
-        const had_snapshot = rs.ring.len > 0 and req.replay_from == null;
-        // T1264: place the divider BEFORE the notice and before the replay copy.
-        // The reboot path (agent restarted, ring preloaded from disk) already has
-        // one and `appendRestartDivider` leaves it alone; a tombstone relaunched
-        // under a still-running agent never had one, and the viewer suppresses its
-        // own whenever anything was replayed (`replayed` below) — so on that path
-        // the boundary between the dead session's output and the respawned child's
-        // was simply missing. Only the producer can put it in the right place:
-        // the viewer's inject is synchronous and would land ahead of the replay.
-        if (req.replay_from == null) session.SessionStore.appendRestartDivider(rs);
-        if (req.notice) |notice| {
-            if (notice.len > 0) {
-                // Same append+advance the reboot divider does in
-                // `preloadRingSnapshot`: `out_offset` must move with the ring or
-                // the child's first output would claim these offsets too.
-                const text = notice[0..@min(notice.len, protocol.Relaunch.max_notice_bytes)];
-                rs.ring.append(rs.out_offset.value, text);
-                rs.out_offset.value +%= text.len;
-                rs.last_snapshot_offset = rs.out_offset.value;
-            }
-        }
-        const tail = rs.ring.tailOffset();
-        const replay_lo = if (req.replay_from) |from|
-            @min(@max(from, rs.ring.base_offset), tail)
-        else
-            rs.ring.base_offset;
-        const replay_len: usize = @intCast(tail - replay_lo);
-        var replay_buf: ?[]u8 = null;
-        var replay_n: usize = 0;
-        if (replay_len > 0) {
-            // Sliced straight into the DATA frame it goes out in (T3017).
-            if (self.allocDataPayload(replay_len)) |rb| {
-                replay_buf = rb;
-                replay_n = rs.ring.slice(replay_lo, tail, dataPayloadBody(rb)) orelse 0;
-            } else |_| {}
-        }
-        // The replay (restored history + divider + notice) is what this pane now
-        // SHOWS above the fresh shell, so the session's emulator must hold it too —
-        // it is where the next checkpoint's history comes from, and a second
-        // reboot must not forget everything from before the first. Fed at the
-        // relaunch geometry, before the child's first byte, exactly like a viewer.
-        rs.setGeometry(req.rows, req.cols);
-        if (replay_buf) |rb| rs.feedEmulator(dataPayloadBody(rb)[0..replay_n]);
-        if (replay_buf) |rb| self.alloc.free(rb);
-        // Replay the preloaded scrollback + divider through the bounded
-        // catch-up path (T3028, PA-I14): it counts against the DATA queue's
-        // room, goes out in order before any live child output (live output
-        // waits while `sent_offset` is behind), and whatever does not fit now
-        // follows as the writer drains instead of growing the queue past its
-        // bound. Done under the store lock, before the child's reader exists.
-        rs.sent_offset = replay_lo;
-        self.catchUpLocked(rs);
         self.store.mutex.unlock();
-
-        // Arm the durability gate before the reader exists, exactly as the OPEN
-        // path does (T911) — a relaunched session gets a brand-new holder, and
-        // its first seconds of output are as worth keeping as any other's.
-        if (self.store.rings_dir != null and self.store.durable_ack) child.releaseTo(0);
-
-        // Start the real child's reader routing output to the STORE sink on our
-        // channel (done after unlock — the sink takes the store lock).
-        child.attach(self.store, session.SessionStore.onChildOutputTrampoline, channel);
-
         self.sendJson(.relaunched, channel, protocol.Relaunched{
             .session_id = id_copy,
             .ok = true,
             .pid = pid,
             .found = true,
-            // Tell the client we already replayed scrollback + the divider so it
-            // suppresses its own snapshot-less divider (no double marker). This
-            // means a real SNAPSHOT, sampled BEFORE any `notice` was appended —
-            // a notice on an otherwise-empty ring must not read as scrollback.
-            .replayed = had_snapshot and replay_len > 0,
-            // Width the replayed bytes were drawn at (0 when unknown) so the client
-            // can replay at that width then reflow — see Relaunched.replay_cols.
-            .replay_cols = if (had_snapshot and replay_len > 0) replay_cols else 0,
-            .replay_rows = if (had_snapshot and replay_len > 0) replay_rows else 0,
-            // Where the respawned child's own output starts (T1264). The whole
-            // `[replay_lo, tail)` span is delivered by the catch-up above, now
-            // or as the writer drains (T3028), so it is the span's length that
-            // counts here, not what the emulator copy managed to slice. Unlike
-            // `replayed` this counts EVERYTHING queued ahead of it — divider and
-            // notice included — because it is a stream position, not a claim
-            // about scrollback.
-            .replay_bytes = replay_lo + replay_len,
             .tty = tty_copy,
         }) catch {};
-
-        // The alive set changed (a tombstone became alive) — refresh the on-disk
-        // metadata so a subsequent restart re-materializes it.
-        self.store.persistMeta();
-        // A tombstone became alive again.
-        self.markRosterDirty();
+        return;
     }
 
-    fn handlePing(self: *Server, payload: []const u8) void {
-        // Echo the PING payload back verbatim as PONG (carries the client's
-        // timestamp for RTT, §6.4). Payload is opaque to the agent.
-        self.enqueue(.control, .pong, protocol.control_channel, payload) catch {};
-    }
-
-    fn handleFlow(self: *Server, payload: []const u8) void {
-        const flow = protocol.Flow.decode(payload) catch return;
-        self.store.mutex.lock();
-        defer self.store.mutex.unlock();
-        const s = self.store.table.getByChannel(flow.channel) orelse return;
-        // OWNERSHIP GUARD (same rule as handleDetach): only the bridge-owning
-        // connection may pause/resume the session's streaming — a stale FLOW
-        // from a superseded connection must not wedge (or spuriously resume)
-        // the new owner's stream.
-        if (s.bridge_ctx != @as(?*anyopaque, self)) return;
-        switch (flow.op) {
-            .pause => s.streaming = false,
-            .@"resume" => {
-                s.streaming = true;
-                self.catchUpLocked(s);
-            },
-            .credit => {}, // v2; ignored in v1
-        }
-    }
-
-    /// Send the bound viewer everything the session produced while its stream
-    /// was paused — `(sent_offset, out_offset]`, straight from the ring — so a
-    /// resume picks up exactly where delivery stopped. Caller holds the store
-    /// lock, which is what orders this DATA before any live output (the live
-    /// path frames under the same lock).
-    ///
-    /// Without it a pause LOST that output for good: the bytes were ringed but
-    /// never framed, and the next DATA the viewer saw started later in the
-    /// stream. Claude Code draws with relative cursor motion, so a viewer that
-    /// missed even one frame put every later redraw on the wrong rows — garbled
-    /// and duplicated text — or, when the burst was the last thing printed (a
-    /// restored shell's first prompt), showed nothing at all.
-    ///
-    /// If the ring already evicted part of the gap (more than its capacity was
-    /// printed during the pause), say so with the same marker an attach gap-fill
-    /// uses, then send what is left.
-    ///
-    /// The gap goes out in `catch_up_chunk` pieces and only while the queue
-    /// has room (`data_queue_high_water`). If it runs out of room the session
-    /// stays behind and the connection is marked backlogged; the writer
-    /// calls back in (`catchUpBacklog`) when it has written some of the
-    /// queue. `sent_offset` advances with each piece, so the next call
-    /// carries on where this one stopped.
-    ///
-    /// ONE piece per call (T3148, PA-I21). The caller holds the store lock,
-    /// which every session's output append waits on, and a pass that refilled
-    /// the whole 4 MiB room held it for 64 allocations and block copies. Now a
-    /// call frames at most `catch_up_chunk` bytes and, when more is owed,
-    /// marks the connection backlogged: the writer comes back through
-    /// `catchUpBacklog` (which re-takes the lock per piece) after writing what
-    /// is queued. Order is unchanged - live output is framed only when
-    /// `sent_offset` has reached it (`SessionStore.onChildOutput`), so the
-    /// gaps between lock holds can only nudge the backlog, never jump it.
-    /// Every caller binds the session first (`bindLocked`: bound, streaming,
-    /// in `bound_channels`), which is exactly what `catchUpBacklog` serves.
-    fn catchUpLocked(self: *Server, s: *session.Session) void {
-        const end = s.out_offset.value;
-        if (s.sent_offset >= end) return;
-        const base = s.ring.base_offset;
-        if (s.sent_offset < base) {
-            var marker_buf: [96]u8 = undefined;
-            const marker = std.fmt.bufPrint(
-                &marker_buf,
-                "\r\n[ghoztty: {d} bytes of output lost while paused]\r\n",
-                .{base - s.sent_offset},
-            ) catch "";
-            if (marker.len > 0) self.sendData(s.channel, s.sent_offset, marker) catch {};
-            // Said once: the rest of the gap is in the ring.
-            s.sent_offset = base;
-        }
-
-        if (s.sent_offset >= end) return;
-        const from = s.sent_offset;
-        const want: usize = @intCast(@min(end - from, catch_up_chunk));
-        if (!self.dataQueueHasRoom(want)) {
-            self.noteBacklog();
-            return;
-        }
-        // The piece is sliced straight into the frame it goes out in (T3017).
-        // A failed allocation is retried on the next resume or output.
-        const buf = self.allocDataPayload(want) catch return;
-        const n = s.ring.slice(from, from + want, dataPayloadBody(buf)) orelse 0;
-        if (n == 0) {
-            self.alloc.free(buf);
-            return;
-        }
-        self.enqueueDataPayload(.data, s.channel, from, buf, n) catch return;
-        s.sent_offset = from + n;
-        // More owed: the writer carries on after this lock hold (T3148).
-        if (s.sent_offset < end) self.noteBacklog();
-    }
-
-    /// Catch up every session bound to this connection that is behind and
-    /// streaming. Called by the writer thread after it has written a batch,
-    /// when some session was refused room (`bridgeData`) or a catch-up ran
-    /// out of it. Takes the store lock, then (in `sendData`) the write lock
-    /// — the same order as the live path. One piece per session per call
-    /// (`catchUpLocked`, T3148): a session still behind re-marks the backlog,
-    /// so the writer writes that piece and comes straight back, and the store
-    /// lock is free between pieces for every other session's output.
-    fn catchUpBacklog(self: *Server) void {
-        self.store.mutex.lock();
-        defer self.store.mutex.unlock();
-        for (self.bound_channels.items) |ch| {
-            const s = self.store.table.getByChannel(ch) orelse continue;
-            if (s.bridge_ctx != @as(?*anyopaque, self)) continue;
-            if (!s.bound or !s.streaming) continue;
-            self.catchUpLocked(s);
-        }
-    }
-
-    // --- Host metrics push (§9.3) --------------------------------------------
-
-    /// `METRICS_SUB`: record the requested interval and lazily spawn the pump thread
-    /// (one per connection). A re-subscription just updates the interval; the running
-    /// pump picks it up on its next loop. A malformed payload is ignored (untrusted).
-    fn handleMetricsSub(self: *Server, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.MetricsSub, self.alloc, payload) catch return;
-        defer parsed.deinit();
-        // Clamp to a sane floor so a hostile/zero interval can't busy-spin the pump.
-        const interval = @max(parsed.value.interval_ms, 50);
-
-        // The spawn and the handle assignment happen UNDER the mutex, together
-        // with the stop flag they pair with. Assigning outside it (as this used
-        // to) let `stopMetricsPump` read a still-null handle, skip the join, and
-        // leave a pump running past the Server's death — see `pumps_closed`.
-        self.metrics_mutex.lock();
-        defer self.metrics_mutex.unlock();
-        self.metrics_interval_ms = interval;
-        self.metrics_cond.signal(); // wake an existing pump to pick up a new interval
-        if (self.metrics_thread != null) return;
-        if (self.pumps_closed.load(.acquire)) return;
-        self.metrics_stop = false;
-        self.metrics_thread = std.Thread.spawn(thread_stack.config, metricsPumpLoop, .{self}) catch null;
-    }
-
-    /// `METRICS_UNSUB`: stop + join the pump (idempotent).
-    fn handleMetricsUnsub(self: *Server) void {
-        self.stopMetricsPump();
-    }
-
-    /// Signal the pump to stop, wake its timed wait, and join it. Idempotent and
-    /// safe to call with no pump running. Called by `metrics_unsub` and `shutdown`.
-    fn stopMetricsPump(self: *Server) void {
-        self.metrics_mutex.lock();
-        self.metrics_stop = true;
-        self.metrics_interval_ms = 0;
-        self.metrics_cond.signal();
-        // TAKE the handle under the lock: exactly one caller can ever see it, so
-        // two concurrent stops cannot both join the same thread and a concurrent
-        // sub cannot slip a new one in behind us.
-        const t = self.metrics_thread;
-        self.metrics_thread = null;
-        self.metrics_mutex.unlock();
-        if (t) |th| th.join();
-    }
-
-    /// The metrics pump: own a `metrics.Sampler`, and until stopped, sample the host
-    /// and push a `metrics` frame on the control channel, then wait `interval_ms`
-    /// (a timed cond wait so stop wakes us immediately). Exits on stop or `closed`.
-    fn metricsPumpLoop(self: *Server) void {
-        var sampler = metrics.Sampler.init();
-        while (true) {
-            // Snapshot the interval + stop flag under the lock.
-            self.metrics_mutex.lock();
-            if (self.metrics_stop or self.closed) {
-                self.metrics_mutex.unlock();
-                return;
-            }
-            const interval_ms = self.metrics_interval_ms;
-            self.metrics_mutex.unlock();
-
-            const host = sampler.sample();
-            self.sendJson(.metrics, protocol.control_channel, protocol.Metrics{
-                .host = host,
-            }) catch {};
-
-            // Timed wait: wake early if stop is signalled mid-interval.
-            self.metrics_mutex.lock();
-            if (!self.metrics_stop and !self.closed) {
-                self.metrics_cond.timedWait(
-                    &self.metrics_mutex,
-                    @as(u64, interval_ms) * std.time.ns_per_ms,
-                ) catch {};
-            }
-            const stop = self.metrics_stop or self.closed;
-            self.metrics_mutex.unlock();
-            if (stop) return;
-        }
-    }
-
-    // --- Per-session CPU push stream (`session_cpu`) --------------------------
-
-    /// The cadence the agent actually uses for the per-session CPU stream.
-    ///
-    /// The client's `requested_ms` is a HINT, not a mandate. This is a push
-    /// stream precisely so the machine doing the work decides how much work to
-    /// do: the chooser has no idea whether the agent is idle or pinned, and a
-    /// fixed client-side poll would hammer a box exactly when it can least
-    /// afford it.
-    ///
-    /// So: clamp up to a floor (a hostile or zero interval must not busy-spin the
-    /// pump), then stretch under load, then cap. The cap matters as much as the
-    /// backoff — a throttle with no ceiling silently becomes a hang, and the
-    /// client is told the real interval in every frame so it can distinguish a
-    /// slow stream from a dead one.
-    pub fn throttledIntervalMs(requested_ms: u32, host_cpu_pct: f32) u32 {
-        const floor_ms: u32 = 500;
-        const cap_ms: u32 = 10_000;
-        var v: u32 = @max(requested_ms, floor_ms);
-        if (host_cpu_pct >= 85) {
-            v *|= 4;
-        } else if (host_cpu_pct >= 60) {
-            v *|= 2;
-        }
-        return @min(v, cap_ms);
-    }
-
-    /// `SESSION_CPU_SUB`: start (or re-interval) the per-session CPU pump.
-    ///
-    /// The spawn happens UNDER `session_cpu_mutex`, together with the
-    /// `thread == null` test it depends on. Outside the lock, a concurrent
-    /// `stopSessionCpuPump` could read the handle between the test and the
-    /// assignment and either miss the new pump (it outlives the Server) or race
-    /// the store. Spawning while holding the mutex does not deadlock: the new
-    /// thread's first act is to take the same mutex, so it simply waits for the
-    /// unlock below.
-    fn handleSessionCpuSub(self: *Server, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.SessionCpuSub, self.alloc, payload) catch return;
-        defer parsed.deinit();
-
-        // Spawn + assign under the mutex, and never after shutdown latched
-        // `pumps_closed` — same lifetime discipline as the metrics pump.
-        self.session_cpu_mutex.lock();
-        defer self.session_cpu_mutex.unlock();
-        self.session_cpu_interval_ms = parsed.value.interval_ms;
-        self.session_cpu_cond.broadcast(); // wake an existing pump for the new hint
-        if (self.session_cpu_thread != null) return;
-        if (self.pumps_closed.load(.acquire)) return;
-
-        // A fresh pump gets a fresh generation, so any PREDECESSOR still winding
-        // down exits on its own even though `stop` has just gone back to false.
-        self.session_cpu_generation +%= 1;
-        self.session_cpu_stop = false;
-        self.session_cpu_thread = std.Thread.spawn(
-            thread_stack.config,
-            sessionCpuPumpLoop,
-            .{ self, self.session_cpu_generation },
-        ) catch null;
-    }
-
-    /// `SESSION_CPU_UNSUB`: stop + join the pump (idempotent).
-    fn handleSessionCpuUnsub(self: *Server) void {
-        self.stopSessionCpuPump();
-    }
-
-    /// Signal the per-session CPU pump to stop, wake its timed wait, and join it.
-    /// Idempotent and safe with no pump running. Called by `session_cpu_unsub` and
-    /// `shutdown` — the pump MUST NOT outlive the Server.
-    ///
-    /// The handle is TAKEN under the mutex and joined outside it. Both halves
-    /// matter:
-    ///
-    ///   * Taking it under the lock means two concurrent stoppers cannot both see
-    ///     the same non-null handle. `Thread.join` on an already-joined handle
-    ///     returns `EINVAL`, which std maps to `unreachable` — an agent PANIC, in a
-    ///     process whose whole job is to outlive the app. The two stoppers are
-    ///     real and adjacent: `session_cpu_unsub` arrives on the control-reader
-    ///     thread while `shutdown` runs on the serve thread, which is exactly what
-    ///     a client does when it unsubscribes and then drops the connection.
-    ///   * Joining outside the lock is required for progress: the pump takes this
-    ///     same mutex every iteration, so joining while holding it would deadlock.
-    fn stopSessionCpuPump(self: *Server) void {
-        self.session_cpu_mutex.lock();
-        self.session_cpu_stop = true;
-        self.session_cpu_interval_ms = 0;
-        // Retire this generation too, so a pump that somehow misses the `stop`
-        // flag (a re-subscribe flipping it back to false before the old pump has
-        // observed it) still terminates.
-        self.session_cpu_generation +%= 1;
-        const thread = self.session_cpu_thread;
-        self.session_cpu_thread = null;
-        // `broadcast`, not `signal`: during a stop/re-subscribe overlap there can
-        // briefly be two pumps waiting, and waking only one leaves the other
-        // sleeping out its full interval before it notices it must exit.
-        self.session_cpu_cond.broadcast();
-        self.session_cpu_mutex.unlock();
-        if (thread) |t| t.join();
-    }
-
-    /// The per-session CPU pump: sample the process table, roll each session's
-    /// whole subtree up into one number, push a `session_cpu` frame, wait, repeat.
-    ///
-    /// Owns its OWN `ProcSampler`, deliberately. Per-process CPU% is a delta
-    /// against per-pid baselines that each `sample()` REPLACES, so sharing the
-    /// Server's request/reply `proc_sampler` would make this pump and `proc_list`
-    /// silently destroy each other's deltas whenever their timings interleaved —
-    /// the exact bug that made the local activity monitor report 0% for every row.
-    /// `metricsPumpLoop` owns its own `metrics.Sampler` for the same reason.
-    ///
-    /// `generation` is the pump's identity. A stop retires the generation, so a
-    /// pump whose `stop` flag was flipped back to false by a re-subscribe landing
-    /// before it woke still exits — otherwise it would keep pushing frames beside
-    /// its replacement, and the `join` waiting on it would never return.
-    fn sessionCpuPumpLoop(self: *Server, generation: u64) void {
-        var sampler = proc.ProcSampler.init(self.alloc);
-        defer sampler.deinit();
-        var host_sampler = metrics.Sampler.init();
-
-        while (true) {
-            self.session_cpu_mutex.lock();
-            if (self.session_cpu_stop or self.closed or
-                self.session_cpu_generation != generation)
-            {
-                self.session_cpu_mutex.unlock();
-                return;
-            }
-            const requested = self.session_cpu_interval_ms;
-            self.session_cpu_mutex.unlock();
-
-            // How loaded are we? This decides the cadence, so sample it first.
-            const host = host_sampler.sample();
-            const interval_ms = throttledIntervalMs(requested, host.cpu_pct);
-
-            self.pushSessionCpu(&sampler, interval_ms);
-
-            self.session_cpu_mutex.lock();
-            if (!self.session_cpu_stop and !self.closed and
-                self.session_cpu_generation == generation)
-            {
-                self.session_cpu_cond.timedWait(
-                    &self.session_cpu_mutex,
-                    @as(u64, interval_ms) * std.time.ns_per_ms,
-                ) catch {};
-            }
-            const stop = self.session_cpu_stop or self.closed or
-                self.session_cpu_generation != generation;
-            self.session_cpu_mutex.unlock();
-            if (stop) return;
-        }
-    }
-
-    /// One pump iteration: enumerate, roll up per session, send. Split out of the
-    /// loop so every allocation is scoped to a single arena that dies here.
-    fn pushSessionCpu(self: *Server, sampler: *proc.ProcSampler, interval_ms: u32) void {
-        var arena = std.heap.ArenaAllocator.init(self.alloc);
-        defer arena.deinit();
-        const aa = arena.allocator();
-
-        var procs: std.ArrayListUnmanaged(protocol.Proc) = .empty;
-        // The enumeration runs UNLOCKED — it queries the whole machine and touches
-        // no session-store state (same discipline as `handleProcList`).
-        _ = sampler.sample(aa, &procs, 0) catch return;
-
-        // Snapshot session id + root pid under the store lock, copying the ids into
-        // the arena. We must NOT hold the store mutex across the socket write, and
-        // `id_str` lives on a session that could be reaped the moment we let go.
-        var ids: std.ArrayListUnmanaged([]const u8) = .empty;
-        var roots: std.ArrayListUnmanaged(i64) = .empty;
-        {
-            self.store.mutex.lock();
-            defer self.store.mutex.unlock();
-            var it = self.store.table.by_id.valueIterator();
-            while (it.next()) |sp| {
-                const s = sp.*;
-                // A dead session has no tree to roll up; reporting 0 for it would
-                // be indistinguishable from an idle live one.
-                if (!s.alive) continue;
-                const id = aa.dupe(u8, s.id_str[0..]) catch break;
-                ids.append(aa, id) catch break;
-                roots.append(aa, s.pid) catch break;
-            }
-        }
-        // NOTE: an empty roster still sends a frame. Skipping the push would mean
-        // the client cannot tell a live-but-idle stream from a dead one, and — worse
-        // — a client that had sessions and now has none would keep rendering the
-        // last roster forever, because nothing ever told it they went away.
-        const totals = aa.alloc(f32, roots.items.len) catch return;
-        proc.rollUpByRoot(aa, procs.items, roots.items, totals);
-
-        const rows = aa.alloc(protocol.SessionCpuRow, ids.items.len) catch return;
-        for (ids.items, totals, 0..) |id, cpu, i| {
-            rows[i] = .{ .id = id, .cpu_pct = cpu };
-        }
-
-        self.sendJson(.session_cpu, protocol.control_channel, protocol.SessionCpu{
-            .interval_ms = interval_ms,
-            .sessions = rows,
-        }) catch {};
-    }
-
-    // --- Process table (§9.3 process view) -----------------------------------
-
-    /// `PROC_LIST` (§9.3): enumerate the host's processes and reply
-    /// `PROC_SNAPSHOT{ok, host, procs, truncated}` on the SAME request channel (the
-    /// client correlates the reply by request channel, like `GET_CWD`/`CWD`).
-    ///
-    /// Synchronous request/reply — no pump thread. The OS enumeration runs UNLOCKED
-    /// (it touches no session-store state; it queries the whole machine), matching the
-    /// `handleGetCwd` discipline. `host.cpu_pct` here may read 0: a fresh local host
-    /// `Sampler` has no prior tick baseline for a one-shot read — the panel subscribes
-    /// to the live `metrics` stream separately for an accurate host CPU%. The
-    /// per-process `proc_sampler` DOES persist baselines across `proc_list` calls, so
-    /// repeated polls yield real per-process CPU%.
-    ///
-    /// All proc strings are owned by `self.alloc`; we free them (and the list) after
-    /// `sendJson` has encoded the snapshot to JSON. On any error we reply `ok=false`.
-    /// Whether this connection negotiated tunnelled viewers (T2219). The
-    /// replies are new opcodes, which an older peer would read as a fatal
-    /// framing error, so nothing is answered without it.
-    fn viewerFetchNegotiated(self: *Server) bool {
-        return if (self.negotiated) |n| n.viewer_fetch else |_| false;
-    }
-
-    /// `VIEWER_OPEN` (T2219): grant the named file's directory and answer
-    /// `VIEWER_OPENED` on the request channel. Policy: `viewer_grants.zig`.
-    fn handleViewerOpen(self: *Server, channel: u128, payload: []const u8) void {
-        if (!self.viewerFetchNegotiated()) return;
-        var parsed = protocol.parseJson(protocol.ViewerOpen, self.alloc, payload) catch {
-            self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
-                .ok = false,
-                .@"error" = protocol.ViewerError.bad_request,
-            }) catch {};
-            return;
-        };
-        defer parsed.deinit();
-
-        const result = self.viewer_grants.open(parsed.value.path) catch {
-            self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
-                .ok = false,
-                .@"error" = protocol.ViewerError.read_failed,
-            }) catch {};
-            return;
-        };
-        switch (result) {
-            .ok => |o| {
-                defer self.alloc.free(o.name);
-                self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
-                    .ok = true,
-                    .grant = o.grant,
-                    .root = o.root,
-                    .name = o.name,
-                    .size = o.size,
-                }) catch {
-                    // The client never learns the id, so nothing could ever
-                    // close it: drop the grant rather than leak it.
-                    self.viewer_grants.close(o.grant);
-                };
-            },
-            .refused => |why| self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
-                .ok = false,
-                .@"error" = why,
-            }) catch {},
-        }
-    }
-
-    /// `VIEWER_FETCH` (T2219): one piece of a file under a grant, base64'd,
-    /// answered `VIEWER_DATA` on the request channel.
-    fn handleViewerFetch(self: *Server, channel: u128, payload: []const u8) void {
-        if (!self.viewerFetchNegotiated()) return;
-        var parsed = protocol.parseJson(protocol.ViewerFetch, self.alloc, payload) catch {
-            self.sendJson(.viewer_data, channel, protocol.ViewerData{
-                .ok = false,
-                .@"error" = protocol.ViewerError.bad_request,
-            }) catch {};
-            return;
-        };
-        defer parsed.deinit();
-        const req = parsed.value;
-
-        const result = self.viewer_grants.read(req.grant, req.path, req.offset, req.max_len) catch {
-            self.sendJson(.viewer_data, channel, protocol.ViewerData{
-                .ok = false,
-                .@"error" = protocol.ViewerError.read_failed,
-            }) catch {};
-            return;
-        };
-        switch (result) {
-            .ok => |c| {
-                defer self.alloc.free(c.bytes);
-                const enc = std.base64.standard.Encoder;
-                const b64 = self.alloc.alloc(u8, enc.calcSize(c.bytes.len)) catch {
-                    self.sendJson(.viewer_data, channel, protocol.ViewerData{
-                        .ok = false,
-                        .@"error" = protocol.ViewerError.read_failed,
-                    }) catch {};
-                    return;
-                };
-                defer self.alloc.free(b64);
-                _ = enc.encode(b64, c.bytes);
-                self.sendJson(.viewer_data, channel, protocol.ViewerData{
-                    .ok = true,
-                    .size = c.size,
-                    .offset = c.offset,
-                    .data = b64,
-                    .eof = c.eof,
-                }) catch {};
-            },
-            .refused => |why| self.sendJson(.viewer_data, channel, protocol.ViewerData{
-                .ok = false,
-                .@"error" = why,
-            }) catch {},
-        }
-    }
-
-    /// `VIEWER_CLOSE` (T2219): drop a grant. No reply; unknown ids are a no-op.
-    fn handleViewerClose(self: *Server, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.ViewerClose, self.alloc, payload) catch return;
-        defer parsed.deinit();
-        self.viewer_grants.close(parsed.value.grant);
-    }
-
-    /// The tunnel, iff this connection negotiated `web_tunnel` (T2221). Its
-    /// replies are new opcodes - a fatal framing error to an older peer - so
-    /// nothing is answered without it.
-    fn webTunnel(self: *Server) ?*web_tunnel.Tunnel {
-        const ok = if (self.negotiated) |n| n.web_tunnel else |_| false;
-        if (!ok) return null;
-        return if (self.web_tunnel) |*t| t else null;
-    }
-
-    /// The tunnel's workers frame their answers through here (T2221).
-    fn deliverWeb(ctx: *anyopaque, ftype: protocol.FrameType, channel: u128, payload: []u8) void {
-        const self: *Server = @ptrCast(@alignCast(ctx));
-        self.enqueueOwned(.control, ftype, channel, payload) catch {};
-    }
-
-    fn handleProcList(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.ProcList, self.alloc, payload) catch {
-            self.sendJson(.proc_snapshot, channel, protocol.ProcSnapshot{ .ok = false }) catch {};
-            return;
-        };
-        defer parsed.deinit();
-        const limit: u32 = parsed.value.limit orelse 0;
-
-        // A one-shot host sample (no baseline ⇒ cpu_pct may be 0; that's fine).
-        var host_sampler = metrics.Sampler.init();
-        const host = host_sampler.sample();
-
-        var procs: std.ArrayList(protocol.Proc) = .empty;
-        defer {
-            for (procs.items) |p| {
-                self.alloc.free(@constCast(p.name));
-                if (p.user) |u| self.alloc.free(@constCast(u));
-                if (p.cmd) |c| self.alloc.free(@constCast(c));
-                if (p.tty) |t| self.alloc.free(@constCast(t));
-            }
-            procs.deinit(self.alloc);
-        }
-
-        const truncated = self.proc_sampler.sample(self.alloc, &procs, limit) catch {
-            self.sendJson(.proc_snapshot, channel, protocol.ProcSnapshot{ .ok = false, .host = host }) catch {};
-            return;
-        };
-
-        self.sendJson(.proc_snapshot, channel, protocol.ProcSnapshot{
-            .ok = true,
-            .host = host,
-            .procs = procs.items,
-            .truncated = truncated,
-            .agent_pid = currentPid(),
-        }) catch {};
-    }
-
-    /// This agent process's own pid, used by the client as the root of the
-    /// "ghoztty-spawned" descendant tree. Cheap (one syscall); cross-OS.
-    fn currentPid() i64 {
-        if (builtin.os.tag == .windows) {
-            const k32 = struct {
-                extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) std.os.windows.DWORD;
-            };
-            return @intCast(k32.GetCurrentProcessId());
-        }
-        return @intCast(std.c.getpid());
-    }
-
-    /// `PROC_KILL` (§9.3, inc 4): terminate the requested pid and reply
-    /// `PROC_KILL_RESULT{pid, ok, error?}` on the SAME request channel (same-channel
-    /// correlation, like `PROC_LIST`/`GET_CWD`). The OS kill runs UNLOCKED (it
-    /// touches no session-store state). A malformed payload is ignored (untrusted).
-    fn handleProcKill(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.ProcKill, self.alloc, payload) catch return;
-        defer parsed.deinit();
-        const pid = parsed.value.pid;
-
-        const out = proc_control.killProc(pid, parsed.value.signal);
-        self.sendJson(.proc_kill_result, channel, protocol.ProcKillResult{
-            .pid = pid,
-            .ok = out.ok,
-            .@"error" = out.@"error",
-        }) catch {};
-    }
-
-    /// `PROC_SPAWN` (§9.3, inc 5): launch a detached process via the platform shell
-    /// and reply `PROC_SPAWN_RESULT{ok, pid?, error?}` on the request channel. The
-    /// spawn runs UNLOCKED. A malformed payload is ignored (untrusted).
-    fn handleProcSpawn(self: *Server, channel: u128, payload: []const u8) void {
-        var parsed = protocol.parseJson(protocol.ProcSpawn, self.alloc, payload) catch return;
-        defer parsed.deinit();
-
-        // Spawn via the injected spawner (keeps `CommandCore` out of server.zig's
-        // graph — see `proc_spawn.zig`). Runs UNLOCKED (no session-store state).
-        const out = self.spawner.spawnDetached(parsed.value.cmd, parsed.value.cwd);
-        // The Windows path may return an ALLOCATED diagnostic note in `@"error"`
-        // (free_error). `sendJson` encodes synchronously, so free after it returns.
-        defer if (out.free_error) {
-            if (out.@"error") |m| self.alloc.free(@constCast(m));
-        };
-        self.sendJson(.proc_spawn_result, channel, protocol.ProcSpawnResult{
-            .ok = out.ok,
-            .pid = out.pid,
-            .@"error" = out.@"error",
-        }) catch {};
-    }
-
-    // --- Inbound DATA (client keystrokes) ------------------------------------
-
-    /// T1506 input fence: true when ANOTHER connection now holds `s`'s bridge —
-    /// i.e. this one was its viewer and lost it to a newer ATTACH. Input,
-    /// signals and resizes from here are then dropped, so a pane that lost its
-    /// session can no longer type into the shell somebody else is driving. An
-    /// UNBOUND session (`bridge_ctx == null`) is not fenced: nothing changes for
-    /// a write nobody is contesting. Caller holds `store.mutex`.
-    fn takenFromUsLocked(self: *Server, s: *const session.Session) bool {
-        const holder = s.bridge_ctx orelse return false;
-        return holder != @as(*anyopaque, self);
-    }
-
-    fn handleInboundData(self: *Server, frame: protocol.Frame) void {
-        const dp = protocol.DataPayload.decode(frame.payload) catch return;
-
-        // Snapshot the owning session's child handle under the lock, then write
-        // OUTSIDE it. `writeAll` is a blocking PTY/ConPTY input-pipe write that can
-        // stall INDEFINITELY when the pipe is back-pressured or the peer conhost has
-        // wedged. Holding the DAEMON-SCOPED `store.mutex` across it would wedge EVERY
-        // session on this agent — both input (other `handleInboundData`s) AND output
-        // (the child-output sink also takes `store.mutex`) — which is the remote-
-        // window "sits there not responding" bug. A `session.Child` is a value-copy
-        // vtable handle that stays valid until the child is `terminate`d, and CLOSE
-        // only terminates AFTER unlinking under this lock, so the worst case is the
-        // write failing gracefully, never a use-after-free of the table entry. (Same
-        // lock→snapshot→unlock→IO discipline as `handleGetCwd`.)
-        self.store.mutex.lock();
-        const s = self.store.table.getByChannel(frame.channel);
-        const child: ?session.Child = if (s) |sess|
-            (if (sess.alive and !self.takenFromUsLocked(sess)) sess.child else null)
-        else
-            null;
+    if (!s.relaunchable) {
+        // A genuinely-exited tombstone with no relaunch metadata: found but not
+        // relaunchable. The client shows the exited overlay (no auto-relaunch).
         self.store.mutex.unlock();
-
-        // A short/failed write is non-fatal here.
-        if (child) |c| c.writeAll(dp.bytes) catch {};
+        self.sendJson(.relaunched, channel, protocol.Relaunched{
+            .session_id = id_copy,
+            .ok = false,
+            .found = true,
+        }) catch {};
+        return;
     }
-};
+
+    // Snapshot the relaunch inputs into owned buffers so the spawn (unlocked)
+    // can't race a concurrent free of the session's strings.
+    const argv_copy: ?[]u8 = if (s.argv) |a| (self.alloc.dupe(u8, a) catch null) else null;
+    defer if (argv_copy) |a| self.alloc.free(a);
+    const cwd_copy: ?[]u8 = if (s.cwd) |c| (self.alloc.dupe(u8, c) catch null) else null;
+    defer if (cwd_copy) |c| self.alloc.free(c);
+    const pinned = s.pinned;
+    // Refresh the recorded pane (T552) from the RELAUNCH's env, which is the
+    // viewer's live answer to "which pane am I respawning this into". It
+    // normally repeats what the OPEN recorded, since a pane id survives
+    // restore by design — but a session materialized from a `sessions.json`
+    // written by an agent too old to persist the field has none until now,
+    // and this is the moment the viewer supplies it.
+    if (protocol.Open.paneIdOf(req.env)) |pane| s.setPaneId(pane);
+    self.store.mutex.unlock();
+
+    // Phase 2: spawn the child OUTSIDE the lock. Synthesize an OPEN from the
+    // recorded metadata (the recorded argv is treated as the command to run;
+    // null → a plain login shell, the agent resolves its own default $SHELL)
+    // PLUS the respawn-fidelity fields the viewer sent on the RELAUNCH (wp3):
+    // env (GHOZTTY_PANE_ID & co.), TERM, and an explicit shell-integration
+    // argv rewrite. When the viewer supplies argv (a plain interactive shell
+    // with an argv-rewrite) it IS the full invocation, so the recorded
+    // command label must not also run (same exclusivity as an original
+    // OPEN). Older clients send none of these — recorded metadata alone,
+    // the pre-wp3 behavior. `req`'s borrowed slices outlive the synchronous
+    // spawn (parsed is freed at function exit).
+    //
+    // `fresh_shell` (T1793) is the `restore` policy applied in place: the
+    // default shell and never the recorded command, even for a pane that was
+    // opened with one.
+    const open: protocol.Open = .{
+        .command = if (req.argv != null or req.fresh_shell) null else argv_copy,
+        .cwd = cwd_copy,
+        .rows = req.rows,
+        .cols = req.cols,
+        .px_w = req.px_w,
+        .px_h = req.px_h,
+        .pinned = pinned,
+        .env = req.env,
+        .term = req.term orelse "xterm-ghostty",
+        .argv = req.argv,
+    };
+    const spawned = self.spawner.spawn(open) catch {
+        // Spawn failed — the session stays a relaunchable tombstone; report
+        // found-but-not-ok so the client can retry or show the overlay.
+        self.sendJson(.relaunched, channel, protocol.Relaunched{
+            .session_id = id_copy,
+            .ok = false,
+            .found = true,
+        }) catch {};
+        return;
+    };
+
+    // Phase 3: re-lock, re-find (the reaper could have evicted the tombstone
+    // during the spawn), install the fresh child, and revive the session.
+    self.store.mutex.lock();
+    const s2 = self.store.table.getByIdStr(id_copy);
+    if (s2 == null or s2.?.channel != channel or s2.?.alive) {
+        // Gone, re-keyed, or already revived by a racing RELAUNCH — drop the
+        // fresh child OUTSIDE the lock (terminate joins its reader).
+        self.store.mutex.unlock();
+        spawned.child.terminate();
+        self.sendJson(.relaunched, channel, protocol.Relaunched{
+            .session_id = id_copy,
+            .ok = false,
+            .found = s2 != null,
+        }) catch {};
+        return;
+    }
+    const rs = s2.?;
+    // Usually the inert deadChild placeholder, which needs no teardown. A
+    // session whose holder died under this agent (T1771) still carries the
+    // lost holder child, whose handles and reader thread are released
+    // after the unlock below (`terminate` joins, so never under the lock).
+    const replaced = rs.child;
+    defer replaced.terminate();
+    rs.child = spawned.child;
+    rs.pid = spawned.pid;
+    rs.alive = true;
+    rs.relaunchable = false;
+    // Claimed: someone actually resumed this session, so it is not a stale
+    // reboot-floor leftover. Reset the unclaimed-restart allowance
+    // (`session_meta.Record.unclaimed_restarts`) or a session in daily use
+    // could still age out of the file after a couple of restarts.
+    rs.unclaimed_restarts = 0;
+    rs.exit_code = null;
+    // The vanish sweep's strike count described the OLD pid (T1162); a
+    // respawned shell starts it over.
+    rs.vanish_strikes = 0;
+    rs.last_activity_ms = self.clock.now();
+    // The sampled foreground command described the OLD child's world; a
+    // respawned session starts at a fresh prompt, and the sampler will
+    // re-record whatever runs next. Keeping it would let a later restart
+    // notice name a command from two lifetimes ago (T429).
+    rs.setFgCmd(null);
+    // A fresh shell no longer runs the recorded command, so the record must
+    // stop naming it: a later reboot's notice (or a `rerun`) would otherwise
+    // offer a command this session has not run since (T1793).
+    if (req.fresh_shell) {
+        if (rs.argv) |a| rs.alloc.free(a);
+        rs.argv = null;
+    }
+    // Fresh pty ⇒ fresh tty path (wp3); stable stack copy for the
+    // after-unlock reply (`Result.tty` borrows child-owned storage).
+    var tty_buf: [128]u8 = undefined;
+    const tty_copy: ?[]const u8 = if (spawned.tty) |t| blk: {
+        const n = @min(t.len, tty_buf.len);
+        @memcpy(tty_buf[0..n], t[0..n]);
+        break :blk tty_buf[0..n];
+    } else null;
+    rs.setTty(tty_copy);
+    // Bind to THIS connection so live output frames flow to our writer.
+    self.bindLocked(rs);
+    // Same re-attach repaint latch as ATTACH: the client re-asserts geometry
+    // with an authoritative RESIZE right after RELAUNCH; fire one SIGWINCH on
+    // it so a relaunched full-screen program paints against the final size.
+    rs.winch_on_next_resize = true;
+    const pid = rs.pid;
+    // Capture the replayed-scrollback capture geometry under the lock so the
+    // reply (sent after unlock) can tell the viewer what width to replay at.
+    const replay_cols = rs.replay_cols;
+    const replay_rows = rs.replay_rows;
+    const child = rs.child; // value copy of the vtable handle
+
+    // Reboot scrollback (T13, §5.4): a session materialized from disk has its
+    // pre-restart ring snapshot + the restart divider PRELOADED into the ring
+    // (loadPersisted → preloadRingSnapshot), sitting at offsets
+    // `[base, out_offset)`. The fresh child hasn't produced output yet (its
+    // reader is attached below, after the unlock), so `out_offset` still marks
+    // the end of that preloaded content. Copy it now (under the lock, ring
+    // stable) and replay it to the reattaching viewer BEFORE the child's live
+    // output — the client sees pre-restart scrollback → divider → fresh output,
+    // with no offset hole (its relaunch pane keeps every byte from offset 0).
+    //
+    // The viewer's `notice` (if any) is appended to the ring FIRST, so it
+    // rides the replay in the one slot where it is safe: after the restored
+    // scrollback and the divider, before the respawned child's first byte.
+    // The viewer's fallback is to inject the same bytes into its own terminal
+    // the moment bring-up finishes, which RACES the child — for the `rerun`
+    // policy that means it can disable the mouse tracking the re-run TUI has
+    // just enabled, i.e. the opposite of what the reset is for. Ordering
+    // against the child's output can only be done by the producer.
+    //
+    // `replayed` deliberately reports whether there was a real SNAPSHOT,
+    // sampled BEFORE this append, so a notice on an otherwise-empty ring
+    // doesn't make the viewer suppress its own divider.
+    //
+    // `replay_from` (T1793) is a viewer that is still SHOWING this session up
+    // to that offset — an in-place respawn — so only what lies beyond it is
+    // replayed, and it draws its own boundary, so no divider is appended.
+    const had_snapshot = rs.ring.len > 0 and req.replay_from == null;
+    // T1264: place the divider BEFORE the notice and before the replay copy.
+    // The reboot path (agent restarted, ring preloaded from disk) already has
+    // one and `appendRestartDivider` leaves it alone; a tombstone relaunched
+    // under a still-running agent never had one, and the viewer suppresses its
+    // own whenever anything was replayed (`replayed` below) — so on that path
+    // the boundary between the dead session's output and the respawned child's
+    // was simply missing. Only the producer can put it in the right place:
+    // the viewer's inject is synchronous and would land ahead of the replay.
+    if (req.replay_from == null) session.SessionStore.appendRestartDivider(rs);
+    if (req.notice) |notice| {
+        if (notice.len > 0) {
+            // Same append+advance the reboot divider does in
+            // `preloadRingSnapshot`: `out_offset` must move with the ring or
+            // the child's first output would claim these offsets too.
+            const text = notice[0..@min(notice.len, protocol.Relaunch.max_notice_bytes)];
+            rs.ring.append(rs.out_offset.value, text);
+            rs.out_offset.value +%= text.len;
+            rs.last_snapshot_offset = rs.out_offset.value;
+        }
+    }
+    const tail = rs.ring.tailOffset();
+    const replay_lo = if (req.replay_from) |from|
+        @min(@max(from, rs.ring.base_offset), tail)
+    else
+        rs.ring.base_offset;
+    const replay_len: usize = @intCast(tail - replay_lo);
+    var replay_buf: ?[]u8 = null;
+    var replay_n: usize = 0;
+    if (replay_len > 0) {
+        // Sliced straight into the DATA frame it goes out in (T3017).
+        if (self.allocDataPayload(replay_len)) |rb| {
+            replay_buf = rb;
+            replay_n = rs.ring.slice(replay_lo, tail, dataPayloadBody(rb)) orelse 0;
+        } else |_| {}
+    }
+    // The replay (restored history + divider + notice) is what this pane now
+    // SHOWS above the fresh shell, so the session's emulator must hold it too —
+    // it is where the next checkpoint's history comes from, and a second
+    // reboot must not forget everything from before the first. Fed at the
+    // relaunch geometry, before the child's first byte, exactly like a viewer.
+    rs.setGeometry(req.rows, req.cols);
+    if (replay_buf) |rb| rs.feedEmulator(dataPayloadBody(rb)[0..replay_n]);
+    if (replay_buf) |rb| self.alloc.free(rb);
+    // Replay the preloaded scrollback + divider through the bounded
+    // catch-up path (T3028, PA-I14): it counts against the DATA queue's
+    // room, goes out in order before any live child output (live output
+    // waits while `sent_offset` is behind), and whatever does not fit now
+    // follows as the writer drains instead of growing the queue past its
+    // bound. Done under the store lock, before the child's reader exists.
+    rs.sent_offset = replay_lo;
+    self.catchUpLocked(rs);
+    self.store.mutex.unlock();
+
+    // Arm the durability gate before the reader exists, exactly as the OPEN
+    // path does (T911) — a relaunched session gets a brand-new holder, and
+    // its first seconds of output are as worth keeping as any other's.
+    if (self.store.rings_dir != null and self.store.durable_ack) child.releaseTo(0);
+
+    // Start the real child's reader routing output to the STORE sink on our
+    // channel (done after unlock — the sink takes the store lock).
+    child.attach(self.store, session.SessionStore.onChildOutputTrampoline, channel);
+
+    self.sendJson(.relaunched, channel, protocol.Relaunched{
+        .session_id = id_copy,
+        .ok = true,
+        .pid = pid,
+        .found = true,
+        // Tell the client we already replayed scrollback + the divider so it
+        // suppresses its own snapshot-less divider (no double marker). This
+        // means a real SNAPSHOT, sampled BEFORE any `notice` was appended —
+        // a notice on an otherwise-empty ring must not read as scrollback.
+        .replayed = had_snapshot and replay_len > 0,
+        // Width the replayed bytes were drawn at (0 when unknown) so the client
+        // can replay at that width then reflow — see Relaunched.replay_cols.
+        .replay_cols = if (had_snapshot and replay_len > 0) replay_cols else 0,
+        .replay_rows = if (had_snapshot and replay_len > 0) replay_rows else 0,
+        // Where the respawned child's own output starts (T1264). The whole
+        // `[replay_lo, tail)` span is delivered by the catch-up above, now
+        // or as the writer drains (T3028), so it is the span's length that
+        // counts here, not what the emulator copy managed to slice. Unlike
+        // `replayed` this counts EVERYTHING queued ahead of it — divider and
+        // notice included — because it is a stream position, not a claim
+        // about scrollback.
+        .replay_bytes = replay_lo + replay_len,
+        .tty = tty_copy,
+    }) catch {};
+
+    // The alive set changed (a tombstone became alive) — refresh the on-disk
+    // metadata so a subsequent restart re-materializes it.
+    self.store.persistMeta();
+    // A tombstone became alive again.
+    self.markRosterDirty();
+}
+
+fn handlePing(self: *Server, payload: []const u8) void {
+    // Echo the PING payload back verbatim as PONG (carries the client's
+    // timestamp for RTT, §6.4). Payload is opaque to the agent.
+    self.enqueue(.control, .pong, protocol.control_channel, payload) catch {};
+}
+
+fn handleFlow(self: *Server, payload: []const u8) void {
+    const flow = protocol.Flow.decode(payload) catch return;
+    self.store.mutex.lock();
+    defer self.store.mutex.unlock();
+    const s = self.store.table.getByChannel(flow.channel) orelse return;
+    // OWNERSHIP GUARD (same rule as handleDetach): only the bridge-owning
+    // connection may pause/resume the session's streaming — a stale FLOW
+    // from a superseded connection must not wedge (or spuriously resume)
+    // the new owner's stream.
+    if (s.bridge_ctx != @as(?*anyopaque, self)) return;
+    switch (flow.op) {
+        .pause => s.streaming = false,
+        .@"resume" => {
+            s.streaming = true;
+            self.catchUpLocked(s);
+        },
+        .credit => {}, // v2; ignored in v1
+    }
+}
+
+/// Send the bound viewer everything the session produced while its stream
+/// was paused — `(sent_offset, out_offset]`, straight from the ring — so a
+/// resume picks up exactly where delivery stopped. Caller holds the store
+/// lock, which is what orders this DATA before any live output (the live
+/// path frames under the same lock).
+///
+/// Without it a pause LOST that output for good: the bytes were ringed but
+/// never framed, and the next DATA the viewer saw started later in the
+/// stream. Claude Code draws with relative cursor motion, so a viewer that
+/// missed even one frame put every later redraw on the wrong rows — garbled
+/// and duplicated text — or, when the burst was the last thing printed (a
+/// restored shell's first prompt), showed nothing at all.
+///
+/// If the ring already evicted part of the gap (more than its capacity was
+/// printed during the pause), say so with the same marker an attach gap-fill
+/// uses, then send what is left.
+///
+/// The gap goes out in `catch_up_chunk` pieces and only while the queue
+/// has room (`data_queue_high_water`). If it runs out of room the session
+/// stays behind and the connection is marked backlogged; the writer
+/// calls back in (`catchUpBacklog`) when it has written some of the
+/// queue. `sent_offset` advances with each piece, so the next call
+/// carries on where this one stopped.
+///
+/// ONE piece per call (T3148, PA-I21). The caller holds the store lock,
+/// which every session's output append waits on, and a pass that refilled
+/// the whole 4 MiB room held it for 64 allocations and block copies. Now a
+/// call frames at most `catch_up_chunk` bytes and, when more is owed,
+/// marks the connection backlogged: the writer comes back through
+/// `catchUpBacklog` (which re-takes the lock per piece) after writing what
+/// is queued. Order is unchanged - live output is framed only when
+/// `sent_offset` has reached it (`SessionStore.onChildOutput`), so the
+/// gaps between lock holds can only nudge the backlog, never jump it.
+/// Every caller binds the session first (`bindLocked`: bound, streaming,
+/// in `bound_channels`), which is exactly what `catchUpBacklog` serves.
+fn catchUpLocked(self: *Server, s: *session.Session) void {
+    const end = s.out_offset.value;
+    if (s.sent_offset >= end) return;
+    const base = s.ring.base_offset;
+    if (s.sent_offset < base) {
+        var marker_buf: [96]u8 = undefined;
+        const marker = std.fmt.bufPrint(
+            &marker_buf,
+            "\r\n[ghoztty: {d} bytes of output lost while paused]\r\n",
+            .{base - s.sent_offset},
+        ) catch "";
+        if (marker.len > 0) self.sendData(s.channel, s.sent_offset, marker) catch {};
+        // Said once: the rest of the gap is in the ring.
+        s.sent_offset = base;
+    }
+
+    if (s.sent_offset >= end) return;
+    const from = s.sent_offset;
+    const want: usize = @intCast(@min(end - from, catch_up_chunk));
+    if (!self.dataQueueHasRoom(want)) {
+        self.noteBacklog();
+        return;
+    }
+    // The piece is sliced straight into the frame it goes out in (T3017).
+    // A failed allocation is retried on the next resume or output.
+    const buf = self.allocDataPayload(want) catch return;
+    const n = s.ring.slice(from, from + want, dataPayloadBody(buf)) orelse 0;
+    if (n == 0) {
+        self.alloc.free(buf);
+        return;
+    }
+    self.enqueueDataPayload(.data, s.channel, from, buf, n) catch return;
+    s.sent_offset = from + n;
+    // More owed: the writer carries on after this lock hold (T3148).
+    if (s.sent_offset < end) self.noteBacklog();
+}
+
+/// Catch up every session bound to this connection that is behind and
+/// streaming. Called by the writer thread after it has written a batch,
+/// when some session was refused room (`bridgeData`) or a catch-up ran
+/// out of it. Takes the store lock, then (in `sendData`) the write lock
+/// — the same order as the live path. One piece per session per call
+/// (`catchUpLocked`, T3148): a session still behind re-marks the backlog,
+/// so the writer writes that piece and comes straight back, and the store
+/// lock is free between pieces for every other session's output.
+fn catchUpBacklog(self: *Server) void {
+    self.store.mutex.lock();
+    defer self.store.mutex.unlock();
+    for (self.bound_channels.items) |ch| {
+        const s = self.store.table.getByChannel(ch) orelse continue;
+        if (s.bridge_ctx != @as(?*anyopaque, self)) continue;
+        if (!s.bound or !s.streaming) continue;
+        self.catchUpLocked(s);
+    }
+}
+
+// --- Host metrics push (§9.3) --------------------------------------------
+
+/// `METRICS_SUB`: record the requested interval and lazily spawn the pump thread
+/// (one per connection). A re-subscription just updates the interval; the running
+/// pump picks it up on its next loop. A malformed payload is ignored (untrusted).
+fn handleMetricsSub(self: *Server, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.MetricsSub, self.alloc, payload) catch return;
+    defer parsed.deinit();
+    // Clamp to a sane floor so a hostile/zero interval can't busy-spin the pump.
+    const interval = @max(parsed.value.interval_ms, 50);
+
+    // The spawn and the handle assignment happen UNDER the mutex, together
+    // with the stop flag they pair with. Assigning outside it (as this used
+    // to) let `stopMetricsPump` read a still-null handle, skip the join, and
+    // leave a pump running past the Server's death — see `pumps_closed`.
+    self.metrics_mutex.lock();
+    defer self.metrics_mutex.unlock();
+    self.metrics_interval_ms = interval;
+    self.metrics_cond.signal(); // wake an existing pump to pick up a new interval
+    if (self.metrics_thread != null) return;
+    if (self.pumps_closed.load(.acquire)) return;
+    self.metrics_stop = false;
+    self.metrics_thread = std.Thread.spawn(thread_stack.config, metricsPumpLoop, .{self}) catch null;
+}
+
+/// `METRICS_UNSUB`: stop + join the pump (idempotent).
+fn handleMetricsUnsub(self: *Server) void {
+    self.stopMetricsPump();
+}
+
+/// Signal the pump to stop, wake its timed wait, and join it. Idempotent and
+/// safe to call with no pump running. Called by `metrics_unsub` and `shutdown`.
+fn stopMetricsPump(self: *Server) void {
+    self.metrics_mutex.lock();
+    self.metrics_stop = true;
+    self.metrics_interval_ms = 0;
+    self.metrics_cond.signal();
+    // TAKE the handle under the lock: exactly one caller can ever see it, so
+    // two concurrent stops cannot both join the same thread and a concurrent
+    // sub cannot slip a new one in behind us.
+    const t = self.metrics_thread;
+    self.metrics_thread = null;
+    self.metrics_mutex.unlock();
+    if (t) |th| th.join();
+}
+
+/// The metrics pump: own a `metrics.Sampler`, and until stopped, sample the host
+/// and push a `metrics` frame on the control channel, then wait `interval_ms`
+/// (a timed cond wait so stop wakes us immediately). Exits on stop or `closed`.
+fn metricsPumpLoop(self: *Server) void {
+    var sampler = metrics.Sampler.init();
+    while (true) {
+        // Snapshot the interval + stop flag under the lock.
+        self.metrics_mutex.lock();
+        if (self.metrics_stop or self.closed) {
+            self.metrics_mutex.unlock();
+            return;
+        }
+        const interval_ms = self.metrics_interval_ms;
+        self.metrics_mutex.unlock();
+
+        const host = sampler.sample();
+        self.sendJson(.metrics, protocol.control_channel, protocol.Metrics{
+            .host = host,
+        }) catch {};
+
+        // Timed wait: wake early if stop is signalled mid-interval.
+        self.metrics_mutex.lock();
+        if (!self.metrics_stop and !self.closed) {
+            self.metrics_cond.timedWait(
+                &self.metrics_mutex,
+                @as(u64, interval_ms) * std.time.ns_per_ms,
+            ) catch {};
+        }
+        const stop = self.metrics_stop or self.closed;
+        self.metrics_mutex.unlock();
+        if (stop) return;
+    }
+}
+
+// --- Per-session CPU push stream (`session_cpu`) --------------------------
+
+/// The cadence the agent actually uses for the per-session CPU stream.
+///
+/// The client's `requested_ms` is a HINT, not a mandate. This is a push
+/// stream precisely so the machine doing the work decides how much work to
+/// do: the chooser has no idea whether the agent is idle or pinned, and a
+/// fixed client-side poll would hammer a box exactly when it can least
+/// afford it.
+///
+/// So: clamp up to a floor (a hostile or zero interval must not busy-spin the
+/// pump), then stretch under load, then cap. The cap matters as much as the
+/// backoff — a throttle with no ceiling silently becomes a hang, and the
+/// client is told the real interval in every frame so it can distinguish a
+/// slow stream from a dead one.
+pub fn throttledIntervalMs(requested_ms: u32, host_cpu_pct: f32) u32 {
+    const floor_ms: u32 = 500;
+    const cap_ms: u32 = 10_000;
+    var v: u32 = @max(requested_ms, floor_ms);
+    if (host_cpu_pct >= 85) {
+        v *|= 4;
+    } else if (host_cpu_pct >= 60) {
+        v *|= 2;
+    }
+    return @min(v, cap_ms);
+}
+
+/// `SESSION_CPU_SUB`: start (or re-interval) the per-session CPU pump.
+///
+/// The spawn happens UNDER `session_cpu_mutex`, together with the
+/// `thread == null` test it depends on. Outside the lock, a concurrent
+/// `stopSessionCpuPump` could read the handle between the test and the
+/// assignment and either miss the new pump (it outlives the Server) or race
+/// the store. Spawning while holding the mutex does not deadlock: the new
+/// thread's first act is to take the same mutex, so it simply waits for the
+/// unlock below.
+fn handleSessionCpuSub(self: *Server, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.SessionCpuSub, self.alloc, payload) catch return;
+    defer parsed.deinit();
+
+    // Spawn + assign under the mutex, and never after shutdown latched
+    // `pumps_closed` — same lifetime discipline as the metrics pump.
+    self.session_cpu_mutex.lock();
+    defer self.session_cpu_mutex.unlock();
+    self.session_cpu_interval_ms = parsed.value.interval_ms;
+    self.session_cpu_cond.broadcast(); // wake an existing pump for the new hint
+    if (self.session_cpu_thread != null) return;
+    if (self.pumps_closed.load(.acquire)) return;
+
+    // A fresh pump gets a fresh generation, so any PREDECESSOR still winding
+    // down exits on its own even though `stop` has just gone back to false.
+    self.session_cpu_generation +%= 1;
+    self.session_cpu_stop = false;
+    self.session_cpu_thread = std.Thread.spawn(
+        thread_stack.config,
+        sessionCpuPumpLoop,
+        .{ self, self.session_cpu_generation },
+    ) catch null;
+}
+
+/// `SESSION_CPU_UNSUB`: stop + join the pump (idempotent).
+fn handleSessionCpuUnsub(self: *Server) void {
+    self.stopSessionCpuPump();
+}
+
+/// Signal the per-session CPU pump to stop, wake its timed wait, and join it.
+/// Idempotent and safe with no pump running. Called by `session_cpu_unsub` and
+/// `shutdown` — the pump MUST NOT outlive the Server.
+///
+/// The handle is TAKEN under the mutex and joined outside it. Both halves
+/// matter:
+///
+///   * Taking it under the lock means two concurrent stoppers cannot both see
+///     the same non-null handle. `Thread.join` on an already-joined handle
+///     returns `EINVAL`, which std maps to `unreachable` — an agent PANIC, in a
+///     process whose whole job is to outlive the app. The two stoppers are
+///     real and adjacent: `session_cpu_unsub` arrives on the control-reader
+///     thread while `shutdown` runs on the serve thread, which is exactly what
+///     a client does when it unsubscribes and then drops the connection.
+///   * Joining outside the lock is required for progress: the pump takes this
+///     same mutex every iteration, so joining while holding it would deadlock.
+fn stopSessionCpuPump(self: *Server) void {
+    self.session_cpu_mutex.lock();
+    self.session_cpu_stop = true;
+    self.session_cpu_interval_ms = 0;
+    // Retire this generation too, so a pump that somehow misses the `stop`
+    // flag (a re-subscribe flipping it back to false before the old pump has
+    // observed it) still terminates.
+    self.session_cpu_generation +%= 1;
+    const thread = self.session_cpu_thread;
+    self.session_cpu_thread = null;
+    // `broadcast`, not `signal`: during a stop/re-subscribe overlap there can
+    // briefly be two pumps waiting, and waking only one leaves the other
+    // sleeping out its full interval before it notices it must exit.
+    self.session_cpu_cond.broadcast();
+    self.session_cpu_mutex.unlock();
+    if (thread) |t| t.join();
+}
+
+/// The per-session CPU pump: sample the process table, roll each session's
+/// whole subtree up into one number, push a `session_cpu` frame, wait, repeat.
+///
+/// Owns its OWN `ProcSampler`, deliberately. Per-process CPU% is a delta
+/// against per-pid baselines that each `sample()` REPLACES, so sharing the
+/// Server's request/reply `proc_sampler` would make this pump and `proc_list`
+/// silently destroy each other's deltas whenever their timings interleaved —
+/// the exact bug that made the local activity monitor report 0% for every row.
+/// `metricsPumpLoop` owns its own `metrics.Sampler` for the same reason.
+///
+/// `generation` is the pump's identity. A stop retires the generation, so a
+/// pump whose `stop` flag was flipped back to false by a re-subscribe landing
+/// before it woke still exits — otherwise it would keep pushing frames beside
+/// its replacement, and the `join` waiting on it would never return.
+fn sessionCpuPumpLoop(self: *Server, generation: u64) void {
+    var sampler = proc.ProcSampler.init(self.alloc);
+    defer sampler.deinit();
+    var host_sampler = metrics.Sampler.init();
+
+    while (true) {
+        self.session_cpu_mutex.lock();
+        if (self.session_cpu_stop or self.closed or
+            self.session_cpu_generation != generation)
+        {
+            self.session_cpu_mutex.unlock();
+            return;
+        }
+        const requested = self.session_cpu_interval_ms;
+        self.session_cpu_mutex.unlock();
+
+        // How loaded are we? This decides the cadence, so sample it first.
+        const host = host_sampler.sample();
+        const interval_ms = throttledIntervalMs(requested, host.cpu_pct);
+
+        self.pushSessionCpu(&sampler, interval_ms);
+
+        self.session_cpu_mutex.lock();
+        if (!self.session_cpu_stop and !self.closed and
+            self.session_cpu_generation == generation)
+        {
+            self.session_cpu_cond.timedWait(
+                &self.session_cpu_mutex,
+                @as(u64, interval_ms) * std.time.ns_per_ms,
+            ) catch {};
+        }
+        const stop = self.session_cpu_stop or self.closed or
+            self.session_cpu_generation != generation;
+        self.session_cpu_mutex.unlock();
+        if (stop) return;
+    }
+}
+
+/// One pump iteration: enumerate, roll up per session, send. Split out of the
+/// loop so every allocation is scoped to a single arena that dies here.
+fn pushSessionCpu(self: *Server, sampler: *proc.ProcSampler, interval_ms: u32) void {
+    var arena = std.heap.ArenaAllocator.init(self.alloc);
+    defer arena.deinit();
+    const aa = arena.allocator();
+
+    var procs: std.ArrayListUnmanaged(protocol.Proc) = .empty;
+    // The enumeration runs UNLOCKED — it queries the whole machine and touches
+    // no session-store state (same discipline as `handleProcList`).
+    _ = sampler.sample(aa, &procs, 0) catch return;
+
+    // Snapshot session id + root pid under the store lock, copying the ids into
+    // the arena. We must NOT hold the store mutex across the socket write, and
+    // `id_str` lives on a session that could be reaped the moment we let go.
+    var ids: std.ArrayListUnmanaged([]const u8) = .empty;
+    var roots: std.ArrayListUnmanaged(i64) = .empty;
+    {
+        self.store.mutex.lock();
+        defer self.store.mutex.unlock();
+        var it = self.store.table.by_id.valueIterator();
+        while (it.next()) |sp| {
+            const s = sp.*;
+            // A dead session has no tree to roll up; reporting 0 for it would
+            // be indistinguishable from an idle live one.
+            if (!s.alive) continue;
+            const id = aa.dupe(u8, s.id_str[0..]) catch break;
+            ids.append(aa, id) catch break;
+            roots.append(aa, s.pid) catch break;
+        }
+    }
+    // NOTE: an empty roster still sends a frame. Skipping the push would mean
+    // the client cannot tell a live-but-idle stream from a dead one, and — worse
+    // — a client that had sessions and now has none would keep rendering the
+    // last roster forever, because nothing ever told it they went away.
+    const totals = aa.alloc(f32, roots.items.len) catch return;
+    proc.rollUpByRoot(aa, procs.items, roots.items, totals);
+
+    const rows = aa.alloc(protocol.SessionCpuRow, ids.items.len) catch return;
+    for (ids.items, totals, 0..) |id, cpu, i| {
+        rows[i] = .{ .id = id, .cpu_pct = cpu };
+    }
+
+    self.sendJson(.session_cpu, protocol.control_channel, protocol.SessionCpu{
+        .interval_ms = interval_ms,
+        .sessions = rows,
+    }) catch {};
+}
+
+// --- Process table (§9.3 process view) -----------------------------------
+
+/// `PROC_LIST` (§9.3): enumerate the host's processes and reply
+/// `PROC_SNAPSHOT{ok, host, procs, truncated}` on the SAME request channel (the
+/// client correlates the reply by request channel, like `GET_CWD`/`CWD`).
+///
+/// Synchronous request/reply — no pump thread. The OS enumeration runs UNLOCKED
+/// (it touches no session-store state; it queries the whole machine), matching the
+/// `handleGetCwd` discipline. `host.cpu_pct` here may read 0: a fresh local host
+/// `Sampler` has no prior tick baseline for a one-shot read — the panel subscribes
+/// to the live `metrics` stream separately for an accurate host CPU%. The
+/// per-process `proc_sampler` DOES persist baselines across `proc_list` calls, so
+/// repeated polls yield real per-process CPU%.
+///
+/// All proc strings are owned by `self.alloc`; we free them (and the list) after
+/// `sendJson` has encoded the snapshot to JSON. On any error we reply `ok=false`.
+/// Whether this connection negotiated tunnelled viewers (T2219). The
+/// replies are new opcodes, which an older peer would read as a fatal
+/// framing error, so nothing is answered without it.
+fn viewerFetchNegotiated(self: *Server) bool {
+    return if (self.negotiated) |n| n.viewer_fetch else |_| false;
+}
+
+/// `VIEWER_OPEN` (T2219): grant the named file's directory and answer
+/// `VIEWER_OPENED` on the request channel. Policy: `viewer_grants.zig`.
+fn handleViewerOpen(self: *Server, channel: u128, payload: []const u8) void {
+    if (!self.viewerFetchNegotiated()) return;
+    var parsed = protocol.parseJson(protocol.ViewerOpen, self.alloc, payload) catch {
+        self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
+            .ok = false,
+            .@"error" = protocol.ViewerError.bad_request,
+        }) catch {};
+        return;
+    };
+    defer parsed.deinit();
+
+    const result = self.viewer_grants.open(parsed.value.path) catch {
+        self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
+            .ok = false,
+            .@"error" = protocol.ViewerError.read_failed,
+        }) catch {};
+        return;
+    };
+    switch (result) {
+        .ok => |o| {
+            defer self.alloc.free(o.name);
+            self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
+                .ok = true,
+                .grant = o.grant,
+                .root = o.root,
+                .name = o.name,
+                .size = o.size,
+            }) catch {
+                // The client never learns the id, so nothing could ever
+                // close it: drop the grant rather than leak it.
+                self.viewer_grants.close(o.grant);
+            };
+        },
+        .refused => |why| self.sendJson(.viewer_opened, channel, protocol.ViewerOpened{
+            .ok = false,
+            .@"error" = why,
+        }) catch {},
+    }
+}
+
+/// `VIEWER_FETCH` (T2219): one piece of a file under a grant, base64'd,
+/// answered `VIEWER_DATA` on the request channel.
+fn handleViewerFetch(self: *Server, channel: u128, payload: []const u8) void {
+    if (!self.viewerFetchNegotiated()) return;
+    var parsed = protocol.parseJson(protocol.ViewerFetch, self.alloc, payload) catch {
+        self.sendJson(.viewer_data, channel, protocol.ViewerData{
+            .ok = false,
+            .@"error" = protocol.ViewerError.bad_request,
+        }) catch {};
+        return;
+    };
+    defer parsed.deinit();
+    const req = parsed.value;
+
+    const result = self.viewer_grants.read(req.grant, req.path, req.offset, req.max_len) catch {
+        self.sendJson(.viewer_data, channel, protocol.ViewerData{
+            .ok = false,
+            .@"error" = protocol.ViewerError.read_failed,
+        }) catch {};
+        return;
+    };
+    switch (result) {
+        .ok => |c| {
+            defer self.alloc.free(c.bytes);
+            const enc = std.base64.standard.Encoder;
+            const b64 = self.alloc.alloc(u8, enc.calcSize(c.bytes.len)) catch {
+                self.sendJson(.viewer_data, channel, protocol.ViewerData{
+                    .ok = false,
+                    .@"error" = protocol.ViewerError.read_failed,
+                }) catch {};
+                return;
+            };
+            defer self.alloc.free(b64);
+            _ = enc.encode(b64, c.bytes);
+            self.sendJson(.viewer_data, channel, protocol.ViewerData{
+                .ok = true,
+                .size = c.size,
+                .offset = c.offset,
+                .data = b64,
+                .eof = c.eof,
+            }) catch {};
+        },
+        .refused => |why| self.sendJson(.viewer_data, channel, protocol.ViewerData{
+            .ok = false,
+            .@"error" = why,
+        }) catch {},
+    }
+}
+
+/// `VIEWER_CLOSE` (T2219): drop a grant. No reply; unknown ids are a no-op.
+fn handleViewerClose(self: *Server, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.ViewerClose, self.alloc, payload) catch return;
+    defer parsed.deinit();
+    self.viewer_grants.close(parsed.value.grant);
+}
+
+/// The tunnel, iff this connection negotiated `web_tunnel` (T2221). Its
+/// replies are new opcodes - a fatal framing error to an older peer - so
+/// nothing is answered without it.
+fn webTunnel(self: *Server) ?*web_tunnel_mod.Tunnel {
+    const ok = if (self.negotiated) |n| n.web_tunnel else |_| false;
+    if (!ok) return null;
+    return if (self.web_tunnel) |*t| t else null;
+}
+
+/// The tunnel's workers frame their answers through here (T2221).
+fn deliverWeb(ctx: *anyopaque, ftype: protocol.FrameType, channel: u128, payload: []u8) void {
+    const self: *Server = @ptrCast(@alignCast(ctx));
+    self.enqueueOwned(.control, ftype, channel, payload) catch {};
+}
+
+fn handleProcList(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.ProcList, self.alloc, payload) catch {
+        self.sendJson(.proc_snapshot, channel, protocol.ProcSnapshot{ .ok = false }) catch {};
+        return;
+    };
+    defer parsed.deinit();
+    const limit: u32 = parsed.value.limit orelse 0;
+
+    // A one-shot host sample (no baseline ⇒ cpu_pct may be 0; that's fine).
+    var host_sampler = metrics.Sampler.init();
+    const host = host_sampler.sample();
+
+    var procs: std.ArrayList(protocol.Proc) = .empty;
+    defer {
+        for (procs.items) |p| {
+            self.alloc.free(@constCast(p.name));
+            if (p.user) |u| self.alloc.free(@constCast(u));
+            if (p.cmd) |c| self.alloc.free(@constCast(c));
+            if (p.tty) |t| self.alloc.free(@constCast(t));
+        }
+        procs.deinit(self.alloc);
+    }
+
+    const truncated = self.proc_sampler.sample(self.alloc, &procs, limit) catch {
+        self.sendJson(.proc_snapshot, channel, protocol.ProcSnapshot{ .ok = false, .host = host }) catch {};
+        return;
+    };
+
+    self.sendJson(.proc_snapshot, channel, protocol.ProcSnapshot{
+        .ok = true,
+        .host = host,
+        .procs = procs.items,
+        .truncated = truncated,
+        .agent_pid = currentPid(),
+    }) catch {};
+}
+
+/// This agent process's own pid, used by the client as the root of the
+/// "ghoztty-spawned" descendant tree. Cheap (one syscall); cross-OS.
+fn currentPid() i64 {
+    if (builtin.os.tag == .windows) {
+        const k32 = struct {
+            extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) std.os.windows.DWORD;
+        };
+        return @intCast(k32.GetCurrentProcessId());
+    }
+    return @intCast(std.c.getpid());
+}
+
+/// `PROC_KILL` (§9.3, inc 4): terminate the requested pid and reply
+/// `PROC_KILL_RESULT{pid, ok, error?}` on the SAME request channel (same-channel
+/// correlation, like `PROC_LIST`/`GET_CWD`). The OS kill runs UNLOCKED (it
+/// touches no session-store state). A malformed payload is ignored (untrusted).
+fn handleProcKill(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.ProcKill, self.alloc, payload) catch return;
+    defer parsed.deinit();
+    const pid = parsed.value.pid;
+
+    const out = proc_control.killProc(pid, parsed.value.signal);
+    self.sendJson(.proc_kill_result, channel, protocol.ProcKillResult{
+        .pid = pid,
+        .ok = out.ok,
+        .@"error" = out.@"error",
+    }) catch {};
+}
+
+/// `PROC_SPAWN` (§9.3, inc 5): launch a detached process via the platform shell
+/// and reply `PROC_SPAWN_RESULT{ok, pid?, error?}` on the request channel. The
+/// spawn runs UNLOCKED. A malformed payload is ignored (untrusted).
+fn handleProcSpawn(self: *Server, channel: u128, payload: []const u8) void {
+    var parsed = protocol.parseJson(protocol.ProcSpawn, self.alloc, payload) catch return;
+    defer parsed.deinit();
+
+    // Spawn via the injected spawner (keeps `CommandCore` out of server.zig's
+    // graph — see `proc_spawn.zig`). Runs UNLOCKED (no session-store state).
+    const out = self.spawner.spawnDetached(parsed.value.cmd, parsed.value.cwd);
+    // The Windows path may return an ALLOCATED diagnostic note in `@"error"`
+    // (free_error). `sendJson` encodes synchronously, so free after it returns.
+    defer if (out.free_error) {
+        if (out.@"error") |m| self.alloc.free(@constCast(m));
+    };
+    self.sendJson(.proc_spawn_result, channel, protocol.ProcSpawnResult{
+        .ok = out.ok,
+        .pid = out.pid,
+        .@"error" = out.@"error",
+    }) catch {};
+}
+
+// --- Inbound DATA (client keystrokes) ------------------------------------
+
+/// T1506 input fence: true when ANOTHER connection now holds `s`'s bridge —
+/// i.e. this one was its viewer and lost it to a newer ATTACH. Input,
+/// signals and resizes from here are then dropped, so a pane that lost its
+/// session can no longer type into the shell somebody else is driving. An
+/// UNBOUND session (`bridge_ctx == null`) is not fenced: nothing changes for
+/// a write nobody is contesting. Caller holds `store.mutex`.
+fn takenFromUsLocked(self: *Server, s: *const session.Session) bool {
+    const holder = s.bridge_ctx orelse return false;
+    return holder != @as(*anyopaque, self);
+}
+
+fn handleInboundData(self: *Server, frame: protocol.Frame) void {
+    const dp = protocol.DataPayload.decode(frame.payload) catch return;
+
+    // Snapshot the owning session's child handle under the lock, then write
+    // OUTSIDE it. `writeAll` is a blocking PTY/ConPTY input-pipe write that can
+    // stall INDEFINITELY when the pipe is back-pressured or the peer conhost has
+    // wedged. Holding the DAEMON-SCOPED `store.mutex` across it would wedge EVERY
+    // session on this agent — both input (other `handleInboundData`s) AND output
+    // (the child-output sink also takes `store.mutex`) — which is the remote-
+    // window "sits there not responding" bug. A `session.Child` is a value-copy
+    // vtable handle that stays valid until the child is `terminate`d, and CLOSE
+    // only terminates AFTER unlinking under this lock, so the worst case is the
+    // write failing gracefully, never a use-after-free of the table entry. (Same
+    // lock→snapshot→unlock→IO discipline as `handleGetCwd`.)
+    self.store.mutex.lock();
+    const s = self.store.table.getByChannel(frame.channel);
+    const child: ?session.Child = if (s) |sess|
+        (if (sess.alive and !self.takenFromUsLocked(sess)) sess.child else null)
+    else
+        null;
+    self.store.mutex.unlock();
+
+    // A short/failed write is non-fatal here.
+    if (child) |c| c.writeAll(dp.bytes) catch {};
+}
 
 // =============================================================================
 // Tests — deterministic, over an in-memory loopback with a mock client
