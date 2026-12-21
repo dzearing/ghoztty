@@ -2,7 +2,10 @@ import SwiftUI
 import GhosttyKit
 
 struct HeroModeView: View {
+    @EnvironmentObject var ghostty: Ghostty.App
     let tree: SplitTree<PaneView>
+    /// Each tabbed place's members in tab order, keyed by the one on show.
+    var tabs: [UUID: [PaneView]] = [:]
     @ObservedObject var state: HeroModeState
 
     @State private var navigator = HeroKeyNavigator()
@@ -28,12 +31,15 @@ struct HeroModeView: View {
         GeometryReader { geo in
             let carouselWidth = state.carouselWidth(in: geo.size.width)
             let heroWidth = geo.size.width - carouselWidth - dividerWidth
-            let heroAspectRatio = heroWidth / geo.size.height
+            // The tiles picture the content, which starts under the header.
+            let headerHeight = ghostty.config.macosPaneHeader ? PaneHeaderMetrics.height : 0
+            let heroAspectRatio = heroWidth / max(1, geo.size.height - headerHeight)
 
             ZStack(alignment: .topLeading) {
                 HStack(spacing: 0) {
                     HeroPaneView(
                         leaves: leaves,
+                        tabs: tabs,
                         state: state
                     )
                     .frame(width: heroWidth, height: geo.size.height)

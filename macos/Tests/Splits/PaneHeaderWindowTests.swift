@@ -64,6 +64,10 @@ struct PaneHeaderWindowTests {
         ((view as? PaneDragSourceView).map { [$0] } ?? []) + view.subviews.flatMap { sources(in: $0) }
     }
 
+    static func first<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        (view as? T) ?? view.subviews.lazy.compactMap { first(type, in: $0) }.first
+    }
+
     /// The pane's whole card (header included), in window coordinates.
     static func card(of pane: PaneView) -> NSRect {
         pane.footprintView.convert(pane.footprintView.bounds, to: nil)
@@ -231,11 +235,11 @@ struct PaneHeaderWindowTests {
 
     // MARK: Banner
 
-    /// The ⓘ button's center: the first of ⓘ ⋯ ✕ at the header's right end.
+    /// The ⓘ button's center: the first of ⓘ ⋯ ⤢ ✕ at the header's right end.
     static func infoPoint(of pane: PaneView) -> NSPoint {
         let card = card(of: pane)
         let w = PaneHeaderMetrics.buttonSize.width
-        return NSPoint(x: card.maxX - 4 - w - 1 - w - 1 - w / 2, y: card.maxY - PaneHeaderMetrics.height / 2)
+        return NSPoint(x: card.maxX - 4 - 3 * (w + 1) - w / 2, y: card.maxY - PaneHeaderMetrics.height / 2)
     }
 
     /// A banner is hidden by default; a change while hidden lights the dot,
@@ -382,10 +386,9 @@ struct PaneHeaderWindowTests {
         let content = pane.contentView.convert(pane.contentView.bounds, to: nil)
         #expect(abs(card.maxY - PaneHeaderMetrics.height - content.maxY) < 1)
         let window = try #require(controller.window)
-        // ⋯ sits where ⓘ would on a terminal with a banner: one button left
-        // of ✕, nothing further left.
+        // Nothing left of ⋯, where a terminal with a banner has its ⓘ.
         let w = PaneHeaderMetrics.buttonSize.width
-        let info = NSPoint(x: card.maxX - 4 - w - 1 - w - 1 - w / 2, y: card.maxY - PaneHeaderMetrics.height / 2)
+        let info = NSPoint(x: card.maxX - 4 - 3 * (w + 1) - w / 2, y: card.maxY - PaneHeaderMetrics.height / 2)
         #expect(Self.hit(window, info) is PaneDragSourceView, "no ⓘ on a viewer")
         try await Self.capture(window, to: "/tmp/pane-header-viewer.png")
         controller.close()
