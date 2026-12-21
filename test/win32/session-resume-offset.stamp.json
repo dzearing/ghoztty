@@ -1,15 +1,16 @@
 {
     "guard":  "resume-offset",
     "script":  "test/win32/session-resume-offset.ps1",
-    "generated":  "2026-12-20T22:18:15-08:00",
-    "commit":  "a944519379",
+    "generated":  "2026-12-20T22:53:43-08:00",
+    "commit":  "9d78591429",
     "uncommitted":  [
                         "src/remote/connection.zig",
-                        "src/remote/connection_rpc.zig"
+                        "src/remote/connection_io.zig"
                     ],
     "files":  {
-                  "src/remote/connection.zig":  "9a09ed45dffc531b968f22745173d3bb7d0c7006c00aabd51b213c91197d40da",
+                  "src/remote/connection.zig":  "9be9ccd2ec3cc47199f271de78e7560daf5b23f5f12d2cba7db2b7c56f1b077f",
                   "src/remote/connection_attach.zig":  "384f24d43ce1d9ed282320f1303abd63688901cb66d691e28e99ea298854c4d7",
+                  "src/remote/connection_io.zig":  "f197fe50fd437f3c998d3210aaf6cfbb3d9f7c5f18d460b143c0a0dcd9d415f9",
                   "src/remote/connection_link.zig":  "f8e01a804d911744aec443b475e5266c88faf5df0869964ed07c4a446bcd9ebe",
                   "src/remote/connection_panes.zig":  "918c1a39ced247e5036337334dd1898083dd47aa98636679424a2fa1bcaa2fdd",
                   "src/remote/connection_push.zig":  "1d8a7b0ba832b3580c9a179cc0619456ebc1fd2a25e7e877e57188c5eccd7c94",
