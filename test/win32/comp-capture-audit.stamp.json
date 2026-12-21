@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-20T09:05:11-08:00",
-    "commit":  "c3a9c34cd9",
+    "generated":  "2026-12-20T16:02:11-08:00",
+    "commit":  "d5f802562c",
     "uncommitted":  [
-                        "test/win32/pane-sidebar-scroll-cost.ps1"
+                        "test/win32/split-plane.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -512,6 +512,7 @@
                   "test/win32/split-divider.ps1":  "709cc6b9e386ba1e9e568b32bbf625cf34bc37693fbe1915deb2afc1284929c7",
                   "test/win32/split-inherit-cwd.ps1":  "adccc98d8251ea9e3ee3cc407fc29daa8e7f56e11c57ed0d50d50527ab04b998",
                   "test/win32/split-name-collision.ps1":  "5064c7b9a869a94f8023ec1afc83d5a5ea9ff17291e1e922f7840910c46299d2",
+                  "test/win32/split-plane.ps1":  "33c872cb83170310c20a516130f94ba6679305e14bb7b4c02f26b74b0ec26158",
                   "test/win32/split-zoom-nav.ps1":  "8e1ad86aa8265a425b5cba060c5e51e2d27bc32b0ae877a8319abf9db75a9095",
                   "test/win32/sprite-testdata.ps1":  "79914472fe57b285f38ca6e0740a22e4975c142ccd15fe554b9b3b0835033d21",
                   "test/win32/stack-caret-on-show.ps1":  "70db1bcbb5a17f5e0819d05b500a247ed314f385d7ef752d37f7450866d95541",

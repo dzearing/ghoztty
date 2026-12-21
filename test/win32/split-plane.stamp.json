@@ -1,0 +1,19 @@
+{
+    "guard":  "split-plane",
+    "script":  "test/win32/split-plane.ps1",
+    "generated":  "2026-12-20T16:00:07-08:00",
+    "commit":  "d5f802562c",
+    "uncommitted":  [
+                        "scripts/split-plane.py",
+                        "scripts/split-plane-proof.py",
+                        "test/win32/split-plane.ps1"
+                    ],
+    "files":  {
+                  "scripts/split-plane.py":  "b17239f1d73c473734bc77bb78c301bdfd5f8ded1838a4e9a5215f6ce01fae0a",
+                  "scripts/split-plane-proof.py":  "bb5e9f214e529acb92220eb7c250fac86ac260994b04c0c609084290c6234779",
+                  "test/win32/split-plane.ps1":  "33c872cb83170310c20a516130f94ba6679305e14bb7b4c02f26b74b0ec26158"
+              },
+    "code":  {
+                 "test/win32/split-plane.ps1":  "code1:bf6a777c244a980fd75a5cf28624dacec676f437a8bbfbfd490fa345a4cf08af"
+             }
+}

@@ -7963,6 +7963,19 @@ $GuardTable = @(
             'test\win32\cpu-sample.ps1'
         )
     },
+    # The plane-split tool and its proof (T4460): every mega-file split
+    # (T1775, T4399, T4400) moves code through these two, so a regression
+    # here is a wrong cut that still says PROOF OK.
+    [pscustomobject]@{
+        Name   = 'split-plane'
+        Script = 'test\win32\split-plane.ps1'
+        Stamp  = 'test\win32\split-plane.stamp.json'
+        Covers = @(
+            'scripts\split-plane.py',
+            'scripts\split-plane-proof.py',
+            'test\win32\split-plane.ps1'
+        )
+    },
     [pscustomobject]@{
         Name   = 'count-or-zero'
         Script = 'test\win32\count-or-zero.ps1'

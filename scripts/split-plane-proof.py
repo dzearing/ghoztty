@@ -12,7 +12,10 @@ AFTER the move:
    mechanical shapes: a `pub` marker, a static qualified with its owning file
    (`Owner.x`), or a line the split itself adds (a plane import, a
    `const f = plane.f;` / `const X = Owner.X;` alias, an import block the
-   plane re-declares, the `const testing = std.testing;` a plane's tests need).
+   plane re-declares, the `const testing = std.testing;` a plane's tests need,
+   or - for a `--tests` plane, T4460 - the `_ = @import("<plane>.zig");` line
+   in the owner's `test { }` block and that block itself when the split
+   created it).
 
 Exit 0 and `PROOF OK` when every difference is one of those; exit 1 and the
 residual lines otherwise. A residual is not necessarily a bug, but it is a
@@ -99,10 +102,18 @@ def main() -> int:
             return True  # an alias, either direction (Owner. already stripped)
         if s == 'const testing = std.testing;':
             return True
+        if re.fullmatch(r'_ = @import\("(' + '|'.join(map(re.escape, [f'{x}.zig' for x in plane_stems])) + r')"\);', s):
+            return True  # a tests plane referenced from the owner's test block
         return False
 
     extra_after = ca - cb
     extra_before = cb - ca
+    # a `test {` block the split created brings exactly one `}` with it
+    created_blocks = extra_after.get('test {', 0)
+    if created_blocks and extra_after.get('}', 0) >= created_blocks:
+        extra_after['}'] -= created_blocks
+        extra_after['test {'] = 0
+        extra_after = +extra_after
     residual_after = Counter({s: n for s, n in extra_after.items() if not added_by_split(s)})
     # an alias line normalizes to `const X = X;` once `Owner.` is stripped
     residual_after = Counter({s: n for s, n in residual_after.items()
