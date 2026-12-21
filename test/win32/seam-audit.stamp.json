@@ -1,11 +1,11 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-21T07:47:54-08:00",
-    "commit":  "5c6e2cfe87",
+    "generated":  "2026-12-21T08:16:01-08:00",
+    "commit":  "96ce9a34c6",
     "uncommitted":  [
                         "src/remote/connection.zig",
-                        "src/remote/connection_test_channels.zig"
+                        "src/remote/connection_test_push.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -733,7 +733,7 @@
                   "src/remote/agent_lineage.zig":  "277bca4d33eb667f06fc7676e7c933d74b7a50911fadf6266fae5f8cc69f40d7",
                   "src/remote/agent_smoke.zig":  "d3e386356c7201fba0edf48eab76d88205556e8ec8c855bfc23c049affd3a052",
                   "src/remote/client_mux.zig":  "fc07d8ac41e67f364118e2d2dc96746fdcfa1b43a0e91c1e047cc4dac40bcfa6",
-                  "src/remote/connection.zig":  "5f0c5c074a39cf5be323fafd3fea63514648e4d89aafd7976c62cfc8cabf4ac6",
+                  "src/remote/connection.zig":  "42cecc45a13743c4dadfae93e290b6b634c49ca8fecf5082fc7624ff52891314",
                   "src/remote/connection_attach.zig":  "384f24d43ce1d9ed282320f1303abd63688901cb66d691e28e99ea298854c4d7",
                   "src/remote/connection_io.zig":  "f197fe50fd437f3c998d3210aaf6cfbb3d9f7c5f18d460b143c0a0dcd9d415f9",
                   "src/remote/connection_link.zig":  "f8e01a804d911744aec443b475e5266c88faf5df0869964ed07c4a446bcd9ebe",
@@ -744,6 +744,7 @@
                   "src/remote/connection_test_channels.zig":  "251bea12179158bdfde596937e6d624bd2dcde60b43752319dab05f13b64c961",
                   "src/remote/connection_test_harness.zig":  "36e6f6db40f53d16b05a16343ce6219c741fec73e0baf77451a0c6c00e094fe0",
                   "src/remote/connection_test_health.zig":  "10f1fc7341c69a457b2ffdbe5433e115c370ece72709802f20288245e38df183",
+                  "src/remote/connection_test_push.zig":  "500fcdf81346c20129626cc56393013904e39289901f91b50498b6685666b034",
                   "src/remote/connection_test_transport.zig":  "13f4b12ea70f2fa70888bcf4c2d1c8ff529143e4c6f3d28d7935c7918705f416",
                   "src/remote/connection_types.zig":  "ded97ffa3d7f6c11203dadaa1c7786ea9ef61986a0fccfb21d9e3cc0a7faacb4",
                   "src/remote/google_oauth.zig":  "40138a3e0293322de8ee722b7aa0e5688eb4ac68332971c5d624f1d8471c5510",
