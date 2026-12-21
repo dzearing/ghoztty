@@ -744,6 +744,7 @@ $GuardTable = @(
         Covers = @(
             'test\win32\session-reattach-zombie.ps1',
             'src\remote\connection.zig',
+            'src\remote\connection_link.zig',
             'src\remote\agent\server.zig'
         )
     },
@@ -4248,6 +4249,7 @@ $GuardTable = @(
         Covers = @(
             'test\win32\session-resume-offset.ps1',
             'src\remote\connection.zig',
+            'src\remote\connection_link.zig',
             'src\termio\Remote.zig'
         )
     },
@@ -4345,6 +4347,7 @@ $GuardTable = @(
         Covers = @(
             'test\win32\relaunch-attach.ps1',
             'src\remote\connection.zig',
+            'src\remote\connection_link.zig',
             'src\termio\Remote.zig',
             'src\termio\attach_failed_notice.zig',
             'src\termio\open_failed_notice.zig'
@@ -5867,6 +5870,7 @@ $GuardTable = @(
             # is decoded by the client the app uses. T403's whole diff was
             # these two files and left no relay harness due.
             'src\remote\connection.zig',
+            'src\remote\connection_link.zig',
             'src\remote\protocol.zig',
             # Section 7 (T1430): the revocation park in `--relay` daemon mode,
             # where the watcher owns the RESUME as well as the park. That
@@ -6153,6 +6157,7 @@ $GuardTable = @(
             'src\remote\agent\server.zig',
             'src\remote\protocol.zig',
             'src\remote\connection.zig',
+            'src\remote\connection_link.zig',
             'test\win32\sessions-running-cmd.ps1'
         )
     },

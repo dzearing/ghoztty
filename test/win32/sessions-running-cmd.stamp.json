@@ -1,17 +1,19 @@
 {
     "guard":  "sessions-running-cmd",
     "script":  "test/win32/sessions-running-cmd.ps1",
-    "generated":  "2026-12-20T16:37:19-08:00",
-    "commit":  "c92000d73b",
+    "generated":  "2026-12-20T18:37:10-08:00",
+    "commit":  "2f0d36e8c9",
     "uncommitted":  [
-                        "src/remote/connection.zig"
+                        "src/remote/connection.zig",
+                        "src/remote/connection_link.zig"
                     ],
     "files":  {
                   "src/cli/sessions.zig":  "dbc27e6b3e4ab7bb56e505b9368641029b5835d6be002978cff2cb4f2cbee915",
                   "src/remote/agent/pty_child.zig":  "43a36ef027caeb148857e655227ca754ca040aef4430dae90db7b61949bbf4cd",
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "src/remote/agent/server.zig":  "867c12d30b4b4d4085aaa11502ae3506fbc709d7ed875f36cd4a0969a6df3db5",
-                  "src/remote/connection.zig":  "4134827f8735dd2154a26b378d716dae0a0447b7680f04e8205ec1eb8e524335",
+                  "src/remote/connection.zig":  "d9f0d468d9eef374b7408b235313484ad46a4ffabe582c28ef010048a8d5e88b",
+                  "src/remote/connection_link.zig":  "f8e01a804d911744aec443b475e5266c88faf5df0869964ed07c4a446bcd9ebe",
                   "src/remote/protocol.zig":  "72bc5c67a9f53667251a523dac4d4323980598f791184c4d3375acf66f547c8c",
                   "test/win32/sessions-running-cmd.ps1":  "1f2a6e41d0c9e58ff61c1d06a43918404ca339b4dcf7815971be08f7c2243cbb"
               },
