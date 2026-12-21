@@ -8,6 +8,7 @@ const connection = @import("connection.zig");
 
 const std = @import("std");
 const protocol = @import("protocol.zig");
+const ring = @import("inbound_ring.zig");
 const test_util = @import("test_util.zig");
 
 const Allocator = connection.Allocator;
@@ -705,3 +706,64 @@ pub const LifecycleHarness = struct {
         h.alloc.destroy(h);
     }
 };
+
+// --- Shared transport-test helpers (moved here by T4471) ------------------
+
+/// Runs a MockAgent's handshake on its own thread; records the encoding it saw.
+pub const HandshakeAgentCtx = struct {
+    agent: *MockAgent,
+    saw_encoding: protocol.TransferEncoding = undefined,
+    err: ?anyerror = null,
+    pub fn run(self: *HandshakeAgentCtx) void {
+        self.saw_encoding = self.agent.handshake() catch |e| {
+            self.err = e;
+            return;
+        };
+    }
+};
+
+/// Send a DATA frame on the agent's data stream.
+pub fn agentSendData(agent: *MockAgent, channel: u128, byte_offset: u64, bytes: []const u8) !void {
+    try agentSendDataFramed(agent, .data, channel, byte_offset, bytes);
+}
+
+/// An injected repaint (`DATA_REPAINT`, 0x15 — T739). Same payload as DATA.
+pub fn agentSendRepaint(agent: *MockAgent, channel: u128, byte_offset: u64, bytes: []const u8) !void {
+    try agentSendDataFramed(agent, .data_repaint, channel, byte_offset, bytes);
+}
+
+pub fn agentSendDataFramed(
+    agent: *MockAgent,
+    ftype: protocol.FrameType,
+    channel: u128,
+    byte_offset: u64,
+    bytes: []const u8,
+) !void {
+    const payload = try agent.alloc.alloc(u8, protocol.DataPayload.encodedLen(bytes.len));
+    defer agent.alloc.free(payload);
+    const dp: protocol.DataPayload = .{ .byte_offset = byte_offset, .bytes = bytes };
+    _ = dp.encodeInto(payload);
+    try agent.sendFrame(.{ .type = ftype, .channel = channel, .seq = 0, .payload = payload });
+}
+
+/// Drain a channel's ring until `want` bytes have been collected into `out`.
+pub fn drainChannel(ch: *ring.Channel, out: *std.ArrayList(u8), alloc: Allocator, want: usize) !void {
+    var dst: [256]u8 = undefined;
+    var deadline = test_util.Deadline.start("the channel ring to hand over the bytes the test asked to drain");
+    while (out.items.len < want) {
+        const r = ch.pop(&dst);
+        if (r.read == 0) {
+            deadline.yield() catch {
+                // Say what was actually collected: a bare `error.Timeout` out
+                // of a drain names neither the channel nor how far it got.
+                std.debug.print(
+                    "\ndrainChannel: {d}ms budget spent with {d} of {d} byte(s): \"{s}\"\n",
+                    .{ test_util.liveness_ns / std.time.ns_per_ms, out.items.len, want, out.items },
+                );
+                return error.Timeout;
+            };
+            continue;
+        }
+        try out.appendSlice(alloc, dst[0..r.read]);
+    }
+}

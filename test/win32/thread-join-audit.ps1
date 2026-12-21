@@ -352,19 +352,27 @@ Write-Host '== B: connection.zig is clean (the assertion T702 owed)'
 
 $connPath = Join-Path $Repo 'src\remote\connection.zig'
 Assert 'B0 the file is where the rule says it is' (Test-Path -LiteralPath $connPath)
-$conn = @(Get-ThreadJoinFindings -Path $connPath)
-AssertEq 'B1 no unjoined spawn in any connection.zig test block' 0 $conn.Count
+# connection.zig's tests are split across test planes since T4470/T4471
+# (`connection_test_*.zig`, pulled into its `test { }` block), so "the file the
+# task names" is the owner plus those planes: a test that moved is still one
+# of the tests this assertion is about.
+$connFamily = @($connPath) + @(Get-ChildItem -LiteralPath (Split-Path $connPath) -Filter 'connection_test_*.zig' |
+    Sort-Object Name | ForEach-Object { $_.FullName })
+$conn = @($connFamily | ForEach-Object { Get-ThreadJoinFindings -Path $_ })
+AssertEq "B1 no unjoined spawn in any connection.zig test block ($($connFamily.Count) file(s))" 0 $conn.Count
 foreach ($x in $conn) { Write-Host "      $($x.Line) $($x.Kind) $($x.Handle): $($x.Detail)" }
 
 # The scope claim: B1 has to be scoring something. connection.zig's test blocks
 # hold 17 test-local spawn sites - an analyzer that found none of them would
 # also report none of them unguarded.
-$connLines = @(Get-Content -LiteralPath $connPath -Encoding UTF8)
 $connSites = 0
-foreach ($b in @(Get-ThreadJoinBlocks -Lines $connLines)) {
-    if ($b.End -lt 0) { continue }
-    for ($i = $b.Start; $i -le $b.End; $i++) {
-        if ($connLines[$i] -match 'std\.Thread\.spawn') { $connSites++ }
+foreach ($cf in $connFamily) {
+    $connLines = @(Get-Content -LiteralPath $cf -Encoding UTF8)
+    foreach ($b in @(Get-ThreadJoinBlocks -Lines $connLines)) {
+        if ($b.End -lt 0) { continue }
+        for ($i = $b.Start; $i -le $b.End; $i++) {
+            if ($connLines[$i] -match 'std\.Thread\.spawn') { $connSites++ }
+        }
     }
 }
 Assert "B2 and it looked at every spawn site in them (found $connSites)" ($connSites -ge 17)

@@ -1,10 +1,10 @@
 {
     "guard":  "comp-capture-audit",
     "script":  "test/win32/comp-capture-audit.ps1",
-    "generated":  "2026-12-20T16:02:11-08:00",
-    "commit":  "d5f802562c",
+    "generated":  "2026-12-21T00:07:55-08:00",
+    "commit":  "043ea677b7",
     "uncommitted":  [
-                        "test/win32/split-plane.ps1"
+                        "test/win32/thread-join-audit.ps1"
                     ],
     "files":  {
                   "test/win32/about-links.ps1":  "cb6ba712f258265f9a5d03dc219567a0025a1f081a2b7d2029586140247906eb",
@@ -544,7 +544,7 @@
                   "test/win32/test-filter-guard.ps1":  "8804ee177e925a2cdfbc14a75f80ec01b217378a80025b55c80d7831c2beec00",
                   "test/win32/test-reach-audit.ps1":  "a7881ca22ad27300fab2af130c191a89d443460ec4d55fb51964e9929a27ff92",
                   "test/win32/test-wait-oracle.ps1":  "63ccef37878450ba45a00998c1d19974c42da08ece7b4160305becb11549ec3d",
-                  "test/win32/thread-join-audit.ps1":  "e46a6d22e67ac938984fa9ebcf60bb9dcdecb96efeedd55a553bc7f3b18c945b",
+                  "test/win32/thread-join-audit.ps1":  "274ab72f4fc59163021210c639cc7e8f0d217f3469a55dd6df69b0dba83c61aa",
                   "test/win32/thread-stack-audit.ps1":  "8a2b5af991a141bb5aaeb41fc00dd72dbf387ea9d13cbac39855da559eb81b3a",
                   "test/win32/title-churn-redraw.ps1":  "e76dd03723ce484c7b6fa8cfa96272bac7cdf8048bc900b9360624cc87855369",
                   "test/win32/title-flood.ps1":  "eaf112fc93d1a24927339dbd75e75e4fd38a67e5b1bacdef0c546afb555999f0",
