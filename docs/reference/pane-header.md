@@ -99,7 +99,9 @@ place keeps the others).
 
 Closes the tab on show (the pane, untabbed) as Cmd-W does: confirmed when
 something is running, a window's last pane closes the window
-(`closeSurface`).
+(`closeSurface`). A minimized pane's strip has the same button on the same
+close path (`PaneHeaderCloseButton`;
+[stacked-panes.md → A strip's ✕](stacked-panes.md#a-strips-)).
 
 ## Tabs
 

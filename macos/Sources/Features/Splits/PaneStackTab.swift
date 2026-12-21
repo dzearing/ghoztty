@@ -5,7 +5,9 @@ import SwiftUI
 /// name running along its strip, which is the pane's own card at the strip's
 /// size (`PaneCardView`). It fades in as the card goes into its strip.
 /// Clicking it focuses the pane, which is what brings it forward — the
-/// stack's run follows focus (`PaneStackState`).
+/// stack's run follows focus (`PaneStackState`). Its ✕ — at the top of a
+/// vertical blade, the right end of a horizontal strip — closes the pane
+/// where it is, as the pane header's does.
 ///
 /// The tab is an AppKit view hosting its SwiftUI face: the pane under it is an
 /// AppKit view (a Metal terminal, a web view), and SwiftUI content drawn as a
@@ -19,6 +21,10 @@ final class PaneStackTabView: NSView {
     var isStrip = false
     private var host: NSHostingView<PaneStackTabFace>?
     private let hover = PaneStackTabFace.Hover()
+    /// The ✕, above the drag source: a press on it is the button's alone,
+    /// neither a click on the strip nor the start of a drag.
+    private var closeHost: NSHostingView<PaneStackTabClose>?
+    private var axis: PaneLayout.Direction = .horizontal
 
     /// A click brings the pane forward; a drag picks it up, with a strip's
     /// targets: a slot between the cards and strips of its row, a window's
@@ -67,6 +73,26 @@ final class PaneStackTabView: NSView {
             addSubview(host, positioned: .below, relativeTo: dragSource)
             self.host = host
         }
+        axis = face.axis
+        let close = PaneStackTabClose(pane: face.pane, palette: .init(isLight: face.isLight))
+        if let closeHost {
+            closeHost.rootView = close
+        } else {
+            let closeHost = PaneStackTabCloseHost(rootView: close)
+            closeHost.sizingOptions = []
+            if #available(macOS 13.3, *) { closeHost.safeAreaRegions = [] }
+            addSubview(closeHost, positioned: .above, relativeTo: dragSource)
+            self.closeHost = closeHost
+        }
+        placeClose()
+    }
+
+    private func placeClose() {
+        var frame = PaneStackTabFace.closeFrame(in: bounds.size, axis: axis)
+        // The face is laid out from the top; this view's origin is its bottom.
+        frame.origin.y = bounds.height - frame.maxY
+        guard let closeHost, closeHost.frame != frame else { return }
+        closeHost.frame = frame
     }
 
     // Read when asked, so it follows a banner or title change between layouts.
@@ -74,14 +100,21 @@ final class PaneStackTabView: NSView {
         pane.map { "Tucked pane: \($0.displayLabel)" }
     }
 
-    // The whole tab is one target; the face inside it is only drawing.
+    // The whole tab but its ✕ is one target; the face inside it is only
+    // drawing.
     override func hitTest(_ point: NSPoint) -> NSView? {
-        isStrip && !isHidden && frame.contains(point) ? dragSource : nil
+        guard isStrip, !isHidden, frame.contains(point) else { return nil }
+        if let closeHost, let superview {
+            let local = convert(point, from: superview)
+            if closeHost.frame.contains(local) { return closeHost.hitTest(local) ?? closeHost }
+        }
+        return dragSource
     }
 
     override func layout() {
         super.layout()
         dragSource.frame = bounds
+        placeClose()
     }
 
     // A click on a tab in a background window brings the pane forward in
@@ -152,6 +185,27 @@ final class PaneStackTabView: NSView {
     }
 }
 
+/// A strip in a background window closes on the first click, as it comes
+/// forward on the first click.
+private final class PaneStackTabCloseHost: NSHostingView<PaneStackTabClose> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// A strip's ✕: the pane header's own button and its close, always showing,
+/// as the header's does. With tabs it closes the tab on show, the one the
+/// strip is named by.
+struct PaneStackTabClose: View {
+    let pane: PaneView
+    let palette: PaneHeaderPalette
+
+    var body: some View {
+        PaneHeaderCloseButton(
+            pane: pane,
+            isTab: (PaneHeaderCommands.controller(of: pane)?.surfaceTree.tabs(of: pane).count ?? 1) > 1,
+            palette: palette)
+    }
+}
+
 /// What a tab looks like.
 struct PaneStackTabFace: View {
     final class Hover: ObservableObject {
@@ -212,21 +266,48 @@ struct PaneStackTabFace: View {
                              : Color.white.opacity(isHovered ? 0.95 : 0.75))
             .lineLimit(1)
             .truncationMode(.middle)
+        let frame = Self.titleFrame(in: size, axis: axis)
         switch axis {
         case .horizontal:
             // Reads top to bottom, as a book spine on a shelf does, centered
-            // down the strip; a title longer than the strip is cut in the
-            // middle, keeping both ends of a path.
-            let length = max(0, size.height - 24)
+            // down the strip under its ✕; a title longer than that is cut in
+            // the middle, keeping both ends of a path.
             text
-                .frame(width: length)
+                .frame(width: frame.height)
                 .rotationEffect(.degrees(90))
-                .frame(width: size.width, height: size.height)
+                .frame(width: frame.width, height: frame.height)
+                .offset(x: frame.minX, y: frame.minY)
         case .vertical:
             text
-                .frame(width: max(0, size.width - 24), alignment: .leading)
-                .padding(.horizontal, 12)
-                .frame(width: size.width, height: size.height, alignment: .leading)
+                .frame(width: frame.width, height: frame.height, alignment: .leading)
+                .offset(x: frame.minX, y: frame.minY)
+        }
+    }
+
+    /// Clear space at a title's ends.
+    private static let titleInset: CGFloat = 12
+
+    /// Where the ✕ goes, from the strip's top left: centered in the square
+    /// (a strip's thickness) at the top of a vertical blade or the right end
+    /// of a horizontal strip.
+    static func closeFrame(in size: CGSize, axis: PaneLayout.Direction) -> CGRect {
+        let button = PaneHeaderMetrics.buttonSize
+        let half = PaneLayout.Metrics.peek / 2
+        let center = axis == .horizontal
+            ? CGPoint(x: size.width / 2, y: half)
+            : CGPoint(x: size.width - half, y: size.height / 2)
+        return CGRect(x: center.x - button.width / 2, y: center.y - button.height / 2,
+                      width: button.width, height: button.height)
+    }
+
+    /// The room a title has: the strip less its ✕'s square.
+    static func titleFrame(in size: CGSize, axis: PaneLayout.Direction) -> CGRect {
+        let close = PaneLayout.Metrics.peek
+        switch axis {
+        case .horizontal:
+            return CGRect(x: 0, y: close, width: size.width, height: max(0, size.height - close - titleInset))
+        case .vertical:
+            return CGRect(x: titleInset, y: 0, width: max(0, size.width - close - titleInset), height: size.height)
         }
     }
 }

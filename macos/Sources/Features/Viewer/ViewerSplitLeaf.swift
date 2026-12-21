@@ -102,6 +102,7 @@ final class ViewerLeafHost: NSView {
     func adopt() {
         guard !viewerView.isInHero, viewerView.superview !== self else { return }
         viewerView.leafHost = self
+        viewerView.noteCaretInTransit()
         viewerView.removeFromSuperview()
         // Frame-based, as in a hero slot: SwiftUI turned this off for a view
         // it hosted directly, and nothing here lays the pane out by constraint.
@@ -109,6 +110,12 @@ final class ViewerLeafHost: NSView {
         viewerView.autoresizingMask = [.width, .height]
         viewerView.frame = bounds
         addSubview(viewerView)
+        viewerView.restoreCarriedCaret()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if viewerView.superview === self { viewerView.restoreCarriedCaret() }
     }
 
     /// Take back a pane that was left mounted nowhere.
