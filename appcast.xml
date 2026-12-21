@@ -1525,5 +1525,38 @@
 </description>
             <enclosure url="https://github.com/dzearing/ghoztty/releases/download/v1.58.0/Ghoztty-1.58.0-arm64.dmg" type="application/octet-stream" sparkle:edSignature="/njp8TTg/8Y30c13B7gotLjwU626zMV+q8uPeBH7cj8iNAkct5oPA/5WgcaFbzuGx/pPqiZR3yCf/D6UpgnzDA==" length="27889086" />
         </item>
+        <item>
+            <title>Version 1.59.0</title>
+            <sparkle:version>1.59.0</sparkle:version>
+            <sparkle:shortVersionString>1.59.0</sparkle:shortVersionString>
+            <pubDate>Mon, 21 Dec 2026 20:16:19 +0000</pubDate>
+            <description>{
+  "version": "1.59.0",
+  "sections": [
+    { "title": "Pane header",
+      "items": [
+        { "title": "Maximize and restore", "text": "Every pane header has a new button next to ✕ that opens the pane in hero mode, and puts it back when you click it again." },
+        { "title": "The header stays in hero mode", "text": "The hero pane keeps its header: title, tabs, banner button, ⋯ menu and ✕ all work there. Its banner can be shown in hero mode too." },
+        { "title": "Headers glide with their pane", "text": "When the sidebar opens or closes, a header now changes width along with its pane instead of catching up at the end." }
+      ] },
+    { "title": "Hero mode",
+      "items": [
+        { "title": "Stays on your pane", "text": "When another pane closes, hero mode keeps showing the pane you were on." }
+      ] },
+    { "title": "Pane layout",
+      "items": [
+        { "title": "Close a minimized pane", "text": "Minimized panes have their own ✕, so you can close one without opening it first." },
+        { "title": "Minimized panes stay minimized", "text": "Focusing a pane no longer opens or minimizes panes in other rows." },
+        { "title": "Closing a pane keeps your place", "text": "If you're in a viewer pane when another pane closes, the keyboard focus stays in the viewer." }
+      ] },
+    { "title": "Single-window mode",
+      "items": [
+        { "title": "Steadier switching", "text": "Switching workspaces no longer scrolls the sidebar list or resizes your terminals." }
+      ] }
+  ]
+}
+</description>
+            <enclosure url="https://github.com/dzearing/ghoztty/releases/download/v1.59.0/Ghoztty-1.59.0-arm64.dmg" type="application/octet-stream" sparkle:edSignature="TukAqhWBGyCToQynIXMCAN9yOhQx1H3aaFl6htYq8Y+dwqv1Reacjgkda2gznqPQaETYErn7C0JDYwsmqZwvBw==" length="27921558" />
+        </item>
     </channel>
 </rss>
