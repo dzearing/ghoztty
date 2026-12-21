@@ -368,7 +368,12 @@ extension Ghostty {
             return MacOSTitlebarStyle(rawValue: String(cString: ptr)) ?? defaultValue
         }
 
+        /// Tests only: `macos-pane-style` as a test needs it, whatever the
+        /// config file the test host loaded says. Set before opening windows.
+        nonisolated(unsafe) static var paneStyleOverride: MacOSPaneStyle?
+
         var macosPaneStyle: MacOSPaneStyle {
+            if let override = Self.paneStyleOverride { return override }
             let defaultValue = MacOSPaneStyle.default
             guard let config = self.config else { return defaultValue }
             var v: UnsafePointer<Int8>?
