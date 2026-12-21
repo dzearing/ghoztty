@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import GhosttyKit
 import OSLog
@@ -83,7 +84,17 @@ final class WorkspaceHost {
     /// Posted (object: the workspace now on show) after a switch.
     static let didSwitchNotification = Notification.Name("com.dzearing.ghoztty.workspaceDidSwitch")
 
-    private init() {}
+    /// The sidebar's column is every workspace's: a change resizes the
+    /// parked ones as a window resize does, not each as it is next shown.
+    private var sidebarColumn: AnyCancellable?
+
+    private init() {
+        let sidebar = PaneSidebarSharedState.shared
+        sidebarColumn = Publishers.CombineLatest3(sidebar.$isExpanded, sidebar.$isHidden, sidebar.$width)
+            .removeDuplicates { $0 == $1 }
+            .dropFirst()
+            .sink { [weak self] _ in self?.parkedSizeDidChange() }
+    }
 
     // MARK: Membership
 
@@ -328,9 +339,10 @@ final class WorkspaceHost {
 
     private var resizeWork: DispatchWorkItem?
 
-    /// The window was resized: bring the parked workspaces to its size once
-    /// it settles, so each is already laid out when it is next shown.
-    func windowDidResize() {
+    /// The window was resized, or the sidebar's column changed: bring the
+    /// parked workspaces to their new size once it settles, so each is
+    /// already laid out when it is next shown.
+    func parkedSizeDidChange() {
         resizeWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
             guard let self else { return }

@@ -53,7 +53,13 @@ shows the same view of it (see *Shared across windows*). Read before touching
   expand, a new window) — never while it is being scrolled, so nothing moves
   under the pointer. The rail and the panel each keep their own (different
   layouts); "this window" lists are each window's own content and are not
-  synced.
+  synced. In single-window mode a workspace switch puts it there before the
+  first frame ([window-modes.md](window-modes.md)). **The list is a plain
+  stack, never lazy**: a `LazyVStack`'s height is an estimate from the rows it
+  has drawn, so every window's list had a different one, and going from one
+  to the next changed the scrollbar and moved a list scrolled near its end. Its
+  sticky headers are therefore its own (`PaneSidebarStickyHeader`,
+  `aGroupsHeaderSticksToTheTopOfTheList`).
 - **How it starts: `macos-pane-sidebar`** (`remember` default | `expanded` |
   `collapsed` | `hidden`; `Ghostty.Config.macosPaneSidebar`). The state is
   shared, so this is how EVERY window's sidebar starts, not one window's:

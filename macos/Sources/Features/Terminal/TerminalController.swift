@@ -1755,7 +1755,7 @@ class TerminalController: BaseTerminalController, TabGroupCloseCoordinator.Contr
 
     override func windowDidResize(_ notification: Notification) {
         super.windowDidResize(notification)
-        workspaceHost?.windowDidResize()
+        workspaceHost?.parkedSizeDidChange()
 
         // Whenever we resize save our last position and size for the next start.
         LastWindowPosition.shared.save(window)
