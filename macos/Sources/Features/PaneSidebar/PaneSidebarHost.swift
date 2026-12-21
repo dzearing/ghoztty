@@ -202,6 +202,17 @@ final class PaneSidebarHostView: NSView {
         }
     }
 
+    /// Scroll the all-windows list to where every window's is, now
+    /// (`PaneSidebarScrollSync`).
+    func catchUpScroll() {
+        func find(_ view: NSView) -> PaneSidebarScrollSyncView? {
+            if let sync = view as? PaneSidebarScrollSyncView { return sync }
+            for sub in view.subviews { if let sync = find(sub) { return sync } }
+            return nil
+        }
+        hosting.flatMap(find)?.catchUp()
+    }
+
     // MARK: Footprint
 
     /// Where the sidebar is actually drawn, in this view's coordinates: the
