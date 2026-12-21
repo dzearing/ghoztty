@@ -1,0 +1,10 @@
+{
+  "version": "1.58.31",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Dragging the divider between two terminals no longer flashes a see-through column down the neighbouring terminal's edge." },
+        { "text": "A grow drag's terminal frame stuck behind a stale one can be dropped as the pane resizes, behind GHOZTTY_RESIZE_STALE_DROP=1." }
+      ] }
+  ]
+}
