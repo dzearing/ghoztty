@@ -145,12 +145,19 @@ fn silenced() void {
 
     "== B. the two files T831 names"
 
-    $conn = Join-Path $Repo 'src\remote\connection.zig'
+    # connection.zig's tests moved into connection_test_*.zig planes
+    # (T4399 split; the last of them in T4476), so "connection.zig" here is
+    # the owner plus every one of its test planes.
+    $remoteDir = Join-Path $Repo 'src\remote'
+    $connFiles = @(@(Join-Path $remoteDir 'connection.zig') +
+        @(Get-ChildItem -Path $remoteDir -Filter 'connection_test_*.zig' | ForEach-Object { $_.FullName }))
     $pty = Join-Path $Repo 'src\remote\agent\pty_child.zig'
-    $connText = [System.IO.File]::ReadAllText($conn)
+    $connText = ($connFiles | ForEach-Object { [System.IO.File]::ReadAllText($_) }) -join "`n"
     $ptyText = [System.IO.File]::ReadAllText($pty)
+    $connFindings = @($connFiles | ForEach-Object { Get-TestWaitFindings -Path $_ })
 
-    Assert 'B1 connection.zig carries no counted wait' (@(Get-TestWaitFindings -Path $conn).Count -eq 0)
+    Assert 'B0 connection.zig and its test planes were all read' ($connFiles.Count -ge 2) "($($connFiles.Count) file(s))"
+    Assert 'B1 connection.zig carries no counted wait' ($connFindings.Count -eq 0)
     Assert 'B2 pty_child.zig carries no counted wait' (@(Get-TestWaitFindings -Path $pty).Count -eq 0)
     Assert 'B3 connection.zig no longer declares its own TestDeadline' `
         ($connText -notmatch 'const\s+TestDeadline\s*=\s*struct')

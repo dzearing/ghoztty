@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-21T08:44:26-08:00",
-    "commit":  "c16b9dbc3a",
+    "generated":  "2026-12-21T09:17:08-08:00",
+    "commit":  "b9028c5c35",
     "uncommitted":  [
 
                     ],
@@ -1143,7 +1143,7 @@
                   "src/remote/agent_lineage.zig":  "277bca4d33eb667f06fc7676e7c933d74b7a50911fadf6266fae5f8cc69f40d7",
                   "src/remote/agent_smoke.zig":  "d3e386356c7201fba0edf48eab76d88205556e8ec8c855bfc23c049affd3a052",
                   "src/remote/client_mux.zig":  "fc07d8ac41e67f364118e2d2dc96746fdcfa1b43a0e91c1e047cc4dac40bcfa6",
-                  "src/remote/connection.zig":  "dee1b75107004eb1fbae393b530633425de9a7c2b3cdee837fbe8c55965efea0",
+                  "src/remote/connection.zig":  "a36823317d4d6b94b853c6a4824a09097a5e3c4f94d8aa72f44d5c4b08d2337d",
                   "src/remote/connection_attach.zig":  "384f24d43ce1d9ed282320f1303abd63688901cb66d691e28e99ea298854c4d7",
                   "src/remote/connection_io.zig":  "f197fe50fd437f3c998d3210aaf6cfbb3d9f7c5f18d460b143c0a0dcd9d415f9",
                   "src/remote/connection_link.zig":  "f8e01a804d911744aec443b475e5266c88faf5df0869964ed07c4a446bcd9ebe",
@@ -1151,6 +1151,7 @@
                   "src/remote/connection_push.zig":  "1d8a7b0ba832b3580c9a179cc0619456ebc1fd2a25e7e877e57188c5eccd7c94",
                   "src/remote/connection_requests.zig":  "7450e3c1946c36f81a4189d0647fbb4e9a05d58ed2680738bbc0932891c02b9c",
                   "src/remote/connection_rpc.zig":  "0d9f9b1ff9a7218b20eccb7847060062567eb076dbd034ad235555c4a05b60a4",
+                  "src/remote/connection_test_attach.zig":  "18374a4cf559838392b34f81d46732449b0c92df4a846693fecbb8ece95a04ac",
                   "src/remote/connection_test_channels.zig":  "251bea12179158bdfde596937e6d624bd2dcde60b43752319dab05f13b64c961",
                   "src/remote/connection_test_harness.zig":  "36e6f6db40f53d16b05a16343ce6219c741fec73e0baf77451a0c6c00e094fe0",
                   "src/remote/connection_test_health.zig":  "10f1fc7341c69a457b2ffdbe5433e115c370ece72709802f20288245e38df183",
