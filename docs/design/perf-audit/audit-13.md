@@ -8,12 +8,11 @@
   tasks had closed (T3304, T3308, T3310, T3311, T4349, T4358). The range
   b48f1993f2..4f4797eecd is 393 commits and touches 132 source files. It
   includes the `Window.zig` and `App.zig` file splits.
-- **Baseline:** **not measured in this round.** At 04:45 `perf-baseline.ps1`
-  refused to run (exit 3) because the display was asleep. With the monitor
-  asleep every present is occluded and the GL driver spin-waits, so CPU reads
-  several times high (T3116). The baseline is now its own task, **T4530**
-  (P1). It is parked until the box is idle with the display lit, and
-  `next -Claim` re-queues it by itself (T2645).
+- **Baseline:** measured a day late, by **T4530** on 2026-12-22 at
+  06259abeac (see "The baseline" below). At 04:45 on 2026-12-21
+  `perf-baseline.ps1` refused to run (exit 3) because the display was asleep.
+  With the monitor asleep every present is occluded and the GL driver
+  spin-waits, so CPU reads several times high (T3116).
 - **Next re-audit:** T4531 (audit-14). It is due **2026-12-28**, or sooner
   once 10 of the open PA tasks listed at the end of this file have closed.
 
@@ -116,7 +115,58 @@ All new tasks depend on T4356 and are in T2957's deps, along with T4530 and T453
 
 ## The baseline
 
-Not measured this round; see T4530.
+Measured by T4530 on 2026-12-22 at **06259abeac**, with the display lit at the
+start and the end. Both builds were rebuilt green at that commit. The
+measurement is `baseline-13.json`, compared against `baseline-12.json`
+(b48f1993f2, 2026-12-14):
+
+```
+powershell -NoProfile -File scripts\perf-baseline.ps1 -Compare docs\design\perf-audit\baseline-12.json,docs\design\perf-audit\baseline-13.json
+```
+
+**60 of 889 metrics are OUT of tolerance.** Twelve idle-CPU rows were not
+scored, because the two documents are 188 hours apart and neither has a
+reference arm (T3242). The rows that matter:
+
+- **busy_agent finishes now (T4358).** Baseline-12 holds only an error
+  (run 2 never finished within 600 s). Here all three runs of both builds
+  complete. Release median is 10.75 s CPU and 26.05 s wall, with an 8.3%
+  spread. That is level with the persistence-off path (10.73 s). There is no
+  earlier number to score it against, so the compare names it `BUSY PATH`
+  rather than OUT.
+- **Closing panes leaves more behind (PA-M23, T3864).** This is the
+  cycle phase's whole OUT block, and it is the same in both builds. After 10
+  panes over 3 tabs close, the app keeps +23 threads (112 -> 135),
+  +127 handles (1,212 -> 1,339) and +10 MB heap (24.1 -> 34.1 MB) more than
+  baseline-12. Release also keeps +24 MB of dedicated GPU memory
+  (116.8 -> 141.0 MB). The residue census names the threads: +23
+  `nvwgf2umx.dll` threads, the NVIDIA D3D11 driver, which baseline-12 did
+  not have. That is one more pooled D3D11 device that is never released.
+  T4506's 5-pane cap means 10 panes need two devices where they used to need
+  one. It is measured here for the first time and noted on T3864.
+- **viewer_leak (comparable this round).** Both documents carry the new
+  steps. What a viewer leaves after it closes fell: Debug 30.4 -> 24.0 MB
+  private, with the attributed private read/write regions 22.0 -> 16.8 MB.
+  Release is within tolerance. The hidden-writer app CPU rose in Debug
+  (0.36% -> 0.99%) and is level in Release (0.99%, +0.16 over a quiet hidden
+  viewer).
+- **The anim drag (T4357) still never runs.** Every round of both builds
+  reads `ghost=false`, the same as baseline-12. The hero and fold steps ran
+  and are within tolerance, at 3.1 MB per round in Release. The drag ghost has
+  no measurement in either document, so T4357 stays open as it was.
+- **The agent got lighter.** At its base, the agent tree is 3 child
+  processes instead of 6, and Release child private bytes went from 40.8 to
+  20.3 MB. The idle wakeup cycles it is charged rose (4.58 -> 6.35 Mcycles/s
+  Release), which is still small.
+- **Resize wakeups are a Debug-only OUT** (2,695 -> 4,771 per second).
+  Release is within tolerance (3,695 -> 3,866), so this is not filed.
+- **Private bytes per glass pane (PA-M37, T4522)** has no row of its own in
+  the harness. The cycle phase's settled private total fell
+  (38.6 -> 24.7 MB Release), so the regression the code review found does
+  not show up at the pane counts and sizes this harness uses.
+
+Nothing here is a new defect. The cycle residue is T3864 being measured
+for the first time, and the drag gap is T4357.
 
 ## Open PA tasks (audit-14's requeue list)
 
