@@ -1,8 +1,8 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-22T10:56:35-08:00",
-    "commit":  "47c50cd159",
+    "generated":  "2026-12-22T12:29:44-08:00",
+    "commit":  "4738e4c47c",
     "uncommitted":  [
                         "scripts/build-cache.ps1",
                         "scripts/lib/BuildCache.ps1"
@@ -13,7 +13,7 @@
                   "scripts/arp-version-check.ps1":  "5b54ae7cb88d3517dc9c5d250e95c44d7a02a34fdc31ac57656d09b17d088615",
                   "scripts/bell-fade-onscreen.ps1":  "d9612cc65b6c0f81201847e04e15f4d111af895dcdb81a8ba153a7f02afafe2d",
                   "scripts/blur-backdrop-probe.ps1":  "161435ffccf4a2e759d1f24887ced73c4c7c44da9d473a24eccbd977dc4cc38f",
-                  "scripts/build-cache.ps1":  "ae1ea76ce5485ff6eea209a83e4f0f6a5132ab75406d78d79f5180da593f1135",
+                  "scripts/build-cache.ps1":  "093de6d9a43f9fcee7a4e747f394272cd1994d1f02068eb98d60344a9b6ea045",
                   "scripts/check-release-parity.ps1":  "716c462a0a4d5059fe2b6d922001fa3374d78346ebb3c0b857634503f35b9abb",
                   "scripts/ci-status.ps1":  "e71f5180b132afed86eebc918efd289b1b2e9e35ffc1d46a28881cfe573eca5a",
                   "scripts/clipboard-wedge-capture.ps1":  "89ae3c2fd3f69e10fe7c7d03edfdbac34e8a49bc2ba1cf4da3e83305a06872e0",
@@ -72,7 +72,7 @@
                   "scripts/lib/AcceptanceParallel.ps1":  "53858a41d2295f718957722f06e05683a84101efda267be1aaea1a420e6b1917",
                   "scripts/lib/AppState.ps1":  "cbd61f5269d4eb324cfd421f868470eac19f8be187b8e39d71edd39fe8a148c6",
                   "scripts/lib/ArpVersion.ps1":  "dbeb04f3e14abfdef93e62eb5863b58f6f57bbba814b80607cd2e0194922e9e6",
-                  "scripts/lib/BuildCache.ps1":  "ee92dc365d8e7fdb244a5ef8c22d0c3f564852c9c8d41b4eed574e351a3cfb8a",
+                  "scripts/lib/BuildCache.ps1":  "968bb2b5bd7d629dddebd45ee12e1b72acd2929b0270aee37b5cd55ee4601d35",
                   "scripts/lib/CacheHeal.ps1":  "4cb68483b81e5ae45654dd06f00294fdf13d91b87c17c7337fa0c9035d2127e8",
                   "scripts/lib/CardRot.ps1":  "c0ee5e1d432d4ad22f7a5020db60edae29b5cc3f4271f1ce9c8627490b6f3a74",
                   "scripts/lib/CommitHeadroom.ps1":  "3c16f8cb0a673b12c868410786971d9f6f7a838b2eecd5bd5fea2b7e84a93e4b",

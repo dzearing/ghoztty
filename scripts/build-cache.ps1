@@ -20,7 +20,8 @@
               test binaries), because the other window or the other loop lane
               may be mid-build (T1061); `-IgnoreBusy` overrides. A compiler
               with no child that has sat idle past -HungMinutes is HUNG: it is
-              named with a stop command and does not defer (T4519). In lane a
+              STOPPED (pid re-checked first) and does not defer (T4519, T4547;
+              -KeepHung only names it). In lane a
               it also clears the tree caches of every OTHER loop lane that is
               stopped (not mid-turn) or stale, past -IdleLaneMinGB, unless a
               build names that tree's cache; `lane caches:` names each lane.
@@ -112,6 +113,9 @@ param(
     # of one core over its life, is HUNG - named, and never a reason to defer.
     [double]$HungMinutes = 60,
     [double]$HungCpuPercent = 0.5,
+    # T4547: name a hung compiler with a stop command and leave it running,
+    # instead of stopping it before the clear (the default).
+    [switch]$KeepHung,
     # T4519: lane a's sweep also clears the tree caches of every OTHER loop lane
     # that is stopped (and not mid-turn) or whose lock is stale, once they hold
     # this much (estimated). A stopped lane never claims, so nothing else ever
@@ -239,6 +243,16 @@ if ($didClear -and -not $IgnoreBusy) {
     }
 }
 
+# T4547: a hung compiler is stopped BEFORE the clear, so whatever it holds open
+# in the cache cannot leave the clear partial, and so it stops being a leftover
+# every claim names. 35 hours on 2026-12-20/22 before a turn did it by hand.
+$hungStops = @()
+function Invoke-HungStop([object[]]$users) {
+    if ($KeepHung -or @($users).Count -eq 0) { return @() }
+    return @(Stop-HungBuildUser -Users $users)
+}
+if ($didClear) { $hungStops += Invoke-HungStop $hung }
+
 if ($didClear) {
     foreach ($dir in $CacheDir) {
         $r = Clear-BuildCache -CacheDir $dir
@@ -314,6 +328,7 @@ if (-not $NoLaneSweep -and $Action -ne 'clear') {
             if (@($rec.busy).Count -gt 0) {
                 $rec.action = 'deferred'
             } else {
+                $hungStops += Invoke-HungStop @($rec.hung)
                 $freed = 0; $partial = @()
                 foreach ($d in $dirs) {
                     $c = Clear-BuildCache -CacheDir $d
@@ -343,7 +358,8 @@ if ($Json) {
         reason  = $state.Reason
         deferred = $deferred
         busy    = @($busy | ForEach-Object { [ordered]@{ pid = $_.Pid; name = $_.Name; path = $_.Path } })
-        hung    = @($hung | ForEach-Object { [ordered]@{ pid = $_.Pid; name = $_.Name; path = $_.Path; ageMinutes = $_.AgeMinutes; cpuSeconds = $_.CpuSeconds } })
+        hung    = @($hung | ForEach-Object { [ordered]@{ pid = $_.Pid; name = $_.Name; path = $_.Path; ageMinutes = $_.AgeMinutes; cpuSeconds = $_.CpuSeconds; parentPid = $_.ParentPid; parentName = $_.ParentName } })
+        hungStops = @($hungStops | ForEach-Object { [ordered]@{ pid = $_.Pid; name = $_.Name; stopped = [bool]$_.Stopped; reason = $_.Reason } })
         lanes   = @($laneReport | ForEach-Object { [ordered]@{ id = $_.id; root = $_.root; state = $_.state; entries = $_.entries; estGB = $_.estGB; action = $_.action; freedGB = $_.freedGB; busy = @($_.busy | ForEach-Object { $_.Pid }) } })
         warn    = [bool]$state.Warn
         freeGB  = $state.FreeGB
@@ -397,7 +413,20 @@ if ($didClear -and $busy.Count -gt 0) {
 $allHung = @($hung) + @($laneReport | ForEach-Object { @($_.hung) })
 $allHung = @($allHung | Where-Object { $_ } | Sort-Object Pid -Unique)
 if ($allHung.Count -gt 0) {
-    Write-Host "  HUNG compiler(s) not counted as a build: $(Format-HungBuildUser -Users $allHung) - stop with: Stop-Process -Id $(($allHung | ForEach-Object { $_.Pid }) -join ',')"
+    # T4547: the ones this run stopped are said as stopped; the rest (kept by
+    # -KeepHung, a deferred lane, a reused pid, a failed stop) keep the command.
+    $stoppedPids = @($hungStops | Where-Object { $_.Stopped } | ForEach-Object { $_.Pid })
+    $wasStopped = @($allHung | Where-Object { $stoppedPids -contains $_.Pid })
+    $left = @($allHung | Where-Object { $stoppedPids -notcontains $_.Pid })
+    if ($wasStopped.Count -gt 0) {
+        Write-Host "  HUNG compiler(s) STOPPED before the clear (not a build): $(Format-HungBuildUser -Users $wasStopped)"
+    }
+    if ($left.Count -gt 0) {
+        Write-Host "  HUNG compiler(s) not counted as a build: $(Format-HungBuildUser -Users $left) - stop with: Stop-Process -Id $(($left | ForEach-Object { $_.Pid }) -join ',')"
+    }
+    foreach ($s in @($hungStops | Where-Object { -not $_.Stopped })) {
+        Write-Host "    not stopped: $($s.Name) pid $($s.Pid) - $($s.Reason)"
+    }
 }
 
 # T4519: where the disk went, per lane, and what this sweep did about it.

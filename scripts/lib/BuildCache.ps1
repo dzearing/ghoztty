@@ -411,7 +411,8 @@ function Get-BuildCacheUser {
 
         -ZigName exists so a harness can stand a harmless fixture in for the
         compiler. Returns records: Pid, Name, Path, Hung, AgeMinutes,
-        CpuSeconds, Children. The caller's own process is never reported.
+        CpuSeconds, Children, StartTime, ParentPid, ParentName (T4547). The
+        caller's own process is never reported.
 
         HUNG (T4519): a compiler-named process with no live child, alive for
         -HungMinutes or more, that has used under -HungCpuPercent of one core
@@ -499,6 +500,19 @@ function Get-BuildCacheUser {
                 if ($pct -lt $HungCpuPercent) { $hung = $true }
             }
         }
+        # T4547: who started it, so the line says where the leftover came from
+        # (the 2026-12-20 one was a Claude tool shell's `zig build`). A parent
+        # that started AFTER it is a reused pid, not its parent.
+        $parentName = $null
+        $ppid = [int]$p.ParentProcessId
+        if ($ppid -gt 0) {
+            foreach ($q in $procs) {
+                if ([int]$q.ProcessId -ne $ppid) { continue }
+                if ($p.CreationDate -and $q.CreationDate -and ([datetime]$q.CreationDate -gt [datetime]$p.CreationDate)) { break }
+                $parentName = [string]$q.Name
+                break
+            }
+        }
         $users += [pscustomobject]@{
             Pid        = [int]$p.ProcessId
             Name       = [string]$p.Name
@@ -507,18 +521,67 @@ function Get-BuildCacheUser {
             AgeMinutes = $(if ($null -ne $age) { [math]::Round($age, 1) } else { $null })
             CpuSeconds = $(if ($null -ne $cpu) { [math]::Round($cpu, 1) } else { $null })
             Children   = $kids
+            StartTime  = $(if ($p.CreationDate) { [datetime]$p.CreationDate } else { $null })
+            ParentPid  = $ppid
+            ParentName = $parentName
         }
     }
     return $users
 }
 
 function Format-HungBuildUser {
-    <# One clause per hung compiler, for a claim line (T4519). #>
+    <# One clause per hung compiler, for a claim line (T4519; start and parent T4547). #>
     param([object[]]$Users)
     return (@($Users | Select-Object -First 4 | ForEach-Object {
         $age = if ($null -ne $_.AgeMinutes) { '{0:N1}h old' -f ($_.AgeMinutes / 60.0) } else { 'age unknown' }
-        "$($_.Name) pid $($_.Pid) ($age, $($_.CpuSeconds) s CPU, no child)"
+        $start = if ($_.StartTime) { 'started ' + ([datetime]$_.StartTime).ToString('yyyy-MM-dd HH:mm') + ', ' } else { '' }
+        $parent = if ($_.ParentName) { "parent $($_.ParentName) pid $($_.ParentPid)" }
+                  elseif ($_.ParentPid) { "parent pid $($_.ParentPid) (gone)" } else { 'no parent' }
+        "$($_.Name) pid $($_.Pid) ($start$age, $($_.CpuSeconds) s CPU, no child, $parent)"
     }) -join ', ')
+}
+
+function Stop-HungBuildUser {
+    <#
+        Stops the hung compilers Get-BuildCacheUser found (T4547). On
+        2026-12-20 a `zig build` left by a Claude tool shell sat for 35 hours
+        with 8 s of CPU and no child; T4519 stopped it deferring the clear, but
+        it was only named, so it went on holding whatever it had open in the
+        cache (a clear under it is PARTIAL) until a turn stopped it by hand.
+        Hung means no child and under -HungCpuPercent of a core for an hour or
+        more: no build is that shape, so this stops it.
+
+        The pid is re-read first and must still be the same process (same name,
+        same start time); a reused pid is left alone and reported, never killed
+        (the process-tree-kill lesson). Returns one record per input: Pid,
+        Name, Stopped, Reason.
+    #>
+    param([object[]]$Users, [int]$WaitMs = 5000)
+    $out = @()
+    foreach ($u in @($Users | Where-Object { $_ })) {
+        $rec = [pscustomobject]@{ Pid = [int]$u.Pid; Name = [string]$u.Name; Stopped = $false; Reason = '' }
+        $now = $null
+        try { $now = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId=$([int]$u.Pid)" -ErrorAction Stop } catch { }
+        if (-not $now) {
+            $rec.Stopped = $true; $rec.Reason = 'already gone'
+        } elseif ([string]$now.Name -ine [string]$u.Name -or
+                  -not $u.StartTime -or -not $now.CreationDate -or
+                  [math]::Abs(([datetime]$now.CreationDate - [datetime]$u.StartTime).TotalSeconds) -gt 1) {
+            $rec.Reason = 'pid now names a different process - left alone'
+        } else {
+            try {
+                $h = Get-Process -Id $u.Pid -ErrorAction Stop
+                Stop-Process -Id $u.Pid -Force -ErrorAction Stop
+                if ($h.WaitForExit($WaitMs)) { $rec.Stopped = $true; $rec.Reason = 'stopped' }
+                else { $rec.Reason = "still running ${WaitMs}ms after Stop-Process" }
+            } catch {
+                if (-not (Get-Process -Id $u.Pid -ErrorAction SilentlyContinue)) { $rec.Stopped = $true; $rec.Reason = 'already gone' }
+                else { $rec.Reason = "stop failed: $($_.Exception.Message)" }
+            }
+        }
+        $out += $rec
+    }
+    return $out
 }
 
 function Get-LaneTreeCacheDirs {

@@ -57,9 +57,12 @@
          leftover only while it is new and then stops repeating it; `check`
          and `scratch` still list every one, and nothing deletes.
       J. Hung compilers and idle lanes (T4519). A compiler-named process with
-         no child and almost no CPU over -HungMinutes is HUNG: named with a
-         stop command, never a reason to defer (one held every clear for nine
-         hours while D: fell to 6 GB); with a child it is a build and still
+         no child and almost no CPU over -HungMinutes is HUNG: never a reason
+         to defer (one held every clear for nine hours while D: fell to 6 GB),
+         and STOPPED before the clear (T4547; a 35-hour one held the cache
+         until a turn stopped it by hand), named with its start time and
+         parent; `-KeepHung` only names it, and a pid whose start time no
+         longer matches is never killed. With a child it is a build and still
          defers. And lane a's sweep clears the tree caches of every OTHER lane
          that is stopped or stale (not live, not draining), over
          -IdleLaneMinGB, unless something names that tree on its command line;
@@ -670,11 +673,34 @@ try {
     $users = @(Get-BuildCacheUser -CacheDirs @($hungCache) -ZigName @('ghz-fake-zig.exe'))
     $me = @($users | Where-Object { $_.Pid -eq $p3.Id })
     Assert 'J2 but not before -HungMinutes (default 60): a young one is a build' ($me.Count -eq 1 -and -not $me[0].Hung)
-    $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $hungCache, '-MinFreeGB', '0', '-MaxEntries', '12', '-ZigName', 'ghz-fake-zig.exe', '-HungMinutes', '0', '-HungCpuPercent', '50', '-NoLaneSweep')
-    $cleared = ($r.Out -match 'BUILD CACHE CLEARED' -and -not (Test-Path -LiteralPath $hungCache))
+    # J4b-J4c (T4547): -KeepHung is the T4519 behaviour - named with the stop
+    # command, left running - and the clause says when it started and who
+    # started it (the harness, here; a Claude tool shell, the real one).
+    $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $hungCache, '-MinFreeGB', '0', '-MaxEntries', '12', '-ZigName', 'ghz-fake-zig.exe', '-HungMinutes', '0', '-HungCpuPercent', '50', '-NoLaneSweep', '-KeepHung')
+    Assert 'J4b -KeepHung clears, names it HUNG with the stop command, and leaves it running' `
+        ($r.Out -match 'BUILD CACHE CLEARED' -and -not (Test-Path -LiteralPath $hungCache) -and
+         $r.Out -match "HUNG compiler\(s\) not counted as a build: ghz-fake-zig\.exe pid $($p3.Id) " -and
+         $r.Out -match "Stop-Process -Id $($p3.Id)" -and -not $p3.HasExited)
+    $startText = $p3.StartTime.ToString('yyyy-MM-dd HH:mm')
+    Assert 'J4c the clause names its start time and its parent' `
+        ($r.Out -match "pid $($p3.Id) \(started $([regex]::Escape($startText)), " -and $r.Out -match "parent (powershell|pwsh)\.exe pid $PID\)")
+    # J4d: the pid is re-read before the stop; a record whose start time is not
+    # the live process's (a reused pid) is refused and the process lives.
+    $rec = @(Get-BuildCacheUser -CacheDirs @() -ZigName @('ghz-fake-zig.exe') -HungMinutes 0 -HungCpuPercent 50 | Where-Object { $_.Pid -eq $p3.Id })
+    $fake = $null
+    if ($rec.Count -eq 1) { $fake = $rec[0].PSObject.Copy(); $fake.StartTime = ([datetime]$rec[0].StartTime).AddHours(-1) }
+    $s = @(Stop-HungBuildUser -Users @($fake))
+    Assert 'J4d a reused pid (start time differs) is left alone, never killed' `
+        ($rec.Count -eq 1 -and $s.Count -eq 1 -and -not $s[0].Stopped -and $s[0].Reason -match 'different process' -and -not $p3.HasExited)
+    # J3/J4: the default stops it before the clear.
+    $hungCache2 = New-FixtureCache 'hung-zig2' 12
+    $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $hungCache2, '-MinFreeGB', '0', '-MaxEntries', '12', '-ZigName', 'ghz-fake-zig.exe', '-HungMinutes', '0', '-HungCpuPercent', '50', '-NoLaneSweep')
+    $cleared = ($r.Out -match 'BUILD CACHE CLEARED' -and -not (Test-Path -LiteralPath $hungCache2))
     Assert 'J3 a hung compiler does not defer the clear' $cleared
-    Assert 'J4 and the sweep names it HUNG with its pid and the stop command' `
-        ($r.Out -match "HUNG compiler\(s\) not counted as a build: ghz-fake-zig\.exe pid $($p3.Id) " -and $r.Out -match "Stop-Process -Id $($p3.Id)")
+    $gone = $p3.WaitForExit(5000)
+    Assert 'J4 and the sweep STOPS it first, saying so with its pid (T4547)' `
+        ($gone -and $r.Out -match "HUNG compiler\(s\) STOPPED before the clear \(not a build\): ghz-fake-zig\.exe pid $($p3.Id) " -and
+         $r.Out -notmatch "Stop-Process -Id $($p3.Id)")
 } finally {
     if (-not $p3.HasExited) { Stop-Process -Id $p3.Id -Force -ErrorAction SilentlyContinue; $p3.WaitForExit(5000) | Out-Null }
 }

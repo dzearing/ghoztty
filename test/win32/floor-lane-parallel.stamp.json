@@ -1,24 +1,24 @@
 {
     "guard":  "lane-parallel",
     "script":  "test/win32/floor-lane-parallel.ps1",
-    "generated":  "2026-12-22T11:03:23-08:00",
-    "commit":  "47c50cd159",
+    "generated":  "2026-12-22T12:36:31-08:00",
+    "commit":  "4738e4c47c",
     "uncommitted":  [
                         "scripts/build-cache.ps1",
                         "scripts/lib/BuildCache.ps1"
                     ],
     "files":  {
-                  "scripts/build-cache.ps1":  "ae1ea76ce5485ff6eea209a83e4f0f6a5132ab75406d78d79f5180da593f1135",
+                  "scripts/build-cache.ps1":  "093de6d9a43f9fcee7a4e747f394272cd1994d1f02068eb98d60344a9b6ea045",
                   "scripts/floor-lane.ps1":  "b3e2fcd474b1c26deae8ddd3030c1ff4ef3b8ca043e461d3461b2988a121b531",
-                  "scripts/lib/BuildCache.ps1":  "ee92dc365d8e7fdb244a5ef8c22d0c3f564852c9c8d41b4eed574e351a3cfb8a",
+                  "scripts/lib/BuildCache.ps1":  "968bb2b5bd7d629dddebd45ee12e1b72acd2929b0270aee37b5cd55ee4601d35",
                   "scripts/lib/CrashDiag.ps1":  "2a4a5aa89744faabd1d178da50305b793249cd73d75d88c8f31b96e2a7a52e79",
                   "scripts/lib/FloorSource.ps1":  "eeb267775ca4dee7dc562cfb195c008937fee9ab0de4ee469083da3f45bba14e",
                   "test/win32/floor-lane-parallel.ps1":  "ffca13d2da9a4d441c39ca7afb48903dc8910fc9fbe07079d6ecf976691925b8"
               },
     "code":  {
-                 "scripts/build-cache.ps1":  "code1:516569597b484b77ee128a4c8f6cf3dbd47e2b31677fe068d642124b65358220",
+                 "scripts/build-cache.ps1":  "code1:0e432acd7b75cf9b95a0fb2cbdce445710e7c9108644822eb6b298c4fd14323f",
                  "scripts/floor-lane.ps1":  "code1:7100eb8b4e596a1f93f98f6d5ede257954f2e3750c08c5776fbe23fc3e77fba2",
-                 "scripts/lib/BuildCache.ps1":  "code1:e266ee8c4df7e27f59f0a41fcdc0ffb486b774aff367616d4372ff0546b98e55",
+                 "scripts/lib/BuildCache.ps1":  "code1:6d1ba9ca555602d051269e9cb8150e103c1fd6720feee60ed3cc1b7cb706077a",
                  "scripts/lib/CrashDiag.ps1":  "code1:9176752b43a04f2e89c72142b74096c4d93eeec606f81ed5d4c011b9edc4f4c2",
                  "scripts/lib/FloorSource.ps1":  "code1:f5c5874776ba1ccd725e5414ed22ab3290bd7e00ee21fbe0f942e8dd52a9323c",
                  "test/win32/floor-lane-parallel.ps1":  "code1:53b450cbcfea09c19ed2b54c4f137acbce57115b64bacf9ac696deec91ca5701"
