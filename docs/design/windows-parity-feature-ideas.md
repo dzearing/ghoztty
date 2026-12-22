@@ -1040,3 +1040,12 @@ as the digest that showed them.
 - A highlighter for output (mark selected output in a colour; marks persist in scrollback, show in the scrollbar, a key jumps between them)
 - Keep a window on every virtual desktop (title-bar menu item pins a window to all Windows desktops)
 - Nothing draws while the screen is off (new angle on not drawing a covered window: display asleep or PC locked stops frames, one catch-up frame on return)
+
+## 2026-12-22
+
+- Double-click a pane header to fill the window (same gesture as a Windows title bar; toggles hero mode)
+- Copy a file in Explorer, paste its path (new angle on drop-a-file-for-its-path: Ctrl+C in Explorer, Ctrl+V in a pane types the quoted full path)
+- Caps Lock warning at a password prompt (new angle on the masked-input indicator: a "Caps Lock is on" chip by the caret while input is hidden)
+- Fix garbled characters in one click (mojibake in output gets a "show as UTF-8" offer)
+- Taskbar previews show which pane needs you (taskbar thumbnails outline a busy or failed pane)
+- Gentle white on HDR screens (terminal white held to SDR paper-white on an HDR display)
