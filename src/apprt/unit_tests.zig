@@ -931,6 +931,7 @@ test {
     _ = @import("win32/commit_coherence.zig");
     // The grip-drag frame hold's knob (T3973), std only.
     _ = @import("win32/grip_frame_hold.zig");
+    _ = @import("win32/grow_commit_probe.zig");
     _ = @import("win32/pane_pool.zig");
     _ = @import("win32/trace_ring.zig");
 

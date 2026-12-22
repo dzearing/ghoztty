@@ -16,7 +16,6 @@ const storage_trim = @import("storage_trim.zig");
 const gl_loader = @import("gl_loader.zig");
 const gl_robust = @import("gl_robust.zig");
 const gl_comp_present = @import("gl_comp_present.zig");
-const comp_stale_drop = @import("comp_stale_drop.zig");
 const comp_overlay = @import("comp_overlay.zig");
 const build_config = @import("../build_config.zig");
 const resize_paint = @import("../apprt/win32/resize_paint.zig");
@@ -143,10 +142,6 @@ comp: ?*gl_comp_present.Presenter = null,
 /// texture (not the lab's planted magenta), so once presented the chain shows
 /// `last_target` (T2977, `Presenter.shows_last_target`).
 comp_wrote_target: bool = false,
-/// T4511 (`comp_stale_drop`): this pass dropped its frame in the chain's wait,
-/// and a frame has been dropped that way since the last present.
-comp_dropped_early: bool = false,
-comp_stale_dropped: bool = false,
 
 /// Whether this context has decided between the two paths yet. A failure
 /// leaves it set with `comp` null: the pane stays on WGL until its context is
@@ -859,7 +854,6 @@ pub fn drawFrameEnd(self: *OpenGL) void {
                 // T2977: a frame this pass wrote is now on screen. A pass that
                 // wrote nothing (a skipped repeat) leaves the chain as it was.
                 if (p.presents != before) p.shows_last_target = self.comp_wrote_target;
-                self.comp_stale_dropped = false;
             } else |err| self.compFail(err);
         } else {
             _ = gl_loader.active().swapBuffers(hdc);
@@ -1645,13 +1639,10 @@ pub fn present(self: *OpenGL, target: Target) !void {
     // On the composition path (T2466) the frame goes into the swap chain's
     // shared texture instead of the window's default framebuffer.
     self.traceStage("comp-begin");
-    self.comp_dropped_early = false;
     const comp_fbo: ?gl.Framebuffer = if (comptime apprt.runtime == apprt.win32)
         self.compBegin(target.width, target.height)
     else
         null;
-    // T4511: nothing was locked, and `drawFrameEnd` drops the frame (T2418).
-    if (self.comp_dropped_early) return;
     self.traceStage("comp-begun");
     const comp_bind = if (comp_fbo) |f| try f.bind(.draw) else null;
     defer if (comp_bind) |b| b.unbind();
@@ -1749,33 +1740,10 @@ fn compBegin(self: *OpenGL, width: usize, height: usize) ?gl.Framebuffer {
         self.compFail(error.TreeRefused);
         return null;
     }
-    if (self.compStaleDrop(p)) {
-        self.comp_dropped_early = true;
-        return null;
-    }
     return p.begin(@intCast(width), @intCast(height), self.storage_trim_now) catch |err| {
         self.compFail(err);
         return null;
     };
-}
-
-/// T4511 (`comp_stale_drop.zig`): wait for the chain's slot, woken by the
-/// pane's resize too; true when that resize outran this frame, which is then
-/// dropped so the renderer draws the new size inside the wait.
-fn compStaleDrop(self: *OpenGL, p: *gl_comp_present.Presenter) bool {
-    if (comptime apprt.runtime != apprt.win32) return false;
-    if (!comp_stale_drop.on()) return false;
-    const wake = self.rt_surface.resize_wake orelse return false;
-    const hdc = gl_loader.active().getCurrentDC() orelse return false;
-    while (true) {
-        const w = comp_stale_drop.awaitToken(p.latency_wait, &p.latency_token, wake, 100);
-        if (w != .resized) return false;
-        if (comp_stale_drop.shouldDrop(w, self.frameOutlivedItsWindow(hdc), self.comp_stale_dropped)) {
-            self.comp_stale_dropped = true;
-            self.traceStage("comp-stale-drop");
-            return true;
-        }
-    }
 }
 
 fn compInit(self: *OpenGL, width: usize, height: usize) void {

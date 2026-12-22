@@ -23,6 +23,7 @@ const resize_prelayout = @import("resize_prelayout.zig");
 const grip_frame_hold = @import("grip_frame_hold.zig");
 const size_burst = @import("size_burst.zig");
 const resize_burst = @import("resize_burst.zig");
+const grow_commit_probe = @import("grow_commit_probe.zig");
 const resize_content = @import("resize_content.zig");
 const Surface = @import("Surface.zig");
 const WindowPresenter = @import("WindowPresenter.zig");
@@ -837,8 +838,45 @@ pub fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
     const h = if (self.chrome_host) |*host| host else return;
     resizeTrace("frame-commit", hwnd);
     gripStamp("commit");
+    var commit_at: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&commit_at);
     h.releaseHold() catch self.deskVisualFailed();
     gripStamp("committed");
+    if (self.frame_hold_grow) probeGrowCommit(self, h, commit_at);
+}
+
+/// T4511 (`grow_commit_probe.zig`): with the knob and the trace on, wait for
+/// DWM to take the held grow's commit and trace where it fell against the
+/// compose the frame change aims at. Diagnostic only: the wait blocks.
+fn probeGrowCommit(self: *Window, h: anytype, commit_at: i64) void {
+    if (!resizeTraceOn() or !grow_commit_probe.on()) return;
+    const go = self.grow_latch_mark;
+    if (go == 0) return;
+    h.waitCommit();
+    var taken: i64 = 0;
+    _ = w32.QueryPerformanceCounter(&taken);
+    const c = composeClock() orelse return;
+    var freq: i64 = 0;
+    if (w32.QueryPerformanceFrequency(&freq) == 0 or freq <= 0) return;
+    const v = grow_commit_probe.judge(
+        .{ .go = go, .commit = commit_at, .taken = taken },
+        .{ .target = c.target, .period = c.period },
+    );
+    const us = struct {
+        fn of(t: i64, f: i64) i64 {
+            return @divTrunc(t * std.time.us_per_s, f);
+        }
+    }.of;
+    resize_trace.line("resize trace grow-commit-probe go={d} commit={d} taken={d} late={d} go_lead_us={d} taken_lead_us={d} wait_us={d} step={d}", .{
+        go,
+        commit_at,
+        taken,
+        v.late_composes,
+        us(v.go_lead, freq),
+        us(v.taken_lead, freq),
+        us(taken - commit_at, freq),
+        self.grow_latch_steps,
+    });
 }
 
 /// `releaseFrameHold` in T3973's `split` order (`grip_frame_hold.zig` says
