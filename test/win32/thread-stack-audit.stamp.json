@@ -1,8 +1,8 @@
 {
     "guard":  "thread-stack",
     "script":  "test/win32/thread-stack-audit.ps1",
-    "generated":  "2026-12-21T22:29:20-08:00",
-    "commit":  "eb8aa5fd8c",
+    "generated":  "2026-12-21T23:09:15-08:00",
+    "commit":  "e842c9c6c7",
     "uncommitted":  [
 
                     ],
@@ -1129,13 +1129,14 @@
                   "src/remote/agent/revoke_watch.zig":  "f9fcde81a20c06c12cb8f8b7876386ee8aa1055743cd78ec840ec86c8d207b90",
                   "src/remote/agent/revoked_credential.zig":  "779f0bd15e7be3efe614e8152c253add3b6c6e3a9f365c69974da626f86f3b68",
                   "src/remote/agent/ring_snapshot.zig":  "43d927ca2996eeecafac57a50952fc4de4c0fb5b07bf1368d10eecd4a05f4234",
-                  "src/remote/agent/server.zig":  "1524465d616a5c422b02551f1367bfabfbabd7adcb279b87907e3a4667c9fb6c",
+                  "src/remote/agent/server.zig":  "2c71f4b234c6f03f56d1d95e44d603d23ca77f40df05626a358626fdec2f9d9e",
                   "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/agent/server_open_attach.zig":  "c8697240e601f30efe7bfafff5d19ae411cc2cfbba7598451be0810ed9a48b03",
                   "src/remote/agent/server_pumps.zig":  "da0326ea88db5aebda759fb9bbabc143b20e5c2dece2e2497e492031661d59ff",
                   "src/remote/agent/server_relaunch.zig":  "d7072c57ba5c794dc72085f7af5601207e3d4db8eba5fbeb5c99b7ab3453c60b",
                   "src/remote/agent/server_roster.zig":  "f87d6e7890a50c2222b81a4273ffe329132be46a56b3a2055844e6f3f7b98d10",
                   "src/remote/agent/server_session_verbs.zig":  "3885961be10377ea87ea62a547271d0878f1f00c792082a9a2f38754cc2c8cec",
+                  "src/remote/agent/server_test_control.zig":  "41246abef3aa9f8d97b4b39d675a7202754da935a18786e0a339c91cf950c992",
                   "src/remote/agent/server_test_harness.zig":  "b546cf05e77575fe3631fc86389f9aaed7b95b6b1c1cfa8588adb5b1cb255548",
                   "src/remote/agent/server_viewer_proc.zig":  "e2e0aa75c5b69e682b5d042ae0274a5ca644532c628bf9cdedf29098424a732f",
                   "src/remote/agent/session.zig":  "bf375d556e3929671571d3def99128792084e81e2c246fb8d9c7726ef3877898",
