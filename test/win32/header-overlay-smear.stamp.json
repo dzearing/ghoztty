@@ -1,22 +1,23 @@
 {
     "guard":  "header-overlay-smear",
     "script":  "test/win32/header-overlay-smear.ps1",
-    "generated":  "2026-12-21T16:20:37-08:00",
-    "commit":  "af956ea48c",
+    "generated":  "2026-12-21T17:43:14-08:00",
+    "commit":  "5d6a1f01a9",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig",
+                        "src/apprt/win32/window_desk_paint.zig",
                         "src/apprt/win32/window_pane_header.zig",
                         "src/apprt/win32/window_pane_header_cmds.zig",
                         "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "6ebc0ceb433d36e13833770f19e11a49516403ff93bef595be2977efbbdecda5",
-                  "src/apprt/win32/Window.zig":  "f2e773dc15f2dc326553778bb037b910e1e5c9c876d2d0a2e8573039502512ee",
-                  "src/apprt/win32/window_desk_paint.zig":  "ee99a84aa59c61c1bb22727aa86cf91d401155bbcad191ee596f7fb4f5d034b0",
+                  "src/apprt/win32/Window.zig":  "8edcdb576bc33a631f3a0a709a9dc1b4c2a3d467ffd4f596fe66c0945e6bff72",
+                  "src/apprt/win32/window_desk_paint.zig":  "8418c36d2261ce2b1ab7acc30a91b9381e7b89f33affe1e3b0bbf4440c908ee6",
                   "src/apprt/win32/window_layout.zig":  "254243fd9314260d666fe6fa27377f9f95545032b7f9d46b83605b1c1bad5f0d",
-                  "src/apprt/win32/window_pane_header.zig":  "59ab22789825ae3e857528a62b29f0d6532f3646c8ef1db7a4b250e35bb1dfe1",
-                  "src/apprt/win32/window_pane_header_cmds.zig":  "2872e76e160dc2433e4a0c0cb0cb602ed163776171164dae9f0d8ea5cf68e40b",
-                  "src/apprt/win32/window_wndproc.zig":  "7341e68467fe53a261a4c309fef9ee5745ef61fa2c51cf98cb358652fa2b8ec1",
+                  "src/apprt/win32/window_pane_header.zig":  "ad55fc743a4a693fc41164c3d5260ede99c62d8573336b80082d7c3dbc8aeb88",
+                  "src/apprt/win32/window_pane_header_cmds.zig":  "426f5b1fd96b625f0a1d61a86c94a5ccf2f778b50aa4160641866b5b9d106315",
+                  "src/apprt/win32/window_wndproc.zig":  "36dd155fe9dc4a0d3348fe0bfff849aea9c07d75a3391f2b8a5d6cec1eecf9a2",
                   "test/win32/header-overlay-smear.ps1":  "92ae36b740dddad656e8300127549e1866e9ab1c484ab827e64bae6efb734dd2"
               },
     "code":  {

@@ -1085,7 +1085,8 @@ pub fn windowWndProc(
                     // only ARMS the drag — nothing moves and nothing is
                     // previewed until the pointer passes the threshold, so a
                     // click on a header stays a click.
-                    .drag => {
+                    // Hero mode changes no layout (T4542): the band focuses.
+                    .drag => if (!rearrange_header.canDrag(window.paneHeaderInHero(), .drag)) window.paneHeaderFocus(hit.view) else {
                         window.beginRearrangeDrag(hit.view, x, y);
                         if (window.rearrange_drag) |*d| d.header = true;
                     },
@@ -1093,7 +1094,7 @@ pub fn windowWndProc(
                     // press arms a drag of THAT pane, on show or behind it,
                     // and a press that never travels is a click on the tab,
                     // which brings it on show with the caret.
-                    .tab => if (hit.tab) |t| {
+                    .tab => if (hit.tab) |t| if (!rearrange_header.canDrag(window.paneHeaderInHero(), .tab)) window.paneHeaderTabClicked(t) else {
                         window.beginRearrangeDrag(t, x, y);
                         if (window.rearrange_drag) |*d| {
                             d.header = true;
@@ -1387,7 +1388,7 @@ pub fn windowWndProc(
                 // band moves before the user tries it — Mac's open hand
                 // (T1536). The pop-out button keeps the arrow.
                 const part: rearrange_header.Hit = if (window.hitTestRearrangeHeader(pt.x, pt.y)) |hit| hit.part else .none;
-                if (rearrange_header.cursorFor(false, part)) |c| {
+                if (rearrange_header.hoverCursor(window.paneHeaderInHero(), part)) |c| {
                     if (w32.LoadCursorW(null, c.idc())) |hc| _ = w32.SetCursor(hc);
                     return 1;
                 }

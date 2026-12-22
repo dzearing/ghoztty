@@ -1,14 +1,14 @@
 {
     "guard":  "hero-carousel-ratio",
     "script":  "test/win32/hero-carousel-ratio.ps1",
-    "generated":  "2026-12-17T20:39:25-08:00",
-    "commit":  "a3a526e33a",
+    "generated":  "2026-12-21T17:32:39-08:00",
+    "commit":  "5d6a1f01a9",
     "uncommitted":  [
                         "src/apprt/win32/window_hero.zig"
                     ],
     "files":  {
                   "src/apprt/win32/hero_math.zig":  "8ad9c3c4d9a953d7ee37c2fdc930eaef3de769209325b18391c15f5b439ed932",
-                  "src/apprt/win32/window_hero.zig":  "99023029dea54c2da2f1e62d77dfa9bc8b3b0c1ff6827d559c7fde09465b11a7",
+                  "src/apprt/win32/window_hero.zig":  "15029727d308b6d93925bb9a791dd9a9a389727001ce913dcacbca856f97b8ac",
                   "test/win32/hero-carousel-ratio.ps1":  "518320e6011f5e4afa18118d9b72ad889ad9f0338447e02221418dde0ee29c9b"
               },
     "code":  {

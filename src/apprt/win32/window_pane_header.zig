@@ -230,11 +230,15 @@ const paintPaneHeaderFavicon = Window.paintPaneHeaderFavicon;
 pub fn paintRearrangeHeaders(self: *Window, hdc: w32.HDC) void {
     if (self.headerStyle() == null) return;
     if (self.tab_count == 0) return;
-    if (self.tab_hero_active[self.active_tab]) return;
-    const tree = self.tab_trees[self.active_tab];
-    const rect = self.gridRect();
     const pal = self.chromePalette();
     const ib = icon_button.Metrics.init(self.scale);
+    if (self.tab_hero_active[self.active_tab]) {
+        // Hero mode (T4542): the hero pane's header alone, in its slot.
+        if (self.heroPaneSlot()) |slot| self.paintRearrangeHeader(hdc, slot.view, slot.rect, pal, ib);
+        return;
+    }
+    const tree = self.tab_trees[self.active_tab];
+    const rect = self.gridRect();
     if (tree.zoomed) |zoomed_handle| {
         // A zoomed pane owns the whole surface rect, so its header does too.
         var it = tree.iterator();

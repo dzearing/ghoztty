@@ -465,6 +465,35 @@ pub fn cursorFor(dragging: bool, hover: Hit) ?Cursor {
     };
 }
 
+/// Whether a press on `hit` may start a pane drag (T4542, Mac
+/// `PaneDragSource.canDrag`): the band and the tabs do, except in hero mode,
+/// which changes no layout - there is no grid on screen to drop into, so a
+/// press there only focuses (the band) or brings the tab on show.
+pub fn canDrag(in_hero: bool, hit: Hit) bool {
+    return !in_hero and (hit == .drag or hit == .tab);
+}
+
+/// The pointer over `hover` when nothing is carried (T4542): the move cursor
+/// only where a press can drag.
+pub fn hoverCursor(in_hero: bool, hover: Hit) ?Cursor {
+    if (in_hero and (hover == .drag or hover == .tab)) return null;
+    return cursorFor(false, hover);
+}
+
+test "T4542: in hero mode no header part drags or shows the move pointer" {
+    for ([_]Hit{ .drag, .tab }) |h| {
+        try std.testing.expect(canDrag(false, h));
+        try std.testing.expect(!canDrag(true, h));
+        try std.testing.expectEqual(@as(?Cursor, .move), hoverCursor(false, h));
+        try std.testing.expectEqual(@as(?Cursor, null), hoverCursor(true, h));
+    }
+    for ([_]Hit{ .button, .info, .more, .max, .tab_close, .none }) |h| {
+        try std.testing.expect(!canDrag(false, h));
+        try std.testing.expect(!canDrag(true, h));
+        try std.testing.expectEqual(hoverCursor(false, h), hoverCursor(true, h));
+    }
+}
+
 /// How a header is painted (T1536).
 pub const Treatment = enum {
     /// Chrome band, secondary grip.

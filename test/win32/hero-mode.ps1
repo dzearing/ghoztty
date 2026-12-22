@@ -224,7 +224,7 @@ function Assert-HeroLayout($panes, $client, [string]$label) {
     $gridW = $client[0] - $script:GridLeft
     $geom = ($hero.Width -ge [int](0.6 * $gridW)) -and
             ($hero.Width -le [int](0.85 * $gridW)) -and
-            ($hero.Height -ge [int](0.9 * $client[1])) -and
+            (($hero.Height + $script:HeroHeaderPx) -ge [int](0.9 * $client[1])) -and
             ($hero.Left -le ($script:GridLeft + 2))
     Assert $geom "$label - hero fills ~75% width / full height on the left of the grid (w=$($hero.Width) of grid $gridW, h=$($hero.Height) of $($client[1]), left=$($hero.Left) grid-left=$($script:GridLeft))"
     $allHeroSized = $true
@@ -264,10 +264,11 @@ function Get-HeroTileRect([IntPtr]$top, $hero, $client, [int]$selected, [int]$in
     $rim = Get-HeroRimPx $dpi
     $margin = Get-HeroMarginPx $dpi
     $colLeft = $hero.Right + $rim + 8
-    $colTop = $hero.Top - $rim
+    $hdr = Get-HeroHeaderPx $dpi
+    $colTop = $hero.Top - $rim - $hdr
     $colW = $client[0] - $margin - $colLeft
     $colH = $client[1] - $margin - $colTop
-    $ar = $hero.Width / [double]$hero.Height
+    $ar = $hero.Width / [double]($hero.Height + $hdr)
     $tw = 0.88 * $colW; $th = $tw / $ar
     if ($th -gt 0.7 * $colH) { $th = 0.7 * $colH; $tw = $th * $ar; if ($tw -gt 0.88 * $colW) { $tw = 0.88 * $colW; $th = $tw / $ar } }
     $tw = [int][math]::Round($tw); $th = [int][math]::Round($th)
@@ -340,6 +341,9 @@ function Get-ExpectedGrabIntoHeroPx([int]$dpi) {
 # that card - so the divider starts a rim right of the child, and the
 # carousel column stops at the margin rather than at the client edge.
 function Get-HeroRimPx([int]$dpi) { [math]::Max([int][math]::Ceiling(0.5 * $dpi / 96.0), 1) }
+# The hero pane wears its pane header (T4542, on by default): a 30 DIP band
+# over the hero card, above the pane's child window.
+function Get-HeroHeaderPx([int]$dpi) { [int][math]::Round(30.0 * $dpi / 96.0, [MidpointRounding]::AwayFromZero) }
 function Get-HeroMarginPx([int]$dpi) {
     [math]::Max([int][math]::Round(10.0 * $dpi / 96.0, [MidpointRounding]::AwayFromZero), 1)
 }
@@ -507,6 +511,7 @@ $leaf0 = ($pair | Sort-Object Top, Left | Select-Object -First 1)
 # Left edge of the pane grid (right of the pane sidebar's rail), from the
 # normal layout before hero mode is on.
 $script:GridLeft = [int](@($pair | ForEach-Object { $_.Left }) | Measure-Object -Minimum).Minimum
+$script:HeroHeaderPx = Get-HeroHeaderPx (Get-TestWindowDpi -Window $top)
 Assert ($script:GridLeft -lt [int](0.2 * $client[0])) "setup: pane grid starts near the left edge (grid-left=$($script:GridLeft))"
 $leaf0Hwnd = [IntPtr]$leaf0.Hwnd
 

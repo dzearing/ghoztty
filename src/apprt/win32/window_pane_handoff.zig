@@ -705,7 +705,14 @@ pub fn toHeaderRect(r: w32.RECT) rearrange_header.Rect {
 /// that still eats clicks) from being representable — see the module header.
 pub fn rearrangeHeaderFor(self: *const Window, slot: w32.RECT) ?rearrange_header.Layout {
     if (self.headerStyle() == null) return null;
-    if (self.tab_count > 0 and self.tab_hero_active[self.active_tab]) return null;
+    if (self.tab_count > 0 and self.tab_hero_active[self.active_tab]) {
+        // Hero mode (T4542, Mac `HeroPaneHeader`): the hero pane wears its
+        // pane header - rearrange mode's has no grid to rearrange there - over
+        // the box its panes are placed in. Every hero caller passes the hero
+        // slot (`heroPaneSlot`).
+        if (self.headerStyle() != .pane) return null;
+        return rearrange_header.layout(toHeaderRect(self.heroLeafBox(slot)), self.rearrangeMetrics());
+    }
     // Inside the card's rim in the elevated style (T1831), the same rect the
     // pane's child is placed in - so the header and the terminal under it
     // share their left and right edges.

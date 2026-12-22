@@ -996,7 +996,13 @@ pub fn paintOverDesk(self: *Window, hdc: w32.HDC) void {
 /// Every rearrange header's band (client pixels), or null with none showing
 /// - what a pass that repaints the headers outside the paint cycle reaches.
 pub fn rearrangeHeadersBox(self: *Window) ?chrome_comp.Rect {
-    if (self.headerStyle() == null or self.tab_count == 0 or self.tab_hero_active[self.active_tab]) return null;
+    if (self.headerStyle() == null or self.tab_count == 0) return null;
+    if (self.tab_hero_active[self.active_tab]) {
+        // Hero mode (T4542): the hero pane's header alone.
+        const slot = self.heroPaneSlot() orelse return null;
+        const l = self.rearrangeHeaderFor(slot.rect) orelse return null;
+        return .{ .left = l.band.left, .top = l.band.top, .right = l.band.right, .bottom = l.band.bottom };
+    }
     const tree = self.tab_trees[self.active_tab];
     var slots: [MAX_DRAG_NODES]PaneSlot = undefined;
     const n = if (tree.zoomed != null) blk: {

@@ -738,6 +738,8 @@ pub const heroProbeForeignInput = window_hero.heroProbeForeignInput;
 pub const heroOnSnapReady = window_hero.heroOnSnapReady;
 pub const heroSlot = window_hero.heroSlot;
 pub const deskSlots = window_hero.deskSlots;
+pub const heroPaneSlot = window_hero.heroPaneSlot;
+pub const heroLeafBox = window_hero.heroLeafBox;
 pub const layoutHero = window_hero.layoutHero;
 
 const window_layout = @import("window_layout.zig");

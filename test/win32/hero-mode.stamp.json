@@ -1,10 +1,11 @@
 {
     "guard":  "hero-mode",
     "script":  "test/win32/hero-mode.ps1",
-    "generated":  "2026-12-21T11:56:30-08:00",
-    "commit":  "fd03cd0940",
+    "generated":  "2026-12-21T17:41:19-08:00",
+    "commit":  "5d6a1f01a9",
     "uncommitted":  [
-                        "src/apprt/win32/window_divider_drag.zig"
+                        "src/apprt/win32/window_hero.zig",
+                        "test/win32/hero-mode.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/chrome_comp.zig":  "6ebc0ceb433d36e13833770f19e11a49516403ff93bef595be2977efbbdecda5",
@@ -12,10 +13,10 @@
                   "src/apprt/win32/hero_snap_schedule.zig":  "9818ee7cd8fb18cbbb88bf123c5389d18b36234681be6c5dd60b8126cec717b2",
                   "src/apprt/win32/HeroCarousel.zig":  "a28d571005565121d523dec3403a666685b61aee0a8bee8cd43a4b3d9b6fc2ed",
                   "src/apprt/win32/window_divider_drag.zig":  "1167474633935a8996dba7cfd6441d1f19c6aa6f53cfa3bce6aa2f0c133e9e69",
-                  "src/apprt/win32/window_hero.zig":  "99023029dea54c2da2f1e62d77dfa9bc8b3b0c1ff6827d559c7fde09465b11a7",
-                  "test/win32/hero-mode.ps1":  "f6ab7dc5c4088426c5fbab24c752de838bcbdf6e7410f40495f1f1b1a891a5c2"
+                  "src/apprt/win32/window_hero.zig":  "15029727d308b6d93925bb9a791dd9a9a389727001ce913dcacbca856f97b8ac",
+                  "test/win32/hero-mode.ps1":  "f9b0024853f9730f78be9652541a82a8280354e7866c59395569a1532d77c0d3"
               },
     "code":  {
-                 "test/win32/hero-mode.ps1":  "code1:96aee6214fe603a64628c40919fc7a752b1eb027ad665f8f2a7a0da3bd31752e"
+                 "test/win32/hero-mode.ps1":  "code1:b93bd6d2e52e79b5dc397a095f864d5ca96e59927dd89baad69272e6e7c634cd"
              }
 }

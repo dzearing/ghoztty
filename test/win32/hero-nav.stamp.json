@@ -1,15 +1,15 @@
 {
     "guard":  "hero-nav",
     "script":  "test/win32/hero-nav.ps1",
-    "generated":  "2026-12-18T18:09:34-08:00",
-    "commit":  "e21a7ed178",
+    "generated":  "2026-12-21T17:33:14-08:00",
+    "commit":  "5d6a1f01a9",
     "uncommitted":  [
-                        "src/apprt/win32/window_split_actions.zig"
+                        "src/apprt/win32/window_hero.zig"
                     ],
     "files":  {
                   "src/apprt/win32/hero_math.zig":  "8ad9c3c4d9a953d7ee37c2fdc930eaef3de769209325b18391c15f5b439ed932",
                   "src/apprt/win32/HeroCarousel.zig":  "a28d571005565121d523dec3403a666685b61aee0a8bee8cd43a4b3d9b6fc2ed",
-                  "src/apprt/win32/window_hero.zig":  "99023029dea54c2da2f1e62d77dfa9bc8b3b0c1ff6827d559c7fde09465b11a7",
+                  "src/apprt/win32/window_hero.zig":  "15029727d308b6d93925bb9a791dd9a9a389727001ce913dcacbca856f97b8ac",
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",
                   "test/win32/hero-nav.ps1":  "07caf65a51ac1b01ea74616aa61934841ffbbdb4f730f1d9059c135cb7b4399b"
               },

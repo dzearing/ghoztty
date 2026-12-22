@@ -44,6 +44,13 @@
 #      caret is NOT in puts THAT pane in hero mode - it is the one visible
 #      pane, at least as large as both were - and the hero chord restores
 #      both panes where they were
+#   P) T4542 (Mac fdde386cd7 `HeroPaneHeader`): the hero pane wears its own
+#      header - it sits a header band below the hero's top, exactly where the
+#      grid's upper pane sat - its (i) shows the banner over the hero (the
+#      terminal moves down) and hides it again, and its restore button (the
+#      maximize's place) puts both panes back where they were
+#   Q) T4542: the hero header's close closes the hero pane, the other pane
+#      becomes the hero, and the window survives
 #
 # -NegativeControl launches the "header on" run with `--macos-pane-header=false`
 # too, so claim A must fail; it is how a run proves the oracle discriminates.
@@ -309,6 +316,62 @@ try {
             'O: leaving hero puts both panes back where they were'
     }
 
+    # --- Claim P (T4542): the hero pane wears its own header ------------------
+    # Hero on the LOWER pane (it carries the hidden banner from G-J). Its top
+    # is the grid's upper pane's top: the same slot top, rim and header band.
+    # Without the header it would sit a whole band higher.
+    $grid = Get-PaneBoxes $top
+    $pl = $grid | Where-Object { $_.Hwnd -eq $lower.Hwnd } | Select-Object -First 1
+    Assert ($grid.Count -eq 2 -and $null -ne $pl) 'P: setup - both panes back in the grid'
+    if ($pl) {
+        $mx = $cr.Left + $pl.Left + $pl.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero)
+        $my = $cr.Top + $pl.Top - [int]($d0 / 2)
+        Assert (Send-TestMouse -Window $top -Target $top -X $mx -Y $my -Action down) 'P: press on the lower maximize delivered'
+        Assert (Send-TestMouse -Window $top -Target $top -X $mx -Y $my -Action up) 'P: release delivered'
+        $hp = Wait-PaneCount $top 1
+        Assert ($hp.Count -eq 1 -and $hp[0].Hwnd -eq $lower.Hwnd) "P: the lower pane is the hero (visible=$($hp.Count))"
+        if ($hp.Count -eq 1) {
+            $h0 = $hp[0]
+            Write-Host "      hero: top=$($h0.Top) h=$($h0.Height) w=$($h0.Width); grid upper top=$($grid[0].Top)"
+            Assert ($h0.Top -eq $grid[0].Top) "P: the hero sits under its own header band, where the grid's upper pane sat (hero top $($h0.Top), upper top $($grid[0].Top), band $d0)"
+            # The hero header's (i): right - 98 DIP, as in the grid.
+            $hx = $cr.Left + $h0.Left + $h0.Width - [int][math]::Round(98 * $scale, [MidpointRounding]::AwayFromZero)
+            $hy = $cr.Top + $h0.Top - [int]($d0 / 2)
+            $bandsBefore = Get-LogCount 'pane grid band settled band=[1-9]'
+            $shows = Get-LogCount 'pane banner shown=true'
+            Assert (Send-TestMouse -Window $top -Target $top -X $hx -Y $hy -Action down) 'P: press on the hero (i) delivered'
+            Assert (Send-TestMouse -Window $top -Target $top -X $hx -Y $hy -Action up) 'P: release delivered'
+            $deadline = (Get-Date).AddSeconds(4)
+            do {
+                $hsAll = Get-PaneBoxes $top; $hs = if ($hsAll.Count -gt 0) { $hsAll[0] } else { $null }
+                $gridMoved = (Get-LogCount 'pane grid band settled band=[1-9]') -gt $bandsBefore
+                if ($gridMoved -or ($hs -and $hs.Top -gt $h0.Top)) { break }
+                Start-Sleep -Milliseconds 100
+            } while ((Get-Date) -lt $deadline)
+            Assert ((Get-LogCount 'pane banner shown=true') -gt $shows) 'P: the hero header''s (i) shows the hero''s banner'
+            Assert ($hs -and ($hs.Top -gt $h0.Top -or $gridMoved)) "P: and the hero terminal moved down by its band (top $($h0.Top) -> $($hs.Top), grid band moved=$gridMoved)"
+            $zeros = Get-LogCount 'pane grid band settled band=0$'
+            Assert (Send-TestMouse -Window $top -Target $top -X $hx -Y $hy -Action down) 'P: second press on the hero (i) delivered'
+            Assert (Send-TestMouse -Window $top -Target $top -X $hx -Y $hy -Action up) 'P: release delivered'
+            $deadline = (Get-Date).AddSeconds(4)
+            do {
+                $hbAll = Get-PaneBoxes $top; $hb = if ($hbAll.Count -gt 0) { $hbAll[0] } else { $null }
+                if ($hb -and $hb.Top -eq $h0.Top -and (-not $gridMoved -or (Get-LogCount 'pane grid band settled band=0$') -gt $zeros)) { break }
+                Start-Sleep -Milliseconds 100
+            } while ((Get-Date) -lt $deadline)
+            Assert ($hb -and $hb.Top -eq $h0.Top -and $hb.Height -eq $h0.Height) "P: a second (i) hides it - the hero is back under its header (top $($hb.Top))"
+            # The restore: the maximize's place on the hero header.
+            $rx = $cr.Left + $h0.Left + $h0.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero)
+            $restores = Get-LogCount 'pane header maximize hero=false'
+            Assert (Send-TestMouse -Window $top -Target $top -X $rx -Y $hy -Action down) 'P: press on the hero header''s restore delivered'
+            Assert (Send-TestMouse -Window $top -Target $top -X $rx -Y $hy -Action up) 'P: release delivered'
+            $back = Wait-PaneCount $top 2
+            Assert ((Get-LogCount 'pane header maximize hero=false') -gt $restores) 'P: the press went to the hero header''s restore (logged hero=false)'
+            Assert ($back.Count -eq 2 -and $back[0].Top -eq $grid[0].Top -and $back[1].Top -eq $grid[1].Top -and $back[1].Height -eq $grid[1].Height) `
+                'P: the hero header''s restore puts both panes back where they were'
+        }
+    }
+
     # --- Claim F: the lower pane's close button closes it ------------------
     $cx = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(20 * $scale, [MidpointRounding]::AwayFromZero)
     $cy = $cr.Top + $lower.Top - [int]($d0 / 2)
@@ -318,6 +381,38 @@ try {
     Assert ($left.Count -eq 1) "F: one pane left (got $($left.Count))"
     if ($left.Count -eq 1) { Assert ($left[0].Hwnd -eq $upper.Hwnd) 'F: the one left is the UPPER pane - the close hit its own pane' }
     Assert (-not ($app.Process -and $app.Process.HasExited)) 'F: the window survives closing one of two panes'
+
+    # --- Claim Q (T4542): the hero header's close ---------------------------
+    & $exe +split --direction=down --name=phq | Out-Null
+    $q = Wait-PaneCount $top 2
+    Assert ($q.Count -eq 2) "Q: setup - a second pane again (got $($q.Count))"
+    if ($q.Count -eq 2) {
+        $qn = $q[1]
+        $qx = $cr.Left + $qn.Left + $qn.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero)
+        $qy = $cr.Top + $qn.Top - [int]($d0 / 2)
+        Assert (Send-TestMouse -Window $top -Target $top -X $qx -Y $qy -Action down) 'Q: press on the new pane''s maximize delivered'
+        Assert (Send-TestMouse -Window $top -Target $top -X $qx -Y $qy -Action up) 'Q: release delivered'
+        $qh = Wait-PaneCount $top 1
+        Assert ($qh.Count -eq 1 -and $qh[0].Hwnd -eq $qn.Hwnd) "Q: the new pane is the hero (visible=$($qh.Count))"
+        if ($qh.Count -eq 1) {
+            $h1 = $qh[0]
+            $kx = $cr.Left + $h1.Left + $h1.Width - [int][math]::Round(20 * $scale, [MidpointRounding]::AwayFromZero)
+            $ky = $cr.Top + $h1.Top - [int]($d0 / 2)
+            Assert (Send-TestMouse -Window $top -Target $top -X $kx -Y $ky -Action down) 'Q: press on the hero header''s close delivered'
+            Assert (Send-TestMouse -Window $top -Target $top -X $kx -Y $ky -Action up) 'Q: release delivered'
+            $deadline = (Get-Date).AddSeconds(6)
+            do {
+                $qa = Get-PaneBoxes $top
+                if ($qa.Count -eq 1 -and $qa[0].Hwnd -eq $upper.Hwnd) { break }
+                Start-Sleep -Milliseconds 200
+            } while ((Get-Date) -lt $deadline)
+            Assert ($qa.Count -eq 1 -and $qa[0].Hwnd -eq $upper.Hwnd) "Q: the hero pane closed and the other pane is the one on show (visible=$($qa.Count))"
+            Assert (-not ($app.Process -and $app.Process.HasExited)) 'Q: the window survives closing the hero pane'
+            # Leave hero (it stays on over one pane, T3131) for K-N.
+            Assert (Send-TestKeys -Window $top -Target ([IntPtr]$upper.Hwnd) -Modifiers ctrl, shift -Key Space) 'Q: hero chord delivered'
+            Start-Sleep -Milliseconds 600  # settle: one pane either way, nothing to poll for
+        }
+    }
 
     # --- Claims K-N (T4275, Mac 7c9274449f): what a viewer's header says -----
     # Oracle: the header logs what it painted, once per change, for viewers -

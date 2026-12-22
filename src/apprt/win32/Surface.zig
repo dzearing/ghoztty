@@ -3007,9 +3007,12 @@ pub fn bannerLayoutInset(self: *Surface, slot_w: i32, slot_h: i32) i32 {
 }
 
 /// Whether this pane's banner is hidden under its header now (T4274): the
-/// header is on and the (i) has not shown it.
+/// header is on and the (i) has not shown it; or a hero tab's with the
+/// header off, which shows no banner (T4542, Mac `HeroPaneView`).
 pub fn bannerHidden(self: *const Surface) bool {
-    return self.parent_window.paneHeaderOn() and !self.banner_shown;
+    const w = self.parent_window;
+    if (!w.paneHeaderOn()) return w.paneHeaderInHero();
+    return !self.banner_shown;
 }
 
 /// The pane header's (i) (T4274, Mac `PaneHeaderCommands.toggleBanner`):

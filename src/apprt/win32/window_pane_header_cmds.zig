@@ -272,7 +272,11 @@ pub fn paneHeaderClose(self: *Window, view: *PaneView) void {
 /// out of sight, hero mode, too small). The same slots the hit test walks.
 pub fn paneHeaderLayoutOf(self: *Window, view: *PaneView) ?rearrange_header.Layout {
     if (self.headerStyle() == null or self.tab_count == 0) return null;
-    if (self.tab_hero_active[self.active_tab]) return null;
+    if (self.tab_hero_active[self.active_tab]) {
+        // Hero mode (T4542): only the hero pane wears one.
+        const slot = self.heroPaneSlot() orelse return null;
+        return if (slot.view == view) self.paneHeaderLayout(view, slot.rect) else null;
+    }
     const tree = self.tab_trees[self.active_tab];
     if (tree.zoomed) |zoomed_handle| {
         var it = tree.iterator();
@@ -620,7 +624,11 @@ pub fn disabledInk(pal: chrome_theme.Palette) color_math.Rgb {
 pub fn hitTestRearrangeHeader(self: *Window, x: i32, y: i32) ?RearrangeHover {
     if (self.headerStyle() == null) return null;
     if (self.tab_count == 0) return null;
-    if (self.tab_hero_active[self.active_tab]) return null;
+    if (self.tab_hero_active[self.active_tab]) {
+        // Hero mode (T4542): the hero pane's header, in its slot.
+        const slot = self.heroPaneSlot() orelse return null;
+        return self.hitTestRearrangeLeaf(slot.view, slot.rect, x, y);
+    }
     const tree = self.tab_trees[self.active_tab];
     const rect = self.gridRect();
     if (tree.zoomed) |zoomed_handle| {

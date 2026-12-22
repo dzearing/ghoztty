@@ -1,11 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-21T16:59:02-08:00",
-    "commit":  "af956ea48c",
+    "generated":  "2026-12-21T18:22:02-08:00",
+    "commit":  "5d6a1f01a9",
     "uncommitted":  [
-                        "test/win32/pane-header.ps1",
-                        "test/win32/pane-header-menu.ps1"
+                        "test/win32/hero-mode.ps1",
+                        "test/win32/hero-viewer-tile.ps1",
+                        "test/win32/pane-header.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -232,9 +233,9 @@
                   "test/win32/header-overlay-smear.ps1":  "92ae36b740dddad656e8300127549e1866e9ab1c484ab827e64bae6efb734dd2",
                   "test/win32/header-vacated.ps1":  "0351548f5b23e54d6c3b19cbc71a40d38ce20eb7ea99e7bf8b954bc6a98e88b6",
                   "test/win32/hero-carousel-ratio.ps1":  "518320e6011f5e4afa18118d9b72ad889ad9f0338447e02221418dde0ee29c9b",
-                  "test/win32/hero-mode.ps1":  "f6ab7dc5c4088426c5fbab24c752de838bcbdf6e7410f40495f1f1b1a891a5c2",
+                  "test/win32/hero-mode.ps1":  "f9b0024853f9730f78be9652541a82a8280354e7866c59395569a1532d77c0d3",
                   "test/win32/hero-nav.ps1":  "07caf65a51ac1b01ea74616aa61934841ffbbdb4f730f1d9059c135cb7b4399b",
-                  "test/win32/hero-viewer-tile.ps1":  "6cfb9e5855e0b24f786fffd96c9d2b4aecba699e4e8c36334c59eb47b5ba0100",
+                  "test/win32/hero-viewer-tile.ps1":  "da24d0fc3d13a40c82d6c9ec1085f84cf2826c3b90699ee42cf8627a2a94c321",
                   "test/win32/hidden-new-pane.ps1":  "1192e0662e8a0cbf535aef417599a508c08da55ae617584bad11fe95c49c1034",
                   "test/win32/hidden-title.ps1":  "ba19c0ded6b798a6fe069c2e9ce5ce9845a94f0c994bd29356d56977955cabcb",
                   "test/win32/hidden-viewer.ps1":  "78f99354905d8e46003074289675ae96cd8f145c70790c7d440afe660ef35f6d",
@@ -450,7 +451,7 @@
                   "test/win32/pane-drag-undo.ps1":  "d77f628d6b48aa55a56b180f24e7b91c620fc1b2e5498c6d6c8eed8d68e97397",
                   "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0",
                   "test/win32/pane-grab-handle.ps1":  "5b17f460d9c9b31f1e263e87228eb6f27e4eb37f89cb1547119af1c7045c79b4",
-                  "test/win32/pane-header.ps1":  "9a5631bd587dc4314611d5f3c2a830268d5ff1494ab2989fbecc5f78f612634f",
+                  "test/win32/pane-header.ps1":  "9e9ab3c508712f9ad9684fff18a6e47a72ff32833a612de4233825cac5a65a2b",
                   "test/win32/pane-header-menu.ps1":  "17d9cb49c8c33c99d5808086e6e1360a51d94d49277e79d92d0ce3cf0187df45",
                   "test/win32/pane-header-minimize.ps1":  "0c3094a7f48a969e1e47e6805e54daeeb3d00ec3ec35c57e9ebfcc3a797f7593",
                   "test/win32/pane-hwnd-reap.ps1":  "8b3356908146ae815ccba873d142681a8bbd2bbeefca3e44d07ce418dbc46d19",

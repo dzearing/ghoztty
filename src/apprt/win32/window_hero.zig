@@ -764,11 +764,26 @@ pub fn heroSlot(split: hero_math.Split) w32.RECT {
 pub fn deskSlots(self: *Window, out: []PaneSlot) usize {
     if (self.tab_count == 0 or !self.tab_hero_active[self.active_tab]) return self.collectPaneSlots(out);
     if (!self.paneGlass() or out.len == 0) return 0;
-    const tab = self.active_tab;
-    if (self.visibleLeafCount(tab) == 0) return 0;
-    const view = self.leafAt(tab, self.tab_hero_index[tab]) orelse return 0;
-    out[0] = .{ .view = view, .rect = heroSlot(HeroCarousel.splitRects(self, self.heroRect())) };
+    out[0] = self.heroPaneSlot() orelse return 0;
     return 1;
+}
+
+/// The hero pane and the slot its card takes, or null outside hero mode
+/// (T4542). The one slot a hero tab's pane header is laid out, painted and
+/// hit in - the slot `layoutHero` places the panes in.
+pub fn heroPaneSlot(self: *Window) ?PaneSlot {
+    if (self.tab_count == 0 or !self.tab_hero_active[self.active_tab]) return null;
+    const tab = self.active_tab;
+    if (self.visibleLeafCount(tab) == 0) return null;
+    const view = self.leafAt(tab, self.tab_hero_index[tab]) orelse return null;
+    return .{ .view = view, .rect = heroSlot(HeroCarousel.splitRects(self, self.heroRect())) };
+}
+
+/// Where a hero tab's panes go inside `slot` (T2104): one rim inside it with
+/// glass panes, the same box a grid card's child gets; the slot itself
+/// otherwise. Its top carries the hero pane's header (T4542).
+pub fn heroLeafBox(self: *const Window, slot: w32.RECT) w32.RECT {
+    return if (self.paneGlass()) self.cardInner(slot) else slot;
 }
 
 pub fn layoutHero(self: *Window, rect: w32.RECT) void {
@@ -785,7 +800,13 @@ pub fn layoutHero(self: *Window, rect: w32.RECT) void {
     // With glass panes the hero is a card (T2104): every leaf goes one rim
     // inside it, the same box a grid pane's child gets, so the rim and the
     // rounded corners the desk paints show round it.
-    const hero = if (self.paneGlass()) self.cardInner(heroSlot(split)) else heroSlot(split);
+    const box = self.heroLeafBox(heroSlot(split));
+    // The hero pane's header (T4542, Mac `HeroPaneHeader`) sits over the
+    // box, and EVERY leaf is placed under it: laid out with the panes from
+    // the first pass, so entering, leaving and stepping each resize a
+    // terminal once (Mac `eachTransitionResizesTheTerminalOnce`).
+    const header = self.rearrangeHeaderInset(heroSlot(split));
+    const hero: w32.RECT = .{ .left = box.left, .top = box.top + header, .right = box.right, .bottom = @max(box.bottom, box.top + header + 1) };
     const hero_w = @max(hero.right - hero.left, 1);
     const hero_h = @max(hero.bottom - hero.top, 1);
 
@@ -843,6 +864,12 @@ pub fn layoutHero(self: *Window, rect: w32.RECT) void {
             .bottom = rect.bottom,
         };
         _ = w32.InvalidateRect(h, &inv, 0);
+        // And the hero's header band (T4542): a step puts another pane's
+        // title, tabs and buttons in it without moving it.
+        if (header > 0) {
+            var band: w32.RECT = .{ .left = box.left, .top = box.top, .right = box.right, .bottom = box.top + header };
+            _ = w32.InvalidateRect(h, &band, 0);
+        }
         // Thumbnail refresh heartbeat while hero is active (Mac: 0.15s).
         _ = w32.SetTimer(h, HERO_SNAP_TIMER_ID, HERO_SNAP_INTERVAL_MS, null);
     }

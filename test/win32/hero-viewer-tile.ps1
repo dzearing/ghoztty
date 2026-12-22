@@ -125,11 +125,15 @@ function Get-TileRects($hero, $client, [int]$fromOffset, [int]$toOffset, [double
     # elevated margin, and the pane's child sits one rim inside that card.
     $rim = [math]::Max([int][math]::Ceiling(0.5 * $scale), 1)
     $margin = [math]::Max((& $away (10.0 * $scale)), 1)
+    # The hero pane wears its pane header (T4542; on by default): the child
+    # sits that 30 DIP band below the card's rim, so the card - which the
+    # carousel's top and the tiles' aspect follow - starts a band higher.
+    $header = & $away (30.0 * $scale)
     $carLeft = $hero.Right + $rim + $bandW
     $carW = $client[0] - $margin - $carLeft
-    $carTop = $hero.Top - $rim
+    $carTop = $hero.Top - $rim - $header
     $carH = $client[1] - $margin - $carTop
-    $ar = ($hero.Width + 2 * $rim) / [double]($hero.Height + 2 * $rim)
+    $ar = ($hero.Width + 2 * $rim) / [double]($hero.Height + 2 * $rim + $header)
     $tw = 0.88 * $carW
     $th = $tw / $ar
     if ($th -gt (0.70 * $carH)) {
