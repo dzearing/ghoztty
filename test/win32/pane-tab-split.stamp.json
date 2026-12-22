@@ -1,8 +1,8 @@
 {
     "guard":  "pane-tab-split",
     "script":  "test/win32/pane-tab-split.ps1",
-    "generated":  "2026-12-22T01:49:37-08:00",
-    "commit":  "47206aa536",
+    "generated":  "2026-12-22T08:55:28-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -12,7 +12,7 @@
                   "src/apprt/win32/ipc_list.zig":  "5e9463e945ea6c749f628b1164b74e378400acc54952fce30eacf4a95fe11542",
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/pane_tabs.zig":  "d4ef2f86f7c13b85dcfcbaa86b2d1fefdf609d7273058cf64d356a578042f392",
-                  "src/apprt/win32/Window.zig":  "3007d9094834b2e7ccd76ebdd4a7a011cf1e4a250cfc587331f353b77244b62f",
+                  "src/apprt/win32/Window.zig":  "9f8ad03522764eaddbddfd9e01f3579d0db1e2949ee21246bc9f4773e261b3d6",
                   "src/apprt/win32/window_pane_header.zig":  "ad55fc743a4a693fc41164c3d5260ede99c62d8573336b80082d7c3dbc8aeb88",
                   "src/apprt/win32/window_pane_header_cmds.zig":  "426f5b1fd96b625f0a1d61a86c94a5ccf2f778b50aa4160641866b5b9d106315",
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",

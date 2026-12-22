@@ -1,22 +1,23 @@
 {
     "guard":  "rearrange-desktop-drop",
     "script":  "test/win32/rearrange-desktop-drop.ps1",
-    "generated":  "2026-12-22T01:39:08-08:00",
-    "commit":  "47206aa536",
+    "generated":  "2026-12-22T08:45:12-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig"
+                        "src/apprt/win32/Window.zig",
+                        "src/apprt/win32/window_rearrange_drag.zig"
                     ],
     "files":  {
                   "src/apprt/win32/drop_highlight.zig":  "cb2a39f79ed585737900e97f30006f536fdd571edc981da833a9c925be9556c5",
                   "src/apprt/win32/pane_drop.zig":  "06ad9b0603519604aa4502806710d23f56ecc40c171fb3ff5a0744f35ae1bdee",
                   "src/apprt/win32/pane_relocate.zig":  "ffd0b902a1da2b262820288664ee57186b02801673dd0f63908c245a079390c6",
-                  "src/apprt/win32/Window.zig":  "3007d9094834b2e7ccd76ebdd4a7a011cf1e4a250cfc587331f353b77244b62f",
+                  "src/apprt/win32/Window.zig":  "9f8ad03522764eaddbddfd9e01f3579d0db1e2949ee21246bc9f4773e261b3d6",
                   "src/apprt/win32/window_drop_commit.zig":  "8c96f501574a60611b24cf770c3cb633b321e540cba748b8a8e91b4dbbc0b3fd",
                   "src/apprt/win32/window_drop_targets.zig":  "5677be07ff38983f43ecee8b213589bb0af6a2679f0d0ed6eec504c701230a05",
                   "src/apprt/win32/window_pane_handoff.zig":  "c193ab4d9370e30e2ea63b906f719aa2a119233f4a85665f882957db1d33d812",
                   "src/apprt/win32/window_pane_header.zig":  "ad55fc743a4a693fc41164c3d5260ede99c62d8573336b80082d7c3dbc8aeb88",
                   "src/apprt/win32/window_pane_header_cmds.zig":  "426f5b1fd96b625f0a1d61a86c94a5ccf2f778b50aa4160641866b5b9d106315",
-                  "src/apprt/win32/window_rearrange_drag.zig":  "9257bd65050e3b74f6e07e0db8067d6621f89201747007fd0ff225b7f8f0c31d",
+                  "src/apprt/win32/window_rearrange_drag.zig":  "89798ad512fb458fe3e0381dfb1604c9a0d4c16180e55ba80ca8df13cb873e14",
                   "src/apprt/win32/window_wndproc.zig":  "36dd155fe9dc4a0d3348fe0bfff849aea9c07d75a3391f2b8a5d6cec1eecf9a2",
                   "test/win32/rearrange-desktop-drop.ps1":  "738282adf5dd5968cfcebbeab0a3d78b45f964a3d29ed572fdd19ef0a6c96819"
               },

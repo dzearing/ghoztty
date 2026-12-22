@@ -1,14 +1,13 @@
 {
     "guard":  "background-window-frame",
     "script":  "test/win32/background-window-frame.ps1",
-    "generated":  "2026-12-22T01:36:50-08:00",
-    "commit":  "47206aa536",
+    "generated":  "2026-12-22T08:43:02-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
-                        "src/apprt/win32/Window.zig",
-                        "src/apprt/win32/window_lifecycle.zig"
+                        "src/apprt/win32/Window.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/Window.zig":  "3007d9094834b2e7ccd76ebdd4a7a011cf1e4a250cfc587331f353b77244b62f",
+                  "src/apprt/win32/Window.zig":  "9f8ad03522764eaddbddfd9e01f3579d0db1e2949ee21246bc9f4773e261b3d6",
                   "src/apprt/win32/window_lifecycle.zig":  "037bec28e996f474fec76a53cecdb030feca8632d7937480854eeafc837f651b",
                   "src/apprt/win32/window_memory.zig":  "5525d3e747fd7a5e272f8de1c82754c9139652ccefa7a51f71efbe30a9452d3a",
                   "src/apprt/win32/window_placement.zig":  "bacb6516f8f2367c869bd63f85d2722fc0145907560f5dab4deac07554a2cb6e",

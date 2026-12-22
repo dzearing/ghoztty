@@ -1,8 +1,8 @@
 {
     "guard":  "pane-stack-strip",
     "script":  "test/win32/pane-stack-strip.ps1",
-    "generated":  "2026-12-22T01:46:49-08:00",
-    "commit":  "47206aa536",
+    "generated":  "2026-12-22T08:55:17-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
                         "src/apprt/win32/Window.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/pane_sidebar.zig":  "59fa4fb055b4174a1c795b6802426f3a1592bbddef4e1942cd71c06f3fdd5450",
                   "src/apprt/win32/pane_stack_grid.zig":  "ef6e21fedc08bb415d3115d51cefbed1512c741fbd74bd0dcd0d2b37bf2599f1",
                   "src/apprt/win32/pane_stack_strip.zig":  "9319c5f195954af8eb274291b00cf621fa5957d5221e72516c23efa78e8c76a5",
-                  "src/apprt/win32/Window.zig":  "3007d9094834b2e7ccd76ebdd4a7a011cf1e4a250cfc587331f353b77244b62f",
+                  "src/apprt/win32/Window.zig":  "9f8ad03522764eaddbddfd9e01f3579d0db1e2949ee21246bc9f4773e261b3d6",
                   "src/apprt/win32/window_gutters_strips.zig":  "003329ff5a05c5fee5c83da82a30d2fe18cd21d08f145188877c9dde16ca5f9f",
                   "src/apprt/win32/window_strip_faces.zig":  "e4210136d5509e3b60df93d523fbb0dc61830766106c4354c9b518f61a295841",
                   "src/apprt/win32/window_wndproc.zig":  "36dd155fe9dc4a0d3348fe0bfff849aea9c07d75a3391f2b8a5d6cec1eecf9a2",

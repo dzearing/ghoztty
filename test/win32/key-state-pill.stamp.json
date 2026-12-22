@@ -1,8 +1,8 @@
 {
     "guard":  "key-state-pill",
     "script":  "test/win32/key-state-pill.ps1",
-    "generated":  "2026-12-17T22:53:40-08:00",
-    "commit":  "a1f3bf2c27",
+    "generated":  "2026-12-22T08:41:01-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
                         "src/apprt/win32/window_overlays.zig"
                     ],
@@ -10,7 +10,7 @@
                   "src/apprt/win32/key_state.zig":  "3424ddd3b0ead545111fed3f0360e70f030d27d7910a323253313a4193cd2921",
                   "src/apprt/win32/key_state_pill.zig":  "5110d09b120db0ac93850447d9a00b88b18b78c80b18354950c8d9db81bdb084",
                   "src/apprt/win32/KeyStateIndicator.zig":  "6bb4ced583299dee41524e3f489ee54814f582b31d3463f2f6254d8650e503eb",
-                  "src/apprt/win32/window_overlays.zig":  "9c7dcc5c93519b31d431d22ca25cf948b4947fa57420acb74862ee1efaece77b",
+                  "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",
                   "test/win32/key-state-pill.ps1":  "c5d814a9ca33fba96fa311ecdbe4e867d76a46e3c9dfe528711c2b0551319757"
               },
     "code":  {

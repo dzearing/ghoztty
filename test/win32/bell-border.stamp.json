@@ -1,15 +1,15 @@
 {
     "guard":  "bell-border",
     "script":  "test/win32/bell-border.ps1",
-    "generated":  "2026-12-17T22:51:42-08:00",
-    "commit":  "a1f3bf2c27",
+    "generated":  "2026-12-22T08:40:13-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
                         "src/apprt/win32/window_overlays.zig"
                     ],
     "files":  {
                   "src/apprt/win32/bell_math.zig":  "035c306b1101152db30370b806871a5f9b7fa88ccfced31ae900c03192f9de0b",
                   "src/apprt/win32/BellBorder.zig":  "4741c297d47216e8abf743a5a45387fa172e3154a9ed09acd96e9fd6caae82b5",
-                  "src/apprt/win32/window_overlays.zig":  "9c7dcc5c93519b31d431d22ca25cf948b4947fa57420acb74862ee1efaece77b",
+                  "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",
                   "test/win32/bell-border.ps1":  "9fd6e642cbecf863a82c0488e78c162f4c54f232139c7974920da095d24e765e"
               },
     "code":  {

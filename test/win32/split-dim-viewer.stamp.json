@@ -1,15 +1,15 @@
 {
     "guard":  "split-dim-viewer",
     "script":  "test/win32/split-dim-viewer.ps1",
-    "generated":  "2026-12-17T22:50:01-08:00",
-    "commit":  "a1f3bf2c27",
+    "generated":  "2026-12-22T08:39:52-08:00",
+    "commit":  "65930ef8b7",
     "uncommitted":  [
                         "src/apprt/win32/window_overlays.zig"
                     ],
     "files":  {
                   "src/apprt/win32/dim_math.zig":  "4ab06f247c6e587296b82e31def8158e439003ec21b2b68aea24369e533c2260",
                   "src/apprt/win32/DimOverlay.zig":  "d09262ffbed958293889ebda9ba6e41e1c4c9b9d72f6709534dff8112edd2c5f",
-                  "src/apprt/win32/window_overlays.zig":  "9c7dcc5c93519b31d431d22ca25cf948b4947fa57420acb74862ee1efaece77b",
+                  "src/apprt/win32/window_overlays.zig":  "48f1afdb926bfeda0629831e1c907575cf60f7a12b23cb6478e4a5ea0ccab9e1",
                   "test/win32/split-dim-viewer.ps1":  "e17c671112d0fb4d15ca42230c0f8366953017318f5249a584adcaade34fb96f"
               },
     "code":  {
