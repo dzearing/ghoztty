@@ -1,9 +1,12 @@
 {
     "guard":  "pane-tab-split",
     "script":  "test/win32/pane-tab-split.ps1",
-    "generated":  "2026-12-21T14:47:06-08:00",
-    "commit":  "97f66937d4",
+    "generated":  "2026-12-21T16:30:33-08:00",
+    "commit":  "af956ea48c",
     "uncommitted":  [
+                        "src/apprt/win32/Window.zig",
+                        "src/apprt/win32/window_pane_header.zig",
+                        "src/apprt/win32/window_pane_header_cmds.zig",
                         "src/apprt/win32/window_wndproc.zig"
                     ],
     "files":  {
@@ -12,11 +15,11 @@
                   "src/apprt/win32/ipc_list.zig":  "5e9463e945ea6c749f628b1164b74e378400acc54952fce30eacf4a95fe11542",
                   "src/apprt/win32/IpcHandlers.zig":  "869428e5b5aa1c7857852d2dd984db4ffe30e4e7ba0910d924c1b8decf78a9f2",
                   "src/apprt/win32/pane_tabs.zig":  "d4ef2f86f7c13b85dcfcbaa86b2d1fefdf609d7273058cf64d356a578042f392",
-                  "src/apprt/win32/Window.zig":  "87927f7e391685b0bba846cdb6827206e54264e7d2910a438634fea5d8ada96a",
-                  "src/apprt/win32/window_pane_header.zig":  "6c840775385dc6862b86f23628897065dcc2af0c81a741bbe983a32e36cb0e0a",
-                  "src/apprt/win32/window_pane_header_cmds.zig":  "3c57bd32d6fbbfd8a681087506782b878c14ef107043d1c9bbca9d6245d1739a",
+                  "src/apprt/win32/Window.zig":  "f2e773dc15f2dc326553778bb037b910e1e5c9c876d2d0a2e8573039502512ee",
+                  "src/apprt/win32/window_pane_header.zig":  "59ab22789825ae3e857528a62b29f0d6532f3646c8ef1db7a4b250e35bb1dfe1",
+                  "src/apprt/win32/window_pane_header_cmds.zig":  "2872e76e160dc2433e4a0c0cb0cb602ed163776171164dae9f0d8ea5cf68e40b",
                   "src/apprt/win32/window_split_actions.zig":  "59fa6902a4485cd6ba0724d53cd4295e62132f7ca71f566d1e13d206bbcc5b29",
-                  "src/apprt/win32/window_wndproc.zig":  "2756d63cb8194977f0edb7d3e32c73643a09978ae60a4441e6581acb763a6da6",
+                  "src/apprt/win32/window_wndproc.zig":  "7341e68467fe53a261a4c309fef9ee5745ef61fa2c51cf98cb358652fa2b8ec1",
                   "src/cli/verb_flags.zig":  "cb4b337ff9d7edaf0637d64c20397afaa3d352dea1b9848c8b45f8840054275d",
                   "test/win32/pane-tab-split.ps1":  "53673ea917ef45f1f169f243c38da3c69706b7798ab11b3eeab147719d18a92a"
               },

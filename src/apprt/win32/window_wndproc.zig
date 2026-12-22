@@ -1078,6 +1078,9 @@ pub fn windowWndProc(
                     // Runs a command that may free the pane and the window:
                     // nothing after it.
                     .more => window.openPaneHeaderMenu(hit.view, null),
+                    // Maximize/restore (T4540): hero mode on this pane, as
+                    // the ... menu's Hero Mode does.
+                    .max => window.paneHeaderToggleHero(hit.view),
                     // The whole band is the drag surface (T1531). The press
                     // only ARMS the drag — nothing moves and nothing is
                     // previewed until the pointer passes the threshold, so a

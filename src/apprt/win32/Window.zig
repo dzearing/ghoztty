@@ -1387,6 +1387,8 @@ pub const windowWndProc = window_wndproc.windowWndProc;
 
 const window_pane_header_cmds = @import("window_pane_header_cmds.zig");
 pub const paneHeaderFocus = window_pane_header_cmds.paneHeaderFocus;
+pub const paneHeaderInHero = window_pane_header_cmds.paneHeaderInHero;
+pub const paneHeaderToggleHero = window_pane_header_cmds.paneHeaderToggleHero;
 pub const paneHeaderClose = window_pane_header_cmds.paneHeaderClose;
 pub const paneHeaderLayoutOf = window_pane_header_cmds.paneHeaderLayoutOf;
 pub const paneTabCount = window_pane_header_cmds.paneTabCount;

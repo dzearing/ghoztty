@@ -685,11 +685,13 @@ pub fn headerStyle(self: *const Window) ?rearrange_header.Style {
 pub fn paneHeaderLayout(self: *const Window, view: *PaneView, slot: w32.RECT) ?rearrange_header.Layout {
     const base = self.rearrangeHeaderFor(slot) orelse return null;
     if (self.headerStyle() != .pane) return base;
-    // Every pane header carries its ... (T4280), left of the close.
-    const l = rearrange_header.withMore(base, self.rearrangeMetrics());
+    // Every pane header carries its maximize (T4540) left of the close, and
+    // its ... (T4280) left of that.
+    const m = self.rearrangeMetrics();
+    const l = rearrange_header.withMore(rearrange_header.withMax(base, m), m);
     const s = view.surface() orelse return l;
     if (s.banner_text == null) return l;
-    return rearrange_header.withInfo(l, self.rearrangeMetrics());
+    return rearrange_header.withInfo(l, m);
 }
 
 pub fn toHeaderRect(r: w32.RECT) rearrange_header.Rect {

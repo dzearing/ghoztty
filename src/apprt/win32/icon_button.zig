@@ -421,6 +421,14 @@ pub const Glyph = enum {
     /// outline with its tab: a four-bar body under a short solid tab on the
     /// leading half of the top edge.
     folder,
+    /// "⤢" - maximize a pane into hero mode (T4540, Fluent FullScreen; Mac
+    /// uses `arrow.up.left.and.arrow.down.right`, mirrored to run ↗↙). The
+    /// FALLBACK is `maximize`'s square, shared like `new_window` shares
+    /// `restore`.
+    hero_enter,
+    /// "⤡" - restore a hero pane to the layout (Fluent BackToWindow, the
+    /// inward pair). The FALLBACK is `restore`'s two squares.
+    hero_exit,
 };
 
 /// The maximum quads any glyph needs, so callers can size a stack buffer.
@@ -632,7 +640,7 @@ pub fn glyphQuads(m: Metrics, target: Rect, glyph: Glyph, out: []Quad) []const Q
             out[0] = bar(centeredExact(target, m.mark_caption, t));
             return out[0..1];
         },
-        .maximize => {
+        .maximize, .hero_enter => {
             // A square OUTLINE, built as four bars rather than as a filled
             // rect punched with a background-colored one: the paint path fills
             // every quad with a single brush, and a punch-out would show the
@@ -640,7 +648,7 @@ pub fn glyphQuads(m: Metrics, target: Rect, glyph: Glyph, out: []Quad) []const Q
             const b = centered(target, m.mark_caption, m.mark_caption);
             return squareOutline(b, m.stroke_outline, out);
         },
-        .restore, .new_window => {
+        .restore, .new_window, .hero_exit => {
             // Two squares, the front one down-left of the back one, and the
             // back one drawn only where it is not hidden (its top and right
             // edges) so it reads as being behind rather than crossing through.
@@ -1186,6 +1194,8 @@ const all_glyphs = [_]Glyph{
     .diff_split,
     .diff_unified,
     .folder,
+    .hero_enter,
+    .hero_exit,
 };
 
 /// The painted square a strip button gets at `scale`, i.e. what the glyph

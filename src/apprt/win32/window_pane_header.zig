@@ -559,6 +559,23 @@ pub fn paintPaneHeaderContent(
         );
     }
 
+    // Maximize/restore (T4540, Mac fdde386cd7): hero mode on this pane. The
+    // inward pair on the hero pane's own header, the outward one in the grid.
+    if (l.max) |max| {
+        const max_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
+        paintIconButton(
+            hdc,
+            ib,
+            toIconRect(max),
+            if (self.paneHeaderInHero()) .hero_exit else .hero_enter,
+            if (hovered == .max) .hover else .normal,
+            band_rgb.r,
+            band_rgb.g,
+            band_rgb.b,
+            w32.RGB(max_rgb.r, max_rgb.g, max_rgb.b),
+        );
+    }
+
     // The close button: closes the pane as Ctrl+Shift+W does (T4273).
     const btn_state: icon_button.State = if (hovered == .button) .hover else .normal;
     const btn_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;

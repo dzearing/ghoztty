@@ -40,6 +40,10 @@
 #   L) an untitled HTML page: its file, the folder dim (home as ~), the glyph
 #   M) a markdown page: its file and folder, never the template's <title>
 #   N) a website: its <title>, host:port dim, and /favicon.ico as its icon
+#   O) T4540 (Mac fdde386cd7): a press on the maximize button of the pane the
+#      caret is NOT in puts THAT pane in hero mode - it is the one visible
+#      pane, at least as large as both were - and the hero chord restores
+#      both panes where they were
 #
 # -NegativeControl launches the "header on" run with `--macos-pane-header=false`
 # too, so claim A must fail; it is how a run proves the oracle discriminates.
@@ -241,8 +245,9 @@ try {
     Assert ($g -and $g.Top -eq $base.Top -and $g.Height -eq $base.Height) "G: a banner set under the header reserves no band (top $($base.Top) -> $($g.Top))"
     Assert ((Get-LogCount 'pane header info shown=false unseen=true') -gt 0) 'G: the (i) is painted, marked unseen (the dot)'
     # The (i) sits one gap left of the ... (T4280), which sits one gap left of
-    # the close button (Mac: (i), ..., x): centre at right - 10 - 20 - 6 - 20 - 6 - 10 DIP.
-    $ix = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(72 * $scale, [MidpointRounding]::AwayFromZero)
+    # the maximize (T4540), one gap left of the close button (Mac: (i), ...,
+    # maximize, x): centre at right - 10 - 20 - 6 - 20 - 6 - 20 - 6 - 10 DIP.
+    $ix = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(98 * $scale, [MidpointRounding]::AwayFromZero)
     $iy = $cr.Top + $lower.Top - [int]($d0 / 2)
     $glides = Get-LogCount 'banner glide begin'
     $bandsBefore = Get-LogCount 'pane grid band settled band=[1-9]'
@@ -278,6 +283,31 @@ try {
     Assert ((Get-LogCount 'pane header info shown=false unseen=true') -gt $unseen) 'J: a banner changed while hidden marks the (i) unseen again'
     $j = Get-Lower
     Assert ($j -and $j.Top -eq $base.Top) 'J: and still reserves no band'
+
+    # --- Claim O (T4540): maximize puts ITS pane in hero mode -------------
+    # The pane the caret is NOT in, so the claim tells "this pane" apart from
+    # "the focused pane". The maximize sits one gap left of the close: centre
+    # at right - 10 - 20 - 6 - 10 DIP.
+    $grid = Get-PaneBoxes $top
+    $caret = [int64](Get-TestFocusedWindow -Window $top)
+    $target = $grid | Where-Object { $_.Hwnd -ne $caret } | Select-Object -First 1
+    Assert ($grid.Count -eq 2 -and $null -ne $target) "O: setup - two panes, one without the caret (caret=$caret)"
+    if ($target) {
+        $mx = $cr.Left + $target.Left + $target.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero)
+        $my = $cr.Top + $target.Top - [int]($d0 / 2)
+        $maxes = Get-LogCount 'pane header maximize hero=true'
+        Assert (Send-TestMouse -Window $top -Target $top -X $mx -Y $my -Action down) 'O: press on the maximize delivered'
+        Assert (Send-TestMouse -Window $top -Target $top -X $mx -Y $my -Action up) 'O: release delivered'
+        $hero = Wait-PaneCount $top 1
+        Assert ((Get-LogCount 'pane header maximize hero=true') -gt $maxes) 'O: the press went to the header''s maximize (logged hero=true)'
+        Assert ($hero.Count -eq 1 -and $hero[0].Hwnd -eq $target.Hwnd) "O: the pane whose button it was is the one visible hero pane (visible=$($hero.Count))"
+        if ($hero.Count -eq 1) { Assert ($hero[0].Height -ge $target.Height) 'O: and it is shown large' }
+        $heroHwnd = if ($hero.Count -eq 1) { [IntPtr]$hero[0].Hwnd } else { [IntPtr]$target.Hwnd }
+        Assert (Send-TestKeys -Window $top -Target $heroHwnd -Modifiers ctrl, shift -Key Space) 'O: hero chord delivered'
+        $back = Wait-PaneCount $top 2
+        Assert ($back.Count -eq 2 -and $back[0].Top -eq $grid[0].Top -and $back[1].Top -eq $grid[1].Top -and $back[1].Height -eq $grid[1].Height) `
+            'O: leaving hero puts both panes back where they were'
+    }
 
     # --- Claim F: the lower pane's close button closes it ------------------
     $cx = $cr.Left + $lower.Left + $lower.Width - [int][math]::Round(20 * $scale, [MidpointRounding]::AwayFromZero)

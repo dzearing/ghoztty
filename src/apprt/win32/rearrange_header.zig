@@ -259,7 +259,27 @@ pub const Layout = struct {
     /// left of the close button, or null on rearrange mode's header - see
     /// `withMore`.
     more: ?Rect = null,
+    /// The pane header's maximize/restore button (T4540, Mac `PaneHeaderBar`:
+    /// hero mode on this pane), just left of the close button, or null on
+    /// rearrange mode's header - see `withMax`.
+    max: ?Rect = null,
 };
+
+/// `l` with the pane header's maximize/restore button placed (T4540, Mac
+/// fdde386cd7: ⓘ, ⋯, maximize, ✕ from the left): a `m.button` square one gap
+/// left of the close button, the title giving up the room. Placed first, so
+/// `withMore` and `withInfo` then sit left of it.
+pub fn withMax(l: Layout, m: Metrics) Layout {
+    var out = l;
+    const right = l.button.left - m.gap;
+    const max: Rect = .{ .left = right - m.button, .top = l.button.top, .right = right, .bottom = l.button.bottom };
+    // Too narrow for the title to keep anything: no maximize rather than one
+    // painted over the glyph. The ... menu's Hero Mode still has it.
+    if (max.left < l.grip.right + m.gap) return l;
+    out.max = max;
+    out.title.right = @max(out.title.left, max.left - m.gap);
+    return out;
+}
 
 /// `l` with the pane header's ... button placed (T4280, Mac `PaneHeaderBar`:
 /// ⓘ, ⋯, ✕ from the left): a `m.button` square one gap left of the close
@@ -267,7 +287,8 @@ pub const Layout = struct {
 /// sits the (i) left of it.
 pub fn withMore(l: Layout, m: Metrics) Layout {
     var out = l;
-    const right = l.button.left - m.gap;
+    // Left of the maximize when the header carries one (T4540), else of the close.
+    const right = (l.max orelse l.button).left - m.gap;
     const more: Rect = .{ .left = right - m.button, .top = l.button.top, .right = right, .bottom = l.button.bottom };
     // Too narrow for the title to keep anything: no ... rather than one
     // painted over the glyph. The right-click still opens the menu.
@@ -284,7 +305,7 @@ pub fn withMore(l: Layout, m: Metrics) Layout {
 pub fn withInfo(l: Layout, m: Metrics) Layout {
     var out = l;
     // Left of the ... when the header carries one (T4280), else of the close.
-    const anchor = l.more orelse l.button;
+    const anchor = l.more orelse l.max orelse l.button;
     const right = anchor.left - m.gap;
     const info: Rect = .{ .left = right - m.button, .top = l.button.top, .right = right, .bottom = l.button.bottom };
     // Too narrow for the title to keep anything: no (i) rather than one
@@ -331,6 +352,9 @@ pub const Hit = enum {
     info,
     /// The pane header's ... button (T4280): opens the pane's menu.
     more,
+    /// The pane header's maximize/restore button (T4540): toggles hero mode
+    /// on this pane.
+    max,
     /// A tab in a tabbed header's strip (T4304): its own click target and,
     /// for the tab on show, the drag surface. Which tab rides beside the hit
     /// (`Window.RearrangeHover.tab`); this module only knows the band.
@@ -404,6 +428,7 @@ pub fn hitTest(l: Layout, x: i32, y: i32) Hit {
     if (l.button.contains(x, y)) return .button;
     if (l.info) |i| if (i.contains(x, y)) return .info;
     if (l.more) |m| if (m.contains(x, y)) return .more;
+    if (l.max) |m| if (m.contains(x, y)) return .max;
     return .drag;
 }
 
@@ -436,7 +461,7 @@ pub fn cursorFor(dragging: bool, hover: Hit) ?Cursor {
     if (dragging) return .move;
     return switch (hover) {
         .drag, .tab => .move,
-        .button, .info, .more, .tab_close, .none => null,
+        .button, .info, .more, .max, .tab_close, .none => null,
     };
 }
 
@@ -581,6 +606,31 @@ test "T4280: the ... sits one gap left of close, the (i) one gap left of it, and
     try testing.expectEqual(Hit.drag, hitTest(full, full.title.left + 1, cy));
     // A button, not a drag surface: it keeps the arrow.
     try testing.expect(cursorFor(false, .more) == null);
+}
+
+test "T4540: maximize sits one gap left of close, the ... and (i) left of it, each its own hit" {
+    const m = Metrics.forStyle(.pane, 1.0);
+    const slot: Rect = .{ .left = 0, .top = 0, .right = 600, .bottom = 400 };
+    const base = layout(slot, m).?;
+    const full = withInfo(withMore(withMax(base, m), m), m);
+    const max = full.max.?;
+    const more = full.more.?;
+    const info = full.info.?;
+    // Mac's order: (i), ..., maximize, x - each one gap apart.
+    try testing.expectEqual(base.button.left - m.gap, max.right);
+    try testing.expectEqual(m.button, max.width());
+    try testing.expectEqual(max.left - m.gap, more.right);
+    try testing.expectEqual(more.left - m.gap, info.right);
+    try testing.expectEqual(info.left - m.gap, full.title.right);
+    const cy = @divTrunc(max.top + max.bottom, 2);
+    try testing.expectEqual(Hit.max, hitTest(full, @divTrunc(max.left + max.right, 2), cy));
+    try testing.expectEqual(Hit.more, hitTest(full, @divTrunc(more.left + more.right, 2), cy));
+    try testing.expectEqual(Hit.button, hitTest(full, @divTrunc(base.button.left + base.button.right, 2), cy));
+    // A button, not a drag surface: it keeps the arrow.
+    try testing.expect(cursorFor(false, .max) == null);
+    // Too narrow for the title: no maximize (the ... menu keeps Hero Mode).
+    const narrow = layout(.{ .left = 0, .top = 0, .right = m.minimumWidth(), .bottom = 400 }, m).?;
+    try testing.expect(withMax(narrow, m).max == null);
 }
 
 test "T4280: a header too narrow for the title keeps no ... (the right-click still has the menu)" {

@@ -64,6 +64,11 @@ fn codepoint(which: icon_button.Glyph) u16 {
         // Reveal in File Explorer (T1802): Windows' own folder mark, the one
         // Explorer's "Open file location" commands carry.
         .folder => 0xE8B7, // Folder
+        // The pane header's maximize/restore (T4540): Windows' own diagonal
+        // arrow pair, outward to enter hero mode and inward to leave it -
+        // the same pair Mac's header draws.
+        .hero_enter => 0xE740, // FullScreen
+        .hero_exit => 0xE73F, // BackToWindow
     };
 }
 
@@ -75,6 +80,8 @@ fn codepoint(which: icon_button.Glyph) u16 {
 fn fontDip(which: icon_button.Glyph) f32 {
     return switch (which) {
         .minimize, .maximize, .restore, .close, .overflow => 10.0,
+        // Beside the header's ... and close, at their size (T4540).
+        .hero_enter, .hero_exit => 10.0,
         .add, .menu, .chevron_up, .chevron_down => 12.0,
         // The nav cluster renders at the strip size: back/forward/refresh/home
         // sit beside an address field the way the strip glyphs sit beside

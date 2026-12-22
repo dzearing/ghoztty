@@ -232,6 +232,24 @@ pub fn paneHeaderFocus(self: *Window, view: *PaneView) void {
     if (view.hwnd()) |h| App.deferSetFocus(h);
 }
 
+/// Is the active tab in hero mode, so a pane header's maximize restores
+/// (T4540, Mac `paneHeaderInHero`)? Only the hero pane wears a header there
+/// (T4542), so in hero every header is the hero pane's.
+pub fn paneHeaderInHero(self: *const Window) bool {
+    return self.tab_count > 0 and self.tab_hero_active[self.active_tab];
+}
+
+/// The pane header's maximize/restore (T4540, Mac `toggleHeroMode(target:)`):
+/// in the grid, hero mode on `view` - whichever pane is focused, since hero
+/// seeds its selection from the focused pane, so this one is focused first;
+/// in hero, back to the layout. The ... menu's Hero Mode takes the same path.
+pub fn paneHeaderToggleHero(self: *Window, view: *PaneView) void {
+    const restoring = self.paneHeaderInHero();
+    if (!restoring) self.paneHeaderFocus(view);
+    self.toggleHeroMode();
+    log.info("pane header maximize hero={}", .{self.paneHeaderInHero()});
+}
+
 /// The pane header's close button (T4273, Mac `closeSurface`): closes the
 /// pane exactly as Ctrl+Shift+W does - a terminal asks first when something is
 /// running, and a window's last pane closes the window. A terminal goes
@@ -397,10 +415,7 @@ pub fn runPaneHeaderCommand(self: *Window, view: *PaneView, c: pane_header_menu.
         // Hero mode seeds its selection from the focused pane: focus this one
         // first, so the tile on show is the pane the menu was opened on (Mac
         // `toggleHeroMode(target:)`).
-        .hero => {
-            self.paneHeaderFocus(view);
-            self.toggleHeroMode();
-        },
+        .hero => self.paneHeaderToggleHero(view),
         .pop_out => self.popOutPane(view),
         .stash => self.stashPane(view) catch |err| {
             log.warn("pane header menu stash failed err={}", .{err});

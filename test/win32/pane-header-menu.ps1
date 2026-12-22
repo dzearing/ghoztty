@@ -191,8 +191,9 @@ try {
     $band = [int][math]::Round(30.0 * $scale, [MidpointRounding]::AwayFromZero)
     $cr = Get-TestWindowRect -Window $top -Client
     function Get-HeaderY($p) { return $cr.Top + $p.Top - [int]($band / 2) }
-    # The ... sits one gap left of the close: centre at right - 10 - 20 - 6 - 10 DIP.
-    function Get-MoreX($p) { return $cr.Left + $p.Left + $p.Width - [int][math]::Round(46 * $scale, [MidpointRounding]::AwayFromZero) }
+    # The ... sits one gap left of the maximize (T4540), one gap left of the
+    # close: centre at right - 10 - 20 - 6 - 20 - 6 - 10 DIP.
+    function Get-MoreX($p) { return $cr.Left + $p.Left + $p.Width - [int][math]::Round(72 * $scale, [MidpointRounding]::AwayFromZero) }
 
     # --- Claims A-C: a right-click on the header opens the menu ---------------
     $rx = $cr.Left + $lower.Left + [int]($lower.Width / 3)
