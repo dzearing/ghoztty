@@ -1,8 +1,8 @@
 {
     "guard":  "agent-relay-session",
     "script":  "test/win32/agent-relay-session-e2e.ps1",
-    "generated":  "2026-12-22T07:19:48-08:00",
-    "commit":  "04d4211078",
+    "generated":  "2026-12-22T07:56:17-08:00",
+    "commit":  "1150899103",
     "uncommitted":  [
                         "src/remote/agent/server.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/remote/agent/link_control.zig":  "18055d537d2f1cfbd7386224c19d34d083aaef1a439ec85b36076fae6a359f9b",
                   "src/remote/agent/main.zig":  "24f32948aee32df27598d7fcb6a0f1ccf93c29bf46d1c4edee8f35dfe1abe941",
                   "src/remote/agent/revoke_watch.zig":  "f9fcde81a20c06c12cb8f8b7876386ee8aa1055743cd78ec840ec86c8d207b90",
-                  "src/remote/agent/server.zig":  "842ea6083f97d62a57cf227ea343cc2a2ca9fe114494c71163c1680e738113d5",
+                  "src/remote/agent/server.zig":  "0cffd2be90ad0083cd26494e46be706acf9db0f805c7c5d8c0ea2b195d1263e0",
                   "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/agent/server_open_attach.zig":  "c8697240e601f30efe7bfafff5d19ae411cc2cfbba7598451be0810ed9a48b03",
                   "src/remote/agent/server_pumps.zig":  "da0326ea88db5aebda759fb9bbabc143b20e5c2dece2e2497e492031661d59ff",

@@ -1,13 +1,13 @@
 {
     "guard":  "session-taken",
     "script":  "test/win32/session-taken.ps1",
-    "generated":  "2026-12-22T07:15:56-08:00",
-    "commit":  "04d4211078",
+    "generated":  "2026-12-22T07:52:25-08:00",
+    "commit":  "1150899103",
     "uncommitted":  [
                         "src/remote/agent/server.zig"
                     ],
     "files":  {
-                  "src/remote/agent/server.zig":  "842ea6083f97d62a57cf227ea343cc2a2ca9fe114494c71163c1680e738113d5",
+                  "src/remote/agent/server.zig":  "0cffd2be90ad0083cd26494e46be706acf9db0f805c7c5d8c0ea2b195d1263e0",
                   "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/agent/server_open_attach.zig":  "c8697240e601f30efe7bfafff5d19ae411cc2cfbba7598451be0810ed9a48b03",
                   "src/remote/agent/server_pumps.zig":  "da0326ea88db5aebda759fb9bbabc143b20e5c2dece2e2497e492031661d59ff",
