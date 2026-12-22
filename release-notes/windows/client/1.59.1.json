@@ -1,0 +1,15 @@
+{
+  "version": "1.59.1",
+  "sections": [
+    { "title": "New",
+      "items": [
+        { "text": "Every pane header has a maximize button that puts its pane in hero mode." },
+        { "text": "The hero pane wears its own header in hero mode, with working restore, close and banner buttons." }
+      ] },
+    { "title": "Fixes",
+      "items": [
+        { "text": "Closing a pane no longer takes the caret out of the pane you are in, a viewer included." },
+        { "text": "Switching workspaces no longer resizes a terminal after a sidebar change." }
+      ] }
+  ]
+}
