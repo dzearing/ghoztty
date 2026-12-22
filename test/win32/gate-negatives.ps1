@@ -139,6 +139,10 @@ $Registry = @(
     # T2393: reported, never fatal - the deny-git-autostash hook stops new
     # entries and dropping old ones is the user's call.
     [pscustomobject]@{ Label = 'STASH LITTER'; Kind = 'status' }
+    # T4518: the idle soak daemon's lane caches, reported and never fatal -
+    # the daemon caps each lane itself; the line offers the one-time trim.
+    # Driven in section K of test\win32\soak-daemon.ps1.
+    [pscustomobject]@{ Label = 'SOAK CACHE'; Kind = 'status'; Via = 'scripts\soak-daemon.ps1' }
     # T3721: a WSL VM a -KeepRunning call kept up and never released. Reported
     # by claim AND validate, never fatal - the turn may still have Linux steps
     # queued. Driven in section L of test\linux\wsl-run-guard.ps1.

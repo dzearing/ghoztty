@@ -1,20 +1,23 @@
 {
     "guard":  "soak-daemon",
     "script":  "test/win32/soak-daemon.ps1",
-    "generated":  "2026-11-23T21:12:35-08:00",
-    "commit":  "a7ac15b3b",
+    "generated":  "2026-12-22T10:19:12-08:00",
+    "commit":  "0ac1a18295",
     "uncommitted":  [
+                        "scripts/lib/SoakCache.ps1",
                         "scripts/soak-daemon.ps1",
                         "test/win32/soak-daemon.ps1"
                     ],
     "files":  {
                   "scripts/lib/LaneDesktop.ps1":  "eba72a217797149f3d24226023a839ec9beb8ebccfbc25a94f10bfd248594353",
-                  "scripts/soak-daemon.ps1":  "bd8726720ced0165a658128b044bce3f796b979f57049c92f4e8ab4687aba046",
-                  "test/win32/soak-daemon.ps1":  "7c34969f977bc70c1b4348444ab5288937e1f3a711a5d457bb0238c7b16f81c3"
+                  "scripts/lib/SoakCache.ps1":  "2081301631efa8a72b41becc50ae0f7f09d94a81fc8217cf99e7c1a92edcaed3",
+                  "scripts/soak-daemon.ps1":  "87b007f2ba1d53b55fd3748136336c8bcad528bcd1f1375090c8a606d209dc81",
+                  "test/win32/soak-daemon.ps1":  "ebd67e5872324ba8b769a7b0a175f74aafd241ff9d140c5faba8149f4cae581f"
               },
     "code":  {
                  "scripts/lib/LaneDesktop.ps1":  "code1:ee96955562a93f6fe245074c8ebfce6f0463dfbc1fb7ef04e7c52e1b64bd4f52",
-                 "scripts/soak-daemon.ps1":  "code1:e0504a3985907d902284a87624a005ac8407d98a1a06afb491524d345552a298",
-                 "test/win32/soak-daemon.ps1":  "code1:7256fb69524cc3cc8772dd2f1e64fbee42422830d4202b9a5aea566a61a07ad4"
+                 "scripts/lib/SoakCache.ps1":  "code1:12bd2ff7ef23cc0f4d1f2c6de004c2ba07045695c69e24cd47c59f6fd86a8a58",
+                 "scripts/soak-daemon.ps1":  "code1:c6aeecd73e6def65c7e5ae184d12887172bbe2e5cb56dd52827710c7742e785e",
+                 "test/win32/soak-daemon.ps1":  "code1:37609218cb08aa19417f46683452f90a195566cebfa7ebb6634d601bb81a45bc"
              }
 }

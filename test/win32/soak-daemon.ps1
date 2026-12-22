@@ -21,6 +21,7 @@
 #   I  a round never reaps a test binary it did not build (T1648)
 #   U  a person using the box makes it busy (T1795)
 #   L  a round runs on the lane desktop, never the user's (T1813)
+#   K  each lane's private cache is capped; a full drive stops rounds (T4518)
 #   H  stop leaves nothing behind, and stays stopped across a tick (T1795)
 #   R  another lane is refused the box's daemon; a private one is allowed (T2037)
 #
@@ -510,6 +511,58 @@ try {
     Assert 'H6 and status says it was stopped on purpose' ($r.Out -match 'state=stopped-by-request')
     $r = Daemon @('start', '-MaxRounds', '1', '-FixtureCommand', 'exit 0', '-YieldPollSeconds', '1', '-IdleWaitSeconds', '1')
     Assert 'H7 an explicit start is what undoes it' ((Daemon @('status')).Out -notmatch 'stopped-by-request')
+    Daemon @('stop') | Out-Null
+
+    ""
+    "K. each lane's private cache is capped, and a full drive stops rounds (T4518)"
+    # 2026-12-21: 15,487 rounds left 383 GB in the lane caches and D: at 8 GB.
+    # Fake caches (just `o\<entry>` dirs, the shape the cap counts) stand in
+    # for the real ones; the round itself is a fixture.
+    $mkCache = {
+        param([string]$Lane, [int]$N)
+        $o = Join-Path $scratchDir ($Lane + '\zig-cache\o')
+        New-Item -ItemType Directory -Force $o | Out-Null
+        New-Item -ItemType Directory -Force (Join-Path $scratchDir ($Lane + '\zig-cache\h')) | Out-Null
+        for ($i = 0; $i -lt $N; $i++) { New-Item -ItemType Directory -Force (Join-Path $o ('e' + $i)) | Out-Null }
+        return (Join-Path $scratchDir ($Lane + '\zig-cache'))
+    }
+    $bigCache = & $mkCache 'agent' 6
+    $smallCache = & $mkCache 'none' 2
+    $r = Daemon @('cache', '-MaxLaneCacheEntries', '4')
+    Assert 'K1 `cache` names the lane over the cap, and only that one' `
+        ($r.Code -eq 0 -and $r.Out -match 'SOAK CACHE 8 entries' -and $r.Out -match 'lane cap: agent ') "exit $($r.Code): $($r.Out)"
+    $r = Daemon @('status', '-MaxLaneCacheEntries', '4')
+    Assert 'K2 `status` carries the same line' ($r.Out -match 'SOAK CACHE 8 entries') $r.Out
+    $before = @(Read-Ledger).Count
+    $r = Daemon @('run', '-MaxRounds', '1', '-Lanes', 'agent', '-MaxLaneCacheEntries', '4', '-FixtureCommand', 'exit 0',
+        '-YieldPollSeconds', '1', '-IdleWaitSeconds', '1', '-QuitAfterBusySeconds', '90')
+    Assert 'K3 the over-cap lane''s cache is cleared WHOLE before its round' `
+        (-not (Test-Path -LiteralPath $bigCache) -and $r.Out -match 'lane agent cache over the 4-entry cap \(6 entries\): cleared=True') $r.Out
+    Assert 'K4 and the round still ran' (@(Read-Ledger).Count -eq $before + 1)
+    $r = Daemon @('run', '-MaxRounds', '1', '-Lanes', 'none', '-MaxLaneCacheEntries', '4', '-FixtureCommand', 'exit 0',
+        '-YieldPollSeconds', '1', '-IdleWaitSeconds', '1', '-QuitAfterBusySeconds', '90')
+    Assert 'K5 control: a lane under the cap keeps its warm cache' `
+        ((Test-Path -LiteralPath (Join-Path $smallCache 'o\e1')) -and $r.Out -notmatch 'cache over the') $r.Out
+    $r = Daemon @('busy', '-MinFreeGB', '99999')
+    Assert 'K6 a scratch drive under the soak floor reads busy (disk low)' `
+        ($r.Code -eq 3 -and $r.Out -match 'BUSY disk low: [\d.]+ GB free') "exit $($r.Code): $($r.Out)"
+    $before = @(Read-Ledger).Count
+    $r = Daemon @('run', '-MaxRounds', '1', '-MinFreeGB', '99999', '-FixtureCommand', 'exit 0',
+        '-YieldPollSeconds', '1', '-IdleWaitSeconds', '1', '-QuitAfterBusySeconds', '2')
+    Assert 'K7 and no round starts while it is' (@(Read-Ledger).Count -eq $before -and $r.Out -match 'disk low') $r.Out
+    $null = & $mkCache 'agent' 6
+    $r = Daemon @('prune', '-MaxLaneCacheEntries', '4')
+    Assert 'K8 `prune` clears what is over the cap and leaves the rest' `
+        ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $bigCache) -and (Test-Path -LiteralPath $smallCache)) "exit $($r.Code): $($r.Out)"
+    $r = Daemon @('prune', '-All')
+    Assert 'K9 `prune -All` clears every lane cache' `
+        ($r.Code -eq 0 -and -not (Test-Path -LiteralPath $smallCache) -and $r.Out -match 'soak cache empty') "exit $($r.Code): $($r.Out)"
+    $null = & $mkCache 'agent' 6
+    $r = Daemon @('start', '-FixtureCommand', 'Start-Sleep -Seconds 120', '-YieldPollSeconds', '1')
+    $up = Wait-For { (Daemon @('status')).Out -match 'state=running' } 20
+    $r = Daemon @('prune', '-All')
+    Assert 'K10 `prune` refuses while an unpaused daemon could be mid-round' `
+        ($up -and $r.Code -eq 1 -and $r.Out -match 'PRUNE REFUSED' -and (Test-Path -LiteralPath $bigCache)) "up=$up exit $($r.Code): $($r.Out)"
     Daemon @('stop') | Out-Null
 
     ""

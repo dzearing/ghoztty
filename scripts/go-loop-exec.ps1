@@ -544,6 +544,15 @@ switch ($Action) {
             $cacheOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $cacheScript sweep -Repo $Repo 2>&1 | Out-String
             foreach ($line in ($cacheOut -split "`r?`n")) { if ($line.Trim()) { "  $($line.Trim())" } }
         }
+        # T4518: the idle soak daemon's private lane caches live OUTSIDE the
+        # repo, so the sweep above never saw them, and they reached 383 GB and
+        # left D: at 8 GB. Reported here (one line, read-only, never fatal);
+        # the daemon itself caps each lane before its round.
+        $soakScript = Join-Path $PSScriptRoot 'soak-daemon.ps1'
+        if (Test-Path -LiteralPath $soakScript) {
+            $soakOut = & powershell -NoProfile -ExecutionPolicy Bypass -File $soakScript cache -Repo $Repo 2>&1 | Out-String
+            foreach ($line in ($soakOut -split "`r?`n")) { if ($line.Trim()) { "  $($line.Trim())" } }
+        }
 
         $dueScript = Join-Path $PSScriptRoot 'guard-due.ps1'
         # T1236: a due row that the build machine CAN answer (`CiEvidence`,

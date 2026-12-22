@@ -1,16 +1,16 @@
 {
     "guard":  "process-family",
     "script":  "test/win32/process-family.ps1",
-    "generated":  "2026-12-15T19:30:55-08:00",
-    "commit":  "836b387ebb",
+    "generated":  "2026-12-22T10:22:19-08:00",
+    "commit":  "0ac1a18295",
     "uncommitted":  [
-
+                        "scripts/soak-daemon.ps1"
                     ],
     "files":  {
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/lib/ProcessFamily.ps1":  "63beb65412f8da3f6cbc32d025be1adde445e46327e5ec2c5361bc0a6972cfac",
                   "scripts/loop-session.ps1":  "fb89a1d7ce57a81967785fe184bcc55cce10991ee55a307a46d6c5f29dac1290",
-                  "scripts/soak-daemon.ps1":  "bd8726720ced0165a658128b044bce3f796b979f57049c92f4e8ab4687aba046",
+                  "scripts/soak-daemon.ps1":  "87b007f2ba1d53b55fd3748136336c8bcad528bcd1f1375090c8a606d209dc81",
                   "scripts/test-binary-soak.ps1":  "45cee03760887e721da36e438607276545b95ffc481649d7c8f41d75bc0087da",
                   "test/win32/lib/PaneIdle.ps1":  "a75357efe7aa0fb9b1068d218264770bcfad08813e597a7b438b7dcc5c724ecb",
                   "test/win32/process-family.ps1":  "793bb204dbd02d9837ff4b5efeb42f794c24954d80241ec77c270c45d25dc90b"
@@ -19,7 +19,7 @@
                  "scripts/go-loop-pane-probe.ps1":  "code1:31088508463afe0db79888feb27dbb7d61599fea519fd1f60240f41e13100750",
                  "scripts/lib/ProcessFamily.ps1":  "code1:1fcb4fad53b58054eca35291cb6d22418b01e5062e471b6afd0ee39d1125217b",
                  "scripts/loop-session.ps1":  "code1:7b1d2fb04824091c1d16e7bf9cd2b145d6ea4b10ba209d180b0ae889faf13825",
-                 "scripts/soak-daemon.ps1":  "code1:e0504a3985907d902284a87624a005ac8407d98a1a06afb491524d345552a298",
+                 "scripts/soak-daemon.ps1":  "code1:c6aeecd73e6def65c7e5ae184d12887172bbe2e5cb56dd52827710c7742e785e",
                  "scripts/test-binary-soak.ps1":  "code1:e92b86c4026cd2cdd5ad1f2af69592de88db741067d8a88844758d5d7dfacf12",
                  "test/win32/lib/PaneIdle.ps1":  "code1:9c238eac4d1bd51842417fe513f9b3c84f1b201c68950d8582eb72f6b232b492",
                  "test/win32/process-family.ps1":  "code1:d37f99bc61f36268967882d2ec6aef1f09b850a859de3488f52a47425d9dba0e"

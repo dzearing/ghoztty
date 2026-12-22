@@ -6722,6 +6722,8 @@ $GuardTable = @(
             'scripts\soak-daemon.ps1',
             # Rounds launch through it (T1813); section L proves where they land.
             'scripts\lib\LaneDesktop.ps1',
+            # The per-lane cache cap (T4518); section K drives it.
+            'scripts\lib\SoakCache.ps1',
             'test\win32\soak-daemon.ps1'
         )
     },

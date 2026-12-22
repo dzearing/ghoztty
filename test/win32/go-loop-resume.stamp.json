@@ -1,21 +1,20 @@
 {
     "guard":  "go-loop-resume",
     "script":  "test/win32/go-loop-resume.ps1",
-    "generated":  "2026-12-05T22:11:20-08:00",
-    "commit":  "a578640401",
+    "generated":  "2026-12-22T10:22:15-08:00",
+    "commit":  "0ac1a18295",
     "uncommitted":  [
-                        "scripts/go-loop-exec.ps1",
-                        "scripts/go-loop-watchdog.ps1"
+                        "scripts/go-loop-exec.ps1"
                     ],
     "files":  {
-                  "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
+                  "scripts/go-loop-exec.ps1":  "2cd5bc9f9597a0f9d1c81ffdb66566123800ee75418ab27952d8cfcad1895b43",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
                   "scripts/lib/LoopPaneSession.ps1":  "90a19ef1a37b5b5990c1f1f53ff2d69115ed61e125cddd9e04e3ac8646e4964b",
                   "test/win32/go-loop-resume.ps1":  "6295cd2d72a24a6150d414e1c831c6a9581868d66ae6e17fa821a27d08696b78"
               },
     "code":  {
-                 "scripts/go-loop-exec.ps1":  "code1:50765d93e3e4fc47ac0b18f59c06465b51aaaa99aa6cccde65cc23fb7c8d9828",
+                 "scripts/go-loop-exec.ps1":  "code1:4f540cb6e64640cd7e61e5c5a2e790052b6ad50f50abb9f665a8f3ba9cd733c8",
                  "scripts/go-loop-lock.ps1":  "code1:a9bc4ceacd8a3b413e28698f17528f3e249753416aaa70c95f336fba8eeef525",
                  "scripts/go-loop-watchdog.ps1":  "code1:c6bdc567e03e0e6293c03499bee99557a6868f4d32f2cfd23fdf5158d5456edc",
                  "scripts/lib/LoopPaneSession.ps1":  "code1:18dfb50532ccbd8aa2816c6b013455d2e0c9d5a4bf8b8ddb63fd3542b1cddc54",

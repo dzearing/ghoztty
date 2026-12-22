@@ -121,7 +121,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Position = 0)]
-    [ValidateSet('status', 'start', 'stop', 'pause', 'resume', 'tick', 'run', 'install', 'uninstall', 'busy', 'dry-run')]
+    [ValidateSet('status', 'start', 'stop', 'pause', 'resume', 'tick', 'run', 'install', 'uninstall', 'busy', 'dry-run', 'cache', 'prune')]
     [string]$Command = 'status',
     # Resolved in the body: the worktree this copy lives in (T2037). The literal
     # 'D:\git\ghoztty' it used to default to made a bare run from lane B
@@ -158,6 +158,14 @@ param(
     # and must measure its own rule without scoring that work red. -IgnorePids
     # cannot do it: a lane spawns a fresh zig.exe every few seconds.
     [string]$IgnoreTrees = '',
+    # The per-lane cache cap, in `o\` entries (T4518; lib\SoakCache.ps1). A
+    # lane over it has its cache cleared whole before its next round.
+    [ValidateRange(1, 1000000)][int]$MaxLaneCacheEntries = 500,
+    # A round refuses to start below this much free on the scratch drive
+    # (T4518). 0 turns the refusal off, which only a harness wants.
+    [ValidateRange(0, 100000)][double]$MinFreeGB = 25,
+    # `prune -All`: clear every lane cache, not only the ones over the cap.
+    [switch]$All,
     [string]$Reason = ''
 )
 if (-not $Repo) { $Repo = Split-Path $PSScriptRoot -Parent }
@@ -179,6 +187,8 @@ if ($LaneList.Count -eq 0) { $LaneList = @('agent', 'none', 'none-releasesafe', 
 # user's screen (T1813).
 . (Join-Path $PSScriptRoot 'lib\LaneDesktop.ps1')
 . (Join-Path $PSScriptRoot 'lib\ProcessFamily.ps1')
+# The per-lane cache cap and the scratch drive's free space (T4518).
+. (Join-Path $PSScriptRoot 'lib\SoakCache.ps1')
 
 $IgnoreList = @($IgnorePids -split ',' | ForEach-Object { $_.Trim() } |
     Where-Object { $_ -match '^\d+$' } | ForEach-Object { [int]$_ })
@@ -317,6 +327,16 @@ function Get-BoxBusyReason {
         return "paused: $why"
     }
     if (Test-Path -LiteralPath $StopPath) { return 'stop requested' }
+
+    # A full scratch drive is busy too (T4518): on 2026-12-21 the soak's own
+    # caches left D: at 8.3 GB and the floor refused to run. Below the line a
+    # round never starts, and a running one is stopped.
+    if ($MinFreeGB -gt 0) {
+        $free = Get-DriveFreeGB -Path $(if (Test-Path -LiteralPath $ScratchDir) { $ScratchDir } else { $Repo })
+        if ($null -ne $free -and $free -lt $MinFreeGB) {
+            return ('disk low: {0} GB free on the scratch drive (soak floor {1} GB)' -f $free, $MinFreeGB)
+        }
+    }
 
     # A PERSON at the box is busy too (T1795). The rule below yields to
     # foreground WORK and could not see a foreground USER, so a fullscreen game
@@ -574,6 +594,7 @@ function Invoke-Status {
     Write-Host ('SOAK state={0} rounds={1} pass={2} crash={3} fail={4} yielded={5} stall={6} error={7} since={8} last={9}' -f
         $state, $s.rounds, $s.pass, $s.crash, $s.fail, $s.yielded, $s.stall, $s.error, $since, ($(if ($s.last) { $s.last } else { 'none' })))
     Write-Host ("  ledger: $LedgerPath")
+    Write-Host ('  ' + (Get-SoakCacheState -ScratchDir $ScratchDir -MaxEntries $MaxLaneCacheEntries -MinFreeGB $MinFreeGB).Summary)
     if (Test-Path -LiteralPath $LedgerPath) {
         $tail = @(Get-Content -LiteralPath $LedgerPath -Tail 5 -ErrorAction SilentlyContinue)
         foreach ($line in $tail) {
@@ -622,6 +643,12 @@ function Invoke-Run {
             $busySince = $null
 
             $lane = $LaneList[$index % $LaneList.Count]
+            # Cap this lane's cache before it builds (T4518). Between rounds
+            # nothing is using it: the daemon is its only writer.
+            foreach ($c in @(Invoke-SoakCachePrune -ScratchDir $ScratchDir -Lane $lane -MaxEntries $MaxLaneCacheEntries)) {
+                Log ("lane {0} cache over the {1}-entry cap ({2} entries): cleared={3} freed={4} GB {5}" -f
+                    $c.Lane, $MaxLaneCacheEntries, $c.Entries, $c.Removed, $c.FreedGB, $c.Error)
+            }
             $entry = Invoke-Round -Lane $lane -Index $index
             $index++
 
@@ -722,6 +749,28 @@ switch ($Command) {
         Remove-Item -LiteralPath $PausePath -Force -ErrorAction SilentlyContinue
         Log 'resumed'
         exit 0
+    }
+    'cache' {
+        # Read-only, one line (T4518): what the claim prints.
+        Write-Host (Get-SoakCacheState -ScratchDir $ScratchDir -MaxEntries $MaxLaneCacheEntries -MinFreeGB $MinFreeGB).Summary
+        exit 0
+    }
+    'prune' {
+        # Clears the soak's OWN build caches (regenerable): the over-cap ones,
+        # or every one with -All. Refuses while a round could be using them.
+        if ((Test-DaemonRunning) -and -not (Test-Path -LiteralPath $PausePath)) {
+            Write-Host 'PRUNE REFUSED the daemon is running and not paused; pause it first (soak-daemon.ps1 pause)'
+            exit 1
+        }
+        $rc = 0
+        $cleared = @(Invoke-SoakCachePrune -ScratchDir $ScratchDir -MaxEntries $MaxLaneCacheEntries -All:$All)
+        foreach ($c in $cleared) {
+            Write-Host ('  {0}: {1} entries, cleared={2}, freed {3} GB {4}' -f $c.Lane, $c.Entries, $c.Removed, $c.FreedGB, $c.Error)
+            if (-not $c.Removed) { $rc = 1 }
+        }
+        if ($cleared.Count -eq 0) { Write-Host '  nothing over the cap' }
+        Write-Host (Get-SoakCacheState -ScratchDir $ScratchDir -MaxEntries $MaxLaneCacheEntries -MinFreeGB $MinFreeGB).Summary
+        exit $rc
     }
     'tick' { exit (Invoke-Tick) }
     'run' { exit (Invoke-Run) }

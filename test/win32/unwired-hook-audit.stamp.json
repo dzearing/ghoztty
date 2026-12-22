@@ -1,8 +1,8 @@
 {
     "guard":  "unwired-hook",
     "script":  "test/win32/unwired-hook-audit.ps1",
-    "generated":  "2026-12-22T09:39:51-08:00",
-    "commit":  "0453570cb0",
+    "generated":  "2026-12-22T10:25:36-08:00",
+    "commit":  "0ac1a18295",
     "uncommitted":  [
 
                     ],
@@ -1630,7 +1630,7 @@
                   "test/win32/frame-score.ps1":  "d98795f50fd5c8a171332eef326942ed62398f6f8e62601c1102716d240b89d9",
                   "test/win32/fullscreen-exit.ps1":  "2e470f39aa21efdc4f4e2ea5203bfea80e9dd2dbccdfb58cc0786df440f94854",
                   "test/win32/fullscreen-guard.ps1":  "9ee58513d37b94ce12024ae726dd6d65dac625528cfecfd60d0682c18ece9436",
-                  "test/win32/gate-negatives.ps1":  "8835eec3827e3818f722b3f9d4026ecffe737e354f089ddac44a1b21851dcb67",
+                  "test/win32/gate-negatives.ps1":  "fe8fce21ea598139b21bf2c1e693d39fbb67b448d334399381bc40c257eae4d0",
                   "test/win32/ghoztty-cleanup.ps1":  "cbeff7b1416f802a740718982d81627d18eb0f63402abaa3ff47752da718e1ca",
                   "test/win32/glass-frame-origin.ps1":  "0a0dfeed8dff3e6ba20ec9402905ac5490ab37b43d85d9316be106de72e26b56",
                   "test/win32/gl-device-lost.ps1":  "73cc6e489c880aef302e7991feeefaf9a3fd7287046cf69ec5ecd2373aaa7787",
@@ -1928,7 +1928,7 @@
                   "test/win32/skip-visibility.ps1":  "535df534fe2f165041fb21354edc796bd58b97904b66445ac2629aadf4198dfd",
                   "test/win32/sleep-handshake-audit.ps1":  "68f6f8d37114aa1022d28a53b1309bd3bf89ad16cdb94203da6c6e602b7b213c",
                   "test/win32/soak.ps1":  "86bd290ce4c966d453d268f0225abac60992cd9c2dae1e8b49752d45b896b4cb",
-                  "test/win32/soak-daemon.ps1":  "7c34969f977bc70c1b4348444ab5288937e1f3a711a5d457bb0238c7b16f81c3",
+                  "test/win32/soak-daemon.ps1":  "ebd67e5872324ba8b769a7b0a175f74aafd241ff9d140c5faba8149f4cae581f",
                   "test/win32/split-dim.ps1":  "f7fddb7e47fe4b82b735103e1f4abcea05e9ec40be893c9bb35590098f611a30",
                   "test/win32/split-dim-viewer.ps1":  "e17c671112d0fb4d15ca42230c0f8366953017318f5249a584adcaade34fb96f",
                   "test/win32/split-divider.ps1":  "709cc6b9e386ba1e9e568b32bbf625cf34bc37693fbe1915deb2afc1284929c7",

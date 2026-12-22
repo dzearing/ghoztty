@@ -1,11 +1,13 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-22T04:13:28-08:00",
-    "commit":  "410e6bda33",
+    "generated":  "2026-12-22T10:24:43-08:00",
+    "commit":  "0ac1a18295",
     "uncommitted":  [
+                        "scripts/go-loop-exec.ps1",
                         "scripts/guard-due.ps1",
-                        "scripts/resize-sync-onscreen.ps1"
+                        "scripts/lib/SoakCache.ps1",
+                        "scripts/soak-daemon.ps1"
                     ],
     "files":  {
                   "scripts/acceptance-parallel.ps1":  "9b4e559188241e5387c0b5a346869e88284bb5e022cd34cfab0ab6e6fb1efa5a",
@@ -53,12 +55,12 @@
                   "scripts/git-commit-guard.ps1":  "660a817d1bbff02cda21fe2f9127501d8eeba339b39780d8faf0d793e32a169d",
                   "scripts/glass-viewer-onscreen.ps1":  "18b233c59d10a9db779dd8685f38088c94ee86ad5e4df31c65ef4e232a4d9995",
                   "scripts/go-loop-boot.ps1":  "62b910dada177775a1dbecdfde944ca014ce9b93ab427d97640edfa4d536a5ef",
-                  "scripts/go-loop-exec.ps1":  "8da547f20fbab0daea863e0e37270887d9864e9b688a118cab70029525be3c93",
+                  "scripts/go-loop-exec.ps1":  "2cd5bc9f9597a0f9d1c81ffdb66566123800ee75418ab27952d8cfcad1895b43",
                   "scripts/go-loop-health.ps1":  "d3a3e45b1c83133b4770c1fef4210c480875e242905a2158437f6e71b89ab3bb",
                   "scripts/go-loop-lock.ps1":  "eda6fc5f2bc851e11a9718ddbdd529d9fb9a5ce06637703e93800f37ccc0a2bb",
                   "scripts/go-loop-pane-probe.ps1":  "29d66e639f09f938b279964a85c379b14bb5ebaa1fae3e71d947f8ce7475a686",
                   "scripts/go-loop-watchdog.ps1":  "d6aa54b45041fcfc69ae470ba898320bf14aa93821c9bdb25d720e672cb79597",
-                  "scripts/guard-due.ps1":  "b77e7567c2554170f7463939e678c0a0194898575f9aae2b39403cf877a8e1f9",
+                  "scripts/guard-due.ps1":  "bdd7ac0e5a7da67f795aed92187d25af6fabec17041926e10bd37bf562c612a3",
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
                   "scripts/hero-glide-onscreen.ps1":  "5f8361838d4f0cbbd0f78cec97635475f9ef4f1b7c6996d2a4e68e76276e56e7",
                   "scripts/hidden-windows-cpu.ps1":  "61551ac8760570d16a46ab2ef235c9792a2e29fb9e9d116ebbc23a5ce9051876",
@@ -110,6 +112,7 @@
                   "scripts/lib/RunnerQuarantine.ps1":  "eb3e8656daddf1066ef6860f0781482c3f862c1105f45f4c71a4b4dd08fae59f",
                   "scripts/lib/RunVerdict.ps1":  "ed6bb40ba6413b29c93c3dfffddd61dbe0fd36068ae92429442ae07dd4a7cb4e",
                   "scripts/lib/ScratchDir.ps1":  "284abce7bc0301ff24c0149504e249b171452f1384cd2fd95b36f599baa2ae45",
+                  "scripts/lib/SoakCache.ps1":  "2081301631efa8a72b41becc50ae0f7f09d94a81fc8217cf99e7c1a92edcaed3",
                   "scripts/lib/StampMerge.ps1":  "c1397eeccbf3039c88b7d576b1c1948db4370987ebf053e8b9b6f50a6bf76926",
                   "scripts/lib/TaskVerify.ps1":  "64b9839a73193b1cf47b24d3c3718944d0d88c57c8ac91ec9d5caefb46d3b3ff",
                   "scripts/lib/TreeIdle.ps1":  "2c4d18f221cbed25de68a4ebb694b447bb35b3307f5ccc28b025aa31a1ed9149",
@@ -143,7 +146,7 @@
                   "scripts/scrollbar-fade-onscreen.ps1":  "1fec06ec6abb3f27c576852363c840f06b286c9fa3eead6c001743845da6829e",
                   "scripts/ship-feature.ps1":  "b53f3d8a44440cf33b6e2ce3c40819ca0695ffa48b1226b7545eddf8cac45915",
                   "scripts/ship-readiness.ps1":  "1fcab42cac628cae5852b0d1bd93b266c0d9809b015ff996362f02c5895c84f7",
-                  "scripts/soak-daemon.ps1":  "bd8726720ced0165a658128b044bce3f796b979f57049c92f4e8ab4687aba046",
+                  "scripts/soak-daemon.ps1":  "87b007f2ba1d53b55fd3748136336c8bcad528bcd1f1375090c8a606d209dc81",
                   "scripts/stamp-merge.ps1":  "9cac1de32cf4554fbc4070e374cbe163e5b34cf164564499b002c0b3b6a67f3a",
                   "scripts/suite-run.ps1":  "2f258a16ad2b4df82dbe4ae7b625c3e4d1a8aa9e5cfa2dcea0be30ab43196e5f",
                   "scripts/t470-ring-measure.ps1":  "427dc0cada150aadb214a007e32238f1d75d3751ad40a02260b325157672f143",
