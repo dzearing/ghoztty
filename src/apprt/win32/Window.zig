@@ -1057,6 +1057,7 @@ pub const deskOnVisual = window_desk_paint.deskOnVisual;
 pub const deskOffVisual = window_desk_paint.deskOffVisual;
 pub const clearUnderDesk = window_desk_paint.clearUnderDesk;
 pub const backstopUnderDesk = window_desk_paint.backstopUnderDesk;
+pub const syncDeskEdge = window_desk_paint.syncDeskEdge;
 pub const isTreePaneWindow = window_desk_paint.isTreePaneWindow;
 pub const paintFlatBands = window_desk_paint.paintFlatBands;
 pub const flatEligible = window_desk_paint.flatEligible;
@@ -2803,6 +2804,8 @@ desk_cleared: ?w32.RECT = null,
 /// The desk area an opaque window's GDI surface was last backstopped up to
 /// under its desk visual (T2831); null when the desk left the visual.
 desk_backstop: ?resize_paint.DeskRect = null,
+/// The desk's edge colours under the scene, over the backstop (T4511).
+desk_edge: ?@import("desk_edge_backstop.zig").Column = null,
 /// The flat style's bottom layer on the compositor (T2545): the gutters,
 /// divider lines, gutter bar and strips the flat style paints between the
 /// panes, drawn into this mirror and sent to the desk visual by what changed.

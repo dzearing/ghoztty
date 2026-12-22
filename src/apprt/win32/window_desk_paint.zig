@@ -8,6 +8,7 @@ const w32 = @import("win32.zig");
 const HeroCarousel = @import("HeroCarousel.zig");
 const hero_math = @import("hero_math.zig");
 const chrome_comp = @import("chrome_comp.zig");
+const desk_edge_backstop = @import("desk_edge_backstop.zig");
 const pane_elevation = @import("pane_elevation.zig");
 const shadow_layer = @import("shadow_layer.zig");
 const pane_stack_grid = @import("pane_stack_grid.zig");
@@ -384,6 +385,7 @@ pub fn paintPaneDesk(self: *Window, hdc: w32.HDC) void {
     if (self.hwnd) |hw| resizeTrace("desk-pre", hw);
     self.pane_desk.paint(desk_dc, area.left, area.top, w, h, desk_cards[0..nd], desk_bands[0..nt], desk_style, self.desk_variant, lights[0..nl], self.busyHead(), bar, self.deskOpacity());
     if (self.hwnd) |hw| resizeTrace("desk-paint", hw);
+    if (on_visual) self.syncDeskEdge(area);
     if (glow_layers) self.syncGlowLayers(slots[0..n], glow_cards[0..nc], bands[0..nt], style, bar) else {
         if (glow_capable) for (self.glow_layers) |g| {
             if (g.view == null) continue;
@@ -473,6 +475,7 @@ pub fn deskOffVisual(self: *Window) void {
     self.over_desk = false;
     self.desk_cleared = null;
     self.desk_backstop = null;
+    desk_edge_backstop.hide(&self.desk_edge, host);
     const area = self.deskRect();
     if (self.hwnd) |hw| {
         _ = w32.InvalidateRect(hw, &area, 0);
@@ -562,6 +565,20 @@ pub fn backstopUnderDesk(self: *Window, hwnd: w32.HWND, r: w32.RECT) void {
 }
 
 var desk_nobackstop_state: ?bool = null;
+
+/// The desk's right-edge colours over a no-redirection window's backstop
+/// (T4511): a frame in which DWM shows the grown window with the scene at its
+/// old width then shows desk in the strip, not a band of the terminal
+/// background. `area` is the desk area this paint put on the visual.
+pub fn syncDeskEdge(self: *Window, area: w32.RECT) void {
+    const host = if (self.chrome_host) |*h| h else return;
+    if (!self.noredir) return;
+    const d = self.pane_desk.cached() orelse return desk_edge_backstop.hide(&self.desk_edge, host);
+    const aw = @min(area.right - area.left, d.w);
+    const ah = @min(area.bottom - area.top, d.h);
+    if (aw <= 0 or ah <= 0) return desk_edge_backstop.hide(&self.desk_edge, host);
+    desk_edge_backstop.sync(&self.desk_edge, host, d.pixels, @intCast(d.w), @intCast(aw - 1), area.top, ah);
+}
 
 /// Whether `h` is the window of a pane whose pixels are a visual of this
 /// window's tree (T2831), in any tab.

@@ -2506,7 +2506,7 @@ pub const Host = struct {
 
     /// One rectangle of a `w`-wide buffer into `surf`. A surface may live in
     /// an atlas, so the rows land at the offset `BeginDraw` hands back.
-    fn drawRect(self: *Host, surf: Obj, px: []const u32, w: i32, r: Rect) Error!void {
+    pub fn drawRect(self: *Host, surf: Obj, px: []const u32, w: i32, r: Rect) Error!void {
         const update: w32.RECT = .{ .left = r.left, .top = r.top, .right = r.right, .bottom = r.bottom };
         var tex: ?Obj = null;
         var at: w32.POINT = .{ .x = 0, .y = 0 };

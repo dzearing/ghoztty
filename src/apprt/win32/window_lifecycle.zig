@@ -790,6 +790,7 @@ pub fn releaseWindowBound(self: *Window) void {
     self.presenter = null;
     self.blade_rides.dropAll(null);
     self.dropSidebarColumn();
+    @import("desk_edge_backstop.zig").drop(&self.desk_edge);
     if (self.chrome_host) |*cc| cc.deinit();
     self.chrome_host = null;
     self.caption_mirror.deinit();
