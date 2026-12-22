@@ -207,7 +207,7 @@ const StickyKey = Window.StickyKey;
 const drawTitleText = Window.drawTitleText;
 const log = Window.log;
 const measureTitleText = Window.measureTitleText;
-const paintIconButton = Window.paintIconButton;
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const stripRect = Window.stripRect;
 const textWidth = Window.textWidth;
 
@@ -272,12 +272,12 @@ pub fn paintTabBar(self: *Window, hdc_screen: w32.HDC) void {
         pal.text_secondary.b,
     );
 
-    // Close button colors. The hover red is the palette's `danger_ink` — the
-    // same red as the caption close button's fill, resolved for a MARK on the
-    // band instead of a fill under a white glyph (T528): this one has to lift
-    // 3:1 off the bar, and nothing is ever drawn on top of it.
-    const close_normal_color = inactive_text_color;
-    const close_hover_color = w32.RGB(pal.danger_ink.r, pal.danger_ink.g, pal.danger_ink.b);
+    // The strip's buttons are `chrome_button`s (T4549): their fill and glyph
+    // colours come from the surface they sit on, never from here. The tab
+    // close no longer turns its glyph red on hover - it lights the same fill
+    // every chrome button does, the way Windows Terminal's tab close does,
+    // because "a different hover effect" was the user's report.
+    const bar_surface: chrome_button_paint.Surface = .{ .color = pal.bar, .accent = pal.accent };
 
     // --- Fill bar background ---
     // Straight into the DIB rather than FillRect: the tab compositing below
@@ -573,21 +573,17 @@ pub fn paintTabBar(self: *Window, hdc_screen: w32.HDC) void {
             // A close button lights against whatever the tab under it is
             // filled with, not against the strip — otherwise its hover would
             // be computed off a surface it is not sitting on.
-            const under: struct { r: u8, g: u8, b: u8 } = if (is_active)
-                .{ .r = bg.r, .g = bg.g, .b = bg.b }
-            else
-                .{ .r = hover_r, .g = hover_g, .b = hover_b };
-            paintIconButton(
-                mem_dc,
-                ib,
-                m.closeRect(tab),
-                .close,
-                if (close_hot) .hover else .normal,
-                under.r,
-                under.g,
-                under.b,
-                if (close_hot) close_hover_color else close_normal_color,
-            );
+            const under: chrome_button_paint.Surface = .{
+                .color = if (is_active)
+                    .{ .r = bg.r, .g = bg.g, .b = bg.b }
+                else
+                    .{ .r = hover_r, .g = hover_g, .b = hover_b },
+                .accent = pal.accent,
+            };
+            chrome_button_paint.paint(mem_dc, ib.scale, m.closeRect(tab), .close, .{
+                .state = if (close_hot) .hover else .normal,
+                .surface = under,
+            });
         }
 
         // T206 removed the inter-tab hairline: it existed only because
@@ -603,34 +599,20 @@ pub fn paintTabBar(self: *Window, hdc_screen: w32.HDC) void {
     // by a real gap — pinning both right made them read as one slab. Tabs can
     // no longer overrun into this band at any count (see the layout module),
     // so there is nothing to repaint over first.
-    paintIconButton(
-        mem_dc,
-        ib,
-        strip.new_tab,
-        .add,
-        if (self.hover_new_tab) .hover else .normal,
-        bar_r,
-        bar_g,
-        bar_b,
-        inactive_text_color,
-    );
+    chrome_button_paint.paint(mem_dc, ib.scale, strip.new_tab, .add, .{
+        .state = if (self.hover_new_tab) .hover else .normal,
+        .surface = bar_surface,
+    });
     // T3768: the chevron beside it - Windows Terminal's split button, so the
     // shell list is visible rather than behind a right-click. Lit as pressed
     // while that list is open, the way the menu button is for its own menu.
     if (!strip.new_tab_menu.isEmpty()) {
-        paintIconButton(
-            mem_dc,
-            ib,
-            strip.new_tab_menu,
-            .chevron_down,
-            if (self.shell_menu_open)
+        chrome_button_paint.paint(mem_dc, ib.scale, strip.new_tab_menu, .chevron_down, .{
+            .state = if (self.shell_menu_open)
                 .active
             else if (self.hover_new_tab_menu) .hover else .normal,
-            bar_r,
-            bar_g,
-            bar_b,
-            inactive_text_color,
-        );
+            .surface = bar_surface,
+        });
     }
 
     // --- Draw menu (≡) button (T190, conditional since T260) ---
@@ -638,23 +620,16 @@ pub fn paintTabBar(self: *Window, hdc_screen: w32.HDC) void {
     // button signals its popup belongs to it.
     //
     // The rect is ZERO on a window whose caption hosts the menu, and a zero
-    // rect is asked about here rather than assumed harmless: `paintIconButton`
-    // would happily paint a degenerate square at the origin, which is a glyph
-    // in the top-left corner of the strip.
+    // rect is asked about here rather than assumed harmless: a degenerate
+    // square at the origin would be a glyph in the top-left corner of the
+    // strip.
     if (!strip.menu.isEmpty()) {
-        paintIconButton(
-            mem_dc,
-            ib,
-            strip.menu,
-            .menu,
-            if (self.menu_open and !self.shell_menu_open)
+        chrome_button_paint.paint(mem_dc, ib.scale, strip.menu, .menu, .{
+            .state = if (self.menu_open and !self.shell_menu_open)
                 .active
             else if (self.hover_menu_btn) .hover else .normal,
-            bar_r,
-            bar_g,
-            bar_b,
-            inactive_text_color,
-        );
+            .surface = bar_surface,
+        });
         // The pending-update badge, on top of the glyph it marks (T1673).
         self.paintUpdateDot(mem_dc, ib, strip.menu, .{ .r = bar_r, .g = bar_g, .b = bar_b });
     }

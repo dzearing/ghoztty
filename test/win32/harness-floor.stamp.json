@@ -1,10 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-22T12:41:05-08:00",
-    "commit":  "4738e4c47c",
+    "generated":  "2026-12-22T13:57:42-08:00",
+    "commit":  "bcfd7b3bf2",
     "uncommitted":  [
-                        "test/win32/build-cache.ps1"
+                        "test/win32/chrome-button.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -100,6 +100,7 @@
                   "test/win32/chooser-sessions-push.ps1":  "77bd4ca1b2ee476f4323f9b62e04862984d61aa0e04ae2fcd55621471bbb60d5",
                   "test/win32/chooser-sessions-remote.ps1":  "1c4d102de1ddc7ac2c516101c0368fda060041769e2992030d39b2bcb79bbcf0",
                   "test/win32/chooser-warm-list.ps1":  "760c374ad098214f765e65ed7d4918c31f76b69dd0e3a9322b4ddcc747582fef",
+                  "test/win32/chrome-button.ps1":  "e8a0642cf0ffaf86843965f9951f9b3b5762e82216a6e9e32e5bfc8c94383d61",
                   "test/win32/chrome-merged-row.ps1":  "67832e3379665e590af384924b49d528ffd3095bba21a8f30a06e6ca0941f93b",
                   "test/win32/chrome-paint-clip.ps1":  "3f86e020adca9258ad281e296b530f3ecc74f789f684f935826ee4c1cdad25b2",
                   "test/win32/chrome-pref-vault.ps1":  "a233828d66fb38d7a0b96e9fd2d2d465d18b350779dd310d181aba884a40b894",

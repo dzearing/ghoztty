@@ -195,7 +195,17 @@ pub const Metrics = struct {
     scale: f32,
 
     pub fn init(scale: f32) Metrics {
-        const side = px(28.0, scale);
+        return initSide(scale, 28.0);
+    }
+
+    /// Metrics for a painted square of `side_dip` - the 20 DIP compact
+    /// variant of `chrome_button.zig` (T4549). The mark extents scale with
+    /// the square; the stroke, the inset and the 4 DIP corner do not, so a
+    /// compact button is the same button drawn smaller, not a second design.
+    /// `initSide(s, 28)` is `init(s)` exactly.
+    pub fn initSide(scale: f32, side_dip: f32) Metrics {
+        const side = px(side_dip, scale);
+        const k = side_dip / 28.0;
         const stroke = @max(px(2.0, scale), 1);
         return .{
             .target = side,
@@ -204,13 +214,13 @@ pub const Metrics = struct {
             .corner_r = px(4.0, scale),
             .stroke_w = stroke,
             .stroke_outline = @max(px(1.0, scale), 1),
-            .mark_add = markPx(12.0, scale, side),
-            .mark_close = markPx(11.0, scale, side),
-            .mark_menu = markPx(14.0, scale, side),
-            .mark_chevron_w = markPx(12.0, scale, side),
-            .mark_chevron_h = markPx(6.0, scale, side),
-            .menu_pitch = px(4.0, scale),
-            .mark_caption = markPx(10.0, scale, side),
+            .mark_add = markPx(12.0 * k, scale, side),
+            .mark_close = markPx(11.0 * k, scale, side),
+            .mark_menu = markPx(14.0 * k, scale, side),
+            .mark_chevron_w = markPx(12.0 * k, scale, side),
+            .mark_chevron_h = markPx(6.0 * k, scale, side),
+            .menu_pitch = px(4.0 * k, scale),
+            .mark_caption = markPx(10.0 * k, scale, side),
             .restore_off = @max(px(3.0, scale), stroke + 1),
             .scale = scale,
         };

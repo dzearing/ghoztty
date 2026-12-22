@@ -82,6 +82,22 @@ in DIP must be computed from the same constant so they cannot round apart.
 
 ### 2.1 Icon buttons
 
+**Every chrome button is painted by ONE component** (T4549; user directive,
+2026-12-22): `src/apprt/win32/chrome_button.zig` resolves the look and
+`chrome_button_paint.zig` executes it. A call site passes what the button IS -
+its glyph, its variant (standard / compact), its state and the surface it sits
+on - and never a colour, a radius or a size; the fill is shaded from the
+surface and the glyph ink is derived from it, so a button on the tab bar and
+one on a banner card come out as the same button. A surface that paints its
+own fill, corner or glyph colour is a defect even when it looks right. The
+retired per-site painter `Window.paintIconButton` (which still takes a glyph
+colour) keeps its last callers only until T4550 / T4551 move them, and T4552
+then refuses any new one.
+
+**The single exception** is the window's system trio - minimize, maximize,
+close - which keeps its native Windows 11 slabs (`paintCaptionSlab`; "The
+system trio is native, the '…' is ours", section 6). Nothing else is exempt.
+
 There is **one** chrome icon-button size, and one compact variant:
 
 | Variant | Painted square | Hit box | Where |
@@ -104,11 +120,13 @@ Rules:
 
 ### 2.2 Button states
 
-Six states, one treatment, every control:
+Six states, one treatment, every control (`chrome_button.State`, plus the
+`focused` flag; the corner is always the 4 DIP radius - no circles, no square
+hovers):
 
 | State | Fill | Glyph / text | Notes |
 |---|---|---|---|
-| `rest` | none | base foreground | |
+| `rest` | none | base foreground | The surface's SECONDARY ink (`chrome_theme.textSecondaryOn`), held to 3:1 against the pressed fill - so no button rests brighter than its neighbours |
 | `hover` | base +-15 per channel | base foreground | Sign: lighten in dark theme, darken in light |
 | `pressed` | base +-25 | base foreground | A firmer hover, never a different hue |
 | `active` | same as `hover` | base foreground | A menu button while its popup is open |
@@ -340,7 +358,7 @@ one script that owns the marker.
 
 | Radius | Applies to | Source |
 |---|---|---|
-| **4 DIP** | Icon-button hover fills, small chips, input fields; the floor a card nested in a rounded pane never rounds below | `settings_window_layout.radius` `shortcut_guide_layout.radius_button` `key_state_pill.CAP_RADIUS` `banner_card.NESTED_RADIUS_FLOOR` |
+| **4 DIP** | Icon-button hover fills (every chrome button, T4549), small chips, input fields; the floor a card nested in a rounded pane never rounds below | `chrome_button.radius_dip` `settings_window_layout.radius` `shortcut_guide_layout.radius_button` `key_state_pill.CAP_RADIUS` `banner_card.NESTED_RADIUS_FLOOR` |
 | **5 DIP** | Hero carousel preview tiles: a card that small reads too round at a pane's 11 (Mac `CarouselTile.cornerRadius`, d40352d30) | `hero_tile_card.RADIUS_DIP` |
 | **6 DIP** | List-row highlights (the TOC and sidebar rows), and a pane header's tab pill (T4304, Mac `PaneHeaderTab`) | `viewer_toc_layout.row_corner_dip` `pane_header_tabs.tab_radius_dip` |
 | **7 DIP** | Tab chiclet: top corners, and the bottom flare that carries the tab into the strip baseline | `tab_shape.CORNER_TOP` `tab_shape.CORNER_BOTTOM` |

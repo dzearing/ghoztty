@@ -7609,7 +7609,26 @@ $GuardTable = @(
             # T3488: paintTabBar, the tab strip painter, lives here.
             'src\apprt\win32\window_tab_bar_paint.zig',
             # T3490: handleTabBarClick and handleTabBarMouseMove, the strip's clicks and hover.
-            'src\apprt\win32\window_tab_bar_input.zig'
+            'src\apprt\win32\window_tab_bar_input.zig',
+            # T4549: the strip's buttons are painted by the shared chrome button.
+            'src\apprt\win32\chrome_button.zig',
+            'src\apprt\win32\chrome_button_paint.zig'
+        )
+    },
+    # T4549: the one shared chrome button - the strip's "+", chevron, menu and
+    # tab close at rest and hovered: no rest fill, a rounded inset hover fill,
+    # one glyph colour through every state and across every button.
+    [pscustomobject]@{
+        Name   = 'chrome-button'
+        Script = 'test\win32\chrome-button.ps1'
+        Stamp  = 'test\win32\chrome-button.stamp.json'
+        Covers = @(
+            'src\apprt\win32\chrome_button.zig',
+            'src\apprt\win32\chrome_button_paint.zig',
+            'src\apprt\win32\icon_button.zig',
+            'src\apprt\win32\window_tab_bar_paint.zig',
+            'test\win32\lib\HoverCapture.ps1',
+            'test\win32\chrome-button.ps1'
         )
     },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints

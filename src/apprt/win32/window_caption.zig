@@ -145,6 +145,7 @@ const tab_strip = @import("tab_strip_layout.zig");
 const caption_layout = @import("caption_layout.zig");
 const frame_size = @import("frame_size.zig");
 const icon_button = @import("icon_button.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const icon_paint = @import("icon_button_paint.zig");
 const sidebar_symbol_dc = @import("sidebar_symbol_dc.zig");
 const type_ramp = @import("type_ramp.zig");
@@ -627,9 +628,9 @@ pub fn paintCaption(self: *Window, hdc_screen: w32.HDC) void {
     }
 
     // --- Buttons ---
-    // Through `paintIconButton`, the same one path the strip's "+", "≡" and
-    // "×" go through. Three controls with three independently invented
-    // treatments is the exact report the design system exists to answer.
+    // The "…" through `chrome_button_paint`, the same one path the strip's
+    // "+", "≡" and "×" go through (T4549); the system trio keeps its native
+    // slabs, the design system's single documented exception.
     const buttons = [_]struct {
         b: caption_layout.Button,
         rect: caption_layout.Rect,
@@ -662,17 +663,18 @@ pub fn paintCaption(self: *Window, hdc_screen: w32.HDC) void {
         // so it paints native Win11 slabs. Edge and Explorer make the same
         // split between their own controls and the caption trio.
         if (btn.b == .overflow) {
-            paintIconButton(
-                mem_dc,
-                m.ib,
-                btn.rect,
-                btn.glyph,
-                state,
-                cap_r,
-                cap_g,
-                cap_b,
-                w32.RGB(pal.text.r, pal.text.g, pal.text.b),
-            );
+            // The shared chrome button (T4549): grey at rest like the strip's
+            // "+" and "≡" beside it. It used to take the PRIMARY text colour,
+            // the one button in the row brighter than its neighbours.
+            chrome_button_paint.paint(mem_dc, m.ib.scale, btn.rect, btn.glyph, .{
+                .state = switch (state) {
+                    .normal => .normal,
+                    .hover => .hover,
+                    .pressed => .pressed,
+                    .active => .active,
+                },
+                .surface = .{ .color = pal.bar, .accent = pal.accent },
+            });
             // The pending-update badge (T1673). On a merged-chrome window the
             // strip's "≡" rect is zero and THIS is the only host the menu has,
             // so the mark has to be paintable in both places or it is a mark
@@ -1161,6 +1163,12 @@ pub fn fillEllipse(hdc: w32.HDC, r: icon_button.Rect, color: color_math.Rgb) voi
     _ = w32.SelectObject(hdc, op);
 }
 
+/// LEGACY (T4549): new code paints buttons with `chrome_button_paint.paint`,
+/// which takes no colour. This one still takes a caller's glyph colour and
+/// shades as if every surface were dark; its remaining callers (the pane
+/// header, the minimized-strip close) move to the shared component in T4551
+/// and T4550, and T4552 then refuses any caller of it.
+///
 /// Paint ONE icon button: the shared rounded fill for its state, then its
 /// glyph stroked centered in the shared square (T204).
 ///
