@@ -1,8 +1,8 @@
 {
     "guard":  "relay-throughput",
     "script":  "test/win32/pane-ingest-ab.ps1",
-    "generated":  "2026-12-22T00:21:15-08:00",
-    "commit":  "8087864896",
+    "generated":  "2026-12-22T06:06:30-08:00",
+    "commit":  "fb20839608",
     "uncommitted":  [
                         "src/remote/agent/server.zig"
                     ],
@@ -11,7 +11,7 @@
                   "src/remote/agent/pty_holder_child.zig":  "fbede1af535a8bcbb673c0815accc4b97671d2bcebde6e3fa58e688c240b8352",
                   "src/remote/agent/pty_host.zig":  "a708411b0dd0418d63ab15707e798e673cbcdae3d58e7bd79ed35570685a06f6",
                   "src/remote/agent/relay_perf.zig":  "b74d79c5fa170240818c28504aeac97e85b194fc24042d225a073a23573a2ca7",
-                  "src/remote/agent/server.zig":  "a271b3b6e0d253ee01507ad33547a1257b22b51a564ef974fbdffc3d61fa71c4",
+                  "src/remote/agent/server.zig":  "2bdcec70e573c26849123302c312483a3a86a3eafe71c65fdf83a5c3c973ec38",
                   "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/agent/server_open_attach.zig":  "c8697240e601f30efe7bfafff5d19ae411cc2cfbba7598451be0810ed9a48b03",
                   "src/remote/agent/server_pumps.zig":  "da0326ea88db5aebda759fb9bbabc143b20e5c2dece2e2497e492031661d59ff",
