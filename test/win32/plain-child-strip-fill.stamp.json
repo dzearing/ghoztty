@@ -1,14 +1,13 @@
 {
     "guard":  "plain-child-strip-fill",
     "script":  "test/win32/plain-child-strip-fill.ps1",
-    "generated":  "2026-12-16T11:20:32-08:00",
-    "commit":  "0c4dd5aced",
+    "generated":  "2026-12-22T05:00:38-08:00",
+    "commit":  "c9363ce1ad",
     "uncommitted":  [
-                        "src/apprt/win32/resize_paint.zig",
-                        "test/win32/plain-child-strip-fill.ps1"
+                        "src/apprt/win32/resize_paint.zig"
                     ],
     "files":  {
-                  "src/apprt/win32/resize_paint.zig":  "46fd6dd78449d78c1c9a2246ff24eaf869a9a76a3fec250eb1a9dbf360cfbc80",
+                  "src/apprt/win32/resize_paint.zig":  "9d9636c9aa53b4f7e876fbd1179763ff073c417609c2271c2755fc81335642ef",
                   "test/win32/plain-child-strip-fill.ps1":  "2428e66469e4cd1266d7c3b8ab70390016ba19de87f1d0686902eaea6c79e435"
               },
     "code":  {
