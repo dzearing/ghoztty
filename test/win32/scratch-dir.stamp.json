@@ -1,24 +1,20 @@
 {
     "guard":  "scratch-dir",
     "script":  "test/win32/scratch-dir.ps1",
-    "generated":  "2026-12-13T11:03:59-08:00",
-    "commit":  "4d664a4eb6",
+    "generated":  "2026-12-22T10:55:24-08:00",
+    "commit":  "47c50cd159",
     "uncommitted":  [
-                        "scripts/build-cache.ps1",
-                        "scripts/comp-glide-hold-onscreen.ps1",
-                        "scripts/comp-present-glide.ps1",
-                        "scripts/lib/ScratchDir.ps1",
-                        "test/win32/scratch-dir.ps1"
+                        "scripts/build-cache.ps1"
                     ],
     "files":  {
-                  "scripts/build-cache.ps1":  "9535658e28f275b0c72565e784e3228b15a3d719789f0ddd1b0c068731823acc",
+                  "scripts/build-cache.ps1":  "ae1ea76ce5485ff6eea209a83e4f0f6a5132ab75406d78d79f5180da593f1135",
                   "scripts/comp-glide-hold-onscreen.ps1":  "4984066cbe13a650d9a1c6eb46510cd16ceb36ba279acfe12a84396999631459",
                   "scripts/comp-present-glide.ps1":  "eb9cd09bf5f2eef0d30cb856449844c4a57b2e72e21fb44db51c8e17bebafed5",
                   "scripts/lib/ScratchDir.ps1":  "284abce7bc0301ff24c0149504e249b171452f1384cd2fd95b36f599baa2ae45",
                   "test/win32/scratch-dir.ps1":  "cb85d54bb628c7d2dc467be54a5eb6e0e2083d94cc166470f82074cd129dbe9f"
               },
     "code":  {
-                 "scripts/build-cache.ps1":  "code1:217728800507e4a77b3d6c1f42943ebf7850fba7a4688b7ad1decc8b6bed6726",
+                 "scripts/build-cache.ps1":  "code1:516569597b484b77ee128a4c8f6cf3dbd47e2b31677fe068d642124b65358220",
                  "scripts/comp-glide-hold-onscreen.ps1":  "code1:f98596522c19d6fd3a38d368793336c3bf73bb173b8f96844698dd10fdbee5db",
                  "scripts/comp-present-glide.ps1":  "code1:61d4e2d2ac69b0e8e672b9a47444b70b45617b56e2a6726950352e7a42a5a905",
                  "scripts/lib/ScratchDir.ps1":  "code1:aa4137bef8da3dcf2da4b0da5750e5c4d1295d004cb001bd2d1b4db997e5ab36",

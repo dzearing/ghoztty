@@ -18,7 +18,12 @@
               DEFERRED while a build is using the cache (any zig.exe, or a
               process whose image lives in a cache dir - the build runner and
               test binaries), because the other window or the other loop lane
-              may be mid-build (T1061); `-IgnoreBusy` overrides.
+              may be mid-build (T1061); `-IgnoreBusy` overrides. A compiler
+              with no child that has sat idle past -HungMinutes is HUNG: it is
+              named with a stop command and does not defer (T4519). In lane a
+              it also clears the tree caches of every OTHER loop lane that is
+              stopped (not mid-turn) or stale, past -IdleLaneMinGB, unless a
+              build names that tree's cache; `lane caches:` names each lane.
       clear   Clear now, whatever the numbers say.
       temp-archive
               MOVE film/probe output dirs older than a day (t<id>-*, the
@@ -102,7 +107,20 @@ param(
     # harness changes it.
     [string]$TempPath = $env:TEMP,
     # Where temp-archive moves that output. Default <repo drive>:\ghoztty-temp-archive.
-    [string]$ArchiveRoot
+    [string]$ArchiveRoot,
+    # T4519: a compiler-named process with no child, this old, under this share
+    # of one core over its life, is HUNG - named, and never a reason to defer.
+    [double]$HungMinutes = 60,
+    [double]$HungCpuPercent = 0.5,
+    # T4519: lane a's sweep also clears the tree caches of every OTHER loop lane
+    # that is stopped (and not mid-turn) or whose lock is stale, once they hold
+    # this much (estimated). A stopped lane never claims, so nothing else ever
+    # sweeps its tree: lanes b and l sat on ~205 GB on 2026-12-21.
+    [double]$IdleLaneMinGB = 10,
+    [switch]$NoLaneSweep,
+    # Harness only: the other lanes, as 'id|root|state' (state: stopped, stale,
+    # draining, live), instead of reading the box's real worktrees.
+    [string[]]$LaneSpec
 )
 
 $ErrorActionPreference = 'Stop'
@@ -208,9 +226,13 @@ if ($Action -eq 'clear') {
 # the next claim retries). `clear -Force` was asked for by a person, so it goes
 # ahead but names who it is about to break.
 $busy = @()
+$hung = @()
 $deferred = $false
 if ($didClear -and -not $IgnoreBusy) {
-    $busy = @(Get-BuildCacheUser -CacheDirs $CacheDir -ZigName $ZigName)
+    $users = @(Get-BuildCacheUser -CacheDirs $CacheDir -ZigName $ZigName -HungMinutes $HungMinutes -HungCpuPercent $HungCpuPercent)
+    # T4519: a hung compiler is not a build; it held every clear for nine hours.
+    $hung = @($users | Where-Object { $_.Hung })
+    $busy = @($users | Where-Object { -not $_.Hung })
     if ($busy.Count -gt 0 -and $Action -eq 'sweep') {
         $didClear = $false
         $deferred = $true
@@ -221,6 +243,88 @@ if ($didClear) {
     foreach ($dir in $CacheDir) {
         $r = Clear-BuildCache -CacheDir $dir
         $cleared += $r
+    }
+}
+
+# T4519: the OTHER lanes' trees. The claim runs this script in the claiming
+# lane's tree only, so a lane whose loop is stopped never sweeps its own cache
+# and nothing else did either. Lane a asks about every other lane; a lane that
+# is stopped and not mid-turn, or whose lock is stale, has its tree caches
+# cleared once they pass -IdleLaneMinGB - unless something is working in that
+# tree right now (a per-TREE busy test: a build of some other tree does not
+# hold this one). Every other lane is only measured, so the line names where
+# the disk went.
+$laneReport = @()
+if (-not $NoLaneSweep -and $Action -ne 'clear') {
+    $others = @()
+    if ($LaneSpec) {
+        # `powershell -File` hands an array argument over as ONE comma-joined
+        # string, so a comma separates specs too.
+        foreach ($s in @($LaneSpec | ForEach-Object { $_ -split ',' } | Where-Object { $_ })) {
+            $f = $s -split '\|'
+            if ($f.Count -ge 3) { $others += [pscustomobject]@{ Id = $f[0]; Root = $f[1]; State = $f[2] } }
+        }
+    } else {
+        try {
+            . (Join-Path $PSScriptRoot 'lib\LoopLane.ps1')
+            if ((Get-LoopLaneId -Repo $Repo) -eq 'a') {
+                $lockScript = Join-Path $PSScriptRoot 'go-loop-lock.ps1'
+                foreach ($ln in @(Get-LoopLanes -Repo $Repo | Where-Object { -not $_.Self })) {
+                    $lockState = ''
+                    if (Test-Path -LiteralPath $ln.LockPath) {
+                        try {
+                            $lr = & powershell -NoProfile -ExecutionPolicy Bypass -File $lockScript status -Json `
+                                -Repo $ln.Root -LockPath $ln.LockPath -NoPaneProbe 2>$null | Out-String
+                            $lj = $lr | ConvertFrom-Json
+                            if ($lj -and $lj.state) { $lockState = [string]$lj.state }
+                        } catch { }
+                    }
+                    $st = 'live'
+                    if ($lockState -like 'stale*') { $st = 'stale' }
+                    elseif (Test-Path -LiteralPath $ln.StopPath) {
+                        # A stop drains the queue; the turn in flight still runs.
+                        $st = if ($lockState -eq 'held') { 'draining' } else { 'stopped' }
+                    }
+                    $others += [pscustomobject]@{ Id = $ln.Id; Root = $ln.Root; State = $st }
+                }
+            }
+        } catch { }
+    }
+    foreach ($o in $others) {
+        $dirs = @(Get-LaneTreeCacheDirs -Root $o.Root)
+        $entries = 0
+        foreach ($d in $dirs) { $entries += (Get-BuildCacheEntryCount -CacheDir $d) }
+        $estGB = [math]::Round(($entries * $script:BUILDCACHE_MB_PER_ENTRY) / 1024.0, 1)
+        $rec = [ordered]@{ id = $o.Id; root = $o.Root; state = $o.State; entries = $entries; estGB = $estGB
+            action = 'kept'; freedGB = 0; busy = @(); hung = @() }
+        $idle = ($o.State -eq 'stopped' -or $o.State -eq 'stale')
+        if ($idle -and $Action -eq 'sweep' -and $dirs.Count -gt 0 -and $estGB -ge $IdleLaneMinGB) {
+            $u = @()
+            if (-not $IgnoreBusy) {
+                # The tree's CACHE paths, not its root: zig's build runner and
+                # every compiler it spawns name the local cache on their command
+                # line, while the lane's own watchdog names only the tree and
+                # runs for weeks - matching the root deferred lane l forever.
+                $cmdRoots = @((Join-Path $o.Root '.zig-cache'), (Join-Path $o.Root 'zig-lanes'))
+                $u = @(Get-BuildCacheUser -CacheDirs $dirs -ZigName @() -CommandLineRoots $cmdRoots `
+                    -HungMinutes $HungMinutes -HungCpuPercent $HungCpuPercent)
+            }
+            $rec.busy = @($u | Where-Object { -not $_.Hung })
+            $rec.hung = @($u | Where-Object { $_.Hung })
+            if (@($rec.busy).Count -gt 0) {
+                $rec.action = 'deferred'
+            } else {
+                $freed = 0; $partial = @()
+                foreach ($d in $dirs) {
+                    $c = Clear-BuildCache -CacheDir $d
+                    $freed += $c.FreedGB
+                    if ($c.Error -and $c.Error -ne 'absent') { $partial += $c }
+                }
+                $rec.freedGB = [math]::Round($freed, 1)
+                $rec.action = if ($partial.Count -gt 0) { 'partial' } else { 'cleared' }
+            }
+        }
+        $laneReport += [pscustomobject]$rec
     }
 }
 
@@ -239,6 +343,8 @@ if ($Json) {
         reason  = $state.Reason
         deferred = $deferred
         busy    = @($busy | ForEach-Object { [ordered]@{ pid = $_.Pid; name = $_.Name; path = $_.Path } })
+        hung    = @($hung | ForEach-Object { [ordered]@{ pid = $_.Pid; name = $_.Name; path = $_.Path; ageMinutes = $_.AgeMinutes; cpuSeconds = $_.CpuSeconds } })
+        lanes   = @($laneReport | ForEach-Object { [ordered]@{ id = $_.id; root = $_.root; state = $_.state; entries = $_.entries; estGB = $_.estGB; action = $_.action; freedGB = $_.freedGB; busy = @($_.busy | ForEach-Object { $_.Pid }) } })
         warn    = [bool]$state.Warn
         freeGB  = $state.FreeGB
         entries = $state.Entries
@@ -285,6 +391,32 @@ if ($didClear) {
 if ($didClear -and $busy.Count -gt 0) {
     $names = ($busy | Select-Object -First 4 | ForEach-Object { "$($_.Name) pid $($_.Pid)" }) -join ', '
     Write-Host "  WARNING: cleared while $($busy.Count) build process(es) were running ($names) - those builds may fail on missing cache files"
+}
+# T4519: named every time, because a hung compiler is a leftover somebody
+# should stop, and before this it read as a build in progress forever.
+$allHung = @($hung) + @($laneReport | ForEach-Object { @($_.hung) })
+$allHung = @($allHung | Where-Object { $_ } | Sort-Object Pid -Unique)
+if ($allHung.Count -gt 0) {
+    Write-Host "  HUNG compiler(s) not counted as a build: $(Format-HungBuildUser -Users $allHung) - stop with: Stop-Process -Id $(($allHung | ForEach-Object { $_.Pid }) -join ',')"
+}
+
+# T4519: where the disk went, per lane, and what this sweep did about it.
+foreach ($l in $laneReport) {
+    switch ($l.action) {
+        'cleared' { Write-Host ("  LANE CACHE CLEARED lane {0} ({1}): {2} GB reclaimed from {3}" -f $l.id, $l.state, $l.freedGB, $l.root) }
+        'partial' { Write-Host ("  LANE CACHE PARTIAL lane {0} ({1}): {2} GB reclaimed, part of {3} is still there (a file is held)" -f $l.id, $l.state, $l.freedGB, $l.root) }
+        'deferred' {
+            $names = (@($l.busy) | Select-Object -First 3 | ForEach-Object { "$($_.Name) pid $($_.Pid)" }) -join ', '
+            Write-Host ("  LANE CACHE DEFERRED lane {0} ({1}): ~{2} GB, but something is working in {3} ({4}) - the next claim tries again" -f $l.id, $l.state, $l.estGB, $l.root, $names)
+        }
+    }
+}
+if ($laneReport.Count -gt 0) {
+    $parts = @($laneReport | ForEach-Object {
+        $gb = if ($_.action -eq 'cleared') { 0 } else { $_.estGB }
+        "$($_.id) ~$gb GB ($($_.state))"
+    })
+    Write-Host "  lane caches: $($parts -join ', ')"
 }
 
 # T1436: "big" and "healthy" are different questions and only the first one was

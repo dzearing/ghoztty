@@ -56,6 +56,14 @@
          and zig's own `p\`/`b\` are not leftovers; `sweep` (the claim) names a
          leftover only while it is new and then stops repeating it; `check`
          and `scratch` still list every one, and nothing deletes.
+      J. Hung compilers and idle lanes (T4519). A compiler-named process with
+         no child and almost no CPU over -HungMinutes is HUNG: named with a
+         stop command, never a reason to defer (one held every clear for nine
+         hours while D: fell to 6 GB); with a child it is a build and still
+         defers. And lane a's sweep clears the tree caches of every OTHER lane
+         that is stopped or stale (not live, not draining), over
+         -IdleLaneMinGB, unless something names that tree on its command line;
+         `check` only measures, and the `lane caches:` line names each lane.
 
     Launches no GUI and touches no real cache: every section works on throwaway
     directories under $TEMP. Section D runs the real `floor-lane.ps1` but only
@@ -641,6 +649,147 @@ try {
 $afterCache = New-FixtureCache 'busy-after' 12
 $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $afterCache, '-MinFreeGB', '0', '-MaxEntries', '12', '-ZigName', 'ghz-fake-zig.exe')
 Assert 'H11 with the build gone, the sweep clears' ($r.Out -match 'BUILD CACHE CLEARED' -and -not (Test-Path -LiteralPath $afterCache))
+
+# ===========================================================================
+Write-Host ''
+Write-Host '== J: a hung compiler defers nothing, and stopped lanes are swept (T4519)'
+# ===========================================================================
+
+# J1-J4: a compiler-named process with no child and almost no CPU is HUNG.
+# -HungMinutes 0 stands in for the hours the real one sat; ping stands in for
+# the shim (idle, childless). The same fake WITH a child (cmd running ping) is
+# a build, and still defers.
+$hungCache = New-FixtureCache 'hung-zig' 12
+# Start-CacheUser already waits for the process to exist; -HungCpuPercent 50
+# leaves room for its start-up CPU, so no settle is needed here.
+$p3 = Start-CacheUser $fakeZig
+try {
+    $users = @(Get-BuildCacheUser -CacheDirs @($hungCache) -ZigName @('ghz-fake-zig.exe') -HungMinutes 0 -HungCpuPercent 50)
+    $me = @($users | Where-Object { $_.Pid -eq $p3.Id })
+    Assert 'J1 Get-BuildCacheUser marks a childless, idle compiler Hung' ($me.Count -eq 1 -and $me[0].Hung -and $me[0].Children -eq 0)
+    $users = @(Get-BuildCacheUser -CacheDirs @($hungCache) -ZigName @('ghz-fake-zig.exe'))
+    $me = @($users | Where-Object { $_.Pid -eq $p3.Id })
+    Assert 'J2 but not before -HungMinutes (default 60): a young one is a build' ($me.Count -eq 1 -and -not $me[0].Hung)
+    $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $hungCache, '-MinFreeGB', '0', '-MaxEntries', '12', '-ZigName', 'ghz-fake-zig.exe', '-HungMinutes', '0', '-HungCpuPercent', '50', '-NoLaneSweep')
+    $cleared = ($r.Out -match 'BUILD CACHE CLEARED' -and -not (Test-Path -LiteralPath $hungCache))
+    Assert 'J3 a hung compiler does not defer the clear' $cleared
+    Assert 'J4 and the sweep names it HUNG with its pid and the stop command' `
+        ($r.Out -match "HUNG compiler\(s\) not counted as a build: ghz-fake-zig\.exe pid $($p3.Id) " -and $r.Out -match "Stop-Process -Id $($p3.Id)")
+} finally {
+    if (-not $p3.HasExited) { Stop-Process -Id $p3.Id -Force -ErrorAction SilentlyContinue; $p3.WaitForExit(5000) | Out-Null }
+}
+
+$cmdSrc = Join-Path $env:SystemRoot 'System32\cmd.exe'
+$fakeShim = Join-Path $fakeBin 'ghz-fake-shim.exe'
+Copy-Item -LiteralPath $cmdSrc -Destination $fakeShim
+$parentCache = New-FixtureCache 'parent-zig' 12
+$shimLog = Join-Path $tmp 'shim.out'
+$p4 = Start-Process -FilePath $fakeShim -ArgumentList '/d', '/c', 'ping -n 120 127.0.0.1 >nul' -NoNewWindow -PassThru `
+    -RedirectStandardOutput $shimLog -RedirectStandardError "$shimLog.err"
+$null = $p4.Handle
+$kid = @()
+$deadline = (Get-Date).AddSeconds(10)
+while ((Get-Date) -lt $deadline -and $kid.Count -eq 0) {
+    $kid = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p4.Id)" -ErrorAction SilentlyContinue)
+    if ($kid.Count -eq 0) { Start-Sleep -Milliseconds 100 }
+}
+try {
+    Assert 'J5 positive control: the fake shim has a live child' ($kid.Count -ge 1)
+    $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $parentCache, '-MinFreeGB', '0', '-MaxEntries', '12', '-ZigName', 'ghz-fake-shim.exe', '-HungMinutes', '0', '-HungCpuPercent', '50', '-NoLaneSweep')
+    Assert 'J6 a compiler with a child is a build, however old: the clear defers' `
+        ($r.Out -match "CLEAR DEFERRED" -and $r.Out -match "ghz-fake-shim\.exe pid $($p4.Id)" -and (Test-Path -LiteralPath (Join-Path $parentCache 'o')))
+} finally {
+    if (-not $p4.HasExited) {
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p4.Id)" -ErrorAction SilentlyContinue |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $p4.Id -Force -ErrorAction SilentlyContinue; $p4.WaitForExit(5000) | Out-Null
+    }
+}
+
+# J7-J14: the other lanes' trees. -LaneSpec stands in for the worktree list
+# and each lane's lock/stop state; -IdleLaneMinGB 0 makes a 12-entry fixture
+# big enough to clear.
+function New-LaneTree([string]$name) {
+    $root = Join-Path $tmp $name
+    New-Item -ItemType Directory -Force $root | Out-Null
+    $null = New-FixtureCache "$name\.zig-cache" 12
+    $null = New-FixtureCache "$name\zig-lanes\win32\.zig-cache" 12
+    return $root
+}
+$ownCache = New-FixtureCache 'own-under' 2
+$laneB = New-LaneTree 'lane-b'
+$laneC = New-LaneTree 'lane-c'
+$laneD = New-LaneTree 'lane-d'
+$laneS = New-LaneTree 'lane-s'
+$specs = @("b|$laneB|stopped", "c|$laneC|live", "d|$laneD|draining", "s|$laneS|stale")
+
+$r = Invoke-Sweeper @('check', '-Repo', $tmp, '-CacheDir', $ownCache, '-MinFreeGB', '0', '-MaxEntries', '1000', '-IdleLaneMinGB', '0', '-ZigName', 'no-such-compiler.exe', '-LaneSpec', ($specs -join ','))
+Assert 'J7 check measures every lane and clears none' `
+    ($r.Out -match 'lane caches: b ~0\.9 GB \(stopped\), c ~0\.9 GB \(live\), d ~0\.9 GB \(draining\), s ~0\.9 GB \(stale\)' -and
+     (Test-Path -LiteralPath (Join-Path $laneB '.zig-cache\o')) -and $r.Out -notmatch 'LANE CACHE CLEARED')
+
+$r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $ownCache, '-MinFreeGB', '0', '-MaxEntries', '1000', '-ZigName', 'no-such-compiler.exe', '-LaneSpec', ($specs -join ','))
+Assert 'J8 a lane under -IdleLaneMinGB (default 10 GB) is kept' `
+    ((Test-Path -LiteralPath (Join-Path $laneB '.zig-cache\o')) -and $r.Out -notmatch 'LANE CACHE CLEARED')
+
+$r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $ownCache, '-MinFreeGB', '0', '-MaxEntries', '1000', '-IdleLaneMinGB', '0', '-ZigName', 'no-such-compiler.exe', '-LaneSpec', ($specs -join ','))
+AssertEq 'J9 the lane sweep exits 0' 0 $r.Code
+$bGone = (-not (Test-Path -LiteralPath (Join-Path $laneB '.zig-cache'))) -and (-not (Test-Path -LiteralPath (Join-Path $laneB 'zig-lanes\win32\.zig-cache')))
+if ($NegativeControl) { $bGone = -not $bGone }
+Assert 'J10 a stopped lane has its repo AND floor-lane caches cleared' ($bGone -and $r.Out -match 'LANE CACHE CLEARED lane b \(stopped\)')
+Assert 'J11 a stale lane is cleared too' `
+    ((-not (Test-Path -LiteralPath (Join-Path $laneS '.zig-cache'))) -and $r.Out -match 'LANE CACHE CLEARED lane s \(stale\)')
+Assert 'J12 a live lane and a draining (stopped, turn still running) lane are left alone' `
+    ((Test-Path -LiteralPath (Join-Path $laneC '.zig-cache\o')) -and (Test-Path -LiteralPath (Join-Path $laneD '.zig-cache\o')))
+Assert 'J13 the own cache under its limits is untouched' (Test-Path -LiteralPath (Join-Path $ownCache 'o'))
+Assert 'J14 the lane line names what is left' ($r.Out -match 'lane caches: b ~0 GB \(stopped\), c ~0\.9 GB \(live\), d ~0\.9 GB \(draining\), s ~0 GB \(stale\)')
+
+# J15-J17b: a build IN a stopped tree (its cache path on a command line, the
+# way the build runner and every compiler name it) defers that tree's clear; a
+# prefix of the path is not it; and a supervisor naming only the TREE - the
+# lane's own watchdog, alive for weeks - does not hold it (on the first live
+# run lane l's watchdog deferred a 235 GB clear).
+function Start-NamingProcess([string]$text) {
+    $log = Join-Path $tmp ("naming-{0}.out" -f [guid]::NewGuid().ToString('N'))
+    $p = Start-Process -FilePath $cmdSrc -ArgumentList '/d', '/c', "ping -n 120 127.0.0.1 >nul & rem $text" -NoNewWindow -PassThru `
+        -RedirectStandardOutput $log -RedirectStandardError "$log.err"
+    $null = $p.Handle
+    return $p
+}
+function Stop-NamingProcess($p) {
+    if (-not $p.HasExited) {
+        Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" -ErrorAction SilentlyContinue |
+            ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(5000) | Out-Null
+    }
+}
+$laneE = New-LaneTree 'lane-e'
+$laneF = New-LaneTree 'lane-f'
+$p5 = Start-NamingProcess "--cache-dir $laneE\.zig-cache"
+$p6 = Start-NamingProcess "-File $laneF\scripts\go-loop-watchdog.ps1 -Repo $laneF"
+$deadline = (Get-Date).AddSeconds(10)
+while ((Get-Date) -lt $deadline) {
+    $seen = @(Get-CimInstance Win32_Process -Filter "ProcessId=$($p5.Id) OR ProcessId=$($p6.Id)" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine })
+    if ($seen.Count -ge 2) { break }
+    Start-Sleep -Milliseconds 100
+}
+try {
+    $u = @(Get-BuildCacheUser -CacheDirs @() -ZigName @() -CommandLineRoots @("$laneE\.zig-cache"))
+    Assert 'J15 a process naming the tree cache on its command line is a user of that tree' (@($u | Where-Object { $_.Pid -eq $p5.Id }).Count -eq 1)
+    $u = @(Get-BuildCacheUser -CacheDirs @() -ZigName @() -CommandLineRoots @("$laneE\.zig-cach"))
+    Assert 'J16 a path that is only a PREFIX of it is not' (@($u | Where-Object { $_.Pid -eq $p5.Id }).Count -eq 0)
+    $r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $ownCache, '-MinFreeGB', '0', '-MaxEntries', '1000', '-IdleLaneMinGB', '0', '-ZigName', 'no-such-compiler.exe', '-LaneSpec', "e|$laneE|stopped,f|$laneF|stale")
+    Assert 'J17 so a stopped lane with a build in its tree is deferred, not cleared' `
+        ($r.Out -match "LANE CACHE DEFERRED lane e \(stopped\).*pid $($p5.Id)" -and (Test-Path -LiteralPath (Join-Path $laneE '.zig-cache\o')))
+    Assert 'J17b but a supervisor naming only the tree does not hold it' `
+        ($r.Out -match 'LANE CACHE CLEARED lane f \(stale\)' -and -not (Test-Path -LiteralPath (Join-Path $laneF '.zig-cache')))
+} finally {
+    Stop-NamingProcess $p5
+    Stop-NamingProcess $p6
+}
+$r = Invoke-Sweeper @('sweep', '-Repo', $tmp, '-CacheDir', $ownCache, '-MinFreeGB', '0', '-MaxEntries', '1000', '-IdleLaneMinGB', '0', '-ZigName', 'no-such-compiler.exe', '-NoLaneSweep', '-LaneSpec', "e|$laneE|stopped")
+Assert 'J18 -NoLaneSweep skips the lanes entirely' ($r.Out -notmatch 'lane caches' -and (Test-Path -LiteralPath (Join-Path $laneE '.zig-cache\o')))
 
 Write-Host ''
 if ($NegativeControl -and -not $script:negReached) {

@@ -410,36 +410,129 @@ function Get-BuildCacheUser {
         really housekeeping, the same misleading failure T1054 exists to remove.
 
         -ZigName exists so a harness can stand a harmless fixture in for the
-        compiler. Returns records: Pid, Name, Path. The caller's own process is
-        never reported.
+        compiler. Returns records: Pid, Name, Path, Hung, AgeMinutes,
+        CpuSeconds, Children. The caller's own process is never reported.
+
+        HUNG (T4519): a compiler-named process with no live child, alive for
+        -HungMinutes or more, that has used under -HungCpuPercent of one core
+        over its life. On 2026-12-20 a WinGet `zig` shim left behind by a
+        background task sat like that for nine hours (7 s of CPU, no child) and
+        every claim deferred its clear "because a build is using the cache"
+        while D: fell to 6 GB. A real build is never that shape: the shim's
+        child is the compiler, `zig build` waits on its build runner, and the
+        compiler itself burns a core. Callers report a hung one by name and do
+        not count it as a user. Only the compiler-name test is judged this way;
+        an image running out of a cache dir (a test binary) is always a user.
+
+        -CommandLineRoots (T4519): a process whose command line names one of
+        these paths is a user too. That is the per-TREE question the idle-lane
+        sweep asks - "is anything building in D:\git\ghoztty-b?" - with that
+        tree's cache paths (the build runner and the compilers name them), and
+        with -ZigName @() so a compiler building some other tree does not hold
+        this one's cache.
     #>
     param(
         [string[]]$CacheDirs = @(),
-        [string[]]$ZigName = @('zig.exe')
+        [string[]]$ZigName = @('zig.exe'),
+        [string[]]$CommandLineRoots = @(),
+        [double]$HungMinutes = 60,
+        [double]$HungCpuPercent = 0.5
     )
     $roots = @($CacheDirs | Where-Object { $_ } | ForEach-Object {
             $full = [IO.Path]::GetFullPath($_)
             if (-not $full.EndsWith('\')) { $full += '\' }
             $full
         })
+    $cmdRoots = @()
+    foreach ($c in @($CommandLineRoots | Where-Object { $_ })) {
+        $full = ([IO.Path]::GetFullPath($c)).TrimEnd('\')
+        $cmdRoots += $full
+        $cmdRoots += $full.Replace('\', '/')
+    }
     $procs = @()
     try { $procs = @(Get-CimInstance -ClassName Win32_Process -ErrorAction Stop) } catch { return @() }
+    $now = Get-Date
     $users = @()
     foreach ($p in $procs) {
         if ([int]$p.ProcessId -eq $PID) { continue }
         $path = [string]$p.ExecutablePath
         $hit = $false
-        foreach ($n in $ZigName) { if ([string]$p.Name -ieq $n) { $hit = $true } }
+        $byName = $false
+        foreach ($n in $ZigName) { if ([string]$p.Name -ieq $n) { $hit = $true; $byName = $true } }
         if (-not $hit -and $path) {
             foreach ($r in $roots) {
                 if ($path.StartsWith($r, [StringComparison]::OrdinalIgnoreCase)) { $hit = $true; break }
             }
         }
-        if ($hit) {
-            $users += [pscustomobject]@{ Pid = [int]$p.ProcessId; Name = [string]$p.Name; Path = $path }
+        if (-not $hit -and $cmdRoots.Count -gt 0) {
+            $cl = [string]$p.CommandLine
+            if ($cl) {
+                foreach ($r in $cmdRoots) {
+                    # A root followed by a separator, a quote or the end, so
+                    # D:\git\ghoztty-b never matches D:\git\ghoztty-bx.
+                    $i = $cl.IndexOf($r, [StringComparison]::OrdinalIgnoreCase)
+                    while ($i -ge 0) {
+                        $end = $i + $r.Length
+                        if ($end -ge $cl.Length -or '\/" '''.IndexOf($cl[$end]) -ge 0) { $hit = $true; break }
+                        $i = $cl.IndexOf($r, $end, [StringComparison]::OrdinalIgnoreCase)
+                    }
+                    if ($hit) { break }
+                }
+            }
+        }
+        if (-not $hit) { continue }
+        $age = $null; $cpu = $null; $kids = 0; $hung = $false
+        try {
+            if ($p.CreationDate) { $age = ($now - [datetime]$p.CreationDate).TotalMinutes }
+            $cpu = ([double]$p.KernelModeTime + [double]$p.UserModeTime) / 1e7
+        } catch { }
+        if ($byName) {
+            # A child is a process naming this one as parent that started after
+            # it did - pid reuse would otherwise hand a dead shim a live "child".
+            foreach ($q in $procs) {
+                if ([int]$q.ParentProcessId -ne [int]$p.ProcessId) { continue }
+                if ($p.CreationDate -and $q.CreationDate -and ([datetime]$q.CreationDate -lt [datetime]$p.CreationDate)) { continue }
+                $kids++
+            }
+            if ($kids -eq 0 -and $null -ne $age -and $null -ne $cpu -and $age -ge $HungMinutes -and $age -gt 0) {
+                $pct = 100.0 * $cpu / ($age * 60.0)
+                if ($pct -lt $HungCpuPercent) { $hung = $true }
+            }
+        }
+        $users += [pscustomobject]@{
+            Pid        = [int]$p.ProcessId
+            Name       = [string]$p.Name
+            Path       = $path
+            Hung       = $hung
+            AgeMinutes = $(if ($null -ne $age) { [math]::Round($age, 1) } else { $null })
+            CpuSeconds = $(if ($null -ne $cpu) { [math]::Round($cpu, 1) } else { $null })
+            Children   = $kids
         }
     }
     return $users
+}
+
+function Format-HungBuildUser {
+    <# One clause per hung compiler, for a claim line (T4519). #>
+    param([object[]]$Users)
+    return (@($Users | Select-Object -First 4 | ForEach-Object {
+        $age = if ($null -ne $_.AgeMinutes) { '{0:N1}h old' -f ($_.AgeMinutes / 60.0) } else { 'age unknown' }
+        "$($_.Name) pid $($_.Pid) ($age, $($_.CpuSeconds) s CPU, no child)"
+    }) -join ', ')
+}
+
+function Get-LaneTreeCacheDirs {
+    <#
+        The caches a loop lane's worktree owns by itself (T4519): its repo
+        `.zig-cache` and its floor lanes' caches. Never the global cache, which
+        every lane shares and the claiming lane's own sweep already measures.
+    #>
+    param([Parameter(Mandatory = $true)][string]$Root)
+    $dirs = @()
+    $repoCache = Join-Path $Root '.zig-cache'
+    if (Test-Path -LiteralPath $repoCache) { $dirs += $repoCache }
+    $dirs += @(Get-FloorLaneCacheDirs -RepoPath $Root)
+    return $dirs
 }
 
 function Get-StaleScratchDir {
