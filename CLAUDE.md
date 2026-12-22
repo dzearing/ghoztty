@@ -122,6 +122,15 @@ sweeps or go-loop may boot it.
   put the new code in a new or smaller file, or land one of that file's split
   tasks first - never raise a ceiling to land a feature. After a split, run
   `tighten` and commit the budget with it (T4393).
+- **UX components are shared, never re-implemented.** One control, one
+  implementation: a button, chevron, pill, list row or text field is painted
+  by its shared component, which owns its size, corner radius, colours and
+  every state (rest/hover/pressed/active/disabled/focused). A call site says
+  WHAT the control is and never passes a colour, a radius or a size. Before
+  drawing anything interactive, find the component; if it lacks what you need,
+  extend the component so every user of it gets the change. A second painter
+  for the same kind of control is a defect even when it looks right (user
+  directive, 2026-12-22; T4549, and `docs/claude/win32-ui.md`).
 - **Everything gets tests**: pure logic → unit tests in the `none` lane;
   behavior → an on-box acceptance script in `test/win32/`. The harness rules in
   `docs/claude/testing.md` are enforced by sweeps and are not optional.

@@ -1,16 +1,17 @@
 {
     "guard":  "merge-terminology",
     "script":  "test/win32/merge-terminology.ps1",
-    "generated":  "2026-12-16T13:55:04-08:00",
-    "commit":  "95aa1db3f4",
+    "generated":  "2026-12-22T07:46:43-08:00",
+    "commit":  "45722388b5",
     "uncommitted":  [
-
+                        "CLAUDE.md",
+                        "go.md"
                     ],
     "files":  {
-                  "CLAUDE.md":  "6058d57cb4f0b78e88f6e9a5c52e02c2ea4478af8986309bf5b2e46e516cdf4b",
+                  "CLAUDE.md":  "f87639aa4012c1a2c24d8b363967306999313a68a2c9f07f114711ed80bb80f0",
                   "docs/design/windows-parity-ship-workflow.md":  "e2a802fe1f9bbe03adfece0e5801eee4d0639ab43eca56a9352596e32050cb7a",
                   "docs/design/windows-parity-upstream-pull-plan.md":  "1afa4605b58020311557a8db8d7fb79cff97696782cbc325018d78c4dece5987",
-                  "go.md":  "efb8fdbb095978e0e96053a39c618acbc120b5ab545dae1b376b39e90b86ec89",
+                  "go.md":  "0f4f9b0a6e04e6c2d8efd919c159c1a13fed16a5f0b4d3cd9664b7681dfa3f6a",
                   "scripts/ship-readiness.ps1":  "1fcab42cac628cae5852b0d1bd93b266c0d9809b015ff996362f02c5895c84f7",
                   "test/win32/merge-terminology.ps1":  "7d155ca2da0de4866e7afab82df19ab046be33aa3c34655481192c1e158b5d25"
               },

@@ -1593,6 +1593,14 @@ the fix is the message.
 - Full parity with every Mac feature that translates; build Windows-native
   equivalents where the concept doesn't (e.g. shell flavors, `+list --pid`
   instead of `--tty`).
+- **UX components are shared, never re-implemented** (user, 2026-12-22).
+  A button, chevron, pill, list row or text field is painted by its one
+  shared component, which owns size, corner radius, colours and every state.
+  A call site names what the control is and never passes a colour, a radius
+  or a size. If the component lacks something, extend it; never copy it into
+  a surface. A second painter for the same kind of control is a defect, and a
+  task that adds a control uses the component or is not done. Rules and the
+  one exception: `docs/claude/win32-ui.md`; the component: T4549.
 - **No mega files.** Split modules as they grow (see `src/apprt/win32/`
   IpcServer/IpcHandlers/IpcRegistry and `src/apprt/ipc/args.zig`).
   **This is measured (T4393):** `scripts\file-size-ratchet.ps1` refuses a

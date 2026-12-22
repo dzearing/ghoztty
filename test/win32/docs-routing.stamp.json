@@ -1,13 +1,14 @@
 {
     "guard":  "docs-routing",
     "script":  "test/win32/docs-routing.ps1",
-    "generated":  "2026-12-16T13:56:58-08:00",
-    "commit":  "95aa1db3f4",
+    "generated":  "2026-12-22T07:46:39-08:00",
+    "commit":  "45722388b5",
     "uncommitted":  [
-
+                        "CLAUDE.md",
+                        "docs/claude/win32-ui.md"
                     ],
     "files":  {
-                  "CLAUDE.md":  "6058d57cb4f0b78e88f6e9a5c52e02c2ea4478af8986309bf5b2e46e516cdf4b",
+                  "CLAUDE.md":  "f87639aa4012c1a2c24d8b363967306999313a68a2c9f07f114711ed80bb80f0",
                   "docs/claude/build.md":  "4030dcb825def93b623b9450485ef04f54bd4ea018a2ee44df6424f41cd1d112",
                   "docs/claude/cli.md":  "a8c02ae7e8216d07789825e1728e5e64152fc427d809663aca462d6f305df3f3",
                   "docs/claude/linux.md":  "15fb460d0e53332ad0c4f0e68538577d11ee9704dd2e1ede182a6e7c1729383c",
@@ -15,7 +16,7 @@
                   "docs/claude/sessions.md":  "7ab7531710c1b6d5576a0a9207f22c6c31d0bc0cbe69c37a106ad65d2b4525c7",
                   "docs/claude/testing.md":  "df313e0a9e8db13bb5d1c2adcb081c23f77cc72f45a7be7e526b3370ad6bcf89",
                   "docs/claude/viewers.md":  "9d1e826f0f48667d7c5ec867d2795839482d43339acacb1928ebc585a83e3fcb",
-                  "docs/claude/win32-ui.md":  "0d161ccd181de4fdb54cf6a4b434abc75dcc00f65094c681df21dfab7ac05e55",
+                  "docs/claude/win32-ui.md":  "98a75ba8b3363d5e1c7681897844582e7b7e2b5085b4812027ae3e435aadcdbe",
                   "docs/design/windows-parity-tasks.md":  "1237d3d9ae890706a80624a9dbeb406a519663d6388a2b429d67bfdd7beb99c1",
                   "docs/design/windows-parity-tasks-history.md":  "6f866f64f58a43e11fb379db6ffd816d58f57e1c901a3e48f92cf81797f34b17",
                   "test/win32/docs-routing.ps1":  "98d25cb8eaba89f37cb2fe892dc86cee04a2cec771acc0c588e39d69446ccf11"

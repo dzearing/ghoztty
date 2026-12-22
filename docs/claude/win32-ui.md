@@ -13,6 +13,29 @@ It is the rulebook, not a style suggestion, and a control that invents its own
 spacing, sizing, radius, hover treatment or glyph geometry is a defect even
 when it looks fine in isolation. The defect is the inconsistency.
 
+### Shared components come first (user directive, 2026-12-22)
+
+**Every control of one kind is painted by ONE shared component.** The user
+found the header buttons, the sidebar buttons, the pane header's info mark and
+the banner chevron each with their own size, corners, glyph colour and hover,
+and asked why: the geometry and the glyphs were shared (`icon_button.zig`,
+`icon_button_paint.zig`) but each surface had written its own fill, corner and
+colour code. Sharing numbers is not sharing a component.
+
+- **A button is painted by the shared button component and nothing else**
+  (T4549; T4550 and T4551 move the remaining surfaces onto it). It owns the
+  size (Standard 28 DIP painted / 32 hit, Compact 20 / 24 for dense rows, and
+  no third size), the 4 DIP soft corners, the grey rest glyph, and every state.
+- **A call site never passes a colour, a radius or a size.** It names the
+  glyph, the variant, the state and the surface the button sits on.
+- **Need something the component lacks? Extend the component**, so every
+  button gets it. Do not copy its code into your surface "just for this one".
+- **The only exception** is the window's minimize / maximize / close trio,
+  which follows Windows' own caption buttons (design system, caption section).
+- The same holds for chevrons, pills, list rows (`list_selection.zig`) and
+  text fields: find the component before you draw.
+- T4552 is the check that will hold a commit that paints a button its own way.
+
 The short version, all of which is enforceable and most of which is already
 asserted in the pure geometry modules:
 
