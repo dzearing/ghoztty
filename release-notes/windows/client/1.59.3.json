@@ -1,0 +1,10 @@
+{
+  "version": "1.59.3",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Every off-cycle chrome repaint now draws on the default window, through one shared DC helper." },
+        { "text": "The tab strip and caption buttons are now one shared button: same size, soft corners, grey glyph and hover." }
+      ] }
+  ]
+}
