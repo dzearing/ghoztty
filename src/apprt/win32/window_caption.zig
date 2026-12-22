@@ -6,6 +6,7 @@ const apprt = @import("../../apprt.zig");
 const input = @import("../../input.zig");
 const App = @import("App.zig");
 const brush_cache = @import("brush_cache.zig");
+const chrome_dc = @import("chrome_dc.zig");
 const occlusion = @import("occlusion.zig");
 const pace_cap = @import("../../renderer/pace.zig");
 const remote_session = @import("remote_session.zig");
@@ -929,6 +930,14 @@ pub fn clipBox(self: *const Window, dc: w32.HDC, out: *w32.RECT) i32 {
     const r = paint_clip.resolve(true, kind, @bitCast(out.*), paint_box, if (rgn_kind > paint_clip.NULLREGION) .{ .kind = rgn_kind, .box = @bitCast(rgn_box) } else null);
     out.* = @bitCast(r.box);
     return r.kind;
+}
+
+/// The window DC for a chrome paint made outside the paint cycle - a layout's
+/// band pass, a hero or zoom repaint, a light's tick. Use it, never a bare
+/// `GetDC`, for anything that reaches `clipBox`: with no surface a bare DC
+/// reaches nothing (T4430, T4505; `chrome_dc.zig`). Release with `ReleaseDC`.
+pub fn chromeDc(self: *const Window, hwnd: w32.HWND) ?w32.HDC {
+    return chrome_dc.clientClipped(hwnd, self.noredir);
 }
 
 pub fn paintChromeInto(self: *Window, hdc_screen: w32.HDC) void {

@@ -647,7 +647,7 @@ pub fn layoutSplits(self: *Window) void {
                 self.layoutHero(self.heroRect());
                 self.placePaneOverlays();
                 overlays_placed = true;
-                if (self.applied_pane_style == .elevated) if (self.hwnd) |hwnd| if (w32.GetDC(hwnd)) |dc| {
+                if (self.applied_pane_style == .elevated) if (self.hwnd) |hwnd| if (self.chromeDc(hwnd)) |dc| {
                     self.paintAlphaCorrect(dc, paintMovedBands);
                     _ = w32.ReleaseDC(hwnd, dc);
                 };
@@ -660,7 +660,7 @@ pub fn layoutSplits(self: *Window) void {
             self.cutCardRegions();
             self.placePaneOverlays();
             overlays_placed = true;
-            if (self.hwnd) |hwnd| if (w32.GetDC(hwnd)) |dc| {
+            if (self.hwnd) |hwnd| if (self.chromeDc(hwnd)) |dc| {
                 self.paintAlphaCorrect(dc, paintMovedBands);
                 _ = w32.ReleaseDC(hwnd, dc);
             };
@@ -722,7 +722,7 @@ pub fn layoutSplits(self: *Window) void {
         // The zoomed pane is a card on the desk too (T1831), and its corners
         // moved with it - the same moved-pixels argument as the grid's pass.
         if (self.applied_pane_style == .elevated) if (self.hwnd) |hwnd| {
-            if (w32.GetDC(hwnd)) |dc| {
+            if (self.chromeDc(hwnd)) |dc| {
                 self.paintAlphaCorrect(dc, paintMovedBands);
                 _ = w32.ReleaseDC(hwnd, dc);
             }
@@ -885,19 +885,10 @@ pub fn layoutSplits(self: *Window) void {
         // The old gutters first, so the new ones paint over whatever they share (T2418).
         self.clearVacatedGutters(hwnd);
         resizeTrace("gutters-end", hwnd);
-        const hdc = w32.GetDC(hwnd);
+        // Clipped to the client on the no-surface default, or the band paint
+        // draws nothing and a grip drag's desk never moves (T4430, T4505).
+        const hdc = self.chromeDc(hwnd);
         if (hdc) |dc| {
-            // A bare window DC means "the whole client", as it does on a
-            // redirected window - but with no redirection surface its clip box
-            // is empty, and `clipBox` (T4426) reads such a DC as reaching
-            // nothing unless it carries its own clip. Without this the band
-            // paint drew nothing on the no-surface default (T4418), so a grip
-            // drag's desk - its lines and its lit bar - never moved (T4430).
-            if (self.noredir) {
-                var client: w32.RECT = undefined;
-                if (w32.GetClientRect(hwnd, &client) != 0)
-                    _ = w32.IntersectClipRect(dc, client.left, client.top, client.right, client.bottom);
-            }
             // The desk blits only what it composed again, and whatever the
             // window holds invalid by now (T2454), so the validation below
             // still covers nothing it did not paint.

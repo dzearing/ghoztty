@@ -607,7 +607,8 @@ pub fn applyDragCursor(self: *Window, cursor: ?rearrange_header.Cursor) void {
 /// layout moving.
 pub fn repaintRearrangeHeaders(self: *Window) void {
     const h = self.hwnd orelse return;
-    const hdc = w32.GetDC(h) orelse return;
+    // Clipped to the client on the no-surface default (T4505).
+    const hdc = self.chromeDc(h) orelse return;
     // Elevated (T1851): the card paint draws each band's rounded corners, in
     // the band's colour - which a carried pane changes - so the desk goes
     // down first, the way the post-layout pass paints it.

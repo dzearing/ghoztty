@@ -798,7 +798,7 @@ pub fn busyLightTick(self: *Window) void {
     // Nobody can see a minimised window turn.
     if (w32.IsIconic(hwnd) != 0) return;
     if (self.pane_desk.lightCount() == 0) return;
-    if (w32.GetDC(hwnd)) |dc| {
+    if (self.chromeDc(hwnd)) |dc| {
         defer _ = w32.ReleaseDC(hwnd, dc);
         // Narrow the clip to the lights, so a translucent window's
         // alpha-correct pass buffers only that much.
@@ -884,7 +884,7 @@ pub fn repaintPaneDesk(self: *Window) void {
     if (self.closing) return;
     if (self.paneStyle() != .elevated) return;
     const hwnd = self.hwnd orelse return;
-    if (w32.GetDC(hwnd)) |dc| {
+    if (self.chromeDc(hwnd)) |dc| {
         // Nothing is validated after it, so the desk may blit only what
         // changed (T2454): a glow's fade, a light coming on.
         self.pane_desk.blit_changed_only = true;

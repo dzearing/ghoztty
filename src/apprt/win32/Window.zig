@@ -1254,6 +1254,7 @@ pub const drawPillText = window_caption.drawPillText;
 pub const paintCaptionSlab = window_caption.paintCaptionSlab;
 pub const paintWindow = window_caption.paintWindow;
 pub const clipBox = window_caption.clipBox;
+pub const chromeDc = window_caption.chromeDc;
 pub const paintChromeInto = window_caption.paintChromeInto;
 pub const paintChromeRaw = window_caption.paintChromeRaw;
 pub const chromeBandReach = window_caption.chromeBandReach;

@@ -1185,7 +1185,7 @@ pub fn finishPrelaidSize(self: *Window, hwnd: w32.HWND) bool {
     }
     resizeTrace("prelaid-paint", hwnd);
     var paint_timer = if (self.drag_perf_on) std.time.Timer.start() catch null else null;
-    if (w32.GetDC(hwnd)) |dc| {
+    if (self.chromeDc(hwnd)) |dc| {
         self.paintAlphaCorrect(dc, paintMovedBands);
         _ = w32.ReleaseDC(hwnd, dc);
         if (self.movedBandsRect()) |done| _ = w32.ValidateRect(hwnd, &done);

@@ -222,6 +222,9 @@ test {
     _ = @import("win32/resize_prelayout.zig");
     // What a chrome paint's clip means with no redirection surface (T4426).
     _ = @import("win32/paint_clip.zig");
+    // ... and the window DC that gives a chrome paint that clip (T4505); its
+    // read-back skips off Windows, as gl_pixel_format's does.
+    _ = @import("win32/chrome_dc.zig");
     _ = @import("win32/resize_burst.zig");
     _ = @import("win32/size_burst.zig");
     _ = @import("win32/resize_content.zig");
