@@ -423,7 +423,12 @@ function Score-Film($drag, $frames) {
         if ($why.Count -gt 0) { $badFrames += "$($f.BaseName) $($m.W)x$($m.H) $($why -join ' ')" }
     }
     "  frames=$($frames.Count) sizes=$($sizes.Count) bad=$($badFrames.Count) flat_background=$flatFrames"
-    $badFrames | Select-Object -First 15 | ForEach-Object { "    $_" }
+    # A live run caps the list for a reader. -ScoreOnly lists every bad frame:
+    # resize-film-align.ps1 reads it as THE bad set, and the cap made every
+    # frame past the 15th read "ok" - which T4511 took for a drag whose first
+    # 14 steps were cold and the rest clean (2026-12-22).
+    $shown = if ($ScoreOnly) { $badFrames } else { $badFrames | Select-Object -First 15 }
+    $shown | ForEach-Object { "    $_" }
     Assert "$drag.3 the window really resized on film ($($sizes.Count) sizes)" ($sizes.Count -ge 5)
     Assert "$drag.4 no frame shows the flat background where the desk belongs ($flatFrames)" ($flatFrames -eq 0)
     Assert "$drag.5 every frame shows terminal, bar and page at one geometry" ($badFrames.Count -eq 0)

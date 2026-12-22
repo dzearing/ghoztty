@@ -9,6 +9,10 @@
 #   B. -LeadMs is honoured: a lead window wide enough to take the earlier drag
 #      back in reads the old stamps again, so the window is what decides.
 #
+#   C. A constructed 20-frame film (bitmaps drawn here) with 19 bad frames:
+#      every one reads BAD. The score used to list only the first 15, so the
+#      aligner read every later bad frame as clean (T4511, 2026-12-22).
+#
 #   -NegativeControl adds one inverted assertion a healthy tree MUST fail, so
 #   the run ends with exactly one failure.
 #
@@ -82,6 +86,42 @@ $wide = Invoke-Align 60000
 $leadWide = Get-SizeLead $wide 2
 Assert ($null -ne $leadWide -and $leadWide -gt 4000) "a 60 s lead window takes the earlier drag back in (~5,016 ms; got $leadWide)"
 
+Write-Host '--- C. every bad frame is reported, not the first 15 ---'
+# 20 constructed frames (bitmaps, never a capture): the last is the settled
+# reference (bar exactly over the page); the 19 before it have the bar 6 px
+# wider than the page. Every one of the 19 must read BAD. Before the fix the
+# score listed 15 and the aligner read the rest as clean (T4511, 2026-12-22).
+Add-Type -AssemblyName System.Drawing
+$dirC = Join-Path $env:TEMP ("t4511-align-fixtureC-" + $PID)
+$script:dirCRef = $dirC
+New-Item -ItemType Directory -Force -Path (Join-Path $dirC 'right-grow') | Out-Null
+function New-FixtureFrame([string]$path, [int]$barExtra) {
+    $bmp = New-Object System.Drawing.Bitmap 200, 100
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try {
+        $g.Clear([System.Drawing.Color]::FromArgb(0x14, 0x43, 0x43))
+        $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0x1a, 0x6e, 0x32))), 10, 10, 50, 85)
+        $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0x28, 0x97, 0x2a))), 70, 20, 110 + $barExtra, 10)
+        $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(0xff, 0x00, 0xff))), 70, 30, 110, 65)
+    } finally { $g.Dispose() }
+    $bmp.Save($path, [System.Drawing.Imaging.ImageFormat]::Bmp)
+    $bmp.Dispose()
+}
+$fl = @()
+for ($i = 0; $i -lt 20; $i++) {
+    New-FixtureFrame (Join-Path $dirC ('right-grow\f{0:d4}.bmp' -f $i)) $(if ($i -lt 19) { 6 } else { 0 })
+    $fl += ('{0} {1} {2} 792' -f $i, (100000000 + $i * 83333), (1036 + 12 * $i))
+}
+[IO.File]::WriteAllLines((Join-Path $dirC 'right-grow\frames.txt'), [string[]]$fl)
+$tr = @()
+for ($i = 0; $i -lt 20; $i++) { $tr += ('info(win32): resize trace nccalc qpc={0} w={1}' -f (99990000 + $i * 83333), (1052 + 12 * $i)) }
+[IO.File]::WriteAllLines((Join-Path $dirC 'stderr.txt'), [string[]]$tr)
+$rowsC = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $align -Dir $dirC -Drag right-grow 2>&1 | ForEach-Object { $_.ToString() })
+$badC = @($rowsC | Where-Object { $_ -match 'BAD' }).Count
+$okLast = @($rowsC | Where-Object { $_ -match '^\s*19 w=' -and $_ -match '\bok\s*$' }).Count
+Assert ($badC -eq 19) "all 19 bad frames of a 20-frame film read BAD, not the first 15 (got $badC)"
+Assert ($okLast -eq 1) "the settled frame reads ok ($($rowsC | Select-Object -Last 1))"
+
 if ($NegativeControl) {
     Assert ($null -ne $lead -and $lead -gt 4000) 'NEGATIVE CONTROL: the default window must not read the earlier drag (this must FAIL)'
 }
@@ -89,6 +129,7 @@ if ($NegativeControl) {
 Complete-TestBody  # T1039: the run reached the end of its body
 } finally {
     if (Test-Path $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($script:dirCRef -and (Test-Path $script:dirCRef)) { Remove-Item -LiteralPath $script:dirCRef -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- stamp (T783) -----------------------------------------------------------
@@ -98,4 +139,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'RESIZE-FILM-ALIGN' -MinPass 4
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'RESIZE-FILM-ALIGN' -MinPass 6
