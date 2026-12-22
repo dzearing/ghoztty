@@ -70,6 +70,11 @@ param(
     [int]$Step = 12,
     [int]$Steps = 30,
     [int]$StepMs = 16,
+    # T4511: milliseconds to wait after WM_ENTERSIZEMOVE before the first
+    # step (0 = none). A grow drag's first ~14 steps film a compose behind and
+    # the rest clean, whatever the start width; this says whether that
+    # warm-up runs from the size loop's start or from the first resize.
+    [int]$PreDragMs = 0,
     [string]$OutDir,
     [switch]$KeepFrames,
     # Re-score films already in -OutDir without running anything.
@@ -216,7 +221,7 @@ public static class RsWin {
     }
     // One edge drag: `steps` SetWindowPos calls `stepMs` apart, inside the
     // size-loop bracket a real drag raises. dx/dw/dy/dh are per-step deltas.
-    public static void Drag(IntPtr h, int steps, int dx, int dw, int dy, int dh, int stepMs, bool crossThread) {
+    public static void Drag(IntPtr h, int steps, int dx, int dw, int dy, int dh, int stepMs, bool crossThread, int preDragMs) {
         const uint NOZ = 0x0004, NOACT = 0x0010;
         // SWP_ASYNCWINDOWPOS: the move runs on the window's own thread, which
         // is where a real edge drag's modal size loop calls SetWindowPos.
@@ -224,6 +229,9 @@ public static class RsWin {
         RECT r; GetWindowRect(h, out r);
         int x = r.L, y = r.T, w = r.R - r.L, hh = r.B - r.T;
         SendMessage(h, 0x0231, IntPtr.Zero, IntPtr.Zero); // WM_ENTERSIZEMOVE
+        // T4511: a pause inside the bracket before the first step, to tell a
+        // drag's warm-up keyed on the size loop from one keyed on the steps.
+        if (preDragMs > 0) System.Threading.Thread.Sleep(preDragMs);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 1; i <= steps; i++) {
             SetWindowPos(h, IntPtr.Zero, x + dx * i, y + dy * i, w + dw * i, hh + dh * i, NOZ | NOACT | ASYNC);
@@ -513,7 +521,7 @@ try {
         }
         $dir = Join-Path $OutDir $drag
         if (Test-Path $dir) { Get-ChildItem $dir -File | ForEach-Object { Remove-Item $_.FullName } }
-        $filmMs = 900 + $Steps * $StepMs + 900
+        $filmMs = 900 + $PreDragMs + $Steps * $StepMs + 900
         $filmErr = Join-Path $OutDir "$drag-film.txt"
         $fp = Start-Process -FilePath $Spike -ArgumentList @("--film-hwnd=$([int64]$hw)", "--film-dir=`"$dir`"", "--film-ms=$filmMs",
             "--pool-w=$($Width + 64)", "--pool-h=$($Height + 64)") -NoNewWindow -PassThru -RedirectStandardError $filmErr
@@ -525,7 +533,7 @@ try {
         $vc = Get-ViewerComp $err
         if ($vc) { "  viewer comp before: $vc" }
         Start-Sleep -Milliseconds 400
-        [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread)
+        [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread, $PreDragMs)
         [void]$fp.WaitForExit(60000)
         # Where every own window sits once the drag has settled (T2516).
         foreach ($line in [RsWin]::Rects($hw)) { "  rect $line" }
