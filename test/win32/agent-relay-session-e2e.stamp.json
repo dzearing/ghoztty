@@ -1,24 +1,25 @@
 {
     "guard":  "agent-relay-session",
     "script":  "test/win32/agent-relay-session-e2e.ps1",
-    "generated":  "2026-12-21T21:07:49-08:00",
-    "commit":  "241506db5f",
+    "generated":  "2026-12-21T21:50:07-08:00",
+    "commit":  "135ee08f0f",
     "uncommitted":  [
                         "src/remote/agent/server.zig",
-                        "src/remote/agent/server_pumps.zig"
+                        "src/remote/agent/server_viewer_proc.zig"
                     ],
     "files":  {
                   "src/cli/sessions.zig":  "dbc27e6b3e4ab7bb56e505b9368641029b5835d6be002978cff2cb4f2cbee915",
                   "src/remote/agent/link_control.zig":  "18055d537d2f1cfbd7386224c19d34d083aaef1a439ec85b36076fae6a359f9b",
                   "src/remote/agent/main.zig":  "24f32948aee32df27598d7fcb6a0f1ccf93c29bf46d1c4edee8f35dfe1abe941",
                   "src/remote/agent/revoke_watch.zig":  "f9fcde81a20c06c12cb8f8b7876386ee8aa1055743cd78ec840ec86c8d207b90",
-                  "src/remote/agent/server.zig":  "de4d91b7ef91c38a900170573771a37c7d41dd51506ab7e9768171fd3d686056",
+                  "src/remote/agent/server.zig":  "4b33e858201aeb74cbc85378088828e76b722e448b5fefb4ee70fd7888ec77b3",
                   "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/agent/server_open_attach.zig":  "c8697240e601f30efe7bfafff5d19ae411cc2cfbba7598451be0810ed9a48b03",
                   "src/remote/agent/server_pumps.zig":  "da0326ea88db5aebda759fb9bbabc143b20e5c2dece2e2497e492031661d59ff",
                   "src/remote/agent/server_relaunch.zig":  "d7072c57ba5c794dc72085f7af5601207e3d4db8eba5fbeb5c99b7ab3453c60b",
                   "src/remote/agent/server_roster.zig":  "f87d6e7890a50c2222b81a4273ffe329132be46a56b3a2055844e6f3f7b98d10",
                   "src/remote/agent/server_session_verbs.zig":  "3885961be10377ea87ea62a547271d0878f1f00c792082a9a2f38754cc2c8cec",
+                  "src/remote/agent/server_viewer_proc.zig":  "e2e0aa75c5b69e682b5d042ae0274a5ca644532c628bf9cdedf29098424a732f",
                   "src/remote/agent/session.zig":  "bf375d556e3929671571d3def99128792084e81e2c246fb8d9c7726ef3877898",
                   "src/remote/connection.zig":  "a36823317d4d6b94b853c6a4824a09097a5e3c4f94d8aa72f44d5c4b08d2337d",
                   "src/remote/connection_attach.zig":  "384f24d43ce1d9ed282320f1303abd63688901cb66d691e28e99ea298854c4d7",
