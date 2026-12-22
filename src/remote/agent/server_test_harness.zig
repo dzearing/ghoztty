@@ -690,7 +690,6 @@ pub fn drainLiveData(
     return acc;
 }
 
-/// What a post-ATTACH drain saw: the offset the first frame was anchored at,
 /// A second connection (Server + client + loopbacks) over an EXISTING shared store,
 /// modeling a reconnect. The store/spawner/clock are owned by the first Harness.
 pub const ReConn = struct {
