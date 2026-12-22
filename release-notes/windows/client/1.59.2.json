@@ -1,0 +1,9 @@
+{
+  "version": "1.59.2",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "A grow drag's lagging frame shows desk at the window edge, not a flat band of terminal background." }
+      ] }
+  ]
+}
