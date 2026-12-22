@@ -41,7 +41,7 @@ Write-Host '--- A. verdict shape stamps ---'
 Assert (@(Reasons @{}).Count -eq 0) 'a bare run has no diagnostic reason'
 Assert (@(Reasons @{ ExePath = $own }).Count -eq 0) "-ExePath naming this checkout's zig-out exe is still the verdict"
 Assert (@(Reasons @{ ExePath = $own.ToUpperInvariant() }).Count -eq 0) '...compared case-insensitively'
-Assert (@(Reasons @{ Cycles = 20 }).Count -eq 0) 'more cycles than the default is still the verdict'
+Assert (@(Reasons @{ Cycles = 30 }).Count -eq 0) 'more cycles than the default is still the verdict'
 Assert (@(Reasons @{ AppArgs = @() }).Count -eq 0) 'an empty -AppArgs is not a reason'
 
 Write-Host '--- B. diagnostic runs do not ---'
@@ -54,6 +54,7 @@ $cases = [ordered]@{
     'Report'             = @{ Report = $true }
     'Shape single'       = @{ Shape = 'single' }
     'Cycles 5'           = @{ Cycles = 5 }
+    'Cycles 10'          = @{ Cycles = 10 }
     'Warmup 4'           = @{ Warmup = 4 }
     'Warmup 0'           = @{ Warmup = 0 }
     'MaxWarmup 0'        = @{ MaxWarmup = 0 }

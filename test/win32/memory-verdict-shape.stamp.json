@@ -1,21 +1,23 @@
 {
     "guard":  "memory-verdict-shape",
     "script":  "test/win32/memory-verdict-shape.ps1",
-    "generated":  "2026-12-08T18:38:36-08:00",
-    "commit":  "4831e436af",
+    "generated":  "2026-12-22T09:28:51-08:00",
+    "commit":  "0453570cb0",
     "uncommitted":  [
-                        "test/win32/hidden-window-memory.ps1"
+                        "test/win32/lib/MemoryVerdictShape.ps1",
+                        "test/win32/memory-verdict-shape.ps1",
+                        "test/win32/window-close-memory.ps1"
                     ],
     "files":  {
                   "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",
-                  "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",
-                  "test/win32/memory-verdict-shape.ps1":  "d31774c63af5e4f728245eae62043ea9db40e38cbc478cbb9a0167e972598840",
-                  "test/win32/window-close-memory.ps1":  "d4218327620c8e6ee5fd2f539b49ac84464733eccc21f30c9533d1f5ae4d7205"
+                  "test/win32/lib/MemoryVerdictShape.ps1":  "69cacc893ded7baf4193d1b06bd1675cd558e6461ae07745763e83cc996f9a7e",
+                  "test/win32/memory-verdict-shape.ps1":  "1ef16c0bccf6a0587df43a58727404374f7ecac70a495ef9de2c63ecd4dcf628",
+                  "test/win32/window-close-memory.ps1":  "c8e77a864a7a9188c14ecac7ec98c7f7aaac33ac0c19904a6b6e824fd0d3d4da"
               },
     "code":  {
                  "test/win32/hidden-window-memory.ps1":  "code1:db1d744573a73808add48d5032b8479e314598988f27067b8f694444240d559c",
-                 "test/win32/lib/MemoryVerdictShape.ps1":  "code1:a466d84d70e51b0221a84df86d30c2de7ab03e971aefbf01aa1274ee17d604db",
-                 "test/win32/memory-verdict-shape.ps1":  "code1:72cd9aaabb3aaf31af53aa7642a4c9a9c5228c86f30214c2b5bec99dcffb1e4c",
-                 "test/win32/window-close-memory.ps1":  "code1:3853da8fb241b6bab1a3d7d10fd8045626d83a12c5b6ce1d122ceab3e710f9c0"
+                 "test/win32/lib/MemoryVerdictShape.ps1":  "code1:5bcbed272af78d4a50226e842779e4ee9d0875cb74d7a187a2dd89e8555e2425",
+                 "test/win32/memory-verdict-shape.ps1":  "code1:0b12160ac0ffdfa8881d1f0721a29d51841ae71f00ff8f0e3511d454b88ba958",
+                 "test/win32/window-close-memory.ps1":  "code1:8242728cd4a38f5ce6d49bada76936b73cfe03ded3b41014c3860c80ef1745c4"
              }
 }

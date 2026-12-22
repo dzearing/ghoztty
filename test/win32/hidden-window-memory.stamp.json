@@ -1,10 +1,10 @@
 {
     "guard":  "hidden-window-memory",
     "script":  "test/win32/hidden-window-memory.ps1",
-    "generated":  "2026-12-22T02:47:39-08:00",
-    "commit":  "9f6f23b922",
+    "generated":  "2026-12-22T09:42:43-08:00",
+    "commit":  "0453570cb0",
     "uncommitted":  [
-                        "src/renderer/OpenGL.zig"
+                        "test/win32/lib/MemoryVerdictShape.ps1"
                     ],
     "files":  {
                   "src/apprt/win32/occlusion.zig":  "70cc5b76b37919dd56d0b05f1240145c615370222182220343482b9c58f53fe4",
@@ -12,12 +12,12 @@
                   "src/renderer/generic.zig":  "5acf58a640ed5119f6dc9350e94683e9c6535e8f0bcd13edd14597f3cd798847",
                   "src/renderer/OpenGL.zig":  "460a5721b54ab824e7040e828c0936952c61695af94dc57288daf690232e972e",
                   "test/win32/hidden-window-memory.ps1":  "3deb81a3c877ff35a223569bc840fcda06666115a1bfb7781665bdf75c722565",
-                  "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",
+                  "test/win32/lib/MemoryVerdictShape.ps1":  "69cacc893ded7baf4193d1b06bd1675cd558e6461ae07745763e83cc996f9a7e",
                   "test/win32/lib/ProcessMemory.ps1":  "173763535f31a4bd7151237754b817e045362254e9f0cff820e4ebdae1fa0012"
               },
     "code":  {
                  "test/win32/hidden-window-memory.ps1":  "code1:db1d744573a73808add48d5032b8479e314598988f27067b8f694444240d559c",
-                 "test/win32/lib/MemoryVerdictShape.ps1":  "code1:a466d84d70e51b0221a84df86d30c2de7ab03e971aefbf01aa1274ee17d604db",
+                 "test/win32/lib/MemoryVerdictShape.ps1":  "code1:5bcbed272af78d4a50226e842779e4ee9d0875cb74d7a187a2dd89e8555e2425",
                  "test/win32/lib/ProcessMemory.ps1":  "code1:6dddab41cd708c2ab3f2a3815ced2861c54e6ce52010ab4180cc3d686c747b4f"
              }
 }

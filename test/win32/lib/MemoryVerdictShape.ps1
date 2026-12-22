@@ -21,10 +21,11 @@ function Test-RepoDefaultExe([string]$Repo, [string]$ExePath) {
 }
 
 # Reasons a window-close-memory run is diagnostic. Defaults mirror the
-# harness's param block (Shape full, Cycles 10, Warmup 2, MaxWarmup 10).
+# harness's param block (Shape full, Cycles 20, Warmup 2, MaxWarmup 10).
+# T4514: a 10-cycle run is short now - its median swings across the budget.
 function Get-WindowCloseMemoryDiagnosticReason {
     param(
-        [string]$Repo, [string]$ExePath, [string]$Shape = 'full', [int]$Cycles = 10,
+        [string]$Repo, [string]$ExePath, [string]$Shape = 'full', [int]$Cycles = 20,
         [int]$Warmup = 2, [int]$MaxWarmup = 10, [string[]]$AppArgs = @(),
         [switch]$Resize, [switch]$CloseSplitFirst, [switch]$Report, [switch]$HeapCensus,
         [string[]]$HeapCensusCommands = @(), [switch]$HeapCensusRegions,
@@ -34,7 +35,7 @@ function Get-WindowCloseMemoryDiagnosticReason {
     if (-not (Test-RepoDefaultExe $Repo $ExePath)) { $r.Add("-ExePath $ExePath is not this checkout's zig-out") }
     if ($ReleaseSandbox) { $r.Add('-ReleaseSandbox') }
     if ($Shape -ne 'full') { $r.Add("-Shape $Shape") }
-    if ($Cycles -lt 10) { $r.Add("-Cycles $Cycles") }
+    if ($Cycles -lt 20) { $r.Add("-Cycles $Cycles") }
     if ($Warmup -ne 2) { $r.Add("-Warmup $Warmup") }
     if ($MaxWarmup -ne 10) { $r.Add("-MaxWarmup $MaxWarmup") }
     if (@($AppArgs | Where-Object { $_ }).Count -gt 0) { $r.Add('-AppArgs') }

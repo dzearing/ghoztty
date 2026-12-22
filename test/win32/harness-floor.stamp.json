@@ -1,10 +1,12 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-22T04:25:44-08:00",
-    "commit":  "410e6bda33",
+    "generated":  "2026-12-22T10:09:05-08:00",
+    "commit":  "0453570cb0",
     "uncommitted":  [
-                        "test/win32/resize-film-align.ps1"
+                        "test/win32/lib/MemoryVerdictShape.ps1",
+                        "test/win32/memory-verdict-shape.ps1",
+                        "test/win32/window-close-memory.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -348,7 +350,7 @@
                   "test/win32/lib/lab-card.ps1":  "14b5944f80ebcd6e447fe1906c920e861c44c22a1af1c242a3151afeddbb5d1a",
                   "test/win32/lib/ListTree.ps1":  "b34980aaae91d3fb167ada3273c91c4a2d9da5803e526799072e1ea33de1063c",
                   "test/win32/lib/LogSinkAudit.ps1":  "2732920d2dbfd12cc565ae7236854f9aebaab04cb9cd12cded7f1730ac78e2ca",
-                  "test/win32/lib/MemoryVerdictShape.ps1":  "affa0248e0de96e175698ecc3a7b8781b1bf4cb3d4380db1ad2fbbf80cbc9236",
+                  "test/win32/lib/MemoryVerdictShape.ps1":  "69cacc893ded7baf4193d1b06bd1675cd558e6461ae07745763e83cc996f9a7e",
                   "test/win32/lib/ModalSweep.ps1":  "184e9a43cb648802d31d9915603162177988b9a525ce16c2b06166e600e3955b",
                   "test/win32/lib/NativeStderrAudit.ps1":  "20ce857d03cfe9a6c009e9845b54dd139c429fb7f405d72665313f8cbb9cd78f",
                   "test/win32/lib/NativeTolerant.ps1":  "a35b1c90607856a77f255e99ada11b301b281c9cfbd225101071372bf5b0263a",
@@ -414,7 +416,7 @@
                   "test/win32/machine-lock.ps1":  "a054c6ba4f6a56cc5490a6878052087c66dbe4c2d447793093155b39b9075316",
                   "test/win32/main-intake.ps1":  "1902f11d0ba7222f21da46d202725c544777bbfa0604c8a17bf4d1c5fb49098b",
                   "test/win32/maximize-restore-memory.ps1":  "4d2b66550533cdab48d5651ea31683ec0baa26315b1e0c2722cd8ac7661cdb9e",
-                  "test/win32/memory-verdict-shape.ps1":  "d31774c63af5e4f728245eae62043ea9db40e38cbc478cbb9a0167e972598840",
+                  "test/win32/memory-verdict-shape.ps1":  "1ef16c0bccf6a0587df43a58727404374f7ecac70a495ef9de2c63ecd4dcf628",
                   "test/win32/menu-bar.ps1":  "fb35c563b1dd3325ec7272643374594e21dfeb8df2f7355267820edca85edeba",
                   "test/win32/menu-f10-binding.ps1":  "2a0f0edd446c99a0ed1ffb5d1b0ce8e3e1a8ae8df140fd70fa5f6b5df37b8e22",
                   "test/win32/merge-terminology.ps1":  "7d155ca2da0de4866e7afab82df19ab046be33aa3c34655481192c1e158b5d25",
@@ -724,7 +726,7 @@
                   "test/win32/window-active.ps1":  "1e8da7c61ec9ca7ddc6019092ab0187d4c2b069cd3e780e1afbac64edad27f43",
                   "test/win32/window-active-audit.ps1":  "713214a5212d2f50713ae9eaff05d788293b6f8ada9b6daa78d1dcf081406879",
                   "test/win32/window-close-dialogs.ps1":  "9a7ef9c5fdd795da8d3745a64b1e338b63863bd05562a8ab0cbe7be55205f7f6",
-                  "test/win32/window-close-memory.ps1":  "d4218327620c8e6ee5fd2f539b49ac84464733eccc21f30c9533d1f5ae4d7205",
+                  "test/win32/window-close-memory.ps1":  "c8e77a864a7a9188c14ecac7ec98c7f7aaac33ac0c19904a6b6e824fd0d3d4da",
                   "test/win32/window-color.ps1":  "a084fa33aa2a295229fa83447b572402bf66a2b4b53ba9208f5caf4a21eee975",
                   "test/win32/window-composite.ps1":  "2195d62357fdd8033ac51b43660ae83ef3ad4911690dc7817989f4bf57309c78",
                   "test/win32/window-count-scale.ps1":  "eaaf377dc04d8fb75de69f88c357cc69932c8d85f84f25058260dd0e59f7006f",

@@ -66,6 +66,14 @@
 # window under a parallel sweep, 0.11 alone - because a driver-fill step or a
 # heap trim inside ten cycles is a tenth of its size on every window.
 #
+# TWENTY MEASURED CYCLES, NOT TEN (T4514): the debug build's heap is a
+# sawtooth - it grows ~+4 MB in steps and trims -4 to -10 MB about every
+# eight windows. Ten cycles cover about one tooth, so where the run starts
+# on it decides the median: on one 30-cycle run at 65930ef8b7 (median 0.50,
+# mean 0.71), 6 of its 21 ten-cycle windows read over the 1 MB budget (up to
+# 2.00) and none of its 11 twenty-cycle windows did (0.20-0.50). Reds of
+# 1.45, 1.40 and 1.05 at 10 cycles on 2026-12-20/21 were that, not a leak.
+#
 # -Report also lists each cycle's open-window PEAK sample in the table.
 #
 # -Shape narrows what a cycle builds, for bisecting a red run: `single` (one
@@ -77,7 +85,7 @@
 #
 # Only touches ghoztty processes running from this repo's zig-out*.
 #   powershell -NoProfile -File test\win32\window-close-memory.ps1
-param([string]$ExePath, [ValidateSet('full', 'single', 'split', 'viewer')][string]$Shape = 'full', [int]$Cycles = 10, [int]$Warmup = 2, [int]$MaxWarmup = 10, [string[]]$AppArgs = @(), [switch]$Resize, [switch]$CloseSplitFirst, [switch]$NegativeControl, [switch]$Interactive, [switch]$Report, [switch]$HeapCensus, [string[]]$HeapCensusCommands = @(), [switch]$HeapCensusRegions, [switch]$ReleaseSandbox)
+param([string]$ExePath, [ValidateSet('full', 'single', 'split', 'viewer')][string]$Shape = 'full', [int]$Cycles = 20, [int]$Warmup = 2, [int]$MaxWarmup = 10, [string[]]$AppArgs = @(), [switch]$Resize, [switch]$CloseSplitFirst, [switch]$NegativeControl, [switch]$Interactive, [switch]$Report, [switch]$HeapCensus, [string[]]$HeapCensusCommands = @(), [switch]$HeapCensusRegions, [switch]$ReleaseSandbox)
 
 . (Join-Path $PSScriptRoot 'lib\CleanSlate.ps1')
 $ErrorActionPreference = 'Stop'
