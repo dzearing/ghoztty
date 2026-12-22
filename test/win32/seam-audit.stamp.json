@@ -1,11 +1,11 @@
 {
     "guard":  "seam-audit",
     "script":  "test/win32/seam-audit.ps1",
-    "generated":  "2026-12-22T06:37:32-08:00",
-    "commit":  "5bab7fe8fb",
+    "generated":  "2026-12-22T07:15:53-08:00",
+    "commit":  "04d4211078",
     "uncommitted":  [
                         "src/remote/agent/server.zig",
-                        "src/remote/agent/server_test_relaunch.zig"
+                        "src/remote/agent/server_test_flow.zig"
                     ],
     "files":  {
                   "src/apprt/win32/about_links.zig":  "9bb9ec60b7b6099fda1350ec165c06d9404a32c4f53de1bb2fd0ce697a52683a",
@@ -723,7 +723,7 @@
                   "src/remote/agent/revoke_watch.zig":  "f9fcde81a20c06c12cb8f8b7876386ee8aa1055743cd78ec840ec86c8d207b90",
                   "src/remote/agent/revoked_credential.zig":  "779f0bd15e7be3efe614e8152c253add3b6c6e3a9f365c69974da626f86f3b68",
                   "src/remote/agent/ring_snapshot.zig":  "43d927ca2996eeecafac57a50952fc4de4c0fb5b07bf1368d10eecd4a05f4234",
-                  "src/remote/agent/server.zig":  "82ef77369d27baac48b7f8bcc6cc3e4a3080d32a504b6c521154f3ea7f8caabc",
+                  "src/remote/agent/server.zig":  "842ea6083f97d62a57cf227ea343cc2a2ca9fe114494c71163c1680e738113d5",
                   "src/remote/agent/server_io.zig":  "74caa135f25ee845640f10dff63da341d5a7ecfcff48a84f30c37eca114767f3",
                   "src/remote/agent/server_open_attach.zig":  "c8697240e601f30efe7bfafff5d19ae411cc2cfbba7598451be0810ed9a48b03",
                   "src/remote/agent/server_pumps.zig":  "da0326ea88db5aebda759fb9bbabc143b20e5c2dece2e2497e492031661d59ff",
@@ -732,6 +732,7 @@
                   "src/remote/agent/server_session_verbs.zig":  "3885961be10377ea87ea62a547271d0878f1f00c792082a9a2f38754cc2c8cec",
                   "src/remote/agent/server_test_attach.zig":  "ca770c6cafd639ce3bc8cea6ea323f9630108d8fc3076099cf9a9f956a0fd6e1",
                   "src/remote/agent/server_test_control.zig":  "41246abef3aa9f8d97b4b39d675a7202754da935a18786e0a339c91cf950c992",
+                  "src/remote/agent/server_test_flow.zig":  "8fdc0a7d40d49c7924c5af440bbc447f9ed5033be51ed9acc2a5bbbc9c0f30a4",
                   "src/remote/agent/server_test_harness.zig":  "9ebf8dc9a1826d197a24b782438a821015e245acec3bb4954a0ec377be3106db",
                   "src/remote/agent/server_test_meta.zig":  "4288c8eb3dee1e366349601bc6f194fc24211634f91007bc1a13676f0a5817a1",
                   "src/remote/agent/server_test_relaunch.zig":  "36c1f29b7ba0cb9f04682e779d3e90e8ff1ca9804f5dce7f7f71da88f99faced",
