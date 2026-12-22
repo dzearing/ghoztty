@@ -423,6 +423,21 @@ pub fn cutCardRegions(self: *Window) void {
     if (t) |*tt| self.frame_cards_us +|= tt.read() / std.time.ns_per_us;
 }
 
+/// Set only while `cutOwedCardRegions` runs. UI thread only.
+var owed_cut_running = false;
+
+/// The cut a held viewer move owes (T2516), made by `releaseFrameHold` once
+/// the move has landed. It runs after the layout pass, still inside the size
+/// loop. So a tree terminal's region stays as it is until the drag ends
+/// (T2593), as it does in the pass. Cut here, the grown child window showed
+/// black beside the terminal's old-size picture whenever the new picture
+/// missed the frame change's compose (T4511: the `black=6` repeat frames).
+pub fn cutOwedCardRegions(self: *Window) void {
+    owed_cut_running = true;
+    defer owed_cut_running = false;
+    self.cutCardRegions();
+}
+
 /// Whether `applyCardRegions` asks the system to redraw what a region change
 /// exposed (T1906). `.redraw` is the self-contained shape. `.desk_paints_next`
 /// is for a layout pass that paints the desk through `GetDC` straight after:
@@ -456,7 +471,7 @@ pub fn applyCardRegions(self: *Window, elevated: bool, redraw: CardRedraw) void 
     // A tree pane's region waits for the drag to end (T2593); the key stays
     // stale, so `WM_EXITSIZEMOVE`'s cut finds it changed.
     const defer_tree = !resize_paint.liveTreeRegions() and
-        resize_paint.deferRegionCut(self.noredir, self.in_size_loop, self.in_live_layout, true);
+        resize_paint.deferRegionCut(self.noredir, self.in_size_loop, self.in_live_layout or owed_cut_running, true);
     for (0..self.tab_count) |tab| {
         var it = self.tab_trees[tab].iterator();
         while (it.next()) |entry| {

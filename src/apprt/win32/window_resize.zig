@@ -813,7 +813,7 @@ pub fn releaseFrameHold(self: *Window, hwnd: w32.HWND) void {
         // which clips to them.
         if (self.frame_region_owed) {
             self.frame_region_owed = false;
-            self.cutCardRegions();
+            window_card_regions.cutOwedCardRegions(self);
         }
         // Only a redrawing move left anything invalid (measured: a whole
         // `RDW_UPDATENOW` desk paint here cost ~2.1 ms of each viewer step).
@@ -917,7 +917,7 @@ pub fn releaseSplitMoves(self: *Window, hwnd: w32.HWND) bool {
     self.frame_moves_len = gn;
     if (self.frame_region_owed) {
         self.frame_region_owed = false;
-        self.cutCardRegions();
+        window_card_regions.cutOwedCardRegions(self);
     }
     for (grow[0..gn], grow_s[0..gn]) |m, s| s.setTreeGlideAt(.{ .left = m.x, .top = m.y, .right = m.x + m.cx, .bottom = m.y + m.cy });
     if (redraw) _ = w32.RedrawWindow(hwnd, null, null, w32.RDW_UPDATENOW | w32.RDW_NOCHILDREN);

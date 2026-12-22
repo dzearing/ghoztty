@@ -623,6 +623,19 @@ test "T2593: only a tree pane inside an edge drag's live pass keeps its old regi
     try std.testing.expect(!deferRegionCut(true, true, false, true));
 }
 
+test "T4511: the cut a held viewer move owes inside an edge drag leaves a tree pane's region too" {
+    // `releaseFrameHold` runs after the pass, so the pass's flag is down.
+    // The owed cut still counts as the step (`in_step`), so a grown terminal's
+    // child window cannot show black beside its old-size picture.
+    const in_pass = false;
+    const owed_cut = true;
+    try std.testing.expect(deferRegionCut(true, true, in_pass or owed_cut, true));
+    // At WM_EXITSIZEMOVE the size loop is over: every deferred region is cut.
+    try std.testing.expect(!deferRegionCut(true, false, in_pass or owed_cut, true));
+    // A viewer host is not a tree pane: its owed cut is still made.
+    try std.testing.expect(!deferRegionCut(true, true, in_pass or owed_cut, false));
+}
+
 /// The pane a divider-drag pass is placing, as `holdDragRegion` weighs it
 /// (T2932).
 pub const DragRegionPane = struct {
@@ -859,8 +872,10 @@ pub fn liveTreeRegions() bool {
 /// the region decides nothing on screen, and a `SetWindowRgn` per pane per
 /// step is window-manager work the drag waits on. A pane presenting into its
 /// own child window is clipped by that region, so it is cut every step.
-pub fn deferRegionCut(noredir: bool, in_size_loop: bool, in_live_layout: bool, in_tree: bool) bool {
-    return noredir and in_size_loop and in_live_layout and in_tree;
+/// `in_step` is the live layout pass or, after it, the cut a held viewer move
+/// owes (`cutOwedCardRegions`, T4511): both are a drag step's own work.
+pub fn deferRegionCut(noredir: bool, in_size_loop: bool, in_step: bool, in_tree: bool) bool {
+    return noredir and in_size_loop and in_step and in_tree;
 }
 
 var nav_nodefer_state: ?bool = null;
