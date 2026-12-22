@@ -1,8 +1,8 @@
 {
     "guard":  "argv-hazard",
     "script":  "test/win32/argv-hazard-audit.ps1",
-    "generated":  "2026-12-22T03:18:37-08:00",
-    "commit":  "31ed101c18",
+    "generated":  "2026-12-22T03:38:19-08:00",
+    "commit":  "6ede6edb51",
     "uncommitted":  [
                         "scripts/resize-sync-onscreen.ps1"
                     ],
@@ -138,7 +138,7 @@
                   "scripts/release-notes-author.ps1":  "4d39b617cd7744849208f416bd0c1ce89fb19cc2a33c82ea03689a17d07de01c",
                   "scripts/report-false-positive.ps1":  "67875bcfc4d235afa9a8810294a7ea9d48fc7cb57f69e74c9617970b65d68534",
                   "scripts/resize-film-align.ps1":  "262c4810907594f2daae96c86216e4b2ac56023f5c0c0aca9510390e5d74c341",
-                  "scripts/resize-sync-onscreen.ps1":  "61233da294ef9a4c6aaa39477117e66ea3eee47e3cd4900d76ed3187bfbeeb7d",
+                  "scripts/resize-sync-onscreen.ps1":  "eac1368e4652f3b3ab4fed71982a2064af5698a0627cb807760b96435bd55318",
                   "scripts/scrollbar-fade-onscreen.ps1":  "1fec06ec6abb3f27c576852363c840f06b286c9fa3eead6c001743845da6829e",
                   "scripts/ship-feature.ps1":  "b53f3d8a44440cf33b6e2ce3c40819ca0695ffa48b1226b7545eddf8cac45915",
                   "scripts/ship-readiness.ps1":  "1fcab42cac628cae5852b0d1bd93b266c0d9809b015ff996362f02c5895c84f7",

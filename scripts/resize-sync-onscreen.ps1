@@ -75,6 +75,15 @@ param(
     # the rest clean, whatever the start width; this says whether that
     # warm-up runs from the size loop's start or from the first resize.
     [int]$PreDragMs = 0,
+    # T4511 warm-up probes: -WarmSteps wiggles of -WarmPx pixels (w+px, w, ...,
+    # ending at w) before the scored steps; inside the size loop by default,
+    # before WM_ENTERSIZEMOVE with -WarmOutside, and before a grow's one-shot
+    # pre-shrink with -WarmBeforeJump. That pre-shrink is what makes a grow
+    # cold: ~14 resizes of 12 px warm it, and the jump resets it.
+    [int]$WarmSteps = 0,
+    [int]$WarmPx = 1,
+    [switch]$WarmOutside,
+    [switch]$WarmBeforeJump,
     [string]$OutDir,
     [switch]$KeepFrames,
     # Re-score films already in -OutDir without running anything.
@@ -221,17 +230,29 @@ public static class RsWin {
     }
     // One edge drag: `steps` SetWindowPos calls `stepMs` apart, inside the
     // size-loop bracket a real drag raises. dx/dw/dy/dh are per-step deltas.
-    public static void Drag(IntPtr h, int steps, int dx, int dw, int dy, int dh, int stepMs, bool crossThread, int preDragMs) {
+    // T4511: one-pixel (or -WarmPx) wiggles (w+px, w, ...) before the scored
+    // steps, to tell a warm-up counted in resizes from one tied to the drag's
+    // own geometry. Always ends back at w.
+    public static void Wiggle(IntPtr h, int x, int y, int w, int hh, int n, int px, int stepMs, uint flags) {
+        for (int k = 1; k <= n; k++) {
+            int ww = (k % 2 == 1 && k < n) ? w + px : w;
+            SetWindowPos(h, IntPtr.Zero, x, y, ww, hh, flags);
+            System.Threading.Thread.Sleep(stepMs);
+        }
+    }
+    public static void Drag(IntPtr h, int steps, int dx, int dw, int dy, int dh, int stepMs, bool crossThread, int preDragMs, int warmSteps, int warmPx, bool warmOutside) {
         const uint NOZ = 0x0004, NOACT = 0x0010;
         // SWP_ASYNCWINDOWPOS: the move runs on the window's own thread, which
         // is where a real edge drag's modal size loop calls SetWindowPos.
         uint ASYNC = crossThread ? 0u : 0x4000u;
         RECT r; GetWindowRect(h, out r);
         int x = r.L, y = r.T, w = r.R - r.L, hh = r.B - r.T;
+        if (warmOutside) Wiggle(h, x, y, w, hh, warmSteps, warmPx, stepMs, NOZ | NOACT | ASYNC);
         SendMessage(h, 0x0231, IntPtr.Zero, IntPtr.Zero); // WM_ENTERSIZEMOVE
         // T4511: a pause inside the bracket before the first step, to tell a
         // drag's warm-up keyed on the size loop from one keyed on the steps.
         if (preDragMs > 0) System.Threading.Thread.Sleep(preDragMs);
+        if (!warmOutside) Wiggle(h, x, y, w, hh, warmSteps, warmPx, stepMs, NOZ | NOACT | ASYNC);
         var sw = System.Diagnostics.Stopwatch.StartNew();
         for (int i = 1; i <= steps; i++) {
             SetWindowPos(h, IntPtr.Zero, x + dx * i, y + dy * i, w + dw * i, hh + dh * i, NOZ | NOACT | ASYNC);
@@ -512,6 +533,12 @@ try {
             'top-shrink' { $dy = $Step; $dh = -$Step }
             'top-grow' { $dy = -$Step; $dh = $Step }
         }
+        if ($WarmBeforeJump -and $WarmSteps -gt 0) {
+            # T4511: warm the window with resizes BEFORE the grow's one-shot
+            # pre-shrink, to see whether a big unheld resize resets the warm-up.
+            [RsWin]::Wiggle($hw, 40, 40, $Width, $Height, $WarmSteps, $WarmPx, $StepMs, [uint32]0x4014)
+            Start-Sleep -Milliseconds 300
+        }
         if ($dw -gt 0 -or $dh -gt 0) {
             # Grow from a frame shrunk by the drag's length, so the window
             # ends where the others start.
@@ -521,7 +548,7 @@ try {
         }
         $dir = Join-Path $OutDir $drag
         if (Test-Path $dir) { Get-ChildItem $dir -File | ForEach-Object { Remove-Item $_.FullName } }
-        $filmMs = 900 + $PreDragMs + $Steps * $StepMs + 900
+        $filmMs = 900 + $PreDragMs + ($WarmSteps + $Steps) * $StepMs + 900
         $filmErr = Join-Path $OutDir "$drag-film.txt"
         $fp = Start-Process -FilePath $Spike -ArgumentList @("--film-hwnd=$([int64]$hw)", "--film-dir=`"$dir`"", "--film-ms=$filmMs",
             "--pool-w=$($Width + 64)", "--pool-h=$($Height + 64)") -NoNewWindow -PassThru -RedirectStandardError $filmErr
@@ -533,7 +560,7 @@ try {
         $vc = Get-ViewerComp $err
         if ($vc) { "  viewer comp before: $vc" }
         Start-Sleep -Milliseconds 400
-        [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread, $PreDragMs)
+        [RsWin]::Drag($hw, $Steps, $dx, $dw, $dy, $dh, $StepMs, [bool]$CrossThread, $PreDragMs, $(if ($WarmBeforeJump) { 0 } else { $WarmSteps }), $WarmPx, [bool]$WarmOutside)
         [void]$fp.WaitForExit(60000)
         # Where every own window sits once the drag has settled (T2516).
         foreach ($line in [RsWin]::Rects($hw)) { "  rect $line" }
