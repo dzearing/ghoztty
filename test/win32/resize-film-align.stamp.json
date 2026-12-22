@@ -1,17 +1,20 @@
 {
     "guard":  "resize-film-align",
     "script":  "test/win32/resize-film-align.ps1",
-    "generated":  "2026-12-22T03:49:53-08:00",
-    "commit":  "adf0a32c4e",
+    "generated":  "2026-12-22T04:08:45-08:00",
+    "commit":  "410e6bda33",
     "uncommitted":  [
+                        "scripts/resize-sync-onscreen.ps1",
                         "test/win32/resize-film-align.ps1"
                     ],
     "files":  {
                   "scripts/resize-film-align.ps1":  "262c4810907594f2daae96c86216e4b2ac56023f5c0c0aca9510390e5d74c341",
-                  "test/win32/resize-film-align.ps1":  "11c4855df1924963500c899e791735d42a1909e9977ffab72f022d0f285d3d97"
+                  "scripts/resize-sync-onscreen.ps1":  "a649f02984fc6cba1a94e84a7e3236c20db0a55031601866cf871a4204eaf1c1",
+                  "test/win32/resize-film-align.ps1":  "5d9b0f79094b9a8b30da44e94497e1ff94d7b80d2db07d489403f1067fd1bf42"
               },
     "code":  {
                  "scripts/resize-film-align.ps1":  "code1:ccb4fff572d0d1759b8bf91a8edd991c79a32eed83f163bf340db83f96e2f076",
-                 "test/win32/resize-film-align.ps1":  "code1:a37eb206462880542aa09f35f729d381797c8f2aa4b2c5b163334af03788e395"
+                 "scripts/resize-sync-onscreen.ps1":  "code1:0df79b42da5b2e36f6a510a3068ac2542f7267409c2efe6e92e3990289111eb1",
+                 "test/win32/resize-film-align.ps1":  "code1:ee2a97b6b4fef20afa9cf3a2bf4eefd8af58e4647f65dd4a0e124b1982da0231"
              }
 }

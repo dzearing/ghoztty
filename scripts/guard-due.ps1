@@ -6080,6 +6080,8 @@ $GuardTable = @(
         Stamp  = 'test\win32\resize-film-align.stamp.json'
         Covers = @(
             'scripts\resize-film-align.ps1',
+            # its -ScoreOnly scorer: sections C and D drive it on constructed films
+            'scripts\resize-sync-onscreen.ps1',
             'test\win32\resize-film-align.ps1'
         )
     },

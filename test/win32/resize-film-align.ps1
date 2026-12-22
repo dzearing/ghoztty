@@ -12,6 +12,9 @@
 #   C. A constructed 20-frame film (bitmaps drawn here) with 19 bad frames:
 #      every one reads BAD. The score used to list only the first 15, so the
 #      aligner read every later bad frame as clean (T4511, 2026-12-22).
+#   D. A constructed film whose frames sit at the settled geometry but carry a
+#      black strip beside the page: the scorer must count them as black
+#      flashes. It counted only the flat window background (T4511).
 #
 #   -NegativeControl adds one inverted assertion a healthy tree MUST fail, so
 #   the run ends with exactly one failure.
@@ -122,6 +125,38 @@ $okLast = @($rowsC | Where-Object { $_ -match '^\s*19 w=' -and $_ -match '\bok\s
 Assert ($badC -eq 19) "all 19 bad frames of a 20-frame film read BAD, not the first 15 (got $badC)"
 Assert ($okLast -eq 1) "the settled frame reads ok ($($rowsC | Select-Object -Last 1))"
 
+Write-Host '--- D. a black strip beside the page scores as a flash ---'
+# 6 constructed frames at ONE geometry (bar exactly over the page, so every
+# distance the scorer measured before T4511 reads clean); frames 0-4 carry a
+# 6 px black strip on the desk beside the page, the settled frame 5 does not.
+# The scorer counted only the flat window background (20a020), so these read
+# clean - while the night films' black gaps and edge strips are what the user
+# sees (T4511, 2026-12-22).
+$dirD = Join-Path $env:TEMP ("t4511-align-fixtureD-" + $PID)
+$script:dirDRef = $dirD
+New-Item -ItemType Directory -Force -Path (Join-Path $dirD 'right-grow') | Out-Null
+for ($i = 0; $i -lt 6; $i++) {
+    $p = Join-Path $dirD ('right-grow\f{0:d4}.bmp' -f $i)
+    New-FixtureFrame $p 0
+    if ($i -lt 5) {
+        $bmp = New-Object System.Drawing.Bitmap $p
+        $copy = New-Object System.Drawing.Bitmap $bmp
+        $bmp.Dispose()
+        $g = [System.Drawing.Graphics]::FromImage($copy)
+        try { $g.FillRectangle([System.Drawing.Brushes]::Black, 182, 30, 6, 65) } finally { $g.Dispose() }
+        $copy.Save($p, [System.Drawing.Imaging.ImageFormat]::Bmp)
+        $copy.Dispose()
+    }
+}
+$score = Join-Path $repo 'scripts\resize-sync-onscreen.ps1'
+$rowsD = @(& powershell -NoProfile -ExecutionPolicy Bypass -File $score -ScoreOnly -OutDir $dirD -Drags right-grow 2>&1 | ForEach-Object { $_.ToString() })
+$sumD = @($rowsD | Where-Object { $_ -match 'frames=\d+' }) | Select-Object -First 1
+$blackD = if ($sumD -match '\bblack=(\d+)') { [int]$Matches[1] } else { -1 }
+$badD = if ($sumD -match '\bbad=(\d+)') { [int]$Matches[1] } else { -1 }
+Assert ($blackD -eq 5) "the 5 frames with a black strip count as black flashes (got $blackD; $sumD)"
+Assert ($badD -eq 5) "and as bad frames, though their geometry is settled (got $badD)"
+Assert (@($rowsD | Where-Object { $_ -match 'FAIL right-grow\.4b' }).Count -eq 1) 'the black-strip assertion (4b) fails the film'
+
 if ($NegativeControl) {
     Assert ($null -ne $lead -and $lead -gt 4000) 'NEGATIVE CONTROL: the default window must not read the earlier drag (this must FAIL)'
 }
@@ -130,6 +165,7 @@ Complete-TestBody  # T1039: the run reached the end of its body
 } finally {
     if (Test-Path $dir) { Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue }
     if ($script:dirCRef -and (Test-Path $script:dirCRef)) { Remove-Item -LiteralPath $script:dirCRef -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($script:dirDRef -and (Test-Path $script:dirDRef)) { Remove-Item -LiteralPath $script:dirDRef -Recurse -Force -ErrorAction SilentlyContinue }
 }
 
 # --- stamp (T783) -----------------------------------------------------------
@@ -139,4 +175,4 @@ if ($script:fail -eq 0 -and -not $NegativeControl) {
 }
 
 Write-Host ''
-Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'RESIZE-FILM-ALIGN' -MinPass 6
+Write-TestVerdict -Pass $script:pass -Fail $script:fail -Label 'RESIZE-FILM-ALIGN' -MinPass 9

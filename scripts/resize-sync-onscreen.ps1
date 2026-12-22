@@ -381,6 +381,11 @@ function Measure-Frame($path, [switch]$Reference) {
         PageL = $m[0] - $shift; PageR = $m[1] - $shift
         Flat = [RsScore]::Flat($bytes, $stride, $w, $y, 0x20, 0xa0, 0x20)
         FlatCol = $flatCol
+        # Black on the same row (T4511): a behind grow frame shows a 6 px
+        # black gap beside the page, or an 11 px black strip at the window
+        # edge. Nothing in the scene is black, so it is as visible as the
+        # flat background, and scored against the settled frame the same way.
+        Black = [RsScore]::Flat($bytes, $stride, $w, $y, 0x00, 0x00, 0x00)
         NavL = $nav[0]; NavR = $nav[1]
         Gap = ($m[0] - $shift) - $termR
         Right = $w - 1 - $nav[1]
@@ -397,9 +402,10 @@ function Score-Film($drag, $frames) {
     $ref = Measure-Frame $frames[-1].FullName -Reference
     Assert "$drag.2 terminal, bar and page are in the settled frame$(if (-not $ref.Ok) { ': ' + $ref.Why })" $ref.Ok
     if (-not $ref.Ok) { $script:lastBad = 1; return }
-    "  settled $($ref.W)x$($ref.H): page=$($ref.PageL)..$($ref.PageR) bar=$($ref.NavL)..$($ref.NavR) gap=$($ref.Gap) right=$($ref.Right) top=$($ref.Top) bottom=$($ref.PageBottom)/$($ref.TermBottom) flatcol=$($ref.FlatCol)"
+    "  settled $($ref.W)x$($ref.H): page=$($ref.PageL)..$($ref.PageR) bar=$($ref.NavL)..$($ref.NavR) gap=$($ref.Gap) right=$($ref.Right) top=$($ref.Top) bottom=$($ref.PageBottom)/$($ref.TermBottom) flatcol=$($ref.FlatCol) black=$($ref.Black)"
     $badFrames = @()
     $flatFrames = 0
+    $blackFrames = 0
     $sizes = @{}
     foreach ($f in $frames) {
         $m = Measure-Frame $f.FullName
@@ -419,10 +425,11 @@ function Score-Film($drag, $frames) {
             if ($m.Flat -gt 4) { $why += "flat=$($m.Flat)"; $isFlat = $true }
             if ($m.FlatCol -gt $ref.FlatCol + 4) { $why += "flatcol=$($m.FlatCol)"; $isFlat = $true }
             if ($isFlat) { $flatFrames++ }
+            if ($m.Black -gt $ref.Black + 4) { $why += "black=$($m.Black)"; $blackFrames++ }
         }
         if ($why.Count -gt 0) { $badFrames += "$($f.BaseName) $($m.W)x$($m.H) $($why -join ' ')" }
     }
-    "  frames=$($frames.Count) sizes=$($sizes.Count) bad=$($badFrames.Count) flat_background=$flatFrames"
+    "  frames=$($frames.Count) sizes=$($sizes.Count) bad=$($badFrames.Count) flat_background=$flatFrames black=$blackFrames"
     # A live run caps the list for a reader. -ScoreOnly lists every bad frame:
     # resize-film-align.ps1 reads it as THE bad set, and the cap made every
     # frame past the 15th read "ok" - which T4511 took for a drag whose first
@@ -431,6 +438,7 @@ function Score-Film($drag, $frames) {
     $shown | ForEach-Object { "    $_" }
     Assert "$drag.3 the window really resized on film ($($sizes.Count) sizes)" ($sizes.Count -ge 5)
     Assert "$drag.4 no frame shows the flat background where the desk belongs ($flatFrames)" ($flatFrames -eq 0)
+    Assert "$drag.4b no frame shows a black strip beside the page or at the window edge ($blackFrames)" ($blackFrames -eq 0)
     Assert "$drag.5 every frame shows terminal, bar and page at one geometry" ($badFrames.Count -eq 0)
     $script:lastBad = $badFrames.Count
 }
