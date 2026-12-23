@@ -1,0 +1,9 @@
+{
+  "version": "1.59.10",
+  "sections": [
+    { "title": "Fixes",
+      "items": [
+        { "text": "Buttons with a label are one shared component: Settings' buttons light up under the pointer, and the shortcut guide's Run and the chooser's Show / Resume look like them." }
+      ] }
+  ]
+}
