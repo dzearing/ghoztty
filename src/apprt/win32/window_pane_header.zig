@@ -216,7 +216,7 @@ const PaneSlot = Window.PaneSlot;
 const RearrangeHover = Window.RearrangeHover;
 const disabledInk = Window.disabledInk;
 const log = Window.log;
-const paintIconButton = Window.paintIconButton;
+const chrome_button_paint = @import("chrome_button_paint.zig");
 const paintPaneHeaderFavicon = Window.paintPaneHeaderFavicon;
 
 /// Paint every pane's rearrange header (T1530). A no-op with the mode off, so
@@ -440,24 +440,26 @@ pub fn paintRearrangeHeader(
     // The pop-out button. Disabled until cross-window pane relocation exists
     // (see `pane_pop_out_supported`), and a disabled control paints no fill —
     // hover on a control that cannot act is a lie about what a click would do.
+    // A chrome button (T4551): its ink and fill come from the band it sits on.
     const enabled = self.canPopOutPane();
-    const btn_state: icon_button.State = if (!enabled)
-        .normal
-    else if (hovered == .button) .hover else .normal;
-    const btn_rgb = if (look == .carried)
-        pal.on_accent
-    else if (enabled) pal.text_secondary else disabledInk(pal);
-    paintIconButton(
-        hdc,
-        ib,
-        toIconRect(l.button),
-        .new_window,
-        btn_state,
-        band_rgb.r,
-        band_rgb.g,
-        band_rgb.b,
-        w32.RGB(btn_rgb.r, btn_rgb.g, btn_rgb.b),
-    );
+    chrome_button_paint.paint(hdc, ib.scale, toIconRect(l.button), .new_window, .{
+        .variant = header_variant,
+        .state = if (!enabled) .disabled else if (hovered == .button) .hover else .normal,
+        .surface = headerSurface(pal, band_rgb),
+    });
+}
+
+/// The size every pane header button paints at (T4551): the component's
+/// compact 20 DIP button, which is exactly the header's 20 DIP button box
+/// (`rearrange_header.Metrics.button`) - the standard 28 DIP one would be
+/// clamped into it, a third size. The banner's chevron paints the same.
+pub const header_variant: chrome_button_paint.Variant = .compact;
+
+/// The surface a pane header's buttons sit on (T4551): the band as painted,
+/// so a carried (accent) header's buttons derive their ink from the accent
+/// the way every chrome button derives it from what is under it.
+fn headerSurface(pal: chrome_theme.Palette, band_rgb: color_math.Rgb) chrome_button_paint.Surface {
+    return .{ .color = band_rgb, .accent = pal.accent };
 }
 
 /// The pane header's content over its band (T4273, Mac `PaneHeaderBar`): the
@@ -548,52 +550,29 @@ pub fn paintPaneHeaderContent(
     if (l.info) |info| self.paintPaneHeaderInfo(hdc, view, info, pal, look, hovered == .info, band_rgb);
 
     // The ... (T4280, Mac `PaneHeaderBar`): opens the pane's menu.
-    if (l.more) |more| {
-        const more_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
-        paintIconButton(
-            hdc,
-            ib,
-            toIconRect(more),
-            .overflow,
-            if (hovered == .more) .hover else .normal,
-            band_rgb.r,
-            band_rgb.g,
-            band_rgb.b,
-            w32.RGB(more_rgb.r, more_rgb.g, more_rgb.b),
-        );
-    }
+    // Every button on the header is a chrome button (T4551): same size, same
+    // grey mark, same 4 DIP rounded hover as the tab strip's.
+    const surface = headerSurface(pal, band_rgb);
+    if (l.more) |more| chrome_button_paint.paint(hdc, ib.scale, toIconRect(more), .overflow, .{
+        .state = if (hovered == .more) .hover else .normal,
+        .variant = header_variant,
+        .surface = surface,
+    });
 
     // Maximize/restore (T4540, Mac fdde386cd7): hero mode on this pane. The
     // inward pair on the hero pane's own header, the outward one in the grid.
-    if (l.max) |max| {
-        const max_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
-        paintIconButton(
-            hdc,
-            ib,
-            toIconRect(max),
-            if (self.paneHeaderInHero()) .hero_exit else .hero_enter,
-            if (hovered == .max) .hover else .normal,
-            band_rgb.r,
-            band_rgb.g,
-            band_rgb.b,
-            w32.RGB(max_rgb.r, max_rgb.g, max_rgb.b),
-        );
-    }
+    if (l.max) |max| chrome_button_paint.paint(hdc, ib.scale, toIconRect(max), if (self.paneHeaderInHero()) .hero_exit else .hero_enter, .{
+        .state = if (hovered == .max) .hover else .normal,
+        .variant = header_variant,
+        .surface = surface,
+    });
 
     // The close button: closes the pane as Ctrl+Shift+W does (T4273).
-    const btn_state: icon_button.State = if (hovered == .button) .hover else .normal;
-    const btn_rgb = if (look == .carried) pal.on_accent else pal.text_secondary;
-    paintIconButton(
-        hdc,
-        ib,
-        toIconRect(l.button),
-        .close,
-        btn_state,
-        band_rgb.r,
-        band_rgb.g,
-        band_rgb.b,
-        w32.RGB(btn_rgb.r, btn_rgb.g, btn_rgb.b),
-    );
+    chrome_button_paint.paint(hdc, ib.scale, toIconRect(l.button), .close, .{
+        .state = if (hovered == .button) .hover else .normal,
+        .variant = header_variant,
+        .surface = surface,
+    });
 }
 
 /// A tabbed header's strip (T4304, Mac `PaneHeaderTab`): per tab its glyph,
@@ -679,18 +658,15 @@ pub fn paintPaneHeaderTabs(
         }
         if (pane_header_tabs.closeShown(active, hovered)) {
             const on_close = if (hover) |h| h.tab == tv and h.part == .tab_close else false;
-            const close_rgb = color_math.mix(band_rgb, if (carried) pal.on_accent else if (on_close) pal.text else pal.text_secondary, fade);
+            // The tab's close is a chrome button on the tab's pill (T4551):
+            // the glyph no longer brightens on hover, the fill does.
             const under = if (!carried and (active or hovered)) color_math.mix(band_rgb, pal.text, fade * @as(f64, if (active) 0.14 else 0.08)) else band_rgb;
-            paintIconButton(
+            chrome_button_paint.paint(
                 hdc,
-                ib,
+                ib.scale,
                 .{ .left = t.close.left, .top = t.close.top, .right = t.close.right, .bottom = t.close.bottom },
                 .close,
-                if (on_close) .hover else .normal,
-                under.r,
-                under.g,
-                under.b,
-                w32.RGB(close_rgb.r, close_rgb.g, close_rgb.b),
+                .{ .variant = header_variant, .state = if (on_close) .hover else .normal, .surface = headerSurface(pal, under) },
             );
         }
     }
@@ -719,18 +695,18 @@ pub fn paintPaneHeaderInfo(
 ) void {
     const s = view.surface() orelse return;
     const shown = s.banner_shown;
-    var r = toWinRect(box);
-    if (hot) if (w32.CreateSolidBrush(w32.RGB(
-        color_math.mix(band_rgb, pal.text, 0.12).r,
-        color_math.mix(band_rgb, pal.text, 0.12).g,
-        color_math.mix(band_rgb, pal.text, 0.12).b,
-    ))) |hb| {
-        defer _ = w32.DeleteObject(@ptrCast(hb));
-        _ = w32.FillRect(hdc, &r, hb);
-    };
-    const ink = if (look == .carried) pal.on_accent else if (shown or hot) pal.text else pal.text_secondary;
-    const ink_ref = w32.RGB(ink.r, ink.g, ink.b);
-    // The ring: a 14pt circle centred in the box, one stroke wide.
+    // A chrome button (T4551): the component paints its 4 DIP rounded hover
+    // and names the one ink the mark is drawn in - the same grey as the ... and
+    // close beside it. It used to be its own painter: a square hover, and full
+    // text white whenever the banner showed, brighter than its neighbours.
+    const sp = chrome_button_paint.frame(hdc, self.scale, toIconRect(box), .{
+        .variant = header_variant,
+        .state = if (hot) .hover else .normal,
+        .surface = headerSurface(pal, band_rgb),
+    });
+    const ink_ref = chrome_button_paint.inkRef(sp);
+    const r: w32.RECT = .{ .left = sp.square.left, .top = sp.square.top, .right = sp.square.right, .bottom = sp.square.bottom };
+    // The ring: a 14pt circle centred in the button, one stroke wide.
     const d: i32 = @intFromFloat(@round(14 * self.scale));
     const cx = @divTrunc(r.left + r.right, 2);
     const cy = @divTrunc(r.top + r.bottom, 2);
@@ -775,7 +751,7 @@ pub fn paintPaneHeaderInfo(
         }
     }
     // pane-header.ps1's oracle (T4274): what the (i) shows, logged on paint.
-    log.debug("pane header info shown={} unseen={} hot={}", .{ shown, s.banner_unseen, hot });
+    log.debug("pane header info shown={} unseen={} hot={} ink=0x{x:0>6} sq={}x{}", .{ shown, s.banner_unseen, hot, ink_ref, sp.square.right - sp.square.left, sp.square.bottom - sp.square.top });
 }
 
 test "T4433: a header's footprint is its band and its rule as one rectangle" {

@@ -57,6 +57,8 @@ const paint_probe = @import("paint_probe.zig");
 const Dib32 = @import("dib32.zig");
 const icon_button = @import("icon_button.zig");
 const icon_paint = @import("icon_button_paint.zig");
+const chrome_button_paint = @import("chrome_button_paint.zig");
+const chrome_button = @import("chrome_button.zig");
 const homedir = @import("../../os/homedir.zig");
 const comp_overlay = @import("../../renderer/comp_overlay.zig");
 
@@ -3002,38 +3004,22 @@ pub const BannerOverlay = struct {
 
     /// The collapse/expand chevron in the top-right corner (Mac parity:
     /// chevron.up when expanded, chevron.down when collapsed).
+    /// The chevron's button size (T4551): the pane header's buttons'.
+    pub const chevron_variant: chrome_button.Variant = .compact;
+
     fn paintChevron(self: *BannerOverlay, hdc: w32.HDC, client: w32.RECT) void {
-        const ib = icon_button.Metrics.init(self.scale);
         const box = self.chevronBox(client.right);
-
-        // T204: the same lit fill every other icon button gets. The chevron
-        // used to have none, so it was the one control in the chrome that
-        // gave no feedback that it was a button at all.
-        const state: icon_button.State = if (self.hover_chevron) .hover else .normal;
-        const glyph: icon_button.Glyph = if (self.collapsed) .chevron_down else .chevron_up;
-        if (icon_button.paintsFill(state) and icon_button.lightsFill(glyph)) {
-            // Shade from the CARD's fill, not the pane background: the
-            // chevron sits on the card, so that is the surface its hover has
-            // to lift off.
-            const base = self.glass_strip orelse card.fillColor(self.pane_bg_rgb);
-            const d = icon_button.fillDelta(state, !color_math.isLight(self.pane_bg_rgb));
-            const color = w32.RGB(
-                icon_button.shadeChannel(base.r, d),
-                icon_button.shadeChannel(base.g, d),
-                icon_button.shadeChannel(base.b, d),
-            );
-            const f = icon_button.fillRegion(ib, box);
-            if (w32.CreateRoundRectRgn(f.left, f.top, f.right, f.bottom, f.ellipse, f.ellipse)) |rgn| {
-                defer _ = w32.DeleteObject(rgn);
-                if (brush_cache.solidBrush(color)) |brush| {
-                    _ = w32.FillRgn(hdc, rgn, @ptrCast(brush));
-                }
-            }
-        }
-
-        // `glyphTarget`, not `targetBox` — see the note at Window.paintIconButton
-        // (T209): centering has to be something T204_NEUTERED can take away.
-        icon_paint.glyph(hdc, ib, icon_button.glyphTarget(ib, box, glyph), glyph, self.secondary());
+        // A chrome button (T4551): the same size, grey mark and 4 DIP rounded
+        // hover as the pane header's and the tab strip's. It sits on the CARD,
+        // so the card's fill (or the glass strip) is the surface it lifts off.
+        // It used to be a copy of the caption painter with its own ink.
+        // Painted at the pane header's size (`window_pane_header.header_variant`,
+        // compact 20 DIP) inside its 28 DIP box, which stays its hit target.
+        chrome_button_paint.paint(hdc, self.scale, box, if (self.collapsed) .chevron_down else .chevron_up, .{
+            .variant = chevron_variant,
+            .state = if (self.hover_chevron) .hover else .normal,
+            .surface = .{ .color = self.glass_strip orelse card.fillColor(self.pane_bg_rgb) },
+        });
     }
 
     /// Hot-track the chevron. Returns true when the hover changed, so the
@@ -4686,11 +4672,16 @@ test "banner overlay: the chevron's fill lights on hover and is rounded" {
 
         // The same two probes 6f3 takes, from the same geometry the paint uses:
         // the fill's top edge at its horizontal center (lit), and the corner
-        // pixel the rounding cuts away (never lit). Asking `fillRegion` rather
-        // than re-deriving the inset is the point — a test that recomputed the
-        // geometry could agree with itself while disagreeing with the paint.
-        const ib = icon_button.Metrics.init(overlay.scale);
-        const f = icon_button.fillRegion(ib, overlay.chevronBox(client.right));
+        // pixel the rounding cuts away (never lit). Asking the shared button's
+        // `spec` (T4551) rather than re-deriving the inset is the point - a
+        // test that recomputed the geometry could agree with itself while
+        // disagreeing with the paint.
+        const surface: chrome_button.Surface = .{ .color = card.fillColor(overlay.pane_bg_rgb) };
+        const hot_spec = chrome_button.spec(.{ .variant = BannerOverlay.chevron_variant, .state = .hover, .surface = surface }, overlay.chevronBox(client.right), overlay.scale);
+        const f = hot_spec.fill.?.rect;
+        // The chevron is the same button as every other chrome button: the
+        // compact 20 DIP square the pane header's buttons paint.
+        try std.testing.expectEqual(chrome_button.metrics(.compact, overlay.scale).target, hot_spec.square.right - hot_spec.square.left);
         const edge_x = @divTrunc(f.left + f.right, 2);
         const edge_y = f.top + 1;
         // A witness well away from the button, on the same row: the card's own
@@ -4722,11 +4713,9 @@ test "banner overlay: the chevron's fill lights on hover and is rounded" {
         // expected value is exact because a `FillRgn` with a solid brush is,
         // so this pins the color rather than merely noticing a change.
         const base = card.fillColor(overlay.pane_bg_rgb);
-        const delta = icon_button.fillDelta(.hover, !color_math.isLight(overlay.pane_bg_rgb));
-        try std.testing.expectEqual(
-            @as(i32, icon_button.shadeChannel(base.r, delta)),
-            hot_edge,
-        );
+        const lit = hot_spec.fill.?.color;
+        const delta: i32 = @as(i32, lit.r) - @as(i32, base.r);
+        try std.testing.expectEqual(@as(i32, lit.r), hot_edge);
 
         // ...and it was NOT there at rest. Signed by the same rule the paint
         // uses, so a light theme (which darkens on hover) reads correctly

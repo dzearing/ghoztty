@@ -1,11 +1,10 @@
 {
     "guard":  "harness-floor",
     "script":  "scripts/harness-floor.ps1",
-    "generated":  "2026-12-22T16:19:28-08:00",
-    "commit":  "d545e93097",
+    "generated":  "2026-12-22T17:27:32-08:00",
+    "commit":  "3c2b2f62cc",
     "uncommitted":  [
-                        "test/win32/chrome-button.ps1",
-                        "test/win32/sidebar-button.ps1"
+                        "test/win32/pane-header-button.ps1"
                     ],
     "files":  {
                   "scripts/harness-floor.ps1":  "948a7fcfbfe3e18e1b0708b150493302062f466a07992e18924b5c02e1e3f570",
@@ -452,6 +451,7 @@
                   "test/win32/pane-elevation.ps1":  "bbeac5bf113f5afd53a241bd10619b12f5244c965aaaa5c5f8c617874ec80da0",
                   "test/win32/pane-grab-handle.ps1":  "5b17f460d9c9b31f1e263e87228eb6f27e4eb37f89cb1547119af1c7045c79b4",
                   "test/win32/pane-header.ps1":  "9e9ab3c508712f9ad9684fff18a6e47a72ff32833a612de4233825cac5a65a2b",
+                  "test/win32/pane-header-button.ps1":  "3fef5f24e21e212287334647324cf9960f625b74f0675d17cc6bdd48dc5a00b9",
                   "test/win32/pane-header-menu.ps1":  "17d9cb49c8c33c99d5808086e6e1360a51d94d49277e79d92d0ce3cf0187df45",
                   "test/win32/pane-header-minimize.ps1":  "0c3094a7f48a969e1e47e6805e54daeeb3d00ec3ec35c57e9ebfcc3a797f7593",
                   "test/win32/pane-hwnd-reap.ps1":  "8b3356908146ae815ccba873d142681a8bbd2bbeefca3e44d07ce418dbc46d19",

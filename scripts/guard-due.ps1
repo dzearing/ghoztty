@@ -7649,6 +7649,22 @@ $GuardTable = @(
             'test\win32\sidebar-button.ps1'
         )
     },
+    # T4551: the pane header's (i), ..., maximize and close are the shared
+    # button - no fill at rest, one hover step, rounded and inset, the compact
+    # size, and the (i) in its neighbours' grey - GDI and composited chrome at
+    # 1.0 and 1.5 scale.
+    [pscustomobject]@{
+        Name   = 'pane-header-button'
+        Script = 'test\win32\pane-header-button.ps1'
+        Stamp  = 'test\win32\pane-header-button.stamp.json'
+        Covers = @(
+            'src\apprt\win32\chrome_button.zig',
+            'src\apprt\win32\chrome_button_paint.zig',
+            'src\apprt\win32\window_pane_header.zig',
+            'test\win32\lib\HoverCapture.ps1',
+            'test\win32\pane-header-button.ps1'
+        )
+    },
     # T1015: lib\paint-blocks.ps1 is color-contrast.ps1's fixture - it paints
     # the whole pane one color class at a time - and nothing else loads it.
     [pscustomobject]@{
